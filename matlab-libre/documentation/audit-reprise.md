@@ -969,3 +969,19 @@ autre lançait un programme par `./prog`, que `cmd.exe` ne lit pas
 (`d0ade9d`, `3beca73`, `d590b4e`). La nuit suivante, sur la branche
 (`2bfcea9`), macOS et Windows sont verts.
 
+Les nuits planifiées sur `main` des 29 et 30 novembre sont vertes, sauf
+ASan, qui s'arrêtait sur son délai de 5 h 30 à 47 tests sur 58 — sous
+ASan, `test_aide` prend 3 h 30 — et passe en quatre parts parallèles
+(`3f87b06`). Avant de s'arrêter, il a montré un défaut de `parfor` :
+
+| défaut | preuve | gravité | commit |
+|---|---|---|---|
+| `parfor` recollait une concaténation (`[v, k]`, `[k, v]`, `[v; k]`) ou un produit matriciel dans l'ordre des travailleurs, non des itérations : les itérations se distribuent à la demande, et chaque travailleur accumulait la sienne | `test_litterature` sous ASan, ligne 1362 ; `ordre = []; parfor k = 1:12, pause(0.02*mod(k,3)); ordre = [ordre, k]; end` rendait 2 11 3 4 8 5 12 1… | haute (résultat faux, selon le moment) | `224bcef` |
+| l'installation sous Windows ne copiait que les exécutables : le bureau installé mourait avant `main()` sur un 0xC0000135 | lecture des règles d'installation, à la question d'un utilisateur de Windows | haute sous Windows | `47c5229` |
+
+Le même utilisateur, venu de Simulink, ne trouvait pas comment commencer
+un modèle dans le bureau : « Nouveau modèle » écrivait un script
+d'exemple dans l'éditeur, caché derrière la fenêtre Simulink, et un bloc
+glissé sans modèle ouvert était refusé. Les deux ouvrent désormais un
+modèle vide, comme dans Simulink (`b5ff50a`).
+

@@ -203,6 +203,8 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `8c08b70`, `11fc163`, `66086a5` | **P40** : une poignée de fonction n'est plus écrite en `double` dans un `.mat` (avertissement, variable laissée) ; **P42** : `dbstop in f at 3` ; **P41** : les 77 dernières erreurs en français passent en anglais. |
 | `075f958`, `4d97f45`, `c551dd2`, `abfefae`, `f0ba0c2`, `1f737f1`, `3b828d0`, `2aecde8` | Ce que la première intégration continue a montré : Windows ne compilait plus (`Systeme.cpp`) ; `tempdir` sans séparateur final ; la fusion FMA de clang sur ARM64 ; `fopen` en mode texte par défaut (Windows) ; un chemin symbolique de macOS dans `test_langage` ; un seuil de réactivité du bureau trop serré ; le test du bureau écrit sa console quand la bibliothèque échoue, ce qui a montré qu'il laissait le bureau dans un dossier effacé. |
 | `4f12d7d`, `d0ade9d`, `bbb50f1`, `6b0f75f`, `68aa25d`, `3beca73`, `d590b4e` | Ce que la première nuit sur `main` a montré : sous macOS, l'interpréteur ne connaissait pas son chemin (`/proc` n'y existe pas), et le lanceur de `mcc` était vide ; sous Windows, `path` séparait ses dossiers par « : » au lieu de `pathsep`, et le test du bureau ne trouvait pas le greffon `offscreen` (le `qt.conf` de `windeployqt` envoie Qt dans `greffons/`, où n'est que `windows`) et restait suspendu sans rien écrire ; des seuils et des commandes de test (pôle double, Misra1a, `/tmp` en dur, `./prog` que `cmd.exe` ne lit pas, une minute d'attente pour un script qui en prend plus sous Windows). |
+| `b5ff50a` | Le bureau : « Nouveau modèle » ouvre aussitôt un modèle vide, `untitled`, comme Simulink (il écrivait un script d'exemple dans l'éditeur, caché derrière la fenêtre), et un bloc glissé sur la feuille sans modèle ouvert en ouvre un (il était refusé) ; `matlibre_sl_nouveau` crée le modèle. |
+| `224bcef`, `3f87b06`, `47c5229` | Ce que les nuits suivantes sur `main` ont montré : `parfor` recollait une concaténation dans l'ordre des travailleurs et non des itérations (`[v, k]` rendait 2 11 3 4 8…), défaut que seul ASan faisait paraître ; ASan, d'un seul tenant, dépassait son délai de 5 h 30 et passe en quatre parts parallèles, sans la détection des retours de pile qui coûtait un tiers du temps ; l'installation sous Windows n'emportait ni les DLL ni les greffons de Qt, et le bureau installé ne démarrait pas. |
 
 ## 4. Les pièces récentes, et où elles sont
 
@@ -415,16 +417,16 @@ cherche un fragment de l'anglais, ou l'identifiant.
 faites P2, P4, P6, P7, P3, P9, P5 et les constats P40, P41, P42 (section
 3, et la fin d'`audit-reprise.md`).
 
-**L'intégration continue d'abord.** La première nuit sur `main`
-(`9370c6a`, le 28 novembre) a donné : la batterie entière avec LAPACK,
-la construction sans Qt avec l'installation et les archives, et TSan,
-verts ; macOS, deux échecs, et Windows, cinq. Leurs causes sont
-corrigées (section 3, la dernière ligne), et une nuit lancée à la main
-sur la branche (`2bfcea9`) a montré **macOS et Windows verts**, bureau
-compris. À relire au prochain passage :
-- **ASan et la couverture**, qui passent toute la batterie et prennent
-  plus d'une heure : leur premier résultat n'était pas connu à
-  l'écriture de ces lignes (onglet Actions, « matlab-libre nuit ») ;
+**L'intégration continue d'abord.** Les nuits planifiées sur `main`
+(29 et 30 novembre, `878b0f9`) sont vertes — batterie entière avec
+LAPACK, construction sans Qt, TSan, couverture, macOS et Windows, bureau
+compris —, sauf ASan, qui dépassait son délai et a révélé le défaut de
+`parfor` (section 3, dernière ligne : les deux sont corrigés). À relire
+au prochain passage :
+- **ASan en quatre parts** : chacune doit finir sous ses 5 h 30 ; les
+  plus longues (`test_simulink`, `test_aide`) devraient y prendre de deux
+  à trois heures ;
+- **l'installation sous Windows**, que la nuit vérifie désormais ;
 - sous Windows, le script du bureau qui pose et simule tous les blocs
   de la bibliothèque prend plus d'une minute, contre dix secondes sous
   Linux : une lenteur propre à Windows, à mesurer (le parcours du
