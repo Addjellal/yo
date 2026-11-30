@@ -63,6 +63,14 @@ cmake --preset linux && cmake --build build
 <préfixe>/share/doc/MatLibre/           la documentation
 ```
 
+Sous Windows, `bin` reçoit aussi les DLL qui font marcher les
+exécutables : le runtime du compilateur MinGW, et pour le bureau celles de
+Qt, ses greffons (`bin/greffons`) et `qt.conf` — tout ce que la
+construction dépose dans son propre `bin`. Avec le Qt de l'installateur
+officiel, le dossier installé se suffit à lui-même ; le Qt de MSYS2
+dépend en plus de bibliothèques de MSYS2 (ICU…), que le bureau installé
+trouve tant que `ucrt64\bin` est dans le PATH.
+
 L'exécutable trouve les toolboxes tout seul : il regarde
 `../share/matlibre`, puis `../toolbox`, puis `./toolbox`, et enfin la
 variable d'environnement `MATLIBRE_TOOLBOX`. Les fiches d'aide de `doc` et
@@ -136,7 +144,7 @@ le `.github/workflows` de la racine ; celui qu'on avait rangé dans
 | workflow | quand | ce qu'il fait | durée |
 | --- | --- | --- | --- |
 | `matlab-libre-rapide.yml` | chaque poussée et chaque demande de fusion qui touchent `matlab-libre/` | construction Release sous Ubuntu, bureau Qt compris, qui échoue au premier avertissement du compilateur ; puis `ctest -LE lent` : les vérifications C++, la ligne de commande, le bureau hors écran, les valeurs des fiches d'aide, les doublons de noms et les scripts de moins d'une minute | une dizaine de minutes |
-| `matlab-libre-nuit.yml` | chaque nuit à 1 h 23 UTC, à la main, et à chaque poussée qui le modifie | la batterie complète ; la construction sans Qt, l'installation lancée d'ailleurs et les archives `.tar.gz` et `.deb` ; la batterie sous ASan et UBSan, puis `test_parallele` sous TSan ; la couverture du code C++ par la batterie, en tableau dans le résumé de la tâche ; macOS (Apple clang, Qt de Homebrew) et Windows (MinGW de MSYS2, Qt), tests rapides | deux à cinq heures, les tâches en parallèle |
+| `matlab-libre-nuit.yml` | chaque nuit à 1 h 23 UTC, à la main, et à chaque poussée qui le modifie | la batterie complète ; la construction sans Qt, l'installation lancée d'ailleurs et les archives `.tar.gz` et `.deb` ; la batterie sous ASan et UBSan, en quatre parts parallèles, puis `test_parallele` sous TSan ; la couverture du code C++ par la batterie, en tableau dans le résumé de la tâche ; macOS (Apple clang, Qt de Homebrew) et Windows (MinGW de MSYS2, Qt), tests rapides, et sous Windows l'installation | deux à cinq heures, les tâches en parallèle |
 
 GitHub ne lance un workflow planifié que depuis la branche par défaut :
 la nuit ne tourne d'elle-même qu'une fois le fichier sur `main`.

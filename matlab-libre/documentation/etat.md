@@ -23,7 +23,9 @@ est coupé en quatre parts (P9) ; LAPACK et BLAS, facultatifs, font
 l'algèbre linéaire dense quand ils sont là (P5) ; une poignée de
 fonction n'est plus écrite en `double` dans un `.mat`, `dbstop in f at 3`
 pose bien son point, et les dernières erreurs en français sont passées
-en anglais (P40 à P42).
+en anglais (P40 à P42). Dans l'éditeur Simulink du bureau, « Nouveau
+modèle » ouvre un modèle vide, et un bloc glissé sur la feuille s'y pose,
+comme dans Simulink.
 
 ## 1. Ce que MatLibre est aujourd'hui
 
@@ -97,9 +99,11 @@ portent un exemple, et celles qu'un test ou un exemple nomme. Il écrit
   sans avertissement et tous les tests de moins d'une minute ; chaque
   nuit, la batterie entière, puis sous ASan et UBSan, en couverture
   (`outils/couverture.sh`), sans Qt avec l'installation, et sur macOS et
-  Windows. La première nuit sur `main` a trouvé deux défauts propres à
-  macOS et Windows (le chemin de l'interpréteur, le séparateur de
-  `path`), corrigés ; `reprise.md` (section 6) dit ce qui reste à relire.
+  Windows. Les premières nuits sur `main` ont trouvé deux défauts propres
+  à macOS et Windows (le chemin de l'interpréteur, le séparateur de
+  `path`) et, sous ASan, un défaut de `parfor` (une concaténation
+  recollée dans le désordre), corrigés ; ASan y passe en quatre parts
+  parallèles. `reprise.md` (section 6) dit ce qui reste à relire.
 
 La règle de vérification est la même partout : **on vérifie la propriété
 qui définit la fonction, jamais une constante recopiée**. Le tableau
