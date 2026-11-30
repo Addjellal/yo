@@ -95,16 +95,34 @@ std::string operateurReductionDe(const Noeud& n, const std::string& nom) {
     };
     if (e->type == TypeN::OpBinaire && e->enfants.size() == 2) {
         static const std::vector<std::string> associatifs = {"+", "*", ".*", "&", "|"};
-        if (std::find(associatifs.begin(), associatifs.end(), e->texte) != associatifs.end() &&
-            (estNom(e->enfants[0]) || estNom(e->enfants[1])))
-            return e->texte;
+        if (std::find(associatifs.begin(), associatifs.end(), e->texte) == associatifs.end())
+            return {};
+        if (estNom(e->enfants[0])) return e->texte;
+        // « X = expr * X » : le produit matriciel ne commute pas, la
+        // contribution de l'itération passe devant (marque « < »).
+        if (estNom(e->enfants[1])) return e->texte == "*" ? "*<" : e->texte;
         return {};
     }
     if (e->type == TypeN::Matrice) {
-        // « v = [v, x] » ou « v = [v; x] » : concaténation, associative.
+        // « v = [v, x] » ou « v = [v; x] » : concaténation, associative mais
+        // non commutative. « v = [x, v] » ajoute devant (marque « < »). La
+        // variable doit être en tête ou en queue, et une seule fois.
+        int occurrences = 0;
         for (const auto& r : e->rangees)
             for (const auto& x : r)
-                if (estNom(x)) return e->rangees.size() > 1 ? ";" : ",";
+                if (estNom(x)) ++occurrences;
+        if (occurrences != 1 || e->rangees.empty()) return {};
+        if (e->rangees.size() == 1) {
+            const auto& r = e->rangees[0];
+            if (r.size() < 2) return {};
+            if (estNom(r.front())) return ",";
+            if (estNom(r.back())) return ",<";
+            return {};
+        }
+        const auto& tete = e->rangees.front();
+        const auto& queue = e->rangees.back();
+        if (tete.size() == 1 && estNom(tete[0])) return ";";
+        if (queue.size() == 1 && estNom(queue[0])) return ";<";
         return {};
     }
     if (e->type == TypeN::Acces && !e->enfants.empty() &&
@@ -171,6 +189,9 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
                     }
                 } else {
                     std::string op = operateurReductionDe(*n, nom);
+                    // Deux formes différentes pour la même variable ([v, x]
+                    // puis [x, v]) ne font pas une réduction.
+                    if (!op.empty() && !u.operateur.empty() && u.operateur != op) op.clear();
                     if (!op.empty()) {
                         u.ecritReduction = true;
                         u.operateur = op;
@@ -295,11 +316,19 @@ Valeur combiner(Interpreteur& it, const std::string& op, const Valeur& a, const 
     return operationBinaire(op, a, b);
 }
 
+// Une réduction dont le résultat dépend de l'ordre des itérations : la
+// concaténation et le produit matriciel. Les autres opérateurs admis
+// commutent.
+bool reductionOrdonnee(const std::string& op) {
+    return !op.empty() && (op[0] == ',' || op[0] == ';' || op[0] == '*');
+}
+
 // Élément neutre de chaque opérateur de réduction : le travailleur part de
-// là, et les résultats partiels se combinent ensuite avec la valeur d'avant
-// la boucle. Les opérateurs admis sont associatifs, l'ordre est donc sans
-// effet sur le résultat.
-Valeur elementNeutre(const std::string& op) {
+// là. Une réduction qui commute se combine ensuite d'un travailleur à
+// l'autre ; une réduction ordonnée repart du neutre à chaque itération, et
+// l'hôte remet les contributions dans l'ordre des itérations.
+Valeur elementNeutre(std::string op) {
+    if (!op.empty() && op.back() == '<') op.pop_back();
     if (op == "+" || op == "plus") return Valeur::scalaire(0.0);
     if (op == "*" || op == ".*" || op == "times") return Valeur::scalaire(1.0);
     if (op == "&") return Valeur::booleen(true);
@@ -332,6 +361,8 @@ std::shared_ptr<FonctionUtilisateur> fonctionsDeLAppelant(const Interpreteur& it
 struct ResultatTravailleur {
     std::map<std::string, std::vector<std::pair<std::size_t, Valeur>>> tranches;
     std::map<std::string, Valeur> reductions;
+    // Les réductions ordonnées : la contribution de chaque itération.
+    std::map<std::string, std::vector<std::pair<std::size_t, Valeur>>> contributions;
     std::string erreur;
     std::string identifiant;
 };
@@ -355,6 +386,16 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
     auto hote = fonctionsDeLAppelant(it);
+
+    // Les itérations se distribuent à la demande : un travailleur ne fait
+    // pas une suite d'itérations contiguës. Une concaténation ou un produit
+    // matriciel accumulés par travailleur sortiraient donc dans le désordre
+    // (« [v, k] » rendait 2 11 3 4 8...) : pour ceux-là, chaque itération
+    // part du neutre et rend sa contribution, que l'hôte remet en ordre.
+    std::vector<std::string> ordonnees, commutatives;
+    for (const auto& nom : plan.reductions)
+        (reductionOrdonnee(plan.operateurReduction.at(nom)) ? ordonnees : commutatives)
+            .push_back(nom);
 
     std::vector<ResultatTravailleur> resultats((std::size_t)travailleurs);
     std::vector<std::thread> fils;
@@ -382,8 +423,13 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
                 aTravaille = true;
                 for (const auto& nom : plan.temporaires) ouvrier.effacerVariable(nom);
                 for (const auto& nom : plan.tranches) ouvrier.effacerVariable(nom);
+                for (const auto& nom : ordonnees)
+                    ouvrier.ecrireVariable(nom, elementNeutre(plan.operateurReduction.at(nom)));
                 ouvrier.ecrireVariable(plan.variableBoucle, iterations[k]);
                 ouvrier.executerBloc(corps);
+                for (const auto& nom : ordonnees)
+                    if (ouvrier.existeVariable(nom))
+                        sortie.contributions[nom].emplace_back(k, ouvrier.lireVariable(nom));
                 for (const auto& nom : plan.tranches) {
                     if (!ouvrier.existeVariable(nom)) continue;
                     Valeur v = ouvrier.lireVariable(nom);
@@ -394,7 +440,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
                 }
             }
             if (aTravaille)
-                for (const auto& nom : plan.reductions)
+                for (const auto& nom : commutatives)
                     if (ouvrier.existeVariable(nom))
                         sortie.reductions[nom] = ouvrier.lireVariable(nom);
         } catch (const ErreurMatlab& e) {
@@ -433,7 +479,42 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
         }
         it.ecrireVariable(nom, std::move(cible));
     }
-    for (const auto& nom : plan.reductions) {
+    for (const auto& nom : ordonnees) {
+        const std::string& op = plan.operateurReduction.at(nom);
+        std::vector<std::pair<std::size_t, Valeur>> parts;
+        for (const auto& r : resultats) {
+            auto p = r.contributions.find(nom);
+            if (p != r.contributions.end())
+                parts.insert(parts.end(), p->second.begin(), p->second.end());
+        }
+        std::sort(parts.begin(), parts.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        // La suite des opérandes, comme la boucle séquentielle les aurait
+        // combinés : la valeur d'avant puis les itérations dans l'ordre, ou,
+        // quand la contribution passe devant, les itérations à rebours puis
+        // la valeur d'avant.
+        std::vector<Valeur> operandes;
+        const bool devant = op.back() == '<';
+        if (!devant && it.existeVariable(nom)) operandes.push_back(it.lireVariable(nom));
+        if (devant)
+            for (auto p = parts.rbegin(); p != parts.rend(); ++p) operandes.push_back(p->second);
+        else
+            for (const auto& p : parts) operandes.push_back(p.second);
+        if (devant && it.existeVariable(nom)) operandes.push_back(it.lireVariable(nom));
+        if (operandes.empty()) continue;
+        Valeur resultat;
+        if (op[0] == ',' || op[0] == ';') {
+            // D'un seul tenant : concaténer deux à deux recopierait le tout
+            // à chaque itération.
+            resultat = concatener(operandes, op[0] == ',' ? 1 : 0);
+        } else {
+            resultat = operandes[0];
+            for (std::size_t k = 1; k < operandes.size(); ++k)
+                resultat = operationBinaire("*", resultat, operandes[k]);
+        }
+        it.ecrireVariable(nom, std::move(resultat));
+    }
+    for (const auto& nom : commutatives) {
         Valeur accumulateur;
         bool premier = true;
         if (it.existeVariable(nom)) {

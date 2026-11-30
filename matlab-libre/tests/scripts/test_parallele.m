@@ -62,11 +62,44 @@ parfor i = 1:20
 end
 assert(maxi == 60);
 
+% Une concaténation ou un produit matriciel ne commutent pas : comme
+% MATLAB, parfor rend le résultat de la boucle séquentielle, quel que soit
+% l'ordre dans lequel les travailleurs finissent. Les pauses mêlent cet
+% ordre ; sans elles, le premier travailleur prenait souvent tout, et le
+% défaut ne se voyait que sous ASan (« [v, k] » rendait 2 11 3 4 8...).
 liste = [];
-parfor i = 1:5
+parfor i = 1:12
+    pause(0.01 * mod(i, 3));
     liste = [liste, i];
 end
-assert(isequal(sort(liste), 1:5));      % l'ordre d'arrivée est libre
+assert(isequal(liste, 1:12), 'concatenation en ligne : %s', mat2str(liste));
+devant = 0;
+parfor i = 1:12
+    pause(0.01 * mod(i, 2));
+    devant = [i, devant];
+end
+assert(isequal(devant, [12:-1:1 0]), 'concatenation devant : %s', mat2str(devant));
+colonne = [];
+parfor i = 1:6
+    pause(0.01 * mod(i, 2));
+    colonne = [colonne; i, -i];
+end
+assert(isequal(colonne, [(1:6)' -(1:6)']), 'concatenation en colonne');
+cisaille = @(k) [1 mod(k, 2) * k; (1 - mod(k, 2)) * k 1];   % ne commutent pas
+attendu = eye(2);
+attenduDevant = eye(2);
+for i = 1:7
+    attendu = attendu * cisaille(i);
+    attenduDevant = cisaille(i) * attenduDevant;
+end
+apres = eye(2);
+avant = eye(2);
+parfor i = 1:7
+    pause(0.01 * mod(i, 3));
+    apres = apres * cisaille(i);
+    avant = cisaille(i) * avant;
+end
+assert(isequal(apres, attendu) && isequal(avant, attenduDevant), 'produit matriciel');
 
 drapeau = true;
 parfor i = 1:10
