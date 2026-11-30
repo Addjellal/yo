@@ -259,6 +259,23 @@ jobs:
       - name: Tests rapides
         working-directory: matlab-libre/build
         run: ctest -LE lent -j4 --timeout 1800 --output-on-failure
+      # L'installé emporte ses DLL — runtime du compilateur, Qt, greffons,
+      # qt.conf — et la console démarre sans MSYS2 dans le PATH. (Les
+      # bibliothèques dont dépend le Qt de MSYS2 lui-même, ICU et les
+      # autres, restent dans MSYS2 : le bureau installé ne se lance donc
+      # pas ici sans lui, ce que fait le Qt de l'installateur officiel.)
+      - name: Installer, lancer l'installé
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/prefixe"
+          bin="$(cygpath -u "$RUNNER_TEMP")/prefixe/bin"
+          for f in matlibre.exe matlibre-bureau.exe libstdc++-6.dll Qt6Core.dll qt.conf \
+                   greffons/platforms/qwindows.dll; do
+            test -e "$bin/$f" || { echo "::error::$f manque a l'installation"; exit 1; }
+          done
+          cd "$RUNNER_TEMP"
+          env -u MATLIBRE_TOOLBOX PATH="/c/Windows/System32:/c/Windows" \
+            "$bin/matlibre.exe" -q -e "disp(exist('tf'))" | tee sortie.txt
+          grep -Eq '^ *2' sortie.txt
       - name: Journaux, en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v4

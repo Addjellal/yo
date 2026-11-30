@@ -63,6 +63,14 @@ cmake --preset linux && cmake --build build
 <préfixe>/share/doc/MatLibre/           la documentation
 ```
 
+Sous Windows, `bin` reçoit aussi les DLL qui font marcher les
+exécutables : le runtime du compilateur MinGW, et pour le bureau celles de
+Qt, ses greffons (`bin/greffons`) et `qt.conf` — tout ce que la
+construction dépose dans son propre `bin`. Avec le Qt de l'installateur
+officiel, le dossier installé se suffit à lui-même ; le Qt de MSYS2
+dépend en plus de bibliothèques de MSYS2 (ICU…), que le bureau installé
+trouve tant que `ucrt64\bin` est dans le PATH.
+
 L'exécutable trouve les toolboxes tout seul : il regarde
 `../share/matlibre`, puis `../toolbox`, puis `./toolbox`, et enfin la
 variable d'environnement `MATLIBRE_TOOLBOX`. Les fiches d'aide de `doc` et

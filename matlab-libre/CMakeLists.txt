@@ -156,6 +156,42 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/toolbox/
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/documentation/
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
+# Sous Windows, un exécutable ne trouve ses DLL qu'à côté de lui (ou dans
+# le PATH). Le runtime du compilateur MinGW est donc copié à côté de
+# matlibre.exe — avec ou sans bureau —, et l'installation emporte ce qui
+# fait marcher bin/ de la construction : ces DLL, celles de Qt que
+# windeployqt y dépose, ses greffons et qt.conf. L'installation ne
+# copiait que les exécutables : installé, le bureau ne démarrait pas, sur
+# un 0xC0000135 sans message.
+if(WIN32)
+  set(MATLIBRE_DLL_RUNTIME)
+  if(MINGW)
+    get_filename_component(MATLIBRE_DOSSIER_CXX "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    foreach(nom libstdc++-6 libgcc_s_seh-1 libgcc_s_dw2-1 libwinpthread-1)
+      if(EXISTS "${MATLIBRE_DOSSIER_CXX}/${nom}.dll")
+        list(APPEND MATLIBRE_DLL_RUNTIME "${MATLIBRE_DOSSIER_CXX}/${nom}.dll")
+      endif()
+    endforeach()
+  endif()
+  if(MATLIBRE_DLL_RUNTIME)
+    add_custom_command(TARGET matlibre POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${MATLIBRE_DLL_RUNTIME}
+              "$<TARGET_FILE_DIR:matlibre>"
+      COMMENT "Depot du runtime du compilateur a cote de matlibre")
+  endif()
+  install(CODE "
+    set(_bin \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\")
+    file(GLOB _dll \"$<TARGET_FILE_DIR:matlibre>/*.dll\")
+    if(_dll)
+      file(INSTALL \${_dll} DESTINATION \"\${_bin}\")
+    endif()
+    foreach(_piece greffons qt.conf)
+      if(EXISTS \"$<TARGET_FILE_DIR:matlibre>/\${_piece}\")
+        file(INSTALL \"$<TARGET_FILE_DIR:matlibre>/\${_piece}\" DESTINATION \"\${_bin}\")
+      endif()
+    endforeach()")
+endif()
+
 # --- bureau natif (facultatif : le reste se compile et se teste sans Qt) ------
 #
 # « matlibre-bureau » est un seul exécutable : la fenêtre, l'interpréteur,
@@ -316,16 +352,11 @@ if(MATLIBRE_BUREAU)
       # sans fenetre et sans message, sur un 0xC0000139 (« point d'entree
       # introuvable »). On copie donc le runtime du compilateur qu'on utilise
       # vraiment, et on interdit a windeployqt de poser le sien.
+      # (MATLIBRE_DLL_RUNTIME, le runtime de MinGW, est relevé plus haut,
+      # avec l'installation.)
       set(MATLIBRE_OPT_RUNTIME --compiler-runtime)
-      set(MATLIBRE_DLL_RUNTIME)
       if(MINGW)
         set(MATLIBRE_OPT_RUNTIME --no-compiler-runtime)
-        get_filename_component(MATLIBRE_DOSSIER_CXX "${CMAKE_CXX_COMPILER}" DIRECTORY)
-        foreach(nom libstdc++-6 libgcc_s_seh-1 libgcc_s_dw2-1 libwinpthread-1)
-          if(EXISTS "${MATLIBRE_DOSSIER_CXX}/${nom}.dll")
-            list(APPEND MATLIBRE_DLL_RUNTIME "${MATLIBRE_DOSSIER_CXX}/${nom}.dll")
-          endif()
-        endforeach()
       endif()
 
       if(MATLIBRE_WINDEPLOYQT)
