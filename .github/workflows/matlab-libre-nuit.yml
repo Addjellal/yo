@@ -4,9 +4,9 @@
 #                 (OpenBLAS) compris
 #   sans-qt       construction sans bureau ni LAPACK — l'algèbre écrite à
 #                 la main —, installation, archives
-#   asan          la batterie sous ASan et UBSan, hors bureau : l'audit
-#                 n'avait pu y passer ni test_simulink ni test_aide
-#                 (deux heures), ni les tests de domaine
+#   asan          la batterie sous ASan et UBSan, hors bureau, en quatre
+#                 parts parallèles : d'un seul tenant, elle dépassait les
+#                 cinq heures et demie qu'on lui accorde
 #   tsan          test_parallele sous ThreadSanitizer : parfor, spmd
 #   couverture    la batterie instrumentée (gcov), le tableau par fichier
 #                 dans le résumé de la tâche
@@ -108,14 +108,22 @@ jobs:
           retention-days: 7
 
   asan:
-    name: ASan et UBSan (batterie hors bureau)
+    name: ASan et UBSan, part ${{ matrix.partie }} (batterie hors bureau)
     runs-on: ubuntu-24.04
     timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: [1, 2, 3, 4]
     env:
       # allocator_may_return_null : un tableau démesuré doit lever l'erreur
       # de MATLAB, non arrêter ASan ; halt_on_error : un comportement
       # indéfini fait échouer le test au lieu d'être signalé et oublié.
-      ASAN_OPTIONS: detect_leaks=0:allocator_may_return_null=1
+      # detect_stack_use_after_return=0 : cette détection, que le libasan
+      # de gcc 13 active d'office, coûte un tiers du temps à un interprète
+      # aussi récursif (test_finance : 72 s avec, 48 s sans) ; avec elle,
+      # test_simulink frôlait le délai de quatre heures d'un test.
+      ASAN_OPTIONS: detect_leaks=0:allocator_may_return_null=1:detect_stack_use_after_return=0
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       - uses: actions/checkout@v4
@@ -128,15 +136,26 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
                 -DMATLIBRE_ASSAINIR=ON -DMATLIBRE_BUREAU=OFF -DMATLIBRE_LAPACK=OFF
           cmake --build build -j4
-      # Quatre fois plus lent : test_simulink approche les deux heures.
-      - name: Batterie assainie
+      # Sous ASan, tout va quinze à cinquante fois moins vite : test_aide
+      # et chaque part de test_simulink y prennent des heures. Les plus
+      # longs se répartissent sur les trois premières parts ; la
+      # quatrième prend tout le reste, et donc tout test ajouté plus tard.
+      # Les noms des trois premières sont ceux qu'exclut la quatrième.
+      - name: Batterie assainie, part ${{ matrix.partie }}
         working-directory: matlab-libre/build
-        run: ctest -j4 --timeout 14400 --output-on-failure
+        run: |
+          case "${{ matrix.partie }}" in
+            1) choix=(-R '^langage_test_(simulink|domaines)$') ;;
+            2) choix=(-R '^langage_test_(aide|simulink_domaines)$') ;;
+            3) choix=(-R '^langage_test_(simulink_modeles|simulink_catalogue|exemples|couverture)$') ;;
+            4) choix=(-E '^langage_test_(simulink|domaines|aide|simulink_domaines|simulink_modeles|simulink_catalogue|exemples|couverture)$') ;;
+          esac
+          ctest -j4 --timeout 14400 --no-tests=error --output-on-failure "${choix[@]}"
       - name: Journaux, en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: journaux-asan
+          name: journaux-asan-${{ matrix.partie }}
           path: matlab-libre/build/Testing/Temporary/
           retention-days: 14
           if-no-files-found: ignore
