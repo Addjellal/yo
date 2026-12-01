@@ -114,8 +114,9 @@ même calcul. Sur une matrice 300 × 300, avec OpenBLAS sur un seul fil :
 
 **Sous Windows**, on prend l'archive Windows d'OpenBLAS sur la page de ses
 versions (github.com/OpenMathLib/OpenBLAS, « Releases » : le fichier
-`OpenBLAS-<version>_x64.zip`, non `_x64_64`), qu'on déplie dans
-`C:\OpenBLAS` ; `construire.ps1` la trouve seule (`-OpenBLAS dossier`
+`OpenBLAS-<version>-x64.zip`, par exemple `OpenBLAS-0.3.28-x64.zip` —
+non la variante `x64_64`, aux entiers de 64 bits), qu'on déplie dans
+`C:\OpenBLAS`, de sorte qu'on ait `C:\OpenBLAS\bin\libopenblas.dll` ; `construire.ps1` la trouve seule (`-OpenBLAS dossier`
 quand elle est ailleurs), et la construction copie `libopenblas.dll` à
 côté des exécutables, d'où l'installation et l'archive `.zip`
 l'emportent, avec sa licence (BSD, comme celle de LAPACK qu'elle
