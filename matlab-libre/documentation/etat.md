@@ -20,7 +20,9 @@ poussée et chaque nuit, sous Linux, macOS et Windows (P6) ; un guide dit
 (`venir-de-matlab.md`, P7) ; la console édite sa ligne de commande —
 flèches, historique filtré et gardé, complétion (P3) ; `test_simulink`
 est coupé en quatre parts (P9) ; LAPACK et BLAS, facultatifs, font
-l'algèbre linéaire dense quand ils sont là (P5) ; une poignée de
+l'algèbre linéaire dense quand ils sont là (P5) — sous Windows aussi,
+l'archive d'OpenBLAS dépliée dans `C:\OpenBLAS` étant trouvée et sa DLL
+livrée avec les exécutables ; une poignée de
 fonction n'est plus écrite en `double` dans un `.mat`, `dbstop in f at 3`
 pose bien son point, et les dernières erreurs en français sont passées
 en anglais (P40 à P42). Dans l'éditeur Simulink du bureau, « Nouveau

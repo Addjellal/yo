@@ -92,7 +92,11 @@ cd build && ctest -R bureau                          # l'application de bureau, 
   `build` s'en sert. Le code d'algèbre écrit à la main se construit avec
   `-DMATLIBRE_LAPACK=OFF` ; un défaut qui ne paraît que d'un côté se
   cherche dans les deux arbres (zp2sos, lasso et Daubechies ont été
-  trouvés ainsi).
+  trouvés ainsi). Sous Windows, la construction trouve l'archive
+  Windows d'OpenBLAS dépliée dans `C:\OpenBLAS` (`construire.ps1
+  -OpenBLAS` sinon) et livre `libopenblas.dll` et sa licence
+  (`licences/OpenBLAS.txt`) avec les exécutables ; la nuit, sous Windows,
+  construit ainsi.
 - **L'intégration continue** (`.github/workflows/` à la racine du dépôt,
   décrite dans `installation.md`) refait à chaque poussée qui touche
   `matlab-libre/` une construction qui doit être **sans aucun
@@ -205,6 +209,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `4f12d7d`, `d0ade9d`, `bbb50f1`, `6b0f75f`, `68aa25d`, `3beca73`, `d590b4e` | Ce que la première nuit sur `main` a montré : sous macOS, l'interpréteur ne connaissait pas son chemin (`/proc` n'y existe pas), et le lanceur de `mcc` était vide ; sous Windows, `path` séparait ses dossiers par « : » au lieu de `pathsep`, et le test du bureau ne trouvait pas le greffon `offscreen` (le `qt.conf` de `windeployqt` envoie Qt dans `greffons/`, où n'est que `windows`) et restait suspendu sans rien écrire ; des seuils et des commandes de test (pôle double, Misra1a, `/tmp` en dur, `./prog` que `cmd.exe` ne lit pas, une minute d'attente pour un script qui en prend plus sous Windows). |
 | `b5ff50a` | Le bureau : « Nouveau modèle » ouvre aussitôt un modèle vide, `untitled`, comme Simulink (il écrivait un script d'exemple dans l'éditeur, caché derrière la fenêtre), et un bloc glissé sur la feuille sans modèle ouvert en ouvre un (il était refusé) ; `matlibre_sl_nouveau` crée le modèle. |
 | `224bcef`, `3f87b06`, `47c5229` | Ce que les nuits suivantes sur `main` ont montré : `parfor` recollait une concaténation dans l'ordre des travailleurs et non des itérations (`[v, k]` rendait 2 11 3 4 8…), défaut que seul ASan faisait paraître ; ASan, d'un seul tenant, dépassait son délai de 5 h 30 et passe en quatre parts parallèles, sans la détection des retours de pile qui coûtait un tiers du temps ; l'installation sous Windows n'emportait ni les DLL ni les greffons de Qt, et le bureau installé ne démarrait pas. |
+| `3d71ad6`, `f26b7c1` | OpenBLAS sous Windows, pour qui construit avec le Qt de l'installateur officiel et son MinGW : la construction le cherche dans `C:\OpenBLAS` (l'archive `OpenBLAS-<version>-x64.zip` de ses versions) ou par `construire.ps1 -OpenBLAS`, copie sa DLL à côté des exécutables, et l'installation l'emporte avec sa licence BSD et celle de LAPACK ; la nuit Windows construit avec `OpenBLAS-0.3.28-x64.zip`. |
 
 ## 4. Les pièces récentes, et où elles sont
 
@@ -422,7 +427,8 @@ fusion de la PR #6 (`efd6066`, le 30 novembre) passe ses dix tâches :
 batterie entière avec LAPACK, construction sans Qt avec l'installation
 et les archives, TSan, couverture, macOS et Windows — bureau et
 installation compris —, et ASan en quatre parts, qui tiennent de 45 min
-à 1 h 50 (d'un seul tenant, ASan dépassait 5 h 30). Une tâche rouge
+à 1 h 50 (d'un seul tenant, ASan dépassait 5 h 30) ; depuis la PR #7, la
+tâche Windows construit avec l'archive Windows d'OpenBLAS. Une tâche rouge
 désormais est un défaut, non un réglage. Reste à mesurer, sous Windows,
 le script du bureau qui pose et simule tous les blocs de la
 bibliothèque : plus d'une minute, contre dix secondes sous Linux (le
@@ -450,10 +456,20 @@ Les suites d'avant l'audit restent, avec ce qu'il en a appris :
    là, non de la création des fils. Un pool garde un intérêt — un état et
    une table des fichiers propres à chaque travailleur, comme les
    processus de MATLAB —, mais il n'est plus pressé (P1 de l'audit).
-2. **L'algèbre linéaire dense** : `eig`, `svd` et `A\b` à la vitesse de
-   MATLAB demanderaient LAPACK (OpenBLAS ou la référence), en dépendance
-   facultative, la version écrite à la main restant le repli — ce qui
-   touche aussi la construction pour Windows.
+2. **L'algèbre linéaire écrite à la main**, le repli quand OpenBLAS
+   manque. LAPACK est employé quand il est là (P5), sous Windows aussi
+   désormais. Sans lui, mesuré le 1er décembre sur la même machine :
+   produit 1000×1000 0,37 s (OpenBLAS 0,025 s), `A\b` 1000 0,62 s
+   (0,020 s), `inv` 500 0,18 s (0,007 s), `eig` symétrique 300 0,33 s
+   (0,004 s), `eig` quelconque 300 0,17 s (0,038 s), `svd` 300 0,29 s
+   (0,016 s). L'égaler n'est pas en vue (ses noyaux sont en assembleur),
+   mais l'essentiel de l'écart tient aux algorithmes : `eig` symétrique
+   par Jacobi (la réduction tridiagonale puis QR le diviserait par 10 à
+   30), le LU de `A\b` parcouru par lignes dans un rangement par colonnes
+   (par colonnes puis par blocs : 5 à 10), le produit ni découpé en blocs
+   ni réparti sur les cœurs (3 à 6), `svd` par Jacobi (Golub-Kahan :
+   environ 5). Remanie `AlgebreLineaire.cpp` : à décider avec
+   l'utilisateur, la batterie passée avec et sans LAPACK.
 3. **L'interface SQL de la Database Toolbox** : `sqlite`, `database`,
    `fetch`, `sqlread`, `sqlwrite`, `execute`, `close`. `libsqlite3-dev`
    est installé dans le conteneur ; la construction pour Windows
