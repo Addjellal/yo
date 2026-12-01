@@ -43,6 +43,7 @@ cmake --build build -j
 .\outils\construire.ps1 -Incrementale     # garde l'arbre au lieu de l'effacer
 .\outils\construire.ps1 -Installer C:\MatLibre
 .\outils\construire.ps1 -Paquet
+.\outils\construire.ps1 -OpenBLAS D:\OpenBLAS   # s'il n'est pas dans C:\OpenBLAS
 ```
 
 ### Presets CMake
@@ -110,6 +111,16 @@ même calcul. Sur une matrice 300 × 300, avec OpenBLAS sur un seul fil :
 | `svd` | 0,31 s | 0,02 s | 15 |
 | `A\b`, 500 × 500 | 0,048 s | 0,004 s | 13 |
 | `A*B`, 500 × 500 | 0,050 s | 0,005 s | 10 |
+
+**Sous Windows**, on prend l'archive Windows d'OpenBLAS sur la page de ses
+versions (github.com/OpenMathLib/OpenBLAS, « Releases » : le fichier
+`OpenBLAS-<version>_x64.zip`, non `_x64_64`), qu'on déplie dans
+`C:\OpenBLAS` ; `construire.ps1` la trouve seule (`-OpenBLAS dossier`
+quand elle est ailleurs), et la construction copie `libopenblas.dll` à
+côté des exécutables, d'où l'installation et l'archive `.zip`
+l'emportent, avec sa licence (BSD, comme celle de LAPACK qu'elle
+contient : `licences/OpenBLAS.txt`). L'intégration continue construit
+chaque nuit avec cette archive, sous MinGW.
 
 Les résultats sont ceux de MATLAB, qui appelle les mêmes routines, au
 dernier chiffre près ; un vecteur propre ou singulier peut changer de

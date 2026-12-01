@@ -8,6 +8,7 @@
 #   .\outils\construire.ps1 -Paquet            fabrique l'archive ZIP
 #   .\outils\construire.ps1 -Generateur "MinGW Makefiles"
 #   .\outils\construire.ps1 -Qt C:\Qt\6.11.1\mingw_64
+#   .\outils\construire.ps1 -OpenBLAS C:\OpenBLAS
 #
 # Chaque compilation part d'un arbre neuf : l'ancien est effacé avant de
 # reconfigurer. C'est ce qui évite les objets orphelins et les caches
@@ -17,7 +18,10 @@
 # « -Incrementale » garde l'arbre et son ménage, pour itérer.
 #
 # Visual Studio 2019 ou plus récent, ou MinGW, et CMake. Aucune autre
-# dépendance n'est requise.
+# dépendance n'est requise. OpenBLAS, facultatif, accélère l'algèbre
+# linéaire dense : l'archive de ses versions pour Windows, dépliée dans
+# C:\OpenBLAS, est trouvée toute seule ; -OpenBLAS sert quand elle est
+# ailleurs. Sa DLL est alors copiée à côté des exécutables.
 #
 # Ce fichier est enregistré en UTF-8 avec BOM : sans lui, Windows
 # PowerShell 5.1 le lit dans la page de codes ANSI, et les accents des
@@ -31,7 +35,8 @@ param(
     [string]$Installer = "",
     [string]$Dossier = "",
     [string]$Generateur = "",
-    [string]$Qt = ""
+    [string]$Qt = "",
+    [string]$OpenBLAS = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -99,7 +104,9 @@ if ($Generateur -ne "") {
     $argumentsConfiguration += @("-G", "$Generateur")
 }
 # Qt est cherche tout seul dans C:\Qt ; -Qt sert quand il est ailleurs, ou
-# quand plusieurs versions cohabitent et qu'on veut choisir.
+# quand plusieurs versions cohabitent et qu'on veut choisir. De meme pour
+# OpenBLAS, cherche dans C:\OpenBLAS.
+$prefixes = @()
 if ($Qt -ne "") {
     $cheminQt = $Qt.Replace("\", "/")
     if (-not (Test-Path (Join-Path $Qt "lib\cmake\Qt6\Qt6Config.cmake"))) {
@@ -107,7 +114,21 @@ if ($Qt -ne "") {
                      "Le dossier attendu est celui du compilateur, par exemple " +
                      "C:\Qt\6.11.1\mingw_64.")
     }
-    $argumentsConfiguration += "-DCMAKE_PREFIX_PATH=$cheminQt"
+    $prefixes += $cheminQt
+}
+if ($OpenBLAS -ne "") {
+    $cheminOpenBLAS = $OpenBLAS.Replace("\", "/")
+    if (-not ((Test-Path (Join-Path $OpenBLAS "lib\libopenblas.dll.a")) -or
+              (Test-Path (Join-Path $OpenBLAS "lib\libopenblas.lib")))) {
+        Write-Error ("MatLibre : « $OpenBLAS » ne ressemble pas a OpenBLAS : " +
+                     "lib\libopenblas.dll.a (ou .lib) est attendu dedans.")
+    }
+    $prefixes += $cheminOpenBLAS
+    # Donne a la main, OpenBLAS est exige : un echec de detection doit se voir.
+    $argumentsConfiguration += "-DMATLIBRE_LAPACK=ON"
+}
+if ($prefixes.Count -gt 0) {
+    $argumentsConfiguration += "-DCMAKE_PREFIX_PATH=$($prefixes -join ';')"
 }
 
 Write-Host "MatLibre : configuration ($type) dans $Dossier"
