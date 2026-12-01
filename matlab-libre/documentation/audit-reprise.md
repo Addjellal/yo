@@ -985,3 +985,7 @@ d'exemple dans l'éditeur, caché derrière la fenêtre Simulink, et un bloc
 glissé sans modèle ouvert était refusé. Les deux ouvrent désormais un
 modèle vide, comme dans Simulink (`b5ff50a`).
 
+La nuit lancée sur `main` après cette fusion (`efd6066`) est la première
+entièrement verte : ses dix tâches passent, ASan en quatre parts de
+45 min à 1 h 50.
+

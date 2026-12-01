@@ -11,7 +11,8 @@
 #   couverture    la batterie instrumentée (gcov), le tableau par fichier
 #                 dans le résumé de la tâche
 #   macos         construction (Apple clang, libc++, Qt) et tests rapides
-#   windows       construction MinGW (MSYS2, Qt) et tests rapides
+#   windows       construction MinGW (MSYS2, Qt, l'archive Windows
+#                 d'OpenBLAS), tests rapides et installation
 #
 # Les tâches sont indépendantes : une qui échoue n'arrête pas les autres.
 # GitHub ne lance un workflow planifié que depuis la branche par défaut :
@@ -252,15 +253,29 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-qt6-base
+      # OpenBLAS comme un utilisateur de Windows l'obtient : l'archive des
+      # versions du projet, dépliée dans C:\OpenBLAS, où la construction le
+      # trouve seule et d'où elle copie sa DLL à côté des exécutables.
+      - name: OpenBLAS
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.3.28 --repo OpenMathLib/OpenBLAS --pattern "*x64.zip" --dir "$env:RUNNER_TEMP"
+          $archive = Get-ChildItem "$env:RUNNER_TEMP\*x64.zip" | Select-Object -First 1
+          Write-Host "archive : $($archive.Name)"
+          Expand-Archive $archive.FullName -DestinationPath C:\OpenBLAS
+          Get-ChildItem -Recurse C:\OpenBLAS -Filter "libopenblas*" | ForEach-Object { $_.FullName }
       - name: Construire
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMATLIBRE_LAPACK=ON
           cmake --build build -j4
       - name: Tests rapides
         working-directory: matlab-libre/build
         run: ctest -LE lent -j4 --timeout 1800 --output-on-failure
-      # L'installé emporte ses DLL — runtime du compilateur, Qt, greffons,
-      # qt.conf — et la console démarre sans MSYS2 dans le PATH. (Les
+      # L'installé emporte ses DLL — runtime du compilateur, OpenBLAS et sa
+      # licence, Qt, greffons, qt.conf — et la console démarre sans MSYS2
+      # dans le PATH, eig passant par OpenBLAS. (Les
       # bibliothèques dont dépend le Qt de MSYS2 lui-même, ICU et les
       # autres, restent dans MSYS2 : le bureau installé ne se lance donc
       # pas ici sans lui, ce que fait le Qt de l'installateur officiel.)
@@ -269,13 +284,15 @@ jobs:
           cmake --install build --prefix "$RUNNER_TEMP/prefixe"
           bin="$(cygpath -u "$RUNNER_TEMP")/prefixe/bin"
           for f in matlibre.exe matlibre-bureau.exe libstdc++-6.dll Qt6Core.dll qt.conf \
-                   greffons/platforms/qwindows.dll; do
+                   greffons/platforms/qwindows.dll libopenblas.dll \
+                   ../share/doc/MatLibre/licences/OpenBLAS.txt; do
             test -e "$bin/$f" || { echo "::error::$f manque a l'installation"; exit 1; }
           done
           cd "$RUNNER_TEMP"
           env -u MATLIBRE_TOOLBOX PATH="/c/Windows/System32:/c/Windows" \
-            "$bin/matlibre.exe" -q -e "disp(exist('tf'))" | tee sortie.txt
-          grep -Eq '^ *2' sortie.txt
+            "$bin/matlibre.exe" -q -e "disp(exist('tf')); A = magic(4) + magic(4)'; disp(abs(max(eig(A)) - 68) < 1e-9)" \
+            | tee sortie.txt
+          grep -Eq '^ *2' sortie.txt && grep -Eq '^ *1$' sortie.txt
       - name: Journaux, en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v4

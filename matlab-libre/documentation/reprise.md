@@ -417,20 +417,16 @@ cherche un fragment de l'anglais, ou l'identifiant.
 faites P2, P4, P6, P7, P3, P9, P5 et les constats P40, P41, P42 (section
 3, et la fin d'`audit-reprise.md`).
 
-**L'intégration continue d'abord.** Les nuits planifiées sur `main`
-(29 et 30 novembre, `878b0f9`) sont vertes — batterie entière avec
-LAPACK, construction sans Qt, TSan, couverture, macOS et Windows, bureau
-compris —, sauf ASan, qui dépassait son délai et a révélé le défaut de
-`parfor` (section 3, dernière ligne : les deux sont corrigés). À relire
-au prochain passage :
-- **ASan en quatre parts** : chacune doit finir sous ses 5 h 30 ; les
-  plus longues (`test_simulink`, `test_aide`) devraient y prendre de deux
-  à trois heures ;
-- **l'installation sous Windows**, que la nuit vérifie désormais ;
-- sous Windows, le script du bureau qui pose et simule tous les blocs
-  de la bibliothèque prend plus d'une minute, contre dix secondes sous
-  Linux : une lenteur propre à Windows, à mesurer (le parcours du
-  dossier courant à chaque appel de fonction ?).
+**L'intégration continue est verte.** La nuit lancée sur `main` après la
+fusion de la PR #6 (`efd6066`, le 30 novembre) passe ses dix tâches :
+batterie entière avec LAPACK, construction sans Qt avec l'installation
+et les archives, TSan, couverture, macOS et Windows — bureau et
+installation compris —, et ASan en quatre parts, qui tiennent de 45 min
+à 1 h 50 (d'un seul tenant, ASan dépassait 5 h 30). Une tâche rouge
+désormais est un défaut, non un réglage. Reste à mesurer, sous Windows,
+le script du bureau qui pose et simule tous les blocs de la
+bibliothèque : plus d'une minute, contre dix secondes sous Linux (le
+parcours du dossier courant à chaque appel de fonction ?).
 
 **La suite du tableau** : P10 (le PNG sans dépendance), P11
 (`jsondecode` natif), P13 (un scalaire sans allocation), P38, P12, P15…

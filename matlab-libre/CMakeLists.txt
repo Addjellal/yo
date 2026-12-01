@@ -128,7 +128,25 @@ endif()
 set(MATLIBRE_LAPACK AUTO CACHE STRING "LAPACK et BLAS : AUTO, ON ou OFF")
 set_property(CACHE MATLIBRE_LAPACK PROPERTY STRINGS AUTO ON OFF)
 set(MATLIBRE_LAPACK_LIE OFF)
+set(MATLIBRE_DLL_LAPACK)
 if(NOT MATLIBRE_LAPACK STREQUAL "OFF")
+  # Sous Windows, OpenBLAS n'est sur aucun chemin que CMake regarde. On le
+  # cherche là où installation.md dit de le déplier — l'archive Windows de
+  # ses versions, dans C:\OpenBLAS (ou C:\OpenBLAS-0.3.28...), éventuellement
+  # un dossier plus bas —, comme Qt l'est dans C:\Qt. -DCMAKE_PREFIX_PATH
+  # passe avant.
+  if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+    file(GLOB MATLIBRE_OPENBLAS_CANDIDATS LIST_DIRECTORIES true
+         "C:/OpenBLAS*" "C:/OpenBLAS*/*" "C:/opt/OpenBLAS*")
+    list(SORT MATLIBRE_OPENBLAS_CANDIDATS COMPARE NATURAL ORDER DESCENDING)
+    foreach(candidat ${MATLIBRE_OPENBLAS_CANDIDATS})
+      if(EXISTS "${candidat}/lib/libopenblas.dll.a" OR EXISTS "${candidat}/lib/libopenblas.lib")
+        list(APPEND CMAKE_PREFIX_PATH "${candidat}")
+        message(STATUS "MatLibre : OpenBLAS trouve dans ${candidat}")
+        break()
+      endif()
+    endforeach()
+  endif()
   if(MATLIBRE_LAPACK STREQUAL "ON")
     find_package(LAPACK REQUIRED)
   else()
@@ -139,9 +157,51 @@ if(NOT MATLIBRE_LAPACK STREQUAL "OFF")
     target_compile_definitions(matlibre_coeur PRIVATE MATLIBRE_AVEC_LAPACK)
     set(MATLIBRE_LAPACK_LIE ON)
     message(STATUS "MatLibre : LAPACK et BLAS employes (${LAPACK_LIBRARIES})")
+    # Sous Windows, la DLL qui va avec la bibliothèque d'importation
+    # (libopenblas.dll.a ou .lib) doit voyager à côté des exécutables,
+    # comme celles de Qt, avec le runtime Fortran de MinGW quand il
+    # l'accompagne (le paquet de MSYS2). Elle est cherchée dans ../bin, où
+    # la range l'archive d'OpenBLAS, puis à côté de la bibliothèque.
+    if(WIN32)
+      foreach(bib ${LAPACK_LIBRARIES})
+        if(bib MATCHES "\\.(dll\\.a|lib)$")
+          get_filename_component(dossier "${bib}" DIRECTORY)
+          get_filename_component(nom "${bib}" NAME)
+          string(REGEX REPLACE "\\.(dll\\.a|lib)$" "" nom "${nom}")
+          set(trouvee OFF)
+          foreach(essai "${dossier}/../bin" "${dossier}")
+            if(EXISTS "${essai}/${nom}.dll")
+              get_filename_component(essai "${essai}" ABSOLUTE)
+              list(APPEND MATLIBRE_DLL_LAPACK "${essai}/${nom}.dll")
+              foreach(fortran libgfortran-5 libquadmath-0 libgomp-1)
+                if(EXISTS "${essai}/${fortran}.dll")
+                  list(APPEND MATLIBRE_DLL_LAPACK "${essai}/${fortran}.dll")
+                endif()
+              endforeach()
+              set(trouvee ON)
+              break()
+            endif()
+          endforeach()
+          if(NOT trouvee)
+            message(WARNING "MatLibre : la DLL de ${bib} est introuvable ; les "
+                            "executables ne demarreront qu'avec elle dans le PATH.")
+          endif()
+        endif()
+      endforeach()
+      list(REMOVE_DUPLICATES MATLIBRE_DLL_LAPACK)
+      if(MATLIBRE_DLL_LAPACK)
+        message(STATUS "MatLibre : ${MATLIBRE_DLL_LAPACK} copiees a cote des executables")
+      endif()
+    endif()
   else()
-    message(STATUS "MatLibre : pas de LAPACK, l'algebre lineaire du depot sert seule "
-                   "(apt install libopenblas-dev pour l'accelerer)")
+    if(WIN32)
+      message(STATUS "MatLibre : pas de LAPACK, l'algebre lineaire du depot sert seule "
+                     "(l'archive Windows d'OpenBLAS depliee dans C:\\OpenBLAS l'accelere ; "
+                     "voir installation.md)")
+    else()
+      message(STATUS "MatLibre : pas de LAPACK, l'algebre lineaire du depot sert seule "
+                     "(apt install libopenblas-dev pour l'accelerer)")
+    endif()
   endif()
 endif()
 
@@ -173,11 +233,17 @@ if(WIN32)
       endif()
     endforeach()
   endif()
-  if(MATLIBRE_DLL_RUNTIME)
+  if(MATLIBRE_DLL_RUNTIME OR MATLIBRE_DLL_LAPACK)
     add_custom_command(TARGET matlibre POST_BUILD
-      COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${MATLIBRE_DLL_RUNTIME}
-              "$<TARGET_FILE_DIR:matlibre>"
-      COMMENT "Depot du runtime du compilateur a cote de matlibre")
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+              ${MATLIBRE_DLL_RUNTIME} ${MATLIBRE_DLL_LAPACK} "$<TARGET_FILE_DIR:matlibre>"
+      COMMENT "Depot du runtime du compilateur et d'OpenBLAS a cote de matlibre")
+  endif()
+  # Livrer la DLL d'OpenBLAS, c'est livrer sa licence (BSD), et celle de
+  # LAPACK qu'elle contient.
+  if(MATLIBRE_DLL_LAPACK)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/licences/OpenBLAS.txt
+            DESTINATION ${CMAKE_INSTALL_DOCDIR}/licences)
   endif()
   install(CODE "
     set(_bin \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\")
