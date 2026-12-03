@@ -58,6 +58,14 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMATLIBRE_LAPACK=ON
           cmake --build build -j4
+      # Le banc dans le résumé de la tâche : le même sur les trois systèmes,
+      # il dit ce qui est lent ici et non là (un appel de fonction sous
+      # Windows, par exemple).
+      - name: Banc de performance
+        run: |
+          build/bin/matlibre --path toolbox outils/banc.m | tee banc.txt
+          { echo '## Banc de performance (Linux)'; echo; echo '```'; cat banc.txt; echo '```'; } \
+            >> "$GITHUB_STEP_SUMMARY"
       - name: Batterie
         working-directory: matlab-libre/build
         run: ctest -j4 --timeout 7000 --output-on-failure
@@ -222,6 +230,11 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
           cmake --build build -j3
+      - name: Banc de performance
+        run: |
+          build/bin/matlibre --path toolbox outils/banc.m | tee banc.txt
+          { echo '## Banc de performance (macOS)'; echo; echo '```'; cat banc.txt; echo '```'; } \
+            >> "$GITHUB_STEP_SUMMARY"
       - name: Tests rapides
         working-directory: matlab-libre/build
         run: ctest -LE lent -j3 --timeout 1800 --output-on-failure
@@ -270,6 +283,11 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMATLIBRE_LAPACK=ON
           cmake --build build -j4
+      - name: Banc de performance
+        run: |
+          build/bin/matlibre --path toolbox outils/banc.m | tee banc.txt
+          { echo '## Banc de performance (Windows)'; echo; echo '```'; cat banc.txt; echo '```'; } \
+            >> "$(cygpath -u "$GITHUB_STEP_SUMMARY")"
       - name: Tests rapides
         working-directory: matlab-libre/build
         run: ctest -LE lent -j4 --timeout 1800 --output-on-failure
