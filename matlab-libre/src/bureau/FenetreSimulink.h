@@ -20,6 +20,7 @@
 #include <QMainWindow>
 #include <QPointF>
 #include <QRectF>
+#include <QSet>
 #include <QVector>
 #include <QString>
 #include <QStringList>
@@ -38,12 +39,17 @@ class QTreeWidgetItem;
 class ToileSimulink;
 
 // Un bloc de la bibliothèque : sa famille, son type, ce qu'il fait, et
-// les paramètres qu'ADD_BLOCK lui reconnaît.
+// les paramètres qu'ADD_BLOCK lui reconnaît. Le nom et la famille qu'on
+// montre sont ceux de Simulink, lus dans le catalogue des blocs
+// (MATLIBRE_SL_CATALOGUE) ; CHEMIN ne se donne que pour une variante
+// d'un type que Simulink range sous son propre nom (« Resettable
+// Delay », réglage d'un Delay).
 struct BlocBibliotheque {
     const char* famille;
     const char* type;
     const char* resume;
     const char* parametres;   // « Nom, VALEUR » prêts pour ADD_BLOCK
+    const char* chemin = nullptr;  // « simulink/Discrete/Resettable Delay »
 };
 
 // La bibliothèque entière, terminée par une entrée à famille nulle. Elle
@@ -61,6 +67,14 @@ public:
     void definirModeles(const QStringList& noms);
     // Le schéma relevé par le moteur : la toile, et l'inventaire du modèle.
     void definirSchema(const SchemaSimulink& schema);
+    // Les chemins de chaque type dans les bibliothèques de Simulink : la
+    // bibliothèque se range alors comme celle de Simulink — « Simulink »,
+    // « Sources », « Sine Wave » —, et un bloc posé prend ce nom.
+    void definirCatalogue(const QMap<QString, QStringList>& chemins);
+    // Le champ de recherche de la bibliothèque.
+    QLineEdit* rechercheBibliotheque() const { return rechercheBibliotheque_; }
+    // L'entrée de la bibliothèque d'un type, ou nullptr.
+    QTreeWidgetItem* entreeBibliotheque(const QString& type) const;
 
     // Publiés pour que la fenêtre se vérifie sans être montrée.
     QTreeWidget* bibliotheque() const { return bibliotheque_; }
@@ -137,6 +151,10 @@ private slots:
 
 private:
     void construireBibliotheque();
+    void filtrerBibliotheque(const QString& texte);
+    // Un nom de bloc libre dans le schéma affiché : « Gain », puis
+    // « Gain1 », « Gain2 »… comme Simulink.
+    QString nomLibre(const QString& base) const;
     // Un modèle va naître de la commande qu'on envoie : on retient les
     // modèles d'avant, et le premier nom neuf que publie le moteur sera
     // choisi, comme Simulink ouvre le modèle qu'il vient de créer.
@@ -154,6 +172,8 @@ private:
     void poserEtat(const QString& texte);
 
     QTreeWidget* bibliotheque_;
+    QLineEdit* rechercheBibliotheque_ = nullptr;
+    QMap<QString, QStringList> catalogue_;
     QListWidget* modeles_;
     QTreeWidget* explorateur_;
     ToileSimulink* toile_;
@@ -187,7 +207,8 @@ private:
     SchemaSimulink dernier_;
     // Le compte des blocs posés depuis la bibliothèque : de quoi donner
     // un nom neuf à chacun sans écraser le précédent.
-    int poses_ = 0;
+    // Les noms des blocs lâchés dont le schéma n'est pas encore revenu.
+    QSet<QString> nomsPoses_;
     // Les modèles d'avant la création demandée, et le nombre de
     // publications qu'on attend encore le neuf (zéro : rien n'est attendu).
     QStringList avantNouveau_;

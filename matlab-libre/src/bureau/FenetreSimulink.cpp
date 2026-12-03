@@ -22,6 +22,10 @@
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
+#include <QSet>
+#include <functional>
+#include <algorithm>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -206,8 +210,9 @@ const BlocBibliotheque blocs[] = {
     {"Aiguillage", "concatenate", "Met ses entrées bout à bout", "'NumInputs', 2"},
     {"Aiguillage", "multiportswitch", "La première entrée choisit laquelle passe",
      "'Inputs', 2, 'DataPortOrder', 'Zero-based contiguous'"},
-    {"Aiguillage", "multiportswitch", "Index Vector : l'élément de l'entrée que la commande désigne",
-     "'Inputs', 1, 'DataPortOrder', 'Zero-based contiguous'"},
+    {"Aiguillage", "multiportswitch", "L'élément de l'entrée que la commande désigne",
+     "'Inputs', 1, 'DataPortOrder', 'Zero-based contiguous'",
+     "simulink/Signal Routing/Index Vector"},
     {"Aiguillage", "environmentcontroller", "Rend l'entrée Sim en simulation", ""},
     {"Aiguillage", "bustovector", "Un bus de scalaires, en vecteur", ""},
     {"Aiguillage", "busassignment", "Remplace des éléments d'un bus par leur nom",
@@ -269,7 +274,8 @@ const BlocBibliotheque blocs[] = {
     {"Continu", "descriptorstatespace", "E dx/dt = A x + B u, E singulière permise",
      "'E', 1, 'A', -1, 'B', 1, 'C', 1, 'D', 0"},
 
-    {"Discret", "delay", "Retard d'un pas : 1/z", "'InitialCondition', 0"},
+    {"Discret", "delay", "Retard d'un pas : 1/z", "'InitialCondition', 0",
+     "simulink/Discrete/Unit Delay"},
     {"Discret", "memory", "La valeur du pas précédent", "'InitialCondition', 0"},
     {"Discret", "zoh", "Tenue d'ordre zéro", "'SampleTime', 0.1"},
     {"Discret", "discretederivative", "K (u - u d'avant) / Ts", "'gainval', 1"},
@@ -288,20 +294,20 @@ const BlocBibliotheque blocs[] = {
      "'Numerator', 1, 'Denominator', [1 -0.5], 'SampleTime', 0.1"},
     {"Discret", "transferfcndirectformii", "Une transmittance en forme directe II",
      "'NumCoefVec', [0.2 0.3 0.2], 'DenCoefVec', [-0.9 0.6]"},
-    {"Discret", "delay", "Resettable Delay : se remet par l'entrée R, repart de x0",
-     "'ExternalReset', 'Rising', 'InitialConditionSource', 'Input port', 'SampleTime', 0.1"},
-    {"Discret", "delay", "Enabled Delay : tient sa sortie tant que enable est nul",
-     "'ShowEnablePort', 'on', 'SampleTime', 0.1"},
-    {"Discret", "delay", "Variable Integer Delay : la longueur par l'entrée d",
-     "'DelayLengthSource', 'Input port', 'SampleTime', 0.1"},
-    {"Discret", "discreteintegrator", "Un intégrateur discret borné",
-     "'LimitOutput', 'on', 'UpperSaturationLimit', 1, 'LowerSaturationLimit', -1, "
-     "'SampleTime', 0.1"},
+    {"Discret", "delay", "Se remet par l'entrée R, repart de x0",
+     "'ExternalReset', 'Rising', 'InitialConditionSource', 'Input port', 'SampleTime', 0.1",
+     "simulink/Discrete/Resettable Delay"},
+    {"Discret", "delay", "Tient sa sortie tant que enable est nul",
+     "'ShowEnablePort', 'on', 'SampleTime', 0.1", "simulink/Discrete/Enabled Delay"},
+    {"Discret", "delay", "Un retard dont la longueur vient de l'entrée d",
+     "'DelayLengthSource', 'Input port', 'SampleTime', 0.1",
+     "simulink/Discrete/Variable Integer Delay"},
     {"Discret", "discretefirfilter", "Un filtre à réponse impulsionnelle finie",
      "'Coefficients', [0.5 0.5], 'SampleTime', 0.1"},
     {"Discret", "transferfcnfirstorder", "(1 - p) z / (z - p)", "'PoleZ', 0.95"},
     {"Discret", "pidcontroller", "Un PID discret, borné, à remise",
-     "'TimeDomain', 'Discrete-time', 'SampleTime', 0.1"},
+     "'TimeDomain', 'Discrete-time', 'SampleTime', 0.1",
+     "simulink/Discrete/Discrete PID Controller"},
     {"Discret", "transferfcnleadorlag", "K (z - zéro) / (z - pôle)",
      "'PoleZ', 0.95, 'ZeroZ', 0.75"},
     {"Discret", "transferfcnrealzero", "(z - zéro) / z", "'ZeroZ', 0.75"},
@@ -549,11 +555,19 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
     bibliotheque_ = new QTreeWidget;
     bibliotheque_->setHeaderLabels({QStringLiteral("Bloc"), QStringLiteral("Ce qu'il fait")});
     bibliotheque_->header()->setStretchLastSection(true);
-    bibliotheque_->setColumnWidth(0, 190);
+    bibliotheque_->setColumnWidth(0, 215);
     // On traîne un bloc de la bibliothèque jusqu'à la feuille, comme dans
     // Simulink ; à défaut, « Insérer » écrit sa ligne dans l'éditeur.
     bibliotheque_->setDragEnabled(true);
     bibliotheque_->setDragDropMode(QAbstractItemView::DragOnly);
+    // La recherche, au-dessus de l'arbre, comme dans le navigateur de
+    // Simulink : « gain », « delay », « intégr »…
+    rechercheBibliotheque_ = new QLineEdit;
+    rechercheBibliotheque_->setPlaceholderText(QStringLiteral("Rechercher un bloc"));
+    rechercheBibliotheque_->setClearButtonEnabled(true);
+    connect(rechercheBibliotheque_, &QLineEdit::textChanged, this,
+            &FenetreSimulink::filtrerBibliotheque);
+    colonneGauche->addWidget(rechercheBibliotheque_);
     colonneGauche->addWidget(bibliotheque_, 1);
     description_ = new QLabel;
     description_->setWordWrap(true);
@@ -910,7 +924,10 @@ void FenetreSimulink::surBlocDepose(const QPointF& place) {
         return;
     }
     const QString parametres = item->data(1, Qt::UserRole).toString();
-    const QString nom = QStringLiteral("%1%2").arg(type).arg(++poses_);
+    // Le bloc prend le nom qu'il porte dans la bibliothèque, numéroté s'il
+    // est déjà pris : « Sine Wave », « Sine Wave1 », comme dans Simulink.
+    const QString nom = nomLibre(item->text(0));
+    nomsPoses_.insert(nom);
     // Un bloc pose garde la place ou on l'a lache : c'est POSITION qui la
     // retient, et le schema ne se replace donc plus tout seul.
     const double demiL = type == QLatin1String("sum") ? 0.5 : 0.85;
@@ -1036,27 +1053,231 @@ void FenetreSimulink::construireBarre() {
             [this](bool montrer) { dockBibliotheque_->setVisible(montrer); });
 }
 
+namespace {
+
+// La place d'un bloc dans les bibliothèques de Simulink, d'après son
+// chemin : « simulink/Sources/Sine Wave » est dans Simulink, famille
+// Sources ; « fl_lib/Electrical/Electrical Elements/Resistor » dans
+// Simscape, famille Electrical ; « sflib/Chart » dans Stateflow.
+struct PlaceSimulink {
+    QString bibliotheque;
+    QString famille;
+    QString nom;
+};
+
+PlaceSimulink placeDeChemin(const QString& chemin) {
+    const QStringList morceaux = chemin.split(QLatin1Char('/'));
+    PlaceSimulink p;
+    p.nom = morceaux.last();
+    const QString racine = morceaux.first();
+    if (racine == QLatin1String("simulink")) {
+        p.bibliotheque = QStringLiteral("Simulink");
+        p.famille = morceaux.size() > 2 ? morceaux[1] : QString();
+    } else if (racine == QLatin1String("fl_lib")) {
+        p.bibliotheque = QStringLiteral("Simscape");
+        p.famille = morceaux.size() > 2 ? morceaux[1] : QString();
+    } else if (racine == QLatin1String("nesl_utility")) {
+        p.bibliotheque = QStringLiteral("Simscape");
+        p.famille = QStringLiteral("Utilities");
+    } else if (racine == QLatin1String("sflib")) {
+        p.bibliotheque = QStringLiteral("Stateflow");
+    } else {
+        p.bibliotheque = racine;
+        p.famille = morceaux.size() > 2 ? morceaux[1] : QString();
+    }
+    return p;
+}
+
+// La famille de Simulink qui répond à une famille de la table, pour un
+// bloc que le catalogue ne connaîtrait pas.
+PlaceSimulink placeParDefaut(const BlocBibliotheque& b) {
+    static const QMap<QString, QString> familles = {
+        {QStringLiteral("Sources"), QStringLiteral("Sources")},
+        {QStringLiteral("Sorties"), QStringLiteral("Sinks")},
+        {QStringLiteral("Continu"), QStringLiteral("Continuous")},
+        {QStringLiteral("Discret"), QStringLiteral("Discrete")},
+        {QString::fromUtf8("Opérations"), QStringLiteral("Math Operations")},
+        {QStringLiteral("Matrices"), QStringLiteral("Matrix Operations")},
+        {QStringLiteral("Logique"), QStringLiteral("Logic and Bit Operations")},
+        {QString::fromUtf8("Non-linéarités"), QStringLiteral("Discontinuities")},
+        {QStringLiteral("Aiguillage"), QStringLiteral("Signal Routing")},
+        {QStringLiteral("Fonctions"), QStringLiteral("User-Defined Functions")},
+        {QString::fromUtf8("Sous-systèmes"), QStringLiteral("Ports & Subsystems")}};
+    PlaceSimulink p;
+    p.nom = QLatin1String(b.type);
+    const QString famille = QString::fromUtf8(b.famille);
+    if (famille == QLatin1String("Simscape")) {
+        p.bibliotheque = QStringLiteral("Simscape");
+        p.famille = QStringLiteral("Utilities");
+    } else if (famille == QLatin1String("Stateflow")) {
+        p.bibliotheque = QStringLiteral("Stateflow");
+    } else {
+        p.bibliotheque = QStringLiteral("Simulink");
+        p.famille = familles.value(famille, famille);
+    }
+    return p;
+}
+
+const QString kCourants = QStringLiteral("Commonly Used Blocks");
+
+QTreeWidgetItem* nouvelleFamille(QTreeWidgetItem* parent, QTreeWidget* arbre,
+                                 const QString& nom) {
+    auto* f = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(arbre);
+    f->setText(0, nom);
+    QFont grasse = f->font(0);
+    grasse.setBold(true);
+    f->setFont(0, grasse);
+    // Une famille ne se glisse pas sur la feuille : seuls les blocs le font.
+    f->setFlags(f->flags() & ~Qt::ItemIsDragEnabled);
+    return f;
+}
+
+}  // namespace
+
 void FenetreSimulink::construireBibliotheque() {
     bibliotheque_->clear();
-    QTreeWidgetItem* famille = nullptr;
-    QString familleCourante;
-    for (const BlocBibliotheque* b = blocs; b->famille; ++b) {
-        // Le fichier est en UTF-8 : lire « Opérations » comme du Latin-1
-        // donnait « OpÃ©rations » dans l'arbre.
-        if (familleCourante != QString::fromUtf8(b->famille)) {
-            familleCourante = QString::fromUtf8(b->famille);
-            famille = new QTreeWidgetItem(bibliotheque_);
-            famille->setText(0, familleCourante);
-            QFont grasse = famille->font(0);
-            grasse.setBold(true);
-            famille->setFont(0, grasse);
-            famille->setExpanded(true);
+    auto feuille = [](QTreeWidgetItem* parent, const BlocBibliotheque& b, const QString& nom) {
+        auto* entree = new QTreeWidgetItem(parent);
+        entree->setText(0, nom);
+        entree->setText(1, QString::fromUtf8(b.resume));
+        entree->setToolTip(0, QStringLiteral("%1 — %2").arg(nom, QString::fromUtf8(b.resume)));
+        entree->setData(0, Qt::UserRole, QLatin1String(b.type));
+        entree->setData(1, Qt::UserRole, QString::fromUtf8(b.parametres));
+        return entree;
+    };
+
+    if (catalogue_.isEmpty()) {
+        // En attendant le catalogue, que publie le fil de calcul : les
+        // familles de la table, les blocs sous leur type.
+        QTreeWidgetItem* famille = nullptr;
+        QString familleCourante;
+        for (const BlocBibliotheque* b = blocs; b->famille; ++b) {
+            // Le fichier est en UTF-8 : lire « Opérations » comme du
+            // Latin-1 donnait « OpÃ©rations » dans l'arbre.
+            if (familleCourante != QString::fromUtf8(b->famille)) {
+                familleCourante = QString::fromUtf8(b->famille);
+                famille = nouvelleFamille(nullptr, bibliotheque_, familleCourante);
+                famille->setExpanded(true);
+            }
+            feuille(famille, *b, QLatin1String(b->type));
         }
-        auto* entree = new QTreeWidgetItem(famille);
-        entree->setText(0, QLatin1String(b->type));
-        entree->setText(1, QString::fromUtf8(b->resume));
-        entree->setData(0, Qt::UserRole, QLatin1String(b->type));
-        entree->setData(1, Qt::UserRole, QString::fromUtf8(b->parametres));
+        filtrerBibliotheque(rechercheBibliotheque_ ? rechercheBibliotheque_->text() : QString());
+        return;
+    }
+
+    // Comme le navigateur de bibliothèques de Simulink : « Simulink »,
+    // « Simscape », « Stateflow », et dans chacune ses familles par ordre
+    // alphabétique — « Commonly Used Blocks » en tête —, les blocs sous le
+    // nom qu'ils y portent, eux aussi dans l'ordre alphabétique.
+    struct Place {
+        PlaceSimulink ou;
+        const BlocBibliotheque* bloc;
+    };
+    QVector<Place> places;
+    for (const BlocBibliotheque* b = blocs; b->famille; ++b) {
+        const QStringList chemins = catalogue_.value(QLatin1String(b->type));
+        QString chemin = b->chemin ? QLatin1String(b->chemin) : QString();
+        if (chemin.isEmpty())
+            for (const QString& c : chemins)
+                if (!c.contains(QLatin1String("/") + kCourants + QLatin1String("/"))) {
+                    chemin = c;
+                    break;
+                }
+        PlaceSimulink ou = chemin.isEmpty() ? placeParDefaut(*b) : placeDeChemin(chemin);
+        places.push_back({ou, b});
+        // Les blocs de tous les jours sont aussi rangés à part, comme dans
+        // Simulink.
+        if (ou.bibliotheque == QLatin1String("Simulink") &&
+            chemins.contains(QStringLiteral("simulink/") + kCourants + QLatin1Char('/') + ou.nom))
+            places.push_back({{ou.bibliotheque, kCourants, ou.nom}, b});
+    }
+    auto rangBibliotheque = [](const QString& n) {
+        if (n == QLatin1String("Simulink")) return 0;
+        if (n == QLatin1String("Simscape")) return 1;
+        if (n == QLatin1String("Stateflow")) return 2;
+        return 3;
+    };
+    std::stable_sort(places.begin(), places.end(), [&](const Place& a, const Place& b) {
+        const int ra = rangBibliotheque(a.ou.bibliotheque);
+        const int rb = rangBibliotheque(b.ou.bibliotheque);
+        if (ra != rb) return ra < rb;
+        if (a.ou.bibliotheque != b.ou.bibliotheque) return a.ou.bibliotheque < b.ou.bibliotheque;
+        if (a.ou.famille != b.ou.famille) {
+            if (a.ou.famille == kCourants) return true;
+            if (b.ou.famille == kCourants) return false;
+            return a.ou.famille.compare(b.ou.famille, Qt::CaseInsensitive) < 0;
+        }
+        return a.ou.nom.compare(b.ou.nom, Qt::CaseInsensitive) < 0;
+    });
+    QTreeWidgetItem* bibliotheque = nullptr;
+    QTreeWidgetItem* famille = nullptr;
+    for (const Place& p : places) {
+        if (!bibliotheque || bibliotheque->text(0) != p.ou.bibliotheque) {
+            bibliotheque = nouvelleFamille(nullptr, bibliotheque_, p.ou.bibliotheque);
+            bibliotheque->setExpanded(true);
+            famille = nullptr;
+        }
+        QTreeWidgetItem* parent = bibliotheque;
+        if (!p.ou.famille.isEmpty()) {
+            if (!famille || famille->text(0) != p.ou.famille) {
+                famille = nouvelleFamille(bibliotheque, nullptr, p.ou.famille);
+                famille->setExpanded(p.ou.famille == kCourants);
+            }
+            parent = famille;
+        }
+        feuille(parent, *p.bloc, p.ou.nom);
+    }
+    filtrerBibliotheque(rechercheBibliotheque_ ? rechercheBibliotheque_->text() : QString());
+}
+
+void FenetreSimulink::definirCatalogue(const QMap<QString, QStringList>& chemins) {
+    if (chemins.isEmpty() || chemins == catalogue_) return;
+    catalogue_ = chemins;
+    construireBibliotheque();
+}
+
+// La recherche montre les blocs dont le nom, le type ou la description
+// contient le texte, et ouvre leurs familles ; vide, elle rend l'arbre tel
+// qu'il était rangé.
+void FenetreSimulink::filtrerBibliotheque(const QString& texte) {
+    const QString cherche = texte.trimmed();
+    std::function<bool(QTreeWidgetItem*)> visiter = [&](QTreeWidgetItem* item) {
+        if (item->childCount() == 0 && !item->data(0, Qt::UserRole).toString().isEmpty()) {
+            const bool garde =
+                cherche.isEmpty() || item->text(0).contains(cherche, Qt::CaseInsensitive) ||
+                item->text(1).contains(cherche, Qt::CaseInsensitive) ||
+                item->data(0, Qt::UserRole).toString().contains(cherche, Qt::CaseInsensitive);
+            item->setHidden(!garde);
+            return garde;
+        }
+        bool visible = false;
+        for (int k = 0; k < item->childCount(); ++k) visible = visiter(item->child(k)) || visible;
+        item->setHidden(!visible);
+        if (!cherche.isEmpty() && visible) item->setExpanded(true);
+        else if (cherche.isEmpty())
+            item->setExpanded(!item->parent() || item->text(0) == kCourants ||
+                              catalogue_.isEmpty());
+        return visible;
+    };
+    for (int k = 0; k < bibliotheque_->topLevelItemCount(); ++k)
+        visiter(bibliotheque_->topLevelItem(k));
+}
+
+QTreeWidgetItem* FenetreSimulink::entreeBibliotheque(const QString& type) const {
+    for (QTreeWidgetItemIterator it(bibliotheque_); *it; ++it)
+        if ((*it)->data(0, Qt::UserRole).toString() == type) return *it;
+    return nullptr;
+}
+
+QString FenetreSimulink::nomLibre(const QString& base) const {
+    // Les noms qu'on vient de demander comptent aussi : deux blocs lâchés
+    // avant que le schéma ne revienne n'ont pas à porter le même nom.
+    QSet<QString> pris = nomsPoses_;
+    for (const BlocSchema& b : dernier_.blocs) pris.insert(b.nom);
+    if (!pris.contains(base)) return base;
+    for (int k = 1;; ++k) {
+        const QString nom = base + QString::number(k);
+        if (!pris.contains(nom)) return nom;
     }
 }
 
@@ -1120,6 +1341,7 @@ void FenetreSimulink::definirModeles(const QStringList& noms) {
 
 void FenetreSimulink::definirSchema(const SchemaSimulink& schema) {
     if (schema.nom != ancreAffichee()) return;   // une réponse en retard
+    for (const BlocSchema& b : schema.blocs) nomsPoses_.remove(b.nom);
     explorateur_->clear();
     if (!schema.erreur.isEmpty()) {
         titreToile_->setText(QStringLiteral("%1 — %2").arg(schema.nom, schema.erreur));
@@ -1218,9 +1440,11 @@ QString FenetreSimulink::ligneInsertion() const {
     if (!item || item->data(0, Qt::UserRole).toString().isEmpty()) return QString();
     const QString type = item->data(0, Qt::UserRole).toString();
     const QString parametres = item->data(1, Qt::UserRole).toString();
-    // Un nom par défaut tiré du type : il suffit d'un nom, et celui-là se
-    // renomme d'un geste dans l'éditeur.
-    QString ligne = QStringLiteral("m = add_block(m, '%1', '%1'").arg(type);
+    // Le nom du bloc dans la bibliothèque, « Sine Wave » : il suffit d'un
+    // nom, et celui-là se renomme d'un geste dans l'éditeur.
+    QString nom = item->text(0);
+    nom.replace(QLatin1Char('\''), QStringLiteral("''"));
+    QString ligne = QStringLiteral("m = add_block(m, '%1', '%2'").arg(type, nom);
     if (!parametres.isEmpty()) ligne += QStringLiteral(", ") + parametres;
     ligne += QStringLiteral(");");
     return ligne;
@@ -1236,8 +1460,8 @@ void FenetreSimulink::montrerBloc() {
             "écrit plutôt sa ligne ADD_BLOCK dans l'éditeur."));
         return;
     }
-    description_->setText(QStringLiteral("%1 — %2\n%3")
-                              .arg(type, item->text(1), ligneInsertion()));
+    description_->setText(QStringLiteral("%1 (%2) — %3\n%4")
+                              .arg(item->text(0), type, item->text(1), ligneInsertion()));
 }
 
 void FenetreSimulink::ajusterBoutons() {

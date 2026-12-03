@@ -890,6 +890,11 @@ FenetreSimulink* FenetrePrincipale::fenetreSimulink() {
         // on lui donne ce qu'on a retenu, sinon elle s'ouvrirait vide sur
         // un espace de travail qui, lui, porte deja des modeles.
         simulink_->definirModeles(modelesSimulink_);
+        // Les noms et les familles de Simulink viennent du catalogue des
+        // blocs, que tient l'interpréteur : on le demande une fois.
+        connect(moteur_, &Moteur::catalogueSimulinkPret, simulink_,
+                &FenetreSimulink::definirCatalogue);
+        versMoteur([this] { moteur_->demanderCatalogueSimulink(); });
     }
     return simulink_;
 }

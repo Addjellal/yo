@@ -726,6 +726,30 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
     emit schemaSimulinkPret(schema);
 }
 
+void Moteur::demanderCatalogueSimulink() {
+    QMap<QString, QStringList> chemins;
+    if (it_) {
+        try {
+            const std::vector<Valeur> sortie = it_->appeler("matlibre_sl_catalogue", {}, 1);
+            if (!sortie.empty() && sortie[0].aChamp("type") && sortie[0].aChamp("chemins")) {
+                const Valeur& c = sortie[0];
+                for (std::size_t k = 0; k < c.nelem(); ++k) {
+                    const QString type = QString::fromStdString(c.champ("type", k).versTexte());
+                    const Valeur liste = c.champ("chemins", k);
+                    QStringList l;
+                    if (liste.estCellule())
+                        for (const Valeur& chemin : liste.cellules)
+                            l << QString::fromStdString(chemin.versTexte());
+                    chemins.insert(type, l);
+                }
+            }
+        } catch (...) {
+            // Sans catalogue, la bibliothèque garde ses familles à elle.
+        }
+    }
+    emit catalogueSimulinkPret(chemins);
+}
+
 void Moteur::demanderIndexAide() {
     QVector<EntreeIndexAide> entrees;
     if (!it_) {

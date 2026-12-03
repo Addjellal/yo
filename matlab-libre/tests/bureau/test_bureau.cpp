@@ -22,6 +22,7 @@
 #include <QToolButton>
 #include <QTableWidget>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QTextBrowser>
 #include <QLineEdit>
 #include <QLabel>
@@ -1500,9 +1501,6 @@ int main(int argc, char** argv) {
         verifier(simulink != nullptr, "le bouton du ruban ouvre la fenetre Simulink");
         if (simulink) {
             QTreeWidget* biblio = simulink->bibliotheque();
-            int familles = biblio->topLevelItemCount();
-            int types = 0;
-            for (int k = 0; k < familles; ++k) types += biblio->topLevelItem(k)->childCount();
             verifier(!simulink->findChildren<QToolBar*>().isEmpty(),
                      "l'editeur a sa barre d'outils, comme une fenetre a part entiere");
             verifier(simulink->findChildren<QDockWidget*>().size() >= 2,
@@ -1512,25 +1510,117 @@ int main(int argc, char** argv) {
                      "et le schema occupe le centre");
             verifier(simulink->width() >= 1000 && simulink->height() >= 600,
                      "la fenetre est pleine, non un panneau");
-            verifier(familles >= 6, "la bibliotheque range les blocs par famille");
-            bool accentsIntacts = false;
-            for (int k = 0; k < familles; ++k)
-                if (biblio->topLevelItem(k)->text(0) == QString::fromUtf8("Opérations"))
-                    accentsIntacts = true;
+
+            // La bibliotheque se range comme celle de Simulink, des que le
+            // catalogue des blocs est arrive du fil de calcul : « Simulink »,
+            // « Simscape », « Stateflow », leurs familles (« Commonly Used
+            // Blocks » en tete), et chaque bloc sous son nom de Simulink.
+            verifier(attendre([&] {
+                         return biblio->topLevelItemCount() > 0 &&
+                                biblio->topLevelItem(0)->text(0) == QLatin1String("Simulink");
+                     }, 20000),
+                     "la bibliotheque prend les noms de Simulink");
+            auto enfant = [](QTreeWidgetItem* parent, const QString& nom) -> QTreeWidgetItem* {
+                if (!parent) return nullptr;
+                for (int k = 0; k < parent->childCount(); ++k)
+                    if (parent->child(k)->text(0) == nom) return parent->child(k);
+                return nullptr;
+            };
+            QTreeWidgetItem* racineSimulink = biblio->topLevelItem(0);
+            QStringList bibliotheques;
+            for (int k = 0; k < biblio->topLevelItemCount(); ++k)
+                bibliotheques << biblio->topLevelItem(k)->text(0);
+            verifier(bibliotheques.contains(QStringLiteral("Simscape")) &&
+                         bibliotheques.contains(QStringLiteral("Stateflow")),
+                     "Simscape et Stateflow ont leur bibliotheque");
+            verifier(racineSimulink->childCount() >= 15 &&
+                         racineSimulink->child(0)->text(0) ==
+                             QLatin1String("Commonly Used Blocks"),
+                     "Simulink a ses familles, « Commonly Used Blocks » en tete");
+            QTreeWidgetItem* sources = enfant(racineSimulink, QStringLiteral("Sources"));
+            QTreeWidgetItem* sinus = enfant(sources, QStringLiteral("Sine Wave"));
+            verifier(sinus && sinus->data(0, Qt::UserRole).toString() ==
+                                  QLatin1String("sine"),
+                     "« Sine Wave » est dans Sources");
+            verifier(enfant(enfant(racineSimulink, QStringLiteral("Continuous")),
+                            QStringLiteral("Transfer Fcn")) != nullptr &&
+                         enfant(enfant(racineSimulink, QStringLiteral("Discrete")),
+                                QStringLiteral("Resettable Delay")) != nullptr &&
+                         enfant(enfant(racineSimulink, QStringLiteral("Signal Routing")),
+                                QStringLiteral("Index Vector")) != nullptr &&
+                         enfant(enfant(racineSimulink, QStringLiteral("Commonly Used Blocks")),
+                                QStringLiteral("Gain")) != nullptr,
+                     "Transfer Fcn, Resettable Delay, Index Vector, Gain sont a leur place");
+            int blocs = 0;
+            bool rangees = true, uniques = true, accentsIntacts = false;
+            for (QTreeWidgetItemIterator it(biblio); *it; ++it) {
+                QTreeWidgetItem* item = *it;
+                if (item->data(0, Qt::UserRole).toString().isEmpty()) {
+                    // Une famille : ses blocs dans l'ordre alphabetique, sans
+                    // deux du meme nom.
+                    QStringList noms;
+                    for (int k = 0; k < item->childCount(); ++k)
+                        if (!item->child(k)->data(0, Qt::UserRole).toString().isEmpty())
+                            noms << item->child(k)->text(0);
+                    for (int k = 1; k < noms.size(); ++k) {
+                        if (noms[k - 1].compare(noms[k], Qt::CaseInsensitive) > 0) {
+                            rangees = false;
+                            std::printf("  desordre : %s avant %s\n",
+                                        noms[k - 1].toUtf8().constData(),
+                                        noms[k].toUtf8().constData());
+                        }
+                        if (noms[k - 1] == noms[k]) {
+                            uniques = false;
+                            std::printf("  en double dans %s : %s\n",
+                                        item->text(0).toUtf8().constData(),
+                                        noms[k].toUtf8().constData());
+                        }
+                    }
+                    continue;
+                }
+                ++blocs;
+                if (item->text(1).contains(QString::fromUtf8("é"))) accentsIntacts = true;
+            }
+            verifier(rangees, "chaque famille range ses blocs dans l'ordre alphabetique");
+            verifier(uniques, "et n'en montre pas deux sous le meme nom");
+            verifier(blocs >= 280, "la bibliotheque propose tous les blocs du catalogue");
             verifier(accentsIntacts,
-                     "et les nomme sans abimer leurs accents : le fichier est en UTF-8");
-            verifier(types >= 35, "et propose au moins trente-cinq blocs");
+                     "et les decrit sans abimer leurs accents : le fichier est en UTF-8");
+
+            // La recherche ne laisse voir que les blocs qui repondent.
+            simulink->rechercheBibliotheque()->setText(QStringLiteral("transfer fcn"));
+            QCoreApplication::processEvents();
+            int visibles = 0;
+            bool tousRepondent = true;
+            for (QTreeWidgetItemIterator it(biblio); *it; ++it) {
+                if ((*it)->data(0, Qt::UserRole).toString().isEmpty() || (*it)->isHidden())
+                    continue;
+                QTreeWidgetItem* parent = (*it)->parent();
+                bool cache = false;
+                for (; parent; parent = parent->parent()) cache = cache || parent->isHidden();
+                if (cache) continue;
+                ++visibles;
+                if (!(*it)->text(0).contains(QStringLiteral("Transfer Fcn"), Qt::CaseInsensitive) &&
+                    !(*it)->text(1).contains(QStringLiteral("transfer fcn"), Qt::CaseInsensitive))
+                    tousRepondent = false;
+            }
+            verifier(visibles >= 3 && tousRepondent,
+                     "la recherche « transfer fcn » ne montre que les transmittances");
+            simulink->rechercheBibliotheque()->clear();
+            QCoreApplication::processEvents();
+            verifier(sinus && !sinus->isHidden(), "vide, elle rend toute la bibliotheque");
 
             // Choisir un bloc donne la ligne qui le pose, et « Inserer »
             // l'ecrit dans l'editeur : c'est la que vit un modele, qui est
             // un programme.
-            QTreeWidgetItem* familleSources = biblio->topLevelItem(0);
-            verifier(familleSources->childCount() > 0, "la premiere famille a des blocs");
-            biblio->setCurrentItem(familleSources->child(0));
+            QTreeWidgetItem* constante = simulink->entreeBibliotheque(QStringLiteral("constant"));
+            verifier(constante != nullptr && constante->text(0) == QLatin1String("Constant"),
+                     "la bibliotheque propose « Constant »");
+            biblio->setCurrentItem(constante);
             QCoreApplication::processEvents();
             const QString ligne = simulink->ligneInsertion();
-            verifier(ligne.startsWith(QLatin1String("m = add_block(m, 'constant'")),
-                     "le bloc choisi donne sa ligne ADD_BLOCK");
+            verifier(ligne.startsWith(QLatin1String("m = add_block(m, 'constant', 'Constant'")),
+                     "le bloc choisi donne sa ligne ADD_BLOCK, sous son nom de Simulink");
             verifier(simulink->description()->text().contains(QLatin1String("add_block")),
                      "et la fenetre la montre avant de l'ecrire");
 
@@ -1555,14 +1645,7 @@ int main(int argc, char** argv) {
             // lache sans modele etait refuse : rien ne semblait se passer.
             verifier(simulink->listeModeles()->count() == 0,
                      "aucun modele n'est encore ouvert");
-            QTreeWidgetItem* blocGain = nullptr;
-            for (int f = 0; f < biblio->topLevelItemCount() && !blocGain; ++f)
-                for (int k = 0; k < biblio->topLevelItem(f)->childCount(); ++k)
-                    if (biblio->topLevelItem(f)->child(k)->data(0, Qt::UserRole).toString() ==
-                        QLatin1String("gain")) {
-                        blocGain = biblio->topLevelItem(f)->child(k);
-                        break;
-                    }
+            QTreeWidgetItem* blocGain = simulink->entreeBibliotheque(QStringLiteral("gain"));
             verifier(blocGain != nullptr, "la bibliotheque propose un gain");
             if (blocGain) {
                 auto modeleOuvert = [&](const char* nom, int blocs) {
@@ -1583,6 +1666,21 @@ int main(int argc, char** argv) {
                 emit simulink->toile()->blocDepose(QPointF(4, 2));
                 verifier(modeleOuvert("untitled1", 1),
                          "un bloc glisse sur la feuille s'ajoute au modele ouvert");
+                // Il porte le nom de la bibliotheque, numerote quand il est
+                // pris : « Gain », puis « Gain1 », comme dans Simulink.
+                verifier(simulink->schemaAffiche().blocs.size() == 1 &&
+                             simulink->schemaAffiche().blocs[0].nom == QLatin1String("Gain"),
+                         "le bloc pose s'appelle « Gain »");
+                emit simulink->toile()->blocDepose(QPointF(8, 2));
+                verifier(modeleOuvert("untitled1", 2), "un deuxieme gain s'ajoute");
+                emit simulink->toile()->blocDepose(QPointF(8, 6));
+                verifier(modeleOuvert("untitled1", 3), "et un troisieme");
+                QStringList nomsPoses;
+                for (const BlocSchema& b : simulink->schemaAffiche().blocs) nomsPoses << b.nom;
+                nomsPoses.sort();
+                verifier(nomsPoses == QStringList({QStringLiteral("Gain"), QStringLiteral("Gain1"),
+                                                   QStringLiteral("Gain2")}),
+                         "qui s'appellent « Gain1 » et « Gain2 »");
                 // Le bouton du ruban de l'accueil fait de meme, fenetre
                 // Simulink comprise.
                 QToolButton* boutonRuban = nullptr;
