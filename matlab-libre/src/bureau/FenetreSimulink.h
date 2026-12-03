@@ -20,6 +20,7 @@
 #include <QMainWindow>
 #include <QPointF>
 #include <QRectF>
+#include <QList>
 #include <QSet>
 #include <QVector>
 #include <QString>
@@ -75,6 +76,12 @@ public:
     QLineEdit* rechercheBibliotheque() const { return rechercheBibliotheque_; }
     // L'entrée de la bibliothèque d'un type, ou nullptr.
     QTreeWidgetItem* entreeBibliotheque(const QString& type) const;
+    // Les blocs que propose l'insertion rapide pour TEXTE, du plus proche
+    // au plus lointain : nom qui commence par le texte, nom qui le
+    // contient, puis description ou type qui le contiennent.
+    QList<QTreeWidgetItem*> blocsPour(const QString& texte) const;
+    // Pose à PLACE le bloc ENTREE de la bibliothèque, comme un glisser.
+    void poserBloc(QTreeWidgetItem* entree, const QPointF& place);
 
     // Publiés pour que la fenêtre se vérifie sans être montrée.
     QTreeWidget* bibliotheque() const { return bibliotheque_; }
@@ -139,6 +146,8 @@ private slots:
     void surBlocOuvert(const QString& nom);
     void surRemontee();
     void surBlocDepose(const QPointF& place);
+    // Double-clic sur le fond : la liste où l'on tape le nom d'un bloc.
+    void ouvrirInsertionRapide(const QPointF& place, const QPoint& ecran);
     void ajusterVue();
     // Ctrl+E : les paramètres de configuration du modèle.
     void ouvrirConfiguration();

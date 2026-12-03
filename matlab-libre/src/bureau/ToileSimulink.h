@@ -79,6 +79,10 @@ signals:
     void blocOuvert(const QString& nom);
     // Quelque chose a été lâché sur la toile depuis la bibliothèque.
     void blocDepose(const QPointF& place);
+    // Un double-clic sur le fond : l'insertion rapide de Simulink, où l'on
+    // tape le nom d'un bloc pour le poser là. PLACE en unités du schéma,
+    // ECRAN où ouvrir la liste.
+    void insertionRapideDemandee(const QPointF& place, const QPoint& ecran);
     // Le signal qui part de la sortie SORTIE de SOURCE reçoit un nom, ou
     // est journalisé — ce que SIM range dans logsout — ou ne l'est plus.
     void signalNomme(const QString& source, int sortie, const QString& nom);

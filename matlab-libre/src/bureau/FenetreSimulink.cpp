@@ -18,6 +18,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QKeySequence>
+#include <QKeyEvent>
 #include <QScreen>
 #include <QStatusBar>
 #include <QToolBar>
@@ -641,6 +642,8 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
             &FenetreSimulink::surJournalisation);
     connect(toile_, &ToileSimulink::blocOuvert, this, &FenetreSimulink::surBlocOuvert);
     connect(toile_, &ToileSimulink::blocDepose, this, &FenetreSimulink::surBlocDepose);
+    connect(toile_, &ToileSimulink::insertionRapideDemandee, this,
+            &FenetreSimulink::ouvrirInsertionRapide);
     connect(toile_, &ToileSimulink::etatChange, this, &FenetreSimulink::poserEtat);
 }
 
@@ -1267,6 +1270,130 @@ QTreeWidgetItem* FenetreSimulink::entreeBibliotheque(const QString& type) const 
     for (QTreeWidgetItemIterator it(bibliotheque_); *it; ++it)
         if ((*it)->data(0, Qt::UserRole).toString() == type) return *it;
     return nullptr;
+}
+
+QList<QTreeWidgetItem*> FenetreSimulink::blocsPour(const QString& texte) const {
+    const QString cherche = texte.trimmed();
+    QList<QTreeWidgetItem*> debut, dedans, ailleurs;
+    QSet<QString> vus;
+    for (QTreeWidgetItemIterator it(bibliotheque_); *it; ++it) {
+        QTreeWidgetItem* item = *it;
+        const QString type = item->data(0, Qt::UserRole).toString();
+        if (type.isEmpty()) continue;
+        // Un bloc rangé aussi dans « Commonly Used Blocks » ne se propose
+        // qu'une fois.
+        const QString cle = item->text(0) + QLatin1Char('|') + type + QLatin1Char('|') +
+                            item->data(1, Qt::UserRole).toString();
+        if (vus.contains(cle)) continue;
+        vus.insert(cle);
+        if (cherche.isEmpty() || item->text(0).startsWith(cherche, Qt::CaseInsensitive))
+            debut << item;
+        else if (item->text(0).contains(cherche, Qt::CaseInsensitive))
+            dedans << item;
+        else if (item->text(1).contains(cherche, Qt::CaseInsensitive) ||
+                 type.contains(cherche, Qt::CaseInsensitive))
+            ailleurs << item;
+    }
+    auto parNom = [](QTreeWidgetItem* a, QTreeWidgetItem* b) {
+        return a->text(0).compare(b->text(0), Qt::CaseInsensitive) < 0;
+    };
+    std::stable_sort(debut.begin(), debut.end(), parNom);
+    std::stable_sort(dedans.begin(), dedans.end(), parNom);
+    std::stable_sort(ailleurs.begin(), ailleurs.end(), parNom);
+    return debut + dedans + ailleurs;
+}
+
+void FenetreSimulink::poserBloc(QTreeWidgetItem* entree, const QPointF& place) {
+    if (!entree) return;
+    bibliotheque_->setCurrentItem(entree);
+    surBlocDepose(place);
+}
+
+namespace {
+
+// La liste de l'insertion rapide : un champ où l'on tape, les blocs qui
+// répondent dessous. Entrée pose le bloc choisi, Échap referme ; les
+// flèches parcourent la liste sans quitter le champ.
+class InsertionRapide : public QFrame {
+public:
+    using Chercher = std::function<QList<QTreeWidgetItem*>(const QString&)>;
+    InsertionRapide(QWidget* parent, Chercher chercher,
+                    std::function<void(QTreeWidgetItem*)> choisir)
+        : QFrame(parent, Qt::Popup), chercher_(std::move(chercher)), choisir_(std::move(choisir)) {
+        setObjectName(QStringLiteral("insertionRapide"));
+        setFrameShape(QFrame::StyledPanel);
+        setAttribute(Qt::WA_DeleteOnClose);
+        auto* colonne = new QVBoxLayout(this);
+        colonne->setContentsMargins(4, 4, 4, 4);
+        champ_ = new QLineEdit;
+        champ_->setPlaceholderText(QStringLiteral("Nom d'un bloc : gain, sine, scope…"));
+        liste_ = new QListWidget;
+        liste_->setMinimumSize(340, 220);
+        colonne->addWidget(champ_);
+        colonne->addWidget(liste_);
+        champ_->installEventFilter(this);
+        QObject::connect(champ_, &QLineEdit::textChanged, this, [this] { remplir(); });
+        QObject::connect(champ_, &QLineEdit::returnPressed, this, [this] { accepter(); });
+        QObject::connect(liste_, &QListWidget::itemActivated, this, [this] { accepter(); });
+        remplir();
+        champ_->setFocus();
+    }
+    QLineEdit* champ() const { return champ_; }
+    QListWidget* liste() const { return liste_; }
+
+protected:
+    bool eventFilter(QObject* objet, QEvent* evenement) override {
+        if (objet == champ_ && evenement->type() == QEvent::KeyPress) {
+            auto* touche = static_cast<QKeyEvent*>(evenement);
+            if (touche->key() == Qt::Key_Down || touche->key() == Qt::Key_Up) {
+                const int pas = touche->key() == Qt::Key_Down ? 1 : -1;
+                const int rang = qBound(0, liste_->currentRow() + pas, liste_->count() - 1);
+                liste_->setCurrentRow(rang);
+                return true;
+            }
+            if (touche->key() == Qt::Key_Escape) {
+                close();
+                return true;
+            }
+        }
+        return QFrame::eventFilter(objet, evenement);
+    }
+
+private:
+    void remplir() {
+        liste_->clear();
+        entrees_ = chercher_(champ_->text());
+        for (QTreeWidgetItem* e : entrees_) {
+            auto* ligne = new QListWidgetItem(
+                QStringLiteral("%1   —   %2").arg(e->text(0), e->text(1)), liste_);
+            ligne->setToolTip(e->data(0, Qt::UserRole).toString());
+        }
+        if (liste_->count() > 0) liste_->setCurrentRow(0);
+    }
+    void accepter() {
+        const int rang = liste_->currentRow();
+        if (rang < 0 || rang >= entrees_.size()) return;
+        QTreeWidgetItem* choisi = entrees_[rang];
+        close();
+        choisir_(choisi);
+    }
+
+    Chercher chercher_;
+    std::function<void(QTreeWidgetItem*)> choisir_;
+    QLineEdit* champ_;
+    QListWidget* liste_;
+    QList<QTreeWidgetItem*> entrees_;
+};
+
+}  // namespace
+
+void FenetreSimulink::ouvrirInsertionRapide(const QPointF& place, const QPoint& ecran) {
+    auto* liste = new InsertionRapide(
+        this, [this](const QString& texte) { return blocsPour(texte); },
+        [this, place](QTreeWidgetItem* entree) { poserBloc(entree, place); });
+    liste->move(ecran);
+    liste->show();
+    poserEtat(QStringLiteral("Tapez le nom d'un bloc, puis Entrée pour le poser ici."));
 }
 
 QString FenetreSimulink::nomLibre(const QString& base) const {

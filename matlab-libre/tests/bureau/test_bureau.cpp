@@ -24,6 +24,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QTextBrowser>
+#include <QFrame>
 #include <QLineEdit>
 #include <QLabel>
 #include <QAction>
@@ -1681,6 +1682,39 @@ int main(int argc, char** argv) {
                 verifier(nomsPoses == QStringList({QStringLiteral("Gain"), QStringLiteral("Gain1"),
                                                    QStringLiteral("Gain2")}),
                          "qui s'appellent « Gain1 » et « Gain2 »");
+
+                // L'insertion rapide de Simulink : un double-clic sur le fond
+                // ouvre une liste ou l'on tape le nom d'un bloc ; Entree le
+                // pose la ou l'on a clique.
+                const QList<QTreeWidgetItem*> pourGain = simulink->blocsPour(QStringLiteral("gai"));
+                verifier(!pourGain.isEmpty() && pourGain.first()->text(0) == QLatin1String("Gain"),
+                         "l'insertion rapide propose « Gain » d'abord pour « gai »");
+                emit simulink->toile()->insertionRapideDemandee(QPointF(12, 2), QPoint(200, 200));
+                QCoreApplication::processEvents();
+                auto* liste = simulink->findChild<QFrame*>(QStringLiteral("insertionRapide"));
+                verifier(liste != nullptr && liste->isVisible(),
+                         "un double-clic sur le fond ouvre l'insertion rapide");
+                if (liste) {
+                    QLineEdit* champ = liste->findChild<QLineEdit*>();
+                    QListWidget* proposes = liste->findChild<QListWidget*>();
+                    verifier(champ && proposes, "avec son champ et sa liste");
+                    if (champ && proposes) {
+                        champ->setText(QStringLiteral("transfer f"));
+                        QCoreApplication::processEvents();
+                        verifier(proposes->count() >= 1 &&
+                                     proposes->item(0)->text().startsWith(
+                                         QLatin1String("Transfer Fcn")),
+                                 "« transfer f » propose « Transfer Fcn » en tete");
+                        emit champ->returnPressed();
+                        verifier(modeleOuvert("untitled1", 4),
+                                 "Entree pose le bloc dans le modele");
+                        bool pose = false;
+                        for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                            pose = pose || (b.nom == QLatin1String("Transfer Fcn") &&
+                                            b.type == QLatin1String("transferfcn"));
+                        verifier(pose, "sous le nom « Transfer Fcn »");
+                    }
+                }
                 // Le bouton du ruban de l'accueil fait de meme, fenetre
                 // Simulink comprise.
                 QToolButton* boutonRuban = nullptr;

@@ -974,6 +974,13 @@ void ToileSimulink::mouseDoubleClickEvent(QMouseEvent* evenement) {
         emit blocOuvert(blocs_[sous].nom);
         return;
     }
+    if (lienSous(evenement->position()) < 0 && connexionSous(evenement->position()) < 0) {
+        elastique_ = false;
+        update();
+        emit insertionRapideDemandee(versSchema(evenement->position()),
+                                     evenement->globalPosition().toPoint());
+        return;
+    }
     QWidget::mouseDoubleClickEvent(evenement);
 }
 
