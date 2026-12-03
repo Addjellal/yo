@@ -413,6 +413,7 @@ void Interpreteur::reindexerChemin() {
     }
     cacheFonctions_.clear();
     cacheClasses_.clear();
+    signalerFichiersChanges();
 }
 
 // Un dossier « +paquet » : ses fonctions et ses classes se nomment
@@ -493,14 +494,50 @@ std::string aideDepuisSource(const std::string& source) {
     return aide;
 }
 
-std::string Interpreteur::fichierDossierCourant(const std::string& nom) const {
+// La génération des fichiers : elle avance chaque fois que les .m du
+// dossier courant, ou le dossier courant lui-même, ont pu changer. Chaque
+// interprète compare la sienne à celle-ci avant de se fier à sa liste.
+static std::atomic<std::uint64_t> generationFichiers{1};
+
+void Interpreteur::signalerFichiersChanges() {
+    generationFichiers.fetch_add(1, std::memory_order_relaxed);
+}
+
+void Interpreteur::lireDossierCourant() const {
+    courant_.fichiers.clear();
+    courant_.compilees.clear();
+    courant_.generation = generationFichiers.load(std::memory_order_relaxed);
+    courant_.lu = true;
+    std::error_code ec;
+    const fs::path dossier = fs::current_path(ec);
+    if (ec) return;
+    for (fs::directory_iterator it(dossier, ec), fin; !ec && it != fin; it.increment(ec)) {
+        std::error_code e;
+        if (!it->is_regular_file(e)) continue;
+        const std::string n = it->path().filename().string();
+        if (n.size() < 3 || n.compare(n.size() - 2, 2, ".m") != 0) continue;
+        courant_.fichiers[n.substr(0, n.size() - 2)] = it->path().string();
+    }
+}
+
+std::string Interpreteur::fichierDossierCourant(const std::string& nom, bool fraiche) const {
     if (nom.empty() || nom.find('/') != std::string::npos ||
         nom.find('\\') != std::string::npos)
         return {};
+    if (!courant_.lu ||
+        courant_.generation != generationFichiers.load(std::memory_order_relaxed))
+        lireDossierCourant();
+    auto it = courant_.fichiers.find(nom);
+    if (it != courant_.fichiers.end()) return it->second;
+    if (!fraiche) return {};
+    // Le fichier seul, d'abord : relire tout le dossier à chaque exist d'un
+    // nom absent coûterait bien plus que ces deux appels au système.
     std::error_code ec;
-    fs::path candidat = fs::current_path(ec) / (nom + ".m");
+    const fs::path candidat = fs::current_path(ec) / (nom + ".m");
     if (ec || !fs::is_regular_file(candidat, ec)) return {};
-    return candidat.string();
+    lireDossierCourant();
+    it = courant_.fichiers.find(nom);
+    return it == courant_.fichiers.end() ? candidat.string() : it->second;
 }
 
 std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::string& nom) {
@@ -508,13 +545,27 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::st
     if (itc != cacheFonctions_.end()) return itc->second;
     auto it = indexM_.find(nom);
     std::string chemin;
-    // Un fichier du dossier courant ne se met pas en cache : le dossier
-    // courant change, et une fonction retenue d'un dossier qu'on a quitté
-    // serait appelée à la place de celle qui la remplace ici.
+    // Un fichier du dossier courant ne va pas dans le cache du chemin : le
+    // dossier courant change, et une fonction retenue d'un dossier qu'on a
+    // quitté serait appelée à la place de celle qui la remplace ici. Il a
+    // son cache à lui, qui ne vaut que pour une génération des fichiers :
+    // un cd, une commande tapée, un .m réécrit le vident.
     bool cacheable = it != indexM_.end();
     if (cacheable) chemin = it->second;
     else chemin = fichierDossierCourant(nom);
     if (chemin.empty()) return nullptr;
+    if (!cacheable) {
+        auto dejaVue = courant_.compilees.find(nom);
+        if (dejaVue != courant_.compilees.end()) return dejaVue->second;
+        // La liste peut dater d'avant qu'un autre programme efface le
+        // fichier : on la relit plutôt que d'échouer sur un fichier absent.
+        std::error_code ec;
+        if (!fs::is_regular_file(chemin, ec)) {
+            lireDossierCourant();
+            chemin = fichierDossierCourant(nom);
+            if (chemin.empty()) return nullptr;
+        }
+    }
     std::string source = lireFichier(chemin);
     UniteCompilee u = compiler(source, chemin);
     if (!u.classes.empty()) {
@@ -529,6 +580,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::st
         }
         for (auto& c : u.classes) heriterParents(c);
         if (cacheable) cacheFonctions_[nom] = nullptr;
+        else courant_.compilees[nom] = nullptr;
         return nullptr;
     }
     // Ce qui fait un script, c'est d'avoir des instructions au plus haut
@@ -554,6 +606,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::st
         for (const auto& kv : voisines) f->voisines[kv.first] = kv.second;
         f->groupesPossedes.push_back(groupe);
         if (cacheable) cacheFonctions_[nom] = f;
+        else courant_.compilees[nom] = f;
         return f;
     }
     u.fonctions[0]->aide = aideDepuisSource(source);
@@ -561,6 +614,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::st
     // les suivantes restent privées au fichier, visibles par « voisines ».
     auto principale = std::shared_ptr<FonctionUtilisateur>(groupe, u.fonctions[0].get());
     if (cacheable) cacheFonctions_[nom] = principale;
+    else courant_.compilees[nom] = principale;
     return principale;
 }
 
@@ -832,7 +886,7 @@ bool Interpreteur::fonctionExiste(const std::string& nom) const {
         auto it = p.fonction->voisines.find(nom);
         if (it != p.fonction->voisines.end() && !it->second.expired()) return true;
     }
-    return !fichierDossierCourant(nom).empty();
+    return !fichierDossierCourant(nom, true).empty();
 }
 
 std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) {
@@ -877,6 +931,10 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
         f->native = it->second.fonction;
         return f;
     }
+    // Un fichier écrit sans que rien ne l'ait signalé : on relit le
+    // dossier courant avant de conclure que le nom est inconnu.
+    if (!courant_.fichiers.count(nom) && !fichierDossierCourant(nom, true).empty())
+        return resoudrePoignee(nom);
     erreurNomInconnu(nom);
 }
 
@@ -1041,6 +1099,11 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
                 return {membreEnumeration(defC, membre)};
         }
     }
+    // Un fichier écrit sans que rien ne l'ait signalé — par un autre
+    // programme, par une fonction qui ne prévient pas — : on relit le
+    // dossier courant avant de conclure que le nom est inconnu.
+    if (!courant_.fichiers.count(nom) && !fichierDossierCourant(nom, true).empty())
+        return appeler(nom, std::move(args), nargout);
     erreurNomInconnu(nom);
 }
 
@@ -1228,12 +1291,28 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
 
 // ------------------------------------------------------------- exécution
 
+// Une commande tapée, un script lancé : entre deux, l'utilisateur a pu
+// écrire ou modifier un .m du dossier courant dans un autre programme —
+// l'éditeur du bureau, un git checkout. On relit donc le dossier courant
+// au début de chaque exécution de premier niveau, comme MATLAB à chaque
+// retour à l'invite ; un eval, lui, ne relit rien.
+struct GardeNiveau {
+    int& niveau;
+    explicit GardeNiveau(int& n) : niveau(n) {
+        if (niveau++ == 0) Interpreteur::signalerFichiersChanges();
+    }
+    ~GardeNiveau() { --niveau; }
+    GardeNiveau(const GardeNiveau&) = delete;
+    GardeNiveau& operator=(const GardeNiveau&) = delete;
+};
+
 void Interpreteur::executerTexte(const std::string& source, const std::string& origine) {
     // Le drapeau d'interruption est propre au fil : on le suit ici, dans
     // celui qui va executer, pour que « verifierInterruption » lise bien
     // le notre. On ne l'efface pas : c'est a l'hote — la console, le
     // bureau — de le faire au debut de chaque commande.
     suivreInterruption();
+    GardeNiveau niveau(niveauExecution_);
     UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions);
@@ -1269,6 +1348,7 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
 void Interpreteur::executerFichier(const std::string& fichier,
                                    const std::vector<Valeur>& arguments) {
     suivreInterruption();
+    GardeNiveau niveau(niveauExecution_);
     std::string source = lireFichier(fichier);
     // mfilename doit pouvoir nommer le fichier en cours d'exécution.
     std::string precedent = fichierCourant;

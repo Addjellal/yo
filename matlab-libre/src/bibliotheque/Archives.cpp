@@ -267,6 +267,7 @@ FONCTION(fnUnzip) {
         f.write(e.contenu.data(), (std::streamsize)e.contenu.size());
         chemins.push_back(Valeur::texte(cible.string()));
     }
+    Interpreteur::signalerFichiersChanges();
     return {Valeur::celluleLigne(chemins)};
 }
 

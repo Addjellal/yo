@@ -938,6 +938,7 @@ FONCTION(fnFclose) {
     std::lock_guard<std::mutex> garde(verrouFichiers());
     if (args[0].estTexte() && args[0].versTexte() == "all") {
         fichiers().clear();
+        Interpreteur::signalerFichiersChanges();
         return {Valeur::scalaire(0)};
     }
     int fid = (int)args[0].scal();
@@ -945,6 +946,16 @@ FONCTION(fnFclose) {
     if (f == fichiers().end()) return {Valeur::scalaire(-1)};
     f->second->close();
     fichiers().erase(f);
+    // Un .m qu'on vient d'écrire doit être trouvé, et non sa version
+    // d'avant (le dossier courant est gardé en mémoire). Les autres
+    // fichiers n'y changent rien : une boucle qui écrit des CSV ne fait pas
+    // relire le dossier.
+    auto nomFerme = nomsFichiers().find(fid);
+    if (nomFerme != nomsFichiers().end()) {
+        const std::string& n = nomFerme->second;
+        if (n.size() >= 2 && n[n.size() - 2] == '.' && (n.back() == 'm' || n.back() == 'M'))
+            Interpreteur::signalerFichiersChanges();
+    }
     return {Valeur::scalaire(0)};
 }
 
@@ -1274,8 +1285,11 @@ FONCTION(fnFileread) {
 FONCTION(fnFilewrite) {
     INUTILISE
     exigerArguments(args, 2, 2, "filewrite");
-    std::ofstream f(args[0].versTexte(), std::ios::binary);
-    f << args[1].versTexte();
+    {
+        std::ofstream f(args[0].versTexte(), std::ios::binary);
+        f << args[1].versTexte();
+    }
+    Interpreteur::signalerFichiersChanges();
     return {};
 }
 

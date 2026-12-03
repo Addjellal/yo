@@ -285,6 +285,7 @@ FONCTION(fnRun) {
     fs::path dossier = fs::path(chemin).parent_path();
     fs::path avant = fs::current_path(ec);
     if (!dossier.empty()) fs::current_path(dossier, ec);
+    Interpreteur::signalerFichiersChanges();
     struct Restaurer {
         fs::path cible;
         bool actif;
@@ -292,6 +293,7 @@ FONCTION(fnRun) {
             if (actif) {
                 std::error_code e;
                 fs::current_path(cible, e);
+                Interpreteur::signalerFichiersChanges();
             }
         }
     } restaurer{avant, !dossier.empty()};
@@ -476,7 +478,7 @@ FONCTION(fnExist) {
     }
     if (genre.empty() || genre == "file") {
         if (it.indexFichiers().count(nom)) return {Valeur::scalaire(2)};
-        if (!it.fichierDossierCourant(nom).empty()) return {Valeur::scalaire(2)};
+        if (!it.fichierDossierCourant(nom, true).empty()) return {Valeur::scalaire(2)};
     }
     if (genre.empty() || genre == "class") {
         if (it.classeDefinie(nom)) return {Valeur::scalaire(8)};

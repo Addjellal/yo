@@ -72,6 +72,7 @@ FONCTION(fnCd) {
     fs::current_path(args[0].versTexte(), ec);
     if (ec) erreur("MATLAB:cd:NonExistentDirectory",
                    "Unable to change to directory '" + args[0].versTexte() + "'.");
+    Interpreteur::signalerFichiersChanges();
     // Avec une sortie, cd rend le dossier d'où l'on vient : c'est ce qui
     // permet d'y revenir sans l'avoir noté d'avance.
     if (nargout >= 1) return {Valeur::texte(avant)};
@@ -247,6 +248,7 @@ FONCTION(fnRmdir) {
     bool recursif = args.size() > 1 && args[1].versTexte() == "s";
     if (recursif) fs::remove_all(args[0].versTexte(), ec);
     else fs::remove(args[0].versTexte(), ec);
+    Interpreteur::signalerFichiersChanges();
     return {Valeur::booleen(!ec)};
 }
 
@@ -265,6 +267,7 @@ FONCTION(fnDelete) {
         if (crochetSupprimerGraphique && crochetSupprimerGraphique(it, a)) continue;
         std::error_code ec;
         fs::remove(a.versTexte(), ec);
+        Interpreteur::signalerFichiersChanges();
     }
     return {};
 }
@@ -275,6 +278,7 @@ FONCTION(fnCopyfile) {
     std::error_code ec;
     fs::copy(args[0].versTexte(), args[1].versTexte(),
              fs::copy_options::overwrite_existing | fs::copy_options::recursive, ec);
+    Interpreteur::signalerFichiersChanges();
     return {Valeur::booleen(!ec)};
 }
 
@@ -283,6 +287,7 @@ FONCTION(fnMovefile) {
     exigerArguments(args, 2, 3, "movefile");
     std::error_code ec;
     fs::rename(args[0].versTexte(), args[1].versTexte(), ec);
+    Interpreteur::signalerFichiersChanges();
     return {Valeur::booleen(!ec)};
 }
 
@@ -432,6 +437,8 @@ FONCTION(fnSystem) {
         else if (WIFSIGNALED(statut)) code = 128 + WTERMSIG(statut);
     }
 #endif
+    // La commande a pu écrire, déplacer ou effacer des .m du dossier courant.
+    Interpreteur::signalerFichiersChanges();
     if (nargout >= 2) return {Valeur::scalaire(code), Valeur::texte(sortie)};
     it.sortie() << sortie;
     return {Valeur::scalaire(code)};
@@ -592,7 +599,7 @@ FONCTION(fnWhich) {
     else {
         auto index = it.indexFichiers();
         auto f = index.find(nom);
-        std::string courant = it.fichierDossierCourant(nom);
+        std::string courant = it.fichierDossierCourant(nom, true);
         // « which fisheriris.mat » : un fichier nommé avec son extension se
         // cherche dans le dossier courant puis sur le chemin.
         std::string fichier =

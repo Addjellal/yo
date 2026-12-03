@@ -27,11 +27,14 @@ mesures = {};
 % --- l'interpréteur ----------------------------------------------------
 mesures(end + 1, :) = {'boucle scalaire (1e6 tours)', meilleur(@boucleScalaire), 0.45};
 mesures(end + 1, :) = {'appels de fonction (2e5)', meilleur(@appels), 0.26};
-% Chaque appel d'une native demande au systeme si le dossier courant ne
-% porte pas un fichier du meme nom : sous Windows, c'est ce qui rendait
-% le bureau six fois plus lent que sous Linux (ecarts-clone.md, E59).
-mesures(end + 1, :) = {'appels natifs numel(k) (2e5)', meilleur(@appelsNatifs), 0.47};
-mesures(end + 1, :) = {'fonction du dossier courant (2e3)', meilleur(@dossierCourant), 0.02};
+% Chaque appel d'une native demandait au systeme si le dossier courant ne
+% portait pas un fichier du meme nom (0,47 s ici) : sous Windows, c'est ce
+% qui rendait le bureau six fois plus lent que sous Linux (ecarts-clone.md,
+% E59). La liste du dossier courant est desormais gardee en memoire, et
+% une fonction du dossier courant n'est plus reanalysee a chaque appel
+% (0,02 s avant).
+mesures(end + 1, :) = {'appels natifs numel(k) (2e5)', meilleur(@appelsNatifs), 0.21};
+mesures(end + 1, :) = {'fonction du dossier courant (2e3)', meilleur(@dossierCourant), 0.005};
 mesures(end + 1, :) = {'recursion (2^14 feuilles)', meilleur(@recursion), 0.155};
 mesures(end + 1, :) = {'z(k) = k (1e5)', meilleur(@affectationIndexee), 0.04};
 mesures(end + 1, :) = {'croissance g(end+1) (2e4)', meilleur(@croissance), 0.012};

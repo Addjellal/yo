@@ -1361,6 +1361,61 @@ assert(imbriquee(2)(1) == 21, 'une anonyme dans une anonyme capture aussi');
 parametreMasque = @(facteurCapture) facteurCapture + 1;
 assert(parametreMasque(1) == 2, 'un parametre masque la variable capturee');
 
+%% ----------------------------------------- le dossier courant en memoire
+% La liste des .m du dossier courant est gardee en memoire (sans elle,
+% chaque appel d'une native coutait deux appels au systeme, ce qui rendait
+% le bureau six fois plus lent sous Windows). Elle doit pourtant suivre
+% tout ce qui change le dossier : un .m ecrit puis appele aussitot, puis
+% reecrit, efface, copie ; un cd ; un fichier ecrit par une native qui ne
+% previent pas.
+ancienCourant = pwd();
+dossierCourantA = tempname();
+dossierCourantB = tempname();
+mkdir(dossierCourantA);
+mkdir(dossierCourantB);
+cd(dossierCourantA);
+assert(exist('essaiCourant') == 0, 'rien encore dans le dossier courant');
+f = fopen('essaiCourant.m', 'w');
+fprintf(f, 'function y = essaiCourant(x)\ny = x + 1;\nend\n');
+fclose(f);
+assert(essaiCourant(1) == 2, 'un .m ecrit puis appele aussitot est trouve');
+assert(essaiCourant(2) == 3, 'et reste trouve d''un appel a l''autre');
+f = fopen('essaiCourant.m', 'w');
+fprintf(f, 'function y = essaiCourant(x)\ny = x + 100;\nend\n');
+fclose(f);
+assert(essaiCourant(1) == 101, 'reecrit, c''est sa nouvelle version qu''on appelle');
+poigneeCourant = @essaiCourant;
+assert(poigneeCourant(1) == 101, 'une poignee le trouve aussi');
+% cumsum est une native : un .m du dossier courant la masque, comme dans
+% MATLAB, et elle revient quand on quitte le dossier.
+f = fopen('cumsum.m', 'w');
+fprintf(f, 'function y = cumsum(~)\ny = -7;\nend\n');
+fclose(f);
+assert(cumsum([1 2]) == -7, 'un .m du dossier courant masque une native');
+cd(dossierCourantB);
+assert(isequal(cumsum([1 2]), [1 3]), 'hors du dossier, la native revient');
+assert(exist('essaiCourant') == 0, 'apres cd, l''autre dossier n''est plus vu');
+f = fopen('essaiCourant.m', 'w');
+fprintf(f, 'function y = essaiCourant(x)\ny = -x;\nend\n');
+fclose(f);
+assert(essaiCourant(4) == -4, 'apres cd, c''est le fichier du nouveau dossier');
+cd(dossierCourantA);
+assert(essaiCourant(1) == 101, 'et retour : celui du premier dossier');
+delete('cumsum.m');
+assert(isequal(cumsum([1 2]), [1 3]), 'efface, il ne masque plus la native');
+delete('essaiCourant.m');
+assert(exist('essaiCourant') == 0, 'efface, il n''existe plus');
+copyfile(fullfile(dossierCourantB, 'essaiCourant.m'), 'essaiCourant.m');
+assert(essaiCourant(5) == -5, 'copie, il est trouve');
+% dlmwrite ecrit sans prevenir : le nom, inconnu, fait relire le dossier.
+dlmwrite('essaiDlmCourant.m', 5);
+assert(exist('essaiDlmCourant') == 2, 'exist voit un .m ecrit sans signal');
+assert(contains(evalc('essaiDlmCourant'), '5'), 'et on l''execute');
+cd(ancienCourant);
+rmdir(dossierCourantA, 's');
+rmdir(dossierCourantB, 's');
+assert(isequal(cumsum([1 2]), [1 3]), 'revenu, la native');
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)

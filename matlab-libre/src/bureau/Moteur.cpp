@@ -459,6 +459,7 @@ void Moteur::executerEtChronometrer(const QString& texte) {
 void Moteur::changerDossier(const QString& chemin) {
     if (!it_) return;
     QDir::setCurrent(chemin);
+    // ajouterChemin réindexe, et signale que le dossier courant a changé.
     it_->ajouterChemin(chemin.toStdString(), true);
     dernierDossier_ = QDir::currentPath();
     emit dossierChange(dernierDossier_);
