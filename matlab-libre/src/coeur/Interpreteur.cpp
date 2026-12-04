@@ -1352,7 +1352,12 @@ void Interpreteur::executerFichier(const std::string& fichier,
     std::string source = lireFichier(fichier);
     // mfilename doit pouvoir nommer le fichier en cours d'exécution.
     std::string precedent = fichierCourant;
-    fichierCourant = fichier;
+    // Absolu : un script qui change de dossier ne doit pas perdre le sien.
+    {
+        std::error_code ec;
+        const fs::path absolu = fs::absolute(fs::path(fichier), ec);
+        fichierCourant = ec ? fichier : absolu.lexically_normal().string();
+    }
     struct Restaurer {
         std::string& cible;
         std::string valeur;

@@ -1265,11 +1265,17 @@ FONCTION(fnMfilename) {
     INUTILISE
     // Nom du fichier en cours : celui de la fonction si l'on est dedans,
     // sinon celui du script exécuté.
+    // Un script lancé par RUN s'exécute dans la portée de l'appelant, qui
+    // porte encore la fonction — ou l'enveloppe du script — d'où l'on
+    // vient : c'est alors le fichier en cours, que RUN a posé, qui dit où
+    // l'on est.
     std::string chemin;
     for (int k = it.profondeur() - 1; k >= 0; --k) {
         const Portee& p = it.porteeNumero(k);
         if (p.fonction && !p.fonction->fichier.empty()) {
-            chemin = p.fonction->fichier;
+            const bool script = p.fonction->script || p.fonction->nom == "<script>";
+            chemin = script && !it.fichierCourant.empty() ? it.fichierCourant
+                                                           : p.fonction->fichier;
             break;
         }
     }

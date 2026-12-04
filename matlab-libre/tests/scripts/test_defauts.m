@@ -904,6 +904,24 @@ assert(~isequaln(NaN(2), NaN), 'isequaln aussi compare les tailles');
 assert(isequal(3, 3) && isequal([1 2], [1 2]) && isequal('a', 97) && isequal(int8(3), 3), ...
        'ce qui est egal le reste');
 
+%% ---------- RUN d'un chemin relatif : le script sait ou il est
+% Le chemin etait rendu absolu apres que RUN fut entre dans le dossier du
+% script : run('sous/script.m') croyait executer sous/sous/script.m, et
+% mfilename('fullpath') le disait.
+racineRun = tempname();
+mkdir(fullfile(racineRun, 'sous'));
+fid = fopen(fullfile(racineRun, 'sous', 'ouSuisJe.m'), 'w');
+fprintf(fid, 'cheminVuDuScript = mfilename(''fullpath'');\n');
+fclose(fid);
+dossierAvantRun = pwd();
+cd(racineRun);
+racineVraie = pwd();   % sous macOS, /var mene a /private/var
+run(fullfile('sous', 'ouSuisJe.m'));
+cd(dossierAvantRun);
+assert(strcmp(cheminVuDuScript, fullfile(racineVraie, 'sous', 'ouSuisJe')), ...
+       'run d''un chemin relatif : %s', cheminVuDuScript);
+rmdir(racineRun, 's');
+
 disp('defauts : toutes les verifications passent');
 
 function c = compteurCompte()
