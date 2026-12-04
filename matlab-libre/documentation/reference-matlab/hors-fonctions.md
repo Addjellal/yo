@@ -905,14 +905,14 @@ de MatLibre ne fait pas comme celle de MathWorks.
 
 ### Calcul
 
-- **Décomposition de Schur** (`schur`, `ordschur`, `qz`) : elle manque à
-  l'algèbre linéaire, et les solveurs de Riccati doivent s'en passer.
+- **Décomposition de Schur** : `schur` (formes réelle et complexe), `hess`
+  et `sylvester` sont là, écrits à la main ; `ordschur` (réordonner la
+  forme) et `qz` (la forme généralisée) manquent encore.
 - **Matrices creuses** : elles existent, mais les factorisations creuses
   (`chol`, `lu`, `qr` creux) travaillent en dense, et `A\b` creux, au-delà
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,
   arrêté à un résidu relatif de 1e-12 — : la solution est juste à 1e-10
   environ, non à la précision machine du solveur direct de MATLAB.
-- **`hess`, `schur` et `sylvester`** n'existent pas.
 - **`format short` d'une matrice** n'écrit pas le facteur d'échelle commun
   de MATLAB (« 1.0e+03 * ») : chaque élément garde ses quatre décimales.
   Un scalaire, lui, passe en notation exponentielle hors de [0.001, 1000)

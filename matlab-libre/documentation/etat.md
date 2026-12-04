@@ -29,6 +29,17 @@ en anglais (P40 à P42). Dans l'éditeur Simulink du bureau, « Nouveau
 modèle » ouvre un modèle vide, et un bloc glissé sur la feuille s'y pose,
 comme dans Simulink.
 
+Depuis décembre 2026, le but est un clone de MATLAB et de Simulink, et
+`ecarts-clone.md` classe ce qui l'en sépare. Faits depuis : un appel de
+fonction ne demande plus rien au système (le bureau était six fois plus
+lent sous Windows ; une native y coûte cinq fois moins) ; l'éditeur
+Simulink range sa bibliothèque sous les noms et familles de Simulink,
+avec recherche, offre l'insertion rapide par double-clic, copier, couper,
+coller, tourner et retourner un bloc, et ouvre un Scope sur ses courbes ;
+`imread` et `imwrite` lisent et écrivent le PNG sans dépendance ; les
+dossiers `private/`, `schur`, `hess` et `sylvester` sont là ; `isequal`
+ne confond plus un vide ou un scalaire avec un tableau.
+
 ## 1. Ce que MatLibre est aujourd'hui
 
 Un interpréteur du langage MATLAB écrit en C++17, et une bibliothèque de

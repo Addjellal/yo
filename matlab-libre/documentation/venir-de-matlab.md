@@ -126,9 +126,9 @@ Et deux différences de fond :
   Python, C++.
 - **Dans le langage** : les attributs d'accès (`Access = private`) sont
   lus et ignorés ; il n'y a pas
-  d'écouteurs (`addlistener`, `notify`) ; ni `schur`, ni `hess`, ni
-  `sylvester` ; le cadre de tests à classes `matlab.unittest` n'existe
-  pas — `assert`, `runtests` et les scripts de test, oui.
+  d'écouteurs (`addlistener`, `notify`) ; le cadre de tests à classes
+  `matlab.unittest` n'existe pas — `assert`, `runtests` et les scripts de
+  test, oui.
 - **Dans Simulink** : les signaux de taille variable, les annotations,
   `Simulink.Mask`, la linéarisation autour d'un point de fonctionnement
   calculé (`operpoint`, `findop`) ; Simscape au-delà des réseaux linéaires

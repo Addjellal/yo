@@ -11,6 +11,14 @@ l'interpréteur le 1er décembre 2026.
 Il se tient à jour à chaque session : un écart comblé est marqué
 **fait**, avec son commit.
 
+**État au 4 décembre 2026.** Faits dans la session des 1er-4 décembre :
+E59 (la lenteur sous Windows), E32, E33, E34, E36 (le premier lot de
+l'éditeur Simulink), E16 et E54 pour le PNG des images (`imread`,
+`imwrite`), E2 (`private/`), E9 (`schur`, `hess`, `sylvester`). Trouvés en
+route et corrigés : `isequal([], 16)` qui rendait vrai, `run` d'un chemin
+relatif et `mfilename`, l'orientation des blocs perdue par le `.slx`.
+Ajoutés au tableau : E64 à E66.
+
 ## Comment lire le tableau
 
 - **Intérêt pour l'utilisateur** : ●●● ce qui bloque un script ou un
@@ -26,7 +34,7 @@ Il se tient à jour à chaque session : un écart comblé est marqué
 - Les numéros `E…` sont propres à ce tableau ; les `P…` renvoient à
   l'audit de reprise.
 
-Les compteurs disent que les 2 407 fonctions de la liste de référence
+Les compteurs disent que les 2 413 fonctions de la liste de référence
 sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 **ce qu'un vrai script ou un vrai modèle rencontre**.
 
@@ -35,7 +43,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
 | E1 | **P43 — `int64`/`uint64` exacts** : rangés en `double`, ils perdent leur dernier chiffre au-delà de 2⁵³ (`int64(2)^62+1` faux, `intmax('int64')` affiché `1.0e+18 * 9.2234`). Plan sujet par sujet (`reprise.md` §6) | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
-| E2 | **Dossiers `private/`** : leurs fonctions ne sont pas reconnues. Courant dans les projets et les toolboxes tierces | ●●● | S | faible | |
+| E2 | **Fait** (`a7652f2`). Dossiers `private/` : visibles des fichiers du dossier parent et entre eux, avant le chemin | ●●● | S | faible | |
 | E3 | **Attributs d'accès des classes** (`Access = private`, `SetAccess`, `Hidden`, `Constant`, `Abstract`, `Sealed`) lus et ignorés : rien n'est privé, aucune erreur où MATLAB en lève | ●● | M | moyen (code qui en profitait) | visible |
 | E4 | **Événements et écouteurs** : `addlistener`, `notify`, `event.EventData`, `PostSet` sur les propriétés `SetObservable` | ●● | M | faible | |
 | E5 | **`matlab.unittest`** : `TestCase`, `verifyEqual`, `runtests` sur des classes de test, `TestSuite`. Beaucoup de projets ont leurs tests ainsi | ●● | L | faible | |
@@ -47,7 +55,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
 | E8 | **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, quatre blancs entre colonnes, facteur d'échelle commun d'une matrice (`1.0e+03 *`), `num2str` d'un vecteur. C'est ce que l'œil voit à chaque commande | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
-| E9 | **`schur`, `hess`, `sylvester`** (et `ordschur`, `qz`, `lyap` exact par Schur) | ●● | M | faible | |
+| E9 | **Fait** (`5dd7636`) pour `schur` (réelle et complexe), `hess`, `sylvester`, écrits à la main. Restent `ordschur`, `qz`, `rsf2csf` | ●● | M | faible | |
 | E10 | `get(h,'Color')` rend `'#0072BD'` au lieu du triplet `[0 0.447 0.741]` | ●● | S | moyen (`findobj`, tests) | visible |
 | E11 | Fonctions courantes absentes trouvées en essayant : `animatedline`, `colororder`, `waitbar`, `msgbox`, `questdlg`, `uigetfile`/`uiputfile`, `camlight`, `VideoReader`, `serialport`, `tcpclient` | ●● | M (par lot) | faible | |
 | E12 | Messages d'appel sans argument faux : `readtable`, `uitable` sans argument → « Unrecognized … 'nomFichier' » au lieu de « Not enough input arguments » ; `dictionary` s'affiche en français | ● | S | faible | |
@@ -59,7 +67,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
 | E15 | **Zoom, déplacement et rotation 3D à la souris** dans la fenêtre de figure, la barre d'outils de figure de MATLAB (loupe, main, rotation, curseur de données), `zoom on`, `rotate3d on` effectifs | ●●● | M | faible | |
-| E16 | **P10 — PNG sans dépendance** : `print -dpng`, `saveas(…,'png')`, `exportgraphics`, `imwrite`/`imread` en PNG. Aujourd'hui SVG et PGM/PPM seulement — c'est le premier refus que voit un script qui exporte une figure | ●●● | M | faible | |
+| E16 | **P10 — PNG sans dépendance.** **Fait** pour les images (`0cf7e34`) : `imread` et `imwrite` en PNG, tous types, comprimé. **Reste** l'export des figures (`print -dpng`, `saveas(…,'png')`, `exportgraphics`) : tramer la toile et ses textes sans Qt, donc une police de traits embarquée (Hershey, domaine public) et un tramage avec anticrénelage | ●●● | L | faible | |
 | E17 | **Éclairage 3D** (`light`, `lighting`, `material`, `camlight`) et **`shading interp`** en vrai dégradé | ●● | M | faible | |
 | E18 | Curseur de données (`datatip`, clic sur une courbe), `ginput` | ●● | M | faible | |
 | E19 | Limites du rendu (`hors-fonctions.md`) : faces sécantes non découpées, `latex` sans `\frac`, textes multilignes en cellule, `NumColumns` de la légende, graduations qui s'inclinent d'elles-mêmes, axes polaires sans graduation angulaire | ● à ●● | M chacun | faible | |
@@ -99,11 +107,11 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E32 | **P32 — la bibliothèque sous les noms de Simulink** : familles « Sources, Sinks, Continuous, Discrete, Math Operations, Signal Routing… » et blocs « Sine Wave », « Transfer Fcn », « Repeating Sequence Interpolated », au lieu des identifiants internes (`repeatingsequenceinterpolated`) et de familles en français. On ne trouve pas ce qu'on ne reconnaît pas | ●●● | S | faible | visible |
-| E33 | **Le Scope qui s'ouvre** : double-clic sur un Scope montre ses courbes (une fenêtre par Scope, axes par entrée), comme dans Simulink ; aujourd'hui la simulation ouvre une figure `simplot` de tous les signaux | ●●● | M | faible | visible |
-| E34 | **Copier, couper, coller, dupliquer** (Ctrl+C/X/V, Ctrl+glisser), **pivoter et retourner** un bloc (Ctrl+R, Ctrl+I) | ●●● | M | faible | |
+| E32 | **Fait** (`744a37f`). **P32 — la bibliothèque sous les noms de Simulink** : familles « Sources, Sinks, Continuous, Discrete, Math Operations, Signal Routing… » et blocs « Sine Wave », « Transfer Fcn », « Repeating Sequence Interpolated », au lieu des identifiants internes (`repeatingsequenceinterpolated`) et de familles en français. On ne trouve pas ce qu'on ne reconnaît pas | ●●● | S | faible | visible |
+| E33 | **Fait** (`e3308c0`). **Le Scope qui s'ouvre** : double-clic sur un Scope montre ses courbes (une fenêtre par Scope, axes par entrée), comme dans Simulink ; aujourd'hui la simulation ouvre une figure `simplot` de tous les signaux | ●●● | M | faible | visible |
+| E34 | **Fait** (`3059ec9`, `3e41981`, `c93cd82`) : copier, couper, coller (Ctrl+C/X/V), tourner et retourner (Ctrl+R, Ctrl+I), menu du bloc ; l'orientation s'écrit dans le `.slx` comme Simulink la range. Reste dupliquer par Ctrl+glisser | ●●● | M | faible | |
 | E35 | **Brancher un fil** depuis un fil existant (clic droit-glisser ou Ctrl), relier deux blocs en choisissant l'un puis Ctrl+clic sur l'autre | ●●● | M | moyen (toile) | |
-| E36 | **Insertion rapide** : double-clic sur le fond, taper « gain », Entrée — le geste le plus employé des habitués | ●● | S | faible | |
+| E36 | **Fait** (`66054c5`). **Insertion rapide** : double-clic sur le fond, taper « gain », Entrée — le geste le plus employé des habitués | ●● | S | faible | |
 | E37 | **Créer un sous-système à partir de la sélection** (Ctrl+G), renommer un bloc en cliquant son nom, nom affiché sous le bloc | ●● | M | moyen | |
 | E38 | Bouton Lecture / Pas à pas / Arrêt, temps courant de la simulation dans la barre d'état, valeurs affichées sur les fils (`Port Value Display`), Simulation Data Inspector | ●● | L | moyen | |
 | E39 | **Annotations** (texte libre sur le schéma), zones (`Area`) | ●● | S (éditeur) + S (moteur et `.slx`) | faible | |
@@ -141,7 +149,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E54 | **PNG** (voir E16) ; **JPEG** en lecture (décodeur de base, sans dépendance) | ●●● / ●● | M / M | faible | |
+| E54 | **PNG fait** (`0cf7e34`, voir E16) ; **JPEG** en lecture (décodeur de base, sans dépendance), BMP | ●● | M | faible | |
 | E55 | **MAT v7.3** (HDF5) : le format par défaut de MATLAB pour les grosses variables ; un lecteur HDF5 minimal écrit à la main | ●● | L | moyen | |
 | E56 | Objets MCOS (`table`, `datetime`, `string`, poignées de fonction) dans un `.mat` écrit par MATLAB : format non public, reconstruit au mieux | ●● | L | moyen | |
 | E57 | Excel `.xlsx` réel (archive OOXML, format publié) en lecture et en écriture | ●● | M | faible | |
@@ -151,7 +159,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E59 | **Le dossier courant interrogé à chaque appel de fonction** — la cause de la lenteur sous Windows (détail ci-dessous). Un cache du dossier courant | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
+| E59 | **Fait** (`67c2fa3`). Le dossier courant interrogé à chaque appel de fonction — la cause de la lenteur sous Windows (détail ci-dessous). Un cache du dossier courant | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
 | E60 | **P13 — un scalaire sans allocation** : un quart d'une boucle scalaire | ●● | L | moyen (cœur) | gros fichier |
 | E61 | **L'algèbre écrite à la main**, le repli sans OpenBLAS : `eig` symétrique par tridiagonalisation et QR, LU par colonnes et par blocs, produit par blocs et sur les cœurs, SVD de Golub-Kahan (mesures en `reprise.md` §6) | ● (OpenBLAS est désormais trouvé et livré sous Linux et Windows) | L | moyen | gros fichier (`AlgebreLineaire.cpp`) |
 | E62 | **P12** — l'interpréteur sur un fil à pile explicite (même profondeur de récursion sous Windows que sous Linux) | ● | M | moyen | |
@@ -177,23 +185,47 @@ fichier absent passent par le filtre de l'antivirus et coûtent
 couramment dix à cent fois plus — de quoi expliquer qu'un script qui pose
 et simule toute la bibliothèque (le moteur Simulink, écrit en langage,
 appelle des centaines de milliers de natives) prenne plus d'une minute
-au lieu de dix secondes. **La mesure sous Windows reste à faire** : un
-petit banc dans la nuit de l'intégration continue (le même script,
-avant et après), lancée à la main sur la branche.
+au lieu de dix secondes. **Mesuré ensuite par la nuit de l'intégration continue**, le banc
+tournant désormais sur les trois systèmes :
 
-Un second défaut, voisin : une fonction **du dossier courant** n'est
-jamais mise en cache, si bien qu'elle est **relue et réanalysée à chaque
-appel** (le test du bureau appelle ainsi `essaiReseauPhysique.m` une
-fois par bloc Simscape).
+| 200 000 appels de `numel` | avant | après |
+|---|---:|---:|
+| Windows | 1,63 s | 0,31 s |
+| macOS | 4,22 s | 0,25 s |
+| Linux | 0,43 s | 0,13 s |
 
-La correction proposée : retenir la liste des `.m` du dossier courant et
-la date de modification du dossier ; la relire quand on change de
-dossier (`cd`) ou que le dossier a changé. Le piège à éviter — un fichier
-écrit par le script puis appelé aussitôt doit être trouvé, ce que font
-plusieurs tests — se garde par la date du dossier et par une
-invalidation explicite dans les fonctions qui écrivent des fichiers.
+(La machine Windows de la seconde nuit était plus lente : la boucle
+scalaire y prenait 0,91 s au lieu de 0,54 ; rapporté à elle, l'appel natif
+passe de trois fois à un tiers de son coût.) Le test du bureau écrit
+désormais la durée du script de tous les blocs dans son journal (9,4 s
+dans le conteneur), à relire dans la prochaine nuit sous Windows.
+
+Un second défaut, voisin : une fonction **du dossier courant** n'était
+jamais mise en cache, si bien qu'elle était **relue et réanalysée à
+chaque appel** (le test du bureau appelle ainsi `essaiReseauPhysique.m`
+une fois par bloc Simscape) ; elle l'est désormais, pour une génération.
+
+La correction faite : retenir la liste des `.m` du dossier courant, et
+les fonctions qu'on en a compilées, par « génération » des fichiers ; la
+génération avance à chaque commande tapée, `cd`, `run`, `addpath`,
+`rehash`, fermeture d'un `.m` écrit, `copyfile`, `movefile`, `delete`,
+`unzip`, `system` ; un nom qui serait inconnu fait relire le dossier,
+de même qu'`exist` et `which`. Un fichier écrit par le script puis
+appelé aussitôt — ce que font plusieurs tests — est donc trouvé, et sa
+nouvelle version s'il est réécrit (`test_langage` le vérifie).
+
+## 12. Trouvés en route (décembre 2026)
+
+| # | écart | intérêt | coût | risque | accord |
+|---|---|---|---|---|---|
+| E64 | **Les poignées de figure** : `f = figure` rend un nombre, non un objet `matlab.ui.Figure` (`gcf`, lui, en rend un) ; `get(1, 'Name')` rend vide ; `f.Name = 'x'` est refusé ; `groot` manque ; `figure('NumberTitle', 'off')` est refusé. Beaucoup de scripts écrivent `f = figure; f.Name = ...` | ●●● | M | moyen (tests qui lisent un numéro) | visible |
+| E65 | Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
+| E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
 
 ## Ordre proposé
+
+Les points 1 à 4 sont faits (voir l'état en tête). La suite reprend au
+point 5 ; E64 (les poignées de figure) mérite d'y monter, juste après.
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)
