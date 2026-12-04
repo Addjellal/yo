@@ -89,6 +89,10 @@ signals:
     void journalisationDemandee(const QString& source, int sortie, bool actif);
     // Ctrl+Z, Ctrl+Y : défaire et refaire.
     void annulationDemandee();
+    // Ctrl+R, Ctrl+I : tourner d'un quart dans le sens des aiguilles, ou
+    // retourner, les blocs choisis.
+    void rotationDemandee(const QStringList& noms);
+    void retournementDemande(const QStringList& noms);
     // Ctrl+C, Ctrl+X, Ctrl+V : copier ou couper les blocs choisis, coller
     // ce qu'on a retenu.
     void copieDemandee(const QStringList& noms);
@@ -118,6 +122,10 @@ private:
         int entrees = -1, sorties = 1;   // -1 : le type en décide
         int physG = 0, physD = 0;        // ports physiques, à gauche et à droite
         QRectF cadre;   // en unités du schéma, l'ordonnée vers le bas
+        // Le sens du signal, comme Orientation dans Simulink : 0 vers la
+        // droite (entrées à gauche), 1 vers le bas, 2 vers la gauche, 3 vers
+        // le haut. Ctrl+R tourne d'un quart, Ctrl+I retourne.
+        int orientation = 0;
     };
     struct ConnexionToile {
         int a = 0, pa = 1, b = 0, pb = 1;
@@ -132,7 +140,12 @@ private:
     QPointF versEcran(const QPointF& point) const;
     QPointF versSchema(const QPointF& point) const;
     QRectF cadreEcran(const QRectF& cadre) const;
+    // Les points du fil LIEN, en unités du schéma.
+    QVector<QPointF> traceLien(const LienToile& lien, double basRetour) const;
     int blocSous(const QPointF& ecran) const;
+    // Vrai quand ECRAN est près du bord où sortent les signaux du bloc :
+    // c'est là qu'on tire un fil.
+    bool presDesSorties(int bloc, const QPointF& ecran) const;
     int lienSous(const QPointF& ecran) const;
     int portVise(int bloc, const QPointF& ecran) const;
     int sortieVisee(int bloc, const QPointF& ecran) const;

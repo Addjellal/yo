@@ -106,6 +106,8 @@ struct BlocSchema {
     // Un sous-système masqué : ses paramètres sont les variables de son
     // masque, et le double-clic les règle au lieu de l'ouvrir.
     bool masque = false;
+    // Orientation : 0 right, 1 down, 2 left, 3 up — le sens du signal.
+    int orientation = 0;
 };
 
 struct LienSchema {

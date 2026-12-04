@@ -691,6 +691,17 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
                                                 valeurs.cellules[j].versTexte())
                                           : QString());
             }
+            // Le sens du signal, que la toile suit pour placer les ports.
+            const int rangOrientation = b.reglagesNoms.indexOf(QStringLiteral("Orientation"));
+            if (rangOrientation >= 0) {
+                QString o = b.reglagesValeurs[rangOrientation].toLower();
+                o.remove(QLatin1Char('\''));
+                o.remove(QLatin1Char('"'));
+                b.orientation = o == QLatin1String("down")   ? 1
+                                : o == QLatin1String("left") ? 2
+                                : o == QLatin1String("up")   ? 3
+                                                             : 0;
+            }
             schema.blocs.push_back(b);
         }
     }

@@ -146,6 +146,11 @@ private slots:
     void surBlocOuvert(const QString& nom);
     void surRemontee();
     void surBlocDepose(const QPointF& place);
+    // Ctrl+R tourne d'un quart dans le sens des aiguilles d'une montre —
+    // le cadre tourne autour de son centre —, Ctrl+I retourne : le réglage
+    // Orientation de Simulink, posé sur chaque bloc choisi.
+    void tournerBlocs(const QStringList& noms);
+    void retournerBlocs(const QStringList& noms);
     // Ctrl+C, Ctrl+X, Ctrl+V : le presse-papiers des blocs, tenu par
     // MATLIBRE_SL_PRESSEPAPIERS. Il survit au modèle : on colle dans un
     // autre, ou après avoir coupé.
@@ -166,6 +171,10 @@ private slots:
 
 private:
     void construireBibliotheque();
+    // Pose sur les blocs NOMS l'orientation que rend NOUVELLE à partir de
+    // l'ancienne ; TOURNE dit si le cadre tourne aussi.
+    void orienterBlocs(const QStringList& noms, int (*nouvelle)(int), bool tourne,
+                       const QString& annonce);
     void filtrerBibliotheque(const QString& texte);
     // Un nom de bloc libre dans le schéma affiché : « Gain », puis
     // « Gain1 », « Gain2 »… comme Simulink.

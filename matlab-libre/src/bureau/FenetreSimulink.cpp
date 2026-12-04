@@ -644,6 +644,9 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
     connect(toile_, &ToileSimulink::blocDepose, this, &FenetreSimulink::surBlocDepose);
     connect(toile_, &ToileSimulink::insertionRapideDemandee, this,
             &FenetreSimulink::ouvrirInsertionRapide);
+    connect(toile_, &ToileSimulink::rotationDemandee, this, &FenetreSimulink::tournerBlocs);
+    connect(toile_, &ToileSimulink::retournementDemande, this,
+            &FenetreSimulink::retournerBlocs);
     connect(toile_, &ToileSimulink::copieDemandee, this, &FenetreSimulink::copierBlocs);
     connect(toile_, &ToileSimulink::coupeDemandee, this, &FenetreSimulink::couperBlocs);
     connect(toile_, &ToileSimulink::collageDemande, this, &FenetreSimulink::collerBlocs);
@@ -798,6 +801,43 @@ QString celluleNoms(const QStringList& noms) {
     return QLatin1Char('{') + cites.join(QStringLiteral(", ")) + QLatin1Char('}');
 }
 }  // namespace
+
+void FenetreSimulink::orienterBlocs(const QStringList& noms, int (*nouvelle)(int),
+                                    bool tourne, const QString& annonce) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || noms.isEmpty()) return;
+    static const char* const nomsOrientation[] = {"right", "down", "left", "up"};
+    QStringList morceaux;
+    for (const BlocSchema& b : dernier_.blocs) {
+        if (!noms.contains(b.nom)) continue;
+        const int o = nouvelle(b.orientation) & 3;
+        QString ligne = QStringLiteral("%1 = set_param(%1, %2, 'Orientation', '%3'")
+                            .arg(modele, chaineMatlab(b.nom),
+                                 QLatin1String(nomsOrientation[o]));
+        if (tourne) {
+            // Le cadre tourne autour de son centre : largeur et hauteur
+            // s'échangent, comme dans Simulink.
+            const double cx = (b.gauche + b.droite) / 2, cy = (b.haut + b.bas) / 2;
+            const double l = b.droite - b.gauche, h = b.bas - b.haut;
+            ligne += QStringLiteral(", 'Position', [%1 %2 %3 %4]")
+                         .arg(ecrireNombre(cx - h / 2), ecrireNombre(cy - l / 2),
+                              ecrireNombre(cx + h / 2), ecrireNombre(cy + l / 2));
+        }
+        morceaux << ligne + QStringLiteral(");");
+    }
+    if (morceaux.isEmpty()) return;
+    envoyerModification(morceaux.join(QLatin1Char(' ')), annonce);
+}
+
+void FenetreSimulink::tournerBlocs(const QStringList& noms) {
+    orienterBlocs(noms, [](int o) { return o + 1; }, true,
+                  QStringLiteral("Bloc(s) tourné(s) d'un quart de tour."));
+}
+
+void FenetreSimulink::retournerBlocs(const QStringList& noms) {
+    orienterBlocs(noms, [](int o) { return o + 2; }, false,
+                  QStringLiteral("Bloc(s) retourné(s)."));
+}
 
 void FenetreSimulink::copierBlocs(const QStringList& noms) {
     const QString modele = cibleModele();

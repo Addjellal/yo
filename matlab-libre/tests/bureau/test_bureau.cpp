@@ -1756,6 +1756,51 @@ int main(int argc, char** argv) {
                                                       QStringLiteral("Gain2"),
                                                       QStringLiteral("Transfer Fcn")}),
                              "Gain, Gain1, Gain2, Transfer Fcn");
+
+                    // Ctrl+I retourne, Ctrl+R tourne d'un quart, le cadre
+                    // pivotant sur son centre : le reglage Orientation de
+                    // Simulink.
+                    auto orientationDe = [&](const QString& nom) {
+                        for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                            if (b.nom == nom) return b.orientation;
+                        return -1;
+                    };
+                    auto cadreDe = [&](const QString& nom) {
+                        for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                            if (b.nom == nom)
+                                return QRectF(QPointF(b.gauche, b.haut), QPointF(b.droite, b.bas));
+                        return QRectF();
+                    };
+                    const QRectF avantTour = cadreDe(QStringLiteral("Gain"));
+                    QKeyEvent tout2(QEvent::KeyPress, Qt::Key_A, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &tout2);
+                    QKeyEvent retourner(QEvent::KeyPress, Qt::Key_I, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &retourner);
+                    verifier(attendre([&] {
+                                 return !fenetre.occupe() &&
+                                        orientationDe(QStringLiteral("Gain")) == 2 &&
+                                        orientationDe(QStringLiteral("Transfer Fcn")) == 2;
+                             }),
+                             "Ctrl+I retourne les blocs choisis : le signal va a gauche");
+                    QKeyEvent tourner(QEvent::KeyPress, Qt::Key_R, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &tourner);
+                    verifier(attendre([&] {
+                                 return !fenetre.occupe() &&
+                                        orientationDe(QStringLiteral("Gain")) == 3;
+                             }),
+                             "Ctrl+R tourne d'un quart : le signal monte");
+                    const QRectF apresTour = cadreDe(QStringLiteral("Gain"));
+                    verifier(std::abs(apresTour.width() - avantTour.height()) < 1e-9 &&
+                                 std::abs(apresTour.height() - avantTour.width()) < 1e-9 &&
+                                 (apresTour.center() - avantTour.center()).manhattanLength() < 1e-9,
+                             "et le cadre pivote sur son centre");
+                    QKeyEvent defaireTour(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &defaireTour);
+                    verifier(attendre([&] {
+                                 return !fenetre.occupe() &&
+                                        orientationDe(QStringLiteral("Gain")) == 2;
+                             }),
+                             "Ctrl+Z defait le quart de tour");
                 }
                 // Le bouton du ruban de l'accueil fait de meme, fenetre
                 // Simulink comprise.
