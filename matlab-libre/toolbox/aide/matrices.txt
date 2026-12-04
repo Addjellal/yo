@@ -68,6 +68,53 @@ EIG  Valeurs et vecteurs propres.
 
     Voir aussi SVD, POLY, ROOTS, EXPM.
 
+### schur
+SCHUR  Forme de Schur.
+    T = SCHUR(A) rend la forme de Schur de la matrice carrée A ;
+    [U,T] = SCHUR(A) rend aussi la matrice unitaire U, de sorte que
+    A = U*T*U' et U'*U = I. Pour une matrice réelle, la forme est réelle
+    et quasi triangulaire : une paire de valeurs propres complexes
+    conjuguées y forme un bloc 2x2 aux diagonales égales.
+    SCHUR(A,'complex') rend la forme triangulaire complexe, dont la
+    diagonale porte les valeurs propres ; SCHUR(A,'real') est le défaut.
+    Écrite à la main (QR de Francis à double décalage), sans LAPACK ; un
+    blocage du QR, rarissime, lève une erreur plutôt qu'un résultat faux.
+
+    Syntaxe
+       T = schur(A)
+       [U,T] = schur(A)
+       [U,T] = schur(A,'complex')
+
+    Exemples
+
+       A = [1 2 3; -4 5 6; 7 -8 9];
+       [U,T] = schur(A);
+       norm(U*T*U' - A) < 1e-12   % true
+       T(3,1)                     % 0
+       [U,T] = schur(A,'complex');
+       norm(tril(T,-1))           % 0
+
+    Voir aussi HESS, EIG, SYLVESTER.
+
+### hess
+HESS  Forme de Hessenberg.
+    H = HESS(A) rend la forme de Hessenberg de la matrice carrée A : nulle
+    sous sa sous-diagonale, mêmes valeurs propres. [P,H] = HESS(A) rend
+    aussi la matrice unitaire P, de sorte que A = P*H*P'. La réduction se
+    fait par réflexions de Householder.
+
+    Syntaxe
+       H = hess(A)
+       [P,H] = hess(A)
+
+    Exemples
+
+       [P,H] = hess(magic(4));
+       norm(P*H*P' - magic(4)) < 1e-12   % true
+       norm(tril(H,-2))                  % 0
+
+    Voir aussi SCHUR, EIG, QR.
+
 ### svd
 SVD  Décomposition en valeurs singulières.
     S = SVD(A) rend le vecteur des valeurs singulières, décroissantes.
