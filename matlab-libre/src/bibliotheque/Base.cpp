@@ -1273,19 +1273,10 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     }
     if (a.classe == Classe::Fonction || b.classe == Classe::Fonction)
         return a.fn && b.fn && a.fn.get() == b.fn.get();
-    if (!memeDims(a.dims, b.dims)) {
-        if (a.estScalaire() || b.estScalaire()) {
-            const Valeur& s = a.estScalaire() ? a : b;
-            const Valeur& g = a.estScalaire() ? b : a;
-            for (std::size_t k = 0; k < g.nelem(); ++k) {
-                double x = g.re[k], y = s.re.empty() ? 0 : s.re[0];
-                if (nanEgaux && std::isnan(x) && std::isnan(y)) continue;
-                if (x != y) return false;
-            }
-            return true;
-        }
-        return false;
-    }
+    // Des tailles différentes ne sont jamais égales, scalaire compris :
+    // isequal(ones(2), 1) et isequal([], 16) sont faux dans MATLAB. Ils
+    // rendaient vrai, le scalaire étant comparé à chaque élément.
+    if (!memeDims(a.dims, b.dims)) return false;
     for (std::size_t k = 0; k < a.nelem(); ++k) {
         double x = a.re.empty() ? 0 : a.re[k], y = b.re.empty() ? 0 : b.re[k];
         if (nanEgaux && std::isnan(x) && std::isnan(y)) continue;
