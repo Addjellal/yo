@@ -650,20 +650,109 @@ assert(isequal(size(ycbcr2rgb(rand(4, 5, 3))), [4 5 3]));
 
 %% ------------- IMWRITE refuse un format qu'il ne sait pas ecrire
 % Il ecrivait un PGM en texte sous n'importe quel nom : « image.png »
-% n'etait pas un PNG, et aucun autre logiciel ne l'ouvrait.
+% n'etait pas un PNG, et aucun autre logiciel ne l'ouvrait. Le PNG s'ecrit
+% desormais pour de bon ; un JPEG, que MatLibre n'ecrit pas, est refuse.
 dossierImages = tempname();
 mkdir(dossierImages);
 try
-    imwrite(uint8(magic(8)), fullfile(dossierImages, 'image.png'));
-    assert(false, 'un PNG ne doit pas etre ecrit en PGM');
+    imwrite(uint8(magic(8)), fullfile(dossierImages, 'image.jpg'));
+    assert(false, 'un JPEG ne doit pas etre ecrit en PGM');
 catch e
-    assert(strcmp(e.identifier, 'MatLibre:imwrite:FormatNonPris'), e.identifier);
+    assert(strcmp(e.identifier, 'MATLAB:imagesci:imwrite:fileFormat'), e.identifier);
 end
-assert(~isfile(fullfile(dossierImages, 'image.png')), 'aucun fichier trompeur');
+assert(~isfile(fullfile(dossierImages, 'image.jpg')), 'aucun fichier trompeur');
 imwrite(uint8(magic(8)), fullfile(dossierImages, 'image.pgm'));
 assert(isequal(imread(fullfile(dossierImages, 'image.pgm')), uint8(magic(8))));
 imwrite(uint8(magic(8)), fullfile(dossierImages, 'sansExtension'), 'pgm');
 assert(isfile(fullfile(dossierImages, 'sansExtension')));
+
+%% ------------- PNG : ce qu'un autre codeur a ecrit se relit au pixel pres
+% Les fichiers de tests/donnees/png sont ecrits par Pillow — et, pour
+% l'entrelacement Adam7 que Pillow n'ecrit pas, par un codeur Python a part
+% (fabriquer.py). Leurs pixels suivent une formule, recalculee ici : la
+% lecture ne prouve rien si elle ne se compare qu'a l'ecriture de MatLibre.
+dossierPng = fullfile(fileparts(mfilename('fullpath')), '..', 'donnees', 'png');
+[jj, ii] = meshgrid(0:16, 0:12);
+formule = @(k, m) mod(ii * 7 + jj * 13 + k * 31, m);
+gris = imread(fullfile(dossierPng, 'gris8.png'));
+assert(isa(gris, 'uint8') && isequal(size(gris), [13 17]), 'gris 8 bits : uint8 13x17');
+assert(isequal(double(gris), formule(0, 256)), 'gris 8 bits : les pixels');
+assert(isequal(imread(fullfile(dossierPng, 'gris8_entrelace.png')), gris), ...
+       'gris entrelace (Adam7) : les memes pixels');
+rvb = imread(fullfile(dossierPng, 'rvb.png'));
+assert(isa(rvb, 'uint8') && isequal(size(rvb), [13 17 3]), 'couleur : uint8 13x17x3');
+assert(isequal(double(rvb), cat(3, formule(0, 256), formule(1, 256), formule(2, 256))), ...
+       'couleur : les trois plans');
+assert(isequal(imread(fullfile(dossierPng, 'rvb_entrelace.png')), rvb), ...
+       'couleur entrelacee : les memes pixels');
+[rvba, carte, alphaLu] = imread(fullfile(dossierPng, 'rvba.png'));
+assert(isequal(double(rvba), double(rvb)) && isempty(carte), 'RGBA : la couleur, sans palette');
+assert(isa(alphaLu, 'uint8') && isequal(double(alphaLu), formule(3, 256)), ...
+       'RGBA : l''alpha en troisieme sortie');
+[grisA, ~, alphaGris] = imread(fullfile(dossierPng, 'gris_alpha.png'));
+assert(isequal(double(grisA), formule(0, 256)) && isequal(double(alphaGris), formule(1, 256)), ...
+       'gris et alpha');
+gris16 = imread(fullfile(dossierPng, 'gris16.png'));
+assert(isa(gris16, 'uint16') && isequal(double(gris16), mod(formule(0, 65536) * 251, 65536)), ...
+       'gris 16 bits : uint16');
+binaire = imread(fullfile(dossierPng, 'binaire.png'));
+assert(islogical(binaire) && isequal(double(binaire), mod(formule(0, 256), 2)), ...
+       '1 bit : un tableau logique');
+[indices, palette] = imread(fullfile(dossierPng, 'palette4.png'));
+assert(isa(indices, 'uint8') && isequal(double(indices), formule(0, 16)), ...
+       'palette de 4 bits : les indices, partant de zero');
+assert(size(palette, 1) >= 16 && size(palette, 2) == 3 && ...
+       max(abs(palette(1:16, 1)' - (0:15) * 16 / 255)) < 1e-12, ...
+       'et la palette, de 0 a 1');
+
+%% ------------- PNG : l'aller-retour de chaque nature d'image
+rng(3);
+cas = {uint8(randi([0 255], 31, 23)), uint8(randi([0 255], 9, 40, 3)), ...
+       uint16(randi([0 65535], 12, 7)), uint16(randi([0 65535], 5, 6, 3)), ...
+       rand(19, 21) > 0.5};
+for k = 1:numel(cas)
+    nom = fullfile(dossierImages, sprintf('cas%d.png', k));
+    imwrite(cas{k}, nom);
+    relu = imread(nom);
+    assert(isequal(class(relu), class(cas{k})) && isequal(relu, cas{k}), ...
+           'aller-retour PNG du cas %d (%s)', k, class(cas{k}));
+end
+% Un double de 0 a 1 s'ecrit en 8 bits ; 'BitDepth', 16 en 16.
+D = peaks(40);
+D = (D - min(D(:))) / (max(D(:)) - min(D(:)));
+imwrite(D, fullfile(dossierImages, 'double.png'));
+relu = imread(fullfile(dossierImages, 'double.png'));
+assert(isa(relu, 'uint8') && isequal(relu, uint8(round(D * 255))), 'un double en 8 bits');
+imwrite(D, fullfile(dossierImages, 'double16.png'), 'BitDepth', 16);
+relu = imread(fullfile(dossierImages, 'double16.png'));
+assert(isa(relu, 'uint16') && isequal(relu, uint16(round(D * 65535))), 'BitDepth 16');
+% Une image indexee : indices de MATLAB partant de 1, palette relue.
+X = randi([1 4], 10, 12);
+carte = [0 0 0; 1 0 0; 0 1 0; 0 0 1];
+imwrite(X, carte, fullfile(dossierImages, 'indexee.png'));
+[Xlu, carteLue] = imread(fullfile(dossierImages, 'indexee.png'));
+assert(isequal(double(Xlu) + 1, X) && isequal(carteLue, carte), 'image indexee et palette');
+% La transparence.
+transparence = repmat(linspace(0, 1, 23), 31, 1);
+imwrite(cas{1}, fullfile(dossierImages, 'alpha.png'), 'Alpha', transparence);
+[Xa, ~, Aa] = imread(fullfile(dossierImages, 'alpha.png'));
+assert(isequal(Xa, cas{1}) && isequal(Aa, uint8(round(transparence * 255))), 'l''alpha');
+% Le fichier est comprime : un degrade lisse prend bien moins que ses pixels.
+imwrite(uint8(repmat(0:199, 200, 1)), fullfile(dossierImages, 'degrade.png'));
+infoDegrade = dir(fullfile(dossierImages, 'degrade.png'));
+assert(infoDegrade.bytes < 40000 / 4, 'un PNG comprime : %d octets', infoDegrade.bytes);
+% Un fichier abime est refuse, sans lire de travers.
+octets = fileread(fullfile(dossierPng, 'rvb.png'));
+fid = fopen(fullfile(dossierImages, 'abime.png'), 'w');
+fwrite(fid, [double(octets(1:40)), 0, 0, 0], 'uint8');
+fclose(fid);
+try
+    imread(fullfile(dossierImages, 'abime.png'));
+    assert(false, 'un PNG abime doit etre refuse');
+catch e
+    assert(strcmp(e.identifier, 'MATLAB:imagesci:png:invalidFile'), e.identifier);
+end
 rmdir(dossierImages, 's');
+fprintf('PNG : ok\n');
 
 disp('images : toutes les verifications passent');

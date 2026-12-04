@@ -41,6 +41,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerDeboguage(*this);
     enregistrerInterface(*this);
     enregistrerArchives(*this);
+    enregistrerImages(*this);
 }
 
 std::string racineToolboxes(const std::string& executable) {

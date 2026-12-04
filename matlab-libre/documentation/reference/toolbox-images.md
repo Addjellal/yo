@@ -1644,27 +1644,34 @@ IMQUANTIZE Quantifie une image selon des seuils.
 ## `imread`
 
 ```
-IMREAD Lit une image aux formats PGM et PPM en texte (P2 et P3).
-  X = IMREAD(FICHIER) rend une matrice de niveaux de gris pour un P2,
-  un tableau à trois plans pour un P3.
+IMREAD Lit une image : PNG, et PGM ou PPM en texte (P2 et P3).
+  X = IMREAD(FICHIER) lit l'image. Le format se reconnaît au contenu du
+  fichier, non à son nom. IMREAD(FICHIER,FORMAT) donne le format ; si
+  FICHIER n'existe pas tel quel, IMREAD essaie FICHIER.FORMAT, comme
+  MATLAB.
 
-  La classe rendue suit la valeur maximale déclarée dans le fichier :
-  uint8 jusqu'à 255, uint16 au-delà. C'est la convention de MATLAB, et
-  elle importe : une image entière et une image flottante ne se
-  traitent pas de la même façon, et IM2DOUBLE existe pour passer de
-  l'une à l'autre.
+  [X,MAP] = IMREAD(...) rend aussi la palette d'une image indexée, en
+  doubles de 0 à 1 ; X porte alors les indices, partant de zéro.
+  [X,MAP,ALPHA] = IMREAD(...) rend aussi la transparence d'un PNG qui en
+  porte une, de la classe de X ; vide sinon.
 
-  Seuls les deux formats en texte sont lus. Les formats compressés —
-  PNG, JPEG, TIFF — demandent une bibliothèque externe, que MatLibre
-  n'emporte pas. Les commentaires, introduits par un dièse, sont
-  ignorés.
+  La classe rendue suit la profondeur du fichier, comme dans MATLAB : un
+  PNG de 1 bit en gris donne un tableau logique, de 2 à 8 bits un uint8,
+  de 16 bits un uint16 ; un PGM ou un PPM uint8 jusqu'à 255, uint16
+  au-delà. Une image entière et une image flottante ne se traitent pas
+  de la même façon, et IM2DOUBLE existe pour passer de l'une à l'autre.
+
+  Le PNG se lit entier — gris, couleur, palette, alpha, de 1 à 16 bits,
+  entrelacé ou non — sans bibliothèque externe. JPEG, TIFF et BMP ne se
+  lisent pas encore.
 
   Exemple :
-     imwrite(uint8(magic(8) * 4), 'essai.pgm');
-     x = imread('essai.pgm');
+     imwrite(uint8(magic(8) * 4), 'essai.png');
+     x = imread('essai.png');
      class(x)                        % uint8
+     isequal(x, uint8(magic(8) * 4)) % true
 
-  Voir aussi IMWRITE, IM2DOUBLE, IMSHOW.
+  Voir aussi IMWRITE, IMFINFO, IM2DOUBLE, IMSHOW.
 ```
 
 ## `imreconstruct`
@@ -1873,20 +1880,29 @@ IMTRANSLATE Décale une image d'un nombre entier de pixels.
 ## `imwrite`
 
 ```
-IMWRITE Écrit une image au format PGM (gris) ou PPM (couleur).
-  Ces deux formats sont du texte : aucune bibliothèque externe n'est
-  nécessaire, et tous les visionneurs les lisent.
+IMWRITE Écrit une image : PNG, ou PGM et PPM en texte.
+  IMWRITE(A,FICHIER) écrit l'image A au format que dit l'extension du
+  fichier. A est en gris (M×N) ou en couleurs vraies (M×N×3) ; sa classe
+  fixe la profondeur, comme dans MATLAB : logique en 1 bit, uint8 en 8,
+  uint16 en 16 ; un double ou un single va de 0 à 1 et s'écrit en 8 bits.
+  IMWRITE(X,MAP,FICHIER) écrit une image indexée et sa palette MAP
+  (N×3, de 0 à 1) ; X en double porte des indices partant de 1, en
+  uint8 partant de 0.
+  IMWRITE(...,FORMAT) donne le format : 'png', 'pgm', 'ppm', 'pnm'.
 
-  IMWRITE(X,FICHIER) prend le format de l'extension ; IMWRITE(X,FICHIER,
-  FORMAT) le donne. Seuls 'pgm', 'ppm' et 'pnm' s'écrivent : un autre
-  format — PNG, JPEG, TIFF, BMP — est refusé en le disant, plutôt que
-  d'écrire un PGM sous un nom qui annonce autre chose.
+  Options, en paires nom-valeur, pour le PNG :
+    'Alpha'     la transparence, M×N, de la classe de A ou de 0 à 1 ;
+    'BitDepth'  8 ou 16, pour une image en double ou en single.
+
+  Le PNG s'écrit comprimé, sans bibliothèque externe. JPEG, TIFF et BMP
+  sont refusés en le disant, plutôt que d'écrire un autre format sous
+  un nom qui annonce celui-là.
 
   Exemple :
-     imwrite(uint8(magic(8) * 3), 'essai.pgm');
-     max(max(abs(double(imread('essai.pgm')) - magic(8) * 3)))   % 0 : rien ne se perd
+     imwrite(uint8(magic(8) * 3), 'essai.png');
+     max(max(abs(double(imread('essai.png')) - magic(8) * 3)))   % 0 : rien ne se perd
 
-  Voir aussi IMREAD, IMSHOW.
+  Voir aussi IMREAD, IMSHOW, PRINT.
 ```
 
 ## `ind2gray`

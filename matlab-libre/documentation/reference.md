@@ -4,7 +4,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Fonctions natives
 
-690 fonctions ecrites en C++, reparties en 22 groupes.
+692 fonctions ecrites en C++, reparties en 23 groupes.
 
 | Groupe | Fichier |
 |---|---|
@@ -17,6 +17,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | es | [natif-es.md](reference/natif-es.md) |
 | fonctionnel | [natif-fonctionnel.md](reference/natif-fonctionnel.md) |
 | graphique | [natif-graphique.md](reference/natif-graphique.md) |
+| images | [natif-images.md](reference/natif-images.md) |
 | interface | [natif-interface.md](reference/natif-interface.md) |
 | math | [natif-math.md](reference/natif-math.md) |
 | optimisation | [natif-optimisation.md](reference/natif-optimisation.md) |

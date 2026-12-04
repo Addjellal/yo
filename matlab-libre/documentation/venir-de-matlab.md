@@ -89,7 +89,7 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
 | `[-Inf 1 3 NaN]` | `-Inf 1 3 NaN` | `-Inf 1.0000 3.0000 NaN` | Des entiers mêlés de `Inf` ou `NaN` gardent leurs décimales ; les colonnes sont séparées de trois blancs au lieu de quatre. |
 | `num2str([1 2.5])` | `'1         2.5'` | `'  1  2.5'` | Les blancs ne sont pas ceux de MATLAB : comparer des nombres, non leur texte. |
 | `zeros(2)(1)`, `zeros(2.7)` | refusés | `0`, puis une matrice 2×2 | MatLibre est plus tolérant ; un code qui marche ici peut être refusé par MATLAB. |
-| `imwrite(I, 'a.png')`, `imread('a.jpg')` | PNG, JPEG, TIFF… | refusés | Images en PGM et PPM seulement : PNG et JPEG demanderaient une bibliothèque que MatLibre n'emporte pas. |
+| `imread('a.jpg')`, `imwrite(I, 'a.tif')` | PNG, JPEG, TIFF… | refusés | Les images se lisent et s'écrivent en **PNG** (gris, couleur, palette, transparence, 1 à 16 bits, sans bibliothèque externe) et en PGM ou PPM texte ; JPEG, TIFF et BMP pas encore. |
 | `print('-dpng', ...)`, `savefig` | PNG, PDF, `.fig` | du **SVG** seulement | Une figure s'écrit en SVG (`print('f.svg')`, `saveas`, `savefig`), qu'un navigateur affiche ; `-dpng` et `-dpdf` sont refusés, et `openfig` refuse le format de MathWorks. |
 | `webread('…/donnees.csv')` | une table | une matrice | Lire le texte, puis `readtable` sur un fichier, si l'on veut une table. |
 | `histogram(x)` | ses bords « ronds » | d'autres bords | Les effectifs automatiques diffèrent pour les mêmes données ; donner `BinEdges` pour comparer. |
