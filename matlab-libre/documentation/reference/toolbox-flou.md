@@ -1471,9 +1471,9 @@ TUNEFIS Règle les paramètres d'un système flou sur des données.
   sortir d'un minimum local, que MatLibre n'a pas ici.
 
   Exemple :
-     x = (0:0.25:10)';
+     x = (0:0.5:10)';
      y = sin(x);
-     fis0 = genfis1([x y], 4);
+     fis0 = genfis1([x y], 3);
      [fis, info] = tunefis(fis0, [], x, y);
      info.ErreurFinale < info.ErreurInitiale   % vrai
 
@@ -1498,10 +1498,11 @@ TUNEFISOPTIONS Options du réglage d'un système flou.
 
   Exemple :
      o = tunefisOptions('Method', 'anfis');
-     x = (0:0.05:10)';
-     donnees = [x, sin(x)];
-     fis0 = genfis1(donnees, 5);
-     fis = tunefis(fis0, [], x, sin(x), o);
+     o.Method                         % 'anfis'
+     x = (0:0.5:10)';
+     fis0 = genfis1([x, sin(x)], 3);
+     [~, sortie] = getTunableSettings(fis0);
+     fis = tunefis(fis0, sortie, x, sin(x), o);   % les sorties seules
 
   Voir aussi TUNEFIS, GETTUNABLESETTINGS, ANFISOPTIONS.
 ```

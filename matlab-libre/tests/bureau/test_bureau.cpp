@@ -1715,6 +1715,48 @@ int main(int argc, char** argv) {
                         verifier(pose, "sous le nom « Transfer Fcn »");
                     }
                 }
+
+                // Ctrl+C, Ctrl+V : les blocs choisis et les liens qui les
+                // relient sont copies, puis colles a cote sous des noms
+                // libres ; Ctrl+Z defait le collage, Ctrl+X coupe.
+                {
+                    ToileSimulink* t = simulink->toile();
+                    QKeyEvent toutPrendre(QEvent::KeyPress, Qt::Key_A, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &toutPrendre);
+                    QKeyEvent copier(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &copier);
+                    verifier(attendre([&] { return !fenetre.occupe(); }), "Ctrl+C passe");
+                    QKeyEvent coller(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &coller);
+                    verifier(modeleOuvert("untitled1", 8),
+                             "Ctrl+V colle les quatre blocs copies");
+                    QStringList apresCollage;
+                    for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                        apresCollage << b.nom;
+                    verifier(apresCollage.contains(QStringLiteral("Gain3")) &&
+                                 apresCollage.contains(QStringLiteral("Transfer Fcn1")),
+                             "sous des noms libres : Gain3, Transfer Fcn1");
+                    QKeyEvent defaireCollage(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &defaireCollage);
+                    verifier(modeleOuvert("untitled1", 4), "Ctrl+Z defait le collage");
+                    QKeyEvent toutReprendre(QEvent::KeyPress, Qt::Key_A, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &toutReprendre);
+                    QKeyEvent couper(QEvent::KeyPress, Qt::Key_X, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &couper);
+                    verifier(modeleOuvert("untitled1", 0), "Ctrl+X coupe les blocs choisis");
+                    QKeyEvent recoller(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier);
+                    QCoreApplication::sendEvent(t, &recoller);
+                    verifier(modeleOuvert("untitled1", 4),
+                             "et Ctrl+V les rend, sous leurs noms, libres a nouveau");
+                    QStringList recolles;
+                    for (const BlocSchema& b : simulink->schemaAffiche().blocs) recolles << b.nom;
+                    recolles.sort();
+                    verifier(recolles == QStringList({QStringLiteral("Gain"),
+                                                      QStringLiteral("Gain1"),
+                                                      QStringLiteral("Gain2"),
+                                                      QStringLiteral("Transfer Fcn")}),
+                             "Gain, Gain1, Gain2, Transfer Fcn");
+                }
                 // Le bouton du ruban de l'accueil fait de meme, fenetre
                 // Simulink comprise.
                 QToolButton* boutonRuban = nullptr;

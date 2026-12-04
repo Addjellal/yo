@@ -2927,6 +2927,35 @@ MATLIBRE_SL_NOMME La forme de MATLAB : le modèle désigné par son nom.
   Voir aussi NEW_SYSTEM, ADD_BLOCK, SET_PARAM, GET_PARAM, FIND_SYSTEM.
 ```
 
+## `matlibre_sl_nouveau`
+
+```
+MATLIBRE_SL_NOUVEAU Pose un modèle vide dans l'espace de travail.
+  MATLIBRE_SL_NOUVEAU pose dans l'espace de travail de base un modèle
+  neuf et vide, nommé comme Simulink nomme les siens : « untitled »,
+  puis « untitled1 », « untitled2 »..., le premier nom qu'aucune
+  variable ne porte encore. Rien n'est écrasé.
+  MATLIBRE_SL_NOUVEAU(TYPE, NOM, ...) y pose aussitôt un premier bloc,
+  les arguments étant ceux d'ADD_BLOCK après le modèle.
+  NOM = MATLIBRE_SL_NOUVEAU(...) rend le nom choisi.
+
+  C'est ce que fait l'éditeur Simulink du bureau : « Nouveau modèle »
+  ouvre un modèle vide sur la feuille, et un bloc déposé quand aucun
+  modèle n'est ouvert en ouvre un qui le porte. Le modèle est une
+  variable comme une autre : la console, l'explorateur de variables et
+  l'éditeur le voient.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     nom = matlibre_sl_nouveau('gain', 'k', 'Gain', 2);
+     m = evalin('base', nom);
+     numel(m.blocs)                          % 1 : le bloc déposé
+     evalin('base', ['clear ' nom]);
+
+  Voir aussi NEW_SYSTEM, ADD_BLOCK, MATLIBRE_SL_CHARGER.
+```
+
 ## `matlibre_sl_ordre`
 
 ```
@@ -3207,6 +3236,41 @@ MATLIBRE_SL_PORTS Le nombre de ports d'entrée et de sortie d'un bloc.
      [ne, ns] = matlibre_sl_ports(b)          % 3 et 1
 
   Voir aussi ADD_LINE, MATLIBRE_SL_CATALOGUE.
+```
+
+## `matlibre_sl_pressepapiers`
+
+```
+MATLIBRE_SL_PRESSEPAPIERS Le presse-papiers des blocs de l'éditeur Simulink.
+  MATLIBRE_SL_PRESSEPAPIERS('copier',MODELE,NOMS) retient les blocs de
+  MODELE nommés dans la cellule NOMS, avec les liens et les connexions
+  physiques qui les relient entre eux. Un lien qui sort de la sélection
+  reste derrière, comme dans Simulink. Ce qui est retenu survit au
+  modèle : on colle aussi bien dans un autre modèle, ou après avoir
+  coupé.
+
+  MODELE = MATLIBRE_SL_PRESSEPAPIERS('coller',MODELE,DECALAGE) pose dans
+  MODELE une copie de ce qui est retenu et rend le modèle. Les blocs qui
+  ont une position sont décalés de DECALAGE = [dx dy], en unités du
+  schéma. Une copie garde son nom s'il est libre, sinon en prend un
+  numéroté : « Gain » devient « Gain1 », « Gain1 » « Gain2 », comme dans
+  Simulink. [MODELE,NOMS] = ... rend aussi les noms des copies.
+
+  N = MATLIBRE_SL_PRESSEPAPIERS('nombre') rend le nombre de blocs
+  retenus ; MATLIBRE_SL_PRESSEPAPIERS('vider') oublie tout.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+  L'éditeur Simulink du bureau s'en sert pour Ctrl+C, Ctrl+X et Ctrl+V.
+
+  Exemple :
+     m = add_block(new_system('m'), 'constant', 'c');
+     m = add_line(add_block(m, 'gain', 'k'), 'c', 'k');
+     matlibre_sl_pressepapiers('copier', m, {'c', 'k'});
+     m = matlibre_sl_pressepapiers('coller', m, [0 3]);
+     numel(m.blocs)                % 4
+     size(m.liens, 1)              % 2
+
+  Voir aussi ADD_BLOCK, DELETE_BLOCK, ADD_LINE.
 ```
 
 ## `matlibre_sl_programme`

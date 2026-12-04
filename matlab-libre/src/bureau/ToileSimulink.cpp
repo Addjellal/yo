@@ -993,6 +993,17 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
         emit retablissementDemande();
         return;
     }
+    if (evenement->matches(QKeySequence::Copy) || evenement->matches(QKeySequence::Cut)) {
+        if (!choisis_.isEmpty()) {
+            if (evenement->matches(QKeySequence::Copy)) emit copieDemandee(blocsChoisis());
+            else emit coupeDemandee(blocsChoisis());
+        }
+        return;
+    }
+    if (evenement->matches(QKeySequence::Paste)) {
+        emit collageDemande();
+        return;
+    }
     if (evenement->matches(QKeySequence::SelectAll)) {
         choisis_.clear();
         for (int k = 0; k < blocs_.size(); ++k) choisis_.push_back(k);

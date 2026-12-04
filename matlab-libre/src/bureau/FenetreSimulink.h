@@ -146,6 +146,12 @@ private slots:
     void surBlocOuvert(const QString& nom);
     void surRemontee();
     void surBlocDepose(const QPointF& place);
+    // Ctrl+C, Ctrl+X, Ctrl+V : le presse-papiers des blocs, tenu par
+    // MATLIBRE_SL_PRESSEPAPIERS. Il survit au modèle : on colle dans un
+    // autre, ou après avoir coupé.
+    void copierBlocs(const QStringList& noms);
+    void couperBlocs(const QStringList& noms);
+    void collerBlocs();
     // Double-clic sur le fond : la liste où l'on tape le nom d'un bloc.
     void ouvrirInsertionRapide(const QPointF& place, const QPoint& ecran);
     void ajusterVue();
@@ -216,6 +222,10 @@ private:
     SchemaSimulink dernier_;
     // Le compte des blocs posés depuis la bibliothèque : de quoi donner
     // un nom neuf à chacun sans écraser le précédent.
+    // Combien de fois on a collé depuis la dernière copie : chaque collage
+    // se décale un peu plus, pour ne pas tomber sur le précédent.
+    int collages_ = 0;
+    bool presseRempli_ = false;
     // Les noms des blocs lâchés dont le schéma n'est pas encore revenu.
     QSet<QString> nomsPoses_;
     // Les modèles d'avant la création demandée, et le nombre de

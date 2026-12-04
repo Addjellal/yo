@@ -644,6 +644,9 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
     connect(toile_, &ToileSimulink::blocDepose, this, &FenetreSimulink::surBlocDepose);
     connect(toile_, &ToileSimulink::insertionRapideDemandee, this,
             &FenetreSimulink::ouvrirInsertionRapide);
+    connect(toile_, &ToileSimulink::copieDemandee, this, &FenetreSimulink::copierBlocs);
+    connect(toile_, &ToileSimulink::coupeDemandee, this, &FenetreSimulink::couperBlocs);
+    connect(toile_, &ToileSimulink::collageDemande, this, &FenetreSimulink::collerBlocs);
     connect(toile_, &ToileSimulink::etatChange, this, &FenetreSimulink::poserEtat);
 }
 
@@ -783,6 +786,61 @@ void FenetreSimulink::surConnexionSupprimee(const QString& a, const QString& b) 
     envoyerModification(QStringLiteral("%1 = delete_line(%1, %2, %3);")
                             .arg(modele, chaineMatlab(a), chaineMatlab(b)),
                         QStringLiteral("« %1 » et « %2 » ne sont plus reliés.").arg(a, b));
+}
+
+namespace {
+// {'a', 'b'} : une cellule de noms, apostrophes doublées.
+QString celluleNoms(const QStringList& noms) {
+    QStringList cites;
+    for (QString n : noms) cites << QLatin1Char('\'') + n.replace(QLatin1Char('\''),
+                                                               QStringLiteral("''")) +
+                                         QLatin1Char('\'');
+    return QLatin1Char('{') + cites.join(QStringLiteral(", ")) + QLatin1Char('}');
+}
+}  // namespace
+
+void FenetreSimulink::copierBlocs(const QStringList& noms) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || noms.isEmpty()) return;
+    // Copier ne change pas le modèle : rien à défaire.
+    emit commandeDemandee(QStringLiteral("matlibre_sl_pressepapiers('copier', %1, %2);")
+                              .arg(modele, celluleNoms(noms)));
+    collages_ = 0;
+    presseRempli_ = true;
+    poserEtat(noms.size() == 1 ? QStringLiteral("« %1 » copié ; Ctrl+V le colle.").arg(noms[0])
+                               : QStringLiteral("%1 blocs copiés, avec les liens qui les "
+                                                "relient ; Ctrl+V les colle.")
+                                     .arg(noms.size()));
+}
+
+void FenetreSimulink::couperBlocs(const QStringList& noms) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || noms.isEmpty()) return;
+    QStringList morceaux;
+    morceaux << QStringLiteral("matlibre_sl_pressepapiers('copier', %1, %2);")
+                    .arg(modele, celluleNoms(noms));
+    for (const QString& nom : noms)
+        morceaux << QStringLiteral("%1 = delete_block(%1, %2);").arg(modele, chaineMatlab(nom));
+    collages_ = 0;
+    presseRempli_ = true;
+    envoyerModification(morceaux.join(QLatin1Char(' ')),
+                        QStringLiteral("%1 bloc(s) coupé(s) ; Ctrl+V les colle.")
+                            .arg(noms.size()));
+}
+
+void FenetreSimulink::collerBlocs() {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    if (!presseRempli_) {
+        poserEtat(QStringLiteral("Rien à coller : choisissez des blocs et copiez-les "
+                                 "(Ctrl+C)."));
+        return;
+    }
+    ++collages_;
+    envoyerModification(QStringLiteral("%1 = matlibre_sl_pressepapiers('coller', %1, [%2 %3]);")
+                            .arg(modele, QString::number(collages_),
+                                 QString::number(collages_)),
+                        QStringLiteral("Blocs collés, décalés de la copie."));
 }
 
 void FenetreSimulink::surBlocsSupprimes(const QStringList& noms) {

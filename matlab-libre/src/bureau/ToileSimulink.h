@@ -89,6 +89,11 @@ signals:
     void journalisationDemandee(const QString& source, int sortie, bool actif);
     // Ctrl+Z, Ctrl+Y : défaire et refaire.
     void annulationDemandee();
+    // Ctrl+C, Ctrl+X, Ctrl+V : copier ou couper les blocs choisis, coller
+    // ce qu'on a retenu.
+    void copieDemandee(const QStringList& noms);
+    void coupeDemandee(const QStringList& noms);
+    void collageDemande();
     void retablissementDemande();
     // De quoi renseigner la barre d'état.
     void etatChange(const QString& texte);
