@@ -1416,6 +1416,44 @@ rmdir(dossierCourantA, 's');
 rmdir(dossierCourantB, 's');
 assert(isequal(cumsum([1 2]), [1 3]), 'revenu, la native');
 
+%% ----------------------------------------------- les dossiers private/
+% Les fonctions de D/private ne sont visibles que des fichiers de D — et
+% entre elles —, avant celles du chemin, comme dans MATLAB. Elles ne
+% l'etaient de personne.
+dossierPublic = tempname();
+mkdir(fullfile(dossierPublic, 'private'));
+ecrire = @(nom, texte) filewrite(nom, texte);
+ecrire(fullfile(dossierPublic, 'utilisePrivee.m'), ...
+       sprintf('function y = utilisePrivee(x)\ny = aidePrivee(x) + 1;\nend\n'));
+ecrire(fullfile(dossierPublic, 'private', 'aidePrivee.m'), ...
+       sprintf('function y = aidePrivee(x)\ny = autrePrivee(x) * 10;\nend\n'));
+ecrire(fullfile(dossierPublic, 'private', 'autrePrivee.m'), ...
+       sprintf('function y = autrePrivee(x)\ny = x + 2;\nend\n'));
+% une privee qui porte le nom d'une native la masque, pour ce dossier seul
+ecrire(fullfile(dossierPublic, 'private', 'fliplr.m'), ...
+       sprintf('function y = fliplr(~)\ny = ''prive'';\nend\n'));
+ecrire(fullfile(dossierPublic, 'utiliseFliplr.m'), ...
+       sprintf('function y = utiliseFliplr(x)\ny = fliplr(x);\nend\n'));
+ecrire(fullfile(dossierPublic, 'poigneePrivee.m'), ...
+       sprintf('function h = poigneePrivee()\nh = @aidePrivee;\nend\n'));
+ecrire(fullfile(dossierPublic, 'scriptPrive.m'), sprintf('resultatScriptPrive = aidePrivee(1);\n'));
+addpath(dossierPublic);
+assert(utilisePrivee(1) == 31, 'une fonction voit son dossier private, et une privee l''autre');
+assert(strcmp(utiliseFliplr([1 2]), 'prive'), 'une privee masque la native pour son dossier');
+assert(isequal(fliplr([1 2]), [2 1]), 'et pour lui seul');
+h = poigneePrivee();
+assert(h(1) == 30, 'une poignee prise dans le dossier reste valable dehors');
+try
+    aidePrivee(1);
+    assert(false, 'une privee ne doit pas se voir d''ailleurs');
+catch e
+    assert(strcmp(e.identifier, 'MATLAB:UndefinedFunction'), e.identifier);
+end
+run(fullfile(dossierPublic, 'scriptPrive.m'));
+assert(resultatScriptPrive == 30, 'un script du dossier voit ses privees');
+rmpath(dossierPublic);
+rmdir(dossierPublic, 's');
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)

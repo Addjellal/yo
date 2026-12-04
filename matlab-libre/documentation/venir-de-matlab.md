@@ -52,7 +52,7 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
   chaînes `s.a(2).b{3}`), cellules, structures, chaînes `"..."` et
   `'...'`, fonctions locales et imbriquées, anonymes qui capturent leur
   espace de travail, `try`/`catch` et `MException`, arguments
-  `nom=valeur` (R2021a), blocs `arguments`, `classdef` — héritage simple
+  `nom=valeur` (R2021a), blocs `arguments`, dossiers `private/`, `classdef` — héritage simple
   et multiple, classes `handle`, méthodes statiques, énumérations,
   paquets `+dossier` —, `parfor`, `spmd` et `parfeval`.
 - **L'affichage** : MatLibre démarre en `format short` (`pi` →
@@ -124,8 +124,8 @@ Et deux différences de fond :
 - **Les scripts vivants** (`.mlx`) et les figures `.fig`.
 - **Les interfaces externes** : MEX, Java (`usejava('jvm')` rend faux),
   Python, C++.
-- **Dans le langage** : les dossiers `private/` ne sont pas reconnus ; les
-  attributs d'accès (`Access = private`) sont lus et ignorés ; il n'y a pas
+- **Dans le langage** : les attributs d'accès (`Access = private`) sont
+  lus et ignorés ; il n'y a pas
   d'écouteurs (`addlistener`, `notify`) ; ni `schur`, ni `hess`, ni
   `sylvester` ; le cadre de tests à classes `matlab.unittest` n'existe
   pas — `assert`, `runtests` et les scripts de test, oui.

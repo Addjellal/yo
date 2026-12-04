@@ -566,6 +566,17 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::st
             if (chemin.empty()) return nullptr;
         }
     }
+    auto f = chargerFichier(nom, chemin);
+    if (cacheable) cacheFonctions_[nom] = f;
+    else courant_.compilees[nom] = f;
+    return f;
+}
+
+// Le fichier CHEMIN, lu et compilé : sa fonction principale, l'enveloppe
+// d'un script, ou nullptr pour une classe — retenue alors dans le cache
+// des classes. Rien n'est mis en cache ici : c'est à l'appelant de le faire.
+std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::string& nom,
+                                                                  const std::string& chemin) {
     std::string source = lireFichier(chemin);
     UniteCompilee u = compiler(source, chemin);
     if (!u.classes.empty()) {
@@ -579,8 +590,6 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::st
             cacheClasses_[c->nom] = c;
         }
         for (auto& c : u.classes) heriterParents(c);
-        if (cacheable) cacheFonctions_[nom] = nullptr;
-        else courant_.compilees[nom] = nullptr;
         return nullptr;
     }
     // Ce qui fait un script, c'est d'avoir des instructions au plus haut
@@ -605,17 +614,77 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::st
         f->script = true;
         for (const auto& kv : voisines) f->voisines[kv.first] = kv.second;
         f->groupesPossedes.push_back(groupe);
-        if (cacheable) cacheFonctions_[nom] = f;
-        else courant_.compilees[nom] = f;
         return f;
     }
     u.fonctions[0]->aide = aideDepuisSource(source);
     // Le nom du fichier prime sur celui écrit dans la première fonction ;
     // les suivantes restent privées au fichier, visibles par « voisines ».
-    auto principale = std::shared_ptr<FonctionUtilisateur>(groupe, u.fonctions[0].get());
-    if (cacheable) cacheFonctions_[nom] = principale;
-    else courant_.compilees[nom] = principale;
-    return principale;
+    return std::shared_ptr<FonctionUtilisateur>(groupe, u.fonctions[0].get());
+}
+
+// --- les dossiers « private » ----------------------------------------------
+//
+// Les fonctions d'un dossier D/private ne sont visibles que des fichiers de
+// D, et de celles de D/private entre elles. Elles passent après les
+// fonctions locales du fichier, avant tout le reste, comme dans MATLAB. Le
+// dossier ne va pas sur le chemin.
+//
+// Chaque appel d'une fonction depuis un fichier passe par ici : la liste du
+// dossier « private » est gardée par génération des fichiers, et le fichier
+// du dernier appelant est retenu, si bien qu'une boucle qui appelle des
+// natives ne paie qu'une comparaison de chaînes.
+const Interpreteur::ListePrivee* Interpreteur::listePrivee() {
+    const Portee& p = *piles_.back();
+    const FonctionUtilisateur* appelant = p.fonction.get();
+    const std::uint64_t generation = generationFichiers.load(std::memory_order_relaxed);
+    // Un script lancé par RUN s'exécute dans la portée de l'appelant : c'est
+    // alors le fichier en cours qui dit où l'on est, comme pour mfilename.
+    const bool script = appelant && (appelant->script || appelant->nom == "<script>");
+    const std::string& fichier = appelant && !appelant->fichier.empty() &&
+                                         !(script && !fichierCourant.empty())
+                                     ? appelant->fichier
+                                     : fichierCourant;
+    if (generation == memoPrive_.generation && fichier == memoPrive_.fichier)
+        return memoPrive_.liste;
+    const ListePrivee* liste = nullptr;
+    if (!fichier.empty() && fichier[0] != '<') {
+        const fs::path parent = fs::path(fichier).parent_path();
+        const fs::path dossier =
+            parent.filename() == "private" ? parent : parent / "private";
+        ListePrivee& l = privees_[dossier.string()];
+        if (!l.lue || l.generation != generation) {
+            l.fichiers.clear();
+            l.lue = true;
+            l.generation = generation;
+            std::error_code ec;
+            for (fs::directory_iterator it(dossier, ec), fin; !ec && it != fin; it.increment(ec)) {
+                std::error_code e;
+                if (!it->is_regular_file(e)) continue;
+                const std::string n = it->path().filename().string();
+                if (n.size() < 3 || n.compare(n.size() - 2, 2, ".m") != 0) continue;
+                l.fichiers[n.substr(0, n.size() - 2)] = it->path().string();
+            }
+        }
+        if (!l.fichiers.empty()) liste = &l;
+    }
+    memoPrive_.fichier = fichier;
+    memoPrive_.generation = generation;
+    memoPrive_.liste = liste;
+    return liste;
+}
+
+std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionPrivee(const std::string& nom) {
+    const ListePrivee* liste = listePrivee();
+    if (!liste) return nullptr;
+    auto trouve = liste->fichiers.find(nom);
+    if (trouve == liste->fichiers.end()) return nullptr;
+    const std::uint64_t generation = generationFichiers.load(std::memory_order_relaxed);
+    auto deja = compileesPrivees_.find(trouve->second);
+    if (deja != compileesPrivees_.end() && deja->second.first == generation)
+        return deja->second.second;
+    auto f = chargerFichier(nom, trouve->second);
+    compileesPrivees_[trouve->second] = {generation, f};
+    return f;
 }
 
 // Concaténation d'un crochet : quand une classe définit horzcat ou vertcat,
@@ -919,7 +988,8 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
             }
         }
     }
-    auto uf = fonctionFichier(nom);
+    auto uf = fonctionPrivee(nom);
+    if (!uf) uf = fonctionFichier(nom);
     if (uf) {
         f->genre = Fonction::Utilisateur;
         f->utilisateur = uf;
@@ -969,6 +1039,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
             if (auto voisine = it->second.lock())
                 return appelerUtilisateur(voisine, args, nargout);
     }
+    if (auto privee = fonctionPrivee(nom)) return appelerUtilisateur(privee, args, nargout);
     // Méthode d'un objet : dispatch sur la classe de l'argument dominant.
     // MATLAB retient le premier argument qui est un objet et dont la classe
     // définit la méthode ; « varfun(@sum, T) » atteint ainsi table.varfun.

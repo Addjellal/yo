@@ -404,6 +404,27 @@ private:
     };
     mutable DossierCourant courant_;
     void lireDossierCourant() const;
+    // Les dossiers « private » : la liste de chacun, par génération des
+    // fichiers, les fonctions qu'on en a compilées, et le dernier appelant.
+    struct ListePrivee {
+        std::uint64_t generation = 0;
+        bool lue = false;
+        std::unordered_map<std::string, std::string> fichiers;
+    };
+    std::unordered_map<std::string, ListePrivee> privees_;
+    std::unordered_map<std::string, std::pair<std::uint64_t, std::shared_ptr<FonctionUtilisateur>>>
+        compileesPrivees_;
+    struct MemoPrive {
+        std::string fichier;
+        std::uint64_t generation = 0;
+        const ListePrivee* liste = nullptr;
+    } memoPrive_;
+    const ListePrivee* listePrivee();
+    // La fonction NOM du dossier « private » que voit le fichier en cours,
+    // ou nullptr.
+    std::shared_ptr<FonctionUtilisateur> fonctionPrivee(const std::string& nom);
+    std::shared_ptr<FonctionUtilisateur> chargerFichier(const std::string& nom,
+                                                        const std::string& chemin);
     // Profondeur des exécutions de texte ou de fichier en cours : 0 avant
     // une commande tapée, ce qui la distingue d'un eval.
     int niveauExecution_ = 0;

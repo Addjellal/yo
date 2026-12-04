@@ -33,8 +33,6 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 
 ### Langage
 
-- **Dossiers `private/`** : les fonctions privées d'un dossier ne sont pas
-  reconnues comme telles.
 - **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
   `events` sont analysés, les écouteurs manquent. Les **classes poignées**
   (`classdef X < handle`), elles, partagent bien leur état : une méthode
