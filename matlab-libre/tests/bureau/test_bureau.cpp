@@ -2011,12 +2011,18 @@ end
 )");
             }
             avant = console->toPlainText().size();
+            QElapsedTimer dureeTous;
+            dureeTous.start();
             envoyer(fenetre, QStringLiteral("run('%1')").arg(fichierTous));
             // Une dizaine de secondes sous Linux ; plus d'une minute sur le
-            // runner Windows de l'integration continue. Le delai borne une
-            // attente qui ne finirait pas, il ne mesure pas la vitesse.
+            // runner Windows de l'integration continue, tant que chaque
+            // appel d'une native interrogeait le dossier courant. Le delai
+            // borne une attente qui ne finirait pas ; la duree s'ecrit,
+            // pour qu'on la lise dans le journal de chaque systeme.
             verifier(attendre([&] { return !fenetre.occupe(); }, 300000),
                      "les blocs de la bibliotheque se posent tous");
+            std::printf("  duree du script de tous les blocs : %.1f s\n",
+                        dureeTous.elapsed() / 1000.0);
             sortie = console->toPlainText().mid(avant);
             verifier(sortie.contains(QLatin1String("TOUS LES BLOCS OK")),
                      "et se simulent tous : la bibliotheque ne propose rien qui n'existe");
