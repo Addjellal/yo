@@ -57,6 +57,9 @@ public:
     // journaliser. Il est rendu plutôt qu'ouvert, pour qu'un test puisse
     // en déclencher les actions.
     QMenu* menuDuLien(int lien, QWidget* parent);
+    // Le menu d'un bloc : « Paramètres du bloc… », « Tourner »,
+    // « Retourner », « Copier ».
+    QMenu* menuDuBloc(int bloc, QWidget* parent);
     // Ce que font ces actions : une commande sur le modèle, par les
     // signaux ci-dessous.
     void nommerSignal(int lien, const QString& nom);
@@ -75,8 +78,12 @@ signals:
     // Deux ports physiques à relier, ou à délier : « R1/RConn1 », « C1/LConn1 ».
     void connexionDemandee(const QString& a, const QString& b);
     void connexionSupprimee(const QString& a, const QString& b);
-    // Un double-clic : on veut régler le bloc.
+    // Un double-clic : on veut régler le bloc — ou, pour un Scope, voir
+    // ses courbes.
     void blocOuvert(const QString& nom);
+    // Le menu d'un bloc : sa boîte de paramètres, même pour un Scope, que
+    // le double-clic ouvre sur ses courbes.
+    void parametresDemandes(const QString& nom);
     // Quelque chose a été lâché sur la toile depuis la bibliothèque.
     void blocDepose(const QPointF& place);
     // Un double-clic sur le fond : l'insertion rapide de Simulink, où l'on

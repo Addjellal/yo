@@ -773,7 +773,42 @@ QMenu* ToileSimulink::menuDuLien(int lien, QWidget* parent) {
     return menu;
 }
 
+QMenu* ToileSimulink::menuDuBloc(int bloc, QWidget* parent) {
+    auto* menu = new QMenu(parent);
+    const QString nom = blocs_[bloc].nom;
+    QAction* parametres = menu->addAction(QStringLiteral("Paramètres du bloc…"));
+    connect(parametres, &QAction::triggered, this, [this, nom] { emit parametresDemandes(nom); });
+    if (blocs_[bloc].type == QLatin1String("scope")) {
+        QAction* courbes = menu->addAction(QStringLiteral("Ouvrir le Scope"));
+        connect(courbes, &QAction::triggered, this, [this, nom] { emit blocOuvert(nom); });
+    }
+    menu->addSeparator();
+    QAction* tourner = menu->addAction(QStringLiteral("Tourner\tCtrl+R"));
+    connect(tourner, &QAction::triggered, this, [this] { emit rotationDemandee(blocsChoisis()); });
+    QAction* retourner = menu->addAction(QStringLiteral("Retourner\tCtrl+I"));
+    connect(retourner, &QAction::triggered, this,
+            [this] { emit retournementDemande(blocsChoisis()); });
+    QAction* copier = menu->addAction(QStringLiteral("Copier\tCtrl+C"));
+    connect(copier, &QAction::triggered, this, [this] { emit copieDemandee(blocsChoisis()); });
+    QAction* couper = menu->addAction(QStringLiteral("Couper\tCtrl+X"));
+    connect(couper, &QAction::triggered, this, [this] { emit coupeDemandee(blocsChoisis()); });
+    return menu;
+}
+
 void ToileSimulink::contextMenuEvent(QContextMenuEvent* evenement) {
+    const int sous = blocSous(evenement->pos());
+    if (sous >= 0) {
+        // Le bloc visé rejoint le choix, comme au clic : les actions du
+        // menu portent sur tout ce qui est choisi.
+        if (!choisis_.contains(sous)) choisis_ = {sous};
+        lienChoisi_ = -1;
+        annoncerChoix();
+        update();
+        QMenu* menu = menuDuBloc(sous, this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->popup(evenement->globalPos());
+        return;
+    }
     const int lien = lienSous(evenement->pos());
     if (lien < 0) {
         QWidget::contextMenuEvent(evenement);

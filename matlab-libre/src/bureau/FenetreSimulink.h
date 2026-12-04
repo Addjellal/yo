@@ -144,6 +144,9 @@ private slots:
     void surSignalNomme(const QString& source, int sortie, const QString& nom);
     void surJournalisation(const QString& source, int sortie, bool actif);
     void surBlocOuvert(const QString& nom);
+    // La boîte des paramètres du bloc, que le double-clic ouvre pour tout
+    // bloc sauf un Scope, et le menu du bloc pour tous.
+    void reglerBloc(const QString& nom);
     void surRemontee();
     void surBlocDepose(const QPointF& place);
     // Ctrl+R tourne d'un quart dans le sens des aiguilles d'une montre —

@@ -2639,6 +2639,34 @@ end
                      "« Simuler » lance SIM sur la duree affichee");
             verifier(attendre([&] { return !fenetre.occupe(); }, 30000),
                      "et la simulation aboutit");
+            // Les Scopes du modele montrent le resultat, chacun dans sa
+            // fenetre a son nom, comme dans Simulink.
+            auto fenetreDuScope = [&]() -> FenetreFigure* {
+                for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+                    if (f->isVisible() && f->windowTitle().endsWith(QLatin1String("oscillo")))
+                        return f;
+                return nullptr;
+            };
+            verifier(attendre([&] { return fenetreDuScope() != nullptr; }, 20000),
+                     "la simulation ouvre la fenetre du Scope « oscillo »");
+            if (FenetreFigure* f = fenetreDuScope()) {
+                f->close();
+                QCoreApplication::processEvents();
+            }
+            // Un double-clic sur le Scope la rouvre, sur la derniere
+            // simulation ; ses parametres sont dans le menu du bloc.
+            commandeVue.clear();
+            emit simulink->toile()->blocOuvert(QStringLiteral("oscillo"));
+            QCoreApplication::processEvents();
+            verifier(commandeVue.contains(QLatin1String("matlibre_sl_oscillo(")),
+                     "un double-clic sur un Scope demande ses courbes");
+            verifier(attendre([&] { return !fenetre.occupe() && fenetreDuScope() != nullptr; },
+                              20000),
+                     "et sa fenetre se rouvre");
+            if (FenetreFigure* f = fenetreDuScope()) {
+                f->close();
+                QCoreApplication::processEvents();
+            }
 
             // Le solveur se choisit dans la barre, et c'est un reglage du
             // modele, comme dans Simulink : le choisir le pose sur le

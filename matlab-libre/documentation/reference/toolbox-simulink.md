@@ -2986,6 +2986,40 @@ MATLIBRE_SL_ORDRE L'ordre dans lequel les blocs se calculent.
   Voir aussi SIM, MATLIBRE_SL_PROGRAMME.
 ```
 
+## `matlibre_sl_oscillo`
+
+```
+MATLIBRE_SL_OSCILLO La fenêtre d'un Scope : les signaux qu'il a reçus.
+  MATLIBRE_SL_OSCILLO(RESULTAT,MODELE,NOM) ouvre la fenêtre du Scope NOM
+  du modèle MODELE, ou la met à jour si elle est ouverte, et y trace en
+  fonction du temps ce que la simulation RESULTAT (la sortie de SIM) lui
+  a fait parvenir : toutes ses entrées sur un même axe, une courbe par
+  élément de signal, comme le Scope de Simulink. Sans résultat de ce
+  modèle (RESULTAT vide, ou venu d'un autre modèle), la fenêtre s'ouvre
+  vide et dit qu'il faut simuler.
+
+  MATLIBRE_SL_OSCILLO(RESULTAT,MODELE) ouvre ou met à jour les fenêtres
+  de tous les Scopes du modèle : c'est ce que fait « Simuler » dans
+  l'éditeur du bureau. F = ... rend les numéros des figures.
+
+  MODELE est la valeur du modèle (new_system par valeur) ou son nom.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+  L'éditeur Simulink du bureau l'appelle au double-clic sur un Scope.
+
+  Exemple :
+     m = new_system('oscillo');
+     m = add_block(m, 'sine', 'Sine Wave');
+     m = add_block(m, 'scope', 'Scope');
+     m = add_line(m, 'Sine Wave', 'Scope');
+     r = sim(m, 2);
+     f = matlibre_sl_oscillo(r, m, 'Scope');
+     numel(f)                      % 1
+     close(f);
+
+  Voir aussi SIM, SIMPLOT, PLOT.
+```
+
 ## `matlibre_sl_ouverts`
 
 ```

@@ -641,6 +641,7 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
     connect(toile_, &ToileSimulink::journalisationDemandee, this,
             &FenetreSimulink::surJournalisation);
     connect(toile_, &ToileSimulink::blocOuvert, this, &FenetreSimulink::surBlocOuvert);
+    connect(toile_, &ToileSimulink::parametresDemandes, this, &FenetreSimulink::reglerBloc);
     connect(toile_, &ToileSimulink::blocDepose, this, &FenetreSimulink::surBlocDepose);
     connect(toile_, &ToileSimulink::insertionRapideDemandee, this,
             &FenetreSimulink::ouvrirInsertionRapide);
@@ -978,6 +979,32 @@ void FenetreSimulink::surBlocOuvert(const QString& nom) {
                                  "du dessus.").arg(ancreAffichee()));
         return;
     }
+    // Un Scope s'ouvre sur ses courbes, comme dans Simulink : celles de la
+    // dernière simulation, ou une fenêtre vide qui attend qu'on simule.
+    // Ses paramètres sont dans le menu du bloc.
+    if (bloc->type == QLatin1String("scope")) {
+        const QString racine = modeleChoisi();
+        emit commandeDemandee(
+            QStringLiteral("if exist('resultatSimulink', 'var'), "
+                           "matlibre_sl_oscillo(resultatSimulink, %1, %2); else, "
+                           "matlibre_sl_oscillo([], %1, %2); end")
+                .arg(racine, chaineMatlab(chemin_.isEmpty() ? nom
+                                                            : chemin_ + QLatin1Char('/') + nom)));
+        poserEtat(QStringLiteral("« %1 » ouvert sur la dernière simulation ; ses "
+                                 "paramètres sont dans son menu (clic droit).")
+                      .arg(nom));
+        return;
+    }
+    reglerBloc(nom);
+}
+
+void FenetreSimulink::reglerBloc(const QString& nom) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    const BlocSchema* bloc = nullptr;
+    for (const BlocSchema& b : dernier_.blocs)
+        if (b.nom == nom) bloc = &b;
+    if (!bloc) return;
     // Tous les réglages du type, avec leur valeur — donnée ou par défaut —
     // quand le schéma les porte : c'est la boîte de Simulink, où l'on voit
     // tout ce qui se règle. Seuls les champs touchés en ressortent.
@@ -1740,11 +1767,11 @@ void FenetreSimulink::simuler() {
     // barre et la boîte de configuration l'ont posé, et SIM l'y lit.
     const QString choisi = solveur_ ? solveur_->currentText() : QString();
     emit commandeDemandee(
-        QStringLiteral("resultatSimulink = sim(%1, %2); figure; "
-                       "simplot(resultatSimulink)")
+        QStringLiteral("resultatSimulink = sim(%1, %2); "
+                       "matlibre_sl_oscillo(resultatSimulink, %1);")
             .arg(nom, duree_->text()));
-    poserEtat(QStringLiteral("Simulation de « %1 » sur %2 s par %3 ; le relevé est "
-                             "dans resultatSimulink.")
+    poserEtat(QStringLiteral("Simulation de « %1 » sur %2 s par %3 ; ses Scopes montrent "
+                             "le résultat, et le relevé entier est dans resultatSimulink.")
                   .arg(nom, duree_->text(),
                        choisi.isEmpty() ? QStringLiteral("ode1") : choisi));
 }
