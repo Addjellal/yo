@@ -69,6 +69,16 @@ jobs:
       - name: Batterie
         working-directory: matlab-libre/build
         run: ctest -j4 --timeout 7000 --output-on-failure
+      # ctest tait la sortie d'un test qui passe : la duree du script qui
+      # pose et simule tous les blocs, qu'ecrit le test du bureau, se lit
+      # dans son journal, et va au resume pour qu'on la compare d'un
+      # systeme a l'autre.
+      - name: Duree du script de tous les blocs
+        if: always()
+        run: |
+          ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
+          echo "${ligne:-introuvable}"
+          { echo '## Bureau (Linux)'; echo; echo "${ligne:-introuvable}"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Journaux, en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v4
@@ -238,6 +248,12 @@ jobs:
       - name: Tests rapides
         working-directory: matlab-libre/build
         run: ctest -LE lent -j3 --timeout 1800 --output-on-failure
+      - name: Duree du script de tous les blocs
+        if: always()
+        run: |
+          ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
+          echo "${ligne:-introuvable}"
+          { echo '## Bureau (macOS)'; echo; echo "${ligne:-introuvable}"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Journaux, en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v4
@@ -291,6 +307,13 @@ jobs:
       - name: Tests rapides
         working-directory: matlab-libre/build
         run: ctest -LE lent -j4 --timeout 1800 --output-on-failure
+      - name: Duree du script de tous les blocs
+        if: always()
+        run: |
+          ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
+          echo "${ligne:-introuvable}"
+          { echo '## Bureau (Windows)'; echo; echo "${ligne:-introuvable}"; } \
+            >> "$(cygpath -u "$GITHUB_STEP_SUMMARY")"
       # L'installé emporte ses DLL — runtime du compilateur, OpenBLAS et sa
       # licence, Qt, greffons, qt.conf — et la console démarre sans MSYS2
       # dans le PATH, eig passant par OpenBLAS. (Les
