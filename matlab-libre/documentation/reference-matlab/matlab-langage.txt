@@ -88,3 +88,5 @@ ftell fseek ferror replaceBetween eraseBetween
 isdag hascycles allcycles allpaths cyclebasis reordernodes ismultigraph
 outedges inedges edgecount nearest isisomorphic isomorphism flipedge
 transclosure transreduction condensation
+# Formes de Hessenberg et de Schur, équation de Sylvester (ecarts-clone.md, E9)
+hess schur sylvester

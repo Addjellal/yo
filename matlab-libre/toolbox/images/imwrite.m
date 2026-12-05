@@ -1,33 +1,113 @@
-function imwrite(x, nomFichier, format)
-%IMWRITE Écrit une image au format PGM (gris) ou PPM (couleur).
-%   Ces deux formats sont du texte : aucune bibliothèque externe n'est
-%   nécessaire, et tous les visionneurs les lisent.
+function imwrite(x, varargin)
+%IMWRITE Écrit une image : PNG, ou PGM et PPM en texte.
+%   IMWRITE(A,FICHIER) écrit l'image A au format que dit l'extension du
+%   fichier. A est en gris (M×N) ou en couleurs vraies (M×N×3) ; sa classe
+%   fixe la profondeur, comme dans MATLAB : logique en 1 bit, uint8 en 8,
+%   uint16 en 16 ; un double ou un single va de 0 à 1 et s'écrit en 8 bits.
+%   IMWRITE(X,MAP,FICHIER) écrit une image indexée et sa palette MAP
+%   (N×3, de 0 à 1) ; X en double porte des indices partant de 1, en
+%   uint8 partant de 0.
+%   IMWRITE(...,FORMAT) donne le format : 'png', 'pgm', 'ppm', 'pnm'.
 %
-%   IMWRITE(X,FICHIER) prend le format de l'extension ; IMWRITE(X,FICHIER,
-%   FORMAT) le donne. Seuls 'pgm', 'ppm' et 'pnm' s'écrivent : un autre
-%   format — PNG, JPEG, TIFF, BMP — est refusé en le disant, plutôt que
-%   d'écrire un PGM sous un nom qui annonce autre chose.
+%   Options, en paires nom-valeur, pour le PNG :
+%     'Alpha'     la transparence, M×N, de la classe de A ou de 0 à 1 ;
+%     'BitDepth'  8 ou 16, pour une image en double ou en single.
+%
+%   Le PNG s'écrit comprimé, sans bibliothèque externe. JPEG, TIFF et BMP
+%   sont refusés en le disant, plutôt que d'écrire un autre format sous
+%   un nom qui annonce celui-là.
 %
 %   Exemple :
-%      imwrite(uint8(magic(8) * 3), 'essai.pgm');
-%      max(max(abs(double(imread('essai.pgm')) - magic(8) * 3)))   % 0 : rien ne se perd
+%      imwrite(uint8(magic(8) * 3), 'essai.png');
+%      max(max(abs(double(imread('essai.png')) - magic(8) * 3)))   % 0 : rien ne se perd
 %
-%   Voir aussi IMREAD, IMSHOW.
-    if nargin < 3 || isempty(format)
-        [~, ~, extension] = fileparts(char(nomFichier));
-        format = strrep(extension, '.', '');
+%   Voir aussi IMREAD, IMSHOW, PRINT.
+    if nargin < 2
+        error('MATLAB:minrhs', 'Not enough input arguments.');
     end
-    format = lower(char(format));
-    if ~isempty(format) && ~any(strcmp(format, {'pgm', 'ppm', 'pnm'}))
-        error('MatLibre:imwrite:FormatNonPris', ...
-              ['IMWRITE writes only the PGM and PPM text formats; the ''%s'' format ' ...
-               'needs a library that MatLibre does not include. ' ...
-               'Use .pgm (grayscale) or .ppm (color).'], format);
+    map = [];
+    reste = varargin;
+    if isnumeric(reste{1}) && numel(reste) >= 2
+        map = double(reste{1});
+        reste = reste(2:end);
     end
+    nomFichier = char(reste{1});
+    reste = reste(2:end);
+    [~, ~, extension] = fileparts(nomFichier);
+    format = lower(strrep(extension, '.', ''));
+    if mod(numel(reste), 2) == 1
+        % Le format donné l'emporte sur l'extension, et le nom reste tel
+        % quel, comme dans MATLAB.
+        format = lower(char(reste{1}));
+        reste = reste(2:end);
+    end
+    alpha = [];
+    profondeur = [];
+    for k = 1:2:numel(reste)
+        switch lower(char(reste{k}))
+            case 'alpha'
+                alpha = reste{k + 1};
+            case 'bitdepth'
+                profondeur = double(reste{k + 1});
+            otherwise
+                % Les autres options de MATLAB (Comment, Author...) ne
+                % changent pas les pixels : on les accepte sans les écrire.
+        end
+    end
+    switch format
+        case 'png'
+            ecrirePng(x, map, nomFichier, alpha, profondeur);
+        case {'pgm', 'ppm', 'pnm', ''}
+            ecrireTexte(x, nomFichier);
+        otherwise
+            error('MATLAB:imagesci:imwrite:fileFormat', ...
+                  ['IMWRITE writes PNG and the PGM and PPM text formats; the ''%s'' ' ...
+                   'format is not supported in MatLibre.'], format);
+    end
+end
+
+function ecrirePng(x, map, nomFichier, alpha, profondeur)
+    if ~isempty(map)
+        if isfloat(x)
+            x = uint8(x - 1);   % indices de MATLAB, partant de 1
+        else
+            x = uint8(x);
+        end
+        matlibre_png_ecrire(x, nomFichier, map, []);
+        return
+    end
+    if isfloat(x)
+        x = min(max(double(x), 0), 1);
+        if isequal(profondeur, 16)
+            x = uint16(round(x * 65535));
+        else
+            x = uint8(round(x * 255));
+        end
+    elseif ~(islogical(x) || isa(x, 'uint8') || isa(x, 'uint16'))
+        error('MATLAB:imagesci:writepng:invalidClass', ...
+              'PNG images must be logical, uint8, uint16, single or double; not %s.', class(x));
+    end
+    if ~isempty(alpha)
+        if isfloat(alpha) || islogical(alpha)
+            alpha = min(max(double(alpha), 0), 1);
+            if isa(x, 'uint16')
+                alpha = uint16(round(alpha * 65535));
+            else
+                alpha = uint8(round(alpha * 255));
+            end
+        end
+        if islogical(x)
+            x = uint8(x) * 255;
+        end
+    end
+    matlibre_png_ecrire(x, nomFichier, [], alpha);
+end
+
+function ecrireTexte(x, nomFichier)
     x = im2double(x);
     fid = fopen(nomFichier, 'w');
     if fid < 0
-        error('images:imwrite:cannotOpen', 'Cannot open ''%s''.', nomFichier);
+        error('MATLAB:imagesci:imwrite:fileOpen', 'Cannot open ''%s''.', nomFichier);
     end
     [h, l, c] = size(x);
     if c == 3

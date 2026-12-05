@@ -18,3 +18,5 @@ compile_commands.json
 
 # Outils
 node_modules/
+# les PNG de reference des tests, ecrits par un autre codeur
+!tests/donnees/png/*.png

@@ -34,6 +34,16 @@ std::string inflaterZlib(const unsigned char* donnees, std::size_t taille,
 // décodeur zlib, MATLAB compris.
 std::string emballerZlib(const std::string& donnees);
 
+// Comprime pour de bon : un flux zlib dont le bloc DEFLATE emploie les
+// codes de Huffman fixes et les répétitions trouvées dans les 32 Ko qui
+// précèdent (LZ77). Moins serré que zlib à son meilleur, mais une image
+// PNG y perd le plus gros de sa taille, et tout décodeur le relit.
+std::string comprimerZlib(const std::string& donnees);
+
 std::uint32_t adler32(const unsigned char* donnees, std::size_t taille);
+
+// Le CRC-32 de PNG, de ZIP et de gzip (polynôme 0xEDB88320).
+std::uint32_t crc32(const unsigned char* donnees, std::size_t taille,
+                    std::uint32_t depart = 0);
 
 }  // namespace matlibre

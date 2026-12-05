@@ -2035,4 +2035,371 @@ Valeur imageOrthonormale(const Valeur& a) {
     return imageInterne(versReel(a));
 }
 
+// ------------------------------------------------- Hessenberg et Schur
+//
+// hess, schur et ce qui s'en sert (sylvester). Écrits à la main, comme le
+// reste : la réduction de Hessenberg par réflexions de Householder, dont
+// on garde le produit ; puis, pour la forme de Schur réelle, l'itération
+// QR de Francis à double décalage implicite (Golub et Van Loan, 7.5),
+// chaque transformation étant appliquée aux lignes et aux colonnes
+// entières, et accumulée dans U ; pour la forme complexe, le QR à décalage
+// de Wilkinson complexe, accumulé de même.
+
+namespace {
+
+template <class T>
+Mat<T> identite(int n) {
+    Mat<T> m(n, n);
+    for (int i = 0; i < n; ++i) m(i, i) = T(1);
+    return m;
+}
+
+// Réduit A à la forme de Hessenberg, en place, et rend Q : A0 = Q A Q'.
+template <class T>
+Mat<T> hessenbergAccumule(Mat<T>& A) {
+    const int n = A.l;
+    Mat<T> Q = identite<T>(n);
+    for (int k = 1; k < n - 1; ++k) {
+        double norme = 0;
+        for (int i = k; i < n; ++i) norme += module(A(i, k - 1)) * module(A(i, k - 1));
+        norme = std::sqrt(norme);
+        if (norme == 0) continue;
+        const T x0 = A(k, k - 1);
+        const T alpha = -phase(x0) * norme;
+        std::vector<T> v((std::size_t)(n - k));
+        v[0] = x0 - alpha;
+        for (int i = k + 1; i < n; ++i) v[(std::size_t)(i - k)] = A(i, k - 1);
+        double vn = 0;
+        for (const T& x : v) vn += module(x) * module(x);
+        if (vn == 0) continue;
+        // A <- H A H, Q <- Q H, H = I - 2 v v' / (v' v)
+        for (int j = 0; j < n; ++j) {
+            T somme = T(0);
+            for (int i = k; i < n; ++i) somme += conjuger(v[(std::size_t)(i - k)]) * A(i, j);
+            somme *= 2.0 / vn;
+            for (int i = k; i < n; ++i) A(i, j) -= v[(std::size_t)(i - k)] * somme;
+        }
+        for (int i = 0; i < n; ++i) {
+            T somme = T(0), sq = T(0);
+            for (int j = k; j < n; ++j) {
+                somme += A(i, j) * v[(std::size_t)(j - k)];
+                sq += Q(i, j) * v[(std::size_t)(j - k)];
+            }
+            somme *= 2.0 / vn;
+            sq *= 2.0 / vn;
+            for (int j = k; j < n; ++j) {
+                A(i, j) -= somme * conjuger(v[(std::size_t)(j - k)]);
+                Q(i, j) -= sq * conjuger(v[(std::size_t)(j - k)]);
+            }
+        }
+        A(k, k - 1) = alpha;
+        for (int i = k + 1; i < n; ++i) A(i, k - 1) = T(0);
+    }
+    return Q;
+}
+
+// Une réflexion de Householder réelle P = I - beta v v' qui envoie x sur
+// un multiple du premier vecteur de base ; beta nul quand x l'est déjà.
+void reflexion(const double* x, int m, double* v, double& beta) {
+    double norme = 0;
+    for (int i = 0; i < m; ++i) norme += x[i] * x[i];
+    norme = std::sqrt(norme);
+    for (int i = 0; i < m; ++i) v[i] = x[i];
+    if (norme == 0) {
+        beta = 0;
+        return;
+    }
+    const double alpha = x[0] >= 0 ? -norme : norme;
+    v[0] -= alpha;
+    double vn = 0;
+    for (int i = 0; i < m; ++i) vn += v[i] * v[i];
+    beta = vn == 0 ? 0 : 2.0 / vn;
+}
+
+// Applique P = I - beta v v' aux lignes r0..r0+m-1 de H, colonnes c0..c1.
+void reflechirLignes(Mat<double>& H, int r0, int m, const double* v, double beta, int c0,
+                     int c1) {
+    if (beta == 0) return;
+    for (int j = c0; j <= c1; ++j) {
+        double s = 0;
+        for (int i = 0; i < m; ++i) s += v[i] * H(r0 + i, j);
+        s *= beta;
+        for (int i = 0; i < m; ++i) H(r0 + i, j) -= s * v[i];
+    }
+}
+
+// Et aux colonnes c0..c0+m-1, lignes r0..r1.
+void reflechirColonnes(Mat<double>& H, int c0, int m, const double* v, double beta, int r0,
+                       int r1) {
+    if (beta == 0) return;
+    for (int i = r0; i <= r1; ++i) {
+        double s = 0;
+        for (int j = 0; j < m; ++j) s += H(i, c0 + j) * v[j];
+        s *= beta;
+        for (int j = 0; j < m; ++j) H(i, c0 + j) -= s * v[j];
+    }
+}
+
+// Une rotation G = [c -s; s c] appliquée à droite des colonnes k, k+1
+// (lignes r0..r1), et G' à gauche des lignes k, k+1 (colonnes c0..c1).
+void tournerColonnes(Mat<double>& M, int k, double c, double s, int r0, int r1) {
+    for (int i = r0; i <= r1; ++i) {
+        const double a = M(i, k), b = M(i, k + 1);
+        M(i, k) = c * a + s * b;
+        M(i, k + 1) = -s * a + c * b;
+    }
+}
+
+void tournerLignes(Mat<double>& M, int k, double c, double s, int c0, int c1) {
+    for (int j = c0; j <= c1; ++j) {
+        const double a = M(k, j), b = M(k + 1, j);
+        M(k, j) = c * a + s * b;
+        M(k + 1, j) = -s * a + c * b;
+    }
+}
+
+// Un bloc 2x2 final, H(k:k+1, k:k+1) : triangulaire quand ses valeurs
+// propres sont réelles, aux diagonales égales sinon — la forme que rend
+// LAPACK (dlanv2). La similitude est appliquée à H entière et à U.
+void standardiserBloc(Mat<double>& H, Mat<double>& U, int k) {
+    const int n = H.l;
+    const double a = H(k, k), b = H(k, k + 1), c = H(k + 1, k), d = H(k + 1, k + 1);
+    if (c == 0) return;
+    double co, si;
+    const double p = 0.5 * (a - d);
+    const double disc = p * p + b * c;
+    if (disc >= 0) {
+        // Une valeur propre réelle lambda, et son vecteur propre x : la
+        // rotation dont x est la première colonne triangularise le bloc.
+        const double r = std::sqrt(disc);
+        const double lambda = d + p + (p >= 0 ? r : -r);
+        double x1 = lambda - d, x2 = c;
+        if (std::hypot(x1, x2) == 0) {
+            x1 = b;
+            x2 = lambda - a;
+        }
+        const double h = std::hypot(x1, x2);
+        if (h == 0) return;
+        co = x1 / h;
+        si = x2 / h;
+    } else {
+        // Diagonales égales : tan(2 theta) = (d - a) / (b + c).
+        const double theta = 0.5 * std::atan2(d - a, b + c);
+        co = std::cos(theta);
+        si = std::sin(theta);
+    }
+    // H <- G' H G, U <- U G, avec G = [co -si; si co].
+    tournerLignes(H, k, co, si, k, n - 1);
+    tournerColonnes(H, k, co, si, 0, std::min(n - 1, k + 1));
+    tournerColonnes(U, k, co, si, 0, n - 1);
+    if (disc >= 0) H(k + 1, k) = 0;
+    else {
+        const double moyenne = 0.5 * (H(k, k) + H(k + 1, k + 1));
+        H(k, k) = H(k + 1, k + 1) = moyenne;
+    }
+}
+
+bool schurReel(Mat<double>& H, Mat<double>& U) {
+    const int n = H.l;
+    int m = n - 1;
+    int iterations = 0, depuisDeflation = 0;
+    const double eps = 2.220446049250313e-16;
+    while (m >= 0) {
+        if (++iterations > 60 * n + 200) return false;
+        // Le plus bas l tel que H(l, l-1) est négligeable.
+        int l = m;
+        while (l > 0) {
+            double s = std::fabs(H(l - 1, l - 1)) + std::fabs(H(l, l));
+            if (s == 0) {
+                s = 0;
+                for (int i = 0; i <= m; ++i) s = std::max(s, std::fabs(H(i, i)));
+                if (s == 0) s = 1;
+            }
+            if (std::fabs(H(l, l - 1)) <= eps * s) {
+                H(l, l - 1) = 0;
+                break;
+            }
+            --l;
+        }
+        if (l == m) {
+            --m;
+            depuisDeflation = 0;
+            continue;
+        }
+        if (l == m - 1) {
+            standardiserBloc(H, U, m - 1);
+            m -= 2;
+            depuisDeflation = 0;
+            continue;
+        }
+        ++depuisDeflation;
+        // Le double décalage : les valeurs propres du bloc 2x2 du bas, ou,
+        // tous les dix tours sans déflation, un décalage exceptionnel qui
+        // casse les cycles.
+        double s = H(m - 1, m - 1) + H(m, m);
+        double t = H(m - 1, m - 1) * H(m, m) - H(m - 1, m) * H(m, m - 1);
+        if (depuisDeflation % 10 == 0) {
+            const double w = std::fabs(H(m, m - 1)) + std::fabs(H(m - 1, m - 2));
+            s = 1.5 * w;
+            t = w * w;
+        }
+        double x = H(l, l) * H(l, l) + H(l, l + 1) * H(l + 1, l) - s * H(l, l) + t;
+        double y = H(l + 1, l) * (H(l, l) + H(l + 1, l + 1) - s);
+        double z = H(l + 1, l) * H(l + 2, l + 1);
+        double v[3], beta;
+        for (int k = l; k <= m - 2; ++k) {
+            const double xyz[3] = {x, y, z};
+            reflexion(xyz, 3, v, beta);
+            const int q = std::max(l, k - 1);
+            reflechirLignes(H, k, 3, v, beta, q, n - 1);
+            const int r = std::min(k + 3, m);
+            reflechirColonnes(H, k, 3, v, beta, 0, r);
+            reflechirColonnes(U, k, 3, v, beta, 0, n - 1);
+            x = H(k + 1, k);
+            y = H(k + 2, k);
+            if (k < m - 2) z = H(k + 3, k);
+            if (k > l) {
+                H(k + 1, k - 1) = 0;
+                H(k + 2, k - 1) = 0;
+            }
+        }
+        const double xy[2] = {x, y};
+        reflexion(xy, 2, v, beta);
+        reflechirLignes(H, m - 1, 2, v, beta, m - 2, n - 1);
+        reflechirColonnes(H, m - 1, 2, v, beta, 0, m);
+        reflechirColonnes(U, m - 1, 2, v, beta, 0, n - 1);
+        H(m, m - 2) = 0;
+    }
+    // Sous la sous-diagonale, rien ; sous la diagonale, seuls les blocs 2x2.
+    for (int j = 0; j < n; ++j)
+        for (int i = j + 2; i < n; ++i) H(i, j) = 0;
+    return true;
+}
+
+bool schurComplexe(Mat<cplx>& H, Mat<cplx>& U) {
+    const int n = H.l;
+    int haut = n - 1;
+    int iterations = 0, depuisDeflation = 0;
+    while (haut > 0) {
+        if (++iterations > 100 * n + 500) return false;
+        int bas = haut;
+        while (bas > 0) {
+            double s = std::abs(H(bas - 1, bas - 1)) + std::abs(H(bas, bas));
+            if (s == 0) s = 1;
+            if (std::abs(H(bas, bas - 1)) <= 2.220446049250313e-16 * s) {
+                H(bas, bas - 1) = cplx(0, 0);
+                break;
+            }
+            --bas;
+        }
+        if (bas == haut) {
+            --haut;
+            depuisDeflation = 0;
+            continue;
+        }
+        ++depuisDeflation;
+        const cplx a = H(haut - 1, haut - 1), b = H(haut - 1, haut);
+        const cplx c = H(haut, haut - 1), d = H(haut, haut);
+        const cplx trace = a + d, det = a * d - b * c;
+        const cplx racine = std::sqrt(trace * trace / 4.0 - det);
+        const cplx r1 = trace / 2.0 + racine, r2 = trace / 2.0 - racine;
+        cplx mu = (std::abs(r1 - d) < std::abs(r2 - d)) ? r1 : r2;
+        if (depuisDeflation % 10 == 0)
+            mu = d + cplx(0.75 * std::abs(H(haut, haut - 1)), 0.25 * std::abs(H(haut, haut - 1)));
+        for (int i = bas; i <= haut; ++i) H(i, i) -= mu;
+        std::vector<double> cs;
+        std::vector<cplx> sn;
+        for (int k = bas; k < haut; ++k) {
+            const cplx x = H(k, k), y = H(k + 1, k);
+            const double nx = std::abs(x), ny = std::abs(y);
+            const double r = std::hypot(nx, ny);
+            double co;
+            cplx si;
+            if (r == 0) {
+                co = 1.0;
+                si = cplx(0, 0);
+            } else if (nx == 0) {
+                co = 0.0;
+                si = cplx(1, 0);
+            } else {
+                co = nx / r;
+                si = (x / nx) * std::conj(y) / r;
+            }
+            cs.push_back(co);
+            sn.push_back(si);
+            for (int j = k; j < n; ++j) {
+                const cplx h1 = H(k, j), h2 = H(k + 1, j);
+                H(k, j) = co * h1 + si * h2;
+                H(k + 1, j) = -std::conj(si) * h1 + co * h2;
+            }
+        }
+        for (int k = bas; k < haut; ++k) {
+            const double co = cs[(std::size_t)(k - bas)];
+            const cplx si = sn[(std::size_t)(k - bas)];
+            for (int i = 0; i <= std::min(haut, k + 2); ++i) {
+                const cplx h1 = H(i, k), h2 = H(i, k + 1);
+                H(i, k) = co * h1 + std::conj(si) * h2;
+                H(i, k + 1) = -si * h1 + co * h2;
+            }
+            for (int i = 0; i < n; ++i) {
+                const cplx u1 = U(i, k), u2 = U(i, k + 1);
+                U(i, k) = co * u1 + std::conj(si) * u2;
+                U(i, k + 1) = -si * u1 + co * u2;
+            }
+        }
+        for (int i = bas; i <= haut; ++i) H(i, i) += mu;
+    }
+    for (int j = 0; j < n; ++j)
+        for (int i = j + 1; i < n; ++i) H(i, j) = cplx(0, 0);
+    return true;
+}
+
+void exigerCarree(const Valeur& a, const char* nom) {
+    if (a.ndims() != 2 || a.nlignes() != a.ncolonnes())
+        erreur("MATLAB:square", std::string("Matrix must be square (") + nom + ").");
+    for (double x : a.re)
+        if (!std::isfinite(x))
+            erreur("MATLAB:" + std::string(nom) + ":matrixWithNaNInf",
+                   "Input to " + std::string(nom) + " must not contain NaN or Inf.");
+    for (double x : a.im)
+        if (!std::isfinite(x))
+            erreur("MATLAB:" + std::string(nom) + ":matrixWithNaNInf",
+                   "Input to " + std::string(nom) + " must not contain NaN or Inf.");
+}
+
+}  // namespace
+
+void formeHessenberg(const Valeur& a, Valeur& p, Valeur& h) {
+    exigerCarree(a, "hess");
+    if (a.estComplexe()) {
+        Mat<cplx> H = versComplexe(a);
+        Mat<cplx> Q = hessenbergAccumule(H);
+        p = depuis(Q);
+        h = depuis(H);
+        return;
+    }
+    Mat<double> H = versReel(a);
+    Mat<double> Q = hessenbergAccumule(H);
+    p = depuis(Q);
+    h = depuis(H);
+}
+
+bool formeSchur(const Valeur& a, bool complexe, Valeur& u, Valeur& t) {
+    exigerCarree(a, "schur");
+    if (a.estComplexe() || complexe) {
+        Mat<cplx> H = versComplexe(a);
+        Mat<cplx> U = hessenbergAccumule(H);
+        const bool ok = schurComplexe(H, U);
+        u = depuis(U);
+        t = depuis(H);
+        return ok;
+    }
+    Mat<double> H = versReel(a);
+    Mat<double> U = hessenbergAccumule(H);
+    const bool ok = schurReel(H, U);
+    u = depuis(U);
+    t = depuis(H);
+    return ok;
+}
+
 }  // namespace matlibre

@@ -106,6 +106,8 @@ struct BlocSchema {
     // Un sous-système masqué : ses paramètres sont les variables de son
     // masque, et le double-clic les règle au lieu de l'ouvrir.
     bool masque = false;
+    // Orientation : 0 right, 1 down, 2 left, 3 up — le sens du signal.
+    int orientation = 0;
 };
 
 struct LienSchema {
@@ -184,6 +186,11 @@ public slots:
     // calcul le trace, le recopie, puis efface la figure — le schéma
     // appartient à l'éditeur, non à la liste des fenêtres de figures.
     void demanderSchemaSimulink(const QString& nom);
+    // Le catalogue des blocs : pour chaque type, ses chemins dans les
+    // bibliothèques de Simulink (« simulink/Sources/Sine Wave »). C'est ce
+    // qui donne à la bibliothèque du bureau les noms et les familles de
+    // Simulink ; MATLIBRE_SL_CATALOGUE en est la source unique.
+    void demanderCatalogueSimulink();
 
     // --- débogueur ------------------------------------------------------
     //
@@ -221,6 +228,7 @@ signals:
     // cotes partagent les memes variables, il n'y a pas deux etats a tenir.
     void modelesSimulinkChanges(const QStringList& noms);
     void schemaSimulinkPret(const SchemaSimulink& schema);
+    void catalogueSimulinkPret(const QMap<QString, QStringList>& chemins);
     void effacementDemande();   // « clc »
     void aidePrete(const FicheAide& fiche);
     void indexAidePret(const QVector<EntreeIndexAide>& entrees);

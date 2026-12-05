@@ -7,18 +7,22 @@ le rendu sont bâtis), `developpeur.md` (compiler, ajouter une fonction,
 conventions), `reference-matlab/hors-fonctions.md` (ce qui diffère de
 MATLAB, domaine par domaine).
 
-Dernière mise à jour : 28 novembre 2026, après les propositions P6
-(intégration continue), P7 (le guide « Venir de MATLAB »), P3 (l'édition
-de la ligne de commande), P9 (`test_simulink` en quatre parts), P5
-(LAPACK facultatif) et les constats P40 à P42 de l'audit de reprise
-(`audit-reprise.md`), et les défauts qu'ont montrés la première
-intégration continue et LAPACK. La batterie complète passe, 59 tests sur
-59, en 10 minutes.
+Dernière mise à jour : 4 décembre 2026. Le but est désormais celui d'un
+clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
+**`ecarts-clone.md`** (soixante-six écarts, par domaine, avec l'ordre
+suivi), à lire juste après cette fiche. La session des 1er-4 décembre y a
+fait les points 1 à 4 : la lenteur sous Windows, le premier lot de
+l'éditeur Simulink, le PNG des images, `private/`, `schur`. La batterie
+complète passe, 59 tests sur 59, en 11 minutes, avec et sans LAPACK.
 
 ## 1. Les règles du dépôt
 
-- **Branche** : `claude/matlab-libre-reprise-lgnad9` sur `addjellal/yo`.
-  On ne pousse que là. Pas de pull request sans demande explicite.
+- **Branche** : chaque session travaille sur la branche de développement
+  que la session lui donne (celle des 1er-4 décembre :
+  `assistant/zealous-mayer-nitzob`), partie de `main`, sur
+  `addjellal/yo`. On n'intègre à `main` que par une pull request, qu'on ne
+  fusionne que sur l'accord de l'utilisateur, l'intégration continue
+  verte.
 - **Tout commiter et pousser avant de rendre la main** : un hook d'arrêt
   le vérifie et relance la session tant qu'il reste des modifications.
 - **Messages de commit** : en français **sans accents**, un titre
@@ -88,8 +92,10 @@ cd build && ctest -R bureau                          # l'application de bureau, 
   d'une minute portent l'étiquette CTest `lent` (liste dans
   `CMakeLists.txt`) : `ctest -LE lent` est la passe de travail.
 - **LAPACK** : `MATLIBRE_LAPACK` (AUTO par défaut) l'emploie s'il est
-  trouvé ; le conteneur a OpenBLAS (`libopenblas-dev`), donc l'arbre
-  `build` s'en sert. Le code d'algèbre écrit à la main se construit avec
+  trouvé ; le conteneur a OpenBLAS (`libopenblas-dev`) — un conteneur
+  neuf peut ne plus l'avoir : `apt-get install -y libopenblas-dev`, puis
+  reconfigurer, la ligne « LAPACK et BLAS employes » doit paraître —,
+  donc l'arbre `build` s'en sert. Le code d'algèbre écrit à la main se construit avec
   `-DMATLIBRE_LAPACK=OFF` ; un défaut qui ne paraît que d'un côté se
   cherche dans les deux arbres (zp2sos, lasso et Daubechies ont été
   trouvés ainsi). Sous Windows, la construction trouve l'archive
@@ -125,11 +131,14 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 
 ### Outils de vérification
 
-- `outils/banc.m` est le banc de performance : vingt-deux mesures
+- `outils/banc.m` est le banc de performance : vingt-quatre mesures
   (interpréteur, copie sur écriture, calcul vectoriel, algèbre linéaire,
   texte, rendu, `parfor`, Simulink), chacune vérifiée et comparée à sa
   référence ; un rapport au-delà de 3 est signalé.
-  `build/bin/matlibre --path toolbox outils/banc.m`, une minute.
+  `build/bin/matlibre --path toolbox outils/banc.m`, une minute. La nuit
+  de l'intégration continue le fait tourner sous Linux, macOS et Windows
+  et l'écrit dans le résumé de chaque tâche : c'est là qu'on lit ce qui
+  est lent sur un système et pas sur un autre.
 - `outils/capturer.js` rend en PNG les SVG d'un dossier (Playwright et
   son Chromium sont installés dans le conteneur) :
   `node outils/capturer.js dossier_svg dossier_png`. Les figures
@@ -210,6 +219,11 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `b5ff50a` | Le bureau : « Nouveau modèle » ouvre aussitôt un modèle vide, `untitled`, comme Simulink (il écrivait un script d'exemple dans l'éditeur, caché derrière la fenêtre), et un bloc glissé sur la feuille sans modèle ouvert en ouvre un (il était refusé) ; `matlibre_sl_nouveau` crée le modèle. |
 | `224bcef`, `3f87b06`, `47c5229` | Ce que les nuits suivantes sur `main` ont montré : `parfor` recollait une concaténation dans l'ordre des travailleurs et non des itérations (`[v, k]` rendait 2 11 3 4 8…), défaut que seul ASan faisait paraître ; ASan, d'un seul tenant, dépassait son délai de 5 h 30 et passe en quatre parts parallèles, sans la détection des retours de pile qui coûtait un tiers du temps ; l'installation sous Windows n'emportait ni les DLL ni les greffons de Qt, et le bureau installé ne démarrait pas. |
 | `3d71ad6`, `f26b7c1` | OpenBLAS sous Windows, pour qui construit avec le Qt de l'installateur officiel et son MinGW : la construction le cherche dans `C:\OpenBLAS` (l'archive `OpenBLAS-<version>-x64.zip` de ses versions) ou par `construire.ps1 -OpenBLAS`, copie sa DLL à côté des exécutables, et l'installation l'emporte avec sa licence BSD et celle de LAPACK ; la nuit Windows construit avec `OpenBLAS-0.3.28-x64.zip`. |
+| `c29d6b4` | **`ecarts-clone.md`** : ce qui sépare MatLibre d'un clone de MATLAB et Simulink, soixante-trois écarts classés, et l'ordre (accordé). |
+| `d3f1765`, `67c2fa3`, `5e17673` | **E59, la lenteur sous Windows** : chaque appel d'une native demandait au système le dossier courant puis un fichier absent ; la liste du dossier courant est gardée par « génération des fichiers ». Mesuré par la nuit sur les trois systèmes (banc ajouté, `numel` 200 000 fois : Windows 1,63 → 0,31 s, macOS 4,22 → 0,25 s, Linux 0,43 → 0,13 s). |
+| `744a37f`, `66054c5`, `3059ec9`, `c93cd82`, `3e41981`, `e3308c0` | **L'éditeur Simulink, premier lot** : la bibliothèque sous les noms et familles de Simulink, avec recherche ; l'insertion rapide (double-clic sur le fond) ; copier, couper, coller ; tourner, retourner (et l'orientation gardée par le `.slx`, en `BlockRotation`/`BlockMirror`) ; le Scope qui s'ouvre sur ses courbes, et le menu du bloc. |
+| `1872745`, `0cf7e34`, `fe2e3f8` | `isequal([], 16)` rendait vrai (un scalaire comparé à chaque élément) ; **le PNG** en lecture et en écriture, sans dépendance, avec un vrai compresseur DEFLATE ; ses fichiers de référence écrits par Pillow. |
+| `b26ee14`, `a7652f2`, `5dd7636` | `run` d'un chemin relatif et `mfilename` ; **les dossiers `private/`** ; **`schur`, `hess`, `sylvester`**. |
 
 ## 4. Les pièces récentes, et où elles sont
 
@@ -408,6 +422,20 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 ## 6. Ce qui reste, par ordre d'intérêt
 
+**Depuis décembre 2026, la suite est le tableau `ecarts-clone.md`**, dans
+l'ordre de sa dernière section, accordé par l'utilisateur. Ses points 1 à
+4 sont faits (section 3). On reprend au **point 5** : le zoom, le
+déplacement et la rotation à la souris dans la fenêtre de figure (E15),
+et, juste après, **E64**, les poignées de figure (`f = figure` rend un
+nombre ; `f.Name`, `get(1,'Name')`, `groot` ne marchent pas) — un
+comportement visible, à soumettre. Puis `format short` au plus près (P22,
+visible), P43 (`int64` exacts, sujet par sujet), `uicontrol` et les boîtes
+standard, le second lot de l'éditeur Simulink, etc. P10 n'est fait qu'à
+moitié : les images ; l'export des figures en PNG reste (E16).
+
+Ce qui suit, d'avant décembre, reste vrai pour le détail des sujets ; le
+tableau dit où chacun se place.
+
 **Les quatre décisions de l'audit sont appliquées** (`audit-reprise.md`,
 section 14, dit ce qui a été fait) : D1, un modèle Simulink neuf part en
 `VariableStepAuto`, par valeur comme par nom ; D2, MatLibre démarre en
@@ -429,10 +457,13 @@ et les archives, TSan, couverture, macOS et Windows — bureau et
 installation compris —, et ASan en quatre parts, qui tiennent de 45 min
 à 1 h 50 (d'un seul tenant, ASan dépassait 5 h 30) ; depuis la PR #7, la
 tâche Windows construit avec l'archive Windows d'OpenBLAS. Une tâche rouge
-désormais est un défaut, non un réglage. Reste à mesurer, sous Windows,
-le script du bureau qui pose et simule tous les blocs de la
-bibliothèque : plus d'une minute, contre dix secondes sous Linux (le
-parcours du dossier courant à chaque appel de fonction ?).
+désormais est un défaut, non un réglage. La lenteur du script du bureau
+qui pose et simule tous les blocs sous Windows venait en partie du
+dossier courant interrogé à chaque appel (E59, corrigé : l'appel natif y
+coûte cinq fois moins) ; mais la nuit, qui écrit désormais sa durée dans
+son résumé, le mesure encore à 58 s sous Windows contre 13 s dans le
+conteneur et 30 s sous macOS. Le reste du surcoût est à chercher au
+profileur, dans la nuit Windows (`ecarts-clone.md`, E59).
 
 **La suite du tableau** : P10 (le PNG sans dépendance), P11
 (`jsondecode` natif), P13 (un scalaire sans allocation), P38, P12, P15…
@@ -506,83 +537,36 @@ Les suites d'avant l'audit restent, avec ce qu'il en a appris :
 
 ## 7. Pour démarrer un nouveau chat
 
-Pour **la suite de l'audit**, coller ce message :
+Pour **la suite du clone**, coller ce message :
+
+> Reprends le projet MatLibre : dépôt `addjellal/yo`, dossier
+> `matlab-libre`, branche `main`. Lis d'abord, en entier,
+> `matlab-libre/documentation/reprise.md`, puis `ecarts-clone.md` (le
+> tableau de ce qui sépare MatLibre d'un clone de MATLAB et Simulink, et
+> l'ordre accordé), `etat.md`, `architecture.md` et `venir-de-matlab.md`.
+>
+> Regarde d'abord les derniers résultats de l'intégration continue
+> (rapide et nuit : Linux, macOS, Windows, ASan, couverture) et corrige ce
+> qui y est rouge. Puis reprends l'ordre de `ecarts-clone.md` là où il
+> s'est arrêté (section 6 de `reprise.md`). Un commit par sujet, la
+> batterie complète (`ctest -j4`, dans un git worktree) repassée avant
+> chaque poussée, sans avertissement ; un défaut d'algèbre se vérifie
+> avec et sans LAPACK. Demande-moi avant d'ajouter une dépendance, de
+> changer un comportement visible ou de remanier un gros fichier ; pour
+> intégrer à `main`, ouvre une PR, fusionnée sur mon accord, CI verte.
+> Réponds en français, simplement. À la fin, mets à jour `reprise.md`,
+> `etat.md` et `ecarts-clone.md`.
+
+Pour **un nouvel audit complet**, la méthode est à la section 5 ; le
+message de l'audit précédent :
 
 > Reprends le projet MatLibre (dépôt `addjellal/yo`, dossier
-> `matlab-libre`, branche `claude/matlab-libre-reprise-lgnad9`). Lis
-> d'abord `matlab-libre/documentation/reprise.md` en entier, puis
-> `audit-reprise.md`, `etat.md` et `architecture.md`.
->
-> Les décisions D1 à D4 de l'audit sont appliquées (section 14
-> d'`audit-reprise.md`), ainsi que P2, P4, P6, P7, P3, P9, P5, P40, P41
-> et P42. Regarde d'abord les derniers résultats de l'intégration
-> continue (rapide et nuit : Linux, macOS, Windows, ASan, couverture) et
-> corrige ce qui y est rouge — la section 6 de `reprise.md` dit ce qui
-> restait. Puis prends les propositions suivantes du tableau de la
-> section 14 dans l'ordre — P10, P11, P13… — et P43 (`int64` exact, dont
-> le plan est en section 6). Un commit par sujet, la batterie complète
-> repassée avant de pousser ; demande-moi avant d'ajouter une
-> dépendance, de changer un comportement visible ou de remanier un gros
-> fichier. À la fin, mets à jour `reprise.md` et `etat.md`.
-
-Pour **un nouvel audit complet**, coller celui-ci :
-
-> Reprends le projet MatLibre (dépôt `addjellal/yo`, dossier
-> `matlab-libre`, branche `claude/matlab-libre-reprise-lgnad9`). Lis
-> d'abord `matlab-libre/documentation/reprise.md` en entier, puis
-> `etat.md` et `architecture.md`.
->
-> Ta mission : faire un audit complet de tout ce qui peut profiter à
-> l'application, corriger ce qui est cassé, et me proposer le reste. Suis
-> les douze volets de la section 5 de `reprise.md` :
->
-> 1. **Construction** : `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`
->    puis `cmake --build build -j4` ; aucun avertissement nouveau, et la
->    dette mesurée avec des avertissements plus stricts.
-> 2. **Tests** : la batterie complète (`cd build && ctest -j2 --timeout
->    7000`, une demi-heure) et le bureau ; un test rouge passe avant tout.
-> 3. **Mémoire et fils** : la batterie sous ASan et UBSan, `parfor` sous
->    TSan, `valgrind` pour les fuites.
-> 4. **Robustesse** : `outils/eprouverNatives.sh`, un fuzzeur de
->    l'analyseur et de l'interpréteur, les cas limites, des fichiers
->    abîmés, l'application de bureau mise à l'épreuve.
-> 5. **Performance** : le benchmark avec `outils/banc.m` comparé aux
->    références, un profil des points chauds, et la durée de la batterie
->    elle-même ; dis où MatLibre est lent, pourquoi, et ce qui
->    l'accélérerait.
-> 6. **Conflits** : avec la branche `main`, entre noms de fichiers et
->    fonctions natives, et entre comportements qui devraient s'accorder
->    (la section 5 en donne un exemple à trancher).
-> 7. **Fidélité à MATLAB** : du vrai code MATLAB (exemples publics,
->    projets libres sous licence permissive), des résultats confrontés à
->    des références indépendantes, des fichiers `.mat` et `.slx` réels.
->    Rien ne se copie de code GPL ni de MathWorks.
-> 8. **Logiciel** : relecture du code récent, `clang-tidy`, couverture des
->    tests, code mort, fichiers trop gros, architecture.
-> 9. **Design** : les figures rendues en PNG face à MATLAB, et les
->    captures de l'application de bureau (lisibilité, cohérence visuelle,
->    contrastes, thème, haute densité).
-> 10. **Ergonomie pour l'utilisateur** : à la place d'un utilisateur de
->     MATLAB, d'un étudiant et d'un ingénieur en ligne de commande —
->     premier contact, aide, scripts, erreurs et débogage, figures,
->     Simulink, ligne de commande, rapidité ressentie, accessibilité.
->     Note chaque friction (la section 5 en donne déjà une, l'option
->     `-q`).
-> 11. **Documentation** : justesse du README, guide de démarrage et de
->     migration depuis MATLAB, qualité des exemples, vocabulaire.
-> 12. **Distribution et maintenance** : construction depuis zéro,
->     installation, intégration continue (ses résultats), journal des
->     versions, guide de contribution, sûreté de ce qui touche au système,
->     au réseau et aux fichiers.
->
-> Corrige directement les défauts avérés — test rouge, résultat faux,
-> plantage, lecture hors bornes, course, conflit, régression du banc,
-> option ou commande qui ne fait pas ce qu'elle annonce —, un commit par
-> correction, la batterie repassée avant de pousser. Écris le rapport
-> dans `documentation/audit-reprise.md`, chaque constat avec sa preuve.
-> Puis propose-moi, dans un tableau classé par intérêt pour
-> l'utilisateur, par coût et par risque, toutes les améliorations et
-> corrections restantes — logiciel, performance, design, ergonomie,
-> documentation, distribution. Demande-moi avant d'ajouter une
-> dépendance, de changer un comportement visible ou de remanier un gros
-> fichier. À la fin, mets à jour `reprise.md` et `etat.md`.
+> `matlab-libre`). Lis d'abord `matlab-libre/documentation/reprise.md` en
+> entier, puis `etat.md` et `architecture.md`, et fais l'audit complet de
+> la section 5, en ses douze volets : corrige les défauts avérés, un
+> commit par correction, la batterie repassée avant de pousser ; écris le
+> rapport dans `documentation/audit-reprise.md`, chaque constat avec sa
+> preuve, et propose-moi le reste dans un tableau classé par intérêt,
+> coût et risque. Demande-moi avant d'ajouter une dépendance, de changer
+> un comportement visible ou de remanier un gros fichier. À la fin, mets
+> à jour `reprise.md` et `etat.md`.

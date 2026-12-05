@@ -27,6 +27,14 @@ mesures = {};
 % --- l'interpréteur ----------------------------------------------------
 mesures(end + 1, :) = {'boucle scalaire (1e6 tours)', meilleur(@boucleScalaire), 0.45};
 mesures(end + 1, :) = {'appels de fonction (2e5)', meilleur(@appels), 0.26};
+% Chaque appel d'une native demandait au systeme si le dossier courant ne
+% portait pas un fichier du meme nom (0,47 s ici) : sous Windows, c'est ce
+% qui rendait le bureau six fois plus lent que sous Linux (ecarts-clone.md,
+% E59). La liste du dossier courant est desormais gardee en memoire, et
+% une fonction du dossier courant n'est plus reanalysee a chaque appel
+% (0,02 s avant).
+mesures(end + 1, :) = {'appels natifs numel(k) (2e5)', meilleur(@appelsNatifs), 0.21};
+mesures(end + 1, :) = {'fonction du dossier courant (2e3)', meilleur(@dossierCourant), 0.005};
 mesures(end + 1, :) = {'recursion (2^14 feuilles)', meilleur(@recursion), 0.155};
 mesures(end + 1, :) = {'z(k) = k (1e5)', meilleur(@affectationIndexee), 0.04};
 mesures(end + 1, :) = {'croissance g(end+1) (2e4)', meilleur(@croissance), 0.012};
@@ -106,6 +114,32 @@ end
 
 function y = carre(x)
     y = x * x;
+end
+
+function appelsNatifs()
+    s = 0;
+    for k = 1:2e5
+        s = s + numel(k);
+    end
+    assert(s == 2e5);
+end
+
+function dossierCourant()
+    % Une fonction rangee dans le dossier courant, hors du chemin : c'est
+    % ainsi qu'on travaille sur ses propres scripts.
+    dossier = tempname;
+    mkdir(dossier);
+    nettoyage = onCleanup(@() rmdir(dossier, 's'));
+    fid = fopen(fullfile(dossier, 'banc_double.m'), 'w');
+    fprintf(fid, 'function y = banc_double(x)\n%% Double son argument.\ny = 2 * x;\nend\n');
+    fclose(fid);
+    ici = cd(dossier);
+    retour = onCleanup(@() cd(ici));
+    s = 0;
+    for k = 1:2e3
+        s = s + banc_double(k);
+    end
+    assert(s == 2e3 * 2001);
 end
 
 function recursion()

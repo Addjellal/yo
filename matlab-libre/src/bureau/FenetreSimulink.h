@@ -20,6 +20,8 @@
 #include <QMainWindow>
 #include <QPointF>
 #include <QRectF>
+#include <QList>
+#include <QSet>
 #include <QVector>
 #include <QString>
 #include <QStringList>
@@ -38,12 +40,17 @@ class QTreeWidgetItem;
 class ToileSimulink;
 
 // Un bloc de la bibliothèque : sa famille, son type, ce qu'il fait, et
-// les paramètres qu'ADD_BLOCK lui reconnaît.
+// les paramètres qu'ADD_BLOCK lui reconnaît. Le nom et la famille qu'on
+// montre sont ceux de Simulink, lus dans le catalogue des blocs
+// (MATLIBRE_SL_CATALOGUE) ; CHEMIN ne se donne que pour une variante
+// d'un type que Simulink range sous son propre nom (« Resettable
+// Delay », réglage d'un Delay).
 struct BlocBibliotheque {
     const char* famille;
     const char* type;
     const char* resume;
     const char* parametres;   // « Nom, VALEUR » prêts pour ADD_BLOCK
+    const char* chemin = nullptr;  // « simulink/Discrete/Resettable Delay »
 };
 
 // La bibliothèque entière, terminée par une entrée à famille nulle. Elle
@@ -61,6 +68,20 @@ public:
     void definirModeles(const QStringList& noms);
     // Le schéma relevé par le moteur : la toile, et l'inventaire du modèle.
     void definirSchema(const SchemaSimulink& schema);
+    // Les chemins de chaque type dans les bibliothèques de Simulink : la
+    // bibliothèque se range alors comme celle de Simulink — « Simulink »,
+    // « Sources », « Sine Wave » —, et un bloc posé prend ce nom.
+    void definirCatalogue(const QMap<QString, QStringList>& chemins);
+    // Le champ de recherche de la bibliothèque.
+    QLineEdit* rechercheBibliotheque() const { return rechercheBibliotheque_; }
+    // L'entrée de la bibliothèque d'un type, ou nullptr.
+    QTreeWidgetItem* entreeBibliotheque(const QString& type) const;
+    // Les blocs que propose l'insertion rapide pour TEXTE, du plus proche
+    // au plus lointain : nom qui commence par le texte, nom qui le
+    // contient, puis description ou type qui le contiennent.
+    QList<QTreeWidgetItem*> blocsPour(const QString& texte) const;
+    // Pose à PLACE le bloc ENTREE de la bibliothèque, comme un glisser.
+    void poserBloc(QTreeWidgetItem* entree, const QPointF& place);
 
     // Publiés pour que la fenêtre se vérifie sans être montrée.
     QTreeWidget* bibliotheque() const { return bibliotheque_; }
@@ -123,8 +144,24 @@ private slots:
     void surSignalNomme(const QString& source, int sortie, const QString& nom);
     void surJournalisation(const QString& source, int sortie, bool actif);
     void surBlocOuvert(const QString& nom);
+    // La boîte des paramètres du bloc, que le double-clic ouvre pour tout
+    // bloc sauf un Scope, et le menu du bloc pour tous.
+    void reglerBloc(const QString& nom);
     void surRemontee();
     void surBlocDepose(const QPointF& place);
+    // Ctrl+R tourne d'un quart dans le sens des aiguilles d'une montre —
+    // le cadre tourne autour de son centre —, Ctrl+I retourne : le réglage
+    // Orientation de Simulink, posé sur chaque bloc choisi.
+    void tournerBlocs(const QStringList& noms);
+    void retournerBlocs(const QStringList& noms);
+    // Ctrl+C, Ctrl+X, Ctrl+V : le presse-papiers des blocs, tenu par
+    // MATLIBRE_SL_PRESSEPAPIERS. Il survit au modèle : on colle dans un
+    // autre, ou après avoir coupé.
+    void copierBlocs(const QStringList& noms);
+    void couperBlocs(const QStringList& noms);
+    void collerBlocs();
+    // Double-clic sur le fond : la liste où l'on tape le nom d'un bloc.
+    void ouvrirInsertionRapide(const QPointF& place, const QPoint& ecran);
     void ajusterVue();
     // Ctrl+E : les paramètres de configuration du modèle.
     void ouvrirConfiguration();
@@ -137,6 +174,14 @@ private slots:
 
 private:
     void construireBibliotheque();
+    // Pose sur les blocs NOMS l'orientation que rend NOUVELLE à partir de
+    // l'ancienne ; TOURNE dit si le cadre tourne aussi.
+    void orienterBlocs(const QStringList& noms, int (*nouvelle)(int), bool tourne,
+                       const QString& annonce);
+    void filtrerBibliotheque(const QString& texte);
+    // Un nom de bloc libre dans le schéma affiché : « Gain », puis
+    // « Gain1 », « Gain2 »… comme Simulink.
+    QString nomLibre(const QString& base) const;
     // Un modèle va naître de la commande qu'on envoie : on retient les
     // modèles d'avant, et le premier nom neuf que publie le moteur sera
     // choisi, comme Simulink ouvre le modèle qu'il vient de créer.
@@ -154,6 +199,8 @@ private:
     void poserEtat(const QString& texte);
 
     QTreeWidget* bibliotheque_;
+    QLineEdit* rechercheBibliotheque_ = nullptr;
+    QMap<QString, QStringList> catalogue_;
     QListWidget* modeles_;
     QTreeWidget* explorateur_;
     ToileSimulink* toile_;
@@ -187,7 +234,12 @@ private:
     SchemaSimulink dernier_;
     // Le compte des blocs posés depuis la bibliothèque : de quoi donner
     // un nom neuf à chacun sans écraser le précédent.
-    int poses_ = 0;
+    // Combien de fois on a collé depuis la dernière copie : chaque collage
+    // se décale un peu plus, pour ne pas tomber sur le précédent.
+    int collages_ = 0;
+    bool presseRempli_ = false;
+    // Les noms des blocs lâchés dont le schéma n'est pas encore revenu.
+    QSet<QString> nomsPoses_;
     // Les modèles d'avant la création demandée, et le nombre de
     // publications qu'on attend encore le neuf (zéro : rien n'est attendu).
     QStringList avantNouveau_;
