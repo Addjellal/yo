@@ -159,7 +159,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E59 | **Fait** (`67c2fa3`). Le dossier courant interrogé à chaque appel de fonction — la cause de la lenteur sous Windows (détail ci-dessous). Un cache du dossier courant | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
+| E59 | **Fait en partie** (`67c2fa3`) : l'appel natif, cinq fois moins cher sous Windows ; le script du bureau y prend encore 58 s (détail ci-dessous). Le dossier courant interrogé à chaque appel de fonction — la cause de la lenteur sous Windows (détail ci-dessous). Un cache du dossier courant | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
 | E60 | **P13 — un scalaire sans allocation** : un quart d'une boucle scalaire | ●● | L | moyen (cœur) | gros fichier |
 | E61 | **L'algèbre écrite à la main**, le repli sans OpenBLAS : `eig` symétrique par tridiagonalisation et QR, LU par colonnes et par blocs, produit par blocs et sur les cœurs, SVD de Golub-Kahan (mesures en `reprise.md` §6) | ● (OpenBLAS est désormais trouvé et livré sous Linux et Windows) | L | moyen | gros fichier (`AlgebreLineaire.cpp`) |
 | E62 | **P12** — l'interpréteur sur un fil à pile explicite (même profondeur de récursion sous Windows que sous Linux) | ● | M | moyen | |
@@ -196,9 +196,21 @@ tournant désormais sur les trois systèmes :
 
 (La machine Windows de la seconde nuit était plus lente : la boucle
 scalaire y prenait 0,91 s au lieu de 0,54 ; rapporté à elle, l'appel natif
-passe de trois fois à un tiers de son coût.) Le test du bureau écrit
-désormais la durée du script de tous les blocs dans son journal (9,4 s
-dans le conteneur), à relire dans la prochaine nuit sous Windows.
+passe de trois fois à un tiers de son coût.)
+
+**Mais le script du bureau reste lent sous Windows.** La nuit du 5
+décembre (`c8553e7`) lit la durée du script qui pose et simule tous les
+blocs : 12,7 s dans le conteneur, 29,8 s sous macOS, **58,4 s sous
+Windows** (plus d'une minute avant). Rapporté à la vitesse de chaque
+machine — la machine Windows de l'intégration continue est environ 1,8
+fois plus lente que le conteneur sur la boucle scalaire et sur `sim` —, il
+reste sous Windows un surcoût d'environ 2,5 que l'appel natif n'explique
+plus. Ni l'interpréteur ni le moteur Simulink, pris seuls par le banc, ne
+le montrent : il est donc dans ce que le script fait de plus (fichiers,
+avertissements écrits dans la console du bureau, rafraîchissement de
+l'espace de travail…). La suite : faire tourner ce même script dans la
+nuit Windows, à la console puis au bureau, sous le profileur, et lire les
+fonctions qui coûtent.
 
 Un second défaut, voisin : une fonction **du dossier courant** n'était
 jamais mise en cache, si bien qu'elle était **relue et réanalysée à

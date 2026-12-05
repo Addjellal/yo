@@ -458,10 +458,12 @@ installation compris —, et ASan en quatre parts, qui tiennent de 45 min
 à 1 h 50 (d'un seul tenant, ASan dépassait 5 h 30) ; depuis la PR #7, la
 tâche Windows construit avec l'archive Windows d'OpenBLAS. Une tâche rouge
 désormais est un défaut, non un réglage. La lenteur du script du bureau
-qui pose et simule tous les blocs sous Windows venait bien du dossier
-courant interrogé à chaque appel (E59, corrigé et mesuré) ; le test du
-bureau écrit désormais sa durée dans le journal, à relire dans la nuit
-Windows.
+qui pose et simule tous les blocs sous Windows venait en partie du
+dossier courant interrogé à chaque appel (E59, corrigé : l'appel natif y
+coûte cinq fois moins) ; mais la nuit, qui écrit désormais sa durée dans
+son résumé, le mesure encore à 58 s sous Windows contre 13 s dans le
+conteneur et 30 s sous macOS. Le reste du surcoût est à chercher au
+profileur, dans la nuit Windows (`ecarts-clone.md`, E59).
 
 **La suite du tableau** : P10 (le PNG sans dépendance), P11
 (`jsondecode` natif), P13 (un scalaire sans allocation), P38, P12, P15…
