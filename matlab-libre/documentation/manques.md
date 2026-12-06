@@ -97,8 +97,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   et `uifigure` n'existent pas.
 - **Éditeur de variables** : le tableau des variables se lit, il ne
   s'édite pas au clavier comme celui de MATLAB.
-- **Outils interactifs des figures** : zoom à la souris, curseur de
-  données, brosse, rotation 3D.
+- **Outils interactifs des figures** : le zoom, le déplacement et la
+  rotation 3D à la souris sont là (barre d'outils de la figure, molette,
+  glisser, double-clic) ; manquent le curseur de données et la brosse, et
+  le zoom d'un axe en perspective.
 - **Comparaison de fichiers** (`visdiff`), **analyse de code**
   (`checkcode`, l'analyseur qui souligne dans l'éditeur).
 
@@ -129,9 +131,16 @@ qu'ils ne font pas encore comme MATLAB.
   posé en champ continu, non découpé par niveau.
 - **`histogram2`** dessine le quadrillage en couleurs — le
   `'DisplayStyle','tile'` de MATLAB — et non les barres en perspective.
-- **Interaction à la souris** : `zoom`, `pan`, `rotate3d`, `brush`,
-  `datacursormode` sont acceptés sans effet, et `ginput` dit qu'il ne
-  peut pas ; les figures ne sont pas cliquables.
+- **Interaction à la souris** : dans la fenêtre d'une figure du bureau,
+  la molette zoome autour du pointeur, glisser déplace un axe plan et
+  tourne un axe en perspective, le double-clic rend la vue de départ ; la
+  barre d'outils offre la loupe (clic ou rectangle), la loupe arrière, la
+  main, la rotation et « Restaurer la vue », que `zoom on`, `pan on` et
+  `rotate3d on` choisissent aussi. Les bornes et le point de vue obtenus
+  sont ceux de l'axe (`xlim`, `view` les rendent). Restent sans effet
+  `brush` et `datacursormode` ; `ginput` dit qu'il ne peut pas ; la
+  molette ne zoome pas un axe en perspective (MATLAB y change l'angle de
+  la caméra) ; `zoom xon` ne restreint pas la loupe à une direction.
 - **Format `.fig`** : `savefig` écrit du SVG, `openfig` refuse le format
   de MathWorks.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula

@@ -17,6 +17,8 @@
 #include <QEventLoop>
 #include <QImage>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QWheelEvent>
 #include <QPlainTextEdit>
 #include <QFontMetrics>
 #include <QTabWidget>
@@ -305,6 +307,109 @@ int main(int argc, char** argv) {
         }
         // Refermer la sienne : la suite compte les fenetres ouvertes.
         envoyer(fenetre, QStringLiteral("close(2)"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+    }
+
+    // --- la souris dans une figure : zoom, deplacement, rotation ----------
+    //
+    // Les gestes de MATLAB : la molette zoome autour du pointeur, glisser
+    // deplace un axe plan et tourne un axe en perspective, la loupe arriere
+    // eloigne d'un clic, « Restaurer la vue » rend les bornes d'avant. Le
+    // geste entre dans la figure du moteur : xlim et view le rendent.
+    {
+        auto vueDe = [&](int numero) -> VueFigure* {
+            VueFigure* trouvee = nullptr;
+            attendre([&] {
+                for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+                    if (!f->isHidden() &&
+                        f->windowTitle().startsWith(QStringLiteral("Figure %1").arg(numero)))
+                        trouvee = f->vue();
+                return trouvee != nullptr;
+            });
+            if (trouvee) {
+                trouvee->resize(640, 480);
+                QImage image(640, 480, QImage::Format_ARGB32);
+                trouvee->render(&image);   // le dessin pose les cadres des axes
+            }
+            return trouvee;
+        };
+        auto souris = [](QWidget* w, QEvent::Type type, const QPointF& p) {
+            QMouseEvent e(type, p, w->mapToGlobal(p), Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                          Qt::NoModifier);
+            QCoreApplication::sendEvent(w, &e);
+        };
+        auto lire = [&](const QString& commande, const QString& attendu) {
+            const int depart = console->toPlainText().size();
+            envoyer(fenetre, commande);
+            return attendre([&] {
+                return console->toPlainText().mid(depart).contains(attendu);
+            });
+        };
+        envoyer(fenetre, QStringLiteral("figure(5); plot(0:10, 0:10);"));
+        VueFigure* vue = vueDe(5);
+        verifier(vue && vue->cadres().size() == 1, "la figure dit ou est son axe");
+        if (vue && vue->cadres().size() == 1) {
+            const matlibre::CadreAxe c = vue->cadres()[0];
+            const QPointF centre((c.gauche + c.droite) / 2, (c.haut + c.bas) / 2);
+            QWheelEvent molette(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
+                                Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(vue, &molette);
+            verifier(lire(QStringLiteral("l = xlim; fprintf('molette %d %s\\n', "
+                                         "abs(diff(l) - 8.5) < 1e-9, xlim('mode'))"),
+                          QStringLiteral("molette 1 manual")),
+                     "un cran de molette rapproche de 15 %, et xlim le rend");
+            souris(vue, QEvent::MouseButtonPress, centre);
+            souris(vue, QEvent::MouseMove, centre + QPointF(60, 0));
+            souris(vue, QEvent::MouseButtonRelease, centre + QPointF(60, 0));
+            verifier(lire(QStringLiteral("l = xlim; fprintf('glisse %d\\n', "
+                                         "l(1) < 0.75 - 0.5 && abs(diff(l) - 8.5) < 1e-9)"),
+                          QStringLiteral("glisse 1")),
+                     "glisser vers la droite fait venir ce qui est a gauche");
+            vue->choisirOutil(VueFigure::Outil::ZoomArriere);
+            QImage redessin(640, 480, QImage::Format_ARGB32);
+            vue->render(&redessin);   // les cadres suivent le deplacement
+            souris(vue, QEvent::MouseButtonPress, centre);
+            souris(vue, QEvent::MouseButtonRelease, centre);
+            vue->choisirOutil(VueFigure::Outil::Aucun);
+            if (const char* capture = std::getenv("MATLIBRE_CAPTURE_OUTILS"))
+                vue->window()->grab().save(QString::fromLocal8Bit(capture));
+            verifier(lire(QStringLiteral("fprintf('loupe %d\\n', abs(diff(xlim) - 17) < 1e-9)"),
+                          QStringLiteral("loupe 1")),
+                     "la loupe arriere eloigne de moitie");
+            vue->restaurerVue();
+            verifier(lire(QStringLiteral("fprintf('retour %d %s\\n', isequal(xlim, [0 10]), "
+                                         "xlim('mode'))"),
+                          QStringLiteral("retour 1 auto")),
+                     "Restaurer la vue rend les bornes automatiques");
+        }
+        // « zoom on » choisit la loupe dans la fenetre, « zoom off » la rend.
+        if (vue) {
+            envoyer(fenetre, QStringLiteral("zoom on"));
+            verifier(attendre([&] { return vue->outil() == VueFigure::Outil::ZoomAvant; }),
+                     "zoom on choisit la loupe dans la fenetre");
+            envoyer(fenetre, QStringLiteral("rotate3d on"));
+            verifier(attendre([&] { return vue->outil() == VueFigure::Outil::Tourner; }),
+                     "rotate3d on choisit la rotation");
+            envoyer(fenetre, QStringLiteral("rotate3d off"));
+            verifier(attendre([&] { return vue->outil() == VueFigure::Outil::Aucun; }),
+                     "rotate3d off rend les gestes par defaut");
+        }
+        envoyer(fenetre, QStringLiteral("figure(6); surf(peaks(12));"));
+        VueFigure* espace = vueDe(6);
+        verifier(espace && espace->cadres().size() == 1 && espace->cadres()[0].espace,
+                 "une surface est un axe en perspective");
+        if (espace && !espace->cadres().empty()) {
+            const matlibre::CadreAxe c = espace->cadres()[0];
+            const QPointF centre((c.gauche + c.droite) / 2, (c.haut + c.bas) / 2);
+            souris(espace, QEvent::MouseButtonPress, centre);
+            souris(espace, QEvent::MouseMove, centre + QPointF(40, 20));
+            souris(espace, QEvent::MouseButtonRelease, centre + QPointF(40, 20));
+            verifier(lire(QStringLiteral("[az, el] = view; fprintf('tourne %g %g\\n', az, el)"),
+                          QStringLiteral("tourne -57.5 40")),
+                     "glisser tourne la vue : l'azimut suit la main, l'elevation aussi");
+        }
+        envoyer(fenetre, QStringLiteral("close(5); close(6)"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
     }
 

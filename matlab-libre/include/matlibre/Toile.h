@@ -64,6 +64,23 @@ struct StyleTexte {
     std::string classe;
 };
 
+// Où le dessin a posé un axe, et ce qu'il y montre : la boîte en pixels,
+// les bornes réellement tracées (après l'arrondi automatique et « axis
+// equal »), les échelles. La fenêtre de figure s'en sert pour traduire la
+// souris en coordonnées — zoom, déplacement, rotation.
+struct CadreAxe {
+    int identifiant = 0;
+    double gauche = 0, haut = 0, droite = 0, bas = 0;
+    double xmin = 0, xmax = 1, ymin = 0, ymax = 1;
+    bool logX = false, logY = false, xInverse = false, yInverse = false;
+    // Le second axe des ordonnées (« yyaxis »), quand il y en a un.
+    bool deuxOrdonnees = false, logYDroite = false;
+    double yminDroite = 0, ymaxDroite = 1;
+    // En perspective, seule la boîte compte : la souris y tourne la vue.
+    bool espace = false;
+    double azimut = 0, elevation = 90;
+};
+
 class Toile {
 public:
     virtual ~Toile() = default;
@@ -94,6 +111,8 @@ public:
     // Un groupe nommé : le SVG l'écrit, la fenêtre l'ignore.
     virtual void groupe(const std::string& classe) { (void)classe; }
     virtual void finGroupe() {}
+    // Un axe vient d'être posé : le SVG l'ignore, la fenêtre le retient.
+    virtual void cadreAxe(const CadreAxe& cadre) { (void)cadre; }
 };
 
 // Dessine la figure sur la toile, à la taille donnée en pixels.

@@ -4,7 +4,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Fonctions natives
 
-694 fonctions ecrites en C++, reparties en 23 groupes.
+695 fonctions ecrites en C++, reparties en 23 groupes.
 
 | Groupe | Fichier |
 |---|---|

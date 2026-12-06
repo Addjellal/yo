@@ -315,6 +315,9 @@ struct Figure {
     // défaut — viridis, faute de pouvoir reprendre parula, propre à
     // MathWorks.
     std::vector<double> palette;
+    // L'outil de la souris dans la fenêtre : « zoom », « pan »,
+    // « rotate3d », ou vide — les gestes par défaut. « zoom on » le pose.
+    std::string outilSouris;
 };
 
 // La palette par défaut : viridis à 256 couleurs (van der Walt et Smith,

@@ -730,6 +730,18 @@ bornesZoom = xlim();
 assert(bornesZoom(2) - bornesZoom(1) < 60);
 zoom('out');
 assert(isequal(xlim(), [0 100]), 'zoom out rend la vue d''ensemble');
+% « zoom on », « pan on », « rotate3d on » choisissent l'outil de la
+% fenetre ; seuls, ils basculent ; « off » ne defait que le sien.
+zoom on
+assert(strcmp(matlibre_outil_souris(), 'zoom'));
+pan off
+assert(strcmp(matlibre_outil_souris(), 'zoom'));
+pan
+assert(strcmp(matlibre_outil_souris(), 'pan'));
+rotate3d(gcf, 'on');
+assert(strcmp(matlibre_outil_souris(), 'rotate3d'));
+rotate3d
+assert(isempty(matlibre_outil_souris()));
 % « figure(f) » ramene la figure f, qu'elle soit un numero ou un objet.
 premiere = gcf;
 figure('Visible', 'off');

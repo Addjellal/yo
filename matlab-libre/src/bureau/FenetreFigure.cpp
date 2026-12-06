@@ -2,6 +2,7 @@
 #include "FenetreFigure.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
@@ -46,10 +47,70 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     barre->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     barre->addAction(aEnregistrer);
     barre->addAction(aCopier);
+
+    // Les outils de la figure de MATLAB : loupe, loupe arrière, main,
+    // rotation, et le retour à la vue de départ. Sans outil choisi, les
+    // gestes par défaut restent : molette, glisser, double-clic.
+    QToolBar* outils = addToolBar(QStringLiteral("Outils de la figure"));
+    outils->setObjectName(QStringLiteral("outilsFigure"));
+    outils->setMovable(false);
+    auto* groupe = new QActionGroup(this);
+    groupe->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
+    auto outil = [&](const QString& icone, const QString& texte, const QString& bulle,
+                     VueFigure::Outil quoi) {
+        QAction* a = outils->addAction(iconeDessinee(icone, 16), texte);
+        a->setToolTip(bulle);
+        a->setCheckable(true);
+        a->setObjectName(icone);
+        groupe->addAction(a);
+        connect(a, &QAction::toggled, this, [this, a, quoi](bool coche) {
+            if (coche) vue_->choisirOutil(quoi);
+            else if (!a->actionGroup()->checkedAction())
+                vue_->choisirOutil(VueFigure::Outil::Aucun);
+        });
+        return a;
+    };
+    outil(QStringLiteral("zoom-avant"), QStringLiteral("Zoom avant"),
+          QStringLiteral("Zoom avant : un clic grossit deux fois, un rectangle tiré grossit "
+                         "sur lui"),
+          VueFigure::Outil::ZoomAvant);
+    outil(QStringLiteral("zoom-arriere"), QStringLiteral("Zoom arrière"),
+          QStringLiteral("Zoom arrière : un clic éloigne deux fois"),
+          VueFigure::Outil::ZoomArriere);
+    outil(QStringLiteral("deplacer"), QStringLiteral("Déplacer"),
+          QStringLiteral("Déplacer : glisser fait défiler l'axe"), VueFigure::Outil::Deplacer);
+    outil(QStringLiteral("rotation"), QStringLiteral("Rotation 3D"),
+          QStringLiteral("Rotation 3D : glisser tourne le point de vue"),
+          VueFigure::Outil::Tourner);
+    QAction* aRestaurer = outils->addAction(iconeDessinee(QStringLiteral("restaurer"), 16),
+                                            QStringLiteral("Restaurer la vue"));
+    aRestaurer->setObjectName(QStringLiteral("restaurer"));
+    aRestaurer->setToolTip(QStringLiteral("Rend aux axes la vue d'avant le zoom ou la "
+                                          "rotation (double-clic sur un axe : le même pour "
+                                          "lui seul)"));
+    connect(aRestaurer, &QAction::triggered, vue_, &VueFigure::restaurerVue);
+
+    connect(vue_, &VueFigure::vueReglee, this, &FenetreFigure::vueReglee);
+    connect(vue_, &VueFigure::message, this,
+            [this](const QString& texte) { statusBar()->showMessage(texte, 3000); });
 }
 
 void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     vue_->definirFigure(figure);
+    // « zoom on », « pan on », « rotate3d on » : l'outil se coche.
+    const std::string& outil = figure.figure.outilSouris;
+    if (outil != outilProgramme_) {
+        outilProgramme_ = outil;
+        const QString nom = outil == "zoom"       ? QStringLiteral("zoom-avant")
+                            : outil == "pan"      ? QStringLiteral("deplacer")
+                            : outil == "rotate3d" ? QStringLiteral("rotation")
+                                                  : QString();
+        for (QAction* a : findChildren<QAction*>()) {
+            if (!a->isCheckable() || !a->actionGroup()) continue;
+            if (nom.isEmpty()) a->setChecked(false);
+            else if (a->objectName() == nom) a->setChecked(true);
+        }
+    }
     if (!figure.figure.nom.empty())
         setWindowTitle(QStringLiteral("Figure %1 — %2")
                            .arg(numero_)

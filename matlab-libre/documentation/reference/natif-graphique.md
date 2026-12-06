@@ -831,6 +831,28 @@ matlibre_cote_axe  Poignee d'un cote d'un axe a deux ordonnees.
 matlibre_figures_ouvertes  Numeros des figures ouvertes.
 ```
 
+## `matlibre_outil_souris`
+
+```
+MATLIBRE_OUTIL_SOURIS  Outil de la souris dans la fenêtre d'une figure.
+    Fonction interne de MatLibre, sans équivalent dans MATLAB.
+    MATLIBRE_OUTIL_SOURIS(OUTIL) choisit l'outil de la figure courante :
+    'zoom' (la loupe), 'pan' (la main), 'rotate3d' (la rotation), ou ''
+    (les gestes par défaut : molette, glisser, double-clic). ZOOM ON, PAN ON
+    et ROTATE3D ON s'en servent ; la fenêtre du bureau coche l'outil.
+    O = MATLIBRE_OUTIL_SOURIS rend l'outil courant.
+
+    Syntaxe
+       matlibre_outil_souris(outil)
+       o = matlibre_outil_souris
+
+    Exemples
+       plot(1:10); matlibre_outil_souris('zoom');
+       o = matlibre_outil_souris   % 'zoom'
+
+    Voir aussi ZOOM, PAN, ROTATE3D.
+```
+
 ## `matlibre_patch`
 
 ```
@@ -1356,16 +1378,22 @@ XLABEL  Étiquette de l'axe des abscisses.
 XLIM  Bornes de l'axe des abscisses.
     XLIM([min max]) impose les bornes.
     L = XLIM rend les bornes courantes.
-    XLIM AUTO revient au calcul automatique.
+    XLIM AUTO revient au calcul automatique ; XLIM MANUAL fige les bornes
+    qu'on voit. M = XLIM('mode') rend 'auto' ou 'manual'. XLIM(AX, ...)
+    vise l'axe AX.
 
     Syntaxe
        xlim([min max])
        l = xlim
        xlim auto
+       xlim manual
+       m = xlim('mode')
+       xlim(ax, ...)
 
     Exemples
        plot(0:100); xlim([20 60]);
        l = xlim
+       xlim('mode')    % 'manual'
 
     Voir aussi YLIM, AXIS, GRID.
 ```
