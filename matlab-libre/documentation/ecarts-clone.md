@@ -17,7 +17,10 @@ table Simscape rebâtie à chaque appel, la charge de la batterie) et E15
 (zoom, déplacement et rotation à la souris). Trouvés en route et
 corrigés : `toc(t)` qui ignorait son argument, `xlim('auto')` qui posait
 les bornes [97 117] (et `zoom out` avec lui), `figure(f)` qui refusait
-l'objet figure, `view(30, 40)` qui ne repeignait pas la fenêtre.
+l'objet figure, `view(30, 40)` qui ne repeignait pas la fenêtre,
+`plot(Y)` d'une matrice qui ne traçait qu'une courbe. Puis, accordés le
+même jour, E64 (les poignées de figure de MATLAB) et E8 (`format short`
+au plus près).
 
 Faits dans la session des 1er-4 décembre :
 E59 (la lenteur sous Windows), E32, E33, E34, E36 (le premier lot de
@@ -62,7 +65,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E8 | **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, quatre blancs entre colonnes, facteur d'échelle commun d'une matrice (`1.0e+03 *`), `num2str` d'un vecteur. C'est ce que l'œil voit à chaque commande | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
+| E8 | **Fait** (`7d47bad`, accordé le 6 décembre). **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, dix colonnes par nombre, facteur d'échelle commun d'une matrice (`1.0e+03 *`), complexes `1.0000 + 2.0000i`, entiers d'un milliard et plus en exponentielle, `num2str` d'un tableau. Reste à confronter à MATLAB la largeur des colonnes d'entiers de plus de cinq chiffres | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
 | E9 | **Fait** (`5dd7636`) pour `schur` (réelle et complexe), `hess`, `sylvester`, écrits à la main. Restent `ordschur`, `qz`, `rsf2csf` | ●● | M | faible | |
 | E10 | `get(h,'Color')` rend `'#0072BD'` au lieu du triplet `[0 0.447 0.741]` | ●● | S | moyen (`findobj`, tests) | visible |
 | E11 | Fonctions courantes absentes trouvées en essayant : `animatedline`, `colororder`, `waitbar`, `msgbox`, `questdlg`, `uigetfile`/`uiputfile`, `camlight`, `VideoReader`, `serialport`, `tcpclient` | ●● | M (par lot) | faible | |
@@ -268,15 +271,14 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E64 | **Les poignées de figure** : `f = figure` rend un nombre, non un objet `matlab.ui.Figure` (`gcf`, lui, en rend un) ; `set(3, 'Name', 'z')` est sans effet ; `f.Name = 'x'` est refusé ; `groot` manque ; `gcf` s'affiche avec ses champs internes (`NumeroFigure`, `NumeroAxe`) au lieu des propriétés de MATLAB. Beaucoup de scripts écrivent `f = figure; f.Name = ...`. (`figure(f)` d'un objet figure est corrigé, `8b172b0`) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
+| E64 | **Fait** (`f7dca39`, accordé le 6 décembre). **Les poignées de figure** : `f = figure` rend l'objet `matlab.ui.Figure` (`f.Name = ...`, `f.Number`, `double(f)`), le numéro tient lieu de poignée (`get(1,'Name')`, `set(1,...)`), `groot` et `0` sont la racine, `f == gcf` compare ; Color, NumberTitle, Visible, Tag, Units, CurrentAxes ; une poignée s'affiche par ses propriétés, comme MATLAB. Restent `UserData` et les valeurs par défaut (`set(groot,'default…')`, qui avertit) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
 | E65 | Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
 | E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
 
 ## Ordre proposé
 
-Les points 1 à 5 sont faits (voir l'état en tête). La suite est **E64**
-(les poignées de figure), monté juste après le point 5, un comportement
-visible à décider avec vous, puis le point 6.
+Les points 1 à 6 sont faits, et E64, monté juste après le point 5 (voir
+l'état en tête). La suite reprend au **point 7**, P43 (`int64` exacts).
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)
