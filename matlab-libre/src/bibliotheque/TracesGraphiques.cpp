@@ -130,6 +130,66 @@ std::vector<double> valeursDe(const Valeur& v) {
     return x;
 }
 
+// Les courbes d'un « plot(X, Y) » (X nul : « plot(Y) »), comme MATLAB :
+// deux vecteurs font une courbe ; une matrice Y, une courbe par colonne,
+// ou par ligne quand c'est le nombre de ses colonnes qui égale la longueur
+// de X ; deux matrices de même taille, une courbe par paire de colonnes ;
+// une matrice X et un vecteur Y, une courbe par colonne de X.
+std::vector<std::pair<std::vector<double>, std::vector<double>>> courbesDe(const Valeur* X,
+                                                                          const Valeur& Y) {
+    std::vector<std::pair<std::vector<double>, std::vector<double>>> courbes;
+    auto colonne = [](const Valeur& m, int c) {
+        std::vector<double> v((std::size_t)m.nlignes());
+        for (int i = 0; i < m.nlignes(); ++i)
+            v[(std::size_t)i] = m.re[(std::size_t)i + (std::size_t)c * (std::size_t)m.nlignes()];
+        return v;
+    };
+    auto ligne = [](const Valeur& m, int i) {
+        std::vector<double> v((std::size_t)m.ncolonnes());
+        for (int c = 0; c < m.ncolonnes(); ++c)
+            v[(std::size_t)c] = m.re[(std::size_t)i + (std::size_t)c * (std::size_t)m.nlignes()];
+        return v;
+    };
+    auto rang = [](std::size_t n) {
+        std::vector<double> v(n);
+        for (std::size_t i = 0; i < n; ++i) v[i] = (double)(i + 1);
+        return v;
+    };
+    const bool matriceY = Y.dims.size() == 2 && Y.nlignes() > 1 && Y.ncolonnes() > 1 &&
+                          Y.im.empty();
+    const bool matriceX = X && X->dims.size() == 2 && X->nlignes() > 1 && X->ncolonnes() > 1;
+    if (!X) {
+        if (!matriceY) {
+            std::vector<double> y = valeursDe(Y);
+            courbes.push_back({rang(y.size()), y});
+        } else {
+            for (int c = 0; c < Y.ncolonnes(); ++c)
+                courbes.push_back({rang((std::size_t)Y.nlignes()), colonne(Y, c)});
+        }
+        return courbes;
+    }
+    if (matriceY && matriceX && X->nlignes() == Y.nlignes() && X->ncolonnes() == Y.ncolonnes()) {
+        for (int c = 0; c < Y.ncolonnes(); ++c) courbes.push_back({colonne(*X, c), colonne(Y, c)});
+    } else if (matriceY && !matriceX) {
+        const std::vector<double> x = valeursDe(*X);
+        if ((int)x.size() != Y.nlignes() && (int)x.size() == Y.ncolonnes()) {
+            for (int i = 0; i < Y.nlignes(); ++i) courbes.push_back({x, ligne(Y, i)});
+        } else {
+            for (int c = 0; c < Y.ncolonnes(); ++c) courbes.push_back({x, colonne(Y, c)});
+        }
+    } else if (matriceX && !matriceY) {
+        const std::vector<double> y = valeursDe(Y);
+        if ((int)y.size() != X->nlignes() && (int)y.size() == X->ncolonnes()) {
+            for (int i = 0; i < X->nlignes(); ++i) courbes.push_back({ligne(*X, i), y});
+        } else {
+            for (int c = 0; c < X->ncolonnes(); ++c) courbes.push_back({colonne(*X, c), y});
+        }
+    } else {
+        courbes.push_back({valeursDe(*X), valeursDe(Y)});
+    }
+    return courbes;
+}
+
 std::shared_ptr<Axes> axesDeLaPoignee(Interpreteur& it, const Valeur& p, std::size_t e = 0) {
     if (p.classe != Classe::Objet || !p.aChamp("NumeroFigure") || !p.aChamp("NumeroAxe"))
         return nullptr;
@@ -272,30 +332,15 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
         s.couleur.clear();
         const Valeur& premier = args[k];
         if (premier.estTexte() || premier.estChaine()) break;
+        // Les courbes que tracent ces données, comme MATLAB les découpe :
+        // une matrice en donne une par colonne — ou par ligne, quand c'est
+        // sa largeur qui égale la longueur du vecteur des abscisses.
+        std::vector<std::pair<std::vector<double>, std::vector<double>>> courbes;
         if (k + 1 < args.size() && args[k + 1].estNumerique() && !args[k + 1].estVide()) {
-            const Valeur& X = args[k];
-            const Valeur& Y = args[k + 1];
-            // Une matrice en second argument trace une courbe par colonne.
-            if (Y.ncolonnes() > 1 && Y.nlignes() == X.nlignes() && X.ncolonnes() == 1) {
-                for (int c = 0; c < Y.ncolonnes(); ++c) {
-                    Serie sc;
-                    sc.genre = genre;
-                    sc.couleur = palette(indexCouleur++);
-                    sc.x = valeursDe(X);
-                    for (int i = 0; i < Y.nlignes(); ++i)
-                        sc.y.push_back(Y.re[(std::size_t)i + (std::size_t)c * Y.nlignes()]);
-                    identifiants.push_back(ajouterSerie(it, sc));
-                }
-                k += 2;
-                if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) ++k;
-                continue;
-            }
-            s.x = valeursDe(X);
-            s.y = valeursDe(Y);
+            courbes = courbesDe(&args[k], args[k + 1]);
             k += 2;
         } else {
-            s.y = valeursDe(premier);
-            for (std::size_t i = 0; i < s.y.size(); ++i) s.x.push_back((double)(i + 1));
+            courbes = courbesDe(nullptr, premier);
             k += 1;
         }
         if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) {
@@ -333,8 +378,15 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
             }
             k += 2;
         }
-        if (s.couleur.empty()) s.couleur = palette(indexCouleur++);
-        identifiants.push_back(ajouterSerie(it, s));
+        // Le style et les paires valent pour chaque courbe ; la couleur,
+        // si on ne l'a pas donnée, avance d'une courbe à l'autre.
+        for (auto& courbe : courbes) {
+            Serie sc = s;
+            sc.x = std::move(courbe.first);
+            sc.y = std::move(courbe.second);
+            if (sc.couleur.empty()) sc.couleur = palette(indexCouleur++);
+            identifiants.push_back(ajouterSerie(it, sc));
+        }
     }
     if (nargout <= 0 || identifiants.empty()) return {};
     int numeroFigure = figureCourante(it)->numero;
