@@ -76,7 +76,9 @@ std::string rendreScalaire(double x, int format, bool simple) {
             return formater("%lld/%lld", p1, q1);
         }
         default:
-            if (estEntierAffichable(x)) return formater("%.0f", x);
+            // Un entier d'un milliard ou plus s'écrit comme MATLAB l'écrit :
+            // « 1.0000e+10 », non dix chiffres.
+            if (estEntierAffichable(x) && std::fabs(x) < 1e9) return formater("%.0f", x);
             // Comme MATLAB, « format short » passe en notation exponentielle
             // hors de [0.001, 1000) : sans quoi 1.46e-05 s'écrirait 0.0000 et
             // 89874.5631 aurait neuf chiffres là où MATLAB en montre cinq.
@@ -99,11 +101,19 @@ static PlanColonne planifier(const Valeur& v, Format format) {
     double maxAbs = 0, minAbs = INFINITY;
     bool aFini = false;
     bool aNegatif = false;
+    // En « format short », comme MATLAB, NaN et Inf ne font pas perdre
+    // leur forme entière aux entiers qui les entourent (« 1   NaN   3 »),
+    // et un entier d'un milliard ou plus passe au facteur commun.
+    const bool court = format == Format::Court;
     for (std::size_t k = 0; k < v.re.size(); ++k) {
         double x = v.re[k];
         double y = v.im.empty() ? 0.0 : v.im[k];
-        if (!std::isfinite(x) || !estEntierAffichable(x)) p.entiers = false;
-        if (!v.im.empty() && (!std::isfinite(y) || !estEntierAffichable(y))) p.entiers = false;
+        const bool nonFiniTolere = court && v.im.empty() && !std::isfinite(x);
+        if (!nonFiniTolere && (!std::isfinite(x) || !estEntierAffichable(x))) p.entiers = false;
+        if (court && std::isfinite(x) && std::fabs(x) >= 1e9 && !classeEntiere(v.classe))
+            p.entiers = false;
+        if (!v.im.empty() && (court || !std::isfinite(y) || !estEntierAffichable(y)))
+            p.entiers = false;
         if (x < 0 || y < 0) aNegatif = true;
         double m = std::max(std::fabs(x), std::fabs(y));
         if (std::isfinite(m)) {
@@ -121,6 +131,7 @@ static PlanColonne planifier(const Valeur& v, Format format) {
     if (p.entiers) {
         int largeurMax = 1;
         for (std::size_t k = 0; k < v.re.size(); ++k) {
+            if (!std::isfinite(v.re[k])) continue;   // « NaN », « -Inf » tiennent en six
             int l = (int)formater("%.0f", v.re[k]).size();
             largeurMax = std::max(largeurMax, l);
         }
@@ -133,8 +144,11 @@ static PlanColonne planifier(const Valeur& v, Format format) {
             p.largeur = std::max(largeurMax + 3, 6);
         return p;
     }
-    // Facteur commun quand les valeurs sont toutes très grandes ou très petites.
-    if (maxAbs >= 1e5 || (maxAbs > 0 && maxAbs < 1e-5)) {
+    // Facteur commun quand les valeurs sont toutes très grandes ou très
+    // petites. En « format short », MATLAB le pose dès mille, ou sous un
+    // millième : « 1.0e+03 * » puis « 1.0005    0.0020 ».
+    const double haut = court ? 1e3 : 1e5, bas = court ? 1e-3 : 1e-5;
+    if (maxAbs >= haut || (maxAbs > 0 && maxAbs < bas)) {
         double e = std::floor(std::log10(maxAbs));
         p.facteur = std::pow(10.0, e);
     }
@@ -142,6 +156,9 @@ static PlanColonne planifier(const Valeur& v, Format format) {
     double echelle = maxAbs / p.facteur;
     if (echelle >= 1) chiffresEntiers = (int)std::floor(std::log10(echelle)) + 1;
     p.largeur = std::max(chiffresEntiers + 1 + p.decimales + 3 + (aNegatif ? 1 : 0), 8);
+    // MATLAB donne dix colonnes à chaque nombre : quatre blancs devant
+    // « 1.5000 », trois devant « -1.5000 ».
+    if (court) p.largeur = std::max(10, chiffresEntiers + 1 + p.decimales + 2 + (aNegatif ? 1 : 0));
     if (format == Format::Long)
         p.largeur = chiffresEntiers + 1 + p.decimales + 3 + (aNegatif ? 1 : 0);
     return p;
@@ -226,12 +243,20 @@ static std::string etiquettePage(const Dims& dims, std::size_t p) {
 // Un élément numérique, logique ou complexe, écrit comme un scalaire.
 static std::string texteElement(const Valeur& e, std::size_t k, int format) {
     const bool simple = e.classe == Classe::Simple;
-    std::string t = rendreScalaire(e.re[k], format, simple);
+    // Un complexe en « format short » garde ses décimales, comme MATLAB :
+    // « 1.0000 + 2.0000i », « 0.0000 + 1.0000i ».
+    auto partie = [&](double x) {
+        if ((Format)format == Format::Court && std::isfinite(x)) {
+            if (x == 0) x = 0.0;
+            return std::fabs(x) < 1000 ? formater("%.4f", x) : formater("%.4e", x);
+        }
+        return rendreScalaire(x, format, simple);
+    };
     if (e.estComplexe()) {
         double im = e.im[k];
-        t += (im < 0 ? " - " : " + ") + rendreScalaire(std::fabs(im), format, simple) + "i";
+        return partie(e.re[k]) + (im < 0 ? " - " : " + ") + partie(std::fabs(im)) + "i";
     }
-    return t;
+    return rendreScalaire(e.re[k], format, simple);
 }
 
 // Un vecteur ligne court se montre en entier, entre crochets : « [1 2 3] ».
@@ -330,10 +355,12 @@ static void ecrireNumerique(std::ostream& os, const Valeur& v, Format format,
     int l = v.nlignes(), c = v.ncolonnes();
     if (p.facteur != 1.0) {
         int e = (int)std::round(std::log10(p.facteur));
-        os << formater("  1.0e%+03d *\n\n", e);
+        os << formater(format == Format::Court ? "   1.0e%+03d *\n\n" : "  1.0e%+03d *\n\n", e);
     }
     int largeurCellule = p.largeur;
     if (v.estComplexe()) largeurCellule = 2 * p.largeur + 2;
+    // « format short » : trois blancs, puis « 1.0000 + 2.0000i ».
+    if (v.estComplexe() && format == Format::Court) largeurCellule = 2 * (p.largeur - 4) + 7;
     int parPaquet = std::max(1, (largeurEcran - 3) / std::max(1, largeurCellule));
     // La ligne est bâtie dans un tampon réutilisé : dix millions de
     // colonnes font dix millions de lignes, et autant d'allocations si on

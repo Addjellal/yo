@@ -56,7 +56,9 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
   et multiple, classes `handle`, méthodes statiques, énumérations,
   paquets `+dossier` —, `parfor`, `spmd` et `parfeval`.
 - **L'affichage** : MatLibre démarre en `format short` (`pi` →
-  `3.1416`) ; `format long`, `format compact` et `format` seul font ce
+  `3.1416`), qui suit celui de MATLAB — dix colonnes par nombre, facteur
+  commun `1.0e+03 *`, entiers mêlés de `NaN` sans décimales, complexes
+  `1.0000 + 2.0000i` — comme `num2str` d'un tableau ; `format long`, `format compact` et `format` seul font ce
   qu'ils font dans MATLAB. Cellules, structures, tableaux d'entiers et
   logiques s'affichent sous leurs en-têtes (« 2×2 cell array »,
   « struct with fields: »).
@@ -86,8 +88,6 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
 | `colormap(parula)` | la palette par défaut | erreur : `parula` n'existe pas | La palette par défaut est **viridis** : les valeurs de parula appartiennent à MathWorks. Les figures n'ont donc pas les couleurs de MATLAB ; les séries de tracés, elles, les ont (bleu `#0072BD`, orange…). |
 | `get(h, 'Color')` | `[0 0.4470 0.7410]` | `'#0072BD'` | Les deux formes s'écrivent ; la lecture rend le code hexadécimal, qu'un code qui compare à un triplet doit convertir. |
 | `intmax('int64')` | `9223372036854775807` | `9.2234e+18` | Les entiers sont rangés en `double` : `int64` et `uint64` perdent leur dernier chiffre au-delà de 2^53, et s'affichent avec un facteur d'échelle. |
-| `[-Inf 1 3 NaN]` | `-Inf 1 3 NaN` | `-Inf 1.0000 3.0000 NaN` | Des entiers mêlés de `Inf` ou `NaN` gardent leurs décimales ; les colonnes sont séparées de trois blancs au lieu de quatre. |
-| `num2str([1 2.5])` | `'1         2.5'` | `'  1  2.5'` | Les blancs ne sont pas ceux de MATLAB : comparer des nombres, non leur texte. |
 | `zeros(2)(1)`, `zeros(2.7)` | refusés | `0`, puis une matrice 2×2 | MatLibre est plus tolérant ; un code qui marche ici peut être refusé par MATLAB. |
 | `imread('a.jpg')`, `imwrite(I, 'a.tif')` | PNG, JPEG, TIFF… | refusés | Les images se lisent et s'écrivent en **PNG** (gris, couleur, palette, transparence, 1 à 16 bits, sans bibliothèque externe) et en PGM ou PPM texte ; JPEG, TIFF et BMP pas encore. |
 | `print('-dpng', ...)`, `savefig` | PNG, PDF, `.fig` | du **SVG** seulement | Une figure s'écrit en SVG (`print('f.svg')`, `saveas`, `savefig`), qu'un navigateur affiche ; `-dpng` et `-dpdf` sont refusés, et `openfig` refuse le format de MathWorks. |

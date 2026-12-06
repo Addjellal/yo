@@ -464,6 +464,57 @@ FONCTION(fnNum2str) {
     };
     if (v.estScalaire())
         return {Valeur::texte(un(v.re.empty() ? 0 : v.re[0], v.im.empty() ? 0 : v.im[0]))};
+    // Un tableau réel, sans précision donnée : le format de MATLAB, une
+    // largeur commune à tous les nombres — « %N.0f » pour des entiers,
+    // N = chiffres + 2 ; « %N.Pg » sinon, P = 4 décimales après les unités
+    // du plus grand (5 au moins), N = P + 7 —, puis les blancs de tête
+    // communs à toutes les lignes ôtés : num2str([1 2.5]) vaut
+    // '1         2.5', num2str([1 10 100]) '1   10  100'.
+    if (v.im.empty() && chiffres <= 0 && !v.estVide()) {
+        bool entiers = true, negatif = false, nonFinis = false;
+        double plusGrand = 0;
+        for (double x : v.re) {
+            if (!std::isfinite(x)) nonFinis = true;
+            else if (x != std::floor(x)) entiers = false;
+            if (x < 0) negatif = true;
+            if (std::isfinite(x)) plusGrand = std::max(plusGrand, std::fabs(x));
+        }
+        std::string format;
+        if (entiers) {
+            int dgt = plusGrand == 0 ? 1 : (int)std::floor(std::log10(plusGrand)) + 1;
+            if (nonFinis) dgt = std::max(dgt, 3);   // « NaN », « Inf » : trois chiffres
+            format = formater("%%%d.0f", dgt + (negatif ? 1 : 0) + 2);
+        } else {
+            int ndgt = plusGrand == 0 ? 0 : (int)std::floor(std::log10(plusGrand));
+            ndgt = std::min(16, std::max(ndgt + 5, 5));
+            format = formater("%%%d.%dg", ndgt + 7 + (negatif ? 1 : 0), ndgt);
+        }
+        const int l = v.nlignes(), c = (int)(v.nelem() / (std::size_t)std::max(1, l));
+        std::vector<std::string> lignes((std::size_t)l);
+        for (int i = 0; i < l; ++i)
+            for (int j = 0; j < c; ++j) {
+                const double x = v.re[(std::size_t)i + (std::size_t)j * (std::size_t)l];
+                std::string t;
+                if (nonFini(x, t)) {
+                    // la largeur du format, comme sprintf l'aurait donnée
+                    int largeurFormat = std::atoi(format.c_str() + 1);
+                    t = formater("%*s", largeurFormat, t.c_str());
+                } else {
+                    t = formater(format.c_str(), x);
+                }
+                lignes[(std::size_t)i] += t;
+            }
+        std::size_t tete = std::string::npos;
+        for (const auto& ligne : lignes)
+            tete = std::min(tete, ligne.find_first_not_of(' ') == std::string::npos
+                                      ? ligne.size()
+                                      : ligne.find_first_not_of(' '));
+        for (auto& ligne : lignes) ligne.erase(0, tete);
+        if (lignes.size() == 1) return {Valeur::texte(lignes[0])};
+        std::vector<Valeur> parts;
+        for (const auto& ligne : lignes) parts.push_back(Valeur::texte(ligne));
+        return {concatener(parts, 0)};
+    }
     // Une ligne par ligne de la matrice, colonnes séparées par deux blancs.
     int l = v.nlignes(), c = v.ncolonnes();
     std::vector<std::string> lignes;
