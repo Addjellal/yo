@@ -39,18 +39,7 @@ namespace fs = std::filesystem;
 namespace {
 
 std::uint32_t crc32(const std::string& donnees) {
-    static std::array<std::uint32_t, 256> table = [] {
-        std::array<std::uint32_t, 256> t{};
-        for (std::uint32_t n = 0; n < 256; ++n) {
-            std::uint32_t c = n;
-            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            t[n] = c;
-        }
-        return t;
-    }();
-    std::uint32_t c = 0xFFFFFFFFu;
-    for (unsigned char o : donnees) c = table[(c ^ o) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
+    return matlibre::crc32((const unsigned char*)donnees.data(), donnees.size());
 }
 
 std::uint32_t lire16(const std::string& d, std::size_t p) {
@@ -267,6 +256,7 @@ FONCTION(fnUnzip) {
         f.write(e.contenu.data(), (std::streamsize)e.contenu.size());
         chemins.push_back(Valeur::texte(cible.string()));
     }
+    Interpreteur::signalerFichiersChanges();
     return {Valeur::celluleLigne(chemins)};
 }
 

@@ -4239,4 +4239,35 @@ end
 bdclose('all');
 fprintf('nom=valeur et FindOptions : ok\n');
 
+%% ------------------------------------- l'orientation des blocs en .slx
+% Simulink range le sens d'un bloc en BlockRotation (90 : le signal
+% descend, 270 : il monte) et BlockMirror (retourné). L'orientation posée
+% par set_param — ou par Ctrl+R et Ctrl+I dans l'éditeur du bureau —
+% s'écrit ainsi et se relit ; elle se perdait à l'aller-retour.
+new_system('orientations');
+for nomSens = {'right', 'down', 'left', 'up'}
+    add_block('simulink/Math Operations/Gain', ['orientations/G_' nomSens{1}]);
+    set_param(['orientations/G_' nomSens{1}], 'Orientation', nomSens{1});
+end
+fichierSens = [tempname() '.slx'];
+save_system('orientations', fichierSens);
+close_system('orientations', 0);
+dossierSens = tempname();
+unzip(fichierSens, dossierSens);
+texteSens = fileread(fullfile(dossierSens, 'simulink', 'blockdiagram.xml'));
+rmdir(dossierSens, 's');
+assert(contains(texteSens, '<P Name="BlockRotation">90</P>') && ...
+       contains(texteSens, '<P Name="BlockMirror">on</P>') && ...
+       ~contains(texteSens, 'Name="Orientation"'), ...
+       'le sens s''ecrit comme Simulink le range');
+load_system(fichierSens);
+[~, nomRelu] = fileparts(fichierSens);
+for nomSens = {'right', 'down', 'left', 'up'}
+    assert(strcmp(get_param([nomRelu '/G_' nomSens{1}], 'Orientation'), nomSens{1}), ...
+           'relu du .slx, G_%s garde son sens', nomSens{1});
+end
+close_system(nomRelu, 0);
+delete(fichierSens);
+fprintf('orientation des blocs en .slx : ok\n');
+
 disp('simulink modeles : toutes les verifications passent');

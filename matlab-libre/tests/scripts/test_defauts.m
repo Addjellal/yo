@@ -892,6 +892,36 @@ assert(verifierRefus(@() logm(struct())) && verifierRefus(@() logm(@sin)));
 assert(verifierRefus(@() logm("")) && verifierRefus(@() logm(ones(2, 3))));
 assert(iscell(num2cell(@sin, 1)) && isequal(nthroot(-27, 3), -3));
 
+%% ---------- ISEQUAL : des tailles differentes ne sont jamais egales
+% Un scalaire etait compare a chaque element de l'autre argument :
+% isequal(ones(2), 1) et isequal([], 16) rendaient vrai. MATLAB rend faux
+% des que les tailles different. (Trouve en ecrivant IMWRITE : une option
+% absente, [], passait pour 'BitDepth' 16.)
+assert(~isequal([], 16), 'isequal([], 16) est faux');
+assert(~isequal(ones(2), 1) && ~isequal(1, ones(2)), 'isequal(ones(2), 1) est faux');
+assert(~isequal(zeros(1, 0), []), 'un 1x0 n''est pas un 0x0');
+assert(~isequaln(NaN(2), NaN), 'isequaln aussi compare les tailles');
+assert(isequal(3, 3) && isequal([1 2], [1 2]) && isequal('a', 97) && isequal(int8(3), 3), ...
+       'ce qui est egal le reste');
+
+%% ---------- RUN d'un chemin relatif : le script sait ou il est
+% Le chemin etait rendu absolu apres que RUN fut entre dans le dossier du
+% script : run('sous/script.m') croyait executer sous/sous/script.m, et
+% mfilename('fullpath') le disait.
+racineRun = tempname();
+mkdir(fullfile(racineRun, 'sous'));
+fid = fopen(fullfile(racineRun, 'sous', 'ouSuisJe.m'), 'w');
+fprintf(fid, 'cheminVuDuScript = mfilename(''fullpath'');\n');
+fclose(fid);
+dossierAvantRun = pwd();
+cd(racineRun);
+racineVraie = pwd();   % sous macOS, /var mene a /private/var
+run(fullfile('sous', 'ouSuisJe.m'));
+cd(dossierAvantRun);
+assert(strcmp(cheminVuDuScript, fullfile(racineVraie, 'sous', 'ouSuisJe')), ...
+       'run d''un chemin relatif : %s', cheminVuDuScript);
+rmdir(racineRun, 's');
+
 disp('defauts : toutes les verifications passent');
 
 function c = compteurCompte()

@@ -282,9 +282,14 @@ FONCTION(fnRun) {
     tampon << f.rdbuf();
     // Le dossier du script devient temporairement le dossier courant, comme
     // le fait MATLAB : un script trouve ainsi ses voisins.
-    fs::path dossier = fs::path(chemin).parent_path();
+    // Le chemin se rend absolu avant de changer de dossier : relatif, il
+    // désignerait ensuite un autre fichier (« d/s.m » lu depuis d donnait
+    // d/d/s.m), et mfilename('fullpath') le rendait faux.
+    const fs::path absolu = fs::absolute(fs::path(chemin), ec).lexically_normal();
+    fs::path dossier = absolu.parent_path();
     fs::path avant = fs::current_path(ec);
     if (!dossier.empty()) fs::current_path(dossier, ec);
+    Interpreteur::signalerFichiersChanges();
     struct Restaurer {
         fs::path cible;
         bool actif;
@@ -292,6 +297,7 @@ FONCTION(fnRun) {
             if (actif) {
                 std::error_code e;
                 fs::current_path(cible, e);
+                Interpreteur::signalerFichiersChanges();
             }
         }
     } restaurer{avant, !dossier.empty()};
@@ -299,7 +305,7 @@ FONCTION(fnRun) {
     // permet au debogueur de reconnaitre ses points d'arret, et a
     // mfilename de nommer le script.
     std::string fichierPrecedent = it.fichierCourant;
-    it.fichierCourant = fs::absolute(chemin, ec).string();
+    it.fichierCourant = absolu.string();
     struct RestaurerFichier {
         Interpreteur& moteur;
         std::string valeur;
@@ -476,7 +482,7 @@ FONCTION(fnExist) {
     }
     if (genre.empty() || genre == "file") {
         if (it.indexFichiers().count(nom)) return {Valeur::scalaire(2)};
-        if (!it.fichierDossierCourant(nom).empty()) return {Valeur::scalaire(2)};
+        if (!it.fichierDossierCourant(nom, true).empty()) return {Valeur::scalaire(2)};
     }
     if (genre.empty() || genre == "class") {
         if (it.classeDefinie(nom)) return {Valeur::scalaire(8)};

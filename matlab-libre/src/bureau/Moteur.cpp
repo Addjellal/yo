@@ -459,6 +459,7 @@ void Moteur::executerEtChronometrer(const QString& texte) {
 void Moteur::changerDossier(const QString& chemin) {
     if (!it_) return;
     QDir::setCurrent(chemin);
+    // ajouterChemin réindexe, et signale que le dossier courant a changé.
     it_->ajouterChemin(chemin.toStdString(), true);
     dernierDossier_ = QDir::currentPath();
     emit dossierChange(dernierDossier_);
@@ -690,6 +691,17 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
                                                 valeurs.cellules[j].versTexte())
                                           : QString());
             }
+            // Le sens du signal, que la toile suit pour placer les ports.
+            const int rangOrientation = b.reglagesNoms.indexOf(QStringLiteral("Orientation"));
+            if (rangOrientation >= 0) {
+                QString o = b.reglagesValeurs[rangOrientation].toLower();
+                o.remove(QLatin1Char('\''));
+                o.remove(QLatin1Char('"'));
+                b.orientation = o == QLatin1String("down")   ? 1
+                                : o == QLatin1String("left") ? 2
+                                : o == QLatin1String("up")   ? 3
+                                                             : 0;
+            }
             schema.blocs.push_back(b);
         }
     }
@@ -723,6 +735,30 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
         }
     }
     emit schemaSimulinkPret(schema);
+}
+
+void Moteur::demanderCatalogueSimulink() {
+    QMap<QString, QStringList> chemins;
+    if (it_) {
+        try {
+            const std::vector<Valeur> sortie = it_->appeler("matlibre_sl_catalogue", {}, 1);
+            if (!sortie.empty() && sortie[0].aChamp("type") && sortie[0].aChamp("chemins")) {
+                const Valeur& c = sortie[0];
+                for (std::size_t k = 0; k < c.nelem(); ++k) {
+                    const QString type = QString::fromStdString(c.champ("type", k).versTexte());
+                    const Valeur liste = c.champ("chemins", k);
+                    QStringList l;
+                    if (liste.estCellule())
+                        for (const Valeur& chemin : liste.cellules)
+                            l << QString::fromStdString(chemin.versTexte());
+                    chemins.insert(type, l);
+                }
+            }
+        } catch (...) {
+            // Sans catalogue, la bibliothèque garde ses familles à elle.
+        }
+    }
+    emit catalogueSimulinkPret(chemins);
 }
 
 void Moteur::demanderIndexAide() {

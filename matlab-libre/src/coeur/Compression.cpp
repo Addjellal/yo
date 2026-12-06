@@ -7,6 +7,7 @@
 #include "matlibre/Compression.h"
 
 #include <cstdint>
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -270,6 +271,154 @@ std::string emballerZlib(const std::string& donnees) {
     sortie.push_back((char)((somme >> 8) & 0xFF));
     sortie.push_back((char)(somme & 0xFF));
     return sortie;
+}
+
+namespace {
+
+// Les bits d'un flux DEFLATE se rangent du poids faible au poids fort de
+// chaque octet ; un code de Huffman, lui, s'écrit son bit de poids fort
+// d'abord, d'où l'inversion.
+class EcrivainBits {
+public:
+    explicit EcrivainBits(std::string& sortie) : sortie_(sortie) {}
+    void ecrire(std::uint32_t valeur, int bits) {
+        tampon_ |= (std::uint64_t)valeur << nombre_;
+        nombre_ += bits;
+        while (nombre_ >= 8) {
+            sortie_.push_back((char)(tampon_ & 0xFF));
+            tampon_ >>= 8;
+            nombre_ -= 8;
+        }
+    }
+    void ecrireCode(std::uint32_t code, int bits) {
+        std::uint32_t inverse = 0;
+        for (int k = 0; k < bits; ++k) inverse |= ((code >> k) & 1u) << (bits - 1 - k);
+        ecrire(inverse, bits);
+    }
+    void terminer() {
+        if (nombre_ > 0) sortie_.push_back((char)(tampon_ & 0xFF));
+        tampon_ = 0;
+        nombre_ = 0;
+    }
+
+private:
+    std::string& sortie_;
+    std::uint64_t tampon_ = 0;
+    int nombre_ = 0;
+};
+
+// Un symbole littéral ou de longueur (0 à 287) en code de Huffman fixe.
+void ecrireSymbole(EcrivainBits& b, int s) {
+    if (s < 144) b.ecrireCode(0x30u + (std::uint32_t)s, 8);
+    else if (s < 256) b.ecrireCode(0x190u + (std::uint32_t)(s - 144), 9);
+    else if (s < 280) b.ecrireCode((std::uint32_t)(s - 256), 7);
+    else b.ecrireCode(0xC0u + (std::uint32_t)(s - 280), 8);
+}
+
+const int kBaseLongueur[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
+                               31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+const int kBitsLongueur[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+                               2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+const int kBaseDistance[30] = {1,    2,    3,    4,    5,    7,     9,     13,    17,  25,
+                               33,   49,   65,   97,   129,  193,   257,   385,   513, 769,
+                               1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+const int kBitsDistance[30] = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
+                               6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
+
+void ecrireRepetition(EcrivainBits& b, int longueur, int distance) {
+    int c = 28;
+    while (kBaseLongueur[c] > longueur) --c;
+    ecrireSymbole(b, 257 + c);
+    if (kBitsLongueur[c] > 0)
+        b.ecrire((std::uint32_t)(longueur - kBaseLongueur[c]), kBitsLongueur[c]);
+    int d = 29;
+    while (kBaseDistance[d] > distance) --d;
+    b.ecrireCode((std::uint32_t)d, 5);
+    if (kBitsDistance[d] > 0)
+        b.ecrire((std::uint32_t)(distance - kBaseDistance[d]), kBitsDistance[d]);
+}
+
+}  // namespace
+
+std::string comprimerZlib(const std::string& donnees) {
+    std::string sortie;
+    sortie.reserve(donnees.size() / 2 + 64);
+    sortie.push_back((char)0x78);   // CM = 8, fenêtre de 32 Ko
+    sortie.push_back((char)0x9C);   // niveau par défaut, contrôle valide
+    EcrivainBits bits(sortie);
+    bits.ecrire(1, 1);              // BFINAL : un seul bloc
+    bits.ecrire(1, 2);              // BTYPE = 01, Huffman fixe
+    const auto* d = (const unsigned char*)donnees.data();
+    const std::size_t n = donnees.size();
+    constexpr int kFenetre = 32768;
+    constexpr int kTailleHachage = 1 << 15;
+    constexpr int kChaineMax = 48;
+    std::vector<int> tete(kTailleHachage, -1);
+    std::vector<int> precedent(kFenetre, -1);
+    auto hacher = [&](std::size_t p) {
+        return (int)(((std::uint32_t)d[p] << 10 ^ (std::uint32_t)d[p + 1] << 5 ^ d[p + 2]) &
+                     (kTailleHachage - 1));
+    };
+    auto inserer = [&](std::size_t p) {
+        if (p + 2 >= n) return;
+        const int h = hacher(p);
+        precedent[p & (kFenetre - 1)] = tete[h];
+        tete[h] = (int)p;
+    };
+    std::size_t p = 0;
+    while (p < n) {
+        int meilleure = 0, distance = 0;
+        if (p + 2 < n) {
+            int candidat = tete[hacher(p)];
+            const std::size_t maxi = std::min<std::size_t>(258, n - p);
+            for (int essai = 0; candidat >= 0 && essai < kChaineMax; ++essai) {
+                const std::size_t ecart = p - (std::size_t)candidat;
+                if (ecart > (std::size_t)kFenetre - 1) break;
+                std::size_t l = 0;
+                while (l < maxi && d[(std::size_t)candidat + l] == d[p + l]) ++l;
+                if ((int)l > meilleure) {
+                    meilleure = (int)l;
+                    distance = (int)ecart;
+                    if (l == maxi) break;
+                }
+                const int suivant = precedent[(std::size_t)candidat & (kFenetre - 1)];
+                if (suivant >= candidat) break;
+                candidat = suivant;
+            }
+        }
+        if (meilleure >= 3) {
+            ecrireRepetition(bits, meilleure, distance);
+            for (int k = 0; k < meilleure; ++k) inserer(p + (std::size_t)k);
+            p += (std::size_t)meilleure;
+        } else {
+            ecrireSymbole(bits, d[p]);
+            inserer(p);
+            ++p;
+        }
+    }
+    ecrireSymbole(bits, 256);       // fin du bloc
+    bits.terminer();
+    const std::uint32_t somme = adler32(d, n);
+    sortie.push_back((char)((somme >> 24) & 0xFF));
+    sortie.push_back((char)((somme >> 16) & 0xFF));
+    sortie.push_back((char)((somme >> 8) & 0xFF));
+    sortie.push_back((char)(somme & 0xFF));
+    return sortie;
+}
+
+std::uint32_t crc32(const unsigned char* donnees, std::size_t taille, std::uint32_t depart) {
+    static const std::vector<std::uint32_t> table = [] {
+        std::vector<std::uint32_t> t(256);
+        for (std::uint32_t k = 0; k < 256; ++k) {
+            std::uint32_t c = k;
+            for (int j = 0; j < 8; ++j) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[k] = c;
+        }
+        return t;
+    }();
+    std::uint32_t c = depart ^ 0xFFFFFFFFu;
+    for (std::size_t k = 0; k < taille; ++k) c = table[(c ^ donnees[k]) & 0xFF] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
 }
 
 }  // namespace matlibre

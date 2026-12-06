@@ -83,6 +83,7 @@ void ToileSimulink::definirSchema(const SchemaSimulink& schema) {
         t.physG = qMax(0, b.physG);
         t.physD = qMax(0, b.physD);
         t.cadre = QRectF(QPointF(b.gauche, b.haut), QPointF(b.droite, b.bas));
+        t.orientation = b.orientation;
         blocs_.push_back(t);
     }
     connexions_.clear();
@@ -314,13 +315,54 @@ static bool dessinerAllure(QPainter& peintre, const QString& type, const QRectF&
     return false;
 }
 
+// Un point du bloc donné dans son repère propre — U dans le sens du
+// signal, V en travers, tous deux de 0 à 1 — placé dans le cadre R selon
+// l'orientation : c'est ce qui tourne le triangle d'un gain ou la pointe
+// d'un port avec le bloc.
+static QPointF dansLeBloc(const QRectF& r, int orientation, double u, double v) {
+    switch (orientation) {
+        case 1: return {r.right() - v * r.width(), r.top() + u * r.height()};
+        case 2: return {r.right() - u * r.width(), r.top() + v * r.height()};
+        case 3: return {r.left() + v * r.width(), r.bottom() - u * r.height()};
+        default: return {r.left() + u * r.width(), r.top() + v * r.height()};
+    }
+}
+
+static QPainterPath formeDuBloc(const QRectF& r, int orientation,
+                                std::initializer_list<QPointF> points) {
+    QPainterPath forme;
+    bool premier = true;
+    for (const QPointF& p : points) {
+        const QPointF q = dansLeBloc(r, orientation, p.x(), p.y());
+        if (premier) forme.moveTo(q);
+        else forme.lineTo(q);
+        premier = false;
+    }
+    forme.closeSubpath();
+    return forme;
+}
+
 void ToileSimulink::dessinerBloc(QPainter& peintre, const BlocToile& bloc,
                                  bool choisi) const {
     const QRectF r = cadreEcran(bloc.cadre);
     peintre.setBrush(Qt::white);
     peintre.setPen(QPen(choisi ? kChoix : kTrait, choisi ? 2.0 : 1.2));
 
-    if (bloc.type == QLatin1String("gain")) {
+    if (bloc.type == QLatin1String("gain") && bloc.orientation != 0) {
+        peintre.drawPath(formeDuBloc(r, bloc.orientation, {{0, 0}, {1, 0.5}, {0, 1}}));
+        peintre.setPen(kTrait);
+        peintre.drawText(r, Qt::AlignCenter, bloc.etiquette);
+    } else if ((bloc.type == QLatin1String("inport") || bloc.type == QLatin1String("outport")) &&
+               bloc.orientation != 0) {
+        const double p = 0.22;
+        peintre.drawPath(bloc.type == QLatin1String("inport")
+                             ? formeDuBloc(r, bloc.orientation,
+                                           {{0, 0}, {1 - p, 0}, {1, 0.5}, {1 - p, 1}, {0, 1}})
+                             : formeDuBloc(r, bloc.orientation,
+                                           {{p, 0}, {1, 0}, {1, 1}, {p, 1}, {0, 0.5}}));
+        peintre.setPen(kTrait);
+        peintre.drawText(r, Qt::AlignCenter, bloc.etiquette);
+    } else if (bloc.type == QLatin1String("gain")) {
         QPainterPath triangle;
         triangle.moveTo(r.left(), r.top());
         triangle.lineTo(r.right(), r.center().y());
@@ -387,8 +429,14 @@ void ToileSimulink::dessinerBloc(QPainter& peintre, const BlocToile& bloc,
     // Le nom va dessous, hors du cadre : c'est là que Simulink le met, et
     // cela laisse l'intérieur à ce que le bloc calcule.
     peintre.setPen(kTrait);
-    peintre.drawText(QRectF(r.left() - 40, r.bottom() + 2, r.width() + 80, 16),
-                     Qt::AlignHCenter | Qt::AlignTop, bloc.nom);
+    // Un bloc qui fait descendre ou monter le signal a ses fils dessus et
+    // dessous : son nom passe à côté.
+    if (bloc.orientation == 1 || bloc.orientation == 3)
+        peintre.drawText(QRectF(r.right() + 4, r.center().y() - 8, 160, 16),
+                         Qt::AlignLeft | Qt::AlignVCenter, bloc.nom);
+    else
+        peintre.drawText(QRectF(r.left() - 40, r.bottom() + 2, r.width() + 80, 16),
+                         Qt::AlignHCenter | Qt::AlignTop, bloc.nom);
 }
 
 // Les sorties se répartissent sur le bord droit comme les entrées sur le
@@ -396,18 +444,73 @@ void ToileSimulink::dessinerBloc(QPainter& peintre, const BlocToile& bloc,
 // fil part de celui qu'on a pris.
 // Le point de rang RANG parmi TOTAL sur un bord : au milieu s'il est seul,
 // réparti entre les deux tiers du bord sinon.
-static QPointF pointDuBord(const QRectF& r, bool gauche, int rang, int total) {
-    const double x = gauche ? r.left() : r.right();
-    if (total <= 1) return QPointF(x, r.center().y());
-    const double part = double(qBound(1, rang, total) - 1) / (total - 1);
-    return QPointF(x, r.top() + r.height() * (0.22 + 0.56 * part));
+//
+// Un bloc tourné porte ses entrées sur un autre bord : en haut quand le
+// signal descend, et le premier port est alors à droite, là où l'aurait
+// mené un quart de tour ; en bas quand il monte, le premier à gauche.
+enum class Bord { Gauche, Droite, Haut, Bas };
+
+static Bord bordDesEntrees(int orientation) {
+    switch (orientation) {
+        case 1: return Bord::Haut;
+        case 2: return Bord::Droite;
+        case 3: return Bord::Bas;
+        default: return Bord::Gauche;
+    }
+}
+
+static Bord bordDesSorties(int orientation) {
+    switch (orientation) {
+        case 1: return Bord::Bas;
+        case 2: return Bord::Gauche;
+        case 3: return Bord::Haut;
+        default: return Bord::Droite;
+    }
+}
+
+// Le sens dans lequel le signal traverse un bloc d'orientation donnée.
+static QPointF sensDu(int orientation) {
+    switch (orientation) {
+        case 1: return {0, 1};
+        case 2: return {-1, 0};
+        case 3: return {0, -1};
+        default: return {1, 0};
+    }
+}
+
+static QPointF pointDuBord(const QRectF& r, Bord bord, int rang, int total) {
+    const double part =
+        total <= 1 ? 0.5 : 0.22 + 0.56 * double(qBound(1, rang, total) - 1) / (total - 1);
+    switch (bord) {
+        case Bord::Gauche:
+            return {r.left(), total <= 1 ? r.center().y() : r.top() + r.height() * part};
+        case Bord::Droite:
+            return {r.right(), total <= 1 ? r.center().y() : r.top() + r.height() * part};
+        case Bord::Haut:
+            return {total <= 1 ? r.center().x() : r.right() - r.width() * part, r.top()};
+        case Bord::Bas:
+            return {total <= 1 ? r.center().x() : r.left() + r.width() * part, r.bottom()};
+    }
+    return r.center();
 }
 
 QPointF ToileSimulink::pointSortie(int bloc, int sortie) const {
     const BlocToile& b = blocs_[bloc];
     // Les ports physiques de droite viennent après les sorties.
-    return pointDuBord(b.cadre, false, qBound(1, sortie, qMax(1, b.sorties)),
-                       b.sorties + b.physD);
+    return pointDuBord(b.cadre, bordDesSorties(b.orientation),
+                       qBound(1, sortie, qMax(1, b.sorties)), b.sorties + b.physD);
+}
+
+bool ToileSimulink::presDesSorties(int bloc, const QPointF& ecran) const {
+    const QRectF r = cadreEcran(blocs_[bloc].cadre);
+    const double zone = qMax(6.0, kZonePort * echelle_);
+    switch (bordDesSorties(blocs_[bloc].orientation)) {
+        case Bord::Gauche: return ecran.x() <= r.left() + zone;
+        case Bord::Haut: return ecran.y() <= r.top() + zone;
+        case Bord::Bas: return ecran.y() >= r.bottom() - zone;
+        case Bord::Droite: break;
+    }
+    return ecran.x() >= r.right() - zone;
 }
 
 // Un port physique : LConn i à gauche, après les entrées ; RConn i à
@@ -415,9 +518,10 @@ QPointF ToileSimulink::pointSortie(int bloc, int sortie) const {
 QPointF ToileSimulink::pointPhysique(int bloc, int code) const {
     const BlocToile& b = blocs_[bloc];
     if (code > 0)
-        return pointDuBord(b.cadre, true, qMax(0, entreesDe(bloc)) + code,
-                           qMax(0, entreesDe(bloc)) + b.physG);
-    return pointDuBord(b.cadre, false, b.sorties + (-code), b.sorties + b.physD);
+        return pointDuBord(b.cadre, bordDesEntrees(b.orientation),
+                           qMax(0, entreesDe(bloc)) + code, qMax(0, entreesDe(bloc)) + b.physG);
+    return pointDuBord(b.cadre, bordDesSorties(b.orientation), b.sorties + (-code),
+                       b.sorties + b.physD);
 }
 
 QPointF ToileSimulink::pointPhysiqueEcran(const QString& nom, int code) const {
@@ -502,32 +606,75 @@ QPointF ToileSimulink::pointEntree(int bloc, int port) const {
     // sans cela, deux liaisons arriveraient au même point et l'on ne
     // saurait plus laquelle est laquelle. Les ports physiques de gauche
     // viennent après elles.
-    return pointDuBord(b.cadre, true, qBound(1, port, qMax(1, entrees)),
-                       qMax(0, entrees) + b.physG);
+    return pointDuBord(b.cadre, bordDesEntrees(b.orientation),
+                       qBound(1, port, qMax(1, entrees)), qMax(0, entrees) + b.physG);
+}
+
+// Le tracé d'un fil, à angles droits. Entre deux blocs orientés vers la
+// droite, comme Simulink le fait : par le milieu, ou, pour une
+// contre-réaction, par le couloir sous le schéma. Dès qu'un bloc est
+// tourné ou retourné, le fil sort de son port dans le sens du signal,
+// tourne une ou deux fois, et entre dans le port d'arrivée dans le sien.
+QVector<QPointF> ToileSimulink::traceLien(const LienToile& lien, double basRetour) const {
+    if (lien.source < 1 || lien.source > blocs_.size()) return {};
+    if (lien.cible < 1 || lien.cible > blocs_.size()) return {};
+    const QPointF depart = pointSortie(lien.source - 1, lien.sortie);
+    const QPointF arrivee = pointEntree(lien.cible - 1, lien.port);
+    const double marge = 0.45;
+    const int oSource = blocs_[lien.source - 1].orientation;
+    const int oCible = blocs_[lien.cible - 1].orientation;
+    if (oSource == 0 && oCible == 0) {
+        const bool devant = arrivee.x() - marge >= depart.x() + marge;
+        if (lien.retour || !devant)
+            return {depart,
+                    {depart.x() + marge, depart.y()},
+                    {depart.x() + marge, basRetour},
+                    {arrivee.x() - marge, basRetour},
+                    {arrivee.x() - marge, arrivee.y()},
+                    arrivee};
+        if (std::fabs(depart.y() - arrivee.y()) < 1e-9) return {depart, arrivee};
+        const double milieu = (depart.x() + arrivee.x()) / 2;
+        return {depart, {milieu, depart.y()}, {milieu, arrivee.y()}, arrivee};
+    }
+    const QPointF sortie = sensDu(oSource);
+    const QPointF entree = sensDu(oCible);
+    const QPointF a = depart + sortie * marge;
+    const QPointF b = arrivee - entree * marge;
+    // Deux points confondus feraient un segment nul, sans direction.
+    auto nettoyer = [](const QVector<QPointF>& points) {
+        QVector<QPointF> nets;
+        for (const QPointF& p : points)
+            if (nets.isEmpty() ||
+                std::hypot(p.x() - nets.last().x(), p.y() - nets.last().y()) > 1e-9)
+                nets << p;
+        return nets;
+    };
+    // Les demi-tours d'un tracé : un fil qui repasse sur lui-même se lit mal.
+    auto demiTours = [](const QVector<QPointF>& points) {
+        int n = 0;
+        for (int k = 2; k < points.size(); ++k) {
+            const QPointF u = points[k - 1] - points[k - 2];
+            const QPointF v = points[k] - points[k - 1];
+            if (u.x() * v.x() + u.y() * v.y() < -1e-12) ++n;
+        }
+        return n;
+    };
+    // Un coude par l'un ou l'autre coin du rectangle qu'ouvrent A et B :
+    // celui qui ne fait pas revenir le fil sur ses pas, et, à égalité,
+    // celui qui prolonge la sortie du bloc.
+    const bool sortHorizontal = std::fabs(sortie.x()) > 0.5;
+    const QPointF coinDroit = sortHorizontal ? QPointF(b.x(), a.y()) : QPointF(a.x(), b.y());
+    const QPointF coinAutre = sortHorizontal ? QPointF(a.x(), b.y()) : QPointF(b.x(), a.y());
+    const QVector<QPointF> premier = nettoyer({depart, a, coinDroit, b, arrivee});
+    const QVector<QPointF> second = nettoyer({depart, a, coinAutre, b, arrivee});
+    return demiTours(second) < demiTours(premier) ? second : premier;
 }
 
 void ToileSimulink::dessinerFil(QPainter& peintre, const LienToile& lien,
                                 double basRetour) const {
-    if (lien.source < 1 || lien.source > blocs_.size()) return;
-    if (lien.cible < 1 || lien.cible > blocs_.size()) return;
-    const QPointF depart = pointSortie(lien.source - 1, lien.sortie);
-    const QPointF arrivee = pointEntree(lien.cible - 1, lien.port);
-    const double marge = 0.45;
-    QVector<QPointF> points;
-    const bool devant = arrivee.x() - marge >= depart.x() + marge;
-    if (lien.retour || !devant) {
-        points = {depart,
-                  {depart.x() + marge, depart.y()},
-                  {depart.x() + marge, basRetour},
-                  {arrivee.x() - marge, basRetour},
-                  {arrivee.x() - marge, arrivee.y()},
-                  arrivee};
-    } else if (std::fabs(depart.y() - arrivee.y()) < 1e-9) {
-        points = {depart, arrivee};
-    } else {
-        const double milieu = (depart.x() + arrivee.x()) / 2;
-        points = {depart, {milieu, depart.y()}, {milieu, arrivee.y()}, arrivee};
-    }
+    const QVector<QPointF> points = traceLien(lien, basRetour);
+    if (points.size() < 2) return;
+    const QPointF arrivee = points.last();
     QPainterPath chemin;
     chemin.moveTo(versEcran(points[0]));
     for (int k = 1; k < points.size(); ++k) chemin.lineTo(versEcran(points[k]));
@@ -535,13 +682,19 @@ void ToileSimulink::dessinerFil(QPainter& peintre, const LienToile& lien,
 
     // La pointe, qui dit le sens : sans elle un schéma ne dit pas où va
     // l'information, et c'est précisément ce qu'il sert à dire.
+    // Elle suit le dernier segment : un bloc tourné reçoit son signal
+    // d'en haut ou d'en bas.
     const QPointF bout = versEcran(arrivee);
+    const QPointF avant = versEcran(points[points.size() - 2]);
+    const double norme = std::hypot(bout.x() - avant.x(), bout.y() - avant.y());
+    const QPointF u = norme > 1e-9 ? (bout - avant) / norme : QPointF(1, 0);
+    const QPointF n(-u.y(), u.x());
     const double longueur = qMax(5.0, 0.22 * echelle_);
     const double demi = longueur / 2;
     QPainterPath pointe;
     pointe.moveTo(bout);
-    pointe.lineTo(bout.x() - longueur, bout.y() - demi);
-    pointe.lineTo(bout.x() - longueur, bout.y() + demi);
+    pointe.lineTo(bout - u * longueur + n * demi);
+    pointe.lineTo(bout - u * longueur - n * demi);
     pointe.closeSubpath();
     const QBrush ancien = peintre.brush();
     peintre.setBrush(peintre.pen().color());
@@ -620,7 +773,42 @@ QMenu* ToileSimulink::menuDuLien(int lien, QWidget* parent) {
     return menu;
 }
 
+QMenu* ToileSimulink::menuDuBloc(int bloc, QWidget* parent) {
+    auto* menu = new QMenu(parent);
+    const QString nom = blocs_[bloc].nom;
+    QAction* parametres = menu->addAction(QStringLiteral("Paramètres du bloc…"));
+    connect(parametres, &QAction::triggered, this, [this, nom] { emit parametresDemandes(nom); });
+    if (blocs_[bloc].type == QLatin1String("scope")) {
+        QAction* courbes = menu->addAction(QStringLiteral("Ouvrir le Scope"));
+        connect(courbes, &QAction::triggered, this, [this, nom] { emit blocOuvert(nom); });
+    }
+    menu->addSeparator();
+    QAction* tourner = menu->addAction(QStringLiteral("Tourner\tCtrl+R"));
+    connect(tourner, &QAction::triggered, this, [this] { emit rotationDemandee(blocsChoisis()); });
+    QAction* retourner = menu->addAction(QStringLiteral("Retourner\tCtrl+I"));
+    connect(retourner, &QAction::triggered, this,
+            [this] { emit retournementDemande(blocsChoisis()); });
+    QAction* copier = menu->addAction(QStringLiteral("Copier\tCtrl+C"));
+    connect(copier, &QAction::triggered, this, [this] { emit copieDemandee(blocsChoisis()); });
+    QAction* couper = menu->addAction(QStringLiteral("Couper\tCtrl+X"));
+    connect(couper, &QAction::triggered, this, [this] { emit coupeDemandee(blocsChoisis()); });
+    return menu;
+}
+
 void ToileSimulink::contextMenuEvent(QContextMenuEvent* evenement) {
+    const int sous = blocSous(evenement->pos());
+    if (sous >= 0) {
+        // Le bloc visé rejoint le choix, comme au clic : les actions du
+        // menu portent sur tout ce qui est choisi.
+        if (!choisis_.contains(sous)) choisis_ = {sous};
+        lienChoisi_ = -1;
+        annoncerChoix();
+        update();
+        QMenu* menu = menuDuBloc(sous, this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->popup(evenement->globalPos());
+        return;
+    }
     const int lien = lienSous(evenement->pos());
     if (lien < 0) {
         QWidget::contextMenuEvent(evenement);
@@ -728,25 +916,7 @@ int ToileSimulink::lienSous(const QPointF& ecran) const {
     const QPointF schema = versSchema(ecran);
     const double tolerance = 6.0 / echelle_;
     for (int k = 0; k < liens_.size(); ++k) {
-        const LienToile& l = liens_[k];
-        if (l.source < 1 || l.source > blocs_.size()) continue;
-        if (l.cible < 1 || l.cible > blocs_.size()) continue;
-        const QPointF depart = pointSortie(l.source - 1, l.sortie);
-        const QPointF arrivee = pointEntree(l.cible - 1, l.port);
-        const double marge = 0.45;
-        QVector<QPointF> points;
-        const bool devant = arrivee.x() - marge >= depart.x() + marge;
-        if (l.retour || !devant) {
-            points = {depart,
-                      {depart.x() + marge, depart.y()},
-                      {depart.x() + marge, basRetour},
-                      {arrivee.x() - marge, basRetour},
-                      {arrivee.x() - marge, arrivee.y()},
-                      arrivee};
-        } else {
-            const double milieu = (depart.x() + arrivee.x()) / 2;
-            points = {depart, {milieu, depart.y()}, {milieu, arrivee.y()}, arrivee};
-        }
+        const QVector<QPointF> points = traceLien(liens_[k], basRetour);
         for (int i = 1; i < points.size(); ++i) {
             const QPointF a = points[i - 1], b = points[i];
             // Les segments sont horizontaux ou verticaux : la distance se
@@ -765,23 +935,38 @@ int ToileSimulink::lienSous(const QPointF& ecran) const {
     return -1;
 }
 
+// Le port le plus proche du point visé, sur le bord qui le porte : un
+// bloc tourné a ses ports en haut ou en bas, et c'est alors l'abscisse qui
+// départage.
+static int portLePlusProche(const QRectF& r, Bord bord, int nombre, int total,
+                            const QPointF& schema) {
+    if (nombre <= 1) return 1;
+    int meilleur = 1;
+    double plusPres = 1e300;
+    for (int k = 1; k <= nombre; ++k) {
+        const QPointF p = pointDuBord(r, bord, k, total);
+        const double d = (bord == Bord::Gauche || bord == Bord::Droite)
+                             ? std::fabs(p.y() - schema.y())
+                             : std::fabs(p.x() - schema.x());
+        if (d < plusPres) {
+            plusPres = d;
+            meilleur = k;
+        }
+    }
+    return meilleur;
+}
+
 int ToileSimulink::sortieVisee(int bloc, const QPointF& ecran) const {
     const BlocToile& b = blocs_[bloc];
-    if (b.sorties <= 1) return 1;
-    const QRectF r = cadreEcran(b.cadre);
-    if (r.height() <= 0) return 1;
-    const double part = qBound(0.0, (ecran.y() - r.top()) / r.height(), 1.0);
-    return qBound(1, int(part * b.sorties) + 1, b.sorties);
+    return portLePlusProche(b.cadre, bordDesSorties(b.orientation), b.sorties,
+                            b.sorties + b.physD, versSchema(ecran));
 }
 
 int ToileSimulink::portVise(int bloc, const QPointF& ecran) const {
     const BlocToile& b = blocs_[bloc];
     const int entrees = entreesDe(bloc);
-    if (entrees <= 1) return 1;
-    const QRectF r = cadreEcran(b.cadre);
-    if (r.height() <= 0) return 1;
-    const double part = qBound(0.0, (ecran.y() - r.top()) / r.height(), 1.0);
-    return qBound(1, int(part * entrees) + 1, entrees);
+    return portLePlusProche(b.cadre, bordDesEntrees(b.orientation), entrees,
+                            qMax(0, entrees) + b.physG, versSchema(ecran));
 }
 
 void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
@@ -819,11 +1004,9 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
             choisis_ = {sous};
         }
         lienChoisi_ = -1;
-        const QRectF r = cadreEcran(blocs_[sous].cadre);
-        // Près du bord droit, on tire un fil ; ailleurs, on déplace le
-        // bloc. C'est le geste de Simulink, et il évite un mode à choisir.
-        if (!ajoute && blocs_[sous].sorties > 0 &&
-            ecran.x() >= r.right() - qMax(6.0, kZonePort * echelle_)) {
+        // Près du bord des sorties, on tire un fil ; ailleurs, on déplace
+        // le bloc. C'est le geste de Simulink, et il évite un mode à choisir.
+        if (!ajoute && blocs_[sous].sorties > 0 && presDesSorties(sous, ecran)) {
             filDepuis_ = sous;
             filSortie_ = sortieVisee(sous, ecran);
             filVers_ = ecran;
@@ -888,10 +1071,8 @@ void ToileSimulink::mouseMoveEvent(QMouseEvent* evenement) {
     // droit d'un bloc découvrable sans avoir à le lire quelque part.
     const int sous = blocSous(ecran);
     if (sous >= 0) {
-        const QRectF r = cadreEcran(blocs_[sous].cadre);
-        setCursor(ecran.x() >= r.right() - qMax(6.0, kZonePort * echelle_)
-                      ? Qt::CrossCursor
-                      : Qt::SizeAllCursor);
+        setCursor(blocs_[sous].sorties > 0 && presDesSorties(sous, ecran) ? Qt::CrossCursor
+                                                                         : Qt::SizeAllCursor);
     } else {
         setCursor(Qt::ArrowCursor);
     }
@@ -974,6 +1155,13 @@ void ToileSimulink::mouseDoubleClickEvent(QMouseEvent* evenement) {
         emit blocOuvert(blocs_[sous].nom);
         return;
     }
+    if (lienSous(evenement->position()) < 0 && connexionSous(evenement->position()) < 0) {
+        elastique_ = false;
+        update();
+        emit insertionRapideDemandee(versSchema(evenement->position()),
+                                     evenement->globalPosition().toPoint());
+        return;
+    }
     QWidget::mouseDoubleClickEvent(evenement);
 }
 
@@ -984,6 +1172,26 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
     }
     if (evenement->matches(QKeySequence::Redo)) {
         emit retablissementDemande();
+        return;
+    }
+    // Ctrl+R tourne, Ctrl+I retourne : les raccourcis de Simulink.
+    if (evenement->modifiers() == Qt::ControlModifier &&
+        (evenement->key() == Qt::Key_R || evenement->key() == Qt::Key_I)) {
+        if (!choisis_.isEmpty()) {
+            if (evenement->key() == Qt::Key_R) emit rotationDemandee(blocsChoisis());
+            else emit retournementDemande(blocsChoisis());
+        }
+        return;
+    }
+    if (evenement->matches(QKeySequence::Copy) || evenement->matches(QKeySequence::Cut)) {
+        if (!choisis_.isEmpty()) {
+            if (evenement->matches(QKeySequence::Copy)) emit copieDemandee(blocsChoisis());
+            else emit coupeDemandee(blocsChoisis());
+        }
+        return;
+    }
+    if (evenement->matches(QKeySequence::Paste)) {
+        emit collageDemande();
         return;
     }
     if (evenement->matches(QKeySequence::SelectAll)) {

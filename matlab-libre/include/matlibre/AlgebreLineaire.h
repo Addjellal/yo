@@ -43,6 +43,14 @@ Valeur noyau(const Valeur& a);
 Valeur imageOrthonormale(const Valeur& a);
 Valeur formeEchelonnee(const Valeur& a);
 bool estSymetrique(const Valeur& a);
+// Forme de Hessenberg : A = P*H*P', P unitaire, H nulle sous sa
+// sous-diagonale (réflexions de Householder).
+void formeHessenberg(const Valeur& a, Valeur& p, Valeur& h);
+// Forme de Schur : A = U*T*U', U unitaire. COMPLEXE demande la forme
+// triangulaire complexe ; sinon, une matrice réelle prend la forme réelle,
+// quasi triangulaire, une paire de valeurs propres conjuguées formant un
+// bloc 2x2 aux diagonales égales. Faux si l'itération n'a pas convergé.
+bool formeSchur(const Valeur& a, bool complexe, Valeur& u, Valeur& t);
 bool estHermitienne(const Valeur& a);
 
 }  // namespace matlibre

@@ -8980,6 +8980,31 @@ SWARMCHART Nuage de points dispersés par catégorie.
   Voir aussi SCATTER, BOXCHART, HISTOGRAM, PLOT.
 ```
 
+## `sylvester`
+
+```
+SYLVESTER Résout l'équation de Sylvester A*X + X*B = C.
+  X = SYLVESTER(A,B,C) rend la solution X, de la taille de C, de
+  A*X + X*B = C, où A est m×m, B n×n et C m×n. La solution est unique
+  quand A et -B n'ont aucune valeur propre commune ; sinon le système
+  est singulier, et la résolution le dit par un avertissement.
+
+  La méthode est celle de Bartels et Stewart : A et B sont ramenées à
+  leurs formes de Schur complexes, A = U*T*U' et B = V*S*V', triangulaires ;
+  T*Y + Y*S = U'*C*V se résout alors colonne par colonne, par des
+  systèmes triangulaires, et X = U*Y*V'. Des données réelles donnent une
+  solution réelle.
+
+  Exemple :
+     A = [1 2; 3 4];
+     B = [5 0; 0 6];
+     C = [1 0; 0 1];
+     X = sylvester(A, B, C);
+     norm(A*X + X*B - C) < 1e-12   % true
+
+  Voir aussi SCHUR, LYAP, MLDIVIDE.
+```
+
 ## `symamd`
 
 ```

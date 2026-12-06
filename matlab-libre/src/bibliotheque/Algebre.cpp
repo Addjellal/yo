@@ -1,5 +1,6 @@
 // Algebre.cpp — algèbre linéaire exposée au langage.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 #include "matlibre/AlgebreLineaire.h"
@@ -321,6 +322,37 @@ void valeursPropresGeneralisees(const Valeur& a, const Valeur& b, Valeur& valeur
     if (vecteurs) *vecteurs = Valeur::matrice(n, n, NAN);
 }
 
+// [P,H] = hess(A), H = hess(A) : A = P*H*P', comme dans MATLAB.
+FONCTION(fnHess) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "hess");
+    exigerNumerique(args[0], "hess");
+    Valeur p, h;
+    formeHessenberg(args[0], p, h);
+    if (nargout <= 1) return {h};
+    return {p, h};
+}
+
+// T = schur(A), [U,T] = schur(A), schur(A,'real'), schur(A,'complex').
+FONCTION(fnSchur) {
+    INUTILISE
+    exigerArguments(args, 1, 2, "schur");
+    exigerNumerique(args[0], "schur");
+    bool complexe = false;
+    if (args.size() > 1) {
+        std::string forme = args[1].versTexte();
+        for (auto& c : forme) c = (char)std::tolower((unsigned char)c);
+        if (forme == "complex") complexe = true;
+        else if (forme != "real")
+            erreur("MATLAB:schur:InvalidFlag", "The second input must be 'real' or 'complex'.");
+    }
+    Valeur u, t;
+    if (!formeSchur(args[0], complexe, u, t))
+        erreur("MATLAB:schur:NoConvergence", "The QR algorithm failed to converge.");
+    if (nargout <= 1) return {t};
+    return {u, t};
+}
+
 FONCTION(fnEig) {
     INUTILISE
     exigerArguments(args, 1, 2, "eig");
@@ -474,6 +506,8 @@ void enregistrerAlgebre(Interpreteur& it) {
     it.enregistrer("qr", fnQr, "algebre", "qr  Factorisation QR de Householder.");
     it.enregistrer("chol", fnChol, "algebre", "chol  Factorisation de Cholesky.");
     it.enregistrer("eig", fnEig, "algebre", "eig  Valeurs et vecteurs propres.");
+    it.enregistrer("hess", fnHess, "algebre", "hess  Forme de Hessenberg.");
+    it.enregistrer("schur", fnSchur, "algebre", "schur  Forme de Schur.");
     it.enregistrer("ishermitian", fnIshermitian, "algebre",
                    "ishermitian  Vrai si la matrice est hermitienne : A == A'.");
     it.enregistrer("svd", fnSvd, "algebre", "svd  Decomposition en valeurs singulieres.");

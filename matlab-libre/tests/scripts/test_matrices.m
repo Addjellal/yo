@@ -672,4 +672,73 @@ assert(max(abs(pc - [1.5, 1/6 + 2i/3])) < 1e-14);
 [Vg, Dg] = eig(H, [2 0; 0 1]);                 % generalise, B hermitienne definie positive
 assert(norm(H * Vg - [2 0; 0 1] * Vg * Dg) < 1e-13);
 
+%% ------------------------------------------- schur, hess et sylvester
+% Ils manquaient (ecarts-clone.md, E9). La forme de Schur n'est pas unique :
+% on verifie ce qui la definit — U unitaire, A = U*T*U', T triangulaire
+% (ou quasi triangulaire, blocs 2x2 aux diagonales egales pour une paire
+% conjuguee), et les valeurs propres de A sur sa diagonale.
+rng(11);
+essais = {magic(5), [1 2 3; -4 5 6; 7 -8 9], randn(40), hilb(8), ...
+          circshift(eye(6), 1), compan([1 0 0 0 1]), zeros(3), 7};
+for k = 1:numel(essais)
+    A = essais{k};
+    n = size(A, 1);
+    [U, T] = schur(A);
+    assert(isreal(U) && isreal(T), 'schur reel, cas %d', k);
+    assert(norm(U' * U - eye(n)) < 1e-12, 'U orthogonale, cas %d', k);
+    assert(norm(U * T * U' - A) <= 1e-12 * max(1, norm(A)), 'A = U*T*U'', cas %d', k);
+    assert(norm(tril(T, -2)) == 0, 'quasi triangulaire, cas %d', k);
+    for j = 1:n - 1
+        if T(j + 1, j) ~= 0
+            assert(abs(T(j, j) - T(j + 1, j + 1)) < 1e-12 * max(1, norm(A)) && ...
+                   T(j, j + 1) * T(j + 1, j) < 0, 'bloc 2x2 standard, cas %d', k);
+            assert(j == 1 || T(j, j - 1) == 0, 'blocs disjoints, cas %d', k);
+        end
+    end
+    [Uc, Tc] = schur(A, 'complex');
+    assert(norm(Uc' * Uc - eye(n)) < 1e-12 && norm(tril(Tc, -1)) == 0, ...
+           'forme complexe triangulaire, cas %d', k);
+    assert(norm(Uc * Tc * Uc' - A) <= 1e-12 * max(1, norm(A)), 'A = U*T*U'' complexe, cas %d', k);
+    % chaque valeur de la diagonale a sa valeur propre, et reciproquement
+    % (trier des complexes de modules presque egaux les melangerait)
+    ecarts = abs(diag(Tc) - eig(A).');
+    assert(max(min(ecarts, [], 2)) <= 1e-8 * max(1, norm(A)) && ...
+           max(min(ecarts, [], 1)) <= 1e-8 * max(1, norm(A)), 'valeurs propres, cas %d', k);
+    [P, H] = hess(A);
+    assert(norm(P' * P - eye(n)) < 1e-12 && norm(tril(H, -2)) == 0 && ...
+           norm(P * H * P' - A) <= 1e-12 * max(1, norm(A)), 'hess, cas %d', k);
+end
+Z = randn(25) + 1i * randn(25);
+[U, T] = schur(Z);
+assert(~isreal(T) && norm(tril(T, -1)) == 0 && norm(U * T * U' - Z) < 1e-12 * norm(Z), ...
+       'une matrice complexe prend la forme complexe');
+assert(isequal(schur([]), []) && isequal(hess([]), []), 'le vide');
+try
+    schur([1 2 3]);
+    assert(false, 'schur d''une matrice rectangulaire');
+catch e
+    assert(strcmp(e.identifier, 'MATLAB:square'), e.identifier);
+end
+% sylvester, face a scipy.linalg.solve_sylvester sur les memes donnees.
+A = [4 1 0; 2 5 1; 0 1 6];
+B = [3 -1; 1 2];
+C = [1 2; 3 4; 5 6];
+X = sylvester(A, B, C);
+attendu = [0.067954613615915205 0.27446765970208942
+           0.24985004498650382 0.42114865540337865
+           0.44414175747275814 0.7528741377586724];
+assert(isreal(X) && max(abs(X(:) - attendu(:))) < 1e-14, 'sylvester face a SciPy');
+A = randn(6) + 1i * randn(6);
+B = randn(4);
+C = randn(6, 4);
+X = sylvester(A, B, C);
+assert(norm(A * X + X * B - C) < 1e-10, 'sylvester complexe');
+try
+    sylvester(eye(2), eye(3), ones(3, 2));
+    assert(false, 'C de mauvaise taille');
+catch e
+    assert(strcmp(e.identifier, 'MATLAB:sylvester:inputCSize'), e.identifier);
+end
+fprintf('schur, hess et sylvester : ok\n');
+
 disp('matrices : toutes les verifications passent');

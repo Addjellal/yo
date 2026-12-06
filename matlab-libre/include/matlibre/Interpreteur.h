@@ -7,6 +7,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <iosfwd>
 #include <filesystem>
@@ -175,12 +176,23 @@ public:
     const std::map<std::string, std::string>& indexFichiers() const { return indexM_; }
     // Range dans l'index les fonctions et classes d'un dossier « +paquet ».
     void indexerPaquet(const std::filesystem::path& dossier, const std::string& prefixe);
-    // Le fichier .m du dossier courant qui porte ce nom, s'il existe.
-    // MATLAB donne la priorité au dossier courant sur le chemin ; ici on
-    // ne le consulte qu'en dernier recours, quand le nom n'est ni natif
-    // ni indexé : le faire d'abord coûterait un appel système à chaque
-    // appel de fonction, ce qui se paierait sur tout le reste.
-    std::string fichierDossierCourant(const std::string& nom) const;
+    // Le fichier .m du dossier courant qui porte ce nom, s'il existe. Il
+    // est consulté après le chemin, avant les natives : à chaque appel
+    // d'une native, donc. La liste des .m du dossier courant est gardée en
+    // mémoire et relue quand la génération des fichiers a changé (voir
+    // signalerFichiersChanges) : sans elle, chaque appel coûtait deux
+    // appels au système (getcwd, stat), la moitié du coût d'une native
+    // sous Linux, et bien davantage sous Windows. FRAICHE regarde le disque
+    // quand le nom n'est pas dans la liste : c'est ce que font les chemins qui
+    // concluent à un nom inconnu, si bien qu'un fichier écrit par un
+    // moyen que rien ne signale est tout de même trouvé.
+    std::string fichierDossierCourant(const std::string& nom, bool fraiche = false) const;
+    // Quelque chose a pu changer les .m du dossier courant, ou le dossier
+    // courant lui-même : cd, run, rehash, addpath, une commande tapée, la
+    // fermeture d'un .m écrit, copyfile, movefile, delete, unzip, system…
+    // Commun à tous les interprètes du processus (les travailleurs de
+    // parfor partagent le dossier courant).
+    static void signalerFichiersChanges();
 
     // --- proposition sur une faute de frappe (Suggestion.cpp) ---
     // Le nom connu le plus proche de NOM — variable visible, fonction
@@ -381,6 +393,41 @@ private:
     std::map<std::string, std::string> indexMethodes_;
     bool indexMethodesPret_ = false;
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> cacheFonctions_;
+    // Le dossier courant tel qu'on l'a lu, à la génération GENERATION :
+    // ses fichiers .m (nom -> chemin), et les fonctions qu'on en a déjà
+    // compilées, qui ne valent que pour cette génération.
+    struct DossierCourant {
+        std::uint64_t generation = 0;
+        bool lu = false;
+        std::unordered_map<std::string, std::string> fichiers;
+        std::unordered_map<std::string, std::shared_ptr<FonctionUtilisateur>> compilees;
+    };
+    mutable DossierCourant courant_;
+    void lireDossierCourant() const;
+    // Les dossiers « private » : la liste de chacun, par génération des
+    // fichiers, les fonctions qu'on en a compilées, et le dernier appelant.
+    struct ListePrivee {
+        std::uint64_t generation = 0;
+        bool lue = false;
+        std::unordered_map<std::string, std::string> fichiers;
+    };
+    std::unordered_map<std::string, ListePrivee> privees_;
+    std::unordered_map<std::string, std::pair<std::uint64_t, std::shared_ptr<FonctionUtilisateur>>>
+        compileesPrivees_;
+    struct MemoPrive {
+        std::string fichier;
+        std::uint64_t generation = 0;
+        const ListePrivee* liste = nullptr;
+    } memoPrive_;
+    const ListePrivee* listePrivee();
+    // La fonction NOM du dossier « private » que voit le fichier en cours,
+    // ou nullptr.
+    std::shared_ptr<FonctionUtilisateur> fonctionPrivee(const std::string& nom);
+    std::shared_ptr<FonctionUtilisateur> chargerFichier(const std::string& nom,
+                                                        const std::string& chemin);
+    // Profondeur des exécutions de texte ou de fichier en cours : 0 avant
+    // une commande tapée, ce qui la distingue d'un eval.
+    int niveauExecution_ = 0;
     std::map<std::string, std::shared_ptr<DefinitionClasse>> cacheClasses_;
     std::map<std::string, Valeur> cacheEnumerations_;
     std::string racineToolbox_;

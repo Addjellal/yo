@@ -627,6 +627,10 @@ function [modele, refuses] = construire(S, nom, defauts, refuses)
                 parametres.Position = cadre / 40;
             end
         end
+        orientation = orientationLue(b.parametres);
+        if ~strcmp(orientation, 'right')
+            parametres.Orientation = orientation;
+        end
         if strcmp(entree.type, 'subsystem')
             interieur = b.interieur;
             if isempty(interieur)
@@ -757,6 +761,43 @@ function parametres = reprendre(parametres, entree, P)
             valeur = strtrim(valeur);
         end
         parametres.(canon) = valeur;
+    end
+end
+
+% Le sens d'un bloc, tel que Simulink le range : BlockRotation (0, 90,
+% 180, 270, dans le sens des aiguilles d'une montre) et BlockMirror, qui
+% retourne le bloc et renverse donc le sens du signal. Un fichier écrit
+% par une ancienne version de MatLibre porte Orientation.
+function orientation = orientationLue(P)
+    sens = {'right', 'down', 'left', 'up'};
+    orientation = 'right';
+    if isfield(P, 'Orientation') && any(strcmpi(strtrim(P.Orientation), sens))
+        orientation = lower(strtrim(P.Orientation));
+        return
+    end
+    quart = 0;
+    if isfield(P, 'BlockRotation')
+        angle = str2double(P.BlockRotation);
+        if isfinite(angle)
+            quart = mod(round(angle / 90), 4);
+        end
+    end
+    if isfield(P, 'BlockMirror') && strcmpi(strtrim(P.BlockMirror), 'on')
+        quart = mod(quart + 2, 4);
+    end
+    orientation = sens{quart + 1};
+end
+
+% Et dans l'autre sens : ce qu'on écrit pour une orientation.
+function lignes = orientationEcrite(orientation, marge)
+    lignes = {};
+    switch lower(char(orientation))
+        case 'left'
+            lignes = {sprintf('%s    <P Name="BlockMirror">on</P>', marge)};
+        case 'down'
+            lignes = {sprintf('%s    <P Name="BlockRotation">90</P>', marge)};
+        case 'up'
+            lignes = {sprintf('%s    <P Name="BlockRotation">270</P>', marge)};
     end
 end
 
@@ -1029,6 +1070,11 @@ function [lignes, compteur] = ecrireSysteme(modele, lignes, marge, compteur)
             end
             if strcmp(champs{j}, 'Position')
                 valeur = round(double(valeur) * 40);
+            end
+            if strcmp(champs{j}, 'Orientation')
+                % Simulink range le sens d'un bloc en rotation et miroir.
+                lignes = [lignes, orientationEcrite(valeur, marge)]; %#ok<AGROW>
+                continue
             end
             texte = texteValeur(valeur);
             if isstruct(valeur) && any(strcmp(champs{j}, {'ParameterArgumentValues', ...
