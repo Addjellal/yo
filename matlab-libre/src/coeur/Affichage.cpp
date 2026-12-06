@@ -655,6 +655,13 @@ void ecrireCarte(std::ostream& os, Interpreteur& it, const Valeur& v, bool compa
 
 void afficherResultat(Interpreteur& it, const std::string& nom, const Valeur& v) {
     std::ostream& os = it.sortie();
+    if (v.classe == Classe::Objet && crochetVueGraphique) {
+        Valeur vue;
+        if (crochetVueGraphique(it, v, vue)) {
+            afficherResultat(it, nom, vue);
+            return;
+        }
+    }
     // Une classe qui définit display prend en charge tout l'affichage ; si
     // elle ne définit que disp, on écrit l'en-tête « nom = » puis on lui
     // laisse le corps, comme le fait l'affichage par défaut de MATLAB.

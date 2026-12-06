@@ -1393,8 +1393,6 @@ FONCTION(fnFigure) {
                        "Position must have positive width and height.");
             fig.largeur = (int)largeur;
             fig.hauteur = (int)hauteur;
-        } else if (nom == "name") {
-            fig.nom = v.versTexte();
         } else if (nom == "units") {
             std::string unite = v.versTexte();
             for (auto& c : unite) c = (char)std::tolower((unsigned char)c);
@@ -1402,18 +1400,15 @@ FONCTION(fnFigure) {
                 erreur("MATLAB:hg:InvalidProperty",
                        "MatLibre measures figures in pixels only: unit '" +
                            v.versTexte() + "' would have no effect.");
-        } else if (nom == "numbertitle" || nom == "visible" || nom == "menubar" ||
-                   nom == "toolbar") {
-            // Rien a faire : il n'y a ni fenetre, ni menu, ni barre. Les
-            // accepter en silence ne ment pas, puisque le resultat est le
-            // meme, et laisse tourner les programmes ecrits pour MATLAB.
         } else {
-            erreur("MATLAB:hg:InvalidProperty",
-                   "Unrecognized property '" + args[k].versTexte() +
-                       "' for class 'Figure'.");
+            // Name, Color, NumberTitle, Visible, Tag… : la règle de
+            // « f.Nom = valeur », qui refuse un nom inconnu.
+            ecrireProprieteFigure(it, numero, args[k].versTexte(), v);
         }
     }
-    if (nargout > 0) return {Valeur::scalaire(numero)};
+    // Un objet figure, comme MATLAB depuis R2014b : « f.Name = ... »,
+    // « f.Number » ; « double(f) » rend encore le numéro.
+    if (nargout > 0) return {poigneeFigureCourante(it)};
     return {};
 }
 

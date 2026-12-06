@@ -382,6 +382,16 @@ Valeur versDouble(const Valeur& v) {
     // lecture sortait du tableau, et le programme tombait — parfois plus
     // tard, ailleurs. MATLAB refuse la conversion, en nommant les deux
     // classes.
+    // Une figure, seule, se convertit en son numéro, comme dans MATLAB :
+    // « double(gcf) » rend 1, ce qu'emploient les programmes d'avant R2014b.
+    if (v.classe == Classe::Objet && v.nomObjet == "matlab.ui.Figure" &&
+        v.aChamp("NumeroFigure")) {
+        Valeur r = Valeur::matrice(v.dims.empty() ? 1 : v.dims[0], 1);
+        r.dims = v.dims;
+        r.re.assign(v.nelem(), 0.0);
+        for (std::size_t k = 0; k < v.nelem(); ++k) r.re[k] = v.champ("NumeroFigure", k).scal();
+        return r;
+    }
     if (v.classe == Classe::Cellule || v.classe == Classe::Structure ||
         v.classe == Classe::Objet || v.classe == Classe::Fonction)
         erreur("MATLAB:invalidConversion",

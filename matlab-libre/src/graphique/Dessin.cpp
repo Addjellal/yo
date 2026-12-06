@@ -991,6 +991,9 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
 }  // namespace
 
 void dessinerFigure(const Figure& figure, Toile& toile, int largeur, int hauteur) {
+    // « figure('Color', ...) » : le fond, sous les axes, qui restent blancs.
+    if (!figure.couleur.empty() && figure.couleur != "#FFFFFF")
+        toile.rectangle(0, 0, largeur, hauteur, figure.couleur, 1.0, nullptr);
     int indiceAxe = 0;
     for (const auto& axesPtr : figure.axes) {
         if (!axesPtr) continue;

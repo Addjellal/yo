@@ -419,7 +419,30 @@ int main(int argc, char** argv) {
                           QStringLiteral("tourne -57.5 40")),
                      "glisser tourne la vue : l'azimut suit la main, l'elevation aussi");
         }
-        envoyer(fenetre, QStringLiteral("close(5); close(6)"));
+        // Les poignees de figure de MATLAB : le titre suit Name et
+        // NumberTitle, Color peint le fond, Visible 'off' n'ouvre rien.
+        if (vue) {
+            envoyer(fenetre, QStringLiteral("f = figure(5); f.Name = 'Mesures';"));
+            verifier(attendre([&] {
+                         return vue->window()->windowTitle() == QLatin1String("Figure 5: Mesures");
+                     }),
+                     "le titre de la fenetre est celui de MATLAB, Figure 5: Mesures");
+            envoyer(fenetre, QStringLiteral("set(5, 'NumberTitle', 'off', 'Color', 'k');"));
+            verifier(attendre([&] {
+                         return vue->window()->windowTitle() == QLatin1String("Mesures");
+                     }),
+                     "NumberTitle off laisse le nom seul");
+            QImage fond(640, 480, QImage::Format_ARGB32);
+            vue->render(&fond);
+            verifier(qGray(fond.pixel(3, 3)) < 40, "Color 'k' peint le fond de la figure");
+        }
+        envoyer(fenetre, QStringLiteral("figure(9); set(gcf, 'Visible', 'off'); plot(1:3);"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        bool invisible = true;
+        for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+            if (f->numero() == 9 && f->isVisible()) invisible = false;
+        verifier(invisible, "une figure Visible 'off' n'ouvre pas de fenetre");
+        envoyer(fenetre, QStringLiteral("close(5); close(6); close(9)"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
     }
 

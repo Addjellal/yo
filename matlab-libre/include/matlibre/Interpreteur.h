@@ -477,5 +477,10 @@ extern std::function<bool(Interpreteur&, const Valeur&, const std::string&, Vale
 // Et celui qui supprime : « delete(h) » sur une poignee doit retirer
 // l'objet du trace, non chercher un fichier de ce nom.
 extern std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
+// Et celui qui montre une poignée comme MATLAB : « Figure (1) with
+// properties: Number, Name, Color… » au lieu de ses champs internes. Rend
+// vrai et remplit VUE (un objet dont les champs sont les propriétés
+// montrées) quand la valeur est une poignée graphique.
+extern std::function<bool(Interpreteur&, const Valeur&, Valeur&)> crochetVueGraphique;
 
 }  // namespace matlibre
