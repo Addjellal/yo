@@ -14,6 +14,7 @@
 #include <QFileDialog>
 #include <QDockWidget>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QImage>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -85,8 +86,16 @@ template <typename Condition>
 bool attendre(Condition condition, int millisecondes = 8000) {
     QElapsedTimer chrono;
     chrono.start();
-    while (!condition() && chrono.elapsed() < millisecondes)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    // Attendre en dormant : une boucle qui ne ferait que traiter les
+    // evenements tournerait a vide et prendrait un coeur entier au fil de
+    // calcul qu'elle attend (sous Windows, le script de tous les blocs en
+    // etait ralenti). La boucle locale se reveille au premier evenement ou
+    // au bout de 5 ms.
+    while (!condition() && chrono.elapsed() < millisecondes) {
+        QEventLoop boucle;
+        QTimer::singleShot(5, &boucle, &QEventLoop::quit);
+        boucle.exec();
+    }
     return condition();
 }
 
@@ -2014,9 +2023,11 @@ end
             QElapsedTimer dureeTous;
             dureeTous.start();
             envoyer(fenetre, QStringLiteral("run('%1')").arg(fichierTous));
-            // Une dizaine de secondes sous Linux ; plus d'une minute sur le
-            // runner Windows de l'integration continue, tant que chaque
-            // appel d'une native interrogeait le dossier courant. Le delai
+            // Neuf secondes sous Linux. Sur le runner Windows de
+            // l'integration continue, plus d'une minute tant que chaque
+            // appel d'une native interrogeait le dossier courant, et encore
+            // 58 s tant que l'attente du test tournait a vide sur un coeur
+            // (elle ralentissait le calcul de moitie, ici aussi). Le delai
             // borne une attente qui ne finirait pas ; la duree s'ecrit,
             // pour qu'on la lise dans le journal de chaque systeme.
             verifier(attendre([&] { return !fenetre.occupe(); }, 300000),
@@ -2030,6 +2041,17 @@ end
             // d'une integration continue ne montre pas quel bloc a echoue.
             if (!sortie.contains(QLatin1String("TOUS LES BLOCS OK")))
                 std::printf("--- console ---\n%s\n", sortie.right(3000).toUtf8().constData());
+            // MATLIBRE_ESSAI_BLOCS=dossier y garde les deux fichiers, pour
+            // rejouer le meme script a la console, sous un profileur (la nuit
+            // le fait sous Windows).
+            if (const char* garder = std::getenv("MATLIBRE_ESSAI_BLOCS")) {
+                const QDir dossier(QString::fromLocal8Bit(garder));
+                for (const QString& f : {fichierTous, fichierReseau}) {
+                    const QString cible = dossier.filePath(QFileInfo(f).fileName());
+                    QFile::remove(cible);
+                    QFile::copy(f, cible);
+                }
+            }
             QFile::remove(fichierTous);
             QFile::remove(fichierReseau);
 

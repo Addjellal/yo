@@ -68,17 +68,29 @@ jobs:
             >> "$GITHUB_STEP_SUMMARY"
       - name: Batterie
         working-directory: matlab-libre/build
+        env:
+          MATLIBRE_ESSAI_BLOCS: ${{ runner.temp }}
         run: ctest -j4 --timeout 7000 --output-on-failure
       # ctest tait la sortie d'un test qui passe : la duree du script qui
       # pose et simule tous les blocs, qu'ecrit le test du bureau, se lit
       # dans son journal, et va au resume pour qu'on la compare d'un
-      # systeme a l'autre.
-      - name: Duree du script de tous les blocs
+      # systeme a l'autre. Le test garde ce script (MATLIBRE_ESSAI_BLOCS) :
+      # rejoue a la console sous le profileur (outils/profil.m), il dit
+      # quelles fonctions coutent, sur chaque systeme.
+      - name: Script de tous les blocs, au bureau puis a la console sous le profileur
         if: always()
         run: |
           ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
           echo "${ligne:-introuvable}"
-          { echo '## Bureau (Linux)'; echo; echo "${ligne:-introuvable}"; } >> "$GITHUB_STEP_SUMMARY"
+          script="$RUNNER_TEMP"/essaiBlocs.m
+          if [ -f "$script" ]; then
+            MATLIBRE_SCRIPT="$script" build/bin/matlibre --path toolbox outils/profil.m \
+              2>&1 | tee profil.txt
+          else
+            echo "script introuvable" > profil.txt
+          fi
+          { echo '## Script de tous les blocs (Linux)'; echo; echo "au bureau :${ligne:-introuvable}"
+            echo; echo '```'; cat profil.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Journaux, en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v4
@@ -247,13 +259,23 @@ jobs:
             >> "$GITHUB_STEP_SUMMARY"
       - name: Tests rapides
         working-directory: matlab-libre/build
+        env:
+          MATLIBRE_ESSAI_BLOCS: ${{ runner.temp }}
         run: ctest -LE lent -j3 --timeout 1800 --output-on-failure
-      - name: Duree du script de tous les blocs
+      - name: Script de tous les blocs, au bureau puis a la console sous le profileur
         if: always()
         run: |
           ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
           echo "${ligne:-introuvable}"
-          { echo '## Bureau (macOS)'; echo; echo "${ligne:-introuvable}"; } >> "$GITHUB_STEP_SUMMARY"
+          script="$RUNNER_TEMP"/essaiBlocs.m
+          if [ -f "$script" ]; then
+            MATLIBRE_SCRIPT="$script" build/bin/matlibre --path toolbox outils/profil.m \
+              2>&1 | tee profil.txt
+          else
+            echo "script introuvable" > profil.txt
+          fi
+          { echo '## Script de tous les blocs (macOS)'; echo; echo "au bureau :${ligne:-introuvable}"
+            echo; echo '```'; cat profil.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Journaux, en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v4
@@ -306,14 +328,23 @@ jobs:
             >> "$(cygpath -u "$GITHUB_STEP_SUMMARY")"
       - name: Tests rapides
         working-directory: matlab-libre/build
+        env:
+          MATLIBRE_ESSAI_BLOCS: ${{ runner.temp }}
         run: ctest -LE lent -j4 --timeout 1800 --output-on-failure
-      - name: Duree du script de tous les blocs
+      - name: Script de tous les blocs, au bureau puis a la console sous le profileur
         if: always()
         run: |
           ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
           echo "${ligne:-introuvable}"
-          { echo '## Bureau (Windows)'; echo; echo "${ligne:-introuvable}"; } \
-            >> "$(cygpath -u "$GITHUB_STEP_SUMMARY")"
+          script="$(cygpath -m "$RUNNER_TEMP")/essaiBlocs.m"
+          if [ -f "$script" ]; then
+            MATLIBRE_SCRIPT="$script" build/bin/matlibre --path toolbox outils/profil.m \
+              2>&1 | tee profil.txt
+          else
+            echo "script introuvable" > profil.txt
+          fi
+          { echo '## Script de tous les blocs (Windows)'; echo; echo "au bureau :${ligne:-introuvable}"
+            echo; echo '```'; cat profil.txt; echo '```'; } >> "$(cygpath -u "$GITHUB_STEP_SUMMARY")"
       # L'installé emporte ses DLL — runtime du compilateur, OpenBLAS et sa
       # licence, Qt, greffons, qt.conf — et la console démarre sans MSYS2
       # dans le PATH, eig passant par OpenBLAS. (Les
