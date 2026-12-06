@@ -408,6 +408,18 @@ assert(isempty(regexp('axb', regexptranslate('escape', 'a.b'), 'once')), ...
 assert(strcmp(num2str(NaN), 'NaN') && strcmp(num2str(Inf), 'Inf') && ...
        strcmp(num2str(-Inf), '-Inf'), 'num2str de NaN et des infinis');
 assert(isequal(num2str([1 NaN; Inf 2]), ['  1  NaN'; 'Inf    2']), 'num2str d''une matrice');
+% num2str d'un tableau : la largeur commune de MATLAB, puis les blancs de
+% tete otes.
+assert(strcmp(num2str([1 2.5]), '1         2.5'));
+assert(strcmp(num2str([1 10 100]), '1   10  100'));
+assert(strcmp(num2str([pi exp(1)]), '3.1416      2.7183'));
+% format short au plus pres de MATLAB (E8).
+format short
+assert(strcmp(evalc('disp([1.5 2.25])'), sprintf('    1.5000    2.2500\n')));
+assert(strcmp(evalc('disp([1 NaN 3])'), sprintf('     1   NaN     3\n')));
+assert(strcmp(evalc('disp([1000.5 2])'), sprintf('   1.0e+03 *\n\n    1.0005    0.0020\n')));
+assert(strcmp(evalc('disp([1+2i 3-4i])'), sprintf('   1.0000 + 2.0000i   3.0000 - 4.0000i\n')));
+assert(strcmp(strtrim(evalc('x = 1e10')), 'x = 1.0000e+10'));
 assert(strcmp(mat2str([1 NaN -Inf Inf]), '[1 NaN -Inf Inf]'), 'mat2str de NaN et des infinis');
 assert(isequaln(eval(mat2str([1 NaN -Inf Inf])), [1 NaN -Inf Inf]), 'mat2str se relit');
 assert(strcmp(mat2str(complex(1, Inf)), '1+Infi') && strcmp(mat2str(complex(1, -Inf)), '1-Infi'));
