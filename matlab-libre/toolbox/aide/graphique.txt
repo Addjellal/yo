@@ -220,16 +220,22 @@ AXIS  Bornes et proportions des axes.
 XLIM  Bornes de l'axe des abscisses.
     XLIM([min max]) impose les bornes.
     L = XLIM rend les bornes courantes.
-    XLIM AUTO revient au calcul automatique.
+    XLIM AUTO revient au calcul automatique ; XLIM MANUAL fige les bornes
+    qu'on voit. M = XLIM('mode') rend 'auto' ou 'manual'. XLIM(AX, ...)
+    vise l'axe AX.
 
     Syntaxe
        xlim([min max])
        l = xlim
        xlim auto
+       xlim manual
+       m = xlim('mode')
+       xlim(ax, ...)
 
     Exemples
        plot(0:100); xlim([20 60]);
        l = xlim
+       xlim('mode')    % 'manual'
 
     Voir aussi YLIM, AXIS, GRID.
 

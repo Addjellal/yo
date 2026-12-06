@@ -419,6 +419,18 @@ assert(isequal(xlim(), [2 8]));
 assert(isequal(get(gca, 'XLim'), [2 8]));
 xlim([0 10]);
 assert(isequal(xlim(), [0 10]));
+% 'auto', 'manual' et 'mode', comme MATLAB : « xlim('auto') » posait les
+% codes des lettres (97 et 117) pour bornes, et « zoom out » avec lui.
+assert(strcmp(xlim('mode'), 'manual'));
+xlim('auto');
+assert(isequal(xlim(), [2 8]) && strcmp(xlim('mode'), 'auto'));
+xlim manual
+assert(strcmp(xlim('mode'), 'manual') && isequal(xlim(), [2 8]));
+ylim([0 5]);
+ylim('auto');
+assert(strcmp(ylim('mode'), 'auto') && isequal(ylim(), [1 3]));
+xlim(gca, [1 4]);
+assert(isequal(xlim(gca), [1 4]));
 
 % « cla » vide l'axe courant, et lui seul.
 figure
@@ -717,6 +729,12 @@ zoom(2);
 bornesZoom = xlim();
 assert(bornesZoom(2) - bornesZoom(1) < 60);
 zoom('out');
+assert(isequal(xlim(), [0 100]), 'zoom out rend la vue d''ensemble');
+% « figure(f) » ramene la figure f, qu'elle soit un numero ou un objet.
+premiere = gcf;
+figure('Visible', 'off');
+figure(premiere);
+assert(isequal(get(gcf, 'Number'), get(premiere, 'Number')));
 caxis([-8 8]);
 assert(isequal(caxis(), [-8 8]));
 clim('auto');
