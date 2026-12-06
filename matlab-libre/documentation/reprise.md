@@ -15,9 +15,10 @@ fait les points 1 à 4 : la lenteur sous Windows, le premier lot de
 l'éditeur Simulink, le PNG des images, `private/`, `schur`. Celle du 6
 décembre a fini E59 (la lenteur du bureau sous Windows n'était plus
 propre à Windows) et fait le point 5, E15 : zoom, déplacement et rotation
-à la souris dans les figures. La batterie complète passe, 59 tests sur
-59, en 7 minutes, avec et sans LAPACK. **La suite est E64, les poignées
-de figure, en attente de l'accord de l'utilisateur** (section 6).
+à la souris dans les figures, puis, avec l'accord de l'utilisateur, E64
+(les poignées de figure de MATLAB) et le point 6, E8 (`format short` au
+plus près). La batterie complète passe, 59 tests sur 59, en 7 à 10
+minutes, avec et sans LAPACK. La suite est le point 7, P43 (section 6).
 
 ## 1. Les règles du dépôt
 
@@ -235,8 +236,11 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `744a37f`, `66054c5`, `3059ec9`, `c93cd82`, `3e41981`, `e3308c0` | **L'éditeur Simulink, premier lot** : la bibliothèque sous les noms et familles de Simulink, avec recherche ; l'insertion rapide (double-clic sur le fond) ; copier, couper, coller ; tourner, retourner (et l'orientation gardée par le `.slx`, en `BlockRotation`/`BlockMirror`) ; le Scope qui s'ouvre sur ses courbes, et le menu du bloc. |
 | `1872745`, `0cf7e34`, `fe2e3f8` | `isequal([], 16)` rendait vrai (un scalaire comparé à chaque élément) ; **le PNG** en lecture et en écriture, sans dépendance, avec un vrai compresseur DEFLATE ; ses fichiers de référence écrits par Pillow. |
 | `b26ee14`, `a7652f2`, `5dd7636` | `run` d'un chemin relatif et `mfilename` ; **les dossiers `private/`** ; **`schur`, `hess`, `sylvester`**. |
-| `d56de72`, `222ef34`, `ff0a2ff` | **E59, fini** : la boucle d'attente du test du bureau tournait à vide et prenait un cœur au calcul (15,2 → 8,9 s) ; une table de `matlibre_sl_physique` rebâtie à chaque appel coûtait 2,7 s sur 8,7 ; la durée lue par la nuit était prise pendant la batterie. Sous Windows, la console fait le script en 8,2 s, avec le profil de Linux. `outils/profil.m` et `MATLIBRE_ESSAI_BLOCS` : le script rejoué sous le profileur, chaque nuit, sur les trois systèmes. |
+| `d56de72`, `222ef34`, `589e08f` | **E59, fini** : la boucle d'attente du test du bureau tournait à vide et prenait un cœur au calcul (15,2 → 8,9 s) ; une table de `matlibre_sl_physique` rebâtie à chaque appel coûtait 2,7 s sur 8,7 ; la durée lue par la nuit était prise pendant la batterie. Sous Windows, la console fait le script en 8,2 s, avec le profil de Linux. `outils/profil.m` et `MATLIBRE_ESSAI_BLOCS` : le script rejoué sous le profileur, chaque nuit, sur les trois systèmes. |
 | `fe4e4a8`, `8b172b0` | Trouvés en route : `toc(t)` ignorait son argument (`sim` lance un `tic`) ; `xlim('auto')` posait les bornes [97 117], et `zoom out` avec lui — `xlim`, `ylim`, `zlim` prennent `'manual'` et `'mode'` ; `figure(f)` refusait l'objet figure. |
+| `2262bb4` | `plot(Y)` d'une matrice ne traçait qu'une courbe (les colonnes bout à bout), `plot(x,Y)` aussi pour `x` en ligne, et le style se perdait : une courbe par colonne (ou par ligne), comme MATLAB. |
+| `f7dca39` | **E64 : les poignées de figure** — `figure` rend l'objet `matlab.ui.Figure` ; numéro et objet s'emploient l'un pour l'autre (`get(1,'Name')`, `double(f)`, `f == gcf`) ; `groot` ; Color (peint), NumberTitle (« Figure 1: Nom »), Visible (pas de fenêtre), Tag ; une poignée s'affiche par ses propriétés, comme MATLAB (`crochetVueGraphique`). `ishghandle`. |
+| `7d47bad` | **E8 : `format short`** — dix colonnes par nombre, facteur commun dès 1000, entiers mêlés de `NaN`, complexes `1.0000 + 2.0000i`, `1e10` en exponentielle ; `num2str` d'un tableau par l'algorithme de MATLAB. |
 | `24e73c1` | **E15 : la souris dans les figures** — molette, glisser (déplacer un axe plan, tourner un axe en perspective), double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue) ; `zoom on`, `pan on`, `rotate3d on` choisissent l'outil ; le geste entre dans la figure du moteur (`Moteur::reglerVue`), `xlim` et `view` le rendent. Le dessin dit où il pose chaque axe (`Toile::cadreAxe`). `view(30,40)` à la console repeint enfin la fenêtre. |
 
 ## 4. Les pièces récentes, et où elles sont
@@ -438,18 +442,17 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 **Depuis décembre 2026, la suite est le tableau `ecarts-clone.md`**, dans
 l'ordre de sa dernière section, accordé par l'utilisateur. Ses points 1 à
-5 sont faits (section 3). On reprend à **E64**, les poignées de figure
-(`f = figure` rend un nombre ; `f.Name = ...`, `set(3,'Name',...)`,
-`groot` ne marchent pas ; `gcf` s'affiche avec ses champs internes) — un
-comportement visible, **soumis à l'utilisateur le 6 décembre, sans
-réponse encore** : ne pas commencer sans son accord. Puis `format short`
-au plus près (P22, visible aussi), P43 (`int64` exacts, sujet par sujet),
-`uicontrol` et les boîtes standard, le second lot de l'éditeur Simulink,
-etc. P10 n'est fait qu'à moitié : les images ; l'export des figures en PNG
-reste (E16). Une piste de performance vue au profileur : lire une cellule
-`persistent` de 416 éléments coûte encore 0,1 ms (la table de
-`matlibre_sl_physique`, 4 681 lectures) — une cellule semble recopiée
-élément par élément au lieu d'être partagée ; à regarder avec P13 (E60).
+6 sont faits, et E64 (section 3). On reprend au **point 7, P43** (`int64`
+exacts, sujet par sujet, accordé), puis `uicontrol` et les boîtes
+standard (E21, E22), le second lot de l'éditeur Simulink, etc. P10 n'est
+fait qu'à moitié : les images ; l'export des figures en PNG reste (E16).
+Deux restes d'E64 : `UserData` d'une figure (il faudrait ranger une
+valeur MATLAB dans la figure) et les valeurs par défaut de `groot`, qui
+avertissent sans rien faire. Une piste de performance vue au profileur :
+lire une cellule `persistent` de 416 éléments coûte encore 0,1 ms (la
+table de `matlibre_sl_physique`, 4 681 lectures) — une cellule semble
+recopiée élément par élément au lieu d'être partagée ; à regarder avec
+P13 (E60).
 
 Ce qui suit, d'avant décembre, reste vrai pour le détail des sujets ; le
 tableau dit où chacun se place.
