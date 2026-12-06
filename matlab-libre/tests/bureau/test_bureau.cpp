@@ -359,6 +359,16 @@ int main(int argc, char** argv) {
                                          "abs(diff(l) - 8.5) < 1e-9, xlim('mode'))"),
                           QStringLiteral("molette 1 manual")),
                      "un cran de molette rapproche de 15 %, et xlim le rend");
+            // Deux crans de suite, sans repeindre entre eux : chacun compte.
+            QWheelEvent avant(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QWheelEvent arriere(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, -120),
+                                Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(vue, &avant);
+            QCoreApplication::sendEvent(vue, &arriere);
+            verifier(lire(QStringLiteral("fprintf('crans %d\\n', abs(diff(xlim) - 8.5) < 1e-9)"),
+                          QStringLiteral("crans 1")),
+                     "deux crans de suite comptent chacun : l'aller et le retour s'annulent");
             souris(vue, QEvent::MouseButtonPress, centre);
             souris(vue, QEvent::MouseMove, centre + QPointF(60, 0));
             souris(vue, QEvent::MouseButtonRelease, centre + QPointF(60, 0));
