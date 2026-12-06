@@ -1298,6 +1298,11 @@ FONCTION(fnFigure) {
     if (!args.empty() && args[0].estNumerique() && !args[0].estVide()) {
         numero = (int)args[0].scal();
         premierCouple = 1;
+    } else if (!args.empty() && estPoigneeFigure(args[0])) {
+        // « f = gcf; ... figure(f) » ramène la figure f, comme dans MATLAB
+        // (l'objet était refusé comme une paire nom-valeur).
+        numero = (int)args[0].champ("NumeroFigure").scal();
+        premierCouple = 1;
     }
     if (numero == 0) {
         numero = 1;
@@ -2040,6 +2045,7 @@ FONCTION(fnZlim) {
     }
     if (args[k].estTexte() || args[k].estChaine()) {
         std::string mode = enMinuscules(args[k].versTexte());
+        if (mode == "mode") return {Valeur::texte(a->limitesManuellesZ ? "manual" : "auto")};
         if (mode == "auto") a->limitesManuellesZ = false;
         else if (mode == "manual") {
             double bas, haut;
@@ -2048,7 +2054,7 @@ FONCTION(fnZlim) {
             a->zmax = haut;
             a->limitesManuellesZ = true;
         } else {
-            erreur("MATLAB:zlim:InvalidMode", "zlim : 'auto', 'manual' ou deux bornes.");
+            erreur("MATLAB:zlim:InvalidMode", "Specify 'auto', 'manual' or 'mode'.");
         }
         return {};
     }
@@ -2209,14 +2215,38 @@ FONCTION(fnCla) {
 FONCTION(fnXlim) {
     INUTILISE
     auto a = axesCourants(it);
-    if (!args.empty()) exigerNumerique(args[0], "xlim");
-    if (args.empty() || args[0].nelem() < 2) {
+    std::size_t k = 0;
+    if (!args.empty() && estPoigneeAxes(args[0])) {
+        a = axesDeLaPoignee(it, args[0]);
+        k = 1;
+    }
+    // 'auto', 'manual', 'mode' : comme MATLAB. « xlim('auto') » posait les
+    // codes des lettres pour bornes (97 et 117), et « zoom out » avec lui.
+    if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) {
+        const std::string mode = enMinuscules(args[k].versTexte());
+        if (mode == "mode")
+            return {Valeur::texte(a->limitesManuellesX ? "manual" : "auto")};
+        if (mode == "auto") {
+            a->limitesManuellesX = false;
+        } else if (mode == "manual") {
+            double xmin, xmax, ymin, ymax;
+            limitesAxe(*a, xmin, xmax, ymin, ymax);
+            a->xmin = xmin;
+            a->xmax = xmax;
+            a->limitesManuellesX = true;
+        } else {
+            erreur("MATLAB:xlim:InvalidMode", "Specify 'auto', 'manual' or 'mode'.");
+        }
+        return {};
+    }
+    if (k < args.size()) exigerNumerique(args[k], "xlim");
+    if (k >= args.size() || args[k].nelem() < 2) {
         double xmin, xmax, ymin, ymax;
         limitesAxe(*a, xmin, xmax, ymin, ymax);
         return {Valeur::ligne({xmin, xmax})};
     }
-    a->xmin = args[0].re[0];
-    a->xmax = args[0].re[1];
+    a->xmin = args[k].re[0];
+    a->xmax = args[k].re[1];
     a->limitesManuellesX = true;
     return {};
 }
@@ -2232,9 +2262,25 @@ FONCTION(fnYlim) {
     // Sous « yyaxis », les bornes du côté visé.
     const int cote = coteVise(*a, k == 1 ? &args[0] : nullptr);
     if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) {
-        if (enMinuscules(args[k].versTexte()) == "auto") {
-            if (cote == 1) a->limitesManuellesYDroite = false;
-            else a->limitesManuellesY = false;
+        const std::string mode = enMinuscules(args[k].versTexte());
+        bool& manuel = cote == 1 ? a->limitesManuellesYDroite : a->limitesManuellesY;
+        if (mode == "mode") return {Valeur::texte(manuel ? "manual" : "auto")};
+        if (mode == "auto") {
+            manuel = false;
+        } else if (mode == "manual") {
+            double xmin, xmax, ymin, ymax;
+            if (cote == 1) {
+                limitesAxeDroite(*a, ymin, ymax);
+                a->yminDroite = ymin;
+                a->ymaxDroite = ymax;
+            } else {
+                limitesAxe(*a, xmin, xmax, ymin, ymax);
+                a->ymin = ymin;
+                a->ymax = ymax;
+            }
+            manuel = true;
+        } else {
+            erreur("MATLAB:ylim:InvalidMode", "Specify 'auto', 'manual' or 'mode'.");
         }
         return {};
     }
