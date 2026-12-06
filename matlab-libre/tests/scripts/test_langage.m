@@ -1085,6 +1085,18 @@ for k = 1:100000
     somme = somme + grand(k);
 end
 assert(toc(debut) < 20 && somme == 5000050000, 'le lire aussi');
+% toc(t) mesure depuis le tic qui a rendu t : un tic lance entre-temps
+% (sim en lance un) ne remet pas son chronometre a zero.
+debut = tic;
+pause(0.2);
+tic;
+assert(toc(debut) >= 0.15 && toc < 0.15, 'toc(t) suit son propre tic');
+try
+    toc('x');
+    assert(false, 'toc refuse ce que tic n''a pas rendu');
+catch erreur
+    assert(strcmp(erreur.identifier, 'MATLAB:toc:invalidInput'));
+end
 % x(1:0) garde l'orientation de x, comme dans MATLAB : une colonne donne
 % 0 x 1, et se concatene a une colonne.
 assert(isequal(size(colonne(1:0)), [0 1]) && isequal(size(x(1:0)), [1 0]));

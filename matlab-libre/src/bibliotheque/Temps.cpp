@@ -40,8 +40,19 @@ FONCTION(fnTic) {
 
 FONCTION(fnToc) {
     INUTILISE
-    double secondes =
-        std::chrono::duration<double>(Horloge::now() - depart()).count();
+    // toc(t) mesure depuis le tic qui a rendu t, quels que soient les tic
+    // lancés depuis — sim en lance un pour sa durée : sans cela,
+    // « t = tic; sim(...); toc(t) » rendait la fin de la simulation.
+    Horloge::time_point origine = depart();
+    if (!args.empty()) {
+        const Valeur& t = args[0];
+        if (!t.estNumerique() || !t.estScalaire() || !std::isfinite(t.re[0]))
+            throw ErreurMatlab("MATLAB:toc:invalidInput",
+                               "Input argument must be a value returned by TIC.");
+        origine = Horloge::time_point(std::chrono::duration_cast<Horloge::duration>(
+            std::chrono::nanoseconds((long long)t.re[0])));
+    }
+    double secondes = std::chrono::duration<double>(Horloge::now() - origine).count();
     if (nargout > 0) return {Valeur::scalaire(secondes)};
     it.sortie() << formater("Elapsed time is %f seconds.\n", secondes);
     return {};
