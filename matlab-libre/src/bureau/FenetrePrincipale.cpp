@@ -1116,6 +1116,11 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
             fenetre->setWindowFlag(Qt::Window);
             connect(fenetre, &FenetreFigure::fermee, this,
                     &FenetrePrincipale::surFermetureFigure);
+            // Un geste de la souris entre dans la figure du moteur, sans
+            // rien écrire dans la console : c'est ainsi que MATLAB le fait.
+            connect(fenetre, &FenetreFigure::vueReglee, this, [this](const ReglageVue& r) {
+                versMoteur([this, r] { moteur_->reglerVue(r); });
+            });
             fenetresFigures_.insert(f.numero, fenetre);
             // Les figures se décalent l'une de l'autre pour ne pas se
             // recouvrir exactement, comme le fait MATLAB.

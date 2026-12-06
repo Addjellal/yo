@@ -136,6 +136,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
     h = melanger(h, (std::uint64_t)f.largeur);
     h = melanger(h, (std::uint64_t)f.hauteur);
     h = melangerTexte(h, f.nom);
+    h = melangerTexte(h, f.outilSouris);
     h = melanger(h, (std::uint64_t)f.axeCourant);
     for (const auto& a : f.axes) {
         if (!a) {
@@ -159,6 +160,16 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melanger(h, (std::uint64_t)a->limitesManuellesX);
         h = melanger(h, (std::uint64_t)a->limitesManuellesY);
         h = melangerReels(h, {a->xmin, a->xmax, a->ymin, a->ymax, a->taillePolice});
+        // Le point de vue, la troisieme dimension, le second axe des
+        // ordonnees, le sens des axes : « view(30, 40) » ou une rotation a
+        // la souris doivent repeindre.
+        h = melanger(h, (std::uint64_t)a->limitesManuellesZ);
+        h = melanger(h, (std::uint64_t)a->limitesManuellesYDroite);
+        h = melanger(h, (std::uint64_t)a->deuxOrdonnees);
+        h = melanger(h, (std::uint64_t)a->xInverse);
+        h = melanger(h, (std::uint64_t)a->yInverse);
+        h = melangerReels(h, {a->azimut, a->elevation, a->zmin, a->zmax, a->yminDroite,
+                              a->ymaxDroite});
         h = melangerReels(h, a->ticksX);
         h = melangerReels(h, a->ticksY);
         h = melanger(h, (std::uint64_t)a->legendeVisible);
@@ -868,6 +879,44 @@ void Moteur::publierEtat() {
     }
     empreintesEnvoyees_.swap(presentes);
     emit figuresChangees(figures, it_->figureCourante);
+}
+
+// Le geste est deja peint dans la fenetre ; il entre ici dans la figure du
+// moteur, ou les programmes le liront (« xlim », « ax.View »). Un axe que
+// le programme a efface entre-temps est ignore.
+void Moteur::reglerVue(const ReglageVue& r) {
+    if (!it_) return;
+    auto figure = it_->figures.find(r.figure);
+    if (figure == it_->figures.end() || !figure->second) return;
+    for (auto& a : figure->second->axes) {
+        if (!a || a->identifiant != r.axe) continue;
+        if (r.poserX) {
+            a->limitesManuellesX = r.manuelX;
+            if (r.manuelX) {
+                a->xmin = r.xmin;
+                a->xmax = r.xmax;
+            }
+        }
+        if (r.poserY) {
+            a->limitesManuellesY = r.manuelY;
+            if (r.manuelY) {
+                a->ymin = r.ymin;
+                a->ymax = r.ymax;
+            }
+        }
+        if (r.poserYDroite) {
+            a->limitesManuellesYDroite = r.manuelYDroite;
+            if (r.manuelYDroite) {
+                a->yminDroite = r.yminDroite;
+                a->ymaxDroite = r.ymaxDroite;
+            }
+        }
+        if (r.poserVue) {
+            a->azimut = r.azimut;
+            a->elevation = r.elevation;
+        }
+    }
+    publierEtat();
 }
 
 // La fenetre d'une figure fermee a la main : la figure quitte le moteur,

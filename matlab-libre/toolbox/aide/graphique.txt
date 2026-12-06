@@ -495,6 +495,25 @@ FILL3  Polygones remplis de l'espace.
 
     Voir aussi FILL, PATCH, SURF, VIEW.
 
+### matlibre_outil_souris
+MATLIBRE_OUTIL_SOURIS  Outil de la souris dans la fenêtre d'une figure.
+    Fonction interne de MatLibre, sans équivalent dans MATLAB.
+    MATLIBRE_OUTIL_SOURIS(OUTIL) choisit l'outil de la figure courante :
+    'zoom' (la loupe), 'pan' (la main), 'rotate3d' (la rotation), ou ''
+    (les gestes par défaut : molette, glisser, double-clic). ZOOM ON, PAN ON
+    et ROTATE3D ON s'en servent ; la fenêtre du bureau coche l'outil.
+    O = MATLIBRE_OUTIL_SOURIS rend l'outil courant.
+
+    Syntaxe
+       matlibre_outil_souris(outil)
+       o = matlibre_outil_souris
+
+    Exemples
+       plot(1:10); matlibre_outil_souris('zoom');
+       o = matlibre_outil_souris   % 'zoom'
+
+    Voir aussi ZOOM, PAN, ROTATE3D.
+
 ### matlibre_patch
 MATLIBRE_PATCH  Faces d'un patch, sans effacer le tracé.
     Fonction interne : elle n'existe pas dans MATLAB. PATCH l'appelle

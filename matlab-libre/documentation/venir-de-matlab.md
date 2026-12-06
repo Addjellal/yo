@@ -117,9 +117,10 @@ Et deux différences de fond :
 - **Construire une interface** : ni `uicontrol`, ni `uifigure`, ni App
   Designer ou GUIDE, et `uiwait` n'attend pas. Les figures portent des
   tracés ; `input` lit le clavier.
-- **Interagir avec une figure** : pas de zoom, de rotation 3D ni de
-  curseur de données à la souris (`zoom`, `rotate3d` sont acceptés sans
-  effet, `ginput` le dit) ; pas d'éclairage en 3D, et `shading interp`
+- **Interagir avec une figure** : le zoom, le déplacement et la
+  rotation 3D à la souris marchent comme dans MATLAB (molette, glisser,
+  double-clic, et la barre d'outils de la figure), mais pas le curseur de
+  données (`ginput` le dit) ; pas d'éclairage en 3D, et `shading interp`
   donne la moyenne d'une maille au lieu d'un dégradé.
 - **Les scripts vivants** (`.mlx`) et les figures `.fig`.
 - **Les interfaces externes** : MEX, Java (`usejava('jvm')` rend faux),

@@ -7270,13 +7270,15 @@ PAGETRANSPOSE Transposée de chaque page d'un tableau.
 ## `pan`
 
 ```
-PAN Déplacement à la souris (accepté, sans effet).
-  PAN ON permet, dans MATLAB, de faire glisser le contenu d'un axe à la
-  souris ; PAN OFF l'interdit.
+PAN Déplacement à la souris.
+  PAN ON choisit la main dans la fenêtre de la figure : glisser y fait
+  défiler le contenu d'un axe. PAN OFF la rend aux gestes par défaut
+  (glisser déplace encore un axe plan) ; PAN seul bascule de l'un à
+  l'autre. PAN XON et PAN YON choisissent aussi la main, sans la
+  restreindre à une direction. PAN(FIG, ...) vise la figure FIG.
 
-  Les figures de MatLibre ne sont pas manipulables à la souris :
-  l'appel est accepté pour qu'un programme tourne sans retouche. Pour
-  déplacer la vue, XLIM et YLIM font le travail.
+  Les bornes qu'on obtient à la souris sont celles de l'axe : XLIM et
+  YLIM les rendent ensuite.
 
   Exemple :
      plot(1:100); pan('on');
@@ -8392,13 +8394,15 @@ ROTATE Fait tourner des objets graphiques.
 ## `rotate3d`
 
 ```
-ROTATE3D Rotation à la souris (acceptée, sans effet).
-  ROTATE3D ON permet, dans MATLAB, de faire tourner une figure
-  tridimensionnelle à la souris ; ROTATE3D OFF l'interdit.
+ROTATE3D Rotation à la souris.
+  ROTATE3D ON choisit la rotation dans la fenêtre de la figure : glisser
+  y tourne le point de vue — l'azimut suit la main de gauche à droite,
+  l'élévation de haut en bas —, et un axe plan passe en perspective.
+  ROTATE3D OFF la rend aux gestes par défaut (glisser tourne encore un
+  axe en perspective) ; ROTATE3D seul bascule de l'un à l'autre.
+  ROTATE3D(FIG, ...) vise la figure FIG.
 
-  Les figures de MatLibre ne se tournent pas à la souris : l'appel est
-  accepté pour qu'un programme tourne sans retouche ; VIEW change le
-  point de vue.
+  Le point de vue obtenu est celui de l'axe : VIEW le rend ensuite.
 
   Exemple :
      surf(peaks(30)); rotate3d('on');
@@ -9930,20 +9934,25 @@ YYYYMMDD Date écrite comme un nombre AAAAMMJJ.
 ## `zoom`
 
 ```
-ZOOM Loupe à la souris (acceptée, sans effet interactif).
-  ZOOM ON permet, dans MATLAB, de grossir une figure à la souris ;
-  ZOOM OFF l'interdit ; ZOOM OUT revient à la vue d'ensemble.
+ZOOM Loupe à la souris, ou grossissement donné.
+  ZOOM ON choisit la loupe dans la fenêtre de la figure : un clic y
+  grossit deux fois autour du point, un rectangle tiré grossit sur lui.
+  ZOOM OFF la rend aux gestes par défaut (la molette zoome toujours) ;
+  ZOOM seul bascule de l'un à l'autre. ZOOM XON et ZOOM YON choisissent
+  aussi la loupe, sans la restreindre à une direction.
 
-  ZOOM(FACTEUR) grossit d'un facteur donné autour du centre de l'axe.
-  C'est la seule forme que MatLibre applique vraiment : les figures ne
-  sont pas manipulables à la souris, mais un facteur donné en clair
-  change bel et bien les bornes.
+  ZOOM(FACTEUR) grossit d'un facteur donné autour du centre de l'axe ;
+  ZOOM OUT et ZOOM RESET reviennent aux bornes automatiques.
+  ZOOM(FIG, ...) vise la figure FIG, qui devient la figure courante.
 
   Exemples :
      plot(1:100); zoom(2);         % on voit deux fois moins large
      zoom('out');                  % retour a la vue d'ensemble
+     zoom on                       % la loupe, dans la fenetre
 
   Voir aussi XLIM, YLIM, AXIS, PAN, ROTATE3D.
+ZOOM(FIG, ...) : un objet graphique, ou un numéro suivi d'une option
+(un nombre seul est un facteur).
 ```
 
 ## `ztickangle`

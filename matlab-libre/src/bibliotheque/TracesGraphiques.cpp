@@ -2212,6 +2212,22 @@ FONCTION(fnCla) {
     return {};
 }
 
+// matlibre_outil_souris(outil) : l'outil de la souris dans la fenêtre de
+// la figure courante — 'zoom', 'pan', 'rotate3d' ou '' — ; sans argument,
+// le rend. C'est ce que posent « zoom on », « pan on », « rotate3d on ».
+FONCTION(fnOutilSouris) {
+    INUTILISE
+    exigerArguments(args, 0, 1, "matlibre_outil_souris");
+    auto f = figureCourante(it);
+    if (args.empty()) return {Valeur::texte(f->outilSouris)};
+    const std::string outil = args[0].versTexte();
+    if (outil != "" && outil != "zoom" && outil != "pan" && outil != "rotate3d")
+        erreur("MatLibre:matlibre_outil_souris:Outil",
+               "L'outil est 'zoom', 'pan', 'rotate3d' ou ''.");
+    f->outilSouris = outil;
+    return {};
+}
+
 FONCTION(fnXlim) {
     INUTILISE
     auto a = axesCourants(it);
@@ -3099,6 +3115,8 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("ishold", fnIshold, "graphique", "ishold  L'etat de hold.");
     it.enregistrer("axis", fnAxis, "graphique", "axis  Regle les limites des axes.");
     it.enregistrer("xlim", fnXlim, "graphique", "xlim  Limites en x.");
+    it.enregistrer("matlibre_outil_souris", fnOutilSouris, "graphique",
+                   "matlibre_outil_souris  Outil de la souris dans la fenetre d'une figure.");
     it.enregistrer("ylim", fnYlim, "graphique", "ylim  Limites en y.");
     it.enregistrer("yyaxis", fnYyaxis, "graphique",
                    "yyaxis  Second axe des ordonnees, a droite.");

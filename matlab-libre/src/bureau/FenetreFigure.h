@@ -22,6 +22,8 @@ public:
 
 signals:
     void fermee(int numero);
+    // Un zoom, un déplacement ou une rotation faits à la souris.
+    void vueReglee(const ReglageVue& reglage);
 
 protected:
     void closeEvent(QCloseEvent* evenement) override;
@@ -33,4 +35,8 @@ private slots:
 private:
     int numero_;
     VueFigure* vue_;
+    // L'outil que le programme a choisi (« zoom on ») la dernière fois
+    // qu'on l'a lu : la barre ne suit que ses changements, pour ne pas
+    // défaire un outil choisi à la main.
+    std::string outilProgramme_;
 };
