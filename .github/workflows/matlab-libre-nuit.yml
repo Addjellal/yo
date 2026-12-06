@@ -82,6 +82,11 @@ jobs:
         run: |
           ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
           echo "${ligne:-introuvable}"
+          # Pendant la batterie, trois autres tests tournent a cote : le
+          # bureau, relance seul, dit ce qu'il coute vraiment.
+          (cd build && ctest -R '^bureau$' --timeout 900 > /dev/null) || true
+          seul=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
+          echo "seul : ${seul:-introuvable}"
           script="$RUNNER_TEMP"/essaiBlocs.m
           if [ -f "$script" ]; then
             MATLIBRE_SCRIPT="$script" build/bin/matlibre --path toolbox outils/profil.m \
@@ -89,7 +94,8 @@ jobs:
           else
             echo "script introuvable" > profil.txt
           fi
-          { echo '## Script de tous les blocs (Linux)'; echo; echo "au bureau :${ligne:-introuvable}"
+          { echo '## Script de tous les blocs (Linux)'; echo; echo "au bureau, pendant la batterie :${ligne:-introuvable}"
+            echo; echo "au bureau, seul :${seul:-introuvable}"
             echo; echo '```'; cat profil.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Journaux, en cas d'échec
         if: failure()
@@ -267,6 +273,11 @@ jobs:
         run: |
           ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
           echo "${ligne:-introuvable}"
+          # Pendant la batterie, trois autres tests tournent a cote : le
+          # bureau, relance seul, dit ce qu'il coute vraiment.
+          (cd build && ctest -R '^bureau$' --timeout 900 > /dev/null) || true
+          seul=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
+          echo "seul : ${seul:-introuvable}"
           script="$RUNNER_TEMP"/essaiBlocs.m
           if [ -f "$script" ]; then
             MATLIBRE_SCRIPT="$script" build/bin/matlibre --path toolbox outils/profil.m \
@@ -274,7 +285,8 @@ jobs:
           else
             echo "script introuvable" > profil.txt
           fi
-          { echo '## Script de tous les blocs (macOS)'; echo; echo "au bureau :${ligne:-introuvable}"
+          { echo '## Script de tous les blocs (macOS)'; echo; echo "au bureau, pendant la batterie :${ligne:-introuvable}"
+            echo; echo "au bureau, seul :${seul:-introuvable}"
             echo; echo '```'; cat profil.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Journaux, en cas d'échec
         if: failure()
@@ -336,6 +348,11 @@ jobs:
         run: |
           ligne=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
           echo "${ligne:-introuvable}"
+          # Pendant la batterie, trois autres tests tournent a cote : le
+          # bureau, relance seul, dit ce qu'il coute vraiment.
+          (cd build && ctest -R '^bureau$' --timeout 900 > /dev/null) || true
+          seul=$(grep -h "duree du script" build/Testing/Temporary/LastTest.log || true)
+          echo "seul : ${seul:-introuvable}"
           script="$(cygpath -m "$RUNNER_TEMP")/essaiBlocs.m"
           if [ -f "$script" ]; then
             MATLIBRE_SCRIPT="$script" build/bin/matlibre --path toolbox outils/profil.m \
@@ -343,7 +360,8 @@ jobs:
           else
             echo "script introuvable" > profil.txt
           fi
-          { echo '## Script de tous les blocs (Windows)'; echo; echo "au bureau :${ligne:-introuvable}"
+          { echo '## Script de tous les blocs (Windows)'; echo; echo "au bureau, pendant la batterie :${ligne:-introuvable}"
+            echo; echo "au bureau, seul :${seul:-introuvable}"
             echo; echo '```'; cat profil.txt; echo '```'; } >> "$(cygpath -u "$GITHUB_STEP_SUMMARY")"
       # L'installé emporte ses DLL — runtime du compilateur, OpenBLAS et sa
       # licence, Qt, greffons, qt.conf — et la console démarre sans MSYS2
