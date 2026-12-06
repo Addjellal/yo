@@ -170,7 +170,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E59 | **Fait** (`67c2fa3`, `d56de72`, `222ef34`) : l'appel natif, cinq fois moins cher sous Windows (le dossier courant n'est plus interrogé à chaque appel) ; le script du bureau qui pose et simule tous les blocs prend 8,2 s à la console sous Windows, avec le profil de Linux ; le reste de l'écart était la boucle d'attente du test et la charge de la batterie (détail ci-dessous) | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
+| E59 | **Fait** (`67c2fa3`, `d56de72`, `222ef34`) : l'appel natif, cinq fois moins cher sous Windows (le dossier courant n'est plus interrogé à chaque appel) ; le script du bureau qui pose et simule tous les blocs prend sous Windows 8,1 s au bureau seul (58,4 s le 5 décembre) et 8,7 s à la console, avec le profil de Linux ; le reste de l'écart était la boucle d'attente du test et la charge de la batterie (détail ci-dessous) | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
 | E60 | **P13 — un scalaire sans allocation** : un quart d'une boucle scalaire | ●● | L | moyen (cœur) | gros fichier |
 | E61 | **L'algèbre écrite à la main**, le repli sans OpenBLAS : `eig` symétrique par tridiagonalisation et QR, LU par colonnes et par blocs, produit par blocs et sur les cœurs, SVD de Golub-Kahan (mesures en `reprise.md` §6) | ● (OpenBLAS est désormais trouvé et livré sous Linux et Windows) | L | moyen | gros fichier (`AlgebreLineaire.cpp`) |
 | E62 | **P12** — l'interpréteur sur un fil à pile explicite (même profondeur de récursion sous Windows que sous Linux) | ● | M | moyen | |
@@ -240,18 +240,23 @@ n'était propre à Windows :
    test du bureau pendant que trois autres tests tournent à côté
    (`ctest -j4` sur quatre processeurs).
 
-| script de tous les blocs | bureau, pendant la batterie | console, seule |
-|---|---:|---:|
-| conteneur | 5,3 s (seul) | 5,4 s |
-| Linux (nuit) | 16,6 s | 3,9 s |
-| macOS (nuit) | 12,5 s | 4,6 s |
-| Windows (nuit) | 49,7 s (58,4 s le 5) | **8,2 s** |
+| script de tous les blocs | bureau, pendant la batterie | bureau, seul | console, seule |
+|---|---:|---:|---:|
+| conteneur | — | 5,3 s | 5,4 s |
+| Linux (nuit) | 16,6 s | — | 3,9 s |
+| macOS (nuit) | 27,6 s | 6,4 s | 6,7 s |
+| Windows (nuit) | 48,7 s (58,4 s le 5) | **8,1 s** | 8,7 s |
+
+(Le bureau seul, mesuré par la nuit du 6 décembre après `589e08f`, qui
+le relance hors de la batterie.)
 
 Sous Windows, le profil de la console a les proportions de Linux (`sim`
 9,1 s sur 10,3, la compilation des modèles 6,7 s) : rien n'y est lent
 qui ne le soit ailleurs, la machine est seulement deux fois plus lente.
-La nuit relance désormais le test du bureau seul, après les autres, pour
-lire sa durée hors de la charge.
+La nuit relance désormais le test du bureau seul, après les autres : sous
+Windows, il fait le script en 8,1 s, autant que la console. **E59 est
+clos** : le bureau n'ajoute plus rien, et Windows n'est lent que de la
+lenteur de la machine.
 
 Un second défaut, voisin : une fonction **du dossier courant** n'était
 jamais mise en cache, si bien qu'elle était **relue et réanalysée à

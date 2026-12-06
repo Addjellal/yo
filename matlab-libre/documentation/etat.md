@@ -43,7 +43,7 @@ la fenêtre d'une figure se zoome, se déplace et se tourne à la souris,
 comme dans MATLAB — molette, glisser, double-clic, barre d'outils, `zoom
 on`, `pan on`, `rotate3d on` —, et `xlim` ou `view` rendent ensuite ce
 qu'on voit ; le script du bureau qui pose et simule tous les blocs prend
-sous Windows, à la console, 8,2 s, le profil de Linux (la lenteur qui
+sous Windows 8,1 s au bureau seul (58,4 s le 5), le profil de Linux (la lenteur qui
 restait était celle du test et de la charge de la batterie) ; `toc(t)`,
 `xlim('auto')`, `figure(f)` et `plot(Y)` d'une matrice ne se trompent
 plus. Avec l'accord de l'utilisateur, `f = figure` rend l'objet figure
