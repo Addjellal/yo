@@ -38,7 +38,14 @@ avec recherche, offre l'insertion rapide par double-clic, copier, couper,
 coller, tourner et retourner un bloc, et ouvre un Scope sur ses courbes ;
 `imread` et `imwrite` lisent et écrivent le PNG sans dépendance ; les
 dossiers `private/`, `schur`, `hess` et `sylvester` sont là ; `isequal`
-ne confond plus un vide ou un scalaire avec un tableau.
+ne confond plus un vide ou un scalaire avec un tableau. Le 6 décembre :
+la fenêtre d'une figure se zoome, se déplace et se tourne à la souris,
+comme dans MATLAB — molette, glisser, double-clic, barre d'outils, `zoom
+on`, `pan on`, `rotate3d on` —, et `xlim` ou `view` rendent ensuite ce
+qu'on voit ; le script du bureau qui pose et simule tous les blocs prend
+sous Windows, à la console, 8,2 s, le profil de Linux (la lenteur qui
+restait était celle du test et de la charge de la batterie) ; `toc(t)`,
+`xlim('auto')` et `figure(f)` ne se trompent plus.
 
 ## 1. Ce que MatLibre est aujourd'hui
 
@@ -210,6 +217,7 @@ suivant en donne quelques-unes, prises dans les tests.
 | échanges avec l'espace de travail | un bloc « vers l'espace de travail » y crée sa variable, et un bloc « depuis l'espace de travail » relit la sienne — aux instants donnés, la valeur donnée ; entre eux, la droite qui les joint ; au-delà, la dernière tenue |
 | bibliothèque du bureau | chacun des quarante blocs que la fenêtre Simulink propose est posé puis simulé par le test : elle ne peut donc pas offrir au clic un bloc que `sim` ne connaîtrait pas |
 | l'éditeur suit l'espace de travail | un bloc ajouté au modèle depuis la console paraît sur la toile de l'éditeur sans qu'on y touche : le test le vérifie en comptant les blocs et les liens que l'explorateur montre |
+| la souris dans une figure | un cran de molette au centre d'un tracé de 0 à 10 rapproche de 15 % — `xlim` rend une largeur de 8,5 exactement ; glisser de soixante pixels à droite fait venir ce qui est à gauche ; la loupe arrière double la largeur ; « Restaurer la vue » rend les bornes automatiques (`xlim('mode')` : 'auto') ; sur une surface, glisser de (40, 20) pixels tourne la vue de −37,5° / 30° à −57,5° / 40° ; `zoom on` et `rotate3d on` cochent l'outil dans la fenêtre — chaque geste vérifié par des événements de souris, puis relu par le programme |
 | la toile et le SVG s'accordent | une surface remplie est peinte de la même façon des deux côtés — la toile figeait l'opacité à 0,4 et prenait le contour sur la couleur de fond, si bien qu'un polygone blanc au bord noir y perdait son bord ; c'est mesuré en comptant des pixels |
 | la toile se travaille | prendre un bloc et le déplacer pose sa POSITION dans le modèle, tirer depuis son bord droit jusqu'à un autre bloc pose un lien, « Suppr » retire ce qui est choisi : chaque geste devient une commande, et le test la vérifie en événements de souris puis en relisant le modèle |
 | un fil ne revient pas sur ses pas | quand la cible n'est pas devant la source — ce qu'un bloc déplacé à la souris rend courant —, le fil contourne par un couloir et entre par la gauche ; une liaison directe aurait rebroussé chemin, la pointe de flèche à l'envers |
@@ -304,7 +312,7 @@ programme d'école qui montre à quoi il sert.
 | Graphes | `graph` et `digraph` portent les parcours, les plus courts chemins, les composantes, l'arbre couvrant, le flot maximal, la centralité, et désormais l'énumération des cycles et des chemins simples, la base de cycles, la fermeture et la réduction transitives, la condensation, la renumérotation et l'isomorphisme | la réduction transitive d'un graphe à circuits, refusée parce qu'elle n'y est pas unique ; les composantes biconnexes |
 | Boîtes esquissées | 30 boîtes de 2 à 9 fonctions | les compléter domaine par domaine, en gardant la règle : rien sans test |
 | Performance | l'interpréteur est un parcours d'arbre, une instruction scalaire coûte 0,5 µs dont un quart en allocations ; la console démarre en 0,03 s ; avec LAPACK (OpenBLAS), `eig` d'une matrice symétrique 300×300 prend 6 ms (0,31 s sans), `svd` 20 ms, `A\b` 500×500 4 ms ; `jsondecode` est écrit en langage MATLAB, Simulink interprété bloc par bloc | un scalaire sans allocation, `jsondecode` natif, Simulink par son programme engendré (P13, P11, P38 de l'audit), puis du bytecode |
-| Durée des tests | cinquante-neuf tests — les cinquante scripts, les vérifications C++, le bureau, la ligne de commande sous tube et sous pseudo-terminal, les valeurs des fiches, les doublons de noms — en 10 minutes avec `ctest -j4` : `test_simulink` est coupé en quatre parts de quatre à neuf minutes, `test_aide` tient en quatre ; `ctest -LE lent` laisse les scripts de plus d'une minute et tient en trois minutes, et c'est la passe de chaque poussée dans l'intégration continue | la plus longue part de `test_simulink` (la section 1 à 26) borne la batterie ; la couper plus fin ne gagne plus qu'au-delà de quatre cœurs |
+| Durée des tests | cinquante-neuf tests — les cinquante scripts, les vérifications C++, le bureau, la ligne de commande sous tube et sous pseudo-terminal, les valeurs des fiches, les doublons de noms — en 7 minutes avec `ctest -j4` : `test_simulink` est coupé en quatre parts de quatre à neuf minutes, `test_aide` tient en quatre ; `ctest -LE lent` laisse les scripts de plus d'une minute et tient en trois minutes, et c'est la passe de chaque poussée dans l'intégration continue | la plus longue part de `test_simulink` (la section 1 à 26) borne la batterie ; la couper plus fin ne gagne plus qu'au-delà de quatre cœurs |
 
 Aucun de ces points n'est une régression : ce sont des limites connues,
 écrites dans l'aide des fonctions concernées, qui disent ce qu'elles ne
