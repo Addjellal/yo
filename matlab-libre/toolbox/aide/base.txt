@@ -178,12 +178,17 @@ SUM  Somme des éléments.
     vecteur.
     S = SUM(A,DIM) somme selon la dimension DIM.
     S = SUM(...,'omitnan') ignore les NaN.
+    S = SUM(...,TYPE) fixe la classe de S : 'default' (un single reste
+    single, tout le reste donne un double — un entier aussi), 'double', ou
+    'native' (la classe de A : un entier sature, et un int64 se somme
+    exactement sur ses 64 bits).
 
     Syntaxe
        S = sum(A)
        S = sum(A,dim)
        S = sum(A,'all')
        S = sum(___,'omitnan')
+       S = sum(___,'native')
 
     Exemples
 
@@ -192,6 +197,7 @@ SUM  Somme des éléments.
        sum([1 2; 3 4], 2)    % [3; 7]  — par lignes
        A = magic(4);
        sum(A(:))             % somme de tout
+       sum(int8([100 100]), 'native')   % 127 : la classe int8 sature
 
     Voir aussi PROD, CUMSUM, MEAN, MAX, MIN.
 

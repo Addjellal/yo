@@ -9,6 +9,7 @@
 
 #include "matlibre/AlgebreLineaire.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -132,23 +133,83 @@ Valeur reductionSomme(const Valeur& brut, int dim, bool produit, bool sansNaN) {
     }), v, dim, produit ? 1.0 : 0.0);
 }
 
+// La classe d'une somme ou d'un produit, comme MATLAB la fixe : un single
+// reste single, tout le reste — entiers compris — donne un double
+// (« default » ; sum d'une image uint8 ne sature pas à 255) ; « 'native' »
+// garde la classe de l'entrée, « 'double' » impose le double.
+static Classe classeReduction(const std::vector<Valeur>& args) {
+    const Classe c = args[0].classe;
+    std::string type = "default";
+    for (std::size_t k = 1; k < args.size(); ++k)
+        if (args[k].estTexte() || args[k].estChaine()) {
+            const std::string t = args[k].versTexte();
+            if (t == "double" || t == "native" || t == "default") type = t;
+        }
+    if (type == "double") return Classe::Double;
+    if (c == Classe::Simple) return c;
+    if (type == "native" && (classeEntiere(c) || c == Classe::Logique)) return c;
+    return Classe::Double;
+}
+
+// Somme ou produit d'entiers dans leur classe (« 'native' ») : sur 128
+// bits, exact, saturé à la fin — sum(int64([2^62 1]), 'native') garde son
+// dernier chiffre.
+static Valeur reductionEntiere(const Valeur& v, int dim, bool produit, Classe sortie) {
+    Dims d = v.dims;
+    while ((int)d.size() <= dim) d.push_back(1);
+    Dims rd = d;
+    rd[(std::size_t)dim] = 1;
+    std::size_t interne = 1;
+    for (int k = 0; k < dim; ++k) interne *= (std::size_t)d[(std::size_t)k];
+    const std::size_t taille = (std::size_t)d[(std::size_t)dim];
+    std::size_t externe = 1;
+    for (std::size_t k = (std::size_t)dim + 1; k < d.size(); ++k) externe *= (std::size_t)d[k];
+    const Int128 plafond = (Int128)1 << 100;
+    std::vector<Int128> valeurs(interne * externe, produit ? 1 : 0);
+    for (std::size_t a = 0; a < externe; ++a)
+        for (std::size_t b = 0; b < interne; ++b) {
+            Int128 acc = produit ? 1 : 0;
+            for (std::size_t i = 0; i < taille; ++i) {
+                const Int128 x = entierExact(v, a * interne * taille + b + i * interne);
+                if (!produit) acc += x;
+                else if (__builtin_mul_overflow(acc, x, &acc)) acc = plafond;
+                if (acc > plafond) acc = plafond;
+                if (acc < -plafond) acc = -plafond;
+            }
+            valeurs[a * interne + b] = saturer128(acc, sortie);
+        }
+    Valeur r = valeurEntiers64(sortie, rd, valeurs);
+    r.normaliserDims();
+    return r;
+}
+
+// sum et prod : la réduction en double, puis la classe de MATLAB ; un
+// tableau d'entiers non vide se réduit exactement, dans sa classe.
+static Valeur sommeOuProduit(std::vector<Valeur>& args, bool produit) {
+    const Classe sortie = classeReduction(args);
+    if (videScalaire(args)) {
+        Valeur r = Valeur::scalaire(produit ? 1 : 0);
+        return sortie == Classe::Double ? r : appliquerClasse(r, sortie);
+    }
+    const bool toutes = optionToutesDimensions(args);
+    const Valeur source = toutes ? aplatirColonne(args[0]) : args[0];
+    const int dim = toutes ? 0 : dimensionArgument(args, 1, args[0]);
+    if (classeEntiere(source.classe) && classeEntiere(sortie) && source.im.empty() &&
+        !source.estVide())
+        return reductionEntiere(source, dim, produit, sortie);
+    Valeur r = reductionSomme(source, dim, produit, omettreNaN(args));
+    return sortie == Classe::Double || r.classe == sortie ? r : appliquerClasse(r, sortie);
+}
+
 FONCTION(fnSum) {
     INUTILISE
     exigerArguments(args, 1, 4, "sum");
-    if (videScalaire(args)) return {Valeur::scalaire(0)};
-    if (optionToutesDimensions(args))
-        return {reductionSomme(aplatirColonne(args[0]), 0, false, omettreNaN(args))};
-    int dim = dimensionArgument(args, 1, args[0]);
-    return {reductionSomme(args[0], dim, false, omettreNaN(args))};
+    return {sommeOuProduit(args, false)};
 }
 FONCTION(fnProd) {
     INUTILISE
     exigerArguments(args, 1, 4, "prod");
-    if (videScalaire(args)) return {Valeur::scalaire(1)};
-    if (optionToutesDimensions(args))
-        return {reductionSomme(aplatirColonne(args[0]), 0, true, omettreNaN(args))};
-    int dim = dimensionArgument(args, 1, args[0]);
-    return {reductionSomme(args[0], dim, true, omettreNaN(args))};
+    return {sommeOuProduit(args, true)};
 }
 
 Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false) {
@@ -213,6 +274,21 @@ FONCTION(fnCumprod) {
     return {cumulatif(args[0], dimensionArgument(args, 1, args[0]), true, omettre)};
 }
 
+// L'élément d'un opérande qui répond au K-ième élément d'un résultat
+// diffusé (le même calcul que dans Operations.cpp).
+static std::size_t indiceDiffuse(std::size_t k, const Dims& rd, const Dims& d) {
+    std::size_t reste = k, idx = 0, pas = 1;
+    for (std::size_t i = 0; i < rd.size(); ++i) {
+        const int taille = rd[i] > 0 ? rd[i] : 1;
+        const std::size_t coord = reste % (std::size_t)taille;
+        reste /= (std::size_t)taille;
+        const int di = i < d.size() ? d[i] : 1;
+        idx += (di == 1 ? 0 : coord) * pas;
+        pas *= (std::size_t)std::max(1, di);
+    }
+    return idx;
+}
+
 // max / min : trois formes documentées.
 std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int nargout,
                              bool maximum) {
@@ -226,6 +302,23 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
     if (args.size() >= 2 && !args[1].estVide()) {
         Valeur a = enDouble(args[0]), b = enDouble(args[1]);
         Classe cr = classeResultat(args[0], args[1], nom);
+        // int64 et uint64 : la comparaison exacte, élément par élément ; un
+        // NaN cède la place à l'autre, comme dans MATLAB.
+        if (classe64(cr) && a.im.empty() && b.im.empty()) {
+            const Dims rd = dimsDiffusees(a.dims, b.dims);
+            std::vector<Int128> valeurs(produitDims(rd));
+            for (std::size_t k = 0; k < valeurs.size(); ++k) {
+                const std::size_t ia = indiceDiffuse(k, rd, a.dims), ib = indiceDiffuse(k, rd, b.dims);
+                const bool nanA = !classeEntiere(a.classe) && std::isnan(a.re[ia]);
+                const bool nanB = !classeEntiere(b.classe) && std::isnan(b.re[ib]);
+                const Int128 x = classeEntiere(a.classe) ? saturer128(entierExact(a, ia), cr)
+                                                         : depuisDouble(a.re[ia], cr);
+                const Int128 y = classeEntiere(b.classe) ? saturer128(entierExact(b, ib), cr)
+                                                         : depuisDouble(b.re[ib], cr);
+                valeurs[k] = nanA ? y : nanB ? x : maximum ? std::max(x, y) : std::min(x, y);
+            }
+            return {valeurEntiers64(cr, rd, valeurs)};
+        }
         return {diffuser(a, b,
                          [maximum](double x, double y) {
                              if (std::isnan(x)) return y;
@@ -257,11 +350,29 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
     for (int k = 0; k < dim; ++k) interne *= (std::size_t)d[(std::size_t)k];
     std::size_t taille = (std::size_t)d[(std::size_t)dim];
     std::size_t externe = (taille && interne) ? v.nelem() / (interne * taille) : 0;
+    // int64 et uint64 : les valeurs exactes départagent ce que les doubles
+    // confondent (intmax et intmax - 1 ont le même double).
+    const bool exact = aEntiers64(v);
+    std::vector<Int128> exacts;
+    if (exact) exacts.resize(produitDims(rd));
     for (std::size_t a = 0; a < externe; ++a)
         for (std::size_t b = 0; b < interne; ++b) {
             std::size_t meilleur = 0;
             double meilleureCle = NAN;
             bool trouve = false;
+            if (exact) {
+                Int128 meilleurExact = 0;
+                for (std::size_t i = 0; i < taille; ++i) {
+                    const Int128 x = entierExact(v, a * interne * taille + b + i * interne);
+                    if (i == 0 || (maximum ? x > meilleurExact : x < meilleurExact)) {
+                        meilleurExact = x;
+                        meilleur = i;
+                    }
+                }
+                exacts[a * interne + b] = meilleurExact;
+                idx.re[a * interne + b] = (double)(meilleur + 1);
+                continue;
+            }
             for (std::size_t i = 0; i < taille; ++i) {
                 std::size_t p = a * interne * taille + b + i * interne;
                 double cle = complexe ? std::hypot(v.re[p], v.im[p]) : v.re[p];
@@ -278,6 +389,7 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
             if (complexe) res.im[sortiePos] = trouve ? v.im[source] : NAN;
             idx.re[sortiePos] = (double)(meilleur + 1);
         }
+    if (exact) res = valeurEntiers64(v.classe, rd, exacts);
     res.normaliserDims();
     idx.normaliserDims();
     if (nargout >= 2) return {res, idx};

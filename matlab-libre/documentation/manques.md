@@ -68,9 +68,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 - **`int64` et `uint64`** sont exacts sur leurs 64 bits pour la
   création (`intmax`, `intmin`, `int64(…)`), l'affichage, `+ - * / ^`,
   les comparaisons, `isequal`, l'indexation et la concaténation,
-  `sprintf('%d')`, `num2str`, `mat2str` et les fichiers `.mat` ; les
-  réductions (`sum`, `prod`, `max`, `min`, `sort`), `abs`, `idivide`,
-  `bitshift`, `typecast` et les deux-points calculent encore en double,
+  `sprintf('%d')`, `num2str`, `mat2str`, les fichiers `.mat`,
+  `sum(…, 'native')`, `prod`, `max`, `min` et `abs` ; `cumsum`, `sort`,
+  `unique`, `idivide`, `bitshift`, `typecast` et les deux-points
+  calculent encore en double,
   si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
   produit ou un quotient par un double fractionnaire est exact pour le
   produit, approché pour le quotient.

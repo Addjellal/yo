@@ -594,6 +594,26 @@ save(fichier, 'v');
 relu = load(fichier);
 delete(fichier);
 assert(isequal(relu.v, v) && strcmp(class(relu.v), 'int64'), 'aller-retour MAT');
+% sum et prod : un single reste single ; un entier donne un double par
+% defaut, comme dans MATLAB (sum d'une image uint8 ne sature pas), et
+% 'native' garde sa classe, sature, et calcule exactement.
+assert(isa(sum(int8([100 100])), 'double') && sum(int8([100 100])) == 200, 'entiers : double');
+s = sum(int8([100 100]), 'native');
+assert(isa(s, 'int8') && s == 127, '''native'' : classe gardee, saturation');
+assert(isa(sum(single([1 2])), 'single') && isa(sum(true(1, 3)), 'double'), 'single, logique');
+assert(isa(sum(single([1 2]), 'double'), 'double'), '''double''');
+assert(strcmp(sprintf('%d', sum(int64([2^62 1]), 'native')), '4611686018427387905'), ...
+       'sum native exacte');
+assert(strcmp(sprintf('%d', prod(int64(3) * ones(1, 39), 'native')), '4052555153018976267'), ...
+       'prod native exact');
+assert(isequal(sum(int16([1 2; 3 4]), 2, 'native'), int16([3; 7])), 'selon une dimension');
+% max, min et abs departagent ce que les doubles confondent.
+[plusGrand, ou] = max([grand-1 grand grand-2]);
+assert(plusGrand == grand && ou == 2, 'max exact');
+[plusPetit, ou] = min([grand-1 grand grand-2]);
+assert(plusPetit == grand - 2 && ou == 3, 'min exact');
+assert(max(grand - 1, grand) == grand && min(int64(5), NaN) == 5, 'max de deux');
+assert(abs(intmin('int64')) == grand && abs(-(grand - 1)) == grand - 1, 'abs exact');
 
 disp('numerique : toutes les verifications passent');
 

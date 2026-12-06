@@ -6,6 +6,7 @@
 
 #include "matlibre/AlgebreLineaire.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -90,6 +91,15 @@ FONCTION(fnAbs) {
         for (std::size_t k = 0; k < r.re.size(); ++k) r.re[k] = std::hypot(v.re[k], v.im[k]);
         r.classe = Classe::Double;
         return {r};
+    }
+    // abs(intmin('int64')) sature à intmax, exactement.
+    if (classe64(v.classe)) {
+        std::vector<Int128> valeurs(v.re.size());
+        for (std::size_t k = 0; k < valeurs.size(); ++k) {
+            const Int128 x = entierExact(v, k);
+            valeurs[k] = saturer128(x < 0 ? -x : x, v.classe);
+        }
+        return {valeurEntiers64(v.classe, v.dims, valeurs)};
     }
     return {appliquerReel(v, [](double x) { return std::fabs(x); })};
 }

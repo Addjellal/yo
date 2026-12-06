@@ -53,7 +53,8 @@ colonnes, `NaN` parmi des entiers, complexes). Enfin, `int64` et
 `uint64` deviennent exacts sur leurs 64 bits — `intmax('int64')`
 s'affiche `9223372036854775807`, `int64(2)^62 + 1` garde son dernier
 chiffre — pour le calcul, la comparaison, l'indexation, le texte et les
-`.mat` ; les réductions restent à faire.
+`.mat`, `sum(…, 'native')`, `prod`, `max`, `min`, `abs` ; `cumsum`,
+`sort`, les opérations sur les bits et les deux-points restent à faire.
 
 ## 1. Ce que MatLibre est aujourd'hui
 
