@@ -469,22 +469,33 @@ DRAWNOW  Force le rafraîchissement des figures.
 ```
 FIGURE  Crée une fenêtre de figure, ou en active une.
     FIGURE crée une nouvelle fenêtre et en fait la figure courante.
-    FIGURE(N) fait de la figure numéro N la figure courante, et la crée
-    si elle n'existe pas.
-    F = FIGURE(...) rend la poignée de la figure.
+    FIGURE(N) ou FIGURE(F) fait de la figure numéro N, ou de l'objet F,
+    la figure courante, et la crée si elle n'existe pas.
+    F = FIGURE(...) rend l'objet figure (matlab.ui.Figure), dont on lit et
+    écrit les propriétés au point, comme dans MATLAB : Number, Name,
+    NumberTitle ('on' : le titre « Figure 1: Nom »), Color (le fond),
+    Position, Units ('pixels'), Visible ('off' : pas de fenêtre, la
+    figure se trace et s'exporte), Tag, CurrentAxes, Children. Le numéro
+    tient lieu de poignée : GET(1,'Name'), SET(1,'Name','x').
+    DOUBLE(F) rend le numéro.
+    FIGURE('Nom', valeur, ...) règle ces propriétés à la création.
 
     Syntaxe
        figure
        figure(n)
+       figure(f)
        f = figure
+       f = figure('Name', 'Mesures', 'NumberTitle', 'off')
 
     Exemples
-       figure                     % une fenêtre neuve
+       f = figure;                % une fenêtre neuve
+       f.Name = 'Mesures';
        plot(1:10);
        figure(2); plot(rand(1,10));
-       figure(1);                 % revenir à la première
+       figure(f);                 % revenir à la première
+       f.Number                   % son numéro
 
-    Voir aussi CLF, CLOSE, GCF, SUBPLOT, HOLD.
+    Voir aussi CLF, CLOSE, GCF, GROOT, SUBPLOT, HOLD.
 ```
 
 ## `fill`
@@ -622,6 +633,34 @@ GRID  Quadrillage des axes.
        plot(1:10); grid on
 
     Voir aussi AXIS, BOX, XLIM, YLIM.
+```
+
+## `groot`
+
+```
+GROOT  La racine de l'arbre graphique.
+    R = GROOT rend la racine (matlab.ui.Root), dont dépendent toutes les
+    figures. Ses propriétés : CurrentFigure (la figure courante, qu'on
+    peut régler), Children (les figures ouvertes, la courante en tête),
+    ScreenSize, MonitorPositions, ScreenPixelsPerInch, Units. Le numéro
+    0 tient lieu de racine : GET(0,'ScreenSize').
+    MatLibre ne lit pas l'écran : ScreenSize vaut [1 1 1920 1080] et
+    ScreenPixelsPerInch 96. Les valeurs par défaut
+    (SET(GROOT,'defaultLineLineWidth',2)) ne sont pas tenues : un
+    avertissement le dit.
+
+    Syntaxe
+       r = groot
+       get(groot, 'Nom')
+       set(groot, 'CurrentFigure', f)
+
+    Exemples
+       figure; plot(1:3);
+       r = groot;
+       r.CurrentFigure.Number     % le numéro de la figure courante
+       numel(get(groot, 'Children'))
+
+    Voir aussi FIGURE, GCF, GET, SET.
 ```
 
 ## `hist`

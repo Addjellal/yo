@@ -16,7 +16,7 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | identification | 40 | 0 | 100 % |
 | images | 74 | 0 | 100 % |
 | instruments-financiers | 55 | 0 | 100 % |
-| matlab-graphique | 145 | 0 | 100 % |
+| matlab-graphique | 149 | 0 | 100 % |
 | matlab-langage | 617 | 0 | 100 % |
 | ondelettes | 112 | 0 | 100 % |
 | optimisation-globale | 15 | 0 | 100 % |
@@ -29,7 +29,7 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | symbolique | 36 | 0 | 100 % |
 | types | 100 | 0 | 100 % |
 | vision | 59 | 0 | 100 % |
-| **ensemble** | **2413** | **0** | **100 %** |
+| **ensemble** | **2417** | **0** | **100 %** |
 
 ## Ce qui manque au-delà des fonctions
 

@@ -760,6 +760,39 @@ premiere = gcf;
 figure('Visible', 'off');
 figure(premiere);
 assert(isequal(get(gcf, 'Number'), get(premiere, 'Number')));
+% Les poignees de figure de MATLAB (E64) : « figure » rend un objet, dont
+% on ecrit les proprietes au point ; un numero tient lieu de poignee ;
+% groot est la racine ; double(f) rend le numero.
+f = figure('Visible', 'off', 'Color', 'w', 'NumberTitle', 'off', 'Tag', 'essai');
+assert(isa(f, 'matlab.ui.Figure') && f == gcf && ~(f ~= gcf));
+f.Name = 'Mesures';
+assert(strcmp(get(f.Number, 'Name'), 'Mesures'));
+set(f.Number, 'Name', 'Autre');
+assert(strcmp(f.Name, 'Autre') && double(f) == f.Number);
+assert(isequal(f.Color, [1 1 1]) && strcmp(f.NumberTitle, 'off') && strcmp(f.Tag, 'essai'));
+assert(strcmp(f.Visible, 'off') && strcmp(f.Units, 'pixels'));
+racine = groot;
+assert(isa(racine, 'matlab.ui.Root') && racine.CurrentFigure == f);
+assert(numel(racine.ScreenSize) == 4 && isequal(get(0, 'ScreenSize'), racine.ScreenSize));
+assert(any(get(groot, 'Children') == f));
+autre = figure('Visible', 'off');
+set(groot, 'CurrentFigure', f);
+assert(gcf == f);
+close(autre);
+try
+    f.Couleur = 'w';
+    assert(false, 'une propriete inconnue est refusee');
+catch erreur
+    assert(strcmp(erreur.identifier, 'MATLAB:hg:InvalidProperty'));
+end
+% Une poignee s'affiche comme dans MATLAB, par ses proprietes.
+texte = evalc('f');
+assert(contains(texte, 'Figure (') && contains(texte, 'Number:') && ...
+       ~contains(texte, 'NumeroFigure'));
+plot(1:3);
+texte = evalc('disp(gca)');
+assert(contains(texte, 'XLim:') && ~contains(texte, 'NumeroAxe'));
+close(f);
 caxis([-8 8]);
 assert(isequal(caxis(), [-8 8]));
 clim('auto');

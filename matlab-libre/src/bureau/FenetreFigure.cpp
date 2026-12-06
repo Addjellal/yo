@@ -111,10 +111,12 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
             else if (a->objectName() == nom) a->setChecked(true);
         }
     }
-    if (!figure.figure.nom.empty())
-        setWindowTitle(QStringLiteral("Figure %1 — %2")
-                           .arg(numero_)
-                           .arg(QString::fromStdString(figure.figure.nom)));
+    // Le titre de MATLAB : « Figure 1: Mesures », ou le nom seul quand
+    // NumberTitle est 'off'.
+    const QString nom = QString::fromStdString(figure.figure.nom);
+    if (!figure.figure.titreNumero) setWindowTitle(nom);
+    else if (nom.isEmpty()) setWindowTitle(QStringLiteral("Figure %1").arg(numero_));
+    else setWindowTitle(QStringLiteral("Figure %1: %2").arg(numero_).arg(nom));
 }
 
 void FenetreFigure::closeEvent(QCloseEvent* evenement) {

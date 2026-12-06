@@ -315,6 +315,13 @@ struct Figure {
     // défaut — viridis, faute de pouvoir reprendre parula, propre à
     // MathWorks.
     std::vector<double> palette;
+    // « Color » (vide : le blanc par défaut, peint), « NumberTitle » (le
+    // titre de la fenêtre porte « Figure N: »), « Visible » (sans fenêtre
+    // au bureau), « Tag ».
+    std::string couleur;
+    bool titreNumero = true;
+    bool visible = true;
+    std::string etiquette;
     // L'outil de la souris dans la fenêtre : « zoom », « pan »,
     // « rotate3d », ou vide — les gestes par défaut. « zoom on » le pose.
     std::string outilSouris;
@@ -406,6 +413,10 @@ Valeur poigneeAxesCourants(Interpreteur& it);
 // « xlabel » et « ylabel » la rendent quand on la demande.
 Valeur poigneeTexteCourant(Interpreteur& it, const std::string& cible);
 Valeur poigneeFigureCourante(Interpreteur& it);
+// Pose une propriété d'une figure par son numéro (« figure('Color','w') ») :
+// la même règle que « f.Color = 'w' » ; un nom inconnu est refusé.
+void ecrireProprieteFigure(Interpreteur& it, int numero, const std::string& nom,
+                           const Valeur& valeur);
 // La poignee d'une courbe : « h = plot(x,y) ; set(h,'LineWidth',2) ».
 Valeur poigneeLigne(int figure, int axe, int serie);
 // La poignee d'un texte pose dans un axe : il est range comme une serie,

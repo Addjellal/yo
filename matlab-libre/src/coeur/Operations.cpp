@@ -320,6 +320,15 @@ Valeur operationUnaire(const std::string& op, const Valeur& v) {
     erreur("MATLAB:UndefinedFunction", "Unknown unary operator '" + op + "'.");
 }
 
+// Une poignée graphique : un objet de la famille de MATLAB (matlab.ui.*,
+// matlab.graphics.*) dont les champs désignent une figure ou la racine.
+static bool estPoigneeGraphique(const Valeur& v) {
+    return v.classe == Classe::Objet &&
+           (v.nomObjet.compare(0, 10, "matlab.ui.") == 0 ||
+            v.nomObjet.compare(0, 16, "matlab.graphics.") == 0) &&
+           (v.aChamp("NumeroFigure") || v.aChamp("Racine"));
+}
+
 static void verifierOperandes(const Valeur& a, const Valeur& b, const std::string& op) {
     if (a.classe == Classe::Cellule || b.classe == Classe::Cellule)
         erreur("MATLAB:UndefinedFunction",
@@ -412,6 +421,31 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
             std::string y = texteElement(gb, indexDiffuse(k, rd, gb.dims));
             bool egal = (x == y);
             r.re[k] = (op == "==") ? (egal ? 1 : 0) : (egal ? 0 : 1);
+        }
+        return r;
+    }
+    // Deux poignées graphiques (« f == gcf ») : la même figure, le même
+    // axe, la même courbe. Ce sont des références, comme les objets handle
+    // de MATLAB : on compare ce qu'elles désignent.
+    if ((op == "==" || op == "~=") && estPoigneeGraphique(ga) && estPoigneeGraphique(gb)) {
+        Dims rd = dimsDiffusees(ga.dims, gb.dims);
+        Valeur r;
+        r.classe = Classe::Logique;
+        r.dims = rd;
+        std::size_t n = produitDims(rd);
+        r.re.resize(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::size_t i = indexDiffuse(k, rd, ga.dims), j = indexDiffuse(k, rd, gb.dims);
+            bool egal = ga.nomObjet == gb.nomObjet && ga.champs() == gb.champs();
+            for (const auto& nom : ga.champs()) {
+                if (!egal) break;
+                const Valeur x = ga.champ(nom, i), y = gb.champ(nom, j);
+                egal = x.estNumerique() && y.estNumerique() && x.estScalaire() &&
+                               y.estScalaire()
+                           ? x.re[0] == y.re[0]
+                           : x.versTexte() == y.versTexte();
+            }
+            r.re[k] = (op == "==") == egal ? 1 : 0;
         }
         return r;
     }

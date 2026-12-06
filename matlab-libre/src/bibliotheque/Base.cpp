@@ -1032,6 +1032,10 @@ Valeur convertirVers(const Valeur& v, Classe c) {
     // les convertir donnait une valeur numerique sans donnees, dont la
     // premiere lecture sortait du tableau. MATLAB refuse, en nommant les
     // deux classes.
+    // Une figure se convertit en son numéro (« double(gcf) »).
+    if (v.classe == Classe::Objet && v.nomObjet == "matlab.ui.Figure" &&
+        classeNumerique(c))
+        return appliquerClasse(versDouble(v), c);
     if (v.classe == Classe::Cellule || v.classe == Classe::Structure ||
         v.classe == Classe::Objet || v.classe == Classe::Fonction) {
         Valeur cible;

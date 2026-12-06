@@ -137,6 +137,9 @@ std::uint64_t empreinteFigure(const Figure& f) {
     h = melanger(h, (std::uint64_t)f.hauteur);
     h = melangerTexte(h, f.nom);
     h = melangerTexte(h, f.outilSouris);
+    h = melangerTexte(h, f.couleur);
+    h = melanger(h, (std::uint64_t)f.titreNumero);
+    h = melanger(h, (std::uint64_t)f.visible);
     h = melanger(h, (std::uint64_t)f.axeCourant);
     for (const auto& a : f.axes) {
         if (!a) {

@@ -333,6 +333,13 @@ FONCTION(fnDisp) {
         ecrireCarte(os, it, v, it.formatCompact);
         return {};
     }
+    if (v.classe == Classe::Objet && crochetVueGraphique) {
+        Valeur vue;
+        if (crochetVueGraphique(it, v, vue)) {
+            ecrireValeur(os, vue, (int)it.format, it.formatCompact, 80);
+            return {};
+        }
+    }
     if (v.estScalaire() && (v.estNumerique() || v.classe == Classe::Logique) &&
         !v.estComplexe() && !v.estCreux()) {
         // les entiers et les logiques se serrent : « disp(true) » écrit

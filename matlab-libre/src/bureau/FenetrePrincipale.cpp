@@ -1132,6 +1132,13 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
         if (f.contenu) fenetre->definirFigure(f);
         empreintesFigures_.insert(f.numero, f.empreinte);
         if (!aChange) continue;
+        // « figure('Visible','off') » : la figure existe, se trace et
+        // s'exporte, sans fenêtre — ce qu'on fait pour écrire des images.
+        if (f.contenu) fenetre->setProperty("invisible", !f.figure.visible);
+        if (fenetre->property("invisible").toBool()) {
+            fenetre->hide();
+            continue;
+        }
         if (!fenetre->isVisible()) fenetre->show();
         fenetre->raise();
     }
@@ -1139,8 +1146,10 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
     // « figure(2) » ramène la figure 2 devant, sans rien y tracer.
     if (courante != 0 && courante != figureCouranteVue_) {
         if (FenetreFigure* fenetre = fenetresFigures_.value(courante, nullptr)) {
-            if (!fenetre->isVisible()) fenetre->show();
-            fenetre->raise();
+            if (!fenetre->property("invisible").toBool()) {
+                if (!fenetre->isVisible()) fenetre->show();
+                fenetre->raise();
+            }
         }
     }
     figureCouranteVue_ = courante;
