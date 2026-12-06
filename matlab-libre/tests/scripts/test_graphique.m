@@ -742,6 +742,19 @@ rotate3d(gcf, 'on');
 assert(strcmp(matlibre_outil_souris(), 'rotate3d'));
 rotate3d
 assert(isempty(matlibre_outil_souris()));
+% Une matrice trace une courbe par colonne — par ligne quand c'est sa
+% largeur qui egale la longueur des abscisses —, et le style vaut pour
+% chacune : plot(Y) ne tracait qu'une courbe, plot(1:3, Y) aussi.
+figure('Visible', 'off');
+courbes = plot(rand(3, 2));
+assert(numel(courbes) == 2 && numel(get(courbes(1), 'YData')) == 3);
+courbes = plot(1:3, rand(3, 2), 'r--');
+assert(numel(courbes) == 2 && strcmp(get(courbes(2), 'LineStyle'), '--'));
+courbes = plot(1:4, rand(2, 4));
+assert(numel(courbes) == 2 && numel(get(courbes(1), 'YData')) == 4);
+courbes = plot(magic(3), magic(3));
+assert(numel(courbes) == 3 && isequal(get(courbes(2), 'XData'), [1 5 9]));
+close(gcf);
 % « figure(f) » ramene la figure f, qu'elle soit un numero ou un objet.
 premiere = gcf;
 figure('Visible', 'off');
