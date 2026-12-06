@@ -65,7 +65,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E8 | **Fait** (`7d47bad`, accordé le 6 décembre). **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, dix colonnes par nombre, facteur d'échelle commun d'une matrice (`1.0e+03 *`), complexes `1.0000 + 2.0000i`, entiers d'un milliard et plus en exponentielle, `num2str` d'un tableau. Reste à confronter à MATLAB la largeur des colonnes d'entiers de plus de cinq chiffres | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
+| E8 | **Fait** (`24a501f`, accordé le 6 décembre). **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, dix colonnes par nombre, facteur d'échelle commun d'une matrice (`1.0e+03 *`), complexes `1.0000 + 2.0000i`, entiers d'un milliard et plus en exponentielle, `num2str` d'un tableau. Reste à confronter à MATLAB la largeur des colonnes d'entiers de plus de cinq chiffres | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
 | E9 | **Fait** (`5dd7636`) pour `schur` (réelle et complexe), `hess`, `sylvester`, écrits à la main. Restent `ordschur`, `qz`, `rsf2csf` | ●● | M | faible | |
 | E10 | `get(h,'Color')` rend `'#0072BD'` au lieu du triplet `[0 0.447 0.741]` | ●● | S | moyen (`findobj`, tests) | visible |
 | E11 | Fonctions courantes absentes trouvées en essayant : `animatedline`, `colororder`, `waitbar`, `msgbox`, `questdlg`, `uigetfile`/`uiputfile`, `camlight`, `VideoReader`, `serialport`, `tcpclient` | ●● | M (par lot) | faible | |
@@ -77,7 +77,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E15 | **Fait** (`24e73c1`). **Zoom, déplacement et rotation 3D à la souris** dans la fenêtre de figure : molette, glisser, double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue), `zoom on`, `pan on`, `rotate3d on` effectifs ; le geste entre dans la figure du moteur (`xlim`, `view` le rendent). Restent le curseur de données (E18) et le zoom d'un axe en perspective | ●●● | M | faible | |
+| E15 | **Fait** (`94a0994`). **Zoom, déplacement et rotation 3D à la souris** dans la fenêtre de figure : molette, glisser, double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue), `zoom on`, `pan on`, `rotate3d on` effectifs ; le geste entre dans la figure du moteur (`xlim`, `view` le rendent). Restent le curseur de données (E18) et le zoom d'un axe en perspective | ●●● | M | faible | |
 | E16 | **P10 — PNG sans dépendance.** **Fait** pour les images (`0cf7e34`) : `imread` et `imwrite` en PNG, tous types, comprimé. **Reste** l'export des figures (`print -dpng`, `saveas(…,'png')`, `exportgraphics`) : tramer la toile et ses textes sans Qt, donc une police de traits embarquée (Hershey, domaine public) et un tramage avec anticrénelage | ●●● | L | faible | |
 | E17 | **Éclairage 3D** (`light`, `lighting`, `material`, `camlight`) et **`shading interp`** en vrai dégradé | ●● | M | faible | |
 | E18 | Curseur de données (`datatip`, clic sur une courbe), `ginput` | ●● | M | faible | |
@@ -170,7 +170,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E59 | **Fait** (`67c2fa3`, `d56de72`, `222ef34`) : l'appel natif, cinq fois moins cher sous Windows (le dossier courant n'est plus interrogé à chaque appel) ; le script du bureau qui pose et simule tous les blocs prend sous Windows 8,1 s au bureau seul (58,4 s le 5 décembre) et 8,7 s à la console, avec le profil de Linux ; le reste de l'écart était la boucle d'attente du test et la charge de la batterie (détail ci-dessous) | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
+| E59 | **Fait** (`67c2fa3`, `315d420`, `3fe0bb8`) : l'appel natif, cinq fois moins cher sous Windows (le dossier courant n'est plus interrogé à chaque appel) ; le script du bureau qui pose et simule tous les blocs prend sous Windows 8,1 s au bureau seul (58,4 s le 5 décembre) et 8,7 s à la console, avec le profil de Linux ; le reste de l'écart était la boucle d'attente du test et la charge de la batterie (détail ci-dessous) | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
 | E60 | **P13 — un scalaire sans allocation** : un quart d'une boucle scalaire | ●● | L | moyen (cœur) | gros fichier |
 | E61 | **L'algèbre écrite à la main**, le repli sans OpenBLAS : `eig` symétrique par tridiagonalisation et QR, LU par colonnes et par blocs, produit par blocs et sur les cœurs, SVD de Golub-Kahan (mesures en `reprise.md` §6) | ● (OpenBLAS est désormais trouvé et livré sous Linux et Windows) | L | moyen | gros fichier (`AlgebreLineaire.cpp`) |
 | E62 | **P12** — l'interpréteur sur un fil à pile explicite (même profondeur de récursion sous Windows que sous Linux) | ● | M | moyen | |
@@ -232,10 +232,10 @@ n'était propre à Windows :
 1. **La boucle d'attente du test** tournait à vide (`processEvents` sans
    jamais dormir) et prenait un cœur entier au fil de calcul : 15,2 s au
    bureau contre 8,7 s à la console dans le conteneur. Elle dort
-   désormais (`d56de72`) : 8,9 s.
+   désormais (`315d420`) : 8,9 s.
 2. **Une table écrite en dur** dans `matlibre_sl_physique`, rebâtie à
    chaque appel : 2,7 s sur 8,7 (4 681 appels à 0,6 ms). Gardée en
-   `persistent` (`222ef34`) : la console passe à 5,6 s.
+   `persistent` (`3fe0bb8`) : la console passe à 5,6 s.
 3. **La charge de la batterie** : la durée lue par la nuit est celle du
    test du bureau pendant que trois autres tests tournent à côté
    (`ctest -j4` sur quatre processeurs).
@@ -247,7 +247,7 @@ n'était propre à Windows :
 | macOS (nuit) | 27,6 s | 6,4 s | 6,7 s |
 | Windows (nuit) | 48,7 s (58,4 s le 5) | **8,1 s** | 8,7 s |
 
-(Le bureau seul, mesuré par la nuit du 6 décembre après `589e08f`, qui
+(Le bureau seul, mesuré par la nuit du 6 décembre après `d66912d`, qui
 le relance hors de la batterie.)
 
 Sous Windows, le profil de la console a les proportions de Linux (`sim`
@@ -276,7 +276,7 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E64 | **Fait** (`f7dca39`, accordé le 6 décembre). **Les poignées de figure** : `f = figure` rend l'objet `matlab.ui.Figure` (`f.Name = ...`, `f.Number`, `double(f)`), le numéro tient lieu de poignée (`get(1,'Name')`, `set(1,...)`), `groot` et `0` sont la racine, `f == gcf` compare ; Color, NumberTitle, Visible, Tag, Units, CurrentAxes ; une poignée s'affiche par ses propriétés, comme MATLAB. Restent `UserData` et les valeurs par défaut (`set(groot,'default…')`, qui avertit) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
+| E64 | **Fait** (`6e90420`, accordé le 6 décembre). **Les poignées de figure** : `f = figure` rend l'objet `matlab.ui.Figure` (`f.Name = ...`, `f.Number`, `double(f)`), le numéro tient lieu de poignée (`get(1,'Name')`, `set(1,...)`), `groot` et `0` sont la racine, `f == gcf` compare ; Color, NumberTitle, Visible, Tag, Units, CurrentAxes ; une poignée s'affiche par ses propriétés, comme MATLAB. Restent `UserData` et les valeurs par défaut (`set(groot,'default…')`, qui avertit) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
 | E65 | Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
 | E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
 

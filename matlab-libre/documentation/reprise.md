@@ -24,7 +24,8 @@ minutes, avec et sans LAPACK. La suite est le point 7, P43 (section 6).
 
 - **Branche** : chaque session travaille sur la branche de développement
   que la session lui donne (celle des 1er-4 décembre :
-  `assistant/zealous-mayer-nitzob`), partie de `main`, sur
+  `assistant/zealous-mayer-nitzob`, fusionnée par la PR #9 ; celle du 6
+  décembre : `claude/clone-figures-179656073718611`, la PR suivante), partie de `main`, sur
   `addjellal/yo`. On n'intègre à `main` que par une pull request, qu'on ne
   fusionne que sur l'accord de l'utilisateur, l'intégration continue
   verte.
@@ -236,12 +237,12 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `744a37f`, `66054c5`, `3059ec9`, `c93cd82`, `3e41981`, `e3308c0` | **L'éditeur Simulink, premier lot** : la bibliothèque sous les noms et familles de Simulink, avec recherche ; l'insertion rapide (double-clic sur le fond) ; copier, couper, coller ; tourner, retourner (et l'orientation gardée par le `.slx`, en `BlockRotation`/`BlockMirror`) ; le Scope qui s'ouvre sur ses courbes, et le menu du bloc. |
 | `1872745`, `0cf7e34`, `fe2e3f8` | `isequal([], 16)` rendait vrai (un scalaire comparé à chaque élément) ; **le PNG** en lecture et en écriture, sans dépendance, avec un vrai compresseur DEFLATE ; ses fichiers de référence écrits par Pillow. |
 | `b26ee14`, `a7652f2`, `5dd7636` | `run` d'un chemin relatif et `mfilename` ; **les dossiers `private/`** ; **`schur`, `hess`, `sylvester`**. |
-| `d56de72`, `222ef34`, `589e08f` | **E59, fini** : la boucle d'attente du test du bureau tournait à vide et prenait un cœur au calcul (15,2 → 8,9 s) ; une table de `matlibre_sl_physique` rebâtie à chaque appel coûtait 2,7 s sur 8,7 ; la durée lue par la nuit était prise pendant la batterie. Sous Windows, le bureau seul fait le script en 8,1 s (58,4 s le 5 décembre), la console en 8,7 s, avec le profil de Linux. `outils/profil.m` et `MATLIBRE_ESSAI_BLOCS` : le script rejoué sous le profileur, chaque nuit, sur les trois systèmes. |
-| `fe4e4a8`, `8b172b0` | Trouvés en route : `toc(t)` ignorait son argument (`sim` lance un `tic`) ; `xlim('auto')` posait les bornes [97 117], et `zoom out` avec lui — `xlim`, `ylim`, `zlim` prennent `'manual'` et `'mode'` ; `figure(f)` refusait l'objet figure. |
-| `2262bb4` | `plot(Y)` d'une matrice ne traçait qu'une courbe (les colonnes bout à bout), `plot(x,Y)` aussi pour `x` en ligne, et le style se perdait : une courbe par colonne (ou par ligne), comme MATLAB. |
-| `f7dca39` | **E64 : les poignées de figure** — `figure` rend l'objet `matlab.ui.Figure` ; numéro et objet s'emploient l'un pour l'autre (`get(1,'Name')`, `double(f)`, `f == gcf`) ; `groot` ; Color (peint), NumberTitle (« Figure 1: Nom »), Visible (pas de fenêtre), Tag ; une poignée s'affiche par ses propriétés, comme MATLAB (`crochetVueGraphique`). `ishghandle`. |
-| `7d47bad` | **E8 : `format short`** — dix colonnes par nombre, facteur commun dès 1000, entiers mêlés de `NaN`, complexes `1.0000 + 2.0000i`, `1e10` en exponentielle ; `num2str` d'un tableau par l'algorithme de MATLAB. |
-| `24e73c1` | **E15 : la souris dans les figures** — molette, glisser (déplacer un axe plan, tourner un axe en perspective), double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue) ; `zoom on`, `pan on`, `rotate3d on` choisissent l'outil ; le geste entre dans la figure du moteur (`Moteur::reglerVue`), `xlim` et `view` le rendent. Le dessin dit où il pose chaque axe (`Toile::cadreAxe`). `view(30,40)` à la console repeint enfin la fenêtre. |
+| `315d420`, `3fe0bb8`, `d66912d` | **E59, fini** : la boucle d'attente du test du bureau tournait à vide et prenait un cœur au calcul (15,2 → 8,9 s) ; une table de `matlibre_sl_physique` rebâtie à chaque appel coûtait 2,7 s sur 8,7 ; la durée lue par la nuit était prise pendant la batterie. Sous Windows, le bureau seul fait le script en 8,1 s (58,4 s le 5 décembre), la console en 8,7 s, avec le profil de Linux. `outils/profil.m` et `MATLIBRE_ESSAI_BLOCS` : le script rejoué sous le profileur, chaque nuit, sur les trois systèmes. |
+| `c17da46`, `79e2bdf` | Trouvés en route : `toc(t)` ignorait son argument (`sim` lance un `tic`) ; `xlim('auto')` posait les bornes [97 117], et `zoom out` avec lui — `xlim`, `ylim`, `zlim` prennent `'manual'` et `'mode'` ; `figure(f)` refusait l'objet figure. |
+| `e9884d7` | `plot(Y)` d'une matrice ne traçait qu'une courbe (les colonnes bout à bout), `plot(x,Y)` aussi pour `x` en ligne, et le style se perdait : une courbe par colonne (ou par ligne), comme MATLAB. |
+| `6e90420` | **E64 : les poignées de figure** — `figure` rend l'objet `matlab.ui.Figure` ; numéro et objet s'emploient l'un pour l'autre (`get(1,'Name')`, `double(f)`, `f == gcf`) ; `groot` ; Color (peint), NumberTitle (« Figure 1: Nom »), Visible (pas de fenêtre), Tag ; une poignée s'affiche par ses propriétés, comme MATLAB (`crochetVueGraphique`). `ishghandle`. |
+| `24a501f` | **E8 : `format short`** — dix colonnes par nombre, facteur commun dès 1000, entiers mêlés de `NaN`, complexes `1.0000 + 2.0000i`, `1e10` en exponentielle ; `num2str` d'un tableau par l'algorithme de MATLAB. |
+| `94a0994` | **E15 : la souris dans les figures** — molette, glisser (déplacer un axe plan, tourner un axe en perspective), double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue) ; `zoom on`, `pan on`, `rotate3d on` choisissent l'outil ; le geste entre dans la figure du moteur (`Moteur::reglerVue`), `xlim` et `view` le rendent. Le dessin dit où il pose chaque axe (`Toile::cadreAxe`). `view(30,40)` à la console repeint enfin la fenêtre. |
 
 ## 4. Les pièces récentes, et où elles sont
 
