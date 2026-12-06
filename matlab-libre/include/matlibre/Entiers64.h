@@ -1,0 +1,60 @@
+// Entiers64.h — int64 et uint64 exacts (P43).
+//
+// Les nombres d'une Valeur sont rangés en double ; un double ne tient que
+// 53 bits, si bien qu'un int64 au-delà de 2^53 perd ses derniers chiffres.
+// Le tampon d'un tableau int64 ou uint64 peut porter, à côté de ses
+// doubles, les 64 bits exacts de chaque élément (Entiers64, Tampon.h).
+// Ce qui suit les lit et les écrit. Les calculs s'y font sur 128 bits :
+// la somme, le produit de deux entiers de 64 bits y tiennent, et la
+// saturation de MATLAB se fait à la fin, une fois.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "matlibre/Valeur.h"
+
+namespace matlibre {
+
+__extension__ typedef __int128 Int128;
+__extension__ typedef unsigned __int128 UInt128;
+
+// int64 ou uint64 : les deux classes qu'un double ne tient pas.
+bool classe64(Classe c);
+// Vrai si le tableau porte ses valeurs exactes.
+bool aEntiers64(const Valeur& v);
+// La valeur entière d'un élément d'un tableau entier (de toute classe) :
+// l'exacte si le tampon la porte, celle du double sinon, ramenée dans les
+// bornes de la classe.
+Int128 entierExact(const Valeur& v, std::size_t k);
+// Ramène dans les bornes d'une classe entière, comme MATLAB sature.
+Int128 saturer128(Int128 x, Classe c);
+// Un double vers une classe entière : l'arrondi de MATLAB (au plus loin de
+// zéro), NaN vers 0, la saturation aux bornes — sans passer par un double
+// pour les bornes : intmax('int64') vaut 2^63 - 1, non 2^63.
+Int128 depuisDouble(double x, Classe c);
+// Un tableau int64 ou uint64 de valeurs exactes (déjà dans les bornes) :
+// les doubles approchés, et les entiers exacts à côté.
+Valeur valeurEntiers64(Classe c, const Dims& dims, const std::vector<Int128>& valeurs);
+// Pose les valeurs exactes sur un tableau déjà rempli de ses doubles.
+void poserEntiers64(Valeur& v, const std::vector<Int128>& valeurs);
+// Les opérations qui ne font que déplacer des éléments — indexer, écrire
+// à des indices, concaténer, transposer — retrouvent d'où vient chaque
+// élément en rejouant la même opération sur une ombre : un tableau double
+// de mêmes dimensions dont chaque élément porte son numéro, de PREMIER à
+// PREMIER + n - 1. Le numéro 0 est un remplissage (un tableau qui grandit).
+Valeur ombre(const Valeur& v, double premier);
+// Reporte sur RESULTAT (int64 ou uint64) les valeurs exactes de ses
+// sources, d'après les numéros qu'a rendus l'ombre : SOURCES[j] a reçu les
+// numéros PREMIERS[j] et suivants.
+void reporterEntiers64(Valeur& resultat, const Valeur& numeros,
+                       const std::vector<const Valeur*>& sources,
+                       const std::vector<double>& premiers);
+// Vrai si l'une des valeurs porte des entiers exacts : seul cas où les
+// opérations de déplacement ont à rejouer leur ombre.
+bool sourceEntiers64(const std::vector<const Valeur*>& sources);
+
+// Le texte décimal d'un entier de 128 bits.
+std::string texteEntier(Int128 x);
+
+}  // namespace matlibre

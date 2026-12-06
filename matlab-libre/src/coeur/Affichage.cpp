@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "matlibre/Creux.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -121,6 +122,17 @@ static PlanColonne planifier(const Valeur& v, Format format) {
             maxAbs = std::max(maxAbs, m);
             if (m != 0) minAbs = std::min(minAbs, m);
         }
+    }
+    // Un tableau d'une classe entière s'écrit toujours en entiers, et en
+    // entier : intmax('int64') montre ses dix-neuf chiffres, non
+    // « 1.0e+18 * 9.2234 ».
+    if (classeEntiere(v.classe) && v.im.empty()) {
+        p.entiers = true;
+        int largeurMax = 1;
+        for (std::size_t k = 0; k < v.re.size(); ++k)
+            largeurMax = std::max(largeurMax, (int)texteEntier(entierExact(v, k)).size());
+        p.largeur = largeurMax + 3;
+        return p;
     }
     if (!aFini) maxAbs = 1.0;
     if (!std::isfinite(minAbs)) minAbs = maxAbs;
@@ -256,6 +268,8 @@ static std::string texteElement(const Valeur& e, std::size_t k, int format) {
         double im = e.im[k];
         return partie(e.re[k]) + (im < 0 ? " - " : " + ") + partie(std::fabs(im)) + "i";
     }
+    // Un entier s'écrit en entier, exact : « x = 9223372036854775807 ».
+    if (classeEntiere(e.classe)) return texteEntier(entierExact(e, k));
     return rendreScalaire(e.re[k], format, simple);
 }
 
@@ -384,7 +398,9 @@ static void ecrireNumerique(std::ostream& os, const Valeur& v, Format format,
                 std::size_t k = (std::size_t)i + (std::size_t)j * l;
                 // Un complexe garde ses deux parties écrites en entier :
                 // MATLAB montre « 0.0000 + 1.0000i », non « 0 + 1.0000i ».
-                std::string texte = v.estComplexe() && v.re[k] == 0 && !p.entiers
+                std::string texte = classeEntiere(v.classe) && !v.estComplexe()
+                                        ? texteEntier(entierExact(v, k))
+                                    : v.estComplexe() && v.re[k] == 0 && !p.entiers
                                         ? formater("%.*f", p.decimales, 0.0)
                                         : cellule(v.re[k], p, format);
                 if (v.estComplexe()) {

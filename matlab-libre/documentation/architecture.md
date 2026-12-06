@@ -37,6 +37,18 @@ Les nombres sont toujours stockés en `double`, y compris pour `int8` ou
 C'est plus simple qu'un gabarit par type, et le comportement observable
 est le même — `int8(200)` vaut bien 127, `int32(7)/int32(2)` vaut bien 4.
 
+Sauf pour `int64` et `uint64` : un double ne tient que 53 bits. Leur
+tampon porte donc, à côté des doubles qui restent la valeur approchée que
+lit tout le reste du code, les 64 bits exacts de chaque élément
+(`Entiers64.h`). Toute écriture dans les doubles les efface : un calcul
+qui ne les connaît pas retombe sur la valeur approchée, il ne lit jamais
+une valeur exacte périmée. Les opérations arithmétiques et les
+comparaisons se font sur 128 bits et saturent à la fin ; celles qui ne
+font que déplacer des éléments — indexer, écrire, supprimer, concaténer,
+transposer — rejouent la même opération sur une « ombre » dont chaque
+élément porte son numéro, ce qui dit d'où vient chaque valeur exacte sans
+toucher à leur logique.
+
 Le rangement est celui de MATLAB : par colonnes.
 
 ## Les deux ambiguïtés du langage

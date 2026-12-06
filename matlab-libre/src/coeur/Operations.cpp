@@ -8,6 +8,7 @@
 
 #include "matlibre/AlgebreLineaire.h"
 #include "matlibre/Creux.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 
 namespace matlibre {
@@ -215,7 +216,16 @@ static Valeur puissanceElement(const Valeur& a, const Valeur& b) {
                             });
 }
 
+static Valeur transposerBrut(const Valeur& a, bool conjuguee);
+
+// La transposée, et les entiers exacts qu'elle déplace (Entiers64.h).
 Valeur transposer(const Valeur& a, bool conjuguee) {
+    Valeur r = transposerBrut(a, conjuguee);
+    if (aEntiers64(a)) reporterEntiers64(r, transposerBrut(ombre(a, 1), false), {&a}, {1});
+    return r;
+}
+
+static Valeur transposerBrut(const Valeur& a, bool conjuguee) {
     if (a.estCreux()) return transposeeCreuse(a);
     if (a.dims.size() > 2)
         erreur("MATLAB:transpose:NDArray", "Transpose on ND array is not defined.");
@@ -298,6 +308,13 @@ Valeur operationUnaire(const std::string& op, const Valeur& v) {
     if (op == "+") return v;
     if (op == "-") {
         Valeur a = preparer(v);
+        // -intmin('int64') sature à intmax, exactement.
+        if (classe64(a.classe) && a.im.empty()) {
+            std::vector<Int128> valeurs(a.re.size());
+            for (std::size_t k = 0; k < valeurs.size(); ++k)
+                valeurs[k] = saturer128(-entierExact(a, k), a.classe);
+            return valeurEntiers64(a.classe, a.dims, valeurs);
+        }
         Valeur r = a;
         for (auto& x : r.re) x = -x;
         for (auto& x : r.im) x = -x;
@@ -346,6 +363,230 @@ static void verifierOperandes(const Valeur& a, const Valeur& b, const std::strin
 static bool scalaireSimple(const Valeur& v) {
     return v.classe == Classe::Double && v.im.empty() && v.re.size() == 1 &&
            v.dims.size() == 2 && v.dims[0] == 1 && v.dims[1] == 1;
+}
+
+
+// --- int64 et uint64 exacts (P43) ------------------------------------------
+//
+// Un calcul dont le résultat est int64 ou uint64 se fait sur 128 bits, à
+// partir des valeurs exactes des opérandes, et ne sature qu'à la fin, comme
+// MATLAB : int64(2)^62 + 1 vaut 4611686018427387905, non 2^62. Un opérande
+// double entier y entre exactement ; un double fractionnaire aussi, pour
+// la somme et le produit (un double est m·2^e, m sur 53 bits) ; pour le
+// reste — division par un fractionnaire, puissance non entière, NaN, Inf —
+// le calcul se fait en double, comme avant, puis sature.
+
+namespace {
+
+struct OperandeEntier {
+    bool entier = true;
+    Int128 n = 0;      // la valeur, si elle est entière
+    double d = 0;      // sinon, le double
+};
+
+OperandeEntier operandeEntier(const Valeur& v, std::size_t k) {
+    OperandeEntier o;
+    if (classeEntiere(v.classe)) {
+        o.n = entierExact(v, k);
+        return o;
+    }
+    const double x = v.re.empty() ? 0.0 : v.re[k];
+    o.d = x;
+    if (std::isfinite(x) && x == std::floor(x) && std::fabs(x) < 8.5e37) o.n = (Int128)x;
+    else o.entier = false;
+    return o;
+}
+
+// Arrondi de MATLAB d'un quotient exact q = a / b : au plus près, la moitié
+// loin de zéro.
+Int128 quotientArrondi(Int128 a, Int128 b) {
+    Int128 q = a / b, r = a % b;
+    Int128 deuxR = r < 0 ? -2 * r : 2 * r, absB = b < 0 ? -b : b;
+    if (deuxR >= absB) q += ((a < 0) != (b < 0)) ? -1 : 1;
+    return q;
+}
+
+// Le produit, ou sa saturation quand il déborde 128 bits (deux uint64
+// proches de 2^64).
+Int128 produitSature(Int128 a, Int128 b) {
+    Int128 r;
+    if (__builtin_mul_overflow(a, b, &r)) {
+        const Int128 grand = (Int128)1 << 100;
+        return ((a < 0) != (b < 0)) ? -grand : grand;
+    }
+    return r;
+}
+
+// n + d, d fractionnaire fini : n + ⌊d⌋ + f, 0 < f < 1, arrondi exactement.
+Int128 sommeFraction(Int128 n, double d) {
+    const double plancher = std::floor(d);
+    const double f = d - plancher;   // exact : d et ⌊d⌋ ont le même exposant
+    Int128 base = n + (Int128)plancher;
+    if (f > 0.5 || (f == 0.5 && base >= 0)) base += 1;
+    return base;
+}
+
+// n · d, d fractionnaire fini : d = m · 2^e avec m entier sur 53 bits, e < 0.
+bool produitFraction(Int128 n, double d, Int128& resultat) {
+    int e = 0;
+    const double mantisse = std::frexp(d, &e);      // d = mantisse · 2^e
+    const Int128 m = (Int128)std::ldexp(mantisse, 53);  // exact
+    e -= 53;                                          // d = m · 2^e
+    if (e >= 0) return false;                         // d serait entier
+    Int128 p;
+    if (__builtin_mul_overflow(n, m, &p)) return false;
+    if (-e >= 120) {
+        resultat = 0;
+        return true;
+    }
+    const Int128 diviseur = (Int128)1 << -e;
+    resultat = quotientArrondi(p, diviseur);
+    return true;
+}
+
+// a ^ b, b entier positif ou nul : par carrés successifs, saturés en route.
+Int128 puissanceEntiere(Int128 a, Int128 b) {
+    Int128 r = 1;
+    const Int128 plafond = (Int128)1 << 100;
+    while (b > 0) {
+        if (b & 1) r = produitSature(r, a);
+        b >>= 1;
+        if (b) a = produitSature(a, a);
+        if (r > plafond) r = plafond;
+        if (r < -plafond) r = -plafond;
+        if (a > plafond) a = plafond;
+        if (a < -plafond) a = -plafond;
+    }
+    return r;
+}
+
+// Un double qu'on peut ramener à 128 bits : fini, et loin des bornes.
+bool representable(double d) { return std::isfinite(d) && std::fabs(d) < 8.5e37; }
+
+// Le calcul d'un élément ; rend faux quand il faut passer par le double.
+bool calculEntier(const std::string& op, const OperandeEntier& x, const OperandeEntier& y,
+                  Int128& r) {
+    if (op == "+" || op == "-") {
+        if (x.entier && y.entier) {
+            r = op == "+" ? x.n + y.n : x.n - y.n;
+            return true;
+        }
+        if (x.entier && representable(y.d)) {
+            r = sommeFraction(x.n, op == "+" ? y.d : -y.d);
+            return true;
+        }
+        if (y.entier && representable(x.d)) {
+            r = sommeFraction(op == "+" ? y.n : -y.n, x.d);
+            return true;
+        }
+        return false;
+    }
+    if (op == ".*" || op == "*") {
+        if (x.entier && y.entier) {
+            r = produitSature(x.n, y.n);
+            return true;
+        }
+        if (x.entier && representable(y.d)) return produitFraction(x.n, y.d, r);
+        if (y.entier && representable(x.d)) return produitFraction(y.n, x.d, r);
+        return false;
+    }
+    if (op == "./" || op == "/") {
+        if (!x.entier || !y.entier) return false;
+        if (y.n == 0) {
+            const Int128 grand = (Int128)1 << 100;
+            r = x.n > 0 ? grand : (x.n < 0 ? -grand : 0);
+            return true;
+        }
+        r = quotientArrondi(x.n, y.n);
+        return true;
+    }
+    if (op == ".^" || op == "^") {
+        if (!x.entier || !y.entier || y.n < 0) return false;
+        r = puissanceEntiere(x.n, y.n);
+        return true;
+    }
+    return false;
+}
+
+// -1, 0, 1 selon que x est plus petit, égal ou plus grand que y ; 2 si
+// l'un est NaN.
+int comparerEntier(const OperandeEntier& x, const OperandeEntier& y) {
+    if (x.entier && y.entier) return x.n < y.n ? -1 : (x.n > y.n ? 1 : 0);
+    if (!x.entier && !y.entier) {
+        if (std::isnan(x.d) || std::isnan(y.d)) return 2;
+        return x.d < y.d ? -1 : (x.d > y.d ? 1 : 0);
+    }
+    const bool inverse = !x.entier;            // on compare n à d
+    const Int128 n = inverse ? y.n : x.n;
+    const double d = inverse ? x.d : y.d;
+    int c;
+    if (std::isnan(d)) return 2;
+    if (d >= 8.5e37) c = -1;
+    else if (d <= -8.5e37) c = 1;
+    else c = n <= (Int128)std::floor(d) ? -1 : 1;  // d n'est pas entier : n ≠ d
+    return inverse ? -c : c;
+}
+
+}  // namespace
+
+// Rend vrai et pose R quand l'opération porte sur un int64 ou un uint64
+// réel et se fait exactement.
+static bool operationEntiere64(const std::string& op, const Valeur& a, const Valeur& b,
+                               Classe cr, Valeur& resultat) {
+    // Le cas courant — aucun int64 ni uint64 — ne paie qu'un test de classe.
+    if (!classe64(a.classe) && !classe64(b.classe)) return false;
+    if (a.estComplexe() || b.estComplexe()) return false;
+    const bool comparaison = op == "==" || op == "~=" || op == "<" || op == "<=" ||
+                             op == ">" || op == ">=";
+    const bool element = op == "+" || op == "-" || op == ".*" || op == "./" || op == ".^" ||
+                         (op == "*" && (a.estScalaire() || b.estScalaire())) ||
+                         (op == "/" && b.estScalaire()) ||
+                         (op == "^" && a.estScalaire() && b.estScalaire());
+    if (!comparaison && !element) return false;
+    if (comparaison ? !(classe64(a.classe) || classe64(b.classe)) : !classe64(cr)) return false;
+    Dims rd = dimsDiffusees(a.dims, b.dims);
+    const std::size_t n = produitDims(rd);
+    if (comparaison) {
+        Valeur r;
+        r.classe = Classe::Logique;
+        r.dims = rd;
+        r.re.resize(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const int c = comparerEntier(operandeEntier(a, indexDiffuse(k, rd, a.dims)),
+                                         operandeEntier(b, indexDiffuse(k, rd, b.dims)));
+            bool v;
+            if (c == 2) v = op == "~=";
+            else if (op == "==") v = c == 0;
+            else if (op == "~=") v = c != 0;
+            else if (op == "<") v = c < 0;
+            else if (op == "<=") v = c <= 0;
+            else if (op == ">") v = c > 0;
+            else v = c >= 0;
+            r.re[k] = v ? 1.0 : 0.0;
+        }
+        resultat = r;
+        return true;
+    }
+    std::vector<Int128> valeurs(n);
+    for (std::size_t k = 0; k < n; ++k) {
+        const std::size_t ia = indexDiffuse(k, rd, a.dims), ib = indexDiffuse(k, rd, b.dims);
+        const OperandeEntier x = operandeEntier(a, ia), y = operandeEntier(b, ib);
+        Int128 r;
+        if (!calculEntier(op, x, y, r)) {
+            // Le calcul en double, comme avant, saturé dans la classe.
+            const double u = a.re.empty() ? 0.0 : a.re[ia], w = b.re.empty() ? 0.0 : b.re[ib];
+            double z;
+            if (op == "+") z = u + w;
+            else if (op == "-") z = u - w;
+            else if (op == ".*" || op == "*") z = u * w;
+            else if (op == "./" || op == "/") z = w == 0 ? (u > 0 ? INFINITY : (u < 0 ? -INFINITY : 0.0)) : u / w;
+            else z = std::pow(u, w);
+            r = depuisDouble(z, cr);
+        }
+        valeurs[k] = saturer128(r, cr);
+    }
+    resultat = valeurEntiers64(cr, rd, valeurs);
+    return true;
 }
 
 Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& gb) {
@@ -452,6 +693,10 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
     verifierOperandes(ga, gb, op);
     Valeur a = preparer(ga), b = preparer(gb);
     Classe cr = classeResultat(a, b, op);
+    {
+        Valeur exact;
+        if (operationEntiere64(op, a, b, cr, exact)) return exact;
+    }
 
     if (op == "+" || op == "-") {
         if (a.estComplexe() || b.estComplexe()) {
@@ -724,7 +969,28 @@ static Valeur convertirPour(const Valeur& v, Classe c) {
     return r;
 }
 
+static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimension);
+
+// La concaténation, et les entiers exacts qu'elle déplace : [intmax('int64')
+// x] garde ses dix-neuf chiffres (Entiers64.h).
 Valeur concatener(const std::vector<Valeur>& elementsBruts, int dimension) {
+    Valeur r = concatenerBrut(elementsBruts, dimension);
+    std::vector<const Valeur*> sources;
+    for (const auto& e : elementsBruts) sources.push_back(&e);
+    if (!classe64(r.classe) || !sourceEntiers64(sources)) return r;
+    std::vector<Valeur> ombres;
+    std::vector<double> premiers;
+    double premier = 1;
+    for (const auto& e : elementsBruts) {
+        premiers.push_back(premier);
+        ombres.push_back(ombre(e, premier));
+        premier += (double)e.nelem();
+    }
+    reporterEntiers64(r, concatenerBrut(ombres, dimension), sources, premiers);
+    return r;
+}
+
+static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimension) {
     std::vector<Valeur> elements;
     for (const auto& e : elementsBruts) {
         // MATLAB n'ignore dans une concatenation que le vide « [] », celui

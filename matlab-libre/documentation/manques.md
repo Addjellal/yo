@@ -65,6 +65,15 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   défaut est réel et connu ; il n'est pas corrigé.
 
 ### Langage
+- **`int64` et `uint64`** sont exacts sur leurs 64 bits pour la
+  création (`intmax`, `intmin`, `int64(…)`), l'affichage, `+ - * / ^`,
+  les comparaisons, `isequal`, l'indexation et la concaténation,
+  `sprintf('%d')`, `num2str`, `mat2str` et les fichiers `.mat` ; les
+  réductions (`sum`, `prod`, `max`, `min`, `sort`), `abs`, `idivide`,
+  `bitshift`, `typecast` et les deux-points calculent encore en double,
+  si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
+  produit ou un quotient par un double fractionnaire est exact pour le
+  produit, approché pour le quotient.
 
 - **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
   `events` sont analysés, les écouteurs manquent. Les **classes poignées**
@@ -955,10 +964,12 @@ de MatLibre ne fait pas comme celle de MathWorks.
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,
   arrêté à un résidu relatif de 1e-12 — : la solution est juste à 1e-10
   environ, non à la précision machine du solveur direct de MATLAB.
-- **`format short` d'une matrice** n'écrit pas le facteur d'échelle commun
-  de MATLAB (« 1.0e+03 * ») : chaque élément garde ses quatre décimales.
-  Un scalaire, lui, passe en notation exponentielle hors de [0.001, 1000)
-  comme dans MATLAB.
+- **`format short`** suit MATLAB pour les cas courants : dix colonnes par
+  nombre, facteur commun d'une matrice (« 1.0e+03 * ») dès mille ou sous
+  un millième, entiers mêlés de `NaN` ou `Inf` sans décimales, un entier
+  d'un milliard ou plus en notation exponentielle, complexes
+  `1.0000 + 2.0000i`. La largeur des colonnes d'entiers de plus de cinq
+  chiffres n'a pas été confrontée à MATLAB.
 - **Précision variable** (`vpa`) et calcul symbolique complet : la boîte
   Symbolique couvre le dérivé, l'intégré simple et la résolution
   polynomiale, non l'algèbre générale.

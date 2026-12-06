@@ -443,8 +443,16 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 **Depuis décembre 2026, la suite est le tableau `ecarts-clone.md`**, dans
 l'ordre de sa dernière section, accordé par l'utilisateur. Ses points 1 à
-6 sont faits, et E64 (section 3). On reprend au **point 7, P43** (`int64`
-exacts, sujet par sujet, accordé), puis `uicontrol` et les boîtes
+6 sont faits, et E64 (section 3). Le **point 7, P43** (`int64` exacts,
+accordé) a fait sa première étape le 6 décembre : le stockage
+(`Entiers64.h`, des 64 bits exacts dans le tampon, effacés par toute
+écriture), l'affichage, l'arithmétique et les comparaisons sur 128 bits,
+les déplacements (indexation, écriture, concaténation, transposée, par
+une « ombre » numérotée), le texte et les `.mat`. La deuxième étape :
+`sum`, `prod`, `cumsum`, `max`, `min`, `sort`, `unique`, `abs`, `idivide`,
+`bitshift` et les `bit*`, `typecast`, les deux-points — chacun lit
+`entierExact` et rend `valeurEntiers64` ; le test est dans
+`test_numerique` (section « int64 et uint64 exacts »). Puis `uicontrol` et les boîtes
 standard (E21, E22), le second lot de l'éditeur Simulink, etc. P10 n'est
 fait qu'à moitié : les images ; l'export des figures en PNG reste (E16).
 Deux restes d'E64 : `UserData` d'une figure (il faudrait ranger une

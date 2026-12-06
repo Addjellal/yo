@@ -1,4 +1,5 @@
 #include "matlibre/Valeur.h"
+#include "matlibre/Entiers64.h"
 
 #include <algorithm>
 #include <cmath>
@@ -407,6 +408,18 @@ Valeur versDouble(const Valeur& v) {
 }
 
 Valeur appliquerClasse(Valeur v, Classe c) {
+    // int64 et uint64 : les valeurs exactes, tirées de celles de la source
+    // si elle en porte, de ses doubles sinon — sans repasser par un double
+    // pour les bornes, que 2^63 - 1 déborde.
+    if (classe64(c) && v.im.empty() && classeNumerique(v.classe) &&
+        v.classe != Classe::Logique) {
+        std::vector<Int128> exacts(v.re.size());
+        for (std::size_t k = 0; k < exacts.size(); ++k)
+            exacts[k] = classeEntiere(v.classe) ? saturer128(entierExact(v, k), c)
+                                                : depuisDouble(v.re[k], c);
+        Valeur r = valeurEntiers64(c, v.dims, exacts);
+        return r;
+    }
     if (c == Classe::Logique) {
         for (auto& x : v.re) x = (x != 0.0) ? 1.0 : 0.0;
         v.im.clear();

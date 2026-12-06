@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -178,6 +179,8 @@ FONCTION(fnIntmax) {
     Classe c = classeDepuisNom(nom, &trouve);
     if (!trouve || !classeEntiere(c))
         erreur("MATLAB:intmax:invalidClassName", "Invalid integer class name.");
+    // int64 et uint64 : la borne exacte, 2^63 - 1 et non le double 2^63.
+    if (classe64(c)) return {appliquerClasse(Valeur::scalaire(borneHaute(c)), c)};
     Valeur v = Valeur::scalaire(borneHaute(c));
     v.classe = c;
     return {v};
@@ -189,6 +192,8 @@ FONCTION(fnIntmin) {
     Classe c = classeDepuisNom(nom, &trouve);
     if (!trouve || !classeEntiere(c))
         erreur("MATLAB:intmin:invalidClassName", "Invalid integer class name.");
+    // int64 et uint64 : la borne exacte, 2^63 - 1 et non le double 2^63.
+    if (classe64(c)) return {appliquerClasse(Valeur::scalaire(borneBasse(c)), c)};
     Valeur v = Valeur::scalaire(borneBasse(c));
     v.classe = c;
     return {v};
@@ -1281,6 +1286,23 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     // isequal(ones(2), 1) et isequal([], 16) sont faux dans MATLAB. Ils
     // rendaient vrai, le scalaire étant comparé à chaque élément.
     if (!memeDims(a.dims, b.dims)) return false;
+    // int64 et uint64 : la valeur exacte, non le double qui l'approche —
+    // isequal(intmax('int64'), intmax('int64') - 1) est faux.
+    if ((classe64(a.classe) || classe64(b.classe)) && a.im.empty() && b.im.empty()) {
+        for (std::size_t k = 0; k < a.nelem(); ++k) {
+            const bool ea = classeEntiere(a.classe), eb = classeEntiere(b.classe);
+            const double x = a.re.empty() ? 0 : a.re[k], y = b.re.empty() ? 0 : b.re[k];
+            if ((!ea && !(std::isfinite(x) && x == std::floor(x) && std::fabs(x) < 8.5e37)) ||
+                (!eb && !(std::isfinite(y) && y == std::floor(y) && std::fabs(y) < 8.5e37))) {
+                if (x != y) return false;   // un double non entier, NaN, Inf
+                continue;
+            }
+            const Int128 u = ea ? entierExact(a, k) : (Int128)x;
+            const Int128 w = eb ? entierExact(b, k) : (Int128)y;
+            if (u != w) return false;
+        }
+        return true;
+    }
     for (std::size_t k = 0; k < a.nelem(); ++k) {
         double x = a.re.empty() ? 0 : a.re[k], y = b.re.empty() ? 0 : b.re[k];
         if (nanEgaux && std::isnan(x) && std::isnan(y)) continue;

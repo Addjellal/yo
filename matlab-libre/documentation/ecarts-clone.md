@@ -53,7 +53,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E1 | **P43 — `int64`/`uint64` exacts** : rangés en `double`, ils perdent leur dernier chiffre au-delà de 2⁵³ (`int64(2)^62+1` faux, `intmax('int64')` affiché `1.0e+18 * 9.2234`). Plan sujet par sujet (`reprise.md` §6) | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
+| E1 | **P43 — `int64`/`uint64` exacts. Première étape faite** (6 décembre) : les 64 bits exacts portés par le tampon à côté des doubles (`Entiers64.h`) ; `intmax`, `intmin`, `int64(…)`, l'affichage, `+ - * / ^` et les comparaisons sur 128 bits, `isequal`, l'indexation, l'écriture, la suppression, la concaténation, la transposée, `sprintf('%d')`, `num2str`, `int2str`, `mat2str`, les `.mat`. **Reste** : les réductions (`sum`, `prod`, `cumsum`, `max`, `min`, `sort`, `unique` — et `sum` d'un tableau d'entiers rend un double, quand MATLAB garde la classe : `sum(int8([100 100]))` vaut 127), `abs`, `idivide`, `bitshift`, `bitand`…, `typecast`, les deux-points, `colon`, `str2num`/`sscanf` | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
 | E2 | **Fait** (`a7652f2`). Dossiers `private/` : visibles des fichiers du dossier parent et entre eux, avant le chemin | ●●● | S | faible | |
 | E3 | **Attributs d'accès des classes** (`Access = private`, `SetAccess`, `Hidden`, `Constant`, `Abstract`, `Sealed`) lus et ignorés : rien n'est privé, aucune erreur où MATLAB en lève | ●● | M | moyen (code qui en profitait) | visible |
 | E4 | **Événements et écouteurs** : `addlistener`, `notify`, `event.EventData`, `PostSet` sur les propriétés `SetObservable` | ●● | M | faible | |
@@ -283,7 +283,9 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 ## Ordre proposé
 
 Les points 1 à 6 sont faits, et E64, monté juste après le point 5 (voir
-l'état en tête). La suite reprend au **point 7**, P43 (`int64` exacts).
+l'état en tête). Le **point 7**, P43 (`int64` exacts), a fait sa
+première étape (E1) ; la suivante est celle des réductions et des
+opérations sur les bits, puis le point 8.
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)
