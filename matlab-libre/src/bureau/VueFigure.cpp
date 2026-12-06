@@ -525,7 +525,23 @@ void VueFigure::wheelEvent(QWheelEvent* evenement) {
     // Un cran de molette, vers soi, rapproche de 15 % autour du pointeur.
     const double crans = evenement->angleDelta().y() / 120.0;
     if (crans == 0) return;
-    appliquer(zoomAutour(cadres_[k], evenement->position(), std::pow(0.85, crans)), true);
+    const ReglageVue r = zoomAutour(cadres_[k], evenement->position(), std::pow(0.85, crans));
+    appliquer(r, true);
+    // Le cran suivant peut arriver avant que la fenêtre ait repeint : il
+    // part des bornes qu'on vient de poser, non de celles du dernier dessin.
+    CadreAxe& c = cadres_[k];
+    if (r.poserX) {
+        c.xmin = r.xmin;
+        c.xmax = r.xmax;
+    }
+    if (r.poserY) {
+        c.ymin = r.ymin;
+        c.ymax = r.ymax;
+    }
+    if (r.poserYDroite) {
+        c.yminDroite = r.yminDroite;
+        c.ymaxDroite = r.ymaxDroite;
+    }
     evenement->accept();
 }
 
