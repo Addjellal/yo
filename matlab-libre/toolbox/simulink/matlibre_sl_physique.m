@@ -99,7 +99,14 @@ end
 
 % Les blocs physiques : type, comportement, ports physiques à gauche et à
 % droite, entrées et sorties de signal, domaine des ports de chaque bord.
+% Le tableau est bâti une fois : écrit en dur, il coûtait une demi-
+% milliseconde à chaque appel, et un modèle physique en fait des milliers.
 function T = table()
+    persistent tableau
+    if ~isempty(tableau)
+        T = tableau;
+        return
+    end
     T = {
         'resistor',                         'conductance',    1, 1, 0, 0, 'e', 'e'
         'capacitor',                        'capacite',       1, 1, 0, 0, 'e', 'e'
@@ -154,15 +161,25 @@ function T = table()
         'wheelandaxle',                     'reducteur',      1, 1, 0, 0, 'r', 't'
         'perfectinsulator',                 'libre',          1, 0, 0, 0, 'h', ''
         };
+    tableau = T;
 end
 
 function t = tableTypes()
-    T = table();
-    t = T(:, 1);
+    persistent types
+    if isempty(types)
+        T = table();
+        types = T(:, 1);
+    end
+    t = types;
 end
 
 % Les blocs de signaux physiques : type, entrées, sorties.
 function T = tableSignaux()
+    persistent tableau
+    if ~isempty(tableau)
+        T = tableau;
+        return
+    end
     T = {
         'psgain', 1, 1; 'psadd', 2, 1; 'pssubtract', 2, 1; 'psproduct', 2, 1
         'psdivide', 2, 1; 'psabs', 1, 1; 'pssign', 1, 1; 'psceil', 1, 1
@@ -172,6 +189,7 @@ function T = tableSignaux()
         'psswitch', 3, 1; 'psconstantdelay', 1, 1; 'psterminator', 1, 0
         'pslookuptable1d', 1, 1; 'pslookuptable2d', 2, 1
         };
+    tableau = T;
 end
 
 % Les ports d'un bloc de signaux physiques ; l'intégrateur gagne une entrée

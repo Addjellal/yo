@@ -23,6 +23,18 @@
 
 namespace matlibre {
 
+// Les valeurs exactes d'un tableau int64 ou uint64 (P43). Un double ne
+// tient que 53 bits : intmax('int64') y devient 2^63, et int64(2)^62 + 1
+// y perd son dernier chiffre. Le tampon peut donc porter, à côté de ses
+// doubles — qui restent la valeur approchée que lit tout le reste du
+// code —, les 64 bits exacts de chaque élément. Toute écriture dans les
+// doubles les efface : un calcul qui ne les connaît pas retombe sur la
+// valeur approchée, il ne lit jamais une valeur exacte périmée.
+struct Entiers64 {
+    bool nonSigne = false;              // uint64 ; sinon int64, en complément à deux
+    std::vector<unsigned long long> bits;
+};
+
 class TamponDouble {
 public:
     using value_type = double;
@@ -35,16 +47,18 @@ public:
     TamponDouble() = default;
     // Copier partage le tampon : ni l'original ni la copie n'en sont plus
     // seuls propriétaires, et la prochaine écriture de l'un le détachera.
-    TamponDouble(const TamponDouble& o) : d_(o.d_) {
+    TamponDouble(const TamponDouble& o) : d_(o.d_), x_(o.x_) {
         o.seul_.store(false, std::memory_order_relaxed);
     }
     TamponDouble(TamponDouble&& o) noexcept
-        : d_(std::move(o.d_)), seul_(o.seul_.load(std::memory_order_relaxed)) {
+        : d_(std::move(o.d_)), x_(std::move(o.x_)),
+          seul_(o.seul_.load(std::memory_order_relaxed)) {
         o.seul_.store(false, std::memory_order_relaxed);
     }
     TamponDouble& operator=(const TamponDouble& o) {
         if (this != &o) {
             d_ = o.d_;
+            x_ = o.x_;
             o.seul_.store(false, std::memory_order_relaxed);
             seul_.store(false, std::memory_order_relaxed);
         }
@@ -53,6 +67,7 @@ public:
     TamponDouble& operator=(TamponDouble&& o) noexcept {
         if (this != &o) {
             d_ = std::move(o.d_);
+            x_ = std::move(o.x_);
             seul_.store(o.seul_.load(std::memory_order_relaxed), std::memory_order_relaxed);
             o.seul_.store(false, std::memory_order_relaxed);
         }
@@ -74,16 +89,19 @@ public:
 
     TamponDouble& operator=(const std::vector<double>& v) {
         d_ = v.empty() ? nullptr : std::make_shared<std::vector<double>>(v);
+        x_.reset();
         seul_.store(false, std::memory_order_relaxed);
         return *this;
     }
     TamponDouble& operator=(std::vector<double>&& v) {
         d_ = v.empty() ? nullptr : std::make_shared<std::vector<double>>(std::move(v));
+        x_.reset();
         seul_.store(false, std::memory_order_relaxed);
         return *this;
     }
     TamponDouble& operator=(std::initializer_list<double> l) {
         d_ = l.size() ? std::make_shared<std::vector<double>>(l) : nullptr;
+        x_.reset();
         seul_.store(false, std::memory_order_relaxed);
         return *this;
     }
@@ -131,6 +149,7 @@ public:
     void shrink_to_fit() { if (d_) ecrire().shrink_to_fit(); }
     void clear() {
         d_.reset();
+        x_.reset();
         seul_.store(false, std::memory_order_relaxed);
     }
     template <class... A>
@@ -148,6 +167,7 @@ public:
     iterator erase(const_iterator a) { return erase(a, a + 1); }
     void swap(TamponDouble& autre) noexcept {
         d_.swap(autre.d_);
+        x_.swap(autre.x_);
         bool a = seul_.load(std::memory_order_relaxed);
         seul_.store(autre.seul_.load(std::memory_order_relaxed), std::memory_order_relaxed);
         autre.seul_.store(a, std::memory_order_relaxed);
@@ -175,6 +195,20 @@ public:
     // Vrai si une autre valeur partage ce tampon : ce que les tests vérifient.
     bool partage() const { return d_ && d_.use_count() > 1; }
 
+    // --- les entiers exacts (int64, uint64) ---
+    // Nuls si le tampon n'en porte pas, ou plus : la première écriture
+    // dans les doubles les a effacés.
+    const Entiers64* entiers64() const {
+        return x_ && x_->bits.size() == size() ? x_.get() : nullptr;
+    }
+    // Pose les entiers exacts, après les doubles qu'ils précisent. Le
+    // drapeau « seul » tombe : la prochaine écriture passe par detacher,
+    // qui les efface — le chemin rapide d'une écriture n'a rien à vérifier.
+    void poserEntiers64(std::shared_ptr<const Entiers64> x) {
+        x_ = std::move(x);
+        seul_.store(false, std::memory_order_relaxed);
+    }
+
     friend bool operator==(const TamponDouble& a, const TamponDouble& b) {
         return a.d_ == b.d_ || a.lire() == b.lire();
     }
@@ -188,6 +222,7 @@ private:
     __attribute__((noinline, cold))
 #endif
     std::vector<double>& detacher() {
+        x_.reset();   // on va écrire : les entiers exacts ne vaudraient plus
         if (!d_) d_ = std::make_shared<std::vector<double>>();
         else if (d_.use_count() > 1) d_ = std::make_shared<std::vector<double>>(*d_);
         seul_.store(true, std::memory_order_relaxed);
@@ -195,6 +230,7 @@ private:
     }
 
     std::shared_ptr<std::vector<double>> d_;
+    std::shared_ptr<const Entiers64> x_;
     // Vrai quand ce tampon est sûrement seul à tenir son vecteur.
     mutable std::atomic<bool> seul_{false};
 };

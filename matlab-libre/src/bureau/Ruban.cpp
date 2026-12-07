@@ -19,6 +19,8 @@
 
 namespace {
 
+constexpr double PI_ICONE = 3.14159265358979323846;
+
 // Les icônes de MATLAB sont colorées et lisibles à petite taille. On s'en
 // tient à des formes simples, dessinées au vecteur : elles restent nettes
 // à toutes les résolutions et ne demandent aucun fichier.
@@ -421,6 +423,73 @@ void dessiner(QPainter& p, const QString& nom, const QRectF& r) {
         p.drawLine(cadran.center(),
                    QPointF(cadran.center().x() + cadran.width() * 0.28,
                            cadran.center().y() - cadran.height() * 0.26));
+        return;
+    }
+
+    // La barre d'outils d'une figure : loupe, déplacement, rotation, retour.
+    if (nom == QLatin1String("zoom-avant") || nom == QLatin1String("zoom-arriere")) {
+        const double l = r.width();
+        QRectF verre(r.left() + l * 0.10, r.top() + l * 0.10, l * 0.56, l * 0.56);
+        p.setPen(QPen(gris, l * 0.10, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(verre.right() - l * 0.06, verre.bottom() - l * 0.06),
+                   QPointF(r.right() - l * 0.10, r.bottom() - l * 0.10));
+        p.setPen(QPen(bleu, l * 0.08));
+        p.setBrush(Qt::white);
+        p.drawEllipse(verre);
+        p.setPen(QPen(bleu, l * 0.08, Qt::SolidLine, Qt::RoundCap));
+        const QPointF c = verre.center();
+        const double b = l * 0.14;
+        p.drawLine(QPointF(c.x() - b, c.y()), QPointF(c.x() + b, c.y()));
+        if (nom == QLatin1String("zoom-avant"))
+            p.drawLine(QPointF(c.x(), c.y() - b), QPointF(c.x(), c.y() + b));
+        return;
+    }
+    if (nom == QLatin1String("deplacer")) {
+        // Une croix fléchée aux quatre bouts.
+        const double l = r.width();
+        const QPointF c = r.center();
+        const double b = l * 0.38, f = l * 0.12;
+        p.setPen(QPen(bleu, l * 0.08, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(c.x() - b, c.y()), QPointF(c.x() + b, c.y()));
+        p.drawLine(QPointF(c.x(), c.y() - b), QPointF(c.x(), c.y() + b));
+        for (int k = 0; k < 4; ++k) {
+            const double dx = k == 0 ? 1 : k == 1 ? -1 : 0, dy = k == 2 ? 1 : k == 3 ? -1 : 0;
+            const QPointF bout(c.x() + dx * b, c.y() + dy * b);
+            p.drawLine(bout, QPointF(bout.x() - dx * f + dy * f, bout.y() - dy * f + dx * f));
+            p.drawLine(bout, QPointF(bout.x() - dx * f - dy * f, bout.y() - dy * f - dx * f));
+        }
+        return;
+    }
+    if (nom == QLatin1String("rotation")) {
+        // Une flèche qui fait presque le tour.
+        const double l = r.width();
+        QRectF cercle = r.adjusted(l * 0.16, l * 0.16, -l * 0.16, -l * 0.16);
+        p.setPen(QPen(bleu, l * 0.09, Qt::SolidLine, Qt::RoundCap));
+        p.setBrush(Qt::NoBrush);
+        p.drawArc(cercle, 60 * 16, 290 * 16);
+        const QPointF bout(cercle.center().x() + cercle.width() / 2 * std::cos(PI_ICONE / 3),
+                           cercle.center().y() - cercle.height() / 2 * std::sin(PI_ICONE / 3));
+        p.setBrush(bleu);
+        p.setPen(Qt::NoPen);
+        p.drawPolygon(QPolygonF({bout + QPointF(-l * 0.20, -l * 0.04),
+                                 bout + QPointF(l * 0.04, -l * 0.14),
+                                 bout + QPointF(l * 0.02, l * 0.12)}));
+        return;
+    }
+    if (nom == QLatin1String("restaurer")) {
+        // Une maison : la vue de départ.
+        const double l = r.width();
+        p.setPen(QPen(gris, l * 0.08, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::white);
+        p.drawPolygon(QPolygonF({QPointF(r.left() + l * 0.22, r.top() + l * 0.48),
+                                 QPointF(r.left() + l * 0.22, r.bottom() - l * 0.14),
+                                 QPointF(r.right() - l * 0.22, r.bottom() - l * 0.14),
+                                 QPointF(r.right() - l * 0.22, r.top() + l * 0.48)}));
+        p.setPen(QPen(bleu, l * 0.09, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPolyline(QPolygonF({QPointF(r.left() + l * 0.10, r.top() + l * 0.54),
+                                  QPointF(r.center().x(), r.top() + l * 0.14),
+                                  QPointF(r.right() - l * 0.10, r.top() + l * 0.54)}));
         return;
     }
 

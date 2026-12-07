@@ -556,6 +556,65 @@ catch
 end
 assert(refusGenerateur);
 
+% --- int64 et uint64 exacts (P43, premiere etape) ---------------------------
+% Un double ne tient que 53 bits : les valeurs exactes vont a cote. On
+% verifie la propriete qui definit chaque operation, au dernier chiffre.
+grand = intmax('int64');
+assert(strcmp(sprintf('%d', grand), '9223372036854775807'), 'intmax exact');
+assert(strcmp(sprintf('%d', intmin('int64')), '-9223372036854775808'), 'intmin exact');
+assert(strcmp(sprintf('%u', intmax('uint64')), '18446744073709551615'), 'intmax uint64');
+assert(strcmp(strtrim(evalc('disp(grand)')), '9223372036854775807'), 'affichage exact');
+% La somme, la difference, le produit se font sur 128 bits et saturent a la
+% fin : 2^62 + 1 garde son dernier chiffre, que le double perdait.
+p = int64(2)^62 + 1;
+assert(strcmp(num2str(p), '4611686018427387905'), 'int64(2)^62 + 1 exact');
+assert(p ~= int64(2)^62 && p - 1 == int64(2)^62, 'et distinct de 2^62');
+assert(grand - 1 < grand && ~isequal(grand, grand - 1), 'intmax - 1 differe de intmax');
+assert(grand + 1 == grand && intmin('int64') - 1 == intmin('int64'), 'saturation');
+assert(-intmin('int64') == grand, 'l''oppose de intmin sature');
+assert(uint64(5) - 10 == 0 && strcmp(sprintf('%u', intmax('uint64') - 5), '18446744073709551610'), 'uint64');
+assert(int64(-7) / 2 == -4 && int64(7) / int64(2) == 4, 'division arrondie loin de zero');
+assert(int64(5) / 0 == grand && int64(5) + NaN == 0, 'division par zero, NaN');
+assert(strcmp(sprintf('%d', p + 0.5), '4611686018427387906'), 'un demi s''arrondit exactement');
+assert(strcmp(sprintf('%d', int64(3)^39), '4052555153018976267'), 'puissance exacte');
+% Indexer, ecrire, supprimer, concatener, transposer deplacent les valeurs
+% exactes.
+v = [grand grand-1 grand-2];
+assert(v(2) == grand - 1 && v(end) == grand - 2, 'indexation');
+v(5) = grand - 3;
+assert(v(4) == 0 && v(5) == grand - 3, 'ecriture qui fait grandir');
+v(1) = [];
+assert(v(1) == grand - 1, 'suppression');
+m = [v; v]';
+assert(m(4, 2) == grand - 3 && size(m, 1) == 4, 'concatenation et transposee');
+assert(strcmp(mat2str(v(1:2)), '[9223372036854775806 9223372036854775805]'), 'mat2str');
+% Un fichier MAT garde les 64 bits.
+fichier = [tempname '.mat'];
+save(fichier, 'v');
+relu = load(fichier);
+delete(fichier);
+assert(isequal(relu.v, v) && strcmp(class(relu.v), 'int64'), 'aller-retour MAT');
+% sum et prod : un single reste single ; un entier donne un double par
+% defaut, comme dans MATLAB (sum d'une image uint8 ne sature pas), et
+% 'native' garde sa classe, sature, et calcule exactement.
+assert(isa(sum(int8([100 100])), 'double') && sum(int8([100 100])) == 200, 'entiers : double');
+s = sum(int8([100 100]), 'native');
+assert(isa(s, 'int8') && s == 127, '''native'' : classe gardee, saturation');
+assert(isa(sum(single([1 2])), 'single') && isa(sum(true(1, 3)), 'double'), 'single, logique');
+assert(isa(sum(single([1 2]), 'double'), 'double'), '''double''');
+assert(strcmp(sprintf('%d', sum(int64([2^62 1]), 'native')), '4611686018427387905'), ...
+       'sum native exacte');
+assert(strcmp(sprintf('%d', prod(int64(3) * ones(1, 39), 'native')), '4052555153018976267'), ...
+       'prod native exact');
+assert(isequal(sum(int16([1 2; 3 4]), 2, 'native'), int16([3; 7])), 'selon une dimension');
+% max, min et abs departagent ce que les doubles confondent.
+[plusGrand, ou] = max([grand-1 grand grand-2]);
+assert(plusGrand == grand && ou == 2, 'max exact');
+[plusPetit, ou] = min([grand-1 grand grand-2]);
+assert(plusPetit == grand - 2 && ou == 3, 'min exact');
+assert(max(grand - 1, grand) == grand && min(int64(5), NaN) == 5, 'max de deux');
+assert(abs(intmin('int64')) == grand && abs(-(grand - 1)) == grand - 1, 'abs exact');
+
 disp('numerique : toutes les verifications passent');
 
 function [valeur, arret, sens] = evenementSol(t, y)

@@ -15,9 +15,9 @@ function t = matlibre_poignee_valide(h)
 %   Voir aussi ISHANDLE, ISGRAPHICS.
     t = false;
     if isnumeric(h) && isscalar(h)
-        % FIGURE rend un numero : c'est encore une poignee valide tant
-        % que la figure est ouverte.
-        t = any(matlibre_figures_ouvertes() == h);
+        % Le numero d'une figure est encore une poignee valide tant que la
+        % figure est ouverte ; 0 est la racine, toujours la.
+        t = h == 0 || any(matlibre_figures_ouvertes() == h);
         return;
     end
     if ~isobject(h)

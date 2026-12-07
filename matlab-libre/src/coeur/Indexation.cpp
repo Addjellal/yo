@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "matlibre/Creux.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -177,6 +178,9 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
                formater("Brace indexing is not supported for variables of this type. "
                         "(class %s)", base.classeNom().c_str()));
     if (idx.empty()) return {base};
+    // Les indices tels qu'on les a reçus, pour rejouer l'ombre (Entiers64.h).
+    std::vector<Valeur> idxOrigine;
+    if (aEntiers64(base)) idxOrigine = idx;
 
     Dims bd = base.dims;
     bd.resize(std::max<std::size_t>(bd.size(), 2), 1);
@@ -279,6 +283,11 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
     // Un extrait d'un tableau complexe dont les parties imaginaires sont
     // toutes nulles est réel, comme dans MATLAB : z = [1+2i 3] ; z(2) vaut 3.
     r.compacter();
+    // int64 et uint64 exacts : l'ombre dit d'où vient chaque élément.
+    if (aEntiers64(base)) {
+        auto codes = indexerListe(ombre(base, 1), idxOrigine, genre);
+        if (!codes.empty()) reporterEntiers64(r, codes[0], {&base}, {1});
+    }
     return {r};
 }
 
@@ -346,7 +355,18 @@ static Valeur redimensionnerConservant(const Valeur& base, const Dims& nouvelles
 }
 
 // Suppression : « A(idx) = [] ».
+static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx);
+
+// « x(i) = [] », et les entiers exacts qui restent (Entiers64.h).
 static Valeur supprimer(const Valeur& base, std::vector<Valeur>& idx) {
+    if (!aEntiers64(base)) return supprimerBrut(base, idx);
+    std::vector<Valeur> idxOmbre = idx;
+    Valeur r = supprimerBrut(base, idx);
+    reporterEntiers64(r, supprimerBrut(ombre(base, 1), idxOmbre), {&base}, {1});
+    return r;
+}
+
+static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx) {
     Dims bd = base.dims;
     bd.resize(std::max<std::size_t>(bd.size(), 2), 1);
     if (idx.size() == 1) {
@@ -409,12 +429,30 @@ static Valeur supprimer(const Valeur& base, std::vector<Valeur>& idx) {
     return r;
 }
 
+static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur,
+                         char genre);
+
+// L'écriture à des indices, et les entiers exacts qu'elle déplace : la même
+// écriture, rejouée sur des ombres, dit d'où vient chaque élément.
 static Valeur ecrire(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur, char genre) {
+    if (genre != '(' || !sourceEntiers64({&base, &valeur}))
+        return ecrireBrut(std::move(base), idx, valeur, genre);
+    const Valeur avant = base;
+    std::vector<Valeur> idxOmbre = idx;
+    Valeur r = ecrireBrut(std::move(base), idx, valeur, genre);
+    const double premierValeur = 1.0 + (double)avant.nelem();
+    Valeur codes = ecrireBrut(ombre(avant, 1), idxOmbre, ombre(valeur, premierValeur), genre);
+    reporterEntiers64(r, codes, {&avant, &valeur}, {1.0, premierValeur});
+    return r;
+}
+
+static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur,
+                         char genre) {
     if (base.estCreux()) {
         // L'écriture passe par le dense puis revient au creux : c'est le
         // comportement observable de MATLAB, au coût près.
         Valeur dense = denseDepuisCreux(base);
-        return creuxDepuisDense(ecrire(std::move(dense), idx, valeur, genre));
+        return creuxDepuisDense(ecrireBrut(std::move(dense), idx, valeur, genre));
     }
     Valeur v = valeur;
     if (genre == '{') {
@@ -591,6 +629,8 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
         return true;
     }
     if (genre != '(') return false;
+    // Des entiers exacts à déplacer : au chemin général, qui sait les suivre.
+    if (sourceEntiers64({&base, &v})) return false;
     auto simple = [](Classe c) {
         return classeNumerique(c) || c == Classe::Logique || c == Classe::Caractere;
     };

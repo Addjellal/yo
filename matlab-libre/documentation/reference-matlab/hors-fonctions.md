@@ -32,6 +32,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   défaut est réel et connu ; il n'est pas corrigé.
 
 ### Langage
+- **`int64` et `uint64`** sont exacts sur leurs 64 bits pour la
+  création (`intmax`, `intmin`, `int64(…)`), l'affichage, `+ - * / ^`,
+  les comparaisons, `isequal`, l'indexation et la concaténation,
+  `sprintf('%d')`, `num2str`, `mat2str`, les fichiers `.mat`,
+  `sum(…, 'native')`, `prod`, `max`, `min` et `abs` ; `cumsum`, `sort`,
+  `unique`, `idivide`, `bitshift`, `typecast` et les deux-points
+  calculent encore en double,
+  si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
+  produit ou un quotient par un double fractionnaire est exact pour le
+  produit, approché pour le quotient.
 
 - **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
   `events` sont analysés, les écouteurs manquent. Les **classes poignées**
@@ -64,8 +74,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   et `uifigure` n'existent pas.
 - **Éditeur de variables** : le tableau des variables se lit, il ne
   s'édite pas au clavier comme celui de MATLAB.
-- **Outils interactifs des figures** : zoom à la souris, curseur de
-  données, brosse, rotation 3D.
+- **Outils interactifs des figures** : le zoom, le déplacement et la
+  rotation 3D à la souris sont là (barre d'outils de la figure, molette,
+  glisser, double-clic) ; manquent le curseur de données et la brosse, et
+  le zoom d'un axe en perspective.
 - **Comparaison de fichiers** (`visdiff`), **analyse de code**
   (`checkcode`, l'analyseur qui souligne dans l'éditeur).
 
@@ -96,9 +108,16 @@ qu'ils ne font pas encore comme MATLAB.
   posé en champ continu, non découpé par niveau.
 - **`histogram2`** dessine le quadrillage en couleurs — le
   `'DisplayStyle','tile'` de MATLAB — et non les barres en perspective.
-- **Interaction à la souris** : `zoom`, `pan`, `rotate3d`, `brush`,
-  `datacursormode` sont acceptés sans effet, et `ginput` dit qu'il ne
-  peut pas ; les figures ne sont pas cliquables.
+- **Interaction à la souris** : dans la fenêtre d'une figure du bureau,
+  la molette zoome autour du pointeur, glisser déplace un axe plan et
+  tourne un axe en perspective, le double-clic rend la vue de départ ; la
+  barre d'outils offre la loupe (clic ou rectangle), la loupe arrière, la
+  main, la rotation et « Restaurer la vue », que `zoom on`, `pan on` et
+  `rotate3d on` choisissent aussi. Les bornes et le point de vue obtenus
+  sont ceux de l'axe (`xlim`, `view` les rendent). Restent sans effet
+  `brush` et `datacursormode` ; `ginput` dit qu'il ne peut pas ; la
+  molette ne zoome pas un axe en perspective (MATLAB y change l'angle de
+  la caméra) ; `zoom xon` ne restreint pas la loupe à une direction.
 - **Format `.fig`** : `savefig` écrit du SVG, `openfig` refuse le format
   de MathWorks.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula
@@ -913,10 +932,12 @@ de MatLibre ne fait pas comme celle de MathWorks.
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,
   arrêté à un résidu relatif de 1e-12 — : la solution est juste à 1e-10
   environ, non à la précision machine du solveur direct de MATLAB.
-- **`format short` d'une matrice** n'écrit pas le facteur d'échelle commun
-  de MATLAB (« 1.0e+03 * ») : chaque élément garde ses quatre décimales.
-  Un scalaire, lui, passe en notation exponentielle hors de [0.001, 1000)
-  comme dans MATLAB.
+- **`format short`** suit MATLAB pour les cas courants : dix colonnes par
+  nombre, facteur commun d'une matrice (« 1.0e+03 * ») dès mille ou sous
+  un millième, entiers mêlés de `NaN` ou `Inf` sans décimales, un entier
+  d'un milliard ou plus en notation exponentielle, complexes
+  `1.0000 + 2.0000i`. La largeur des colonnes d'entiers de plus de cinq
+  chiffres n'a pas été confrontée à MATLAB.
 - **Précision variable** (`vpa`) et calcul symbolique complet : la boîte
   Symbolique couvre le dérivé, l'intégré simple et la résolution
   polynomiale, non l'algèbre générale.

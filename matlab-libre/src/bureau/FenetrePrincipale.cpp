@@ -1116,6 +1116,11 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
             fenetre->setWindowFlag(Qt::Window);
             connect(fenetre, &FenetreFigure::fermee, this,
                     &FenetrePrincipale::surFermetureFigure);
+            // Un geste de la souris entre dans la figure du moteur, sans
+            // rien écrire dans la console : c'est ainsi que MATLAB le fait.
+            connect(fenetre, &FenetreFigure::vueReglee, this, [this](const ReglageVue& r) {
+                versMoteur([this, r] { moteur_->reglerVue(r); });
+            });
             fenetresFigures_.insert(f.numero, fenetre);
             // Les figures se décalent l'une de l'autre pour ne pas se
             // recouvrir exactement, comme le fait MATLAB.
@@ -1127,6 +1132,13 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
         if (f.contenu) fenetre->definirFigure(f);
         empreintesFigures_.insert(f.numero, f.empreinte);
         if (!aChange) continue;
+        // « figure('Visible','off') » : la figure existe, se trace et
+        // s'exporte, sans fenêtre — ce qu'on fait pour écrire des images.
+        if (f.contenu) fenetre->setProperty("invisible", !f.figure.visible);
+        if (fenetre->property("invisible").toBool()) {
+            fenetre->hide();
+            continue;
+        }
         if (!fenetre->isVisible()) fenetre->show();
         fenetre->raise();
     }
@@ -1134,8 +1146,10 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
     // « figure(2) » ramène la figure 2 devant, sans rien y tracer.
     if (courante != 0 && courante != figureCouranteVue_) {
         if (FenetreFigure* fenetre = fenetresFigures_.value(courante, nullptr)) {
-            if (!fenetre->isVisible()) fenetre->show();
-            fenetre->raise();
+            if (!fenetre->property("invisible").toBool()) {
+                if (!fenetre->isVisible()) fenetre->show();
+                fenetre->raise();
+            }
         }
     }
     figureCouranteVue_ = courante;

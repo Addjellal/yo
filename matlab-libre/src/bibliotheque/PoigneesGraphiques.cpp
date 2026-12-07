@@ -34,6 +34,8 @@ const char* CLASSE_LIGNE = "matlab.graphics.chart.primitive.Line";
 // un texte d'axe, « set(l,'String',...) » ecrasait le titre de l'axe.
 const char* CLASSE_LEGENDE = "matlab.graphics.illustration.Legend";
 const char* CLASSE_BARRE = "matlab.graphics.illustration.ColorBar";
+// La racine de l'arbre graphique : « groot », ou le numéro 0.
+const char* CLASSE_RACINE = "matlab.ui.Root";
 
 Valeur poignee(const char* classe, int figure, int axe) {
     Valeur v = Valeur::structureVide();
@@ -113,6 +115,33 @@ bool estPoigneeLegende(const Valeur& v) {
 
 bool estPoigneeBarre(const Valeur& v) {
     return estPoignee(v, CLASSE_BARRE);
+}
+
+Valeur poigneeRacine() {
+    Valeur v = Valeur::structureVide();
+    v.poserChamp("Racine", Valeur::scalaire(1));
+    v.classe = Classe::Objet;
+    v.nomObjet = CLASSE_RACINE;
+    return v;
+}
+
+// '#RRGGBB' -> [r g b] dans [0, 1], comme MATLAB rend une couleur.
+Valeur tripletDe(const std::string& hex) {
+    unsigned r = 0, g = 0, b = 0;
+    if (hex.size() == 7 && std::sscanf(hex.c_str() + 1, "%2x%2x%2x", &r, &g, &b) == 3)
+        return Valeur::ligne({r / 255.0, g / 255.0, b / 255.0});
+    return Valeur::ligne({1.0, 1.0, 1.0});
+}
+
+// Un numéro tient lieu de poignée, comme dans MATLAB : 0 est la racine,
+// le numéro d'une figure ouverte, cette figure. Le reste passe tel quel.
+Valeur poigneeDepuisNombre(Interpreteur& it, const Valeur& v) {
+    if (!v.estNumerique() || !v.estScalaire() || v.re[0] != std::floor(v.re[0])) return v;
+    const int n = (int)v.re[0];
+    if (n == 0) return poigneeRacine();
+    auto trouve = it.figures.find(n);
+    if (trouve != it.figures.end() && trouve->second) return poignee(CLASSE_FIGURE, n, 0);
+    return v;
 }
 
 std::shared_ptr<Figure> figureDe(Interpreteur& it, const Valeur& p) {
@@ -566,15 +595,55 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     return false;
 }
 
+// 'on' ou 'off', vrai ou faux, comme MATLAB les accepte.
+bool lireMarche(const Valeur& v, const std::string& nom) {
+    if (v.estTexte() || v.estChaine()) {
+        std::string t = v.versTexte();
+        for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+        if (t == "on") return true;
+        if (t == "off") return false;
+    } else if ((v.estNumerique() || v.classe == Classe::Logique) && v.estScalaire()) {
+        return v.re[0] != 0;
+    }
+    erreur("MATLAB:datatypes:onoffboolean:IncorrectValue",
+           "Invalid value for '" + nom + "' property. Specify 'on' or 'off'.");
+}
+
 bool ecrireFigure(Interpreteur& it, const Valeur& p, const std::string& nom,
                   const Valeur& v) {
     auto f = figureDe(it, p);
     if (memeNom(nom, "Name")) { f->nom = v.versTexte(); return true; }
-    if (memeNom(nom, "Position")) {
+    if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
         auto b = versVecteur(v);
         if (b.size() == 4) { f->largeur = (int)b[2]; f->hauteur = (int)b[3]; }
         return true;
     }
+    if (memeNom(nom, "Color")) {
+        std::string c = couleurDepuisValeur(v);
+        if (c.empty() || c == "none")
+            erreur("MATLAB:hg:ColorSpec_InvalidSpec",
+                   "Invalid color specification for property 'Color'.");
+        f->couleur = c;
+        return true;
+    }
+    if (memeNom(nom, "NumberTitle")) { f->titreNumero = lireMarche(v, nom); return true; }
+    if (memeNom(nom, "Visible")) { f->visible = lireMarche(v, nom); return true; }
+    if (memeNom(nom, "Tag")) { f->etiquette = v.versTexte(); return true; }
+    if (memeNom(nom, "Units")) {
+        std::string unite = v.versTexte();
+        for (auto& c : unite) c = (char)std::tolower((unsigned char)c);
+        if (unite != "pixels")
+            erreur("MATLAB:hg:InvalidProperty",
+                   "MatLibre measures figures in pixels only: unit '" + v.versTexte() +
+                       "' would have no effect.");
+        return true;
+    }
+    // Le menu et la barre de la fenêtre : celle du bureau a toujours les
+    // siens ; les accepter laisse tourner les programmes, sans mentir sur
+    // ce qu'on voit des tracés.
+    if (memeNom(nom, "MenuBar") || memeNom(nom, "ToolBar") ||
+        memeNom(nom, "DockControls") || memeNom(nom, "Resize"))
+        return true;
     erreur("MATLAB:hg:InvalidProperty",
            "Unrecognized property '" + nom + "' for class 'Figure'.");
 }
@@ -739,6 +808,23 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
         return true;
     }
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("figure"); return true; }
+    if (memeNom(nom, "Color")) {
+        sortie = tripletDe(f->couleur.empty() ? std::string("#FFFFFF") : f->couleur);
+        return true;
+    }
+    if (memeNom(nom, "NumberTitle")) { sortie = marche(f->titreNumero); return true; }
+    if (memeNom(nom, "Visible")) { sortie = marche(f->visible); return true; }
+    if (memeNom(nom, "Tag")) { sortie = Valeur::texte(f->etiquette); return true; }
+    if (memeNom(nom, "Units")) { sortie = Valeur::texte("pixels"); return true; }
+    if (memeNom(nom, "CurrentAxes")) {
+        sortie = Valeur::vide();
+        if (f->axeCourant >= 0 && f->axeCourant < (int)f->axes.size() &&
+            f->axes[(std::size_t)f->axeCourant])
+            sortie = poignee(CLASSE_AXES, f->numero,
+                             f->axes[(std::size_t)f->axeCourant]->identifiant);
+        return true;
+    }
+    if (memeNom(nom, "Parent")) { sortie = poigneeRacine(); return true; }
     // « get(gcf,'Children') » : les axes de la figure, le dernier cree en
     // tete, comme MATLAB les empile. Sans eux, un parcours de l'arbre
     // graphique s'arretait a la figure.
@@ -763,6 +849,74 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
 #define FONCTION(nom) \
     std::vector<Valeur> nom(Interpreteur& it, Arguments args, int nargout)
 
+// Les figures ouvertes, la courante en tête puis les autres de la plus
+// récente à la plus ancienne : l'ordre d'empilement de MATLAB.
+Valeur figuresOuvertes(Interpreteur& it) {
+    std::vector<int> numeros;
+    if (it.figures.count(it.figureCourante)) numeros.push_back(it.figureCourante);
+    for (auto f = it.figures.rbegin(); f != it.figures.rend(); ++f)
+        if (f->second && f->first != it.figureCourante) numeros.push_back(f->first);
+    Valeur v = Valeur::structureVide();
+    v.dims = {(int)numeros.size(), 1};
+    for (std::size_t k = 0; k < numeros.size(); ++k) {
+        v.poserChamp("NumeroFigure", Valeur::scalaire(numeros[k]), k);
+        v.poserChamp("NumeroAxe", Valeur::scalaire(0), k);
+    }
+    v.classe = Classe::Objet;
+    v.nomObjet = CLASSE_FIGURE;
+    if (numeros.empty()) v = Valeur::vide();
+    return v;
+}
+
+// L'écran : MatLibre n'en interroge aucun (la console n'en a pas), et
+// rend celui d'un écran courant, 1920 sur 1080 à 96 points par pouce.
+bool lireRacine(Interpreteur& it, const std::string& nom, Valeur& sortie) {
+    if (memeNom(nom, "CurrentFigure")) {
+        sortie = it.figures.count(it.figureCourante)
+                     ? poignee(CLASSE_FIGURE, it.figureCourante, 0)
+                     : Valeur::vide();
+        return true;
+    }
+    if (memeNom(nom, "Children")) { sortie = figuresOuvertes(it); return true; }
+    if (memeNom(nom, "ScreenSize") || memeNom(nom, "MonitorPositions")) {
+        sortie = Valeur::ligne({1, 1, 1920, 1080});
+        return true;
+    }
+    if (memeNom(nom, "ScreenPixelsPerInch")) { sortie = Valeur::scalaire(96); return true; }
+    if (memeNom(nom, "Units")) { sortie = Valeur::texte("pixels"); return true; }
+    if (memeNom(nom, "Type")) { sortie = Valeur::texte("root"); return true; }
+    if (memeNom(nom, "Tag")) { sortie = Valeur::texte(""); return true; }
+    if (memeNom(nom, "Parent")) { sortie = Valeur::vide(); return true; }
+    return false;
+}
+
+bool ecrireRacine(Interpreteur& it, const std::string& nom, const Valeur& v) {
+    if (memeNom(nom, "CurrentFigure")) {
+        const int numero = v.classe == Classe::Objet && v.aChamp("NumeroFigure")
+                               ? (int)v.champ("NumeroFigure", 0).scal()
+                               : (int)v.scal();
+        if (!it.figures.count(numero))
+            erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
+        it.figureCourante = numero;
+        return true;
+    }
+    // « set(groot, 'defaultLineLineWidth', 2) » : les valeurs par défaut ne
+    // sont pas tenues. On le dit, sans arrêter un programme qui ne fait
+    // qu'embellir ses tracés.
+    if (nom.size() > 7 && (nom.compare(0, 7, "default") == 0 || nom.compare(0, 7, "Default") == 0)) {
+        const std::string id = "MatLibre:graphics:DefaultsIgnored";
+        const std::string message =
+            "Graphics defaults are not supported: '" + nom + "' has no effect.";
+        it.dernierAvertissement = message;
+        it.dernierAvertissementId = id;
+        if (it.avertissementsActifs && !it.avertissementsEteints.count(id))
+            it.erreurSortie() << "Warning: " << message << "\n";
+        return true;
+    }
+    erreur("MATLAB:hg:InvalidProperty",
+           "Unrecognized property '" + nom + "' for class 'Root'.");
+}
+
 // set(poignee, 'Nom', valeur, ...) — la forme historique, toujours en usage.
 // Déclarées ici : SET les appelle avant que le fichier ne les définisse.
 bool lireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie);
@@ -773,7 +927,12 @@ bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, cons
 FONCTION(fnSetPoignee) {
     (void)nargout;
     if (args.empty()) return {};
-    const Valeur& p = args[0];
+    const Valeur p = poigneeDepuisNombre(it, args[0]);
+    if (estPoignee(p, CLASSE_RACINE)) {
+        for (std::size_t k = 1; k + 1 < args.size(); k += 2)
+            ecrireRacine(it, args[k].versTexte(), args[k + 1]);
+        return {};
+    }
     bool axes = estPoignee(p, CLASSE_AXES);
     bool figure = estPoignee(p, CLASSE_FIGURE);
     // Une poignee de texte pose dans l'axe porte le nom de classe d'un
@@ -988,9 +1147,14 @@ bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom,
 FONCTION(fnGetPoignee) {
     (void)nargout;
     if (args.size() < 2) return {Valeur::vide()};
-    const Valeur& p = args[0];
+    const Valeur p = poigneeDepuisNombre(it, args[0]);
     std::string nom = args[1].versTexte();
     Valeur sortie;
+    if (estPoignee(p, CLASSE_RACINE)) {
+        if (lireRacine(it, nom, sortie)) return {sortie};
+        erreur("MATLAB:hg:InvalidProperty",
+               "Unrecognized property '" + nom + "' for class 'Root'.");
+    }
     if (estPoignee(p, CLASSE_AXES) && lireAxes(it, p, nom, sortie)) return {sortie};
     if (estPoigneeEtiquette(p) && lireTexte(it, p, nom, sortie)) return {sortie};
     if (estPoigneeLegende(p) && lireLegende(it, p, nom, sortie)) return {sortie};
@@ -998,6 +1162,106 @@ FONCTION(fnGetPoignee) {
     if (estPoigneeSerie(p) && lireLigne(it, p, nom, sortie)) return {sortie};
     if (estPoignee(p, CLASSE_FIGURE) && lireFigure(it, p, nom, sortie)) return {sortie};
     return {Valeur::vide()};
+}
+
+// groot : la racine, d'où partent les figures (« get(groot,'Children') »,
+// « groot().CurrentFigure »).
+FONCTION(fnGroot) {
+    (void)it;
+    (void)nargout;
+    if (!args.empty()) erreur("MATLAB:TooManyInputs", "Too many input arguments.");
+    return {poigneeRacine()};
+}
+
+// Ce que MATLAB montre d'une poignée : ses propriétés principales, dans
+// son ordre, sous « Figure (1) with properties: ». Une propriété que la
+// poignée ne sait pas lire est sautée.
+bool vueGraphique(Interpreteur& it, const Valeur& p, Valeur& vue) {
+    if (p.classe != Classe::Objet) return false;
+    std::string classe;
+    std::vector<const char*> noms;
+    bool (*lire)(Interpreteur&, const Valeur&, const std::string&, Valeur&) = nullptr;
+    if (estPoignee(p, CLASSE_FIGURE)) {
+        classe = "Figure";
+        noms = {"Number", "Name", "Color", "Position", "Units"};
+        lire = lireFigure;
+    } else if (estPoignee(p, CLASSE_AXES)) {
+        classe = "Axes";
+        noms = {"XLim", "YLim", "XScale", "YScale", "GridLineStyle", "Position", "Units"};
+        lire = lireAxes;
+    } else if (estPoigneeSerie(p)) {
+        classe = p.nomObjet == CLASSE_TEXTE ? "Text" : "Line";
+        if (p.nomObjet == CLASSE_TEXTE)
+            noms = {"String", "FontSize", "FontWeight", "FontName", "Color",
+                    "HorizontalAlignment", "Position", "Units"};
+        else
+            noms = {"Color", "LineStyle", "LineWidth", "Marker", "MarkerSize",
+                    "MarkerFaceColor", "XData", "YData", "ZData"};
+        lire = lireLigne;
+    } else if (estPoigneeEtiquette(p)) {
+        classe = "Text";
+        noms = {"String", "FontSize", "FontWeight", "FontName", "Color",
+                "HorizontalAlignment", "Position", "Units"};
+        lire = lireTexte;
+    } else if (estPoigneeLegende(p)) {
+        classe = "Legend";
+        noms = {"String", "Location", "Orientation", "FontSize", "Position", "Units"};
+        lire = lireLegende;
+    } else if (estPoigneeBarre(p)) {
+        classe = "ColorBar";
+        noms = {"Location", "Limits", "FontSize", "Position", "Units"};
+        lire = lireBarre;
+    } else if (estPoignee(p, CLASSE_RACINE)) {
+        classe = "Graphics Root";
+        noms = {"CurrentFigure", "ScreenPixelsPerInch", "ScreenSize", "MonitorPositions",
+                "Units"};
+    } else {
+        return false;
+    }
+    vue = Valeur::structureVide();
+    vue.classe = Classe::Objet;
+    vue.nomObjet = classe;
+    // Un tableau de poignées : ses dimensions et les noms des propriétés.
+    if (p.nelem() != 1) {
+        vue.dims = p.dims;
+        for (const char* nom : noms)
+            for (std::size_t k = 0; k < p.nelem(); ++k) vue.poserChamp(nom, Valeur::vide(), k);
+        return true;
+    }
+    for (const char* nom : noms) {
+        Valeur valeur;
+        bool lu = false;
+        try {
+            lu = lire ? lire(it, p, nom, valeur) : lireRacine(it, nom, valeur);
+        } catch (const ErreurMatlab&) {
+            lu = false;
+        }
+        if (lu) vue.poserChamp(nom, valeur);
+    }
+    // L'en-tête nomme l'objet comme MATLAB : « Figure (1: Mesures) »,
+    // « Line (sinus) ». Un nom qui porte un point tromperait l'affichage,
+    // qui ôte le paquet d'un nom de classe : il est omis.
+    std::string precision;
+    if (classe == "Figure") {
+        auto f = figureDe(it, p);
+        precision = std::to_string(f->numero) + (f->nom.empty() ? "" : ": " + f->nom);
+    } else {
+        Valeur nom;
+        try {
+            const char* champ = classe == "Line" ? "DisplayName"
+                                : classe == "Axes" ? nullptr
+                                                   : nullptr;
+            if (champ && lire && lire(it, p, champ, nom)) precision = nom.versTexte();
+            if (classe == "Text" && vue.aChamp("String"))
+                precision = vue.champ("String").estTexte() ? vue.champ("String").versTexte()
+                                                            : std::string();
+        } catch (const ErreurMatlab&) {
+        }
+    }
+    if (!precision.empty() && precision.find('.') == std::string::npos &&
+        precision.find('\n') == std::string::npos)
+        vue.nomObjet = classe + " (" + precision + ")";
+    return true;
 }
 
 }  // namespace
@@ -1015,6 +1279,11 @@ Valeur poigneeTexteCourant(Interpreteur& it, const std::string& cible) {
 Valeur poigneeFigureCourante(Interpreteur& it) {
     auto f = figureCourante(it);
     return poignee(CLASSE_FIGURE, f->numero, 0);
+}
+
+void ecrireProprieteFigure(Interpreteur& it, int numero, const std::string& nom,
+                           const Valeur& valeur) {
+    ecrireFigure(it, poignee(CLASSE_FIGURE, numero, 0), nom, valeur);
 }
 
 Valeur poigneeLigne(int figure, int axe, int serie) {
@@ -1089,6 +1358,7 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
         if (estPoigneeBarre(objet)) return ecrireBarre(moteur, objet, nom, valeur);
         if (estPoigneeSerie(objet)) return ecrireLigne(moteur, objet, nom, valeur);
         if (estPoignee(objet, CLASSE_FIGURE)) return ecrireFigure(moteur, objet, nom, valeur);
+        if (estPoignee(objet, CLASSE_RACINE)) return ecrireRacine(moteur, nom, valeur);
         return false;
     };
     crochetLirePropriete = [](Interpreteur& moteur, const Valeur& objet,
@@ -1099,16 +1369,22 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
         if (estPoigneeBarre(objet)) return lireBarre(moteur, objet, nom, sortie);
         if (estPoigneeSerie(objet)) return lireLigne(moteur, objet, nom, sortie);
         if (estPoignee(objet, CLASSE_FIGURE)) return lireFigure(moteur, objet, nom, sortie);
+        if (estPoignee(objet, CLASSE_RACINE)) return lireRacine(moteur, nom, sortie);
         return false;
     };
     crochetSupprimerGraphique = [](Interpreteur& moteur, const Valeur& objet) {
         return supprimerGraphique(moteur, objet);
+    };
+    crochetVueGraphique = [](Interpreteur& moteur, const Valeur& objet, Valeur& vue) {
+        return vueGraphique(moteur, objet, vue);
     };
     });
     it.enregistrer("set", fnSetPoignee, "graphique",
                    "set  Ecrit une propriete d'une poignee graphique.");
     it.enregistrer("get", fnGetPoignee, "graphique",
                    "get  Lit une propriete d'une poignee graphique.");
+    it.enregistrer("groot", fnGroot, "graphique",
+                   "groot  La racine de l'arbre graphique.");
 }
 
 }  // namespace matlibre

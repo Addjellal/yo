@@ -13,6 +13,7 @@
 // doit pas faire tomber le programme.
 #include "matlibre/FichierMat.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -20,6 +21,7 @@
 #include <map>
 
 #include "matlibre/Compression.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Version.h"
 
@@ -166,8 +168,18 @@ void ecrireNombres(Ecrivain& e, Classe classe, const std::vector<double>& v) {
             case miUINT16: { std::uint16_t t = (std::uint16_t)x; std::memcpy(p + k * 2, &t, 2); break; }
             case miINT32: { std::int32_t t = (std::int32_t)x; std::memcpy(p + k * 4, &t, 4); break; }
             case miUINT32: { std::uint32_t t = (std::uint32_t)x; std::memcpy(p + k * 4, &t, 4); break; }
-            case miINT64: { std::int64_t t = (std::int64_t)x; std::memcpy(p + k * 8, &t, 8); break; }
-            default: { std::uint64_t t = (std::uint64_t)x; std::memcpy(p + k * 8, &t, 8); break; }
+            // Par la saturation : convertir le double 2^63 en int64 est un
+            // comportement indéfini (intmax('int64') s'écrivait ainsi).
+            case miINT64: {
+                std::int64_t t = (std::int64_t)depuisDouble(x, Classe::Int64);
+                std::memcpy(p + k * 8, &t, 8);
+                break;
+            }
+            default: {
+                std::uint64_t t = (std::uint64_t)depuisDouble(x, Classe::UInt64);
+                std::memcpy(p + k * 8, &t, 8);
+                break;
+            }
         }
     }
     ecrireElement(e, type, donnees.data(), donnees.size());
@@ -250,6 +262,22 @@ void ecrireCorpsMatrice(Ecrivain& e, const std::string& nom, const Valeur& v, bo
         for (std::size_t k = 0; k < v.chaines.size() && k < cellule.cellules.size(); ++k)
             cellule.cellules[k] = Valeur::texte(v.chaines[k]);
         ecrireCorpsMatrice(e, nom, cellule, globale);
+        return;
+    }
+    // int64 et uint64 réels : leurs valeurs exactes, non les doubles.
+    if (classe64(v.classe) && !v.estComplexe()) {
+        std::string donnees(v.nelem() * 8, '\0');
+        for (std::size_t k = 0; k < v.nelem(); ++k) {
+            const Int128 x = entierExact(v, k);
+            if (v.classe == Classe::Int64) {
+                const std::int64_t t = (std::int64_t)x;
+                std::memcpy(&donnees[k * 8], &t, 8);
+            } else {
+                const std::uint64_t t = (std::uint64_t)x;
+                std::memcpy(&donnees[k * 8], &t, 8);
+            }
+        }
+        ecrireElement(e, typeDonnees(v.classe), donnees.data(), donnees.size());
         return;
     }
     ecrireNombres(e, v.classe, v.re);
@@ -565,6 +593,25 @@ Valeur lireCorpsMatrice(Lecteur& l, std::string* nom, bool* globale,
         Element pi = lireElement(l);
         remplir(v.im, pi, l.inverse());
         v.im.resize(attendus, 0.0);
+    } else if (classe64(v.classe) && (pr.type == miINT64 || pr.type == miUINT64)) {
+        // Les 64 bits du fichier, exacts, à côté des doubles qui les approchent.
+        const std::size_t n = std::min(nombreDe(pr), attendus);
+        std::vector<Int128> exacts(attendus, 0);
+        for (std::size_t k = 0; k < n; ++k) {
+            unsigned char tampon[8];
+            std::memcpy(tampon, pr.donnees + k * 8, 8);
+            if (l.inverse()) std::reverse(tampon, tampon + 8);
+            if (pr.type == miINT64) {
+                std::int64_t t;
+                std::memcpy(&t, tampon, 8);
+                exacts[k] = saturer128((Int128)t, v.classe);
+            } else {
+                std::uint64_t t;
+                std::memcpy(&t, tampon, 8);
+                exacts[k] = saturer128((Int128)t, v.classe);
+            }
+        }
+        poserEntiers64(v, exacts);
     }
     return v;
 }

@@ -11,7 +11,18 @@ l'interpréteur le 1er décembre 2026.
 Il se tient à jour à chaque session : un écart comblé est marqué
 **fait**, avec son commit.
 
-**État au 4 décembre 2026.** Faits dans la session des 1er-4 décembre :
+**État au 6 décembre 2026.** Faits le 6 décembre : E59 jusqu'au bout
+(la lenteur du bureau sous Windows : la boucle d'attente du test, une
+table Simscape rebâtie à chaque appel, la charge de la batterie) et E15
+(zoom, déplacement et rotation à la souris). Trouvés en route et
+corrigés : `toc(t)` qui ignorait son argument, `xlim('auto')` qui posait
+les bornes [97 117] (et `zoom out` avec lui), `figure(f)` qui refusait
+l'objet figure, `view(30, 40)` qui ne repeignait pas la fenêtre,
+`plot(Y)` d'une matrice qui ne traçait qu'une courbe. Puis, accordés le
+même jour, E64 (les poignées de figure de MATLAB) et E8 (`format short`
+au plus près).
+
+Faits dans la session des 1er-4 décembre :
 E59 (la lenteur sous Windows), E32, E33, E34, E36 (le premier lot de
 l'éditeur Simulink), E16 et E54 pour le PNG des images (`imread`,
 `imwrite`), E2 (`private/`), E9 (`schur`, `hess`, `sylvester`). Trouvés en
@@ -42,7 +53,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E1 | **P43 — `int64`/`uint64` exacts** : rangés en `double`, ils perdent leur dernier chiffre au-delà de 2⁵³ (`int64(2)^62+1` faux, `intmax('int64')` affiché `1.0e+18 * 9.2234`). Plan sujet par sujet (`reprise.md` §6) | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
+| E1 | **P43 — `int64`/`uint64` exacts. Première étape faite** (6 décembre) : les 64 bits exacts portés par le tampon à côté des doubles (`Entiers64.h`) ; `intmax`, `intmin`, `int64(…)`, l'affichage, `+ - * / ^` et les comparaisons sur 128 bits, `isequal`, l'indexation, l'écriture, la suppression, la concaténation, la transposée, `sprintf('%d')`, `num2str`, `int2str`, `mat2str`, les `.mat`. **Deuxième étape faite** : `sum` et `prod` (`'native'` exact, `'double'`, et un `single` qui reste `single`), `max`, `min`, `abs`. **Reste** : `cumsum`, `cumprod`, `sort`, `unique`, `idivide`, `bitshift`, `bitand`…, `typecast`, les deux-points, `colon`, `str2num`/`sscanf` | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
 | E2 | **Fait** (`a7652f2`). Dossiers `private/` : visibles des fichiers du dossier parent et entre eux, avant le chemin | ●●● | S | faible | |
 | E3 | **Attributs d'accès des classes** (`Access = private`, `SetAccess`, `Hidden`, `Constant`, `Abstract`, `Sealed`) lus et ignorés : rien n'est privé, aucune erreur où MATLAB en lève | ●● | M | moyen (code qui en profitait) | visible |
 | E4 | **Événements et écouteurs** : `addlistener`, `notify`, `event.EventData`, `PostSet` sur les propriétés `SetObservable` | ●● | M | faible | |
@@ -54,7 +65,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E8 | **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, quatre blancs entre colonnes, facteur d'échelle commun d'une matrice (`1.0e+03 *`), `num2str` d'un vecteur. C'est ce que l'œil voit à chaque commande | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
+| E8 | **Fait** (`24a501f`, accordé le 6 décembre). **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, dix colonnes par nombre, facteur d'échelle commun d'une matrice (`1.0e+03 *`), complexes `1.0000 + 2.0000i`, entiers d'un milliard et plus en exponentielle, `num2str` d'un tableau. Reste à confronter à MATLAB la largeur des colonnes d'entiers de plus de cinq chiffres | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
 | E9 | **Fait** (`5dd7636`) pour `schur` (réelle et complexe), `hess`, `sylvester`, écrits à la main. Restent `ordschur`, `qz`, `rsf2csf` | ●● | M | faible | |
 | E10 | `get(h,'Color')` rend `'#0072BD'` au lieu du triplet `[0 0.447 0.741]` | ●● | S | moyen (`findobj`, tests) | visible |
 | E11 | Fonctions courantes absentes trouvées en essayant : `animatedline`, `colororder`, `waitbar`, `msgbox`, `questdlg`, `uigetfile`/`uiputfile`, `camlight`, `VideoReader`, `serialport`, `tcpclient` | ●● | M (par lot) | faible | |
@@ -66,7 +77,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E15 | **Zoom, déplacement et rotation 3D à la souris** dans la fenêtre de figure, la barre d'outils de figure de MATLAB (loupe, main, rotation, curseur de données), `zoom on`, `rotate3d on` effectifs | ●●● | M | faible | |
+| E15 | **Fait** (`94a0994`). **Zoom, déplacement et rotation 3D à la souris** dans la fenêtre de figure : molette, glisser, double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue), `zoom on`, `pan on`, `rotate3d on` effectifs ; le geste entre dans la figure du moteur (`xlim`, `view` le rendent). Restent le curseur de données (E18) et le zoom d'un axe en perspective | ●●● | M | faible | |
 | E16 | **P10 — PNG sans dépendance.** **Fait** pour les images (`0cf7e34`) : `imread` et `imwrite` en PNG, tous types, comprimé. **Reste** l'export des figures (`print -dpng`, `saveas(…,'png')`, `exportgraphics`) : tramer la toile et ses textes sans Qt, donc une police de traits embarquée (Hershey, domaine public) et un tramage avec anticrénelage | ●●● | L | faible | |
 | E17 | **Éclairage 3D** (`light`, `lighting`, `material`, `camlight`) et **`shading interp`** en vrai dégradé | ●● | M | faible | |
 | E18 | Curseur de données (`datatip`, clic sur une courbe), `ginput` | ●● | M | faible | |
@@ -159,7 +170,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E59 | **Fait en partie** (`67c2fa3`) : l'appel natif, cinq fois moins cher sous Windows ; le script du bureau y prend encore 58 s (détail ci-dessous). Le dossier courant interrogé à chaque appel de fonction — la cause de la lenteur sous Windows (détail ci-dessous). Un cache du dossier courant | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
+| E59 | **Fait** (`67c2fa3`, `315d420`, `3fe0bb8`) : l'appel natif, cinq fois moins cher sous Windows (le dossier courant n'est plus interrogé à chaque appel) ; le script du bureau qui pose et simule tous les blocs prend sous Windows 8,1 s au bureau seul (58,4 s le 5 décembre) et 8,7 s à la console, avec le profil de Linux ; le reste de l'écart était la boucle d'attente du test et la charge de la batterie (détail ci-dessous) | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
 | E60 | **P13 — un scalaire sans allocation** : un quart d'une boucle scalaire | ●● | L | moyen (cœur) | gros fichier |
 | E61 | **L'algèbre écrite à la main**, le repli sans OpenBLAS : `eig` symétrique par tridiagonalisation et QR, LU par colonnes et par blocs, produit par blocs et sur les cœurs, SVD de Golub-Kahan (mesures en `reprise.md` §6) | ● (OpenBLAS est désormais trouvé et livré sous Linux et Windows) | L | moyen | gros fichier (`AlgebreLineaire.cpp`) |
 | E62 | **P12** — l'interpréteur sur un fil à pile explicite (même profondeur de récursion sous Windows que sous Linux) | ● | M | moyen | |
@@ -212,6 +223,41 @@ l'espace de travail…). La suite : faire tourner ce même script dans la
 nuit Windows, à la console puis au bureau, sous le profileur, et lire les
 fonctions qui coûtent.
 
+**Le fin mot, le 6 décembre.** Le test du bureau garde désormais son
+script (`MATLIBRE_ESSAI_BLOCS`), et `outils/profil.m` le rejoue à la
+console, chronométré puis sous le profileur ; la nuit le fait sur les
+trois systèmes et l'écrit dans son résumé. Trois causes, dont aucune
+n'était propre à Windows :
+
+1. **La boucle d'attente du test** tournait à vide (`processEvents` sans
+   jamais dormir) et prenait un cœur entier au fil de calcul : 15,2 s au
+   bureau contre 8,7 s à la console dans le conteneur. Elle dort
+   désormais (`315d420`) : 8,9 s.
+2. **Une table écrite en dur** dans `matlibre_sl_physique`, rebâtie à
+   chaque appel : 2,7 s sur 8,7 (4 681 appels à 0,6 ms). Gardée en
+   `persistent` (`3fe0bb8`) : la console passe à 5,6 s.
+3. **La charge de la batterie** : la durée lue par la nuit est celle du
+   test du bureau pendant que trois autres tests tournent à côté
+   (`ctest -j4` sur quatre processeurs).
+
+| script de tous les blocs | bureau, pendant la batterie | bureau, seul | console, seule |
+|---|---:|---:|---:|
+| conteneur | — | 5,3 s | 5,4 s |
+| Linux (nuit) | 16,6 s | — | 3,9 s |
+| macOS (nuit) | 27,6 s | 6,4 s | 6,7 s |
+| Windows (nuit) | 48,7 s (58,4 s le 5) | **8,1 s** | 8,7 s |
+
+(Le bureau seul, mesuré par la nuit du 6 décembre après `d66912d`, qui
+le relance hors de la batterie.)
+
+Sous Windows, le profil de la console a les proportions de Linux (`sim`
+9,1 s sur 10,3, la compilation des modèles 6,7 s) : rien n'y est lent
+qui ne le soit ailleurs, la machine est seulement deux fois plus lente.
+La nuit relance désormais le test du bureau seul, après les autres : sous
+Windows, il fait le script en 8,1 s, autant que la console. **E59 est
+clos** : le bureau n'ajoute plus rien, et Windows n'est lent que de la
+lenteur de la machine.
+
 Un second défaut, voisin : une fonction **du dossier courant** n'était
 jamais mise en cache, si bien qu'elle était **relue et réanalysée à
 chaque appel** (le test du bureau appelle ainsi `essaiReseauPhysique.m`
@@ -230,14 +276,16 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E64 | **Les poignées de figure** : `f = figure` rend un nombre, non un objet `matlab.ui.Figure` (`gcf`, lui, en rend un) ; `get(1, 'Name')` rend vide ; `f.Name = 'x'` est refusé ; `groot` manque ; `figure('NumberTitle', 'off')` est refusé. Beaucoup de scripts écrivent `f = figure; f.Name = ...` | ●●● | M | moyen (tests qui lisent un numéro) | visible |
+| E64 | **Fait** (`6e90420`, accordé le 6 décembre). **Les poignées de figure** : `f = figure` rend l'objet `matlab.ui.Figure` (`f.Name = ...`, `f.Number`, `double(f)`), le numéro tient lieu de poignée (`get(1,'Name')`, `set(1,...)`), `groot` et `0` sont la racine, `f == gcf` compare ; Color, NumberTitle, Visible, Tag, Units, CurrentAxes ; une poignée s'affiche par ses propriétés, comme MATLAB. Restent `UserData` et les valeurs par défaut (`set(groot,'default…')`, qui avertit) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
 | E65 | Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
 | E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
 
 ## Ordre proposé
 
-Les points 1 à 4 sont faits (voir l'état en tête). La suite reprend au
-point 5 ; E64 (les poignées de figure) mérite d'y monter, juste après.
+Les points 1 à 6 sont faits, et E64, monté juste après le point 5 (voir
+l'état en tête). Le **point 7**, P43 (`int64` exacts), a fait sa
+première étape (E1) ; la suivante est celle des réductions et des
+opérations sur les bits, puis le point 8.
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)

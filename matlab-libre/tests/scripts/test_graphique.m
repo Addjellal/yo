@@ -419,6 +419,18 @@ assert(isequal(xlim(), [2 8]));
 assert(isequal(get(gca, 'XLim'), [2 8]));
 xlim([0 10]);
 assert(isequal(xlim(), [0 10]));
+% 'auto', 'manual' et 'mode', comme MATLAB : « xlim('auto') » posait les
+% codes des lettres (97 et 117) pour bornes, et « zoom out » avec lui.
+assert(strcmp(xlim('mode'), 'manual'));
+xlim('auto');
+assert(isequal(xlim(), [2 8]) && strcmp(xlim('mode'), 'auto'));
+xlim manual
+assert(strcmp(xlim('mode'), 'manual') && isequal(xlim(), [2 8]));
+ylim([0 5]);
+ylim('auto');
+assert(strcmp(ylim('mode'), 'auto') && isequal(ylim(), [1 3]));
+xlim(gca, [1 4]);
+assert(isequal(xlim(gca), [1 4]));
 
 % « cla » vide l'axe courant, et lui seul.
 figure
@@ -717,6 +729,70 @@ zoom(2);
 bornesZoom = xlim();
 assert(bornesZoom(2) - bornesZoom(1) < 60);
 zoom('out');
+assert(isequal(xlim(), [0 100]), 'zoom out rend la vue d''ensemble');
+% « zoom on », « pan on », « rotate3d on » choisissent l'outil de la
+% fenetre ; seuls, ils basculent ; « off » ne defait que le sien.
+zoom on
+assert(strcmp(matlibre_outil_souris(), 'zoom'));
+pan off
+assert(strcmp(matlibre_outil_souris(), 'zoom'));
+pan
+assert(strcmp(matlibre_outil_souris(), 'pan'));
+rotate3d(gcf, 'on');
+assert(strcmp(matlibre_outil_souris(), 'rotate3d'));
+rotate3d
+assert(isempty(matlibre_outil_souris()));
+% Une matrice trace une courbe par colonne — par ligne quand c'est sa
+% largeur qui egale la longueur des abscisses —, et le style vaut pour
+% chacune : plot(Y) ne tracait qu'une courbe, plot(1:3, Y) aussi.
+figure('Visible', 'off');
+courbes = plot(rand(3, 2));
+assert(numel(courbes) == 2 && numel(get(courbes(1), 'YData')) == 3);
+courbes = plot(1:3, rand(3, 2), 'r--');
+assert(numel(courbes) == 2 && strcmp(get(courbes(2), 'LineStyle'), '--'));
+courbes = plot(1:4, rand(2, 4));
+assert(numel(courbes) == 2 && numel(get(courbes(1), 'YData')) == 4);
+courbes = plot(magic(3), magic(3));
+assert(numel(courbes) == 3 && isequal(get(courbes(2), 'XData'), [1 5 9]));
+close(gcf);
+% « figure(f) » ramene la figure f, qu'elle soit un numero ou un objet.
+premiere = gcf;
+figure('Visible', 'off');
+figure(premiere);
+assert(isequal(get(gcf, 'Number'), get(premiere, 'Number')));
+% Les poignees de figure de MATLAB (E64) : « figure » rend un objet, dont
+% on ecrit les proprietes au point ; un numero tient lieu de poignee ;
+% groot est la racine ; double(f) rend le numero.
+f = figure('Visible', 'off', 'Color', 'w', 'NumberTitle', 'off', 'Tag', 'essai');
+assert(isa(f, 'matlab.ui.Figure') && f == gcf && ~(f ~= gcf));
+f.Name = 'Mesures';
+assert(strcmp(get(f.Number, 'Name'), 'Mesures'));
+set(f.Number, 'Name', 'Autre');
+assert(strcmp(f.Name, 'Autre') && double(f) == f.Number);
+assert(isequal(f.Color, [1 1 1]) && strcmp(f.NumberTitle, 'off') && strcmp(f.Tag, 'essai'));
+assert(strcmp(f.Visible, 'off') && strcmp(f.Units, 'pixels'));
+racine = groot;
+assert(isa(racine, 'matlab.ui.Root') && racine.CurrentFigure == f);
+assert(numel(racine.ScreenSize) == 4 && isequal(get(0, 'ScreenSize'), racine.ScreenSize));
+assert(any(get(groot, 'Children') == f));
+autre = figure('Visible', 'off');
+set(groot, 'CurrentFigure', f);
+assert(gcf == f);
+close(autre);
+try
+    f.Couleur = 'w';
+    assert(false, 'une propriete inconnue est refusee');
+catch erreur
+    assert(strcmp(erreur.identifier, 'MATLAB:hg:InvalidProperty'));
+end
+% Une poignee s'affiche comme dans MATLAB, par ses proprietes.
+texte = evalc('f');
+assert(contains(texte, 'Figure (') && contains(texte, 'Number:') && ...
+       ~contains(texte, 'NumeroFigure'));
+plot(1:3);
+texte = evalc('disp(gca)');
+assert(contains(texte, 'XLim:') && ~contains(texte, 'NumeroAxe'));
+close(f);
 caxis([-8 8]);
 assert(isequal(caxis(), [-8 8]));
 clim('auto');

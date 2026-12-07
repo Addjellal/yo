@@ -15,6 +15,7 @@
 
 #include "matlibre/Affichage.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -29,6 +30,10 @@ struct Element {
     bool texte = false;
     double nombre = 0;
     std::string chaine;
+    // Un élément d'un int64 ou d'un uint64 : sa valeur exacte, que « %d »
+    // écrit en entier — le double n'en tient que 53 bits.
+    bool entier64 = false;
+    Int128 exact = 0;
 };
 
 void aplatir(const std::vector<Valeur>& args, std::size_t debut, std::deque<Element>& sortie) {
@@ -50,9 +55,14 @@ void aplatir(const std::vector<Valeur>& args, std::size_t debut, std::deque<Elem
             std::vector<Valeur> contenu(v.cellules.begin(), v.cellules.end());
             aplatir(contenu, 0, sortie);
         } else {
+            const bool exact = classe64(v.classe) && v.im.empty();
             for (std::size_t i = 0; i < v.nelem(); ++i) {
                 Element e;
                 e.nombre = v.re.empty() ? 0.0 : v.re[i];
+                if (exact) {
+                    e.entier64 = true;
+                    e.exact = entierExact(v, i);
+                }
                 sortie.push_back(e);
             }
         }
@@ -185,7 +195,11 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                         sortie += formater((spec + "lld").c_str(), (long long)x);
                         break;
                     }
-                    if (!std::isfinite(e.nombre)) {
+                    if (e.entier64) {
+                        // Le texte exact, cadré comme « %d » l'aurait cadré.
+                        sortie += formater(("%" + drapeaux + largeur + "s").c_str(),
+                                           texteEntier(e.exact).c_str());
+                    } else if (!std::isfinite(e.nombre)) {
                         std::string t = std::isnan(e.nombre)
                                             ? "NaN"
                                             : (e.nombre > 0 ? "Inf" : "-Inf");
@@ -209,6 +223,11 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                     break;
                 }
                 case 'u': {
+                    if (e.entier64) {
+                        sortie += formater(("%" + drapeaux + largeur + "s").c_str(),
+                                           texteEntier(e.exact).c_str());
+                        break;
+                    }
                     sortie += formater((spec + "llu").c_str(),
                                        (unsigned long long)(e.texte ? 0 : e.nombre));
                     break;
@@ -333,13 +352,23 @@ FONCTION(fnDisp) {
         ecrireCarte(os, it, v, it.formatCompact);
         return {};
     }
+    if (v.classe == Classe::Objet && crochetVueGraphique) {
+        Valeur vue;
+        if (crochetVueGraphique(it, v, vue)) {
+            ecrireValeur(os, vue, (int)it.format, it.formatCompact, 80);
+            return {};
+        }
+    }
     if (v.estScalaire() && (v.estNumerique() || v.classe == Classe::Logique) &&
         !v.estComplexe() && !v.estCreux()) {
         // les entiers et les logiques se serrent : « disp(true) » écrit
         // « 1 » après trois espaces, comme MATLAB
         const bool serre = classeEntiere(v.classe) || v.classe == Classe::Logique;
         os << (serre ? "   " : "     ")
-           << rendreScalaire(v.re[0], (int)it.format, v.classe == Classe::Simple) << "\n";
+           << (classeEntiere(v.classe)
+                   ? texteEntier(entierExact(v, 0))   // exact : disp(intmax('int64'))
+                   : rendreScalaire(v.re[0], (int)it.format, v.classe == Classe::Simple))
+           << "\n";
         return {};
     }
     if (v.estVide()) return {};
@@ -423,6 +452,31 @@ FONCTION(fnNum2str) {
         exigerNumerique(args[1], "num2str");
     const Valeur& v = args[0];
     if (v.estTexte() || v.estChaine()) return {Valeur::texte(v.versTexte())};
+    // Un tableau d'entiers, sans format donné : ses valeurs exactes, en
+    // colonnes de la largeur du plus long, deux blancs entre elles, comme
+    // MATLAB — num2str(intmax('int64')) a ses dix-neuf chiffres.
+    if (classeEntiere(v.classe) && v.im.empty() && args.size() == 1 && !v.estVide()) {
+        std::size_t largeur = 0;
+        std::vector<std::string> textes(v.nelem());
+        for (std::size_t k = 0; k < textes.size(); ++k) {
+            textes[k] = texteEntier(entierExact(v, k));
+            largeur = std::max(largeur, textes[k].size());
+        }
+        const int l = v.nlignes(), c = (int)(v.nelem() / (std::size_t)std::max(1, l));
+        std::vector<std::string> lignes((std::size_t)l);
+        for (int i = 0; i < l; ++i)
+            for (int j = 0; j < c; ++j)
+                lignes[(std::size_t)i] += formater(
+                    "%*s", (int)largeur + 2,
+                    textes[(std::size_t)i + (std::size_t)j * (std::size_t)l].c_str());
+        std::size_t tete = std::string::npos;
+        for (const auto& ligne : lignes) tete = std::min(tete, ligne.find_first_not_of(' '));
+        for (auto& ligne : lignes) ligne.erase(0, tete == std::string::npos ? 0 : tete);
+        if (lignes.size() == 1) return {Valeur::texte(lignes[0])};
+        std::vector<Valeur> parts;
+        for (const auto& ligne : lignes) parts.push_back(Valeur::texte(ligne));
+        return {concatener(parts, 0)};
+    }
     if (args.size() > 1 && (args[1].estTexte() || args[1].estChaine()))
         return {Valeur::texte(formatMatlab(args[1].versTexte(), {v}, 0))};
     int chiffres = args.size() > 1 ? (int)args[1].scal() : 0;
@@ -457,6 +511,57 @@ FONCTION(fnNum2str) {
     };
     if (v.estScalaire())
         return {Valeur::texte(un(v.re.empty() ? 0 : v.re[0], v.im.empty() ? 0 : v.im[0]))};
+    // Un tableau réel, sans précision donnée : le format de MATLAB, une
+    // largeur commune à tous les nombres — « %N.0f » pour des entiers,
+    // N = chiffres + 2 ; « %N.Pg » sinon, P = 4 décimales après les unités
+    // du plus grand (5 au moins), N = P + 7 —, puis les blancs de tête
+    // communs à toutes les lignes ôtés : num2str([1 2.5]) vaut
+    // '1         2.5', num2str([1 10 100]) '1   10  100'.
+    if (v.im.empty() && chiffres <= 0 && !v.estVide()) {
+        bool entiers = true, negatif = false, nonFinis = false;
+        double plusGrand = 0;
+        for (double x : v.re) {
+            if (!std::isfinite(x)) nonFinis = true;
+            else if (x != std::floor(x)) entiers = false;
+            if (x < 0) negatif = true;
+            if (std::isfinite(x)) plusGrand = std::max(plusGrand, std::fabs(x));
+        }
+        std::string format;
+        if (entiers) {
+            int dgt = plusGrand == 0 ? 1 : (int)std::floor(std::log10(plusGrand)) + 1;
+            if (nonFinis) dgt = std::max(dgt, 3);   // « NaN », « Inf » : trois chiffres
+            format = formater("%%%d.0f", dgt + (negatif ? 1 : 0) + 2);
+        } else {
+            int ndgt = plusGrand == 0 ? 0 : (int)std::floor(std::log10(plusGrand));
+            ndgt = std::min(16, std::max(ndgt + 5, 5));
+            format = formater("%%%d.%dg", ndgt + 7 + (negatif ? 1 : 0), ndgt);
+        }
+        const int l = v.nlignes(), c = (int)(v.nelem() / (std::size_t)std::max(1, l));
+        std::vector<std::string> lignes((std::size_t)l);
+        for (int i = 0; i < l; ++i)
+            for (int j = 0; j < c; ++j) {
+                const double x = v.re[(std::size_t)i + (std::size_t)j * (std::size_t)l];
+                std::string t;
+                if (nonFini(x, t)) {
+                    // la largeur du format, comme sprintf l'aurait donnée
+                    int largeurFormat = std::atoi(format.c_str() + 1);
+                    t = formater("%*s", largeurFormat, t.c_str());
+                } else {
+                    t = formater(format.c_str(), x);
+                }
+                lignes[(std::size_t)i] += t;
+            }
+        std::size_t tete = std::string::npos;
+        for (const auto& ligne : lignes)
+            tete = std::min(tete, ligne.find_first_not_of(' ') == std::string::npos
+                                      ? ligne.size()
+                                      : ligne.find_first_not_of(' '));
+        for (auto& ligne : lignes) ligne.erase(0, tete);
+        if (lignes.size() == 1) return {Valeur::texte(lignes[0])};
+        std::vector<Valeur> parts;
+        for (const auto& ligne : lignes) parts.push_back(Valeur::texte(ligne));
+        return {concatener(parts, 0)};
+    }
     // Une ligne par ligne de la matrice, colonnes séparées par deux blancs.
     int l = v.nlignes(), c = v.ncolonnes();
     std::vector<std::string> lignes;
@@ -486,6 +591,11 @@ FONCTION(fnNum2str) {
 FONCTION(fnInt2str) {
     INUTILISE
     exigerNumerique(args[0], "int2str");
+    // Un entier est déjà rond : ses valeurs exactes, sans repasser par un double.
+    if (classeEntiere(args[0].classe)) {
+        std::vector<Valeur> a = {args[0]};
+        return fnNum2str(it, a, 1);
+    }
     Valeur r = appliquerReel(args[0], [](double x) {
         return (x < 0) ? -std::floor(-x + 0.5) : std::floor(x + 0.5);
     });
@@ -522,7 +632,8 @@ FONCTION(fnMat2str) {
             if (j) s += " ";
             std::size_t k = (std::size_t)i + (std::size_t)j * v.nlignes();
             std::string t;
-            s += nonFini(v.re[k], t) ? t : formater("%.*g", chiffres, v.re[k]);
+            if (classeEntiere(v.classe) && v.im.empty()) s += texteEntier(entierExact(v, k));
+            else s += nonFini(v.re[k], t) ? t : formater("%.*g", chiffres, v.re[k]);
             if (!v.im.empty() && v.im[k] != 0) {
                 if (nonFini(v.im[k], t))
                     s += (t[0] == '-' ? "" : "+") + t + "i";

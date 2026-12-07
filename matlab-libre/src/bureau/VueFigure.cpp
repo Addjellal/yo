@@ -6,6 +6,8 @@
 #include "VueFigure.h"
 
 #include <QFontMetricsF>
+#include <QMouseEvent>
+#include <QWheelEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
@@ -44,7 +46,12 @@ QFont police(double taille, bool gras, bool italique) {
 
 class ToileQt : public Toile {
 public:
-    explicit ToileQt(QPainter& peintre) : p_(peintre) {}
+    ToileQt(QPainter& peintre, std::vector<CadreAxe>* cadres = nullptr)
+        : p_(peintre), cadres_(cadres) {}
+
+    void cadreAxe(const CadreAxe& cadre) override {
+        if (cadres_) cadres_->push_back(cadre);
+    }
 
     double largeur(const std::vector<Morceau>& texte, double taille, bool gras) const override {
         double l = 0;
@@ -166,7 +173,55 @@ private:
     }
 
     QPainter& p_;
+    std::vector<CadreAxe>* cadres_;
 };
+
+// Une dimension d'un axe, dans l'espace où elle est linéaire (le
+// logarithme pour un axe logarithmique) : ses bornes et les pixels où elles
+// tombent. Le zoom et le déplacement s'y calculent ; on revient aux
+// valeurs à la fin.
+struct Dimension {
+    double bas = 0, haut = 1;      // bornes, dans l'espace linéaire
+    double pixelBas = 0, pixelHaut = 1;
+    bool log = false;
+
+    Dimension(double vmin, double vmax, double p0, double p1, bool logarithmique)
+        : bas(logarithmique ? std::log10(std::max(vmin, 1e-300)) : vmin),
+          haut(logarithmique ? std::log10(std::max(vmax, 1e-300)) : vmax),
+          pixelBas(p0), pixelHaut(p1), log(logarithmique) {}
+
+    double valeurSous(double pixel) const {
+        if (pixelHaut == pixelBas) return bas;
+        return bas + (pixel - pixelBas) / (pixelHaut - pixelBas) * (haut - bas);
+    }
+    double ecartPour(double pixels) const {
+        if (pixelHaut == pixelBas) return 0;
+        return pixels / (pixelHaut - pixelBas) * (haut - bas);
+    }
+    double valeur(double v) const { return log ? std::pow(10.0, v) : v; }
+};
+
+Dimension dimensionX(const CadreAxe& c) {
+    return Dimension(c.xmin, c.xmax, c.xInverse ? c.droite : c.gauche,
+                     c.xInverse ? c.gauche : c.droite, c.logX);
+}
+Dimension dimensionY(const CadreAxe& c) {
+    return Dimension(c.ymin, c.ymax, c.yInverse ? c.haut : c.bas,
+                     c.yInverse ? c.bas : c.haut, c.logY);
+}
+Dimension dimensionYDroite(const CadreAxe& c) {
+    return Dimension(c.yminDroite, c.ymaxDroite, c.yInverse ? c.haut : c.bas,
+                     c.yInverse ? c.bas : c.haut, c.logYDroite);
+}
+
+// De nouvelles bornes (dans l'espace linéaire) rangées dans le réglage,
+// si elles sont utilisables.
+bool bornes(const Dimension& d, double bas, double haut, double& vmin, double& vmax) {
+    if (!(haut > bas) || !std::isfinite(bas) || !std::isfinite(haut)) return false;
+    vmin = d.valeur(bas);
+    vmax = d.valeur(haut);
+    return vmax > vmin && std::isfinite(vmin) && std::isfinite(vmax);
+}
 
 }  // namespace
 
@@ -176,11 +231,19 @@ VueFigure::VueFigure(QWidget* parent) : QWidget(parent) {
     p.setColor(QPalette::Window, Qt::white);
     setPalette(p);
     setMinimumSize(240, 180);
+    setMouseTracking(false);
 }
 
 void VueFigure::definirFigure(const FigureCopiee& figure) {
     figure_ = figure;
     aFigure_ = true;
+    // Un axe qui n'existe plus n'a plus de vue à restaurer.
+    for (auto it = origines_.begin(); it != origines_.end();) {
+        bool present = false;
+        for (const auto& a : figure_.figure.axes)
+            if (a && a->identifiant == it.key()) present = true;
+        it = present ? ++it : origines_.erase(it);
+    }
     update();
 }
 
@@ -188,6 +251,7 @@ void VueFigure::paintEvent(QPaintEvent*) {
     QPainter peintre(this);
     peintre.setRenderHint(QPainter::Antialiasing, true);
     peintre.fillRect(rect(), Qt::white);
+    cadres_.clear();
     if (!aFigure_ || figure_.figure.axes.empty()) {
         peintre.setPen(QColor("#909090"));
         peintre.drawText(rect(), Qt::AlignCenter, QStringLiteral("figure vide"));
@@ -195,6 +259,296 @@ void VueFigure::paintEvent(QPaintEvent*) {
     }
     // La figure se dessine à la taille de la fenêtre : elle suit quand on
     // la redimensionne.
-    ToileQt toile(peintre);
+    ToileQt toile(peintre, &cadres_);
     dessinerFigure(figure_.figure, toile, width(), height());
+    // Le rectangle de la loupe, pendant qu'on le tire.
+    if (geste_ == Geste::Rectangle && aBouge_) {
+        QPen trait(QColor("#404040"), 1, Qt::DashLine);
+        peintre.setPen(trait);
+        peintre.setBrush(QColor(0, 114, 189, 30));
+        peintre.drawRect(QRectF(pointDepart_, pointCourant_).normalized());
+    }
+}
+
+void VueFigure::choisirOutil(Outil outil) {
+    outil_ = outil;
+    mettreCurseur();
+}
+
+void VueFigure::mettreCurseur() {
+    switch (outil_) {
+        case Outil::ZoomAvant:
+        case Outil::ZoomArriere: setCursor(Qt::CrossCursor); break;
+        case Outil::Deplacer: setCursor(Qt::OpenHandCursor); break;
+        case Outil::Tourner: setCursor(Qt::SizeAllCursor); break;
+        default: unsetCursor(); break;
+    }
+}
+
+int VueFigure::axeSous(const QPointF& point) const {
+    // Le dernier posé l'emporte : c'est celui qu'on voit par-dessus.
+    for (int k = (int)cadres_.size() - 1; k >= 0; --k) {
+        const CadreAxe& c = cadres_[k];
+        if (point.x() >= c.gauche && point.x() <= c.droite && point.y() >= c.haut &&
+            point.y() <= c.bas)
+            return k;
+    }
+    return -1;
+}
+
+void VueFigure::retenirOrigine(int identifiant) {
+    if (origines_.contains(identifiant)) return;
+    for (const auto& a : figure_.figure.axes) {
+        if (!a || a->identifiant != identifiant) continue;
+        ReglageVue o;
+        o.axe = identifiant;
+        o.poserX = o.poserY = o.poserVue = true;
+        o.manuelX = a->limitesManuellesX;
+        o.xmin = a->xmin;
+        o.xmax = a->xmax;
+        o.manuelY = a->limitesManuellesY;
+        o.ymin = a->ymin;
+        o.ymax = a->ymax;
+        o.poserYDroite = a->deuxOrdonnees;
+        o.manuelYDroite = a->limitesManuellesYDroite;
+        o.yminDroite = a->yminDroite;
+        o.ymaxDroite = a->ymaxDroite;
+        o.azimut = a->azimut;
+        o.elevation = a->elevation;
+        origines_.insert(identifiant, o);
+    }
+}
+
+void VueFigure::appliquer(const ReglageVue& entree, bool envoyer) {
+    ReglageVue r = entree;
+    r.figure = figure_.numero;
+    retenirOrigine(r.axe);
+    for (auto& a : figure_.figure.axes) {
+        if (!a || a->identifiant != r.axe) continue;
+        // La copie peinte partage ses axes avec le signal qui l'a
+        // apportée : on écrit dans une copie à soi.
+        auto copie = std::make_shared<Axes>(*a);
+        if (r.poserX) {
+            copie->limitesManuellesX = r.manuelX;
+            if (r.manuelX) {
+                copie->xmin = r.xmin;
+                copie->xmax = r.xmax;
+            }
+        }
+        if (r.poserY) {
+            copie->limitesManuellesY = r.manuelY;
+            if (r.manuelY) {
+                copie->ymin = r.ymin;
+                copie->ymax = r.ymax;
+            }
+        }
+        if (r.poserYDroite) {
+            copie->limitesManuellesYDroite = r.manuelYDroite;
+            if (r.manuelYDroite) {
+                copie->yminDroite = r.yminDroite;
+                copie->ymaxDroite = r.ymaxDroite;
+            }
+        }
+        if (r.poserVue) {
+            copie->azimut = r.azimut;
+            copie->elevation = r.elevation;
+        }
+        a = copie;
+    }
+    update();
+    if (envoyer) emit vueReglee(r);
+}
+
+ReglageVue VueFigure::zoomAutour(const CadreAxe& c, const QPointF& point,
+                                 double facteur) const {
+    ReglageVue r;
+    r.axe = c.identifiant;
+    const Dimension x = dimensionX(c), y = dimensionY(c);
+    const double cx = x.valeurSous(point.x()), cy = y.valeurSous(point.y());
+    r.poserX = bornes(x, cx + (x.bas - cx) * facteur, cx + (x.haut - cx) * facteur, r.xmin,
+                      r.xmax);
+    r.poserY = bornes(y, cy + (y.bas - cy) * facteur, cy + (y.haut - cy) * facteur, r.ymin,
+                      r.ymax);
+    if (c.deuxOrdonnees) {
+        const Dimension d = dimensionYDroite(c);
+        const double cd = d.valeurSous(point.y());
+        r.poserYDroite = bornes(d, cd + (d.bas - cd) * facteur, cd + (d.haut - cd) * facteur,
+                                r.yminDroite, r.ymaxDroite);
+    }
+    return r;
+}
+
+ReglageVue VueFigure::deplacement(const CadreAxe& c, const QPointF& ecart) const {
+    ReglageVue r;
+    r.axe = c.identifiant;
+    const Dimension x = dimensionX(c), y = dimensionY(c);
+    const double dx = x.ecartPour(ecart.x()), dy = y.ecartPour(ecart.y());
+    r.poserX = bornes(x, x.bas - dx, x.haut - dx, r.xmin, r.xmax);
+    r.poserY = bornes(y, y.bas - dy, y.haut - dy, r.ymin, r.ymax);
+    if (c.deuxOrdonnees) {
+        const Dimension d = dimensionYDroite(c);
+        const double dd = d.ecartPour(ecart.y());
+        r.poserYDroite = bornes(d, d.bas - dd, d.haut - dd, r.yminDroite, r.ymaxDroite);
+    }
+    return r;
+}
+
+ReglageVue VueFigure::rectangle(const CadreAxe& c, const QPointF& a, const QPointF& b) const {
+    ReglageVue r;
+    r.axe = c.identifiant;
+    // Le rectangle est ramené dans la boîte de l'axe ; un rectangle aplati
+    // ne zoome que dans le sens où il s'étend, comme dans MATLAB.
+    auto dans = [&](const QPointF& p) {
+        return QPointF(std::min(std::max(p.x(), c.gauche), c.droite),
+                       std::min(std::max(p.y(), c.haut), c.bas));
+    };
+    const QPointF p = dans(a), q = dans(b);
+    const Dimension x = dimensionX(c), y = dimensionY(c);
+    if (std::fabs(q.x() - p.x()) >= 3) {
+        const double u = x.valeurSous(p.x()), v = x.valeurSous(q.x());
+        r.poserX = bornes(x, std::min(u, v), std::max(u, v), r.xmin, r.xmax);
+    }
+    if (std::fabs(q.y() - p.y()) >= 3) {
+        const double u = y.valeurSous(p.y()), v = y.valeurSous(q.y());
+        r.poserY = bornes(y, std::min(u, v), std::max(u, v), r.ymin, r.ymax);
+        if (c.deuxOrdonnees) {
+            const Dimension d = dimensionYDroite(c);
+            const double s = d.valeurSous(p.y()), t = d.valeurSous(q.y());
+            r.poserYDroite =
+                bornes(d, std::min(s, t), std::max(s, t), r.yminDroite, r.ymaxDroite);
+        }
+    }
+    return r;
+}
+
+void VueFigure::mousePressEvent(QMouseEvent* evenement) {
+    geste_ = Geste::Aucun;
+    if (evenement->button() != Qt::LeftButton) return;
+    const int k = axeSous(evenement->position());
+    if (k < 0) return;
+    depart_ = cadres_[k];
+    pointDepart_ = pointCourant_ = evenement->position();
+    aBouge_ = false;
+    const bool espace = depart_.espace;
+    switch (outil_) {
+        case Outil::Aucun: geste_ = espace ? Geste::Tourner : Geste::Deplacer; break;
+        case Outil::ZoomAvant: geste_ = espace ? Geste::Aucun : Geste::Rectangle; break;
+        case Outil::ZoomArriere: geste_ = espace ? Geste::Aucun : Geste::Clic; break;
+        case Outil::Deplacer: geste_ = espace ? Geste::Aucun : Geste::Deplacer; break;
+        case Outil::Tourner: geste_ = Geste::Tourner; break;
+    }
+    if (geste_ == Geste::Deplacer) setCursor(Qt::ClosedHandCursor);
+}
+
+void VueFigure::mouseMoveEvent(QMouseEvent* evenement) {
+    if (geste_ == Geste::Aucun) return;
+    pointCourant_ = evenement->position();
+    const QPointF ecart = pointCourant_ - pointDepart_;
+    if (std::fabs(ecart.x()) + std::fabs(ecart.y()) >= 3) aBouge_ = true;
+    if (!aBouge_) return;
+    if (geste_ == Geste::Deplacer) {
+        enCours_ = deplacement(depart_, ecart);
+        appliquer(enCours_, false);
+    } else if (geste_ == Geste::Tourner) {
+        // L'objet suit la main : tirer à droite fait venir la face de
+        // devant vers la droite, tirer vers le bas montre le dessus.
+        ReglageVue r;
+        r.axe = depart_.identifiant;
+        r.poserVue = true;
+        double azimut = std::fmod(depart_.azimut - 0.5 * ecart.x(), 360.0);
+        if (azimut > 180) azimut -= 360;
+        if (azimut < -180) azimut += 360;
+        r.azimut = std::round(azimut * 10) / 10;
+        r.elevation = std::round(std::min(90.0, std::max(-90.0, depart_.elevation +
+                                                                     0.5 * ecart.y())) * 10) /
+                      10;
+        enCours_ = r;
+        appliquer(r, false);
+        emit message(QStringLiteral("Az : %1   El : %2")
+                         .arg(r.azimut, 0, 'f', 1)
+                         .arg(r.elevation, 0, 'f', 1));
+    } else {
+        update();
+    }
+}
+
+void VueFigure::mouseReleaseEvent(QMouseEvent* evenement) {
+    const Geste geste = geste_;
+    geste_ = Geste::Aucun;
+    mettreCurseur();
+    if (evenement->button() != Qt::LeftButton) return;
+    const QPointF point = evenement->position();
+    switch (geste) {
+        case Geste::Deplacer:
+        case Geste::Tourner:
+            if (aBouge_) appliquer(enCours_, true);
+            break;
+        case Geste::Rectangle: {
+            const QPointF ecart = point - pointDepart_;
+            if (aBouge_ && (std::fabs(ecart.x()) >= 3 || std::fabs(ecart.y()) >= 3)) {
+                const ReglageVue r = rectangle(depart_, pointDepart_, point);
+                if (r.poserX || r.poserY) appliquer(r, true);
+            } else {
+                appliquer(zoomAutour(depart_, pointDepart_, 0.5), true);
+            }
+            update();
+            break;
+        }
+        case Geste::Clic:
+            appliquer(zoomAutour(depart_, pointDepart_, 2.0), true);
+            break;
+        default: break;
+    }
+}
+
+void VueFigure::mouseDoubleClickEvent(QMouseEvent* evenement) {
+    // Le double-clic rend à l'axe la vue de départ, comme dans MATLAB ;
+    // avec la loupe, il compte comme deux clics, ce qu'il est.
+    if (outil_ != Outil::Aucun) {
+        mousePressEvent(evenement);
+        return;
+    }
+    const int k = axeSous(evenement->position());
+    if (k < 0) return;
+    const int identifiant = cadres_[k].identifiant;
+    if (!origines_.contains(identifiant)) return;
+    appliquer(origines_.take(identifiant), true);
+    origines_.remove(identifiant);   // appliquer l'aurait retenue de nouveau
+}
+
+void VueFigure::wheelEvent(QWheelEvent* evenement) {
+    const int k = axeSous(evenement->position());
+    if (k < 0 || cadres_[k].espace) {
+        evenement->ignore();
+        return;
+    }
+    // Un cran de molette, vers soi, rapproche de 15 % autour du pointeur.
+    const double crans = evenement->angleDelta().y() / 120.0;
+    if (crans == 0) return;
+    const ReglageVue r = zoomAutour(cadres_[k], evenement->position(), std::pow(0.85, crans));
+    appliquer(r, true);
+    // Le cran suivant peut arriver avant que la fenêtre ait repeint : il
+    // part des bornes qu'on vient de poser, non de celles du dernier dessin.
+    CadreAxe& c = cadres_[k];
+    if (r.poserX) {
+        c.xmin = r.xmin;
+        c.xmax = r.xmax;
+    }
+    if (r.poserY) {
+        c.ymin = r.ymin;
+        c.ymax = r.ymax;
+    }
+    if (r.poserYDroite) {
+        c.yminDroite = r.yminDroite;
+        c.ymaxDroite = r.ymaxDroite;
+    }
+    evenement->accept();
+}
+
+void VueFigure::restaurerVue() {
+    const QList<ReglageVue> origines = origines_.values();
+    origines_.clear();
+    for (const ReglageVue& o : origines) appliquer(o, true);
+    // appliquer a retenu chaque état comme origine : il n'y en a plus.
+    origines_.clear();
 }

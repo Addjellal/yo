@@ -7,7 +7,8 @@
 // données. Les nombres sont toujours stockés en double, même pour int8 ou
 // single : la saturation et l'arrondi se font au moment des opérations,
 // jamais au stockage. C'est plus simple et cela suffit pour reproduire le
-// comportement observable.
+// comportement observable — sauf pour int64 et uint64, qu'un double ne
+// tient pas : leur tampon porte en plus les 64 bits exacts (Entiers64.h).
 //
 // Le rangement est celui de MATLAB : par colonnes (column-major).
 #pragma once

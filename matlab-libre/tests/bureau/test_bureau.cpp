@@ -14,8 +14,11 @@
 #include <QFileDialog>
 #include <QDockWidget>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QImage>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QWheelEvent>
 #include <QPlainTextEdit>
 #include <QFontMetrics>
 #include <QTabWidget>
@@ -85,8 +88,16 @@ template <typename Condition>
 bool attendre(Condition condition, int millisecondes = 8000) {
     QElapsedTimer chrono;
     chrono.start();
-    while (!condition() && chrono.elapsed() < millisecondes)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    // Attendre en dormant : une boucle qui ne ferait que traiter les
+    // evenements tournerait a vide et prendrait un coeur entier au fil de
+    // calcul qu'elle attend (sous Windows, le script de tous les blocs en
+    // etait ralenti). La boucle locale se reveille au premier evenement ou
+    // au bout de 5 ms.
+    while (!condition() && chrono.elapsed() < millisecondes) {
+        QEventLoop boucle;
+        QTimer::singleShot(5, &boucle, &QEventLoop::quit);
+        boucle.exec();
+    }
     return condition();
 }
 
@@ -296,6 +307,142 @@ int main(int argc, char** argv) {
         }
         // Refermer la sienne : la suite compte les fenetres ouvertes.
         envoyer(fenetre, QStringLiteral("close(2)"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+    }
+
+    // --- la souris dans une figure : zoom, deplacement, rotation ----------
+    //
+    // Les gestes de MATLAB : la molette zoome autour du pointeur, glisser
+    // deplace un axe plan et tourne un axe en perspective, la loupe arriere
+    // eloigne d'un clic, « Restaurer la vue » rend les bornes d'avant. Le
+    // geste entre dans la figure du moteur : xlim et view le rendent.
+    {
+        auto vueDe = [&](int numero) -> VueFigure* {
+            VueFigure* trouvee = nullptr;
+            attendre([&] {
+                for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+                    if (!f->isHidden() &&
+                        f->windowTitle().startsWith(QStringLiteral("Figure %1").arg(numero)))
+                        trouvee = f->vue();
+                return trouvee != nullptr;
+            });
+            if (trouvee) {
+                trouvee->resize(640, 480);
+                QImage image(640, 480, QImage::Format_ARGB32);
+                trouvee->render(&image);   // le dessin pose les cadres des axes
+            }
+            return trouvee;
+        };
+        auto souris = [](QWidget* w, QEvent::Type type, const QPointF& p) {
+            QMouseEvent e(type, p, w->mapToGlobal(p), Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                          Qt::NoModifier);
+            QCoreApplication::sendEvent(w, &e);
+        };
+        auto lire = [&](const QString& commande, const QString& attendu) {
+            const int depart = console->toPlainText().size();
+            envoyer(fenetre, commande);
+            return attendre([&] {
+                return console->toPlainText().mid(depart).contains(attendu);
+            });
+        };
+        envoyer(fenetre, QStringLiteral("figure(5); plot(0:10, 0:10);"));
+        VueFigure* vue = vueDe(5);
+        verifier(vue && vue->cadres().size() == 1, "la figure dit ou est son axe");
+        if (vue && vue->cadres().size() == 1) {
+            const matlibre::CadreAxe c = vue->cadres()[0];
+            const QPointF centre((c.gauche + c.droite) / 2, (c.haut + c.bas) / 2);
+            QWheelEvent molette(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
+                                Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(vue, &molette);
+            verifier(lire(QStringLiteral("l = xlim; fprintf('molette %d %s\\n', "
+                                         "abs(diff(l) - 8.5) < 1e-9, xlim('mode'))"),
+                          QStringLiteral("molette 1 manual")),
+                     "un cran de molette rapproche de 15 %, et xlim le rend");
+            // Deux crans de suite, sans repeindre entre eux : chacun compte.
+            QWheelEvent avant(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QWheelEvent arriere(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, -120),
+                                Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(vue, &avant);
+            QCoreApplication::sendEvent(vue, &arriere);
+            verifier(lire(QStringLiteral("fprintf('crans %d\\n', abs(diff(xlim) - 8.5) < 1e-9)"),
+                          QStringLiteral("crans 1")),
+                     "deux crans de suite comptent chacun : l'aller et le retour s'annulent");
+            souris(vue, QEvent::MouseButtonPress, centre);
+            souris(vue, QEvent::MouseMove, centre + QPointF(60, 0));
+            souris(vue, QEvent::MouseButtonRelease, centre + QPointF(60, 0));
+            verifier(lire(QStringLiteral("l = xlim; fprintf('glisse %d\\n', "
+                                         "l(1) < 0.75 - 0.5 && abs(diff(l) - 8.5) < 1e-9)"),
+                          QStringLiteral("glisse 1")),
+                     "glisser vers la droite fait venir ce qui est a gauche");
+            vue->choisirOutil(VueFigure::Outil::ZoomArriere);
+            QImage redessin(640, 480, QImage::Format_ARGB32);
+            vue->render(&redessin);   // les cadres suivent le deplacement
+            souris(vue, QEvent::MouseButtonPress, centre);
+            souris(vue, QEvent::MouseButtonRelease, centre);
+            vue->choisirOutil(VueFigure::Outil::Aucun);
+            if (const char* capture = std::getenv("MATLIBRE_CAPTURE_OUTILS"))
+                vue->window()->grab().save(QString::fromLocal8Bit(capture));
+            verifier(lire(QStringLiteral("fprintf('loupe %d\\n', abs(diff(xlim) - 17) < 1e-9)"),
+                          QStringLiteral("loupe 1")),
+                     "la loupe arriere eloigne de moitie");
+            vue->restaurerVue();
+            verifier(lire(QStringLiteral("fprintf('retour %d %s\\n', isequal(xlim, [0 10]), "
+                                         "xlim('mode'))"),
+                          QStringLiteral("retour 1 auto")),
+                     "Restaurer la vue rend les bornes automatiques");
+        }
+        // « zoom on » choisit la loupe dans la fenetre, « zoom off » la rend.
+        if (vue) {
+            envoyer(fenetre, QStringLiteral("zoom on"));
+            verifier(attendre([&] { return vue->outil() == VueFigure::Outil::ZoomAvant; }),
+                     "zoom on choisit la loupe dans la fenetre");
+            envoyer(fenetre, QStringLiteral("rotate3d on"));
+            verifier(attendre([&] { return vue->outil() == VueFigure::Outil::Tourner; }),
+                     "rotate3d on choisit la rotation");
+            envoyer(fenetre, QStringLiteral("rotate3d off"));
+            verifier(attendre([&] { return vue->outil() == VueFigure::Outil::Aucun; }),
+                     "rotate3d off rend les gestes par defaut");
+        }
+        envoyer(fenetre, QStringLiteral("figure(6); surf(peaks(12));"));
+        VueFigure* espace = vueDe(6);
+        verifier(espace && espace->cadres().size() == 1 && espace->cadres()[0].espace,
+                 "une surface est un axe en perspective");
+        if (espace && !espace->cadres().empty()) {
+            const matlibre::CadreAxe c = espace->cadres()[0];
+            const QPointF centre((c.gauche + c.droite) / 2, (c.haut + c.bas) / 2);
+            souris(espace, QEvent::MouseButtonPress, centre);
+            souris(espace, QEvent::MouseMove, centre + QPointF(40, 20));
+            souris(espace, QEvent::MouseButtonRelease, centre + QPointF(40, 20));
+            verifier(lire(QStringLiteral("[az, el] = view; fprintf('tourne %g %g\\n', az, el)"),
+                          QStringLiteral("tourne -57.5 40")),
+                     "glisser tourne la vue : l'azimut suit la main, l'elevation aussi");
+        }
+        // Les poignees de figure de MATLAB : le titre suit Name et
+        // NumberTitle, Color peint le fond, Visible 'off' n'ouvre rien.
+        if (vue) {
+            envoyer(fenetre, QStringLiteral("f = figure(5); f.Name = 'Mesures';"));
+            verifier(attendre([&] {
+                         return vue->window()->windowTitle() == QLatin1String("Figure 5: Mesures");
+                     }),
+                     "le titre de la fenetre est celui de MATLAB, Figure 5: Mesures");
+            envoyer(fenetre, QStringLiteral("set(5, 'NumberTitle', 'off', 'Color', 'k');"));
+            verifier(attendre([&] {
+                         return vue->window()->windowTitle() == QLatin1String("Mesures");
+                     }),
+                     "NumberTitle off laisse le nom seul");
+            QImage fond(640, 480, QImage::Format_ARGB32);
+            vue->render(&fond);
+            verifier(qGray(fond.pixel(3, 3)) < 40, "Color 'k' peint le fond de la figure");
+        }
+        envoyer(fenetre, QStringLiteral("figure(9); set(gcf, 'Visible', 'off'); plot(1:3);"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        bool invisible = true;
+        for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+            if (f->numero() == 9 && f->isVisible()) invisible = false;
+        verifier(invisible, "une figure Visible 'off' n'ouvre pas de fenetre");
+        envoyer(fenetre, QStringLiteral("close(5); close(6); close(9)"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
     }
 
@@ -2014,9 +2161,11 @@ end
             QElapsedTimer dureeTous;
             dureeTous.start();
             envoyer(fenetre, QStringLiteral("run('%1')").arg(fichierTous));
-            // Une dizaine de secondes sous Linux ; plus d'une minute sur le
-            // runner Windows de l'integration continue, tant que chaque
-            // appel d'une native interrogeait le dossier courant. Le delai
+            // Neuf secondes sous Linux. Sur le runner Windows de
+            // l'integration continue, plus d'une minute tant que chaque
+            // appel d'une native interrogeait le dossier courant, et encore
+            // 58 s tant que l'attente du test tournait a vide sur un coeur
+            // (elle ralentissait le calcul de moitie, ici aussi). Le delai
             // borne une attente qui ne finirait pas ; la duree s'ecrit,
             // pour qu'on la lise dans le journal de chaque systeme.
             verifier(attendre([&] { return !fenetre.occupe(); }, 300000),
@@ -2030,6 +2179,17 @@ end
             // d'une integration continue ne montre pas quel bloc a echoue.
             if (!sortie.contains(QLatin1String("TOUS LES BLOCS OK")))
                 std::printf("--- console ---\n%s\n", sortie.right(3000).toUtf8().constData());
+            // MATLIBRE_ESSAI_BLOCS=dossier y garde les deux fichiers, pour
+            // rejouer le meme script a la console, sous un profileur (la nuit
+            // le fait sous Windows).
+            if (const char* garder = std::getenv("MATLIBRE_ESSAI_BLOCS")) {
+                const QDir dossier(QString::fromLocal8Bit(garder));
+                for (const QString& f : {fichierTous, fichierReseau}) {
+                    const QString cible = dossier.filePath(QFileInfo(f).fileName());
+                    QFile::remove(cible);
+                    QFile::copy(f, cible);
+                }
+            }
             QFile::remove(fichierTous);
             QFile::remove(fichierReseau);
 

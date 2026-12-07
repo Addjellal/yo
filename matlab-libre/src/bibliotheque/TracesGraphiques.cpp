@@ -130,6 +130,66 @@ std::vector<double> valeursDe(const Valeur& v) {
     return x;
 }
 
+// Les courbes d'un « plot(X, Y) » (X nul : « plot(Y) »), comme MATLAB :
+// deux vecteurs font une courbe ; une matrice Y, une courbe par colonne,
+// ou par ligne quand c'est le nombre de ses colonnes qui égale la longueur
+// de X ; deux matrices de même taille, une courbe par paire de colonnes ;
+// une matrice X et un vecteur Y, une courbe par colonne de X.
+std::vector<std::pair<std::vector<double>, std::vector<double>>> courbesDe(const Valeur* X,
+                                                                          const Valeur& Y) {
+    std::vector<std::pair<std::vector<double>, std::vector<double>>> courbes;
+    auto colonne = [](const Valeur& m, int c) {
+        std::vector<double> v((std::size_t)m.nlignes());
+        for (int i = 0; i < m.nlignes(); ++i)
+            v[(std::size_t)i] = m.re[(std::size_t)i + (std::size_t)c * (std::size_t)m.nlignes()];
+        return v;
+    };
+    auto ligne = [](const Valeur& m, int i) {
+        std::vector<double> v((std::size_t)m.ncolonnes());
+        for (int c = 0; c < m.ncolonnes(); ++c)
+            v[(std::size_t)c] = m.re[(std::size_t)i + (std::size_t)c * (std::size_t)m.nlignes()];
+        return v;
+    };
+    auto rang = [](std::size_t n) {
+        std::vector<double> v(n);
+        for (std::size_t i = 0; i < n; ++i) v[i] = (double)(i + 1);
+        return v;
+    };
+    const bool matriceY = Y.dims.size() == 2 && Y.nlignes() > 1 && Y.ncolonnes() > 1 &&
+                          Y.im.empty();
+    const bool matriceX = X && X->dims.size() == 2 && X->nlignes() > 1 && X->ncolonnes() > 1;
+    if (!X) {
+        if (!matriceY) {
+            std::vector<double> y = valeursDe(Y);
+            courbes.push_back({rang(y.size()), y});
+        } else {
+            for (int c = 0; c < Y.ncolonnes(); ++c)
+                courbes.push_back({rang((std::size_t)Y.nlignes()), colonne(Y, c)});
+        }
+        return courbes;
+    }
+    if (matriceY && matriceX && X->nlignes() == Y.nlignes() && X->ncolonnes() == Y.ncolonnes()) {
+        for (int c = 0; c < Y.ncolonnes(); ++c) courbes.push_back({colonne(*X, c), colonne(Y, c)});
+    } else if (matriceY && !matriceX) {
+        const std::vector<double> x = valeursDe(*X);
+        if ((int)x.size() != Y.nlignes() && (int)x.size() == Y.ncolonnes()) {
+            for (int i = 0; i < Y.nlignes(); ++i) courbes.push_back({x, ligne(Y, i)});
+        } else {
+            for (int c = 0; c < Y.ncolonnes(); ++c) courbes.push_back({x, colonne(Y, c)});
+        }
+    } else if (matriceX && !matriceY) {
+        const std::vector<double> y = valeursDe(Y);
+        if ((int)y.size() != X->nlignes() && (int)y.size() == X->ncolonnes()) {
+            for (int i = 0; i < X->nlignes(); ++i) courbes.push_back({ligne(*X, i), y});
+        } else {
+            for (int c = 0; c < X->ncolonnes(); ++c) courbes.push_back({colonne(*X, c), y});
+        }
+    } else {
+        courbes.push_back({valeursDe(*X), valeursDe(Y)});
+    }
+    return courbes;
+}
+
 std::shared_ptr<Axes> axesDeLaPoignee(Interpreteur& it, const Valeur& p, std::size_t e = 0) {
     if (p.classe != Classe::Objet || !p.aChamp("NumeroFigure") || !p.aChamp("NumeroAxe"))
         return nullptr;
@@ -272,30 +332,15 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
         s.couleur.clear();
         const Valeur& premier = args[k];
         if (premier.estTexte() || premier.estChaine()) break;
+        // Les courbes que tracent ces données, comme MATLAB les découpe :
+        // une matrice en donne une par colonne — ou par ligne, quand c'est
+        // sa largeur qui égale la longueur du vecteur des abscisses.
+        std::vector<std::pair<std::vector<double>, std::vector<double>>> courbes;
         if (k + 1 < args.size() && args[k + 1].estNumerique() && !args[k + 1].estVide()) {
-            const Valeur& X = args[k];
-            const Valeur& Y = args[k + 1];
-            // Une matrice en second argument trace une courbe par colonne.
-            if (Y.ncolonnes() > 1 && Y.nlignes() == X.nlignes() && X.ncolonnes() == 1) {
-                for (int c = 0; c < Y.ncolonnes(); ++c) {
-                    Serie sc;
-                    sc.genre = genre;
-                    sc.couleur = palette(indexCouleur++);
-                    sc.x = valeursDe(X);
-                    for (int i = 0; i < Y.nlignes(); ++i)
-                        sc.y.push_back(Y.re[(std::size_t)i + (std::size_t)c * Y.nlignes()]);
-                    identifiants.push_back(ajouterSerie(it, sc));
-                }
-                k += 2;
-                if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) ++k;
-                continue;
-            }
-            s.x = valeursDe(X);
-            s.y = valeursDe(Y);
+            courbes = courbesDe(&args[k], args[k + 1]);
             k += 2;
         } else {
-            s.y = valeursDe(premier);
-            for (std::size_t i = 0; i < s.y.size(); ++i) s.x.push_back((double)(i + 1));
+            courbes = courbesDe(nullptr, premier);
             k += 1;
         }
         if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) {
@@ -333,8 +378,15 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
             }
             k += 2;
         }
-        if (s.couleur.empty()) s.couleur = palette(indexCouleur++);
-        identifiants.push_back(ajouterSerie(it, s));
+        // Le style et les paires valent pour chaque courbe ; la couleur,
+        // si on ne l'a pas donnée, avance d'une courbe à l'autre.
+        for (auto& courbe : courbes) {
+            Serie sc = s;
+            sc.x = std::move(courbe.first);
+            sc.y = std::move(courbe.second);
+            if (sc.couleur.empty()) sc.couleur = palette(indexCouleur++);
+            identifiants.push_back(ajouterSerie(it, sc));
+        }
     }
     if (nargout <= 0 || identifiants.empty()) return {};
     int numeroFigure = figureCourante(it)->numero;
@@ -1298,6 +1350,11 @@ FONCTION(fnFigure) {
     if (!args.empty() && args[0].estNumerique() && !args[0].estVide()) {
         numero = (int)args[0].scal();
         premierCouple = 1;
+    } else if (!args.empty() && estPoigneeFigure(args[0])) {
+        // « f = gcf; ... figure(f) » ramène la figure f, comme dans MATLAB
+        // (l'objet était refusé comme une paire nom-valeur).
+        numero = (int)args[0].champ("NumeroFigure").scal();
+        premierCouple = 1;
     }
     if (numero == 0) {
         numero = 1;
@@ -1336,8 +1393,6 @@ FONCTION(fnFigure) {
                        "Position must have positive width and height.");
             fig.largeur = (int)largeur;
             fig.hauteur = (int)hauteur;
-        } else if (nom == "name") {
-            fig.nom = v.versTexte();
         } else if (nom == "units") {
             std::string unite = v.versTexte();
             for (auto& c : unite) c = (char)std::tolower((unsigned char)c);
@@ -1345,18 +1400,15 @@ FONCTION(fnFigure) {
                 erreur("MATLAB:hg:InvalidProperty",
                        "MatLibre measures figures in pixels only: unit '" +
                            v.versTexte() + "' would have no effect.");
-        } else if (nom == "numbertitle" || nom == "visible" || nom == "menubar" ||
-                   nom == "toolbar") {
-            // Rien a faire : il n'y a ni fenetre, ni menu, ni barre. Les
-            // accepter en silence ne ment pas, puisque le resultat est le
-            // meme, et laisse tourner les programmes ecrits pour MATLAB.
         } else {
-            erreur("MATLAB:hg:InvalidProperty",
-                   "Unrecognized property '" + args[k].versTexte() +
-                       "' for class 'Figure'.");
+            // Name, Color, NumberTitle, Visible, Tag… : la règle de
+            // « f.Nom = valeur », qui refuse un nom inconnu.
+            ecrireProprieteFigure(it, numero, args[k].versTexte(), v);
         }
     }
-    if (nargout > 0) return {Valeur::scalaire(numero)};
+    // Un objet figure, comme MATLAB depuis R2014b : « f.Name = ... »,
+    // « f.Number » ; « double(f) » rend encore le numéro.
+    if (nargout > 0) return {poigneeFigureCourante(it)};
     return {};
 }
 
@@ -2040,6 +2092,7 @@ FONCTION(fnZlim) {
     }
     if (args[k].estTexte() || args[k].estChaine()) {
         std::string mode = enMinuscules(args[k].versTexte());
+        if (mode == "mode") return {Valeur::texte(a->limitesManuellesZ ? "manual" : "auto")};
         if (mode == "auto") a->limitesManuellesZ = false;
         else if (mode == "manual") {
             double bas, haut;
@@ -2048,7 +2101,7 @@ FONCTION(fnZlim) {
             a->zmax = haut;
             a->limitesManuellesZ = true;
         } else {
-            erreur("MATLAB:zlim:InvalidMode", "zlim : 'auto', 'manual' ou deux bornes.");
+            erreur("MATLAB:zlim:InvalidMode", "Specify 'auto', 'manual' or 'mode'.");
         }
         return {};
     }
@@ -2206,17 +2259,57 @@ FONCTION(fnCla) {
     return {};
 }
 
+// matlibre_outil_souris(outil) : l'outil de la souris dans la fenêtre de
+// la figure courante — 'zoom', 'pan', 'rotate3d' ou '' — ; sans argument,
+// le rend. C'est ce que posent « zoom on », « pan on », « rotate3d on ».
+FONCTION(fnOutilSouris) {
+    INUTILISE
+    exigerArguments(args, 0, 1, "matlibre_outil_souris");
+    auto f = figureCourante(it);
+    if (args.empty()) return {Valeur::texte(f->outilSouris)};
+    const std::string outil = args[0].versTexte();
+    if (outil != "" && outil != "zoom" && outil != "pan" && outil != "rotate3d")
+        erreur("MatLibre:matlibre_outil_souris:Outil",
+               "L'outil est 'zoom', 'pan', 'rotate3d' ou ''.");
+    f->outilSouris = outil;
+    return {};
+}
+
 FONCTION(fnXlim) {
     INUTILISE
     auto a = axesCourants(it);
-    if (!args.empty()) exigerNumerique(args[0], "xlim");
-    if (args.empty() || args[0].nelem() < 2) {
+    std::size_t k = 0;
+    if (!args.empty() && estPoigneeAxes(args[0])) {
+        a = axesDeLaPoignee(it, args[0]);
+        k = 1;
+    }
+    // 'auto', 'manual', 'mode' : comme MATLAB. « xlim('auto') » posait les
+    // codes des lettres pour bornes (97 et 117), et « zoom out » avec lui.
+    if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) {
+        const std::string mode = enMinuscules(args[k].versTexte());
+        if (mode == "mode")
+            return {Valeur::texte(a->limitesManuellesX ? "manual" : "auto")};
+        if (mode == "auto") {
+            a->limitesManuellesX = false;
+        } else if (mode == "manual") {
+            double xmin, xmax, ymin, ymax;
+            limitesAxe(*a, xmin, xmax, ymin, ymax);
+            a->xmin = xmin;
+            a->xmax = xmax;
+            a->limitesManuellesX = true;
+        } else {
+            erreur("MATLAB:xlim:InvalidMode", "Specify 'auto', 'manual' or 'mode'.");
+        }
+        return {};
+    }
+    if (k < args.size()) exigerNumerique(args[k], "xlim");
+    if (k >= args.size() || args[k].nelem() < 2) {
         double xmin, xmax, ymin, ymax;
         limitesAxe(*a, xmin, xmax, ymin, ymax);
         return {Valeur::ligne({xmin, xmax})};
     }
-    a->xmin = args[0].re[0];
-    a->xmax = args[0].re[1];
+    a->xmin = args[k].re[0];
+    a->xmax = args[k].re[1];
     a->limitesManuellesX = true;
     return {};
 }
@@ -2232,9 +2325,25 @@ FONCTION(fnYlim) {
     // Sous « yyaxis », les bornes du côté visé.
     const int cote = coteVise(*a, k == 1 ? &args[0] : nullptr);
     if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) {
-        if (enMinuscules(args[k].versTexte()) == "auto") {
-            if (cote == 1) a->limitesManuellesYDroite = false;
-            else a->limitesManuellesY = false;
+        const std::string mode = enMinuscules(args[k].versTexte());
+        bool& manuel = cote == 1 ? a->limitesManuellesYDroite : a->limitesManuellesY;
+        if (mode == "mode") return {Valeur::texte(manuel ? "manual" : "auto")};
+        if (mode == "auto") {
+            manuel = false;
+        } else if (mode == "manual") {
+            double xmin, xmax, ymin, ymax;
+            if (cote == 1) {
+                limitesAxeDroite(*a, ymin, ymax);
+                a->yminDroite = ymin;
+                a->ymaxDroite = ymax;
+            } else {
+                limitesAxe(*a, xmin, xmax, ymin, ymax);
+                a->ymin = ymin;
+                a->ymax = ymax;
+            }
+            manuel = true;
+        } else {
+            erreur("MATLAB:ylim:InvalidMode", "Specify 'auto', 'manual' or 'mode'.");
         }
         return {};
     }
@@ -3053,6 +3162,8 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("ishold", fnIshold, "graphique", "ishold  L'etat de hold.");
     it.enregistrer("axis", fnAxis, "graphique", "axis  Regle les limites des axes.");
     it.enregistrer("xlim", fnXlim, "graphique", "xlim  Limites en x.");
+    it.enregistrer("matlibre_outil_souris", fnOutilSouris, "graphique",
+                   "matlibre_outil_souris  Outil de la souris dans la fenetre d'une figure.");
     it.enregistrer("ylim", fnYlim, "graphique", "ylim  Limites en y.");
     it.enregistrer("yyaxis", fnYyaxis, "graphique",
                    "yyaxis  Second axe des ordonnees, a droite.");

@@ -443,7 +443,17 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     limitesCouleur(a, cmin, cmax);
     const bool espace = vueEspace(a);
     Echelle ex, ey;
+    CadreAxe cadre;
+    cadre.identifiant = a.identifiant;
+    cadre.azimut = a.azimut;
+    cadre.elevation = a.elevation;
     if (espace) {
+        cadre.espace = true;
+        cadre.gauche = gauche;
+        cadre.droite = droite;
+        cadre.haut = haut;
+        cadre.bas = bas;
+        toile.cadreAxe(cadre);
         dessinerEspace(figure, a, toile, gauche, droite, haut, bas);
     } else {
         // Les bornes : celles qu'on a fixées, ou celles des données, arrondies
@@ -467,6 +477,23 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                      (double)(a.xInverse ? gauche : droite), logX};
         ey = Echelle{ymin, ymax, (double)(a.yInverse ? haut : bas),
                      (double)(a.yInverse ? bas : haut), logY};
+        cadre.gauche = std::min(ex.pixelsMin, ex.pixelsMax);
+        cadre.droite = std::max(ex.pixelsMin, ex.pixelsMax);
+        cadre.haut = std::min(ey.pixelsMin, ey.pixelsMax);
+        cadre.bas = std::max(ey.pixelsMin, ey.pixelsMax);
+        cadre.xmin = xmin;
+        cadre.xmax = xmax;
+        cadre.ymin = ymin;
+        cadre.ymax = ymax;
+        cadre.logX = logX;
+        cadre.logY = logY;
+        cadre.xInverse = a.xInverse;
+        cadre.yInverse = a.yInverse;
+        cadre.deuxOrdonnees = deuxOrdonnees;
+        cadre.logYDroite = a.logYDroite;
+        cadre.yminDroite = yminDroite;
+        cadre.ymaxDroite = ymaxDroite;
+        toile.cadreAxe(cadre);
         const Echelle eyGauche = ey;
         const Echelle eyDroite{yminDroite, ymaxDroite, (double)(a.yInverse ? haut : bas),
                                (double)(a.yInverse ? bas : haut), a.logYDroite};
@@ -964,6 +991,9 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
 }  // namespace
 
 void dessinerFigure(const Figure& figure, Toile& toile, int largeur, int hauteur) {
+    // « figure('Color', ...) » : le fond, sous les axes, qui restent blancs.
+    if (!figure.couleur.empty() && figure.couleur != "#FFFFFF")
+        toile.rectangle(0, 0, largeur, hauteur, figure.couleur, 1.0, nullptr);
     int indiceAxe = 0;
     for (const auto& axesPtr : figure.axes) {
         if (!axesPtr) continue;

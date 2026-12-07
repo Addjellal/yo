@@ -236,6 +236,7 @@ std::function<bool(Interpreteur&, const Valeur&, const std::string&, const Valeu
 std::function<bool(Interpreteur&, const Valeur&, const std::string&, Valeur&)>
     crochetLirePropriete;
 std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
+std::function<bool(Interpreteur&, const Valeur&, Valeur&)> crochetVueGraphique;
 
 static bool contientNom(const std::vector<std::string>& liste, const std::string& nom) {
     for (const auto& n : liste)

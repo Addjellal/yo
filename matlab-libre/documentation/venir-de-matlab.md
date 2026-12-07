@@ -56,7 +56,9 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
   et multiple, classes `handle`, méthodes statiques, énumérations,
   paquets `+dossier` —, `parfor`, `spmd` et `parfeval`.
 - **L'affichage** : MatLibre démarre en `format short` (`pi` →
-  `3.1416`) ; `format long`, `format compact` et `format` seul font ce
+  `3.1416`), qui suit celui de MATLAB — dix colonnes par nombre, facteur
+  commun `1.0e+03 *`, entiers mêlés de `NaN` sans décimales, complexes
+  `1.0000 + 2.0000i` — comme `num2str` d'un tableau ; `format long`, `format compact` et `format` seul font ce
   qu'ils font dans MATLAB. Cellules, structures, tableaux d'entiers et
   logiques s'affichent sous leurs en-têtes (« 2×2 cell array »,
   « struct with fields: »).
@@ -85,9 +87,7 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
 | `m = new_system('m')` | une poignée (un nombre) | une **structure** : le modèle comme valeur | Forme propre à MatLibre : chaque `add_block(m, ...)` rend un nouveau modèle, qu'on reprend (`m = add_block(m, ...)`). Elle part des mêmes réglages que la forme par nom ; dans `sim(m, T)`, `yout` est un tableau. Pour du code qui doit tourner dans MATLAB, écrire `new_system('m')` sans reprendre la sortie. |
 | `colormap(parula)` | la palette par défaut | erreur : `parula` n'existe pas | La palette par défaut est **viridis** : les valeurs de parula appartiennent à MathWorks. Les figures n'ont donc pas les couleurs de MATLAB ; les séries de tracés, elles, les ont (bleu `#0072BD`, orange…). |
 | `get(h, 'Color')` | `[0 0.4470 0.7410]` | `'#0072BD'` | Les deux formes s'écrivent ; la lecture rend le code hexadécimal, qu'un code qui compare à un triplet doit convertir. |
-| `intmax('int64')` | `9223372036854775807` | `9.2234e+18` | Les entiers sont rangés en `double` : `int64` et `uint64` perdent leur dernier chiffre au-delà de 2^53, et s'affichent avec un facteur d'échelle. |
-| `[-Inf 1 3 NaN]` | `-Inf 1 3 NaN` | `-Inf 1.0000 3.0000 NaN` | Des entiers mêlés de `Inf` ou `NaN` gardent leurs décimales ; les colonnes sont séparées de trois blancs au lieu de quatre. |
-| `num2str([1 2.5])` | `'1         2.5'` | `'  1  2.5'` | Les blancs ne sont pas ceux de MATLAB : comparer des nombres, non leur texte. |
+| `intmax('int64')` | `9223372036854775807` | `9223372036854775807` | `int64` et `uint64` sont exacts sur leurs 64 bits — l'affichage, `int64(2)^62 + 1`, les comparaisons, l'indexation, la concaténation, `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `sprintf('%d')`, `num2str` et les `.mat` —, mais pas encore `cumsum`, `sort`, `unique`, `idivide`, `bitshift`, `typecast` ni les deux-points : au-delà de 2^53, ils calculent en double. (Sans `'native'`, `sum` d'entiers rend un double, comme MATLAB.) |
 | `zeros(2)(1)`, `zeros(2.7)` | refusés | `0`, puis une matrice 2×2 | MatLibre est plus tolérant ; un code qui marche ici peut être refusé par MATLAB. |
 | `imread('a.jpg')`, `imwrite(I, 'a.tif')` | PNG, JPEG, TIFF… | refusés | Les images se lisent et s'écrivent en **PNG** (gris, couleur, palette, transparence, 1 à 16 bits, sans bibliothèque externe) et en PGM ou PPM texte ; JPEG, TIFF et BMP pas encore. |
 | `print('-dpng', ...)`, `savefig` | PNG, PDF, `.fig` | du **SVG** seulement | Une figure s'écrit en SVG (`print('f.svg')`, `saveas`, `savefig`), qu'un navigateur affiche ; `-dpng` et `-dpdf` sont refusés, et `openfig` refuse le format de MathWorks. |
@@ -117,9 +117,10 @@ Et deux différences de fond :
 - **Construire une interface** : ni `uicontrol`, ni `uifigure`, ni App
   Designer ou GUIDE, et `uiwait` n'attend pas. Les figures portent des
   tracés ; `input` lit le clavier.
-- **Interagir avec une figure** : pas de zoom, de rotation 3D ni de
-  curseur de données à la souris (`zoom`, `rotate3d` sont acceptés sans
-  effet, `ginput` le dit) ; pas d'éclairage en 3D, et `shading interp`
+- **Interagir avec une figure** : le zoom, le déplacement et la
+  rotation 3D à la souris marchent comme dans MATLAB (molette, glisser,
+  double-clic, et la barre d'outils de la figure), mais pas le curseur de
+  données (`ginput` le dit) ; pas d'éclairage en 3D, et `shading interp`
   donne la moyenne d'une maille au lieu d'un dégradé.
 - **Les scripts vivants** (`.mlx`) et les figures `.fig`.
 - **Les interfaces externes** : MEX, Java (`usejava('jvm')` rend faux),

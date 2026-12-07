@@ -7,19 +7,25 @@ le rendu sont bâtis), `developpeur.md` (compiler, ajouter une fonction,
 conventions), `reference-matlab/hors-fonctions.md` (ce qui diffère de
 MATLAB, domaine par domaine).
 
-Dernière mise à jour : 4 décembre 2026. Le but est désormais celui d'un
+Dernière mise à jour : 6 décembre 2026. Le but est désormais celui d'un
 clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
 **`ecarts-clone.md`** (soixante-six écarts, par domaine, avec l'ordre
 suivi), à lire juste après cette fiche. La session des 1er-4 décembre y a
 fait les points 1 à 4 : la lenteur sous Windows, le premier lot de
-l'éditeur Simulink, le PNG des images, `private/`, `schur`. La batterie
-complète passe, 59 tests sur 59, en 11 minutes, avec et sans LAPACK.
+l'éditeur Simulink, le PNG des images, `private/`, `schur`. Celle du 6
+décembre a fini E59 (la lenteur du bureau sous Windows n'était plus
+propre à Windows) et fait le point 5, E15 : zoom, déplacement et rotation
+à la souris dans les figures, puis, avec l'accord de l'utilisateur, E64
+(les poignées de figure de MATLAB) et le point 6, E8 (`format short` au
+plus près). La batterie complète passe, 59 tests sur 59, en 7 à 10
+minutes, avec et sans LAPACK. La suite est le point 7, P43 (section 6).
 
 ## 1. Les règles du dépôt
 
 - **Branche** : chaque session travaille sur la branche de développement
   que la session lui donne (celle des 1er-4 décembre :
-  `assistant/zealous-mayer-nitzob`), partie de `main`, sur
+  `assistant/zealous-mayer-nitzob`, fusionnée par la PR #9 ; celle du 6
+  décembre : `claude/clone-figures-179656073718611`, la PR suivante), partie de `main`, sur
   `addjellal/yo`. On n'intègre à `main` que par une pull request, qu'on ne
   fusionne que sur l'accord de l'utilisateur, l'intégration continue
   verte.
@@ -83,7 +89,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 - La batterie compte 59 tests (les 50 scripts, les vérifications C++, le
   bureau, cinq tests de la ligne de commande dont `console_terminal` sous
   un pseudo-terminal, les valeurs des fiches d'aide, les doublons de
-  noms) et dure **10 minutes avec `-j4`**. `test_simulink` est
+  noms) et dure **7 minutes avec `-j4`**. `test_simulink` est
   coupé en quatre parts contiguës (`test_simulink`, `_catalogue`,
   `_domaines`, `_modeles`, de quatre à neuf minutes ; leurs fonctions
   d'aide dans `tests/scripts/simulink/`) ; `test_aide` tient en quatre
@@ -131,6 +137,13 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 
 ### Outils de vérification
 
+- `outils/profil.m` rejoue un script sous le profileur de MatLibre et
+  écrit les quarante fonctions qui coûtent le plus :
+  `MATLIBRE_SCRIPT=chemin/script.m build/bin/matlibre --path toolbox
+  outils/profil.m`. Le test du bureau garde le script qui pose et simule
+  tous les blocs quand `MATLIBRE_ESSAI_BLOCS` nomme un dossier ; c'est ce
+  que fait la nuit. `MATLIBRE_CAPTURE_OUTILS=fenetre.png` y capture la
+  fenêtre d'une figure avec sa barre d'outils.
 - `outils/banc.m` est le banc de performance : vingt-quatre mesures
   (interpréteur, copie sur écriture, calcul vectoriel, algèbre linéaire,
   texte, rendu, `parfor`, Simulink), chacune vérifiée et comparée à sa
@@ -224,6 +237,12 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `744a37f`, `66054c5`, `3059ec9`, `c93cd82`, `3e41981`, `e3308c0` | **L'éditeur Simulink, premier lot** : la bibliothèque sous les noms et familles de Simulink, avec recherche ; l'insertion rapide (double-clic sur le fond) ; copier, couper, coller ; tourner, retourner (et l'orientation gardée par le `.slx`, en `BlockRotation`/`BlockMirror`) ; le Scope qui s'ouvre sur ses courbes, et le menu du bloc. |
 | `1872745`, `0cf7e34`, `fe2e3f8` | `isequal([], 16)` rendait vrai (un scalaire comparé à chaque élément) ; **le PNG** en lecture et en écriture, sans dépendance, avec un vrai compresseur DEFLATE ; ses fichiers de référence écrits par Pillow. |
 | `b26ee14`, `a7652f2`, `5dd7636` | `run` d'un chemin relatif et `mfilename` ; **les dossiers `private/`** ; **`schur`, `hess`, `sylvester`**. |
+| `315d420`, `3fe0bb8`, `d66912d` | **E59, fini** : la boucle d'attente du test du bureau tournait à vide et prenait un cœur au calcul (15,2 → 8,9 s) ; une table de `matlibre_sl_physique` rebâtie à chaque appel coûtait 2,7 s sur 8,7 ; la durée lue par la nuit était prise pendant la batterie. Sous Windows, le bureau seul fait le script en 8,1 s (58,4 s le 5 décembre), la console en 8,7 s, avec le profil de Linux. `outils/profil.m` et `MATLIBRE_ESSAI_BLOCS` : le script rejoué sous le profileur, chaque nuit, sur les trois systèmes. |
+| `c17da46`, `79e2bdf` | Trouvés en route : `toc(t)` ignorait son argument (`sim` lance un `tic`) ; `xlim('auto')` posait les bornes [97 117], et `zoom out` avec lui — `xlim`, `ylim`, `zlim` prennent `'manual'` et `'mode'` ; `figure(f)` refusait l'objet figure. |
+| `e9884d7` | `plot(Y)` d'une matrice ne traçait qu'une courbe (les colonnes bout à bout), `plot(x,Y)` aussi pour `x` en ligne, et le style se perdait : une courbe par colonne (ou par ligne), comme MATLAB. |
+| `6e90420` | **E64 : les poignées de figure** — `figure` rend l'objet `matlab.ui.Figure` ; numéro et objet s'emploient l'un pour l'autre (`get(1,'Name')`, `double(f)`, `f == gcf`) ; `groot` ; Color (peint), NumberTitle (« Figure 1: Nom »), Visible (pas de fenêtre), Tag ; une poignée s'affiche par ses propriétés, comme MATLAB (`crochetVueGraphique`). `ishghandle`. |
+| `24a501f` | **E8 : `format short`** — dix colonnes par nombre, facteur commun dès 1000, entiers mêlés de `NaN`, complexes `1.0000 + 2.0000i`, `1e10` en exponentielle ; `num2str` d'un tableau par l'algorithme de MATLAB. |
+| `94a0994` | **E15 : la souris dans les figures** — molette, glisser (déplacer un axe plan, tourner un axe en perspective), double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue) ; `zoom on`, `pan on`, `rotate3d on` choisissent l'outil ; le geste entre dans la figure du moteur (`Moteur::reglerVue`), `xlim` et `view` le rendent. Le dessin dit où il pose chaque axe (`Toile::cadreAxe`). `view(30,40)` à la console repeint enfin la fenêtre. |
 
 ## 4. Les pièces récentes, et où elles sont
 
@@ -424,14 +443,27 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 **Depuis décembre 2026, la suite est le tableau `ecarts-clone.md`**, dans
 l'ordre de sa dernière section, accordé par l'utilisateur. Ses points 1 à
-4 sont faits (section 3). On reprend au **point 5** : le zoom, le
-déplacement et la rotation à la souris dans la fenêtre de figure (E15),
-et, juste après, **E64**, les poignées de figure (`f = figure` rend un
-nombre ; `f.Name`, `get(1,'Name')`, `groot` ne marchent pas) — un
-comportement visible, à soumettre. Puis `format short` au plus près (P22,
-visible), P43 (`int64` exacts, sujet par sujet), `uicontrol` et les boîtes
-standard, le second lot de l'éditeur Simulink, etc. P10 n'est fait qu'à
-moitié : les images ; l'export des figures en PNG reste (E16).
+6 sont faits, et E64 (section 3). Le **point 7, P43** (`int64` exacts,
+accordé) a fait sa première étape le 6 décembre : le stockage
+(`Entiers64.h`, des 64 bits exacts dans le tampon, effacés par toute
+écriture), l'affichage, l'arithmétique et les comparaisons sur 128 bits,
+les déplacements (indexation, écriture, concaténation, transposée, par
+une « ombre » numérotée), le texte et les `.mat` ; puis `sum` et `prod`
+(`'native'` exact, un `single` qui reste `single` — un entier donne un
+double par défaut, comme dans MATLAB), `max`, `min`, `abs`. La suite :
+`cumsum`, `cumprod`, `sort`, `unique`, `idivide`, `bitshift` et les
+`bit*`, `typecast`, les deux-points — chacun lit `entierExact` et rend
+`valeurEntiers64` ; le test est dans `test_numerique` (section « int64 et
+uint64 exacts »). Puis `uicontrol` et les boîtes
+standard (E21, E22), le second lot de l'éditeur Simulink, etc. P10 n'est
+fait qu'à moitié : les images ; l'export des figures en PNG reste (E16).
+Deux restes d'E64 : `UserData` d'une figure (il faudrait ranger une
+valeur MATLAB dans la figure) et les valeurs par défaut de `groot`, qui
+avertissent sans rien faire. Une piste de performance vue au profileur :
+lire une cellule `persistent` de 416 éléments coûte encore 0,1 ms (la
+table de `matlibre_sl_physique`, 4 681 lectures) — une cellule semble
+recopiée élément par élément au lieu d'être partagée ; à regarder avec
+P13 (E60).
 
 Ce qui suit, d'avant décembre, reste vrai pour le détail des sujets ; le
 tableau dit où chacun se place.
@@ -457,13 +489,12 @@ et les archives, TSan, couverture, macOS et Windows — bureau et
 installation compris —, et ASan en quatre parts, qui tiennent de 45 min
 à 1 h 50 (d'un seul tenant, ASan dépassait 5 h 30) ; depuis la PR #7, la
 tâche Windows construit avec l'archive Windows d'OpenBLAS. Une tâche rouge
-désormais est un défaut, non un réglage. La lenteur du script du bureau
-qui pose et simule tous les blocs sous Windows venait en partie du
-dossier courant interrogé à chaque appel (E59, corrigé : l'appel natif y
-coûte cinq fois moins) ; mais la nuit, qui écrit désormais sa durée dans
-son résumé, le mesure encore à 58 s sous Windows contre 13 s dans le
-conteneur et 30 s sous macOS. Le reste du surcoût est à chercher au
-profileur, dans la nuit Windows (`ecarts-clone.md`, E59).
+désormais est un défaut, non un réglage. Chaque nuit écrit dans son
+résumé, pour les trois systèmes, la durée du script du bureau qui pose et
+simule tous les blocs — pendant la batterie, puis le bureau seul — et ce
+même script rejoué à la console sous le profileur (`outils/profil.m`) :
+c'est là qu'on lit ce qui serait lent sur un système et pas sur un autre
+(E59, `ecarts-clone.md`).
 
 **La suite du tableau** : P10 (le PNG sans dépendance), P11
 (`jsondecode` natif), P13 (un scalaire sans allocation), P38, P12, P15…

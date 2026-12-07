@@ -80,6 +80,24 @@ struct FigureCopiee {
     matlibre::Figure figure;
 };
 
+// Ce qu'un geste de la souris change à un axe : ses bornes (zoom,
+// déplacement) ou son point de vue (rotation). Le fil de calcul le pose
+// dans la figure, sans rien écrire dans la console, comme MATLAB : ensuite
+// « xlim » rend les bornes qu'on voit. « manuel » à faux rend l'axe à ses
+// bornes automatiques — c'est ce que fait « Restaurer la vue ».
+struct ReglageVue {
+    int figure = 0;
+    int axe = 0;   // l'identifiant de l'axe dans sa figure
+    bool poserX = false, manuelX = true;
+    double xmin = 0, xmax = 1;
+    bool poserY = false, manuelY = true;
+    double ymin = 0, ymax = 1;
+    bool poserYDroite = false, manuelYDroite = true;
+    double yminDroite = 0, ymaxDroite = 1;
+    bool poserVue = false;
+    double azimut = 0, elevation = 90;
+};
+
 // Un bloc tel que la toile de l'éditeur le dessine : ce qu'il est, ce
 // qu'il affiche, et le cadre qu'il occupe. Le cadre est en unités du
 // schéma, l'ordonnée vers le bas — la convention de Simulink pour
@@ -178,6 +196,9 @@ public slots:
     // La fenêtre d'une figure vient d'être fermée à la main : la figure
     // disparaît du moteur, sinon la commande suivante la ferait revenir.
     void fermerFigure(int numero);
+    // Un zoom, un déplacement ou une rotation faits à la souris dans la
+    // fenêtre d'une figure.
+    void reglerVue(const ReglageVue& reglage);
     // Le navigateur d'aide demande une fiche, ou l'index complet ; le fil
     // de calcul répond par un signal, sans jamais bloquer la fenêtre.
     void demanderAide(const QString& nom);
