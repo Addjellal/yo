@@ -503,6 +503,17 @@ void testTramage() {
         t.finDecoupe();
     });
     verifierProche(noirceur(im), 6.5 * 4, "tramage : forme qui deborde a gauche", 0.05);
+    // Un côté presque horizontal venu de très loin (−2e305) : sa pente,
+    // dans la boîte, est infinie ; l'indice ne doit pas sortir du tableau
+    // (écriture hors bornes trouvée par la revue de sécurité). Le
+    // triangle ne couvre que des pixels de l'image.
+    im = image([](Toile& t) {
+        t.decouper(4, 0, 12, 12);
+        t.polygone({5, -2e305, 6}, {1, 0.999, 6}, "#000000", 1.0, nullptr);
+        t.finDecoupe();
+    });
+    verifier(std::isfinite(noirceur(im)) && noirceur(im) <= 12 * 12,
+             "tramage : pente infinie dans la boite");
     // Un cercle : l'aire du polygone qui l'approche.
     im = image([](Toile& t) { t.cercle(10, 6, 4, "#000000", nullptr); });
     verifierProche(noirceur(im), 3.14159265 * 16, "tramage : disque", 0.6);

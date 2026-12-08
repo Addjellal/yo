@@ -613,13 +613,19 @@ private:
     // ces aires, de gauche à droite, est la couverture de chaque pixel.
     void accumuler(double x0, double y0, double x1, double y1, double sens, std::size_t pas) {
         if (!(y1 > y0)) return;
+        const double w = (double)pas - 2;
+        x0 = std::min(w, std::max(0.0, x0));
         const double dxdy = (x1 - x0) / (y1 - y0);
         double x = x0;
         const int debut = (int)std::floor(y0), fin = (int)std::ceil(y1);
         for (int y = debut; y < fin; ++y) {
             const double dy = std::min((double)y + 1, y1) - std::max((double)y, y0);
             if (dy <= 0) continue;
-            const double suivant = x + dxdy * dy;
+            // Le côté reste dans [0,W] : l'arrondi (−1e-14 au bord gauche)
+            // ou une pente infinie (un côté presque horizontal, de hauteur
+            // sous-normale) ne doivent pas faire sortir un indice du
+            // tableau.
+            const double suivant = std::min((double)w, std::max(0.0, x + dxdy * dy));
             const double d = dy * sens;
             float* ligne = &aires_[(std::size_t)y * pas];
             const double xg = std::min(x, suivant), xd = std::max(x, suivant);

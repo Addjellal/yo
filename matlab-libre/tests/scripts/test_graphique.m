@@ -1086,6 +1086,14 @@ exportgraphics(f, [base '.png'], 'Resolution', 96, 'Padding', 'figure', ...
 im = imread([base '.png']);
 assert(isequal(size(im), [600 800 3]) && isequal(squeeze(im(2, 2, :))', uint8([0 0 255])));
 delete([base '.png']);
+% Une marge démesurée est refusée (elle débordait l'entier de la taille
+% rognée : écriture hors bornes trouvée par la revue de sécurité).
+try
+    exportgraphics(f, [base '.png'], 'Padding', 4294967291);
+    error('test:png', 'marge acceptee a tort');
+catch e
+    assert(strcmp(e.identifier, 'MatLibre:exportgraphics:Marge'), e.message);
+end
 % La couleur de la figure est peinte.
 figure('Visible', 'off', 'Color', [0 1 0]); plot(1:3);
 c = print('-RGBImage', '-r0');

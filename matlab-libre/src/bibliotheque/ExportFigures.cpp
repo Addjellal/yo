@@ -40,6 +40,9 @@ constexpr double kPointsEcran = 96;
 constexpr double kPointsDefaut = 150;
 // Au-delà, l'image tramée ne tiendrait plus raisonnablement en mémoire.
 constexpr double kPixelsMax = 100e6;
+// La plus grande marge d'exportgraphics, en pixels : bien au-delà de tout
+// usage, et loin de faire déborder la taille de l'image rognée.
+constexpr double kMargeMax = 10000;
 
 std::string enMinuscules(std::string s) {
     for (char& c : s) c = (char)std::tolower((unsigned char)c);
@@ -86,7 +89,10 @@ std::shared_ptr<Figure> figureDesignee(Interpreteur& it, const Valeur& v, const 
 
 ImageRVB tramer(const Figure& figure, double points) {
     const double echelle = points / kPointsEcran;
-    const double pixels = figure.largeur * echelle * figure.hauteur * echelle;
+    // Chaque côté compte au moins un pixel, comme dans tramerFigure : une
+    // hauteur nulle ne doit pas faire passer une largeur démesurée.
+    const double pixels = std::max(1.0, figure.largeur * echelle) *
+                          std::max(1.0, figure.hauteur * echelle);
     if (!(pixels <= kPixelsMax))
         erreur("MatLibre:print:ImageTropGrande",
                "The image at " + formater("%g", points) + " DPI would have " +
@@ -276,11 +282,12 @@ FONCTION(fnExportgraphics) {
             if (t == "tight") marge = -1;
             else if (t == "figure") commeLaFigure = true;
             else if (v.estNumerique() && v.estScalaire() && v.re[0] >= 0 &&
-                     std::isfinite(v.re[0]))
+                     v.re[0] <= kMargeMax)
                 marge = v.re[0];
             else
                 erreur("MatLibre:exportgraphics:Marge",
-                       "Padding must be 'tight', 'figure' or a nonnegative number.");
+                       "Padding must be 'tight', 'figure' or a number of pixels from 0 to " +
+                           formater("%.0f", kMargeMax) + ".");
         } else if (nom == "contenttype") {
             std::string t = estTexte(v) ? enMinuscules(v.versTexte()) : std::string();
             if (t != "auto" && t != "image" && t != "vector")
@@ -348,6 +355,11 @@ FONCTION(fnExportgraphics) {
         if (x1 >= 0) {
             const int m = marge < 0 ? (int)std::lround(3 * points / kPointsEcran)
                                     : (int)std::lround(marge);
+            if (((double)(x1 - x0) + 1 + 2.0 * m) * ((double)(y1 - y0) + 1 + 2.0 * m) >
+                kPixelsMax)
+                erreur("MatLibre:print:ImageTropGrande",
+                       "The exported image would have more than " +
+                           formater("%.0f", kPixelsMax) + " pixels. Use a smaller Padding.");
             ImageRVB rogne;
             rogne.largeur = x1 - x0 + 1 + 2 * m;
             rogne.hauteur = y1 - y0 + 1 + 2 * m;
