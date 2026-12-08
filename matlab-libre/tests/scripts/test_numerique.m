@@ -745,6 +745,41 @@ assert(isequal(size(typecast(uint64([1; 2]), 'uint32')), [4 1]), 'une colonne re
 assert(typecast(int16(-1), 'uint16') == 65535 && ...
        isequal(typecast(uint32([1 255 256]), 'uint8'), uint8([1 0 0 0 255 0 0 0 0 1 0 0])), ...
        'exemples MathWorks');
+% Les deux-points : une plage dont un operande est entier est de sa
+% classe, et exacte (verifie contre range() de Python) ; la variable d'une
+% boucle for garde la classe de la plage.
+r = int64(2)^60 : int64(2)^60 + 5;
+assert(numel(r) == 6 && isa(r, 'int64') && r(6) - r(1) == 5 && r(2) ~= r(1) && ...
+       strcmp(sprintf('%d', r(end)), '1152921504606846981'), 'plage int64 exacte');
+assert(numel(grand-2:grand) == 3 && numel(colon(int64(2)^60, 2, int64(2)^60 + 5)) == 3, ...
+       'plage au bord, colon');
+assert(isequal(uint8(5):-1:1, uint8([5 4 3 2 1])) && isequal(size(int64(5):int64(1)), [1 0]), ...
+       'pas negatif, plage vide');
+assert(isequal(int8(120):200, int8(120:127)), 'borne saturee dans la classe');
+nTours = 0;
+for k = int64(2)^60 : int64(2)^60 + 3
+    nTours = nTours + 1;
+end
+assert(nTours == 4 && isa(k, 'int64') && strcmp(sprintf('%d', k), '1152921504606846979'), ...
+       'boucle sur une plage int64');
+for k = int8(1):int8(2)
+end
+assert(isa(k, 'int8'), 'la variable de boucle garde sa classe');
+for k = single(1):2
+end
+assert(isa(k, 'single'), 'boucle single');
+leve = false;
+try
+    int64(0):grand; %#ok<VUNUS>
+catch err
+    leve = strcmp(err.identifier, 'MATLAB:array:SizeLimitExceeded');
+end
+assert(leve, 'plage trop longue');
+% diff : la soustraction de MATLAB, dans la classe de l'entree.
+assert(diff([grand-5 grand]) == 5 && isa(diff([grand-5 grand]), 'int64'), 'diff int64');
+assert(diff(int8([-100 100])) == 127 && diff(uint8([5 3])) == 0, 'diff sature');
+assert(isequal(diff(int16([1 4 9 16]), 2), int16([2 2])) && isa(diff(single([1 3])), 'single'), ...
+       'diff d''ordre 2, single');
 
 disp('numerique : toutes les verifications passent');
 

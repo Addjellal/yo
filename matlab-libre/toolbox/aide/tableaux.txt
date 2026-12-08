@@ -107,6 +107,8 @@ DIFF  Différences entre éléments voisins.
     Y = DIFF(X) rend X(2:end) - X(1:end-1) : un élément de moins que X.
     Y = DIFF(X,N) applique DIFF N fois.
     Y = DIFF(X,N,DIM) selon la dimension DIM.
+    La différence est celle de MATLAB : un tableau d'entiers la donne
+    dans sa classe, saturée (exacte pour un int64), un single reste single.
 
     Syntaxe
        Y = diff(X)
@@ -116,6 +118,7 @@ DIFF  Différences entre éléments voisins.
     Exemples
 
        diff([1 4 9 16])               % [3 5 7]
+       diff(uint8([5 3]))             % 0 : la classe uint8 sature
        x = 0:0.1:1;  y = x.^2;
        pente = diff(y) ./ diff(x);    % dérivée approchée
        if all(diff(x) > 0)

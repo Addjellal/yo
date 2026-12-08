@@ -101,6 +101,18 @@ using CalculEntier = std::function<bool(const OperandeEntier&, const OperandeEnt
 Valeur diffuser64(const Valeur& a, const Valeur& b, Classe cr, const CalculEntier& exact,
                   const std::function<double(double, double)>& secours);
 
+// Une plage a:s:b dont un opérande est d'une classe entière : elle est de
+// cette classe, et se calcule exactement — int64(2)^60 : int64(2)^60 + 5
+// a six éléments, que le double confondrait. Un opérande double s'arrondit
+// comme MATLAB arrondit vers un entier ; les bornes saturent dans la
+// classe, le pas non (uint8(5):-1:1). NOMBRE est le nombre d'éléments.
+struct PlageEntiere {
+    Classe classe = Classe::Int64;
+    Int128 debut = 0, pas = 1, nombre = 0;
+};
+// Rend faux si aucun des trois opérandes (scalaires réels) n'est entier.
+bool plageEntiere(const Valeur& debut, const Valeur& pas, const Valeur& fin, PlageEntiere& p);
+
 // Le texte décimal d'un entier de 128 bits.
 std::string texteEntier(Int128 x);
 

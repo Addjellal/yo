@@ -19,6 +19,7 @@
 #include "matlibre/Analyseur.h"
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Creux.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Operations.h"
 
@@ -1869,15 +1870,43 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // vecteur demanderait ici seize gigaoctets — et le programme
             // se faisait tuer par le systeme avant meme d'entrer dans la
             // boucle.
+            // La plage parcourue ; ses opérandes, déjà évalués pour la voie
+            // rapide, ne le sont pas une seconde fois.
+            Valeur plage;
+            bool plagePrete = false;
             if (!n->drapeau && n->enfants[0] && n->enfants[0]->type == TypeN::Plage &&
                 n->cibles.size() == 1 && n->cibles[0]->type == TypeN::Ident) {
                 Valeur d = evaluer(n->enfants[0]->enfants[0]);
                 Valeur p = n->enfants[0]->enfants[1] ? evaluer(n->enfants[0]->enfants[1])
                                                      : Valeur::scalaire(1.0);
                 Valeur f = evaluer(n->enfants[0]->enfants[2]);
-                if (d.estScalaire() && p.estScalaire() && f.estScalaire() &&
+                const bool scalairesReels =
+                    d.estScalaire() && p.estScalaire() && f.estScalaire() &&
                     d.estNumerique() && p.estNumerique() && f.estNumerique() &&
-                    !d.estComplexe() && !p.estComplexe() && !f.estComplexe()) {
+                    !d.estComplexe() && !p.estComplexe() && !f.estComplexe();
+                // Un opérande entier : la variable de boucle est de sa
+                // classe (elle devenait double), exacte pour un int64.
+                PlageEntiere entiere;
+                if (scalairesReels && plageEntiere(d, p, f, entiere)) {
+                    const std::string& nomBoucle = n->cibles[0]->texte;
+                    for (Int128 j = 0; j < entiere.nombre; ++j) {
+                        verifierInterruption();
+                        ecrireVariable(nomBoucle,
+                                       valeurEntiers64(entiere.classe, Dims{1, 1},
+                                                       {entiere.debut + j * entiere.pas}));
+                        try {
+                            executerBloc(n->enfants[1]);
+                        } catch (RuptureBoucle&) {
+                            break;
+                        } catch (ContinuerBoucle&) {
+                            continue;
+                        }
+                    }
+                    return;
+                }
+                // Un single passe par la plage construite, qui garde sa classe.
+                if (scalairesReels && d.classe != Classe::Simple && p.classe != Classe::Simple &&
+                    f.classe != Classe::Simple) {
                     double a = d.re[0], pas = p.re[0], b = f.re[0];
                     // Le nombre de tours, calcule comme le fait MATLAB :
                     // une seule multiplication, pas une accumulation qui
@@ -1901,8 +1930,10 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     }
                     return;
                 }
+                plage = construirePlage(d, p, f);
+                plagePrete = true;
             }
-            Valeur plage = evaluer(n->enfants[0]);
+            if (!plagePrete) plage = evaluer(n->enfants[0]);
             std::size_t colonnes;
             int lignes;
             if (plage.classe == Classe::Cellule) {

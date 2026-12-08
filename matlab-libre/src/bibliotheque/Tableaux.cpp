@@ -717,10 +717,36 @@ FONCTION(fnNnz) {
     return {Valeur::scalaire((double)n)};
 }
 
+// diff d'un tableau d'entiers : X(2:end) - X(1:end-1) dans sa classe, comme
+// la soustraction de MATLAB — saturée, exacte pour un int64 —, et non un
+// double.
+static Valeur differenceEntiere(const Valeur& v, int dim) {
+    Dims d = v.dims;
+    while ((int)d.size() <= dim) d.push_back(1);
+    Dims rd = d;
+    rd[(std::size_t)dim] -= 1;
+    std::size_t interne = 1;
+    for (int k = 0; k < dim; ++k) interne *= (std::size_t)d[(std::size_t)k];
+    const std::size_t taille = (std::size_t)d[(std::size_t)dim];
+    const std::size_t externe = interne ? v.nelem() / (interne * taille) : 0;
+    std::vector<Int128> valeurs(produitDims(rd));
+    for (std::size_t a = 0; a < externe; ++a)
+        for (std::size_t b = 0; b < interne; ++b)
+            for (std::size_t i = 0; i + 1 < taille; ++i) {
+                const std::size_t p = a * interne * taille + b + i * interne;
+                valeurs[a * interne * (taille - 1) + b + i * interne] =
+                    saturer128(entierExact(v, p + interne) - entierExact(v, p), v.classe);
+            }
+    Valeur r = valeurEntiers64(v.classe, rd, valeurs);
+    r.normaliserDims();
+    return r;
+}
+
 FONCTION(fnDiff) {
     INUTILISE
     exigerArguments(args, 1, 3, "diff");
-    Valeur v = enDouble(args[0]);
+    const bool entier = classeEntiere(args[0].classe) && args[0].im.empty();
+    Valeur v = entier ? args[0] : enDouble(args[0]);
     int ordre = args.size() > 1 && !args[1].estVide() ? (int)args[1].scal() : 1;
     int dim = args.size() > 2 ? (int)args[2].scal() - 1 : dimensionParDefaut(v);
     for (int tour = 0; tour < ordre; ++tour) {
@@ -729,8 +755,14 @@ FONCTION(fnDiff) {
         if (d[(std::size_t)dim] <= 1) {
             Dims vide = d;
             vide[(std::size_t)dim] = 0;
+            const Classe classe = entier ? v.classe : Classe::Double;
             v = Valeur::matriceDims(vide);
+            v.classe = classe;
             break;
+        }
+        if (entier) {
+            v = differenceEntiere(v, dim);
+            continue;
         }
         Dims rd = d;
         rd[(std::size_t)dim] -= 1;
@@ -749,6 +781,8 @@ FONCTION(fnDiff) {
                 }
         v = r;
     }
+    // Un single reste single, comme la soustraction le garde.
+    if (args[0].classe == Classe::Simple) return {appliquerClasse(v, Classe::Simple)};
     return {v};
 }
 

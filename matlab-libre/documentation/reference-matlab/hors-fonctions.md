@@ -39,11 +39,27 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `cumsum`, `cumprod`,
   `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`,
   `intersect`, `setdiff`, `mod`, `rem`, `idivide`, `bitand`, `bitor`,
-  `bitxor`, `bitshift`, `bitcmp`, `bitget`, `bitset` et `typecast` ; les
-  deux-points calculent encore en double,
-  si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
+  `bitxor`, `bitshift`, `bitcmp`, `bitget`, `bitset`, `typecast`, les
+  deux-points (`colon`, la variable d'une boucle `for`) et `diff`. Un
   produit ou un quotient par un double fractionnaire est exact pour le
-  produit, approché pour le quotient.
+  produit, approché pour le quotient. Restent en double, si bien qu'au-delà
+  de 2^53 leur dernier chiffre peut se perdre : `floor`, `ceil`, `fix`,
+  `round` (qui devraient rendre l'entier inchangé), `flip`, `circshift`,
+  `repmat`, `permute`, `triu`, `tril`, `diag`, `num2cell`, `mat2cell`,
+  la troisième sortie de `find`, `arrayfun`, une boucle `for e = x` sur
+  un tableau, `switch`, `string`, `sprintf('%x')`, `dec2bin`, `dec2hex`,
+  `median`, `mode`, `jsonencode`, et les littéraux `0x…s64`.
+- **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
+  entier est de sa classe ; un double s'y arrondit comme une conversion
+  vers l'entier, les bornes saturent dans la classe (`int8(120):200` a
+  huit éléments, de 120 à 127), le pas non (`uint8(5):-1:1`), et deux
+  classes entières différentes sont refusées
+  (`MatLibre:colon:classes`). La page de `colon` liste les classes
+  entières parmi les opérandes permis mais ne dit ni la classe du
+  résultat, ni le sort d'un pas fractionnaire (`int8(1):0.5:3` donne ici
+  `1 2 3`, le pas arrondi à 1) : à confronter à MATLAB. `linspace`
+  d'entiers rend un double : sa page ne liste que `single` et `double`
+  pour les bornes.
 - **Saturation pas à pas des cumuls d'entiers** : `cumsum`, `cumprod` et
   `sum`/`prod` avec `'native'` saturent à chaque pas, dans l'ordre des
   éléments (`cumsum(int8([100 100 -100]))` vaut `[100 127 27]`,

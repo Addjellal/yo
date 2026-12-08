@@ -1750,6 +1750,8 @@ FLINTMAX  Plus grand entier représenté exactement en flottant.
 ### colon
 COLON  L'opérateur « : », sous forme de fonction.
     COLON(A,B) vaut A:B ; COLON(A,PAS,B) vaut A:PAS:B.
+    Un opérande entier donne une plage de sa classe, calculée exactement :
+    un double s'y arrondit, les bornes saturent dans la classe.
 
     Syntaxe
        v = colon(a,b)
@@ -1759,6 +1761,7 @@ COLON  L'opérateur « : », sous forme de fonction.
        colon(1,5)                     % [1 2 3 4 5]
        colon(0,2,10)                  % [0 2 4 6 8 10]
        isequal(colon(1,5), 1:5)
+       numel(colon(int64(2)^60, int64(2)^60 + 5))   % 6
 
     Voir aussi LINSPACE, RESHAPE, END.
 

@@ -1,5 +1,6 @@
 // Entiers64.cpp — int64 et uint64 exacts (P43). Voir Entiers64.h.
 #include "matlibre/Entiers64.h"
+#include "matlibre/Erreur.h"
 #include "matlibre/Operations.h"
 
 #include <cmath>
@@ -213,6 +214,36 @@ Valeur diffuser64(const Valeur& a, const Valeur& b, Classe cr, const CalculEntie
     Valeur v = valeurEntiers64(cr, rd, valeurs);
     v.normaliserDims();
     return v;
+}
+
+bool plageEntiere(const Valeur& debut, const Valeur& pas, const Valeur& fin, PlageEntiere& p) {
+    const Valeur* operandes[3] = {&debut, &pas, &fin};
+    const Valeur* entier = nullptr;
+    for (const Valeur* o : operandes) {
+        if (!classeEntiere(o->classe)) continue;
+        if (entier && entier->classe != o->classe)
+            erreur("MatLibre:colon:classes",
+                   "Colon operands must be of the same integer class, or doubles.");
+        entier = o;
+    }
+    if (!entier) return false;
+    p.classe = entier->classe;
+    p.nombre = 0;
+    for (const Valeur* o : operandes)
+        if (!classeEntiere(o->classe) && !o->re.empty() && std::isnan(o->re[0])) return true;
+    auto valeur = [&](const Valeur& o, Classe c) {
+        if (classeEntiere(o.classe)) return entierExact(o, 0);
+        return depuisDouble(o.re.empty() ? 0.0 : o.re[0], c);
+    };
+    const Int128 a = valeur(debut, p.classe), b = valeur(fin, p.classe);
+    // Le pas s'arrondit sans saturer dans la classe : il peut être négatif
+    // pour une classe non signée, et un pas infini ne laisse que le début.
+    const Int128 s = valeur(pas, Classe::Int64);
+    p.debut = a;
+    p.pas = s;
+    if (s == 0 || (s > 0 && a > b) || (s < 0 && a < b)) return true;
+    p.nombre = (b - a) / s + 1;
+    return true;
 }
 
 std::string texteEntier(Int128 x) {

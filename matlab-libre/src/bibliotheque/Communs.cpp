@@ -20,6 +20,7 @@
 
 #include "matlibre/Affichage.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -281,6 +282,17 @@ Classe classeDepuisNom(const std::string& nom, bool* trouve) {
 
 Valeur construirePlage(const Valeur& debut, const Valeur& pas, const Valeur& fin) {
     if (debut.estVide() || fin.estVide() || pas.estVide()) return Valeur::matrice(1, 0);
+    // Un opérande entier : la plage est de sa classe, et exacte (int64).
+    PlageEntiere entiere;
+    if (plageEntiere(debut, pas, fin, entiere)) {
+        if (entiere.nombre > 2147483647)
+            erreur("MATLAB:array:SizeLimitExceeded",
+                   "Requested array exceeds the maximum possible variable size.");
+        std::vector<Int128> valeurs((std::size_t)entiere.nombre);
+        for (std::size_t k = 0; k < valeurs.size(); ++k)
+            valeurs[k] = entiere.debut + (Int128)k * entiere.pas;
+        return valeurEntiers64(entiere.classe, Dims{1, (int)valeurs.size()}, valeurs);
+    }
     double a = debut.scal(), s = pas.scal(), b = fin.scal();
     if (s == 0 || (s > 0 && a > b) || (s < 0 && a < b)) {
         Valeur v = Valeur::matrice(1, 0);
@@ -308,8 +320,6 @@ Valeur construirePlage(const Valeur& debut, const Valeur& pas, const Valeur& fin
     Valeur r = Valeur::ligne(valeurs);
     if (debut.classe == Classe::Caractere && fin.classe == Classe::Caractere)
         r.classe = Classe::Caractere;
-    else if (classeEntiere(debut.classe)) r.classe = debut.classe;
-    else if (classeEntiere(fin.classe)) r.classe = fin.classe;
     else if (debut.classe == Classe::Simple || fin.classe == Classe::Simple)
         r.classe = Classe::Simple;
     return r;
