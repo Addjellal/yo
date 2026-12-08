@@ -165,8 +165,15 @@ qu'ils ne font pas encore comme MATLAB.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.
-- **Couleurs des lignes** : `get(h,'Color')` rend un code `'#FF0000'`, là
-  où MATLAB rend le triplet `[1 0 0]` ; les deux s'écrivent.
+- **Couleurs** : `Color`, `MarkerFaceColor`, `MarkerEdgeColor`,
+  `FaceColor`, `EdgeColor` se relisent en triplet comme dans MATLAB, les
+  mots-clés (`'none'`, `'auto'`, `'flat'`, `'interp'`) en texte. Deux
+  écarts : une couleur est rangée sur 8 bits par composante, si bien que
+  `[0.85 0.55 0]` se relit `[0.8510 0.5490 0]` ; la première couleur de la
+  palette des courbes est celle d'avant R2025a, `[0 0.4471 0.7412]`
+  (`#0072BD`), là où la page `get` de MathWorks montre désormais
+  `[0.0660 0.4430 0.7450]`. La couleur d'un texte, d'une légende et le
+  fond d'un axe (`[1 1 1]`, en lecture seule) ne se règlent pas encore.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
   `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;

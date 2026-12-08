@@ -125,12 +125,26 @@ Valeur poigneeRacine() {
     return v;
 }
 
-// '#RRGGBB' -> [r g b] dans [0, 1], comme MATLAB rend une couleur.
+// '#RRGGBB' (ou '#RGB') -> [r g b] dans [0, 1], comme MATLAB rend une
+// couleur.
 Valeur tripletDe(const std::string& hex) {
     unsigned r = 0, g = 0, b = 0;
     if (hex.size() == 7 && std::sscanf(hex.c_str() + 1, "%2x%2x%2x", &r, &g, &b) == 3)
         return Valeur::ligne({r / 255.0, g / 255.0, b / 255.0});
+    if (hex.size() == 4 && std::sscanf(hex.c_str() + 1, "%1x%1x%1x", &r, &g, &b) == 3)
+        return Valeur::ligne({r * 17 / 255.0, g * 17 / 255.0, b * 17 / 255.0});
     return Valeur::ligne({1.0, 1.0, 1.0});
+}
+
+// Une propriété de couleur telle que GET la rend : le triplet RVB d'une
+// couleur, quelle que soit la façon dont on l'a donnée ('r', 'red',
+// '#FF0000'), et le mot-clé tel quel ('none', 'auto', 'flat', 'interp').
+// C'est ce que montrent les exemples des pages get et findobj de
+// MathWorks : plot(1:10,"Color","red") se relit 1 0 0, MarkerFaceColor
+// 'none'.
+Valeur couleurLue(const std::string& c) {
+    if (!c.empty() && c[0] == '#') return tripletDe(c);
+    return Valeur::texte(c);
 }
 
 // Un numéro tient lieu de poignée, comme dans MATLAB : 0 est la racine,
@@ -530,11 +544,11 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     }
     if (s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) {
         if (memeNom(nom, "FaceColor")) {
-            sortie = Valeur::texte(s->modeFaces);
+            sortie = couleurLue(s->modeFaces);
             return true;
         }
         if (memeNom(nom, "EdgeColor")) {
-            sortie = Valeur::texte(s->modeAretes);
+            sortie = couleurLue(s->modeAretes);
             return true;
         }
         if (memeNom(nom, "FaceAlpha")) { sortie = Valeur::scalaire(s->opacite); return true; }
@@ -545,11 +559,11 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     }
     if (memeNom(nom, "MarkerSize")) { sortie = Valeur::scalaire(s->tailleMarqueur); return true; }
     if (memeNom(nom, "MarkerFaceColor")) {
-        sortie = Valeur::texte(s->couleurFaceMarqueur.empty() ? "none" : s->couleurFaceMarqueur);
+        sortie = couleurLue(s->couleurFaceMarqueur.empty() ? "none" : s->couleurFaceMarqueur);
         return true;
     }
     if (memeNom(nom, "MarkerEdgeColor")) {
-        sortie = Valeur::texte(s->couleurBordMarqueur.empty() ? "auto" : s->couleurBordMarqueur);
+        sortie = couleurLue(s->couleurBordMarqueur.empty() ? "auto" : s->couleurBordMarqueur);
         return true;
     }
     // Une courbe de l'espace garde ses vraies coordonnees a cote de la
@@ -563,7 +577,7 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         return true;
     }
     if (memeNom(nom, "ZData")) { sortie = depuisVecteur(s->z); return true; }
-    if (memeNom(nom, "Color")) { sortie = Valeur::texte(s->couleur); return true; }
+    if (memeNom(nom, "Color")) { sortie = couleurLue(s->couleur); return true; }
     if (memeNom(nom, "LineWidth")) { sortie = Valeur::scalaire(s->epaisseur); return true; }
     if (memeNom(nom, "LineStyle")) { sortie = Valeur::texte(s->style); return true; }
     if (memeNom(nom, "Marker")) {
@@ -670,6 +684,12 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
             for (int j = 0; j < 3; ++j)
                 sortie.re[(std::size_t)i + (std::size_t)j * (std::size_t)m] =
                     palette[3 * (std::size_t)i + (std::size_t)j];
+        return true;
+    }
+    // Le fond d'un axe est peint en blanc (Dessin.cpp) ; il ne se règle pas
+    // encore.
+    if (memeNom(nom, "Color")) {
+        sortie = Valeur::ligne({1.0, 1.0, 1.0});
         return true;
     }
     if (coteDe(*a, p) == 1) {

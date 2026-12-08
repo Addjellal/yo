@@ -1475,10 +1475,22 @@ catch err
     refusTaille = strcmp(err.identifier, 'MATLAB:scatter:InvalidSizeData');
 end
 assert(refusTaille, 'une taille par point, ou une seule');
-% Les lettres sont des couleurs pures, comme dans MATLAB.
+% Les lettres sont des couleurs pures, comme dans MATLAB ; une couleur se
+% relit en triplet (E10 : page get de MathWorks, plot(1:10,"Color","red")
+% rend 1 0 0), les mots-clés en texte.
 figure;
-h = plot(1:3, 'g');
-assert(strcmp(get(h, 'Color'), '#00FF00'));
+h = plot(1:3, 'g', 'Marker', 'o');
+assert(isequal(get(h, 'Color'), [0 1 0]) && isequal(h.Color, [0 1 0]));
+assert(strcmp(get(h, 'MarkerFaceColor'), 'none') && strcmp(get(h, 'MarkerEdgeColor'), 'auto'));
+set(h, 'MarkerFaceColor', '#FF8000', 'MarkerEdgeColor', 'k');
+assert(isequal(get(h, 'MarkerFaceColor'), [1 128 / 255 0]));
+assert(isequal(get(h, 'MarkerEdgeColor'), [0 0 0]));
+assert(isequal(get(gca, 'Color'), [1 1 1]));
+% findobj trouve une couleur sous toutes ses formes (page findobj).
+hold on; plot(1:3, 'Color', [0 0 1]); hold off
+assert(numel(findobj('Color', 'g')) == 1 && numel(findobj('Color', 'green')) == 1);
+assert(numel(findobj('Color', '#00FF00')) == 1 && numel(findobj('Color', [0 1 0])) == 1);
+assert(numel(findobj('Color', '#00F')) == 1 && isempty(findobj('Color', 'none')));
 % bar : une graduation par barre, si bien que xticklabels nomme les
 % bonnes barres ; xticks rend les graduations montrées.
 figure;
@@ -1559,7 +1571,7 @@ assert(numel(strfind(matlibre_svg(), 'Z" fill="#')) == 16, 'seize mailles');
 shading interp
 assert(strcmp(get(h, 'EdgeColor'), 'none') && strcmp(get(h, 'FaceColor'), 'interp'));
 mesh(peaks(5));
-assert(strcmp(get(gca().Children, 'FaceColor'), '#FFFFFF'));
+assert(isequal(get(gca().Children, 'FaceColor'), [1 1 1]));
 refusSurf = false;
 try
     surf(1:5);
@@ -1649,7 +1661,8 @@ yyaxis right
 hDroite = plot(x, 1000 * exp(-x));
 ylabel('exponentielle');
 assert(isequal(ylim, [0 1000]), 'les bornes de droite');
-assert(strcmp(get(hDroite, 'Color'), '#D95319') && strcmp(get(hGauche, 'Color'), '#0072BD'));
+assert(isequal(get(hDroite, 'Color'), [217 83 25] / 255) && ...
+       isequal(get(hGauche, 'Color'), [0 114 189] / 255));
 dessinDeux = matlibre_svg();
 assert(~isempty(strfind(dessinDeux, '>exponentielle<')) && ...
        ~isempty(strfind(dessinDeux, '>sinus<')));
