@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -303,6 +304,56 @@ std::vector<double> graduationsEffectives(const Axes& a, char axe, double bas, d
 void appliquerProportions(const Axes& a, int& gauche, int& droite, int& haut, int& bas,
                           double& xmin, double& xmax, double& ymin, double& ymax);
 
+// Le genre d'un objet d'interface posé dans une figure : le Style d'un
+// « uicontrol », ou l'un des deux conteneurs, « uipanel » et
+// « uibuttongroup ».
+enum class GenreControle {
+    Bouton, Bascule, Radio, Case, Saisie, Texte, Curseur, Liste, Menu, Cadre,
+    Panneau, GroupeBoutons
+};
+
+// Un uicontrol, un uipanel ou un uibuttongroup. Rien que des données
+// simples : la copie que le bureau peint ne porte aucune Valeur — les
+// rappels et UserData restent dans le fil de calcul (ValeursInterface,
+// Controles.h).
+struct Controle {
+    // Tiré du même compteur que les axes : l'ordre des identifiants est
+    // l'ordre de création, donc celui de l'empilement de MATLAB.
+    int identifiant = 0;
+    // 0 : la figure ; sinon l'identifiant d'un panneau ou d'un groupe.
+    int parent = 0;
+    GenreControle genre = GenreControle::Bouton;
+    // « String », une entrée par ligne (les éléments d'une liste).
+    std::vector<std::string> chaine;
+    // « Value » : un nombre, ou les indices choisis d'une liste multiple.
+    std::vector<double> valeur{0.0};
+    double minimum = 0, maximum = 1;
+    // [gauche bas largeur hauteur] dans les unités du contrôle, l'origine
+    // en bas à gauche de la zone intérieure du parent, comme MATLAB.
+    double position[4] = {20, 20, 60, 20};
+    std::string unites = "pixels";
+    // « Enable » : on, off ou inactive.
+    std::string actif = "on";
+    bool visible = true;
+    std::string etiquette;     // Tag
+    std::string titre;         // Title d'un conteneur
+    std::string couleurFond, couleurTexte;   // '#RRGGBB' ; vide : défaut
+    double taillePolice = 8;   // en points
+    std::string graisse = "normal";
+    std::string alignement = "center";
+    std::string infobulle;
+    double pasPetit = 0.01, pasGrand = 0.1;  // SliderStep
+    // Un groupe de boutons : l'identifiant du bouton choisi, 0 sans.
+    int selection = 0;
+    // Le nombre d'écritures du programme (set, h.Value = …). Un geste de
+    // l'utilisateur ne le change pas : la fenêtre ne réécrit un widget que
+    // lorsque le programme y a touché, jamais sous les doigts de celui qui
+    // le manipule.
+    std::uint64_t revision = 0;
+};
+
+struct ValeursInterface;   // Controles.h
+
 struct Figure {
     int numero = 1;
     int prochainIdentifiant = 1;
@@ -325,6 +376,21 @@ struct Figure {
     // L'outil de la souris dans la fenêtre : « zoom », « pan »,
     // « rotate3d », ou vide — les gestes par défaut. « zoom on » le pose.
     std::string outilSouris;
+    // Les contrôles et conteneurs de la figure (« uicontrol », « uipanel »,
+    // « uibuttongroup »), dans l'ordre de création.
+    std::vector<Controle> controles;
+    // Ce que l'interface porte de valeurs MATLAB : rappels, UserData,
+    // guidata. Elles ne quittent jamais le fil de calcul : la copie que le
+    // bureau reçoit a ce pointeur à nul.
+    std::shared_ptr<ValeursInterface> valeursInterface;
+    // « MenuBar » et « ToolBar » à 'none' : la fenêtre n'a ni menu ni barre
+    // d'outils, comme une boîte de dialogue.
+    bool sansMenu = false, sansOutils = false;
+    // Vrai quand CloseRequestFcn n'est pas 'closereq' : la croix de la
+    // fenêtre demande alors au programme au lieu de fermer.
+    bool fermetureGeree = false;
+    // « SelectionType » : 'normal' pour un clic, 'open' pour un double-clic.
+    std::string typeSelection = "normal";
 };
 
 // La palette par défaut : viridis à 256 couleurs (van der Walt et Smith,
@@ -437,6 +503,14 @@ std::shared_ptr<Axes> ajouterAxes(Figure& f);
 // Un nombre comme les graduations l'écrivent : court, sans zéros inutiles,
 // en notation scientifique au-delà de 1e5 ou en deçà de 1e-3.
 std::string nombreCourt(double v);
+
+// Une poignée graphique (un objet matlab.ui.* ou matlab.graphics.* qui
+// désigne une figure ou la racine), la classe de son élément K — un tableau
+// mêlé, de classe matlab.graphics.Graphics, garde celle de chacun —, et
+// l'identité de deux éléments : « == » et « isequal » la comparent.
+bool estPoigneeGraphique(const Valeur& v);
+std::string classeElementGraphique(const Valeur& p, std::size_t k);
+bool memePoigneeGraphique(const Valeur& a, std::size_t i, const Valeur& b, std::size_t j);
 
 // La figure en SVG (voir Toile.h : le dessin est commun aux deux rendus).
 std::string rendreSVG(const Figure& figure);

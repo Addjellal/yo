@@ -1,28 +1,43 @@
 function h = uicontrol(varargin)
-%UICONTROL Commande d'interface (indisponible).
-%   UICONTROL crée, dans MATLAB, un bouton, une case à cocher, un champ
-%   de saisie ou un curseur dans une figure.
+%UICONTROL Commande d'interface dans une figure.
+%   H = UICONTROL crée un bouton poussoir dans la figure courante (une
+%   figure est créée s'il n'y en a pas) et rend son objet UIControl.
+%   H = UICONTROL(Nom,Valeur,...) le règle par couples nom-valeur.
+%   H = UICONTROL(PARENT,...) le pose dans PARENT : une figure, un
+%   UIPANEL ou un UIBUTTONGROUP.
+%   UICONTROL(H) donne le regard à un contrôle existant.
 %
-%   MatLibre n'a pas de construction d'interfaces dans ses figures : ni
-%   UICONTROL, ni UIFIGURE, ni App Designer. Le bureau natif de MatLibre
-%   est écrit en Qt, non en MATLAB, et ses figures ne portent que des
-%   tracés. UICONTROL le dit plutôt que de créer un objet muet dont un
-%   programme attendrait des clics.
+%   Style : 'pushbutton' (défaut), 'togglebutton', 'radiobutton',
+%   'checkbox', 'edit', 'text', 'slider', 'listbox', 'popupmenu',
+%   'frame'.
 %
-%   Ce manque est documenté dans documentation/manques.md, au chapitre
-%   du bureau.
+%   Propriétés principales : String, Value, Min, Max, Position
+%   ([gauche bas largeur hauteur], défaut [20 20 60 20]), Units
+%   ('pixels' par défaut, 'normalized', 'points', 'inches',
+%   'centimeters', 'characters'), Callback, Enable ('on', 'off',
+%   'inactive'), Visible, Tag, UserData, BackgroundColor,
+%   ForegroundColor, FontSize, FontWeight, HorizontalAlignment, Tooltip,
+%   SliderStep. Elles se lisent et s'écrivent par GET, SET ou la
+%   notation pointée (h.Value = 3).
 %
-%   Exemple :
-%      % MatLibre ne trace que des courbes : UICONTROL le dit plutot que de
-%      % rendre une poignee vers un bouton qui n'existe pas.
-%      try
-%          uicontrol('Style', 'pushbutton', 'String', 'ok');
-%      catch e
-%          e.identifier
-%      end
+%   Callback est une poignée de fonction, appelée avec la source et les
+%   données de l'événement (f(src,evt)) ; une cellule {@f,a,b}, appelée
+%   f(src,evt,a,b) ; ou un texte, évalué dans l'espace de travail de base.
+%   Dans un rappel, GCBO rend le contrôle et GCBF sa figure.
 %
-%   Voir aussi FIGURE, INPUT, MENU, DISP.
-    error('MATLAB:uicontrol:Unsupported', ...
-          ['MatLibre figures carry plots only: there is no UICONTROL, ' ...
-           'UIFIGURE or App Designer. Use INPUT for keyboard entry.']);
+%   Dans le bureau, le contrôle est un vrai widget de la fenêtre de
+%   figure, et ses rappels s'exécutent quand on clique. Dans la console
+%   seule, il existe et se règle par programme, sans fenêtre.
+%
+%   Exemples :
+%      f = figure('Visible', 'off');
+%      b = uicontrol(f, 'Style', 'pushbutton', 'String', 'Calculer', ...
+%                    'Position', [20 20 100 30]);
+%      b.String                        % 'Calculer'
+%      s = uicontrol(f, 'Style', 'slider', 'Min', 0, 'Max', 10, 'Value', 3);
+%      get(s, 'Value')                 % 3
+%      close(f)
+%
+%   Voir aussi UIPANEL, UIBUTTONGROUP, GCBO, GCBF, GUIDATA, UIWAIT, FINDOBJ.
+    h = matlibre_uicontrol(varargin{:});
 end
