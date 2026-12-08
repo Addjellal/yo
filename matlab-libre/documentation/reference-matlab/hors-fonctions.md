@@ -38,8 +38,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `sprintf('%d')`, `num2str`, `mat2str`, les fichiers `.mat`,
   `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `cumsum`, `cumprod`,
   `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`,
-  `intersect`, `setdiff`, `mod`, `rem` et `idivide` ; `bitshift`,
-  `typecast` et les deux-points calculent encore en double,
+  `intersect`, `setdiff`, `mod`, `rem`, `idivide`, `bitand`, `bitor`,
+  `bitxor`, `bitshift`, `bitcmp`, `bitget` et `bitset` ; `typecast` et
+  les deux-points calculent encore en double,
   si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
   produit ou un quotient par un double fractionnaire est exact pour le
   produit, approché pour le quotient.
@@ -56,6 +57,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   inconnu sont refusés, comme la page de MathWorks le dit ; ni le texte
   exact ni l'identifiant des erreurs de MATLAB n'y sont donnés, ils
   portent donc des identifiants `MatLibre:idivide:…`.
+- **Les refus des opérations sur les bits** : un double qui ne porte pas
+  un entier du type supposé (négatif sans `assumedtype`, fractionnaire,
+  hors bornes), un type supposé inconnu ou différent de la classe entière
+  de l'entrée sont refusés, comme les pages de MathWorks le disent, mais
+  sous des identifiants `MatLibre:bitand:…` (`bitor`, `bitxor`,
+  `bitshift`, `bitcmp`, `bitget`, `bitset`), faute du texte de MATLAB.
+  Un tableau entier face à un tableau de doubles est admis (MathWorks ne
+  permet qu'un double scalaire).
 
 - **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
   `events` sont analysés, les écouteurs manquent. Les **classes poignées**

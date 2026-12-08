@@ -688,166 +688,241 @@ FONCTION(fnNthroot) {
 }
 
 // ----------------------------------------------------------------- bits
+//
+// Les opérations sur les bits se font dans un type entier : celui des
+// opérandes, ou, pour des doubles, le type supposé (« assumedtype ») —
+// 'uint64' par défaut : « If A is a double array, and assumedtype is not
+// specified, then MATLAB treats A as an unsigned 64-bit integer ». Un double
+// doit alors porter un entier de ce type. Un entier signé s'y écrit en
+// complément à deux. Les calculs se font sur les valeurs exactes, sur 128
+// bits : un int64 ou un uint64 garde ses 64 bits.
 
+namespace {
+
+struct TypeBits {
+    Classe classe = Classe::UInt64;
+    int largeur = 64;
+    bool signe = false;
+    Int128 bas = 0, haut = 0;   // les bornes du type
+};
+
+TypeBits typeBits(Classe c) {
+    TypeBits t;
+    t.classe = c;
+    switch (c) {
+        case Classe::Int8: case Classe::UInt8: t.largeur = 8; break;
+        case Classe::Int16: case Classe::UInt16: t.largeur = 16; break;
+        case Classe::Int32: case Classe::UInt32: t.largeur = 32; break;
+        default: t.largeur = 64; break;
+    }
+    t.signe = c == Classe::Int8 || c == Classe::Int16 || c == Classe::Int32 ||
+              c == Classe::Int64;
+    const Int128 grand = (Int128)1 << 100;
+    t.bas = saturer128(-grand, c);
+    t.haut = saturer128(grand, c);
+    return t;
+}
+
+// Le type supposé, nommé : les huit classes entières, et elles seules.
+Classe classeSupposee(const Valeur& v, const char* fonction) {
+    static const std::pair<const char*, Classe> noms[] = {
+        {"int8", Classe::Int8},     {"uint8", Classe::UInt8},   {"int16", Classe::Int16},
+        {"uint16", Classe::UInt16}, {"int32", Classe::Int32},   {"uint32", Classe::UInt32},
+        {"int64", Classe::Int64},   {"uint64", Classe::UInt64}};
+    if (v.estTexte() || v.estChaine()) {
+        const std::string nom = v.versTexte();
+        for (const auto& n : noms)
+            if (nom == n.first) return n.second;
+    }
+    erreur(std::string("MatLibre:") + fonction + ":typeSuppose",
+           "ASSUMEDTYPE must be 'int8', 'uint8', 'int16', 'uint16', 'int32', 'uint32', "
+           "'int64', or 'uint64'.");
+}
+
+// Le type d'une opération sur A (et B) : la classe entière des opérandes,
+// ou le type supposé SUPPOSE (nul : 'uint64') pour des doubles. Un entier
+// n'admet que son propre type supposé.
+TypeBits typeOperation(Classe classe, const Valeur* suppose, const char* fonction) {
+    if (classeEntiere(classe)) {
+        if (suppose && classeSupposee(*suppose, fonction) != classe)
+            erreur(std::string("MatLibre:") + fonction + ":typeSuppose",
+                   "ASSUMEDTYPE must match the integer class of the input.");
+        return typeBits(classe);
+    }
+    return typeBits(suppose ? classeSupposee(*suppose, fonction) : Classe::UInt64);
+}
+
+// L'élément K de V, comme entier du type T : exact pour un entier ; un
+// double doit être un entier dans les bornes du type.
+Int128 entierDuType(const Valeur& v, std::size_t k, const TypeBits& t, const char* fonction) {
+    if (classeEntiere(v.classe)) return entierExact(v, k);
+    const OperandeEntier o = operandeDouble(v.re.empty() ? 0.0 : v.re[k]);
+    if (!o.entier || o.n < t.bas || o.n > t.haut)
+        erreur(std::string("MatLibre:") + fonction + ":horsType",
+               "Double inputs must have integer values in the range of ASSUMEDTYPE.");
+    return o.n;
+}
+
+// Ramène un motif de bits à la largeur du type, et le lit en complément à
+// deux si le type est signé : les bits qui débordent sont perdus.
+Int128 tronquer(Int128 x, const TypeBits& t) {
+    const UInt128 masque = ((UInt128)1 << t.largeur) - 1;
+    const UInt128 motif = (UInt128)x & masque;
+    if (t.signe && (motif >> (t.largeur - 1)) & 1) return (Int128)motif - ((Int128)1 << t.largeur);
+    return (Int128)motif;
+}
+
+// Le résultat, de la classe de sortie : la classe entière (exacte pour un
+// int64), ou un double.
+Valeur resultatBits(Classe sortie, const Dims& dims, const std::vector<Int128>& valeurs) {
+    if (classeEntiere(sortie)) {
+        Valeur r = valeurEntiers64(sortie, dims, valeurs);
+        r.normaliserDims();
+        return r;
+    }
+    Valeur r = Valeur::matriceDims(dims);
+    for (std::size_t k = 0; k < valeurs.size(); ++k) r.re[k] = (double)valeurs[k];
+    r.normaliserDims();
+    return r;
+}
+
+// bitand, bitor, bitxor : A et B de même type, ou l'un double ; le
+// résultat est de la classe entière, ou double pour deux doubles.
+Valeur operationBits(std::vector<Valeur>& args, const char* fonction,
+                     Int128 (*f)(Int128, Int128)) {
+    exigerArguments(args, 2, 3, fonction);
+    exigerNumerique(args[0], fonction);
+    exigerNumerique(args[1], fonction);
+    const Valeur& a = args[0];
+    const Valeur& b = args[1];
+    const Classe sortie = classeResultat(a, b, fonction);
+    const TypeBits t = typeOperation(sortie, args.size() > 2 ? &args[2] : nullptr, fonction);
+    const Dims rd = dimsDiffusees(a.dims, b.dims);
+    std::vector<Int128> valeurs(produitDims(rd));
+    for (std::size_t k = 0; k < valeurs.size(); ++k)
+        valeurs[k] = f(entierDuType(a, indexDiffuse(k, rd, a.dims), t, fonction),
+                       entierDuType(b, indexDiffuse(k, rd, b.dims), t, fonction));
+    return resultatBits(classeEntiere(sortie) ? sortie : Classe::Double, rd, valeurs);
+}
+
+}  // namespace
+
+// Sur des entiers en complément à deux, les opérations de 128 bits rendent
+// le motif juste : bitand(-5, 6, 'int8') vaut 2, bitor -1, bitxor -3.
 FONCTION(fnBitand) {
     INUTILISE
-    return {diffuser(args[0], args[1],
-                     [](double a, double b) {
-                         return (double)((unsigned long long)a & (unsigned long long)b);
-                     },
-                     classeResultat(args[0], args[1], "bitand"))};
+    return {operationBits(args, "bitand", [](Int128 x, Int128 y) { return x & y; })};
 }
 FONCTION(fnBitor) {
     INUTILISE
-    return {diffuser(args[0], args[1],
-                     [](double a, double b) {
-                         return (double)((unsigned long long)a | (unsigned long long)b);
-                     },
-                     classeResultat(args[0], args[1], "bitor"))};
+    return {operationBits(args, "bitor", [](Int128 x, Int128 y) { return x | y; })};
 }
 FONCTION(fnBitxor) {
     INUTILISE
-    return {diffuser(args[0], args[1],
-                     [](double a, double b) {
-                         return (double)((unsigned long long)a ^ (unsigned long long)b);
-                     },
-                     classeResultat(args[0], args[1], "bitxor"))};
-}
-// La largeur d'un type entier, en bits : c'est elle qui dit ou les bits
-// sortent. Un double porte cinquante-trois bits de mantisse, et c'est la
-// largeur que MATLAB lui donne pour les operations binaires.
-int largeurBits(Classe c) {
-    switch (c) {
-        case Classe::Int8:
-        case Classe::UInt8: return 8;
-        case Classe::Int16:
-        case Classe::UInt16: return 16;
-        case Classe::Int32:
-        case Classe::UInt32: return 32;
-        case Classe::Int64:
-        case Classe::UInt64: return 64;
-        default: return 53;
-    }
+    return {operationBits(args, "bitxor", [](Int128 x, Int128 y) { return x ^ y; })};
 }
 
-unsigned long long masqueBits(int largeur) {
-    return largeur >= 64 ? ~0ULL : ((1ULL << largeur) - 1ULL);
-}
-
-// bitget et bitset acceptent un dernier argument nommant le type suppose,
-// « uint8 » par exemple : c'est lui qui borne alors le rang admissible.
-int largeurBitsDeNom(const Valeur& v, const char* fonction) {
-    std::string nom = v.versTexte();
-    if (nom == "int8" || nom == "uint8") return 8;
-    if (nom == "int16" || nom == "uint16") return 16;
-    if (nom == "int32" || nom == "uint32") return 32;
-    if (nom == "int64" || nom == "uint64") return 64;
-    if (nom == "double") return 53;
-    if (nom == "single") return 24;
-    throw ErreurMatlab(std::string("MATLAB:") + fonction + ":InvalidType",
-                          "Type suppose inconnu : " + nom + ".");
-}
-
+// bitshift(A,K) décale de K bits vers la gauche, de -K vers la droite. À
+// gauche, « Any overflow bits are truncated » et le bit de signe n'est pas
+// gardé (bitshift(6,5,'int8') vaut -64) ; à droite, le décalage est
+// arithmétique : il arrondit vers moins l'infini.
 FONCTION(fnBitshift) {
     INUTILISE
     exigerArguments(args, 2, 3, "bitshift");
-    // Le decalage se fait dans la largeur du type : les bits qui en
-    // sortent sont perdus. bitshift(uint8(255),1) vaut 254, non 255 —
-    // sans le masque, la saturation du type rendait le nombre inchange.
-    Classe classe = classeResultat(args[0], args[1], "bitshift");
-    int largeur = args.size() > 2 ? (int)args[2].scal() : largeurBits(classe);
-    unsigned long long masque = masqueBits(largeur);
-    return {diffuser(args[0], args[1],
-                     [masque](double a, double n) {
-                         unsigned long long x = (unsigned long long)(long long)a & masque;
-                         int k = (int)n;
-                         if (k >= 64 || k <= -64) return 0.0;
-                         return (double)(k >= 0 ? ((x << k) & masque) : (x >> (-k)));
-                     },
-                     classe)};
+    exigerNumerique(args[0], "bitshift");
+    exigerNumerique(args[1], "bitshift");
+    const Valeur& a = args[0];
+    const Valeur& k = args[1];
+    const Classe sortie = classeEntiere(a.classe) ? a.classe : Classe::Double;
+    const TypeBits t = typeOperation(a.classe, args.size() > 2 ? &args[2] : nullptr, "bitshift");
+    const Dims rd = dimsDiffusees(a.dims, k.dims);
+    std::vector<Int128> valeurs(produitDims(rd));
+    for (std::size_t i = 0; i < valeurs.size(); ++i) {
+        const Int128 x = entierDuType(a, indexDiffuse(i, rd, a.dims), t, "bitshift");
+        const OperandeEntier d = operandeEntier(k, indexDiffuse(i, rd, k.dims));
+        if (!d.entier)
+            erreur("MatLibre:bitshift:decalage", "K must be an integer.");
+        if (d.n >= t.largeur) valeurs[i] = 0;
+        else if (d.n >= 0) valeurs[i] = tronquer((Int128)((UInt128)x << (int)d.n), t);
+        else if (d.n <= -t.largeur) valeurs[i] = x < 0 ? -1 : 0;
+        else valeurs[i] = x >> (int)(-d.n);   // arithmétique : vers moins l'infini
+    }
+    return {resultatBits(sortie, rd, valeurs)};
 }
 
 // Le rang d'un bit se compte a partir de un, pour le bit de poids
 // faible : bitget(5,1) vaut 1 et bitget(5,3) vaut 1, puisque cinq s'ecrit
-// 101. Un rang hors de la largeur du type est refuse, sans quoi le
-// decalage serait indefini et rendrait n'importe quoi.
+// 101. Il va de 1 a la largeur du type (64 pour un double, lu comme
+// uint64) ; hors de la, il est refuse.
+static int rangBit(const OperandeEntier& r, const TypeBits& t, const char* fonction) {
+    if (!r.entier || r.n < 1 || r.n > t.largeur)
+        erreur(std::string("MATLAB:") + fonction + ":InvalidBitIndex",
+               "Bit position must be an integer between 1 and the number of bits of the "
+               "type.");
+    return (int)r.n;
+}
+
 FONCTION(fnBitget) {
     INUTILISE
     exigerArguments(args, 2, 3, "bitget");
     exigerNumerique(args[0], "bitget");
     exigerNumerique(args[1], "bitget");
-    Classe classe = args[0].classe;
-    int largeur = args.size() > 2 ? largeurBitsDeNom(args[2], "bitget")
-                                  : largeurBits(classe);
-    return {diffuser(args[0], args[1],
-                     [largeur](double a, double rang) {
-                         int k = (int)rang;
-                         if (k < 1 || k > largeur || k != rang)
-                             throw ErreurMatlab(
-                                 "MATLAB:bitget:InvalidBitIndex",
-                                 "Bit position must be an integer between 1 and the "
-                                 "number of bits of the type.");
-                         unsigned long long x = (unsigned long long)(long long)a;
-                         return (double)((x >> (k - 1)) & 1ULL);
-                     },
-                     classe)};
+    const Valeur& a = args[0];
+    const Valeur& rang = args[1];
+    const TypeBits t = typeOperation(a.classe, args.size() > 2 ? &args[2] : nullptr, "bitget");
+    const Dims rd = dimsDiffusees(a.dims, rang.dims);
+    std::vector<Int128> valeurs(produitDims(rd));
+    for (std::size_t i = 0; i < valeurs.size(); ++i) {
+        const Int128 x = entierDuType(a, indexDiffuse(i, rd, a.dims), t, "bitget");
+        const int r = rangBit(operandeEntier(rang, indexDiffuse(i, rd, rang.dims)), t, "bitget");
+        valeurs[i] = (x >> (r - 1)) & 1;   // le complément à deux, pour un négatif
+    }
+    return {resultatBits(classeEntiere(a.classe) ? a.classe : Classe::Double, rd, valeurs)};
 }
 
 // bitset(A,RANG) met le bit a un ; bitset(A,RANG,V) lui donne la valeur V,
-// qui ne peut valoir que zero ou un. Le type du resultat est celui de A :
-// poser un bit ne change pas la classe de ce qu'on modifie.
+// zero ou non nul. Le type du resultat est celui de A : poser un bit ne
+// change pas la classe de ce qu'on modifie ; dans un type signe, le bit de
+// poids fort est celui du signe.
 FONCTION(fnBitset) {
     INUTILISE
     exigerArguments(args, 2, 4, "bitset");
     exigerNumerique(args[0], "bitset");
     exigerNumerique(args[1], "bitset");
-    Classe classe = args[0].classe;
-    bool aValeur = args.size() > 2 && args[2].classe != Classe::Caractere && args[2].classe != Classe::Chaine;
-    int indiceType = aValeur ? 3 : 2;
-    int largeur = (int)args.size() > indiceType
-                      ? largeurBitsDeNom(args[(size_t)indiceType], "bitset")
-                      : largeurBits(classe);
-    Valeur valeurs = aValeur ? args[2] : Valeur::scalaire(1.0);
-    Valeur pose = diffuser(args[1], valeurs,
-                           [](double rang, double v) {
-                               if (v != 0.0 && v != 1.0)
-                                   throw ErreurMatlab(
-                                       "MATLAB:bitset:InvalidBitValue",
-                                       "Bit value must be 0 or 1.");
-                               return rang * 2.0 + v;
-                           },
-                           Classe::Double);
-    return {diffuser(args[0], pose,
-                     [largeur](double a, double code) {
-                         double v = std::fmod(code, 2.0);
-                         double rang = (code - v) / 2.0;
-                         int k = (int)rang;
-                         if (k < 1 || k > largeur || k != rang)
-                             throw ErreurMatlab(
-                                 "MATLAB:bitset:InvalidBitIndex",
-                                 "Bit position must be an integer between 1 and the "
-                                 "number of bits of the type.");
-                         unsigned long long x = (unsigned long long)(long long)a;
-                         unsigned long long masque = 1ULL << (k - 1);
-                         if (v != 0.0)
-                             x |= masque;
-                         else
-                             x &= ~masque;
-                         return (double)x;
-                     },
-                     classe)};
+    const bool aValeur = args.size() > 2 && !args[2].estTexte() && !args[2].estChaine();
+    const std::size_t indiceType = aValeur ? 3 : 2;
+    if (aValeur) exigerNumerique(args[2], "bitset");
+    const Valeur& a = args[0];
+    const Valeur& rang = args[1];
+    const Valeur v = aValeur ? args[2] : Valeur::scalaire(1.0);
+    const TypeBits t =
+        typeOperation(a.classe, args.size() > indiceType ? &args[indiceType] : nullptr, "bitset");
+    const Dims rd = dimsDiffusees(dimsDiffusees(a.dims, rang.dims), v.dims);
+    std::vector<Int128> valeurs(produitDims(rd));
+    for (std::size_t i = 0; i < valeurs.size(); ++i) {
+        const Int128 x = entierDuType(a, indexDiffuse(i, rd, a.dims), t, "bitset");
+        const int r = rangBit(operandeEntier(rang, indexDiffuse(i, rd, rang.dims)), t, "bitset");
+        const std::size_t iv = indexDiffuse(i, rd, v.dims);
+        const bool un = v.re.empty() ? false : v.re[iv] != 0.0;
+        const Int128 bit = (Int128)1 << (r - 1);
+        valeurs[i] = tronquer(un ? (x | bit) : (x & ~bit), t);
+    }
+    return {resultatBits(classeEntiere(a.classe) ? a.classe : Classe::Double, rd, valeurs)};
 }
 
+// bitcmp(A) : le complément, dans la largeur du type — bitcmp(uint8(15))
+// vaut 240, bitcmp(int8(-11)) vaut 10, et bitcmp(0), lu comme un uint64,
+// vaut 2^64 - 1.
 FONCTION(fnBitcmp) {
     INUTILISE
-    exigerArguments(args, 1, 1, "bitcmp");
+    exigerArguments(args, 1, 2, "bitcmp");
     exigerNumerique(args[0], "bitcmp");
-    // Le complement se prend lui aussi dans la largeur du type :
-    // bitcmp(uint8(15)) vaut 240, et bitcmp(0) vaut 2^53-1.
-    unsigned long long masque = masqueBits(largeurBits(args[0].classe));
-    return {appliquerReel(args[0], [masque](double a) {
-        return (double)(~((unsigned long long)(long long)a) & masque);
-    })};
+    const Valeur& a = args[0];
+    const TypeBits t = typeOperation(a.classe, args.size() > 1 ? &args[1] : nullptr, "bitcmp");
+    std::vector<Int128> valeurs(a.nelem());
+    for (std::size_t k = 0; k < valeurs.size(); ++k)
+        valeurs[k] = tronquer(~entierDuType(a, k, t, "bitcmp"), t);
+    return {resultatBits(classeEntiere(a.classe) ? a.classe : Classe::Double, a.dims, valeurs)};
 }
 
 // ---------------------------------------------------------- représentations

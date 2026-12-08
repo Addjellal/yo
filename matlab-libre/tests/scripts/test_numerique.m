@@ -279,7 +279,8 @@ assert(bitcmp(uint8(0)) == 255);
 assert(bitcmp(uint8(15)) == 240);
 assert(bitcmp(uint16(0)) == 65535);
 assert(bitcmp(bitcmp(uint8(42))) == 42);
-assert(bitcmp(0) == 2^53 - 1);
+% Un double se lit comme un uint64 (page bitcmp) : son complement a 64 bits.
+assert(bitcmp(0) == double(intmax('uint64')));
 assert(bitshift(1, 3) == 8 && bitshift(12, -2) == 3);
 
 % BITGET lit un bit, BITSET en pose un : poser puis lire redonne ce qu'on
@@ -307,13 +308,8 @@ catch
     leve = true;
 end
 assert(leve, 'le neuvieme bit d''un uint8 n''existe pas');
-leve = false;
-try
-    bitset(1, 2, 3);
-catch
-    leve = true;
-end
-assert(leve, 'un bit vaut zero ou un');
+% « zero turns the bit off and nonzero turns it on » (page bitset).
+assert(bitset(1, 2, 3) == 3 && bitset(3, 2, 0) == 1, 'V non nul pose le bit');
 % Le type suppose peut etre impose.
 assert(bitget(255, 8, 'uint8') == 1);
 % BITGET et DEC2BIN disent la meme chose, dans l'ordre inverse.
@@ -694,6 +690,45 @@ for k = 1:numel(erreurs)
         leve = true;
     end
     assert(leve, sprintf('idivide refuse le cas %d', k));
+end
+% Les operations sur les bits, sur les 64 bits exacts (verifie contre
+% np.bitwise_and/or/xor, np.left_shift, np.right_shift, np.invert en uint64
+% et int64), et les exemples des pages MathWorks : un double se lit comme
+% un uint64, un signe en complement a deux, un decalage a gauche perd ce
+% qui deborde, y compris le bit de signe.
+assert(bitand(p, int64(3)) == 1 && bitor(int64(2)^62, int64(1)) == p, 'bitand, bitor int64');
+assert(strcmp(sprintf('%u', bitxor(M, uint64(2)^63)), '9223372036854775807'), 'bitxor');
+assert(bitand(M, uint64(255)) == 255, 'bitand uint64');
+assert(bitshift(uint64(1), 63) == uint64(2)^63 && bitshift(M, 1) == M - 1 && ...
+       bitshift(M, -60) == 15 && bitshift(uint64(1), 64) == 0, 'bitshift uint64');
+assert(strcmp(sprintf('%u', bitshift(uint64(3), 62)), '13835058055282163712'), 'bitshift 3<<62');
+assert(bitshift(int64(-8), -1) == -4 && ...
+       strcmp(sprintf('%d', bitshift(-(int64(2)^62) - 1, -3)), '-576460752303423489'), ...
+       'bitshift arithmetique');
+assert(isequal(bitshift(6, 5:7, 'uint8'), [192 128 0]) && ...
+       isequal(bitshift(6, 5:7, 'int8'), [-64 -128 0]), 'exemple MathWorks');
+assert(bitshift(int8(127), 1) == -2, 'le bit de signe n''est pas garde a gauche');
+assert(bitcmp(uint64(0)) == M && bitcmp(int64(0)) == -1 && bitcmp(grand) == intmin('int64'), ...
+       'bitcmp 64 bits');
+assert(bitcmp(int8(-11)) == 10 && bitcmp(64, 'uint8') == 191, 'exemples MathWorks de bitcmp');
+assert(bitand(-5, 6, 'int8') == 2 && bitor(-5, 6, 'int8') == -1 && ...
+       bitxor(-5, 6, 'int8') == -3 && isa(bitand(-5, 6, 'int8'), 'double'), 'complement a deux');
+assert(isequal(bitget(-29, 8:-1:1, 'int8'), [1 1 1 0 0 0 1 1]), 'bitget negatif');
+assert(bitget(M, 64) == 1 && bitget(M, 1) == 1 && bitset(uint64(2)^63, 1) == uint64(2)^63 + 1, ...
+       'bitget, bitset uint64');
+assert(bitset(75, 5, 'int8') == 91 && isequal(bitset(0, 2:6, [1 0 0 1 1], 'int8'), ...
+       [2 0 0 16 32]), 'exemples MathWorks de bitset');
+assert(bitset(int8(0), 8) == -128, 'bitset : le bit de signe');
+erreurs = {@() bitand(-1, 1), @() bitand(1.5, 1), @() bitshift(300, 1, 'int8'), ...
+           @() bitcmp(int8(1), 'uint8'), @() bitand(1, 1, 'single')};
+for k = 1:numel(erreurs)
+    leve = false;
+    try
+        erreurs{k}();
+    catch
+        leve = true;
+    end
+    assert(leve, sprintf('operation sur les bits refusee, cas %d', k));
 end
 
 disp('numerique : toutes les verifications passent');
