@@ -644,6 +644,28 @@ assert(isequal(cumsum(single([1e8 1 1 1])), single([1e8 1e8 1e8 1e8])), ...
 % sum et prod 'native' saturent pas a pas, comme cumsum.
 assert(sum(int8([100 100 -100]), 'native') == 27, 'sum native pas a pas');
 assert(prod(int8([100 2 -1]), 'native') == -127, 'prod native pas a pas');
+% sort, sortrows, unique et les ensembles comparent les valeurs exactes
+% (verifie contre np.argsort stable, np.unique, np.intersect1d).
+M = intmax('uint64');
+[t, i] = sort([grand grand-2 grand-1 grand-2]);
+assert(isequal(t, [grand-2 grand-2 grand-1 grand]) && isequal(i, [2 4 3 1]), 'sort exact');
+[t, i] = sort([grand grand-2 grand-1 grand-2], 'descend');
+assert(isequal(t, [grand grand-1 grand-2 grand-2]) && isequal(i, [1 3 2 4]), 'sort descend');
+[c, ia, ic] = unique(M - uint64([0 3 1 3]));
+assert(isequal(c, [M-3 M-1 M]) && isequal(ia, [2; 3; 1]) && isequal(ic, [3; 1; 2; 1]), ...
+       'unique exact');
+assert(isequal(unique(M - uint64([0 3 1 3]), 'stable'), [M M-3 M-1]), 'unique stable');
+assert(isequal(unique([grand 1; grand-1 2; grand 1], 'rows'), [grand-1 2; grand 1]), ...
+       'unique rows');
+[t, k] = sortrows([grand 1; grand-1 2]);
+assert(isequal(t, [grand-1 2; grand 1]) && isequal(k, [2; 1]), 'sortrows exact');
+[tf, loc] = ismember(grand-1, [grand grand-1]);
+assert(~ismember(grand-1, grand) && tf && loc == 2, 'ismember exact');
+assert(~ismember(int64(2)^53 + 1, 2^53), 'ismember : int64 face a un double');
+[c, ia, ib] = intersect([grand-1 grand], [grand grand-2 grand-1]);
+assert(isequal(c, [grand-1 grand]) && isequal(ia, [1; 2]) && isequal(ib, [3; 1]), 'intersect');
+assert(numel(union(grand-1, grand)) == 2 && isequal(setdiff([grand-1 grand], grand), grand-1), ...
+       'union, setdiff');
 
 disp('numerique : toutes les verifications passent');
 

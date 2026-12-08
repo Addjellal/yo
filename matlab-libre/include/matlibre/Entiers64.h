@@ -50,6 +50,13 @@ Valeur ombre(const Valeur& v, double premier);
 void reporterEntiers64(Valeur& resultat, const Valeur& numeros,
                        const std::vector<const Valeur*>& sources,
                        const std::vector<double>& premiers);
+// Les opérations qui savent d'où vient chaque élément de leur résultat
+// (trier, rassembler un ensemble) le disent directement : l'élément K de R
+// vient de l'élément ORIGINES[K].second de *ORIGINES[K].first. Si R est un
+// int64 ou un uint64, ses valeurs sont refaites d'après leurs sources —
+// exactes pour un entier, arrondies et saturées pour un double.
+void reporterOrigines(Valeur& r,
+                      const std::vector<std::pair<const Valeur*, std::size_t>>& origines);
 // Vrai si l'une des valeurs porte des entiers exacts : seul cas où les
 // opérations de déplacement ont à rejouer leur ombre.
 bool sourceEntiers64(const std::vector<const Valeur*>& sources);
@@ -63,6 +70,7 @@ struct OperandeEntier {
     double d = 0;      // sinon, le double
 };
 OperandeEntier operandeEntier(const Valeur& v, std::size_t k);
+OperandeEntier operandeDouble(double x);
 // -1, 0, 1 selon que x est plus petit, égal ou plus grand que y ; 2 si
 // l'un est NaN. Exact entre un entier et un double fractionnaire.
 int comparerEntier(const OperandeEntier& x, const OperandeEntier& y);

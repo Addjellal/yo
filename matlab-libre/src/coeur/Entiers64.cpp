@@ -118,7 +118,11 @@ OperandeEntier operandeEntier(const Valeur& v, std::size_t k) {
         o.n = entierExact(v, k);
         return o;
     }
-    const double x = v.re.empty() ? 0.0 : v.re[k];
+    return operandeDouble(v.re.empty() ? 0.0 : v.re[k]);
+}
+
+OperandeEntier operandeDouble(double x) {
+    OperandeEntier o;
     o.d = x;
     if (std::isfinite(x) && x == std::floor(x) && std::fabs(x) < 8.5e37) o.n = (Int128)x;
     else o.entier = false;
@@ -162,6 +166,21 @@ int comparerEntier(const OperandeEntier& x, const OperandeEntier& y) {
     else if (d <= -8.5e37) c = 1;
     else c = n <= (Int128)std::floor(d) ? -1 : 1;  // d n'est pas entier : n ≠ d
     return inverse ? -c : c;
+}
+
+void reporterOrigines(Valeur& r,
+                      const std::vector<std::pair<const Valeur*, std::size_t>>& origines) {
+    if (!classe64(r.classe) || !r.im.empty() || origines.size() != r.re.size()) return;
+    std::vector<Int128> valeurs(origines.size());
+    for (std::size_t k = 0; k < origines.size(); ++k) {
+        const Valeur& s = *origines[k].first;
+        const std::size_t i = origines[k].second;
+        valeurs[k] = classeEntiere(s.classe)
+                         ? saturer128(entierExact(s, i), r.classe)
+                         : depuisDouble(i < s.re.size() ? s.re[i] : 0.0, r.classe);
+    }
+    Valeur exact = valeurEntiers64(r.classe, r.dims, valeurs);
+    r = std::move(exact);
 }
 
 std::string texteEntier(Int128 x) {

@@ -37,8 +37,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   les comparaisons, `isequal`, l'indexation et la concaténation,
   `sprintf('%d')`, `num2str`, `mat2str`, les fichiers `.mat`,
   `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `cumsum`, `cumprod`,
-  `cummax` et `cummin` ; `sort`, `unique`, `idivide`, `bitshift`,
-  `typecast` et les deux-points calculent encore en double,
+  `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`,
+  `intersect` et `setdiff` ; `idivide`, `bitshift`, `typecast` et les
+  deux-points calculent encore en double,
   si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
   produit ou un quotient par un double fractionnaire est exact pour le
   produit, approché pour le quotient.
