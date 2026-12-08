@@ -84,6 +84,14 @@ Couleur lireCouleur(const std::string& t) {
 struct Pt {
     double x, y;
 };
+
+// Un nombre de pixels arrondi en entier, borné avant la conversion : un
+// fort zoom donne des coordonnées de 1e10 ou plus, que la conversion en
+// int ferait boucler (ou dont elle ferait un comportement indéfini).
+int pixelBorne(double v) {
+    if (!(v == v)) return 0;
+    return (int)std::lround(std::min(1e9, std::max(-1e9, v)));
+}
 using Contour = std::vector<Pt>;
 
 double aire(const Contour& c) {
@@ -104,8 +112,7 @@ void orienter(Contour& c) {
 
 void disque(std::vector<Contour>& sortie, Pt centre, double rayon) {
     if (!(rayon > 0)) return;
-    int n = (int)std::ceil(2 * kPi * rayon / 0.75);
-    n = std::min(256, std::max(8, n));
+    const int n = (int)std::min(256.0, std::max(8.0, std::ceil(2 * kPi * rayon / 0.75)));
     Contour c;
     c.reserve((std::size_t)n);
     for (int k = 0; k < n; ++k) {
@@ -185,37 +192,109 @@ void contoursTrait(const std::vector<Pt>& brut, bool ferme, double l, bool rond,
     }
 }
 
+// Où l'on en est du motif d'un trait en tirets : l'élément en cours (pair :
+// tracé, impair : sauté) et ce qu'il en reste.
+struct Phase {
+    std::size_t indice = 0;
+    double reste = 0;
+    bool trace() const { return indice % 2 == 0; }
+};
+
+// Avance la phase de L sans rien tracer : les périodes entières ne
+// changent rien, d'où le reste de la division — un trait long de 1e9
+// pixels hors du champ ne coûte rien.
+void avancer(Phase& phase, const std::vector<double>& motif, double periode, double l) {
+    if (!(l > 0)) return;
+    l = std::fmod(l, periode);
+    while (l > 0) {
+        if (l < phase.reste) {
+            phase.reste -= l;
+            return;
+        }
+        l -= phase.reste;
+        phase.indice = (phase.indice + 1) % motif.size();
+        phase.reste = motif[phase.indice];
+    }
+}
+
+// La part [T0,T1] du segment A–B qui tombe dans le rectangle R (Liang et
+// Barsky) ; faux s'il n'y en a pas.
+bool dansRectangle(Pt a, Pt b, const double r[4], double& t0, double& t1) {
+    t0 = 0;
+    t1 = 1;
+    const double d[2] = {b.x - a.x, b.y - a.y};
+    const double o[2] = {a.x, a.y};
+    for (int axe = 0; axe < 2; ++axe) {
+        const double bas = r[axe], haut = r[axe + 2];
+        if (d[axe] == 0) {
+            if (o[axe] < bas || o[axe] > haut) return false;
+            continue;
+        }
+        double ta = (bas - o[axe]) / d[axe], tb = (haut - o[axe]) / d[axe];
+        if (ta > tb) std::swap(ta, tb);
+        t0 = std::max(t0, ta);
+        t1 = std::min(t1, tb);
+        if (t0 > t1) return false;
+    }
+    return true;
+}
+
 // Une ligne brisée coupée en tirets : le motif alterne longueurs tracées et
-// longueurs sautées, et reprend d'un segment à l'autre, comme en SVG.
-std::vector<std::vector<Pt>> tirets(const std::vector<Pt>& p, const std::vector<double>& motif) {
+// longueurs sautées, et reprend d'un segment à l'autre, comme en SVG. Seul
+// ce qui tombe dans le rectangle CHAMP (la découpe, élargie de l'épaisseur
+// du trait) est haché ; le reste ne fait qu'avancer le motif.
+std::vector<std::vector<Pt>> tirets(const std::vector<Pt>& p, const std::vector<double>& motif,
+                                    const double champ[4]) {
     std::vector<std::vector<Pt>> morceaux;
     if (p.size() < 2) return morceaux;
-    std::size_t indice = 0;
-    double reste = motif[0];
-    bool trace = true;
-    std::vector<Pt> courant{p[0]};
+    double periode = 0;
+    for (double m : motif) periode += m;
+    if (!(periode > 0)) return morceaux;
+    Phase phase;
+    phase.reste = motif[0];
+    std::vector<Pt> courant;
+    auto finir = [&]() {
+        if (courant.size() > 1) morceaux.push_back(courant);
+        courant.clear();
+    };
     for (std::size_t k = 0; k + 1 < p.size(); ++k) {
-        Pt a = p[k];
-        const Pt b = p[k + 1];
-        double lg = std::hypot(b.x - a.x, b.y - a.y);
+        const Pt a0 = p[k], b0 = p[k + 1];
+        const double total = std::hypot(b0.x - a0.x, b0.y - a0.y);
+        if (!(total > 0)) continue;
+        double t0, t1;
+        if (!dansRectangle(a0, b0, champ, t0, t1)) {
+            finir();
+            avancer(phase, motif, periode, total);
+            continue;
+        }
+        if (t0 > 0) {
+            finir();
+            avancer(phase, motif, periode, t0 * total);
+        }
+        Pt a{a0.x + (b0.x - a0.x) * t0, a0.y + (b0.y - a0.y) * t0};
+        const Pt b{a0.x + (b0.x - a0.x) * t1, a0.y + (b0.y - a0.y) * t1};
+        if (phase.trace() && courant.empty()) courant.push_back(a);
+        double lg = (t1 - t0) * total;
         while (lg > 0) {
-            double pas = std::min(reste, lg);
-            Pt m{a.x + (b.x - a.x) * pas / lg, a.y + (b.y - a.y) * pas / lg};
-            if (trace) courant.push_back(m);
+            const double pas = std::min(phase.reste, lg);
+            const Pt m{a.x + (b.x - a.x) * pas / lg, a.y + (b.y - a.y) * pas / lg};
+            if (phase.trace()) courant.push_back(m);
             a = m;
             lg -= pas;
-            reste -= pas;
-            if (reste <= 1e-12) {
-                if (trace && courant.size() > 1) morceaux.push_back(courant);
-                courant.clear();
-                trace = !trace;
-                indice = (indice + 1) % motif.size();
-                reste = motif[indice];
-                if (trace) courant.push_back(a);
+            phase.reste -= pas;
+            if (phase.reste <= 1e-12) {
+                finir();
+                phase.indice = (phase.indice + 1) % motif.size();
+                phase.reste = motif[phase.indice];
+                if (phase.trace()) courant.push_back(a);
             }
         }
+        if (t1 < 1) {
+            finir();
+            avancer(phase, motif, periode, (1 - t1) * total);
+        }
     }
-    if (trace && courant.size() > 1) morceaux.push_back(courant);
+    finir();
     return morceaux;
 }
 
@@ -420,6 +499,7 @@ public:
         disque(c, {cx * e_, cy * e_}, r * e_);
         remplir(c, lireCouleur(fond), 1.0);
         if (!bord) return;
+        if (c.empty()) return;
         std::vector<Pt> p = c[0];
         for (Pt& q : p) q = {q.x / e_, q.y / e_};
         tracer(p, true, *bord, true);
@@ -472,8 +552,8 @@ public:
     }
 
     void decouper(double x, double y, double l, double h) override {
-        Rect r{(int)std::lround(x * e_), (int)std::lround(y * e_),
-               (int)std::lround((x + l) * e_), (int)std::lround((y + h) * e_)};
+        Rect r{pixelBorne(x * e_), pixelBorne(y * e_), pixelBorne((x + l) * e_),
+               pixelBorne((y + h) * e_)};
         const Rect& d = decoupes_.back();
         decoupes_.push_back({std::max(r.x0, d.x0), std::max(r.y0, d.y0), std::min(r.x1, d.x1),
                              std::min(r.y1, d.y1)});
@@ -505,7 +585,10 @@ private:
         } else {
             for (double& d : m) d *= e_;
             if (ferme) q.push_back(q.front());
-            for (const auto& morceau : tirets(q, m))
+            const Rect& d = decoupes_.back();
+            const double champ[4] = {d.x0 - l - 1.0, d.y0 - l - 1.0, d.x1 + l + 1.0,
+                                     d.y1 + l + 1.0};
+            for (const auto& morceau : tirets(q, m, champ))
                 contoursTrait(morceau, false, l, false, contours);
         }
         remplir(contours, c, 1.0);
@@ -521,10 +604,10 @@ private:
     void remplirRect(double x, double y, double l, double h, const Couleur& c, double opacite) {
         if (c.aucune || !(opacite > 0)) return;
         const Rect& d = decoupes_.back();
-        int x0 = std::max(d.x0, (int)std::lround(std::min(x, x + l) * e_));
-        int x1 = std::min(d.x1, (int)std::lround(std::max(x, x + l) * e_));
-        int y0 = std::max(d.y0, (int)std::lround(std::min(y, y + h) * e_));
-        int y1 = std::min(d.y1, (int)std::lround(std::max(y, y + h) * e_));
+        const int x0 = std::max(d.x0, pixelBorne(std::min(x, x + l) * e_));
+        const int x1 = std::min(d.x1, pixelBorne(std::max(x, x + l) * e_));
+        const int y0 = std::max(d.y0, pixelBorne(std::min(y, y + h) * e_));
+        const int y1 = std::min(d.y1, pixelBorne(std::max(y, y + h) * e_));
         const float a = (float)std::min(1.0, opacite);
         for (int j = y0; j < y1; ++j)
             for (int i = x0; i < x1; ++i)
@@ -545,10 +628,10 @@ private:
                 ymax = std::max(ymax, p.y);
             }
         const Rect& d = decoupes_.back();
-        const int x0 = std::max(d.x0, (int)std::max(-1e9, std::floor(xmin)));
-        const int x1 = std::min(d.x1, (int)std::min(1e9, std::ceil(xmax)));
-        const int y0 = std::max(d.y0, (int)std::max(-1e9, std::floor(ymin)));
-        const int y1 = std::min(d.y1, (int)std::min(1e9, std::ceil(ymax)));
+        const int x0 = std::max(d.x0, pixelBorne(std::floor(xmin)));
+        const int x1 = std::min(d.x1, pixelBorne(std::ceil(xmax)));
+        const int y0 = std::max(d.y0, pixelBorne(std::floor(ymin)));
+        const int y1 = std::min(d.y1, pixelBorne(std::ceil(ymax)));
         if (x0 >= x1 || y0 >= y1) return;
         const int w = x1 - x0, h = y1 - y0;
         const std::size_t pas = (std::size_t)w + 2;

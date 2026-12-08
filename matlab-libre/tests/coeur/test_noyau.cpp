@@ -463,6 +463,16 @@ void testTramage() {
     });
     verifier(im.largeur == 20 && im.hauteur == 12, "tramage : taille de l'image");
     verifierProche(noirceur(im), 4.5 * 2.25, "tramage : aire d'un rectangle", 0.08);
+    // Et à sa place : sur la ligne 2, entièrement dans le rectangle, les
+    // pixels 1 et 5 sont couverts aux trois quarts, 2 à 4 en entier.
+    {
+        const int attendu[7] = {255, 64, 0, 0, 0, 64, 255};
+        bool juste = true;
+        for (int x = 0; x < 7; ++x)
+            juste = juste && std::abs((int)im.pixels[(2 * 20 + (std::size_t)x) * 3] -
+                                      attendu[x]) <= 1;
+        verifier(juste, "tramage : position au pixel pres");
+    }
     // Un triangle quelconque : l'aire de la formule du lacet.
     im = image([](Toile& t) {
         t.polygone({2.3, 17.1, 9.6}, {1.7, 4.2, 10.9}, "#000000", 1.0, nullptr);
@@ -514,6 +524,11 @@ void testTramage() {
     });
     verifier(std::isfinite(noirceur(im)) && noirceur(im) <= 12 * 12,
              "tramage : pente infinie dans la boite");
+    // Un trait en tirets d'un milliard de pixels, dont 20 seulement sont
+    // dans l'image : seuls les tirets visibles sont hachés (deux de 8 × 1,
+    // le motif « -- » du SVG) ; il fallait la mémoire de tous avant.
+    im = image([](Toile& t) { t.ligne(0, 6, 1e9, 6, Trait{"#000000", 1, "--", ""}); });
+    verifierProche(noirceur(im), 16, "tramage : tirets hors du champ", 0.1);
     // Un cercle : l'aire du polygone qui l'approche.
     im = image([](Toile& t) { t.cercle(10, 6, 4, "#000000", nullptr); });
     verifierProche(noirceur(im), 3.14159265 * 16, "tramage : disque", 0.6);

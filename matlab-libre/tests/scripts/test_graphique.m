@@ -1043,6 +1043,12 @@ set(s, 'UserData', 42);
 assert(s.UserData == 42);
 ax2 = axes('UserData', 7);
 assert(ax2.UserData == 7);
+h = plot(1:3, 'UserData', 5);
+assert(get(h, 'UserData') == 5);
+h = line([0 1], [0 1], 'UserData', 6);
+assert(h.UserData == 6);
+s = surf(peaks(4), 'UserData', 8);
+assert(s.UserData == 8);
 autre = figure('Visible', 'off');
 assert(isempty(autre.UserData) && strcmp(f.UserData{2}, 'deux'));
 close all;
@@ -1094,6 +1100,19 @@ try
 catch e
     assert(strcmp(e.identifier, 'MatLibre:exportgraphics:Marge'), e.message);
 end
+% Le fond se lit tel qu'il est peint, sous ses deux écritures.
+plot(1:3);
+exportgraphics(gca, [base '.png'], 'Resolution', 96, 'BackgroundColor', '#00F');
+court = size(imread([base '.png']));
+exportgraphics(gca, [base '.png'], 'Resolution', 96, 'BackgroundColor', '#0000FF');
+assert(isequal(court, size(imread([base '.png']))) && court(2) < 800, 'fond #RGB rogne');
+delete([base '.png']);
+% Un fort zoom sur une image : la case qui couvre tout reste peinte.
+figure('Visible', 'off');
+imagesc([1 2; 3 4]); colormap(gray); xlim([1 1 + 1e-8]); ylim([1 1 + 1e-8]);
+c = print('-RGBImage', '-r96');
+assert(isequal(squeeze(c(300, 400, :))', uint8([0 0 0])));
+colormap('default');
 % La couleur de la figure est peinte.
 figure('Visible', 'off', 'Color', [0 1 0]); plot(1:3);
 c = print('-RGBImage', '-r0');
@@ -1519,10 +1538,19 @@ assert(isequal(get(h, 'MarkerFaceColor'), [1 128 / 255 0]));
 assert(isequal(get(h, 'MarkerEdgeColor'), [0 0 0]));
 assert(isequal(get(gca, 'Color'), [1 1 1]));
 % findobj trouve une couleur sous toutes ses formes (page findobj).
-hold on; plot(1:3, 'Color', [0 0 1]); hold off
+hold on; plot(1:3, 'Color', [0 0 1]); plot(1:3, 'Color', [0.85 0.55 0]); hold off
+% Rangée sur 8 bits, une couleur se retrouve à un demi-niveau près.
+assert(numel(findobj('Color', [0.85 0.55 0])) == 1);
 assert(numel(findobj('Color', 'g')) == 1 && numel(findobj('Color', 'green')) == 1);
 assert(numel(findobj('Color', '#00FF00')) == 1 && numel(findobj('Color', [0 1 0])) == 1);
 assert(numel(findobj('Color', '#00F')) == 1 && isempty(findobj('Color', 'none')));
+refusCouleur = false;
+try
+    set(gcf, 'Color', '#G00000');
+catch
+    refusCouleur = true;
+end
+assert(refusCouleur, 'un code hexadecimal invalide est refuse');
 % bar : une graduation par barre, si bien que xticklabels nomme les
 % bonnes barres ; xticks rend les graduations montrées.
 figure;

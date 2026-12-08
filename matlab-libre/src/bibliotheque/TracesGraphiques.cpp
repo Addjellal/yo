@@ -53,7 +53,14 @@ std::string couleurDepuisValeur(const Valeur& v) {
     if (v.estTexte() || v.estChaine()) {
         std::string t = v.versTexte();
         if (t.empty()) return "";
-        if (t[0] == '#') return t;
+        // Un code hexadécimal : '#' et trois ou six chiffres, sinon refusé
+        // (vide), comme MATLAB refuse '#G00000'.
+        if (t[0] == '#') {
+            bool valide = t.size() == 4 || t.size() == 7;
+            for (std::size_t k = 1; k < t.size() && valide; ++k)
+                valide = std::isxdigit((unsigned char)t[k]) != 0;
+            return valide ? t : "";
+        }
         std::string bas = t;
         for (auto& c : bas) c = (char)std::tolower((unsigned char)c);
         if (bas == "red") return "#FF0000";
@@ -375,6 +382,8 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
                 s.couleurFaceMarqueur = couleurMarqueurDepuis(args[k + 1]);
             } else if (nom == "markeredgecolor") {
                 s.couleurBordMarqueur = couleurMarqueurDepuis(args[k + 1]);
+            } else if (nom == "userdata") {
+                s.donneesUtilisateur = args[k + 1];
             }
             k += 2;
         }
@@ -965,6 +974,7 @@ std::vector<Valeur> surface(Interpreteur& it, Arguments args, int nargout, bool 
         else if (propriete == "linestyle") s.style = v.versTexte();
         else if (propriete == "linewidth") s.epaisseur = v.scal();
         else if (propriete == "displayname") s.etiquette = v.versTexte();
+        else if (propriete == "userdata") s.donneesUtilisateur = v;
         else if (propriete == "edgealpha" || propriete == "facelighting" ||
                  propriete == "edgelighting" || propriete == "ambientstrength" ||
                  propriete == "diffusestrength" || propriete == "specularstrength" ||
@@ -2056,6 +2066,8 @@ FONCTION(fnLine) {
         if (propriete == "color") {
             std::string couleur = couleurDepuisValeur(args[k + 1]);
             if (!couleur.empty()) s.couleur = couleur;
+        } else if (propriete == "userdata") {
+            s.donneesUtilisateur = args[k + 1];
         } else if (propriete == "linewidth") {
             s.epaisseur = args[k + 1].scal();
         } else if (propriete == "linestyle") {

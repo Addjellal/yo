@@ -65,6 +65,13 @@ function pareil = memeValeur(a, b, nom)
             return;
         end
     end
+    if isnumeric(a) && numel(a) == 3 && isnumeric(b) && numel(b) == 3 && ...
+            endsWith(lower(nom), 'color')
+        % MatLibre range une couleur sur 8 bits par composante : à un
+        % demi-niveau près, [0.85 0.55 0] retrouve la courbe posée ainsi.
+        pareil = all(abs(a(:) - b(:)) <= 0.5 / 255 + 1e-12);
+        return;
+    end
     if (ischar(a) || isstring(a)) && (ischar(b) || isstring(b))
         pareil = strcmpi(char(a), char(b));
     elseif isnumeric(a) && isnumeric(b)

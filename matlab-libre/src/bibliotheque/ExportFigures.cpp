@@ -335,11 +335,14 @@ FONCTION(fnExportgraphics) {
     if (!commeLaFigure) {
         // Rogné au plus près de ce qui diffère du fond, avec une fine
         // marge (« tight ») ou celle demandée, en pixels de l'image.
-        unsigned char rvb[3] = {255, 255, 255};
-        if (fond.size() == 7 && fond[0] == '#')
-            for (int c = 0; c < 3; ++c)
-                rvb[c] = (unsigned char)std::stoi(fond.substr(1 + 2 * (std::size_t)c, 2), nullptr,
-                                                  16);
+        // Le fond tel que la toile le peint — quelle que soit l'écriture de
+        // la couleur ('#00F', '#0000FF', 'y') : la figure sans ses axes,
+        // tramée sur un pixel.
+        Figure vide = copie;
+        vide.axes.clear();
+        const ImageRVB pixel =
+            tramerFigure(vide, 1.0 / std::max(1, std::max(vide.largeur, vide.hauteur)));
+        const unsigned char rvb[3] = {pixel.pixels[0], pixel.pixels[1], pixel.pixels[2]};
         int x0 = im.largeur, y0 = im.hauteur, x1 = -1, y1 = -1;
         for (int y = 0; y < im.hauteur; ++y)
             for (int x = 0; x < im.largeur; ++x) {
