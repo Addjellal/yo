@@ -822,13 +822,12 @@ catch e
     erreurGinput = e.identifier;
 end
 assert(strcmp(erreurGinput, 'MATLAB:ginput:NoInteractiveFigure'));
-erreurUicontrol = '';
-try
-    uicontrol();
-catch e
-    erreurUicontrol = e.identifier;
-end
-assert(strcmp(erreurUicontrol, 'MATLAB:uicontrol:Unsupported'));
+% uicontrol cree un bouton poussoir dans la figure courante, comme MATLAB
+% (il levait MATLAB:uicontrol:Unsupported avant E21).
+boutonParDefaut = uicontrol();
+assert(strcmp(get(boutonParDefaut, 'Style'), 'pushbutton'));
+assert(isequal(get(boutonParDefaut, 'Position'), [20 20 60 20]));
+delete(boutonParDefaut);
 close('all');
 
 % ---------------------------------------------- annotations et capture

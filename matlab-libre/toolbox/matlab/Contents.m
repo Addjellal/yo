@@ -101,6 +101,14 @@
 %   MemoizedFunction - L'objet que rend memoize
 %   inputdlg      - Demande des valeurs à l'utilisateur
 %   allchild      - Enfants d'un objet graphique, cachés compris
+%   uicontrol     - Commande d'interface dans une figure
+%   uibuttongroup - Groupe de boutons exclusifs
+%   gcbo, gcbf    - Objet et figure du rappel en cours
+%   guidata       - Données d'une interface
+%   guihandles    - Objets d'une interface, par leur Tag
+%   closereq      - Fermeture par défaut d'une figure
+%   findobj       - Objets graphiques par leurs propriétés
+%   findall       - Objets graphiques, cachés compris
 %   numlock       - État du verrouillage numérique
 %
 % Cartes de couleurs

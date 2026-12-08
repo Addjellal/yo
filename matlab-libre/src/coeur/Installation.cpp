@@ -34,6 +34,8 @@ void Interpreteur::installerBibliotheque() {
     enregistrerExportFigures(*this);
     // Apres le graphique : « set » et « get » y remplacent les coquilles vides.
     enregistrerPoigneesGraphiques(*this);
+    // Apres les poignees : les controles enveloppent set, get, figure, clf.
+    enregistrerControles(*this);
     enregistrerTests(*this);
     enregistrerCartes(*this);
     enregistrerCreuses(*this);

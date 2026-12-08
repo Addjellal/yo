@@ -1,0 +1,204 @@
+% test_controles.m — uicontrol, uipanel et uibuttongroup dans une figure,
+% sans fenêtre : création, propriétés, rappels (le geste de l'utilisateur
+% est simulé par matlibre_declencher_controle), gcbo, gcbf, guidata,
+% guihandles, findobj sur tout l'arbre.
+% Pages lues : uicontrol, UIControl Properties, uibuttongroup, uipanel,
+% gcbo, gcbf, guidata, guihandles, findobj (mathworks.com, R2026b).
+disp('--- controles ---');
+close('all');
+
+%% ------------------------------------------------------ création, défauts
+f = figure('Visible', 'off');
+b = uicontrol(f, 'Style', 'pushbutton', 'String', 'OK', ...
+              'Callback', @(s, e) assignin('base', 'vu', 1));
+assert(strcmp(class(b), 'matlab.ui.control.UIControl'));
+assert(strcmp(get(b, 'Type'), 'uicontrol'));
+assert(strcmp(b.Style, 'pushbutton'));
+assert(isequal(b.Position, [20 20 60 20]));     % défaut de la doc
+assert(strcmp(b.Units, 'pixels'));
+assert(b.Value == 0 && b.Min == 0 && b.Max == 1);
+assert(strcmp(b.Enable, 'on') && strcmp(b.Visible, 'on'));
+assert(isempty(b.Tag) && isempty(b.UserData));
+assert(isequal(b.Parent, f));
+% L'axe que « figure » pose d'office disparaît sous les contrôles ; un
+% tracé le recrée.
+assert(isempty(get(f, 'CurrentAxes')));
+% uicontrol sans argument : un bouton poussoir dans la figure courante.
+d = uicontrol();
+assert(strcmp(d.Style, 'pushbutton') && isequal(d.Parent, f));
+delete(d);
+assert(~ishghandle(d));
+
+%% ------------------------------------------- écriture, poignées partagées
+b2 = b;
+b2.String = 'Calculer';
+assert(strcmp(b.String, 'Calculer'));          % deux copies, un objet
+assert(b == b2);
+assert(isequal(b, b2));
+set(b, 'Enable', 'off', 'Tag', 'calcul');
+assert(strcmp(get(b, 'Enable'), 'off'));
+assert(strcmp(get(b, 'Tag'), 'calcul'));
+set(b, 'Enable', 'inactive');
+assert(strcmp(b.Enable, 'inactive'));
+b.Enable = 'on';
+b.UserData = struct('n', 2);
+assert(b.UserData.n == 2);
+b.Position(3) = 100;
+assert(isequal(b.Position, [20 20 100 20]));
+b.BackgroundColor = 'r';
+assert(isequal(b.BackgroundColor, [1 0 0]));
+erreur = '';
+try
+    b.Couleur = 3;
+catch e
+    erreur = e.identifier;
+end
+assert(strcmp(erreur, 'MATLAB:hg:InvalidProperty'));
+erreur = '';
+try
+    uicontrol(f, 'Style', 'bouton');
+catch e
+    erreur = e.identifier;
+end
+assert(strcmp(erreur, 'MATLAB:hg:InvalidProperty'));
+
+% Units : la position garde sa place à l'écran.
+u = uicontrol(f, 'Position', [56 42 112 21]);
+set(f, 'Position', [0 0 560 420]);
+u.Units = 'normalized';
+assert(max(abs(u.Position - [0.1 0.1 0.2 0.05])) < 1e-12);
+u.Units = 'pixels';
+assert(max(abs(u.Position - [56 42 112 21])) < 1e-9);
+delete(u);
+
+%% ------------------------------------------------------------------ styles
+s = uicontrol(f, 'Style', 'slider', 'Min', 0, 'Max', 10, 'Value', 3);
+assert(s.Value == 3);
+assert(isequal(s.SliderStep, [0.01 0.1]));
+s.SliderStep = [0.05 0.2];
+assert(isequal(get(s, 'SliderStep'), [0.05 0.2]));
+l = uicontrol(f, 'Style', 'listbox', 'String', 'un|deux|trois', 'Value', 2);
+assert(strcmp(l.String, 'un|deux|trois'));     % rendu sous la forme donnée
+l.String = {'a', 'b'};
+assert(iscell(l.String) && numel(l.String) == 2);
+m = uicontrol(f, 'Style', 'popupmenu', 'String', {'x'; 'y'});
+assert(m.Value == 1 || m.Value == 0);
+t = uicontrol(f, 'Style', 'text', 'String', 'Etiquette', 'HorizontalAlignment', 'left');
+assert(strcmp(t.HorizontalAlignment, 'left'));
+ext = t.Extent;
+assert(ext(1) == 0 && ext(2) == 0 && ext(3) > 0 && ext(4) > 0);
+
+%% ------------------------------------------------------------------ rappels
+clear vu;
+matlibre_declencher_controle(b);
+assert(vu == 1);
+% Une cellule : f(source, evenement, arguments).
+b.Callback = {@rappelCompteur, 5};
+matlibre_declencher_controle(b);
+assert(compteurRappel == 5);
+% Un texte : évalué dans l'espace de base.
+compte = 0;
+c = uicontrol(f, 'Style', 'checkbox', 'Callback', 'compte = compte + 1;');
+matlibre_declencher_controle(c);
+assert(c.Value == 1 && compte == 1);           % le clic coche la case
+matlibre_declencher_controle(c);
+assert(c.Value == 0 && compte == 2);
+% gcbo et gcbf dans le rappel, vides hors de lui.
+c.Callback = @(src, evt) assignin('base', 'vus', {gcbo, gcbf, evt.EventName});
+matlibre_declencher_controle(c);
+assert(isequal(vus{1}, c) && isequal(vus{2}, f));
+assert(strcmp(vus{3}, 'Action'));
+assert(isempty(gcbo) && isempty(gcbf));
+% Un geste sur un contrôle inopérant se perd.
+compte = 0;
+c.Callback = 'compte = 1;';
+c.Enable = 'off';
+matlibre_declencher_controle(c);
+assert(compte == 0);
+c.Enable = 'on';
+% Le texte d'un champ de saisie.
+e = uicontrol(f, 'Style', 'edit', 'Callback', 'saisi = get(gcbo, ''String'');');
+matlibre_declencher_controle(e, 'bonjour');
+assert(strcmp(saisi, 'bonjour') && strcmp(e.String, 'bonjour'));
+% Une erreur dans un rappel est rapportée comme MATLAB, sans arrêter.
+r = uicontrol(f, 'Callback', 'error(''boom'')');
+texte = evalc('matlibre_declencher_controle(r)');
+assert(contains(texte, 'boom'));
+assert(contains(texte, 'Error while evaluating UIControl Callback'));
+
+%% ---------------------------------------------------- panneaux et groupes
+p = uipanel(f, 'Title', 'Options', 'Position', [0 0 0.5 0.5]);
+assert(strcmp(class(p), 'matlab.ui.container.Panel'));
+assert(strcmp(p.Units, 'normalized') && strcmp(p.Title, 'Options'));
+cp = uicontrol(p, 'Style', 'checkbox');
+assert(isequal(cp.Parent, p));
+assert(isequal(p.Children, cp));
+delete(p);
+assert(~ishghandle(cp));
+erreur = '';
+try
+    get(cp, 'Value');
+catch err
+    erreur = err.identifier;
+end
+assert(strcmp(erreur, 'MATLAB:class:InvalidHandle'));
+
+g = uibuttongroup(f, 'SelectionChangedFcn', @(s, ev) assignin('base', 'ev', ev));
+assert(strcmp(class(g), 'matlab.ui.container.ButtonGroup'));
+r1 = uicontrol(g, 'Style', 'radiobutton', 'String', 'un');
+r2 = uicontrol(g, 'Style', 'radiobutton', 'String', 'deux');
+assert(isequal(g.SelectedObject, r1));          % le premier est choisi
+assert(r1.Value == 1 && r2.Value == 0);
+matlibre_declencher_controle(r2);
+assert(r1.Value == 0 && r2.Value == 1);
+assert(isequal(ev.OldValue, r1) && isequal(ev.NewValue, r2));
+assert(strcmp(ev.EventName, 'SelectionChanged') && isequal(ev.Source, g));
+% Le programme qui choisit ne lance pas SelectionChangedFcn.
+clear ev;
+g.SelectedObject = r1;
+assert(r1.Value == 1 && r2.Value == 0);
+assert(~exist('ev', 'var'));
+r2.Value = 1;
+assert(isequal(g.SelectedObject, r2) && r1.Value == 0);
+% Une radio hors d'un groupe se coche et se décoche seule.
+libre = uicontrol(f, 'Style', 'radiobutton');
+matlibre_declencher_controle(libre);
+matlibre_declencher_controle(libre);
+assert(libre.Value == 0);
+
+%% ---------------------------------------------------------------- guidata
+guidata(b, struct('compte', 3));
+donnees = guidata(f);
+assert(donnees.compte == 3);
+assert(isempty(guidata(figure('Visible', 'off'))));
+close(gcf);
+figure(f);
+plot(1:3);
+
+%% ------------------------------------------------ figure : ce que l'interface y ajoute
+f.UserData = 42;
+assert(get(f, 'UserData') == 42);
+assert(strcmp(get(f, 'CloseRequestFcn'), 'closereq'));
+assert(strcmp(get(f, 'SelectionType'), 'normal'));
+h = figure('Visible', 'off', 'CloseRequestFcn', 'refus = 1;', 'UserData', 'u');
+assert(strcmp(h.UserData, 'u'));
+refus = 0;
+statut = close(h);                       % CloseRequestFcn, et la figure reste
+assert(refus == 1 && statut == 0 && ishghandle(h));
+close(h, 'force');
+assert(~ishghandle(h));
+% clf efface aussi les contrôles.
+figure(f);
+clf;
+assert(numel(get(f, 'Children')) == 1);
+close(f);
+assert(~ishghandle(b));
+
+disp('controles : toutes les verifications passent');
+
+function rappelCompteur(source, evenement, valeur)
+%RAPPELCOMPTEUR Un rappel en cellule : la source, l'événement, puis l'argument.
+    assert(strcmp(get(source, 'Type'), 'uicontrol'));
+    assert(strcmp(evenement.EventName, 'Action'));
+    assignin('base', 'compteurRappel', valeur);
+end

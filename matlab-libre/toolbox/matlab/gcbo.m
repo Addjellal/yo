@@ -1,16 +1,13 @@
 function [h, f] = gcbo()
-%GCBO Poignée de l'objet dont le rappel s'exécute.
-%   H = GCBO() rend la poignée de l'objet dont le rappel est en cours ;
-%   [H,F] = GCBO() rend aussi sa figure.
-%
-%   MatLibre n'exécute pas les rappels d'objets graphiques : hors d'un
-%   rappel, MATLAB rend lui aussi un tableau vide, et c'est donc la
-%   réponse exacte.
+%GCBO Objet dont le rappel s'exécute.
+%   H = GCBO rend l'objet graphique dont le rappel est en cours : le
+%   bouton qu'on vient de cliquer, par exemple. [H,F] = GCBO rend aussi
+%   la figure qui le contient. Hors d'un rappel, les deux sont vides,
+%   comme dans MATLAB.
 %
 %   Exemple :
-%      isempty(gcbo())                 % 1 : aucun rappel en cours
+%      isempty(gcbo())                 % true
 %
-%   Voir aussi GCO, GCA, GCF.
-    h = [];
-    f = [];
+%   Voir aussi GCBF, GCO, GCF, UICONTROL.
+    [h, f] = matlibre_rappel_courant();
 end

@@ -362,6 +362,26 @@ public:
     long long prochainComposant = 1;
     long long figureInterfaceCourante = 0;
 
+    // --- interfaces dans les figures (Controles.cpp) ---
+    // L'objet dont le rappel s'exécute et sa figure : ce que rendent
+    // « gcbo » et « gcbf ». Vides hors d'un rappel.
+    Valeur objetRappel, figureRappel;
+    // Les « uiwait » en cours, le plus récent au bout : « uiresume(f) »
+    // lève ceux qui attendent la figure F.
+    struct AttenteInterface {
+        int figure = 0;
+        bool levee = false;
+    };
+    std::vector<AttenteInterface> attentesInterface;
+    // Posés par le bureau, nuls dans la console. Le premier traite les
+    // gestes en attente (« drawnow », « pause(0) ») ; le second attend en
+    // les traitant, jusqu'à ce que FINI tienne ou que DELAI secondes
+    // passent (« uiwait », « waitfor », « pause(n) ») — un délai négatif
+    // n'a pas de fin.
+    std::function<void(Interpreteur&)> crochetTraiterEvenements;
+    std::function<void(Interpreteur&, const std::function<bool()>& fini, double delai)>
+        crochetAttenteInterface;
+
     // --- indexation (Indexation.cpp) ---
     Valeur indexer(const Valeur& base, std::vector<Valeur>& idx, char genre);
     bool valeurIntermediaire(const Valeur& base, const std::vector<ElementAcces>& chaine,
