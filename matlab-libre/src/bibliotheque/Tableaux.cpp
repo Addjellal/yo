@@ -274,21 +274,6 @@ FONCTION(fnCumprod) {
     return {cumulatif(args[0], dimensionArgument(args, 1, args[0]), true, omettre)};
 }
 
-// L'élément d'un opérande qui répond au K-ième élément d'un résultat
-// diffusé (le même calcul que dans Operations.cpp).
-static std::size_t indiceDiffuse(std::size_t k, const Dims& rd, const Dims& d) {
-    std::size_t reste = k, idx = 0, pas = 1;
-    for (std::size_t i = 0; i < rd.size(); ++i) {
-        const int taille = rd[i] > 0 ? rd[i] : 1;
-        const std::size_t coord = reste % (std::size_t)taille;
-        reste /= (std::size_t)taille;
-        const int di = i < d.size() ? d[i] : 1;
-        idx += (di == 1 ? 0 : coord) * pas;
-        pas *= (std::size_t)std::max(1, di);
-    }
-    return idx;
-}
-
 // max / min : trois formes documentées.
 std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int nargout,
                              bool maximum) {
@@ -308,7 +293,8 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
             const Dims rd = dimsDiffusees(a.dims, b.dims);
             std::vector<Int128> valeurs(produitDims(rd));
             for (std::size_t k = 0; k < valeurs.size(); ++k) {
-                const std::size_t ia = indiceDiffuse(k, rd, a.dims), ib = indiceDiffuse(k, rd, b.dims);
+                const std::size_t ia = indexDiffuse(k, rd, a.dims);
+                const std::size_t ib = indexDiffuse(k, rd, b.dims);
                 const bool nanA = !classeEntiere(a.classe) && std::isnan(a.re[ia]);
                 const bool nanB = !classeEntiere(b.classe) && std::isnan(b.re[ib]);
                 const Int128 x = classeEntiere(a.classe) ? saturer128(entierExact(a, ia), cr)

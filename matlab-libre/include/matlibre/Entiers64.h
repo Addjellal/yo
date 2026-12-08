@@ -54,6 +54,25 @@ void reporterEntiers64(Valeur& resultat, const Valeur& numeros,
 // opérations de déplacement ont à rejouer leur ombre.
 bool sourceEntiers64(const std::vector<const Valeur*>& sources);
 
+// Un élément d'un opérande, tel qu'il entre dans un calcul entier exact :
+// sa valeur entière (l'exacte pour un entier, celle d'un double entier),
+// ou, pour un double fractionnaire, NaN ou infini, le double lui-même.
+struct OperandeEntier {
+    bool entier = true;
+    Int128 n = 0;      // la valeur, si elle est entière
+    double d = 0;      // sinon, le double
+};
+OperandeEntier operandeEntier(const Valeur& v, std::size_t k);
+// -1, 0, 1 selon que x est plus petit, égal ou plus grand que y ; 2 si
+// l'un est NaN. Exact entre un entier et un double fractionnaire.
+int comparerEntier(const OperandeEntier& x, const OperandeEntier& y);
+// Le quotient a / b (b non nul) arrondi comme MATLAB : au plus près, la
+// moitié loin de zéro.
+Int128 quotientArrondi(Int128 a, Int128 b);
+// Le produit, ou ±2^100 quand il déborde 128 bits (deux uint64 proches de
+// 2^64) : la saturation qui suit le ramène dans la classe.
+Int128 produitSature(Int128 a, Int128 b);
+
 // Le texte décimal d'un entier de 128 bits.
 std::string texteEntier(Int128 x);
 
