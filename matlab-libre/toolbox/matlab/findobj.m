@@ -1,63 +1,34 @@
 function h = findobj(varargin)
 %FINDOBJ Cherche des objets graphiques par leurs propriétés.
-%   H = FINDOBJ rend toutes les courbes de l'axe courant.
-%
-%   H = FINDOBJ('Type','line') ne rend que les courbes ; 'text' ne rend
-%   que les textes.
+%   H = FINDOBJ rend la racine graphique et tous ses descendants : les
+%   figures (la courante en tête), puis leurs axes, courbes, contrôles,
+%   panneaux, du plus récent au plus ancien.
 %
 %   H = FINDOBJ('Nom',VALEUR) ne garde que les objets dont la propriété
-%   nommée vaut VALEUR — par exemple FINDOBJ('Color','#FF0000') ou
-%   FINDOBJ('LineWidth',2).
+%   nommée vaut VALEUR — FINDOBJ('Type','line'), FINDOBJ('Tag','ok').
+%   Un texte se compare sans égard à la casse ; une couleur s'écrit en
+%   texte ou en triplet.
+%   H = FINDOBJ('-property','Nom') garde les objets qui ont la propriété.
+%   H = FINDOBJ('-regexp','Nom',MOTIF) compare un texte à une expression
+%   régulière.
+%   '-not' nie le critère qui suit ; '-and' (défaut), '-or' et '-xor'
+%   les relient ; une cellule groupe des critères.
 %
-%   H = FINDOBJ(AX,...) cherche dans l'axe AX plutôt que dans l'axe
-%   courant.
+%   H = FINDOBJ(OBJETS,...) cherche dans OBJETS et leurs descendants ;
+%   FINDOBJ(OBJETS,'-depth',D,...) jusqu'à D niveaux sous eux ;
+%   FINDOBJ(OBJETS,'flat',...) dans OBJETS seulement.
 %
-%   MATLAB cherche dans tout l'arbre des objets graphiques, figures
-%   comprises ; MatLibre s'en tient au contenu d'un axe, qui est ce que
-%   son modèle porte.
+%   Un objet dont HandleVisibility vaut 'off' n'est pas rendu, ni ses
+%   descendants ; FINDALL les rend.
 %
 %   Exemples :
+%      f = figure('Visible', 'off');
 %      plot(1:10, 'r'); hold on; plot((1:10).^2, 'b'); hold off
-%      rouges = findobj('Color', '#FF0000');
-%      set(rouges, 'LineWidth', 3);
+%      numel(findobj(f, 'Type', 'line'))       % 2
+%      b = uicontrol(f, 'Style', 'pushbutton', 'Tag', 'ok');
+%      isequal(findobj(f, 'Tag', 'ok'), b)     % true
+%      close(f)
 %
-%      textes = findobj('Type', 'text');
-%
-%   Voir aussi GCA, GCF, GET, SET, GCO, ALLCHILD.
-    entrees = varargin;
-    cible = [];
-    if ~isempty(entrees) && ~(ischar(entrees{1}) || isstring(entrees{1}))
-        cible = entrees{1};
-        entrees = entrees(2:end);
-    end
-    if isempty(cible)
-        cible = gca();
-    end
-    enfants = get(cible, 'Children');
-    garde = true(numel(enfants), 1);
-    k = 1;
-    while k + 1 <= numel(entrees)
-        nom = char(entrees{k});
-        attendue = entrees{k + 1};
-        for i = 1:numel(enfants)
-            if ~garde(i)
-                continue;
-            end
-            valeur = get(enfants(i), nom);
-            garde(i) = memeValeur(valeur, attendue);
-        end
-        k = k + 2;
-    end
-    h = enfants(garde);
-end
-
-function pareil = memeValeur(a, b)
-%MEMEVALEUR Compare une propriété lue à la valeur cherchée.
-    if (ischar(a) || isstring(a)) && (ischar(b) || isstring(b))
-        pareil = strcmpi(char(a), char(b));
-    elseif isnumeric(a) && isnumeric(b)
-        pareil = isequal(size(a), size(b)) && all(abs(a(:) - b(:)) < 1e-12);
-    else
-        pareil = isequal(a, b);
-    end
+%   Voir aussi FINDALL, GCA, GCF, GET, SET, ANCESTOR.
+    h = matlibre_chercher_objets(false, varargin{:});
 end

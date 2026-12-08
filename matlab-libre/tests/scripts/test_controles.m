@@ -22,7 +22,7 @@ assert(isempty(b.Tag) && isempty(b.UserData));
 assert(isequal(b.Parent, f));
 % L'axe que « figure » pose d'office disparaît sous les contrôles ; un
 % tracé le recrée.
-assert(isempty(get(f, 'CurrentAxes')));
+assert(isempty(findobj(f, 'Type', 'axes')));
 % uicontrol sans argument : un bouton poussoir dans la figure courante.
 d = uicontrol();
 assert(strcmp(d.Style, 'pushbutton') && isequal(d.Parent, f));
@@ -166,14 +166,31 @@ matlibre_declencher_controle(libre);
 matlibre_declencher_controle(libre);
 assert(libre.Value == 0);
 
-%% ---------------------------------------------------------------- guidata
+%% ----------------------------------------------- findobj, guidata, guihandles
+tous = findobj(f);
+assert(strcmp(class(tous), 'matlab.graphics.Graphics'));
+assert(isequal(tous(1), f));
+assert(numel(findobj(f, 'Style', 'pushbutton')) == 2);
+assert(isequal(findobj(f, 'Tag', 'calcul'), b));
+assert(isequal(findobj('Tag', 'calcul'), b));
+assert(numel(findobj(f, 'Type', 'uicontrol', '-and', 'Style', 'radiobutton')) == 3);
+assert(numel(findobj(f, '-not', 'Type', 'uicontrol')) == 2);   % la figure, le groupe
+assert(numel(findobj(f, '-regexp', 'String', '^de')) == 1);
+assert(numel(findobj(f, 'flat')) == 1);
+assert(numel(findobj(g, '-depth', 1)) == 3);
+assert(numel(findobj(g, '-property', 'SelectedObject')) == 1);
 guidata(b, struct('compte', 3));
 donnees = guidata(f);
 assert(donnees.compte == 3);
 assert(isempty(guidata(figure('Visible', 'off'))));
 close(gcf);
+poignees = guihandles(f);
+assert(isequal(poignees.calcul, b));
+% Un tracé dans la figure : l'axe revient, findobj le trouve.
 figure(f);
 plot(1:3);
+assert(numel(findobj(f, 'Type', 'axes')) == 1);
+assert(numel(findobj(f, 'Type', 'line')) == 1);
 
 %% ------------------------------------------------ figure : ce que l'interface y ajoute
 f.UserData = 42;
@@ -190,7 +207,7 @@ assert(~ishghandle(h));
 % clf efface aussi les contrôles.
 figure(f);
 clf;
-assert(numel(get(f, 'Children')) == 1);
+assert(isempty(findobj(f, 'Type', 'uicontrol')));
 close(f);
 assert(~ishghandle(b));
 

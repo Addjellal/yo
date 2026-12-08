@@ -9,6 +9,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
 
@@ -931,6 +932,9 @@ FONCTION(fnSubsasgn) {
 FONCTION(fnClass) {
     INUTILISE
     exigerArguments(args, 1, 1, "class");
+    // L'élément d'un tableau de poignées mêlées a sa propre classe.
+    if (args[0].nelem() == 1 && estPoigneeGraphique(args[0]))
+        return {Valeur::texte(classeElementGraphique(args[0], 0))};
     return {Valeur::texte(args[0].classeNom())};
 }
 
@@ -1259,6 +1263,13 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
         if (!memeDims(a.dims, b.dims)) return false;
         for (std::size_t k = 0; k < a.cellules.size(); ++k)
             if (!egales(a.cellules[k], b.cellules[k], nanEgaux)) return false;
+        return true;
+    }
+    // Deux poignées graphiques : ce qu'elles désignent, élément par élément.
+    if (estPoigneeGraphique(a) && estPoigneeGraphique(b)) {
+        if (!memeDims(a.dims, b.dims)) return false;
+        for (std::size_t k = 0; k < a.nelem(); ++k)
+            if (!memePoigneeGraphique(a, k, b, k)) return false;
         return true;
     }
     if (a.estStructure() || b.estStructure()) {
