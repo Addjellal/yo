@@ -730,6 +730,21 @@ for k = 1:numel(erreurs)
     end
     assert(leve, sprintf('operation sur les bits refusee, cas %d', k));
 end
+% typecast lit et ecrit les 64 bits exacts (verifie contre struct.pack et
+% ndarray.view de NumPy) ; les exemples de sa page MathWorks.
+assert(strcmp(sprintf('%u', typecast(pi, 'uint64')), '4614256656552045848'), 'typecast pi');
+assert(typecast(typecast(pi, 'uint64'), 'double') == pi, 'aller-retour');
+assert(typecast(int64(-2), 'uint64') == M - 1, 'complement a deux');
+assert(isequal(typecast(uint64(2)^63 + 1, 'uint8'), uint8([1 0 0 0 0 0 0 128])) && ...
+       typecast(uint8([1 0 0 0 0 0 0 128]), 'uint64') == uint64(2)^63 + 1, 'octets de 2^63 + 1');
+assert(isequal(typecast(M, 'uint8'), uint8(255 * ones(1, 8))), 'intmax uint64');
+assert(isequal(typecast(grand, 'uint32'), uint32([4294967295 2147483647])), 'int64 vers uint32');
+assert(strcmp(sprintf('%d', typecast(uint8(1:8), 'int64')), '578437695752307201'), ...
+       'uint8 vers int64');
+assert(isequal(size(typecast(uint64([1; 2]), 'uint32')), [4 1]), 'une colonne reste colonne');
+assert(typecast(int16(-1), 'uint16') == 65535 && ...
+       isequal(typecast(uint32([1 255 256]), 'uint8'), uint8([1 0 0 0 255 0 0 0 0 1 0 0])), ...
+       'exemples MathWorks');
 
 disp('numerique : toutes les verifications passent');
 

@@ -39,8 +39,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `cumsum`, `cumprod`,
   `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`,
   `intersect`, `setdiff`, `mod`, `rem`, `idivide`, `bitand`, `bitor`,
-  `bitxor`, `bitshift`, `bitcmp`, `bitget` et `bitset` ; `typecast` et
-  les deux-points calculent encore en double,
+  `bitxor`, `bitshift`, `bitcmp`, `bitget`, `bitset` et `typecast` ; les
+  deux-points calculent encore en double,
   si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
   produit ou un quotient par un double fractionnaire est exact pour le
   produit, approché pour le quotient.
