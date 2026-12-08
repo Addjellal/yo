@@ -153,6 +153,24 @@ qu'ils ne font pas encore comme MATLAB.
   la caméra) ; `zoom xon` ne restreint pas la loupe à une direction.
 - **Format `.fig`** : `savefig` écrit du SVG, `openfig` refuse le format
   de MathWorks.
+- **Export des figures** : `print`, `saveas` et `exportgraphics` écrivent
+  du PNG — tramé par MatLibre lui-même, sans Qt, à la console comme au
+  bureau — ou du SVG. JPEG, TIFF, PDF, EPS et EMF lèvent une erreur, comme
+  `print` sans nom de fichier (MATLAB imprime) et `-clipboard`. La taille
+  suit la documentation : la figure à sa taille d'écran, un pixel valant
+  1/96 de pouce, tramée à 150 points par pouce par `saveas` et
+  `exportgraphics`, à `-rN` par `print` (`-r0` : la résolution de l'écran).
+  **Doute** : la page de `print` ne dit pas sa résolution par défaut ;
+  MatLibre prend 150, celle de `saveas`. Les textes de l'image prennent
+  une police de traits (Hershey, domaine public) posée dans la chasse
+  d'Helvetica du SVG : la mise en page est la même, le dessin des lettres
+  non. Les caractères qu'elle n'a pas (hors latin-1, grec et symboles de
+  TeX courants) s'écrivent comme un rectangle vide. `exportgraphics`
+  rogne au plus près de ce qui diffère du fond, avec une marge de 3 pixels
+  d'écran pour `'Padding','tight'` (MathWorks ne chiffre pas la sienne) ;
+  en SVG, il écrit la page entière, sans rogner. `Width`, `Height`,
+  `Units`, `PreserveAspectRatio`, `Colorspace` autre que `'rgb'` et
+  `Append` lèvent une erreur.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula
   appartiennent à MathWorks ; comme GNU Octave, MatLibre prend viridis
   (domaine public). `parula` n'existe pas : `colormap(parula)` lève

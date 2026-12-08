@@ -1500,32 +1500,6 @@ ERRORBAR Courbe avec barres d'erreur.
   Voir aussi PLOT, BAR, STAIRS, STD.
 ```
 
-## `exportgraphics`
-
-```
-EXPORTGRAPHICS Enregistre un graphique dans un fichier.
-  EXPORTGRAPHICS(OBJET,FICHIER) écrit le contenu de l'axe ou de la
-  figure donnée dans FICHIER, dont l'extension choisit le format.
-  EXPORTGRAPHICS(FICHIER) exporte la figure courante.
-  EXPORTGRAPHICS(...,'Resolution',R) et les autres propriétés sont
-  acceptées.
-
-  Elle a remplacé PRINT et SAVEAS depuis R2020a. La différence tient à
-  ce qui est exporté : SAVEAS enregistre la figure entière, avec ses
-  marges ; EXPORTGRAPHICS n'exporte que le contenu, rogné au plus près.
-  C'est ce qu'on veut pour insérer une figure dans un document.
-
-  Exemple :
-     figure();
-     plot(1:10);
-     fichier = [tempname() '.svg'];
-     exportgraphics(gca, fichier);
-     isfile(fichier)                 % 1
-     close all;
-
-  Voir aussi SAVEAS, PRINT, FIGURE, GCA.
-```
-
 ## `ezcontour`
 
 ```
@@ -8437,11 +8411,10 @@ SAVEFIG Enregistre une figure dans un fichier.
 
   MATLAB écrit un fichier .fig, qui est un fichier MAT portant son
   modèle d'objets graphiques. MatLibre n'a pas ce modèle : il
-  enregistre le dessin en SVG, seul format qu'il sache écrire. Un nom
-  en .fig ou sans extension devient donc un .svg ; un nom portant une
-  autre extension est refusé par SAVEAS. Le dessin est conservé ; ce
-  qui ne l'est pas est la possibilité de rouvrir la figure pour la
-  modifier.
+  enregistre le dessin en SVG. Un nom en .fig ou sans extension devient
+  donc un .svg ; un nom en .png est tramé comme par SAVEAS, une autre
+  extension refusée. Le dessin est conservé ; ce qui ne l'est pas est
+  la possibilité de rouvrir la figure pour la modifier.
 
   Exemples :
      plot(1:10);

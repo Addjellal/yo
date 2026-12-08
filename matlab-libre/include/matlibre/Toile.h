@@ -14,6 +14,7 @@
 // connaissent que la Toile.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -114,6 +115,13 @@ public:
     // Un axe vient d'être posé : le SVG l'ignore, la fenêtre le retient.
     virtual void cadreAxe(const CadreAxe& cadre) { (void)cadre; }
 };
+
+// Une toile tramée de LARGEUR × HAUTEUR pixels de figure, ECHELLE pixels
+// d'image par pixel de figure (ToileImage.cpp) : DESSIN y peint, l'image
+// est rendue. C'est ce que fait tramerFigure ; les tests du tramage
+// passent par là.
+ImageRVB tramer(int largeur, int hauteur, double echelle,
+                const std::function<void(Toile&)>& dessin);
 
 // Dessine la figure sur la toile, à la taille donnée en pixels.
 void dessinerFigure(const Figure& figure, Toile& toile, int largeur, int hauteur);

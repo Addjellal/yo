@@ -166,9 +166,9 @@ axes1 = gca;
 fprintf('\nTrace : %d courbes, axes de %.1f a %.1f\n', ...
         numel(findobj(axes1, 'Type', 'line')), axes1.XLim(1), axes1.XLim(2));
 assert(numel(findobj(axes1, 'Type', 'line')) == 2);
-% MatLibre dessine en SVG de bout en bout : le trace est vectoriel, sans
-% matriceur. Un autre format est refuse plutot qu'ecrit ailleurs en
-% silence.
+% La figure s'enregistre en SVG, vectoriel, ou en PNG, tramé par MatLibre
+% lui-même. Un format qu'il n'ecrit pas est refuse plutot qu'ecrit ailleurs
+% en silence.
 image = [tempname '.svg'];
 saveas(gcf, image);
 assert(isfile(image), 'la figure doit s''enregistrer');
@@ -178,9 +178,13 @@ assert(info.bytes > 0);
 contenu = fileread(image);
 assert(contains(contenu, '<svg'), 'le fichier est bien du SVG');
 delete(image);
+image = [tempname '.png'];
+saveas(gcf, image);
+assert(isequal(size(imread(image)), [938 1250 3]), 'PNG a 150 points par pouce');
+delete(image);
 refuseFormat = false;
 try
-    saveas(gcf, [tempname '.png']);
+    saveas(gcf, [tempname '.jpg']);
 catch
     refuseFormat = true;
 end

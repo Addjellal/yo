@@ -22,6 +22,7 @@
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Lexeur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Toile.h"
 
 using namespace matlibre;
 
@@ -442,6 +443,80 @@ void testEditionLigne() {
 
 }  // namespace
 
+// Le tramage des figures (ToileImage.cpp) : la couverture d'un pixel est
+// l'aire exacte de la forme qui le recouvre. La somme des noirceurs d'une
+// forme noire sur fond blanc vaut donc son aire, quelle que soit sa
+// position au sous-pixel près.
+double noirceur(const ImageRVB& im) {
+    double n = 0;
+    for (std::size_t k = 0; k < im.pixels.size(); k += 3) n += 1.0 - im.pixels[k] / 255.0;
+    return n;
+}
+
+void testTramage() {
+    auto image = [](const std::function<void(Toile&)>& dessin, double echelle = 1) {
+        return tramer(20, 12, echelle, dessin);
+    };
+    // Un rectangle aux bords fractionnaires, par le polygone.
+    ImageRVB im = image([](Toile& t) {
+        t.polygone({1.25, 5.75, 5.75, 1.25}, {1.25, 1.25, 3.5, 3.5}, "#000000", 1.0, nullptr);
+    });
+    verifier(im.largeur == 20 && im.hauteur == 12, "tramage : taille de l'image");
+    verifierProche(noirceur(im), 4.5 * 2.25, "tramage : aire d'un rectangle", 0.08);
+    // Un triangle quelconque : l'aire de la formule du lacet.
+    im = image([](Toile& t) {
+        t.polygone({2.3, 17.1, 9.6}, {1.7, 4.2, 10.9}, "#000000", 1.0, nullptr);
+    });
+    const double aireTriangle =
+        std::fabs((17.1 - 2.3) * (10.9 - 1.7) - (9.6 - 2.3) * (4.2 - 1.7)) / 2;
+    verifierProche(noirceur(im), aireTriangle, "tramage : aire d'un triangle", 0.15);
+    // A l'échelle 2, l'aire compte quatre fois plus de pixels.
+    im = image([](Toile& t) {
+        t.polygone({2.3, 17.1, 9.6}, {1.7, 4.2, 10.9}, "#000000", 1.0, nullptr);
+    }, 2);
+    verifierProche(noirceur(im), 4 * aireTriangle, "tramage : aire a l'echelle 2", 0.4);
+    // Un trait de 2 pixels à bouts plats : 8 de long, 2 de large, même
+    // posé de biais.
+    im = image([](Toile& t) { t.ligne(1, 5.3, 9, 5.3, Trait{"#000000", 2, "-", ""}); });
+    verifierProche(noirceur(im), 16, "tramage : trait horizontal", 0.1);
+    im = image([](Toile& t) { t.ligne(3, 2, 9, 10, Trait{"#000000", 2, "-", ""}); });
+    verifierProche(noirceur(im), 20, "tramage : trait de biais", 0.2);
+    // Une ligne brisée : ses deux morceaux de 8 × 2 se recouvrent sur un
+    // carré de 1 × 1 sans le noircir deux fois, et l'onglet comble le coin
+    // extérieur (un autre carré de 1 × 1) : 16 + 16 − 1 + 1.
+    im = image([](Toile& t) {
+        t.polyligne({2, 10, 10}, {2, 2, 10}, Trait{"#000000", 2, "-", ""});
+    });
+    verifierProche(noirceur(im), 32, "tramage : coude en onglet", 0.1);
+    // La découpe : seule la moitié gauche du carré reste.
+    im = image([](Toile& t) {
+        t.decouper(0, 0, 5, 12);
+        t.polygone({2, 8, 8, 2}, {2, 2, 8, 8}, "#000000", 1.0, nullptr);
+        t.finDecoupe();
+    });
+    verifierProche(noirceur(im), 3 * 6, "tramage : decoupe", 0.05);
+    // Une forme qui déborde à gauche de la découpe couvre toujours ce qui
+    // est à sa droite.
+    im = image([](Toile& t) {
+        t.decouper(4, 0, 12, 12);
+        t.polygone({-30, 10.5, 10.5, -30}, {2, 2, 6, 6}, "#000000", 1.0, nullptr);
+        t.finDecoupe();
+    });
+    verifierProche(noirceur(im), 6.5 * 4, "tramage : forme qui deborde a gauche", 0.05);
+    // Un cercle : l'aire du polygone qui l'approche.
+    im = image([](Toile& t) { t.cercle(10, 6, 4, "#000000", nullptr); });
+    verifierProche(noirceur(im), 3.14159265 * 16, "tramage : disque", 0.6);
+    // L'opacité : un rectangle sans bord, posé sur la grille, à moitié.
+    im = image([](Toile& t) { t.rectangle(2, 2, 4, 4, "#000000", 0.5, nullptr); });
+    verifierProche(noirceur(im), 16 * 0.5, "tramage : opacite", 0.05);
+    // Un texte se dessine, un caractère sans glyphe aussi (un rectangle).
+    StyleTexte style;
+    im = image([&](Toile& t) { t.texte(2, 10, morceauxTexte("A"), style); });
+    verifier(noirceur(im) > 2, "tramage : un texte se dessine");
+    im = image([&](Toile& t) { t.texte(2, 10, morceauxTexte("\xe4\xb8\xad", false), style); });
+    verifier(noirceur(im) > 2, "tramage : un caractere sans glyphe se voit");
+}
+
 int main() {
     matlibre::ConsoleUtf8 console;
     struct Cas {
@@ -455,6 +530,7 @@ int main() {
         {"texte", testTexte},           {"affichage", testAffichage},
         {"signal", testSignal},         {"erreurs", testErreurs},
         {"suggestion", testSuggestion}, {"edition de ligne", testEditionLigne},
+        {"tramage", testTramage},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";

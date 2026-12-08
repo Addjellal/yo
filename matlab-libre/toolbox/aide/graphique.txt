@@ -1014,44 +1014,104 @@ DRAWNOW  Force le rafraîchissement des figures.
 
 ### saveas
 SAVEAS  Enregistre une figure dans un fichier.
-    SAVEAS(F,NOM) enregistre la figure F sous le nom donné ; le format se
+    SAVEAS(H,NOM) enregistre la figure H — ou celle qui porte l'objet
+    graphique H, un axe par exemple — sous le nom donné ; le format se
     déduit de l'extension.
-    SAVEAS(F,NOM,FORMAT) impose le format.
+    SAVEAS(H,NOM,FORMAT) impose le format ; un nom sans extension reçoit
+    celle du format.
 
-    MatLibre dessine en SVG de bout en bout : le tracé est vectoriel,
-    sans matriceur. Le seul format écrit est donc 'svg', et demander un
-    autre format lève une erreur plutôt que de déposer le fichier
-    ailleurs en silence. Un nom sans extension reçoit '.svg'.
+    Deux formats : 'png', une image tramée à 150 points par pouce, à la
+    taille de la figure à l'écran (un pixel de figure vaut 1/96 de pouce :
+    une figure de 800 × 600 donne une image de 1250 × 938), et 'svg',
+    vectoriel. Les autres formats de MATLAB ('jpeg', 'pdf', 'epsc'...)
+    lèvent une erreur. Sans extension ni format, MATLAB écrit un .fig ;
+    MatLibre écrit un .svg.
 
     Syntaxe
-       saveas(f,nom)
-       saveas(f,nom,format)
+       saveas(h,nom)
+       saveas(h,nom,format)
 
     Exemples
+       f = figure('Visible', 'off');
        plot(1:10);
-       saveas(gcf, 'courbe.svg');
-       saveas(gcf, 'courbe', 'svg');
+       nom = [tempname() '.png'];
+       saveas(f, nom);
+       size(imread(nom))           % [938 1250 3]
+       delete(nom);
+       close(f);
 
-    Voir aussi PRINT, FIGURE, GCF.
+    Voir aussi PRINT, EXPORTGRAPHICS, SAVEFIG, FIGURE, GCF.
 
 ### print
-PRINT  Enregistre une figure.
-    PRINT(NOM) enregistre la figure courante sous le nom donné.
-    PRINT(NOM,PILOTE) impose le pilote ; seul '-dsvg' est géré.
+PRINT  Enregistre une figure dans un fichier.
+    PRINT(NOM,'-dpng') écrit la figure courante en PNG ; PRINT(NOM,'-dsvg')
+    en SVG. Un nom sans extension reçoit celle du format ; sans '-d', le
+    format se déduit de l'extension (SVG s'il n'y en a pas).
+    PRINT(F,...) ou PRINT('-fN',...) enregistre la figure F, ou la figure N.
+    PRINT(...,'-rR') trame à R points par pouce ; '-r0' prend la résolution
+    de l'écran (96 : l'image a la taille de la figure en pixels). Sans
+    '-r', 150 points par pouce, comme SAVEAS.
+    CDATA = PRINT('-RGBImage') rend l'image tramée, un tableau uint8 de
+    M × N × 3, au lieu de l'écrire.
 
-    Comme SAVEAS, PRINT n'écrit que du SVG : demander '-dpng' ou '-dpdf'
-    lève une erreur. Un nom sans extension reçoit '.svg'.
+    L'image est tramée par MatLibre lui-même, sans bibliothèque ni police
+    du système : les textes y prennent une police de traits (Hershey).
+    PRINT sans nom de fichier, qui imprime sous MATLAB, lève une erreur ;
+    les formats autres que PNG et SVG aussi. Les options '-vector',
+    '-image', '-painters', '-opengl', '-fillpage' et '-bestfit' sont
+    acceptées sans effet.
 
     Syntaxe
-       print(nom)
-       print(nom,pilote)
+       print(nom,format)
+       print(f,nom,format)
+       print(nom,format,'-rR')
+       cdata = print('-RGBImage')
 
     Exemples
+       figure('Visible', 'off');
        plot(1:10);
-       print('figure.svg');
-       print('figure', '-dsvg');
+       nom = tempname();
+       print(nom, '-dpng', '-r0');
+       size(imread([nom '.png']))  % [600 800 3]
+       delete([nom '.png']);
+       cdata = print('-RGBImage', '-r48');
+       size(cdata)                 % [300 400 3]
+       close all;
 
-    Voir aussi SAVEAS, FIGURE.
+    Voir aussi SAVEAS, EXPORTGRAPHICS, FIGURE, IMWRITE.
+
+### exportgraphics
+EXPORTGRAPHICS  Enregistre un axe ou une figure, rogné au plus près.
+    EXPORTGRAPHICS(OBJ,NOM) écrit l'axe ou la figure OBJ dans NOM, dont
+    l'extension choisit le format : '.png' ou '.svg'.
+    EXPORTGRAPHICS(...,'Resolution',R) trame à R points par pouce (150
+    par défaut).
+    EXPORTGRAPHICS(...,'BackgroundColor',C) colore la marge autour des
+    axes ('current' : la couleur de la figure ; 'none' : blanc).
+    EXPORTGRAPHICS(...,'Padding',P) : 'tight' (le défaut, une fine marge),
+    'figure' (la figure entière) ou une marge de P pixels.
+
+    À la différence de SAVEAS, l'image n'est que le contenu, rogné au plus
+    près : c'est ce qu'on insère dans un document. Pour un axe, les autres
+    axes de la figure sont laissés de côté. Le SVG, lui, garde la page
+    entière. 'ContentType' ('auto', 'image') et 'Colorspace' ('rgb') sont
+    acceptés ; les autres formats et arguments lèvent une erreur.
+
+    Syntaxe
+       exportgraphics(obj,nom)
+       exportgraphics(obj,nom,'Resolution',r)
+
+    Exemples
+       figure('Visible', 'off');
+       plot(1:10);
+       nom = [tempname() '.png'];
+       exportgraphics(gca, nom, 'Resolution', 96);
+       taille = size(imread(nom));
+       taille(2) < 800             % true
+       delete(nom);
+       close all;
+
+    Voir aussi SAVEAS, PRINT, FIGURE, GCA.
 
 ### histogram
 HISTOGRAM  Histogramme des données.

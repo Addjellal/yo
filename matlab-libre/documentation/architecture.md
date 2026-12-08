@@ -23,7 +23,7 @@ des jetons, les jetons un arbre, l'arbre est parcouru.
        ├── FichierMat.cpp      le format MAT, lecture et écriture
        ├── Compression.cpp     DEFLATE, pour les MAT compressés
        ├── Suggestion.cpp      « Did you mean: » sur une faute de frappe
-       └── bibliotheque/       696 fonctions natives, par domaine
+       └── bibliotheque/       697 fonctions natives, par domaine
 ```
 
 ## Le type unique
@@ -180,6 +180,15 @@ bibliothèque : `print` et `saveas` écrivent le fichier, `matlibre_svg`
 rend le texte, ce qui permet de tester le tracé. La toile du bureau
 (`VueFigure.cpp`) peint avec QPainter. La fenêtre montre donc exactement
 ce que `print` écrirait ; une nouveauté du dessin s'écrit une fois.
+
+Une troisième, `ToileImage.cpp`, trame la figure en pixels pour le PNG
+(`print -dpng`, `saveas`, `exportgraphics`, dans `ExportFigures.cpp`),
+sans Qt : chaque forme est remplie d'un coup, ses côtés rangés dans un
+tableau d'aires signées dont la somme de chaque ligne donne la couverture
+exacte du pixel ; un trait est l'union de ses morceaux (segments,
+jointures en onglet comme en SVG). Les textes y prennent la police de
+traits d'Hershey (`PoliceHershey.cpp`, écrit par `outils/genererHershey.py`),
+posée dans la chasse d'Helvetica que la mise en page suppose.
 
 ## Ce que coûte un interpréteur à parcours d'arbre
 

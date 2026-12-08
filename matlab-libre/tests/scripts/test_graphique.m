@@ -1023,6 +1023,64 @@ assert(isfile(fichierExport));
 delete(fichierExport);
 close all;
 
+%% ------------------------------------------- EXPORT EN PNG (E16)
+% Tramé sans Qt : la console seule écrit l'image. Une figure garde sa
+% taille d'écran (un pixel vaut 1/96 de pouce) ; saveas et exportgraphics
+% tramant à 150 points par pouce, print aussi sans « -r » ; « -r0 » rend
+% la taille en pixels (pages print, saveas et exportgraphics de MathWorks).
+f = figure('Visible', 'off');
+plot(1:10, 'r', 'LineWidth', 6);
+base = tempname();
+print(f, base, '-dpng');                    % l'extension est ajoutée
+im = imread([base '.png']);
+assert(isequal(size(im), [938 1250 3]) && isa(im, 'uint8'));
+delete([base '.png']);
+print('-f1', [base '.png'], '-r0');
+im = imread([base '.png']);
+assert(isequal(size(im), [600 800 3]));
+% Le coin est blanc, et le trait rouge épais est bien tramé.
+assert(isequal(squeeze(im(5, 5, :))', uint8([255 255 255])));
+rouge = im(:, :, 1) == 255 & im(:, :, 2) == 0 & im(:, :, 3) == 0;
+assert(nnz(rouge) > 2000, 'le trait rouge est tramé');
+delete([base '.png']);
+print([base '.png'], '-r300');
+assert(isequal(size(imread([base '.png'])), [1875 2500 3]));
+delete([base '.png']);
+saveas(gca, base, 'png');                   % un axe désigne sa figure
+assert(isequal(size(imread([base '.png'])), [938 1250 3]));
+delete([base '.png']);
+cdata = print('-RGBImage', '-r48');
+assert(isa(cdata, 'uint8') && isequal(size(cdata), [300 400 3]));
+% exportgraphics rogne au plus près ; un axe seul, sans les autres.
+subplot(1, 2, 1); plot(1:3); subplot(1, 2, 2); bar(1:3);
+exportgraphics(gca, [base '.png'], 'Resolution', 96);
+t = size(imread([base '.png']));
+assert(t(2) < 400 && t(1) < 600, 'un axe exporté seul est rogné');
+delete([base '.png']);
+exportgraphics(f, [base '.png'], 'Resolution', 96, 'Padding', 'figure', ...
+               'BackgroundColor', [0 0 1]);
+im = imread([base '.png']);
+assert(isequal(size(im), [600 800 3]) && isequal(squeeze(im(2, 2, :))', uint8([0 0 255])));
+delete([base '.png']);
+% La couleur de la figure est peinte.
+figure('Visible', 'off', 'Color', [0 1 0]); plot(1:3);
+c = print('-RGBImage', '-r0');
+assert(isequal(squeeze(c(2, 2, :))', uint8([0 255 0])));
+% Les formats que MatLibre n'écrit pas sont refusés, non écrits sous un
+% autre nom.
+refus = {@() print([base '.jpg']), @() print(base, '-dpdf'), ...
+         @() saveas(gcf, [base '.eps']), @() exportgraphics(gca, [base '.tif'])};
+for k = 1:numel(refus)
+    try
+        refus{k}();
+        error('test:png', 'format accepte a tort');
+    catch e
+        assert(contains(e.identifier, 'UnsupportedFormat'), e.message);
+    end
+end
+assert(~isfile([base '.jpg']));
+close all;
+
 %% ------------------------------------------- PLOT3, FPLOT3, FIMPLICIT3
 % Une courbe de l'espace garde ses trois coordonnées. Le rendu est plan —
 % on projette pour dessiner — mais ce qu'on relit doit être ce qu'on a
