@@ -252,6 +252,13 @@ void VueFigure::paintEvent(QPaintEvent*) {
     peintre.setRenderHint(QPainter::Antialiasing, true);
     peintre.fillRect(rect(), Qt::white);
     cadres_.clear();
+    // Une figure qui ne porte que des contrôles : son fond, sans le
+    // « figure vide » qui paraîtrait sous les boutons.
+    if (aFigure_ && figure_.figure.axes.empty() && !figure_.figure.controles.empty()) {
+        if (!figure_.figure.couleur.empty())
+            peintre.fillRect(rect(), couleurQt(figure_.figure.couleur));
+        return;
+    }
     if (!aFigure_ || figure_.figure.axes.empty()) {
         peintre.setPen(QColor("#909090"));
         peintre.drawText(rect(), Qt::AlignCenter, QStringLiteral("figure vide"));

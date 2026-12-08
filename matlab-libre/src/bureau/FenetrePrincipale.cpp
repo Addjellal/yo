@@ -132,6 +132,18 @@ FenetrePrincipale::FenetrePrincipale() {
     connect(moteur_, &Moteur::nomsConnus, this,
             [this](const QStringList& noms) { nomsConnus_ = noms; });
     connect(moteur_, &Moteur::commandeFinie, this, &FenetrePrincipale::surCommandeFinie);
+    // Des rappels qui s'exécutent hors commande : occupé le temps qu'ils
+    // durent, Ctrl-C les interrompt.
+    connect(moteur_, &Moteur::rappelsEnCours, this, [this](bool enCours) {
+        rappelEnCours_ = enCours;
+        if (enCours && !occupe_) {
+            etat_->setText(QStringLiteral("rappel en cours"));
+            if (bArreter_) bArreter_->setEnabled(true);
+            if (aArreter_) aArreter_->setEnabled(true);
+        } else if (!enCours && !occupe_) {
+            poserOccupe(false);
+        }
+    });
     connect(moteur_, &Moteur::correctionProposee, this,
             [this](const QString& commande) { correctionEnAttente_ = commande; });
     connect(moteur_, &Moteur::effacementDemande, this,
@@ -172,7 +184,8 @@ FenetrePrincipale::~FenetrePrincipale() {
     // Un fil arrete dans le crochet de debogage n'entendrait pas
     // « quit() » : on le libere d'abord, sinon Qt abandonne le programme
     // sur « QThread: Destroyed while thread is still running ».
-    if (moteur_->arrete()) moteur_->libererPourFermeture();
+    // Un fil qui attend dans uiwait, ou qui calcule, doit aussi repartir.
+    if (moteur_->arrete() || moteur_->occupe()) moteur_->libererPourFermeture();
     filMoteur_->quit();
     filMoteur_->wait(3000);
 }
@@ -993,7 +1006,7 @@ void FenetrePrincipale::surSortie(const QString& texte) {
 // drapeau : le calcul s'arrête à son prochain point de contrôle — avant
 // une instruction, ou pendant l'affichage d'un grand tableau.
 void FenetrePrincipale::interrompre() {
-    if (!occupe_) return;
+    if (!occupe_ && !rappelEnCours_) return;
     moteur_->demanderArret();
     etat_->setText(QStringLiteral("interruption demandée…"));
 }
@@ -1119,7 +1132,18 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
             // Un geste de la souris entre dans la figure du moteur, sans
             // rien écrire dans la console : c'est ainsi que MATLAB le fait.
             connect(fenetre, &FenetreFigure::vueReglee, this, [this](const ReglageVue& r) {
-                versMoteur([this, r] { moteur_->reglerVue(r); });
+                versFileFigures([this, r] { moteur_->reglerVue(r); });
+            });
+            // Un geste sur un contrôle, et la croix d'une figure qui a son
+            // CloseRequestFcn : le fil de calcul les traite, même quand il
+            // attend dans uiwait.
+            connect(fenetre, &FenetreFigure::evenementControle, this,
+                    [this](const matlibre::EvenementControle& e) {
+                        moteur_->deposerGeste(
+                            [m = moteur_, e] { m->appliquerEvenementControle(e); });
+                    });
+            connect(fenetre, &FenetreFigure::fermetureDemandee, this, [this](int numero) {
+                moteur_->deposerGeste([m = moteur_, numero] { m->demanderFermeture(numero); });
             });
             fenetresFigures_.insert(f.numero, fenetre);
             // Les figures se décalent l'une de l'autre pour ne pas se
@@ -1161,7 +1185,19 @@ void FenetrePrincipale::surFermetureFigure(int numero) {
     fermeturesEnAttente_.insert(numero);
     if (FenetreFigure* fenetre = fenetresFigures_.take(numero)) fenetre->deleteLater();
     empreintesFigures_.remove(numero);
-    versMoteur([this, numero] { moteur_->fermerFigure(numero); });
+    versFileFigures([this, numero] { moteur_->fermerFigure(numero); });
+}
+
+// Ce que fait une fenêtre de figure passe par la file des gestes : un
+// moteur qui attend dans uiwait ne dépile plus sa file d'événements, mais
+// il traite les gestes. Arrêté au débogueur, il ne traite rien ; l'action
+// se fait alors en direct, comme versMoteur.
+void FenetrePrincipale::versFileFigures(std::function<void()> action) {
+    if (moteur_->arrete()) {
+        action();
+        return;
+    }
+    moteur_->deposerGeste(std::move(action));
 }
 
 // Ctrl-F. La fenetre vise ce qui a le regard : l'editeur courant si
