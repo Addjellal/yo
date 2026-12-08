@@ -1716,6 +1716,183 @@ FONCTION(fnClose) {
     return {};
 }
 
+// --- uiwait, uiresume, waitfor ---------------------------------------------
+
+void avertir(Interpreteur& it, const std::string& id, const std::string& message) {
+    it.dernierAvertissement = message;
+    it.dernierAvertissementId = id;
+    if (it.avertissementsActifs && !it.avertissementsEteints.count(id))
+        it.erreurSortie() << "Warning: " << message << "\n";
+}
+
+// Le numéro de la figure que désigne un argument d'uiwait ou d'uiresume :
+// son objet, son numéro, ou un objet qu'elle contient. 0 : aucune.
+int figureDesignee(Interpreteur& it, const Valeur& v) {
+    if (v.estNumerique() && v.estScalaire()) {
+        const int n = (int)v.re[0];
+        return it.figures.count(n) ? n : 0;
+    }
+    if (v.classe != Classe::Objet || v.nelem() != 1) return 0;
+    const Valeur p = elementPoignee(v, 0);
+    if (!p.aChamp("NumeroFigure")) return 0;
+    const int n = (int)p.champ("NumeroFigure").scal();
+    return it.figures.count(n) ? n : 0;
+}
+
+// Dort DELAI secondes par tranches, pour qu'un Ctrl-C l'interrompe, ou
+// jusqu'à ce que FINI tienne.
+void dormir(double delai, const std::function<bool()>& fini) {
+    const auto fin = std::chrono::steady_clock::now() + std::chrono::duration<double>(delai);
+    while (!fini()) {
+        verifierInterruption();
+        const auto reste = fin - std::chrono::steady_clock::now();
+        if (reste <= std::chrono::steady_clock::duration::zero()) break;
+        const std::chrono::steady_clock::duration tranche = std::chrono::milliseconds(50);
+        std::this_thread::sleep_for(reste < tranche ? reste : tranche);
+    }
+}
+
+// La file des uiwait : chacun s'y inscrit le temps de son attente, et
+// uiresume lève ceux de sa figure.
+struct GardeAttente {
+    Interpreteur& it;
+    std::size_t rang;
+    GardeAttente(Interpreteur& i, int figure) : it(i), rang(i.attentesInterface.size()) {
+        Interpreteur::AttenteInterface a;
+        a.figure = figure;
+        it.attentesInterface.push_back(a);
+    }
+    ~GardeAttente() { it.attentesInterface.resize(rang); }
+    bool levee() const { return it.attentesInterface[rang].levee; }
+};
+
+// matlibre_ui_attendre(F, DELAI) : uiwait. Au bureau, le fil de calcul
+// attend en traitant les gestes, jusqu'à uiresume, la suppression de la
+// figure ou le délai. Sans bureau, personne ne peut cliquer : une attente
+// sans délai rendrait la main jamais ; elle avertit et rend la main.
+FONCTION(fnUiAttendre) {
+    (void)nargout;
+    exigerArguments(args, 0, 2, "uiwait");
+    int figure = 0;
+    if (args.empty() || args[0].estVide()) figure = figureCourante(it)->numero;
+    else figure = figureDesignee(it, args[0]);
+    if (figure == 0) return {};
+    double delai = -1;
+    if (args.size() > 1 && !args[1].estVide()) {
+        delai = args[1].scal();
+        if (!(delai >= 0))
+            erreur("MATLAB:uiwait:InvalidTimeout",
+                   "The timeout must be a nonnegative number of seconds.");
+    }
+    GardeAttente garde(it, figure);
+    auto fini = [&it, &garde, figure] { return garde.levee() || !it.figures.count(figure); };
+    if (it.crochetAttenteInterface) {
+        it.crochetAttenteInterface(it, fini, delai);
+        return {};
+    }
+    if (delai >= 0) {
+        dormir(delai, fini);
+        return {};
+    }
+    const auto f = it.figures.find(figure);
+    if (f != it.figures.end() && f->second && f->second->valeursInterface &&
+        f->second->valeursInterface->autres.count("MatLibreBoiteStandard"))
+        return {};
+    avertir(it, "MatLibre:uiwait:NoDisplay",
+            "UIWAIT returns at once without the desktop: there is no window in which to "
+            "click.");
+    return {};
+}
+
+FONCTION(fnUiReprendre) {
+    (void)nargout;
+    exigerArguments(args, 0, 1, "uiresume");
+    int figure = 0;
+    if (args.empty() || args[0].estVide()) {
+        if (!it.figures.count(it.figureCourante)) return {};
+        figure = it.figureCourante;
+    } else {
+        figure = figureDesignee(it, args[0]);
+    }
+    for (auto& a : it.attentesInterface)
+        if (a.figure == figure) a.levee = true;
+    return {};
+}
+
+// Un objet graphique encore là ?
+bool objetExiste(Interpreteur& it, const Valeur& p) {
+    if (estPoigneeFigure(p)) return it.figures.count((int)p.champ("NumeroFigure").scal()) > 0;
+    if (estPoigneeControle(p)) {
+        auto f = it.figures.find((int)p.champ("NumeroFigure").scal());
+        return f != it.figures.end() && f->second &&
+               trouverControle(*f->second, (int)p.champ("NumeroControle").scal());
+    }
+    try {
+        it.lireProprieteObjet(p, "Type");
+        return true;
+    } catch (const ErreurMatlab&) {
+        return false;
+    }
+}
+
+// matlibre_attendre_objet(H[, PROP[, VALEUR]]) : waitfor.
+FONCTION(fnAttendreObjet) {
+    (void)nargout;
+    exigerArguments(args, 1, 3, "waitfor");
+    Valeur p = args[0];
+    if (p.estNumerique() && p.estScalaire()) {
+        if (!it.figures.count((int)p.re[0])) return {};
+        p = poigneeFigure((int)p.re[0]);
+    }
+    if (p.classe != Classe::Objet || p.nelem() != 1) return {};
+    p = elementPoignee(p, 0);
+    // Un objet qui n'existe pas : waitfor rend la main aussitôt.
+    if (!objetExiste(it, p)) return {};
+    std::function<bool()> fini;
+    if (args.size() == 1) {
+        fini = [&it, p] { return !objetExiste(it, p); };
+    } else {
+        const std::string nom = args[1].versTexte();
+        Valeur depart;
+        try {
+            depart = it.lireProprieteObjet(p, nom);
+        } catch (const ErreurMatlab&) {
+        }
+        if (args.size() == 3) {
+            const Valeur voulu = args[2];
+            auto atteint = [&it, p, nom, voulu] {
+                if (!objetExiste(it, p)) return true;
+                try {
+                    auto r = it.appeler("isequal", {it.lireProprieteObjet(p, nom), voulu}, 1);
+                    return !r.empty() && r[0].vrai();
+                } catch (const ErreurMatlab&) {
+                    return false;
+                }
+            };
+            if (atteint()) return {};
+            fini = atteint;
+        } else {
+            fini = [&it, p, nom, depart] {
+                if (!objetExiste(it, p)) return true;
+                try {
+                    auto r = it.appeler("isequal", {it.lireProprieteObjet(p, nom), depart}, 1);
+                    return r.empty() || !r[0].vrai();
+                } catch (const ErreurMatlab&) {
+                    return false;
+                }
+            };
+        }
+    }
+    if (it.crochetAttenteInterface) {
+        it.crochetAttenteInterface(it, fini, -1);
+        return {};
+    }
+    avertir(it, "MatLibre:waitfor:NoDisplay",
+            "WAITFOR returns at once without the desktop: there is no window in which to "
+            "click.");
+    return {};
+}
+
 // --- vue d'une poignée ------------------------------------------------------
 
 bool vueControle(Interpreteur& it, const Valeur& p, Valeur& vue) {
@@ -1840,6 +2017,12 @@ void enregistrerControles(Interpreteur& it) {
                    "descendants.");
     it.enregistrer("matlibre_homogeneiser", fnHomogeneiser, "interface",
                    "matlibre_homogeneiser  (interne) Un tableau de poignees sous sa classe.");
+    it.enregistrer("matlibre_ui_attendre", fnUiAttendre, "interface",
+                   "matlibre_ui_attendre  (interne) L'attente de UIWAIT.");
+    it.enregistrer("matlibre_ui_reprendre", fnUiReprendre, "interface",
+                   "matlibre_ui_reprendre  (interne) La reprise de UIRESUME.");
+    it.enregistrer("matlibre_attendre_objet", fnAttendreObjet, "interface",
+                   "matlibre_attendre_objet  (interne) L'attente de WAITFOR.");
     it.enregistrer("matlibre_propriete_egale", fnProprieteEgale, "interface",
                    "matlibre_propriete_egale  (interne) Comparaison de FINDOBJ.");
     it.enregistrer("matlibre_declencher_controle", fnDeclencherControle, "interface",
