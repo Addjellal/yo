@@ -487,12 +487,7 @@ bool calculEntier(const std::string& op, const OperandeEntier& x, const Operande
     }
     if (op == "./" || op == "/") {
         if (!x.entier || !y.entier) return false;
-        if (y.n == 0) {
-            const Int128 grand = (Int128)1 << 100;
-            r = x.n > 0 ? grand : (x.n < 0 ? -grand : 0);
-            return true;
-        }
-        r = quotientArrondi(x.n, y.n);
+        r = diviserEntier(x.n, y.n, Arrondi::Proche);
         return true;
     }
     if (op == ".^" || op == "^") {
@@ -555,7 +550,8 @@ static bool operationEntiere64(const std::string& op, const Valeur& a, const Val
             if (op == "+") z = u + w;
             else if (op == "-") z = u - w;
             else if (op == ".*" || op == "*") z = u * w;
-            else if (op == "./" || op == "/") z = w == 0 ? (u > 0 ? INFINITY : (u < 0 ? -INFINITY : 0.0)) : u / w;
+            else if (op == "./" || op == "/")
+                z = w == 0 ? (u > 0 ? INFINITY : (u < 0 ? -INFINITY : 0.0)) : u / w;
             else z = std::pow(u, w);
             r = depuisDouble(z, cr);
         }

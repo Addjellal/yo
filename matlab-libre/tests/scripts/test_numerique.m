@@ -666,6 +666,35 @@ assert(~ismember(int64(2)^53 + 1, 2^53), 'ismember : int64 face a un double');
 assert(isequal(c, [grand-1 grand]) && isequal(ia, [1; 2]) && isequal(ib, [3; 1]), 'intersect');
 assert(numel(union(grand-1, grand)) == 2 && isequal(setdiff([grand-1 grand], grand), grand-1), ...
        'union, setdiff');
+% mod, rem, idivide sur 128 bits (verifie contre np.mod, np.fmod et la
+% division entiere de Python) ; idivide suit les regles d'operandes de
+% sa page MathWorks et en reproduit les exemples.
+p = int64(2)^62 + 1;
+assert(mod(p, int64(10)) == 5 && rem(-p, int64(10)) == -5 && mod(-p, int64(10)) == 5, 'mod, rem');
+assert(mod(p, -7) == -2 && rem(p, -7) == 5, 'mod, rem avec un double');
+assert(mod(M, uint64(1000000007)) == 582344007, 'mod uint64');
+assert(mod(p, int64(0)) == p && rem(p, int64(0)) == 0, 'mod(a,0) = a, rem(a,0) = 0');
+q = idivide(p, int64(7));
+assert(strcmp(sprintf('%d', q), '658812288346769700'), 'idivide fix exact');
+assert(idivide(p, int64(7), 'ceil') == q + 1 && idivide(p, int64(7), 'round') == q + 1 && ...
+       idivide(p, int64(7), 'floor') == q && idivide(-p, int64(7), 'floor') == -q - 1, ...
+       'idivide : les quatre arrondis');
+assert(idivide(intmin('int64'), int64(-1)) == grand, 'idivide sature');
+assert(isequal(idivide(int64([5 -5 0]), int64(0)), [grand intmin('int64') 0]), 'division par 0');
+assert(isequal(idivide(int16([-7 -4 7 11]), int16(10)), int16([0 0 0 1])), 'exemple MathWorks');
+assert(isequal(idivide(2, int32([-3 3 4]), 'floor'), int32([-1 0 0])) && ...
+       isequal(idivide(2, int32([-3 3 4]), 'round'), int32([-1 1 1])), 'double scalaire');
+erreurs = {@() idivide(7, 2), @() idivide(int64(7), 2), @() idivide(int8(7), int8(2), 'x'), ...
+           @() idivide(int8([7 8]), [2 2])};
+for k = 1:numel(erreurs)
+    leve = false;
+    try
+        erreurs{k}();
+    catch
+        leve = true;
+    end
+    assert(leve, sprintf('idivide refuse le cas %d', k));
+end
 
 disp('numerique : toutes les verifications passent');
 

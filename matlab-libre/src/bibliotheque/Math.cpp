@@ -259,49 +259,117 @@ FONCTION(fnHypot) {
                      [](double a, double b) { return std::hypot(a, b); }, Classe::Double)};
 }
 
+// mod et rem en double : le calcul de toujours, et le secours du calcul
+// entier exact quand un opérande est un double fractionnaire.
+static double modDouble(double x, double y) {
+    if (y == 0) return x;
+    double r = std::fmod(x, y);
+    if (r != 0 && ((r < 0) != (y < 0))) r += y;
+    // fmod(-4, 2) rend le zero negatif : MATLAB rend le zero tout court, et
+    // 1/mod(-4,2) vaut donc plus l'infini, non moins.
+    if (r == 0) return 0.0;
+    return r;
+}
+
+static double remDouble(double x, double y) {
+    if (y == 0) return std::nan("");
+    double r = std::fmod(x, y);
+    if (r == 0) return 0.0;   // jamais le zero negatif
+    return r;
+}
+
+// mod et rem d'un int64 ou d'un uint64 se calculent sur 128 bits : un double
+// ne tient pas leurs derniers chiffres. « mod(a,0) returns a » ; rem(a,0)
+// est NaN, que la classe entière range en 0.
 FONCTION(fnMod) {
     INUTILISE
     exigerArguments(args, 2, 2, "mod");
-    return {diffuser(numerique(args[0]), numerique(args[1]),
-                     [](double x, double y) {
-                         if (y == 0) return x;
-                         double r = std::fmod(x, y);
-                         if (r != 0 && ((r < 0) != (y < 0))) r += y;
-                         // fmod(-4, 2) rend le zero negatif : MATLAB rend
-                         // le zero tout court, et 1/mod(-4,2) vaut donc
-                         // plus l'infini, non moins.
-                         if (r == 0) return 0.0;
-                         return r;
-                     },
-                     classeResultat(args[0], args[1], "mod"))};
+    const Valeur a = numerique(args[0]), b = numerique(args[1]);
+    const Classe cr = classeResultat(args[0], args[1], "mod");
+    if (classe64(cr) && a.im.empty() && b.im.empty())
+        return {diffuser64(a, b, cr,
+                           [](const OperandeEntier& x, const OperandeEntier& y, Int128& r) {
+                               if (!x.entier || !y.entier) return false;
+                               if (y.n == 0) {
+                                   r = x.n;
+                                   return true;
+                               }
+                               r = x.n % y.n;
+                               if (r != 0 && ((r < 0) != (y.n < 0))) r += y.n;
+                               return true;
+                           },
+                           modDouble)};
+    return {diffuser(a, b, modDouble, cr)};
 }
 
 FONCTION(fnRem) {
     INUTILISE
     exigerArguments(args, 2, 2, "rem");
-    return {diffuser(numerique(args[0]), numerique(args[1]),
-                     [](double x, double y) {
-                         if (y == 0) return std::nan("");
-                         double r = std::fmod(x, y);
-                         if (r == 0) return 0.0;   // jamais le zero negatif
-                         return r;
-                     },
-                     classeResultat(args[0], args[1], "rem"))};
+    const Valeur a = numerique(args[0]), b = numerique(args[1]);
+    const Classe cr = classeResultat(args[0], args[1], "rem");
+    if (classe64(cr) && a.im.empty() && b.im.empty())
+        return {diffuser64(a, b, cr,
+                           [](const OperandeEntier& x, const OperandeEntier& y, Int128& r) {
+                               if (!x.entier || !y.entier) return false;
+                               r = y.n == 0 ? 0 : x.n % y.n;
+                               return true;
+                           },
+                           remDouble)};
+    return {diffuser(a, b, remDouble, cr)};
 }
 
+// idivide : la division entière, arrondie vers zéro par défaut ('fix'). La
+// page de MathWorks fixe les opérandes permis : deux tableaux de la même
+// classe entière, ou un entier et un double scalaire — « but not int64 or
+// uint64 ». Le quotient se calcule exactement sur 128 bits, l'arrondi
+// choisi une fois pour toutes, avant la boucle.
 FONCTION(fnIdivide) {
     INUTILISE
     exigerArguments(args, 2, 3, "idivide");
-    std::string mode = args.size() > 2 ? args[2].versTexte() : "fix";
-    return {diffuser(args[0], args[1],
-                     [&mode](double x, double y) {
-                         double q = x / y;
-                         if (mode == "ceil") return std::ceil(q);
-                         if (mode == "floor") return std::floor(q);
-                         if (mode == "round") return std::round(q);
-                         return q < 0 ? std::ceil(q) : std::floor(q);
-                     },
-                     classeResultat(args[0], args[1], "idivide"))};
+    Arrondi mode = Arrondi::Zero;
+    if (args.size() > 2) {
+        const std::string m = args[2].versTexte();
+        if (m == "fix") mode = Arrondi::Zero;
+        else if (m == "round") mode = Arrondi::Proche;
+        else if (m == "floor") mode = Arrondi::Bas;
+        else if (m == "ceil") mode = Arrondi::Haut;
+        else
+            erreur("MatLibre:idivide:arrondiInconnu",
+                   "Invalid rounding option. Use 'fix', 'round', 'floor', or 'ceil'.");
+    }
+    const Valeur& a = args[0];
+    const Valeur& b = args[1];
+    const bool entierA = classeEntiere(a.classe), entierB = classeEntiere(b.classe);
+    if (!entierA && !entierB)
+        erreur("MatLibre:idivide:entierRequis",
+               "At least one input must belong to an integer class.");
+    if (a.estComplexe() || b.estComplexe())
+        erreur("MatLibre:idivide:complexe", "Complex integer division is not supported.");
+    if (!entierA || !entierB) {
+        const Valeur& autre = entierA ? b : a;
+        const Valeur& entier = entierA ? a : b;
+        if (autre.classe != Classe::Double || !autre.estScalaire())
+            erreur("MatLibre:idivide:operandes",
+                   "Inputs must belong to the same integer class, or one of them must be a "
+                   "scalar double.");
+        if (classe64(entier.classe))
+            erreur("MatLibre:idivide:double64",
+                   "A scalar double cannot be combined with int64 or uint64 in idivide.");
+    }
+    const Classe cr = classeResultat(a, b, "idivide");
+    return {diffuser64(a, b, cr,
+                       [mode](const OperandeEntier& x, const OperandeEntier& y, Int128& r) {
+                           if (!x.entier || !y.entier) return false;
+                           r = diviserEntier(x.n, y.n, mode);
+                           return true;
+                       },
+                       [mode](double x, double y) {
+                           const double q = x / y;
+                           if (mode == Arrondi::Haut) return std::ceil(q);
+                           if (mode == Arrondi::Bas) return std::floor(q);
+                           if (mode == Arrondi::Proche) return std::round(q);
+                           return std::trunc(q);
+                       })};
 }
 
 FONCTION(fnPowerFn) {

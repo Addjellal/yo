@@ -9,6 +9,7 @@
 // saturation de MATLAB se fait à la fin, une fois.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,25 @@ Int128 quotientArrondi(Int128 a, Int128 b);
 // Le produit, ou ±2^100 quand il déborde 128 bits (deux uint64 proches de
 // 2^64) : la saturation qui suit le ramène dans la classe.
 Int128 produitSature(Int128 a, Int128 b);
+
+// Les quatre arrondis d'une division entière (idivide) : au plus près, la
+// moitié loin de zéro ('round', celui de A./B), vers zéro ('fix'), vers
+// moins l'infini ('floor'), vers plus l'infini ('ceil').
+enum class Arrondi { Proche, Zero, Bas, Haut };
+// a / b arrondi selon M. La division par zéro est réglée ici, une fois
+// pour toutes : ±2^100 selon le signe de a — la saturation qui suit en
+// fait intmax ou intmin —, et 0 / 0 vaut 0 (un NaN rangé dans un entier).
+Int128 diviserEntier(Int128 a, Int128 b, Arrondi m);
+
+// Une opération élément par élément, avec expansion implicite, dont le
+// résultat est de la classe entière CR : EXACT calcule un élément sur 128
+// bits et rend faux quand il ne le peut pas (un double fractionnaire, NaN,
+// infini) ; le calcul se fait alors en double par SECOURS, puis s'arrondit
+// et sature. Le résultat porte ses valeurs exactes si CR est int64 ou
+// uint64.
+using CalculEntier = std::function<bool(const OperandeEntier&, const OperandeEntier&, Int128&)>;
+Valeur diffuser64(const Valeur& a, const Valeur& b, Classe cr, const CalculEntier& exact,
+                  const std::function<double(double, double)>& secours);
 
 // Le texte décimal d'un entier de 128 bits.
 std::string texteEntier(Int128 x);

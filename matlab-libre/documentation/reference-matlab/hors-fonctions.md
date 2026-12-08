@@ -38,8 +38,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `sprintf('%d')`, `num2str`, `mat2str`, les fichiers `.mat`,
   `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `cumsum`, `cumprod`,
   `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`,
-  `intersect` et `setdiff` ; `idivide`, `bitshift`, `typecast` et les
-  deux-points calculent encore en double,
+  `intersect`, `setdiff`, `mod`, `rem` et `idivide` ; `bitshift`,
+  `typecast` et les deux-points calculent encore en double,
   si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
   produit ou un quotient par un double fractionnaire est exact pour le
   produit, approché pour le quotient.
@@ -51,6 +51,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   GPU, que l'ordre des additions change le résultat « quand A est d'un
   type entier signé », ce qu'une saturation unique, à la fin, ne ferait
   pas. À confronter à MATLAB.
+- **Les refus d'`idivide`** : deux opérandes sans entier, un double non
+  scalaire, un double face à un `int64` ou un `uint64`, un arrondi
+  inconnu sont refusés, comme la page de MathWorks le dit ; ni le texte
+  exact ni l'identifiant des erreurs de MATLAB n'y sont donnés, ils
+  portent donc des identifiants `MatLibre:idivide:…`.
 
 - **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
   `events` sont analysés, les écouteurs manquent. Les **classes poignées**

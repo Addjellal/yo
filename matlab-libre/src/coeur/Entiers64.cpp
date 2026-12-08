@@ -1,5 +1,6 @@
 // Entiers64.cpp — int64 et uint64 exacts (P43). Voir Entiers64.h.
 #include "matlibre/Entiers64.h"
+#include "matlibre/Operations.h"
 
 #include <cmath>
 #include <memory>
@@ -181,6 +182,37 @@ void reporterOrigines(Valeur& r,
     }
     Valeur exact = valeurEntiers64(r.classe, r.dims, valeurs);
     r = std::move(exact);
+}
+
+Int128 diviserEntier(Int128 a, Int128 b, Arrondi m) {
+    if (b == 0) {
+        const Int128 grand = (Int128)1 << 100;
+        return a > 0 ? grand : (a < 0 ? -grand : 0);
+    }
+    if (m == Arrondi::Proche) return quotientArrondi(a, b);
+    Int128 q = a / b;                     // vers zéro
+    const Int128 r = a % b;
+    if (r != 0 && m == Arrondi::Bas && (r < 0) != (b < 0)) q -= 1;
+    if (r != 0 && m == Arrondi::Haut && (r < 0) == (b < 0)) q += 1;
+    return q;
+}
+
+Valeur diffuser64(const Valeur& a, const Valeur& b, Classe cr, const CalculEntier& exact,
+                  const std::function<double(double, double)>& secours) {
+    const Dims rd = dimsDiffusees(a.dims, b.dims);
+    std::vector<Int128> valeurs(produitDims(rd));
+    for (std::size_t k = 0; k < valeurs.size(); ++k) {
+        const std::size_t ia = indexDiffuse(k, rd, a.dims), ib = indexDiffuse(k, rd, b.dims);
+        Int128 r;
+        if (!exact(operandeEntier(a, ia), operandeEntier(b, ib), r)) {
+            const double x = a.re.empty() ? 0.0 : a.re[ia], y = b.re.empty() ? 0.0 : b.re[ib];
+            r = depuisDouble(secours(x, y), cr);
+        }
+        valeurs[k] = saturer128(r, cr);
+    }
+    Valeur v = valeurEntiers64(cr, rd, valeurs);
+    v.normaliserDims();
+    return v;
 }
 
 std::string texteEntier(Int128 x) {
