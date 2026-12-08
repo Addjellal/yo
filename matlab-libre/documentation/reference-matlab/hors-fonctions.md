@@ -174,6 +174,10 @@ qu'ils ne font pas encore comme MATLAB.
   (`#0072BD`), là où la page `get` de MathWorks montre désormais
   `[0.0660 0.4430 0.7450]`. La couleur d'un texte, d'une légende et le
   fond d'un axe (`[1 1 1]`, en lecture seule) ne se règlent pas encore.
+- **`UserData`** se range et se relit sur une figure, un axe, une courbe,
+  une surface, un polygone et un texte posé par `text` ; le titre, les
+  étiquettes d'axe, la légende et la barre de couleurs ne le gardent pas
+  encore.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
   `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;

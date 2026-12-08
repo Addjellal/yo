@@ -353,6 +353,7 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "XLabel")) { a->etiquetteX = v.versTexte(); return true; }
     if (memeNom(nom, "YLabel")) { a->etiquetteY = v.versTexte(); return true; }
     if (memeNom(nom, "TitleFontSize")) { a->taillePoliceTitre = v.scal(); return true; }
+    if (memeNom(nom, "UserData")) { a->donneesUtilisateur = v; return true; }
     erreur("MATLAB:hg:InvalidProperty",
            "Unrecognized property '" + nom + "' for class 'Axes'.");
 }
@@ -524,8 +525,8 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
     }
     // Ce que le rendu de MatLibre n'emploie pas encore, mais qu'un script
     // pose couramment : accepte sans effet plutot que de s'arreter.
-    if (memeNom(nom, "Visible") || memeNom(nom, "Tag") || memeNom(nom, "UserData"))
-        return true;
+    if (memeNom(nom, "UserData")) { s->donneesUtilisateur = v; return true; }
+    if (memeNom(nom, "Visible") || memeNom(nom, "Tag")) return true;
     erreur("MATLAB:hg:InvalidProperty",
            "Unrecognized property '" + nom + "' for class 'Line'.");
 }
@@ -585,6 +586,7 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         return true;
     }
     if (memeNom(nom, "DisplayName")) { sortie = Valeur::texte(s->etiquette); return true; }
+    if (memeNom(nom, "UserData")) { sortie = s->donneesUtilisateur; return true; }
     if (memeNom(nom, "String")) { sortie = Valeur::texte(s->legendeConstante); return true; }
     if (memeNom(nom, "Interpreter")) { sortie = Valeur::texte(s->interprete); return true; }
     if (memeNom(nom, "FontSize")) {
@@ -643,6 +645,7 @@ bool ecrireFigure(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "NumberTitle")) { f->titreNumero = lireMarche(v, nom); return true; }
     if (memeNom(nom, "Visible")) { f->visible = lireMarche(v, nom); return true; }
     if (memeNom(nom, "Tag")) { f->etiquette = v.versTexte(); return true; }
+    if (memeNom(nom, "UserData")) { f->donneesUtilisateur = v; return true; }
     if (memeNom(nom, "Units")) {
         std::string unite = v.versTexte();
         for (auto& c : unite) c = (char)std::tolower((unsigned char)c);
@@ -684,6 +687,10 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
             for (int j = 0; j < 3; ++j)
                 sortie.re[(std::size_t)i + (std::size_t)j * (std::size_t)m] =
                     palette[3 * (std::size_t)i + (std::size_t)j];
+        return true;
+    }
+    if (memeNom(nom, "UserData")) {
+        sortie = a->donneesUtilisateur;
         return true;
     }
     // Le fond d'un axe est peint en blanc (Dessin.cpp) ; il ne se règle pas
@@ -835,6 +842,7 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
     if (memeNom(nom, "NumberTitle")) { sortie = marche(f->titreNumero); return true; }
     if (memeNom(nom, "Visible")) { sortie = marche(f->visible); return true; }
     if (memeNom(nom, "Tag")) { sortie = Valeur::texte(f->etiquette); return true; }
+    if (memeNom(nom, "UserData")) { sortie = f->donneesUtilisateur; return true; }
     if (memeNom(nom, "Units")) { sortie = Valeur::texte("pixels"); return true; }
     if (memeNom(nom, "CurrentAxes")) {
         sortie = Valeur::vide();

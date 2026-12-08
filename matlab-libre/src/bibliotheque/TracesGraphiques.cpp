@@ -1563,6 +1563,8 @@ FONCTION(fnAxes) {
             a->posBas = r.re[1];
             a->posLargeur = r.re[2];
             a->posHauteur = r.re[3];
+        } else if (nom == "userdata") {
+            a->donneesUtilisateur = args[k + 1];
         }
     }
     auto fin = std::remove_if(f->axes.begin(), f->axes.end(),

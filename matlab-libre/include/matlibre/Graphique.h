@@ -34,6 +34,8 @@ enum class GenreTrace {
 };
 
 struct Serie {
+    // « UserData » : ce que le programme range sur l'objet ([] par défaut).
+    Valeur donneesUtilisateur = Valeur::vide();
     // Identifiant stable dans son axe : « h = plot(...) » rend une
     // poignee qui designe la courbe par lui, et non par son rang, ce qui
     // la laisse valide quand une autre courbe est ajoutee ou retiree.
@@ -138,6 +140,8 @@ struct Serie {
 bool serieEspace(const Serie& s);
 
 struct Axes {
+    // « UserData » : ce que le programme range sur l'objet ([] par défaut).
+    Valeur donneesUtilisateur = Valeur::vide();
     // Identifiant stable dans sa figure : les poignees designent un axe par
     // lui, et non par son rang, ce qui les laisse valides quand « subplot »
     // en efface un autre.
@@ -304,6 +308,8 @@ void appliquerProportions(const Axes& a, int& gauche, int& droite, int& haut, in
                           double& xmin, double& xmax, double& ymin, double& ymax);
 
 struct Figure {
+    // « UserData » : ce que le programme range sur l'objet ([] par défaut).
+    Valeur donneesUtilisateur = Valeur::vide();
     int numero = 1;
     int prochainIdentifiant = 1;
     std::vector<std::shared_ptr<Axes>> axes;

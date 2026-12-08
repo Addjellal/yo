@@ -1023,6 +1023,30 @@ assert(isfile(fichierExport));
 delete(fichierExport);
 close all;
 
+%% ------------------------------------------- USERDATA
+% « User data, specified as any MATLAB array » ([] par défaut), sur la
+% figure, l'axe, la courbe, la surface (pages de propriétés de MathWorks).
+f = figure('Visible', 'off', 'UserData', struct('a', 1));
+assert(f.UserData.a == 1);
+f.UserData = {1, 'deux'};
+assert(iscell(get(f, 'UserData')) && strcmp(f.UserData{2}, 'deux'));
+ax = gca;
+assert(isempty(ax.UserData) && isa(ax.UserData, 'double'));
+set(ax, 'UserData', magic(3));
+assert(isequal(get(ax, 'UserData'), magic(3)));
+h = plot(1:3);
+assert(isempty(get(h, 'UserData')));
+h.UserData = 'x';
+assert(strcmp(h.UserData, 'x'));
+s = surf(peaks(4));
+set(s, 'UserData', 42);
+assert(s.UserData == 42);
+ax2 = axes('UserData', 7);
+assert(ax2.UserData == 7);
+autre = figure('Visible', 'off');
+assert(isempty(autre.UserData) && strcmp(f.UserData{2}, 'deux'));
+close all;
+
 %% ------------------------------------------- EXPORT EN PNG (E16)
 % Tramé sans Qt : la console seule écrit l'image. Une figure garde sa
 % taille d'écran (un pixel vaut 1/96 de pouce) ; saveas et exportgraphics
