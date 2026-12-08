@@ -211,6 +211,32 @@ assert(isempty(findobj(f, 'Type', 'uicontrol')));
 close(f);
 assert(~ishghandle(b));
 
+%% ------------------------------------------------- attentes, sans bureau
+% Sans fenêtre où cliquer, uiwait sans délai avertit et rend la main ;
+% avec un délai, il attend ce délai. waitfor d'un objet absent, ou d'une
+% propriété qui a déjà la valeur, rend la main aussitôt (doc de MATLAB).
+f = figure('Visible', 'off');
+lastwarn('');
+uiwait(f);
+[~, id] = lastwarn();
+assert(strcmp(id, 'MatLibre:uiwait:NoDisplay'));
+tic;
+uiwait(f, 0.2);
+assert(toc >= 0.15);
+uiresume(f);                             % sans attente : sans effet
+bascule = uicontrol(f, 'Style', 'togglebutton');
+lastwarn('');
+waitfor(bascule, 'Value', 0);
+assert(isempty(lastwarn()));
+waitfor(bascule, 'Value', 1);
+[~, id] = lastwarn();
+assert(strcmp(id, 'MatLibre:waitfor:NoDisplay'));
+close(f);
+lastwarn('');
+waitfor(f);
+uiwait(f);
+assert(isempty(lastwarn()));
+
 disp('controles : toutes les verifications passent');
 
 function rappelCompteur(source, evenement, valeur)

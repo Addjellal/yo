@@ -109,6 +109,7 @@
 %   closereq      - Fermeture par défaut d'une figure
 %   findobj       - Objets graphiques par leurs propriétés
 %   findall       - Objets graphiques, cachés compris
+%   waitfor       - Attend la suppression d'un objet ou une propriété
 %   numlock       - État du verrouillage numérique
 %
 % Cartes de couleurs
