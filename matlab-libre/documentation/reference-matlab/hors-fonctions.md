@@ -135,7 +135,10 @@ qu'ils ne font pas encore comme MATLAB.
   TeX courants) s'écrivent comme un rectangle vide. `exportgraphics`
   rogne au plus près de ce qui diffère du fond, avec une marge de 3 pixels
   d'écran pour `'Padding','tight'` (MathWorks ne chiffre pas la sienne) ;
-  en SVG, il écrit la page entière, sans rogner. `Width`, `Height`,
+  en SVG, il écrit la page entière, sans rogner, et `'BackgroundColor',
+  'none'` y donne un fond blanc et non transparent. Une image tramée
+  compte au plus 30 millions de pixels (une figure de 800 × 600 jusqu'à
+  900 points par pouce) ; au-delà, une erreur le dit. `Width`, `Height`,
   `Units`, `PreserveAspectRatio`, `Colorspace` autre que `'rgb'` et
   `Append` lèvent une erreur.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula

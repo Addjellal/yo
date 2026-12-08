@@ -95,9 +95,13 @@ function t = tripletCouleur(texte)
             return;
         end
     end
-    if numel(texte) == 7 && texte(1) == '#'
+    if ~(numel(texte) == 7 || numel(texte) == 4) || texte(1) ~= '#' || ...
+            ~all(isstrprop(texte(2:end), 'xdigit'))
+        return;
+    end
+    if numel(texte) == 7
         t = [hex2dec(texte(2:3)), hex2dec(texte(4:5)), hex2dec(texte(6:7))] / 255;
-    elseif numel(texte) == 4 && texte(1) == '#'
+    else
         t = [hex2dec(texte(2)), hex2dec(texte(3)), hex2dec(texte(4))] * 17 / 255;
     end
 end

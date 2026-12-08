@@ -1107,6 +1107,20 @@ court = size(imread([base '.png']));
 exportgraphics(gca, [base '.png'], 'Resolution', 96, 'BackgroundColor', '#0000FF');
 assert(isequal(court, size(imread([base '.png']))) && court(2) < 800, 'fond #RGB rogne');
 delete([base '.png']);
+% Une figure allongée au fond noir se rogne aussi, sur un fond noir.
+figure('Visible', 'off', 'Color', [0 0 0], 'Position', [100 100 1000 400]); plot(1:10);
+exportgraphics(gca, [base '.png'], 'Resolution', 96);
+im = imread([base '.png']);
+assert(size(im, 2) < 1000 && isequal(squeeze(im(1, 1, :))', uint8([0 0 0])));
+delete([base '.png']);
+% Un axe supprimé n'est plus exportable.
+ax = gca; delete(ax);
+try
+    exportgraphics(ax, [base '.png']);
+    error('test:png', 'axe supprime exporte a tort');
+catch e
+    assert(strcmp(e.identifier, 'MATLAB:class:InvalidHandle'), e.message);
+end
 % Un fort zoom sur une image : la case qui couvre tout reste peinte.
 figure('Visible', 'off');
 imagesc([1 2; 3 4]); colormap(gray); xlim([1 1 + 1e-8]); ylim([1 1 + 1e-8]);

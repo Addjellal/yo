@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <memory>
+#include <new>
 
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
@@ -38,8 +39,11 @@ namespace {
 constexpr double kPointsEcran = 96;
 // Celle de saveas et d'exportgraphics.
 constexpr double kPointsDefaut = 150;
-// Au-delà, l'image tramée ne tiendrait plus raisonnablement en mémoire.
-constexpr double kPixelsMax = 100e6;
+// Au-delà, l'image tramée ne tiendrait plus raisonnablement en mémoire :
+// la toile garde trois float par pixel, -RGBImage trois double de plus
+// (30 millions de pixels : 360 Mo, puis 720 Mo). Une figure de 800 × 600
+// passe jusqu'à 900 points par pouce.
+constexpr double kPixelsMax = 30e6;
 // La plus grande marge d'exportgraphics, en pixels : bien au-delà de tout
 // usage, et loin de faire déborder la taille de l'image rognée.
 constexpr double kMargeMax = 10000;
@@ -72,7 +76,8 @@ std::string formatGere(const std::string& format) {
 std::shared_ptr<Figure> figureDesignee(Interpreteur& it, const Valeur& v, const char* fonction,
                                        int* axe = nullptr) {
     int numero = -1;
-    if (v.estNumerique() && v.estScalaire() && v.re[0] == std::floor(v.re[0]) && v.re[0] > 0) {
+    if (v.estNumerique() && v.estScalaire() && v.re[0] == std::floor(v.re[0]) && v.re[0] > 0 &&
+        v.re[0] <= 2147483647.0) {
         numero = (int)v.re[0];
     } else if (v.classe == Classe::Objet && v.estScalaire() && v.aChamp("NumeroFigure")) {
         numero = (int)v.champ("NumeroFigure", 0).scal();
@@ -98,7 +103,11 @@ ImageRVB tramer(const Figure& figure, double points) {
                "The image at " + formater("%g", points) + " DPI would have " +
                    formater("%.0f", pixels) + " pixels; MatLibre writes at most " +
                    formater("%.0f", kPixelsMax) + ". Use a lower resolution.");
-    return tramerFigure(figure, echelle);
+    try {
+        return tramerFigure(figure, echelle);
+    } catch (const std::bad_alloc&) {
+        erreur("MATLAB:nomem", "Out of memory.");
+    }
 }
 
 void ecrireFichier(const std::string& fichier, const std::string& contenu,
@@ -270,7 +279,8 @@ FONCTION(fnExportgraphics) {
         } else if (nom == "backgroundcolor") {
             std::string t = estTexte(v) ? enMinuscules(v.versTexte()) : std::string();
             if (t == "current") continue;
-            // « none » : transparent en vectoriel, blanc dans une image.
+            // « none » : blanc dans une image ; MATLAB rend un SVG transparent,
+            // MatLibre le peint en blanc aussi (hors-fonctions.md).
             std::string c = t == "none" ? std::string("#FFFFFF") : couleurDepuisValeur(v);
             if (c.empty() || c == "none")
                 erreur("MatLibre:exportgraphics:Fond",
@@ -325,6 +335,8 @@ FONCTION(fnExportgraphics) {
         copie.axes.clear();
         for (const auto& a : figure->axes)
             if (a && a->identifiant == axe) copie.axes.push_back(a);
+        if (copie.axes.empty())
+            erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
     }
     copie.couleur = fond;
     if (extension == "svg") {
@@ -337,11 +349,11 @@ FONCTION(fnExportgraphics) {
         // marge (« tight ») ou celle demandée, en pixels de l'image.
         // Le fond tel que la toile le peint — quelle que soit l'écriture de
         // la couleur ('#00F', '#0000FF', 'y') : la figure sans ses axes,
-        // tramée sur un pixel.
+        // tramée à un pixel sur son petit côté.
         Figure vide = copie;
         vide.axes.clear();
         const ImageRVB pixel =
-            tramerFigure(vide, 1.0 / std::max(1, std::max(vide.largeur, vide.hauteur)));
+            tramerFigure(vide, 1.0 / std::max(1, std::min(vide.largeur, vide.hauteur)));
         const unsigned char rvb[3] = {pixel.pixels[0], pixel.pixels[1], pixel.pixels[2]};
         int x0 = im.largeur, y0 = im.hauteur, x1 = -1, y1 = -1;
         for (int y = 0; y < im.hauteur; ++y)
