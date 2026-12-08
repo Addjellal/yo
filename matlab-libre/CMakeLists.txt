@@ -316,6 +316,7 @@ if(MATLIBRE_BUREAU)
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetrePrincipale.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/Editeur.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/VueFigure.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/CoucheControles.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/Moteur.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/ConsoleCommandes.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/Theme.cpp

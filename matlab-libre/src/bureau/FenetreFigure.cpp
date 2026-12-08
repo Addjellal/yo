@@ -2,6 +2,7 @@
 #include "FenetreFigure.h"
 
 #include <QAction>
+#include <algorithm>
 #include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
@@ -14,6 +15,7 @@
 #include <QStatusBar>
 #include <QToolBar>
 
+#include "CoucheControles.h"
 #include "Icone.h"
 #include "Ruban.h"
 #include "Theme.h"
@@ -26,6 +28,8 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     setAttribute(Qt::WA_DeleteOnClose, false);
     vue_ = new VueFigure;
     setCentralWidget(vue_);
+    couche_ = new CoucheControles(vue_, this);
+    connect(couche_, &CoucheControles::evenement, this, &FenetreFigure::evenementControle);
     resize(700, 520);
 
     QMenu* fichier = menuBar()->addMenu(QStringLiteral("&Fichier"));
@@ -42,6 +46,7 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     aFermer->setShortcut(QKeySequence::Close);
 
     QToolBar* barre = addToolBar(QStringLiteral("Figure"));
+    barre_ = barre;
     barre->setObjectName(QStringLiteral("barreFigure"));
     barre->setMovable(false);
     barre->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -52,6 +57,7 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     // rotation, et le retour à la vue de départ. Sans outil choisi, les
     // gestes par défaut restent : molette, glisser, double-clic.
     QToolBar* outils = addToolBar(QStringLiteral("Outils de la figure"));
+    outils_ = outils;
     outils->setObjectName(QStringLiteral("outilsFigure"));
     outils->setMovable(false);
     auto* groupe = new QActionGroup(this);
@@ -97,6 +103,22 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
 
 void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     vue_->definirFigure(figure);
+    const matlibre::Figure& f = figure.figure;
+    couche_->appliquer(f);
+    fermetureGeree_ = f.fermetureGeree;
+    // MenuBar et ToolBar à 'none' : une fenêtre de dialogue, sans menu ni
+    // barre d'outils.
+    menuBar()->setVisible(!f.sansMenu);
+    if (barre_) barre_->setVisible(!f.sansOutils);
+    if (outils_) outils_->setVisible(!f.sansOutils);
+    // Une figure qui porte des contrôles prend la taille que demande sa
+    // Position : c'est la zone où ils se placent, au pixel près.
+    if (!couche_->vide() && !tailleAjustee_) {
+        tailleAjustee_ = true;
+        vue_->setMinimumSize(80, 40);
+        const QSize ecart = size() - vue_->size();
+        resize(f.largeur + std::max(0, ecart.width()), f.hauteur + std::max(0, ecart.height()));
+    }
     // « zoom on », « pan on », « rotate3d on » : l'outil se coche.
     const std::string& outil = figure.figure.outilSouris;
     if (outil != outilProgramme_) {
@@ -120,6 +142,11 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
 }
 
 void FenetreFigure::closeEvent(QCloseEvent* evenement) {
+    if (fermetureGeree_) {
+        evenement->ignore();
+        emit fermetureDemandee(numero_);
+        return;
+    }
     emit fermee(numero_);
     evenement->accept();
 }

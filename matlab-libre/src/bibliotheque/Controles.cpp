@@ -1022,9 +1022,9 @@ void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
                     choisirDansGroupe(*f, *groupe, c->identifiant);
                     groupeChange = groupe->identifiant;
                 }
-                // La valeur choisie vient du programme pour les autres
-                // boutons, non pour celui qu'on a cliqué.
-                --c->revision;
+                // Recliquer le bouton choisi ne le relâche pas : si la
+                // fenêtre l'a décoché, elle doit le recocher.
+                if (e.valeur.size() != 1 || e.valeur[0] != c->maximum) ++c->revision;
             }
         }
     }

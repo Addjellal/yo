@@ -13,12 +13,16 @@
 #include <QStringList>
 #include <QVector>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <condition_variable>
+#include <deque>
+#include <functional>
 #include <mutex>
 #include <memory>
 
+#include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
 
 namespace matlibre {
@@ -181,6 +185,19 @@ public:
     // tuer le programme — et le Ctrl-C qui l'aurait arrêtée n'est jamais
     // lu, puisqu'il faudrait justement que la fenêtre réponde.
     void accuserSortie();
+
+    // --- les gestes faits dans les fenêtres de figure -------------------
+    //
+    // Un clic sur un bouton, un curseur qu'on lâche, la croix d'une figure :
+    // le fil graphique les dépose ici, de n'importe quel moment, et le fil
+    // de calcul les traite — aussitôt s'il est libre ; sinon aux points où
+    // MATLAB les traite, drawnow, pause, uiwait, waitfor, figure, ou à la
+    // fin de la commande. Jamais ailleurs : un rappel ne s'exécute pas au
+    // milieu d'une boucle de calcul. Sûr depuis n'importe quel fil.
+    void deposerGeste(std::function<void()> action);
+    // Dans le fil de calcul (appelées par les gestes déposés).
+    void appliquerEvenementControle(const matlibre::EvenementControle& e);
+    void demanderFermeture(int numero);
     // Appelé par le tampon de sortie, dans le fil de calcul, avant chaque
     // envoi : attend que la fenêtre ait rattrapé son retard.
     void attendreLaFenetre();
@@ -263,8 +280,31 @@ signals:
     // la tabulation.
     void nomsConnus(const QStringList& noms);
     void pret();
+    // Des rappels s'exécutent hors de toute commande : la fenêtre se dit
+    // occupée le temps qu'ils finissent.
+    void rappelsEnCours(bool enCours);
+
+private slots:
+    // Posé en file à chaque dépôt : traite les gestes quand le moteur est
+    // libre.
+    void traiterGestes();
 
 private:
+    // Exécute les gestes en attente, dans l'ordre, et republie les figures
+    // après chacun ; s'arrête dès qu'ARRET tient (uiresume rend la main
+    // à la fin du rappel qui l'appelle). Rend vrai si un geste a été traité.
+    bool viderGestes(const std::function<bool()>& arret);
+    // uiwait, waitfor, pause : attend en traitant les gestes.
+    void attendreInterface(const std::function<bool()>& fini, double delai);
+    void publierFigures();
+    // Au plus toutes les trente millisecondes : un drawnow dans une boucle
+    // rapide ne recopie pas les figures à chaque tour.
+    void publierFiguresBornee();
+    std::mutex verrouGestes_;
+    std::condition_variable signalGestes_;
+    std::deque<std::function<void()>> gestes_;
+    std::chrono::steady_clock::time_point dernierePublication_;
+
     void publierEtat();
     // Envoie a la fenetre la liste des noms qu'on peut ecrire.
     void publierNoms();
