@@ -180,8 +180,8 @@ SUM  Somme des éléments.
     S = SUM(...,'omitnan') ignore les NaN.
     S = SUM(...,TYPE) fixe la classe de S : 'default' (un single reste
     single, tout le reste donne un double — un entier aussi), 'double', ou
-    'native' (la classe de A : un entier sature, et un int64 se somme
-    exactement sur ses 64 bits).
+    'native' (la classe de A : un entier sature à chaque pas, dans
+    l'ordre, et un int64 se somme exactement sur ses 64 bits).
 
     Syntaxe
        S = sum(A)

@@ -152,8 +152,10 @@ static Classe classeReduction(const std::vector<Valeur>& args) {
 }
 
 // Somme ou produit d'entiers dans leur classe (« 'native' ») : sur 128
-// bits, exact, saturé à la fin — sum(int64([2^62 1]), 'native') garde son
-// dernier chiffre.
+// bits, exact — sum(int64([2^62 1]), 'native') garde son dernier chiffre —
+// et saturé à chaque pas, dans l'ordre, comme cumsum : la documentation de
+// sum prévient qu'un entier signé accumulé dans sa classe dépend de
+// l'ordre des additions, ce que la saturation finale seule ne ferait pas.
 static Valeur reductionEntiere(const Valeur& v, int dim, bool produit, Classe sortie) {
     Dims d = v.dims;
     while ((int)d.size() <= dim) d.push_back(1);
@@ -164,19 +166,15 @@ static Valeur reductionEntiere(const Valeur& v, int dim, bool produit, Classe so
     const std::size_t taille = (std::size_t)d[(std::size_t)dim];
     std::size_t externe = 1;
     for (std::size_t k = (std::size_t)dim + 1; k < d.size(); ++k) externe *= (std::size_t)d[k];
-    const Int128 plafond = (Int128)1 << 100;
     std::vector<Int128> valeurs(interne * externe, produit ? 1 : 0);
     for (std::size_t a = 0; a < externe; ++a)
         for (std::size_t b = 0; b < interne; ++b) {
             Int128 acc = produit ? 1 : 0;
             for (std::size_t i = 0; i < taille; ++i) {
                 const Int128 x = entierExact(v, a * interne * taille + b + i * interne);
-                if (!produit) acc += x;
-                else if (__builtin_mul_overflow(acc, x, &acc)) acc = plafond;
-                if (acc > plafond) acc = plafond;
-                if (acc < -plafond) acc = -plafond;
+                acc = saturer128(produit ? produitSature(acc, x) : acc + x, sortie);
             }
-            valeurs[a * interne + b] = saturer128(acc, sortie);
+            valeurs[a * interne + b] = acc;
         }
     Valeur r = valeurEntiers64(sortie, rd, valeurs);
     r.normaliserDims();
@@ -212,10 +210,45 @@ FONCTION(fnProd) {
     return {sommeOuProduit(args, true)};
 }
 
+// Cumul d'un tableau d'entiers, dans sa classe : MATLAB rend un cumsum,
+// cumprod, cummax ou cummin de la classe de l'entrée, et sature à chaque
+// pas, dans l'ordre (la documentation de cumsum prévient que l'ordre des
+// additions change le résultat d'un entier signé). Les valeurs exactes
+// d'un int64 ou d'un uint64 y entrent sur 128 bits.
+enum class Cumul { Somme, Produit, Max, Min };
+static Valeur cumulEntier(const Valeur& v, int dim, Cumul op) {
+    Dims d = v.dims;
+    while ((int)d.size() <= dim) d.push_back(1);
+    std::size_t interne = 1;
+    for (int k = 0; k < dim; ++k) interne *= (std::size_t)d[(std::size_t)k];
+    const std::size_t taille = (std::size_t)d[(std::size_t)dim];
+    const std::size_t externe = (taille && interne) ? v.nelem() / (interne * taille) : 0;
+    std::vector<Int128> valeurs(v.nelem());
+    for (std::size_t a = 0; a < externe; ++a)
+        for (std::size_t b = 0; b < interne; ++b) {
+            Int128 acc = 0;
+            for (std::size_t i = 0; i < taille; ++i) {
+                const std::size_t p = a * interne * taille + b + i * interne;
+                const Int128 x = entierExact(v, p);
+                if (i == 0) acc = x;
+                else if (op == Cumul::Somme) acc = saturer128(acc + x, v.classe);
+                else if (op == Cumul::Produit) acc = saturer128(produitSature(acc, x), v.classe);
+                else if (op == Cumul::Max) acc = std::max(acc, x);
+                else acc = std::min(acc, x);
+                valeurs[p] = acc;
+            }
+        }
+    return valeurEntiers64(v.classe, v.dims, valeurs);
+}
+
 Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false) {
+    if (classeEntiere(brut.classe) && brut.im.empty())
+        return cumulEntier(brut, dim, produit ? Cumul::Produit : Cumul::Somme);
     Valeur v = enDouble(brut);
     Valeur r = v;
-    r.classe = Classe::Double;
+    // La classe de l'entrée, sauf un logique (ou un texte) qui donne un double.
+    const bool simple = brut.classe == Classe::Simple;
+    r.classe = simple ? Classe::Simple : Classe::Double;
     Dims d = v.dims;
     while ((int)d.size() <= dim) d.push_back(1);
     std::size_t interne = 1;
@@ -254,6 +287,8 @@ Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false
                 if (!(omettre && std::isnan(v.re[p]))) {
                     if (produit) acc *= v.re[p];
                     else acc += v.re[p];
+                    // Un single cumule en simple précision, pas à pas.
+                    if (simple) acc = (double)(float)acc;
                 }
                 r.re[p] = acc;
             }
@@ -390,9 +425,14 @@ FONCTION(fnMin) { return extremum(it, args, nargout, false); }
 // d'une colonne sur la suivante — cummax([3 1; 2 4]) rendait [3 3; 3 4]
 // au lieu de [3 1; 3 4] —, et l'argument de dimension etait ignore.
 static Valeur cumulExtremum(const Valeur& brut, int dim, bool maximum) {
+    if (classeEntiere(brut.classe) && brut.im.empty())
+        return cumulEntier(brut, dim, maximum ? Cumul::Max : Cumul::Min);
     Valeur v = enDouble(brut);
     Valeur r = v;
-    r.classe = Classe::Double;
+    // « de même taille et de même type » que l'entrée : un single, un
+    // logique le restent.
+    r.classe = brut.classe == Classe::Simple || brut.classe == Classe::Logique ? brut.classe
+                                                                                : Classe::Double;
     Dims d = v.dims;
     while ((int)d.size() <= dim) d.push_back(1);
     std::size_t interne = 1;

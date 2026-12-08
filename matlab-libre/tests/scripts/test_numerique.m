@@ -572,7 +572,8 @@ assert(p ~= int64(2)^62 && p - 1 == int64(2)^62, 'et distinct de 2^62');
 assert(grand - 1 < grand && ~isequal(grand, grand - 1), 'intmax - 1 differe de intmax');
 assert(grand + 1 == grand && intmin('int64') - 1 == intmin('int64'), 'saturation');
 assert(-intmin('int64') == grand, 'l''oppose de intmin sature');
-assert(uint64(5) - 10 == 0 && strcmp(sprintf('%u', intmax('uint64') - 5), '18446744073709551610'), 'uint64');
+assert(uint64(5) - 10 == 0 && ...
+       strcmp(sprintf('%u', intmax('uint64') - 5), '18446744073709551610'), 'uint64');
 assert(int64(-7) / 2 == -4 && int64(7) / int64(2) == 4, 'division arrondie loin de zero');
 assert(int64(5) / 0 == grand && int64(5) + NaN == 0, 'division par zero, NaN');
 assert(strcmp(sprintf('%d', p + 0.5), '4611686018427387906'), 'un demi s''arrondit exactement');
@@ -614,6 +615,35 @@ assert(plusGrand == grand && ou == 2, 'max exact');
 assert(plusPetit == grand - 2 && ou == 3, 'min exact');
 assert(max(grand - 1, grand) == grand && min(int64(5), NaN) == 5, 'max de deux');
 assert(abs(intmin('int64')) == grand && abs(-(grand - 1)) == grand - 1, 'abs exact');
+% cumsum, cumprod, cummax, cummin : la classe de l'entree (un logique
+% donne un double), saturee a chaque pas, dans l'ordre ; exacte au-dela de
+% 2^53. Valeurs confrontees a NumPy (cumuls sans saturation) et a une
+% boucle sur des entiers Python bornes (cumuls satures).
+c = cumsum(int8([100 100 -100]));
+assert(isa(c, 'int8') && isequal(c, int8([100 127 27])), 'cumsum int8 sature pas a pas');
+assert(isequal(cumprod(int8([100 2 -1])), int8([100 127 -127])), 'cumprod int8');
+attendu = ['9223372036854775806 9223372036854775807 9223372036854775807 ' ...
+           '9223372036854775802 '];
+assert(strcmp(sprintf('%d ', cumsum([grand-1 int64(1) int64(1) int64(-5)])), attendu), ...
+       'cumsum int64 sature pas a pas');
+assert(strcmp(sprintf('%d ', cumsum(int64(2)^60 + int64([1 2 3]))), ...
+              '1152921504606846977 2305843009213693955 3458764513820540934 '), 'cumsum exact');
+assert(strcmp(sprintf('%d ', cumprod(int64([2^31 2^31 3]))), ...
+              '2147483648 4611686018427387904 9223372036854775807 '), 'cumprod int64');
+assert(strcmp(sprintf('%u ', cumprod(uint64([2^32 2^32-1 2]))), ...
+              '4294967296 18446744069414584320 18446744073709551615 '), 'cumprod uint64');
+assert(isequal(cumsum(int64([1 2; 3 4]), 2), int64([1 3; 3 7])), 'cumsum selon dim');
+assert(strcmp(sprintf('%d ', cummax([grand-2 grand grand-1])), ...
+              '9223372036854775805 9223372036854775807 9223372036854775807 '), 'cummax exact');
+assert(isa(cummax(int8(1)), 'int8') && isequal(cummin(uint8([5 3 9])), uint8([5 3 3])), ...
+       'cummax, cummin : classe gardee');
+assert(isa(cumsum(true(1, 3)), 'double') && isa(cumsum(single([1 2])), 'single'), ...
+       'cumsum : logique et single');
+assert(isequal(cumsum(single([1e8 1 1 1])), single([1e8 1e8 1e8 1e8])), ...
+       'cumsum single en simple precision');
+% sum et prod 'native' saturent pas a pas, comme cumsum.
+assert(sum(int8([100 100 -100]), 'native') == 27, 'sum native pas a pas');
+assert(prod(int8([100 2 -1]), 'native') == -127, 'prod native pas a pas');
 
 disp('numerique : toutes les verifications passent');
 

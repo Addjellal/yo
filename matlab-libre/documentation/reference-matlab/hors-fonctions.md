@@ -36,12 +36,20 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   création (`intmax`, `intmin`, `int64(…)`), l'affichage, `+ - * / ^`,
   les comparaisons, `isequal`, l'indexation et la concaténation,
   `sprintf('%d')`, `num2str`, `mat2str`, les fichiers `.mat`,
-  `sum(…, 'native')`, `prod`, `max`, `min` et `abs` ; `cumsum`, `sort`,
-  `unique`, `idivide`, `bitshift`, `typecast` et les deux-points
-  calculent encore en double,
+  `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `cumsum`, `cumprod`,
+  `cummax` et `cummin` ; `sort`, `unique`, `idivide`, `bitshift`,
+  `typecast` et les deux-points calculent encore en double,
   si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
   produit ou un quotient par un double fractionnaire est exact pour le
   produit, approché pour le quotient.
+- **Saturation pas à pas des cumuls d'entiers** : `cumsum`, `cumprod` et
+  `sum`/`prod` avec `'native'` saturent à chaque pas, dans l'ordre des
+  éléments (`cumsum(int8([100 100 -100]))` vaut `[100 127 27]`,
+  `sum(int8([100 100 -100]),'native')` vaut 27). La documentation ne le
+  dit pas en toutes lettres ; elle prévient seulement, pour les tableaux
+  GPU, que l'ordre des additions change le résultat « quand A est d'un
+  type entier signé », ce qu'une saturation unique, à la fin, ne ferait
+  pas. À confronter à MATLAB.
 
 - **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
   `events` sont analysés, les écouteurs manquent. Les **classes poignées**
