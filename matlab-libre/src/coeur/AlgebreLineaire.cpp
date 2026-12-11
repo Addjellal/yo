@@ -87,6 +87,11 @@ static Valeur depuis(const Mat<cplx>& m) {
 #ifdef MATLIBRE_AVEC_LAPACK
 namespace {
 using flen = std::size_t;
+
+// LAPACK refuse une dimension directrice nulle, même pour une matrice vide
+// (« On entry to DGESV parameter number 4 had an illegal value », écrit
+// sur la sortie d'erreur) : elle vaut au moins 1.
+int dimDirectrice(int n) { return std::max(1, n); }
 extern "C" {
 void dgemm_(const char*, const char*, const int*, const int*, const int*, const double*,
             const double*, const int*, const double*, const int*, const double*, double*,
@@ -134,14 +139,16 @@ void lapackProduit(const Mat<cplx>& a, const Mat<cplx>& b, Mat<cplx>& r) {
 bool lapackResoudre(Mat<double> a, Mat<double>& b) {
     std::vector<int> pivots((std::size_t)std::max(1, a.l));
     int info = 0;
-    dgesv_(&a.l, &b.c, a.a.data(), &a.l, pivots.data(), b.a.data(), &b.l, &info);
+    const int lda = dimDirectrice(a.l), ldb = dimDirectrice(b.l);
+    dgesv_(&a.l, &b.c, a.a.data(), &lda, pivots.data(), b.a.data(), &ldb, &info);
     return info == 0;
 }
 
 bool lapackResoudre(Mat<cplx> a, Mat<cplx>& b) {
     std::vector<int> pivots((std::size_t)std::max(1, a.l));
     int info = 0;
-    zgesv_(&a.l, &b.c, a.a.data(), &a.l, pivots.data(), b.a.data(), &b.l, &info);
+    const int lda = dimDirectrice(a.l), ldb = dimDirectrice(b.l);
+    zgesv_(&a.l, &b.c, a.a.data(), &lda, pivots.data(), b.a.data(), &ldb, &info);
     return info == 0;
 }
 
@@ -149,17 +156,17 @@ bool lapackResoudre(Mat<cplx> a, Mat<cplx>& b) {
 // propres orthonormés quand VECTEURS n'est pas nul.
 bool lapackSymetrique(Mat<double> a, std::vector<double>& valeurs, Mat<double>* vecteurs) {
     const char job = vecteurs ? 'V' : 'N', uplo = 'L';
-    const int n = a.l;
+    const int n = a.l, lda = dimDirectrice(n);
     valeurs.assign((std::size_t)n, 0.0);
     int info = 0, lwork = -1, liwork = -1, iw = 0;
     double w = 0;
-    dsyevd_(&job, &uplo, &n, a.a.data(), &n, valeurs.data(), &w, &lwork, &iw, &liwork, &info,
+    dsyevd_(&job, &uplo, &n, a.a.data(), &lda, valeurs.data(), &w, &lwork, &iw, &liwork, &info,
             1, 1);
     lwork = std::max(1, (int)w);
     liwork = std::max(1, iw);
     std::vector<double> travail((std::size_t)lwork);
     std::vector<int> itravail((std::size_t)liwork);
-    dsyevd_(&job, &uplo, &n, a.a.data(), &n, valeurs.data(), travail.data(), &lwork,
+    dsyevd_(&job, &uplo, &n, a.a.data(), &lda, valeurs.data(), travail.data(), &lwork,
             itravail.data(), &liwork, &info, 1, 1);
     if (info != 0) return false;
     if (vecteurs) *vecteurs = std::move(a);
@@ -168,12 +175,12 @@ bool lapackSymetrique(Mat<double> a, std::vector<double>& valeurs, Mat<double>* 
 
 bool lapackHermitien(Mat<cplx> a, std::vector<double>& valeurs, Mat<cplx>* vecteurs) {
     const char job = vecteurs ? 'V' : 'N', uplo = 'L';
-    const int n = a.l;
+    const int n = a.l, lda = dimDirectrice(n);
     valeurs.assign((std::size_t)n, 0.0);
     int info = 0, lwork = -1, lrwork = -1, liwork = -1, iw = 0;
     cplx w;
     double rw = 0;
-    zheevd_(&job, &uplo, &n, a.a.data(), &n, valeurs.data(), &w, &lwork, &rw, &lrwork, &iw,
+    zheevd_(&job, &uplo, &n, a.a.data(), &lda, valeurs.data(), &w, &lwork, &rw, &lrwork, &iw,
             &liwork, &info, 1, 1);
     lwork = std::max(1, (int)w.real());
     lrwork = std::max(1, (int)rw);
@@ -181,7 +188,7 @@ bool lapackHermitien(Mat<cplx> a, std::vector<double>& valeurs, Mat<cplx>* vecte
     std::vector<cplx> travail((std::size_t)lwork);
     std::vector<double> rtravail((std::size_t)lrwork);
     std::vector<int> itravail((std::size_t)liwork);
-    zheevd_(&job, &uplo, &n, a.a.data(), &n, valeurs.data(), travail.data(), &lwork,
+    zheevd_(&job, &uplo, &n, a.a.data(), &lda, valeurs.data(), travail.data(), &lwork,
             rtravail.data(), &lrwork, itravail.data(), &liwork, &info, 1, 1);
     if (info != 0) return false;
     if (vecteurs) *vecteurs = std::move(a);
@@ -194,17 +201,17 @@ bool lapackHermitien(Mat<cplx> a, std::vector<double>& valeurs, Mat<cplx>* vecte
 // 1, sa plus grande composante réelle : la convention de MATLAB.
 bool lapackGeneral(Mat<double> a, std::vector<cplx>& valeurs, Mat<cplx>* vecteurs) {
     const char jobvl = 'N', jobvr = vecteurs ? 'V' : 'N';
-    const int n = a.l, un = 1;
+    const int n = a.l, un = 1, lda = dimDirectrice(n);
     std::vector<double> wr((std::size_t)n), wi((std::size_t)n);
     Mat<double> vr(vecteurs ? n : 1, vecteurs ? n : 1);
-    const int ldvr = vr.l;
+    const int ldvr = dimDirectrice(vr.l);
     int info = 0, lwork = -1;
     double w = 0, vl = 0;
-    dgeev_(&jobvl, &jobvr, &n, a.a.data(), &n, wr.data(), wi.data(), &vl, &un, vr.a.data(),
+    dgeev_(&jobvl, &jobvr, &n, a.a.data(), &lda, wr.data(), wi.data(), &vl, &un, vr.a.data(),
            &ldvr, &w, &lwork, &info, 1, 1);
     lwork = std::max(1, (int)w);
     std::vector<double> travail((std::size_t)lwork);
-    dgeev_(&jobvl, &jobvr, &n, a.a.data(), &n, wr.data(), wi.data(), &vl, &un, vr.a.data(),
+    dgeev_(&jobvl, &jobvr, &n, a.a.data(), &lda, wr.data(), wi.data(), &vl, &un, vr.a.data(),
            &ldvr, travail.data(), &lwork, &info, 1, 1);
     if (info != 0) return false;
     valeurs.resize((std::size_t)n);
@@ -228,18 +235,18 @@ bool lapackGeneral(Mat<double> a, std::vector<cplx>& valeurs, Mat<cplx>* vecteur
 
 bool lapackGeneral(Mat<cplx> a, std::vector<cplx>& valeurs, Mat<cplx>* vecteurs) {
     const char jobvl = 'N', jobvr = vecteurs ? 'V' : 'N';
-    const int n = a.l, un = 1;
+    const int n = a.l, un = 1, lda = dimDirectrice(n);
     valeurs.assign((std::size_t)n, cplx());
     Mat<cplx> vr(vecteurs ? n : 1, vecteurs ? n : 1);
-    const int ldvr = vr.l;
+    const int ldvr = dimDirectrice(vr.l);
     int info = 0, lwork = -1;
     cplx w, vl;
     std::vector<double> rtravail((std::size_t)std::max(1, 2 * n));
-    zgeev_(&jobvl, &jobvr, &n, a.a.data(), &n, valeurs.data(), &vl, &un, vr.a.data(), &ldvr,
+    zgeev_(&jobvl, &jobvr, &n, a.a.data(), &lda, valeurs.data(), &vl, &un, vr.a.data(), &ldvr,
            &w, &lwork, rtravail.data(), &info, 1, 1);
     lwork = std::max(1, (int)w.real());
     std::vector<cplx> travail((std::size_t)lwork);
-    zgeev_(&jobvl, &jobvr, &n, a.a.data(), &n, valeurs.data(), &vl, &un, vr.a.data(), &ldvr,
+    zgeev_(&jobvl, &jobvr, &n, a.a.data(), &lda, valeurs.data(), &vl, &un, vr.a.data(), &ldvr,
            travail.data(), &lwork, rtravail.data(), &info, 1, 1);
     if (info != 0) return false;
     if (vecteurs) *vecteurs = std::move(vr);
@@ -251,20 +258,24 @@ bool lapackGeneral(Mat<cplx> a, std::vector<cplx>& valeurs, Mat<cplx>* vecteurs)
 bool lapackSVD(Mat<double> a, char job, std::vector<double>& s, Mat<double>& U,
                Mat<double>& V) {
     const int m = a.l, n = a.c, r = std::min(m, n);
+    // Matrice vide : dgesdd sort sans toucher U ni VT, qui resteraient nulles.
+    // Le repli écrit à la main les complète en bases orthonormées.
+    if (r == 0) return false;
     s.assign((std::size_t)r, 0.0);
     const int ucol = job == 'A' ? m : job == 'S' ? r : 1;
     const int vtl = job == 'A' ? n : job == 'S' ? r : 1;
     U = Mat<double>(job == 'N' ? 1 : m, ucol);
     Mat<double> VT(vtl, job == 'N' ? 1 : n);
-    const int ldu = U.l, ldvt = VT.l;
+    const int lda = dimDirectrice(m), ldu = dimDirectrice(U.l),
+              ldvt = dimDirectrice(VT.l);
     std::vector<int> iw((std::size_t)std::max(1, 8 * r));
     int info = 0, lwork = -1;
     double w = 0;
-    dgesdd_(&job, &m, &n, a.a.data(), &m, s.data(), U.a.data(), &ldu, VT.a.data(), &ldvt, &w,
+    dgesdd_(&job, &m, &n, a.a.data(), &lda, s.data(), U.a.data(), &ldu, VT.a.data(), &ldvt, &w,
             &lwork, iw.data(), &info, 1);
     lwork = std::max(1, (int)w);
     std::vector<double> travail((std::size_t)lwork);
-    dgesdd_(&job, &m, &n, a.a.data(), &m, s.data(), U.a.data(), &ldu, VT.a.data(), &ldvt,
+    dgesdd_(&job, &m, &n, a.a.data(), &lda, s.data(), U.a.data(), &ldu, VT.a.data(), &ldvt,
             travail.data(), &lwork, iw.data(), &info, 1);
     if (info != 0) return false;
     if (job != 'N') {
@@ -277,12 +288,16 @@ bool lapackSVD(Mat<double> a, char job, std::vector<double>& s, Mat<double>& U,
 
 bool lapackSVD(Mat<cplx> a, char job, std::vector<double>& s, Mat<cplx>& U, Mat<cplx>& V) {
     const int m = a.l, n = a.c, r = std::min(m, n);
+    // Matrice vide : dgesdd sort sans toucher U ni VT, qui resteraient nulles.
+    // Le repli écrit à la main les complète en bases orthonormées.
+    if (r == 0) return false;
     s.assign((std::size_t)r, 0.0);
     const int ucol = job == 'A' ? m : job == 'S' ? r : 1;
     const int vtl = job == 'A' ? n : job == 'S' ? r : 1;
     U = Mat<cplx>(job == 'N' ? 1 : m, ucol);
     Mat<cplx> VT(vtl, job == 'N' ? 1 : n);
-    const int ldu = U.l, ldvt = VT.l;
+    const int lda = dimDirectrice(m), ldu = dimDirectrice(U.l),
+              ldvt = dimDirectrice(VT.l);
     std::vector<int> iw((std::size_t)std::max(1, 8 * r));
     const std::size_t lrw =
         job == 'N' ? (std::size_t)std::max(1, 7 * r)
@@ -290,11 +305,11 @@ bool lapackSVD(Mat<cplx> a, char job, std::vector<double>& s, Mat<cplx>& U, Mat<
     std::vector<double> rtravail(lrw);
     int info = 0, lwork = -1;
     cplx w;
-    zgesdd_(&job, &m, &n, a.a.data(), &m, s.data(), U.a.data(), &ldu, VT.a.data(), &ldvt, &w,
+    zgesdd_(&job, &m, &n, a.a.data(), &lda, s.data(), U.a.data(), &ldu, VT.a.data(), &ldvt, &w,
             &lwork, rtravail.data(), iw.data(), &info, 1);
     lwork = std::max(1, (int)w.real());
     std::vector<cplx> travail((std::size_t)lwork);
-    zgesdd_(&job, &m, &n, a.a.data(), &m, s.data(), U.a.data(), &ldu, VT.a.data(), &ldvt,
+    zgesdd_(&job, &m, &n, a.a.data(), &lda, s.data(), U.a.data(), &ldu, VT.a.data(), &ldvt,
             travail.data(), &lwork, rtravail.data(), iw.data(), &info, 1);
     if (info != 0) return false;
     if (job != 'N') {

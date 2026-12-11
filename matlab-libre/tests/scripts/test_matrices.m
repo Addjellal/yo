@@ -599,6 +599,15 @@ assert(norm(U' * U - eye(3)) < 1e-14 && norm(U * S * V' - A) < 1e-13, 'svd de ra
 assert(norm(V' * V - eye(3)) < 1e-14 && norm(U * S * V' - A') < 1e-13, 'svd de rang 1, 2 x 3');
 [U, ~, V] = svd(zeros(3));
 assert(norm(U' * U - eye(3)) < 1e-15 && norm(V' * V - eye(3)) < 1e-15, 'svd de la matrice nulle');
+% Une matrice vide non carrée : U et V restent unitaires (avec LAPACK, dgesdd
+% sortait sans les remplir et les rendait nulles).
+for E = {zeros(0, 3), zeros(3, 0), complex(zeros(0, 3)), complex(zeros(3, 0))}
+    [U, S, V] = svd(E{1});
+    [m, n] = size(E{1});
+    assert(isequal(size(U), [m m]) && isequal(size(S), [m n]) && isequal(size(V), [n n]) && ...
+           norm(U' * U - eye(m)) < 1e-15 && norm(V' * V - eye(n)) < 1e-15, ...
+           sprintf('svd d''une matrice vide %d x %d', m, n));
+end
 [U, S, V] = svd(A, 'econ');
 assert(norm(U' * U - eye(2)) < 1e-14 && norm(U * S * V' - A) < 1e-13, 'svd economique de rang 1');
 N0 = null([1 1; 1 1]);

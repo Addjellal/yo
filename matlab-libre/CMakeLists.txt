@@ -550,11 +550,17 @@ if(MATLIBRE_TESTS)
       test_aide test_exemples test_ondelettes test_domaines test_robuste)
   file(GLOB MATLIBRE_TESTS_M CONFIGURE_DEPENDS
        ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_*.m)
+  # Chaque script tourne dans son propre dossier : ctest -j4 les lance
+  # ensemble, et deux scripts qui ecrivent le meme fichier relatif dans un
+  # dossier commun se le disputent (un bloc To File de l'un reecrivait
+  # untitled.mat pendant que le From File d'un autre le lisait).
   foreach(fichier ${MATLIBRE_TESTS_M})
     get_filename_component(nom ${fichier} NAME_WE)
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/${nom})
     add_test(NAME langage_${nom}
              COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox
-                     --path ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts ${fichier})
+                     --path ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts ${fichier}
+             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/${nom})
     set_tests_properties(langage_${nom} PROPERTIES
       ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
     if(nom IN_LIST MATLIBRE_TESTS_LENTS)
@@ -564,18 +570,22 @@ if(MATLIBRE_TESTS)
   # Deux .m de meme nom, ou un .m qui masque une fonction native : le
   # controle de « make test », que CTest — et donc l'integration
   # continue — ne faisait pas.
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/outils_doublons)
   add_test(NAME outils_doublons
            COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox
-                   ${CMAKE_CURRENT_SOURCE_DIR}/outils/verifierDoublons.m)
+                   ${CMAKE_CURRENT_SOURCE_DIR}/outils/verifierDoublons.m
+           WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/outils_doublons)
   set_tests_properties(outils_doublons PROPERTIES
     ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
   # Les valeurs qu'annoncent les fiches d'aide en commentaire de leurs
   # exemples (« pi % 3.1416 ») : test_aide execute les exemples sans lire
   # ces commentaires, verifierValeurs les compare a ce que rend la ligne,
   # et echoue au premier ecart.
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/aide_valeurs)
   add_test(NAME aide_valeurs
            COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox
-                   ${CMAKE_CURRENT_SOURCE_DIR}/outils/verifierValeurs.m)
+                   ${CMAKE_CURRENT_SOURCE_DIR}/outils/verifierValeurs.m
+           WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/aide_valeurs)
   set_tests_properties(aide_valeurs PROPERTIES
     ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
 endif()
