@@ -209,6 +209,8 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melangerTexte(h, c.unites);
         h = melangerTexte(h, c.titre);
         h = melangerReels(h, c.valeur);
+        h = melangerReels(h, {c.jauge});
+        h = melangerTexte(h, c.icone);
         h = melangerReels(h, {c.position[0], c.position[1], c.position[2], c.position[3],
                               c.minimum, c.maximum});
         for (const auto& l : c.chaine) h = melangerTexte(h, l);
@@ -376,6 +378,10 @@ void Moteur::demarrer() {
     };
     it_->crochetAttenteInterface = [this](Interpreteur&, const std::function<bool()>& fini,
                                           double delai) { attendreInterface(fini, delai); };
+    // Une boite modale : la fenetre l'ouvre, ce fil attend sa reponse.
+    it_->crochetDialogue = [this](Interpreteur&, const Valeur& demande) {
+        return attendreDialogue(demande);
+    };
     // Sans cela, un script pose dans le dossier courant reste introuvable :
     // c'est la premiere chose qu'on fait dans un bureau — ecrire un
     // fichier a cote, et l'executer.
@@ -1053,6 +1059,101 @@ void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) 
             break;
         }
     }
+}
+
+namespace {
+
+QString texteChamp(const Valeur& v, const char* nom) {
+    if (!v.aChamp(nom)) return QString();
+    const Valeur c = v.champ(nom);
+    if (!(c.estTexte() || c.estChaine())) return QString();
+    return QString::fromStdString(c.versTexte());
+}
+
+QStringList listeChamp(const Valeur& v, const char* nom) {
+    QStringList liste;
+    if (!v.aChamp(nom)) return liste;
+    const Valeur c = v.champ(nom);
+    if (c.estCellule())
+        for (const auto& e : c.cellules) liste << QString::fromStdString(e.versTexte());
+    else if (c.estTexte() || c.estChaine())
+        liste << QString::fromStdString(c.versTexte());
+    return liste;
+}
+
+QVector<double> nombresChamp(const Valeur& v, const char* nom) {
+    QVector<double> n;
+    if (!v.aChamp(nom)) return n;
+    const Valeur c = v.champ(nom);
+    if (c.estNumerique() || c.classe == Classe::Logique)
+        for (double x : c.re) n << x;
+    return n;
+}
+
+}  // namespace
+
+// Le fil de calcul demande une boite modale et dort jusqu'a la reponse.
+// La boite est modale : rien d'autre ne peut se faire dans la fenetre
+// pendant ce temps. Seule la fermeture du bureau l'interrompt.
+Valeur Moteur::attendreDialogue(const Valeur& v) {
+    DemandeDialogue d;
+    d.genre = texteChamp(v, "Genre");
+    d.titre = texteChamp(v, "Titre");
+    d.invite = texteChamp(v, "Invite");
+    d.textes = listeChamp(v, "Textes");
+    d.boutons = listeChamp(v, "Boutons");
+    d.defaut = texteChamp(v, "Defaut");
+    d.valeurs = listeChamp(v, "Valeurs");
+    d.lignes = nombresChamp(v, "Lignes");
+    d.initiales = nombresChamp(v, "Initiales");
+    d.taille = nombresChamp(v, "Taille");
+    d.multiple = !nombresChamp(v, "Multiple").isEmpty() && nombresChamp(v, "Multiple")[0] != 0;
+    d.dossier = texteChamp(v, "Dossier");
+    d.nom = texteChamp(v, "Nom");
+    if (v.aChamp("Filtres")) {
+        const Valeur f = v.champ("Filtres");
+        const int n = f.dims.empty() ? 0 : f.dims[0];
+        if (f.estCellule() && f.nelem() == (std::size_t)(2 * n))
+            for (int k = 0; k < n; ++k) {
+                d.motifs << QString::fromStdString(f.cellules[(std::size_t)k].versTexte());
+                d.descriptions
+                    << QString::fromStdString(f.cellules[(std::size_t)(k + n)].versTexte());
+            }
+    }
+    {
+        std::lock_guard<std::mutex> garde(verrouDialogue_);
+        reponsePrete_ = false;
+    }
+    viderSortie();
+    publierEtat();
+    emit dialogueDemande(d);
+    ReponseDialogue r;
+    {
+        std::unique_lock<std::mutex> verrou(verrouDialogue_);
+        while (!reponsePrete_) {
+            signalDialogue_.wait_for(verrou, std::chrono::milliseconds(100));
+            if (fermeture_.load()) throw InterruptionUtilisateur();
+        }
+        r = reponse_;
+    }
+    Valeur sortie = Valeur::structureVide();
+    sortie.poserChamp("Annule", Valeur::booleen(r.annule));
+    Valeur textes = Valeur::celluleDims({1, (int)r.textes.size()});
+    for (int k = 0; k < r.textes.size(); ++k)
+        textes.cellules[(std::size_t)k] = Valeur::texte(r.textes[k].toStdString());
+    sortie.poserChamp("Textes", textes);
+    std::vector<double> indices(r.indices.begin(), r.indices.end());
+    sortie.poserChamp("Indices", indices.empty() ? Valeur::vide() : Valeur::ligne(indices));
+    return sortie;
+}
+
+void Moteur::repondreDialogue(const ReponseDialogue& reponse) {
+    {
+        std::lock_guard<std::mutex> garde(verrouDialogue_);
+        reponse_ = reponse;
+        reponsePrete_ = true;
+    }
+    signalDialogue_.notify_all();
 }
 
 void Moteur::appliquerEvenementControle(const EvenementControle& e) {

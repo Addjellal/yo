@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollBar>
@@ -101,6 +102,14 @@ QWidget* CoucheControles::creer(const Controle& c, QWidget* parent) {
             else w = new QLineEdit(parent);
             break;
         case GenreControle::Texte: {
+            // La jauge d'une barre d'attente.
+            if (c.jauge >= 0) {
+                auto* b = new QProgressBar(parent);
+                b->setRange(0, 1000);
+                b->setTextVisible(false);
+                w = b;
+                break;
+            }
             auto* l = new QLabel(parent);
             l->setWordWrap(true);
             w = l;
@@ -293,9 +302,23 @@ void CoucheControles::poserValeurs(Entree& e) {
             break;
         }
         case GenreControle::Texte: {
+            if (auto* b = qobject_cast<QProgressBar*>(w)) {
+                b->setValue((int)std::lround(std::min(1.0, std::max(0.0, c.jauge)) * 1000));
+                break;
+            }
+            auto* label = static_cast<QLabel*>(w);
+            if (!c.icone.empty()) {
+                // L'icône d'une boîte standard, celle du système.
+                const QStyle::StandardPixmap genre =
+                    c.icone == "error"  ? QStyle::SP_MessageBoxCritical
+                    : c.icone == "warn" ? QStyle::SP_MessageBoxWarning
+                                        : QStyle::SP_MessageBoxInformation;
+                label->setPixmap(label->style()->standardIcon(genre).pixmap(32, 32));
+                break;
+            }
             QStringList lignes;
             for (const auto& l : c.chaine) lignes << QString::fromStdString(l);
-            static_cast<QLabel*>(w)->setText(lignes.join(QLatin1Char('\n')));
+            label->setText(lignes.join(QLatin1Char('\n')));
             break;
         }
         case GenreControle::Curseur: {
@@ -457,6 +480,7 @@ void CoucheControles::appliquer(const Figure& figure) {
         auto it = entrees_.find(c.identifiant);
         if (it == entrees_.end()) continue;
         if (it->second.modele.genre != c.genre || it->second.modele.parent != c.parent ||
+            (it->second.modele.jauge >= 0) != (c.jauge >= 0) ||
             (c.genre == GenreControle::Saisie &&
              multiligne(c) != multiligne(it->second.modele))) {
             if (it->second.widget) {

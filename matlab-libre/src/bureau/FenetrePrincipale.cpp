@@ -40,6 +40,7 @@
 
 #include "ConsoleCommandes.h"
 #include "Editeur.h"
+#include "BoitesDialogue.h"
 #include "FenetreFigure.h"
 #include "FenetreAide.h"
 #include "FenetreProfileur.h"
@@ -132,6 +133,12 @@ FenetrePrincipale::FenetrePrincipale() {
     connect(moteur_, &Moteur::nomsConnus, this,
             [this](const QStringList& noms) { nomsConnus_ = noms; });
     connect(moteur_, &Moteur::commandeFinie, this, &FenetrePrincipale::surCommandeFinie);
+    // Une boîte modale que demande le fil de calcul (questdlg, inputdlg,
+    // uigetfile...) : elle s'ouvre ici, et sa réponse le réveille.
+    connect(moteur_, &Moteur::dialogueDemande, this, [this](const DemandeDialogue& d) {
+        ouvrirDialogue(this, d,
+                       [m = moteur_](const ReponseDialogue& r) { m->repondreDialogue(r); });
+    });
     // Des rappels qui s'exécutent hors commande : occupé le temps qu'ils
     // durent, Ctrl-C les interrompt.
     connect(moteur_, &Moteur::rappelsEnCours, this, [this](bool enCours) {

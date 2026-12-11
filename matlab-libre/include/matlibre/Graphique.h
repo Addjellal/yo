@@ -349,6 +349,12 @@ struct Controle {
     double pasPetit = 0.01, pasGrand = 0.1;  // SliderStep
     // Un groupe de boutons : l'identifiant du bouton choisi, 0 sans.
     int selection = 0;
+    // L'icône d'une boîte standard (errordlg, warndlg, helpdlg, msgbox) :
+    // 'error', 'warn', 'help', ou vide.
+    std::string icone;
+    // La jauge d'une barre d'attente (waitbar) : sa fraction dans [0, 1],
+    // ou négative pour un contrôle ordinaire.
+    double jauge = -1;
     // Le nombre d'écritures du programme (set, h.Value = …). Un geste de
     // l'utilisateur ne le change pas : la fenêtre ne réécrit un widget que
     // lorsque le programme y a touché, jamais sous les doigts de celui qui
