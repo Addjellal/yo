@@ -264,7 +264,11 @@ FONCTION(fnDbstack) {
     for (std::size_t k = 0; k < n; ++k) {
         s.st->champs["file"][k] = Valeur::texte(cadres[k]->fichier);
         s.st->champs["name"][k] = Valeur::texte(cadres[k]->nom);
-        s.st->champs["line"][k] = Valeur::scalaire(cadres[k]->ligne);
+        // En pause (K>>), les commandes tapées passent par le cadre arrêté :
+        // sa ligne est celle de l'arrêt, que le débogueur a retenue.
+        const bool arrete = k == 0 && it.debogueur.enPause;
+        s.st->champs["line"][k] =
+            Valeur::scalaire(arrete ? it.debogueur.ligneCourante : cadres[k]->ligne);
     }
     return {s};
 }

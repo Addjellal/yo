@@ -155,6 +155,9 @@ struct FonctionUtilisateur {
     bool cachee = false, scellee = false;
     std::vector<std::string> etiquettes;
     std::vector<std::string> marques;   // TestTags = {...}
+    // Pour un constructeur : appelle-t-il « obj@Parent » ? Calculé une fois
+    // par parent, sous le verrou de Communs.cpp.
+    mutable std::map<std::string, bool> appelleParent;
     // La classe dont le code a accès aux membres restreints : celle d'une
     // méthode, d'un accesseur, d'une fonction locale du fichier classdef,
     // et de leurs fonctions imbriquées. Vide hors d'une classe.

@@ -189,9 +189,11 @@ bool Interpreteur::accesPermis(const NiveauAcces& niveau, const std::string& d,
 // refer to this property access the property of the class defining the
 // method ». MatLibre range les propriétés à plat ; on laisse au moins la
 // classe qui déclare sa propre propriété privée y accéder.
-static bool proprePrivee(const std::shared_ptr<DefinitionClasse>& k, const std::string& nom,
-                         bool lecture) {
-    if (!k) return false;
+static bool proprePrivee(const DefinitionClasse& def, const std::shared_ptr<DefinitionClasse>& k,
+                         const std::string& nom, bool lecture) {
+    // L'objet doit être de la classe K ou d'une sous-classe : une classe
+    // sans lien qui déclare une privée du même nom n'y a pas accès.
+    if (!k || (def.nom != k->nom && !contient(def.ancetres, k->nom))) return false;
     const AttributsPropriete* p = k->attributsDe(nom);
     if (!p || p->definisseur != k->nom) return false;
     return (lecture ? p->lecture : p->ecriture).genre == Visibilite::Privee;
@@ -201,7 +203,7 @@ void Interpreteur::verifierLecture(const DefinitionClasse& def, const std::strin
     const AttributsPropriete* a = def.attributsDe(nom);
     if (!a || a->lecture.publique()) return;
     auto k = classeDuCode();
-    if (accesPermis(a->lecture, a->definisseur, k) || proprePrivee(k, nom, true)) return;
+    if (accesPermis(a->lecture, a->definisseur, k) || proprePrivee(def, k, nom, true)) return;
     erreur("MATLAB:class:GetProhibited",
            "Getting the '" + nom + "' property of the '" + a->definisseur +
                "' class is not allowed.");
@@ -225,7 +227,7 @@ void Interpreteur::verifierEcriture(const DefinitionClasse& def, const std::stri
         permis = f && f->constructeur && k && k->nom == a->definisseur;
     } else {
         auto k = classeDuCode();
-        permis = accesPermis(a->ecriture, a->definisseur, k) || proprePrivee(k, nom, false);
+        permis = accesPermis(a->ecriture, a->definisseur, k) || proprePrivee(def, k, nom, false);
     }
     if (!permis)
         erreur("MATLAB:class:SetProhibited",
@@ -292,6 +294,8 @@ Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& ex
         def.contexteDefauts->nom = def.nom;
         def.contexteDefauts->classeAcces = classeDefinie(def.nom);
         def.contexteDefauts->nomClasseAcces = def.nom;
+        // Son fichier : le dossier private/ de la classe reste visible.
+        def.contexteDefauts->fichier = def.fichier;
     }
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = def.nom;

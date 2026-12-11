@@ -800,7 +800,9 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
             erreur("MATLAB:Containers:Map:OnlyOneLevel",
                    "Only one level of indexing is supported by a containers.Map.");
         ecrireCarte(base, args[0], v);
-        affectationParPoignee_ = false;
+        // Une containers.Map est une poignée : ce qui la contient n'a pas
+        // changé.
+        affectationParPoignee_ = true;
         return base;
     }
     auto idx = evaluerIndices(e.args, &base, 0, (int)e.args.size());

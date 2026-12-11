@@ -672,7 +672,9 @@ assert(acc.Lecture == 5 && acc.Fixe == 5 && acc.LIMITE == 10, 'rien n''a ete ecr
 cont = ConteneurLectureEssai();
 cont.Poignee.n = 7;
 cont.Liste{1}.n = 8;
-assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8, 'poignee dans une propriete privee');
+cont.Carte('cle') = 9;
+assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8 && cont.Carte('cle') == 9, ...
+       'poignee (et containers.Map) dans une propriete privee');
 for cible = {'cont.Valeur.n = 2;', 'cont.Poignee = [];', 'cont.Liste{2} = 3;'}
     leve = false;
     try
@@ -849,6 +851,16 @@ assert(lireSecretPlusTard() == 3, 'les droits d''une poignee survivent a rehash'
 assert(lireCache(DossierAccesEssai()) == 7, 'methode d''un dossier @C');
 pf = PriveeFilleEssai();
 assert(ischar(pf.lireBase()) && strcmp(pf.lireFille(), 'fille'), 'privee redeclaree');
+leve = false;
+try
+    EspionEssai().lire(CoffreEssai());
+catch err
+    leve = strcmp(err.identifier, 'MATLAB:class:GetProhibited');
+end
+assert(leve, 'une privee du meme nom ne donne pas acces a celle d''une autre classe');
+addpath(fullfile(fileparts(mfilename('fullpath')), 'defautprive'));
+assert(DefautPriveEssai().P == 11, 'une valeur par defaut voit le dossier private/ de sa classe');
+rmpath(fullfile(fileparts(mfilename('fullpath')), 'defautprive'));
 assert(EnfantListeEssai().appel() == 2, 'liste d''acces et heritage multiple');
 leve = false;
 try
@@ -993,6 +1005,13 @@ catch err
     leve = strcmp(err.identifier, 'MATLAB:recursionLimit');
 end
 assert(leve, 'Recursive = true et limite de recursion');
+% Redevenu non recursif, il est appele a chaque notify (il restait muet).
+lr.Callback = @(s, e) noter('rappel');
+lr.Recursive = false;
+journalEvenements = {};
+notify(b6, 'Change');
+notify(b6, 'Change');
+assert(numel(journalEvenements) == 2, 'un ecouteur passe par Recursive reste vivant');
 lv = listener(BasculeEssai(), 'Change', @(s, e) 1);
 assert(isempty(lv.Source), 'l''ecouteur ne retient pas sa source');
 clear global journalEvenements

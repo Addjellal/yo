@@ -98,7 +98,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   sur `MATLAB:recursionLimit`. Un écouteur ne retient pas sa source : sa
   propriété `Source` (en lecture seule, comme `EventName`) est vide quand
   la source n'existe plus, et les écouteurs d'`addlistener` meurent avec
-  elle. Les travailleurs d'un `parfor` n'appellent pas les rappels du
+  elle — sauf quand le rappel capture la source (`@(s, e) obj.reagir()`) :
+  MatLibre n'a pas de ramasse-cycles, et la source et l'écouteur restent
+  alors en mémoire jusqu'à `delete(el)`. Les travailleurs d'un `parfor` n'appellent pas les rappels du
   client. Manquent : les sources qui sont des tableaux d'objets,
   `delete` sur un tableau d'écouteurs (`delete(els)` : les éléments d'un
   tableau d'objets poignées n'y gardent pas leur identité),
@@ -172,9 +174,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   du dehors (`a.PropHandle.Hprop = 7`), un objet valeur non, comme le dit
   la page « Properties Containing Objects » ; MatLibre étend la règle à
   une poignée rangée dans une cellule ou une structure de la propriété
-  (`robot.Bodies{1}.Mass = 2`), cas que la page ne traite pas, et cette
-  même page cite pour le refus un autre texte (« You cannot set the
-  read-only property 'PropValue' of ReadOnlyProps. »).
+  (`robot.Bodies{1}.Mass = 2`) et à une `containers.Map`, cas que la
+  page ne traite pas ; un tableau de poignées (`r.Hs(2).X = 5`) et une
+  poignée à `subsasgn` restent refusés, les éléments d'un tableau de
+  poignées n'y gardant pas leur identité. La page cite pour le refus un
+  autre texte (« You cannot set the read-only property 'PropValue' of
+  ReadOnlyProps. »).
   `struct(obj)` rend tout, sans l'avertissement de MATLAB. `Hidden` et
   l'accès réglent ce que montrent `properties`, `fieldnames`, `methods`
   (ni méthode cachée ou restreinte, ni accesseur `get.X`) et l'affichage

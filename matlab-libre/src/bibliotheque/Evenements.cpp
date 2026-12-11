@@ -240,21 +240,26 @@ void diffuser(Interpreteur& it, const Valeur& source, const std::string& cle,
         const bool recursif = e.champ("Recursive", 0).vrai();
         const auto cle_e = std::make_pair(static_cast<const Interpreteur*>(&it),
                                           static_cast<const ChampsStructure*>(e.st.get()));
+        // Un écouteur non récursif est noté « en cours » le temps de son
+        // rappel ; un écouteur récursif ne l'est jamais.
+        bool note = false;
         {
             std::lock_guard<std::mutex> g(verrou());
-            if (!recursif && enCours().count(cle_e)) continue;
-            enCours().insert(cle_e);
+            if (!recursif) {
+                if (enCours().count(cle_e)) continue;
+                note = enCours().insert(cle_e).second;
+            }
         }
         // L'entrée tombe quoi qu'il arrive : erreur, Ctrl-C, sortie.
         struct Sortie {
             std::pair<const Interpreteur*, const ChampsStructure*> cle;
-            bool recursif;
+            bool note;
             ~Sortie() {
-                if (recursif) return;
+                if (!note) return;
                 std::lock_guard<std::mutex> g(verrou());
                 enCours().erase(cle);
             }
-        } sortie{cle_e, recursif};
+        } sortie{cle_e, note};
         try {
             it.appelerValeur(e.champ("Callback", 0), arguments, 0);
         } catch (const ErreurMatlab& err) {

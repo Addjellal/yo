@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -580,10 +581,21 @@ static bool appelleParent(const NoeudPtr& n, const std::string& parent) {
 // no arguments » (page Subclass Constructors) : avant le corps du
 // constructeur F de DEF, chaque parent qu'il n'appelle pas est construit
 // sans argument.
+static bool appelleParentMemo(const FonctionUtilisateur& f, const std::string& parent) {
+    // Le corps se parcourt une fois par parent, non à chaque objet.
+    static std::mutex verrou;
+    std::lock_guard<std::mutex> g(verrou);
+    auto trouve = f.appelleParent.find(parent);
+    if (trouve != f.appelleParent.end()) return trouve->second;
+    const bool oui = appelleParent(f.corps, parent);
+    f.appelleParent[parent] = oui;
+    return oui;
+}
+
 static Valeur parentsImplicites(Interpreteur& it, const DefinitionClasse& def,
                                 const FonctionUtilisateur& f, Valeur obj) {
     for (const auto& nomParent : def.parents) {
-        if (!it.classeDefinie(nomParent) || appelleParent(f.corps, nomParent)) continue;
+        if (!it.classeDefinie(nomParent) || appelleParentMemo(f, nomParent)) continue;
         std::vector<Valeur> aucun;
         obj = heriterDeParent(it, obj, nomParent, aucun, {}, &def);
     }
