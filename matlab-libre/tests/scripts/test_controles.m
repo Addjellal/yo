@@ -82,7 +82,7 @@ assert(strcmp(l.String, 'un|deux|trois'));     % rendu sous la forme donnée
 l.String = {'a', 'b'};
 assert(iscell(l.String) && numel(l.String) == 2);
 m = uicontrol(f, 'Style', 'popupmenu', 'String', {'x'; 'y'});
-assert(m.Value == 1 || m.Value == 0);
+assert(m.Value == 1 && l.Value == 2);   % un menu choisit son premier élément
 t = uicontrol(f, 'Style', 'text', 'String', 'Etiquette', 'HorizontalAlignment', 'left');
 assert(strcmp(t.HorizontalAlignment, 'left'));
 ext = t.Extent;
@@ -210,6 +210,49 @@ clf;
 assert(isempty(findobj(f, 'Type', 'uicontrol')));
 close(f);
 assert(~ishghandle(b));
+
+%% ------------------------------------- ce que la relecture a fait trouver
+% Deux poignées différentes ne sont pas égales ; les deux axes d'un
+% plotyy non plus (ils ne diffèrent que par leur côté).
+fr = figure('Visible', 'off');
+b1 = uicontrol(fr);
+b2 = uicontrol(fr);
+assert(b1 ~= b2 && ~isequal(b1, b2));
+% Une figure et un bouton réunis : la classe commune, et chaque élément
+% garde la sienne — delete(x(2)) supprime le bouton, non la figure.
+x = [fr; b1];
+assert(strcmp(class(x), 'matlab.graphics.Graphics'));
+assert(strcmp(class(x(2)), 'matlab.ui.control.UIControl'));
+delete(x(2));
+assert(ishghandle(fr) && ~ishghandle(b1));
+% Un conteneur ne devient pas l'enfant de lui-même ni de son enfant.
+p1 = uipanel(fr);
+p2 = uipanel(p1);
+for essai = {p1, p2}
+    erreur = '';
+    try
+        p1.Parent = essai{1};
+    catch err
+        erreur = err.identifier;
+    end
+    assert(strcmp(erreur, 'MATLAB:hg:InvalidParent'));
+end
+% clf dont un DeleteFcn ferme la figure.
+uicontrol(fr, 'DeleteFcn', 'close(gcbf)');
+figure(fr);
+clf;
+assert(~ishghandle(fr));
+% L'axe que le programme a demandé (gca) reste sous un uicontrol.
+fa = figure('Visible', 'off');
+ax = gca;
+uicontrol(fa);
+assert(ishghandle(ax));
+plot(ax, 1:3);
+assert(numel(findobj(fa, 'Type', 'line')) == 1);
+close(fa);
+[axy, ~, ~] = plotyy(1:3, 1:3, 1:3, [3 2 1]);
+assert(axy(1) ~= axy(2) && ~isequal(axy(1), axy(2)));
+close(gcf);
 
 %% ------------------------------------------------- attentes, sans bureau
 % Sans fenêtre où cliquer, uiwait sans délai avertit et rend la main ;

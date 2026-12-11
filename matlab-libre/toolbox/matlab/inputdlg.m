@@ -26,8 +26,13 @@ function reponses = inputdlg(invites, titre, tailles, defauts, options)
 %      end
 %
 %   Voir aussi QUESTDLG, LISTDLG, INPUT, STR2DOUBLE.
-    if nargin < 1 || isempty(invites)
+    if nargin < 1
         invites = {'Input:'};
+    end
+    if isempty(invites)
+        % Aucune invite : rien à demander, aucune réponse.
+        reponses = {};
+        return;
     end
     invites = cellstr(string(invites));
     invites = invites(:);
