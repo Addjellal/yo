@@ -125,6 +125,13 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   property of class 'C' because it is read-only. » (MATLAB R2021a), sous
   l'identifiant `MatLibre:classe:constante`, celui de MATLAB n'étant pas
   publié. Une écriture `obj.P(k) = v` demande aussi le droit de lecture.
+  Un objet poignée rangé dans une propriété en lecture seule se modifie
+  du dehors (`a.PropHandle.Hprop = 7`), un objet valeur non, comme le dit
+  la page « Properties Containing Objects » ; MatLibre étend la règle à
+  une poignée rangée dans une cellule ou une structure de la propriété
+  (`robot.Bodies{1}.Mass = 2`), cas que la page ne traite pas, et cette
+  même page cite pour le refus un autre texte (« You cannot set the
+  read-only property 'PropValue' of ReadOnlyProps. »).
   `struct(obj)` rend tout, sans l'avertissement de MATLAB. `Hidden` et
   l'accès réglent ce que montrent `properties`, `fieldnames`, `methods`
   (ni méthode cachée ou restreinte, ni accesseur `get.X`) et l'affichage

@@ -666,6 +666,23 @@ catch err
                                 '''AccesEssai'' because it is read-only.']), err.message);
 end
 assert(acc.Lecture == 5 && acc.Fixe == 5 && acc.LIMITE == 10, 'rien n''a ete ecrit');
+% Un objet poignee range dans une propriete en lecture seule se modifie du
+% dehors : la propriete n'est pas reecrite (page « Properties Containing
+% Objects ») ; un objet valeur, lui, ne se modifie pas.
+cont = ConteneurLectureEssai();
+cont.Poignee.n = 7;
+cont.Liste{1}.n = 8;
+assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8, 'poignee dans une propriete privee');
+for cible = {'cont.Valeur.n = 2;', 'cont.Poignee = [];', 'cont.Liste{2} = 3;'}
+    leve = false;
+    try
+        eval(cible{1});
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:class:SetProhibited');
+    end
+    assert(leve, sprintf('ecriture refusee : %s', cible{1}));
+end
+assert(cont.Valeur.n == 1 && numel(cont.Liste) == 1, 'la valeur n''a pas change');
 disp('acces aux proprietes : ok');
 
 %% ------------------- acces aux methodes et aux constructeurs (E3)

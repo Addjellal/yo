@@ -238,6 +238,11 @@ public:
     // Vrai le temps d'un appel que l'interpréteur fait de lui-même :
     // l'accès de la méthode n'y est pas contrôlé.
     bool appelImplicite_ = false;
+    // Vrai quand la dernière affectation indexée a fini par écrire une
+    // propriété d'un objet poignée : les conteneurs au-dessus de lui (une
+    // propriété, une cellule, une structure) n'ont pas changé, puisqu'ils
+    // tiennent toujours la même poignée.
+    bool affectationParPoignee_ = false;
     // L'objet tel qu'il s'affiche : sans ses propriétés cachées (Hidden) ni
     // celles qu'on ne peut lire du dehors.
     Valeur vueVisible(const Valeur& v);
