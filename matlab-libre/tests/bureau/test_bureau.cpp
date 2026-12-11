@@ -763,7 +763,22 @@ int main(int argc, char** argv) {
         verifier(attendre([&] { return fenetreFigure(16) == nullptr; }),
                  "un rappel qui ferme sa figure ferme la fenetre");
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
-        envoyer(fenetre, QStringLiteral("close([11 12 13 14 15]); figure(1);"));
+        // Un panneau qui change de parent avec ses enfants : la fenetre
+        // recree le panneau et ce qu'il porte (elle plantait sur un widget
+        // detruit).
+        envoyer(fenetre, QStringLiteral(
+            "fq = figure(17); pa = uipanel(fq, 'Position', [0 0 .5 1]); "
+            "pb = uipanel(fq, 'Position', [.5 0 .5 1]); uicontrol(pb, 'String', 'Dedans');"));
+        verifier(attendre([&] { return bouton(17, QStringLiteral("Dedans")) != nullptr; }),
+                 "le bouton du panneau parait");
+        envoyer(fenetre, QStringLiteral("pb.Parent = pa;"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral("pb.Title = 'Deplace';"));
+        verifier(attendre([&] {
+                     return !fenetre.occupe() && bouton(17, QStringLiteral("Dedans")) != nullptr;
+                 }),
+                 "un panneau deplace garde ses enfants, et le bureau ne plante pas");
+        envoyer(fenetre, QStringLiteral("close([11 12 13 14 15 17]); figure(1);"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
     }
 

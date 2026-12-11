@@ -344,6 +344,9 @@ void Moteur::demarrer() {
             }
             // « K>> » de MATLAB : on evalue dans l'espace de travail ou
             // l'execution s'est arretee, sans la reprendre.
+            // Pendant l'evaluation, le fil ne dort plus : la fenetre doit
+            // passer par la file des gestes au lieu d'agir en direct.
+            evaluationArret_ = true;
             try {
                 moteur.executerTexte(expression.toStdString(), "<K>>");
             } catch (const InterruptionUtilisateur&) {
@@ -357,6 +360,7 @@ void Moteur::demarrer() {
                 // d'evenements Qt, qui n'accepte aucune exception.
                 *flux_ << "Error: interrompu.\n";
             }
+            evaluationArret_ = false;
             viderSortie();
             publierEtat();
         }
@@ -1038,22 +1042,32 @@ void Moteur::traiterGestes() {
 
 void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) {
     // La fenetre doit avoir la figure, et ses boutons, avant qu'on dorme.
+    // Les figures seulement : republier l'espace de travail a chaque
+    // pause d'une animation couterait plus que l'animation.
     viderSortie();
-    publierEtat();
+    publierFigures();
+    // Au-dela d'un an, une attente n'a pas de fin : la duree convertie
+    // deborderait.
+    const bool sansFin = delai < 0 || !(delai < 3.2e7);
     const auto echeance =
-        delai < 0 ? std::chrono::steady_clock::time_point::max()
-                  : std::chrono::steady_clock::now() +
-                        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                            std::chrono::duration<double>(delai));
+        sansFin ? std::chrono::steady_clock::time_point::max()
+                : std::chrono::steady_clock::now() +
+                      std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                          std::chrono::duration<double>(delai));
     while (!fini()) {
         verifierInterruption();
         if (fermeture_.load()) throw InterruptionUtilisateur();
-        if (viderGestes(fini)) continue;
+        // Des gestes qui arrivent sans cesse ne doivent pas prolonger une
+        // pause au-dela de son delai.
+        if (viderGestes(fini)) {
+            if (!sansFin && std::chrono::steady_clock::now() >= echeance) break;
+            continue;
+        }
         std::unique_lock<std::mutex> verrou(verrouGestes_);
         auto reveil = [this] {
             return !gestes_.empty() || (it_ && it_->interruption.load()) || fermeture_.load();
         };
-        if (delai < 0) {
+        if (sansFin) {
             signalGestes_.wait(verrou, reveil);
         } else if (!signalGestes_.wait_until(verrou, echeance, reveil)) {
             break;

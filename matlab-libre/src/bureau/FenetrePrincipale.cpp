@@ -1139,7 +1139,7 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
             // Un geste de la souris entre dans la figure du moteur, sans
             // rien écrire dans la console : c'est ainsi que MATLAB le fait.
             connect(fenetre, &FenetreFigure::vueReglee, this, [this](const ReglageVue& r) {
-                versFileFigures([this, r] { moteur_->reglerVue(r); });
+                versFileFigures([m = moteur_, r] { m->reglerVue(r); });
             });
             // Un geste sur un contrôle, et la croix d'une figure qui a son
             // CloseRequestFcn : le fil de calcul les traite, même quand il
@@ -1192,15 +1192,16 @@ void FenetrePrincipale::surFermetureFigure(int numero) {
     fermeturesEnAttente_.insert(numero);
     if (FenetreFigure* fenetre = fenetresFigures_.take(numero)) fenetre->deleteLater();
     empreintesFigures_.remove(numero);
-    versFileFigures([this, numero] { moteur_->fermerFigure(numero); });
+    versFileFigures([m = moteur_, numero] { m->fermerFigure(numero); });
 }
 
 // Ce que fait une fenêtre de figure passe par la file des gestes : un
 // moteur qui attend dans uiwait ne dépile plus sa file d'événements, mais
-// il traite les gestes. Arrêté au débogueur, il ne traite rien ; l'action
-// se fait alors en direct, comme versMoteur.
+// il traite les gestes. Endormi au débogueur, il ne traite rien ; l'action
+// se fait alors en direct, comme versMoteur. Pendant une évaluation à
+// « K>> », il calcule : l'action passe par la file.
 void FenetrePrincipale::versFileFigures(std::function<void()> action) {
-    if (moteur_->arrete()) {
+    if (moteur_->endormi()) {
         action();
         return;
     }
