@@ -56,6 +56,8 @@ struct EvenementControle {
 // groupe), dans le fil de calcul. Une erreur du rappel est écrite comme
 // MATLAB l'écrit ; elle n'interrompt pas l'appelant.
 void executerEvenementControle(Interpreteur& it, const EvenementControle& e);
+// Supprime une figure : les DeleteFcn de ses contrôles, puis la figure.
+void supprimerFigure(Interpreteur& it, int numero);
 // La croix de la fenêtre : CloseRequestFcn s'il y en a une, sinon la
 // figure est supprimée.
 void demanderFermetureFigure(Interpreteur& it, int numero);

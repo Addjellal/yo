@@ -1184,9 +1184,14 @@ void Moteur::demanderFermeture(int numero) {
 // sinon la prochaine publication la ferait reapparaitre.
 void Moteur::fermerFigure(int numero) {
     if (!it_) return;
-    it_->figures.erase(numero);
-    if (!it_->figures.count(it_->figureCourante))
-        it_->figureCourante = it_->figures.empty() ? 0 : it_->figures.begin()->first;
+    // Les DeleteFcn des controles passent, comme MATLAB quand on detruit
+    // la figure.
+    try {
+        supprimerFigure(*it_, numero);
+    } catch (const ErreurMatlab& e) {
+        *flux_ << rapportErreur(e);
+        it_->figures.erase(numero);
+    }
     empreintesEnvoyees_.erase(numero);
     publierEtat();
 }

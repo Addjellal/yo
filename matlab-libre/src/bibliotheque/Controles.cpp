@@ -678,7 +678,15 @@ void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::str
             const Controle* a = trouverControle(f, ancetre);
             ancetre = a ? a->parent : 0;
         }
+        // Le bouton choisi qui quitte son groupe n'y est plus choisi ; celui
+        // qui arrive dans un groupe sans choix le devient.
+        if (Controle* ancien = trouverControle(f, c->parent))
+            if (ancien->selection == c->identifiant) ancien->selection = 0;
         c->parent = nouveau;
+        if (Controle* groupe = trouverControle(f, nouveau))
+            if (groupe->genre == GenreControle::GroupeBoutons && groupe->selection == 0 &&
+                estBouton(c->genre))
+                choisirDansGroupe(f, *groupe, c->identifiant);
         return;
     }
     if (const char* simple = nomSimple(nom)) {
@@ -719,6 +727,9 @@ void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::str
         if (!genreDepuisStyle(texteOuErreur(v, "Style"), g))
             erreur("MATLAB:hg:InvalidProperty",
                    "Invalid value for 'Style' property: '" + v.versTexte() + "'.");
+        if (!estBouton(g))
+            if (Controle* groupe = trouverControle(f, c->parent))
+                if (groupe->selection == c->identifiant) groupe->selection = 0;
         c->genre = g;
         if (!vals.chaine.estVide()) c->chaine = lignesDe(vals.chaine, g);
         return;
@@ -1027,12 +1038,17 @@ void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
         }
         valeursDe(*f, c->identifiant).chaine = v;
     }
+    // Le geste est la dernière écriture : la fenêtre se remet d'accord avec
+    // le modèle, même si le programme avait écrit pendant qu'on tapait.
+    if (e.aTexte || e.aValeur) ++c->revision;
     int groupeChange = 0, ancien = 0;
+    bool dansGroupe = false;
     if (e.aValeur) {
         c->valeur = e.valeur;
         if (estBouton(c->genre) && c->parent != 0) {
             Controle* groupe = trouverControle(*f, c->parent);
             if (groupe && groupe->genre == GenreControle::GroupeBoutons) {
+                dansGroupe = true;
                 // Dans un groupe, cliquer un bouton le choisit toujours : on
                 // ne relâche pas le bouton choisi en le recliquant.
                 ancien = groupe->selection;
@@ -1041,9 +1057,6 @@ void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
                     choisirDansGroupe(*f, *groupe, c->identifiant);
                     groupeChange = groupe->identifiant;
                 }
-                // Recliquer le bouton choisi ne le relâche pas : si la
-                // fenêtre l'a décoché, elle doit le recocher.
-                if (e.valeur.size() != 1 || e.valeur[0] != c->maximum) ++c->revision;
             }
         }
     }
@@ -1066,6 +1079,10 @@ void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
         }
         return;
     }
+    // Un bouton d'un groupe n'a pas de rappel à lui : c'est le groupe qui
+    // répond (page uibuttongroup : « You cannot define callbacks for the
+    // individual buttons »), que la sélection change ou non.
+    if (dansGroupe) return;
     Valeur rappel;
     if (f->valeursInterface) {
         auto v = f->valeursInterface->controles.find(e.controle);
@@ -1074,6 +1091,21 @@ void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
     lancerRappel(it, rappel, source,
                  donneesEvenement("matlab.ui.eventdata.ActionData", source, "Action"),
                  e.figure, "UIControl Callback");
+}
+
+void supprimerFigure(Interpreteur& it, int numero) {
+    auto trouve = it.figures.find(numero);
+    if (trouve == it.figures.end() || !trouve->second) return;
+    // Les DeleteFcn des contrôles d'abord, comme MATLAB quand la figure est
+    // détruite. Un rappel peut avoir fermé la figure : on relit.
+    std::vector<int> premiers;
+    for (const auto& c : trouve->second->controles)
+        if (c.parent == 0) premiers.push_back(c.identifiant);
+    for (auto c = premiers.rbegin(); c != premiers.rend(); ++c)
+        supprimerControle(it, numero, *c);
+    it.figures.erase(numero);
+    if (!it.figures.count(it.figureCourante))
+        it.figureCourante = it.figures.empty() ? 0 : it.figures.begin()->first;
 }
 
 void demanderFermetureFigure(Interpreteur& it, int numero) {
@@ -1088,9 +1120,7 @@ void demanderFermetureFigure(Interpreteur& it, int numero) {
         lancerRappel(it, rappel, figure, Valeur::vide(), numero, "Figure CloseRequestFcn");
         return;
     }
-    it.figures.erase(numero);
-    if (!it.figures.count(it.figureCourante))
-        it.figureCourante = it.figures.empty() ? 0 : it.figures.begin()->first;
+    supprimerFigure(it, numero);
 }
 
 namespace {
@@ -1579,6 +1609,17 @@ FONCTION(fnGet) {
             return {toutesProprietes(it, elementPoignee(h, 0))};
         return precedentGet(it, args, nargout);
     }
+    // get(h, {'String','Style'}) : une ligne par objet, une colonne par
+    // propriété.
+    if (args[1].estCellule()) {
+        const std::size_t n = std::max<std::size_t>(1, h.nelem()), m = args[1].nelem();
+        Valeur cellule = Valeur::celluleDims({(int)n, (int)m});
+        for (std::size_t k = 0; k < n; ++k)
+            for (std::size_t j = 0; j < m; ++j)
+                cellule.cellules[j * n + k] =
+                    lireElement(it, elementPoignee(h, k), args[1].cellules[j].versTexte());
+        return {cellule};
+    }
     const std::string nom = args[1].versTexte();
     if (h.nelem() == 1) {
         const Valeur p = elementPoignee(h, 0);
@@ -1642,11 +1683,26 @@ FONCTION(fnFigure) {
     return r;
 }
 
+int figureDesignee(Interpreteur& it, const Valeur& v);
+
 FONCTION(fnClf) {
-    auto r = precedentClf(it, args, nargout);
+    // clf(f) vise la figure f : celle-là devient courante le temps du clf
+    // d'origine, qui ne lit que la figure courante.
+    int numero = it.figureCourante;
+    for (const auto& a : args)
+        if (!(a.estTexte() || a.estChaine())) {
+            const int n = figureDesignee(it, a);
+            if (n) numero = n;
+        }
+    const int avant = it.figureCourante;
+    it.figureCourante = numero;
+    std::vector<Valeur> reste;
+    for (const auto& a : args)
+        if (a.estTexte() || a.estChaine()) reste.push_back(a);
+    auto r = appelerPrecedent(precedentClf, it, reste, nargout);
+    if (it.figures.count(avant)) it.figureCourante = avant;
     // clf efface aussi les contrôles de la figure, enfants comme les axes.
     // Le numéro, non l'itérateur : un DeleteFcn peut fermer la figure.
-    const int numero = it.figureCourante;
     auto f = it.figures.find(numero);
     if (f != it.figures.end() && f->second) {
         std::vector<int> premiers;
@@ -1769,7 +1825,7 @@ FONCTION(fnClose) {
             if (it.figures.count(n)) toutesFermees = false;
             continue;
         }
-        it.figures.erase(n);
+        supprimerFigure(it, n);
     }
     if (!it.figures.count(it.figureCourante))
         it.figureCourante = it.figures.empty() ? 0 : it.figures.begin()->first;
@@ -2197,16 +2253,23 @@ FONCTION(fnTerminal) {
 
 // --- vue d'une poignée ------------------------------------------------------
 
-bool vueControle(Interpreteur& it, const Valeur& p, Valeur& vue) {
-    if (!estPoigneeControle(p) && !(p.nomObjet == CLASSE_GRAPHIQUE && p.aChamp(CHAMP_CLASSE)))
+bool vueControle(Interpreteur& it, const Valeur& objet, Valeur& vue) {
+    if (!estPoigneeControle(objet) &&
+        !(objet.nomObjet == CLASSE_GRAPHIQUE && objet.aChamp(CHAMP_CLASSE)))
         return false;
-    vue = Valeur::structureVide();
-    vue.classe = Classe::Objet;
-    if (p.nelem() != 1) {
-        vue.nomObjet = p.nomObjet == CLASSE_GRAPHIQUE ? "Graphics" : "UIControl";
-        vue.dims = p.dims;
+    if (objet.nelem() != 1) {
+        vue = Valeur::structureVide();
+        vue.classe = Classe::Objet;
+        vue.nomObjet = objet.nomObjet == CLASSE_GRAPHIQUE ? "Graphics" : "UIControl";
+        vue.dims = objet.dims;
         return true;
     }
+    // L'élément d'un tableau mêlé : sous sa vraie classe. Une figure, un
+    // axe, une courbe se montrent comme sans nous.
+    const Valeur p = elementPoignee(objet, 0);
+    if (!estPoigneeControle(p)) return precedentVue && precedentVue(it, p, vue);
+    vue = Valeur::structureVide();
+    vue.classe = Classe::Objet;
     Designe d = designe(it, p);
     std::vector<const char*> noms;
     std::string classe;
@@ -2280,6 +2343,15 @@ void enregistrerControles(Interpreteur& it) {
             return precedentEcrire && precedentEcrire(m, objet, nom, valeur);
         };
         crochetSupprimerGraphique = [](Interpreteur& m, const Valeur& objet) {
+            // delete(f) : les DeleteFcn des contrôles de la figure passent.
+            if (estPoigneeFigure(objet) || (objet.classe == Classe::Objet &&
+                                             objet.nomObjet == CLASSE_FIGURE)) {
+                for (std::size_t k = 0; k < objet.nelem(); ++k) {
+                    const Valeur n = objet.champ("NumeroFigure", k);
+                    if (n.estNumerique() && !n.estVide()) supprimerFigure(m, (int)n.scal());
+                }
+                return true;
+            }
             if (!demandeElements(objet))
                 return precedentSupprimer && precedentSupprimer(m, objet);
             for (std::size_t k = 0; k < objet.nelem(); ++k) {
@@ -2287,6 +2359,8 @@ void enregistrerControles(Interpreteur& it) {
                 if (estPoigneeControle(p))
                     supprimerControle(m, (int)p.champ("NumeroFigure").scal(),
                                       (int)p.champ("NumeroControle").scal());
+                else if (estPoigneeFigure(p))
+                    supprimerFigure(m, (int)p.champ("NumeroFigure").scal());
                 else if (precedentSupprimer)
                     precedentSupprimer(m, p);
             }
