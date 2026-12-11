@@ -258,6 +258,9 @@ bool lapackGeneral(Mat<cplx> a, std::vector<cplx>& valeurs, Mat<cplx>* vecteurs)
 bool lapackSVD(Mat<double> a, char job, std::vector<double>& s, Mat<double>& U,
                Mat<double>& V) {
     const int m = a.l, n = a.c, r = std::min(m, n);
+    // Matrice vide : dgesdd sort sans toucher U ni VT, qui resteraient nulles.
+    // Le repli écrit à la main les complète en bases orthonormées.
+    if (r == 0) return false;
     s.assign((std::size_t)r, 0.0);
     const int ucol = job == 'A' ? m : job == 'S' ? r : 1;
     const int vtl = job == 'A' ? n : job == 'S' ? r : 1;
@@ -285,6 +288,9 @@ bool lapackSVD(Mat<double> a, char job, std::vector<double>& s, Mat<double>& U,
 
 bool lapackSVD(Mat<cplx> a, char job, std::vector<double>& s, Mat<cplx>& U, Mat<cplx>& V) {
     const int m = a.l, n = a.c, r = std::min(m, n);
+    // Matrice vide : dgesdd sort sans toucher U ni VT, qui resteraient nulles.
+    // Le repli écrit à la main les complète en bases orthonormées.
+    if (r == 0) return false;
     s.assign((std::size_t)r, 0.0);
     const int ucol = job == 'A' ? m : job == 'S' ? r : 1;
     const int vtl = job == 'A' ? n : job == 'S' ? r : 1;
