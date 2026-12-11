@@ -18,3 +18,5 @@ xtickangle ytickangle ztickangle
 sgtitle subtitle
 ishandle isgraphics gco gcbo findall ancestor
 open_system
+uipanel uibuttongroup gcbf guidata guihandles closereq uiwait uiresume waitfor
+msgbox errordlg warndlg helpdlg questdlg listdlg uigetfile uiputfile uigetdir waitbar

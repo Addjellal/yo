@@ -102,8 +102,27 @@
 %   inputParser   - Contrôle des arguments d'une fonction
 %   memoize       - Garde les résultats d'une fonction
 %   MemoizedFunction - L'objet que rend memoize
-%   inputdlg      - Demande des valeurs à l'utilisateur
+%   inputdlg      - Boîte de saisie
+%   questdlg      - Boîte de question à boutons
+%   listdlg       - Boîte de choix dans une liste
+%   msgbox        - Boîte de message
+%   errordlg      - Boîte d'erreur
+%   warndlg       - Boîte d'avertissement
+%   helpdlg       - Boîte d'aide
+%   waitbar       - Barre d'attente
+%   uigetfile     - Choix d'un fichier à ouvrir
+%   uiputfile     - Choix d'un fichier à enregistrer
+%   uigetdir      - Choix d'un dossier
 %   allchild      - Enfants d'un objet graphique, cachés compris
+%   uicontrol     - Commande d'interface dans une figure
+%   uibuttongroup - Groupe de boutons exclusifs
+%   gcbo, gcbf    - Objet et figure du rappel en cours
+%   guidata       - Données d'une interface
+%   guihandles    - Objets d'une interface, par leur Tag
+%   closereq      - Fermeture par défaut d'une figure
+%   findobj       - Objets graphiques par leurs propriétés
+%   findall       - Objets graphiques, cachés compris
+%   waitfor       - Attend la suppression d'un objet ou une propriété
 %   numlock       - État du verrouillage numérique
 %
 % Cartes de couleurs
@@ -720,6 +739,23 @@ CLEARALLMEMOIZEDCACHES Vide les caches de toutes les fonctions mémoïsées.
      s.CacheOccupancyPercent         % le cache s'est rempli a nouveau
 
   Voir aussi MEMOIZE, CLEARCACHE, STATS.
+```
+
+## `closereq`
+
+```
+CLOSEREQ Rappel de fermeture par défaut d'une figure.
+  CLOSEREQ supprime la figure courante : c'est la valeur par défaut de
+  CloseRequestFcn, que CLOSE et la croix de la fenêtre appellent. Dans
+  un CloseRequestFcn écrit à la main, DELETE(F) supprime la figure sans
+  rappeler CloseRequestFcn.
+
+  Exemple :
+     f = figure('Visible', 'off');
+     closereq
+     ishghandle(f)                   % false
+
+  Voir aussi CLOSE, DELETE, FIGURE.
 ```
 
 ## `colamd`
@@ -1500,6 +1536,30 @@ ERRORBAR Courbe avec barres d'erreur.
   Voir aussi PLOT, BAR, STAIRS, STD.
 ```
 
+## `errordlg`
+
+```
+ERRORDLG Boîte d'erreur.
+  F = ERRORDLG(MESSAGE) ouvre une boîte non modale qui montre MESSAGE avec
+  l'icône 'error' et un bouton OK, et rend son objet Figure. Le titre
+  par défaut est 'Error Dialog', le message 'This is the default error.', comme dans
+  MATLAB.
+  F = ERRORDLG(MESSAGE,TITRE) lui donne un titre.
+  F = ERRORDLG(MESSAGE,TITRE,MODE) : 'non-modal' (défaut) ; 'modal' et
+  'replace' remplacent la boîte de même titre ; une structure à champs
+  WindowStyle et Interpreter est acceptée aussi.
+
+  L'exécution continue pendant que la boîte est ouverte : UIWAIT(F)
+  attend qu'on la ferme. Sans bureau, le titre et le message s'écrivent
+  sur la sortie.
+
+  Exemple :
+     f = errordlg('Fichier introuvable', 'Lecture');
+     close(f)
+
+  Voir aussi MSGBOX, ERRORDLG, WARNDLG, HELPDLG, UIWAIT.
+```
+
 ## `exportgraphics`
 
 ```
@@ -1816,20 +1876,18 @@ FIMPLICIT3 Surface implicite F(x,y,z) = 0.
 ## `findall`
 
 ```
-FINDALL Cherche des objets graphiques, y compris ceux qui se cachent.
-  H = FINDALL(...) prend les mêmes arguments que FINDOBJ et rend les
-  mêmes objets, en plus de ceux dont la poignée est masquée.
-
-  Dans MatLibre, aucune poignée n'est masquée : FINDALL et FINDOBJ y
-  rendent donc exactement la même chose. La fonction existe pour que le
-  programme écrit pour MATLAB tourne sans retouche, et la différence
-  est dite ici plutôt que laissée à découvrir.
+FINDALL Cherche tous les objets graphiques, cachés compris.
+  H = FINDALL(...) prend les mêmes arguments que FINDOBJ, et rend aussi
+  les objets dont HandleVisibility vaut 'off' ou 'callback'.
 
   Exemple :
-     figure; plot(1:3);
-     numel(findall(gca, 'Type', 'line'))   % 1
+     f = figure('Visible', 'off', 'HandleVisibility', 'off');
+     b = uicontrol(f, 'Tag', 'cache');
+     isempty(findobj('Tag', 'cache'))        % true
+     numel(findall(f, 'Tag', 'cache'))       % 1
+     delete(f)
 
-  Voir aussi FINDOBJ, GCA, GCF, ALLCHILD.
+  Voir aussi FINDOBJ, ALLCHILD.
 ```
 
 ## `findgroups`
@@ -1855,30 +1913,36 @@ FINDGROUPS Numérote les groupes d'un tableau de classement.
 
 ```
 FINDOBJ Cherche des objets graphiques par leurs propriétés.
-  H = FINDOBJ rend toutes les courbes de l'axe courant.
-
-  H = FINDOBJ('Type','line') ne rend que les courbes ; 'text' ne rend
-  que les textes.
+  H = FINDOBJ rend la racine graphique et tous ses descendants : les
+  figures (la courante en tête), puis leurs axes, courbes, contrôles,
+  panneaux, du plus récent au plus ancien.
 
   H = FINDOBJ('Nom',VALEUR) ne garde que les objets dont la propriété
-  nommée vaut VALEUR — par exemple FINDOBJ('Color','#FF0000') ou
-  FINDOBJ('LineWidth',2).
+  nommée vaut VALEUR — FINDOBJ('Type','line'), FINDOBJ('Tag','ok').
+  Un texte se compare sans égard à la casse ; une couleur s'écrit en
+  texte ou en triplet.
+  H = FINDOBJ('-property','Nom') garde les objets qui ont la propriété.
+  H = FINDOBJ('-regexp','Nom',MOTIF) compare un texte à une expression
+  régulière.
+  '-not' nie le critère qui suit ; '-and' (défaut), '-or' et '-xor'
+  les relient ; une cellule groupe des critères.
 
-  H = FINDOBJ(AX,...) cherche dans l'axe AX plutôt que dans l'axe
-  courant.
+  H = FINDOBJ(OBJETS,...) cherche dans OBJETS et leurs descendants ;
+  FINDOBJ(OBJETS,'-depth',D,...) jusqu'à D niveaux sous eux ;
+  FINDOBJ(OBJETS,'flat',...) dans OBJETS seulement.
 
-  MATLAB cherche dans tout l'arbre des objets graphiques, figures
-  comprises ; MatLibre s'en tient au contenu d'un axe, qui est ce que
-  son modèle porte.
+  Un objet dont HandleVisibility vaut 'off' n'est pas rendu, ni ses
+  descendants ; FINDALL les rend.
 
   Exemples :
+     f = figure('Visible', 'off');
      plot(1:10, 'r'); hold on; plot((1:10).^2, 'b'); hold off
-     rouges = findobj('Color', '#FF0000');
-     set(rouges, 'LineWidth', 3);
+     numel(findobj(f, 'Type', 'line'))       % 2
+     b = uicontrol(f, 'Style', 'pushbutton', 'Tag', 'ok');
+     isequal(findobj(f, 'Tag', 'ok'), b)     % true
+     close(f)
 
-     textes = findobj('Type', 'text');
-
-  Voir aussi GCA, GCF, GET, SET, GCO, ALLCHILD.
+  Voir aussi FINDALL, GCA, GCF, GET, SET, ANCESTOR.
 ```
 
 ## `flag`
@@ -1991,21 +2055,33 @@ FSURF Trace une surface donnée par une poignée.
   Voir aussi SURF, FCONTOUR, FMESH, FPLOT, EZSURF, MESHGRID.
 ```
 
+## `gcbf`
+
+```
+GCBF Figure de l'objet dont le rappel s'exécute.
+  F = GCBF rend la figure qui contient l'objet dont le rappel est en
+  cours (cet objet peut être la figure elle-même). Hors d'un rappel, F
+  est vide. C'est la seconde sortie de GCBO.
+
+  Exemple :
+     isempty(gcbf())                 % true
+
+  Voir aussi GCBO, GCF, UICONTROL.
+```
+
 ## `gcbo`
 
 ```
-GCBO Poignée de l'objet dont le rappel s'exécute.
-  H = GCBO() rend la poignée de l'objet dont le rappel est en cours ;
-  [H,F] = GCBO() rend aussi sa figure.
-
-  MatLibre n'exécute pas les rappels d'objets graphiques : hors d'un
-  rappel, MATLAB rend lui aussi un tableau vide, et c'est donc la
-  réponse exacte.
+GCBO Objet dont le rappel s'exécute.
+  H = GCBO rend l'objet graphique dont le rappel est en cours : le
+  bouton qu'on vient de cliquer, par exemple. [H,F] = GCBO rend aussi
+  la figure qui le contient. Hors d'un rappel, les deux sont vides,
+  comme dans MATLAB.
 
   Exemple :
-     isempty(gcbo())                 % 1 : aucun rappel en cours
+     isempty(gcbo())                 % true
 
-  Voir aussi GCO, GCA, GCF.
+  Voir aussi GCBF, GCO, GCF, UICONTROL.
 ```
 
 ## `gco`
@@ -2430,6 +2506,47 @@ GTEXT Pose un texte sur la figure.
   Voir aussi TEXT, TITLE, XLABEL, ANNOTATION, GNAME.
 ```
 
+## `guidata`
+
+```
+GUIDATA Range ou relit les données d'une interface.
+  GUIDATA(H,DONNEES) range DONNEES dans la figure de H (H lui-même si
+  c'est une figure, sinon la figure qui le contient). Une figure ne
+  garde qu'une valeur : un nouvel appel remplace la précédente ; une
+  structure en porte plusieurs.
+  DONNEES = GUIDATA(H) les relit ; vide si rien n'est rangé.
+
+  Exemple :
+     f = figure('Visible', 'off');
+     b = uicontrol(f, 'String', 'OK');
+     guidata(b, struct('compte', 3));
+     s = guidata(f);
+     s.compte                        % 3
+     close(f)
+
+  Voir aussi GUIHANDLES, UICONTROL, GCBO.
+```
+
+## `guihandles`
+
+```
+GUIHANDLES Structure des objets d'une interface, par leur Tag.
+  S = GUIHANDLES(H) rend une structure dont chaque champ porte le Tag
+  d'un objet de la figure de H, et vaut cet objet. Les objets sans Tag,
+  ou dont le Tag n'est pas un nom de variable valide, sont omis ; deux
+  objets de même Tag donnent un vecteur.
+  S = GUIHANDLES travaille sur la figure courante.
+
+  Exemple :
+     f = figure('Visible', 'off');
+     uicontrol(f, 'Style', 'edit', 'Tag', 'saisie');
+     s = guihandles(f);
+     get(s.saisie, 'Style')          % 'edit'
+     close(f)
+
+  Voir aussi GUIDATA, FINDOBJ, UICONTROL.
+```
+
 ## `hadamard`
 
 ```
@@ -2488,6 +2605,26 @@ HEATMAP Carte de chaleur d'une matrice.
      heatmap({'a','b','c','d'}, {'a','b','c','d'}, corr(X));
 
   Voir aussi IMAGESC, PCOLOR, COLORMAP, COLORBAR, CONFUSIONMAT, CORR.
+```
+
+## `helpdlg`
+
+```
+HELPDLG Boîte d'aide.
+  HELPDLG ouvre une boîte non modale de titre 'Help Dialog' qui montre
+  'This is the default help', comme dans MATLAB.
+  HELPDLG(MESSAGE) montre MESSAGE avec l'icône d'aide et un bouton OK.
+  HELPDLG(MESSAGE,TITRE) lui donne un titre. Si une boîte d'aide de même
+  titre est ouverte, elle est reprise et son message change.
+  F = HELPDLG(...) rend son objet Figure.
+
+  Sans bureau, le titre et le message s'écrivent sur la sortie.
+
+  Exemple :
+     f = helpdlg('Cliquez sur Calculer', 'Mode d''emploi');
+     close(f)
+
+  Voir aussi MSGBOX, ERRORDLG, WARNDLG, UIWAIT.
 ```
 
 ## `hidden`
@@ -2822,24 +2959,33 @@ INPUTPARSER Contrôle des arguments d'une fonction.
 ## `inputdlg`
 
 ```
-INPUTDLG Demande des valeurs à l'utilisateur.
-  R = INPUTDLG(INVITES) pose une question par invite et rend les
-  réponses dans un tableau de cellules de chaînes. Une réponse vide
-  garde la valeur par défaut ; une interruption rend un tableau vide,
-  comme le bouton Annuler de MATLAB.
+INPUTDLG Boîte de saisie.
+  R = INPUTDLG(INVITES) ouvre une boîte modale à un champ par invite et
+  rend les textes saisis dans une cellule colonne, de haut en bas ;
+  Cancel rend une cellule vide, {}. L'invite par défaut est 'Input:'.
+  R = INPUTDLG(INVITES,TITRE) lui donne un titre.
+  R = INPUTDLG(INVITES,TITRE,TAILLES) règle la hauteur des champs, en
+  lignes : un scalaire pour tous, un vecteur par champ, ou [hauteur
+  largeur] ; une hauteur de 1 ne permet qu'une ligne.
+  R = INPUTDLG(INVITES,TITRE,TAILLES,DEFAUTS) remplit les champs ;
+  DEFAUTS a autant d'éléments que INVITES.
+  R = INPUTDLG(...,OPTIONS) : 'on', ou une structure (Resize,
+  WindowStyle, Interpreter), acceptés.
 
-  R = INPUTDLG(INVITES,TITRE,LIGNES,DEFAUTS) donne un titre, un nombre
-  de lignes par réponse — sans effet ici — et les valeurs proposées.
-
-  MatLibre pose les questions dans la console plutôt que dans une
-  fenêtre : l'interpréteur n'a pas de boucle d'événements modale, et
-  une fausse fenêtre qui rendrait la main aussitôt tromperait le
-  programme qui attend la réponse.
+  Dans le bureau, c'est une vraie boîte. Dans une console dont l'entrée
+  est un terminal, les questions se posent au clavier, une réponse vide
+  gardant la valeur par défaut ; sans l'un ni l'autre (script en lot),
+  INPUTDLG lève MatLibre:dialog:NoDisplay plutôt que de rendre des
+  réponses que personne n'a données.
 
   Exemple :
-     r = inputdlg({'Nom', 'Âge'}, 'Fiche', 1, {'', '30'});
+     try
+         r = inputdlg({'Nom', 'Âge'}, 'Fiche', 1, {'', '30'});
+     catch e
+         e.identifier                % sans bureau ni terminal
+     end
 
-  Voir aussi INPUT, LISTDLG, UIEDITFIELD, KEYBOARD.
+  Voir aussi QUESTDLG, LISTDLG, INPUT, STR2DOUBLE.
 ```
 
 ## `interp2`
@@ -3566,6 +3712,34 @@ LIGHTING Modèle d'éclairage (accepté, sans effet).
   Voir aussi LIGHT, MATERIAL, SHADING, SURFL.
 ```
 
+## `listdlg`
+
+```
+LISTDLG Boîte de choix dans une liste.
+  [INDX,TF] = LISTDLG('ListString',LISTE) ouvre une boîte modale qui
+  montre LISTE (une cellule de textes ou un tableau de chaînes) avec les
+  boutons Select all, Cancel et OK. INDX rend les indices choisis et TF
+  vaut 1 ; Cancel, Échap ou la croix rendent INDX vide et TF à 0.
+  Couples nom-valeur : 'PromptString' (texte au-dessus de la liste),
+  'SelectionMode' ('multiple' par défaut, ou 'single', qui retire
+  Select all), 'ListSize' ([160 300] pixels), 'InitialValue' (1),
+  'Name' (le titre), 'OKString' ('OK'), 'CancelString' ('Cancel').
+
+  Dans le bureau, c'est une vraie boîte. Dans une console dont l'entrée
+  est un terminal, le choix se fait au clavier (numéros séparés par des
+  blancs) ; sans l'un ni l'autre, LISTDLG lève MatLibre:dialog:NoDisplay.
+
+  Exemple :
+     try
+         [i, ok] = listdlg('ListString', {'rouge', 'vert'}, ...
+                           'SelectionMode', 'single');
+     catch e
+         e.identifier                % sans bureau ni terminal
+     end
+
+  Voir aussi QUESTDLG, INPUTDLG, UICONTROL.
+```
+
 ## `lsqminnorm`
 
 ```
@@ -3825,6 +3999,26 @@ MATLIBRE_CHAINER_ARETES Chaîne les arêtes de bord en un contour fermé.
 
   Voir aussi BOUNDARY, ALPHASHAPE, FREEBOUNDARY.
 ```
+
+## `matlibre_chercher_objets`
+
+```
+MATLIBRE_CHERCHER_OBJETS Le parcours de FINDOBJ et FINDALL (interne).
+  H = MATLIBRE_CHERCHER_OBJETS(CACHES,...) n'existe pas dans MATLAB :
+  c'est le corps commun de FINDOBJ (CACHES faux) et de FINDALL (CACHES
+  vrai), qui rendent aussi les objets à poignée cachée.
+
+  Exemple :
+     f = figure('Visible', 'off');
+     numel(matlibre_chercher_objets(false, f, 'Type', 'figure'))   % 1
+     close(f)
+
+  Voir aussi FINDOBJ, FINDALL.
+```
+
+## `matlibre_choisir_fichier`
+
+_Pas de bloc d'aide._
 
 ## `matlibre_clip_booleen`
 
@@ -4255,6 +4449,26 @@ MATLIBRE_EVALUER_SUR Évalue une fonction sur un vecteur, vectorisée ou non.
   par point plutôt que d'echouer.
 ```
 
+## `matlibre_exiger_terminal`
+
+```
+MATLIBRE_EXIGER_TERMINAL Lève une erreur sans terminal (interne).
+  MATLIBRE_EXIGER_TERMINAL(FONCTION) n'existe pas dans MATLAB : hors du
+  bureau, une boîte de dialogue modale se remplace par une question au
+  clavier si l'entrée est un terminal ; sinon (script en lot, entrée
+  redirigée), personne ne peut répondre, et la boîte lève
+  MatLibre:dialog:NoDisplay au lieu d'inventer une réponse.
+
+  Exemple :
+     try
+         matlibre_exiger_terminal('QUESTDLG');
+     catch e
+         e.identifier
+     end
+
+  Voir aussi QUESTDLG, INPUTDLG, UIGETFILE.
+```
+
 ## `matlibre_extrema_locaux`
 
 ```
@@ -4283,6 +4497,27 @@ MATLIBRE_FICHIERS_MODULE Les fichiers .m d'un module de toolbox.
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Voir aussi DIR, WHAT.
+```
+
+## `matlibre_filtres_fichiers`
+
+```
+MATLIBRE_FILTRES_FICHIERS Lit le filtre de UIGETFILE et UIPUTFILE (interne).
+  [FILTRES,DOSSIER,NOM] = MATLIBRE_FILTRES_FICHIERS(FILTRE,DEFAUT)
+  n'existe pas dans MATLAB : il rend les filtres en cellule à deux
+  colonnes (motifs séparés par « ; », description), le dossier où
+  ouvrir et le nom proposé, selon les formes de MATLAB — un nom de
+  fichier ('icone.png'), un dossier (terminé par / ou \), un motif
+  ('*.m', '*.m;*.mlx'), une colonne de motifs, une cellule à deux
+  colonnes {motifs, description}, ou vide (les fichiers de MATLAB). Le
+  filtre « All Files » est ajouté. DEFAUT (un chemin, un nom, un dossier)
+  règle dossier et nom.
+
+  Exemple :
+     [f, d, n] = matlibre_filtres_fichiers('*.txt', '');
+     f{1, 1}                         % '*.txt'
+
+  Voir aussi UIGETFILE, UIPUTFILE.
 ```
 
 ## `matlibre_fleche`
@@ -5134,6 +5369,21 @@ MATLIBRE_MEMOIRE_GLOBALE Registre des fonctions mémoïsées vivantes.
      matlibre_memoire_globale('compter') > avant
 
   Voir aussi MEMOIZE, CLEARALLMEMOIZEDCACHES, MEMOIZEDFUNCTION.
+```
+
+## `matlibre_mode_boite`
+
+```
+MATLIBRE_MODE_BOITE Le mode d'une boîte standard (interne).
+  MODE = MATLIBRE_MODE_BOITE(RESTE) n'existe pas dans MATLAB : il lit
+  le dernier argument de MSGBOX, ERRORDLG ou WARNDLG — 'non-modal',
+  'modal', 'replace', ou une structure qui porte WindowStyle et
+  Interpreter — et rend le mode en texte.
+
+  Exemple :
+     matlibre_mode_boite({'modal'})          % 'modal'
+
+  Voir aussi MSGBOX, ERRORDLG.
 ```
 
 ## `matlibre_nom_valide`
@@ -6490,6 +6740,34 @@ MOVMAD Écart absolu médian glissant.
      movmad(1:10, 3)                 % 1 partout au centre
 
   Voir aussi MOVMEAN, MOVMEDIAN, MOVSTD, MAD, ISOUTLIER.
+```
+
+## `msgbox`
+
+```
+MSGBOX Boîte de message.
+  F = MSGBOX(MESSAGE) ouvre une boîte non modale qui montre MESSAGE (un
+  texte, une cellule de textes — une ligne chacun — ou un tableau de
+  chaînes) avec un bouton OK, et rend son objet Figure.
+  F = MSGBOX(MESSAGE,TITRE) lui donne un titre.
+  F = MSGBOX(MESSAGE,TITRE,ICONE) ajoute une icône : 'none' (défaut),
+  'help', 'warn', 'error', ou 'custom' suivi de ICONDATA et ICONCMAP.
+  F = MSGBOX(...,MODE) : 'non-modal' (défaut) ; 'modal' et 'replace'
+  remplacent la boîte de même titre ; une structure à champs
+  WindowStyle et Interpreter est acceptée aussi.
+
+  L'exécution continue pendant que la boîte est ouverte, même modale :
+  UIWAIT(MSGBOX(...)) attend qu'on la ferme. La boîte est une figure
+  faite de contrôles, comme dans MATLAB : CLOSE(F) ou DELETE(F) la
+  ferment. Sans bureau, le titre et le message s'écrivent sur la sortie.
+  Une icône 'custom' n'est pas dessinée (hors-fonctions.md).
+
+  Exemple :
+     f = msgbox('Calcul terminé', 'Succès');
+     class(f)                        % 'matlab.ui.Figure'
+     close(f)
+
+  Voir aussi ERRORDLG, WARNDLG, HELPDLG, QUESTDLG, UIWAIT.
 ```
 
 ## `mustBeA`
@@ -7972,6 +8250,35 @@ PRISM Carte de couleurs répétant les six couleurs du prisme.
   Voir aussi COLORMAP, LINES, PARULA, HSV.
 ```
 
+## `questdlg`
+
+```
+QUESTDLG Boîte de question à boutons.
+  R = QUESTDLG(QUESTION) ouvre une boîte modale à trois boutons, Yes, No
+  et Cancel, et rend le libellé du bouton cliqué ; Entrée choisit le
+  bouton par défaut, Yes ; fermer la boîte ou Échap rend ''.
+  R = QUESTDLG(QUESTION,TITRE) lui donne un titre.
+  R = QUESTDLG(QUESTION,TITRE,DEFAUT) choisit le bouton par défaut.
+  R = QUESTDLG(QUESTION,TITRE,B1,B2,DEFAUT) n'a que deux boutons ;
+  R = QUESTDLG(QUESTION,TITRE,B1,B2,B3,DEFAUT), trois boutons nommés.
+  Une structure OPTS (champs Default et Interpreter) peut tenir lieu de
+  DEFAUT. Un DEFAUT qui ne nomme aucun bouton rend Entrée sans effet.
+
+  Dans le bureau, c'est une vraie boîte. Dans une console dont l'entrée
+  est un terminal, la question se pose au clavier ; sans l'un ni
+  l'autre (script en lot), QUESTDLG lève MatLibre:dialog:NoDisplay
+  plutôt que d'inventer une réponse.
+
+  Exemple :
+     try
+         r = questdlg('Continuer ?', 'Confirmation', 'Oui', 'Non', 'Oui');
+     catch e
+         e.identifier                % sans bureau ni terminal
+     end
+
+  Voir aussi INPUTDLG, LISTDLG, MSGBOX, ERRORDLG.
+```
+
 ## `quiver`
 
 ```
@@ -9361,32 +9668,163 @@ TRISURF Surface définie par une triangulation.
   Voir aussi TRIMESH, DELAUNAY, PATCH, FILL3, SURF.
 ```
 
+## `uibuttongroup`
+
+```
+UIBUTTONGROUP Groupe de boutons exclusifs dans une figure.
+  H = UIBUTTONGROUP crée un groupe dans la figure courante.
+  H = UIBUTTONGROUP(PARENT,Nom,Valeur,...) le pose dans PARENT (une
+  figure ou un UIPANEL) et le règle.
+
+  Les boutons radio et les boutons bascule (UICONTROL de style
+  'radiobutton' ou 'togglebutton') posés dans le groupe s'excluent :
+  choisir l'un relâche les autres. Le premier posé est choisi.
+  SelectedObject rend le bouton choisi, et le choisit quand on l'écrit.
+  SelectionChangedFcn est appelé quand l'utilisateur change de bouton
+  (non quand le programme le fait), avec des données d'événement qui
+  portent OldValue et NewValue.
+
+  Units vaut 'normalized' et Position [0 0 1 1] par défaut : le groupe
+  occupe son parent. Title est le titre du cadre.
+
+  Exemple :
+     f = figure('Visible', 'off');
+     g = uibuttongroup(f, 'Title', 'Couleur', 'Position', [0 0 0.5 1]);
+     r1 = uicontrol(g, 'Style', 'radiobutton', 'String', 'Rouge', ...
+                    'Position', [10 60 80 20]);
+     r2 = uicontrol(g, 'Style', 'radiobutton', 'String', 'Vert', ...
+                    'Position', [10 30 80 20]);
+     g.SelectedObject = r2;
+     r1.Value                        % 0
+     close(f)
+
+  Voir aussi UICONTROL, UIPANEL.
+```
+
 ## `uicontrol`
 
 ```
-UICONTROL Commande d'interface (indisponible).
-  UICONTROL crée, dans MATLAB, un bouton, une case à cocher, un champ
-  de saisie ou un curseur dans une figure.
+UICONTROL Commande d'interface dans une figure.
+  H = UICONTROL crée un bouton poussoir dans la figure courante (une
+  figure est créée s'il n'y en a pas) et rend son objet UIControl.
+  H = UICONTROL(Nom,Valeur,...) le règle par couples nom-valeur.
+  H = UICONTROL(PARENT,...) le pose dans PARENT : une figure, un
+  UIPANEL ou un UIBUTTONGROUP.
+  UICONTROL(H) donne le regard à un contrôle existant.
 
-  MatLibre n'a pas de construction d'interfaces dans ses figures : ni
-  UICONTROL, ni UIFIGURE, ni App Designer. Le bureau natif de MatLibre
-  est écrit en Qt, non en MATLAB, et ses figures ne portent que des
-  tracés. UICONTROL le dit plutôt que de créer un objet muet dont un
-  programme attendrait des clics.
+  Style : 'pushbutton' (défaut), 'togglebutton', 'radiobutton',
+  'checkbox', 'edit', 'text', 'slider', 'listbox', 'popupmenu',
+  'frame'.
 
-  Ce manque est documenté dans documentation/manques.md, au chapitre
-  du bureau.
+  Propriétés principales : String, Value, Min, Max, Position
+  ([gauche bas largeur hauteur], défaut [20 20 60 20]), Units
+  ('pixels' par défaut, 'normalized', 'points', 'inches',
+  'centimeters', 'characters'), Callback, Enable ('on', 'off',
+  'inactive'), Visible, Tag, UserData, BackgroundColor,
+  ForegroundColor, FontSize, FontWeight, HorizontalAlignment, Tooltip,
+  SliderStep. Elles se lisent et s'écrivent par GET, SET ou la
+  notation pointée (h.Value = 3).
+
+  Callback est une poignée de fonction, appelée avec la source et les
+  données de l'événement (f(src,evt)) ; une cellule {@f,a,b}, appelée
+  f(src,evt,a,b) ; ou un texte, évalué dans l'espace de travail de base.
+  Dans un rappel, GCBO rend le contrôle et GCBF sa figure.
+
+  Dans le bureau, le contrôle est un vrai widget de la fenêtre de
+  figure, et ses rappels s'exécutent quand on clique. Dans la console
+  seule, il existe et se règle par programme, sans fenêtre.
+
+  Exemples :
+     f = figure('Visible', 'off');
+     b = uicontrol(f, 'Style', 'pushbutton', 'String', 'Calculer', ...
+                   'Position', [20 20 100 30]);
+     b.String                        % 'Calculer'
+     s = uicontrol(f, 'Style', 'slider', 'Min', 0, 'Max', 10, 'Value', 3);
+     get(s, 'Value')                 % 3
+     close(f)
+
+  Voir aussi UIPANEL, UIBUTTONGROUP, GCBO, GCBF, GUIDATA, UIWAIT, FINDOBJ.
+```
+
+## `uigetdir`
+
+```
+UIGETDIR Boîte de choix d'un dossier.
+  CHEMIN = UIGETDIR ouvre la boîte modale du système dans le dossier
+  courant et rend le dossier choisi ; Cancel ou la croix rendent 0.
+  UIGETDIR(DEPART) part de DEPART (le dossier courant s'il est vide ou
+  n'existe pas) ; UIGETDIR(DEPART,TITRE) donne le titre ('Select Folder
+  to Open' par défaut).
+
+  Dans une console dont l'entrée est un terminal, le chemin se demande
+  au clavier ; sans bureau ni terminal, UIGETDIR lève
+  MatLibre:dialog:NoDisplay.
 
   Exemple :
-     % MatLibre ne trace que des courbes : UICONTROL le dit plutot que de
-     % rendre une poignee vers un bouton qui n'existe pas.
      try
-         uicontrol('Style', 'pushbutton', 'String', 'ok');
+         d = uigetdir(pwd, 'Dossier des mesures');
      catch e
-         e.identifier
+         e.identifier                % sans bureau ni terminal
      end
 
-  Voir aussi FIGURE, INPUT, MENU, DISP.
+  Voir aussi UIGETFILE, UIPUTFILE, PWD.
+```
+
+## `uigetfile`
+
+```
+UIGETFILE Boîte de choix d'un fichier à ouvrir.
+  [FICHIER,DOSSIER] = UIGETFILE ouvre la boîte modale du système et rend
+  le nom du fichier choisi et son dossier (terminé par le séparateur :
+  FULLFILE(DOSSIER,FICHIER) donne le chemin). Cancel rend 0 et 0.
+  [FICHIER,DOSSIER,INDX] rend aussi le rang du filtre choisi (0 sur
+  Cancel).
+  UIGETFILE(FILTRE) : '*.m', '*.m;*.mlx', une colonne de motifs, une
+  cellule {motifs, description} à deux colonnes, un nom de fichier
+  ('icone.png') ou un dossier (terminé par / ou \) ; « All Files » est
+  ajouté. Vide : les fichiers de MATLAB.
+  UIGETFILE(FILTRE,TITRE) ('Select File to Open' par défaut) ;
+  UIGETFILE(FILTRE,TITRE,DEFAUT) propose un nom ou un dossier.
+  UIGETFILE(...,'MultiSelect','on') permet plusieurs fichiers : FICHIER
+  est alors une cellule s'il y en a plusieurs.
+
+  Dans une console dont l'entrée est un terminal, le chemin se demande
+  au clavier ; sans bureau ni terminal, UIGETFILE lève
+  MatLibre:dialog:NoDisplay.
+
+  Exemple :
+     try
+         [f, d] = uigetfile('*.csv', 'Choisir les mesures');
+     catch e
+         e.identifier                % sans bureau ni terminal
+     end
+
+  Voir aussi UIPUTFILE, UIGETDIR, FULLFILE.
+```
+
+## `uiputfile`
+
+```
+UIPUTFILE Boîte de choix d'un fichier à enregistrer.
+  [FICHIER,DOSSIER] = UIPUTFILE ouvre la boîte modale du système, à
+  bouton Save, et rend le nom choisi et son dossier (terminé par le
+  séparateur). Cancel rend 0 et 0. Le fichier n'est pas créé.
+  [FICHIER,DOSSIER,INDX] rend aussi le rang du filtre choisi.
+  UIPUTFILE(FILTRE,TITRE,DEFAUT) : les filtres de UIGETFILE, le titre
+  ('Select File to Write' par défaut) et le nom proposé.
+
+  Dans une console dont l'entrée est un terminal, le chemin se demande
+  au clavier ; sans bureau ni terminal, UIPUTFILE lève
+  MatLibre:dialog:NoDisplay.
+
+  Exemple :
+     try
+         [f, d] = uiputfile('*.csv', 'Enregistrer sous', 'resultats.csv');
+     catch e
+         e.identifier                % sans bureau ni terminal
+     end
+
+  Voir aussi UIGETFILE, UIGETDIR, FULLFILE.
 ```
 
 ## `unicode2native`
@@ -9534,6 +9972,83 @@ VORONOI Diagramme de Voronoï.
      voronoi([0 1 1 0 0.5], [0 0 1 1 0.5]);
 
   Voir aussi DELAUNAY, TRIMESH, CONVHULL, PDIST2, KNNSEARCH.
+```
+
+## `waitbar`
+
+```
+WAITBAR Barre d'attente.
+  F = WAITBAR(X,MESSAGE) ouvre une barre d'attente non modale remplie à
+  la fraction X (entre 0 et 1) et rend son objet Figure.
+  F = WAITBAR(X,MESSAGE,Nom,Valeur,...) la règle : 'Name' (le titre),
+  'CreateCancelBtn' (un rappel : il ajoute un bouton Cancel, et il
+  devient aussi le CloseRequestFcn de la figure ; DELETE(F) la ferme
+  alors), et les autres propriétés de figure.
+  WAITBAR(X,F) avance la barre F ; WAITBAR(X,F,MESSAGE) change aussi son
+  message ; WAITBAR(X) avance la barre la plus récente.
+
+  La barre se repeint pendant la boucle qui l'avance, comme après un
+  DRAWNOW ; les rappels en attente (le bouton Cancel) passent à ce
+  moment-là.
+
+  Exemple :
+     f = waitbar(0, 'Calcul...');
+     for k = 1:5
+         waitbar(k / 5, f, sprintf('Étape %d sur 5', k));
+     end
+     close(f)
+
+  Voir aussi MSGBOX, UIWAIT, DRAWNOW.
+```
+
+## `waitfor`
+
+```
+WAITFOR Attend la suppression d'un objet ou le changement d'une propriété.
+  WAITFOR(H) bloque l'exécution jusqu'à ce que l'objet H soit supprimé
+  (une figure fermée, par exemple) ; si H n'existe pas, il rend la main
+  aussitôt.
+  WAITFOR(H,PROP) attend que la propriété PROP change, ou que H soit
+  supprimé.
+  WAITFOR(H,PROP,VALEUR) attend qu'elle prenne VALEUR ; si elle la vaut
+  déjà, il rend la main aussitôt.
+
+  Dans le bureau, les rappels s'exécutent pendant l'attente, et Ctrl-C
+  l'interrompt. Sans bureau, personne ne peut cliquer : WAITFOR avertit
+  (MatLibre:waitfor:NoDisplay) et rend la main (hors-fonctions.md).
+
+  Exemple :
+     f = figure('Visible', 'off');
+     b = uicontrol(f, 'Style', 'togglebutton');
+     waitfor(b, 'Value', 0);         % la vaut déjà : rend la main
+     close(f)
+     waitfor(f);                     % supprimée : rend la main
+
+  Voir aussi UIWAIT, UIRESUME, DRAWNOW.
+```
+
+## `warndlg`
+
+```
+WARNDLG Boîte d'avertissement.
+  F = WARNDLG(MESSAGE) ouvre une boîte non modale qui montre MESSAGE avec
+  l'icône 'warn' et un bouton OK, et rend son objet Figure. Le titre
+  par défaut est 'Warning Dialog', le message 'This is the default warning.', comme dans
+  MATLAB.
+  F = WARNDLG(MESSAGE,TITRE) lui donne un titre.
+  F = WARNDLG(MESSAGE,TITRE,MODE) : 'non-modal' (défaut) ; 'modal' et
+  'replace' remplacent la boîte de même titre ; une structure à champs
+  WindowStyle et Interpreter est acceptée aussi.
+
+  L'exécution continue pendant que la boîte est ouverte : UIWAIT(F)
+  attend qu'on la ferme. Sans bureau, le titre et le message s'écrivent
+  sur la sortie.
+
+  Exemple :
+     f = warndlg('Valeurs manquantes', 'Attention');
+     close(f)
+
+  Voir aussi MSGBOX, ERRORDLG, WARNDLG, HELPDLG, UIWAIT.
 ```
 
 ## `waterfall`

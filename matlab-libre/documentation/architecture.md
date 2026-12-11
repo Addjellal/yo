@@ -23,7 +23,7 @@ des jetons, les jetons un arbre, l'arbre est parcouru.
        ├── FichierMat.cpp      le format MAT, lecture et écriture
        ├── Compression.cpp     DEFLATE, pour les MAT compressés
        ├── Suggestion.cpp      « Did you mean: » sur une faute de frappe
-       └── bibliotheque/       696 fonctions natives, par domaine
+       └── bibliotheque/       713 fonctions natives, par domaine
 ```
 
 ## Le type unique
