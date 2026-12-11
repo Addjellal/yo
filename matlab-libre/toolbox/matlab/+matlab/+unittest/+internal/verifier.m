@@ -43,7 +43,7 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
     if strcmp(nom, 'Equal')
         % verifyEqual(tc, a, e, diagnostic, AbsTol=..., RelTol=...)
         if mod(numel(reste), 2) == 1
-            test = texteDiagnostic(reste{1});
+            test = exigerDiagnostic(reste{1});
             reste = reste(2:end);
         end
         for k = 1:2:numel(reste)
@@ -62,7 +62,7 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
             error('MATLAB:TooManyInputs', 'Too many input arguments.');
         end
         if numel(reste) == 1
-            test = texteDiagnostic(reste{1});
+            test = exigerDiagnostic(reste{1});
         end
     end
     sorties = cell(1, nsorties);
@@ -205,6 +205,13 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
             error('MatLibre:unittest:qualificationInconnue', ...
                   'MatLibre does not provide the qualification ''%s''.', nomComplet);
     end
+    % Le diagnostic de l'appelant ne s'évalue qu'en cas d'échec (« typically
+    % only in the event of a test failure »).
+    if reussi || isempty(test)
+        test = {};
+    else
+        test = texteDiagnostic(test);
+    end
 end
 
 % ------------------------------------------------------------ égalité
@@ -266,6 +273,20 @@ function [ok, r] = comparer(a, e, absTol, relTol)
         r = {'--> The numeric values are not equal using "isequaln".'};
         return;
     end
+    % Une tolérance ne vaut que pour des valeurs de sa classe (« applied
+    % only to values of the same data type ») ; sinon elle est ignorée.
+    ignoree = false;
+    if isnumeric(a) && (~isempty(absTol) || ~isempty(relTol))
+        if ~isempty(absTol) && ~strcmp(class(absTol), class(e))
+            absTol = [];
+            ignoree = true;
+        end
+        if ~isempty(relTol) && ~strcmp(class(relTol), class(e))
+            relTol = [];
+            ignoree = true;
+        end
+        ignoree = ignoree && isempty(absTol) && isempty(relTol);
+    end
     if isnumeric(a) && (~isempty(absTol) || ~isempty(relTol))
         egaux = (a == e) | (isnan(a) & isnan(e));
         ecart = abs(double(e) - double(a));
@@ -293,8 +314,13 @@ function [ok, r] = comparer(a, e, absTol, relTol)
     ok = isequaln(a, e);
     if ~ok
         if isnumeric(a)
-            r = [{'--> The numeric values are not equal using "isequaln".'}, ...
-                 tableEchecs(a, e, ~((a == e) | (isnan(a) & isnan(e))), [], [])];
+            r = {'--> The numeric values are not equal using "isequaln".'};
+            if ignoree
+                r{end + 1} = sprintf(['--> The tolerance was ignored. The tolerance as ' ...
+                                      'specified does not support comparisons of %s ' ...
+                                      'values.'], class(e));
+            end
+            r = [r, tableEchecs(a, e, ~((a == e) | (isnan(a) & isnan(e))), [], [])];
         else
             r = {'--> The values are not equal using "isequaln".'};
         end
@@ -316,8 +342,8 @@ function r = tableEchecs(a, e, mauvais, absTol, relTol)
         return;
     end
     indices = find(mauvais(:));
-    actuel = double(a(indices));
-    attendu = double(e(indices));
+    actuel = reshape(double(a(indices)), [], 1);
+    attendu = reshape(double(e(indices)), [], 1);
     ecart = actuel - attendu;
     colonnes = {actuel, attendu, ecart, ecart ./ attendu};
     noms = {'Actual', 'Expected', 'Error', 'RelativeError'};
@@ -539,18 +565,25 @@ end
 
 % ------------------------------------------------------------ outils
 
-function lignes = texteDiagnostic(d)
-% Le diagnostic de l'appelant : un texte, ou une fonction qui le rend.
-    if isa(d, 'function_handle')
-        d = d();
-    end
-    if isstring(d)
-        d = strjoin(cellstr(d), newline);
-    end
-    if ~ischar(d)
+function d = exigerDiagnostic(d)
+% Le diagnostic de l'appelant : un texte, ou une fonction ; il est gardé
+% tel quel et ne s'évalue qu'en cas d'échec.
+    if ~(ischar(d) || isstring(d) || isa(d, 'function_handle'))
         error('MatLibre:unittest:diagnostic', ...
-              ['MatLibre takes a diagnostic as text or as a function handle that returns ' ...
-               'text.']);
+              'MatLibre takes a diagnostic as text or as a function handle.');
+    end
+    d = {d};
+end
+
+function lignes = texteDiagnostic(d)
+% Le texte d'un diagnostic : le texte même, ou ce qu'écrit la fonction
+% quand on la lance (« the same as the text displayed at the command
+% prompt when MATLAB runs the function »).
+    d = d{1};
+    if isa(d, 'function_handle')
+        d = strtrim(evalc('feval(d)'));
+    elseif isstring(d)
+        d = strjoin(cellstr(d), newline);
     end
     lignes = decouper(d);
 end

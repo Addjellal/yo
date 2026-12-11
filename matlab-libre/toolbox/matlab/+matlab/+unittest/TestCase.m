@@ -399,60 +399,6 @@ classdef (Abstract) TestCase < handle
             qualifier(testCase, 'fatalAssertMatches', varargin, 0);
         end
     end
-    methods (Access = private)
-        function varargout = qualifier(testCase, nom, args, n)
-            [reussi, cadre, test, sorties] = matlab.unittest.internal.verifier(nom, args, n);
-            varargout = sorties;
-            if strncmp(nom, 'verify', 6)
-                mot = 'Verification';
-            elseif strncmp(nom, 'assume', 6)
-                mot = 'Assumption';
-            elseif strncmp(nom, 'fatalAssert', 11)
-                mot = 'Fatal assertion';
-            else
-                mot = 'Assertion';
-            end
-            if reussi
-                if testCase.CadreInteractif
-                    fprintf('%s passed.\n', mot);
-                end
-                return;
-            end
-            lignes = blocDiagnostic(nom, cadre, test, pileDAppel(nom, class(testCase)));
-            if testCase.CadreInteractif || strcmp(mot, 'Fatal assertion')
-                if testCase.CadreInteractif
-                    fprintf('%s failed.\n', mot);
-                else
-                    fprintf('\n%s\n%s failed in %s.\n', separateur(), mot, testCase.CadreNomTest);
-                end
-                fprintf('%s\n', lignes{:});
-                if ~testCase.CadreInteractif
-                    fprintf('%s\n', separateur());
-                end
-            else
-                testCase.CadreBlocs = [testCase.CadreBlocs, ...
-                                       {separateur(), sprintf('%s failed in %s.', mot, ...
-                                                              testCase.CadreNomTest)}, ...
-                                       lignes, {separateur()}];
-            end
-            switch mot
-                case 'Verification'
-                    testCase.CadreEchoue = true;
-                    noterRaison(testCase, 'Failed by verification.');
-                case 'Assertion'
-                    testCase.CadreEchoue = true;
-                    testCase.CadreIncomplet = true;
-                    noterRaison(testCase, 'Failed by assertion.');
-                    throw(MException('MatLibre:unittest:assertion', 'Assertion failed.'));
-                case 'Assumption'
-                    testCase.CadreIncomplet = true;
-                    noterRaison(testCase, 'Filtered by assumption.');
-                    throw(MException('MatLibre:unittest:hypothese', 'Assumption failed.'));
-                otherwise
-                    throw(MException('MatLibre:unittest:fatale', 'Fatal assertion failed.'));
-            end
-        end
-    end
     methods (Static, Hidden)
         function resultats = executerSuite(suite)
             % Le lanceur : les tests de la suite, groupés par classe (ou par
@@ -466,11 +412,7 @@ classdef (Abstract) TestCase < handle
                 while j < n && strcmp(cleDeGroupe(suite(j + 1)), cleDeGroupe(suite(k)))
                     j = j + 1;
                 end
-                if isempty(suite(k).TestClass)
-                    [r, lignes] = executerScript(suite(k:j));
-                else
-                    [r, lignes] = executerClasse(suite(k:j));
-                end
+                [r, lignes] = executerGroupe(suite(k:j));
                 resultats = [resultats, r]; %#ok<AGROW>
                 resume = [resume; lignes]; %#ok<AGROW>
                 k = j + 1;
@@ -483,6 +425,35 @@ classdef (Abstract) TestCase < handle
 end
 
 % ------------------------------------------------------------ le lanceur
+
+function [resultats, resume] = executerGroupe(suite)
+% Le temps d'un groupe, son dossier est le dossier courant et figure au
+% chemin (« changes the current folder to the folder that defines the test
+% content and adds it to the path ») ; l'un et l'autre sont rétablis après.
+    dossier = suite(1).BaseFolder;
+    avant = pwd;
+    ajoute = false;
+    if ~isempty(dossier) && isfolder(dossier)
+        ajoute = ~any(strcmp(strsplit(path, pathsep), dossier));
+        if ajoute
+            addpath(dossier);
+        end
+        cd(dossier);
+    end
+    retablir = onCleanup(@() retablirDossier(avant, dossier, ajoute)); %#ok<NASGU>
+    if isempty(suite(1).TestClass)
+        [resultats, resume] = executerScript(suite);
+    else
+        [resultats, resume] = executerClasse(suite);
+    end
+end
+
+function retablirDossier(avant, dossier, ajoute)
+    cd(avant);
+    if ajoute
+        rmpath(dossier);
+    end
+end
 
 function cle = cleDeGroupe(t)
     if isempty(t.TestClass)
@@ -534,11 +505,17 @@ function [resultats, resume] = executerClasse(suite)
             tc.CadreNomTest = t.Name;
             tc.CadreBlocs = {};
             tc.CadreDemontages = {};
-            if executerMethodes(tc, info.TestMethodSetup, false)
-                executerMethodes(tc, {t.ProcedureName}, false);
+            try
+                if executerMethodes(tc, info.TestMethodSetup, false)
+                    executerMethodes(tc, {t.ProcedureName}, false);
+                end
+                executerMethodes(tc, fliplr(info.TestMethodTeardown), true);
+                demonter(tc);
+            catch err
+                % Une assertion fatale abandonne la session ; on range tout de
+                % même ce qui peut l'être et l'on écrit les diagnostics notés.
+                abandonner(err, tc, modele, info);
             end
-            executerMethodes(tc, fliplr(info.TestMethodTeardown), true);
-            demonter(tc);
             echoue = tc.CadreEchoue;
             incomplet = tc.CadreIncomplet;
             raisons = tc.CadreRaisons;
@@ -555,10 +532,34 @@ function [resultats, resume] = executerClasse(suite)
         end
     end
     if ~isempty(modele)
+        % Les rangements de la classe : un échec y fait échouer le résultat
+        % du dernier test (« a failure condition either in a test or in
+        % setting up and tearing down test fixtures »).
         modele.CadreNomTest = nomClasse;
-        executerMethodes(modele, fliplr(info.TestClassTeardown), true);
-        demonter(modele);
+        modele.CadreEchoue = false;
+        modele.CadreIncomplet = false;
+        modele.CadreRaisons = {};
+        try
+            executerMethodes(modele, fliplr(info.TestClassTeardown), true);
+            demonter(modele);
+        catch err
+            imprimerBlocs(modele.CadreBlocs, ouverte);
+            rethrow(err);
+        end
         ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
+        if modele.CadreEchoue || modele.CadreIncomplet
+            dernier = resultats(end);
+            echoue = dernier.Failed || modele.CadreEchoue;
+            incomplet = dernier.Incomplete || modele.CadreIncomplet;
+            resultats(end) = matlab.unittest.TestResult(dernier.Name, echoue, incomplet, ...
+                                                        dernier.Duration);
+            raisons = modele.CadreRaisons;
+            if ~isempty(resume) && strcmp(resume{end, 1}, dernier.Name)
+                raisons = [resume{end, 4}, raisons];
+                resume(end, :) = [];
+            end
+            resume(end + 1, :) = {dernier.Name, echoue, incomplet, raisons};
+        end
     end
     if ouverte
         fprintf('\n');
@@ -566,15 +567,41 @@ function [resultats, resume] = executerClasse(suite)
     fprintf('Done %s\n__________\n\n', nomClasse);
 end
 
+function abandonner(err, tc, modele, info)
+% Après une erreur qui n'est pas d'un test (l'assertion fatale) : les
+% rangements du test et de la classe passent, les diagnostics notés
+% s'écrivent, puis l'erreur remonte.
+    if ~strcmp(err.identifier, 'MatLibre:unittest:fatale')
+        rethrow(err);
+    end
+    try
+        executerMethodes(tc, fliplr(info.TestMethodTeardown), true);
+    catch
+    end
+    try
+        demonter(tc);
+    catch
+    end
+    imprimerBlocs(tc.CadreBlocs, true);
+    try
+        executerMethodes(modele, fliplr(info.TestClassTeardown), true);
+        demonter(modele);
+    catch
+    end
+    fprintf('\n');
+    rethrow(err);
+end
+
 function [resultats, resume] = executerScript(suite)
-% Un script de test : un test, qu'une erreur fait échouer.
+% Un script de test : un test, qu'une erreur fait échouer. Il tourne dans
+% son propre espace de travail, sous son nom.
     t = suite(1);
     fprintf('Running %s\n', t.Name);
     debut = tic;
     blocs = {};
     echoue = false;
     try
-        matlab.unittest.internal.executerScript(t.Fichier);
+        matlibre_lancerScript(t.Fichier);
     catch err
         echoue = true;
         blocs = blocErreur(t.Name, err);
@@ -647,13 +674,14 @@ end
 
 function lignes = blocErreur(nom, err, classe)
 % « Error occurred in ... » : l'identifiant et le rapport de l'erreur. Une
-% méthode de la classe de test, sans fichier dans la pile, se nomme
-% « Classe/methode ».
+% méthode, sans fichier dans la pile, se nomme « Classe/methode » d'après
+% la classe qui la définit.
     details = {};
     if ~isempty(err.stack)
-        lieu = strrep(err.stack(1).name, '>', '/');
-        if nargin > 2 && isempty(err.stack(1).file) && ~contains(lieu, '/')
-            lieu = [classe '/' lieu];
+        lieu = err.stack(1).name;
+        if nargin > 2 && isempty(err.stack(1).file)
+            trouve = matlibre_lieuMethode(classe, lieu);
+            lieu = strrep(trouve{2}, '.', '/');
         end
         details{end + 1} = sprintf('Error using %s (line %d)', lieu, err.stack(1).line);
     end
@@ -713,6 +741,59 @@ end
 
 % ------------------------------------------------------------ diagnostics
 
+function varargout = qualifier(testCase, nom, args, n)
+% Évalue la qualification NOM et en tire la suite : passage écrit en
+% interactif ; échec écrit (interactif) ou noté pour le lanceur ; arrêt du
+% test (assert), filtre (assume), abandon (fatalAssert). Une fonction
+% locale, non une méthode : une méthode de même nom dans une classe de
+% test ne la masque pas.
+    [reussi, cadre, test, sorties] = matlab.unittest.internal.verifier(nom, args, n);
+    varargout = sorties;
+    if strncmp(nom, 'verify', 6)
+        mot = 'Verification';
+    elseif strncmp(nom, 'assume', 6)
+        mot = 'Assumption';
+    elseif strncmp(nom, 'fatalAssert', 11)
+        mot = 'Fatal assertion';
+    else
+        mot = 'Assertion';
+    end
+    if reussi
+        if testCase.CadreInteractif
+            fprintf('%s passed.\n', mot);
+        end
+        return;
+    end
+    lignes = blocDiagnostic(nom, cadre, test, pileDAppel(nom, class(testCase)));
+    if testCase.CadreInteractif
+        fprintf('%s failed.\n', mot);
+        fprintf('%s\n', lignes{:});
+    else
+        testCase.CadreBlocs = [testCase.CadreBlocs, ...
+                               {separateur(), sprintf('%s failed in %s.', mot, ...
+                                                      testCase.CadreNomTest)}, ...
+                               lignes, {separateur()}];
+    end
+    switch mot
+        case 'Verification'
+            testCase.CadreEchoue = true;
+            noterRaison(testCase, 'Failed by verification.');
+        case 'Assertion'
+            testCase.CadreEchoue = true;
+            testCase.CadreIncomplet = true;
+            noterRaison(testCase, 'Failed by assertion.');
+            throw(MException('MatLibre:unittest:assertion', 'Assertion failed.'));
+        case 'Assumption'
+            testCase.CadreIncomplet = true;
+            noterRaison(testCase, 'Filtered by assumption.');
+            throw(MException('MatLibre:unittest:hypothese', 'Assumption failed.'));
+        otherwise
+            testCase.CadreEchoue = true;
+            testCase.CadreIncomplet = true;
+            throw(MException('MatLibre:unittest:fatale', 'Fatal assertion failed.'));
+    end
+end
+
 function lignes = blocDiagnostic(nom, cadre, test, pile)
     lignes = {};
     if ~isempty(test)
@@ -738,6 +819,7 @@ function pile = pileDAppel(nomQualification, classeTest)
     % méthode, mfilename rend le fichier de l'appelant.
     cadre = fileparts(matlibre_methodesTest('matlab.unittest.TestCase').Fichier);
     lanceur = {'executerMethodes', 'demonter', 'executerClasse', 'executerScript', ...
+               'executerGroupe', 'abandonner', ...
                'executerSuite'};
     s = dbstack('-completenames');
     debut = 0;
@@ -760,14 +842,19 @@ function pile = pileDAppel(nomQualification, classeTest)
         fichier = s(k).file;
         nom = s(k).name;
         if isempty(fichier) && ~isempty(info)
-            fichier = info.Fichier;
-            nom = [classeTest '.' nom];
+            % Une méthode ou une fonction locale : la classe qui la définit.
+            trouve = matlibre_lieuMethode(classeTest, nom);
+            [fichier, nom] = trouve{:};
         end
         [~, base] = fileparts(fichier);
         if strncmp(nom, [base '>'], numel(base) + 1) && ~isempty(meta(base))
             nom = [base '.' nom(numel(base) + 2:end)];
         end
-        pile{end + 1} = sprintf('In %s (%s) at %d', fichier, nom, s(k).line); %#ok<AGROW>
+        if isempty(fichier)
+            pile{end + 1} = sprintf('In %s at %d', nom, s(k).line); %#ok<AGROW>
+        else
+            pile{end + 1} = sprintf('In %s (%s) at %d', fichier, nom, s(k).line); %#ok<AGROW>
+        end
     end
 end
 

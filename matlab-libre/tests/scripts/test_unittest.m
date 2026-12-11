@@ -101,6 +101,19 @@ for k = 1:size(cas, 1)
     assert(strcmp(lignes{1}, 'Verification failed.') && any(strcmp(lignes, ['    ' cas{k, 3}])), ...
            sprintf('qualification qui echoue : %s', cas{k, 2}));
 end
+% Une tolérance d'une autre classe que la valeur est ignorée.
+lignes = sortieDe(tc, 'tc.verifyEqual(single(106), single(105), AbsTol=3)');
+assert(any(strcmp(lignes, ['    --> The tolerance was ignored. The tolerance as specified ' ...
+                           'does not support comparisons of single values.'])), ...
+       'tolerance d''un autre type');
+assert(strcmp(strtrim(evalc('tc.verifyEqual(single(106), single(105), AbsTol=single(3))')), ...
+              'Verification passed.'), 'tolerance du meme type');
+% Le diagnostic d'une fonction ne s'évalue qu'en cas d'échec, et c'est ce
+% qu'elle écrit.
+assert(strcmp(strtrim(evalc('tc.verifyTrue(true, @() error(''a:b'', ''jamais''))')), ...
+              'Verification passed.'), 'diagnostic paresseux');
+lignes = sortieDe(tc, 'tc.verifyTrue(false, @() disp(''ecrit par le rappel''))');
+assert(any(strcmp(lignes, '    ecrit par le rappel')), 'diagnostic d''une fonction');
 lignes = sortieDe(tc, 'tc.verifyFail()');
 assert(strcmp(lignes{1}, 'Verification failed.') && ~any(strcmp(lignes, ...
        '    Framework Diagnostic:')), 'verifyFail : pas de diagnostic du cadre');
@@ -161,7 +174,10 @@ for attendu = {'Running EchecsEssai', 'Done EchecsEssai', '__________', separate
                '     EchecsEssai/erreur          X         X       Errored.'}
     assert(any(strcmp(lignes, attendu{1})), sprintf('sortie du lanceur : %s', attendu{1}));
 end
-assert(any(contains(lignes, '(EchecsEssai.verification) at 14')), 'pile dans le lanceur');
+assert(any(strcmp(lignes, sprintf('    In %s (EchecsEssai.verification) at 14', ...
+                                  fullfile(dossier, 'EchecsEssai.m')))), 'pile dans le lanceur');
+assert(any(strcmp(lignes, '    Error using EchecsEssai/erreur (line 28)')), ...
+       'rapport d''erreur d''une methode');
 % L'affichage d'un tableau de résultats et d'un résultat.
 affichage = strsplit(evalc('disp(r)'), newline, 'CollapseDelimiters', false);
 assert(strcmp(affichage{1}, '  1×8 TestResult array with properties:') && ...
@@ -220,20 +236,51 @@ dossierFatal = tempname;
 mkdir(dossierFatal);
 fid = fopen(fullfile(dossierFatal, 'FataleEssai.m'), 'w');
 fprintf(fid, ['classdef FataleEssai < matlab.unittest.TestCase\n methods (Test)\n' ...
-              '  function t(tc)\n   tc.fatalAssertTrue(false);\n  end\n end\nend\n']);
+              '  function t(tc)\n   tc.addTeardown(@() evalin(''base'', ' ...
+              '''journalTests{end + 1} = ''''range'''';''));\n' ...
+              '   tc.verifyTrue(false);\n   tc.fatalAssertTrue(false);\n  end\n end\nend\n']);
 fclose(fid);
 identifiant = '';
+journalTests = {};
+sortie = '';
 try
-    evalc('runtests(fullfile(dossierFatal, ''FataleEssai.m''));');
+    sortie = evalc('runtests(fullfile(dossierFatal, ''FataleEssai.m''));');
 catch err
     identifiant = err.identifier;
 end
 assert(strcmp(identifiant, 'MatLibre:unittest:fatale'), 'fatalAssert abandonne la session');
-rmpath(dossierFatal);
+assert(isequal(journalTests, {'range'}), 'fatalAssert : les rangements passent');
+assert(~any(strcmp(strsplit(path, pathsep), dossierFatal)), ...
+       'runtests retablit le chemin');
 rmdir(dossierFatal, 's');
+% Un dossier vide ; un échec dans le rangement de classe ; une méthode
+% héritée dans la pile ; une méthode « qualifier » d'une classe de test ;
+% un script qui tourne sous son nom, dans son dossier.
+dossierVide = tempname;
+mkdir(dossierVide);
+assert(isempty(runtests(dossierVide)), 'dossier sans test');
+rmdir(dossierVide);
+autres = fullfile(dossier, 'autres');
+sortie = evalc('ra = runtests(autres);');
+lignes = strsplit(sortie, newline, 'CollapseDelimiters', false);
+nomsAutres = arrayfun(@(x) x.Name, ra, 'UniformOutput', false);
+assert(isequal(nomsAutres, {'HeriteeEssai/negatif', 'RangementClasseEssai/unique', ...
+                            'testCheminEssai'}), 'tests du dossier autres');
+assert(ra(1).Failed && ra(2).Failed && ~ra(2).Incomplete && ra(3).Passed, ...
+       'rangement de classe en echec, script');
+assert(any(strcmp(lignes, sprintf('    In %s (BaseAideEssai.verifierPositif) at 10', ...
+                                  fullfile(autres, 'BaseAideEssai.m')))), ...
+       'pile d''une methode heritee');
+ligneResume = ['     RangementClasseEssai/unique    X                 ' ...
+               'Failed by verification.'];
+assert(any(strcmp(lignes, ligneResume)), 'resume du rangement de classe');
 disp('suites : ok');
 
-%% ------------------- dbstack donne la ligne
+%% ------------------- ?Classe, texte d'une valeur, dbstack
+assert(strcmp(metaclasseMasquee(), 'double'), '?Classe ne passe pas par une variable');
+assert(strcmp(matlibre_texteValeur({}), '  0×0 empty cell array'), 'texte de {}');
+texte = strsplit(matlibre_texteValeur(ones(1, 1, 2)), newline);
+assert(strcmp(texte{1}, '(:,:,1) ='), 'texte d''un tableau a trois dimensions');
 assert(ligneCourante() > 0, 'dbstack rend la ligne de chaque cadre');
 clear global journalTests
 rmpath(dossier);
@@ -242,6 +289,12 @@ disp('unittest : toutes les verifications passent');
 function lignes = sortieDe(tc, code) %#ok<INUSL>
 % Ce qu'écrit CODE, ligne à ligne.
     lignes = strsplit(evalc(code), newline, 'CollapseDelimiters', false);
+end
+
+function nom = metaclasseMasquee()
+    metaclass = 1:200; %#ok<NASGU>
+    m = ?double;
+    nom = m.Name;
 end
 
 function n = ligneCourante()

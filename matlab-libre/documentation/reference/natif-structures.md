@@ -287,6 +287,23 @@ MATLIBRE_HERITER  Construit la part de parent d'un objet (obj@Parent).
     Voir aussi CLASSDEF, ISA, PROPERTIES.
 ```
 
+## `matlibre_metaclasse`
+
+```
+MATLIBRE_METACLASSE  Métaclasse d'une classe nommée (syntaxe ?Nom).
+    M = MATLIBRE_METACLASSE('Nom') est ce qu'écrit « ?Nom » : la même
+    description que METACLASS, sous un nom qu'aucune variable ne masque.
+
+    Syntaxe
+       m = matlibre_metaclasse(nom)
+
+    Exemples
+       m = ?double;
+       m.Name    % 'double'
+
+    Voir aussi METACLASS, CLASS.
+```
+
 ## `metaclass`
 
 ```

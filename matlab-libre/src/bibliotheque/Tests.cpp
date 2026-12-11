@@ -1,6 +1,7 @@
 // Tests.cpp — assertions et exécution des suites de tests.
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <set>
 #include <sstream>
@@ -162,8 +163,18 @@ FONCTION(fnTexteValeur) {
         // Une valeur courte tient sur la ligne « x = 5 » : un diagnostic la
         // montre sous la forme d'un tableau, « 5 » aligné à droite.
         texte = rendreValeur(v, (int)Format::Long, false);
+        // [] et {} n'y ont pas de corps : MATLAB écrit « [] » et « 0×0
+        // empty cell array ».
+        if (texte.find_first_not_of(" \n") == std::string::npos)
+            texte = v.classe == Classe::Cellule ? "  0×0 empty cell array" : "     []";
     } else if (texte.rfind("x =", 0) == 0) {
         texte = texte.substr(texte.find('\n') + 1);
+    }
+    // Un tableau à plus de deux dimensions : « (:,:,1) = », comme disp,
+    // sans le nom.
+    for (std::size_t p = 0; (p = texte.find("x(:,", p)) != std::string::npos;) {
+        if (p == 0 || texte[p - 1] == '\n') texte.erase(p, 1);
+        else ++p;
     }
     // Les lignes vides du début et de la fin tombent.
     while (!texte.empty() && texte.front() == '\n') texte.erase(0, 1);
@@ -238,6 +249,60 @@ FONCTION(fnMethodesTest) {
     return {r};
 }
 
+// matlibre_lancerScript(fichier) : exécute un script de test dans son
+// propre espace de travail, sous son nom : mfilename le nomme, et une
+// erreur se rapporte à lui (« Error using testX (line 3) »).
+FONCTION(fnLancerScript) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_lancerScript");
+    const std::string chemin = args[0].versTexte();
+    auto enveloppe = std::make_shared<FonctionUtilisateur>();
+    enveloppe->nom = std::filesystem::path(chemin).stem().string();
+    enveloppe->fichier = chemin;
+    enveloppe->script = true;
+    auto portee = std::make_shared<Portee>();
+    portee->nomFonction = enveloppe->nom;
+    portee->fonction = enveloppe;
+    GardePortee garde(it, portee);
+    it.executerFichier(chemin);
+    return {};
+}
+
+// matlibre_lieuMethode(classe, nom) : où vit la fonction NOM vue depuis la
+// classe de test CLASSE — {fichier, nom affiché}. Une méthode de la classe
+// ou d'une superclasse se nomme « Classe.methode » et vit dans le fichier
+// de la classe qui la définit ; une fonction locale du fichier de la
+// classe, « Fichier>fonction ». Sinon, {'', NOM}.
+FONCTION(fnLieuMethode) {
+    INUTILISE
+    exigerArguments(args, 2, 2, "matlibre_lieuMethode");
+    const std::string nom = args[1].versTexte();
+    auto rendre = [](const std::string& fichier, const std::string& affiche) {
+        return std::vector<Valeur>{Valeur::celluleLigne({Valeur::texte(fichier),
+                                                         Valeur::texte(affiche)})};
+    };
+    auto def = it.classeDefinie(args[0].versTexte());
+    std::set<std::string> vues;
+    std::function<std::shared_ptr<DefinitionClasse>(const std::shared_ptr<DefinitionClasse>&)>
+        chercher = [&](const std::shared_ptr<DefinitionClasse>& c)
+        -> std::shared_ptr<DefinitionClasse> {
+        if (!c || !vues.insert(c->nom).second) return nullptr;
+        auto m = c->methodes.find(nom);
+        if (m != c->methodes.end() && m->second && m->second->classeProprietaire == c->nom)
+            return c;
+        for (const auto& p : c->parents)
+            if (auto trouve = chercher(it.classeDefinie(p))) return trouve;
+        return nullptr;
+    };
+    if (auto c = chercher(def)) return rendre(c->fichier, c->nom + "." + nom);
+    if (def)
+        for (const auto& kv : def->methodes)
+            if (kv.second && kv.second->voisines.count(nom))
+                return rendre(def->fichier,
+                              std::filesystem::path(def->fichier).stem().string() + ">" + nom);
+    return rendre("", nom);
+}
+
 // matlibre_copierObjet(h) : une copie superficielle d'un objet poignée —
 // un nouvel objet dont les propriétés valent celles de H. Le lanceur de
 // matlab.unittest en donne une à chaque test, faite de l'instance de la
@@ -271,6 +336,10 @@ void enregistrerTests(Interpreteur& it) {
                    "matlibre_texteValeur  Texte d'une valeur dans un diagnostic de test.");
     it.enregistrer("matlibre_methodesTest", fnMethodesTest, "tests",
                    "matlibre_methodesTest  Methodes de test d'une classe.");
+    it.enregistrer("matlibre_lancerScript", fnLancerScript, "tests",
+                   "matlibre_lancerScript  Execute un script de test sous son nom.");
+    it.enregistrer("matlibre_lieuMethode", fnLieuMethode, "tests",
+                   "matlibre_lieuMethode  Fichier et nom d'une methode, vue d'une classe.");
     it.enregistrer("matlibre_copierObjet", fnCopierObjet, "tests",
                    "matlibre_copierObjet  Copie superficielle d'un objet poignee.");
 }

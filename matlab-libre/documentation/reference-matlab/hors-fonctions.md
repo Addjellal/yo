@@ -140,9 +140,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `verifySubstring` sur une valeur qui n'est pas un texte, et la forme
   d'une comparaison avec `AbsTol` et `RelTol` à la fois qui échoue ;
   l'arrêt par `fatalAssert` lève `MatLibre:unittest:fatale`.
-  `verifyWarning` ne voit que le dernier avertissement (`lastwarn`) et
-  les rend muets ; `verifyError` qui passe ne rend pas de sorties
-  (`<missing>` n'existe pas : il lève une erreur). La table des échecs
+  Une tolérance d'une autre classe que la valeur est ignorée, avec la
+  raison « The tolerance was ignored. The tolerance as specified does not
+  support comparisons of single values. » (page AbsoluteTolerance), écrite
+  ici après « The numeric values are not equal… », ordre que la page ne
+  montre pas. Un diagnostic donné par une fonction ne s'évalue qu'en cas
+  d'échec, et vaut ce qu'elle écrit. Une ligne de « Stack Information »
+  sans fichier connu (méthode statique d'une autre classe) s'écrit
+  « In nom at ligne ». `verifyWarning` ne voit que le dernier
+  avertissement (`lastwarn`) et les rend muets ; `verifyError` qui passe
+  ne rend pas de sorties (`<missing>` n'existe pas : il lève une erreur),
+  et `verifyError(f, ?SousClasseDeMException)` échoue : une sous-classe
+  d'`MException` levée par `throw` arrive comme un `MException` sans
+  identifiant. Le lanceur fait du dossier d'un groupe de tests le dossier
+  courant et l'ajoute au chemin le temps de le lancer ; une assertion
+  fatale laisse passer les rangements, écrit les diagnostics notés, puis
+  lève l'erreur ; un échec dans `TestClassTeardown` fait échouer le
+  dernier test de la classe. La table des échecs
   (`Failure table`) s'affiche avec la mise en forme des tables de
   MatLibre. Un script de test est un seul test, non un test par section
   `%%`. Manquent : les tests en fonctions (`functiontests`), les

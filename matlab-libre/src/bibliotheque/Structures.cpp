@@ -693,6 +693,9 @@ void enregistrerStructures(Interpreteur& it) {
                    "enumeration  Membres enumeres d'une classe.");
     it.enregistrer("metaclass", fnMetaclass, "structures",
                    "metaclass  Description d'une classe.");
+    // « ?Nom » s'écrit ainsi : un nom qu'aucune variable ne masque.
+    it.enregistrer("matlibre_metaclasse", fnMetaclass, "structures",
+                   "matlibre_metaclasse  Metaclasse de ?Nom (interne).");
     it.enregistrer("isprop", fnIsprop, "structures", "isprop  L'objet a-t-il cette propriete.");
     it.enregistrer("ismethod", fnIsmethod, "structures", "ismethod  La classe a-t-elle cette methode.");
     it.enregistrer("fieldnames", fnFieldnames, "structures", "fieldnames  Noms des champs.");

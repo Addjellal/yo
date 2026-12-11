@@ -146,6 +146,44 @@ MATLIBRE_COPIEROBJET  Copie superficielle d'un objet poignée.
     Voir aussi HANDLE, MATLAB.UNITTEST.TESTCASE.
 ```
 
+## `matlibre_lancerScript`
+
+```
+MATLIBRE_LANCERSCRIPT  Exécute un script de test sous son nom.
+    MATLIBRE_LANCERSCRIPT(FICHIER) exécute le script FICHIER dans son
+    propre espace de travail : mfilename le nomme, et une erreur se
+    rapporte à lui. Interne à runtests.
+
+    Syntaxe
+       matlibre_lancerScript(fichier)
+
+    Exemples
+       % matlibre_lancerScript('testMonScript.m')
+       disp('runtests lance ainsi les scripts de test')
+
+    Voir aussi RUNTESTS, RUN, MFILENAME.
+```
+
+## `matlibre_lieuMethode`
+
+```
+MATLIBRE_LIEUMETHODE  Fichier et nom d'une méthode, vue d'une classe.
+    L = MATLIBRE_LIEUMETHODE(CLASSE, NOM) rend {fichier, nom affiché} :
+    pour une méthode de CLASSE ou d'une superclasse, le fichier de la
+    classe qui la définit et « Classe.methode » ; pour une fonction locale
+    du fichier de CLASSE, « Fichier>fonction » ; sinon {'', NOM}.
+    Interne à matlab.unittest (« Stack Information »).
+
+    Syntaxe
+       l = matlibre_lieuMethode(classe, nom)
+
+    Exemples
+       l = matlibre_lieuMethode('event.EventData', 'inconnue');
+       l{2}    % 'inconnue'
+
+    Voir aussi DBSTACK, MATLAB.UNITTEST.TESTCASE.
+```
+
 ## `matlibre_methodesTest`
 
 ```

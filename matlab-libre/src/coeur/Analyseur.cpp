@@ -1396,7 +1396,8 @@ NoeudPtr Analyseur::primaire() {
         }
         case Genre::Operateur: {
             // « ?Nom » ou « ?paquet.Nom » : la métaclasse de Nom, ce que
-            // prend TestSuite.fromClass. On l'écrit metaclass('Nom').
+            // prend TestSuite.fromClass. On l'écrit matlibre_metaclasse('Nom'),
+            // un nom qu'une variable « metaclass » ne masque pas.
             if (t.texte == "?") {
                 const int ligne = t.ligne;
                 avancer();
@@ -1412,7 +1413,7 @@ NoeudPtr Analyseur::primaire() {
                 auto appel = Noeud::creer(TypeN::Acces);
                 appel->ligne = ligne;
                 auto fonction = Noeud::creer(TypeN::Ident);
-                fonction->texte = "metaclass";
+                fonction->texte = "matlibre_metaclasse";
                 fonction->ligne = ligne;
                 appel->enfants = {fonction};
                 auto texte = Noeud::creer(TypeN::Litteral);
