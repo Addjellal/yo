@@ -1023,6 +1023,129 @@ assert(isfile(fichierExport));
 delete(fichierExport);
 close all;
 
+%% ------------------------------------------- USERDATA
+% « User data, specified as any MATLAB array » ([] par défaut), sur la
+% figure, l'axe, la courbe, la surface (pages de propriétés de MathWorks).
+f = figure('Visible', 'off', 'UserData', struct('a', 1));
+assert(f.UserData.a == 1);
+f.UserData = {1, 'deux'};
+assert(iscell(get(f, 'UserData')) && strcmp(f.UserData{2}, 'deux'));
+ax = gca;
+assert(isempty(ax.UserData) && isa(ax.UserData, 'double'));
+set(ax, 'UserData', magic(3));
+assert(isequal(get(ax, 'UserData'), magic(3)));
+h = plot(1:3);
+assert(isempty(get(h, 'UserData')));
+h.UserData = 'x';
+assert(strcmp(h.UserData, 'x'));
+s = surf(peaks(4));
+set(s, 'UserData', 42);
+assert(s.UserData == 42);
+ax2 = axes('UserData', 7);
+assert(ax2.UserData == 7);
+h = plot(1:3, 'UserData', 5);
+assert(get(h, 'UserData') == 5);
+h = line([0 1], [0 1], 'UserData', 6);
+assert(h.UserData == 6);
+s = surf(peaks(4), 'UserData', 8);
+assert(s.UserData == 8);
+autre = figure('Visible', 'off');
+assert(isempty(autre.UserData) && strcmp(f.UserData{2}, 'deux'));
+close all;
+
+%% ------------------------------------------- EXPORT EN PNG (E16)
+% Tramé sans Qt : la console seule écrit l'image. Une figure garde sa
+% taille d'écran (un pixel vaut 1/96 de pouce) ; saveas et exportgraphics
+% tramant à 150 points par pouce, print aussi sans « -r » ; « -r0 » rend
+% la taille en pixels (pages print, saveas et exportgraphics de MathWorks).
+f = figure('Visible', 'off');
+plot(1:10, 'r', 'LineWidth', 6);
+base = tempname();
+print(f, base, '-dpng');                    % l'extension est ajoutée
+im = imread([base '.png']);
+assert(isequal(size(im), [938 1250 3]) && isa(im, 'uint8'));
+delete([base '.png']);
+print('-f1', [base '.png'], '-r0');
+im = imread([base '.png']);
+assert(isequal(size(im), [600 800 3]));
+% Le coin est blanc, et le trait rouge épais est bien tramé.
+assert(isequal(squeeze(im(5, 5, :))', uint8([255 255 255])));
+rouge = im(:, :, 1) == 255 & im(:, :, 2) == 0 & im(:, :, 3) == 0;
+assert(nnz(rouge) > 2000, 'le trait rouge est tramé');
+delete([base '.png']);
+print([base '.png'], '-r300');
+assert(isequal(size(imread([base '.png'])), [1875 2500 3]));
+delete([base '.png']);
+saveas(gca, base, 'png');                   % un axe désigne sa figure
+assert(isequal(size(imread([base '.png'])), [938 1250 3]));
+delete([base '.png']);
+cdata = print('-RGBImage', '-r48');
+assert(isa(cdata, 'uint8') && isequal(size(cdata), [300 400 3]));
+% exportgraphics rogne au plus près ; un axe seul, sans les autres.
+subplot(1, 2, 1); plot(1:3); subplot(1, 2, 2); bar(1:3);
+exportgraphics(gca, [base '.png'], 'Resolution', 96);
+t = size(imread([base '.png']));
+assert(t(2) < 400 && t(1) < 600, 'un axe exporté seul est rogné');
+delete([base '.png']);
+exportgraphics(f, [base '.png'], 'Resolution', 96, 'Padding', 'figure', ...
+               'BackgroundColor', [0 0 1]);
+im = imread([base '.png']);
+assert(isequal(size(im), [600 800 3]) && isequal(squeeze(im(2, 2, :))', uint8([0 0 255])));
+delete([base '.png']);
+% Une marge démesurée est refusée (elle débordait l'entier de la taille
+% rognée : écriture hors bornes trouvée par la revue de sécurité).
+try
+    exportgraphics(f, [base '.png'], 'Padding', 4294967291);
+    error('test:png', 'marge acceptee a tort');
+catch e
+    assert(strcmp(e.identifier, 'MatLibre:exportgraphics:Marge'), e.message);
+end
+% Le fond se lit tel qu'il est peint, sous ses deux écritures.
+plot(1:3);
+exportgraphics(gca, [base '.png'], 'Resolution', 96, 'BackgroundColor', '#00F');
+court = size(imread([base '.png']));
+exportgraphics(gca, [base '.png'], 'Resolution', 96, 'BackgroundColor', '#0000FF');
+assert(isequal(court, size(imread([base '.png']))) && court(2) < 800, 'fond #RGB rogne');
+delete([base '.png']);
+% Une figure allongée au fond noir se rogne aussi, sur un fond noir.
+figure('Visible', 'off', 'Color', [0 0 0], 'Position', [100 100 1000 400]); plot(1:10);
+exportgraphics(gca, [base '.png'], 'Resolution', 96);
+im = imread([base '.png']);
+assert(size(im, 2) < 1000 && isequal(squeeze(im(1, 1, :))', uint8([0 0 0])));
+delete([base '.png']);
+% Un axe supprimé n'est plus exportable.
+ax = gca; delete(ax);
+try
+    exportgraphics(ax, [base '.png']);
+    error('test:png', 'axe supprime exporte a tort');
+catch e
+    assert(strcmp(e.identifier, 'MATLAB:class:InvalidHandle'), e.message);
+end
+% Un fort zoom sur une image : la case qui couvre tout reste peinte.
+figure('Visible', 'off');
+imagesc([1 2; 3 4]); colormap(gray); xlim([1 1 + 1e-8]); ylim([1 1 + 1e-8]);
+c = print('-RGBImage', '-r96');
+assert(isequal(squeeze(c(300, 400, :))', uint8([0 0 0])));
+colormap('default');
+% La couleur de la figure est peinte.
+figure('Visible', 'off', 'Color', [0 1 0]); plot(1:3);
+c = print('-RGBImage', '-r0');
+assert(isequal(squeeze(c(2, 2, :))', uint8([0 255 0])));
+% Les formats que MatLibre n'écrit pas sont refusés, non écrits sous un
+% autre nom.
+refus = {@() print([base '.jpg']), @() print(base, '-dpdf'), ...
+         @() saveas(gcf, [base '.eps']), @() exportgraphics(gca, [base '.tif'])};
+for k = 1:numel(refus)
+    try
+        refus{k}();
+        error('test:png', 'format accepte a tort');
+    catch e
+        assert(contains(e.identifier, 'UnsupportedFormat'), e.message);
+    end
+end
+assert(~isfile([base '.jpg']));
+close all;
+
 %% ------------------------------------------- PLOT3, FPLOT3, FIMPLICIT3
 % Une courbe de l'espace garde ses trois coordonnées. Le rendu est plan —
 % on projette pour dessiner — mais ce qu'on relit doit être ce qu'on a
@@ -1417,10 +1540,31 @@ catch err
     refusTaille = strcmp(err.identifier, 'MATLAB:scatter:InvalidSizeData');
 end
 assert(refusTaille, 'une taille par point, ou une seule');
-% Les lettres sont des couleurs pures, comme dans MATLAB.
+% Les lettres sont des couleurs pures, comme dans MATLAB ; une couleur se
+% relit en triplet (E10 : page get de MathWorks, plot(1:10,"Color","red")
+% rend 1 0 0), les mots-clés en texte.
 figure;
-h = plot(1:3, 'g');
-assert(strcmp(get(h, 'Color'), '#00FF00'));
+h = plot(1:3, 'g', 'Marker', 'o');
+assert(isequal(get(h, 'Color'), [0 1 0]) && isequal(h.Color, [0 1 0]));
+assert(strcmp(get(h, 'MarkerFaceColor'), 'none') && strcmp(get(h, 'MarkerEdgeColor'), 'auto'));
+set(h, 'MarkerFaceColor', '#FF8000', 'MarkerEdgeColor', 'k');
+assert(isequal(get(h, 'MarkerFaceColor'), [1 128 / 255 0]));
+assert(isequal(get(h, 'MarkerEdgeColor'), [0 0 0]));
+assert(isequal(get(gca, 'Color'), [1 1 1]));
+% findobj trouve une couleur sous toutes ses formes (page findobj).
+hold on; plot(1:3, 'Color', [0 0 1]); plot(1:3, 'Color', [0.85 0.55 0]); hold off
+% Rangée sur 8 bits, une couleur se retrouve à un demi-niveau près.
+assert(numel(findobj('Color', [0.85 0.55 0])) == 1);
+assert(numel(findobj('Color', 'g')) == 1 && numel(findobj('Color', 'green')) == 1);
+assert(numel(findobj('Color', '#00FF00')) == 1 && numel(findobj('Color', [0 1 0])) == 1);
+assert(numel(findobj('Color', '#00F')) == 1 && isempty(findobj('Color', 'none')));
+refusCouleur = false;
+try
+    set(gcf, 'Color', '#G00000');
+catch
+    refusCouleur = true;
+end
+assert(refusCouleur, 'un code hexadecimal invalide est refuse');
 % bar : une graduation par barre, si bien que xticklabels nomme les
 % bonnes barres ; xticks rend les graduations montrées.
 figure;
@@ -1501,7 +1645,7 @@ assert(numel(strfind(matlibre_svg(), 'Z" fill="#')) == 16, 'seize mailles');
 shading interp
 assert(strcmp(get(h, 'EdgeColor'), 'none') && strcmp(get(h, 'FaceColor'), 'interp'));
 mesh(peaks(5));
-assert(strcmp(get(gca().Children, 'FaceColor'), '#FFFFFF'));
+assert(isequal(get(gca().Children, 'FaceColor'), [1 1 1]));
 refusSurf = false;
 try
     surf(1:5);
@@ -1591,7 +1735,8 @@ yyaxis right
 hDroite = plot(x, 1000 * exp(-x));
 ylabel('exponentielle');
 assert(isequal(ylim, [0 1000]), 'les bornes de droite');
-assert(strcmp(get(hDroite, 'Color'), '#D95319') && strcmp(get(hGauche, 'Color'), '#0072BD'));
+assert(isequal(get(hDroite, 'Color'), [217 83 25] / 255) && ...
+       isequal(get(hGauche, 'Color'), [0 114 189] / 255));
 dessinDeux = matlibre_svg();
 assert(~isempty(strfind(dessinDeux, '>exponentielle<')) && ...
        ~isempty(strfind(dessinDeux, '>sinus<')));

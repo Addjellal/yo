@@ -775,7 +775,7 @@ assert(strcmp(get(poigneeCourbe, 'Type'), 'line'));
 assert(isequal(get(poigneeCourbe, 'XData'), [1 2 3]));
 set(poigneeCourbe, 'LineWidth', 3, 'Color', 'r');
 assert(get(poigneeCourbe, 'LineWidth') == 3);
-assert(strcmp(get(poigneeCourbe, 'Color'), '#FF0000'));
+assert(isequal(get(poigneeCourbe, 'Color'), [1 0 0]));
 poigneeCourbe.LineStyle = '--';
 assert(strcmp(poigneeCourbe.LineStyle, '--'));
 poigneeCourbe.YData = [9 8 7];
@@ -784,14 +784,15 @@ assert(isequal(get(poigneeCourbe, 'YData'), [9 8 7]));
 % bien de la premiere couleur.
 poigneesMultiples = plot((1:3)', [1 2; 3 4; 5 6]);
 assert(numel(poigneesMultiples) == 2);
-assert(strcmp(get(poigneesMultiples(1), 'Color'), '#0072BD'));
-assert(strcmp(get(poigneesMultiples(2), 'Color'), '#D95319'));
+assert(isequal(get(poigneesMultiples(1), 'Color'), [0 114 189] / 255));
+assert(isequal(get(poigneesMultiples(2), 'Color'), [217 83 25] / 255));
 assert(isequal(get(poigneesMultiples(2), 'YData'), [2 4 6]));
 set(poigneesMultiples, 'LineWidth', 2);
 assert(get(poigneesMultiples(1), 'LineWidth') == 2);
 % Le triplet de couleurs, et « Color » qui n'est plus pris pour un style.
 poigneeTriplet = plot([1 2], [1 2], 'Color', [0.85 0.55 0]);
-assert(strcmp(get(poigneeTriplet, 'Color'), '#D98C00'));
+% Rangée sur 8 bits par composante : à 1/255 près.
+assert(max(abs(get(poigneeTriplet, 'Color') - [0.85 0.55 0])) <= 1 / 255);
 assert(isempty(get(poigneeTriplet, 'Marker')) || ...
        strcmp(get(poigneeTriplet, 'Marker'), 'none'));
 close('all');

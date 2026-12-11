@@ -215,6 +215,10 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/toolbox/
         DESTINATION ${CMAKE_INSTALL_DATADIR}/matlibre)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/documentation/
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
+# Les glyphes Hershey sont compiles dans le programme : leur distribution
+# demande que ses remerciements les accompagnent.
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/licences/Hershey.txt
+        DESTINATION ${CMAKE_INSTALL_DOCDIR}/licences)
 
 # Sous Windows, un exécutable ne trouve ses DLL qu'à côté de lui (ou dans
 # le PATH). Le runtime du compilateur MinGW est donc copié à côté de

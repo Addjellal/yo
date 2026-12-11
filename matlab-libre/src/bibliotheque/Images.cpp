@@ -28,6 +28,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Compression.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 
 namespace matlibre {
@@ -299,7 +300,63 @@ void morceau(std::string& sortie, const char* type, const std::string& donnees) 
     ecrire32(sortie, crc32((const unsigned char*)corps.data(), corps.size()));
 }
 
+// Ajoute une ligne à BRUT, précédée de son filtre : celui qui la rend la
+// plus « petite », la somme des octets lus comme signés — l'heuristique de
+// la spécification. AVANT devient la ligne.
+void ajouterLigneFiltree(std::string& brut, const std::vector<unsigned char>& ligne,
+                         std::vector<unsigned char>& avant, int pas) {
+    int meilleur = 0;
+    long plusPetit = -1;
+    std::vector<unsigned char> retenue;
+    for (int filtre = 0; filtre <= 4; ++filtre) {
+        std::vector<unsigned char> f = filtrer(filtre, ligne, avant, pas);
+        long somme = 0;
+        for (unsigned char o : f) somme += o < 128 ? o : 256 - o;
+        if (plusPetit < 0 || somme < plusPetit) {
+            plusPetit = somme;
+            meilleur = filtre;
+            retenue = std::move(f);
+        }
+    }
+    brut.push_back((char)meilleur);
+    brut.append((const char*)retenue.data(), retenue.size());
+    avant = ligne;
+}
+
+// Le fichier : signature, en-tête, palette s'il y en a une, données
+// comprimées, fin.
+std::string assemblerPNG(int L, int H, int profondeur, int type, const std::string& plte,
+                         const std::string& brut) {
+    std::string sortie((const char*)kSignature, 8);
+    std::string ihdr;
+    ecrire32(ihdr, (std::uint32_t)L);
+    ecrire32(ihdr, (std::uint32_t)H);
+    ihdr.push_back((char)profondeur);
+    ihdr.push_back((char)type);
+    ihdr.push_back(0);   // compression DEFLATE
+    ihdr.push_back(0);   // filtres adaptatifs
+    ihdr.push_back(0);   // sans entrelacement
+    morceau(sortie, "IHDR", ihdr);
+    if (!plte.empty()) morceau(sortie, "PLTE", plte);
+    morceau(sortie, "IDAT", comprimerZlib(brut));
+    morceau(sortie, "IEND", std::string());
+    return sortie;
+}
+
 }  // namespace
+
+std::string encoderPNG(const ImageRVB& image) {
+    const std::size_t octetsLigne = (std::size_t)image.largeur * 3;
+    std::string brut;
+    brut.reserve((octetsLigne + 1) * (std::size_t)image.hauteur);
+    std::vector<unsigned char> avant(octetsLigne, 0), ligne(octetsLigne);
+    for (int y = 0; y < image.hauteur; ++y) {
+        const unsigned char* debut = image.pixels.data() + (std::size_t)y * octetsLigne;
+        ligne.assign(debut, debut + octetsLigne);
+        ajouterLigneFiltree(brut, ligne, avant, 3);
+    }
+    return assemblerPNG(image.largeur, image.hauteur, 8, 2, std::string(), brut);
+}
 
 // MATLIBRE_PNG_ECRIRE(X, FICHIER, MAP, ALPHA) : X est déjà de la classe
 // de son stockage — logique (1 bit), uint8 ou uint16 —, ou, avec une
@@ -367,51 +424,22 @@ FONCTION(fnPngEcrire) {
                 }
             }
         }
-        // Le filtre qui rend la ligne la plus « petite », la somme des
-        // octets lus comme signés : l'heuristique de la spécification.
-        int meilleur = 0;
-        long plusPetit = -1;
-        std::vector<unsigned char> retenue;
-        for (int filtre = 0; filtre <= 4; ++filtre) {
-            std::vector<unsigned char> f = filtrer(filtre, ligne, avant, pas);
-            long somme = 0;
-            for (unsigned char o : f) somme += o < 128 ? o : 256 - o;
-            if (plusPetit < 0 || somme < plusPetit) {
-                plusPetit = somme;
-                meilleur = filtre;
-                retenue = std::move(f);
-            }
-        }
-        brut.push_back((char)meilleur);
-        brut.append((const char*)retenue.data(), retenue.size());
-        avant = ligne;
+        ajouterLigneFiltree(brut, ligne, avant, pas);
     }
-    std::string sortie((const char*)kSignature, 8);
-    std::string ihdr;
-    ecrire32(ihdr, (std::uint32_t)L);
-    ecrire32(ihdr, (std::uint32_t)H);
-    ihdr.push_back((char)profondeur);
-    ihdr.push_back((char)type);
-    ihdr.push_back(0);   // compression DEFLATE
-    ihdr.push_back(0);   // filtres adaptatifs
-    ihdr.push_back(0);   // sans entrelacement
-    morceau(sortie, "IHDR", ihdr);
+    std::string plte;
     if (indexee) {
         const int n = palette.nlignes();
         if (n < 1 || n > 256 || palette.nelem() != (std::size_t)n * 3)
             erreur("MATLAB:imagesci:writepng:badColormap",
                    "The colormap must be an N-by-3 array with N from 1 to 256.");
-        std::string plte;
         for (int k = 0; k < n; ++k)
             for (int c = 0; c < 3; ++c) {
                 double v = palette.re[(std::size_t)k + (std::size_t)c * (std::size_t)n];
                 v = std::min(1.0, std::max(0.0, std::isnan(v) ? 0.0 : v));
                 plte.push_back((char)std::lround(v * 255.0));
             }
-        morceau(sortie, "PLTE", plte);
     }
-    morceau(sortie, "IDAT", comprimerZlib(brut));
-    morceau(sortie, "IEND", std::string());
+    const std::string sortie = assemblerPNG(L, H, profondeur, type, plte, brut);
     std::ofstream f(fichier, std::ios::binary);
     if (!f)
         erreur("MATLAB:imagesci:imwrite:fileOpen",

@@ -53,7 +53,14 @@ std::string couleurDepuisValeur(const Valeur& v) {
     if (v.estTexte() || v.estChaine()) {
         std::string t = v.versTexte();
         if (t.empty()) return "";
-        if (t[0] == '#') return t;
+        // Un code hexadécimal : '#' et trois ou six chiffres, sinon refusé
+        // (vide), comme MATLAB refuse '#G00000'.
+        if (t[0] == '#') {
+            bool valide = t.size() == 4 || t.size() == 7;
+            for (std::size_t k = 1; k < t.size() && valide; ++k)
+                valide = std::isxdigit((unsigned char)t[k]) != 0;
+            return valide ? t : "";
+        }
         std::string bas = t;
         for (auto& c : bas) c = (char)std::tolower((unsigned char)c);
         if (bas == "red") return "#FF0000";
@@ -375,6 +382,8 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
                 s.couleurFaceMarqueur = couleurMarqueurDepuis(args[k + 1]);
             } else if (nom == "markeredgecolor") {
                 s.couleurBordMarqueur = couleurMarqueurDepuis(args[k + 1]);
+            } else if (nom == "userdata") {
+                s.donneesUtilisateur = args[k + 1];
             }
             k += 2;
         }
@@ -965,6 +974,7 @@ std::vector<Valeur> surface(Interpreteur& it, Arguments args, int nargout, bool 
         else if (propriete == "linestyle") s.style = v.versTexte();
         else if (propriete == "linewidth") s.epaisseur = v.scal();
         else if (propriete == "displayname") s.etiquette = v.versTexte();
+        else if (propriete == "userdata") s.donneesUtilisateur = v;
         else if (propriete == "edgealpha" || propriete == "facelighting" ||
                  propriete == "edgelighting" || propriete == "ambientstrength" ||
                  propriete == "diffusestrength" || propriete == "specularstrength" ||
@@ -1563,6 +1573,8 @@ FONCTION(fnAxes) {
             a->posBas = r.re[1];
             a->posLargeur = r.re[2];
             a->posHauteur = r.re[3];
+        } else if (nom == "userdata") {
+            a->donneesUtilisateur = args[k + 1];
         }
     }
     auto fin = std::remove_if(f->axes.begin(), f->axes.end(),
@@ -2054,6 +2066,8 @@ FONCTION(fnLine) {
         if (propriete == "color") {
             std::string couleur = couleurDepuisValeur(args[k + 1]);
             if (!couleur.empty()) s.couleur = couleur;
+        } else if (propriete == "userdata") {
+            s.donneesUtilisateur = args[k + 1];
         } else if (propriete == "linewidth") {
             s.epaisseur = args[k + 1].scal();
         } else if (propriete == "linestyle") {
@@ -2415,57 +2429,6 @@ FONCTION(fnGcf) {
 FONCTION(fnGca) {
     INUTILISE
     return {poigneeAxesCourants(it)};
-}
-
-// MatLibre dessine en SVG, et seulement en SVG : le trace est vectoriel
-// de bout en bout, sans matriceur. Demander un PNG doit donc le dire, non
-// deposer en silence un fichier « x.png.svg » que l'appelant ne trouvera
-// jamais a l'endroit ou il l'attend.
-static std::string extensionDe(const std::string& nom) {
-    auto point = nom.find_last_of('.');
-    auto barre = nom.find_last_of("/\\");
-    if (point == std::string::npos) return "";
-    if (barre != std::string::npos && point < barre) return "";
-    std::string ext = nom.substr(point + 1);
-    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
-    return ext;
-}
-
-FONCTION(fnPrint) {
-    INUTILISE
-    std::string fichier = "figure.svg";
-    std::string format;
-    for (const auto& a : args)
-        if (a.estTexte() || a.estChaine()) {
-            std::string s = a.versTexte();
-            if (s.size() > 2 && s[0] == '-' && s[1] == 'd') {
-                format = s.substr(2);
-                for (char& c : format) c = (char)std::tolower((unsigned char)c);
-            } else if (!s.empty() && s[0] != '-') {
-                fichier = s;
-            }
-        }
-    std::string extension = format.empty() ? extensionDe(fichier) : format;
-    if (!extension.empty() && extension != "svg")
-        erreur("MATLAB:print:UnsupportedFormat",
-               "MatLibre saves figures as SVG only; the '" + extension +
-                   "' format is not supported. Give a file name ending in .svg.");
-    if (extension.empty()) fichier += ".svg";
-    std::ofstream f(fichier);
-    if (!f) erreur("MATLAB:print:CannotOpen", "Unable to write '" + fichier + "'.");
-    f << rendreSVG(*figureCourante(it));
-    return {};
-}
-
-FONCTION(fnSaveas) {
-    INUTILISE
-    exigerArguments(args, 2, 3, "saveas");
-    std::vector<Valeur> a = {args[1]};
-    // « saveas(h, nom, format) » : le format explicite prime, et PRINT
-    // l'attend prefixe par -d.
-    if (args.size() > 2 && (args[2].estTexte() || args[2].estChaine()))
-        a.push_back(Valeur::texte("-d" + args[2].versTexte()));
-    return fnPrint(it, a, nargout);
 }
 
 FONCTION(fnDrawnow) {
@@ -3171,8 +3134,6 @@ void enregistrerGraphique(Interpreteur& it) {
                    "matlibre_cote_axe  Poignee d'un cote d'un axe a deux ordonnees.");
     it.enregistrer("gcf", fnGcf, "graphique", "gcf  Numero de la figure courante.");
     it.enregistrer("gca", fnGca, "graphique", "gca  Axes courants.");
-    it.enregistrer("print", fnPrint, "graphique", "print  Ecrit la figure dans un fichier SVG.");
-    it.enregistrer("saveas", fnSaveas, "graphique", "saveas  Enregistre la figure.");
     it.enregistrer("drawnow", fnDrawnow, "graphique", "drawnow  Rafraichit l'affichage.");
     it.enregistrer("colormap", fnColormap, "graphique", "colormap  Palette de couleurs.");
     it.enregistrer("clim", fnClim, "graphique", "clim  Bornes de couleur de l'axe.");

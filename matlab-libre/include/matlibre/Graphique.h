@@ -34,6 +34,8 @@ enum class GenreTrace {
 };
 
 struct Serie {
+    // « UserData » : ce que le programme range sur l'objet ([] par défaut).
+    Valeur donneesUtilisateur = Valeur::vide();
     // Identifiant stable dans son axe : « h = plot(...) » rend une
     // poignee qui designe la courbe par lui, et non par son rang, ce qui
     // la laisse valide quand une autre courbe est ajoutee ou retiree.
@@ -138,6 +140,8 @@ struct Serie {
 bool serieEspace(const Serie& s);
 
 struct Axes {
+    // « UserData » : ce que le programme range sur l'objet ([] par défaut).
+    Valeur donneesUtilisateur = Valeur::vide();
     // Identifiant stable dans sa figure : les poignees designent un axe par
     // lui, et non par son rang, ce qui les laisse valides quand « subplot »
     // en efface un autre.
@@ -304,6 +308,8 @@ void appliquerProportions(const Axes& a, int& gauche, int& droite, int& haut, in
                           double& xmin, double& xmax, double& ymin, double& ymax);
 
 struct Figure {
+    // « UserData » : ce que le programme range sur l'objet ([] par défaut).
+    Valeur donneesUtilisateur = Valeur::vide();
     int numero = 1;
     int prochainIdentifiant = 1;
     std::vector<std::shared_ptr<Axes>> axes;
@@ -440,6 +446,20 @@ std::string nombreCourt(double v);
 
 // La figure en SVG (voir Toile.h : le dessin est commun aux deux rendus).
 std::string rendreSVG(const Figure& figure);
+
+// Une image tramée : rouge, vert, bleu, un octet chacun, ligne après ligne
+// depuis le haut.
+struct ImageRVB {
+    int largeur = 0, hauteur = 0;
+    std::vector<unsigned char> pixels;
+};
+// La figure tramée (ToileImage.cpp), sans Qt ni police du système :
+// ECHELLE pixels de l'image par pixel de la figure — la résolution
+// demandée divisée par 96, la résolution d'un écran pour MATLAB.
+ImageRVB tramerFigure(const Figure& figure, double echelle);
+// Le fichier PNG d'une image RVB sur 8 bits (Images.cpp, qui sert aussi
+// IMWRITE).
+std::string encoderPNG(const ImageRVB& image);
 std::shared_ptr<Figure> figureCourante(Interpreteur& it);
 std::shared_ptr<Axes> axesCourants(Interpreteur& it);
 

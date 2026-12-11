@@ -6,8 +6,9 @@ function h = findobj(varargin)
 %   que les textes.
 %
 %   H = FINDOBJ('Nom',VALEUR) ne garde que les objets dont la propriété
-%   nommée vaut VALEUR — par exemple FINDOBJ('Color','#FF0000') ou
-%   FINDOBJ('LineWidth',2).
+%   nommée vaut VALEUR — par exemple FINDOBJ('Color','r') ou
+%   FINDOBJ('LineWidth',2). Une couleur se cherche sous toutes ses
+%   formes : 'r', 'red', '#FF0000' et [1 0 0] trouvent la même courbe.
 %
 %   H = FINDOBJ(AX,...) cherche dans l'axe AX plutôt que dans l'axe
 %   courant.
@@ -18,7 +19,7 @@ function h = findobj(varargin)
 %
 %   Exemples :
 %      plot(1:10, 'r'); hold on; plot((1:10).^2, 'b'); hold off
-%      rouges = findobj('Color', '#FF0000');
+%      rouges = findobj('Color', 'r');
 %      set(rouges, 'LineWidth', 3);
 %
 %      textes = findobj('Type', 'text');
@@ -44,20 +45,63 @@ function h = findobj(varargin)
                 continue;
             end
             valeur = get(enfants(i), nom);
-            garde(i) = memeValeur(valeur, attendue);
+            garde(i) = memeValeur(valeur, attendue, nom);
         end
         k = k + 2;
     end
     h = enfants(garde);
 end
 
-function pareil = memeValeur(a, b)
+function pareil = memeValeur(a, b, nom)
 %MEMEVALEUR Compare une propriété lue à la valeur cherchée.
+    % Une couleur se relit en triplet ; « findobj correctly matches any
+    % legal property value » (page findobj de MathWorks) : 'red', 'r',
+    % '#FF0000' et [1 0 0] désignent la même.
+    if isnumeric(a) && numel(a) == 3 && (ischar(b) || isstring(b)) && ...
+            endsWith(lower(nom), 'color')
+        b = tripletCouleur(char(b));
+        if isempty(b)
+            pareil = false;
+            return;
+        end
+    end
+    if isnumeric(a) && numel(a) == 3 && isnumeric(b) && numel(b) == 3 && ...
+            endsWith(lower(nom), 'color')
+        % MatLibre range une couleur sur 8 bits par composante : à un
+        % demi-niveau près, [0.85 0.55 0] retrouve la courbe posée ainsi.
+        pareil = all(abs(a(:) - b(:)) <= 0.5 / 255 + 1e-12);
+        return;
+    end
     if (ischar(a) || isstring(a)) && (ischar(b) || isstring(b))
         pareil = strcmpi(char(a), char(b));
     elseif isnumeric(a) && isnumeric(b)
         pareil = isequal(size(a), size(b)) && all(abs(a(:) - b(:)) < 1e-12);
     else
         pareil = isequal(a, b);
+    end
+end
+
+function t = tripletCouleur(texte)
+%TRIPLETCOULEUR Le triplet d'une couleur écrite en lettre, en nom ou en
+%   code hexadécimal ; vide pour un mot-clé ('none', 'flat'...).
+    noms = {'r', 'red', [1 0 0]; 'g', 'green', [0 1 0]; 'b', 'blue', [0 0 1]; ...
+            'c', 'cyan', [0 1 1]; 'm', 'magenta', [1 0 1]; 'y', 'yellow', [1 1 0]; ...
+            'k', 'black', [0 0 0]; 'w', 'white', [1 1 1]};
+    texte = lower(strtrim(texte));
+    t = [];
+    for k = 1:size(noms, 1)
+        if strcmp(texte, noms{k, 1}) || strcmp(texte, noms{k, 2})
+            t = noms{k, 3};
+            return;
+        end
+    end
+    if ~(numel(texte) == 7 || numel(texte) == 4) || texte(1) ~= '#' || ...
+            ~all(isstrprop(texte(2:end), 'xdigit'))
+        return;
+    end
+    if numel(texte) == 7
+        t = [hex2dec(texte(2:3)), hex2dec(texte(4:5)), hex2dec(texte(6:7))] / 255;
+    else
+        t = [hex2dec(texte(2)), hex2dec(texte(3)), hex2dec(texte(4))] * 17 / 255;
     end
 end

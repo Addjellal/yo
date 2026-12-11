@@ -120,6 +120,27 @@ qu'ils ne font pas encore comme MATLAB.
   la caméra) ; `zoom xon` ne restreint pas la loupe à une direction.
 - **Format `.fig`** : `savefig` écrit du SVG, `openfig` refuse le format
   de MathWorks.
+- **Export des figures** : `print`, `saveas` et `exportgraphics` écrivent
+  du PNG — tramé par MatLibre lui-même, sans Qt, à la console comme au
+  bureau — ou du SVG. JPEG, TIFF, PDF, EPS et EMF lèvent une erreur, comme
+  `print` sans nom de fichier (MATLAB imprime) et `-clipboard`. La taille
+  suit la documentation : la figure à sa taille d'écran, un pixel valant
+  1/96 de pouce, tramée à 150 points par pouce par `saveas` et
+  `exportgraphics`, à `-rN` par `print` (`-r0` : la résolution de l'écran).
+  **Doute** : la page de `print` ne dit pas sa résolution par défaut ;
+  MatLibre prend 150, celle de `saveas`. Les textes de l'image prennent
+  une police de traits (Hershey, domaine public) posée dans la chasse
+  d'Helvetica du SVG : la mise en page est la même, le dessin des lettres
+  non. Les caractères qu'elle n'a pas (hors latin-1, grec et symboles de
+  TeX courants) s'écrivent comme un rectangle vide. `exportgraphics`
+  rogne au plus près de ce qui diffère du fond, avec une marge de 3 pixels
+  d'écran pour `'Padding','tight'` (MathWorks ne chiffre pas la sienne) ;
+  en SVG, il écrit la page entière, sans rogner, et `'BackgroundColor',
+  'none'` y donne un fond blanc et non transparent. Une image tramée
+  compte au plus 30 millions de pixels (une figure de 800 × 600 jusqu'à
+  900 points par pouce) ; au-delà, une erreur le dit. `Width`, `Height`,
+  `Units`, `PreserveAspectRatio`, `Colorspace` autre que `'rgb'` et
+  `Append` lèvent une erreur.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula
   appartiennent à MathWorks ; comme GNU Octave, MatLibre prend viridis
   (domaine public). `parula` n'existe pas : `colormap(parula)` lève
@@ -147,8 +168,19 @@ qu'ils ne font pas encore comme MATLAB.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.
-- **Couleurs des lignes** : `get(h,'Color')` rend un code `'#FF0000'`, là
-  où MATLAB rend le triplet `[1 0 0]` ; les deux s'écrivent.
+- **Couleurs** : `Color`, `MarkerFaceColor`, `MarkerEdgeColor`,
+  `FaceColor`, `EdgeColor` se relisent en triplet comme dans MATLAB, les
+  mots-clés (`'none'`, `'auto'`, `'flat'`, `'interp'`) en texte. Deux
+  écarts : une couleur est rangée sur 8 bits par composante, si bien que
+  `[0.85 0.55 0]` se relit `[0.8510 0.5490 0]` ; la première couleur de la
+  palette des courbes est celle d'avant R2025a, `[0 0.4471 0.7412]`
+  (`#0072BD`), là où la page `get` de MathWorks montre désormais
+  `[0.0660 0.4430 0.7450]`. La couleur d'un texte, d'une légende et le
+  fond d'un axe (`[1 1 1]`, en lecture seule) ne se règlent pas encore.
+- **`UserData`** se range et se relit sur une figure, un axe, une courbe,
+  une surface, un polygone et un texte posé par `text` ; le titre, les
+  étiquettes d'axe, la légende et la barre de couleurs ne le gardent pas
+  encore.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
   `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;
