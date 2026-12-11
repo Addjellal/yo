@@ -739,4 +739,69 @@ catch err
 end
 disp('Hidden : ok');
 
+%% ------------------- Abstract et Sealed (E3)
+% Une classe abstraite ne s'instancie pas, ni une sous-classe qui
+% n'implemente pas tout ce dont elle herite ; une classe Sealed ne peut
+% etre un parent, ni une methode Sealed etre redefinie.
+abstraites = {
+    @() FormeAbstraiteEssai(), ...
+        'Abstract classes cannot be instantiated. Class ''FormeAbstraiteEssai'' defines'
+    @() FormeIncompleteEssai(), ...
+        'Class ''FormeIncompleteEssai'' inherits abstract methods or properties but does not'
+};
+for k = 1:size(abstraites, 1)
+    leve = false;
+    try
+        abstraites{k, 1}();
+    catch err
+        leve = contains(err.message, abstraites{k, 2});
+        assert(leve, err.message);
+    end
+    assert(leve, sprintf('classe abstraite %d instanciee', k));
+end
+assert(metaclass('FormeAbstraiteEssai').Abstract && ~metaclass('CarreConcretEssai').Abstract, ...
+       'metaclass : Abstract');
+assert(isempty(FormeAbstraiteEssai.empty()), 'empty d''une classe abstraite');
+% Les classes scellees s'ecrivent dans un dossier a part : une classe
+% refusee ne reste pas sur le chemin des tests.
+dossierScelle = tempname;
+mkdir(dossierScelle);
+fid = fopen(fullfile(dossierScelle, 'ScelleeEssai.m'), 'w');
+fprintf(fid, ['classdef (Sealed) ScelleeEssai\n methods\n function v = m(~)\n v = 1;\n' ...
+              ' end\n end\nend\n']);
+fclose(fid);
+fid = fopen(fullfile(dossierScelle, 'FilleScelleeEssai.m'), 'w');
+fprintf(fid, 'classdef FilleScelleeEssai < ScelleeEssai\nend\n');
+fclose(fid);
+fid = fopen(fullfile(dossierScelle, 'MethodeScelleeEssai.m'), 'w');
+fprintf(fid, ['classdef MethodeScelleeEssai\n methods (Sealed)\n function v = m(~)\n' ...
+              ' v = 1;\n end\n end\nend\n']);
+fclose(fid);
+fid = fopen(fullfile(dossierScelle, 'RedefinieEssai.m'), 'w');
+fprintf(fid, ['classdef RedefinieEssai < MethodeScelleeEssai\n methods\n function v = m(~)\n' ...
+              ' v = 2;\n end\n end\nend\n']);
+fclose(fid);
+addpath(dossierScelle);
+assert(ScelleeEssai().m() == 1 && metaclass('ScelleeEssai').Sealed, 'une classe Sealed');
+for essai = 1:2
+    leve = false;
+    try
+        FilleScelleeEssai();
+    catch err
+        leve = contains(err.message, ...
+                        'Class ''ScelleeEssai'' is Sealed and may not be used as a superclass.');
+    end
+    assert(leve, sprintf('parent Sealed refuse (essai %d)', essai));
+    leve = false;
+    try
+        RedefinieEssai();
+    catch err
+        leve = contains(err.message, 'cannot override the method ''m''');
+    end
+    assert(leve, sprintf('methode Sealed redefinie refusee (essai %d)', essai));
+end
+rmpath(dossierScelle);
+rmdir(dossierScelle, 's');
+disp('Abstract et Sealed : ok');
+
 disp('classes : toutes les verifications passent');

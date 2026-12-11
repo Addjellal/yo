@@ -119,6 +119,18 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `fieldnames` d'un objet n'en montre que les propriétés publiques non
   cachées, propriétés dépendantes exclues : deux points à confronter à
   MATLAB.
+- **Abstract et Sealed** : une classe abstraite (attribut `Abstract`, ou
+  un membre abstrait) ne s'instancie pas, ni une sous-classe qui
+  n'implémente pas tout ce dont elle hérite ; une classe `Sealed` ne peut
+  être un parent ; une méthode `Sealed`, ou dont la liste d'accès ne
+  nomme pas la sous-classe, ne peut être redéfinie. Les textes viennent de
+  MATLAB Answers (« Abstract classes cannot be instantiated. Class 'C'
+  defines abstract methods and/or properties. », « Class 'X' is Sealed
+  and may not be used as a superclass. ») ou de la documentation (la
+  redéfinition interdite par une liste d'accès) ; leurs identifiants ne
+  sont pas publiés : ils sont `MatLibre:classe:…`. Le refus d'une méthode
+  `Sealed` redéfinie dit un texte propre à MatLibre. Manque le refus de
+  MATLAB d'une méthode redéfinie avec un autre accès que celui du parent.
 - **Constructeurs de sous-classes** : `obj@Parent(args)` exécute le
   constructeur du parent sur l'objet en cours de construction (« MATLAB
   calls the constructor of each superclass class to initialize the

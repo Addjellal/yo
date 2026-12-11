@@ -59,9 +59,40 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
                                     const std::vector<std::string>& propresProprietes,
                                     const std::vector<std::string>& propresMethodes) {
     for (auto& kv : def.attributsProprietes) kv.second.definisseur = def.nom;
+    def.definitAbstraits = !def.methodesAbstraites.empty();
+    for (const auto& kv : def.attributsProprietes)
+        if (kv.second.abstraite) def.definitAbstraits = true;
     for (const auto& nomParent : def.parents) {
         auto parent = classeDefinie(nomParent);
         if (!parent || parent.get() == &def) continue;
+        // « Sealed : this class cannot be subclassed. »
+        if (parent->scellee)
+            erreur("MatLibre:classe:superclasseScellee",
+                   "Class '" + parent->nom + "' is Sealed and may not be used as a superclass.");
+        for (const auto& nomMethode : propresMethodes) {
+            auto heritee = parent->methodes.find(nomMethode);
+            if (heritee == parent->methodes.end() || nomMethode == parent->nom) continue;
+            const FonctionUtilisateur& m = *heritee->second;
+            // « If true, the method cannot be redefined in a subclass. »
+            if (m.scellee)
+                erreur("MatLibre:classe:methodeScellee",
+                       "Class '" + def.nom + "' cannot override the method '" + nomMethode +
+                           "' because it is Sealed in class '" + m.classeProprietaire + "'.");
+            // Une liste d'accès qui ne nomme ni la classe ni ses ancêtres
+            // interdit de redéfinir la méthode (page Class Members Access).
+            if (m.acces.genre == Visibilite::Liste) {
+                bool permis = contient(m.acces.classes, def.nom);
+                for (const auto& a : parent->ancetres)
+                    permis = permis || contient(m.acces.classes, a);
+                permis = permis || contient(m.acces.classes, parent->nom);
+                if (!permis)
+                    erreur("MatLibre:classe:redefinitionInterdite",
+                           "Class '" + def.nom + "' is not allowed to override the method '" +
+                               nomMethode + "' because neither it nor its superclasses have "
+                               "been granted access to the method by class '" +
+                               m.classeProprietaire + "'.");
+            }
+        }
         // Une propriété héritée garde les attributs de la classe qui la
         // déclare ; redéclarée, elle prend ceux de la sous-classe.
         for (const auto& kv : parent->attributsProprietes)
@@ -166,6 +197,21 @@ void Interpreteur::verifierAppel(const FonctionUtilisateur& f,
     std::string methode = f.nom;
     erreur("MATLAB:class:MethodRestricted",
            "Cannot access method '" + methode + "' in class '" + f.classeProprietaire + "'.");
+}
+
+void Interpreteur::verifierInstanciation(const DefinitionClasse& def) {
+    // « When you define any abstract methods or properties, MATLAB
+    // automatically sets the class Abstract attribute to true. »
+    if (def.abstraite || def.definitAbstraits)
+        erreur("MatLibre:classe:abstraite",
+               "Abstract classes cannot be instantiated. Class '" + def.nom +
+                   "' defines abstract methods and/or properties.");
+    if (!def.aImplementer.empty())
+        erreur("MatLibre:classe:abstraite",
+               "Abstract classes cannot be instantiated. Class '" + def.nom +
+                   "' inherits abstract methods or properties but does not implement them. "
+                   "See the list of methods and properties that '" + def.nom +
+                   "' must implement if you do not intend the class to be abstract.");
 }
 
 Valeur Interpreteur::vueVisible(const Valeur& v) {

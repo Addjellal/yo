@@ -588,6 +588,7 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
                        def->nom + "(2), " + def->nom + "('" + def->enumerations[0] + "').");
         return it.convertirEnEnumeration(def, args[0]);
     }
+    it.verifierInstanciation(*def);
     // L'objet est d'abord bâti avec ses valeurs par défaut, puis le
     // constructeur — s'il y en a un — le reçoit déjà prêt.
     Valeur obj = Valeur::structureVide();

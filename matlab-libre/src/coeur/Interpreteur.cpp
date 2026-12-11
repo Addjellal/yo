@@ -918,7 +918,7 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
         u.classes[0]->aide = aideDepuisSource(source);
         u.classes[0]->fichier = itm->second;
         cacheClasses_[nom] = u.classes[0];
-        heriterParents(u.classes[0]);
+        heriterParentsOuOublier(nom, u.classes[0]);
         return u.classes[0];
     }
     std::string source = lireFichier(it->second);
@@ -929,8 +929,21 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
     u.classes[0]->aide = aideDepuisSource(source);
     u.classes[0]->fichier = it->second;
     cacheClasses_[nom] = u.classes[0];
-    heriterParents(u.classes[0]);
+    heriterParentsOuOublier(nom, u.classes[0]);
     return u.classes[0];
+}
+
+// Une classe que l'héritage refuse (un parent Sealed, une méthode Sealed
+// redéfinie) ne reste pas dans le cache à demi faite : sans cela, le
+// second usage réussirait.
+void Interpreteur::heriterParentsOuOublier(const std::string& nom,
+                                           const std::shared_ptr<DefinitionClasse>& def) {
+    try {
+        heriterParents(def);
+    } catch (...) {
+        cacheClasses_.erase(nom);
+        throw;
+    }
 }
 
 // Toutes les methodes de toutes les classes du chemin, baties une fois.

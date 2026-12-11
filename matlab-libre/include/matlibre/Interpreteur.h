@@ -212,6 +212,8 @@ public:
     // Verse dans une classe ce qu'elle tient de ses parents : proprietes,
     // methodes, constantes. Ce qu'elle definit elle-meme l'emporte.
     void heriterParents(const std::shared_ptr<DefinitionClasse>& def);
+    void heriterParentsOuOublier(const std::string& nom,
+                                 const std::shared_ptr<DefinitionClasse>& def);
     // Après l'héritage : les attributs des propriétés héritées, et les
     // membres abstraits hérités que la classe doit encore définir.
     void conclureHeritage(DefinitionClasse& def, const std::vector<std::string>& propresProprietes,
@@ -239,6 +241,9 @@ public:
     // L'objet tel qu'il s'affiche : sans ses propriétés cachées (Hidden) ni
     // celles qu'on ne peut lire du dehors.
     Valeur vueVisible(const Valeur& v);
+    // Refuse d'instancier une classe abstraite, ou qui n'implémente pas les
+    // membres abstraits dont elle hérite.
+    void verifierInstanciation(const DefinitionClasse& def);
     // Une valeur par défaut, ou une constante, s'évalue dans le contexte de
     // sa classe : elle y lit les membres privés.
     Valeur evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression);

@@ -231,6 +231,8 @@ FONCTION(fnMetaclass) {
         r.poserChamp("EnumerationMemberList", enCellule(vide));
         r.poserChamp("SuperclassList", enCellule(vide));
         r.poserChamp("HandleCompatible", Valeur::booleen(false));
+        r.poserChamp("Abstract", Valeur::booleen(false));
+        r.poserChamp("Sealed", Valeur::booleen(false));
         return {r};
     }
     std::vector<std::string> methodes;
@@ -248,6 +250,9 @@ FONCTION(fnMetaclass) {
     r.poserChamp("EnumerationMemberList", enCellule(def->enumerations));
     r.poserChamp("SuperclassList", enCellule(ancetres));
     r.poserChamp("HandleCompatible", Valeur::booleen(def->poignee));
+    r.poserChamp("Abstract", Valeur::booleen(def->abstraite || def->definitAbstraits ||
+                                             !def->aImplementer.empty()));
+    r.poserChamp("Sealed", Valeur::booleen(def->scellee));
     return {r};
 }
 
