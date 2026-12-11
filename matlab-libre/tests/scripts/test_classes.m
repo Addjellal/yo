@@ -591,6 +591,13 @@ assert(aire(carre) == 9 && strcmp(carre.decrire(), 'carre de surface 9'), ...
 assert(perimetre == 24 && cotes == 4, 'deux sorties d''une methode abstraite implementee');
 assert(isa(carre, 'FormeAbstraiteEssai') && strcmp(carre.Couleur, 'rouge'), ...
        'heritage d''une classe abstraite');
+% obj@Parent(...) execute le constructeur du parent sur l'objet de
+% l'enfant : il en voit la classe et les methodes redefinies, et ne bati
+% pas d'objet a part (la trace n'a qu'une entree).
+enfantVu = EnfantVuEssai();
+assert(strcmp(enfantVu.VuClasse, 'EnfantVuEssai') && strcmp(enfantVu.VuDecrit, 'enfant'), ...
+       'le constructeur du parent voit l''objet de l''enfant');
+assert(isequal(enfantVu.Trace, {'construit'}), 'un seul objet construit');
 disp('attributs de classdef : ok');
 
 disp('classes : toutes les verifications passent');

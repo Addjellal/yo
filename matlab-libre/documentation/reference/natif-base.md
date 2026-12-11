@@ -151,6 +151,8 @@ CLASS  Nom de la classe d'une valeur.
 ```
 COLON  L'opérateur « : », sous forme de fonction.
     COLON(A,B) vaut A:B ; COLON(A,PAS,B) vaut A:PAS:B.
+    Un opérande entier donne une plage de sa classe, calculée exactement :
+    un double s'y arrondit, les bornes saturent dans la classe.
 
     Syntaxe
        v = colon(a,b)
@@ -160,6 +162,7 @@ COLON  L'opérateur « : », sous forme de fonction.
        colon(1,5)                     % [1 2 3 4 5]
        colon(0,2,10)                  % [0 2 4 6 8 10]
        isequal(colon(1,5), 1:5)
+       numel(colon(int64(2)^60, int64(2)^60 + 5))   % 6
 
     Voir aussi LINSPACE, RESHAPE, END.
 ```
@@ -1654,7 +1657,8 @@ TRUE  Tableau logique de vrais.
 TYPECAST  Réinterpréter les octets d'une valeur dans un autre type.
     TYPECAST(X,TYPE) rend les mêmes octets, lus comme des nombres du type
     demandé. Rien n'est converti : c'est la représentation binaire qu'on
-    relit autrement. Le nombre d'octets doit tomber juste.
+    relit autrement. Le nombre d'octets doit tomber juste. Un int64 ou un
+    uint64 donne et reçoit ses 64 bits exacts.
 
     C'est ainsi qu'on décortique un flottant, qu'on assemble des octets
     reçus d'un port série, ou qu'on écrit un format de fichier binaire.
@@ -1667,6 +1671,7 @@ TYPECAST  Réinterpréter les octets d'une valeur dans un autre type.
        typecast(single(1), 'uint32')      % 1065353216
        numel(typecast(double(pi), 'uint8'))   % 8 octets
        typecast(typecast(pi, 'uint8'), 'double')  % pi, inchange
+       typecast(int64(-1), 'uint64')      % 18446744073709551615
 
     Voir aussi CAST, CLASS, DOUBLE, FWRITE, BITSHIFT.
 ```

@@ -94,6 +94,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   si bien que `properties(sys)` appelle bien la fonction. En revanche les
   attributs entre parenthèses (`properties (Access = private)`) sont
   analysés et ignorés : rien n'est privé.
+- **Constructeurs de sous-classes** : `obj@Parent(args)` exécute le
+  constructeur du parent sur l'objet en cours de construction (« MATLAB
+  calls the constructor of each superclass class to initialize the
+  object »), qui y est donc de la classe de l'enfant — `class(obj)` y vaut
+  l'enfant et une méthode redéfinie y est celle de l'enfant ; la page ne
+  le dit pas en toutes lettres, à confronter à MATLAB. Manquent encore :
+  l'appel implicite, sans argument, du constructeur d'un parent que le
+  constructeur de l'enfant n'appelle pas (« MATLAB implicitly calls these
+  constructors with no arguments »), et les refus d'un appel au parent
+  conditionnel, répété ou placé après un usage de l'objet.
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur

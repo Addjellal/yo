@@ -69,12 +69,51 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   création (`intmax`, `intmin`, `int64(…)`), l'affichage, `+ - * / ^`,
   les comparaisons, `isequal`, l'indexation et la concaténation,
   `sprintf('%d')`, `num2str`, `mat2str`, les fichiers `.mat`,
-  `sum(…, 'native')`, `prod`, `max`, `min` et `abs` ; `cumsum`, `sort`,
-  `unique`, `idivide`, `bitshift`, `typecast` et les deux-points
-  calculent encore en double,
-  si bien qu'au-delà de 2^53 leur dernier chiffre peut se perdre. Un
+  `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `cumsum`, `cumprod`,
+  `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`,
+  `intersect`, `setdiff`, `mod`, `rem`, `idivide`, `bitand`, `bitor`,
+  `bitxor`, `bitshift`, `bitcmp`, `bitget`, `bitset`, `typecast`, les
+  deux-points (`colon`, la variable d'une boucle `for`) et `diff`. Un
   produit ou un quotient par un double fractionnaire est exact pour le
-  produit, approché pour le quotient.
+  produit, approché pour le quotient. Restent en double, si bien qu'au-delà
+  de 2^53 leur dernier chiffre peut se perdre : `floor`, `ceil`, `fix`,
+  `round` (qui devraient rendre l'entier inchangé), `flip`, `circshift`,
+  `repmat`, `permute`, `triu`, `tril`, `diag`, `num2cell`, `mat2cell`,
+  la troisième sortie de `find`, `arrayfun`, une boucle `for e = x` sur
+  un tableau, `switch`, `string`, `sprintf('%x')`, `dec2bin`, `dec2hex`,
+  `median`, `mode`, `jsonencode`, et les littéraux `0x…s64`.
+- **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
+  entier est de sa classe ; un double s'y arrondit comme une conversion
+  vers l'entier, les bornes saturent dans la classe (`int8(120):200` a
+  huit éléments, de 120 à 127), le pas non (`uint8(5):-1:1`), et deux
+  classes entières différentes sont refusées
+  (`MatLibre:colon:classes`). La page de `colon` liste les classes
+  entières parmi les opérandes permis mais ne dit ni la classe du
+  résultat, ni le sort d'un pas fractionnaire (`int8(1):0.5:3` donne ici
+  `1 2 3`, le pas arrondi à 1) : à confronter à MATLAB. `linspace`
+  d'entiers rend un double : sa page ne liste que `single` et `double`
+  pour les bornes.
+- **Saturation pas à pas des cumuls d'entiers** : `cumsum`, `cumprod` et
+  `sum`/`prod` avec `'native'` saturent à chaque pas, dans l'ordre des
+  éléments (`cumsum(int8([100 100 -100]))` vaut `[100 127 27]`,
+  `sum(int8([100 100 -100]),'native')` vaut 27). La documentation ne le
+  dit pas en toutes lettres ; elle prévient seulement, pour les tableaux
+  GPU, que l'ordre des additions change le résultat « quand A est d'un
+  type entier signé », ce qu'une saturation unique, à la fin, ne ferait
+  pas. À confronter à MATLAB.
+- **Les refus d'`idivide`** : deux opérandes sans entier, un double non
+  scalaire, un double face à un `int64` ou un `uint64`, un arrondi
+  inconnu sont refusés, comme la page de MathWorks le dit ; ni le texte
+  exact ni l'identifiant des erreurs de MATLAB n'y sont donnés, ils
+  portent donc des identifiants `MatLibre:idivide:…`.
+- **Les refus des opérations sur les bits** : un double qui ne porte pas
+  un entier du type supposé (négatif sans `assumedtype`, fractionnaire,
+  hors bornes), un type supposé inconnu ou différent de la classe entière
+  de l'entrée sont refusés, comme les pages de MathWorks le disent, mais
+  sous des identifiants `MatLibre:bitand:…` (`bitor`, `bitxor`,
+  `bitshift`, `bitcmp`, `bitget`, `bitset`), faute du texte de MATLAB.
+  Un tableau entier face à un tableau de doubles est admis (MathWorks ne
+  permet qu'un double scalaire).
 
 - **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
   `events` sont analysés, les écouteurs manquent. Les **classes poignées**
@@ -88,6 +127,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   si bien que `properties(sys)` appelle bien la fonction. En revanche les
   attributs entre parenthèses (`properties (Access = private)`) sont
   analysés et ignorés : rien n'est privé.
+- **Constructeurs de sous-classes** : `obj@Parent(args)` exécute le
+  constructeur du parent sur l'objet en cours de construction (« MATLAB
+  calls the constructor of each superclass class to initialize the
+  object »), qui y est donc de la classe de l'enfant — `class(obj)` y vaut
+  l'enfant et une méthode redéfinie y est celle de l'enfant ; la page ne
+  le dit pas en toutes lettres, à confronter à MATLAB. Manquent encore :
+  l'appel implicite, sans argument, du constructeur d'un parent que le
+  constructeur de l'enfant n'appelle pas (« MATLAB implicitly calls these
+  constructors with no arguments »), et les refus d'un appel au parent
+  conditionnel, répété ou placé après un usage de l'objet.
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur

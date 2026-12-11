@@ -629,9 +629,23 @@ FONCTION(fnDeal) {
     return sorties;
 }
 
+// « obj@Parent(args) », que l'analyseur réécrit en « obj =
+// matlibre_heriter(obj, 'Parent', args) » : le constructeur du parent
+// s'exécute sur l'objet en cours de construction (heriterDeParent).
+FONCTION(fnHeriter) {
+    INUTILISE
+    exigerArguments(args, 2, 0, "matlibre_heriter");
+    std::vector<std::string> noms = it.prendreNomsArguments();
+    noms.erase(noms.begin(), noms.begin() + (long)std::min<std::size_t>(2, noms.size()));
+    std::vector<Valeur> reste(args.begin() + 2, args.end());
+    return {heriterDeParent(it, args[0], args[1].versTexte(), reste, noms)};
+}
+
 }  // namespace
 
 void enregistrerStructures(Interpreteur& it) {
+    it.enregistrer("matlibre_heriter", fnHeriter, "structures",
+                   "matlibre_heriter  Construit la part de parent d'un objet (obj@Parent).");
     it.enregistrer("cell", fnCell, "structures", "cell  Tableau de cellules vide.");
     it.enregistrer("struct", fnStruct, "structures", "struct  Construit une structure.");
     it.enregistrer("properties", fnProperties, "structures",

@@ -393,9 +393,8 @@ NoeudPtr Analyseur::instruction() {
 
     // « obj@Parent(args) » : l'appel au constructeur du parent, qui n'est
     // ni une expression ni une affectation ordinaire. On le reecrit en
-    // « obj = matlibre_heriter(obj, 'Parent', args) », ce qui dit
-    // exactement ce qu'il fait : construire la part de parent et la
-    // verser dans l'objet en cours de construction.
+    // « obj = matlibre_heriter(obj, 'Parent', args) » : le constructeur du
+    // parent s'exécute sur l'objet en cours de construction lui-même.
     // Le parent peut être celui d'un paquet : « obj@geo.Point(x, y) ».
     auto nomPuisParenthese = [&]() {
         std::size_t k = 3;

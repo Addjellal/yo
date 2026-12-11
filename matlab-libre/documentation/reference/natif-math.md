@@ -412,16 +412,21 @@ BIN2DEC  Texte binaire vers entier.
 ```
 BITAND  Et bit à bit.
     BITAND(A,B) rend l'entier dont chaque bit vaut 1 quand il vaut 1 dans
-    A et dans B. Les arguments doivent être des entiers positifs, ou des
-    entiers d'un type entier.
+    A et dans B. A et B sont d'un même type entier, ou l'un est un double ;
+    un double se lit comme un uint64, et doit en porter un entier.
+    BITAND(A,B,ASSUMEDTYPE) lit les doubles dans le type entier nommé
+    ('int8'... 'uint64'), un négatif en complément à deux. Un int64 ou un
+    uint64 garde ses 64 bits exacts.
 
     Syntaxe
        C = bitand(A,B)
+       C = bitand(A,B,assumedtype)
 
     Exemples
        bitand(12, 10)         % 8, soit 1100 et 1010 -> 1000
        bitand(255, 15)        % 15
        bitand([12 7], [10 3]) % 8  3
+       bitand(-5, 6, 'int8')  % 2, en complément à deux
 
     Voir aussi BITOR, BITXOR, BITCMP, BITSHIFT, DEC2BIN.
 ```
@@ -431,17 +436,21 @@ BITAND  Et bit à bit.
 ```
 BITCMP  Complément bit à bit.
     BITCMP(A) retourne tous les bits de A, dans la largeur de son type :
-    pour un uint8, les huit bits ; pour un double, les cinquante-trois de
-    la mantisse.
+    pour un uint8, les huit bits ; un entier signé, en complément à deux ;
+    un double se lit comme un uint64, et bitcmp(0) vaut 2^64 - 1.
+    BITCMP(A,ASSUMEDTYPE) lit un double dans le type entier nommé.
 
     Syntaxe
        C = bitcmp(A)
+       C = bitcmp(A,assumedtype)
 
     Exemples
        bitcmp(uint8(0))       % 255
        bitcmp(uint8(15))      % 240
        bitcmp(uint16(0))      % 65535
        bitcmp(bitcmp(uint8(42)))  % 42
+       bitcmp(int8(-11))      % 10
+       bitcmp(64, 'uint8')    % 191
 
     Voir aussi BITAND, BITOR, BITXOR, BITSHIFT.
 ```
@@ -455,12 +464,13 @@ BITGET  Valeur d'un bit.
     porte la classe de A.
 
     Le rang doit tenir dans la largeur du type : huit bits pour un uint8,
-    cinquante-trois pour un double, qui est la mantisse. Un rang hors de
+    soixante-quatre pour un double, lu comme un uint64. Un rang hors de
     cette largeur est refusé plutôt que rendu nul — un décalage au-delà de
     la largeur n'a pas de valeur définie, et rendre zéro laisserait croire
     que le bit existe et vaut zéro.
 
-    BITGET(A,RANG,TYPE) impose la largeur du type supposé.
+    BITGET(A,RANG,TYPE) lit un double dans le type entier supposé, un
+    négatif en complément à deux.
 
     Syntaxe
        B = bitget(A,RANG)
@@ -480,10 +490,11 @@ BITGET  Valeur d'un bit.
 ```
 BITOR  Ou bit à bit.
     BITOR(A,B) rend l'entier dont chaque bit vaut 1 quand il vaut 1 dans
-    A ou dans B.
+    A ou dans B. BITOR(A,B,ASSUMEDTYPE) : comme BITAND.
 
     Syntaxe
        C = bitor(A,B)
+       C = bitor(A,B,assumedtype)
 
     Exemples
        bitor(12, 10)          % 14, soit 1100 ou 1010 -> 1110
@@ -498,8 +509,9 @@ BITOR  Ou bit à bit.
 ```
 BITSET  Pose un bit.
     BITSET(A,RANG) met à un le bit de rang RANG de A. BITSET(A,RANG,V)
-    lui donne la valeur V, qui ne peut valoir que zéro ou un. Le résultat
-    garde la classe de A.
+    lui donne la valeur V : zéro éteint le bit, toute autre valeur
+    l'allume. Le résultat garde la classe de A ; dans un type signé, le
+    bit de poids fort est celui du signe.
 
     Poser un bit puis le lire redonne ce qu'on a posé, et poser deux fois
     le même bit ne fait rien de plus que la première fois : l'opération
@@ -526,16 +538,21 @@ BITSET  Pose un bit.
 BITSHIFT  Décalage de bits.
     BITSHIFT(A,K) décale les bits de A de K rangs vers la gauche quand K
     est positif — ce qui multiplie par 2^K —, vers la droite quand il est
-    négatif — ce qui divise, en perdant les bits sortis.
+    négatif — ce qui divise, en arrondissant vers moins l'infini. Les bits
+    qui sortent de la largeur du type sont perdus, le bit de signe
+    compris ; un double se lit comme un uint64.
+    BITSHIFT(A,K,ASSUMEDTYPE) lit un double dans le type entier nommé.
 
     Syntaxe
        C = bitshift(A,K)
+       C = bitshift(A,K,assumedtype)
 
     Exemples
        bitshift(1, 3)         % 8
        bitshift(12, -2)       % 3
        bitshift(uint8(255), 1)    % 254 : le bit sorti est perdu
        bitshift([1 2 4], 2)   % 4  8  16
+       bitshift(6, 5, 'int8') % -64 : le bit de signe n'est pas gardé
 
     Voir aussi BITAND, BITOR, BITXOR, POW2, IDIVIDE.
 ```
@@ -547,9 +564,11 @@ BITXOR  Ou exclusif bit à bit.
     BITXOR(A,B) rend l'entier dont chaque bit vaut 1 quand il diffère
     entre A et B. Appliqué deux fois avec la même clé, il rend le nombre
     de départ — c'est le principe du chiffrement de Vernam.
+    BITXOR(A,B,ASSUMEDTYPE) : comme BITAND.
 
     Syntaxe
        C = bitxor(A,B)
+       C = bitxor(A,B,assumedtype)
 
     Exemples
        bitxor(12, 10)         % 6, soit 1100 xor 1010 -> 0110
@@ -1184,6 +1203,10 @@ IDIVIDE  Division entière, avec la règle d'arrondi qu'on choisit.
     comme MODE le demande : 'fix' vers zéro, 'floor' vers le bas, 'ceil'
     vers le haut, 'round' au plus proche. Sans MODE, c'est 'fix' —
     contrairement à A./B, qui arrondit au plus proche.
+    A et B sont deux tableaux de la même classe entière, ou un entier et
+    un double scalaire (pas avec int64 ni uint64, comme dans MATLAB). Le
+    quotient est exact, int64 et uint64 compris ; une division par zéro
+    sature (intmax, intmin, ou 0 pour 0/0).
 
     Syntaxe
        C = idivide(A,B)
@@ -1194,6 +1217,7 @@ IDIVIDE  Division entière, avec la règle d'arrondi qu'on choisit.
        idivide(int32(7), int32(2), 'ceil')      % 4
        idivide(int32(-7), int32(2), 'floor')    % -4
        int32(7) / int32(2)                      % 4 : la division arrondit
+       idivide(int64(2)^62 + 1, int64(7))       % 658812288346769700
 
     Voir aussi RDIVIDE, FIX, FLOOR, CEIL, MOD.
 ```
