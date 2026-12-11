@@ -247,24 +247,25 @@ FONCTION(fnDbquit) {
 
 FONCTION(fnDbstack) {
     INUTILISE
-    int n = it.profondeur();
+    // La pile d'exécution que tient l'interpréteur pour ses messages
+    // d'erreur : le cadre le plus récent d'abord, chacun avec la ligne où
+    // il en est — celle de l'appel, pour les appelants. La ligne venait du
+    // débogueur, et valait 0 hors de lui.
+    std::vector<const CadreErreur*> cadres;
+    for (std::size_t k = it.cadres.size(); k-- > 0;)
+        if (!it.cadres[k].nom.empty()) cadres.push_back(&it.cadres[k]);
     Valeur s = Valeur::structureVide();
-    s.dims = {1, n - 1 > 0 ? n - 1 : 0};
     s.st = std::make_shared<ChampsStructure>();
     s.st->ordre = {"file", "name", "line"};
-    std::size_t taille = (std::size_t)std::max(n - 1, 1);
+    const std::size_t n = cadres.size();
+    s.dims = {(int)n, 1};   // « an m-by-1 structure »
     for (const auto& nom : s.st->ordre)
-        s.st->champs[nom] = std::vector<Valeur>(taille, Valeur::vide());
-    int k = 0;
-    for (int i = n - 1; i >= 1; --i) {
-        const Portee& p = it.porteeNumero(i);
-        s.st->champs["file"][(std::size_t)k] =
-            Valeur::texte(p.fonction ? p.fonction->fichier : std::string());
-        s.st->champs["name"][(std::size_t)k] = Valeur::texte(p.nomFonction);
-        s.st->champs["line"][(std::size_t)k] = Valeur::scalaire(it.debogueur.ligneCourante);
-        ++k;
+        s.st->champs[nom] = std::vector<Valeur>(n, Valeur::vide());
+    for (std::size_t k = 0; k < n; ++k) {
+        s.st->champs["file"][k] = Valeur::texte(cadres[k]->fichier);
+        s.st->champs["name"][k] = Valeur::texte(cadres[k]->nom);
+        s.st->champs["line"][k] = Valeur::scalaire(cadres[k]->ligne);
     }
-    if (n <= 1) s.dims = {0, 0};
     return {s};
 }
 
