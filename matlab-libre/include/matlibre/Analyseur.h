@@ -96,6 +96,7 @@ private:
         bool vrai = true;            // valeur logique
         bool aNiveau = false;        // valeur d'accès : public, ?A, {?A,?B}...
         bool autreValeur = false;    // une autre valeur, sautée (TestTags = {...})
+        std::vector<std::string> textes;  // ses textes littéraux
         NiveauAcces niveau;
     };
     std::vector<AttributLu> attributs();

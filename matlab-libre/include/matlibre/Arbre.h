@@ -154,6 +154,7 @@ struct FonctionUtilisateur {
     NiveauAcces acces;
     bool cachee = false, scellee = false;
     std::vector<std::string> etiquettes;
+    std::vector<std::string> marques;   // TestTags = {...}
     // La classe dont le code a accès aux membres restreints : celle d'une
     // méthode, d'un accesseur, d'une fonction locale du fichier classdef,
     // et de leurs fonctions imbriquées. Vide hors d'une classe.
@@ -192,6 +193,7 @@ struct DefinitionClasse {
     // de ses propriétés qui en ont, et ses méthodes abstraites : des
     // signatures sans corps, hors de « methodes » — on ne les appelle pas.
     bool abstraite = false, scellee = false;
+    std::vector<std::string> marques;   // TestTags de la classe
     std::map<std::string, AttributsPropriete> attributsProprietes;
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> methodesAbstraites;
     // Les méthodes, dans l'ordre où le fichier les déclare.

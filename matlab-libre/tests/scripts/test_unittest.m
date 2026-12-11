@@ -1,0 +1,250 @@
+%% test_unittest : le cadre de tests matlab.unittest (E5)
+% Les qualifications (verify, assert, assume, fatalAssert), leur
+% diagnostic interactif, le lanceur de runtests (classes, mises en place,
+% rangements, scripts), les suites et les résultats. Les textes attendus
+% viennent des pages de MathWorks (verifyEqual, verifyTrue, verifySize,
+% runtests, TestResult, analyze-failed-test-results...).
+disp('--- unittest ---');
+dossier = fullfile(fileparts(mfilename('fullpath')), 'unittest');
+addpath(dossier);
+global journalTests
+
+%% ------------------- qualifications interactives
+tc = matlab.unittest.TestCase.forInteractiveUse;
+assert(isa(tc, 'matlab.unittest.TestCase'), 'forInteractiveUse');
+assert(strcmp(strtrim(evalc('tc.verifyEqual(5, 5)')), 'Verification passed.'), 'passage');
+lignes = sortieDe(tc, 'tc.verifyEqual([5 5], 5)');
+attendu = {'Verification failed.', '    ---------------------', '    Framework Diagnostic:', ...
+           '    ---------------------', '    verifyEqual failed.', ...
+           '    --> Sizes do not match.', '        ', '        Actual size:', ...
+           '             1     2', '        Expected size:', '             1     1', '    ', ...
+           '    Actual Value:', '         5     5', '    Expected Value:', '         5', ...
+           '    ------------------', '    Stack Information:', '    ------------------'};
+assert(isequal(lignes(1:numel(attendu)), attendu), 'diagnostic de verifyEqual (tailles)');
+lignes = sortieDe(tc, 'tc.verifyEqual(int8(5), int16(5), "Classes must match.")');
+attendu = {'Verification failed.', '    ----------------', '    Test Diagnostic:', ...
+           '    ----------------', '    Classes must match.', '    ---------------------', ...
+           '    Framework Diagnostic:', '    ---------------------', '    verifyEqual failed.', ...
+           '    --> Classes do not match.', '        ', '        Actual Class:', ...
+           '            int8', '        Expected Class:', '            int16', '    ', ...
+           '    Actual Value:', '      int8', '    ', '       5', '    Expected Value:', ...
+           '      int16', '    ', '       5'};
+assert(isequal(lignes(1:numel(attendu)), attendu), 'diagnostic de test, classes');
+% Chaque qualification, qui passe puis qui échoue, et la raison donnée.
+cas = {
+    'tc.verifyTrue(true)', 'tc.verifyTrue(false)', '--> The value must evaluate to "true".'
+    'tc.verifyTrue(true)', 'tc.verifyTrue(1)', ...
+        '--> The value must be logical. It is of type "double".'
+    'tc.verifyTrue(true)', 'tc.verifyTrue([true true])', ...
+        '--> The value must be scalar. It has a size of [1  2].'
+    'tc.verifyFalse(false)', 'tc.verifyFalse(true)', '--> The value must evaluate to "false".'
+    'tc.verifyEqual({''a'', struct, 5}, {''a'', struct, 5})', 'tc.verifyEqual(1.5, 2)', ...
+        '--> The numeric values are not equal using "isequaln".'
+    'tc.verifyEqual(NaN, NaN)', 'tc.verifyEqual(''abc'', ''abd'')', ...
+        '--> The values are not equal using "isequaln".'
+    'tc.verifyEqual(1.5, 2, AbsTol=1)', 'tc.verifyEqual(1.5, 2, RelTol=0.1)', ...
+        '--> The error was not within relative tolerance.'
+    'tc.verifyEqual([1 100], [1.1 101.1], AbsTol=1, RelTol=0.02)', ...
+        'tc.verifyEqual([1.1 101.1], [1 100], AbsTol=1)', ...
+        '--> The error was not within absolute tolerance.'
+    'tc.verifyNotEqual(int8(5), int16(5))', 'tc.verifyNotEqual(5, 5)', ...
+        '--> The numeric values are equal using "isequaln".'
+    'tc.verifyReturnsTrue(@true)', 'tc.verifyReturnsTrue(@false)', ...
+        '--> The function handle did not evaluate to "true".'
+    'tc.verifyError(@() error(''a:b'', ''x''), ''a:b'')', ...
+        'tc.verifyError(@() error(''a:b'', ''x''), ''c:d'')', ...
+        '--> The function threw the wrong exception.'
+    'tc.verifyError(@() error(''a:b'', ''x''), ?MException)', 'tc.verifyError(@() 1, ''a:b'')', ...
+        '--> The function did not throw any exception.'
+    'tc.verifyWarning(@() warning(''w:i'', ''x''), ''w:i'')', ...
+        'tc.verifyWarning(@() warning(''w:i'', ''x''), ''w:j'')', ...
+        '--> The function handle did not issue the expected warning(s).'
+    'tc.verifyWarning(@() warning(''w:i'', ''x''), ''w:i'')', ...
+        'tc.verifyWarning(@() 1, ''w:i'')', ...
+        '--> The function handle did not issue any warnings.'
+    'tc.verifyWarningFree(@() 1)', 'tc.verifyWarningFree(@() warning(''w:i'', ''x''))', ...
+        '--> The function issued warnings.'
+    'tc.verifyGreaterThan(3, 2)', 'tc.verifyGreaterThan(5, 9)', ...
+        '--> The value must be greater than the minimum value.'
+    'tc.verifyGreaterThan([5 6 7], 2)', 'tc.verifyGreaterThan([1 2 3; 4 5 6], 4)', ...
+        '--> Each element must be greater than the minimum value.'
+    'tc.verifyGreaterThanOrEqual(3, 3)', 'tc.verifyGreaterThanOrEqual(5, 9)', ...
+        '--> The value must be greater than or equal to the minimum value.'
+    'tc.verifyLessThan(2, 3)', 'tc.verifyLessThan(eye(2), eye(2))', ...
+        ['--> Each element must be less than each corresponding element of the maximum ' ...
+         'value array.']
+    'tc.verifyLessThanOrEqual(3, 3)', 'tc.verifyLessThanOrEqual(9, 5)', ...
+        '--> The value must be less than or equal to the maximum value.'
+    'tc.verifyEmpty('''')', 'tc.verifyEmpty([2 3])', '--> The value must be empty.'
+    'tc.verifyNotEmpty({[], []})', 'tc.verifyNotEmpty(ones(2, 5, 0, 3))', ...
+        '--> The value has a size of [2  5  0  3].'
+    'tc.verifySize([1 3 5], [1 3])', 'tc.verifySize(eye(2), [4 1])', ...
+        '--> The value had an incorrect size.'
+    'tc.verifyLength(ones(2, 5, 3), 5)', 'tc.verifyLength(eye(2), 4)', ...
+        '--> The array has an incorrect length.'
+    'tc.verifyNumElements(eye(7), 49)', 'tc.verifyNumElements([1 2 3; 4 5 6], 5)', ...
+        '--> The value did not have the correct number of elements.'
+    'tc.verifyClass(5, ?double)', 'tc.verifyClass(0, ''logical'')', ...
+        '--> The value''s class is incorrect.'
+    'tc.verifyInstanceOf(tc, ''handle'')', 'tc.verifyInstanceOf(1, ''logical'')', ...
+        '--> The value must be an instance of the expected type.'
+    'tc.verifySubstring("This is a long message.", "long")', ...
+        'tc.verifySubstring("This is a long message.", "Long")', ...
+        '--> The value does not contain the substring.'
+    'tc.verifyMatches("Some Text", "^Som")', 'tc.verifyMatches("Some Text", "^som")', ...
+        '--> The value does not match the regular expression.'
+    };
+for k = 1:size(cas, 1)
+    assert(strcmp(strtrim(evalc(cas{k, 1})), 'Verification passed.'), ...
+           sprintf('qualification qui passe : %s', cas{k, 1}));
+    lignes = sortieDe(tc, cas{k, 2});
+    assert(strcmp(lignes{1}, 'Verification failed.') && any(strcmp(lignes, ['    ' cas{k, 3}])), ...
+           sprintf('qualification qui echoue : %s', cas{k, 2}));
+end
+lignes = sortieDe(tc, 'tc.verifyFail()');
+assert(strcmp(lignes{1}, 'Verification failed.') && ~any(strcmp(lignes, ...
+       '    Framework Diagnostic:')), 'verifyFail : pas de diagnostic du cadre');
+% Les sorties de verifyError : celles de la fonction quand elle ne lève rien.
+evalc('valeur = tc.verifyError(@() 7, ''a:b'');');
+assert(valeur == 7, 'sortie de verifyError');
+% La pile nomme le fichier et la ligne de l'appel.
+lignes = sortieDe(tc, 'tc.verifyTrue(false)');
+assert(any(strncmp(lignes, '    In ', 7)), 'Stack Information');
+% assert, assume et fatalAssert arrêtent ; verify non.
+genres = {'assertTrue', 'Assertion', 'MatLibre:unittest:assertion'
+          'assumeTrue', 'Assumption', 'MatLibre:unittest:hypothese'
+          'fatalAssertTrue', 'Fatal assertion', 'MatLibre:unittest:fatale'};
+for k = 1:size(genres, 1)
+    assert(strcmp(strtrim(evalc(['tc.' genres{k, 1} '(true)'])), [genres{k, 2} ' passed.']), ...
+           genres{k, 1});
+    identifiant = '';
+    try
+        evalc(['tc.' genres{k, 1} '(false)']);
+    catch err
+        identifiant = err.identifier;
+    end
+    assert(strcmp(identifiant, genres{k, 3}), sprintf('%s arrete', genres{k, 1}));
+end
+disp('qualifications : ok');
+
+%% ------------------- runtests sur un dossier
+journalTests = {};
+sortie = evalc('r = runtests(dossier);');
+lignes = strsplit(sortie, newline, 'CollapseDelimiters', false);
+assert(isa(r, 'matlab.unittest.TestResult') && numel(r) == 8, 'un resultat par test');
+noms = arrayfun(@(x) x.Name, r, 'UniformOutput', false);
+assert(isequal(noms, {'EchecsEssai/passe', 'EchecsEssai/verification', ...
+                      'EchecsEssai/assertion', 'EchecsEssai/hypothese', 'EchecsEssai/erreur', ...
+                      'MiseEnPlaceEssai/premier', 'MiseEnPlaceEssai/second', ...
+                      'testScriptEssai'}), 'noms et ordre des tests');
+etats = [[r.Passed]; [r.Failed]; [r.Incomplete]];
+assert(isequal(etats, logical([1 0 0 0 0 1 1 1; 0 1 1 0 1 0 0 0; 0 0 1 1 1 0 0 0])), ...
+       'Passed, Failed, Incomplete');
+% Une vérification qui échoue laisse le test continuer, une assertion non.
+assert(any(strcmp(journalTests, 'apres la verification')) && ...
+       ~any(strcmp(journalTests, 'apres l''assertion')), 'verify continue, assert arrete');
+% Mises en place et rangements : la superclasse d'abord ; addTeardown à
+% l'envers ; chaque test a sa copie de l'objet ; TestClassSetup une fois.
+ordre = journalTests(~strcmp(journalTests, 'apres la verification'));
+assert(isequal(ordre, {'classe', 'parent', 'mise en place', 'premier', 'teardown', ...
+                       'rangement 2', 'rangement 1', 'parent', 'mise en place', 'second', ...
+                       'teardown', 'rangement 2', 'rangement 1', 'fin de classe'}), ...
+       'ordre des mises en place et rangements');
+separateur = repmat('=', 1, 80);
+for attendu = {'Running EchecsEssai', 'Done EchecsEssai', '__________', separateur, ...
+               'Verification failed in EchecsEssai/verification.', ...
+               'Assertion failed in EchecsEssai/assertion.', ...
+               'Error occurred in EchecsEssai/erreur and it did not run to completion.', ...
+               '    ''essai:panne''', 'Running MiseEnPlaceEssai', 'Running testScriptEssai', ...
+               'Failure Summary:', ...
+               '     EchecsEssai/verification    X                 Failed by verification.', ...
+               '     EchecsEssai/erreur          X         X       Errored.'}
+    assert(any(strcmp(lignes, attendu{1})), sprintf('sortie du lanceur : %s', attendu{1}));
+end
+assert(any(contains(lignes, '(EchecsEssai.verification) at 14')), 'pile dans le lanceur');
+% L'affichage d'un tableau de résultats et d'un résultat.
+affichage = strsplit(evalc('disp(r)'), newline, 'CollapseDelimiters', false);
+assert(strcmp(affichage{1}, '  1×8 TestResult array with properties:') && ...
+       any(strcmp(affichage, 'Totals:')) && ...
+       any(strcmp(affichage, '   4 Passed, 3 Failed, 3 Incomplete.')), 'affichage du tableau');
+affichage = strsplit(evalc('disp(r(1))'), newline, 'CollapseDelimiters', false);
+assert(strcmp(affichage{1}, '  TestResult with properties:') && ...
+       any(strcmp(affichage, '          Name: ''EchecsEssai/passe''')) && ...
+       any(strcmp(affichage, '   1 Passed, 0 Failed, 0 Incomplete.')), 'affichage d''un resultat');
+t = table(r);
+assert(isequal(size(t), [8 6]) && isequal(t.Properties.VariableNames, ...
+       {'Name', 'Passed', 'Failed', 'Incomplete', 'Duration', 'Details'}), 'table(resultats)');
+leve = '';
+try
+    assertSuccess(r);
+catch err
+    leve = err.message;
+end
+assert(strcmp(leve, 'At least one test failed in the test session.'), 'assertSuccess');
+disp('runtests : ok');
+
+%% ------------------- suites et TestCase.run
+assert(numel(matlab.unittest.TestSuite.fromClass(?MiseEnPlaceEssai)) == 2, 'fromClass');
+assert(numel(matlab.unittest.TestSuite.fromFile(fullfile(dossier, 'EchecsEssai.m'))) == 5, ...
+       'fromFile');
+assert(numel(matlab.unittest.TestSuite.fromFolder(dossier)) == 8, 'fromFolder');
+s = matlab.unittest.TestSuite.fromName('EchecsEssai/erreur');
+assert(numel(s) == 1 && strcmp(s.ProcedureName, 'erreur') && strcmp(s.TestClass, 'EchecsEssai'), ...
+       'fromName');
+s = testsuite('MiseEnPlaceEssai', Tag = 'Rapide');
+assert(numel(s) == 1 && isequal(s.Tags, {'Classe', 'Rapide'}), 'filtre Tag et TestTags');
+s = testsuite(dossier, Name = 'Echecs*', ProcedureName = 'a????????');
+assert(numel(s) == 1 && strcmp(s.Name, 'EchecsEssai/assertion'), 'jokers * et ?');
+s = selectIf(matlab.unittest.TestSuite.fromClass(?EchecsEssai), 'ProcedureName', 'passe');
+assert(numel(s) == 1, 'selectIf');
+assert(isempty(testsuite('AbstraiteEssai')), 'une classe de test abstraite ne se lance pas');
+evalc('r2 = run(MiseEnPlaceEssai(), ''second'');');
+assert(isscalar(r2) && r2.Passed && strcmp(r2.Name, 'MiseEnPlaceEssai/second'), ...
+       'run(testCase, methode)');
+evalc('r3 = run(s);');
+assert(r3.Passed, 'run(suite)');
+refus = {@() runtests(fullfile(dossier, 'aideEssai.m')), 'MatLibre:unittest:testsEnFonctions'
+         @() testsuite(dossier, OutputDetail = 3), 'MatLibre:unittest:optionNonPrise'
+         @() testsuite('EchecsEssai/inconnu'), 'MatLibre:unittest:testInconnu'};
+for k = 1:size(refus, 1)
+    identifiant = '';
+    try
+        refus{k, 1}();
+    catch err
+        identifiant = err.identifier;
+    end
+    assert(strcmp(identifiant, refus{k, 2}), sprintf('refus %d', k));
+end
+% Une assertion fatale abandonne toute la session.
+dossierFatal = tempname;
+mkdir(dossierFatal);
+fid = fopen(fullfile(dossierFatal, 'FataleEssai.m'), 'w');
+fprintf(fid, ['classdef FataleEssai < matlab.unittest.TestCase\n methods (Test)\n' ...
+              '  function t(tc)\n   tc.fatalAssertTrue(false);\n  end\n end\nend\n']);
+fclose(fid);
+identifiant = '';
+try
+    evalc('runtests(fullfile(dossierFatal, ''FataleEssai.m''));');
+catch err
+    identifiant = err.identifier;
+end
+assert(strcmp(identifiant, 'MatLibre:unittest:fatale'), 'fatalAssert abandonne la session');
+rmpath(dossierFatal);
+rmdir(dossierFatal, 's');
+disp('suites : ok');
+
+%% ------------------- dbstack donne la ligne
+assert(ligneCourante() > 0, 'dbstack rend la ligne de chaque cadre');
+clear global journalTests
+rmpath(dossier);
+disp('unittest : toutes les verifications passent');
+
+function lignes = sortieDe(tc, code) %#ok<INUSL>
+% Ce qu'écrit CODE, ligne à ligne.
+    lignes = strsplit(evalc(code), newline, 'CollapseDelimiters', false);
+end
+
+function n = ligneCourante()
+    s = dbstack();
+    n = s(1).line;
+end

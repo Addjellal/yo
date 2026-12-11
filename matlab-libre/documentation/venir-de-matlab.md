@@ -126,9 +126,11 @@ Et deux différences de fond :
 - **Les scripts vivants** (`.mlx`) et les figures `.fig`.
 - **Les interfaces externes** : MEX, Java (`usejava('jvm')` rend faux),
   Python, C++.
-- **Dans le langage** : le cadre de tests à classes
-  `matlab.unittest` n'existe pas — `assert`, `runtests` et les scripts de
-  test, oui.
+- **Dans le langage** : du cadre `matlab.unittest`, les classes de test,
+  les qualifications `verify…`/`assert…`/`assume…`, `runtests` et les
+  résultats sont là ; les tests en fonctions (`functiontests`), les
+  paramètres, les fixations et les contraintes (`verifyThat`) manquent,
+  et `import` n'existe pas : on écrit les noms en entier.
 - **Dans Simulink** : les signaux de taille variable, les annotations,
   `Simulink.Mask`, la linéarisation autour d'un point de fonctionnement
   calculé (`operpoint`, `findop`) ; Simscape au-delà des réseaux linéaires

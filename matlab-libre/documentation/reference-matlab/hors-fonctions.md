@@ -111,8 +111,44 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   n'étant pas publiés. Les **classes poignées** (`classdef X < handle`)
   partagent bien leur état : une méthode qui écrit dans l'objet se voit
   depuis toutes ses copies.
-- **`matlab.unittest`** : le cadre de tests à classes. Les tests de
-  MatLibre sont des scripts à `assert`.
+- **`matlab.unittest`** : les classes de test (`matlab.unittest.TestCase`,
+  blocs `Test`, `TestMethodSetup`, `TestMethodTeardown`,
+  `TestClassSetup`, `TestClassTeardown`, superclasses d'abord, `TestTags`),
+  `addTeardown` (à l'envers), les qualifications `verify`, `assert`,
+  `assume` et `fatalAssert` de True, False, Equal (`AbsTol`, `RelTol`),
+  NotEqual, ReturnsTrue, Fail, Error, Warning, WarningFree, GreaterThan,
+  GreaterThanOrEqual, LessThan, LessThanOrEqual, Empty, NotEmpty, Size,
+  Length, NumElements, Class, InstanceOf, Substring et Matches, avec le
+  diagnostic de MATLAB (« Verification failed. », « Framework
+  Diagnostic: », « Stack Information: »), `forInteractiveUse`,
+  `run(testCase)`, `runtests` et `testsuite` (dossier, fichier, classe,
+  « Classe/methode » ; `Name`, `ProcedureName`, `Tag`, `BaseFolder`,
+  `IncludeSubfolders`), `TestSuite.fromClass`, `fromFile`, `fromFolder`,
+  `fromName`, `fromMethod`, `selectIf`, et `TestResult` (affichage et
+  « Totals: », `table`, `assertSuccess`). La syntaxe `?Classe` rend la
+  métaclasse. Les textes viennent des pages de MathWorks ; n'y figurent
+  pas, et sont donc à confronter à MATLAB : « Assertion failed. »,
+  « Assumption failed. » et « Fatal assertion failed. » (et leurs formes
+  « … failed in X/y. » dans le lanceur), les raisons « Failed by
+  assertion. » et « Filtered by assumption. » du résumé, ce qu'écrit une
+  qualification assert, assume ou fatalAssert qui passe en interactif, le
+  message d'une erreur dans le diagnostic de `verifyError` levée dans une
+  fonction anonyme, l'ordre des `TestMethodTeardown` d'une superclasse
+  (après ceux de la sous-classe ici), l'échec de `verifyMatches` et
+  `verifySubstring` sur une valeur qui n'est pas un texte, et la forme
+  d'une comparaison avec `AbsTol` et `RelTol` à la fois qui échoue ;
+  l'arrêt par `fatalAssert` lève `MatLibre:unittest:fatale`.
+  `verifyWarning` ne voit que le dernier avertissement (`lastwarn`) et
+  les rend muets ; `verifyError` qui passe ne rend pas de sorties
+  (`<missing>` n'existe pas : il lève une erreur). La table des échecs
+  (`Failure table`) s'affiche avec la mise en forme des tables de
+  MatLibre. Un script de test est un seul test, non un test par section
+  `%%`. Manquent : les tests en fonctions (`functiontests`), les
+  paramètres (`TestParameter`), les fixations (`applyFixture`,
+  `SharedTestFixtures`), les contraintes (`verifyThat`, `IsEqualTo`…),
+  `verifySameHandle`, `log`, `onFailure`, les greffons et les rapports,
+  et `import` (on écrit `matlab.unittest.TestSuite.fromClass` en
+  entier).
 - **Mots-clés de `classdef`** : `properties`, `methods`, `events` et
   `enumeration` sont sensibles au contexte, comme dans MATLAB — ce sont
   des mots-clés dans un `classdef`, des identificateurs partout ailleurs,

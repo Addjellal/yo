@@ -127,20 +127,60 @@ FAIL  Faire échouer un test, avec un message.
     Voir aussi ASSERT, ERROR, TRY, MEXCEPTION.
 ```
 
-## `runtests`
+## `matlibre_copierObjet`
 
 ```
-RUNTESTS  Exécute les scripts de test d'un dossier.
-    RUNTESTS(DOSSIER) exécute les fichiers « test_*.m » et rend le compte
-    rendu.
+MATLIBRE_COPIEROBJET  Copie superficielle d'un objet poignée.
+    C = MATLIBRE_COPIEROBJET(H) rend un nouvel objet de la classe de H,
+    dont les propriétés valent celles de H. Le lanceur de matlab.unittest
+    en donne une à chaque test. Interne à matlab.unittest.
 
     Syntaxe
-       resultats = runtests(dossier)
+       c = matlibre_copierObjet(h)
 
     Exemples
-       % resultats = runtests('tests/scripts');
-       disp('runtests exécute une campagne entière');
+       e = event.EventData;
+       c = matlibre_copierObjet(e);
+       class(c)    % 'event.EventData'
 
-    Voir aussi ASSERT, ERROR, PROFILE.
+    Voir aussi HANDLE, MATLAB.UNITTEST.TESTCASE.
+```
+
+## `matlibre_methodesTest`
+
+```
+MATLIBRE_METHODESTEST  Méthodes de test d'une classe.
+    S = MATLIBRE_METHODESTEST(NOM) rend, pour une classe, ses méthodes
+    Test, TestMethodSetup, TestMethodTeardown, TestClassSetup et
+    TestClassTeardown dans l'ordre de déclaration, celles des
+    superclasses d'abord, leurs TestTags (Tags), et si elle dérive de
+    matlab.unittest.TestCase (EstTestCase) ; [] si NOM n'est pas une
+    classe. Interne à matlab.unittest.
+
+    Syntaxe
+       s = matlibre_methodesTest(nom)
+
+    Exemples
+       s = matlibre_methodesTest('matlab.unittest.TestCase');
+       s.EstTestCase    % 1
+
+    Voir aussi RUNTESTS, METACLASS.
+```
+
+## `matlibre_texteValeur`
+
+```
+MATLIBRE_TEXTEVALEUR  Texte d'une valeur dans un diagnostic de test.
+    T = MATLIBRE_TEXTEVALEUR(V) rend V telle que l'écrit un diagnostic de
+    matlab.unittest sous « Actual Value: » : son affichage en format long,
+    sans la ligne « x = ». Interne à matlab.unittest.
+
+    Syntaxe
+       t = matlibre_texteValeur(v)
+
+    Exemples
+       strtrim(matlibre_texteValeur(5))    % '5'
+
+    Voir aussi DISP, FORMAT, MATLAB.UNITTEST.TESTCASE.
 ```
 

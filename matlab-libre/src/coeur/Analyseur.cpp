@@ -779,12 +779,16 @@ std::vector<Analyseur::AttributLu> Analyseur::attributs() {
     if (!accepterOp("(")) return lus;
     // Une valeur qu'on ne lit pas (« Description = 'x' », « TestTags =
     // {'Unit'} ») se saute jusqu'à la virgule ou la parenthèse fermante.
-    auto sauterValeur = [&]() {
+    // Une autre valeur est sautée ; on en garde les textes littéraux, ce
+    // que lit matlab.unittest dans « TestTags = {'Unit', 'Fast'} ».
+    auto sauterValeur = [&](std::vector<std::string>& textes) {
         int profondeur = 0;
         while (!fini()) {
             if (profondeur == 0 && (jeton().estOp(",") || jeton().estOp(")"))) return;
             if (jeton().estOp("(") || jeton().estOp("{") || jeton().estOp("[")) ++profondeur;
             if (jeton().estOp(")") || jeton().estOp("}") || jeton().estOp("]")) --profondeur;
+            if (jeton().genre == Genre::Litteral || jeton().genre == Genre::LitteralChaine)
+                textes.push_back(jeton().texte);
             avancer();
         }
     };
@@ -843,7 +847,7 @@ std::vector<Analyseur::AttributLu> Analyseur::attributs() {
                        (a.nom == "Access" || a.nom == "GetAccess" || a.nom == "SetAccess")) {
                 erreurSyntaxe("Invalid value '" + v.texte + "' for attribute '" + a.nom + "'.");
             } else {
-                sauterValeur();
+                sauterValeur(a.textes);
                 a.autreValeur = true;
             }
         }
@@ -862,6 +866,7 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
     for (const auto& a : attributs()) {
         if (a.nom == "Abstract") c->abstraite = a.vrai;
         if (a.nom == "Sealed") c->scellee = a.vrai;
+        if (a.nom == "TestTags") c->marques = a.textes;
     }
     if (jeton().genre != Genre::Ident) erreurSyntaxe("Expected a class name.");
     c->nom = jeton().texte;
@@ -944,6 +949,8 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                     if (!a.aNiveau || a.niveau.genre == Visibilite::Immuable)
                         erreurSyntaxe("Invalid value for attribute 'Access'.");
                     modele.acces = a.niveau;
+                } else if (a.nom == "TestTags") {
+                    modele.marques = a.textes;
                 } else if (a.vrai && !a.aNiveau && !a.autreValeur) {
                     modele.etiquettes.push_back(a.nom);
                 }
@@ -953,6 +960,7 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 f.cachee = modele.cachee;
                 f.scellee = modele.scellee;
                 f.etiquettes = modele.etiquettes;
+                f.marques = modele.marques;
                 if (statiques) c->statiques.push_back(f.nom);
                 c->ordreMethodes.push_back(f.nom);
             };
@@ -1387,6 +1395,35 @@ NoeudPtr Analyseur::primaire() {
             erreurSyntaxe("Unexpected keyword '" + t.texte + "' in an expression.");
         }
         case Genre::Operateur: {
+            // « ?Nom » ou « ?paquet.Nom » : la métaclasse de Nom, ce que
+            // prend TestSuite.fromClass. On l'écrit metaclass('Nom').
+            if (t.texte == "?") {
+                const int ligne = t.ligne;
+                avancer();
+                if (jeton().genre != Genre::Ident)
+                    erreurSyntaxe("Expected a class name after '?'.");
+                std::string nom = jeton().texte;
+                avancer();
+                while (jeton().estOp(".") && jeton(1).genre == Genre::Ident) {
+                    avancer();
+                    nom += "." + jeton().texte;
+                    avancer();
+                }
+                auto appel = Noeud::creer(TypeN::Acces);
+                appel->ligne = ligne;
+                auto fonction = Noeud::creer(TypeN::Ident);
+                fonction->texte = "metaclass";
+                fonction->ligne = ligne;
+                appel->enfants = {fonction};
+                auto texte = Noeud::creer(TypeN::Litteral);
+                texte->texte = nom;
+                texte->ligne = ligne;
+                ElementAcces element;
+                element.genre = '(';
+                element.args = {texte};
+                appel->acces.push_back(std::move(element));
+                return appel;
+            }
             if (t.texte == "(") {
                 avancer();
                 int sauve = dansTableau_;
