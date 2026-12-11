@@ -664,6 +664,26 @@ assert(~ismember(int64(2)^53 + 1, 2^53), 'ismember : int64 face a un double');
 assert(isequal(c, [grand-1 grand]) && isequal(ia, [1; 2]) && isequal(ib, [3; 1]), 'intersect');
 assert(numel(union(grand-1, grand)) == 2 && isequal(setdiff([grand-1 grand], grand), grand-1), ...
        'union, setdiff');
+% Un NaN n'est egal a rien, pas meme a un autre NaN (« treats NaN values
+% as distinct », pages union, intersect, setdiff, unique, ismember) : les
+% exemples des pages.
+assert(isequaln(unique([1 NaN NaN 2]), [1 2 NaN NaN]), 'unique : NaN distincts');
+[tf, loc] = ismember([NaN 2], [NaN 2]);
+assert(isequal(tf, [false true]) && isequal(loc, [0 2]), 'ismember : NaN jamais membre');
+assert(isequaln(union([5 NaN 1], [4 NaN NaN]), [1 4 5 NaN NaN NaN]), 'union : NaN distincts');
+assert(isequal(intersect([5 NaN NaN], [5 NaN NaN]), 5), 'intersect : NaN distincts');
+assert(isequaln(setdiff([5 NaN NaN], [5 NaN]), [NaN NaN]), 'setdiff : NaN distincts');
+assert(isequaln(unique([1 NaN; 1 NaN; 0 2], 'rows'), [0 2; 1 NaN; 1 NaN]), ...
+       'unique rows : une ligne a NaN est distincte');
+[tf, loc] = ismember(int64([5 7]), [NaN 7 5]);
+assert(all(tf) && isequal(loc, [3 2]), 'ismember int64 face a un NaN');
+% Un entier mele a un double : le resultat est de la classe entiere, le
+% double y est ramene avant la comparaison (pas de doublon).
+c = union(int64([1 3]), [2.6 3.4]);
+assert(isa(c, 'int64') && isequal(c, int64([1 3])), 'union entier et double');
+assert(isequal(intersect(int64(3), 3.4), int64(3)) && isempty(setdiff(int64(3), 3.4)), ...
+       'intersect, setdiff entier et double');
+assert(setdiff(3.4, int64(3)) == 3.4, 'setdiff : la classe de A');
 % mod, rem, idivide sur 128 bits (verifie contre np.mod, np.fmod et la
 % division entiere de Python) ; idivide suit les regles d'operandes de
 % sa page MathWorks et en reproduit les exemples.

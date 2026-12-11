@@ -1,5 +1,6 @@
 // Tableaux.cpp — réductions et manipulations de tableaux.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <complex>
 #include <cstdlib>
@@ -788,19 +789,26 @@ FONCTION(fnDiff) {
 
 // -------------------------------------------------------------- ensembles
 
+// La clé d'un élément d'ensemble : un texte, ou un nombre. Un int64 ou un
+// uint64 porte ses 64 bits exacts, que le double ne tient pas. Un NaN
+// n'est égal à rien, pas même à un autre NaN — « union treats NaN values
+// as distinct » —, et se range après tous les nombres : chaque clé NaN
+// reçoit un rang qui lui est propre, qui la départage des autres.
 struct CleValeur {
     bool texte = false;
+    bool exact = false;       // int64, uint64 : la valeur exacte dans « bits »
+    bool nonSigne = false;
+    bool nan = false;         // un NaN : son rang dans « bits »
     double nombre = 0;
+    unsigned long long bits = 0;
     std::string chaine;
-    // int64 et uint64 : la valeur exacte, que le double ne tient pas.
-    bool exact = false;
-    Int128 entier = 0;
-    // La comparaison exacte d'un int64 à un autre nombre ; 2 pour un NaN.
+    Int128 entier() const { return nonSigne ? (Int128)bits : (Int128)(long long)bits; }
+    // La comparaison exacte d'un int64 à un autre nombre.
     int comparerExact(const CleValeur& o) const {
         auto operande = [](const CleValeur& c) {
             if (!c.exact) return operandeDouble(c.nombre);
             OperandeEntier e;
-            e.n = c.entier;
+            e.n = c.entier();
             return e;
         };
         return comparerEntier(operande(*this), operande(o));
@@ -808,21 +816,21 @@ struct CleValeur {
     bool operator<(const CleValeur& o) const {
         if (texte != o.texte) return texte < o.texte;
         if (texte) return chaine < o.chaine;
-        if (exact || o.exact) {
-            const int c = comparerExact(o);
-            if (c != 2) return c < 0;
-        }
+        if (nan || o.nan) return nan != o.nan ? o.nan : bits < o.bits;
+        if (exact || o.exact) return comparerExact(o) < 0;
         return nombre < o.nombre;
     }
     bool operator==(const CleValeur& o) const {
         if (texte != o.texte) return false;
         if (texte) return chaine == o.chaine;
+        if (nan || o.nan) return nan && o.nan && bits == o.bits;
         if (exact || o.exact) return comparerExact(o) == 0;
         return nombre == o.nombre;
     }
 };
 
 CleValeur cleDe(const Valeur& v, std::size_t k) {
+    static std::atomic<unsigned long long> rangsNaN{0};
     CleValeur c;
     if (v.classe == Classe::Cellule) {
         c.texte = true;
@@ -833,8 +841,13 @@ CleValeur cleDe(const Valeur& v, std::size_t k) {
     } else {
         c.nombre = v.re.empty() ? 0 : v.re[k];
         if (classe64(v.classe) && v.im.empty()) {
+            const Int128 x = entierExact(v, k);
             c.exact = true;
-            c.entier = entierExact(v, k);
+            c.nonSigne = v.classe == Classe::UInt64;
+            c.bits = c.nonSigne ? (unsigned long long)x : (unsigned long long)(long long)x;
+        } else if (std::isnan(c.nombre)) {
+            c.nan = true;
+            c.bits = ++rangsNaN;
         }
     }
     return c;
@@ -850,6 +863,7 @@ bool ensembleDeTextes(const Valeur& v) {
 
 std::vector<CleValeur> clesDe(const Valeur& v, bool commeTexte) {
     std::vector<CleValeur> cles;
+    cles.reserve(v.nelem());
     if (commeTexte && v.classe == Classe::Caractere) {
         CleValeur c;
         c.texte = true;
@@ -890,30 +904,48 @@ Valeur elementDe(const Valeur& v, const std::vector<std::size_t>& indices, bool 
 // unique(A,'rows') : les lignes entieres sont les elements a comparer.
 // Le tri se fait sur la suite des colonnes, dans l'ordre lexicographique,
 // et le resultat garde une ligne par valeur distincte.
+// Un NaN se range après tous les nombres ; deux NaN, entre eux, ne se
+// départagent pas (le tri est stable).
+static bool avantTotal(double x, double y) { return !std::isnan(x) && (std::isnan(y) || x < y); }
+static bool avantTotal(Int128 x, Int128 y) { return x < y; }
+static bool estNaN(double x) { return std::isnan(x); }
+static bool estNaN(Int128) { return false; }
+
 // La clé d'une ligne est un vecteur de doubles, ou, pour un int64 ou un
-// uint64, de ses valeurs exactes.
+// uint64, de ses valeurs exactes. Une ligne qui porte un NaN n'est égale à
+// aucune autre, comme MATLAB tient ses NaN pour distincts.
 template <class Element>
 static std::vector<Valeur> uniqueParLignesAvec(const Valeur& v, bool stable, int nargout,
                                                const std::function<Element(std::size_t)>& lire) {
     int m = v.nlignes(), c = v.ncolonnes();
-    auto ligneDe = [&](int i) {
-        std::vector<Element> r((std::size_t)c);
-        for (int j = 0; j < c; ++j) r[(std::size_t)j] = lire((std::size_t)i + (std::size_t)j * m);
-        return r;
-    };
+    std::vector<std::vector<Element>> lignes((std::size_t)m, std::vector<Element>((std::size_t)c));
+    std::vector<bool> avecNaN((std::size_t)m, false);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < c; ++j) {
+            const Element x = lire((std::size_t)i + (std::size_t)j * m);
+            lignes[(std::size_t)i][(std::size_t)j] = x;
+            if (estNaN(x)) avecNaN[(std::size_t)i] = true;
+        }
     std::vector<int> ordre((std::size_t)m);
     std::iota(ordre.begin(), ordre.end(), 0);
     if (!stable)
-        std::stable_sort(ordre.begin(), ordre.end(),
-                         [&](int a, int b) { return ligneDe(a) < ligneDe(b); });
+        std::stable_sort(ordre.begin(), ordre.end(), [&](int a, int b) {
+            const auto& la = lignes[(std::size_t)a];
+            const auto& lb = lignes[(std::size_t)b];
+            for (std::size_t j = 0; j < la.size(); ++j) {
+                if (avantTotal(la[j], lb[j])) return true;
+                if (avantTotal(lb[j], la[j])) return false;
+            }
+            return false;
+        });
     std::vector<int> gardes;
     std::vector<double> ic((std::size_t)m, 0.0);
     std::map<std::vector<Element>, std::size_t> vues;
     for (int i : ordre) {
-        std::vector<Element> cle = ligneDe(i);
-        auto trouve = vues.find(cle);
+        const std::vector<Element>& cle = lignes[(std::size_t)i];
+        auto trouve = avecNaN[(std::size_t)i] ? vues.end() : vues.find(cle);
         if (trouve == vues.end()) {
-            vues[cle] = gardes.size();
+            if (!avecNaN[(std::size_t)i]) vues[cle] = gardes.size();
             gardes.push_back(i);
             ic[(std::size_t)i] = (double)gardes.size();
         } else {
@@ -962,21 +994,57 @@ FONCTION(fnUnique) {
     std::size_t n = v.nelem();
     std::vector<std::size_t> ordre(n);
     std::iota(ordre.begin(), ordre.end(), 0);
-    if (!stable)
-        std::stable_sort(ordre.begin(), ordre.end(),
-                         [&](std::size_t a, std::size_t b) { return cleDe(v, a) < cleDe(v, b); });
     std::vector<std::size_t> gardes;
     std::vector<double> ic(n, 0);
-    std::map<CleValeur, std::size_t> vues;
-    for (std::size_t k : ordre) {
-        CleValeur c = cleDe(v, k);
-        auto trouve = vues.find(c);
-        if (trouve == vues.end()) {
-            vues[c] = gardes.size();
-            gardes.push_back(k);
-            ic[k] = (double)gardes.size();
+    const bool nombres =
+        v.classe != Classe::Cellule && v.classe != Classe::Chaine && !classe64(v.classe);
+    if (nombres) {
+        // Des doubles (ou ce qui s'y range exactement) : le tri lit les
+        // valeurs elles-mêmes. Un NaN se range en dernier et n'est égal à
+        // rien ; triées, les valeurs égales se suivent.
+        const TamponDouble& re = v.re;
+        if (!stable) {
+            std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
+                return avantTotal(re[a], re[b]);
+            });
+            for (std::size_t k : ordre) {
+                const double x = re[k];
+                if (gardes.empty() || std::isnan(x) || x != re[gardes.back()])
+                    gardes.push_back(k);
+                ic[k] = (double)gardes.size();
+            }
         } else {
-            ic[k] = (double)(trouve->second + 1);
+            std::map<double, std::size_t> vues;
+            for (std::size_t k : ordre) {
+                const double x = re[k];
+                auto trouve = std::isnan(x) ? vues.end() : vues.find(x);
+                if (trouve == vues.end()) {
+                    if (!std::isnan(x)) vues[x] = gardes.size();
+                    gardes.push_back(k);
+                    ic[k] = (double)gardes.size();
+                } else {
+                    ic[k] = (double)(trouve->second + 1);
+                }
+            }
+        }
+    } else {
+        // Les clés, calculées une fois : un NaN garde ainsi le même rang tout
+        // au long du tri et de la recherche.
+        const std::vector<CleValeur> cles = clesDe(v, false);
+        if (!stable)
+            std::stable_sort(ordre.begin(), ordre.end(),
+                             [&](std::size_t a, std::size_t b) { return cles[a] < cles[b]; });
+        std::map<CleValeur, std::size_t> vues;
+        for (std::size_t k : ordre) {
+            const CleValeur& c = cles[k];
+            auto trouve = vues.find(c);
+            if (trouve == vues.end()) {
+                vues[c] = gardes.size();
+                gardes.push_back(k);
+                ic[k] = (double)gardes.size();
+            } else {
+                ic[k] = (double)(trouve->second + 1);
+            }
         }
     }
     bool colonne = !(v.dims.size() == 2 && v.dims[0] == 1);
@@ -1142,6 +1210,27 @@ FONCTION(fnIsmember) {
         return {r};
     }
     bool commeTexte = ensembleDeTextes(a) || ensembleDeTextes(b);
+    // Des doubles des deux côtés : la table se fait sur les valeurs
+    // elles-mêmes ; un NaN n'est membre de rien.
+    if (!commeTexte && a.classe != Classe::Cellule && b.classe != Classe::Cellule &&
+        !classe64(a.classe) && !classe64(b.classe)) {
+        std::map<double, std::size_t> premier;
+        for (std::size_t k = 0; k < b.nelem(); ++k) {
+            const double x = b.re.empty() ? 0.0 : b.re[k];
+            if (!std::isnan(x)) premier.emplace(x, k + 1);
+        }
+        Valeur r = Valeur::matriceDims(a.dims);
+        r.classe = Classe::Logique;
+        Valeur pos = Valeur::matriceDims(a.dims);
+        for (std::size_t k = 0; k < a.nelem(); ++k) {
+            const double x = a.re.empty() ? 0.0 : a.re[k];
+            auto t = std::isnan(x) ? premier.end() : premier.find(x);
+            r.re[k] = t == premier.end() ? 0 : 1;
+            pos.re[k] = t == premier.end() ? 0 : (double)t->second;
+        }
+        if (nargout >= 2) return {r, pos};
+        return {r};
+    }
     std::vector<CleValeur> clesA = clesDe(a, commeTexte);
     std::vector<CleValeur> clesB = clesDe(b, commeTexte);
     std::map<CleValeur, std::size_t> table;
@@ -1170,8 +1259,20 @@ std::vector<Valeur> operationEnsemble(std::vector<Valeur>& args, int nargout, in
     // resultat aurait des elements des deux, et l'un des deux n'a pas de
     // cellules ou pas de reels a offrir. MATLAB le refuse aussi.
     bool commeTexte = ensembleDeTextes(args[0]) || ensembleDeTextes(args[1]);
-    const Valeur a = commeEnsemble(args[0], commeTexte);
-    const Valeur b = commeEnsemble(args[1], commeTexte);
+    Valeur a = commeEnsemble(args[0], commeTexte);
+    Valeur b = commeEnsemble(args[1], commeTexte);
+    // Un entier mêlé à un double : « If you combine a char or nondouble
+    // numeric class with double, then C is the same class as the
+    // nondouble input » (union, intersect) ; « The class of C is the same as
+    // the class of A » (setdiff). Le double est donc d'abord ramené dans la
+    // classe entière, arrondi et saturé : union(int64([1 3]), [2.6 3.4]) n'a
+    // ainsi que deux éléments.
+    auto ramener = [](Valeur& cible, Classe c) {
+        if (cible.classe == Classe::Double && !cible.estComplexe())
+            cible = appliquerClasse(cible, c);
+    };
+    if (classeEntiere(a.classe)) ramener(b, a.classe);
+    if (classeEntiere(b.classe) && genre != 2) ramener(a, b.classe);
     const bool aVideNumerique = a.nelem() == 0 && a.classe != Classe::Cellule;
     const bool bVideNumerique = b.nelem() == 0 && b.classe != Classe::Cellule;
     if ((a.classe == Classe::Cellule) != (b.classe == Classe::Cellule) && !aVideNumerique &&
