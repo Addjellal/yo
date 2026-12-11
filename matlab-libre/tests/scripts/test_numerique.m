@@ -635,8 +635,10 @@ assert(isa(cummax(int8(1)), 'int8') && isequal(cummin(uint8([5 3 9])), uint8([5 
        'cummax, cummin : classe gardee');
 assert(isa(cumsum(true(1, 3)), 'double') && isa(cumsum(single([1 2])), 'single'), ...
        'cumsum : logique et single');
-assert(isequal(cumsum(single([1e8 1 1 1])), single([1e8 1e8 1e8 1e8])), ...
-       'cumsum single en simple precision');
+% Pas a pas, 1e8 + 4 se perd en simple precision ; un arrondi final
+% unique donnerait 100000008 au dernier element.
+assert(isequal(cumsum(single([1e8 4 4])), single([1e8 1e8 1e8])), ...
+       'cumsum single en simple precision, pas a pas');
 % sum et prod 'native' saturent pas a pas, comme cumsum.
 assert(sum(int8([100 100 -100]), 'native') == 27, 'sum native pas a pas');
 assert(prod(int8([100 2 -1]), 'native') == -127, 'prod native pas a pas');
@@ -768,6 +770,24 @@ assert(isa(k, 'int8'), 'la variable de boucle garde sa classe');
 for k = single(1):2
 end
 assert(isa(k, 'single'), 'boucle single');
+% Un pas double au-dela de intmax('int64') dans une plage uint64, un pas
+% infini (verifie contre range() de Python).
+assert(isequal(uint64(0):1e19:M, [uint64(0) uint64(1e19)]) && ...
+       isequal(M:-1e19:uint64(0), [M M - uint64(1e19)]), 'pas double au-dela de 2^63');
+assert(isequal(uint64(0):Inf:M, uint64(0)) && numel(int64(-9e18):Inf:int64(9e18)) == 1, ...
+       'pas infini : le seul debut');
+nTours = 0;
+for k = uint64(0):1e19:M
+    nTours = nTours + 1;
+end
+assert(nTours == 2, 'boucle a pas double au-dela de 2^63');
+% Une boucle single ne construit pas sa plage, et ses valeurs sont celles
+% de la plage construite.
+valeurs = [];
+for k = single(0.1):single(0.1):single(0.3)
+    valeurs(end + 1) = k; %#ok<AGROW>
+end
+assert(isequal(single(valeurs), single(0.1):single(0.1):single(0.3)), 'boucle single');
 leve = false;
 try
     int64(0):grand; %#ok<VUNUS>

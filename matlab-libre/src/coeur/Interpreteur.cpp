@@ -1911,9 +1911,11 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     }
                     return;
                 }
-                // Un single passe par la plage construite, qui garde sa classe.
-                if (scalairesReels && d.classe != Classe::Simple && p.classe != Classe::Simple &&
-                    f.classe != Classe::Simple) {
+                if (scalairesReels) {
+                    // Une plage single donne des singles, arrondis comme
+                    // ceux de la plage construite.
+                    const bool simple = d.classe == Classe::Simple ||
+                                        p.classe == Classe::Simple || f.classe == Classe::Simple;
                     double a = d.re[0], pas = p.re[0], b = f.re[0];
                     // Le nombre de tours, calcule comme le fait MATLAB :
                     // une seule multiplication, pas une accumulation qui
@@ -1926,7 +1928,12 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     const std::string& nomBoucle = n->cibles[0]->texte;
                     for (long long j = 0; j < tours; ++j) {
                         verifierInterruption();
-                        ecrireVariable(nomBoucle, Valeur::scalaire(a + (double)j * pas));
+                        Valeur courant = Valeur::scalaire(a + (double)j * pas);
+                        if (simple) {
+                            courant.re[0] = (double)(float)courant.re[0];
+                            courant.classe = Classe::Simple;
+                        }
+                        ecrireVariable(nomBoucle, std::move(courant));
                         try {
                             executerBloc(n->enfants[1]);
                         } catch (RuptureBoucle&) {

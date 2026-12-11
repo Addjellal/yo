@@ -236,10 +236,20 @@ bool plageEntiere(const Valeur& debut, const Valeur& pas, const Valeur& fin, Pla
         return depuisDouble(o.re.empty() ? 0.0 : o.re[0], c);
     };
     const Int128 a = valeur(debut, p.classe), b = valeur(fin, p.classe);
-    // Le pas s'arrondit sans saturer dans la classe : il peut être négatif
-    // pour une classe non signée, et un pas infini ne laisse que le début.
-    const Int128 s = valeur(pas, Classe::Int64);
     p.debut = a;
+    // Le pas s'arrondit sans saturer dans la classe : il peut être négatif
+    // pour une classe non signée, ou dépasser intmax('int64') dans une plage
+    // uint64. Au-delà de 2^65, il ne laisse que le début, comme un infini.
+    Int128 s;
+    if (classeEntiere(pas.classe)) {
+        s = entierExact(pas, 0);
+    } else {
+        const double x = pas.re.empty() ? 0.0 : pas.re[0];
+        const double borne = 36893488147419103232.0;   // 2^65
+        const double arrondi = x < 0 ? -std::floor(-x + 0.5) : std::floor(x + 0.5);
+        s = arrondi >= borne ? ((Int128)1 << 65)
+            : arrondi <= -borne ? -((Int128)1 << 65) : (Int128)arrondi;
+    }
     p.pas = s;
     if (s == 0 || (s > 0 && a > b) || (s < 0 && a < b)) return true;
     p.nombre = (b - a) / s + 1;

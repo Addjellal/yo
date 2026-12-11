@@ -317,10 +317,15 @@ Valeur construirePlage(const Valeur& debut, const Valeur& pas, const Valeur& fin
         // Les plages entières restent exactes.
         for (long long k = 0; k < n; ++k) valeurs[(std::size_t)k] = a + (double)k * s;
     }
+    // Une plage single est faite de singles : chaque valeur s'y arrondit.
+    const bool simple = debut.classe == Classe::Simple || pas.classe == Classe::Simple ||
+                        fin.classe == Classe::Simple;
+    if (simple)
+        for (auto& x : valeurs) x = (double)(float)x;
     Valeur r = Valeur::ligne(valeurs);
     if (debut.classe == Classe::Caractere && fin.classe == Classe::Caractere)
         r.classe = Classe::Caractere;
-    else if (debut.classe == Classe::Simple || fin.classe == Classe::Simple)
+    else if (simple)
         r.classe = Classe::Simple;
     return r;
 }
