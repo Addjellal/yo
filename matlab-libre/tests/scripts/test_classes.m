@@ -870,6 +870,10 @@ assert(isequal(TraceEnfantEssai(3).Trace, {'parent'}), 'parent appele sans argum
 assert(EnfantRelaisEssai(5).X == 5, 'arguments transmis jusqu''au grand-parent');
 assert(isequal(methods('essaipk.PointEssai'), {'PointEssai'; 'norme'}), ...
        'methods d''une classe de paquet');
+% Une methode de l'objet passe avant le constructeur d'une classe du meme
+% nom ; un objet de la classe elle-meme appelle toujours son constructeur.
+assert(strcmp(table(MethodeTableEssai()), 'methode'), 'methode avant constructeur');
+assert(istable(table(table([1; 2]))), 'table(table) reste le constructeur');
 disp('acces, suite de la relecture : ok');
 
 %% ------------------- evenements et ecouteurs (E4)

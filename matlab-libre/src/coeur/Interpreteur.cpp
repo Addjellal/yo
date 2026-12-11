@@ -1115,9 +1115,17 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
         // « ss » de la classe — c'est-à-dire son constructeur, mais appelé
         // comme une fonction ordinaire : la valeur rendue était une simple
         // structure, et tout ce qui suivait la prenait pour telle.
-        if (auto classe = classeDefinie(nom))
-            return {construireObjet(*this, classe, args)};
         auto def = classeDefinie(a.nomObjet);
+        // Sauf quand la classe de l'objet définit elle-même une méthode de
+        // ce nom, qui n'est pas son constructeur : les méthodes de l'objet
+        // passent avant les constructeurs (« Function Precedence Order »),
+        // et table(resultats) atteint TestResult.table.
+        if (auto classe = classeDefinie(nom)) {
+            const bool methode = def && def->nom != nom && def->methodes.count(nom) &&
+                                 std::find(def->ancetres.begin(), def->ancetres.end(), nom) ==
+                                     def->ancetres.end();
+            if (!methode) return {construireObjet(*this, classe, args)};
+        }
         if (!def) continue;
         auto itm = def->methodes.find(nom);
         if (itm != def->methodes.end()) return appelerUtilisateur(itm->second, args, nargout);
