@@ -157,11 +157,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   calls the constructor of each superclass class to initialize the
   object »), qui y est donc de la classe de l'enfant — `class(obj)` y vaut
   l'enfant et une méthode redéfinie y est celle de l'enfant ; la page ne
-  le dit pas en toutes lettres, à confronter à MATLAB. Manquent encore :
-  l'appel implicite, sans argument, du constructeur d'un parent que le
-  constructeur de l'enfant n'appelle pas (« MATLAB implicitly calls these
-  constructors with no arguments »), et les refus d'un appel au parent
-  conditionnel, répété ou placé après un usage de l'objet.
+  le dit pas en toutes lettres, à confronter à MATLAB. Un parent que le
+  constructeur de l'enfant n'appelle pas est construit sans argument
+  (« MATLAB implicitly calls these constructors with no arguments »),
+  avant le corps du constructeur de l'enfant — la page ne dit pas quand.
+  Une classe sans constructeur transmet ses arguments à son premier
+  parent, jusqu'au grand-parent s'il le faut, et construit les autres sans
+  argument. Manquent les refus d'un appel au parent conditionnel, répété
+  ou placé après un usage de l'objet, la déclaration dans le classdef de
+  la signature d'une méthode écrite dans son propre fichier d'un dossier
+  `@C` (la méthode, elle, a bien accès aux membres de `C`), et le
+  constructeur désigné par une poignée (`@C`).
+- **Propriétés privées redéclarées** : une sous-classe qui redéclare une
+  propriété privée de son parent en partage la valeur avec lui, MatLibre
+  rangeant les propriétés à plat ; MATLAB en garde deux (« methods that
+  refer to this property access the property of the class defining the
+  method »). Les méthodes du parent y ont accès, mais lisent la valeur
+  de la sous-classe.
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur

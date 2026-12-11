@@ -816,10 +816,61 @@ for essai = 1:2
         leve = contains(err.message, 'cannot override the method ''m''');
     end
     assert(leve, sprintf('methode Sealed redefinie refusee (essai %d)', essai));
+    % Par l'autre chemin de chargement : un appel qui passe un objet.
+    leve = false;
+    try
+        RedefinieEssai(MethodeScelleeEssai());
+    catch err
+        leve = contains(err.message, 'cannot override the method ''m''');
+    end
+    assert(leve, sprintf('refus par classeDefinie (essai %d)', essai));
 end
 rmpath(dossierScelle);
 rmdir(dossierScelle, 's');
 disp('Abstract et Sealed : ok');
+
+%% ------------------- acces : suite de la relecture (E3)
+% Une methode protegee redefinie s'appelle depuis la superclasse (methode
+% gabarit) ; une valeur par defaut et une constante appellent une methode
+% statique privee ; une poignee nee dans une methode garde ses droits
+% apres rehash ; une methode d'un dossier @C a ceux de C ; une propriete
+% privee redeclaree ne bloque pas le parent ; une liste d'acces admet les
+% superclasses de la classe qui redefinit, et reserve l'implementation
+% d'une methode abstraite ; le constructeur parent restreint se controle
+% au nom de la classe qui l'appelle ; un constructeur qui n'appelle pas
+% celui de son parent le fait appeler sans argument.
+gab = GabaritFilleEssai();
+assert(strcmp(gab.executer(), 'fille') && gab.calculer() == 20, 'methode gabarit');
+assert(DefautStatiqueEssai.K == 7 && DefautStatiqueEssai().Donnees == 7, ...
+       'defaut et constante par une methode statique privee');
+lireSecretPlusTard = acc.poigneeSecret();
+rehash;
+assert(lireSecretPlusTard() == 3, 'les droits d''une poignee survivent a rehash');
+assert(lireCache(DossierAccesEssai()) == 7, 'methode d''un dossier @C');
+pf = PriveeFilleEssai();
+assert(ischar(pf.lireBase()) && strcmp(pf.lireFille(), 'fille'), 'privee redeclaree');
+assert(EnfantListeEssai().appel() == 2, 'liste d''acces et heritage multiple');
+leve = false;
+try
+    ConcreteHorsListeEssai();
+catch err
+    leve = strcmp(err.identifier, 'MatLibre:classe:abstraite');
+end
+assert(leve, 'implementation hors de la liste : la classe reste abstraite');
+for constructeur = {'FilleIntermediaireEssai', 'PetiteFilleAmieEssai'}
+    leve = false;
+    try
+        feval(constructeur{1});
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:class:MethodRestricted');
+    end
+    assert(leve, sprintf('constructeur parent reserve : %s', constructeur{1}));
+end
+assert(isequal(TraceEnfantEssai(3).Trace, {'parent'}), 'parent appele sans argument');
+assert(EnfantRelaisEssai(5).X == 5, 'arguments transmis jusqu''au grand-parent');
+assert(isequal(methods('essaipk.PointEssai'), {'PointEssai'; 'norme'}), ...
+       'methods d''une classe de paquet');
+disp('acces, suite de la relecture : ok');
 
 %% ------------------- evenements et ecouteurs (E4)
 % notify appelle les ecouteurs d'addlistener et de listener ; les

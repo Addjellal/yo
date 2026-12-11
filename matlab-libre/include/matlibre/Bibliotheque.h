@@ -57,8 +57,11 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
 // cours de construction lui-même, de la classe de l'enfant — comme dans
 // MATLAB : une méthode qu'il appelle est celle de l'enfant, et aucun objet
 // parent n'est bâti à part. NOMSENTREES : les noms des arguments.
+// APPELANT : la classe sans constructeur qui transmet ses arguments ; nul,
+// c'est la classe du code qui s'exécute (le constructeur qui fait obj@).
 Valeur heriterDeParent(Interpreteur& it, Valeur obj, const std::string& nomParent,
-                       std::vector<Valeur>& args, const std::vector<std::string>& nomsEntrees);
+                       std::vector<Valeur>& args, const std::vector<std::string>& nomsEntrees,
+                       const DefinitionClasse* appelant = nullptr);
 
 // Vérifications d'arguments, avec les messages de MATLAB.
 void exigerArguments(const std::vector<Valeur>& args, std::size_t mini, std::size_t maxi,

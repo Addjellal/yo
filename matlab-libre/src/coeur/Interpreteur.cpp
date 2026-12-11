@@ -92,6 +92,7 @@ static void relierClasse(const std::shared_ptr<DefinitionClasse>& def,
     std::function<void(const std::shared_ptr<FonctionUtilisateur>&)> donnerAcces =
         [&](const std::shared_ptr<FonctionUtilisateur>& f) {
             f->classeAcces = def;
+            f->nomClasseAcces = def->nom;
             for (auto& kv : f->imbriquees) donnerAcces(kv.second);
         };
     for (auto& kv : def->methodes) {
@@ -604,7 +605,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
             c->fichier = chemin;
             cacheClasses_[c->nom] = c;
         }
-        for (auto& c : u.classes) heriterParents(c);
+        for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
         return nullptr;
     }
     // Ce qui fait un script, c'est d'avoir des instructions au plus haut
@@ -632,6 +633,30 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
         return f;
     }
     u.fonctions[0]->aide = aideDepuisSource(source);
+    // Un fichier d'un dossier « @C » à côté du classdef de C est une
+    // méthode de C à part entière : elle a accès aux membres restreints de
+    // sa classe, comme celles écrites dans le classdef.
+    const fs::path dossier = fs::path(chemin).parent_path();
+    const std::string nomDossier = dossier.filename().string();
+    if (nomDossier.size() > 1 && nomDossier[0] == '@') {
+        std::string nomClasse = nomDossier.substr(1);
+        for (fs::path p = dossier.parent_path(); p.has_filename(); p = p.parent_path()) {
+            const std::string d = p.filename().string();
+            if (d.size() < 2 || d[0] != '+') break;
+            nomClasse = d.substr(1) + "." + nomClasse;
+        }
+        auto def = nomClasse == nom ? nullptr : classeDefinie(nomClasse);
+        if (def && fs::path(def->fichier).parent_path() == dossier) {
+            std::function<void(const std::shared_ptr<FonctionUtilisateur>&)> donnerAcces =
+                [&](const std::shared_ptr<FonctionUtilisateur>& f) {
+                    f->classeAcces = def;
+                    f->nomClasseAcces = def->nom;
+                    for (auto& kv : f->imbriquees) donnerAcces(kv.second);
+                };
+            for (auto& f : u.fonctions) donnerAcces(f);
+            u.fonctions[0]->classeProprietaire = def->nom;
+        }
+    }
     // Le nom du fichier prime sur celui écrit dans la première fonction ;
     // les suivantes restent privées au fichier, visibles par « voisines ».
     return std::shared_ptr<FonctionUtilisateur>(groupe, u.fonctions[0].get());
@@ -1437,7 +1462,7 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
         relierClasse(c, u.fonctions);
         cacheClasses_[c->nom] = c;
     }
-    for (auto& c : u.classes) heriterParents(c);
+    for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     if (!u.fonctions.empty()) {
         std::map<std::string, std::shared_ptr<FonctionUtilisateur>> voisines;
         std::shared_ptr<void> groupe = grouper(u.fonctions, voisines);
@@ -1486,7 +1511,7 @@ void Interpreteur::executerFichier(const std::string& fichier,
     UniteCompilee u = compiler(source, fichier);
     for (auto& c : u.classes) cacheClasses_[c->nom] = c;
     for (auto& c : u.classes) relierClasse(c, u.fonctions);
-    for (auto& c : u.classes) heriterParents(c);
+    for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> voisines;
     for (auto& f : u.fonctions) f->fichier = fichier;
     std::shared_ptr<void> groupe = grouper(u.fonctions, voisines);

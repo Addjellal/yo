@@ -223,7 +223,10 @@ public:
     // plus interne (une fonction anonyme a celle où elle est née), nulle
     // hors d'une classe. Les natives n'ont pas de trame : elles ont la
     // classe de leur appelant.
-    std::shared_ptr<DefinitionClasse> classeDuCode() const;
+    std::shared_ptr<DefinitionClasse> classeDuCode();
+    // La classe dont F a les droits, rechargée au besoin ; nulle hors
+    // d'une classe.
+    std::shared_ptr<DefinitionClasse> classeAccesDe(const FonctionUtilisateur& f);
     // Vrai si le code de la classe K accède à un membre de niveau NIVEAU
     // déclaré par la classe D.
     bool accesPermis(const NiveauAcces& niveau, const std::string& d,

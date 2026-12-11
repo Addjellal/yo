@@ -158,6 +158,10 @@ struct FonctionUtilisateur {
     // méthode, d'un accesseur, d'une fonction locale du fichier classdef,
     // et de leurs fonctions imbriquées. Vide hors d'une classe.
     std::weak_ptr<DefinitionClasse> classeAcces;
+    // Son nom : vider le cache des classes (addpath, rehash, clear
+    // functions) détruit la définition, et une poignée née dans une
+    // méthode doit pouvoir retrouver la nouvelle.
+    std::string nomClasseAcces;
     bool constructeur = false;
     bool variadiqueEntree() const {
         return !entrees.empty() && entrees.back() == "varargin";
@@ -199,6 +203,9 @@ struct DefinitionClasse {
     // Vrais si l'une des propriétés restreint sa lecture (GetAccess) ou son
     // écriture (SetAccess, Constant) : seules ces classes paient un contrôle.
     bool lecturesControlees = false, ecrituresControlees = false;
+    // Vrai si une méthode n'est pas publique : ses valeurs par défaut
+    // s'évaluent alors dans le contexte de la classe.
+    bool methodesRestreintes = false;
     // Vrai si une propriété est cachée (Hidden) ou non publique en lecture :
     // properties, fieldnames et l'affichage ne la montrent pas.
     bool membresMasques = false;

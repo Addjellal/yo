@@ -136,10 +136,18 @@ static std::vector<Valeur> membresDeClasse(Interpreteur& it, Arguments& args,
         // « methods returns non-hidden, public methods » : ni les cachées,
         // ni les restreintes, ni les accesseurs get.X et set.X.
         auto montree = [](const std::string& nom, const FonctionUtilisateur& f) {
-            return !f.cachee && f.acces.publique() && nom.find('.') == std::string::npos;
+            return !f.cachee && f.acces.publique() && nom.rfind("get.", 0) != 0 &&
+                   nom.rfind("set.", 0) != 0;
         };
-        for (const auto& kv : def->methodes)
-            if (montree(kv.first, *kv.second)) noms.push_back(kv.first);
+        for (const auto& kv : def->methodes) {
+            if (!montree(kv.first, *kv.second)) continue;
+            // Le constructeur d'une classe de paquet, « pk.Pt », se liste
+            // sous son nom court, comme celui d'une autre classe.
+            const std::size_t point = kv.first.rfind('.');
+            noms.push_back(kv.first == def->nom && point != std::string::npos
+                               ? kv.first.substr(point + 1)
+                               : kv.first);
+        }
         for (const auto& kv : def->methodesAbstraites)
             if (montree(kv.first, *kv.second)) noms.push_back(kv.first);
         std::sort(noms.begin(), noms.end());

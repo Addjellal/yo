@@ -84,10 +84,9 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
             // Une liste d'accès qui ne nomme ni la classe ni ses ancêtres
             // interdit de redéfinir la méthode (page Class Members Access).
             if (m.acces.genre == Visibilite::Liste) {
+                // Ses superclasses : tous ses parents, pas seulement celui-ci.
                 bool permis = contient(m.acces.classes, def.nom);
-                for (const auto& a : parent->ancetres)
-                    permis = permis || contient(m.acces.classes, a);
-                permis = permis || contient(m.acces.classes, parent->nom);
+                for (const auto& a : def.ancetres) permis = permis || contient(m.acces.classes, a);
                 if (!permis)
                     erreur("MatLibre:classe:redefinitionInterdite",
                            "Class '" + def.nom + "' is not allowed to override the method '" +
@@ -107,18 +106,39 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
     }
     // Une méthode abstraite qu'un parent ou la classe implémente ne l'est
     // plus.
-    for (auto it = def.methodesAbstraites.begin(); it != def.methodesAbstraites.end();)
-        it = def.methodes.count(it->first) ? def.methodesAbstraites.erase(it) : std::next(it);
+    // Une liste d'accès réserve l'implémentation aux classes qu'elle nomme
+    // et à leurs sous-classes : « a subclass outside the list cannot
+    // implement the abstract method so that subclass is itself abstract ».
+    std::vector<std::string> refusees;
+    for (auto it = def.methodesAbstraites.begin(); it != def.methodesAbstraites.end();) {
+        auto m = def.methodes.find(it->first);
+        bool implementee = m != def.methodes.end();
+        if (implementee && it->second->acces.genre == Visibilite::Liste) {
+            const std::string& c = m->second->classeProprietaire;
+            auto kc = c == def.nom ? nullptr : classeDefinie(c);
+            const auto& ancetres = kc ? kc->ancetres : def.ancetres;
+            const auto& liste = it->second->acces.classes;
+            bool permis = contient(liste, c);
+            for (const auto& a : ancetres) permis = permis || contient(liste, a);
+            if (!permis) refusees.push_back(it->first);
+            implementee = permis;
+        }
+        it = implementee ? def.methodesAbstraites.erase(it) : std::next(it);
+    }
     // Ce qui reste d'abstrait et que la classe n'a pas déclaré elle-même :
     // hérité, non implémenté.
     def.aImplementer.clear();
     for (const auto& kv : def.methodesAbstraites)
-        if (!contient(propresMethodes, kv.first)) def.aImplementer.push_back(kv.first);
+        if (!contient(propresMethodes, kv.first) || contient(refusees, kv.first))
+            def.aImplementer.push_back(kv.first);
     for (const auto& kv : def.attributsProprietes)
         if (kv.second.abstraite && kv.second.definisseur != def.nom)
             def.aImplementer.push_back(kv.first);
     def.lecturesControlees = def.ecrituresControlees = def.membresMasques = false;
     def.proprietesObservees = false;
+    def.methodesRestreintes = false;
+    for (const auto& kv : def.methodes)
+        if (kv.second && !kv.second->acces.publique()) def.methodesRestreintes = true;
     for (const auto& kv : def.attributsProprietes) {
         if (kv.second.observable || kv.second.observableLecture) def.proprietesObservees = true;
         if (!def.proprieteVisible(kv.first)) def.membresMasques = true;
@@ -129,9 +149,15 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
 
 // --------------------------------------------------- attributs d'accès (E3)
 
-std::shared_ptr<DefinitionClasse> Interpreteur::classeDuCode() const {
+std::shared_ptr<DefinitionClasse> Interpreteur::classeAccesDe(const FonctionUtilisateur& f) {
+    if (auto k = f.classeAcces.lock()) return k;
+    if (f.nomClasseAcces.empty()) return nullptr;
+    return classeDefinie(f.nomClasseAcces);
+}
+
+std::shared_ptr<DefinitionClasse> Interpreteur::classeDuCode() {
     if (piles_.empty() || !piles_.back() || !piles_.back()->fonction) return nullptr;
-    return piles_.back()->fonction->classeAcces.lock();
+    return classeAccesDe(*piles_.back()->fonction);
 }
 
 // K est D, ou l'une de ses sous-classes.
@@ -159,10 +185,23 @@ bool Interpreteur::accesPermis(const NiveauAcces& niveau, const std::string& d,
     return false;
 }
 
+// Une propriété privée qu'une sous-classe redéclare : « methods that
+// refer to this property access the property of the class defining the
+// method ». MatLibre range les propriétés à plat ; on laisse au moins la
+// classe qui déclare sa propre propriété privée y accéder.
+static bool proprePrivee(const std::shared_ptr<DefinitionClasse>& k, const std::string& nom,
+                         bool lecture) {
+    if (!k) return false;
+    const AttributsPropriete* p = k->attributsDe(nom);
+    if (!p || p->definisseur != k->nom) return false;
+    return (lecture ? p->lecture : p->ecriture).genre == Visibilite::Privee;
+}
+
 void Interpreteur::verifierLecture(const DefinitionClasse& def, const std::string& nom) {
     const AttributsPropriete* a = def.attributsDe(nom);
-    if (!a || a->lecture.publique() || accesPermis(a->lecture, a->definisseur, classeDuCode()))
-        return;
+    if (!a || a->lecture.publique()) return;
+    auto k = classeDuCode();
+    if (accesPermis(a->lecture, a->definisseur, k) || proprePrivee(k, nom, true)) return;
     erreur("MATLAB:class:GetProhibited",
            "Getting the '" + nom + "' property of the '" + a->definisseur +
                "' class is not allowed.");
@@ -182,10 +221,11 @@ void Interpreteur::verifierEcriture(const DefinitionClasse& def, const std::stri
         // « The property can be set only in the constructor » : celui de la
         // classe qui la déclare.
         const auto& f = piles_.empty() || !piles_.back() ? nullptr : piles_.back()->fonction;
-        const auto k = f ? f->classeAcces.lock() : nullptr;
+        const auto k = f ? classeAccesDe(*f) : nullptr;
         permis = f && f->constructeur && k && k->nom == a->definisseur;
     } else {
-        permis = accesPermis(a->ecriture, a->definisseur, classeDuCode());
+        auto k = classeDuCode();
+        permis = accesPermis(a->ecriture, a->definisseur, k) || proprePrivee(k, nom, false);
     }
     if (!permis)
         erreur("MATLAB:class:SetProhibited",
@@ -196,6 +236,14 @@ void Interpreteur::verifierEcriture(const DefinitionClasse& def, const std::stri
 void Interpreteur::verifierAppel(const FonctionUtilisateur& f,
                                 const std::shared_ptr<DefinitionClasse>& k) {
     if (accesPermis(f.acces, f.classeProprietaire, k)) return;
+    // Une méthode redéfinie garde l'accès de celle qu'elle remplace : le
+    // code d'une superclasse qui déclare ou hérite la méthode l'appelle sur
+    // un objet de la sous-classe (patron de la méthode gabarit, stepImpl
+    // d'un matlab.System).
+    if (k && (k->methodes.count(f.nom) || k->methodesAbstraites.count(f.nom))) {
+        auto proprietaire = classeDefinie(f.classeProprietaire);
+        if (proprietaire && contient(proprietaire->ancetres, k->nom)) return;
+    }
     // Un constructeur porte le nom qualifié de sa classe ; MATLAB le nomme
     // par son nom court, comme la classe (« Cannot access method 'MyClass'
     // in class 'MyClass'. »).
@@ -234,12 +282,16 @@ Valeur Interpreteur::vueVisible(const Valeur& v) {
 }
 
 Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression) {
-    // Une classe sans membre restreint garde la voie de toujours.
-    if (!def.lecturesControlees) return evaluer(expression);
+    // Une classe sans membre restreint garde la voie de toujours. Une
+    // méthode restreinte compte : une valeur par défaut ou une constante
+    // peut appeler une méthode statique privée de sa classe (« evaluated
+    // in the context of the class file »).
+    if (!def.lecturesControlees && !def.methodesRestreintes) return evaluer(expression);
     if (!def.contexteDefauts) {
         def.contexteDefauts = std::make_shared<FonctionUtilisateur>();
         def.contexteDefauts->nom = def.nom;
         def.contexteDefauts->classeAcces = classeDefinie(def.nom);
+        def.contexteDefauts->nomClasseAcces = def.nom;
     }
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = def.nom;
