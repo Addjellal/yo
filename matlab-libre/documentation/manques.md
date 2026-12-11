@@ -139,7 +139,7 @@ diffère, ou que ces pages ne disent pas :
   `MatLibre:dialog:NoDisplay` sinon, plutôt que de rendre une réponse que
   personne n'a donnée. Les pages de MathWorks ne disent rien de ce cas.
 - **Quand les rappels s'exécutent** : un geste fait pendant un calcul
-  attend le prochain `drawnow`, `pause`, `figure`, `uiwait`, `waitfor`,
+  attend le prochain `drawnow`, `pause`, `uiwait`, `waitfor`,
   ou la fin de la commande, comme le disent les pages de `drawnow` et de
   `pause`. `Interruptible` et `BusyAction` se lisent et s'écrivent, sans
   effet : les rappels passent un à un, dans l'ordre.
@@ -238,7 +238,10 @@ qu'ils ne font pas encore comme MATLAB.
   TeX courants) s'écrivent comme un rectangle vide. `exportgraphics`
   rogne au plus près de ce qui diffère du fond, avec une marge de 3 pixels
   d'écran pour `'Padding','tight'` (MathWorks ne chiffre pas la sienne) ;
-  en SVG, il écrit la page entière, sans rogner. `Width`, `Height`,
+  en SVG, il écrit la page entière, sans rogner, et `'BackgroundColor',
+  'none'` y donne un fond blanc et non transparent. Une image tramée
+  compte au plus 30 millions de pixels (une figure de 800 × 600 jusqu'à
+  900 points par pouce) ; au-delà, une erreur le dit. `Width`, `Height`,
   `Units`, `PreserveAspectRatio`, `Colorspace` autre que `'rgb'` et
   `Append` lèvent une erreur.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula
@@ -268,8 +271,19 @@ qu'ils ne font pas encore comme MATLAB.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.
-- **Couleurs des lignes** : `get(h,'Color')` rend un code `'#FF0000'`, là
-  où MATLAB rend le triplet `[1 0 0]` ; les deux s'écrivent.
+- **Couleurs** : `Color`, `MarkerFaceColor`, `MarkerEdgeColor`,
+  `FaceColor`, `EdgeColor` se relisent en triplet comme dans MATLAB, les
+  mots-clés (`'none'`, `'auto'`, `'flat'`, `'interp'`) en texte. Deux
+  écarts : une couleur est rangée sur 8 bits par composante, si bien que
+  `[0.85 0.55 0]` se relit `[0.8510 0.5490 0]` ; la première couleur de la
+  palette des courbes est celle d'avant R2025a, `[0 0.4471 0.7412]`
+  (`#0072BD`), là où la page `get` de MathWorks montre désormais
+  `[0.0660 0.4430 0.7450]`. La couleur d'un texte, d'une légende et le
+  fond d'un axe (`[1 1 1]`, en lecture seule) ne se règlent pas encore.
+- **`UserData`** se range et se relit sur une figure, un axe, une courbe,
+  une surface, un polygone et un texte posé par `text` ; le titre, les
+  étiquettes d'axe, la légende et la barre de couleurs ne le gardent pas
+  encore.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
   `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;
