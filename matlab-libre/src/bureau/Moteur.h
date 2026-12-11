@@ -202,6 +202,9 @@ public:
 
     // Vrai quand l'exécution est arrêtée sur un point d'arrêt.
     bool arrete() const { return arrete_.load(); }
+    // Arrêté et endormi dans le crochet : rien ne lit l'interpréteur, la
+    // fenêtre peut agir en direct. Faux pendant une évaluation à « K>> ».
+    bool endormi() const { return arrete_.load() && !evaluationArret_.load(); }
 
     // La fenêtre a fini d'écrire un paquet de sortie. Sans cet accusé, le
     // fil de calcul produit plus vite que la fenêtre ne consomme : la file
@@ -362,6 +365,7 @@ private:
     int actionDemandee_ = 0;
     QString aEvaluer_;
     std::atomic<bool> arrete_{false};
+    std::atomic<bool> evaluationArret_{false};
     std::atomic<bool> fermeture_{false};
 
     // Ce qui a deja ete envoye au fil graphique, pour ne pas recopier deux

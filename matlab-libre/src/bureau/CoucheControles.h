@@ -52,6 +52,7 @@ private:
     void poserApparence(Entree& e);
     void disposer();
     QWidget* parentDe(const matlibre::Controle& c) const;
+    void oublier(QWidget* w);
     QRect zoneInterieure(QWidget* conteneur) const;
     bool manipule(const Entree& e) const;
     void envoyerTexte(int identifiant);

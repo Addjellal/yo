@@ -466,29 +466,41 @@ void CoucheControles::appliquer(const Figure& figure) {
     // Ce que le programme a supprimé.
     for (auto it = entrees_.begin(); it != entrees_.end();) {
         if (!presents.count(it->first)) {
-            if (it->second.widget) {
-                inactifs_.remove(it->second.widget);
-                it->second.widget->deleteLater();
-            }
+            oublier(it->second.widget);
+            if (it->second.widget) it->second.widget->deleteLater();
             it = entrees_.erase(it);
         } else {
             ++it;
         }
     }
-    // Un contrôle dont le style ou le parent a changé est recréé.
+    // Un contrôle dont le style ou le parent a changé est recréé, et avec
+    // lui ses descendants, dont les widgets meurent avec le sien. Une entrée
+    // dont le widget a disparu se recrée aussi.
+    std::set<int> aRecreer;
     for (const auto& c : figure.controles) {
         auto it = entrees_.find(c.identifiant);
         if (it == entrees_.end()) continue;
-        if (it->second.modele.genre != c.genre || it->second.modele.parent != c.parent ||
+        if (!it->second.widget || it->second.modele.genre != c.genre ||
+            it->second.modele.parent != c.parent ||
             (it->second.modele.jauge >= 0) != (c.jauge >= 0) ||
             (c.genre == GenreControle::Saisie &&
-             multiligne(c) != multiligne(it->second.modele))) {
-            if (it->second.widget) {
-                inactifs_.remove(it->second.widget);
-                it->second.widget->deleteLater();
+             multiligne(c) != multiligne(it->second.modele)))
+            aRecreer.insert(c.identifiant);
+    }
+    for (bool ajout = true; ajout;) {
+        ajout = false;
+        for (const auto& c : figure.controles)
+            if (!aRecreer.count(c.identifiant) && aRecreer.count(c.parent)) {
+                aRecreer.insert(c.identifiant);
+                ajout = true;
             }
-            entrees_.erase(it);
-        }
+    }
+    for (int id : aRecreer) {
+        auto it = entrees_.find(id);
+        if (it == entrees_.end()) continue;
+        oublier(it->second.widget);
+        if (it->second.widget) it->second.widget->deleteLater();
+        entrees_.erase(it);
     }
     // Création et mise à jour, dans l'ordre de création : le dernier créé
     // est dessus. Un parent créé plus tard que son enfant (Parent changé)
@@ -530,6 +542,14 @@ void CoucheControles::appliquer(const Figure& figure) {
         }
     } while (faits.size() != avant && faits.size() < figure.controles.size());
     disposer();
+}
+
+// Un widget qui s'en va sort de la liste des inactifs, ses enfants avec
+// lui : une adresse rendue au tas ne doit pas avaler les gestes d'un autre.
+void CoucheControles::oublier(QWidget* w) {
+    if (!w) return;
+    inactifs_.remove(w);
+    for (QObject* enfant : w->findChildren<QObject*>()) inactifs_.remove(enfant);
 }
 
 bool CoucheControles::eventFilter(QObject* objet, QEvent* evenement) {
