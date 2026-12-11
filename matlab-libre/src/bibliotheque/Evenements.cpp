@@ -9,14 +9,23 @@
 // Les écouteurs sont des objets de la classe event.listener (ou
 // event.proplistener), écrite en langage MATLAB dans toolbox/matlab/+event.
 // Le registre qui suit dit, pour chaque objet source, quels écouteurs
-// l'écoutent. Un écouteur d'« addlistener » vit autant que sa source : le
-// registre le garde. Celui de « listener » vit tant qu'on garde une
-// référence vers lui : le registre ne le retient que faiblement.
+// l'écoutent. Il ne retient la source que faiblement : quand elle meurt,
+// ses inscriptions tombent. Un écouteur d'« addlistener » vit autant que sa
+// source : son inscription le retient. Celui de « listener » vit tant
+// qu'on garde une référence vers lui : le registre ne le retient que
+// faiblement. Un écouteur ne retient pas sa source non plus : sa propriété
+// Source se lit dans le registre.
+//
+// Chaque interpréteur a ses inscriptions : les travailleurs d'un parfor,
+// qui partagent les objets poignées du client, n'en appellent pas les
+// rappels.
 #include <algorithm>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "matlibre/Bibliotheque.h"
@@ -31,26 +40,56 @@ namespace {
 #define INUTILISE (void)it; (void)args; (void)nargout;
 
 struct Inscription {
-    const ChampsStructure* source = nullptr;   // l'identité de l'objet source
+    const Interpreteur* interpreteur = nullptr;
+    std::weak_ptr<ChampsStructure> source;     // l'objet source, sans le retenir
+    std::string classeSource;                  // sa classe, pour le rendre
     std::string evenement;                     // « Ev », ou « PostSet:Prop »
     std::weak_ptr<ChampsStructure> ecouteur;   // l'objet event.listener
-    Valeur garde;                              // addlistener : la source le retient
+    std::shared_ptr<ChampsStructure> garde;    // addlistener : la source le retient
 };
+
+// Rangées par adresse de la source. Une adresse peut resservir à un autre
+// objet après la mort du premier : une inscription ne vaut que si sa
+// source, encore vivante, est bien à cette adresse.
+using Registre = std::unordered_map<const ChampsStructure*, std::vector<Inscription>>;
 
 std::mutex& verrou() {
     static std::mutex v;
     return v;
 }
 
-std::vector<Inscription>& registre() {
-    static std::vector<Inscription> r;
+Registre& registre() {
+    static Registre r;
     return r;
 }
 
-// Les écouteurs dont le rappel est en cours : sans « Recursive », un rappel
-// qui déclenche son propre événement ne se rappelle pas.
-std::set<const ChampsStructure*>& enCours() {
-    static std::set<const ChampsStructure*> e;
+// Inscriptions faites depuis le dernier nettoyage complet du registre.
+std::size_t& depuisNettoyage() {
+    static std::size_t n = 0;
+    return n;
+}
+
+bool vivante(const Inscription& i, const ChampsStructure* adresse) {
+    auto s = i.source.lock();
+    return s && s.get() == adresse && !i.ecouteur.expired();
+}
+
+// Ôte les inscriptions mortes (source ou écouteur disparus) de la case de
+// l'adresse A. Appelé sous le verrou.
+void nettoyer(Registre& r, Registre::iterator case_) {
+    auto& v = case_->second;
+    const ChampsStructure* a = case_->first;
+    v.erase(std::remove_if(v.begin(), v.end(),
+                           [a](const Inscription& i) { return !vivante(i, a); }),
+            v.end());
+    if (v.empty()) r.erase(case_);
+}
+
+// Les écouteurs dont le rappel est en cours, par interpréteur : sans
+// « Recursive », un rappel qui déclenche son propre événement ne se
+// rappelle pas.
+std::set<std::pair<const Interpreteur*, const ChampsStructure*>>& enCours() {
+    static std::set<std::pair<const Interpreteur*, const ChampsStructure*>> e;
     return e;
 }
 
@@ -106,13 +145,9 @@ void exigerObservable(Interpreteur& it, const Valeur& source, const std::string&
                (ecriture ? "SetObservable" : "GetObservable") + ".");
 }
 
-// L'inscription d'un écouteur déjà construit : il porte sa source, son
-// événement et, pour un écouteur de propriété, ses propriétés.
-void inscrire(const Valeur& ecouteur, bool lieALaSource) {
-    const Valeur source = ecouteur.champ("Source", 0);
-    const Valeur s = source.classe == Classe::Cellule && !source.cellules.empty()
-                         ? source.cellules[0]
-                         : source;
+// L'inscription d'un écouteur déjà construit, sur la source SOURCE : il
+// porte son événement et, pour un écouteur de propriété, ses propriétés.
+void inscrire(Interpreteur& it, const Valeur& ecouteur, const Valeur& source) {
     const std::string evenement = ecouteur.champ("EventName", 0).versTexte();
     std::vector<std::string> cles;
     if (ecouteur.aChamp("PropertyNames")) {
@@ -122,15 +157,52 @@ void inscrire(const Valeur& ecouteur, bool lieALaSource) {
         cles.push_back(evenement);
     }
     std::lock_guard<std::mutex> g(verrou());
+    Registre& r = registre();
+    // De temps en temps, tout le registre : les sources mortes sans qu'on
+    // les ait relues n'y restent pas.
+    if (++depuisNettoyage() > std::max<std::size_t>(64, r.size())) {
+        depuisNettoyage() = 0;
+        for (auto c = r.begin(); c != r.end();) {
+            auto suivante = std::next(c);
+            nettoyer(r, c);
+            c = suivante;
+        }
+    }
+    auto& v = r[source.st.get()];
     for (const auto& cle : cles) {
         Inscription i;
-        i.source = s.st.get();
+        i.interpreteur = &it;
+        i.source = source.st;
+        i.classeSource = source.nomObjet;
         i.evenement = cle;
         i.ecouteur = ecouteur.st;
-        if (lieALaSource) i.garde = ecouteur;
-        registre().push_back(i);
+        v.push_back(i);
     }
 }
+
+// Les inscriptions de l'événement CLE sur SOURCE, pour cet interpréteur ;
+// les mortes sont ôtées au passage. Appelé sous le verrou.
+std::vector<std::shared_ptr<ChampsStructure>> ecouteursDe(Interpreteur& it,
+                                                          const Valeur& source,
+                                                          const std::string& cle) {
+    std::vector<std::shared_ptr<ChampsStructure>> liste;
+    Registre& r = registre();
+    auto c = r.find(source.st.get());
+    if (c == r.end()) return liste;
+    nettoyer(r, c);
+    c = r.find(source.st.get());
+    if (c == r.end()) return liste;
+    for (const auto& i : c->second)
+        if (i.interpreteur == &it && i.evenement == cle)
+            if (auto e = i.ecouteur.lock()) liste.push_back(e);
+    return liste;
+}
+
+// La profondeur des diffusions imbriquées : un rappel Recursive qui
+// redéclenche son événement finit sur l'erreur de MATLAB (« ends when the
+// MATLAB recursion limit eventually throws an error »), pas sur un
+// débordement de pile.
+thread_local int profondeurDiffusion = 0;
 
 // Appelle les écouteurs de l'événement CLE de la source, dans l'ordre où
 // ils ont été inscrits. Une erreur dans un rappel n'empêche pas les autres
@@ -141,13 +213,7 @@ void diffuser(Interpreteur& it, const Valeur& source, const std::string& cle,
     std::vector<Valeur> ecouteurs;
     {
         std::lock_guard<std::mutex> g(verrou());
-        auto& r = registre();
-        r.erase(std::remove_if(r.begin(), r.end(),
-                               [](const Inscription& i) { return i.ecouteur.expired(); }),
-                r.end());
-        for (const auto& i : r) {
-            if (i.source != source.st.get() || i.evenement != cle) continue;
-            auto e = i.ecouteur.lock();
+        for (auto& e : ecouteursDe(it, source, cle)) {
             Valeur v;
             v.classe = Classe::Objet;
             v.poigneeObjet = true;
@@ -156,18 +222,43 @@ void diffuser(Interpreteur& it, const Valeur& source, const std::string& cle,
             ecouteurs.push_back(v);
         }
     }
+    if (ecouteurs.empty()) return;
+    if (profondeurDiffusion >= 400)
+        erreur("MATLAB:recursionLimit",
+               "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
+               "change the limit.");
+    struct Profondeur {
+        Profondeur() { ++profondeurDiffusion; }
+        ~Profondeur() { --profondeurDiffusion; }
+    } profondeur;
     for (Valeur& e : ecouteurs) {
+        // Relus à chaque appel : un rappel précédent a pu suspendre cet
+        // écouteur, ou le détruire (« Calling delete on a listener object
+        // destroys it and permanently removes the listener »).
         if (!e.champ("Enabled", 0).vrai()) continue;
+        if (e.aChamp("Retire") && e.champ("Retire", 0).vrai()) continue;
         const bool recursif = e.champ("Recursive", 0).vrai();
-        const ChampsStructure* cle_e = e.st.get();
+        const auto cle_e = std::make_pair(static_cast<const Interpreteur*>(&it),
+                                          static_cast<const ChampsStructure*>(e.st.get()));
         {
             std::lock_guard<std::mutex> g(verrou());
             if (!recursif && enCours().count(cle_e)) continue;
             enCours().insert(cle_e);
         }
+        // L'entrée tombe quoi qu'il arrive : erreur, Ctrl-C, sortie.
+        struct Sortie {
+            std::pair<const Interpreteur*, const ChampsStructure*> cle;
+            bool recursif;
+            ~Sortie() {
+                if (recursif) return;
+                std::lock_guard<std::mutex> g(verrou());
+                enCours().erase(cle);
+            }
+        } sortie{cle_e, recursif};
         try {
             it.appelerValeur(e.champ("Callback", 0), arguments, 0);
         } catch (const ErreurMatlab& err) {
+            if (err.identifiant == "MATLAB:recursionLimit") throw;
             const std::string id = "MatLibre:notify:rappel";
             const std::string message = "Error occurred while executing the listener callback "
                                         "for event " + cle + ": " + err.message;
@@ -176,8 +267,6 @@ void diffuser(Interpreteur& it, const Valeur& source, const std::string& cle,
             if (it.avertissementsActifs && !it.avertissementsEteints.count(id))
                 it.erreurSortie() << "Warning: " << message << "\n";
         }
-        std::lock_guard<std::mutex> g(verrou());
-        enCours().erase(cle_e);
     }
 }
 
@@ -206,11 +295,14 @@ Valeur creerEcouteur(Interpreteur& it, Arguments& args, const char* fonction) {
 FONCTION(fnAddlistener) {
     INUTILISE
     Valeur e = creerEcouteur(it, args, "addlistener");
-    // La source le retient : effacer la variable ne le détruit pas.
+    // La source le retient : effacer la variable ne le détruit pas ; il
+    // meurt avec elle.
     {
         std::lock_guard<std::mutex> g(verrou());
-        for (auto& i : registre())
-            if (i.ecouteur.lock() == e.st) i.garde = e;
+        auto c = registre().find(args[0].st.get());
+        if (c != registre().end())
+            for (auto& i : c->second)
+                if (i.ecouteur.lock() == e.st) i.garde = e.st;
     }
     if (nargout > 0) return {e};
     return {};
@@ -251,29 +343,54 @@ FONCTION(fnNotify) {
     return {};
 }
 
-// matlibre_ecouteur('inscrire', el) : inscrit un écouteur construit
-// (constructeur d'event.listener) ; 'retirer' le retire (son delete) ;
-// 'valide' dit s'il l'est encore.
+// matlibre_ecouteur('inscrire', el, source) : inscrit un écouteur
+// construit (constructeur d'event.listener) ; 'retirer' le retire (son
+// delete) ; 'source' rend sa source dans une cellule, vide si elle est
+// morte ou l'écouteur retiré.
 FONCTION(fnEcouteur) {
     INUTILISE
-    exigerArguments(args, 2, 2, "matlibre_ecouteur");
+    exigerArguments(args, 2, 3, "matlibre_ecouteur");
     const std::string action = args[0].versTexte();
     const Valeur& e = args[1];
     if (!estPoignee(e))
         erreur("MatLibre:matlibre_ecouteur:objet", "A listener object is expected.");
     if (action == "inscrire") {
-        inscrire(e, false);
+        exigerArguments(args, 3, 3, "matlibre_ecouteur");
+        exigerSourceScalaire(args[2], "matlibre_ecouteur");
+        inscrire(it, e, args[2]);
         return {};
     }
-    if (action == "retirer") {
+    if (action == "retirer" || action == "source") {
         std::lock_guard<std::mutex> g(verrou());
-        auto& r = registre();
-        r.erase(std::remove_if(r.begin(), r.end(),
-                               [&](const Inscription& i) {
-                                   return i.ecouteur.expired() || i.ecouteur.lock() == e.st;
-                               }),
-                r.end());
-        return {};
+        Registre& r = registre();
+        Valeur source;
+        for (auto c = r.begin(); c != r.end();) {
+            auto& v = c->second;
+            for (auto i = v.begin(); i != v.end();) {
+                if (i->ecouteur.lock() != e.st) {
+                    ++i;
+                    continue;
+                }
+                if (action == "source") {
+                    if (auto s = i->source.lock()) {
+                        source.classe = Classe::Objet;
+                        source.poigneeObjet = true;
+                        source.dims = {1, 1};
+                        source.st = s;
+                        source.nomObjet = i->classeSource;
+                    }
+                    break;
+                }
+                i = v.erase(i);
+            }
+            auto suivante = std::next(c);
+            if (v.empty()) r.erase(c);
+            c = suivante;
+            if (action == "source" && source.st) break;
+        }
+        if (action == "retirer") return {};
+        if (!source.st) return {Valeur::celluleDims({1, 0})};
+        return {Valeur::celluleLigne({source})};
     }
     erreur("MatLibre:matlibre_ecouteur:action", "Unknown action '" + action + "'.");
 }
@@ -285,17 +402,18 @@ void signalerPropriete(Interpreteur& it, const Valeur& objet, const std::string&
     const std::string cle = std::string(evenement) + ":" + nom;
     {
         std::lock_guard<std::mutex> g(verrou());
-        bool present = false;
-        for (const auto& i : registre())
-            if (i.source == objet.st.get() && i.evenement == cle) present = true;
-        if (!present) return;
+        if (ecouteursDe(it, objet, cle).empty()) return;
     }
     // La source d'un événement de propriété est la propriété elle-même (un
     // matlab.metadata.Property dans MATLAB ; ici une structure qui en porte
     // le nom et la classe), et ses données un event.PropertyEvent.
     Valeur propriete = Valeur::structureVide();
     propriete.poserChamp("Name", Valeur::texte(nom));
-    propriete.poserChamp("DefiningClass", Valeur::texte(objet.nomObjet));
+    // La classe qui déclare la propriété, non celle de l'objet.
+    std::string definisseur = objet.nomObjet;
+    if (auto def = it.classeDe(objet))
+        if (const AttributsPropriete* a = def->attributsDe(nom)) definisseur = a->definisseur;
+    propriete.poserChamp("DefiningClass", Valeur::texte(definisseur));
     auto r = it.appeler("event.PropertyEvent", {}, 1);
     Valeur donnees = r.empty() ? Valeur::vide() : r[0];
     donnees.poserChamp("AffectedObject", objet, 0);
@@ -315,7 +433,10 @@ void enregistrerEvenements(Interpreteur& it) {
                    "notify  Declenche un evenement et appelle ses ecouteurs.");
     it.enregistrer("matlibre_ecouteur", fnEcouteur, "evenements",
                    "matlibre_ecouteur  Inscrit ou retire un ecouteur (interne).");
-    crochetEvenementPropriete = signalerPropriete;
+    // Chaque interpréteur (les travailleurs d'un parfor aussi) passe ici :
+    // le crochet, global, ne s'écrit qu'une fois, avant qu'aucun ne le lise.
+    static std::once_flag pose;
+    std::call_once(pose, [] { crochetEvenementPropriete = signalerPropriete; });
 }
 
 }  // namespace matlibre

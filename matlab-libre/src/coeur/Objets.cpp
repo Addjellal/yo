@@ -481,15 +481,18 @@ Valeur Interpreteur::lireProprieteObjet(const Valeur& objet, const std::string& 
                "Unrecognized property '" + nom + "' for class 'containers.Map'.");
     }
     auto def = classeDe(objet);
-    // GetObservable : PreGet avant l'accesseur, PostGet après.
-    const bool signaler = observee(def, objet, nom, false);
-    if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreGet");
     Valeur valeur;
     bool lue = false;
+    bool signaler = false;
     if (def) {
         if (def->lecturesControlees) verifierLecture(*def, nom);
-        // Une propriété dépendante passe par son accesseur get.
+        // GetObservable : PreGet avant l'accesseur, PostGet après — une
+        // fois, pas de nouveau pour la lecture que fait l'accesseur
+        // lui-même, et seulement pour une lecture permise.
         std::string accesseur = "get." + nom;
+        signaler = observee(def, objet, nom, false) && !dansAccesseur(accesseur);
+        if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreGet");
+        // Une propriété dépendante passe par son accesseur get.
         if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
             auto r = appelerMethode(objet, accesseur, {}, 1);
             valeur = r.empty() ? Valeur::vide() : r[0];
@@ -560,10 +563,11 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
                    "Unrecognized property '" + nom + "' for class '" + objet.nomObjet +
                        "'. Declared properties: " + liste + ".");
         }
-        // SetObservable : PreSet avant l'accesseur set, PostSet après.
-        const bool signaler = observee(def, objet, nom, true);
-        if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreSet");
+        // SetObservable : PreSet avant l'accesseur set, PostSet après — une
+        // fois, pas de nouveau pour l'écriture que fait l'accesseur.
         std::string accesseur = "set." + nom;
+        const bool signaler = observee(def, objet, nom, true) && !dansAccesseur(accesseur);
+        if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreSet");
         if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
             auto r = appelerMethode(objet, accesseur, {valeur}, 1);
             if (!r.empty()) {

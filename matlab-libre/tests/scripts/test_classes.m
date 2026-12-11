@@ -942,6 +942,55 @@ for k = 1:numel(refus)
     end
     assert(leve, sprintf('evenement refuse %d', k));
 end
+% Avec un accesseur, PreSet, PostSet, PreGet et PostGet ne partent
+% qu'une fois (page « Assignment When Property Value Is Unchanged ») ; une
+% propriete heritee dit la classe qui la declare.
+journalEvenements = {};
+ao = AccesseurObserveEssai();
+la = {addlistener(ao, 'Niveau', 'PreSet', @(p, ev) noter('PreSet')), ...
+      addlistener(ao, 'Niveau', 'PostSet', @(p, ev) noter('PostSet')), ...
+      addlistener(ao, 'Mesure', 'PreGet', @(p, ev) noter('PreGet')), ...
+      addlistener(ao, 'Mesure', 'PostGet', @(p, ev) noter('PostGet')), ...
+      addlistener(ao, 'Etat', 'PostSet', @(p, ev) noter(p.DefiningClass))};
+ao.Niveau = 3;
+m = ao.Mesure; %#ok<NASGU>
+ao.Etat = true;
+assert(isequal(journalEvenements, {'PreSet', 'PostSet', 'PreGet', 'PostGet', ...
+                                   'BasculeEssai'}), 'un evenement par acces');
+% Une erreur dans un rappel devient un avertissement, et les rappels
+% suivants passent ; un ecouteur detruit par un rappel n'est plus appele.
+journalEvenements = {};
+b5 = BasculeEssai();
+lastwarn('');
+etatAvert = warning('off', 'MatLibre:notify:rappel');
+lf = addlistener(b5, 'Change', @(s, e) error('essai:rappel', 'rappel en erreur'));
+l2 = listener(b5, 'Change', @(s, e) noter('apres'));
+notify(b5, 'Change');
+warning(etatAvert);
+[~, idAvert] = lastwarn;
+assert(isequal(journalEvenements, {'apres'}) && strcmp(idAvert, 'MatLibre:notify:rappel'), ...
+       'erreur dans un rappel');
+delete(lf);
+delete(l2);
+journalEvenements = {};
+l1 = listener(b5, 'Change', @(s, e) evalin('base', 'delete(l3)'));
+l3 = listener(b5, 'Change', @(s, e) noter('l3'));
+notify(b5, 'Change');
+assert(isempty(journalEvenements) && ~isvalid(l3), 'ecouteur detruit pendant la diffusion');
+% Recursive = true : la limite de recursion arrete la boucle par une
+% erreur ; la source ne vit pas par ses ecouteurs.
+b6 = BasculeEssai();
+lr = addlistener(b6, 'Change', @(s, e) notify(s, 'Change'));
+lr.Recursive = true;
+leve = false;
+try
+    notify(b6, 'Change');
+catch err
+    leve = strcmp(err.identifier, 'MATLAB:recursionLimit');
+end
+assert(leve, 'Recursive = true et limite de recursion');
+lv = listener(BasculeEssai(), 'Change', @(s, e) 1);
+assert(isempty(lv.Source), 'l''ecouteur ne retient pas sa source');
 clear global journalEvenements
 disp('evenements et ecouteurs : ok');
 

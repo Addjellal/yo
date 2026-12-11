@@ -11,7 +11,7 @@ classdef proplistener < event.listener
 %      class(event.proplistener.empty)   % 'event.proplistener'
 %
 %   Voir aussi ADDLISTENER, EVENT.LISTENER, EVENT.PROPERTYEVENT.
-    properties (SetAccess = private)
+    properties (Dependent, SetAccess = private)
         Object
     end
     properties (Hidden, SetAccess = private)
@@ -22,12 +22,13 @@ classdef proplistener < event.listener
             if nargin == 0
                 return
             end
-            obj.Source = {source};
-            obj.Object = {source};
             obj.PropertyNames = proprietes;
             obj.EventName = char(nomEvenement);
             obj.Callback = rappel;
-            matlibre_ecouteur('inscrire', obj);
+            matlibre_ecouteur('inscrire', obj, source);
+        end
+        function o = get.Object(obj)
+            o = obj.Source;
         end
     end
 end

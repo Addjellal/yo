@@ -94,7 +94,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   s'appellent dans l'ordre où les écouteurs ont été créés (MATLAB ne le
   garantit pas) ; une erreur dans un rappel s'écrit en avertissement
   (`MatLibre:notify:rappel`, texte propre à MatLibre) et n'empêche pas les
-  autres. Manquent : les sources qui sont des tableaux d'objets,
+  autres. Un rappel `Recursive` qui redéclenche son événement s'arrête
+  sur `MATLAB:recursionLimit`. Un écouteur ne retient pas sa source : sa
+  propriété `Source` (en lecture seule, comme `EventName`) est vide quand
+  la source n'existe plus, et les écouteurs d'`addlistener` meurent avec
+  elle. Les travailleurs d'un `parfor` n'appellent pas les rappels du
+  client. Manquent : les sources qui sont des tableaux d'objets,
+  `delete` sur un tableau d'écouteurs (`delete(els)` : les éléments d'un
+  tableau d'objets poignées n'y gardent pas leur identité),
   `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess`,
   `isvalid` et `delete` sur un objet poignée quelconque (ils ne valent
   que pour un écouteur), et la source d'un événement de propriété est une

@@ -5,15 +5,21 @@ classdef listener < handle
 %   tant qu'on garde EL ; addlistener en crée un qui vit autant que sa
 %   source. EL.Enabled = false le suspend ; delete(EL) le retire. Sans
 %   Recursive, un rappel qui déclenche son propre événement n'est pas
-%   rappele.
+%   rappelé. Source et EventName se lisent, ne s'écrivent pas ; Source
+%   est vide quand la source n'existe plus.
 %
 %   Exemple :
 %      class(event.listener.empty)    % 'event.listener'
 %
 %   Voir aussi ADDLISTENER, LISTENER, NOTIFY, EVENT.EVENTDATA.
-    properties
+    properties (Dependent, SetAccess = private)
+        % La source, lue dans le registre : l'écouteur ne la retient pas.
         Source
+    end
+    properties (SetAccess = protected)
         EventName = ''
+    end
+    properties
         Callback
         Enabled = true
         Recursive = false
@@ -26,10 +32,12 @@ classdef listener < handle
             if nargin == 0
                 return
             end
-            obj.Source = {source};
             obj.EventName = char(nomEvenement);
             obj.Callback = rappel;
-            matlibre_ecouteur('inscrire', obj);
+            matlibre_ecouteur('inscrire', obj, source);
+        end
+        function s = get.Source(obj)
+            s = matlibre_ecouteur('source', obj);
         end
         function delete(obj)
             matlibre_ecouteur('retirer', obj);
