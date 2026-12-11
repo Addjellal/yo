@@ -360,8 +360,10 @@ std::string classeElementGraphique(const Valeur& p, std::size_t k) {
 // élément d'un tableau mêlé porte les champs de tous les autres, vides.
 bool memePoigneeGraphique(const Valeur& a, std::size_t i, const Valeur& b, std::size_t j) {
     if (classeElementGraphique(a, i) != classeElementGraphique(b, j)) return false;
+    // « Cote » : les deux axes d'un plotyy partagent leur identifiant et ne
+    // se distinguent que par lui.
     static const char* identite[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie",
-                                     "NumeroControle", "Cible", "Racine"};
+                                     "NumeroControle", "Cible", "Racine", "Cote"};
     for (const char* nom : identite) {
         const Valeur x = a.aChamp(nom) ? a.champ(nom, i) : Valeur::vide();
         const Valeur y = b.aChamp(nom) ? b.champ(nom, j) : Valeur::vide();
@@ -939,8 +941,14 @@ static Classe classeConcat(const std::vector<Valeur>& v) {
             // « matlab.graphics.Graphics ». Les rendre en structure nue —
             // ce qui se faisait — perdait leur nature en chemin.
             else if (nomCommun != x.nomObjet) {
-                bool graphiques = nomCommun.rfind("matlab.graphics.", 0) == 0 &&
-                                  x.nomObjet.rfind("matlab.graphics.", 0) == 0;
+                // Une figure, un contrôle (matlab.ui.*) et un axe ou une
+                // courbe (matlab.graphics.*) sont de la même famille.
+                auto famille = [](const std::string& nom) {
+                    return nom.rfind("matlab.graphics.", 0) == 0 ||
+                           nom.rfind("matlab.ui.", 0) == 0;
+                };
+                bool graphiques = famille(nomCommun) && famille(x.nomObjet) &&
+                                  estPoigneeGraphique(x);
                 if (graphiques) nomCommun = "matlab.graphics.Graphics";
                 else tousObjets = false;
             }

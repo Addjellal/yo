@@ -87,7 +87,8 @@ const char* CHAMP_CLASSE = "ClasseElement";
 
 // Les natives qu'on enveloppe, telles qu'elles étaient avant nous.
 Builtin precedentSet = nullptr, precedentGet = nullptr, precedentFigure = nullptr,
-        precedentClf = nullptr, precedentDrawnow = nullptr, precedentPause = nullptr;
+        precedentClf = nullptr, precedentDrawnow = nullptr, precedentPause = nullptr,
+        precedentGca = nullptr, precedentAxes = nullptr;
 std::function<bool(Interpreteur&, const Valeur&, const std::string&, Valeur&)>
     precedentLire;
 std::function<bool(Interpreteur&, const Valeur&, const std::string&, const Valeur&)>
@@ -667,6 +668,16 @@ void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::str
             erreur("MATLAB:hg:InvalidProperty",
                    "MatLibre moves a control only to its own figure or to one of its panels "
                    "or button groups.");
+        // Un conteneur ne peut devenir l'enfant de lui-même ni d'un de ses
+        // descendants : l'arbre deviendrait un cycle.
+        for (int ancetre = nouveau; ancetre != 0;) {
+            if (ancetre == c->identifiant)
+                erreur("MATLAB:hg:InvalidParent",
+                       "A container cannot be its own parent or the child of one of its "
+                       "children.");
+            const Controle* a = trouverControle(f, ancetre);
+            ancetre = a ? a->parent : 0;
+        }
         c->parent = nouveau;
         return;
     }
@@ -1086,11 +1097,19 @@ namespace {
 
 // --- création ---------------------------------------------------------------
 
+// La figure NUMERO vient d'être créée (ou effacée par clf) avec son axe
+// d'office : il est implicite tant que le programme ne l'a pas demandé.
+void marquerAxeImplicite(Interpreteur& it, int numero) {
+    auto f = it.figures.find(numero);
+    if (f == it.figures.end() || !f->second || f->second->axes.size() != 1) return;
+    if (f->second->axes[0] && f->second->controles.empty()) f->second->axes[0]->implicite = true;
+}
+
 // Un axe que personne n'a encore touché : celui que « figure » pose
 // d'office. Une interface ne doit pas montrer une boîte d'axes vide derrière
 // ses boutons ; le premier tracé le recrée.
 bool axeVierge(const Axes& a) {
-    return a.series.empty() && a.titre.empty() && a.etiquetteX.empty() &&
+    return a.implicite && a.series.empty() && a.titre.empty() && a.etiquetteX.empty() &&
            a.etiquetteY.empty() && a.etiquetteZ.empty() && a.legende.empty() &&
            !a.positionManuelle && !a.limitesManuellesX && !a.limitesManuellesY &&
            !a.limitesManuellesZ && !a.barreCouleurs && !a.grille && !a.tenir &&
@@ -1154,7 +1173,11 @@ Valeur creer(Interpreteur& it, std::vector<Valeur>& args, bool conteneur, GenreC
                        "Invalid value for 'Style' property: '" + args[k + 1].versTexte() + "'.");
         }
     }
-    if (!f) f = figureCourante(it);
+    if (!f) {
+        const bool existait = it.figures.count(it.figureCourante) > 0;
+        f = figureCourante(it);
+        if (!existait) marquerAxeImplicite(it, f->numero);
+    }
     if (f->controles.empty() && f->axes.size() == 1 && f->axes[0] && axeVierge(*f->axes[0])) {
         f->axes.clear();
         f->axeCourant = 0;
@@ -1172,6 +1195,9 @@ Valeur creer(Interpreteur& it, std::vector<Valeur>& args, bool conteneur, GenreC
         c.position[2] = 1;
         c.position[3] = 1;
     }
+    // Une liste et un menu choisissent leur premier élément : Value vaut 1
+    // par défaut (page uicontrol).
+    if (genre == GenreControle::Liste || genre == GenreControle::Menu) c.valeur = {1};
     f->controles.push_back(c);
     valeursDe(*f, c.identifiant);
     const int numero = f->numero;
@@ -1411,7 +1437,7 @@ FONCTION(fnProprieteEgale) {
     if (a.classe == Classe::Objet && b.classe == Classe::Objet) {
         if (a.nelem() != b.nelem()) return {Valeur::booleen(false)};
         static const char* identite[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie",
-                                          "NumeroControle", "Cible", "Racine"};
+                                          "NumeroControle", "Cible", "Racine", "Cote"};
         for (std::size_t k = 0; k < a.nelem(); ++k) {
             const Valeur x = elementPoignee(a, k), y = elementPoignee(b, k);
             if (x.nomObjet != y.nomObjet) return {Valeur::booleen(false)};
@@ -1602,7 +1628,10 @@ FONCTION(fnFigure) {
             if (k + 1 < args.size()) garde.push_back(args[k + 1]);
         }
     }
+    std::set<int> avant;
+    for (const auto& kv : it.figures) avant.insert(kv.first);
     auto r = appelerPrecedent(precedentFigure, it, garde, propres.empty() ? nargout : 1);
+    if (!avant.count(it.figureCourante)) marquerAxeImplicite(it, it.figureCourante);
     if (!propres.empty()) {
         Figure& f = *figureCourante(it);
         for (std::size_t k = 0; k + 1 < propres.size(); k += 2)
@@ -1616,14 +1645,38 @@ FONCTION(fnFigure) {
 FONCTION(fnClf) {
     auto r = precedentClf(it, args, nargout);
     // clf efface aussi les contrôles de la figure, enfants comme les axes.
-    auto f = it.figures.find(it.figureCourante);
+    // Le numéro, non l'itérateur : un DeleteFcn peut fermer la figure.
+    const int numero = it.figureCourante;
+    auto f = it.figures.find(numero);
     if (f != it.figures.end() && f->second) {
         std::vector<int> premiers;
         for (const auto& c : f->second->controles)
             if (c.parent == 0) premiers.push_back(c.identifiant);
         for (auto c = premiers.rbegin(); c != premiers.rend(); ++c)
-            supprimerControle(it, f->first, *c);
+            supprimerControle(it, numero, *c);
+        marquerAxeImplicite(it, numero);
     }
+    return r;
+}
+
+// gca et axes rendent l'axe au programme : il n'est plus implicite.
+void axeDemande(Interpreteur& it) {
+    auto f = it.figures.find(it.figureCourante);
+    if (f == it.figures.end() || !f->second) return;
+    const int rang = f->second->axeCourant;
+    if (rang >= 0 && rang < (int)f->second->axes.size() && f->second->axes[(std::size_t)rang])
+        f->second->axes[(std::size_t)rang]->implicite = false;
+}
+
+FONCTION(fnGca) {
+    auto r = precedentGca(it, args, nargout);
+    axeDemande(it);
+    return r;
+}
+
+FONCTION(fnAxes) {
+    auto r = precedentAxes(it, args, nargout);
+    axeDemande(it);
     return r;
 }
 
@@ -2175,6 +2228,8 @@ void enregistrerControles(Interpreteur& it) {
         precedentClf = prendre("clf");
         precedentDrawnow = prendre("drawnow");
         precedentPause = prendre("pause");
+        precedentGca = prendre("gca");
+        precedentAxes = prendre("axes");
         precedentLire = crochetLirePropriete;
         precedentEcrire = crochetEcrirePropriete;
         precedentSupprimer = crochetSupprimerGraphique;
@@ -2226,6 +2281,8 @@ void enregistrerControles(Interpreteur& it) {
     it.enregistrer("figure", fnFigure, "graphique", aide("figure"));
     it.enregistrer("clf", fnClf, "graphique", aide("clf"));
     it.enregistrer("drawnow", fnDrawnow, "graphique", aide("drawnow"));
+    it.enregistrer("gca", fnGca, "graphique", aide("gca"));
+    it.enregistrer("axes", fnAxes, "graphique", aide("axes"));
     it.enregistrer("pause", fnPause, "temps", aide("pause"));
     it.enregistrer("close", fnClose, "graphique", aide("close"));
     it.enregistrer("matlibre_uicontrol", fnUicontrol, "interface",

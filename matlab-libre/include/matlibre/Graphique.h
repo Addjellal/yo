@@ -162,6 +162,10 @@ struct Axes {
     // ou « ax.Position = [...] », en fractions de la figure, l'origine en
     // bas à gauche. Sans elle, la case du découpage donne le rectangle.
     bool positionManuelle = false;
+    // L'axe que « figure » pose d'office, et que le programme n'a jamais
+    // demandé (gca, axes) : le premier uicontrol le retire tant qu'il est
+    // vide, puisqu'une figure de MATLAB n'a pas d'axe avant qu'on trace.
+    bool implicite = false;
     double posGauche = 0, posBas = 0, posLargeur = 1, posHauteur = 1;
     // Graduations imposées par l'utilisateur : « ax.XTick = [15 40 60] ».
     // Vides, les graduations sont choisies automatiquement.
