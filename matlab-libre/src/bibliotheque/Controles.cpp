@@ -798,10 +798,10 @@ void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::str
 // --- figure : ce que l'interface y ajoute ----------------------------------
 
 // Les propriétés de figure que l'interface tient elle-même : la figure du
-// graphique ne les connaît pas.
+// graphique ne les connaît pas. UserData, si : c'est elle qui le range.
 const char* proprieteFigureInterface(const std::string& nom) {
     static const char* noms[] = {
-        "UserData", "CloseRequestFcn", "SelectionType", "WindowStyle", "KeyPressFcn",
+        "CloseRequestFcn", "SelectionType", "WindowStyle", "KeyPressFcn",
         "KeyReleaseFcn", "WindowButtonDownFcn", "WindowButtonUpFcn",
         "WindowButtonMotionFcn", "WindowKeyPressFcn", "WindowKeyReleaseFcn",
         "WindowScrollWheelFcn", "DeleteFcn", "CreateFcn", "HandleVisibility",
@@ -832,10 +832,6 @@ bool lireFigureInterface(Figure& f, const std::string& nom, Valeur& sortie) {
     const char* propre = proprieteFigureInterface(nom);
     if (!propre) return false;
     const std::string n = propre;
-    if (n == "UserData") {
-        sortie = f.valeursInterface ? f.valeursInterface->donneesUtilisateur : Valeur::vide();
-        return true;
-    }
     if (n == "CloseRequestFcn") {
         sortie = f.valeursInterface ? f.valeursInterface->rappelFermeture
                                     : Valeur::texte("closereq");
@@ -858,7 +854,6 @@ bool ecrireFigureInterface(Figure& f, const std::string& nom, const Valeur& v) {
     if (!propre) return false;
     const std::string n = propre;
     ValeursInterface& vals = valeursDe(f);
-    if (n == "UserData") { vals.donneesUtilisateur = v; return true; }
     if (n == "SelectionType")
         erreur("MATLAB:hg:propswch:PropertyReadOnly",
                "Unable to set the 'SelectionType' property: it is read-only.");

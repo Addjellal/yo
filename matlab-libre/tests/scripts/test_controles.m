@@ -288,6 +288,22 @@ uicontrol(fc, 'DeleteFcn', 'fini = fini + 1;');
 delete(fc);
 assert(fini == 2);
 
+%% ------------------------------------- findobj, UserData et couleurs (PR 12)
+% Le UserData d'une figure est celui que range la figure (PR 12) ; celui
+% d'un contrôle, le sien. findobj les trouve l'un et l'autre, et une
+% couleur s'y cherche sous toutes ses formes.
+fu = figure('Visible', 'off');
+fu.UserData = 7;
+bu = uicontrol(fu, 'UserData', 'mot', 'BackgroundColor', 'r');
+assert(get(fu, 'UserData') == 7 && strcmp(bu.UserData, 'mot'));
+assert(isequal(findobj(fu, 'UserData', 7), fu));
+assert(isequal(findobj(fu, 'UserData', 'mot'), bu));
+assert(isequal(findobj(fu, 'BackgroundColor', 'red'), bu));
+assert(isequal(findobj(fu, 'BackgroundColor', [1 0 0]), bu));
+plot(axes('Parent', fu), 1:3, 'r');
+assert(numel(findobj(fu, 'Color', '#FF0000')) == 1);
+close(fu);
+
 %% ------------------------------------------------- attentes, sans bureau
 % Sans fenêtre où cliquer, uiwait sans délai avertit et rend la main ;
 % avec un délai, il attend ce délai. waitfor d'un objet absent, ou d'une

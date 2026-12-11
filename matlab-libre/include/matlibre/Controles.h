@@ -33,7 +33,6 @@ struct ValeursControle {
 
 struct ValeursInterface {
     std::map<int, ValeursControle> controles;
-    Valeur donneesUtilisateur;            // UserData de la figure
     Valeur donneesGui;                    // guidata
     Valeur rappelFermeture = Valeur::texte("closereq");   // CloseRequestFcn
     std::map<std::string, Valeur> autres; // WindowStyle, KeyPressFcn...

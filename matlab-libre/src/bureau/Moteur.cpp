@@ -926,9 +926,18 @@ void Moteur::publierFigures() {
             // Les valeurs MATLAB de l'interface (rappels, UserData) ne
             // quittent pas ce fil.
             f.figure.valeursInterface.reset();
+            f.figure.donneesUtilisateur = Valeur::vide();
             f.figure.axes.clear();
-            for (const auto& a : kv.second->axes)
-                f.figure.axes.push_back(a ? std::make_shared<Axes>(*a) : nullptr);
+            for (const auto& a : kv.second->axes) {
+                if (!a) {
+                    f.figure.axes.push_back(nullptr);
+                    continue;
+                }
+                auto copie = std::make_shared<Axes>(*a);
+                copie->donneesUtilisateur = Valeur::vide();
+                for (auto& s : copie->series) s.donneesUtilisateur = Valeur::vide();
+                f.figure.axes.push_back(copie);
+            }
         }
         figures.push_back(f);
     }
