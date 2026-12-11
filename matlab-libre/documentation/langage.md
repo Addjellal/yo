@@ -109,6 +109,33 @@ paquet ne répond pas à son nom court ; une classe de paquet se dérive
 (`classdef Point3 < geo.Point`, `p@geo.Point(x, y)`), et ses méthodes
 statiques et constantes s'atteignent par `geo.Point.origine()`.
 
+Les attributs de MATLAB s'appliquent : `Access`, `GetAccess`, `SetAccess`
+(`public`, `protected`, `private`, `immutable`, listes `{?A, ?B}`),
+`Constant`, `Hidden`, `Abstract` et `Sealed`, pour les propriétés, les
+méthodes et la classe. Le code de la classe — méthodes, accesseurs,
+fonctions locales du fichier, fonctions anonymes nées dans une méthode —
+a accès à ses membres restreints ; ailleurs, MATLAB et MatLibre
+refusent :
+
+```matlab
+classdef Compte < handle
+    properties (SetAccess = private)
+        solde = 0
+    end
+    methods
+        function deposer(obj, montant)
+            obj.solde = obj.solde + montant;
+        end
+    end
+end
+```
+
+`c.deposer(10)` passe ; `c.solde = 5` lève « Setting the 'solde'
+property of the 'Compte' class is not allowed. ». Une méthode abstraite
+s'écrit par sa seule signature, dans un bloc `methods (Abstract)`, et
+`obj@Parent(args)` exécute le constructeur du parent sur l'objet en
+construction.
+
 ## Indexation
 
 ```matlab
