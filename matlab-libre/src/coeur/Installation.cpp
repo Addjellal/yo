@@ -20,6 +20,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerTableaux(*this);
     enregistrerTexte(*this);
     enregistrerStructures(*this);
+    enregistrerEvenements(*this);
     enregistrerFonctionnel(*this);
     enregistrerEntreeSortie(*this);
     enregistrerMat(*this);

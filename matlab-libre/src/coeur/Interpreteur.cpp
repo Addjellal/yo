@@ -2675,6 +2675,22 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                         ++k;
                         continue;
                     }
+                    // Les méthodes que toute classe poignée tient de
+                    // handle : « obj.addlistener(...) », « obj.notify('Ev') ».
+                    if (base.poigneeObjet && !base.aChamp(nom) &&
+                        (nom == "addlistener" || nom == "listener" || nom == "notify")) {
+                        std::vector<Valeur> args = {base};
+                        const bool appel = !dernier && n->acces[k + 1].genre == '(';
+                        if (appel) {
+                            auto extra = evaluerListe(n->acces[k + 1].args);
+                            for (auto& x : extra) args.push_back(x);
+                        }
+                        const bool fin = appel ? k + 2 == n->acces.size() : dernier;
+                        auto r = appeler(nom, args, fin ? (nargout < 0 ? 1 : nargout) : 1);
+                        for (auto& x : r) suivant.push_back(x);
+                        if (appel) ++k;
+                        continue;
+                    }
                 }
                 if (base.classe == Classe::Objet) {
                     // Un tableau d'objets : « e.Name » est la liste des

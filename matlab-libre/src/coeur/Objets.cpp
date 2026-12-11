@@ -19,6 +19,9 @@
 
 namespace matlibre {
 
+static bool observee(const std::shared_ptr<DefinitionClasse>& def, const Valeur& objet,
+                     const std::string& nom, bool ecriture);
+
 std::shared_ptr<DefinitionClasse> Interpreteur::classeDe(const Valeur& v) {
     if (v.classe != Classe::Objet || v.nomObjet.empty()) return nullptr;
     return classeDefinie(v.nomObjet);
@@ -115,7 +118,9 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
         if (kv.second.abstraite && kv.second.definisseur != def.nom)
             def.aImplementer.push_back(kv.first);
     def.lecturesControlees = def.ecrituresControlees = def.membresMasques = false;
+    def.proprietesObservees = false;
     for (const auto& kv : def.attributsProprietes) {
+        if (kv.second.observable || kv.second.observableLecture) def.proprietesObservees = true;
         if (!def.proprieteVisible(kv.first)) def.membresMasques = true;
         if (!kv.second.lecture.publique()) def.lecturesControlees = true;
         if (!kv.second.ecriture.publique() || kv.second.constante) def.ecrituresControlees = true;
@@ -424,19 +429,29 @@ Valeur Interpreteur::lireProprieteObjet(const Valeur& objet, const std::string& 
                "Unrecognized property '" + nom + "' for class 'containers.Map'.");
     }
     auto def = classeDe(objet);
+    // GetObservable : PreGet avant l'accesseur, PostGet après.
+    const bool signaler = observee(def, objet, nom, false);
+    if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreGet");
+    Valeur valeur;
+    bool lue = false;
     if (def) {
         if (def->lecturesControlees) verifierLecture(*def, nom);
         // Une propriété dépendante passe par son accesseur get.
         std::string accesseur = "get." + nom;
         if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
             auto r = appelerMethode(objet, accesseur, {}, 1);
-            return r.empty() ? Valeur::vide() : r[0];
+            valeur = r.empty() ? Valeur::vide() : r[0];
+            lue = true;
         }
     }
-    if (!objet.aChamp(nom))
-        erreur("MATLAB:noSuchMethodOrField",
-               "Unrecognized property '" + nom + "' for class '" + objet.nomObjet + "'.");
-    return objet.champ(nom, 0);
+    if (!lue) {
+        if (!objet.aChamp(nom))
+            erreur("MATLAB:noSuchMethodOrField",
+                   "Unrecognized property '" + nom + "' for class '" + objet.nomObjet + "'.");
+        valeur = objet.champ(nom, 0);
+    }
+    if (signaler) crochetEvenementPropriete(*this, objet, nom, "PostGet");
+    return valeur;
 }
 
 // Poignées graphiques : « ax.XTick = [...] », « f.Name = '...' ». Elles ne
@@ -449,6 +464,18 @@ std::function<bool(Interpreteur&, const Valeur&, const std::string&, Valeur&)>
     crochetLirePropriete;
 std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
 std::function<bool(Interpreteur&, const Valeur&, Valeur&)> crochetVueGraphique;
+std::function<void(Interpreteur&, const Valeur&, const std::string&, const char*)>
+    crochetEvenementPropriete;
+
+// La propriété NOM d'un objet poignée de la classe DEF est-elle observée
+// pour l'écriture (SetObservable) ou la lecture (GetObservable) ?
+static bool observee(const std::shared_ptr<DefinitionClasse>& def, const Valeur& objet,
+                     const std::string& nom, bool ecriture) {
+    if (!def || !def->proprietesObservees || !objet.poigneeObjet || !crochetEvenementPropriete)
+        return false;
+    const AttributsPropriete* a = def->attributsDe(nom);
+    return a && (ecriture ? a->observable : a->observableLecture);
+}
 
 static bool contientNom(const std::vector<std::string>& liste, const std::string& nom) {
     for (const auto& n : liste)
@@ -481,6 +508,9 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
                    "Unrecognized property '" + nom + "' for class '" + objet.nomObjet +
                        "'. Declared properties: " + liste + ".");
         }
+        // SetObservable : PreSet avant l'accesseur set, PostSet après.
+        const bool signaler = observee(def, objet, nom, true);
+        if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreSet");
         std::string accesseur = "set." + nom;
         if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
             auto r = appelerMethode(objet, accesseur, {valeur}, 1);
@@ -489,10 +519,13 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
                 o.classe = Classe::Objet;
                 o.nomObjet = objet.nomObjet;
                 o.poigneeObjet = objet.poigneeObjet;
-                return o;
+                objet = o;
             }
-            return objet;
+        } else {
+            objet.poserChamp(nom, valeur, 0);
         }
+        if (signaler) crochetEvenementPropriete(*this, objet, nom, "PostSet");
+        return objet;
     }
     objet.poserChamp(nom, valeur, 0);
     return objet;

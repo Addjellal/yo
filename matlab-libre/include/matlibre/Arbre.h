@@ -105,10 +105,11 @@ struct AttributsPropriete {
     NiveauAcces lecture, ecriture;      // Access fixe les deux
     bool constante = false, cachee = false, abstraite = false;
     bool observable = false;            // SetObservable : PreSet et PostSet
+    bool observableLecture = false;     // GetObservable : PreGet et PostGet
     std::string definisseur;            // la classe qui la déclare
     bool parDefaut() const {
         return lecture.publique() && ecriture.publique() && !constante && !cachee &&
-               !abstraite && !observable;
+               !abstraite && !observable && !observableLecture;
     }
 };
 
@@ -201,6 +202,9 @@ struct DefinitionClasse {
     // Vrai si une propriété est cachée (Hidden) ou non publique en lecture :
     // properties, fieldnames et l'affichage ne la montrent pas.
     bool membresMasques = false;
+    // Vrai si une propriété est SetObservable ou GetObservable : seules ces
+    // classes signalent les événements de propriété (E4).
+    bool proprietesObservees = false;
     bool proprieteVisible(const std::string& nom) const {
         const AttributsPropriete* a = attributsDe(nom);
         return !a || (!a->cachee && a->lecture.publique());

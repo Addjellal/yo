@@ -902,6 +902,7 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 else if (a.nom == "Hidden") attributsBloc.cachee = a.vrai;
                 else if (a.nom == "Abstract") attributsBloc.abstraite = a.vrai;
                 else if (a.nom == "SetObservable") attributsBloc.observable = a.vrai;
+                else if (a.nom == "GetObservable") attributsBloc.observableLecture = a.vrai;
                 else if (a.nom == "Access" || a.nom == "GetAccess" || a.nom == "SetAccess") {
                     if (!a.aNiveau) erreurSyntaxe("Invalid value for attribute '" + a.nom + "'.");
                     if (a.niveau.genre == Visibilite::Immuable && a.nom != "SetAccess")

@@ -126,8 +126,7 @@ Et deux différences de fond :
 - **Les scripts vivants** (`.mlx`) et les figures `.fig`.
 - **Les interfaces externes** : MEX, Java (`usejava('jvm')` rend faux),
   Python, C++.
-- **Dans le langage** : il n'y a pas
-  d'écouteurs (`addlistener`, `notify`) ; le cadre de tests à classes
+- **Dans le langage** : le cadre de tests à classes
   `matlab.unittest` n'existe pas — `assert`, `runtests` et les scripts de
   test, oui.
 - **Dans Simulink** : les signaux de taille variable, les annotations,

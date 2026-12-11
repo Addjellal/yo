@@ -804,4 +804,77 @@ rmpath(dossierScelle);
 rmdir(dossierScelle, 's');
 disp('Abstract et Sealed : ok');
 
+%% ------------------- evenements et ecouteurs (E4)
+% notify appelle les ecouteurs d'addlistener et de listener ; les
+% donnees portent Source et EventName ; Enabled suspend, delete retire ;
+% l'ecouteur de listener ne vit que tant qu'on le garde ; PreSet,
+% PostSet, PreGet, PostGet sur les proprietes observables.
+global journalEvenements
+journalEvenements = {};
+noter = @(texte) evalin('base', sprintf('journalEvenements{end + 1} = ''%s'';', texte));
+b = BasculeEssai();
+el = addlistener(b, 'Change', @(src, ev) noter(sprintf('%s:%d:%d', ev.EventName, ...
+                                                       src.Etat, isequal(ev.Source, src))));
+b.basculer();
+assert(isequal(journalEvenements, {'Change:1:1'}), 'addlistener et notify');
+el.Enabled = false;
+b.basculer();
+assert(numel(journalEvenements) == 1, 'Enabled = false suspend l''ecouteur');
+el.Enabled = true;
+clear el
+b.basculer();
+assert(numel(journalEvenements) == 2, 'addlistener : l''ecouteur vit autant que la source');
+journalEvenements = {};
+el2 = listener(b, 'Change', @(src, ev) noter('listener'));
+notify(b, 'Change');
+assert(any(strcmp(journalEvenements, 'listener')), 'listener');
+clear el2
+journalEvenements = {};
+notify(b, 'Change');
+assert(~any(strcmp(journalEvenements, 'listener')), 'listener : efface avec sa variable');
+% des donnees propres, une sous-classe d'event.EventData
+journalEvenements = {};
+b2 = BasculeEssai();
+el3 = addlistener(b2, 'Change', @(src, ev) noter(sprintf('%s:%d', class(ev), ev.Valeur)));
+notify(b2, 'Change', BasculeDonneesEssai(7));
+assert(isequal(journalEvenements, {'BasculeDonneesEssai:7'}), 'donnees d''evenement propres');
+delete(el3);
+assert(~isvalid(el3), 'delete retire l''ecouteur');
+journalEvenements = {};
+notify(b2, 'Change', BasculeDonneesEssai(8));
+assert(isempty(journalEvenements), 'un ecouteur retire ne repond plus');
+% la syntaxe pointee, et un rappel qui redeclenche son evenement
+journalEvenements = {};
+b3 = BasculeEssai();
+el4 = b3.addlistener('Change', @(src, ev) noter('point'));
+el5 = addlistener(b3, 'Change', @(src, ev) notify(src, 'Change'));
+b3.notify('Change');
+assert(numel(journalEvenements) == 2, 'Recursive = false : pas de rappel en boucle');
+% les evenements de propriete
+journalEvenements = {};
+b4 = BasculeEssai();
+pl = addlistener(b4, 'Etat', 'PreSet', @(p, ev) noter(sprintf('%s:%s:%d', ev.EventName, ...
+                                                               p.Name, ev.AffectedObject.Etat)));
+pl2 = addlistener(b4, 'Etat', 'PostSet', @(p, ev) noter(sprintf('%s:%d', ev.EventName, ...
+                                                                 ev.AffectedObject.Etat)));
+pl3 = addlistener(b4, 'Lue', 'PostGet', @(p, ev) noter(ev.EventName));
+b4.Etat = true;
+v = b4.Lue; %#ok<NASGU>
+assert(isequal(journalEvenements, {'PreSet:Etat:0', 'PostSet:1', 'PostGet'}), ...
+       'PreSet, PostSet, PostGet');
+refus = {@() addlistener(b4, 'Inconnu', @(s, e) 1), ...
+         @() addlistener(b4, 'Libre', 'PostSet', @(s, e) 1), ...
+         @() notify(b4, 'Inconnu'), @() addlistener(struct('a', 1), 'Change', @(s, e) 1)};
+for k = 1:numel(refus)
+    leve = false;
+    try
+        refus{k}();
+    catch
+        leve = true;
+    end
+    assert(leve, sprintf('evenement refuse %d', k));
+end
+clear global journalEvenements
+disp('evenements et ecouteurs : ok');
+
 disp('classes : toutes les verifications passent');

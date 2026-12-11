@@ -20,6 +20,7 @@ void enregistrerMath(Interpreteur& it);
 void enregistrerTableaux(Interpreteur& it);
 void enregistrerTexte(Interpreteur& it);
 void enregistrerStructures(Interpreteur& it);
+void enregistrerEvenements(Interpreteur& it);
 void enregistrerFonctionnel(Interpreteur& it);
 void enregistrerEntreeSortie(Interpreteur& it);
 void enregistrerMat(Interpreteur& it);

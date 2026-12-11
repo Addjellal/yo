@@ -547,5 +547,10 @@ extern std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphiq
 // vrai et remplit VUE (un objet dont les champs sont les propriétés
 // montrées) quand la valeur est une poignée graphique.
 extern std::function<bool(Interpreteur&, const Valeur&, Valeur&)> crochetVueGraphique;
+// Les événements de propriété (E4) : PreSet, PostSet, PreGet, PostGet,
+// signalés sur un objet poignée dont la propriété est observable. Posé par
+// la bibliothèque des événements.
+extern std::function<void(Interpreteur&, const Valeur&, const std::string&, const char*)>
+    crochetEvenementPropriete;
 
 }  // namespace matlibre

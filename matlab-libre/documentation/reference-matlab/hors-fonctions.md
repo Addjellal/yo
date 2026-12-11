@@ -86,10 +86,24 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   Un tableau entier face à un tableau de doubles est admis (MathWorks ne
   permet qu'un double scalaire).
 
-- **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
-  `events` sont analysés, les écouteurs manquent. Les **classes poignées**
-  (`classdef X < handle`), elles, partagent bien leur état : une méthode
-  qui écrit dans l'objet se voit depuis toutes ses copies.
+- **Événements et écouteurs** : `events`, `addlistener`, `listener`,
+  `notify`, `event.EventData` (et ses sous-classes), `event.listener`
+  (`Enabled`, `Recursive`, `delete`), `event.proplistener` et
+  `event.PropertyEvent` pour `PreSet`, `PostSet`, `PreGet`, `PostGet` sur
+  les propriétés `SetObservable` et `GetObservable`. Les rappels
+  s'appellent dans l'ordre où les écouteurs ont été créés (MATLAB ne le
+  garantit pas) ; une erreur dans un rappel s'écrit en avertissement
+  (`MatLibre:notify:rappel`, texte propre à MatLibre) et n'empêche pas les
+  autres. Manquent : les sources qui sont des tableaux d'objets,
+  `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess`,
+  `isvalid` et `delete` sur un objet poignée quelconque (ils ne valent
+  que pour un écouteur), et la source d'un événement de propriété est une
+  structure (`Name`, `DefiningClass`) au lieu d'un
+  `matlab.metadata.Property`. Les refus (événement non déclaré, propriété
+  non observable) portent des identifiants `MatLibre:…`, leurs textes
+  n'étant pas publiés. Les **classes poignées** (`classdef X < handle`)
+  partagent bien leur état : une méthode qui écrit dans l'objet se voit
+  depuis toutes ses copies.
 - **`matlab.unittest`** : le cadre de tests à classes. Les tests de
   MatLibre sont des scripts à `assert`.
 - **Mots-clés de `classdef`** : `properties`, `methods`, `events` et

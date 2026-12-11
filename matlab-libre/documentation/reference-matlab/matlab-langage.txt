@@ -78,6 +78,8 @@ clearAllMemoizedCaches
 polyshape
 get_param find_system
 methods events enumeration metaclass wordcloud
+addlistener listener notify event.EventData event.listener event.proplistener
+event.PropertyEvent
 onCleanup
 datastore tabularTextDatastore imageDatastore arrayDatastore
 combine transform
