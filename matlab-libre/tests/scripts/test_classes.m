@@ -579,4 +579,18 @@ sousCasier = casier(1:2);
 assert(sousCasier{end}.v(end) == 7, 'end apres des parentheses lues par subsref');
 disp('end dans une chaine a subsref surcharge : ok');
 
+%% ------------------- attributs de classdef (E3)
+% Une classe abstraite se lit : ses methodes abstraites ne sont que des
+% signatures, sans corps ni « end ».
+mAbstraite = methods('FormeAbstraiteEssai');
+assert(any(strcmp(mAbstraite, 'decrire')), 'une classe abstraite se charge');
+carre = CarreConcretEssai(3);
+assert(aire(carre) == 9 && strcmp(carre.decrire(), 'carre de surface 9'), ...
+       'la sous-classe concrete implemente les methodes abstraites');
+[perimetre, cotes] = carre.mesures(2);
+assert(perimetre == 24 && cotes == 4, 'deux sorties d''une methode abstraite implementee');
+assert(isa(carre, 'FormeAbstraiteEssai') && strcmp(carre.Couleur, 'rouge'), ...
+       'heritage d''une classe abstraite');
+disp('attributs de classdef : ok');
+
 disp('classes : toutes les verifications passent');

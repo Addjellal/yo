@@ -97,6 +97,72 @@ void testAnalyseur() {
     verifier(u.fonctions[0]->nom == "f", "le nom de la fonction est lu");
     verifier(u.fonctions[0]->entrees.size() == 1, "un argument d'entree");
     verifier(u.fonctions[0]->sorties.size() == 1, "une sortie");
+
+    // Les attributs de classdef sont lus (E3) : toutes les formes d'écriture.
+    UniteCompilee c = compiler(
+        "classdef (Abstract, ~Sealed) A < handle\n"
+        "  properties (SetAccess = private) Lu\n end\n"
+        "  properties (Access = {?B, ?pkg.C}) Amis\n end\n"
+        "  properties (Hidden = true, GetAccess = protected) Cache\n end\n"
+        "  properties (~Hidden, SetAccess = immutable) Fixe\n end\n"
+        "  properties (Constant = true, Access = 'private') K = 3\n end\n"
+        "  properties Libre\n end\n"
+        "  methods (Access = protected, Sealed)\n"
+        "    function m(obj)\n    end\n  end\n"
+        "  methods (Abstract, Static)\n"
+        "    [a, b] = s1(x, y)\n    r = s2(obj)\n    s3\n  end\n"
+        "  methods (Test, TestTags = {'Unit'})\n"
+        "    function t(tc)\n    end\n  end\n"
+        "  events (ListenAccess = protected)\n    Change\n  end\n"
+        "end\n",
+        "<test>");
+    verifier(c.classes.size() == 1, "une classe a attributs se lit");
+    if (c.classes.size() == 1) {
+        const DefinitionClasse& d = *c.classes[0];
+        verifier(d.abstraite && !d.scellee, "attributs de classe (Abstract, ~Sealed)");
+        const AttributsPropriete* lu = d.attributsDe("Lu");
+        verifier(lu && lu->lecture.publique() && lu->ecriture.genre == Visibilite::Privee,
+                 "SetAccess = private");
+        const AttributsPropriete* amis = d.attributsDe("Amis");
+        verifier(amis && amis->lecture.genre == Visibilite::Liste &&
+                     amis->lecture.classes.size() == 2 && amis->lecture.classes[1] == "pkg.C",
+                 "Access = {?B, ?pkg.C}");
+        const AttributsPropriete* cache = d.attributsDe("Cache");
+        verifier(cache && cache->cachee && cache->lecture.genre == Visibilite::Protegee &&
+                     cache->ecriture.publique(),
+                 "Hidden = true, GetAccess = protected");
+        const AttributsPropriete* fixe = d.attributsDe("Fixe");
+        verifier(fixe && !fixe->cachee && fixe->ecriture.genre == Visibilite::Immuable,
+                 "~Hidden, SetAccess = immutable");
+        const AttributsPropriete* k = d.attributsDe("K");
+        verifier(k && k->constante && k->lecture.genre == Visibilite::Privee,
+                 "Constant = true, Access = 'private'");
+        verifier(d.attributsDe("Libre") == nullptr, "sans attribut, pas d'enregistrement");
+        auto m = d.methodes.find("m");
+        verifier(m != d.methodes.end() && m->second->acces.genre == Visibilite::Protegee &&
+                     m->second->scellee,
+                 "methods (Access = protected, Sealed)");
+        verifier(d.methodesAbstraites.size() == 3 && !d.methodes.count("s1"),
+                 "trois signatures abstraites, hors des methodes");
+        auto s1 = d.methodesAbstraites.find("s1");
+        verifier(s1 != d.methodesAbstraites.end() && s1->second->sorties.size() == 2 &&
+                     s1->second->entrees.size() == 2 && !s1->second->corps,
+                 "[a, b] = s1(x, y) : sorties et entrees lues, sans corps");
+        verifier(d.estStatique("s3"), "methods (Abstract, Static)");
+        auto t = d.methodes.find("t");
+        verifier(t != d.methodes.end() && t->second->etiquettes.size() == 1 &&
+                     t->second->etiquettes[0] == "Test",
+                 "methods (Test, TestTags = {...}) : l'etiquette Test");
+        verifier(d.evenements.size() == 1 && d.evenements[0] == "Change",
+                 "events (ListenAccess = ...) : le seul evenement declare");
+    }
+    bool refuse = false;
+    try {
+        compiler("classdef A\n properties (Access = foo) x\n end\nend\n", "<test>");
+    } catch (const ErreurMatlab&) {
+        refuse = true;
+    }
+    verifier(refuse, "Access = foo est refuse");
 }
 
 void testArithmetique() {

@@ -84,7 +84,21 @@ private:
     void noterVariable(const NoeudPtr& cible);
 
     std::shared_ptr<FonctionUtilisateur> definitionFonction();
+    // L'en-tête d'une fonction : sorties, nom (get.X, set.X), entrées.
+    void enteteFonction(FonctionUtilisateur& f);
+    // Une méthode abstraite : sa signature seule, sans corps ni « end ».
+    std::shared_ptr<FonctionUtilisateur> signatureMethode();
     std::shared_ptr<DefinitionClasse> definitionClasse();
+    // Les attributs entre parenthèses d'un « classdef », « properties »,
+    // « methods » ou « events » : « (Nom) », « (~Nom) », « (Nom = valeur) ».
+    struct AttributLu {
+        std::string nom;
+        bool vrai = true;            // valeur logique
+        bool aNiveau = false;        // valeur d'accès : public, ?A, {?A,?B}...
+        bool autreValeur = false;    // une autre valeur, sautée (TestTags = {...})
+        NiveauAcces niveau;
+    };
+    std::vector<AttributLu> attributs();
     void sauterBlocArguments();
 
     NoeudPtr expression();

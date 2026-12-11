@@ -86,6 +86,32 @@ struct Noeud {
     }
 };
 
+// Le niveau d'accès d'un membre de classe, tel que le fixent les attributs
+// Access, GetAccess et SetAccess : public ; protected (la classe et ses
+// sous-classes) ; private (la classe seule) ; immutable (SetAccess : le seul
+// constructeur écrit) ; ou une liste de classes, « ?A » ou « {?A, ?B } »,
+// qui ont accès avec la classe elle-même — vide, elle vaut private.
+enum class Visibilite : unsigned char { Publique, Protegee, Privee, Immuable, Liste };
+struct NiveauAcces {
+    Visibilite genre = Visibilite::Publique;
+    std::vector<std::string> classes;   // Liste : les classes nommées
+    bool publique() const { return genre == Visibilite::Publique; }
+};
+
+// Les attributs d'une propriété. Une classe n'en garde que pour les
+// propriétés qui en ont d'autres que ceux par défaut : une classe sans
+// attribut n'en porte aucun, et ses accès ne coûtent rien de plus.
+struct AttributsPropriete {
+    NiveauAcces lecture, ecriture;      // Access fixe les deux
+    bool constante = false, cachee = false, abstraite = false;
+    bool observable = false;            // SetObservable : PreSet et PostSet
+    std::string definisseur;            // la classe qui la déclare
+    bool parDefaut() const {
+        return lecture.publique() && ecriture.publique() && !constante && !cachee &&
+               !abstraite && !observable;
+    }
+};
+
 struct FonctionUtilisateur {
     std::string nom;
     std::vector<std::string> entrees;
@@ -119,6 +145,12 @@ struct FonctionUtilisateur {
     // l'exécute dans l'espace de travail de l'appelant, pas dans le sien —
     // c'est toute la différence entre un script et une fonction.
     bool script = false;
+    // Les attributs d'une méthode : son accès, Hidden, Sealed, et les noms
+    // des autres attributs posés à vrai (Test, TestMethodSetup... que lit
+    // matlab.unittest).
+    NiveauAcces acces;
+    bool cachee = false, scellee = false;
+    std::vector<std::string> etiquettes;
     bool variadiqueEntree() const {
         return !entrees.empty() && entrees.back() == "varargin";
     }
@@ -144,6 +176,21 @@ struct DefinitionClasse {
     // ce que reçoit le constructeur.
     std::vector<std::string> enumerations;
     std::vector<std::vector<NoeudPtr>> argumentsEnumeration;
+    // Les attributs de la classe (« classdef (Abstract, Sealed) C »), ceux
+    // de ses propriétés qui en ont, et ses méthodes abstraites : des
+    // signatures sans corps, hors de « methodes » — on ne les appelle pas.
+    bool abstraite = false, scellee = false;
+    std::map<std::string, AttributsPropriete> attributsProprietes;
+    std::map<std::string, std::shared_ptr<FonctionUtilisateur>> methodesAbstraites;
+    // Les méthodes, dans l'ordre où le fichier les déclare.
+    std::vector<std::string> ordreMethodes;
+    // Ce qu'une classe concrète doit encore définir : les membres abstraits
+    // hérités qu'elle n'implémente pas (rempli avec l'héritage).
+    std::vector<std::string> aImplementer;
+    const AttributsPropriete* attributsDe(const std::string& nom) const {
+        auto it = attributsProprietes.find(nom);
+        return it == attributsProprietes.end() ? nullptr : &it->second;
+    }
     bool estEnumeration() const { return !enumerations.empty(); }
     // Les ancetres transitifs, parents des parents compris. « isa » les
     // consulte : un objet est de la classe de chacun d'eux.

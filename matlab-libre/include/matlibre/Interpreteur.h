@@ -212,6 +212,10 @@ public:
     // Verse dans une classe ce qu'elle tient de ses parents : proprietes,
     // methodes, constantes. Ce qu'elle definit elle-meme l'emporte.
     void heriterParents(const std::shared_ptr<DefinitionClasse>& def);
+    // Après l'héritage : les attributs des propriétés héritées, et les
+    // membres abstraits hérités que la classe doit encore définir.
+    void conclureHeritage(DefinitionClasse& def, const std::vector<std::string>& propresProprietes,
+                          const std::vector<std::string>& propresMethodes);
     // La classe qui declare la methode nommee, s'il y en a une. « head »
     // et « height » ne sont des fonctions que par cette voie : sans elle,
     // « exist » et « help » ne les trouvaient pas, alors que « head(t) »

@@ -818,6 +818,12 @@ Valeur Interpreteur::valeurVideDeClasse(const std::string& nom, const Dims& d) {
 void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) {
     if (!def || def->heritageFait) return;
     def->heritageFait = true;   // pose avant la descente : coupe les cycles
+    // Ce que la classe déclare elle-même, avant d'y verser ses parents.
+    std::vector<std::string> propresProprietes = def->ordreProprietes;
+    for (const auto& n : def->dependantes) propresProprietes.push_back(n);
+    std::vector<std::string> propresMethodes;
+    for (const auto& kv : def->methodes) propresMethodes.push_back(kv.first);
+    for (const auto& kv : def->methodesAbstraites) propresMethodes.push_back(kv.first);
     for (const auto& nomParent : def->parents) {
         // « handle » n'a pas de fichier : c'est le marqueur qui dit que la
         // classe se copie par reference. Il compte quand meme comme
@@ -871,6 +877,7 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
         reunir(def->statiques, parent->statiques);
         reunir(def->evenements, parent->evenements);
     }
+    conclureHeritage(*def, propresProprietes, propresMethodes);
 }
 
 std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string& nom) {

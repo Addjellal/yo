@@ -51,6 +51,40 @@ bool Interpreteur::dansAccesseur(const std::string& accesseur) const {
     return false;
 }
 
+static bool contient(const std::vector<std::string>& liste, const std::string& nom) {
+    return std::find(liste.begin(), liste.end(), nom) != liste.end();
+}
+
+void Interpreteur::conclureHeritage(DefinitionClasse& def,
+                                    const std::vector<std::string>& propresProprietes,
+                                    const std::vector<std::string>& propresMethodes) {
+    for (auto& kv : def.attributsProprietes) kv.second.definisseur = def.nom;
+    for (const auto& nomParent : def.parents) {
+        auto parent = classeDefinie(nomParent);
+        if (!parent || parent.get() == &def) continue;
+        // Une propriété héritée garde les attributs de la classe qui la
+        // déclare ; redéclarée, elle prend ceux de la sous-classe.
+        for (const auto& kv : parent->attributsProprietes)
+            if (!contient(propresProprietes, kv.first) && !def.attributsProprietes.count(kv.first))
+                def.attributsProprietes[kv.first] = kv.second;
+        for (const auto& kv : parent->methodesAbstraites)
+            if (!def.methodesAbstraites.count(kv.first))
+                def.methodesAbstraites[kv.first] = kv.second;
+    }
+    // Une méthode abstraite qu'un parent ou la classe implémente ne l'est
+    // plus.
+    for (auto it = def.methodesAbstraites.begin(); it != def.methodesAbstraites.end();)
+        it = def.methodes.count(it->first) ? def.methodesAbstraites.erase(it) : std::next(it);
+    // Ce qui reste d'abstrait et que la classe n'a pas déclaré elle-même :
+    // hérité, non implémenté.
+    def.aImplementer.clear();
+    for (const auto& kv : def.methodesAbstraites)
+        if (!contient(propresMethodes, kv.first)) def.aImplementer.push_back(kv.first);
+    for (const auto& kv : def.attributsProprietes)
+        if (kv.second.abstraite && kv.second.definisseur != def.nom)
+            def.aImplementer.push_back(kv.first);
+}
+
 std::vector<Valeur> Interpreteur::appelerMethode(const Valeur& objet,
                                                  const std::string& methode,
                                                  std::vector<Valeur> args, int nargout) {
