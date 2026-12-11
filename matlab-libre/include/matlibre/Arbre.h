@@ -197,6 +197,13 @@ struct DefinitionClasse {
     // Vrais si l'une des propriétés restreint sa lecture (GetAccess) ou son
     // écriture (SetAccess, Constant) : seules ces classes paient un contrôle.
     bool lecturesControlees = false, ecrituresControlees = false;
+    // Vrai si une propriété est cachée (Hidden) ou non publique en lecture :
+    // properties, fieldnames et l'affichage ne la montrent pas.
+    bool membresMasques = false;
+    bool proprieteVisible(const std::string& nom) const {
+        const AttributsPropriete* a = attributsDe(nom);
+        return !a || (!a->cachee && a->lecture.publique());
+    }
     // Le contexte où s'évaluent les valeurs par défaut de la classe : elles
     // y lisent ses membres privés (« Defaut = C.CLE_PRIVEE »).
     std::shared_ptr<FonctionUtilisateur> contexteDefauts;

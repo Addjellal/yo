@@ -111,7 +111,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   property of class 'C' because it is read-only. » (MATLAB R2021a), sous
   l'identifiant `MatLibre:classe:constante`, celui de MATLAB n'étant pas
   publié. Une écriture `obj.P(k) = v` demande aussi le droit de lecture.
-  `struct(obj)` rend tout, sans l'avertissement de MATLAB.
+  `struct(obj)` rend tout, sans l'avertissement de MATLAB. `Hidden` et
+  l'accès réglent ce que montrent `properties`, `fieldnames`, `methods`
+  (ni méthode cachée ou restreinte, ni accesseur `get.X`) et l'affichage
+  d'un objet ; `isprop` dit si la propriété existe, `ismethod` ne voit pas
+  une méthode cachée. `methods` liste aussi les méthodes abstraites, et
+  `fieldnames` d'un objet n'en montre que les propriétés publiques non
+  cachées, propriétés dépendantes exclues : deux points à confronter à
+  MATLAB.
 - **Constructeurs de sous-classes** : `obj@Parent(args)` exécute le
   constructeur du parent sur l'objet en cours de construction (« MATLAB
   calls the constructor of each superclass class to initialize the

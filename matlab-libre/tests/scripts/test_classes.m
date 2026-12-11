@@ -707,4 +707,36 @@ for k = 1:size(refus, 1)
 end
 disp('acces aux methodes : ok');
 
+%% ------------------- Hidden, et ce que listent properties, methods (E3)
+% « properties returns non-hidden properties with public GetAccess »,
+% « methods returns non-hidden, public methods », et une methode cachee
+% n'est pas une methode pour ismethod ; l'affichage tait aussi les
+% proprietes cachees et privees. isprop dit si la propriete existe.
+acc = AccesEssai();
+visibles = properties(acc);
+assert(isequal(visibles, properties('AccesEssai')), 'properties : objet et classe');
+assert(~any(ismember({'Secret', 'Protegee', 'Cachee', 'PourAmi'}, visibles)) && ...
+       all(ismember({'Publique', 'Lecture', 'Fixe', 'LIMITE', 'Defaut'}, visibles)), ...
+       'properties ne montre que le public non cache');
+assert(isprop(acc, 'Secret') && isprop(acc, 'Cachee'), 'isprop : la propriete existe');
+assert(~any(ismember({'Secret', 'Cachee'}, fieldnames(acc))), 'fieldnames');
+liste = methods(acc);
+assert(any(strcmp(liste, 'lireSecret')) && ...
+       ~any(ismember({'prive', 'protegee', 'pourAmi', 'statiquePrivee', 'cachee'}, liste)), ...
+       'methods ne montre que le public non cache');
+assert(~ismethod(acc, 'cachee') && ismethod(acc, 'lireSecret'), 'ismethod : la cachee non');
+assert(acc.Cachee == 11 && strcmp(acc.cachee(), 'cachee'), 'cache n''est pas prive');
+texte = evalc('acc');
+assert(contains(texte, 'Publique') && ~contains(texte, 'Secret') && ...
+       ~contains(texte, 'Cachee') && ~contains(texte, 'Protegee'), 'l''affichage');
+texte = evalc('disp(acc)');
+assert(~contains(texte, 'Secret') && ~contains(texte, 'Cachee'), 'disp');
+try
+    acc.Inconnue = 1;
+catch err
+    assert(~contains(err.message, 'Secret') && contains(err.message, 'Publique'), ...
+           'le message ne nomme rien de cache');
+end
+disp('Hidden : ok');
+
 disp('classes : toutes les verifications passent');

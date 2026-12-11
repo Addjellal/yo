@@ -236,6 +236,9 @@ public:
     // Vrai le temps d'un appel que l'interpréteur fait de lui-même :
     // l'accès de la méthode n'y est pas contrôlé.
     bool appelImplicite_ = false;
+    // L'objet tel qu'il s'affiche : sans ses propriétés cachées (Hidden) ni
+    // celles qu'on ne peut lire du dehors.
+    Valeur vueVisible(const Valeur& v);
     // Une valeur par défaut, ou une constante, s'évalue dans le contexte de
     // sa classe : elle y lit les membres privés.
     Valeur evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression);

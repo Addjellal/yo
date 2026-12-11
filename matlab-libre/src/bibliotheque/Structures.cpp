@@ -90,16 +90,19 @@ FONCTION(fnStruct) {
 // « properties », « isprop » et « ismethod » : ce qu'un objet expose.
 // Sans elles, on ne pouvait pas demander a une classe ce qu'elle porte,
 // et le code qui s'adapte a l'objet qu'on lui donne devait deviner.
-std::vector<std::string> proprietesDe(Interpreteur& it, const Valeur& v) {
+// VISIBLES : les seules propriétés publiques en lecture et non cachées —
+// « properties returns non-hidden properties with public GetAccess ».
+std::vector<std::string> proprietesDe(Interpreteur& it, const Valeur& v, bool visibles = true) {
     std::vector<std::string> noms;
     if (v.classe == Classe::Objet) {
         auto def = it.classeDefinie(v.nomObjet);
         if (def) {
-            for (const auto& nom : def->ordreProprietes) noms.push_back(nom);
+            for (const auto& nom : def->ordreProprietes)
+                if (!visibles || def->proprieteVisible(nom)) noms.push_back(nom);
             for (const auto& nom : def->dependantes) {
                 bool deja = false;
                 for (const auto& autre : noms) deja = deja || autre == nom;
-                if (!deja) noms.push_back(nom);
+                if (!deja && (!visibles || def->proprieteVisible(nom))) noms.push_back(nom);
             }
             return noms;
         }
@@ -130,7 +133,15 @@ static std::vector<Valeur> membresDeClasse(Interpreteur& it, Arguments& args,
     }
     std::vector<std::string> noms;
     if (famille == 'm') {
-        for (const auto& kv : def->methodes) noms.push_back(kv.first);
+        // « methods returns non-hidden, public methods » : ni les cachées,
+        // ni les restreintes, ni les accesseurs get.X et set.X.
+        auto montree = [](const std::string& nom, const FonctionUtilisateur& f) {
+            return !f.cachee && f.acces.publique() && nom.find('.') == std::string::npos;
+        };
+        for (const auto& kv : def->methodes)
+            if (montree(kv.first, *kv.second)) noms.push_back(kv.first);
+        for (const auto& kv : def->methodesAbstraites)
+            if (montree(kv.first, *kv.second)) noms.push_back(kv.first);
         std::sort(noms.begin(), noms.end());
     } else if (famille == 'e') {
         noms = def->evenements;
@@ -250,11 +261,13 @@ FONCTION(fnProperties) {
         if (!def)
             erreur("MATLAB:class:InvalidArgument",
                    "'" + cible.versTexte() + "' is not a known class.");
-        std::vector<std::string> noms = def->ordreProprietes;
+        std::vector<std::string> noms;
+        for (const auto& nom : def->ordreProprietes)
+            if (def->proprieteVisible(nom)) noms.push_back(nom);
         for (const auto& nom : def->dependantes) {
             bool deja = false;
             for (const auto& autre : noms) deja = deja || autre == nom;
-            if (!deja) noms.push_back(nom);
+            if (!deja && def->proprieteVisible(nom)) noms.push_back(nom);
         }
         Valeur r = Valeur::celluleDims({(int)noms.size(), 1});
         for (std::size_t k = 0; k < noms.size(); ++k) r.cellules[k] = Valeur::texte(noms[k]);
@@ -270,7 +283,8 @@ FONCTION(fnIsprop) {
     INUTILISE
     exigerArguments(args, 2, 2, "isprop");
     std::string cherche = args[1].versTexte();
-    for (const auto& nom : proprietesDe(it, args[0]))
+    // isprop dit si la propriété existe, qu'on puisse la lire ou non.
+    for (const auto& nom : proprietesDe(it, args[0], false))
         if (nom == cherche) return {Valeur::booleen(true)};
     return {Valeur::booleen(false)};
 }
@@ -285,7 +299,10 @@ FONCTION(fnIsmethod) {
     if (nomClasse.empty()) return {Valeur::booleen(false)};
     auto def = it.classeDefinie(nomClasse);
     if (!def) return {Valeur::booleen(false)};
-    return {Valeur::booleen(def->aMethode(cherche))};
+    // « ismethod does not return true for this method name » : une
+    // méthode cachée (Hidden).
+    auto m = def->methodes.find(cherche);
+    return {Valeur::booleen(m != def->methodes.end() && !m->second->cachee)};
 }
 
 FONCTION(fnFieldnames) {
@@ -294,10 +311,13 @@ FONCTION(fnFieldnames) {
     if (!args[0].estStructure())
         erreur("MATLAB:fieldnames:InvalidInputType",
                "Invalid input argument of type '" + args[0].classeNom() + "'.");
-    // les champs cachés d'un membre d'énumération n'en sont pas
+    // les champs cachés d'un membre d'énumération n'en sont pas, ni les
+    // propriétés cachées ou non publiques d'un objet
+    auto def = args[0].classe == Classe::Objet ? it.classeDe(args[0]) : nullptr;
     std::vector<std::string> noms;
     for (const auto& nom : args[0].champs())
-        if (nom.empty() || nom[0] != '\x01') noms.push_back(nom);
+        if ((nom.empty() || nom[0] != '\x01') && (!def || def->proprieteVisible(nom)))
+            noms.push_back(nom);
     Valeur r = Valeur::celluleDims({(int)noms.size(), 1});
     for (std::size_t k = 0; k < noms.size(); ++k) r.cellules[k] = Valeur::texte(noms[k]);
     return {r};

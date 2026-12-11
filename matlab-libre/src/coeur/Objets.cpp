@@ -83,8 +83,9 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
     for (const auto& kv : def.attributsProprietes)
         if (kv.second.abstraite && kv.second.definisseur != def.nom)
             def.aImplementer.push_back(kv.first);
-    def.lecturesControlees = def.ecrituresControlees = false;
+    def.lecturesControlees = def.ecrituresControlees = def.membresMasques = false;
     for (const auto& kv : def.attributsProprietes) {
+        if (!def.proprieteVisible(kv.first)) def.membresMasques = true;
         if (!kv.second.lecture.publique()) def.lecturesControlees = true;
         if (!kv.second.ecriture.publique() || kv.second.constante) def.ecrituresControlees = true;
     }
@@ -165,6 +166,20 @@ void Interpreteur::verifierAppel(const FonctionUtilisateur& f,
     std::string methode = f.nom;
     erreur("MATLAB:class:MethodRestricted",
            "Cannot access method '" + methode + "' in class '" + f.classeProprietaire + "'.");
+}
+
+Valeur Interpreteur::vueVisible(const Valeur& v) {
+    if (v.classe != Classe::Objet || !v.st) return v;
+    auto def = classeDe(v);
+    if (!def || !def->membresMasques) return v;
+    // Une copie, qui ne partage rien avec l'objet : un objet poignée garde
+    // ses champs.
+    Valeur vue = v;
+    vue.st = std::make_shared<ChampsStructure>(*v.st);
+    vue.poigneeObjet = false;
+    for (const auto& kv : def->attributsProprietes)
+        if (!def->proprieteVisible(kv.first)) vue.retirerChamp(kv.first);
+    return vue;
 }
 
 Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression) {
@@ -412,6 +427,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
             !contientNom(def->dependantes, nom) && !def->aMethode("set." + nom)) {
             std::string liste;
             for (const auto& p : def->ordreProprietes) {
+                if (!def->proprieteVisible(p)) continue;   // rien de caché ne fuit
                 if (!liste.empty()) liste += ", ";
                 liste += p;
             }

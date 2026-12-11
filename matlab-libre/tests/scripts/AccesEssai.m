@@ -28,6 +28,9 @@ classdef AccesEssai < handle
     properties (GetAccess = {?AccesAmiEssai})
         PourAmi = 6
     end
+    properties (Hidden)
+        Cachee = 11
+    end
     methods
         function obj = AccesEssai(fixe)
             if nargin > 0
@@ -63,6 +66,11 @@ classdef AccesEssai < handle
         end
         function v = appelerStatique(~)
             v = AccesEssai.statiquePrivee();
+        end
+    end
+    methods (Hidden)
+        function v = cachee(~)
+            v = 'cachee';
         end
     end
     methods (Access = private)

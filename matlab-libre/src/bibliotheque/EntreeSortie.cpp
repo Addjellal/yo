@@ -372,7 +372,7 @@ FONCTION(fnDisp) {
         return {};
     }
     if (v.estVide()) return {};
-    ecrireValeur(os, v, (int)it.format, it.formatCompact, 80);
+    ecrireValeur(os, it.vueVisible(v), (int)it.format, it.formatCompact, 80);
     return {};
 }
 
