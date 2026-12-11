@@ -95,9 +95,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 - **Mots-clés de `classdef`** : `properties`, `methods`, `events` et
   `enumeration` sont sensibles au contexte, comme dans MATLAB — ce sont
   des mots-clés dans un `classdef`, des identificateurs partout ailleurs,
-  si bien que `properties(sys)` appelle bien la fonction. En revanche les
-  attributs entre parenthèses (`properties (Access = private)`) sont
-  analysés et ignorés : rien n'est privé.
+  si bien que `properties(sys)` appelle bien la fonction.
+- **Attributs d'accès des propriétés** : `Access`, `GetAccess`,
+  `SetAccess` (public, protected, private, immutable, listes `{?A, ?B}`)
+  et `Constant` sont appliqués ; le code de la classe (méthodes,
+  accesseurs, fonctions locales du fichier, fonctions anonymes nées dans
+  une méthode) a accès à ses membres restreints, et une valeur par défaut
+  s'évalue dans la classe qui la déclare. Les messages sont ceux de MATLAB
+  pour la lecture (« Getting the 'X' property of the 'C' class is not
+  allowed. », `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte
+  « Setting the 'X' property of the 'C' class is not allowed. »
+  (`MATLAB:class:SetProhibited`) est celui d'une version ancienne de
+  MATLAB, citée sur MATLAB Answers, et une version récente peut l'écrire
+  autrement ; l'écriture d'une `Constant` dit « Unable to set the 'X'
+  property of class 'C' because it is read-only. » (MATLAB R2021a), sous
+  l'identifiant `MatLibre:classe:constante`, celui de MATLAB n'étant pas
+  publié. Une écriture `obj.P(k) = v` demande aussi le droit de lecture.
+  `struct(obj)` rend tout, sans l'avertissement de MATLAB.
 - **Constructeurs de sous-classes** : `obj@Parent(args)` exécute le
   constructeur du parent sur l'objet en cours de construction (« MATLAB
   calls the constructor of each superclass class to initialize the

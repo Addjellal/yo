@@ -112,6 +112,8 @@ struct AttributsPropriete {
     }
 };
 
+struct DefinitionClasse;
+
 struct FonctionUtilisateur {
     std::string nom;
     std::vector<std::string> entrees;
@@ -151,6 +153,11 @@ struct FonctionUtilisateur {
     NiveauAcces acces;
     bool cachee = false, scellee = false;
     std::vector<std::string> etiquettes;
+    // La classe dont le code a accès aux membres restreints : celle d'une
+    // méthode, d'un accesseur, d'une fonction locale du fichier classdef,
+    // et de leurs fonctions imbriquées. Vide hors d'une classe.
+    std::weak_ptr<DefinitionClasse> classeAcces;
+    bool constructeur = false;
     bool variadiqueEntree() const {
         return !entrees.empty() && entrees.back() == "varargin";
     }
@@ -187,6 +194,15 @@ struct DefinitionClasse {
     // Ce qu'une classe concrète doit encore définir : les membres abstraits
     // hérités qu'elle n'implémente pas (rempli avec l'héritage).
     std::vector<std::string> aImplementer;
+    // Vrais si l'une des propriétés restreint sa lecture (GetAccess) ou son
+    // écriture (SetAccess, Constant) : seules ces classes paient un contrôle.
+    bool lecturesControlees = false, ecrituresControlees = false;
+    // Le contexte où s'évaluent les valeurs par défaut de la classe : elles
+    // y lisent ses membres privés (« Defaut = C.CLE_PRIVEE »).
+    std::shared_ptr<FonctionUtilisateur> contexteDefauts;
+    // La classe qui déclare chaque valeur par défaut héritée : elle s'évalue
+    // dans son contexte, non dans celui de la sous-classe.
+    std::map<std::string, std::string> origineDefauts;
     const AttributsPropriete* attributsDe(const std::string& nom) const {
         auto it = attributsProprietes.find(nom);
         return it == attributsProprietes.end() ? nullptr : &it->second;

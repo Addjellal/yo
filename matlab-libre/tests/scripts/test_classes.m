@@ -600,4 +600,111 @@ assert(strcmp(enfantVu.VuClasse, 'EnfantVuEssai') && strcmp(enfantVu.VuDecrit, '
 assert(isequal(enfantVu.Trace, {'construit'}), 'un seul objet construit');
 disp('attributs de classdef : ok');
 
+%% ------------------- acces aux proprietes (E3)
+% GetAccess, SetAccess, immutable et Constant appliques : le code de la
+% classe lit et ecrit ses membres restreints, le reste non. Les messages
+% sont ceux de MATLAB (« Getting the 'X' property of the 'C' class is not
+% allowed. »), et nomment la classe qui declare la propriete.
+acc = AccesEssai();
+assert(acc.lireSecret() == 3 && acc.parLocale() == 3, 'une methode, une fonction locale');
+lireParPoignee = acc.poigneeSecret();
+assert(lireParPoignee() == 3, 'une fonction anonyme nee dans une methode');
+assert(acc.Defaut == 42 && acc.cleConstante() == 42, 'constante privee lue par la classe');
+assert(acc.LIMITE == 10 && AccesEssai.LIMITE == 10, 'constante publique');
+acc.ecrireLecture(5);
+assert(acc.Lecture == 5, 'SetAccess = private : ecrit par la classe, lu par tous');
+assert(AccesEssai(12).Fixe == 12, 'immutable pose par le constructeur');
+derive = AccesDeriveEssai();
+assert(derive.lireProtegee() == 4 && derive.Fixe == 8, ...
+       'la sous-classe lit le protege ; obj@ pose l''immutable du parent');
+assert(AccesAmiEssai.lire(acc) == 6, 'une classe de la liste d''acces');
+refus = {
+    @() acc.Secret, 'MATLAB:class:GetProhibited', ...
+        'Getting the ''Secret'' property of the ''AccesEssai'' class is not allowed.'
+    @() acc.('Secret'), 'MATLAB:class:GetProhibited', 'Secret'
+    @() getfield(acc, 'Secret'), 'MATLAB:class:GetProhibited', 'Secret'
+    @() acc.Protegee, 'MATLAB:class:GetProhibited', 'Protegee'
+    @() AccesEssai.CLE, 'MATLAB:class:GetProhibited', 'CLE'
+    @() acc.appliquer(@(o) o.Secret), 'MATLAB:class:GetProhibited', 'Secret'
+    @() derive.lireSecretParent(), 'MATLAB:class:GetProhibited', '''AccesEssai'' class'
+    @() derive.lireNomme('PropreDerivee'), 'MATLAB:class:GetProhibited', ...
+        '''AccesDeriveEssai'' class'
+    @() AccesAmiEssai.lireSecret(acc), 'MATLAB:class:GetProhibited', 'Secret'
+    @() setfield(acc, 'Lecture', 1), 'MATLAB:class:SetProhibited', ...
+        'Setting the ''Lecture'' property of the ''AccesEssai'' class is not allowed.'
+    @() acc.changerFixe(), 'MATLAB:class:SetProhibited', 'Fixe'
+    @() AccesDeriveEssai(true), 'MATLAB:class:SetProhibited', 'Fixe'
+};
+for k = 1:size(refus, 1)
+    leve = false;
+    try
+        refus{k, 1}();
+    catch err
+        leve = strcmp(err.identifier, refus{k, 2}) && contains(err.message, refus{k, 3});
+        assert(leve, sprintf('refus %d : %s / %s', k, err.identifier, err.message));
+    end
+    assert(leve, sprintf('refus %d : aucune erreur', k));
+end
+% Les ecritures, refusees depuis le script.
+ecritures = {'acc.Lecture = 1;', 'acc.Lecture(2) = 1;', 'acc.(''Lecture'') = 1;', ...
+             'acc.Fixe = 2;', 'acc.Secret = 0;', 'acc.LIMITE = 3;'};
+for k = 1:numel(ecritures)
+    leve = false;
+    try
+        eval(ecritures{k});
+    catch err
+        leve = any(strcmp(err.identifier, {'MATLAB:class:SetProhibited', ...
+                                           'MatLibre:classe:constante', ...
+                                           'MATLAB:class:GetProhibited'}));
+    end
+    assert(leve, sprintf('ecriture refusee : %s', ecritures{k}));
+end
+try
+    acc.LIMITE = 3;
+catch err
+    assert(strcmp(err.message, ['Unable to set the ''LIMITE'' property of class ' ...
+                                '''AccesEssai'' because it is read-only.']), err.message);
+end
+assert(acc.Lecture == 5 && acc.Fixe == 5 && acc.LIMITE == 10, 'rien n''a ete ecrit');
+disp('acces aux proprietes : ok');
+
+%% ------------------- acces aux methodes et aux constructeurs (E3)
+% « Cannot access method 'm' in class 'C'. » (MATLAB:class:MethodRestricted)
+% pour une methode privee, protegee ou d'une liste, appelee hors de ce que
+% l'acces permet ; un constructeur prive se refuse de meme.
+acc = AccesEssai();
+assert(strcmp(acc.appelerPrive(), 'prive') && strcmp(acc.appelerStatique(), 'statique'), ...
+       'la classe appelle ses methodes privees');
+derive = AccesDeriveEssai();
+assert(strcmp(derive.appelerProtegee(), 'protegee'), 'la sous-classe appelle le protege');
+assert(strcmp(derive.appelerPrive(), 'prive'), ...
+       'une methode heritee de la classe appelle son prive sur un objet derive');
+assert(strcmp(AccesAmiEssai.appeler(acc), 'ami'), 'une classe de la liste d''acces');
+unique1 = SingletonEssai.instance();
+assert(unique1.Valeur == 1, 'une fabrique statique');
+unique1.Valeur = 5;
+assert(SingletonEssai.instance().Valeur == 5, 'une seule instance');
+refus = {
+    @() prive(acc), 'Cannot access method ''prive'' in class ''AccesEssai''.'
+    @() acc.prive(), 'prive'
+    @() acc.protegee(), 'protegee'
+    @() acc.pourAmi(), 'pourAmi'
+    @() AccesEssai.statiquePrivee(), 'statiquePrivee'
+    @() feval('AccesEssai.statiquePrivee'), 'statiquePrivee'
+    @() derive.appelerPriveParent(), '''AccesEssai'''
+    @() SingletonEssai(), 'Cannot access method ''SingletonEssai'' in class ''SingletonEssai''.'
+};
+for k = 1:size(refus, 1)
+    leve = false;
+    try
+        refus{k, 1}();
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:class:MethodRestricted') && ...
+               contains(err.message, refus{k, 2});
+        assert(leve, sprintf('refus %d : %s / %s', k, err.identifier, err.message));
+    end
+    assert(leve, sprintf('refus %d : aucune erreur', k));
+end
+disp('acces aux methodes : ok');
+
 disp('classes : toutes les verifications passent');

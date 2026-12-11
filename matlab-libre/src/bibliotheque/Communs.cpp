@@ -556,6 +556,10 @@ Valeur heriterDeParent(Interpreteur& it, Valeur obj, const std::string& nomParen
     const std::string nomObjet = obj.nomObjet;
     const bool poignee = obj.poigneeObjet;
     auto ctor = parent->methodes.find(parent->nom);
+    // Le constructeur du parent s'appelle depuis la classe en construction :
+    // protégé, il lui est permis ; privé, non.
+    if (ctor != parent->methodes.end() && !ctor->second->acces.publique())
+        it.verifierAppel(*ctor->second, it.classeDefinie(nomObjet));
     Valeur r = ctor == parent->methodes.end()
                    ? constructeurImplicite(it, *parent, obj, args, nomsEntrees)
                    : executerConstructeur(it, ctor->second, obj, args, nomsEntrees,
@@ -596,11 +600,17 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
     for (const auto& nom : def->ordreProprietes) {
         Valeur defaut = Valeur::vide();
         auto itd = def->defauts.find(nom);
-        if (itd != def->defauts.end() && itd->second) defaut = it.evaluer(itd->second);
+        if (itd != def->defauts.end() && itd->second)
+            defaut = it.evaluerDefaut(*def, nom, itd->second);
         obj.poserChamp(nom, defaut);
     }
     std::vector<std::string> noms = it.prendreNomsArguments();
     auto ctor = def->methodes.find(def->nom);
+    // Un constructeur restreint (un singleton, une fabrique) : seul le code
+    // permis l'appelle.
+    if (ctor != def->methodes.end() && !ctor->second->acces.publique() &&
+        !it.enConstructionEnumeration)
+        it.verifierAppel(*ctor->second, it.classeDuCode());
     obj = ctor == def->methodes.end()
               ? constructeurImplicite(it, *def, obj, args, noms)
               : executerConstructeur(it, ctor->second, obj, args, noms, def->nom);

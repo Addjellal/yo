@@ -83,6 +83,118 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
     for (const auto& kv : def.attributsProprietes)
         if (kv.second.abstraite && kv.second.definisseur != def.nom)
             def.aImplementer.push_back(kv.first);
+    def.lecturesControlees = def.ecrituresControlees = false;
+    for (const auto& kv : def.attributsProprietes) {
+        if (!kv.second.lecture.publique()) def.lecturesControlees = true;
+        if (!kv.second.ecriture.publique() || kv.second.constante) def.ecrituresControlees = true;
+    }
+}
+
+// --------------------------------------------------- attributs d'accès (E3)
+
+std::shared_ptr<DefinitionClasse> Interpreteur::classeDuCode() const {
+    if (piles_.empty() || !piles_.back() || !piles_.back()->fonction) return nullptr;
+    return piles_.back()->fonction->classeAcces.lock();
+}
+
+// K est D, ou l'une de ses sous-classes.
+static bool estOuDerive(const std::shared_ptr<DefinitionClasse>& k, const std::string& d) {
+    return k && (k->nom == d || contient(k->ancetres, d));
+}
+
+// public : tous ; private : la classe qui déclare le membre, seule ;
+// protected : elle et ses sous-classes ; une liste {?A, ?B} : elle, les
+// classes nommées et leurs sous-classes. « immutable » ne vaut que pour
+// l'écriture et se règle à part.
+bool Interpreteur::accesPermis(const NiveauAcces& niveau, const std::string& d,
+                               const std::shared_ptr<DefinitionClasse>& k) {
+    switch (niveau.genre) {
+        case Visibilite::Publique: return true;
+        case Visibilite::Privee:
+        case Visibilite::Immuable: return k && k->nom == d;
+        case Visibilite::Protegee: return estOuDerive(k, d);
+        case Visibilite::Liste:
+            if (k && k->nom == d) return true;
+            for (const auto& c : niveau.classes)
+                if (estOuDerive(k, c)) return true;
+            return false;
+    }
+    return false;
+}
+
+void Interpreteur::verifierLecture(const DefinitionClasse& def, const std::string& nom) {
+    const AttributsPropriete* a = def.attributsDe(nom);
+    if (!a || a->lecture.publique() || accesPermis(a->lecture, a->definisseur, classeDuCode()))
+        return;
+    erreur("MATLAB:class:GetProhibited",
+           "Getting the '" + nom + "' property of the '" + a->definisseur +
+               "' class is not allowed.");
+}
+
+void Interpreteur::verifierEcriture(const DefinitionClasse& def, const std::string& nom) {
+    const AttributsPropriete* a = def.attributsDe(nom);
+    if (!a) return;
+    // Une constante ne s'écrit jamais, pas même dans sa classe.
+    if (a->constante)
+        erreur("MatLibre:classe:constante",
+               "Unable to set the '" + nom + "' property of class '" + a->definisseur +
+                   "' because it is read-only.");
+    if (a->ecriture.publique()) return;
+    bool permis;
+    if (a->ecriture.genre == Visibilite::Immuable) {
+        // « The property can be set only in the constructor » : celui de la
+        // classe qui la déclare.
+        const auto& f = piles_.empty() || !piles_.back() ? nullptr : piles_.back()->fonction;
+        const auto k = f ? f->classeAcces.lock() : nullptr;
+        permis = f && f->constructeur && k && k->nom == a->definisseur;
+    } else {
+        permis = accesPermis(a->ecriture, a->definisseur, classeDuCode());
+    }
+    if (!permis)
+        erreur("MATLAB:class:SetProhibited",
+               "Setting the '" + nom + "' property of the '" + a->definisseur +
+                   "' class is not allowed.");
+}
+
+void Interpreteur::verifierAppel(const FonctionUtilisateur& f,
+                                const std::shared_ptr<DefinitionClasse>& k) {
+    if (accesPermis(f.acces, f.classeProprietaire, k)) return;
+    // Un constructeur porte le nom qualifié de sa classe ; MATLAB le nomme
+    // par son nom court, comme la classe (« Cannot access method 'MyClass'
+    // in class 'MyClass'. »).
+    std::string methode = f.nom;
+    erreur("MATLAB:class:MethodRestricted",
+           "Cannot access method '" + methode + "' in class '" + f.classeProprietaire + "'.");
+}
+
+Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression) {
+    // Une classe sans membre restreint garde la voie de toujours.
+    if (!def.lecturesControlees) return evaluer(expression);
+    if (!def.contexteDefauts) {
+        def.contexteDefauts = std::make_shared<FonctionUtilisateur>();
+        def.contexteDefauts->nom = def.nom;
+        def.contexteDefauts->classeAcces = classeDefinie(def.nom);
+    }
+    auto portee = std::make_shared<Portee>();
+    portee->nomFonction = def.nom;
+    portee->fonction = def.contexteDefauts;
+    GardePortee garde(*this, portee);
+    return evaluer(expression);
+}
+
+Valeur Interpreteur::evaluerDefaut(DefinitionClasse& def, const std::string& nom,
+                                   const NoeudPtr& expression) {
+    auto origine = def.origineDefauts.find(nom);
+    if (origine != def.origineDefauts.end())
+        if (auto declarante = classeDefinie(origine->second))
+            return evaluerDansClasse(*declarante, expression);
+    return evaluerDansClasse(def, expression);
+}
+
+Valeur Interpreteur::lireConstante(DefinitionClasse& def, const std::string& nom,
+                                   const NoeudPtr& expression) {
+    if (def.lecturesControlees) verifierLecture(def, nom);
+    return evaluerDefaut(def, nom, expression);
 }
 
 std::vector<Valeur> Interpreteur::appelerMethode(const Valeur& objet,
@@ -95,7 +207,11 @@ std::vector<Valeur> Interpreteur::appelerMethode(const Valeur& objet,
     std::vector<Valeur> complet;
     if (!def->estStatique(methode)) complet.push_back(objet);
     for (auto& a : args) complet.push_back(a);
-    return appelerUtilisateur(def->methodes[methode], complet, nargout);
+    const auto& f = def->methodes[methode];
+    // Un appel que l'interpréteur fait de lui-même (subsref, accesseurs,
+    // end, disp...) : l'accès de la méthode n'y est pas contrôlé.
+    if (f->acces.genre != Visibilite::Publique) appelImplicite_ = true;
+    return appelerUtilisateur(f, complet, nargout);
 }
 
 // Vrai si l'expression porte un « end » quelque part : c'est la seule
@@ -248,6 +364,7 @@ Valeur Interpreteur::lireProprieteObjet(const Valeur& objet, const std::string& 
     }
     auto def = classeDe(objet);
     if (def) {
+        if (def->lecturesControlees) verifierLecture(*def, nom);
         // Une propriété dépendante passe par son accesseur get.
         std::string accesseur = "get." + nom;
         if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
@@ -284,6 +401,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
         return objet;
     auto def = classeDe(objet);
     if (def) {
+        if (def->ecrituresControlees) verifierEcriture(*def, nom);
         // Une classe dit quelles propriétés elle porte. En écrire une
         // autre ne la crée pas : elle serait posée sur l'objet et lue par
         // personne — le réglage aurait l'air pris et ne vaudrait rien.
@@ -433,7 +551,8 @@ Valeur Interpreteur::membreEnumeration(const std::shared_ptr<DefinitionClasse>& 
         for (const auto& p : def->ordreProprietes) {
             Valeur defaut = Valeur::vide();
             auto itd = def->defauts.find(p);
-            if (itd != def->defauts.end() && itd->second) defaut = evaluer(itd->second);
+            if (itd != def->defauts.end() && itd->second)
+                defaut = evaluerDefaut(*def, p, itd->second);
             membre.poserChamp(p, defaut);
         }
     } else {

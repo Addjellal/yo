@@ -86,11 +86,25 @@ static void relierClasse(const std::shared_ptr<DefinitionClasse>& def,
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> tous;
     def->groupe = grouper(membres, tous);
     for (const auto& f : locales) voisines[f->nom] = tous[f->nom];
+    // Le code de la classe — méthodes, accesseurs, fonctions locales du
+    // fichier et leurs fonctions imbriquées — a accès à ses membres
+    // restreints.
+    std::function<void(const std::shared_ptr<FonctionUtilisateur>&)> donnerAcces =
+        [&](const std::shared_ptr<FonctionUtilisateur>& f) {
+            f->classeAcces = def;
+            for (auto& kv : f->imbriquees) donnerAcces(kv.second);
+        };
     for (auto& kv : def->methodes) {
         propagerVoisines(kv.second, voisines);
         kv.second->classeProprietaire = def->nom;
+        kv.second->constructeur = kv.first == def->nom;
+        donnerAcces(kv.second);
     }
-    for (const auto& f : locales) propagerVoisines(f, voisines);
+    for (auto& kv : def->methodesAbstraites) kv.second->classeProprietaire = def->nom;
+    for (const auto& f : locales) {
+        propagerVoisines(f, voisines);
+        donnerAcces(f);
+    }
 }
 
 
@@ -856,7 +870,12 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
         for (const auto& q : def->ordreProprietes) ordre.push_back(q);
         def->ordreProprietes = ordre;
         for (const auto& kv : parent->defauts)
-            if (!def->defauts.count(kv.first)) def->defauts[kv.first] = kv.second;
+            if (!def->defauts.count(kv.first)) {
+                def->defauts[kv.first] = kv.second;
+                auto origine = parent->origineDefauts.find(kv.first);
+                def->origineDefauts[kv.first] =
+                    origine != parent->origineDefauts.end() ? origine->second : parent->nom;
+            }
 
         // Le constructeur du parent ne s'herite pas : il porte le nom du
         // parent, et construire une derivee n'est pas construire un parent.
@@ -1253,6 +1272,14 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
 
 std::vector<Valeur> Interpreteur::appelerUtilisateur(
     const std::shared_ptr<FonctionUtilisateur>& f, std::vector<Valeur>& args, int nargout) {
+    // Une méthode restreinte (Access = private, protected, liste) : le
+    // contrôle se fait avant d'empiler sa trame, dans le contexte de
+    // l'appelant. Les appels que l'interpréteur fait de lui-même (subsref,
+    // accesseurs, end, disp...) en sont exemptés.
+    if (f->acces.genre != Visibilite::Publique) {
+        if (appelImplicite_) appelImplicite_ = false;
+        else verifierAppel(*f, classeDuCode());
+    }
     if (piles_.size() > 400)
         erreur("MATLAB:recursionLimit",
                "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
@@ -2423,7 +2450,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 } else {
                     auto itd = defPaquet->defauts.find(membre);
                     if (itd != defPaquet->defauts.end() && itd->second) {
-                        courant.push_back(evaluer(itd->second));
+                        courant.push_back(lireConstante(*defPaquet, membre, itd->second));
                         debut = segments + 1;
                         statique = true;
                     }
@@ -2492,7 +2519,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     erreur("MATLAB:noSuchMethodOrField",
                            "Unrecognized method or property '" + membre + "' for class '" +
                                nom + "'.");
-                courant.push_back(evaluer(itd->second));
+                courant.push_back(lireConstante(*def, membre, itd->second));
                 debut = 1;
             }
         } else {
