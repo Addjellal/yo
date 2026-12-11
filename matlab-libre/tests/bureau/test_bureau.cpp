@@ -763,6 +763,21 @@ int main(int argc, char** argv) {
         verifier(attendre([&] { return fenetreFigure(16) == nullptr; }),
                  "un rappel qui ferme sa figure ferme la fenetre");
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        // figure n'est pas un point ou MATLAB traite les rappels : il ne
+        // publie pas la figure au milieu de la commande. Il le faisait, et une
+        // figure a moitie construite (l'axe d'office, sans les traces qui
+        // suivent) paraissait sous macOS, plus lent.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "figure(21); s21 = 0; for k = 1:3e6, s21 = s21 + 1; end; plot(1:3);"));
+        attendre([] { return false; }, 400);
+        verifier(fenetre.occupe() && fenetreFigure(21) == nullptr,
+                 "figure ne montre pas une figure a moitie construite pendant la commande");
+        verifier(attendre([&] { return !fenetre.occupe() && fenetreFigure(21) != nullptr; },
+                          20000),
+                 "la figure parait a la fin de la commande");
+        envoyer(fenetre, QStringLiteral("close(21);"));
+
         // Un panneau qui change de parent avec ses enfants : la fenetre
         // recree le panneau et ce qu'il porte (elle plantait sur un widget
         // detruit).

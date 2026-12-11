@@ -218,7 +218,7 @@ public:
     // Un clic sur un bouton, un curseur qu'on lâche, la croix d'une figure :
     // le fil graphique les dépose ici, de n'importe quel moment, et le fil
     // de calcul les traite — aussitôt s'il est libre ; sinon aux points où
-    // MATLAB les traite, drawnow, pause, uiwait, waitfor, figure, ou à la
+    // MATLAB les traite, drawnow, pause, uiwait, waitfor, ou à la
     // fin de la commande. Jamais ailleurs : un rappel ne s'exécute pas au
     // milieu d'une boucle de calcul. Sûr depuis n'importe quel fil.
     void deposerGeste(std::function<void()> action);

@@ -373,9 +373,8 @@ void Moteur::demarrer() {
         arrete_ = false;
         emit repriseEffectuee();
     };
-    // Les gestes faits dans les fenêtres de figure : drawnow, pause(0) et
-    // figure les traitent ; uiwait, waitfor et pause(n) attendent en les
-    // traitant.
+    // Les gestes faits dans les fenêtres de figure : drawnow et pause(0)
+    // les traitent ; uiwait, waitfor et pause(n) attendent en les traitant.
     it_->crochetTraiterEvenements = [this](Interpreteur&) {
         viderGestes(nullptr);
         publierFiguresBornee();

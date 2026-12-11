@@ -1679,7 +1679,10 @@ FONCTION(fnFigure) {
             ecrireFigureInterface(f, propres[k].versTexte(), propres[k + 1]);
         if (nargout == 0) r.clear();
     }
-    if (it.crochetTraiterEvenements) it.crochetTraiterEvenements(it);
+    // figure n'est pas un point où MATLAB traite les rappels (page drawnow) :
+    // y publier les figures montrait une figure à moitié construite au
+    // milieu de la commande (« figure(11); patch(...) » paraissait sans ses
+    // patchs).
     return r;
 }
 

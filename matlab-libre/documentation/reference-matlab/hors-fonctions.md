@@ -106,7 +106,7 @@ diffère, ou que ces pages ne disent pas :
   `MatLibre:dialog:NoDisplay` sinon, plutôt que de rendre une réponse que
   personne n'a donnée. Les pages de MathWorks ne disent rien de ce cas.
 - **Quand les rappels s'exécutent** : un geste fait pendant un calcul
-  attend le prochain `drawnow`, `pause`, `figure`, `uiwait`, `waitfor`,
+  attend le prochain `drawnow`, `pause`, `uiwait`, `waitfor`,
   ou la fin de la commande, comme le disent les pages de `drawnow` et de
   `pause`. `Interruptible` et `BusyAction` se lisent et s'écrivent, sans
   effet : les rappels passent un à un, dans l'ordre.
