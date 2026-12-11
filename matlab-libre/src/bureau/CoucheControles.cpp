@@ -21,6 +21,7 @@
 #include <QStyleOptionGroupBox>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <set>
 
 using namespace matlibre;
@@ -251,8 +252,18 @@ void CoucheControles::brancher(int id, QWidget* w, GenreControle genre) {
                 std::sort(v.begin(), v.end());
                 return v;
             };
-            connect(l, &QListWidget::itemSelectionChanged, this,
-                    [this, id, choisis] { envoyerValeur(id, choisis()); });
+            // MATLAB lance le rappel à chaque clic, même sur l'élément déjà
+            // choisi : la sélection qui change l'envoie, et le clic qui ne
+            // change rien aussi — une seule fois par clic.
+            auto envoye = std::make_shared<bool>(false);
+            connect(l, &QListWidget::itemSelectionChanged, this, [this, id, choisis, envoye] {
+                *envoye = true;
+                envoyerValeur(id, choisis());
+            });
+            connect(l, &QListWidget::itemClicked, this, [this, id, choisis, envoye] {
+                if (!*envoye) envoyerValeur(id, choisis());
+                *envoye = false;
+            });
             // Le double-clic : le rappel repart avec SelectionType 'open'.
             connect(l, &QListWidget::itemDoubleClicked, this,
                     [this, id, choisis] { envoyerValeur(id, choisis(), true); });

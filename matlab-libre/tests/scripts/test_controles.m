@@ -254,6 +254,40 @@ close(fa);
 assert(axy(1) ~= axy(2) && ~isequal(axy(1), axy(2)));
 close(gcf);
 
+%% ---------------------------------------- ce que code-review a fait trouver
+fc = figure('Visible', 'off');
+bc = uicontrol(fc, 'Style', 'edit', 'String', 'abc');
+x = [fc; bc];
+texte = evalc('x(1)');                    % une figure d'un tableau mêlé s'affiche
+assert(contains(texte, 'Figure'));
+assert(isa(x(1), 'matlab.ui.Figure') && isa(x(2), 'matlab.ui.control.UIControl'));
+assert(isequal(get(bc, {'String', 'Style'}), {'abc', 'edit'}));
+assert(isequal(size(get([bc; bc], {'String', 'Style'})), [2 2]));
+% clf(f) vise f, non la figure courante.
+fd = figure('Visible', 'off');
+uicontrol(fd, 'Tag', 'deux');
+figure(fc);
+clf(fd);
+assert(isempty(findall(fd, 'Tag', 'deux')) && ishghandle(bc));
+% Un bouton d'un groupe n'a pas de rappel à lui.
+compte = 0;
+g = uibuttongroup(fc);
+r1 = uicontrol(g, 'Style', 'radiobutton', 'Callback', 'compte = compte + 1;');
+r2 = uicontrol(g, 'Style', 'radiobutton', 'Callback', 'compte = compte + 1;');
+matlibre_declencher_controle(r2);
+matlibre_declencher_controle(r2);
+assert(compte == 0 && r2.Value == 1);
+% Le bouton choisi qui quitte son groupe n'y est plus choisi.
+r2.Parent = fc;
+assert(isempty(g.SelectedObject));
+% Fermer la figure lance les DeleteFcn de ses contrôles.
+fini = 0;
+uicontrol(fd, 'DeleteFcn', 'fini = fini + 1;');
+close(fd);
+uicontrol(fc, 'DeleteFcn', 'fini = fini + 1;');
+delete(fc);
+assert(fini == 2);
+
 %% ------------------------------------------------- attentes, sans bureau
 % Sans fenêtre où cliquer, uiwait sans délai avertit et rend la main ;
 % avec un délai, il attend ce délai. waitfor d'un objet absent, ou d'une

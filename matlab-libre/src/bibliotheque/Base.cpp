@@ -944,6 +944,10 @@ FONCTION(fnIsa) {
     std::string cible = args[1].versTexte();
     std::string reelle = args[0].classeNom();
     if (cible == reelle) return {Valeur::booleen(true)};
+    // L'élément d'un tableau de poignées mêlées est de sa propre classe.
+    if (args[0].nelem() == 1 && estPoigneeGraphique(args[0]) &&
+        cible == classeElementGraphique(args[0], 0))
+        return {Valeur::booleen(true)};
     // Un objet est aussi de la classe de chacun de ses ancetres : c'est
     // tout le propos de l'heritage, et « isa » est la ou on le lit.
     if (args[0].classe == Classe::Objet) {
