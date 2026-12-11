@@ -20,8 +20,8 @@
 %   uiaxes       - Zone de tracé
 %   uitable      - Table de valeurs
 %   uipanel      - Panneau
-%   uiwait       - Attente (sans effet hors interface)
-%   uiresume     - Reprise
+%   uiwait       - Attend uiresume ou la fermeture d'une figure
+%   uiresume     - Reprend ce qu'uiwait suspend
 %   closeApp     - Ferme une fenêtre et ses composants
 %   UIComposant  - Poignée vers un composant
 ```
@@ -260,39 +260,47 @@ UILABEL Étiquette de texte.
 
 ```
 UIPANEL Panneau qui groupe des composants.
-  H = UIPANEL(PARENT,'Title',TITRE,'Position',P) pose un panneau.
-  H = UIPANEL(PARENT,TITRE,POSITION) est la forme courte.
+  H = UIPANEL crée un panneau dans la figure courante.
+  H = UIPANEL(PARENT,'Title',TITRE,'Position',P,...) le pose dans
+  PARENT — une figure, un autre panneau ou un UIBUTTONGROUP — et le
+  règle. Dans une figure, Units vaut 'normalized' et Position
+  [0 0 1 1] par défaut : le panneau occupe son parent. Les UICONTROL
+  posés dedans se placent par rapport à lui, et le cacher les cache.
 
-  Un panneau devient le parent de ce qu'on y pose : le déplacer déplace
-  tout son contenu, et le fermer l'emporte.
+  Dans une fenêtre UIFIGURE, H = UIPANEL(F,...) pose le panneau parmi
+  les composants de l'application ; UIPANEL(F,TITRE,POSITION) est
+  alors une forme courte.
 
   Exemples :
+     f = figure('Visible', 'off');
+     p = uipanel(f, 'Title', 'Options', 'Position', [0.05 0.05 0.5 0.9]);
+     c = uicontrol(p, 'Style', 'checkbox', 'String', 'Journaliser');
+     isequal(c.Parent, p)            % true
+     close(f)
+
      f = uifigure;
      p = uipanel(f, 'Title', 'Options', 'Position', [20 20 200 150]);
      uicheckbox(p, 'Text', 'Journaliser');
      numel(p.Children)
 
-  Voir aussi UIFIGURE, UITABLE, UIAXES.
+  Voir aussi UICONTROL, UIBUTTONGROUP, UIFIGURE, UITABLE, UIAXES.
 ```
 
 ## `uiresume`
 
 ```
-UIRESUME Reprend après UIWAIT.
-  UIRESUME(F) débloque un programme arrêté par UIWAIT.
-
-  Elle est sans effet ici : l'interface de MatLibre n'a pas de boucle
-  d'événements bloquante, si bien qu'UIWAIT rend la main aussitôt et
-  qu'il n'y a rien à reprendre. La fonction existe pour qu'un programme
-  écrit pour MATLAB s'exécute sans modification — elle ne fait pas
-  semblant d'attendre, elle ne bloque simplement jamais.
+UIRESUME Reprend l'exécution suspendue par uiwait.
+  UIRESUME(F) rend la main au UIWAIT qui attend la figure F ;
+  UIRESUME, à celui qui attend la figure courante. On l'appelle
+  d'ordinaire depuis un rappel : UIRESUME(GCBF). Sans attente en cours,
+  il ne fait rien.
 
   Exemple :
-     f = uifigure();
-     uiwait(f);                      % rend la main aussitot
-     uiresume(f);                    % sans effet
+     f = figure('Visible', 'off');
+     uiresume(f)                     % aucune attente : sans effet
+     close(f)
 
-  Voir aussi UIWAIT, UIFIGURE, CLOSEAPP.
+  Voir aussi UIWAIT, WAITFOR, GCBF.
 ```
 
 ## `uislider`
@@ -335,19 +343,29 @@ UITABLE Tableau de données.
 ## `uiwait`
 
 ```
-UIWAIT Attend la fermeture d'une fenêtre.
-  L'interface vit dans le registre de composants, et les rappels
-  s'exécutent au fur et à mesure : UIWAIT rend donc la main
-  immédiatement, sans quoi l'interpréteur ne pourrait plus traiter les
-  événements. La fonction existe pour que le code écrit pour MATLAB
-  s'exécute sans retouche.
+UIWAIT Attend uiresume ou la fermeture d'une figure.
+  UIWAIT bloque l'exécution jusqu'à ce que UIRESUME soit appelé ou que
+  la figure courante soit supprimée. UIWAIT(F) attend la figure F ;
+  UIWAIT(F,DELAI) rend aussi la main au bout de DELAI secondes.
+
+  Dans le bureau, les rappels des contrôles s'exécutent pendant
+  l'attente : c'est ainsi qu'un bouton dont le rappel appelle
+  UIRESUME(GCBF) rend la main au programme. Ctrl-C l'interrompt.
+
+  Sans bureau (console, script en lot), il n'y a pas de fenêtre où
+  cliquer : une attente sans délai rendrait la main jamais. UIWAIT
+  avertit (MatLibre:uiwait:NoDisplay) et rend la main tout de suite ;
+  avec un délai, il attend ce délai. La documentation de MATLAB ne dit
+  rien de ce cas (hors-fonctions.md).
+
+  Dans une fenêtre UIFIGURE, UIWAIT rend la main aussitôt.
 
   Exemple :
-     f = uifigure();
-     uiwait(f, 0.01);            % rend la main aussitot : les rappels sont deja passes
-     uiresume(f);
-     close all;
+     f = figure('Visible', 'off');
+     uicontrol(f, 'String', 'Continuer', 'Callback', 'uiresume(gcbf)');
+     uiwait(f, 0.1);                 % rend la main au bout de 0,1 s
+     close(f)
 
-  Voir aussi UIRESUME, UIFIGURE.
+  Voir aussi UIRESUME, WAITFOR, UICONTROL, GCBF.
 ```
 

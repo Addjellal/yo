@@ -70,8 +70,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 
 ### Bureau
 
-- **App Designer et GUIDE** : la construction d'interfaces. `uicontrol`
-  et `uifigure` n'existent pas.
+- **App Designer et GUIDE** : la construction d'interfaces à la souris.
+  `uicontrol`, `uipanel` et `uibuttongroup` sont là (section suivante) ;
+  `uifigure` et ses composants sont un registre à part, non dessiné (E23).
 - **Éditeur de variables** : le tableau des variables se lit, il ne
   s'édite pas au clavier comme celui de MATLAB.
 - **Outils interactifs des figures** : le zoom, le déplacement et la
@@ -80,6 +81,75 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   le zoom d'un axe en perspective.
 - **Comparaison de fichiers** (`visdiff`), **analyse de code**
   (`checkcode`, l'analyseur qui souligne dans l'éditeur).
+
+### Interfaces dans les figures
+
+`uicontrol`, `uipanel`, `uibuttongroup`, leurs rappels, `gcbo`, `gcbf`,
+`guidata`, `guihandles`, `findobj`, `uiwait`, `uiresume`, `waitfor` et
+les boîtes standard suivent les pages de MathWorks (R2026b). Ce qui
+diffère, ou que ces pages ne disent pas :
+
+- **Sans bureau** (console, script en lot), aucune fenêtre ne montre les
+  contrôles : ils existent et se règlent par programme, et
+  `matlibre_declencher_controle(h)` simule le geste de l'utilisateur.
+  Les pages de `uiwait`, `uiresume`, `waitfor`, `drawnow` et `pause` ne
+  disent rien de ce cas. `uiwait` sans délai et `waitfor` qui devrait
+  attendre avertissent (`MatLibre:uiwait:NoDisplay`,
+  `MatLibre:waitfor:NoDisplay`) et rendent la main ; avec un délai,
+  `uiwait` attend ce délai. `uiwait` d'une boîte standard
+  (`uiwait(msgbox(...))`) rend la main sans avertir.
+- **Boîtes standard sans bureau** : `msgbox`, `errordlg`, `warndlg` et
+  `helpdlg` rendent leur figure et écrivent titre et message sur la
+  sortie, pour qu'un message d'erreur ne se perde pas. `questdlg`,
+  `inputdlg`, `listdlg`, `uigetfile`, `uiputfile` et `uigetdir` posent
+  leur question au clavier si l'entrée est un terminal, et lèvent
+  `MatLibre:dialog:NoDisplay` sinon, plutôt que de rendre une réponse que
+  personne n'a donnée. Les pages de MathWorks ne disent rien de ce cas.
+- **Quand les rappels s'exécutent** : un geste fait pendant un calcul
+  attend le prochain `drawnow`, `pause`, `figure`, `uiwait`, `waitfor`,
+  ou la fin de la commande, comme le disent les pages de `drawnow` et de
+  `pause`. `Interruptible` et `BusyAction` se lisent et s'écrivent, sans
+  effet : les rappels passent un à un, dans l'ordre.
+- **Données d'événement** : un `Callback` reçoit un objet
+  `matlab.ui.eventdata.ActionData` (`Source`, `EventName` 'Action') ; la
+  page de cette classe n'a pas pu être lue (404), le nom est à vérifier.
+  `SelectionChangedFcn` reçoit `OldValue`, `NewValue`, `Source` et
+  `EventName`, comme le dit la page de `uibuttongroup`.
+- **Message d'un rappel en erreur** : le rapport de l'erreur, puis
+  « Error while evaluating UIControl Callback. » (et « ButtonGroup
+  SelectionChangedFcn », « Figure CloseRequestFcn »). Aucune page de la
+  documentation ne montre ce texte ; il est repris de messages rapportés
+  par des utilisateurs, le point final non vérifié.
+- **Défauts que les pages ne donnent pas**, choisis : `BackgroundColor`
+  [0.94 0.94 0.94], `ForegroundColor` noir, `FontSize` 8 (« dépend du
+  système »), `FontName` vide ; `uipanel` et `uibuttongroup` en
+  `'normalized'`, `Position` [0 0 1 1]. `Extent` est approché (0,6 fois
+  la taille de la police par caractère) : le fil de calcul ne mesure pas
+  les polices. Les unités `'characters'` valent 5 sur 13 pixels.
+- **Une `Value` hors de [Min, Max]** est gardée telle quelle ; le curseur
+  la montre bornée. MATLAB avertit et ne dessine pas le contrôle, d'après
+  des témoignages non vérifiés dans sa documentation.
+- **Le texte d'un champ multiligne** (Max-Min > 1) se rend en cellule
+  colonne quand il a plusieurs lignes ; la forme de MATLAB n'a pas été
+  vérifiée.
+- **`MenuBar` et `ToolBar`** se lisent 'figure' et 'auto' par défaut :
+  la fenêtre de MatLibre a son menu et sa barre. La page R2026b donne
+  'none' (figures ancrées dans un conteneur, que MatLibre n'a pas).
+  'none' retire menu et barres (les boîtes standard). Une figure à
+  contrôles garde sa barre d'outils (`ToolBar` 'auto' la retirait dans
+  MATLAB d'après des témoignages anciens, non vérifiés).
+- **Absents** : `uimenu`, `uicontextmenu`, `uitab`, des axes dans un
+  `uipanel`, `KeyPressFcn` et `ButtonDownFcn` (acceptés, jamais
+  appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
+  `msgbox` (acceptée, non dessinée), `WindowStyle` 'modal' d'une boîte
+  (non modale à l'écran). Le SVG et `print` ne dessinent pas les
+  contrôles.
+- **`get`** d'une propriété inconnue d'une figure ou d'un axe rend `[]`
+  au lieu d'une erreur (comportement antérieur) : `findobj(...,
+  '-property', P)` peut y répondre vrai à tort.
+- **`uigetfile` et `uiputfile`** rendent un dossier terminé par le
+  séparateur ; la page le laisse entendre (`fullfile(location, file)`)
+  sans le dire.
 
 ### Graphique
 
