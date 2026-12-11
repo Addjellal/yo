@@ -45,9 +45,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   produit, approché pour le quotient. Restent en double, si bien qu'au-delà
   de 2^53 leur dernier chiffre peut se perdre : `floor`, `ceil`, `fix`,
   `round` (qui devraient rendre l'entier inchangé), `flip`, `circshift`,
-  `repmat`, `permute`, `triu`, `tril`, `diag`, `num2cell`, `mat2cell`,
-  la troisième sortie de `find`, `arrayfun`, une boucle `for e = x` sur
-  un tableau, `switch`, `string`, `sprintf('%x')`, `dec2bin`, `dec2hex`,
+  `repmat`, `permute`, `triu`, `tril`, `diag`, `mat2cell`, la troisième
+  sortie de `find`, `arrayfun`, `switch`, `string`, `sprintf('%x')`,
+  `dec2bin`, `dec2hex`,
   `median`, `mode`, `jsonencode`, et les littéraux `0x…s64`.
 - **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
   entier est de sa classe ; un double s'y arrondit comme une conversion

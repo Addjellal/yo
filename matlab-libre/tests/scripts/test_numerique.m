@@ -799,6 +799,22 @@ assert(isa(k, 'int8'), 'la variable de boucle garde sa classe');
 for k = single(1):2
 end
 assert(isa(k, 'single'), 'boucle single');
+% Un element tire d'un tableau int64 garde sa valeur exacte : boucle sur un
+% tableau, num2cell, parfor.
+r = int64(2)^60 + int64([1 2 3]);
+texte = '';
+for e = r
+    texte = [texte sprintf('%d ', e)]; %#ok<AGROW>
+end
+assert(strcmp(texte, '1152921504606846977 1152921504606846978 1152921504606846979 '), ...
+       'for e = x sur un tableau int64');
+morceaux = num2cell(r);
+assert(morceaux{3} - morceaux{1} == 2, 'num2cell exact');
+somme = int64(0);
+parfor q = 1:3
+    somme = somme + r(q);
+end
+assert(strcmp(sprintf('%d', somme), '3458764513820540934'), 'parfor exact');
 % Un pas double au-dela de intmax('int64') dans une plage uint64, un pas
 % infini (verifie contre range() de Python).
 assert(isequal(uint64(0):1e19:M, [uint64(0) uint64(1e19)]) && ...

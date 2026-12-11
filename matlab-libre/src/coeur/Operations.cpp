@@ -807,6 +807,9 @@ Valeur extraireElement(const Valeur& v, std::size_t k) {
             r.dims = {1, 1};
             r.re = {k < v.re.size() ? v.re[k] : 0.0};
             if (!v.im.empty()) r.im = {k < v.im.size() ? v.im[k] : 0.0};
+            // int64, uint64 : l'élément garde sa valeur exacte (boucle
+            // « for e = x », arrayfun, num2cell, parfor...).
+            if (k < v.re.size() && aEntiers64(v)) poserEntiers64(r, {entierExact(v, k)});
             return r;
         }
     }
