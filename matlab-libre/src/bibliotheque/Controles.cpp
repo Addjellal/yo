@@ -1971,9 +1971,15 @@ std::vector<std::string> lignesMessage(const Valeur& v) {
         std::string reste = b;
         while (reste.size() > 60) {
             std::size_t coupe = reste.rfind(' ', 60);
-            if (coupe == std::string::npos || coupe == 0) coupe = 60;
+            bool blanc = coupe != std::string::npos && coupe != 0;
+            if (!blanc) {
+                // Sans blanc, on coupe au début d'un caractère UTF-8, jamais
+                // au milieu de ses octets.
+                coupe = 60;
+                while (coupe > 1 && ((unsigned char)reste[coupe] & 0xC0) == 0x80) --coupe;
+            }
             lignes.push_back(reste.substr(0, coupe));
-            reste = reste.substr(coupe == 60 && reste[60] != ' ' ? coupe : coupe + 1);
+            reste = reste.substr(blanc ? coupe + 1 : coupe);
         }
         lignes.push_back(reste);
     }
@@ -2001,6 +2007,9 @@ std::shared_ptr<Figure> nouvelleFigureBoite(Interpreteur& it, const std::string&
     it.figures[numero] = f;
     ValeursInterface& vals = valeursDe(*f);
     vals.autres["MatLibreBoiteStandard"] = Valeur::texte(marque);
+    // Une boîte cache sa poignée hors de ses rappels, comme dans MATLAB :
+    // « close all » et findobj la laissent (findall la trouve).
+    vals.autres["HandleVisibility"] = Valeur::texte("callback");
     vals.autres["MenuBar"] = Valeur::texte("none");
     vals.autres["ToolBar"] = Valeur::texte("none");
     return f;
@@ -2048,24 +2057,32 @@ FONCTION(fnBoite) {
         for (const auto& l : lignes) it.sortie() << l << "\n";
         it.sortie().flush();
     }
-    // helpdlg ramène la boîte de même titre et y change le message ;
-    // 'modal' et 'replace' remplacent les boîtes de même titre.
-    for (auto f = it.figures.begin(); f != it.figures.end();) {
-        if (f->second && f->second->nom == titre && estBoite(*f->second, "boite")) {
-            if (genre == "help") {
-                for (auto& c : f->second->controles)
-                    if (c.etiquette == "MessageBox") {
-                        c.chaine = lignes;
-                        ++c.revision;
-                    }
-                return {poigneeFigure(f->first)};
-            }
-            if (mode == "modal" || mode == "replace") {
-                f = it.figures.erase(f);
-                continue;
-            }
-        }
-        ++f;
+    // helpdlg reprend la boîte d'aide de même titre et y change le message ;
+    // 'modal' et 'replace' modifient la plus récente boîte de même titre et
+    // ferment les autres (page errordlg). La boîte reprise garde sa poignée.
+    int reprise = 0;
+    for (const auto& kv : it.figures) {
+        if (!kv.second || kv.second->nom != titre || !estBoite(*kv.second, "boite")) continue;
+        bool aide = false;
+        for (const auto& c : kv.second->controles)
+            if (c.etiquette == "IconAxes" && c.icone == "help") aide = true;
+        if (genre == "help" ? aide : (mode == "modal" || mode == "replace")) reprise = kv.first;
+    }
+    if (reprise && genre != "help") {
+        std::vector<int> autres;
+        for (const auto& kv : it.figures)
+            if (kv.first != reprise && kv.second && kv.second->nom == titre &&
+                estBoite(*kv.second, "boite"))
+                autres.push_back(kv.first);
+        for (int n : autres) it.figures.erase(n);
+        if (!it.figures.count(it.figureCourante))
+            it.figureCourante = it.figures.empty() ? 0 : it.figures.begin()->first;
+    }
+    std::shared_ptr<Figure> f;
+    if (reprise) {
+        f = it.figures[reprise];
+        f->controles.clear();
+        if (f->valeursInterface) f->valeursInterface->controles.clear();
     }
     std::size_t longueur = 0;
     for (const auto& l : lignes) longueur = std::max(longueur, l.size());
@@ -2075,7 +2092,12 @@ FONCTION(fnBoite) {
     const double hauteurTexte = 16.0 * (double)lignes.size() + 4;
     const int largeur = (int)std::max(200.0, gauche + largeurTexte + 14);
     const int hauteur = (int)std::max(avecIcone ? 100.0 : 90.0, hauteurTexte + 64);
-    auto f = nouvelleFigureBoite(it, titre, largeur, hauteur, "boite");
+    if (f) {
+        f->largeur = largeur;
+        f->hauteur = hauteur;
+    } else {
+        f = nouvelleFigureBoite(it, titre, largeur, hauteur, "boite");
+    }
     if (mode == "modal") valeursDe(*f).autres["WindowStyle"] = Valeur::texte("modal");
     ajouterControleBoite(*f, GenreControle::Texte, gauche, 50, largeurTexte, hauteurTexte,
                          lignes, Valeur::vide(), "MessageBox");
@@ -2106,6 +2128,7 @@ FONCTION(fnJauge) {
     } else {
         const bool annuler = !args[4].estVide();
         f = nouvelleFigureBoite(it, args[3].versTexte(), 360, annuler ? 110 : 80, "jauge");
+        f->etiquette = "TMWWaitbar";
         ajouterControleBoite(*f, GenreControle::Texte, 14, annuler ? 76 : 46, 332, 20, {},
                              Valeur::vide(), "WaitbarMessage");
         const int id = ajouterControleBoite(*f, GenreControle::Texte, 14, annuler ? 48 : 18, 332,
@@ -2120,11 +2143,13 @@ FONCTION(fnJauge) {
     }
     for (auto& c : f->controles) {
         if (c.etiquette == "WaitbarAxes" && c.jauge != x) {
+            // La fraction se lit aussi par Value.
             c.jauge = x;
+            c.valeur = {x};
             ++c.revision;
         }
-        if (c.etiquette == "WaitbarMessage" && !args[1].estVide() &&
-            !(args[1].estNumerique() && args[1].estVide())) {
+        // [] garde le message ; '' l'efface.
+        if (c.etiquette == "WaitbarMessage" && !(args[1].estNumerique() && args[1].estVide())) {
             c.chaine = lignesDe(args[1], GenreControle::Texte);
             ++c.revision;
         }

@@ -1,4 +1,4 @@
-function [fichier, dossier, indice] = uigetfile(filtre, titre, defaut, varargin)
+function [fichier, dossier, indice] = uigetfile(varargin)
 %UIGETFILE Boîte de choix d'un fichier à ouvrir.
 %   [FICHIER,DOSSIER] = UIGETFILE ouvre la boîte modale du système et rend
 %   le nom du fichier choisi et son dossier (terminé par le séparateur :
@@ -26,21 +26,30 @@ function [fichier, dossier, indice] = uigetfile(filtre, titre, defaut, varargin)
 %      end
 %
 %   Voir aussi UIPUTFILE, UIGETDIR, FULLFILE.
-    if nargin < 1
-        filtre = '';
-    end
-    if nargin < 2 || isempty(titre)
-        titre = 'Select File to Open';
-    end
-    if nargin < 3
-        defaut = '';
-    end
+    % 'MultiSelect' suit n'importe lequel des autres arguments.
+    args = varargin;
     multiple = false;
-    if ~isempty(varargin)
-        if numel(varargin) ~= 2 || ~strcmpi(varargin{1}, 'MultiSelect')
-            error('MATLAB:uigetfile:InvalidInput', 'Invalid parameter/value pair arguments.');
+    for k = 1:numel(args) - 1
+        if (ischar(args{k}) || isstring(args{k})) && strcmpi(args{k}, 'MultiSelect')
+            multiple = strcmpi(args{k + 1}, 'on');
+            args(k:k + 1) = [];
+            break;
         end
-        multiple = strcmpi(varargin{2}, 'on');
+    end
+    if numel(args) > 3
+        error('MATLAB:uigetfile:InvalidInput', 'Invalid parameter/value pair arguments.');
+    end
+    filtre = '';
+    titre = 'Select File to Open';
+    defaut = '';
+    if numel(args) >= 1
+        filtre = args{1};
+    end
+    if numel(args) >= 2 && ~isempty(args{2})
+        titre = args{2};
+    end
+    if numel(args) >= 3
+        defaut = args{3};
     end
     [fichier, dossier, indice] = matlibre_choisir_fichier('ouvrir', 'UIGETFILE', filtre, ...
                                                           char(titre), defaut, multiple);

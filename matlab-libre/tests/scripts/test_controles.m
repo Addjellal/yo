@@ -293,7 +293,10 @@ assert(strcmp(w.Name, 'Warning Dialog'));
 evalc('h1 = helpdlg(''un'', ''Aide''); h2 = helpdlg(''deux'', ''Aide'');');
 assert(isequal(h1, h2));                 % la boîte de même titre est reprise
 evalc('m1 = msgbox(''a'', ''T''); m2 = msgbox(''b'', ''T'', ''modal'');');
-assert(~ishghandle(m1) && ishghandle(m2));   % 'modal' remplace la boîte
+% 'modal' modifie la plus récente boîte de même titre (page errordlg).
+assert(isequal(m1, m2) && ishghandle(m2));
+texteBoite = findall(m2, 'Tag', 'MessageBox');
+assert(strcmp(get(texteBoite, 'String'), 'b'));
 lastwarn('');
 uiwait(m2);                              % une boîte : pas d'avertissement
 assert(isempty(lastwarn()));
@@ -306,7 +309,13 @@ for k = 1:4
     waitbar(k / 4, j, sprintf('Etape %d', k));
 end
 waitbar(0.5);
-assert(ishghandle(j));
+assert(get(findall(j, 'Tag', 'WaitbarAxes'), 'Value') == 0.5);
+% Les boîtes cachent leur poignée : « close all » les laisse.
+figure('Visible', 'off');
+close all
+assert(ishghandle(j) && strcmp(get(j, 'Tag'), 'TMWWaitbar'));
+waitbar(0.6, j, '');
+assert(strcmp(get(findall(j, 'Tag', 'WaitbarMessage'), 'String'), ''));
 close(j);
 annule = 0;
 j = waitbar(0, 'x', 'CreateCancelBtn', 'annule = annule + 1;');
@@ -332,6 +341,8 @@ end
                                                     fullfile('a', 'b.txt'));
 assert(isequal(filtres(:, 1)', {'*.m', '*.txt', '*.*'}));
 assert(strcmp(dossier, 'a') && strcmp(nom, 'b.txt'));
+[filtres, dossier] = matlibre_filtres_fichiers(fullfile('..', '*.m'), '');
+assert(strcmp(filtres{1, 1}, '*.m') && strcmp(dossier, '..'));
 [filtres, ~, nom] = matlibre_filtres_fichiers('icone.png', '');
 assert(strcmp(filtres{1, 1}, '*.png') && strcmp(nom, 'icone.png'));
 

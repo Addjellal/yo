@@ -45,7 +45,12 @@ function [filtres, dossier, nom] = matlibre_filtres_fichiers(filtre, defaut)
                 filtres = {['*' e], ['*' e]};
             end
         else
-            filtres = {filtre, filtre};
+            % '../*.m' : le dossier part dans DOSSIER, le motif reste.
+            [d, n, e] = fileparts(filtre);
+            if ~isempty(d)
+                dossier = d;
+            end
+            filtres = {[n e], [n e]};
         end
     end
     filtres(end + 1, :) = {'*.*', 'All Files (*.*)'};
