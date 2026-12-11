@@ -381,6 +381,10 @@ public:
     std::function<void(Interpreteur&)> crochetTraiterEvenements;
     std::function<void(Interpreteur&, const std::function<bool()>& fini, double delai)>
         crochetAttenteInterface;
+    // Une boîte de dialogue modale (questdlg, inputdlg, listdlg, uigetfile,
+    // uiputfile, uigetdir) : la demande et la réponse sont des structures
+    // (Controles.cpp, matlibre_dialogue). Posé par le bureau, nul ailleurs.
+    std::function<Valeur(Interpreteur&, const Valeur& demande)> crochetDialogue;
 
     // --- indexation (Indexation.cpp) ---
     Valeur indexer(const Valeur& base, std::vector<Valeur>& idx, char genre);

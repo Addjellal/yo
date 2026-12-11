@@ -99,7 +99,17 @@
 %   inputParser   - Contrôle des arguments d'une fonction
 %   memoize       - Garde les résultats d'une fonction
 %   MemoizedFunction - L'objet que rend memoize
-%   inputdlg      - Demande des valeurs à l'utilisateur
+%   inputdlg      - Boîte de saisie
+%   questdlg      - Boîte de question à boutons
+%   listdlg       - Boîte de choix dans une liste
+%   msgbox        - Boîte de message
+%   errordlg      - Boîte d'erreur
+%   warndlg       - Boîte d'avertissement
+%   helpdlg       - Boîte d'aide
+%   waitbar       - Barre d'attente
+%   uigetfile     - Choix d'un fichier à ouvrir
+%   uiputfile     - Choix d'un fichier à enregistrer
+%   uigetdir      - Choix d'un dossier
 %   allchild      - Enfants d'un objet graphique, cachés compris
 %   uicontrol     - Commande d'interface dans une figure
 %   uibuttongroup - Groupe de boutons exclusifs

@@ -36,6 +36,8 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
+#include <QProgressBar>
+#include <QMenuBar>
 #include <QScrollBar>
 #include <QAbstractButton>
 #include <QFile>
@@ -763,6 +765,115 @@ int main(int argc, char** argv) {
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
         envoyer(fenetre, QStringLiteral("close([11 12 13 14 15]); figure(1);"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+    }
+
+    // --- les boites standard : figures a controles, et vraies boites modales
+    {
+        auto fenetreNommee = [&](const QString& titre) -> FenetreFigure* {
+            for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+                if (f->windowTitle() == titre && !f->isHidden()) return f;
+            return nullptr;
+        };
+        auto boutonDans = [&](QWidget* w, const QString& texte) -> QPushButton* {
+            if (!w) return nullptr;
+            for (QPushButton* b : w->findChildren<QPushButton*>())
+                if (b->text() == texte) return b;
+            return nullptr;
+        };
+        auto valeurDe = [&](const QString& nom) {
+            const int k = ligneDe(nom);
+            return k >= 0 && variables->item(k, 1) ? variables->item(k, 1)->text() : QString();
+        };
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "fm = errordlg('Le fichier mesures.csv est introuvable.', 'Lecture');"));
+        verifier(attendre([&] { return fenetreNommee(QStringLiteral("Lecture")) != nullptr; }),
+                 "errordlg ouvre une fenetre a son titre");
+        if (FenetreFigure* f = fenetreNommee(QStringLiteral("Lecture"))) {
+            verifier(!f->menuBar()->isVisible(), "une boite n'a pas de menu");
+            if (const char* capture = std::getenv("MATLIBRE_CAPTURE_BOITE"))
+                f->grab().save(QString::fromLocal8Bit(capture));
+            if (QPushButton* ok = boutonDans(f, QStringLiteral("OK"))) ok->click();
+        }
+        verifier(attendre([&] { return fenetreNommee(QStringLiteral("Lecture")) == nullptr; }),
+                 "OK ferme la boite");
+        // uiwait(msgbox(...)) attend qu'on ferme la boite.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "uiwait(msgbox('Termine', 'Fin')); apresBoite = 1;"));
+        verifier(attendre([&] { return fenetreNommee(QStringLiteral("Fin")) != nullptr; }),
+                 "la boite attendue parait");
+        attendre([] { return false; }, 200);
+        verifier(ligneDe(QStringLiteral("apresBoite")) < 0, "uiwait attend la boite");
+        if (QPushButton* ok = boutonDans(fenetreNommee(QStringLiteral("Fin")),
+                                         QStringLiteral("OK")))
+            ok->click();
+        verifier(attendre([&] { return ligneDe(QStringLiteral("apresBoite")) >= 0; }),
+                 "fermer la boite rend la main a uiwait");
+
+        // questdlg : une vraie boite modale ; le bouton clique est la reponse.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "rq = questdlg('Continuer ?', 'Confirmation', 'Oui', 'Non', 'Oui');"));
+        verifier(attendre([&] {
+                     QWidget* m = QApplication::activeModalWidget();
+                     return m && m->objectName() == QLatin1String("questdlg");
+                 }),
+                 "questdlg ouvre une boite modale");
+        if (const char* capture = std::getenv("MATLIBRE_CAPTURE_QUESTION"))
+            if (QWidget* m = QApplication::activeModalWidget())
+                m->grab().save(QString::fromLocal8Bit(capture));
+        if (QPushButton* non = boutonDans(QApplication::activeModalWidget(),
+                                          QStringLiteral("Non")))
+            non->click();
+        verifier(attendre([&] { return valeurDe(QStringLiteral("rq")).contains("Non"); }),
+                 "questdlg rend le libelle du bouton clique");
+
+        // inputdlg : les champs remplis, puis OK.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "ri = inputdlg({'Nom', 'Age'}, 'Fiche', 1, {'', '30'});"));
+        verifier(attendre([&] {
+                     QWidget* m = QApplication::activeModalWidget();
+                     return m && m->objectName() == QLatin1String("inputdlg");
+                 }),
+                 "inputdlg ouvre une boite modale");
+        if (QWidget* m = QApplication::activeModalWidget()) {
+            QList<QLineEdit*> champs = m->findChildren<QLineEdit*>();
+            verifier(champs.size() == 2 && champs[1]->text() == QLatin1String("30"),
+                     "les champs portent leurs valeurs par defaut");
+            if (!champs.isEmpty()) champs[0]->setText(QStringLiteral("Ada"));
+            if (QPushButton* ok = boutonDans(m, QStringLiteral("&OK")))
+                ok->click();
+            else if (QPushButton* ok2 = boutonDans(m, QStringLiteral("OK")))
+                ok2->click();
+        }
+        verifier(attendre([&] { return ligneDe(QStringLiteral("ri")) >= 0; }),
+                 "inputdlg rend ses reponses");
+        envoyer(fenetre, QStringLiteral("nomSaisi = ri{1};"));
+        verifier(attendre([&] { return valeurDe(QStringLiteral("nomSaisi")).contains("Ada"); }),
+                 "la reponse est le texte saisi");
+
+        // waitbar : une jauge qui avance.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "fj = waitbar(0, 'Calcul...', 'Name', 'Progression'); waitbar(0.4, fj, "
+            "'Etape 2');"));
+        verifier(attendre([&] {
+                     FenetreFigure* f = fenetreNommee(QStringLiteral("Progression"));
+                     QProgressBar* b = f ? f->findChild<QProgressBar*>() : nullptr;
+                     return b && b->value() == 400;
+                 }),
+                 "waitbar montre sa fraction");
+        if (const char* capture = std::getenv("MATLIBRE_CAPTURE_JAUGE"))
+            if (FenetreFigure* f = fenetreNommee(QStringLiteral("Progression")))
+                f->grab().save(QString::fromLocal8Bit(capture));
+        envoyer(fenetre, QStringLiteral("close(fj);"));
+        verifier(attendre([&] {
+                     return !fenetre.occupe() &&
+                            fenetreNommee(QStringLiteral("Progression")) == nullptr;
+                 }),
+                 "close ferme la barre d'attente");
     }
 
     // L'application a son icone : sur le fichier comme sur la fenetre.

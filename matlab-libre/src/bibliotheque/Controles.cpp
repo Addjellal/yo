@@ -9,6 +9,7 @@
 #include "matlibre/Controles.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -22,6 +23,13 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+#include <cstdio>
 
 namespace matlibre {
 
@@ -1893,6 +1901,222 @@ FONCTION(fnAttendreObjet) {
     return {};
 }
 
+// --- boîtes standard : msgbox, errordlg, warndlg, helpdlg, waitbar ---------
+//
+// Comme dans MATLAB, ce sont des figures faites de contrôles : elles ont
+// une poignée de figure, se ferment par close ou delete, s'attendent par
+// uiwait(f). Dans le bureau, une fenêtre sans menu ni barre d'outils ;
+// dans la console, rien ne s'affiche, et le message s'écrit sur la sortie
+// pour ne pas se perdre.
+
+// Les lignes d'un message, repliées vers soixante caractères : MATLAB
+// replie le texte à la largeur de la boîte.
+std::vector<std::string> lignesMessage(const Valeur& v) {
+    std::vector<std::string> brutes = lignesDe(v, GenreControle::Texte);
+    std::vector<std::string> lignes;
+    for (const auto& b : brutes) {
+        std::string reste = b;
+        while (reste.size() > 60) {
+            std::size_t coupe = reste.rfind(' ', 60);
+            if (coupe == std::string::npos || coupe == 0) coupe = 60;
+            lignes.push_back(reste.substr(0, coupe));
+            reste = reste.substr(coupe == 60 && reste[60] != ' ' ? coupe : coupe + 1);
+        }
+        lignes.push_back(reste);
+    }
+    if (lignes.empty()) lignes.push_back("");
+    return lignes;
+}
+
+std::shared_ptr<Figure> nouvelleFigureBoite(Interpreteur& it, const std::string& titre,
+                                            int largeur, int hauteur, const char* marque) {
+    // Une boîte n'a pas de numéro de figure ordinaire (IntegerHandle 'off'
+    // dans MATLAB) : un compteur à part, qui ne resservira pas, évite qu'une
+    // poignée de boîte fermée désigne la suivante.
+    static std::atomic<int> compteur{100000};
+    int numero = ++compteur;
+    while (it.figures.count(numero)) numero = ++compteur;
+    auto f = std::make_shared<Figure>();
+    f->numero = numero;
+    f->nom = titre;
+    f->titreNumero = false;
+    f->sansMenu = true;
+    f->sansOutils = true;
+    f->couleur = "#F0F0F0";
+    f->largeur = largeur;
+    f->hauteur = hauteur;
+    it.figures[numero] = f;
+    ValeursInterface& vals = valeursDe(*f);
+    vals.autres["MatLibreBoiteStandard"] = Valeur::texte(marque);
+    vals.autres["MenuBar"] = Valeur::texte("none");
+    vals.autres["ToolBar"] = Valeur::texte("none");
+    return f;
+}
+
+int ajouterControleBoite(Figure& f, GenreControle genre, double x, double y, double l,
+                         double h, const std::vector<std::string>& chaine,
+                         const Valeur& rappel, const std::string& etiquette) {
+    Controle c;
+    c.identifiant = f.prochainIdentifiant++;
+    c.genre = genre;
+    c.position[0] = x;
+    c.position[1] = y;
+    c.position[2] = l;
+    c.position[3] = h;
+    c.chaine = chaine;
+    c.etiquette = etiquette;
+    if (genre == GenreControle::Texte) c.alignement = "left";
+    f.controles.push_back(c);
+    ValeursControle& vals = valeursDe(f, c.identifiant);
+    vals.rappel = rappel;
+    return c.identifiant;
+}
+
+bool estBoite(const Figure& f, const char* marque) {
+    if (!f.valeursInterface) return false;
+    auto a = f.valeursInterface->autres.find("MatLibreBoiteStandard");
+    return a != f.valeursInterface->autres.end() && a->second.versTexte() == marque;
+}
+
+// matlibre_boite(GENRE, TITRE, MESSAGE, ICONE, MODE) : la boîte de msgbox,
+// errordlg, warndlg et helpdlg. MODE : 'non-modal', 'modal', 'replace'.
+FONCTION(fnBoite) {
+    (void)nargout;
+    exigerArguments(args, 5, 5, "matlibre_boite");
+    const std::string genre = args[0].versTexte();
+    const std::string titre = args[1].versTexte();
+    const std::vector<std::string> lignes = lignesMessage(args[2]);
+    const std::string icone = args[3].versTexte();
+    const std::string mode = minuscules(args[4].versTexte());
+    // Sans bureau, le message s'écrit : errordlg dans un script lancé en
+    // console ne doit pas se taire.
+    if (!it.crochetDialogue) {
+        if (!titre.empty()) it.sortie() << "--- " << titre << " ---\n";
+        for (const auto& l : lignes) it.sortie() << l << "\n";
+        it.sortie().flush();
+    }
+    // helpdlg ramène la boîte de même titre et y change le message ;
+    // 'modal' et 'replace' remplacent les boîtes de même titre.
+    for (auto f = it.figures.begin(); f != it.figures.end();) {
+        if (f->second && f->second->nom == titre && estBoite(*f->second, "boite")) {
+            if (genre == "help") {
+                for (auto& c : f->second->controles)
+                    if (c.etiquette == "MessageBox") {
+                        c.chaine = lignes;
+                        ++c.revision;
+                    }
+                return {poigneeFigure(f->first)};
+            }
+            if (mode == "modal" || mode == "replace") {
+                f = it.figures.erase(f);
+                continue;
+            }
+        }
+        ++f;
+    }
+    std::size_t longueur = 0;
+    for (const auto& l : lignes) longueur = std::max(longueur, l.size());
+    const bool avecIcone = !icone.empty() && icone != "none";
+    const double gauche = avecIcone ? 56 : 14;
+    const double largeurTexte = std::max(120.0, 6.5 * (double)longueur + 8);
+    const double hauteurTexte = 16.0 * (double)lignes.size() + 4;
+    const int largeur = (int)std::max(200.0, gauche + largeurTexte + 14);
+    const int hauteur = (int)std::max(avecIcone ? 100.0 : 90.0, hauteurTexte + 64);
+    auto f = nouvelleFigureBoite(it, titre, largeur, hauteur, "boite");
+    if (mode == "modal") valeursDe(*f).autres["WindowStyle"] = Valeur::texte("modal");
+    ajouterControleBoite(*f, GenreControle::Texte, gauche, 50, largeurTexte, hauteurTexte,
+                         lignes, Valeur::vide(), "MessageBox");
+    if (avecIcone) {
+        const int id = ajouterControleBoite(*f, GenreControle::Texte, 14, hauteur - 50, 32, 32,
+                                            {}, Valeur::vide(), "IconAxes");
+        trouverControle(*f, id)->icone = icone;
+    }
+    ajouterControleBoite(*f, GenreControle::Bouton, (largeur - 70) / 2.0, 12, 70, 26, {"OK"},
+                         Valeur::texte("delete(gcbf)"), "OKButton");
+    return {poigneeFigure(f->numero)};
+}
+
+// matlibre_jauge(X, MESSAGE, F, NOM, ANNULER) : waitbar. F vide crée la
+// barre, sinon met à jour celle de F ; MESSAGE vide ([]) garde le texte ;
+// ANNULER, un rappel, ajoute le bouton Cancel (et CloseRequestFcn).
+FONCTION(fnJauge) {
+    (void)nargout;
+    exigerArguments(args, 5, 5, "matlibre_jauge");
+    const double x = std::min(1.0, std::max(0.0, args[0].estVide() ? 0.0 : args[0].scal()));
+    std::shared_ptr<Figure> f;
+    if (!args[2].estVide()) {
+        const int numero = figureDesignee(it, args[2]);
+        if (!numero || !estBoite(*it.figures[numero], "jauge"))
+            erreur("MATLAB:waitbar:InvalidSecondInput",
+                   "The second input must be a handle to a wait bar.");
+        f = it.figures[numero];
+    } else {
+        const bool annuler = !args[4].estVide();
+        f = nouvelleFigureBoite(it, args[3].versTexte(), 360, annuler ? 110 : 80, "jauge");
+        ajouterControleBoite(*f, GenreControle::Texte, 14, annuler ? 76 : 46, 332, 20, {},
+                             Valeur::vide(), "WaitbarMessage");
+        const int id = ajouterControleBoite(*f, GenreControle::Texte, 14, annuler ? 48 : 18, 332,
+                                            18, {}, Valeur::vide(), "WaitbarAxes");
+        trouverControle(*f, id)->jauge = 0;
+        if (annuler) {
+            const Valeur rappel = rappelOuErreur(args[4], "CreateCancelBtn");
+            ajouterControleBoite(*f, GenreControle::Bouton, 145, 10, 70, 26, {"Cancel"}, rappel,
+                                 "TMWWaitbarCancelButton");
+            ecrireFigureInterface(*f, "CloseRequestFcn", rappel);
+        }
+    }
+    for (auto& c : f->controles) {
+        if (c.etiquette == "WaitbarAxes" && c.jauge != x) {
+            c.jauge = x;
+            ++c.revision;
+        }
+        if (c.etiquette == "WaitbarMessage" && !args[1].estVide() &&
+            !(args[1].estNumerique() && args[1].estVide())) {
+            c.chaine = lignesDe(args[1], GenreControle::Texte);
+            ++c.revision;
+        }
+    }
+    return {poigneeFigure(f->numero)};
+}
+
+// waitbar(x) sans poignée : la barre la plus récente.
+FONCTION(fnJaugeCourante) {
+    (void)args;
+    (void)nargout;
+    int numero = 0;
+    for (const auto& f : it.figures)
+        if (f.second && estBoite(*f.second, "jauge")) numero = f.first;
+    return {numero ? poigneeFigure(numero) : Valeur::vide()};
+}
+
+// --- boîtes modales ------------------------------------------------------
+
+FONCTION(fnDialogue) {
+    (void)nargout;
+    exigerArguments(args, 1, 1, "matlibre_dialogue");
+    if (!it.crochetDialogue)
+        erreur("MatLibre:dialog:NoDisplay",
+               "This dialog box needs the MatLibre desktop: there is no window to show it in.");
+    return {it.crochetDialogue(it, args[0])};
+}
+
+FONCTION(fnAvecBureau) {
+    (void)args;
+    (void)nargout;
+    return {Valeur::booleen((bool)it.crochetDialogue)};
+}
+
+FONCTION(fnTerminal) {
+    (void)it;
+    (void)args;
+    (void)nargout;
+#ifdef _WIN32
+    return {Valeur::booleen(_isatty(_fileno(stdin)) != 0)};
+#else
+    return {Valeur::booleen(isatty(fileno(stdin)) != 0)};
+#endif
+}
+
 // --- vue d'une poignée ------------------------------------------------------
 
 bool vueControle(Interpreteur& it, const Valeur& p, Valeur& vue) {
@@ -2023,6 +2247,18 @@ void enregistrerControles(Interpreteur& it) {
                    "matlibre_ui_reprendre  (interne) La reprise de UIRESUME.");
     it.enregistrer("matlibre_attendre_objet", fnAttendreObjet, "interface",
                    "matlibre_attendre_objet  (interne) L'attente de WAITFOR.");
+    it.enregistrer("matlibre_boite", fnBoite, "interface",
+                   "matlibre_boite  (interne) La figure de MSGBOX, ERRORDLG, WARNDLG, HELPDLG.");
+    it.enregistrer("matlibre_jauge", fnJauge, "interface",
+                   "matlibre_jauge  (interne) La figure de WAITBAR.");
+    it.enregistrer("matlibre_jauge_courante", fnJaugeCourante, "interface",
+                   "matlibre_jauge_courante  (interne) La barre d'attente la plus recente.");
+    it.enregistrer("matlibre_dialogue", fnDialogue, "interface",
+                   "matlibre_dialogue  (interne) Une boite modale du bureau.");
+    it.enregistrer("matlibre_avec_bureau", fnAvecBureau, "interface",
+                   "matlibre_avec_bureau  (interne) Vrai dans le bureau.");
+    it.enregistrer("matlibre_terminal", fnTerminal, "interface",
+                   "matlibre_terminal  (interne) Vrai si l'entree est un terminal.");
     it.enregistrer("matlibre_propriete_egale", fnProprieteEgale, "interface",
                    "matlibre_propriete_egale  (interne) Comparaison de FINDOBJ.");
     it.enregistrer("matlibre_declencher_controle", fnDeclencherControle, "interface",

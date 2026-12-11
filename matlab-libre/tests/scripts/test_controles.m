@@ -237,6 +237,61 @@ waitfor(f);
 uiwait(f);
 assert(isempty(lastwarn()));
 
+%% ------------------------------------------------------- boîtes standard
+% Des figures faites de contrôles, comme dans MATLAB ; sans bureau, le
+% message s'écrit sur la sortie. Titres et messages par défaut : pages
+% errordlg, warndlg, helpdlg.
+texte = evalc('e = errordlg(''Fichier introuvable'');');
+assert(contains(texte, 'Error Dialog') && contains(texte, 'Fichier introuvable'));
+assert(strcmp(class(e), 'matlab.ui.Figure') && strcmp(e.Name, 'Error Dialog'));
+assert(numel(findall(e, 'Style', 'pushbutton')) == 1);
+evalc('w = warndlg();');
+assert(strcmp(w.Name, 'Warning Dialog'));
+evalc('h1 = helpdlg(''un'', ''Aide''); h2 = helpdlg(''deux'', ''Aide'');');
+assert(isequal(h1, h2));                 % la boîte de même titre est reprise
+evalc('m1 = msgbox(''a'', ''T''); m2 = msgbox(''b'', ''T'', ''modal'');');
+assert(~ishghandle(m1) && ishghandle(m2));   % 'modal' remplace la boîte
+lastwarn('');
+uiwait(m2);                              % une boîte : pas d'avertissement
+assert(isempty(lastwarn()));
+b = findall(m2, 'Style', 'pushbutton');
+matlibre_declencher_controle(b);         % OK ferme la boîte
+assert(~ishghandle(m2));
+close(e, w, h1);
+j = waitbar(0, 'Calcul...');
+for k = 1:4
+    waitbar(k / 4, j, sprintf('Etape %d', k));
+end
+waitbar(0.5);
+assert(ishghandle(j));
+close(j);
+annule = 0;
+j = waitbar(0, 'x', 'CreateCancelBtn', 'annule = annule + 1;');
+close(j);                                % CloseRequestFcn : le rappel, pas la fermeture
+assert(annule == 1 && ishghandle(j));
+delete(j);
+% Les boîtes modales : sans bureau ni terminal, une erreur claire plutôt
+% qu'une réponse que personne n'a donnée.
+if ~matlibre_terminal()
+    for appel = {@() questdlg('Continuer ?'), @() inputdlg('Nom'), ...
+                 @() listdlg('ListString', {'a', 'b'}), @() uigetfile('*.m'), ...
+                 @() uiputfile('*.m'), @() uigetdir()}
+        erreur = '';
+        try
+            appel{1}();
+        catch err
+            erreur = err.identifier;
+        end
+        assert(strcmp(erreur, 'MatLibre:dialog:NoDisplay'));
+    end
+end
+[filtres, dossier, nom] = matlibre_filtres_fichiers({'*.m', 'Code'; '*.txt', 'Texte'}, ...
+                                                    fullfile('a', 'b.txt'));
+assert(isequal(filtres(:, 1)', {'*.m', '*.txt', '*.*'}));
+assert(strcmp(dossier, 'a') && strcmp(nom, 'b.txt'));
+[filtres, ~, nom] = matlibre_filtres_fichiers('icone.png', '');
+assert(strcmp(filtres{1, 1}, '*.png') && strcmp(nom, 'icone.png'));
+
 disp('controles : toutes les verifications passent');
 
 function rappelCompteur(source, evenement, valeur)

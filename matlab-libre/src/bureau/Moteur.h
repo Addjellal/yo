@@ -164,6 +164,30 @@ struct SchemaSimulink {
     bool trouve = false;
 };
 
+// Une boîte de dialogue modale que le fil de calcul demande à la fenêtre
+// (questdlg, inputdlg, listdlg, uigetfile, uiputfile, uigetdir), et la
+// réponse. Rien que des textes et des nombres : la demande traverse les
+// fils.
+struct DemandeDialogue {
+    QString genre;   // question, saisie, liste, ouvrir, enregistrer, dossier
+    QString titre;
+    QString invite;
+    QStringList textes;    // la question, les invites, les éléments
+    QStringList boutons;   // les boutons ; pour une liste, OK puis Cancel
+    QString defaut;        // le bouton par défaut
+    QStringList valeurs;   // les textes proposés d'une saisie
+    QVector<double> lignes, initiales, taille;
+    bool multiple = false;
+    QStringList motifs, descriptions;   // les filtres d'un fichier
+    QString dossier, nom;
+};
+
+struct ReponseDialogue {
+    bool annule = true;
+    QStringList textes;       // le bouton, les saisies, les chemins
+    QVector<double> indices;  // les éléments choisis, ou le rang du filtre
+};
+
 class Moteur : public QObject {
     Q_OBJECT
 
@@ -197,6 +221,9 @@ public:
     void deposerGeste(std::function<void()> action);
     // Dans le fil de calcul (appelées par les gestes déposés).
     void appliquerEvenementControle(const matlibre::EvenementControle& e);
+    // La fenêtre a fermé la boîte demandée : sûre depuis le fil graphique,
+    // elle réveille le fil de calcul qui l'attend.
+    void repondreDialogue(const ReponseDialogue& reponse);
     void demanderFermeture(int numero);
     // Appelé par le tampon de sortie, dans le fil de calcul, avant chaque
     // envoi : attend que la fenêtre ait rattrapé son retard.
@@ -283,6 +310,8 @@ signals:
     // Des rappels s'exécutent hors de toute commande : la fenêtre se dit
     // occupée le temps qu'ils finissent.
     void rappelsEnCours(bool enCours);
+    // Le fil de calcul attend la réponse : la fenêtre ouvre la boîte.
+    void dialogueDemande(const DemandeDialogue& demande);
 
 private slots:
     // Posé en file à chaque dépôt : traite les gestes quand le moteur est
@@ -296,6 +325,7 @@ private:
     bool viderGestes(const std::function<bool()>& arret);
     // uiwait, waitfor, pause : attend en traitant les gestes.
     void attendreInterface(const std::function<bool()>& fini, double delai);
+    matlibre::Valeur attendreDialogue(const matlibre::Valeur& demande);
     void publierFigures();
     // Au plus toutes les trente millisecondes : un drawnow dans une boucle
     // rapide ne recopie pas les figures à chaque tour.
@@ -304,6 +334,10 @@ private:
     std::condition_variable signalGestes_;
     std::deque<std::function<void()>> gestes_;
     std::chrono::steady_clock::time_point dernierePublication_;
+    std::mutex verrouDialogue_;
+    std::condition_variable signalDialogue_;
+    bool reponsePrete_ = false;
+    ReponseDialogue reponse_;
 
     void publierEtat();
     // Envoie a la fenetre la liste des noms qu'on peut ecrire.
