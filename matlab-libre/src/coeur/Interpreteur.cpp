@@ -86,6 +86,8 @@ static void relierClasse(const std::shared_ptr<DefinitionClasse>& def,
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> tous;
     def->groupe = grouper(membres, tous);
     for (const auto& f : locales) voisines[f->nom] = tous[f->nom];
+    def->fonctionsLocales.clear();
+    for (const auto& kv : voisines) def->fonctionsLocales[kv.first] = kv.second;
     // Le code de la classe — méthodes, accesseurs, fonctions locales du
     // fichier et leurs fonctions imbriquées — a accès à ses membres
     // restreints.
@@ -467,8 +469,22 @@ static void qualifierClasse(const std::shared_ptr<DefinitionClasse>& def,
         def->methodes.erase(ctor);
         def->methodes[qualifie] = f;
     }
+    const std::string court = def->nom;
     def->nom = qualifie;
     for (auto& kv : def->methodes) kv.second->classeProprietaire = qualifie;
+    for (auto& kv : def->methodesAbstraites) kv.second->classeProprietaire = qualifie;
+    // Le nom qui sert à retrouver la classe d'une poignée née dans une
+    // méthode, quand le cache des classes a été vidé : le nom qualifié.
+    std::function<void(const std::shared_ptr<FonctionUtilisateur>&)> renommer =
+        [&](const std::shared_ptr<FonctionUtilisateur>& f) {
+            if (!f || f->nomClasseAcces != court) return;
+            f->nomClasseAcces = qualifie;
+            for (auto& kv : f->imbriquees) renommer(kv.second);
+        };
+    for (auto& kv : def->methodes) {
+        renommer(kv.second);
+        for (auto& voisine : kv.second->voisines) renommer(voisine.second.lock());
+    }
 }
 
 static std::string lireFichier(const std::string& chemin) {

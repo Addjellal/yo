@@ -724,7 +724,9 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
         if (def && def->aMethode("subsasgn")) {
             Valeur s = substruct(chaine, k, &base);
             auto r = appelerMethode(base, "subsasgn", {s, v}, 1);
-            affectationParPoignee_ = false;
+            // Un objet poignée modifié par son subsasgn n'a pas à être réécrit
+            // dans ce qui le contient.
+            affectationParPoignee_ = base.poigneeObjet;
             if (!r.empty()) {
                 Valeur o = r[0];
                 o.classe = Classe::Objet;

@@ -234,7 +234,8 @@ FONCTION(fnMethodesTest) {
                           std::find(def->ancetres.begin(), def->ancetres.end(),
                                     "matlab.unittest.TestCase") != def->ancetres.end();
     r.poserChamp("EstTestCase", Valeur::booleen(testCase));
-    r.poserChamp("Abstraite", Valeur::booleen(def->abstraite || !def->aImplementer.empty()));
+    r.poserChamp("Abstraite", Valeur::booleen(def->abstraite || def->definitAbstraits ||
+                                              !def->aImplementer.empty()));
     r.poserChamp("Fichier", Valeur::texte(def->fichier));
     for (int g = 0; g < 5; ++g) r.poserChamp(genres[g], enCellule(listes[g]));
     // Les étiquettes d'un test : celles de sa classe, puis les siennes.

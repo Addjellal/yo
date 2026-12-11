@@ -673,6 +673,8 @@ cont = ConteneurLectureEssai();
 cont.Poignee.n = 7;
 cont.Liste{1}.n = 8;
 cont.Carte('cle') = 9;
+cont.Indexee(3) = 7;
+assert(isequal(cont.Indexee.Valeurs, [0 0 7]), 'poignee a subsasgn dans une propriete privee');
 assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8 && cont.Carte('cle') == 9, ...
        'poignee (et containers.Map) dans une propriete privee');
 for cible = {'cont.Valeur.n = 2;', 'cont.Poignee = [];', 'cont.Liste{2} = 3;'}
@@ -880,8 +882,12 @@ for constructeur = {'FilleIntermediaireEssai', 'PetiteFilleAmieEssai'}
 end
 assert(isequal(TraceEnfantEssai(3).Trace, {'parent'}), 'parent appele sans argument');
 assert(EnfantRelaisEssai(5).X == 5, 'arguments transmis jusqu''au grand-parent');
-assert(isequal(methods('essaipk.PointEssai'), {'PointEssai'; 'norme'}), ...
+assert(isequal(methods('essaipk.PointEssai'), {'PointEssai'; 'lecteur'; 'norme'}), ...
        'methods d''une classe de paquet');
+lirePrivee = essaipk.PointEssai(4).lecteur();
+rehash;
+assert(lirePrivee() == 4, 'les droits d''une poignee d''une classe de paquet survivent a rehash');
+assert(isequal(ConstanteLocaleEssai.TABLE, [1 2 3]), 'constante par une fonction locale');
 % Une methode de l'objet passe avant le constructeur d'une classe du meme
 % nom ; un objet de la classe elle-meme appelle toujours son constructeur.
 assert(strcmp(table(MethodeTableEssai()), 'methode'), 'methode avant constructeur');

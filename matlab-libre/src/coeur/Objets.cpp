@@ -284,18 +284,21 @@ Valeur Interpreteur::vueVisible(const Valeur& v) {
 }
 
 Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression) {
-    // Une classe sans membre restreint garde la voie de toujours. Une
-    // méthode restreinte compte : une valeur par défaut ou une constante
-    // peut appeler une méthode statique privée de sa classe (« evaluated
-    // in the context of the class file »).
-    if (!def.lecturesControlees && !def.methodesRestreintes) return evaluer(expression);
+    // Une classe sans membre restreint ni fonction locale garde la voie de
+    // toujours. Sinon, « evaluated in the context of the class file » : une
+    // valeur par défaut ou une constante appelle une méthode statique
+    // privée de sa classe, ou une fonction locale du fichier.
+    if (!def.lecturesControlees && !def.methodesRestreintes && def.fonctionsLocales.empty())
+        return evaluer(expression);
     if (!def.contexteDefauts) {
         def.contexteDefauts = std::make_shared<FonctionUtilisateur>();
         def.contexteDefauts->nom = def.nom;
         def.contexteDefauts->classeAcces = classeDefinie(def.nom);
         def.contexteDefauts->nomClasseAcces = def.nom;
-        // Son fichier : le dossier private/ de la classe reste visible.
+        // Son fichier et ses fonctions locales : le dossier private/ de la
+        // classe et les fonctions écrites après le classdef restent visibles.
         def.contexteDefauts->fichier = def.fichier;
+        def.contexteDefauts->voisines = def.fonctionsLocales;
     }
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = def.nom;

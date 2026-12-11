@@ -211,6 +211,9 @@ struct DefinitionClasse {
     // Vrai si une méthode n'est pas publique : ses valeurs par défaut
     // s'évaluent alors dans le contexte de la classe.
     bool methodesRestreintes = false;
+    // Les fonctions locales du fichier classdef, écrites après « end » :
+    // les valeurs par défaut s'évaluent là où on les voit.
+    std::map<std::string, std::weak_ptr<FonctionUtilisateur>> fonctionsLocales;
     // Vrai si une propriété est cachée (Hidden) ou non publique en lecture :
     // properties, fieldnames et l'affichage ne la montrent pas.
     bool membresMasques = false;

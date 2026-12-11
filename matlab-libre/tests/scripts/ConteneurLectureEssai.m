@@ -12,6 +12,7 @@ classdef ConteneurLectureEssai
         Valeur
         Liste
         Carte
+        Indexee
     end
     methods
         function obj = ConteneurLectureEssai()
@@ -19,6 +20,7 @@ classdef ConteneurLectureEssai
             obj.Valeur = struct('n', 1);
             obj.Liste = {CompteurAReference()};
             obj.Carte = containers.Map();
+            obj.Indexee = PoigneeSubsasgnEssai();
         end
     end
 end

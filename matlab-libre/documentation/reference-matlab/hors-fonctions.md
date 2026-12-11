@@ -174,8 +174,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   et `Constant` sont appliqués ; le code de la classe (méthodes,
   accesseurs, fonctions locales du fichier, fonctions anonymes nées dans
   une méthode) a accès à ses membres restreints, et une valeur par défaut
-  s'évalue dans la classe qui la déclare. Les messages sont ceux de MATLAB
-  pour la lecture (« Getting the 'X' property of the 'C' class is not
+  s'évalue dans la classe qui la déclare, où elle voit les fonctions
+  locales du fichier et son dossier `private/`. Les messages sont ceux de
+  MATLAB pour la lecture (« Getting the 'X' property of the 'C' class is not
   allowed. », `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte
   « Setting the 'X' property of the 'C' class is not allowed. »
   (`MATLAB:class:SetProhibited`) est celui d'une version ancienne de
@@ -189,9 +190,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   la page « Properties Containing Objects » ; MatLibre étend la règle à
   une poignée rangée dans une cellule ou une structure de la propriété
   (`robot.Bodies{1}.Mass = 2`) et à une `containers.Map`, cas que la
-  page ne traite pas ; un tableau de poignées (`r.Hs(2).X = 5`) et une
-  poignée à `subsasgn` restent refusés, les éléments d'un tableau de
-  poignées n'y gardant pas leur identité. La page cite pour le refus un
+  page ne traite pas, et à une poignée qui définit `subsasgn` ; un tableau
+  de poignées (`r.Hs(2).X = 5`) reste refusé, ses éléments n'y gardant
+  pas leur identité. La page cite pour le refus un
   autre texte (« You cannot set the read-only property 'PropValue' of
   ReadOnlyProps. »).
   `struct(obj)` rend tout, sans l'avertissement de MATLAB. `Hidden` et
