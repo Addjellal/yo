@@ -53,9 +53,17 @@ function reponses = inputdlg(invites, titre, tailles, defauts, options)
     if nargin >= 5 && ~(ischar(options) || isstring(options) || isstruct(options))
         error('MATLAB:inputdlg:InvalidOptions', 'Options must be ''on'' or a structure.');
     end
-    hauteurs = tailles(:, 1);
-    if isscalar(hauteurs)
-        hauteurs = repmat(hauteurs, numel(invites), 1);
+    % Un scalaire pour tous ; [hauteur largeur] pour tous ; un vecteur d'une
+    % hauteur par champ ; une matrice m x 2, une ligne par champ.
+    % Avec deux champs, une ligne de deux nombres se lit [hauteur largeur].
+    if isscalar(tailles)
+        hauteurs = repmat(tailles, numel(invites), 1);
+    elseif isequal(size(tailles), [1 2])
+        hauteurs = repmat(tailles(1), numel(invites), 1);
+    elseif isvector(tailles) && numel(tailles) == numel(invites)
+        hauteurs = tailles(:);
+    else
+        hauteurs = tailles(:, 1);
     end
     if matlibre_avec_bureau()
         demande = struct('Genre', 'saisie', 'Titre', char(titre), ...
