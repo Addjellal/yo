@@ -73,6 +73,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   inconnu sont refusés, comme la page de MathWorks le dit ; ni le texte
   exact ni l'identifiant des erreurs de MATLAB n'y sont donnés, ils
   portent donc des identifiants `MatLibre:idivide:…`.
+- **`sortrows` et une colonne hors du tableau** : une colonne nulle,
+  fractionnaire ou plus grande que le nombre de colonnes est refusée
+  (`MatLibre:sortrows:colonne`) ; la page ne dit que « nonzero integer »,
+  sans le texte de l'erreur de MATLAB.
 - **Les refus des opérations sur les bits** : un double qui ne porte pas
   un entier du type supposé (négatif sans `assumedtype`, fractionnaire,
   hors bornes), un type supposé inconnu ou différent de la classe entière

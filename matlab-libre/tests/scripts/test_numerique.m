@@ -657,6 +657,15 @@ assert(isequal(unique([grand 1; grand-1 2; grand 1], 'rows'), [grand-1 2; grand 
        'unique rows');
 [t, k] = sortrows([grand 1; grand-1 2]);
 assert(isequal(t, [grand-1 2; grand 1]) && isequal(k, [2; 1]), 'sortrows exact');
+for colonne = {0, 3, 1e6, 1.5}
+    leve = false;
+    try
+        sortrows(int64([1 2; 3 4]), colonne{1});
+    catch
+        leve = true;
+    end
+    assert(leve, 'sortrows refuse une colonne hors du tableau');
+end
 [tf, loc] = ismember(grand-1, [grand grand-1]);
 assert(~ismember(grand-1, grand) && tf && loc == 2, 'ismember exact');
 assert(~ismember(int64(2)^53 + 1, 2^53), 'ismember : int64 face a un double');

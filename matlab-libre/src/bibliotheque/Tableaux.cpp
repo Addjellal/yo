@@ -582,7 +582,16 @@ FONCTION(fnSortrows) {
     int l = v.nlignes(), c = v.ncolonnes();
     std::vector<int> colonnes;
     if (args.size() > 1)
-        for (std::size_t k = 0; k < args[1].nelem(); ++k) colonnes.push_back((int)args[1].re[k]);
+        for (std::size_t k = 0; k < args[1].nelem(); ++k) {
+            // « a nonzero integer scalar or vector of nonzero integers » ;
+            // une colonne hors du tableau faisait lire hors de ses bornes.
+            const double col = args[1].re[k];
+            if (col != std::floor(col) || col == 0 || std::fabs(col) > c)
+                erreur("MatLibre:sortrows:colonne",
+                       "Column sorting vector must contain nonzero integers whose absolute "
+                       "value does not exceed the number of columns.");
+            colonnes.push_back((int)col);
+        }
     else
         for (int k = 1; k <= c; ++k) colonnes.push_back(k);
     std::vector<std::size_t> ordre((std::size_t)l);
