@@ -11,7 +11,17 @@ l'interpréteur le 1er décembre 2026.
 Il se tient à jour à chaque session : un écart comblé est marqué
 **fait**, avec son commit.
 
-**État au 6 décembre 2026.** Faits le 6 décembre : E59 jusqu'au bout
+**État au 12 décembre 2026.** Faits dans la session du 7 au 12 décembre,
+par trois équipes en parallèle : E16 jusqu'au bout (l'export des figures
+en PNG, sans dépendance), E10 (les couleurs relues en triplet), le
+`UserData` des objets graphiques, E21 (`uicontrol`, `uiwait`) et E22 (les
+boîtes standard). Trouvés en route et corrigés : deux scripts de la
+batterie qui se disputaient le même fichier `untitled.mat` (la nuit du
+9 décembre était rouge), LAPACK qui écrivait « illegal value » sur une
+matrice vide, et une figure publiée à moitié construite par le bureau.
+Ajouté au tableau : E67.
+
+Faits le 6 décembre : E59 jusqu'au bout
 (la lenteur du bureau sous Windows : la boucle d'attente du test, une
 table Simscape rebâtie à chaque appel, la charge de la batterie) et E15
 (zoom, déplacement et rotation à la souris). Trouvés en route et
@@ -67,7 +77,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 |---|---|---|---|---|---|
 | E8 | **Fait** (`24a501f`, accordé le 6 décembre). **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, dix colonnes par nombre, facteur d'échelle commun d'une matrice (`1.0e+03 *`), complexes `1.0000 + 2.0000i`, entiers d'un milliard et plus en exponentielle, `num2str` d'un tableau. Reste à confronter à MATLAB la largeur des colonnes d'entiers de plus de cinq chiffres | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
 | E9 | **Fait** (`5dd7636`) pour `schur` (réelle et complexe), `hess`, `sylvester`, écrits à la main. Restent `ordschur`, `qz`, `rsf2csf` | ●● | M | faible | |
-| E10 | `get(h,'Color')` rend `'#0072BD'` au lieu du triplet `[0 0.447 0.741]` | ●● | S | moyen (`findobj`, tests) | visible |
+| E10 | **Fait** (`1c66cd8`, accordé le 7 décembre). `get(h,'Color')` rend le triplet `[0 0.4471 0.7412]`, plus `'#0072BD'`. La couleur est rangée sur 8 bits : relue à 1/255 près (`[0.85 0.55 0]` rend `[0.8510 0.5490 0]`, accordé le 11 décembre). `findobj` trouve une couleur sous toutes ses formes (`'r'`, `'red'`, `'#FF0000'`, `[1 0 0]`) | ●● | S | moyen (`findobj`, tests) | visible |
 | E11 | Fonctions courantes absentes trouvées en essayant : `animatedline`, `colororder`, `waitbar`, `msgbox`, `questdlg`, `uigetfile`/`uiputfile`, `camlight`, `VideoReader`, `serialport`, `tcpclient` | ●● | M (par lot) | faible | |
 | E12 | Messages d'appel sans argument faux : `readtable`, `uitable` sans argument → « Unrecognized … 'nomFichier' » au lieu de « Not enough input arguments » ; `dictionary` s'affiche en français | ● | S | faible | |
 | E13 | **P11 — `jsondecode` natif** : 0,5 s pour 4 000 nombres (écrit en langage) | ●● | M | faible | |
@@ -78,7 +88,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
 | E15 | **Fait** (`94a0994`). **Zoom, déplacement et rotation 3D à la souris** dans la fenêtre de figure : molette, glisser, double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue), `zoom on`, `pan on`, `rotate3d on` effectifs ; le geste entre dans la figure du moteur (`xlim`, `view` le rendent). Restent le curseur de données (E18) et le zoom d'un axe en perspective | ●●● | M | faible | |
-| E16 | **P10 — PNG sans dépendance.** **Fait** pour les images (`0cf7e34`) : `imread` et `imwrite` en PNG, tous types, comprimé. **Reste** l'export des figures (`print -dpng`, `saveas(…,'png')`, `exportgraphics`) : tramer la toile et ses textes sans Qt, donc une police de traits embarquée (Hershey, domaine public) et un tramage avec anticrénelage | ●●● | L | faible | |
+| E16 | **P10 — PNG sans dépendance. Fait** : les images (`0cf7e34`, `imread` et `imwrite` en PNG, tous types, comprimé), puis l'export des figures (`97a87d0`, corrections `f6bb560`, `e4e3ffe`, `7285161`) : `print -dpng`, `saveas(…,'png')`, `exportgraphics`, la toile tramée sans Qt, avec une police de traits embarquée (Hershey, domaine public, accordée le 7 décembre) et l'anticrénelage. `print` à 150 dpi par défaut (la page ne le dit pas : doute dans `hors-fonctions.md`, accordé le 11 décembre). JPEG, TIFF, PDF, EPS, EMF et l'imprimante lèvent une erreur | ●●● | L | faible | |
 | E17 | **Éclairage 3D** (`light`, `lighting`, `material`, `camlight`) et **`shading interp`** en vrai dégradé | ●● | M | faible | |
 | E18 | Curseur de données (`datatip`, clic sur une courbe), `ginput` | ●● | M | faible | |
 | E19 | Limites du rendu (`hors-fonctions.md`) : faces sécantes non découpées, `latex` sans `\frac`, textes multilignes en cellule, `NumColumns` de la légende, graduations qui s'inclinent d'elles-mêmes, axes polaires sans graduation angulaire | ● à ●● | M chacun | faible | |
@@ -88,8 +98,8 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E21 | **`uicontrol`** (boutons, curseurs, champs, listes, cases) dans une `figure`, avec leurs rappels (`Callback`), `uiwait`/`uiresume`, `guidata`. Beaucoup de scripts d'enseignement et d'outils maison en dépendent | ●●● | L | moyen (fil de calcul ↔ fil de l'interface) | |
-| E22 | Boîtes standard : `msgbox`, `questdlg`, `errordlg`, `warndlg`, `inputdlg` graphique, `uigetfile`, `uiputfile`, `waitbar` | ●● | M | faible | |
+| E21 | **Fait** (`5557ae6`, `8527b60`, `7b13fa3`, `188d6c6` ; corrections `f77e6aa`, `6e4d802`, `a052428`, `7050dab`, `d7020d6`). **`uicontrol`** (dix styles), `uipanel`, `uibuttongroup`, dans une `figure`, en vrais widgets dans le bureau ; les rappels (`Callback`) tournent dans le fil de calcul, jamais au milieu d'une boucle ; `gcbo`, `gcbf`, `guidata`, `guihandles` ; `findobj` sur tout l'arbre ; `uiwait`/`uiresume`/`waitfor`, qui sans écran préviennent et rendent la main (accordé le 11 décembre). Restent, notés dans `hors-fonctions.md` : `Interruptible`, `BusyAction`, `KeyPressFcn`, `ButtonDownFcn`, `CreateFcn`, `uimenu`, `uicontextmenu`, des axes dans un `uipanel`, les contrôles dans l'export | ●●● | L | moyen (fil de calcul ↔ fil de l'interface) | |
+| E22 | **Fait** (`41fdf87`, corrections `c8bb841`). Boîtes standard : `msgbox`, `errordlg`, `warndlg`, `helpdlg` et `waitbar`, figures faites de contrôles ; `questdlg`, `inputdlg`, `listdlg`, `uigetfile`, `uiputfile`, `uigetdir`, boîtes modales du bureau. Sans écran, les premières écrivent dans le terminal, les secondes posent la question au clavier ou lèvent `MatLibre:dialog:NoDisplay` (accordé le 11 décembre). `msgbox(…,'modal')` n'est pas modale | ●● | M | faible | |
 | E23 | **`uifigure`** et ses composants (`uibutton`, `uislider`, `uieditfield`, `uiaxes`, `uigridlayout`) — aujourd'hui `uifigure` rend une figure ordinaire | ●● | L | moyen | |
 | E24 | App Designer (`.mlapp`, format non public) et GUIDE : un concepteur graphique d'interfaces | ● | XL | élevé | |
 
@@ -279,13 +289,15 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E64 | **Fait** (`6e90420`, accordé le 6 décembre). **Les poignées de figure** : `f = figure` rend l'objet `matlab.ui.Figure` (`f.Name = ...`, `f.Number`, `double(f)`), le numéro tient lieu de poignée (`get(1,'Name')`, `set(1,...)`), `groot` et `0` sont la racine, `f == gcf` compare ; Color, NumberTitle, Visible, Tag, Units, CurrentAxes ; une poignée s'affiche par ses propriétés, comme MATLAB. Restent `UserData` et les valeurs par défaut (`set(groot,'default…')`, qui avertit) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
 | E65 | Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
 | E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
+| E67 | `figure` crée d'office un axe vide, ce que MATLAB ne fait pas selon l'équipe C (`figure; get(gcf,'Children')`) : citer la page Figure Properties au début du lot. En attendant, le premier `uicontrol` retire l'axe s'il est vide. **Accordé le 11 décembre**, lot à part (`TracesGraphiques.cpp`) | ●● | M | moyen (tous les tests graphiques) | visible (accordé) |
 
 ## Ordre proposé
 
-Les points 1 à 6 sont faits, et E64, monté juste après le point 5 (voir
-l'état en tête). Le **point 7**, P43 (`int64` exacts), a fait sa
-première étape (E1) ; la suivante est celle des réductions et des
-opérations sur les bits, puis le point 8.
+Les points 1 à 6 sont faits, avec E64 monté juste après le point 5, et
+le point 8 (E21, E22) le 11 décembre (voir l'état en tête). Le **point
+7**, P43 (`int64` exacts), et le **point 10** (E3, E4, E5) sont finis
+dans la PR de l'équipe langage, qui attend son rebase et l'accord de
+fusion. Ensuite : E67 (accordé), puis le point 9.
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)
