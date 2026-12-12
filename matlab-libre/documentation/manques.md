@@ -17,7 +17,7 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | images | 74 | 0 | 100 % |
 | instruments-financiers | 55 | 0 | 100 % |
 | matlab-graphique | 168 | 0 | 100 % |
-| matlab-langage | 617 | 0 | 100 % |
+| matlab-langage | 630 | 1 | 100 % |
 | ondelettes | 112 | 0 | 100 % |
 | optimisation-globale | 15 | 0 | 100 % |
 | optimisation | 31 | 0 | 100 % |
@@ -29,7 +29,11 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | symbolique | 36 | 0 | 100 % |
 | types | 100 | 0 | 100 % |
 | vision | 59 | 0 | 100 % |
-| **ensemble** | **2436** | **0** | **100 %** |
+| **ensemble** | **2449** | **1** | **100 %** |
+
+## matlab-langage
+
+`functiontests`
 
 ## Ce qui manque au-delà des fonctions
 
@@ -119,12 +123,85 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   Un tableau entier face à un tableau de doubles est admis (MathWorks ne
   permet qu'un double scalaire).
 
-- **Événements et écouteurs** (`events`, `addlistener`, `notify`) : les
-  `events` sont analysés, les écouteurs manquent. Les **classes poignées**
-  (`classdef X < handle`), elles, partagent bien leur état : une méthode
-  qui écrit dans l'objet se voit depuis toutes ses copies.
-- **`matlab.unittest`** : le cadre de tests à classes. Les tests de
-  MatLibre sont des scripts à `assert`.
+- **Événements et écouteurs** : `events`, `addlistener`, `listener`,
+  `notify`, `event.EventData` (et ses sous-classes), `event.listener`
+  (`Enabled`, `Recursive`, `delete`), `event.proplistener` et
+  `event.PropertyEvent` pour `PreSet`, `PostSet`, `PreGet`, `PostGet` sur
+  les propriétés `SetObservable` et `GetObservable`. Les rappels
+  s'appellent dans l'ordre où les écouteurs ont été créés (MATLAB ne le
+  garantit pas) ; une erreur dans un rappel s'écrit en avertissement
+  (`MatLibre:notify:rappel`, texte propre à MatLibre) et n'empêche pas les
+  autres. Un rappel `Recursive` qui redéclenche son événement s'arrête
+  sur `MATLAB:recursionLimit`. Un écouteur ne retient pas sa source : sa
+  propriété `Source` (en lecture seule, comme `EventName`) est vide quand
+  la source n'existe plus, et les écouteurs d'`addlistener` meurent avec
+  elle — sauf quand le rappel capture la source (`@(s, e) obj.reagir()`) :
+  MatLibre n'a pas de ramasse-cycles, et la source et l'écouteur restent
+  alors en mémoire jusqu'à `delete(el)`. Les travailleurs d'un `parfor` n'appellent pas les rappels du
+  client. Manquent : les sources qui sont des tableaux d'objets,
+  `delete` sur un tableau d'écouteurs (`delete(els)` : les éléments d'un
+  tableau d'objets poignées n'y gardent pas leur identité),
+  `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess`,
+  `isvalid` et `delete` sur un objet poignée quelconque (ils ne valent
+  que pour un écouteur), et la source d'un événement de propriété est une
+  structure (`Name`, `DefiningClass`) au lieu d'un
+  `matlab.metadata.Property`. Les refus (événement non déclaré, propriété
+  non observable) portent des identifiants `MatLibre:…`, leurs textes
+  n'étant pas publiés. Les **classes poignées** (`classdef X < handle`)
+  partagent bien leur état : une méthode qui écrit dans l'objet se voit
+  depuis toutes ses copies.
+- **`matlab.unittest`** : les classes de test (`matlab.unittest.TestCase`,
+  blocs `Test`, `TestMethodSetup`, `TestMethodTeardown`,
+  `TestClassSetup`, `TestClassTeardown`, superclasses d'abord, `TestTags`),
+  `addTeardown` (à l'envers), les qualifications `verify`, `assert`,
+  `assume` et `fatalAssert` de True, False, Equal (`AbsTol`, `RelTol`),
+  NotEqual, ReturnsTrue, Fail, Error, Warning, WarningFree, GreaterThan,
+  GreaterThanOrEqual, LessThan, LessThanOrEqual, Empty, NotEmpty, Size,
+  Length, NumElements, Class, InstanceOf, Substring et Matches, avec le
+  diagnostic de MATLAB (« Verification failed. », « Framework
+  Diagnostic: », « Stack Information: »), `forInteractiveUse`,
+  `run(testCase)`, `runtests` et `testsuite` (dossier, fichier, classe,
+  « Classe/methode » ; `Name`, `ProcedureName`, `Tag`, `BaseFolder`,
+  `IncludeSubfolders`), `TestSuite.fromClass`, `fromFile`, `fromFolder`,
+  `fromName`, `fromMethod`, `selectIf`, et `TestResult` (affichage et
+  « Totals: », `table`, `assertSuccess`). La syntaxe `?Classe` rend la
+  métaclasse. Les textes viennent des pages de MathWorks ; n'y figurent
+  pas, et sont donc à confronter à MATLAB : « Assertion failed. »,
+  « Assumption failed. » et « Fatal assertion failed. » (et leurs formes
+  « … failed in X/y. » dans le lanceur), les raisons « Failed by
+  assertion. » et « Filtered by assumption. » du résumé, ce qu'écrit une
+  qualification assert, assume ou fatalAssert qui passe en interactif, le
+  message d'une erreur dans le diagnostic de `verifyError` levée dans une
+  fonction anonyme, l'ordre des `TestMethodTeardown` d'une superclasse
+  (après ceux de la sous-classe ici), l'échec de `verifyMatches` et
+  `verifySubstring` sur une valeur qui n'est pas un texte, et la forme
+  d'une comparaison avec `AbsTol` et `RelTol` à la fois qui échoue ;
+  l'arrêt par `fatalAssert` lève `MatLibre:unittest:fatale`.
+  Une tolérance d'une autre classe que la valeur est ignorée, avec la
+  raison « The tolerance was ignored. The tolerance as specified does not
+  support comparisons of single values. » (page AbsoluteTolerance), écrite
+  ici après « The numeric values are not equal… », ordre que la page ne
+  montre pas. Un diagnostic donné par une fonction ne s'évalue qu'en cas
+  d'échec, et vaut ce qu'elle écrit. Une ligne de « Stack Information »
+  sans fichier connu (méthode statique d'une autre classe) s'écrit
+  « In nom at ligne ». `verifyWarning` ne voit que le dernier
+  avertissement (`lastwarn`) et les rend muets ; `verifyError` qui passe
+  ne rend pas de sorties (`<missing>` n'existe pas : il lève une erreur),
+  et `verifyError(f, ?SousClasseDeMException)` échoue : une sous-classe
+  d'`MException` levée par `throw` arrive comme un `MException` sans
+  identifiant. Le lanceur fait du dossier d'un groupe de tests le dossier
+  courant et l'ajoute au chemin le temps de le lancer ; une assertion
+  fatale laisse passer les rangements, écrit les diagnostics notés, puis
+  lève l'erreur ; un échec dans `TestClassTeardown` fait échouer le
+  dernier test de la classe. La table des échecs
+  (`Failure table`) s'affiche avec la mise en forme des tables de
+  MatLibre. Un script de test est un seul test, non un test par section
+  `%%`. Manquent : les tests en fonctions (`functiontests`), les
+  paramètres (`TestParameter`), les fixations (`applyFixture`,
+  `SharedTestFixtures`), les contraintes (`verifyThat`, `IsEqualTo`…),
+  `verifySameHandle`, `log`, `onFailure`, les greffons et les rapports,
+  et `import` (on écrit `matlab.unittest.TestSuite.fromClass` en
+  entier).
 - **Mots-clés de `classdef`** : `properties`, `methods`, `events` et
   `enumeration` sont sensibles au contexte, comme dans MATLAB — ce sont
   des mots-clés dans un `classdef`, des identificateurs partout ailleurs,
@@ -134,8 +211,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   et `Constant` sont appliqués ; le code de la classe (méthodes,
   accesseurs, fonctions locales du fichier, fonctions anonymes nées dans
   une méthode) a accès à ses membres restreints, et une valeur par défaut
-  s'évalue dans la classe qui la déclare. Les messages sont ceux de MATLAB
-  pour la lecture (« Getting the 'X' property of the 'C' class is not
+  s'évalue dans la classe qui la déclare, où elle voit les fonctions
+  locales du fichier et son dossier `private/`. Les messages sont ceux de
+  MATLAB pour la lecture (« Getting the 'X' property of the 'C' class is not
   allowed. », `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte
   « Setting the 'X' property of the 'C' class is not allowed. »
   (`MATLAB:class:SetProhibited`) est celui d'une version ancienne de
@@ -144,6 +222,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   property of class 'C' because it is read-only. » (MATLAB R2021a), sous
   l'identifiant `MatLibre:classe:constante`, celui de MATLAB n'étant pas
   publié. Une écriture `obj.P(k) = v` demande aussi le droit de lecture.
+  Un objet poignée rangé dans une propriété en lecture seule se modifie
+  du dehors (`a.PropHandle.Hprop = 7`), un objet valeur non, comme le dit
+  la page « Properties Containing Objects » ; MatLibre étend la règle à
+  une poignée rangée dans une cellule ou une structure de la propriété
+  (`robot.Bodies{1}.Mass = 2`) et à une `containers.Map`, cas que la
+  page ne traite pas, et à une poignée qui définit `subsasgn` ; un tableau
+  de poignées (`r.Hs(2).X = 5`) reste refusé, ses éléments n'y gardant
+  pas leur identité. La page cite pour le refus un
+  autre texte (« You cannot set the read-only property 'PropValue' of
+  ReadOnlyProps. »).
   `struct(obj)` rend tout, sans l'avertissement de MATLAB. `Hidden` et
   l'accès réglent ce que montrent `properties`, `fieldnames`, `methods`
   (ni méthode cachée ou restreinte, ni accesseur `get.X`) et l'affichage
@@ -169,11 +257,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   calls the constructor of each superclass class to initialize the
   object »), qui y est donc de la classe de l'enfant — `class(obj)` y vaut
   l'enfant et une méthode redéfinie y est celle de l'enfant ; la page ne
-  le dit pas en toutes lettres, à confronter à MATLAB. Manquent encore :
-  l'appel implicite, sans argument, du constructeur d'un parent que le
-  constructeur de l'enfant n'appelle pas (« MATLAB implicitly calls these
-  constructors with no arguments »), et les refus d'un appel au parent
-  conditionnel, répété ou placé après un usage de l'objet.
+  le dit pas en toutes lettres, à confronter à MATLAB. Un parent que le
+  constructeur de l'enfant n'appelle pas est construit sans argument
+  (« MATLAB implicitly calls these constructors with no arguments »),
+  avant le corps du constructeur de l'enfant — la page ne dit pas quand.
+  Une classe sans constructeur transmet ses arguments à son premier
+  parent, jusqu'au grand-parent s'il le faut, et construit les autres sans
+  argument. Manquent les refus d'un appel au parent conditionnel, répété
+  ou placé après un usage de l'objet, la déclaration dans le classdef de
+  la signature d'une méthode écrite dans son propre fichier d'un dossier
+  `@C` (la méthode, elle, a bien accès aux membres de `C`), et le
+  constructeur désigné par une poignée (`@C`).
+- **Propriétés privées redéclarées** : une sous-classe qui redéclare une
+  propriété privée de son parent en partage la valeur avec lui, MatLibre
+  rangeant les propriétés à plat ; MATLAB en garde deux (« methods that
+  refer to this property access the property of the class defining the
+  method »). Les méthodes du parent y ont accès, mais lisent la valeur
+  de la sous-classe.
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur
