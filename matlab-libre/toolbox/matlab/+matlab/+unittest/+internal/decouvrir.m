@@ -168,10 +168,11 @@ function suite = depuisFichier(chemin, exiger)
     suite = matlab.unittest.Test.empty(1, 0);
     [dossier, base] = fileparts(chemin);
     dossier = absolu(dossier);
-    ajouterDossier(dossier);
-    switch genreDeFichier(chemin, base)
+    [racine, prefixe] = espaceDeNoms(dossier);
+    ajouterDossier(racine);
+    switch genreDeFichier(chemin, [prefixe base])
         case 'classdef'
-            suite = depuisClasse(base, exiger);
+            suite = depuisClasse([prefixe base], exiger);
         case 'script'
             suite = matlab.unittest.Test(base, base, '', dossier, {}, fullfile(dossier, ...
                                                                                [base '.m']));
@@ -184,13 +185,31 @@ function suite = depuisFichier(chemin, exiger)
     end
 end
 
+function [racine, prefixe] = espaceDeNoms(dossier)
+% Un dossier d'espace de noms (« t/+p/+q ») : ses classes se nomment
+% « p.q.Classe » (PREFIXE « p.q. »), et c'est le dossier au-dessus du
+% premier « + » (RACINE, « t ») qui va sur le chemin (« For test files
+% defined in namespaces, the base folder is the parent of the top-level
+% namespace folder »). Un dossier « @Classe » se traite de même.
+    racine = dossier;
+    prefixe = '';
+    [parent, feuille] = fileparts(racine);
+    while ~isempty(feuille) && any(feuille(1) == '+@')
+        if feuille(1) == '+'
+            prefixe = [feuille(2:end) '.' prefixe]; %#ok<AGROW>
+        end
+        racine = parent;
+        [parent, feuille] = fileparts(racine);
+    end
+end
+
 function suite = depuisDossier(dossier, sousDossiers, paquet)
 % Les tests d'un dossier ; PAQUET est le préfixe « p.q. » d'un dossier
 % d'espace de noms, que IncludeSubfolders parcourt aussi.
     if nargin < 3
-        paquet = '';
         dossier = absolu(dossier);
-        ajouterDossier(dossier);
+        [racine, paquet] = espaceDeNoms(dossier);
+        ajouterDossier(racine);
     end
     suite = matlab.unittest.Test.empty(1, 0);
     fichiers = dir(fullfile(dossier, '*.m'));

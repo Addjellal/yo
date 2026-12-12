@@ -269,6 +269,20 @@ assert(isequal(journalTests, {'range'}), 'fatalAssert : les rangements passent')
 assert(~any(strcmp(strsplit(path, pathsep), dossierFatal)), ...
        'runtests retablit le chemin');
 rmdir(dossierFatal, 's');
+% Un fichier d'un dossier d'espace de noms : son test porte le nom
+% qualifie (« The test name includes the namespace name, filename ... »),
+% et le dossier de base est le parent du premier dossier « + ».
+espace = fullfile(fileparts(mfilename('fullpath')), 'unittest', 'espace');
+fichierEspace = fullfile(espace, '+essaitests', 'EspaceEssai.m');
+s = matlab.unittest.TestSuite.fromFile(fichierEspace);
+assert(isequal({s.Name}, {'essaitests.EspaceEssai/premier'}), 'fromFile : nom qualifie');
+assert(strcmp(s(1).BaseFolder, espace), 'fromFile : dossier de base');
+evalc('re = runtests(fichierEspace);');
+assert(numel(re) == 1 && re.Passed, 'runtests d''un fichier d''espace de noms');
+evalc('re = runtests(fullfile(espace, ''+essaitests''));');
+assert(numel(re) == 1 && re.Passed && strcmp(re.Name, 'essaitests.EspaceEssai/premier'), ...
+       'runtests d''un dossier d''espace de noms');
+assert(~any(strcmp(strsplit(path, pathsep), espace)), 'runtests retablit le chemin');
 % L'assertion fatale hors d'un test : dans TestClassSetup, son diagnostic
 % s'ecrit et la classe se range ; dans un rangement, les rangements
 % suivants passent, aucun deux fois (« The framework then displays
