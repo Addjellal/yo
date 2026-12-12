@@ -521,6 +521,20 @@ if(MATLIBRE_TESTS)
   set_tests_properties(console_options PROPERTIES PASS_REGULAR_EXPRESSION "42")
   add_test(NAME console_option_inconnue COMMAND matlibre --option-inconnue)
   set_tests_properties(console_option_inconnue PROPERTIES WILL_FAIL TRUE)
+  # « --test » : reussit quand tous les tests passent ; echoue sur un
+  # fichier de tests en fonctions, que MatLibre ne sait pas lancer, et
+  # quand aucun test ne tourne, au lieu de rendre 0 en silence.
+  add_test(NAME console_test_reussi
+           COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/espace/+essaitests)
+  add_test(NAME console_test_en_fonctions
+           COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/enfonctions)
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/console_test_vide)
+  add_test(NAME console_test_vide
+           COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                   ${CMAKE_CURRENT_BINARY_DIR}/essais/console_test_vide)
+  set_tests_properties(console_test_en_fonctions console_test_vide PROPERTIES WILL_FAIL TRUE)
   if(UNIX)
     add_test(NAME console_silencieuse
              COMMAND sh -c "echo 'disp(6*7)' | '$<TARGET_FILE:matlibre>' -q")

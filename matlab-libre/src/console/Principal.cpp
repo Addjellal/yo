@@ -412,7 +412,9 @@ int main(int argc, char** argv) {
                       << "  -e, --eval EXPR    evalue EXPR puis quitte\n"
                       << "  -q, --quiet        pas de banniere\n"
                       << "  --path DOSSIER     ajoute DOSSIER au chemin de recherche\n"
-                      << "  --test DOSSIER     execute les fichiers de test du dossier\n"
+                      << "  --test DOSSIER     execute les tests du dossier ; echoue si un\n"
+                      << "                     test echoue, si aucun ne tourne, ou sur des\n"
+                      << "                     tests ecrits en fonctions\n"
                       << "  -v, --version      affiche la version\n"
                       << "  --                 fin des options (script dont le nom "
                          "commence par -)\n";
@@ -459,11 +461,20 @@ int main(int argc, char** argv) {
                 return 0;
             } else if (a == "--test") {
                 std::string dossier = (k + 1 < arguments.size()) ? arguments[k + 1] : "tests";
-                std::vector<Valeur> v = {Valeur::texte(dossier)};
+                // InvalidFileFoundAction="error" : un fichier de test que
+                // MatLibre ne sait pas lancer (des tests écrits en
+                // fonctions) fait échouer la commande au lieu d'être sauté
+                // en silence.
+                std::vector<Valeur> v = {Valeur::texte(dossier),
+                                         Valeur::texte("InvalidFileFoundAction"),
+                                         Valeur::texte("error")};
                 auto r = it.appeler("runtests", v, 1);
                 // Un tableau de matlab.unittest.TestResult : en échec si l'un
-                // des tests a échoué.
-                if (r.empty()) return 1;
+                // des tests a échoué, ou si aucun n'a tourné.
+                if (r.empty() || r[0].nelem() == 0) {
+                    std::cerr << "matlibre: aucun test dans « " << dossier << " »\n";
+                    return 1;
+                }
                 for (std::size_t k = 0; k < r[0].nelem(); ++k)
                     if (r[0].aChamp("Failed") && r[0].champ("Failed", k).vrai()) return 1;
                 return 0;

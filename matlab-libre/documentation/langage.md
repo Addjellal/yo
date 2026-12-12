@@ -179,7 +179,9 @@ matlibre                     interpréteur interactif
 matlibre script.m a b        exécute un script, argv contient {'a','b'}
 matlibre -e "expression"     évalue puis quitte
 matlibre --path DOSSIER ...  ajoute un dossier au chemin de recherche
-matlibre --test DOSSIER      exécute les fichiers test_*.m du dossier
+matlibre --test DOSSIER      lance les tests du dossier (runtests), en échec
+                             si un test échoue, si aucun ne tourne ou si le
+                             dossier porte des tests écrits en fonctions
 ```
 
 Au terminal, la ligne de commande s'édite comme dans la fenêtre de

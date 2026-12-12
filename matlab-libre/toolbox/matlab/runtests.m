@@ -9,6 +9,11 @@ function resultats = runtests(varargin)
 %   échouer.
 %   RUNTESTS(..., Name=N, ProcedureName=P, Tag=T, BaseFolder=D) filtre
 %   (jokers * et ?), IncludeSubfolders=true descend dans les sous-dossiers.
+%   Un fichier de tests écrits en fonctions (functiontests), que MatLibre
+%   ne sait pas lancer, vaut un avertissement par fichier ;
+%   InvalidFileFoundAction="error" en fait une erreur. Un échec ne lève
+%   pas d'erreur : ASSERTSUCCESS(RUNTESTS(...)) en lève une, pour une
+%   intégration continue.
 %
 %   L'exécution s'écrit comme dans MATLAB (« Running Classe », un point par
 %   test, « Done Classe »), avec le diagnostic de chaque échec et le

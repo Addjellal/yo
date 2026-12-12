@@ -6,18 +6,20 @@ function suite = decouvrir(genre, cible, varargin)
 %   « Classe/methode ») ou 'auto' (ce que reçoit runtests : un dossier, un
 %   fichier, un nom, ou une cellule de ceux-là). Les options Name=,
 %   ProcedureName=, Tag= et BaseFolder= filtrent ; IncludeSubfolders=
-%   (ou IncludingSubfolders=) descend dans les sous-dossiers.
+%   (ou IncludingSubfolders=) descend dans les sous-dossiers ;
+%   InvalidFileFoundAction= ('warn' ou 'error') dit ce que devient un
+%   fichier de tests écrits en fonctions trouvé dans un dossier.
 %
 %   Une classe de test dérive de matlab.unittest.TestCase ; un script de
 %   test, dans un dossier, a un nom qui commence ou finit par « test ».
-%   Les tests écrits en fonctions (functiontests) ne sont pas pris.
+%   Les tests écrits en fonctions (functiontests) ne sont pas lancés.
 %
 %   Exemple :
 %      s = matlab.unittest.internal.decouvrir('classe', 'matlab.unittest.TestCase');
 %      isempty(s)    % 1
 %
 %   Voir aussi MATLAB.UNITTEST.TESTSUITE, RUNTESTS, TESTSUITE.
-    [sousDossiers, filtres] = lireOptions(varargin);
+    [sousDossiers, filtres, invalide] = lireOptions(varargin);
     % Les dossiers ajoutés au chemin pour trouver les classes en sont ôtés
     % à la fin : le lanceur les y remet le temps de lancer leurs tests.
     global matlibreDossiersAjoutes
@@ -33,7 +35,7 @@ function suite = decouvrir(genre, cible, varargin)
         case 'fichier'
             suite = depuisFichier(char(cible), true);
         case 'dossier'
-            suite = depuisDossier(char(cible), sousDossiers);
+            suite = depuisDossier(char(cible), sousDossiers, invalide);
         case 'nom'
             suite = depuisNom(char(cible));
         otherwise
@@ -43,7 +45,7 @@ function suite = decouvrir(genre, cible, varargin)
             cible = cellstr(cible);
             suite = matlab.unittest.Test.empty(1, 0);
             for k = 1:numel(cible)
-                suite = [suite, depuisCible(cible{k}, sousDossiers)]; %#ok<AGROW>
+                suite = [suite, depuisCible(cible{k}, sousDossiers, invalide)]; %#ok<AGROW>
             end
     end
     suite = matlab.unittest.internal.filtrer(suite, filtres);
@@ -59,7 +61,7 @@ end
 
 function d = absolu(d)
 % Un dossier absolu : le lanceur change de dossier courant.
-    if isempty(d)
+    if isempty(d) || strcmp(d, '.')
         d = pwd;
     elseif ~(d(1) == '/' || d(1) == '\' || (numel(d) > 1 && d(2) == ':'))
         d = fullfile(pwd, d);
@@ -75,9 +77,10 @@ function ajouterDossier(dossier)
     end
 end
 
-function [sousDossiers, filtres] = lireOptions(options)
+function [sousDossiers, filtres, invalide] = lireOptions(options)
     sousDossiers = false;
     filtres = {};
+    invalide = 'warn';
     if mod(numel(options), 2) ~= 0
         error('MATLAB:InputParser:ParamMissingValue', 'Name-value arguments must come in pairs.');
     end
@@ -88,6 +91,15 @@ function [sousDossiers, filtres] = lireOptions(options)
                 sousDossiers = logical(options{k + 1});
             case {'name', 'procedurename', 'tag', 'basefolder'}
                 filtres = [filtres, options(k:k + 1)]; %#ok<AGROW>
+            case 'invalidfilefoundaction'
+                % « "warn" (default) | "error" » : ce que devient un
+                % fichier de test que le cadre ne sait pas lancer, dans un
+                % dossier.
+                invalide = lower(char(options{k + 1}));
+                if ~any(strcmp(invalide, {'warn', 'error'}))
+                    error('MatLibre:unittest:actionInvalide', ...
+                          'InvalidFileFoundAction must be "warn" or "error".');
+                end
             otherwise
                 error('MatLibre:unittest:optionNonPrise', ...
                       'MatLibre does not support the ''%s'' option of the test framework.', nom);
@@ -95,11 +107,11 @@ function [sousDossiers, filtres] = lireOptions(options)
     end
 end
 
-function suite = depuisCible(c, sousDossiers)
+function suite = depuisCible(c, sousDossiers, invalide)
 % Ce que reçoit runtests : un dossier, un fichier, « Classe/methode », un
 % nom de classe ou de script.
     if isfolder(c)
-        suite = depuisDossier(c, sousDossiers);
+        suite = depuisDossier(c, sousDossiers, invalide);
     elseif numel(c) > 2 && strcmpi(c(end - 1:end), '.m') && isfile(c)
         suite = depuisFichier(c, true);
     elseif contains(c, '/') && ~isempty(matlibre_methodesTest(strtok(c, '/')))
@@ -203,10 +215,12 @@ function [racine, prefixe] = espaceDeNoms(dossier)
     end
 end
 
-function suite = depuisDossier(dossier, sousDossiers, paquet)
+function suite = depuisDossier(dossier, sousDossiers, invalide, paquet)
 % Les tests d'un dossier ; PAQUET est le préfixe « p.q. » d'un dossier
-% d'espace de noms, que IncludeSubfolders parcourt aussi.
-    if nargin < 3
+% d'espace de noms, que IncludeSubfolders parcourt aussi. INVALIDE dit
+% ce que devient un fichier de test que MatLibre ne sait pas lancer :
+% 'warn', un avertissement par fichier, 'error', une erreur.
+    if nargin < 4
         dossier = absolu(dossier);
         [racine, paquet] = espaceDeNoms(dossier);
         ajouterDossier(racine);
@@ -226,10 +240,22 @@ function suite = depuisDossier(dossier, sousDossiers, paquet)
             if ~isempty(info) && info.EstTestCase
                 suite = [suite, depuisClasse([paquet base], false)]; %#ok<AGROW>
             end
-        elseif isempty(paquet) && strcmp(genre, 'script') && ...
-                (strncmpi(base, 'test', 4) || ...
-                 (numel(base) >= 4 && strcmpi(base(end - 3:end), 'test')))
+        elseif isempty(paquet) && strcmp(genre, 'script') && nommeTest(base)
             suite = [suite, depuisFichier(chemin, false)]; %#ok<AGROW>
+        elseif strcmp(genre, 'function') && nommeTest(base) && ...
+                ~isempty(regexp(fileread(chemin), '(^|\W)functiontests\s*\(', 'once'))
+            % Un fichier de tests écrits en fonctions (« a main function
+            % ... must return the test array ... using a call to the
+            % functiontests function ») : MatLibre ne sait pas le lancer.
+            % Il ne passe pas en silence : un « --test » ou une
+            % intégration continue croirait sinon ses tests réussis.
+            texte = sprintf(['''%s'' is a function-based test file: MatLibre runs ' ...
+                             'class-based and script-based tests, not function-based ' ...
+                             'tests.'], chemin);
+            if strcmp(invalide, 'error')
+                error('MatLibre:unittest:testsEnFonctions', '%s', texte);
+            end
+            warning('MatLibre:unittest:testsEnFonctions', '%s', texte);
         end
     end
     if sousDossiers
@@ -241,13 +267,20 @@ function suite = depuisDossier(dossier, sousDossiers, paquet)
                 continue;
             end
             if nom(1) == '+'
-                suite = [suite, depuisDossier(fullfile(dossier, nom), true, ...
+                suite = [suite, depuisDossier(fullfile(dossier, nom), true, invalide, ...
                                               [paquet nom(2:end) '.'])]; %#ok<AGROW>
             elseif isempty(paquet)
-                suite = [suite, depuisDossier(fullfile(dossier, nom), true)]; %#ok<AGROW>
+                suite = [suite, depuisDossier(fullfile(dossier, nom), true, ...
+                                              invalide)]; %#ok<AGROW>
             end
         end
     end
+end
+
+function oui = nommeTest(base)
+% Un nom qui commence ou finit par « test », sans égard à la casse.
+    oui = strncmpi(base, 'test', 4) || ...
+          (numel(base) >= 4 && strcmpi(base(end - 3:end), 'test'));
 end
 
 function genre = genreDeFichier(chemin, nomClasse)

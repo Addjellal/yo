@@ -283,6 +283,26 @@ evalc('re = runtests(fullfile(espace, ''+essaitests''));');
 assert(numel(re) == 1 && re.Passed && strcmp(re.Name, 'essaitests.EspaceEssai/premier'), ...
        'runtests d''un dossier d''espace de noms');
 assert(~any(strcmp(strsplit(path, pathsep), espace)), 'runtests retablit le chemin');
+% Un fichier de tests ecrits en fonctions, que MatLibre ne sait pas lancer,
+% est un fichier invalide : un avertissement par fichier et les autres
+% tests tournent (InvalidFileFoundAction "warn", le defaut), ou une erreur
+% ("error").
+enFonctions = fullfile(fileparts(mfilename('fullpath')), 'unittest', 'enfonctions');
+lastwarn('');
+evalc('re = runtests(enFonctions);');
+[~, idAvertissement] = lastwarn;
+assert(strcmp(idAvertissement, 'MatLibre:unittest:testsEnFonctions'), ...
+       'un fichier de tests en fonctions est signale');
+assert(numel(re) == 1 && re.Passed && strcmp(re.Name, 'testVoisinEssai'), ...
+       'les autres tests du dossier tournent');
+identifiant = '';
+try
+    evalc('runtests(enFonctions, ''InvalidFileFoundAction'', ''error'');');
+catch err
+    identifiant = err.identifier;
+end
+assert(strcmp(identifiant, 'MatLibre:unittest:testsEnFonctions'), ...
+       'InvalidFileFoundAction="error" refuse le fichier');
 % L'assertion fatale hors d'un test : dans TestClassSetup, son diagnostic
 % s'ecrit et la classe se range ; dans un rangement, les rangements
 % suivants passent, aucun deux fois (« The framework then displays

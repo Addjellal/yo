@@ -159,7 +159,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   dernier test de la classe. La table des échecs
   (`Failure table`) s'affiche avec la mise en forme des tables de
   MatLibre. Un script de test est un seul test, non un test par section
-  `%%`. Manquent : les tests en fonctions (`functiontests`), les
+  `%%`. Un fichier de tests en fonctions trouvé dans un dossier compte
+  pour un fichier invalide (`InvalidFileFoundAction`, « a test file that
+  the framework cannot run ») : un avertissement par fichier, ou une
+  erreur avec `"error"`, que prend `matlibre --test`. Un test d'un
+  dossier `+pkg` se nomme `pkg.Classe/methode`. Manquent : les tests en
+  fonctions (`functiontests`), les
   paramètres (`TestParameter`), les fixations (`applyFixture`,
   `SharedTestFixtures`), les contraintes (`verifyThat`, `IsEqualTo`…),
   `verifySameHandle`, `log`, `onFailure`, les greffons et les rapports,
