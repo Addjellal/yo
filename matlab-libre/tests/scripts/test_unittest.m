@@ -269,6 +269,30 @@ assert(isequal(journalTests, {'range'}), 'fatalAssert : les rangements passent')
 assert(~any(strcmp(strsplit(path, pathsep), dossierFatal)), ...
        'runtests retablit le chemin');
 rmdir(dossierFatal, 's');
+% L'assertion fatale hors d'un test : dans TestClassSetup, son diagnostic
+% s'ecrit et la classe se range ; dans un rangement, les rangements
+% suivants passent, aucun deux fois (« The framework then displays
+% diagnostic information for the failure and aborts the test session »).
+fatales = fullfile(fileparts(mfilename('fullpath')), 'unittest', 'fatales');
+cas = {'FataleMiseEnPlaceEssai', ...
+          {'mise en place', 'rangement de classe', 'demontage de classe'}, ...
+          'diagnostic de la mise en place'
+       'FataleRangementEssai', ...
+          {'test', 'second rangement', 'rangement', 'demontage', ...
+           'rangement de classe', 'demontage de classe'}, ...
+          'diagnostic du rangement'
+       'FataleRangementClasseEssai', ...
+          {'test', 'rangement de classe', 'demontage de classe'}, ...
+          'diagnostic du rangement de classe'};
+for k = 1:size(cas, 1)
+    identifiant = '';
+    journalTests = {};
+    sortie = evalc(['try, runtests(fullfile(fatales, [cas{k, 1} ''.m''])); ' ...
+                    'catch err, identifiant = err.identifier; end']);
+    assert(strcmp(identifiant, 'MatLibre:unittest:fatale'), [cas{k, 1} ' : session abandonnee']);
+    assert(isequal(journalTests, cas{k, 2}), [cas{k, 1} ' : rangements, une fois chacun']);
+    assert(numel(strfind(sortie, cas{k, 3})) == 1, [cas{k, 1} ' : diagnostic ecrit une fois']);
+end
 % Un dossier vide ; un échec dans le rangement de classe ; une méthode
 % héritée dans la pile ; une méthode « qualifier » d'une classe de test ;
 % un script qui tourne sous son nom, dans son dossier.

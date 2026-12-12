@@ -483,7 +483,14 @@ function [resultats, resume] = executerClasse(suite)
     if ~arret
         modele.CadreInteractif = false;
         modele.CadreNomTest = nomClasse;
-        arret = ~executerMethodes(modele, info.TestClassSetup, false);
+        try
+            arret = ~executerMethodes(modele, info.TestClassSetup, false);
+        catch err
+            % Une assertion fatale dans la mise en place de la classe : son
+            % diagnostic s'écrit, la classe se range, puis la session
+            % s'arrête.
+            abandonnerClasse(err, modele, info, ouverte, 0);
+        end
         ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
         modele.CadreBlocs = {};
     end
@@ -505,16 +512,21 @@ function [resultats, resume] = executerClasse(suite)
             tc.CadreNomTest = t.Name;
             tc.CadreBlocs = {};
             tc.CadreDemontages = {};
+            % L'étape atteinte : une assertion fatale ne refait pas un
+            % rangement déjà passé.
+            etape = 0;
             try
                 if executerMethodes(tc, info.TestMethodSetup, false)
                     executerMethodes(tc, {t.ProcedureName}, false);
                 end
+                etape = 1;
                 executerMethodes(tc, fliplr(info.TestMethodTeardown), true);
+                etape = 2;
                 demonter(tc);
             catch err
                 % Une assertion fatale abandonne la session ; on range tout de
                 % même ce qui peut l'être et l'on écrit les diagnostics notés.
-                abandonner(err, tc, modele, info);
+                abandonner(err, tc, modele, info, etape);
             end
             echoue = tc.CadreEchoue;
             incomplet = tc.CadreIncomplet;
@@ -539,12 +551,13 @@ function [resultats, resume] = executerClasse(suite)
         modele.CadreEchoue = false;
         modele.CadreIncomplet = false;
         modele.CadreRaisons = {};
+        etape = 0;
         try
             executerMethodes(modele, fliplr(info.TestClassTeardown), true);
+            etape = 1;
             demonter(modele);
         catch err
-            imprimerBlocs(modele.CadreBlocs, ouverte);
-            rethrow(err);
+            abandonnerClasse(err, modele, info, ouverte, etape + 1);
         end
         ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
         if modele.CadreEchoue || modele.CadreIncomplet
@@ -567,28 +580,57 @@ function [resultats, resume] = executerClasse(suite)
     fprintf('Done %s\n__________\n\n', nomClasse);
 end
 
-function abandonner(err, tc, modele, info)
+function abandonner(err, tc, modele, info, etape)
 % Après une erreur qui n'est pas d'un test (l'assertion fatale) : les
-% rangements du test et de la classe passent, les diagnostics notés
-% s'écrivent, puis l'erreur remonte.
+% rangements du test que l'ETAPE atteinte n'a pas encore passés (0 : aucun,
+% 1 : TestMethodTeardown commencé, 2 : addTeardown commencé), puis ceux de
+% la classe ; les diagnostics notés s'écrivent, puis l'erreur remonte.
     if ~strcmp(err.identifier, 'MatLibre:unittest:fatale')
         rethrow(err);
     end
-    try
-        executerMethodes(tc, fliplr(info.TestMethodTeardown), true);
-    catch
+    if etape < 1
+        try
+            executerMethodes(tc, fliplr(info.TestMethodTeardown), true);
+        catch
+        end
     end
-    try
-        demonter(tc);
-    catch
+    if etape < 2
+        try
+            demonter(tc);
+        catch
+        end
     end
     imprimerBlocs(tc.CadreBlocs, true);
-    try
-        executerMethodes(modele, fliplr(info.TestClassTeardown), true);
-        demonter(modele);
-    catch
+    abandonnerClasse(err, modele, info, true, 0);
+end
+
+function abandonnerClasse(err, modele, info, ouverte, etape)
+% L'assertion fatale vue au niveau de la classe : ses diagnostics notés
+% s'écrivent, les rangements de la classe que l'ETAPE n'a pas encore
+% passés (0 : aucun, 1 : TestClassTeardown commencé, 2 : addTeardown
+% commencé) passent, puis l'erreur remonte.
+    if ~strcmp(err.identifier, 'MatLibre:unittest:fatale')
+        imprimerBlocs(modele.CadreBlocs, ouverte);
+        rethrow(err);
     end
-    fprintf('\n');
+    ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
+    modele.CadreBlocs = {};
+    if etape < 1
+        try
+            executerMethodes(modele, fliplr(info.TestClassTeardown), true);
+        catch
+        end
+    end
+    if etape < 2
+        try
+            demonter(modele);
+        catch
+        end
+    end
+    ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
+    if ouverte
+        fprintf('\n');
+    end
     rethrow(err);
 end
 
@@ -620,6 +662,7 @@ function ok = executerMethodes(tc, noms, toutes)
 % Appelle les méthodes NOMS de TC ; la première qui s'arrête (assertion,
 % hypothèse, erreur) arrête les suivantes, sauf si TOUTES (les rangements).
     ok = true;
+    fatale = [];
     for k = 1:numel(noms)
         try
             tc.(noms{k})();
@@ -629,7 +672,14 @@ function ok = executerMethodes(tc, noms, toutes)
                 case {'MatLibre:unittest:assertion', 'MatLibre:unittest:hypothese'}
                     % déjà noté par la qualification
                 case 'MatLibre:unittest:fatale'
-                    rethrow(err);
+                    % Des rangements : les suivants passent quand même,
+                    % puis l'assertion fatale remonte.
+                    if ~toutes
+                        rethrow(err);
+                    end
+                    if isempty(fatale)
+                        fatale = err;
+                    end
                 otherwise
                     noterErreur(tc, err);
             end
@@ -638,24 +688,33 @@ function ok = executerMethodes(tc, noms, toutes)
             end
         end
     end
+    if ~isempty(fatale)
+        rethrow(fatale);
+    end
 end
 
 function demonter(tc)
 % Les rangements d'addTeardown, du dernier au premier.
     taches = tc.CadreDemontages;
     tc.CadreDemontages = {};
+    fatale = [];
     for k = numel(taches):-1:1
         try
             taches{k}{1}(taches{k}{2}{:});
         catch err
             if strcmp(err.identifier, 'MatLibre:unittest:fatale')
-                rethrow(err);
-            end
-            if ~any(strcmp(err.identifier, {'MatLibre:unittest:assertion', ...
-                                             'MatLibre:unittest:hypothese'}))
+                % Les rangements suivants passent, puis elle remonte.
+                if isempty(fatale)
+                    fatale = err;
+                end
+            elseif ~any(strcmp(err.identifier, {'MatLibre:unittest:assertion', ...
+                                                 'MatLibre:unittest:hypothese'}))
                 noterErreur(tc, err);
             end
         end
+    end
+    if ~isempty(fatale)
+        rethrow(fatale);
     end
 end
 
