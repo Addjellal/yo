@@ -1249,6 +1249,35 @@ colorbar('off');
 assert(isempty(strfind(matlibre_svg(), 'class="barreCouleurs"')));
 close all
 
+% E67 : « figure » ne cree pas d'axe (pages figure, gca, newplot de
+% MathWorks) ; gca, hold, les traces et les textes d'axe le creent ; clf
+% retire les axes ; ishold n'en cree pas ; gcf cree la figure qui manque.
+fv = figure;
+assert(isempty(get(fv, 'Children')), 'figure : aucun axe d''office');
+assert(isempty(get(fv, 'CurrentAxes')));
+assert(~ishold && isempty(get(fv, 'Children')), 'ishold ne cree pas d''axe');
+axv = gca;
+assert(numel(get(fv, 'Children')) == 1 && isequal(get(fv, 'CurrentAxes'), axv));
+clf;
+assert(isempty(get(fv, 'Children')), 'clf retire les axes');
+hold on;
+assert(numel(get(fv, 'Children')) == 1 && ishold, 'hold on cree l''axe');
+clf;
+title('t');
+assert(numel(get(fv, 'Children')) == 1, 'title cree l''axe');
+clf;
+plot(1:3);
+assert(numel(findobj(fv, 'Type', 'axes')) == 1 && numel(findobj(fv, 'Type', 'line')) == 1);
+close all
+gv = gcf;
+assert(isequal(get(groot, 'CurrentFigure'), gv) && isempty(get(gv, 'Children')), ...
+       'gcf cree une figure, sans axe');
+close all
+assert(isempty(get(groot, 'CurrentFigure')));
+xlabel('x');
+assert(numel(get(gcf, 'Children')) == 1, 'xlabel cree figure et axe');
+close all
+
 % Les enfants d'une figure sont ses axes : sans eux, un parcours de
 % l'arbre graphique s'arretait a la figure.
 figure;

@@ -440,6 +440,39 @@ int main(int argc, char** argv) {
             vue->render(&fond);
             verifier(qGray(fond.pixel(3, 3)) < 40, "Color 'k' peint le fond de la figure");
         }
+        // E67 : « figure » seul ouvre une fenêtre sans axe — son fond blanc,
+        // rien d'autre — ; la molette, un clic, la loupe et « Restaurer la
+        // vue » n'y trouvent rien à faire et n'en créent pas.
+        envoyer(fenetre, QStringLiteral("figure(8);"));
+        VueFigure* videVue = vueDe(8);
+        verifier(videVue && videVue->cadres().empty(), "une figure neuve n'a pas d'axe");
+        if (videVue) {
+            QImage blanc(640, 480, QImage::Format_ARGB32);
+            videVue->render(&blanc);
+            bool uni = true;
+            for (int y = 0; y < blanc.height() && uni; y += 7)
+                for (int x = 0; x < blanc.width() && uni; x += 7)
+                    if (blanc.pixel(x, y) != blanc.pixel(0, 0)) uni = false;
+            verifier(uni && qGray(blanc.pixel(0, 0)) > 250,
+                     "la fenetre d'une figure vide est blanche, sans boite ni texte");
+            const QPointF centre(videVue->width() / 2.0, videVue->height() / 2.0);
+            QWheelEvent molette(centre, videVue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
+                                Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(videVue, &molette);
+            videVue->choisirOutil(VueFigure::Outil::ZoomAvant);
+            souris(videVue, QEvent::MouseButtonPress, centre);
+            souris(videVue, QEvent::MouseMove, centre + QPointF(30, 30));
+            souris(videVue, QEvent::MouseButtonRelease, centre + QPointF(30, 30));
+            videVue->choisirOutil(VueFigure::Outil::Aucun);
+            videVue->restaurerVue();
+            if (const char* capture = std::getenv("MATLIBRE_CAPTURE_VIDE"))
+                videVue->window()->grab().save(QString::fromLocal8Bit(capture));
+            verifier(lire(QStringLiteral("fprintf('vide %d\\n', "
+                                         "numel(get(figure(8), 'Children')))"),
+                          QStringLiteral("vide 0")),
+                     "les gestes sur une figure vide n'y creent pas d'axe");
+        }
+        envoyer(fenetre, QStringLiteral("close(8)"));
         envoyer(fenetre, QStringLiteral("figure(9); set(gcf, 'Visible', 'off'); plot(1:3);"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
         bool invisible = true;

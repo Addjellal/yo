@@ -181,7 +181,7 @@ CLA  Vide l'axe courant.
 ```
 CLF  Efface la figure courante.
     CLF vide la figure courante de ses axes et de ses courbes, sans la
-    fermer.
+    fermer : elle reste sans axe jusqu'au tracé suivant.
 
     Syntaxe
        clf
@@ -189,6 +189,7 @@ CLF  Efface la figure courante.
     Exemples
        plot(1:10);
        clf                        % la fenêtre reste, vide
+       isempty(get(gcf, 'Children'))   % 1
 
     Voir aussi FIGURE, CLOSE, CLA, HOLD.
 ```
@@ -504,7 +505,9 @@ EXPORTGRAPHICS  Enregistre un axe ou une figure, rogné au plus près.
 
 ```
 FIGURE  Crée une fenêtre de figure, ou en active une.
-    FIGURE crée une nouvelle fenêtre et en fait la figure courante.
+    FIGURE crée une nouvelle fenêtre et en fait la figure courante. La
+    figure neuve n'a pas d'axe, comme dans MATLAB : le premier tracé
+    (PLOT, SURF...), GCA, AXES, SUBPLOT ou HOLD le crée.
     FIGURE(N) ou FIGURE(F) fait de la figure numéro N, ou de l'objet F,
     la figure courante, et la crée si elle n'existe pas.
     F = FIGURE(...) rend l'objet figure (matlab.ui.Figure), dont on lit et
@@ -525,6 +528,7 @@ FIGURE  Crée une fenêtre de figure, ou en active une.
 
     Exemples
        f = figure;                % une fenêtre neuve
+       isempty(f.Children)        % 1
        f.Name = 'Mesures';
        plot(1:10);
        figure(2); plot(rand(1,10));
@@ -591,7 +595,9 @@ FILL3  Polygones remplis de l'espace.
 ```
 GCA  Poignée des axes courants.
     AX = GCA rend une poignée vers les axes courants. On règle l'axe en
-    écrivant ses propriétés au point.
+    écrivant ses propriétés au point. Si la figure courante n'a pas
+    d'axe, GCA en crée un (et la figure, s'il n'y en a pas) ; pour lire
+    l'axe courant sans en créer, GET(GCF,'CurrentAxes'), vide sans axe.
 
     Propriétés réglables : XTick, YTick, XTickLabel, YTickLabel, XLim,
     YLim, XScale, YScale, XGrid, YGrid, Box, FontSize, Title, XLabel,
@@ -618,7 +624,8 @@ GCA  Poignée des axes courants.
 ```
 GCF  Poignée de la figure courante.
     F = GCF rend une poignée vers la figure courante. Propriétés :
-    Name, Number, Position, Type.
+    Name, Number, Position, Type. S'il n'y a pas de figure, GCF en crée
+    une, sans axe ; GET(GROOT,'CurrentFigure') la lit sans en créer.
 
     Syntaxe
        f = gcf
@@ -746,6 +753,7 @@ HOLD  Conserve ou efface le tracé précédent.
     HOLD ON conserve le tracé courant : les tracés suivants s'y ajoutent.
     HOLD OFF efface avant chaque nouveau tracé — c'est l'état par défaut.
     HOLD bascule d'un état à l'autre.
+    Si la figure n'a pas d'axe, HOLD en crée un.
 
     Syntaxe
        hold on
@@ -803,7 +811,8 @@ IMAGESC  Affiche une matrice en étalant ses valeurs sur toute la palette.
 ```
 ISHOLD  L'état de « hold » sur l'axe courant.
     ISHOLD rend vrai quand les tracés s'ajoutent au lieu de remplacer,
-    c'est-à-dire quand HOLD ON est en vigueur.
+    c'est-à-dire quand HOLD ON est en vigueur. Sur une figure sans axe,
+    ISHOLD rend faux sans créer d'axe ; sans figure, il en crée une.
 
     Une fonction qui dessine par-dessus une figure — une grille, un
     repère — s'en sert pour laisser l'axe comme elle l'a trouvé : elle

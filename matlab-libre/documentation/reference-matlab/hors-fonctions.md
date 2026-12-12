@@ -251,6 +251,18 @@ qu'ils ne font pas encore comme MATLAB.
   une surface, un polygone et un texte posé par `text` ; le titre, les
   étiquettes d'axe, la légende et la barre de couleurs ne le gardent pas
   encore.
+- **Création des axes** (pages `figure`, `gca`, `gcf`, `newplot`, `hold`,
+  `clf`, `ishold`, R2026b) : `figure` et `gcf` créent une figure sans
+  axe, `clf` en retire les axes, et l'axe naît au premier tracé, à `gca`,
+  `axes`, `subplot`, `hold` ou `cla`, comme le disent ces pages. Deux
+  points qu'elles ne tranchent pas : `title`, `xlabel`, `legend`,
+  `colorbar`, `axis`, `xlim`… créent l'axe qui manque, parce qu'ils
+  visent l'axe courant que `gca` crée (aucune page ne le dit
+  explicitement pour eux) ; `ishold` sur une figure existante sans axe
+  rend faux sans en créer (sa page ne dit que le cas sans figure : faux,
+  et une figure créée). La propriété `NextPlot` de la figure (`'new'`,
+  `'replace'`, `'replacechildren'`) n'est pas lue : la figure courante
+  est toujours réutilisée, comme avec `'add'`, la valeur par défaut.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
   `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;

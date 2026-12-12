@@ -1370,10 +1370,11 @@ FONCTION(fnFigure) {
         numero = 1;
         while (it.figures.count(numero)) ++numero;
     }
+    // Une figure neuve n'a pas d'axe (« figure; get(gcf,'Children') » est
+    // vide dans MATLAB) : le premier tracé, gca, axes ou hold le crée.
     if (!it.figures.count(numero)) {
         auto f = std::make_shared<Figure>();
         f->numero = numero;
-        ajouterAxes(*f);
         it.figures[numero] = f;
     }
     it.figureCourante = numero;
@@ -1424,9 +1425,10 @@ FONCTION(fnFigure) {
 
 FONCTION(fnClf) {
     INUTILISE
+    // clf retire tous les enfants de la figure, ses axes compris : la
+    // figure reste sans axe jusqu'au tracé suivant (page clf de MathWorks).
     auto f = figureCourante(it);
     f->axes.clear();
-    ajouterAxes(*f);
     f->axeCourant = 0;
     f->lignes = 1;
     f->colonnes = 1;
@@ -1788,10 +1790,15 @@ FONCTION(fnGrid) {
 }
 
 // « ishold » : l'etat de « hold », pour qu'une fonction qui trace par
-// dessus puisse le rendre comme elle l'a trouve.
+// dessus puisse le rendre comme elle l'a trouve. Sans figure, MATLAB en
+// crée une et rend faux (page ishold) ; il ne crée pas d'axe pour autant.
 FONCTION(fnIshold) {
     INUTILISE
-    return {Valeur::booleen(axesCourants(it)->tenir)};
+    auto f = figureCourante(it);
+    if (f->axeCourant < 0 || f->axeCourant >= (int)f->axes.size() ||
+        !f->axes[(std::size_t)f->axeCourant])
+        return {Valeur::booleen(false)};
+    return {Valeur::booleen(f->axes[(std::size_t)f->axeCourant]->tenir)};
 }
 
 FONCTION(fnHold) {

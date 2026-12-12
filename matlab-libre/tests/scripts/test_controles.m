@@ -20,8 +20,8 @@ assert(b.Value == 0 && b.Min == 0 && b.Max == 1);
 assert(strcmp(b.Enable, 'on') && strcmp(b.Visible, 'on'));
 assert(isempty(b.Tag) && isempty(b.UserData));
 assert(isequal(b.Parent, f));
-% L'axe que « figure » pose d'office disparaît sous les contrôles ; un
-% tracé le recrée.
+% Une figure n'a pas d'axe avant le premier tracé (E67) : sous les
+% contrôles, rien d'autre.
 assert(isempty(findobj(f, 'Type', 'axes')));
 % uicontrol sans argument : un bouton poussoir dans la figure courante.
 d = uicontrol();
