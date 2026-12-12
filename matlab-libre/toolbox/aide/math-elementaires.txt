@@ -371,6 +371,10 @@ IDIVIDE  Division entière, avec la règle d'arrondi qu'on choisit.
     comme MODE le demande : 'fix' vers zéro, 'floor' vers le bas, 'ceil'
     vers le haut, 'round' au plus proche. Sans MODE, c'est 'fix' —
     contrairement à A./B, qui arrondit au plus proche.
+    A et B sont deux tableaux de la même classe entière, ou un entier et
+    un double scalaire (pas avec int64 ni uint64, comme dans MATLAB). Le
+    quotient est exact, int64 et uint64 compris ; une division par zéro
+    sature (intmax, intmin, ou 0 pour 0/0).
 
     Syntaxe
        C = idivide(A,B)
@@ -381,5 +385,6 @@ IDIVIDE  Division entière, avec la règle d'arrondi qu'on choisit.
        idivide(int32(7), int32(2), 'ceil')      % 4
        idivide(int32(-7), int32(2), 'floor')    % -4
        int32(7) / int32(2)                      % 4 : la division arrondit
+       idivide(int64(2)^62 + 1, int64(7))       % 658812288346769700
 
     Voir aussi RDIVIDE, FIX, FLOOR, CEIL, MOD.

@@ -579,4 +579,448 @@ sousCasier = casier(1:2);
 assert(sousCasier{end}.v(end) == 7, 'end apres des parentheses lues par subsref');
 disp('end dans une chaine a subsref surcharge : ok');
 
+%% ------------------- attributs de classdef (E3)
+% Une classe abstraite se lit : ses methodes abstraites ne sont que des
+% signatures, sans corps ni « end ».
+mAbstraite = methods('FormeAbstraiteEssai');
+assert(any(strcmp(mAbstraite, 'decrire')), 'une classe abstraite se charge');
+carre = CarreConcretEssai(3);
+assert(aire(carre) == 9 && strcmp(carre.decrire(), 'carre de surface 9'), ...
+       'la sous-classe concrete implemente les methodes abstraites');
+[perimetre, cotes] = carre.mesures(2);
+assert(perimetre == 24 && cotes == 4, 'deux sorties d''une methode abstraite implementee');
+assert(isa(carre, 'FormeAbstraiteEssai') && strcmp(carre.Couleur, 'rouge'), ...
+       'heritage d''une classe abstraite');
+% obj@Parent(...) execute le constructeur du parent sur l'objet de
+% l'enfant : il en voit la classe et les methodes redefinies, et ne bati
+% pas d'objet a part (la trace n'a qu'une entree).
+enfantVu = EnfantVuEssai();
+assert(strcmp(enfantVu.VuClasse, 'EnfantVuEssai') && strcmp(enfantVu.VuDecrit, 'enfant'), ...
+       'le constructeur du parent voit l''objet de l''enfant');
+assert(isequal(enfantVu.Trace, {'construit'}), 'un seul objet construit');
+disp('attributs de classdef : ok');
+
+%% ------------------- acces aux proprietes (E3)
+% GetAccess, SetAccess, immutable et Constant appliques : le code de la
+% classe lit et ecrit ses membres restreints, le reste non. Les messages
+% sont ceux de MATLAB (« Getting the 'X' property of the 'C' class is not
+% allowed. »), et nomment la classe qui declare la propriete.
+acc = AccesEssai();
+assert(acc.lireSecret() == 3 && acc.parLocale() == 3, 'une methode, une fonction locale');
+lireParPoignee = acc.poigneeSecret();
+assert(lireParPoignee() == 3, 'une fonction anonyme nee dans une methode');
+assert(acc.Defaut == 42 && acc.cleConstante() == 42, 'constante privee lue par la classe');
+assert(acc.LIMITE == 10 && AccesEssai.LIMITE == 10, 'constante publique');
+acc.ecrireLecture(5);
+assert(acc.Lecture == 5, 'SetAccess = private : ecrit par la classe, lu par tous');
+assert(AccesEssai(12).Fixe == 12, 'immutable pose par le constructeur');
+derive = AccesDeriveEssai();
+assert(derive.lireProtegee() == 4 && derive.Fixe == 8, ...
+       'la sous-classe lit le protege ; obj@ pose l''immutable du parent');
+assert(AccesAmiEssai.lire(acc) == 6, 'une classe de la liste d''acces');
+refus = {
+    @() acc.Secret, 'MATLAB:class:GetProhibited', ...
+        'Getting the ''Secret'' property of the ''AccesEssai'' class is not allowed.'
+    @() acc.('Secret'), 'MATLAB:class:GetProhibited', 'Secret'
+    @() getfield(acc, 'Secret'), 'MATLAB:class:GetProhibited', 'Secret'
+    @() acc.Protegee, 'MATLAB:class:GetProhibited', 'Protegee'
+    @() AccesEssai.CLE, 'MATLAB:class:GetProhibited', 'CLE'
+    @() acc.appliquer(@(o) o.Secret), 'MATLAB:class:GetProhibited', 'Secret'
+    @() derive.lireSecretParent(), 'MATLAB:class:GetProhibited', '''AccesEssai'' class'
+    @() derive.lireNomme('PropreDerivee'), 'MATLAB:class:GetProhibited', ...
+        '''AccesDeriveEssai'' class'
+    @() AccesAmiEssai.lireSecret(acc), 'MATLAB:class:GetProhibited', 'Secret'
+    @() setfield(acc, 'Lecture', 1), 'MATLAB:class:SetProhibited', ...
+        'Setting the ''Lecture'' property of the ''AccesEssai'' class is not allowed.'
+    @() acc.changerFixe(), 'MATLAB:class:SetProhibited', 'Fixe'
+    @() AccesDeriveEssai(true), 'MATLAB:class:SetProhibited', 'Fixe'
+};
+for k = 1:size(refus, 1)
+    leve = false;
+    try
+        refus{k, 1}();
+    catch err
+        leve = strcmp(err.identifier, refus{k, 2}) && contains(err.message, refus{k, 3});
+        assert(leve, sprintf('refus %d : %s / %s', k, err.identifier, err.message));
+    end
+    assert(leve, sprintf('refus %d : aucune erreur', k));
+end
+% Les ecritures, refusees depuis le script.
+ecritures = {'acc.Lecture = 1;', 'acc.Lecture(2) = 1;', 'acc.(''Lecture'') = 1;', ...
+             'acc.Fixe = 2;', 'acc.Secret = 0;', 'acc.LIMITE = 3;'};
+for k = 1:numel(ecritures)
+    leve = false;
+    try
+        eval(ecritures{k});
+    catch err
+        leve = any(strcmp(err.identifier, {'MATLAB:class:SetProhibited', ...
+                                           'MatLibre:classe:constante', ...
+                                           'MATLAB:class:GetProhibited'}));
+    end
+    assert(leve, sprintf('ecriture refusee : %s', ecritures{k}));
+end
+try
+    acc.LIMITE = 3;
+catch err
+    assert(strcmp(err.message, ['Unable to set the ''LIMITE'' property of class ' ...
+                                '''AccesEssai'' because it is read-only.']), err.message);
+end
+assert(acc.Lecture == 5 && acc.Fixe == 5 && acc.LIMITE == 10, 'rien n''a ete ecrit');
+% Un objet poignee range dans une propriete en lecture seule se modifie du
+% dehors : la propriete n'est pas reecrite (page « Properties Containing
+% Objects ») ; un objet valeur, lui, ne se modifie pas.
+cont = ConteneurLectureEssai();
+cont.Poignee.n = 7;
+cont.Liste{1}.n = 8;
+cont.Carte('cle') = 9;
+cont.Indexee(3) = 7;
+assert(isequal(cont.Indexee.Valeurs, [0 0 7]), 'poignee a subsasgn dans une propriete privee');
+assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8 && cont.Carte('cle') == 9, ...
+       'poignee (et containers.Map) dans une propriete privee');
+for cible = {'cont.Valeur.n = 2;', 'cont.Poignee = [];', 'cont.Liste{2} = 3;'}
+    leve = false;
+    try
+        eval(cible{1});
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:class:SetProhibited');
+    end
+    assert(leve, sprintf('ecriture refusee : %s', cible{1}));
+end
+assert(cont.Valeur.n == 1 && numel(cont.Liste) == 1, 'la valeur n''a pas change');
+disp('acces aux proprietes : ok');
+
+%% ------------------- acces aux methodes et aux constructeurs (E3)
+% « Cannot access method 'm' in class 'C'. » (MATLAB:class:MethodRestricted)
+% pour une methode privee, protegee ou d'une liste, appelee hors de ce que
+% l'acces permet ; un constructeur prive se refuse de meme.
+acc = AccesEssai();
+assert(strcmp(acc.appelerPrive(), 'prive') && strcmp(acc.appelerStatique(), 'statique'), ...
+       'la classe appelle ses methodes privees');
+derive = AccesDeriveEssai();
+assert(strcmp(derive.appelerProtegee(), 'protegee'), 'la sous-classe appelle le protege');
+assert(strcmp(derive.appelerPrive(), 'prive'), ...
+       'une methode heritee de la classe appelle son prive sur un objet derive');
+assert(strcmp(AccesAmiEssai.appeler(acc), 'ami'), 'une classe de la liste d''acces');
+unique1 = SingletonEssai.instance();
+assert(unique1.Valeur == 1, 'une fabrique statique');
+unique1.Valeur = 5;
+assert(SingletonEssai.instance().Valeur == 5, 'une seule instance');
+refus = {
+    @() prive(acc), 'Cannot access method ''prive'' in class ''AccesEssai''.'
+    @() acc.prive(), 'prive'
+    @() acc.protegee(), 'protegee'
+    @() acc.pourAmi(), 'pourAmi'
+    @() AccesEssai.statiquePrivee(), 'statiquePrivee'
+    @() feval('AccesEssai.statiquePrivee'), 'statiquePrivee'
+    @() derive.appelerPriveParent(), '''AccesEssai'''
+    @() SingletonEssai(), 'Cannot access method ''SingletonEssai'' in class ''SingletonEssai''.'
+};
+for k = 1:size(refus, 1)
+    leve = false;
+    try
+        refus{k, 1}();
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:class:MethodRestricted') && ...
+               contains(err.message, refus{k, 2});
+        assert(leve, sprintf('refus %d : %s / %s', k, err.identifier, err.message));
+    end
+    assert(leve, sprintf('refus %d : aucune erreur', k));
+end
+disp('acces aux methodes : ok');
+
+%% ------------------- Hidden, et ce que listent properties, methods (E3)
+% « properties returns non-hidden properties with public GetAccess »,
+% « methods returns non-hidden, public methods », et une methode cachee
+% n'est pas une methode pour ismethod ; l'affichage tait aussi les
+% proprietes cachees et privees. isprop dit si la propriete existe.
+acc = AccesEssai();
+visibles = properties(acc);
+assert(isequal(visibles, properties('AccesEssai')), 'properties : objet et classe');
+assert(~any(ismember({'Secret', 'Protegee', 'Cachee', 'PourAmi'}, visibles)) && ...
+       all(ismember({'Publique', 'Lecture', 'Fixe', 'LIMITE', 'Defaut'}, visibles)), ...
+       'properties ne montre que le public non cache');
+assert(isprop(acc, 'Secret') && isprop(acc, 'Cachee'), 'isprop : la propriete existe');
+assert(~any(ismember({'Secret', 'Cachee'}, fieldnames(acc))), 'fieldnames');
+liste = methods(acc);
+assert(any(strcmp(liste, 'lireSecret')) && ...
+       ~any(ismember({'prive', 'protegee', 'pourAmi', 'statiquePrivee', 'cachee'}, liste)), ...
+       'methods ne montre que le public non cache');
+assert(~ismethod(acc, 'cachee') && ismethod(acc, 'lireSecret'), 'ismethod : la cachee non');
+assert(acc.Cachee == 11 && strcmp(acc.cachee(), 'cachee'), 'cache n''est pas prive');
+texte = evalc('acc');
+assert(contains(texte, 'Publique') && ~contains(texte, 'Secret') && ...
+       ~contains(texte, 'Cachee') && ~contains(texte, 'Protegee'), 'l''affichage');
+texte = evalc('disp(acc)');
+assert(~contains(texte, 'Secret') && ~contains(texte, 'Cachee'), 'disp');
+try
+    acc.Inconnue = 1;
+catch err
+    assert(~contains(err.message, 'Secret') && contains(err.message, 'Publique'), ...
+           'le message ne nomme rien de cache');
+end
+disp('Hidden : ok');
+
+%% ------------------- Abstract et Sealed (E3)
+% Une classe abstraite ne s'instancie pas, ni une sous-classe qui
+% n'implemente pas tout ce dont elle herite ; une classe Sealed ne peut
+% etre un parent, ni une methode Sealed etre redefinie.
+abstraites = {
+    @() FormeAbstraiteEssai(), ...
+        'Abstract classes cannot be instantiated. Class ''FormeAbstraiteEssai'' defines'
+    @() FormeIncompleteEssai(), ...
+        'Class ''FormeIncompleteEssai'' inherits abstract methods or properties but does not'
+};
+for k = 1:size(abstraites, 1)
+    leve = false;
+    try
+        abstraites{k, 1}();
+    catch err
+        leve = contains(err.message, abstraites{k, 2});
+        assert(leve, err.message);
+    end
+    assert(leve, sprintf('classe abstraite %d instanciee', k));
+end
+assert(metaclass('FormeAbstraiteEssai').Abstract && ~metaclass('CarreConcretEssai').Abstract, ...
+       'metaclass : Abstract');
+assert(isempty(FormeAbstraiteEssai.empty()), 'empty d''une classe abstraite');
+% Les classes scellees s'ecrivent dans un dossier a part : une classe
+% refusee ne reste pas sur le chemin des tests.
+dossierScelle = tempname;
+mkdir(dossierScelle);
+fid = fopen(fullfile(dossierScelle, 'ScelleeEssai.m'), 'w');
+fprintf(fid, ['classdef (Sealed) ScelleeEssai\n methods\n function v = m(~)\n v = 1;\n' ...
+              ' end\n end\nend\n']);
+fclose(fid);
+fid = fopen(fullfile(dossierScelle, 'FilleScelleeEssai.m'), 'w');
+fprintf(fid, 'classdef FilleScelleeEssai < ScelleeEssai\nend\n');
+fclose(fid);
+fid = fopen(fullfile(dossierScelle, 'MethodeScelleeEssai.m'), 'w');
+fprintf(fid, ['classdef MethodeScelleeEssai\n methods (Sealed)\n function v = m(~)\n' ...
+              ' v = 1;\n end\n end\nend\n']);
+fclose(fid);
+fid = fopen(fullfile(dossierScelle, 'RedefinieEssai.m'), 'w');
+fprintf(fid, ['classdef RedefinieEssai < MethodeScelleeEssai\n methods\n function v = m(~)\n' ...
+              ' v = 2;\n end\n end\nend\n']);
+fclose(fid);
+addpath(dossierScelle);
+assert(ScelleeEssai().m() == 1 && metaclass('ScelleeEssai').Sealed, 'une classe Sealed');
+for essai = 1:2
+    leve = false;
+    try
+        FilleScelleeEssai();
+    catch err
+        leve = contains(err.message, ...
+                        'Class ''ScelleeEssai'' is Sealed and may not be used as a superclass.');
+    end
+    assert(leve, sprintf('parent Sealed refuse (essai %d)', essai));
+    leve = false;
+    try
+        RedefinieEssai();
+    catch err
+        leve = contains(err.message, 'cannot override the method ''m''');
+    end
+    assert(leve, sprintf('methode Sealed redefinie refusee (essai %d)', essai));
+    % Par l'autre chemin de chargement : un appel qui passe un objet.
+    leve = false;
+    try
+        RedefinieEssai(MethodeScelleeEssai());
+    catch err
+        leve = contains(err.message, 'cannot override the method ''m''');
+    end
+    assert(leve, sprintf('refus par classeDefinie (essai %d)', essai));
+end
+rmpath(dossierScelle);
+rmdir(dossierScelle, 's');
+disp('Abstract et Sealed : ok');
+
+%% ------------------- acces : suite de la relecture (E3)
+% Une methode protegee redefinie s'appelle depuis la superclasse (methode
+% gabarit) ; une valeur par defaut et une constante appellent une methode
+% statique privee ; une poignee nee dans une methode garde ses droits
+% apres rehash ; une methode d'un dossier @C a ceux de C ; une propriete
+% privee redeclaree ne bloque pas le parent ; une liste d'acces admet les
+% superclasses de la classe qui redefinit, et reserve l'implementation
+% d'une methode abstraite ; le constructeur parent restreint se controle
+% au nom de la classe qui l'appelle ; un constructeur qui n'appelle pas
+% celui de son parent le fait appeler sans argument.
+gab = GabaritFilleEssai();
+assert(strcmp(gab.executer(), 'fille') && gab.calculer() == 20, 'methode gabarit');
+assert(DefautStatiqueEssai.K == 7 && DefautStatiqueEssai().Donnees == 7, ...
+       'defaut et constante par une methode statique privee');
+lireSecretPlusTard = acc.poigneeSecret();
+rehash;
+assert(lireSecretPlusTard() == 3, 'les droits d''une poignee survivent a rehash');
+assert(lireCache(DossierAccesEssai()) == 7, 'methode d''un dossier @C');
+pf = PriveeFilleEssai();
+assert(ischar(pf.lireBase()) && strcmp(pf.lireFille(), 'fille'), 'privee redeclaree');
+leve = false;
+try
+    EspionEssai().lire(CoffreEssai());
+catch err
+    leve = strcmp(err.identifier, 'MATLAB:class:GetProhibited');
+end
+assert(leve, 'une privee du meme nom ne donne pas acces a celle d''une autre classe');
+addpath(fullfile(fileparts(mfilename('fullpath')), 'defautprive'));
+assert(DefautPriveEssai().P == 11, 'une valeur par defaut voit le dossier private/ de sa classe');
+rmpath(fullfile(fileparts(mfilename('fullpath')), 'defautprive'));
+assert(EnfantListeEssai().appel() == 2, 'liste d''acces et heritage multiple');
+leve = false;
+try
+    ConcreteHorsListeEssai();
+catch err
+    leve = strcmp(err.identifier, 'MatLibre:classe:abstraite');
+end
+assert(leve, 'implementation hors de la liste : la classe reste abstraite');
+for constructeur = {'FilleIntermediaireEssai', 'PetiteFilleAmieEssai'}
+    leve = false;
+    try
+        feval(constructeur{1});
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:class:MethodRestricted');
+    end
+    assert(leve, sprintf('constructeur parent reserve : %s', constructeur{1}));
+end
+assert(isequal(TraceEnfantEssai(3).Trace, {'parent'}), 'parent appele sans argument');
+assert(EnfantRelaisEssai(5).X == 5, 'arguments transmis jusqu''au grand-parent');
+assert(isequal(methods('essaipk.PointEssai'), {'PointEssai'; 'lecteur'; 'norme'}), ...
+       'methods d''une classe de paquet');
+lirePrivee = essaipk.PointEssai(4).lecteur();
+rehash;
+assert(lirePrivee() == 4, 'les droits d''une poignee d''une classe de paquet survivent a rehash');
+assert(isequal(ConstanteLocaleEssai.TABLE, [1 2 3]), 'constante par une fonction locale');
+% Une methode de l'objet passe avant le constructeur d'une classe du meme
+% nom ; un objet de la classe elle-meme appelle toujours son constructeur.
+assert(strcmp(table(MethodeTableEssai()), 'methode'), 'methode avant constructeur');
+assert(istable(table(table([1; 2]))), 'table(table) reste le constructeur');
+disp('acces, suite de la relecture : ok');
+
+%% ------------------- evenements et ecouteurs (E4)
+% notify appelle les ecouteurs d'addlistener et de listener ; les
+% donnees portent Source et EventName ; Enabled suspend, delete retire ;
+% l'ecouteur de listener ne vit que tant qu'on le garde ; PreSet,
+% PostSet, PreGet, PostGet sur les proprietes observables.
+global journalEvenements
+journalEvenements = {};
+noter = @(texte) evalin('base', sprintf('journalEvenements{end + 1} = ''%s'';', texte));
+b = BasculeEssai();
+el = addlistener(b, 'Change', @(src, ev) noter(sprintf('%s:%d:%d', ev.EventName, ...
+                                                       src.Etat, isequal(ev.Source, src))));
+b.basculer();
+assert(isequal(journalEvenements, {'Change:1:1'}), 'addlistener et notify');
+el.Enabled = false;
+b.basculer();
+assert(numel(journalEvenements) == 1, 'Enabled = false suspend l''ecouteur');
+el.Enabled = true;
+clear el
+b.basculer();
+assert(numel(journalEvenements) == 2, 'addlistener : l''ecouteur vit autant que la source');
+journalEvenements = {};
+el2 = listener(b, 'Change', @(src, ev) noter('listener'));
+notify(b, 'Change');
+assert(any(strcmp(journalEvenements, 'listener')), 'listener');
+clear el2
+journalEvenements = {};
+notify(b, 'Change');
+assert(~any(strcmp(journalEvenements, 'listener')), 'listener : efface avec sa variable');
+% des donnees propres, une sous-classe d'event.EventData
+journalEvenements = {};
+b2 = BasculeEssai();
+el3 = addlistener(b2, 'Change', @(src, ev) noter(sprintf('%s:%d', class(ev), ev.Valeur)));
+notify(b2, 'Change', BasculeDonneesEssai(7));
+assert(isequal(journalEvenements, {'BasculeDonneesEssai:7'}), 'donnees d''evenement propres');
+delete(el3);
+assert(~isvalid(el3), 'delete retire l''ecouteur');
+journalEvenements = {};
+notify(b2, 'Change', BasculeDonneesEssai(8));
+assert(isempty(journalEvenements), 'un ecouteur retire ne repond plus');
+% la syntaxe pointee, et un rappel qui redeclenche son evenement
+journalEvenements = {};
+b3 = BasculeEssai();
+el4 = b3.addlistener('Change', @(src, ev) noter('point'));
+el5 = addlistener(b3, 'Change', @(src, ev) notify(src, 'Change'));
+b3.notify('Change');
+assert(numel(journalEvenements) == 2, 'Recursive = false : pas de rappel en boucle');
+% les evenements de propriete
+journalEvenements = {};
+b4 = BasculeEssai();
+pl = addlistener(b4, 'Etat', 'PreSet', @(p, ev) noter(sprintf('%s:%s:%d', ev.EventName, ...
+                                                               p.Name, ev.AffectedObject.Etat)));
+pl2 = addlistener(b4, 'Etat', 'PostSet', @(p, ev) noter(sprintf('%s:%d', ev.EventName, ...
+                                                                 ev.AffectedObject.Etat)));
+pl3 = addlistener(b4, 'Lue', 'PostGet', @(p, ev) noter(ev.EventName));
+b4.Etat = true;
+v = b4.Lue; %#ok<NASGU>
+assert(isequal(journalEvenements, {'PreSet:Etat:0', 'PostSet:1', 'PostGet'}), ...
+       'PreSet, PostSet, PostGet');
+refus = {@() addlistener(b4, 'Inconnu', @(s, e) 1), ...
+         @() addlistener(b4, 'Libre', 'PostSet', @(s, e) 1), ...
+         @() notify(b4, 'Inconnu'), @() addlistener(struct('a', 1), 'Change', @(s, e) 1)};
+for k = 1:numel(refus)
+    leve = false;
+    try
+        refus{k}();
+    catch
+        leve = true;
+    end
+    assert(leve, sprintf('evenement refuse %d', k));
+end
+% Avec un accesseur, PreSet, PostSet, PreGet et PostGet ne partent
+% qu'une fois (page « Assignment When Property Value Is Unchanged ») ; une
+% propriete heritee dit la classe qui la declare.
+journalEvenements = {};
+ao = AccesseurObserveEssai();
+la = {addlistener(ao, 'Niveau', 'PreSet', @(p, ev) noter('PreSet')), ...
+      addlistener(ao, 'Niveau', 'PostSet', @(p, ev) noter('PostSet')), ...
+      addlistener(ao, 'Mesure', 'PreGet', @(p, ev) noter('PreGet')), ...
+      addlistener(ao, 'Mesure', 'PostGet', @(p, ev) noter('PostGet')), ...
+      addlistener(ao, 'Etat', 'PostSet', @(p, ev) noter(p.DefiningClass))};
+ao.Niveau = 3;
+m = ao.Mesure; %#ok<NASGU>
+ao.Etat = true;
+assert(isequal(journalEvenements, {'PreSet', 'PostSet', 'PreGet', 'PostGet', ...
+                                   'BasculeEssai'}), 'un evenement par acces');
+% Une erreur dans un rappel devient un avertissement, et les rappels
+% suivants passent ; un ecouteur detruit par un rappel n'est plus appele.
+journalEvenements = {};
+b5 = BasculeEssai();
+lastwarn('');
+etatAvert = warning('off', 'MatLibre:notify:rappel');
+lf = addlistener(b5, 'Change', @(s, e) error('essai:rappel', 'rappel en erreur'));
+l2 = listener(b5, 'Change', @(s, e) noter('apres'));
+notify(b5, 'Change');
+warning(etatAvert);
+[~, idAvert] = lastwarn;
+assert(isequal(journalEvenements, {'apres'}) && strcmp(idAvert, 'MatLibre:notify:rappel'), ...
+       'erreur dans un rappel');
+delete(lf);
+delete(l2);
+journalEvenements = {};
+l1 = listener(b5, 'Change', @(s, e) evalin('base', 'delete(l3)'));
+l3 = listener(b5, 'Change', @(s, e) noter('l3'));
+notify(b5, 'Change');
+assert(isempty(journalEvenements) && ~isvalid(l3), 'ecouteur detruit pendant la diffusion');
+% Recursive = true : la limite de recursion arrete la boucle par une
+% erreur ; la source ne vit pas par ses ecouteurs.
+b6 = BasculeEssai();
+lr = addlistener(b6, 'Change', @(s, e) notify(s, 'Change'));
+lr.Recursive = true;
+leve = false;
+try
+    notify(b6, 'Change');
+catch err
+    leve = strcmp(err.identifier, 'MATLAB:recursionLimit');
+end
+assert(leve, 'Recursive = true et limite de recursion');
+% Redevenu non recursif, il est appele a chaque notify (il restait muet).
+lr.Callback = @(s, e) noter('rappel');
+lr.Recursive = false;
+journalEvenements = {};
+notify(b6, 'Change');
+notify(b6, 'Change');
+assert(numel(journalEvenements) == 2, 'un ecouteur passe par Recursive reste vivant');
+lv = listener(BasculeEssai(), 'Change', @(s, e) 1);
+assert(isempty(lv.Source), 'l''ecouteur ne retient pas sa source');
+clear global journalEvenements
+disp('evenements et ecouteurs : ok');
+
 disp('classes : toutes les verifications passent');

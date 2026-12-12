@@ -1,5 +1,6 @@
 // Tableaux.cpp — réductions et manipulations de tableaux.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <complex>
 #include <cstdlib>
@@ -152,8 +153,10 @@ static Classe classeReduction(const std::vector<Valeur>& args) {
 }
 
 // Somme ou produit d'entiers dans leur classe (« 'native' ») : sur 128
-// bits, exact, saturé à la fin — sum(int64([2^62 1]), 'native') garde son
-// dernier chiffre.
+// bits, exact — sum(int64([2^62 1]), 'native') garde son dernier chiffre —
+// et saturé à chaque pas, dans l'ordre, comme cumsum : la documentation de
+// sum prévient qu'un entier signé accumulé dans sa classe dépend de
+// l'ordre des additions, ce que la saturation finale seule ne ferait pas.
 static Valeur reductionEntiere(const Valeur& v, int dim, bool produit, Classe sortie) {
     Dims d = v.dims;
     while ((int)d.size() <= dim) d.push_back(1);
@@ -164,19 +167,15 @@ static Valeur reductionEntiere(const Valeur& v, int dim, bool produit, Classe so
     const std::size_t taille = (std::size_t)d[(std::size_t)dim];
     std::size_t externe = 1;
     for (std::size_t k = (std::size_t)dim + 1; k < d.size(); ++k) externe *= (std::size_t)d[k];
-    const Int128 plafond = (Int128)1 << 100;
     std::vector<Int128> valeurs(interne * externe, produit ? 1 : 0);
     for (std::size_t a = 0; a < externe; ++a)
         for (std::size_t b = 0; b < interne; ++b) {
             Int128 acc = produit ? 1 : 0;
             for (std::size_t i = 0; i < taille; ++i) {
                 const Int128 x = entierExact(v, a * interne * taille + b + i * interne);
-                if (!produit) acc += x;
-                else if (__builtin_mul_overflow(acc, x, &acc)) acc = plafond;
-                if (acc > plafond) acc = plafond;
-                if (acc < -plafond) acc = -plafond;
+                acc = saturer128(produit ? produitSature(acc, x) : acc + x, sortie);
             }
-            valeurs[a * interne + b] = saturer128(acc, sortie);
+            valeurs[a * interne + b] = acc;
         }
     Valeur r = valeurEntiers64(sortie, rd, valeurs);
     r.normaliserDims();
@@ -212,10 +211,45 @@ FONCTION(fnProd) {
     return {sommeOuProduit(args, true)};
 }
 
+// Cumul d'un tableau d'entiers, dans sa classe : MATLAB rend un cumsum,
+// cumprod, cummax ou cummin de la classe de l'entrée, et sature à chaque
+// pas, dans l'ordre (la documentation de cumsum prévient que l'ordre des
+// additions change le résultat d'un entier signé). Les valeurs exactes
+// d'un int64 ou d'un uint64 y entrent sur 128 bits.
+enum class Cumul { Somme, Produit, Max, Min };
+static Valeur cumulEntier(const Valeur& v, int dim, Cumul op) {
+    Dims d = v.dims;
+    while ((int)d.size() <= dim) d.push_back(1);
+    std::size_t interne = 1;
+    for (int k = 0; k < dim; ++k) interne *= (std::size_t)d[(std::size_t)k];
+    const std::size_t taille = (std::size_t)d[(std::size_t)dim];
+    const std::size_t externe = (taille && interne) ? v.nelem() / (interne * taille) : 0;
+    std::vector<Int128> valeurs(v.nelem());
+    for (std::size_t a = 0; a < externe; ++a)
+        for (std::size_t b = 0; b < interne; ++b) {
+            Int128 acc = 0;
+            for (std::size_t i = 0; i < taille; ++i) {
+                const std::size_t p = a * interne * taille + b + i * interne;
+                const Int128 x = entierExact(v, p);
+                if (i == 0) acc = x;
+                else if (op == Cumul::Somme) acc = saturer128(acc + x, v.classe);
+                else if (op == Cumul::Produit) acc = saturer128(produitSature(acc, x), v.classe);
+                else if (op == Cumul::Max) acc = std::max(acc, x);
+                else acc = std::min(acc, x);
+                valeurs[p] = acc;
+            }
+        }
+    return valeurEntiers64(v.classe, v.dims, valeurs);
+}
+
 Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false) {
+    if (classeEntiere(brut.classe) && brut.im.empty())
+        return cumulEntier(brut, dim, produit ? Cumul::Produit : Cumul::Somme);
     Valeur v = enDouble(brut);
     Valeur r = v;
-    r.classe = Classe::Double;
+    // La classe de l'entrée, sauf un logique (ou un texte) qui donne un double.
+    const bool simple = brut.classe == Classe::Simple;
+    r.classe = simple ? Classe::Simple : Classe::Double;
     Dims d = v.dims;
     while ((int)d.size() <= dim) d.push_back(1);
     std::size_t interne = 1;
@@ -254,6 +288,8 @@ Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false
                 if (!(omettre && std::isnan(v.re[p]))) {
                     if (produit) acc *= v.re[p];
                     else acc += v.re[p];
+                    // Un single cumule en simple précision, pas à pas.
+                    if (simple) acc = (double)(float)acc;
                 }
                 r.re[p] = acc;
             }
@@ -272,21 +308,6 @@ FONCTION(fnCumprod) {
     bool omettre = optionOmettreNaN(args);
     exigerArguments(args, 1, 3, "cumprod");
     return {cumulatif(args[0], dimensionArgument(args, 1, args[0]), true, omettre)};
-}
-
-// L'élément d'un opérande qui répond au K-ième élément d'un résultat
-// diffusé (le même calcul que dans Operations.cpp).
-static std::size_t indiceDiffuse(std::size_t k, const Dims& rd, const Dims& d) {
-    std::size_t reste = k, idx = 0, pas = 1;
-    for (std::size_t i = 0; i < rd.size(); ++i) {
-        const int taille = rd[i] > 0 ? rd[i] : 1;
-        const std::size_t coord = reste % (std::size_t)taille;
-        reste /= (std::size_t)taille;
-        const int di = i < d.size() ? d[i] : 1;
-        idx += (di == 1 ? 0 : coord) * pas;
-        pas *= (std::size_t)std::max(1, di);
-    }
-    return idx;
 }
 
 // max / min : trois formes documentées.
@@ -308,7 +329,8 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
             const Dims rd = dimsDiffusees(a.dims, b.dims);
             std::vector<Int128> valeurs(produitDims(rd));
             for (std::size_t k = 0; k < valeurs.size(); ++k) {
-                const std::size_t ia = indiceDiffuse(k, rd, a.dims), ib = indiceDiffuse(k, rd, b.dims);
+                const std::size_t ia = indexDiffuse(k, rd, a.dims);
+                const std::size_t ib = indexDiffuse(k, rd, b.dims);
                 const bool nanA = !classeEntiere(a.classe) && std::isnan(a.re[ia]);
                 const bool nanB = !classeEntiere(b.classe) && std::isnan(b.re[ib]);
                 const Int128 x = classeEntiere(a.classe) ? saturer128(entierExact(a, ia), cr)
@@ -404,9 +426,14 @@ FONCTION(fnMin) { return extremum(it, args, nargout, false); }
 // d'une colonne sur la suivante — cummax([3 1; 2 4]) rendait [3 3; 3 4]
 // au lieu de [3 1; 3 4] —, et l'argument de dimension etait ignore.
 static Valeur cumulExtremum(const Valeur& brut, int dim, bool maximum) {
+    if (classeEntiere(brut.classe) && brut.im.empty())
+        return cumulEntier(brut, dim, maximum ? Cumul::Max : Cumul::Min);
     Valeur v = enDouble(brut);
     Valeur r = v;
-    r.classe = Classe::Double;
+    // « de même taille et de même type » que l'entrée : un single, un
+    // logique le restent.
+    r.classe = brut.classe == Classe::Simple || brut.classe == Classe::Logique ? brut.classe
+                                                                                : Classe::Double;
     Dims d = v.dims;
     while ((int)d.size() <= dim) d.push_back(1);
     std::size_t interne = 1;
@@ -491,10 +518,29 @@ std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
     std::size_t taille = (std::size_t)d[(std::size_t)dim];
     std::size_t externe = (taille && interne) ? v.nelem() / (interne * taille) : 0;
     bool complexe = v.estComplexe();
+    // int64 et uint64 : les valeurs exactes départagent ce que les doubles
+    // confondent (intmax et intmax - 1 ont le même double).
+    const bool exact = aEntiers64(v);
+    std::vector<Int128> exacts(exact ? v.nelem() : 0);
     for (std::size_t a = 0; a < externe; ++a)
         for (std::size_t b = 0; b < interne; ++b) {
             std::vector<std::size_t> ordre(taille);
             std::iota(ordre.begin(), ordre.end(), 0);
+            if (exact) {
+                std::vector<Int128> cles(taille);
+                for (std::size_t i = 0; i < taille; ++i)
+                    cles[i] = entierExact(v, a * interne * taille + b + i * interne);
+                // Le tri est stable dans les deux sens, comme celui de MATLAB.
+                std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t x, std::size_t y) {
+                    return descendant ? cles[x] > cles[y] : cles[x] < cles[y];
+                });
+                for (std::size_t i = 0; i < taille; ++i) {
+                    const std::size_t dst = a * interne * taille + b + i * interne;
+                    exacts[dst] = cles[ordre[i]];
+                    idx.re[dst] = (double)(ordre[i] + 1);
+                }
+                continue;
+            }
             // Les clés, calculées une fois : le comparateur ne fait plus
             // que lire un tableau.
             std::vector<double> cles(taille);
@@ -516,6 +562,7 @@ std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
                 idx.re[dst] = (double)(ordre[i] + 1);
             }
         }
+    if (exact) r = valeurEntiers64(v.classe, v.dims, exacts);
     if (nargout >= 2) return {r, idx};
     return {r};
 }
@@ -535,25 +582,55 @@ FONCTION(fnSortrows) {
     int l = v.nlignes(), c = v.ncolonnes();
     std::vector<int> colonnes;
     if (args.size() > 1)
-        for (std::size_t k = 0; k < args[1].nelem(); ++k) colonnes.push_back((int)args[1].re[k]);
+        for (std::size_t k = 0; k < args[1].nelem(); ++k) {
+            // « a nonzero integer scalar or vector of nonzero integers » ;
+            // une colonne hors du tableau faisait lire hors de ses bornes.
+            const double col = args[1].re[k];
+            if (col != std::floor(col) || col == 0 || std::fabs(col) > c)
+                erreur("MatLibre:sortrows:colonne",
+                       "Column sorting vector must contain nonzero integers whose absolute "
+                       "value does not exceed the number of columns.");
+            colonnes.push_back((int)col);
+        }
     else
         for (int k = 1; k <= c; ++k) colonnes.push_back(k);
     std::vector<std::size_t> ordre((std::size_t)l);
     std::iota(ordre.begin(), ordre.end(), 0);
-    std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
-        for (int col : colonnes) {
-            int j = std::abs(col) - 1;
-            double x = v.re[a + (std::size_t)j * l], y = v.re[b + (std::size_t)j * l];
-            if (x == y) continue;
-            return col > 0 ? x < y : x > y;
-        }
-        return false;
-    });
+    const bool exact = aEntiers64(v);
+    if (exact) {
+        // int64 et uint64 : les lignes se comparent sur leurs valeurs exactes.
+        std::vector<Int128> cles(v.nelem());
+        for (std::size_t k = 0; k < cles.size(); ++k) cles[k] = entierExact(v, k);
+        std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
+            for (int col : colonnes) {
+                const std::size_t j = (std::size_t)(std::abs(col) - 1) * (std::size_t)l;
+                const Int128 x = cles[a + j], y = cles[b + j];
+                if (x == y) continue;
+                return col > 0 ? x < y : x > y;
+            }
+            return false;
+        });
+    } else {
+        std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
+            for (int col : colonnes) {
+                int j = std::abs(col) - 1;
+                double x = v.re[a + (std::size_t)j * l], y = v.re[b + (std::size_t)j * l];
+                if (x == y) continue;
+                return col > 0 ? x < y : x > y;
+            }
+            return false;
+        });
+    }
     Valeur r = v;
+    std::vector<std::pair<const Valeur*, std::size_t>> origines(exact ? v.nelem() : 0);
     for (int j = 0; j < c; ++j)
-        for (int i = 0; i < l; ++i)
-            r.re[(std::size_t)i + (std::size_t)j * l] =
-                v.re[ordre[(std::size_t)i] + (std::size_t)j * l];
+        for (int i = 0; i < l; ++i) {
+            const std::size_t dst = (std::size_t)i + (std::size_t)j * l;
+            const std::size_t src = ordre[(std::size_t)i] + (std::size_t)j * l;
+            r.re[dst] = v.re[src];
+            if (exact) origines[dst] = {&v, src};
+        }
+    if (exact) reporterOrigines(r, origines);
     std::vector<double> indices((std::size_t)l);
     for (int i = 0; i < l; ++i) indices[(std::size_t)i] = (double)(ordre[(std::size_t)i] + 1);
     if (nargout >= 2) return {r, Valeur::colonne(indices)};
@@ -650,10 +727,36 @@ FONCTION(fnNnz) {
     return {Valeur::scalaire((double)n)};
 }
 
+// diff d'un tableau d'entiers : X(2:end) - X(1:end-1) dans sa classe, comme
+// la soustraction de MATLAB — saturée, exacte pour un int64 —, et non un
+// double.
+static Valeur differenceEntiere(const Valeur& v, int dim) {
+    Dims d = v.dims;
+    while ((int)d.size() <= dim) d.push_back(1);
+    Dims rd = d;
+    rd[(std::size_t)dim] -= 1;
+    std::size_t interne = 1;
+    for (int k = 0; k < dim; ++k) interne *= (std::size_t)d[(std::size_t)k];
+    const std::size_t taille = (std::size_t)d[(std::size_t)dim];
+    const std::size_t externe = interne ? v.nelem() / (interne * taille) : 0;
+    std::vector<Int128> valeurs(produitDims(rd));
+    for (std::size_t a = 0; a < externe; ++a)
+        for (std::size_t b = 0; b < interne; ++b)
+            for (std::size_t i = 0; i + 1 < taille; ++i) {
+                const std::size_t p = a * interne * taille + b + i * interne;
+                valeurs[a * interne * (taille - 1) + b + i * interne] =
+                    saturer128(entierExact(v, p + interne) - entierExact(v, p), v.classe);
+            }
+    Valeur r = valeurEntiers64(v.classe, rd, valeurs);
+    r.normaliserDims();
+    return r;
+}
+
 FONCTION(fnDiff) {
     INUTILISE
     exigerArguments(args, 1, 3, "diff");
-    Valeur v = enDouble(args[0]);
+    const bool entier = classeEntiere(args[0].classe) && args[0].im.empty();
+    Valeur v = entier ? args[0] : enDouble(args[0]);
     int ordre = args.size() > 1 && !args[1].estVide() ? (int)args[1].scal() : 1;
     int dim = args.size() > 2 ? (int)args[2].scal() - 1 : dimensionParDefaut(v);
     for (int tour = 0; tour < ordre; ++tour) {
@@ -662,8 +765,14 @@ FONCTION(fnDiff) {
         if (d[(std::size_t)dim] <= 1) {
             Dims vide = d;
             vide[(std::size_t)dim] = 0;
+            const Classe classe = entier ? v.classe : Classe::Double;
             v = Valeur::matriceDims(vide);
+            v.classe = classe;
             break;
+        }
+        if (entier) {
+            v = differenceEntiere(v, dim);
+            continue;
         }
         Dims rd = d;
         rd[(std::size_t)dim] -= 1;
@@ -682,27 +791,55 @@ FONCTION(fnDiff) {
                 }
         v = r;
     }
+    // Un single reste single, comme la soustraction le garde.
+    if (args[0].classe == Classe::Simple) return {appliquerClasse(v, Classe::Simple)};
     return {v};
 }
 
 // -------------------------------------------------------------- ensembles
 
+// La clé d'un élément d'ensemble : un texte, ou un nombre. Un int64 ou un
+// uint64 porte ses 64 bits exacts, que le double ne tient pas. Un NaN
+// n'est égal à rien, pas même à un autre NaN — « union treats NaN values
+// as distinct » —, et se range après tous les nombres : chaque clé NaN
+// reçoit un rang qui lui est propre, qui la départage des autres.
 struct CleValeur {
     bool texte = false;
+    bool exact = false;       // int64, uint64 : la valeur exacte dans « bits »
+    bool nonSigne = false;
+    bool nan = false;         // un NaN : son rang dans « bits »
     double nombre = 0;
+    unsigned long long bits = 0;
     std::string chaine;
+    Int128 entier() const { return nonSigne ? (Int128)bits : (Int128)(long long)bits; }
+    // La comparaison exacte d'un int64 à un autre nombre.
+    int comparerExact(const CleValeur& o) const {
+        auto operande = [](const CleValeur& c) {
+            if (!c.exact) return operandeDouble(c.nombre);
+            OperandeEntier e;
+            e.n = c.entier();
+            return e;
+        };
+        return comparerEntier(operande(*this), operande(o));
+    }
     bool operator<(const CleValeur& o) const {
         if (texte != o.texte) return texte < o.texte;
         if (texte) return chaine < o.chaine;
+        if (nan || o.nan) return nan != o.nan ? o.nan : bits < o.bits;
+        if (exact || o.exact) return comparerExact(o) < 0;
         return nombre < o.nombre;
     }
     bool operator==(const CleValeur& o) const {
         if (texte != o.texte) return false;
-        return texte ? chaine == o.chaine : nombre == o.nombre;
+        if (texte) return chaine == o.chaine;
+        if (nan || o.nan) return nan && o.nan && bits == o.bits;
+        if (exact || o.exact) return comparerExact(o) == 0;
+        return nombre == o.nombre;
     }
 };
 
 CleValeur cleDe(const Valeur& v, std::size_t k) {
+    static std::atomic<unsigned long long> rangsNaN{0};
     CleValeur c;
     if (v.classe == Classe::Cellule) {
         c.texte = true;
@@ -712,6 +849,15 @@ CleValeur cleDe(const Valeur& v, std::size_t k) {
         c.chaine = v.chaines[k];
     } else {
         c.nombre = v.re.empty() ? 0 : v.re[k];
+        if (classe64(v.classe) && v.im.empty()) {
+            const Int128 x = entierExact(v, k);
+            c.exact = true;
+            c.nonSigne = v.classe == Classe::UInt64;
+            c.bits = c.nonSigne ? (unsigned long long)x : (unsigned long long)(long long)x;
+        } else if (std::isnan(c.nombre)) {
+            c.nan = true;
+            c.bits = ++rangsNaN;
+        }
     }
     return c;
 }
@@ -726,6 +872,7 @@ bool ensembleDeTextes(const Valeur& v) {
 
 std::vector<CleValeur> clesDe(const Valeur& v, bool commeTexte) {
     std::vector<CleValeur> cles;
+    cles.reserve(v.nelem());
     if (commeTexte && v.classe == Classe::Caractere) {
         CleValeur c;
         c.texte = true;
@@ -755,32 +902,59 @@ Valeur elementDe(const Valeur& v, const std::vector<std::size_t>& indices, bool 
     for (auto i : indices) x.push_back(v.re[i]);
     r = colonne ? Valeur::colonne(x) : Valeur::ligne(x);
     r.classe = v.classe == Classe::Logique ? Classe::Logique : v.classe;
+    if (aEntiers64(v)) {
+        std::vector<std::pair<const Valeur*, std::size_t>> origines;
+        for (auto i : indices) origines.push_back({&v, i});
+        reporterOrigines(r, origines);
+    }
     return r;
 }
 
 // unique(A,'rows') : les lignes entieres sont les elements a comparer.
 // Le tri se fait sur la suite des colonnes, dans l'ordre lexicographique,
 // et le resultat garde une ligne par valeur distincte.
-std::vector<Valeur> uniqueParLignes(const Valeur& v, bool stable, int nargout) {
+// Un NaN se range après tous les nombres ; deux NaN, entre eux, ne se
+// départagent pas (le tri est stable).
+static bool avantTotal(double x, double y) { return !std::isnan(x) && (std::isnan(y) || x < y); }
+static bool avantTotal(Int128 x, Int128 y) { return x < y; }
+static bool estNaN(double x) { return std::isnan(x); }
+static bool estNaN(Int128) { return false; }
+
+// La clé d'une ligne est un vecteur de doubles, ou, pour un int64 ou un
+// uint64, de ses valeurs exactes. Une ligne qui porte un NaN n'est égale à
+// aucune autre, comme MATLAB tient ses NaN pour distincts.
+template <class Element>
+static std::vector<Valeur> uniqueParLignesAvec(const Valeur& v, bool stable, int nargout,
+                                               const std::function<Element(std::size_t)>& lire) {
     int m = v.nlignes(), c = v.ncolonnes();
-    auto ligneDe = [&](int i) {
-        std::vector<double> r((std::size_t)c);
-        for (int j = 0; j < c; ++j) r[(std::size_t)j] = v.re[(std::size_t)i + (std::size_t)j * m];
-        return r;
-    };
+    std::vector<std::vector<Element>> lignes((std::size_t)m, std::vector<Element>((std::size_t)c));
+    std::vector<bool> avecNaN((std::size_t)m, false);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < c; ++j) {
+            const Element x = lire((std::size_t)i + (std::size_t)j * m);
+            lignes[(std::size_t)i][(std::size_t)j] = x;
+            if (estNaN(x)) avecNaN[(std::size_t)i] = true;
+        }
     std::vector<int> ordre((std::size_t)m);
     std::iota(ordre.begin(), ordre.end(), 0);
     if (!stable)
-        std::stable_sort(ordre.begin(), ordre.end(),
-                         [&](int a, int b) { return ligneDe(a) < ligneDe(b); });
+        std::stable_sort(ordre.begin(), ordre.end(), [&](int a, int b) {
+            const auto& la = lignes[(std::size_t)a];
+            const auto& lb = lignes[(std::size_t)b];
+            for (std::size_t j = 0; j < la.size(); ++j) {
+                if (avantTotal(la[j], lb[j])) return true;
+                if (avantTotal(lb[j], la[j])) return false;
+            }
+            return false;
+        });
     std::vector<int> gardes;
     std::vector<double> ic((std::size_t)m, 0.0);
-    std::map<std::vector<double>, std::size_t> vues;
+    std::map<std::vector<Element>, std::size_t> vues;
     for (int i : ordre) {
-        std::vector<double> cle = ligneDe(i);
-        auto trouve = vues.find(cle);
+        const std::vector<Element>& cle = lignes[(std::size_t)i];
+        auto trouve = avecNaN[(std::size_t)i] ? vues.end() : vues.find(cle);
         if (trouve == vues.end()) {
-            vues[cle] = gardes.size();
+            if (!avecNaN[(std::size_t)i]) vues[cle] = gardes.size();
             gardes.push_back(i);
             ic[(std::size_t)i] = (double)gardes.size();
         } else {
@@ -789,15 +963,27 @@ std::vector<Valeur> uniqueParLignes(const Valeur& v, bool stable, int nargout) {
     }
     Valeur u = Valeur::matrice((int)gardes.size(), c);
     u.classe = v.classe;
+    std::vector<std::pair<const Valeur*, std::size_t>> origines(u.re.size());
     for (std::size_t k = 0; k < gardes.size(); ++k)
-        for (int j = 0; j < c; ++j)
-            u.re[k + (std::size_t)j * gardes.size()] =
-                v.re[(std::size_t)gardes[k] + (std::size_t)j * m];
+        for (int j = 0; j < c; ++j) {
+            const std::size_t src = (std::size_t)gardes[k] + (std::size_t)j * m;
+            u.re[k + (std::size_t)j * gardes.size()] = v.re[src];
+            origines[k + (std::size_t)j * gardes.size()] = {&v, src};
+        }
+    if (aEntiers64(v)) reporterOrigines(u, origines);
     std::vector<double> ia;
     for (int g : gardes) ia.push_back((double)(g + 1));
     if (nargout <= 1) return {u};
     if (nargout == 2) return {u, Valeur::colonne(ia)};
     return {u, Valeur::colonne(ia), Valeur::colonne(ic)};
+}
+
+std::vector<Valeur> uniqueParLignes(const Valeur& v, bool stable, int nargout) {
+    if (aEntiers64(v))
+        return uniqueParLignesAvec<Int128>(v, stable, nargout,
+                                           [&](std::size_t k) { return entierExact(v, k); });
+    return uniqueParLignesAvec<double>(v, stable, nargout,
+                                       [&](std::size_t k) { return v.re[k]; });
 }
 
 FONCTION(fnUnique) {
@@ -817,21 +1003,57 @@ FONCTION(fnUnique) {
     std::size_t n = v.nelem();
     std::vector<std::size_t> ordre(n);
     std::iota(ordre.begin(), ordre.end(), 0);
-    if (!stable)
-        std::stable_sort(ordre.begin(), ordre.end(),
-                         [&](std::size_t a, std::size_t b) { return cleDe(v, a) < cleDe(v, b); });
     std::vector<std::size_t> gardes;
     std::vector<double> ic(n, 0);
-    std::map<CleValeur, std::size_t> vues;
-    for (std::size_t k : ordre) {
-        CleValeur c = cleDe(v, k);
-        auto trouve = vues.find(c);
-        if (trouve == vues.end()) {
-            vues[c] = gardes.size();
-            gardes.push_back(k);
-            ic[k] = (double)gardes.size();
+    const bool nombres =
+        v.classe != Classe::Cellule && v.classe != Classe::Chaine && !classe64(v.classe);
+    if (nombres) {
+        // Des doubles (ou ce qui s'y range exactement) : le tri lit les
+        // valeurs elles-mêmes. Un NaN se range en dernier et n'est égal à
+        // rien ; triées, les valeurs égales se suivent.
+        const TamponDouble& re = v.re;
+        if (!stable) {
+            std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
+                return avantTotal(re[a], re[b]);
+            });
+            for (std::size_t k : ordre) {
+                const double x = re[k];
+                if (gardes.empty() || std::isnan(x) || x != re[gardes.back()])
+                    gardes.push_back(k);
+                ic[k] = (double)gardes.size();
+            }
         } else {
-            ic[k] = (double)(trouve->second + 1);
+            std::map<double, std::size_t> vues;
+            for (std::size_t k : ordre) {
+                const double x = re[k];
+                auto trouve = std::isnan(x) ? vues.end() : vues.find(x);
+                if (trouve == vues.end()) {
+                    if (!std::isnan(x)) vues[x] = gardes.size();
+                    gardes.push_back(k);
+                    ic[k] = (double)gardes.size();
+                } else {
+                    ic[k] = (double)(trouve->second + 1);
+                }
+            }
+        }
+    } else {
+        // Les clés, calculées une fois : un NaN garde ainsi le même rang tout
+        // au long du tri et de la recherche.
+        const std::vector<CleValeur> cles = clesDe(v, false);
+        if (!stable)
+            std::stable_sort(ordre.begin(), ordre.end(),
+                             [&](std::size_t a, std::size_t b) { return cles[a] < cles[b]; });
+        std::map<CleValeur, std::size_t> vues;
+        for (std::size_t k : ordre) {
+            const CleValeur& c = cles[k];
+            auto trouve = vues.find(c);
+            if (trouve == vues.end()) {
+                vues[c] = gardes.size();
+                gardes.push_back(k);
+                ic[k] = (double)gardes.size();
+            } else {
+                ic[k] = (double)(trouve->second + 1);
+            }
         }
     }
     bool colonne = !(v.dims.size() == 2 && v.dims[0] == 1);
@@ -927,12 +1149,17 @@ static Valeur rassemblerEnsemble(const std::vector<ElementSource>& elements, con
         const int c = estZeroParZeroEnsemble(a) ? b.ncolonnes() : a.ncolonnes();
         Valeur r = Valeur::matrice((int)k, c);
         r.classe = modele.classe;
+        std::vector<ElementSource> origines(r.re.size());
         for (std::size_t i = 0; i < k; ++i) {
             const Valeur& src = *elements[i].first;
             const std::size_t m = (std::size_t)src.nlignes();
-            for (int j = 0; j < c; ++j)
-                r.re[i + (std::size_t)j * k] = src.re[elements[i].second + (std::size_t)j * m];
+            for (int j = 0; j < c; ++j) {
+                const std::size_t p = elements[i].second + (std::size_t)j * m;
+                r.re[i + (std::size_t)j * k] = src.re[p];
+                origines[i + (std::size_t)j * k] = {&src, p};
+            }
         }
+        reporterOrigines(r, origines);
         return r;
     }
     const Dims forme = enLigne ? Dims{1, (int)k} : Dims{(int)k, 1};
@@ -952,6 +1179,8 @@ static Valeur rassemblerEnsemble(const std::vector<ElementSource>& elements, con
     Valeur r = Valeur::matriceDims(forme);
     r.classe = modele.classe;
     for (std::size_t i = 0; i < k; ++i) r.re[i] = elements[i].first->re[elements[i].second];
+    // int64, uint64 : les valeurs exactes, d'après leurs sources.
+    reporterOrigines(r, elements);
     return r;
 }
 
@@ -990,6 +1219,27 @@ FONCTION(fnIsmember) {
         return {r};
     }
     bool commeTexte = ensembleDeTextes(a) || ensembleDeTextes(b);
+    // Des doubles des deux côtés : la table se fait sur les valeurs
+    // elles-mêmes ; un NaN n'est membre de rien.
+    if (!commeTexte && a.classe != Classe::Cellule && b.classe != Classe::Cellule &&
+        !classe64(a.classe) && !classe64(b.classe)) {
+        std::map<double, std::size_t> premier;
+        for (std::size_t k = 0; k < b.nelem(); ++k) {
+            const double x = b.re.empty() ? 0.0 : b.re[k];
+            if (!std::isnan(x)) premier.emplace(x, k + 1);
+        }
+        Valeur r = Valeur::matriceDims(a.dims);
+        r.classe = Classe::Logique;
+        Valeur pos = Valeur::matriceDims(a.dims);
+        for (std::size_t k = 0; k < a.nelem(); ++k) {
+            const double x = a.re.empty() ? 0.0 : a.re[k];
+            auto t = std::isnan(x) ? premier.end() : premier.find(x);
+            r.re[k] = t == premier.end() ? 0 : 1;
+            pos.re[k] = t == premier.end() ? 0 : (double)t->second;
+        }
+        if (nargout >= 2) return {r, pos};
+        return {r};
+    }
     std::vector<CleValeur> clesA = clesDe(a, commeTexte);
     std::vector<CleValeur> clesB = clesDe(b, commeTexte);
     std::map<CleValeur, std::size_t> table;
@@ -1018,8 +1268,20 @@ std::vector<Valeur> operationEnsemble(std::vector<Valeur>& args, int nargout, in
     // resultat aurait des elements des deux, et l'un des deux n'a pas de
     // cellules ou pas de reels a offrir. MATLAB le refuse aussi.
     bool commeTexte = ensembleDeTextes(args[0]) || ensembleDeTextes(args[1]);
-    const Valeur a = commeEnsemble(args[0], commeTexte);
-    const Valeur b = commeEnsemble(args[1], commeTexte);
+    Valeur a = commeEnsemble(args[0], commeTexte);
+    Valeur b = commeEnsemble(args[1], commeTexte);
+    // Un entier mêlé à un double : « If you combine a char or nondouble
+    // numeric class with double, then C is the same class as the
+    // nondouble input » (union, intersect) ; « The class of C is the same as
+    // the class of A » (setdiff). Le double est donc d'abord ramené dans la
+    // classe entière, arrondi et saturé : union(int64([1 3]), [2.6 3.4]) n'a
+    // ainsi que deux éléments.
+    auto ramener = [](Valeur& cible, Classe c) {
+        if (cible.classe == Classe::Double && !cible.estComplexe())
+            cible = appliquerClasse(cible, c);
+    };
+    if (classeEntiere(a.classe)) ramener(b, a.classe);
+    if (classeEntiere(b.classe) && genre != 2) ramener(a, b.classe);
     const bool aVideNumerique = a.nelem() == 0 && a.classe != Classe::Cellule;
     const bool bVideNumerique = b.nelem() == 0 && b.classe != Classe::Cellule;
     if ((a.classe == Classe::Cellule) != (b.classe == Classe::Cellule) && !aVideNumerique &&

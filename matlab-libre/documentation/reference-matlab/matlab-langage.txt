@@ -78,6 +78,8 @@ clearAllMemoizedCaches
 polyshape
 get_param find_system
 methods events enumeration metaclass wordcloud
+addlistener listener notify event.EventData event.listener event.proplistener
+event.PropertyEvent
 onCleanup
 datastore tabularTextDatastore imageDatastore arrayDatastore
 combine transform
@@ -90,3 +92,7 @@ outedges inedges edgecount nearest isisomorphic isomorphism flipedge
 transclosure transreduction condensation
 # Formes de Hessenberg et de Schur, équation de Sylvester (ecarts-clone.md, E9)
 hess schur sylvester
+# Le cadre de tests (matlab.unittest)
+runtests testsuite functiontests
+matlab.unittest.TestCase matlab.unittest.TestSuite matlab.unittest.Test
+matlab.unittest.TestResult

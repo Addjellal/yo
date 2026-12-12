@@ -20,6 +20,7 @@ void enregistrerMath(Interpreteur& it);
 void enregistrerTableaux(Interpreteur& it);
 void enregistrerTexte(Interpreteur& it);
 void enregistrerStructures(Interpreteur& it);
+void enregistrerEvenements(Interpreteur& it);
 void enregistrerFonctionnel(Interpreteur& it);
 void enregistrerEntreeSortie(Interpreteur& it);
 void enregistrerMat(Interpreteur& it);
@@ -52,6 +53,15 @@ std::string texteExpression(const NoeudPtr& n);
 std::string texteExpression(const NoeudPtr& n, int priorite);
 Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>& def,
                        std::vector<Valeur>& args);
+// « obj@Parent(args) » : le constructeur du parent s'exécute sur l'objet en
+// cours de construction lui-même, de la classe de l'enfant — comme dans
+// MATLAB : une méthode qu'il appelle est celle de l'enfant, et aucun objet
+// parent n'est bâti à part. NOMSENTREES : les noms des arguments.
+// APPELANT : la classe sans constructeur qui transmet ses arguments ; nul,
+// c'est la classe du code qui s'exécute (le constructeur qui fait obj@).
+Valeur heriterDeParent(Interpreteur& it, Valeur obj, const std::string& nomParent,
+                       std::vector<Valeur>& args, const std::vector<std::string>& nomsEntrees,
+                       const DefinitionClasse* appelant = nullptr);
 
 // Vérifications d'arguments, avec les messages de MATLAB.
 void exigerArguments(const std::vector<Valeur>& args, std::size_t mini, std::size_t maxi,

@@ -461,7 +461,11 @@ int main(int argc, char** argv) {
                 std::string dossier = (k + 1 < arguments.size()) ? arguments[k + 1] : "tests";
                 std::vector<Valeur> v = {Valeur::texte(dossier)};
                 auto r = it.appeler("runtests", v, 1);
-                if (!r.empty() && !r[0].vrai()) return 1;
+                // Un tableau de matlab.unittest.TestResult : en échec si l'un
+                // des tests a échoué.
+                if (r.empty()) return 1;
+                for (std::size_t k = 0; k < r[0].nelem(); ++k)
+                    if (r[0].aChamp("Failed") && r[0].champ("Failed", k).vrai()) return 1;
                 return 0;
             } else if (a == "--") {
                 ++k;

@@ -705,6 +705,7 @@ Valeur Interpreteur::ecrireIndex(Valeur base, std::vector<Valeur>& idx, const Va
 
 Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>& chaine,
                                    std::size_t k, const Valeur& v, bool suppression) {
+    affectationParPoignee_ = false;
     if (k >= chaine.size()) return v;
     if (chaine[k].nomValeur)
         erreur("MATLAB:index:nameValueSyntax",
@@ -723,6 +724,9 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
         if (def && def->aMethode("subsasgn")) {
             Valeur s = substruct(chaine, k, &base);
             auto r = appelerMethode(base, "subsasgn", {s, v}, 1);
+            // Un objet poignée modifié par son subsasgn n'a pas à être réécrit
+            // dans ce qui le contient.
+            affectationParPoignee_ = base.poigneeObjet;
             if (!r.empty()) {
                 Valeur o = r[0];
                 o.classe = Classe::Objet;
@@ -745,11 +749,24 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
         // Un objet reçoit ses propriétés par ses accesseurs : c'est là que
         // « set.Propriete » d'une classe prend effet, et ce qui fait qu'un
         // objet « handle » se modifie à travers toutes ses copies.
+        // Quand l'écriture a fini dans un objet poignée, la propriété qui le
+        // contient n'a pas changé : on ne la réécrit pas. C'est ce qui permet,
+        // comme dans MATLAB, de modifier un objet poignée rangé dans une
+        // propriété en lecture seule (« a.PropHandle.Hprop = 7 »).
         if (base.classe == Classe::Objet && !estCarte(base)) {
-            if (k + 1 == chaine.size()) return ecrireProprieteObjet(std::move(base), nom, v);
+            if (k + 1 == chaine.size()) {
+                const bool poignee = base.poigneeObjet;
+                Valeur r = ecrireProprieteObjet(std::move(base), nom, v);
+                affectationParPoignee_ = poignee;
+                return r;
+            }
             Valeur ancienne = lireProprieteObjet(base, nom);
             Valeur nouvelle = affecterIndex(std::move(ancienne), chaine, k + 1, v, suppression);
-            return ecrireProprieteObjet(std::move(base), nom, nouvelle);
+            if (affectationParPoignee_) return base;
+            const bool poignee = base.poigneeObjet;
+            Valeur r = ecrireProprieteObjet(std::move(base), nom, nouvelle);
+            affectationParPoignee_ = poignee;
+            return r;
         }
         if (!base.estStructure()) {
             if (!base.estVide())
@@ -785,13 +802,19 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
             erreur("MATLAB:Containers:Map:OnlyOneLevel",
                    "Only one level of indexing is supported by a containers.Map.");
         ecrireCarte(base, args[0], v);
+        // Une containers.Map est une poignée : ce qui la contient n'a pas
+        // changé.
+        affectationParPoignee_ = true;
         return base;
     }
     auto idx = evaluerIndices(e.args, &base, 0, (int)e.args.size());
     if (k + 1 == chaine.size()) {
+        // Les indices ont pu appeler du code qui a posé le drapeau.
+        affectationParPoignee_ = false;
         if (suppression && e.genre == '(') return supprimer(base, idx);
         Valeur r = ecrire(std::move(base), idx, v, e.genre);
         if (e.genre == '(' && estEnumeration(r)) completerEnumeration(r);
+        affectationParPoignee_ = false;
         return r;
     }
     // Accès intermédiaire : lire, modifier, réécrire.
@@ -810,8 +833,10 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
     }
     (void)existe;
     Valeur nouvelle = affecterIndex(std::move(sous), chaine, k + 1, v, suppression);
+    const bool parPoignee = affectationParPoignee_;
     Valeur r = ecrire(std::move(base), idx, nouvelle, e.genre);
     if (e.genre == '(' && estEnumeration(r)) completerEnumeration(r);
+    affectationParPoignee_ = parPoignee;
     return r;
 }
 

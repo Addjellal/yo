@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -20,6 +21,7 @@
 
 #include "matlibre/Affichage.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -281,6 +283,17 @@ Classe classeDepuisNom(const std::string& nom, bool* trouve) {
 
 Valeur construirePlage(const Valeur& debut, const Valeur& pas, const Valeur& fin) {
     if (debut.estVide() || fin.estVide() || pas.estVide()) return Valeur::matrice(1, 0);
+    // Un opérande entier : la plage est de sa classe, et exacte (int64).
+    PlageEntiere entiere;
+    if (plageEntiere(debut, pas, fin, entiere)) {
+        if (entiere.nombre > 2147483647)
+            erreur("MATLAB:array:SizeLimitExceeded",
+                   "Requested array exceeds the maximum possible variable size.");
+        std::vector<Int128> valeurs((std::size_t)entiere.nombre);
+        for (std::size_t k = 0; k < valeurs.size(); ++k)
+            valeurs[k] = entiere.debut + (Int128)k * entiere.pas;
+        return valeurEntiers64(entiere.classe, Dims{1, (int)valeurs.size()}, valeurs);
+    }
     double a = debut.scal(), s = pas.scal(), b = fin.scal();
     if (s == 0 || (s > 0 && a > b) || (s < 0 && a < b)) {
         Valeur v = Valeur::matrice(1, 0);
@@ -305,12 +318,15 @@ Valeur construirePlage(const Valeur& debut, const Valeur& pas, const Valeur& fin
         // Les plages entières restent exactes.
         for (long long k = 0; k < n; ++k) valeurs[(std::size_t)k] = a + (double)k * s;
     }
+    // Une plage single est faite de singles : chaque valeur s'y arrondit.
+    const bool simple = debut.classe == Classe::Simple || pas.classe == Classe::Simple ||
+                        fin.classe == Classe::Simple;
+    if (simple)
+        for (auto& x : valeurs) x = (double)(float)x;
     Valeur r = Valeur::ligne(valeurs);
     if (debut.classe == Classe::Caractere && fin.classe == Classe::Caractere)
         r.classe = Classe::Caractere;
-    else if (classeEntiere(debut.classe)) r.classe = debut.classe;
-    else if (classeEntiere(fin.classe)) r.classe = fin.classe;
-    else if (debut.classe == Classe::Simple || fin.classe == Classe::Simple)
+    else if (simple)
         r.classe = Classe::Simple;
     return r;
 }
@@ -474,64 +490,22 @@ std::string texteExpression(const NoeudPtr& n, int priorite) {
     }
 }
 
-Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>& def,
-                       std::vector<Valeur>& args) {
-    // « Jour(2) », « Couleur('Rouge') » : une énumération ne se construit
-    // pas, elle convertit des valeurs ou des noms en ses membres
-    if (def->estEnumeration() && !it.enConstructionEnumeration) {
-        if (args.size() != 1)
-            erreur("MATLAB:class:EnumerationConstructor",
-                   "Enumeration '" + def->nom + "' converts a value or a name: " +
-                       def->nom + "(2), " + def->nom + "('" + def->enumerations[0] + "').");
-        return it.convertirEnEnumeration(def, args[0]);
-    }
-    // L'objet est d'abord bâti avec ses valeurs par défaut, puis le
-    // constructeur — s'il y en a un — le reçoit déjà prêt dans sa variable
-    // de sortie, comme le fait MATLAB : on y écrit « obj.champ = ... »
-    // sans avoir à le créer.
-    Valeur obj = Valeur::structureVide();
-    obj.classe = Classe::Objet;
-    obj.nomObjet = def->nom;
-    // « classdef X < handle » : l'objet partage son etat avec ses copies.
-    // Sans cela, « p.addParameter(...) » n'avait aucun effet visible,
-    // puisque la methode travaillait sur une copie.
-    obj.poigneeObjet = def->poignee;
-    for (const auto& nom : def->ordreProprietes) {
-        Valeur defaut = Valeur::vide();
-        auto itd = def->defauts.find(nom);
-        if (itd != def->defauts.end() && itd->second) defaut = it.evaluer(itd->second);
-        obj.poserChamp(nom, defaut);
-    }
-    auto ctor = def->methodes.find(def->nom);
-    if (ctor == def->methodes.end()) {
-        // Sans constructeur propre, une classe dérivée passe ses arguments
-        // au constructeur de son parent, comme sous MATLAB : on n'a pas à
-        // écrire un constructeur qui ne ferait que les transmettre.
-        for (const auto& nomParent : def->parents) {
-            auto parent = it.classeDefinie(nomParent);
-            if (!parent || !parent->methodes.count(parent->nom)) continue;
-            std::vector<Valeur> appel = {obj, Valeur::texte(nomParent)};
-            for (const auto& a : args) appel.push_back(a);
-            auto r = it.appeler("matlibre_heriter", appel, 1);
-            if (!r.empty()) obj = r[0];
-            obj.classe = Classe::Objet;
-            obj.nomObjet = def->nom;
-            obj.poigneeObjet = def->poignee;
-            return obj;
-        }
-        return obj;
-    }
-
-    auto f = ctor->second;
+// Exécute le constructeur F sur l'objet OBJ déjà bâti : il le reçoit dans
+// sa variable de sortie, comme le fait MATLAB — on y écrit « obj.champ =
+// ... » sans avoir à le créer —, et le rend.
+static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<FonctionUtilisateur>& f,
+                                   Valeur obj, std::vector<Valeur>& args,
+                                   std::vector<std::string> nomsEntrees,
+                                   const std::string& nomClasse) {
     if (!f->variadiqueEntree() && args.size() > f->entrees.size())
         erreur("MATLAB:TooManyInputs",
-               "Too many input arguments to the constructor of '" + def->nom + "'.");
+               "Too many input arguments to the constructor of '" + nomClasse + "'.");
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = f->nom;
     portee->fonction = f;
     // Le constructeur voit les noms des variables qu'on lui passe, comme
     // toute fonction : « table(y,x) » nomme ainsi ses colonnes.
-    portee->nomsEntrees = it.prendreNomsArguments();
+    portee->nomsEntrees = std::move(nomsEntrees);
     std::size_t fixes = f->entrees.size();
     if (f->variadiqueEntree()) fixes -= 1;
     for (std::size_t k = 0; k < fixes && k < args.size(); ++k)
@@ -545,22 +519,170 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
     portee->variables[nomSortie] = obj;
     portee->nargin = (int)args.size();
     portee->nargout = 1;
-    {
-        GardePortee garde(it, portee);
-        // Le constructeur est un cadre d'execution comme un autre : sans
-        // cela, ses instructions ecrasaient la ligne courante de
-        // l'appelant, et le message d'erreur nommait la mauvaise.
-        GardeCadre cadre(it, f->nom, f->fichier);
-        try {
-            it.executerBloc(f->corps);
-        } catch (RetourFonction&) {
-        } catch (ErreurMatlab& e) {
-            e.pile.push_back(it.cadres.back());
-            throw;
-        }
-        const Valeur* resultat = it.trouverVariable(nomSortie);
-        if (resultat) obj = *resultat;
+    GardePortee garde(it, portee);
+    // Le constructeur est un cadre d'execution comme un autre : sans cela,
+    // ses instructions ecrasaient la ligne courante de l'appelant, et le
+    // message d'erreur nommait la mauvaise.
+    GardeCadre cadre(it, f->nom, f->fichier);
+    try {
+        it.executerBloc(f->corps);
+    } catch (RetourFonction&) {
+    } catch (ErreurMatlab& e) {
+        e.pile.push_back(it.cadres.back());
+        throw;
     }
+    const Valeur* resultat = it.trouverVariable(nomSortie);
+    return resultat ? *resultat : obj;
+}
+
+// Sans constructeur propre, une classe passe ses arguments au constructeur
+// de son premier parent, comme sous MATLAB : on n'a pas à écrire un
+// constructeur qui ne ferait que les transmettre. Un parent sans
+// constructeur les transmet à son tour, jusqu'au grand-parent ; les autres
+// parents sont construits sans argument.
+static Valeur constructeurImplicite(Interpreteur& it, const DefinitionClasse& def, Valeur obj,
+                                    std::vector<Valeur>& args,
+                                    const std::vector<std::string>& nomsEntrees) {
+    bool premier = true;
+    for (const auto& nomParent : def.parents) {
+        if (!it.classeDefinie(nomParent)) continue;   // handle, value...
+        std::vector<Valeur> aucun;
+        obj = premier ? heriterDeParent(it, obj, nomParent, args, nomsEntrees, &def)
+                      : heriterDeParent(it, obj, nomParent, aucun, {}, &def);
+        premier = false;
+    }
+    return obj;
+}
+
+// Vrai si le corps d'un constructeur appelle « obj@Parent(...) » pour ce
+// parent, que l'analyseur écrit matlibre_heriter(obj, 'Parent', ...).
+static bool appelleParent(const NoeudPtr& n, const std::string& parent) {
+    if (!n) return false;
+    if (n->type == TypeN::Acces && !n->enfants.empty() && n->enfants[0] &&
+        n->enfants[0]->type == TypeN::Ident && n->enfants[0]->texte == "matlibre_heriter" &&
+        !n->acces.empty() && n->acces[0].args.size() >= 2 && n->acces[0].args[1] &&
+        n->acces[0].args[1]->texte == parent)
+        return true;
+    for (const auto& e : n->enfants)
+        if (appelleParent(e, parent)) return true;
+    for (const auto& c : n->cibles)
+        if (appelleParent(c, parent)) return true;
+    for (const auto& rangee : n->rangees)
+        for (const auto& e : rangee)
+            if (appelleParent(e, parent)) return true;
+    for (const auto& a : n->acces)
+        for (const auto& e : a.args)
+            if (appelleParent(e, parent)) return true;
+    return false;
+}
+
+// « If you do not explicitly call the superclass constructors from the
+// subclass constructor, MATLAB implicitly calls these constructors with
+// no arguments » (page Subclass Constructors) : avant le corps du
+// constructeur F de DEF, chaque parent qu'il n'appelle pas est construit
+// sans argument.
+static bool appelleParentMemo(const FonctionUtilisateur& f, const std::string& parent) {
+    // Le corps se parcourt une fois par parent, non à chaque objet.
+    static std::mutex verrou;
+    std::lock_guard<std::mutex> g(verrou);
+    auto trouve = f.appelleParent.find(parent);
+    if (trouve != f.appelleParent.end()) return trouve->second;
+    const bool oui = appelleParent(f.corps, parent);
+    f.appelleParent[parent] = oui;
+    return oui;
+}
+
+static Valeur parentsImplicites(Interpreteur& it, const DefinitionClasse& def,
+                                const FonctionUtilisateur& f, Valeur obj) {
+    for (const auto& nomParent : def.parents) {
+        if (!it.classeDefinie(nomParent) || appelleParentMemo(f, nomParent)) continue;
+        std::vector<Valeur> aucun;
+        obj = heriterDeParent(it, obj, nomParent, aucun, {}, &def);
+    }
+    return obj;
+}
+
+Valeur heriterDeParent(Interpreteur& it, Valeur obj, const std::string& nomParent,
+                       std::vector<Valeur>& args, const std::vector<std::string>& nomsEntrees,
+                       const DefinitionClasse* appelant) {
+    auto parent = it.classeDefinie(nomParent);
+    if (!parent) return obj;   // handle, struct... : rien à construire
+    const Classe classe = obj.classe;
+    const std::string nomObjet = obj.nomObjet;
+    const bool poignee = obj.poigneeObjet;
+    auto ctor = parent->methodes.find(parent->nom);
+    // Le constructeur du parent s'appelle depuis la classe dont le
+    // constructeur fait « obj@Parent(...) » — ou, sans constructeur, depuis
+    // celle qui le transmet : protégé, il lui est permis ; privé, non.
+    if (ctor != parent->methodes.end() && !ctor->second->acces.publique())
+        it.verifierAppel(*ctor->second,
+                         appelant ? it.classeDefinie(appelant->nom) : it.classeDuCode());
+    Valeur r = ctor == parent->methodes.end()
+                   ? constructeurImplicite(it, *parent, obj, args, nomsEntrees)
+                   : executerConstructeur(it, ctor->second,
+                                          parentsImplicites(it, *parent, *ctor->second, obj),
+                                          args, nomsEntrees, parent->nom);
+    // Un constructeur de parent qui a remplacé l'objet (« obj = donnees »)
+    // en verse les champs dans l'objet en cours, comme autrefois.
+    if (r.st != obj.st && r.st && (r.classe == Classe::Structure || r.nomObjet != nomObjet)) {
+        for (const auto& kv : r.st->champs)
+            if (!kv.second.empty()) obj.poserChamp(kv.first, kv.second[0]);
+        r = obj;
+    }
+    r.classe = classe;
+    r.nomObjet = nomObjet;
+    r.poigneeObjet = poignee;
+    return r;
+}
+
+Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>& def,
+                       std::vector<Valeur>& args) {
+    // « Jour(2) », « Couleur('Rouge') » : une énumération ne se construit
+    // pas, elle convertit des valeurs ou des noms en ses membres
+    // Le drapeau ne vaut que pour ce membre-ci : le corps du constructeur,
+    // qui peut construire d'autres objets, ne doit pas en hériter.
+    const bool membreEnumeration = it.enConstructionEnumeration;
+    it.enConstructionEnumeration = false;
+    struct Retablir {
+        Interpreteur& moteur;
+        bool valeur;
+        ~Retablir() { moteur.enConstructionEnumeration = valeur; }
+    } retablir{it, membreEnumeration};
+    if (def->estEnumeration() && !membreEnumeration) {
+        if (args.size() != 1)
+            erreur("MATLAB:class:EnumerationConstructor",
+                   "Enumeration '" + def->nom + "' converts a value or a name: " +
+                       def->nom + "(2), " + def->nom + "('" + def->enumerations[0] + "').");
+        return it.convertirEnEnumeration(def, args[0]);
+    }
+    it.verifierInstanciation(*def);
+    // L'objet est d'abord bâti avec ses valeurs par défaut, puis le
+    // constructeur — s'il y en a un — le reçoit déjà prêt.
+    Valeur obj = Valeur::structureVide();
+    obj.classe = Classe::Objet;
+    obj.nomObjet = def->nom;
+    // « classdef X < handle » : l'objet partage son etat avec ses copies.
+    // Sans cela, « p.addParameter(...) » n'avait aucun effet visible,
+    // puisque la methode travaillait sur une copie.
+    obj.poigneeObjet = def->poignee;
+    for (const auto& nom : def->ordreProprietes) {
+        Valeur defaut = Valeur::vide();
+        auto itd = def->defauts.find(nom);
+        if (itd != def->defauts.end() && itd->second)
+            defaut = it.evaluerDefaut(*def, nom, itd->second);
+        obj.poserChamp(nom, defaut);
+    }
+    std::vector<std::string> noms = it.prendreNomsArguments();
+    auto ctor = def->methodes.find(def->nom);
+    // Un constructeur restreint (un singleton, une fabrique) : seul le code
+    // permis l'appelle.
+    if (ctor != def->methodes.end() && !ctor->second->acces.publique() && !membreEnumeration)
+        it.verifierAppel(*ctor->second, it.classeDuCode());
+    obj = ctor == def->methodes.end()
+              ? constructeurImplicite(it, *def, obj, args, noms)
+              : executerConstructeur(it, ctor->second,
+                                     parentsImplicites(it, *def, *ctor->second, obj), args,
+                                     noms, def->nom);
     obj.classe = Classe::Objet;
     obj.nomObjet = def->nom;
     obj.poigneeObjet = def->poignee;

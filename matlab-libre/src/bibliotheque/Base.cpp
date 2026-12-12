@@ -1073,33 +1073,41 @@ std::size_t octetsDe(Classe c) {
 // Ecrit un element dans sa representation binaire, et le relit dans une
 // autre classe : c'est tout ce que fait « typecast ». Les octets ne sont
 // pas convertis, ils sont relus autrement.
-void versOctets(double x, Classe c, unsigned char* p) {
+template <class T>
+static void ecrireOctets(T v, unsigned char* p) {
+    std::memcpy(p, &v, sizeof(T));
+}
+
+template <class T>
+static T lireOctets(const unsigned char* p) {
+    T v;
+    std::memcpy(&v, p, sizeof(T));
+    return v;
+}
+
+static void versOctets(double x, Classe c, unsigned char* p) {
     switch (c) {
-        case Classe::Logique: case Classe::UInt8: { std::uint8_t v = (std::uint8_t)x; std::memcpy(p, &v, 1); break; }
-        case Classe::Int8: { std::int8_t v = (std::int8_t)x; std::memcpy(p, &v, 1); break; }
-        case Classe::Caractere: case Classe::UInt16: { std::uint16_t v = (std::uint16_t)x; std::memcpy(p, &v, 2); break; }
-        case Classe::Int16: { std::int16_t v = (std::int16_t)x; std::memcpy(p, &v, 2); break; }
-        case Classe::UInt32: { std::uint32_t v = (std::uint32_t)x; std::memcpy(p, &v, 4); break; }
-        case Classe::Int32: { std::int32_t v = (std::int32_t)x; std::memcpy(p, &v, 4); break; }
-        case Classe::Simple: { float v = (float)x; std::memcpy(p, &v, 4); break; }
-        case Classe::UInt64: { std::uint64_t v = (std::uint64_t)x; std::memcpy(p, &v, 8); break; }
-        case Classe::Int64: { std::int64_t v = (std::int64_t)x; std::memcpy(p, &v, 8); break; }
-        default: { double v = x; std::memcpy(p, &v, 8); break; }
+        case Classe::Logique: case Classe::UInt8: ecrireOctets((std::uint8_t)x, p); break;
+        case Classe::Int8: ecrireOctets((std::int8_t)x, p); break;
+        case Classe::Caractere: case Classe::UInt16: ecrireOctets((std::uint16_t)x, p); break;
+        case Classe::Int16: ecrireOctets((std::int16_t)x, p); break;
+        case Classe::UInt32: ecrireOctets((std::uint32_t)x, p); break;
+        case Classe::Int32: ecrireOctets((std::int32_t)x, p); break;
+        case Classe::Simple: ecrireOctets((float)x, p); break;
+        default: ecrireOctets(x, p); break;
     }
 }
 
-double depuisOctets(const unsigned char* p, Classe c) {
+static double depuisOctets(const unsigned char* p, Classe c) {
     switch (c) {
-        case Classe::Logique: case Classe::UInt8: { std::uint8_t v; std::memcpy(&v, p, 1); return (double)v; }
-        case Classe::Int8: { std::int8_t v; std::memcpy(&v, p, 1); return (double)v; }
-        case Classe::Caractere: case Classe::UInt16: { std::uint16_t v; std::memcpy(&v, p, 2); return (double)v; }
-        case Classe::Int16: { std::int16_t v; std::memcpy(&v, p, 2); return (double)v; }
-        case Classe::UInt32: { std::uint32_t v; std::memcpy(&v, p, 4); return (double)v; }
-        case Classe::Int32: { std::int32_t v; std::memcpy(&v, p, 4); return (double)v; }
-        case Classe::Simple: { float v; std::memcpy(&v, p, 4); return (double)v; }
-        case Classe::UInt64: { std::uint64_t v; std::memcpy(&v, p, 8); return (double)v; }
-        case Classe::Int64: { std::int64_t v; std::memcpy(&v, p, 8); return (double)v; }
-        default: { double v; std::memcpy(&v, p, 8); return v; }
+        case Classe::Logique: case Classe::UInt8: return lireOctets<std::uint8_t>(p);
+        case Classe::Int8: return lireOctets<std::int8_t>(p);
+        case Classe::Caractere: case Classe::UInt16: return lireOctets<std::uint16_t>(p);
+        case Classe::Int16: return lireOctets<std::int16_t>(p);
+        case Classe::UInt32: return lireOctets<std::uint32_t>(p);
+        case Classe::Int32: return lireOctets<std::int32_t>(p);
+        case Classe::Simple: return lireOctets<float>(p);
+        default: return lireOctets<double>(p);
     }
 }
 
@@ -1123,14 +1131,31 @@ FONCTION(fnTypecast) {
                formater("The number of bytes of the input (%zu) is not a multiple of the "
                         "size of the output class (%zu).", total, largeurSortie));
     std::vector<unsigned char> octets(total);
-    for (std::size_t k = 0; k < v.nelem(); ++k)
-        versOctets(v.re[k], v.classe, octets.data() + k * largeurEntree);
+    // Un int64 ou un uint64 donne ses 64 bits exacts, en complément à deux :
+    // son double n'en tient que 53, et le convertir au-delà de 2^63 serait
+    // un comportement indéfini.
+    const bool entree64 = classe64(v.classe);
+    for (std::size_t k = 0; k < v.nelem(); ++k) {
+        unsigned char* p = octets.data() + k * largeurEntree;
+        if (entree64) ecrireOctets((std::uint64_t)entierExact(v, k), p);
+        else versOctets(v.re[k], v.classe, p);
+    }
     std::size_t n = total / largeurSortie;
     // MATLAB rend une colonne quand l'entree en est une, une ligne sinon.
     // Un scalaire n'est pas une colonne a ce titre : « typecast(uint32(1),
     // 'uint8') » rend 1x4.
     bool colonne = v.dims.size() == 2 && v.dims[1] == 1 && v.dims[0] > 1;
-    Valeur r = colonne ? Valeur::matrice((int)n, 1) : Valeur::matrice(1, (int)n);
+    const Dims forme = colonne ? Dims{(int)n, 1} : Dims{1, (int)n};
+    if (classe64(cible)) {
+        std::vector<Int128> valeurs(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const unsigned char* p = octets.data() + k * largeurSortie;
+            valeurs[k] = cible == Classe::UInt64 ? (Int128)lireOctets<std::uint64_t>(p)
+                                                 : (Int128)lireOctets<std::int64_t>(p);
+        }
+        return {valeurEntiers64(cible, forme, valeurs)};
+    }
+    Valeur r = Valeur::matriceDims(forme);
     for (std::size_t k = 0; k < n; ++k)
         r.re[k] = depuisOctets(octets.data() + k * largeurSortie, cible);
     r.classe = cible;

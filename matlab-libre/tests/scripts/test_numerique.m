@@ -279,7 +279,8 @@ assert(bitcmp(uint8(0)) == 255);
 assert(bitcmp(uint8(15)) == 240);
 assert(bitcmp(uint16(0)) == 65535);
 assert(bitcmp(bitcmp(uint8(42))) == 42);
-assert(bitcmp(0) == 2^53 - 1);
+% Un double se lit comme un uint64 (page bitcmp) : son complement a 64 bits.
+assert(bitcmp(0) == double(intmax('uint64')));
 assert(bitshift(1, 3) == 8 && bitshift(12, -2) == 3);
 
 % BITGET lit un bit, BITSET en pose un : poser puis lire redonne ce qu'on
@@ -307,13 +308,8 @@ catch
     leve = true;
 end
 assert(leve, 'le neuvieme bit d''un uint8 n''existe pas');
-leve = false;
-try
-    bitset(1, 2, 3);
-catch
-    leve = true;
-end
-assert(leve, 'un bit vaut zero ou un');
+% « zero turns the bit off and nonzero turns it on » (page bitset).
+assert(bitset(1, 2, 3) == 3 && bitset(3, 2, 0) == 1, 'V non nul pose le bit');
 % Le type suppose peut etre impose.
 assert(bitget(255, 8, 'uint8') == 1);
 % BITGET et DEC2BIN disent la meme chose, dans l'ordre inverse.
@@ -572,7 +568,8 @@ assert(p ~= int64(2)^62 && p - 1 == int64(2)^62, 'et distinct de 2^62');
 assert(grand - 1 < grand && ~isequal(grand, grand - 1), 'intmax - 1 differe de intmax');
 assert(grand + 1 == grand && intmin('int64') - 1 == intmin('int64'), 'saturation');
 assert(-intmin('int64') == grand, 'l''oppose de intmin sature');
-assert(uint64(5) - 10 == 0 && strcmp(sprintf('%u', intmax('uint64') - 5), '18446744073709551610'), 'uint64');
+assert(uint64(5) - 10 == 0 && ...
+       strcmp(sprintf('%u', intmax('uint64') - 5), '18446744073709551610'), 'uint64');
 assert(int64(-7) / 2 == -4 && int64(7) / int64(2) == 4, 'division arrondie loin de zero');
 assert(int64(5) / 0 == grand && int64(5) + NaN == 0, 'division par zero, NaN');
 assert(strcmp(sprintf('%d', p + 0.5), '4611686018427387906'), 'un demi s''arrondit exactement');
@@ -614,6 +611,240 @@ assert(plusGrand == grand && ou == 2, 'max exact');
 assert(plusPetit == grand - 2 && ou == 3, 'min exact');
 assert(max(grand - 1, grand) == grand && min(int64(5), NaN) == 5, 'max de deux');
 assert(abs(intmin('int64')) == grand && abs(-(grand - 1)) == grand - 1, 'abs exact');
+% cumsum, cumprod, cummax, cummin : la classe de l'entree (un logique
+% donne un double), saturee a chaque pas, dans l'ordre ; exacte au-dela de
+% 2^53. Valeurs confrontees a NumPy (cumuls sans saturation) et a une
+% boucle sur des entiers Python bornes (cumuls satures).
+c = cumsum(int8([100 100 -100]));
+assert(isa(c, 'int8') && isequal(c, int8([100 127 27])), 'cumsum int8 sature pas a pas');
+assert(isequal(cumprod(int8([100 2 -1])), int8([100 127 -127])), 'cumprod int8');
+attendu = ['9223372036854775806 9223372036854775807 9223372036854775807 ' ...
+           '9223372036854775802 '];
+assert(strcmp(sprintf('%d ', cumsum([grand-1 int64(1) int64(1) int64(-5)])), attendu), ...
+       'cumsum int64 sature pas a pas');
+assert(strcmp(sprintf('%d ', cumsum(int64(2)^60 + int64([1 2 3]))), ...
+              '1152921504606846977 2305843009213693955 3458764513820540934 '), 'cumsum exact');
+assert(strcmp(sprintf('%d ', cumprod(int64([2^31 2^31 3]))), ...
+              '2147483648 4611686018427387904 9223372036854775807 '), 'cumprod int64');
+assert(strcmp(sprintf('%u ', cumprod(uint64([2^32 2^32-1 2]))), ...
+              '4294967296 18446744069414584320 18446744073709551615 '), 'cumprod uint64');
+assert(isequal(cumsum(int64([1 2; 3 4]), 2), int64([1 3; 3 7])), 'cumsum selon dim');
+assert(strcmp(sprintf('%d ', cummax([grand-2 grand grand-1])), ...
+              '9223372036854775805 9223372036854775807 9223372036854775807 '), 'cummax exact');
+assert(isa(cummax(int8(1)), 'int8') && isequal(cummin(uint8([5 3 9])), uint8([5 3 3])), ...
+       'cummax, cummin : classe gardee');
+assert(isa(cumsum(true(1, 3)), 'double') && isa(cumsum(single([1 2])), 'single'), ...
+       'cumsum : logique et single');
+% Pas a pas, 1e8 + 4 se perd en simple precision ; un arrondi final
+% unique donnerait 100000008 au dernier element.
+assert(isequal(cumsum(single([1e8 4 4])), single([1e8 1e8 1e8])), ...
+       'cumsum single en simple precision, pas a pas');
+% sum et prod 'native' saturent pas a pas, comme cumsum.
+assert(sum(int8([100 100 -100]), 'native') == 27, 'sum native pas a pas');
+assert(prod(int8([100 2 -1]), 'native') == -127, 'prod native pas a pas');
+% sort, sortrows, unique et les ensembles comparent les valeurs exactes
+% (verifie contre np.argsort stable, np.unique, np.intersect1d).
+M = intmax('uint64');
+[t, i] = sort([grand grand-2 grand-1 grand-2]);
+assert(isequal(t, [grand-2 grand-2 grand-1 grand]) && isequal(i, [2 4 3 1]), 'sort exact');
+[t, i] = sort([grand grand-2 grand-1 grand-2], 'descend');
+assert(isequal(t, [grand grand-1 grand-2 grand-2]) && isequal(i, [1 3 2 4]), 'sort descend');
+[c, ia, ic] = unique(M - uint64([0 3 1 3]));
+assert(isequal(c, [M-3 M-1 M]) && isequal(ia, [2; 3; 1]) && isequal(ic, [3; 1; 2; 1]), ...
+       'unique exact');
+assert(isequal(unique(M - uint64([0 3 1 3]), 'stable'), [M M-3 M-1]), 'unique stable');
+assert(isequal(unique([grand 1; grand-1 2; grand 1], 'rows'), [grand-1 2; grand 1]), ...
+       'unique rows');
+[t, k] = sortrows([grand 1; grand-1 2]);
+assert(isequal(t, [grand-1 2; grand 1]) && isequal(k, [2; 1]), 'sortrows exact');
+for colonne = {0, 3, 1e6, 1.5}
+    leve = false;
+    try
+        sortrows(int64([1 2; 3 4]), colonne{1});
+    catch
+        leve = true;
+    end
+    assert(leve, 'sortrows refuse une colonne hors du tableau');
+end
+[tf, loc] = ismember(grand-1, [grand grand-1]);
+assert(~ismember(grand-1, grand) && tf && loc == 2, 'ismember exact');
+assert(~ismember(int64(2)^53 + 1, 2^53), 'ismember : int64 face a un double');
+[c, ia, ib] = intersect([grand-1 grand], [grand grand-2 grand-1]);
+assert(isequal(c, [grand-1 grand]) && isequal(ia, [1; 2]) && isequal(ib, [3; 1]), 'intersect');
+assert(numel(union(grand-1, grand)) == 2 && isequal(setdiff([grand-1 grand], grand), grand-1), ...
+       'union, setdiff');
+% Un NaN n'est egal a rien, pas meme a un autre NaN (« treats NaN values
+% as distinct », pages union, intersect, setdiff, unique, ismember) : les
+% exemples des pages.
+assert(isequaln(unique([1 NaN NaN 2]), [1 2 NaN NaN]), 'unique : NaN distincts');
+[tf, loc] = ismember([NaN 2], [NaN 2]);
+assert(isequal(tf, [false true]) && isequal(loc, [0 2]), 'ismember : NaN jamais membre');
+assert(isequaln(union([5 NaN 1], [4 NaN NaN]), [1 4 5 NaN NaN NaN]), 'union : NaN distincts');
+assert(isequal(intersect([5 NaN NaN], [5 NaN NaN]), 5), 'intersect : NaN distincts');
+assert(isequaln(setdiff([5 NaN NaN], [5 NaN]), [NaN NaN]), 'setdiff : NaN distincts');
+assert(isequaln(unique([1 NaN; 1 NaN; 0 2], 'rows'), [0 2; 1 NaN; 1 NaN]), ...
+       'unique rows : une ligne a NaN est distincte');
+[tf, loc] = ismember(int64([5 7]), [NaN 7 5]);
+assert(all(tf) && isequal(loc, [3 2]), 'ismember int64 face a un NaN');
+% Un entier mele a un double : le resultat est de la classe entiere, le
+% double y est ramene avant la comparaison (pas de doublon).
+c = union(int64([1 3]), [2.6 3.4]);
+assert(isa(c, 'int64') && isequal(c, int64([1 3])), 'union entier et double');
+assert(isequal(intersect(int64(3), 3.4), int64(3)) && isempty(setdiff(int64(3), 3.4)), ...
+       'intersect, setdiff entier et double');
+assert(setdiff(3.4, int64(3)) == 3.4, 'setdiff : la classe de A');
+% mod, rem, idivide sur 128 bits (verifie contre np.mod, np.fmod et la
+% division entiere de Python) ; idivide suit les regles d'operandes de
+% sa page MathWorks et en reproduit les exemples.
+p = int64(2)^62 + 1;
+assert(mod(p, int64(10)) == 5 && rem(-p, int64(10)) == -5 && mod(-p, int64(10)) == 5, 'mod, rem');
+assert(mod(p, -7) == -2 && rem(p, -7) == 5, 'mod, rem avec un double');
+assert(mod(M, uint64(1000000007)) == 582344007, 'mod uint64');
+assert(mod(p, int64(0)) == p && rem(p, int64(0)) == 0, 'mod(a,0) = a, rem(a,0) = 0');
+q = idivide(p, int64(7));
+assert(strcmp(sprintf('%d', q), '658812288346769700'), 'idivide fix exact');
+assert(idivide(p, int64(7), 'ceil') == q + 1 && idivide(p, int64(7), 'round') == q + 1 && ...
+       idivide(p, int64(7), 'floor') == q && idivide(-p, int64(7), 'floor') == -q - 1, ...
+       'idivide : les quatre arrondis');
+assert(idivide(intmin('int64'), int64(-1)) == grand, 'idivide sature');
+assert(isequal(idivide(int64([5 -5 0]), int64(0)), [grand intmin('int64') 0]), 'division par 0');
+assert(isequal(idivide(int16([-7 -4 7 11]), int16(10)), int16([0 0 0 1])), 'exemple MathWorks');
+assert(isequal(idivide(2, int32([-3 3 4]), 'floor'), int32([-1 0 0])) && ...
+       isequal(idivide(2, int32([-3 3 4]), 'round'), int32([-1 1 1])), 'double scalaire');
+erreurs = {@() idivide(7, 2), @() idivide(int64(7), 2), @() idivide(int8(7), int8(2), 'x'), ...
+           @() idivide(int8([7 8]), [2 2])};
+for k = 1:numel(erreurs)
+    leve = false;
+    try
+        erreurs{k}();
+    catch
+        leve = true;
+    end
+    assert(leve, sprintf('idivide refuse le cas %d', k));
+end
+% Les operations sur les bits, sur les 64 bits exacts (verifie contre
+% np.bitwise_and/or/xor, np.left_shift, np.right_shift, np.invert en uint64
+% et int64), et les exemples des pages MathWorks : un double se lit comme
+% un uint64, un signe en complement a deux, un decalage a gauche perd ce
+% qui deborde, y compris le bit de signe.
+assert(bitand(p, int64(3)) == 1 && bitor(int64(2)^62, int64(1)) == p, 'bitand, bitor int64');
+assert(strcmp(sprintf('%u', bitxor(M, uint64(2)^63)), '9223372036854775807'), 'bitxor');
+assert(bitand(M, uint64(255)) == 255, 'bitand uint64');
+assert(bitshift(uint64(1), 63) == uint64(2)^63 && bitshift(M, 1) == M - 1 && ...
+       bitshift(M, -60) == 15 && bitshift(uint64(1), 64) == 0, 'bitshift uint64');
+assert(strcmp(sprintf('%u', bitshift(uint64(3), 62)), '13835058055282163712'), 'bitshift 3<<62');
+assert(bitshift(int64(-8), -1) == -4 && ...
+       strcmp(sprintf('%d', bitshift(-(int64(2)^62) - 1, -3)), '-576460752303423489'), ...
+       'bitshift arithmetique');
+assert(isequal(bitshift(6, 5:7, 'uint8'), [192 128 0]) && ...
+       isequal(bitshift(6, 5:7, 'int8'), [-64 -128 0]), 'exemple MathWorks');
+assert(bitshift(int8(127), 1) == -2, 'le bit de signe n''est pas garde a gauche');
+assert(bitcmp(uint64(0)) == M && bitcmp(int64(0)) == -1 && bitcmp(grand) == intmin('int64'), ...
+       'bitcmp 64 bits');
+assert(bitcmp(int8(-11)) == 10 && bitcmp(64, 'uint8') == 191, 'exemples MathWorks de bitcmp');
+assert(bitand(-5, 6, 'int8') == 2 && bitor(-5, 6, 'int8') == -1 && ...
+       bitxor(-5, 6, 'int8') == -3 && isa(bitand(-5, 6, 'int8'), 'double'), 'complement a deux');
+assert(isequal(bitget(-29, 8:-1:1, 'int8'), [1 1 1 0 0 0 1 1]), 'bitget negatif');
+assert(bitget(M, 64) == 1 && bitget(M, 1) == 1 && bitset(uint64(2)^63, 1) == uint64(2)^63 + 1, ...
+       'bitget, bitset uint64');
+assert(bitset(75, 5, 'int8') == 91 && isequal(bitset(0, 2:6, [1 0 0 1 1], 'int8'), ...
+       [2 0 0 16 32]), 'exemples MathWorks de bitset');
+assert(bitset(int8(0), 8) == -128, 'bitset : le bit de signe');
+erreurs = {@() bitand(-1, 1), @() bitand(1.5, 1), @() bitshift(300, 1, 'int8'), ...
+           @() bitcmp(int8(1), 'uint8'), @() bitand(1, 1, 'single')};
+for k = 1:numel(erreurs)
+    leve = false;
+    try
+        erreurs{k}();
+    catch
+        leve = true;
+    end
+    assert(leve, sprintf('operation sur les bits refusee, cas %d', k));
+end
+% typecast lit et ecrit les 64 bits exacts (verifie contre struct.pack et
+% ndarray.view de NumPy) ; les exemples de sa page MathWorks.
+assert(strcmp(sprintf('%u', typecast(pi, 'uint64')), '4614256656552045848'), 'typecast pi');
+assert(typecast(typecast(pi, 'uint64'), 'double') == pi, 'aller-retour');
+assert(typecast(int64(-2), 'uint64') == M - 1, 'complement a deux');
+assert(isequal(typecast(uint64(2)^63 + 1, 'uint8'), uint8([1 0 0 0 0 0 0 128])) && ...
+       typecast(uint8([1 0 0 0 0 0 0 128]), 'uint64') == uint64(2)^63 + 1, 'octets de 2^63 + 1');
+assert(isequal(typecast(M, 'uint8'), uint8(255 * ones(1, 8))), 'intmax uint64');
+assert(isequal(typecast(grand, 'uint32'), uint32([4294967295 2147483647])), 'int64 vers uint32');
+assert(strcmp(sprintf('%d', typecast(uint8(1:8), 'int64')), '578437695752307201'), ...
+       'uint8 vers int64');
+assert(isequal(size(typecast(uint64([1; 2]), 'uint32')), [4 1]), 'une colonne reste colonne');
+assert(typecast(int16(-1), 'uint16') == 65535 && ...
+       isequal(typecast(uint32([1 255 256]), 'uint8'), uint8([1 0 0 0 255 0 0 0 0 1 0 0])), ...
+       'exemples MathWorks');
+% Les deux-points : une plage dont un operande est entier est de sa
+% classe, et exacte (verifie contre range() de Python) ; la variable d'une
+% boucle for garde la classe de la plage.
+r = int64(2)^60 : int64(2)^60 + 5;
+assert(numel(r) == 6 && isa(r, 'int64') && r(6) - r(1) == 5 && r(2) ~= r(1) && ...
+       strcmp(sprintf('%d', r(end)), '1152921504606846981'), 'plage int64 exacte');
+assert(numel(grand-2:grand) == 3 && numel(colon(int64(2)^60, 2, int64(2)^60 + 5)) == 3, ...
+       'plage au bord, colon');
+assert(isequal(uint8(5):-1:1, uint8([5 4 3 2 1])) && isequal(size(int64(5):int64(1)), [1 0]), ...
+       'pas negatif, plage vide');
+assert(isequal(int8(120):200, int8(120:127)), 'borne saturee dans la classe');
+nTours = 0;
+for k = int64(2)^60 : int64(2)^60 + 3
+    nTours = nTours + 1;
+end
+assert(nTours == 4 && isa(k, 'int64') && strcmp(sprintf('%d', k), '1152921504606846979'), ...
+       'boucle sur une plage int64');
+for k = int8(1):int8(2)
+end
+assert(isa(k, 'int8'), 'la variable de boucle garde sa classe');
+for k = single(1):2
+end
+assert(isa(k, 'single'), 'boucle single');
+% Un element tire d'un tableau int64 garde sa valeur exacte : boucle sur un
+% tableau, num2cell, parfor.
+r = int64(2)^60 + int64([1 2 3]);
+texte = '';
+for e = r
+    texte = [texte sprintf('%d ', e)]; %#ok<AGROW>
+end
+assert(strcmp(texte, '1152921504606846977 1152921504606846978 1152921504606846979 '), ...
+       'for e = x sur un tableau int64');
+morceaux = num2cell(r);
+assert(morceaux{3} - morceaux{1} == 2, 'num2cell exact');
+somme = int64(0);
+parfor q = 1:3
+    somme = somme + r(q);
+end
+assert(strcmp(sprintf('%d', somme), '3458764513820540934'), 'parfor exact');
+% Un pas double au-dela de intmax('int64') dans une plage uint64, un pas
+% infini (verifie contre range() de Python).
+assert(isequal(uint64(0):1e19:M, [uint64(0) uint64(1e19)]) && ...
+       isequal(M:-1e19:uint64(0), [M M - uint64(1e19)]), 'pas double au-dela de 2^63');
+assert(isequal(uint64(0):Inf:M, uint64(0)) && numel(int64(-9e18):Inf:int64(9e18)) == 1, ...
+       'pas infini : le seul debut');
+nTours = 0;
+for k = uint64(0):1e19:M
+    nTours = nTours + 1;
+end
+assert(nTours == 2, 'boucle a pas double au-dela de 2^63');
+% Une boucle single ne construit pas sa plage, et ses valeurs sont celles
+% de la plage construite.
+valeurs = [];
+for k = single(0.1):single(0.1):single(0.3)
+    valeurs(end + 1) = k; %#ok<AGROW>
+end
+assert(isequal(single(valeurs), single(0.1):single(0.1):single(0.3)), 'boucle single');
+leve = false;
+try
+    int64(0):grand; %#ok<VUNUS>
+catch err
+    leve = strcmp(err.identifier, 'MATLAB:array:SizeLimitExceeded');
+end
+assert(leve, 'plage trop longue');
+% diff : la soustraction de MATLAB, dans la classe de l'entree.
+assert(diff([grand-5 grand]) == 5 && isa(diff([grand-5 grand]), 'int64'), 'diff int64');
+assert(diff(int8([-100 100])) == 127 && diff(uint8([5 3])) == 0, 'diff sature');
+assert(isequal(diff(int16([1 4 9 16]), 2), int16([2 2])) && isa(diff(single([1 3])), 'single'), ...
+       'diff d''ordre 2, single');
 
 disp('numerique : toutes les verifications passent');
 

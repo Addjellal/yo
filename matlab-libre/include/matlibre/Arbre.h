@@ -86,6 +86,35 @@ struct Noeud {
     }
 };
 
+// Le niveau d'accès d'un membre de classe, tel que le fixent les attributs
+// Access, GetAccess et SetAccess : public ; protected (la classe et ses
+// sous-classes) ; private (la classe seule) ; immutable (SetAccess : le seul
+// constructeur écrit) ; ou une liste de classes, « ?A » ou « {?A, ?B } »,
+// qui ont accès avec la classe elle-même — vide, elle vaut private.
+enum class Visibilite : unsigned char { Publique, Protegee, Privee, Immuable, Liste };
+struct NiveauAcces {
+    Visibilite genre = Visibilite::Publique;
+    std::vector<std::string> classes;   // Liste : les classes nommées
+    bool publique() const { return genre == Visibilite::Publique; }
+};
+
+// Les attributs d'une propriété. Une classe n'en garde que pour les
+// propriétés qui en ont d'autres que ceux par défaut : une classe sans
+// attribut n'en porte aucun, et ses accès ne coûtent rien de plus.
+struct AttributsPropriete {
+    NiveauAcces lecture, ecriture;      // Access fixe les deux
+    bool constante = false, cachee = false, abstraite = false;
+    bool observable = false;            // SetObservable : PreSet et PostSet
+    bool observableLecture = false;     // GetObservable : PreGet et PostGet
+    std::string definisseur;            // la classe qui la déclare
+    bool parDefaut() const {
+        return lecture.publique() && ecriture.publique() && !constante && !cachee &&
+               !abstraite && !observable && !observableLecture;
+    }
+};
+
+struct DefinitionClasse;
+
 struct FonctionUtilisateur {
     std::string nom;
     std::vector<std::string> entrees;
@@ -119,6 +148,25 @@ struct FonctionUtilisateur {
     // l'exécute dans l'espace de travail de l'appelant, pas dans le sien —
     // c'est toute la différence entre un script et une fonction.
     bool script = false;
+    // Les attributs d'une méthode : son accès, Hidden, Sealed, et les noms
+    // des autres attributs posés à vrai (Test, TestMethodSetup... que lit
+    // matlab.unittest).
+    NiveauAcces acces;
+    bool cachee = false, scellee = false;
+    std::vector<std::string> etiquettes;
+    std::vector<std::string> marques;   // TestTags = {...}
+    // Pour un constructeur : appelle-t-il « obj@Parent » ? Calculé une fois
+    // par parent, sous le verrou de Communs.cpp.
+    mutable std::map<std::string, bool> appelleParent;
+    // La classe dont le code a accès aux membres restreints : celle d'une
+    // méthode, d'un accesseur, d'une fonction locale du fichier classdef,
+    // et de leurs fonctions imbriquées. Vide hors d'une classe.
+    std::weak_ptr<DefinitionClasse> classeAcces;
+    // Son nom : vider le cache des classes (addpath, rehash, clear
+    // functions) détruit la définition, et une poignée née dans une
+    // méthode doit pouvoir retrouver la nouvelle.
+    std::string nomClasseAcces;
+    bool constructeur = false;
     bool variadiqueEntree() const {
         return !entrees.empty() && entrees.back() == "varargin";
     }
@@ -144,6 +192,48 @@ struct DefinitionClasse {
     // ce que reçoit le constructeur.
     std::vector<std::string> enumerations;
     std::vector<std::vector<NoeudPtr>> argumentsEnumeration;
+    // Les attributs de la classe (« classdef (Abstract, Sealed) C »), ceux
+    // de ses propriétés qui en ont, et ses méthodes abstraites : des
+    // signatures sans corps, hors de « methodes » — on ne les appelle pas.
+    bool abstraite = false, scellee = false;
+    std::vector<std::string> marques;   // TestTags de la classe
+    std::map<std::string, AttributsPropriete> attributsProprietes;
+    std::map<std::string, std::shared_ptr<FonctionUtilisateur>> methodesAbstraites;
+    // Les méthodes, dans l'ordre où le fichier les déclare.
+    std::vector<std::string> ordreMethodes;
+    // Ce qu'une classe concrète doit encore définir : les membres abstraits
+    // hérités qu'elle n'implémente pas (rempli avec l'héritage).
+    std::vector<std::string> aImplementer;
+    bool definitAbstraits = false;   // déclare elle-même un membre abstrait
+    // Vrais si l'une des propriétés restreint sa lecture (GetAccess) ou son
+    // écriture (SetAccess, Constant) : seules ces classes paient un contrôle.
+    bool lecturesControlees = false, ecrituresControlees = false;
+    // Vrai si une méthode n'est pas publique : ses valeurs par défaut
+    // s'évaluent alors dans le contexte de la classe.
+    bool methodesRestreintes = false;
+    // Les fonctions locales du fichier classdef, écrites après « end » :
+    // les valeurs par défaut s'évaluent là où on les voit.
+    std::map<std::string, std::weak_ptr<FonctionUtilisateur>> fonctionsLocales;
+    // Vrai si une propriété est cachée (Hidden) ou non publique en lecture :
+    // properties, fieldnames et l'affichage ne la montrent pas.
+    bool membresMasques = false;
+    // Vrai si une propriété est SetObservable ou GetObservable : seules ces
+    // classes signalent les événements de propriété (E4).
+    bool proprietesObservees = false;
+    bool proprieteVisible(const std::string& nom) const {
+        const AttributsPropriete* a = attributsDe(nom);
+        return !a || (!a->cachee && a->lecture.publique());
+    }
+    // Le contexte où s'évaluent les valeurs par défaut de la classe : elles
+    // y lisent ses membres privés (« Defaut = C.CLE_PRIVEE »).
+    std::shared_ptr<FonctionUtilisateur> contexteDefauts;
+    // La classe qui déclare chaque valeur par défaut héritée : elle s'évalue
+    // dans son contexte, non dans celui de la sous-classe.
+    std::map<std::string, std::string> origineDefauts;
+    const AttributsPropriete* attributsDe(const std::string& nom) const {
+        auto it = attributsProprietes.find(nom);
+        return it == attributsProprietes.end() ? nullptr : &it->second;
+    }
     bool estEnumeration() const { return !enumerations.empty(); }
     // Les ancetres transitifs, parents des parents compris. « isa » les
     // consulte : un objet est de la classe de chacun d'eux.

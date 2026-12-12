@@ -90,16 +90,19 @@ FONCTION(fnStruct) {
 // « properties », « isprop » et « ismethod » : ce qu'un objet expose.
 // Sans elles, on ne pouvait pas demander a une classe ce qu'elle porte,
 // et le code qui s'adapte a l'objet qu'on lui donne devait deviner.
-std::vector<std::string> proprietesDe(Interpreteur& it, const Valeur& v) {
+// VISIBLES : les seules propriétés publiques en lecture et non cachées —
+// « properties returns non-hidden properties with public GetAccess ».
+std::vector<std::string> proprietesDe(Interpreteur& it, const Valeur& v, bool visibles = true) {
     std::vector<std::string> noms;
     if (v.classe == Classe::Objet) {
         auto def = it.classeDefinie(v.nomObjet);
         if (def) {
-            for (const auto& nom : def->ordreProprietes) noms.push_back(nom);
+            for (const auto& nom : def->ordreProprietes)
+                if (!visibles || def->proprieteVisible(nom)) noms.push_back(nom);
             for (const auto& nom : def->dependantes) {
                 bool deja = false;
                 for (const auto& autre : noms) deja = deja || autre == nom;
-                if (!deja) noms.push_back(nom);
+                if (!deja && (!visibles || def->proprieteVisible(nom))) noms.push_back(nom);
             }
             return noms;
         }
@@ -130,7 +133,23 @@ static std::vector<Valeur> membresDeClasse(Interpreteur& it, Arguments& args,
     }
     std::vector<std::string> noms;
     if (famille == 'm') {
-        for (const auto& kv : def->methodes) noms.push_back(kv.first);
+        // « methods returns non-hidden, public methods » : ni les cachées,
+        // ni les restreintes, ni les accesseurs get.X et set.X.
+        auto montree = [](const std::string& nom, const FonctionUtilisateur& f) {
+            return !f.cachee && f.acces.publique() && nom.rfind("get.", 0) != 0 &&
+                   nom.rfind("set.", 0) != 0;
+        };
+        for (const auto& kv : def->methodes) {
+            if (!montree(kv.first, *kv.second)) continue;
+            // Le constructeur d'une classe de paquet, « pk.Pt », se liste
+            // sous son nom court, comme celui d'une autre classe.
+            const std::size_t point = kv.first.rfind('.');
+            noms.push_back(kv.first == def->nom && point != std::string::npos
+                               ? kv.first.substr(point + 1)
+                               : kv.first);
+        }
+        for (const auto& kv : def->methodesAbstraites)
+            if (montree(kv.first, *kv.second)) noms.push_back(kv.first);
         std::sort(noms.begin(), noms.end());
     } else if (famille == 'e') {
         noms = def->evenements;
@@ -220,6 +239,8 @@ FONCTION(fnMetaclass) {
         r.poserChamp("EnumerationMemberList", enCellule(vide));
         r.poserChamp("SuperclassList", enCellule(vide));
         r.poserChamp("HandleCompatible", Valeur::booleen(false));
+        r.poserChamp("Abstract", Valeur::booleen(false));
+        r.poserChamp("Sealed", Valeur::booleen(false));
         return {r};
     }
     std::vector<std::string> methodes;
@@ -237,6 +258,9 @@ FONCTION(fnMetaclass) {
     r.poserChamp("EnumerationMemberList", enCellule(def->enumerations));
     r.poserChamp("SuperclassList", enCellule(ancetres));
     r.poserChamp("HandleCompatible", Valeur::booleen(def->poignee));
+    r.poserChamp("Abstract", Valeur::booleen(def->abstraite || def->definitAbstraits ||
+                                             !def->aImplementer.empty()));
+    r.poserChamp("Sealed", Valeur::booleen(def->scellee));
     return {r};
 }
 
@@ -250,11 +274,13 @@ FONCTION(fnProperties) {
         if (!def)
             erreur("MATLAB:class:InvalidArgument",
                    "'" + cible.versTexte() + "' is not a known class.");
-        std::vector<std::string> noms = def->ordreProprietes;
+        std::vector<std::string> noms;
+        for (const auto& nom : def->ordreProprietes)
+            if (def->proprieteVisible(nom)) noms.push_back(nom);
         for (const auto& nom : def->dependantes) {
             bool deja = false;
             for (const auto& autre : noms) deja = deja || autre == nom;
-            if (!deja) noms.push_back(nom);
+            if (!deja && def->proprieteVisible(nom)) noms.push_back(nom);
         }
         Valeur r = Valeur::celluleDims({(int)noms.size(), 1});
         for (std::size_t k = 0; k < noms.size(); ++k) r.cellules[k] = Valeur::texte(noms[k]);
@@ -270,7 +296,8 @@ FONCTION(fnIsprop) {
     INUTILISE
     exigerArguments(args, 2, 2, "isprop");
     std::string cherche = args[1].versTexte();
-    for (const auto& nom : proprietesDe(it, args[0]))
+    // isprop dit si la propriété existe, qu'on puisse la lire ou non.
+    for (const auto& nom : proprietesDe(it, args[0], false))
         if (nom == cherche) return {Valeur::booleen(true)};
     return {Valeur::booleen(false)};
 }
@@ -285,7 +312,10 @@ FONCTION(fnIsmethod) {
     if (nomClasse.empty()) return {Valeur::booleen(false)};
     auto def = it.classeDefinie(nomClasse);
     if (!def) return {Valeur::booleen(false)};
-    return {Valeur::booleen(def->aMethode(cherche))};
+    // « ismethod does not return true for this method name » : une
+    // méthode cachée (Hidden).
+    auto m = def->methodes.find(cherche);
+    return {Valeur::booleen(m != def->methodes.end() && !m->second->cachee)};
 }
 
 FONCTION(fnFieldnames) {
@@ -294,10 +324,13 @@ FONCTION(fnFieldnames) {
     if (!args[0].estStructure())
         erreur("MATLAB:fieldnames:InvalidInputType",
                "Invalid input argument of type '" + args[0].classeNom() + "'.");
-    // les champs cachés d'un membre d'énumération n'en sont pas
+    // les champs cachés d'un membre d'énumération n'en sont pas, ni les
+    // propriétés cachées ou non publiques d'un objet
+    auto def = args[0].classe == Classe::Objet ? it.classeDe(args[0]) : nullptr;
     std::vector<std::string> noms;
     for (const auto& nom : args[0].champs())
-        if (nom.empty() || nom[0] != '\x01') noms.push_back(nom);
+        if ((nom.empty() || nom[0] != '\x01') && (!def || def->proprieteVisible(nom)))
+            noms.push_back(nom);
     Valeur r = Valeur::celluleDims({(int)noms.size(), 1});
     for (std::size_t k = 0; k < noms.size(); ++k) r.cellules[k] = Valeur::texte(noms[k]);
     return {r};
@@ -629,9 +662,23 @@ FONCTION(fnDeal) {
     return sorties;
 }
 
+// « obj@Parent(args) », que l'analyseur réécrit en « obj =
+// matlibre_heriter(obj, 'Parent', args) » : le constructeur du parent
+// s'exécute sur l'objet en cours de construction (heriterDeParent).
+FONCTION(fnHeriter) {
+    INUTILISE
+    exigerArguments(args, 2, 0, "matlibre_heriter");
+    std::vector<std::string> noms = it.prendreNomsArguments();
+    noms.erase(noms.begin(), noms.begin() + (long)std::min<std::size_t>(2, noms.size()));
+    std::vector<Valeur> reste(args.begin() + 2, args.end());
+    return {heriterDeParent(it, args[0], args[1].versTexte(), reste, noms)};
+}
+
 }  // namespace
 
 void enregistrerStructures(Interpreteur& it) {
+    it.enregistrer("matlibre_heriter", fnHeriter, "structures",
+                   "matlibre_heriter  Construit la part de parent d'un objet (obj@Parent).");
     it.enregistrer("cell", fnCell, "structures", "cell  Tableau de cellules vide.");
     it.enregistrer("struct", fnStruct, "structures", "struct  Construit une structure.");
     it.enregistrer("properties", fnProperties, "structures",
@@ -646,6 +693,9 @@ void enregistrerStructures(Interpreteur& it) {
                    "enumeration  Membres enumeres d'une classe.");
     it.enregistrer("metaclass", fnMetaclass, "structures",
                    "metaclass  Description d'une classe.");
+    // « ?Nom » s'écrit ainsi : un nom qu'aucune variable ne masque.
+    it.enregistrer("matlibre_metaclasse", fnMetaclass, "structures",
+                   "matlibre_metaclasse  Metaclasse de ?Nom (interne).");
     it.enregistrer("isprop", fnIsprop, "structures", "isprop  L'objet a-t-il cette propriete.");
     it.enregistrer("ismethod", fnIsmethod, "structures", "ismethod  La classe a-t-elle cette methode.");
     it.enregistrer("fieldnames", fnFieldnames, "structures", "fieldnames  Noms des champs.");

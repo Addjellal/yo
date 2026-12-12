@@ -39,7 +39,7 @@ Dims dimsDiffusees(const Dims& a, const Dims& b) {
 
 // Index linéaire dans « src » (dimensions d) correspondant à l'index
 // linéaire « k » du résultat (dimensions rd), avec expansion implicite.
-static std::size_t indexDiffuse(std::size_t k, const Dims& rd, const Dims& d) {
+std::size_t indexDiffuse(std::size_t k, const Dims& rd, const Dims& d) {
     std::size_t reste = k, idx = 0, pas = 1;
     for (std::size_t i = 0; i < rd.size(); ++i) {
         int taille = rd[i] > 0 ? rd[i] : 1;
@@ -412,45 +412,6 @@ static bool scalaireSimple(const Valeur& v) {
 
 namespace {
 
-struct OperandeEntier {
-    bool entier = true;
-    Int128 n = 0;      // la valeur, si elle est entière
-    double d = 0;      // sinon, le double
-};
-
-OperandeEntier operandeEntier(const Valeur& v, std::size_t k) {
-    OperandeEntier o;
-    if (classeEntiere(v.classe)) {
-        o.n = entierExact(v, k);
-        return o;
-    }
-    const double x = v.re.empty() ? 0.0 : v.re[k];
-    o.d = x;
-    if (std::isfinite(x) && x == std::floor(x) && std::fabs(x) < 8.5e37) o.n = (Int128)x;
-    else o.entier = false;
-    return o;
-}
-
-// Arrondi de MATLAB d'un quotient exact q = a / b : au plus près, la moitié
-// loin de zéro.
-Int128 quotientArrondi(Int128 a, Int128 b) {
-    Int128 q = a / b, r = a % b;
-    Int128 deuxR = r < 0 ? -2 * r : 2 * r, absB = b < 0 ? -b : b;
-    if (deuxR >= absB) q += ((a < 0) != (b < 0)) ? -1 : 1;
-    return q;
-}
-
-// Le produit, ou sa saturation quand il déborde 128 bits (deux uint64
-// proches de 2^64).
-Int128 produitSature(Int128 a, Int128 b) {
-    Int128 r;
-    if (__builtin_mul_overflow(a, b, &r)) {
-        const Int128 grand = (Int128)1 << 100;
-        return ((a < 0) != (b < 0)) ? -grand : grand;
-    }
-    return r;
-}
-
 // n + d, d fractionnaire fini : n + ⌊d⌋ + f, 0 < f < 1, arrondi exactement.
 Int128 sommeFraction(Int128 n, double d) {
     const double plancher = std::floor(d);
@@ -526,12 +487,7 @@ bool calculEntier(const std::string& op, const OperandeEntier& x, const Operande
     }
     if (op == "./" || op == "/") {
         if (!x.entier || !y.entier) return false;
-        if (y.n == 0) {
-            const Int128 grand = (Int128)1 << 100;
-            r = x.n > 0 ? grand : (x.n < 0 ? -grand : 0);
-            return true;
-        }
-        r = quotientArrondi(x.n, y.n);
+        r = diviserEntier(x.n, y.n, Arrondi::Proche);
         return true;
     }
     if (op == ".^" || op == "^") {
@@ -540,25 +496,6 @@ bool calculEntier(const std::string& op, const OperandeEntier& x, const Operande
         return true;
     }
     return false;
-}
-
-// -1, 0, 1 selon que x est plus petit, égal ou plus grand que y ; 2 si
-// l'un est NaN.
-int comparerEntier(const OperandeEntier& x, const OperandeEntier& y) {
-    if (x.entier && y.entier) return x.n < y.n ? -1 : (x.n > y.n ? 1 : 0);
-    if (!x.entier && !y.entier) {
-        if (std::isnan(x.d) || std::isnan(y.d)) return 2;
-        return x.d < y.d ? -1 : (x.d > y.d ? 1 : 0);
-    }
-    const bool inverse = !x.entier;            // on compare n à d
-    const Int128 n = inverse ? y.n : x.n;
-    const double d = inverse ? x.d : y.d;
-    int c;
-    if (std::isnan(d)) return 2;
-    if (d >= 8.5e37) c = -1;
-    else if (d <= -8.5e37) c = 1;
-    else c = n <= (Int128)std::floor(d) ? -1 : 1;  // d n'est pas entier : n ≠ d
-    return inverse ? -c : c;
 }
 
 }  // namespace
@@ -613,7 +550,8 @@ static bool operationEntiere64(const std::string& op, const Valeur& a, const Val
             if (op == "+") z = u + w;
             else if (op == "-") z = u - w;
             else if (op == ".*" || op == "*") z = u * w;
-            else if (op == "./" || op == "/") z = w == 0 ? (u > 0 ? INFINITY : (u < 0 ? -INFINITY : 0.0)) : u / w;
+            else if (op == "./" || op == "/")
+                z = w == 0 ? (u > 0 ? INFINITY : (u < 0 ? -INFINITY : 0.0)) : u / w;
             else z = std::pow(u, w);
             r = depuisDouble(z, cr);
         }
@@ -869,6 +807,9 @@ Valeur extraireElement(const Valeur& v, std::size_t k) {
             r.dims = {1, 1};
             r.re = {k < v.re.size() ? v.re[k] : 0.0};
             if (!v.im.empty()) r.im = {k < v.im.size() ? v.im[k] : 0.0};
+            // int64, uint64 : l'élément garde sa valeur exacte (boucle
+            // « for e = x », arrayfun, num2cell, parfor...).
+            if (k < v.re.size() && aEntiers64(v)) poserEntiers64(r, {entierExact(v, k)});
             return r;
         }
     }

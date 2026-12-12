@@ -99,6 +99,8 @@ dbclear all
 %% --------------------------------------------------------------- dbstack
 pile = dbstack();
 assert(isstruct(pile) || isempty(pile));
+% Chaque cadre dit sa ligne, hors du debogueur aussi (elle valait 0).
+assert(isempty(pile) || pile(1).line > 0, 'dbstack rend la ligne');
 
 %% -------------------------------------------------------------- mfilename
 assert(strcmp(mfilename(), 'test_outils'));

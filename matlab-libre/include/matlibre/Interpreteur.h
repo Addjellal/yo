@@ -212,6 +212,55 @@ public:
     // Verse dans une classe ce qu'elle tient de ses parents : proprietes,
     // methodes, constantes. Ce qu'elle definit elle-meme l'emporte.
     void heriterParents(const std::shared_ptr<DefinitionClasse>& def);
+    void heriterParentsOuOublier(const std::string& nom,
+                                 const std::shared_ptr<DefinitionClasse>& def);
+    // Après l'héritage : les attributs des propriétés héritées, et les
+    // membres abstraits hérités que la classe doit encore définir.
+    void conclureHeritage(DefinitionClasse& def, const std::vector<std::string>& propresProprietes,
+                          const std::vector<std::string>& propresMethodes);
+    // --- les attributs d'accès (E3) ---
+    // La classe dont le code s'exécute : celle de la fonction de la trame la
+    // plus interne (une fonction anonyme a celle où elle est née), nulle
+    // hors d'une classe. Les natives n'ont pas de trame : elles ont la
+    // classe de leur appelant.
+    std::shared_ptr<DefinitionClasse> classeDuCode();
+    // La classe dont F a les droits, rechargée au besoin ; nulle hors
+    // d'une classe.
+    std::shared_ptr<DefinitionClasse> classeAccesDe(const FonctionUtilisateur& f);
+    // Vrai si le code de la classe K accède à un membre de niveau NIVEAU
+    // déclaré par la classe D.
+    bool accesPermis(const NiveauAcces& niveau, const std::string& d,
+                     const std::shared_ptr<DefinitionClasse>& k);
+    // Lève l'erreur de MATLAB si le code qui s'exécute ne peut lire, ou
+    // écrire, la propriété NOM d'un objet de la classe DEF.
+    void verifierLecture(const DefinitionClasse& def, const std::string& nom);
+    void verifierEcriture(const DefinitionClasse& def, const std::string& nom);
+    // Lève « Cannot access method 'm' in class 'C'. » si le code de la
+    // classe K ne peut appeler la méthode (ou le constructeur) F.
+    void verifierAppel(const FonctionUtilisateur& f, const std::shared_ptr<DefinitionClasse>& k);
+    // Vrai le temps d'un appel que l'interpréteur fait de lui-même :
+    // l'accès de la méthode n'y est pas contrôlé.
+    bool appelImplicite_ = false;
+    // Vrai quand la dernière affectation indexée a fini par écrire une
+    // propriété d'un objet poignée : les conteneurs au-dessus de lui (une
+    // propriété, une cellule, une structure) n'ont pas changé, puisqu'ils
+    // tiennent toujours la même poignée.
+    bool affectationParPoignee_ = false;
+    // L'objet tel qu'il s'affiche : sans ses propriétés cachées (Hidden) ni
+    // celles qu'on ne peut lire du dehors.
+    Valeur vueVisible(const Valeur& v);
+    // Refuse d'instancier une classe abstraite, ou qui n'implémente pas les
+    // membres abstraits dont elle hérite.
+    void verifierInstanciation(const DefinitionClasse& def);
+    // Une valeur par défaut, ou une constante, s'évalue dans le contexte de
+    // sa classe : elle y lit les membres privés.
+    Valeur evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression);
+    // La valeur par défaut NOM de la classe DEF, évaluée dans la classe qui
+    // la déclare.
+    Valeur evaluerDefaut(DefinitionClasse& def, const std::string& nom,
+                         const NoeudPtr& expression);
+    Valeur lireConstante(DefinitionClasse& def, const std::string& nom,
+                         const NoeudPtr& expression);
     // La classe qui declare la methode nommee, s'il y en a une. « head »
     // et « height » ne sont des fonctions que par cette voie : sans elle,
     // « exist » et « help » ne les trouvaient pas, alors que « head(t) »
@@ -506,5 +555,10 @@ extern std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphiq
 // vrai et remplit VUE (un objet dont les champs sont les propriétés
 // montrées) quand la valeur est une poignée graphique.
 extern std::function<bool(Interpreteur&, const Valeur&, Valeur&)> crochetVueGraphique;
+// Les événements de propriété (E4) : PreSet, PostSet, PreGet, PostGet,
+// signalés sur un objet poignée dont la propriété est observable. Posé par
+// la bibliothèque des événements.
+extern std::function<void(Interpreteur&, const Valeur&, const std::string&, const char*)>
+    crochetEvenementPropriete;
 
 }  // namespace matlibre

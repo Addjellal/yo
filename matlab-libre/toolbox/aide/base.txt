@@ -180,8 +180,8 @@ SUM  Somme des éléments.
     S = SUM(...,'omitnan') ignore les NaN.
     S = SUM(...,TYPE) fixe la classe de S : 'default' (un single reste
     single, tout le reste donne un double — un entier aussi), 'double', ou
-    'native' (la classe de A : un entier sature, et un int64 se somme
-    exactement sur ses 64 bits).
+    'native' (la classe de A : un entier sature à chaque pas, dans
+    l'ordre, et un int64 se somme exactement sur ses 64 bits).
 
     Syntaxe
        S = sum(A)
@@ -831,6 +831,26 @@ ISENUM  Vrai pour un membre d'énumération.
        isenum(3)                            % 0 : un nombre n'est pas un membre
 
     Voir aussi ENUMERATION, ISOBJECT.
+
+### matlibre_heriter
+MATLIBRE_HERITER  Construit la part de parent d'un objet (obj@Parent).
+    C'est ce que « obj@Parent(args) » veut dire dans le constructeur d'une
+    classe dérivée : le constructeur du parent s'exécute sur l'objet en
+    cours de construction lui-même, qui reste de la classe de l'enfant —
+    une méthode qu'il appelle est celle de l'enfant, et aucun objet parent
+    n'est bâti à part. L'analyseur réécrit la ligne en un appel à cette
+    fonction ; on ne l'écrit pas soi-même.
+
+    Fonction interne à MatLibre : elle n'existe pas dans MATLAB.
+
+    Syntaxe
+       obj = matlibre_heriter(obj, nomParent, args...)
+
+    Exemples
+       s = matlibre_heriter(struct('a', 0), 'struct');
+       s.a                             % 0 : rien a construire
+
+    Voir aussi CLASSDEF, ISA, PROPERTIES.
 
 ### metaclass
 METACLASS  Description d'une classe.
@@ -1750,6 +1770,8 @@ FLINTMAX  Plus grand entier représenté exactement en flottant.
 ### colon
 COLON  L'opérateur « : », sous forme de fonction.
     COLON(A,B) vaut A:B ; COLON(A,PAS,B) vaut A:PAS:B.
+    Un opérande entier donne une plage de sa classe, calculée exactement :
+    un double s'y arrondit, les bornes saturent dans la classe.
 
     Syntaxe
        v = colon(a,b)
@@ -1759,6 +1781,7 @@ COLON  L'opérateur « : », sous forme de fonction.
        colon(1,5)                     % [1 2 3 4 5]
        colon(0,2,10)                  % [0 2 4 6 8 10]
        isequal(colon(1,5), 1:5)
+       numel(colon(int64(2)^60, int64(2)^60 + 5))   % 6
 
     Voir aussi LINSPACE, RESHAPE, END.
 
@@ -2017,6 +2040,100 @@ EVAL  Exécute du code écrit dans un texte.
        eval('zzzInconnu', 'disp(''secours'')');
 
     Voir aussi EVALC, EVALIN, ASSIGNIN, FEVAL, STR2FUNC.
+
+### matlibre_texteValeur
+MATLIBRE_TEXTEVALEUR  Texte d'une valeur dans un diagnostic de test.
+    T = MATLIBRE_TEXTEVALEUR(V) rend V telle que l'écrit un diagnostic de
+    matlab.unittest sous « Actual Value: » : son affichage en format long,
+    sans la ligne « x = ». Interne à matlab.unittest.
+
+    Syntaxe
+       t = matlibre_texteValeur(v)
+
+    Exemples
+       strtrim(matlibre_texteValeur(5))    % '5'
+
+    Voir aussi DISP, FORMAT, MATLAB.UNITTEST.TESTCASE.
+
+### matlibre_methodesTest
+MATLIBRE_METHODESTEST  Méthodes de test d'une classe.
+    S = MATLIBRE_METHODESTEST(NOM) rend, pour une classe, ses méthodes
+    Test, TestMethodSetup, TestMethodTeardown, TestClassSetup et
+    TestClassTeardown dans l'ordre de déclaration, celles des
+    superclasses d'abord, leurs TestTags (Tags), et si elle dérive de
+    matlab.unittest.TestCase (EstTestCase) ; [] si NOM n'est pas une
+    classe. Interne à matlab.unittest.
+
+    Syntaxe
+       s = matlibre_methodesTest(nom)
+
+    Exemples
+       s = matlibre_methodesTest('matlab.unittest.TestCase');
+       s.EstTestCase    % 1
+
+    Voir aussi RUNTESTS, METACLASS.
+
+### matlibre_lancerScript
+MATLIBRE_LANCERSCRIPT  Exécute un script de test sous son nom.
+    MATLIBRE_LANCERSCRIPT(FICHIER) exécute le script FICHIER dans son
+    propre espace de travail : mfilename le nomme, et une erreur se
+    rapporte à lui. Interne à runtests.
+
+    Syntaxe
+       matlibre_lancerScript(fichier)
+
+    Exemples
+       % matlibre_lancerScript('testMonScript.m')
+       disp('runtests lance ainsi les scripts de test')
+
+    Voir aussi RUNTESTS, RUN, MFILENAME.
+
+### matlibre_lieuMethode
+MATLIBRE_LIEUMETHODE  Fichier et nom d'une méthode, vue d'une classe.
+    L = MATLIBRE_LIEUMETHODE(CLASSE, NOM) rend {fichier, nom affiché} :
+    pour une méthode de CLASSE ou d'une superclasse, le fichier de la
+    classe qui la définit et « Classe.methode » ; pour une fonction locale
+    du fichier de CLASSE, « Fichier>fonction » ; sinon {'', NOM}.
+    Interne à matlab.unittest (« Stack Information »).
+
+    Syntaxe
+       l = matlibre_lieuMethode(classe, nom)
+
+    Exemples
+       l = matlibre_lieuMethode('event.EventData', 'inconnue');
+       l{2}    % 'inconnue'
+
+    Voir aussi DBSTACK, MATLAB.UNITTEST.TESTCASE.
+
+### matlibre_metaclasse
+MATLIBRE_METACLASSE  Métaclasse d'une classe nommée (syntaxe ?Nom).
+    M = MATLIBRE_METACLASSE('Nom') est ce qu'écrit « ?Nom » : la même
+    description que METACLASS, sous un nom qu'aucune variable ne masque.
+
+    Syntaxe
+       m = matlibre_metaclasse(nom)
+
+    Exemples
+       m = ?double;
+       m.Name    % 'double'
+
+    Voir aussi METACLASS, CLASS.
+
+### matlibre_copierObjet
+MATLIBRE_COPIEROBJET  Copie superficielle d'un objet poignée.
+    C = MATLIBRE_COPIEROBJET(H) rend un nouvel objet de la classe de H,
+    dont les propriétés valent celles de H. Le lanceur de matlab.unittest
+    en donne une à chaque test. Interne à matlab.unittest.
+
+    Syntaxe
+       c = matlibre_copierObjet(h)
+
+    Exemples
+       e = event.EventData;
+       c = matlibre_copierObjet(e);
+       class(c)    % 'event.EventData'
+
+    Voir aussi HANDLE, MATLAB.UNITTEST.TESTCASE.
 
 ### assertEqual
 ASSERTEQUAL  Vérifie l'égalité de deux valeurs, dans un test.

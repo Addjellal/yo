@@ -19,6 +19,9 @@
 
 namespace matlibre {
 
+static bool observee(const std::shared_ptr<DefinitionClasse>& def, const Valeur& objet,
+                     const std::string& nom, bool ecriture);
+
 std::shared_ptr<DefinitionClasse> Interpreteur::classeDe(const Valeur& v) {
     if (v.classe != Classe::Objet || v.nomObjet.empty()) return nullptr;
     return classeDefinie(v.nomObjet);
@@ -51,6 +54,274 @@ bool Interpreteur::dansAccesseur(const std::string& accesseur) const {
     return false;
 }
 
+static bool contient(const std::vector<std::string>& liste, const std::string& nom) {
+    return std::find(liste.begin(), liste.end(), nom) != liste.end();
+}
+
+void Interpreteur::conclureHeritage(DefinitionClasse& def,
+                                    const std::vector<std::string>& propresProprietes,
+                                    const std::vector<std::string>& propresMethodes) {
+    for (auto& kv : def.attributsProprietes) kv.second.definisseur = def.nom;
+    def.definitAbstraits = !def.methodesAbstraites.empty();
+    for (const auto& kv : def.attributsProprietes)
+        if (kv.second.abstraite) def.definitAbstraits = true;
+    for (const auto& nomParent : def.parents) {
+        auto parent = classeDefinie(nomParent);
+        if (!parent || parent.get() == &def) continue;
+        // « Sealed : this class cannot be subclassed. »
+        if (parent->scellee)
+            erreur("MatLibre:classe:superclasseScellee",
+                   "Class '" + parent->nom + "' is Sealed and may not be used as a superclass.");
+        for (const auto& nomMethode : propresMethodes) {
+            auto heritee = parent->methodes.find(nomMethode);
+            if (heritee == parent->methodes.end() || nomMethode == parent->nom) continue;
+            const FonctionUtilisateur& m = *heritee->second;
+            // « If true, the method cannot be redefined in a subclass. »
+            if (m.scellee)
+                erreur("MatLibre:classe:methodeScellee",
+                       "Class '" + def.nom + "' cannot override the method '" + nomMethode +
+                           "' because it is Sealed in class '" + m.classeProprietaire + "'.");
+            // Une liste d'accès qui ne nomme ni la classe ni ses ancêtres
+            // interdit de redéfinir la méthode (page Class Members Access).
+            if (m.acces.genre == Visibilite::Liste) {
+                // Ses superclasses : tous ses parents, pas seulement celui-ci.
+                bool permis = contient(m.acces.classes, def.nom);
+                for (const auto& a : def.ancetres) permis = permis || contient(m.acces.classes, a);
+                if (!permis)
+                    erreur("MatLibre:classe:redefinitionInterdite",
+                           "Class '" + def.nom + "' is not allowed to override the method '" +
+                               nomMethode + "' because neither it nor its superclasses have "
+                               "been granted access to the method by class '" +
+                               m.classeProprietaire + "'.");
+            }
+        }
+        // Une propriété héritée garde les attributs de la classe qui la
+        // déclare ; redéclarée, elle prend ceux de la sous-classe.
+        for (const auto& kv : parent->attributsProprietes)
+            if (!contient(propresProprietes, kv.first) && !def.attributsProprietes.count(kv.first))
+                def.attributsProprietes[kv.first] = kv.second;
+        for (const auto& kv : parent->methodesAbstraites)
+            if (!def.methodesAbstraites.count(kv.first))
+                def.methodesAbstraites[kv.first] = kv.second;
+    }
+    // Une méthode abstraite qu'un parent ou la classe implémente ne l'est
+    // plus.
+    // Une liste d'accès réserve l'implémentation aux classes qu'elle nomme
+    // et à leurs sous-classes : « a subclass outside the list cannot
+    // implement the abstract method so that subclass is itself abstract ».
+    std::vector<std::string> refusees;
+    for (auto it = def.methodesAbstraites.begin(); it != def.methodesAbstraites.end();) {
+        auto m = def.methodes.find(it->first);
+        bool implementee = m != def.methodes.end();
+        if (implementee && it->second->acces.genre == Visibilite::Liste) {
+            const std::string& c = m->second->classeProprietaire;
+            auto kc = c == def.nom ? nullptr : classeDefinie(c);
+            const auto& ancetres = kc ? kc->ancetres : def.ancetres;
+            const auto& liste = it->second->acces.classes;
+            bool permis = contient(liste, c);
+            for (const auto& a : ancetres) permis = permis || contient(liste, a);
+            if (!permis) refusees.push_back(it->first);
+            implementee = permis;
+        }
+        it = implementee ? def.methodesAbstraites.erase(it) : std::next(it);
+    }
+    // Ce qui reste d'abstrait et que la classe n'a pas déclaré elle-même :
+    // hérité, non implémenté.
+    def.aImplementer.clear();
+    for (const auto& kv : def.methodesAbstraites)
+        if (!contient(propresMethodes, kv.first) || contient(refusees, kv.first))
+            def.aImplementer.push_back(kv.first);
+    for (const auto& kv : def.attributsProprietes)
+        if (kv.second.abstraite && kv.second.definisseur != def.nom)
+            def.aImplementer.push_back(kv.first);
+    def.lecturesControlees = def.ecrituresControlees = def.membresMasques = false;
+    def.proprietesObservees = false;
+    def.methodesRestreintes = false;
+    for (const auto& kv : def.methodes)
+        if (kv.second && !kv.second->acces.publique()) def.methodesRestreintes = true;
+    for (const auto& kv : def.attributsProprietes) {
+        if (kv.second.observable || kv.second.observableLecture) def.proprietesObservees = true;
+        if (!def.proprieteVisible(kv.first)) def.membresMasques = true;
+        if (!kv.second.lecture.publique()) def.lecturesControlees = true;
+        if (!kv.second.ecriture.publique() || kv.second.constante) def.ecrituresControlees = true;
+    }
+}
+
+// --------------------------------------------------- attributs d'accès (E3)
+
+std::shared_ptr<DefinitionClasse> Interpreteur::classeAccesDe(const FonctionUtilisateur& f) {
+    if (auto k = f.classeAcces.lock()) return k;
+    if (f.nomClasseAcces.empty()) return nullptr;
+    return classeDefinie(f.nomClasseAcces);
+}
+
+std::shared_ptr<DefinitionClasse> Interpreteur::classeDuCode() {
+    if (piles_.empty() || !piles_.back() || !piles_.back()->fonction) return nullptr;
+    return classeAccesDe(*piles_.back()->fonction);
+}
+
+// K est D, ou l'une de ses sous-classes.
+static bool estOuDerive(const std::shared_ptr<DefinitionClasse>& k, const std::string& d) {
+    return k && (k->nom == d || contient(k->ancetres, d));
+}
+
+// public : tous ; private : la classe qui déclare le membre, seule ;
+// protected : elle et ses sous-classes ; une liste {?A, ?B} : elle, les
+// classes nommées et leurs sous-classes. « immutable » ne vaut que pour
+// l'écriture et se règle à part.
+bool Interpreteur::accesPermis(const NiveauAcces& niveau, const std::string& d,
+                               const std::shared_ptr<DefinitionClasse>& k) {
+    switch (niveau.genre) {
+        case Visibilite::Publique: return true;
+        case Visibilite::Privee:
+        case Visibilite::Immuable: return k && k->nom == d;
+        case Visibilite::Protegee: return estOuDerive(k, d);
+        case Visibilite::Liste:
+            if (k && k->nom == d) return true;
+            for (const auto& c : niveau.classes)
+                if (estOuDerive(k, c)) return true;
+            return false;
+    }
+    return false;
+}
+
+// Une propriété privée qu'une sous-classe redéclare : « methods that
+// refer to this property access the property of the class defining the
+// method ». MatLibre range les propriétés à plat ; on laisse au moins la
+// classe qui déclare sa propre propriété privée y accéder.
+static bool proprePrivee(const DefinitionClasse& def, const std::shared_ptr<DefinitionClasse>& k,
+                         const std::string& nom, bool lecture) {
+    // L'objet doit être de la classe K ou d'une sous-classe : une classe
+    // sans lien qui déclare une privée du même nom n'y a pas accès.
+    if (!k || (def.nom != k->nom && !contient(def.ancetres, k->nom))) return false;
+    const AttributsPropriete* p = k->attributsDe(nom);
+    if (!p || p->definisseur != k->nom) return false;
+    return (lecture ? p->lecture : p->ecriture).genre == Visibilite::Privee;
+}
+
+void Interpreteur::verifierLecture(const DefinitionClasse& def, const std::string& nom) {
+    const AttributsPropriete* a = def.attributsDe(nom);
+    if (!a || a->lecture.publique()) return;
+    auto k = classeDuCode();
+    if (accesPermis(a->lecture, a->definisseur, k) || proprePrivee(def, k, nom, true)) return;
+    erreur("MATLAB:class:GetProhibited",
+           "Getting the '" + nom + "' property of the '" + a->definisseur +
+               "' class is not allowed.");
+}
+
+void Interpreteur::verifierEcriture(const DefinitionClasse& def, const std::string& nom) {
+    const AttributsPropriete* a = def.attributsDe(nom);
+    if (!a) return;
+    // Une constante ne s'écrit jamais, pas même dans sa classe.
+    if (a->constante)
+        erreur("MatLibre:classe:constante",
+               "Unable to set the '" + nom + "' property of class '" + a->definisseur +
+                   "' because it is read-only.");
+    if (a->ecriture.publique()) return;
+    bool permis;
+    if (a->ecriture.genre == Visibilite::Immuable) {
+        // « The property can be set only in the constructor » : celui de la
+        // classe qui la déclare.
+        const auto& f = piles_.empty() || !piles_.back() ? nullptr : piles_.back()->fonction;
+        const auto k = f ? classeAccesDe(*f) : nullptr;
+        permis = f && f->constructeur && k && k->nom == a->definisseur;
+    } else {
+        auto k = classeDuCode();
+        permis = accesPermis(a->ecriture, a->definisseur, k) || proprePrivee(def, k, nom, false);
+    }
+    if (!permis)
+        erreur("MATLAB:class:SetProhibited",
+               "Setting the '" + nom + "' property of the '" + a->definisseur +
+                   "' class is not allowed.");
+}
+
+void Interpreteur::verifierAppel(const FonctionUtilisateur& f,
+                                const std::shared_ptr<DefinitionClasse>& k) {
+    if (accesPermis(f.acces, f.classeProprietaire, k)) return;
+    // Une méthode redéfinie garde l'accès de celle qu'elle remplace : le
+    // code d'une superclasse qui déclare ou hérite la méthode l'appelle sur
+    // un objet de la sous-classe (patron de la méthode gabarit, stepImpl
+    // d'un matlab.System).
+    if (k && (k->methodes.count(f.nom) || k->methodesAbstraites.count(f.nom))) {
+        auto proprietaire = classeDefinie(f.classeProprietaire);
+        if (proprietaire && contient(proprietaire->ancetres, k->nom)) return;
+    }
+    // Un constructeur porte le nom qualifié de sa classe ; MATLAB le nomme
+    // par son nom court, comme la classe (« Cannot access method 'MyClass'
+    // in class 'MyClass'. »).
+    std::string methode = f.nom;
+    erreur("MATLAB:class:MethodRestricted",
+           "Cannot access method '" + methode + "' in class '" + f.classeProprietaire + "'.");
+}
+
+void Interpreteur::verifierInstanciation(const DefinitionClasse& def) {
+    // « When you define any abstract methods or properties, MATLAB
+    // automatically sets the class Abstract attribute to true. »
+    if (def.abstraite || def.definitAbstraits)
+        erreur("MatLibre:classe:abstraite",
+               "Abstract classes cannot be instantiated. Class '" + def.nom +
+                   "' defines abstract methods and/or properties.");
+    if (!def.aImplementer.empty())
+        erreur("MatLibre:classe:abstraite",
+               "Abstract classes cannot be instantiated. Class '" + def.nom +
+                   "' inherits abstract methods or properties but does not implement them. "
+                   "See the list of methods and properties that '" + def.nom +
+                   "' must implement if you do not intend the class to be abstract.");
+}
+
+Valeur Interpreteur::vueVisible(const Valeur& v) {
+    if (v.classe != Classe::Objet || !v.st) return v;
+    auto def = classeDe(v);
+    if (!def || !def->membresMasques) return v;
+    // Une copie, qui ne partage rien avec l'objet : un objet poignée garde
+    // ses champs.
+    Valeur vue = v;
+    vue.st = std::make_shared<ChampsStructure>(*v.st);
+    vue.poigneeObjet = false;
+    for (const auto& kv : def->attributsProprietes)
+        if (!def->proprieteVisible(kv.first)) vue.retirerChamp(kv.first);
+    return vue;
+}
+
+Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression) {
+    // Une classe sans membre restreint ni fonction locale garde la voie de
+    // toujours. Sinon, « evaluated in the context of the class file » : une
+    // valeur par défaut ou une constante appelle une méthode statique
+    // privée de sa classe, ou une fonction locale du fichier.
+    if (!def.lecturesControlees && !def.methodesRestreintes && def.fonctionsLocales.empty())
+        return evaluer(expression);
+    if (!def.contexteDefauts) {
+        def.contexteDefauts = std::make_shared<FonctionUtilisateur>();
+        def.contexteDefauts->nom = def.nom;
+        def.contexteDefauts->classeAcces = classeDefinie(def.nom);
+        def.contexteDefauts->nomClasseAcces = def.nom;
+        // Son fichier et ses fonctions locales : le dossier private/ de la
+        // classe et les fonctions écrites après le classdef restent visibles.
+        def.contexteDefauts->fichier = def.fichier;
+        def.contexteDefauts->voisines = def.fonctionsLocales;
+    }
+    auto portee = std::make_shared<Portee>();
+    portee->nomFonction = def.nom;
+    portee->fonction = def.contexteDefauts;
+    GardePortee garde(*this, portee);
+    return evaluer(expression);
+}
+
+Valeur Interpreteur::evaluerDefaut(DefinitionClasse& def, const std::string& nom,
+                                   const NoeudPtr& expression) {
+    auto origine = def.origineDefauts.find(nom);
+    if (origine != def.origineDefauts.end())
+        if (auto declarante = classeDefinie(origine->second))
+            return evaluerDansClasse(*declarante, expression);
+    return evaluerDansClasse(def, expression);
+}
+
+Valeur Interpreteur::lireConstante(DefinitionClasse& def, const std::string& nom,
+                                   const NoeudPtr& expression) {
+    if (def.lecturesControlees) verifierLecture(def, nom);
+    return evaluerDefaut(def, nom, expression);
+}
+
 std::vector<Valeur> Interpreteur::appelerMethode(const Valeur& objet,
                                                  const std::string& methode,
                                                  std::vector<Valeur> args, int nargout) {
@@ -61,7 +332,11 @@ std::vector<Valeur> Interpreteur::appelerMethode(const Valeur& objet,
     std::vector<Valeur> complet;
     if (!def->estStatique(methode)) complet.push_back(objet);
     for (auto& a : args) complet.push_back(a);
-    return appelerUtilisateur(def->methodes[methode], complet, nargout);
+    const auto& f = def->methodes[methode];
+    // Un appel que l'interpréteur fait de lui-même (subsref, accesseurs,
+    // end, disp...) : l'accès de la méthode n'y est pas contrôlé.
+    if (f->acces.genre != Visibilite::Publique) appelImplicite_ = true;
+    return appelerUtilisateur(f, complet, nargout);
 }
 
 // Vrai si l'expression porte un « end » quelque part : c'est la seule
@@ -213,18 +488,32 @@ Valeur Interpreteur::lireProprieteObjet(const Valeur& objet, const std::string& 
                "Unrecognized property '" + nom + "' for class 'containers.Map'.");
     }
     auto def = classeDe(objet);
+    Valeur valeur;
+    bool lue = false;
+    bool signaler = false;
     if (def) {
-        // Une propriété dépendante passe par son accesseur get.
+        if (def->lecturesControlees) verifierLecture(*def, nom);
+        // GetObservable : PreGet avant l'accesseur, PostGet après — une
+        // fois, pas de nouveau pour la lecture que fait l'accesseur
+        // lui-même, et seulement pour une lecture permise.
         std::string accesseur = "get." + nom;
+        signaler = observee(def, objet, nom, false) && !dansAccesseur(accesseur);
+        if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreGet");
+        // Une propriété dépendante passe par son accesseur get.
         if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
             auto r = appelerMethode(objet, accesseur, {}, 1);
-            return r.empty() ? Valeur::vide() : r[0];
+            valeur = r.empty() ? Valeur::vide() : r[0];
+            lue = true;
         }
     }
-    if (!objet.aChamp(nom))
-        erreur("MATLAB:noSuchMethodOrField",
-               "Unrecognized property '" + nom + "' for class '" + objet.nomObjet + "'.");
-    return objet.champ(nom, 0);
+    if (!lue) {
+        if (!objet.aChamp(nom))
+            erreur("MATLAB:noSuchMethodOrField",
+                   "Unrecognized property '" + nom + "' for class '" + objet.nomObjet + "'.");
+        valeur = objet.champ(nom, 0);
+    }
+    if (signaler) crochetEvenementPropriete(*this, objet, nom, "PostGet");
+    return valeur;
 }
 
 // Poignées graphiques : « ax.XTick = [...] », « f.Name = '...' ». Elles ne
@@ -237,6 +526,18 @@ std::function<bool(Interpreteur&, const Valeur&, const std::string&, Valeur&)>
     crochetLirePropriete;
 std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
 std::function<bool(Interpreteur&, const Valeur&, Valeur&)> crochetVueGraphique;
+std::function<void(Interpreteur&, const Valeur&, const std::string&, const char*)>
+    crochetEvenementPropriete;
+
+// La propriété NOM d'un objet poignée de la classe DEF est-elle observée
+// pour l'écriture (SetObservable) ou la lecture (GetObservable) ?
+static bool observee(const std::shared_ptr<DefinitionClasse>& def, const Valeur& objet,
+                     const std::string& nom, bool ecriture) {
+    if (!def || !def->proprietesObservees || !objet.poigneeObjet || !crochetEvenementPropriete)
+        return false;
+    const AttributsPropriete* a = def->attributsDe(nom);
+    return a && (ecriture ? a->observable : a->observableLecture);
+}
 
 static bool contientNom(const std::vector<std::string>& liste, const std::string& nom) {
     for (const auto& n : liste)
@@ -250,6 +551,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
         return objet;
     auto def = classeDe(objet);
     if (def) {
+        if (def->ecrituresControlees) verifierEcriture(*def, nom);
         // Une classe dit quelles propriétés elle porte. En écrire une
         // autre ne la crée pas : elle serait posée sur l'objet et lue par
         // personne — le réglage aurait l'air pris et ne vaudrait rien.
@@ -260,6 +562,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
             !contientNom(def->dependantes, nom) && !def->aMethode("set." + nom)) {
             std::string liste;
             for (const auto& p : def->ordreProprietes) {
+                if (!def->proprieteVisible(p)) continue;   // rien de caché ne fuit
                 if (!liste.empty()) liste += ", ";
                 liste += p;
             }
@@ -267,7 +570,11 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
                    "Unrecognized property '" + nom + "' for class '" + objet.nomObjet +
                        "'. Declared properties: " + liste + ".");
         }
+        // SetObservable : PreSet avant l'accesseur set, PostSet après — une
+        // fois, pas de nouveau pour l'écriture que fait l'accesseur.
         std::string accesseur = "set." + nom;
+        const bool signaler = observee(def, objet, nom, true) && !dansAccesseur(accesseur);
+        if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreSet");
         if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
             auto r = appelerMethode(objet, accesseur, {valeur}, 1);
             if (!r.empty()) {
@@ -275,10 +582,13 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
                 o.classe = Classe::Objet;
                 o.nomObjet = objet.nomObjet;
                 o.poigneeObjet = objet.poigneeObjet;
-                return o;
+                objet = o;
             }
-            return objet;
+        } else {
+            objet.poserChamp(nom, valeur, 0);
         }
+        if (signaler) crochetEvenementPropriete(*this, objet, nom, "PostSet");
+        return objet;
     }
     objet.poserChamp(nom, valeur, 0);
     return objet;
@@ -399,7 +709,8 @@ Valeur Interpreteur::membreEnumeration(const std::shared_ptr<DefinitionClasse>& 
         for (const auto& p : def->ordreProprietes) {
             Valeur defaut = Valeur::vide();
             auto itd = def->defauts.find(p);
-            if (itd != def->defauts.end() && itd->second) defaut = evaluer(itd->second);
+            if (itd != def->defauts.end() && itd->second)
+                defaut = evaluerDefaut(*def, p, itd->second);
             membre.poserChamp(p, defaut);
         }
     } else {

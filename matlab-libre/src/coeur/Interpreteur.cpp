@@ -19,6 +19,7 @@
 #include "matlibre/Analyseur.h"
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Creux.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Operations.h"
 
@@ -85,11 +86,28 @@ static void relierClasse(const std::shared_ptr<DefinitionClasse>& def,
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> tous;
     def->groupe = grouper(membres, tous);
     for (const auto& f : locales) voisines[f->nom] = tous[f->nom];
+    def->fonctionsLocales.clear();
+    for (const auto& kv : voisines) def->fonctionsLocales[kv.first] = kv.second;
+    // Le code de la classe — méthodes, accesseurs, fonctions locales du
+    // fichier et leurs fonctions imbriquées — a accès à ses membres
+    // restreints.
+    std::function<void(const std::shared_ptr<FonctionUtilisateur>&)> donnerAcces =
+        [&](const std::shared_ptr<FonctionUtilisateur>& f) {
+            f->classeAcces = def;
+            f->nomClasseAcces = def->nom;
+            for (auto& kv : f->imbriquees) donnerAcces(kv.second);
+        };
     for (auto& kv : def->methodes) {
         propagerVoisines(kv.second, voisines);
         kv.second->classeProprietaire = def->nom;
+        kv.second->constructeur = kv.first == def->nom;
+        donnerAcces(kv.second);
     }
-    for (const auto& f : locales) propagerVoisines(f, voisines);
+    for (auto& kv : def->methodesAbstraites) kv.second->classeProprietaire = def->nom;
+    for (const auto& f : locales) {
+        propagerVoisines(f, voisines);
+        donnerAcces(f);
+    }
 }
 
 
@@ -451,8 +469,22 @@ static void qualifierClasse(const std::shared_ptr<DefinitionClasse>& def,
         def->methodes.erase(ctor);
         def->methodes[qualifie] = f;
     }
+    const std::string court = def->nom;
     def->nom = qualifie;
     for (auto& kv : def->methodes) kv.second->classeProprietaire = qualifie;
+    for (auto& kv : def->methodesAbstraites) kv.second->classeProprietaire = qualifie;
+    // Le nom qui sert à retrouver la classe d'une poignée née dans une
+    // méthode, quand le cache des classes a été vidé : le nom qualifié.
+    std::function<void(const std::shared_ptr<FonctionUtilisateur>&)> renommer =
+        [&](const std::shared_ptr<FonctionUtilisateur>& f) {
+            if (!f || f->nomClasseAcces != court) return;
+            f->nomClasseAcces = qualifie;
+            for (auto& kv : f->imbriquees) renommer(kv.second);
+        };
+    for (auto& kv : def->methodes) {
+        renommer(kv.second);
+        for (auto& voisine : kv.second->voisines) renommer(voisine.second.lock());
+    }
 }
 
 static std::string lireFichier(const std::string& chemin) {
@@ -589,7 +621,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
             c->fichier = chemin;
             cacheClasses_[c->nom] = c;
         }
-        for (auto& c : u.classes) heriterParents(c);
+        for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
         return nullptr;
     }
     // Ce qui fait un script, c'est d'avoir des instructions au plus haut
@@ -617,6 +649,30 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
         return f;
     }
     u.fonctions[0]->aide = aideDepuisSource(source);
+    // Un fichier d'un dossier « @C » à côté du classdef de C est une
+    // méthode de C à part entière : elle a accès aux membres restreints de
+    // sa classe, comme celles écrites dans le classdef.
+    const fs::path dossier = fs::path(chemin).parent_path();
+    const std::string nomDossier = dossier.filename().string();
+    if (nomDossier.size() > 1 && nomDossier[0] == '@') {
+        std::string nomClasse = nomDossier.substr(1);
+        for (fs::path p = dossier.parent_path(); p.has_filename(); p = p.parent_path()) {
+            const std::string d = p.filename().string();
+            if (d.size() < 2 || d[0] != '+') break;
+            nomClasse = d.substr(1) + "." + nomClasse;
+        }
+        auto def = nomClasse == nom ? nullptr : classeDefinie(nomClasse);
+        if (def && fs::path(def->fichier).parent_path() == dossier) {
+            std::function<void(const std::shared_ptr<FonctionUtilisateur>&)> donnerAcces =
+                [&](const std::shared_ptr<FonctionUtilisateur>& f) {
+                    f->classeAcces = def;
+                    f->nomClasseAcces = def->nom;
+                    for (auto& kv : f->imbriquees) donnerAcces(kv.second);
+                };
+            for (auto& f : u.fonctions) donnerAcces(f);
+            u.fonctions[0]->classeProprietaire = def->nom;
+        }
+    }
     // Le nom du fichier prime sur celui écrit dans la première fonction ;
     // les suivantes restent privées au fichier, visibles par « voisines ».
     return std::shared_ptr<FonctionUtilisateur>(groupe, u.fonctions[0].get());
@@ -817,6 +873,12 @@ Valeur Interpreteur::valeurVideDeClasse(const std::string& nom, const Dims& d) {
 void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) {
     if (!def || def->heritageFait) return;
     def->heritageFait = true;   // pose avant la descente : coupe les cycles
+    // Ce que la classe déclare elle-même, avant d'y verser ses parents.
+    std::vector<std::string> propresProprietes = def->ordreProprietes;
+    for (const auto& n : def->dependantes) propresProprietes.push_back(n);
+    std::vector<std::string> propresMethodes;
+    for (const auto& kv : def->methodes) propresMethodes.push_back(kv.first);
+    for (const auto& kv : def->methodesAbstraites) propresMethodes.push_back(kv.first);
     for (const auto& nomParent : def->parents) {
         // « handle » n'a pas de fichier : c'est le marqueur qui dit que la
         // classe se copie par reference. Il compte quand meme comme
@@ -849,7 +911,12 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
         for (const auto& q : def->ordreProprietes) ordre.push_back(q);
         def->ordreProprietes = ordre;
         for (const auto& kv : parent->defauts)
-            if (!def->defauts.count(kv.first)) def->defauts[kv.first] = kv.second;
+            if (!def->defauts.count(kv.first)) {
+                def->defauts[kv.first] = kv.second;
+                auto origine = parent->origineDefauts.find(kv.first);
+                def->origineDefauts[kv.first] =
+                    origine != parent->origineDefauts.end() ? origine->second : parent->nom;
+            }
 
         // Le constructeur du parent ne s'herite pas : il porte le nom du
         // parent, et construire une derivee n'est pas construire un parent.
@@ -870,6 +937,7 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
         reunir(def->statiques, parent->statiques);
         reunir(def->evenements, parent->evenements);
     }
+    conclureHeritage(*def, propresProprietes, propresMethodes);
 }
 
 std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string& nom) {
@@ -891,7 +959,7 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
         u.classes[0]->aide = aideDepuisSource(source);
         u.classes[0]->fichier = itm->second;
         cacheClasses_[nom] = u.classes[0];
-        heriterParents(u.classes[0]);
+        heriterParentsOuOublier(nom, u.classes[0]);
         return u.classes[0];
     }
     std::string source = lireFichier(it->second);
@@ -902,8 +970,21 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
     u.classes[0]->aide = aideDepuisSource(source);
     u.classes[0]->fichier = it->second;
     cacheClasses_[nom] = u.classes[0];
-    heriterParents(u.classes[0]);
+    heriterParentsOuOublier(nom, u.classes[0]);
     return u.classes[0];
+}
+
+// Une classe que l'héritage refuse (un parent Sealed, une méthode Sealed
+// redéfinie) ne reste pas dans le cache à demi faite : sans cela, le
+// second usage réussirait.
+void Interpreteur::heriterParentsOuOublier(const std::string& nom,
+                                           const std::shared_ptr<DefinitionClasse>& def) {
+    try {
+        heriterParents(def);
+    } catch (...) {
+        cacheClasses_.erase(nom);
+        throw;
+    }
 }
 
 // Toutes les methodes de toutes les classes du chemin, baties une fois.
@@ -1050,9 +1131,17 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
         // « ss » de la classe — c'est-à-dire son constructeur, mais appelé
         // comme une fonction ordinaire : la valeur rendue était une simple
         // structure, et tout ce qui suivait la prenait pour telle.
-        if (auto classe = classeDefinie(nom))
-            return {construireObjet(*this, classe, args)};
         auto def = classeDefinie(a.nomObjet);
+        // Sauf quand la classe de l'objet définit elle-même une méthode de
+        // ce nom, qui n'est pas son constructeur : les méthodes de l'objet
+        // passent avant les constructeurs (« Function Precedence Order »),
+        // et table(resultats) atteint TestResult.table.
+        if (auto classe = classeDefinie(nom)) {
+            const bool methode = def && def->nom != nom && def->methodes.count(nom) &&
+                                 std::find(def->ancetres.begin(), def->ancetres.end(), nom) ==
+                                     def->ancetres.end();
+            if (!methode) return {construireObjet(*this, classe, args)};
+        }
         if (!def) continue;
         auto itm = def->methodes.find(nom);
         if (itm != def->methodes.end()) return appelerUtilisateur(itm->second, args, nargout);
@@ -1245,6 +1334,14 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
 
 std::vector<Valeur> Interpreteur::appelerUtilisateur(
     const std::shared_ptr<FonctionUtilisateur>& f, std::vector<Valeur>& args, int nargout) {
+    // Une méthode restreinte (Access = private, protected, liste) : le
+    // contrôle se fait avant d'empiler sa trame, dans le contexte de
+    // l'appelant. Les appels que l'interpréteur fait de lui-même (subsref,
+    // accesseurs, end, disp...) en sont exemptés.
+    if (f->acces.genre != Visibilite::Publique) {
+        if (appelImplicite_) appelImplicite_ = false;
+        else verifierAppel(*f, classeDuCode());
+    }
     if (piles_.size() > 400)
         erreur("MATLAB:recursionLimit",
                "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
@@ -1389,7 +1486,7 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
         relierClasse(c, u.fonctions);
         cacheClasses_[c->nom] = c;
     }
-    for (auto& c : u.classes) heriterParents(c);
+    for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     if (!u.fonctions.empty()) {
         std::map<std::string, std::shared_ptr<FonctionUtilisateur>> voisines;
         std::shared_ptr<void> groupe = grouper(u.fonctions, voisines);
@@ -1438,7 +1535,7 @@ void Interpreteur::executerFichier(const std::string& fichier,
     UniteCompilee u = compiler(source, fichier);
     for (auto& c : u.classes) cacheClasses_[c->nom] = c;
     for (auto& c : u.classes) relierClasse(c, u.fonctions);
-    for (auto& c : u.classes) heriterParents(c);
+    for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> voisines;
     for (auto& f : u.fonctions) f->fichier = fichier;
     std::shared_ptr<void> groupe = grouper(u.fonctions, voisines);
@@ -1869,15 +1966,45 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // vecteur demanderait ici seize gigaoctets — et le programme
             // se faisait tuer par le systeme avant meme d'entrer dans la
             // boucle.
+            // La plage parcourue ; ses opérandes, déjà évalués pour la voie
+            // rapide, ne le sont pas une seconde fois.
+            Valeur plage;
+            bool plagePrete = false;
             if (!n->drapeau && n->enfants[0] && n->enfants[0]->type == TypeN::Plage &&
                 n->cibles.size() == 1 && n->cibles[0]->type == TypeN::Ident) {
                 Valeur d = evaluer(n->enfants[0]->enfants[0]);
                 Valeur p = n->enfants[0]->enfants[1] ? evaluer(n->enfants[0]->enfants[1])
                                                      : Valeur::scalaire(1.0);
                 Valeur f = evaluer(n->enfants[0]->enfants[2]);
-                if (d.estScalaire() && p.estScalaire() && f.estScalaire() &&
+                const bool scalairesReels =
+                    d.estScalaire() && p.estScalaire() && f.estScalaire() &&
                     d.estNumerique() && p.estNumerique() && f.estNumerique() &&
-                    !d.estComplexe() && !p.estComplexe() && !f.estComplexe()) {
+                    !d.estComplexe() && !p.estComplexe() && !f.estComplexe();
+                // Un opérande entier : la variable de boucle est de sa
+                // classe (elle devenait double), exacte pour un int64.
+                PlageEntiere entiere;
+                if (scalairesReels && plageEntiere(d, p, f, entiere)) {
+                    const std::string& nomBoucle = n->cibles[0]->texte;
+                    for (Int128 j = 0; j < entiere.nombre; ++j) {
+                        verifierInterruption();
+                        ecrireVariable(nomBoucle,
+                                       valeurEntiers64(entiere.classe, Dims{1, 1},
+                                                       {entiere.debut + j * entiere.pas}));
+                        try {
+                            executerBloc(n->enfants[1]);
+                        } catch (RuptureBoucle&) {
+                            break;
+                        } catch (ContinuerBoucle&) {
+                            continue;
+                        }
+                    }
+                    return;
+                }
+                if (scalairesReels) {
+                    // Une plage single donne des singles, arrondis comme
+                    // ceux de la plage construite.
+                    const bool simple = d.classe == Classe::Simple ||
+                                        p.classe == Classe::Simple || f.classe == Classe::Simple;
                     double a = d.re[0], pas = p.re[0], b = f.re[0];
                     // Le nombre de tours, calcule comme le fait MATLAB :
                     // une seule multiplication, pas une accumulation qui
@@ -1890,7 +2017,12 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     const std::string& nomBoucle = n->cibles[0]->texte;
                     for (long long j = 0; j < tours; ++j) {
                         verifierInterruption();
-                        ecrireVariable(nomBoucle, Valeur::scalaire(a + (double)j * pas));
+                        Valeur courant = Valeur::scalaire(a + (double)j * pas);
+                        if (simple) {
+                            courant.re[0] = (double)(float)courant.re[0];
+                            courant.classe = Classe::Simple;
+                        }
+                        ecrireVariable(nomBoucle, std::move(courant));
                         try {
                             executerBloc(n->enfants[1]);
                         } catch (RuptureBoucle&) {
@@ -1901,8 +2033,10 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     }
                     return;
                 }
+                plage = construirePlage(d, p, f);
+                plagePrete = true;
             }
-            Valeur plage = evaluer(n->enfants[0]);
+            if (!plagePrete) plage = evaluer(n->enfants[0]);
             std::size_t colonnes;
             int lignes;
             if (plage.classe == Classe::Cellule) {
@@ -2378,7 +2512,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 } else {
                     auto itd = defPaquet->defauts.find(membre);
                     if (itd != defPaquet->defauts.end() && itd->second) {
-                        courant.push_back(evaluer(itd->second));
+                        courant.push_back(lireConstante(*defPaquet, membre, itd->second));
                         debut = segments + 1;
                         statique = true;
                     }
@@ -2447,7 +2581,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     erreur("MATLAB:noSuchMethodOrField",
                            "Unrecognized method or property '" + membre + "' for class '" +
                                nom + "'.");
-                courant.push_back(evaluer(itd->second));
+                courant.push_back(lireConstante(*def, membre, itd->second));
                 debut = 1;
             }
         } else {
@@ -2588,6 +2722,22 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                             (k + 2 == n->acces.size()) ? (nargout < 0 ? 1 : nargout) : 1);
                         for (auto& x : r) suivant.push_back(x);
                         ++k;
+                        continue;
+                    }
+                    // Les méthodes que toute classe poignée tient de
+                    // handle : « obj.addlistener(...) », « obj.notify('Ev') ».
+                    if (base.poigneeObjet && !base.aChamp(nom) &&
+                        (nom == "addlistener" || nom == "listener" || nom == "notify")) {
+                        std::vector<Valeur> args = {base};
+                        const bool appel = !dernier && n->acces[k + 1].genre == '(';
+                        if (appel) {
+                            auto extra = evaluerListe(n->acces[k + 1].args);
+                            for (auto& x : extra) args.push_back(x);
+                        }
+                        const bool fin = appel ? k + 2 == n->acces.size() : dernier;
+                        auto r = appeler(nom, args, fin ? (nargout < 0 ? 1 : nargout) : 1);
+                        for (auto& x : r) suivant.push_back(x);
+                        if (appel) ++k;
                         continue;
                     }
                 }

@@ -264,6 +264,46 @@ MAT2CELL  Découpe une matrice en blocs, dans une cellule.
     Voir aussi CELL2MAT, NUM2CELL, RESHAPE.
 ```
 
+## `matlibre_heriter`
+
+```
+MATLIBRE_HERITER  Construit la part de parent d'un objet (obj@Parent).
+    C'est ce que « obj@Parent(args) » veut dire dans le constructeur d'une
+    classe dérivée : le constructeur du parent s'exécute sur l'objet en
+    cours de construction lui-même, qui reste de la classe de l'enfant —
+    une méthode qu'il appelle est celle de l'enfant, et aucun objet parent
+    n'est bâti à part. L'analyseur réécrit la ligne en un appel à cette
+    fonction ; on ne l'écrit pas soi-même.
+
+    Fonction interne à MatLibre : elle n'existe pas dans MATLAB.
+
+    Syntaxe
+       obj = matlibre_heriter(obj, nomParent, args...)
+
+    Exemples
+       s = matlibre_heriter(struct('a', 0), 'struct');
+       s.a                             % 0 : rien a construire
+
+    Voir aussi CLASSDEF, ISA, PROPERTIES.
+```
+
+## `matlibre_metaclasse`
+
+```
+MATLIBRE_METACLASSE  Métaclasse d'une classe nommée (syntaxe ?Nom).
+    M = MATLIBRE_METACLASSE('Nom') est ce qu'écrit « ?Nom » : la même
+    description que METACLASS, sous un nom qu'aucune variable ne masque.
+
+    Syntaxe
+       m = matlibre_metaclasse(nom)
+
+    Exemples
+       m = ?double;
+       m.Name    % 'double'
+
+    Voir aussi METACLASS, CLASS.
+```
+
 ## `metaclass`
 
 ```

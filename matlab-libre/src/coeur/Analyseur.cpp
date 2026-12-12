@@ -393,9 +393,8 @@ NoeudPtr Analyseur::instruction() {
 
     // « obj@Parent(args) » : l'appel au constructeur du parent, qui n'est
     // ni une expression ni une affectation ordinaire. On le reecrit en
-    // « obj = matlibre_heriter(obj, 'Parent', args) », ce qui dit
-    // exactement ce qu'il fait : construire la part de parent et la
-    // verser dans l'objet en cours de construction.
+    // « obj = matlibre_heriter(obj, 'Parent', args) » : le constructeur du
+    // parent s'exécute sur l'objet en cours de construction lui-même.
     // Le parent peut être celui d'un paquet : « obj@geo.Point(x, y) ».
     auto nomPuisParenthese = [&]() {
         std::size_t k = 3;
@@ -670,9 +669,8 @@ void Analyseur::sauterBlocArguments() {
 
 // ---------------------------------------------------------- fonctions
 
-std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
-    auto f = std::make_shared<FonctionUtilisateur>();
-    avancer();  // « function »
+void Analyseur::enteteFonction(FonctionUtilisateur& fonction) {
+    FonctionUtilisateur* f = &fonction;
     // Formes : function nom, function nom(a), function s = nom(a),
     //          function [s1,s2] = nom(a,b)
     std::size_t sauve = i_;
@@ -720,6 +718,12 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
         }
         exigerOp(")");
     }
+}
+
+std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
+    auto f = std::make_shared<FonctionUtilisateur>();
+    avancer();  // « function »
+    enteteFonction(*f);
     // MATLAB analyse chaque fonction pour elle-meme : ses parametres sont
     // des variables, et les variables de la fonction precedente ne le sont
     // plus. Sans cette remise a zero, un nom affecte dans une fonction
@@ -757,16 +761,112 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     return f;
 }
 
+// « The method does not contain function or end keywords, only the
+// function syntax (for example, [a,b] = myMethod(x,y)) » : la signature
+// d'une méthode abstraite. Un « function » en tête est toléré.
+std::shared_ptr<FonctionUtilisateur> Analyseur::signatureMethode() {
+    auto f = std::make_shared<FonctionUtilisateur>();
+    accepterMot("function");
+    enteteFonction(*f);
+    if (!fini() && !motFin() && jeton().genre != Genre::NouvelleLigne && !jeton().estOp(";") &&
+        !jeton().estOp(","))
+        erreurSyntaxe("Abstract methods must be declared by their signature only.");
+    return f;
+}
+
+std::vector<Analyseur::AttributLu> Analyseur::attributs() {
+    std::vector<AttributLu> lus;
+    if (!accepterOp("(")) return lus;
+    // Une valeur qu'on ne lit pas (« Description = 'x' », « TestTags =
+    // {'Unit'} ») se saute jusqu'à la virgule ou la parenthèse fermante.
+    // Une autre valeur est sautée ; on en garde les textes littéraux, ce
+    // que lit matlab.unittest dans « TestTags = {'Unit', 'Fast'} ».
+    auto sauterValeur = [&](std::vector<std::string>& textes) {
+        int profondeur = 0;
+        while (!fini()) {
+            if (profondeur == 0 && (jeton().estOp(",") || jeton().estOp(")"))) return;
+            if (jeton().estOp("(") || jeton().estOp("{") || jeton().estOp("[")) ++profondeur;
+            if (jeton().estOp(")") || jeton().estOp("}") || jeton().estOp("]")) --profondeur;
+            if (jeton().genre == Genre::Litteral || jeton().genre == Genre::LitteralChaine)
+                textes.push_back(jeton().texte);
+            avancer();
+        }
+    };
+    // « ?A » ou « ?paquet.A » : un nom de classe.
+    auto nomClasse = [&]() {
+        exigerOp("?");
+        if (jeton().genre != Genre::Ident) erreurSyntaxe("Expected a class name after '?'.");
+        std::string nom = jeton().texte;
+        avancer();
+        while (jeton().estOp(".") && jeton(1).genre == Genre::Ident) {
+            avancer();
+            nom += "." + jeton().texte;
+            avancer();
+        }
+        return nom;
+    };
+    for (;;) {
+        while (jeton().genre == Genre::NouvelleLigne) avancer();
+        if (accepterOp(")") || fini()) break;
+        AttributLu a;
+        if (accepterOp("~")) a.vrai = false;
+        if (jeton().genre != Genre::Ident && jeton().genre != Genre::MotCle)
+            erreurSyntaxe("Expected an attribute name.");
+        a.nom = jeton().texte;
+        avancer();
+        if (accepterOp("=")) {
+            const Jeton& v = jeton();
+            const bool texte = v.genre == Genre::Litteral || v.genre == Genre::LitteralChaine;
+            if ((v.genre == Genre::Ident || texte) && (v.texte == "public" ||
+                v.texte == "protected" || v.texte == "private" || v.texte == "immutable")) {
+                a.aNiveau = true;
+                a.niveau.genre = v.texte == "public"      ? Visibilite::Publique
+                                 : v.texte == "protected" ? Visibilite::Protegee
+                                 : v.texte == "private"   ? Visibilite::Privee
+                                                          : Visibilite::Immuable;
+                avancer();
+            } else if (v.genre == Genre::Ident && (v.texte == "true" || v.texte == "false")) {
+                a.vrai = v.texte == "true";
+                avancer();
+            } else if (v.genre == Genre::Nombre) {
+                a.vrai = v.nombre != 0;
+                avancer();
+            } else if (v.estOp("?")) {
+                a.aNiveau = true;
+                a.niveau.genre = Visibilite::Liste;
+                a.niveau.classes.push_back(nomClasse());
+            } else if (v.estOp("{") && (jeton(1).estOp("?") || jeton(1).estOp("}"))) {
+                avancer();
+                a.aNiveau = true;
+                a.niveau.genre = Visibilite::Liste;
+                while (!fini() && !accepterOp("}")) {
+                    if (accepterOp(",")) continue;
+                    a.niveau.classes.push_back(nomClasse());
+                }
+            } else if ((v.genre == Genre::Ident || texte) &&
+                       (a.nom == "Access" || a.nom == "GetAccess" || a.nom == "SetAccess")) {
+                erreurSyntaxe("Invalid value '" + v.texte + "' for attribute '" + a.nom + "'.");
+            } else {
+                sauterValeur(a.textes);
+                a.autreValeur = true;
+            }
+        }
+        lus.push_back(a);
+        if (!accepterOp(",")) {
+            while (jeton().genre == Genre::NouvelleLigne) avancer();
+            if (!jeton().estOp(")")) erreurSyntaxe("Expected ',' or ')' in the attribute list.");
+        }
+    }
+    return lus;
+}
+
 std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
     auto c = std::make_shared<DefinitionClasse>();
     avancer();  // « classdef »
-    if (accepterOp("(")) {  // attributs
-        int p = 1;
-        while (!fini() && p > 0) {
-            if (jeton().estOp("(")) ++p;
-            if (jeton().estOp(")")) --p;
-            avancer();
-        }
+    for (const auto& a : attributs()) {
+        if (a.nom == "Abstract") c->abstraite = a.vrai;
+        if (a.nom == "Sealed") c->scellee = a.vrai;
+        if (a.nom == "TestTags") c->marques = a.textes;
     }
     if (jeton().genre != Genre::Ident) erreurSyntaxe("Expected a class name.");
     c->nom = jeton().texte;
@@ -795,22 +895,28 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
     while (!fini() && !motFin()) {
         if (motDeClasse("properties")) {
             avancer();
-            std::vector<std::string> attributs;
-            if (accepterOp("(")) {
-                int p = 1;
-                while (!fini() && p > 0) {
-                    if (jeton().estOp("(")) ++p;
-                    else if (jeton().estOp(")")) --p;
-                    else if (jeton().genre == Genre::Ident) attributs.push_back(jeton().texte);
-                    avancer();
-                }
-            }
+            // Les attributs du bloc valent pour chacune de ses propriétés ;
+            // Access fixe la lecture et l'écriture, GetAccess et SetAccess
+            // l'une ou l'autre, dans l'ordre où ils sont écrits.
             bool dependantes = false;
             bool constantes = false;
-            for (const auto& a : attributs) {
-                if (a == "Dependent") dependantes = true;
-                if (a == "Constant") constantes = true;
+            AttributsPropriete attributsBloc;
+            for (const auto& a : attributs()) {
+                if (a.nom == "Dependent") dependantes = a.vrai;
+                else if (a.nom == "Constant") constantes = a.vrai;
+                else if (a.nom == "Hidden") attributsBloc.cachee = a.vrai;
+                else if (a.nom == "Abstract") attributsBloc.abstraite = a.vrai;
+                else if (a.nom == "SetObservable") attributsBloc.observable = a.vrai;
+                else if (a.nom == "GetObservable") attributsBloc.observableLecture = a.vrai;
+                else if (a.nom == "Access" || a.nom == "GetAccess" || a.nom == "SetAccess") {
+                    if (!a.aNiveau) erreurSyntaxe("Invalid value for attribute '" + a.nom + "'.");
+                    if (a.niveau.genre == Visibilite::Immuable && a.nom != "SetAccess")
+                        erreurSyntaxe("Invalid value 'immutable' for attribute '" + a.nom + "'.");
+                    if (a.nom != "SetAccess") attributsBloc.lecture = a.niveau;
+                    if (a.nom != "GetAccess") attributsBloc.ecriture = a.niveau;
+                }
             }
+            attributsBloc.constante = constantes;
             sauterSeparateurs();
             while (!fini() && !motFin()) {
                 if (jeton().genre != Genre::Ident) { avancer(); continue; }
@@ -824,6 +930,7 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 if (dependantes) c->dependantes.push_back(nom);
                 else c->ordreProprietes.push_back(nom);
                 if (constantes) c->constantes.push_back(nom);
+                if (!attributsBloc.parDefaut()) c->attributsProprietes[nom] = attributsBloc;
                 if (accepterOp("=")) c->defauts[nom] = expression();
                 else c->defauts[nom] = nullptr;
                 sauterSeparateurs();
@@ -831,27 +938,52 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
             exigerMotFin();
         } else if (motDeClasse("methods")) {
             avancer();
-            bool statiques = false;
-            if (accepterOp("(")) {
-                int p = 1;
-                while (!fini() && p > 0) {
-                    if (jeton().estOp("(")) ++p;
-                    else if (jeton().estOp(")")) --p;
-                    else if (jeton().genre == Genre::Ident && jeton().texte == "Static")
-                        statiques = true;
-                    avancer();
+            bool statiques = false, abstraites = false;
+            FonctionUtilisateur modele;   // les attributs du bloc
+            for (const auto& a : attributs()) {
+                if (a.nom == "Static") statiques = a.vrai;
+                else if (a.nom == "Abstract") abstraites = a.vrai;
+                else if (a.nom == "Hidden") modele.cachee = a.vrai;
+                else if (a.nom == "Sealed") modele.scellee = a.vrai;
+                else if (a.nom == "Access") {
+                    if (!a.aNiveau || a.niveau.genre == Visibilite::Immuable)
+                        erreurSyntaxe("Invalid value for attribute 'Access'.");
+                    modele.acces = a.niveau;
+                } else if (a.nom == "TestTags") {
+                    modele.marques = a.textes;
+                } else if (a.vrai && !a.aNiveau && !a.autreValeur) {
+                    modele.etiquettes.push_back(a.nom);
                 }
             }
+            auto poser = [&](FonctionUtilisateur& f) {
+                f.acces = modele.acces;
+                f.cachee = modele.cachee;
+                f.scellee = modele.scellee;
+                f.etiquettes = modele.etiquettes;
+                f.marques = modele.marques;
+                if (statiques) c->statiques.push_back(f.nom);
+                c->ordreMethodes.push_back(f.nom);
+            };
             sauterSeparateurs();
-            while (!fini() && jeton().estMot("function")) {
-                auto f = definitionFonction();
-                c->methodes[f->nom] = f;
-                if (statiques) c->statiques.push_back(f->nom);
-                sauterSeparateurs();
+            if (abstraites) {
+                while (!fini() && !motFin()) {
+                    auto f = signatureMethode();
+                    poser(*f);
+                    c->methodesAbstraites[f->nom] = f;
+                    sauterSeparateurs();
+                }
+            } else {
+                while (!fini() && jeton().estMot("function")) {
+                    auto f = definitionFonction();
+                    poser(*f);
+                    c->methodes[f->nom] = f;
+                    sauterSeparateurs();
+                }
             }
             exigerMotFin();
         } else if (motDeClasse("events")) {
             avancer();
+            attributs();   // ListenAccess, NotifyAccess... : lus, pas des noms d'événements
             sauterSeparateurs();
             while (!fini() && !motFin()) {
                 if (jeton().genre == Genre::Ident) c->evenements.push_back(jeton().texte);
@@ -1263,6 +1395,36 @@ NoeudPtr Analyseur::primaire() {
             erreurSyntaxe("Unexpected keyword '" + t.texte + "' in an expression.");
         }
         case Genre::Operateur: {
+            // « ?Nom » ou « ?paquet.Nom » : la métaclasse de Nom, ce que
+            // prend TestSuite.fromClass. On l'écrit matlibre_metaclasse('Nom'),
+            // un nom qu'une variable « metaclass » ne masque pas.
+            if (t.texte == "?") {
+                const int ligne = t.ligne;
+                avancer();
+                if (jeton().genre != Genre::Ident)
+                    erreurSyntaxe("Expected a class name after '?'.");
+                std::string nom = jeton().texte;
+                avancer();
+                while (jeton().estOp(".") && jeton(1).genre == Genre::Ident) {
+                    avancer();
+                    nom += "." + jeton().texte;
+                    avancer();
+                }
+                auto appel = Noeud::creer(TypeN::Acces);
+                appel->ligne = ligne;
+                auto fonction = Noeud::creer(TypeN::Ident);
+                fonction->texte = "matlibre_metaclasse";
+                fonction->ligne = ligne;
+                appel->enfants = {fonction};
+                auto texte = Noeud::creer(TypeN::Litteral);
+                texte->texte = nom;
+                texte->ligne = ligne;
+                ElementAcces element;
+                element.genre = '(';
+                element.args = {texte};
+                appel->acces.push_back(std::move(element));
+                return appel;
+            }
             if (t.texte == "(") {
                 avancer();
                 int sauve = dansTableau_;

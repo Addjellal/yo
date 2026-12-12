@@ -1,0 +1,626 @@
+function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
+%VERIFIER Évalue une qualification de matlab.unittest.
+%   [OK, CADRE, TEST, SORTIES] = matlab.unittest.internal.verifier(NOM,
+%   ARGS, N) évalue la qualification NOM ('verifyEqual', 'assertTrue'...)
+%   sur ARGS, les arguments qui suivent le TestCase. OK dit si elle passe ;
+%   CADRE est le diagnostic du cadre (« Framework Diagnostic »), une ligne
+%   par cellule, sans le retrait du bloc, et sans la ligne « verifyX
+%   failed. » ; TEST est celui que donne l'appelant (« Test Diagnostic »),
+%   vide s'il n'y en a pas ; SORTIES les N valeurs que rendent
+%   verifyError, verifyWarning et verifyWarningFree. Rien n'est écrit :
+%   c'est le TestCase qui affiche, et qui décide de la suite.
+%
+%   Les messages sont ceux des pages de MathWorks (verifyEqual,
+%   verifyTrue, verifySize...).
+%
+%   Exemple :
+%      ok = matlab.unittest.internal.verifier('verifyTrue', {true}, 0)   % 1
+%
+%   Voir aussi MATLAB.UNITTEST.TESTCASE.
+    nom = nomComplet;
+    for prefixe = {'fatalAssert', 'assert', 'assume', 'verify'}
+        if strncmp(nomComplet, prefixe{1}, numel(prefixe{1}))
+            nom = nomComplet(numel(prefixe{1}) + 1:end);
+            break;
+        end
+    end
+    switch nom
+        case 'Fail'
+            arite = 0;
+        case {'True', 'False', 'Empty', 'NotEmpty', 'ReturnsTrue', 'WarningFree'}
+            arite = 1;
+        otherwise
+            arite = 2;
+    end
+    if numel(args) < arite
+        error('MATLAB:minrhs', 'Not enough input arguments.');
+    end
+    valeurs = args(1:arite);
+    reste = args(arite + 1:end);
+    test = {};
+    absTol = [];
+    relTol = [];
+    if strcmp(nom, 'Equal')
+        % verifyEqual(tc, a, e, diagnostic, AbsTol=..., RelTol=...)
+        if mod(numel(reste), 2) == 1
+            test = exigerDiagnostic(reste{1});
+            reste = reste(2:end);
+        end
+        for k = 1:2:numel(reste)
+            switch lower(char(reste{k}))
+                case 'abstol'
+                    absTol = reste{k + 1};
+                case 'reltol'
+                    relTol = reste{k + 1};
+                otherwise
+                    error('MATLAB:InputParser:UnmatchedParameter', ...
+                          '''%s'' is not a recognized parameter.', char(reste{k}));
+            end
+        end
+    else
+        if numel(reste) > 1
+            error('MATLAB:TooManyInputs', 'Too many input arguments.');
+        end
+        if numel(reste) == 1
+            test = exigerDiagnostic(reste{1});
+        end
+    end
+    sorties = cell(1, nsorties);
+    cadre = {};
+    switch nom
+        case 'Fail'
+            reussi = false;
+        case 'Equal'
+            [reussi, raisons] = comparer(valeurs{1}, valeurs{2}, absTol, relTol);
+            if ~reussi
+                cadre = [raisons, {''}, bloc('Actual Value', valeurs{1}, ''), ...
+                         bloc('Expected Value', valeurs{2}, '')];
+            end
+        case 'NotEqual'
+            reussi = ~comparer(valeurs{1}, valeurs{2}, [], []);
+            if ~reussi
+                if isnumeric(valeurs{1})
+                    raison = '--> The numeric values are equal using "isequaln".';
+                else
+                    raison = '--> The values are equal using "isequaln".';
+                end
+                cadre = [{raison, ''}, bloc('Actual Value', valeurs{1}, ''), ...
+                         bloc('Prohibited Value', valeurs{2}, '')];
+            end
+        case {'True', 'False'}
+            a = valeurs{1};
+            attendu = strcmp(nom, 'True');
+            reussi = islogical(a) && isscalar(a) && a == attendu;
+            if ~reussi
+                if ~islogical(a)
+                    raison = sprintf('--> The value must be logical. It is of type "%s".', ...
+                                     class(a));
+                elseif ~isscalar(a)
+                    raison = sprintf('--> The value must be scalar. It has a size of %s.', ...
+                                     texteTaille(size(a)));
+                else
+                    raison = sprintf('--> The value must evaluate to "%s".', lower(nom));
+                end
+                cadre = [{raison, ''}, bloc('Actual Value', a, '')];
+            end
+        case {'Empty', 'NotEmpty'}
+            a = valeurs{1};
+            reussi = isempty(a) == strcmp(nom, 'Empty');
+            if ~reussi
+                if strcmp(nom, 'Empty')
+                    raison = '--> The value must be empty.';
+                    etiquette = 'Actual Value';
+                else
+                    raison = '--> The value must not be empty.';
+                    etiquette = 'Actual Value';
+                    if ischar(a)
+                        etiquette = 'Actual char';
+                    end
+                end
+                cadre = [{raison, sprintf('--> The value has a size of %s.', ...
+                                          texteTaille(size(a))), ''}, bloc(etiquette, a, '')];
+            end
+        case 'Size'
+            a = valeurs{1};
+            reussi = isequal(size(a), double(valeurs{2}(:)'));
+            if ~reussi
+                cadre = [{'--> The value had an incorrect size.', '    '}, ...
+                         bloc('Actual Size', size(a), '    '), ...
+                         bloc('Expected Size', valeurs{2}, '    '), {''}, ...
+                         bloc('Actual Value', a, '')];
+            end
+        case 'Length'
+            a = valeurs{1};
+            reussi = length(a) == valeurs{2};
+            if ~reussi
+                cadre = [{'--> The array has an incorrect length.', '    '}, ...
+                         bloc('Actual Length', length(a), '    '), ...
+                         bloc('Expected Length', valeurs{2}, '    '), {''}, ...
+                         bloc('Actual Value', a, '')];
+            end
+        case 'NumElements'
+            a = valeurs{1};
+            reussi = numel(a) == valeurs{2};
+            if ~reussi
+                cadre = [{'--> The value did not have the correct number of elements.', ...
+                          '    '}, ...
+                         bloc('Actual Number of Elements', numel(a), '    '), ...
+                         bloc('Expected Number of Elements', valeurs{2}, '    '), {''}, ...
+                         bloc('Actual Value', a, '')];
+            end
+        case {'Class', 'InstanceOf'}
+            a = valeurs{1};
+            classe = nomDeClasse(valeurs{2});
+            if strcmp(nom, 'Class')
+                reussi = strcmp(class(a), classe);
+                raison = '--> The value''s class is incorrect.';
+                etiquette = 'Expected Class';
+            else
+                reussi = isa(a, classe);
+                raison = '--> The value must be an instance of the expected type.';
+                etiquette = 'Expected Type';
+            end
+            if ~reussi
+                cadre = [{raison, '    ', '    Actual Class:', ['        ' class(a)], ...
+                          ['    ' etiquette ':'], ['        ' classe], ''}, ...
+                         bloc('Actual Value', a, '')];
+            end
+        case {'GreaterThan', 'GreaterThanOrEqual', 'LessThan', 'LessThanOrEqual'}
+            [reussi, cadre] = inegalite(nom, valeurs{1}, valeurs{2});
+        case {'Matches', 'Substring'}
+            a = valeurs{1};
+            motif = valeurs{2};
+            estTexte = (ischar(a) && (isrow(a) || isempty(a))) || (isstring(a) && isscalar(a));
+            if ~estTexte
+                reussi = false;
+                cadre = [{'--> The value must be an instance of the expected type.', '    ', ...
+                          '    Actual Class:', ['        ' class(a)], '    Expected Type:', ...
+                          '        string', ''}, bloc('Actual Value', a, '')];
+            elseif strcmp(nom, 'Matches')
+                reussi = ~isempty(regexp(char(a), char(motif), 'once'));
+                if ~reussi
+                    cadre = [{'--> The value does not match the regular expression.', ''}, ...
+                             bloc('Actual Value', a, ''), bloc('Regular Expression', motif, '')];
+                end
+            else
+                reussi = contains(char(a), char(motif));
+                if ~reussi
+                    cadre = [{'--> The value does not contain the substring.', ''}, ...
+                             bloc('Actual Value', a, ''), bloc('Expected Substring', motif, '')];
+                end
+            end
+        case 'Error'
+            [reussi, cadre, sorties] = verifierErreur(valeurs{1}, valeurs{2}, nsorties);
+        case {'Warning', 'WarningFree'}
+            if strcmp(nom, 'Warning')
+                attendus = cellstr(valeurs{2});
+            else
+                attendus = {};
+            end
+            [reussi, cadre, sorties] = verifierAvertissement(valeurs{1}, attendus, ...
+                                                             strcmp(nom, 'WarningFree'), nsorties);
+        case 'ReturnsTrue'
+            [reussi, cadre] = verifierRenvoi(valeurs{1});
+        otherwise
+            error('MatLibre:unittest:qualificationInconnue', ...
+                  'MatLibre does not provide the qualification ''%s''.', nomComplet);
+    end
+    % Le diagnostic de l'appelant ne s'évalue qu'en cas d'échec (« typically
+    % only in the event of a test failure »).
+    if reussi || isempty(test)
+        test = {};
+    else
+        test = texteDiagnostic(test);
+    end
+end
+
+% ------------------------------------------------------------ égalité
+
+function [ok, r] = comparer(a, e, absTol, relTol)
+% Égalité stricte, celle d'IsEqualTo : même classe, même taille, mêmes
+% valeurs, NaN égaux entre eux ; AbsTol ou RelTol relâchent la comparaison
+% des valeurs numériques.
+    r = {};
+    if ~strcmp(class(a), class(e))
+        ok = false;
+        r = {'--> Classes do not match.', '    ', '    Actual Class:', ['        ' class(a)], ...
+             '    Expected Class:', ['        ' class(e)]};
+        return;
+    end
+    if ~isequal(size(a), size(e))
+        ok = false;
+        r = [{'--> Sizes do not match.', '    '}, bloc('Actual size', size(a), '    '), ...
+             bloc('Expected size', size(e), '    ')];
+        return;
+    end
+    if iscell(a)
+        for k = 1:numel(a)
+            [ok, sous] = comparer(a{k}, e{k}, absTol, relTol);
+            if ~ok
+                r = chemin(['{' texteIndice(size(a), k) '}'], sous, a{k}, e{k});
+                return;
+            end
+        end
+        ok = true;
+        return;
+    end
+    if isstruct(a)
+        champsA = fieldnames(a);
+        champsE = fieldnames(e);
+        if ~isequal(sort(champsA), sort(champsE))
+            ok = false;
+            r = {'--> The values are not equal using "isequaln".'};
+            return;
+        end
+        for k = 1:numel(a)
+            for c = 1:numel(champsA)
+                [ok, sous] = comparer(a(k).(champsA{c}), e(k).(champsA{c}), absTol, relTol);
+                if ~ok
+                    lieu = ['.' champsA{c}];
+                    if numel(a) > 1
+                        lieu = ['(' texteIndice(size(a), k) ')' lieu];
+                    end
+                    r = chemin(lieu, sous, a(k).(champsA{c}), e(k).(champsA{c}));
+                    return;
+                end
+            end
+        end
+        ok = true;
+        return;
+    end
+    if isnumeric(a) && (isreal(a) ~= isreal(e) || issparse(a) ~= issparse(e))
+        ok = false;
+        r = {'--> The numeric values are not equal using "isequaln".'};
+        return;
+    end
+    % Une tolérance ne vaut que pour des valeurs de sa classe (« applied
+    % only to values of the same data type ») ; sinon elle est ignorée.
+    ignoree = false;
+    if isnumeric(a) && (~isempty(absTol) || ~isempty(relTol))
+        if ~isempty(absTol) && ~strcmp(class(absTol), class(e))
+            absTol = [];
+            ignoree = true;
+        end
+        if ~isempty(relTol) && ~strcmp(class(relTol), class(e))
+            relTol = [];
+            ignoree = true;
+        end
+        ignoree = ignoree && isempty(absTol) && isempty(relTol);
+    end
+    if isnumeric(a) && (~isempty(absTol) || ~isempty(relTol))
+        egaux = (a == e) | (isnan(a) & isnan(e));
+        ecart = abs(double(e) - double(a));
+        dansTolerance = false(size(a));
+        if ~isempty(absTol)
+            dansTolerance = dansTolerance | ecart <= absTol;
+        end
+        if ~isempty(relTol)
+            dansTolerance = dansTolerance | ecart <= relTol .* abs(double(e));
+        end
+        bons = egaux | dansTolerance;
+        ok = all(bons(:));
+        if ~ok
+            r = {'--> The numeric values are not equal using "isequaln".'};
+            if ~isempty(absTol)
+                r{end + 1} = '--> The error was not within absolute tolerance.';
+            end
+            if ~isempty(relTol)
+                r{end + 1} = '--> The error was not within relative tolerance.';
+            end
+            r = [r, tableEchecs(a, e, ~bons, absTol, relTol)];
+        end
+        return;
+    end
+    ok = isequaln(a, e);
+    if ~ok
+        if isnumeric(a)
+            r = {'--> The numeric values are not equal using "isequaln".'};
+            if ignoree
+                r{end + 1} = sprintf(['--> The tolerance was ignored. The tolerance as ' ...
+                                      'specified does not support comparisons of %s ' ...
+                                      'values.'], class(e));
+            end
+            r = [r, tableEchecs(a, e, ~((a == e) | (isnan(a) & isnan(e))), [], [])];
+        else
+            r = {'--> The values are not equal using "isequaln".'};
+        end
+    end
+end
+
+function r = chemin(lieu, sous, a, e)
+% « Path to failure » : où, dans une cellule ou une structure, les valeurs
+% diffèrent, puis le diagnostic de cet endroit, en retrait.
+    r = [{['--> Path to failure: <Value>' lieu]}, retrait(sous, '    '), {'    '}, ...
+         bloc(['Actual ' class(a)], a, '    '), bloc(['Expected ' class(e)], e, '    ')];
+end
+
+function r = tableEchecs(a, e, mauvais, absTol, relTol)
+% « Failure table » : les éléments qui diffèrent, avec l'écart et l'écart
+% relatif.
+    r = {};
+    if ~isreal(a) || ~isreal(e) || ~any(mauvais(:))
+        return;
+    end
+    indices = find(mauvais(:));
+    actuel = reshape(double(a(indices)), [], 1);
+    attendu = reshape(double(e(indices)), [], 1);
+    ecart = actuel - attendu;
+    colonnes = {actuel, attendu, ecart, ecart ./ attendu};
+    noms = {'Actual', 'Expected', 'Error', 'RelativeError'};
+    if numel(a) > 1
+        colonnes = [{indices}, colonnes];
+        noms = [{'Index'}, noms];
+    end
+    if ~isempty(relTol)
+        colonnes{end + 1} = repmat(double(relTol(1)), numel(indices), 1);
+        noms{end + 1} = 'RelativeTolerance';
+    end
+    if ~isempty(absTol)
+        colonnes{end + 1} = repmat(double(absTol(1)), numel(indices), 1);
+        noms{end + 1} = 'AbsoluteTolerance';
+    end
+    t = table(colonnes{:}, 'VariableNames', noms);
+    texte = evalc('disp(t)');
+    lignesTable = decouper(texte);
+    while ~isempty(lignesTable) && isempty(strtrim(lignesTable{end}))
+        lignesTable(end) = [];
+    end
+    r = [{'--> Failure table:'}, retrait(lignesTable, '    ')];
+end
+
+% ------------------------------------------------------------ inégalités
+
+function [ok, cadre] = inegalite(nom, a, b)
+    switch nom
+        case 'GreaterThan'
+            bons = a > b;
+            relation = 'greater than';
+            borne = 'minimum value';
+            etiquette = 'Minimum Value (Exclusive)';
+        case 'GreaterThanOrEqual'
+            bons = a >= b;
+            relation = 'greater than or equal to';
+            borne = 'minimum value';
+            etiquette = 'Minimum Value (Inclusive)';
+        case 'LessThan'
+            bons = a < b;
+            relation = 'less than';
+            borne = 'maximum value';
+            etiquette = 'Maximum Value (Exclusive)';
+        otherwise
+            bons = a <= b;
+            relation = 'less than or equal to';
+            borne = 'maximum value';
+            etiquette = 'Maximum Value (Inclusive)';
+    end
+    ok = all(bons(:));
+    cadre = {};
+    if ok
+        return;
+    end
+    if isscalar(a) && isscalar(b)
+        cadre = {sprintf('--> The value must be %s the %s.', relation, borne)};
+    else
+        if isscalar(b)
+            raison = sprintf('--> Each element must be %s the %s.', relation, borne);
+        else
+            raison = sprintf(['--> Each element must be %s each corresponding element ' ...
+                              'of the %s array.'], relation, borne);
+        end
+        cadre = [{raison, '    '}, bloc('Failing Indices', find(~bons(:))', '    ')];
+    end
+    cadre = [cadre, {''}, bloc('Actual Value', a, ''), bloc(etiquette, b, '')];
+end
+
+% ------------------------------------------------- erreurs, avertissements
+
+function [ok, cadre, sorties] = verifierErreur(f, attendu, n)
+    sorties = cell(1, n);
+    cadre = {};
+    if ~isa(f, 'function_handle')
+        ok = false;
+        cadre = [mauvaisType(f), {''}, bloc('Actual Value', f, '')];
+        return;
+    end
+    if isstruct(attendu) && isfield(attendu, 'Name')
+        classe = attendu.Name;
+        texteAttendu = ['?' classe];
+    else
+        classe = '';
+        texteAttendu = ['''' char(attendu) ''''];
+    end
+    leve = false;
+    try
+        if n == 0
+            f();
+        else
+            [sorties{1:n}] = f();
+        end
+    catch err
+        leve = true;
+    end
+    if ~leve
+        ok = false;
+        cadre = [{'--> The function did not throw any exception.', '    ', ...
+                  '    Expected Exception:', ['        ' texteAttendu], ''}, fonctionEvaluee(f)];
+        return;
+    end
+    if isempty(classe)
+        ok = strcmp(err.identifier, char(attendu));
+    else
+        ok = isa(err, classe);
+    end
+    if ok
+        if n > 0
+            error('MatLibre:unittest:sortieManquante', ...
+                  ['The function threw: MatLibre has no missing value to return as ' ...
+                   'its outputs.']);
+        end
+        return;
+    end
+    rapport = {};
+    cadreTests = fileparts(fileparts(mfilename('fullpath')));
+    if ~isempty(err.stack) && ~strncmp(err.stack(1).file, cadreTests, numel(cadreTests))
+        rapport{end + 1} = sprintf('Error using %s (line %d)', err.stack(1).name, ...
+                                   err.stack(1).line);
+    end
+    rapport = [rapport, decouper(err.message)];
+    cadre = [{'--> The function threw the wrong exception.', '    ', '    Actual Exception:', ...
+              ['        ''' err.identifier ''''], '    Expected Exception:', ...
+              ['        ' texteAttendu], '--> Actual Error Report:'}, ...
+             retrait(rapport, '        '), ...
+             {''}, fonctionEvaluee(f)];
+end
+
+function [ok, cadre, sorties] = verifierAvertissement(f, attendus, aucun, n)
+% MatLibre ne voit que le dernier avertissement émis par F (lastwarn) ;
+% ils ne s'affichent pas pendant la vérification.
+    sorties = cell(1, n);
+    cadre = {};
+    if ~isa(f, 'function_handle')
+        ok = false;
+        cadre = [mauvaisType(f), {''}, bloc('Actual Value', f, '')];
+        return;
+    end
+    etat = warning('off', 'all');
+    lastwarn('');
+    try
+        if n == 0
+            f();
+        else
+            [sorties{1:n}] = f();
+        end
+    catch err
+        warning(etat);
+        rethrow(err);
+    end
+    warning(etat);
+    [message, identifiant] = lastwarn;
+    emis = ~(isempty(message) && isempty(identifiant));
+    if aucun
+        ok = ~emis;
+        cadre = {};
+        if ~ok
+            cadre = [{'--> The function issued warnings.', '    ', '    Warnings Issued:', ...
+                      ['        --> Identifier: "' identifiant '"'], ...
+                      ['            Message: ' message], ''}, fonctionEvaluee(f)];
+        end
+        return;
+    end
+    ok = emis && all(strcmp(attendus, identifiant));
+    if ok
+        return;
+    end
+    lignesAttendues = cellfun(@(id) ['        --> ''' id ''''], attendus, 'UniformOutput', false);
+    if ~emis
+        cadre = [{'--> The function handle did not issue any warnings.', '    ', ...
+                  '    Expected Warning(s):'}, lignesAttendues];
+    else
+        cadre = [{'--> The function handle did not issue the expected warning(s).', '    ', ...
+                  '    Actual Warning(s):', ['        --> ''' identifiant ''''], ...
+                  '    Expected Warning(s):'}, lignesAttendues];
+    end
+    cadre = [cadre, {''}, fonctionEvaluee(f)];
+end
+
+function [ok, cadre] = verifierRenvoi(f)
+    if ~isa(f, 'function_handle')
+        ok = false;
+        cadre = [mauvaisType(f), {''}, bloc('Actual Value', f, '')];
+        return;
+    end
+    v = f();
+    ok = islogical(v) && isscalar(v) && v;
+    cadre = {};
+    if ok
+        return;
+    end
+    if ~islogical(v)
+        raison = sprintf(['--> The function handle did not return a logical value. The ' ...
+                          'return value was of type "%s".'], class(v));
+    elseif ~isscalar(v)
+        raison = sprintf(['--> The function handle did not return a scalar. The return ' ...
+                          'value had a size of %s.'], texteTaille(size(v)));
+    else
+        raison = '--> The function handle did not evaluate to "true".';
+    end
+    cadre = [{raison, '--> Returned value:'}, ...
+             retrait(decouper(matlibre_texteValeur(v)), '    '), ...
+             {''}, fonctionEvaluee(f)];
+end
+
+function r = mauvaisType(v)
+    r = {'--> The value must be an instance of the expected type.', '    ', ...
+         '    Actual Class:', ['        ' class(v)], '    Expected Type:', ...
+         '        function_handle'};
+end
+
+function r = fonctionEvaluee(f)
+    texte = func2str(f);
+    if isempty(texte) || texte(1) ~= '@'
+        texte = ['@' texte];
+    end
+    r = {'Evaluated Function:', '  function_handle with value:', '', ['    ' texte]};
+end
+
+% ------------------------------------------------------------ outils
+
+function d = exigerDiagnostic(d)
+% Le diagnostic de l'appelant : un texte, ou une fonction ; il est gardé
+% tel quel et ne s'évalue qu'en cas d'échec.
+    if ~(ischar(d) || isstring(d) || isa(d, 'function_handle'))
+        error('MatLibre:unittest:diagnostic', ...
+              'MatLibre takes a diagnostic as text or as a function handle.');
+    end
+    d = {d};
+end
+
+function lignes = texteDiagnostic(d)
+% Le texte d'un diagnostic : le texte même, ou ce qu'écrit la fonction
+% quand on la lance (« the same as the text displayed at the command
+% prompt when MATLAB runs the function »).
+    d = d{1};
+    if isa(d, 'function_handle')
+        d = strtrim(evalc('feval(d)'));
+    elseif isstring(d)
+        d = strjoin(cellstr(d), newline);
+    end
+    lignes = decouper(d);
+end
+
+function c = bloc(etiquette, valeur, marge)
+% « Actual Value: » suivi de la valeur telle que l'affiche MATLAB.
+    c = [{[marge etiquette ':']}, retrait(decouper(matlibre_texteValeur(valeur)), marge)];
+end
+
+function c = retrait(c, marge)
+    for k = 1:numel(c)
+        c{k} = [marge c{k}];
+    end
+end
+
+function c = decouper(texte)
+    c = strsplit(char(texte), newline, 'CollapseDelimiters', false);
+end
+
+function t = texteTaille(dims)
+    t = ['[' strjoin(arrayfun(@num2str, dims, 'UniformOutput', false), '  ') ']'];
+end
+
+function t = texteIndice(dims, k)
+    if numel(dims) == 2 && min(dims) == 1
+        t = num2str(k);
+        return;
+    end
+    sous = cell(1, numel(dims));
+    [sous{:}] = ind2sub(dims, k);
+    t = strjoin(cellfun(@num2str, sous, 'UniformOutput', false), ',');
+end
+
+function nom = nomDeClasse(c)
+    if isstruct(c) && isfield(c, 'Name')
+        nom = c.Name;
+    else
+        nom = char(c);
+    end
+end
