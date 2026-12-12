@@ -196,7 +196,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   dernier test de la classe. La table des échecs
   (`Failure table`) s'affiche avec la mise en forme des tables de
   MatLibre. Un script de test est un seul test, non un test par section
-  `%%`. Manquent : les tests en fonctions (`functiontests`), les
+  `%%`. Un fichier de tests en fonctions trouvé dans un dossier compte
+  pour un fichier invalide (`InvalidFileFoundAction`, « a test file that
+  the framework cannot run ») : un avertissement par fichier, ou une
+  erreur avec `"error"`, que prend `matlibre --test`. Un test d'un
+  dossier `+pkg` se nomme `pkg.Classe/methode`. Manquent : les tests en
+  fonctions (`functiontests`), les
   paramètres (`TestParameter`), les fixations (`applyFixture`,
   `SharedTestFixtures`), les contraintes (`verifyThat`, `IsEqualTo`…),
   `verifySameHandle`, `log`, `onFailure`, les greffons et les rapports,
@@ -262,12 +267,20 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   (« MATLAB implicitly calls these constructors with no arguments »),
   avant le corps du constructeur de l'enfant — la page ne dit pas quand.
   Une classe sans constructeur transmet ses arguments à son premier
-  parent, jusqu'au grand-parent s'il le faut, et construit les autres sans
-  argument. Manquent les refus d'un appel au parent conditionnel, répété
-  ou placé après un usage de l'objet, la déclaration dans le classdef de
-  la signature d'une méthode écrite dans son propre fichier d'un dossier
-  `@C` (la méthode, elle, a bien accès aux membres de `C`), et le
-  constructeur désigné par une poignée (`@C`).
+  parent déclaré, jusqu'au grand-parent s'il le faut, et construit les
+  autres sans argument ; sans parent, ou si ce premier parent est
+  `handle`, un mixin ou une autre classe sans argument, elle les refuse
+  (`MATLAB:TooManyInputs`, « Too many input arguments. » : le texte vu
+  sur MATLAB Answers ; l'identifiant, celui que la page MException donne
+  en exemple, sans le lier à ce texte, à confronter à MATLAB). Une
+  sous-classe d'un type natif (`classdef C < double`) n'a pas de
+  données : les arguments passés à ce parent se perdent, à confronter à
+  MATLAB, qui les lui confie. Manquent les refus d'un appel au parent
+  conditionnel, répété ou placé après un usage de l'objet, la
+  déclaration dans le classdef de la signature d'une méthode écrite dans
+  son propre fichier d'un dossier `@C` (la méthode, elle, a bien accès
+  aux membres de `C`), et le constructeur désigné par une poignée
+  (`@C`).
 - **Propriétés privées redéclarées** : une sous-classe qui redéclare une
   propriété privée de son parent en partage la valeur avec lui, MatLibre
   rangeant les propriétés à plat ; MATLAB en garde deux (« methods that

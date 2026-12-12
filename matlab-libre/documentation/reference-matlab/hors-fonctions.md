@@ -239,10 +239,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   sous-classe d'un type natif (`classdef C < double`) n'a pas de
   données : les arguments passés à ce parent se perdent, à confronter à
   MATLAB, qui les lui confie. Manquent les refus d'un appel au parent
-  conditionnel, répété ou placé après un usage de l'objet, la déclaration dans le classdef de
-  la signature d'une méthode écrite dans son propre fichier d'un dossier
-  `@C` (la méthode, elle, a bien accès aux membres de `C`), et le
-  constructeur désigné par une poignée (`@C`).
+  conditionnel, répété ou placé après un usage de l'objet, la
+  déclaration dans le classdef de la signature d'une méthode écrite dans
+  son propre fichier d'un dossier `@C` (la méthode, elle, a bien accès
+  aux membres de `C`), et le constructeur désigné par une poignée
+  (`@C`).
 - **Propriétés privées redéclarées** : une sous-classe qui redéclare une
   propriété privée de son parent en partage la valeur avec lui, MatLibre
   rangeant les propriétés à plat ; MATLAB en garde deux (« methods that

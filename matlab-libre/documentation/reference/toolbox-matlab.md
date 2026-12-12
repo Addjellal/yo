@@ -8701,6 +8701,11 @@ RUNTESTS Lance des tests et rend leurs résultats.
   échouer.
   RUNTESTS(..., Name=N, ProcedureName=P, Tag=T, BaseFolder=D) filtre
   (jokers * et ?), IncludeSubfolders=true descend dans les sous-dossiers.
+  Un fichier de tests écrits en fonctions (functiontests), que MatLibre
+  ne sait pas lancer, vaut un avertissement par fichier ;
+  InvalidFileFoundAction="error" en fait une erreur. Un échec ne lève
+  pas d'erreur : ASSERTSUCCESS(RUNTESTS(...)) en lève une, pour une
+  intégration continue.
 
   L'exécution s'écrit comme dans MATLAB (« Running Classe », un point par
   test, « Done Classe »), avec le diagnostic de chaque échec et le
@@ -9479,7 +9484,8 @@ TESTSUITE Suite de tests, sans les lancer.
   RUNTESTS(TESTS) : un dossier, un fichier, une classe de test,
   « Classe/methode », ou une cellule de ceux-là ; sans argument, le
   dossier courant. Les options Name=, ProcedureName=, Tag=, BaseFolder=
-  et IncludeSubfolders= sont celles de RUNTESTS. RUN(SUITE) les lance.
+  IncludeSubfolders= et InvalidFileFoundAction= sont celles de RUNTESTS.
+  RUN(SUITE) les lance.
 
   Exemple :
      s = testsuite('matlab.unittest.TestCase');

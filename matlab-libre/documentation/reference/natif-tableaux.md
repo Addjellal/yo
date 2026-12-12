@@ -483,8 +483,9 @@ SORT  Trie dans l'ordre croissant.
     [B,I] = SORT(A) rend en plus la permutation : B = A(I).
     B = SORT(A,DIM) trie selon la dimension DIM.
 
-    Les NaN sont placés en fin. Un complexe est trié par module, puis
-    par argument.
+    Les NaN sont placés en fin dans l'ordre croissant, en tête dans
+    l'ordre décroissant. Un complexe est trié par module, puis par
+    argument dans ]-pi, pi]. Le tri est stable.
 
     Syntaxe
        B = sort(A)
@@ -496,6 +497,7 @@ SORT  Trie dans l'ordre croissant.
 
        sort([3 1 2])              % [1 2 3]
        sort([3 1 2], 'descend')   % [3 2 1]
+       sort([1 NaN 3], 'descend') % [NaN 3 1]
        cle = [30 10 20];
        tableau = ['c'; 'a'; 'b'];
        [~,i] = sort(cle);         % trier autre chose par la même clé
@@ -651,6 +653,9 @@ UNIQUE  Valeurs distinctes, triées.
     C = A(IA) et A = C(IC).
     C = UNIQUE(A,'stable') garde l'ordre d'apparition.
     C = UNIQUE(A,'rows') travaille sur les lignes d'une matrice.
+
+    L'ordre est celui de SORT : un complexe se range par module, puis
+    par argument. Chaque NaN est distinct et se range en fin.
 
     Syntaxe
        C = unique(A)
