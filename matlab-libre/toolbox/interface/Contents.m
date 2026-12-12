@@ -17,7 +17,7 @@
 %   uiaxes       - Zone de tracé
 %   uitable      - Table de valeurs
 %   uipanel      - Panneau
-%   uiwait       - Attente (sans effet hors interface)
-%   uiresume     - Reprise
+%   uiwait       - Attend uiresume ou la fermeture d'une figure
+%   uiresume     - Reprend ce qu'uiwait suspend
 %   closeApp     - Ferme une fenêtre et ses composants
 %   UIComposant  - Poignée vers un composant

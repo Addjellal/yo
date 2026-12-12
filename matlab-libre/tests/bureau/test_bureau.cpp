@@ -35,6 +35,10 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPointer>
+#include <QPushButton>
+#include <QProgressBar>
+#include <QMenuBar>
+#include <QScrollBar>
 #include <QAbstractButton>
 #include <QFile>
 #include <QFileInfo>
@@ -620,6 +624,286 @@ int main(int argc, char** argv) {
         for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
             if (!f->isHidden()) vue = f->vue();
         verifier(vue != nullptr, "la nouvelle figure a sa vue");
+    }
+
+    // --- les uicontrol : de vrais widgets, des rappels dans le fil de calcul
+    //
+    // Un bouton qu'on clique lance son rappel dans le fil de calcul ; un
+    // curseur, un champ de saisie rendent leur valeur ; uiwait attend en
+    // laissant passer les rappels, et rend la main a uiresume, a la
+    // fermeture de la figure ou a Ctrl-C ; pause laisse passer un rappel
+    // pendant une boucle ; une erreur de rappel est rapportee comme MATLAB.
+    {
+        auto fenetreFigure = [&](int numero) -> FenetreFigure* {
+            for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+                if (f->numero() == numero && !f->isHidden()) return f;
+            return nullptr;
+        };
+        auto bouton = [&](int numero, const QString& texte) -> QPushButton* {
+            FenetreFigure* f = fenetreFigure(numero);
+            if (!f) return nullptr;
+            for (QPushButton* b : f->vue()->findChildren<QPushButton*>())
+                if (b->text() == texte && b->isVisible()) return b;
+            return nullptr;
+        };
+        auto valeurDe = [&](const QString& nom) {
+            const int k = ligneDe(nom);
+            return k >= 0 && variables->item(k, 1) ? variables->item(k, 1)->text() : QString();
+        };
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "fb = figure(11); uicontrol(fb, 'String', 'Cliquer', 'Position', [20 20 100 30], "
+            "'Callback', 'clique = 42;'); us = uicontrol(fb, 'Style', 'slider', 'Min', 0, "
+            "'Max', 10, 'Value', 2, 'Position', [20 60 200 20], 'Callback', "
+            "'lu = get(gcbo, ''Value'');'); ue = uicontrol(fb, 'Style', 'edit', 'Position', "
+            "[20 90 120 24], 'Callback', 'saisi = get(gcbo, ''String'');'); "
+            "uicontrol(fb, 'Style', 'checkbox', 'String', 'Journaliser', 'Position', "
+            "[20 120 120 20]); uicontrol(fb, 'Style', 'text', 'String', 'Gain :', "
+            "'Position', [160 90 60 20]);"));
+        verifier(attendre([&] { return bouton(11, QStringLiteral("Cliquer")) != nullptr; }),
+                 "le bouton parait dans la fenetre de figure");
+        QPushButton* b = bouton(11, QStringLiteral("Cliquer"));
+        if (b) {
+            VueFigure* vueB = fenetreFigure(11)->vue();
+            verifier(b->geometry() == QRect(20, vueB->height() - 50, 100, 30),
+                     "le bouton est pose en pixels depuis le coin bas-gauche");
+            if (const char* capture = std::getenv("MATLIBRE_CAPTURE_CONTROLES"))
+                fenetreFigure(11)->grab().save(QString::fromLocal8Bit(capture));
+            b->click();
+            verifier(attendre([&] { return valeurDe(QStringLiteral("clique")) == "42"; }),
+                     "cliquer le bouton lance son rappel dans le fil de calcul");
+            QScrollBar* curseur = vueB->findChild<QScrollBar*>();
+            verifier(curseur && curseur->value() == 2000, "le curseur montre Value");
+            envoyer(fenetre, QStringLiteral("us.Value = 7;"));
+            verifier(attendre([&] { return curseur && curseur->value() == 7000; }),
+                     "us.Value = 7 deplace le curseur");
+            verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+            if (curseur) curseur->setValue(5000);
+            verifier(attendre([&] { return valeurDe(QStringLiteral("lu")) == "5"; }),
+                     "deplacer le curseur rend sa valeur au rappel");
+            QLineEdit* champ = vueB->findChild<QLineEdit*>();
+            verifier(champ != nullptr, "le champ de saisie existe");
+            if (champ) {
+                champ->setFocus();
+                champ->setText(QStringLiteral("apres"));
+                QKeyEvent entree(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QCoreApplication::sendEvent(champ, &entree);
+            }
+            verifier(attendre([&] {
+                         return valeurDe(QStringLiteral("saisi")).contains("apres");
+                     }),
+                     "Entree dans le champ rend son texte au rappel");
+        }
+
+        // uiwait rend la main au rappel qui appelle uiresume.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "fw = figure(12); uicontrol(fw, 'String', 'Reprendre', 'Callback', "
+            "'uiresume(gcbf)'); uiwait(fw); apresAttente = 1;"));
+        verifier(attendre([&] { return bouton(12, QStringLiteral("Reprendre")) != nullptr; }),
+                 "la figure attendue montre son bouton");
+        attendre([] { return false; }, 300);
+        verifier(fenetre.occupe() && ligneDe(QStringLiteral("apresAttente")) < 0,
+                 "uiwait attend");
+        if (QPushButton* r = bouton(12, QStringLiteral("Reprendre"))) r->click();
+        verifier(attendre([&] {
+                     return !fenetre.occupe() && ligneDe(QStringLiteral("apresAttente")) >= 0;
+                 }),
+                 "uiresume dans le rappel rend la main a uiwait");
+
+        // uiwait rend la main quand on ferme la figure.
+        envoyer(fenetre, QStringLiteral(
+            "fx = figure(13); uicontrol(fx, 'String', 'Rien'); uiwait(fx); "
+            "apresFermeture = 1;"));
+        verifier(attendre([&] { return bouton(13, QStringLiteral("Rien")) != nullptr; }),
+                 "la seconde figure attendue parait");
+        if (FenetreFigure* f = fenetreFigure(13)) f->close();
+        verifier(attendre([&] { return ligneDe(QStringLiteral("apresFermeture")) >= 0; }),
+                 "fermer la figure rend la main a uiwait");
+
+        // Ctrl-C pendant uiwait.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "fy = figure(14); uicontrol(fy, 'String', 'Rien'); uiwait(fy); jamais = 1;"));
+        verifier(attendre([&] { return bouton(14, QStringLiteral("Rien")) != nullptr; }),
+                 "la troisieme figure attendue parait");
+        attendre([] { return false; }, 200);
+        QMetaObject::invokeMethod(&fenetre, "interrompre");
+        verifier(attendre([&] { return !fenetre.occupe(); }), "Ctrl-C interrompt uiwait");
+        verifier(console->toPlainText().contains(QLatin1String("Operation terminated by user")) &&
+                     ligneDe(QStringLiteral("jamais")) < 0,
+                 "uiwait interrompu ne poursuit pas le script");
+
+        // pause laisse passer le rappel d'un bouton pendant une boucle.
+        envoyer(fenetre, QStringLiteral(
+            "fp = figure(15); uicontrol(fp, 'String', 'Stop', 'Callback', 'arret = 1;'); "
+            "arret = 0; while arret == 0, pause(0.05); end; finBoucle = 1;"));
+        verifier(attendre([&] { return bouton(15, QStringLiteral("Stop")) != nullptr; }),
+                 "le bouton d'arret parait");
+        if (QPushButton* s2 = bouton(15, QStringLiteral("Stop"))) s2->click();
+        verifier(attendre([&] { return ligneDe(QStringLiteral("finBoucle")) >= 0; }),
+                 "pause laisse passer le rappel, la boucle s'arrete");
+
+        // Une erreur dans un rappel, puis un rappel qui ferme sa figure.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "fe = figure(16); uicontrol(fe, 'String', 'Boom', 'Callback', 'error(''boom'')'); "
+            "uicontrol(fe, 'String', 'Fermer', 'Position', [100 20 60 20], 'Callback', "
+            "'close(gcbf)');"));
+        verifier(attendre([&] { return bouton(16, QStringLiteral("Boom")) != nullptr; }),
+                 "les boutons de la derniere figure paraissent");
+        if (QPushButton* e2 = bouton(16, QStringLiteral("Boom"))) e2->click();
+        verifier(attendre([&] {
+                     return console->toPlainText().contains(
+                         QLatin1String("Error while evaluating UIControl Callback"));
+                 }),
+                 "l'erreur d'un rappel est rapportee comme MATLAB");
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        if (QPushButton* f2 = bouton(16, QStringLiteral("Fermer"))) f2->click();
+        verifier(attendre([&] { return fenetreFigure(16) == nullptr; }),
+                 "un rappel qui ferme sa figure ferme la fenetre");
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        // figure n'est pas un point ou MATLAB traite les rappels : il ne
+        // publie pas la figure au milieu de la commande. Il le faisait, et une
+        // figure a moitie construite (l'axe d'office, sans les traces qui
+        // suivent) paraissait sous macOS, plus lent.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "figure(21); s21 = 0; for k = 1:3e6, s21 = s21 + 1; end; plot(1:3);"));
+        attendre([] { return false; }, 400);
+        verifier(fenetre.occupe() && fenetreFigure(21) == nullptr,
+                 "figure ne montre pas une figure a moitie construite pendant la commande");
+        verifier(attendre([&] { return !fenetre.occupe() && fenetreFigure(21) != nullptr; },
+                          20000),
+                 "la figure parait a la fin de la commande");
+        envoyer(fenetre, QStringLiteral("close(21);"));
+
+        // Un panneau qui change de parent avec ses enfants : la fenetre
+        // recree le panneau et ce qu'il porte (elle plantait sur un widget
+        // detruit).
+        envoyer(fenetre, QStringLiteral(
+            "fq = figure(17); pa = uipanel(fq, 'Position', [0 0 .5 1]); "
+            "pb = uipanel(fq, 'Position', [.5 0 .5 1]); uicontrol(pb, 'String', 'Dedans');"));
+        verifier(attendre([&] { return bouton(17, QStringLiteral("Dedans")) != nullptr; }),
+                 "le bouton du panneau parait");
+        envoyer(fenetre, QStringLiteral("pb.Parent = pa;"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral("pb.Title = 'Deplace';"));
+        verifier(attendre([&] {
+                     return !fenetre.occupe() && bouton(17, QStringLiteral("Dedans")) != nullptr;
+                 }),
+                 "un panneau deplace garde ses enfants, et le bureau ne plante pas");
+        envoyer(fenetre, QStringLiteral("close([11 12 13 14 15 17]); figure(1);"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+    }
+
+    // --- les boites standard : figures a controles, et vraies boites modales
+    {
+        auto fenetreNommee = [&](const QString& titre) -> FenetreFigure* {
+            for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+                if (f->windowTitle() == titre && !f->isHidden()) return f;
+            return nullptr;
+        };
+        auto boutonDans = [&](QWidget* w, const QString& texte) -> QPushButton* {
+            if (!w) return nullptr;
+            for (QPushButton* b : w->findChildren<QPushButton*>())
+                if (b->text() == texte) return b;
+            return nullptr;
+        };
+        auto valeurDe = [&](const QString& nom) {
+            const int k = ligneDe(nom);
+            return k >= 0 && variables->item(k, 1) ? variables->item(k, 1)->text() : QString();
+        };
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "fm = errordlg('Le fichier mesures.csv est introuvable.', 'Lecture');"));
+        verifier(attendre([&] { return fenetreNommee(QStringLiteral("Lecture")) != nullptr; }),
+                 "errordlg ouvre une fenetre a son titre");
+        if (FenetreFigure* f = fenetreNommee(QStringLiteral("Lecture"))) {
+            verifier(!f->menuBar()->isVisible(), "une boite n'a pas de menu");
+            if (const char* capture = std::getenv("MATLIBRE_CAPTURE_BOITE"))
+                f->grab().save(QString::fromLocal8Bit(capture));
+            if (QPushButton* ok = boutonDans(f, QStringLiteral("OK"))) ok->click();
+        }
+        verifier(attendre([&] { return fenetreNommee(QStringLiteral("Lecture")) == nullptr; }),
+                 "OK ferme la boite");
+        // uiwait(msgbox(...)) attend qu'on ferme la boite.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "uiwait(msgbox('Termine', 'Fin')); apresBoite = 1;"));
+        verifier(attendre([&] { return fenetreNommee(QStringLiteral("Fin")) != nullptr; }),
+                 "la boite attendue parait");
+        attendre([] { return false; }, 200);
+        verifier(ligneDe(QStringLiteral("apresBoite")) < 0, "uiwait attend la boite");
+        if (QPushButton* ok = boutonDans(fenetreNommee(QStringLiteral("Fin")),
+                                         QStringLiteral("OK")))
+            ok->click();
+        verifier(attendre([&] { return ligneDe(QStringLiteral("apresBoite")) >= 0; }),
+                 "fermer la boite rend la main a uiwait");
+
+        // questdlg : une vraie boite modale ; le bouton clique est la reponse.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "rq = questdlg('Continuer ?', 'Confirmation', 'Oui', 'Non', 'Oui');"));
+        verifier(attendre([&] {
+                     QWidget* m = QApplication::activeModalWidget();
+                     return m && m->objectName() == QLatin1String("questdlg");
+                 }),
+                 "questdlg ouvre une boite modale");
+        if (const char* capture = std::getenv("MATLIBRE_CAPTURE_QUESTION"))
+            if (QWidget* m = QApplication::activeModalWidget())
+                m->grab().save(QString::fromLocal8Bit(capture));
+        if (QPushButton* non = boutonDans(QApplication::activeModalWidget(),
+                                          QStringLiteral("Non")))
+            non->click();
+        verifier(attendre([&] { return valeurDe(QStringLiteral("rq")).contains("Non"); }),
+                 "questdlg rend le libelle du bouton clique");
+
+        // inputdlg : les champs remplis, puis OK.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "ri = inputdlg({'Nom', 'Age'}, 'Fiche', 1, {'', '30'});"));
+        verifier(attendre([&] {
+                     QWidget* m = QApplication::activeModalWidget();
+                     return m && m->objectName() == QLatin1String("inputdlg");
+                 }),
+                 "inputdlg ouvre une boite modale");
+        if (QWidget* m = QApplication::activeModalWidget()) {
+            QList<QLineEdit*> champs = m->findChildren<QLineEdit*>();
+            verifier(champs.size() == 2 && champs[1]->text() == QLatin1String("30"),
+                     "les champs portent leurs valeurs par defaut");
+            if (!champs.isEmpty()) champs[0]->setText(QStringLiteral("Ada"));
+            if (QPushButton* ok = boutonDans(m, QStringLiteral("&OK")))
+                ok->click();
+            else if (QPushButton* ok2 = boutonDans(m, QStringLiteral("OK")))
+                ok2->click();
+        }
+        verifier(attendre([&] { return ligneDe(QStringLiteral("ri")) >= 0; }),
+                 "inputdlg rend ses reponses");
+        envoyer(fenetre, QStringLiteral("nomSaisi = ri{1};"));
+        verifier(attendre([&] { return valeurDe(QStringLiteral("nomSaisi")).contains("Ada"); }),
+                 "la reponse est le texte saisi");
+
+        // waitbar : une jauge qui avance.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "fj = waitbar(0, 'Calcul...', 'Name', 'Progression'); waitbar(0.4, fj, "
+            "'Etape 2');"));
+        verifier(attendre([&] {
+                     FenetreFigure* f = fenetreNommee(QStringLiteral("Progression"));
+                     QProgressBar* b = f ? f->findChild<QProgressBar*>() : nullptr;
+                     return b && b->value() == 400;
+                 }),
+                 "waitbar montre sa fraction");
+        if (const char* capture = std::getenv("MATLIBRE_CAPTURE_JAUGE"))
+            if (FenetreFigure* f = fenetreNommee(QStringLiteral("Progression")))
+                f->grab().save(QString::fromLocal8Bit(capture));
+        envoyer(fenetre, QStringLiteral("close(fj);"));
+        verifier(attendre([&] {
+                     return !fenetre.occupe() &&
+                            fenetreNommee(QStringLiteral("Progression")) == nullptr;
+                 }),
+                 "close ferme la barre d'attente");
     }
 
     // L'application a son icone : sur le fichier comme sur la fenetre.

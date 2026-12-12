@@ -7,8 +7,11 @@
 
 #include <QMainWindow>
 
+class QToolBar;
+
 #include "Moteur.h"
 
+class CoucheControles;
 class VueFigure;
 
 class FenetreFigure : public QMainWindow {
@@ -19,11 +22,17 @@ public:
     void definirFigure(const FigureCopiee& figure);
     int numero() const { return numero_; }
     VueFigure* vue() const { return vue_; }
+    CoucheControles* controles() const { return couche_; }
 
 signals:
     void fermee(int numero);
     // Un zoom, un déplacement ou une rotation faits à la souris.
     void vueReglee(const ReglageVue& reglage);
+    // Un geste sur un uicontrol, que le fil de calcul appliquera.
+    void evenementControle(const matlibre::EvenementControle& e);
+    // La croix d'une figure dont CloseRequestFcn est posé : la fenêtre
+    // reste, le programme décide.
+    void fermetureDemandee(int numero);
 
 protected:
     void closeEvent(QCloseEvent* evenement) override;
@@ -35,6 +44,13 @@ private slots:
 private:
     int numero_;
     VueFigure* vue_;
+    CoucheControles* couche_;
+    QToolBar* barre_ = nullptr;
+    QToolBar* outils_ = nullptr;
+    bool fermetureGeree_ = false;
+    // La fenêtre a pris la taille que la figure demande (Position) : une
+    // fois, à la première copie qui porte des contrôles.
+    bool tailleAjustee_ = false;
     // L'outil que le programme a choisi (« zoom on ») la dernière fois
     // qu'on l'a lu : la barre ne suit que ses changements, pour ne pas
     // défaire un outil choisi à la main.

@@ -22,7 +22,7 @@ function p = ancestor(h, genre, varargin)
     end
     genres = cellstr(string(genre));
     courant = h;
-    for tour = 1:4
+    for tour = 1:16
         if isempty(courant) || ~isobject(courant)
             return;
         end

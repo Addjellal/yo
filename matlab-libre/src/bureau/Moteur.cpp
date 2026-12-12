@@ -193,6 +193,28 @@ std::uint64_t empreinteFigure(const Figure& f) {
             h = melangerReels(h, s.z);
         }
     }
+    // Les contrôles : un clic, un « set » ou un rappel qui en crée un doivent
+    // se voir dans la fenêtre.
+    h = melanger(h, (std::uint64_t)f.sansMenu);
+    h = melanger(h, (std::uint64_t)f.sansOutils);
+    h = melanger(h, (std::uint64_t)f.fermetureGeree);
+    for (const auto& c : f.controles) {
+        h = melanger(h, (std::uint64_t)c.identifiant);
+        h = melanger(h, (std::uint64_t)c.parent);
+        h = melanger(h, (std::uint64_t)c.genre);
+        h = melanger(h, c.revision);
+        h = melanger(h, (std::uint64_t)c.visible);
+        h = melanger(h, (std::uint64_t)c.selection);
+        h = melangerTexte(h, c.actif);
+        h = melangerTexte(h, c.unites);
+        h = melangerTexte(h, c.titre);
+        h = melangerReels(h, c.valeur);
+        h = melangerReels(h, {c.jauge});
+        h = melangerTexte(h, c.icone);
+        h = melangerReels(h, {c.position[0], c.position[1], c.position[2], c.position[3],
+                              c.minimum, c.maximum});
+        for (const auto& l : c.chaine) h = melangerTexte(h, l);
+    }
     return h;
 }
 
@@ -322,6 +344,9 @@ void Moteur::demarrer() {
             }
             // « K>> » de MATLAB : on evalue dans l'espace de travail ou
             // l'execution s'est arretee, sans la reprendre.
+            // Pendant l'evaluation, le fil ne dort plus : la fenetre doit
+            // passer par la file des gestes au lieu d'agir en direct.
+            evaluationArret_ = true;
             try {
                 moteur.executerTexte(expression.toStdString(), "<K>>");
             } catch (const InterruptionUtilisateur&) {
@@ -335,6 +360,7 @@ void Moteur::demarrer() {
                 // d'evenements Qt, qui n'accepte aucune exception.
                 *flux_ << "Error: interrompu.\n";
             }
+            evaluationArret_ = false;
             viderSortie();
             publierEtat();
         }
@@ -346,6 +372,18 @@ void Moteur::demarrer() {
             moteur.debogueur.profondeurPause = moteur.profondeur();
         arrete_ = false;
         emit repriseEffectuee();
+    };
+    // Les gestes faits dans les fenêtres de figure : drawnow et pause(0)
+    // les traitent ; uiwait, waitfor et pause(n) attendent en les traitant.
+    it_->crochetTraiterEvenements = [this](Interpreteur&) {
+        viderGestes(nullptr);
+        publierFiguresBornee();
+    };
+    it_->crochetAttenteInterface = [this](Interpreteur&, const std::function<bool()>& fini,
+                                          double delai) { attendreInterface(fini, delai); };
+    // Une boite modale : la fenetre l'ouvre, ce fil attend sa reponse.
+    it_->crochetDialogue = [this](Interpreteur&, const Valeur& demande) {
+        return attendreDialogue(demande);
     };
     // Sans cela, un script pose dans le dossier courant reste introuvable :
     // c'est la premiere chose qu'on fait dans un bureau — ecrire un
@@ -366,6 +404,10 @@ void Moteur::demanderArret() {
     // sortie : on le reveille, sinon l'arret n'arriverait qu'au paquet
     // suivant.
     signalSortie_.notify_all();
+    // Et s'il attend dans uiwait, on le reveille : le verrou pris a vide
+    // evite qu'il s'endorme juste apres avoir lu le drapeau.
+    { std::lock_guard<std::mutex> garde(verrouGestes_); }
+    signalGestes_.notify_all();
 }
 
 // Le fil de calcul attend ici que la fenetre ait consomme ce qu'on lui a
@@ -527,6 +569,8 @@ void Moteur::libererPourFermeture() {
     // Un fil qui attend la fenetre doit repartir : elle ne consommera
     // plus rien.
     signalSortie_.notify_all();
+    { std::lock_guard<std::mutex> garde(verrouGestes_); }
+    signalGestes_.notify_all();
     reprendre((int)ActionDebogueur::Quitter);
 }
 
@@ -858,7 +902,12 @@ void Moteur::publierEtat() {
     }
     emit espaceTravailChange(lignes);
     emit modelesSimulinkChanges(modeles);
+    publierFigures();
+}
 
+void Moteur::publierFigures() {
+    if (!it_) return;
+    dernierePublication_ = std::chrono::steady_clock::now();
     QVector<FigureCopiee> figures;
     std::map<int, std::uint64_t> presentes;
     for (const auto& kv : it_->figures) {
@@ -874,9 +923,21 @@ void Moteur::publierEtat() {
             // repart, et ne doit pas lire des axes en cours de
             // modification. On ne la paie que si le tracé a bougé.
             f.figure = *kv.second;
+            // Les valeurs MATLAB de l'interface (rappels, UserData) ne
+            // quittent pas ce fil.
+            f.figure.valeursInterface.reset();
+            f.figure.donneesUtilisateur = Valeur::vide();
             f.figure.axes.clear();
-            for (const auto& a : kv.second->axes)
-                f.figure.axes.push_back(a ? std::make_shared<Axes>(*a) : nullptr);
+            for (const auto& a : kv.second->axes) {
+                if (!a) {
+                    f.figure.axes.push_back(nullptr);
+                    continue;
+                }
+                auto copie = std::make_shared<Axes>(*a);
+                copie->donneesUtilisateur = Valeur::vide();
+                for (auto& s : copie->series) s.donneesUtilisateur = Valeur::vide();
+                f.figure.axes.push_back(copie);
+            }
         }
         figures.push_back(f);
     }
@@ -922,13 +983,223 @@ void Moteur::reglerVue(const ReglageVue& r) {
     publierEtat();
 }
 
+void Moteur::publierFiguresBornee() {
+    if (std::chrono::steady_clock::now() - dernierePublication_ < std::chrono::milliseconds(30))
+        return;
+    publierFigures();
+}
+
+// --- les gestes des fenetres de figure --------------------------------------
+
+void Moteur::deposerGeste(std::function<void()> action) {
+    {
+        std::lock_guard<std::mutex> garde(verrouGestes_);
+        gestes_.push_back(std::move(action));
+    }
+    // Reveille un uiwait ; et si le moteur est libre, le slot les traitera.
+    signalGestes_.notify_all();
+    QMetaObject::invokeMethod(this, &Moteur::traiterGestes, Qt::QueuedConnection);
+}
+
+bool Moteur::viderGestes(const std::function<bool()>& arret) {
+    bool traite = false;
+    for (;;) {
+        if (arret && arret()) break;
+        std::function<void()> action;
+        {
+            std::lock_guard<std::mutex> garde(verrouGestes_);
+            if (gestes_.empty()) break;
+            action = std::move(gestes_.front());
+            gestes_.pop_front();
+        }
+        traite = true;
+        action();
+        viderSortie();
+        publierFigures();
+    }
+    return traite;
+}
+
+// Le moteur est libre : les gestes s'executent comme une petite commande,
+// interruptible, dont la sortie va a la console.
+void Moteur::traiterGestes() {
+    if (!it_) return;
+    {
+        std::lock_guard<std::mutex> garde(verrouGestes_);
+        if (gestes_.empty()) return;
+    }
+    occupe_ = true;
+    emit rappelsEnCours(true);
+    it_->armerInterruption();
+    try {
+        viderGestes(nullptr);
+    } catch (const InterruptionUtilisateur&) {
+        *flux_ << "Operation terminated by user.\n";
+    } catch (const ErreurMatlab& e) {
+        *flux_ << rapportErreur(e);
+    } catch (const std::exception& e) {
+        *flux_ << "Error: " << e.what() << "\n";
+    } catch (...) {
+        *flux_ << "Error: interrompu.\n";
+    }
+    viderSortie();
+    occupe_ = false;
+    publierEtat();
+    emit rappelsEnCours(false);
+}
+
+void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) {
+    // La fenetre doit avoir la figure, et ses boutons, avant qu'on dorme.
+    // Les figures seulement : republier l'espace de travail a chaque
+    // pause d'une animation couterait plus que l'animation.
+    viderSortie();
+    publierFigures();
+    // Au-dela d'un an, une attente n'a pas de fin : la duree convertie
+    // deborderait.
+    const bool sansFin = delai < 0 || !(delai < 3.2e7);
+    const auto echeance =
+        sansFin ? std::chrono::steady_clock::time_point::max()
+                : std::chrono::steady_clock::now() +
+                      std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                          std::chrono::duration<double>(delai));
+    while (!fini()) {
+        verifierInterruption();
+        if (fermeture_.load()) throw InterruptionUtilisateur();
+        // Des gestes qui arrivent sans cesse ne doivent pas prolonger une
+        // pause au-dela de son delai.
+        if (viderGestes(fini)) {
+            if (!sansFin && std::chrono::steady_clock::now() >= echeance) break;
+            continue;
+        }
+        std::unique_lock<std::mutex> verrou(verrouGestes_);
+        auto reveil = [this] {
+            return !gestes_.empty() || (it_ && it_->interruption.load()) || fermeture_.load();
+        };
+        if (sansFin) {
+            signalGestes_.wait(verrou, reveil);
+        } else if (!signalGestes_.wait_until(verrou, echeance, reveil)) {
+            break;
+        }
+    }
+}
+
+namespace {
+
+QString texteChamp(const Valeur& v, const char* nom) {
+    if (!v.aChamp(nom)) return QString();
+    const Valeur c = v.champ(nom);
+    if (!(c.estTexte() || c.estChaine())) return QString();
+    return QString::fromStdString(c.versTexte());
+}
+
+QStringList listeChamp(const Valeur& v, const char* nom) {
+    QStringList liste;
+    if (!v.aChamp(nom)) return liste;
+    const Valeur c = v.champ(nom);
+    if (c.estCellule())
+        for (const auto& e : c.cellules) liste << QString::fromStdString(e.versTexte());
+    else if (c.estTexte() || c.estChaine())
+        liste << QString::fromStdString(c.versTexte());
+    return liste;
+}
+
+QVector<double> nombresChamp(const Valeur& v, const char* nom) {
+    QVector<double> n;
+    if (!v.aChamp(nom)) return n;
+    const Valeur c = v.champ(nom);
+    if (c.estNumerique() || c.classe == Classe::Logique)
+        for (double x : c.re) n << x;
+    return n;
+}
+
+}  // namespace
+
+// Le fil de calcul demande une boite modale et dort jusqu'a la reponse.
+// La boite est modale : rien d'autre ne peut se faire dans la fenetre
+// pendant ce temps. Seule la fermeture du bureau l'interrompt.
+Valeur Moteur::attendreDialogue(const Valeur& v) {
+    DemandeDialogue d;
+    d.genre = texteChamp(v, "Genre");
+    d.titre = texteChamp(v, "Titre");
+    d.invite = texteChamp(v, "Invite");
+    d.textes = listeChamp(v, "Textes");
+    d.boutons = listeChamp(v, "Boutons");
+    d.defaut = texteChamp(v, "Defaut");
+    d.valeurs = listeChamp(v, "Valeurs");
+    d.lignes = nombresChamp(v, "Lignes");
+    d.initiales = nombresChamp(v, "Initiales");
+    d.taille = nombresChamp(v, "Taille");
+    d.multiple = !nombresChamp(v, "Multiple").isEmpty() && nombresChamp(v, "Multiple")[0] != 0;
+    d.dossier = texteChamp(v, "Dossier");
+    d.nom = texteChamp(v, "Nom");
+    if (v.aChamp("Filtres")) {
+        const Valeur f = v.champ("Filtres");
+        const int n = f.dims.empty() ? 0 : f.dims[0];
+        if (f.estCellule() && f.nelem() == (std::size_t)(2 * n))
+            for (int k = 0; k < n; ++k) {
+                d.motifs << QString::fromStdString(f.cellules[(std::size_t)k].versTexte());
+                d.descriptions
+                    << QString::fromStdString(f.cellules[(std::size_t)(k + n)].versTexte());
+            }
+    }
+    {
+        std::lock_guard<std::mutex> garde(verrouDialogue_);
+        reponsePrete_ = false;
+    }
+    viderSortie();
+    publierEtat();
+    emit dialogueDemande(d);
+    ReponseDialogue r;
+    {
+        std::unique_lock<std::mutex> verrou(verrouDialogue_);
+        while (!reponsePrete_) {
+            signalDialogue_.wait_for(verrou, std::chrono::milliseconds(100));
+            if (fermeture_.load()) throw InterruptionUtilisateur();
+        }
+        r = reponse_;
+    }
+    Valeur sortie = Valeur::structureVide();
+    sortie.poserChamp("Annule", Valeur::booleen(r.annule));
+    Valeur textes = Valeur::celluleDims({1, (int)r.textes.size()});
+    for (int k = 0; k < r.textes.size(); ++k)
+        textes.cellules[(std::size_t)k] = Valeur::texte(r.textes[k].toStdString());
+    sortie.poserChamp("Textes", textes);
+    std::vector<double> indices(r.indices.begin(), r.indices.end());
+    sortie.poserChamp("Indices", indices.empty() ? Valeur::vide() : Valeur::ligne(indices));
+    return sortie;
+}
+
+void Moteur::repondreDialogue(const ReponseDialogue& reponse) {
+    {
+        std::lock_guard<std::mutex> garde(verrouDialogue_);
+        reponse_ = reponse;
+        reponsePrete_ = true;
+    }
+    signalDialogue_.notify_all();
+}
+
+void Moteur::appliquerEvenementControle(const EvenementControle& e) {
+    if (it_) executerEvenementControle(*it_, e);
+}
+
+void Moteur::demanderFermeture(int numero) {
+    if (!it_) return;
+    demanderFermetureFigure(*it_, numero);
+    if (!it_->figures.count(numero)) empreintesEnvoyees_.erase(numero);
+}
+
 // La fenetre d'une figure fermee a la main : la figure quitte le moteur,
 // sinon la prochaine publication la ferait reapparaitre.
 void Moteur::fermerFigure(int numero) {
     if (!it_) return;
-    it_->figures.erase(numero);
-    if (!it_->figures.count(it_->figureCourante))
-        it_->figureCourante = it_->figures.empty() ? 0 : it_->figures.begin()->first;
+    // Les DeleteFcn des controles passent, comme MATLAB quand on detruit
+    // la figure.
+    try {
+        supprimerFigure(*it_, numero);
+    } catch (const ErreurMatlab& e) {
+        *flux_ << rapportErreur(e);
+        it_->figures.erase(numero);
+    }
     empreintesEnvoyees_.erase(numero);
     publierEtat();
 }

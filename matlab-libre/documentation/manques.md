@@ -16,7 +16,7 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | identification | 40 | 0 | 100 % |
 | images | 74 | 0 | 100 % |
 | instruments-financiers | 55 | 0 | 100 % |
-| matlab-graphique | 149 | 0 | 100 % |
+| matlab-graphique | 168 | 0 | 100 % |
 | matlab-langage | 617 | 0 | 100 % |
 | ondelettes | 112 | 0 | 100 % |
 | optimisation-globale | 15 | 0 | 100 % |
@@ -29,7 +29,7 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | symbolique | 36 | 0 | 100 % |
 | types | 100 | 0 | 100 % |
 | vision | 59 | 0 | 100 % |
-| **ensemble** | **2417** | **0** | **100 %** |
+| **ensemble** | **2436** | **0** | **100 %** |
 
 ## Ce qui manque au-delà des fonctions
 
@@ -103,8 +103,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 
 ### Bureau
 
-- **App Designer et GUIDE** : la construction d'interfaces. `uicontrol`
-  et `uifigure` n'existent pas.
+- **App Designer et GUIDE** : la construction d'interfaces à la souris.
+  `uicontrol`, `uipanel` et `uibuttongroup` sont là (section suivante) ;
+  `uifigure` et ses composants sont un registre à part, non dessiné (E23).
 - **Éditeur de variables** : le tableau des variables se lit, il ne
   s'édite pas au clavier comme celui de MATLAB.
 - **Outils interactifs des figures** : le zoom, le déplacement et la
@@ -113,6 +114,75 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   le zoom d'un axe en perspective.
 - **Comparaison de fichiers** (`visdiff`), **analyse de code**
   (`checkcode`, l'analyseur qui souligne dans l'éditeur).
+
+### Interfaces dans les figures
+
+`uicontrol`, `uipanel`, `uibuttongroup`, leurs rappels, `gcbo`, `gcbf`,
+`guidata`, `guihandles`, `findobj`, `uiwait`, `uiresume`, `waitfor` et
+les boîtes standard suivent les pages de MathWorks (R2026b). Ce qui
+diffère, ou que ces pages ne disent pas :
+
+- **Sans bureau** (console, script en lot), aucune fenêtre ne montre les
+  contrôles : ils existent et se règlent par programme, et
+  `matlibre_declencher_controle(h)` simule le geste de l'utilisateur.
+  Les pages de `uiwait`, `uiresume`, `waitfor`, `drawnow` et `pause` ne
+  disent rien de ce cas. `uiwait` sans délai et `waitfor` qui devrait
+  attendre avertissent (`MatLibre:uiwait:NoDisplay`,
+  `MatLibre:waitfor:NoDisplay`) et rendent la main ; avec un délai,
+  `uiwait` attend ce délai. `uiwait` d'une boîte standard
+  (`uiwait(msgbox(...))`) rend la main sans avertir.
+- **Boîtes standard sans bureau** : `msgbox`, `errordlg`, `warndlg` et
+  `helpdlg` rendent leur figure et écrivent titre et message sur la
+  sortie, pour qu'un message d'erreur ne se perde pas. `questdlg`,
+  `inputdlg`, `listdlg`, `uigetfile`, `uiputfile` et `uigetdir` posent
+  leur question au clavier si l'entrée est un terminal, et lèvent
+  `MatLibre:dialog:NoDisplay` sinon, plutôt que de rendre une réponse que
+  personne n'a donnée. Les pages de MathWorks ne disent rien de ce cas.
+- **Quand les rappels s'exécutent** : un geste fait pendant un calcul
+  attend le prochain `drawnow`, `pause`, `uiwait`, `waitfor`,
+  ou la fin de la commande, comme le disent les pages de `drawnow` et de
+  `pause`. `Interruptible` et `BusyAction` se lisent et s'écrivent, sans
+  effet : les rappels passent un à un, dans l'ordre.
+- **Données d'événement** : un `Callback` reçoit un objet
+  `matlab.ui.eventdata.ActionData` (`Source`, `EventName` 'Action') ; la
+  page de cette classe n'a pas pu être lue (404), le nom est à vérifier.
+  `SelectionChangedFcn` reçoit `OldValue`, `NewValue`, `Source` et
+  `EventName`, comme le dit la page de `uibuttongroup`.
+- **Message d'un rappel en erreur** : le rapport de l'erreur, puis
+  « Error while evaluating UIControl Callback. » (et « ButtonGroup
+  SelectionChangedFcn », « Figure CloseRequestFcn »). Aucune page de la
+  documentation ne montre ce texte ; il est repris de messages rapportés
+  par des utilisateurs, le point final non vérifié.
+- **Défauts que les pages ne donnent pas**, choisis : `BackgroundColor`
+  [0.94 0.94 0.94], `ForegroundColor` noir, `FontSize` 8 (« dépend du
+  système »), `FontName` vide ; `uipanel` et `uibuttongroup` en
+  `'normalized'`, `Position` [0 0 1 1]. `Extent` est approché (0,6 fois
+  la taille de la police par caractère) : le fil de calcul ne mesure pas
+  les polices. Les unités `'characters'` valent 5 sur 13 pixels.
+- **Une `Value` hors de [Min, Max]** est gardée telle quelle ; le curseur
+  la montre bornée. MATLAB avertit et ne dessine pas le contrôle, d'après
+  des témoignages non vérifiés dans sa documentation.
+- **Le texte d'un champ multiligne** (Max-Min > 1) se rend en cellule
+  colonne quand il a plusieurs lignes ; la forme de MATLAB n'a pas été
+  vérifiée.
+- **`MenuBar` et `ToolBar`** se lisent 'figure' et 'auto' par défaut :
+  la fenêtre de MatLibre a son menu et sa barre. La page R2026b donne
+  'none' (figures ancrées dans un conteneur, que MatLibre n'a pas).
+  'none' retire menu et barres (les boîtes standard). Une figure à
+  contrôles garde sa barre d'outils (`ToolBar` 'auto' la retirait dans
+  MATLAB d'après des témoignages anciens, non vérifiés).
+- **Absents** : `uimenu`, `uicontextmenu`, `uitab`, des axes dans un
+  `uipanel`, `KeyPressFcn` et `ButtonDownFcn` (acceptés, jamais
+  appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
+  `msgbox` (acceptée, non dessinée), `WindowStyle` 'modal' d'une boîte
+  (non modale à l'écran). Le SVG et `print` ne dessinent pas les
+  contrôles.
+- **`get`** d'une propriété inconnue d'une figure ou d'un axe rend `[]`
+  au lieu d'une erreur (comportement antérieur) : `findobj(...,
+  '-property', P)` peut y répondre vrai à tort.
+- **`uigetfile` et `uiputfile`** rendent un dossier terminé par le
+  séparateur ; la page le laisse entendre (`fullfile(location, file)`)
+  sans le dire.
 
 ### Graphique
 
@@ -168,7 +238,10 @@ qu'ils ne font pas encore comme MATLAB.
   TeX courants) s'écrivent comme un rectangle vide. `exportgraphics`
   rogne au plus près de ce qui diffère du fond, avec une marge de 3 pixels
   d'écran pour `'Padding','tight'` (MathWorks ne chiffre pas la sienne) ;
-  en SVG, il écrit la page entière, sans rogner. `Width`, `Height`,
+  en SVG, il écrit la page entière, sans rogner, et `'BackgroundColor',
+  'none'` y donne un fond blanc et non transparent. Une image tramée
+  compte au plus 30 millions de pixels (une figure de 800 × 600 jusqu'à
+  900 points par pouce) ; au-delà, une erreur le dit. `Width`, `Height`,
   `Units`, `PreserveAspectRatio`, `Colorspace` autre que `'rgb'` et
   `Append` lèvent une erreur.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula
@@ -198,8 +271,19 @@ qu'ils ne font pas encore comme MATLAB.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.
-- **Couleurs des lignes** : `get(h,'Color')` rend un code `'#FF0000'`, là
-  où MATLAB rend le triplet `[1 0 0]` ; les deux s'écrivent.
+- **Couleurs** : `Color`, `MarkerFaceColor`, `MarkerEdgeColor`,
+  `FaceColor`, `EdgeColor` se relisent en triplet comme dans MATLAB, les
+  mots-clés (`'none'`, `'auto'`, `'flat'`, `'interp'`) en texte. Deux
+  écarts : une couleur est rangée sur 8 bits par composante, si bien que
+  `[0.85 0.55 0]` se relit `[0.8510 0.5490 0]` ; la première couleur de la
+  palette des courbes est celle d'avant R2025a, `[0 0.4471 0.7412]`
+  (`#0072BD`), là où la page `get` de MathWorks montre désormais
+  `[0.0660 0.4430 0.7450]`. La couleur d'un texte, d'une légende et le
+  fond d'un axe (`[1 1 1]`, en lecture seule) ne se règlent pas encore.
+- **`UserData`** se range et se relit sur une figure, un axe, une courbe,
+  une surface, un polygone et un texte posé par `text` ; le titre, les
+  étiquettes d'axe, la légende et la barre de couleurs ne le gardent pas
+  encore.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
   `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;

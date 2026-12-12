@@ -40,7 +40,7 @@ public:
 
     // Vrai tant qu'une commande tourne. Publié pour que le bureau se pilote
     // depuis un test, sans ouvrir de fenêtre.
-    bool occupe() const { return occupe_; }
+    bool occupe() const { return occupe_ || rappelEnCours_; }
     bool enPause() const { return enPause_; }
     // Nombre de paquets de sortie recus du fil de calcul. Publie pour
     // qu'un test verifie que la sortie arrive groupee : un signal par
@@ -127,6 +127,7 @@ private:
     // Appeler le moteur sans se soucier de l'etat de son fil : en file
     // quand il tourne, en direct quand il dort dans le crochet d'arret.
     void versMoteur(std::function<void()> action);
+    void versFileFigures(std::function<void()> action);
     Editeur* editeurDuFichier(const QString& fichier);
     void construirePanneaux();
     void ecrire(const QString& texte, const QString& couleur = QString());
@@ -183,6 +184,7 @@ private:
     QString correctionEnAttente_;
     QStringList completions(const QString& prefixe, bool fichiers) const;
     bool occupe_ = false;
+    bool rappelEnCours_ = false;
     // « MatLibre est occupé » se dit une fois par calcul, pas a chaque
     // frappe : repeter la phrase noyait la console.
     bool refusOccupeDit_ = false;
