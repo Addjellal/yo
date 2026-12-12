@@ -677,6 +677,22 @@ assert(numel(union(grand-1, grand)) == 2 && isequal(setdiff([grand-1 grand], gra
 % as distinct », pages union, intersect, setdiff, unique, ismember) : les
 % exemples des pages.
 assert(isequaln(unique([1 NaN NaN 2]), [1 2 NaN NaN]), 'unique : NaN distincts');
+% sort, MissingPlacement 'auto' : « Missing elements are placed last for
+% ascending order and first for descending order » ; le tri reste stable.
+[t, i] = sort([1 NaN 3], 'descend');
+assert(isequaln(t, [NaN 3 1]) && isequal(i, [2 3 1]), 'sort descend : NaN en tete');
+[t, i] = sort([NaN 1 NaN 3], 'descend');
+assert(isequaln(t, [NaN NaN 3 1]) && isequal(i, [1 3 4 2]), 'sort descend : NaN stables');
+[t, i] = sort([NaN 1 NaN 3]);
+assert(isequaln(t, [1 3 NaN NaN]) && isequal(i, [2 4 1 3]), 'sort ascend : NaN en queue');
+t = sort([1+1i NaN 2], 'descend');
+assert(isnan(t(1)) && isequal(t(2:3), [2 1+1i]), 'sort descend complexe : NaN en tete');
+% Un complexe se range par module, puis par angle dans ]-pi, pi]
+% (verifie contre sorted(key=(abs, angle)) de Python).
+[t, i] = sort([1i -1 1 -1i 2]);
+assert(isequal(t, [-1i 1 1i -1 2]) && isequal(i, [4 3 1 2 5]), 'sort complexe : angle');
+[t, i] = sort([1i -1 1 -1i 2], 'descend');
+assert(isequal(t, [2 -1 1i 1 -1i]) && isequal(i, [5 2 1 3 4]), 'sort complexe descend');
 [tf, loc] = ismember([NaN 2], [NaN 2]);
 assert(isequal(tf, [false true]) && isequal(loc, [0 2]), 'ismember : NaN jamais membre');
 assert(isequaln(union([5 NaN 1], [4 NaN NaN]), [1 4 5 NaN NaN NaN]), 'union : NaN distincts');

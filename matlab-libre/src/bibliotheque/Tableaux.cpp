@@ -542,16 +542,32 @@ std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
                 continue;
             }
             // Les clés, calculées une fois : le comparateur ne fait plus
-            // que lire un tableau.
-            std::vector<double> cles(taille);
+            // que lire un tableau. Un complexe se range par module, puis
+            // par angle dans ]-pi, pi] ; un NaN, réel ou complexe, est
+            // « missing » : dernier en ordre croissant, premier en ordre
+            // décroissant (MissingPlacement 'auto').
+            std::vector<double> cles(taille), angles(complexe ? taille : 0);
             for (std::size_t i = 0; i < taille; ++i) {
                 std::size_t p = a * interne * taille + b + i * interne;
-                cles[i] = complexe ? std::hypot(v.re[p], v.im[p]) : v.re[p];
+                if (!complexe) {
+                    cles[i] = v.re[p];
+                } else if (std::isnan(v.re[p]) || std::isnan(v.im[p])) {
+                    cles[i] = NAN;
+                    angles[i] = 0.0;
+                } else {
+                    cles[i] = std::hypot(v.re[p], v.im[p]);
+                    angles[i] = std::atan2(v.im[p], v.re[p]);
+                }
             }
             std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t x, std::size_t y) {
                 double cx = cles[x], cy = cles[y];
-                if (std::isnan(cx)) return false;
-                if (std::isnan(cy)) return true;
+                if (std::isnan(cx) || std::isnan(cy))
+                    return descendant ? std::isnan(cx) && !std::isnan(cy) : !std::isnan(cx) &&
+                                                                              std::isnan(cy);
+                if (cx == cy && complexe) {
+                    cx = angles[x];
+                    cy = angles[y];
+                }
                 return descendant ? cx > cy : cx < cy;
             });
             for (std::size_t i = 0; i < taille; ++i) {
