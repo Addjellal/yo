@@ -543,13 +543,23 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
 static Valeur constructeurImplicite(Interpreteur& it, const DefinitionClasse& def, Valeur obj,
                                     std::vector<Valeur>& args,
                                     const std::vector<std::string>& nomsEntrees) {
-    bool premier = true;
-    for (const auto& nomParent : def.parents) {
+    // « If the class has no superclasses, the default constructor takes no
+    // arguments » ; sinon, il passe ses arguments à son premier parent
+    // déclaré. Sans parent, ou quand ce parent est handle, dynamicprops,
+    // un mixin..., des arguments n'ont où aller : MATLAB les refuse.
+    // « SansCtor(1, 2) » les perdait sans rien dire.
+    if (!args.empty()) {
+        bool natif = false;
+        if (!def.parents.empty()) classeDepuisNom(def.parents[0], &natif);
+        if (def.parents.empty() || (!natif && !it.classeDefinie(def.parents[0])))
+            erreur("MATLAB:TooManyInputs", "Too many input arguments.");
+    }
+    for (std::size_t k = 0; k < def.parents.size(); ++k) {
+        const std::string& nomParent = def.parents[k];
         if (!it.classeDefinie(nomParent)) continue;   // handle, value...
         std::vector<Valeur> aucun;
-        obj = premier ? heriterDeParent(it, obj, nomParent, args, nomsEntrees, &def)
-                      : heriterDeParent(it, obj, nomParent, aucun, {}, &def);
-        premier = false;
+        obj = k == 0 ? heriterDeParent(it, obj, nomParent, args, nomsEntrees, &def)
+                     : heriterDeParent(it, obj, nomParent, aucun, {}, &def);
     }
     return obj;
 }

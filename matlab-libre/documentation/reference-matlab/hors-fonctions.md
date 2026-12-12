@@ -225,9 +225,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   (« MATLAB implicitly calls these constructors with no arguments »),
   avant le corps du constructeur de l'enfant — la page ne dit pas quand.
   Une classe sans constructeur transmet ses arguments à son premier
-  parent, jusqu'au grand-parent s'il le faut, et construit les autres sans
-  argument. Manquent les refus d'un appel au parent conditionnel, répété
-  ou placé après un usage de l'objet, la déclaration dans le classdef de
+  parent déclaré, jusqu'au grand-parent s'il le faut, et construit les
+  autres sans argument ; sans parent, ou si ce premier parent est
+  `handle`, un mixin ou une autre classe sans argument, elle les refuse
+  (`MATLAB:TooManyInputs`, « Too many input arguments. » : le texte vu
+  sur MATLAB Answers ; l'identifiant, celui que la page MException donne
+  en exemple, sans le lier à ce texte, à confronter à MATLAB). Une
+  sous-classe d'un type natif (`classdef C < double`) n'a pas de
+  données : les arguments passés à ce parent se perdent, à confronter à
+  MATLAB, qui les lui confie. Manquent les refus d'un appel au parent
+  conditionnel, répété ou placé après un usage de l'objet, la déclaration dans le classdef de
   la signature d'une méthode écrite dans son propre fichier d'un dossier
   `@C` (la méthode, elle, a bien accès aux membres de `C`), et le
   constructeur désigné par une poignée (`@C`).

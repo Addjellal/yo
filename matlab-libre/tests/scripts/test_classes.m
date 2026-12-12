@@ -883,6 +883,20 @@ for depuis = {'invite', 'fabrique'}
     end
     assert(leve, ['constante privee d''autrui refusee depuis la ' depuis{1}]);
 end
+% Sans constructeur, la classe passe ses arguments a son premier parent
+% declare ; sans parent, ou si ce parent est handle, ils sont refuses.
+assert(SansConstructeurEssai().A == 1);
+assert(isempty(PremierParentEssai().V));
+for appel = {@() SansConstructeurEssai(1, 2), @() PremierParentEssai(7)}
+    leve = false;
+    try
+        appel{1}();
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:TooManyInputs') && ...
+               strcmp(err.message, 'Too many input arguments.');
+    end
+    assert(leve, ['arguments refuses : ' func2str(appel{1})]);
+end
 assert(EnfantListeEssai().appel() == 2, 'liste d''acces et heritage multiple');
 leve = false;
 try
