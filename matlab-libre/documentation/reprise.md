@@ -243,6 +243,34 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `6e90420` | **E64 : les poignées de figure** — `figure` rend l'objet `matlab.ui.Figure` ; numéro et objet s'emploient l'un pour l'autre (`get(1,'Name')`, `double(f)`, `f == gcf`) ; `groot` ; Color (peint), NumberTitle (« Figure 1: Nom »), Visible (pas de fenêtre), Tag ; une poignée s'affiche par ses propriétés, comme MATLAB (`crochetVueGraphique`). `ishghandle`. |
 | `24a501f` | **E8 : `format short`** — dix colonnes par nombre, facteur commun dès 1000, entiers mêlés de `NaN`, complexes `1.0000 + 2.0000i`, `1e10` en exponentielle ; `num2str` d'un tableau par l'algorithme de MATLAB. |
 | `94a0994` | **E15 : la souris dans les figures** — molette, glisser (déplacer un axe plan, tourner un axe en perspective), double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue) ; `zoom on`, `pan on`, `rotate3d on` choisissent l'outil ; le geste entre dans la figure du moteur (`Moteur::reglerVue`), `xlim` et `view` le rendent. Le dessin dit où il pose chaque axe (`Toile::cadreAxe`). `view(30,40)` à la console repeint enfin la fenêtre. |
+| `1e6745f`, `4dac3dd`, `4bf8175` | La nuit du 9 décembre était rouge : `test_simulink_modeles` et `test_simulink_domaines` écrivaient et lisaient le même `untitled.mat` (blocs To File et From File) dans le dossier commun de `ctest -j4`. Chaque script de ctest a désormais son dossier, `build/essais/<nom>` (créé à la configuration : reconfigurer si on l'efface). LAPACK écrivait « illegal value » sur une matrice vide (`zeros(0)\zeros(0,1)`, `svd(zeros(0,3))`) : dimension directrice au moins 1, et la SVD complète d'une matrice vide garde ses bases unitaires (test dans `test_matrices`). |
+| `97a87d0` → `7285161` | **E16 : l'export des figures en PNG**, sans dépendance — `print -dpng`, `saveas`, `exportgraphics`, la toile tramée sans Qt, une police de traits Hershey embarquée, l'anticrénelage ; **E10** : les couleurs relues en triplet ; `UserData` des figures, des axes et des objets. Deux écritures hors bornes trouvées par la revue de sécurité. (Équipe B.) |
+| `5557ae6` → `fa722f4` | **E21 : `uicontrol`**, `uipanel`, `uibuttongroup`, vrais widgets du bureau, rappels dans le fil de calcul, `uiwait`/`uiresume`/`waitfor`, `guidata`, `findobj` sur tout l'arbre ; **E22 : les boîtes standard**. La nuit macOS a fait trouver une figure publiée à moitié construite (`7050dab`). (Équipe C, PR 15, qui remplace la PR 11.) |
+
+**La session du 7 au 12 décembre** a travaillé en équipes : un
+coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
+chacune sur sa branche et sa PR — A langage (Opus, xhigh), B graphiques
+(Opus, high), C interfaces (Opus, high). `get_session` a confirmé le
+modèle servi. Ce qu'on en retient :
+
+- Trois sous-sessions Opus en parallèle atteignent la limite d'usage de
+  cinq heures en une vingtaine de minutes : trois équipes au plus, et
+  prévoir la reprise après la remise à zéro.
+- Les agents `critique-code`, `critique-interface` et `suggestion` de
+  `.claude/agents/` sont écrits pour le simulateur de circuits et
+  tournent par défaut sur Sonnet : prendre `general-purpose` en donnant
+  le modèle (`opus`) et la consigne de relecture.
+- Le filtre de permissions d'une sous-session refuse
+  `git push --force-with-lease`, donc le rebase de sa branche. Deux
+  issues sans réécrire la branche d'un autre : si la fusion est propre,
+  comparer l'arbre que l'équipe a testé (`git rev-parse <tête>^{tree}`)
+  à celui de la fusion (`git merge-tree --write-tree origin/main
+  <branche>`) et fusionner la PR telle quelle s'ils sont égaux (PR 12) ;
+  sinon, l'équipe pousse son rebase sur une nouvelle branche, ce qu'elle
+  ne fait qu'avec l'accord de l'utilisateur donné dans sa propre
+  session, et une PR nouvelle remplace l'ancienne (PR 15 pour la 11).
+- Le dépôt n'a pas GraphQL : `gh api` en REST. Sortir une PR du
+  brouillon : `gh api -X POST repos/Addjellal/yo/pulls/<n>/ccr/ready_for_review`.
 
 ## 4. Les pièces récentes, et où elles sont
 
@@ -443,7 +471,12 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 **Depuis décembre 2026, la suite est le tableau `ecarts-clone.md`**, dans
 l'ordre de sa dernière section, accordé par l'utilisateur. Ses points 1 à
-6 sont faits, et E64 (section 3). Le **point 7, P43** (`int64` exacts,
+6 sont faits, et E64 (section 3) ; le point 8 (E21, E22) et E16 en entier
+le 11 décembre, avec E10 et `UserData`. Les points 7 (P43, la suite
+ci-dessous) et 10 (E3, E4, E5) sont finis dans la branche de l'équipe
+langage (PR 13), qui attend son rebase sur `main` et l'accord de fusion.
+Accordé, à faire : E67 (`figure` sans axe d'office), lot à part. Le
+détail qui suit date du 6 décembre. Le **point 7, P43** (`int64` exacts,
 accordé) a fait sa première étape le 6 décembre : le stockage
 (`Entiers64.h`, des 64 bits exacts dans le tampon, effacés par toute
 écriture), l'affichage, l'arithmétique et les comparaisons sur 128 bits,
@@ -454,12 +487,9 @@ double par défaut, comme dans MATLAB), `max`, `min`, `abs`. La suite :
 `cumsum`, `cumprod`, `sort`, `unique`, `idivide`, `bitshift` et les
 `bit*`, `typecast`, les deux-points — chacun lit `entierExact` et rend
 `valeurEntiers64` ; le test est dans `test_numerique` (section « int64 et
-uint64 exacts »). Puis `uicontrol` et les boîtes
-standard (E21, E22), le second lot de l'éditeur Simulink, etc. P10 n'est
-fait qu'à moitié : les images ; l'export des figures en PNG reste (E16).
-Deux restes d'E64 : `UserData` d'une figure (il faudrait ranger une
-valeur MATLAB dans la figure) et les valeurs par défaut de `groot`, qui
-avertissent sans rien faire. Une piste de performance vue au profileur :
+uint64 exacts »). Puis le second lot de l'éditeur Simulink, etc. Un
+reste d'E64 : les valeurs par défaut de `groot`, qui avertissent sans
+rien faire (`UserData` est fait, `8b38c3c`). Une piste de performance vue au profileur :
 lire une cellule `persistent` de 416 éléments coûte encore 0,1 ms (la
 table de `matlibre_sl_physique`, 4 681 lectures) — une cellule semble
 recopiée élément par élément au lieu d'être partagée ; à regarder avec
@@ -574,19 +604,31 @@ Pour **la suite du clone**, coller ce message :
 > `matlab-libre`, branche `main`. Lis d'abord, en entier,
 > `matlab-libre/documentation/reprise.md`, puis `ecarts-clone.md` (le
 > tableau de ce qui sépare MatLibre d'un clone de MATLAB et Simulink, et
-> l'ordre accordé), `etat.md`, `architecture.md` et `venir-de-matlab.md`.
+> l'ordre accordé), `etat.md`, `architecture.md`, `venir-de-matlab.md` et
+> `developpeur.md`.
 >
-> Regarde d'abord les derniers résultats de l'intégration continue
-> (rapide et nuit : Linux, macOS, Windows, ASan, couverture) et corrige ce
+> Regarde d'abord les PR ouvertes (la PR 13 de l'équipe langage : P43,
+> E3, E4, E5) et les derniers résultats de l'intégration continue (rapide
+> et nuit : Linux, macOS, Windows, ASan, TSan, couverture) ; corrige ce
 > qui y est rouge. Puis reprends l'ordre de `ecarts-clone.md` là où il
-> s'est arrêté (section 6 de `reprise.md`). Un commit par sujet, la
-> batterie complète (`ctest -j4`, dans un git worktree) repassée avant
-> chaque poussée, sans avertissement ; un défaut d'algèbre se vérifie
-> avec et sans LAPACK. Demande-moi avant d'ajouter une dépendance, de
-> changer un comportement visible ou de remanier un gros fichier ; pour
-> intégrer à `main`, ouvre une PR, fusionnée sur mon accord, CI verte.
-> Réponds en français, simplement. À la fin, mets à jour `reprise.md`,
-> `etat.md` et `ecarts-clone.md`.
+> s'est arrêté (section 6 de `reprise.md`) : E67 (accordé), puis le
+> second lot de l'éditeur Simulink. Pose-moi en une seule fois, au
+> début, les questions qui demandent mon accord, chacune avec ta
+> recommandation.
+>
+> Tu peux coordonner des équipes en sous-sessions (trois au plus, chacune
+> sur sa branche et sa PR), en donnant toujours le modèle explicitement,
+> sans jamais employer Fable ; ce qu'on en a appris est à la section 3.
+> Un commit par sujet, la batterie complète (`ctest -j4 --timeout 7000`,
+> dans un git worktree, en Release) repassée avant chaque poussée, sans
+> avertissement ; un défaut d'algèbre se vérifie avec et sans LAPACK. Ne
+> dis jamais un comportement de MATLAB de mémoire : lis la page de
+> MathWorks et cite-la dans le commit ; un résultat numérique se vérifie
+> contre une implémentation indépendante. Demande-moi avant d'ajouter une
+> dépendance, de changer un comportement visible ou de remanier un gros
+> fichier ; pour intégrer à `main`, ouvre une PR, fusionnée sur mon
+> accord, CI verte. Réponds en français, simplement. À la fin, mets à
+> jour `reprise.md`, `etat.md` et `ecarts-clone.md`.
 
 Pour **un nouvel audit complet**, la méthode est à la section 5 ; le
 message de l'audit précédent :
