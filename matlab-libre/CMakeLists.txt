@@ -58,6 +58,21 @@ else()
   add_compile_options(-Wall -Wextra -Wno-unused-parameter -ffp-contract=off)
 endif()
 
+# La pile des executables sous Windows : 2 Mo par defaut avec MinGW, 1 Mo
+# avec MSVC, quand la limite de recursion de MATLAB (400 appels, environ
+# 7 Ko de pile chacun en Release, bien plus en Debug) en demande davantage.
+# 64 Mo de reserve, comme les fils de l'interpreteur (Pile.h) : de la
+# memoire reservee, engagee au fur et a mesure. Ailleurs, la pile du fil
+# principal est celle du systeme (ulimit -s), et exigerPile leve
+# MATLAB:recursionLimit avant qu'elle ne manque.
+if(WIN32)
+  if(MSVC)
+    add_link_options(/STACK:67108864)
+  else()
+    add_link_options(-Wl,--stack,67108864)
+  endif()
+endif()
+
 # Assainisseurs et couverture, pour chercher ce que les tests ne voient
 # pas (gcc et clang) :
 #   -DMATLIBRE_ASSAINIR=ON       lectures hors bornes, fuites, comportements

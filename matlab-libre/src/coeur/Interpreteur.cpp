@@ -22,6 +22,7 @@
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Pile.h"
 
 namespace fs = std::filesystem;
 
@@ -1300,6 +1301,10 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
         return appelerUtilisateur(f.utilisateur, args, nargout);
     }
     // Fonction anonyme : la capture forme la portée, les paramètres par-dessus.
+    // Une fonction anonyme qui se rappelle (par feval, cellfun, un
+    // écouteur) ne passe pas par appelerUtilisateur : la pile se mesure ici
+    // aussi.
+    exigerPile();
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = "@anonyme";
     portee->fonction = f.contexte;
@@ -1349,6 +1354,10 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         erreur("MATLAB:recursionLimit",
                "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
                "change the limit.");
+    // La pile du programme avant la limite de MATLAB : quand il n'en reste
+    // pas assez pour un appel de plus (une petite pile, un cadre grossi par
+    // un assainisseur), la même erreur plutôt qu'un plantage.
+    exigerPile();
     // Un script s'exécute dans l'espace de travail de l'appelant : les
     // variables qu'il crée y restent après lui. C'est ce qui distingue un
     // script d'une fonction, et ce qui fait qu'on peut écrire un fichier

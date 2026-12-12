@@ -1466,6 +1466,26 @@ assert(resultatScriptPrive == 30, 'un script du dossier voit ses privees');
 rmpath(dossierPublic);
 rmdir(dossierPublic, 's');
 
+% La limite de recursion est atteinte par une erreur, jamais par un
+% plantage : par une fonction qui s'appelle sans fin, et par une fonction
+% anonyme qui se rappelle, qui ne passe pas par le compteur des 400 appels
+% mais par la mesure de la pile restante.
+for k = 1:2
+    identifiant = '';
+    try
+        if k == 1
+            recursionSansFin(0);
+        else
+            anonymeSansFin = @(g, n) g(g, n + 1);
+            anonymeSansFin(anonymeSansFin, 0);
+        end
+    catch err
+        identifiant = err.identifier;
+    end
+    assert(strcmp(identifiant, 'MATLAB:recursionLimit'), sprintf('limite de recursion %d', k));
+end
+disp('recursion : ok');
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)
@@ -1609,4 +1629,9 @@ end
 
 function y = premierCow(x)
     y = x(1);
+end
+
+% S'appelle jusqu'a la limite de recursion.
+function r = recursionSansFin(n)
+    r = recursionSansFin(n + 1);
 end

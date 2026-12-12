@@ -202,9 +202,34 @@ assert(sommeParalleleLocale(10) == 110);
 rmpath(dossierFonction);
 rmdir(dossierFonction, 's');
 
+% Un travailleur atteint la limite de recursion par une erreur : sa pile
+% est a sa mesure (un fil secondaire n'aurait que 512 Ko sous macOS).
+identifiants = cell(1, 2);
+parfor k = 1:2
+    try
+        recursionParallele(0);
+        identifiants{k} = '';
+    catch err
+        identifiants{k} = err.identifier;
+    end
+end
+assert(all(strcmp(identifiants, 'MATLAB:recursionLimit')), 'parfor : limite de recursion');
+travail = parfeval(@recursionParallele, 1, 0);
+identifiant = '';
+try
+    fetchOutputs(travail);
+catch err
+    identifiant = err.identifier;
+end
+assert(~isempty(identifiant), 'parfeval : la limite de recursion remonte en erreur');
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
 
 function y = carreLocal(x)
     y = x ^ 2;
+end
+
+function r = recursionParallele(n)
+    r = recursionParallele(n + 1);
 end

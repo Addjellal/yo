@@ -1,0 +1,219 @@
+// Pile.cpp — mesure de la pile restante et fils à grande pile.
+//
+// La pile descend sur toutes les machines que vise MatLibre (x86-64,
+// ARM64) : ce qui reste, c'est la distance entre une variable locale et
+// le bas de la pile du fil, lu une fois par fil auprès du système.
+
+#include "matlibre/Pile.h"
+
+#include "matlibre/Erreur.h"
+
+#include <cerrno>
+#include <cstdint>
+#include <exception>
+#include <limits>
+#include <memory>
+#include <system_error>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <process.h>
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#define MATLIBRE_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define MATLIBRE_ASAN 1
+#endif
+#endif
+
+namespace matlibre {
+
+namespace {
+
+// Le bas de la pile du fil en cours (son adresse la plus basse), et sa
+// taille ; nullptr quand le système ne le dit pas.
+struct BornesPile {
+    const char* bas = nullptr;
+    std::size_t taille = 0;
+};
+
+BornesPile lireBornes() {
+    BornesPile b;
+#if defined(_WIN32)
+    // La réserve de la pile commence à la base de l'allocation qui contient
+    // une variable locale.
+    MEMORY_BASIC_INFORMATION info;
+    if (VirtualQuery(&info, &info, sizeof info) != 0) {
+        b.bas = static_cast<const char*>(info.AllocationBase);
+        b.taille = static_cast<std::size_t>(reinterpret_cast<const char*>(&info) - b.bas);
+    }
+#elif defined(__APPLE__)
+    pthread_t soi = pthread_self();
+    const char* haut = static_cast<const char*>(pthread_get_stackaddr_np(soi));
+    b.taille = pthread_get_stacksize_np(soi);
+    if (haut && b.taille) b.bas = haut - b.taille;
+#else
+    pthread_attr_t attributs;
+    if (pthread_getattr_np(pthread_self(), &attributs) == 0) {
+        void* adresse = nullptr;
+        std::size_t taille = 0;
+        if (pthread_attr_getstack(&attributs, &adresse, &taille) == 0 && adresse) {
+            b.bas = static_cast<const char*>(adresse);
+            b.taille = taille;
+        }
+        pthread_attr_destroy(&attributs);
+    }
+#endif
+    return b;
+}
+
+const BornesPile& bornes() {
+    thread_local const BornesPile b = lireBornes();
+    return b;
+}
+
+// Ce qu'il faut garder sous le dernier appel : de quoi descendre jusqu'au
+// contrôle suivant (un appel de fonction, ses expressions, une native qui
+// rappelle l'interpréteur) puis lever et propager l'erreur. Sous
+// AddressSanitizer les cadres grossissent de leurs zones rouges : la
+// marge aussi.
+std::size_t marge(std::size_t taille) {
+#if defined(MATLIBRE_ASAN)
+    std::size_t m = std::size_t(1) << 20;
+#else
+    std::size_t m = std::size_t(256) << 10;
+#endif
+    // Une petite pile (un fil que MatLibre n'a pas créé) en garde la moitié.
+    if (taille && m > taille / 2) m = taille / 2;
+    return m;
+}
+
+}  // namespace
+
+std::size_t pileRestante() {
+    const BornesPile& b = bornes();
+    if (!b.bas) return std::numeric_limits<std::size_t>::max();
+    char repere = 0;
+    const char* ici = &repere;
+    if (ici <= b.bas) return 0;
+    return static_cast<std::size_t>(ici - b.bas);
+}
+
+void exigerPile() {
+    const BornesPile& b = bornes();
+    if (!b.bas) return;
+    if (pileRestante() < marge(b.taille))
+        erreur("MATLAB:recursionLimit",
+               "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
+               "change the limit.");
+}
+
+// --- FilPile ----------------------------------------------------------------
+
+namespace {
+
+void executerCorps(std::function<void()>* corps) {
+    std::unique_ptr<std::function<void()>> possede(corps);
+    try {
+        (*possede)();
+    } catch (...) {
+        // Comme std::thread : une exception ne sort pas d'un fil.
+        std::terminate();
+    }
+}
+
+#if defined(_WIN32)
+unsigned __stdcall lancement(void* arg) {
+    executerCorps(static_cast<std::function<void()>*>(arg));
+    return 0;
+}
+#else
+void* lancement(void* arg) {
+    executerCorps(static_cast<std::function<void()>*>(arg));
+    return nullptr;
+}
+#endif
+
+}  // namespace
+
+FilPile::FilPile(std::function<void()> corps, std::size_t taille) {
+    auto* tache = new std::function<void()>(std::move(corps));
+#if defined(_WIN32)
+    // Une réserve, non une pile engagée d'un coup.
+    const std::uintptr_t h = _beginthreadex(nullptr, static_cast<unsigned>(taille), lancement,
+                                            tache, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (h == 0) {
+        delete tache;
+        throw std::system_error(errno, std::generic_category(), "_beginthreadex");
+    }
+    poignee_ = reinterpret_cast<void*>(h);
+#else
+    pthread_attr_t attributs;
+    pthread_attr_init(&attributs);
+    pthread_attr_setstacksize(&attributs, taille);
+    auto* fil = new pthread_t;
+    const int code = pthread_create(fil, &attributs, lancement, tache);
+    pthread_attr_destroy(&attributs);
+    if (code != 0) {
+        delete fil;
+        delete tache;
+        throw std::system_error(code, std::generic_category(), "pthread_create");
+    }
+    poignee_ = fil;
+#endif
+}
+
+FilPile::FilPile(FilPile&& autre) noexcept : poignee_(autre.poignee_) {
+    autre.poignee_ = nullptr;
+}
+
+FilPile& FilPile::operator=(FilPile&& autre) noexcept {
+    if (this != &autre) {
+        if (poignee_) std::terminate();
+        poignee_ = autre.poignee_;
+        autre.poignee_ = nullptr;
+    }
+    return *this;
+}
+
+FilPile::~FilPile() {
+    if (poignee_) std::terminate();
+}
+
+void FilPile::joindre() {
+    if (!poignee_) return;
+#if defined(_WIN32)
+    HANDLE h = static_cast<HANDLE>(poignee_);
+    WaitForSingleObject(h, INFINITE);
+    CloseHandle(h);
+#else
+    auto* fil = static_cast<pthread_t*>(poignee_);
+    pthread_join(*fil, nullptr);
+    delete fil;
+#endif
+    poignee_ = nullptr;
+}
+
+void FilPile::detacher() {
+    if (!poignee_) return;
+#if defined(_WIN32)
+    CloseHandle(static_cast<HANDLE>(poignee_));
+#else
+    auto* fil = static_cast<pthread_t*>(poignee_);
+    pthread_detach(*fil);
+    delete fil;
+#endif
+    poignee_ = nullptr;
+}
+
+}  // namespace matlibre

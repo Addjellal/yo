@@ -50,6 +50,7 @@
 #include "Ruban.h"
 #include "Theme.h"
 #include "VueFigure.h"
+#include "matlibre/Pile.h"
 #include "matlibre/Version.h"
 
 namespace {
@@ -117,6 +118,9 @@ FenetrePrincipale::FenetrePrincipale() {
 
     // Le moteur vit dans son fil : la fenêtre reste vivante pendant un calcul.
     filMoteur_ = new QThread(this);
+    // Une pile à la mesure de la limite de récursion : celle d'un QThread
+    // est celle du système, 512 Ko pour un fil secondaire sous macOS.
+    filMoteur_->setStackSize(static_cast<uint>(matlibre::taillePileInterpreteur));
     moteur_ = new Moteur();
     moteur_->moveToThread(filMoteur_);
     connect(filMoteur_, &QThread::started, moteur_, &Moteur::demarrer);
