@@ -289,13 +289,29 @@ function [ok, r] = comparer(a, e, absTol, relTol)
     end
     if isnumeric(a) && (~isempty(absTol) || ~isempty(relTol))
         egaux = (a == e) | (isnan(a) & isnan(e));
-        ecart = abs(double(e) - double(a));
         dansTolerance = false(size(a));
-        if ~isempty(absTol)
-            dansTolerance = dansTolerance | ecart <= absTol;
-        end
-        if ~isempty(relTol)
-            dansTolerance = dansTolerance | ecart <= relTol .* abs(double(e));
+        if isinteger(e)
+            % « abs(expected-actual) <= AbsTol » dans la classe des
+            % valeurs : en double, deux int64 au-delà de 2^53 se
+            % confondraient. Écrit max - tol <= min, la saturation ne
+            % fausse jamais la réponse : elle ne joue que vers le bas, où
+            % la vraie valeur est déjà sous le minimum.
+            haut = max(a, e);
+            bas = min(a, e);
+            if ~isempty(absTol)
+                dansTolerance = dansTolerance | (haut - absTol) <= bas;
+            end
+            if ~isempty(relTol)
+                dansTolerance = dansTolerance | (haut - relTol .* abs(e)) <= bas;
+            end
+        else
+            ecart = abs(double(e) - double(a));
+            if ~isempty(absTol)
+                dansTolerance = dansTolerance | ecart <= absTol;
+            end
+            if ~isempty(relTol)
+                dansTolerance = dansTolerance | ecart <= relTol .* abs(double(e));
+            end
         end
         bons = egaux | dansTolerance;
         ok = all(bons(:));
@@ -342,10 +358,16 @@ function r = tableEchecs(a, e, mauvais, absTol, relTol)
         return;
     end
     indices = find(mauvais(:));
-    actuel = reshape(double(a(indices)), [], 1);
-    attendu = reshape(double(e(indices)), [], 1);
+    actuel = reshape(a(indices), [], 1);
+    attendu = reshape(e(indices), [], 1);
+    if ~isinteger(e)
+        actuel = double(actuel);
+        attendu = double(attendu);
+    end
+    % Des entiers restent dans leur classe : en double, l'écart de deux
+    % int64 au-delà de 2^53 se lirait nul.
     ecart = actuel - attendu;
-    colonnes = {actuel, attendu, ecart, ecart ./ attendu};
+    colonnes = {actuel, attendu, ecart, double(ecart) ./ double(attendu)};
     noms = {'Actual', 'Expected', 'Error', 'RelativeError'};
     if numel(a) > 1
         colonnes = [{indices}, colonnes];
