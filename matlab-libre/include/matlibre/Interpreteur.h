@@ -478,7 +478,9 @@ private:
     mutable DossierCourant courant_;
     void lireDossierCourant() const;
     // Les dossiers « private » : la liste de chacun, par génération des
-    // fichiers, les fonctions qu'on en a compilées, et le dernier appelant.
+    // fichiers, les fonctions qu'on en a compilées, et les deux derniers
+    // appelants : une construction d'objet va et vient entre le fichier qui
+    // construit et celui de la classe, où s'évaluent les valeurs par défaut.
     struct ListePrivee {
         std::uint64_t generation = 0;
         bool lue = false;
@@ -491,7 +493,7 @@ private:
         std::string fichier;
         std::uint64_t generation = 0;
         const ListePrivee* liste = nullptr;
-    } memoPrive_;
+    } memoPrive_[2];
     const ListePrivee* listePrivee();
     // La fonction NOM du dossier « private » que voit le fichier en cours,
     // ou nullptr.

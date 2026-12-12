@@ -862,7 +862,27 @@ end
 assert(leve, 'une privee du meme nom ne donne pas acces a celle d''une autre classe');
 addpath(fullfile(fileparts(mfilename('fullpath')), 'defautprive'));
 assert(DefautPriveEssai().P == 11, 'une valeur par defaut voit le dossier private/ de sa classe');
+assert(SimpleDefautPriveEssai().P == 11, ...
+    'meme sans membre restreint, une valeur par defaut voit le private/ de sa classe');
 rmpath(fullfile(fileparts(mfilename('fullpath')), 'defautprive'));
+% Une valeur par defaut s'evalue avec les droits de sa classe, jamais avec
+% ceux de qui construit : la meme reponse depuis l'invite et depuis une
+% methode de la classe proprietaire.
+assert(DeriveAmieEssai().x == 5, 'une valeur par defaut lit la constante d''une classe amie');
+assert(SecretConstanteEssai.lire() == 7);
+for depuis = {'invite', 'fabrique'}
+    leve = false;
+    try
+        if strcmp(depuis{1}, 'invite')
+            DefautSecretEssai();
+        else
+            SecretConstanteEssai.fabriquer();
+        end
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:class:GetProhibited');
+    end
+    assert(leve, ['constante privee d''autrui refusee depuis la ' depuis{1}]);
+end
 assert(EnfantListeEssai().appel() == 2, 'liste d''acces et heritage multiple');
 leve = false;
 try

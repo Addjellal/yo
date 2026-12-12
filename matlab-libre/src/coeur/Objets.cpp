@@ -283,13 +283,41 @@ Valeur Interpreteur::vueVisible(const Valeur& v) {
     return vue;
 }
 
+namespace {
+
+// Vrai pour une expression faite de littéraux seuls — « 0 », « 'abc' »,
+// « [1 2 3] », « -1 » — : elle ne nomme rien, son contexte ne change rien
+// à sa valeur, et la construction d'un objet s'épargne une portée.
+bool litteralPur(const NoeudPtr& n) {
+    if (!n) return true;
+    switch (n->type) {
+    case TypeN::Nombre: case TypeN::Litteral: case TypeN::LitteralChaine:
+        return true;
+    case TypeN::OpBinaire: case TypeN::OpUnaire: case TypeN::OpPostfixe:
+    case TypeN::Plage: case TypeN::Matrice: case TypeN::Cellule:
+        break;
+    default:
+        return false;
+    }
+    if (!n->acces.empty() || !n->cibles.empty()) return false;
+    for (const auto& e : n->enfants)
+        if (!litteralPur(e)) return false;
+    for (const auto& rangee : n->rangees)
+        for (const auto& e : rangee)
+            if (!litteralPur(e)) return false;
+    return true;
+}
+
+}  // namespace
+
 Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression) {
-    // Une classe sans membre restreint ni fonction locale garde la voie de
-    // toujours. Sinon, « evaluated in the context of the class file » : une
-    // valeur par défaut ou une constante appelle une méthode statique
-    // privée de sa classe, ou une fonction locale du fichier.
-    if (!def.lecturesControlees && !def.methodesRestreintes && def.fonctionsLocales.empty())
-        return evaluer(expression);
+    // « evaluated in the context of the class file », toujours : jamais dans
+    // le cadre de l'appelant, dont les droits, le dossier private/ et les
+    // variables ne regardent pas la classe. Une valeur par défaut appelle
+    // ainsi une méthode statique privée de sa classe, une fonction locale
+    // du fichier ou une fonction de private/, et lit une constante d'une
+    // autre classe avec les droits de sa classe, d'où qu'on la construise.
+    if (litteralPur(expression)) return evaluer(expression);
     if (!def.contexteDefauts) {
         def.contexteDefauts = std::make_shared<FonctionUtilisateur>();
         def.contexteDefauts->nom = def.nom;

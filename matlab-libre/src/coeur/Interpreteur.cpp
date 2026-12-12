@@ -687,8 +687,9 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
 //
 // Chaque appel d'une fonction depuis un fichier passe par ici : la liste du
 // dossier « private » est gardée par génération des fichiers, et le fichier
-// du dernier appelant est retenu, si bien qu'une boucle qui appelle des
-// natives ne paie qu'une comparaison de chaînes.
+// des deux derniers appelants est retenu, si bien qu'une boucle qui appelle
+// des natives ne paie qu'une comparaison de chaînes, et une boucle qui
+// construit des objets, deux.
 const Interpreteur::ListePrivee* Interpreteur::listePrivee() {
     const Portee& p = *piles_.back();
     const FonctionUtilisateur* appelant = p.fonction.get();
@@ -700,8 +701,8 @@ const Interpreteur::ListePrivee* Interpreteur::listePrivee() {
                                          !(script && !fichierCourant.empty())
                                      ? appelant->fichier
                                      : fichierCourant;
-    if (generation == memoPrive_.generation && fichier == memoPrive_.fichier)
-        return memoPrive_.liste;
+    for (const MemoPrive& m : memoPrive_)
+        if (generation == m.generation && fichier == m.fichier) return m.liste;
     const ListePrivee* liste = nullptr;
     if (!fichier.empty() && fichier[0] != '<') {
         const fs::path parent = fs::path(fichier).parent_path();
@@ -723,9 +724,11 @@ const Interpreteur::ListePrivee* Interpreteur::listePrivee() {
         }
         if (!l.fichiers.empty()) liste = &l;
     }
-    memoPrive_.fichier = fichier;
-    memoPrive_.generation = generation;
-    memoPrive_.liste = liste;
+    // Le plus ancien des deux cède sa place.
+    memoPrive_[1] = std::move(memoPrive_[0]);
+    memoPrive_[0].fichier = fichier;
+    memoPrive_[0].generation = generation;
+    memoPrive_[0].liste = liste;
     return liste;
 }
 
