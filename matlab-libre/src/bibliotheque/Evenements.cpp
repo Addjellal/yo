@@ -362,6 +362,21 @@ FONCTION(fnEcouteur) {
     if (action == "inscrire") {
         exigerArguments(args, 3, 3, "matlibre_ecouteur");
         exigerSourceScalaire(args[2], "matlibre_ecouteur");
+        // « All source objects must define the specified event » : un
+        // écouteur construit directement (event.listener(s, 'Inconnu',
+        // f)) passe les mêmes contrôles qu'addlistener, sinon il attend
+        // un événement qui ne viendra jamais.
+        const std::string evenement = e.champ("EventName", 0).versTexte();
+        if (e.aChamp("PropertyNames")) {
+            if (!estEvenementPropriete(evenement))
+                erreur("MatLibre:proplistener:evenementPropriete",
+                       "The property event must be 'PreSet', 'PostSet', 'PreGet' or "
+                       "'PostGet'.");
+            for (const auto& p : nomsProprietes(e.champ("PropertyNames", 0)))
+                exigerObservable(it, args[2], p, evenement, "proplistener");
+        } else {
+            exigerEvenement(it, args[2], evenement, "listener");
+        }
         inscrire(it, e, args[2]);
         return {};
     }
