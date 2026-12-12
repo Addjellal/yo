@@ -44,6 +44,9 @@ UNIQUE  Valeurs distinctes, triées.
     C = UNIQUE(A,'stable') garde l'ordre d'apparition.
     C = UNIQUE(A,'rows') travaille sur les lignes d'une matrice.
 
+    L'ordre est celui de SORT : un complexe se range par module, puis
+    par argument. Chaque NaN est distinct et se range en fin.
+
     Syntaxe
        C = unique(A)
        C = unique(A,'stable')

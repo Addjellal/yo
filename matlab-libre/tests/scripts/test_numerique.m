@@ -677,6 +677,18 @@ assert(numel(union(grand-1, grand)) == 2 && isequal(setdiff([grand-1 grand], gra
 % as distinct », pages union, intersect, setdiff, unique, ismember) : les
 % exemples des pages.
 assert(isequaln(unique([1 NaN NaN 2]), [1 2 NaN NaN]), 'unique : NaN distincts');
+% unique d'un complexe : l'ordre de sort (module, puis angle), l'egalite
+% sur les deux parties, la partie imaginaire gardee (verifie contre une
+% deduplication Python sur la cle (abs, phase)).
+assert(isequal(unique([1+2i 1+3i]), [1+2i 1+3i]), 'unique complexe : parties imaginaires');
+[c, ia, ic] = unique([2 1i -1 1i 2]);
+assert(isequal(c, [1i -1 2]) && isequal(ia, [2; 3; 1]) && isequal(ic, [3; 1; 2; 1; 3]), ...
+       'unique complexe : ordre de sort');
+[c, ia, ic] = unique([1i -1 1i NaN]);
+assert(isequaln(c, [1i -1 NaN]) && isequal(ia, [1; 2; 4]) && isequal(ic, [1; 2; 1; 3]), ...
+       'unique complexe : NaN en queue');
+assert(isequal(unique([1+3i 1+2i 1+3i], 'stable'), [1+3i 1+2i]), 'unique complexe stable');
+assert(isequal(unique([1+1i 2; 1+1i 2; 0 1i], 'rows'), [0 1i; 1+1i 2]), 'unique rows complexe');
 % sort, MissingPlacement 'auto' : « Missing elements are placed last for
 % ascending order and first for descending order » ; le tri reste stable.
 [t, i] = sort([1 NaN 3], 'descend');

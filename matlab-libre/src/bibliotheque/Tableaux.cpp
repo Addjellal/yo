@@ -918,6 +918,10 @@ Valeur elementDe(const Valeur& v, const std::vector<std::size_t>& indices, bool 
     for (auto i : indices) x.push_back(v.re[i]);
     r = colonne ? Valeur::colonne(x) : Valeur::ligne(x);
     r.classe = v.classe == Classe::Logique ? Classe::Logique : v.classe;
+    if (v.estComplexe()) {
+        r.im.resize(indices.size());
+        for (std::size_t k = 0; k < indices.size(); ++k) r.im[k] = v.im[indices[k]];
+    }
     if (aEntiers64(v)) {
         std::vector<std::pair<const Valeur*, std::size_t>> origines;
         for (auto i : indices) origines.push_back({&v, i});
@@ -935,6 +939,36 @@ static bool avantTotal(double x, double y) { return !std::isnan(x) && (std::isna
 static bool avantTotal(Int128 x, Int128 y) { return x < y; }
 static bool estNaN(double x) { return std::isnan(x); }
 static bool estNaN(Int128) { return false; }
+
+// Un complexe se range comme le range SORT : par module, puis par angle
+// dans ]-pi, pi] ; deux valeurs distinctes que ces doubles confondraient
+// se départagent par leurs parties, pour que les égales se suivent. Une
+// partie NaN en fait une valeur manquante : dernière, distincte de tout.
+struct CleComplexe {
+    double re = 0.0, im = 0.0, module = 0.0, angle = 0.0;
+    bool manque = false;
+    bool operator<(const CleComplexe& o) const {
+        return re < o.re || (re == o.re && im < o.im);
+    }
+};
+static CleComplexe cleComplexe(const Valeur& v, std::size_t k) {
+    CleComplexe c;
+    c.re = v.re[k];
+    c.im = v.estComplexe() ? v.im[k] : 0.0;
+    c.manque = std::isnan(c.re) || std::isnan(c.im);
+    if (!c.manque) {
+        c.module = std::hypot(c.re, c.im);
+        c.angle = std::atan2(c.im, c.re);
+    }
+    return c;
+}
+static bool avantTotal(const CleComplexe& x, const CleComplexe& y) {
+    if (x.manque || y.manque) return !x.manque && y.manque;
+    if (x.module != y.module) return x.module < y.module;
+    if (x.angle != y.angle) return x.angle < y.angle;
+    return x < y;
+}
+static bool estNaN(const CleComplexe& x) { return x.manque; }
 
 // La clé d'une ligne est un vecteur de doubles, ou, pour un int64 ou un
 // uint64, de ses valeurs exactes. Une ligne qui porte un NaN n'est égale à
@@ -986,6 +1020,13 @@ static std::vector<Valeur> uniqueParLignesAvec(const Valeur& v, bool stable, int
             u.re[k + (std::size_t)j * gardes.size()] = v.re[src];
             origines[k + (std::size_t)j * gardes.size()] = {&v, src};
         }
+    if (v.estComplexe()) {
+        u.im.resize(u.re.size());
+        for (std::size_t k = 0; k < gardes.size(); ++k)
+            for (int j = 0; j < c; ++j)
+                u.im[k + (std::size_t)j * gardes.size()] =
+                    v.im[(std::size_t)gardes[k] + (std::size_t)j * m];
+    }
     if (aEntiers64(v)) reporterOrigines(u, origines);
     std::vector<double> ia;
     for (int g : gardes) ia.push_back((double)(g + 1));
@@ -998,6 +1039,9 @@ std::vector<Valeur> uniqueParLignes(const Valeur& v, bool stable, int nargout) {
     if (aEntiers64(v))
         return uniqueParLignesAvec<Int128>(v, stable, nargout,
                                            [&](std::size_t k) { return entierExact(v, k); });
+    if (v.estComplexe())
+        return uniqueParLignesAvec<CleComplexe>(
+            v, stable, nargout, [&](std::size_t k) { return cleComplexe(v, k); });
     return uniqueParLignesAvec<double>(v, stable, nargout,
                                        [&](std::size_t k) { return v.re[k]; });
 }
@@ -1023,7 +1067,37 @@ FONCTION(fnUnique) {
     std::vector<double> ic(n, 0);
     const bool nombres =
         v.classe != Classe::Cellule && v.classe != Classe::Chaine && !classe64(v.classe);
-    if (nombres) {
+    if (nombres && v.estComplexe()) {
+        // Des complexes : rangés comme SORT les range, égaux quand leurs
+        // deux parties le sont ; la partie imaginaire suit dans C.
+        std::vector<CleComplexe> cles(n);
+        for (std::size_t k = 0; k < n; ++k) cles[k] = cleComplexe(v, k);
+        auto egales = [&](std::size_t a, std::size_t b) {
+            return !cles[a].manque && !cles[b].manque && cles[a].re == cles[b].re &&
+                   cles[a].im == cles[b].im;
+        };
+        if (!stable) {
+            std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
+                return avantTotal(cles[a], cles[b]);
+            });
+            for (std::size_t k : ordre) {
+                if (gardes.empty() || !egales(k, gardes.back())) gardes.push_back(k);
+                ic[k] = (double)gardes.size();
+            }
+        } else {
+            std::map<CleComplexe, std::size_t> vues;
+            for (std::size_t k : ordre) {
+                auto trouve = cles[k].manque ? vues.end() : vues.find(cles[k]);
+                if (trouve == vues.end()) {
+                    if (!cles[k].manque) vues[cles[k]] = gardes.size();
+                    gardes.push_back(k);
+                    ic[k] = (double)gardes.size();
+                } else {
+                    ic[k] = (double)(trouve->second + 1);
+                }
+            }
+        }
+    } else if (nombres) {
         // Des doubles (ou ce qui s'y range exactement) : le tri lit les
         // valeurs elles-mêmes. Un NaN se range en dernier et n'est égal à
         // rien ; triées, les valeurs égales se suivent.
