@@ -28,6 +28,10 @@
 #include <pthread.h>
 #endif
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+
 #if defined(__SANITIZE_ADDRESS__)
 #define MATLIBRE_ASAN 1
 #elif defined(__has_feature)
@@ -39,6 +43,16 @@
 namespace matlibre {
 
 namespace {
+
+// Une adresse de la vraie pile, dans le cadre de l'appelant. Non celle
+// d'une variable locale : avec la détection « stack-use-after-return »
+// d'AddressSanitizer, les variables locales vivent sur une pile factice,
+// ailleurs en mémoire, et la pile semblerait épuisée dès le premier appel.
+#if defined(_MSC_VER)
+#define MATLIBRE_ICI() static_cast<const char*>(_AddressOfReturnAddress())
+#else
+#define MATLIBRE_ICI() static_cast<const char*>(__builtin_frame_address(0))
+#endif
 
 // Le bas de la pile du fil en cours (son adresse la plus basse), et sa
 // taille ; nullptr quand le système ne le dit pas.
@@ -53,9 +67,10 @@ BornesPile lireBornes() {
     // La réserve de la pile commence à la base de l'allocation qui contient
     // une variable locale.
     MEMORY_BASIC_INFORMATION info;
-    if (VirtualQuery(&info, &info, sizeof info) != 0) {
+    const char* ici = MATLIBRE_ICI();
+    if (VirtualQuery(ici, &info, sizeof info) != 0) {
         b.bas = static_cast<const char*>(info.AllocationBase);
-        b.taille = static_cast<std::size_t>(reinterpret_cast<const char*>(&info) - b.bas);
+        b.taille = static_cast<std::size_t>(ici - b.bas);
     }
 #elif defined(__APPLE__)
     pthread_t soi = pthread_self();
@@ -103,8 +118,7 @@ std::size_t marge(std::size_t taille) {
 std::size_t pileRestante() {
     const BornesPile& b = bornes();
     if (!b.bas) return std::numeric_limits<std::size_t>::max();
-    char repere = 0;
-    const char* ici = &repere;
+    const char* ici = MATLIBRE_ICI();
     if (ici <= b.bas) return 0;
     return static_cast<std::size_t>(ici - b.bas);
 }
