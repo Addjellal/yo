@@ -627,6 +627,24 @@ void testPile() {
              "pile : une recursion sans fin leve MATLAB:recursionLimit");
     verifier(erreurPile.find("Out of program stack at recursion depth") != std::string::npos,
              "pile : le message dit que la pile du programme manque");
+    // Un fil dont la pile demandée ne peut être réservée (1 To) part quand
+    // même, sur une pile plus petite, au lieu de lever une exception qu'un
+    // lanceur de travailleurs ne traiterait pas.
+    verifier(pileRestante() > 0, "pile : il en reste au fil principal");
+    bool parti = false;
+    std::size_t restanteFil = 0;
+    FilPile grand([&]() {
+        parti = true;
+        restanteFil = pileRestante();
+    }, std::size_t(1) << 40);
+    grand.joindre();
+    verifier(parti, "pile : un fil a pile demesuree part sur une pile plus petite");
+    verifier(restanteFil > (std::size_t(1) << 20) / 2, "pile : le fil a au moins 1 Mo");
+    bool mesuree = false;
+    FilPile moyen([&]() { mesuree = pileRestante() < (std::size_t(4) << 20); },
+                  std::size_t(4) << 20);
+    moyen.joindre();
+    verifier(mesuree, "pile : la pile demandee est celle qu'on mesure");
 }
 
 int main() {

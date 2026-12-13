@@ -167,26 +167,40 @@ void* lancement(void* arg) {
 
 FilPile::FilPile(std::function<void()> corps, std::size_t taille) {
     auto* tache = new std::function<void()>(std::move(corps));
+    // Faute de mémoire pour la pile demandée (ulimit -v, surengagement
+    // interdit, beaucoup de cœurs), une pile deux fois plus petite, jusqu'à
+    // 1 Mo : exigerPile arrête alors la récursion plus tôt, sans planter.
+    const std::size_t plancher = std::size_t(1) << 20;
 #if defined(_WIN32)
-    // Une réserve, non une pile engagée d'un coup.
-    const std::uintptr_t h = _beginthreadex(nullptr, static_cast<unsigned>(taille), lancement,
-                                            tache, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-    if (h == 0) {
-        delete tache;
-        throw std::system_error(errno, std::generic_category(), "_beginthreadex");
+    std::uintptr_t h = 0;
+    // _beginthreadex prend la taille sur 32 bits.
+    const std::size_t maximum = 0x7fffffff;
+    for (std::size_t t = taille < maximum ? taille : maximum;; t /= 2) {
+        // Une réserve, non une pile engagée d'un coup.
+        h = _beginthreadex(nullptr, static_cast<unsigned>(t), lancement, tache,
+                           STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+        if (h != 0) break;
+        const int code = errno;
+        if ((code != EAGAIN && code != EACCES && code != ENOMEM) || t / 2 < plancher) {
+            delete tache;
+            throw std::system_error(code, std::generic_category(), "_beginthreadex");
+        }
     }
     poignee_ = reinterpret_cast<void*>(h);
 #else
-    pthread_attr_t attributs;
-    pthread_attr_init(&attributs);
-    pthread_attr_setstacksize(&attributs, taille);
     auto* fil = new pthread_t;
-    const int code = pthread_create(fil, &attributs, lancement, tache);
-    pthread_attr_destroy(&attributs);
-    if (code != 0) {
-        delete fil;
-        delete tache;
-        throw std::system_error(code, std::generic_category(), "pthread_create");
+    for (std::size_t t = taille;; t /= 2) {
+        pthread_attr_t attributs;
+        pthread_attr_init(&attributs);
+        pthread_attr_setstacksize(&attributs, t);
+        const int code = pthread_create(fil, &attributs, lancement, tache);
+        pthread_attr_destroy(&attributs);
+        if (code == 0) break;
+        if ((code != EAGAIN && code != ENOMEM) || t / 2 < plancher) {
+            delete fil;
+            delete tache;
+            throw std::system_error(code, std::generic_category(), "pthread_create");
+        }
     }
     poignee_ = fil;
 #endif

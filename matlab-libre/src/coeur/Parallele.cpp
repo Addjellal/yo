@@ -27,6 +27,31 @@
 #include "matlibre/Operations.h"
 
 namespace matlibre {
+
+namespace {
+
+// Un fil par travailleur, chacun avec une pile à sa mesure : un
+// interpréteur y tourne (sous macOS, un std::thread n'aurait que 512 Ko).
+// Si un fil ne part pas, ceux déjà partis, qui lisent TACHE et les
+// variables de l'appelant, finissent et sont joints avant que l'erreur ne
+// remonte : un fil qui tourne n'est jamais détruit.
+void lancerTravailleurs(int travailleurs, const std::function<void(int)>& tache) {
+    std::vector<FilPile> fils;
+    fils.reserve((std::size_t)std::max(travailleurs, 0));
+    std::string echec;
+    for (int r = 0; r < travailleurs && echec.empty(); ++r) {
+        try {
+            fils.emplace_back([&tache, r]() { tache(r); });
+        } catch (const std::exception& e) {
+            echec = e.what();
+        }
+    }
+    for (auto& f : fils) f.joindre();
+    if (!echec.empty())
+        erreur("MatLibre:parallel:fil", "Unable to start a parallel worker (" + echec + ").");
+}
+
+}  // namespace
 namespace {
 
 int tailleDemandee = 0;   // 0 = pas de pool ouvert
@@ -399,7 +424,6 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             .push_back(nom);
 
     std::vector<ResultatTravailleur> resultats((std::size_t)travailleurs);
-    std::vector<FilPile> fils;
     std::atomic<std::size_t> prochaine{0};
 
     auto tache = [&](int rang) {
@@ -454,10 +478,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
         }
     };
 
-    // Chaque travailleur fait tourner un interpréteur : une pile à sa
-    // mesure (sous macOS, un std::thread n'aurait que 512 Ko).
-    for (int r = 0; r < travailleurs; ++r) fils.emplace_back([&tache, r]() { tache(r); });
-    for (auto& f : fils) f.joindre();
+    lancerTravailleurs(travailleurs, tache);
 
     for (const auto& r : resultats)
         if (!r.erreur.empty())
@@ -556,7 +577,6 @@ std::vector<std::vector<Valeur>> appliquerEnParallele(
     auto hote = fonctionsDeLAppelant(it);
     std::atomic<std::size_t> prochaine{0};
     std::vector<std::string> erreurs((std::size_t)travailleurs);
-    std::vector<FilPile> fils;
     auto tache = [&](int rang) {
         try {
             Interpreteur ouvrier;
@@ -577,10 +597,7 @@ std::vector<std::vector<Valeur>> appliquerEnParallele(
             erreurs[(std::size_t)rang] = e.what();
         }
     };
-    // Chaque travailleur fait tourner un interpréteur : une pile à sa
-    // mesure (sous macOS, un std::thread n'aurait que 512 Ko).
-    for (int r = 0; r < travailleurs; ++r) fils.emplace_back([&tache, r]() { tache(r); });
-    for (auto& f : fils) f.joindre();
+    lancerTravailleurs(travailleurs, tache);
     for (const auto& e : erreurs)
         if (!e.empty()) erreur("MATLAB:parallel:workerError", e);
     return sorties;
@@ -624,7 +641,6 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
     auto hote = fonctionsDeLAppelant(it);
     std::vector<std::map<std::string, Valeur>> sorties((std::size_t)travailleurs);
     std::vector<std::string> erreurs((std::size_t)travailleurs);
-    std::vector<FilPile> fils;
     auto tache = [&](int rang) {
         try {
             Interpreteur ouvrier;
@@ -647,10 +663,7 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
             erreurs[(std::size_t)rang] = e.what();
         }
     };
-    // Chaque travailleur fait tourner un interpréteur : une pile à sa
-    // mesure (sous macOS, un std::thread n'aurait que 512 Ko).
-    for (int r = 0; r < travailleurs; ++r) fils.emplace_back([&tache, r]() { tache(r); });
-    for (auto& f : fils) f.joindre();
+    lancerTravailleurs(travailleurs, tache);
     for (const auto& e : erreurs)
         if (!e.empty()) erreur("MATLAB:spmd:workerError", e);
     for (const auto& nom : ecrites) {
@@ -705,20 +718,33 @@ void soumettre(std::function<void()> tache) {
     std::lock_guard<std::mutex> garde(file.verrou);
     file.taches.push_back(std::move(tache));
     while (file.ouvriers < voulus) {
-        ++file.ouvriers;
-        FilPile([&file]() {
-            dansOuvrier = true;
-            for (;;) {
-                std::function<void()> suivante;
-                {
-                    std::unique_lock<std::mutex> attente(file.verrou);
-                    file.signal.wait(attente, [&file]() { return !file.taches.empty(); });
-                    suivante = std::move(file.taches.front());
-                    file.taches.pop_front();
+        // L'ouvrier ne compte qu'une fois son fil parti : un échec ne
+        // laisse pas d'ouvrier fantôme, qui ferait attendre fetchOutputs
+        // sans fin. Les ouvriers déjà là prendront la tâche ; s'il n'y en
+        // a aucun, elle est retirée et l'erreur remonte.
+        FilPile fil;
+        try {
+            fil = FilPile([&file]() {
+                dansOuvrier = true;
+                for (;;) {
+                    std::function<void()> suivante;
+                    {
+                        std::unique_lock<std::mutex> attente(file.verrou);
+                        file.signal.wait(attente, [&file]() { return !file.taches.empty(); });
+                        suivante = std::move(file.taches.front());
+                        file.taches.pop_front();
+                    }
+                    suivante();
                 }
-                suivante();
-            }
-        }).detacher();
+            });
+        } catch (const std::exception& e) {
+            if (file.ouvriers > 0) break;
+            file.taches.pop_back();
+            erreur("MatLibre:parallel:fil",
+                   std::string("Unable to start a parallel worker (") + e.what() + ").");
+        }
+        fil.detacher();
+        ++file.ouvriers;
     }
     file.signal.notify_one();
 }
