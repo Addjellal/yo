@@ -360,14 +360,19 @@ function r = tableEchecs(a, e, mauvais, absTol, relTol)
     indices = find(mauvais(:));
     actuel = reshape(a(indices), [], 1);
     attendu = reshape(e(indices), [], 1);
-    if ~isinteger(e)
+    if isinteger(e)
+        % Des entiers restent dans leur classe ; leur écart se calcule
+        % exactement, puis en double : dans la classe il saturerait
+        % (uint8(3) - uint8(10) vaut 0), en double l'écart de deux int64
+        % au-delà de 2^53 se lirait nul.
+        signe = 1 - 2 * double(actuel < attendu);
+        ecart = signe .* double(ecartEntier(actuel, attendu));
+    else
         actuel = double(actuel);
         attendu = double(attendu);
+        ecart = actuel - attendu;
     end
-    % Des entiers restent dans leur classe : en double, l'écart de deux
-    % int64 au-delà de 2^53 se lirait nul.
-    ecart = actuel - attendu;
-    colonnes = {actuel, attendu, ecart, double(ecart) ./ double(attendu)};
+    colonnes = {actuel, attendu, ecart, ecart ./ double(attendu)};
     noms = {'Actual', 'Expected', 'Error', 'RelativeError'};
     if numel(a) > 1
         colonnes = [{indices}, colonnes];
@@ -645,4 +650,38 @@ function nom = nomDeClasse(c)
     else
         nom = char(c);
     end
+end
+
+function d = ecartEntier(a, e)
+% |a - e| exact, en uint64, pour des entiers de toute classe : ni la
+% saturation de leur classe ni l'arrondi du double ne le faussent.
+    if any(strcmp(class(e), {'uint8', 'uint16', 'uint32', 'uint64'}))
+        a = uint64(a);
+        e = uint64(e);
+        d = max(a, e) - min(a, e);
+        return;
+    end
+    a = int64(a);
+    e = int64(e);
+    haut = max(a, e);
+    bas = min(a, e);
+    d = zeros(size(haut), 'uint64');
+    % De même signe, la différence tient dans int64 ; de signes opposés,
+    % elle peut le déborder, et se compose de deux modules.
+    meme = (haut >= 0) == (bas >= 0);
+    d(meme) = uint64(haut(meme) - bas(meme));
+    d(~meme) = uint64(haut(~meme)) + moduleEntier(bas(~meme));
+end
+
+function m = moduleEntier(x)
+% |x| exact, en uint64 : abs(intmin('int64')) saturerait dans int64.
+    if any(strcmp(class(x), {'uint8', 'uint16', 'uint32', 'uint64'}))
+        m = uint64(x);
+        return;
+    end
+    x = int64(x);
+    m = zeros(size(x), 'uint64');
+    negatif = x < 0;
+    m(~negatif) = uint64(x(~negatif));
+    m(negatif) = uint64(-(x(negatif) + 1)) + 1;
 end
