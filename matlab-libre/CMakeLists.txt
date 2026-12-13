@@ -542,14 +542,22 @@ if(MATLIBRE_TESTS)
   add_test(NAME console_test_reussi
            COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/espace/+essaitests)
+  # Ces deux-la doivent echouer, et pour leur raison : echecAttendu.cmake
+  # verifie le code de sortie et le message (WILL_FAIL seul rendrait vert
+  # n'importe quel echec).
+  set(arguments --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/enfonctions)
   add_test(NAME console_test_en_fonctions
-           COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
-                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/enfonctions)
+           COMMAND ${CMAKE_COMMAND} -DPROGRAMME=$<TARGET_FILE:matlibre> "-DARGUMENTS=${arguments}"
+                   "-DATTENDU=is a function-based test file"
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/echecAttendu.cmake)
   file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/console_test_vide)
+  set(arguments --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                ${CMAKE_CURRENT_BINARY_DIR}/essais/console_test_vide)
   add_test(NAME console_test_vide
-           COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
-                   ${CMAKE_CURRENT_BINARY_DIR}/essais/console_test_vide)
-  set_tests_properties(console_test_en_fonctions console_test_vide PROPERTIES WILL_FAIL TRUE)
+           COMMAND ${CMAKE_COMMAND} -DPROGRAMME=$<TARGET_FILE:matlibre> "-DARGUMENTS=${arguments}"
+                   "-DATTENDU=aucun test dans"
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/echecAttendu.cmake)
   if(UNIX)
     add_test(NAME console_silencieuse
              COMMAND sh -c "echo 'disp(6*7)' | '$<TARGET_FILE:matlibre>' -q")
