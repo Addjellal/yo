@@ -136,9 +136,6 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
             def.aImplementer.push_back(kv.first);
     def.lecturesControlees = def.ecrituresControlees = def.membresMasques = false;
     def.proprietesObservees = false;
-    def.methodesRestreintes = false;
-    for (const auto& kv : def.methodes)
-        if (kv.second && !kv.second->acces.publique()) def.methodesRestreintes = true;
     for (const auto& kv : def.attributsProprietes) {
         if (kv.second.observable || kv.second.observableLecture) def.proprietesObservees = true;
         if (!def.proprieteVisible(kv.first)) def.membresMasques = true;

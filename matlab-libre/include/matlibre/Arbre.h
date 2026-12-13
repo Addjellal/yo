@@ -206,13 +206,11 @@ struct DefinitionClasse {
     std::vector<std::string> aImplementer;
     bool definitAbstraits = false;   // déclare elle-même un membre abstrait
     // Vrais si l'une des propriétés restreint sa lecture (GetAccess) ou son
-    // écriture (SetAccess, Constant) : seules ces classes paient un contrôle.
+    // écriture (SetAccess, Constant) : seules ces classes paient un contrôle
+    // à la lecture ou à l'écriture d'une propriété.
     bool lecturesControlees = false, ecrituresControlees = false;
-    // Vrai si une méthode n'est pas publique : ses valeurs par défaut
-    // s'évaluent alors dans le contexte de la classe.
-    bool methodesRestreintes = false;
     // Les fonctions locales du fichier classdef, écrites après « end » :
-    // les valeurs par défaut s'évaluent là où on les voit.
+    // le contexte des valeurs par défaut (contexteDefauts) les voit.
     std::map<std::string, std::weak_ptr<FonctionUtilisateur>> fonctionsLocales;
     // Vrai si une propriété est cachée (Hidden) ou non publique en lecture :
     // properties, fieldnames et l'affichage ne la montrent pas.
@@ -224,8 +222,11 @@ struct DefinitionClasse {
         const AttributsPropriete* a = attributsDe(nom);
         return !a || (!a->cachee && a->lecture.publique());
     }
-    // Le contexte où s'évaluent les valeurs par défaut de la classe : elles
-    // y lisent ses membres privés (« Defaut = C.CLE_PRIVEE »).
+    // Le contexte où s'évaluent toujours les valeurs par défaut et les
+    // constantes de la classe, sauf les littéraux (evaluerDansClasse) :
+    // elles y lisent ses membres privés (« Defaut = C.CLE_PRIVEE »), son
+    // dossier private/ et ses fonctions locales, avec les droits de la
+    // classe et non ceux de qui la construit.
     std::shared_ptr<FonctionUtilisateur> contexteDefauts;
     // La classe qui déclare chaque valeur par défaut héritée : elle s'évalue
     // dans son contexte, non dans celui de la sous-classe.
