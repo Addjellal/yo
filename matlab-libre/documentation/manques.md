@@ -217,9 +217,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   accesseurs, fonctions locales du fichier, fonctions anonymes nées dans
   une méthode) a accès à ses membres restreints, et une valeur par défaut
   s'évalue dans la classe qui la déclare, où elle voit les fonctions
-  locales du fichier et son dossier `private/`. Les messages sont ceux de
-  MATLAB pour la lecture (« Getting the 'X' property of the 'C' class is not
-  allowed. », `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte
+  locales du fichier et son dossier `private/`. Une `Constant` s'évalue
+  une fois par classe, puis se relit (« Each instance of the class uses
+  the results of the initial evaluation of the expressions without
+  re-evaluation ») ; une autre valeur par défaut, elle, s'évalue encore à
+  chaque objet construit, là où MATLAB l'évalue aussi une seule fois :
+  `x = rand` diffère d'un objet à l'autre, et `m = containers.Map()`
+  donne à chaque objet sa propre carte, que MATLAB partagerait. Les
+  messages sont ceux de MATLAB pour la lecture (« Getting the 'X'
+  property of the 'C' class is not allowed. »,
+  `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte
   « Setting the 'X' property of the 'C' class is not allowed. »
   (`MATLAB:class:SetProhibited`) est celui d'une version ancienne de
   MATLAB, citée sur MATLAB Answers, et une version récente peut l'écrire
@@ -299,6 +306,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   anonyme. La capture elle-même suit MATLAB : seules les variables que le
   corps cite sont retenues, à leur valeur du moment, et lues sans copie
   à chaque appel.
+- **La limite de récursion** vaut 400 appels ; `set(0,
+  'RecursionLimit', N)`, que cite son message, est refusé (propriété
+  inconnue de la racine). Toute portée empilée compte :
+  fonction, fonction anonyme, constructeur, valeur par défaut, `evalin`.
+  Quand la pile du programme manque avant (une petite pile, un cadre
+  grossi par un assainisseur, des `eval` imbriqués, que la limite ne
+  compte pas), MatLibre lève la même erreur, `MATLAB:recursionLimit`,
+  avec son propre texte (« Out of program stack at recursion depth N:
+  the recursion stops here instead of crashing MatLibre. ») au lieu de
+  tomber ; ce que fait MATLAB dans ce cas n'est pas documenté.
 
 ### Bureau
 

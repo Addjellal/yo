@@ -50,7 +50,7 @@ fichier est produit par mesure, non écrit à la main.
   toolboxes depuis le langage, intégration continue : Ubuntu à chaque
   poussée, et chaque nuit la batterie entière, les assainisseurs, la
   couverture, macOS et Windows.
-- **Des tests** : 157 vérifications C++ sur le cœur, 22 suites écrites
+- **Des tests** : 163 vérifications C++ sur le cœur, 22 suites écrites
   dans le langage — dont une qui contrôle un résultat exact par toolbox,
   une les types de données, une le calcul parallèle, une qui compile puis
   exécute le C produit pour le comparer à l'interpréteur, une qui exécute
