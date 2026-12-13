@@ -291,18 +291,19 @@ function [ok, r] = comparer(a, e, absTol, relTol)
         egaux = (a == e) | (isnan(a) & isnan(e));
         dansTolerance = false(size(a));
         if isinteger(e)
-            % « abs(expected-actual) <= AbsTol » dans la classe des
-            % valeurs : en double, deux int64 au-delà de 2^53 se
-            % confondraient. Écrit max - tol <= min, la saturation ne
-            % fausse jamais la réponse : elle ne joue que vers le bas, où
-            % la vraie valeur est déjà sous le minimum.
-            haut = max(a, e);
-            bas = min(a, e);
+            % « abs(expected-actual) <= AbsTol » et « <= RelTol.*abs(
+            % expected) », exacts : l'écart et les tolérances en uint64,
+            % où ni la saturation de la classe (abs(intmin), un écart qui
+            % la déborde) ni l'arrondi du double (deux int64 au-delà de
+            % 2^53) ne les faussent. Un produit RelTol.*abs(expected) qui
+            % sature à intmax('uint64') dépasse tout écart possible : la
+            % réponse reste juste.
+            ecart = ecartEntier(a, e);
             if ~isempty(absTol)
-                dansTolerance = dansTolerance | (haut - absTol) <= bas;
+                dansTolerance = dansTolerance | ecart <= uint64(absTol);
             end
             if ~isempty(relTol)
-                dansTolerance = dansTolerance | (haut - relTol .* abs(e)) <= bas;
+                dansTolerance = dansTolerance | ecart <= uint64(relTol) .* moduleEntier(e);
             end
         else
             ecart = abs(double(e) - double(a));
