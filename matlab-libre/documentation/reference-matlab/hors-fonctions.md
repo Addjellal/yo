@@ -264,12 +264,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   à chaque appel.
 - **La limite de récursion** vaut 400 appels ; `set(0,
   'RecursionLimit', N)`, que cite son message, est refusé (propriété
-  inconnue de la racine). Quand la pile du programme manque avant (une
-  petite pile, un cadre grossi par un assainisseur), MatLibre lève la
-  même erreur, `MATLAB:recursionLimit`, avec son propre texte (« Out of
-  program stack at recursion depth N: the recursion stops here instead
-  of crashing MatLibre. ») au lieu de tomber ; ce que fait MATLAB dans
-  ce cas n'est pas documenté.
+  inconnue de la racine). Toute portée empilée compte :
+  fonction, fonction anonyme, constructeur, valeur par défaut, `evalin`.
+  Quand la pile du programme manque avant (une petite pile, un cadre
+  grossi par un assainisseur, des `eval` imbriqués, que la limite ne
+  compte pas), MatLibre lève la même erreur, `MATLAB:recursionLimit`,
+  avec son propre texte (« Out of program stack at recursion depth N:
+  the recursion stops here instead of crashing MatLibre. ») au lieu de
+  tomber ; ce que fait MATLAB dans ce cas n'est pas documenté.
 
 ### Bureau
 

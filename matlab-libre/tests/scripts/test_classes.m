@@ -1048,6 +1048,17 @@ catch err
     leve = strcmp(err.identifier, 'MATLAB:recursionLimit');
 end
 assert(leve, 'Recursive = true et limite de recursion');
+% Un constructeur, ou une valeur par defaut, qui construit sa classe sans
+% fin : la limite de recursion arrete aussi ces appels-la.
+for appel = {@() NoeudSansFinEssai(0), @() DefautSansFinEssai()}
+    leve = false;
+    try
+        appel{1}();
+    catch err
+        leve = strcmp(err.identifier, 'MATLAB:recursionLimit');
+    end
+    assert(leve, ['limite de recursion : ' func2str(appel{1})]);
+end
 % Redevenu non recursif, il est appele a chaque notify (il restait muet).
 lr.Callback = @(s, e) noter('rappel');
 lr.Recursive = false;

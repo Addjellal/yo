@@ -130,6 +130,15 @@ std::string nomCourt(const std::string& nom, const std::string& fichier) {
 }
 
 GardePortee::GardePortee(Interpreteur& i, std::shared_ptr<Portee> p) : it(i) {
+    // Toute portée empilée — fonction, fonction anonyme, constructeur,
+    // valeur par défaut, evalin — compte pour la limite de récursion, et
+    // la pile du programme doit pouvoir la porter. Rien n'est empilé quand
+    // l'erreur part : le destructeur, qui dépile, ne sera pas appelé.
+    if (it.piles_.size() > 400)
+        erreur("MATLAB:recursionLimit",
+               "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
+               "change the limit.");
+    exigerPile((int)it.piles_.size());
     it.piles_.push_back(std::move(p));
 }
 GardePortee::~GardePortee() {
@@ -1301,10 +1310,6 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
         return appelerUtilisateur(f.utilisateur, args, nargout);
     }
     // Fonction anonyme : la capture forme la portée, les paramètres par-dessus.
-    // Une fonction anonyme qui se rappelle (par feval, cellfun, un
-    // écouteur) ne passe pas par appelerUtilisateur : la pile se mesure ici
-    // aussi.
-    exigerPile((int)piles_.size());
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = "@anonyme";
     portee->fonction = f.contexte;
@@ -1356,7 +1361,8 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
                "change the limit.");
     // La pile du programme avant la limite de MATLAB : quand il n'en reste
     // pas assez pour un appel de plus (une petite pile, un cadre grossi par
-    // un assainisseur), une erreur plutôt qu'un plantage.
+    // un assainisseur), une erreur plutôt qu'un plantage. Un script, qui
+    // n'empile pas de portée, n'a que ce contrôle-ci.
     exigerPile((int)piles_.size());
     // Un script s'exécute dans l'espace de travail de l'appelant : les
     // variables qu'il crée y restent après lui. C'est ce qui distingue un
@@ -1492,6 +1498,9 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     // le notre. On ne l'efface pas : c'est a l'hote — la console, le
     // bureau — de le faire au debut de chaque commande.
     suivreInterruption();
+    // « s = 'eval(s)'; eval(s) » se rappelle sans empiler de portée : la
+    // pile se mesure aussi à chaque texte exécuté.
+    exigerPile((int)piles_.size() + niveauExecution_);
     GardeNiveau niveau(niveauExecution_);
     UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {

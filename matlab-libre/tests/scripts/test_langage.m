@@ -1471,17 +1471,21 @@ rmpath(dossierPublic);
 rmdir(dossierPublic, 's');
 
 % La limite de recursion est atteinte par une erreur, jamais par un
-% plantage : par une fonction qui s'appelle sans fin, et par une fonction
-% anonyme qui se rappelle, qui ne passe pas par le compteur des 400 appels
-% mais par la mesure de la pile restante.
-for k = 1:2
+% plantage : par une fonction qui s'appelle sans fin, par une fonction
+% anonyme qui se rappelle, et par un eval qui se rappelle.
+for k = 1:3
     identifiant = '';
     try
         if k == 1
             recursionSansFin(0);
-        else
+        elseif k == 2
             anonymeSansFin = @(g, n) g(g, n + 1);
             anonymeSansFin(anonymeSansFin, 0);
+        else
+            % eval qui se rappelle n'empile pas de portee : seule la
+            % mesure de la pile l'arrete.
+            evalSansFin = 'eval(evalSansFin)';
+            eval(evalSansFin);
         end
     catch err
         identifiant = err.identifier;
