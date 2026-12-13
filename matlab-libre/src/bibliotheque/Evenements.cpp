@@ -228,7 +228,7 @@ void diffuser(Interpreteur& it, const Valeur& source, const std::string& cle,
         erreur("MATLAB:recursionLimit",
                "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
                "change the limit.");
-    exigerPile();
+    exigerPile(it.profondeur());
     struct Profondeur {
         Profondeur() { ++profondeurDiffusion; }
         ~Profondeur() { --profondeurDiffusion; }

@@ -13,6 +13,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <string>
 #include <system_error>
 
 #if defined(_WIN32)
@@ -123,13 +124,17 @@ std::size_t pileRestante() {
     return static_cast<std::size_t>(ici - b.bas);
 }
 
-void exigerPile() {
+void exigerPile(int profondeur) {
     const BornesPile& b = bornes();
     if (!b.bas) return;
+    // La pile du programme manque avant la limite de 400 appels (ou dans
+    // des eval imbriqués, qu'elle ne compte pas) : le message le dit, au
+    // lieu d'annoncer une limite qui n'est pas atteinte. L'identifiant
+    // reste celui de la limite, que le code qui l'attrape connaît déjà.
     if (pileRestante() < marge(b.taille))
         erreur("MATLAB:recursionLimit",
-               "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
-               "change the limit.");
+               "Out of program stack at recursion depth " + std::to_string(profondeur) +
+                   ": the recursion stops here instead of crashing MatLibre.");
 }
 
 // --- FilPile ----------------------------------------------------------------

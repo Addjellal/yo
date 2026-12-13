@@ -262,6 +262,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   anonyme. La capture elle-même suit MATLAB : seules les variables que le
   corps cite sont retenues, à leur valeur du moment, et lues sans copie
   à chaque appel.
+- **La limite de récursion** vaut 400 appels ; `set(0,
+  'RecursionLimit', N)`, que cite son message, est refusé (propriété
+  inconnue de la racine). Quand la pile du programme manque avant (une
+  petite pile, un cadre grossi par un assainisseur), MatLibre lève la
+  même erreur, `MATLAB:recursionLimit`, avec son propre texte (« Out of
+  program stack at recursion depth N: the recursion stops here instead
+  of crashing MatLibre. ») au lieu de tomber ; ce que fait MATLAB dans
+  ce cas n'est pas documenté.
 
 ### Bureau
 

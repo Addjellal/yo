@@ -22,6 +22,7 @@
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Lexeur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Pile.h"
 #include "matlibre/Toile.h"
 
 using namespace matlibre;
@@ -609,6 +610,25 @@ void testTramage() {
     verifier(noirceur(im) > 2, "tramage : un caractere sans glyphe se voit");
 }
 
+// La pile : sur une pile d'un mégaoctet, une récursion sans fin s'arrête
+// avant la limite de 400 appels, par MATLAB:recursionLimit, avec un message
+// qui dit que la pile du programme manque.
+void testPile() {
+    std::string erreurPile;
+    FilPile petit([&]() {
+        try {
+            executer("f = @(g, n) g(g, n + 1); f(f, 0);", "f");
+        } catch (const ErreurMatlab& e) {
+            erreurPile = e.identifiant + " | " + e.message;
+        }
+    }, std::size_t(1) << 20);
+    petit.joindre();
+    verifier(erreurPile.rfind("MATLAB:recursionLimit | ", 0) == 0,
+             "pile : une recursion sans fin leve MATLAB:recursionLimit");
+    verifier(erreurPile.find("Out of program stack at recursion depth") != std::string::npos,
+             "pile : le message dit que la pile du programme manque");
+}
+
 int main() {
     matlibre::ConsoleUtf8 console;
     struct Cas {
@@ -622,7 +642,7 @@ int main() {
         {"texte", testTexte},           {"affichage", testAffichage},
         {"signal", testSignal},         {"erreurs", testErreurs},
         {"suggestion", testSuggestion}, {"edition de ligne", testEditionLigne},
-        {"tramage", testTramage},
+        {"tramage", testTramage},       {"pile", testPile},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";

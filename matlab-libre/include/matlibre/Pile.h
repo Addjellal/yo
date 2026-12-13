@@ -26,8 +26,9 @@ constexpr std::size_t taillePileInterpreteur = std::size_t(64) << 20;
 std::size_t pileRestante();
 
 // Lève MATLAB:recursionLimit quand la pile restante passe sous la marge
-// qu'il faut pour un appel de plus et pour lever l'erreur elle-même.
-void exigerPile();
+// qu'il faut pour un appel de plus et pour lever l'erreur elle-même ;
+// PROFONDEUR, le nombre d'appels en cours, va dans le message.
+void exigerPile(int profondeur);
 
 // Un fil dont la pile a la taille demandée, que std::thread ne règle pas.
 // Comme std::thread, il faut le joindre ou le détacher avant de le
