@@ -9,8 +9,10 @@
 #include <functional>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <memory>
+#include <system_error>
 
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
@@ -18,6 +20,8 @@
 #include "matlibre/Operations.h"
 
 namespace matlibre {
+
+namespace fs = std::filesystem;
 
 static bool observee(const std::shared_ptr<DefinitionClasse>& def, const Valeur& objet,
                      const std::string& nom, bool ecriture);
@@ -305,6 +309,34 @@ bool litteralPur(const NoeudPtr& n) {
     return true;
 }
 
+// La valeur des fonctions sans argument qu'une valeur par défaut écrit le
+// plus souvent seules.
+bool valeurNommee(const std::string& nom, Valeur& v) {
+    if (nom == "true" || nom == "false") v = Valeur::booleen(nom == "true");
+    else if (nom == "pi") v = Valeur::scalaire(M_PI);
+    else if (nom == "Inf" || nom == "inf") v = Valeur::scalaire(INFINITY);
+    else if (nom == "NaN" || nom == "nan") v = Valeur::scalaire(NAN);
+    else if (nom == "eps") v = Valeur::scalaire(std::ldexp(1.0, -52));
+    else return false;
+    return true;
+}
+
+// Vrai si la classe redéfinit NOM : une fonction locale de son fichier, ou
+// une fonction de son dossier private/ (cherchée une fois par classe).
+bool nomMasque(DefinitionClasse& def, const std::string& nom) {
+    if (def.fonctionsLocales.count(nom)) return true;
+    auto deja = def.nomsMasques.find(nom);
+    if (deja != def.nomsMasques.end()) return deja->second;
+    bool masque = false;
+    if (!def.fichier.empty() && def.fichier[0] != '<') {
+        std::error_code ec;
+        const fs::path prive = fs::path(def.fichier).parent_path() / "private" / (nom + ".m");
+        masque = fs::exists(prive, ec);
+    }
+    def.nomsMasques[nom] = masque;
+    return masque;
+}
+
 }  // namespace
 
 Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& expression) {
@@ -315,6 +347,14 @@ Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& ex
     // du fichier ou une fonction de private/, et lit une constante d'une
     // autre classe avec les droits de sa classe, d'où qu'on la construise.
     if (litteralPur(expression)) return evaluer(expression);
+    // « true », « pi »... seuls : leur valeur, sans portée ni recherche, à
+    // moins que la classe ne les redéfinisse (fonction locale, private/).
+    // Évalués dans le cadre de l'appelant, ils y liraient ses variables.
+    if (expression->type == TypeN::Ident && expression->acces.empty()) {
+        Valeur v;
+        if (valeurNommee(expression->texte, v) && !nomMasque(def, expression->texte))
+            return v;
+    }
     if (!def.contexteDefauts) {
         def.contexteDefauts = std::make_shared<FonctionUtilisateur>();
         def.contexteDefauts->nom = def.nom;
@@ -334,11 +374,26 @@ Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& ex
 
 Valeur Interpreteur::evaluerDefaut(DefinitionClasse& def, const std::string& nom,
                                    const NoeudPtr& expression) {
+    // Une constante s'évalue une fois par classe, puis se relit : « Each
+    // instance of the class uses the results of the initial evaluation of
+    // the expressions without re-evaluation ». Une constante poignée est
+    // ainsi la même à chaque lecture, et « C.K » lu un million de fois ne
+    // paie qu'une évaluation. Le contrôle des droits, lui, se fait à
+    // chaque lecture (lireConstante). Les autres valeurs par défaut gardent
+    // une évaluation par objet construit.
+    const AttributsPropriete* a = def.attributsDe(nom);
+    const bool constante = a && a->constante;
+    if (constante) {
+        auto deja = def.constantesEvaluees.find(nom);
+        if (deja != def.constantesEvaluees.end()) return deja->second;
+    }
+    Valeur valeur;
     auto origine = def.origineDefauts.find(nom);
-    if (origine != def.origineDefauts.end())
-        if (auto declarante = classeDefinie(origine->second))
-            return evaluerDansClasse(*declarante, expression);
-    return evaluerDansClasse(def, expression);
+    auto declarante = origine != def.origineDefauts.end() ? classeDefinie(origine->second)
+                                                          : nullptr;
+    valeur = evaluerDansClasse(declarante ? *declarante : def, expression);
+    if (constante) def.constantesEvaluees[nom] = valeur;
+    return valeur;
 }
 
 Valeur Interpreteur::lireConstante(DefinitionClasse& def, const std::string& nom,

@@ -864,7 +864,25 @@ addpath(fullfile(fileparts(mfilename('fullpath')), 'defautprive'));
 assert(DefautPriveEssai().P == 11, 'une valeur par defaut voit le dossier private/ de sa classe');
 assert(SimpleDefautPriveEssai().P == 11, ...
     'meme sans membre restreint, une valeur par defaut voit le private/ de sa classe');
+% « pi » et « true » seuls valent leur valeur, sauf quand la classe les
+% redefinit (private/pi.m, fonction locale true) ; la variable pi de
+% l'appelant n'y fait rien.
+pi = 7; %#ok<NASGU>
+o = DefautNommeEssai();
+assert(o.P == 3 && strcmp(o.L, 'locale') && o.E == 2^-52, 'pi et true redefinis par la classe');
+clear pi
 rmpath(fullfile(fileparts(mfilename('fullpath')), 'defautprive'));
+o = ConstanteUniqueEssai();
+assert(o.P == pi, 'pi sans portee');
+% Une constante s'evalue une fois par classe (« Each instance of the
+% class uses the results of the initial evaluation ») : une constante
+% poignee est la meme a chaque lecture, une constante tiree au hasard
+% garde sa valeur.
+carte = ConstanteUniqueEssai.H;
+carte('cle') = 1;
+assert(isKey(ConstanteUniqueEssai.H, 'cle'), 'constante poignee unique');
+assert(ConstanteUniqueEssai.R == ConstanteUniqueEssai.R && o.R == ConstanteUniqueEssai.R, ...
+       'constante evaluee une fois');
 % Une valeur par defaut s'evalue avec les droits de sa classe, jamais avec
 % ceux de qui construit : la meme reponse depuis l'invite et depuis une
 % methode de la classe proprietaire.

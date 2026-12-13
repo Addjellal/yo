@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "matlibre/Valeur.h"
+
 namespace matlibre {
 
 enum class TypeN {
@@ -228,6 +230,11 @@ struct DefinitionClasse {
     // dossier private/ et ses fonctions locales, avec les droits de la
     // classe et non ceux de qui la construit.
     std::shared_ptr<FonctionUtilisateur> contexteDefauts;
+    // Les constantes déjà évaluées : une fois par classe, comme MATLAB.
+    std::map<std::string, Valeur> constantesEvaluees;
+    // Les noms (« pi », « true »...) que la classe redéfinit, ou non, dans
+    // son dossier private/ : cherchés une fois.
+    std::map<std::string, bool> nomsMasques;
     // La classe qui déclare chaque valeur par défaut héritée : elle s'évalue
     // dans son contexte, non dans celui de la sous-classe.
     std::map<std::string, std::string> origineDefauts;
