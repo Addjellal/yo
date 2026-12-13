@@ -1198,14 +1198,24 @@ addpath(dossierVie);
 if exist('/proc/self/status', 'file') == 2
     memoireVie = @() str2double(regexp(fileread('/proc/self/status'), ...
                                        'VmRSS:\s*(\d+)', 'tokens', 'once'));
-    % Une chauffe aussi longue que la mesure : sous AddressSanitizer, la
-    % memoire liberee passe d'abord par une quarantaine (256 Mo), qui
-    % grossit la memoire residente jusqu'a ce qu'elle soit pleine. Mesuree
-    % apres, une fuite se voit encore ; la quarantaine, plus.
-    for kVie = 1:150
-        rehash();
-        vieFichierEssai();
-        strjoin({'a', 'b'}, '-');
+    % Une chauffe jusqu'a stabilite : sous AddressSanitizer, la memoire
+    % liberee passe d'abord par une quarantaine (256 Mo), qui grossit la
+    % memoire residente tant qu'elle n'est pas pleine, quelle que soit la
+    % quantite liberee a chaque tour. Une fuite, elle, ne se stabilise
+    % pas : la chauffe s'arrete au bout de 40 blocs, et la mesure qui
+    % suit la voit encore.
+    precedenteVie = memoireVie();
+    for blocVie = 1:40
+        for kVie = 1:25
+            rehash();
+            vieFichierEssai();
+            strjoin({'a', 'b'}, '-');
+        end
+        actuelleVie = memoireVie();
+        if actuelleVie - precedenteVie < 2000
+            break;
+        end
+        precedenteVie = actuelleVie;
     end
     avantVie = memoireVie();
     for kVie = 1:150
