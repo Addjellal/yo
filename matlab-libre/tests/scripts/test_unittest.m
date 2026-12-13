@@ -299,6 +299,14 @@ assert(numel(re) == 1 && re.Passed, 'runtests d''un fichier d''espace de noms');
 evalc('re = runtests(fullfile(espace, ''+essaitests''));');
 assert(numel(re) == 1 && re.Passed && strcmp(re.Name, 'essaitests.EspaceEssai/premier'), ...
        'runtests d''un dossier d''espace de noms');
+% Avec un separateur final (la completion du terminal l'ecrit) ou un
+% composant « . », le dossier reste un dossier d'espace de noms.
+for variante = {[fullfile(espace, '+essaitests') filesep], ...
+                fullfile(espace, '+essaitests', '.')}
+    evalc('re = runtests(variante{1});');
+    assert(numel(re) == 1 && re.Passed && strcmp(re.Name, 'essaitests.EspaceEssai/premier'), ...
+           ['runtests de ' variante{1}]);
+end
 assert(~any(strcmp(strsplit(path, pathsep), espace)), 'runtests retablit le chemin');
 % Un fichier de tests ecrits en fonctions, que MatLibre ne sait pas lancer,
 % est un fichier invalide : un avertissement par fichier et les autres

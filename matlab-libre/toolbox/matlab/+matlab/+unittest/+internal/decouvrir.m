@@ -60,11 +60,26 @@ function oterDossiers(ajoutesAvant)
 end
 
 function d = absolu(d)
-% Un dossier absolu : le lanceur change de dossier courant.
+% Un dossier absolu, sans séparateur final ni composant « . » : le
+% lanceur change de dossier courant, et les dossiers « + » se lisent sur
+% le dernier composant — « t/+p/ », comme l'écrit la complétion du
+% terminal, ou « t/+p/. » valent « t/+p ».
     if isempty(d) || strcmp(d, '.')
         d = pwd;
     elseif ~(d(1) == '/' || d(1) == '\' || (numel(d) > 1 && d(2) == ':'))
         d = fullfile(pwd, d);
+    end
+    precedent = '';
+    while ~strcmp(precedent, d)
+        precedent = d;
+        d = strrep(strrep(d, '/./', '/'), '\.\', '\');
+        if numel(d) >= 2 && d(end) == '.' && any(d(end - 1) == '/\')
+            d = d(1:end - 1);
+        end
+        % Le séparateur final, sauf celui d'une racine (« / », « C:\ »).
+        while numel(d) > 1 && any(d(end) == '/\') && ~(numel(d) == 3 && d(2) == ':')
+            d = d(1:end - 1);
+        end
     end
 end
 
