@@ -1198,7 +1198,11 @@ addpath(dossierVie);
 if exist('/proc/self/status', 'file') == 2
     memoireVie = @() str2double(regexp(fileread('/proc/self/status'), ...
                                        'VmRSS:\s*(\d+)', 'tokens', 'once'));
-    for kVie = 1:3
+    % Une chauffe aussi longue que la mesure : sous AddressSanitizer, la
+    % memoire liberee passe d'abord par une quarantaine (256 Mo), qui
+    % grossit la memoire residente jusqu'a ce qu'elle soit pleine. Mesuree
+    % apres, une fuite se voit encore ; la quarantaine, plus.
+    for kVie = 1:150
         rehash();
         vieFichierEssai();
         strjoin({'a', 'b'}, '-');
