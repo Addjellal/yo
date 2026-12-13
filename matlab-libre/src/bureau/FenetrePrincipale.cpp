@@ -119,8 +119,13 @@ FenetrePrincipale::FenetrePrincipale() {
     // Le moteur vit dans son fil : la fenêtre reste vivante pendant un calcul.
     filMoteur_ = new QThread(this);
     // Une pile à la mesure de la limite de récursion : celle d'un QThread
-    // est celle du système, 512 Ko pour un fil secondaire sous macOS.
+    // est celle du système, 512 Ko pour un fil secondaire sous macOS. Sous
+    // Windows, une taille donnée à QThread serait engagée d'un coup ; sans
+    // elle, le fil prend la réserve de l'exécutable (64 Mo, CMakeLists),
+    // engagée au fur et à mesure.
+#ifndef Q_OS_WIN
     filMoteur_->setStackSize(static_cast<uint>(matlibre::taillePileInterpreteur));
+#endif
     moteur_ = new Moteur();
     moteur_->moveToThread(filMoteur_);
     connect(filMoteur_, &QThread::started, moteur_, &Moteur::demarrer);

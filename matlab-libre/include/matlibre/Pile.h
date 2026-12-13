@@ -6,7 +6,8 @@
 // appels, demande donc plus que les 2 Mo d'un exécutable MinGW ou les
 // 512 Ko d'un fil secondaire sous macOS. Deux défenses :
 //   - les fils qui font tourner un interpréteur reçoivent une grande pile
-//     (FilPile, et l'option de liaison des exécutables sous Windows) ;
+//     (FilPile, QThread::setStackSize, et sous Windows la réserve des
+//     exécutables, que prend tout fil créé sans taille) ;
 //   - avant d'empiler un appel, exigerPile mesure ce qui reste et lève
 //     MATLAB:recursionLimit plutôt que de laisser le programme tomber.
 #pragma once
