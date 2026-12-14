@@ -558,6 +558,11 @@ if(MATLIBRE_TESTS)
            COMMAND ${CMAKE_COMMAND} -DPROGRAMME=$<TARGET_FILE:matlibre> "-DARGUMENTS=${arguments}"
                    "-DATTENDU=aucun test dans"
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/echecAttendu.cmake)
+  # runtests est dans la toolbox : une construction hors de l'arbre ne la
+  # retrouve pas depuis son executable, et --path n'ajoute pas ses
+  # sous-dossiers.
+  set_tests_properties(console_test_reussi console_test_en_fonctions console_test_vide
+    PROPERTIES ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
   if(UNIX)
     add_test(NAME console_silencieuse
              COMMAND sh -c "echo 'disp(6*7)' | '$<TARGET_FILE:matlibre>' -q")
