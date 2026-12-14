@@ -1309,6 +1309,9 @@ close all
 figure(1); material([1 1 1]);
 assert(numel(get(gcf, 'Children')) == 1, 'material([...]) cree l''axe');
 close all
+fv1 = figure; axv1 = axes; fv2 = figure; light('Parent', axv1);
+assert(isempty(get(fv2, 'Children')), 'light(''Parent'', ax) vise ax');
+close all
 % ishold apres delete d'un axe lit l'axe que le trace suivant visera.
 clf; a1 = subplot(2,1,1); hold on; plot(1:3); a2 = subplot(2,1,2); delete(a2);
 assert(ishold, 'ishold apres delete : l''axe tenu');
