@@ -247,6 +247,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `97a87d0` → `7285161` | **E16 : l'export des figures en PNG**, sans dépendance — `print -dpng`, `saveas`, `exportgraphics`, la toile tramée sans Qt, une police de traits Hershey embarquée, l'anticrénelage ; **E10** : les couleurs relues en triplet ; `UserData` des figures, des axes et des objets. Deux écritures hors bornes trouvées par la revue de sécurité. (Équipe B.) |
 | `5557ae6` → `fa722f4` | **E21 : `uicontrol`**, `uipanel`, `uibuttongroup`, vrais widgets du bureau, rappels dans le fil de calcul, `uiwait`/`uiresume`/`waitfor`, `guidata`, `findobj` sur tout l'arbre ; **E22 : les boîtes standard**. La nuit macOS a fait trouver une figure publiée à moitié construite (`7050dab`). (Équipe C, PR 15, qui remplace la PR 11.) |
 | `3830086` → `753903d` | **P43, troisième étape** : cumuls, tris, ensembles, `mod`/`rem`/`idivide`, opérations sur les bits, `typecast`, deux-points exacts sur les entiers de 64 bits ; **E3** : attributs d'accès des classes ; **E4** : événements et écouteurs ; **E5** : `matlab.unittest`, en langage MATLAB (`toolbox/matlab/+matlab/+unittest`), et `matlibre --test`. Trouvé par la nuit : la pile manquait avant la limite de 400 appels (plantage sous Windows, dont la pile est de 2 Mo, et sous ASan) — `exigerPile` et `FilPile` (`src/coeur/Pile.cpp`), fils de calcul à 64 Mo, réserve de 64 Mo des exécutables Windows. Une revue `code-review` au niveau max puis une xhigh y ont trouvé 22 défauts, tous corrigés. (Équipe A, PR 13, fusionnée le 14 décembre en `62a50f3`.) |
+| `15ff432` → `6091cc0` | **E67** : `figure`, `gcf` et `clf` laissent la figure sans axe, qui naît au premier tracé ; `title(ax,…)`, `xlim(ax,…)`, `legend(ax,…)`… visent leur axe sans en créer ailleurs, `title(ax,…)` rend le titre de `ax`, `delete` d'un axe garde l'axe courant. Le test des gestes du bureau, qui échouait au hasard sous charge, attend que la vue montre le moteur (la vue était parfois redimensionnée par la mise en page). (Équipe B, PR 17, fusionnée le 14 décembre en `a216a8b`.) |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -486,14 +487,13 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 l'ordre de sa dernière section, accordé par l'utilisateur. Ses points 1 à
 6 sont faits, et E64 (section 3) ; le point 8 (E21, E22) et E16 en entier
 le 11 décembre, avec E10 et `UserData` ; la troisième étape du point 7
-(P43) et le point 10 (E3, E4, E5) le 14 décembre (PR 13). E67
-(`figure` sans axe d'office) est fait par l'équipe B dans la PR 17, à
-recaler sur `main` et à fusionner avec l'accord de l'utilisateur ; ses
-lots suivants, E17 (éclairage 3D, `shading interp`) et E18 (`datatip`,
+(P43) et le point 10 (E3, E4, E5) le 14 décembre (PR 13), avec E67
+(`figure` sans axe d'office, PR 17). Les lots suivants de l'équipe
+graphiques, E17 (éclairage 3D, `shading interp`) et E18 (`datatip`,
 `ginput`), attendent la remise à zéro du quota de la semaine. Accordé le
 14 décembre, lot à part : E68 (les valeurs par défaut des propriétés,
 évaluées une fois par classe comme dans MATLAB). Trouvés par l'équipe
-langage, à reproduire : E69 à E71. Ce qui reste de P43 (fonctions encore
+langage, à reproduire : E69 à E71 ; par la relecture de la PR 17 : E72. Ce qui reste de P43 (fonctions encore
 en double) est listé dans `hors-fonctions.md`. Le détail qui suit date
 du 6 décembre. Le **point 7, P43** (`int64` exacts,
 accordé) a fait sa première étape le 6 décembre : le stockage
@@ -626,10 +626,9 @@ Pour **la suite du clone**, coller ce message :
 > l'ordre accordé), `etat.md`, `architecture.md`, `venir-de-matlab.md` et
 > `developpeur.md`.
 >
-> Regarde d'abord les PR ouvertes (la PR 17 de l'équipe graphiques :
-> E67) et les derniers résultats de l'intégration continue (rapide et
-> nuit : Linux, macOS, Windows, ASan, TSan, couverture) ; corrige ce qui
-> y est rouge. Puis reprends l'ordre de `ecarts-clone.md` là où il s'est
+> Regarde d'abord les PR ouvertes et les derniers résultats de
+> l'intégration continue (rapide et nuit : Linux, macOS, Windows, ASan,
+> TSan, couverture) ; corrige ce qui y est rouge. Puis reprends l'ordre de `ecarts-clone.md` là où il s'est
 > arrêté (section 6 de `reprise.md`) : E17 et E18, E68 (accordé, lot à
 > part), puis le second lot de l'éditeur Simulink. Pose-moi en une seule
 > fois, au début, les questions qui demandent mon accord, chacune avec

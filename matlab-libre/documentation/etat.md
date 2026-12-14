@@ -77,7 +77,8 @@ les messages de MATLAB ; les événements et les écouteurs sont là
 `matlab.unittest` (`TestCase`, `verifyEqual`, `runtests`) tournent tels
 quels, `matlibre --test` rendant un code d'échec à l'intégration
 continue. Une récursion profonde s'arrête sur l'erreur de MATLAB à
-400 appels, au lieu de planter sous Windows.
+400 appels, au lieu de planter sous Windows. Et `figure` ouvre une
+figure sans axe, comme MATLAB : l'axe naît au premier tracé.
 
 ## 1. Ce que MatLibre est aujourd'hui
 

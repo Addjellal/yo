@@ -19,7 +19,11 @@ des classes), E4 (événements et écouteurs) et E5 (`matlab.unittest`).
 Trouvé en route et corrigé : la pile manquait avant la limite de 400
 appels récursifs (plantage sous Windows et sous ASan) ; une fonction
 anonyme qui se rappelle s'arrête maintenant sur `MATLAB:recursionLimit`.
-Ajoutés au tableau : E68 (accordé le 14 décembre, lot à part) à E72.
+Puis, fusionnée le même jour (PR 17, `a216a8b`), E67 de l'équipe
+graphiques : une figure naît sans axe, comme dans MATLAB. Le test des
+gestes de souris du bureau, qui échouait au hasard, attend désormais que
+la fenêtre montre ce que le moteur a calculé. Ajoutés au tableau : E68
+(accordé le 14 décembre, lot à part) à E72.
 
 Faits dans la session du 7 au 12 décembre,
 par trois équipes en parallèle : E16 jusqu'au bout (l'export des figures
@@ -299,7 +303,7 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E64 | **Fait** (`6e90420`, accordé le 6 décembre). **Les poignées de figure** : `f = figure` rend l'objet `matlab.ui.Figure` (`f.Name = ...`, `f.Number`, `double(f)`), le numéro tient lieu de poignée (`get(1,'Name')`, `set(1,...)`), `groot` et `0` sont la racine, `f == gcf` compare ; Color, NumberTitle, Visible, Tag, Units, CurrentAxes ; une poignée s'affiche par ses propriétés, comme MATLAB. Restent `UserData` et les valeurs par défaut (`set(groot,'default…')`, qui avertit) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
 | E65 | Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
 | E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
-| E67 | `figure` crée d'office un axe vide, ce que MATLAB ne fait pas selon l'équipe C (`figure; get(gcf,'Children')`) : citer la page Figure Properties au début du lot. En attendant, le premier `uicontrol` retire l'axe s'il est vide. **Accordé le 11 décembre**, lot à part (`TracesGraphiques.cpp`) | ●● | M | moyen (tous les tests graphiques) | visible (accordé) |
+| E67 | **Fait** (PR 17, `15ff432` à `6091cc0`, fusionnée le 14 décembre en `a216a8b` ; accordé le 11 décembre). `figure`, `gcf` et `clf` laissent la figure sans axe ; l'axe naît au premier tracé, à `gca`, `axes`, `subplot`, `hold`, `title`… (pages `figure`, `newplot`, `gca` citées dans le commit) ; le contournement du premier `uicontrol` est retiré. En route : `title(ax,…)`, `xlim(ax,…)`, `legend(ax,…)`… visent leur axe sans en créer ailleurs, `title(ax,…)` rend le titre de `ax`, et `delete` d'un axe garde l'axe courant. Reste : E72 | ●● | M | moyen (tous les tests graphiques) | visible (accordé) |
 | E68 | **Valeurs par défaut des propriétés** évaluées à chaque objet construit, alors que MATLAB les évalue une seule fois (`x = rand` diffère d'un objet à l'autre, `m = containers.Map()` n'est pas partagée) ; une `Constant`, elle, l'est déjà une fois par classe (`2060483`). Détail et citation dans `hors-fonctions.md`. Vérifier d'abord les fichiers de la boîte à outils qui en dépendraient. **Accordé le 14 décembre**, lot à part | ●● | M | moyen (toolbox) | visible (accordé) |
 | E69 | **Objets, signalés en route par l'équipe langage** (à reproduire et à confronter à la documentation au début du lot) : les éléments d'un tableau d'objets poignées perdent leur identité (`delete(els)` échoue, `r.Hs(2).X = 5` refusé), `==` entre poignées, `@MaClasse`, `import`, une classe du dossier courant hors du chemin, `mfilename` dans une méthode, `obj = obj@Parent(args);` refusé par l'analyseur, une sous-classe d'`MException` levée par `throw`, `o'` face à `o + 1` sur des méthodes privées, un écouteur dont le rappel capture sa source qui reste en mémoire (pas de ramasse-cycles) | ●● | M | moyen (cœur) | |
 | E70 | **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
@@ -311,8 +315,8 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 Les points 1 à 6 sont faits, avec E64 monté juste après le point 5, le
 point 8 (E21, E22) le 11 décembre, la troisième étape du **point 7**
 (P43) et le **point 10** (E3, E4, E5) le 14 décembre (voir l'état en
-tête). Ensuite : E67 (fait, PR 17, en attente de fusion), puis le
-point 9, E17 et E18 ; E68 en lot à part.
+tête), avec E67. Ensuite : E17 et E18 (équipe graphiques, après la
+remise à zéro du quota le 18 décembre), le point 9 ; E68 en lot à part.
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)
