@@ -353,9 +353,32 @@ int main(int argc, char** argv) {
         envoyer(fenetre, QStringLiteral("figure(5); plot(0:10, 0:10);"));
         VueFigure* vue = vueDe(5);
         verifier(vue && vue->cadres().size() == 1, "la figure dit ou est son axe");
+        // Avant chaque geste, la vue doit montrer l'état du moteur, à sa
+        // taille : sous charge, la mise en page de la fenêtre peut la
+        // redimensionner après vueDe (700 x 452 au lieu de 640 x 480), et
+        // une figure publiée en retard peut arriver entre deux gestes. On
+        // traite ce qui est en attente, on fixe la taille, on repeint (les
+        // cadres suivent), et l'on attend que l'axe montre la largeur
+        // LARGEUR et un bas plus petit que BASMAX ; le geste vise alors le
+        // centre de l'axe tel qu'il est dessiné.
+        QPointF centre;
+        auto preparer = [&](double largeur, double basMax) {
+            const bool pret = attendre([&] {
+                vue->resize(640, 480);
+                QImage image(640, 480, QImage::Format_ARGB32);
+                vue->render(&image);
+                if (vue->cadres().size() != 1) return false;
+                const matlibre::CadreAxe& c = vue->cadres()[0];
+                return std::fabs((c.xmax - c.xmin) - largeur) < 1e-9 && c.xmin < basMax;
+            });
+            if (pret) {
+                const matlibre::CadreAxe& c = vue->cadres()[0];
+                centre = QPointF((c.gauche + c.droite) / 2, (c.haut + c.bas) / 2);
+            }
+            return pret;
+        };
         if (vue && vue->cadres().size() == 1) {
-            const matlibre::CadreAxe c = vue->cadres()[0];
-            const QPointF centre((c.gauche + c.droite) / 2, (c.haut + c.bas) / 2);
+            verifier(preparer(10, 1e300), "la vue montre l'axe de depart, bornes [0 10]");
             QWheelEvent molette(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
                                 Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
             QCoreApplication::sendEvent(vue, &molette);
@@ -364,6 +387,7 @@ int main(int argc, char** argv) {
                           QStringLiteral("molette 1 manual")),
                      "un cran de molette rapproche de 15 %, et xlim le rend");
             // Deux crans de suite, sans repeindre entre eux : chacun compte.
+            verifier(preparer(8.5, 1e300), "la vue montre le cran de molette");
             QWheelEvent avant(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
                               Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
             QWheelEvent arriere(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, -120),
@@ -373,6 +397,7 @@ int main(int argc, char** argv) {
             verifier(lire(QStringLiteral("fprintf('crans %d\\n', abs(diff(xlim) - 8.5) < 1e-9)"),
                           QStringLiteral("crans 1")),
                      "deux crans de suite comptent chacun : l'aller et le retour s'annulent");
+            verifier(preparer(8.5, 1e300), "la vue montre les deux crans annules");
             souris(vue, QEvent::MouseButtonPress, centre);
             souris(vue, QEvent::MouseMove, centre + QPointF(60, 0));
             souris(vue, QEvent::MouseButtonRelease, centre + QPointF(60, 0));
@@ -380,9 +405,8 @@ int main(int argc, char** argv) {
                                          "l(1) < 0.75 - 0.5 && abs(diff(l) - 8.5) < 1e-9)"),
                           QStringLiteral("glisse 1")),
                      "glisser vers la droite fait venir ce qui est a gauche");
+            verifier(preparer(8.5, 0.25), "la vue montre le deplacement");
             vue->choisirOutil(VueFigure::Outil::ZoomArriere);
-            QImage redessin(640, 480, QImage::Format_ARGB32);
-            vue->render(&redessin);   // les cadres suivent le deplacement
             souris(vue, QEvent::MouseButtonPress, centre);
             souris(vue, QEvent::MouseButtonRelease, centre);
             vue->choisirOutil(VueFigure::Outil::Aucun);
