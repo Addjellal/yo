@@ -1304,6 +1304,16 @@ Valeur poigneeTexteCourant(Interpreteur& it, const std::string& cible) {
     return poigneeTexte(figureCourante(it)->numero, a->identifiant, cible.c_str());
 }
 
+Valeur poigneeTexteDe(Interpreteur& it, const Axes& a, const std::string& cible) {
+    // La figure qui porte l'axe : « title(ax1,...) » rend le titre de ax1,
+    // même quand l'axe courant est ailleurs.
+    for (const auto& kv : it.figures)
+        if (kv.second)
+            for (const auto& b : kv.second->axes)
+                if (b.get() == &a) return poigneeTexte(kv.first, a.identifiant, cible.c_str());
+    return poigneeTexteCourant(it, cible);
+}
+
 Valeur poigneeFigureCourante(Interpreteur& it) {
     auto f = figureCourante(it);
     return poignee(CLASSE_FIGURE, f->numero, 0);
@@ -1364,6 +1374,13 @@ bool supprimerGraphique(Interpreteur& moteur, const Valeur& p) {
         for (std::size_t k = 0; k < f->axes.size(); ++k)
             if (f->axes[k] && f->axes[k]->identifiant == identifiantAxe) {
                 f->axes.erase(f->axes.begin() + (long)k);
+                // L'axe courant garde son objet : un axe effacé avant lui
+                // décale son rang. S'il est effacé lui-même, la figure en
+                // garde un (« there is always a current axes », page
+                // Figure, CurrentAxes) : le dernier créé, celui du dessus.
+                if ((int)k < f->axeCourant) --f->axeCourant;
+                else if ((int)k == f->axeCourant)
+                    f->axeCourant = f->axes.empty() ? 0 : (int)f->axes.size() - 1;
                 break;
             }
     }

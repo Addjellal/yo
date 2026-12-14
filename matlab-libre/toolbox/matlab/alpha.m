@@ -13,6 +13,10 @@ function alpha(valeur)
 %      surf(peaks(30)); alpha(0.5);
 %
 %   Voir aussi SHADING, COLORMAP, LIGHTING, PATCH, FILL.
+    % Elle vise l'axe courant, que gca cree s'il manque (E67).
+    if nargin == 0 || ~isgraphics(valeur, 'axes')
+        gca;
+    end
     if nargin >= 1 && isnumeric(valeur) && (valeur < 0 || valeur > 1)
         error('MATLAB:alpha:BadValue', 'The transparency must lie between 0 and 1.');
     end

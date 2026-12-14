@@ -24,9 +24,10 @@ std::shared_ptr<Figure> figureCourante(Interpreteur& it) {
     if (it.figureCourante == 0 || !it.figures.count(it.figureCourante)) {
         int numero = it.figureCourante ? it.figureCourante : 1;
         while (it.figures.count(numero)) ++numero;
+        // Une figure neuve n'a pas d'axe, comme dans MATLAB : le premier
+        // tracé (axesCourants, le « newplot » de MatLibre) le crée.
         auto f = std::make_shared<Figure>();
         f->numero = numero;
-        ajouterAxes(*f);
         it.figures[numero] = f;
         it.figureCourante = numero;
     }

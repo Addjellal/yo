@@ -1249,6 +1249,76 @@ colorbar('off');
 assert(isempty(strfind(matlibre_svg(), 'class="barreCouleurs"')));
 close all
 
+% E67 : « figure » ne cree pas d'axe (pages figure, gca, newplot de
+% MathWorks) ; gca, hold, les traces et les textes d'axe le creent ; clf
+% retire les axes ; ishold n'en cree pas ; gcf cree la figure qui manque.
+fv = figure;
+assert(isempty(get(fv, 'Children')), 'figure : aucun axe d''office');
+assert(isempty(get(fv, 'CurrentAxes')));
+assert(~ishold && isempty(get(fv, 'Children')), 'ishold ne cree pas d''axe');
+axv = gca;
+assert(numel(get(fv, 'Children')) == 1 && isequal(get(fv, 'CurrentAxes'), axv));
+clf;
+assert(isempty(get(fv, 'Children')), 'clf retire les axes');
+hold on;
+assert(numel(get(fv, 'Children')) == 1 && ishold, 'hold on cree l''axe');
+clf;
+title('t');
+assert(numel(get(fv, 'Children')) == 1, 'title cree l''axe');
+clf;
+plot(1:3);
+assert(numel(findobj(fv, 'Type', 'axes')) == 1 && numel(findobj(fv, 'Type', 'line')) == 1);
+close all
+gv = gcf;
+assert(isequal(get(groot, 'CurrentFigure'), gv) && isempty(get(gv, 'Children')), ...
+       'gcf cree une figure, sans axe');
+close all
+assert(isempty(get(groot, 'CurrentFigure')));
+xlabel('x');
+assert(numel(get(gcf, 'Children')) == 1, 'xlabel cree figure et axe');
+close all
+% Les commandes sans effet sur le dessin visent l'axe courant et le creent.
+fv = figure; box on;
+assert(numel(get(fv, 'Children')) == 1, 'box cree l''axe');
+clf; lighting gouraud;
+assert(numel(get(fv, 'Children')) == 1, 'lighting cree l''axe');
+% Une commande qui vise un axe d'une autre figure ne cree rien dans la
+% figure courante, et rend le texte de l'axe vise.
+fv1 = figure; axv1 = gca; fv2 = figure;
+title(axv1, 't'); xlabel(axv1, 'x'); xlim(axv1, [0 1]); zlim(axv1, [0 1]);
+view(axv1, 3); colorbar(axv1); clim(axv1, [0 1]); shading(axv1, 'flat');
+legend(axv1, 'a');
+assert(isempty(get(fv2, 'Children')), 'f(ax,...) ne cree pas d''axe ailleurs');
+close all
+fv1 = figure; pv = plot(1:3); fv2 = figure; legend(pv, 'a');
+assert(isempty(get(fv2, 'Children')), 'legend(p,...) vise l''axe de p');
+close all
+axv1 = subplot(2,1,1); axv2 = subplot(2,1,2);
+tv = title(axv1, 'A'); set(tv, 'String', 'B');
+assert(strcmp(get(get(axv1, 'Title'), 'String'), 'B'));
+assert(isempty(get(get(axv2, 'Title'), 'String')));
+close all
+% delete d'un axe place avant l'axe courant : l'axe courant reste le meme.
+av1 = subplot(3,1,1); av2 = subplot(3,1,2); av3 = subplot(3,1,3); hold on; plot(1:3);
+delete(av1);
+assert(ishold && isequal(gca, av3), 'delete garde l''axe courant');
+close all
+figure; material dull;
+assert(numel(get(gcf, 'Children')) == 1, 'material cree l''axe');
+close all
+figure(1); material([1 1 1]);
+assert(numel(get(gcf, 'Children')) == 1, 'material([...]) cree l''axe');
+close all
+fv1 = figure; axv1 = axes; fv2 = figure; light('Parent', axv1);
+assert(isempty(get(fv2, 'Children')), 'light(''Parent'', ax) vise ax');
+close all
+% ishold apres delete d'un axe lit l'axe que le trace suivant visera.
+clf; a1 = subplot(2,1,1); hold on; plot(1:3); a2 = subplot(2,1,2); delete(a2);
+assert(ishold, 'ishold apres delete : l''axe tenu');
+plot(3:-1:1);
+assert(numel(get(a1, 'Children')) == 2);
+close all
+
 % Les enfants d'une figure sont ses axes : sans eux, un parcours de
 % l'arbre graphique s'arretait a la figure.
 figure;

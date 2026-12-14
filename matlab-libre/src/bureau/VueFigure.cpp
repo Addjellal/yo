@@ -252,14 +252,14 @@ void VueFigure::paintEvent(QPaintEvent*) {
     peintre.setRenderHint(QPainter::Antialiasing, true);
     peintre.fillRect(rect(), Qt::white);
     cadres_.clear();
-    // Une figure qui ne porte que des contrôles : son fond, sans le
-    // « figure vide » qui paraîtrait sous les boutons.
-    if (aFigure_ && figure_.figure.axes.empty() && !figure_.figure.controles.empty()) {
+    // Une figure sans axe — « figure » seul, après clf, ou qui ne porte que
+    // des contrôles — montre son fond, rien d'autre, comme dans MATLAB.
+    if (aFigure_ && figure_.figure.axes.empty()) {
         if (!figure_.figure.couleur.empty())
             peintre.fillRect(rect(), couleurQt(figure_.figure.couleur));
         return;
     }
-    if (!aFigure_ || figure_.figure.axes.empty()) {
+    if (!aFigure_) {
         peintre.setPen(QColor("#909090"));
         peintre.drawText(rect(), Qt::AlignCenter, QStringLiteral("figure vide"));
         return;

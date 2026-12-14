@@ -348,7 +348,8 @@ YYAXIS  Second axe des ordonnées, à droite.
 ### ishold
 ISHOLD  L'état de « hold » sur l'axe courant.
     ISHOLD rend vrai quand les tracés s'ajoutent au lieu de remplacer,
-    c'est-à-dire quand HOLD ON est en vigueur.
+    c'est-à-dire quand HOLD ON est en vigueur. Sur une figure sans axe,
+    ISHOLD rend faux sans créer d'axe ; sans figure, il en crée une.
 
     Une fonction qui dessine par-dessus une figure — une grille, un
     repère — s'en sert pour laisser l'axe comme elle l'a trouvé : elle

@@ -365,9 +365,32 @@ int main(int argc, char** argv) {
         envoyer(fenetre, QStringLiteral("figure(5); plot(0:10, 0:10);"));
         VueFigure* vue = vueDe(5);
         verifier(vue && vue->cadres().size() == 1, "la figure dit ou est son axe");
+        // Avant chaque geste, la vue doit montrer l'état du moteur, à sa
+        // taille : sous charge, la mise en page de la fenêtre peut la
+        // redimensionner après vueDe (700 x 452 au lieu de 640 x 480), et
+        // une figure publiée en retard peut arriver entre deux gestes. On
+        // traite ce qui est en attente, on fixe la taille, on repeint (les
+        // cadres suivent), et l'on attend que l'axe montre la largeur
+        // LARGEUR et une borne de gauche (xmin) sous XMINMAX ; le geste vise le
+        // centre de l'axe tel qu'il est dessiné.
+        QPointF centre;
+        auto preparer = [&](double largeur, double xminMax) {
+            const bool pret = attendre([&] {
+                vue->resize(640, 480);
+                QImage image(640, 480, QImage::Format_ARGB32);
+                vue->render(&image);
+                if (vue->cadres().size() != 1) return false;
+                const matlibre::CadreAxe& c = vue->cadres()[0];
+                return std::fabs((c.xmax - c.xmin) - largeur) < 1e-9 && c.xmin < xminMax;
+            });
+            if (pret) {
+                const matlibre::CadreAxe& c = vue->cadres()[0];
+                centre = QPointF((c.gauche + c.droite) / 2, (c.haut + c.bas) / 2);
+            }
+            return pret;
+        };
         if (vue && vue->cadres().size() == 1) {
-            const matlibre::CadreAxe c = vue->cadres()[0];
-            const QPointF centre((c.gauche + c.droite) / 2, (c.haut + c.bas) / 2);
+            verifier(preparer(10, 1e300), "la vue montre l'axe de depart, bornes [0 10]");
             QWheelEvent molette(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
                                 Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
             QCoreApplication::sendEvent(vue, &molette);
@@ -376,6 +399,7 @@ int main(int argc, char** argv) {
                           QStringLiteral("molette 1 manual")),
                      "un cran de molette rapproche de 15 %, et xlim le rend");
             // Deux crans de suite, sans repeindre entre eux : chacun compte.
+            verifier(preparer(8.5, 1e300), "la vue montre le cran de molette");
             QWheelEvent avant(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
                               Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
             QWheelEvent arriere(centre, vue->mapToGlobal(centre), QPoint(), QPoint(0, -120),
@@ -385,6 +409,7 @@ int main(int argc, char** argv) {
             verifier(lire(QStringLiteral("fprintf('crans %d\\n', abs(diff(xlim) - 8.5) < 1e-9)"),
                           QStringLiteral("crans 1")),
                      "deux crans de suite comptent chacun : l'aller et le retour s'annulent");
+            verifier(preparer(8.5, 1e300), "la vue montre les deux crans annules");
             souris(vue, QEvent::MouseButtonPress, centre);
             souris(vue, QEvent::MouseMove, centre + QPointF(60, 0));
             souris(vue, QEvent::MouseButtonRelease, centre + QPointF(60, 0));
@@ -392,9 +417,8 @@ int main(int argc, char** argv) {
                                          "l(1) < 0.75 - 0.5 && abs(diff(l) - 8.5) < 1e-9)"),
                           QStringLiteral("glisse 1")),
                      "glisser vers la droite fait venir ce qui est a gauche");
+            verifier(preparer(8.5, 0.25), "la vue montre le deplacement");
             vue->choisirOutil(VueFigure::Outil::ZoomArriere);
-            QImage redessin(640, 480, QImage::Format_ARGB32);
-            vue->render(&redessin);   // les cadres suivent le deplacement
             souris(vue, QEvent::MouseButtonPress, centre);
             souris(vue, QEvent::MouseButtonRelease, centre);
             vue->choisirOutil(VueFigure::Outil::Aucun);
@@ -452,6 +476,39 @@ int main(int argc, char** argv) {
             vue->render(&fond);
             verifier(qGray(fond.pixel(3, 3)) < 40, "Color 'k' peint le fond de la figure");
         }
+        // E67 : « figure » seul ouvre une fenêtre sans axe — son fond blanc,
+        // rien d'autre — ; la molette, un clic, la loupe et « Restaurer la
+        // vue » n'y trouvent rien à faire et n'en créent pas.
+        envoyer(fenetre, QStringLiteral("figure(8);"));
+        VueFigure* videVue = vueDe(8);
+        verifier(videVue && videVue->cadres().empty(), "une figure neuve n'a pas d'axe");
+        if (videVue) {
+            QImage blanc(videVue->size(), QImage::Format_ARGB32);
+            videVue->render(&blanc);
+            bool uni = true;
+            for (int y = 0; y < blanc.height() && uni; y += 7)
+                for (int x = 0; x < blanc.width() && uni; x += 7)
+                    if (blanc.pixel(x, y) != blanc.pixel(0, 0)) uni = false;
+            verifier(uni && qGray(blanc.pixel(0, 0)) > 250,
+                     "la fenetre d'une figure vide est blanche, sans boite ni texte");
+            const QPointF centre(videVue->width() / 2.0, videVue->height() / 2.0);
+            QWheelEvent molette(centre, videVue->mapToGlobal(centre), QPoint(), QPoint(0, 120),
+                                Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(videVue, &molette);
+            videVue->choisirOutil(VueFigure::Outil::ZoomAvant);
+            souris(videVue, QEvent::MouseButtonPress, centre);
+            souris(videVue, QEvent::MouseMove, centre + QPointF(30, 30));
+            souris(videVue, QEvent::MouseButtonRelease, centre + QPointF(30, 30));
+            videVue->choisirOutil(VueFigure::Outil::Aucun);
+            videVue->restaurerVue();
+            if (const char* capture = std::getenv("MATLIBRE_CAPTURE_VIDE"))
+                videVue->window()->grab().save(QString::fromLocal8Bit(capture));
+            verifier(lire(QStringLiteral("fprintf('vide %d\\n', "
+                                         "numel(get(figure(8), 'Children')))"),
+                          QStringLiteral("vide 0")),
+                     "les gestes sur une figure vide n'y creent pas d'axe");
+        }
+        envoyer(fenetre, QStringLiteral("close(8)"));
         envoyer(fenetre, QStringLiteral("figure(9); set(gcf, 'Visible', 'off'); plot(1:3);"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
         bool invisible = true;

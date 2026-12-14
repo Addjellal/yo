@@ -214,6 +214,15 @@ bool estPoigneeAxes(const Valeur& p) {
     return p.classe == Classe::Objet && p.nomObjet == "matlab.graphics.axis.Axes";
 }
 
+// L'axe que vise « f(ax, ...) » : celui de la poignée en tête, sinon
+// l'axe courant, que gca crée s'il manque. La poignée se lit d'abord : une
+// figure courante vide ne reçoit pas d'axe pour une commande qui en vise un
+// autre (E67).
+std::shared_ptr<Axes> axeVise(Interpreteur& it, const std::vector<Valeur>& args) {
+    if (!args.empty() && estPoigneeAxes(args[0])) return axesDeLaPoignee(it, args[0]);
+    return axesCourants(it);
+}
+
 bool estPoigneeFigure(const Valeur& p) {
     return p.classe == Classe::Objet && p.nomObjet == "matlab.ui.Figure";
 }
@@ -1370,10 +1379,11 @@ FONCTION(fnFigure) {
         numero = 1;
         while (it.figures.count(numero)) ++numero;
     }
+    // Une figure neuve n'a pas d'axe (« figure; get(gcf,'Children') » est
+    // vide dans MATLAB) : le premier tracé, gca, axes ou hold le crée.
     if (!it.figures.count(numero)) {
         auto f = std::make_shared<Figure>();
         f->numero = numero;
-        ajouterAxes(*f);
         it.figures[numero] = f;
     }
     it.figureCourante = numero;
@@ -1424,9 +1434,10 @@ FONCTION(fnFigure) {
 
 FONCTION(fnClf) {
     INUTILISE
+    // clf retire tous les enfants de la figure, ses axes compris : la
+    // figure reste sans axe jusqu'au tracé suivant (page clf de MathWorks).
     auto f = figureCourante(it);
     f->axes.clear();
-    ajouterAxes(*f);
     f->axeCourant = 0;
     f->lignes = 1;
     f->colonnes = 1;
@@ -1620,7 +1631,7 @@ std::string texteDe(const Valeur& v) {
 // set(z,...) ».
 std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
                              const std::string& cible) {
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
@@ -1639,7 +1650,7 @@ std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
             a->interpretes[droite ? "ylabeldroite" : cible] = interpreteDepuis(args[k + 1]);
         else if (nom == "fontsize" && cible == "title") a->taillePoliceTitre = args[k + 1].scal();
     }
-    if (nargout > 0) return {poigneeTexteCourant(it, cible)};
+    if (nargout > 0) return {poigneeTexteDe(it, *a, cible)};
     return {};
 }
 
@@ -1667,7 +1678,11 @@ bool positionLegendeConnue(const std::string& p) {
 // 'show', 'hide', 'toggle', 'boxoff' et 'boxon'.
 FONCTION(fnLegend) {
     INUTILISE
-    auto a = axesCourants(it);
+    // « legend(p, ...) » : l'axe des courbes données, même dans une autre
+    // figure, sans passer par gca.
+    auto a = !args.empty() && args[0].classe == Classe::Objet && args[0].aChamp("NumeroSerie")
+                 ? axesDeLaPoignee(it, args[0])
+                 : axeVise(it, args);
     std::size_t k = 0;
     std::vector<int> designees;
     if (k < args.size() && args[k].classe == Classe::Objet && args[k].aChamp("NumeroFigure")) {
@@ -1688,7 +1703,7 @@ FONCTION(fnLegend) {
         }
         if (commande == "show" || commande == "toggle") {
             a->legendeVisible = commande == "show" ? true : !a->legendeVisible;
-            if (nargout > 0) return {poigneeTexteCourant(it, "legend")};
+            if (nargout > 0) return {poigneeTexteDe(it, *a, "legend")};
             return {};
         }
         if (commande == "boxoff" || commande == "boxon") {
@@ -1771,7 +1786,7 @@ FONCTION(fnLegend) {
     a->legendeVisible = true;
     // MATLAB rend la poignee de la legende : « l = legend(...) » sert a
     // la deplacer ou a la masquer ensuite.
-    if (nargout > 0) return {poigneeTexteCourant(it, "legend")};
+    if (nargout > 0) return {poigneeTexteDe(it, *a, "legend")};
     return {};
 }
 
@@ -1788,10 +1803,17 @@ FONCTION(fnGrid) {
 }
 
 // « ishold » : l'etat de « hold », pour qu'une fonction qui trace par
-// dessus puisse le rendre comme elle l'a trouve.
+// dessus puisse le rendre comme elle l'a trouve. Sans figure, MATLAB en
+// crée une et rend faux (page ishold) ; il ne crée pas d'axe pour autant.
 FONCTION(fnIshold) {
     INUTILISE
-    return {Valeur::booleen(axesCourants(it)->tenir)};
+    // Un axeCourant hors bornes (après delete d'un axe) revient au premier,
+    // comme le fait axesCourants : c'est l'axe que le tracé suivant vise.
+    auto f = figureCourante(it);
+    if (f->axes.empty()) return {Valeur::booleen(false)};
+    if (f->axeCourant < 0 || f->axeCourant >= (int)f->axes.size()) f->axeCourant = 0;
+    const auto& a = f->axes[(std::size_t)f->axeCourant];
+    return {Valeur::booleen(a && a->tenir)};
 }
 
 FONCTION(fnHold) {
@@ -2093,7 +2115,7 @@ FONCTION(fnLine) {
 // dimension.
 FONCTION(fnZlim) {
     INUTILISE
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
@@ -2134,7 +2156,7 @@ FONCTION(fnZlim) {
 // et [az,el] = view : la vue de l'axe.
 FONCTION(fnView) {
     INUTILISE
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
@@ -2291,7 +2313,7 @@ FONCTION(fnOutilSouris) {
 
 FONCTION(fnXlim) {
     INUTILISE
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
@@ -2330,7 +2352,7 @@ FONCTION(fnXlim) {
 
 FONCTION(fnYlim) {
     INUTILISE
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
@@ -2400,7 +2422,7 @@ FONCTION(fnCoteAxe) {
 // la deuxième à droite.
 FONCTION(fnYyaxis) {
     INUTILISE
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
@@ -2525,7 +2547,7 @@ FONCTION(fnColormap) {
 // caxis est le nom ancien.
 std::vector<Valeur> bornesCouleur(Interpreteur& it, const Arguments& args, int nargout,
                                   const char* nom) {
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
@@ -2579,7 +2601,7 @@ FONCTION(fnCaxis) {
 // « northoutside », « southoutside ») ou dedans (« east »…).
 FONCTION(fnColorbar) {
     INUTILISE
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
@@ -2633,7 +2655,7 @@ FONCTION(fnColorbar) {
         }
     }
     a->barreCouleurs = visible;
-    if (nargout > 0 && visible) return {poigneeTexteCourant(it, "colorbar")};
+    if (nargout > 0 && visible) return {poigneeTexteDe(it, *a, "colorbar")};
     return {};
 }
 // scatter(x,y), scatter(x,y,sz), scatter(x,y,sz,c), scatter(...,'filled'),
@@ -2949,12 +2971,18 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
 FONCTION(fnFill3) { return faces(it, args, nargout, true, "fill3"); }
 FONCTION(fnPatchFaces) { return faces(it, args, nargout, false, "patch"); }
 
-FONCTION(fnBox) { INUTILISE return {}; }
+// box on|off : sans effet sur le dessin, mais elle vise l'axe courant, que
+// gca crée s'il manque (E67) ; « box(ax, ...) » vise l'axe donné.
+FONCTION(fnBox) {
+    INUTILISE
+    if (args.empty() || !estPoigneeAxes(args[0])) axesCourants(it);
+    return {};
+}
 // shading faceted | flat | interp : le rendu des surfaces de l'axe
 // courant — mailles bordées de noir, mailles sans bord, couleurs fondues.
 FONCTION(fnShading) {
     INUTILISE
-    auto a = axesCourants(it);
+    auto a = axeVise(it, args);
     std::size_t k = 0;
     if (!args.empty() && estPoigneeAxes(args[0])) {
         a = axesDeLaPoignee(it, args[0]);
