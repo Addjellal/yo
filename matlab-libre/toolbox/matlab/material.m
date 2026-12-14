@@ -12,7 +12,7 @@ function material(mode)
 %   Voir aussi LIGHT, LIGHTING, SHADING, SURFL.
     % Elle vise les surfaces de la figure ; comme light, elle passe par
     % l'axe courant, que gca cree s'il manque (E67).
-    if nargin == 0 || ~isgraphics(mode)
+    if nargin == 0 || ~isgraphics(mode, 'axes')
         gca;
     end
     if nargin >= 1 && ~(isnumeric(mode)) && ...
