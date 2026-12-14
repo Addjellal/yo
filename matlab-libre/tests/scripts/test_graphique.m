@@ -1300,6 +1300,9 @@ av1 = subplot(3,1,1); av2 = subplot(3,1,2); av3 = subplot(3,1,3); hold on; plot(
 delete(av1);
 assert(ishold && isequal(gca, av3), 'delete garde l''axe courant');
 close all
+figure; material dull;
+assert(numel(get(gcf, 'Children')) == 1, 'material cree l''axe');
+close all
 % ishold apres delete d'un axe lit l'axe que le trace suivant visera.
 clf; a1 = subplot(2,1,1); hold on; plot(1:3); a2 = subplot(2,1,2); delete(a2);
 assert(ishold, 'ishold apres delete : l''axe tenu');
