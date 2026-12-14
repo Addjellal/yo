@@ -1678,7 +1678,11 @@ bool positionLegendeConnue(const std::string& p) {
 // 'show', 'hide', 'toggle', 'boxoff' et 'boxon'.
 FONCTION(fnLegend) {
     INUTILISE
-    auto a = axeVise(it, args);
+    // « legend(p, ...) » : l'axe des courbes données, même dans une autre
+    // figure, sans passer par gca.
+    auto a = !args.empty() && args[0].classe == Classe::Objet && args[0].aChamp("NumeroSerie")
+                 ? axesDeLaPoignee(it, args[0])
+                 : axeVise(it, args);
     std::size_t k = 0;
     std::vector<int> designees;
     if (k < args.size() && args[k].classe == Classe::Objet && args[k].aChamp("NumeroFigure")) {

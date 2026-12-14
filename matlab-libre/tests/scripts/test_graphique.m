@@ -1290,6 +1290,9 @@ view(axv1, 3); colorbar(axv1); clim(axv1, [0 1]); shading(axv1, 'flat');
 legend(axv1, 'a');
 assert(isempty(get(fv2, 'Children')), 'f(ax,...) ne cree pas d''axe ailleurs');
 close all
+fv1 = figure; pv = plot(1:3); fv2 = figure; legend(pv, 'a');
+assert(isempty(get(fv2, 'Children')), 'legend(p,...) vise l''axe de p');
+close all
 axv1 = subplot(2,1,1); axv2 = subplot(2,1,2);
 tv = title(axv1, 'A'); set(tv, 'String', 'B');
 assert(strcmp(get(get(axv1, 'Title'), 'String'), 'B'));
