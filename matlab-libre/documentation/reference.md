@@ -4,7 +4,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Fonctions natives
 
-714 fonctions ecrites en C++, reparties en 23 groupes.
+724 fonctions ecrites en C++, reparties en 24 groupes.
 
 | Groupe | Fichier |
 |---|---|
@@ -15,6 +15,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | creux | [natif-creux.md](reference/natif-creux.md) |
 | deboguage | [natif-deboguage.md](reference/natif-deboguage.md) |
 | es | [natif-es.md](reference/natif-es.md) |
+| evenements | [natif-evenements.md](reference/natif-evenements.md) |
 | fonctionnel | [natif-fonctionnel.md](reference/natif-fonctionnel.md) |
 | graphique | [natif-graphique.md](reference/natif-graphique.md) |
 | images | [natif-images.md](reference/natif-images.md) |
@@ -34,7 +35,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Toolboxes
 
-3171 fonctions ecrites dans le langage, reparties en 54 toolboxes.
+3172 fonctions ecrites dans le langage, reparties en 54 toolboxes.
 
 | Toolbox | Fonctions |
 |---|---|
@@ -70,7 +71,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`interface`](reference/toolbox-interface.md) | 17 |
 | [`lidar`](reference/toolbox-lidar.md) | 4 |
 | [`maintenance-predictive`](reference/toolbox-maintenance-predictive.md) | 4 |
-| [`matlab`](reference/toolbox-matlab.md) | 486 |
+| [`matlab`](reference/toolbox-matlab.md) | 487 |
 | [`mpc`](reference/toolbox-mpc.md) | 3 |
 | [`navigation`](reference/toolbox-navigation.md) | 5 |
 | [`ondelettes`](reference/toolbox-ondelettes.md) | 134 |

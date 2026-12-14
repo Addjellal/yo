@@ -18,6 +18,9 @@ Valeur transposer(const Valeur& a, bool conjuguee);
 
 // Briques réutilisées par la bibliothèque.
 Dims dimsDiffusees(const Dims& a, const Dims& b);
+// L'élément d'un opérande de dimensions D qui répond au K-ième élément d'un
+// résultat diffusé de dimensions RD.
+std::size_t indexDiffuse(std::size_t k, const Dims& rd, const Dims& d);
 Valeur diffuser(const Valeur& a, const Valeur& b,
                 const std::function<double(double, double)>& f, Classe forcee,
                 bool logique = false);

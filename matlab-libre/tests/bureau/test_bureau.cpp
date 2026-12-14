@@ -210,6 +210,18 @@ int main(int argc, char** argv) {
     envoyer(fenetre, QStringLiteral("apresErreur = 42;"));
     verifier(attendre([&] { return ligneDe(QStringLiteral("apresErreur")) >= 0; }),
              "l'interpreteur repond encore apres une erreur");
+    // Le fil du moteur a une pile a la mesure de la limite de recursion :
+    // une fonction anonyme qui se rappelle sans fin leve une erreur au lieu
+    // de faire tomber le bureau.
+    envoyer(fenetre, QStringLiteral("rappel = @(g, n) g(g, n + 1); try, rappel(rappel, 0); "
+                                    "catch e, idRecursion = e.identifier; end"));
+    verifier(attendre([&] { return ligneDe(QStringLiteral("idRecursion")) >= 0; }, 60000),
+             "une recursion sans fin s'arrete par une erreur dans le bureau");
+    envoyer(fenetre, QStringLiteral("disp(idRecursion)"));
+    verifier(attendre([&] {
+                 return console->toPlainText().contains(QLatin1String("MATLAB:recursionLimit"));
+             }),
+             "l'erreur est MATLAB:recursionLimit");
 
     envoyer(fenetre, QStringLiteral("petit = [1 2 3];"));
     verifier(attendre([&] {

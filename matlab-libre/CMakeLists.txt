@@ -58,6 +58,21 @@ else()
   add_compile_options(-Wall -Wextra -Wno-unused-parameter -ffp-contract=off)
 endif()
 
+# La pile des executables sous Windows : 2 Mo par defaut avec MinGW, 1 Mo
+# avec MSVC, quand la limite de recursion de MATLAB (400 appels, environ
+# 7 Ko de pile chacun en Release, bien plus en Debug) en demande davantage.
+# 64 Mo de reserve, comme les fils de l'interpreteur (Pile.h) : de la
+# memoire reservee, engagee au fur et a mesure. Ailleurs, la pile du fil
+# principal est celle du systeme (ulimit -s), et exigerPile leve
+# MATLAB:recursionLimit avant qu'elle ne manque.
+if(WIN32)
+  if(MSVC)
+    add_link_options(/STACK:67108864)
+  else()
+    add_link_options(-Wl,--stack,67108864)
+  endif()
+endif()
+
 # Assainisseurs et couverture, pour chercher ce que les tests ne voient
 # pas (gcc et clang) :
 #   -DMATLIBRE_ASSAINIR=ON       lectures hors bornes, fuites, comportements
@@ -521,6 +536,33 @@ if(MATLIBRE_TESTS)
   set_tests_properties(console_options PROPERTIES PASS_REGULAR_EXPRESSION "42")
   add_test(NAME console_option_inconnue COMMAND matlibre --option-inconnue)
   set_tests_properties(console_option_inconnue PROPERTIES WILL_FAIL TRUE)
+  # « --test » : reussit quand tous les tests passent ; echoue sur un
+  # fichier de tests en fonctions, que MatLibre ne sait pas lancer, et
+  # quand aucun test ne tourne, au lieu de rendre 0 en silence.
+  add_test(NAME console_test_reussi
+           COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/espace/+essaitests)
+  # Ces deux-la doivent echouer, et pour leur raison : echecAttendu.cmake
+  # verifie le code de sortie et le message (WILL_FAIL seul rendrait vert
+  # n'importe quel echec).
+  set(arguments --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/enfonctions)
+  add_test(NAME console_test_en_fonctions
+           COMMAND ${CMAKE_COMMAND} -DPROGRAMME=$<TARGET_FILE:matlibre> "-DARGUMENTS=${arguments}"
+                   "-DATTENDU=is a function-based test file"
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/echecAttendu.cmake)
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/console_test_vide)
+  set(arguments --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                ${CMAKE_CURRENT_BINARY_DIR}/essais/console_test_vide)
+  add_test(NAME console_test_vide
+           COMMAND ${CMAKE_COMMAND} -DPROGRAMME=$<TARGET_FILE:matlibre> "-DARGUMENTS=${arguments}"
+                   "-DATTENDU=aucun test dans"
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/echecAttendu.cmake)
+  # runtests est dans la toolbox : une construction hors de l'arbre ne la
+  # retrouve pas depuis son executable, et --path n'ajoute pas ses
+  # sous-dossiers.
+  set_tests_properties(console_test_reussi console_test_en_fonctions console_test_vide
+    PROPERTIES ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
   if(UNIX)
     add_test(NAME console_silencieuse
              COMMAND sh -c "echo 'disp(6*7)' | '$<TARGET_FILE:matlibre>' -q")

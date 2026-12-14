@@ -22,6 +22,7 @@
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Lexeur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Pile.h"
 #include "matlibre/Toile.h"
 
 using namespace matlibre;
@@ -97,6 +98,72 @@ void testAnalyseur() {
     verifier(u.fonctions[0]->nom == "f", "le nom de la fonction est lu");
     verifier(u.fonctions[0]->entrees.size() == 1, "un argument d'entree");
     verifier(u.fonctions[0]->sorties.size() == 1, "une sortie");
+
+    // Les attributs de classdef sont lus (E3) : toutes les formes d'écriture.
+    UniteCompilee c = compiler(
+        "classdef (Abstract, ~Sealed) A < handle\n"
+        "  properties (SetAccess = private) Lu\n end\n"
+        "  properties (Access = {?B, ?pkg.C}) Amis\n end\n"
+        "  properties (Hidden = true, GetAccess = protected) Cache\n end\n"
+        "  properties (~Hidden, SetAccess = immutable) Fixe\n end\n"
+        "  properties (Constant = true, Access = 'private') K = 3\n end\n"
+        "  properties Libre\n end\n"
+        "  methods (Access = protected, Sealed)\n"
+        "    function m(obj)\n    end\n  end\n"
+        "  methods (Abstract, Static)\n"
+        "    [a, b] = s1(x, y)\n    r = s2(obj)\n    s3\n  end\n"
+        "  methods (Test, TestTags = {'Unit'})\n"
+        "    function t(tc)\n    end\n  end\n"
+        "  events (ListenAccess = protected)\n    Change\n  end\n"
+        "end\n",
+        "<test>");
+    verifier(c.classes.size() == 1, "une classe a attributs se lit");
+    if (c.classes.size() == 1) {
+        const DefinitionClasse& d = *c.classes[0];
+        verifier(d.abstraite && !d.scellee, "attributs de classe (Abstract, ~Sealed)");
+        const AttributsPropriete* lu = d.attributsDe("Lu");
+        verifier(lu && lu->lecture.publique() && lu->ecriture.genre == Visibilite::Privee,
+                 "SetAccess = private");
+        const AttributsPropriete* amis = d.attributsDe("Amis");
+        verifier(amis && amis->lecture.genre == Visibilite::Liste &&
+                     amis->lecture.classes.size() == 2 && amis->lecture.classes[1] == "pkg.C",
+                 "Access = {?B, ?pkg.C}");
+        const AttributsPropriete* cache = d.attributsDe("Cache");
+        verifier(cache && cache->cachee && cache->lecture.genre == Visibilite::Protegee &&
+                     cache->ecriture.publique(),
+                 "Hidden = true, GetAccess = protected");
+        const AttributsPropriete* fixe = d.attributsDe("Fixe");
+        verifier(fixe && !fixe->cachee && fixe->ecriture.genre == Visibilite::Immuable,
+                 "~Hidden, SetAccess = immutable");
+        const AttributsPropriete* k = d.attributsDe("K");
+        verifier(k && k->constante && k->lecture.genre == Visibilite::Privee,
+                 "Constant = true, Access = 'private'");
+        verifier(d.attributsDe("Libre") == nullptr, "sans attribut, pas d'enregistrement");
+        auto m = d.methodes.find("m");
+        verifier(m != d.methodes.end() && m->second->acces.genre == Visibilite::Protegee &&
+                     m->second->scellee,
+                 "methods (Access = protected, Sealed)");
+        verifier(d.methodesAbstraites.size() == 3 && !d.methodes.count("s1"),
+                 "trois signatures abstraites, hors des methodes");
+        auto s1 = d.methodesAbstraites.find("s1");
+        verifier(s1 != d.methodesAbstraites.end() && s1->second->sorties.size() == 2 &&
+                     s1->second->entrees.size() == 2 && !s1->second->corps,
+                 "[a, b] = s1(x, y) : sorties et entrees lues, sans corps");
+        verifier(d.estStatique("s3"), "methods (Abstract, Static)");
+        auto t = d.methodes.find("t");
+        verifier(t != d.methodes.end() && t->second->etiquettes.size() == 1 &&
+                     t->second->etiquettes[0] == "Test",
+                 "methods (Test, TestTags = {...}) : l'etiquette Test");
+        verifier(d.evenements.size() == 1 && d.evenements[0] == "Change",
+                 "events (ListenAccess = ...) : le seul evenement declare");
+    }
+    bool refuse = false;
+    try {
+        compiler("classdef A\n properties (Access = foo) x\n end\nend\n", "<test>");
+    } catch (const ErreurMatlab&) {
+        refuse = true;
+    }
+    verifier(refuse, "Access = foo est refuse");
 }
 
 void testArithmetique() {
@@ -543,6 +610,48 @@ void testTramage() {
     verifier(noirceur(im) > 2, "tramage : un caractere sans glyphe se voit");
 }
 
+// La pile : sur une pile d'un mégaoctet, une récursion sans fin s'arrête
+// avant la limite de 400 appels, par MATLAB:recursionLimit, avec un message
+// qui dit que la pile du programme manque.
+void testPile() {
+    std::string erreurPile;
+    FilPile petit([&]() {
+        try {
+            executer("f = @(g, n) g(g, n + 1); f(f, 0);", "f");
+        } catch (const ErreurMatlab& e) {
+            erreurPile = e.identifiant + " | " + e.message;
+        }
+    }, std::size_t(1) << 20);
+    petit.joindre();
+    verifier(erreurPile.rfind("MATLAB:recursionLimit | ", 0) == 0,
+             "pile : une recursion sans fin leve MATLAB:recursionLimit");
+    verifier(erreurPile.find("Out of program stack at recursion depth") != std::string::npos,
+             "pile : le message dit que la pile du programme manque");
+    // Un fil dont la pile demandée ne peut être réservée (1 To) part quand
+    // même, sur une pile plus petite, au lieu de lever une exception qu'un
+    // lanceur de travailleurs ne traiterait pas.
+    verifier(pileRestante() > 0, "pile : il en reste au fil principal");
+    bool parti = false;
+    std::size_t restanteFil = 0;
+    FilPile grand([&]() {
+        parti = true;
+        restanteFil = pileRestante();
+    }, std::size_t(1) << 40);
+    grand.joindre();
+    verifier(parti, "pile : un fil a pile demesuree part sur une pile plus petite");
+    verifier(restanteFil > (std::size_t(1) << 20) / 2, "pile : le fil a au moins 1 Mo");
+    // Un fil de 4 Mo mesure environ 4 Mo : ni les 512 Ko d'un fil créé
+    // sans taille sous macOS, ni les 8 Mo du fil principal. La tolérance
+    // d'un mégaoctet couvre l'arrondi du système (pages, page de garde
+    // comptée ou non : sous macOS la mesure dépasse un peu 4 Mo) et ce que
+    // le fil a déjà utilisé.
+    std::size_t restanteMoyen = 0;
+    FilPile moyen([&]() { restanteMoyen = pileRestante(); }, std::size_t(4) << 20);
+    moyen.joindre();
+    verifier(restanteMoyen > (std::size_t(3) << 20) && restanteMoyen < (std::size_t(5) << 20),
+             "pile : la pile demandee est celle qu'on mesure, a 1 Mo pres");
+}
+
 int main() {
     matlibre::ConsoleUtf8 console;
     struct Cas {
@@ -556,7 +665,7 @@ int main() {
         {"texte", testTexte},           {"affichage", testAffichage},
         {"signal", testSignal},         {"erreurs", testErreurs},
         {"suggestion", testSuggestion}, {"edition de ligne", testEditionLigne},
-        {"tramage", testTramage},
+        {"tramage", testTramage},       {"pile", testPile},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";

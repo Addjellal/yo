@@ -138,6 +138,8 @@ CUMMIN  Minimum courant.
 CUMPROD  Produit cumulé.
     CUMPROD(X) rend les produits successifs.
     CUMPROD(X,DIM) travaille selon la dimension DIM.
+    Le résultat est de la classe de X (un logique donne un double) : un
+    entier sature à chaque pas, un int64 ou un uint64 reste exact.
 
     Syntaxe
        y = cumprod(x)
@@ -145,6 +147,7 @@ CUMPROD  Produit cumulé.
 
     Exemples
        cumprod([1 2 3 4])                     % [1 2 6 24]
+       cumprod(int8([100 2 -1]))              % [100 127 -127]
        cumprod([1 2; 3 4])
        factorielles = cumprod(1:5)
 
@@ -158,6 +161,9 @@ CUMSUM  Somme cumulée.
     B = CUMSUM(A) rend les sommes partielles : B(k) est la somme des k
     premiers éléments. Sur une matrice, travaille par colonnes.
     B = CUMSUM(A,DIM) selon la dimension DIM.
+    B est de la classe de A (un logique donne un double) : un entier
+    sature à chaque pas, dans l'ordre, et un int64 ou un uint64 se cumule
+    exactement, au-delà de 2^53 ; un single cumule en simple précision.
 
     Syntaxe
        B = cumsum(A)
@@ -166,6 +172,7 @@ CUMSUM  Somme cumulée.
     Exemples
 
        cumsum([1 2 3 4])              % [1 3 6 10]
+       cumsum(int8([100 100 -100]))   % [100 127 27]
        pas = 0.1;  y = sin(0:pas:pi);
        aire = cumsum(y) * pas;        % intégration rectangulaire
 
@@ -222,6 +229,8 @@ DIFF  Différences entre éléments voisins.
     Y = DIFF(X) rend X(2:end) - X(1:end-1) : un élément de moins que X.
     Y = DIFF(X,N) applique DIFF N fois.
     Y = DIFF(X,N,DIM) selon la dimension DIM.
+    La différence est celle de MATLAB : un tableau d'entiers la donne
+    dans sa classe, saturée (exacte pour un int64), un single reste single.
 
     Syntaxe
        Y = diff(X)
@@ -231,6 +240,7 @@ DIFF  Différences entre éléments voisins.
     Exemples
 
        diff([1 4 9 16])               % [3 5 7]
+       diff(uint8([5 3]))             % 0 : la classe uint8 sature
        x = 0:0.1:1;  y = x.^2;
        pente = diff(y) ./ diff(x);    % dérivée approchée
        if all(diff(x) > 0)
@@ -473,8 +483,9 @@ SORT  Trie dans l'ordre croissant.
     [B,I] = SORT(A) rend en plus la permutation : B = A(I).
     B = SORT(A,DIM) trie selon la dimension DIM.
 
-    Les NaN sont placés en fin. Un complexe est trié par module, puis
-    par argument.
+    Les NaN sont placés en fin dans l'ordre croissant, en tête dans
+    l'ordre décroissant. Un complexe est trié par module, puis par
+    argument dans ]-pi, pi]. Le tri est stable.
 
     Syntaxe
        B = sort(A)
@@ -486,6 +497,7 @@ SORT  Trie dans l'ordre croissant.
 
        sort([3 1 2])              % [1 2 3]
        sort([3 1 2], 'descend')   % [3 2 1]
+       sort([1 NaN 3], 'descend') % [NaN 3 1]
        cle = [30 10 20];
        tableau = ['c'; 'a'; 'b'];
        [~,i] = sort(cle);         % trier autre chose par la même clé
@@ -527,8 +539,8 @@ SUM  Somme des éléments.
     S = SUM(...,'omitnan') ignore les NaN.
     S = SUM(...,TYPE) fixe la classe de S : 'default' (un single reste
     single, tout le reste donne un double — un entier aussi), 'double', ou
-    'native' (la classe de A : un entier sature, et un int64 se somme
-    exactement sur ses 64 bits).
+    'native' (la classe de A : un entier sature à chaque pas, dans
+    l'ordre, et un int64 se somme exactement sur ses 64 bits).
 
     Syntaxe
        S = sum(A)
@@ -641,6 +653,9 @@ UNIQUE  Valeurs distinctes, triées.
     C = A(IA) et A = C(IC).
     C = UNIQUE(A,'stable') garde l'ordre d'apparition.
     C = UNIQUE(A,'rows') travaille sur les lignes d'une matrice.
+
+    L'ordre est celui de SORT : un complexe se range par module, puis
+    par argument. Chaque NaN est distinct et se range en fin.
 
     Syntaxe
        C = unique(A)

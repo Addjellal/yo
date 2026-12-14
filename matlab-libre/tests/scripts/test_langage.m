@@ -1198,10 +1198,24 @@ addpath(dossierVie);
 if exist('/proc/self/status', 'file') == 2
     memoireVie = @() str2double(regexp(fileread('/proc/self/status'), ...
                                        'VmRSS:\s*(\d+)', 'tokens', 'once'));
-    for kVie = 1:3
-        rehash();
-        vieFichierEssai();
-        strjoin({'a', 'b'}, '-');
+    % Une chauffe jusqu'a stabilite : sous AddressSanitizer, la memoire
+    % liberee passe d'abord par une quarantaine (256 Mo), qui grossit la
+    % memoire residente tant qu'elle n'est pas pleine, quelle que soit la
+    % quantite liberee a chaque tour. Une fuite, elle, ne se stabilise
+    % pas : la chauffe s'arrete au bout de 40 blocs, et la mesure qui
+    % suit la voit encore.
+    precedenteVie = memoireVie();
+    for blocVie = 1:40
+        for kVie = 1:25
+            rehash();
+            vieFichierEssai();
+            strjoin({'a', 'b'}, '-');
+        end
+        actuelleVie = memoireVie();
+        if actuelleVie - precedenteVie < 2000
+            break;
+        end
+        precedenteVie = actuelleVie;
     end
     avantVie = memoireVie();
     for kVie = 1:150
@@ -1466,6 +1480,30 @@ assert(resultatScriptPrive == 30, 'un script du dossier voit ses privees');
 rmpath(dossierPublic);
 rmdir(dossierPublic, 's');
 
+% La limite de recursion est atteinte par une erreur, jamais par un
+% plantage : par une fonction qui s'appelle sans fin, par une fonction
+% anonyme qui se rappelle, et par un eval qui se rappelle.
+for k = 1:3
+    identifiant = '';
+    try
+        if k == 1
+            recursionSansFin(0);
+        elseif k == 2
+            anonymeSansFin = @(g, n) g(g, n + 1);
+            anonymeSansFin(anonymeSansFin, 0);
+        else
+            % eval qui se rappelle n'empile pas de portee : seule la
+            % mesure de la pile l'arrete.
+            evalSansFin = 'eval(evalSansFin)';
+            eval(evalSansFin);
+        end
+    catch err
+        identifiant = err.identifier;
+    end
+    assert(strcmp(identifiant, 'MATLAB:recursionLimit'), sprintf('limite de recursion %d', k));
+end
+disp('recursion : ok');
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)
@@ -1609,4 +1647,9 @@ end
 
 function y = premierCow(x)
     y = x(1);
+end
+
+% S'appelle jusqu'a la limite de recursion.
+function r = recursionSansFin(n)
+    r = recursionSansFin(n + 1);
 end

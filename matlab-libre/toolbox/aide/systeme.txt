@@ -1238,20 +1238,6 @@ MATLAB  Espace de noms des utilitaires du langage.
 
     Voir aussi ISVARNAME, GENVARNAME, FIELDNAMES.
 
-### runtests
-RUNTESTS  Exécute les scripts de test d'un dossier.
-    RUNTESTS(DOSSIER) exécute les fichiers « test_*.m » et rend le compte
-    rendu.
-
-    Syntaxe
-       resultats = runtests(dossier)
-
-    Exemples
-       % resultats = runtests('tests/scripts');
-       disp('runtests exécute une campagne entière');
-
-    Voir aussi ASSERT, ERROR, PROFILE.
-
 ### weekday
 WEEKDAY  Jour de la semaine d'une date.
     [N,NOM] = WEEKDAY(D) rend le numéro — 1 pour dimanche — et son nom.

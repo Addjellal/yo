@@ -762,7 +762,7 @@ void afficherResultat(Interpreteur& it, const std::string& nom, const Valeur& v)
         if (!compact) os << "\n";
     }
     if (it.estCarte(v)) ecrireCarte(os, it, v, compact);
-    else ecrireValeur(os, v, format, compact, 80, nom);
+    else ecrireValeur(os, it.vueVisible(v), format, compact, 80, nom);
     if (!compact) os << "\n";
 }
 
