@@ -1282,6 +1282,14 @@ fv = figure; box on;
 assert(numel(get(fv, 'Children')) == 1, 'box cree l''axe');
 clf; lighting gouraud;
 assert(numel(get(fv, 'Children')) == 1, 'lighting cree l''axe');
+% Une commande qui vise un axe d'une autre figure ne cree rien dans la
+% figure courante, et rend le texte de l'axe vise.
+fv1 = figure; axv1 = gca; fv2 = figure;
+title(axv1, 't'); xlabel(axv1, 'x'); xlim(axv1, [0 1]); zlim(axv1, [0 1]);
+view(axv1, 3); colorbar(axv1); clim(axv1, [0 1]); shading(axv1, 'flat');
+legend(axv1, 'a');
+assert(isempty(get(fv2, 'Children')), 'f(ax,...) ne cree pas d''axe ailleurs');
+close all
 % ishold apres delete d'un axe lit l'axe que le trace suivant visera.
 clf; a1 = subplot(2,1,1); hold on; plot(1:3); a2 = subplot(2,1,2); delete(a2);
 assert(ishold, 'ishold apres delete : l''axe tenu');
