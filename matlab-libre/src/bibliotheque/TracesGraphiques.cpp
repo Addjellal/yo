@@ -1794,11 +1794,13 @@ FONCTION(fnGrid) {
 // crée une et rend faux (page ishold) ; il ne crée pas d'axe pour autant.
 FONCTION(fnIshold) {
     INUTILISE
+    // Un axeCourant hors bornes (après delete d'un axe) revient au premier,
+    // comme le fait axesCourants : c'est l'axe que le tracé suivant vise.
     auto f = figureCourante(it);
-    if (f->axeCourant < 0 || f->axeCourant >= (int)f->axes.size() ||
-        !f->axes[(std::size_t)f->axeCourant])
-        return {Valeur::booleen(false)};
-    return {Valeur::booleen(f->axes[(std::size_t)f->axeCourant]->tenir)};
+    if (f->axes.empty()) return {Valeur::booleen(false)};
+    if (f->axeCourant < 0 || f->axeCourant >= (int)f->axes.size()) f->axeCourant = 0;
+    const auto& a = f->axes[(std::size_t)f->axeCourant];
+    return {Valeur::booleen(a && a->tenir)};
 }
 
 FONCTION(fnHold) {
@@ -2956,7 +2958,13 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
 FONCTION(fnFill3) { return faces(it, args, nargout, true, "fill3"); }
 FONCTION(fnPatchFaces) { return faces(it, args, nargout, false, "patch"); }
 
-FONCTION(fnBox) { INUTILISE return {}; }
+// box on|off : sans effet sur le dessin, mais elle vise l'axe courant, que
+// gca crée s'il manque (E67) ; « box(ax, ...) » vise l'axe donné.
+FONCTION(fnBox) {
+    INUTILISE
+    if (args.empty() || !estPoigneeAxes(args[0])) axesCourants(it);
+    return {};
+}
 // shading faceted | flat | interp : le rendu des surfaces de l'axe
 // courant — mailles bordées de noir, mailles sans bord, couleurs fondues.
 FONCTION(fnShading) {

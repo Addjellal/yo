@@ -18,6 +18,10 @@ function h = light(varargin)
 %      light('Position', [1 1 1]);       % accepte, sans effet
 %
 %   Voir aussi LIGHTING, MATERIAL, SURFL, SURF, SHADING.
+    % Elle vise l'axe courant, que gca cree s'il manque (E67).
+    if nargin == 0 || ~isgraphics(varargin{1}, 'axes')
+        gca;
+    end
     h = [];
     if nargout == 0
         clear h;

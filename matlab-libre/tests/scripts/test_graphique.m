@@ -1277,6 +1277,17 @@ assert(isempty(get(groot, 'CurrentFigure')));
 xlabel('x');
 assert(numel(get(gcf, 'Children')) == 1, 'xlabel cree figure et axe');
 close all
+% Les commandes sans effet sur le dessin visent l'axe courant et le creent.
+fv = figure; box on;
+assert(numel(get(fv, 'Children')) == 1, 'box cree l''axe');
+clf; lighting gouraud;
+assert(numel(get(fv, 'Children')) == 1, 'lighting cree l''axe');
+% ishold apres delete d'un axe lit l'axe que le trace suivant visera.
+clf; a1 = subplot(2,1,1); hold on; plot(1:3); a2 = subplot(2,1,2); delete(a2);
+assert(ishold, 'ishold apres delete : l''axe tenu');
+plot(3:-1:1);
+assert(numel(get(a1, 'Children')) == 2);
+close all
 
 % Les enfants d'une figure sont ses axes : sans eux, un parcours de
 % l'arbre graphique s'arretait a la figure.
