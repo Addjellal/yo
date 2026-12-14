@@ -359,17 +359,17 @@ int main(int argc, char** argv) {
         // une figure publiée en retard peut arriver entre deux gestes. On
         // traite ce qui est en attente, on fixe la taille, on repeint (les
         // cadres suivent), et l'on attend que l'axe montre la largeur
-        // LARGEUR et un bas plus petit que BASMAX ; le geste vise alors le
+        // LARGEUR et une borne de gauche (xmin) sous XMINMAX ; le geste vise le
         // centre de l'axe tel qu'il est dessiné.
         QPointF centre;
-        auto preparer = [&](double largeur, double basMax) {
+        auto preparer = [&](double largeur, double xminMax) {
             const bool pret = attendre([&] {
                 vue->resize(640, 480);
                 QImage image(640, 480, QImage::Format_ARGB32);
                 vue->render(&image);
                 if (vue->cadres().size() != 1) return false;
                 const matlibre::CadreAxe& c = vue->cadres()[0];
-                return std::fabs((c.xmax - c.xmin) - largeur) < 1e-9 && c.xmin < basMax;
+                return std::fabs((c.xmax - c.xmin) - largeur) < 1e-9 && c.xmin < xminMax;
             });
             if (pret) {
                 const matlibre::CadreAxe& c = vue->cadres()[0];
