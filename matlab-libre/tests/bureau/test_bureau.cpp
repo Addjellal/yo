@@ -447,7 +447,7 @@ int main(int argc, char** argv) {
         VueFigure* videVue = vueDe(8);
         verifier(videVue && videVue->cadres().empty(), "une figure neuve n'a pas d'axe");
         if (videVue) {
-            QImage blanc(640, 480, QImage::Format_ARGB32);
+            QImage blanc(videVue->size(), QImage::Format_ARGB32);
             videVue->render(&blanc);
             bool uni = true;
             for (int y = 0; y < blanc.height() && uni; y += 7)
