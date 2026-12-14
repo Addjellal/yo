@@ -19,7 +19,7 @@ des classes), E4 (événements et écouteurs) et E5 (`matlab.unittest`).
 Trouvé en route et corrigé : la pile manquait avant la limite de 400
 appels récursifs (plantage sous Windows et sous ASan) ; une fonction
 anonyme qui se rappelle s'arrête maintenant sur `MATLAB:recursionLimit`.
-Ajoutés au tableau : E68 (accordé le 14 décembre, lot à part) à E71.
+Ajoutés au tableau : E68 (accordé le 14 décembre, lot à part) à E72.
 
 Faits dans la session du 7 au 12 décembre,
 par trois équipes en parallèle : E16 jusqu'au bout (l'export des figures
@@ -304,6 +304,7 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E69 | **Objets, signalés en route par l'équipe langage** (à reproduire et à confronter à la documentation au début du lot) : les éléments d'un tableau d'objets poignées perdent leur identité (`delete(els)` échoue, `r.Hs(2).X = 5` refusé), `==` entre poignées, `@MaClasse`, `import`, une classe du dossier courant hors du chemin, `mfilename` dans une méthode, `obj = obj@Parent(args);` refusé par l'analyseur, une sous-classe d'`MException` levée par `throw`, `o'` face à `o + 1` sur des méthodes privées, un écouteur dont le rappel capture sa source qui reste en mémoire (pas de ramasse-cycles) | ●● | M | moyen (cœur) | |
 | E70 | **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
 | E71 | **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
+| E72 | **Un axe donné en tête ignoré** (trouvé par la relecture de la PR 17) : `surf(ax,…)`, `mesh(ax,…)`, `scatter(ax,…)` tracent dans la figure courante quand `ax` est dans une autre ; `plot(ax,…)`, `hold(ax,…)`, `grid(ax,…)`, `axis(ax,…)`, `cla(ax)`, `xticks(ax,…)`, `xticklabels(ax,…)` agissent sur l'axe courant ; `ishold(ax)` ne lit pas son argument. Défaut antérieur à E67 ; `title`, `xlim`, `legend`, `colorbar`, `view`… lisent déjà leur axe (PR 17) | ●● | S | faible | |
 
 ## Ordre proposé
 
