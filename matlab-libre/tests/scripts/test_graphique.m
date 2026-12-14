@@ -1290,6 +1290,11 @@ view(axv1, 3); colorbar(axv1); clim(axv1, [0 1]); shading(axv1, 'flat');
 legend(axv1, 'a');
 assert(isempty(get(fv2, 'Children')), 'f(ax,...) ne cree pas d''axe ailleurs');
 close all
+axv1 = subplot(2,1,1); axv2 = subplot(2,1,2);
+tv = title(axv1, 'A'); set(tv, 'String', 'B');
+assert(strcmp(get(get(axv1, 'Title'), 'String'), 'B'));
+assert(isempty(get(get(axv2, 'Title'), 'String')));
+close all
 % ishold apres delete d'un axe lit l'axe que le trace suivant visera.
 clf; a1 = subplot(2,1,1); hold on; plot(1:3); a2 = subplot(2,1,2); delete(a2);
 assert(ishold, 'ishold apres delete : l''axe tenu');

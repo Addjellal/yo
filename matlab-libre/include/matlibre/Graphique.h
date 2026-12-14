@@ -490,6 +490,8 @@ Valeur poigneeAxesCourants(Interpreteur& it);
 // La poignee du titre ou d'une etiquette de l'axe courant : « title »,
 // « xlabel » et « ylabel » la rendent quand on la demande.
 Valeur poigneeTexteCourant(Interpreteur& it, const std::string& cible);
+// Le même texte (titre, étiquette, légende, barre) de l'axe A, où qu'il soit.
+Valeur poigneeTexteDe(Interpreteur& it, const Axes& a, const std::string& cible);
 Valeur poigneeFigureCourante(Interpreteur& it);
 // Pose une propriété d'une figure par son numéro (« figure('Color','w') ») :
 // la même règle que « f.Color = 'w' » ; un nom inconnu est refusé.

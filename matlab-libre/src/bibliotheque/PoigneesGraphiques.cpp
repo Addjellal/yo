@@ -1304,6 +1304,16 @@ Valeur poigneeTexteCourant(Interpreteur& it, const std::string& cible) {
     return poigneeTexte(figureCourante(it)->numero, a->identifiant, cible.c_str());
 }
 
+Valeur poigneeTexteDe(Interpreteur& it, const Axes& a, const std::string& cible) {
+    // La figure qui porte l'axe : « title(ax1,...) » rend le titre de ax1,
+    // même quand l'axe courant est ailleurs.
+    for (const auto& kv : it.figures)
+        if (kv.second)
+            for (const auto& b : kv.second->axes)
+                if (b.get() == &a) return poigneeTexte(kv.first, a.identifiant, cible.c_str());
+    return poigneeTexteCourant(it, cible);
+}
+
 Valeur poigneeFigureCourante(Interpreteur& it) {
     auto f = figureCourante(it);
     return poignee(CLASSE_FIGURE, f->numero, 0);

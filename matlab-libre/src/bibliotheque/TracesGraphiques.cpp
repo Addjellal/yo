@@ -1650,7 +1650,7 @@ std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
             a->interpretes[droite ? "ylabeldroite" : cible] = interpreteDepuis(args[k + 1]);
         else if (nom == "fontsize" && cible == "title") a->taillePoliceTitre = args[k + 1].scal();
     }
-    if (nargout > 0) return {poigneeTexteCourant(it, cible)};
+    if (nargout > 0) return {poigneeTexteDe(it, *a, cible)};
     return {};
 }
 
@@ -1699,7 +1699,7 @@ FONCTION(fnLegend) {
         }
         if (commande == "show" || commande == "toggle") {
             a->legendeVisible = commande == "show" ? true : !a->legendeVisible;
-            if (nargout > 0) return {poigneeTexteCourant(it, "legend")};
+            if (nargout > 0) return {poigneeTexteDe(it, *a, "legend")};
             return {};
         }
         if (commande == "boxoff" || commande == "boxon") {
@@ -1782,7 +1782,7 @@ FONCTION(fnLegend) {
     a->legendeVisible = true;
     // MATLAB rend la poignee de la legende : « l = legend(...) » sert a
     // la deplacer ou a la masquer ensuite.
-    if (nargout > 0) return {poigneeTexteCourant(it, "legend")};
+    if (nargout > 0) return {poigneeTexteDe(it, *a, "legend")};
     return {};
 }
 
@@ -2651,7 +2651,7 @@ FONCTION(fnColorbar) {
         }
     }
     a->barreCouleurs = visible;
-    if (nargout > 0 && visible) return {poigneeTexteCourant(it, "colorbar")};
+    if (nargout > 0 && visible) return {poigneeTexteDe(it, *a, "colorbar")};
     return {};
 }
 // scatter(x,y), scatter(x,y,sz), scatter(x,y,sz,c), scatter(...,'filled'),
