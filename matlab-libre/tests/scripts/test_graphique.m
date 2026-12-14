@@ -1295,6 +1295,11 @@ tv = title(axv1, 'A'); set(tv, 'String', 'B');
 assert(strcmp(get(get(axv1, 'Title'), 'String'), 'B'));
 assert(isempty(get(get(axv2, 'Title'), 'String')));
 close all
+% delete d'un axe place avant l'axe courant : l'axe courant reste le meme.
+av1 = subplot(3,1,1); av2 = subplot(3,1,2); av3 = subplot(3,1,3); hold on; plot(1:3);
+delete(av1);
+assert(ishold && isequal(gca, av3), 'delete garde l''axe courant');
+close all
 % ishold apres delete d'un axe lit l'axe que le trace suivant visera.
 clf; a1 = subplot(2,1,1); hold on; plot(1:3); a2 = subplot(2,1,2); delete(a2);
 assert(ishold, 'ishold apres delete : l''axe tenu');

@@ -1374,6 +1374,13 @@ bool supprimerGraphique(Interpreteur& moteur, const Valeur& p) {
         for (std::size_t k = 0; k < f->axes.size(); ++k)
             if (f->axes[k] && f->axes[k]->identifiant == identifiantAxe) {
                 f->axes.erase(f->axes.begin() + (long)k);
+                // L'axe courant garde son objet : un axe effacé avant lui
+                // décale son rang. S'il est effacé lui-même, la figure en
+                // garde un (« there is always a current axes », page
+                // Figure, CurrentAxes) : le dernier créé, celui du dessus.
+                if ((int)k < f->axeCourant) --f->axeCourant;
+                else if ((int)k == f->axeCourant)
+                    f->axeCourant = f->axes.empty() ? 0 : (int)f->axes.size() - 1;
                 break;
             }
     }

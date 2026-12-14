@@ -263,6 +263,10 @@ qu'ils ne font pas encore comme MATLAB.
   et une figure créée). La propriété `NextPlot` de la figure (`'new'`,
   `'replace'`, `'replacechildren'`) n'est pas lue : la figure courante
   est toujours réutilisée, comme avec `'add'`, la valeur par défaut.
+- **`delete` de l'axe courant** : la page Figure (propriété
+  `CurrentAxes`) dit qu'une figure qui a des axes en a toujours un
+  courant, sans dire lequel ; MatLibre prend le dernier créé, celui du
+  dessus.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
   `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;
