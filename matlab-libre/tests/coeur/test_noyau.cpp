@@ -640,11 +640,16 @@ void testPile() {
     grand.joindre();
     verifier(parti, "pile : un fil a pile demesuree part sur une pile plus petite");
     verifier(restanteFil > (std::size_t(1) << 20) / 2, "pile : le fil a au moins 1 Mo");
-    bool mesuree = false;
-    FilPile moyen([&]() { mesuree = pileRestante() < (std::size_t(4) << 20); },
-                  std::size_t(4) << 20);
+    // Un fil de 4 Mo mesure environ 4 Mo : ni les 512 Ko d'un fil créé
+    // sans taille sous macOS, ni les 8 Mo du fil principal. La tolérance
+    // d'un mégaoctet couvre l'arrondi du système (pages, page de garde
+    // comptée ou non : sous macOS la mesure dépasse un peu 4 Mo) et ce que
+    // le fil a déjà utilisé.
+    std::size_t restanteMoyen = 0;
+    FilPile moyen([&]() { restanteMoyen = pileRestante(); }, std::size_t(4) << 20);
     moyen.joindre();
-    verifier(mesuree, "pile : la pile demandee est celle qu'on mesure");
+    verifier(restanteMoyen > (std::size_t(3) << 20) && restanteMoyen < (std::size_t(5) << 20),
+             "pile : la pile demandee est celle qu'on mesure, a 1 Mo pres");
 }
 
 int main() {
