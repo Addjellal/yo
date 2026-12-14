@@ -11,7 +11,17 @@ l'interpréteur le 1er décembre 2026.
 Il se tient à jour à chaque session : un écart comblé est marqué
 **fait**, avec son commit.
 
-**État au 12 décembre 2026.** Faits dans la session du 7 au 12 décembre,
+**État au 14 décembre 2026.** Fusionnée le 14 décembre (PR 13,
+`62a50f3`), la PR de l'équipe langage : la troisième étape de P43 (E1 :
+cumuls, tris, ensembles, `idivide`, opérations sur les bits, `typecast`,
+deux-points exacts sur les entiers de 64 bits), E3 (attributs d'accès
+des classes), E4 (événements et écouteurs) et E5 (`matlab.unittest`).
+Trouvé en route et corrigé : la pile manquait avant la limite de 400
+appels récursifs (plantage sous Windows et sous ASan) ; une fonction
+anonyme qui se rappelle s'arrête maintenant sur `MATLAB:recursionLimit`.
+Ajoutés au tableau : E68 (accordé le 14 décembre, lot à part) à E71.
+
+Faits dans la session du 7 au 12 décembre,
 par trois équipes en parallèle : E16 jusqu'au bout (l'export des figures
 en PNG, sans dépendance), E10 (les couleurs relues en triplet), le
 `UserData` des objets graphiques, E21 (`uicontrol`, `uiwait`) et E22 (les
@@ -63,11 +73,11 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E1 | **P43 — `int64`/`uint64` exacts. Première étape faite** (6 décembre) : les 64 bits exacts portés par le tampon à côté des doubles (`Entiers64.h`) ; `intmax`, `intmin`, `int64(…)`, l'affichage, `+ - * / ^` et les comparaisons sur 128 bits, `isequal`, l'indexation, l'écriture, la suppression, la concaténation, la transposée, `sprintf('%d')`, `num2str`, `int2str`, `mat2str`, les `.mat`. **Deuxième étape faite** : `sum` et `prod` (`'native'` exact, `'double'`, et un `single` qui reste `single`), `max`, `min`, `abs`. **Reste** : `cumsum`, `cumprod`, `sort`, `unique`, `idivide`, `bitshift`, `bitand`…, `typecast`, les deux-points, `colon`, `str2num`/`sscanf` | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
+| E1 | **P43 — `int64`/`uint64` exacts. Première étape faite** (6 décembre) : les 64 bits exacts portés par le tampon à côté des doubles (`Entiers64.h`) ; `intmax`, `intmin`, `int64(…)`, l'affichage, `+ - * / ^` et les comparaisons sur 128 bits, `isequal`, l'indexation, l'écriture, la suppression, la concaténation, la transposée, `sprintf('%d')`, `num2str`, `int2str`, `mat2str`, les `.mat`. **Deuxième étape faite** : `sum` et `prod` (`'native'` exact, `'double'`, et un `single` qui reste `single`), `max`, `min`, `abs`. **Troisième étape faite** (PR 13, `6652173` à `f0f24ba`, fusionnée le 14 décembre) : `cumsum`, `cumprod`, `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`, `intersect`, `setdiff`, `mod`, `rem`, `idivide`, les opérations sur les bits, `typecast`, les deux-points, `colon`, `diff`. **Reste** en double (liste dans `hors-fonctions.md`) : `floor`, `ceil`, `fix`, `round`, `flip`, `circshift`, `repmat`, `permute`, `triu`, `tril`, `diag`, `find`, `arrayfun`, `switch`, `string`, `sprintf('%x')`, `dec2bin`, `dec2hex`, `median`, `mode`, `jsonencode`, les littéraux `0x…s64` | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
 | E2 | **Fait** (`a7652f2`). Dossiers `private/` : visibles des fichiers du dossier parent et entre eux, avant le chemin | ●●● | S | faible | |
-| E3 | **Attributs d'accès des classes** (`Access = private`, `SetAccess`, `Hidden`, `Constant`, `Abstract`, `Sealed`) lus et ignorés : rien n'est privé, aucune erreur où MATLAB en lève | ●● | M | moyen (code qui en profitait) | visible |
-| E4 | **Événements et écouteurs** : `addlistener`, `notify`, `event.EventData`, `PostSet` sur les propriétés `SetObservable` | ●● | M | faible | |
-| E5 | **`matlab.unittest`** : `TestCase`, `verifyEqual`, `runtests` sur des classes de test, `TestSuite`. Beaucoup de projets ont leurs tests ainsi | ●● | L | faible | |
+| E3 | **Fait** (PR 13, `4624ca5` à `d7a1028`, puis les relectures ; fusionnée le 14 décembre, accordé le 7 décembre). **Attributs d'accès des classes** : `Access`, `GetAccess`, `SetAccess` (listes `{?A,?B}` comprises), `Constant`, `Hidden`, `Abstract`, `Sealed` appliqués, avec les messages de MATLAB là où ils sont publiés (les autres textes sont dans `hors-fonctions.md`) | ●● | M | moyen (code qui en profitait) | visible (accordé) |
+| E4 | **Fait** (PR 13, `422bb4a`, `ef6276f`, fusionnée le 14 décembre). **Événements et écouteurs** : `events`, `addlistener`, `listener`, `notify`, `event.EventData`, `event.listener`, `event.proplistener`, `PreSet`/`PostSet`/`PreGet`/`PostGet`. Manques listés dans `hors-fonctions.md` (sources en tableau, `AbortSet`, `ObjectBeingDestroyed`…) | ●● | M | faible | |
+| E5 | **Fait** (PR 13, `2c31c6c`, `9f2f797`, `910bc44`, puis les relectures ; fusionnée le 14 décembre). **`matlab.unittest`** en langage MATLAB : `TestCase` et ses blocs, 22 qualifications sous 4 formes, `runtests`, `testsuite`, `TestSuite.from*`, `TestResult` ; `matlibre --test` pour l'intégration continue. Reste : E71 | ●● | L | faible | |
 | E6 | **Tolérances que MATLAB refuse** (P23) : `zeros(2)(1)`, `zeros(2.7)`, anonyme appelée avec trop peu d'arguments. Un script qui marche ici peut échouer dans MATLAB | ● | S | moyen | visible |
 | E7 | Interfaces externes : MEX, Python (`py.`), Java, moteur C++ | ● | XL | élevé | dépendance |
 
@@ -290,14 +300,18 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E65 | Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
 | E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
 | E67 | `figure` crée d'office un axe vide, ce que MATLAB ne fait pas selon l'équipe C (`figure; get(gcf,'Children')`) : citer la page Figure Properties au début du lot. En attendant, le premier `uicontrol` retire l'axe s'il est vide. **Accordé le 11 décembre**, lot à part (`TracesGraphiques.cpp`) | ●● | M | moyen (tous les tests graphiques) | visible (accordé) |
+| E68 | **Valeurs par défaut des propriétés** évaluées à chaque objet construit, alors que MATLAB les évalue une seule fois (`x = rand` diffère d'un objet à l'autre, `m = containers.Map()` n'est pas partagée) ; une `Constant`, elle, l'est déjà une fois par classe (`2060483`). Détail et citation dans `hors-fonctions.md`. Vérifier d'abord les fichiers de la boîte à outils qui en dépendraient. **Accordé le 14 décembre**, lot à part | ●● | M | moyen (toolbox) | visible (accordé) |
+| E69 | **Objets, signalés en route par l'équipe langage** (à reproduire et à confronter à la documentation au début du lot) : les éléments d'un tableau d'objets poignées perdent leur identité (`delete(els)` échoue, `r.Hs(2).X = 5` refusé), `==` entre poignées, `@MaClasse`, `import`, une classe du dossier courant hors du chemin, `mfilename` dans une méthode, `obj = obj@Parent(args);` refusé par l'analyseur, une sous-classe d'`MException` levée par `throw`, `o'` face à `o + 1` sur des méthodes privées, un écouteur dont le rappel capture sa source qui reste en mémoire (pas de ramasse-cycles) | ●● | M | moyen (cœur) | |
+| E70 | **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
+| E71 | **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
 
 ## Ordre proposé
 
-Les points 1 à 6 sont faits, avec E64 monté juste après le point 5, et
-le point 8 (E21, E22) le 11 décembre (voir l'état en tête). Le **point
-7**, P43 (`int64` exacts), et le **point 10** (E3, E4, E5) sont finis
-dans la PR de l'équipe langage, qui attend son rebase et l'accord de
-fusion. Ensuite : E67 (accordé), puis le point 9.
+Les points 1 à 6 sont faits, avec E64 monté juste après le point 5, le
+point 8 (E21, E22) le 11 décembre, la troisième étape du **point 7**
+(P43) et le **point 10** (E3, E4, E5) le 14 décembre (voir l'état en
+tête). Ensuite : E67 (fait, PR 17, en attente de fusion), puis le
+point 9, E17 et E18 ; E68 en lot à part.
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)
