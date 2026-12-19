@@ -180,13 +180,21 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   accesseurs, fonctions locales du fichier, fonctions anonymes nées dans
   une méthode) a accès à ses membres restreints, et une valeur par défaut
   s'évalue dans la classe qui la déclare, où elle voit les fonctions
-  locales du fichier et son dossier `private/`. Une `Constant` s'évalue
-  une fois par classe, puis se relit (« Each instance of the class uses
-  the results of the initial evaluation of the expressions without
-  re-evaluation ») ; une autre valeur par défaut, elle, s'évalue encore à
-  chaque objet construit, là où MATLAB l'évalue aussi une seule fois :
-  `x = rand` diffère d'un objet à l'autre, et `m = containers.Map()`
-  donne à chaque objet sa propre carte, que MATLAB partagerait. Les
+  locales du fichier et son dossier `private/`. Une valeur par défaut,
+  constante ou non, s'évalue une fois par classe, au premier usage, puis
+  se relit (« The same default value is then used for all instances of a
+  class ») : `x = rand` vaut la même chose dans chaque objet, et une
+  poignée par défaut (`m = containers.Map()`, un objet d'une classe
+  `handle`) est la même pour tous. Une sous-classe lit les valeurs par
+  défaut héritées de son parent, évaluées une fois dans la classe qui les
+  déclare : la page ne le dit pas en toutes lettres, à confronter à
+  MATLAB. `clear classes` et `clear C` font réévaluer (la seconde oublie
+  aussi les classes qui dérivent de `C`), comme un fichier de classe
+  réécrit, relu à la réindexation suivante (`rehash`, `addpath`, un
+  fichier enregistré dans le bureau) ; un fichier modifié par un autre
+  programme n'est relu qu'alors, et non au retour à l'invite comme dans
+  MATLAB. `clear classes` oublie les classes même quand des objets en
+  existent encore, là où MATLAB avertit et les garde. Les
   messages sont ceux de MATLAB pour la lecture (« Getting the 'X'
   property of the 'C' class is not allowed. »,
   `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte

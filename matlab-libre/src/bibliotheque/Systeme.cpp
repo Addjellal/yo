@@ -703,8 +703,21 @@ FONCTION(fnClear) {
         } else if (n == "functions") {
             it.reindexerChemin();
             it.persistantes.clear();
+        } else if (n == "classes") {
+            // « clear classes » efface les variables, les fonctions et les
+            // définitions de classes : les valeurs par défaut et les
+            // constantes se réévaluent au prochain usage (« If you clear a
+            // class, then MATLAB reinitializes the class by reevaluating
+            // the expressions »).
+            for (const auto& v : it.nomsVariables()) it.effacerVariable(v);
+            it.persistantes.clear();
+            it.reindexerChemin();
+            it.oublierClasses();
         } else {
             it.effacerVariable(n);
+            // « clear C » oublie la classe C (« To clear a particular class,
+            // use clear myClass ») et celles qui en dérivent.
+            it.oublierClasse(n);
             // « clear f » décharge la fonction f : ses variables persistantes
             // repartent de zéro au prochain appel.
             const std::string prefixe = n + "::";

@@ -253,7 +253,9 @@ PATH  Chemin de recherche.
 ### rehash
 REHASH  Reconstruit l'index des fonctions du chemin.
     REHASH fait relire les dossiers du chemin : un fichier qu'on vient
-    d'écrire devient appelable sans redémarrer.
+    d'écrire devient appelable sans redémarrer. Une classe dont le fichier
+    a changé se relit ; les autres restent chargées, avec leurs valeurs
+    par défaut déjà évaluées.
 
     Syntaxe
        rehash
@@ -403,13 +405,20 @@ CLEAR  Efface des variables de l'espace de travail.
     prochain appel.
     CLEAR ALL efface aussi les fonctions en cache et leurs variables
     persistantes ; CLEAR FUNCTIONS, les fonctions seules.
+    CLEAR CLASSES efface les variables, les fonctions et les définitions
+    de classes : les valeurs par défaut des propriétés et les constantes,
+    évaluées une fois par classe, se réévaluent au prochain usage.
+    CLEAR NOMDECLASSE oublie la seule classe nommée, et celles qui en
+    dérivent.
 
     Syntaxe
        clear
        clear a b
        clear nomDeFonction
+       clear nomDeClasse
        clear all
        clear functions
+       clear classes
 
     Exemples
        aEffacer = 1;
