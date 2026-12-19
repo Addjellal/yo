@@ -16,6 +16,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QImage>
+#include <QContextMenuEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -2749,6 +2750,134 @@ end
                                 compter(QStringLiteral("Liens")) == 5;
                      }, 20000),
                      "et le modele revient a cinq blocs et cinq liens");
+
+            // --- brancher un fil, relier par Ctrl+clic ------------------
+            //
+            // Simulink (« Connect Blocks », « Keyboard Shortcuts and Mouse
+            // Actions ») : Ctrl+glisser un fil, ou le glisser du bouton
+            // droit, en tire une branche ; choisir un bloc puis Ctrl+clic
+            // sur un autre les relie.
+            {
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = add_block(modeleDuBureau, 'gain', 'b1', "
+                    "'Position', [2 5 3.5 6]); "
+                    "modeleDuBureau = add_block(modeleDuBureau, 'gain', 'b2', "
+                    "'Position', [5 5 6.5 6]); "
+                    "modeleDuBureau = add_block(modeleDuBureau, 'gain', 'b3', "
+                    "'Position', [8 5 9.5 6]);"));
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && compter(QStringLiteral("Blocs")) == 8;
+                         }, 20000),
+                         "trois gains de plus pour les branches");
+                auto glisserAvec = [&](QPointF depuis, QPointF vers, Qt::MouseButton bouton,
+                                       Qt::KeyboardModifiers touches) {
+                    QMouseEvent presse(QEvent::MouseButtonPress, depuis,
+                                       toile->mapToGlobal(depuis), bouton, bouton, touches);
+                    QCoreApplication::sendEvent(toile, &presse);
+                    // Qt annonce le menu des la pression sous X11 : il doit
+                    // attendre de savoir si l'on glisse.
+                    if (bouton == Qt::RightButton) {
+                        QContextMenuEvent menu(QContextMenuEvent::Mouse, depuis.toPoint(),
+                                               toile->mapToGlobal(depuis.toPoint()));
+                        QCoreApplication::sendEvent(toile, &menu);
+                    }
+                    const QPointF moitie = (depuis + vers) / 2;
+                    QMouseEvent bouge1(QEvent::MouseMove, moitie, toile->mapToGlobal(moitie),
+                                       Qt::NoButton, bouton, touches);
+                    QCoreApplication::sendEvent(toile, &bouge1);
+                    QMouseEvent bouge2(QEvent::MouseMove, vers, toile->mapToGlobal(vers),
+                                       Qt::NoButton, bouton, touches);
+                    QCoreApplication::sendEvent(toile, &bouge2);
+                    QMouseEvent lache(QEvent::MouseButtonRelease, vers, toile->mapToGlobal(vers),
+                                      bouton, Qt::NoButton, touches);
+                    QCoreApplication::sendEvent(toile, &lache);
+                    QCoreApplication::processEvents();
+                };
+                // La sortie de l'integrateur part deja vers l'ecart et le
+                // Scope : un point de ramification avant les branches.
+                const int jonctionsAvant = toile->jonctions().size();
+                verifier(jonctionsAvant == 1, "le signal de sortie se ramifie deja, une fois");
+                const int fil = toile->lienEntre(QStringLiteral("correcteur"),
+                                                 QStringLiteral("sortie"));
+                verifier(fil >= 0 && !toile->pointSurLien(fil).isNull(),
+                         "la toile sait ou passe le fil correcteur -> sortie");
+                commandeVue.clear();
+                glisserAvec(toile->pointSurLien(fil), viser(QStringLiteral("b1")),
+                            Qt::LeftButton, Qt::ControlModifier);
+                verifier(commandeVue.contains(QLatin1String(
+                             "add_line(modeleDuBureau, 'correcteur', 'b1', 1)")),
+                         "Ctrl+glisser le fil en tire une branche : le signal du correcteur");
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && compter(QStringLiteral("Liens")) == 6;
+                         }, 20000),
+                         "la branche est un lien de plus");
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return toile->jonctions().size() == jonctionsAvant + 1;
+                         }, 20000),
+                         "et la toile marque le point ou le signal se ramifie");
+                commandeVue.clear();
+                const int fil2 = toile->lienEntre(QStringLiteral("correcteur"),
+                                                  QStringLiteral("sortie"));
+                glisserAvec(toile->pointSurLien(fil2), viser(QStringLiteral("b2")),
+                            Qt::RightButton, Qt::NoModifier);
+                verifier(commandeVue.contains(QLatin1String(
+                             "add_line(modeleDuBureau, 'correcteur', 'b2', 1)")),
+                         "glisser le fil du bouton droit en tire une branche aussi");
+                bool menuOuvert = false;
+                for (QMenu* m : toile->findChildren<QMenu*>())
+                    menuOuvert = menuOuvert || m->isVisible();
+                verifier(!menuOuvert, "sans ouvrir le menu du fil");
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && compter(QStringLiteral("Liens")) == 7;
+                         }, 20000),
+                         "un lien de plus encore");
+                // Choisir b1, puis Ctrl+clic sur b3 : b1 alimente b3.
+                QMouseEvent prendre(QEvent::MouseButtonPress, viser(QStringLiteral("b1")),
+                                    toile->mapToGlobal(viser(QStringLiteral("b1"))),
+                                    Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(toile, &prendre);
+                QMouseEvent lacher(QEvent::MouseButtonRelease, viser(QStringLiteral("b1")),
+                                   toile->mapToGlobal(viser(QStringLiteral("b1"))),
+                                   Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(toile, &lacher);
+                commandeVue.clear();
+                QMouseEvent ctrlClic(QEvent::MouseButtonPress, viser(QStringLiteral("b3")),
+                                     toile->mapToGlobal(viser(QStringLiteral("b3"))),
+                                     Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+                QCoreApplication::sendEvent(toile, &ctrlClic);
+                QMouseEvent ctrlLache(QEvent::MouseButtonRelease, viser(QStringLiteral("b3")),
+                                      toile->mapToGlobal(viser(QStringLiteral("b3"))),
+                                      Qt::LeftButton, Qt::NoButton, Qt::ControlModifier);
+                QCoreApplication::sendEvent(toile, &ctrlLache);
+                QCoreApplication::processEvents();
+                verifier(commandeVue.contains(QLatin1String(
+                             "add_line(modeleDuBureau, 'b1', 'b3', 1)")),
+                         "un bloc choisi puis Ctrl+clic sur un autre les relie");
+                verifier(toile->blocChoisi() == QLatin1String("b3"),
+                         "et le bloc vise devient le choix, pour prolonger la chaine");
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && compter(QStringLiteral("Liens")) == 8;
+                         }, 20000),
+                         "le lien est dans le modele");
+                if (const char* capture = std::getenv("MATLIBRE_CAPTURE_BRANCHES"))
+                    toile->grab().save(QString::fromLocal8Bit(capture));
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = delete_block(modeleDuBureau, 'b1'); "
+                    "modeleDuBureau = delete_block(modeleDuBureau, 'b2'); "
+                    "modeleDuBureau = delete_block(modeleDuBureau, 'b3');"));
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && compter(QStringLiteral("Blocs")) == 5 &&
+                                    compter(QStringLiteral("Liens")) == 5 &&
+                                    toile->jonctions().size() == jonctionsAvant;
+                         }, 20000),
+                         "les trois gains retires, le modele revient a cinq blocs");
+            }
 
             // --- nommer et journaliser un signal ---------------------
             //

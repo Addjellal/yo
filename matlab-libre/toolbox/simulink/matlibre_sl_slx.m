@@ -23,7 +23,8 @@ function varargout = matlibre_sl_slx(action, varargin)
 %
 %   MATLIBRE_SL_SLX('ecrire',MODELE,FICHIER) écrit le modèle au format
 %   .slx, dans la disposition des fichiers de Simulink : blocs, liens par
-%   SID, sous-systèmes emboîtés, réglages du solveur. Le fichier se relit
+%   SID — un signal qui va vers plusieurs blocs en une Line à branches —,
+%   sous-systèmes emboîtés, réglages du solveur. Le fichier se relit
 %   par LOAD_SYSTEM.
 %
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
@@ -1128,13 +1129,17 @@ function [lignes, compteur] = ecrireSysteme(modele, lignes, marge, compteur)
         lignes{end + 1} = [marge '  </Block>']; %#ok<AGROW>
     end
     liens = matlibre_sl_liens(modele);
+    % Un signal qui part vers plusieurs blocs s'écrit comme Simulink le
+    % range : une seule Line, qui porte la source, et une Branch par
+    % destination. Les liens d'une même sortie sont réunis, dans l'ordre où
+    % leur première destination paraît.
+    faits = false(1, size(liens, 1));
     for l = 1:size(liens, 1)
-        destination = sprintf('%d#in:%d', sids(liens(l, 2)), liens(l, 3));
-        cible = modele.blocs{liens(l, 2)};
-        controle = portDeControleEcrit(cible, liens(l, 3));
-        if ~isempty(controle)
-            destination = sprintf('%d#%s', sids(liens(l, 2)), controle);
+        if faits(l)
+            continue
         end
+        groupe = find(~faits & liens(:, 1).' == liens(l, 1) & liens(:, 4).' == liens(l, 4));
+        faits(groupe) = true;
         source = sprintf('%d#out:%d', sids(liens(l, 1)), liens(l, 4));
         if portEtatEcrit(modele.blocs{liens(l, 1)}, liens(l, 4))
             source = sprintf('%d#state', sids(liens(l, 1)));
@@ -1146,7 +1151,22 @@ function [lignes, compteur] = ecrireSysteme(modele, lignes, marge, compteur)
                                       matlibre_xml_echapper(nomSignal)); %#ok<AGROW>
         end
         lignes{end + 1} = sprintf('%s    <P Name="Src">%s</P>', marge, source); %#ok<AGROW>
-        lignes{end + 1} = sprintf('%s    <P Name="Dst">%s</P>', marge, destination); %#ok<AGROW>
+        for g = groupe
+            destination = sprintf('%d#in:%d', sids(liens(g, 2)), liens(g, 3));
+            controle = portDeControleEcrit(modele.blocs{liens(g, 2)}, liens(g, 3));
+            if ~isempty(controle)
+                destination = sprintf('%d#%s', sids(liens(g, 2)), controle);
+            end
+            if isscalar(groupe)
+                lignes{end + 1} = sprintf('%s    <P Name="Dst">%s</P>', marge, ...
+                                          destination); %#ok<AGROW>
+            else
+                lignes{end + 1} = sprintf('%s    <Branch>', marge); %#ok<AGROW>
+                lignes{end + 1} = sprintf('%s      <P Name="Dst">%s</P>', marge, ...
+                                          destination); %#ok<AGROW>
+                lignes{end + 1} = sprintf('%s    </Branch>', marge); %#ok<AGROW>
+            end
+        end
         lignes{end + 1} = sprintf('%s  </Line>', marge); %#ok<AGROW>
     end
     if isfield(modele, 'connexions')

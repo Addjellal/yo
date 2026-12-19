@@ -625,6 +625,8 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
             &FenetreSimulink::surBlocsDeplaces);
     connect(toile_, &ToileSimulink::lienDemande, this,
             &FenetreSimulink::surLienDemande);
+    connect(toile_, &ToileSimulink::liensDemandes, this,
+            &FenetreSimulink::surLiensDemandes);
     connect(toile_, &ToileSimulink::blocsSupprimes, this,
             &FenetreSimulink::surBlocsSupprimes);
     connect(toile_, &ToileSimulink::annulationDemandee, this,
@@ -772,6 +774,32 @@ void FenetreSimulink::surLienDemande(const QString& source, const QString& cible
                             : QStringLiteral("« %1 » alimente l'entree %2 de « %3 ».")
                                   .arg(source)
                                   .arg(port)
+                                  .arg(cible));
+}
+
+// Ctrl+clic : les blocs choisis reliés d'un coup au bloc désigné. Une
+// seule ligne, que Ctrl+Z défait d'un coup.
+void FenetreSimulink::surLiensDemandes(const QStringList& sources, const QString& cible,
+                                       const QVector<int>& ports,
+                                       const QVector<int>& sorties) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || sources.isEmpty()) return;
+    QStringList morceaux;
+    for (int k = 0; k < sources.size() && k < ports.size() && k < sorties.size(); ++k) {
+        QString ligne = QStringLiteral("%1 = add_line(%1, %2, %3, %4")
+                            .arg(modele, chaineMatlab(sources[k]), chaineMatlab(cible))
+                            .arg(ports[k]);
+        if (sorties[k] > 1) ligne += QStringLiteral(", %1").arg(sorties[k]);
+        morceaux << ligne + QStringLiteral(");");
+    }
+    envoyerModification(morceaux.join(QLatin1Char(' ')),
+                        sources.size() == 1
+                            ? QStringLiteral("« %1 » alimente l'entree %2 de « %3 ».")
+                                  .arg(sources[0])
+                                  .arg(ports[0])
+                                  .arg(cible)
+                            : QStringLiteral("%1 blocs relies a « %2 ».")
+                                  .arg(sources.size())
                                   .arg(cible));
 }
 

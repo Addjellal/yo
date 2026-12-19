@@ -4270,4 +4270,40 @@ close_system(nomRelu, 0);
 delete(fichierSens);
 fprintf('orientation des blocs en .slx : ok\n');
 
+%% ------------------------------------- les lignes à branches en .slx
+% Un signal qui part vers plusieurs blocs — une branche tirée dans
+% l'éditeur, ou deux ADD_LINE de la même sortie — s'écrit comme Simulink le
+% range : une seule Line, sa source, une Branch par destination. Il
+% s'écrivait en autant de Line que de destinations.
+mb = new_system('branches');
+mb = add_block(mb, 'sine', 'u', 'Frequency', 2);
+mb = add_block(mb, 'gain', 'g', 'Gain', 3);
+mb = add_block(mb, 'gain', 'h', 'Gain', -1);
+mb = add_block(mb, 'sum', 's', 'Signs', '++');
+mb = add_line(mb, 'u', 'g');
+mb = add_line(mb, 'u', 'h');
+mb = add_line(mb, 'u', 's', 2);
+mb = add_line(mb, 'g', 's', 1);
+fichierBranches = [tempname() '.slx'];
+matlibre_sl_slx('ecrire', mb, fichierBranches);
+dossierBranches = tempname();
+unzip(fichierBranches, dossierBranches);
+texteBranches = fileread(fullfile(dossierBranches, 'simulink', 'blockdiagram.xml'));
+rmdir(dossierBranches, 's');
+lignesXml = regexp(texteBranches, '<Line>[\s\S]*?</Line>', 'match');
+assert(numel(lignesXml) == 2, 'deux Line : le signal de u, celui de g');
+avecBranches = lignesXml(contains(lignesXml, '<Branch>'));
+assert(isscalar(avecBranches) && numel(strfind(avecBranches{1}, '<Branch>')) == 3 && ...
+       numel(strfind(avecBranches{1}, 'Name="Src"')) == 1, ...
+       'la sortie de u : une Line, une source, trois Branch');
+assert(isempty(regexp(avecBranches{1}, '<Line>\s*<P Name="Src">[^<]*</P>\s*<P Name="Dst"', ...
+                      'once')), 'la destination est dans les Branch, non sur la Line');
+relu = matlibre_sl_slx('lire', fichierBranches);
+assert(size(relu.liens, 1) == 4, 'relue, la Line a branches rend ses trois liens');
+rA = sim(mb, 1, 0.01);
+rB = sim(relu, 1, 0.01);
+assert(max(abs(rA.signaux.s - rB.signaux.s)) < 1e-12, 'et le modele relu simule de meme');
+delete(fichierBranches);
+fprintf('lignes a branches en .slx : ok\n');
+
 disp('simulink modeles : toutes les verifications passent');

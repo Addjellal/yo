@@ -796,6 +796,20 @@ QMenu* ToileSimulink::menuDuBloc(int bloc, QWidget* parent) {
 }
 
 void ToileSimulink::contextMenuEvent(QContextMenuEvent* evenement) {
+    if (evenement->reason() == QContextMenuEvent::Mouse) {
+        // Le bouton droit tient encore un fil : il peut encore tirer une
+        // branche, le menu attend qu'on le relâche sans avoir glissé.
+        if (droitLien_ >= 0) {
+            droitMenuDiffere_ = true;
+            return;
+        }
+        // Le menu qui suit le relâchement (Windows) n'a pas lieu d'être
+        // quand le geste a tiré une branche.
+        if (droitApresBranche_) {
+            droitApresBranche_ = false;
+            return;
+        }
+    }
     const int sous = blocSous(evenement->pos());
     if (sous >= 0) {
         // Le bloc visé rejoint le choix, comme au clic : les actions du
@@ -854,10 +868,7 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
         return;
     }
 
-    // Le couloir des contre-réactions : sous le plus bas des blocs.
-    double basRetour = blocs_[0].cadre.bottom();
-    for (const BlocToile& b : blocs_) basRetour = qMax(basRetour, b.cadre.bottom());
-    basRetour += hauteurType_ * 1.4;
+    const double basRetour = basDesRetours();
 
     peintre.setPen(QPen(kTrait, 1.2));
     peintre.setBrush(Qt::NoBrush);
@@ -866,6 +877,12 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
                             k == lienChoisi_ ? 2.2 : 1.2));
         dessinerFil(peintre, liens_[k], basRetour);
     }
+    // Le point de ramification d'un signal qui part vers plusieurs blocs.
+    peintre.setPen(Qt::NoPen);
+    peintre.setBrush(kTrait);
+    const double rayon = qBound(2.0, 0.07 * echelle_, 4.5);
+    for (const QPointF& j : jonctions()) peintre.drawEllipse(versEcran(j), rayon, rayon);
+    peintre.setBrush(Qt::NoBrush);
     // Les connexions physiques : sans flèche, puisqu'elles n'ont pas de sens.
     for (int k = 0; k < connexions_.size(); ++k) {
         const QVector<QPointF> points = traceConnexion(connexions_[k]);
@@ -892,7 +909,9 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
     // Le fil qu'on est en train de tirer.
     if (filDepuis_ >= 0) {
         peintre.setPen(QPen(kChoix, 1.6, Qt::DashLine));
-        peintre.drawLine(versEcran(pointSortie(filDepuis_, filSortie_)), filVers_);
+        peintre.drawLine(branche_ ? versEcran(brancheDepuis_)
+                                  : versEcran(pointSortie(filDepuis_, filSortie_)),
+                         filVers_);
     }
     if (physDepuis_ >= 0) {
         peintre.setPen(QPen(kPhysique, 1.6, Qt::DashLine));
@@ -909,10 +928,114 @@ int ToileSimulink::blocSous(const QPointF& ecran) const {
     return -1;
 }
 
-int ToileSimulink::lienSous(const QPointF& ecran) const {
-    double basRetour = 0;
+// Le couloir des contre-réactions : sous le plus bas des blocs.
+double ToileSimulink::basDesRetours() const {
+    if (blocs_.isEmpty()) return 0;
+    double basRetour = blocs_[0].cadre.bottom();
     for (const BlocToile& b : blocs_) basRetour = qMax(basRetour, b.cadre.bottom());
-    basRetour += hauteurType_ * 1.4;
+    return basRetour + hauteurType_ * 1.4;
+}
+
+int ToileSimulink::lienEntre(const QString& source, const QString& cible) const {
+    for (int k = 0; k < liens_.size(); ++k) {
+        const LienToile& l = liens_[k];
+        if (l.source >= 1 && l.source <= blocs_.size() && l.cible >= 1 &&
+            l.cible <= blocs_.size() && blocs_[l.source - 1].nom == source &&
+            blocs_[l.cible - 1].nom == cible)
+            return k;
+    }
+    return -1;
+}
+
+QPointF ToileSimulink::pointSurLien(int lien) const {
+    if (lien < 0 || lien >= liens_.size()) return QPointF();
+    const QVector<QPointF> points = traceLien(liens_[lien], basDesRetours());
+    QPointF milieu;
+    double plusLong = -1;
+    for (int i = 1; i < points.size(); ++i) {
+        const double l = std::hypot(points[i].x() - points[i - 1].x(),
+                                    points[i].y() - points[i - 1].y());
+        if (l > plusLong) {
+            plusLong = l;
+            milieu = (points[i] + points[i - 1]) / 2;
+        }
+    }
+    return plusLong < 0 ? QPointF() : versEcran(milieu);
+}
+
+namespace {
+// Vrai quand P est sur la ligne brisée POINTS, à EPS près.
+bool surLeTrace(const QPointF& p, const QVector<QPointF>& points, double eps = 1e-7) {
+    for (int i = 1; i < points.size(); ++i) {
+        const QPointF a = points[i - 1], b = points[i];
+        const QPointF ab = b - a;
+        const double n2 = ab.x() * ab.x() + ab.y() * ab.y();
+        double t = n2 > 0 ? ((p.x() - a.x()) * ab.x() + (p.y() - a.y()) * ab.y()) / n2 : 0;
+        t = qBound(0.0, t, 1.0);
+        const QPointF q = a + ab * t;
+        if (std::hypot(p.x() - q.x(), p.y() - q.y()) <= eps) return true;
+    }
+    return false;
+}
+
+// L'abscisse curviligne de P le long de POINTS (P supposé dessus).
+double abscisse(const QPointF& p, const QVector<QPointF>& points) {
+    double parcouru = 0;
+    for (int i = 1; i < points.size(); ++i) {
+        const QVector<QPointF> segment = {points[i - 1], points[i]};
+        if (surLeTrace(p, segment))
+            return parcouru + std::hypot(p.x() - points[i - 1].x(), p.y() - points[i - 1].y());
+        parcouru += std::hypot(points[i].x() - points[i - 1].x(),
+                               points[i].y() - points[i - 1].y());
+    }
+    return -1;
+}
+}  // namespace
+
+// Les fils d'un même signal partent tous du même port et se superposent
+// jusqu'à ce qu'ils se séparent : c'est là que Simulink dessine le point de
+// ramification. Chaque branche se compare au fil de la première
+// destination ; le point est le dernier qu'elles ont en commun en partant
+// du port, et il est toujours un sommet de l'un des deux tracés.
+QVector<QPointF> ToileSimulink::jonctions() const {
+    QVector<QPointF> points;
+    const double basRetour = basDesRetours();
+    for (int k = 0; k < liens_.size(); ++k) {
+        int premier = -1;
+        for (int j = 0; j < k && premier < 0; ++j)
+            if (liens_[j].source == liens_[k].source && liens_[j].sortie == liens_[k].sortie)
+                premier = j;
+        if (premier < 0) continue;
+        const QVector<QPointF> ref = traceLien(liens_[premier], basRetour);
+        const QVector<QPointF> autre = traceLien(liens_[k], basRetour);
+        if (ref.size() < 2 || autre.size() < 2) continue;
+        // Les sommets des deux tracés qui sont sur celui de la branche,
+        // rangés le long de la branche.
+        QVector<QPair<double, QPointF>> candidats;
+        for (const QVector<QPointF>* trace : {&ref, &autre})
+            for (const QPointF& p : *trace)
+                if (surLeTrace(p, autre)) candidats.push_back({abscisse(p, autre), p});
+        std::sort(candidats.begin(), candidats.end(),
+                  [](const QPair<double, QPointF>& a, const QPair<double, QPointF>& b) {
+                      return a.first < b.first;
+                  });
+        QPointF commun = autre.first();
+        for (int i = 1; i < candidats.size(); ++i) {
+            const QPointF a = candidats[i - 1].second, b = candidats[i].second;
+            // Le morceau de la branche entre deux candidats est commun aux
+            // deux fils si son milieu l'est, et ses deux bouts.
+            if (!surLeTrace(b, ref) || !surLeTrace((a + b) / 2, ref)) break;
+            commun = b;
+        }
+        if (std::hypot(commun.x() - autre.first().x(), commun.y() - autre.first().y()) > 1e-7 &&
+            std::hypot(commun.x() - autre.last().x(), commun.y() - autre.last().y()) > 1e-7)
+            points.push_back(commun);
+    }
+    return points;
+}
+
+int ToileSimulink::lienSous(const QPointF& ecran) const {
+    const double basRetour = basDesRetours();
     const QPointF schema = versSchema(ecran);
     const double tolerance = 6.0 / echelle_;
     for (int k = 0; k < liens_.size(); ++k) {
@@ -973,12 +1096,39 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
     setFocus();
     const QPointF ecran = evenement->position();
     const int sous = blocSous(ecran);
+    droitApresBranche_ = false;
+    if (evenement->button() == Qt::RightButton && sous < 0) {
+        // Un clic droit sur un fil : glisser tire une branche, comme dans
+        // Simulink ; relâcher sur place ouvre le menu du fil.
+        const int lien = lienSous(ecran);
+        if (lien >= 0) {
+            droitLien_ = lien;
+            droitDepart_ = ecran;
+            droitGlisse_ = false;
+            droitMenuDiffere_ = false;
+            evenement->accept();
+            return;
+        }
+    }
     if (evenement->button() != Qt::LeftButton) {
         QWidget::mousePressEvent(evenement);
         return;
     }
-    const bool ajoute = evenement->modifiers().testFlag(Qt::ControlModifier) ||
-                        evenement->modifiers().testFlag(Qt::ShiftModifier);
+    const bool ctrl = evenement->modifiers().testFlag(Qt::ControlModifier);
+    const bool ajoute = ctrl || evenement->modifiers().testFlag(Qt::ShiftModifier);
+    // Ctrl+glisser un fil en tire une branche.
+    if (ctrl && sous < 0) {
+        const int lien = lienSous(ecran);
+        if (lien >= 0) {
+            commencerBranche(lien, ecran);
+            return;
+        }
+    }
+    // Des blocs choisis, puis Ctrl+clic sur un autre : on les y relie.
+    if (ctrl && sous >= 0 && !choisis_.isEmpty() && !choisis_.contains(sous)) {
+        relierAuChoix(sous);
+        return;
+    }
     // Un port physique pris : on tire une connexion. Il est à cheval sur
     // le bord, si bien qu'on le cherche avant le bloc.
     int code = 0;
@@ -1037,6 +1187,12 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
 
 void ToileSimulink::mouseMoveEvent(QMouseEvent* evenement) {
     const QPointF ecran = evenement->position();
+    if (droitLien_ >= 0 && !droitGlisse_ &&
+        evenement->buttons().testFlag(Qt::RightButton) &&
+        (ecran - droitDepart_).manhattanLength() >= 4) {
+        droitGlisse_ = true;
+        commencerBranche(droitLien_, droitDepart_);
+    }
     if (physDepuis_ >= 0) {
         filVers_ = ecran;
         update();
@@ -1097,22 +1253,26 @@ void ToileSimulink::mouseReleaseEvent(QMouseEvent* evenement) {
                                nomPortPhysique(cible, code));
         return;
     }
+    if (evenement->button() == Qt::RightButton && droitLien_ >= 0) {
+        const int lien = droitLien_;
+        droitLien_ = -1;
+        if (droitGlisse_) {
+            droitApresBranche_ = true;
+            terminerFil(ecran);
+        } else if (droitMenuDiffere_ && lien < liens_.size()) {
+            lienChoisi_ = lien;
+            choisis_.clear();
+            update();
+            QMenu* menu = menuDuLien(lien, this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->popup(evenement->globalPosition().toPoint());
+        }
+        droitMenuDiffere_ = false;
+        droitGlisse_ = false;
+        return;
+    }
     if (filDepuis_ >= 0) {
-        const int cible = blocSous(ecran);
-        const int depuis = filDepuis_;
-        filDepuis_ = -1;
-        update();
-        if (cible < 0 || cible == depuis) {
-            emit etatChange(QStringLiteral("Le fil n'aboutit nulle part."));
-            return;
-        }
-        if (entreesDe(cible) == 0) {
-            emit etatChange(QStringLiteral("« %1 » est une source : elle n'a pas "
-                                           "d'entrée.").arg(blocs_[cible].nom));
-            return;
-        }
-        emit lienDemande(blocs_[depuis].nom, blocs_[cible].nom,
-                         portVise(cible, ecran), filSortie_);
+        terminerFil(ecran);
         return;
     }
     if (saisi_ >= 0) {
@@ -1145,6 +1305,96 @@ void ToileSimulink::mouseReleaseEvent(QMouseEvent* evenement) {
         return;
     }
     QWidget::mouseReleaseEvent(evenement);
+}
+
+void ToileSimulink::terminerFil(const QPointF& ecran) {
+    const int cible = blocSous(ecran);
+    const int depuis = filDepuis_;
+    filDepuis_ = -1;
+    branche_ = false;
+    update();
+    if (depuis < 0 || depuis >= blocs_.size()) return;
+    if (cible < 0 || cible == depuis) {
+        emit etatChange(QStringLiteral("Le fil n'aboutit nulle part."));
+        return;
+    }
+    if (entreesDe(cible) == 0) {
+        emit etatChange(QStringLiteral("« %1 » est une source : elle n'a pas "
+                                       "d'entrée.").arg(blocs_[cible].nom));
+        return;
+    }
+    emit lienDemande(blocs_[depuis].nom, blocs_[cible].nom, portVise(cible, ecran),
+                     filSortie_);
+}
+
+// Une branche porte le signal du fil qu'on a pris : sa source, et le port
+// de sortie d'où il part. Elle se dessine depuis le point pris.
+void ToileSimulink::commencerBranche(int lien, const QPointF& ecran) {
+    if (lien < 0 || lien >= liens_.size()) return;
+    const LienToile& l = liens_[lien];
+    if (l.source < 1 || l.source > blocs_.size()) return;
+    filDepuis_ = l.source - 1;
+    filSortie_ = l.sortie;
+    branche_ = true;
+    brancheDepuis_ = versSchema(ecran);
+    filVers_ = ecran;
+    choisis_.clear();
+    lienChoisi_ = lien;
+    emit etatChange(QStringLiteral("Branche du signal de « %1 » : tirez jusqu'à l'entrée "
+                                   "d'un bloc.").arg(blocs_[filDepuis_].nom));
+    update();
+}
+
+// Les blocs choisis se relient au bloc CIBLE : chacun par sa première
+// sortie libre (la première s'il n'en a pas), sur la première entrée
+// libre de CIBLE, dans l'ordre où on les a choisis. CIBLE devient le choix,
+// si bien qu'un second Ctrl+clic prolonge la chaîne.
+void ToileSimulink::relierAuChoix(int cible) {
+    const int entrees = entreesDe(cible);
+    if (entrees <= 0) {
+        emit etatChange(QStringLiteral("« %1 » est une source : elle n'a pas "
+                                       "d'entrée.").arg(blocs_[cible].nom));
+        return;
+    }
+    QVector<bool> prise(entrees + 1, false);
+    for (const LienToile& l : liens_)
+        if (l.cible - 1 == cible && l.port >= 1 && l.port <= entrees) prise[l.port] = true;
+    QStringList sources;
+    QVector<int> ports, sorties;
+    int prochaine = 1;
+    for (int k : choisis_) {
+        if (k == cible || k < 0 || k >= blocs_.size() || blocs_[k].sorties <= 0) continue;
+        bool dejaRelie = false;
+        for (const LienToile& l : liens_)
+            dejaRelie = dejaRelie || (l.source - 1 == k && l.cible - 1 == cible);
+        if (dejaRelie) continue;
+        while (prochaine <= entrees && prise[prochaine]) ++prochaine;
+        if (prochaine > entrees) break;
+        int sortie = 1;
+        for (int s = 1; s <= blocs_[k].sorties; ++s) {
+            bool occupee = false;
+            for (const LienToile& l : liens_)
+                occupee = occupee || (l.source - 1 == k && l.sortie == s);
+            if (!occupee) {
+                sortie = s;
+                break;
+            }
+        }
+        sources << blocs_[k].nom;
+        ports << prochaine;
+        sorties << sortie;
+        prise[prochaine] = true;
+    }
+    choisis_ = {cible};
+    lienChoisi_ = -1;
+    update();
+    if (sources.isEmpty()) {
+        emit etatChange(QStringLiteral("Rien à relier : « %1 » n'a plus d'entrée libre, "
+                                       "ou les blocs choisis y sont déjà reliés.")
+                            .arg(blocs_[cible].nom));
+        return;
+    }
+    emit liensDemandes(sources, blocs_[cible].nom, ports, sorties);
 }
 
 void ToileSimulink::mouseDoubleClickEvent(QMouseEvent* evenement) {
@@ -1229,6 +1479,8 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
         connexionChoisie_ = -1;
         physDepuis_ = -1;
         filDepuis_ = -1;
+        branche_ = false;
+        droitLien_ = -1;
         elastique_ = false;
         update();
         annoncerChoix();

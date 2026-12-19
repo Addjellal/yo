@@ -45,6 +45,14 @@ public:
     // Le nombre d'entrées qu'un type de bloc accepte : c'est ce qui
     // décide du port où un fil se raccroche.
     static int nombreEntrees(const QString& type, const QString& signes);
+    // Le rang du lien qui va de SOURCE à CIBLE, ou -1 ; et un point de son
+    // tracé à l'écran, le milieu de son plus long segment : de quoi viser
+    // un fil, pour un test comme pour une branche.
+    int lienEntre(const QString& source, const QString& cible) const;
+    QPointF pointSurLien(int lien) const;
+    // Les points où un signal se ramifie, en unités du schéma : là où le
+    // fil d'une branche quitte celui de la première destination.
+    QVector<QPointF> jonctions() const;
 
     void zoomer(double facteur);
     void ajusterVue();
@@ -72,6 +80,10 @@ signals:
     // Un fil a été tiré d'une sortie vers une entrée. SORTIE est le port
     // de sortie de la source : un Demux en a plusieurs.
     void lienDemande(const QString& source, const QString& cible, int port, int sortie);
+    // Plusieurs fils d'un coup : les blocs choisis reliés au bloc qu'on a
+    // désigné par Ctrl+clic, chacun sur la première entrée libre.
+    void liensDemandes(const QStringList& sources, const QString& cible,
+                       const QVector<int>& ports, const QVector<int>& sorties);
     // « Suppr » sur ce qui est choisi.
     void blocsSupprimes(const QStringList& noms);
     void lienSupprime(const QString& source, const QString& cible, int port, int sortie);
@@ -169,6 +181,13 @@ private:
     void dessinerBloc(QPainter& peintre, const BlocToile& bloc, bool choisi) const;
     void dessinerFil(QPainter& peintre, const LienToile& lien, double basRetour) const;
     void annoncerChoix();
+    // Le fil qu'on tirait est lâché en ECRAN : il devient un lien, ou rien.
+    void terminerFil(const QPointF& ecran);
+    // Une branche commence sur le fil LIEN, au point ECRAN.
+    void commencerBranche(int lien, const QPointF& ecran);
+    // Ctrl+clic sur CIBLE, d'autres blocs étant choisis : on les y relie.
+    void relierAuChoix(int cible);
+    double basDesRetours() const;
 
     QString modele_;
     QVector<BlocToile> blocs_;
@@ -194,4 +213,15 @@ private:
     int filSortie_ = 1;       // et le port de sortie qu'on y a pris
     QPointF filVers_;         // le bout libre du fil, à l'écran
     bool deplacementFait_ = false;
+    // Une branche : le fil part d'un point d'un fil existant, non du port.
+    bool branche_ = false;
+    QPointF brancheDepuis_;   // en unités du schéma
+    // Le bouton droit pressé sur un fil : on ne sait pas encore s'il
+    // ouvrira le menu ou s'il tirera une branche. Le menu attend le
+    // relâchement quand Qt l'annonce dès la pression (X11).
+    int droitLien_ = -1;
+    QPointF droitDepart_;
+    bool droitGlisse_ = false;
+    bool droitMenuDiffere_ = false;
+    bool droitApresBranche_ = false;
 };
