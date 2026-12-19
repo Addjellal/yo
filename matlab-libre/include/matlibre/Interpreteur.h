@@ -516,6 +516,9 @@ private:
     int niveauExecution_ = 0;
     std::map<std::string, std::shared_ptr<DefinitionClasse>> cacheClasses_;
     std::map<std::string, Valeur> cacheEnumerations_;
+    // Met C dans le cache ; une autre définition du même nom s'oublie
+    // d'abord, avec ses sous-classes.
+    void retenirClasse(const std::shared_ptr<DefinitionClasse>& c);
     // Garde dans le cache les classes que GARDER retient et dont aucun
     // ancêtre chargé n'est oublié ; oublie les autres et leurs membres
     // d'énumération.

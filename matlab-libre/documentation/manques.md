@@ -229,8 +229,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   aussi les classes qui dérivent de `C`), comme un fichier de classe
   réécrit, relu à la réindexation suivante (`rehash`, `addpath`, un
   fichier enregistré dans le bureau) ; un fichier modifié par un autre
-  programme n'est relu qu'alors, et non au retour à l'invite comme dans
-  MATLAB. `clear classes` oublie les classes même quand des objets en
+  programme n'est relu qu'alors (dans le dossier courant, quand son nom
+  est appelé après une autre commande), et non au retour à l'invite comme
+  dans MATLAB. Une classe relue fait oublier ses sous-classes, comme
+  `clear C` ; une sous-classe déjà chargée ne voit le parent réécrit
+  qu'une fois celui-ci relu. `clear classes` oublie les classes même quand des objets en
   existent encore, là où MATLAB avertit et les garde. Les
   messages sont ceux de MATLAB pour la lecture (« Getting the 'X'
   property of the 'C' class is not allowed. »,

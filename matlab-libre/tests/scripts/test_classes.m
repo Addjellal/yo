@@ -944,7 +944,45 @@ for versionDefaut = 1:2
 end
 rmpath(dossierDefaut);
 rmdir(dossierDefaut, 's');
+% Une classe du dossier courant, hors du chemin, reste chargee a la
+% reindexation comme une classe du chemin : ses valeurs ne se reevaluent
+% pas a chaque addpath. Sa sous-classe y trouve son parent sans qu'on
+% l'ait appele d'abord.
+dossierCourant = tempname();
+mkdir(dossierCourant);
+fid = fopen(fullfile(dossierCourant, 'CourantParentEssai.m'), 'w');
+fprintf(fid, 'classdef CourantParentEssai\n properties\n R = rand\n end\nend\n');
+fclose(fid);
+fid = fopen(fullfile(dossierCourant, 'CourantFilleEssai.m'), 'w');
+fprintf(fid, 'classdef CourantFilleEssai < CourantParentEssai\nend\n');
+fclose(fid);
+dossierAvant = pwd;
+cd(dossierCourant);
+fille = CourantFilleEssai();
+assert(isprop(fille, 'R'), 'le parent se trouve dans le dossier courant');
+rCourant = CourantParentEssai().R;
+assert(fille.R == rCourant, 'la fille lit la valeur du parent');
+addpath(tempdir);
+rmpath(tempdir);
+rehash;
+assert(CourantParentEssai().R == rCourant && CourantFilleEssai().R == rCourant, ...
+       'la reindexation garde une classe du dossier courant');
+% Un parent relu (fichier reecrit, recompile ici par help) fait oublier
+% ses sous-classes, comme clear : une fille perimee rangeait l'ancienne
+% valeur, R = rand, dans le nouveau parent.
+fid = fopen(fullfile(dossierCourant, 'CourantParentEssai.m'), 'w');
+fprintf(fid, 'classdef CourantParentEssai\n properties\n R = 2\n S = 3\n end\nend\n');
+fclose(fid);
+cd(dossierCourant);
+aideParent = help('CourantParentEssai');
+fille = CourantFilleEssai();
+assert(fille.R == 2 && isprop(fille, 'S'), 'la fille suit le parent relu');
+assert(CourantParentEssai().R == 2, 'le parent relu garde sa propre valeur');
+cd(dossierAvant);
+rmdir(dossierCourant, 's');
+clear CourantFilleEssai CourantParentEssai
 clear u1 u2 u3 u4 uf rUnique dossierDefaut versionDefaut fid
+clear dossierCourant dossierAvant fille rCourant aideParent
 % Une valeur par defaut s'evalue avec les droits de sa classe, jamais avec
 % ceux de qui construit : la meme reponse depuis l'invite et depuis une
 % methode de la classe proprietaire.

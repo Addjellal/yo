@@ -468,12 +468,15 @@ void Interpreteur::reindexerChemin() {
         if (!def.sourceConnue) return false;
         auto itc = indexClasses_.find(nom);
         std::string chemin;
+        // Le fichier que l'on chargerait maintenant, dans l'ordre de
+        // classeDefinie puis de fonctionFichier : une classe du dossier
+        // courant n'est dans aucun index du chemin.
         if (itc != indexClasses_.end()) {
             chemin = itc->second;
         } else {
             auto itm = indexM_.find(nom);
-            if (itm == indexM_.end()) return false;
-            chemin = itm->second;
+            chemin = itm != indexM_.end() ? itm->second : fichierDossierCourant(nom, true);
+            if (chemin.empty()) return false;
         }
         if (chemin != def.fichier) return false;
         std::ifstream f(chemin, std::ios::binary);
@@ -520,6 +523,18 @@ void Interpreteur::oublierClasses() {
     filtrerClasses([](const std::string&, const DefinitionClasse&) { return false; });
     indexMethodes_.clear();
     indexMethodesPret_ = false;
+}
+
+// Une définition nouvelle d'une classe déjà chargée (fichier réécrit puis
+// relu, classdef exécuté) remplace l'ancienne, ses valeurs par défaut
+// avec elle ; ses sous-classes, qui ont reçu l'ancienne une fois pour
+// toutes (heriterParents), s'oublient avec elle, comme pour « clear C » :
+// sans cela, une sous-classe périmée rangerait l'ancienne valeur dans la
+// nouvelle classe.
+void Interpreteur::retenirClasse(const std::shared_ptr<DefinitionClasse>& c) {
+    auto deja = cacheClasses_.find(c->nom);
+    if (deja != cacheClasses_.end() && deja->second != c) oublierClasse(c->nom);
+    cacheClasses_[c->nom] = c;
 }
 
 bool Interpreteur::oublierClasse(const std::string& nom) {
@@ -733,7 +748,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
             qualifierClasse(c, nom);
             c->aide = aideDepuisSource(source);
             noterSource(*c, chemin, source);
-            cacheClasses_[c->nom] = c;
+            retenirClasse(c);
         }
         for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
         return nullptr;
@@ -1062,11 +1077,17 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
     if (itc != cacheClasses_.end()) return itc->second;
     auto it = indexClasses_.find(nom);
     if (it == indexClasses_.end()) {
+        // Un fichier du chemin, sinon du dossier courant, dans l'ordre de
+        // fonctionFichier : la classe parente d'une classe du dossier
+        // courant, ou une classe oubliée parce que son parent a changé, se
+        // trouve là sans qu'on l'ait appelée d'abord.
         auto itm = indexM_.find(nom);
-        if (itm == indexM_.end()) return nullptr;
-        std::string source = lireFichier(itm->second);
+        const std::string chemin =
+            itm != indexM_.end() ? itm->second : fichierDossierCourant(nom);
+        if (chemin.empty()) return nullptr;
+        std::string source = lireFichier(chemin);
         if (source.find("classdef") == std::string::npos) return nullptr;
-        UniteCompilee u = compiler(source, itm->second);
+        UniteCompilee u = compiler(source, chemin);
         if (u.classes.empty()) return nullptr;
         relierClasse(u.classes[0], u.fonctions);
         qualifierClasse(u.classes[0], nom);
@@ -1074,7 +1095,7 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
         // classe, comme celui sous « function » l'est d'une fonction :
         // « help tf » doit le trouver.
         u.classes[0]->aide = aideDepuisSource(source);
-        noterSource(*u.classes[0], itm->second, source);
+        noterSource(*u.classes[0], chemin, source);
         cacheClasses_[nom] = u.classes[0];
         heriterParentsOuOublier(nom, u.classes[0]);
         return u.classes[0];
@@ -1609,7 +1630,7 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions);
-        cacheClasses_[c->nom] = c;
+        retenirClasse(c);
     }
     for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     if (!u.fonctions.empty()) {
@@ -1658,7 +1679,7 @@ void Interpreteur::executerFichier(const std::string& fichier,
     } restaurer{fichierCourant, precedent};
     GardeCadre cadre(*this, "<script>", fichier);
     UniteCompilee u = compiler(source, fichier);
-    for (auto& c : u.classes) cacheClasses_[c->nom] = c;
+    for (auto& c : u.classes) retenirClasse(c);
     for (auto& c : u.classes) relierClasse(c, u.fonctions);
     for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> voisines;

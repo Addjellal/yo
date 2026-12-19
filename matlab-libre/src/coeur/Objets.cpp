@@ -398,7 +398,11 @@ Valeur Interpreteur::evaluerDefaut(DefinitionClasse& def, const std::string& nom
     DefinitionClasse& classe = declarante ? *declarante : def;
     auto deja = classe.defautsEvalues.find(nom);
     if (deja != classe.defautsEvalues.end()) return deja->second;
-    Valeur valeur = evaluerDansClasse(classe, expression);
+    // L'expression est celle de la classe déclarante, non la copie que la
+    // sous-classe en a reçue : rangée là, la valeur doit être la sienne.
+    auto propre = classe.defauts.find(nom);
+    Valeur valeur = evaluerDansClasse(
+        classe, propre != classe.defauts.end() && propre->second ? propre->second : expression);
     // Une évaluation qui en a fait une autre de la même propriété (une
     // valeur par défaut qui construit sa classe) garde la première rangée.
     auto rangee = classe.defautsEvalues.emplace(nom, std::move(valeur));
