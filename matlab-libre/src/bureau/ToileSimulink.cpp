@@ -114,12 +114,18 @@ void ToileSimulink::definirSchema(const SchemaSimulink& schema) {
         for (int k = 0; k < blocs_.size(); ++k)
             if (choisisAvant.contains(blocs_[k].nom)) choisis_.push_back(k);
     lienChoisi_ = -1;
-    if (!memeModele) ajusterVue();
+    if (!memeModele) {
+        ajusterVue();
+        if (champNom_) champNom_->hide();
+        renomme_.clear();
+    }
     update();
     annoncerChoix();
 }
 
 void ToileSimulink::vider() {
+    if (champNom_) champNom_->hide();
+    renomme_.clear();
     modele_.clear();
     blocs_.clear();
     liens_.clear();
@@ -437,6 +443,86 @@ void ToileSimulink::dessinerBloc(QPainter& peintre, const BlocToile& bloc,
     else
         peintre.drawText(QRectF(r.left() - 40, r.bottom() + 2, r.width() + 80, 16),
                          Qt::AlignHCenter | Qt::AlignTop, bloc.nom);
+}
+
+// Là où DESSINERBLOC écrit le nom, resserré sur le texte : c'est la cible
+// du clic qui renomme.
+QRectF ToileSimulink::cadreDuNom(int bloc) const {
+    const BlocToile& b = blocs_[bloc];
+    const QRectF r = cadreEcran(b.cadre);
+    const QFontMetricsF mesure(font());
+    const double l = mesure.horizontalAdvance(b.nom) + 6;
+    const double h = mesure.height() + 2;
+    if (b.orientation == 1 || b.orientation == 3)
+        return QRectF(r.right() + 2, r.center().y() - h / 2, l, h);
+    return QRectF(r.center().x() - l / 2, r.bottom() + 1, l, h);
+}
+
+QRectF ToileSimulink::cadreDuNomEcran(const QString& nom) const {
+    for (int k = 0; k < blocs_.size(); ++k)
+        if (blocs_[k].nom == nom) return cadreDuNom(k);
+    return QRectF();
+}
+
+int ToileSimulink::nomSous(const QPointF& ecran) const {
+    for (int k = blocs_.size() - 1; k >= 0; --k)
+        if (cadreDuNom(k).contains(ecran)) return k;
+    return -1;
+}
+
+void ToileSimulink::commencerRenommage(const QString& nom) {
+    int bloc = -1;
+    for (int k = 0; k < blocs_.size(); ++k)
+        if (blocs_[k].nom == nom) bloc = k;
+    if (bloc < 0) return;
+    if (!champNom_) {
+        champNom_ = new QLineEdit(this);
+        champNom_->setObjectName(QStringLiteral("renommageBloc"));
+        champNom_->setAlignment(Qt::AlignCenter);
+        connect(champNom_, &QLineEdit::returnPressed, this, &ToileSimulink::validerRenommage);
+        connect(champNom_, &QLineEdit::editingFinished, this, &ToileSimulink::validerRenommage);
+        champNom_->installEventFilter(this);
+    }
+    renomme_ = nom;
+    choisis_ = {bloc};
+    lienChoisi_ = -1;
+    const QRectF r = cadreDuNom(bloc);
+    const double l = qMax(r.width() + 40, 120.0);
+    champNom_->setGeometry(QRectF(r.center().x() - l / 2, r.top() - 3, l, r.height() + 6)
+                               .toRect());
+    champNom_->setText(nom);
+    champNom_->selectAll();
+    champNom_->show();
+    champNom_->setFocus();
+    emit etatChange(QStringLiteral("Tapez le nouveau nom de « %1 », Entrée pour le garder, "
+                                   "Échap pour renoncer.").arg(nom));
+    update();
+}
+
+// Entrée, ou le champ qui perd le focus : le nom tapé part au modèle s'il
+// a changé. RENOMME_ vidé d'abord, si bien qu'un seul des deux signaux du
+// champ agit.
+// Échap dans le champ du nom : on renonce, le nom reste.
+bool ToileSimulink::eventFilter(QObject* objet, QEvent* evenement) {
+    if (objet == champNom_ && evenement->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent*>(evenement)->key() == Qt::Key_Escape) {
+        renomme_.clear();
+        champNom_->hide();
+        setFocus();
+        return true;
+    }
+    return QWidget::eventFilter(objet, evenement);
+}
+
+void ToileSimulink::validerRenommage() {
+    if (!champNom_ || renomme_.isEmpty()) return;
+    const QString ancien = renomme_;
+    const QString nouveau = champNom_->text().trimmed();
+    renomme_.clear();
+    champNom_->hide();
+    setFocus();
+    if (nouveau.isEmpty() || nouveau == ancien) return;
+    emit renommageDemande(ancien, nouveau);
 }
 
 // Les sorties se répartissent sur le bord droit comme les entrées sur le
@@ -792,6 +878,12 @@ QMenu* ToileSimulink::menuDuBloc(int bloc, QWidget* parent) {
     connect(copier, &QAction::triggered, this, [this] { emit copieDemandee(blocsChoisis()); });
     QAction* couper = menu->addAction(QStringLiteral("Couper\tCtrl+X"));
     connect(couper, &QAction::triggered, this, [this] { emit coupeDemandee(blocsChoisis()); });
+    menu->addSeparator();
+    QAction* renommer = menu->addAction(QStringLiteral("Renommer\tF2"));
+    connect(renommer, &QAction::triggered, this, [this, nom] { commencerRenommage(nom); });
+    QAction* grouper = menu->addAction(QStringLiteral("Créer un sous-système\tCtrl+G"));
+    connect(grouper, &QAction::triggered, this,
+            [this] { emit sousSystemeDemande(blocsChoisis()); });
     return menu;
 }
 
@@ -1124,6 +1216,14 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
             return;
         }
     }
+    // Un clic sur le nom d'un bloc le renomme.
+    if (!ajoute && sous < 0) {
+        const int nomme = nomSous(ecran);
+        if (nomme >= 0) {
+            commencerRenommage(blocs_[nomme].nom);
+            return;
+        }
+    }
     // Des blocs choisis, puis Ctrl+clic sur un autre : on les y relie.
     if (ctrl && sous >= 0 && !choisis_.isEmpty() && !choisis_.contains(sous)) {
         relierAuChoix(sous);
@@ -1229,6 +1329,8 @@ void ToileSimulink::mouseMoveEvent(QMouseEvent* evenement) {
     if (sous >= 0) {
         setCursor(blocs_[sous].sorties > 0 && presDesSorties(sous, ecran) ? Qt::CrossCursor
                                                                          : Qt::SizeAllCursor);
+    } else if (nomSous(ecran) >= 0) {
+        setCursor(Qt::IBeamCursor);
     } else {
         setCursor(Qt::ArrowCursor);
     }
@@ -1405,6 +1507,11 @@ void ToileSimulink::mouseDoubleClickEvent(QMouseEvent* evenement) {
         emit blocOuvert(blocs_[sous].nom);
         return;
     }
+    const int nomme = nomSous(evenement->position());
+    if (nomme >= 0) {
+        commencerRenommage(blocs_[nomme].nom);
+        return;
+    }
     if (lienSous(evenement->position()) < 0 && connexionSous(evenement->position()) < 0) {
         elastique_ = false;
         update();
@@ -1431,6 +1538,16 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
             if (evenement->key() == Qt::Key_R) emit rotationDemandee(blocsChoisis());
             else emit retournementDemande(blocsChoisis());
         }
+        return;
+    }
+    // Ctrl+G : un sous-système à partir de la sélection.
+    if (evenement->modifiers() == Qt::ControlModifier && evenement->key() == Qt::Key_G) {
+        if (!choisis_.isEmpty()) emit sousSystemeDemande(blocsChoisis());
+        return;
+    }
+    // F2 : renommer le bloc choisi.
+    if (evenement->key() == Qt::Key_F2 && evenement->modifiers() == Qt::NoModifier) {
+        if (choisis_.size() == 1) commencerRenommage(blocChoisi());
         return;
     }
     if (evenement->matches(QKeySequence::Copy) || evenement->matches(QKeySequence::Cut)) {

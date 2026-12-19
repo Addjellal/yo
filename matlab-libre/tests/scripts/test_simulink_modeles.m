@@ -4306,4 +4306,30 @@ assert(max(abs(rA.signaux.s - rB.signaux.s)) < 1e-12, 'et le modele relu simule 
 delete(fichierBranches);
 fprintf('lignes a branches en .slx : ok\n');
 
+%% ------------------------------------- un groupe placé (Ctrl+G du bureau)
+% Le sous-système fait d'un groupe de blocs placés prend la place du
+% groupe, ses Inport et Outport neufs se posent de part et d'autre, à la
+% hauteur des blocs qu'ils servent ; la simulation ne change pas.
+mg = new_system('groupe');
+mg = add_block(mg, 'constant', 'c', 'Value', 2, 'Position', [0 0 1 1]);
+mg = add_block(mg, 'gain', 'g', 'Gain', 3, 'Position', [3 0 4.5 1]);
+mg = add_block(mg, 'gain', 'h', 'Gain', 5, 'Position', [6 2 7.5 3]);
+mg = add_block(mg, 'outport', 'y', 'Position', [9 0 10 1]);
+mg = add_line(add_line(add_line(mg, 'c', 'g'), 'g', 'h'), 'h', 'y');
+[mg2, nomG] = matlibre_sl_restructurer('regrouper', mg, {'g', 'h'}, '', true, 'groupe');
+pg = get_param(mg2, nomG, 'Position');
+assert(abs((pg(1) + pg(3)) / 2 - 5.25) < 1e-12 && abs((pg(2) + pg(4)) / 2 - 1.5) < 1e-12, ...
+       'le sous-systeme est pose au centre du groupe');
+dedansG = get_param(mg2, nomG, 'Model');
+pIn = get_param(dedansG, 'In1', 'Position');
+pOut = get_param(dedansG, 'Out1', 'Position');
+assert(pIn(3) < 3 && abs((pIn(2) + pIn(4)) / 2 - 0.5) < 1e-12, ...
+       'l''Inport neuf a gauche du groupe, a la hauteur de g');
+assert(pOut(1) > 7.5 && abs((pOut(2) + pOut(4)) / 2 - 2.5) < 1e-12, ...
+       'l''Outport neuf a droite, a la hauteur de h');
+rg1 = sim(mg, 1, 0.1);
+rg2 = sim(mg2, 1, 0.1);
+assert(isequal(rg1.yout, rg2.yout) && rg2.yout(end) == 30, 'meme sortie : 2*3*5');
+fprintf('groupe place : ok\n');
+
 disp('simulink modeles : toutes les verifications passent');

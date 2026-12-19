@@ -135,6 +135,8 @@ private slots:
     // Les gestes de la toile, traduits en commandes sur le modele.
     void surBlocsDeplaces(const QStringList& noms, const QVector<QRectF>& places);
     void surLienDemande(const QString& source, const QString& cible, int port, int sortie);
+    void grouperBlocs(const QStringList& noms);
+    void renommerBloc(const QString& ancien, const QString& nouveau);
     void surLiensDemandes(const QStringList& sources, const QString& cible,
                           const QVector<int>& ports, const QVector<int>& sorties);
     void surBlocsSupprimes(const QStringList& noms);

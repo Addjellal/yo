@@ -10,6 +10,9 @@ function varargout = matlibre_sl_restructurer(action, varargin)
 %   S = MATLIBRE_SL_RESTRUCTURER('vider',S)  retire ses blocs et ses liens.
 %   [S,NOM] = MATLIBRE_SL_RESTRUCTURER('regrouper',S,BLOCS,NOM,UNIQUE,OU)
 %       range les blocs nommés dans un sous-système neuf, et rend son nom.
+%       Quand chacun a sa POSITION, le sous-système est posé au centre du
+%       groupe, et ses Inport et Outport neufs à gauche et à droite des
+%       blocs qu'ils servent (Ctrl+G dans l'éditeur du bureau).
 %   [S,NOMS] = MATLIBRE_SL_RESTRUCTURER('deplier',S,BLOC,OU)  remplace le
 %       sous-système BLOC par son contenu, et rend les noms des blocs posés.
 %   C = MATLIBRE_SL_RESTRUCTURER('contenu',S,BLOC,OU)  le contenu du
@@ -327,9 +330,61 @@ function [systeme, nom] = regrouper(systeme, choisis, nom, unique, ou)
         c = connexions(~garde, :);
         parent.connexions = [versHors(c(:, 1)).', c(:, 2), versHors(c(:, 3)).', c(:, 4)];
     end
+    [parent.blocs{ss}, interieur] = placer(parent.blocs{ss}, interieur, systeme.blocs(dans), ...
+                                           entrees, sorties, rangEntree, rangSortie, ...
+                                           liens, dedans, versDans);
     parent.blocs{ss}.parametres.Model = interieur;
     parent.liens = liensHors;
     systeme = parent;
+end
+
+% Quand chaque bloc du groupe a sa place (POSITION), le sous-système prend
+% celle du groupe — il est posé en son centre —, et dedans, chaque Inport
+% neuf se pose à gauche du groupe, à la hauteur du bloc qu'il alimente,
+% chaque Outport neuf à droite, à la hauteur de celui qui l'alimente : un
+% groupe fait à la souris garde l'allure du schéma. Sans place, la mise en
+% place automatique les range, comme les autres.
+function [porteur, interieur] = placer(porteur, interieur, groupe, entrees, sorties, ...
+                                       rangEntree, rangSortie, liens, dedans, versDans)
+    cadres = zeros(numel(groupe), 4);
+    for k = 1:numel(groupe)
+        if ~isfield(groupe{k}.parametres, 'Position')
+            return
+        end
+        cadres(k, :) = double(groupe{k}.parametres.Position(:).');
+    end
+    boite = [min(cadres(:, 1)), min(cadres(:, 2)), max(cadres(:, 3)), max(cadres(:, 4))];
+    centre = [(boite(1) + boite(3)) / 2, (boite(2) + boite(4)) / 2];
+    demiHauteur = max(0.7, 0.35 * max(numel(entrees), numel(sorties)));
+    porteur.parametres.Position = [centre(1) - 1.25, centre(2) - demiHauteur, ...
+                                   centre(1) + 1.25, centre(2) + demiHauteur];
+    milieu = @(j) (interieur.blocs{j}.parametres.Position(2) + ...
+                   interieur.blocs{j}.parametres.Position(4)) / 2;
+    for r = 1:numel(entrees)
+        j = rangEntree(r);
+        if isfield(interieur.blocs{j}.parametres, 'Position')
+            continue   % un Inport du groupe garde sa place
+        end
+        switch entrees(r).genre
+            case 'libre'
+                y = milieu(versDans(entrees(r).bloc));
+            otherwise
+                q = find(liens(:, 1) == entrees(r).bloc & liens(:, 4) == entrees(r).port & ...
+                         dedans(liens(:, 2)).', 1);
+                y = milieu(versDans(liens(q, 2)));
+        end
+        interieur.blocs{j}.parametres.Position = [boite(1) - 2, y - 0.35, ...
+                                                  boite(1) - 1.25, y + 0.35];
+    end
+    for r = 1:numel(sorties)
+        j = rangSortie(r);
+        if isfield(interieur.blocs{j}.parametres, 'Position')
+            continue
+        end
+        y = milieu(versDans(sorties(r).bloc));
+        interieur.blocs{j}.parametres.Position = [boite(3) + 1.25, y - 0.35, ...
+                                                  boite(3) + 2, y + 0.35];
+    end
 end
 
 % Le port qui remplace, dehors, un Inport ou un Outport parti dans le

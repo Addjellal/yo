@@ -2879,6 +2879,111 @@ end
                          "les trois gains retires, le modele revient a cinq blocs");
             }
 
+            // --- renommer un bloc, Ctrl+G --------------------------------
+            //
+            // Simulink (« Keyboard Shortcuts and Mouse Actions ») : « Rename
+            // selected model element: Click or double-click the label. Select
+            // the element and press F2 » ; « Create subsystem from selection:
+            // Ctrl+G ».
+            {
+                auto cliquer = [&](QPointF p, Qt::KeyboardModifiers touches) {
+                    QMouseEvent presse(QEvent::MouseButtonPress, p, toile->mapToGlobal(p),
+                                       Qt::LeftButton, Qt::LeftButton, touches);
+                    QCoreApplication::sendEvent(toile, &presse);
+                    QMouseEvent lache(QEvent::MouseButtonRelease, p, toile->mapToGlobal(p),
+                                      Qt::LeftButton, Qt::NoButton, touches);
+                    QCoreApplication::sendEvent(toile, &lache);
+                    QCoreApplication::processEvents();
+                };
+                auto aLeBloc = [&](const char* nom) {
+                    for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                        if (b.nom == QLatin1String(nom)) return true;
+                    return false;
+                };
+                const QRectF nomOscillo = toile->cadreDuNomEcran(QStringLiteral("oscillo"));
+                verifier(!nomOscillo.isNull(), "la toile sait ou est ecrit le nom d'un bloc");
+                cliquer(nomOscillo.center(), Qt::NoModifier);
+                QLineEdit* champ = toile->champDeNom();
+                verifier(champ && champ->isVisible() && champ->text() == QLatin1String("oscillo"),
+                         "un clic sur le nom ouvre le champ qui le renomme");
+                commandeVue.clear();
+                if (champ) {
+                    champ->setText(QStringLiteral("vue"));
+                    emit champ->returnPressed();
+                    emit champ->editingFinished();
+                }
+                verifier(commandeVue.contains(QLatin1String(
+                             "set_param(modeleDuBureau, 'oscillo', 'Name', 'vue')")),
+                         "Entree renomme le bloc dans le modele, une seule fois");
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && aLeBloc("vue");
+                         }, 20000),
+                         "le schema montre le nouveau nom");
+                // F2 sur le bloc choisi, puis Echap : rien ne change.
+                cliquer(viser(QStringLiteral("vue")), Qt::NoModifier);
+                QKeyEvent f2(QEvent::KeyPress, Qt::Key_F2, Qt::NoModifier);
+                QCoreApplication::sendEvent(toile, &f2);
+                verifier(champ && champ->isVisible() && champ->text() == QLatin1String("vue"),
+                         "F2 renomme le bloc choisi");
+                commandeVue.clear();
+                QKeyEvent echap(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                if (champ) QCoreApplication::sendEvent(champ, &echap);
+                verifier(champ && !champ->isVisible() && commandeVue.isEmpty(),
+                         "Echap renonce, sans commande");
+                QCoreApplication::sendEvent(toile, &f2);
+                if (champ) {
+                    champ->setText(QStringLiteral("oscillo"));
+                    emit champ->returnPressed();
+                }
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && aLeBloc("oscillo");
+                         }, 20000),
+                         "et le Scope reprend son nom");
+
+                // Ctrl+G sur correcteur et sortie : un sous-systeme, dont
+                // les fils coupes sont les ports ; Ctrl+Z le defait.
+                cliquer(viser(QStringLiteral("correcteur")), Qt::NoModifier);
+                cliquer(viser(QStringLiteral("sortie")), Qt::ShiftModifier);
+                verifier(toile->blocsChoisis().size() == 2, "Maj+clic ajoute au choix");
+                commandeVue.clear();
+                QKeyEvent grouper(QEvent::KeyPress, Qt::Key_G, Qt::ControlModifier);
+                QCoreApplication::sendEvent(toile, &grouper);
+                verifier(commandeVue.contains(QLatin1String(
+                             "matlibre_sl_restructurer('regrouper', modeleDuBureau, "
+                             "{'correcteur', 'sortie'}")),
+                         "Ctrl+G range la selection dans un sous-systeme");
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && compter(QStringLiteral("Blocs")) == 4 &&
+                                    compter(QStringLiteral("Liens")) == 4 &&
+                                    aLeBloc("Subsystem");
+                         }, 20000),
+                         "consigne, ecart, oscillo et Subsystem, quatre liens");
+                if (const char* capture = std::getenv("MATLIBRE_CAPTURE_SOUSSYSTEME"))
+                    toile->grab().save(QString::fromLocal8Bit(capture));
+                const QRectF cadreSous = toile->cadreEcranDe(QStringLiteral("Subsystem"));
+                verifier(cadreSous.width() > 10 && toile->rect().contains(cadreSous.center().toPoint()),
+                         "le sous-systeme est pose ou etait le groupe");
+                envoyer(fenetre, QStringLiteral(
+                    "interieurG = get_param(modeleDuBureau, 'Subsystem', 'Model'); "
+                    "disp(['DEDANS ' strjoin(sort(cellfun(@(b) b.nom, interieurG.blocs, "
+                    "'UniformOutput', false)), ',')])"));
+                verifier(attendre([&] { return !fenetre.occupe(); }, 20000), "le dedans se lit");
+                verifier(console->toPlainText().contains(
+                             QLatin1String("DEDANS In1,Out1,correcteur,sortie")),
+                         "dedans : les deux blocs, un Inport et un Outport");
+                QKeyEvent defaireG(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+                QCoreApplication::sendEvent(toile, &defaireG);
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && compter(QStringLiteral("Blocs")) == 5 &&
+                                    compter(QStringLiteral("Liens")) == 5;
+                         }, 20000),
+                         "Ctrl+Z defait le sous-systeme");
+            }
+
             // --- nommer et journaliser un signal ---------------------
             //
             // Le clic droit sur un lien ouvre son menu : nommer le

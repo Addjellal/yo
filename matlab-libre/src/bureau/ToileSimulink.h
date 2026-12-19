@@ -15,6 +15,7 @@
 // OPEN_SYSTEM tire sa figure : la toile et la figure s'accordent.
 #pragma once
 
+#include <QLineEdit>
 #include <QMenu>
 #include <QPointF>
 #include <QRectF>
@@ -53,6 +54,13 @@ public:
     // Les points où un signal se ramifie, en unités du schéma : là où le
     // fil d'une branche quitte celui de la première destination.
     QVector<QPointF> jonctions() const;
+    // Le rectangle qu'occupe à l'écran le nom d'un bloc, sous lui ou à côté :
+    // un clic dessus le renomme, comme dans Simulink.
+    QRectF cadreDuNomEcran(const QString& nom) const;
+    // Ouvre le champ où l'on tape le nouveau nom d'un bloc, sur son nom ;
+    // Entrée le valide, Échap l'abandonne. Le champ, pour un test.
+    void commencerRenommage(const QString& nom);
+    QLineEdit* champDeNom() const { return champNom_; }
 
     void zoomer(double facteur);
     void ajusterVue();
@@ -118,6 +126,10 @@ signals:
     void coupeDemandee(const QStringList& noms);
     void collageDemande();
     void retablissementDemande();
+    // Ctrl+G : les blocs choisis rangés dans un sous-système neuf.
+    void sousSystemeDemande(const QStringList& noms);
+    // Un bloc renommé en cliquant son nom.
+    void renommageDemande(const QString& ancien, const QString& nouveau);
     // De quoi renseigner la barre d'état.
     void etatChange(const QString& texte);
     void choixChange();
@@ -134,6 +146,7 @@ protected:
     void dragEnterEvent(QDragEnterEvent* evenement) override;
     void dropEvent(QDropEvent* evenement) override;
     void contextMenuEvent(QContextMenuEvent* evenement) override;
+    bool eventFilter(QObject* objet, QEvent* evenement) override;
 
 private:
     struct BlocToile {
@@ -188,6 +201,9 @@ private:
     // Ctrl+clic sur CIBLE, d'autres blocs étant choisis : on les y relie.
     void relierAuChoix(int cible);
     double basDesRetours() const;
+    QRectF cadreDuNom(int bloc) const;
+    int nomSous(const QPointF& ecran) const;
+    void validerRenommage();
 
     QString modele_;
     QVector<BlocToile> blocs_;
@@ -224,4 +240,7 @@ private:
     bool droitGlisse_ = false;
     bool droitMenuDiffere_ = false;
     bool droitApresBranche_ = false;
+    // Le champ du renommage, et le bloc qu'il renomme.
+    QLineEdit* champNom_ = nullptr;
+    QString renomme_;
 };

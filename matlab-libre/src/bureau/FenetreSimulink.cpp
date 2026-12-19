@@ -627,6 +627,8 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
             &FenetreSimulink::surLienDemande);
     connect(toile_, &ToileSimulink::liensDemandes, this,
             &FenetreSimulink::surLiensDemandes);
+    connect(toile_, &ToileSimulink::sousSystemeDemande, this, &FenetreSimulink::grouperBlocs);
+    connect(toile_, &ToileSimulink::renommageDemande, this, &FenetreSimulink::renommerBloc);
     connect(toile_, &ToileSimulink::blocsSupprimes, this,
             &FenetreSimulink::surBlocsSupprimes);
     connect(toile_, &ToileSimulink::annulationDemandee, this,
@@ -830,6 +832,29 @@ QString celluleNoms(const QStringList& noms) {
     return QLatin1Char('{') + cites.join(QStringLiteral(", ")) + QLatin1Char('}');
 }
 }  // namespace
+
+// Ctrl+G : les blocs choisis dans un sous-système neuf, que le moteur
+// bâtit comme SIMULINK.BLOCKDIAGRAM.CREATESUBSYSTEM : les fils coupés
+// deviennent ses Inport et ses Outport.
+void FenetreSimulink::grouperBlocs(const QStringList& noms) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || noms.isEmpty()) return;
+    envoyerModification(
+        QStringLiteral("%1 = matlibre_sl_restructurer('regrouper', %1, %2, '', true, %3);")
+            .arg(modele, celluleNoms(noms), chaineMatlab(ancreAffichee())),
+        noms.size() == 1
+            ? QStringLiteral("« %1 » rangé dans un sous-système.").arg(noms[0])
+            : QStringLiteral("%1 blocs rangés dans un sous-système.").arg(noms.size()));
+}
+
+// Un clic sur le nom d'un bloc, un nom tapé : SET_PARAM(…, 'Name', …).
+void FenetreSimulink::renommerBloc(const QString& ancien, const QString& nouveau) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    envoyerModification(QStringLiteral("%1 = set_param(%1, %2, 'Name', %3);")
+                            .arg(modele, chaineMatlab(ancien), chaineMatlab(nouveau)),
+                        QStringLiteral("« %1 » s'appelle désormais « %2 ».").arg(ancien, nouveau));
+}
 
 void FenetreSimulink::orienterBlocs(const QStringList& noms, int (*nouvelle)(int),
                                     bool tourne, const QString& annonce) {
