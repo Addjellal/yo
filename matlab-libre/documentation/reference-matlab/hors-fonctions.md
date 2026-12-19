@@ -421,9 +421,12 @@ qu'ils ne font pas encore comme MATLAB.
   barre d'outils offre la loupe (clic ou rectangle), la loupe arrière, la
   main, la rotation et « Restaurer la vue », que `zoom on`, `pan on` et
   `rotate3d on` choisissent aussi. Les bornes et le point de vue obtenus
-  sont ceux de l'axe (`xlim`, `view` les rendent). Un clic sans glisser
-  sur une courbe y pose une bulle de données, comme les interactions par
-  défaut des axes de MATLAB ; l'outil « Curseur de données »
+  sont ceux de l'axe (`xlim`, `view` les rendent). Sans outil choisi, un
+  clic sans glisser sur une courbe y pose une bulle de données qui
+  s'ajoute aux autres, comme les interactions par défaut des axes de
+  MATLAB ; la main et la rotation n'en posent pas. Sur un point d'arrêt,
+  la bulle attend la reprise : son `UpdateFcn` ne tourne que dans le fil
+  de calcul. L'outil « Curseur de données »
   (`datacursormode on`) en pose une qui remplace les autres, Maj-clic en
   ajoute une. Reste sans effet `brush` ; la molette ne zoome pas un axe en
   perspective (MATLAB y change l'angle de la caméra) ; `zoom xon` ne
@@ -435,7 +438,9 @@ qu'ils ne font pas encore comme MATLAB.
   `MATLAB:ginput:NoInteractiveFigure`. La page ne dit rien des axes en
   perspective : MatLibre rend le point avant de la boîte sur la ligne de
   visée, la première ligne de `CurrentPoint`. Avec une seule sortie,
-  `ginput` rend les abscisses, la seule chose que la page décrive.
+  `ginput` rend les abscisses, la seule chose que la page décrive. La
+  page ne dit rien de Retour arrière ni de Suppr : MatLibre leur fait
+  retirer le dernier point, sans jamais les compter comme un point.
 - **Bulles de données** (`datatip`) : objets DataTip, enfants de leur
   courbe, dessinés dans la fenêtre comme dans `print` et `saveas`. La
   page ne dit pas comment s'écrivent les nombres : MatLibre en garde six

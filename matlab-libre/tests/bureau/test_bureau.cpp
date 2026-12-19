@@ -596,6 +596,48 @@ int main(int argc, char** argv) {
             envoyer(fenetre, QStringLiteral("datacursormode off"));
             verifier(attendre([&] { return pointee->outil() == VueFigure::Outil::Aucun; }),
                      "datacursormode off rend les gestes par defaut");
+            // Sans outil, un clic ajoute une bulle (les bulles persistantes de
+            // la page « Interactively Explore Plotted Data ») ; la main et la
+            // rotation n'en posent aucune.
+            clic(pixelDe(3, 3), Qt::LeftButton, Qt::NoModifier);
+            verifier(lire(QStringLiteral("fprintf('sans outil %d\\n', "
+                                         "numel(findobj(gcf, 'Type', 'datatip')))"),
+                          QStringLiteral("sans outil 3")),
+                     "sans outil, le clic ajoute une bulle");
+            pointee->choisirOutil(VueFigure::Outil::Deplacer);
+            clic(pixelDe(6, 6), Qt::LeftButton, Qt::NoModifier);
+            pointee->choisirOutil(VueFigure::Outil::Tourner);
+            clic(pixelDe(8, 8), Qt::LeftButton, Qt::NoModifier);
+            pointee->choisirOutil(VueFigure::Outil::Aucun);
+            verifier(lire(QStringLiteral("fprintf('main %d\\n', "
+                                         "numel(findobj(gcf, 'Type', 'datatip')))"),
+                          QStringLiteral("main 3")),
+                     "la main et la rotation ne posent pas de bulle");
+            // Pendant ginput, Suppr et Retour arriere retirent le dernier
+            // point et n'en donnent jamais un.
+            const int departRetrait = console->toPlainText().size();
+            envoyer(fenetre, QStringLiteral(
+                                 "[gx, gy, gb] = ginput(2); fprintf('retrait %d %d %d\\n', "
+                                 "numel(gx), max(max(abs([gx gy] - [6 6; 7 7]))) < 0.1, "
+                                 "isequal(gb, [1; 1]))"));
+            verifier(attendre([&] { return pointee->cursor().shape() == Qt::CrossCursor; }),
+                     "ginput reprend la croix");
+            auto touche = [&](int code, const QString& texte) {
+                QKeyEvent e(QEvent::KeyPress, code, Qt::NoModifier, texte);
+                QCoreApplication::sendEvent(pointee, &e);
+            };
+            clic(pixelDe(2, 3), Qt::LeftButton, Qt::NoModifier);
+            touche(Qt::Key_Delete, QString(QChar(0x7f)));
+            clic(pixelDe(5, 5), Qt::LeftButton, Qt::NoModifier);
+            touche(Qt::Key_Backspace, QString(QChar(0x08)));
+            touche(Qt::Key_Backspace, QString(QChar(0x08)));
+            clic(pixelDe(6, 6), Qt::LeftButton, Qt::NoModifier);
+            clic(pixelDe(7, 7), Qt::LeftButton, Qt::NoModifier);
+            verifier(attendre([&] {
+                         return console->toPlainText().mid(departRetrait).contains(
+                             QStringLiteral("retrait 2 1 1"));
+                     }),
+                     "Suppr et Retour arriere retirent un point sans en compter");
         }
         envoyer(fenetre, QStringLiteral("close(5); close(6); close(9); close(30)"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
@@ -1285,6 +1327,67 @@ int main(int argc, char** argv) {
                  }, 15000),
                  "sans point d'arret, le script tourne d'un trait");
         verifier(!fenetre.enPause(), "et ne s'arrete pas");
+
+        // Une bulle posee a la souris sur un point d'arret attend la reprise :
+        // son UpdateFcn est du code de l'utilisateur, qui ne tourne que dans
+        // le fil de calcul, jamais dans celui de la fenetre.
+        QString scriptBulle = QDir::current().filePath(QStringLiteral("essaiBulle.m"));
+        editeur->setPlainText(QStringLiteral(
+            "figure(31); plot(0:10, 0:10); dcm = datacursormode(gcf);\n"
+            "dcm.UpdateFcn = @(~, i) sprintf('vu %g', i.Position(1));\n"
+            "marque = 1;\n"));
+        editeur->definirFichier(scriptBulle);
+        QMetaObject::invokeMethod(&fenetre, "enregistrer");
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        editeur->basculerPointArret(3);
+        fenetre.envoyerCommande(QStringLiteral("run('") + scriptBulle + QStringLiteral("')"));
+        verifier(attendre([&] { return editeur->ligneArret() == 3; }, 15000),
+                 "le script de la bulle s'arrete");
+        VueFigure* vueArret = nullptr;
+        attendre([&] {
+            for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+                if (!f->isHidden() && f->windowTitle().startsWith(QStringLiteral("Figure 31")))
+                    vueArret = f->vue();
+            return vueArret != nullptr;
+        });
+        verifier(vueArret != nullptr, "la figure du script arrete s'ouvre");
+        if (vueArret) {
+            vueArret->resize(640, 480);
+            QImage image(640, 480, QImage::Format_ARGB32);
+            vueArret->render(&image);
+            if (!vueArret->cadres().empty()) {
+                double px = 0, py = 0;
+                matlibre::pixelDuPoint(vueArret->cadres()[0], 4, 4, 0, px, py);
+                const QPointF p(px, py);
+                QMouseEvent presse(QEvent::MouseButtonPress, p, vueArret->mapToGlobal(p),
+                                   Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(vueArret, &presse);
+                QMouseEvent lache(QEvent::MouseButtonRelease, p, vueArret->mapToGlobal(p),
+                                  Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(vueArret, &lache);
+            }
+            const int departArret = console->toPlainText().size();
+            fenetre.envoyerCommande(QStringLiteral(
+                "fprintf('arret %d\\n', numel(findobj(31, 'Type', 'datatip')))"));
+            verifier(attendre([&] {
+                         return console->toPlainText().mid(departArret).contains(
+                             QStringLiteral("arret 0"));
+                     }),
+                     "a l'arret, la bulle n'est pas posee depuis la fenetre");
+        }
+        QMetaObject::invokeMethod(&fenetre, "continuerExecution");
+        verifier(attendre([&] { return !fenetre.enPause() && !fenetre.occupe(); }, 15000),
+                 "le script de la bulle reprend et finit");
+        QMetaObject::invokeMethod(&fenetre, "retirerTousPointsArret");
+        const int departReprise = console->toPlainText().size();
+        envoyer(fenetre, QStringLiteral(
+                             "t = findobj(31, 'Type', 'datatip'); fprintf('reprise %d %s\\n', "
+                             "numel(t), t(1).Content{1}); close(31)"));
+        verifier(attendre([&] {
+                     return console->toPlainText().mid(departReprise).contains(
+                         QStringLiteral("reprise 1 vu 4"));
+                 }),
+                 "a la reprise, la bulle est posee par le fil de calcul");
     }
 
     // --- le ruban qui se replie --------------------------------------------

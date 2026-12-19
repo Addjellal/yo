@@ -1087,7 +1087,8 @@ GINPUT  Lit des points cliqués dans la figure.
     jusqu'à Entrée. [X,Y,BOUTON] = GINPUT(...) rend aussi le bouton de
     chaque point : 1, 2 ou 3 pour les boutons gauche, du milieu et droit
     de la souris ; une touche du clavier donne un point sous le pointeur,
-    avec son numéro Unicode. Un double-clic compte deux points, le second
+    avec son numéro Unicode ; Retour arrière et Suppr retirent le dernier
+    point au lieu d'en donner un. Un double-clic compte deux points, le second
     avec le bouton 1. La fenêtre prend la croix tant que GINPUT attend ;
     une figure sans axe en reçoit un.
 

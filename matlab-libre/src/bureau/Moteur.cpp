@@ -1227,6 +1227,11 @@ void Moteur::saisirPoint(const PointSaisi& p) {
         figure.saisieArretee = true;
         return;
     }
+    if (p.retrait) {
+        if (figure.pointsSaisis.size() >= 3)
+            figure.pointsSaisis.resize(figure.pointsSaisis.size() - 3);
+        return;
+    }
     figure.pointsSaisis.push_back(p.x);
     figure.pointsSaisis.push_back(p.y);
     figure.pointsSaisis.push_back(p.bouton);

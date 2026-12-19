@@ -112,6 +112,7 @@ struct PointSaisi {
     double x = 0, y = 0;
     int bouton = 1;
     bool fin = false;
+    bool retrait = false;   // Retour arrière ou Suppr : retire le dernier point
 };
 
 // Un clic qui pose une bulle de données : la série et le point qu'il

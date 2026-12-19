@@ -503,8 +503,18 @@ void VueFigure::keyPressEvent(QKeyEvent* evenement) {
         emit pointSaisi(fin);
         return;
     }
+    // Retour arrière et Suppr retirent le dernier point au lieu d'en
+    // donner un : la page ginput n'en dit rien, et un code 8 ou 127 compté
+    // comme un point ne servirait à personne.
+    if (evenement->key() == Qt::Key_Backspace || evenement->key() == Qt::Key_Delete) {
+        PointSaisi retrait;
+        retrait.figure = figure_.numero;
+        retrait.retrait = true;
+        emit pointSaisi(retrait);
+        return;
+    }
     const QList<uint> code = evenement->text().toUcs4();
-    if (code.isEmpty() || code[0] < 32) {
+    if (code.isEmpty() || code[0] < 32 || code[0] == 127) {
         QWidget::keyPressEvent(evenement);
         return;
     }
@@ -577,11 +587,13 @@ void VueFigure::mouseReleaseEvent(QMouseEvent* evenement) {
     switch (geste) {
         case Geste::Deplacer:
         case Geste::Tourner:
-            // Un clic sans glisser sur une courbe y pose une bulle : « clicking
-            // to display data tips » est l'une des interactions par défaut
-            // des axes de MATLAB.
+            // Sans outil choisi, un clic sans glisser sur une courbe y pose
+            // une bulle persistante, qui s'ajoute aux autres : « clicking to
+            // display data tips » est une interaction par défaut des axes,
+            // et la page « Interactively Explore Plotted Data » montre trois
+            // bulles posées ainsi. La main et la rotation ne posent rien.
             if (aBouge_) appliquer(enCours_, true);
-            else tenterBulle(pointDepart_, true);
+            else if (outil_ == Outil::Aucun) tenterBulle(pointDepart_, true);
             break;
         case Geste::Bulle:
             // Avec Maj, la bulle s'ajoute ; sinon elle remplace les autres
