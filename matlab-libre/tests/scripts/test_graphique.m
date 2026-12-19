@@ -2046,4 +2046,21 @@ assert(isempty(findobj(gcf, 'Type', 'datatip')));
 assert(isempty(getCursorInfo(dcm)));
 close all;
 
+% E72 : un axe donne en tete est vise, sans devenir l'axe courant (pages plot, hold, cla).
+f1 = figure; ax1 = axes; f2 = figure; ax2 = axes;
+surf(ax1, peaks(5)); mesh(ax1, peaks(5)); scatter(ax1, 1:3, 1:3); plot(ax1, 1:4);
+assert(numel(ax1.Children) == 1 && isempty(ax2.Children));
+hold(ax1, 'on'); plot(ax1, 4:-1:1);
+assert(ishold(ax1) && ~ishold(ax2) && ~ishold && numel(ax1.Children) == 2);
+grid(ax1, 'on'); axis(ax1, [0 5 0 5]);
+assert(strcmp(ax1.XGrid, 'on') && strcmp(ax2.XGrid, 'off'));
+assert(isequal(ax1.XLim, [0 5]) && isequal(ax2.XLim, [0 1]));
+xticks(ax1, [0 2 4]); xticklabels(ax1, {'a', 'b', 'c'});
+assert(isequal(xticks(ax1), [0 2 4]) && isequal(reshape(xticklabels(ax1), 1, []), {'a', 'b', 'c'}));
+assert(~isequal(xticks(ax2), [0 2 4]));
+cla(ax1);
+assert(isempty(ax1.Children));
+assert(gcf == f2 && isequal(gca, ax2));
+close all;
+
 disp('graphique : toutes les verifications passent');

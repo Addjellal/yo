@@ -82,6 +82,7 @@ AXIS  Bornes et proportions des axes.
        axis([xmin xmax ymin ymax])
        axis auto | equal | image | square | tight | off | on
        v = axis
+       axis(ax,___)
 
     Exemples
 
@@ -196,6 +197,7 @@ CLA  Vide l'axe courant.
 
     Syntaxe
        cla
+       cla(ax)
 
     Exemples
        figure
@@ -843,6 +845,7 @@ GRID  Quadrillage des axes.
        grid on
        grid off
        grid
+       grid(ax,___)
 
     Exemples
        plot(1:10); grid on
@@ -931,6 +934,7 @@ HOLD  Conserve ou efface le tracé précédent.
        hold on
        hold off
        hold
+       hold(ax,___)
 
     Exemples
 
@@ -992,6 +996,7 @@ ISHOLD  L'état de « hold » sur l'axe courant.
 
     Syntaxe
        t = ishold
+       t = ishold(ax)
 
     Exemples
        figure
@@ -1229,6 +1234,7 @@ MESH  Maillage d'une surface, en perspective.
        mesh(X,Y,Z)
        mesh(X,Y,Z,C)
        h = mesh(...)
+       mesh(ax,___)
 
     Exemples
        [X, Y] = meshgrid(-3:0.2:3);
@@ -1263,6 +1269,9 @@ PLOT  Trace des courbes en deux dimensions.
     PLOT(X,Y,STYLE) impose la couleur, le style de trait et le marqueur.
     PLOT(X1,Y1,X2,Y2,...) trace plusieurs courbes.
     PLOT(...,'Nom',Valeur) règle 'LineWidth', 'Color', 'DisplayName'.
+    PLOT(AX,...) trace dans l'axe AX au lieu de l'axe courant ; AX ne
+    devient pas l'axe courant. Même règle pour SURF, MESH, SCATTER, HOLD,
+    GRID, AXIS, CLA, XTICKS, XTICKLABELS et les autres tracés.
 
     Le style est une chaîne : une couleur (b r g c m y k w), un style de
     trait (- -- : -.) et un marqueur (o + * . x s d), dans n'importe quel
@@ -1274,6 +1283,7 @@ PLOT  Trace des courbes en deux dimensions.
        plot(X,Y,style)
        plot(X1,Y1,...,Xn,Yn)
        plot(___,'Nom',Valeur)
+       plot(ax,___)
 
     Exemples
        x = 0:0.01:2*pi;
@@ -1414,6 +1424,7 @@ SCATTER  Nuage de points.
        scatter(...,'filled')
        scatter(...,marqueur)
        h = scatter(...)
+       scatter(ax,___)
 
     Exemples
 
@@ -1621,6 +1632,7 @@ SURF  Surface pleine, en perspective.
        surf(X,Y,Z,C)
        surf(...,nom,valeur)
        h = surf(...)
+       surf(ax,___)
 
     Exemples
        [X, Y] = meshgrid(-2:0.1:2);
@@ -1807,6 +1819,7 @@ XTICKLABELS  Étiquettes des graduations en abscisse.
        xticklabels(c)
        c = xticklabels
        xticklabels('auto')
+       xticklabels(ax,___)
 
     Exemples
        figure
@@ -1836,6 +1849,7 @@ XTICKS  Graduations de l'axe des abscisses.
        xticks(v)
        v = xticks
        xticks('auto')
+       xticks(ax,___)
 
     Exemples
        figure

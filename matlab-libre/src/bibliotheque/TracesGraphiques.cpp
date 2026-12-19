@@ -3104,58 +3104,105 @@ FONCTION(fnFigureSVG) {
     return {Valeur::texte(rendreSVG(*figureCourante(it)))};
 }
 
+// E72 : « f(ax, ...) » agit sur AX, même quand AX est dans une autre
+// figure que la courante. Pendant l'appel, la figure et l'axe courants sont
+// ceux de AX — c'est là que la fonction trace, règle, efface ; ensuite,
+// ils redeviennent ce qu'ils étaient. Les pages de plot, hold et cla
+// disent « the target axes », « instead of the current axes », et aucune
+// ne dit que AX devient l'axe courant.
+struct AxeCourantGarde {
+    Interpreteur& it;
+    int figureAvant = 0;
+    std::shared_ptr<Figure> figureCible;
+    std::shared_ptr<Axes> axeCibleAvant;
+    ~AxeCourantGarde() {
+        if (figureAvant != 0 && it.figures.count(figureAvant)) it.figureCourante = figureAvant;
+        if (!figureCible || !axeCibleAvant) return;
+        for (std::size_t i = 0; i < figureCible->axes.size(); ++i)
+            if (figureCible->axes[i] == axeCibleAvant) figureCible->axeCourant = (int)i;
+    }
+};
+
+template <Builtin F>
+std::vector<Valeur> dansAxeVise(Interpreteur& it, Arguments args, int nargout) {
+    if (args.empty() || !estPoigneeAxes(args[0]) || args[0].nelem() != 1)
+        return F(it, args, nargout);
+    auto cible = axesDeLaPoignee(it, args[0]);
+    const int numero = (int)args[0].champ("NumeroFigure").scal();
+    auto figure = it.figures[numero];
+    AxeCourantGarde garde{it, it.figureCourante, figure, nullptr};
+    if (figure->axeCourant >= 0 && figure->axeCourant < (int)figure->axes.size())
+        garde.axeCibleAvant = figure->axes[(std::size_t)figure->axeCourant];
+    it.figureCourante = numero;
+    for (std::size_t i = 0; i < figure->axes.size(); ++i)
+        if (figure->axes[i] == cible) figure->axeCourant = (int)i;
+    std::vector<Valeur> reste(args.begin() + 1, args.end());
+    return F(it, reste, nargout);
+}
+
 }  // namespace
 
 void enregistrerGraphique(Interpreteur& it) {
-    it.enregistrer("plot", fnPlot, "graphique", "plot  Trace des courbes 2-D.");
-    it.enregistrer("plot3", fnPlot3, "graphique", "plot3  Trace une courbe de l'espace.");
-    it.enregistrer("semilogx", fnSemilogx, "graphique", "semilogx  Axe des x logarithmique.");
-    it.enregistrer("semilogy", fnSemilogy, "graphique", "semilogy  Axe des y logarithmique.");
-    it.enregistrer("loglog", fnLoglog, "graphique", "loglog  Deux axes logarithmiques.");
-    it.enregistrer("bar", fnBar, "graphique", "bar  Diagramme en barres.");
-    it.enregistrer("scatter", fnScatter, "graphique", "scatter  Nuage de points.");
-    it.enregistrer("scatter3", fnScatter3, "graphique", "scatter3  Nuage de points de l'espace.");
-    it.enregistrer("fill3", fnFill3, "graphique", "fill3  Polygones remplis de l'espace.");
+    it.enregistrer("plot", dansAxeVise<fnPlot>, "graphique", "plot  Trace des courbes 2-D.");
+    it.enregistrer("plot3", dansAxeVise<fnPlot3>, "graphique",
+                   "plot3  Trace une courbe de l'espace.");
+    it.enregistrer("semilogx", dansAxeVise<fnSemilogx>, "graphique",
+                   "semilogx  Axe des x logarithmique.");
+    it.enregistrer("semilogy", dansAxeVise<fnSemilogy>, "graphique",
+                   "semilogy  Axe des y logarithmique.");
+    it.enregistrer("loglog", dansAxeVise<fnLoglog>, "graphique",
+                   "loglog  Deux axes logarithmiques.");
+    it.enregistrer("bar", dansAxeVise<fnBar>, "graphique", "bar  Diagramme en barres.");
+    it.enregistrer("scatter", dansAxeVise<fnScatter>, "graphique", "scatter  Nuage de points.");
+    it.enregistrer("scatter3", dansAxeVise<fnScatter3>, "graphique",
+                   "scatter3  Nuage de points de l'espace.");
+    it.enregistrer("fill3", dansAxeVise<fnFill3>, "graphique",
+                   "fill3  Polygones remplis de l'espace.");
     it.enregistrer("matlibre_patch", fnPatchFaces, "graphique",
                    "matlibre_patch  Faces d'un patch, sans effacer le trace.");
-    it.enregistrer("stairs", fnStairs, "graphique", "stairs  Trace en escalier.");
-    it.enregistrer("stem", fnStem, "graphique", "stem  Trace en tiges.");
-    it.enregistrer("histogram", fnHistogramme, "graphique", "histogram  Histogramme.");
-    it.enregistrer("hist", fnHist, "graphique", "hist  Histogramme (ancienne forme).");
-    it.enregistrer("imagesc", fnImagesc, "graphique", "imagesc  Image en fausses couleurs.");
-    it.enregistrer("image", fnImage, "graphique",
+    it.enregistrer("stairs", dansAxeVise<fnStairs>, "graphique", "stairs  Trace en escalier.");
+    it.enregistrer("stem", dansAxeVise<fnStem>, "graphique", "stem  Trace en tiges.");
+    it.enregistrer("histogram", dansAxeVise<fnHistogramme>, "graphique", "histogram  Histogramme.");
+    it.enregistrer("hist", dansAxeVise<fnHist>, "graphique", "hist  Histogramme (ancienne forme).");
+    it.enregistrer("imagesc", dansAxeVise<fnImagesc>, "graphique",
+                   "imagesc  Image en fausses couleurs.");
+    it.enregistrer("image", dansAxeVise<fnImage>, "graphique",
                    "image  Affiche une image : indices de palette, ou couleurs vraies.");
-    it.enregistrer("surf", fnSurf, "graphique", "surf  Surface en trois dimensions.");
-    it.enregistrer("mesh", fnMesh, "graphique", "mesh  Maillage en trois dimensions.");
-    it.enregistrer("contourf", fnContourf, "graphique",
+    it.enregistrer("surf", dansAxeVise<fnSurf>, "graphique", "surf  Surface en trois dimensions.");
+    it.enregistrer("mesh", dansAxeVise<fnMesh>, "graphique", "mesh  Maillage en trois dimensions.");
+    it.enregistrer("contourf", dansAxeVise<fnContourf>, "graphique",
                    "contourf  Lignes de niveau, sur fond colore.");
-    it.enregistrer("contour3", fnContour3, "graphique",
+    it.enregistrer("contour3", dansAxeVise<fnContour3>, "graphique",
                    "contour3  Lignes de niveau (rendu plan).");
     it.enregistrer("contourc", fnContourc, "graphique",
                    "contourc  Matrice des lignes de niveau, sans tracer.");
-    it.enregistrer("contour", fnContour, "graphique", "contour  Lignes de niveau.");
-    it.enregistrer("pcolor", fnPcolor, "graphique", "pcolor  Damier colore.");
+    it.enregistrer("contour", dansAxeVise<fnContour>, "graphique", "contour  Lignes de niveau.");
+    it.enregistrer("pcolor", dansAxeVise<fnPcolor>, "graphique", "pcolor  Damier colore.");
     it.enregistrer("figure", fnFigure, "graphique", "figure  Cree ou choisit une figure.");
     it.enregistrer("clf", fnClf, "graphique", "clf  Vide la figure courante.");
     it.enregistrer("close", fnClose, "graphique", "close  Ferme une figure.");
     it.enregistrer("matlibre_figures_ouvertes", fnFiguresOuvertes, "graphique",
                    "matlibre_figures_ouvertes  Numeros des figures ouvertes.");
     it.enregistrer("subplot", fnSubplot, "graphique", "subplot  Decoupe la figure en cases.");
-    it.enregistrer("xline", fnXline, "graphique", "xline  Droite verticale.");
-    it.enregistrer("yline", fnYline, "graphique", "yline  Droite horizontale.");
-    it.enregistrer("xticks", fnXticks, "graphique", "xticks  Graduations de l'axe des x.");
-    it.enregistrer("yticks", fnYticks, "graphique", "yticks  Graduations de l'axe des y.");
-    it.enregistrer("xticklabels", fnXticklabels, "graphique",
+    it.enregistrer("xline", dansAxeVise<fnXline>, "graphique", "xline  Droite verticale.");
+    it.enregistrer("yline", dansAxeVise<fnYline>, "graphique", "yline  Droite horizontale.");
+    it.enregistrer("xticks", dansAxeVise<fnXticks>, "graphique",
+                   "xticks  Graduations de l'axe des x.");
+    it.enregistrer("yticks", dansAxeVise<fnYticks>, "graphique",
+                   "yticks  Graduations de l'axe des y.");
+    it.enregistrer("xticklabels", dansAxeVise<fnXticklabels>, "graphique",
                    "xticklabels  Etiquettes des graduations en x.");
-    it.enregistrer("yticklabels", fnYticklabels, "graphique",
+    it.enregistrer("yticklabels", dansAxeVise<fnYticklabels>, "graphique",
                    "yticklabels  Etiquettes des graduations en y.");
-    it.enregistrer("zticks", fnZticks, "graphique", "zticks  Graduations de l'axe des z.");
-    it.enregistrer("zticklabels", fnZticklabels, "graphique",
+    it.enregistrer("zticks", dansAxeVise<fnZticks>, "graphique",
+                   "zticks  Graduations de l'axe des z.");
+    it.enregistrer("zticklabels", dansAxeVise<fnZticklabels>, "graphique",
                    "zticklabels  Textes des graduations de l'axe des z.");
-    it.enregistrer("cla", fnCla, "graphique", "cla  Vide l'axe courant.");
-    it.enregistrer("area", fnArea, "graphique", "area  Trace une aire remplie.");
-    it.enregistrer("fill", fnFill, "graphique", "fill  Remplit un polygone.");
-    it.enregistrer("line", fnLine, "graphique", "line  Ajoute une courbe sans effacer.");
+    it.enregistrer("cla", dansAxeVise<fnCla>, "graphique", "cla  Vide l'axe courant.");
+    it.enregistrer("area", dansAxeVise<fnArea>, "graphique", "area  Trace une aire remplie.");
+    it.enregistrer("fill", dansAxeVise<fnFill>, "graphique", "fill  Remplit un polygone.");
+    it.enregistrer("line", dansAxeVise<fnLine>, "graphique",
+                   "line  Ajoute une courbe sans effacer.");
     it.enregistrer("zlim", fnZlim, "graphique", "zlim  Bornes de l'axe des z.");
     it.enregistrer("view", fnView, "graphique", "view  Point de vue d'un trace 3D.");
     it.enregistrer("axes", fnAxes, "graphique", "axes  Cree un axe ou en designe un.");
@@ -3164,10 +3211,11 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("zlabel", fnZlabel, "graphique", "zlabel  Etiquette de l'axe des z.");
     it.enregistrer("title", fnTitle, "graphique", "title  Titre des axes.");
     it.enregistrer("legend", fnLegend, "graphique", "legend  Legende des courbes.");
-    it.enregistrer("grid", fnGrid, "graphique", "grid  Affiche la grille.");
-    it.enregistrer("hold", fnHold, "graphique", "hold  Conserve les traces precedents.");
-    it.enregistrer("ishold", fnIshold, "graphique", "ishold  L'etat de hold.");
-    it.enregistrer("axis", fnAxis, "graphique", "axis  Regle les limites des axes.");
+    it.enregistrer("grid", dansAxeVise<fnGrid>, "graphique", "grid  Affiche la grille.");
+    it.enregistrer("hold", dansAxeVise<fnHold>, "graphique",
+                   "hold  Conserve les traces precedents.");
+    it.enregistrer("ishold", dansAxeVise<fnIshold>, "graphique", "ishold  L'etat de hold.");
+    it.enregistrer("axis", dansAxeVise<fnAxis>, "graphique", "axis  Regle les limites des axes.");
     it.enregistrer("xlim", fnXlim, "graphique", "xlim  Limites en x.");
     it.enregistrer("matlibre_outil_souris", fnOutilSouris, "graphique",
                    "matlibre_outil_souris  Outil de la souris dans la fenetre d'une figure.");
@@ -3183,9 +3231,9 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("clim", fnClim, "graphique", "clim  Bornes de couleur de l'axe.");
     it.enregistrer("caxis", fnCaxis, "graphique", "caxis  Bornes de couleur (nom ancien de clim).");
     it.enregistrer("colorbar", fnColorbar, "graphique", "colorbar  Barre de couleurs.");
-    it.enregistrer("box", fnBox, "graphique", "box  Cadre autour des axes.");
-    it.enregistrer("shading", fnShading, "graphique", "shading  Mode d'ombrage.");
-    it.enregistrer("text", fnText, "graphique", "text  Texte dans les axes.");
+    it.enregistrer("box", dansAxeVise<fnBox>, "graphique", "box  Cadre autour des axes.");
+    it.enregistrer("shading", dansAxeVise<fnShading>, "graphique", "shading  Mode d'ombrage.");
+    it.enregistrer("text", dansAxeVise<fnText>, "graphique", "text  Texte dans les axes.");
     it.enregistrer("matlibre_svg", fnFigureSVG, "graphique",
                    "matlibre_svg  Rend la figure courante en SVG (texte).");
 }
