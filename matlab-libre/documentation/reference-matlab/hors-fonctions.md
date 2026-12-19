@@ -273,12 +273,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `'freespacing'`, `'dotexceptnewline'`, `'preservecase'` et la
   N-ième occurrence de `regexprep`, les expressions dynamiques
   (`${cmd}`, `(??@cmd)`), et un réglage que MATLAB fait par défaut :
-  `'dotall'` (le point ne prend pas ici la fin de ligne). Sans
-  `'emptymatch'`, le moteur cherche à chaque position une correspondance
-  non vide : `regexp('abc', 'x*|b', 'match')` rend `{'b'}` ; avec, une
-  correspondance vide qui suit une non vide compte aussi
-  (`regexprep('abc', 'b*', '-', 'emptymatch')` rend `'-a--c-'`) : deux
-  lectures à confronter à MATLAB. `regexprep` avec une
+  `'dotall'` (le point ne prend pas ici la fin de ligne). « Ignore zero
+  length matches » se lit à la lettre : la correspondance vide trouvée
+  est écartée (gardée avec `'emptymatch'`) et la recherche reprend un
+  caractère plus loin, sans chercher au même endroit une correspondance
+  non vide comme Perl : `regexp('aaa', 'a*?', 'match')` rend `{}` (Perl
+  trois `'a'`), `regexprep('abc', 'x*|b', '-')` rend `'abc'` (Perl
+  `'a-c'`) ; avec `'emptymatch'`, une correspondance vide qui suit une
+  non vide compte (`regexprep('abc', 'b*', '-', 'emptymatch')` rend
+  `'-a--c-'`). Aucune page ne tranche : à confronter à MATLAB.
+  `regexprep` avec une
   cellule de remplacements et un seul motif fait une passe par
   remplacement, chacune sur le résultat de la précédente : c'est notre
   lecture de « attempts N matches and replacements », à confronter à

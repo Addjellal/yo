@@ -1033,30 +1033,36 @@ std::regex compilerMotif(const std::string& motif, bool ignorerCasse) {
 
 // Les correspondances de RE dans TEXTE, dans l'ordre. MATLAB ignore par
 // défaut celles de longueur nulle (« 'noemptymatch' ... Ignore zero length
-// matches (default), or include them », pages regexp et regexprep) : le
-// moteur cherche alors, à chaque position, une correspondance non vide
-// (match_not_null), si bien que « x*|b » trouve « b » — notre lecture, à
-// confronter à MATLAB. Avec VIDES ('emptymatch'), elles comptent.
+// matches (default), or include them », pages regexp et regexprep). On le
+// lit à la lettre : la recherche se fait comme avec 'emptymatch', et une
+// correspondance vide est écartée ; dans les deux cas, la recherche
+// reprend alors un caractère plus loin, sans chercher au même endroit une
+// correspondance non vide comme Perl ou ECMAScript. regexp('aaa', 'a*?',
+// 'match') rend donc {} (Perl : trois 'a'), regexprep('abc', 'x*|b', '-')
+// rend 'abc' (Perl : 'a-c'). Aucune page ne tranche : à confronter à
+// MATLAB (hors-fonctions.md). Après une correspondance non vide, la
+// recherche reprend à sa fin (« resumes parsing the character vector,
+// starting just after the end of the most recent match », page « Regular
+// Expressions »).
 std::vector<std::smatch> chercherTout(const std::string& texte, const std::regex& re,
                                       bool vides, bool uneFois) {
     std::vector<std::smatch> r;
-    if (vides) {
-        for (auto i = std::sregex_iterator(texte.begin(), texte.end(), re);
-             i != std::sregex_iterator(); ++i) {
-            r.push_back(*i);
-            if (uneFois) break;
-        }
-        return r;
-    }
     auto position = texte.cbegin();
-    auto drapeaux = std::regex_constants::match_not_null;
+    auto drapeaux = std::regex_constants::match_default;
     std::smatch m;
     while (std::regex_search(position, texte.cend(), m, re, drapeaux)) {
-        r.push_back(m);
-        if (uneFois) break;
-        position = m[0].second;   // non vide : la recherche avance toujours
+        const bool vide = m.length(0) == 0;
+        if (vides || !vide) {
+            r.push_back(m);
+            if (uneFois) break;
+        }
+        position = m[0].second;
+        if (vide) {
+            if (position == texte.cend()) break;
+            ++position;
+        }
         // Le caractère d'avant compte pour « ^ », « \b », « \< ».
-        drapeaux |= std::regex_constants::match_prev_avail;
+        drapeaux = std::regex_constants::match_prev_avail;
     }
     return r;
 }

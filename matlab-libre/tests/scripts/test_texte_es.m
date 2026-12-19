@@ -78,6 +78,21 @@ assert(strcmp(regexprep('a b', '\<', '*'), 'a b'));
 assert(strcmp(regexprep('a b', '\<', '*', 'emptymatch'), '*a *b'));
 assert(strcmp(regexprep('aXbX', 'X*', '-'), 'a-b-'));
 assert(strcmp(regexprep('xxa', 'x*', '-', 'emptymatch', 'once'), '-a'));
+% Quantificateurs paresseux et alternatives. Ce qui ne depend pas de la
+% lecture : une correspondance non vide se trouve, une branche vide
+% essayee en second ne gene pas.
+assert(isequal(regexp('aaa', 'a+?', 'match'), {'a', 'a', 'a'}));
+assert(isequal(regexp('<a><b>', '<.*?>', 'match'), {'<a>', '<b>'}));
+assert(isequal(regexp('abc', 'b|x*', 'match'), {'b'}));
+assert(strcmp(regexprep('abc', 'b|x*', '-'), 'a-c'));
+% Notre lecture de « Ignore zero length matches », qu'aucune page ne
+% tranche : la correspondance vide trouvee la premiere est ecartee et la
+% recherche avance d'un caractere, sans chercher au meme endroit une
+% correspondance non vide (Perl rendrait trois 'a', et 'a-c').
+assert(isempty(regexp('aaa', 'a*?', 'match')));
+assert(isequal(regexp('aaa', 'a*?', 'emptymatch'), 1:4));
+assert(isempty(regexp('abc', 'x*|b', 'match')));
+assert(strcmp(regexprep('abc', 'x*|b', '-'), 'abc'));
 
 % Formatage.
 assert(strcmp(sprintf('%d', 42), '42'));
