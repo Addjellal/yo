@@ -272,10 +272,13 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   Manquent la régression arrière (`(?<=`), les options `'lineanchors'`,
   `'freespacing'`, `'dotexceptnewline'`, `'preservecase'` et la
   N-ième occurrence de `regexprep`, les expressions dynamiques
-  (`${cmd}`, `(??@cmd)`), et deux réglages que MATLAB fait par défaut :
-  `'dotall'` (le point ne prend pas ici la fin de ligne) et
-  `'noemptymatch'` (une correspondance vide compte ici : `regexp('abc',
-  'x*', 'match')` rend quatre textes vides, MATLAB `{}`). `regexprep` avec une
+  (`${cmd}`, `(??@cmd)`), et un réglage que MATLAB fait par défaut :
+  `'dotall'` (le point ne prend pas ici la fin de ligne). Sans
+  `'emptymatch'`, le moteur cherche à chaque position une correspondance
+  non vide : `regexp('abc', 'x*|b', 'match')` rend `{'b'}` ; avec, une
+  correspondance vide qui suit une non vide compte aussi
+  (`regexprep('abc', 'b*', '-', 'emptymatch')` rend `'-a--c-'`) : deux
+  lectures à confronter à MATLAB. `regexprep` avec une
   cellule de remplacements et un seul motif fait une passe par
   remplacement, chacune sur le résultat de la précédente : c'est notre
   lecture de « attempts N matches and replacements », à confronter à

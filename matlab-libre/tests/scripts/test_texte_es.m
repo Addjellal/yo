@@ -59,6 +59,25 @@ catch err
     leve = strcmp(err.identifier, 'MatLibre:regexprep:nombreRemplacements');
 end
 assert(leve, 'deux cellules de tailles differentes');
+% Pages regexp et regexprep, options : « 'noemptymatch' | 'emptymatch' |
+% Ignore zero length matches (default), or include them ». Une
+% correspondance vide comptait : regexp('abc', 'x*', 'match') rendait
+% quatre textes vides, regexprep('abc', '^', '__') rendait '__abc'.
+assert(isempty(regexp('abc', 'x*')) && isempty(regexp('abc', 'x*', 'match')));
+assert(isequal(regexp('abc', 'x*', 'emptymatch'), 1:4));
+assert(isequal(regexpi('ABC', 'x*', 'emptymatch'), 1:4));
+assert(isempty(regexp('ab', 'x*', 'emptymatch', 'noemptymatch')), 'la derniere option dit vrai');
+assert(isequal(regexp('baab', 'a*', 'match'), {'aa'}));
+assert(isequal(regexp('baab', 'a*', 'start'), 2));
+assert(isempty(regexp('abc', 'x*', 'once')));
+assert(isequal(regexp('abc', 'x*', 'split'), {'abc'}));
+assert(strcmp(regexprep('abc', '^', '__'), 'abc'), 'sans emptymatch, ^ ne remplace rien');
+assert(strcmp(regexprep('abc', '^', '__', 'emptymatch'), '__abc'), 'exemple de la page');
+assert(strcmp(regexprep('abc', 'x*', '-', 'emptymatch'), '-a-b-c-'));
+assert(strcmp(regexprep('a b', '\<', '*'), 'a b'));
+assert(strcmp(regexprep('a b', '\<', '*', 'emptymatch'), '*a *b'));
+assert(strcmp(regexprep('aXbX', 'X*', '-'), 'a-b-'));
+assert(strcmp(regexprep('xxa', 'x*', '-', 'emptymatch', 'once'), '-a'));
 
 % Formatage.
 assert(strcmp(sprintf('%d', 42), '42'));

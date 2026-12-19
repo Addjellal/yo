@@ -1031,6 +1031,46 @@ std::regex compilerMotif(const std::string& motif, bool ignorerCasse) {
     }
 }
 
+// Les correspondances de RE dans TEXTE, dans l'ordre. MATLAB ignore par
+// défaut celles de longueur nulle (« 'noemptymatch' ... Ignore zero length
+// matches (default), or include them », pages regexp et regexprep) : le
+// moteur cherche alors, à chaque position, une correspondance non vide
+// (match_not_null), si bien que « x*|b » trouve « b » — notre lecture, à
+// confronter à MATLAB. Avec VIDES ('emptymatch'), elles comptent.
+std::vector<std::smatch> chercherTout(const std::string& texte, const std::regex& re,
+                                      bool vides, bool uneFois) {
+    std::vector<std::smatch> r;
+    if (vides) {
+        for (auto i = std::sregex_iterator(texte.begin(), texte.end(), re);
+             i != std::sregex_iterator(); ++i) {
+            r.push_back(*i);
+            if (uneFois) break;
+        }
+        return r;
+    }
+    auto position = texte.cbegin();
+    auto drapeaux = std::regex_constants::match_not_null;
+    std::smatch m;
+    while (std::regex_search(position, texte.cend(), m, re, drapeaux)) {
+        r.push_back(m);
+        if (uneFois) break;
+        position = m[0].second;   // non vide : la recherche avance toujours
+        // Le caractère d'avant compte pour « ^ », « \b », « \< ».
+        drapeaux |= std::regex_constants::match_prev_avail;
+    }
+    return r;
+}
+
+// 'emptymatch' ou 'noemptymatch' : le dernier dit vrai.
+bool optionVides(const std::vector<std::string>& options) {
+    bool vides = false;
+    for (const auto& o : options) {
+        if (o == "emptymatch") vides = true;
+        if (o == "noemptymatch") vides = false;
+    }
+    return vides;
+}
+
 std::vector<Valeur> regexpUn(std::vector<Valeur>& args, int nargout, bool ignorerCasse) {
     std::string texte = args[0].versTexte();
     std::string motif = args[1].versTexte();
@@ -1045,12 +1085,10 @@ std::vector<Valeur> regexpUn(std::vector<Valeur>& args, int nargout, bool ignore
     std::vector<std::string> correspondances;
     std::vector<Valeur> jetons;
     std::vector<Valeur> nomsTrouves;
-    auto debut = std::sregex_iterator(texte.begin(), texte.end(), re);
-    auto fin = std::sregex_iterator();
-    for (auto i = debut; i != fin; ++i) {
-        const std::smatch& m = *i;
-        debuts.push_back((double)(m.position(0) + 1));
-        fins.push_back((double)(m.position(0) + m.length(0)));
+    for (const std::smatch& m : chercherTout(texte, re, optionVides(options), uneFois)) {
+        const auto position = m[0].first - texte.cbegin();
+        debuts.push_back((double)(position + 1));
+        fins.push_back((double)(position + m.length(0)));
         correspondances.push_back(m.str(0));
         Valeur groupe = Valeur::celluleDims({1, (int)(m.size() > 1 ? m.size() - 1 : 0)});
         for (std::size_t g = 1; g < m.size(); ++g)
@@ -1065,7 +1103,6 @@ std::vector<Valeur> regexpUn(std::vector<Valeur>& args, int nargout, bool ignore
                              Valeur::texte(g < m.size() && m[g].matched ? m.str(g) : ""));
         }
         nomsTrouves.push_back(nomme);
-        if (uneFois) break;
     }
 
     auto celluleDeTextes = [&](const std::vector<std::string>& v) {
@@ -1242,11 +1279,14 @@ FONCTION(fnRegexprep) {
         textes(args[2], "replace", remplacementsMultiples);
     bool ignorerCasse = false;
     bool uneFois = false;
+    std::vector<std::string> options;
     for (std::size_t k = 3; k < args.size(); ++k) {
         std::string o = minuscules(args[k].versTexte());
         if (o == "ignorecase") ignorerCasse = true;
         if (o == "once") uneFois = true;
+        options.push_back(o);
     }
+    const bool vides = optionVides(options);
     // Les couples (motif, remplacement), appliqués dans l'ordre, chacun au
     // résultat du précédent (« applies the first expression to str, and
     // then applies each subsequent expression to the preceding result »).
@@ -1263,13 +1303,25 @@ FONCTION(fnRegexprep) {
     // MATLAB note les groupes « $1 », comme ECMAScript.
     std::vector<std::regex> re;
     for (const auto& m : motifs) re.push_back(compilerMotif(m, ignorerCasse));
-    const auto drapeaux = uneFois ? std::regex_constants::format_first_only
-                                  : std::regex_constants::format_default;
+    // Une correspondance vide n'est remplacée qu'avec 'emptymatch' :
+    // regexprep('abc', 'x*', '-') rend 'abc'.
+    auto remplacer = [&](const std::string& s, const std::regex& motif,
+                         const std::string& remplacement) {
+        std::string sortie;
+        auto dernier = s.cbegin();
+        for (const std::smatch& m : chercherTout(s, motif, vides, uneFois)) {
+            sortie.append(dernier, m[0].first);
+            sortie += m.format(remplacement);
+            dernier = m[0].second;
+        }
+        sortie.append(dernier, s.cend());
+        return sortie;
+    };
     std::vector<std::string> r;
     for (std::string s : l.valeurs) {
         for (std::size_t k = 0; k < passes; ++k)
-            s = std::regex_replace(s, re[motifsMultiples ? k : 0],
-                                   remplacements[remplacementsMultiples ? k : 0], drapeaux);
+            s = remplacer(s, re[motifsMultiples ? k : 0],
+                          remplacements[remplacementsMultiples ? k : 0]);
         r.push_back(s);
     }
     return {reconstituer(l, r)};
