@@ -318,6 +318,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   lecture de « attempts N matches and replacements », à confronter à
   MATLAB ; deux cellules de tailles différentes sont refusées
   (`MatLibre:regexprep:nombreRemplacements`, texte propre à MatLibre).
+- **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
+  suit pas les liens symboliques que MATLAB résout (« resolves all path
+  names containing '.', '..', and symbolic links »), comme `addpath`.
+  `path(A, B)` où ni `A` ni `B` n'est le chemin courant met `A` puis `B`,
+  un dossier vu deux fois gardant sa première place : la page ne traite
+  que les deux cas où l'un des deux est le chemin.
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur

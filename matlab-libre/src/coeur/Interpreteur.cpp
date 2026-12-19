@@ -399,6 +399,22 @@ void Interpreteur::ajouterChemins(const std::vector<std::string>& dossiers, bool
     reindexerChemin();
 }
 
+void Interpreteur::remplacerChemin(const std::vector<std::string>& dossiers) {
+    std::vector<std::string> absolus;
+    for (const auto& dossier : dossiers) {
+        const std::string d = dossierAbsolu(dossier);
+        if (d.empty() || std::find(absolus.begin(), absolus.end(), d) != absolus.end())
+            continue;
+        absolus.push_back(d);
+    }
+    chemin_ = absolus;
+    reindexerChemin();
+}
+
+std::string Interpreteur::cheminAbsolu(const std::string& dossier) {
+    return dossierAbsolu(dossier);
+}
+
 void Interpreteur::retirerChemin(const std::string& dossier) {
     auto it = std::find(chemin_.begin(), chemin_.end(), dossierAbsolu(dossier));
     if (it != chemin_.end()) chemin_.erase(it);

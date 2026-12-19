@@ -238,15 +238,27 @@ RMPATH  Retire un dossier du chemin de recherche.
 PATH  Chemin de recherche.
     PATH affiche le chemin ; P = PATH le rend en texte, les dossiers
     séparés par PATHSEP.
+    PATH(NEWPATH) remplace le chemin par NEWPATH.
+    PATH(OLDPATH,NEWFOLDER) ajoute NEWFOLDER en fin de chemin, et
+    PATH(NEWFOLDER,OLDPATH) en tête ; un dossier qui y était déjà s'y
+    déplace. P = PATH(...) rend le nouveau chemin.
 
     Syntaxe
        path
        p = path
+       path(newpath)
+       path(oldpath,newfolder)
+       path(newfolder,oldpath)
+       p = path(...)
 
     Exemples
        p = path;
        dossiers = strsplit(p, pathsep);
        numel(dossiers) > 0
+       ancien = path;
+       nouveau = path(ancien, tempdir);
+       path(ancien);
+       strcmp(path, ancien)      % true
 
     Voir aussi ADDPATH, RMPATH, PATHSEP, WHICH, REHASH.
 

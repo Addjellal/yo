@@ -556,11 +556,61 @@ FONCTION(fnRmpath) {
     return {};
 }
 
+// path(NEWPATH), path(OLDPATH, NEWFOLDER), path(NEWFOLDER, OLDPATH), page
+// path : « path([newpath]) changes the search path to newpath » ;
+// path(oldpath,newfolder) « adds the folder newfolder to the end of the
+// search path. If newfolder is already on the search path, then
+// path(oldpath,newfolder) moves newfolder to the end » ; path(newfolder,
+// oldpath), de même, au début. Chaque argument était ajouté en fin de
+// chemin comme un seul dossier : path(p) doublait le chemin, d'un dossier
+// fait de tous les autres.
 FONCTION(fnPath) {
     INUTILISE
+    exigerArguments(args, 0, 2, "path");
     if (!args.empty()) {
-        for (const auto& a : args) it.ajouterChemin(a.versTexte(), false);
-        return {};
+        auto dossiers = [](const Valeur& v) {
+            if (!(v.estTexte() && v.nlignes() <= 1) && !(v.estChaine() && v.nelem() == 1))
+                erreur("MatLibre:path:Argument",
+                       "Path arguments must be character vectors or string scalars.");
+#ifdef _WIN32
+            const char separateur = ';';
+#else
+            const char separateur = ':';
+#endif
+            const std::string s = v.versTexte();
+            std::vector<std::string> d;
+            for (std::size_t debut = 0; debut <= s.size();) {
+                std::size_t fin = s.find(separateur, debut);
+                if (fin == std::string::npos) fin = s.size();
+                if (fin > debut)
+                    d.push_back(Interpreteur::cheminAbsolu(s.substr(debut, fin - debut)));
+                debut = fin + 1;
+            }
+            return d;
+        };
+        std::vector<std::string> nouveau = dossiers(args[0]);
+        if (args.size() == 2) {
+            std::vector<std::string> second = dossiers(args[1]);
+            const std::vector<std::string>& actuel = it.chemin();
+            auto sans = [](std::vector<std::string> l, const std::vector<std::string>& retires) {
+                l.erase(std::remove_if(l.begin(), l.end(),
+                                       [&](const std::string& d) {
+                                           return std::find(retires.begin(), retires.end(),
+                                                            d) != retires.end();
+                                       }),
+                        l.end());
+                return l;
+            };
+            // Le premier argument est le chemin : le second passe en fin,
+            // et s'y déplace s'il y était déjà. Sinon, le premier passe en
+            // tête du second ; deux chemins quelconques se mettent bout à
+            // bout, un dossier vu deux fois gardant sa première place.
+            if (nouveau == actuel) nouveau = sans(nouveau, second);
+            else second = sans(second, nouveau);
+            nouveau.insert(nouveau.end(), second.begin(), second.end());
+        }
+        it.remplacerChemin(nouveau);
+        if (nargout == 0) return {};
     }
     // Les dossiers sont séparés par pathsep, comme dans MATLAB : « : » ici,
     // « ; » sous Windows, où le deux-points d'un lecteur (C:\...) aurait

@@ -109,6 +109,11 @@ public:
     // réindexation : ajoutés un à un, chacun réindexait tout le chemin.
     void ajouterChemins(const std::vector<std::string>& dossiers, bool enTete = true);
     void retirerChemin(const std::string& dossier);
+    // « path(newpath) » : le chemin devient ces dossiers, dans cet ordre,
+    // rangés en absolu, chacun une fois (le premier l'emporte).
+    void remplacerChemin(const std::vector<std::string>& dossiers);
+    // Un dossier tel que le chemin le range : absolu, sans « / » final.
+    static std::string cheminAbsolu(const std::string& dossier);
     const std::vector<std::string>& chemin() const { return chemin_; }
     void reindexerChemin();
     // « clear classes » et « clear C » : les définitions de classes
