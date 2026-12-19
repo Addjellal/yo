@@ -32,6 +32,33 @@ correspondances = regexp('a1b22c', '\d+', 'match');
 assert(numel(correspondances) == 2 && strcmp(correspondances{2}, '22'));
 assert(strcmp(regexprep('abc', 'b', 'X'), 'aXc'));
 assert(strcmp(regexprep('2024-01-02', '(\d+)-(\d+)-(\d+)', '$3/$2/$1'), '02/01/2024'));
+% E70, page regexp, table « Anchors » : « \<expr » debut de mot, « expr\> »
+% fin de mot, avec les exemples de la page ('\<n\w*', '\w*e\>') ; « \< »
+% etait lu comme un « < » litteral. Dans une classe, rien ne change.
+assert(isequal(regexp('the nice note', '\<n\w*', 'match'), {'nice', 'note'}));
+assert(isequal(regexp('the nice note', '\w*e\>', 'match'), {'the', 'nice', 'note'}));
+assert(isequal(regexp('one tone none', '\<one\>'), 1));
+assert(isequal(regexp('a_b1 x', '\<\w'), [1 6]), 'le souligne et le chiffre sont du mot');
+assert(isequal(regexpi('Nice NOTE', '\<n\w*', 'match'), {'Nice', 'NOTE'}));
+assert(isequal(regexp('a<b>', '[\<\>]', 'match'), {'<', '>'}), 'dans une classe, < et >');
+assert(strcmp(regexprep('the cat', '\<(\w)', '$1$1'), 'tthe ccat'));
+% E70, page regexprep : une cellule de motifs s'applique motif par motif,
+% chacun au resultat du precedent (« applies each subsequent expression to
+% the preceding result ») ; un seul remplacement sert a tous ; deux
+% cellules vont par paires ; un texte de cellules garde sa forme.
+assert(strcmp(regexprep('abc', {'a', 'b'}, {'b', 'c'}), 'ccc'), 'motifs en sequence');
+assert(strcmp(regexprep('abc', {'a', 'c'}, '-'), '-b-'), 'un remplacement pour tous');
+assert(isequal(regexprep({'abc'; 'bab'}, {'a', 'b'}, {'1', '2'}), {'12c'; '212'}));
+assert(strcmp(regexprep("abc", ["a" "b"], ["x" "y"]), "xyc"), 'tableaux de chaines');
+assert(strcmp(regexprep('aXbX', 'X', {'1', '2'}, 'once'), 'a1b2'), 'N remplacements');
+assert(strcmp(regexprep('abc', {}, 'x'), 'abc'), 'aucun motif');
+leve = false;
+try
+    regexprep('abc', {'a', 'b'}, {'1'});
+catch err
+    leve = strcmp(err.identifier, 'MatLibre:regexprep:nombreRemplacements');
+end
+assert(leve, 'deux cellules de tailles differentes');
 
 % Formatage.
 assert(strcmp(sprintf('%d', 42), '42'));

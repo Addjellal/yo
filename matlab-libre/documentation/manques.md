@@ -302,6 +302,22 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   refer to this property access the property of the class defining the
   method »). Les méthodes du parent y ont accès, mais lisent la valeur
   de la sous-classe.
+- **Expressions régulières** : le moteur est celui d'ECMAScript (la
+  bibliothèque standard du C++), auquel MatLibre ajoute les groupes
+  nommés et les ancres de mot `\<` et `\>`, le mot étant fait des
+  caractères de `\w`, `[a-zA-Z_0-9]` (la page ne le dit que de `\w`).
+  Manquent la régression arrière (`(?<=`), les options `'lineanchors'`,
+  `'freespacing'`, `'dotexceptnewline'`, `'preservecase'` et la
+  N-ième occurrence de `regexprep`, les expressions dynamiques
+  (`${cmd}`, `(??@cmd)`), et deux réglages que MATLAB fait par défaut :
+  `'dotall'` (le point ne prend pas ici la fin de ligne) et
+  `'noemptymatch'` (une correspondance vide compte ici : `regexp('abc',
+  'x*', 'match')` rend quatre textes vides, MATLAB `{}`). `regexprep` avec une
+  cellule de remplacements et un seul motif fait une passe par
+  remplacement, chacune sur le résultat de la précédente : c'est notre
+  lecture de « attempts N matches and replacements », à confronter à
+  MATLAB ; deux cellules de tailles différentes sont refusées
+  (`MatLibre:regexprep:nombreRemplacements`, texte propre à MatLibre).
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur
