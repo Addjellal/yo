@@ -141,6 +141,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
     h = melanger(h, (std::uint64_t)f.titreNumero);
     h = melanger(h, (std::uint64_t)f.visible);
     h = melanger(h, (std::uint64_t)f.axeCourant);
+    h = melangerReels(h, f.palette);
     for (const auto& a : f.axes) {
         if (!a) {
             h = melanger(h, 0);
@@ -191,7 +192,25 @@ std::uint64_t empreinteFigure(const Figure& f) {
             h = melangerReels(h, s.x);
             h = melangerReels(h, s.y);
             h = melangerReels(h, s.z);
+            // La facon de peindre : « shading interp », « lighting
+            // gouraud », « material shiny », une lumiere qu'on deplace.
+            h = melangerTexte(h, s.couleurBord);
+            h = melangerTexte(h, s.modeFaces);
+            h = melangerTexte(h, s.modeAretes);
+            h = melangerTexte(h, s.eclairageFaces);
+            h = melangerTexte(h, s.eclairageAretes);
+            h = melangerTexte(h, s.eclairageDos);
+            h = melanger(h, (std::uint64_t)s.lumiereLocale);
+            h = melanger(h, (std::uint64_t)s.visible);
+            h = melangerReels(h, {s.opacite, s.forceAmbiante, s.forceDiffuse,
+                                  s.forceSpeculaire, s.exposantSpeculaire,
+                                  s.reflexionSpeculaire, s.couleurLumiere[0],
+                                  s.couleurLumiere[1], s.couleurLumiere[2]});
+            h = melangerReels(h, s.normalesSommets);
+            h = melangerReels(h, s.valeursSommets);
         }
+        h = melangerReels(h, {a->couleurAmbiante[0], a->couleurAmbiante[1],
+                              a->couleurAmbiante[2]});
     }
     // Les contrôles : un clic, un « set » ou un rappel qui en crée un doivent
     // se voir dans la fenêtre.
