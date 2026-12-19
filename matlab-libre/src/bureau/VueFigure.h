@@ -24,8 +24,8 @@ class VueFigure : public QWidget {
     Q_OBJECT
 public:
     // L'outil de la barre : aucun (les gestes par défaut de MATLAB), la
-    // loupe, la loupe arrière, la main, la rotation.
-    enum class Outil { Aucun, ZoomAvant, ZoomArriere, Deplacer, Tourner };
+    // loupe, la loupe arrière, la main, la rotation, le curseur de données.
+    enum class Outil { Aucun, ZoomAvant, ZoomArriere, Deplacer, Tourner, Curseur };
 
     explicit VueFigure(QWidget* parent = nullptr);
 
@@ -44,6 +44,10 @@ signals:
     // Un mot pour la barre d'état : l'azimut et l'élévation pendant une
     // rotation, comme MATLAB les montre.
     void message(const QString& texte);
+    // Un clic ou une touche pendant « ginput ».
+    void pointSaisi(const PointSaisi& point);
+    // Un clic sur une courbe : une bulle de données à poser.
+    void bulleDemandee(const DemandeBulle& demande);
 
 protected:
     void paintEvent(QPaintEvent* evenement) override;
@@ -52,9 +56,10 @@ protected:
     void mouseReleaseEvent(QMouseEvent* evenement) override;
     void mouseDoubleClickEvent(QMouseEvent* evenement) override;
     void wheelEvent(QWheelEvent* evenement) override;
+    void keyPressEvent(QKeyEvent* evenement) override;
 
 private:
-    enum class Geste { Aucun, Deplacer, Tourner, Rectangle, Clic };
+    enum class Geste { Aucun, Deplacer, Tourner, Rectangle, Clic, Bulle };
 
     // L'axe sous le point, dans le dernier dessin ; -1 s'il n'y en a pas.
     int axeSous(const QPointF& point) const;
@@ -68,6 +73,12 @@ private:
     ReglageVue rectangle(const matlibre::CadreAxe& cadre, const QPointF& a,
                          const QPointF& b) const;
     void mettreCurseur();
+    // La figure attend des points (« ginput »).
+    bool saisie() const { return aFigure_ && figure_.figure.saisiePoints; }
+    // Le point de « ginput » sous ce pixel, avec ce bouton.
+    void saisir(const QPointF& point, int bouton);
+    // Une bulle sur le point de courbe le plus proche du clic, s'il y en a.
+    void tenterBulle(const QPointF& point, bool ajouter);
 
     FigureCopiee figure_;
     bool aFigure_ = false;

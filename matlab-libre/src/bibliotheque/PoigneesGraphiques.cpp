@@ -746,6 +746,12 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
 bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     Serie* s = serieDe(it, p);
     if (s->genre == GenreTrace::Lumiere) return lireLumiere(p, *s, nom, sortie);
+    // Les bulles de données posées sur la série sont ses enfants.
+    if (memeNom(nom, "Children") && !s->bulles.empty()) {
+        sortie = poigneesBulles((int)p.champ("NumeroFigure").scal(),
+                                (int)p.champ("NumeroAxe").scal(), *s);
+        return true;
+    }
     if ((s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) &&
         lireEclairageSerie(*s, nom, sortie))
         return true;
@@ -1188,10 +1194,34 @@ bool ecrireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, co
 bool lireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie);
 bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v);
 
+// L'élément E d'un tableau de poignées d'une même classe.
+Valeur unElement(const Valeur& p, std::size_t e) {
+    if (p.nelem() == 1) return p;
+    Valeur v = Valeur::structureVide();
+    for (const auto& nom : p.champs()) v.poserChamp(nom, p.champ(nom, e));
+    v.classe = Classe::Objet;
+    v.nomObjet = p.nomObjet;
+    return v;
+}
+
 FONCTION(fnSetPoignee) {
     (void)nargout;
     if (args.empty()) return {};
     const Valeur p = poigneeDepuisNombre(it, args[0]);
+    if (estPoigneePointage(p)) {
+        for (std::size_t e = 0; e < p.nelem(); ++e)
+            for (std::size_t k = 1; k + 1 < args.size(); k += 2) {
+                const std::string nom = args[k].versTexte();
+                if (!ecrirePointage(it, unElement(p, e), nom, args[k + 1]))
+                    erreur("MATLAB:hg:InvalidProperty",
+                           "Unrecognized property '" + nom + "' for class '" +
+                               (p.nomObjet.find("DataTip") != std::string::npos
+                                    ? "DataTip"
+                                    : "DataCursorManager") +
+                               "'.");
+            }
+        return {};
+    }
     if (estPoignee(p, CLASSE_RACINE)) {
         for (std::size_t k = 1; k + 1 < args.size(); k += 2)
             ecrireRacine(it, args[k].versTexte(), args[k + 1]);
@@ -1419,6 +1449,19 @@ FONCTION(fnGetPoignee) {
         erreur("MATLAB:hg:InvalidProperty",
                "Unrecognized property '" + nom + "' for class 'Root'.");
     }
+    if (estPoigneePointage(p)) {
+        if (p.nelem() == 1 && lirePointage(it, p, nom, sortie)) return {sortie};
+        if (p.nelem() == 1)
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Unrecognized property '" + nom + "' for class '" +
+                       (p.nomObjet.find("DataTip") != std::string::npos ? "DataTip"
+                                                                        : "DataCursorManager") +
+                       "'.");
+        Valeur c = Valeur::celluleDims({(int)p.nelem(), 1});
+        for (std::size_t e = 0; e < p.nelem(); ++e)
+            lirePointage(it, unElement(p, e), nom, c.cellules[e]);
+        return {c};
+    }
     if (estPoignee(p, CLASSE_AXES) && lireAxes(it, p, nom, sortie)) return {sortie};
     if (estPoigneeEtiquette(p) && lireTexte(it, p, nom, sortie)) return {sortie};
     if (estPoigneeLegende(p) && lireLegende(it, p, nom, sortie)) return {sortie};
@@ -1643,6 +1686,7 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
     std::call_once(pose, [] {
     crochetEcrirePropriete = [](Interpreteur& moteur, const Valeur& objet,
                                 const std::string& nom, const Valeur& valeur) {
+        if (estPoigneePointage(objet)) return ecrirePointage(moteur, objet, nom, valeur);
         if (estPoignee(objet, CLASSE_AXES)) return ecrireAxes(moteur, objet, nom, valeur);
         if (estPoigneeEtiquette(objet)) return ecrireTexte(moteur, objet, nom, valeur);
         if (estPoigneeLegende(objet)) return ecrireLegende(moteur, objet, nom, valeur);
@@ -1654,6 +1698,7 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
     };
     crochetLirePropriete = [](Interpreteur& moteur, const Valeur& objet,
                               const std::string& nom, Valeur& sortie) {
+        if (estPoigneePointage(objet)) return lirePointage(moteur, objet, nom, sortie);
         if (estPoignee(objet, CLASSE_AXES)) return lireAxes(moteur, objet, nom, sortie);
         if (estPoigneeEtiquette(objet)) return lireTexte(moteur, objet, nom, sortie);
         if (estPoigneeLegende(objet)) return lireLegende(moteur, objet, nom, sortie);
@@ -1664,9 +1709,11 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
         return false;
     };
     crochetSupprimerGraphique = [](Interpreteur& moteur, const Valeur& objet) {
+        if (supprimerPointage(moteur, objet)) return true;
         return supprimerGraphique(moteur, objet);
     };
     crochetVueGraphique = [](Interpreteur& moteur, const Valeur& objet, Valeur& vue) {
+        if (vuePointage(moteur, objet, vue)) return true;
         return vueGraphique(moteur, objet, vue);
     };
     });

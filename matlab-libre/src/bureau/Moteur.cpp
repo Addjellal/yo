@@ -142,6 +142,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
     h = melanger(h, (std::uint64_t)f.visible);
     h = melanger(h, (std::uint64_t)f.axeCourant);
     h = melangerReels(h, f.palette);
+    h = melanger(h, (std::uint64_t)f.saisiePoints);
     for (const auto& a : f.axes) {
         if (!a) {
             h = melanger(h, 0);
@@ -208,6 +209,20 @@ std::uint64_t empreinteFigure(const Figure& f) {
                                   s.couleurLumiere[1], s.couleurLumiere[2]});
             h = melangerReels(h, s.normalesSommets);
             h = melangerReels(h, s.valeursSommets);
+            // Les bulles de données : en poser une, la déplacer, la changer.
+            for (const auto& b : s.bulles) {
+                h = melanger(h, (std::uint64_t)b.identifiant);
+                h = melanger(h, (std::uint64_t)b.indice);
+                h = melanger(h, (std::uint64_t)b.visible);
+                h = melanger(h, (std::uint64_t)b.accrochee);
+                h = melanger(h, (std::uint64_t)b.positionImposee);
+                h = melangerTexte(h, b.position);
+                h = melangerTexte(h, b.interprete);
+                h = melangerTexte(h, b.anglePolice);
+                h = melangerReels(h, {b.taillePolice, b.point[0], b.point[1], b.point[2]});
+                for (const auto& l : b.lignes) h = melangerTexte(h, l);
+            }
+            h = melanger(h, s.bulles.size());
         }
         h = melangerReels(h, {a->couleurAmbiante[0], a->couleurAmbiante[1],
                               a->couleurAmbiante[2]});
@@ -1199,6 +1214,30 @@ void Moteur::repondreDialogue(const ReponseDialogue& reponse) {
 
 void Moteur::appliquerEvenementControle(const EvenementControle& e) {
     if (it_) executerEvenementControle(*it_, e);
+}
+
+// Le point entre dans la figure qui attend ; ginput le lit en revenant.
+// Cliquer un axe en fait l'axe courant, comme un clic dans MATLAB.
+void Moteur::saisirPoint(const PointSaisi& p) {
+    if (!it_) return;
+    auto f = it_->figures.find(p.figure);
+    if (f == it_->figures.end() || !f->second || !f->second->saisiePoints) return;
+    Figure& figure = *f->second;
+    if (p.fin) {
+        figure.saisieArretee = true;
+        return;
+    }
+    figure.pointsSaisis.push_back(p.x);
+    figure.pointsSaisis.push_back(p.y);
+    figure.pointsSaisis.push_back(p.bouton);
+    for (std::size_t k = 0; k < figure.axes.size(); ++k)
+        if (p.axe != 0 && figure.axes[k] && figure.axes[k]->identifiant == p.axe)
+            figure.axeCourant = (int)k;
+}
+
+void Moteur::poserBulle(const DemandeBulle& d) {
+    if (!it_) return;
+    poserBulleDonnees(*it_, d.figure, d.axe, d.serie, d.indice, d.point, d.ajouter);
 }
 
 void Moteur::demanderFermeture(int numero) {

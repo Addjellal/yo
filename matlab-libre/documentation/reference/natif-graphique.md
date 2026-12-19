@@ -476,6 +476,87 @@ CONTOURF  Lignes de niveau, sur fond coloré.
     Voir aussi CONTOUR, CONTOUR3, CONTOURC, CLABEL, PCOLOR, COLORBAR.
 ```
 
+## `datacursormode`
+
+```
+DATACURSORMODE  Le curseur de données de la figure.
+    DATACURSORMODE ON choisit, dans la fenêtre de la figure, l'outil
+    « Curseur de données » de la barre d'outils : un clic sur une courbe
+    y pose une bulle qui remplace les autres, et Maj-clic en ajoute une.
+    DATACURSORMODE OFF rend les gestes par défaut — où un clic sans
+    glisser sur une courbe pose aussi une bulle, comme dans MATLAB.
+    DATACURSORMODE TOGGLE, ou DATACURSORMODE seul, bascule.
+    DATACURSORMODE(FIG,...) et DATACURSORMODE(AX,...) visent une figure.
+
+    DCM = DATACURSORMODE(FIG) rend l'objet DataCursorManager de la
+    figure : Enable ('on'/'off'), SnapToDataVertex ('on' : la bulle va
+    au point le plus proche ; 'off' : là où l'on clique), DisplayStyle
+    ('datatip' ; 'window' n'en garde qu'une à la fois, dessinée comme une
+    bulle et non dans une fenêtre à part), Interpreter, UpdateFcn, Figure.
+    UPDATEFCN reçoit un vide et une structure (Target, Position) et rend
+    le texte de la bulle. On ne déplace pas encore une bulle en la tirant,
+    ni aux flèches du clavier.
+
+    Syntaxe
+       datacursormode on | off | toggle
+       datacursormode
+       datacursormode(fig, option)
+       datacursormode(ax, option)
+       dcm = datacursormode(fig)
+
+    Exemples
+       h = plot(1:10);
+       dcm = datacursormode(gcf);
+       datacursormode on
+       dcm.Enable        % 'on'
+       dcm.UpdateFcn = @(~, info) sprintf('t = %g', info.Position(1));
+       dt = datatip(h, 'DataIndex', 4);
+       dt.Content        % {'t = 4'}
+
+    Voir aussi DATATIP, GETCURSORINFO, ZOOM, PAN, ROTATE3D.
+```
+
+## `datatip`
+
+```
+DATATIP  Pose une bulle de données sur un point d'une courbe.
+    DATATIP(CIBLE) pose une bulle sur le premier point de CIBLE : une
+    courbe, un nuage, des tiges, un escalier, des barres ou une surface.
+    DATATIP(CIBLE,X,Y) et DATATIP(CIBLE,X,Y,Z) la posent sur le point le
+    plus proche de (X,Y[,Z]), à la plus petite distance euclidienne.
+    DATATIP(...,'DataIndex',N) la pose sur le N-ième point.
+    'SnapToDataVertex','off' la laisse en (X,Y), même entre deux points.
+    DT = DATATIP(...) rend sa poignée.
+
+    La bulle montre X et Y (et Z dans l'espace), ou le texte que rend la
+    fonction UpdateFcn du curseur de données. Elle est un enfant de sa
+    cible (Children, FINDOBJ ... 'Type','datatip') et disparaît avec elle.
+    Propriétés : DataIndex, X, Y, Z (les changer la déplace sur le point
+    le plus proche), Location ('northeast' — elle passe de l'autre côté
+    plutôt que de sortir de l'axe tant qu'on ne l'impose pas —,
+    'northwest', 'southeast', 'southwest'), Content, FontSize (10),
+    FontName, FontAngle, Interpreter, Visible, Tag, UserData, Parent,
+    Type ('datatip'). Elle se dessine dans la fenêtre comme dans PRINT
+    et SAVEAS. DELETE l'efface.
+
+    Syntaxe
+       datatip(cible)
+       datatip(cible, x, y)
+       datatip(cible, x, y, z)
+       datatip(..., 'Nom', Valeur)
+       dt = datatip(...)
+
+    Exemples
+       h = plot(1:10, (1:10).^2);
+       dt = datatip(h, 3.2, 10);
+       dt.DataIndex      % 3
+       dt.Y              % 9
+       dt2 = datatip(h, 'DataIndex', 8, 'Location', 'southwest');
+       numel(h.Children) % 2
+
+    Voir aussi DATACURSORMODE, GETCURSORINFO, GINPUT, FINDOBJ.
+```
+
 ## `drawnow`
 
 ```
@@ -689,6 +770,66 @@ GET  Lit une propriété d'un objet graphique.
        close all
 
     Voir aussi SET, GCA, GCF, FIGURE.
+```
+
+## `getCursorInfo`
+
+```
+GETCURSORINFO  Les bulles de données d'une figure.
+    INFO = GETCURSORINFO(DCM) rend, pour chaque bulle de la figure de
+    l'objet DCM (que donne DATACURSORMODE), une structure de champs
+    Target (la poignée de sa cible), Position (ses coordonnées) et
+    DataIndex (le rang du point). Sans bulle, INFO est vide.
+
+    Syntaxe
+       info = getCursorInfo(dcm)
+
+    Exemples
+       h = plot(1:10, (1:10).^2);
+       datatip(h, 'DataIndex', 3);
+       info = getCursorInfo(datacursormode(gcf));
+       info.Position     % [3 9]
+
+    Voir aussi DATACURSORMODE, DATATIP.
+```
+
+## `ginput`
+
+```
+GINPUT  Lit des points cliqués dans la figure.
+    [X,Y] = GINPUT(N) attend N clics dans la fenêtre de la figure
+    courante et rend leurs coordonnées, en colonnes, dans l'axe cliqué ;
+    hors des axes, dans l'axe courant, prolongées au-delà de ses bornes.
+    Entrée termine avant le N-ième point. [X,Y] = GINPUT lit des points
+    jusqu'à Entrée. [X,Y,BOUTON] = GINPUT(...) rend aussi le bouton de
+    chaque point : 1, 2 ou 3 pour les boutons gauche, du milieu et droit
+    de la souris ; une touche du clavier donne un point sous le pointeur,
+    avec son numéro Unicode. Un double-clic compte deux points, le second
+    avec le bouton 1. La fenêtre prend la croix tant que GINPUT attend ;
+    une figure sans axe en reçoit un.
+
+    GINPUT ne marche que dans le bureau, où l'on peut cliquer. Dans la
+    console, il lève MATLAB:ginput:NoInteractiveFigure plutôt que de
+    rendre des points inventés. Dans un axe en perspective, le point est
+    l'avant de la boîte sur la ligne de visée (la première ligne de
+    CurrentPoint) : X et Y en sont l'abscisse et l'ordonnée.
+
+    Syntaxe
+       [x, y] = ginput(n)
+       [x, y] = ginput
+       [x, y, bouton] = ginput(...)
+
+    Exemples
+       % Dans le bureau : trois clics, ou moins si l'on tape Entrée.
+       % Dans la console, GINPUT le dit au lieu d'inventer des points.
+       plot(1:10);
+       try
+           [x, y] = ginput(3);
+       catch e
+           e.identifier      % 'MATLAB:ginput:NoInteractiveFigure'
+       end
+
+    Voir aussi DATATIP, DATACURSORMODE, WAITFORBUTTONPRESS, INPUT.
 ```
 
 ## `grid`

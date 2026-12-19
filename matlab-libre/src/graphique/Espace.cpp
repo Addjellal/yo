@@ -118,6 +118,29 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
         p.echelleX = p.echelleY = std::min(p.echelleX, p.echelleY);
     p.cx = (gauche + droite) / 2.0 - p.echelleX * (sxMin + sxMax) / 2;
     p.cy = (haut + bas) / 2.0 + p.echelleY * (syMin + syMax) / 2;
+    // La fenêtre retient le cadre et la projection : un clic s'y ramène
+    // aux données (ginput, les bulles).
+    CadreAxe cadre;
+    cadre.identifiant = a.identifiant;
+    cadre.azimut = a.azimut;
+    cadre.elevation = a.elevation;
+    cadre.espace = true;
+    cadre.gauche = gauche;
+    cadre.droite = droite;
+    cadre.haut = haut;
+    cadre.bas = bas;
+    for (int i = 0; i < 3; ++i) {
+        cadre.bornes[i][0] = p.bornes[i][0];
+        cadre.bornes[i][1] = p.bornes[i][1];
+        cadre.inverse[i] = p.inverse[i];
+        cadre.demi[i] = p.demi[i];
+        for (int j = 0; j < 3; ++j) cadre.vue[i][j] = r[i][j];
+    }
+    cadre.echelleX = p.echelleX;
+    cadre.echelleY = p.echelleY;
+    cadre.cx = p.cx;
+    cadre.cy = p.cy;
+    toile.cadreAxe(cadre);
 
     // Les plans du fond : du côté opposé à l'observateur, dont la direction
     // est la troisième ligne de viewmtx.
@@ -318,7 +341,22 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     }
     for (const auto& t : textes) toile.texte(t.x, t.y, t.texte, t.style);
 
-    if (!a.axesVisibles) return;
+    // Les bulles de données, posées en dernier, par-dessus tout.
+    auto bulles = [&] {
+        const double boite[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
+        for (const auto& s : a.series)
+            if (!s.bulles.empty())
+                dessinerBulles(toile, s, boite,
+                               [&p](double x, double y, double z, double& px, double& py) {
+                                   double profondeur;
+                                   p.ecran(x, y, z, px, py, profondeur);
+                                   return std::isfinite(px) && std::isfinite(py);
+                               });
+    };
+    if (!a.axesVisibles) {
+        bulles();
+        return;
+    }
 
     // Les trois axes : x et y sur le plan du fond en z, à l'avant ; z sur
     // l'arête verticale la plus à gauche.
@@ -398,6 +436,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
                         morceauxInterpretes(*axe.etiquette, interpreteDe(a, axe.cible)), se);
         }
     }
+    bulles();
 }
 
 }  // namespace dessin

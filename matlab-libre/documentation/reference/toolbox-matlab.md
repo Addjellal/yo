@@ -1096,25 +1096,6 @@ CYLINDER Coordonnées d'un cylindre, ou d'un solide de révolution.
   Voir aussi SPHERE, ELLIPSOID, SURF, MESH.
 ```
 
-## `datacursormode`
-
-```
-DATACURSORMODE Curseur de données (accepté, sans effet).
-  DATACURSORMODE ON permet, dans MATLAB, de cliquer sur un point d'une
-  courbe pour en lire les coordonnées ; DATACURSORMODE OFF l'interdit.
-
-  Les figures de MatLibre ne sont pas manipulables à la souris :
-  l'appel est accepté pour qu'un programme tourne sans retouche. Pour
-  lire les coordonnées d'un point, GET sur la poignée de la courbe rend
-  XData et YData.
-
-  Exemple :
-     h = plot(1:10); datacursormode('on');
-     [get(h, 'XData')', get(h, 'YData')']     % la meme information
-
-  Voir aussi BRUSH, ZOOM, PAN, GET, GINPUT.
-```
-
 ## `datastore`
 
 ```
@@ -2183,31 +2164,6 @@ GETFRAME Capture le contenu d'une figure.
      numel(f.svg) > 0
 
   Voir aussi MOVIE, SAVEAS, PRINT, SAVEFIG, EXPORTGRAPHICS.
-```
-
-## `ginput`
-
-```
-GINPUT Lecture de points à la souris (indisponible).
-  [X,Y] = GINPUT(N) attend, dans MATLAB, que l'on clique N fois sur la
-  figure et rend les coordonnées des points cliqués.
-
-  Les figures de MatLibre ne sont pas interactives : GINPUT ne peut pas
-  faire ce qu'on lui demande, et le dit plutôt que de rendre des
-  coordonnées inventées. Un programme qui en a besoin doit prendre ses
-  points autrement — INPUT au clavier, ou des coordonnées écrites en
-  clair.
-
-  Exemple :
-     % Les figures de MatLibre ne se cliquent pas : GINPUT le dit plutot que
-     % de rendre des coordonnees inventees.
-     try
-         ginput(1);
-     catch e
-         e.identifier
-     end
-
-  Voir aussi INPUT, DATACURSORMODE, GTEXT, WAITFORBUTTONPRESS.
 ```
 
 ## `gmres`

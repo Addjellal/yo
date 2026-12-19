@@ -421,10 +421,29 @@ qu'ils ne font pas encore comme MATLAB.
   barre d'outils offre la loupe (clic ou rectangle), la loupe arrière, la
   main, la rotation et « Restaurer la vue », que `zoom on`, `pan on` et
   `rotate3d on` choisissent aussi. Les bornes et le point de vue obtenus
-  sont ceux de l'axe (`xlim`, `view` les rendent). Restent sans effet
-  `brush` et `datacursormode` ; `ginput` dit qu'il ne peut pas ; la
-  molette ne zoome pas un axe en perspective (MATLAB y change l'angle de
-  la caméra) ; `zoom xon` ne restreint pas la loupe à une direction.
+  sont ceux de l'axe (`xlim`, `view` les rendent). Un clic sans glisser
+  sur une courbe y pose une bulle de données, comme les interactions par
+  défaut des axes de MATLAB ; l'outil « Curseur de données »
+  (`datacursormode on`) en pose une qui remplace les autres, Maj-clic en
+  ajoute une. Reste sans effet `brush` ; la molette ne zoome pas un axe en
+  perspective (MATLAB y change l'angle de la caméra) ; `zoom xon` ne
+  restreint pas la loupe à une direction.
+- **`ginput`** attend des clics dans la fenêtre de la figure, au bureau :
+  le bouton de chacun (1, 2, 3, le numéro Unicode d'une touche, deux
+  valeurs pour un double-clic), Entrée qui termine, comme la page de
+  MathWorks le dit. Dans la console, personne ne peut cliquer : il lève
+  `MATLAB:ginput:NoInteractiveFigure`. La page ne dit rien des axes en
+  perspective : MatLibre rend le point avant de la boîte sur la ligne de
+  visée, la première ligne de `CurrentPoint`. Avec une seule sortie,
+  `ginput` rend les abscisses, la seule chose que la page décrive.
+- **Bulles de données** (`datatip`) : objets DataTip, enfants de leur
+  courbe, dessinés dans la fenêtre comme dans `print` et `saveas`. La
+  page ne dit pas comment s'écrivent les nombres : MatLibre en garde six
+  chiffres significatifs. On ne déplace pas une bulle en la tirant ni aux
+  flèches ; `DisplayStyle 'window'` n'en garde qu'une, dessinée comme une
+  bulle et non dans une fenêtre à part ; les étiquettes de lignes
+  (`DataTipTemplate`, `dataTipTextRow`) ne se changent pas — `UpdateFcn`
+  du curseur de données, si.
 - **Format `.fig`** : `savefig` écrit du SVG, `openfig` refuse le format
   de MathWorks.
 - **Export des figures** : `print`, `saveas` et `exportgraphics` écrivent

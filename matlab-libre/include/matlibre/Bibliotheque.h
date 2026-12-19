@@ -34,6 +34,7 @@ void enregistrerSysteme(Interpreteur& it);
 void enregistrerGraphique(Interpreteur& it);
 void enregistrerPoigneesGraphiques(Interpreteur& it);
 void enregistrerEclairage(Interpreteur& it);
+void enregistrerPointage(Interpreteur& it);
 void enregistrerExportFigures(Interpreteur& it);
 void enregistrerControles(Interpreteur& it);
 void enregistrerTests(Interpreteur& it);

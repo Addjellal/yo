@@ -5,7 +5,9 @@
 // « print » écrirait — mêmes marges, même légende, même barre de couleurs.
 #include "VueFigure.h"
 
+#include <QCursor>
 #include <QFontMetricsF>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QPainter>
@@ -232,11 +234,22 @@ VueFigure::VueFigure(QWidget* parent) : QWidget(parent) {
     setPalette(p);
     setMinimumSize(240, 180);
     setMouseTracking(false);
+    // Les touches de « ginput » arrivent à la vue qui a le regard.
+    setFocusPolicy(Qt::ClickFocus);
 }
 
 void VueFigure::definirFigure(const FigureCopiee& figure) {
+    const bool avant = saisie();
     figure_ = figure;
     aFigure_ = true;
+    if (saisie() != avant) {
+        mettreCurseur();
+        // ginput attend : la fenêtre prend le regard, pour les touches.
+        if (saisie()) {
+            activateWindow();
+            setFocus(Qt::OtherFocusReason);
+        }
+    }
     // Un axe qui n'existe plus n'a plus de vue à restaurer.
     for (auto it = origines_.begin(); it != origines_.end();) {
         bool present = false;
@@ -283,7 +296,12 @@ void VueFigure::choisirOutil(Outil outil) {
 }
 
 void VueFigure::mettreCurseur() {
+    if (saisie()) {
+        setCursor(Qt::CrossCursor);
+        return;
+    }
     switch (outil_) {
+        case Outil::Curseur: setCursor(Qt::CrossCursor); break;
         case Outil::ZoomAvant:
         case Outil::ZoomArriere: setCursor(Qt::CrossCursor); break;
         case Outil::Deplacer: setCursor(Qt::OpenHandCursor); break;
@@ -428,8 +446,78 @@ ReglageVue VueFigure::rectangle(const CadreAxe& c, const QPointF& a, const QPoin
     return r;
 }
 
+void VueFigure::saisir(const QPointF& point, int bouton) {
+    if (cadres_.empty()) return;
+    // L'axe cliqué ; hors des axes, l'axe courant, et le point prolongé
+    // hors de ses bornes (« relative to the origin », page ginput).
+    int k = axeSous(point);
+    const bool dedans = k >= 0;
+    if (!dedans) {
+        k = 0;
+        const auto& axes = figure_.figure.axes;
+        const int courant = figure_.figure.axeCourant;
+        if (courant >= 0 && courant < (int)axes.size() && axes[(std::size_t)courant])
+            for (std::size_t j = 0; j < cadres_.size(); ++j)
+                if (cadres_[j].identifiant == axes[(std::size_t)courant]->identifiant)
+                    k = (int)j;
+    }
+    double p[3];
+    matlibre::pointDuPixel(cadres_[(std::size_t)k], point.x(), point.y(), p);
+    PointSaisi s;
+    s.figure = figure_.numero;
+    s.axe = dedans ? cadres_[(std::size_t)k].identifiant : 0;
+    s.x = p[0];
+    s.y = p[1];
+    s.bouton = bouton;
+    emit pointSaisi(s);
+}
+
+void VueFigure::tenterBulle(const QPointF& point, bool ajouter) {
+    const int k = axeSous(point);
+    if (k < 0) return;
+    const matlibre::CadreAxe& c = cadres_[(std::size_t)k];
+    for (const auto& a : figure_.figure.axes) {
+        if (!a || a->identifiant != c.identifiant) continue;
+        DemandeBulle d;
+        if (!matlibre::pointVise(*a, c, point.x(), point.y(), d.serie, d.indice)) return;
+        d.figure = figure_.numero;
+        d.axe = c.identifiant;
+        matlibre::pointDuPixel(c, point.x(), point.y(), d.point);
+        d.ajouter = ajouter;
+        emit bulleDemandee(d);
+        return;
+    }
+}
+
+void VueFigure::keyPressEvent(QKeyEvent* evenement) {
+    if (!saisie()) {
+        QWidget::keyPressEvent(evenement);
+        return;
+    }
+    // Entrée termine ; une autre touche donne un point, là où est le
+    // pointeur, avec son numéro Unicode pour bouton.
+    if (evenement->key() == Qt::Key_Return || evenement->key() == Qt::Key_Enter) {
+        PointSaisi fin;
+        fin.figure = figure_.numero;
+        fin.fin = true;
+        emit pointSaisi(fin);
+        return;
+    }
+    const QList<uint> code = evenement->text().toUcs4();
+    if (code.isEmpty() || code[0] < 32) {
+        QWidget::keyPressEvent(evenement);
+        return;
+    }
+    saisir(mapFromGlobal(QCursor::pos()), (int)code[0]);
+}
+
 void VueFigure::mousePressEvent(QMouseEvent* evenement) {
     geste_ = Geste::Aucun;
+    if (saisie()) {
+        const Qt::MouseButton b = evenement->button();
+        saisir(evenement->position(), b == Qt::MiddleButton ? 2 : b == Qt::RightButton ? 3 : 1);
+        return;
+    }
     if (evenement->button() != Qt::LeftButton) return;
     const int k = axeSous(evenement->position());
     if (k < 0) return;
@@ -443,6 +531,7 @@ void VueFigure::mousePressEvent(QMouseEvent* evenement) {
         case Outil::ZoomArriere: geste_ = espace ? Geste::Aucun : Geste::Clic; break;
         case Outil::Deplacer: geste_ = espace ? Geste::Aucun : Geste::Deplacer; break;
         case Outil::Tourner: geste_ = Geste::Tourner; break;
+        case Outil::Curseur: geste_ = Geste::Bulle; break;
     }
     if (geste_ == Geste::Deplacer) setCursor(Qt::ClosedHandCursor);
 }
@@ -488,7 +577,17 @@ void VueFigure::mouseReleaseEvent(QMouseEvent* evenement) {
     switch (geste) {
         case Geste::Deplacer:
         case Geste::Tourner:
+            // Un clic sans glisser sur une courbe y pose une bulle : « clicking
+            // to display data tips » est l'une des interactions par défaut
+            // des axes de MATLAB.
             if (aBouge_) appliquer(enCours_, true);
+            else tenterBulle(pointDepart_, true);
+            break;
+        case Geste::Bulle:
+            // Avec Maj, la bulle s'ajoute ; sinon elle remplace les autres
+            // (page datacursormode).
+            if (!aBouge_)
+                tenterBulle(pointDepart_, evenement->modifiers() & Qt::ShiftModifier);
             break;
         case Geste::Rectangle: {
             const QPointF ecart = point - pointDepart_;
@@ -509,6 +608,12 @@ void VueFigure::mouseReleaseEvent(QMouseEvent* evenement) {
 }
 
 void VueFigure::mouseDoubleClickEvent(QMouseEvent* evenement) {
+    // Pendant ginput, un double-clic donne deux valeurs : le bouton, puis
+    // 1 (page ginput).
+    if (saisie()) {
+        saisir(evenement->position(), 1);
+        return;
+    }
     // Le double-clic rend à l'axe la vue de départ, comme dans MATLAB ;
     // avec la loupe, il compte comme deux clics, ce qu'il est.
     if (outil_ != Outil::Aucun) {

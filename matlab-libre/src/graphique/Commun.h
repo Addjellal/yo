@@ -85,6 +85,13 @@ void dessinerFacette(Toile& toile, const Facette& f);
 // Vrai si l'axe porte une lumière visible : les faces s'y éclairent.
 bool axeEclaire(const Axes& a);
 
+// Les bulles de données de la série S (Bulles.cpp), chacune au pixel que
+// PIXEL donne à son point.
+// CADRE : la boîte de l'axe (gauche, haut, droite, bas), dont une bulle
+// sans Location imposée ne sort pas.
+void dessinerBulles(Toile& toile, const Serie& s, const double cadre[4],
+                    const std::function<bool(double, double, double, double&, double&)>& pixel);
+
 // Le dessin d'un axe en perspective (Espace.cpp), dans le cadre donné.
 void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauche, int droite,
                     int haut, int bas);

@@ -814,7 +814,7 @@ segment = plot([0 1], [0 0], 'LineWidth', 2);
 rotate(segment, [0 0 1], 90);
 assert(max(abs(get(segment, 'XData') - [0.5 0.5])) < 1e-12);
 assert(max(abs(get(segment, 'YData') - [-0.5 0.5])) < 1e-12);
-% Ce qui ne peut pas etre fait le dit, au lieu d'inventer.
+% Sans bureau, personne ne peut cliquer : ginput le dit, au lieu d'inventer.
 erreurGinput = '';
 try
     ginput(1);
@@ -1960,6 +1960,90 @@ print('-dpng', fichierPng);
 img = imread(fichierPng);
 assert(size(img, 3) == 3);
 delete(fichierPng);
+close all;
+
+% --- E18 : bulles de donnees et curseur de donnees -----------------------
+% Pages datatip et datacursormode de MathWorks : premier point par defaut,
+% point le plus proche en distance euclidienne, DataIndex, enfants de la
+% cible, Shift pour en avoir plusieurs (au bureau), getCursorInfo.
+figure; clf;
+hb = plot(1:10, (1:10).^2);
+bt = datatip(hb);
+assert(isequal(class(bt), 'matlab.graphics.datatip.DataTip'));
+assert(bt.DataIndex == 1 && bt.X == 1 && bt.Y == 1 && isempty(bt.Z));
+assert(strcmp(bt.Type, 'datatip') && strcmp(bt.Location, 'northeast'));
+assert(bt.FontSize == 10 && strcmp(bt.Interpreter, 'tex') && strcmp(bt.Visible, 'on'));
+bt.DataIndex = 3;
+assert(isequal(bt.Content, {'X 3'; 'Y 9'}));
+bt2 = datatip(hb, 6.8, 40);
+assert(bt2.DataIndex == 6);
+bt3 = datatip(hb, 'DataIndex', 8, 'Location', 'southwest');
+assert(bt3.Y == 64 && strcmp(get(bt3, 'LocationMode'), 'manual'));
+assert(numel(hb.Children) == 3);
+assert(numel(findobj(gcf, 'Type', 'datatip')) == 3);
+assert(isequal(get(bt3, 'Parent'), hb));
+bl = datatip(hb, 3.5, 7, 'SnapToDataVertex', 'off');
+assert(isequal([bl.X bl.Y], [3.5 7]));
+delete(bl);
+assert(numel(hb.Children) == 3);
+set(bt2, 'Location', 'northwest', 'Visible', 'off');
+assert(strcmp(get(bt2, 'Location'), 'northwest') && strcmp(bt2.Visible, 'off'));
+erreurBulle = '';
+try
+    bt2.Location = 'nord';
+catch e
+    erreurBulle = e.identifier;
+end
+assert(~isempty(erreurBulle));
+erreurBulle = '';
+try
+    datatip(42);
+catch e
+    erreurBulle = e.identifier;
+end
+assert(strcmp(erreurBulle, 'MATLAB:datatip:InvalidTarget'));
+% Une surface : trois lignes, et la bulle se lit par son indice lineaire.
+figure; sb = surf(peaks(5));
+bs = datatip(sb, 'DataIndex', 13);
+assert(numel(bs.Content) == 3 && bs.Z == sb.ZData(13));
+close;
+% L'objet DataCursorManager.
+dcm = datacursormode(gcf);
+assert(strcmp(dcm.Enable, 'off') && strcmp(dcm.SnapToDataVertex, 'on'));
+assert(strcmp(dcm.DisplayStyle, 'datatip') && isequal(dcm.Figure, gcf));
+datacursormode on;
+assert(strcmp(dcm.Enable, 'on'));
+datacursormode toggle;
+assert(strcmp(dcm.Enable, 'off'));
+datacursormode(gca, 'on');
+assert(strcmp(get(dcm, 'Enable'), 'on'));
+dcm.Enable = 'off';
+assert(strcmp(datacursormode(gcf).Enable, 'off'));
+erreurBulle = '';
+try
+    datacursormode('bientot');
+catch e
+    erreurBulle = e.identifier;
+end
+assert(strcmp(erreurBulle, 'MATLAB:datacursormode:BadMode'));
+dcm.UpdateFcn = @(~, info) sprintf('t=%g', info.Position(1));
+assert(isequal(bt.Content, {'t=3'}));
+dcm.UpdateFcn = [];
+bt.DataIndex = 4;
+assert(isequal(bt.Content, {'X 4'; 'Y 16'}));
+info = getCursorInfo(dcm);
+assert(numel(info) == 3 && isfield(info, 'DataIndex'));
+assert(isequal(sort([info.DataIndex]), [4 6 8]) && isequal(info(1).Target, hb));
+% La bulle se dessine dans l'export : son texte est dans le SVG.
+fichierBulle = [tempname '.svg'];
+print('-dsvg', fichierBulle);
+texteSvg = fileread(fichierBulle);
+delete(fichierBulle);
+assert(~isempty(strfind(texteSvg, '>64<')));
+% Un nouveau trace emporte la courbe et ses bulles.
+plot(1:3);
+assert(isempty(findobj(gcf, 'Type', 'datatip')));
+assert(isempty(getCursorInfo(dcm)));
 close all;
 
 disp('graphique : toutes les verifications passent');

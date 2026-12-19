@@ -476,6 +476,23 @@ void dessiner(QPainter& p, const QString& nom, const QRectF& r) {
                                  bout + QPointF(l * 0.02, l * 0.12)}));
         return;
     }
+    if (nom == QLatin1String("curseur")) {
+        // Une courbe, un point cerclé et sa bulle : le curseur de données.
+        const double l = r.width();
+        p.setPen(QPen(bleu, l * 0.08, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPolyline(QPolygonF({QPointF(r.left() + l * 0.08, r.bottom() - l * 0.12),
+                                  QPointF(r.left() + l * 0.36, r.bottom() - l * 0.40),
+                                  QPointF(r.left() + l * 0.58, r.bottom() - l * 0.28),
+                                  QPointF(r.right() - l * 0.08, r.bottom() - l * 0.50)}));
+        p.setPen(QPen(gris, l * 0.07));
+        p.setBrush(Qt::white);
+        p.drawRect(QRectF(r.left() + l * 0.44, r.top() + l * 0.08, l * 0.48, l * 0.30));
+        p.drawLine(QPointF(r.left() + l * 0.44, r.top() + l * 0.38),
+                   QPointF(r.left() + l * 0.36, r.bottom() - l * 0.40));
+        p.drawEllipse(QPointF(r.left() + l * 0.36, r.bottom() - l * 0.40), l * 0.07, l * 0.07);
+        return;
+    }
     if (nom == QLatin1String("restaurer")) {
         // Une maison : la vue de départ.
         const double l = r.width();

@@ -1294,12 +1294,15 @@ void enfantsControle(const Figure& f, int identifiant, int profondeur,
 }
 
 void descendantsAxe(const Figure& f, const Axes& a, std::vector<Valeur>& sortie) {
-    for (auto s = a.series.rbegin(); s != a.series.rend(); ++s)
+    for (auto s = a.series.rbegin(); s != a.series.rend(); ++s) {
         sortie.push_back(s->genre == GenreTrace::Texte
                              ? poigneeTexteTrace(f.numero, a.identifiant, s->identifiant)
                          : s->genre == GenreTrace::Lumiere
                              ? poigneeLumiere(f.numero, a.identifiant, s->identifiant)
                              : poigneeLigne(f.numero, a.identifiant, s->identifiant));
+        // Les bulles de données, enfants de leur série.
+        enfantsBulles(f, a, *s, sortie);
+    }
 }
 
 void descendantsFigure(Interpreteur& it, const Figure& f, int profondeur,

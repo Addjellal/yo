@@ -448,12 +448,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     cadre.azimut = a.azimut;
     cadre.elevation = a.elevation;
     if (espace) {
-        cadre.espace = true;
-        cadre.gauche = gauche;
-        cadre.droite = droite;
-        cadre.haut = haut;
-        cadre.bas = bas;
-        toile.cadreAxe(cadre);
+        // La toile reçoit son cadre de dessinerEspace, qui y met sa
+        // projection.
         dessinerEspace(figure, a, toile, gauche, droite, haut, bas);
     } else {
         // Les bornes : celles qu'on a fixées, ou celles des données, arrondies
@@ -849,6 +845,21 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             }
         }
         toile.finDecoupe();
+        // Les bulles de données, par-dessus le tracé : elles peuvent
+        // déborder de la boîte.
+        for (const auto& s : a.series) {
+            if (s.bulles.empty()) continue;
+            const Echelle& eyBulle = deuxOrdonnees && s.cote == 1 ? eyDroite : eyGauche;
+            const double boite[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
+            dessinerBulles(toile, s, boite,
+                           [&](double x, double y, double, double& px, double& py) {
+                               if (ex.log && !(x > 0)) return false;
+                               if (eyBulle.log && !(y > 0)) return false;
+                               px = ex.versPixel(x);
+                               py = eyBulle.versPixel(y);
+                               return std::isfinite(px) && std::isfinite(py);
+                           });
+        }
     }
 
     if (a.barreCouleurs)
