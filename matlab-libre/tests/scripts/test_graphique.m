@@ -796,7 +796,7 @@ close(f);
 caxis([-8 8]);
 assert(isequal(caxis(), [-8 8]));
 clim('auto');
-% Les commandes d'eclairage et d'interaction sont acceptees sans effet.
+% Les commandes d'eclairage et d'interaction sont acceptees.
 surf(peaks(20));
 light('Position', [1 1 1]);
 lighting('gouraud');
@@ -1857,6 +1857,109 @@ title('\color[rgb]{2,0,0}rouge \color[rgb]{-1,0.5,0}vert');
 svgCouleur = matlibre_svg();
 assert(~isempty(strfind(svgCouleur, 'fill="#FF0000">rouge')), 'le rouge borne');
 assert(~isempty(strfind(svgCouleur, 'fill="#008000">vert')), 'le vert borne');
+close all;
+
+%% ------------------- E17 : shading interp et eclairage
+% Les lumieres sont des enfants de l'axe (page light) ; leurs defauts sont
+% ceux de la page Light Properties.
+figure;
+hs = surf(peaks(12));
+lt = light;
+assert(isequal(lt.Position, [1 0 1]) && isequal(lt.Color, [1 1 1]));
+assert(strcmp(lt.Style, 'infinite') && strcmp(lt.Visible, 'on'));
+assert(strcmp(class(lt), 'matlab.graphics.primitive.Light'));
+assert(isgraphics(lt, 'light') && strcmp(get(lt, 'Type'), 'light'));
+lt.Color = [0.5 0.25 1];
+assert(isequal(lt.Color, [0.5 0.25 1]), 'la couleur se relit telle quelle');
+assert(isequal(lt.Parent, gca));
+enfants = get(gca, 'Children');
+assert(numel(enfants) == 2 && strcmp(class(enfants(1)), 'matlab.graphics.primitive.Light'));
+assert(numel(findobj(gcf, 'Type', 'light')) == 1);
+refus = false;
+try
+    lt.Style = 'spot';
+catch err
+    refus = strcmp(err.identifier, 'MATLAB:hg:InvalidProperty');
+end
+assert(refus, 'Style infinite ou local');
+% Les proprietes d'eclairage des surfaces : defauts des pages de MathWorks.
+assert(strcmp(hs.FaceLighting, 'flat') && strcmp(hs.EdgeLighting, 'none'));
+assert(strcmp(hs.BackFaceLighting, 'reverselit'));
+assert(hs.AmbientStrength == 0.3 && hs.DiffuseStrength == 0.6);
+assert(hs.SpecularStrength == 0.9 && hs.SpecularExponent == 10);
+assert(hs.SpecularColorReflectance == 1);
+lighting gouraud
+assert(strcmp(hs.FaceLighting, 'gouraud') && strcmp(hs.EdgeLighting, 'gouraud'));
+material metal
+assert(isequal([hs.AmbientStrength hs.DiffuseStrength hs.SpecularStrength ...
+                hs.SpecularExponent hs.SpecularColorReflectance], [0.3 0.3 1 25 0.5]));
+material([0.4 0.5 0.6 7 0.2])
+assert(isequal([hs.AmbientStrength hs.DiffuseStrength hs.SpecularStrength ...
+                hs.SpecularExponent hs.SpecularColorReflectance], [0.4 0.5 0.6 7 0.2]));
+refus = false;
+try
+    lighting phong
+catch err
+    refus = strcmp(err.identifier, 'MATLAB:lighting:BadMode');
+end
+assert(refus, 'phong a ete retire de MATLAB');
+% camlight : une lumiere locale par defaut (page camlight).
+lc = camlight('left');
+assert(strcmp(lc.Style, 'local'));
+camlight(lc, 0, 0, 'infinite');
+assert(strcmp(lc.Style, 'infinite'));
+% Un nouveau trace retire les lumieres avec les courbes.
+surf(peaks(5));
+assert(isempty(findobj(gcf, 'Type', 'light')), 'le trace remplace les lumieres');
+close all;
+
+% Les couleurs eclairees, comparees a un calcul independant (NumPy) du meme
+% modele : ambiante, deux lumieres (une a l'infini, une locale), tache de
+% Blinn d'exposant 7, SpecularColorReflectance 0.5, eclairage par face.
+figure;
+[X, Y] = meshgrid(0:3, 0:2);
+Z = 0.5 * sin(X) + 0.3 * Y .^ 2;
+hs = surf(X, Y, Z, 'FaceColor', [0.8 0.4 0.2], 'EdgeColor', 'none');
+xlim([0 3]); ylim([0 2]); zlim([-1 2]); view(-37.5, 30);
+set(gca, 'AmbientLightColor', [0.9 0.8 1]);
+assert(isequal(get(gca, 'AmbientLightColor'), [0.9 0.8 1]));
+light('Position', [1 -2 3], 'Color', [1 0.9 0.8]);
+light('Position', [3 0 2], 'Style', 'local', 'Color', [0.5 0.6 1]);
+hs.SpecularColorReflectance = 0.5;
+hs.SpecularExponent = 7;
+lighting flat
+jetons = regexp(matlibre_svg(), 'fill="(#[0-9A-F]{6})" fill-opacity="1" stroke="none"', ...
+                'tokens');
+teintes = sort(cellfun(@(c) c{1}, jetons, 'UniformOutput', false));
+assert(isequal(teintes, {'#C36745', '#F7835F', '#FF9779', '#FFA474', '#FFBD8B', ...
+                         '#FFE3B1'}), 'les teintes eclairees');
+% Les normales aux sommets, en coordonnees des donnees (meme calcul NumPy).
+N = hs.VertexNormals;
+assert(isequal(size(N), [3 4 3]));
+assert(abs(N(2, 2, 3) - 0.841652) < 1e-6 && abs(N(1, 1, 1) + 0.373781) < 1e-6);
+% Une lumiere eteinte n'eclaire plus : les faces reprennent leur couleur.
+set(findobj(gca, 'Type', 'light'), 'Visible', 'off');
+assert(~isempty(strfind(matlibre_svg(), 'fill="#CC6633"')), 'sans lumiere visible');
+close all;
+
+% shading interp : un degrade, fait de morceaux unis, dans le SVG.
+figure;
+surf(peaks(8));
+nFlat = numel(strfind(matlibre_svg(), '<path'));
+shading interp
+svgInterp = matlibre_svg();
+assert(numel(strfind(svgInterp, '<path')) > 2 * nFlat, 'les mailles sont decoupees');
+% Un patch a une couleur par sommet : de petits triangles.
+figure;
+trisurf([1 2 3; 2 4 3], [0 1 0 1], [0 0 1 1], [0 0 0 0], [1 2 3 4]);
+shading interp
+assert(numel(strfind(matlibre_svg(), '<path')) > 8, 'les triangles sont decoupes');
+% Le PNG passe par le meme dessin.
+fichierPng = [tempname() '.png'];
+print('-dpng', fichierPng);
+img = imread(fichierPng);
+assert(size(img, 3) == 3);
+delete(fichierPng);
 close all;
 
 disp('graphique : toutes les verifications passent');

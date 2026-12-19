@@ -134,6 +134,37 @@ BOX  Cadre des axes.
     Voir aussi GRID, AXIS.
 ```
 
+## `camlight`
+
+```
+CAMLIGHT  Lumière placée par rapport à la caméra.
+    CAMLIGHT crée une lumière locale à droite et au-dessus de la caméra
+    (CAMLIGHT RIGHT) ; CAMLIGHT LEFT à gauche et au-dessus ; CAMLIGHT
+    HEADLIGHT sur la caméra même. CAMLIGHT(AZ,EL) la tourne de AZ degrés
+    vers la droite et de EL vers le haut, autour du centre de la boîte.
+    MATLAB ne dit pas de combien « right » et « left » s'écartent :
+    MatLibre prend 30 degrés dans chaque sens. CAMLIGHT(...,'infinite')
+    la pose à l'infini. CAMLIGHT(LT,...) déplace la lumière LT au lieu
+    d'en créer une ; CAMLIGHT(AX,...) vise l'axe AX. La lumière ne suit pas
+    la caméra quand la vue change.
+
+    Syntaxe
+       camlight
+       camlight right | left | headlight
+       camlight(az, el)
+       camlight(..., 'local' | 'infinite')
+       camlight(lt, ...)
+       lt = camlight(...)
+
+    Exemples
+       [x, y, z] = sphere(30);
+       surf(x, y, z, 'EdgeColor', 'none'); axis equal
+       lt = camlight('headlight'); lighting gouraud
+       lt.Style      % 'local'
+
+    Voir aussi LIGHT, LIGHTING, MATERIAL, VIEW.
+```
+
 ## `caxis`
 
 ```
@@ -859,6 +890,55 @@ LEGEND  Légende des courbes.
     Voir aussi PLOT, TITLE, XLABEL, YLABEL.
 ```
 
+## `light`
+
+```
+LIGHT  Source de lumière.
+    LIGHT crée une lumière dans l'axe courant : blanche, à l'infini, dans
+    la direction [1 0 1] (les défauts de MATLAB). Les surfaces et les
+    patchs de l'axe s'en éclairent, selon LIGHTING et MATERIAL.
+    LIGHT('Position',[X Y Z]) la place : pour une lumière à l'infini
+    ('Style','infinite'), c'est la direction d'où elle vient ; pour une
+    lumière locale ('Style','local'), le point d'où elle rayonne.
+    'Color' règle sa couleur, 'Visible' l'éteint ('off').
+    LIGHT(AX,...) la pose dans l'axe AX. LT = LIGHT(...) rend l'objet
+    Light, dont on écrit les propriétés (LT.Color = 'r').
+    Un nouveau tracé ou CLA retire les lumières, comme les courbes.
+
+    Syntaxe
+       light
+       light('Position', p, 'Color', c, 'Style', s)
+       light(ax, ...)
+       lt = light(...)
+
+    Exemples
+       surf(peaks(30)); lt = light('Position', [-1 0 1]);
+       lt.Style      % 'infinite'
+
+    Voir aussi LIGHTING, MATERIAL, CAMLIGHT, SHADING.
+```
+
+## `lighting`
+
+```
+LIGHTING  Méthode d'éclairage des surfaces et des patchs.
+    LIGHTING FLAT éclaire chaque face d'une seule teinte ; LIGHTING
+    GOURAUD calcule la lumière aux sommets et la fond sur les faces ;
+    LIGHTING NONE ne les éclaire plus. LIGHTING pose FaceLighting et
+    EdgeLighting des surfaces et des patchs de l'axe courant (ou de l'axe
+    AX). Sans lumière (LIGHT, CAMLIGHT), elle n'a pas d'effet visible.
+
+    Syntaxe
+       lighting flat | gouraud | none
+       lighting(ax, ...)
+
+    Exemples
+       h = surf(peaks(30)); camlight; lighting gouraud
+       h.FaceLighting      % 'gouraud'
+
+    Voir aussi LIGHT, MATERIAL, CAMLIGHT, SHADING.
+```
+
 ## `line`
 
 ```
@@ -901,6 +981,34 @@ LOGLOG  Trace avec les deux axes en échelle logarithmique.
        loglog(x, x.^-2); grid on
 
     Voir aussi SEMILOGX, SEMILOGY, PLOT.
+```
+
+## `material`
+
+```
+MATERIAL  Façon dont les surfaces renvoient la lumière.
+    MATERIAL SHINY, DULL, METAL et DEFAULT posent les forces ambiante,
+    diffuse et spéculaire, l'exposant de la tache et sa couleur
+    (SpecularColorReflectance) des surfaces et des patchs de la figure
+    courante, avec les valeurs de MATLAB :
+       shiny    0.3  0.6  0.9  20  1
+       dull     0.3  0.8  0.0  10  1
+       metal    0.3  0.3  1.0  25  0.5
+       default  0.3  0.6  0.9  10  1
+    MATERIAL([KA KD KS]), MATERIAL([KA KD KS N]) et
+    MATERIAL([KA KD KS N SC]) les donnent. MATERIAL(CIBLE,...) vise des
+    axes, des surfaces ou des patchs.
+
+    Syntaxe
+       material shiny | dull | metal | default
+       material([ka kd ks n sc])
+       material(cible, ...)
+
+    Exemples
+       h = surf(peaks(30)); camlight; material dull
+       h.SpecularStrength      % 0
+
+    Voir aussi LIGHT, LIGHTING, CAMLIGHT.
 ```
 
 ## `matlibre_cote_axe`
@@ -1261,10 +1369,13 @@ SET  Écrit une propriété d'un objet graphique.
 SHADING  Rendu des mailles d'une surface.
     SHADING FACETED : une couleur par maille, bordée de noir (le défaut).
     SHADING FLAT : une couleur par maille, sans bord.
-    SHADING INTERP : les couleurs des sommets fondues sur la maille (sa
-    moyenne, dans MatLibre), sans bord.
+    SHADING INTERP : les couleurs des sommets fondues sur la maille, sans
+    bord. MatLibre peint le dégradé en découpant chaque maille en petits
+    morceaux unis (au plus cinq par côté) : le SVG d'une surface en
+    shading interp pèse quelques fois celui de shading flat.
     Sur un maillage (MESH), le réglage porte sur les arêtes.
-    SHADING(AX,...) agit sur l'axe AX.
+    SHADING(AX,...) agit sur l'axe AX. Le damier de PCOLOR, qui est une
+    image dans MatLibre, n'en est pas changé.
 
     Syntaxe
        shading faceted | flat | interp
@@ -1273,7 +1384,7 @@ SHADING  Rendu des mailles d'une surface.
     Exemples
        surf(peaks(40)); shading interp
 
-    Voir aussi SURF, MESH, COLORMAP.
+    Voir aussi SURF, MESH, COLORMAP, LIGHTING.
 ```
 
 ## `stairs`

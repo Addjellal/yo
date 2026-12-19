@@ -473,6 +473,7 @@ void limitesCouleur(const Axes& a, double& cmin, double& cmax) {
             prendre(s.cHaut);
         }
         for (double x : s.valeursCouleurPoints) prendre(x);
+        for (double x : s.valeursSommets) prendre(x);
     }
     if (!std::isfinite(cmin)) {
         cmin = 0;
@@ -501,7 +502,8 @@ std::vector<EntreeLegende> entreesLegende(const Axes& a) {
     } else {
         for (std::size_t k = 0; k < a.series.size(); ++k) {
             const Serie& s = a.series[k];
-            if (s.genre == GenreTrace::Texte || s.genre == GenreTrace::Image || s.horsLegende)
+            if (s.genre == GenreTrace::Texte || s.genre == GenreTrace::Image || s.horsLegende ||
+                s.genre == GenreTrace::Lumiere)
                 continue;
             candidates.push_back(k);
         }
@@ -633,7 +635,8 @@ void limitesAxeDroite(const Axes& a, double& ymin, double& ymax) {
     ymin = INFINITY;
     ymax = -INFINITY;
     for (const auto& s : a.series) {
-        if (s.cote != 1 || s.genre == GenreTrace::Constante || s.genre == GenreTrace::Texte)
+        if (s.cote != 1 || s.genre == GenreTrace::Constante || s.genre == GenreTrace::Texte ||
+            s.genre == GenreTrace::Lumiere)
             continue;
         if (s.genre == GenreTrace::Barres) {
             ymin = std::min(ymin, 0.0);
@@ -739,7 +742,9 @@ void etendueDonnees(const Axes& a, double& xmin, double& xmax, double& ymin, dou
         bas = INFINITY;
         haut = -INFINITY;
         for (const auto& s : a.series) {
-            if (s.genre == GenreTrace::Constante || s.genre == GenreTrace::Texte) continue;
+            if (s.genre == GenreTrace::Constante || s.genre == GenreTrace::Texte ||
+                s.genre == GenreTrace::Lumiere)
+                continue;
             // Les ordonnées de gauche ne comptent que les séries de gauche.
             if (!enX && a.deuxOrdonnees && s.cote != 0) continue;
             const std::vector<double>& valeurs = enX ? s.x : s.y;

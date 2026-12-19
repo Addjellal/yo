@@ -290,7 +290,7 @@ void passerEnEspace(Interpreteur& it) {
     auto a = axesCourants(it);
     bool seul = true;
     for (const auto& s : a->series)
-        if (!serieEspace(s)) seul = false;
+        if (!serieEspace(s) && s.genre != GenreTrace::Lumiere) seul = false;
     if (a->tenir && !a->series.empty() && !seul) return;
     if (a->tenir && vueEspace(*a)) return;
     a->azimut = -37.5;
@@ -984,11 +984,11 @@ std::vector<Valeur> surface(Interpreteur& it, Arguments args, int nargout, bool 
         else if (propriete == "linewidth") s.epaisseur = v.scal();
         else if (propriete == "displayname") s.etiquette = v.versTexte();
         else if (propriete == "userdata") s.donneesUtilisateur = v;
-        else if (propriete == "edgealpha" || propriete == "facelighting" ||
-                 propriete == "edgelighting" || propriete == "ambientstrength" ||
-                 propriete == "diffusestrength" || propriete == "specularstrength" ||
-                 propriete == "meshstyle" || propriete == "cdatamapping") {
-            // L'éclairage n'est pas rendu : accepté sans effet.
+        else if (ecrireEclairageSerie(s, args[k].versTexte(), v)) {
+            // FaceLighting, AmbientStrength, VertexNormals… (Facettes.cpp).
+        } else if (propriete == "edgealpha" || propriete == "meshstyle" ||
+                   propriete == "cdatamapping") {
+            // Acceptés sans effet.
         } else {
             erreur("MATLAB:hg:InvalidProperty",
                    "Unrecognized property '" + args[k].versTexte() + "' for class 'Surface'.");
@@ -2891,7 +2891,17 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
             return;
         }
         if (C.nelem() == X.nelem()) {
-            // Une valeur par sommet : la face prend leur moyenne.
+            // Une valeur par sommet : gardée, rangée comme les sommets (un
+            // NaN entre deux faces), pour le dégradé de « interp » ; la face
+            // prend leur moyenne pour « flat ».
+            for (std::size_t f = 0; f < nbFaces; ++f) {
+                if (f) s.valeursSommets.push_back(NAN);
+                for (std::size_t i = 0; i < sommets; ++i) {
+                    std::size_t r = i + f * sommets;
+                    if (!std::isfinite(X.re[r]) || !std::isfinite(Y.re[r])) continue;
+                    s.valeursSommets.push_back(C.re[r]);
+                }
+            }
             for (std::size_t f = 0; f < nbFaces; ++f) {
                 double somme = 0;
                 std::size_t compte = 0;
@@ -2923,6 +2933,7 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
                    "Couleur inconnue : " + v.versTexte() + ".");
         return couleur;
     };
+    const Valeur* normalesDonnees = nullptr;
     while (k < args.size()) {
         if (!(args[k].estTexte() || args[k].estChaine()) || k + 1 >= args.size())
             erreur("MATLAB:" + std::string(nom) + ":InvalidArgument",
@@ -2944,15 +2955,20 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
             if (s.style == "none") s.modeAretes = "none";
         } else if (propriete == "displayname") {
             s.etiquette = v.versTexte();
-        } else if (propriete == "edgealpha" || propriete == "facelighting" ||
-                   propriete == "edgelighting") {
-            // L'éclairage n'est pas rendu : accepté sans effet.
+        } else if (propriete == "vertexnormals") {
+            // Les normales se lisent une fois les faces posées.
+            normalesDonnees = &v;
+        } else if (ecrireEclairageSerie(s, args[k].versTexte(), v)) {
+            // FaceLighting, AmbientStrength… (Facettes.cpp).
+        } else if (propriete == "edgealpha") {
+            // Accepté sans effet.
         } else {
             erreur("MATLAB:hg:InvalidProperty",
                    "Unrecognized property '" + args[k].versTexte() + "' for class 'Patch'.");
         }
         k += 2;
     }
+    if (normalesDonnees) ecrireEclairageSerie(s, "VertexNormals", *normalesDonnees);
     // Le tracé plan d'une face unie lit couleur et bord comme « fill ».
     if (s.modeFaces == "none") s.couleur = "none";
     else if (s.modeFaces != "flat" && s.modeFaces != "interp") s.couleur = s.modeFaces;

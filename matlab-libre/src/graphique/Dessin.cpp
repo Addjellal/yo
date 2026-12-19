@@ -594,6 +594,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             // Une série de droite se lit sur l'échelle de droite.
             const Echelle& ey = deuxOrdonnees && s.cote == 1 ? eyDroite : eyGauche;
             std::size_t n = std::min(s.x.size(), s.y.size());
+            if (s.genre == GenreTrace::Lumiere) continue;
             if (s.genre == GenreTrace::Constante) {
                 if (s.x.empty()) continue;
                 double px = s.axeConstante == 'x' ? ex.versPixel(s.x[0]) : gauche;
@@ -622,39 +623,30 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                             morceauxInterpretes(s.legendeConstante, s.interprete), st);
                 continue;
             }
-            if (s.genre == GenreTrace::Surface) {
-                // Une surface vue de dessus : ses mailles, à plat.
-                const int m = s.lignesGrille, c = s.colonnesGrille;
-                if (m < 2 || c < 2 || n < (std::size_t)m * (std::size_t)c) continue;
-                auto valeur = [&](std::size_t k) {
-                    return k < s.valeursCouleurPoints.size() ? s.valeursCouleurPoints[k]
-                           : k < s.z.size()                  ? s.z[k]
-                                                             : 0.0;
+            if (s.genre == GenreTrace::Surface ||
+                (s.genre == GenreTrace::Polygone &&
+                 ((s.modeFaces == "interp" && !s.valeursSommets.empty()) ||
+                  s.modeAretes == "interp" || axeEclaire(a)))) {
+                // Une surface vue de dessus, ou un patch fondu ou éclairé :
+                // ses mailles, à plat, par le même chemin que l'espace
+                // (Facettes.cpp).
+                Repere repere;
+                repere.bas[0] = xmin;
+                repere.haut[0] = xmax;
+                repere.bas[1] = ymin;
+                repere.haut[1] = ymax;
+                limitesAxeZ(a, repere.bas[2], repere.haut[2]);
+                repere.inverse[0] = a.xInverse;
+                repere.inverse[1] = a.yInverse;
+                const Projecteur projeter = [&](double x, double y, double, double& sx,
+                                                double& sy, double& pr) {
+                    sx = ex.versPixel(x);
+                    sy = ey.versPixel(y);
+                    pr = 0;
                 };
-                for (int j = 0; j + 1 < c; ++j)
-                    for (int i = 0; i + 1 < m; ++i) {
-                        std::size_t k00 = (std::size_t)i + (std::size_t)j * (std::size_t)m;
-                        std::size_t k10 = k00 + 1, k01 = k00 + (std::size_t)m, k11 = k01 + 1;
-                        std::vector<double> px, py;
-                        for (std::size_t k : {k00, k10, k11, k01}) {
-                            px.push_back(ex.versPixel(s.x[k]));
-                            py.push_back(ey.versPixel(s.y[k]));
-                        }
-                        double v = s.modeFaces == "interp"
-                                       ? (valeur(k00) + valeur(k10) + valeur(k11) + valeur(k01)) / 4
-                                       : valeur(k00);
-                        int r, vert, b;
-                        couleurEchelle(palette, v, cmin, cmax, r, vert, b);
-                        std::string maille = formater("#%02X%02X%02X", r, vert, b);
-                        auto mode = [&](const std::string& m2) {
-                            return m2 == "flat" || m2 == "interp" ? maille : m2;
-                        };
-                        Trait bord = trait(mode(s.modeAretes), s.epaisseur);
-                        std::string fond = mode(s.modeFaces);
-                        toile.polygone(px, py, fond, s.opacite,
-                                       bord.couleur == "none" || s.style == "none" ? nullptr
-                                                                                   : &bord);
-                    }
+                std::vector<Facette> lot;
+                facettes(figure, a, s, repere, projeter, lot);
+                for (const auto& f : lot) dessinerFacette(toile, f);
                 continue;
             }
             if (s.genre == GenreTrace::Polygone &&
@@ -926,7 +918,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 placer(c, x, y);
                 std::size_t dedans = 0;
                 for (const auto& serie : a.series) {
-                    if (serie.genre == GenreTrace::Texte || serie.genre == GenreTrace::Image)
+                    if (serie.genre == GenreTrace::Texte || serie.genre == GenreTrace::Image ||
+                        serie.genre == GenreTrace::Lumiere)
                         continue;
                     std::size_t m = std::min(serie.x.size(), serie.y.size());
                     std::size_t pas = std::max<std::size_t>(1, m / 400);
