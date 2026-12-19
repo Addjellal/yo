@@ -806,7 +806,8 @@ GINPUT  Lit des points cliqués dans la figure.
     jusqu'à Entrée. [X,Y,BOUTON] = GINPUT(...) rend aussi le bouton de
     chaque point : 1, 2 ou 3 pour les boutons gauche, du milieu et droit
     de la souris ; une touche du clavier donne un point sous le pointeur,
-    avec son numéro Unicode. Un double-clic compte deux points, le second
+    avec son numéro Unicode ; Retour arrière et Suppr retirent le dernier
+    point au lieu d'en donner un. Un double-clic compte deux points, le second
     avec le bouton 1. La fenêtre prend la croix tant que GINPUT attend ;
     une figure sans axe en reçoit un.
 
@@ -1073,6 +1074,7 @@ LIGHTING  Méthode d'éclairage des surfaces et des patchs.
     LIGHTING NONE ne les éclaire plus. LIGHTING pose FaceLighting et
     EdgeLighting des surfaces et des patchs de l'axe courant (ou de l'axe
     AX). Sans lumière (LIGHT, CAMLIGHT), elle n'a pas d'effet visible.
+    LIGHTING PHONG, que MATLAB a retiré, se lit GOURAUD et avertit.
 
     Syntaxe
        lighting flat | gouraud | none

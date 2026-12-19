@@ -1898,11 +1898,11 @@ assert(isequal([hs.AmbientStrength hs.DiffuseStrength hs.SpecularStrength ...
                 hs.SpecularExponent hs.SpecularColorReflectance], [0.4 0.5 0.6 7 0.2]));
 refus = false;
 try
-    lighting phong
+    lighting brillant
 catch err
     refus = strcmp(err.identifier, 'MATLAB:lighting:BadMode');
 end
-assert(refus, 'phong a ete retire de MATLAB');
+assert(refus);
 % camlight : une lumiere locale par defaut (page camlight).
 lc = camlight('left');
 assert(strcmp(lc.Style, 'local'));
@@ -2064,6 +2064,30 @@ assert(gcf == f2 && isequal(gca, ax2));
 close all;
 
 % Relecture de la PR 19.
+% VertexNormals d'un patch Faces/Vertices : une ligne par ligne de Vertices
+% (page Patch Properties), et non par point des faces dépliées.
+V = [0 0 0; 1 0 0; 0 1 0; 0 0 1]; F = [1 2 3; 1 2 4]; N = [0 0 1; 0 0 1; 0 0 1; -1 0 0];
+pn = patch('Faces', F, 'Vertices', V, 'VertexNormals', N, 'FaceColor', 'r');
+assert(isequal(pn.VertexNormals, N) && strcmp(pn.VertexNormalsMode, 'manual'));
+pn.VertexNormals = -N;
+assert(isequal(pn.VertexNormals, -N));
+pn.VertexNormalsMode = 'auto';
+assert(isequal(size(pn.VertexNormals), [4 3]));
+assert(max(abs(pn.VertexNormals(4, :) - [0 -1 0])) < 1e-12);
+close all;
+% 'phong', retiré de MATLAB (« Use 'gouraud' instead »), passe en gouraud
+% avec un avertissement, au lieu de casser un ancien script.
+sp = surf(peaks(5));
+lastwarn('');
+sp.FaceLighting = 'phong';
+[~, idPhong] = lastwarn;
+assert(strcmp(sp.FaceLighting, 'gouraud') && strcmp(idPhong, 'MatLibre:lighting:Phong'));
+sp.FaceLighting = 'flat';
+lastwarn('');
+lighting phong
+[~, idPhong] = lastwarn;
+assert(strcmp(sp.FaceLighting, 'gouraud') && strcmp(idPhong, 'MatLibre:lighting:Phong'));
+close all;
 % Deux bulles d'une même courbe sont deux objets.
 hl = plot(1:5); d1 = datatip(hl, 2, 2); d2 = datatip(hl, 4, 4);
 assert(~(d1 == d2) && d1 == d1 && ~isequal(d1, d2));

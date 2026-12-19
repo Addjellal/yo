@@ -541,7 +541,23 @@ bool lireLumiere(const Valeur& p, const Serie& s, const std::string& nom, Valeur
 // Les propriétés d'éclairage d'une surface ou d'un patch (pages Surface
 // Properties et Patch Properties) : à l'écriture par set et aux paires
 // nom/valeur de surf, mesh, patch et fill3.
-bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v) {
+namespace {
+// Un patch venu de Faces et Vertices, dont x n'a pas changé depuis.
+bool patchParSommets(const Serie& s) {
+    return s.genre != GenreTrace::Surface && s.nombreSommets > 0 &&
+           s.numerosSommets.size() == s.x.size() && s.x.size() <= s.y.size();
+}
+}  // namespace
+
+void avertirPhong(Interpreteur& it) {
+    it.appeler("warning", {Valeur::texte("MatLibre:lighting:Phong"),
+                           Valeur::texte("The 'phong' value has been removed. Use 'gouraud' "
+                                         "instead.")},
+               0);
+}
+
+bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v,
+                          Interpreteur* it) {
     auto mot = [&](std::initializer_list<const char*> permis) {
         std::string t = (v.estTexte() || v.estChaine()) ? v.versTexte() : std::string();
         for (auto& c : t) c = (char)std::tolower((unsigned char)c);
@@ -560,12 +576,21 @@ bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v) {
         champ = v.re[0];
         return true;
     };
+    // 'phong' a été accepté jusqu'ici ; MATLAB l'a retiré au profit de
+    // 'gouraud' : un ancien script tourne, averti.
+    auto phong = [&] {
+        std::string t = (v.estTexte() || v.estChaine()) ? v.versTexte() : std::string();
+        for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+        if (t != "phong") return false;
+        if (it) avertirPhong(*it);
+        return true;
+    };
     if (memeNom(nom, "FaceLighting")) {
-        s.eclairageFaces = mot({"flat", "gouraud", "none"});
+        s.eclairageFaces = phong() ? "gouraud" : mot({"flat", "gouraud", "none"});
         return true;
     }
     if (memeNom(nom, "EdgeLighting")) {
-        s.eclairageAretes = mot({"none", "flat", "gouraud"});
+        s.eclairageAretes = phong() ? "gouraud" : mot({"none", "flat", "gouraud"});
         return true;
     }
     if (memeNom(nom, "BackFaceLighting")) {
@@ -584,7 +609,29 @@ bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v) {
         return true;
     }
     if (memeNom(nom, "VertexNormalsMode")) {
-        if (mot({"auto", "manual"}) == "auto") s.normalesSommets.clear();
+        if (mot({"auto", "manual"}) == "auto") {
+            s.normalesSommets.clear();
+            s.normalesParSommet.clear();
+        }
+        return true;
+    }
+    if (memeNom(nom, "VertexNormals") && patchParSommets(s)) {
+        // Une ligne par ligne de Vertices (page Patch Properties), dépliée
+        // ensuite sur les points des faces pour le dessin.
+        const std::size_t nv = s.nombreSommets, m = s.x.size();
+        if (!v.estNumerique() || v.nelem() != 3 * nv)
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Invalid value for 'VertexNormals' property. Specify one normal vector per "
+                   "vertex.");
+        s.normalesParSommet.assign(v.re.begin(), v.re.begin() + (std::ptrdiff_t)(3 * nv));
+        s.normalesSommets.assign(3 * m, 0.0);
+        for (std::size_t k = 0; k < m; ++k) {
+            const double numero = s.numerosSommets[k];
+            if (!std::isfinite(numero) || numero < 1 || numero > (double)nv) continue;
+            const std::size_t i = (std::size_t)numero - 1;
+            for (std::size_t q = 0; q < 3; ++q)
+                s.normalesSommets[k + q * m] = s.normalesParSommet[i + q * nv];
+        }
         return true;
     }
     if (memeNom(nom, "VertexNormals")) {
@@ -637,6 +684,27 @@ bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie) 
             sortie = Valeur::matrice(s.lignesGrille, s.colonnesGrille);
             sortie.dims = {s.lignesGrille, s.colonnesGrille, 3};
             sortie.re.assign(n.begin(), n.end());
+        } else if (patchParSommets(s)) {
+            // Une ligne par ligne de Vertices : celles données, ou la normale
+            // calculée au premier point qui emploie le sommet.
+            const std::size_t nv = s.nombreSommets, m = s.x.size();
+            sortie = Valeur::matrice((int)nv, 3);
+            if (!s.normalesParSommet.empty()) {
+                sortie.re.assign(s.normalesParSommet.begin(), s.normalesParSommet.end());
+            } else {
+                std::vector<double> faces, parSommet;
+                normalesPolygone(s, un, faces, parSommet);
+                std::vector<bool> vu(nv, false);
+                for (std::size_t k = 0; k < m; ++k) {
+                    const double numero = s.numerosSommets[k];
+                    if (!std::isfinite(numero) || numero < 1 || numero > (double)nv) continue;
+                    const std::size_t i = (std::size_t)numero - 1;
+                    if (vu[i]) continue;
+                    vu[i] = true;
+                    for (std::size_t q = 0; q < 3; ++q)
+                        sortie.re[i + q * nv] = parSommet[k * 3 + q];
+                }
+            }
         } else {
             const std::size_t m = std::min(s.x.size(), s.y.size());
             if (n.empty()) {
@@ -661,7 +729,7 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
     Serie* s = serieDe(it, p);
     if (s->genre == GenreTrace::Lumiere) return ecrireLumiere(*s, nom, v);
     if ((s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) &&
-        ecrireEclairageSerie(*s, nom, v))
+        ecrireEclairageSerie(*s, nom, v, &it))
         return true;
     if (s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) {
         if (memeNom(nom, "FaceColor")) {

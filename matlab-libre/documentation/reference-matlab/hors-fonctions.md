@@ -441,6 +441,10 @@ qu'ils ne font pas encore comme MATLAB.
   `ginput` rend les abscisses, la seule chose que la page décrive. La
   page ne dit rien de Retour arrière ni de Suppr : MatLibre leur fait
   retirer le dernier point, sans jamais les compter comme un point.
+- **`lighting phong`** et `FaceLighting`/`EdgeLighting` `'phong'` : MATLAB
+  a retiré cette valeur (« Use 'gouraud' instead », pages Surface et Patch
+  Properties) sans dire ce qui arrive à qui l'emploie ; MatLibre la lit
+  `'gouraud'` et avertit (`MatLibre:lighting:Phong`).
 - **Bulles de données** (`datatip`) : objets DataTip, enfants de leur
   courbe, dessinés dans la fenêtre comme dans `print` et `saveas`. La
   page ne dit pas comment s'écrivent les nombres : MatLibre en garde six

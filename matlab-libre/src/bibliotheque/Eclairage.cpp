@@ -132,6 +132,12 @@ FONCTION(fnLighting) {
     if (k >= args.size()) erreur("MATLAB:narginchk:notEnoughInputs", "Not enough input arguments.");
     if (args.size() > k + 1) erreur("MATLAB:TooManyInputs", "Too many input arguments.");
     std::string mode = estTexte(args[k]) ? minuscules(args[k].versTexte()) : std::string();
+    // « lighting phong » passait avant ; MATLAB a retiré 'phong' au profit
+    // de 'gouraud' (pages Surface et Patch Properties).
+    if (mode == "phong") {
+        avertirPhong(it);
+        mode = "gouraud";
+    }
     if (mode != "flat" && mode != "gouraud" && mode != "none")
         erreur("MATLAB:lighting:BadMode", "The lighting must be 'flat', 'gouraud' or 'none'.");
     if (!a) a = axesCourants(it);

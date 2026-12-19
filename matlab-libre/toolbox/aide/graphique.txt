@@ -1014,6 +1014,7 @@ LIGHTING  Méthode d'éclairage des surfaces et des patchs.
     LIGHTING NONE ne les éclaire plus. LIGHTING pose FaceLighting et
     EdgeLighting des surfaces et des patchs de l'axe courant (ou de l'axe
     AX). Sans lumière (LIGHT, CAMLIGHT), elle n'a pas d'effet visible.
+    LIGHTING PHONG, que MATLAB a retiré, se lit GOURAUD et avertit.
 
     Syntaxe
        lighting flat | gouraud | none

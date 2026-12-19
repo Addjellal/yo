@@ -984,7 +984,7 @@ std::vector<Valeur> surface(Interpreteur& it, Arguments args, int nargout, bool 
         else if (propriete == "linewidth") s.epaisseur = v.scal();
         else if (propriete == "displayname") s.etiquette = v.versTexte();
         else if (propriete == "userdata") s.donneesUtilisateur = v;
-        else if (ecrireEclairageSerie(s, args[k].versTexte(), v)) {
+        else if (ecrireEclairageSerie(s, args[k].versTexte(), v, &it)) {
             // FaceLighting, AmbientStrength, VertexNormals… (Facettes.cpp).
         } else if (propriete == "edgealpha" || propriete == "meshstyle" ||
                    propriete == "cdatamapping") {
@@ -2934,6 +2934,8 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
         return couleur;
     };
     const Valeur* normalesDonnees = nullptr;
+    const Valeur* numerosDonnes = nullptr;
+    std::size_t nombreSommetsDonne = 0;
     while (k < args.size()) {
         if (!(args[k].estTexte() || args[k].estChaine()) || k + 1 >= args.size())
             erreur("MATLAB:" + std::string(nom) + ":InvalidArgument",
@@ -2958,7 +2960,13 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
         } else if (propriete == "vertexnormals") {
             // Les normales se lisent une fois les faces posées.
             normalesDonnees = &v;
-        } else if (ecrireEclairageSerie(s, args[k].versTexte(), v)) {
+        } else if (propriete == "matlibresommets") {
+            // De patch.m : le numéro de sommet de chaque point de X, et le
+            // nombre de lignes de Vertices.
+            numerosDonnes = &v;
+        } else if (propriete == "matlibrenombresommets") {
+            nombreSommetsDonne = (std::size_t)v.scal();
+        } else if (ecrireEclairageSerie(s, args[k].versTexte(), v, &it)) {
             // FaceLighting, AmbientStrength… (Facettes.cpp).
         } else if (propriete == "edgealpha") {
             // Accepté sans effet.
@@ -2968,7 +2976,19 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
         }
         k += 2;
     }
-    if (normalesDonnees) ecrireEclairageSerie(s, "VertexNormals", *normalesDonnees);
+    if (numerosDonnes && numerosDonnes->nelem() == X.nelem() && nombreSommetsDonne > 0) {
+        // Rangés comme x : un NaN entre deux faces, les points absents sautés.
+        for (std::size_t f = 0; f < nbFaces; ++f) {
+            if (f) s.numerosSommets.push_back(NAN);
+            for (std::size_t i = 0; i < sommets; ++i) {
+                std::size_t r = i + f * sommets;
+                if (!std::isfinite(X.re[r]) || !std::isfinite(Y.re[r])) continue;
+                s.numerosSommets.push_back(numerosDonnes->re[r]);
+            }
+        }
+        s.nombreSommets = nombreSommetsDonne;
+    }
+    if (normalesDonnees) ecrireEclairageSerie(s, "VertexNormals", *normalesDonnees, &it);
     // Le tracé plan d'une face unie lit couleur et bord comme « fill ».
     if (s.modeFaces == "none") s.couleur = "none";
     else if (s.modeFaces != "flat" && s.modeFaces != "interp") s.couleur = s.modeFaces;

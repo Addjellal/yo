@@ -175,6 +175,13 @@ struct Serie {
     // x, y puis z, d'une valeur par sommet, en coordonnées des données.
     // Vides : calculées.
     std::vector<double> normalesSommets;
+    // Un patch décrit par Faces et Vertices : pour chaque point de x, le
+    // numéro (base 1) de son sommet dans Vertices, NaN entre deux faces ;
+    // le nombre de lignes de Vertices ; et les VertexNormals imposées telles
+    // que données, une ligne par sommet. Vides pour un patch donné par X, Y.
+    std::vector<double> numerosSommets;
+    std::size_t nombreSommets = 0;
+    std::vector<double> normalesParSommet;
     // Un patch dont la couleur est donnée par sommet : la valeur de chaque
     // sommet, rangée comme x (un NaN entre deux faces). « interp » en fait
     // un dégradé.
@@ -602,8 +609,13 @@ void poserBulleDonnees(Interpreteur& it, int figure, int axe, int serie, std::si
                        const double point[3], bool ajouter);
 // Les propriétés d'éclairage d'une surface ou d'un patch (FaceLighting,
 // AmbientStrength, VertexNormals…) : écrites ou lues ; faux pour un autre
-// nom.
-bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v);
+// nom. 'phong', retiré de MATLAB, se lit 'gouraud' ; avec IT, un
+// avertissement le dit.
+bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v,
+                          Interpreteur* it = nullptr);
+// L'avertissement de 'phong' : la note des pages Surface et Patch
+// Properties (« The 'phong' value has been removed. Use 'gouraud' instead. »).
+void avertirPhong(Interpreteur& it);
 bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie);
 // La position d'une lumière que « camlight » pose : AZ et EL degrés à
 // droite et au-dessus de la caméra de l'axe (sa vue), une source locale ou
