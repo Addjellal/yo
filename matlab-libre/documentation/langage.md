@@ -102,6 +102,14 @@ end
 Sémantique de valeur. Les méthodes d'opérateur (`plus`, `minus`, `mtimes`,
 `eq`, `lt`…) sont appelées quand un opérande est un objet.
 
+Une valeur par défaut (`valeur = 0`) s'évalue une fois par classe, au
+premier usage, comme dans MATLAB : `x = rand` vaut la même chose dans
+tous les objets, et un objet poignée par défaut (`m = containers.Map()`,
+un objet d'une classe `handle`) est le même pour tous. Pour donner à
+chaque objet le sien, on l'affecte dans le constructeur. `clear classes`,
+ou `clear Compteur`, fait réévaluer ; un fichier de classe modifié se
+relit au `rehash` suivant.
+
 Un dossier `+geo` sur le chemin fait un paquet : `+geo/distance.m` se
 nomme `geo.distance`, `+geo/Point.m` la classe `geo.Point`, et un
 `+unites` dedans `geo.unites.f`. Comme sous MATLAB, une fonction de
