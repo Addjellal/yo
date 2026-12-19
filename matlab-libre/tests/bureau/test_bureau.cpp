@@ -532,8 +532,8 @@ int main(int argc, char** argv) {
         // bouton de chacun, Entree qui termine) ; un clic sur une courbe y
         // pose une bulle de donnees (interactions par defaut des axes) ; le
         // curseur de donnees la remplace, et Maj en ajoute une.
-        envoyer(fenetre, QStringLiteral("figure(7); plot(0:10, 0:10);"));
-        VueFigure* pointee = vueDe(7);
+        envoyer(fenetre, QStringLiteral("figure(30); plot(0:10, 0:10);"));
+        VueFigure* pointee = vueDe(30);
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
         auto pixelDe = [&](double x, double y) {
             const matlibre::CadreAxe& c = pointee->cadres()[0];
@@ -597,7 +597,7 @@ int main(int argc, char** argv) {
             verifier(attendre([&] { return pointee->outil() == VueFigure::Outil::Aucun; }),
                      "datacursormode off rend les gestes par defaut");
         }
-        envoyer(fenetre, QStringLiteral("close(5); close(6); close(7); close(9)"));
+        envoyer(fenetre, QStringLiteral("close(5); close(6); close(9); close(30)"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
     }
 
