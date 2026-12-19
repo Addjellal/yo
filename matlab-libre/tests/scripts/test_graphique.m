@@ -2063,4 +2063,19 @@ assert(isempty(ax1.Children));
 assert(gcf == f2 && isequal(gca, ax2));
 close all;
 
+% Relecture de la PR 19.
+% Deux bulles d'une même courbe sont deux objets.
+hl = plot(1:5); d1 = datatip(hl, 2, 2); d2 = datatip(hl, 4, 4);
+assert(~(d1 == d2) && d1 == d1 && ~isequal(d1, d2));
+tb = findobj(gcf, 'Type', 'datatip');
+delete(tb(tb ~= d1));
+assert(numel(findobj(gcf, 'Type', 'datatip')) == 1);
+% Une UpdateFcn qui supprime les bulles et ajoute une courbe ne casse rien.
+datatip(hl, 3, 3);
+dcm = datacursormode(gcf);
+dcm.UpdateFcn = @(~, ~) evalin('base', ...
+    'delete(findobj(gcf, ''Type'', ''datatip'')); hold on; plot(5:-1:1); hold off; ''x''');
+assert(numel(gca().Children) == 2 && isempty(findobj(gcf, 'Type', 'datatip')));
+close all;
+
 disp('graphique : toutes les verifications passent');

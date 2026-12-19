@@ -452,11 +452,37 @@ bool ecrireCurseur(Interpreteur& it, const Valeur& p, const std::string& nom, co
         }
         if (!f->valeursInterface) f->valeursInterface = std::make_shared<ValeursInterface>();
         f->valeursInterface->autres["DataCursorUpdateFcn"] = rappel;
-        // Les bulles déjà posées prennent le nouveau texte.
-        for (auto& a : f->axes)
+        // Les bulles déjà posées prennent le nouveau texte. Le rappel est du
+        // code de l'utilisateur, qui peut ajouter une courbe ou supprimer une
+        // bulle : on relève d'abord qui est là, puis on retrouve chacune.
+        struct Repere { int axe, serie, bulle; };
+        std::vector<Repere> reperes;
+        for (const auto& a : f->axes)
             if (a)
-                for (auto& s : a->series)
-                    for (auto& b : s.bulles) appliquerMiseAJour(it, *f, a->identifiant, s, b);
+                for (const auto& s : a->series)
+                    for (const auto& b : s.bulles)
+                        reperes.push_back({a->identifiant, s.identifiant, b.identifiant});
+        const int numero = f->numero;
+        for (const Repere& r : reperes) {
+            auto fig = it.figures.find(numero);
+            if (fig == it.figures.end() || !fig->second) break;
+            Figure& figure = *fig->second;
+            bool fait = false;
+            for (auto& a : figure.axes) {
+                if (!a || a->identifiant != r.axe) continue;
+                for (auto& s : a->series) {
+                    if (s.identifiant != r.serie) continue;
+                    for (auto& b : s.bulles)
+                        if (b.identifiant == r.bulle) {
+                            appliquerMiseAJour(it, figure, r.axe, s, b);
+                            fait = true;
+                            break;
+                        }
+                    if (fait) break;
+                }
+                if (fait) break;
+            }
+        }
     } else if (memeNom(nom, "Figure")) {
         erreur("MATLAB:class:SetProhibited",
                "Unable to set the 'Figure' property of class 'DataCursorManager' because it "

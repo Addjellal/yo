@@ -1437,7 +1437,8 @@ FONCTION(fnProprieteEgale) {
     if (a.classe == Classe::Objet && b.classe == Classe::Objet) {
         if (a.nelem() != b.nelem()) return {Valeur::booleen(false)};
         static const char* identite[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie",
-                                          "NumeroControle", "Cible", "Racine", "Cote"};
+                                          "NumeroControle", "Cible", "Racine", "Cote",
+                                          "NumeroBulle", "Curseur"};
         for (std::size_t k = 0; k < a.nelem(); ++k) {
             const Valeur x = elementPoignee(a, k), y = elementPoignee(b, k);
             if (x.nomObjet != y.nomObjet) return {Valeur::booleen(false)};
