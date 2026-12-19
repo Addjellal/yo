@@ -31,7 +31,11 @@ enum class GenreTrace {
     // Un texte pose dans l'axe : « text(x,y,'ici') ». Comme la droite
     // constante, il ne fixe pas les bornes — un mot ne dilate pas le
     // dessin.
-    Texte
+    Texte,
+    // Une source de lumière (« light », « camlight ») : un enfant de l'axe,
+    // comme dans MATLAB, qui ne se dessine pas mais éclaire les surfaces et
+    // les patchs. Sa position est en x[0], y[0], z[0].
+    Lumiere
 };
 
 struct Serie {
@@ -132,6 +136,30 @@ struct Serie {
     std::string interprete = "tex";
     // Sous « yyaxis », le côté de la série : 0 à gauche, 1 à droite.
     int cote = 0;
+    // L'éclairage d'une surface ou d'un patch (pages Surface Properties et
+    // Patch Properties de MathWorks) : FaceLighting ('flat', 'gouraud',
+    // 'none'), EdgeLighting, BackFaceLighting ('reverselit', 'unlit',
+    // 'lit'), les forces ambiante, diffuse et spéculaire, l'exposant et la
+    // couleur de la tache (SpecularColorReflectance). Valeurs par défaut de
+    // ces pages.
+    std::string eclairageFaces = "flat";
+    std::string eclairageAretes = "none";
+    std::string eclairageDos = "reverselit";
+    double forceAmbiante = 0.3, forceDiffuse = 0.6, forceSpeculaire = 0.9;
+    double exposantSpeculaire = 10, reflexionSpeculaire = 1;
+    // VertexNormals imposées (VertexNormalsMode 'manual') : trois plans,
+    // x, y puis z, d'une valeur par sommet, en coordonnées des données.
+    // Vides : calculées.
+    std::vector<double> normalesSommets;
+    // Un patch dont la couleur est donnée par sommet : la valeur de chaque
+    // sommet, rangée comme x (un NaN entre deux faces). « interp » en fait
+    // un dégradé.
+    std::vector<double> valeursSommets;
+    // Une lumière : sa couleur, son genre (« local » : un point ;
+    // sinon à l'infini, dans la direction de sa position) et Visible.
+    double couleurLumiere[3] = {1, 1, 1};
+    bool lumiereLocale = false;
+    bool visible = true;
 };
 
 // Vrai si la série a une troisième coordonnée à projeter : une surface,
@@ -239,6 +267,9 @@ struct Axes {
     bool legendeHorizontale = false;
     bool boiteLegende = true;
     std::vector<int> seriesLegende;
+    // AmbientLightColor : la lumière sans direction, qui ne paraît que si
+    // une lumière visible est dans l'axe (page Axes Properties).
+    double couleurAmbiante[3] = {1, 1, 1};
 };
 
 // Rectangle qu'occupe un axe dans sa figure, en fractions de la largeur et
@@ -268,6 +299,15 @@ const char* couleurCote(int cote);
 void limitesAxeZ(const Axes& a, double& zmin, double& zmax);
 // L'interprète d'un texte de l'axe : 'tex', 'none' ou 'latex'.
 const std::string& interpreteDe(const Axes& a, const std::string& cible);
+// Les normales d'une surface en chaque sommet (Facettes.cpp), unitaires,
+// rangées comme VertexNormals (m×n×3, par colonnes) : celles de la grille
+// dont chaque coordonnée est multipliée par E (1 : les données mêmes).
+void normalesSurface(const Serie& s, const double e[3], std::vector<double>& n);
+// Celles d'un patch : une par face (méthode de Newell), trois valeurs à la
+// suite, et une par sommet (la somme des faces qui le partagent), rangée
+// comme x.
+void normalesPolygone(const Serie& s, const double e[3], std::vector<double>& faces,
+                      std::vector<double>& sommets);
 // Vrai si l'axe se dessine en perspective : une vue autre que celle de
 // dessus. La vue de dessus est le tracé plan ordinaire.
 bool vueEspace(const Axes& a);
@@ -502,6 +542,17 @@ Valeur poigneeLigne(int figure, int axe, int serie);
 // La poignee d'un texte pose dans un axe : il est range comme une serie,
 // mais MATLAB en nomme la classe autrement, et « class(h) » doit le dire.
 Valeur poigneeTexteTrace(int figure, int axe, int serie);
+// Une source de lumière : « h = light ».
+Valeur poigneeLumiere(int figure, int axe, int serie);
+// Les propriétés d'éclairage d'une surface ou d'un patch (FaceLighting,
+// AmbientStrength, VertexNormals…) : écrites ou lues ; faux pour un autre
+// nom.
+bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v);
+bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie);
+// La position d'une lumière que « camlight » pose : AZ et EL degrés à
+// droite et au-dessus de la caméra de l'axe (sa vue), une source locale ou
+// à l'infini, en coordonnées des données.
+void positionCamlight(const Axes& a, double az, double el, bool locale, double sortie[3]);
 // Plusieurs courbes d'un coup : « h = plot(x, Y) » rend une colonne.
 Valeur poigneeLignes(int figure, int axe, const std::vector<int>& series);
 // Une couleur ecrite comme MATLAB l'accepte — 'r', 'red', '#D95319' ou
