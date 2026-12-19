@@ -238,22 +238,36 @@ RMPATH  Retire un dossier du chemin de recherche.
 PATH  Chemin de recherche.
     PATH affiche le chemin ; P = PATH le rend en texte, les dossiers
     séparés par PATHSEP.
+    PATH(NEWPATH) remplace le chemin par NEWPATH.
+    PATH(OLDPATH,NEWFOLDER) ajoute NEWFOLDER en fin de chemin, et
+    PATH(NEWFOLDER,OLDPATH) en tête ; un dossier qui y était déjà s'y
+    déplace. P = PATH(...) rend le nouveau chemin.
 
     Syntaxe
        path
        p = path
+       path(newpath)
+       path(oldpath,newfolder)
+       path(newfolder,oldpath)
+       p = path(...)
 
     Exemples
        p = path;
        dossiers = strsplit(p, pathsep);
        numel(dossiers) > 0
+       ancien = path;
+       nouveau = path(ancien, tempdir);
+       path(ancien);
+       strcmp(path, ancien)      % true
 
     Voir aussi ADDPATH, RMPATH, PATHSEP, WHICH, REHASH.
 
 ### rehash
 REHASH  Reconstruit l'index des fonctions du chemin.
     REHASH fait relire les dossiers du chemin : un fichier qu'on vient
-    d'écrire devient appelable sans redémarrer.
+    d'écrire devient appelable sans redémarrer. Une classe dont le fichier
+    a changé se relit ; les autres restent chargées, avec leurs valeurs
+    par défaut déjà évaluées.
 
     Syntaxe
        rehash
@@ -403,13 +417,20 @@ CLEAR  Efface des variables de l'espace de travail.
     prochain appel.
     CLEAR ALL efface aussi les fonctions en cache et leurs variables
     persistantes ; CLEAR FUNCTIONS, les fonctions seules.
+    CLEAR CLASSES efface les variables, les fonctions et les définitions
+    de classes : les valeurs par défaut des propriétés et les constantes,
+    évaluées une fois par classe, se réévaluent au prochain usage.
+    CLEAR NOMDECLASSE oublie la seule classe nommée, et celles qui en
+    dérivent.
 
     Syntaxe
        clear
        clear a b
        clear nomDeFonction
+       clear nomDeClasse
        clear all
        clear functions
+       clear classes
 
     Exemples
        aEffacer = 1;

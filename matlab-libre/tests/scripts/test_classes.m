@@ -883,6 +883,68 @@ carte('cle') = 1;
 assert(isKey(ConstanteUniqueEssai.H, 'cle'), 'constante poignee unique');
 assert(ConstanteUniqueEssai.R == ConstanteUniqueEssai.R && o.R == ConstanteUniqueEssai.R, ...
        'constante evaluee une fois');
+% E68 : une valeur par defaut, constante ou non, s'evalue une fois par
+% classe (« MATLAB evaluates a default expression when the property value
+% is first needed », « The same default value is then used for all
+% instances of a class », page « Initialize Property Values ») : rand
+% tire une fois, une poignee par defaut est la meme pour tous les objets
+% (« uses the same object handle as the default for the property in all
+% instances ») ; une valeur se copie, et un objet qui la modifie ne
+% touche pas aux autres. Une poignee posee dans le constructeur est
+% propre a chaque objet.
+u1 = DefautUniqueEssai();
+u2 = DefautUniqueEssai();
+assert(u1.R == u2.R, 'rand par defaut evalue une fois');
+u1.M('cle') = 1;
+assert(isKey(u2.M, 'cle'), 'containers.Map par defaut partagee');
+u1.H.N = 5;
+assert(u2.H.N == 5 && DefautUniqueEssai().H.N == 5, 'poignee par defaut partagee');
+u1.P.N = 3;
+assert(u2.P.N == 0, 'poignee du constructeur propre a chaque objet');
+u1.S.a = 2;
+u1.C{1} = 9;
+u1.Z(2) = 4;
+u3 = DefautUniqueEssai();
+assert(u2.S.a == 1 && u2.C{1} == 1 && u2.Z(2) == 0 && ...
+       u3.S.a == 1 && u3.C{1} == 1 && u3.Z(2) == 0, 'une valeur par defaut se copie');
+% Une sous-classe lit les valeurs par defaut de son parent ; les siennes
+% s'evaluent aussi une fois.
+uf = FilleDefautUniqueEssai();
+assert(uf.R == u1.R && uf.H.N == 5 && isKey(uf.M, 'cle'), 'valeurs heritees du parent');
+assert(uf.Q == FilleDefautUniqueEssai().Q, 'valeur propre de la fille evaluee une fois');
+% Une reindexation du chemin ne recharge pas une classe dont le fichier
+% n'a pas change : ses valeurs restent.
+rUnique = u1.R;
+rehash;
+addpath(tempdir);
+rmpath(tempdir);
+assert(DefautUniqueEssai().R == rUnique && DefautUniqueEssai().H.N == 5, ...
+       'rehash et addpath gardent les valeurs par defaut');
+% « clear C » et « clear classes » oublient la definition : les valeurs se
+% reevaluent (« If you clear a class, then MATLAB reinitializes the class
+% by reevaluating the expressions »), et la fille suit son parent.
+clear DefautUniqueEssai
+u4 = DefautUniqueEssai();
+assert(u4.R ~= rUnique && u4.H.N == 0 && ~isKey(u4.M, 'cle'), 'clear C reevalue');
+assert(FilleDefautUniqueEssai().R == u4.R, 'la fille suit le parent efface');
+effacerClassesEssai();
+assert(DefautUniqueEssai().R ~= u4.R && ConstanteUniqueEssai.R ~= o.R, ...
+       'clear classes reevalue valeurs et constantes');
+% Un fichier de classe reecrit se relit au rehash, et sa valeur par defaut
+% avec lui.
+dossierDefaut = tempname();
+mkdir(dossierDefaut);
+addpath(dossierDefaut);
+for versionDefaut = 1:2
+    fid = fopen(fullfile(dossierDefaut, 'ReecriteEssai.m'), 'w');
+    fprintf(fid, 'classdef ReecriteEssai\n properties\n V = %d\n end\nend\n', versionDefaut);
+    fclose(fid);
+    rehash;
+    assert(ReecriteEssai().V == versionDefaut, 'classe reecrite relue');
+end
+rmpath(dossierDefaut);
+rmdir(dossierDefaut, 's');
+clear u1 u2 u3 u4 uf rUnique dossierDefaut versionDefaut fid
 % Une valeur par defaut s'evalue avec les droits de sa classe, jamais avec
 % ceux de qui construit : la meme reponse depuis l'invite et depuis une
 % methode de la classe proprietaire.

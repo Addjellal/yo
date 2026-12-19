@@ -973,11 +973,49 @@ std::string extraireNomsGroupes(const std::string& motif,
     return sortie;
 }
 
+// Les ancres de mot de MATLAB, « \<expr » (« Beginning of a word ») et
+// « expr\> » (« End of a word »), page regexp, table « Anchors ».
+// ECMAScript ne les connaît pas : il lisait « \< » comme un « < »
+// littéral. Un début de mot est une frontière suivie d'un caractère de
+// mot, une fin de mot une frontière qui n'en est pas suivie ; le mot est
+// celui de « \w », « [a-zA-Z_0-9] », comme dans MATLAB. Dans une classe
+// « [...] », rien ne change.
+std::string traduireAncresMot(const std::string& motif) {
+    std::string sortie;
+    bool dansClasse = false;
+    for (std::size_t k = 0; k < motif.size(); ++k) {
+        const char c = motif[k];
+        if (c == '\\' && k + 1 < motif.size()) {
+            const char suivant = motif[k + 1];
+            if (!dansClasse && suivant == '<') sortie += "\\b(?=\\w)";
+            else if (!dansClasse && suivant == '>') sortie += "\\b(?!\\w)";
+            else {
+                sortie += c;
+                sortie += suivant;
+            }
+            ++k;
+            continue;
+        }
+        // « []a] » et « [^]a] » : le crochet qui suit l'ouverture est un
+        // caractère de la classe, non sa fin.
+        if (!dansClasse && c == '[') {
+            dansClasse = true;
+            sortie += c;
+            if (k + 1 < motif.size() && motif[k + 1] == '^') sortie += motif[++k];
+            if (k + 1 < motif.size() && motif[k + 1] == ']') sortie += motif[++k];
+            continue;
+        }
+        if (dansClasse && c == ']') dansClasse = false;
+        sortie += c;
+    }
+    return sortie;
+}
+
 std::regex compilerMotif(const std::string& motif, bool ignorerCasse) {
     auto drapeaux = std::regex::ECMAScript;
     if (ignorerCasse) drapeaux |= std::regex::icase;
     std::vector<std::pair<std::string, int>> noms;
-    std::string nu = extraireNomsGroupes(motif, noms);
+    std::string nu = traduireAncresMot(extraireNomsGroupes(motif, noms));
     try {
         return std::regex(nu, drapeaux);
     } catch (const std::regex_error& e) {
@@ -1174,8 +1212,34 @@ FONCTION(fnRegexprep) {
     INUTILISE
     exigerArguments(args, 3, 0, "regexprep");
     ListeTextes l = listeDe(args[0]);
-    std::string motif = args[1].versTexte();
-    std::string remplacement = args[2].versTexte();
+    // Les motifs et les remplacements : un texte, ou une cellule (un
+    // tableau de chaînes) qui en porte plusieurs. Une cellule de motifs
+    // n'était lue que comme un texte vide.
+    auto textes = [](const Valeur& v, const char* role, bool& plusieurs) {
+        std::vector<std::string> t;
+        plusieurs = v.classe == Classe::Cellule ||
+                    (v.classe == Classe::Chaine && v.nelem() != 1);
+        if (v.classe == Classe::Cellule) {
+            for (const auto& c : v.cellules) {
+                if (!(c.classe == Classe::Caractere && c.nlignes() <= 1) &&
+                    !(c.classe == Classe::Chaine && c.nelem() == 1))
+                    erreur("MATLAB:regexprep:InvalidInput",
+                           std::string("Each element of the ") + role +
+                               " cell array of regexprep must be a character vector or a "
+                               "string.");
+                t.push_back(c.versTexte());
+            }
+        } else if (plusieurs) {
+            t = v.chaines;
+        } else {
+            t.push_back(v.versTexte());
+        }
+        return t;
+    };
+    bool motifsMultiples = false, remplacementsMultiples = false;
+    const std::vector<std::string> motifs = textes(args[1], "expression", motifsMultiples);
+    const std::vector<std::string> remplacements =
+        textes(args[2], "replace", remplacementsMultiples);
     bool ignorerCasse = false;
     bool uneFois = false;
     for (std::size_t k = 3; k < args.size(); ++k) {
@@ -1183,13 +1247,30 @@ FONCTION(fnRegexprep) {
         if (o == "ignorecase") ignorerCasse = true;
         if (o == "once") uneFois = true;
     }
+    // Les couples (motif, remplacement), appliqués dans l'ordre, chacun au
+    // résultat du précédent (« applies the first expression to str, and
+    // then applies each subsequent expression to the preceding result »).
+    // Un seul remplacement sert à tous les motifs ; une cellule de
+    // remplacements face à un seul motif fait autant de passes (« attempts
+    // N matches and replacements ») ; deux cellules vont par paires et
+    // doivent avoir autant d'éléments (page regexprep, argument replace).
+    if (motifsMultiples && remplacementsMultiples && motifs.size() != remplacements.size())
+        erreur("MatLibre:regexprep:nombreRemplacements",
+               "regexprep: the expression and replace cell arrays must have the same number "
+               "of elements (" + std::to_string(motifs.size()) + " and " +
+               std::to_string(remplacements.size()) + ").");
+    const std::size_t passes = motifsMultiples ? motifs.size() : remplacements.size();
     // MATLAB note les groupes « $1 », comme ECMAScript.
-    std::regex re = compilerMotif(motif, ignorerCasse);
+    std::vector<std::regex> re;
+    for (const auto& m : motifs) re.push_back(compilerMotif(m, ignorerCasse));
+    const auto drapeaux = uneFois ? std::regex_constants::format_first_only
+                                  : std::regex_constants::format_default;
     std::vector<std::string> r;
-    for (const auto& s : l.valeurs) {
-        auto drapeaux = uneFois ? std::regex_constants::format_first_only
-                                : std::regex_constants::format_default;
-        r.push_back(std::regex_replace(s, re, remplacement, drapeaux));
+    for (std::string s : l.valeurs) {
+        for (std::size_t k = 0; k < passes; ++k)
+            s = std::regex_replace(s, re[motifsMultiples ? k : 0],
+                                   remplacements[remplacementsMultiples ? k : 0], drapeaux);
+        r.push_back(s);
     }
     return {reconstituer(l, r)};
 }

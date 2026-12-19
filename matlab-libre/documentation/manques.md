@@ -217,13 +217,21 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   accesseurs, fonctions locales du fichier, fonctions anonymes nées dans
   une méthode) a accès à ses membres restreints, et une valeur par défaut
   s'évalue dans la classe qui la déclare, où elle voit les fonctions
-  locales du fichier et son dossier `private/`. Une `Constant` s'évalue
-  une fois par classe, puis se relit (« Each instance of the class uses
-  the results of the initial evaluation of the expressions without
-  re-evaluation ») ; une autre valeur par défaut, elle, s'évalue encore à
-  chaque objet construit, là où MATLAB l'évalue aussi une seule fois :
-  `x = rand` diffère d'un objet à l'autre, et `m = containers.Map()`
-  donne à chaque objet sa propre carte, que MATLAB partagerait. Les
+  locales du fichier et son dossier `private/`. Une valeur par défaut,
+  constante ou non, s'évalue une fois par classe, au premier usage, puis
+  se relit (« The same default value is then used for all instances of a
+  class ») : `x = rand` vaut la même chose dans chaque objet, et une
+  poignée par défaut (`m = containers.Map()`, un objet d'une classe
+  `handle`) est la même pour tous. Une sous-classe lit les valeurs par
+  défaut héritées de son parent, évaluées une fois dans la classe qui les
+  déclare : la page ne le dit pas en toutes lettres, à confronter à
+  MATLAB. `clear classes` et `clear C` font réévaluer (la seconde oublie
+  aussi les classes qui dérivent de `C`), comme un fichier de classe
+  réécrit, relu à la réindexation suivante (`rehash`, `addpath`, un
+  fichier enregistré dans le bureau) ; un fichier modifié par un autre
+  programme n'est relu qu'alors, et non au retour à l'invite comme dans
+  MATLAB. `clear classes` oublie les classes même quand des objets en
+  existent encore, là où MATLAB avertit et les garde. Les
   messages sont ceux de MATLAB pour la lecture (« Getting the 'X'
   property of the 'C' class is not allowed. »,
   `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte
@@ -294,6 +302,28 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   refer to this property access the property of the class defining the
   method »). Les méthodes du parent y ont accès, mais lisent la valeur
   de la sous-classe.
+- **Expressions régulières** : le moteur est celui d'ECMAScript (la
+  bibliothèque standard du C++), auquel MatLibre ajoute les groupes
+  nommés et les ancres de mot `\<` et `\>`, le mot étant fait des
+  caractères de `\w`, `[a-zA-Z_0-9]` (la page ne le dit que de `\w`).
+  Manquent la régression arrière (`(?<=`), les options `'lineanchors'`,
+  `'freespacing'`, `'dotexceptnewline'`, `'preservecase'` et la
+  N-ième occurrence de `regexprep`, les expressions dynamiques
+  (`${cmd}`, `(??@cmd)`), et deux réglages que MATLAB fait par défaut :
+  `'dotall'` (le point ne prend pas ici la fin de ligne) et
+  `'noemptymatch'` (une correspondance vide compte ici : `regexp('abc',
+  'x*', 'match')` rend quatre textes vides, MATLAB `{}`). `regexprep` avec une
+  cellule de remplacements et un seul motif fait une passe par
+  remplacement, chacune sur le résultat de la précédente : c'est notre
+  lecture de « attempts N matches and replacements », à confronter à
+  MATLAB ; deux cellules de tailles différentes sont refusées
+  (`MatLibre:regexprep:nombreRemplacements`, texte propre à MatLibre).
+- **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
+  suit pas les liens symboliques que MATLAB résout (« resolves all path
+  names containing '.', '..', and symbolic links »), comme `addpath`.
+  `path(A, B)` où ni `A` ni `B` n'est le chemin courant met `A` puis `B`,
+  un dossier vu deux fois gardant sa première place : la page ne traite
+  que les deux cas où l'un des deux est le chemin.
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur
@@ -500,6 +530,22 @@ qu'ils ne font pas encore comme MATLAB.
   une surface, un polygone et un texte posé par `text` ; le titre, les
   étiquettes d'axe, la légende et la barre de couleurs ne le gardent pas
   encore.
+- **Création des axes** (pages `figure`, `gca`, `gcf`, `newplot`, `hold`,
+  `clf`, `ishold`, R2026b) : `figure` et `gcf` créent une figure sans
+  axe, `clf` en retire les axes, et l'axe naît au premier tracé, à `gca`,
+  `axes`, `subplot`, `hold` ou `cla`, comme le disent ces pages. Deux
+  points qu'elles ne tranchent pas : `title`, `xlabel`, `legend`,
+  `colorbar`, `axis`, `xlim`… créent l'axe qui manque, parce qu'ils
+  visent l'axe courant que `gca` crée (aucune page ne le dit
+  explicitement pour eux) ; `ishold` sur une figure existante sans axe
+  rend faux sans en créer (sa page ne dit que le cas sans figure : faux,
+  et une figure créée). La propriété `NextPlot` de la figure (`'new'`,
+  `'replace'`, `'replacechildren'`) n'est pas lue : la figure courante
+  est toujours réutilisée, comme avec `'add'`, la valeur par défaut.
+- **`delete` de l'axe courant** : la page Figure (propriété
+  `CurrentAxes`) dit qu'une figure qui a des axes en a toujours un
+  courant, sans dire lequel ; MatLibre prend le dernier créé, celui du
+  dessus.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
   `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;

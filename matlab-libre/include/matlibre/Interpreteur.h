@@ -109,8 +109,19 @@ public:
     // réindexation : ajoutés un à un, chacun réindexait tout le chemin.
     void ajouterChemins(const std::vector<std::string>& dossiers, bool enTete = true);
     void retirerChemin(const std::string& dossier);
+    // « path(newpath) » : le chemin devient ces dossiers, dans cet ordre,
+    // rangés en absolu, chacun une fois (le premier l'emporte).
+    void remplacerChemin(const std::vector<std::string>& dossiers);
+    // Un dossier tel que le chemin le range : absolu, sans « / » final.
+    static std::string cheminAbsolu(const std::string& dossier);
     const std::vector<std::string>& chemin() const { return chemin_; }
     void reindexerChemin();
+    // « clear classes » et « clear C » : les définitions de classes
+    // s'oublient, et avec elles leurs valeurs par défaut et leurs
+    // constantes évaluées, leurs membres d'énumération. Une classe oubliée
+    // emporte les classes qui en dérivent. Rend vrai si NOM était chargée.
+    void oublierClasses();
+    bool oublierClasse(const std::string& nom);
     std::string racineToolbox() const { return racineToolbox_; }
     void definirRacineToolbox(const std::string& r) { racineToolbox_ = r; }
 
@@ -505,6 +516,11 @@ private:
     int niveauExecution_ = 0;
     std::map<std::string, std::shared_ptr<DefinitionClasse>> cacheClasses_;
     std::map<std::string, Valeur> cacheEnumerations_;
+    // Garde dans le cache les classes que GARDER retient et dont aucun
+    // ancêtre chargé n'est oublié ; oublie les autres et leurs membres
+    // d'énumération.
+    void filtrerClasses(const std::function<bool(const std::string&,
+                                                 const DefinitionClasse&)>& garder);
     std::string racineToolbox_;
     std::vector<std::tuple<const Valeur*, int, int>> pileFin_;
     std::ostream* sortie_ = nullptr;
