@@ -890,12 +890,26 @@ path(path, dossierY);
 morceaux = strsplit(path, pathsep);
 assert(strcmp(morceaux{end}, dossierY) && sum(strcmp(morceaux, dossierY)) == 1 && ...
        homonymeChemin() == 10, 'path(oldpath, newfolder) deplace un dossier deja la');
+% Le sens se lit dans les arguments, pas dans le chemin vivant : un
+% oldpath pris avant un addpath reste un chemin (newfolder y passe en
+% fin), un newfolder egal au chemin courant reste un dossier (en tete).
+path(cheminAvant);
+cheminMilieu = path(dossierX, path(path, dossierY));
+addpath(dossierY);
+morceaux = strsplit(path(cheminMilieu, dossierX), pathsep);
+assert(strcmp(morceaux{end}, dossierX) && sum(strcmp(morceaux, dossierX)) == 1, ...
+       'path(oldpath, newfolder) apres un addpath');
+path(dossierX);
+cheminTete = path(dossierX, [dossierY pathsep dossierX]);
+path(cheminAvant);
+assert(strcmp(cheminTete, [dossierX pathsep dossierY]), ...
+       'path(newfolder, oldpath), newfolder egal au chemin');
 path([dossierX pathsep dossierY]);
 assert(strcmp(path, [dossierX pathsep dossierY]), 'path(newpath) remplace tout');
 path(cheminAvant);
 assert(strcmp(path, cheminAvant) && exist('homonymeChemin', 'file') == 0, 'chemin rendu');
 rmdir(racineChemin, 's');
-clear racineChemin morceaux cheminAvant cheminFin dossierX dossierY
+clear racineChemin morceaux cheminAvant cheminFin cheminMilieu cheminTete dossierX dossierY
 
 %% ---------- HISTCOUNTS compte toutes les valeurs, bords automatiques
 % Le dernier bord, calcule mn + (mx - mn) * n / n, pouvait manquer le

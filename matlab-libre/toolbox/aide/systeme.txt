@@ -241,7 +241,8 @@ PATH  Chemin de recherche.
     PATH(NEWPATH) remplace le chemin par NEWPATH.
     PATH(OLDPATH,NEWFOLDER) ajoute NEWFOLDER en fin de chemin, et
     PATH(NEWFOLDER,OLDPATH) en tête ; un dossier qui y était déjà s'y
-    déplace. P = PATH(...) rend le nouveau chemin.
+    déplace. NEWFOLDER est l'argument qui a le moins de dossiers.
+    P = PATH(...) rend le nouveau chemin.
 
     Syntaxe
        path

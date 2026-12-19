@@ -291,9 +291,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 - **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
   suit pas les liens symboliques que MATLAB résout (« resolves all path
   names containing '.', '..', and symbolic links »), comme `addpath`.
-  `path(A, B)` où ni `A` ni `B` n'est le chemin courant met `A` puis `B`,
-  un dossier vu deux fois gardant sa première place : la page ne traite
-  que les deux cas où l'un des deux est le chemin.
+  La page ne dit pas comment MATLAB distingue `path(oldpath, newfolder)`
+  de `path(newfolder, oldpath)` : ici, l'argument qui a le moins de
+  dossiers est celui qu'on ajoute (le second à égalité), il se retire de
+  l'autre et va en fin s'il est second, en tête s'il est premier, sans
+  regarder le chemin courant. À confronter à MATLAB pour deux chemins de
+  plusieurs dossiers.
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur

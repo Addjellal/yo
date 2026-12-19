@@ -591,7 +591,6 @@ FONCTION(fnPath) {
         std::vector<std::string> nouveau = dossiers(args[0]);
         if (args.size() == 2) {
             std::vector<std::string> second = dossiers(args[1]);
-            const std::vector<std::string>& actuel = it.chemin();
             auto sans = [](std::vector<std::string> l, const std::vector<std::string>& retires) {
                 l.erase(std::remove_if(l.begin(), l.end(),
                                        [&](const std::string& d) {
@@ -601,12 +600,17 @@ FONCTION(fnPath) {
                         l.end());
                 return l;
             };
-            // Le premier argument est le chemin : le second passe en fin,
-            // et s'y déplace s'il y était déjà. Sinon, le premier passe en
-            // tête du second ; deux chemins quelconques se mettent bout à
-            // bout, un dossier vu deux fois gardant sa première place.
-            if (nouveau == actuel) nouveau = sans(nouveau, second);
-            else second = sans(second, nouveau);
+            // La page ne dit pas comment MATLAB distingue path(oldpath,
+            // newfolder) de path(newfolder,oldpath) ; elle dit seulement
+            // que newfolder est « New folder to add », un dossier, et
+            // oldpath un chemin. L'argument qui a le moins de dossiers est
+            // donc celui qu'on ajoute, le second à égalité (deux dossiers
+            // seuls donnent le même résultat dans les deux lectures). Il se
+            // retire de l'autre, puis va en fin s'il est second, en tête
+            // s'il est premier. Le chemin vivant n'y entre pas : oldpath
+            // peut dater d'avant un addpath.
+            if (nouveau.size() < second.size()) second = sans(second, nouveau);
+            else nouveau = sans(nouveau, second);
             nouveau.insert(nouveau.end(), second.begin(), second.end());
         }
         it.remplacerChemin(nouveau);
