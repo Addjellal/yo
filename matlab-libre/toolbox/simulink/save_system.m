@@ -184,6 +184,20 @@ function [lignes, compteur] = batir(modele, cible, lignes, compteur)
                 citer([modele.blocs{c(3)}.nom '/' matlibre_sl_physique('nomPort', c(4))])); %#ok<AGROW>
         end
     end
+    if isfield(modele, 'annotations')
+        % les annotations et les zones, avec leurs réglages
+        for j = 1:numel(modele.annotations)
+            a = modele.annotations{j};
+            couples = '';
+            for nom = fieldnames(a.parametres).'
+                couples = [couples, sprintf(', %s, %s', citer(nom{1}), ...
+                    ecrireValeur(a.parametres.(nom{1}), a.texte, nom{1}))]; %#ok<AGROW>
+            end
+            lignes{end+1} = sprintf('    %s = matlibre_sl_annotations(''ajouter'', %s, %s, %s%s);', ...
+                                    cible, cible, citer(a.genre), citer(a.texte), ...
+                                    couples);   %#ok<AGROW>
+        end
+    end
 end
 
 function oui = estModele(valeur)

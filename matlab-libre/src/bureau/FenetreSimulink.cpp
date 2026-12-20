@@ -629,6 +629,12 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
             &FenetreSimulink::surLiensDemandes);
     connect(toile_, &ToileSimulink::sousSystemeDemande, this, &FenetreSimulink::grouperBlocs);
     connect(toile_, &ToileSimulink::renommageDemande, this, &FenetreSimulink::renommerBloc);
+    connect(toile_, &ToileSimulink::zoneDemandee, this, &FenetreSimulink::poserZone);
+    connect(toile_, &ToileSimulink::annotationsDeplacees, this,
+            &FenetreSimulink::deplacerAnnotations);
+    connect(toile_, &ToileSimulink::annotationEditee, this, &FenetreSimulink::editerAnnotation);
+    connect(toile_, &ToileSimulink::annotationSupprimee, this,
+            &FenetreSimulink::retirerAnnotation);
     connect(toile_, &ToileSimulink::blocsSupprimes, this,
             &FenetreSimulink::surBlocsSupprimes);
     connect(toile_, &ToileSimulink::annulationDemandee, this,
@@ -854,6 +860,74 @@ void FenetreSimulink::renommerBloc(const QString& ancien, const QString& nouveau
     envoyerModification(QStringLiteral("%1 = set_param(%1, %2, 'Name', %3);")
                             .arg(modele, chaineMatlab(ancien), chaineMatlab(nouveau)),
                         QStringLiteral("« %1 » s'appelle désormais « %2 ».").arg(ancien, nouveau));
+}
+
+// Une annotation de texte, posée par l'insertion rapide à l'endroit du
+// double-clic, à la taille par défaut de Simulink.Annotation (28 × 14
+// pixels). Vide, on en tape le texte aussitôt.
+void FenetreSimulink::poserAnnotation(const QPointF& place, const QString& texte) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    if (texte.isEmpty()) toile_->attendreTexte();
+    envoyerModification(
+        QStringLiteral("%1 = matlibre_sl_annotations('ajouter', %1, 'note', %2, "
+                       "'Position', [%3 %4 %5 %6]);")
+            .arg(modele, texteMatlab(texte), ecrireNombre(place.x()), ecrireNombre(place.y()),
+                 ecrireNombre(place.x() + 0.7), ecrireNombre(place.y() + 0.35)),
+        QStringLiteral("Annotation posée sur la feuille."));
+}
+
+void FenetreSimulink::poserZone(const QRectF& cadre) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    envoyerModification(
+        QStringLiteral("%1 = matlibre_sl_annotations('ajouter', %1, 'area', '', "
+                       "'Position', [%2 %3 %4 %5]);")
+            .arg(modele, ecrireNombre(cadre.left()), ecrireNombre(cadre.top()),
+                 ecrireNombre(cadre.right()), ecrireNombre(cadre.bottom())),
+        QStringLiteral("Zone créée : tapez son titre."));
+}
+
+// Une zone déplacée emporte ce qu'elle contient : tout part en une ligne,
+// pour qu'un seul Ctrl+Z la remette en place.
+void FenetreSimulink::deplacerAnnotations(const QVector<int>& ids, const QVector<QRectF>& cadres,
+                                          const QStringList& blocs,
+                                          const QVector<QRectF>& places) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || ids.isEmpty()) return;
+    QStringList morceaux;
+    for (int k = 0; k < ids.size() && k < cadres.size(); ++k)
+        morceaux << QStringLiteral("%1 = matlibre_sl_annotations('regler', %1, %2, "
+                                   "'Position', [%3 %4 %5 %6]);")
+                        .arg(modele, QString::number(ids[k]), ecrireNombre(cadres[k].left()),
+                             ecrireNombre(cadres[k].top()), ecrireNombre(cadres[k].right()),
+                             ecrireNombre(cadres[k].bottom()));
+    for (int k = 0; k < blocs.size() && k < places.size(); ++k)
+        morceaux << QStringLiteral("%1 = set_param(%1, %2, 'Position', [%3 %4 %5 %6]);")
+                        .arg(modele, chaineMatlab(blocs[k]), ecrireNombre(places[k].left()),
+                             ecrireNombre(places[k].top()), ecrireNombre(places[k].right()),
+                             ecrireNombre(places[k].bottom()));
+    envoyerModification(morceaux.join(QLatin1Char(' ')),
+                        blocs.isEmpty() && ids.size() == 1
+                            ? QStringLiteral("Annotation déplacée.")
+                            : QStringLiteral("Zone déplacée avec son contenu."));
+}
+
+void FenetreSimulink::editerAnnotation(int id, const QString& texte) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    envoyerModification(QStringLiteral("%1 = matlibre_sl_annotations('regler', %1, %2, "
+                                       "'Text', %3);")
+                            .arg(modele, QString::number(id), texteMatlab(texte)),
+                        QStringLiteral("Texte de l'annotation changé."));
+}
+
+void FenetreSimulink::retirerAnnotation(int id) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    envoyerModification(QStringLiteral("%1 = matlibre_sl_annotations('retirer', %1, %2);")
+                            .arg(modele, QString::number(id)),
+                        QStringLiteral("Annotation retirée."));
 }
 
 void FenetreSimulink::orienterBlocs(const QStringList& noms, int (*nouvelle)(int),
@@ -1496,15 +1570,18 @@ class InsertionRapide : public QFrame {
 public:
     using Chercher = std::function<QList<QTreeWidgetItem*>(const QString&)>;
     InsertionRapide(QWidget* parent, Chercher chercher,
-                    std::function<void(QTreeWidgetItem*)> choisir)
-        : QFrame(parent, Qt::Popup), chercher_(std::move(chercher)), choisir_(std::move(choisir)) {
+                    std::function<void(QTreeWidgetItem*)> choisir,
+                    std::function<void(const QString&)> annoter)
+        : QFrame(parent, Qt::Popup), chercher_(std::move(chercher)), choisir_(std::move(choisir)),
+          annoter_(std::move(annoter)) {
         setObjectName(QStringLiteral("insertionRapide"));
         setFrameShape(QFrame::StyledPanel);
         setAttribute(Qt::WA_DeleteOnClose);
         auto* colonne = new QVBoxLayout(this);
         colonne->setContentsMargins(4, 4, 4, 4);
         champ_ = new QLineEdit;
-        champ_->setPlaceholderText(QStringLiteral("Nom d'un bloc : gain, sine, scope…"));
+        champ_->setPlaceholderText(
+            QStringLiteral("Nom d'un bloc (gain, sine, scope…) ou texte d'une annotation"));
         liste_ = new QListWidget;
         liste_->setMinimumSize(340, 220);
         colonne->addWidget(champ_);
@@ -1538,26 +1615,48 @@ protected:
     }
 
 private:
+    // Champ vide, « Créer une annotation » vient en tête : c'est l'option
+    // par défaut de Simulink. Un texte tapé : les blocs qui y répondent,
+    // puis l'annotation qui porte ce texte.
     void remplir() {
         liste_->clear();
-        entrees_ = chercher_(champ_->text());
+        const QString texte = champ_->text();
+        entrees_ = chercher_(texte);
+        rangAnnotation_ = -1;
+        if (texte.isEmpty()) {
+            rangAnnotation_ = 0;
+            new QListWidgetItem(QStringLiteral("Créer une annotation"), liste_);
+        }
         for (QTreeWidgetItem* e : entrees_) {
             auto* ligne = new QListWidgetItem(
                 QStringLiteral("%1   —   %2").arg(e->text(0), e->text(1)), liste_);
             ligne->setToolTip(e->data(0, Qt::UserRole).toString());
         }
+        if (!texte.isEmpty()) {
+            rangAnnotation_ = liste_->count();
+            new QListWidgetItem(QStringLiteral("Créer une annotation « %1 »").arg(texte), liste_);
+        }
         if (liste_->count() > 0) liste_->setCurrentRow(0);
     }
     void accepter() {
         const int rang = liste_->currentRow();
-        if (rang < 0 || rang >= entrees_.size()) return;
-        QTreeWidgetItem* choisi = entrees_[rang];
+        if (rang == rangAnnotation_) {
+            const QString texte = champ_->text();
+            close();
+            annoter_(texte);
+            return;
+        }
+        const int k = (rangAnnotation_ == 0) ? rang - 1 : rang;
+        if (k < 0 || k >= entrees_.size()) return;
+        QTreeWidgetItem* choisi = entrees_[k];
         close();
         choisir_(choisi);
     }
 
     Chercher chercher_;
     std::function<void(QTreeWidgetItem*)> choisir_;
+    std::function<void(const QString&)> annoter_;
+    int rangAnnotation_ = -1;
     QLineEdit* champ_;
     QListWidget* liste_;
     QList<QTreeWidgetItem*> entrees_;
@@ -1568,10 +1667,12 @@ private:
 void FenetreSimulink::ouvrirInsertionRapide(const QPointF& place, const QPoint& ecran) {
     auto* liste = new InsertionRapide(
         this, [this](const QString& texte) { return blocsPour(texte); },
-        [this, place](QTreeWidgetItem* entree) { poserBloc(entree, place); });
+        [this, place](QTreeWidgetItem* entree) { poserBloc(entree, place); },
+        [this, place](const QString& texte) { poserAnnotation(place, texte); });
     liste->move(ecran);
     liste->show();
-    poserEtat(QStringLiteral("Tapez le nom d'un bloc, puis Entrée pour le poser ici."));
+    poserEtat(QStringLiteral("Tapez le nom d'un bloc, puis Entrée pour le poser ici ; "
+                             "Entrée sur un champ vide crée une annotation."));
 }
 
 QString FenetreSimulink::nomLibre(const QString& base) const {

@@ -146,6 +146,16 @@ struct ConnexionSchema {
     int a = 0, pa = 1, b = 0, pb = 1;
 };
 
+// Une annotation (texte libre) ou une zone (Area) du schéma : son numéro
+// dans le système, son texte et son cadre, en unités du schéma.
+struct AnnotationSchema {
+    int id = 0;
+    bool zone = false;
+    QString texte;
+    QString alignement;   // left, center, right
+    double gauche = 0, haut = 0, droite = 0, bas = 0;
+};
+
 // La géométrie d'un schéma, relevée en une fois dans le fil de calcul :
 // l'éditeur la peint, y cherche ce qu'on a cliqué, et en remplit son
 // explorateur. C'est celle de MATLIBRE_SL_GEOMETRIE, la même dont
@@ -155,6 +165,7 @@ struct SchemaSimulink {
     QVector<BlocSchema> blocs;
     QVector<LienSchema> liens;
     QVector<ConnexionSchema> connexions;
+    QVector<AnnotationSchema> annotations;
     // Les réglages de simulation du modèle — ceux de la boîte « Paramètres
     // de configuration » —, en texte, et les solveurs disponibles.
     QMap<QString, QString> configuration;

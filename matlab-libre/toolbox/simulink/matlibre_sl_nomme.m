@@ -94,6 +94,13 @@ function varargout = matlibre_sl_nomme(action, varargin)
             % la session qui porte l'objet, et son nom.
             varargout{2} = designer(varargin{1});
             varargout{1} = modeleNomme(varargout{2});
+        case 'annotation'
+            % H = MATLIBRE_SL_NOMME('annotation',SYSTEME,GENRE,TEXTE,NOM,VALEUR,...)
+            % pose une annotation dans un système de la session et rend sa
+            % poignée ; MATLIBRE_SL_NOMME('retirerAnnotation',H) la retire.
+            varargout{1} = ajouterAnnotation(varargin{:});
+        case 'retirerAnnotation'
+            retirerAnnotation(varargin{1});
         case 'reglage'
             % T = MATLIBRE_SL_NOMME('reglage',NOM,V) : la valeur d'un réglage
             % de configuration, comme Simulink la rend — en texte.
@@ -301,6 +308,13 @@ function h = ajouterBloc(source, destination, varargin)
     source = char(source);
     if strncmpi(source, 'built-in/', 9)
         source = source(10:end);
+    end
+    % Une zone : ADD_BLOCK('built-in/Area','modele/Texte de la zone',...),
+    % comme la page « Create and Edit Annotations Programmatically » de
+    % Simulink. Elle n'est pas un bloc mais une annotation.
+    if strcmpi(source, 'Area')
+        h = ajouterAnnotation(joindre(racine, parent), 'area', feuille, varargin{:});
+        return
     end
     % MakeNameUnique, ici plutôt que dans ADD_BLOCK : un bloc recopié d'un
     % autre système y a droit aussi.
@@ -610,6 +624,11 @@ function regler(objet, varargin)
             % une ligne porte les réglages du signal : ceux du port d'où elle part
             depart = poignee(racine, chemin, 'outport', port);
             modele = set_param(modele, depart, varargin{:});
+        case 'annotation'
+            [modele, systeme] = systemeDe(modele, chemin);
+            couples = positionsDuModele(varargin);
+            systeme = matlibre_sl_annotations('regler', systeme, port, couples{:});
+            modele = reposer(modele, chemin, systeme);
         otherwise
             modele = set_param(modele, double(objet), varargin{:});
     end
@@ -645,6 +664,8 @@ function valeur = lire(objet, parametre)
             valeur = lireBloc(modele, racine, chemin, parametre);
         case 'ligne'
             valeur = lireLigne(modele, racine, chemin, port, parametre);
+        case 'annotation'
+            valeur = lireAnnotation(modele, racine, chemin, port, parametre);
         otherwise
             valeur = lirePort(modele, racine, chemin, genre, port, parametre, ...
                               double(objet));
@@ -908,6 +929,53 @@ function nom = nomComplet(objets)
     end
 end
 
+% --- les annotations ------------------------------------------------------------
+
+function h = ajouterAnnotation(systemeNomme, genre, texte, varargin)
+    [racine, chemin, genreObjet] = designer(systemeNomme);
+    if ~any(strcmp(genreObjet, {'modele', 'bloc'}))
+        error('Simulink:Commands:InvSimulinkObjectName', ...
+              'An annotation goes in a model or a subsystem.');
+    end
+    modele = modeleNomme(racine);
+    [modele, systeme] = systemeDe(modele, chemin);
+    couples = positionsDuModele(varargin);
+    [systeme, id] = matlibre_sl_annotations('ajouter', systeme, genre, texte, couples{:});
+    ranger(racine, reposer(modele, chemin, systeme));
+    h = poignee(racine, chemin, 'annotation', id);
+end
+
+function retirerAnnotation(h)
+    [racine, chemin, genre, id] = designer(h);
+    if ~strcmp(genre, 'annotation')
+        error('Simulink:Commands:InvSimulinkObjectHandle', 'This handle is not an annotation.');
+    end
+    modele = modeleNomme(racine);
+    [modele, systeme] = systemeDe(modele, chemin);
+    ranger(racine, reposer(modele, chemin, matlibre_sl_annotations('retirer', systeme, id)));
+end
+
+% Ce que GET_PARAM lit d'une annotation : ses réglages, Position en
+% pixels comme celle des blocs, sa poignée, le système qui la porte, son
+% chemin et l'objet SIMULINK.ANNOTATION qui la représente.
+function valeur = lireAnnotation(modele, racine, chemin, id, parametre)
+    [~, systeme] = systemeDe(modele, chemin);
+    switch lower(parametre)
+        case 'handle'
+            valeur = poignee(racine, chemin, 'annotation', id);
+        case 'parent'
+            valeur = joindre(racine, chemin);
+        case 'path'
+            valeur = joindre(racine, chemin, matlibre_sl_annotations('lire', systeme, id, 'Name'));
+        case 'object'
+            valeur = Simulink.Annotation(poignee(racine, chemin, 'annotation', id));
+        case 'position'
+            valeur = matlibre_sl_annotations('lire', systeme, id, 'Position') * 40;
+        otherwise
+            valeur = matlibre_sl_annotations('lire', systeme, id, parametre);
+    end
+end
+
 % --- chercher -------------------------------------------------------------------
 
 % FIND_SYSTEM de MATLAB : le système lui-même, puis ses blocs, en
@@ -1019,6 +1087,10 @@ function objets = parcourir(objets, racine, chemin, systeme, niveau, reglage)
         objets = descendre(objets, racine, ici, systeme.blocs{k}, niveau + 1, reglage);
     end
     if reglage.tout
+        % les annotations et les zones, que seul FindAll rend
+        for id = matlibre_sl_annotations('numeros', systeme)
+            objets{end + 1, 1} = poignee(racine, chemin, 'annotation', id); %#ok<AGROW>
+        end
         lignes = lignesDe(racine, chemin, systeme);
         for k = 1:numel(lignes)
             objets{end + 1, 1} = lignes(k).Handle; %#ok<AGROW>

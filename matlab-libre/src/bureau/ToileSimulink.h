@@ -61,6 +61,19 @@ public:
     // Entrée le valide, Échap l'abandonne. Le champ, pour un test.
     void commencerRenommage(const QString& nom);
     QLineEdit* champDeNom() const { return champNom_; }
+    // Les annotations (textes libres) et les zones (Area) : leurs numéros,
+    // le cadre de l'une à l'écran, celle qui est choisie (0 : aucune), et
+    // le champ où l'on retape son texte. De quoi viser juste dans un test.
+    QVector<int> numerosAnnotations() const;
+    QRectF cadreAnnotationEcran(int id) const;
+    int annotationChoisie() const;
+    void commencerEdition(int id);
+    // La prochaine annotation ou zone qui paraîtra s'ouvrira à la saisie
+    // de son texte : on vient d'en demander une vide.
+    void attendreTexte();
+    // Le rectangle laissé par une sélection tracée, où l'on peut créer une
+    // zone ou un sous-système ; vide quand il n'y en a pas. À l'écran.
+    QRectF cadreDeSelection() const { return actionCadre_; }
 
     void zoomer(double facteur);
     void ajusterVue();
@@ -130,6 +143,15 @@ signals:
     void sousSystemeDemande(const QStringList& noms);
     // Un bloc renommé en cliquant son nom.
     void renommageDemande(const QString& ancien, const QString& nouveau);
+    // Des annotations ou des zones déplacées, avec les blocs qu'une zone
+    // emporte : tout part en une commande. Cadres en unités du schéma.
+    void annotationsDeplacees(const QVector<int>& ids, const QVector<QRectF>& cadres,
+                              const QStringList& blocs, const QVector<QRectF>& places);
+    // Une annotation retirée, ou son texte changé.
+    void annotationSupprimee(int id);
+    void annotationEditee(int id, const QString& texte);
+    // Une zone à créer sur ce cadre, en unités du schéma.
+    void zoneDemandee(const QRectF& cadre);
     // De quoi renseigner la barre d'état.
     void etatChange(const QString& texte);
     void choixChange();
@@ -161,6 +183,13 @@ private:
     };
     struct ConnexionToile {
         int a = 0, pa = 1, b = 0, pb = 1;
+    };
+    // Une annotation : un texte posé là, ou une zone qui encadre.
+    struct AnnotationToile {
+        int id = 0;
+        bool zone = false;
+        QString texte, alignement;
+        QRectF cadre;   // en unités du schéma
     };
     struct LienToile {
         int source = 0, cible = 0, port = 1, sortie = 1;
@@ -204,6 +233,20 @@ private:
     QRectF cadreDuNom(int bloc) const;
     int nomSous(const QPointF& ecran) const;
     void validerRenommage();
+    // Les annotations : où elles sont, ce qu'on y a pris, comment on les
+    // peint, et le menu des actions d'une sélection tracée.
+    QRectF cadreAnnotation(int k) const;   // à l'écran, texte compris
+    QRectF bandeauZone(int k) const;       // le titre d'une zone, à l'écran
+    int annotationSous(const QPointF& ecran) const;
+    int rangAnnotation(int id) const;
+    void dessinerAnnotation(QPainter& peintre, int k) const;
+    void prendreAnnotation(int k, const QPointF& ecran, bool seule);
+    QMenu* menuDeSelection(QWidget* parent);
+    // Une zone sur CADRE (à l'écran) ; elle englobe aussi les blocs choisis.
+    void creerZone(const QRectF& cadre);
+    // Le champ partagé par le renommage d'un bloc et le texte d'une
+    // annotation, créé au premier usage.
+    void preparerChamp();
 
     QString modele_;
     QVector<BlocToile> blocs_;
@@ -243,4 +286,22 @@ private:
     // Le champ du renommage, et le bloc qu'il renomme.
     QLineEdit* champNom_ = nullptr;
     QString renomme_;
+    // Les annotations et les zones, celle qui est choisie (rang), et celle
+    // dont le champ retape le texte (numéro, 0 : aucune).
+    QVector<AnnotationToile> annotations_;
+    int annotChoisie_ = -1;
+    int annotEditee_ = 0;
+    // Une annotation qu'on déplace, et ce qu'une zone emporte avec elle.
+    int annotSaisie_ = -1;
+    QPointF annotDepart_;
+    QVector<int> emporteesAnnot_;      // rangs dans annotations_, la prise en tête
+    QVector<QRectF> emporteesCadres_;
+    QVector<int> emportesBlocs_;
+    QVector<QRectF> emportesCadres_;
+    bool annotBougee_ = false;
+    // Le cadre d'une sélection tracée, qui reste pour qu'on en fasse une
+    // zone ou un sous-système ; et une zone neuve dont on attend le titre.
+    QRectF actionCadre_;
+    QVector<int> idsAvantZone_;
+    bool titreAttendu_ = false;
 };

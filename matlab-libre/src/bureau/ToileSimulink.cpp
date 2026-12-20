@@ -29,6 +29,17 @@ const QColor kGrille(0xe8, 0xe8, 0xe8);
 const double kZonePort = 0.22;
 // Le bleu des réseaux électriques de Simscape : fils et ports physiques.
 const QColor kPhysique(0x2a, 0x4b, 0x8d);
+// Une zone : un fond uni et clair, un bord et un titre plus soutenus.
+const QColor kFondZone(0xe9, 0xf1, 0xfa);
+const QColor kBordZone(0x9d, 0xb3, 0xcc);
+const QColor kTitreZone(0x3a, 0x55, 0x75);
+
+// La police des annotations suit le zoom, comme le reste du schéma.
+QFont policeAnnotation(const QFont& base, double echelle) {
+    QFont police = base;
+    police.setPixelSize(qMax(7, int(std::lround(0.3 * echelle))));
+    return police;
+}
 
 }  // namespace
 
@@ -96,6 +107,24 @@ void ToileSimulink::definirSchema(const SchemaSimulink& schema) {
         connexions_.push_back(t);
     }
     connexionChoisie_ = -1;
+    const int idChoisi = (memeModele && annotChoisie_ >= 0 && annotChoisie_ < annotations_.size())
+                             ? annotations_[annotChoisie_].id
+                             : 0;
+    QVector<int> idsAvant;
+    for (const AnnotationToile& a : annotations_) idsAvant.push_back(a.id);
+    annotations_.clear();
+    annotChoisie_ = -1;
+    annotSaisie_ = -1;
+    for (const AnnotationSchema& a : schema.annotations) {
+        AnnotationToile t;
+        t.id = a.id;
+        t.zone = a.zone;
+        t.texte = a.texte;
+        t.alignement = a.alignement;
+        t.cadre = QRectF(QPointF(a.gauche, a.haut), QPointF(a.droite, a.bas)).normalized();
+        if (memeModele && t.id == idChoisi) annotChoisie_ = annotations_.size();
+        annotations_.push_back(t);
+    }
     for (const LienSchema& l : schema.liens) {
         LienToile t;
         t.source = l.source;
@@ -114,18 +143,37 @@ void ToileSimulink::definirSchema(const SchemaSimulink& schema) {
         for (int k = 0; k < blocs_.size(); ++k)
             if (choisisAvant.contains(blocs_[k].nom)) choisis_.push_back(k);
     lienChoisi_ = -1;
+    actionCadre_ = QRectF();
     if (!memeModele) {
         ajusterVue();
         if (champNom_) champNom_->hide();
         renomme_.clear();
+        annotEditee_ = 0;
+        titreAttendu_ = false;
     }
     update();
     annoncerChoix();
+    // Une zone ou une annotation vide qu'on vient de créer : on tape son
+    // texte aussitôt, comme Simulink le propose (« type the label »).
+    if (memeModele && titreAttendu_) {
+        titreAttendu_ = false;
+        for (const AnnotationToile& a : annotations_)
+            if (!idsAvantZone_.contains(a.id) && !idsAvant.contains(a.id)) {
+                commencerEdition(a.id);
+                break;
+            }
+    }
 }
 
 void ToileSimulink::vider() {
     if (champNom_) champNom_->hide();
     renomme_.clear();
+    annotEditee_ = 0;
+    annotations_.clear();
+    annotChoisie_ = -1;
+    annotSaisie_ = -1;
+    actionCadre_ = QRectF();
+    titreAttendu_ = false;
     modele_.clear();
     blocs_.clear();
     liens_.clear();
@@ -190,13 +238,16 @@ QRectF ToileSimulink::cadreEcranDe(const QString& nom) const {
 }
 
 void ToileSimulink::ajusterVue() {
-    if (blocs_.isEmpty()) {
+    if (blocs_.isEmpty() && annotations_.isEmpty()) {
         echelle_ = 40.0;
         origine_ = QPointF(-width() / 80.0, -height() / 80.0);
         return;
     }
-    QRectF etendue = blocs_[0].cadre;
+    QRectF etendue = blocs_.isEmpty() ? annotations_[0].cadre : blocs_[0].cadre;
     for (const BlocToile& b : blocs_) etendue = etendue.united(b.cadre);
+    // Les annotations et les zones comptent aussi : un texte posé à l'écart
+    // doit rester en vue.
+    for (const AnnotationToile& a : annotations_) etendue = etendue.united(a.cadre);
     // De la place sous le schéma pour les contre-réactions, et autour
     // pour les noms de blocs.
     int retours = 0;
@@ -475,14 +526,10 @@ void ToileSimulink::commencerRenommage(const QString& nom) {
     for (int k = 0; k < blocs_.size(); ++k)
         if (blocs_[k].nom == nom) bloc = k;
     if (bloc < 0) return;
-    if (!champNom_) {
-        champNom_ = new QLineEdit(this);
-        champNom_->setObjectName(QStringLiteral("renommageBloc"));
-        champNom_->setAlignment(Qt::AlignCenter);
-        connect(champNom_, &QLineEdit::returnPressed, this, &ToileSimulink::validerRenommage);
-        connect(champNom_, &QLineEdit::editingFinished, this, &ToileSimulink::validerRenommage);
-        champNom_->installEventFilter(this);
-    }
+    preparerChamp();
+    champNom_->setAlignment(Qt::AlignCenter);
+    annotEditee_ = 0;
+    annotChoisie_ = -1;
     renomme_ = nom;
     choisis_ = {bloc};
     lienChoisi_ = -1;
@@ -507,6 +554,7 @@ bool ToileSimulink::eventFilter(QObject* objet, QEvent* evenement) {
     if (objet == champNom_ && evenement->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent*>(evenement)->key() == Qt::Key_Escape) {
         renomme_.clear();
+        annotEditee_ = 0;
         champNom_->hide();
         setFocus();
         return true;
@@ -515,7 +563,18 @@ bool ToileSimulink::eventFilter(QObject* objet, QEvent* evenement) {
 }
 
 void ToileSimulink::validerRenommage() {
-    if (!champNom_ || renomme_.isEmpty()) return;
+    if (!champNom_) return;
+    if (annotEditee_ != 0) {
+        const int id = annotEditee_;
+        annotEditee_ = 0;
+        const QString texte = champNom_->text();
+        champNom_->hide();
+        setFocus();
+        const int k = rangAnnotation(id);
+        if (k >= 0 && texte != annotations_[k].texte) emit annotationEditee(id, texte);
+        return;
+    }
+    if (renomme_.isEmpty()) return;
     const QString ancien = renomme_;
     const QString nouveau = champNom_->text().trimmed();
     renomme_.clear();
@@ -947,7 +1006,11 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
             peintre.drawLine(QPointF(0, y), QPointF(width(), y));
     }
 
-    if (blocs_.isEmpty()) {
+    // Les zones d'abord : elles sont le fond sur lequel le reste se pose.
+    for (int k = 0; k < annotations_.size(); ++k)
+        if (annotations_[k].zone) dessinerAnnotation(peintre, k);
+
+    if (blocs_.isEmpty() && annotations_.isEmpty()) {
         peintre.setPen(QColor(0x80, 0x80, 0x80));
         peintre.drawText(rect(), Qt::AlignCenter,
                          modele_.isEmpty()
@@ -987,6 +1050,9 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
     }
     for (int k = 0; k < blocs_.size(); ++k)
         dessinerBloc(peintre, blocs_[k], choisis_.contains(k));
+    // Les annotations de texte, par-dessus.
+    for (int k = 0; k < annotations_.size(); ++k)
+        if (!annotations_[k].zone) dessinerAnnotation(peintre, k);
 
     // Le rectangle qu'on trace pour choisir plusieurs blocs d'un coup.
     if (elastique_) {
@@ -996,6 +1062,16 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
         peintre.setBrush(voile);
         peintre.drawRect(QRectF(elastiqueDe_, elastiqueA_).normalized());
         peintre.setBrush(Qt::NoBrush);
+    }
+    // La sélection tracée reste, avec ses points de suspension : c'est de
+    // là qu'on en fait une zone ou un sous-système.
+    if (!actionCadre_.isNull()) {
+        peintre.setPen(QPen(kChoix, 1.0, Qt::DashLine));
+        peintre.setBrush(Qt::NoBrush);
+        peintre.drawRect(actionCadre_);
+        peintre.setPen(kChoix);
+        peintre.drawText(QRectF(actionCadre_.right() + 2, actionCadre_.top() - 14, 24, 14),
+                         Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("…"));
     }
 
     // Le fil qu'on est en train de tirer.
@@ -1208,6 +1284,26 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
     }
     const bool ctrl = evenement->modifiers().testFlag(Qt::ControlModifier);
     const bool ajoute = ctrl || evenement->modifiers().testFlag(Qt::ShiftModifier);
+    // La sélection tracée : ses points de suspension ouvrent la barre
+    // d'actions ; un clic dedans, sur le vide et rien n'étant choisi, crée
+    // l'option en tête, la zone.
+    if (!actionCadre_.isNull()) {
+        const QRectF cadre = actionCadre_;
+        const QRectF suspension(cadre.right() + 2, cadre.top() - 14, 24, 14);
+        if (suspension.contains(ecran)) {
+            QMenu* menu = menuDeSelection(this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->popup(mapToGlobal(ecran.toPoint()));
+            return;
+        }
+        actionCadre_ = QRectF();
+        update();
+        if (!ajoute && cadre.contains(ecran) && choisis_.isEmpty() && sous < 0 &&
+            annotationSous(ecran) < 0) {
+            creerZone(cadre);
+            return;
+        }
+    }
     // Ctrl+glisser un fil en tire une branche.
     if (ctrl && sous < 0) {
         const int lien = lienSous(ecran);
@@ -1224,6 +1320,17 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
             return;
         }
     }
+    // Une annotation, ou le bord d'une zone : on la prend, pour la
+    // déplacer ; Alt laisse dans la zone ce qu'elle contient.
+    if (!ajoute && sous < 0) {
+        const int annotation = annotationSous(ecran);
+        if (annotation >= 0) {
+            prendreAnnotation(annotation, ecran,
+                              evenement->modifiers().testFlag(Qt::AltModifier));
+            return;
+        }
+    }
+    annotChoisie_ = -1;
     // Des blocs choisis, puis Ctrl+clic sur un autre : on les y relie.
     if (ctrl && sous >= 0 && !choisis_.isEmpty() && !choisis_.contains(sous)) {
         relierAuChoix(sous);
@@ -1303,6 +1410,16 @@ void ToileSimulink::mouseMoveEvent(QMouseEvent* evenement) {
         update();
         return;
     }
+    if (annotSaisie_ >= 0) {
+        const QPointF ecart = versSchema(ecran) - annotDepart_;
+        for (int i = 0; i < emporteesAnnot_.size(); ++i)
+            annotations_[emporteesAnnot_[i]].cadre = emporteesCadres_[i].translated(ecart);
+        for (int i = 0; i < emportesBlocs_.size(); ++i)
+            blocs_[emportesBlocs_[i]].cadre = emportesCadres_[i].translated(ecart);
+        if (!qFuzzyIsNull(ecart.x()) || !qFuzzyIsNull(ecart.y())) annotBougee_ = true;
+        update();
+        return;
+    }
     if (saisi_ >= 0) {
         const QPointF maintenant = versSchema(ecran);
         const QPointF ecart = maintenant - saisiDepart_;
@@ -1329,6 +1446,8 @@ void ToileSimulink::mouseMoveEvent(QMouseEvent* evenement) {
     if (sous >= 0) {
         setCursor(blocs_[sous].sorties > 0 && presDesSorties(sous, ecran) ? Qt::CrossCursor
                                                                          : Qt::SizeAllCursor);
+    } else if (annotationSous(ecran) >= 0) {
+        setCursor(Qt::SizeAllCursor);
     } else if (nomSous(ecran) >= 0) {
         setCursor(Qt::IBeamCursor);
     } else {
@@ -1377,6 +1496,26 @@ void ToileSimulink::mouseReleaseEvent(QMouseEvent* evenement) {
         terminerFil(ecran);
         return;
     }
+    if (annotSaisie_ >= 0) {
+        annotSaisie_ = -1;
+        if (annotBougee_) {
+            QVector<int> ids;
+            QVector<QRectF> cadres;
+            for (int k : emporteesAnnot_) {
+                ids << annotations_[k].id;
+                cadres << annotations_[k].cadre;
+            }
+            QStringList noms;
+            QVector<QRectF> places;
+            for (int k : emportesBlocs_) {
+                noms << blocs_[k].nom;
+                places << blocs_[k].cadre;
+            }
+            emit annotationsDeplacees(ids, cadres, noms, places);
+        }
+        annotBougee_ = false;
+        return;
+    }
     if (saisi_ >= 0) {
         saisi_ = -1;
         if (deplacementFait_) {
@@ -1396,11 +1535,15 @@ void ToileSimulink::mouseReleaseEvent(QMouseEvent* evenement) {
         const QRectF pris = QRectF(elastiqueDe_, elastiqueA_).normalized();
         // Un rectangle d'un pixel est un clic, non une sélection : sans
         // ce garde-fou, cliquer sur le vide prendrait ce qui est dessous.
-        if (pris.width() > 3 && pris.height() > 3)
+        if (pris.width() > 3 && pris.height() > 3) {
             for (int k = 0; k < blocs_.size(); ++k)
                 if (pris.intersects(cadreEcran(blocs_[k].cadre)) &&
                     !choisis_.contains(k))
                     choisis_.push_back(k);
+            // Le cadre reste, avec ses points de suspension : la barre
+            // d'actions de Simulink, d'où l'on crée une zone.
+            actionCadre_ = pris;
+        }
         std::sort(choisis_.begin(), choisis_.end());
         annoncerChoix();
         update();
@@ -1512,6 +1655,13 @@ void ToileSimulink::mouseDoubleClickEvent(QMouseEvent* evenement) {
         commencerRenommage(blocs_[nomme].nom);
         return;
     }
+    // Une annotation, ou le titre d'une zone : on en retape le texte.
+    const int annotation = annotationSous(evenement->position());
+    if (annotation >= 0) {
+        annotSaisie_ = -1;
+        commencerEdition(annotations_[annotation].id);
+        return;
+    }
     if (lienSous(evenement->position()) < 0 && connexionSous(evenement->position()) < 0) {
         elastique_ = false;
         update();
@@ -1548,6 +1698,14 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
     // F2 : renommer le bloc choisi.
     if (evenement->key() == Qt::Key_F2 && evenement->modifiers() == Qt::NoModifier) {
         if (choisis_.size() == 1) commencerRenommage(blocChoisi());
+        else if (choisis_.isEmpty() && annotChoisie_ >= 0)
+            commencerEdition(annotations_[annotChoisie_].id);
+        return;
+    }
+    // Entrée sur une sélection tracée vide : l'option en tête, la zone.
+    if ((evenement->key() == Qt::Key_Return || evenement->key() == Qt::Key_Enter) &&
+        !actionCadre_.isNull() && choisis_.isEmpty()) {
+        creerZone(actionCadre_);
         return;
     }
     if (evenement->matches(QKeySequence::Copy) || evenement->matches(QKeySequence::Cut)) {
@@ -1570,6 +1728,11 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
         return;
     }
     if (evenement->key() == Qt::Key_Delete || evenement->key() == Qt::Key_Backspace) {
+        // Une zone choisie seule part sans ce qu'elle contient.
+        if (choisis_.isEmpty() && annotChoisie_ >= 0 && annotChoisie_ < annotations_.size()) {
+            emit annotationSupprimee(annotations_[annotChoisie_].id);
+            return;
+        }
         if (!choisis_.isEmpty()) {
             emit blocsSupprimes(blocsChoisis());
             return;
@@ -1599,6 +1762,9 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
         branche_ = false;
         droitLien_ = -1;
         elastique_ = false;
+        annotChoisie_ = -1;
+        annotSaisie_ = -1;
+        actionCadre_ = QRectF();
         update();
         annoncerChoix();
         return;
@@ -1617,4 +1783,210 @@ void ToileSimulink::dragEnterEvent(QDragEnterEvent* evenement) {
 void ToileSimulink::dropEvent(QDropEvent* evenement) {
     emit blocDepose(versSchema(evenement->position()));
     evenement->acceptProposedAction();
+}
+
+// --- les annotations et les zones -------------------------------------------
+
+void ToileSimulink::preparerChamp() {
+    if (champNom_) return;
+    champNom_ = new QLineEdit(this);
+    champNom_->setObjectName(QStringLiteral("renommageBloc"));
+    connect(champNom_, &QLineEdit::returnPressed, this, &ToileSimulink::validerRenommage);
+    connect(champNom_, &QLineEdit::editingFinished, this, &ToileSimulink::validerRenommage);
+    champNom_->installEventFilter(this);
+}
+
+QVector<int> ToileSimulink::numerosAnnotations() const {
+    QVector<int> ids;
+    for (const AnnotationToile& a : annotations_) ids << a.id;
+    return ids;
+}
+
+int ToileSimulink::rangAnnotation(int id) const {
+    for (int k = 0; k < annotations_.size(); ++k)
+        if (annotations_[k].id == id) return k;
+    return -1;
+}
+
+QRectF ToileSimulink::cadreAnnotationEcran(int id) const {
+    const int k = rangAnnotation(id);
+    return k < 0 ? QRectF() : cadreAnnotation(k);
+}
+
+int ToileSimulink::annotationChoisie() const {
+    return (annotChoisie_ >= 0 && annotChoisie_ < annotations_.size())
+               ? annotations_[annotChoisie_].id
+               : 0;
+}
+
+// Le cadre d'une annotation à l'écran : celui que porte le modèle, élargi
+// à son texte quand le texte déborde. Pour une zone, le cadre seul.
+QRectF ToileSimulink::cadreAnnotation(int k) const {
+    const AnnotationToile& a = annotations_[k];
+    const QRectF r = cadreEcran(a.cadre);
+    if (a.zone || a.texte.isEmpty()) return r;
+    const QFontMetricsF mesure(policeAnnotation(font(), echelle_));
+    const QRectF texte = mesure.boundingRect(QRectF(r.topLeft(), QSizeF(1e5, 1e5)),
+                                             Qt::AlignLeft | Qt::AlignTop, a.texte);
+    return r.united(texte);
+}
+
+// Le titre d'une zone : une bande en haut, où le texte s'écrit à gauche.
+QRectF ToileSimulink::bandeauZone(int k) const {
+    const QRectF r = cadreEcran(annotations_[k].cadre);
+    const double h = QFontMetricsF(policeAnnotation(font(), echelle_)).height() + 4;
+    return QRectF(r.left(), r.top(), r.width(), qMin(h, r.height()));
+}
+
+// Ce qu'on prend sous la souris : une annotation de texte n'importe où sur
+// elle ; une zone par son bord ou son titre seulement, puisque son dedans
+// est de la toile où l'on pose et où l'on trace des sélections.
+int ToileSimulink::annotationSous(const QPointF& ecran) const {
+    for (int k = annotations_.size() - 1; k >= 0; --k)
+        if (!annotations_[k].zone && cadreAnnotation(k).adjusted(-2, -2, 2, 2).contains(ecran))
+            return k;
+    for (int k = annotations_.size() - 1; k >= 0; --k) {
+        if (!annotations_[k].zone) continue;
+        const QRectF r = cadreEcran(annotations_[k].cadre);
+        const bool surLeBord =
+            r.adjusted(-5, -5, 5, 5).contains(ecran) && !r.adjusted(5, 5, -5, -5).contains(ecran);
+        if (surLeBord || bandeauZone(k).contains(ecran)) return k;
+    }
+    return -1;
+}
+
+void ToileSimulink::dessinerAnnotation(QPainter& peintre, int k) const {
+    const AnnotationToile& a = annotations_[k];
+    const bool choisie = (k == annotChoisie_);
+    const QFont avant = peintre.font();
+    peintre.setFont(policeAnnotation(font(), echelle_));
+    if (a.zone) {
+        const QRectF r = cadreEcran(a.cadre);
+        peintre.setPen(QPen(choisie ? kChoix : kBordZone, choisie ? 2.0 : 1.0));
+        peintre.setBrush(kFondZone);
+        peintre.drawRect(r);
+        peintre.setBrush(Qt::NoBrush);
+        if (!a.texte.isEmpty()) {
+            peintre.setPen(kTitreZone);
+            peintre.drawText(bandeauZone(k).adjusted(4, 2, -4, 0),
+                             Qt::AlignLeft | Qt::AlignTop | Qt::TextSingleLine, a.texte);
+        }
+    } else {
+        const QRectF r = cadreAnnotation(k);
+        Qt::Alignment sens = Qt::AlignLeft;
+        if (a.alignement == QLatin1String("center")) sens = Qt::AlignHCenter;
+        else if (a.alignement == QLatin1String("right")) sens = Qt::AlignRight;
+        peintre.setPen(kTrait);
+        peintre.drawText(r, sens | Qt::AlignTop, a.texte);
+        if (choisie || a.texte.isEmpty()) {
+            peintre.setPen(QPen(choisie ? kChoix : kGrille.darker(130), 1.0, Qt::DashLine));
+            peintre.drawRect(r.adjusted(-2, -2, 2, 2));
+        }
+    }
+    peintre.setFont(avant);
+}
+
+// Prendre une annotation : elle devient le choix, et on la déplace en
+// glissant. Une zone emporte ce qu'elle contient, blocs et annotations,
+// sauf avec Alt (SEULE) ; un clic sur le titre d'une zone déjà choisie en
+// retape le texte.
+void ToileSimulink::prendreAnnotation(int k, const QPointF& ecran, bool seule) {
+    const AnnotationToile& a = annotations_[k];
+    if (k == annotChoisie_ && a.zone && bandeauZone(k).contains(ecran)) {
+        commencerEdition(a.id);
+        return;
+    }
+    annotChoisie_ = k;
+    choisis_.clear();
+    lienChoisi_ = -1;
+    connexionChoisie_ = -1;
+    annotSaisie_ = k;
+    annotDepart_ = versSchema(ecran);
+    annotBougee_ = false;
+    emporteesAnnot_ = {k};
+    emporteesCadres_ = {a.cadre};
+    emportesBlocs_.clear();
+    emportesCadres_.clear();
+    if (a.zone && !seule) {
+        for (int j = 0; j < blocs_.size(); ++j)
+            if (a.cadre.contains(blocs_[j].cadre)) {
+                emportesBlocs_ << j;
+                emportesCadres_ << blocs_[j].cadre;
+            }
+        for (int j = 0; j < annotations_.size(); ++j)
+            if (j != k && a.cadre.contains(annotations_[j].cadre)) {
+                emporteesAnnot_ << j;
+                emporteesCadres_ << annotations_[j].cadre;
+            }
+    }
+    emit choixChange();
+    emit etatChange(a.zone ? QStringLiteral("Zone choisie. Glissez son bord pour la déplacer "
+                                            "avec ce qu'elle contient (Alt : elle seule), "
+                                            "cliquez son titre pour le changer, « Suppr » "
+                                            "l'enlève sans son contenu.")
+                           : QStringLiteral("Annotation choisie. Glissez-la pour la déplacer, "
+                                            "double-cliquez pour en changer le texte, "
+                                            "« Suppr » l'enlève."));
+    update();
+}
+
+void ToileSimulink::commencerEdition(int id) {
+    const int k = rangAnnotation(id);
+    if (k < 0) return;
+    preparerChamp();
+    renomme_.clear();
+    choisis_.clear();
+    annotChoisie_ = k;
+    annotEditee_ = id;
+    const AnnotationToile& a = annotations_[k];
+    const QRectF r = a.zone ? bandeauZone(k) : cadreAnnotation(k);
+    const double l = qMax(r.width(), 160.0);
+    champNom_->setAlignment(Qt::AlignLeft);
+    champNom_->setGeometry(QRectF(r.left(), r.top() - 3, l, qMax(r.height(), 18.0) + 6).toRect());
+    champNom_->setText(a.texte);
+    champNom_->selectAll();
+    champNom_->show();
+    champNom_->setFocus();
+    emit etatChange(a.zone ? QStringLiteral("Tapez le titre de la zone, Entrée pour le garder.")
+                           : QStringLiteral("Tapez le texte de l'annotation, Entrée pour le "
+                                            "garder, Échap pour renoncer."));
+    update();
+}
+
+// La barre d'actions d'une sélection tracée : une zone, et, si des blocs
+// sont pris, un sous-système.
+QMenu* ToileSimulink::menuDeSelection(QWidget* parent) {
+    auto* menu = new QMenu(parent);
+    menu->setObjectName(QStringLiteral("actionsSelection"));
+    const QRectF cadre = actionCadre_;
+    if (choisis_.isEmpty()) {
+        menu->addAction(QStringLiteral("Zone"), this, [this, cadre] { creerZone(cadre); });
+    } else {
+        menu->addAction(QStringLiteral("Créer une zone"), this,
+                        [this, cadre] { creerZone(cadre); });
+        const QStringList noms = blocsChoisis();
+        menu->addAction(QStringLiteral("Créer un sous-système\tCtrl+G"), this, [this, noms] {
+            actionCadre_ = QRectF();
+            update();
+            emit sousSystemeDemande(noms);
+        });
+    }
+    return menu;
+}
+
+void ToileSimulink::creerZone(const QRectF& cadre) {
+    QRectF zone(versSchema(cadre.topLeft()), versSchema(cadre.bottomRight()));
+    // Ce qu'on a pris y entre en entier, nom du bloc compris.
+    for (int k : choisis_)
+        if (k >= 0 && k < blocs_.size())
+            zone = zone.united(blocs_[k].cadre.adjusted(-0.3, -0.6, 0.3, 0.6));
+    actionCadre_ = QRectF();
+    attendreTexte();
+    update();
+    emit zoneDemandee(zone);
+}
+
+void ToileSimulink::attendreTexte() {
+    idsAvantZone_ = numerosAnnotations();
+    titreAttendu_ = true;
 }

@@ -1577,6 +1577,51 @@ MATLIBRE_SL_ALLURE Dessine dans le bloc l'allure de ce qu'il produit.
   Voir aussi MATLIBRE_SL_FORME, MATLIBRE_SL_ETIQUETTE.
 ```
 
+## `matlibre_sl_annotations`
+
+```
+MATLIBRE_SL_ANNOTATIONS Les annotations d'un système : textes libres et zones.
+  Une annotation est un texte posé sur le schéma, une zone (Area) un
+  rectangle titré qui encadre une partie du schéma. Ni l'une ni l'autre
+  ne prend part à la simulation. Elles sont rangées dans le système qui
+  les porte, champ ANNOTATIONS, chacune avec un numéro qui ne change pas
+  (sa poignée dans la session en dépend), son genre, son texte et ceux
+  de ses réglages qui s'écartent du défaut.
+
+  [S,ID] = MATLIBRE_SL_ANNOTATIONS('ajouter',S,GENRE,TEXTE,NOM,VALEUR,...)
+      pose une annotation de GENRE 'note' ou 'area' et rend son numéro.
+  S = MATLIBRE_SL_ANNOTATIONS('regler',S,ID,NOM,VALEUR,...)
+  V = MATLIBRE_SL_ANNOTATIONS('lire',S,ID,NOM)
+  S = MATLIBRE_SL_ANNOTATIONS('retirer',S,ID)
+  IDS = MATLIBRE_SL_ANNOTATIONS('numeros',S)  les numéros, dans l'ordre.
+  NOMS = MATLIBRE_SL_ANNOTATIONS('proprietes')  les réglages admis.
+
+  Les réglages sont ceux de SIMULINK.ANNOTATION : Text (ou Name), la
+  police (FontName, FontSize, FontWeight, FontAngle), les couleurs
+  (BackgroundColor, ForegroundColor), DropShadow, Interpreter, TeXMode,
+  MarkupType, l'alignement (HorizontalAlignment, VerticalAlignment),
+  FixedWidth, FixedHeight, InternalMargins, Position, Description, Tag,
+  UserData, ClickFcn, UseDisplayTextAsClickCallback, LoadFcn, DeleteFcn
+  et Selected ; se lisent aussi Type ('annotation'), AnnotationType
+  ('note_annotation' ou 'area_annotation'), PlainText (le texte sans sa
+  mise en forme), IsImage. Position est ici en unités du schéma, comme
+  celle des blocs du modèle par valeur ; la forme de la session la dit
+  en pixels.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+  SIMULINK.ANNOTATION, ADD_BLOCK('built-in/Area',...), FIND_SYSTEM,
+  GET_PARAM et SET_PARAM s'en servent ; l'éditeur du bureau aussi.
+
+  Exemple :
+     m = new_system('notes');
+     [m, id] = matlibre_sl_annotations('ajouter', m, 'note', 'Régulateur PI');
+     m = matlibre_sl_annotations('regler', m, id, 'FontSize', 14);
+     matlibre_sl_annotations('lire', m, id, 'Text')            % 'Régulateur PI'
+     matlibre_sl_annotations('lire', m, id, 'AnnotationType')  % 'note_annotation'
+
+  Voir aussi SIMULINK.ANNOTATION, ADD_BLOCK, FIND_SYSTEM, GET_PARAM.
+```
+
 ## `matlibre_sl_aplatir`
 
 ```
@@ -2588,6 +2633,9 @@ MATLIBRE_SL_GEOMETRIE Où se place chaque bloc, et par où passe chaque lien.
     G.liens(k).source, .cible, .port, .sortie, .retour
     G.liens(k).nom, .journal                  le nom du signal, et s'il
                                                est journalisé
+    G.annotations(k).id, .genre, .texte       une annotation ('note') ou une
+                   .gauche, .haut, .droite,   zone ('area'), son cadre et
+                   .bas, .alignement          l'alignement de son texte
     G.connexions(k).a, .pa, .b, .pb           une connexion physique : deux
                                                blocs et leurs ports, +i pour
                                                LConn i, -i pour RConn i
@@ -3488,6 +3536,9 @@ MATLIBRE_SL_RESTRUCTURER Regroupe, déplie, vide ou range un système.
   S = MATLIBRE_SL_RESTRUCTURER('vider',S)  retire ses blocs et ses liens.
   [S,NOM] = MATLIBRE_SL_RESTRUCTURER('regrouper',S,BLOCS,NOM,UNIQUE,OU)
       range les blocs nommés dans un sous-système neuf, et rend son nom.
+      Quand chacun a sa POSITION, le sous-système est posé au centre du
+      groupe, et ses Inport et Outport neufs à gauche et à droite des
+      blocs qu'ils servent (Ctrl+G dans l'éditeur du bureau).
   [S,NOMS] = MATLIBRE_SL_RESTRUCTURER('deplier',S,BLOC,OU)  remplace le
       sous-système BLOC par son contenu, et rend les noms des blocs posés.
   C = MATLIBRE_SL_RESTRUCTURER('contenu',S,BLOC,OU)  le contenu du
@@ -3662,7 +3713,8 @@ MATLIBRE_SL_SLX Lit et écrit les fichiers de modèle de Simulink, .slx et .mdl.
 
   MATLIBRE_SL_SLX('ecrire',MODELE,FICHIER) écrit le modèle au format
   .slx, dans la disposition des fichiers de Simulink : blocs, liens par
-  SID, sous-systèmes emboîtés, réglages du solveur. Le fichier se relit
+  SID — un signal qui va vers plusieurs blocs en une Line à branches —,
+  sous-systèmes emboîtés, réglages du solveur. Le fichier se relit
   par LOAD_SYSTEM.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.

@@ -4332,4 +4332,111 @@ rg2 = sim(mg2, 1, 0.1);
 assert(isequal(rg1.yout, rg2.yout) && rg2.yout(end) == 30, 'meme sortie : 2*3*5');
 fprintf('groupe place : ok\n');
 
+%% ------------------------------------- annotations et zones
+% Les annotations (texte libre) et les zones (Area), comme les décrivent
+% les pages « Simulink.Annotation » et « Create and Edit Annotations
+% Programmatically » : créées par SIMULINK.ANNOTATION ou ADD_BLOCK
+% ('built-in/Area'), trouvées par FIND_SYSTEM (FindAll, Type annotation),
+% lues et réglées par GET_PARAM et SET_PARAM, retirées par DELETE ;
+% écrites et relues en .slx, lues en .mdl, rebâties par le .m.
+bdclose('all');
+new_system('notes');
+add_block('built-in/Gain', 'notes/g');
+an = Simulink.Annotation('notes', 'Régulateur PI');
+an.FontSize = 18;
+an.HorizontalAlignment = 'center';
+assert(an.FontSize == 18 && strcmp(an.Text, 'Régulateur PI'), 'Simulink.Annotation se regle');
+add_block('built-in/Area', 'notes/Boucle', 'Position', [10 20 210 120]);
+ha = find_system('notes', 'FindAll', 'on', 'Type', 'annotation');
+assert(numel(ha) == 2, 'FIND_SYSTEM trouve la note et la zone');
+genres = get_param(ha, 'AnnotationType');
+assert(isequal(sort(genres(:)).', {'area_annotation', 'note_annotation'}), ...
+       'une note_annotation, une area_annotation');
+textes = get_param(ha, 'PlainText');
+assert(any(strcmp(textes, 'Régulateur PI')) && any(strcmp(textes, 'Boucle')), ...
+       'PlainText : le texte, le nom donne a la zone');
+hz = ha(strcmp(genres, 'area_annotation'));
+assert(isequal(get_param(hz, 'Position'), [10 20 210 120]), 'la zone a sa Position, en pixels');
+set_param(hz, 'Position', [0 0 300 150]);
+assert(isequal(get_param(hz, 'Position'), [0 0 300 150]), 'SET_PARAM la deplace');
+assert(strcmp(get_param(hz, 'Type'), 'annotation'), 'Type : annotation');
+oz = get_param(hz, 'Object');
+assert(strcmp(oz.Text, 'Boucle'), 'Object rend un Simulink.Annotation');
+fichierNotes = [tempname() '.slx'];
+save_system('notes', fichierNotes);
+dossierNotes = tempname();
+unzip(fichierNotes, dossierNotes);
+xmlNotes = fileread(fullfile(dossierNotes, 'simulink', 'blockdiagram.xml'));
+rmdir(dossierNotes, 's');
+assert(numel(strfind(xmlNotes, '<Annotation ')) == 2 && ...
+       contains(xmlNotes, '<P Name="AnnotationType">area_annotation</P>'), ...
+       'le .slx porte deux Annotation, la zone dite area_annotation');
+bdclose('all');
+load_system(fichierNotes);
+[~, nomNotes] = fileparts(fichierNotes);
+hr = find_system(nomNotes, 'FindAll', 'on', 'Type', 'annotation');
+assert(numel(hr) == 2, 'relu, le .slx rend ses deux annotations');
+for k = 1:2
+    if strcmp(get_param(hr(k), 'AnnotationType'), 'note_annotation')
+        assert(strcmp(get_param(hr(k), 'Text'), 'Régulateur PI') && ...
+               get_param(hr(k), 'FontSize') == 18 && ...
+               strcmp(get_param(hr(k), 'HorizontalAlignment'), 'center'), ...
+               'la note relue garde texte, police et alignement');
+    else
+        assert(isequal(get_param(hr(k), 'Position'), [0 0 300 150]), 'la zone relue garde sa place');
+    end
+end
+delete(get_param(hr(1), 'Object'));
+assert(numel(find_system(nomNotes, 'FindAll', 'on', 'Type', 'annotation')) == 1, ...
+       'DELETE retire l''annotation');
+bdclose('all');
+delete(fichierNotes);
+% Le modèle par valeur, et son programme .m.
+mn = new_system('notesValeur');
+mn = add_block(mn, 'constant', 'c', 'Value', 2);
+[mn, idn] = matlibre_sl_annotations('ajouter', mn, 'note', sprintf('deux\nlignes'), ...
+                                    'Position', [1 2 3 3], 'FontSize', 12);
+mn = matlibre_sl_annotations('ajouter', mn, 'area', 'Source', 'Position', [0 0 4 4]);
+mn = matlibre_sl_annotations('regler', mn, idn, 'ForegroundColor', 'red');
+dossierNotes = tempname();
+mkdir(dossierNotes);
+avantNotes = pwd();
+cd(dossierNotes);
+save_system(mn, fullfile(dossierNotes, 'notesRebaties.m'));
+clear notesRebaties
+mq = feval('notesRebaties');
+cd(avantNotes);
+rmdir(dossierNotes, 's');
+idsq = matlibre_sl_annotations('numeros', mq);
+assert(numel(idsq) == 2, 'le .m rebatit les deux annotations');
+assert(strcmp(matlibre_sl_annotations('lire', mq, idsq(1), 'Text'), sprintf('deux\nlignes')) && ...
+       matlibre_sl_annotations('lire', mq, idsq(1), 'FontSize') == 12 && ...
+       strcmp(matlibre_sl_annotations('lire', mq, idsq(1), 'ForegroundColor'), 'red') && ...
+       isequal(matlibre_sl_annotations('lire', mq, idsq(1), 'Position'), [1 2 3 3]), ...
+       'texte sur deux lignes, police, couleur et place');
+assert(strcmp(matlibre_sl_annotations('lire', mq, idsq(2), 'AnnotationType'), 'area_annotation'), ...
+       'et la zone');
+g = matlibre_sl_geometrie(mq);
+assert(numel(g.annotations) == 2 && strcmp(g.annotations(2).genre, 'area') && ...
+       g.annotations(2).droite == 4, 'la geometrie de l''editeur les porte');
+% Le .mdl : une section Annotation dans System, comme Simulink l'écrit.
+texteNotesMdl = sprintf(['Model {\n  Name "notesMdl"\n  System {\n    Name "notesMdl"\n' ...
+    '    Block {\n      BlockType Constant\n      Name "c"\n    }\n' ...
+    '    Annotation {\n      SID "3"\n      Name "Essai"\n' ...
+    '      Position [40, 80, 109, 95]\n      HorizontalAlignment "left"\n' ...
+    '      VerticalAlignment "top"\n    }\n  }\n}\n']);
+fichierNotesMdl = [tempname() '.mdl'];
+identifiantNotes = fopen(fichierNotesMdl, 'w');
+fprintf(identifiantNotes, '%s', texteNotesMdl);
+fclose(identifiantNotes);
+mm = load_system(fichierNotesMdl);
+delete(fichierNotesMdl);
+idsm = matlibre_sl_annotations('numeros', mm);
+assert(isscalar(idsm) && strcmp(matlibre_sl_annotations('lire', mm, idsm, 'Text'), 'Essai') && ...
+       isequal(matlibre_sl_annotations('lire', mm, idsm, 'Position'), [40 80 109 95] / 40), ...
+       'le .mdl rend son annotation, sa place en unites du schema');
+assert(isequal(sim(mm, 1, 0.5).yout, sim(rmfield(mm, 'annotations'), 1, 0.5).yout), ...
+       'une annotation ne change rien a la simulation');
+fprintf('annotations et zones : ok\n');
+
 disp('simulink modeles : toutes les verifications passent');

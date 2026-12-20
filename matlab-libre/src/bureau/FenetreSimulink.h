@@ -137,6 +137,14 @@ private slots:
     void surLienDemande(const QString& source, const QString& cible, int port, int sortie);
     void grouperBlocs(const QStringList& noms);
     void renommerBloc(const QString& ancien, const QString& nouveau);
+    // Les annotations et les zones : MATLIBRE_SL_ANNOTATIONS les pose, les
+    // déplace, en change le texte et les retire.
+    void poserAnnotation(const QPointF& place, const QString& texte);
+    void poserZone(const QRectF& cadre);
+    void deplacerAnnotations(const QVector<int>& ids, const QVector<QRectF>& cadres,
+                             const QStringList& blocs, const QVector<QRectF>& places);
+    void editerAnnotation(int id, const QString& texte);
+    void retirerAnnotation(int id);
     void surLiensDemandes(const QStringList& sources, const QString& cible,
                           const QVector<int>& ports, const QVector<int>& sorties);
     void surBlocsSupprimes(const QStringList& noms);

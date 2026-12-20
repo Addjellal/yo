@@ -2984,6 +2984,180 @@ end
                          "Ctrl+Z defait le sous-systeme");
             }
 
+            // --- annotations et zones ------------------------------------
+            //
+            // Simulink (« Annotate Models ») : « Double-click the canvas where
+            // you want the annotation. The quick insert menu opens. The
+            // default option in the quick insert menu is Create Annotation » ;
+            // (« Visually Organize Models Using Area Annotations ») : une zone
+            // se crée d'une sélection tracée sur le vide, se déplace avec son
+            // contenu, et « Suppr » sur la zone seule la retire sans lui.
+            {
+                auto annotations = [&] { return simulink->schemaAffiche().annotations; };
+                auto presser = [&](QPointF p, QEvent::Type type, Qt::MouseButtons boutons) {
+                    QMouseEvent e(type, p, toile->mapToGlobal(p), Qt::LeftButton, boutons,
+                                  Qt::NoModifier);
+                    QCoreApplication::sendEvent(toile, &e);
+                };
+                const int avant = annotations().size();
+                emit toile->insertionRapideDemandee(QPointF(1, -8), QPoint(200, 200));
+                QCoreApplication::processEvents();
+                QFrame* liste = nullptr;
+                for (QFrame* f : simulink->findChildren<QFrame*>(QStringLiteral("insertionRapide")))
+                    if (f->isVisible()) liste = f;
+                QLineEdit* champ = liste ? liste->findChild<QLineEdit*>() : nullptr;
+                QListWidget* proposes = liste ? liste->findChild<QListWidget*>() : nullptr;
+                verifier(proposes && proposes->count() > 1 &&
+                             proposes->item(0)->text() == QStringLiteral("Créer une annotation"),
+                         "champ vide : « Créer une annotation » en tete de l'insertion rapide");
+                if (champ && proposes) {
+                    champ->setText(QStringLiteral("Boucle de régulation"));
+                    QCoreApplication::processEvents();
+                    proposes->setCurrentRow(proposes->count() - 1);
+                    verifier(proposes->currentItem()->text().startsWith(
+                                 QStringLiteral("Créer une annotation « Boucle")),
+                             "un texte tape : l'annotation qui le porte, en fin de liste");
+                    emit champ->returnPressed();
+                }
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && annotations().size() == avant + 1;
+                         }, 20000),
+                         "Entree pose l'annotation dans le modele");
+                const AnnotationSchema note = annotations().isEmpty() ? AnnotationSchema()
+                                                                     : annotations().last();
+                verifier(!note.zone && note.texte == QStringLiteral("Boucle de régulation") &&
+                             qAbs(note.gauche - 1) < 1e-9 && qAbs(note.haut + 8) < 1e-9,
+                         "un texte, la ou l'on a double-clique");
+                toile->ajusterVue();
+                // La glisser la deplace.
+                const QRectF cadreNote = toile->cadreAnnotationEcran(note.id);
+                presser(cadreNote.center(), QEvent::MouseButtonPress, Qt::LeftButton);
+                verifier(toile->annotationChoisie() == note.id, "un clic choisit l'annotation");
+                presser(cadreNote.center() + QPointF(0, 2 * toile->echelle()), QEvent::MouseMove,
+                        Qt::LeftButton);
+                presser(cadreNote.center() + QPointF(0, 2 * toile->echelle()),
+                        QEvent::MouseButtonRelease, Qt::NoButton);
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && !annotations().isEmpty() &&
+                                    qAbs(annotations().last().haut + 6) < 0.05;
+                         }, 20000),
+                         "la glisser la deplace dans le modele");
+                // Un double-clic en retape le texte.
+                const QRectF cadreNote2 = toile->cadreAnnotationEcran(note.id);
+                QMouseEvent double_(QEvent::MouseButtonDblClick, cadreNote2.center(),
+                                    toile->mapToGlobal(cadreNote2.center()), Qt::LeftButton,
+                                    Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(toile, &double_);
+                QLineEdit* texte = toile->champDeNom();
+                verifier(texte && texte->isVisible() &&
+                             texte->text() == QStringLiteral("Boucle de régulation"),
+                         "un double-clic ouvre le texte de l'annotation");
+                if (texte) {
+                    texte->setText(QStringLiteral("Boucle PI"));
+                    emit texte->returnPressed();
+                }
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && !annotations().isEmpty() &&
+                                    annotations().last().texte == QLatin1String("Boucle PI");
+                         }, 20000),
+                         "Entree change le texte dans le modele");
+
+                // Une zone tracee sur le vide, autour de l'annotation : Entree
+                // la cree, et l'on tape aussitot son titre.
+                toile->zoomer(0.5);
+                const QRectF ici = toile->cadreAnnotationEcran(note.id);
+                const QPointF coin1 = ici.topLeft() - QPointF(25, 25);
+                const QPointF coin2 = ici.bottomRight() + QPointF(25, 25);
+                presser(coin1, QEvent::MouseButtonPress, Qt::LeftButton);
+                presser(coin2, QEvent::MouseMove, Qt::LeftButton);
+                presser(coin2, QEvent::MouseButtonRelease, Qt::NoButton);
+                if (toile->cadreDeSelection().isNull() || !toile->blocsChoisis().isEmpty())
+                    std::fprintf(stderr, "  [selection] coin1 %g,%g coin2 %g,%g choisis %s lien %d "
+                                 "annotation %d champ %d\n", coin1.x(), coin1.y(), coin2.x(),
+                                 coin2.y(), qPrintable(toile->blocsChoisis().join(',')),
+                                 toile->lienChoisi(), toile->annotationChoisie(),
+                                 toile->champDeNom() && toile->champDeNom()->isVisible());
+                verifier(!toile->cadreDeSelection().isNull() && toile->blocsChoisis().isEmpty(),
+                         "une selection tracee sur le vide reste, prete a devenir une zone");
+                QKeyEvent entree(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QCoreApplication::sendEvent(toile, &entree);
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && annotations().size() == avant + 2;
+                         }, 20000),
+                         "Entree cree la zone");
+                int zone = 0;
+                for (const AnnotationSchema& a : annotations())
+                    if (a.zone) zone = a.id;
+                verifier(zone != 0 && toile->champDeNom()->isVisible(),
+                         "une zone, dont on tape aussitot le titre");
+                toile->champDeNom()->setText(QStringLiteral("Régulateur"));
+                emit toile->champDeNom()->returnPressed();
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             for (const AnnotationSchema& a : annotations())
+                                 if (a.id == zone) return !fenetre.occupe() &&
+                                                          a.texte == QStringLiteral("Régulateur");
+                             return false;
+                         }, 20000),
+                         "le titre part dans le modele");
+                if (const char* capture = std::getenv("MATLIBRE_CAPTURE_ANNOTATIONS"))
+                    toile->grab().save(QString::fromLocal8Bit(capture));
+                // La zone, prise par son bord gauche, emporte l'annotation.
+                const QRectF cadreZone = toile->cadreAnnotationEcran(zone);
+                const QPointF bord(cadreZone.left(), cadreZone.center().y());
+                double hautNote = 0;
+                for (const AnnotationSchema& a : annotations())
+                    if (a.id == note.id) hautNote = a.haut;
+                presser(bord, QEvent::MouseButtonPress, Qt::LeftButton);
+                verifier(toile->annotationChoisie() == zone, "le bord d'une zone la choisit");
+                presser(bord + QPointF(0, toile->echelle()), QEvent::MouseMove, Qt::LeftButton);
+                presser(bord + QPointF(0, toile->echelle()), QEvent::MouseButtonRelease,
+                        Qt::NoButton);
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             for (const AnnotationSchema& a : annotations())
+                                 if (a.id == note.id)
+                                     return !fenetre.occupe() && qAbs(a.haut - hautNote - 1) < 0.05;
+                             return false;
+                         }, 20000),
+                         "deplacer la zone deplace l'annotation qu'elle contient");
+                // Suppr sur la zone seule : elle part, l'annotation reste.
+                presser(bord + QPointF(0, toile->echelle()), QEvent::MouseButtonPress,
+                        Qt::LeftButton);
+                presser(bord + QPointF(0, toile->echelle()), QEvent::MouseButtonRelease,
+                        Qt::NoButton);
+                QKeyEvent suppr(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+                QCoreApplication::sendEvent(toile, &suppr);
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && annotations().size() == avant + 1 &&
+                                    !annotations().last().zone;
+                         }, 20000),
+                         "Suppr retire la zone et garde son contenu");
+                QKeyEvent defaire(QEvent::KeyPress, Qt::Key_Z, Qt::ControlModifier);
+                QCoreApplication::sendEvent(toile, &defaire);
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && annotations().size() == avant + 2;
+                         }, 20000),
+                         "Ctrl+Z la rend");
+                // On laisse le modele comme on l'a trouve.
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = matlibre_sl_annotations('retirer', modeleDuBureau, %1); "
+                    "modeleDuBureau = matlibre_sl_annotations('retirer', modeleDuBureau, %2);")
+                    .arg(note.id).arg(zone));
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && annotations().size() == avant;
+                         }, 20000),
+                         "et les annotations s'en vont");
+                toile->ajusterVue();
+            }
+
             // --- nommer et journaliser un signal ---------------------
             //
             // Le clic droit sur un lien ouvre son menu : nommer le

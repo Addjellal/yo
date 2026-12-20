@@ -54,8 +54,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   graphiques de MathWorks, que MatLibre n'a pas.
 - **Modèles Simulink `.slx`**. `load_system` lit les `.slx` et les
   `.mdl` de Simulink, et `save_system` écrit un `.slx` ; ce que MatLibre ne
-  connaît pas d'un modèle (annotations, masques au-delà des paramètres,
-  signaux de taille variable) est perdu à la lecture.
+  connaît pas d'un modèle (masques au-delà des paramètres, signaux de
+  taille variable) est perdu à la lecture. Les annotations de texte et les
+  zones (`Area`) sont lues et écrites, avec leur texte, leur place et leurs
+  réglages ; les annotations d'image, le texte enrichi (seul son texte brut
+  est montré) et les lignes qui relient une annotation à un bloc ne le
+  sont pas.
 - **Scripts vivants `.mlx`**. Le format est une archive OPC ; l'éditeur
   ne les ouvre pas.
 

@@ -228,6 +228,18 @@ function S = systemeXml(noeud, dossierSystemes)
                 S.blocs{end + 1} = b;
             case 'Line'
                 S.liens = [S.liens, liensXml(e, '')];
+            case 'Annotation'
+                P = parametresP(e);
+                % le nom et l'identifiant, en attribut ou en P
+                for q = {'Name', 'SID'}
+                    if ~isfield(P, q{1}) && isfield(e.Attributes, q{1})
+                        P.(q{1}) = e.Attributes.(q{1});
+                    end
+                end
+                if ~isfield(S, 'annotations')
+                    S.annotations = {};
+                end
+                S.annotations{end + 1} = P;
         end
     end
 end
@@ -430,6 +442,12 @@ function S = systemeMdl(noeud)
                 S.blocs{end + 1} = b;
             case 'Line'
                 S.liens = [S.liens, liensMdl(e, '')];
+            case 'Annotation'
+                % « Annotation { SID "10013" Name "..." Position [l, t, r, b] } »
+                if ~isfield(S, 'annotations')
+                    S.annotations = {};
+                end
+                S.annotations{end + 1} = parametresMdl(e);
         end
     end
 end
@@ -647,6 +665,11 @@ function [modele, refuses] = construire(S, nom, defauts, refuses)
         end
         sids{end + 1} = b.sid; %#ok<AGROW>
     end
+    if isfield(S, 'annotations')
+        for k = 1:numel(S.annotations)
+            modele = annotationLue(modele, S.annotations{k});
+        end
+    end
     for k = 1:numel(S.liens)
         [a, ps] = extremite(S.liens{k}.source, sids, S.blocs);
         [d, pe] = extremite(S.liens{k}.destination, sids, S.blocs);
@@ -685,6 +708,52 @@ function [modele, refuses] = construire(S, nom, defauts, refuses)
                 modele.blocs{a} = matlibre_sl_signaux('bloc', modele.blocs{a}, ps, ...
                                                       struct('Name', S.liens{k}.nom));
             end
+        end
+    end
+end
+
+% Une annotation lue : son texte (Name), sa place (Position, en pixels,
+% rangée en unités du schéma), son genre (AnnotationType : une zone est un
+% area_annotation) et ceux de ses réglages que SIMULINK.ANNOTATION connaît.
+% Un réglage dont la valeur ne se comprend pas est laissé de côté, comme
+% les paramètres de mise en page inconnus des blocs.
+function modele = annotationLue(modele, P)
+    genre = 'note';
+    if isfield(P, 'AnnotationType') && strcmpi(P.AnnotationType, 'area_annotation')
+        genre = 'area';
+    end
+    texte = '';
+    if isfield(P, 'Name')
+        texte = P.Name;
+    elseif isfield(P, 'Text')
+        texte = P.Text;
+    end
+    [modele, id] = matlibre_sl_annotations('ajouter', modele, genre, texte);
+    if isfield(P, 'Position')
+        cadre = str2num(P.Position); %#ok<ST2NM>
+        if numel(cadre) == 2
+            cadre = [cadre, cadre + [28 14]];
+        end
+        if numel(cadre) == 4
+            modele = matlibre_sl_annotations('regler', modele, id, 'Position', cadre / 40);
+        end
+    end
+    admis = matlibre_sl_annotations('proprietes');
+    for nom = fieldnames(P).'
+        if strcmp(nom{1}, 'Position') || ~any(strcmp(nom{1}, admis)) || ...
+           strcmp(nom{1}, 'UserData')
+            continue
+        end
+        valeur = P.(nom{1});
+        if any(strcmp(nom{1}, {'FontSize'}))
+            valeur = str2double(valeur);
+        elseif strcmp(nom{1}, 'InternalMargins')
+            valeur = str2num(valeur); %#ok<ST2NM>
+        end
+        try
+            modele = matlibre_sl_annotations('regler', modele, id, nom{1}, valeur);
+        catch
+            % une valeur que la page ne prévoit pas : laissée de côté
         end
     end
 end
@@ -1168,6 +1237,34 @@ function [lignes, compteur] = ecrireSysteme(modele, lignes, marge, compteur)
             end
         end
         lignes{end + 1} = sprintf('%s  </Line>', marge); %#ok<AGROW>
+    end
+    if isfield(modele, 'annotations')
+        % Les annotations et les zones, comme Simulink les range dans le
+        % système : un SID, le texte en Name, la place en Position, et
+        % AnnotationType pour une zone ; puis les réglages posés.
+        for j = 1:numel(modele.annotations)
+            a = modele.annotations{j};
+            compteur = compteur + 1;
+            lignes{end + 1} = sprintf('%s  <Annotation SID="%d">', marge, compteur); %#ok<AGROW>
+            lignes{end + 1} = sprintf('%s    <P Name="Name">%s</P>', marge, ...
+                                      matlibre_xml_echapper(a.texte)); %#ok<AGROW>
+            position = matlibre_sl_annotations('lire', modele, a.id, 'Position');
+            lignes{end + 1} = sprintf('%s    <P Name="Position">[%d, %d, %d, %d]</P>', ...
+                                      marge, round(position * 40)); %#ok<AGROW>
+            if strcmp(a.genre, 'area')
+                lignes{end + 1} = sprintf('%s    <P Name="AnnotationType">area_annotation</P>', ...
+                                          marge); %#ok<AGROW>
+            end
+            for nom = fieldnames(a.parametres).'
+                texte = texteValeur(a.parametres.(nom{1}));
+                if strcmp(nom{1}, 'Position') || (isempty(texte) && ~ischar(a.parametres.(nom{1})))
+                    continue
+                end
+                lignes{end + 1} = sprintf('%s    <P Name="%s">%s</P>', marge, nom{1}, ...
+                                          matlibre_xml_echapper(texte)); %#ok<AGROW>
+            end
+            lignes{end + 1} = sprintf('%s  </Annotation>', marge); %#ok<AGROW>
+        end
     end
     if isfield(modele, 'connexions')
         % une connexion physique : « 12#lconn:1 » vers « 14#rconn:1 »

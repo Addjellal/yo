@@ -792,6 +792,21 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
             schema.connexions.push_back(c);
         }
     }
+    if (geometrie.aChamp("annotations")) {
+        Valeur annotations = geometrie.champ("annotations");
+        for (std::size_t k = 0; k < annotations.nelem(); ++k) {
+            AnnotationSchema a;
+            a.id = (int)annotations.champ("id", k).scal();
+            a.zone = annotations.champ("genre", k).versTexte() == "area";
+            a.texte = QString::fromStdString(annotations.champ("texte", k).versTexte());
+            a.alignement = QString::fromStdString(annotations.champ("alignement", k).versTexte());
+            a.gauche = annotations.champ("gauche", k).scal();
+            a.haut = annotations.champ("haut", k).scal();
+            a.droite = annotations.champ("droite", k).scal();
+            a.bas = annotations.champ("bas", k).scal();
+            schema.annotations.push_back(a);
+        }
+    }
     emit schemaSimulinkPret(schema);
 }
 
