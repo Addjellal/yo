@@ -4486,4 +4486,24 @@ assert(ep.fin == 1 && abs(ep.t - 0.05) < 1e-12 && ep.course > 0, ...
 matlibre_sl_pas('arreter', 'mp');
 fprintf('simulation par morceaux : ok\n');
 
+%% ------------------------------------- un sous-système sans Outport (E65)
+% « Placing a block such as an Outport ... adds an output port from the
+% Subsystem block » (page Subsystem) : sans Outport, pas de sortie, et
+% l'entrée du sous-système, reliée, ne se dit pas « not connected ». Le
+% Scope du dedans reçoit le signal.
+dedans65 = new_system('dedans65');
+dedans65 = add_block(dedans65, 'inport', 'In1');
+dedans65 = add_block(dedans65, 'scope', 'sc');
+dedans65 = add_line(dedans65, 'In1', 'sc');
+m65 = new_system('m65');
+m65 = add_block(m65, 'sine', 'u');
+m65 = add_block(m65, 'subsystem', 'Sub', 'Model', dedans65);
+m65 = add_line(m65, 'u', 'Sub');
+lastwarn('');
+r65 = sim(m65, 1, 0.1);
+[texte65, id65] = lastwarn();
+assert(isempty(texte65), ['aucun avertissement de connexion : ' texte65 ' (' id65 ')']);
+assert(max(abs(r65.signaux.Sub_sc - sin(r65.tout))) < 1e-12, 'le Scope du dedans recoit le sinus');
+fprintf('sous-systeme sans Outport : ok\n');
+
 disp('simulink modeles : toutes les verifications passent');
