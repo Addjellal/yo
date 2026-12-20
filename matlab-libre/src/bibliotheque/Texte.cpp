@@ -1011,13 +1011,70 @@ std::string traduireAncresMot(const std::string& motif) {
     return sortie;
 }
 
-std::regex compilerMotif(const std::string& motif, bool ignorerCasse) {
+// MOTIF sans ses « ^ » de début de texte, chacun remplacé par une classe
+// qui ne prend rien ; ANCRE dit s'il y en avait. « \^ » et le « ^ » qui
+// nie une classe restent.
+std::string sansDebut(const std::string& motif, bool& ancre) {
+    std::string sortie;
+    bool dansClasse = false;
+    ancre = false;
+    for (std::size_t k = 0; k < motif.size(); ++k) {
+        const char c = motif[k];
+        if (c == '\\' && k + 1 < motif.size()) {
+            sortie += c;
+            sortie += motif[++k];
+            continue;
+        }
+        if (!dansClasse && c == '[') {
+            dansClasse = true;
+            sortie += c;
+            if (k + 1 < motif.size() && motif[k + 1] == '^') sortie += motif[++k];
+            if (k + 1 < motif.size() && motif[k + 1] == ']') sortie += motif[++k];
+            continue;
+        }
+        if (dansClasse && c == ']') dansClasse = false;
+        if (!dansClasse && c == '^') {
+            sortie += "[^\\s\\S]";
+            ancre = true;
+            continue;
+        }
+        sortie += c;
+    }
+    return sortie;
+}
+
+// Un motif compilé, et, s'il porte « ^ », une seconde fois sans : la
+// recherche qui part du début du texte prend le premier, celles qui
+// partent plus loin le second. Le caractère d'avant (match_prev_avail)
+// suffit à libstdc++ pour que « ^ » n'y prenne pas ; la libc++ de macOS,
+// elle, laisse « ^ » prendre au début de toute recherche : regexp('aaa',
+// '^a', 'match') y trouvait trois 'a', et regexprep('abc', '^', '__',
+// 'emptymatch') '__a__b__c__'. Sans « ^ », les deux disent la même chose.
+// Le second ne se compile qu'au premier besoin : avec 'once', ou sans
+// correspondance, il ne sert pas, et compiler coûte plus que chercher.
+struct MotifCompile {
+    std::regex debut;
+    std::string sans;  // vide : le motif n'a pas de « ^ »
+    std::regex::flag_type drapeaux = std::regex::ECMAScript;
+    mutable std::shared_ptr<std::regex> suite;
+    const std::regex& plusLoin() const {
+        if (sans.empty()) return debut;
+        if (!suite) suite = std::make_shared<std::regex>(sans, drapeaux);
+        return *suite;
+    }
+};
+
+MotifCompile compilerMotif(const std::string& motif, bool ignorerCasse) {
     auto drapeaux = std::regex::ECMAScript;
     if (ignorerCasse) drapeaux |= std::regex::icase;
     std::vector<std::pair<std::string, int>> noms;
     std::string nu = traduireAncresMot(extraireNomsGroupes(motif, noms));
     try {
-        return std::regex(nu, drapeaux);
+        MotifCompile r{std::regex(nu, drapeaux), {}, drapeaux, nullptr};
+        bool ancre = false;
+        std::string sans = sansDebut(nu, ancre);
+        if (ancre) r.sans = std::move(sans);
+        return r;
     } catch (const std::regex_error& e) {
         // Un motif valide que le moteur ne sait pas lire n'est pas un
         // motif fautif : le dire autrement enverrait chercher une faute
@@ -1044,13 +1101,14 @@ std::regex compilerMotif(const std::string& motif, bool ignorerCasse) {
 // recherche reprend à sa fin (« resumes parsing the character vector,
 // starting just after the end of the most recent match », page « Regular
 // Expressions »).
-std::vector<std::smatch> chercherTout(const std::string& texte, const std::regex& re,
+std::vector<std::smatch> chercherTout(const std::string& texte, const MotifCompile& re,
                                       bool vides, bool uneFois) {
     std::vector<std::smatch> r;
     auto position = texte.cbegin();
     auto drapeaux = std::regex_constants::match_default;
     std::smatch m;
-    while (std::regex_search(position, texte.cend(), m, re, drapeaux)) {
+    while (std::regex_search(position, texte.cend(), m,
+                             position == texte.cbegin() ? re.debut : re.plusLoin(), drapeaux)) {
         const bool vide = m.length(0) == 0;
         if (vides || !vide) {
             r.push_back(m);
@@ -1085,7 +1143,7 @@ std::vector<Valeur> regexpUn(std::vector<Valeur>& args, int nargout, bool ignore
     bool uneFois = std::find(options.begin(), options.end(), "once") != options.end();
     std::vector<std::pair<std::string, int>> nomsGroupes;
     extraireNomsGroupes(motif, nomsGroupes);
-    std::regex re = compilerMotif(motif, ignorerCasse);
+    MotifCompile re = compilerMotif(motif, ignorerCasse);
 
     std::vector<double> debuts, fins;
     std::vector<std::string> correspondances;
@@ -1307,11 +1365,11 @@ FONCTION(fnRegexprep) {
                std::to_string(remplacements.size()) + ").");
     const std::size_t passes = motifsMultiples ? motifs.size() : remplacements.size();
     // MATLAB note les groupes « $1 », comme ECMAScript.
-    std::vector<std::regex> re;
+    std::vector<MotifCompile> re;
     for (const auto& m : motifs) re.push_back(compilerMotif(m, ignorerCasse));
     // Une correspondance vide n'est remplacée qu'avec 'emptymatch' :
     // regexprep('abc', 'x*', '-') rend 'abc'.
-    auto remplacer = [&](const std::string& s, const std::regex& motif,
+    auto remplacer = [&](const std::string& s, const MotifCompile& motif,
                          const std::string& remplacement) {
         std::string sortie;
         auto dernier = s.cbegin();

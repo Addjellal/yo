@@ -93,6 +93,15 @@ assert(isempty(regexp('aaa', 'a*?', 'match')));
 assert(isequal(regexp('aaa', 'a*?', 'emptymatch'), 1:4));
 assert(isempty(regexp('abc', 'x*|b', 'match')));
 assert(strcmp(regexprep('abc', 'x*|b', '-'), 'abc'));
+% « ^ » ne prend qu'au debut du texte, meme quand la recherche reprend
+% plus loin : la libc++ de macOS le laissait prendre au debut de chaque
+% recherche (trois 'a', '__a__b__c__'). « \^ » et « [^...] » restent.
+assert(isequal(regexp('aaa', '^a', 'match'), {'a'}));
+assert(strcmp(regexprep('aaa', '^a', 'b'), 'baa'));
+assert(strcmp(regexprep('abc', '^|c', '_', 'emptymatch'), '_ab_'));
+assert(isequal(regexp('a^b^', '\^'), [2 4]));
+assert(isequal(regexp('aba', '[^a]', 'match'), {'b'}));
+assert(isequal(regexp('ab ab', '(^|\s)ab', 'start'), [1 3]));
 
 % Formatage.
 assert(strcmp(sprintf('%d', 42), '42'));
