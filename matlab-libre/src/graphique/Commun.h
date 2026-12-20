@@ -2,6 +2,7 @@
 // l'espace (Espace.cpp) : traits, textes, marqueurs, couleurs des points.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,59 @@ std::string couleurPoint(const std::vector<double>& palette, double cmin, double
                          const Serie& s, std::size_t k);
 void couleursPoint(const Serie& s, const std::string& couleur, std::string& bord,
                    std::string& face);
+
+// Le repère de l'éclairage (Facettes.cpp) : les données ramenées à la
+// boîte de l'axe — de -demi à +demi sur chaque axe, comme la projection de
+// l'espace —, et la direction de l'observateur dans la boîte (la troisième
+// ligne de viewmtx ; +z pour la vue de dessus).
+struct Repere {
+    double bas[3] = {0, 0, 0}, haut[3] = {1, 1, 1}, demi[3] = {0.5, 0.5, 0.5};
+    bool inverse[3] = {false, false, false};
+    double vue[3] = {0, 0, 1};
+    // Le facteur qui mène une longueur des données dans la boîte.
+    double echelle(int axe) const;
+    double boite(int axe, double v) const;
+};
+// Un point des données vers l'écran, et sa profondeur.
+using Projecteur = std::function<void(double x, double y, double z, double& sx, double& sy,
+                                      double& profondeur)>;
+
+// Une maille ou une face prête à peindre : des morceaux unis (un seul, ou
+// le découpage d'un dégradé), et son bord — un contour d'une couleur, ou
+// des segments de couleurs diverses.
+struct Facette {
+    struct Piece {
+        std::vector<double> x, y;
+        std::string couleur;
+        bool joint = false;   // un morceau d'une face découpée
+    };
+    struct Segment {
+        double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        std::string couleur;
+    };
+    double profondeur = 0;
+    double opacite = 1;
+    std::vector<Piece> pieces;
+    std::vector<double> contourX, contourY;
+    std::string couleurContour;
+    std::vector<Segment> segments;
+    double epaisseur = 0.5;
+    std::string motif = "-";
+};
+// Les facettes d'une surface ou d'un patch : couleurs (flat, interp, une
+// couleur), éclairage des lumières de l'axe.
+void facettes(const Figure& figure, const Axes& a, const Serie& s, const Repere& rep,
+              const Projecteur& ecran, std::vector<Facette>& sortie);
+void dessinerFacette(Toile& toile, const Facette& f);
+// Vrai si l'axe porte une lumière visible : les faces s'y éclairent.
+bool axeEclaire(const Axes& a);
+
+// Les bulles de données de la série S (Bulles.cpp), chacune au pixel que
+// PIXEL donne à son point.
+// CADRE : la boîte de l'axe (gauche, haut, droite, bas), dont une bulle
+// sans Location imposée ne sort pas.
+void dessinerBulles(Toile& toile, const Serie& s, const double cadre[4],
+                    const std::function<bool(double, double, double, double&, double&)>& pixel);
 
 // Le dessin d'un axe en perspective (Espace.cpp), dans le cadre donné.
 void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauche, int droite,

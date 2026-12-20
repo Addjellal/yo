@@ -102,6 +102,31 @@ struct ReglageVue {
     double azimut = 0, elevation = 90;
 };
 
+// Un clic ou une touche dans une figure qui attend « ginput » : le point,
+// en coordonnées de l'axe visé (l'axe cliqué, sinon l'axe courant), et le
+// bouton — 1, 2, 3 pour la souris, le numéro Unicode d'une touche. FIN :
+// Entrée, qui termine la saisie.
+struct PointSaisi {
+    int figure = 0;
+    int axe = 0;   // l'identifiant de l'axe cliqué ; 0 hors des axes
+    double x = 0, y = 0;
+    int bouton = 1;
+    bool fin = false;
+    bool retrait = false;   // Retour arrière ou Suppr : retire le dernier point
+};
+
+// Un clic qui pose une bulle de données : la série et le point qu'il
+// désigne, l'endroit cliqué (SnapToDataVertex 'off'), et AJOUTER quand la
+// bulle s'ajoute aux autres au lieu de les remplacer.
+struct DemandeBulle {
+    int figure = 0;
+    int axe = 0;
+    int serie = 0;
+    std::size_t indice = 0;
+    double point[3] = {0, 0, 0};
+    bool ajouter = true;
+};
+
 // Un bloc tel que la toile de l'éditeur le dessine : ce qu'il est, ce
 // qu'il affiche, et le cadre qu'il occupe. Le cadre est en unités du
 // schéma, l'ordonnée vers le bas — la convention de Simulink pour
@@ -228,6 +253,9 @@ public:
     // elle réveille le fil de calcul qui l'attend.
     void repondreDialogue(const ReponseDialogue& reponse);
     void demanderFermeture(int numero);
+    // Un point pour « ginput », une bulle de données posée à la souris.
+    void saisirPoint(const PointSaisi& point);
+    void poserBulle(const DemandeBulle& demande);
     // Appelé par le tampon de sortie, dans le fil de calcul, avant chaque
     // envoi : attend que la fenêtre ait rattrapé son retard.
     void attendreLaFenetre();

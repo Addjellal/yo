@@ -31,7 +31,35 @@ enum class GenreTrace {
     // Un texte pose dans l'axe : « text(x,y,'ici') ». Comme la droite
     // constante, il ne fixe pas les bornes — un mot ne dilate pas le
     // dessin.
-    Texte
+    Texte,
+    // Une source de lumière (« light », « camlight ») : un enfant de l'axe,
+    // comme dans MATLAB, qui ne se dessine pas mais éclaire les surfaces et
+    // les patchs. Sa position est en x[0], y[0], z[0].
+    Lumiere
+};
+
+// Une bulle de données (« datatip », page DataTip de MathWorks) : le
+// point de la série qu'elle désigne (DataIndex, compté ici à partir de
+// zéro), sa place autour du point (Location), sa police, son interprète,
+// Visible. LIGNES : le texte que la fonction UpdateFcn du curseur de
+// données a rendu ; vide, la bulle montre X, Y (et Z).
+struct BulleDonnees {
+    int identifiant = 0;
+    std::size_t indice = 0;
+    std::string position = "northeast";
+    // LocationMode 'manual' : Location a été imposée ; sinon la bulle
+    // change de côté pour rester dans l'axe.
+    bool positionImposee = false;
+    double taillePolice = 10;
+    std::string interprete = "tex";
+    bool visible = true;
+    std::vector<std::string> lignes;
+    // SnapToDataVertex 'off' : la bulle est là où l'on a cliqué, entre
+    // deux points ; POINT porte alors ses coordonnées.
+    bool accrochee = true;
+    double point[3] = {0, 0, 0};
+    std::string nomPolice = "Helvetica", anglePolice = "normal", etiquette;
+    Valeur donneesUtilisateur = Valeur::vide();
 };
 
 struct Serie {
@@ -132,6 +160,41 @@ struct Serie {
     std::string interprete = "tex";
     // Sous « yyaxis », le côté de la série : 0 à gauche, 1 à droite.
     int cote = 0;
+    // L'éclairage d'une surface ou d'un patch (pages Surface Properties et
+    // Patch Properties de MathWorks) : FaceLighting ('flat', 'gouraud',
+    // 'none'), EdgeLighting, BackFaceLighting ('reverselit', 'unlit',
+    // 'lit'), les forces ambiante, diffuse et spéculaire, l'exposant et la
+    // couleur de la tache (SpecularColorReflectance). Valeurs par défaut de
+    // ces pages.
+    std::string eclairageFaces = "flat";
+    std::string eclairageAretes = "none";
+    std::string eclairageDos = "reverselit";
+    double forceAmbiante = 0.3, forceDiffuse = 0.6, forceSpeculaire = 0.9;
+    double exposantSpeculaire = 10, reflexionSpeculaire = 1;
+    // VertexNormals imposées (VertexNormalsMode 'manual') : trois plans,
+    // x, y puis z, d'une valeur par sommet, en coordonnées des données.
+    // Vides : calculées.
+    std::vector<double> normalesSommets;
+    // Un patch décrit par Faces et Vertices : pour chaque point de x, le
+    // numéro (base 1) de son sommet dans Vertices, NaN entre deux faces ;
+    // le nombre de lignes de Vertices ; et les VertexNormals imposées telles
+    // que données, une ligne par sommet. Vides pour un patch donné par X, Y.
+    std::vector<double> numerosSommets;
+    std::size_t nombreSommets = 0;
+    std::vector<double> normalesParSommet;
+    // Un patch dont la couleur est donnée par sommet : la valeur de chaque
+    // sommet, rangée comme x (un NaN entre deux faces). « interp » en fait
+    // un dégradé.
+    std::vector<double> valeursSommets;
+    // Une lumière : sa couleur, son genre (« local » : un point ;
+    // sinon à l'infini, dans la direction de sa position) et Visible.
+    double couleurLumiere[3] = {1, 1, 1};
+    bool lumiereLocale = false;
+    bool visible = true;
+    // Les bulles de données (« datatip ») posées sur la série : ses
+    // enfants dans MATLAB, qui disparaissent avec elle.
+    std::vector<BulleDonnees> bulles;
+    int prochaineBulle = 1;
 };
 
 // Vrai si la série a une troisième coordonnée à projeter : une surface,
@@ -239,6 +302,9 @@ struct Axes {
     bool legendeHorizontale = false;
     bool boiteLegende = true;
     std::vector<int> seriesLegende;
+    // AmbientLightColor : la lumière sans direction, qui ne paraît que si
+    // une lumière visible est dans l'axe (page Axes Properties).
+    double couleurAmbiante[3] = {1, 1, 1};
 };
 
 // Rectangle qu'occupe un axe dans sa figure, en fractions de la largeur et
@@ -268,6 +334,15 @@ const char* couleurCote(int cote);
 void limitesAxeZ(const Axes& a, double& zmin, double& zmax);
 // L'interprète d'un texte de l'axe : 'tex', 'none' ou 'latex'.
 const std::string& interpreteDe(const Axes& a, const std::string& cible);
+// Les normales d'une surface en chaque sommet (Facettes.cpp), unitaires,
+// rangées comme VertexNormals (m×n×3, par colonnes) : celles de la grille
+// dont chaque coordonnée est multipliée par E (1 : les données mêmes).
+void normalesSurface(const Serie& s, const double e[3], std::vector<double>& n);
+// Celles d'un patch : une par face (méthode de Newell), trois valeurs à la
+// suite, et une par sommet (la somme des faces qui le partagent), rangée
+// comme x.
+void normalesPolygone(const Serie& s, const double e[3], std::vector<double>& faces,
+                      std::vector<double>& sommets);
 // Vrai si l'axe se dessine en perspective : une vue autre que celle de
 // dessus. La vue de dessus est le tracé plan ordinaire.
 bool vueEspace(const Axes& a);
@@ -403,6 +478,17 @@ struct Figure {
     bool fermetureGeree = false;
     // « SelectionType » : 'normal' pour un clic, 'open' pour un double-clic.
     std::string typeSelection = "normal";
+    // « ginput » attend des points : la fenêtre prend la croix, et chaque
+    // clic ou touche y ajoute un point (x, y, bouton). ARRETEE : Entrée a
+    // mis fin à la saisie.
+    bool saisiePoints = false;
+    bool saisieArretee = false;
+    std::vector<double> pointsSaisis;
+    // Le curseur de données (« datacursormode ») : SnapToDataVertex,
+    // DisplayStyle et Interpreter de son objet DataCursorManager.
+    bool curseurAccroche = true;
+    std::string styleCurseur = "datatip";
+    std::string interpreteCurseur = "tex";
 };
 
 // La palette par défaut : viridis à 256 couleurs (van der Walt et Smith,
@@ -502,6 +588,49 @@ Valeur poigneeLigne(int figure, int axe, int serie);
 // La poignee d'un texte pose dans un axe : il est range comme une serie,
 // mais MATLAB en nomme la classe autrement, et « class(h) » doit le dire.
 Valeur poigneeTexteTrace(int figure, int axe, int serie);
+// Une source de lumière : « h = light ».
+Valeur poigneeLumiere(int figure, int axe, int serie);
+// Les bulles de données et le curseur de données (Pointage.cpp) : leurs
+// poignées (DataTip, DataCursorManager), lues, écrites, supprimées et
+// montrées par les crochets des poignées graphiques.
+bool estPoigneePointage(const Valeur& v);
+bool lirePointage(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie);
+bool ecrirePointage(Interpreteur& it, const Valeur& p, const std::string& nom,
+                    const Valeur& v);
+bool supprimerPointage(Interpreteur& it, const Valeur& p);
+bool vuePointage(Interpreteur& it, const Valeur& p, Valeur& vue);
+// Les poignées des bulles d'une série : ses enfants (Children, findobj).
+void enfantsBulles(const Figure& f, const Axes& a, const Serie& s, std::vector<Valeur>& sortie);
+Valeur poigneesBulles(int figure, int axe, const Serie& s);
+// Un clic du curseur de données : une bulle sur le point INDICE de la
+// série (POINT : là où l'on a cliqué, pour SnapToDataVertex 'off').
+// Sans AJOUTER (pas de Maj), elle remplace les bulles de la figure.
+void poserBulleDonnees(Interpreteur& it, int figure, int axe, int serie, std::size_t indice,
+                       const double point[3], bool ajouter);
+// Les propriétés d'éclairage d'une surface ou d'un patch (FaceLighting,
+// AmbientStrength, VertexNormals…) : écrites ou lues ; faux pour un autre
+// nom. 'phong', retiré de MATLAB, se lit 'gouraud' ; avec IT, un
+// avertissement le dit.
+bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v,
+                          Interpreteur* it = nullptr);
+// L'avertissement de 'phong' : la note des pages Surface et Patch
+// Properties (« The 'phong' value has been removed. Use 'gouraud' instead. »).
+void avertirPhong(Interpreteur& it);
+bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie);
+// La position d'une lumière que « camlight » pose : AZ et EL degrés à
+// droite et au-dessus de la caméra de l'axe (sa vue), une source locale ou
+// à l'infini, en coordonnées des données.
+void positionCamlight(const Axes& a, double az, double el, bool locale, double sortie[3]);
+// Le texte d'une bulle de données posée sur le point K de la série :
+// « X 3 », « Y 9 » (et « Z » pour un point de l'espace), ou celui que
+// UpdateFcn a rendu.
+std::vector<std::string> lignesBulle(const Serie& s, const BulleDonnees& b);
+// Le point K d'une série, en coordonnées des données ; faux s'il n'existe
+// pas ou n'est pas fini.
+bool pointBulle(const Serie& s, std::size_t indice, double& x, double& y, double& z);
+// Le point où une bulle se pose : le point qu'elle désigne, ou celui où
+// on l'a posée hors des sommets.
+bool pointBulle(const Serie& s, const BulleDonnees& b, double& x, double& y, double& z);
 // Plusieurs courbes d'un coup : « h = plot(x, Y) » rend une colonne.
 Valeur poigneeLignes(int figure, int axe, const std::vector<int>& series);
 // Une couleur ecrite comme MATLAB l'accepte — 'r', 'red', '#D95319' ou

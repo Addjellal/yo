@@ -88,6 +88,10 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     outil(QStringLiteral("rotation"), QStringLiteral("Rotation 3D"),
           QStringLiteral("Rotation 3D : glisser tourne le point de vue"),
           VueFigure::Outil::Tourner);
+    outil(QStringLiteral("curseur"), QStringLiteral("Curseur de données"),
+          QStringLiteral("Curseur de données : un clic sur une courbe y pose une bulle qui "
+                         "dit le point ; avec Maj, une bulle de plus"),
+          VueFigure::Outil::Curseur);
     QAction* aRestaurer = outils->addAction(iconeDessinee(QStringLiteral("restaurer"), 16),
                                             QStringLiteral("Restaurer la vue"));
     aRestaurer->setObjectName(QStringLiteral("restaurer"));
@@ -97,6 +101,8 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     connect(aRestaurer, &QAction::triggered, vue_, &VueFigure::restaurerVue);
 
     connect(vue_, &VueFigure::vueReglee, this, &FenetreFigure::vueReglee);
+    connect(vue_, &VueFigure::pointSaisi, this, &FenetreFigure::pointSaisi);
+    connect(vue_, &VueFigure::bulleDemandee, this, &FenetreFigure::bulleDemandee);
     connect(vue_, &VueFigure::message, this,
             [this](const QString& texte) { statusBar()->showMessage(texte, 3000); });
 }
@@ -126,6 +132,7 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
         const QString nom = outil == "zoom"       ? QStringLiteral("zoom-avant")
                             : outil == "pan"      ? QStringLiteral("deplacer")
                             : outil == "rotate3d" ? QStringLiteral("rotation")
+                            : outil == "datacursor" ? QStringLiteral("curseur")
                                                   : QString();
         for (QAction* a : findChildren<QAction*>()) {
             if (!a->isCheckable() || !a->actionGroup()) continue;

@@ -121,6 +121,13 @@ public:
             chemin += (k ? " L " : "M ") + px(x[k]) + " " + px(y[k]);
         if (chemin.empty()) return;
         out_ << "<path d=\"" << chemin << " Z\" fill=\"" << fond << "\"";
+        // Un morceau d'un dégradé, bordé de sa propre couleur (Facettes.cpp) :
+        // ils se comptent par milliers, on les écrit court.
+        if (bord && bord->couleur == fond && opacite >= 1 && bord->motif == "-") {
+            out_ << " stroke=\"" << fond << "\" stroke-width=\"" << px(bord->epaisseur)
+                 << "\"/>\n";
+            return;
+        }
         if (fond != "none") out_ << " fill-opacity=\"" << px(opacite) << "\"";
         if (bord)
             out_ << " stroke=\"" << bord->couleur << "\" stroke-width=\"" << px(bord->epaisseur)

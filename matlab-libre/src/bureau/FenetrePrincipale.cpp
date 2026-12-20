@@ -1158,6 +1158,17 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
                         moteur_->deposerGeste(
                             [m = moteur_, e] { m->appliquerEvenementControle(e); });
                     });
+            // Un clic pour ginput, une bulle de données : par la file des
+            // gestes, que ginput dépile en attendant. La bulle n'agit jamais
+            // en direct, même sur un point d'arrêt : son UpdateFcn est du
+            // code de l'utilisateur, qui ne tourne que dans le fil de calcul.
+            connect(fenetre, &FenetreFigure::pointSaisi, this, [this](const PointSaisi& p) {
+                moteur_->deposerGeste([m = moteur_, p] { m->saisirPoint(p); });
+            });
+            connect(fenetre, &FenetreFigure::bulleDemandee, this,
+                    [this](const DemandeBulle& d) {
+                        moteur_->deposerGeste([m = moteur_, d] { m->poserBulle(d); });
+                    });
             connect(fenetre, &FenetreFigure::fermetureDemandee, this, [this](int numero) {
                 moteur_->deposerGeste([m = moteur_, numero] { m->demanderFermeture(numero); });
             });

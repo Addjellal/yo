@@ -18,5 +18,5 @@ c++ -std=gnu++17 -O1 -fPIC -DQT_CORE_LIB -DQT_GUI_LIB -DQT_WIDGETS_LIB \
     "$racine/outils/vueFigure.cpp" -o "$binaire" \
     "$racine/build/CMakeFiles/matlibre-bureau.dir/matlibre-bureau_autogen/mocs_compilation.cpp.o" \
     "$racine/build/lib/libmatlibre_bureau.a" "$racine/build/lib/libmatlibre_coeur.a" \
-    -lQt6Widgets -lQt6Gui -lQt6Core -lpthread
+    -lQt6Widgets -lQt6Gui -lQt6Core -lpthread $(test -e /usr/lib/x86_64-linux-gnu/libopenblas.so && echo -lopenblas)
 QT_QPA_PLATFORM=offscreen "$binaire" "$racine/toolbox" "$script" "$sortie"

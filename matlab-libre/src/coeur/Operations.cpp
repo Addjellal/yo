@@ -361,9 +361,11 @@ std::string classeElementGraphique(const Valeur& p, std::size_t k) {
 bool memePoigneeGraphique(const Valeur& a, std::size_t i, const Valeur& b, std::size_t j) {
     if (classeElementGraphique(a, i) != classeElementGraphique(b, j)) return false;
     // « Cote » : les deux axes d'un plotyy partagent leur identifiant et ne
-    // se distinguent que par lui.
+    // se distinguent que par lui ; deux bulles d'une même courbe, par
+    // « NumeroBulle ».
     static const char* identite[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie",
-                                     "NumeroControle", "Cible", "Racine", "Cote"};
+                                     "NumeroControle", "Cible", "Racine", "Cote",
+                                     "NumeroBulle", "Curseur"};
     for (const char* nom : identite) {
         const Valeur x = a.aChamp(nom) ? a.champ(nom, i) : Valeur::vide();
         const Valeur y = b.aChamp(nom) ? b.champ(nom, j) : Valeur::vide();

@@ -28,6 +28,9 @@ signals:
     void fermee(int numero);
     // Un zoom, un déplacement ou une rotation faits à la souris.
     void vueReglee(const ReglageVue& reglage);
+    // Un point pour ginput, une bulle de données posée d'un clic.
+    void pointSaisi(const PointSaisi& point);
+    void bulleDemandee(const DemandeBulle& demande);
     // Un geste sur un uicontrol, que le fil de calcul appliquera.
     void evenementControle(const matlibre::EvenementControle& e);
     // La croix d'une figure dont CloseRequestFcn est posé : la fenêtre

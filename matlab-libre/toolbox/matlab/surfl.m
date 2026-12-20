@@ -9,10 +9,10 @@ function H = surfl(varargin)
 %
 %   H = SURFL(...) rend la poignée.
 %
-%   MatLibre ne fait pas d'éclairage : la surface est montrée en
-%   couleurs, comme SURF, et la direction de la source est acceptée sans
-%   effet. Ce qui manque est l'ombrage ; ce que la surface vaut se lit
-%   toujours.
+%   SURFL ne calcule pas encore son propre ombrage dans MatLibre : la
+%   surface est montrée en couleurs, comme SURF, et la direction de la
+%   source est acceptée sans effet. Pour une surface éclairée, LIGHT ou
+%   CAMLIGHT, puis LIGHTING GOURAUD.
 %
 %   Exemples :
 %      surfl(peaks(40));

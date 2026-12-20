@@ -65,24 +65,9 @@ struct Primitive {
     double opacite = 1, epaisseur = 1;
     std::string motif = "-";
     FormeMarqueur forme;
+    // Une maille ou une face : son rang dans les facettes de l'axe.
+    int facette = -1;
 };
-
-std::string hexa(int r, int v, int b) { return formater("#%02X%02X%02X", r, v, b); }
-
-// La couleur d'une valeur, à travers la palette et CLim.
-std::string couleurValeur(const std::vector<double>& palette, double cmin, double cmax,
-                          double valeur) {
-    int r, v, b;
-    couleurEchelle(palette, valeur, cmin, cmax, r, v, b);
-    return hexa(r, v, b);
-}
-
-// Une face ou une arête : « flat » ou « interp » prennent la couleur de la
-// maille, « none » rien, sinon la couleur dite.
-std::string selonMode(const std::string& mode, const std::string& couleurMaille) {
-    if (mode == "flat" || mode == "interp") return couleurMaille;
-    return mode.empty() ? std::string("none") : mode;
-}
 
 }  // namespace
 
@@ -133,6 +118,29 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
         p.echelleX = p.echelleY = std::min(p.echelleX, p.echelleY);
     p.cx = (gauche + droite) / 2.0 - p.echelleX * (sxMin + sxMax) / 2;
     p.cy = (haut + bas) / 2.0 + p.echelleY * (syMin + syMax) / 2;
+    // La fenêtre retient le cadre et la projection : un clic s'y ramène
+    // aux données (ginput, les bulles).
+    CadreAxe cadre;
+    cadre.identifiant = a.identifiant;
+    cadre.azimut = a.azimut;
+    cadre.elevation = a.elevation;
+    cadre.espace = true;
+    cadre.gauche = gauche;
+    cadre.droite = droite;
+    cadre.haut = haut;
+    cadre.bas = bas;
+    for (int i = 0; i < 3; ++i) {
+        cadre.bornes[i][0] = p.bornes[i][0];
+        cadre.bornes[i][1] = p.bornes[i][1];
+        cadre.inverse[i] = p.inverse[i];
+        cadre.demi[i] = p.demi[i];
+        for (int j = 0; j < 3; ++j) cadre.vue[i][j] = r[i][j];
+    }
+    cadre.echelleX = p.echelleX;
+    cadre.echelleY = p.echelleY;
+    cadre.cx = p.cx;
+    cadre.cy = p.cy;
+    toile.cadreAxe(cadre);
 
     // Les plans du fond : du côté opposé à l'observateur, dont la direction
     // est la troisième ligne de viewmtx.
@@ -192,7 +200,18 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     double cmin, cmax;
     limitesCouleur(a, cmin, cmax);
     std::vector<Primitive> primitives;
+    std::vector<Facette> lesFacettes;
     bool desFaces = false;
+    Repere repere;
+    for (int k = 0; k < 3; ++k) {
+        repere.bas[k] = p.bornes[k][0];
+        repere.haut[k] = p.bornes[k][1];
+        repere.demi[k] = p.demi[k];
+        repere.inverse[k] = p.inverse[k];
+        repere.vue[k] = r[2][k];
+    }
+    const Projecteur projeter = [&p](double x, double y, double z, double& sx, double& sy,
+                                     double& pr) { p.ecran(x, y, z, sx, sy, pr); };
     struct TextePose {
         double x, y;
         std::vector<Morceau> texte;
@@ -203,77 +222,20 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
         const std::size_t n = std::min(s.x.size(), s.y.size());
         auto z = [&](std::size_t k) { return k < s.z.size() ? s.z[k] : 0.0; };
         const std::string couleurSerie = couleurDeSerie(figure, a, s);
-        if (s.genre == GenreTrace::Surface) {
-            const int m = s.lignesGrille, c = s.colonnesGrille;
-            if (m < 2 || c < 2 || n < (std::size_t)m * (std::size_t)c) continue;
-            std::vector<double> sx(n), sy(n), sp(n);
-            for (std::size_t k = 0; k < n; ++k) p.ecran(s.x[k], s.y[k], z(k), sx[k], sy[k], sp[k]);
-            auto valeur = [&](std::size_t k) {
-                return k < s.valeursCouleurPoints.size() ? s.valeursCouleurPoints[k] : z(k);
-            };
-            for (int j = 0; j + 1 < c; ++j)
-                for (int i = 0; i + 1 < m; ++i) {
-                    std::size_t k00 = (std::size_t)i + (std::size_t)j * (std::size_t)m;
-                    std::size_t k10 = k00 + 1, k01 = k00 + (std::size_t)m, k11 = k01 + 1;
-                    bool fini = true;
-                    for (std::size_t k : {k00, k10, k11, k01})
-                        if (!std::isfinite(sx[k]) || !std::isfinite(sy[k])) fini = false;
-                    if (!fini) continue;
-                    double v = s.modeFaces == "interp" || s.modeAretes == "interp"
-                                   ? (valeur(k00) + valeur(k10) + valeur(k11) + valeur(k01)) / 4
-                                   : valeur(k00);
-                    std::string couleurMaille = couleurValeur(palette, cmin, cmax, v);
-                    Primitive f;
-                    f.genre = Primitive::Face;
-                    f.x = {sx[k00], sx[k10], sx[k11], sx[k01]};
-                    f.y = {sy[k00], sy[k10], sy[k11], sy[k01]};
-                    f.profondeur = (sp[k00] + sp[k10] + sp[k11] + sp[k01]) / 4;
-                    f.fond = selonMode(s.modeFaces, couleurMaille);
-                    f.bord = selonMode(s.modeAretes, couleurMaille);
-                    f.opacite = s.opacite;
-                    f.epaisseur = s.epaisseur;
-                    f.motif = s.style == "none" ? "-" : s.style;
-                    if (s.style == "none") f.bord = "none";
-                    primitives.push_back(std::move(f));
-                    desFaces = true;
-                }
-            continue;
-        }
-        if (s.genre == GenreTrace::Polygone) {
-            // Des faces séparées par des NaN, une couleur par face.
-            std::size_t debut = 0, rang = 0;
-            while (debut < n) {
-                std::size_t fin = debut;
-                while (fin < n && std::isfinite(s.x[fin]) && std::isfinite(s.y[fin])) ++fin;
-                if (fin - debut >= 3) {
-                    Primitive f;
-                    f.genre = Primitive::Face;
-                    double somme = 0;
-                    for (std::size_t k = debut; k < fin; ++k) {
-                        double ex, ey, pr;
-                        p.ecran(s.x[k], s.y[k], z(k), ex, ey, pr);
-                        f.x.push_back(ex);
-                        f.y.push_back(ey);
-                        somme += pr;
-                    }
-                    f.profondeur = somme / (double)(fin - debut);
-                    std::string couleurFace = couleurSerie;
-                    if (!s.couleursPoints.empty())
-                        couleurFace = s.couleursPoints[std::min(rang, s.couleursPoints.size() - 1)];
-                    else if (!s.valeursCouleurPoints.empty())
-                        couleurFace = couleurValeur(
-                            palette, cmin, cmax,
-                            s.valeursCouleurPoints[std::min(rang,
-                                                            s.valeursCouleurPoints.size() - 1)]);
-                    f.fond = selonMode(s.modeFaces, couleurFace);
-                    f.bord = selonMode(s.modeAretes, couleurFace);
-                    f.opacite = s.opacite;
-                    f.epaisseur = s.epaisseur == 1.5 ? 0.5 : s.epaisseur;
-                    primitives.push_back(std::move(f));
-                    desFaces = true;
-                }
-                ++rang;
-                debut = fin + 1;
+        if (s.genre == GenreTrace::Lumiere) continue;
+        if (s.genre == GenreTrace::Surface || s.genre == GenreTrace::Polygone) {
+            // Mailles et faces, fondues et éclairées (Facettes.cpp) : chacune
+            // reste une primitive, triée avec les autres.
+            std::vector<Facette> lot;
+            facettes(figure, a, s, repere, projeter, lot);
+            for (auto& f : lot) {
+                Primitive q;
+                q.genre = Primitive::Face;
+                q.profondeur = f.profondeur;
+                q.facette = (int)lesFacettes.size();
+                lesFacettes.push_back(std::move(f));
+                primitives.push_back(std::move(q));
+                desFaces = true;
             }
             continue;
         }
@@ -359,8 +321,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     for (std::size_t k = 0; k < primitives.size(); ++k) {
         const Primitive& q = primitives[k];
         if (q.genre == Primitive::Face) {
-            Trait bord = trait(q.bord, q.epaisseur, q.motif);
-            toile.polygone(q.x, q.y, q.fond, q.opacite, q.bord == "none" ? nullptr : &bord);
+            dessinerFacette(toile, lesFacettes[(std::size_t)q.facette]);
         } else if (q.genre == Primitive::Marqueur) {
             dessinerMarqueur(toile, q.forme, q.x[0], q.y[0], q.bord, q.fond);
         } else {
@@ -380,7 +341,22 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     }
     for (const auto& t : textes) toile.texte(t.x, t.y, t.texte, t.style);
 
-    if (!a.axesVisibles) return;
+    // Les bulles de données, posées en dernier, par-dessus tout.
+    auto bulles = [&] {
+        const double boite[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
+        for (const auto& s : a.series)
+            if (!s.bulles.empty())
+                dessinerBulles(toile, s, boite,
+                               [&p](double x, double y, double z, double& px, double& py) {
+                                   double profondeur;
+                                   p.ecran(x, y, z, px, py, profondeur);
+                                   return std::isfinite(px) && std::isfinite(py);
+                               });
+    };
+    if (!a.axesVisibles) {
+        bulles();
+        return;
+    }
 
     // Les trois axes : x et y sur le plan du fond en z, à l'avant ; z sur
     // l'arête verticale la plus à gauche.
@@ -460,6 +436,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
                         morceauxInterpretes(*axe.etiquette, interpreteDe(a, axe.cible)), se);
         }
     }
+    bulles();
 }
 
 }  // namespace dessin
