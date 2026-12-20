@@ -334,6 +334,18 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   le zoom d'un axe en perspective.
 - **Comparaison de fichiers** (`visdiff`), **analyse de code**
   (`checkcode`, l'analyseur qui souligne dans l'éditeur).
+- **Simulation pas à pas dans l'éditeur Simulink** : « Simuler »,
+  « Pause », « Pas suivant » et « Arrêter » sont là, l'instant simulé dans
+  la barre d'état, et les étiquettes de valeur sur les fils (Port Value
+  Display). La simulation avance par morceaux — un vingtième de la durée,
+  ou un pas —, chacun repartant de l'état de fonctionnement du précédent :
+  la pause tombe entre deux morceaux, et chaque morceau recompile le
+  modèle. Manquent le retour en arrière (Step Back), le pas bloc par bloc
+  (Step Over, Step In), le réglage du nombre de pas par avancée, les
+  points d'arrêt sur un signal, la mise à jour des Scopes pendant la
+  simulation (ils se tracent à la fin), et la valeur à la sortie d'un
+  sous-système, que l'étiquette dit « inaccessible ». Changer le modèle
+  pendant la simulation l'arrête.
 
 ### Interfaces dans les figures
 

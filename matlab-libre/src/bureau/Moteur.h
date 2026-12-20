@@ -160,12 +160,26 @@ struct AnnotationSchema {
 // l'éditeur la peint, y cherche ce qu'on a cliqué, et en remplit son
 // explorateur. C'est celle de MATLIBRE_SL_GEOMETRIE, la même dont
 // OPEN_SYSTEM tire sa figure.
+// La simulation que l'éditeur mène pas à pas (MATLIBRE_SL_PAS) : l'instant
+// atteint, et la valeur de chaque port de sortie au dernier pas calculé,
+// sous le nom « chemin du bloc:numéro du port ».
+struct SimulationSchema {
+    bool active = false;
+    bool terminee = false;
+    double t = 0, debut = 0, fin = 0;
+    int course = 0;      // le numéro de la simulation, propre à chacune
+    int morceaux = 0;    // les avancées demandées, réussies ou non
+    QString erreur;      // celle du dernier morceau
+    QMap<QString, QString> valeurs;
+};
+
 struct SchemaSimulink {
     QString nom;
     QVector<BlocSchema> blocs;
     QVector<LienSchema> liens;
     QVector<ConnexionSchema> connexions;
     QVector<AnnotationSchema> annotations;
+    SimulationSchema simulation;
     // Les réglages de simulation du modèle — ceux de la boîte « Paramètres
     // de configuration » —, en texte, et les solveurs disponibles.
     QMap<QString, QString> configuration;

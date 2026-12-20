@@ -807,6 +807,30 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
             schema.annotations.push_back(a);
         }
     }
+    // La simulation en cours du modèle, s'il y en a une : c'est ce que la
+    // barre d'état et les étiquettes des fils montrent.
+    try {
+        std::vector<Valeur> args = {Valeur::texte("etat"), Valeur::texte(racine.toStdString())};
+        auto sortie = it_->appeler("matlibre_sl_pas", args, 1);
+        if (!sortie.empty() && sortie[0].estStructure()) {
+            const Valeur& e = sortie[0];
+            SimulationSchema& sim = schema.simulation;
+            sim.active = e.champ("actif").scal() != 0.0;
+            sim.terminee = e.champ("termine").scal() != 0.0;
+            sim.t = e.champ("t").scal();
+            sim.debut = e.champ("debut").scal();
+            sim.fin = e.champ("fin").scal();
+            sim.course = (int)e.champ("course").scal();
+            sim.morceaux = (int)e.champ("morceaux").scal();
+            sim.erreur = QString::fromStdString(e.champ("erreur").versTexte());
+            const Valeur& ports = e.champ("ports");
+            const Valeur& valeurs = e.champ("valeurs");
+            for (std::size_t k = 0; k < ports.cellules.size() && k < valeurs.cellules.size(); ++k)
+                sim.valeurs.insert(QString::fromStdString(ports.cellules[k].versTexte()),
+                                   QString::fromStdString(valeurs.cellules[k].versTexte()));
+        }
+    } catch (...) {
+    }
     emit schemaSimulinkPret(schema);
 }
 

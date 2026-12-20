@@ -4439,4 +4439,51 @@ assert(isequal(sim(mm, 1, 0.5).yout, sim(rmfield(mm, 'annotations'), 1, 0.5).you
        'une annotation ne change rien a la simulation');
 fprintf('annotations et zones : ok\n');
 
+%% ------------------------------------- la simulation de l'éditeur, par morceaux
+% « Pas suivant », « Pause », « Simuler » : MATLIBRE_SL_PAS avance par
+% morceaux, chacun repartant de l'état de fonctionnement du précédent. Le
+% premier pas s'arrête à l'instant initial ; enchaînés, les morceaux
+% rendent la simulation d'un seul tenant ; les valeurs des ports sont
+% celles du dernier pas.
+mp = new_system('morceaux');
+mp = add_block(mp, 'step', 'u');
+mp = add_block(mp, 'sum', 's', 'Signs', '+-');
+mp = add_block(mp, 'gain', 'k', 'Gain', 4);
+mp = add_block(mp, 'integrator', 'x');
+mp = add_block(mp, 'scope', 'sc');
+mp = add_line(mp, 'u', 's', 1);
+mp = add_line(mp, 's', 'k');
+mp = add_line(mp, 'k', 'x');
+mp = add_line(mp, 'x', 's', 2);
+mp = add_line(mp, 'x', 'sc');
+mp = set_param(mp, 'Solver', 'ode4', 'FixedStep', '0.01', 'StopTime', '2');
+rp = sim(mp);
+ep = matlibre_sl_pas('avancer', 'mp', 'pas');
+assert(ep.actif && ep.t == 0 && ep.morceaux == 1, 'le premier pas s''arrete a StartTime');
+ep = matlibre_sl_pas('avancer', 'mp', 'pas');
+assert(abs(ep.t - 0.01) < 1e-12, 'le suivant avance du pas fixe');
+ep = matlibre_sl_pas('avancer', 'mp', 1.2);
+valeurP = @(e, port) str2double(e.valeurs{strcmp(e.ports, port)});
+assert(abs(ep.t - 1.21) < 1e-12 && valeurP(ep, 'u:1') == 1 && ...
+       abs(valeurP(ep, 's:1') - (1 - valeurP(ep, 'x:1'))) < 1e-3 && ...
+       abs(valeurP(ep, 'k:1') - 4 * valeurP(ep, 's:1')) < 1e-3, ...
+       'les valeurs des ports au dernier pas');
+while ~ep.termine
+    ep = matlibre_sl_pas('avancer', 'mp', 'morceau');
+end
+assert(ep.t == 2, 'les morceaux menent a StopTime');
+assert(isequal(resultatSimulink.tout, rp.tout) && ...
+       max(abs(resultatSimulink.signaux.sc - rp.signaux.sc)) < 1e-12, ...
+       'cousus, ils rendent la simulation d''un seul tenant');
+ep = matlibre_sl_pas('etat', 'mp');
+assert(ep.actif && ep.termine, 'la simulation finie reste lisible');
+matlibre_sl_pas('arreter', 'mp');
+ep = matlibre_sl_pas('etat', 'mp');
+assert(~ep.actif && isempty(ep.ports), '« Arreter » l''abandonne');
+ep = matlibre_sl_pas('avancer', 'mp', 'morceau', 1);
+assert(ep.fin == 1 && abs(ep.t - 0.05) < 1e-12 && ep.course > 0, ...
+       'une simulation neuve prend la duree donnee, avance d''un vingtieme');
+matlibre_sl_pas('arreter', 'mp');
+fprintf('simulation par morceaux : ok\n');
+
 disp('simulink modeles : toutes les verifications passent');

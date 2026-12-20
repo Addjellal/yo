@@ -93,6 +93,13 @@ public:
     QTreeWidget* explorateur() const { return explorateur_; }
     ToileSimulink* toile() const { return toile_; }
     QLabel* description() const { return description_; }
+    // La simulation de l'éditeur : en lecture (« Simuler » tourne, morceau
+    // après morceau), et l'instant simulé que montre la barre d'état.
+    bool enLecture() const { return lecture_; }
+    QLabel* tempsSimule() const { return tempsSimule_; }
+    QAction* actionPause() const { return aPause_; }
+    QAction* actionPas() const { return aPas_; }
+    QAction* actionArreter() const { return aArreter_; }
     QString modeleChoisi() const;
     QString modeleAffiche() const { return affiche_; }
     // Le chemin ouvert dans le modèle : vide en surface, « boite » ou
@@ -125,7 +132,14 @@ signals:
 
 private slots:
     void ouvrirSchema();
+    // « Simuler » (Ctrl+T, F5) mène la simulation par morceaux, pour que
+    // « Pause » puisse l'arrêter entre deux ; « Pas suivant » avance d'un
+    // pas, « Arrêter » (Ctrl+Maj+T) l'abandonne. La barre d'état montre
+    // l'instant simulé.
     void simuler();
+    void mettreEnPause();
+    void pasSuivant();
+    void arreterSimulation();
     void insererBloc();
     void enregistrerModele();
     void genererProgramme();
@@ -232,6 +246,18 @@ private:
     QPushButton* bInserer_;
     QAction* aOuvrir_ = nullptr;
     QAction* aSimuler_ = nullptr;
+    QAction* aPause_ = nullptr;
+    QAction* aPas_ = nullptr;
+    QAction* aArreter_ = nullptr;
+    QLabel* tempsSimule_ = nullptr;
+    // La lecture en cours : le morceau qu'on attend (sa simulation, son
+    // rang), pour reconnaître sa réponse parmi les schémas qui arrivent.
+    bool lecture_ = false;
+    bool attendNeuve_ = false;
+    int courseAttendue_ = 0;
+    int morceauAttendu_ = 0;
+    void envoyerMorceau(const QString& duree, bool neuve);
+    void suivreSimulation(const SimulationSchema& simulation);
     QAction* aEnregistrer_ = nullptr;
     QAction* aProgramme_ = nullptr;
     QAction* aRemonter_ = nullptr;

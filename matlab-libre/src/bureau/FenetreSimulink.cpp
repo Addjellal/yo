@@ -13,6 +13,7 @@
 #include <QAbstractItemView>
 #include <QHeaderView>
 #include <QLabel>
+#include <QTimer>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPalette>
@@ -605,6 +606,12 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
     addDockWidget(Qt::RightDockWidgetArea, dockModeles);
 
     statusBar()->showMessage(QStringLiteral("Prêt."));
+    // L'instant simulé, à droite de la barre d'état, comme dans Simulink
+    // (« The status bar shows the simulation time of the time step that
+    // most recently computed output values »).
+    tempsSimule_ = new QLabel;
+    tempsSimule_->setObjectName(QStringLiteral("tempsSimule"));
+    statusBar()->addPermanentWidget(tempsSimule_);
     construireBibliotheque();
     definirModeles({});
 
@@ -679,22 +686,33 @@ void FenetreSimulink::envoyerModification(const QString& corps,
                                           const QString& annonce) {
     const QString modele = modeleChoisi();
     if (modele.isEmpty() || corps.isEmpty()) return;
+    QString ligne;
     if (chemin_.isEmpty()) {
-        emit commandeDemandee(
-            QStringLiteral("matlibre_sl_pile('poser', %1); %2").arg(modele, corps));
+        ligne = QStringLiteral("matlibre_sl_pile('poser', %1); %2").arg(modele, corps);
     } else {
         // Dans un sous-systeme, le geste ne porte pas sur le modele mais
         // sur celui qu'il abrite : on le sort, on le modifie, on le
         // repose. Le tout tient en une ligne -- il le faut, la console
         // refusant la seconde -- et Ctrl+Z le defait d'un coup, puisque
         // c'est le modele entier qui est mis en reserve avant.
-        emit commandeDemandee(
-            QStringLiteral("matlibre_sl_pile('poser', %1); "
-                           "matlibre_sl_travail = matlibre_sl_dedans(%1, '%2'); %3 "
-                           "%1 = matlibre_sl_remplacer(%1, '%2', matlibre_sl_travail); "
-                           "clear matlibre_sl_travail;")
-                .arg(modele, chemin_, corps));
+        ligne = QStringLiteral("matlibre_sl_pile('poser', %1); "
+                               "matlibre_sl_travail = matlibre_sl_dedans(%1, '%2'); %3 "
+                               "%1 = matlibre_sl_remplacer(%1, '%2', matlibre_sl_travail); "
+                               "clear matlibre_sl_travail;")
+                    .arg(modele, chemin_, corps);
     }
+    // Un modèle qu'on change ne se simule plus comme avant : la simulation
+    // en cours, qui repartirait d'un état qui ne lui correspond plus,
+    // s'arrête.
+    if (lecture_ || dernier_.simulation.active) {
+        lecture_ = false;
+        dernier_.simulation = SimulationSchema();
+        emit commandeDemandee(
+            QStringLiteral("matlibre_sl_pas('arreter', '%1'); %2").arg(modele, ligne));
+        poserEtat(annonce + QStringLiteral(" La simulation en cours s'arrête."));
+        return;
+    }
+    emit commandeDemandee(ligne);
     poserEtat(annonce);
 }
 
@@ -1250,9 +1268,29 @@ void FenetreSimulink::construireBarre() {
     connect(aOuvrir_, &QAction::triggered, this, &FenetreSimulink::ouvrirSchema);
     barre->addSeparator();
 
+    // Les commandes de la simulation, avec les raccourcis de Simulink
+    // (« Keyboard Shortcuts and Mouse Actions » : « Start simulation
+    // Ctrl+T or F5 », « Stop simulation Ctrl+Shift+T »).
     aSimuler_ = barre->addAction(iconeDessinee(QStringLiteral("executer"), 20),
                                  QStringLiteral("Simuler"));
+    aSimuler_->setShortcuts({QKeySequence(QStringLiteral("Ctrl+T")), QKeySequence(Qt::Key_F5)});
+    aSimuler_->setToolTip(QStringLiteral("Lancer la simulation, ou la reprendre après une "
+                                         "pause (Ctrl+T, F5)"));
     connect(aSimuler_, &QAction::triggered, this, &FenetreSimulink::simuler);
+    aPause_ = barre->addAction(iconeDessinee(QStringLiteral("pause"), 20),
+                               QStringLiteral("Pause"));
+    aPause_->setToolTip(QStringLiteral("Suspendre la simulation ; « Simuler » la reprend"));
+    connect(aPause_, &QAction::triggered, this, &FenetreSimulink::mettreEnPause);
+    aPas_ = barre->addAction(iconeDessinee(QStringLiteral("pasapas"), 20),
+                             QStringLiteral("Pas suivant"));
+    aPas_->setToolTip(QStringLiteral("Avancer la simulation d'un pas ; le premier s'arrête "
+                                     "à l'instant initial"));
+    connect(aPas_, &QAction::triggered, this, &FenetreSimulink::pasSuivant);
+    aArreter_ = barre->addAction(iconeDessinee(QStringLiteral("arret"), 20),
+                                 QStringLiteral("Arrêter"));
+    aArreter_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")));
+    aArreter_->setToolTip(QStringLiteral("Arrêter la simulation (Ctrl+Maj+T)"));
+    connect(aArreter_, &QAction::triggered, this, &FenetreSimulink::arreterSimulation);
     barre->addWidget(new QLabel(QStringLiteral("  durée ")));
     duree_ = new QLineEdit(QStringLiteral("10"));
     duree_->setMaximumWidth(70);
@@ -1758,6 +1796,7 @@ void FenetreSimulink::definirSchema(const SchemaSimulink& schema) {
     affiche_ = schema.nom;
     dernier_ = schema;
     toile_->definirSchema(schema);
+    suivreSimulation(schema.simulation);
     // La barre montre les réglages du modèle : son solveur, sa durée. Ce
     // n'est pas un choix de l'utilisateur, rien ne doit partir.
     if (chemin_.isEmpty() && !schema.configuration.isEmpty()) {
@@ -1873,7 +1912,11 @@ void FenetreSimulink::montrerBloc() {
 void FenetreSimulink::ajusterBoutons() {
     const bool choisi = !modeleChoisi().isEmpty();
     if (aOuvrir_) aOuvrir_->setEnabled(choisi);
-    if (aSimuler_) aSimuler_->setEnabled(choisi);
+    if (aSimuler_) aSimuler_->setEnabled(choisi && !lecture_);
+    const bool active = choisi && dernier_.simulation.active;
+    if (aPause_) aPause_->setEnabled(lecture_);
+    if (aPas_) aPas_->setEnabled(choisi && !lecture_);
+    if (aArreter_) aArreter_->setEnabled(lecture_ || active);
     if (aEnregistrer_) aEnregistrer_->setEnabled(choisi);
     if (aProgramme_) aProgramme_->setEnabled(choisi);
 }
@@ -1908,7 +1951,7 @@ void FenetreSimulink::ouvrirSchema() {
 
 void FenetreSimulink::simuler() {
     const QString nom = modeleChoisi();
-    if (nom.isEmpty()) return;
+    if (nom.isEmpty() || lecture_) return;
     bool nombre = false;
     const double fin = duree_->text().toDouble(&nombre);
     if (!nombre || !(fin > 0)) {
@@ -1917,17 +1960,107 @@ void FenetreSimulink::simuler() {
     }
     // Le résultat reste dans l'espace de travail sous « resultatSimulink » :
     // la simulation n'est pas un cul-de-sac, on la reprend au clavier. Le
-    // solveur n'y parait pas : il est sur le modèle, où la liste de la
-    // barre et la boîte de configuration l'ont posé, et SIM l'y lit.
+    // solveur est sur le modèle, où la barre et la boîte de configuration
+    // l'ont posé, et SIM l'y lit. Une simulation en pause reprend où elle
+    // en était.
+    const SimulationSchema& encours = dernier_.simulation;
+    const bool reprise = encours.active && !encours.terminee;
+    lecture_ = true;
+    envoyerMorceau(QStringLiteral("'morceau'"), !reprise);
     const QString choisi = solveur_ ? solveur_->currentText() : QString();
-    emit commandeDemandee(
-        QStringLiteral("resultatSimulink = sim(%1, %2); "
-                       "matlibre_sl_oscillo(resultatSimulink, %1);")
-            .arg(nom, duree_->text()));
-    poserEtat(QStringLiteral("Simulation de « %1 » sur %2 s par %3 ; ses Scopes montrent "
-                             "le résultat, et le relevé entier est dans resultatSimulink.")
-                  .arg(nom, duree_->text(),
-                       choisi.isEmpty() ? QStringLiteral("ode1") : choisi));
+    poserEtat(reprise ? QStringLiteral("Simulation de « %1 » reprise.").arg(nom)
+                      : QStringLiteral("Simulation de « %1 » sur %2 s par %3 ; ses Scopes "
+                                       "montrent le résultat, et le relevé entier est dans "
+                                       "resultatSimulink.")
+                            .arg(nom, duree_->text(),
+                                 choisi.isEmpty() ? QStringLiteral("ode1") : choisi));
+    ajusterBoutons();
+}
+
+// Un morceau de simulation : MATLIBRE_SL_PAS avance du morceau DUREE. Une
+// simulation neuve abandonne la précédente et prend la durée de la barre.
+void FenetreSimulink::envoyerMorceau(const QString& duree, bool neuve) {
+    const QString nom = modeleChoisi();
+    if (nom.isEmpty()) return;
+    attendNeuve_ = neuve;
+    courseAttendue_ = dernier_.simulation.course;
+    morceauAttendu_ = neuve ? 1 : dernier_.simulation.morceaux + 1;
+    if (neuve)
+        emit commandeDemandee(QStringLiteral("matlibre_sl_pas('arreter', '%1'); "
+                                             "matlibre_sl_pas('avancer', '%1', %2, %3);")
+                                  .arg(nom, duree, duree_->text()));
+    else
+        emit commandeDemandee(
+            QStringLiteral("matlibre_sl_pas('avancer', '%1', %2);").arg(nom, duree));
+}
+
+void FenetreSimulink::mettreEnPause() {
+    if (!lecture_) return;
+    lecture_ = false;
+    poserEtat(QStringLiteral("Simulation en pause à T=%1 ; « Simuler » la reprend, « Pas "
+                             "suivant » avance d'un pas.")
+                  .arg(dernier_.simulation.t, 0, 'g', 6));
+    ajusterBoutons();
+}
+
+void FenetreSimulink::pasSuivant() {
+    if (modeleChoisi().isEmpty() || lecture_) return;
+    const SimulationSchema& encours = dernier_.simulation;
+    envoyerMorceau(QStringLiteral("'pas'"), !(encours.active && !encours.terminee));
+    poserEtat(QStringLiteral("Un pas de simulation."));
+}
+
+void FenetreSimulink::arreterSimulation() {
+    const QString nom = modeleChoisi();
+    if (nom.isEmpty()) return;
+    lecture_ = false;
+    emit commandeDemandee(QStringLiteral("matlibre_sl_pas('arreter', '%1');").arg(nom));
+    poserEtat(QStringLiteral("Simulation arrêtée ; son relevé reste dans resultatSimulink."));
+    ajusterBoutons();
+}
+
+// Chaque schéma porte l'état de la simulation : l'instant simulé pour la
+// barre d'état, les valeurs des ports pour les étiquettes des fils, et,
+// pendant la lecture, la réponse au morceau envoyé — on envoie alors le
+// suivant, ou l'on s'arrête à la fin ou sur une erreur.
+void FenetreSimulink::suivreSimulation(const SimulationSchema& simulation) {
+    const QString prefixe = chemin_.isEmpty() ? QString() : chemin_ + QLatin1Char('/');
+    QMap<QString, QString> vue;
+    for (auto it = simulation.valeurs.constBegin(); it != simulation.valeurs.constEnd(); ++it) {
+        if (!it.key().startsWith(prefixe)) continue;
+        const QString reste = it.key().mid(prefixe.size());
+        const int deuxPoints = reste.lastIndexOf(QLatin1Char(':'));
+        if (deuxPoints < 0 || reste.left(deuxPoints).contains(QLatin1Char('/'))) continue;
+        vue.insert(reste, it.value());
+    }
+    toile_->definirValeurs(vue, simulation.active, simulation.t);
+    tempsSimule_->setText(simulation.active
+                              ? QStringLiteral("T=%1").arg(simulation.t, 0, 'g', 6)
+                              : QString());
+    if (lecture_) {
+        const bool repondu =
+            attendNeuve_ ? (simulation.active && simulation.course != courseAttendue_ &&
+                            simulation.morceaux >= 1)
+                         : (simulation.course == courseAttendue_ &&
+                            simulation.morceaux >= morceauAttendu_);
+        if (repondu) {
+            if (!simulation.erreur.isEmpty() || simulation.terminee) {
+                lecture_ = false;
+                if (simulation.terminee)
+                    poserEtat(QStringLiteral("Simulation terminée à T=%1.")
+                                  .arg(simulation.t, 0, 'g', 6));
+                else
+                    poserEtat(QStringLiteral("Simulation interrompue : %1").arg(simulation.erreur));
+            } else {
+                // Après la fin de la commande : la console accepte alors
+                // la suivante.
+                QTimer::singleShot(0, this, [this] {
+                    if (lecture_) envoyerMorceau(QStringLiteral("'morceau'"), false);
+                });
+            }
+        }
+    }
+    ajusterBoutons();
 }
 
 // La liste des solveurs a changé. Quand c'est l'utilisateur, le choix se

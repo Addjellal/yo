@@ -353,6 +353,12 @@ void dessiner(QPainter& p, const QString& nom, const QRectF& r) {
         triangle(vert, 0.36, 0.50);
         return;
     }
+    if (nom == QLatin1String("pause")) {
+        // Deux barres : la simulation attend.
+        barre(gris, 0.26);
+        barre(gris, 0.58);
+        return;
+    }
     if (nom == QLatin1String("pasapas")) {
         triangle(vert, 0.10, 0.44);
         barre(gris, 0.68);

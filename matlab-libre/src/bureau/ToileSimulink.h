@@ -75,6 +75,15 @@ public:
     // zone ou un sous-système ; vide quand il n'y en a pas. À l'écran.
     QRectF cadreDeSelection() const { return actionCadre_; }
 
+    // Les étiquettes de valeur des fils (Port Value Display) : la valeur de
+    // chaque port de sortie, « bloc:numéro », l'instant où elle a été
+    // calculée, et si une simulation est en cours. Une étiquette s'ajoute
+    // ou s'ôte par signal ; elle ne se range pas dans le modèle.
+    void definirValeurs(const QMap<QString, QString>& valeurs, bool simulation, double t);
+    void basculerEtiquette(int lien);
+    QStringList etiquettes() const { return etiquettes_; }
+    QString texteEtiquette(const QString& port) const;
+
     void zoomer(double facteur);
     void ajusterVue();
     double echelle() const { return echelle_; }
@@ -233,6 +242,9 @@ private:
     QRectF cadreDuNom(int bloc) const;
     int nomSous(const QPointF& ecran) const;
     void validerRenommage();
+    // Le port qui produit le signal du lien : « bloc:numéro ».
+    QString portDuLien(int lien) const;
+    void dessinerEtiquettes(QPainter& peintre, double basRetour) const;
     // Les annotations : où elles sont, ce qu'on y a pris, comment on les
     // peint, et le menu des actions d'une sélection tracée.
     QRectF cadreAnnotation(int k) const;   // à l'écran, texte compris
@@ -286,6 +298,13 @@ private:
     // Le champ du renommage, et le bloc qu'il renomme.
     QLineEdit* champNom_ = nullptr;
     QString renomme_;
+    // Les valeurs des ports, et les étiquettes posées sur les fils ; celles
+    // qui attendent que la simulation avance pour montrer une valeur.
+    QMap<QString, QString> valeurs_;
+    bool simulationEnCours_ = false;
+    double tValeurs_ = 0;
+    QStringList etiquettes_;
+    QStringList sansDonnee_;
     // Les annotations et les zones, celle qui est choisie (rang), et celle
     // dont le champ retape le texte (numéro, 0 : aucune).
     QVector<AnnotationToile> annotations_;

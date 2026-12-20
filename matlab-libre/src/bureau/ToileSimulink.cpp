@@ -148,6 +148,8 @@ void ToileSimulink::definirSchema(const SchemaSimulink& schema) {
         ajusterVue();
         if (champNom_) champNom_->hide();
         renomme_.clear();
+        etiquettes_.clear();
+        sansDonnee_.clear();
         annotEditee_ = 0;
         titreAttendu_ = false;
     }
@@ -915,6 +917,13 @@ QMenu* ToileSimulink::menuDuLien(int lien, QWidget* parent) {
     journaliser->setChecked(signalJournalise(lien));
     connect(journaliser, &QAction::toggled, this,
             [this, lien](bool actif) { journaliserSignal(lien, actif); });
+    // « Right-click a selection of one or more signals, and then click
+    // Show port value label » : la page « View Signal Values Using Port
+    // Value Labels ».
+    QAction* valeur = menu->addAction(QStringLiteral("Afficher la valeur du port"));
+    valeur->setCheckable(true);
+    valeur->setChecked(etiquettes_.contains(portDuLien(lien)));
+    connect(valeur, &QAction::triggered, this, [this, lien] { basculerEtiquette(lien); });
     return menu;
 }
 
@@ -1038,6 +1047,7 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
     const double rayon = qBound(2.0, 0.07 * echelle_, 4.5);
     for (const QPointF& j : jonctions()) peintre.drawEllipse(versEcran(j), rayon, rayon);
     peintre.setBrush(Qt::NoBrush);
+    dessinerEtiquettes(peintre, basRetour);
     // Les connexions physiques : sans flèche, puisqu'elles n'ont pas de sens.
     for (int k = 0; k < connexions_.size(); ++k) {
         const QVector<QPointF> points = traceConnexion(connexions_[k]);
@@ -1381,6 +1391,10 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
     }
     if (!ajoute) choisis_.clear();
     lienChoisi_ = lienSous(ecran);
+    // Pendant une simulation, un clic sur un fil pose ou ôte son étiquette
+    // de valeur (« During simulation, by default, clicking a signal line
+    // adds or removes the port value label »).
+    if (simulationEnCours_ && lienChoisi_ >= 0 && !ajoute) basculerEtiquette(lienChoisi_);
     connexionChoisie_ = lienChoisi_ < 0 ? connexionSous(ecran) : -1;
     if (lienChoisi_ < 0 && connexionChoisie_ < 0) {
         // Sur le vide : on trace un rectangle, et ce qu'il touche est pris.
@@ -1989,4 +2003,89 @@ void ToileSimulink::creerZone(const QRectF& cadre) {
 void ToileSimulink::attendreTexte() {
     idsAvantZone_ = numerosAnnotations();
     titreAttendu_ = true;
+}
+
+// --- les valeurs des ports ----------------------------------------------------
+
+QString ToileSimulink::portDuLien(int lien) const {
+    if (lien < 0 || lien >= liens_.size()) return QString();
+    const LienToile& l = liens_[lien];
+    if (l.source < 1 || l.source > blocs_.size()) return QString();
+    return QStringLiteral("%1:%2").arg(blocs_[l.source - 1].nom).arg(l.sortie);
+}
+
+// Les valeurs arrivent avec chaque schéma. Une simulation qui a avancé
+// donne une valeur aux étiquettes qui n'en avaient pas encore.
+void ToileSimulink::definirValeurs(const QMap<QString, QString>& valeurs, bool simulation,
+                                   double t) {
+    if (!simulation || t != tValeurs_) sansDonnee_.clear();
+    if (!simulation) {
+        // Sans simulation, une étiquette attend la prochaine.
+        sansDonnee_ = etiquettes_;
+    }
+    valeurs_ = valeurs;
+    simulationEnCours_ = simulation;
+    tValeurs_ = t;
+    update();
+}
+
+// Une étiquette posée montre « pas encore de donnée » jusqu'à ce que la
+// simulation avance (« the label initially shows no data yet ») ; ôtée,
+// elle ne garde rien.
+void ToileSimulink::basculerEtiquette(int lien) {
+    const QString port = portDuLien(lien);
+    if (port.isEmpty()) return;
+    if (etiquettes_.contains(port)) {
+        etiquettes_.removeAll(port);
+        sansDonnee_.removeAll(port);
+        emit etatChange(QStringLiteral("Étiquette de valeur ôtée du signal de %1.").arg(port));
+    } else {
+        etiquettes_ << port;
+        sansDonnee_ << port;
+        emit etatChange(QStringLiteral("Étiquette de valeur posée sur le signal de %1 ; "
+                                       "elle se remplit quand la simulation avance.")
+                            .arg(port));
+    }
+    update();
+}
+
+QString ToileSimulink::texteEtiquette(const QString& port) const {
+    if (sansDonnee_.contains(port) || !simulationEnCours_)
+        return QStringLiteral("pas encore de donnée");
+    // Un port que la simulation ne range pas à part — la sortie d'un
+    // sous-système, que le schéma aplati ne garde pas — est inaccessible.
+    return valeurs_.value(port, QStringLiteral("inaccessible"));
+}
+
+void ToileSimulink::dessinerEtiquettes(QPainter& peintre, double basRetour) const {
+    if (etiquettes_.isEmpty()) return;
+    peintre.save();
+    QFont police = font();
+    police.setPixelSize(qMax(8, int(std::lround(0.28 * echelle_))));
+    peintre.setFont(police);
+    const QFontMetricsF mesure(police);
+    for (const QString& port : etiquettes_) {
+        int lien = -1;
+        for (int k = 0; k < liens_.size() && lien < 0; ++k)
+            if (portDuLien(k) == port) lien = k;
+        if (lien < 0) continue;
+        const QVector<QPointF> points = traceLien(liens_[lien], basRetour);
+        if (points.size() < 2) continue;
+        const QPointF source = versEcran(points[0]);
+        const QString texte = texteEtiquette(port);
+        const double l = mesure.horizontalAdvance(texte) + 8;
+        const double h = mesure.height() + 4;
+        // Au-dessus du nom du signal, s'il en a un.
+        const double hauteurNom = liens_[lien].nom.isEmpty() ? 0.0 : 0.35 * echelle_;
+        const QRectF cadre(source.x() + 0.2 * echelle_,
+                           source.y() - 0.3 * echelle_ - hauteurNom - h, l, h);
+        peintre.setPen(QPen(QColor(0x8c, 0x8c, 0x8c), 1.0));
+        peintre.setBrush(QColor(0xff, 0xfb, 0xe6));
+        peintre.drawRoundedRect(cadre, 3, 3);
+        peintre.drawLine(QPointF(cadre.left() + 4, cadre.bottom()),
+                         QPointF(source.x() + 0.12 * echelle_, source.y()));
+        peintre.setPen(kTrait);
+        peintre.drawText(cadre, Qt::AlignCenter, texte);
+    }
+    peintre.restore();
 }

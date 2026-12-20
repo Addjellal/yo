@@ -3177,8 +3177,9 @@ end
                 }
                 verifier(lienCorrecteur >= 0, "le lien qui part du correcteur est dans la liste");
                 QMenu* menu = toile->menuDuLien(lienCorrecteur, simulink);
-                verifier(menu != nullptr && menu->actions().size() == 2,
-                         "le menu d'un lien : nommer le signal, le journaliser");
+                verifier(menu != nullptr && menu->actions().size() == 3,
+                         "le menu d'un lien : nommer le signal, le journaliser, afficher sa "
+                         "valeur");
                 QAction* journaliser = menu ? menu->actions().value(1) : nullptr;
                 verifier(journaliser && journaliser->isCheckable() &&
                              !journaliser->isChecked(),
@@ -3561,11 +3562,17 @@ end
             // releve reste dans l'espace de travail.
             QMetaObject::invokeMethod(simulink, "simuler");
             QCoreApplication::processEvents();
-            verifier(commandeVue.startsWith(
-                         QLatin1String("resultatSimulink = sim(modeleDuBureau, 10)")),
-                     "« Simuler » lance SIM sur la duree affichee");
-            verifier(attendre([&] { return !fenetre.occupe(); }, 30000),
+            verifier(commandeVue.startsWith(QLatin1String(
+                         "matlibre_sl_pas('arreter', 'modeleDuBureau'); "
+                         "matlibre_sl_pas('avancer', 'modeleDuBureau', 'morceau', 10)")),
+                     "« Simuler » lance la simulation sur la duree affichee, par morceaux");
+            verifier(attendre([&] {
+                         QCoreApplication::processEvents();
+                         return !fenetre.occupe() && !simulink->enLecture();
+                     }, 60000),
                      "et la simulation aboutit");
+            verifier(simulink->tempsSimule()->text() == QLatin1String("T=10"),
+                     "la barre d'etat montre l'instant simule atteint, T=10");
             // Les Scopes du modele montrent le resultat, chacun dans sa
             // fenetre a son nom, comme dans Simulink.
             auto fenetreDuScope = [&]() -> FenetreFigure* {
@@ -3617,10 +3624,14 @@ end
             commandeVue.clear();
             QMetaObject::invokeMethod(simulink, "simuler");
             QCoreApplication::processEvents();
-            verifier(commandeVue.startsWith(
-                         QLatin1String("resultatSimulink = sim(modeleDuBureau, 10)")),
-                     "SIM n'a plus a le recevoir : il est sur le modele");
-            verifier(attendre([&] { return !fenetre.occupe(); }, 30000),
+            verifier(commandeVue.startsWith(QLatin1String(
+                         "matlibre_sl_pas('arreter', 'modeleDuBureau'); "
+                         "matlibre_sl_pas('avancer', 'modeleDuBureau', 'morceau', 10)")),
+                     "le solveur n'a plus a etre donne : il est sur le modele");
+            verifier(attendre([&] {
+                         QCoreApplication::processEvents();
+                         return !fenetre.occupe() && !simulink->enLecture();
+                     }, 60000),
                      "et la simulation par ode4 aboutit");
             {
                 const int avantSolveur = console->toPlainText().size();
@@ -3636,6 +3647,113 @@ end
                                 QLatin1String("ode4");
                      }, 20000),
                      "la barre suit le solveur du modele");
+
+            // --- lancer, suspendre, avancer pas a pas, arreter -----------
+            //
+            // Simulink (« Step Through Simulations Using the Simulink
+            // Editor ») : le premier « Step Forward » s'arrete a l'instant
+            // initial, chacun des suivants avance d'un pas ; la barre d'etat
+            // montre l'instant simule. (« View Signal Values Using Port
+            // Value Labels ») : pendant la simulation, un clic sur un fil
+            // pose son etiquette de valeur, qui dit « no data yet » jusqu'au
+            // pas suivant.
+            {
+                ToileSimulink* t = simulink->toile();
+                auto finie = [&] {
+                    return attendre([&] {
+                        QCoreApplication::processEvents();
+                        return !fenetre.occupe() && !simulink->enLecture();
+                    }, 60000);
+                };
+                auto temps = [&] { return simulink->tempsSimule()->text(); };
+                verifier(simulink->findChild<QAction*>() != nullptr &&
+                             simulink->actionArreter()->shortcut() ==
+                                 QKeySequence(QStringLiteral("Ctrl+Shift+T")),
+                         "« Arreter » repond a Ctrl+Maj+T, comme dans Simulink");
+                verifier(simulink->actionPas()->isEnabled() && !simulink->actionPause()->isEnabled(),
+                         "hors lecture : « Pas suivant » offert, « Pause » non");
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                verifier(finie() && attendre([&] { return temps() == QLatin1String("T=0"); },
+                                             20000),
+                         "le premier pas s'arrete a l'instant initial : T=0");
+                // Le pas : celui du modele, FixedStep, s'il en a un ; sinon
+                // (StopTime - StartTime) / 50, ce que Simulink prend pour 'auto'.
+                envoyer(fenetre, QStringLiteral(
+                    "disp(['PAS ' num2str(get_param(modeleDuBureau, 'FixedStep'))])"));
+                verifier(finie(), "le pas du modele se lit");
+                const QString sortiePas = console->toPlainText();
+                const int ouPas = sortiePas.lastIndexOf(QLatin1String("PAS "));
+                const QString textePas = sortiePas.mid(ouPas + 4).section(QLatin1Char('\n'), 0, 0)
+                                             .trimmed();
+                const double pas = textePas == QLatin1String("auto") ? 0.2 : textePas.toDouble();
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                verifier(finie() && attendre([&] {
+                             return temps() == QStringLiteral("T=%1").arg(pas, 0, 'g', 6);
+                         }, 20000),
+                         qPrintable(QStringLiteral("le suivant avance d'un pas : T=%1 (%2)")
+                                        .arg(pas).arg(temps())));
+                const int fil = t->lienEntre(QStringLiteral("correcteur"), QStringLiteral("sortie"));
+                verifier(fil >= 0, "le fil de correcteur a sortie");
+                const QPointF surFil = t->pointSurLien(fil);
+                QMouseEvent presse(QEvent::MouseButtonPress, surFil, t->mapToGlobal(surFil),
+                                   Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(t, &presse);
+                QMouseEvent lache(QEvent::MouseButtonRelease, surFil, t->mapToGlobal(surFil),
+                                  Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(t, &lache);
+                verifier(t->etiquettes() == QStringList({QStringLiteral("correcteur:1")}) &&
+                             t->texteEtiquette(QStringLiteral("correcteur:1")) ==
+                                 QStringLiteral("pas encore de donnée"),
+                         "un clic sur le fil pose son etiquette, sans valeur encore");
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                verifier(finie() && attendre([&] {
+                             return temps() == QStringLiteral("T=%1").arg(2 * pas, 0, 'g', 6);
+                         }, 20000),
+                         "un pas de plus");
+                const QString valeur = t->texteEtiquette(QStringLiteral("correcteur:1"));
+                bool chiffre = false;
+                valeur.toDouble(&chiffre);
+                verifier(chiffre, qPrintable(QStringLiteral(
+                                      "l'etiquette montre la valeur du signal (%1)").arg(valeur)));
+                if (const char* capture = std::getenv("MATLIBRE_CAPTURE_PAS"))
+                    simulink->grab().save(QString::fromLocal8Bit(capture));
+                // Lancer, puis suspendre : la simulation s'arrete entre deux
+                // morceaux, et « Simuler » la reprend jusqu'au bout.
+                QMetaObject::invokeMethod(simulink, "simuler");
+                verifier(simulink->enLecture() && simulink->actionPause()->isEnabled(),
+                         "« Simuler » reprend la lecture ; « Pause » est offert");
+                const QString avantPause = temps();
+                QMetaObject::invokeMethod(simulink, "mettreEnPause");
+                // Le morceau parti avant la pause s'acheve ; aucun ne le suit.
+                verifier(finie() && attendre([&] {
+                             QCoreApplication::processEvents();
+                             return temps() != avantPause;
+                         }, 30000),
+                         "« Pause » suspend la lecture apres le morceau en cours");
+                bool nombreT = false;
+                const double enPause = temps().mid(2).toDouble(&nombreT);
+                verifier(nombreT && enPause > 2 * pas && enPause < 10,
+                         qPrintable(QStringLiteral("en pause en cours de route (%1)").arg(temps())));
+                QMetaObject::invokeMethod(simulink, "simuler");
+                verifier(finie() && attendre([&] { return temps() == QLatin1String("T=10"); },
+                                             20000),
+                         "« Simuler » la mene jusqu'a StopTime");
+                QMetaObject::invokeMethod(simulink, "arreterSimulation");
+                verifier(attendre([&] {
+                             QCoreApplication::processEvents();
+                             return !fenetre.occupe() && temps().isEmpty();
+                         }, 20000),
+                         "« Arreter » l'abandonne : la barre ne montre plus d'instant");
+                verifier(t->texteEtiquette(QStringLiteral("correcteur:1")) ==
+                             QStringLiteral("pas encore de donnée"),
+                         "et l'etiquette attend la prochaine simulation");
+                t->basculerEtiquette(fil);
+                verifier(t->etiquettes().isEmpty(), "l'etiquette s'ote");
+                for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
+                    if (f->isVisible() && f->windowTitle().endsWith(QLatin1String("oscillo")))
+                        f->close();
+                QCoreApplication::processEvents();
+            }
 
             // Ctrl+E : les parametres de configuration. La boite montre
             // les reglages du modele, et ce qu'on y change part en un seul

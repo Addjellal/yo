@@ -3133,6 +3133,57 @@ MATLIBRE_SL_PARAMETRE Ce que valent les objets Simulink.Parameter.
   Voir aussi SIMULINK.PARAMETER, SIMULINK.SIGNAL, MATLIBRE_SL_EXPRESSION.
 ```
 
+## `matlibre_sl_pas`
+
+```
+MATLIBRE_SL_PAS La simulation de l'éditeur, menée par morceaux.
+  Les boutons « Lancer », « Pause », « Pas suivant » et « Arrêter » de
+  l'éditeur du bureau mènent une simulation qu'on peut interrompre et
+  reprendre. Chaque morceau est un appel à SIM qui repart de l'état de
+  fonctionnement laissé par le précédent (SaveOperatingPoint,
+  LoadInitialState) : enchaînés, les morceaux rendent ce que rendrait
+  une seule simulation. L'état de la simulation en cours est gardé ici,
+  modèle par modèle ; il n'est pas rangé dans le modèle.
+
+  E = MATLIBRE_SL_PAS('avancer',NOM,DUREE) avance de DUREE secondes la
+      simulation du modèle que porte la variable NOM de l'espace de
+      base, en la commençant s'il n'y en a pas, sans dépasser StopTime.
+      DUREE 'pas' avance d'un pas : le pas fixe du modèle, ou son pas
+      maximal, ou, quand ils valent 'auto', (StopTime - StartTime) / 50,
+      ce que la page « Max step size » de Simulink donne pour 'auto' ;
+      le premier pas d'une simulation s'arrête à StartTime.
+      DUREE 'morceau' avance d'un vingtième de la simulation : c'est le
+      pas de « Lancer », qui laisse la pause possible entre deux.
+      Le résultat cumulé est rangé dans resultatSimulink ; à StopTime,
+      les Scopes du modèle le montrent (MATLIBRE_SL_OSCILLO).
+  E = MATLIBRE_SL_PAS('avancer',NOM,DUREE,FIN) prend FIN pour StopTime
+      quand la simulation commence.
+  E = MATLIBRE_SL_PAS('etat',NOM) l'état de la simulation en cours.
+  E = MATLIBRE_SL_PAS('arreter',NOM) l'abandonne ; le résultat cumulé
+      reste dans resultatSimulink.
+
+  E porte les champs actif (une simulation est en cours), t (l'instant
+  atteint), debut, fin (StartTime et StopTime), termine (StopTime est
+  atteint), course (le numéro de la simulation, propre à chacune),
+  morceaux (le nombre d'avancées demandées), erreur (celle du
+  dernier morceau, ou ''), et, pour chaque port de sortie de chaque bloc, ports (son
+  nom, « bloc:numéro », le chemin du bloc pris sous le modèle) et
+  valeurs (sa valeur au dernier pas calculé, écrite comme l'éditeur la
+  montre sur le fil).
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     m = add_block(new_system('m'), 'constant', 'c', 'Value', 2);
+     m = add_line(add_block(m, 'integrator', 'x'), 'c', 'x');
+     e = matlibre_sl_pas('avancer', 'm', 1);
+     e.t                                    % 1
+     e.valeurs{strcmp(e.ports, 'x:1')}      % '2'
+     e = matlibre_sl_pas('arreter', 'm');
+
+  Voir aussi SIM, MATLIBRE_SL_OSCILLO.
+```
+
 ## `matlibre_sl_physique`
 
 ```
