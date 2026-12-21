@@ -114,13 +114,22 @@ CLEAR  Efface des variables de l'espace de travail.
 ```
 COMPUTER  Nom de la plate-forme.
     COMPUTER rend 'GLNXA64', 'MACA64', 'PCWIN64'… selon le système.
+    [NOM,TAILLE,ORDRE] = COMPUTER rend aussi le plus grand nombre
+    d'éléments d'un tableau, 2^48-1, et l'ordre des octets : 'L' quand
+    l'octet de poids faible vient d'abord, 'B' sinon.
+    COMPUTER('arch') rend l'architecture : 'glnxa64', 'maca64', 'win64'.
 
     Syntaxe
-       c = computer
+       nom = computer
+       [nom,taille] = computer
+       [nom,taille,ordre] = computer
+       architecture = computer('arch')
 
     Exemples
        computer
        ispc || isunix || ismac
+       [~, taille] = computer;
+       taille == 2^48 - 1                 % 1
 
     Voir aussi ISPC, ISUNIX, ISMAC, VERSION.
 ```
@@ -150,11 +159,16 @@ COPYFILE  Copie un fichier.
 ## `delete`
 
 ```
-DELETE  Supprime un fichier.
+DELETE  Supprime un fichier ou un objet.
     DELETE(NOM) efface le fichier ; le motif '*.txt' en efface plusieurs.
+    DELETE(H) supprime un objet graphique, ou un objet « handle » : sa
+    méthode delete s'exécute s'il en a une, puis aucune de ses copies ne
+    vaut plus rien (ISVALID rend faux). Le supprimer de nouveau ne fait
+    rien.
 
     Syntaxe
        delete(nom)
+       delete(h)
 
     Exemples
        f = fullfile(tempdir, 'essai.txt');
@@ -162,7 +176,7 @@ DELETE  Supprime un fichier.
        delete(f);
        isfile(f)                      % 0
 
-    Voir aussi RMDIR, ISFILE, DIR, MOVEFILE.
+    Voir aussi RMDIR, ISFILE, DIR, MOVEFILE, ISVALID, CLEAR.
 ```
 
 ## `diary`
@@ -460,6 +474,27 @@ ISUNIX  Tourne-t-on sous Linux ou macOS.
        ispc + isunix                  % l'un ou l'autre
 
     Voir aussi ISPC, ISMAC, COMPUTER.
+```
+
+## `isvalid`
+
+```
+ISVALID  L'objet existe-t-il encore.
+    B = ISVALID(H) rend vrai si l'objet « handle » H n'a pas été supprimé
+    par DELETE ; B a la taille de H. Lire une propriété d'un objet
+    supprimé lève « Invalid or deleted object. ».
+
+    Syntaxe
+       B = isvalid(H)
+
+    Exemples
+       h = plot(1:3);
+       isvalid(h)                     % 1
+       delete(h)
+       isvalid(h)                     % 0
+       close
+
+    Voir aussi DELETE, ISGRAPHICS, ISHANDLE.
 ```
 
 ## `lookfor`

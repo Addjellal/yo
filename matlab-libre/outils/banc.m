@@ -8,7 +8,8 @@
 % démarrage d'un parfor, une simulation Simulink — et compare chaque temps
 % à sa référence : le plus lent de trois passages sur le conteneur de
 % développement (quatre cœurs), le 21 novembre 2026, au commit de
-% documentation/reprise.md. Un rapport au-delà de 1,5
+% documentation/reprise.md (jsondecode : le 21 décembre, écrit depuis en
+% C++). Un rapport au-delà de 1,5
 % mérite qu'on regarde ; au-delà de 3, c'est une régression, ou une autre
 % machine. Chaque mesure est la meilleure de trois, pour écarter le bruit.
 % Chaque résultat est aussi vérifié : un banc qui calcule faux ne mesure
@@ -53,7 +54,7 @@ mesures(end + 1, :) = {'eig, 300x300 symetrique', meilleur(@valeursPropres), 0.2
 mesures(end + 1, :) = {'svd, 300x300', meilleur(@valeursSingulieres), 0.44};
 % --- le texte ------------------------------------------------------------
 mesures(end + 1, :) = {'sprintf et strjoin (2e4)', meilleur(@texte), 0.091};
-mesures(end + 1, :) = {'jsondecode (4000 nombres)', meilleur(@json), 0.61};
+mesures(end + 1, :) = {'jsondecode (4000 nombres)', meilleur(@json), 0.019};
 mesures(end + 1, :) = {'regexprep (1e4 lignes)', meilleur(@expressions), 0.036};
 % --- le rendu ------------------------------------------------------------
 mesures(end + 1, :) = {'plot de 1e5 points en SVG', meilleur(@tracePlan), 0.005};

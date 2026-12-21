@@ -22,7 +22,8 @@ BLANKS  Chaîne de N espaces.
 ```
 CELLSTR  Convertit un tableau de caractères en cellule de textes.
     CELLSTR(S) fait une cellule d'une ligne par ligne de S, blancs de fin
-    retirés.
+    retirés. D'un tableau de chaînes, elle garde les dimensions et les
+    blancs.
 
     Syntaxe
        C = cellstr(s)
@@ -31,6 +32,7 @@ CELLSTR  Convertit un tableau de caractères en cellule de textes.
        C = cellstr(char('un','deux'))
        numel(C)                       % 2
        C{2}
+       cellstr(["un" "deux "])        % {'un','deux '}
 
     Voir aussi CHAR, ISCELLSTR, STRSPLIT, STRING.
 ```
@@ -336,6 +338,72 @@ ISSPACE  Quels caractères sont des blancs.
     Voir aussi ISLETTER, ISDIGIT, STRTRIM, REGEXPREP.
 ```
 
+## `jsondecode`
+
+```
+JSONDECODE  Lit un texte JSON et rend la valeur MATLAB.
+    V = JSONDECODE(TXT) traduit le JSON de TXT, un texte ou une chaîne :
+
+       un objet {…}                      une structure
+       un tableau de nombres             une colonne de double
+       un tableau de booléens            une colonne de logical
+       des tableaux de même taille       une matrice, à N dimensions
+       un tableau de textes              une cellule, en colonne
+       des objets de mêmes champs        un tableau de structures
+       tout autre tableau                une cellule, en colonne
+       null parmi des nombres            NaN
+       null ailleurs                     []
+       un texte, true ou false           char, logical
+
+    Un nom qui ne peut pas être celui d'un champ est corrigé par
+    MATLAB.LANG.MAKEVALIDNAME. Un texte qui n'est pas du JSON est refusé,
+    avec la ligne et la colonne de l'erreur.
+
+    Syntaxe
+       value = jsondecode(txt)
+
+    Exemples
+       s = jsondecode('{"nom":"a","valeurs":[1,2,3]}');
+       s.valeurs'                         % 1  2  3
+       jsondecode('[[1,2],[3,4]]')        % [1 2; 3 4]
+       jsondecode('[1,null,3]')'          % 1  NaN  3
+       class(jsondecode('[true,false]'))  % 'logical'
+
+    Voir aussi JSONENCODE, READSTRUCT, WEBREAD, MATLAB.LANG.MAKEVALIDNAME.
+```
+
+## `jsonencode`
+
+```
+JSONENCODE  Écrit une valeur MATLAB en JSON.
+    TXT = JSONENCODE(V) rend le texte JSON de V. Un vecteur donne un
+    tableau, une matrice un tableau de ses lignes, une cellule un tableau
+    lu en colonnes, une structure ou un objet un objet JSON — celui de ses
+    propriétés publiques —, une table un tableau d'objets, une
+    CONTAINERS.MAP un objet, une date, une catégorie ou un membre
+    d'énumération son texte. Une classe qui a sa propre méthode JSONENCODE
+    décide elle-même.
+
+    'ConvertInfAndNaN' : vrai par défaut, NaN et Inf s'écrivent null ; à
+    faux, NaN, Infinity et -Infinity, que le JSON ne connaît pas.
+    'PrettyPrint' : vrai pour un texte sur plusieurs lignes, en retrait.
+
+    Les nombres complexes et les matrices creuses sont refusés.
+
+    Syntaxe
+       txt = jsonencode(data)
+       txt = jsonencode(data,"ConvertInfAndNaN",TF)
+       txt = jsonencode(data,PrettyPrint=TF)
+
+    Exemples
+       jsonencode(struct('a', 1, 'b', 'deux'))   % '{"a":1,"b":"deux"}'
+       jsonencode([1 2; 3 4])                    % '[[1,2],[3,4]]'
+       jsonencode({1 2; 3 4})                    % '[1,3,2,4]'
+       jsonencode([1 NaN])                       % '[1,null]'
+
+    Voir aussi JSONDECODE, WRITESTRUCT, WEBWRITE, STRING.
+```
+
 ## `lower`
 
 ```
@@ -403,18 +471,28 @@ MATLAB.LANG.MAKEUNIQUESTRINGS  Rendre uniques des noms qui se répètent.
 
 ```
 MATLAB.LANG.MAKEVALIDNAME  Rendre un texte utilisable comme nom de variable.
-    MATLAB.LANG.MAKEVALIDNAME(S) remplace ce qui ne peut pas figurer dans
-    un nom de variable — espaces, accents, ponctuation — par des
-    soulignés, et fait précéder d'un « x » un nom qui commencerait par un
-    chiffre. Le résultat est un nom que le langage accepte.
+    N = MATLAB.LANG.MAKEVALIDNAME(S) efface les blancs de S et met en
+    capitale la minuscule qui les suivait, remplace par « _ » chaque
+    caractère qu'un nom ne porte pas — accent, ponctuation —, et fait
+    précéder d'un « x » ce qui ne commence pas par une lettre. S est un
+    texte, une cellule de textes ou un tableau de chaînes.
+
+    [N,MODIFIE] = ... dit aussi quels noms ont changé.
+
+    'ReplacementStyle' : 'underscore', le défaut, 'delete', qui retire les
+    caractères interdits, ou 'hex', qui écrit leur code.
+    'Prefix' : ce qui remplace le « x » de tête.
 
     Syntaxe
        N = matlab.lang.makeValidName(S)
+       N = matlab.lang.makeValidName(S,Name,Value)
+       [N,modified] = matlab.lang.makeValidName(___)
 
     Exemples
-       matlab.lang.makeValidName('mon nom')       % 'mon_nom'
+       matlab.lang.makeValidName('mon nom')       % 'monNom'
        matlab.lang.makeValidName('2eme')          % 'x2eme'
-       matlab.lang.makeValidName({'a-b', 'c d'})  % {'a_b', 'c_d'}
+       matlab.lang.makeValidName({'a-b', 'c d'})  % {'a_b', 'cD'}
+       matlab.lang.makeValidName('a-b', 'ReplacementStyle', 'hex')  % 'a0x2Db'
        isvarname(matlab.lang.makeValidName('%!'))  % vrai
 
     Voir aussi ISVARNAME, MATLAB.LANG.MAKEUNIQUESTRINGS, GENVARNAME.
@@ -662,13 +740,15 @@ STARTSWITH  Le texte commence-t-il par le motif.
 ```
 STRCAT  Concatène des textes.
     STRCAT(S1,S2,...) colle les textes. Sur des tableaux de caractères,
-    les blancs de fin sont retirés — pas ceux d'une cellule.
+    les blancs de fin sont retirés — pas ceux d'une cellule ni d'une
+    chaîne. Une chaîne parmi les textes donne des chaînes.
 
     Syntaxe
        t = strcat(s1,s2,...)
 
     Exemples
        strcat('abc', 'def')           % 'abcdef'
+       strcat(["a" "b"], '_1')        % "a_1" "b_1"
        strcat({'a','b'}, '_1')
        ['abc' 'def']                  % la façon la plus directe
 
@@ -741,16 +821,24 @@ STRING  Convertit en tableau de strings.
     concatènent avec « + », se comparent avec « == », et gardent leurs
     blancs de fin — ce que les tableaux de caractères ne font pas.
 
+    Un nombre s'écrit comme par NUM2STR, un booléen "true" ou "false" ;
+    NaN, NaT et une catégorie indéfinie donnent une chaîne manquante,
+    montrée <missing>. D'une cellule, chaque case donne une chaîne ; d'un
+    tableau de caractères, chaque ligne.
+
     Syntaxe
        s = string(x)
 
     Exemples
        s = string('abc');
        isstring(s)                        % 1
-       string(42)
-       string({'a','b'})
+       string(42)                         % "42"
+       string({'a','b'})                  % "a"    "b"
+       string([1 NaN])                    % "1"    <missing>
+       string([true false])               % "true"    "false"
+       "total : " + 3.5                   % "total : 3.5"
 
-    Voir aussi ISSTRING, CHAR, CELLSTR, STRLENGTH.
+    Voir aussi ISSTRING, CHAR, CELLSTR, STRLENGTH, MISSING, DOUBLE.
 ```
 
 ## `strip`
@@ -825,8 +913,9 @@ STRJUST  Justifie les lignes d'un tableau de caractères.
 
 ```
 STRLENGTH  Longueur du texte, caractère par caractère.
-    STRLENGTH(S) rend le nombre de caractères ; sur une cellule, un nombre
-    par élément.
+    STRLENGTH(S) rend le nombre de caractères ; sur une cellule ou un
+    tableau de chaînes, un nombre par élément, NaN pour une chaîne
+    manquante.
 
     Syntaxe
        n = strlength(s)

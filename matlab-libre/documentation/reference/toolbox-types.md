@@ -13,6 +13,8 @@
 %   calendarDuration  - Durée de calendrier (mois, jours, temps)
 %   datetime          - Date et heure, numéro de série compatible datenum
 %   categorical       - Valeurs prises dans un ensemble fini
+%   dictionary        - Association de clés à des valeurs, copiée par valeur
+%   missing           - Valeur manquante, quel que soit le type
 %   table             - Tableau à colonnes nommées et hétérogènes
 %   timetable         - Table indexée par un axe de temps
 %
@@ -41,6 +43,11 @@
 %   categories, iscategory, addcats, removecats, mergecats, renamecats,
 %   reordercats, setcats, countcats, isundefined, isordinal - méthodes
 %   iscategorical     - Test de type
+%
+% Dictionnaires
+%   configureDictionary - Dictionnaire vide dont les types sont fixés
+%   keys, values, lookup, insert, remove, isKey, numEntries, entries,
+%   types, isConfigured - méthodes
 %
 % Tables
 %   array2table, cell2table, struct2table - construction
@@ -270,6 +277,23 @@ CELL2TABLE Convertit une cellule à deux dimensions en table.
   Voir aussi TABLE, ARRAY2TABLE, STRUCT2TABLE.
 ```
 
+## `configureDictionary`
+
+```
+CONFIGUREDICTIONARY Dictionnaire sans entrée, dont les types sont fixés.
+  D = CONFIGUREDICTIONARY(TYPECLE,TYPEVALEUR) crée un dictionnaire vide
+  dont les clés et les valeurs seront des classes nommées. 'char' vaut
+  'string', comme pour DICTIONARY.
+
+  Exemple :
+     d = configureDictionary("string", "double");
+     isConfigured(d)                 % 1
+     d("a") = 1;
+     numEntries(d)                   % 1
+
+  Voir aussi DICTIONARY, TYPES, ISCONFIGURED.
+```
+
 ## `datetime`
 
 ```
@@ -318,32 +342,38 @@ DAYS Durée en jours, ou jours d'une durée.
 ```
 DICTIONARY Association de clés à des valeurs.
   D = DICTIONARY(CLES,VALEURS) construit un dictionnaire à partir de
-  deux tableaux de même longueur. D = DICTIONARY() en construit un vide.
-  D(CLE) lit la valeur associée ; D(CLE) = VALEUR l'écrit, en créant
-  l'entrée si elle n'existe pas.
+  deux tableaux de mêmes dimensions ; une valeur seule vaut pour toutes
+  les clés. D = DICTIONARY(CLE1,VALEUR1,...,CLEN,VALEURN) les donne deux
+  par deux. D = DICTIONARY en construit un sans types ni entrées.
 
-  Les clés peuvent être numériques ou textuelles, mais pas les deux à la
-  fois : le type est fixé à la première insertion, et une clé d'un autre
-  type est refusée. C'est ce qui distingue un dictionnaire d'une
-  structure, dont les champs sont forcément des noms valides.
+  D(CLE) lit la valeur, D(CLE) = VALEUR l'écrit, en ajoutant l'entrée si
+  elle n'existe pas, et D(CLE) = [] la retire. Un tableau de clés rend un
+  tableau de valeurs de mêmes dimensions.
 
-  Ce qu'on lui fait : KEYS, VALUES, LOOKUP, INSERT, REMOVE, ISKEY,
-  NUMENTRIES, ENTRIES, ISCONFIGURED.
+  Les clés ont toutes un même type, les valeurs aussi : ceux des
+  premières entrées. Ce qu'on ajoute ensuite s'y convertit. Un vecteur de
+  caractères devient une chaîne. Des valeurs de types ou de tailles
+  divers se rangent dans des cellules : D{CLE} en rend alors le contenu.
+
+  Ce qu'on lui fait : KEYS, VALUES, TYPES, LOOKUP, INSERT, REMOVE,
+  ISKEY, NUMENTRIES, ENTRIES, ISCONFIGURED.
 
   Le dictionnaire a remplacé CONTAINERS.MAP en R2022b. Les différences
   qui comptent : il se copie par valeur — modifier une copie ne touche
-  pas l'original, là où CONTAINERS.MAP est une poignée —, et il accepte
-  l'indexation par un tableau de clés, qui rend autant de valeurs.
+  pas l'original, là où CONTAINERS.MAP est une poignée —, et ses entrées
+  restent dans l'ordre où elles ont été ajoutées.
 
   Exemple :
      d = dictionary(["a", "b"], [1 2]);
      d("a")                          % 1
      d("c") = 3;
      numEntries(d)                   % 3
+     d(["c" "a"])                    % 3  1
      isKey(d, "b")                   % 1
      keys(d)'                        % "a"  "b"  "c"
 
-  Voir aussi CONTAINERS.MAP, KEYS, VALUES, ISKEY, STRUCT.
+  Voir aussi CONFIGUREDICTIONARY, CONTAINERS.MAP, KEYS, VALUES, ISKEY,
+  STRUCT.
 ```
 
 ## `duration`
@@ -519,58 +549,6 @@ ISTIMETABLE Vrai pour une timetable.
   Voir aussi ISTABLE, TIMETABLE.
 ```
 
-## `matlibre_dict_cles`
-
-```
-MATLIBRE_DICT_CLES Normalise des clés de dictionnaire en cellule.
-  Les clés arrivent sous toutes les formes du texte ou en numérique ;
-  cette fonction les ramène à une cellule et dit si elles sont
-  textuelles, ce dont le dictionnaire a besoin pour refuser un mélange.
-
-  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
-
-  Exemple :
-     [l, t] = matlibre_dict_cles(["a", "b"]);
-     numel(l)                        % 2
-     t                               % 1 : elles sont textuelles
-
-  Voir aussi DICTIONARY, KEYS, ISKEY.
-```
-
-## `matlibre_dict_trouver`
-
-```
-MATLIBRE_DICT_TROUVER Rang d'une clé dans un dictionnaire, vide si absente.
-  La recherche est linéaire. Sur un dictionnaire de quelques milliers
-  d'entrées cela suffit ; au-delà, une table de hachage s'imposerait.
-
-  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
-
-  Exemple :
-     d = dictionary(["a", "b"], [1 2]);
-     matlibre_dict_trouver(d, 'b')   % 2
-
-  Voir aussi DICTIONARY, ISKEY, LOOKUP.
-```
-
-## `matlibre_dict_valeurs`
-
-```
-MATLIBRE_DICT_VALEURS Normalise des valeurs de dictionnaire en cellule.
-  Une valeur peut être n'importe quoi ; ce qui compte est de savoir si
-  l'appelant en donne une ou plusieurs. Un tableau numérique en donne
-  autant qu'il a d'éléments, une cellule autant qu'elle a de cases, et
-  tout le reste compte pour une seule.
-
-  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
-
-  Exemple :
-     numel(matlibre_dict_valeurs([1 2 3]))     % 3
-     numel(matlibre_dict_valeurs({[1 2]}))     % 1
-
-  Voir aussi DICTIONARY, VALUES, INSERT.
-```
-
 ## `milliseconds`
 
 ```
@@ -595,6 +573,31 @@ MINUTES Durée en minutes, ou minutes d'une durée.
      seconds(minutes(2))         % 120
 
   Voir aussi SECONDS, HOURS, DAYS, DURATION.
+```
+
+## `missing`
+
+```
+MISSING Valeur manquante, quel que soit le type.
+  M = MISSING rend une valeur manquante, montrée <missing>. Placée dans
+  un tableau, par une affectation ou par des crochets, elle y prend la
+  valeur manquante du type : NaN pour un double, un single ou une durée,
+  NaT pour une date, <undefined> pour une catégorie, <missing> pour une
+  chaîne.
+
+  Un type qui n'a pas de valeur manquante — les entiers, les booléens,
+  les caractères — la refuse.
+
+  Une valeur manquante n'est égale à rien, pas même à une autre : c'est
+  ISMISSING qui la reconnaît.
+
+  Exemple :
+     [missing 1 2]            % [NaN 1 2]
+     ["a" missing "c"]        % "a"    <missing>    "c"
+     x = [3 4 5]; x(2) = missing          % [3 NaN 5]
+     ismissing(["a" missing ""])          % [false true false]
+
+  Voir aussi ISMISSING, STANDARDIZEMISSING, RMMISSING, FILLMISSING, NAN, NAT.
 ```
 
 ## `nominal`

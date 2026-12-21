@@ -76,9 +76,8 @@
 %   splitapply    - Applique une fonction groupe par groupe
 %   pivot         - Tableau croisé d'une table
 %
-% Texte et JSON
+% Texte
 %   split, splitlines - Découpe du texte
-%   jsonencode, jsondecode - Écriture et lecture du JSON
 %
 % Fichiers et web
 %   readcell, writecell - Fichier délimité et tableau de cellules
@@ -124,10 +123,11 @@
 %   findall       - Objets graphiques, cachés compris
 %   waitfor       - Attend la suppression d'un objet ou une propriété
 %   numlock       - État du verrouillage numérique
+%   linkprop      - Propriétés tenues égales d'un objet à l'autre
 %
 % Cartes de couleurs
 %   gray, hot, cool, spring, summer, autumn, winter, bone, copper,
-%   pink, jet, hsv, flag, prism
+%   pink, jet, hsv, flag, prism, lines
 %
 % Interpolation et texte
 %   griddata            - Interpolation de donnees dispersees
@@ -1713,9 +1713,10 @@ FILEMARKER Le caractère qui sépare un fichier de sa sous-fonction.
 
 ```
 FILLMISSING Comble les valeurs manquantes.
-  B = FILLMISSING(A,METHODE) remplace les valeurs manquantes de A —
-  NaN pour un tableau numérique, la chaîne vide pour du texte, la
-  catégorie indéfinie pour une catégorielle.
+  B = FILLMISSING(A,METHODE) remplace les valeurs manquantes de A,
+  celles que reconnaît ISMISSING. 'constant', 'previous', 'next' et
+  'nearest' valent pour tous les types ; les autres méthodes, pour les
+  nombres, les dates et les durées.
 
   METHODE vaut :
      'constant'   remplace par la valeur donnée en troisième argument
@@ -1750,6 +1751,7 @@ FILLMISSING Comble les valeurs manquantes.
   Exemple :
      fillmissing([1 NaN 3], 'linear')        % [1 2 3]
      fillmissing([1 NaN 3], 'constant', 0)   % [1 0 3]
+     fillmissing(["a" missing "c"], 'previous')   % ["a" "a" "c"]
      fillmissing([NaN 2 3], 'previous')      % [NaN 2 3] : rien avant
      fillmissing([NaN 2 3], 'linear')        % [1 2 3] : prolongée
      fillmissing([NaN 2 3], 'previous', 'EndValues', 'nearest')   % [2 2 3]
@@ -3260,28 +3262,28 @@ ISMEMBERTOL Appartenance à un ensemble, à une tolérance près.
 
 ```
 ISMISSING Repère les valeurs manquantes.
-  TF = ISMISSING(A) rend un tableau de booléens marquant les valeurs
-  absentes : NaN pour un nombre, '' pour une cellule de texte, la
-  chaîne vide pour un tableau de chaînes, <undefined> pour une
-  catégorie, NaT pour une date.
+  TF = ISMISSING(A) rend un tableau de booléens, de la taille de A,
+  marquant les valeurs manquantes propres au type : NaN pour un double,
+  un single ou une durée, NaT pour une date, <undefined> pour une
+  catégorie, <missing> pour une chaîne, '' pour une cellule de textes.
+  La chaîne vide "" n'est pas manquante. Les entiers, les booléens et
+  les caractères n'ont pas de valeur manquante.
 
-  Une différence avec MATLAB, qui se voit sur les chaînes : MATLAB
-  distingue la chaîne vide "" — qui n'est pas manquante — de la chaîne
-  manquante <missing>, qui l'est. MatLibre n'a pas de chaîne manquante
-  distincte de la chaîne vide, et traite donc "" comme absente. Sur des
-  données où la chaîne vide est une valeur légitime, il faut employer
-  ISMISSING(A,IND) avec un indicateur propre.
+  TF = ISMISSING(A,IND) cherche à la place les valeurs de IND : un
+  scalaire, un tableau, ou une cellule mêlant nombres et textes. Elles
+  remplacent les valeurs manquantes du type ; pour garder celles-ci,
+  ajoutez-les à IND.
 
-  TF = ISMISSING(A,IND) traite en outre comme manquantes les valeurs
-  énumérées dans IND.
-
-  Pour une table, TF a une colonne par variable.
+  Pour une table, TF a une colonne par variable, et un indicateur ne
+  vaut que pour les variables de son type.
 
   Exemple :
      ismissing([1 NaN 3])          % [false true false]
-     ismissing([1 2 -99], -99)     % [false false true]
+     ismissing([1 NaN -99], -99)   % [false false true]
+     ismissing(["a" "" missing])   % [false false true]
+     ismissing(["a" "Unset" missing], ["Unset" missing])   % [false true true]
 
-  Voir aussi RMMISSING, STANDARDIZEMISSING, ISNAN, ISNAT.
+  Voir aussi MISSING, RMMISSING, STANDARDIZEMISSING, FILLMISSING, ISNAN, ISNAT.
 ```
 
 ## `isoutlier`
@@ -3564,43 +3566,51 @@ JOIN Réunit des éléments de texte en une seule chaîne.
   Voir aussi SPLIT, STRJOIN, STRSPLIT, PLUS.
 ```
 
-## `jsondecode`
+## `lines`
 
 ```
-JSONDECODE Lit du JSON et rend la valeur MATLAB correspondante.
-  V = JSONDECODE(TEXTE) traduit un document JSON :
-     un objet        devient une structure ;
-     un tableau      devient une matrice colonne s'il ne porte que des
-                     nombres de même forme, un tableau de cellules
-                     sinon ;
-     une chaîne      devient du texte ;
-     true, false     deviennent des booléens ;
-     null            devient [].
-
-  Les noms de champs qui ne sont pas des noms de variables valides sont
-  corrigés comme le fait MATLAB, par GENVARNAME.
+LINES Palette des couleurs que prennent les courbes.
+  C = LINES(M) rend M lignes [r v b] : les couleurs de l'ordre par défaut
+  des axes, reprises du début quand M en demande plus.
+  C = LINES en rend autant que la palette de la figure courante, 256 sans
+  figure.
 
   Exemple :
-     s = jsondecode('{"nom":"a","valeurs":[1,2,3]}');
-     s.valeurs(2)      % 2
+     c = lines(3)                    % bleu, orange, jaune
+     size(lines(10))                 % 10  3
+     isequal(lines(9), [lines(7); lines(2)])       % 1
 
-  Voir aussi JSONENCODE, WEBREAD, READSTRUCT.
+  Voir aussi COLORORDER, COLORMAP, PLOT.
 ```
 
-## `jsonencode`
+## `linkprop`
 
 ```
-JSONENCODE Écrit une valeur MATLAB en JSON.
-  T = JSONENCODE(V) rend le texte JSON de V : une structure devient un
-  objet, un tableau de cellules un tableau, une matrice un tableau de
-  tableaux, du texte une chaîne, [] la valeur null.
+LINKPROP Propriétés tenues égales d'un objet graphique à l'autre.
+  L = LINKPROP(OBJETS,'Propriete') lie une propriété de plusieurs objets
+  graphiques : la changer sur l'un la change sur tous. Au départ, tous
+  prennent la valeur du premier. LINKPROP(OBJETS,{'P1','P2'}) en lie
+  plusieurs.
 
-  JSONENCODE(V,'PrettyPrint',true) met en forme sur plusieurs lignes.
+  Le lien dure autant que l'objet L : il faut le garder — dans une
+  variable, ou dans le UserData de la figure —, et l'effacer le rompt.
+
+  ADDTARGET(L,OBJETS) et REMOVETARGET(L,OBJETS) ajoutent et ôtent des
+  objets ; ADDPROP(L,'P') et REMOVEPROP(L,'P'), des propriétés.
+
+  Un nouvel appel sur les mêmes objets remplace le lien précédent.
 
   Exemple :
-     jsonencode(struct('a', 1, 'b', 'deux'))
+     h = plot([1 2 3], [1 4 9; 1 2 3]');
+     lien = linkprop(h, {'LineWidth', 'LineStyle'});
+     h(1).LineWidth = 3;
+     h(2).LineWidth                  % 3
+     addprop(lien, 'Marker');
+     set(h(2), 'Marker', 'o');
+     h(1).Marker                     % 'o'
+     close
 
-  Voir aussi JSONDECODE, WEBWRITE.
+  Voir aussi LINKAXES, SET, GET.
 ```
 
 ## `listdlg`
@@ -8948,17 +8958,20 @@ STACKEDPLOT Plusieurs signaux empilés, une échelle chacun.
 ```
 STANDARDIZEMISSING Remplace des valeurs par la marque de manquant.
   B = STANDARDIZEMISSING(A,IND) remplace par la valeur manquante
-  propre au type — NaN, '', <undefined>, NaT — toutes les valeurs
-  énumérées dans IND. C'est le pas à faire avant RMMISSING quand un
-  fichier code l'absence par -99 ou par 'N/A'.
+  propre au type — NaN, NaT, <undefined>, <missing>, '' dans une cellule
+  de textes — toutes les valeurs énumérées dans IND. C'est le pas à
+  faire avant RMMISSING quand un fichier code l'absence par -99 ou par
+  'N/A'. Un tableau d'entiers, de booléens ou de caractères, qui n'a pas
+  de valeur manquante, est rendu tel quel.
 
   STANDARDIZEMISSING(T,IND,'DataVariables',V) ne touche, dans une
   table, que les variables nommées.
 
   Exemple :
-     standardizeMissing([1 2 -99], -99)    % [1 2 NaN]
+     standardizeMissing([1 2 -99], -99)          % [1 2 NaN]
+     standardizeMissing(["a" "N/A"], "N/A")      % "a"    <missing>
 
-  Voir aussi ISMISSING, RMMISSING, FILLMISSING.
+  Voir aussi MISSING, ISMISSING, RMMISSING, FILLMISSING.
 ```
 
 ## `stem3`

@@ -485,12 +485,20 @@ SORT  Trie dans l'ordre croissant.
 
     Les NaN sont placés en fin dans l'ordre croissant, en tête dans
     l'ordre décroissant. Un complexe est trié par module, puis par
-    argument dans ]-pi, pi]. Le tri est stable.
+    argument dans ]-pi, pi]. Le tri est stable. Les chaînes suivent
+    l'ordre des codes de leurs caractères, colonne par colonne.
+
+    SORT(...,'MissingPlacement',P) place les valeurs manquantes : 'auto'
+    (défaut), 'first' en tête, 'last' en fin.
+    SORT(...,'ComparisonMethod',M) compare selon la valeur, 'real', ou
+    selon le module, 'abs' ; 'auto' prend 'real' pour des réels et 'abs'
+    pour des complexes.
 
     Syntaxe
        B = sort(A)
        B = sort(A,direction)
        B = sort(A,dim,direction)
+       B = sort(___,Name,Value)
        [B,I] = sort(___)
 
     Exemples
@@ -498,6 +506,9 @@ SORT  Trie dans l'ordre croissant.
        sort([3 1 2])              % [1 2 3]
        sort([3 1 2], 'descend')   % [3 2 1]
        sort([1 NaN 3], 'descend') % [NaN 3 1]
+       sort([2 NaN 1], 'MissingPlacement', 'first')    % [NaN 1 2]
+       sort([1 -3 2], 'ComparisonMethod', 'abs')       % [1 2 -3]
+       sort(["poire" "ananas" "Kiwi"])                 % "Kiwi" "ananas" "poire"
        cle = [30 10 20];
        tableau = ['c'; 'a'; 'b'];
        [~,i] = sort(cle);         % trier autre chose par la même clé

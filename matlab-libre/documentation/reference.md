@@ -4,7 +4,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Fonctions natives
 
-732 fonctions ecrites en C++, reparties en 24 groupes.
+758 fonctions ecrites en C++, reparties en 24 groupes.
 
 | Groupe | Fichier |
 |---|---|
@@ -35,7 +35,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Toolboxes
 
-3167 fonctions ecrites dans le langage, reparties en 54 toolboxes.
+3171 fonctions ecrites dans le langage, reparties en 54 toolboxes.
 
 | Toolbox | Fonctions |
 |---|---|
@@ -66,7 +66,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`identification`](reference/toolbox-identification.md) | 107 |
 | [`imagerie-medicale`](reference/toolbox-imagerie-medicale.md) | 5 |
 | [`images`](reference/toolbox-images.md) | 143 |
-| [`instruments`](reference/toolbox-instruments.md) | 6 |
+| [`instruments`](reference/toolbox-instruments.md) | 11 |
 | [`instruments-financiers`](reference/toolbox-instruments-financiers.md) | 82 |
 | [`interface`](reference/toolbox-interface.md) | 17 |
 | [`lidar`](reference/toolbox-lidar.md) | 4 |
@@ -89,7 +89,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`stateflow`](reference/toolbox-stateflow.md) | 20 |
 | [`statistiques`](reference/toolbox-statistiques.md) | 298 |
 | [`symbolique`](reference/toolbox-symbolique.md) | 70 |
-| [`types`](reference/toolbox-types.md) | 45 |
+| [`types`](reference/toolbox-types.md) | 44 |
 | [`vehicule`](reference/toolbox-vehicule.md) | 4 |
 | [`virgule-fixe`](reference/toolbox-virgule-fixe.md) | 17 |
 | [`vision`](reference/toolbox-vision.md) | 113 |

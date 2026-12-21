@@ -140,6 +140,30 @@ DLMWRITE  Écrit une matrice dans un fichier texte, avec un séparateur.
     Voir aussi DLMREAD, CSVWRITE, WRITEMATRIX, FPRINTF.
 ```
 
+## `echotcpip`
+
+```
+ECHOTCPIP  Serveur TCP/IP qui renvoie ce qu'il reçoit.
+    ECHOTCPIP("on",PORT) le démarre sur le port PORT, de 1 à 65535 ;
+    ECHOTCPIP("off") l'arrête. Il tourne à côté du programme et sert à
+    essayer TCPCLIENT sans autre machine.
+
+    Syntaxe
+       echotcpip("on",port)
+       echotcpip("off")
+
+    Exemples
+       port = randi([20000 60000]);
+       echotcpip("on", port)
+       t = tcpclient("localhost", port);
+       writeline(t, "echo this string.");
+       readline(t)                    % "echo this string."
+       clear t
+       echotcpip("off")
+
+    Voir aussi TCPCLIENT, TCPSERVER, READLINE, WRITELINE.
+```
+
 ## `error`
 
 ```
@@ -347,7 +371,8 @@ FILEWRITE  Écrire une chaîne entière dans un fichier.
 FOPEN  Ouvre un fichier.
     FID = FOPEN(NOM) ouvre en lecture.
     FID = FOPEN(NOM,MODE) ouvre selon le mode : 'r' lecture, 'w' écriture
-    (le fichier est vidé), 'a' ajout, 'r+' lecture et écriture.
+    (le fichier est vidé), 'a' ajout, 'r+' lecture et écriture, 'w+' et
+    'a+' lecture et écriture d'un fichier vidé ou complété.
     [FID,MSG] = FOPEN(...) rend en plus le message d'erreur.
 
     FID vaut -1 quand l'ouverture échoue : il faut le vérifier.
@@ -371,7 +396,7 @@ FOPEN  Ouvre un fichier.
        fclose(fid);
        delete('donnees.txt');
 
-    Voir aussi FCLOSE, FGETL, FREAD, FWRITE, FPRINTF, FILEREAD.
+    Voir aussi FCLOSE, FGETL, FREAD, FWRITE, FPRINTF, TEXTSCAN, FILEREAD.
 ```
 
 ## `format`
@@ -430,24 +455,49 @@ FPRINTF  Écrit du texte formaté à l'écran ou dans un fichier.
 
 ```
 FREAD  Lit des octets ou des nombres dans un fichier.
-    FREAD(FID) lit tout le fichier en octets.
-    FREAD(FID,'*char')' lit tout le fichier en texte.
-    FREAD(FID,N,TYPE) lit N valeurs du type donné.
+    A = FREAD(FID) lit le reste du fichier, octet par octet, en une
+    colonne de doubles.
+    A = FREAD(FID,TAILLE) lit TAILLE valeurs : Inf (tout), N, [M N] ou
+    [M Inf], rangées colonne par colonne.
+    A = FREAD(FID,TAILLE,PRECISION) dit ce qu'il y a dans le fichier et ce
+    qu'on en fait :
+
+       'uint8'            des octets, rendus en doubles
+       'uint8=>uint8'     des octets, rendus en uint8
+       '*int16'           comme 'int16=>int16'
+       '3*single'         des groupes de trois, pour SAUT
+
+    A = FREAD(FID,TAILLE,PRECISION,SAUT) saute SAUT octets après chaque
+    valeur, ou après chaque groupe si PRECISION en donne la taille.
+    A = FREAD(FID,TAILLE,PRECISION,SAUT,ORDRE) lit les octets de poids
+    fort d'abord ('b', 'ieee-be') ou de poids faible ('l', 'ieee-le').
+    [A,N] = FREAD(...) rend aussi le nombre de valeurs lues.
 
     Syntaxe
-       a = fread(fid)
-       a = fread(fid,n,type)
+       A = fread(fid)
+       A = fread(fid,taille)
+       A = fread(fid,taille,precision)
+       A = fread(fid,taille,precision,saut)
+       A = fread(fid,taille,precision,saut,ordre)
+       [A,n] = fread(___)
 
     Exemples
-       f = fullfile(tempdir,'b.txt');
+       f = fullfile(tempdir,'b.bin');
+       fid = fopen(f,'w'); fwrite(fid,1:6); fclose(fid);
+       fid = fopen(f,'r');
+       A = fread(fid,[2 Inf])         % [1 3 5; 2 4 6]
+       frewind(fid);
+       [B,n] = fread(fid,3,'*uint8'); % uint8([1;2;3]), n vaut 3
+       frewind(fid);
+       C = fread(fid,1,'uint16',0,'b')       % 258, soit 1*256 + 2
+       fclose(fid);
        fid = fopen(f,'w'); fprintf(fid,'abc'); fclose(fid);
        fid = fopen(f,'r');
-       texte = fread(fid,'*char')';
+       texte = fread(fid,'*char')'    % 'abc'
        fclose(fid);
-       texte                          % 'abc'
        delete(f);
 
-    Voir aussi FWRITE, FGETL, FILEREAD, FOPEN.
+    Voir aussi FWRITE, FGETL, TEXTSCAN, FILEREAD, FOPEN.
 ```
 
 ## `frewind`
@@ -566,20 +616,29 @@ FTELL  Position courante dans le fichier.
 
 ```
 FWRITE  Écrit des octets dans un fichier.
-    FWRITE(FID,A) écrit A en octets.
-    FWRITE(FID,A,TYPE) écrit dans le type donné.
+    FWRITE(FID,A) écrit A en octets, colonne par colonne.
+    FWRITE(FID,A,PRECISION) écrit dans le type donné : 'uint8', 'int16',
+    'int64', 'single', 'double', 'char'...
+    FWRITE(FID,A,PRECISION,SAUT) saute SAUT octets avant chaque valeur.
+    FWRITE(FID,A,PRECISION,SAUT,ORDRE) écrit les octets de poids fort
+    d'abord ('b') ou de poids faible d'abord ('l').
+    N = FWRITE(...) rend le nombre de valeurs écrites.
 
     Syntaxe
-       fwrite(fid,a)
-       fwrite(fid,a,type)
+       fwrite(fid,A)
+       fwrite(fid,A,precision)
+       fwrite(fid,A,precision,saut)
+       fwrite(fid,A,precision,saut,ordre)
+       n = fwrite(___)
 
     Exemples
        f = fullfile(tempdir,'w.bin');
        fid = fopen(f,'w');
        fwrite(fid, uint8([65 66 67]));
+       fwrite(fid, 258, 'uint16', 0, 'b');
        fclose(fid);
        fid = fopen(f,'r');
-       double(fread(fid))'            % [65 66 67]
+       fread(fid)'                    % [65 66 67 1 2]
        fclose(fid);
        delete(f);
 
@@ -723,6 +782,84 @@ MAT2STR  Écrit une matrice comme on l'aurait tapée.
 
 ```
 matlibre_contenu_mat  Inventaire d'un fichier MAT.
+```
+
+## `matlibre_liaison_ecrire`
+
+```
+matlibre_liaison_ecrire  Ecrit des octets sur une liaison.
+```
+
+## `matlibre_liaison_etat`
+
+```
+matlibre_liaison_etat  Octets en attente et etat d'une liaison.
+```
+
+## `matlibre_liaison_fermer`
+
+```
+matlibre_liaison_fermer  Ferme une liaison.
+```
+
+## `matlibre_liaison_ligne`
+
+```
+matlibre_liaison_ligne  Lit une ligne d'une liaison.
+```
+
+## `matlibre_liaison_lire`
+
+```
+matlibre_liaison_lire  Lit des octets d'une liaison.
+```
+
+## `matlibre_liaison_suivre`
+
+```
+matlibre_liaison_suivre  Regle les rappels d'une liaison.
+```
+
+## `matlibre_liaison_vider`
+
+```
+matlibre_liaison_vider  Oublie les octets en attente.
+```
+
+## `matlibre_ports_serie`
+
+```
+matlibre_ports_serie  Noms des ports serie.
+```
+
+## `matlibre_serie_broches`
+
+```
+matlibre_serie_broches  Lit ou commande les broches d'un port serie.
+```
+
+## `matlibre_serie_ouvrir`
+
+```
+matlibre_serie_ouvrir  Ouvre un port serie.
+```
+
+## `matlibre_serie_regler`
+
+```
+matlibre_serie_regler  Regle un port serie.
+```
+
+## `matlibre_tcp_ecouter`
+
+```
+matlibre_tcp_ecouter  Attend un client TCP/IP.
+```
+
+## `matlibre_tcp_ouvrir`
+
+```
+matlibre_tcp_ouvrir  Etablit une liaison TCP/IP.
 ```
 
 ## `num2str`
@@ -876,7 +1013,9 @@ SSCANF  Lit des nombres dans un texte.
 ```
 STR2DOUBLE  Convertit un texte en nombre.
     STR2DOUBLE(S) rend le nombre écrit dans S, et NaN si S n'en est pas
-    un. Sur une cellule, elle rend un tableau.
+    un. Sur une cellule ou un tableau de chaînes, elle rend un tableau de
+    mêmes dimensions. Une virgule sépare les milliers ; la partie
+    imaginaire porte un i ou un j.
 
     Syntaxe
        x = str2double(s)
@@ -884,6 +1023,8 @@ STR2DOUBLE  Convertit un texte en nombre.
     Exemples
        str2double('3.14')             % 3.1400
        str2double('1e-3')             % 0.0010
+       str2double('1,200.34')         % 1.2003e+03
+       str2double('3.14 + 2.7i')      % 3.1400 + 2.7000i
        str2double('abc')              % NaN
        str2double({'1','2','x'})      % [1 2 NaN]
 
@@ -906,6 +1047,60 @@ STR2NUM  Évalue un texte comme une expression MATLAB.
        str2double('2*pi')                 % NaN : elle ne lit qu'un nombre
 
     Voir aussi STR2DOUBLE, EVAL, SSCANF, MAT2STR.
+```
+
+## `textscan`
+
+```
+TEXTSCAN  Lit des colonnes dans un texte ou un fichier.
+    C = TEXTSCAN(FID,FORMAT) lit le fichier ouvert FID et rend une cellule
+    d'une case par colonne du format.
+    C = TEXTSCAN(FID,FORMAT,N) applique le format N fois au plus.
+    C = TEXTSCAN(TEXTE,...) lit un texte au lieu d'un fichier.
+    [C,POSITION] = TEXTSCAN(...) rend aussi l'endroit où la lecture
+    s'est arrêtée.
+
+    Le format :
+
+       %f %f32 %n         nombre (double, single, double)
+       %d %d8 %u16...     entier (int32 par défaut, uint32 pour %u)
+       %x %b              entier écrit en hexadécimal ou en binaire
+       %s %q              texte ; %q ôte les guillemets qui l'entourent
+       %c %3c             un caractère, trois caractères, blancs compris
+       %[abc] %[^abc]     les caractères de l'ensemble, ou hors de lui
+       %D %{FMT}D         date ; %T une durée ; %C une catégorie
+       %*s                champ lu et laissé de côté
+       %5.2f              cinq caractères au plus, deux décimales
+       Niveau%d           le mot « Niveau » est passé, le nombre est lu
+
+    Options : 'Delimiter', 'HeaderLines', 'CollectOutput' (réunit les
+    colonnes voisines de même type), 'CommentStyle', 'EmptyValue',
+    'TreatAsEmpty', 'MultipleDelimsAsOne', 'EndOfLine', 'Whitespace',
+    'ExpChars', 'ReturnOnError', 'TextType' ('char' ou 'string').
+
+    Syntaxe
+       C = textscan(fid,format)
+       C = textscan(fid,format,N)
+       C = textscan(texte,format)
+       C = textscan(___,Name,Value)
+       [C,position] = textscan(___)
+
+    Exemples
+       C = textscan('0.41 8.24 3.57','%f');
+       C{1}'                          % [0.41 8.24 3.57]
+       C = textscan('1,2,3,4,5,6','%f %f','Delimiter',',','CollectOutput',true);
+       C{1}                           % [1 2; 3 4; 5 6]
+       C = textscan('Anne 32 Bob 41','%s %d');
+       C{1}{2}                        % 'Bob'
+       f = fullfile(tempdir,'ages.txt');
+       fid = fopen(f,'w'); fprintf(fid,'nom age\nAnne 32\nBob 41\n'); fclose(fid);
+       fid = fopen(f);
+       C = textscan(fid,'%s %f','HeaderLines',1);
+       fclose(fid);
+       C{2}'                          % [32 41]
+       delete(f);
+
+    Voir aussi FSCANF, SSCANF, READTABLE, DLMREAD, FGETL, FOPEN.
 ```
 
 ## `throw`

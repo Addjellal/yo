@@ -761,7 +761,7 @@ std::vector<Valeur> fnTextscan(Interpreteur& it, Arguments args, int nargout) {
 }  // namespace
 
 void enregistrerLectureTexte(Interpreteur& it) {
-    it.enregistrer("textscan", fnTextscan, "fichiers",
+    it.enregistrer("textscan", fnTextscan, "es",
                    "textscan  Lit les colonnes d'un texte ou d'un fichier suivant un format.");
 }
 

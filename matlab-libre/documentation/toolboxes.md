@@ -35,7 +35,7 @@ existant appellera.
 | `identification` | System Identification Toolbox — identification de modèles. | 107 |
 | `imagerie-medicale` | Medical Imaging Toolbox — imagerie médicale. | 5 |
 | `images` | Image Processing Toolbox — traitement d'images. | 143 |
-| `instruments` | Instrument Control Toolbox — pilotage d'instruments (simulé). | 6 |
+| `instruments` | Instrument Control Toolbox — pilotage d'instruments (simulé). | 11 |
 | `instruments-financiers` | Financial Instruments Toolbox — instruments de taux. | 82 |
 | `lidar` | Lidar Toolbox — nuages de points. | 4 |
 | `maintenance-predictive` | Predictive Maintenance Toolbox — pronostic et santé des équipements. | 4 |
@@ -60,7 +60,7 @@ existant appellera.
 | `vehicule` | Vehicle Dynamics / Powertrain — dynamique du véhicule. | 4 |
 | `virgule-fixe` | Fixed-Point Designer — nombres à virgule fixe. | 17 |
 | `vision` | Computer Vision Toolbox — vision par ordinateur. | 113 |
-Les fonctions natives — 732, écrites en C++ — couvrent le MATLAB de base :
+Les fonctions natives — 758, écrites en C++ — couvrent le MATLAB de base :
 tableaux, mathématiques élémentaires, algèbre linéaire, Fourier, chaînes,
 cellules et structures, entrées-sorties, graphique, temps, système. Elles
 sont documentées dans [`reference.md`](reference.md), généré par
