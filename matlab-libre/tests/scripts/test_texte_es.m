@@ -409,6 +409,9 @@ assert(strcmp(jsonencode(struct('a', {})), '[]') && strcmp(jsonencode(struct()),
 assert(strcmp(jsonencode([1 NaN Inf]), '[1,null,null]') && strcmp(jsonencode(NaN), 'null'));
 assert(strcmp(jsonencode([NaN Inf -Inf], 'ConvertInfAndNaN', false), '[NaN,Infinity,-Infinity]'));
 assert(isequaln(jsondecode('[NaN,Infinity,-Infinity]'), [NaN; Inf; -Inf]));
+% Un nom repete garde son champ, meme numerote apres une collision.
+r = jsondecode('{"a b":1,"aB":2,"aB":3}');
+assert(isequal(fieldnames(r), {'aB'; 'aB_1'}) && r.aB == 1 && r.aB_1 == 3);
 assert(strcmp(jsonencode(containers.Map({'Jan', 'Feb', 'Mar'}, [327 368 197])), ...
               '{"Feb":368,"Jan":327,"Mar":197}'));
 assert(strcmp(jsonencode(containers.Map([10 9], {'x', 'y'})), '{"9":"y","10":"x"}'));
@@ -712,6 +715,48 @@ C = textscan(fid, '%s %f');
 assert(isequal(C{2}, [32; 41]));
 fclose(fid);
 delete(f);
+% « %*[^\n] » saute le reste de la ligne, et d'elle seule.
+C = textscan(sprintf('a banana\nb x\nc\nd n n\n'), '%s %*[^\n]');
+assert(isequal(C, {{'a'; 'b'; 'c'; 'd'}}));
+C = textscan(sprintf('1,x,y\n2\n3,z\n'), '%f %*[^\n]', 'Delimiter', ',');
+assert(isequal(C, {[1; 2; 3]}));
+% Une ligne plus courte que le format ne prend rien a la suivante.
+C = textscan(sprintf('1,2\n3,4,5\n\n6\n7,8,9'), '%f %f %f', 'Delimiter', ',', 'CollectOutput', true);
+assert(isequaln(C{1}, [1 2 NaN; 3 4 5; 6 NaN NaN; 7 8 9]));
+C = textscan(sprintf('a,b\nc,d,e\n'), '%s %s %d', 'Delimiter', ',');
+assert(isequal(C{1}, {'a'; 'c'}) && isequal(C{3}(1), int32(0)));
+% Un grand fichier lu par morceaux rend la meme chose que d'un coup.
+f = [tempname '.txt'];
+fid = fopen(f, 'w');
+valeurs = [1:20000; (1:20000) / 7];
+fprintf(fid, '%d;%.15g\r\n', valeurs);
+fclose(fid);
+fid = fopen(f);
+lues = zeros(0, 2);
+while ~feof(fid)
+    C = textscan(fid, '%f %f', 3500, 'Delimiter', ';', 'CollectOutput', true);
+    lues = [lues; C{1}]; %#ok<AGROW>
+end
+fclose(fid);
+assert(size(lues, 1) == 20000 && max(max(abs(lues - valeurs'))) < 1e-9);
+fid = fopen(f);
+textscan(fid, '%f %f', 2, 'Delimiter', ';');
+assert(ftell(fid) == numel(sprintf('%d;%.15g\r\n', valeurs(:, 1:2))) && feof(fid) == 0);
+fclose(fid);
+delete(f);
+% Une virgule decimale n'est pas un separateur de milliers.
+f = [tempname '.csv'];
+fid = fopen(f, 'w');
+fprintf(fid, 'temps;valeur\n1;3,14\n2;2,72\n');
+fclose(fid);
+T = readtable(f);
+assert(isequal(T.temps, [1; 2]) && ~isnumeric(T.valeur) && strcmp(char(T.valeur(1)), '3,14'));
+C = readcell(f);
+assert(isequal(C{2, 1}, 1) && strcmp(C{2, 2}, '3,14'));
+M = readmatrix(f);
+assert(isequaln(M, [1 NaN; 2 NaN]));
+delete(f);
+assert(str2double('1,200.34') == 1200.34);
 
 %% --------------------------------- fread et fwrite : tailles, sauts, ordre
 f = [tempname '.bin'];

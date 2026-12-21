@@ -63,7 +63,7 @@ function v = valeurDeCase(t)
         v = '';
         return;
     end
-    x = str2double(t);
+    x = matlibre_nombre_lu(t);
     if ~isnan(x) || strcmpi(t, 'nan')
         v = x;
     else

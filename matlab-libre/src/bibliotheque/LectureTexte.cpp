@@ -224,11 +224,19 @@ public:
                                    std::to_string(p_ + 1) + ".");
                     return p_;
                 }
+                // Une ligne plus courte que le format : ses champs manquants
+                // sont vides, la ligne suivante commence une autre rangée.
+                if (ligneFinie_ && !o_.delimiteurs.empty()) {
+                    while (++k < champs.size()) videDans(champs[k], colonnes[k]);
+                    break;
+                }
             }
             if (p_ == depart) break;
+            ++rangees_;
         }
         return p_;
     }
+    double rangees() const { return rangees_; }   // celles qui sont entières
 
 private:
     const std::string& t_;
@@ -236,6 +244,8 @@ private:
     std::string blancs_;
     std::size_t p_ = 0;
     bool finLue_ = false;     // le champ précédent a consommé un délimiteur ou une fin de ligne
+    bool ligneFinie_ = false;   // … une fin de ligne
+    double rangees_ = 0;
 
     std::size_t finDeLigne(std::size_t p) const {
         if (p >= t_.size()) return 0;
@@ -316,7 +326,7 @@ private:
             }
         } else if (std::size_t f = finDeLigne(p_)) {
             p_ += f;
-            finLue_ = true;
+            finLue_ = ligneFinie_ = true;
         } else if (p_ < t_.size()) {
             p_ = avant;
         }
@@ -411,6 +421,7 @@ private:
 
     bool champ(const Champ& c, Colonne& col) {
         const bool separateur = !o_.delimiteurs.empty();
+        ligneFinie_ = false;
         if (c.genre == Champ::Genre::Caracteres) {
             const std::size_t n = (std::size_t)std::max(c.largeur, 1);
             if (p_ + n > t_.size()) return false;
@@ -427,7 +438,14 @@ private:
         const bool ensembleBlanc =
             c.genre == Champ::Genre::Ensemble && blanc(p_) &&
             (c.texte.find(t_[p_]) != std::string::npos) != c.exclu;
-        if (!ensembleBlanc) sauterVides(!separateur);
+        // « %*[^\n] », le reste de la ligne, ne passe pas à la suivante.
+        const bool resteDeLigne = c.genre == Champ::Genre::Ensemble && c.exclu &&
+                                  c.texte.find('\n') != std::string::npos;
+        if (!ensembleBlanc) sauterVides(!separateur && !resteDeLigne);
+        if (resteDeLigne && !separateur && (p_ >= t_.size() || finDeLigne(p_))) {
+            videDans(c, col);
+            return true;
+        }
         if (c.genre == Champ::Genre::Litteral) {
             if (t_.compare(p_, c.texte.size(), c.texte) != 0) return false;
             p_ += c.texte.size();
@@ -724,23 +742,50 @@ std::vector<Valeur> fnTextscan(Interpreteur& it, Arguments args, int nargout) {
             }
         }
     }
-    const std::vector<Champ> champs = lireFormat(format);
+    const std::vector<Champ> champs = lireFormat(sequences(format));
     std::string contenu;
     double depart = 0;
+    bool entier = true;   // CONTENU va jusqu'à la fin du fichier
+    // Le fichier se lit par blocs : ses octets y passent par un tableau de
+    // nombres, huit fois plus gros qu'eux.
+    auto completer = [&](std::size_t voulu) {
+        const std::size_t bloc = 1 << 20;
+        while (!entier && contenu.size() < voulu) {
+            const std::size_t demande = std::min(bloc, voulu - contenu.size());
+            const std::string lu =
+                it.appeler("fread", {args[0], Valeur::ligne({1, (double)demande}),
+                                     Valeur::texte("*char")}, 1).at(0).versTexte();
+            contenu += lu;
+            entier = lu.size() < demande;
+        }
+    };
     if (fichier) {
         depart = it.appeler("ftell", {args[0]}, 1).at(0).scal();
-        contenu = it.appeler("fread", {args[0], Valeur::ligne({1, INFINITY}),
-                                       Valeur::texte("*char")}, 1).at(0).versTexte();
+        entier = false;
+        completer(std::isfinite(n) ? (std::size_t)1 << 16 : std::string::npos);
     } else {
         contenu = args[0].versTexte();
     }
-    std::vector<Colonne> colonnes(champs.size());
-    const std::size_t atteinte = Lecteur(contenu, o).lire(champs, n, colonnes);
+    std::vector<Colonne> colonnes;
+    std::size_t atteinte = 0;
+    for (;;) {
+        colonnes.assign(champs.size(), Colonne());
+        Lecteur lecteur(contenu, o);
+        try {
+            atteinte = lecteur.lire(champs, n, colonnes);
+        } catch (const ErreurMatlab&) {
+            if (entier) throw;
+        }
+        // N rangées lues, et de la marge après la dernière : le début du
+        // fichier suffit. Sinon on relit avec deux fois plus de texte.
+        if (entier || (lecteur.rangees() >= n && atteinte + 256 < contenu.size())) break;
+        completer(2 * contenu.size());
+    }
     if (fichier)
         it.appeler("fseek", {args[0], Valeur::scalaire(depart + (double)atteinte),
                              Valeur::texte("bof")}, 1);
     // Tout est lu : « feof » doit le dire, ce que fseek vient d'effacer.
-    if (fichier && atteinte == contenu.size())
+    if (fichier && entier && atteinte == contenu.size())
         it.appeler("fread", {args[0], Valeur::scalaire(1)}, 1);
     std::vector<Valeur> sorties;
     for (std::size_t c = 0; c < champs.size(); ++c) {

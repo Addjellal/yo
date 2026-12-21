@@ -71,7 +71,7 @@ function [donnees, separateur, enTete] = importdata(nomFichier, separateur, enTe
         morceaux = strsplit(corps{i}, separateur);
         colonne = 0;
         for j = 1:numel(morceaux)
-            v = str2double(strtrim(morceaux{j}));
+            v = matlibre_nombre_lu(strtrim(morceaux{j}));
             if isnan(v) && colonne == 0
                 texteGauche{i, j} = strtrim(morceaux{j});   %#ok<AGROW>
             else
@@ -118,7 +118,7 @@ function oui = porteUnNombre(ligne, separateur)
     oui = false;
     morceaux = strsplit(ligne, separateur);
     for k = 1:numel(morceaux)
-        if ~isnan(str2double(strtrim(morceaux{k})))
+        if ~isnan(matlibre_nombre_lu(strtrim(morceaux{k})))
             oui = true;
             return;
         end

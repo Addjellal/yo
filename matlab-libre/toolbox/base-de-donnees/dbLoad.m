@@ -33,7 +33,7 @@ function t = dbLoad(nomFichier)
         valeurs = cell(1, numel(champs));
         for j = 1:numel(champs)
             c = champs{j};
-            nombre = str2double(c.texte);
+            nombre = matlibre_nombre_lu(c.texte);
             if c.cite || (isnan(nombre) && ~strcmpi(strtrim(c.texte), 'nan'))
                 valeurs{j} = c.texte;
             else

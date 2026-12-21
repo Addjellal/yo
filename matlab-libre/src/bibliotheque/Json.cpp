@@ -289,7 +289,7 @@ private:
     Valeur objet() {
         exigerPile(it_.profondeur());
         Valeur s = Valeur::structureVide();
-        std::set<std::string> clesLues;
+        std::map<std::string, std::string> champs;   // le champ de chaque nom lu
         ++p_;
         blancs();
         if (p_ < n_ && t_[p_] == '}') {
@@ -309,11 +309,15 @@ private:
             // Le même nom deux fois : la dernière valeur. Deux noms que
             // makeValidName confond (« a b » et « aB ») gardent chacun la
             // leur, le second numéroté comme par makeUniqueStrings.
-            std::string champ = nomValide(cle);
-            if (clesLues.insert(cle).second && s.aChamp(champ)) {
-                int k = 1;
-                while (s.aChamp(champ + "_" + std::to_string(k))) ++k;
-                champ += "_" + std::to_string(k);
+            const auto place = champs.emplace(cle, std::string());
+            std::string& champ = place.first->second;
+            if (place.second) {
+                champ = nomValide(cle);
+                if (s.aChamp(champ)) {
+                    int k = 1;
+                    while (s.aChamp(champ + "_" + std::to_string(k))) ++k;
+                    champ += "_" + std::to_string(k);
+                }
             }
             s.poserChamp(champ, std::move(e.v));
             blancs();
