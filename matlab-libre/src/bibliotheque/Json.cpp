@@ -20,6 +20,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Pile.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 namespace {
@@ -504,6 +505,11 @@ private:
         s_ += ferme;
     }
 
+    // « jsonencode encodes missing string values as null ».
+    void chaineOuNul(const std::string& t) {
+        if (chaineManquante(t)) s_ += "null";
+        else chaine(t);
+    }
     void chaine(const std::string& t) {
         s_ += '"';
         for (const char c : t) {
@@ -589,8 +595,10 @@ private:
                 caracteres(v, niveau);
                 return;
             case Classe::Chaine:
-                if (v.estScalaire()) chaine(v.chaines[0]);
-                else tableau(v.dims, niveau, [&](std::size_t k, int) { chaine(v.chaines[k]); });
+                if (v.estScalaire()) chaineOuNul(v.chaines[0]);
+                else
+                    tableau(v.dims, niveau,
+                            [&](std::size_t k, int) { chaineOuNul(v.chaines[k]); });
                 return;
             case Classe::Fonction:
                 refuser("MatLibre:json:classe",
@@ -702,11 +710,15 @@ private:
         // Un dictionnaire, dont la page ne dit rien, s'écrit comme une
         // containers.Map, ses clés dans leur ordre.
         if (v.nomObjet == "dictionary") {
-            const Valeur& cles = v.st->champs.at("Cles")[0];
-            const Valeur& valeurs = v.st->champs.at("Valeurs")[0];
+            Valeur cles, valeurs;
+            if (it_.appelerMethode(v, "isConfigured", {}, 1).at(0).vrai()) {
+                const Valeur forme = Valeur::texte("cell");
+                cles = it_.appelerMethode(v, "keys", {forme}, 1).at(0);
+                valeurs = it_.appelerMethode(v, "values", {forme}, 1).at(0);
+            }
             suite('{', '}', cles.cellules.size(), niveau, [&](std::size_t k) {
                 nomme(texteDe(cles.cellules[k]));
-                ecrire(valeurs.cellules[k], niveau + 1);
+                ecrire(valeurs.cellules.at(k), niveau + 1);
             });
             return;
         }

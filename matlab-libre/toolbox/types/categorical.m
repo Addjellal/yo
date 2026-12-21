@@ -322,6 +322,9 @@ classdef categorical
                     textes = categorical.enTextes(valeur);
                     codes = zeros(size(textes));
                     for k = 1:numel(textes)
+                        if any(strcmp(textes{k}, {'', '<undefined>'}))
+                            continue     % code 0 : aucune catégorie
+                        end
                         j = find(strcmp(textes{k}, c.Noms), 1);
                         if isempty(j)
                             if c.Protected

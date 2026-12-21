@@ -479,11 +479,7 @@ function [ok, cadre, sorties] = verifierErreur(f, attendu, n)
         ok = isa(err, classe);
     end
     if ok
-        if n > 0
-            error('MatLibre:unittest:sortieManquante', ...
-                  ['The function threw: MatLibre has no missing value to return as ' ...
-                   'its outputs.']);
-        end
+        sorties(:) = {missing};
         return;
     end
     rapport = {};

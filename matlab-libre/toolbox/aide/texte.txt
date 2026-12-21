@@ -265,13 +265,15 @@ STRTRIM  Retire les blancs de début et de fin.
 ### strcat
 STRCAT  Concatène des textes.
     STRCAT(S1,S2,...) colle les textes. Sur des tableaux de caractères,
-    les blancs de fin sont retirés — pas ceux d'une cellule.
+    les blancs de fin sont retirés — pas ceux d'une cellule ni d'une
+    chaîne. Une chaîne parmi les textes donne des chaînes.
 
     Syntaxe
        t = strcat(s1,s2,...)
 
     Exemples
        strcat('abc', 'def')           % 'abcdef'
+       strcat(["a" "b"], '_1')        % "a_1" "b_1"
        strcat({'a','b'}, '_1')
        ['abc' 'def']                  % la façon la plus directe
 
@@ -383,7 +385,9 @@ STRTOK  Détache le premier morceau d'un texte.
 ### str2double
 STR2DOUBLE  Convertit un texte en nombre.
     STR2DOUBLE(S) rend le nombre écrit dans S, et NaN si S n'en est pas
-    un. Sur une cellule, elle rend un tableau.
+    un. Sur une cellule ou un tableau de chaînes, elle rend un tableau de
+    mêmes dimensions. Une virgule sépare les milliers ; la partie
+    imaginaire porte un i ou un j.
 
     Syntaxe
        x = str2double(s)
@@ -391,6 +395,8 @@ STR2DOUBLE  Convertit un texte en nombre.
     Exemples
        str2double('3.14')             % 3.1400
        str2double('1e-3')             % 0.0010
+       str2double('1,200.34')         % 1.2003e+03
+       str2double('3.14 + 2.7i')      % 3.1400 + 2.7000i
        str2double('abc')              % NaN
        str2double({'1','2','x'})      % [1 2 NaN]
 
@@ -431,7 +437,8 @@ INT2STR  Arrondit et écrit en entier.
 ### cellstr
 CELLSTR  Convertit un tableau de caractères en cellule de textes.
     CELLSTR(S) fait une cellule d'une ligne par ligne de S, blancs de fin
-    retirés.
+    retirés. D'un tableau de chaînes, elle garde les dimensions et les
+    blancs.
 
     Syntaxe
        C = cellstr(s)
@@ -440,6 +447,7 @@ CELLSTR  Convertit un tableau de caractères en cellule de textes.
        C = cellstr(char('un','deux'))
        numel(C)                       % 2
        C{2}
+       cellstr(["un" "deux "])        % {'un','deux '}
 
     Voir aussi CHAR, ISCELLSTR, STRSPLIT, STRING.
 
@@ -520,8 +528,9 @@ SSCANF  Lit des nombres dans un texte.
 
 ### strlength
 STRLENGTH  Longueur du texte, caractère par caractère.
-    STRLENGTH(S) rend le nombre de caractères ; sur une cellule, un nombre
-    par élément.
+    STRLENGTH(S) rend le nombre de caractères ; sur une cellule ou un
+    tableau de chaînes, un nombre par élément, NaN pour une chaîne
+    manquante.
 
     Syntaxe
        n = strlength(s)
@@ -538,16 +547,24 @@ STRING  Convertit en tableau de strings.
     concatènent avec « + », se comparent avec « == », et gardent leurs
     blancs de fin — ce que les tableaux de caractères ne font pas.
 
+    Un nombre s'écrit comme par NUM2STR, un booléen "true" ou "false" ;
+    NaN, NaT et une catégorie indéfinie donnent une chaîne manquante,
+    montrée <missing>. D'une cellule, chaque case donne une chaîne ; d'un
+    tableau de caractères, chaque ligne.
+
     Syntaxe
        s = string(x)
 
     Exemples
        s = string('abc');
        isstring(s)                        % 1
-       string(42)
-       string({'a','b'})
+       string(42)                         % "42"
+       string({'a','b'})                  % "a"    "b"
+       string([1 NaN])                    % "1"    <missing>
+       string([true false])               % "true"    "false"
+       "total : " + 3.5                   % "total : 3.5"
 
-    Voir aussi ISSTRING, CHAR, CELLSTR, STRLENGTH.
+    Voir aussi ISSTRING, CHAR, CELLSTR, STRLENGTH, MISSING, DOUBLE.
 
 ### str2num
 STR2NUM  Évalue un texte comme une expression MATLAB.

@@ -11,6 +11,7 @@
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 
@@ -148,16 +149,11 @@ static Valeur preparer(const Valeur& v) {
 
 static bool estChaineTexte(const Valeur& v) { return v.classe == Classe::Chaine; }
 
-static std::string texteElement(const Valeur& v, std::size_t k) {
-    if (v.classe == Classe::Chaine) return k < v.chaines.size() ? v.chaines[k] : std::string();
-    if (v.classe == Classe::Caractere) return v.versTexte();
-    double x = v.re.empty() ? 0.0 : v.re[std::min(k, v.re.size() - 1)];
-    if (x == std::floor(x) && std::fabs(x) < 1e15) return formater("%g", x);
-    return formater("%.5g", x);
-}
-
-// « "a" + "b" » concatène, comme dans MATLAB depuis R2017a.
-static Valeur concatChaines(const Valeur& a, const Valeur& b) {
+// « "a" + "b" » concatène, comme dans MATLAB depuis R2017a ; un nombre s'y
+// écrit comme string l'écrit, et une chaîne manquante rend la somme
+// manquante.
+static Valeur concatChaines(const Valeur& ga, const Valeur& gb) {
+    const Valeur a = enChaines(ga), b = enChaines(gb);
     Dims rd = dimsDiffusees(a.dims, b.dims);
     Valeur r;
     r.classe = Classe::Chaine;
@@ -167,7 +163,9 @@ static Valeur concatChaines(const Valeur& a, const Valeur& b) {
     for (std::size_t k = 0; k < n; ++k) {
         std::size_t ia = indexDiffuse(k, rd, a.dims);
         std::size_t ib = indexDiffuse(k, rd, b.dims);
-        r.chaines[k] = texteElement(a, ia) + texteElement(b, ib);
+        r.chaines[k] = chaineManquante(a.chaines[ia]) || chaineManquante(b.chaines[ib])
+                           ? texteManquant
+                           : a.chaines[ia] + b.chaines[ib];
     }
     return r;
 }
@@ -624,18 +622,30 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
         (op == "+" )) {
         return concatChaines(ga, gb);
     }
-    if ((estChaineTexte(ga) || estChaineTexte(gb)) && (op == "==" || op == "~=")) {
-        Dims rd = dimsDiffusees(ga.dims, gb.dims);
+    const bool relation = op == "==" || op == "~=" || op == "<" || op == ">" || op == "<=" ||
+                          op == ">=";
+    if ((estChaineTexte(ga) || estChaineTexte(gb)) && relation && ga.classe != Classe::Objet &&
+        gb.classe != Classe::Objet) {
+        const Valeur a = enChaines(ga), b = enChaines(gb);
+        Dims rd = dimsDiffusees(a.dims, b.dims);
         Valeur r;
         r.classe = Classe::Logique;
         r.dims = rd;
         std::size_t n = produitDims(rd);
         r.re.resize(n);
         for (std::size_t k = 0; k < n; ++k) {
-            std::string x = texteElement(ga, indexDiffuse(k, rd, ga.dims));
-            std::string y = texteElement(gb, indexDiffuse(k, rd, gb.dims));
-            bool egal = (x == y);
-            r.re[k] = (op == "==") ? (egal ? 1 : 0) : (egal ? 0 : 1);
+            const std::string& x = a.chaines[indexDiffuse(k, rd, a.dims)];
+            const std::string& y = b.chaines[indexDiffuse(k, rd, b.dims)];
+            // Une chaîne manquante n'est égale à rien, pas même à une autre,
+            // et ne se range ni avant ni après.
+            if (chaineManquante(x) || chaineManquante(y)) {
+                r.re[k] = op == "~=" ? 1 : 0;
+                continue;
+            }
+            const int c = x.compare(y);
+            const bool vrai = op == "==" ? c == 0 : op == "~=" ? c != 0 : op == "<" ? c < 0
+                              : op == ">" ? c > 0 : op == "<=" ? c <= 0 : c >= 0;
+            r.re[k] = vrai ? 1 : 0;
         }
         return r;
     }
@@ -824,8 +834,11 @@ void poserElement(Valeur& v, std::size_t k, const Valeur& e) {
             v.cellules[k] = (e.classe == Classe::Cellule && e.nelem() == 1) ? e.cellules[0] : e;
             break;
         case Classe::Chaine:
-            if (v.chaines.size() <= k) v.chaines.resize(k + 1);
-            v.chaines[k] = e.versTexte();
+            if (v.chaines.size() <= k) v.chaines.resize(k + 1, texteManquant);
+            {
+                const Valeur t = enChaines(e);
+                v.chaines[k] = t.chaines.empty() ? std::string() : t.chaines[0];
+            }
             break;
         case Classe::Structure:
         case Classe::Objet: {
@@ -919,15 +932,7 @@ static Valeur convertirPour(const Valeur& v, Classe c) {
         return r;
     }
     if (c == Classe::Chaine) {
-        if (v.classe == Classe::Chaine) return v;
-        if (v.classe == Classe::Caractere) return Valeur::chaine(v.versTexte());
-        Valeur r;
-        r.classe = Classe::Chaine;
-        r.dims = v.dims;
-        r.chaines.resize(v.nelem());
-        for (std::size_t k = 0; k < r.chaines.size(); ++k)
-            r.chaines[k] = texteElement(v, k);
-        return r;
+        return enChaines(v);
     }
     if (c == Classe::Caractere) {
         Valeur r = v;

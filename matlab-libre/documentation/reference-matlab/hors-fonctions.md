@@ -148,9 +148,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   d'échec, et vaut ce qu'elle écrit. Une ligne de « Stack Information »
   sans fichier connu (méthode statique d'une autre classe) s'écrit
   « In nom at ligne ». `verifyWarning` ne voit que le dernier
-  avertissement (`lastwarn`) et les rend muets ; `verifyError` qui passe
-  ne rend pas de sorties (`<missing>` n'existe pas : il lève une erreur),
-  et `verifyError(f, ?SousClasseDeMException)` échoue : une sous-classe
+  avertissement (`lastwarn`) et les rend muets ;
+  `verifyError(f, ?SousClasseDeMException)` échoue : une sous-classe
   d'`MException` levée par `throw` arrive comme un `MException` sans
   identifiant. Le lanceur fait du dossier d'un groupe de tests le dossier
   courant et l'ajoute au chemin le temps de le lancer ; une assertion
@@ -284,6 +283,33 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `containers.Map` ; une poignée de fonction est refusée, comme les
   complexes et les creux. La page écrit l'infini non converti `Infinity`
   dans sa table et `Inf` dans son historique : `Infinity`.
+- **Valeurs manquantes** : `missing` prend la valeur manquante du type
+  où on le place, et les entiers, booléens et caractères le refusent.
+  Une chaîne manquante se propage par `+`, comme l'écrit la page
+  « string » ; les pages ne disent rien de `strcat`, `join` et `append`,
+  où elle se propage aussi, ni de `strlength`, qui rend `NaN`.
+  `char(<missing>)` est refusé, et `cellstr` de même ; `jsonencode`
+  l'écrit `null`. Le format MAT de niveau 5 ne sait pas la noter : elle
+  s'y enregistre comme une chaîne vide.
+- **Conversions entre texte et nombres** : `string(x)` écrit un nombre
+  comme `num2str`, un tableau entier à la précision du plus grand ; la
+  page ne montre pas de complexe, écrit `1+2i`. `double("0xFF")` vaut
+  `NaN`, la page ne citant pas la notation hexadécimale.
+- **`dictionary`** : des clés données dans une cellule font un
+  dictionnaire à clés `cell`. Les clés et les valeurs doivent avoir le
+  même nombre d'éléments, sauf une valeur seule. Une clé qui ne se
+  convertit pas dans le type des clés est une erreur, comme une clé
+  absente donnée à `remove`. Les textes et les identifiants des erreurs
+  ne sont pas dans les pages.
+- **`textscan`** suit les exemples de sa page. Elle ne dit pas ce que
+  `%d` fait d'un nombre à virgule (arrondi, comme `int32`), ni si les
+  blancs qui suivent un champ `%s` borné par un délimiteur sont gardés
+  (ils le sont). La dernière ligne incomplète n'est complétée par
+  `EmptyValue` que si elle se termine par un saut de ligne.
+- **`fread`** complète par des zéros la dernière colonne d'une taille
+  `[m n]` que le fichier ne remplit pas ; la page n'en parle pas. Les
+  précisions en bits (`'ubit4'`) manquent, ainsi que l'encodage donné à
+  `fopen` : le texte se lit en UTF-8.
 - **`matlab.lang.makeValidName`** efface les blancs et met en capitale la
   minuscule qui suit (`'mon nom'` devient `monNom`), remplace chaque
   caractère interdit selon `ReplacementStyle`, et rend l'indicateur des

@@ -1,3 +1,4 @@
+#include "matlibre/TexteNombres.h"
 #include "matlibre/Valeur.h"
 #include "matlibre/Entiers64.h"
 
@@ -248,7 +249,8 @@ bool Valeur::estVecteur() const {
 double Valeur::scal() const {
     if (classe == Classe::Chaine) {
         if (chaines.empty()) erreur("MATLAB:badsubscript", "Index exceeds array bounds.");
-        return std::atof(chaines[0].c_str());
+        std::complex<double> z;
+        return nombreDeTexte(chaines[0], z) ? z.real() : std::nan("");
     }
     if (re.empty()) erreur("MATLAB:badsubscript", "Index exceeds the number of array elements.");
     return re[0];

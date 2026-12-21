@@ -13,6 +13,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 
@@ -77,7 +78,9 @@ static Valeur coquilleVide(const Valeur& modele, const Dims& d) {
     std::size_t n = produitDims(d);
     switch (modele.classe) {
         case Classe::Cellule: r.cellules.assign(n, Valeur::vide()); break;
-        case Classe::Chaine: r.chaines.assign(n, std::string()); break;
+        // « The string array fills unallocated elements with missing
+        // values » : un tableau de chaînes qu'on agrandit.
+        case Classe::Chaine: r.chaines.assign(n, texteManquant); break;
         case Classe::Structure:
         case Classe::Objet:
             r.st = std::make_shared<ChampsStructure>();
@@ -301,11 +304,7 @@ static Valeur convertirPourAffectation(const Valeur& cible, const Valeur& v) {
         return c;
     }
     if (cible.classe == Classe::Chaine && v.classe != Classe::Chaine) {
-        Valeur s;
-        s.classe = Classe::Chaine;
-        s.dims = {1, 1};
-        s.chaines = {v.versTexte()};
-        return s;
+        return enChaines(v);
     }
     if (classeNumerique(cible.classe) || cible.classe == Classe::Logique ||
         cible.classe == Classe::Caractere) {
@@ -484,7 +483,7 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
             } else if (cible == Classe::Chaine && base.classe != Classe::Chaine) {
                 nb = coquilleVide(v, base.dims);
                 for (std::size_t k = 0; k < base.nelem(); ++k)
-                    nb.chaines[k] = extraireElement(base, k).versTexte();
+                    nb.chaines[k] = enChaines(extraireElement(base, k)).chaines[0];
             }
         }
         base = nb;
@@ -711,6 +710,12 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
         erreur("MATLAB:index:nameValueSyntax",
                "Name=value syntax is only valid in function calls; here the "
                "parentheses index an assignment target.");
+
+    // « x(2) = missing » : la valeur manquante du type de x.
+    if (ecritManquant(base, chaine, k, v)) {
+        const Valeur m = manquantComme(v, base);
+        return affecterIndex(std::move(base), chaine, k, m, suppression);
+    }
 
     // Une classe qui definit « subsasgn » decide elle-meme de ce que veut
     // dire une affectation indexee. La regle vaut aussi quand l'objet est

@@ -734,10 +734,7 @@ assert(iscell(enCellule) && strcmp(enCellule{1}, 'p+q'));
 prealloue = strings(1, 3);
 assert(isequal(size(prealloue), [1 3]));
 assert(isequal(strlength(prealloue), [0 0 0]));
-% MatLibre n'a pas de chaine manquante distincte de la chaine vide :
-% ISMISSING marque donc les cases fraichement preallouees. C'est une
-% difference avec MATLAB, documentee dans ISMISSING.
-assert(all(ismissing(prealloue)));
+assert(~any(ismissing(prealloue)));
 assert(isequal(size(strings(2)), [2 2]));
 assert(isequal(size(strings()), [1 1]));
 % dir comme MATLAB : « . » et « .. » en tete d'un dossier (l'idiome

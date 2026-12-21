@@ -213,19 +213,17 @@ classdef datetime
             r = datetime.avec(reshape(t.Serie, varargin{:}), t.Format, t.TimeZone);
         end
         function r = horzcat(varargin)
-            v = []; f = ''; z = '';
+            v = []; [f, z] = datetime.formatCommun(varargin);
             for k = 1:numel(varargin)
                 a = varargin{k};
-                if isempty(f) && isa(a, 'datetime'), f = a.Format; z = a.TimeZone; end
                 v = [v, reshape(serieDe(a), 1, [])];
             end
             r = datetime.avec(v, f, z);
         end
         function r = vertcat(varargin)
-            v = []; f = ''; z = '';
+            v = []; [f, z] = datetime.formatCommun(varargin);
             for k = 1:numel(varargin)
                 a = varargin{k};
-                if isempty(f) && isa(a, 'datetime'), f = a.Format; z = a.TimeZone; end
                 v = [v; reshape(serieDe(a), [], 1)];
             end
             r = datetime.avec(v, f, z);
@@ -561,6 +559,20 @@ classdef datetime
     end
 
     methods (Static)
+        function [f, z] = formatCommun(elements)
+        % Le format et le fuseau d'un tableau assemblé : ceux du premier
+        % élément qui porte une date ; un NaT n'a pas de format à lui.
+            f = ''; z = '';
+            for k = 1:numel(elements)
+                a = elements{k};
+                if ~isa(a, 'datetime'), continue, end
+                if isempty(f), f = a.Format; z = a.TimeZone; end
+                if any(~isnan(a.Serie(:)))
+                    f = a.Format; z = a.TimeZone;
+                    return
+                end
+            end
+        end
         function t = avec(serie, format, zone)
             t = datetime.vide();
             t.Serie = serie;

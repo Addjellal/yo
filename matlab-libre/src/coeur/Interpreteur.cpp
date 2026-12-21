@@ -770,9 +770,58 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionPrivee(const std::str
     return f;
 }
 
+static bool estMissing(const Valeur& v) {
+    return v.classe == Classe::Objet && v.nomObjet == "missing";
+}
+
+bool Interpreteur::ecritManquant(const Valeur& base, const std::vector<ElementAcces>& chaine,
+                                 std::size_t k, const Valeur& v) {
+    if (!estMissing(v) || estMissing(base) || k + 1 != chaine.size() || chaine[k].genre != '(' ||
+        base.classe == Classe::Cellule)
+        return false;
+    if (base.classe != Classe::Objet) return true;
+    auto def = classeDe(v);
+    return def && def->aMethode(base.nomObjet);
+}
+
+Valeur Interpreteur::manquantComme(const Valeur& m, const Valeur& modele) {
+    if (modele.classe == Classe::Cellule) {
+        Valeur c = Valeur::celluleDims({1, 1});
+        c.cellules[0] = m;
+        return c;
+    }
+    const std::string classe = modele.classeNom();
+    auto def = classeDe(m);
+    if (!def || classe == "missing" || !def->aMethode(classe))
+        erreur("MATLAB:invalidConversion",
+               "Conversion to " + classe + " from missing is not possible.");
+    auto r = appelerMethode(m, classe, {}, 1);
+    return r.empty() ? Valeur::vide() : r[0];
+}
+
 // Concaténation d'un crochet : quand une classe définit horzcat ou vertcat,
 // MATLAB lui confie l'assemblage plutôt que d'empiler les propriétés.
-Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& rangees) {
+Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& entrees) {
+    // « [missing 1 2] » : missing prend la valeur manquante du type des
+    // autres éléments, celui du premier qui en a un — une chaîne passant
+    // avant les nombres, comme dans tout crochet.
+    const Valeur* modele = nullptr;
+    bool manque = false;
+    for (const auto& r : entrees)
+        for (const auto& v : r) {
+            if (estMissing(v)) manque = true;
+            else if (!(v.classe == Classe::Double && v.estVide()) &&
+                     (!modele || (v.estChaine() && modele->classe != Classe::Objet)))
+                modele = &v;
+        }
+    std::vector<std::vector<Valeur>> converties;
+    if (manque && modele) {
+        converties = entrees;
+        for (auto& r : converties)
+            for (auto& v : r)
+                if (estMissing(v)) v = manquantComme(v, *modele);
+    }
+    const auto& rangees = converties.empty() ? entrees : converties;
     auto methodeUtile = [&](const std::vector<Valeur>& liste,
                             const std::string& methode) -> std::shared_ptr<DefinitionClasse> {
         for (const auto& v : liste) {
@@ -1675,6 +1724,8 @@ std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible) {
 // sur une copie avec les indices déjà évalués, comme le chemin général —
 // sans les évaluer deux fois. Rend faux quand rien n'a été fait.
 bool Interpreteur::affecterEnPlace(const NoeudPtr& cible, const Valeur& v) {
+    // « x(2) = missing » se convertit d'abord : le chemin général s'en charge.
+    if (estMissing(v)) return false;
     const auto& acces = cible->acces;
     const std::string& nom = cible->enfants[0]->texte;
     auto ordinaire = [](const Valeur* x) {
@@ -1764,6 +1815,11 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
         courante = Valeur::celluleDims({0, 0});
     else
         courante = Valeur::vide();
+    // « m(3) = missing » crée un tableau de valeurs manquantes.
+    if (!p && estMissing(v) && !cible->acces.empty() && cible->acces[0].genre == '(') {
+        courante = v;
+        courante.dims = {0, 0};
+    }
     // « courante » est notre copie de travail : on la déplace ensuite de
     // proche en proche plutôt que de recopier le tableau à chaque étape.
     if (courante.classe == Classe::Objet && !cible->acces.empty()) {
@@ -1778,7 +1834,9 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
         auto def = classeDe(courante);
         if (def && def->aMethode("subsasgn") && !dansMethodeDe(courante.nomObjet)) {
             Valeur s = substruct(cible->acces, 0, &courante);
-            auto r = appelerMethode(courante, "subsasgn", {s, v}, 1);
+            const bool manque = ecritManquant(courante, cible->acces, 0, v);
+            auto r = appelerMethode(courante, "subsasgn",
+                                    {s, manque ? manquantComme(v, courante) : v}, 1);
             if (!r.empty()) {
                 Valeur o = r[0];
                 o.classe = Classe::Objet;

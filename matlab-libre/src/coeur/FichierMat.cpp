@@ -23,6 +23,7 @@
 #include "matlibre/Compression.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/TexteNombres.h"
 #include "matlibre/Version.h"
 
 namespace matlibre {
@@ -260,7 +261,8 @@ void ecrireCorpsMatrice(Ecrivain& e, const std::string& nom, const Valeur& v, bo
         // se relit partout, et l'on note la conversion dans l'aide.
         Valeur cellule = Valeur::celluleDims(v.dims);
         for (std::size_t k = 0; k < v.chaines.size() && k < cellule.cellules.size(); ++k)
-            cellule.cellules[k] = Valeur::texte(v.chaines[k]);
+            cellule.cellules[k] =
+                Valeur::texte(chaineManquante(v.chaines[k]) ? std::string() : v.chaines[k]);
         ecrireCorpsMatrice(e, nom, cellule, globale);
         return;
     }
@@ -289,7 +291,8 @@ void ecrireMatrice(Ecrivain& sortie, const std::string& nom, const Valeur& v, bo
     if (v.classe == Classe::Chaine) {
         Valeur cellule = Valeur::celluleDims(v.dims);
         for (std::size_t k = 0; k < v.chaines.size() && k < cellule.cellules.size(); ++k)
-            cellule.cellules[k] = Valeur::texte(v.chaines[k]);
+            cellule.cellules[k] =
+                Valeur::texte(chaineManquante(v.chaines[k]) ? std::string() : v.chaines[k]);
         ecrireCorpsMatrice(corps, nom, cellule, globale);
     } else {
         ecrireCorpsMatrice(corps, nom, v, globale);

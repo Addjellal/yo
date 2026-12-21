@@ -389,6 +389,14 @@ public:
     std::vector<Valeur> appelerMethode(const Valeur& objet, const std::string& methode,
                                        std::vector<Valeur> args, int nargout);
     Valeur concatenerObjets(const std::vector<std::vector<Valeur>>& rangees);
+    // Ce que devient M, une valeur « missing », dans un tableau de la classe
+    // de MODELE : NaN, NaT, <undefined>, <missing>, ou le refus.
+    Valeur manquantComme(const Valeur& m, const Valeur& modele);
+    // Vrai si l'affectation « base(…) = v », dernier maillon K de CHAINE,
+    // écrit une valeur « missing » dans un type qui a la sienne. Une table,
+    // une cellule, un dictionnaire décident eux-mêmes de ce qu'ils en font.
+    bool ecritManquant(const Valeur& base, const std::vector<ElementAcces>& chaine,
+                       std::size_t k, const Valeur& v);
     std::size_t nomPointe(const std::string& nom, const std::vector<ElementAcces>& acces);
     std::string fichierExecute() const;
     Valeur substruct(const std::vector<ElementAcces>& chaine, std::size_t debut,

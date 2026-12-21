@@ -112,6 +112,9 @@ classdef calendarDuration
             end
             r = calendarDuration.depuis(m, j, t);
         end
+        function tf = isnan(cd)
+            tf = isnan(cd.Mois) | isnan(cd.Jours) | isnan(cd.Temps);
+        end
         function e = end(cd, k, n)
             if n == 1, e = numel(cd.Mois); else, e = size(cd.Mois, k); end
         end
@@ -192,6 +195,7 @@ classdef calendarDuration
         end
 
         function s = rendre(mois, jours, temps)
+            if isnan(mois + jours + temps), s = 'NaN'; return, end
             morceaux = {};
             ans_ = fix(mois / 12);
             mo = mois - ans_ * 12;

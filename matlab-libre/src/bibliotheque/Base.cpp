@@ -12,6 +12,7 @@
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 namespace {
@@ -994,27 +995,13 @@ Valeur convertirVers(const Valeur& v, Classe c) {
         return r;
     }
     if (c == Classe::Chaine) {
-        if (v.classe == Classe::Chaine) return v;
-        if (v.classe == Classe::Caractere) {
-            Valeur r;
-            r.classe = Classe::Chaine;
-            r.dims = {1, 1};
-            r.chaines = {v.versTexte()};
-            return r;
-        }
-        Valeur r;
-        r.classe = Classe::Chaine;
-        r.dims = v.dims;
-        r.chaines.resize(v.nelem());
-        for (std::size_t k = 0; k < v.nelem(); ++k) {
-            double x = v.re[k];
-            r.chaines[k] = (x == std::floor(x) && std::fabs(x) < 1e15)
-                               ? formater("%.0f", x)
-                               : formater("%g", x);
-        }
-        return r;
+        return enChaines(v);
     }
     if (c == Classe::Caractere && v.classe == Classe::Chaine) {
+        for (const auto& t : v.chaines)
+            if (chaineManquante(t))
+                erreur("MATLAB:string:CannotConvertMissingElementToChar",
+                       "Conversion from <missing> to character vector is not supported.");
         // char("2D") rend le texte, pas le code numerique : c'est une
         // conversion de representation, pas de valeur. Un tableau de
         // chaines devient une matrice de caracteres completee par des
@@ -1034,12 +1021,8 @@ Valeur convertirVers(const Valeur& v, Classe c) {
     }
     Valeur base = v;
     if (v.classe == Classe::Chaine) {
-        // "3.5" -> 3.5 ; sinon les codes de caractères.
-        Valeur r;
-        r.dims = v.dims;
-        r.re.resize(v.nelem());
-        for (std::size_t k = 0; k < v.nelem(); ++k) r.re[k] = std::atof(v.chaines[k].c_str());
-        base = r;
+        // "3.5" devient 3.5 ; un texte qui n'est pas un nombre, NaN.
+        base = nombresDeTextes(v.chaines, v.dims);
     }
     // Une structure, un objet ou une poignee ne portent aucun nombre :
     // les convertir donnait une valeur numerique sans donnees, dont la
@@ -1189,7 +1172,12 @@ static void lignesTexte(const Valeur& v, std::vector<std::string>& sortie) {
         return;
     }
     if (v.classe == Classe::Chaine) {
-        for (const auto& s : v.chaines) sortie.push_back(s);
+        for (const auto& s : v.chaines) {
+            if (chaineManquante(s))
+                erreur("MATLAB:string:CannotConvertMissingElementToChar",
+                       "Conversion from <missing> to character vector is not supported.");
+            sortie.push_back(s);
+        }
         return;
     }
     if (v.classe == Classe::Caractere && v.nlignes() > 1) {
@@ -1316,7 +1304,12 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     if ((a.estTexte() || a.estChaine()) && (b.estTexte() || b.estChaine())) {
         if (a.classe == b.classe && a.classe == Classe::Chaine) {
             if (!memeDims(a.dims, b.dims)) return false;
-            return a.chaines == b.chaines;
+            for (std::size_t k = 0; k < a.chaines.size(); ++k) {
+                // isequal les tient pour différentes, isequaln pour égales.
+                if (!nanEgaux && chaineManquante(a.chaines[k])) return false;
+                if (a.chaines[k] != b.chaines[k]) return false;
+            }
+            return true;
         }
         return a.versTexte() == b.versTexte();
     }

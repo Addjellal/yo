@@ -1243,7 +1243,14 @@ classdef table
                 elseif isa(v, 'duration')
                     s = seconds(v); textes{i} = duration.rendre(s(i), v.Format);
                 elseif isstring(v)
-                    textes{i} = char(v(i));
+                    % Entre guillemets ; une chaîne manquante, sans.
+                    morceaux = cell(1, size(v, 2));
+                    for j = 1:numel(morceaux)
+                        if ismissing(v(i, j)), morceaux{j} = '<missing>';
+                        else, morceaux{j} = ['"' char(v(i, j)) '"'];
+                        end
+                    end
+                    textes{i} = strjoin(morceaux, '    ');
                 elseif ischar(v)
                     textes{i} = strtrim(v(i, :));
                 elseif islogical(v)

@@ -153,6 +153,9 @@ assert(strcmp(lignes{1}, 'Verification failed.') && ~any(strcmp(lignes, ...
 % Les sorties de verifyError : celles de la fonction quand elle ne lève rien.
 evalc('valeur = tc.verifyError(@() 7, ''a:b'');');
 assert(valeur == 7, 'sortie de verifyError');
+% « If the function throws an exception, all outputs are <missing> ».
+evalc('sortie = tc.verifyError(@() error(''a:b'', ''non''), ''a:b'');');
+assert(ismissing(sortie), 'la sortie d''un appel qui echoue est manquante');
 % La pile nomme le fichier et la ligne de l'appel.
 lignes = sortieDe(tc, 'tc.verifyTrue(false)');
 assert(any(strncmp(lignes, '    In ', 7)), 'Stack Information');

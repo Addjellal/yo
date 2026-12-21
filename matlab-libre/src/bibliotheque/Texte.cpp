@@ -12,6 +12,7 @@
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Lexeur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 
@@ -63,7 +64,11 @@ ListeTextes listeDe(const Valeur& v) {
     return l;
 }
 
-Valeur reconstituer(const ListeTextes& l, const std::vector<std::string>& valeurs) {
+Valeur reconstituer(const ListeTextes& l, std::vector<std::string> valeurs) {
+    // Une chaîne manquante le reste, quoi qu'on en fasse.
+    if (l.origine == Classe::Chaine && l.valeurs.size() == valeurs.size())
+        for (std::size_t k = 0; k < valeurs.size(); ++k)
+            if (chaineManquante(l.valeurs[k])) valeurs[k] = texteManquant;
     if (!l.multiple && valeurs.size() == 1) {
         if (l.origine == Classe::Chaine) return Valeur::chaine(valeurs[0]);
         return Valeur::texte(valeurs[0]);
@@ -218,35 +223,57 @@ FONCTION(fnDeblank) {
 FONCTION(fnStrcat) {
     INUTILISE
     exigerArguments(args, 1, 0, "strcat");
-    bool cellule = false;
+    // Une cellule ou un tableau de chaînes : élément par élément, et le
+    // résultat est un tableau de chaînes dès qu'une entrée en est un.
+    bool cellule = false, chaine = false;
     std::size_t n = 1;
-    for (const auto& a : args)
-        if (a.classe == Classe::Cellule || (a.classe == Classe::Chaine && a.nelem() > 1)) {
-            cellule = true;
-            n = std::max(n, a.nelem());
+    Dims dims{1, 1};
+    for (const auto& a : args) {
+        cellule = cellule || a.classe == Classe::Cellule;
+        chaine = chaine || a.classe == Classe::Chaine;
+        if ((a.classe == Classe::Cellule || a.classe == Classe::Chaine) && a.nelem() != 1) {
+            if (n != 1 && a.nelem() != n)
+                erreur("MATLAB:strcat:InvalidInputSize",
+                       "All the inputs must be the same size or scalars.");
+            n = a.nelem();
+            dims = a.dims;
         }
-    if (!cellule) {
+    }
+    if (!cellule && !chaine) {
         std::string s;
         for (const auto& a : args) {
             std::string t = a.versTexte();
             // strcat retire les blancs finaux des tableaux de caractères.
-            if (a.classe == Classe::Caractere)
-                while (!t.empty() && t.back() == ' ') t.pop_back();
+            while (!t.empty() && t.back() == ' ') t.pop_back();
             s += t;
         }
-        bool chaine = false;
-        for (const auto& a : args)
-            if (a.classe == Classe::Chaine) chaine = true;
-        return {chaine ? Valeur::chaine(s) : Valeur::texte(s)};
+        return {Valeur::texte(s)};
     }
     std::vector<std::string> sortie(n);
+    std::vector<bool> manque(n, false);
     for (const auto& a : args) {
         ListeTextes l = listeDe(a);
-        for (std::size_t k = 0; k < n; ++k)
-            sortie[k] += l.valeurs.size() == 1 ? l.valeurs[0]
-                                               : (k < l.valeurs.size() ? l.valeurs[k] : "");
+        if (a.classe == Classe::Caractere)
+            for (auto& t : l.valeurs)
+                while (!t.empty() && t.back() == ' ') t.pop_back();
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::string t = l.valeurs.size() == 1  ? l.valeurs[0]
+                                  : k < l.valeurs.size() ? l.valeurs[k]
+                                                         : std::string();
+            manque[k] = manque[k] || chaineManquante(t);
+            sortie[k] += t;
+        }
     }
-    Valeur r = Valeur::celluleDims({1, (int)n});
+    if (chaine) {
+        Valeur r;
+        r.classe = Classe::Chaine;
+        r.dims = dims;
+        r.chaines = sortie;
+        for (std::size_t k = 0; k < n; ++k)
+            if (manque[k]) r.chaines[k] = texteManquant;
+        return {r};
+    }
+    Valeur r = Valeur::celluleDims(dims);
     for (std::size_t k = 0; k < n; ++k) r.cellules[k] = Valeur::texte(sortie[k]);
     return {r};
 }
@@ -265,7 +292,7 @@ FONCTION(fnStrcmp) {
     for (std::size_t k = 0; k < n; ++k) {
         const std::string& x = la.valeurs[la.valeurs.size() == 1 ? 0 : k];
         const std::string& y = lb.valeurs[lb.valeurs.size() == 1 ? 0 : k];
-        r[k] = (x == y);
+        r[k] = x == y && !chaineManquante(x);
     }
     const ListeTextes& modele = la.multiple ? la : lb;
     return {logiqueComme(modele, r)};
@@ -279,9 +306,11 @@ FONCTION(fnStrcmpi) {
     exigerMemeTaille(la, lb, "strcmpi");
     std::size_t n = std::max(la.valeurs.size(), lb.valeurs.size());
     std::vector<bool> r(n);
-    for (std::size_t k = 0; k < n; ++k)
-        r[k] = minuscules(la.valeurs[la.valeurs.size() == 1 ? 0 : k]) ==
-               minuscules(lb.valeurs[lb.valeurs.size() == 1 ? 0 : k]);
+    for (std::size_t k = 0; k < n; ++k) {
+        const std::string& x = la.valeurs[la.valeurs.size() == 1 ? 0 : k];
+        r[k] = !chaineManquante(x) &&
+               minuscules(x) == minuscules(lb.valeurs[lb.valeurs.size() == 1 ? 0 : k]);
+    }
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
 
@@ -297,7 +326,8 @@ FONCTION(fnStrncmp) {
     for (std::size_t k = 0; k < m; ++k) {
         const std::string& x = la.valeurs[la.valeurs.size() == 1 ? 0 : k];
         const std::string& y = lb.valeurs[lb.valeurs.size() == 1 ? 0 : k];
-        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0;
+        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0 &&
+               !chaineManquante(x) && !chaineManquante(y);
     }
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
@@ -314,7 +344,8 @@ FONCTION(fnStrncmpi) {
     for (std::size_t k = 0; k < m; ++k) {
         std::string x = minuscules(la.valeurs[la.valeurs.size() == 1 ? 0 : k]);
         std::string y = minuscules(lb.valeurs[lb.valeurs.size() == 1 ? 0 : k]);
-        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0;
+        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0 &&
+               !chaineManquante(x) && !chaineManquante(y);
     }
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
@@ -799,10 +830,13 @@ FONCTION(fnStrjoin) {
     ListeTextes l = listeDe(args[0]);
     std::string sep = args.size() > 1 ? args[1].versTexte() : " ";
     std::string r;
+    bool manque = false;
     for (std::size_t k = 0; k < l.valeurs.size(); ++k) {
         if (k) r += sep;
         r += l.valeurs[k];
+        manque = manque || chaineManquante(l.valeurs[k]);
     }
+    if (manque) r = texteManquant;
     return {args[0].classe == Classe::Chaine ? Valeur::chaine(r) : Valeur::texte(r)};
 }
 
@@ -909,7 +943,8 @@ FONCTION(fnStrlength) {
     ListeTextes l = listeDe(args[0]);
     Valeur r = Valeur::matriceDims(l.multiple ? l.dims : Dims{1, 1});
     r.re.resize(l.valeurs.size());
-    for (std::size_t k = 0; k < l.valeurs.size(); ++k) r.re[k] = (double)l.valeurs[k].size();
+    for (std::size_t k = 0; k < l.valeurs.size(); ++k)
+        r.re[k] = chaineManquante(l.valeurs[k]) ? NAN : (double)l.valeurs[k].size();
     return {r};
 }
 
@@ -1200,11 +1235,22 @@ FONCTION(fnRegexprep) {
 FONCTION(fnCellstr) {
     INUTILISE
     exigerArguments(args, 1, 1, "cellstr");
+    if (args[0].classe == Classe::Cellule) {
+        for (const auto& c : args[0].cellules)
+            if (!c.estTexte())
+                erreur("MATLAB:cellstr:MustContainText",
+                       "Cell elements must be character vectors.");
+        return {args[0]};
+    }
     ListeTextes l = listeDe(args[0]);
-    Valeur r = Valeur::celluleDims({(int)l.valeurs.size(), 1});
+    const bool chaines = args[0].classe == Classe::Chaine;
+    Valeur r = Valeur::celluleDims(chaines ? args[0].dims : Dims{(int)l.valeurs.size(), 1});
     for (std::size_t k = 0; k < l.valeurs.size(); ++k) {
-        std::string s = l.valeurs[k];
-        while (!s.empty() && s.back() == ' ') s.pop_back();
+        // '' est la valeur manquante d'une cellule de textes.
+        std::string s = chaineManquante(l.valeurs[k]) ? std::string() : l.valeurs[k];
+        // Seuls les blancs qui complètent les lignes d'un tableau de
+        // caractères s'en vont.
+        while (!chaines && !s.empty() && s.back() == ' ') s.pop_back();
         r.cellules[k] = Valeur::texte(s);
     }
     return {r};
@@ -1220,32 +1266,18 @@ FONCTION(fnIscellstr) {
 
 FONCTION(fnString) {
     INUTILISE
-    exigerSansObjet(args[0], "string");
     if (args.empty()) return {Valeur::videClasse(Classe::Chaine)};
-    const Valeur& v = args[0];
-    if (v.classe == Classe::Chaine) return {v};
-    if (v.classe == Classe::Caractere) return {Valeur::chaine(v.versTexte())};
-    if (v.classe == Classe::Cellule) {
-        Valeur r;
-        r.classe = Classe::Chaine;
-        r.dims = v.dims;
-        for (const auto& c : v.cellules) r.chaines.push_back(c.versTexte());
-        return {r};
-    }
-    Valeur r;
-    r.classe = Classe::Chaine;
-    r.dims = v.dims;
-    for (std::size_t k = 0; k < v.nelem(); ++k) {
-        double x = v.re[k];
-        if (std::isnan(x))
-            r.chaines.push_back("NaN");   // comme MATLAB, non comme la bibliotheque C
-        else if (std::isinf(x))
-            r.chaines.push_back(x < 0 ? "-Inf" : "Inf");
-        else
-            r.chaines.push_back(x == std::floor(x) && std::fabs(x) < 1e15 ? formater("%.0f", x)
-                                                                          : formater("%g", x));
-    }
-    return {r};
+    exigerSansObjet(args[0], "string");
+    if (args[0].classe != Classe::Cellule) return {enChaines(args[0])};
+    // Une date, une catégorie, une valeur manquante se convertissent par
+    // leur propre méthode string.
+    Valeur v = args[0];
+    for (auto& c : v.cellules)
+        if (c.classe == Classe::Objet) {
+            auto r = it.appelerMethode(c, "string", {}, 1);
+            if (!r.empty()) c = r[0];
+        }
+    return {enChaines(v)};
 }
 
 // « std::isspace » et ses voisines n'admettent qu'une valeur representable

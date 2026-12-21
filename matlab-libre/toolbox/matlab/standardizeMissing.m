@@ -1,17 +1,20 @@
 function b = standardizeMissing(a, indicateurs, varargin)
 %STANDARDIZEMISSING Remplace des valeurs par la marque de manquant.
 %   B = STANDARDIZEMISSING(A,IND) remplace par la valeur manquante
-%   propre au type — NaN, '', <undefined>, NaT — toutes les valeurs
-%   énumérées dans IND. C'est le pas à faire avant RMMISSING quand un
-%   fichier code l'absence par -99 ou par 'N/A'.
+%   propre au type — NaN, NaT, <undefined>, <missing>, '' dans une cellule
+%   de textes — toutes les valeurs énumérées dans IND. C'est le pas à
+%   faire avant RMMISSING quand un fichier code l'absence par -99 ou par
+%   'N/A'. Un tableau d'entiers, de booléens ou de caractères, qui n'a pas
+%   de valeur manquante, est rendu tel quel.
 %
 %   STANDARDIZEMISSING(T,IND,'DataVariables',V) ne touche, dans une
 %   table, que les variables nommées.
 %
 %   Exemple :
-%      standardizeMissing([1 2 -99], -99)    % [1 2 NaN]
+%      standardizeMissing([1 2 -99], -99)          % [1 2 NaN]
+%      standardizeMissing(["a" "N/A"], "N/A")      % "a"    <missing>
 %
-%   Voir aussi ISMISSING, RMMISSING, FILLMISSING.
+%   Voir aussi MISSING, ISMISSING, RMMISSING, FILLMISSING.
     variables = [];
     k = 1;
     while k <= numel(varargin)
@@ -38,37 +41,17 @@ function b = standardizeMissing(a, indicateurs, varargin)
         end
         return;
     end
-    marque = ismissing(a, indicateurs);
     b = a;
-    if isnumeric(b)
-        b(marque) = NaN;
-    elseif iscell(b)
-        for k = find(marque(:)')
-            b{k} = '';
-        end
-    elseif isstring(b)
-        b(marque) = "";
-    elseif ischar(b)
-        b(marque) = ' ';
-    else
-        for k = find(marque(:)')
-            b(k) = missingDe(b);
-        end
+    if ischar(b) || islogical(b) || isinteger(b)
+        return;             % des types sans valeur manquante
     end
-end
-
-function m = missingDe(b)
-% La marque de manquant du type, quand il n'y a pas d'affectation
-% directe : une date sans date, une catégorie sans catégorie.
-    if isdatetime(b)
-        m = NaT;
-    elseif iscategorical(b)
-        m = categorical(missingTexte());
-    else
-        m = NaN;
+    marque = ismissing(a, indicateurs);
+    if ~any(marque(:))
+        return;
     end
-end
-
-function t = missingTexte()
-    t = {''};
+    if iscell(b)
+        b(marque) = {''};
+    else
+        b(marque) = missing;
+    end
 end
