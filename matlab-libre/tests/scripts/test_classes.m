@@ -981,6 +981,58 @@ assert(CourantParentEssai().R == 2, 'le parent relu garde sa propre valeur');
 cd(dossierAvant);
 rmdir(dossierCourant, 's');
 clear CourantFilleEssai CourantParentEssai
+% Une classe chargee quand son parent manquait se relit des qu'un addpath
+% l'apporte ; elle restait sans parent jusqu'a « clear ».
+dossierParent = tempname();
+dossierEnfant = tempname();
+mkdir(dossierParent);
+mkdir(dossierEnfant);
+fid = fopen(fullfile(dossierParent, 'ParentTardifEssai.m'), 'w');
+fprintf(fid, 'classdef ParentTardifEssai\n properties\n R = 7\n end\nend\n');
+fclose(fid);
+fid = fopen(fullfile(dossierEnfant, 'EnfantTardifEssai.m'), 'w');
+fprintf(fid, 'classdef EnfantTardifEssai < ParentTardifEssai\nend\n');
+fclose(fid);
+addpath(dossierEnfant);
+try
+    EnfantTardifEssai();
+catch
+end
+addpath(dossierParent);
+assert(EnfantTardifEssai().R == 7, 'le parent arrive apres la fille');
+rmpath(dossierParent, dossierEnfant);
+rmdir(dossierParent, 's');
+rmdir(dossierEnfant, 's');
+% « exist » repond, sans echouer : un fichier du dossier courant qui ne
+% fait que parler de classdef, ou que l'on ne sait pas lire, n'est pas une
+% classe (page exist, valeur 0 : « name does not exist or cannot be found
+% for other reasons »).
+dossierCasse = tempname();
+mkdir(dossierCasse);
+fid = fopen(fullfile(dossierCasse, 'fonctionCasseeEssai.m'), 'w');
+fprintf(fid, 'function fonctionCasseeEssai\n%% classdef\nx = 1 + ;\nend\n');
+fclose(fid);
+fid = fopen(fullfile(dossierCasse, 'ClasseCasseeEssai.m'), 'w');
+fprintf(fid, 'classdef ClasseCasseeEssai\n properties\n R = 1 + ;\n end\nend\n');
+fclose(fid);
+fid = fopen(fullfile(dossierCasse, 'ClasseCommenteeEssai.m'), 'w');
+fprintf(fid, '\n%% une classe\n%%{\nfunction\n%%}\n  classdef ClasseCommenteeEssai\nend\n');
+fclose(fid);
+cd(dossierCasse);
+existences = [exist('fonctionCasseeEssai', 'class'), exist('ClasseCasseeEssai', 'class'), ...
+              exist('ClasseCommenteeEssai', 'class')];
+cd(dossierAvant);
+rmdir(dossierCasse, 's');
+assert(isequal(existences, [0 0 8]), 'exist d''un fichier qui n''est pas une classe');
+% « clear C » garde une classe sans fichier, que rien ne relirait : ses
+% objets vivants gardent leurs methodes.
+eval(sprintf(['classdef SansFichierEssai\nproperties\nv = 1\nend\nmethods\n' ...
+              'function r = doubler(o)\nr = 2 * o.v;\nend\nend\nend']));
+SansFichierEssai = SansFichierEssai();
+objetSansFichier = SansFichierEssai;
+clear SansFichierEssai
+assert(objetSansFichier.doubler() == 2 && SansFichierEssai().v == 1, 'classe definie par eval');
+clear dossierParent dossierEnfant dossierCasse existences objetSansFichier
 clear u1 u2 u3 u4 uf rUnique dossierDefaut versionDefaut fid
 clear dossierCourant dossierAvant fille rCourant aideParent
 % Une valeur par defaut s'evalue avec les droits de sa classe, jamais avec

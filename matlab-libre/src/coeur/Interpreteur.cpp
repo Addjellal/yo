@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <new>
 #include <stdexcept>
+#include <string_view>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -466,6 +468,8 @@ void Interpreteur::reindexerChemin() {
     // réécrit aussitôt après sa lecture peut ne pas changer.
     filtrerClasses([this](const std::string& nom, const DefinitionClasse& def) {
         if (!def.sourceConnue) return false;
+        // Un parent qui manquait est peut-être sur le chemin désormais.
+        if (!def.parentsAbsents.empty()) return false;
         auto itc = indexClasses_.find(nom);
         std::string chemin;
         // Le fichier que l'on chargerait maintenant, dans l'ordre de
@@ -494,13 +498,15 @@ void Interpreteur::filtrerClasses(
     for (const auto& kv : cacheClasses_)
         if (kv.second && garder(kv.first, *kv.second)) gardees.insert(kv);
     // Une classe dérivée a reçu ce qu'elle tient de ses parents une fois
-    // pour toutes (heriterParents) : un parent oublié l'emporte.
+    // pour toutes (heriterParents) : un parent oublié l'emporte, sauf si
+    // elle n'a pas de fichier d'où la relire.
     for (bool retiree = true; retiree;) {
         retiree = false;
         for (auto it = gardees.begin(); it != gardees.end();) {
             bool orpheline = false;
-            for (const auto& a : it->second->ancetres)
-                orpheline = orpheline || (cacheClasses_.count(a) && !gardees.count(a));
+            if (it->second->sourceConnue)
+                for (const auto& a : it->second->ancetres)
+                    orpheline = orpheline || (cacheClasses_.count(a) && !gardees.count(a));
             if (orpheline) {
                 it = gardees.erase(it);
                 retiree = true;
@@ -535,6 +541,11 @@ void Interpreteur::retenirClasse(const std::shared_ptr<DefinitionClasse>& c) {
     auto deja = cacheClasses_.find(c->nom);
     if (deja != cacheClasses_.end() && deja->second != c) oublierClasse(c->nom);
     cacheClasses_[c->nom] = c;
+}
+
+bool Interpreteur::classeRelisible(const std::string& nom) const {
+    auto it = cacheClasses_.find(nom);
+    return it != cacheClasses_.end() && it->second && it->second->sourceConnue;
 }
 
 bool Interpreteur::oublierClasse(const std::string& nom) {
@@ -613,6 +624,38 @@ static std::string lireFichier(const std::string& chemin) {
     std::ostringstream ss;
     ss << f.rdbuf();
     return ss.str();
+}
+
+// Le fichier définit-il une classe ? « classdef » en est alors le premier
+// mot, passé les lignes blanches et les commentaires. Le mot seul, dans un
+// commentaire ou un texte, ne suffit pas : une fonction qui en parle n'a
+// pas à être compilée, et échouer peut-être, parce qu'on demande si une
+// classe existe.
+static bool commenceParClasse(const std::string& source) {
+    std::size_t debut = 0;
+    if (source.compare(0, 3, "\xEF\xBB\xBF") == 0) debut = 3;   // BOM UTF-8
+    int blocs = 0;   // « %{ ... %} », qui s'emboîtent
+    while (debut < source.size()) {
+        std::size_t fin = source.find('\n', debut);
+        if (fin == std::string::npos) fin = source.size();
+        std::size_t a = debut, b = fin;
+        while (a < b && std::isspace((unsigned char)source[a])) ++a;
+        while (b > a && std::isspace((unsigned char)source[b - 1])) --b;
+        debut = fin + 1;
+        const std::string_view ligne(source.data() + a, b - a);
+        if (ligne == "%{" || ligne == "#{") {
+            ++blocs;
+            continue;
+        }
+        if (blocs > 0) {
+            if (ligne == "%}" || ligne == "#}") --blocs;
+            continue;
+        }
+        if (ligne.empty() || ligne[0] == '%' || ligne[0] == '#') continue;
+        return ligne.compare(0, 8, "classdef") == 0 &&
+               (ligne.size() == 8 || (!std::isalnum((unsigned char)ligne[8]) && ligne[8] != '_'));
+    }
+    return false;
 }
 
 std::string aideDepuisSource(const std::string& source) {
@@ -1025,7 +1068,15 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
             continue;
         }
         auto parent = classeDefinie(nomParent);
-        if (!parent || parent.get() == def.get()) continue;
+        if (!parent) {
+            // Une classe fondamentale (« < uint8 ») n'a pas de fichier et
+            // n'en aura pas ; une autre arrive peut-être avec un addpath.
+            bool fondamentale = false;
+            classeDepuisNom(nomParent, &fondamentale);
+            if (!fondamentale) def->parentsAbsents.push_back(nomParent);
+            continue;
+        }
+        if (parent.get() == def.get()) continue;
         heriterParents(parent);
 
         def->ancetres.push_back(nomParent);
@@ -1086,7 +1137,7 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
             itm != indexM_.end() ? itm->second : fichierDossierCourant(nom);
         if (chemin.empty()) return nullptr;
         std::string source = lireFichier(chemin);
-        if (source.find("classdef") == std::string::npos) return nullptr;
+        if (!commenceParClasse(source)) return nullptr;
         UniteCompilee u = compiler(source, chemin);
         if (u.classes.empty()) return nullptr;
         relierClasse(u.classes[0], u.fonctions);

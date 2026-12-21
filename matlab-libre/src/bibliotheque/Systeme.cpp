@@ -770,8 +770,11 @@ FONCTION(fnClear) {
         } else {
             it.effacerVariable(n);
             // « clear C » oublie la classe C (« To clear a particular class,
-            // use clear myClass ») et celles qui en dérivent.
-            it.oublierClasse(n);
+            // use clear myClass ») et celles qui en dérivent. Une classe
+            // sans fichier (classdef exécuté par eval) reste : rien ne la
+            // relirait, et ses objets deviendraient inutilisables, pour un
+            // « clear C » qui n'efface souvent que la variable du même nom.
+            if (it.classeRelisible(n)) it.oublierClasse(n);
             // « clear f » décharge la fonction f : ses variables persistantes
             // repartent de zéro au prochain appel.
             const std::string prefixe = n + "::";

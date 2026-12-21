@@ -249,6 +249,9 @@ struct DefinitionClasse {
     // consulte : un objet est de la classe de chacun d'eux.
     std::vector<std::string> ancetres;
     bool heritageFait = false;
+    // Les parents introuvables quand la classe s'est chargée : elle est
+    // incomplète, et se relit dès que le chemin change.
+    std::vector<std::string> parentsAbsents;
     std::string aide;
     std::string fichier;   // d'où elle vient, pour « help » et le navigateur
     // L'empreinte du texte lu dans ce fichier : une réindexation du chemin

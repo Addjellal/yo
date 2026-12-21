@@ -122,6 +122,9 @@ public:
     // emporte les classes qui en dérivent. Rend vrai si NOM était chargée.
     void oublierClasses();
     bool oublierClasse(const std::string& nom);
+    // NOM est-elle une classe chargée depuis un fichier, que l'on peut donc
+    // relire ? Non pour un classdef exécuté par eval ou dans un script.
+    bool classeRelisible(const std::string& nom) const;
     std::string racineToolbox() const { return racineToolbox_; }
     void definirRacineToolbox(const std::string& r) { racineToolbox_ = r; }
 
