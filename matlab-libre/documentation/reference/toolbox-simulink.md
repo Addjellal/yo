@@ -1591,6 +1591,10 @@ MATLIBRE_SL_ANNOTATIONS Les annotations d'un système : textes libres et zones.
   [S,ID] = MATLIBRE_SL_ANNOTATIONS('ajouter',S,GENRE,TEXTE,NOM,VALEUR,...)
       pose une annotation de GENRE 'note' ou 'area' et rend son numéro.
   S = MATLIBRE_SL_ANNOTATIONS('regler',S,ID,NOM,VALEUR,...)
+  S = MATLIBRE_SL_ANNOTATIONS('ecrire',S,ID,TEXTE)  remplace le texte par
+      un texte sans mise en forme, celui que montre PlainText : une
+      annotation riche cesse de l'être, sans quoi « < » et les sauts de
+      ligne y seraient lus comme du HTML.
   V = MATLIBRE_SL_ANNOTATIONS('lire',S,ID,NOM)
   S = MATLIBRE_SL_ANNOTATIONS('retirer',S,ID)
   S = MATLIBRE_SL_ANNOTATIONS('vider',S)  retire toutes les annotations.

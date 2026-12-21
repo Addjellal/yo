@@ -345,7 +345,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   résultat est celui de `sim`, au bit près. Quand on simule en continu, un
   morceau vaut un vingtième de la durée, et mille pas au plus : la pause
   demandée tombe à la fin du morceau, là où Simulink s'arrête à la fin du
-  pas en cours. En pause, StopTime se change et la simulation continue ;
+  pas en cours. En pause, StopTime se change et la simulation continue (un
+  MaxStep `'auto'` reste celui du départ : les pages lues ne disent pas
+  s'il se recalcule) ;
   toute autre modification du modèle l'arrête, alors que Simulink laisse
   régler en route certains paramètres de blocs, et refuse d'y changer la
   structure. Manquent le retour en arrière (Step Back), le pas bloc par
@@ -357,6 +359,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `stepping-through-a-simulation` ne dit pas ce qu'est « one time step » ;
   « Pas suivant » avance ici d'un pas majeur du solveur, les étiquettes ne
   montrant que ceux-là.
+  Pendant un arrêt du débogueur, les gestes de l'éditeur attendent la
+  reprise. Corriger dans l'éditeur une annotation en texte riche en ôte la
+  mise en forme : elle devient du texte simple.
 - **Annotations d'un sous-système déplié** : la page d'`expandSubsystem` ne
   dit pas ce que deviennent celles du dedans. Elles sont gardées, dans leur
   disposition, centrées sur la place du sous-système. L'aire que Simulink
