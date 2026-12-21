@@ -4720,6 +4720,61 @@ matlibre_sl_pas('arreter', 'mi');
 assert(arretsVus == 2 && resultatSimulink.tout(end) >= 2 && resultatSimulink.tout(end) < 3, ...
        '« Arreter » lance StopFcn et garde le releve');
 
+% StopTime changé en pause : l'expression s'évalue comme au départ, avec les
+% variables de l'espace du modèle ; une faute de frappe laisse la simulation
+% où elle en était, et StopFcn ne passe pas.
+mf = set_param(bf, 'StopTime', '10', 'StopFcn', 'arretsVus = arretsVus + 1;');
+assignin(get_param(mf, 'ModelWorkspace'), 'Tf', 7);
+arretsVus = 0;
+ep = matlibre_sl_pas('avancer', 'mf', 5);
+mf = set_param(mf, 'StopTime', 'Tff');
+messagePas = '';
+try
+    matlibre_sl_pas('avancer', 'mf', 'morceau', [], 61);
+catch err
+    messagePas = err.message;
+end
+eq = matlibre_sl_pas('etat', 'mf');
+assert(contains(messagePas, 'Tff') && eq.actif && eq.course == ep.course && eq.t == ep.t && ...
+       eq.jeton == 61 && strcmp(eq.erreur, messagePas) && arretsVus == 0, ...
+       'un StopTime illisible laisse la simulation en pause');
+mf = set_param(mf, 'StopTime', 'Tf');
+eq = matlibre_sl_pas('avancer', 'mf', Inf);
+assert(eq.termine && eq.course == ep.course && abs(eq.t - 7) < 1e-9 && arretsVus == 1, ...
+       'StopTime : une variable de l''espace du modele');
+matlibre_sl_pas('arreter', 'mf');
+
+% StopTime allongé, puis raccourci : les instants relevés sont ceux de SIM
+% avec cette fin, OutputTimes au-delà de l'ancienne compris
+for optionPas = {'SpecifiedOutputTimes', 'AdditionalOutputTimes'}
+    for finPas = {'20', '8'}
+        mo = set_param(bm, 'StopTime', '10', 'OutputOption', optionPas{1}, ...
+                       'OutputTimes', '[1 5 7 15 20]', 'MaxStep', '0.2');
+        matlibre_sl_pas('avancer', 'mo', 5);
+        mo = set_param(mo, 'StopTime', finPas{1});
+        ep = matlibre_sl_pas('avancer', 'mo', Inf);
+        attendu = sim(mo);
+        assert(ep.termine && isequal(resultatSimulink.tout, attendu.tout) && ...
+               isequal(resultatSimulink.yout, attendu.yout), ...
+               sprintf('%s, StopTime 10 puis %s', optionPas{1}, finPas{1}));
+        matlibre_sl_pas('arreter', 'mo');
+    end
+end
+
+% un rappel qui règle le modèle à chaque départ : la simulation continue
+departsVus = 0;
+mr = set_param(bf, 'StopTime', '1', 'InitFcn', ...
+               'departsVus = departsVus + 1; mr = set_param(mr, ''k'', ''Gain'', 4 + departsVus);');
+ep = matlibre_sl_pas('avancer', 'mr', 'pas');
+eq = matlibre_sl_pas('avancer', 'mr', 'pas');
+assert(eq.course == ep.course && eq.t > ep.t && departsVus == 1, ...
+       'InitFcn change le modele : ce n''est pas une simulation neuve');
+mr = set_param(mr, 'k', 'Gain', 9);
+eq = matlibre_sl_pas('avancer', 'mr', 'pas');
+assert(eq.course == ep.course + 1 && departsVus == 2, 'mais un geste de l''utilisateur, si');
+matlibre_sl_pas('arreter', 'mr');
+clear mf mo mr
+
 % une erreur de mise en place, puis en route : la demande a sa réponse, et
 % la simulation suivante se compile à neuf
 clear pasAbsent

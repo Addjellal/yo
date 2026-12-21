@@ -291,12 +291,7 @@ function s = ouvrirSimulation(modele, arguments)
               ['The start time (StartTime) of model ''%s'' must be a finite real number; ' ...
                'it is %s.'], nomModele, mat2str(tDebut));
     end
-    if ~isscalar(tFinal) || ~isreal(tFinal) || ~(tFinal >= tDebut)
-        error('Simulink:SolverConfig:StopTimeBeforeStartTime', ...
-              ['The simulation duration of model ''%s'' must be positive: the stop ' ...
-               'time (StopTime) %s is before the start time (StartTime) %s.'], nomModele, ...
-              mat2str(tFinal), mat2str(tDebut));
-    end
+    verifierFin(tFinal, tDebut, nomModele);
     variable = strcmpi(matlibre_sl_config('type', config.Solver), 'Variable-step');
     sortie = instantsDeSortie(config, variable, imposes, tousLesPas, tDebut, tFinal, nomModele);
     solveur = lower(char(config.Solver));
@@ -373,7 +368,40 @@ function s = ouvrirSimulation(modele, arguments)
     s = struct('modele', modele, 'c', c, 'config', config, 'variable', variable, ...
                'solveur', solveur, 'tDebut', tDebut, 'tFinal', tFinal, 'pas', pas, ...
                'sortie', sortie, 'nomModele', nomModele, 'horloge', debutSimulation);
+    % ce que l'appel demandait de relever, si StopTime change en route
+    s.imposes = imposes;
+    s.tousLesPas = tousLesPas;
     s.deroulement = {c, config, variable, solveur, tDebut, tFinal, pas, sortie, nomModele};
+end
+
+function verifierFin(tFinal, tDebut, nomModele)
+    if ~isscalar(tFinal) || ~isreal(tFinal) || ~(tFinal >= tDebut)
+        error('Simulink:SolverConfig:StopTimeBeforeStartTime', ...
+              ['The simulation duration of model ''%s'' must be positive: the stop ' ...
+               'time (StopTime) %s is before the start time (StartTime) %s.'], nomModele, ...
+              mat2str(tFinal), mat2str(tDebut));
+    end
+end
+
+% StopTime changé en route : évalué comme au départ. Les instants à relever
+% en dépendent — la fin en est un, et OutputTimes au-delà de l'ancienne
+% n'en étaient pas.
+function s = changerFin(s, stopTime)
+    tFinal = nombre(stopTime, s.nomModele, 'StopTime');
+    verifierFin(tFinal, s.tDebut, s.nomModele);
+    sortie = instantsDeSortie(s.config, s.variable, s.imposes, s.tousLesPas, s.tDebut, ...
+                              tFinal, s.nomModele);
+    if isfield(s.sortie, 'depart')
+        sortie.depart = s.sortie.depart;
+    end
+    s.sortie = sortie;
+    if s.variable && ~isempty(s.etat)
+        s.etat.iImpose = [];   % le prochain instant à relever est à retrouver
+    end
+    s.tFinal = tFinal;
+    s.deroulement{6} = tFinal;
+    s.deroulement{8} = sortie;
+    s.finie = s.arret || s.t >= tFinal;
 end
 
 % Une simulation qui échoue : StopFcn, puis l'erreur, qui nomme le bloc.
@@ -450,7 +478,7 @@ end
 %       réglages NOM l'emportent sur ceux du modèle.
 %   S = SIM(S,'avancer',CIBLE,NPAS)  jusqu'au premier pas qui atteint CIBLE,
 %       en NPAS pas au plus.
-%   S = SIM(S,'fin',TFINAL)  change StopTime.
+%   S = SIM(S,'fin',STOPTIME)  change StopTime, un nombre ou une expression.
 %   R = SIM(S,'relever')     le résultat jusqu'ici, écrit comme à une pause :
 %       variables et fichiers compris.
 %   R = SIM(S,'achever')     le même, après StopFcn : la simulation est finie.
@@ -475,10 +503,7 @@ function r = suspendre(s, action, varargin)
                 interrompre(r, err);
             end
         case 'fin'
-            r = s;
-            r.tFinal = varargin{1};
-            r.deroulement{6} = r.tFinal;
-            r.finie = r.arret || r.t >= r.tFinal;
+            r = changerFin(s, varargin{1});
         case {'relever', 'achever'}
             [J, instants] = toutLeReleve(s);
             journalSignaux = [];

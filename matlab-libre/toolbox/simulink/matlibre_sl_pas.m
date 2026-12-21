@@ -88,9 +88,11 @@ function varargout = matlibre_sl_pas(action, nom, varargin)
                 remove(courses, nom);
             end
             demandes(nom) = demande;
+            intacte = s;
             try
                 modele = evalin('base', nom);
                 if ~isempty(s) && ~memeModele(s, modele)
+                    intacte = [];
                     clore(s);
                     s = [];
                 end
@@ -102,8 +104,15 @@ function varargout = matlibre_sl_pas(action, nom, varargin)
                 else
                     s = prolonger(s, modele);
                 end
+                intacte = [];
                 s = avancer(s, varargin{1}, neuve);
+                s = retenirModele(s, nom, modele);
             catch err
+                % Une erreur d'avant le premier calcul — un StopTime qui ne
+                % s'évalue pas — laisse la simulation où elle en était.
+                if ~isempty(intacte)
+                    courses(nom) = intacte;
+                end
                 demande.erreur = err.message;
                 demandes(nom) = demande;
                 rethrow(err);
@@ -159,6 +168,19 @@ function s = commencer(modele, fin)
     s = sim(struct('suspendue', []), 'ouvrir', modele, reglages);
     s.morceaux = 0;
     s.conclue = false;
+end
+
+% Le modèle tel que ce morceau le laisse, auquel se compare celui du
+% suivant. InitFcn, StartFcn ou un bloc peuvent le régler : ce n'est pas
+% l'utilisateur qui l'a changé, et la simulation continue avec celui
+% qu'elle a lu en partant, comme SIM.
+function s = retenirModele(s, nom, modele)
+    try
+        modele = evalin('base', nom);
+    catch
+        % effacé en route : le dernier connu
+    end
+    s.reference = modele;
     config = matlibre_sl_config('lire', modele);
     s.stopTime = config.StopTime;
 end
@@ -170,8 +192,8 @@ function s = prolonger(s, modele)
     if s.conclue || isequal(config.StopTime, s.stopTime)
         return
     end
+    s = sim(s, 'fin', config.StopTime);
     s.stopTime = config.StopTime;
-    s = sim(s, 'fin', nombre(config.StopTime));
 end
 
 function s = avancer(s, duree, neuve)
@@ -218,7 +240,7 @@ end
 
 % Le modèle est-il celui qu'on simule ? StopTime mis à part.
 function oui = memeModele(s, modele)
-    oui = isequaln(sansStopTime(s.modele), sansStopTime(modele));
+    oui = isequaln(sansStopTime(s.reference), sansStopTime(modele));
 end
 
 function m = sansStopTime(m)
@@ -270,11 +292,4 @@ function t = ecrire(v)
     else
         t = ['[' strjoin(morceaux, ' ') ' …] (' num2str(numel(v)) ')'];
     end
-end
-
-function v = nombre(v)
-    if ischar(v) || isstring(v)
-        v = evalin('base', char(v));
-    end
-    v = double(v);
 end

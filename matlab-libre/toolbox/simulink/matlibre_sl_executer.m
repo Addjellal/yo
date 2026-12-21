@@ -1310,6 +1310,10 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
         consecutifs = E.consecutifs; auMinimum = E.auMinimum; averti = E.averti;
         avertiZC = E.avertiZC; sansZC = E.sansZC; desactive = E.desactive;
         maxAbs = E.maxAbs; atol = E.atol; iImpose = E.iImpose;
+        if isempty(iImpose)
+            % StopTime a changé, et les instants à relever avec lui
+            iImpose = 1 + sum(imposes <= t + toleranceTemps(t));
+        end
     end
     pasFaits = 0;
     while ~arret && (isinf(tFinal) || t < tFinal - toleranceTemps(tFinal))
