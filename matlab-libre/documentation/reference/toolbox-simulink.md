@@ -1593,6 +1593,10 @@ MATLIBRE_SL_ANNOTATIONS Les annotations d'un système : textes libres et zones.
   S = MATLIBRE_SL_ANNOTATIONS('regler',S,ID,NOM,VALEUR,...)
   V = MATLIBRE_SL_ANNOTATIONS('lire',S,ID,NOM)
   S = MATLIBRE_SL_ANNOTATIONS('retirer',S,ID)
+  S = MATLIBRE_SL_ANNOTATIONS('vider',S)  retire toutes les annotations.
+  S = MATLIBRE_SL_ANNOTATIONS('verser',S,DE)  copie dans S, à la suite des
+      siennes, celles du système DE, sous des numéros neufs ;
+      MATLIBRE_SL_ANNOTATIONS('verser',S,DE,[DX DY]) les décale.
   IDS = MATLIBRE_SL_ANNOTATIONS('numeros',S)  les numéros, dans l'ordre.
   NOMS = MATLIBRE_SL_ANNOTATIONS('proprietes')  les réglages admis.
 
@@ -1604,7 +1608,9 @@ MATLIBRE_SL_ANNOTATIONS Les annotations d'un système : textes libres et zones.
   UserData, ClickFcn, UseDisplayTextAsClickCallback, LoadFcn, DeleteFcn
   et Selected ; se lisent aussi Type ('annotation'), AnnotationType
   ('note_annotation' ou 'area_annotation'), PlainText (le texte sans sa
-  mise en forme), IsImage. Position est ici en unités du schéma, comme
+  mise en forme : ni balise, ni style, ni entité de HTML), IsImage. Le
+  numéro d'une annotation retirée n'est pas redonné : sa poignée désigne
+  une annotation qui n'est plus, jamais une autre. Position est ici en unités du schéma, comme
   celle des blocs du modèle par valeur ; la forme de la session la dit
   en pixels.
 
@@ -2396,6 +2402,10 @@ MATLIBRE_SL_EXECUTER Fait tourner un modèle compilé.
   porte le relevé — une colonne par instant, une ligne par valeur
   relevée, dans l'ordre de T.releves —, les états continus, et le rang
   du dernier instant simulé, qu'un bloc Stop Simulation peut avancer.
+  Un quatrième argument reprend une simulation : ses champs V, Z, x,
+  tampons et i0 (le rang de son premier instant) sont ceux d'un J
+  précédent ; CALCULE à vrai dit que ce premier instant y est déjà
+  calculé.
 
   J = MATLIBRE_SL_EXECUTER('simulerVariable',T,TDEBUT,TFINAL,SOLVEUR,
   REGLAGES,IMPOSES) simule à pas variable, pour un modèle compilé avec
@@ -2410,7 +2420,11 @@ MATLIBRE_SL_EXECUTER Fait tourner un modèle compilé.
   (échelon, front d'impulsion) et chaque passage par zéro, localisé
   dans le pas. IMPOSES, s'il n'est pas vide, donne les seuls instants
   relevés, que le solveur atteint exactement. J porte en plus le champ
-  temps, les instants relevés.
+  temps, les instants relevés. IMPOSES peut porter un champ suspension,
+  struct('cible',T,'pas',N,'etat',E) : la simulation s'arrête au premier
+  pas majeur qui atteint T, ou après N pas, et J.suspendu est l'état E
+  qui la reprend là, le solveur compris — les pas sont ceux d'une
+  simulation d'une traite. J.acheve dit que TFINAL est atteint.
 
   [Y,DX] = MATLIBRE_SL_EXECUTER('point',T,X,U) évalue le modèle en un
   point : états continus X, entrées U des blocs INPORT dans l'ordre de
@@ -3136,46 +3150,61 @@ MATLIBRE_SL_PARAMETRE Ce que valent les objets Simulink.Parameter.
 ## `matlibre_sl_pas`
 
 ```
-MATLIBRE_SL_PAS La simulation de l'éditeur, menée par morceaux.
-  Les boutons « Lancer », « Pause », « Pas suivant » et « Arrêter » de
+MATLIBRE_SL_PAS La simulation de l'éditeur, que l'on suspend et reprend.
+  Les boutons « Simuler », « Pause », « Pas suivant » et « Arrêter » de
   l'éditeur du bureau mènent une simulation qu'on peut interrompre et
-  reprendre. Chaque morceau est un appel à SIM qui repart de l'état de
-  fonctionnement laissé par le précédent (SaveOperatingPoint,
-  LoadInitialState) : enchaînés, les morceaux rendent ce que rendrait
-  une seule simulation. L'état de la simulation en cours est gardé ici,
-  modèle par modèle ; il n'est pas rangé dans le modèle.
+  reprendre. C'est une simulation, et une seule : SIM la suspend entre
+  deux pas et la reprend avec tout l'état du solveur. Ses pas, son
+  résultat, ses rappels InitFcn, StartFcn et StopFcn sont donc ceux de
+  SIM(MODELE), quelle que soit la façon dont on l'a découpée. Elle est
+  gardée ici, modèle par modèle ; elle n'est pas rangée dans le modèle.
 
-  E = MATLIBRE_SL_PAS('avancer',NOM,DUREE) avance de DUREE secondes la
-      simulation du modèle que porte la variable NOM de l'espace de
-      base, en la commençant s'il n'y en a pas, sans dépasser StopTime.
-      DUREE 'pas' avance d'un pas : le pas fixe du modèle, ou son pas
-      maximal, ou, quand ils valent 'auto', (StopTime - StartTime) / 50,
-      ce que la page « Max step size » de Simulink donne pour 'auto' ;
-      le premier pas d'une simulation s'arrête à StartTime.
-      DUREE 'morceau' avance d'un vingtième de la simulation : c'est le
-      pas de « Lancer », qui laisse la pause possible entre deux.
-      Le résultat cumulé est rangé dans resultatSimulink ; à StopTime,
-      les Scopes du modèle le montrent (MATLIBRE_SL_OSCILLO).
-  E = MATLIBRE_SL_PAS('avancer',NOM,DUREE,FIN) prend FIN pour StopTime
-      quand la simulation commence.
+  E = MATLIBRE_SL_PAS('avancer',NOM,DUREE) avance la simulation du
+      modèle que porte la variable NOM de l'espace de base, en la
+      commençant s'il n'y en a pas, jusqu'au premier pas qui atteint
+      DUREE secondes de plus, sans dépasser StopTime.
+      DUREE 'pas' avance d'un pas du solveur ; le premier pas d'une
+      simulation s'arrête à StartTime. DUREE 'morceau', le pas de
+      « Simuler », avance d'un vingtième de la simulation, et de mille
+      pas au plus : la pause reste possible entre deux morceaux, même
+      quand StopTime vaut Inf.
+      À la fin — StopTime, ou un bloc Stop Simulation —, le résultat
+      est rangé dans resultatSimulink et les Scopes du modèle le
+      montrent (MATLIBRE_SL_OSCILLO). Sauf après un 'morceau', le
+      résultat partiel l'est aussi.
+      StopTime peut changer en cours de route. Le reste du modèle, non :
+      s'il a changé, la simulation en cours s'arrête et une autre
+      commence.
+  E = MATLIBRE_SL_PAS('avancer',NOM,DUREE,FIN,JETON) prend FIN pour
+      StopTime quand la simulation commence ; [] : celui du modèle.
+      JETON, un nombre, est rendu par 'etat' : l'éditeur y reconnaît la
+      réponse à sa demande, même quand elle échoue.
+  E = MATLIBRE_SL_PAS('relever',NOM) range dans resultatSimulink, dans
+      les variables des blocs To Workspace et dans leurs fichiers ce
+      que la simulation a relevé jusqu'ici, comme Simulink à la pause :
+      « the simulation writes logged data to the workspace and to
+      logging files » (« Run Simulations Interactively »).
   E = MATLIBRE_SL_PAS('etat',NOM) l'état de la simulation en cours.
-  E = MATLIBRE_SL_PAS('arreter',NOM) l'abandonne ; le résultat cumulé
-      reste dans resultatSimulink.
+  E = MATLIBRE_SL_PAS('arreter',NOM) l'arrête là où elle en est :
+      StopFcn, et le résultat dans resultatSimulink.
 
-  E porte les champs actif (une simulation est en cours), t (l'instant
-  atteint), debut, fin (StartTime et StopTime), termine (StopTime est
-  atteint), course (le numéro de la simulation, propre à chacune),
-  morceaux (le nombre d'avancées demandées), erreur (celle du
-  dernier morceau, ou ''), et, pour chaque port de sortie de chaque bloc, ports (son
-  nom, « bloc:numéro », le chemin du bloc pris sous le modèle) et
-  valeurs (sa valeur au dernier pas calculé, écrite comme l'éditeur la
-  montre sur le fil).
+  E porte les champs actif (une simulation est en cours, ou finie et
+  encore lisible), t (l'instant du dernier pas calculé), debut, fin
+  (StartTime et StopTime), termine (elle est allée à son terme), course
+  (le numéro de la simulation, propre à chacune), morceaux (le nombre
+  d'avancées qu'elle a faites), jeton (celui de la dernière demande),
+  erreur (celle de la dernière demande, ou ''), et, pour chaque port de
+  sortie de chaque bloc, ports (son nom, « bloc:numéro », le chemin du
+  bloc pris sous le modèle) et valeurs (sa valeur au dernier pas calculé,
+  écrite comme l'éditeur la montre sur le fil). Une erreur met fin à la
+  simulation : actif est alors faux.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Exemple :
      m = add_block(new_system('m'), 'constant', 'c', 'Value', 2);
      m = add_line(add_block(m, 'integrator', 'x'), 'c', 'x');
+     m = set_param(m, 'Solver', 'ode4', 'FixedStep', 0.1);
      e = matlibre_sl_pas('avancer', 'm', 1);
      e.t                                    % 1
      e.valeurs{strcmp(e.ports, 'x:1')}      % '2'
@@ -3584,7 +3613,8 @@ MATLIBRE_SL_RESTRUCTURER Regroupe, déplie, vide ou range un système.
 
   S = MATLIBRE_SL_RESTRUCTURER('arranger',S)  retire la Position de
       chaque bloc du système : la mise en place automatique les range.
-  S = MATLIBRE_SL_RESTRUCTURER('vider',S)  retire ses blocs et ses liens.
+  S = MATLIBRE_SL_RESTRUCTURER('vider',S)  retire ses blocs, ses liens et
+      ses annotations.
   [S,NOM] = MATLIBRE_SL_RESTRUCTURER('regrouper',S,BLOCS,NOM,UNIQUE,OU)
       range les blocs nommés dans un sous-système neuf, et rend son nom.
       Quand chacun a sa POSITION, le sous-système est posé au centre du
@@ -3592,11 +3622,12 @@ MATLIBRE_SL_RESTRUCTURER Regroupe, déplie, vide ou range un système.
       blocs qu'ils servent (Ctrl+G dans l'éditeur du bureau).
   [S,NOMS] = MATLIBRE_SL_RESTRUCTURER('deplier',S,BLOC,OU)  remplace le
       sous-système BLOC par son contenu, et rend les noms des blocs posés.
+      Ses annotations et ses zones passent avec lui.
   C = MATLIBRE_SL_RESTRUCTURER('contenu',S,BLOC,OU)  le contenu du
       sous-système BLOC.
   S = MATLIBRE_SL_RESTRUCTURER('viderSousSysteme',S,BLOC,OU)
   S = MATLIBRE_SL_RESTRUCTURER('remplir',S,BLOC,C,OU)  pose le contenu C
-      dans le sous-système vide BLOC.
+      dans le sous-système vide BLOC, annotations comprises.
   OU est le chemin du système, pour que les erreurs nomment les blocs
   comme Simulink.
 

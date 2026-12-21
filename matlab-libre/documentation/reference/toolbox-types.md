@@ -782,7 +782,8 @@ TIMESERIES Un signal échantillonné : ses valeurs et leurs instants.
   TS = TIMESERIES(DATA,TIME) donne les instants, croissants. DATA porte
   un échantillon par ligne — un scalaire, ou une ligne de valeurs, par
   instant — ou, pour des échantillons matriciels, un tableau m-par-n-
-  par-N, l'instant en dernier.
+  par-N, l'instant en dernier ; à un seul instant, une matrice est
+  l'échantillon.
   TS = TIMESERIES(...,'Name',NOM) nomme la série.
 
   Ses propriétés : Name ('unnamed'), Data, Time, Length (le nombre

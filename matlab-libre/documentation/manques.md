@@ -57,8 +57,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   connaît pas d'un modèle (masques au-delà des paramètres, signaux de
   taille variable) est perdu à la lecture. Les annotations de texte et les
   zones (`Area`) sont lues et écrites, avec leur texte, leur place et leurs
-  réglages ; les annotations d'image, le texte enrichi (seul son texte brut
-  est montré) et les lignes qui relient une annotation à un bloc ne le
+  réglages ; les annotations d'image, la mise en forme du texte enrichi (son
+  texte brut est montré) et les lignes qui relient une annotation à un bloc ne le
   sont pas.
 - **Scripts vivants `.mlx`**. Le format est une archive OPC ; l'éditeur
   ne les ouvre pas.
@@ -320,6 +320,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   avec son propre texte (« Out of program stack at recursion depth N:
   the recursion stops here instead of crashing MatLibre. ») au lieu de
   tomber ; ce que fait MATLAB dans ce cas n'est pas documenté.
+- **`timeseries` à un seul instant** : la page dit où est le temps à deux
+  dimensions et à trois, non ce qu'est une matrice donnée avec un seul
+  instant. Le nombre d'échantillons étant celui des instants, la matrice
+  est ici cet unique échantillon.
 
 ### Bureau
 
@@ -337,15 +341,28 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 - **Simulation pas à pas dans l'éditeur Simulink** : « Simuler »,
   « Pause », « Pas suivant » et « Arrêter » sont là, l'instant simulé dans
   la barre d'état, et les étiquettes de valeur sur les fils (Port Value
-  Display). La simulation avance par morceaux — un vingtième de la durée,
-  ou un pas —, chacun repartant de l'état de fonctionnement du précédent :
-  la pause tombe entre deux morceaux, et chaque morceau recompile le
-  modèle. Manquent le retour en arrière (Step Back), le pas bloc par bloc
-  (Step Over, Step In), le réglage du nombre de pas par avancée, les
-  points d'arrêt sur un signal, la mise à jour des Scopes pendant la
-  simulation (ils se tracent à la fin), et la valeur à la sortie d'un
-  sous-système, que l'étiquette dit « inaccessible ». Changer le modèle
-  pendant la simulation l'arrête.
+  Display). C'est une seule simulation, suspendue entre deux morceaux : son
+  résultat est celui de `sim`, au bit près. Quand on simule en continu, un
+  morceau vaut un vingtième de la durée, et mille pas au plus : la pause
+  demandée tombe à la fin du morceau, là où Simulink s'arrête à la fin du
+  pas en cours. En pause, StopTime se change et la simulation continue ;
+  toute autre modification du modèle l'arrête, alors que Simulink laisse
+  régler en route certains paramètres de blocs, et refuse d'y changer la
+  structure. Manquent le retour en arrière (Step Back), le pas bloc par
+  bloc (Step Over, Step In), le réglage du nombre de pas par avancée, les
+  points d'arrêt sur un signal, les rappels PauseFcn et ContinueFcn, la
+  mise à jour des Scopes pendant la simulation (ils se tracent à la fin),
+  et la valeur à la sortie d'un sous-système, que l'étiquette dit
+  « inaccessible ». À pas variable, la page
+  `stepping-through-a-simulation` ne dit pas ce qu'est « one time step » ;
+  « Pas suivant » avance ici d'un pas majeur du solveur, les étiquettes ne
+  montrant que ceux-là.
+- **Annotations d'un sous-système déplié** : la page d'`expandSubsystem` ne
+  dit pas ce que deviennent celles du dedans. Elles sont gardées, dans leur
+  disposition, centrées sur la place du sous-système. L'aire que Simulink
+  trace autour du contenu déplié (`'CreateArea'`, `'on'` par défaut) n'est
+  pas tracée. Les pages ne disent pas non plus si le numéro d'une annotation
+  effacée resert : ici, jamais, sa poignée ne désigne plus rien.
 
 ### Interfaces dans les figures
 
@@ -474,9 +491,12 @@ qu'ils ne font pas encore comme MATLAB.
   barre d'outils offre la loupe (clic ou rectangle), la loupe arrière, la
   main, la rotation et « Restaurer la vue », que `zoom on`, `pan on` et
   `rotate3d on` choisissent aussi. Les bornes et le point de vue obtenus
-  sont ceux de l'axe (`xlim`, `view` les rendent). Un clic sans glisser
-  sur une courbe y pose une bulle de données, comme les interactions par
-  défaut des axes de MATLAB ; l'outil « Curseur de données »
+  sont ceux de l'axe (`xlim`, `view` les rendent). Sans outil choisi, un
+  clic sans glisser sur une courbe y pose une bulle de données qui
+  s'ajoute aux autres, comme les interactions par défaut des axes de
+  MATLAB ; la main et la rotation n'en posent pas. Sur un point d'arrêt,
+  la bulle attend la reprise : son `UpdateFcn` ne tourne que dans le fil
+  de calcul. L'outil « Curseur de données »
   (`datacursormode on`) en pose une qui remplace les autres, Maj-clic en
   ajoute une. Reste sans effet `brush` ; la molette ne zoome pas un axe en
   perspective (MATLAB y change l'angle de la caméra) ; `zoom xon` ne
@@ -488,7 +508,13 @@ qu'ils ne font pas encore comme MATLAB.
   `MATLAB:ginput:NoInteractiveFigure`. La page ne dit rien des axes en
   perspective : MatLibre rend le point avant de la boîte sur la ligne de
   visée, la première ligne de `CurrentPoint`. Avec une seule sortie,
-  `ginput` rend les abscisses, la seule chose que la page décrive.
+  `ginput` rend les abscisses, la seule chose que la page décrive. La
+  page ne dit rien de Retour arrière ni de Suppr : MatLibre leur fait
+  retirer le dernier point, sans jamais les compter comme un point.
+- **`lighting phong`** et `FaceLighting`/`EdgeLighting` `'phong'` : MATLAB
+  a retiré cette valeur (« Use 'gouraud' instead », pages Surface et Patch
+  Properties) sans dire ce qui arrive à qui l'emploie ; MatLibre la lit
+  `'gouraud'` et avertit (`MatLibre:lighting:Phong`).
 - **Bulles de données** (`datatip`) : objets DataTip, enfants de leur
   courbe, dessinés dans la fenêtre comme dans `print` et `saveas`. La
   page ne dit pas comment s'écrivent les nombres : MatLibre en garde six
