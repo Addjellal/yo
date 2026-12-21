@@ -138,6 +138,10 @@ public:
 
     // --- appels ---
     std::vector<Valeur> appeler(const std::string& nom, std::vector<Valeur> args, int nargout);
+    // « methode@Parent(obj, args) », dans une méthode de même nom.
+    std::vector<Valeur> appelerMethodeParente(const std::string& methode,
+                                              const std::string& parent,
+                                              std::vector<Valeur> args, int nargout);
     std::vector<Valeur> appelerValeur(const Valeur& poignee, std::vector<Valeur> args,
                                       int nargout);
     std::vector<Valeur> appelerUtilisateur(const std::shared_ptr<FonctionUtilisateur>& f,

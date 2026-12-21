@@ -43,8 +43,5 @@ classdef listener < handle
             matlibre_ecouteur('retirer', obj);
             obj.Retire = true;
         end
-        function v = isvalid(obj)
-            v = ~obj.Retire;
-        end
     end
 end

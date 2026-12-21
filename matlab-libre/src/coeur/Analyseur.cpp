@@ -401,8 +401,8 @@ NoeudPtr Analyseur::instruction() {
         while (jeton(k).estOp(".") && jeton(k + 1).genre == Genre::Ident) k += 2;
         return jeton(k).estOp("(");
     };
-    if (t.genre == Genre::Ident && jeton(1).estOp("@") && !jeton(1).espaceAvant &&
-        jeton(2).genre == Genre::Ident && nomPuisParenthese()) {
+    if (t.genre == Genre::Ident && t.texte != nomFonction_ && jeton(1).estOp("@") &&
+        !jeton(1).espaceAvant && jeton(2).genre == Genre::Ident && nomPuisParenthese()) {
         int ligneParent = t.ligne;
         std::string nomObjet = t.texte;
         avancer();   // l'objet
@@ -724,6 +724,8 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     auto f = std::make_shared<FonctionUtilisateur>();
     avancer();  // « function »
     enteteFonction(*f);
+    std::string fonctionEnglobante = f->nom;
+    nomFonction_.swap(fonctionEnglobante);
     // MATLAB analyse chaque fonction pour elle-meme : ses parametres sont
     // des variables, et les variables de la fonction precedente ne le sont
     // plus. Sans cette remise a zero, un nom affecte dans une fonction
@@ -758,6 +760,7 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     }
     if (motFin()) avancer();
     variablesVues_.swap(variablesEnglobantes);
+    nomFonction_.swap(fonctionEnglobante);
     return f;
 }
 
@@ -1383,6 +1386,20 @@ NoeudPtr Analyseur::primaire() {
             n->texte = t.texte;
             n->ligne = t.ligne;
             avancer();
+            // « methode@Parent(obj, args) », dans la methode de meme nom
+            // d'une sous-classe : la methode de la classe parente. Le nom
+            // entier se resout a l'appel (Interpreteur::appeler).
+            if (n->texte == nomFonction_ && jeton().estOp("@") && !jeton().espaceAvant &&
+                jeton(1).genre == Genre::Ident && !jeton(1).espaceAvant) {
+                avancer();
+                n->texte += "@" + jeton().texte;
+                avancer();
+                while (jeton().estOp(".") && jeton(1).genre == Genre::Ident) {
+                    avancer();
+                    n->texte += "." + jeton().texte;
+                    avancer();
+                }
+            }
             return n;
         }
         case Genre::MotCle: {

@@ -104,15 +104,19 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   client. Manquent : les sources qui sont des tableaux d'objets,
   `delete` sur un tableau d'écouteurs (`delete(els)` : les éléments d'un
   tableau d'objets poignées n'y gardent pas leur identité),
-  `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess`,
-  `isvalid` et `delete` sur un objet poignée quelconque (ils ne valent
-  que pour un écouteur), et la source d'un événement de propriété est une
+  `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess` ;
+  la source d'un événement de propriété est une
   structure (`Name`, `DefiningClass`) au lieu d'un
   `matlab.metadata.Property`. Les refus (événement non déclaré, propriété
   non observable) portent des identifiants `MatLibre:…`, leurs textes
   n'étant pas publiés. Les **classes poignées** (`classdef X < handle`)
   partagent bien leur état : une méthode qui écrit dans l'objet se voit
-  depuis toutes ses copies.
+  depuis toutes ses copies. `delete(obj)` exécute la méthode `delete` de
+  la classe s'il y en a une, puis toutes les copies sont supprimées :
+  `isvalid` rend faux, une propriété lève « Invalid or deleted object. »,
+  l'affichage dit « handle to deleted X ». `clear` de la dernière copie
+  n'exécute pas la méthode `delete`, et celle d'une superclasse ne
+  s'exécute que si la sous-classe l'appelle (`delete@Parent(obj)`).
 - **`matlab.unittest`** : les classes de test (`matlab.unittest.TestCase`,
   blocs `Test`, `TestMethodSetup`, `TestMethodTeardown`,
   `TestClassSetup`, `TestClassTeardown`, superclasses d'abord, `TestTags`),
@@ -226,6 +230,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   sont pas publiés : ils sont `MatLibre:classe:…`. Le refus d'une méthode
   `Sealed` redéfinie dit un texte propre à MatLibre. Manque le refus de
   MATLAB d'une méthode redéfinie avec un autre accès que celui du parent.
+- **Méthodes du parent** : `methode@Parent(obj,args)`, dans la méthode de
+  même nom de la sous-classe, appelle celle du parent. La page ne dit pas
+  ce que vaut un ancêtre plus lointain : MatLibre l'accepte. `disp@handle`
+  et `delete@handle` sont admis aussi.
 - **Constructeurs de sous-classes** : `obj@Parent(args)` exécute le
   constructeur du parent sur l'objet en cours de construction (« MATLAB
   calls the constructor of each superclass class to initialize the

@@ -15,6 +15,7 @@
 #include <memory>
 #include <system_error>
 
+#include "matlibre/Affichage.h"
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
@@ -57,6 +58,14 @@ bool Interpreteur::dansAccesseur(const std::string& accesseur) const {
         return p->fonction->nom == accesseur;
     }
     return false;
+}
+
+// Lire ou écrire une propriété d'un objet supprimé (page Handle Object
+// Behavior).
+static void exigerValide(const Valeur& objet) {
+    if (objet.poigneeObjet && objet.st &&
+        objet.st->suppression == ChampsStructure::Suppression::Faite)
+        erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
 }
 
 static bool contient(const std::vector<std::string>& liste, const std::string& nom) {
@@ -254,6 +263,33 @@ void Interpreteur::verifierAppel(const FonctionUtilisateur& f,
     std::string methode = f.nom;
     erreur("MATLAB:class:MethodRestricted",
            "Cannot access method '" + methode + "' in class '" + f.classeProprietaire + "'.");
+}
+
+std::vector<Valeur> Interpreteur::appelerMethodeParente(const std::string& methode,
+                                                        const std::string& parent,
+                                                        std::vector<Valeur> args,
+                                                        int nargout) {
+    // « Subclass methods can call superclass methods if both methods have
+    // the same name. » La page ne parle que de la superclasse ; un ancêtre
+    // plus lointain est accepté aussi.
+    const auto ici = classeDuCode();
+    if (!ici || !contient(ici->ancetres, parent))
+        erreur("MatLibre:classe:appelParent",
+               "'" + parent + "' is not a superclass of the class that calls '" + methode + "@" +
+                   parent + "'.");
+    if (auto def = classeDefinie(parent)) {
+        auto m = def->methodes.find(methode);
+        if (m != def->methodes.end()) return appelerUtilisateur(m->second, args, nargout);
+    }
+    // Les classes du système — handle, matlab.mixin… — n'ont pas de code :
+    // leur « delete » n'a rien à faire, leur « disp » est celui des objets.
+    if (methode == "delete") return {};
+    if ((methode == "disp" || methode == "display") && args.size() == 1) {
+        ecrireValeur(sortie(), vueVisible(args[0]), (int)format, formatCompact);
+        return {};
+    }
+    erreur("MatLibre:classe:appelParent",
+           "The class '" + parent + "' has no method '" + methode + "'.");
 }
 
 void Interpreteur::verifierInstanciation(const DefinitionClasse& def) {
@@ -573,6 +609,7 @@ Valeur Interpreteur::lireProprieteObjet(const Valeur& objet, const std::string& 
     bool lue = false;
     bool signaler = false;
     if (def) {
+        exigerValide(objet);
         if (def->lecturesControlees) verifierLecture(*def, nom);
         // GetObservable : PreGet avant l'accesseur, PostGet après — une
         // fois, pas de nouveau pour la lecture que fait l'accesseur
@@ -632,6 +669,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
         return objet;
     auto def = classeDe(objet);
     if (def) {
+        exigerValide(objet);
         if (def->ecrituresControlees) verifierEcriture(*def, nom);
         // Une classe dit quelles propriétés elle porte. En écrire une
         // autre ne la crée pas : elle serait posée sur l'objet et lue par

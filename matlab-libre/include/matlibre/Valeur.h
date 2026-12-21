@@ -80,6 +80,11 @@ struct DonneesCreuses {
 struct ChampsStructure {
     std::vector<std::string> ordre;
     std::unordered_map<std::string, std::vector<Valeur>> champs;
+    // Un objet « handle » que « delete » a supprimé : ses copies ne valent
+    // plus rien (« Invalid or deleted object. »). Pendant sa méthode
+    // delete, « isvalid » dit déjà faux, mais ses propriétés se lisent.
+    enum class Suppression : unsigned char { Non, EnCours, Faite };
+    Suppression suppression = Suppression::Non;
 };
 
 class Valeur {

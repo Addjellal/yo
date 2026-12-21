@@ -589,6 +589,11 @@ static void ecrireStructure(std::ostream& os, const Valeur& v, int format, bool 
     }
     const bool objet = v.classe == Classe::Objet;
     const std::string classe = objet ? nomSansPaquet(v.nomObjet) : std::string("struct");
+    if (objet && v.poigneeObjet && v.st &&
+        v.st->suppression == ChampsStructure::Suppression::Faite) {
+        os << "  handle to deleted " << classe << "\n";
+        return;
+    }
     const char* genre = objet ? "properties" : "fields";
     std::vector<std::string> noms;
     for (const auto& nom : v.champs())

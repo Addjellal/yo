@@ -265,11 +265,33 @@ FONCTION(fnDelete) {
         // nom de l'objet partait a FS::REMOVE, qui ne trouvait rien et
         // se taisait : « delete(h) » ne faisait rien du tout.
         if (crochetSupprimerGraphique && crochetSupprimerGraphique(it, a)) continue;
+        // Un objet « handle » sans méthode delete.
+        if (a.classe == Classe::Objet && a.poigneeObjet && a.st) {
+            a.st->suppression = ChampsStructure::Suppression::Faite;
+            continue;
+        }
         std::error_code ec;
         fs::remove(a.versTexte(), ec);
         Interpreteur::signalerFichiersChanges();
     }
     return {};
+}
+
+// isvalid(H) : un tableau logique, vrai pour chaque objet « handle » que
+// rien n'a supprimé.
+FONCTION(fnIsvalid) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "isvalid");
+    const Valeur& h = args[0];
+    if (h.classe != Classe::Objet)
+        erreur("MATLAB:UndefinedFunction", "Undefined function 'isvalid' for input arguments of "
+                                           "type '" + std::string(h.classeNom()) + "'.");
+    if (it.estCarte(h)) return {Valeur::booleen(true)};
+    if (!h.poigneeObjet) return it.appeler("isgraphics", {h}, 1);
+    const bool valide = h.st && h.st->suppression == ChampsStructure::Suppression::Non;
+    Valeur r = Valeur::matriceDims(h.dims, valide ? 1.0 : 0.0);
+    r.classe = Classe::Logique;
+    return {r};
 }
 
 FONCTION(fnCopyfile) {
@@ -446,15 +468,29 @@ FONCTION(fnSystem) {
 
 FONCTION(fnComputer) {
     INUTILISE
+    exigerArguments(args, 0, 1, "computer");
 #if defined(_WIN32)
-    std::string nom = "PCWIN64";
+    const std::string nom = "PCWIN64", architecture = "win64";
+#elif defined(__APPLE__) && defined(__aarch64__)
+    const std::string nom = "MACA64", architecture = "maca64";
 #elif defined(__APPLE__)
-    std::string nom = "MACI64";
+    const std::string nom = "MACI64", architecture = "maci64";
 #else
-    std::string nom = "GLNXA64";
+    const std::string nom = "GLNXA64", architecture = "glnxa64";
 #endif
-    if (nargout >= 2) return {Valeur::texte(nom), Valeur::scalaire(2.147483647e9)};
-    return {Valeur::texte(nom)};
+    if (!args.empty()) {
+        if (args[0].versTexte() != "arch")
+            erreur("MATLAB:computer:invalidArgument", "The only valid argument is 'arch'.");
+        return {Valeur::texte(architecture)};
+    }
+    // Le plus grand nombre d'éléments d'un tableau (2^48 - 1), et l'ordre
+    // des octets : « L », le petit d'abord.
+    const unsigned short un = 1;
+    const bool petit = *reinterpret_cast<const unsigned char*>(&un) == 1;
+    std::vector<Valeur> r = {Valeur::texte(nom), Valeur::scalaire(281474976710655.0),
+                             Valeur::texte(petit ? "L" : "B")};
+    r.resize((std::size_t)std::min(3, std::max(1, nargout)));
+    return r;
 }
 
 FONCTION(fnVersion) {
@@ -1373,6 +1409,7 @@ void enregistrerSysteme(Interpreteur& it) {
     it.enregistrer("mkdir", fnMkdir, "systeme", "mkdir  Cree un dossier.");
     it.enregistrer("rmdir", fnRmdir, "systeme", "rmdir  Supprime un dossier.");
     it.enregistrer("delete", fnDelete, "systeme", "delete  Supprime des fichiers.");
+    it.enregistrer("isvalid", fnIsvalid, "systeme", "isvalid  Objet que rien n'a supprime.");
     it.enregistrer("isfolder", fnIsfolder, "systeme", "isfolder  Vrai pour un dossier.");
     it.enregistrer("matlibre_racine", fnRacineToolbox, "systeme",
                    "matlibre_racine  Dossier racine des toolboxes.");

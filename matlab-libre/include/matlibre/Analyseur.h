@@ -81,6 +81,7 @@ private:
     // syntaxe commande et une expression : « x -1 » soustrait quand x est
     // une variable, et appelle x('-1') quand c'est une fonction.
     std::set<std::string> variablesVues_;
+    std::string nomFonction_;  // la fonction dont on lit le corps
     void noterVariable(const NoeudPtr& cible);
 
     std::shared_ptr<FonctionUtilisateur> definitionFonction();

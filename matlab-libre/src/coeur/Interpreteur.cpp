@@ -1326,6 +1326,12 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
     }
     auto def = classeDefinie(nom);
     if (def) return {construireObjet(*this, def, args)};
+    // « methode@Parent(obj, args) » : l'analyseur n'écrit ce nom que dans
+    // une méthode ou une fonction qui s'appelle « methode ».
+    const std::size_t arobase = nom.find('@');
+    if (arobase != std::string::npos && arobase > 0)
+        return appelerMethodeParente(nom.substr(0, arobase), nom.substr(arobase + 1),
+                                     std::move(args), nargout);
     // « feval('Couleur.getDefaultValue') », « feval('Jour.Mardi') » : une
     // méthode statique, ou un membre d'énumération, nommés par un texte.
     const std::size_t point = nom.rfind('.');
@@ -1422,6 +1428,28 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     if (f->acces.genre != Visibilite::Publique) {
         if (appelImplicite_) appelImplicite_ = false;
         else verifierAppel(*f, classeDuCode());
+    }
+    // delete, et ce qu'il laisse d'un objet « handle ».
+    struct FinSuppression {
+        std::shared_ptr<ChampsStructure> objet;
+        ~FinSuppression() {
+            if (objet) objet->suppression = ChampsStructure::Suppression::Faite;
+        }
+    } finSuppression;
+    if (!f->classeProprietaire.empty() && !args.empty() && args[0].poigneeObjet && args[0].st) {
+        using Suppression = ChampsStructure::Suppression;
+        Suppression& etat = args[0].st->suppression;
+        if (f->nom == "delete") {
+            // « delete » d'un objet déjà supprimé ne fait rien.
+            if (etat == Suppression::Faite) return {};
+            if (etat == Suppression::Non) {
+                etat = Suppression::EnCours;
+                finSuppression.objet = args[0].st;
+            }
+        } else if (etat == Suppression::Faite && f->nom == "disp") {
+            ecrireValeur(sortie(), args[0], (int)format, formatCompact);
+            return {};
+        }
     }
     if (piles_.size() > 400)
         erreur("MATLAB:recursionLimit",
@@ -2824,9 +2852,13 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                         continue;
                     }
                     // Les méthodes que toute classe poignée tient de
-                    // handle : « obj.addlistener(...) », « obj.notify('Ev') ».
-                    if (base.poigneeObjet && !base.aChamp(nom) &&
-                        (nom == "addlistener" || nom == "listener" || nom == "notify")) {
+                    // handle : « obj.addlistener(...) », « obj.notify('Ev') »,
+                    // « obj.isvalid » ; les objets graphiques aussi, qui
+                    // n'ont pas de classe écrite.
+                    if (((base.poigneeObjet && !base.aChamp(nom) &&
+                          (nom == "addlistener" || nom == "listener" || nom == "notify")) ||
+                         ((base.poigneeObjet || !def) &&
+                          (nom == "isvalid" || nom == "delete")))) {
                         std::vector<Valeur> args = {base};
                         const bool appel = !dernier && n->acces[k + 1].genre == '(';
                         if (appel) {

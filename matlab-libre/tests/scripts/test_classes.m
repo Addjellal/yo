@@ -1089,4 +1089,46 @@ assert(isempty(lv.Source), 'l''ecouteur ne retient pas sa source');
 clear global journalEvenements
 disp('evenements et ecouteurs : ok');
 
+% === methode@Parent(obj, args) ============================================
+e = EnfantAppelEssai();
+assert(e.aire(3) == 10 && aire(e, 2) == 5);
+assert(strcmp(e.journal, 'PEPE'), 'le parent travaille sur le meme objet');
+[a, b, c] = e.plusieurs(1, 'x');
+assert(a == 2 && b == 3 && isequal(c, {1, 'x'}), 'arguments et sorties passent');
+e.ecrire('abc');
+assert(endsWith(e.journal, '(ABC)'), 'appel sans sortie, en instruction');
+assert(isequal(e.lireSecret(), [7 8]), 'une methode protegee du parent');
+assert(contains(evalc('disp(e)'), 'enfant de   EnfantAppelEssai with'), 'disp@handle');
+p = PetitEnfantAppelEssai();
+assert(p.aire(2) == 50, 'deux niveaux');
+leve = '';
+try
+    p.plusieurs();
+catch err
+    leve = err.identifier;
+end
+assert(strcmp(leve, 'MatLibre:classe:appelParent'), 'une classe qui n''est pas parente');
+
+% === isvalid, delete et objets supprimes ==================================
+copie = e;
+assert(isvalid(e) && islogical(isvalid(e)));
+delete(e);
+assert(~isvalid(e) && ~isvalid(copie), 'toutes les copies sont supprimees');
+for action = {@() copie.journal, @() copie.aire(2)}
+    leve = '';
+    try
+        action{1}();
+    catch err
+        leve = err.message;
+    end
+    assert(strcmp(leve, 'Invalid or deleted object.'));
+end
+assert(contains(evalc('copie'), 'handle to deleted EnfantAppelEssai'));
+delete(copie);                    % ne fait rien
+g = GrandParentEssai(4);          % une classe sans methode delete
+delete(g);
+assert(~isvalid(g));
+assert(contains(evalc('disp(g)'), 'handle to deleted GrandParentEssai'));
+disp('appel du parent et objets supprimes : ok');
+
 disp('classes : toutes les verifications passent');
