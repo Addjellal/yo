@@ -652,6 +652,100 @@ void testPile() {
              "pile : la pile demandee est celle qu'on mesure, a 1 Mo pres");
 }
 
+// Une toile qui ne peint rien et retient les axes posés : ce que fait la
+// fenêtre de figure pour traduire la souris.
+struct ToileCadres : Toile {
+    std::vector<CadreAxe> cadres;
+    double largeur(const std::vector<Morceau>& t, double taille, bool gras) const override {
+        std::string s;
+        for (const auto& m : t) s += m.texte;
+        return largeurHelvetica(s, taille, gras);
+    }
+    void ligne(double, double, double, double, const Trait&) override {}
+    void polyligne(const std::vector<double>&, const std::vector<double>&,
+                   const Trait&) override {}
+    void polygone(const std::vector<double>&, const std::vector<double>&, const std::string&,
+                  double, const Trait*) override {}
+    void rectangle(double, double, double, double, const std::string&, double,
+                   const Trait*) override {}
+    void cercle(double, double, double, const std::string&, const Trait*) override {}
+    void texte(double, double, const std::vector<Morceau>&, const StyleTexte&) override {}
+    void decouper(double, double, double, double) override {}
+    void finDecoupe() override {}
+    void cadreAxe(const CadreAxe& c) override { cadres.push_back(c); }
+};
+
+// E18 : un clic se ramène aux données (ginput) et vise le point d'une
+// courbe (les bulles), dans un axe plan comme en perspective.
+void testPointage() {
+    Interpreteur it;
+    it.installerBibliotheque();
+    std::ostringstream poubelle;
+    it.definirSortie(&poubelle);
+    it.executerTexte("figure(1); plot(0:10, (0:10).^2); figure(2); surf(reshape(sin(1:81), 9, 9)); "
+                     "view(-37.5, 30);",
+                     "<test>");
+    ToileCadres plan;
+    dessinerFigure(*it.figures[1], plan, 640, 480);
+    verifier(plan.cadres.size() == 1 && !plan.cadres[0].espace, "pointage : un axe plan");
+    if (plan.cadres.size() == 1) {
+        const CadreAxe& c = plan.cadres[0];
+        double px = 0, py = 0, p[3];
+        verifier(pixelDuPoint(c, 3, 9, 0, px, py), "pointage : le point a un pixel");
+        pointDuPixel(c, px, py, p);
+        verifierProche(p[0], 3, "pointage : aller-retour en x", 1e-9);
+        verifierProche(p[1], 9, "pointage : aller-retour en y", 1e-9);
+        // Hors de la boîte, le point se prolonge au-delà des bornes.
+        pointDuPixel(c, c.gauche - 50, c.bas + 50, p);
+        verifier(p[0] < c.xmin && p[1] < c.ymin, "pointage : hors de l'axe, prolonge");
+        int serie = 0;
+        std::size_t indice = 0;
+        const auto& a = *it.figures[1]->axes[0];
+        verifier(pointVise(a, c, px + 3, py - 2, serie, indice) && indice == 3,
+                 "pointage : un clic pres du point 4 le vise");
+        // Entre deux points, sur le trait : le sommet le plus proche.
+        double ax = 0, ay = 0, bx = 0, by = 0;
+        pixelDuPoint(c, 5, 25, 0, ax, ay);
+        pixelDuPoint(c, 6, 36, 0, bx, by);
+        verifier(pointVise(a, c, ax + 0.7 * (bx - ax), ay + 0.7 * (by - ay), serie, indice) &&
+                     indice == 6,
+                 "pointage : sur le trait, le sommet le plus proche");
+        verifier(!pointVise(a, c, c.gauche + 5, c.haut + 5, serie, indice),
+                 "pointage : loin de la courbe, rien");
+    }
+    ToileCadres espace;
+    dessinerFigure(*it.figures[2], espace, 640, 480);
+    verifier(espace.cadres.size() == 1 && espace.cadres[0].espace,
+             "pointage : la perspective pose un seul cadre, projection comprise");
+    if (espace.cadres.size() == 1) {
+        const CadreAxe& c = espace.cadres[0];
+        const auto& a = *it.figures[2]->axes[0];
+        const Serie& s = a.series[0];
+        // Le sommet du milieu de la grille : on le retrouve en le visant.
+        const std::size_t k = 4 + 4 * 9;
+        double px = 0, py = 0;
+        verifier(pixelDuPoint(c, s.x[k], s.y[k], s.z[k], px, py),
+                 "pointage : un point de l'espace a un pixel");
+        int serie = 0;
+        std::size_t indice = 0;
+        verifier(pointVise(a, c, px, py, serie, indice) && indice == k,
+                 "pointage : viser un sommet de la surface le rend");
+        // Le point avant de la boîte est sur la ligne de visée : il se
+        // projette au pixel cliqué, et touche une face de la boîte.
+        double p[3], rx = 0, ry = 0;
+        pointDuPixel(c, px, py, p);
+        pixelDuPoint(c, p[0], p[1], p[2], rx, ry);
+        verifierProche(rx, px, "pointage : le point avant se projette au clic (x)", 1e-6);
+        verifierProche(ry, py, "pointage : le point avant se projette au clic (y)", 1e-6);
+        bool surUneFace = false;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 2; ++j)
+                if (std::fabs(p[i] - c.bornes[i][j]) < 1e-9 * (1 + std::fabs(p[i])))
+                    surUneFace = true;
+        verifier(surUneFace, "pointage : le point avant est sur une face de la boite");
+    }
+}
+
 int main() {
     matlibre::ConsoleUtf8 console;
     struct Cas {
@@ -666,6 +760,7 @@ int main() {
         {"signal", testSignal},         {"erreurs", testErreurs},
         {"suggestion", testSuggestion}, {"edition de ligne", testEditionLigne},
         {"tramage", testTramage},       {"pile", testPile},
+        {"pointage", testPointage},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";

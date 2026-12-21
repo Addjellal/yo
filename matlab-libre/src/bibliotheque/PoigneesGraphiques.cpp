@@ -34,6 +34,9 @@ const char* CLASSE_LIGNE = "matlab.graphics.chart.primitive.Line";
 // un texte d'axe, « set(l,'String',...) » ecrasait le titre de l'axe.
 const char* CLASSE_LEGENDE = "matlab.graphics.illustration.Legend";
 const char* CLASSE_BARRE = "matlab.graphics.illustration.ColorBar";
+// Une source de lumière (« light », « camlight ») : rangée comme une série
+// de son axe, sous sa classe de MATLAB.
+const char* CLASSE_LUMIERE = "matlab.graphics.primitive.Light";
 // La racine de l'arbre graphique : « groot », ou le numéro 0.
 const char* CLASSE_RACINE = "matlab.ui.Root";
 
@@ -101,7 +104,8 @@ bool estPoignee(const Valeur& v, const char* classe) {
 // classe, lui, est le meme sous MATLAB, et doit l'etre ici aussi.
 bool estPoigneeSerie(const Valeur& v) {
     if (v.classe != Classe::Objet) return false;
-    if (v.nomObjet != CLASSE_LIGNE && v.nomObjet != CLASSE_TEXTE) return false;
+    if (v.nomObjet != CLASSE_LIGNE && v.nomObjet != CLASSE_TEXTE && v.nomObjet != CLASSE_LUMIERE)
+        return false;
     return v.aChamp("NumeroSerie");
 }
 
@@ -241,6 +245,8 @@ std::string interpreteValide(const Valeur& v) {
     return mode;
 }
 
+void tripletCouleur(const Valeur& v, double sortie[3], const std::string& nom);
+
 // --- écriture -----------------------------------------------------------
 
 bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
@@ -258,6 +264,10 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         }
         if (memeNom(nom, "CLimMode")) {
             axe->climManuelle = v.versTexte() == "manual";
+            return true;
+        }
+        if (memeNom(nom, "AmbientLightColor")) {
+            tripletCouleur(v, axe->couleurAmbiante, "AmbientLightColor");
             return true;
         }
         if (memeNom(nom, "Colormap")) {
@@ -448,9 +458,279 @@ std::string modeDepuis(const Valeur& v) {
     return couleur;
 }
 
+bool lireMarche(const Valeur& v, const std::string& nom);
+
+// Une couleur de lumière ou d'ambiance : un triplet gardé tel quel (0,5
+// se relit 0,5), ou un nom, une lettre, un code.
+void tripletCouleur(const Valeur& v, double sortie[3], const std::string& nom) {
+    if (v.estNumerique() && v.nelem() == 3) {
+        for (int k = 0; k < 3; ++k) {
+            double x = v.re[(std::size_t)k];
+            if (!(x >= 0 && x <= 1))
+                erreur("MATLAB:hg:ColorSpec_InvalidSpec",
+                       "Invalid value for '" + nom + "' property. Color values must be in "
+                       "the range [0 1].");
+            sortie[k] = x;
+        }
+        return;
+    }
+    std::string c = couleurDepuisValeur(v);
+    if (c.empty() || c == "none")
+        erreur("MATLAB:hg:ColorSpec_InvalidSpec",
+               "Invalid value for '" + nom + "' property. Specify an RGB triplet, a hexadecimal "
+               "color code, a color name, or a short name.");
+    Valeur t = tripletDe(c);
+    for (int k = 0; k < 3; ++k) sortie[k] = t.re[(std::size_t)k];
+}
+
+bool ecrireLumiere(Serie& s, const std::string& nom, const Valeur& v) {
+    if (memeNom(nom, "Position")) {
+        auto b = versVecteur(v);
+        if (b.size() != 3 || !v.estNumerique())
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Invalid value for 'Position' property. Specify a 3-element vector.");
+        s.x = {b[0]};
+        s.y = {b[1]};
+        s.z = {b[2]};
+        return true;
+    }
+    if (memeNom(nom, "Color")) { tripletCouleur(v, s.couleurLumiere, "Color"); return true; }
+    if (memeNom(nom, "Style")) {
+        std::string t = v.versTexte();
+        for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+        if (t != "infinite" && t != "local")
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Invalid value for 'Style' property. Specify 'infinite' or 'local'.");
+        s.lumiereLocale = t == "local";
+        return true;
+    }
+    if (memeNom(nom, "Visible")) { s.visible = lireMarche(v, "Visible"); return true; }
+    if (memeNom(nom, "UserData")) { s.donneesUtilisateur = v; return true; }
+    if (memeNom(nom, "Tag")) { s.etiquette = v.versTexte(); return true; }
+    erreur("MATLAB:hg:InvalidProperty", "Unrecognized property '" + nom + "' for class 'Light'.");
+}
+
+bool lireLumiere(const Valeur& p, const Serie& s, const std::string& nom, Valeur& sortie) {
+    if (memeNom(nom, "Position")) {
+        sortie = Valeur::ligne({s.x.empty() ? 0.0 : s.x[0], s.y.empty() ? 0.0 : s.y[0],
+                                s.z.empty() ? 0.0 : s.z[0]});
+        return true;
+    }
+    if (memeNom(nom, "Color")) {
+        sortie = Valeur::ligne({s.couleurLumiere[0], s.couleurLumiere[1], s.couleurLumiere[2]});
+        return true;
+    }
+    if (memeNom(nom, "Style")) {
+        sortie = Valeur::texte(s.lumiereLocale ? "local" : "infinite");
+        return true;
+    }
+    if (memeNom(nom, "Visible")) { sortie = marche(s.visible); return true; }
+    if (memeNom(nom, "Type")) { sortie = Valeur::texte("light"); return true; }
+    if (memeNom(nom, "UserData")) { sortie = s.donneesUtilisateur; return true; }
+    if (memeNom(nom, "Tag")) { sortie = Valeur::texte(s.etiquette); return true; }
+    if (memeNom(nom, "Parent")) {
+        sortie = poignee(CLASSE_AXES, (int)p.champ("NumeroFigure", 0).scal(),
+                         (int)p.champ("NumeroAxe", 0).scal());
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+// Les propriétés d'éclairage d'une surface ou d'un patch (pages Surface
+// Properties et Patch Properties) : à l'écriture par set et aux paires
+// nom/valeur de surf, mesh, patch et fill3.
+namespace {
+// Un patch venu de Faces et Vertices, dont x n'a pas changé depuis.
+bool patchParSommets(const Serie& s) {
+    return s.genre != GenreTrace::Surface && s.nombreSommets > 0 &&
+           s.numerosSommets.size() == s.x.size() && s.x.size() <= s.y.size();
+}
+}  // namespace
+
+void avertirPhong(Interpreteur& it) {
+    it.appeler("warning", {Valeur::texte("MatLibre:lighting:Phong"),
+                           Valeur::texte("The 'phong' value has been removed. Use 'gouraud' "
+                                         "instead.")},
+               0);
+}
+
+bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v,
+                          Interpreteur* it) {
+    auto mot = [&](std::initializer_list<const char*> permis) {
+        std::string t = (v.estTexte() || v.estChaine()) ? v.versTexte() : std::string();
+        for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+        for (const char* m : permis)
+            if (t == m) return t;
+        std::string liste;
+        for (const char* m : permis) liste += std::string(liste.empty() ? "'" : ", '") + m + "'";
+        erreur("MATLAB:hg:InvalidProperty",
+               "Invalid value for '" + nom + "' property. Specify one of " + liste + ".");
+    };
+    auto force = [&](double& champ, double bas, double haut) {
+        if (!v.estNumerique() || v.nelem() != 1 || !(v.re[0] >= bas && v.re[0] <= haut))
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Invalid value for '" + nom + "' property. Specify a scalar in the range [" +
+                       nombreCourt(bas) + "," + nombreCourt(haut) + "].");
+        champ = v.re[0];
+        return true;
+    };
+    // 'phong' a été accepté jusqu'ici ; MATLAB l'a retiré au profit de
+    // 'gouraud' : un ancien script tourne, averti.
+    auto phong = [&] {
+        std::string t = (v.estTexte() || v.estChaine()) ? v.versTexte() : std::string();
+        for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+        if (t != "phong") return false;
+        if (it) avertirPhong(*it);
+        return true;
+    };
+    if (memeNom(nom, "FaceLighting")) {
+        s.eclairageFaces = phong() ? "gouraud" : mot({"flat", "gouraud", "none"});
+        return true;
+    }
+    if (memeNom(nom, "EdgeLighting")) {
+        s.eclairageAretes = phong() ? "gouraud" : mot({"none", "flat", "gouraud"});
+        return true;
+    }
+    if (memeNom(nom, "BackFaceLighting")) {
+        s.eclairageDos = mot({"reverselit", "unlit", "lit"});
+        return true;
+    }
+    if (memeNom(nom, "AmbientStrength")) return force(s.forceAmbiante, 0, 1);
+    if (memeNom(nom, "DiffuseStrength")) return force(s.forceDiffuse, 0, 1);
+    if (memeNom(nom, "SpecularStrength")) return force(s.forceSpeculaire, 0, 1);
+    if (memeNom(nom, "SpecularColorReflectance")) return force(s.reflexionSpeculaire, 0, 1);
+    if (memeNom(nom, "SpecularExponent")) {
+        if (!v.estNumerique() || v.nelem() != 1 || !(v.re[0] > 0) || !std::isfinite(v.re[0]))
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Invalid value for 'SpecularExponent' property. Specify a positive scalar.");
+        s.exposantSpeculaire = v.re[0];
+        return true;
+    }
+    if (memeNom(nom, "VertexNormalsMode")) {
+        if (mot({"auto", "manual"}) == "auto") {
+            s.normalesSommets.clear();
+            s.normalesParSommet.clear();
+        }
+        return true;
+    }
+    if (memeNom(nom, "VertexNormals") && patchParSommets(s)) {
+        // Une ligne par ligne de Vertices (page Patch Properties), dépliée
+        // ensuite sur les points des faces pour le dessin.
+        const std::size_t nv = s.nombreSommets, m = s.x.size();
+        if (!v.estNumerique() || v.nelem() != 3 * nv)
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Invalid value for 'VertexNormals' property. Specify one normal vector per "
+                   "vertex.");
+        s.normalesParSommet.assign(v.re.begin(), v.re.begin() + (std::ptrdiff_t)(3 * nv));
+        s.normalesSommets.assign(3 * m, 0.0);
+        for (std::size_t k = 0; k < m; ++k) {
+            const double numero = s.numerosSommets[k];
+            if (!std::isfinite(numero) || numero < 1 || numero > (double)nv) continue;
+            const std::size_t i = (std::size_t)numero - 1;
+            for (std::size_t q = 0; q < 3; ++q)
+                s.normalesSommets[k + q * m] = s.normalesParSommet[i + q * nv];
+        }
+        return true;
+    }
+    if (memeNom(nom, "VertexNormals")) {
+        // Surface : m×n×3 ; patch : une ligne [nx ny nz] par sommet.
+        const std::size_t sommets =
+            s.genre == GenreTrace::Surface
+                ? (std::size_t)s.lignesGrille * (std::size_t)s.colonnesGrille
+                : std::min(s.x.size(), s.y.size());
+        if (!v.estNumerique() || v.nelem() != 3 * sommets)
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Invalid value for 'VertexNormals' property. Specify one normal vector per "
+                   "vertex.");
+        s.normalesSommets.assign(v.re.begin(), v.re.begin() + (std::ptrdiff_t)(3 * sommets));
+        return true;
+    }
+    return false;
+}
+
+bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie) {
+    if (memeNom(nom, "FaceLighting")) { sortie = Valeur::texte(s.eclairageFaces); return true; }
+    if (memeNom(nom, "EdgeLighting")) { sortie = Valeur::texte(s.eclairageAretes); return true; }
+    if (memeNom(nom, "BackFaceLighting")) { sortie = Valeur::texte(s.eclairageDos); return true; }
+    if (memeNom(nom, "AmbientStrength")) {
+        sortie = Valeur::scalaire(s.forceAmbiante);
+        return true;
+    }
+    if (memeNom(nom, "DiffuseStrength")) { sortie = Valeur::scalaire(s.forceDiffuse); return true; }
+    if (memeNom(nom, "SpecularStrength")) {
+        sortie = Valeur::scalaire(s.forceSpeculaire);
+        return true;
+    }
+    if (memeNom(nom, "SpecularExponent")) {
+        sortie = Valeur::scalaire(s.exposantSpeculaire);
+        return true;
+    }
+    if (memeNom(nom, "SpecularColorReflectance")) {
+        sortie = Valeur::scalaire(s.reflexionSpeculaire);
+        return true;
+    }
+    if (memeNom(nom, "VertexNormalsMode")) {
+        sortie = Valeur::texte(s.normalesSommets.empty() ? "auto" : "manual");
+        return true;
+    }
+    if (memeNom(nom, "VertexNormals")) {
+        // Imposées, ou calculées sur les données mêmes.
+        const double un[3] = {1, 1, 1};
+        std::vector<double> n = s.normalesSommets;
+        if (s.genre == GenreTrace::Surface) {
+            if (n.empty()) normalesSurface(s, un, n);
+            sortie = Valeur::matrice(s.lignesGrille, s.colonnesGrille);
+            sortie.dims = {s.lignesGrille, s.colonnesGrille, 3};
+            sortie.re.assign(n.begin(), n.end());
+        } else if (patchParSommets(s)) {
+            // Une ligne par ligne de Vertices : celles données, ou la normale
+            // calculée au premier point qui emploie le sommet.
+            const std::size_t nv = s.nombreSommets, m = s.x.size();
+            sortie = Valeur::matrice((int)nv, 3);
+            if (!s.normalesParSommet.empty()) {
+                sortie.re.assign(s.normalesParSommet.begin(), s.normalesParSommet.end());
+            } else {
+                std::vector<double> faces, parSommet;
+                normalesPolygone(s, un, faces, parSommet);
+                std::vector<bool> vu(nv, false);
+                for (std::size_t k = 0; k < m; ++k) {
+                    const double numero = s.numerosSommets[k];
+                    if (!std::isfinite(numero) || numero < 1 || numero > (double)nv) continue;
+                    const std::size_t i = (std::size_t)numero - 1;
+                    if (vu[i]) continue;
+                    vu[i] = true;
+                    for (std::size_t q = 0; q < 3; ++q)
+                        sortie.re[i + q * nv] = parSommet[k * 3 + q];
+                }
+            }
+        } else {
+            const std::size_t m = std::min(s.x.size(), s.y.size());
+            if (n.empty()) {
+                std::vector<double> faces, parSommet;
+                normalesPolygone(s, un, faces, parSommet);
+                n.assign(3 * m, 0.0);
+                for (std::size_t k = 0; k < m; ++k)
+                    for (std::size_t q = 0; q < 3; ++q) n[k + q * m] = parSommet[k * 3 + q];
+            }
+            sortie = Valeur::matrice((int)m, 3);
+            sortie.re.assign(n.begin(), n.end());
+        }
+        return true;
+    }
+    return false;
+}
+
+namespace {
+
 bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
                  const Valeur& v) {
     Serie* s = serieDe(it, p);
+    if (s->genre == GenreTrace::Lumiere) return ecrireLumiere(*s, nom, v);
+    if ((s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) &&
+        ecrireEclairageSerie(*s, nom, v, &it))
+        return true;
     if (s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) {
         if (memeNom(nom, "FaceColor")) {
             s->modeFaces = modeDepuis(v);
@@ -466,7 +746,7 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
             return true;
         }
         if (memeNom(nom, "FaceAlpha")) { s->opacite = v.scal(); return true; }
-        if (memeNom(nom, "EdgeAlpha") || memeNom(nom, "FaceLighting")) return true;
+        if (memeNom(nom, "EdgeAlpha")) return true;
     }
     if (s->genre == GenreTrace::Surface && (memeNom(nom, "ZData") || memeNom(nom, "CData"))) {
         std::vector<double> valeurs = versVecteur(v);
@@ -533,6 +813,16 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
 
 bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     Serie* s = serieDe(it, p);
+    if (s->genre == GenreTrace::Lumiere) return lireLumiere(p, *s, nom, sortie);
+    // Les bulles de données posées sur la série sont ses enfants.
+    if (memeNom(nom, "Children") && !s->bulles.empty()) {
+        sortie = poigneesBulles((int)p.champ("NumeroFigure").scal(),
+                                (int)p.champ("NumeroAxe").scal(), *s);
+        return true;
+    }
+    if ((s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) &&
+        lireEclairageSerie(*s, nom, sortie))
+        return true;
     if (s->genre == GenreTrace::Surface) {
         if (memeNom(nom, "XData")) { sortie = matriceGrille(*s, s->x); return true; }
         if (memeNom(nom, "YData")) { sortie = matriceGrille(*s, s->y); return true; }
@@ -679,6 +969,11 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
         sortie = Valeur::texte(a->climManuelle ? "manual" : "auto");
         return true;
     }
+    if (memeNom(nom, "AmbientLightColor")) {
+        sortie = Valeur::ligne({a->couleurAmbiante[0], a->couleurAmbiante[1],
+                                a->couleurAmbiante[2]});
+        return true;
+    }
     if (memeNom(nom, "Colormap")) {
         const auto& palette = paletteEnVigueur(*figureDe(it, p), *a);
         int m = (int)(palette.size() / 3);
@@ -817,10 +1112,25 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     // en tete, comme MATLAB les empile.
     if (memeNom(nom, "Children")) {
         std::vector<int> series;
-        for (auto it2 = a->series.rbegin(); it2 != a->series.rend(); ++it2)
+        bool lumieres = false;
+        for (auto it2 = a->series.rbegin(); it2 != a->series.rend(); ++it2) {
             series.push_back(it2->identifiant);
+            if (it2->genre == GenreTrace::Lumiere) lumieres = true;
+        }
         sortie = poigneeLignesInterne((int)p.champ("NumeroFigure", 0).scal(),
                                       (int)p.champ("NumeroAxe", 0).scal(), series);
+        // Des lumières parmi les courbes : un tableau mêlé, chaque élément
+        // sous sa classe (celle des courbes, ou Light).
+        if (lumieres) {
+            std::size_t k = 0;
+            for (auto it2 = a->series.rbegin(); it2 != a->series.rend(); ++it2, ++k)
+                sortie.poserChamp("ClasseElement",
+                                  Valeur::texte(it2->genre == GenreTrace::Lumiere
+                                                    ? CLASSE_LUMIERE
+                                                    : CLASSE_LIGNE),
+                                  k);
+            sortie.nomObjet = "matlab.graphics.Graphics";
+        }
         return true;
     }
     return false;
@@ -952,10 +1262,34 @@ bool ecrireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, co
 bool lireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie);
 bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v);
 
+// L'élément E d'un tableau de poignées d'une même classe.
+Valeur unElement(const Valeur& p, std::size_t e) {
+    if (p.nelem() == 1) return p;
+    Valeur v = Valeur::structureVide();
+    for (const auto& nom : p.champs()) v.poserChamp(nom, p.champ(nom, e));
+    v.classe = Classe::Objet;
+    v.nomObjet = p.nomObjet;
+    return v;
+}
+
 FONCTION(fnSetPoignee) {
     (void)nargout;
     if (args.empty()) return {};
     const Valeur p = poigneeDepuisNombre(it, args[0]);
+    if (estPoigneePointage(p)) {
+        for (std::size_t e = 0; e < p.nelem(); ++e)
+            for (std::size_t k = 1; k + 1 < args.size(); k += 2) {
+                const std::string nom = args[k].versTexte();
+                if (!ecrirePointage(it, unElement(p, e), nom, args[k + 1]))
+                    erreur("MATLAB:hg:InvalidProperty",
+                           "Unrecognized property '" + nom + "' for class '" +
+                               (p.nomObjet.find("DataTip") != std::string::npos
+                                    ? "DataTip"
+                                    : "DataCursorManager") +
+                               "'.");
+            }
+        return {};
+    }
     if (estPoignee(p, CLASSE_RACINE)) {
         for (std::size_t k = 1; k + 1 < args.size(); k += 2)
             ecrireRacine(it, args[k].versTexte(), args[k + 1]);
@@ -1183,6 +1517,19 @@ FONCTION(fnGetPoignee) {
         erreur("MATLAB:hg:InvalidProperty",
                "Unrecognized property '" + nom + "' for class 'Root'.");
     }
+    if (estPoigneePointage(p)) {
+        if (p.nelem() == 1 && lirePointage(it, p, nom, sortie)) return {sortie};
+        if (p.nelem() == 1)
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Unrecognized property '" + nom + "' for class '" +
+                       (p.nomObjet.find("DataTip") != std::string::npos ? "DataTip"
+                                                                        : "DataCursorManager") +
+                       "'.");
+        Valeur c = Valeur::celluleDims({(int)p.nelem(), 1});
+        for (std::size_t e = 0; e < p.nelem(); ++e)
+            lirePointage(it, unElement(p, e), nom, c.cellules[e]);
+        return {c};
+    }
     if (estPoignee(p, CLASSE_AXES) && lireAxes(it, p, nom, sortie)) return {sortie};
     if (estPoigneeEtiquette(p) && lireTexte(it, p, nom, sortie)) return {sortie};
     if (estPoigneeLegende(p) && lireLegende(it, p, nom, sortie)) return {sortie};
@@ -1217,6 +1564,10 @@ bool vueGraphique(Interpreteur& it, const Valeur& p, Valeur& vue) {
         classe = "Axes";
         noms = {"XLim", "YLim", "XScale", "YScale", "GridLineStyle", "Position", "Units"};
         lire = lireAxes;
+    } else if (estPoignee(p, CLASSE_LUMIERE) && p.aChamp("NumeroSerie")) {
+        classe = "Light";
+        noms = {"Color", "Style", "Position", "Visible"};
+        lire = lireLigne;
     } else if (estPoigneeSerie(p)) {
         classe = p.nomObjet == CLASSE_TEXTE ? "Text" : "Line";
         if (p.nomObjet == CLASSE_TEXTE)
@@ -1334,6 +1685,12 @@ Valeur poigneeTexteTrace(int figure, int axe, int serie) {
     return poigneeLigneInterne(figure, axe, serie, true);
 }
 
+Valeur poigneeLumiere(int figure, int axe, int serie) {
+    Valeur v = poigneeLigneInterne(figure, axe, serie, false);
+    v.nomObjet = CLASSE_LUMIERE;
+    return v;
+}
+
 Valeur poigneeLignes(int figure, int axe, const std::vector<int>& series) {
     return poigneeLignesInterne(figure, axe, series);
 }
@@ -1397,6 +1754,7 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
     std::call_once(pose, [] {
     crochetEcrirePropriete = [](Interpreteur& moteur, const Valeur& objet,
                                 const std::string& nom, const Valeur& valeur) {
+        if (estPoigneePointage(objet)) return ecrirePointage(moteur, objet, nom, valeur);
         if (estPoignee(objet, CLASSE_AXES)) return ecrireAxes(moteur, objet, nom, valeur);
         if (estPoigneeEtiquette(objet)) return ecrireTexte(moteur, objet, nom, valeur);
         if (estPoigneeLegende(objet)) return ecrireLegende(moteur, objet, nom, valeur);
@@ -1408,6 +1766,7 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
     };
     crochetLirePropriete = [](Interpreteur& moteur, const Valeur& objet,
                               const std::string& nom, Valeur& sortie) {
+        if (estPoigneePointage(objet)) return lirePointage(moteur, objet, nom, sortie);
         if (estPoignee(objet, CLASSE_AXES)) return lireAxes(moteur, objet, nom, sortie);
         if (estPoigneeEtiquette(objet)) return lireTexte(moteur, objet, nom, sortie);
         if (estPoigneeLegende(objet)) return lireLegende(moteur, objet, nom, sortie);
@@ -1418,9 +1777,11 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
         return false;
     };
     crochetSupprimerGraphique = [](Interpreteur& moteur, const Valeur& objet) {
+        if (supprimerPointage(moteur, objet)) return true;
         return supprimerGraphique(moteur, objet);
     };
     crochetVueGraphique = [](Interpreteur& moteur, const Valeur& objet, Valeur& vue) {
+        if (vuePointage(moteur, objet, vue)) return true;
         return vueGraphique(moteur, objet, vue);
     };
     });

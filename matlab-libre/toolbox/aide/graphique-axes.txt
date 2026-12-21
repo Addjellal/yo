@@ -62,6 +62,7 @@ XTICKS  Graduations de l'axe des abscisses.
        xticks(v)
        v = xticks
        xticks('auto')
+       xticks(ax,___)
 
     Exemples
        figure
@@ -107,6 +108,7 @@ XTICKLABELS  Étiquettes des graduations en abscisse.
        xticklabels(c)
        c = xticklabels
        xticklabels('auto')
+       xticklabels(ax,___)
 
     Exemples
        figure
@@ -189,6 +191,7 @@ CLA  Vide l'axe courant.
 
     Syntaxe
        cla
+       cla(ax)
 
     Exemples
        figure
@@ -357,6 +360,7 @@ ISHOLD  L'état de « hold » sur l'axe courant.
 
     Syntaxe
        t = ishold
+       t = ishold(ax)
 
     Exemples
        figure

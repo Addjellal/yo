@@ -389,12 +389,37 @@ qu'ils ne font pas encore comme MATLAB.
   leurs voisins sont projetés comme dans MATLAB (projection
   orthographique de `viewmtx`, `view`, boîte étirée sauf sous
   `axis equal`), les faces triées de la plus lointaine à la plus proche.
-  Trois écarts : l'algorithme du peintre ne coupe pas deux faces qui se
-  traversent ; `shading interp` donne à chaque maille la moyenne de ses
-  sommets au lieu d'un dégradé ; aucun éclairage n'est calculé (`light`,
-  `lighting` et `material` sont acceptés sans effet). `bar3h` garde ses
-  barres verticales, et `slice` coupe sur le plan de grille le plus
-  proche au lieu d'interpoler.
+  L'algorithme du peintre ne coupe pas deux faces qui se traversent.
+  `bar3h` garde ses barres verticales, et `slice` coupe sur le plan de
+  grille le plus proche au lieu d'interpoler.
+- **`shading interp`** fond les couleurs des sommets (l'indice de la
+  palette interpolé, comme le dit la page `shading`) en découpant chaque
+  maille en petits morceaux unis — au plus cinq par côté, selon l'écart
+  des couleurs et la taille de la maille à l'écran — et chaque face d'un
+  patch en petits triangles : la même image en SVG, en PNG et dans la
+  fenêtre. Le SVG pèse quelques fois plus qu'en `shading flat` (`surf(peaks(30))` :
+  130 Ko en flat, 730 Ko en interp). Le damier de `pcolor`, qui est une
+  image dans MatLibre et non une surface, n'en est pas changé.
+- **Éclairage** : `light`, `camlight`, `lighting flat|gouraud|none`,
+  `material` et les propriétés des surfaces et des patchs (FaceLighting,
+  EdgeLighting, BackFaceLighting, AmbientStrength, DiffuseStrength,
+  SpecularStrength, SpecularExponent, SpecularColorReflectance,
+  VertexNormals) et AmbientLightColor de l'axe, avec les valeurs par
+  défaut des pages de MathWorks. Les pages ne donnent pas la formule :
+  MatLibre prend le modèle de Phong (tache par le vecteur médian de
+  Blinn), dans la boîte de l'axe, l'observateur à l'infini dans la
+  direction de la vue —
+  C = ka·Ca·Co + Σ [kd·max(0,N·L)·Cl·Co + ks·max(0,N·H)^n·Cl·(sc + (1−sc)·Co)] —
+  ce qui suit ce qu'elles disent (une lumière ambiante verte n'éclaire pas
+  un objet rouge ; sc = 1 : la tache a la couleur de la lumière seule ;
+  l'ambiante ne paraît qu'avec une lumière visible ; `reverselit` éclaire
+  une face vue de dos comme si elle regardait la caméra) sans être sûr de
+  donner les mêmes teintes que MATLAB. La direction d'une lumière à
+  l'infini se ramène à la boîte comme un écart de deux points des données.
+  `camlight right` et `left` s'écartent de 30 degrés de la caméra, à
+  droite (à gauche) et vers le haut — la page ne dit pas de combien —, et
+  une lumière locale de `camlight` est posée à dix fois la taille de la
+  boîte. `surfl` ne calcule pas encore son propre ombrage.
 - **Second axe des ordonnées** : `yyaxis` et `plotyy` donnent à la droite
   ses bornes, ses graduations, son étiquette et sa couleur, comme MATLAB ;
   `plotyy` rend un seul axe sous deux poignées, une par côté, là où
@@ -412,10 +437,38 @@ qu'ils ne font pas encore comme MATLAB.
   barre d'outils offre la loupe (clic ou rectangle), la loupe arrière, la
   main, la rotation et « Restaurer la vue », que `zoom on`, `pan on` et
   `rotate3d on` choisissent aussi. Les bornes et le point de vue obtenus
-  sont ceux de l'axe (`xlim`, `view` les rendent). Restent sans effet
-  `brush` et `datacursormode` ; `ginput` dit qu'il ne peut pas ; la
-  molette ne zoome pas un axe en perspective (MATLAB y change l'angle de
-  la caméra) ; `zoom xon` ne restreint pas la loupe à une direction.
+  sont ceux de l'axe (`xlim`, `view` les rendent). Sans outil choisi, un
+  clic sans glisser sur une courbe y pose une bulle de données qui
+  s'ajoute aux autres, comme les interactions par défaut des axes de
+  MATLAB ; la main et la rotation n'en posent pas. Sur un point d'arrêt,
+  la bulle attend la reprise : son `UpdateFcn` ne tourne que dans le fil
+  de calcul. L'outil « Curseur de données »
+  (`datacursormode on`) en pose une qui remplace les autres, Maj-clic en
+  ajoute une. Reste sans effet `brush` ; la molette ne zoome pas un axe en
+  perspective (MATLAB y change l'angle de la caméra) ; `zoom xon` ne
+  restreint pas la loupe à une direction.
+- **`ginput`** attend des clics dans la fenêtre de la figure, au bureau :
+  le bouton de chacun (1, 2, 3, le numéro Unicode d'une touche, deux
+  valeurs pour un double-clic), Entrée qui termine, comme la page de
+  MathWorks le dit. Dans la console, personne ne peut cliquer : il lève
+  `MATLAB:ginput:NoInteractiveFigure`. La page ne dit rien des axes en
+  perspective : MatLibre rend le point avant de la boîte sur la ligne de
+  visée, la première ligne de `CurrentPoint`. Avec une seule sortie,
+  `ginput` rend les abscisses, la seule chose que la page décrive. La
+  page ne dit rien de Retour arrière ni de Suppr : MatLibre leur fait
+  retirer le dernier point, sans jamais les compter comme un point.
+- **`lighting phong`** et `FaceLighting`/`EdgeLighting` `'phong'` : MATLAB
+  a retiré cette valeur (« Use 'gouraud' instead », pages Surface et Patch
+  Properties) sans dire ce qui arrive à qui l'emploie ; MatLibre la lit
+  `'gouraud'` et avertit (`MatLibre:lighting:Phong`).
+- **Bulles de données** (`datatip`) : objets DataTip, enfants de leur
+  courbe, dessinés dans la fenêtre comme dans `print` et `saveas`. La
+  page ne dit pas comment s'écrivent les nombres : MatLibre en garde six
+  chiffres significatifs. On ne déplace pas une bulle en la tirant ni aux
+  flèches ; `DisplayStyle 'window'` n'en garde qu'une, dessinée comme une
+  bulle et non dans une fenêtre à part ; les étiquettes de lignes
+  (`DataTipTemplate`, `dataTipTextRow`) ne se changent pas — `UpdateFcn`
+  du curseur de données, si.
 - **Format `.fig`** : `savefig` écrit du SVG, `openfig` refuse le format
   de MathWorks.
 - **Export des figures** : `print`, `saveas` et `exportgraphics` écrivent

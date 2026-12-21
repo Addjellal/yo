@@ -54,7 +54,10 @@ function H = patch(varargin)
            any(strcmpi(char(entree), {'faces', 'vertices', 'facevertexcdata', 'cdata', ...
                                       'facecolor', 'edgecolor', 'facealpha', 'linewidth', ...
                                       'linestyle', 'displayname', 'edgealpha', ...
-                                      'facelighting'}))
+                                      'facelighting', 'edgelighting', 'backfacelighting', ...
+                                      'ambientstrength', 'diffusestrength', ...
+                                      'specularstrength', 'specularexponent', ...
+                                      'specularcolorreflectance', 'vertexnormals'}))
             switch lower(char(entree))
                 case 'faces'
                     faces = varargin{k + 1};
@@ -123,6 +126,11 @@ function H = patch(varargin)
     end
     if isempty(C) && ~any(strcmpi(reglages(1:2:end), 'facecolor'))
         C = [0 0 0];
+    end
+    if ~isempty(sommets)
+        % Le sommet de chaque point : VertexNormals se donne par ligne de V.
+        reglages(end + 1:end + 4) = {'MatlibreSommets', reshape(F, size(X)), ...
+                                     'MatlibreNombreSommets', size(sommets, 1)};
     end
     H = matlibre_patch(X, Y, Z, C, reglages{:});
     if nargout == 0

@@ -80,7 +80,33 @@ struct CadreAxe {
     // En perspective, seule la boîte compte : la souris y tourne la vue.
     bool espace = false;
     double azimut = 0, elevation = 90;
+    // En perspective, la projection telle que le dessin l'a faite : les
+    // bornes et le sens de chaque axe, la demi-longueur de la boîte, les
+    // lignes de viewmtx, l'échelle et le centre en pixels. C'est ce qui
+    // ramène un clic aux données.
+    double bornes[3][2] = {{0, 1}, {0, 1}, {0, 1}};
+    bool inverse[3] = {false, false, false};
+    double demi[3] = {0.5, 0.5, 0.5};
+    double vue[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    double echelleX = 1, echelleY = 1, cx = 0, cy = 0;
 };
+
+// Un point des données vers les pixels de l'axe que le cadre décrit (à
+// droite : l'échelle de droite de « yyaxis »). Faux pour un point non fini
+// ou hors d'une échelle logarithmique.
+bool pixelDuPoint(const CadreAxe& c, double x, double y, double z, double& px, double& py,
+                  bool droite = false);
+// Le point des données sous un pixel, comme le rend « ginput » : pour un
+// axe plan, l'abscisse et l'ordonnée, prolongées hors des bornes ; en
+// perspective, le point avant de la boîte sur la ligne de visée (la
+// première ligne de CurrentPoint), son plan médian hors de la boîte.
+void pointDuPixel(const CadreAxe& c, double px, double py, double sortie[3]);
+// Le point de données le plus proche d'un clic, parmi les séries de
+// l'axe qui portent des bulles (courbes, nuages, tiges, escaliers, barres,
+// surfaces) : la série, par son identifiant, et le rang du point. Faux si
+// rien n'est à moins de quelques pixels.
+bool pointVise(const Axes& a, const CadreAxe& c, double px, double py, int& serie,
+               std::size_t& indice);
 
 class Toile {
 public:

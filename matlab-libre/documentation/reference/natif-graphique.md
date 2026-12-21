@@ -82,6 +82,7 @@ AXIS  Bornes et proportions des axes.
        axis([xmin xmax ymin ymax])
        axis auto | equal | image | square | tight | off | on
        v = axis
+       axis(ax,___)
 
     Exemples
 
@@ -134,6 +135,37 @@ BOX  Cadre des axes.
     Voir aussi GRID, AXIS.
 ```
 
+## `camlight`
+
+```
+CAMLIGHT  Lumière placée par rapport à la caméra.
+    CAMLIGHT crée une lumière locale à droite et au-dessus de la caméra
+    (CAMLIGHT RIGHT) ; CAMLIGHT LEFT à gauche et au-dessus ; CAMLIGHT
+    HEADLIGHT sur la caméra même. CAMLIGHT(AZ,EL) la tourne de AZ degrés
+    vers la droite et de EL vers le haut, autour du centre de la boîte.
+    MATLAB ne dit pas de combien « right » et « left » s'écartent :
+    MatLibre prend 30 degrés dans chaque sens. CAMLIGHT(...,'infinite')
+    la pose à l'infini. CAMLIGHT(LT,...) déplace la lumière LT au lieu
+    d'en créer une ; CAMLIGHT(AX,...) vise l'axe AX. La lumière ne suit pas
+    la caméra quand la vue change.
+
+    Syntaxe
+       camlight
+       camlight right | left | headlight
+       camlight(az, el)
+       camlight(..., 'local' | 'infinite')
+       camlight(lt, ...)
+       lt = camlight(...)
+
+    Exemples
+       [x, y, z] = sphere(30);
+       surf(x, y, z, 'EdgeColor', 'none'); axis equal
+       lt = camlight('headlight'); lighting gouraud
+       lt.Style      % 'local'
+
+    Voir aussi LIGHT, LIGHTING, MATERIAL, VIEW.
+```
+
 ## `caxis`
 
 ```
@@ -165,6 +197,7 @@ CLA  Vide l'axe courant.
 
     Syntaxe
        cla
+       cla(ax)
 
     Exemples
        figure
@@ -445,6 +478,87 @@ CONTOURF  Lignes de niveau, sur fond coloré.
     Voir aussi CONTOUR, CONTOUR3, CONTOURC, CLABEL, PCOLOR, COLORBAR.
 ```
 
+## `datacursormode`
+
+```
+DATACURSORMODE  Le curseur de données de la figure.
+    DATACURSORMODE ON choisit, dans la fenêtre de la figure, l'outil
+    « Curseur de données » de la barre d'outils : un clic sur une courbe
+    y pose une bulle qui remplace les autres, et Maj-clic en ajoute une.
+    DATACURSORMODE OFF rend les gestes par défaut — où un clic sans
+    glisser sur une courbe pose aussi une bulle, comme dans MATLAB.
+    DATACURSORMODE TOGGLE, ou DATACURSORMODE seul, bascule.
+    DATACURSORMODE(FIG,...) et DATACURSORMODE(AX,...) visent une figure.
+
+    DCM = DATACURSORMODE(FIG) rend l'objet DataCursorManager de la
+    figure : Enable ('on'/'off'), SnapToDataVertex ('on' : la bulle va
+    au point le plus proche ; 'off' : là où l'on clique), DisplayStyle
+    ('datatip' ; 'window' n'en garde qu'une à la fois, dessinée comme une
+    bulle et non dans une fenêtre à part), Interpreter, UpdateFcn, Figure.
+    UPDATEFCN reçoit un vide et une structure (Target, Position) et rend
+    le texte de la bulle. On ne déplace pas encore une bulle en la tirant,
+    ni aux flèches du clavier.
+
+    Syntaxe
+       datacursormode on | off | toggle
+       datacursormode
+       datacursormode(fig, option)
+       datacursormode(ax, option)
+       dcm = datacursormode(fig)
+
+    Exemples
+       h = plot(1:10);
+       dcm = datacursormode(gcf);
+       datacursormode on
+       dcm.Enable        % 'on'
+       dcm.UpdateFcn = @(~, info) sprintf('t = %g', info.Position(1));
+       dt = datatip(h, 'DataIndex', 4);
+       dt.Content        % {'t = 4'}
+
+    Voir aussi DATATIP, GETCURSORINFO, ZOOM, PAN, ROTATE3D.
+```
+
+## `datatip`
+
+```
+DATATIP  Pose une bulle de données sur un point d'une courbe.
+    DATATIP(CIBLE) pose une bulle sur le premier point de CIBLE : une
+    courbe, un nuage, des tiges, un escalier, des barres ou une surface.
+    DATATIP(CIBLE,X,Y) et DATATIP(CIBLE,X,Y,Z) la posent sur le point le
+    plus proche de (X,Y[,Z]), à la plus petite distance euclidienne.
+    DATATIP(...,'DataIndex',N) la pose sur le N-ième point.
+    'SnapToDataVertex','off' la laisse en (X,Y), même entre deux points.
+    DT = DATATIP(...) rend sa poignée.
+
+    La bulle montre X et Y (et Z dans l'espace), ou le texte que rend la
+    fonction UpdateFcn du curseur de données. Elle est un enfant de sa
+    cible (Children, FINDOBJ ... 'Type','datatip') et disparaît avec elle.
+    Propriétés : DataIndex, X, Y, Z (les changer la déplace sur le point
+    le plus proche), Location ('northeast' — elle passe de l'autre côté
+    plutôt que de sortir de l'axe tant qu'on ne l'impose pas —,
+    'northwest', 'southeast', 'southwest'), Content, FontSize (10),
+    FontName, FontAngle, Interpreter, Visible, Tag, UserData, Parent,
+    Type ('datatip'). Elle se dessine dans la fenêtre comme dans PRINT
+    et SAVEAS. DELETE l'efface.
+
+    Syntaxe
+       datatip(cible)
+       datatip(cible, x, y)
+       datatip(cible, x, y, z)
+       datatip(..., 'Nom', Valeur)
+       dt = datatip(...)
+
+    Exemples
+       h = plot(1:10, (1:10).^2);
+       dt = datatip(h, 3.2, 10);
+       dt.DataIndex      % 3
+       dt.Y              % 9
+       dt2 = datatip(h, 'DataIndex', 8, 'Location', 'southwest');
+       numel(h.Children) % 2
+
+    Voir aussi DATACURSORMODE, GETCURSORINFO, GINPUT, FINDOBJ.
+```
+
 ## `drawnow`
 
 ```
@@ -660,6 +774,67 @@ GET  Lit une propriété d'un objet graphique.
     Voir aussi SET, GCA, GCF, FIGURE.
 ```
 
+## `getCursorInfo`
+
+```
+GETCURSORINFO  Les bulles de données d'une figure.
+    INFO = GETCURSORINFO(DCM) rend, pour chaque bulle de la figure de
+    l'objet DCM (que donne DATACURSORMODE), une structure de champs
+    Target (la poignée de sa cible), Position (ses coordonnées) et
+    DataIndex (le rang du point). Sans bulle, INFO est vide.
+
+    Syntaxe
+       info = getCursorInfo(dcm)
+
+    Exemples
+       h = plot(1:10, (1:10).^2);
+       datatip(h, 'DataIndex', 3);
+       info = getCursorInfo(datacursormode(gcf));
+       info.Position     % [3 9]
+
+    Voir aussi DATACURSORMODE, DATATIP.
+```
+
+## `ginput`
+
+```
+GINPUT  Lit des points cliqués dans la figure.
+    [X,Y] = GINPUT(N) attend N clics dans la fenêtre de la figure
+    courante et rend leurs coordonnées, en colonnes, dans l'axe cliqué ;
+    hors des axes, dans l'axe courant, prolongées au-delà de ses bornes.
+    Entrée termine avant le N-ième point. [X,Y] = GINPUT lit des points
+    jusqu'à Entrée. [X,Y,BOUTON] = GINPUT(...) rend aussi le bouton de
+    chaque point : 1, 2 ou 3 pour les boutons gauche, du milieu et droit
+    de la souris ; une touche du clavier donne un point sous le pointeur,
+    avec son numéro Unicode ; Retour arrière et Suppr retirent le dernier
+    point au lieu d'en donner un. Un double-clic compte deux points, le second
+    avec le bouton 1. La fenêtre prend la croix tant que GINPUT attend ;
+    une figure sans axe en reçoit un.
+
+    GINPUT ne marche que dans le bureau, où l'on peut cliquer. Dans la
+    console, il lève MATLAB:ginput:NoInteractiveFigure plutôt que de
+    rendre des points inventés. Dans un axe en perspective, le point est
+    l'avant de la boîte sur la ligne de visée (la première ligne de
+    CurrentPoint) : X et Y en sont l'abscisse et l'ordonnée.
+
+    Syntaxe
+       [x, y] = ginput(n)
+       [x, y] = ginput
+       [x, y, bouton] = ginput(...)
+
+    Exemples
+       % Dans le bureau : trois clics, ou moins si l'on tape Entrée.
+       % Dans la console, GINPUT le dit au lieu d'inventer des points.
+       plot(1:10);
+       try
+           [x, y] = ginput(3);
+       catch e
+           e.identifier      % 'MATLAB:ginput:NoInteractiveFigure'
+       end
+
+    Voir aussi DATATIP, DATACURSORMODE, WAITFORBUTTONPRESS, INPUT.
+```
+
 ## `grid`
 
 ```
@@ -671,6 +846,7 @@ GRID  Quadrillage des axes.
        grid on
        grid off
        grid
+       grid(ax,___)
 
     Exemples
        plot(1:10); grid on
@@ -759,6 +935,7 @@ HOLD  Conserve ou efface le tracé précédent.
        hold on
        hold off
        hold
+       hold(ax,___)
 
     Exemples
 
@@ -820,6 +997,7 @@ ISHOLD  L'état de « hold » sur l'axe courant.
 
     Syntaxe
        t = ishold
+       t = ishold(ax)
 
     Exemples
        figure
@@ -857,6 +1035,56 @@ LEGEND  Légende des courbes.
        legend('mesure', 'modèle');
 
     Voir aussi PLOT, TITLE, XLABEL, YLABEL.
+```
+
+## `light`
+
+```
+LIGHT  Source de lumière.
+    LIGHT crée une lumière dans l'axe courant : blanche, à l'infini, dans
+    la direction [1 0 1] (les défauts de MATLAB). Les surfaces et les
+    patchs de l'axe s'en éclairent, selon LIGHTING et MATERIAL.
+    LIGHT('Position',[X Y Z]) la place : pour une lumière à l'infini
+    ('Style','infinite'), c'est la direction d'où elle vient ; pour une
+    lumière locale ('Style','local'), le point d'où elle rayonne.
+    'Color' règle sa couleur, 'Visible' l'éteint ('off').
+    LIGHT(AX,...) la pose dans l'axe AX. LT = LIGHT(...) rend l'objet
+    Light, dont on écrit les propriétés (LT.Color = 'r').
+    Un nouveau tracé ou CLA retire les lumières, comme les courbes.
+
+    Syntaxe
+       light
+       light('Position', p, 'Color', c, 'Style', s)
+       light(ax, ...)
+       lt = light(...)
+
+    Exemples
+       surf(peaks(30)); lt = light('Position', [-1 0 1]);
+       lt.Style      % 'infinite'
+
+    Voir aussi LIGHTING, MATERIAL, CAMLIGHT, SHADING.
+```
+
+## `lighting`
+
+```
+LIGHTING  Méthode d'éclairage des surfaces et des patchs.
+    LIGHTING FLAT éclaire chaque face d'une seule teinte ; LIGHTING
+    GOURAUD calcule la lumière aux sommets et la fond sur les faces ;
+    LIGHTING NONE ne les éclaire plus. LIGHTING pose FaceLighting et
+    EdgeLighting des surfaces et des patchs de l'axe courant (ou de l'axe
+    AX). Sans lumière (LIGHT, CAMLIGHT), elle n'a pas d'effet visible.
+    LIGHTING PHONG, que MATLAB a retiré, se lit GOURAUD et avertit.
+
+    Syntaxe
+       lighting flat | gouraud | none
+       lighting(ax, ...)
+
+    Exemples
+       h = surf(peaks(30)); camlight; lighting gouraud
+       h.FaceLighting      % 'gouraud'
+
+    Voir aussi LIGHT, MATERIAL, CAMLIGHT, SHADING.
 ```
 
 ## `line`
@@ -901,6 +1129,34 @@ LOGLOG  Trace avec les deux axes en échelle logarithmique.
        loglog(x, x.^-2); grid on
 
     Voir aussi SEMILOGX, SEMILOGY, PLOT.
+```
+
+## `material`
+
+```
+MATERIAL  Façon dont les surfaces renvoient la lumière.
+    MATERIAL SHINY, DULL, METAL et DEFAULT posent les forces ambiante,
+    diffuse et spéculaire, l'exposant de la tache et sa couleur
+    (SpecularColorReflectance) des surfaces et des patchs de la figure
+    courante, avec les valeurs de MATLAB :
+       shiny    0.3  0.6  0.9  20  1
+       dull     0.3  0.8  0.0  10  1
+       metal    0.3  0.3  1.0  25  0.5
+       default  0.3  0.6  0.9  10  1
+    MATERIAL([KA KD KS]), MATERIAL([KA KD KS N]) et
+    MATERIAL([KA KD KS N SC]) les donnent. MATERIAL(CIBLE,...) vise des
+    axes, des surfaces ou des patchs.
+
+    Syntaxe
+       material shiny | dull | metal | default
+       material([ka kd ks n sc])
+       material(cible, ...)
+
+    Exemples
+       h = surf(peaks(30)); camlight; material dull
+       h.SpecularStrength      % 0
+
+    Voir aussi LIGHT, LIGHTING, CAMLIGHT.
 ```
 
 ## `matlibre_cote_axe`
@@ -980,6 +1236,7 @@ MESH  Maillage d'une surface, en perspective.
        mesh(X,Y,Z)
        mesh(X,Y,Z,C)
        h = mesh(...)
+       mesh(ax,___)
 
     Exemples
        [X, Y] = meshgrid(-3:0.2:3);
@@ -1014,6 +1271,9 @@ PLOT  Trace des courbes en deux dimensions.
     PLOT(X,Y,STYLE) impose la couleur, le style de trait et le marqueur.
     PLOT(X1,Y1,X2,Y2,...) trace plusieurs courbes.
     PLOT(...,'Nom',Valeur) règle 'LineWidth', 'Color', 'DisplayName'.
+    PLOT(AX,...) trace dans l'axe AX au lieu de l'axe courant ; AX ne
+    devient pas l'axe courant. Même règle pour SURF, MESH, SCATTER, HOLD,
+    GRID, AXIS, CLA, XTICKS, XTICKLABELS et les autres tracés.
 
     Le style est une chaîne : une couleur (b r g c m y k w), un style de
     trait (- -- : -.) et un marqueur (o + * . x s d), dans n'importe quel
@@ -1025,6 +1285,7 @@ PLOT  Trace des courbes en deux dimensions.
        plot(X,Y,style)
        plot(X1,Y1,...,Xn,Yn)
        plot(___,'Nom',Valeur)
+       plot(ax,___)
 
     Exemples
        x = 0:0.01:2*pi;
@@ -1165,6 +1426,7 @@ SCATTER  Nuage de points.
        scatter(...,'filled')
        scatter(...,marqueur)
        h = scatter(...)
+       scatter(ax,___)
 
     Exemples
 
@@ -1261,10 +1523,13 @@ SET  Écrit une propriété d'un objet graphique.
 SHADING  Rendu des mailles d'une surface.
     SHADING FACETED : une couleur par maille, bordée de noir (le défaut).
     SHADING FLAT : une couleur par maille, sans bord.
-    SHADING INTERP : les couleurs des sommets fondues sur la maille (sa
-    moyenne, dans MatLibre), sans bord.
+    SHADING INTERP : les couleurs des sommets fondues sur la maille, sans
+    bord. MatLibre peint le dégradé en découpant chaque maille en petits
+    morceaux unis (au plus cinq par côté) : le SVG d'une surface en
+    shading interp pèse quelques fois celui de shading flat.
     Sur un maillage (MESH), le réglage porte sur les arêtes.
-    SHADING(AX,...) agit sur l'axe AX.
+    SHADING(AX,...) agit sur l'axe AX. Le damier de PCOLOR, qui est une
+    image dans MatLibre, n'en est pas changé.
 
     Syntaxe
        shading faceted | flat | interp
@@ -1273,7 +1538,7 @@ SHADING  Rendu des mailles d'une surface.
     Exemples
        surf(peaks(40)); shading interp
 
-    Voir aussi SURF, MESH, COLORMAP.
+    Voir aussi SURF, MESH, COLORMAP, LIGHTING.
 ```
 
 ## `stairs`
@@ -1369,6 +1634,7 @@ SURF  Surface pleine, en perspective.
        surf(X,Y,Z,C)
        surf(...,nom,valeur)
        h = surf(...)
+       surf(ax,___)
 
     Exemples
        [X, Y] = meshgrid(-2:0.1:2);
@@ -1555,6 +1821,7 @@ XTICKLABELS  Étiquettes des graduations en abscisse.
        xticklabels(c)
        c = xticklabels
        xticklabels('auto')
+       xticklabels(ax,___)
 
     Exemples
        figure
@@ -1584,6 +1851,7 @@ XTICKS  Graduations de l'axe des abscisses.
        xticks(v)
        v = xticks
        xticks('auto')
+       xticks(ax,___)
 
     Exemples
        figure
