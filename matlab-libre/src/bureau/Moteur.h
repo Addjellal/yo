@@ -193,8 +193,9 @@ struct SimulationSchema {
     bool terminee = false;
     double t = 0, debut = 0, fin = 0;
     int course = 0;      // le numéro de la simulation, propre à chacune
-    int morceaux = 0;    // les avancées demandées, réussies ou non
-    QString erreur;      // celle du dernier morceau
+    int morceaux = 0;    // les avancées qu'elle a faites
+    int jeton = 0;       // celui de la dernière demande : c'est sa réponse
+    QString erreur;      // celle de la dernière demande
     QMap<QString, QString> valeurs;
 };
 

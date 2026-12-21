@@ -910,7 +910,7 @@ FenetreSimulink* FenetrePrincipale::fenetreSimulink() {
     if (!simulink_) {
         simulink_ = new FenetreSimulink(this);
         connect(simulink_, &FenetreSimulink::commandeDemandee, this,
-                &FenetrePrincipale::envoyerCommande);
+                &FenetrePrincipale::envoyerDeSimulink);
         connect(simulink_, &FenetreSimulink::insertionDemandee, this,
                 &FenetrePrincipale::insererLigne);
         connect(simulink_, &FenetreSimulink::schemaDemande, this,
@@ -1004,6 +1004,13 @@ void FenetrePrincipale::envoyer(const QString& commande) {
     QCoreApplication::sendEvent(console_, &entree);
 }
 
+void FenetrePrincipale::envoyerDeSimulink(const QString& commande) {
+    if (occupe_ && !enPause_)
+        attenteSimulink_ << commande;
+    else
+        envoyer(commande);
+}
+
 void FenetrePrincipale::ecrire(const QString& texte, const QString& couleur) {
     console_->ecrireSortie(texte, couleur.isEmpty() ? theme::texte() : QColor(couleur));
 }
@@ -1044,6 +1051,9 @@ void FenetrePrincipale::surCommandeFinie() {
         console_->proposerSaisie(correctionEnAttente_);
         correctionEnAttente_.clear();
     }
+    // Une seule : elle rend la console occupée, et sa fin enverra la
+    // suivante.
+    if (!attenteSimulink_.isEmpty()) envoyer(attenteSimulink_.takeFirst());
 }
 
 void FenetrePrincipale::surEspaceTravail(const QVector<LigneEspaceTravail>& lignes) {

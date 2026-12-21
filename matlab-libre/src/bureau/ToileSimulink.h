@@ -79,7 +79,8 @@ public:
     // chaque port de sortie, « bloc:numéro », l'instant où elle a été
     // calculée, et si une simulation est en cours. Une étiquette s'ajoute
     // ou s'ôte par signal ; elle ne se range pas dans le modèle.
-    void definirValeurs(const QMap<QString, QString>& valeurs, bool simulation, double t);
+    void definirValeurs(const QMap<QString, QString>& valeurs, bool simulation, int course,
+                        int avancees);
     void basculerEtiquette(int lien);
     QStringList etiquettes() const { return etiquettes_; }
     QString texteEtiquette(const QString& port) const;
@@ -302,7 +303,7 @@ private:
     // qui attendent que la simulation avance pour montrer une valeur.
     QMap<QString, QString> valeurs_;
     bool simulationEnCours_ = false;
-    double tValeurs_ = 0;
+    QPair<int, int> etapeValeurs_{0, 0};
     QStringList etiquettes_;
     QStringList sansDonnee_;
     // Les annotations et les zones, celle qui est choisie (rang), et celle

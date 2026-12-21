@@ -856,6 +856,7 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
             sim.fin = e.champ("fin").scal();
             sim.course = (int)e.champ("course").scal();
             sim.morceaux = (int)e.champ("morceaux").scal();
+            sim.jeton = (int)e.champ("jeton").scal();
             sim.erreur = QString::fromStdString(e.champ("erreur").versTexte());
             const Valeur& ports = e.champ("ports");
             const Valeur& valeurs = e.champ("valeurs");

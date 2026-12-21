@@ -250,14 +250,25 @@ private:
     QAction* aPas_ = nullptr;
     QAction* aArreter_ = nullptr;
     QLabel* tempsSimule_ = nullptr;
-    // La lecture en cours : le morceau qu'on attend (sa simulation, son
-    // rang), pour reconnaître sa réponse parmi les schémas qui arrivent.
+    // La lecture en cours. Chaque demande d'avancer porte un jeton, que
+    // l'état de la simulation rend : on y reconnaît sa réponse parmi les
+    // schémas qui arrivent, même quand elle a échoué.
     bool lecture_ = false;
-    bool attendNeuve_ = false;
-    int courseAttendue_ = 0;
-    int morceauAttendu_ = 0;
+    bool attendReponse_ = false;
+    int jeton_ = 0;
+    // Le modèle dont on mène la simulation, et le StopTime que le modèle
+    // affiché porte, ou portera quand la console aura passé la commande.
+    QString modeleLu_;
+    QString dureeModele_;
     void envoyerMorceau(const QString& duree, bool neuve);
-    void suivreSimulation(const SimulationSchema& simulation);
+    // Rend ce qu'il y a à dire de la simulation dans la barre d'état.
+    QString suivreSimulation(const SimulationSchema& simulation);
+    // La commande qui arrête la simulation en cours, à mettre devant ce
+    // qui change le modèle ; vide s'il n'y en a pas.
+    QString arretAvantModification();
+    // On regarde un autre modèle : la lecture de celui-ci se suspend.
+    void quitterLecture();
+    bool dureeValable();
     QAction* aEnregistrer_ = nullptr;
     QAction* aProgramme_ = nullptr;
     QAction* aRemonter_ = nullptr;

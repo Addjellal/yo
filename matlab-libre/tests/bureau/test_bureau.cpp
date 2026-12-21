@@ -49,6 +49,7 @@
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QStatusBar>
 #include <QTimer>
 
 #include <cmath>
@@ -3749,7 +3750,7 @@ end
             QCoreApplication::processEvents();
             verifier(commandeVue.startsWith(QLatin1String(
                          "matlibre_sl_pas('arreter', 'modeleDuBureau'); "
-                         "matlibre_sl_pas('avancer', 'modeleDuBureau', 'morceau', 10)")),
+                         "matlibre_sl_pas('avancer', 'modeleDuBureau', 'morceau', [], ")),
                      "« Simuler » lance la simulation sur la duree affichee, par morceaux");
             verifier(attendre([&] {
                          QCoreApplication::processEvents();
@@ -3811,7 +3812,7 @@ end
             QCoreApplication::processEvents();
             verifier(commandeVue.startsWith(QLatin1String(
                          "matlibre_sl_pas('arreter', 'modeleDuBureau'); "
-                         "matlibre_sl_pas('avancer', 'modeleDuBureau', 'morceau', 10)")),
+                         "matlibre_sl_pas('avancer', 'modeleDuBureau', 'morceau', [], ")),
                      "le solveur n'a plus a etre donne : il est sur le modele");
             verifier(attendre([&] {
                          QCoreApplication::processEvents();
@@ -3932,8 +3933,197 @@ end
                 verifier(t->texteEtiquette(QStringLiteral("correcteur:1")) ==
                              QStringLiteral("pas encore de donnée"),
                          "et l'etiquette attend la prochaine simulation");
+                // L'etiquette posee avant la simulation prend sa valeur au
+                // premier pas, bien que l'instant y soit encore T=0.
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                verifier(finie() && attendre([&] {
+                             bool nombre = false;
+                             t->texteEtiquette(QStringLiteral("correcteur:1")).toDouble(&nombre);
+                             return temps() == QLatin1String("T=0") && nombre;
+                         }, 20000),
+                         "des le premier pas, a T=0, l'etiquette a sa valeur");
                 t->basculerEtiquette(fil);
                 verifier(t->etiquettes().isEmpty(), "l'etiquette s'ote");
+
+                // Un geste fait pendant qu'un morceau calcule attend la
+                // console, puis passe : il n'est pas perdu. Le nom tient sur
+                // deux lignes, comme Simulink l'admet.
+                auto porteBloc = [&](const QString& nom) {
+                    for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                        if (b.nom == nom) return true;
+                    return false;
+                };
+                auto active = [&] { return simulink->schemaAffiche().simulation.active; };
+                const QString deuxLignes = QStringLiteral("correcteur\nd'essai");
+                QMetaObject::invokeMethod(simulink, "simuler");
+                verifier(fenetre.occupe() && simulink->enLecture(), "un morceau calcule");
+                QMetaObject::invokeMethod(simulink, "renommerBloc",
+                                          Q_ARG(QString, QStringLiteral("correcteur")),
+                                          Q_ARG(QString, deuxLignes));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() && porteBloc(deuxLignes) && !active();
+                         }, 30000),
+                         "renommer pendant la lecture passe, et arrete la simulation");
+                // Les autres gestes sur un nom de deux lignes.
+                QMetaObject::invokeMethod(simulink, "grouperBlocs",
+                                          Q_ARG(QStringList, QStringList({deuxLignes})));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() && !porteBloc(deuxLignes) &&
+                                    porteBloc(QStringLiteral("Subsystem"));
+                         }, 30000),
+                         "Ctrl+G sur un nom de deux lignes");
+                QMetaObject::invokeMethod(simulink, "surAnnulation");
+                verifier(attendre([&] { return !fenetre.occupe() && porteBloc(deuxLignes); }, 30000),
+                         "et Ctrl+Z le rend");
+                auto place = [&](const QString& nom) {
+                    for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                        if (b.nom == nom)
+                            return QRectF(QPointF(b.gauche, b.haut), QPointF(b.droite, b.bas));
+                    return QRectF();
+                };
+                const QRectF avantZone = place(deuxLignes);
+                QMetaObject::invokeMethod(simulink, "poserZone",
+                                          Q_ARG(QRectF, avantZone.adjusted(-1, -1, 1, 1)));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() &&
+                                    simulink->schemaAffiche().annotations.size() == 1;
+                         }, 30000),
+                         "une zone autour du bloc");
+                if (!simulink->schemaAffiche().annotations.isEmpty()) {
+                    const int id = simulink->schemaAffiche().annotations.first().id;
+                    QMetaObject::invokeMethod(
+                        simulink, "deplacerAnnotations", Q_ARG(QVector<int>, QVector<int>({id})),
+                        Q_ARG(QVector<QRectF>, QVector<QRectF>({avantZone.adjusted(0, 0, 2, 2)})),
+                        Q_ARG(QStringList, QStringList({deuxLignes})),
+                        Q_ARG(QVector<QRectF>, QVector<QRectF>({avantZone.translated(1, 1)})));
+                    verifier(attendre([&] {
+                                 return !fenetre.occupe() &&
+                                        qAbs(place(deuxLignes).left() - avantZone.left() - 1) < 1e-6;
+                             }, 30000),
+                             "une zone emporte un bloc au nom de deux lignes");
+                    QMetaObject::invokeMethod(simulink, "retirerAnnotation", Q_ARG(int, id));
+                }
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = add_block(modeleDuBureau, 'terminator', 'boutDeFil');"));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() && porteBloc(QStringLiteral("boutDeFil"));
+                         }, 30000),
+                         "un Terminator a relier");
+                const int liensAvant = simulink->schemaAffiche().liens.size();
+                QMetaObject::invokeMethod(simulink, "surLiensDemandes",
+                                          Q_ARG(QStringList, QStringList({deuxLignes})),
+                                          Q_ARG(QString, QStringLiteral("boutDeFil")),
+                                          Q_ARG(QVector<int>, QVector<int>({1})),
+                                          Q_ARG(QVector<int>, QVector<int>({1})));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() &&
+                                    simulink->schemaAffiche().liens.size() == liensAvant + 1;
+                         }, 30000),
+                         "Ctrl+clic relie un bloc au nom de deux lignes");
+                QMetaObject::invokeMethod(simulink, "surBlocsSupprimes",
+                                          Q_ARG(QStringList,
+                                                QStringList({QStringLiteral("boutDeFil")})));
+                QMetaObject::invokeMethod(simulink, "renommerBloc", Q_ARG(QString, deuxLignes),
+                                          Q_ARG(QString, QStringLiteral("correcteur")));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() && porteBloc(QStringLiteral("correcteur")) &&
+                                    !porteBloc(QStringLiteral("boutDeFil"));
+                         }, 30000),
+                         "deux gestes de suite passent tous les deux");
+
+                // « Arreter » pendant la lecture arrete : ce n'est pas une
+                // pause.
+                QMetaObject::invokeMethod(simulink, "simuler");
+                QMetaObject::invokeMethod(simulink, "arreterSimulation");
+                // L'etat se lit dans le moteur : le schema affiche peut encore
+                // etre celui d'avant.
+                verifier(attendre([&] { return !fenetre.occupe(); }, 30000) &&
+                             !simulink->enLecture(),
+                         "« Arreter » pendant un morceau : la console se libere");
+                envoyer(fenetre, QStringLiteral(
+                    "etatDuBureau = matlibre_sl_pas('etat', 'modeleDuBureau'); "
+                    "assert(~etatDuBureau.actif, 'arretee'); clear etatDuBureau; "
+                    "disp('simulation arretee')"));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() &&
+                                    console->toPlainText().contains(
+                                        QLatin1String("simulation arretee\n"));
+                         }, 20000) && !active() && temps().isEmpty(),
+                         "« Arreter » pendant un morceau arrete la simulation");
+
+                // Ctrl+Z sur une simulation en pause l'arrete ; « Simuler » en
+                // commence une autre, qui aboutit.
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                verifier(finie() && attendre([&] { return active(); }, 20000), "en pause");
+                QMetaObject::invokeMethod(simulink, "surAnnulation");
+                verifier(attendre([&] { return !fenetre.occupe() && !active(); }, 20000),
+                         "Ctrl+Z arrete la simulation en pause");
+                QMetaObject::invokeMethod(simulink, "surRetablissement");
+
+                // Une duree tapee pendant la pause vaut a la reprise.
+                QMetaObject::invokeMethod(simulink, "simuler");
+                QMetaObject::invokeMethod(simulink, "mettreEnPause");
+                verifier(finie() && attendre([&] { return active(); }, 20000),
+                         "la simulation d'apres Ctrl+Z avance");
+                verifier(attendre([&] {
+                             return simulink->statusBar()->currentMessage().startsWith(
+                                 QStringLiteral("Simulation en pause à T="));
+                         }, 20000),
+                         "la barre d'etat dit l'instant de la pause");
+                simulink->champDuree()->setText(QStringLiteral("3"));
+                QMetaObject::invokeMethod(simulink, "simuler");
+                verifier(finie() && attendre([&] { return temps() == QLatin1String("T=3"); }, 20000),
+                         "la duree tapee en pause vaut a la reprise : T=3");
+                verifier(simulink->schemaAffiche().configuration.value(
+                             QStringLiteral("StopTime")) == QLatin1String("3"),
+                         "et devient le StopTime du modele");
+                simulink->champDuree()->setText(QStringLiteral("10"));
+
+                // Une erreur de mise en place rend la main.
+                envoyer(fenetre, QStringLiteral(
+                    "pasDuBureau = get_param(modeleDuBureau, 'FixedStep'); modeleDuBureau = "
+                    "set_param(modeleDuBureau, 'FixedStep', 'variableAbsente');"));
+                verifier(finie(), "un pas donne par une variable absente");
+                QMetaObject::invokeMethod(simulink, "simuler");
+                verifier(finie() && attendre([&] {
+                             return simulink->statusBar()->currentMessage().startsWith(
+                                 QStringLiteral("Simulation interrompue"));
+                         }, 20000),
+                         "« Simuler » dit l'erreur");
+                verifier(!simulink->enLecture() && simulink->actionPas()->isEnabled() &&
+                             !simulink->actionPause()->isEnabled(),
+                         "et rend les commandes");
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = set_param(modeleDuBureau, 'FixedStep', pasDuBureau); "
+                    "autreModele = add_block(new_system('autreModele'), 'constant', 'c');"));
+                verifier(finie(), "le pas est rendu, un autre modele nait");
+
+                // Choisir un autre modele suspend la lecture : l'autre ne se
+                // simule pas de lui-meme, et ses commandes sont libres.
+                auto choisir = [&](const QString& nom) {
+                    for (int k = 0; k < simulink->listeModeles()->count(); ++k)
+                        if (simulink->listeModeles()->item(k)->text() == nom)
+                            simulink->listeModeles()->setCurrentRow(k);
+                };
+                QMetaObject::invokeMethod(simulink, "simuler");
+                choisir(QStringLiteral("autreModele"));
+                verifier(!simulink->enLecture() && simulink->actionPas()->isEnabled(),
+                         "un autre modele choisi : la lecture se suspend");
+                verifier(attendre([&] {
+                             return !fenetre.occupe() &&
+                                    simulink->modeleAffiche() == QLatin1String("autreModele");
+                         }, 30000) && !active(),
+                         "et l'autre modele ne se simule pas");
+                choisir(QStringLiteral("modeleDuBureau"));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() && active() &&
+                                    simulink->modeleAffiche() == QLatin1String("modeleDuBureau");
+                         }, 30000) && !simulink->schemaAffiche().simulation.terminee,
+                         "le premier attend, en pause");
+                QMetaObject::invokeMethod(simulink, "arreterSimulation");
+                envoyer(fenetre, QStringLiteral("clear autreModele pasDuBureau"));
+                verifier(attendre([&] { return !fenetre.occupe() && !active(); }, 20000),
+                         "et s'arrete");
                 for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
                     if (f->isVisible() && f->windowTitle().endsWith(QLatin1String("oscillo")))
                         f->close();

@@ -47,6 +47,11 @@ public:
     // ligne noyait le fil graphique.
     int paquetsSortie() const { return paquetsSortie_; }
     void envoyerCommande(const QString& commande) { envoyer(commande); }
+    // Une commande de l'éditeur Simulink : si la console calcule — un
+    // morceau de la simulation, un script —, elle attend son tour et part
+    // quand le calcul a fini. Refusée, un geste déjà montré sur la feuille
+    // serait perdu.
+    void envoyerDeSimulink(const QString& commande);
     // Relit le dossier courant. Public pour qu'un test puisse deposer des
     // fichiers et verifier ce que le panneau en montre.
     void rafraichirListeFichiers();
@@ -188,6 +193,8 @@ private:
     // « MatLibre est occupé » se dit une fois par calcul, pas a chaque
     // frappe : repeter la phrase noyait la console.
     bool refusOccupeDit_ = false;
+    // Les commandes de l'éditeur Simulink qui attendent la console.
+    QStringList attenteSimulink_;
     int paquetsSortie_ = 0;
     QAction* aArreter_ = nullptr;
     QToolButton* bArreter_ = nullptr;

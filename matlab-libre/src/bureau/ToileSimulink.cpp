@@ -2015,17 +2015,20 @@ QString ToileSimulink::portDuLien(int lien) const {
 }
 
 // Les valeurs arrivent avec chaque schéma. Une simulation qui a avancé
-// donne une valeur aux étiquettes qui n'en avaient pas encore.
+// donne une valeur aux étiquettes qui n'en avaient pas encore. C'est le
+// compte de ses avancées qui le dit, et non l'instant : le premier pas
+// s'arrête à l'instant initial, T=0 comme avant lui.
 void ToileSimulink::definirValeurs(const QMap<QString, QString>& valeurs, bool simulation,
-                                   double t) {
-    if (!simulation || t != tValeurs_) sansDonnee_.clear();
+                                   int course, int avancees) {
+    const QPair<int, int> etape = simulation ? qMakePair(course, avancees) : qMakePair(0, 0);
+    if (etape != etapeValeurs_) sansDonnee_.clear();
     if (!simulation) {
         // Sans simulation, une étiquette attend la prochaine.
         sansDonnee_ = etiquettes_;
     }
     valeurs_ = valeurs;
     simulationEnCours_ = simulation;
-    tValeurs_ = t;
+    etapeValeurs_ = etape;
     update();
 }
 
