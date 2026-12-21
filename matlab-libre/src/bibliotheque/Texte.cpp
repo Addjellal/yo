@@ -932,6 +932,30 @@ FONCTION(fnPad) {
 
 // --------------------------------------------------------- expressions rég.
 
+// Où se ferme la classe « [...] » ouverte en MOTIF[K] : l'indice de son
+// crochet fermant, ou la fin du motif si elle ne se ferme pas. Le crochet
+// qui suit l'ouverture (« []a] », « [^]a] ») et ce qui est échappé sont des
+// caractères de la classe ; « [:alpha:] », « [.x.] » et « [=x=] » en sont
+// des éléments, dont le crochet ne la ferme pas : « [[:alpha:]^] » prend
+// une lettre ou un « ^ ».
+std::size_t finDeClasse(const std::string& motif, std::size_t k) {
+    std::size_t j = k + 1;
+    if (j < motif.size() && motif[j] == '^') ++j;
+    if (j < motif.size() && motif[j] == ']') ++j;
+    for (; j < motif.size(); ++j) {
+        if (motif[j] == '\\') {
+            ++j;
+        } else if (motif[j] == ']') {
+            return j;
+        } else if (motif[j] == '[' && j + 1 < motif.size() &&
+                   (motif[j + 1] == ':' || motif[j + 1] == '.' || motif[j + 1] == '=')) {
+            const std::size_t ferme = motif.find(std::string{motif[j + 1], ']'}, j + 2);
+            if (ferme != std::string::npos) j = ferme + 1;
+        }
+    }
+    return motif.size();
+}
+
 // Retire les noms de groupe « (?<nom>... ) » du motif et rend, pour
 // chacun, le rang du groupe capturant correspondant. La bibliotheque
 // standard ne connait pas cette notation — elle vient de Perl et MATLAB
@@ -949,6 +973,13 @@ std::string extraireNomsGroupes(const std::string& motif,
             sortie += motif[k];
             sortie += motif[k + 1];
             ++k;
+            continue;
+        }
+        // Une parenthèse dans une classe, « [(] », n'ouvre pas de groupe.
+        if (motif[k] == '[') {
+            const std::size_t f = finDeClasse(motif, k);
+            sortie.append(motif, k, f - k + 1);
+            k = f;
             continue;
         }
         if (motif[k] != '(') {
@@ -982,31 +1013,23 @@ std::string extraireNomsGroupes(const std::string& motif,
 // « [...] », rien ne change.
 std::string traduireAncresMot(const std::string& motif) {
     std::string sortie;
-    bool dansClasse = false;
     for (std::size_t k = 0; k < motif.size(); ++k) {
         const char c = motif[k];
-        if (c == '\\' && k + 1 < motif.size()) {
-            const char suivant = motif[k + 1];
-            if (!dansClasse && suivant == '<') sortie += "\\b(?=\\w)";
-            else if (!dansClasse && suivant == '>') sortie += "\\b(?!\\w)";
+        if (c == '[') {
+            const std::size_t f = finDeClasse(motif, k);
+            sortie.append(motif, k, f - k + 1);
+            k = f;
+        } else if (c == '\\' && k + 1 < motif.size()) {
+            const char suivant = motif[++k];
+            if (suivant == '<') sortie += "\\b(?=\\w)";
+            else if (suivant == '>') sortie += "\\b(?!\\w)";
             else {
                 sortie += c;
                 sortie += suivant;
             }
-            ++k;
-            continue;
-        }
-        // « []a] » et « [^]a] » : le crochet qui suit l'ouverture est un
-        // caractère de la classe, non sa fin.
-        if (!dansClasse && c == '[') {
-            dansClasse = true;
+        } else {
             sortie += c;
-            if (k + 1 < motif.size() && motif[k + 1] == '^') sortie += motif[++k];
-            if (k + 1 < motif.size() && motif[k + 1] == ']') sortie += motif[++k];
-            continue;
         }
-        if (dansClasse && c == ']') dansClasse = false;
-        sortie += c;
     }
     return sortie;
 }
@@ -1016,29 +1039,22 @@ std::string traduireAncresMot(const std::string& motif) {
 // nie une classe restent.
 std::string sansDebut(const std::string& motif, bool& ancre) {
     std::string sortie;
-    bool dansClasse = false;
     ancre = false;
     for (std::size_t k = 0; k < motif.size(); ++k) {
         const char c = motif[k];
-        if (c == '\\' && k + 1 < motif.size()) {
+        if (c == '[') {
+            const std::size_t f = finDeClasse(motif, k);
+            sortie.append(motif, k, f - k + 1);
+            k = f;
+        } else if (c == '\\' && k + 1 < motif.size()) {
             sortie += c;
             sortie += motif[++k];
-            continue;
-        }
-        if (!dansClasse && c == '[') {
-            dansClasse = true;
-            sortie += c;
-            if (k + 1 < motif.size() && motif[k + 1] == '^') sortie += motif[++k];
-            if (k + 1 < motif.size() && motif[k + 1] == ']') sortie += motif[++k];
-            continue;
-        }
-        if (dansClasse && c == ']') dansClasse = false;
-        if (!dansClasse && c == '^') {
+        } else if (c == '^') {
             sortie += "[^\\s\\S]";
             ancre = true;
-            continue;
+        } else {
+            sortie += c;
         }
-        sortie += c;
     }
     return sortie;
 }
