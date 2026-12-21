@@ -10,6 +10,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Lexeur.h"
 #include "matlibre/Operations.h"
 
 namespace matlibre {
@@ -1366,42 +1367,137 @@ FONCTION(fnNatsort) {
 
 // --- espace de noms matlab.lang ------------------------------------------
 
-// Rend un identifiant valide : lettres, chiffres et « _ », premier caractère
-// alphabétique. Les autres caractères deviennent « _ », et un nom vide ou
-// commençant par un chiffre reçoit le préfixe « x », comme le documente
-// matlab.lang.makeValidName.
-std::string rendreNomValide(const std::string& entree) {
-    std::string s;
-    for (char c : entree) {
-        if (std::isalnum((unsigned char)c) || c == '_') s += c;
-        else if (!s.empty() || true) s += '_';
-    }
-    // Un blanc suivi d'une lettre donne une majuscule dans MATLAB ; on garde
-    // ici la substitution simple par « _ », plus lisible et réversible.
-    while (!s.empty() && s.back() == '_' && s.size() > 1 && entree.back() != '_')
-        s.pop_back();
-    if (s.empty()) s = "x";
-    if (!std::isalpha((unsigned char)s[0])) s = "x" + s;
-    if (s.size() > 63) s = s.substr(0, 63);
+bool nomDeVariable(const std::string& s) {
+    bool ok = !s.empty() && std::isalpha((unsigned char)s[0]) != 0;
+    for (char c : s)
+        if (!std::isalnum((unsigned char)c) && c != '_') ok = false;
+    return ok && !estMotCle(s);
+}
+
+std::string enMinuscules(std::string s) {
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
     return s;
 }
 
+// Combien d'octets tient le caractère UTF-8 qui commence en I ; un octet
+// qui n'en commence pas de valide compte seul.
+std::size_t longueurUtf8(const std::string& s, std::size_t i) {
+    const unsigned char c = (unsigned char)s[i];
+    const std::size_t l = c >= 0xF0 && c < 0xF8 ? 4 : c >= 0xE0 && c < 0xF0 ? 3
+                        : c >= 0xC0 && c < 0xE0 ? 2 : 1;
+    if (i + l > s.size()) return 1;
+    for (std::size_t k = 1; k < l; ++k)
+        if (((unsigned char)s[i + k] & 0xC0) != 0x80) return 1;
+    return l;
+}
+
+}  // namespace
+
+// matlab.lang.makeValidName : les blancs s'effacent et la minuscule qui les
+// suit devient capitale, puis chaque caractère qu'un nom ne porte pas laisse
+// la place à REMPLACEMENT — "underscore", "delete" ou "hex" — et PREFIXE
+// précède ce qui ne commence pas par une lettre. La page ne parle pas des
+// mots réservés ; GNU Octave rend « xEnd » pour « end », et nous aussi.
+std::string rendreNomValide(const std::string& entree, const std::string& remplacement,
+                            const std::string& prefixe) {
+    auto blanc = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+    auto lettre = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    std::string s;
+    bool apresBlanc = false;
+    for (const char c : entree) {
+        if (blanc(c)) {
+            apresBlanc = !s.empty();
+            continue;
+        }
+        s += apresBlanc && c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
+        apresBlanc = false;
+    }
+    if (estMotCle(s)) {
+        if (s[0] >= 'a' && s[0] <= 'z') s[0] = (char)(s[0] - 'a' + 'A');
+        s = prefixe + s;
+    }
+    if (s.empty() || !lettre(s[0])) s = prefixe + s;
+    std::string r;
+    for (std::size_t i = 0; i < s.size();) {
+        const unsigned char c = (unsigned char)s[i];
+        if (lettre(s[i]) || (c >= '0' && c <= '9') || c == '_') {
+            r += s[i++];
+            continue;
+        }
+        // Un caractère hors ASCII tient sur plusieurs octets et n'est
+        // remplacé qu'une fois.
+        const std::size_t l = longueurUtf8(s, i);
+        unsigned code = l == 1 ? c : c & (0xFFu >> (l + 1));
+        for (std::size_t k = 1; k < l; ++k) code = (code << 6) | ((unsigned char)s[i + k] & 0x3Fu);
+        i += l;
+        if (remplacement == "underscore") {
+            r += '_';
+        } else if (remplacement == "hex") {
+            char tampon[16];
+            std::snprintf(tampon, sizeof tampon, "0x%02X", code);
+            r += tampon;
+        }
+    }
+    if (r.size() > 63) r.resize(63);   // namelengthmax
+    return r;
+}
+
+namespace {
+
 FONCTION(fnMakeValidName) {
     INUTILISE
-    exigerArguments(args, 1, 3, "matlab.lang.makeValidName");
-    const Valeur& v = args[0];
-    if (v.classe == Classe::Cellule) {
-        Valeur r = v;
-        for (std::size_t k = 0; k < r.cellules.size(); ++k)
-            r.cellules[k] = Valeur::texte(rendreNomValide(r.cellules[k].versTexte()));
-        return {r};
+    const char* nom = "matlab.lang.makeValidName";
+    exigerArguments(args, 1, 5, nom);
+    std::string remplacement = "underscore", prefixe = "x";
+    if (args.size() % 2 == 0)
+        erreur("MATLAB:makeValidName:options", "Options must be given as name-value pairs.");
+    for (std::size_t k = 1; k + 1 < args.size(); k += 2) {
+        const std::string option = enMinuscules(args[k].versTexte());
+        const std::string valeur = args[k + 1].versTexte();
+        if (option == "replacementstyle") {
+            remplacement = enMinuscules(valeur);
+            if (remplacement != "underscore" && remplacement != "delete" && remplacement != "hex")
+                erreur("MATLAB:makeValidName:InvalidReplacementStyle",
+                       "ReplacementStyle must be 'underscore', 'delete' or 'hex'.");
+        } else if (option == "prefix") {
+            prefixe = valeur;
+            if (!nomDeVariable(prefixe))
+                erreur("MATLAB:makeValidName:InvalidPrefix",
+                       "Prefix must be a valid variable name.");
+        } else {
+            erreur("MATLAB:makeValidName:UnknownOption",
+                   "Unknown option '" + args[k].versTexte() +
+                       "'. The options are 'ReplacementStyle' and 'Prefix'.");
+        }
     }
-    if (v.classe == Classe::Chaine) {
-        Valeur r = v;
-        for (auto& c : r.chaines) c = rendreNomValide(c);
-        return {r};
+    Valeur r = args[0];
+    Valeur modifies = Valeur::matriceDims(
+        r.classe == Classe::Cellule || r.classe == Classe::Chaine ? r.dims : Dims{1, 1});
+    modifies.classe = Classe::Logique;
+    auto rendre = [&](const std::string& avant, std::size_t k) {
+        std::string apres = rendreNomValide(avant, remplacement, prefixe);
+        modifies.re[k] = apres != avant;
+        return apres;
+    };
+    if (r.classe == Classe::Cellule) {
+        for (std::size_t k = 0; k < r.cellules.size(); ++k) {
+            if (!r.cellules[k].estTexte() && !r.cellules[k].estChaine())
+                erreur("MATLAB:makeValidName:InvalidCandidateNames",
+                       "The input must be a string array, a character vector, or a cell "
+                       "array of character vectors.");
+            r.cellules[k] = Valeur::texte(rendre(r.cellules[k].versTexte(), k));
+        }
+    } else if (r.classe == Classe::Chaine) {
+        for (std::size_t k = 0; k < r.chaines.size(); ++k) r.chaines[k] = rendre(r.chaines[k], k);
+    } else if (r.classe == Classe::Caractere && (r.estLigne() || r.estVide())) {
+        r = Valeur::texte(rendre(r.versTexte(), 0));
+    } else {
+        erreur("MATLAB:makeValidName:InvalidCandidateNames",
+               "The input must be a string array, a character vector, or a cell array of "
+               "character vectors.");
     }
-    return {Valeur::texte(rendreNomValide(v.versTexte()))};
+    if (nargout < 2) return {r};
+    return {r, modifies};
 }
 
 FONCTION(fnMakeUniqueStrings) {
@@ -1435,16 +1531,7 @@ FONCTION(fnMakeUniqueStrings) {
 FONCTION(fnIsValidName) {
     INUTILISE
     exigerArguments(args, 1, 1, "isvarname");
-    std::string s = args[0].versTexte();
-    bool ok = !s.empty() && (std::isalpha((unsigned char)s[0]) != 0);
-    for (char c : s)
-        if (!std::isalnum((unsigned char)c) && c != '_') ok = false;
-    static const std::set<std::string> motsCles = {
-        "break", "case", "catch", "classdef", "continue", "else", "elseif", "end",
-        "for", "function", "global", "if", "otherwise", "parfor", "persistent",
-        "return", "spmd", "switch", "try", "while"};
-    if (motsCles.count(s)) ok = false;
-    return {Valeur::booleen(ok)};
+    return {Valeur::booleen(nomDeVariable(args[0].versTexte()))};
 }
 
 }  // namespace

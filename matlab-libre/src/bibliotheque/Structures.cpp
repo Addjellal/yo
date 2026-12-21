@@ -53,22 +53,33 @@ FONCTION(fnStruct) {
     if (args.size() % 2 != 0)
         erreur("MATLAB:struct:NoValueForField",
                "Incorrect number of arguments: fields require values.");
-    // Une valeur en cellule fabrique un tableau de structures, de la
-    // taille de la cellule. Une cellule vide donne donc un tableau vide :
-    // « struct('a',{},'b',{}) » est l'idiome qui declare les champs sans
-    // creer d'element, et l'on y ajoute ensuite par « s(end+1) ».
-    std::size_t n = 1;
+    // Une valeur en cellule fabrique un tableau de structures, des
+    // dimensions de la cellule ; toutes celles qui n'ont pas un seul
+    // élément doivent avoir les mêmes. Une cellule vide donne donc un
+    // tableau vide : « struct('a',{},'b',{}) » est l'idiome qui declare les
+    // champs sans creer d'element, et l'on y ajoute ensuite par
+    // « s(end+1) » ; « {} » l'emporte même sur une cellule remplie.
+    Dims dims{1, 1};
+    std::size_t rang = 0;   // l'argument qui a donné les dimensions
     bool vide = false;
-    for (std::size_t k = 1; k < args.size(); k += 2)
-        if (args[k].classe == Classe::Cellule) {
-            if (args[k].nelem() == 0) vide = true;
-            n = std::max(n, args[k].nelem());
+    for (std::size_t k = 1; k < args.size(); k += 2) {
+        if (args[k].classe != Classe::Cellule || args[k].nelem() == 1) continue;
+        if (memeDims(args[k].dims, {0, 0})) {
+            vide = true;
+        } else if (rang == 0) {
+            dims = args[k].dims;
+            rang = k;
+        } else if (!memeDims(dims, args[k].dims)) {
+            erreur("MATLAB:dimagree",
+                   formater("Array dimensions of input %zu must match those of input %zu or "
+                            "be scalar.", k + 1, rang + 1));
         }
-    if (vide) n = 0;
+    }
+    if (vide) dims = {0, 0};
+    const std::size_t n = produitDims(dims);
     Valeur r;
     r.classe = Classe::Structure;
-    r.dims = {n == 0 ? 0 : 1, (int)n};
-    if (n == 1) r.dims = {1, 1};
+    r.dims = dims;
     r.st = std::make_shared<ChampsStructure>();
     for (std::size_t k = 0; k + 1 < args.size(); k += 2) {
         std::string nom = args[k].versTexte();

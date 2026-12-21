@@ -265,6 +265,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   dont MATLAB ne publie pas le détail, suit Marsaglia et Tsang et peut en
   différer. Les autres générateurs (`'philox'`, `'threefry'`,
   `'combRecursive'`...) sont refusés en le disant.
+- **`matlab.lang.makeValidName`** efface les blancs et met en capitale la
+  minuscule qui suit (`'mon nom'` devient `monNom`), remplace chaque
+  caractère interdit selon `ReplacementStyle`, et rend l'indicateur des
+  noms modifiés. La page ne parle pas des mots réservés : `'end'` devient
+  `xEnd`, comme dans GNU Octave. Un nom est coupé à 63 caractères
+  (`namelengthmax`), la limite d'avant R2025a.
+- **`struct`** avec des cellules : le résultat a les dimensions de la
+  cellule qui n'a pas un seul élément, et deux de dimensions différentes
+  sont refusées ; la page ne donne ni le texte de ce refus, ni le sort
+  d'une cellule vide autre que `{}` (`cell(0,3)` donne ici `0×3`).
 - **`functions(f)`** ne rend pas le champ `workspace` d'une fonction
   anonyme. La capture elle-même suit MATLAB : seules les variables que le
   corps cite sont retenues, à leur valeur du moment, et lues sans copie

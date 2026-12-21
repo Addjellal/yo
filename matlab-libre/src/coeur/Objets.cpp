@@ -9,6 +9,7 @@
 #include <functional>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -713,8 +714,14 @@ void Interpreteur::ecrireCarte(const Valeur& carte, const Valeur& cle, const Val
     auto table = carteDe(carte);
     std::string k = cleCanonique(cle);
     if (!table->valeurs.count(k)) {
-        table->ordre.push_back(k);
-        std::sort(table->ordre.begin(), table->ordre.end());
+        // À sa place parmi les clés triées : les textes dans l'ordre des
+        // caractères, les nombres dans le leur (9 avant 10).
+        auto avant = [](const std::string& x, const std::string& y) {
+            if (x.compare(0, 2, "n:") != 0 || y.compare(0, 2, "n:") != 0) return x < y;
+            return std::strtod(x.c_str() + 2, nullptr) < std::strtod(y.c_str() + 2, nullptr);
+        };
+        table->ordre.insert(std::upper_bound(table->ordre.begin(), table->ordre.end(), k, avant),
+                            k);
         table->clesOriginales[k] = cle;
     }
     table->valeurs[k] = valeur;

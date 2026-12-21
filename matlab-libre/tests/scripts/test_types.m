@@ -270,6 +270,8 @@ end
 assert(refuseNiveau, 'un seul niveau d''indexation dans une carte');
 remove(carte, 'cinq');
 remove(carte, 'six');
+% Des clés numériques se rangent dans l'ordre des nombres.
+assert(isequal(keys(containers.Map([10 9 -1 2.5], {1, 2, 3, 4})), {-1, 2.5, 9, 10}));
 
 %% ------------------------------------------------------------------- creux
 A = sparse([1 3], [2 3], [5 7], 3, 3);
@@ -283,6 +285,19 @@ assert(nnz(B) == 3);
 assert(isequal(full(B * A), full(A)));
 
 %% ------------------------------------------------- structures : champ ajouté
+% Les dimensions de struct sont celles de la cellule qui n'a pas un seul
+% élément (page struct) ; « {} » donne un tableau 0×0.
+assert(isequal(size(struct('x', {1 2; 3 4})), [2 2]));
+assert(isequal(size(struct('x', {1; 2}, 'y', 'c')), [2 1]));
+assert(isequal(size(struct('a', {}, 'b', {1 2})), [0 0]));
+assert(isscalar(struct('a', {{1 2}}, 'b', {3})));
+taillesRefusees = false;
+try
+    struct('a', {1 2}, 'b', {1; 2});
+catch
+    taillesRefusees = true;
+end
+assert(taillesRefusees, 'deux cellules de tailles différentes');
 clear q
 q(1).a = 1;
 q(1).b = 2;                          % ajout d'un champ par indexation
@@ -293,7 +308,29 @@ assert(isequal(fieldnames(w), {'a'; 'b'}));
 assert(isempty(w(1).b));
 
 %% ------------------------------------------------------------ matlab.lang
-assert(strcmp(matlab.lang.makeValidName('mon nom'), 'mon_nom'));
+% Les exemples de la page makeValidName, et ses options.
+assert(strcmp(matlab.lang.makeValidName('mon nom'), 'monNom'), ...
+       'un blanc s''efface, la minuscule qui le suit devient capitale');
+[nomsRendus, nomsModifies] = matlab.lang.makeValidName( ...
+    {'Item_#', 'Price/Unit', '1st order', 'Contact'});
+assert(isequal(nomsRendus, {'Item__', 'Price_Unit', 'x1stOrder', 'Contact'}));
+assert(islogical(nomsModifies) && isequal(nomsModifies, [true true true false]));
+assert(isequal(matlab.lang.makeValidName({'Item_#', 'Price/Unit'}, ...
+                                         'ReplacementStyle', 'delete'), {'Item_', 'PriceUnit'}));
+assert(isequal(matlab.lang.makeValidName(["Item_#" "Price/Unit"], ...
+                                         ReplacementStyle="hex"), ["Item_0x23" "Price0x2FUnit"]));
+assert(strcmp(matlab.lang.makeValidName('1a', 'Prefix', 'm_'), 'm_1a'));
+assert(strcmp(matlab.lang.makeValidName('_id'), 'x_id'));
+assert(strcmp(matlab.lang.makeValidName('end'), 'xEnd'), 'un mot réservé');
+assert(strcmp(matlab.lang.makeValidName('été'), 'x_t_'), 'un accent compte pour un caractère');
+assert(strcmp(matlab.lang.makeValidName(''), 'x'));
+prefixeRefuse = false;
+try
+    matlab.lang.makeValidName('a b', 'Prefix', '1');
+catch
+    prefixeRefuse = true;
+end
+assert(prefixeRefuse);
 assert(strcmp(matlab.lang.makeValidName('2eme'), 'x2eme'));
 assert(isequal(matlab.lang.makeUniqueStrings({'a', 'a'}), {'a', 'a_1'}));
 assert(isvarname('abc'));

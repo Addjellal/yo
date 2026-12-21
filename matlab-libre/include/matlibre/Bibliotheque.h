@@ -48,6 +48,10 @@ void enregistrerArchives(Interpreteur& it);
 void enregistrerImages(Interpreteur& it);
 
 // --- utilitaires communs ---
+// Le nom de variable que matlab.lang.makeValidName tire d'un texte.
+std::string rendreNomValide(const std::string& entree,
+                            const std::string& remplacement = "underscore",
+                            const std::string& prefixe = "x");
 Valeur construirePlage(const Valeur& debut, const Valeur& pas, const Valeur& fin);
 bool comparerCas(const Valeur& sujet, const Valeur& cas);
 std::string nomMethodeOperateur(const std::string& op);
