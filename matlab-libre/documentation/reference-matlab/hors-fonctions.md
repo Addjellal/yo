@@ -197,7 +197,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   dans MATLAB. Une classe relue fait oublier ses sous-classes, comme
   `clear C` ; une sous-classe déjà chargée ne voit le parent réécrit
   qu'une fois celui-ci relu. `clear classes` oublie les classes même quand des objets en
-  existent encore, là où MATLAB avertit et les garde. Les
+  existent encore, là où MATLAB avertit et les garde ; `clear C` garde
+  une classe sans fichier (un `classdef` exécuté par `eval`, que MATLAB
+  n'admet pas), que rien ne relirait. Les
   messages sont ceux de MATLAB pour la lecture (« Getting the 'X'
   property of the 'C' class is not allowed. »,
   `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte
@@ -284,7 +286,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   trois `'a'`), `regexprep('abc', 'x*|b', '-')` rend `'abc'` (Perl
   `'a-c'`) ; avec `'emptymatch'`, une correspondance vide qui suit une
   non vide compte (`regexprep('abc', 'b*', '-', 'emptymatch')` rend
-  `'-a--c-'`). Aucune page ne tranche : à confronter à MATLAB.
+  `'-a--c-'`). Aucune page ne tranche : à confronter à MATLAB. GNU Octave
+  lit de même (`liboctave/util/lo-regexp.cc`, « Zero length match. Skip to
+  next char. »). Les recherches que l'utilisateur demande par une
+  expression (`findobj` et `findall` avec `-regexp`, `find_system` avec
+  `RegExp`, `verifyMatches`) gardent une correspondance vide : un texte
+  vide satisfait `'^$'`.
   `regexprep` avec une
   cellule de remplacements et un seul motif fait une passe par
   remplacement, chacune sur le résultat de la précédente : c'est notre
