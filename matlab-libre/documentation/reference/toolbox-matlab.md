@@ -186,6 +186,7 @@ ALPHA Transparence (acceptée, sans effet).
      surf(peaks(30)); alpha(0.5);
 
   Voir aussi SHADING, COLORMAP, LIGHTING, PATCH, FILL.
+Elle vise l'axe courant, que gca cree s'il manque (E67).
 ```
 
 ## `alphaShape`
@@ -1093,25 +1094,6 @@ CYLINDER Coordonnées d'un cylindre, ou d'un solide de révolution.
      size(X)                          % 2 par 11
 
   Voir aussi SPHERE, ELLIPSOID, SURF, MESH.
-```
-
-## `datacursormode`
-
-```
-DATACURSORMODE Curseur de données (accepté, sans effet).
-  DATACURSORMODE ON permet, dans MATLAB, de cliquer sur un point d'une
-  courbe pour en lire les coordonnées ; DATACURSORMODE OFF l'interdit.
-
-  Les figures de MatLibre ne sont pas manipulables à la souris :
-  l'appel est accepté pour qu'un programme tourne sans retouche. Pour
-  lire les coordonnées d'un point, GET sur la poignée de la courbe rend
-  XData et YData.
-
-  Exemple :
-     h = plot(1:10); datacursormode('on');
-     [get(h, 'XData')', get(h, 'YData')']     % la meme information
-
-  Voir aussi BRUSH, ZOOM, PAN, GET, GINPUT.
 ```
 
 ## `datastore`
@@ -2182,31 +2164,6 @@ GETFRAME Capture le contenu d'une figure.
      numel(f.svg) > 0
 
   Voir aussi MOVIE, SAVEAS, PRINT, SAVEFIG, EXPORTGRAPHICS.
-```
-
-## `ginput`
-
-```
-GINPUT Lecture de points à la souris (indisponible).
-  [X,Y] = GINPUT(N) attend, dans MATLAB, que l'on clique N fois sur la
-  figure et rend les coordonnées des points cliqués.
-
-  Les figures de MatLibre ne sont pas interactives : GINPUT ne peut pas
-  faire ce qu'on lui demande, et le dit plutôt que de rendre des
-  coordonnées inventées. Un programme qui en a besoin doit prendre ses
-  points autrement — INPUT au clavier, ou des coordonnées écrites en
-  clair.
-
-  Exemple :
-     % Les figures de MatLibre ne se cliquent pas : GINPUT le dit plutot que
-     % de rendre des coordonnees inventees.
-     try
-         ginput(1);
-     catch e
-         e.identifier
-     end
-
-  Voir aussi INPUT, DATACURSORMODE, GTEXT, WAITFORBUTTONPRESS.
 ```
 
 ## `gmres`
@@ -3646,47 +3603,6 @@ JSONENCODE Écrit une valeur MATLAB en JSON.
   Voir aussi JSONDECODE, WEBWRITE.
 ```
 
-## `light`
-
-```
-LIGHT Source de lumière (acceptée, sans effet).
-  LIGHT crée une source de lumière dans l'axe courant.
-  LIGHT('Position',[X Y Z]) la place ; 'Color' et 'Style' règlent sa
-  couleur et son genre — 'infinite' pour une source à l'infini, 'local'
-  pour une source ponctuelle.
-
-  MatLibre ne calcule pas d'éclairage : les surfaces gardent les couleurs
-  de leur palette. LIGHT est acceptée pour qu'un programme écrit pour
-  MATLAB tourne sans retouche ; elle ne change rien à l'image. LIGHTING et
-  MATERIAL sont dans le même cas.
-
-  Ce qui manque est documenté dans documentation/manques.md, au
-  chapitre du rendu tridimensionnel.
-
-  Exemple :
-     surf(peaks(30));
-     light('Position', [1 1 1]);       % accepte, sans effet
-
-  Voir aussi LIGHTING, MATERIAL, SURFL, SURF, SHADING.
-```
-
-## `lighting`
-
-```
-LIGHTING Modèle d'éclairage (accepté, sans effet).
-  LIGHTING FLAT, LIGHTING GOURAUD et LIGHTING NONE choisissent, dans
-  MATLAB, comment la lumière est répartie sur une surface.
-
-  MatLibre ne calcule pas d'éclairage :
-  l'appel est accepté pour qu'un programme tourne sans retouche, et
-  ne change rien à l'image.
-
-  Exemple :
-     surf(peaks(30)); lighting('gouraud');
-
-  Voir aussi LIGHT, MATERIAL, SHADING, SURFL.
-```
-
 ## `listdlg`
 
 ```
@@ -3747,22 +3663,6 @@ LSQMINNORM Solution de moindre norme au sens des moindres carrés.
      norm(x) <= norm(A \ b) + 1e-12     % jamais plus grande
 
   Voir aussi PINV, MLDIVIDE, RANK, SVD.
-```
-
-## `material`
-
-```
-MATERIAL Propriétés de réflexion d'une surface (acceptées, sans effet).
-  MATERIAL SHINY, MATERIAL DULL, MATERIAL METAL et MATERIAL DEFAULT
-  règlent, dans MATLAB, la façon dont une surface renvoie la lumière.
-
-  MatLibre ne calcule pas d'éclairage :
-  l'appel est accepté et ne change rien à l'image.
-
-  Exemple :
-     surf(peaks(30)); material('dull');
-
-  Voir aussi LIGHT, LIGHTING, SHADING, SURFL.
 ```
 
 ## `matfile`
@@ -9181,10 +9081,10 @@ SURFL Surface éclairée.
 
   H = SURFL(...) rend la poignée.
 
-  MatLibre ne fait pas d'éclairage : la surface est montrée en
-  couleurs, comme SURF, et la direction de la source est acceptée sans
-  effet. Ce qui manque est l'ombrage ; ce que la surface vaut se lit
-  toujours.
+  SURFL ne calcule pas encore son propre ombrage dans MatLibre : la
+  surface est montrée en couleurs, comme SURF, et la direction de la
+  source est acceptée sans effet. Pour une surface éclairée, LIGHT ou
+  CAMLIGHT, puis LIGHTING GOURAUD.
 
   Exemples :
      surfl(peaks(40));
