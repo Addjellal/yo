@@ -4441,7 +4441,7 @@ fprintf('annotations et zones : ok\n');
 
 %% ------------------------------------- la simulation de l'éditeur, par morceaux
 % « Pas suivant », « Pause », « Simuler » : MATLIBRE_SL_PAS avance par
-% morceaux, chacun repartant de l'état de fonctionnement du précédent. Le
+% morceaux d'une seule simulation, suspendue entre deux. Le
 % premier pas s'arrête à l'instant initial ; enchaînés, les morceaux
 % rendent la simulation d'un seul tenant ; les valeurs des ports sont
 % celles du dernier pas.
@@ -4474,7 +4474,7 @@ end
 assert(ep.t == 2, 'les morceaux menent a StopTime');
 assert(isequal(resultatSimulink.tout, rp.tout) && ...
        max(abs(resultatSimulink.signaux.sc - rp.signaux.sc)) < 1e-12, ...
-       'cousus, ils rendent la simulation d''un seul tenant');
+       'enchaines, ils rendent la simulation d''un seul tenant');
 ep = matlibre_sl_pas('etat', 'mp');
 assert(ep.actif && ep.termine, 'la simulation finie reste lisible');
 matlibre_sl_pas('arreter', 'mp');
@@ -4485,6 +4485,190 @@ assert(ep.fin == 1 && abs(ep.t - 0.05) < 1e-12 && ep.course > 0, ...
        'une simulation neuve prend la duree donnee, avance d''un vingtieme');
 matlibre_sl_pas('arreter', 'mp');
 fprintf('simulation par morceaux : ok\n');
+
+%% ------------------------------------- la simulation de l'éditeur, égale à SIM
+% Une seule simulation, suspendue et reprise : quel que soit le découpage,
+% tout, xout, yout, logsout, signaux, l'état final, les variables des blocs
+% To Workspace et des Scopes, et les rappels (une fois chacun) sont ceux de
+% SIM, au bit près.
+bm = new_system('boucleMorceaux');
+bm = add_block(bm, 'step', 'u');
+bm = add_block(bm, 'sum', 's', 'Signs', '+-');
+bm = add_block(bm, 'gain', 'k', 'Gain', 4);
+bm = add_block(bm, 'integrator', 'x');
+bm = add_block(bm, 'outport', 'y');
+bm = add_block(bm, 'toworkspace', 'tw', 'VariableName', 'relevePas', ...
+               'SaveFormat', 'Structure With Time');
+bm = add_line(bm, 'u', 's', 1);
+bm = add_line(bm, 's', 'k');
+bm = add_line(bm, 'k', 'x');
+bm = add_line(bm, 'x', 's', 2);
+bm = add_line(bm, 'x', 'y');
+bm = add_line(bm, 'x', 'tw');
+portsPas = get_param(bm, 'x', 'PortHandles');
+bm = set_param(bm, portsPas.Outport(1), 'DataLogging', 'on');
+bm = set_param(bm, 'SaveState', 'on', 'StopTime', '10', 'SaveFinalState', 'on');
+bf = set_param(bm, 'Solver', 'ode4', 'FixedStep', '0.1');
+% pas fixe, journal de signaux, Dataset, Decimation, LimitDataPoints
+assert(numel(sim(bf).tout) == 101 && numel(relevePas.time) == 101);
+casPas = {bf, 'pas fixe'; set_param(bf, 'SaveFormat', 'Dataset'), 'Dataset'; ...
+          set_param(bf, 'Decimation', 7), 'Decimation'; ...
+          set_param(bf, 'LimitDataPoints', 'on', 'MaxDataPoints', 12), 'LimitDataPoints'; ...
+          set_param(bf, 'SaveOperatingPoint', 'on', 'Solver', 'ode14x'), 'ode14x'; ...
+          bm, 'ode45'; set_param(bm, 'Refine', 4), 'Refine'; ...
+          set_param(bm, 'Solver', 'ode15s', 'SaveOperatingPoint', 'on'), 'ode15s'; ...
+          set_param(bm, 'Solver', 'ode113'), 'ode113'; ...
+          set_param(bm, 'OutputOption', 'SpecifiedOutputTimes', 'OutputTimes', '[1 2.5 7]'), ...
+          'OutputTimes'};
+for k = 1:size(casPas, 1)
+    for allure = {{'morceau'}, {'pas', 'pas', 0.37, 'morceau', 3}}
+        ecarts = morceauxCommeSim(casPas{k, 1}, allure{1}, {'relevePas'});
+        assert(isempty(ecarts), sprintf('%s, par morceaux : %s', casPas{k, 2}, ...
+                                        strjoin(ecarts, ', ')));
+    end
+end
+ecarts = morceauxCommeSim(bm, {'pas'}, {'relevePas'});
+assert(isempty(ecarts), ['ode45 pas a pas : ' strjoin(ecarts, ', ')]);
+% le pas maximal automatique est celui de la durée entière : (10 - 0) / 50
+assert(numel(sim(bm).tout) < 80, 'ode45 : une soixantaine d''instants');
+
+% deux cadences, un état discret, un retard pur, une mémoire persistante,
+% un signal matriciel, un tirage, un Scope journalisé
+mm = new_system('cadencesMorceaux');
+mm = add_block(mm, 'sine', 'u', 'Frequency', 3);
+mm = add_block(mm, 'zeroorderhold', 'z1', 'SampleTime', 0.2);
+mm = add_block(mm, 'unitdelay', 'z2', 'SampleTime', 0.3);
+mm = add_block(mm, 'transportdelay', 'r', 'DelayTime', 0.45);
+mm = add_block(mm, 'matlabfunction', 'cumul', 'Script', ...
+               sprintf(['function y = cumul(u)\npersistent n\nif isempty(n), n = 0; end\n' ...
+                        'n = n + 1;\ny = n + u;\nend']));
+mm = add_block(mm, 'constant', 'M', 'Value', [1 2 3; 4 5 6]);
+mm = add_block(mm, 'product', 'fois');
+mm = add_block(mm, 'relay', 'rel', 'OnSwitchValue', 0.5, 'OffSwitchValue', -0.5);
+mm = add_block(mm, 'randomnumber', 'hasard', 'SampleTime', 0.1);
+mm = add_block(mm, 'integrator', 'i', 'LimitOutput', 'on', 'UpperSaturationLimit', 0.2, ...
+               'LowerSaturationLimit', -0.2);
+mm = add_block(mm, 'toworkspace', 'tm', 'VariableName', 'releveMatrice', 'SaveFormat', ...
+               'Timeseries');
+mm = add_block(mm, 'scope', 'sc', 'DataLogging', 'on', 'DataLoggingVariableName', 'ScopePas');
+mm = add_block(mm, 'outport', 'y');
+mm = add_line(mm, 'u', 'z1');
+mm = add_line(mm, 'z1', 'z2');
+mm = add_line(mm, 'u', 'r');
+mm = add_line(mm, 'z2', 'cumul');
+mm = add_line(mm, 'M', 'fois', 1);
+mm = add_line(mm, 'r', 'fois', 2);
+mm = add_line(mm, 'fois', 'tm');
+mm = add_line(mm, 'u', 'rel');
+mm = add_line(mm, 'rel', 'i');
+mm = add_line(mm, 'i', 'sc');
+mm = add_line(mm, 'cumul', 'y');
+mm = set_param(mm, 'StopTime', '4');
+portsPas = get_param(mm, 'fois', 'PortHandles');
+mm = set_param(mm, portsPas.Outport(1), 'DataLogging', 'on');
+for solveurPas = {'VariableStepAuto', 'ode15s', 'ode3'}
+    m1 = set_param(mm, 'Solver', solveurPas{1});
+    if strcmp(solveurPas{1}, 'ode3')
+        m1 = set_param(m1, 'FixedStep', '0.05');
+    end
+    ecarts = morceauxCommeSim(m1, {'pas', 0.5, 'morceau'}, {'releveMatrice', 'ScopePas'});
+    assert(isempty(ecarts), sprintf('cadences, %s : %s', solveurPas{1}, strjoin(ecarts, ', ')));
+end
+assert(isequal(size(resultatSimulink.signaux.fois), [2 3 numel(resultatSimulink.tout)]), ...
+       'le signal matriciel est releve en entier');
+
+% un bloc Stop Simulation arrête aussi la simulation de l'éditeur, StopTime
+% fini ou infini
+ms = new_system('arretMorceaux');
+ms = add_block(ms, 'clock', 't');
+ms = add_block(ms, 'comparetoconstant', 'c', 'relop', '>=', 'const', '3');
+ms = add_block(ms, 'stop', 'fin');
+ms = add_block(ms, 'integrator', 'x');
+ms = add_line(ms, 't', 'c');
+ms = add_line(ms, 'c', 'fin');
+ms = add_line(ms, 't', 'x');
+ms = set_param(ms, 'Solver', 'ode4', 'FixedStep', '0.001', 'StopTime', '10');
+for finPas = {'10', 'Inf'}
+    ecarts = morceauxCommeSim(set_param(ms, 'StopTime', finPas{1}), {'morceau'});
+    assert(isempty(ecarts), ['bloc Stop : ' strjoin(ecarts, ', ')]);
+end
+ep = matlibre_sl_pas('avancer', 'ms', 'morceau');
+while ~ep.termine
+    ep = matlibre_sl_pas('avancer', 'ms', 'morceau');
+end
+assert(abs(ep.t - 3) < 1e-9 && ...
+       strcmp(resultatSimulink.SimulationMetadata.ExecutionInfo.StopEvent, 'StopCommand'), ...
+       'l''editeur dit T=3, pas StopTime');
+
+% sans fin : un morceau s'achève, et « Pas suivant » avance d'un pas
+mi = set_param(bf, 'StopTime', 'Inf');
+ep = matlibre_sl_pas('avancer', 'mi', 'pas');
+ep = matlibre_sl_pas('avancer', 'mi', 'pas');
+assert(abs(ep.t - 0.1) < 1e-12 && isinf(ep.fin), 'StopTime infini : un pas');
+ep = matlibre_sl_pas('avancer', 'mi', 'morceau');
+assert(abs(ep.t - 100.1) < 1e-9 && ~ep.termine, 'un morceau, mille pas');
+
+% StopTime se change en route ; le reste du modèle arrête la simulation
+% (StopFcn passe, le résultat reste) et une autre commence
+mi = set_param(mi, 'StopTime', '100.5');
+ep = matlibre_sl_pas('avancer', 'mi', 'morceau');
+assert(ep.termine && abs(ep.t - 100.5) < 1e-9 && ep.morceaux == 4, 'le nouveau StopTime vaut');
+matlibre_sl_pas('arreter', 'mi');
+mi = set_param(bm, 'StopTime', '10', 'StopFcn', 'arretsVus = arretsVus + 1;');
+arretsVus = 0;
+ep = matlibre_sl_pas('avancer', 'mi', 3);
+assert(resultatSimulink.tout(end) == ep.t && relevePas.time(end) == ep.t && arretsVus == 0, ...
+       'suspendue, ses donnees sont dans l''espace de travail');
+mi = set_param(mi, 'k', 'Gain', 5);
+eq = matlibre_sl_pas('avancer', 'mi', 'pas');
+assert(eq.course == ep.course + 1 && eq.t == 0 && arretsVus == 1, ...
+       'le modele a change : la simulation en cours s''arrete, une autre commence');
+matlibre_sl_pas('avancer', 'mi', 2);
+matlibre_sl_pas('arreter', 'mi');
+assert(arretsVus == 2 && resultatSimulink.tout(end) >= 2 && resultatSimulink.tout(end) < 3, ...
+       '« Arreter » lance StopFcn et garde le releve');
+
+% une erreur de mise en place, puis en route : la demande a sa réponse, et
+% la simulation suivante se compile à neuf
+clear pasAbsent
+me = set_param(bf, 'FixedStep', 'pasAbsent', 'StopTime', '1');
+messagePas = '';
+try
+    matlibre_sl_pas('avancer', 'me', 'morceau', [], 41);
+catch err
+    messagePas = err.message;
+end
+ep = matlibre_sl_pas('etat', 'me');
+assert(~isempty(messagePas) && ~ep.actif && ep.jeton == 41 && strcmp(ep.erreur, messagePas), ...
+       'une erreur de mise en place se lit dans l''etat');
+pasAbsent = 0.1;
+ep = matlibre_sl_pas('avancer', 'me', 'morceau', [], 42);
+assert(ep.actif && ep.jeton == 42 && isempty(ep.erreur) && numel(ep.valeurs) >= 4, ...
+       'la variable posee, la simulation part et les fils ont leurs valeurs');
+matlibre_sl_pas('arreter', 'me');
+me = add_block(new_system('infini'), 'clock', 't');
+me = add_block(me, 'math', 'inv', 'Operator', 'reciprocal');
+me = add_block(me, 'bias', 'b', 'Bias', -0.5);
+me = add_line(add_line(me, 't', 'b'), 'b', 'inv');
+me = set_param(me, 'Solver', 'FixedStepDiscrete', 'FixedStep', '0.25', 'StopTime', '1', ...
+               'SignalInfNanChecking', 'error');
+identifiantPas = {};
+for k = 1:2
+    try
+        matlibre_sl_pas('avancer', 'me', 2, [], 50 + k);
+    catch err
+        identifiantPas{k} = err.identifier;
+    end
+end
+try
+    sim(me);
+catch err
+end
+ep = matlibre_sl_pas('etat', 'me');
+assert(isequal(identifiantPas, {err.identifier, err.identifier}) && ~ep.actif && ...
+       ep.jeton == 52 && ~isempty(ep.erreur), 'une erreur en route met fin a la simulation');
+clear me mi pasAbsent
+fprintf('simulation suspendue, egale a sim : ok\n');
 
 %% ------------------------------------- un sous-système sans Outport (E65)
 % « Placing a block such as an Outport ... adds an output port from the

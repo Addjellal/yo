@@ -172,6 +172,11 @@ function varargout = sim(modele, varargin)
 %      abs(r.signaux.integ(end) - 2) < 1e-9       % exact : l'état est une droite
 %
 %   Voir aussi NEW_SYSTEM, ADD_BLOCK, ADD_LINE, SET_PARAM, SIMSET, LINMOD.
+    if isstruct(modele) && isfield(modele, 'suspendue')
+        % la simulation suspendue de l'éditeur, que mène MATLIBRE_SL_PAS
+        varargout{1} = suspendre(modele, varargin{:});
+        return
+    end
     if isa(modele, 'Simulink.SimulationInput')
         % Chaque SimulationInput nomme son modèle : une variable de
         % l'appelant qui en porte le nom d'abord, comme pour SIM(NOM).
@@ -219,11 +224,54 @@ function varargout = sim(modele, varargin)
                'to a model with a Subsystem Reference block (ReferencedSubsystem ''%s''), ' ...
                'and simulate the model.'], char(modele.nom), char(modele.nom));
     end
+    s = ouvrirSimulation(modele, varargin);
+    try
+        [T, J, instants] = derouler(s.deroulement{:}, false);
+        [resultat, journalSignaux] = relever(s.c, s.config, T, J, instants(:));
+    catch err
+        interrompre(s, err);
+    end
+    [resultat, journalSignaux, xFinal] = achever(s, T, J, instants, resultat, journalSignaux);
+    if nargout > 1
+        varargout = {resultat.tout, resultat.xout, resultat.yout};
+        return
+    end
+    [sortie, resultat, exportes] = emballer(s, resultat);
+    config = s.config;
+    if strcmpi(config.LoggingToFile, 'on')
+        journalEnFichier(resultat, char(config.LoggingFileName), s.nomModele);
+    end
+    if nargout == 0
+        % Sans sortie, comme dans Simulink : le résultat va dans OUT — ou
+        % dans tout et yout si ReturnWorkspaceOutputs vaut 'off'.
+        if strcmpi(config.ReturnWorkspaceOutputs, 'on')
+            assignin('base', char(config.ReturnWorkspaceOutputsName), sortie);
+        else
+            for k = 1:numel(exportes)
+                assignin('base', exportes{k}, resultat.(exportes{k}));
+            end
+            if strcmpi(config.SaveFinalState, 'on')
+                assignin('base', char(config.FinalStateName), xFinal);
+            end
+            if ~isempty(journalSignaux)
+                assignin('base', char(config.SignalLoggingName), journalSignaux);
+            end
+        end
+    else
+        varargout{1} = sortie;
+    end
+end
+
+% === une simulation, de bout en bout ou suspendue ==============================
+
+% Ce qui précède le premier pas : InitFcn, les réglages, la compilation,
+% StartFcn. S porte de quoi dérouler la simulation (DEROULEMENT).
+function s = ouvrirSimulation(modele, arguments)
     % InitFcn d'abord : les variables qu'il pose servent aux réglages et
     % aux blocs, comme dans Simulink.
     matlibre_sl_rappel(modele, 'InitFcn');
     [config, imposes, externe, tousLesPas] = lireArguments(matlibre_sl_config('lire', modele), ...
-                                                           varargin);
+                                                           arguments);
     nomModele = char(modele.nom);
     debutSimulation = tic;
     tDebut = nombre(config.StartTime, nomModele, 'StartTime');
@@ -322,38 +370,54 @@ function varargout = sim(modele, varargin)
     % StartFcn quand la simulation commence, StopFcn quand elle s'achève —
     % sur une erreur aussi.
     matlibre_sl_rappel(modele, 'StartFcn');
-    deroulement = {c, config, variable, solveur, tDebut, tFinal, pas, sortie, nomModele};
-    try
-        [T, J, instants] = derouler(deroulement{:}, false);
-        resultat = assembler(c, T, J, instants(:));
-        resultat = deposer(c, T, J, instants(:), resultat);
-        resultat = oscilloscopes(c, T, J, instants(:), resultat);
-        % Le journal des signaux : ceux dont le port a DataLogging à 'on'.
-        journalSignaux = [];
-        if strcmpi(config.SignalLogging, 'on')
-            journalSignaux = matlibre_sl_signaux('journal', c, T, J, instants(:));
-            if journalSignaux.numElements > 0
-                journalSignaux.Name = char(config.SignalLoggingName);
-                resultat.(char(config.SignalLoggingName)) = journalSignaux;
-            else
-                journalSignaux = [];
-            end
-        end
-    catch err
-        matlibre_sl_rappel(modele, 'StopFcn');
-        if strncmp(err.identifier, 'Simulink:', 9) || strncmp(err.identifier, 'Stateflow:', 10) || ...
-           strncmp(err.identifier, 'Simscape:', 9)
-            rethrow(err);
-        end
-        throw(localiser(err, deroulement));
+    s = struct('modele', modele, 'c', c, 'config', config, 'variable', variable, ...
+               'solveur', solveur, 'tDebut', tDebut, 'tFinal', tFinal, 'pas', pas, ...
+               'sortie', sortie, 'nomModele', nomModele, 'horloge', debutSimulation);
+    s.deroulement = {c, config, variable, solveur, tDebut, tFinal, pas, sortie, nomModele};
+end
+
+% Une simulation qui échoue : StopFcn, puis l'erreur, qui nomme le bloc.
+function interrompre(s, err)
+    matlibre_sl_rappel(s.modele, 'StopFcn');
+    if strncmp(err.identifier, 'Simulink:', 9) || strncmp(err.identifier, 'Stateflow:', 10) || ...
+       strncmp(err.identifier, 'Simscape:', 9)
+        rethrow(err);
     end
-    matlibre_sl_rappel(modele, 'StopFcn');
+    throw(localiser(err, s.deroulement));
+end
+
+% Ce que la simulation a relevé, sous toutes ses formes : le résultat, les
+% blocs To Workspace et To File, les Scopes, le journal des signaux.
+function [resultat, journalSignaux] = relever(c, config, T, J, instants)
+    resultat = assembler(c, T, J, instants);
+    resultat = deposer(c, T, J, instants, resultat);
+    resultat = oscilloscopes(c, T, J, instants, resultat);
+    % Le journal des signaux : ceux dont le port a DataLogging à 'on'.
+    journalSignaux = [];
+    if strcmpi(config.SignalLogging, 'on')
+        journalSignaux = matlibre_sl_signaux('journal', c, T, J, instants);
+        if journalSignaux.numElements > 0
+            journalSignaux.Name = char(config.SignalLoggingName);
+            resultat.(char(config.SignalLoggingName)) = journalSignaux;
+        else
+            journalSignaux = [];
+        end
+    end
+end
+
+% La fin de la simulation : StopFcn, l'état final, et ce que Decimation et
+% LimitDataPoints gardent du relevé.
+function [resultat, journalSignaux, xFinal] = achever(s, T, J, instants, resultat, ...
+                                                      journalSignaux)
+    config = s.config;
+    matlibre_sl_rappel(s.modele, 'StopFcn');
     % L'état final, pour reprendre plus tard là où l'on s'arrête : les
     % états continus au dernier instant, dans l'ordre des colonnes de xout
     % — ou, avec SaveOperatingPoint, l'état de fonctionnement complet.
+    xFinal = [];
     if strcmpi(config.SaveFinalState, 'on')
         if strcmpi(config.SaveOperatingPoint, 'on')
-            xFinal = prendreEtat(c, T, J, instants, tDebut, pas, variable);
+            xFinal = prendreEtat(s.c, T, J, instants, s.tDebut, s.pas, s.variable);
         else
             xFinal = zeros(1, size(resultat.xout, 2));
             if ~isempty(resultat.xout)
@@ -365,40 +429,186 @@ function varargout = sim(modele, varargin)
     % Un instant sur Decimation, les MaxDataPoints derniers : ce que
     % l'export garde des instants, des états et des sorties.
     resultat = decimer(resultat, config);
-    if nargout > 1
-        varargout = {resultat.tout, resultat.xout, resultat.yout};
-        return
-    end
-    [resultat, exportes] = nommer(resultat, config);
-    % le résultat, un Simulink.SimulationOutput : les variables, les
-    % métadonnées de la simulation, et son message d'erreur, vide
+end
+
+% Le résultat, un Simulink.SimulationOutput : les variables, les
+% métadonnées de la simulation, et son message d'erreur, vide.
+function [sortie, resultat, exportes] = emballer(s, resultat)
+    [resultat, exportes] = nommer(resultat, s.config);
     complet = resultat;
-    complet.SimulationMetadata = metadonneesSimulation(nomModele, config, tDebut, tFinal, ...
-                                                      resultat, toc(debutSimulation));
+    complet.SimulationMetadata = metadonneesSimulation(s.nomModele, s.config, s.tDebut, ...
+                                                       s.tFinal, resultat, toc(s.horloge));
     complet.ErrorMessage = '';
     sortie = Simulink.SimulationOutput(complet);
-    if strcmpi(config.LoggingToFile, 'on')
-        journalEnFichier(resultat, char(config.LoggingFileName), nomModele);
+end
+
+% La simulation de l'éditeur du bureau : une seule, que l'on suspend entre
+% deux pas et que l'on reprend. Les pas sont ceux de SIM(MODELE), calculés
+% une fois chacun ; rien n'est recousu, rien n'est repris d'un état relu.
+%   S = SIM(struct('suspendue',[]),'ouvrir',MODELE,{NOM,VALEUR,...})
+%       InitFcn, compilation, StartFcn, puis le premier instant ; les
+%       réglages NOM l'emportent sur ceux du modèle.
+%   S = SIM(S,'avancer',CIBLE,NPAS)  jusqu'au premier pas qui atteint CIBLE,
+%       en NPAS pas au plus.
+%   S = SIM(S,'fin',TFINAL)  change StopTime.
+%   R = SIM(S,'relever')     le résultat jusqu'ici, écrit comme à une pause :
+%       variables et fichiers compris.
+%   R = SIM(S,'achever')     le même, après StopFcn : la simulation est finie.
+% S.t est l'instant du dernier pas calculé, S.V les sorties des blocs,
+% S.finie dit que StopTime est atteint, ou qu'un bloc Stop Simulation a
+% arrêté la simulation.
+function r = suspendre(s, action, varargin)
+    switch action
+        case 'ouvrir'
+            r = ouvrirSimulation(varargin{:});
+            r.suspendue = true;
+            try
+                r = amorcerSuspendue(r);
+            catch err
+                interrompre(r, err);
+            end
+        case 'avancer'
+            r = s;
+            try
+                r = avancerSuspendue(r, varargin{1}, varargin{2});
+            catch err
+                interrompre(r, err);
+            end
+        case 'fin'
+            r = s;
+            r.tFinal = varargin{1};
+            r.deroulement{6} = r.tFinal;
+            r.finie = r.arret || r.t >= r.tFinal;
+        case {'relever', 'achever'}
+            [J, instants] = toutLeReleve(s);
+            journalSignaux = [];
+            try
+                [resultat, journalSignaux] = relever(s.c, s.config, s.T, J, instants);
+            catch err
+                if strcmp(action, 'relever')
+                    rethrow(err);
+                end
+                interrompre(s, err);
+            end
+            if strcmp(action, 'achever')
+                resultat = achever(s, s.T, J, instants, resultat, journalSignaux);
+            else
+                resultat = decimer(resultat, s.config);
+            end
+            [r, resultat] = emballer(s, resultat);
+            if strcmp(action, 'achever') && strcmpi(s.config.LoggingToFile, 'on')
+                journalEnFichier(resultat, char(s.config.LoggingFileName), s.nomModele);
+            end
     end
-    if nargout == 0
-        % Sans sortie, comme dans Simulink : le résultat va dans OUT — ou
-        % dans tout et yout si ReturnWorkspaceOutputs vaut 'off'.
-        if strcmpi(config.ReturnWorkspaceOutputs, 'on')
-            assignin('base', char(config.ReturnWorkspaceOutputsName), sortie);
-        else
-            for k = 1:numel(exportes)
-                assignin('base', exportes{k}, resultat.(exportes{k}));
-            end
-            if strcmpi(config.SaveFinalState, 'on')
-                assignin('base', char(config.FinalStateName), xFinal);
-            end
-            if ~isempty(journalSignaux)
-                assignin('base', char(config.SignalLoggingName), journalSignaux);
-            end
-        end
+end
+
+function s = amorcerSuspendue(s)
+    [s.T, s.depart] = amorcer(s.c, s.config, s.sortie, false);
+    s.persistantes = persistantesDuModele(s.T);
+    s.temps = {};
+    s.releves = {};
+    s.etats = {};
+    s.J = [];
+    s.arret = false;
+    s.finie = false;
+    s.t = s.tDebut;
+    if s.variable
+        s.reglages = reglagesVariables(s.config, s.nomModele);
+        s.etat = [];
     else
-        varargout{1} = sortie;
+        % le rang du dernier instant calculé, compté depuis StartTime
+        s.rang = -1;
+        s.reprise = struct('V', s.T.V0, 'Z', s.T.Z0, 'x', s.T.xDepart, 'i0', 0, ...
+                           'avancer', false, 'premier', true);
+        if ~isempty(s.depart)
+            s.rang = s.depart.i0 - 1;
+            s.reprise = s.depart.reprise;
+        end
     end
+    s = avancerSuspendue(s, -Inf, 0);
+end
+
+% Avancer jusqu'à CIBLE, en NPAS pas majeurs au plus ; au premier appel, le
+% seul instant initial.
+function s = avancerSuspendue(s, cible, nPas)
+    if s.finie
+        return
+    end
+    % la mémoire des blocs MATLAB Function, qu'une autre simulation du même
+    % modèle a pu employer entre-temps
+    for q = 1:size(s.persistantes, 2)
+        matlibre_persistantes(s.persistantes{1, q}, s.persistantes{2, q});
+    end
+    if s.variable
+        debut = s.tDebut;
+        if ~isempty(s.depart)
+            debut = s.depart.t;
+        end
+        sortie = s.sortie;
+        sortie.suspension = struct('cible', cible, 'pas', nPas, 'etat', s.etat);
+        J = matlibre_sl_executer('simulerVariable', s.T, debut, s.tFinal, s.solveur, ...
+                                 s.reglages, sortie);
+        s.etat = J.suspendu;
+        s.temps{end + 1} = J.temps;
+        s.t = J.t;
+        s.finie = J.acheve;
+    else
+        tol = 1e-9 * max(1, abs(cible));
+        dernier = s.rang + nPas;
+        if isempty(s.J)
+            dernier = s.rang + 1;
+        elseif isfinite(cible)
+            dernier = min(dernier, max(s.rang + 1, ceil((cible - tol - s.tDebut) / s.pas)));
+        end
+        if isinf(s.tFinal)
+            instants = @(rangs) s.tDebut + rangs * s.pas;
+        else
+            tous = s.tDebut:s.pas:s.tFinal;
+            dernier = min(dernier, numel(tous) - 1);
+            instants = @(rangs) tous(rangs + 1);
+        end
+        reprise = s.reprise;
+        % l'instant où l'on s'est suspendu est calculé : on repart de lui
+        % sans le refaire
+        reprise.calcule = ~isempty(s.J);
+        premier = s.rang + 1 - reprise.calcule;
+        if dernier < s.rang + 1
+            s.finie = true;
+            return
+        end
+        reprise.i0 = premier;
+        temps = instants(premier:dernier);
+        J = matlibre_sl_executer('simuler', s.T, temps, s.solveur, reprise);
+        temps = temps(reprise.calcule + (1:J.dernier));
+        s.rang = s.rang + J.dernier;
+        s.temps{end + 1} = temps;
+        s.t = temps(end);
+        s.reprise = struct('V', J.V, 'Z', J.Z, 'x', J.x, 'i0', s.rang, 'avancer', false, ...
+                           'premier', false);
+        s.reprise.tampons = J.tampons;
+        if isfinite(s.tFinal) && s.rang >= numel(tous) - 1
+            s.finie = true;
+        end
+    end
+    s.releves{end + 1} = J.releve;
+    s.etats{end + 1} = J.etats;
+    s.arret = J.arret;
+    s.finie = s.finie || J.arret;
+    J.releve = [];
+    J.etats = [];
+    s.J = J;
+    s.V = J.V;
+    s.persistantes = persistantesDuModele(s.T);
+end
+
+% Les tranches d'une simulation suspendue, bout à bout.
+function [J, instants] = toutLeReleve(s)
+    J = s.J;
+    J.releve = [s.releves{:}];
+    J.etats = [s.etats{:}];
+    instants = [s.temps{:}].';
+    J.temps = instants;
+    J.dernier = numel(instants);
 end
 
 % LoggingToFile : les données journalisées en Dataset — le journal des
@@ -557,6 +767,33 @@ end
 % simulateur note chaque bloc qu'il calcule.
 function [T, J, instants] = derouler(c, config, variable, solveur, tDebut, tFinal, pas, ...
                                      sortie, nomModele, diagnostic)
+    [T, depart] = amorcer(c, config, sortie, diagnostic);
+    if variable
+        reglages = reglagesVariables(config, nomModele);
+        debut = tDebut;
+        if ~isempty(depart)
+            debut = depart.t;
+        end
+        J = matlibre_sl_executer('simulerVariable', T, debut, tFinal, solveur, ...
+                                 reglages, sortie);
+        instants = J.temps;
+    elseif isinf(tFinal)
+        [instants, J] = sansFin(T, tDebut, pas, solveur, depart);
+    else
+        instants = tDebut:pas:tFinal;
+        if isempty(depart)
+            J = matlibre_sl_executer('simuler', T, instants, solveur);
+        else
+            instants = instants(depart.i0 + 1:end);
+            J = matlibre_sl_executer('simuler', T, instants, solveur, depart.reprise);
+        end
+        instants = instants(1:J.dernier);
+    end
+end
+
+% Le simulateur prêt à partir : les diagnostics que règle CONFIG, et l'état
+% de fonctionnement d'où l'on reprend, s'il y en a un.
+function [T, depart] = amorcer(c, config, sortie, diagnostic)
     T = matlibre_sl_executer('preparer', c);
     T.diagnostic = diagnostic;
     T.reglagesSolveur = struct('ExtrapolationOrder', config.ExtrapolationOrder, ...
@@ -585,27 +822,6 @@ function [T, J, instants] = derouler(c, config, variable, solveur, tDebut, tFina
             matlibre_persistantes(depart.persistantes{1, q}, depart.persistantes{2, q});
         end
         T.tReprise = depart.t;
-    end
-    if variable
-        reglages = reglagesVariables(config, nomModele);
-        debut = tDebut;
-        if ~isempty(depart)
-            debut = depart.t;
-        end
-        J = matlibre_sl_executer('simulerVariable', T, debut, tFinal, solveur, ...
-                                 reglages, sortie);
-        instants = J.temps;
-    elseif isinf(tFinal)
-        [instants, J] = sansFin(T, tDebut, pas, solveur, depart);
-    else
-        instants = tDebut:pas:tFinal;
-        if isempty(depart)
-            J = matlibre_sl_executer('simuler', T, instants, solveur);
-        else
-            instants = instants(depart.i0 + 1:end);
-            J = matlibre_sl_executer('simuler', T, instants, solveur, depart.reprise);
-        end
-        instants = instants(1:J.dernier);
     end
 end
 
