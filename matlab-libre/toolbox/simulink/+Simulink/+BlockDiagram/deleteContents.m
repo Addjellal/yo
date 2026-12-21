@@ -1,8 +1,8 @@
 function modele = deleteContents(systeme)
 %SIMULINK.BLOCKDIAGRAM.DELETECONTENTS Retire tous les blocs et les liens d'un modèle.
 %   SIMULINK.BLOCKDIAGRAM.DELETECONTENTS(MODELE) vide le modèle de la
-%   session désigné par son nom ou sa poignée : ses blocs, ses liens et ses
-%   connexions physiques. Le reste demeure — la configuration, l'espace de
+%   session désigné par son nom ou sa poignée : ses blocs, ses liens, ses
+%   connexions physiques et ses annotations. Le reste demeure — la configuration, l'espace de
 %   travail du modèle, ses rappels.
 %
 %   MODELE = SIMULINK.BLOCKDIAGRAM.DELETECONTENTS(MODELE) vide un modèle

@@ -12,6 +12,10 @@ function varargout = matlibre_sl_annotations(action, varargin)
 %   S = MATLIBRE_SL_ANNOTATIONS('regler',S,ID,NOM,VALEUR,...)
 %   V = MATLIBRE_SL_ANNOTATIONS('lire',S,ID,NOM)
 %   S = MATLIBRE_SL_ANNOTATIONS('retirer',S,ID)
+%   S = MATLIBRE_SL_ANNOTATIONS('vider',S)  retire toutes les annotations.
+%   S = MATLIBRE_SL_ANNOTATIONS('verser',S,DE)  copie dans S, à la suite des
+%       siennes, celles du système DE, sous des numéros neufs ;
+%       MATLIBRE_SL_ANNOTATIONS('verser',S,DE,[DX DY]) les décale.
 %   IDS = MATLIBRE_SL_ANNOTATIONS('numeros',S)  les numéros, dans l'ordre.
 %   NOMS = MATLIBRE_SL_ANNOTATIONS('proprietes')  les réglages admis.
 %
@@ -23,7 +27,9 @@ function varargout = matlibre_sl_annotations(action, varargin)
 %   UserData, ClickFcn, UseDisplayTextAsClickCallback, LoadFcn, DeleteFcn
 %   et Selected ; se lisent aussi Type ('annotation'), AnnotationType
 %   ('note_annotation' ou 'area_annotation'), PlainText (le texte sans sa
-%   mise en forme), IsImage. Position est ici en unités du schéma, comme
+%   mise en forme : ni balise, ni style, ni entité de HTML), IsImage. Le
+%   numéro d'une annotation retirée n'est pas redonné : sa poignée désigne
+%   une annotation qui n'est plus, jamais une autre. Position est ici en unités du schéma, comme
 %   celle des blocs du modèle par valeur ; la forme de la session la dit
 %   en pixels.
 %
@@ -48,6 +54,10 @@ function varargout = matlibre_sl_annotations(action, varargin)
             varargout{1} = lire(varargin{:});
         case 'retirer'
             varargout{1} = retirer(varargin{:});
+        case 'vider'
+            varargout{1} = viderAnnotations(varargin{1});
+        case 'verser'
+            varargout{1} = verser(varargin{:});
         case 'numeros'
             varargout{1} = numeros(varargin{1});
         case 'proprietes'
@@ -100,7 +110,7 @@ function [systeme, id] = ajouter(systeme, genre, texte, varargin)
         error('MatLibre:annotations:Genre', 'An annotation is a ''note'' or an ''area''.');
     end
     liste = annotationsDe(systeme);
-    id = max([0, numeros(systeme)]) + 1;
+    id = dernierNumero(systeme) + 1;
     a = struct('id', id, 'genre', genre, 'texte', texteDe(texte, 'Text'), ...
                'parametres', struct());
     liste{end + 1} = a;
@@ -112,7 +122,51 @@ end
 
 function systeme = retirer(systeme, id)
     k = rang(systeme, id);
+    dernier = dernierNumero(systeme);
     systeme.annotations(k) = [];
+    systeme = retenirNumero(systeme, dernier);
+end
+
+function systeme = viderAnnotations(systeme)
+    dernier = dernierNumero(systeme);
+    if isfield(systeme, 'annotations')
+        systeme.annotations = {};
+    end
+    systeme = retenirNumero(systeme, dernier);
+end
+
+% Le plus grand numéro donné dans ce système, retraits compris. La poignée
+% d'une annotation tient à son numéro : le redonner ferait désigner une
+% annotation neuve par la poignée d'une annotation effacée.
+function n = dernierNumero(systeme)
+    n = max([0, numeros(systeme)]);
+    if isfield(systeme, 'derniereAnnotation')
+        n = max(n, systeme.derniereAnnotation);
+    end
+end
+
+% Le compteur ne se range que si les annotations présentes ne le disent
+% plus : deux systèmes bâtis pareil restent égaux.
+function systeme = retenirNumero(systeme, dernier)
+    if dernier > max([0, numeros(systeme)])
+        systeme.derniereAnnotation = dernier;
+    end
+end
+
+function systeme = verser(systeme, de, decalage)
+    if nargin < 3
+        decalage = [0 0];
+    end
+    for a = annotationsDe(de)
+        id = dernierNumero(systeme) + 1;
+        copie = a{1};
+        copie.id = id;
+        systeme.annotations = [annotationsDe(systeme), {copie}];
+        if any(decalage)
+            cadre = valeurDe(copie, 'Position') + decalage([1 2 1 2]);
+            systeme = regler(systeme, id, 'Position', cadre);
+        end
+    end
 end
 
 function systeme = regler(systeme, id, varargin)
@@ -163,7 +217,7 @@ function v = lire(systeme, id, nom)
         case 'plaintext'
             v = a.texte;
             if strcmpi(valeurDe(a, 'Interpreter'), 'rich')
-                v = regexprep(v, '<[^>]*>', '');
+                v = sansMiseEnForme(v);
             end
         case 'type'
             v = 'annotation';
@@ -180,6 +234,80 @@ function v = lire(systeme, id, nom)
                       'Annotation does not have a parameter named ''%s''.', nom);
             end
             v = valeurDe(a, noms{i});
+    end
+end
+
+% Le texte d'une annotation riche. Simulink la range en page HTML
+% entière : l'en-tête et la feuille de style n'en sont pas le texte, et
+% partent avec leur contenu. Un saut de ligne du fichier est un blanc ; ce
+% sont la fin d'un paragraphe et <br> qui vont à la ligne. Les entités se
+% décodent une fois les balises ôtées, l'esperluette en dernier : un « < »
+% écrit &lt; est du texte, et &amp;lt; dit « &lt; ».
+function t = sansMiseEnForme(t)
+    t = sansMorceaux(t, '<!--', '-->');
+    for element = {'head', 'style', 'script', 'title'}
+        t = sansMorceaux(t, ['<' element{1}], ['</' element{1} '>']);
+    end
+    t = regexprep(t, '[\r\n]+', ' ');
+    t = regexprep(t, '<br\s*/?>|</(p|div|li|tr|h[1-6])\s*>', char(10), 'ignorecase');
+    t = regexprep(t, '<[^>]*>', '');
+    [codes, morceaux] = regexp(t, '&#([xX]?[0-9a-fA-F]+);', 'tokens', 'split');
+    t = morceaux{1};
+    for k = 1:numel(codes)
+        c = codes{k}{1};
+        if any(c(1) == 'xX')
+            n = hex2dec(c(2:end));
+        else
+            n = str2double(c);
+        end
+        % protégée : &#38;lt; dit « &lt; », non « < »
+        lettre = strrep(utf8(n), '&', '&amp;');
+        t = [t, lettre, morceaux{k + 1}]; %#ok<AGROW>
+    end
+    t = strrep(t, '&nbsp;', ' ');
+    t = matlibre_xml_desechapper(t);
+    t = strtrim(regexprep(t, ' *\n *', char(10)));
+end
+
+% T sans ce qui va de DEBUT à FIN, bornes comprises, autant de fois qu'il
+% s'en trouve. DEBUT est le nom entier d'une balise : « <head » n'ouvre
+% pas « <header> ».
+function t = sansMorceaux(t, debut, fin)
+    depuis = 1;
+    while true
+        bas = lower(t);
+        a = strfind(bas(depuis:end), debut);
+        if isempty(a)
+            return
+        end
+        a = a(1) + depuis - 1;
+        apres = a + numel(debut);
+        if debut(end) ~= '-' && apres <= numel(t) && isletter(t(apres))
+            depuis = apres;
+            continue
+        end
+        b = strfind(bas(apres:end), fin);
+        if isempty(b)
+            return   % jamais refermé : seule la balise partira
+        end
+        t = [t(1:a - 1), t(apres + b(1) + numel(fin) - 1:end)];
+        depuis = a;
+    end
+end
+
+% Le caractère de numéro N, dans l'encodage des textes de la session.
+function t = utf8(n)
+    if ~(n >= 1 && n <= 1114111)
+        t = '';
+    elseif n < 128
+        t = char(n);
+    elseif n < 2048
+        t = char([192 + floor(n / 64), 128 + mod(n, 64)]);
+    elseif n < 65536
+        t = char([224 + floor(n / 4096), 128 + mod(floor(n / 64), 64), 128 + mod(n, 64)]);
+    else
+        t = char([240 + floor(n / 262144), 128 + mod(floor(n / 4096), 64), ...
+                  128 + mod(floor(n / 64), 64), 128 + mod(n, 64)]);
     end
 end
 

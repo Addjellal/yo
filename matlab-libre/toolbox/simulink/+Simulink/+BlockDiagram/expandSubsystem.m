@@ -14,11 +14,14 @@ function expandSubsystem(sousSysteme, varargin)
 %   dedans (Priority) sont retirées, et les chemins des blocs changent :
 %   'modele/S/gain' devient 'modele/gain'. Un bloc qui prendrait le nom
 %   d'un bloc du système prend le rang libre suivant ('gain1'). Les blocs
-%   déplacés n'ont plus de Position : la mise en place les range.
+%   déplacés n'ont plus de Position : la mise en place les range. Les
+%   annotations et les zones du sous-système passent aussi, dans leur
+%   disposition, centrées sur la place qu'il occupait.
 %
 %   SIMULINK.BLOCKDIAGRAM.EXPANDSUBSYSTEM(SOUSSYSTEME,'CreateArea',V), V
 %   'on' (le défaut) ou 'off' : dans Simulink, une aire entoure le contenu
-%   déplié. Les annotations n'existent pas ici : aucune aire n'est tracée.
+%   déplié, au nom du sous-système. Elle n'est pas tracée ici : les blocs
+%   n'ont pas encore de place quand le sous-système se déplie.
 %
 %   Exemple :
 %      bdclose('all');

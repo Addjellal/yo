@@ -25,8 +25,10 @@ classdef Annotation
 %   (Simulink la fait clignoter dans l'éditeur). Une zone se pose par
 %   ADD_BLOCK('built-in/Area','modele/Titre de la zone','Position',P).
 %
-%   Ce qui manque : les annotations faites d'une image (SETIMAGE), et le
-%   texte riche, que PlainText dépouille de ses balises sans l'interpréter.
+%   Ce qui manque : les annotations faites d'une image (SETIMAGE), et la
+%   mise en forme du texte riche (Interpreter 'rich') : PlainText en rend
+%   le texte, sans ses balises ni sa feuille de style, un paragraphe par
+%   ligne, et l'éditeur du bureau montre ce texte.
 %
 %   Exemple :
 %      bdclose('all');
@@ -104,16 +106,15 @@ classdef Annotation
                     reste = s(2:end);
                     switch nom
                         case {'delete', 'view', 'setImage'}
+                            % Aucune de ces méthodes n'a de sortie, et
+                            % l'instruction « a.delete » en demande une ici
+                            % (NARGOUT vaut 1) : ne pas la leur demander.
                             arguments = {};
                             if ~isempty(reste) && strcmp(reste(1).type, '()')
                                 arguments = reste(1).subs;
-                                reste = reste(2:end);
                             end
-                            if nargout > 0
-                                [varargout{1:nargout}] = feval(nom, obj, arguments{:});
-                            else
-                                feval(nom, obj, arguments{:});
-                            end
+                            feval(nom, obj, arguments{:});
+                            varargout = {};
                             return
                         otherwise
                             v = get_param(obj.Poignee, nom);

@@ -1,8 +1,9 @@
 function copyContentsToBlockDiagram(sousSysteme, cible)
 %SIMULINK.SUBSYSTEM.COPYCONTENTSTOBLOCKDIAGRAM Copie un sous-système dans un modèle vide.
 %   SIMULINK.SUBSYSTEM.COPYCONTENTSTOBLOCKDIAGRAM(SOUSSYSTEME,MODELE)
-%   copie les blocs, les liens et les connexions physiques du sous-système
-%   — son chemin ou sa poignée — dans le modèle de la session nommé MODELE.
+%   copie les blocs, les liens, les connexions physiques et les annotations
+%   du sous-système — son chemin ou sa poignée — dans le modèle de la
+%   session nommé MODELE.
 %   Comme dans Simulink, le modèle ne contient ni bloc ni lien ;
 %   SIMULINK.BLOCKDIAGRAM.DELETECONTENTS le vide d'abord. Le reste du
 %   modèle — sa configuration, son espace de travail — demeure, et le
@@ -56,5 +57,6 @@ function copyContentsToBlockDiagram(sousSysteme, cible)
     if isfield(c, 'connexions') && ~isempty(c.connexions)
         systeme.connexions = c.connexions;
     end
+    systeme = matlibre_sl_annotations('verser', systeme, c);
     matlibre_sl_restructurer('fermer', ctx, systeme);
 end

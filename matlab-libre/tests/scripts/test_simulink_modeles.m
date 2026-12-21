@@ -4437,6 +4437,98 @@ assert(isscalar(idsm) && strcmp(matlibre_sl_annotations('lire', mm, idsm, 'Text'
        'le .mdl rend son annotation, sa place en unites du schema');
 assert(isequal(sim(mm, 1, 0.5).yout, sim(rmfield(mm, 'annotations'), 1, 0.5).yout), ...
        'une annotation ne change rien a la simulation');
+% Une annotation effacée ne prête pas sa poignée à la suivante ; delete et
+% view s'appellent aussi par le point, sans rien rendre.
+bdclose('all');
+new_system('noteEffacee');
+a1 = Simulink.Annotation('noteEffacee', 'premiere');
+a2 = Simulink.Annotation('noteEffacee', 'seconde');
+h2 = a2.Handle;
+a2.view;
+a2.view();
+a2.delete;
+a3 = Simulink.Annotation('noteEffacee', 'troisieme');
+assert(a3.Handle ~= h2, 'une poignee neuve pour une annotation neuve');
+perdue = '';
+try
+    get_param(h2, 'Text');
+catch e
+    perdue = e.identifier;
+end
+assert(strcmp(perdue, 'Simulink:Commands:InvSimulinkObjectHandle'), ...
+       'la poignee de l''effacee ne designe plus rien');
+a3.delete();
+restantes = find_system('noteEffacee', 'FindAll', 'on', 'Type', 'annotation');
+assert(isequal(get_param(restantes, 'Text'), 'premiere'), 'a.delete et a.delete() retirent');
+rien = '';
+try
+    x = a1.view; %#ok<NASGU>
+catch e
+    rien = e.identifier;
+end
+assert(~isempty(rien) && ~exist('x', 'var'), 'x = a.view : pas de sortie');
+Simulink.BlockDiagram.deleteContents('noteEffacee');
+h1 = a1.Handle;
+% Vider un système en retire les annotations (deleteContents : « deletes the
+% blocks, signal lines, and annotations »), et leurs poignées ne revivent pas.
+assert(isempty(find_system('noteEffacee', 'FindAll', 'on', 'Type', 'annotation')), ...
+       'deleteContents retire les annotations du modele');
+neuve = Simulink.Annotation('noteEffacee', 'apres');
+assert(neuve.Handle ~= h1, 'videe, la poignee ne revient pas');
+% Copier un système en copie les annotations, à la suite de celles de la
+% cible, qui ne doit manquer que de blocs et de liens.
+new_system('noteSource');
+add_block('built-in/Gain', 'noteSource/g');
+add_block('built-in/Area', 'noteSource/Zone', 'Position', [10 20 210 120]);
+n4 = Simulink.Annotation('noteSource', 'copiee');
+n4.FontSize = 18;
+new_system('noteCible');
+add_block('built-in/Subsystem', 'noteCible/S', 'Position', [400 400 440 440]);
+Simulink.Annotation('noteCible/S', 'deja la');
+Simulink.BlockDiagram.copyContentsToSubsystem('noteSource', 'noteCible/S');
+textesDe = @(s) get_param(find_system(s, 'FindAll', 'on', 'Type', 'annotation'), 'Text');
+assert(isequal(textesDe('noteCible/S'), {'deja la'; 'Zone'; 'copiee'}), ...
+       'copyContentsToSubsystem copie les annotations');
+hc = find_system('noteCible/S', 'FindAll', 'on', 'Type', 'annotation');
+assert(numel(unique(hc)) == 3 && get_param(hc(3), 'FontSize') == 18 && ...
+       isequal(get_param(hc(2), 'Position'), [10 20 210 120]) && ...
+       isequal(textesDe('noteSource'), {'Zone'; 'copiee'}), 'reglages, places, original intact');
+Simulink.BlockDiagram.deleteContents('noteSource');
+Simulink.SubSystem.copyContentsToBlockDiagram('noteCible/S', 'noteSource');
+assert(isequal(textesDe('noteSource'), {'deja la'; 'Zone'; 'copiee'}), ...
+       'copyContentsToBlockDiagram aussi');
+% Déplier un sous-système garde ses annotations et ses zones, dans leur
+% disposition, centrées sur la place qu'il occupait.
+Simulink.SubSystem.deleteContents('noteCible/S');
+assert(isempty(find_system('noteCible/S', 'FindAll', 'on', 'Type', 'annotation')), ...
+       'SubSystem.deleteContents retire les annotations du sous-systeme');
+add_block('built-in/Gain', 'noteCible/S/g');
+hz2 = add_block('built-in/Area', 'noteCible/S/Zone', 'Position', [0 0 200 100]);
+assert(~any(hc == hz2), 'poignee neuve dans le sous-systeme vide');
+n5 = Simulink.Annotation('noteCible/S', 'dedans');
+n5.Position = [20 20 60 40];
+Simulink.Annotation('noteCible', 'dehors');
+Simulink.BlockDiagram.expandSubsystem('noteCible/S');
+hd = find_system('noteCible', 'FindAll', 'on', 'Type', 'annotation');
+assert(isequal(get_param(hd, 'Text'), {'dehors'; 'Zone'; 'dedans'}), ...
+       'deplier garde les annotations et les zones');
+assert(isequal(get_param(hd(2), 'Position'), [320 370 520 470]) && ...
+       isequal(get_param(hd(3), 'Position'), [340 390 380 410]), ...
+       'leur disposition, centree sur le sous-systeme');
+% Le texte riche d'un .slx : une page HTML, dont PlainText rend le texte.
+page = ['<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0//EN">' char(10) ...
+        '<html><head><meta name="qrichtext" content="1" /><style type="text/css">' char(10) ...
+        'p, li { white-space: pre-wrap; }' char(10) '</style></head><body style="">' char(10) ...
+        '<p style="margin:0px;"><span style="font-weight:600;">Gain &lt; 2 &amp; stable' ...
+        '</span></p>' char(10) '<p>d&#233;j&#xE0;&nbsp;vu, &amp;lt;<br />fin</p></body></html>'];
+nr = Simulink.Annotation('noteEffacee', page);
+nr.Interpreter = 'rich';
+assert(strcmp(nr.PlainText, sprintf('Gain < 2 & stable\ndéjà vu, &lt;\nfin')), ...
+       'PlainText : ni style, ni balise, ni entite');
+assert(strcmp(nr.Text, page), 'Text garde la page entiere');
+nr.Interpreter = 'off';
+assert(strcmp(nr.PlainText, page), 'sans texte riche, le texte tel quel');
+bdclose('all');
 fprintf('annotations et zones : ok\n');
 
 %% ------------------------------------- la simulation de l'éditeur, par morceaux

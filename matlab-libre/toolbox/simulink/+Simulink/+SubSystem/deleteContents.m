@@ -2,7 +2,7 @@ function deleteContents(sousSysteme)
 %SIMULINK.SUBSYSTEM.DELETECONTENTS Retire tous les blocs et les liens d'un sous-système.
 %   SIMULINK.SUBSYSTEM.DELETECONTENTS(SOUSSYSTEME) vide le sous-système,
 %   désigné par son chemin ou sa poignée dans un modèle de la session : ses
-%   blocs, ses liens, ses connexions physiques. Ses Inport et ses Outport
+%   blocs, ses liens, ses connexions physiques, ses annotations. Ses Inport et ses Outport
 %   partant avec le reste, il n'a plus de port : les liens qui le
 %   reliaient au système qui le contient disparaissent aussi — Simulink
 %   les laisse pendre, il n'y a pas ici de lien qui pende. Son masque et
