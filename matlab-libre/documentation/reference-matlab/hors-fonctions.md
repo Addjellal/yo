@@ -48,7 +48,7 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `repmat`, `permute`, `triu`, `tril`, `diag`, `mat2cell`, la troisième
   sortie de `find`, `arrayfun`, `switch`, `string`, `sprintf('%x')`,
   `dec2bin`, `dec2hex`,
-  `median`, `mode`, `jsonencode`, et les littéraux `0x…s64`.
+  `median`, `mode`, et les littéraux `0x…s64`.
 - **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
   entier est de sa classe ; un double s'y arrondit comme une conversion
   vers l'entier, les bornes saturent dans la classe (`int8(120):200` a
@@ -265,6 +265,25 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   dont MATLAB ne publie pas le détail, suit Marsaglia et Tsang et peut en
   différer. Les autres générateurs (`'philox'`, `'threefry'`,
   `'combRecursive'`...) sont refusés en le disant.
+- **JSON** : `jsondecode` et `jsonencode` suivent la table de conversion
+  de leurs pages. Ce qu'elles ne disent pas, à confronter à MATLAB : des
+  tableaux de nombres (ou de booléens) de mêmes dimensions s'empilent,
+  la dimension extérieure la première (`[[1,2],[3,4]]` vaut
+  `[1 2; 3 4]`, et `[[[…]]]` a trois dimensions), des tailles
+  différentes restent en cellule ; deux noms que `makeValidName` confond
+  gardent chacun leur valeur, le second numéroté (`aB`, `aB_1`), et le
+  même nom deux fois garde la dernière ; `[]` rend `[]`, et un tableau
+  seulement de `null` une cellule ; `NaN`, `Infinity` et `-Infinity`, que
+  `jsonencode(…,'ConvertInfAndNaN',false)` écrit, se relisent ;
+  l'identifiant et le texte des erreurs. À l'écriture : les tableaux de
+  plus de deux dimensions s'imbriquent la première dimension dehors ; un
+  nombre prend le plus court texte qui se relit exactement, à partir de
+  quinze chiffres (six pour un `single`), un `int64` tous les siens ; une
+  `timetable` écrit ses instants comme première colonne, une `duration`
+  le texte de `string`, un `dictionary` un objet comme une
+  `containers.Map` ; une poignée de fonction est refusée, comme les
+  complexes et les creux. La page écrit l'infini non converti `Infinity`
+  dans sa table et `Inf` dans son historique : `Infinity`.
 - **`matlab.lang.makeValidName`** efface les blancs et met en capitale la
   minuscule qui suit (`'mon nom'` devient `monNom`), remplace chaque
   caractère interdit selon `ReplacementStyle`, et rend l'indicateur des

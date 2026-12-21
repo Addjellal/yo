@@ -73,9 +73,8 @@
 %   splitapply    - Applique une fonction groupe par groupe
 %   pivot         - Tableau croisé d'une table
 %
-% Texte et JSON
+% Texte
 %   split, splitlines - Découpe du texte
-%   jsonencode, jsondecode - Écriture et lecture du JSON
 %
 % Fichiers et web
 %   readcell, writecell - Fichier délimité et tableau de cellules

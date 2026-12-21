@@ -241,6 +241,134 @@ catch
 end
 assert(jsonRefuse);
 
+% La table de la page jsondecode, ligne par ligne.
+valeurJson = jsondecode('[1,null,3]');
+assert(isequaln(valeurJson, [1; NaN; 3]), 'null parmi des nombres : NaN');
+assert(isa(jsondecode('null'), 'double') && isequal(size(jsondecode('null')), [0 0]));
+valeurJson = jsondecode('[true,false]');
+assert(islogical(valeurJson) && isequal(valeurJson, [true; false]), 'des booleens : logical');
+assert(islogical(jsondecode('true')) && isscalar(jsondecode('true')));
+assert(isequal(jsondecode('["one","two","three"]'), {'one'; 'two'; 'three'}));
+valeurJson = jsondecode('[{"n":1,"t":"a"},{"t":"b","n":2}]');
+assert(isstruct(valeurJson) && isequal(size(valeurJson), [2 1]), 'memes champs : un tableau');
+assert(isequal([valeurJson.n], [1 2]) && strcmp(valeurJson(2).t, 'b'));
+assert(iscell(jsondecode('[{"a":1},{"b":2}]')), 'des champs differents : une cellule');
+assert(isequal(jsondecode('[1,"a",null,true]'), {1; 'a'; []; true}));
+assert(iscell(jsondecode('[true,null]')), 'null ne devient NaN que parmi des nombres');
+% Des tableaux de tableaux : la dimension exterieure la premiere.
+valeurJson = jsondecode('[[[1,2],[3,4]],[[5,6],[7,8]],[[9,10],[11,12]]]');
+assert(isequal(size(valeurJson), [3 2 2]) && valeurJson(3, 1, 2) == 10 && ...
+       valeurJson(2, 2, 1) == 7);
+assert(isequaln(jsondecode('[[1,2],[null,null],[3,null]]'), [1 2; NaN NaN; 3 NaN]));
+assert(isequal(jsondecode('[[1,2],[3]]'), {[1; 2]; 3}), 'des tailles differentes : une cellule');
+assert(isequal(jsondecode('[]'), []) && isequal(jsondecode('[[],[]]'), {[]; []}));
+assert(isempty(fieldnames(jsondecode('{}'))) && isscalar(jsondecode('{}')));
+% Les noms, rendus valides par makeValidName ; deux qui se confondent
+% gardent chacun leur valeur, le meme nom deux fois la derniere.
+valeurJson = jsondecode('{"a b":1,"aB":2,"_id":3,"end":4,"v":5,"v":6}');
+assert(isequal(valeurJson, struct('aB', 1, 'aB_1', 2, 'x_id', 3, 'xEnd', 4, 'v', 6)));
+% Les nombres se lisent au plus pres, quel que soit le nombre de chiffres.
+valeurJson = jsondecode(['[0.1,-2.5e-3,1E5,1.7976931348623157e308,5e-324,' ...
+                         '123456789012345678901234567890,9007199254740993,-0]']);
+assert(isequal(valeurJson, [0.1; -0.0025; 100000; realmax; 5e-324; ...
+                            123456789012345678901234567890; 9007199254740992; 0]));
+assert(1 / valeurJson(end) == -Inf, 'le zero garde son signe');
+% Les echappements ; une paire de substitution fait un caractere UTF-8.
+assert(strcmp(jsondecode('"a\"\\\/\b\f\n\r\t\u0041"'), ...
+              ['a"\/' char([8 12 10 13 9]) 'A']));
+assert(isequal(double(jsondecode('"\u00e9\ud83d\ude00"')), [195 169 240 159 152 128]));
+assert(isequal(jsondecode(sprintf(' \t\r\n[ 1 ,\n2 ] ')), [1; 2]));
+assert(isequal(jsondecode("[1,2]"), [1; 2]), 'une chaine vaut un texte');
+% Ce qui n'est pas du JSON est refuse, avec la ligne et la colonne.
+mauvaisJson = {'', '{"a":}', '[1,2', '{"a" 1}', '01', '"abc', '[1,]', 'tru', '1 2', ...
+               '{a:1}', '"\x"', '-', '1.', '[1 2]', '{"a":1,}', '+1', '.5', '"\u12"', 'nullement'};
+for iJson = 1:numel(mauvaisJson)
+    jsonRefuse = '';
+    try
+        jsondecode(mauvaisJson{iJson});
+    catch errJson
+        jsonRefuse = errJson.identifier;
+    end
+    assert(startsWith(jsonRefuse, 'MATLAB:json:'), ['refuse : ' mauvaisJson{iJson}]);
+end
+messageJson = '';
+try
+    jsondecode(sprintf('{"a":1,\n "b":x}'));
+catch errJson
+    messageJson = errJson.message;
+end
+assert(contains(messageJson, 'line 2, column 6'), 'le message situe l''erreur');
+jsonRefuse = false;
+try
+    jsondecode(12);
+catch
+    jsonRefuse = true;
+end
+assert(jsonRefuse, 'un nombre n''est pas un texte JSON');
+
+% La table de la page jsonencode.
+assert(strcmp(jsonencode({1 2; 3 4}), '[1,3,2,4]'), 'une cellule s''aplatit en colonnes');
+assert(strcmp(jsonencode({5}), '[5]') && strcmp(jsonencode({}), '[]') && ...
+       strcmp(jsonencode([]), '[]') && strcmp(jsonencode(''), '""'));
+assert(strcmp(jsonencode(["a" "b"; "c" "d"]), '[["a","b"],["c","d"]]'));
+assert(strcmp(jsonencode("a"), '"a"') && strcmp(jsonencode(["a"; "b"]), '["a","b"]'));
+assert(strcmp(jsonencode(['abc'; 'def']), '["abc","def"]'));
+assert(strcmp(jsonencode([true false; false true]), '[[true,false],[false,true]]'));
+assert(strcmp(jsonencode(struct('x', {1 2; 3 4})), '[[{"x":1},{"x":2}],[{"x":3},{"x":4}]]'), ...
+       'une matrice de structures donne des tableaux imbriques');
+assert(strcmp(jsonencode(struct('a', {})), '[]') && strcmp(jsonencode(struct()), '{}'));
+assert(strcmp(jsonencode([1 NaN Inf]), '[1,null,null]') && strcmp(jsonencode(NaN), 'null'));
+assert(strcmp(jsonencode([NaN Inf -Inf], 'ConvertInfAndNaN', false), '[NaN,Infinity,-Infinity]'));
+assert(isequaln(jsondecode('[NaN,Infinity,-Infinity]'), [NaN; Inf; -Inf]));
+assert(strcmp(jsonencode(containers.Map({'Jan', 'Feb', 'Mar'}, [327 368 197])), ...
+              '{"Feb":368,"Jan":327,"Mar":197}'));
+assert(strcmp(jsonencode(containers.Map([10 9], {'x', 'y'})), '{"9":"y","10":"x"}'));
+assert(strcmp(jsonencode(categorical({'a', 'b'; 'c', 'a'})), '[["a","b"],["c","a"]]'));
+assert(strcmp(jsonencode(datetime(2015, 4, 8)), ['"' char(string(datetime(2015, 4, 8))) '"']));
+assert(strcmp(jsonencode(table([1; 2], {'x'; 'y'}, 'VariableNames', {'n', 't'})), ...
+              '[{"n":1,"t":"x"},{"n":2,"t":"y"}]'));
+assert(strcmp(jsonencode(table(1, 'VariableNames', {'n'})), '[{"n":1}]'), ...
+       'une table d''une ligne reste un tableau');
+% Les objets : leurs proprietes publiques, calculees comprises ; une
+% methode jsonencode decide, meme sous une structure ; une enumeration
+% s'ecrit par son nom.
+assert(strcmp(jsonencode(JsonEssai(4)), '{"a":4,"b":"x","double":8}'));
+assert(strcmp(jsonencode([JsonEssai(1) JsonEssai(2)]), ...
+              '[{"a":1,"b":"x","double":2},{"a":2,"b":"x","double":4}]'));
+assert(strcmp(jsonencode(struct('q', JsonMethodeEssai)), '{"q":{"ici":1}}'));
+assert(strcmp(jsonencode(JsonMethodeEssai), '{"ici":1}'));
+assert(strcmp(jsonencode(JsonCouleurEssai.Vert), '"Vert"'));
+assert(strcmp(jsonencode([JsonCouleurEssai.Vert JsonCouleurEssai.Rouge]), '["Vert","Rouge"]'));
+% Les nombres : le plus court texte qui se relit exactement.
+assert(strcmp(jsonencode([pi 0.1 100 0.1 + 0.2]), ...
+              '[3.141592653589793,0.1,100,0.30000000000000004]'));
+assert(strcmp(jsonencode(single(0.1)), '0.1') && strcmp(jsonencode(intmax('int64')), ...
+                                                       '9223372036854775807'));
+hasardJson = [randn(1, 200) .* 10 .^ randi([-300 300], 1, 200)];
+assert(isequal(jsondecode(jsonencode(hasardJson)), hasardJson'), 'l''aller-retour est exact');
+assert(strcmp(jsonencode(sprintf('q"\\/\n\t%c', 1)), '"q\"\\/\n\t\u0001"'));
+% La mise en forme de la page : deux espaces, un element par ligne.
+nlJson = newline;
+assert(strcmp(jsonencode(struct('a', [1 2], 'b', JsonMethodeEssai), PrettyPrint=true), ...
+              ['{' nlJson '  "a": [' nlJson '    1,' nlJson '    2' nlJson '  ],' nlJson ...
+               '  "b": {' nlJson '    "ici": 1' nlJson '  }' nlJson '}']));
+refusJson = {1 + 2i, sparse([1 0]), @sin};
+for iJson = 1:numel(refusJson)
+    jsonRefuse = false;
+    try
+        jsonencode(refusJson{iJson});
+    catch
+        jsonRefuse = true;
+    end
+    assert(jsonRefuse, ['jsonencode refuse un ' class(refusJson{iJson})]);
+end
+% Un JSON tres profond est refuse ou lu, sans jamais faire tomber le programme.
+try
+    jsondecode([repmat('[', 1, 200000) repmat(']', 1, 200000)]);
+catch errJson
+    assert(~isempty(errJson.message));
+end
+
 %% ------------------------------------------ lecture et ecriture de cases
 bac = tempdir();
 fCases = fullfile(bac, 'matlibre_cases.csv');

@@ -82,6 +82,66 @@ STRSPLIT  Découpe une chaîne.
 
     Voir aussi STRJOIN, SPLIT, STRTOK, REGEXP.
 
+### jsondecode
+JSONDECODE  Lit un texte JSON et rend la valeur MATLAB.
+    V = JSONDECODE(TXT) traduit le JSON de TXT, un texte ou une chaîne :
+
+       un objet {…}                      une structure
+       un tableau de nombres             une colonne de double
+       un tableau de booléens            une colonne de logical
+       des tableaux de même taille       une matrice, à N dimensions
+       un tableau de textes              une cellule, en colonne
+       des objets de mêmes champs        un tableau de structures
+       tout autre tableau                une cellule, en colonne
+       null parmi des nombres            NaN
+       null ailleurs                     []
+       un texte, true ou false           char, logical
+
+    Un nom qui ne peut pas être celui d'un champ est corrigé par
+    MATLAB.LANG.MAKEVALIDNAME. Un texte qui n'est pas du JSON est refusé,
+    avec la ligne et la colonne de l'erreur.
+
+    Syntaxe
+       value = jsondecode(txt)
+
+    Exemples
+       s = jsondecode('{"nom":"a","valeurs":[1,2,3]}');
+       s.valeurs'                         % 1  2  3
+       jsondecode('[[1,2],[3,4]]')        % [1 2; 3 4]
+       jsondecode('[1,null,3]')'          % 1  NaN  3
+       class(jsondecode('[true,false]'))  % 'logical'
+
+    Voir aussi JSONENCODE, READSTRUCT, WEBREAD, MATLAB.LANG.MAKEVALIDNAME.
+
+### jsonencode
+JSONENCODE  Écrit une valeur MATLAB en JSON.
+    TXT = JSONENCODE(V) rend le texte JSON de V. Un vecteur donne un
+    tableau, une matrice un tableau de ses lignes, une cellule un tableau
+    lu en colonnes, une structure ou un objet un objet JSON — celui de ses
+    propriétés publiques —, une table un tableau d'objets, une
+    CONTAINERS.MAP un objet, une date, une catégorie ou un membre
+    d'énumération son texte. Une classe qui a sa propre méthode JSONENCODE
+    décide elle-même.
+
+    'ConvertInfAndNaN' : vrai par défaut, NaN et Inf s'écrivent null ; à
+    faux, NaN, Infinity et -Infinity, que le JSON ne connaît pas.
+    'PrettyPrint' : vrai pour un texte sur plusieurs lignes, en retrait.
+
+    Les nombres complexes et les matrices creuses sont refusés.
+
+    Syntaxe
+       txt = jsonencode(data)
+       txt = jsonencode(data,"ConvertInfAndNaN",TF)
+       txt = jsonencode(data,PrettyPrint=TF)
+
+    Exemples
+       jsonencode(struct('a', 1, 'b', 'deux'))   % '{"a":1,"b":"deux"}'
+       jsonencode([1 2; 3 4])                    % '[[1,2],[3,4]]'
+       jsonencode({1 2; 3 4})                    % '[1,3,2,4]'
+       jsonencode([1 NaN])                       % '[1,null]'
+
+    Voir aussi JSONDECODE, WRITESTRUCT, WEBWRITE, STRING.
+
 ### strjoin
 STRJOIN  Assemble une cellule de chaînes.
     S = STRJOIN(C) joint avec une espace.

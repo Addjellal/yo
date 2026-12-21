@@ -1194,7 +1194,8 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
             "length", "ndims", "isempty", "class", "isa", "isnumeric", "isreal",
             "spalloc", "spones", "nzmax", "isequal", "disp", "display", "transpose",
             "ctranspose", "spdiags", "speye", "sprand", "sprandn", "mtimes", "mldivide",
-            "plus", "minus", "times", "isdiag", "istriu", "istril", "issymmetric"};
+            "plus", "minus", "times", "isdiag", "istriu", "istril", "issymmetric",
+            "jsonencode"};
         if (!saventLireCreux.count(nom))
             for (auto& a : args)
                 if (a.estCreux()) a = denseDepuisCreux(a);

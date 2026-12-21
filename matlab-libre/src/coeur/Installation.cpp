@@ -41,6 +41,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerControles(*this);
     enregistrerTests(*this);
     enregistrerCartes(*this);
+    enregistrerJson(*this);
     enregistrerCreuses(*this);
     enregistrerParallele(*this);
     enregistrerGenerationC(*this);
