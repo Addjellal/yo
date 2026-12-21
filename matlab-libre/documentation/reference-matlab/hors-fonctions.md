@@ -116,7 +116,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `isvalid` rend faux, une propriété lève « Invalid or deleted object. »,
   l'affichage dit « handle to deleted X ». `clear` de la dernière copie
   n'exécute pas la méthode `delete`, et celle d'une superclasse ne
-  s'exécute que si la sous-classe l'appelle (`delete@Parent(obj)`).
+  s'exécute que si la sous-classe l'appelle (`delete@Parent(obj)`). Un
+  tableau `[a b]` d'objets poignées n'en porte que des copies : en
+  modifier ou en supprimer un élément ne touche pas l'original. Une
+  cellule `{a, b}` garde les objets eux-mêmes.
 - **`matlab.unittest`** : les classes de test (`matlab.unittest.TestCase`,
   blocs `Test`, `TestMethodSetup`, `TestMethodTeardown`,
   `TestClassSetup`, `TestClassTeardown`, superclasses d'abord, `TestTags`),
@@ -358,12 +361,21 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   même nombre d'éléments, sauf une valeur seule. Une clé qui ne se
   convertit pas dans le type des clés est une erreur, comme une clé
   absente donnée à `remove`. Les textes et les identifiants des erreurs
-  ne sont pas dans les pages.
+  ne sont pas dans les pages. Un objet « handle » rangé comme valeur
+  reste le même objet quand on lit une clé à la fois ; plusieurs valeurs
+  lues ensemble font un tableau, qui n'en porte que des copies.
 - **`textscan`** suit les exemples de sa page. Elle ne dit pas ce que
   `%d` fait d'un nombre à virgule (arrondi, comme `int32`), ni si les
   blancs qui suivent un champ `%s` borné par un délimiteur sont gardés
-  (ils le sont). La dernière ligne incomplète n'est complétée par
-  `EmptyValue` que si elle se termine par un saut de ligne.
+  (ils le sont). La page ne promet les champs vides qu'à la dernière
+  ligne incomplète qui finit par un saut de ligne ; avec un délimiteur,
+  MatLibre complète aussi une ligne trop courte au milieu du fichier, au
+  lieu de prendre ses champs à la suivante. `%*[^\n]` ne passe pas à la
+  ligne suivante quand il ne reste rien à sauter.
+- **`str2double`** ôte les virgules placées après un chiffre, où
+  qu'elles soient : la page n'en parle que comme séparateur de milliers,
+  sans dire ce que vaut `'3,14'` (314 ici). `readtable`, `readmatrix`,
+  `readcell` et `importdata` laissent en texte une case à virgule.
 - **`fread`** complète par des zéros la dernière colonne d'une taille
   `[m n]` que le fichier ne remplit pas ; la page n'en parle pas. Les
   précisions en bits (`'ubit4'`) manquent, ainsi que l'encodage donné à
@@ -609,7 +621,7 @@ qu'ils ne font pas encore comme MATLAB.
   MatLibre connaît, `View` mais non `CameraPosition` ni
   `CameraUpVector`. Un changement se propage à la fin de la commande qui
   le fait. L'identifiant et le texte des erreurs ne sont pas dans les
-  pages.
+  pages. Rappeler `linkaxes` ajoute un lien, comme depuis R2026a.
 - **Légende** : les entrées, leurs styles et marqueurs, `Location` (y
   compris hors de l'axe et `'best'`), `Orientation` et `Box` suivent
   MATLAB ; la mise à jour automatique (`AutoUpdate`) et `NumColumns` sont
@@ -1430,6 +1442,11 @@ de MatLibre ne fait pas comme celle de MathWorks.
   - les pages ne donnent ni le texte ni l'identifiant des erreurs de
     connexion et d'écriture : ceux de MatLibre sont les siens ;
   - un second client d'un `tcpserver` attend que le premier parte ;
+  - `clear` ferme la liaison même si son rappel nomme l'objet
+    (`@(~,~) readline(t)`), mais pas si l'objet est pris plus loin, dans
+    un champ ou par une fonction imbriquée : il faut alors `delete(t)` ;
+  - chaque `pause` ou `drawnow` traite ce qui est arrivé à son début, et
+    ne dépasse son délai que d'un rappel ;
   - l'écriture sur un port série s'arrête toujours au bout de `Timeout`
     (`EnableWriteTimeout` manque).
 

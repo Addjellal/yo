@@ -816,6 +816,25 @@ assert(isa(types_("a"), 'single'));
 assert(strcmp(jsonencode(roues), '{"Unicycle":1,"Bicycle":2,"Tricycle":3,"Motorcycle":2}'));
 assert(strcmp(jsonencode(melange), '{"t":"texte","v":[1,2,3],"n":4}'));
 assert(strcmp(jsonencode(dictionary), '{}'));
+% Un objet « handle » y reste lui-meme.
+b1 = BasculeEssai(); b2 = BasculeEssai();
+d = dictionary("un", b1);
+d("deux") = b2;
+o = d("un"); o.Libre = 5;
+assert(b1.Libre == 5 && isvalid(o) && b2.Libre == 0);
+c = values(d, 'cell'); c{2}.Libre = 6;
+assert(b2.Libre == 6 && numel(values(d)) == 2);
+e = entries(d, 'struct'); e(1).Value.Libre = 7;
+assert(b1.Libre == 7);
+o = lookup(d, "trois", 'FallbackValue', b2); o.Libre = 8;
+assert(b2.Libre == 8);
+[~, type] = types(d);
+assert(type == "BasculeEssai" && contains(evalc('disp(d)'), 'BasculeEssai'));
+d("un") = [];
+assert(numEntries(d) == 1);
+% h(1) d'un seul objet est cet objet.
+o = b1(1); o.Libre = 9;
+assert(b1.Libre == 9 && isvalid(b1(1)) && isequal(isvalid([b1 b2]), [true true]));
 
 %% -------------------------------------------------------- INNER2OUTER
 % Echanger les deux niveaux d'une table de tables ne deplace aucune

@@ -133,6 +133,12 @@ bool contient(const std::vector<Valeur>& liste, const Valeur& p) {
     });
 }
 
+bool memesCibles(const LienGraphique& a, const LienGraphique& b) {
+    return a.cibles.size() == b.cibles.size() &&
+           std::all_of(a.cibles.begin(), a.cibles.end(),
+                       [&](const Valeur& c) { return contient(b.cibles, c); });
+}
+
 LiensGraphiques& registre(Interpreteur& it) {
     if (!it.liensGraphiques) it.liensGraphiques = std::make_shared<LiensGraphiques>();
     return *it.liensGraphiques;
@@ -187,6 +193,18 @@ std::vector<Valeur> fnLinkaxes(Interpreteur& it, Arguments args, int) {
         if (!(haut > bas)) continue;
         for (const auto& a : axes) crochetEcrirePropriete(it, a, nom, Valeur::ligne({bas, haut}));
     }
+    // Les liens s'ajoutent (depuis R2026a) : « xy » puis « x » laisse y lié.
+    // Un seul lien par ensemble d'axes, qui les réunit.
+    r.liens.erase(std::remove_if(r.liens.begin(), r.liens.end(),
+                                 [&](const LienGraphique& autre) {
+                                     if (autre.objetLien || !memesCibles(autre, l)) return false;
+                                     for (const auto& nom : autre.proprietes)
+                                         if (std::find(l.proprietes.begin(), l.proprietes.end(),
+                                                       nom) == l.proprietes.end())
+                                             l.proprietes.push_back(nom);
+                                     return true;
+                                 }),
+                  r.liens.end());
     relever(it, l);
     r.liens.push_back(std::move(l));
     return {};
@@ -217,10 +235,7 @@ std::vector<Valeur> fnLien(Interpreteur& it, Arguments args, int) {
                                  [&](const LienGraphique& autre) {
                                      if (!autre.objetLien) return false;
                                      if (autre.objet.lock() == objet.st) return true;
-                                     if (autre.cibles.size() != l.cibles.size()) return false;
-                                     return std::all_of(
-                                         autre.cibles.begin(), autre.cibles.end(),
-                                         [&](const Valeur& c) { return contient(l.cibles, c); });
+                                     return memesCibles(autre, l);
                                  }),
                   r.liens.end());
     EnCours garde(r.enCours);

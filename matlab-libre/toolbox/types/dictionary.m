@@ -36,7 +36,8 @@ classdef dictionary
     properties (Hidden)
         Cles = []           % une colonne du type des clés
         Valeurs = []        % une colonne du type des valeurs, ou de cases
-                            % pour des poignées de fonction
+                            % pour des poignées de fonction et des objets
+                            % « handle », dont un tableau perdrait l'identité
         TypeCle = ''        % vide tant que rien n'a fixé les types
         TypeValeur = ''
     end
@@ -222,7 +223,7 @@ classdef dictionary
                 case 'table'
                     e = table(d.Cles, values(d), 'VariableNames', {'Key', 'Value'});
                 case 'struct'
-                    e = struct('Key', eclater(d.Cles), 'Value', eclater(d.Valeurs));
+                    e = struct('Key', eclater(d.Cles), 'Value', enCases(d));
                 case 'cell'
                     e = [keys(d, 'cell'), values(d, 'cell')];
                 otherwise
@@ -301,8 +302,7 @@ classdef dictionary
                 fprintf('%s%d entries:\n\n', entete, n);
             end
             cles = cellfun(@montrer, eclater(d.Cles), 'UniformOutput', false);
-            valeurs = d.Valeurs;
-            if ~strcmp(d.TypeValeur, 'function_handle'), valeurs = eclater(valeurs); end
+            valeurs = enCases(d);
             largeurs = cellfun(@(t) strlength(string(t)), cles);
             for k = 1:n
                 fprintf('    %s%s ⟼ %s\n', cles{k}, ...
@@ -327,6 +327,15 @@ classdef dictionary
             end
         end
 
+        function c = enCases(d)
+        % Une case par valeur ; une valeur de type cell est déjà une case.
+            if iscell(d.Valeurs) && ~strcmp(d.TypeValeur, 'cell')
+                c = d.Valeurs;
+            else
+                c = eclater(d.Valeurs);
+            end
+        end
+
         function v = assembler(d, v, taille)
         % Les valeurs V rendues dans les dimensions TAILLE.
             if strcmp(d.TypeValeur, 'function_handle')
@@ -336,6 +345,12 @@ classdef dictionary
                            'a time.']);
                 end
                 v = v{1};
+            elseif iscell(v) && ~strcmp(d.TypeValeur, 'cell')
+                if numel(v) == 1
+                    v = v{1};
+                else
+                    v = reshape([v{:}], taille);
+                end
             else
                 v = reshape(v, taille);
             end
@@ -381,11 +396,13 @@ function v = convertir(v, type, role)
           role, class(v), type, role);
 end
 
-% En colonne ; une poignée de fonction, qui ne fait pas de tableau, dans
-% une case.
+% En colonne ; une poignée de fonction, qui ne fait pas de tableau, et un
+% objet « handle » dans des cases.
 function v = enColonne(v)
     if isa(v, 'function_handle')
         v = {v};
+    elseif isa(v, 'handle')
+        v = eclater(v);
     else
         v = reshape(v, [], 1);
     end

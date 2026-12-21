@@ -257,6 +257,10 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
 
     std::size_t n = 1;
     for (auto& p : pos) n *= p.size();
+    // « h(1) » d'un seul objet « handle » est cet objet, non une copie.
+    if (n == 1 && genre == '(' && base.classe == Classe::Objet && base.poigneeObjet &&
+        base.nelem() == 1)
+        return {base};
     Valeur r = coquilleVide(base, formeResultat.empty() ? Dims{0, 0} : formeResultat);
     r.normaliserDims();
 

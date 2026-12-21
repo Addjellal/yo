@@ -287,7 +287,10 @@ FONCTION(fnIsvalid) {
         erreur("MATLAB:UndefinedFunction", "Undefined function 'isvalid' for input arguments of "
                                            "type '" + std::string(h.classeNom()) + "'.");
     if (it.estCarte(h)) return {Valeur::booleen(true)};
-    if (!h.poigneeObjet) return it.appeler("isgraphics", {h}, 1);
+    // Un tableau d'objets n'en porte que des copies : le sort des originaux
+    // n'y paraît pas (hors-fonctions.md).
+    const auto def = it.classeDefinie(h.nomObjet);
+    if (!h.poigneeObjet && !(def && def->poignee)) return it.appeler("isgraphics", {h}, 1);
     const bool valide = h.st && h.st->suppression == ChampsStructure::Suppression::Non;
     Valeur r = Valeur::matriceDims(h.dims, valide ? 1.0 : 0.0);
     r.classe = Classe::Logique;

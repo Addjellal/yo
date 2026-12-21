@@ -121,6 +121,10 @@ assert(isequal(ax2.XLim, [0 1]) && isequal(ax3.XLim, [0 1]));
 linkaxes([ax1 ax2], 'x'); linkaxes([ax2 ax3], 'x');
 ax1.XLim = [0 15]; ax1.YLim = [5 6];
 assert(isequal(ax3.XLim, [0 15]) && isequal(ax2.YLim, [0 2]));
+% « xy » puis « x » sur les memes axes : y reste lie (R2026a).
+linkaxes([ax2 ax3], 'xy'); linkaxes([ax3 ax2], 'x');
+ax3.YLim = [-4 4]; assert(isequal(ax2.YLim, [-4 4]));
+ax3.XLim = [0 15];
 delete(ax2); ax1.XLim = [2 3]; assert(isequal(ax3.XLim, [0 15]), 'un axe efface rompt le lien');
 refuse(@() linkaxes([ax1 ax3], 'w'), 'Dimension');
 refuse(@() linkaxes(3), 'graphics');
