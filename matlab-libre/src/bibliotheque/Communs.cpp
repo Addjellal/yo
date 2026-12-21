@@ -31,11 +31,9 @@ namespace matlibre {
 void exigerArguments(const std::vector<Valeur>& args, std::size_t mini, std::size_t maxi,
                      const char* nom) {
     if (args.size() < mini)
-        erreur("MATLAB:minrhs",
-               formater("Not enough input arguments to '%s'.", nom));
+        erreur("MATLAB:minrhs", "Not enough input arguments.");
     if (maxi != 0 && args.size() > maxi)
-        erreur("MATLAB:TooManyInputs",
-               formater("Too many input arguments to '%s'.", nom));
+        erreur("MATLAB:TooManyInputs", "Too many input arguments.");
 }
 
 // Ce qui ne porte pas de nombres : une cellule, une structure, un objet,
@@ -93,7 +91,7 @@ void exigerSansObjet(const Valeur& v, const char* nom) {
 
 double argScalaire(const std::vector<Valeur>& args, std::size_t k, const char* nom) {
     if (k >= args.size())
-        erreur("MATLAB:minrhs", formater("Not enough input arguments to '%s'.", nom));
+        erreur("MATLAB:minrhs", "Not enough input arguments.");
     const Valeur& v = args[k];
     if (v.nelem() < 1)
         erreur("MATLAB:expectedScalar",
@@ -103,7 +101,7 @@ double argScalaire(const std::vector<Valeur>& args, std::size_t k, const char* n
 
 std::string argTexte(const std::vector<Valeur>& args, std::size_t k, const char* nom) {
     if (k >= args.size())
-        erreur("MATLAB:minrhs", formater("Not enough input arguments to '%s'.", nom));
+        erreur("MATLAB:minrhs", "Not enough input arguments.");
     const Valeur& v = args[k];
     if (!v.estTexte() && !v.estChaine())
         erreur("MATLAB:invalidType",
@@ -499,7 +497,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
                                    const std::string& nomClasse) {
     if (!f->variadiqueEntree() && args.size() > f->entrees.size())
         erreur("MATLAB:TooManyInputs",
-               "Too many input arguments to the constructor of '" + nomClasse + "'.");
+               "Too many input arguments.");
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = f->nom;
     portee->fonction = f;

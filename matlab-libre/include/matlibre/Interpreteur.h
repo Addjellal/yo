@@ -61,6 +61,8 @@ struct Portee {
     // activation ne les recopie pas — un tableau d'un million d'éléments
     // cité dans le corps coûterait sinon sa copie à chaque appel.
     std::shared_ptr<const std::unordered_map<std::string, Valeur>> capture;
+    // Les paramètres d'une fonction anonyme que l'appel n'a pas fournis.
+    std::vector<std::string> nonFournis;
 };
 
 enum class Format { Court, Long, CourtE, LongE, CourtG, LongG, Hex, Rationnel, Plus, Banque };
@@ -379,6 +381,10 @@ public:
     // MATLAB n'appelle alors ni subsref ni subsasgn, l'indexation à
     // l'intérieur d'une méthode reste celle du langage.
     bool dansMethodeDe(const std::string& classe) const;
+    // Lève « Not enough input arguments. » si NOM, qui n'est pas une
+    // variable, est un argument que l'appel en cours n'a pas fourni : ce
+    // n'est alors ni un nom inconnu, ni la fonction du même nom.
+    void exigerFourni(const std::string& nom) const;
     bool dansAccesseur(const std::string& accesseur) const;
     std::vector<Valeur> appelerMethode(const Valeur& objet, const std::string& methode,
                                        std::vector<Valeur> args, int nargout);

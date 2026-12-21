@@ -728,6 +728,34 @@ ignore = @(x, ~) x;
 assert(ignore(1, 2) == 1, 'un ~ compte pour un argument');
 clear identite constante compte ignore
 
+%% ------- un argument non fourni : « Not enough input arguments. »
+% Lire un parametre que l'appel n'a pas donne accusait un nom inconnu, ou
+% appelait la fonction du meme nom ; MATLAB dit que l'argument manque.
+% Les natives disent la meme chose, sans leur nom : « Error using sin »
+% le porte deja.
+manquants = {@() sommeDeDeux(1), @() sommeDeDeux(), @() homonyme(), @() sin(), ...
+             @() readtable(), @() uitable(), @() feval(@(a, b) a + b, 1), ...
+             @() indexeManquant(1)};
+for iManquant = 1:numel(manquants)
+    messageManquant = '';
+    try
+        manquants{iManquant}();
+    catch e
+        messageManquant = [e.identifier ' ' e.message];
+    end
+    assert(strcmp(messageManquant, 'MATLAB:minrhs Not enough input arguments.'), ...
+           [func2str(manquants{iManquant}) ' : ' messageManquant]);
+end
+messageManquant = '';
+try
+    sin(1, 2);
+catch e
+    messageManquant = [e.identifier ' ' e.message];
+end
+assert(strcmp(messageManquant, 'MATLAB:TooManyInputs Too many input arguments.'));
+assert(argumentPresent() == 0 && argumentPresent(3) == 1, 'exist et nargin ne levent rien');
+clear manquants iManquant messageManquant
+
 %% ------- NUM2STR garde cinq chiffres significatifs, comme MATLAB
 % Le « %.4g » rendait '3.142' pour pi ; MATLAB documente '3.1416', et
 % garde quatre chiffres apres celui des unites du plus grand element.
@@ -947,4 +975,21 @@ function ok = verifierRefus(f)
     catch
         ok = true;
     end
+end
+
+function y = sommeDeDeux(a, b)
+    y = a + b;
+end
+
+function y = homonyme(pi)
+    y = pi;
+end
+
+function y = indexeManquant(a, b)
+    y = a + b(1);
+end
+
+function r = argumentPresent(valeur)
+    r = nargin;
+    if exist('valeur', 'var') ~= r, r = -1; end
 end

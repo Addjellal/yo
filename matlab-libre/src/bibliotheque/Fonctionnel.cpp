@@ -199,7 +199,7 @@ FONCTION(fnCellfun) {
         fonction = Valeur::poignee(f);
     }
     std::vector<Valeur> entrees(args.begin() + 1, args.begin() + (long)o.finDonnees);
-    if (entrees.empty()) erreur("MATLAB:minrhs", "Not enough input arguments to 'cellfun'.");
+    if (entrees.empty()) erreur("MATLAB:minrhs", "Not enough input arguments.");
     std::size_t n = entrees[0].nelem();
     return appliquerSur(it, fonction, entrees, true, o, nargout, entrees[0].dims, n);
 }
@@ -215,7 +215,7 @@ FONCTION(fnArrayfun) {
         fonction = Valeur::poignee(f);
     }
     std::vector<Valeur> entrees(args.begin() + 1, args.begin() + (long)o.finDonnees);
-    if (entrees.empty()) erreur("MATLAB:minrhs", "Not enough input arguments to 'arrayfun'.");
+    if (entrees.empty()) erreur("MATLAB:minrhs", "Not enough input arguments.");
     std::size_t n = entrees[0].nelem();
     return appliquerSur(it, fonction, entrees, false, o, nargout, entrees[0].dims, n);
 }

@@ -271,6 +271,20 @@ const Valeur* Interpreteur::trouverVariable(const std::string& nom) const {
     return p.englobante ? chercherDansChaine(p, nom) : nullptr;
 }
 
+void Interpreteur::exigerFourni(const std::string& nom) const {
+    for (const Portee* p = &portee(); p; p = p->englobante.get()) {
+        bool absent = false;
+        if (p->anonyme) {
+            for (const std::string& a : p->nonFournis) absent = absent || a == nom;
+        } else if (p->fonction) {
+            const std::vector<std::string>& entrees = p->fonction->entrees;
+            for (std::size_t k = (std::size_t)std::max(p->nargin, 0); k < entrees.size(); ++k)
+                absent = absent || entrees[k] == nom;
+        }
+        if (absent) erreur("MATLAB:minrhs", "Not enough input arguments.");
+    }
+}
+
 bool Interpreteur::existeVariable(const std::string& nom) const {
     return trouverVariable(nom) != nullptr;
 }
@@ -1326,6 +1340,7 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
     for (std::size_t k = 0; k < f.parametres.size(); ++k) {
         if (f.parametres[k] == "~") continue;
         if (k < args.size()) portee->variables[f.parametres[k]] = args[k];
+        else portee->nonFournis.push_back(f.parametres[k]);
     }
     if (!f.parametres.empty() && f.parametres.back() == "varargin") {
         Valeur reste = Valeur::celluleDims({1, 0});
@@ -1409,7 +1424,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     if (f->variadiqueEntree()) fixes -= 1;
     if (!f->variadiqueEntree() && args.size() > f->entrees.size())
         erreur("MATLAB:TooManyInputs",
-               "Too many input arguments to function '" + f->nom + "'.");
+               "Too many input arguments.");
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = f->nom;
     // la portée fait vivre tout le fichier de la fonction, le temps qu'elle
@@ -2451,6 +2466,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
     if (baseNoeud->type == TypeN::Ident) {
         const std::string& nom = baseNoeud->texte;
         const Valeur* v = trouverVariable(nom);
+        if (!v) exigerFourni(nom);
         if (v && !n->acces.empty() && v->classe != Classe::Objet &&
             v->classe != Classe::Fonction) {
             debut = lireSansCopie(nom, n, courant);
@@ -2820,6 +2836,7 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
         case TypeN::Ident: {
             const Valeur* v = trouverVariable(n->texte);
             if (v) return {*v};
+            exigerFourni(n->texte);
             std::vector<Valeur> args;
             auto r = appeler(n->texte, args, nargout < 0 ? 1 : nargout);
             return r;
