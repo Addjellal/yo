@@ -7,7 +7,16 @@ le rendu sont bâtis), `developpeur.md` (compiler, ajouter une fonction,
 conventions), `reference-matlab/hors-fonctions.md` (ce qui diffère de
 MATLAB, domaine par domaine).
 
-Dernière mise à jour : 6 décembre 2026. Le but est désormais celui d'un
+**Dernière mise à jour : 21 décembre 2026.** La session du 19 au 21
+décembre a fait coordonner trois équipes. La PR 19 (E17 éclairage et
+`shading interp`, E18 `ginput` et bulles de données, E72 axe donné en
+tête) est fusionnée en `e4ec01a` ; la nuit du 21 sur `main` est verte.
+**Deux PR restent ouvertes**, à finir d'abord : la PR 20 (langage : E68,
+E70, `noemptymatch`) et la PR 21 (second lot de l'éditeur Simulink).
+Leur état exact et ce qui leur manque sont à la section 6, « Où l'on en
+est au 21 décembre ».
+
+Mise à jour précédente : 6 décembre 2026. Le but est désormais celui d'un
 clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
 **`ecarts-clone.md`** (soixante-six écarts, par domaine, avec l'ordre
 suivi), à lire juste après cette fiche. La session des 1er-4 décembre y a
@@ -248,6 +257,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `5557ae6` → `fa722f4` | **E21 : `uicontrol`**, `uipanel`, `uibuttongroup`, vrais widgets du bureau, rappels dans le fil de calcul, `uiwait`/`uiresume`/`waitfor`, `guidata`, `findobj` sur tout l'arbre ; **E22 : les boîtes standard**. La nuit macOS a fait trouver une figure publiée à moitié construite (`7050dab`). (Équipe C, PR 15, qui remplace la PR 11.) |
 | `3830086` → `753903d` | **P43, troisième étape** : cumuls, tris, ensembles, `mod`/`rem`/`idivide`, opérations sur les bits, `typecast`, deux-points exacts sur les entiers de 64 bits ; **E3** : attributs d'accès des classes ; **E4** : événements et écouteurs ; **E5** : `matlab.unittest`, en langage MATLAB (`toolbox/matlab/+matlab/+unittest`), et `matlibre --test`. Trouvé par la nuit : la pile manquait avant la limite de 400 appels (plantage sous Windows, dont la pile est de 2 Mo, et sous ASan) — `exigerPile` et `FilPile` (`src/coeur/Pile.cpp`), fils de calcul à 64 Mo, réserve de 64 Mo des exécutables Windows. Une revue `code-review` au niveau max puis une xhigh y ont trouvé 22 défauts, tous corrigés. (Équipe A, PR 13, fusionnée le 14 décembre en `62a50f3`.) |
 | `15ff432` → `6091cc0` | **E67** : `figure`, `gcf` et `clf` laissent la figure sans axe, qui naît au premier tracé ; `title(ax,…)`, `xlim(ax,…)`, `legend(ax,…)`… visent leur axe sans en créer ailleurs, `title(ax,…)` rend le titre de `ax`, `delete` d'un axe garde l'axe courant. Le test des gestes du bureau, qui échouait au hasard sous charge, attend que la vue montre le moteur (la vue était parfois redimensionnée par la mise en page). (Équipe B, PR 17, fusionnée le 14 décembre en `a216a8b`.) |
+| `ed36766` → `418766c` | **E17** : `shading interp` en vrai dégradé (mailles découpées en triangles unis, même image en SVG, PNG et fenêtre) ; l'éclairage — `light`, `lighting`, `material`, `camlight`, FaceLighting, AmbientStrength…, normales —, couleurs vérifiées contre NumPy ; `lighting phong` lu `gouraud` avec un avertissement (pages Surface et Patch). **E18** : `ginput` au bureau (Suppr et Retour arrière retirent le dernier point, choix propre à MatLibre), `datatip`, `datacursormode`, le bouton du curseur de données ; un clic sans outil **ajoute** une bulle (la page montre des bulles persistantes), le curseur remplace sauf avec Maj. **E72** : `plot(ax,…)`, `surf`, `hold(ax,…)`, `cla(ax)`… visent `ax` sans en faire l'axe courant. Une relecture `code-review` (high) a trouvé sept défauts, tous corrigés avec un test (`00a28a8`, `4ee3230`, `418766c`). (Équipe graphiques, PR 19, fusionnée le 20 décembre en `e4ec01a`.) |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -285,6 +295,35 @@ modèle servi. Ce qu'on en retient :
   nuit en cours. Elle dure deux heures (ASan, couverture) : la lancer une
   fois la branche stable. La nuit seule trouve ce qui ne se voit que sous
   Windows ou macOS (la pile de 2 Mo de MinGW, la mesure de pile de macOS).
+
+**La session du 19 au 21 décembre** : un coordinateur et trois
+sous-sessions Opus — graphiques (effort high), langage (xhigh), Simulink
+(high) —, deux à la fois au plus, puis trois quand les deux premières
+attendaient leur nuit. Ce qu'on en retient de plus :
+
+- Chaque équipe atteint la limite de cinq heures en trois à quatre
+  heures de travail ; elle s'arrête sans prévenir (`get_session` le dit :
+  « You've hit your 5-hour limit · resets … »). On la relance d'un
+  `send_message` après l'heure annoncée. Un rappel programmé
+  (`send_later`, toutes les deux heures) est le filet : une équipe qui
+  finit ou s'arrête n'écrit pas toujours.
+- **Relire chaque PR avant de proposer la fusion** : `code-review` au
+  niveau high, sur le numéro de la PR, a trouvé sept défauts réels dans
+  la PR 19 et quatre dans la PR 20, que leurs équipes avaient laissés
+  passer, batterie verte. Renvoyer les constats à l'équipe, qui vérifie
+  chacun sur le code et la page MathWorks avant de corriger (l'un d'eux
+  était à moitié faux).
+- Repasser ici la batterie sur la **fusion** des PR entre elles
+  (`git merge-tree`, puis un worktree où l'on fusionne), pas seulement
+  sur chaque branche : la PR suivante n'est plus testée par la CI une
+  fois `main` avancé.
+- **La fusion d'une PR demande l'accord explicite de l'utilisateur** :
+  le filtre de la session refuse `gh api -X PUT …/pulls/<n>/merge` sur un
+  accord vague (« fais au mieux ») ; l'utilisateur l'autorise pour la
+  commande exacte, une PR à la fois.
+- La nuit seule a trouvé un écart de `std::regex` entre la libc++ de
+  macOS et la libstdc++ de Linux (correspondances vides) : une
+  bibliothèque standard n'est pas la même partout.
 
 ## 4. Les pièces récentes, et où elles sont
 
@@ -483,6 +522,59 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 ## 6. Ce qui reste, par ordre d'intérêt
 
+### Où l'on en est au 21 décembre
+
+`main` est à `e4ec01a` (PR 19 fusionnée), nuit du 21 verte. Accordés par
+l'utilisateur le 19 décembre : E17 et E18 en entier, le second lot
+Simulink réduit (E35, E37, E39, E38 sans le Simulation Data Inspector),
+E72, E70 et E65 ajoutés aux lots, et `noemptymatch` (MATLAB ignore par
+défaut les correspondances vides de `regexp` et `regexprep`). Non pris :
+E69.
+
+**À finir d'abord, dans cet ordre :**
+
+1. **PR 20, langage** (branche `claude/langage-defauts-1797695501`,
+   sous-session `session_01FZoJkMVXu9HspbQi72RiBr`, Opus xhigh) :
+   E68 (valeurs par défaut évaluées une fois par classe, `clear classes`,
+   classe rechargée quand son fichier change), E70 (`\<` et `\>`,
+   cellules de motifs dans `regexprep`, `path(p)` qui remplace),
+   `noemptymatch`. Les quatre défauts de la relecture sont corrigés
+   (`9d5edcd`, `2ce6e03`, `e830b56`). Poussé : `e830b56`. La batterie
+   complète est verte ici sur `e830b56` et sur sa fusion avec la PR 19.
+   **La nuit sur `e830b56` est rouge sur macOS seulement** :
+   `regexprep('abc','^','__','emptymatch')` ne rend pas `'__abc'`
+   (`test_texte_es`, ligne 75) — la libc++ d'Apple traite autrement les
+   correspondances vides de `std::sregex_iterator`. Le correctif demandé :
+   une boucle de recherche écrite à la main pour `'emptymatch'`, qui
+   avance d'un caractère après une correspondance vide. L'équipe avait
+   des commits non poussés (`79f5e17`, `4b6d187`) quand la limite l'a
+   arrêtée le 20 au soir. Ensuite : batterie, nuit verte, fusion avec
+   `main` vérifiée ici, accord de l'utilisateur, fusion.
+2. **PR 21, Simulink** (branche `claude/simulink-editeur-1797720249`,
+   sous-session `session_01FZoJkLmJuoB71KyFP2WZRv`, Opus high) : poussés
+   E35 (brancher un fil depuis un fil, relier par Ctrl+clic, `6eb4f42`),
+   E37 (Ctrl+G, renommer par le nom, `67b5524`), E39 (annotations et
+   zones dans le modèle, le `.slx` et l'éditeur, `348fa42`) ; CI rapide
+   verte. Restent E38 réduit (Lecture, Pause, Pas à pas, Arrêt, temps
+   simulé, valeurs sur les fils) et E65 ; des commits non poussés
+   (`10e79b0`, `89f6324`). Ni nuit ni relecture encore ; la branche part
+   de `ab165fc` et devra être confrontée au `main` qui a reçu la PR 19.
+3. **Les documents** : `etat.md`, `ecarts-clone.md` et
+   `venir-de-matlab.md` disent E17, E18 et E72 faits ; y ajouter E68,
+   E70, E35, E37, E39, E38, E65 quand leurs PR seront fusionnées.
+
+Les deux sous-sessions gardent leur contexte : un `send_message` les
+relance (« la limite est remise à zéro, reprends où tu en étais »). Si
+elles ne répondent plus, une nouvelle sous-session reprend la branche.
+
+**Ensuite, l'ordre de `ecarts-clone.md`** : le point 11 (E11, E12, E13
+`jsondecode` natif, E25 éditeur de variables, E26, E27), puis le moteur
+Simulink (E44, E45, E43, E42) et Simscape E47, puis la performance (E60).
+E69 (défauts des objets) et E71 (`matlab.unittest`, la suite) attendent
+un accord. Le reste d'E1 (P43) se fait sujet par sujet.
+
+### Le détail, du 14 décembre
+
 **Depuis décembre 2026, la suite est le tableau `ecarts-clone.md`**, dans
 l'ordre de sa dernière section, accordé par l'utilisateur. Ses points 1 à
 6 sont faits, et E64 (section 3) ; le point 8 (E21, E22) et E16 en entier
@@ -628,11 +720,13 @@ Pour **la suite du clone**, coller ce message :
 >
 > Regarde d'abord les PR ouvertes et les derniers résultats de
 > l'intégration continue (rapide et nuit : Linux, macOS, Windows, ASan,
-> TSan, couverture) ; corrige ce qui y est rouge. Puis reprends l'ordre de `ecarts-clone.md` là où il s'est
-> arrêté (section 6 de `reprise.md`) : E17 et E18, E68 (accordé, lot à
-> part), puis le second lot de l'éditeur Simulink. Pose-moi en une seule
-> fois, au début, les questions qui demandent mon accord, chacune avec
-> ta recommandation.
+> TSan, couverture) ; corrige ce qui y est rouge. Puis finis les deux PR
+> ouvertes, dans l'ordre de la section 6 (« Où l'on en est au
+> 21 décembre ») : la PR 20 (langage, nuit rouge sur macOS), puis la
+> PR 21 (second lot de l'éditeur Simulink). Relis chacune avec
+> `code-review` avant de me proposer sa fusion. Ensuite, reprends l'ordre
+> de `ecarts-clone.md`. Pose-moi en une seule fois, au début, les
+> questions qui demandent mon accord, chacune avec ta recommandation.
 >
 > Tu peux coordonner des équipes en sous-sessions (une ou deux à la
 > fois, pour le quota ; chacune sur sa branche et sa PR), en donnant
