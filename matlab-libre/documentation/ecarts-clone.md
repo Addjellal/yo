@@ -11,7 +11,15 @@ l'interpréteur le 1er décembre 2026.
 Il se tient à jour à chaque session : un écart comblé est marqué
 **fait**, avec son commit.
 
-**État au 14 décembre 2026.** Fusionnée le 14 décembre (PR 13,
+**État au 21 décembre 2026.** Fusionnée le 20 décembre (PR 19,
+`e4ec01a`), la PR de l'équipe graphiques : E17 (`shading interp` en
+vrai dégradé, l'éclairage), E18 (`ginput` au bureau, bulles de données,
+curseur de données) et E72 (un axe donné en tête est visé). En cours,
+PR ouvertes : E68 et E70 (PR 20, avec `noemptymatch`, accordé le
+19 décembre), E35, E37, E39, puis E38 réduit et E65 (PR 21) ; l'état
+de chacune est dans `reprise.md`, section 6.
+
+État au 14 décembre 2026. Fusionnée le 14 décembre (PR 13,
 `62a50f3`), la PR de l'équipe langage : la troisième étape de P43 (E1 :
 cumuls, tris, ensembles, `idivide`, opérations sur les bits, `typecast`,
 deux-points exacts sur les entiers de 64 bits), E3 (attributs d'accès
@@ -103,8 +111,8 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 |---|---|---|---|---|---|
 | E15 | **Fait** (`94a0994`). **Zoom, déplacement et rotation 3D à la souris** dans la fenêtre de figure : molette, glisser, double-clic, la barre d'outils (loupe, loupe arrière, main, rotation, restaurer la vue), `zoom on`, `pan on`, `rotate3d on` effectifs ; le geste entre dans la figure du moteur (`xlim`, `view` le rendent). Restent le curseur de données (E18) et le zoom d'un axe en perspective | ●●● | M | faible | |
 | E16 | **P10 — PNG sans dépendance. Fait** : les images (`0cf7e34`, `imread` et `imwrite` en PNG, tous types, comprimé), puis l'export des figures (`97a87d0`, corrections `f6bb560`, `e4e3ffe`, `7285161`) : `print -dpng`, `saveas(…,'png')`, `exportgraphics`, la toile tramée sans Qt, avec une police de traits embarquée (Hershey, domaine public, accordée le 7 décembre) et l'anticrénelage. `print` à 150 dpi par défaut (la page ne le dit pas : doute dans `hors-fonctions.md`, accordé le 11 décembre). JPEG, TIFF, PDF, EPS, EMF et l'imprimante lèvent une erreur | ●●● | L | faible | |
-| E17 | **Éclairage 3D** (`light`, `lighting`, `material`, `camlight`) et **`shading interp`** en vrai dégradé | ●● | M | faible | |
-| E18 | Curseur de données (`datatip`, clic sur une courbe), `ginput` | ●● | M | faible | |
+| E17 | **Fait** (PR 19, `ed36766`, `07d3058`, `418766c` ; fusionnée le 20 décembre en `e4ec01a`, accordé le 19 décembre). Mailles découpées en triangles unis (même image en SVG, PNG et fenêtre) ; modèle d'éclairage des pages MathWorks, vérifié contre NumPy ; `lighting phong` lu `gouraud` avec un avertissement. **Éclairage 3D** (`light`, `lighting`, `material`, `camlight`) et **`shading interp`** en vrai dégradé | ●● | M | faible | |
+| E18 | **Fait** (PR 19, `4108c1d`, `00a28a8`, `4ee3230`, accordé le 19 décembre). `ginput` au bureau, erreur sans écran ; `datatip`, `datacursormode`, bouton du curseur ; un clic sans outil ajoute une bulle, le curseur remplace sauf avec Maj ; Suppr et Retour arrière retirent un point de `ginput` (choix de MatLibre, `hors-fonctions.md`). Curseur de données (`datatip`, clic sur une courbe), `ginput` | ●● | M | faible | |
 | E19 | Limites du rendu (`hors-fonctions.md`) : faces sécantes non découpées, `latex` sans `\frac`, textes multilignes en cellule, `NumColumns` de la légende, graduations qui s'inclinent d'elles-mêmes, axes polaires sans graduation angulaire | ● à ●● | M chacun | faible | |
 | E20 | Format `.fig` (non public : on ne lira pas celui de MathWorks) ; un `savefig`/`openfig` dans un format libre propre à MatLibre | ● | M | faible | |
 
@@ -145,11 +153,11 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 | E32 | **Fait** (`744a37f`). **P32 — la bibliothèque sous les noms de Simulink** : familles « Sources, Sinks, Continuous, Discrete, Math Operations, Signal Routing… » et blocs « Sine Wave », « Transfer Fcn », « Repeating Sequence Interpolated », au lieu des identifiants internes (`repeatingsequenceinterpolated`) et de familles en français. On ne trouve pas ce qu'on ne reconnaît pas | ●●● | S | faible | visible |
 | E33 | **Fait** (`e3308c0`). **Le Scope qui s'ouvre** : double-clic sur un Scope montre ses courbes (une fenêtre par Scope, axes par entrée), comme dans Simulink ; aujourd'hui la simulation ouvre une figure `simplot` de tous les signaux | ●●● | M | faible | visible |
 | E34 | **Fait** (`3059ec9`, `3e41981`, `c93cd82`) : copier, couper, coller (Ctrl+C/X/V), tourner et retourner (Ctrl+R, Ctrl+I), menu du bloc ; l'orientation s'écrit dans le `.slx` comme Simulink la range. Reste dupliquer par Ctrl+glisser | ●●● | M | faible | |
-| E35 | **Brancher un fil** depuis un fil existant (clic droit-glisser ou Ctrl), relier deux blocs en choisissant l'un puis Ctrl+clic sur l'autre | ●●● | M | moyen (toile) | |
+| E35 | **En cours** (PR 21, `6eb4f42`). **Brancher un fil** depuis un fil existant (clic droit-glisser ou Ctrl), relier deux blocs en choisissant l'un puis Ctrl+clic sur l'autre | ●●● | M | moyen (toile) | |
 | E36 | **Fait** (`66054c5`). **Insertion rapide** : double-clic sur le fond, taper « gain », Entrée — le geste le plus employé des habitués | ●● | S | faible | |
-| E37 | **Créer un sous-système à partir de la sélection** (Ctrl+G), renommer un bloc en cliquant son nom, nom affiché sous le bloc | ●● | M | moyen | |
-| E38 | Bouton Lecture / Pas à pas / Arrêt, temps courant de la simulation dans la barre d'état, valeurs affichées sur les fils (`Port Value Display`), Simulation Data Inspector | ●● | L | moyen | |
-| E39 | **Annotations** (texte libre sur le schéma), zones (`Area`) | ●● | S (éditeur) + S (moteur et `.slx`) | faible | |
+| E37 | **En cours** (PR 21, `67b5524`). **Créer un sous-système à partir de la sélection** (Ctrl+G), renommer un bloc en cliquant son nom, nom affiché sous le bloc | ●● | M | moyen | |
+| E38 | **En cours, réduit** (PR 21 ; sans le Simulation Data Inspector, accordé le 19 décembre). Bouton Lecture / Pas à pas / Arrêt, temps courant de la simulation dans la barre d'état, valeurs affichées sur les fils (`Port Value Display`), Simulation Data Inspector | ●● | L | moyen | |
+| E39 | **En cours** (PR 21, `348fa42`). **Annotations** (texte libre sur le schéma), zones (`Area`) | ●● | S (éditeur) + S (moteur et `.slx`) | faible | |
 | E40 | Navigateur de modèle (arborescence des sous-systèmes), bibliothèques d'utilisateur, recherche de blocs par mot | ● | M | faible | |
 | E41 | Masques édités à la souris (éditeur de masque, icône du masque) — voir E44 | ● | L | moyen | |
 
@@ -301,22 +309,22 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
 | E64 | **Fait** (`6e90420`, accordé le 6 décembre). **Les poignées de figure** : `f = figure` rend l'objet `matlab.ui.Figure` (`f.Name = ...`, `f.Number`, `double(f)`), le numéro tient lieu de poignée (`get(1,'Name')`, `set(1,...)`), `groot` et `0` sont la racine, `f == gcf` compare ; Color, NumberTitle, Visible, Tag, Units, CurrentAxes ; une poignée s'affiche par ses propriétés, comme MATLAB. Restent `UserData` et les valeurs par défaut (`set(groot,'default…')`, qui avertit) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
-| E65 | Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
+| E65 | **En cours** (PR 21). Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
 | E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
 | E67 | **Fait** (PR 17, `15ff432` à `6091cc0`, fusionnée le 14 décembre en `a216a8b` ; accordé le 11 décembre). `figure`, `gcf` et `clf` laissent la figure sans axe ; l'axe naît au premier tracé, à `gca`, `axes`, `subplot`, `hold`, `title`… (pages `figure`, `newplot`, `gca` citées dans le commit) ; le contournement du premier `uicontrol` est retiré. En route : `title(ax,…)`, `xlim(ax,…)`, `legend(ax,…)`… visent leur axe sans en créer ailleurs, `title(ax,…)` rend le titre de `ax`, et `delete` d'un axe garde l'axe courant. Reste : E72 | ●● | M | moyen (tous les tests graphiques) | visible (accordé) |
-| E68 | **Valeurs par défaut des propriétés** évaluées à chaque objet construit, alors que MATLAB les évalue une seule fois (`x = rand` diffère d'un objet à l'autre, `m = containers.Map()` n'est pas partagée) ; une `Constant`, elle, l'est déjà une fois par classe (`2060483`). Détail et citation dans `hors-fonctions.md`. Vérifier d'abord les fichiers de la boîte à outils qui en dépendraient. **Accordé le 14 décembre**, lot à part | ●● | M | moyen (toolbox) | visible (accordé) |
+| E68 | **En cours** (PR 20, `b4ff0ed`, `e830b56` : nuit rouge sur macOS, voir `reprise.md`). **Valeurs par défaut des propriétés** évaluées à chaque objet construit, alors que MATLAB les évalue une seule fois (`x = rand` diffère d'un objet à l'autre, `m = containers.Map()` n'est pas partagée) ; une `Constant`, elle, l'est déjà une fois par classe (`2060483`). Détail et citation dans `hors-fonctions.md`. Vérifier d'abord les fichiers de la boîte à outils qui en dépendraient. **Accordé le 14 décembre**, lot à part | ●● | M | moyen (toolbox) | visible (accordé) |
 | E69 | **Objets, signalés en route par l'équipe langage** (à reproduire et à confronter à la documentation au début du lot) : les éléments d'un tableau d'objets poignées perdent leur identité (`delete(els)` échoue, `r.Hs(2).X = 5` refusé), `==` entre poignées, `@MaClasse`, `import`, une classe du dossier courant hors du chemin, `mfilename` dans une méthode, `obj = obj@Parent(args);` refusé par l'analyseur, une sous-classe d'`MException` levée par `throw`, `o'` face à `o + 1` sur des méthodes privées, un écouteur dont le rappel capture sa source qui reste en mémoire (pas de ramasse-cycles) | ●● | M | moyen (cœur) | |
-| E70 | **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
+| E70 | **En cours** (PR 20, `cf79a16`, `84e3b92`, `2ce6e03`, avec `noemptymatch` `7c9d882`, `9d5edcd`). **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
 | E71 | **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
-| E72 | **Un axe donné en tête ignoré** (trouvé par la relecture de la PR 17) : `surf(ax,…)`, `mesh(ax,…)`, `scatter(ax,…)` tracent dans la figure courante quand `ax` est dans une autre ; `plot(ax,…)`, `hold(ax,…)`, `grid(ax,…)`, `axis(ax,…)`, `cla(ax)`, `xticks(ax,…)`, `xticklabels(ax,…)` agissent sur l'axe courant ; `ishold(ax)` ne lit pas son argument. Défaut antérieur à E67 ; `title`, `xlim`, `legend`, `colorbar`, `view`… lisent déjà leur axe (PR 17) | ●● | S | faible | |
+| E72 | **Fait** (PR 19, `3883e50`). **Un axe donné en tête ignoré** (trouvé par la relecture de la PR 17) : `surf(ax,…)`, `mesh(ax,…)`, `scatter(ax,…)` tracent dans la figure courante quand `ax` est dans une autre ; `plot(ax,…)`, `hold(ax,…)`, `grid(ax,…)`, `axis(ax,…)`, `cla(ax)`, `xticks(ax,…)`, `xticklabels(ax,…)` agissent sur l'axe courant ; `ishold(ax)` ne lit pas son argument. Défaut antérieur à E67 ; `title`, `xlim`, `legend`, `colorbar`, `view`… lisent déjà leur axe (PR 17) | ●● | S | faible | |
 
 ## Ordre proposé
 
 Les points 1 à 6 sont faits, avec E64 monté juste après le point 5, le
 point 8 (E21, E22) le 11 décembre, la troisième étape du **point 7**
 (P43) et le **point 10** (E3, E4, E5) le 14 décembre (voir l'état en
-tête), avec E67. Ensuite : E17 et E18 (équipe graphiques, après la
-remise à zéro du quota le 18 décembre), le point 9 ; E68 en lot à part.
+tête), avec E67. E17, E18 et E72 le 20 décembre (PR 19). En cours :
+E68 et E70 (PR 20), le point 9 (PR 21). Ensuite : le point 11.
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)

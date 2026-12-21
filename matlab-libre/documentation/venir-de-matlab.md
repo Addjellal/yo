@@ -88,7 +88,7 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
 | `m = new_system('m')` | une poignée (un nombre) | une **structure** : le modèle comme valeur | Forme propre à MatLibre : chaque `add_block(m, ...)` rend un nouveau modèle, qu'on reprend (`m = add_block(m, ...)`). Elle part des mêmes réglages que la forme par nom ; dans `sim(m, T)`, `yout` est un tableau. Pour du code qui doit tourner dans MATLAB, écrire `new_system('m')` sans reprendre la sortie. |
 | `colormap(parula)` | la palette par défaut | erreur : `parula` n'existe pas | La palette par défaut est **viridis** : les valeurs de parula appartiennent à MathWorks. Les figures n'ont donc pas les couleurs de MATLAB ; les séries de tracés, elles, les ont (bleu `#0072BD`, orange…). |
 | `get(h, 'Color')` | `[0 0.4470 0.7410]` | `[0 0.4471 0.7412]` | La lecture rend le triplet, comme MATLAB, à 1/255 près (une couleur est rangée sur 8 bits) ; `'none'`, `'flat'`… restent du texte, et `findobj('Color','r')` trouve une courbe posée en `[1 0 0]`. |
-| `intmax('int64')` | `9223372036854775807` | `9223372036854775807` | `int64` et `uint64` sont exacts sur leurs 64 bits — l'affichage, `int64(2)^62 + 1`, les comparaisons, l'indexation, la concaténation, `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `sprintf('%d')`, `num2str` et les `.mat` —, mais pas encore `cumsum`, `sort`, `unique`, `idivide`, `bitshift`, `typecast` ni les deux-points : au-delà de 2^53, ils calculent en double. (Sans `'native'`, `sum` d'entiers rend un double, comme MATLAB.) |
+| `intmax('int64')` | `9223372036854775807` | `9223372036854775807` | `int64` et `uint64` sont exacts sur leurs 64 bits — l'affichage, `int64(2)^62 + 1`, les comparaisons, l'indexation, la concaténation, `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `sprintf('%d')`, `num2str` et les `.mat` —, `cumsum`, `sort`, `unique`, les ensembles, `idivide`, les opérations sur les bits, `typecast` et les deux-points ; d'autres fonctions (`round`, `find`, `diag`, `median`, `dec2bin`…) calculent encore en double au-delà de 2^53 (liste dans `hors-fonctions.md`). (Sans `'native'`, `sum` d'entiers rend un double, comme MATLAB.) |
 | `zeros(2)(1)`, `zeros(2.7)` | refusés | `0`, puis une matrice 2×2 | MatLibre est plus tolérant ; un code qui marche ici peut être refusé par MATLAB. |
 | `imread('a.jpg')`, `imwrite(I, 'a.tif')` | PNG, JPEG, TIFF… | refusés | Les images se lisent et s'écrivent en **PNG** (gris, couleur, palette, transparence, 1 à 16 bits, sans bibliothèque externe) et en PGM ou PPM texte ; JPEG, TIFF et BMP pas encore. |
 | `print('-dpng', ...)`, `savefig` | PNG, PDF, `.fig` | **PNG** et **SVG** | Une figure s'écrit en PNG (`print -dpng`, `saveas(f,'a.png')`, `exportgraphics`, à 150 points par pouce ou à `-rN`), tramé sans bibliothèque, ou en SVG ; PDF, EPS, JPEG et TIFF sont refusés, `savefig` écrit du SVG et `openfig` refuse le format de MathWorks. |
@@ -115,14 +115,17 @@ Et deux différences de fond :
 
 ## Ce qui manque
 
-- **Construire une interface** : ni `uicontrol`, ni `uifigure`, ni App
-  Designer ou GUIDE, et `uiwait` n'attend pas. Les figures portent des
-  tracés ; `input` lit le clavier.
-- **Interagir avec une figure** : le zoom, le déplacement et la
-  rotation 3D à la souris marchent comme dans MATLAB (molette, glisser,
-  double-clic, et la barre d'outils de la figure), mais pas le curseur de
-  données (`ginput` le dit) ; pas d'éclairage en 3D, et `shading interp`
-  donne la moyenne d'une maille au lieu d'un dégradé.
+- **Construire une interface** : `uicontrol`, `uipanel`,
+  `uibuttongroup`, `uiwait` et les boîtes standard (`msgbox`,
+  `questdlg`, `inputdlg`, `uigetfile`…) sont là ; `uifigure` et ses
+  composants (`uibutton`, `uigridlayout`…), App Designer et GUIDE
+  manquent.
+- **Interagir avec une figure** : le zoom, le déplacement, la rotation
+  3D, les bulles de données (`datatip`, `datacursormode`) et `ginput`
+  marchent dans les fenêtres du bureau ; sans écran, `ginput` lève une
+  erreur. L'éclairage (`light`, `lighting`, `material`, `camlight`) et
+  `shading interp` sont là ; deux faces qui se traversent ne sont pas
+  découpées.
 - **Les scripts vivants** (`.mlx`) et les figures `.fig`.
 - **Les interfaces externes** : MEX, Java (`usejava('jvm')` rend faux),
   Python, C++.
