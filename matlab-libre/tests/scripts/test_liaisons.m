@@ -216,6 +216,77 @@ un = typecast(uint16(1), 'uint8');
 assert(ordre == 'L' && un(1) == 1 || ordre == 'B' && un(1) == 0);
 assert(any(strcmp(computer('arch'), {'win64', 'glnxa64', 'maca64', 'maci64'})));
 
+% === Ce qu'une relecture a trouve ==========================================
+% Les reglages que seule la creation accepte.
+port = lancerEcho();
+t = tcpclient('localhost', port, 'ConnectTimeout', 5, 'EnableTransferDelay', false, 'Timeout', 3);
+assert(t.ConnectTimeout == 5 && ~t.EnableTransferDelay && t.Timeout == 3);
+erreurAttendue(@() tcpclient('localhost', port, 'ConnectTimeout', -1), ...
+               'MATLAB:tcpclient:invalidConnectTimeout');
+erreurAttendue(@() poser(t, 'ConnectTimeout', 7), 'MATLAB:class:SetProhibited');
+clear t
+echotcpip("off");
+% Une valeur arrivee a moitie reste pour la lecture suivante.
+[s, port] = lancerServeur();
+c = tcpclient('localhost', port, 'Timeout', 0.2);
+attendre(@() s.Connected);
+octets = typecast(uint32([1 2 3]), 'uint8');
+write(s, octets(1:7));
+attendre(@() c.NumBytesAvailable == 7);
+warning('off', 'MatLibre:liaison:read');
+assert(isequal(read(c, 2, 'uint32'), uint32(1)) && c.NumBytesAvailable == 3);
+warning('on', 'MatLibre:liaison:read');
+write(s, octets(8:12));
+attendre(@() c.NumBytesAvailable == 8);
+assert(isequal(read(c, 2, 'uint32'), uint32([2 3])));
+% « clear » ferme aussi une liaison dont le rappel nomme l'objet.
+compte = containers.Map('texte', '');
+configureCallback(c, 'terminator', @(~, ~) noter(compte, readline(c)));
+f = c.BytesAvailableFcn;
+assert(isa(f, 'function_handle') && contains(func2str(f), 'readline(c)'));
+clear f
+writeline(s, 'un');
+attendre(@() strcmp(compte('texte'), 'un;'));
+clear c
+attendre(@() ~s.Connected);
+s.ConnectionChangedFcn = @(~, ~) noter(compte, s.ServerPort);
+clear s
+s = tcpserver('localhost', port);
+% Un rappel qui supprime l'objet est le dernier.
+c = tcpclient('localhost', port);
+compte('texte') = '';
+configureCallback(c, 'terminator', @(src, ~) lireEtFermer(src, compte));
+attendre(@() s.Connected);
+write(s, sprintf('quit\na\nb\n'), 'char');
+attendre(@() ~isempty(compte('texte')));
+pause(0.05);
+assert(strcmp(compte('texte'), 'quit;') && ~isvalid(c));
+attendre(@() ~s.Connected);
+clear c
+% Un appareil qui parle plus vite que son rappel ne travaille ne retient pas
+% PAUSE : le rappel en redemande une a chaque fois.
+c = tcpclient('localhost', port);
+attendre(@() s.Connected);
+compte('texte') = '';
+configureCallback(c, 'terminator', @(src, ~) bavarder(src, s, compte));
+writeline(s, 'x');
+debut = tic;
+pause(0.3);
+assert(toc(debut) < 5);
+drawnow
+configureCallback(c, 'off');
+assert(numel(compte('texte')) > 4);
+% L'attente d'un travailleur n'appelle pas les rappels du programme.
+flush(c, 'input');
+compte('texte') = '';
+configureCallback(c, 'terminator', @(src, ~) noter(compte, readline(src)));
+writeline(s, 'seul');
+attente = parfeval(@() pause(0.2), 0);
+wait(attente);
+assert(isempty(compte('texte')));
+attendre(@() strcmp(compte('texte'), 'seul;'));
+clear c s attente
+
 disp('ok');
 
 function port = lancerEcho()
@@ -277,4 +348,18 @@ function erreurAttendue(f, identifiant)
         return
     end
     error('aucune erreur, %s attendue', identifiant);
+end
+
+function lireEtFermer(src, compte)
+    ligne = readline(src);
+    noter(compte, ligne);
+    if ligne == "quit"
+        delete(src);
+    end
+end
+
+function bavarder(src, serveur, compte)
+    noter(compte, readline(src));
+    writeline(serveur, 'x');
+    writeline(serveur, 'x');
 end

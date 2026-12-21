@@ -71,6 +71,26 @@ classdef tcpclient < matlibre_liaison
         end
     end
     methods (Access = protected)
+        function poser(t, nom, v)
+        % Les réglages que seule la création accepte.
+            switch nom
+                case 'ConnectTimeout'
+                    if ~(isnumeric(v) && isscalar(v) && isreal(v) && v > 0)
+                        error('MATLAB:tcpclient:invalidConnectTimeout', ...
+                              'ConnectTimeout must be a positive number of seconds.');
+                    end
+                    t.ConnectTimeout = double(v);
+                case 'EnableTransferDelay'
+                    if ~(isscalar(v) && (islogical(v) || isnumeric(v)))
+                        error('MATLAB:tcpclient:invalidTransferDelay', ...
+                              'EnableTransferDelay must be true or false.');
+                    end
+                    t.EnableTransferDelay = logical(v);
+                otherwise
+                    poser@matlibre_liaison(t, nom, v);
+            end
+        end
+
         function type = typeParDefaut(~, data)
             type = class(data);
             if strcmp(type, 'logical')

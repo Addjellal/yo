@@ -800,11 +800,13 @@ void testPortSerie() {
         verifier(ligne[1].vrai() && ligne[0].nelem() == 5 && ligne[0].re[0] == '3',
                  "port serie : une ligne sans sa fin");
         auto reste = appeler("matlibre_liaison_lire",
-                             {numero, Valeur::scalaire(3), Valeur::scalaire(5)});
+                             {numero, Valeur::scalaire(3), Valeur::scalaire(5),
+                              Valeur::scalaire(1)});
         verifier(reste[0].nelem() == 3 && reste[0].re[2] == 'Z', "port serie : le reste");
         // Rien n'arrive : le délai rend la main.
         auto rien = appeler("matlibre_liaison_lire",
-                            {numero, Valeur::scalaire(3), Valeur::scalaire(0.05)});
+                            {numero, Valeur::scalaire(3), Valeur::scalaire(0.05),
+                             Valeur::scalaire(1)});
         verifier(rien[0].nelem() == 0, "port serie : le delai");
         // Un second serialport sur le même port échoue (TIOCEXCL), sauf pour
         // l'administrateur, que le système laisse passer.

@@ -1089,7 +1089,7 @@ void Moteur::traiterGestes() {
 }
 
 void Moteur::programmerLiaisons() {
-    if (liaisonsProgrammees_ || !liaisonsASuivre()) return;
+    if (liaisonsProgrammees_ || !it_ || !liaisonsASuivre(*it_)) return;
     liaisonsProgrammees_ = true;
     QTimer::singleShot(20, this, &Moteur::traiterLiaisonsAuRepos);
 }
@@ -1140,10 +1140,11 @@ void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) 
         }
         // Une liaison TCP/IP ou serie a des rappels : on regarde souvent si
         // des octets sont arrives.
-        const bool liaisons = it_ && liaisonsASuivre();
-        if (liaisons && traiterLiaisons(*it_)) {
+        const bool liaisons = it_ && liaisonsASuivre(*it_);
+        if (liaisons && traiterLiaisons(*it_, echeance)) {
             viderSortie();
             publierFigures();
+            if (!sansFin && std::chrono::steady_clock::now() >= echeance) break;
             continue;
         }
         std::unique_lock<std::mutex> verrou(verrouGestes_);

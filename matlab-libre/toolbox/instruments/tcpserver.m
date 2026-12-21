@@ -24,8 +24,8 @@ classdef tcpserver < matlibre_liaison
 %      clear c s
 %
 %   Voir aussi TCPCLIENT, ECHOTCPIP, SERIALPORT.
-    properties
-        ConnectionChangedFcn = []
+    properties (Dependent)
+        ConnectionChangedFcn
     end
     properties (SetAccess = private)
         ServerAddress = "::"
@@ -66,8 +66,12 @@ classdef tcpserver < matlibre_liaison
                 error('MATLAB:tcpserver:invalidCallback', ...
                       'ConnectionChangedFcn must be a function handle.');
             end
-            t.ConnectionChangedFcn = f;
+            matlibre_liaison_rappel(t, t.numero, 'ConnectionChangedFcn', f);
             t.suivre();
+        end
+
+        function f = get.ConnectionChangedFcn(t)
+            f = matlibre_liaison_rappel(t, t.numero, 'ConnectionChangedFcn');
         end
 
         function v = get.Connected(t)

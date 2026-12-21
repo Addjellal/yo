@@ -15,10 +15,10 @@ classdef matlibre_liaison < handle
         Terminator = "LF"
         BytesAvailableFcnMode = "off"
         BytesAvailableFcnCount = 64
-        BytesAvailableFcn = []
         NumBytesWritten = 0
     end
     properties (Dependent, SetAccess = protected)
+        BytesAvailableFcn
         NumBytesAvailable
     end
     properties (Hidden, Access = protected)
@@ -28,6 +28,10 @@ classdef matlibre_liaison < handle
     methods
         function n = get.NumBytesAvailable(t)
             n = matlibre_liaison_etat(t.numero);
+        end
+
+        function f = get.BytesAvailableFcn(t)
+            f = matlibre_liaison_rappel(t, t.numero, 'BytesAvailableFcn');
         end
 
         function set.Timeout(t, v)
@@ -50,7 +54,7 @@ classdef matlibre_liaison < handle
         function data = read(t, count, datatype)
         %READ Lit des valeurs.
             if nargin < 2
-                data = matlibre_liaison_lire(t.numero, Inf, 0);
+                data = matlibre_liaison_lire(t.numero, Inf, 0, 1);
                 t.verifierLu(1, numel(data));
                 data = reshape(data, 1, []);
                 return
@@ -63,11 +67,9 @@ classdef matlibre_liaison < handle
             end
             [datatype, taille] = typeDe(datatype);
             count = double(count);
-            octets = matlibre_liaison_lire(t.numero, count * taille, t.Timeout);
-            n = floor(numel(octets) / taille);
-            t.verifierLu(count, n);
-            octets = reshape(octets(1:n * taille), 1, []);
-            data = t.enValeurs(octets, datatype, taille);
+            octets = matlibre_liaison_lire(t.numero, count * taille, t.Timeout, taille);
+            t.verifierLu(count, numel(octets) / taille);
+            data = t.enValeurs(reshape(octets, 1, []), datatype, taille);
         end
 
         function write(t, data, datatype)
@@ -140,15 +142,18 @@ classdef matlibre_liaison < handle
                     narginchk(2, 2);
                 case 'terminator'
                     narginchk(3, 3);
-                    t.BytesAvailableFcn = fonctionValide(varargin{1});
+                    rappel = fonctionValide(varargin{1});
                 case 'byte'
                     narginchk(4, 4);
                     n = varargin{1};
                     if ~(isnumeric(n) && isscalar(n) && n >= 1 && n == fix(n))
                         error('MATLAB:configureCallback:invalidCount', 'COUNT must be a positive integer.');
                     end
-                    t.BytesAvailableFcn = fonctionValide(varargin{2});
+                    rappel = fonctionValide(varargin{2});
                     t.BytesAvailableFcnCount = double(n);
+            end
+            if ~strcmp(mode, 'off')
+                matlibre_liaison_rappel(t, t.numero, 'BytesAvailableFcn', rappel);
             end
             t.BytesAvailableFcnMode = string(mode);
             t.suivre();
@@ -179,8 +184,12 @@ classdef matlibre_liaison < handle
             end
             for k = 1:2:numel(reglages)
                 nom = validatestring(reglages{k}, permis);
-                t.(nom) = reglages{k + 1};
+                t.poser(nom, reglages{k + 1});
             end
+        end
+
+        function poser(t, nom, v)
+            t.(nom) = v;
         end
 
         function suivre(t)

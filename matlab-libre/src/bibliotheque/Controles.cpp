@@ -1698,6 +1698,14 @@ FONCTION(fnDrawnow) {
     return r;
 }
 
+// DELAI secondes après DEBUT, un an au plus : au-delà, la durée convertie
+// déborderait.
+std::chrono::steady_clock::time_point apres(std::chrono::steady_clock::time_point debut,
+                                            double delai) {
+    return debut + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                       std::chrono::duration<double>(std::min(delai, 3.2e7)));
+}
+
 // pause : au bureau, l'attente traite les gestes, comme dans MATLAB ; en
 // console, elle dort par tranches, pour qu'un Ctrl-C l'interrompe.
 FONCTION(fnPause) {
@@ -1705,21 +1713,22 @@ FONCTION(fnPause) {
         return precedentPause(it, args, nargout);
     const double s = args[0].scal();
     if (!(s >= 0) || !std::isfinite(s)) return precedentPause(it, args, nargout);
-    traiterLiaisons(it);
+    const auto debut = std::chrono::steady_clock::now();
     if (it.crochetAttenteInterface) {
         if (s == 0) {
+            traiterLiaisons(it);
             if (it.crochetTraiterEvenements) it.crochetTraiterEvenements(it);
         } else {
             it.crochetAttenteInterface(it, [] { return false; }, s);
         }
         return {};
     }
-    if (s >= 3600) return precedentPause(it, args, nargout);
-    const auto fin = std::chrono::steady_clock::now() + std::chrono::duration<double>(s);
+    if (s >= 3600 && !liaisonsASuivre(it)) return precedentPause(it, args, nargout);
+    const auto fin = apres(debut, s);
     for (;;) {
         verifierInterruption();
-        const bool liaisons = liaisonsASuivre();
-        if (liaisons) traiterLiaisons(it);
+        const bool liaisons = liaisonsASuivre(it);
+        if (liaisons) traiterLiaisons(it, fin);
         const auto reste = fin - std::chrono::steady_clock::now();
         if (reste <= std::chrono::steady_clock::duration::zero()) break;
         const std::chrono::steady_clock::duration tranche =
@@ -1815,10 +1824,10 @@ int figureDesignee(Interpreteur& it, const Valeur& v) {
 // Dort DELAI secondes par tranches, pour qu'un Ctrl-C l'interrompe, ou
 // jusqu'à ce que FINI tienne.
 void dormir(Interpreteur& it, double delai, const std::function<bool()>& fini) {
-    const auto fin = std::chrono::steady_clock::now() + std::chrono::duration<double>(delai);
+    const auto fin = apres(std::chrono::steady_clock::now(), delai);
     while (!fini()) {
         verifierInterruption();
-        traiterLiaisons(it);
+        if (traiterLiaisons(it, fin) && fini()) break;
         const auto reste = fin - std::chrono::steady_clock::now();
         if (reste <= std::chrono::steady_clock::duration::zero()) break;
         const std::chrono::steady_clock::duration tranche = std::chrono::milliseconds(50);

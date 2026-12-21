@@ -88,6 +88,12 @@ void sansBlocage(Prise p) {
     fcntl(p, F_SETFL, fcntl(p, F_GETFL, 0) | O_NONBLOCK);
     // Un programme lancé par « system » ne doit pas tenir la liaison ouverte.
     fcntl(p, F_SETFD, FD_CLOEXEC);
+#ifdef SO_NOSIGPIPE
+    // macOS : écrire à un correspondant parti rend une erreur au lieu
+    // d'arrêter le programme.
+    const int un = 1;
+    setsockopt(p, SOL_SOCKET, SO_NOSIGPIPE, &un, sizeof un);
+#endif
 }
 void demarrerReseau() {}
 #endif
@@ -114,6 +120,10 @@ struct Liaison {
     // lui a déjà signalé.
     std::weak_ptr<ChampsStructure> objet;
     std::string classeObjet;
+    // L'interpréteur qui a posé les rappels : un travailleur de « parfeval »
+    // qui attend n'appelle pas ceux du programme.
+    const Interpreteur* maitre = nullptr;
+    std::map<std::string, Valeur> rappels;   // par propriété, sans l'objet (affaiblir)
     enum class Mode { Aucun, Octets, Ligne } mode = Mode::Aucun;
     unsigned long long pas = 64, signale = 0;
     std::string fin;
@@ -149,6 +159,13 @@ struct Liaison {
 #endif
         adresse.clear();
         port = 0;
+    }
+    void fermer() {
+        rompre();
+        if (ecoute != SANS_PRISE) fermerPrise(ecoute);
+        ecoute = SANS_PRISE;
+        mode = Mode::Aucun;
+        suivreConnexion = false;
     }
 };
 
@@ -385,9 +402,6 @@ std::vector<Valeur> fnTcpOuvrir(Interpreteur&, Arguments args, int) {
         sansBlocage(p);
         int un = 1;
         if (!args[3].vrai()) ::setsockopt(p, IPPROTO_TCP, TCP_NODELAY, (const char*)&un, sizeof un);
-#ifdef SO_NOSIGPIPE
-        ::setsockopt(p, SOL_SOCKET, SO_NOSIGPIPE, (const char*)&un, sizeof un);
-#endif
         bool etabli = ::connect(p, x->ai_addr, (socklen_t)x->ai_addrlen) == 0;
         if (!etabli && !enAttente()) continue;
         while (!etabli) {
@@ -791,17 +805,20 @@ std::vector<Valeur> fnPortsSerie(Interpreteur&, Arguments args, int) {
 
 // --- octets -------------------------------------------------------------------
 
-// matlibre_liaison_lire(l, n, delai) : N octets, ou ce qui est arrivé au
-// bout du délai ; N infini : tout ce qui est là, sans attendre.
+// matlibre_liaison_lire(l, n, delai, taille) : N octets, ou ce qui est
+// arrivé au bout du délai, par valeurs entières de TAILLE octets — le
+// début d'une valeur incomplète reste pour la lecture suivante ; N infini :
+// tout ce qui est là, sans attendre.
 std::vector<Valeur> fnLire(Interpreteur&, Arguments args, int) {
-    exigerArguments(args, 3, 3, "matlibre_liaison_lire");
+    exigerArguments(args, 4, 4, "matlibre_liaison_lire");
     auto l = liaisonDe(args[0]);
     const double n = args[1].scal();
     if (std::isfinite(n)) attendre(*l, args[2].scal(), [&] { return (double)l->recu.size() >= n; });
     else puiser(*l, 0);
     std::lock_guard<std::mutex> garde(l->verrou);
+    const std::size_t taille = (std::size_t)std::max(1.0, args[3].scal());
     const std::size_t pris = (std::size_t)std::min(n, (double)l->recu.size());
-    return {octets(l->prendre(pris))};
+    return {octets(l->prendre(pris - pris % taille))};
 }
 
 // matlibre_liaison_ligne(l, fin, delai) : [octets, trouve], jusqu'à la fin
@@ -907,20 +924,67 @@ std::vector<Valeur> fnVider(Interpreteur&, Arguments args, int) {
 std::vector<Valeur> fnFermer(Interpreteur&, Arguments args, int) {
     exigerArguments(args, 1, 1, "matlibre_liaison_fermer");
     std::shared_ptr<Liaison> derniere;
-    Registre& r = registre();
-    std::lock_guard<std::mutex> garde(r.verrou);
-    const auto trouve = r.liaisons.find((int)args[0].scal());
-    if (trouve != r.liaisons.end()) {
+    {
+        Registre& r = registre();
+        std::lock_guard<std::mutex> garde(r.verrou);
+        const auto trouve = r.liaisons.find((int)args[0].scal());
+        if (trouve == r.liaisons.end()) return {};
         derniere = std::move(trouve->second);
         r.liaisons.erase(trouve);
     }
+    // Un de ses rappels est peut-être en cours, qui la tient encore : elle
+    // se ferme maintenant, et n'en appelle plus.
+    std::lock_guard<std::mutex> garde(derniere->verrou);
+    derniere->fermer();
     return {};
+}
+
+// Un rappel qui nomme l'objet, « @(~,~) readline(t) », le capture : rangé
+// tel quel dans l'objet, il le tiendrait en vie, et « clear t » ne
+// fermerait rien. AFFAIBLIR y remplace l'objet par une coquille sans
+// champs, que RETABLIR remplit de nouveau au moment de l'appel. Les
+// cellules et les fonctions capturées à leur tour sont suivies.
+Valeur remplacerObjet(const Valeur& v, const std::shared_ptr<ChampsStructure>& ancien,
+                      const std::shared_ptr<ChampsStructure>& nouveau, const std::string& classe) {
+    Valeur r = v;
+    if (v.classe == Classe::Objet && v.poigneeObjet && v.nomObjet == classe && v.st == ancien) {
+        r.st = nouveau;
+    } else if (v.classe == Classe::Cellule) {
+        for (auto& c : r.cellules) c = remplacerObjet(c, ancien, nouveau, classe);
+    } else if (v.estFonction() && v.fn && v.fn->capture) {
+        auto f = std::make_shared<Fonction>(*v.fn);
+        f->capture = std::make_shared<std::unordered_map<std::string, Valeur>>();
+        for (const auto& kv : *v.fn->capture)
+            (*f->capture)[kv.first] = remplacerObjet(kv.second, ancien, nouveau, classe);
+        r.fn = f;
+    }
+    return r;
+}
+
+// matlibre_liaison_rappel(objet, l, propriete, f) range un rappel ;
+// matlibre_liaison_rappel(objet, l, propriete) le rend.
+std::vector<Valeur> fnRappel(Interpreteur&, Arguments args, int) {
+    exigerArguments(args, 3, 4, "matlibre_liaison_rappel");
+    auto l = liaisonDe(args[1]);
+    const std::string propriete = args[2].versTexte();
+    const Valeur& objet = args[0];
+    if (args.size() == 4) {
+        // L'ancien se libère hors du verrou : il tient peut-être une autre
+        // liaison.
+        Valeur rappel = remplacerObjet(args[3], objet.st, nullptr, objet.nomObjet);
+        std::lock_guard<std::mutex> garde(l->verrou);
+        std::swap(l->rappels[propriete], rappel);
+        return {};
+    }
+    const auto trouve = l->rappels.find(propriete);
+    if (trouve == l->rappels.end()) return {Valeur::vide()};
+    return {remplacerObjet(trouve->second, nullptr, objet.st, objet.nomObjet)};
 }
 
 // matlibre_liaison_suivre(objet, l, mode, pas, fin, connexion) : quand
 // appeler BytesAvailableFcn ('off', 'byte' ou 'terminator'), et s'il faut
 // appeler ConnectionChangedFcn. Ce qui est déjà arrivé ne compte pas.
-std::vector<Valeur> fnSuivre(Interpreteur&, Arguments args, int) {
+std::vector<Valeur> fnSuivre(Interpreteur& it, Arguments args, int) {
     exigerArguments(args, 6, 6, "matlibre_liaison_suivre");
     auto l = liaisonDe(args[1]);
     const std::string mode = args[2].versTexte();
@@ -929,6 +993,7 @@ std::vector<Valeur> fnSuivre(Interpreteur&, Arguments args, int) {
     if (change) puiser(*l, 0);
     std::lock_guard<std::mutex> garde(l->verrou);
     l->objet = args[0].st;
+    l->maitre = &it;
     l->classeObjet = args[0].nomObjet;
     l->mode = mode == "byte" ? Liaison::Mode::Octets
               : mode == "terminator" ? Liaison::Mode::Ligne : Liaison::Mode::Aucun;
@@ -951,8 +1016,9 @@ void appelerRappel(Interpreteur& it, Liaison& l, const char* propriete, const ch
     objet.nomObjet = l.classeObjet;
     objet.poigneeObjet = true;
     objet.dims = {1, 1};
-    if (!objet.aChamp(propriete)) return;
-    const Valeur rappel = objet.champ(propriete);
+    const auto trouve = l.rappels.find(propriete);
+    if (trouve == l.rappels.end()) return;
+    const Valeur rappel = remplacerObjet(trouve->second, nullptr, objet.st, l.classeObjet);
     if (!rappel.estFonction()) return;
     Valeur evenement = Valeur::structureVide();
     evenement.poserChamp("Source", objet);
@@ -974,51 +1040,56 @@ void appelerRappel(Interpreteur& it, Liaison& l, const char* propriete, const ch
     l.enRappel = false;
 }
 
-std::vector<std::shared_ptr<Liaison>> liaisonsSuivies() {
+std::vector<std::shared_ptr<Liaison>> liaisonsSuivies(const Interpreteur& it) {
     std::vector<std::shared_ptr<Liaison>> r;
     Registre& reg = registre();
     std::lock_guard<std::mutex> garde(reg.verrou);
     for (const auto& kv : reg.liaisons)
-        if (kv.second->mode != Liaison::Mode::Aucun || kv.second->suivreConnexion)
+        if (kv.second->maitre == &it &&
+            (kv.second->mode != Liaison::Mode::Aucun || kv.second->suivreConnexion))
             r.push_back(kv.second);
     return r;
 }
 
 }  // namespace
 
-bool liaisonsASuivre() { return !liaisonsSuivies().empty(); }
+bool liaisonsASuivre(const Interpreteur& it) { return !liaisonsSuivies(it).empty(); }
 
-bool traiterLiaisons(Interpreteur& it) {
+bool traiterLiaisons(Interpreteur& it, std::chrono::steady_clock::time_point echeance) {
     bool appele = false;
+    auto tard = [&] { return appele && std::chrono::steady_clock::now() >= echeance; };
     auto connexion = [&](Liaison& l) {
         if (!l.suivreConnexion || l.ouverte() == l.connexionSignalee) return;
         l.connexionSignalee = l.ouverte();
         appelerRappel(it, l, "ConnectionChangedFcn", "ConnectionChanged");
         appele = true;
     };
-    for (const auto& l : liaisonsSuivies()) {
+    for (const auto& l : liaisonsSuivies(it)) {
+        if (tard()) break;
         // Un rappel qui attend (« pause ») ne s'interrompt pas lui-même.
         if (l->enRappel) continue;
         puiser(*l, 0, true);
         connexion(*l);
         puiser(*l, 0);
-        while (l->mode != Liaison::Mode::Aucun) {
+        // Ce qui était là en arrivant, pas plus : un appareil qui parle plus
+        // vite que son rappel ne travaille ne doit pas retenir le programme.
+        const unsigned long long borne = l->total();
+        while (l->mode != Liaison::Mode::Aucun && !tard()) {
             verifierInterruption();
             {
                 std::lock_guard<std::mutex> garde(l->verrou);
                 l->signale = std::max(l->signale, l->pris);
                 if (l->mode == Liaison::Mode::Octets) {
-                    if (l->total() - l->signale < l->pas) break;
+                    if (borne < l->signale + l->pas) break;
                     l->signale += l->pas;
                 } else {
                     const std::size_t p = l->recu.find(l->fin, (std::size_t)(l->signale - l->pris));
-                    if (p == std::string::npos) break;
+                    if (p == std::string::npos || l->pris + p + l->fin.size() > borne) break;
                     l->signale = l->pris + p + l->fin.size();
                 }
             }
             appelerRappel(it, *l, "BytesAvailableFcn", "BytesAvailable");
             appele = true;
-            puiser(*l, 0);
         }
         connexion(*l);
     }
@@ -1050,6 +1121,8 @@ void enregistrerLiaisons(Interpreteur& it) {
                    "matlibre_liaison_vider  Oublie les octets en attente.");
     it.enregistrer("matlibre_liaison_suivre", fnSuivre, "es",
                    "matlibre_liaison_suivre  Regle les rappels d'une liaison.");
+    it.enregistrer("matlibre_liaison_rappel", fnRappel, "es",
+                   "matlibre_liaison_rappel  Range ou rend un rappel d'une liaison.");
     it.enregistrer("echotcpip", fnEcho, "es", "echotcpip  Serveur d'echo TCP/IP.");
     it.enregistrer("matlibre_liaison_fermer", fnFermer, "es",
                    "matlibre_liaison_fermer  Ferme une liaison.");
