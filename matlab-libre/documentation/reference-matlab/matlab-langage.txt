@@ -27,7 +27,7 @@ setdiff setfield setxor shiftdim sign sin sind single sinh size sort sortrows
 sparse split sprintf sqrt squeeze stack std str2double str2func str2num
 strcat strcmp strcmpi strfind strings strjoin strjust strlength strncmp strncmpi
 strrep strsplit strtok strtrim struct struct2cell structfun sub2ind subsasgn
-subsref substruct sum svd swapbytes switch tan tand tanh tic toc trace
+subsref substruct sum svd swapbytes switch tan tand tanh textscan tic toc trace
 transpose tril triu true typecast uint8 uint16 uint32 uint64 union unique
 upper validateattributes vertcat warning while who whos xor zeros
 # --- entrees-sorties et systeme

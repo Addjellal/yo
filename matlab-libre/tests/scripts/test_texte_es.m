@@ -553,6 +553,100 @@ assert(isequaln(eval(mat2str([1 NaN -Inf Inf])), [1 NaN -Inf Inf]), 'mat2str se 
 assert(strcmp(mat2str(complex(1, Inf)), '1+Infi') && strcmp(mat2str(complex(1, -Inf)), '1-Infi'));
 assert(strcmp(num2str(complex(NaN, 2)), 'NaN+2i'));
 assert(strcmp(int2str(Inf), 'Inf') && strcmp(int2str(-Inf), '-Inf'));
-assert(string(NaN) == "NaN" && string(-Inf) == "-Inf", 'string de NaN et des infinis');
+% « Converted missing values, such as NaN, display as <missing> » ; les
+% autres nombres s'ecrivent comme num2str les ecrit, tout le tableau a la
+% precision du plus grand (exemples de la page « string »).
+assert(ismissing(string(NaN)) && string(-Inf) == "-Inf", 'string de NaN et des infinis');
+assert(isequal(string([137 3.1e-3 8.5e-6]), ["137" "0.0031" "8.5e-06"]));
+assert(isequal(string([256 pi 8.9e-3]), ["256" "3.141593" "0.0089"]));
+assert(string(pi) == "3.1416" && "a" + pi == "a3.1416" && isequal(["x" 2.5], ["x" "2.5"]));
+assert(isequal(string(logical([0 1])), ["false" "true"]) && "x" + true == "xtrue");
+assert(isequal(string({137, 'foo'}), ["137" "foo"]) && isequal(string(['ab'; 'cd']), ["ab"; "cd"]));
+% « Converting a string that does not represent a single numeric value to
+% double will produce a NaN result. »
+assert(isequal(double(["256" "3.1416" "8.9e-3"]), [256 3.1416 0.0089]) && isnan(double("abc")));
+assert(isnan(double("1 2")) && isnan(double("")));
+assert(str2double('1,200.34') == 1200.34 && str2double('3.14 + 2.7i') == 3.14 + 2.7i);
+assert(isequaln(str2double({'2.718', 'x'; '137', 5}), [2.718 NaN; 137 NaN]));
+% Les comparaisons de chaines suivent l'ordre des codes.
+assert("ABC" < "abc" && isequal(["Sanchez" "Jones" "de Ponte"] > "Matthews", [true false true]));
+assert(isequal(["Mercury" "Gemini"] == 'Gemini', [false true]));
+assert(isequal(sort(["Santos" "Burns"; "Jones" "Morita"; "Petrov" "Adams"]), ...
+               ["Jones" "Adams"; "Petrov" "Burns"; "Santos" "Morita"]));
+assert(isequal(strcat(["a" "b"], "c"), ["ac" "bc"]) && isequal(cellstr(["a" "b "]), {'a', 'b '}));
+
+%% ------------------------------------------- textscan (exemples de sa page)
+C = textscan('0.41 8.24 3.57 6.24 9.27', '%f');
+assert(isequal(C{1}, [0.41; 8.24; 3.57; 6.24; 9.27]));
+C = textscan('0.41 8.24 3.57 6.24 9.27', '%3.1f %*1d');
+assert(isequal(C{1}, [0.4; 8.2; 3.5; 6.2; 9.2]), 'largeur, precision et champ saute');
+C = textscan('0xFF 0x100 0x3C5E A F 10', '%x');
+assert(isa(C{1}, 'uint64') && isequal(double(C{1}'), [255 256 15454 10 15 16]));
+C = textscan('0b101010 0b11 0b100 1001 10', '%b');
+assert(isequal(double(C{1}'), [42 3 4 9 2]));
+T = ['09/12/2005 Level1 12.34 45 1.23e10 inf Nan Yes 5.1+3i' newline ...
+     '10/12/2005 Level2 23.54 60 9e19 -inf  0.001 No 2.2-.5i' newline ...
+     '11/12/2005 Level3 34.90 12 2e5   10  100   No 3.1+.1i' newline];
+C = textscan(T, '%{dd/MM/yyyy}D Level%d %f32 %d8 %u %f %f %s %f');
+assert(isdatetime(C{1}) && day(C{1}(2)) == 10 && isequal(C{2}, int32([1; 2; 3])));
+assert(isa(C{3}, 'single') && isequal(C{4}, int8([45; 60; 12])));
+assert(isequal(C{5}, [intmax('uint32'); intmax('uint32'); 200000]));
+assert(isequal(C{6}, [Inf; -Inf; 10]) && isequal(C{8}, {'Yes'; 'No'; 'No'}));
+assert(isequal(C{9}, [5.1 + 3i; 2.2 - 0.5i; 3.1 + 0.1i]));
+C = textscan(sprintf('abc, 2, NA, 3, 4\n// Comment Here\ndef, na, 5, 6, 7\n'), ...
+             '%s %n %n %n %n', 'Delimiter', ',', 'TreatAsEmpty', {'NA', 'na'}, ...
+             'CommentStyle', '//');
+assert(isequal(C{1}, {'abc'; 'def'}) && isequaln(C{2}, [2; NaN]) && isequaln(C{3}, [NaN; 5]));
+C = textscan(sprintf('1, 2, 3, 4,  , 6\n7, 8, 9,  , 11, 12\n'), '%f %f %f %f %u8 %f', ...
+             'Delimiter', ',', 'EmptyValue', -Inf);
+assert(isequal(C{4}, [4; -Inf]) && isequal(C{5}, uint8([0; 11])));
+C = textscan(sprintf('1,2,3\n4,5,6'), '%f %f %f', 'Delimiter', ',', 'CollectOutput', true);
+assert(isequal(C, {[1 2 3; 4 5 6]}));
+C = textscan(sprintf('a,b,,,c\n'), '%s', 'Delimiter', ',', 'MultipleDelimsAsOne', true);
+assert(isequal(C{1}, {'a'; 'b'; 'c'}));
+C = textscan('"a b" c', '%q %s', 'TextType', 'string');
+assert(isequal(C, {"a b", "c"}));
+[C, position] = textscan('1 2 3 4', '%f', 2);
+assert(isequal(C{1}, [1; 2]) && position == 3);
+% Un fichier se lit d'ou il en est, et la fin s'y voit.
+f = [tempname '.txt'];
+fid = fopen(f, 'w');
+fprintf(fid, 'nom age\nAnne 32\nBob 41\n');
+fclose(fid);
+fid = fopen(f);
+C = textscan(fid, '%s %f', 'HeaderLines', 1);
+assert(isequal(C, {{'Anne'; 'Bob'}, [32; 41]}) && feof(fid) == 1);
+frewind(fid);
+C = textscan(fid, '%s %s', 1);
+assert(isequal(C, {{'nom'}, {'age'}}) && feof(fid) == 0);
+C = textscan(fid, '%s %f');
+assert(isequal(C{2}, [32; 41]));
+fclose(fid);
+delete(f);
+
+%% --------------------------------- fread et fwrite : tailles, sauts, ordre
+f = [tempname '.bin'];
+fid = fopen(f, 'w+');
+assert(fwrite(fid, 1:9) == 9);
+frewind(fid);
+[A, n] = fread(fid, [2 Inf]);
+assert(isequal(A, [1 3 5 7 9; 2 4 6 8 0]) && n == 9);
+frewind(fid);
+[A, n] = fread(fid, [2 3], 'uint8=>uint8');
+assert(isequal(A, uint8([1 3 5; 2 4 6])) && isa(A, 'uint8') && n == 6 && ftell(fid) == 6);
+frewind(fid);
+assert(isequal(fread(fid, 2, 'uint16', 0, 'b'), [258; 772]), 'poids fort d''abord');
+frewind(fid);
+assert(isequal(fread(fid, [1 4], '2*uint8', 1), [1 2 4 5]), 'un octet saute apres deux');
+fclose(fid);
+fid = fopen(f, 'w');
+fwrite(fid, intmax('int64') - 1, 'int64');
+fwrite(fid, [1 2], 'uint16', 0, 'ieee-be');
+fclose(fid);
+fid = fopen(f);
+assert(fread(fid, 1, '*int64') == intmax('int64') - 1, 'un int64 sans passer par un double');
+assert(isequal(fread(fid)', [0 1 0 2]));
+fclose(fid);
+delete(f);
 
 disp('texte et entrees-sorties : toutes les verifications passent');

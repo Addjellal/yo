@@ -47,6 +47,7 @@ void enregistrerInterface(Interpreteur& it);
 void enregistrerArchives(Interpreteur& it);
 void enregistrerImages(Interpreteur& it);
 void enregistrerJson(Interpreteur& it);
+void enregistrerLectureTexte(Interpreteur& it);
 
 // --- utilitaires communs ---
 // Le nom de variable que matlab.lang.makeValidName tire d'un texte.
