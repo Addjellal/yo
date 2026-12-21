@@ -1080,9 +1080,9 @@ function oui = repond(objet, critere, attendu, options)
         attendu = char(attendu);
         if strcmpi(char(options.RegExp), 'on')
             if strcmpi(char(options.CaseSensitive), 'off')
-                oui = ~isempty(regexpi(obtenu, attendu, 'once'));
+                oui = ~isempty(regexpi(obtenu, attendu, 'once', 'emptymatch'));
             else
-                oui = ~isempty(regexp(obtenu, attendu, 'once'));
+                oui = ~isempty(regexp(obtenu, attendu, 'once', 'emptymatch'));
             end
         elseif strcmpi(char(options.CaseSensitive), 'off')
             oui = strcmpi(obtenu, attendu);

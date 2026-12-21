@@ -102,6 +102,25 @@ assert(strcmp(regexprep('abc', '^|c', '_', 'emptymatch'), '_ab_'));
 assert(isequal(regexp('a^b^', '\^'), [2 4]));
 assert(isequal(regexp('aba', '[^a]', 'match'), {'b'}));
 assert(isequal(regexp('ab ab', '(^|\s)ab', 'start'), [1 3]));
+% Une classe « [...] » se passe d'un bloc, « [:alpha:] » compris : ni son
+% « ^ », ni ses « \< », ni ses parentheses ne sont des ancres ou des
+% groupes. Le « ^ » de « [[:alpha:]^] » se perdait apres la premiere
+% recherche, et « [(] » decalait les groupes nommes.
+assert(isequal(regexp('a^b', '[[:alpha:]^]', 'match'), {'a', '^', 'b'}));
+assert(strcmp(regexprep('x1^2', '[[:digit:]^]', '#'), 'x###'));
+assert(isequal(regexp('1<b', '[[:digit:]\<]', 'match'), {'1', '<'}));
+assert(isequal(regexp('a^a', '[\]^]', 'match'), {'^'}));
+jetonNomme = regexp('f(x)', '[(](?<nom>\w)[)]', 'names');
+assert(strcmp(jetonNomme.nom, 'x'), 'une parenthese dans une classe n''est pas un groupe');
+clear jetonNomme
+% Une recherche demandee par l'utilisateur garde une correspondance vide :
+% « Objects with property values satisfying the regular expression are
+% returned » (page findobj), et un texte vide satisfait '^$'.
+figureVide = figure('Visible', 'off');
+assert(isequal(findobj(figureVide, 'flat', '-regexp', 'Tag', '^$'), figureVide));
+assert(isempty(findobj(figureVide, 'flat', '-regexp', 'Tag', '[^'']')), 'exemple de la page');
+close(figureVide);
+clear figureVide
 
 % Formatage.
 assert(strcmp(sprintf('%d', 42), '42'));
