@@ -814,6 +814,12 @@ matlibre_liaison_ligne  Lit une ligne d'une liaison.
 matlibre_liaison_lire  Lit des octets d'une liaison.
 ```
 
+## `matlibre_liaison_rappel`
+
+```
+matlibre_liaison_rappel  Range ou rend un rappel d'une liaison.
+```
+
 ## `matlibre_liaison_suivre`
 
 ```
