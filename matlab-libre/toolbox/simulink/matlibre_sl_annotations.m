@@ -10,6 +10,10 @@ function varargout = matlibre_sl_annotations(action, varargin)
 %   [S,ID] = MATLIBRE_SL_ANNOTATIONS('ajouter',S,GENRE,TEXTE,NOM,VALEUR,...)
 %       pose une annotation de GENRE 'note' ou 'area' et rend son numéro.
 %   S = MATLIBRE_SL_ANNOTATIONS('regler',S,ID,NOM,VALEUR,...)
+%   S = MATLIBRE_SL_ANNOTATIONS('ecrire',S,ID,TEXTE)  remplace le texte par
+%       un texte sans mise en forme, celui que montre PlainText : une
+%       annotation riche cesse de l'être, sans quoi « < » et les sauts de
+%       ligne y seraient lus comme du HTML.
 %   V = MATLIBRE_SL_ANNOTATIONS('lire',S,ID,NOM)
 %   S = MATLIBRE_SL_ANNOTATIONS('retirer',S,ID)
 %   S = MATLIBRE_SL_ANNOTATIONS('vider',S)  retire toutes les annotations.
@@ -50,6 +54,8 @@ function varargout = matlibre_sl_annotations(action, varargin)
             [varargout{1}, varargout{2}] = ajouter(varargin{:});
         case 'regler'
             varargout{1} = regler(varargin{:});
+        case 'ecrire'
+            varargout{1} = ecrire(varargin{:});
         case 'lire'
             varargout{1} = lire(varargin{:});
         case 'retirer'
@@ -206,6 +212,13 @@ function systeme = regler(systeme, id, varargin)
         end
     end
     systeme.annotations{k} = a;
+end
+
+function systeme = ecrire(systeme, id, texte)
+    systeme = regler(systeme, id, 'Text', texte);
+    if strcmp(lire(systeme, id, 'Interpreter'), 'rich')
+        systeme = regler(systeme, id, 'Interpreter', 'off');
+    end
 end
 
 function v = lire(systeme, id, nom)

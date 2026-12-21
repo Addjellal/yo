@@ -196,6 +196,8 @@ struct SimulationSchema {
     int morceaux = 0;    // les avancées qu'elle a faites
     int jeton = 0;       // celui de la dernière demande : c'est sa réponse
     QString erreur;      // celle de la dernière demande
+    // La demande n'a pas fini : son calcul dort sur un point d'arrêt.
+    bool enSuspens = false;
     QMap<QString, QString> valeurs;
 };
 
@@ -396,6 +398,9 @@ private:
     bool reponsePrete_ = false;
     ReponseDialogue reponse_;
 
+    // Une variable de l'espace de base, où vivent les modèles, même quand
+    // le calcul est arrêté dans une fonction.
+    const matlibre::Valeur* variableDeBase(const std::string& nom) const;
     void publierEtat();
     // Envoie a la fenetre la liste des noms qu'on peut ecrire.
     void publierNoms();

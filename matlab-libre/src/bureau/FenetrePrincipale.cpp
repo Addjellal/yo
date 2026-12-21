@@ -1004,11 +1004,13 @@ void FenetrePrincipale::envoyer(const QString& commande) {
     QCoreApplication::sendEvent(console_, &entree);
 }
 
+// Les commandes de l'editeur Simulink passent dans l'ordre des gestes, une
+// par une. A un point d'arret aussi elles attendent : passer devant celles
+// qui attendent deja les ferait porter sur un modele qu'elles n'ont pas
+// encore change.
 void FenetrePrincipale::envoyerDeSimulink(const QString& commande) {
-    if (occupe_ && !enPause_)
-        attenteSimulink_ << commande;
-    else
-        envoyer(commande);
+    attenteSimulink_ << commande;
+    if (!occupe_) envoyer(attenteSimulink_.takeFirst());
 }
 
 void FenetrePrincipale::ecrire(const QString& texte, const QString& couleur) {
@@ -1615,6 +1617,7 @@ void FenetrePrincipale::versMoteur(std::function<void()> action) {
 
 void FenetrePrincipale::surArret(const QString& fichier, int ligne) {
     enPause_ = true;
+    if (simulink_) simulink_->definirArretDebogueur(true);
     activerCommandesDebogueur(true);
     etat_->setText(QStringLiteral("arrêté ligne %1").arg(ligne));
     if (Editeur* e = editeurDuFichier(fichier)) {
@@ -1629,6 +1632,7 @@ void FenetrePrincipale::surArret(const QString& fichier, int ligne) {
 
 void FenetrePrincipale::surReprise() {
     enPause_ = false;
+    if (simulink_) simulink_->definirArretDebogueur(false);
     activerCommandesDebogueur(false);
     poserOccupe(occupe_);
     for (int k = 0; k < onglets_->count(); ++k)

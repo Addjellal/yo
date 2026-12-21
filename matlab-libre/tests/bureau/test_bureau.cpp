@@ -4124,6 +4124,156 @@ end
                 envoyer(fenetre, QStringLiteral("clear autreModele pasDuBureau"));
                 verifier(attendre([&] { return !fenetre.occupe() && !active(); }, 20000),
                          "et s'arrete");
+
+                // Deux clics de suite sur « Pas suivant », sans simulation :
+                // le second avance celle que le premier commence.
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                verifier(finie() && attendre([&] {
+                             return temps() == QStringLiteral("T=%1").arg(pas, 0, 'g', 6);
+                         }, 20000),
+                         "deux clics rapides sur « Pas suivant » font deux pas");
+                // « Arreter » entre les deux : le second recommence.
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                QMetaObject::invokeMethod(simulink, "arreterSimulation");
+                QMetaObject::invokeMethod(simulink, "pasSuivant");
+                verifier(finie() && attendre([&] { return temps() == QLatin1String("T=0"); },
+                                             20000),
+                         "apres « Arreter », un pas commence une simulation neuve");
+                QMetaObject::invokeMethod(simulink, "arreterSimulation");
+                verifier(finie(), "la console se libere");
+
+                // La duree de la barre suit le modele meme quand elle a le
+                // focus ; seul un texte en cours de frappe reste.
+                // Trop etroite, la barre cacherait le champ, qui ne prendrait
+                // pas le focus.
+                const QSize tailleAvant = simulink->size();
+                simulink->resize(2400, tailleAvant.height());
+                verifier(attendre([&] {
+                             simulink->activateWindow();
+                             simulink->champDuree()->setFocus();
+                             QCoreApplication::processEvents();
+                             return simulink->champDuree()->hasFocus();
+                         }),
+                         "le champ de la duree a le focus");
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = set_param(modeleDuBureau, 'StopTime', '20');"));
+                verifier(finie() && attendre([&] {
+                             return simulink->champDuree()->text() == QLatin1String("20");
+                         }),
+                         "un StopTime change ailleurs se lit dans la barre, focus ou non");
+                QKeyEvent un(QEvent::KeyPress, Qt::Key_1, Qt::NoModifier, QStringLiteral("1"));
+                simulink->champDuree()->selectAll();
+                QCoreApplication::sendEvent(simulink->champDuree(), &un);
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = set_param(modeleDuBureau, 'StopTime', '30');"));
+                verifier(finie() && attendre([&] {
+                             return simulink->schemaAffiche().configuration.value(
+                                        QStringLiteral("StopTime")) == QLatin1String("30");
+                         }) && simulink->champDuree()->text() == QLatin1String("1"),
+                         "un texte en cours de frappe reste");
+                simulink->champDuree()->setModified(false);
+                simulink->toile()->setFocus();
+                simulink->resize(tailleAvant);
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = set_param(modeleDuBureau, 'StopTime', '10');"));
+                verifier(finie() && attendre([&] {
+                             return simulink->champDuree()->text() == QLatin1String("10");
+                         }),
+                         "la duree revient a 10");
+
+                // Le texte riche corrige dans l'editeur garde ses lignes et
+                // ses signes.
+                envoyer(fenetre, QStringLiteral(
+                    "[modeleDuBureau, noteRiche] = matlibre_sl_annotations('ajouter', "
+                    "modeleDuBureau, 'note', '<p>Gain &lt; 2</p><p>Phase &gt; 45</p>', "
+                    "'Interpreter', 'rich'); clear noteRiche"));
+                auto note = [&] {
+                    const auto& a = simulink->schemaAffiche().annotations;
+                    return a.isEmpty() ? QString() : a.last().texte;
+                };
+                verifier(finie() && attendre([&] {
+                             return note() == QLatin1String("Gain < 2\nPhase > 45");
+                         }),
+                         "le texte riche se lit");
+                if (!note().isEmpty()) {
+                    const int id = simulink->schemaAffiche().annotations.last().id;
+                    QMetaObject::invokeMethod(
+                        simulink, "editerAnnotation", Q_ARG(int, id),
+                        Q_ARG(QString, QStringLiteral("Gain < 2\nPhases > 45")));
+                    verifier(finie() && attendre([&] {
+                                 return note() == QLatin1String("Gain < 2\nPhases > 45");
+                             }, 5000),
+                             "une lettre corrigee, le reste demeure");
+                    QMetaObject::invokeMethod(simulink, "retirerAnnotation", Q_ARG(int, id));
+                    verifier(finie(), "la note s'en va");
+                }
+
+                // Un point d'arret dans une fonction que lance un rappel du
+                // modele : « Simuler » reprend avec « Continuer » et va
+                // jusqu'au bout.
+                auto ecrireFichier = [](const QString& nom, const char* texte) {
+                    QFile f(QDir::current().filePath(nom));
+                    if (f.open(QIODevice::WriteOnly)) f.write(texte);
+                };
+                ecrireFichier(QStringLiteral("piegeFonction.m"),
+                              "function piegeFonction\nlocale = 1;\nlocale = 2; "
+                              "%#ok<NASGU>\nend\n");
+                envoyer(fenetre, QStringLiteral(
+                    "modeleDuBureau = set_param(modeleDuBureau, 'InitFcn', 'piegeFonction'); "
+                    "dbstop('in', 'piegeFonction', 'at', 2)"));
+                verifier(finie(), "un point d'arret dans un rappel");
+                QMetaObject::invokeMethod(simulink, "simuler");
+                verifier(attendre([&] { return fenetre.enPause(); }, 20000),
+                         "le calcul s'arrete dans le rappel");
+                for (int k = 0; k < 20; ++k) QCoreApplication::processEvents();
+                verifier(simulink->enLecture() && simulink->listeModeles()->currentItem() &&
+                             simulink->listeModeles()->currentItem()->text() ==
+                                 QLatin1String("modeleDuBureau"),
+                         "le modele reste choisi, et la lecture attend");
+                QMetaObject::invokeMethod(&fenetre, "continuerExecution");
+                verifier(attendre([&] { return !fenetre.enPause(); }, 20000) && finie() &&
+                             attendre([&] { return temps() == QLatin1String("T=10"); }, 20000),
+                         "« Continuer » : la simulation va jusqu'au bout");
+                envoyer(fenetre, QStringLiteral(
+                    "dbclear all, modeleDuBureau = set_param(modeleDuBureau, 'InitFcn', '');"));
+                verifier(finie(), "le rappel est retire");
+
+                // Un geste fait avant le point d'arret, un autre pendant :
+                // ils passent dans l'ordre, a la reprise.
+                ecrireFichier(QStringLiteral("piegeScript.m"),
+                              "pause(0.5);\npieges = 1;\n");
+                envoyer(fenetre, QStringLiteral("dbstop('in', 'piegeScript', 'at', 2)"));
+                verifier(finie(), "un point d'arret dans un script");
+                envoyer(fenetre, QStringLiteral("piegeScript"));
+                QMetaObject::invokeMethod(simulink, "renommerBloc",
+                                          Q_ARG(QString, QStringLiteral("correcteur")),
+                                          Q_ARG(QString, QStringLiteral("milieu")));
+                verifier(attendre([&] { return fenetre.enPause(); }, 20000),
+                         "le script s'arrete");
+                QMetaObject::invokeMethod(simulink, "renommerBloc",
+                                          Q_ARG(QString, QStringLiteral("milieu")),
+                                          Q_ARG(QString, QStringLiteral("dernier")));
+                QMetaObject::invokeMethod(simulink, "renommerBloc",
+                                          Q_ARG(QString, QStringLiteral("dernier")),
+                                          Q_ARG(QString, QStringLiteral("tout dernier")));
+                for (int k = 0; k < 20; ++k) QCoreApplication::processEvents();
+                QMetaObject::invokeMethod(&fenetre, "continuerExecution");
+                verifier(attendre([&] {
+                             return !fenetre.enPause() && !fenetre.occupe() &&
+                                    porteBloc(QStringLiteral("tout dernier"));
+                         }, 20000),
+                         "trois gestes autour d'un point d'arret passent dans l'ordre");
+                QMetaObject::invokeMethod(simulink, "renommerBloc",
+                                          Q_ARG(QString, QStringLiteral("tout dernier")),
+                                          Q_ARG(QString, QStringLiteral("correcteur")));
+                envoyer(fenetre, QStringLiteral("dbclear all, clear pieges"));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() && porteBloc(QStringLiteral("correcteur"));
+                         }, 20000),
+                         "et le bloc retrouve son nom");
+                QFile::remove(QDir::current().filePath(QStringLiteral("piegeFonction.m")));
+                QFile::remove(QDir::current().filePath(QStringLiteral("piegeScript.m")));
                 for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
                     if (f->isVisible() && f->windowTitle().endsWith(QLatin1String("oscillo")))
                         f->close();

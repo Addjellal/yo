@@ -716,6 +716,7 @@ void FenetreSimulink::envoyerModification(const QString& corps,
 QString FenetreSimulink::arretAvantModification() {
     if (!lecture_ && !attendReponse_ && !dernier_.simulation.active) return QString();
     lecture_ = false;
+    arretDemande_ = true;
     dernier_.simulation = SimulationSchema();
     ajusterBoutons();
     return QStringLiteral("matlibre_sl_pas('arreter', '%1'); ").arg(modeleChoisi());
@@ -933,8 +934,8 @@ void FenetreSimulink::deplacerAnnotations(const QVector<int>& ids, const QVector
 void FenetreSimulink::editerAnnotation(int id, const QString& texte) {
     const QString modele = cibleModele();
     if (modele.isEmpty()) return;
-    envoyerModification(QStringLiteral("%1 = matlibre_sl_annotations('regler', %1, %2, "
-                                       "'Text', %3);")
+    envoyerModification(QStringLiteral("%1 = matlibre_sl_annotations('ecrire', %1, %2, "
+                                       "%3);")
                             .arg(modele, QString::number(id), chaineMatlab(texte)),
                         QStringLiteral("Texte de l'annotation changé."));
 }
@@ -1784,8 +1785,12 @@ void FenetreSimulink::definirModeles(const QStringList& noms) {
     }
 }
 
-void FenetreSimulink::definirSchema(const SchemaSimulink& schema) {
-    if (schema.nom != ancreAffichee()) return;   // une réponse en retard
+void FenetreSimulink::definirSchema(const SchemaSimulink& recu) {
+    if (recu.nom != ancreAffichee()) return;   // une réponse en retard
+    SchemaSimulink schema = recu;
+    // Un point d'arrêt atteint au milieu d'un morceau : la simulation n'est
+    // plus dans sa table pendant qu'elle avance, et ne dit rien de neuf.
+    if (schema.simulation.enSuspens) schema.simulation = dernier_.simulation;
     for (const BlocSchema& b : schema.blocs) nomsPoses_.remove(b.nom);
     explorateur_->clear();
     if (!schema.erreur.isEmpty()) {
@@ -1817,7 +1822,9 @@ void FenetreSimulink::definirSchema(const SchemaSimulink& schema) {
         if (rang >= 0) solveur_->setCurrentIndex(rang);
         const QString fin = schema.configuration.value(QStringLiteral("StopTime"));
         dureeModele_ = fin;
-        if (!fin.isEmpty() && !duree_->hasFocus()) duree_->setText(fin);
+        // Une durée qu'on est en train de taper reste ; le focus seul ne la
+        // garde pas, sans quoi « Simuler » imposerait un StopTime périmé.
+        if (!fin.isEmpty() && !(duree_->hasFocus() && duree_->isModified())) duree_->setText(fin);
         majReglages_ = false;
     }
     titreToile_->setText(QStringLiteral("%1 — %2 bloc(s), %3 lien(s)")
@@ -1967,8 +1974,7 @@ void FenetreSimulink::simuler() {
     // solveur est sur le modèle, où la barre et la boîte de configuration
     // l'ont posé, et SIM l'y lit. Une simulation en pause reprend où elle
     // en était.
-    const SimulationSchema& encours = dernier_.simulation;
-    const bool reprise = encours.active && !encours.terminee;
+    const bool reprise = simulationEnCours();
     // Une durée tapée sans être validée vaut quand même : elle devient le
     // StopTime du modèle, que la simulation en pause suit aussi.
     surDureeChangee();
@@ -1984,6 +1990,13 @@ void FenetreSimulink::simuler() {
     ajusterBoutons();
 }
 
+// Une simulation à poursuivre : celle que montre le schéma, ou celle qu'une
+// demande encore sans réponse vient de commencer.
+bool FenetreSimulink::simulationEnCours() const {
+    if (attendReponse_ && modeleLu_ == modeleChoisi()) return !arretDemande_;
+    return dernier_.simulation.active && !dernier_.simulation.terminee;
+}
+
 // Un morceau de simulation : MATLIBRE_SL_PAS avance du morceau DUREE. Une
 // simulation neuve abandonne la précédente.
 void FenetreSimulink::envoyerMorceau(const QString& duree, bool neuve) {
@@ -1991,6 +2004,7 @@ void FenetreSimulink::envoyerMorceau(const QString& duree, bool neuve) {
     if (nom.isEmpty()) return;
     modeleLu_ = nom;
     attendReponse_ = true;
+    arretDemande_ = false;
     ++jeton_;
     emit commandeDemandee(
         (neuve ? QStringLiteral("matlibre_sl_pas('arreter', '%1'); ").arg(nom) : QString()) +
@@ -2007,6 +2021,12 @@ void FenetreSimulink::mettreEnPause() {
     emit commandeDemandee(QStringLiteral("matlibre_sl_pas('relever', '%1');").arg(modeleLu_));
     poserEtat(QStringLiteral("La simulation se met en pause à la fin du morceau en cours."));
     ajusterBoutons();
+}
+
+void FenetreSimulink::definirArretDebogueur(bool arrete) {
+    if (arrete)
+        poserEtat(QStringLiteral("Calcul arrêté sur un point d'arrêt : les gestes de l'éditeur "
+                                 "passeront à la reprise."));
 }
 
 void FenetreSimulink::quitterLecture() {
@@ -2030,8 +2050,7 @@ bool FenetreSimulink::dureeValable() {
 
 void FenetreSimulink::pasSuivant() {
     if (modeleChoisi().isEmpty() || lecture_ || !dureeValable()) return;
-    const SimulationSchema& encours = dernier_.simulation;
-    const bool neuve = !(encours.active && !encours.terminee);
+    const bool neuve = !simulationEnCours();
     surDureeChangee();
     envoyerMorceau(QStringLiteral("'pas'"), neuve);
     poserEtat(QStringLiteral("Un pas de simulation."));
@@ -2041,6 +2060,8 @@ void FenetreSimulink::arreterSimulation() {
     const QString nom = modeleChoisi();
     if (nom.isEmpty()) return;
     lecture_ = false;
+    arretDemande_ = true;
+    dernier_.simulation = SimulationSchema();
     emit commandeDemandee(QStringLiteral("matlibre_sl_pas('arreter', '%1');").arg(nom));
     poserEtat(QStringLiteral("Simulation arrêtée ; son relevé reste dans resultatSimulink."));
     ajusterBoutons();
@@ -2108,6 +2129,7 @@ void FenetreSimulink::surDureeChangee() {
     if (majReglages_) return;
     const QString modele = modeleChoisi();
     const QString texte = duree_->text().trimmed();
+    duree_->setModified(false);
     if (modele.isEmpty() || dureeModele_.isEmpty() || texte.isEmpty() || texte == dureeModele_)
         return;
     dureeModele_ = texte;

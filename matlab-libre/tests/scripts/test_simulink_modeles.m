@@ -4528,6 +4528,18 @@ assert(strcmp(nr.PlainText, sprintf('Gain < 2 & stable\ndéjà vu, &lt;\nfin')),
 assert(strcmp(nr.Text, page), 'Text garde la page entiere');
 nr.Interpreter = 'off';
 assert(strcmp(nr.PlainText, page), 'sans texte riche, le texte tel quel');
+% Le bureau réécrit le texte que montre PlainText : l'annotation n'est plus
+% riche, et ses lignes comme ses « < » restent.
+riche = new_system('noteEditee');
+[riche, idRiche] = matlibre_sl_annotations('ajouter', riche, 'note', ...
+                       '<html><body><p>Gain &lt; 2</p><p>Phase &gt; 45</p></body></html>', ...
+                       'Interpreter', 'rich');
+corrige = [matlibre_sl_annotations('lire', riche, idRiche, 'PlainText') '.'];
+riche = matlibre_sl_annotations('ecrire', riche, idRiche, corrige);
+assert(strcmp(corrige, sprintf('Gain < 2\nPhase > 45.')) && ...
+       strcmp(matlibre_sl_annotations('lire', riche, idRiche, 'PlainText'), corrige) && ...
+       strcmp(matlibre_sl_annotations('lire', riche, idRiche, 'Interpreter'), 'off'), ...
+       'un texte riche reecrit garde ses lignes et ses signes');
 bdclose('all');
 fprintf('annotations et zones : ok\n');
 

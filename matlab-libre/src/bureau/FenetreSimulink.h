@@ -96,6 +96,8 @@ public:
     // La simulation de l'éditeur : en lecture (« Simuler » tourne, morceau
     // après morceau), et l'instant simulé que montre la barre d'état.
     bool enLecture() const { return lecture_; }
+    // Le débogueur s'est arrêté, ou a repris : les commandes attendent.
+    void definirArretDebogueur(bool arrete);
     QLabel* tempsSimule() const { return tempsSimule_; }
     QAction* actionPause() const { return aPause_; }
     QAction* actionPas() const { return aPas_; }
@@ -255,6 +257,8 @@ private:
     // schémas qui arrivent, même quand elle a échoué.
     bool lecture_ = false;
     bool attendReponse_ = false;
+    bool arretDemande_ = false;   // depuis la dernière demande d'avancer
+    bool simulationEnCours() const;
     int jeton_ = 0;
     // Le modèle dont on mène la simulation, et le StopTime que le modèle
     // affiché porte, ou portera quand la console aura passé la commande.
