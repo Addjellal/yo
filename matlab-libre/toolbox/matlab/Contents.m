@@ -120,10 +120,11 @@
 %   findall       - Objets graphiques, cachés compris
 %   waitfor       - Attend la suppression d'un objet ou une propriété
 %   numlock       - État du verrouillage numérique
+%   linkprop      - Propriétés tenues égales d'un objet à l'autre
 %
 % Cartes de couleurs
 %   gray, hot, cool, spring, summer, autumn, winter, bone, copper,
-%   pink, jet, hsv, flag, prism
+%   pink, jet, hsv, flag, prism, lines
 %
 % Interpolation et texte
 %   griddata            - Interpolation de donnees dispersees

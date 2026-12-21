@@ -16,6 +16,7 @@ namespace matlibre {
 std::shared_ptr<Axes> ajouterAxes(Figure& f) {
     auto a = std::make_shared<Axes>();
     a->identifiant = f.prochainIdentifiant++;
+    a->ordreCouleurs = f.ordreCouleurs;
     f.axes.push_back(a);
     return a;
 }
@@ -624,8 +625,6 @@ void arrondirAuxDecades(double& bas, double& haut) {
 
 }  // namespace
 
-const char* couleurCote(int cote) { return cote == 1 ? "#D95319" : "#0072BD"; }
-
 void limitesAxeDroite(const Axes& a, double& ymin, double& ymax) {
     if (a.limitesManuellesYDroite) {
         ymin = a.yminDroite;
@@ -707,6 +706,14 @@ void limitesAxeZ(const Axes& a, double& zmin, double& zmax) {
 }
 
 void limitesAxe(const Axes& a, double& xmin, double& xmax, double& ymin, double& ymax) {
+    // Des bornes données ne demandent pas de parcourir les courbes.
+    if (a.limitesManuellesX && a.limitesManuellesY) {
+        xmin = a.xmin;
+        xmax = a.xmax;
+        ymin = a.ymin;
+        ymax = a.ymax;
+        return;
+    }
     etendueDonnees(a, xmin, xmax, ymin, ymax);
     // Une image serre l'axe sur son étendue, comme dans MATLAB ; sinon les
     // bornes tombent sur des graduations, ou des décades.

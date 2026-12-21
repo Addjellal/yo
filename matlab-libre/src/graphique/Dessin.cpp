@@ -536,7 +536,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         styleGraduationY.angle = a.angleTicksY;
         // Sous « yyaxis », chaque axe des ordonnées prend la couleur de son
         // côté, comme dans MATLAB.
-        if (deuxOrdonnees) styleGraduationY.couleur = couleurCote(0);
+        if (deuxOrdonnees) styleGraduationY.couleur = couleurCote(a, 0);
         const double sinY = std::sin(a.angleTicksY * PI / 180);
         const double cosY = std::cos(a.angleTicksY * PI / 180);
         rangTick = 0;
@@ -554,8 +554,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         }
         if (deuxOrdonnees) {
             StyleTexte styleDroite;
-            styleDroite.couleur = couleurCote(1);
-            Trait traitDroite = trait(couleurCote(1), 1);
+            styleDroite.couleur = couleurCote(a, 1);
+            Trait traitDroite = trait(couleurCote(a, 1), 1);
             for (std::size_t k = 0; k < tyDroite.size(); ++k) {
                 double py = eyDroite.versPixel(tyDroite[k]);
                 if (py < haut - 1 || py > bas + 1) continue;
@@ -568,7 +568,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                             styleDroite);
             }
             if (a.axesVisibles) {
-                toile.ligne(gauche, haut, gauche, bas, trait(couleurCote(0), 1));
+                toile.ligne(gauche, haut, gauche, bas, trait(couleurCote(a, 0), 1));
                 toile.ligne(droite, haut, droite, bas, traitDroite);
             }
         }
@@ -889,7 +889,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         StyleTexte st;
         st.ancre = 'c';
         st.angle = 90;
-        st.couleur = couleurCote(1);
+        st.couleur = couleurCote(a, 1);
         toile.texte(droite + 8 + largeurDroite + 20, (haut + bas) / 2,
                     morceauxInterpretes(a.etiquetteYDroite, interpreteDe(a, "ylabeldroite")), st);
     }
@@ -900,7 +900,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         // À côté de la boîte telle qu'elle est finalement placée : une
         // légende ou une barre de couleurs à l'ouest l'ont décalée.
         const double xEtiquetteY = std::min(gauche - 46.0, gauche - largeurEtiquettesY - 20);
-        if (deuxOrdonnees) st.couleur = couleurCote(0);
+        if (deuxOrdonnees) st.couleur = couleurCote(a, 0);
         toile.texte(xEtiquetteY, (haut + bas) / 2,
                     morceauxInterpretes(a.etiquetteY, interpreteDe(a, "ylabel")), st);
     }

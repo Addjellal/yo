@@ -104,7 +104,8 @@ bool estPoignee(const Valeur& v, const char* classe) {
 // classe, lui, est le meme sous MATLAB, et doit l'etre ici aussi.
 bool estPoigneeSerie(const Valeur& v) {
     if (v.classe != Classe::Objet) return false;
-    if (v.nomObjet != CLASSE_LIGNE && v.nomObjet != CLASSE_TEXTE && v.nomObjet != CLASSE_LUMIERE)
+    if (v.nomObjet != CLASSE_LIGNE && v.nomObjet != CLASSE_TEXTE &&
+        v.nomObjet != CLASSE_LUMIERE && v.nomObjet != CLASSE_LIGNE_ANIMEE)
         return false;
     return v.aChamp("NumeroSerie");
 }
@@ -264,6 +265,18 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         }
         if (memeNom(nom, "CLimMode")) {
             axe->climManuelle = v.versTexte() == "manual";
+            return true;
+        }
+        if (memeNom(nom, "ColorOrder")) {
+            poserOrdreCouleurs(*axe, ordreCouleursDepuis(v));
+            return true;
+        }
+        if (memeNom(nom, "ColorOrderIndex")) {
+            const double rang = v.estScalaire() ? v.scal() : 0;
+            if (!(rang >= 1) || rang != std::floor(rang) || rang > 1e9)
+                erreur("MATLAB:hg:InvalidColorOrderIndex",
+                       "ColorOrderIndex must be a positive integer.");
+            axe->rangCouleurImpose = (int)rang;
             return true;
         }
         if (memeNom(nom, "AmbientLightColor")) {
@@ -728,6 +741,36 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
                  const Valeur& v) {
     Serie* s = serieDe(it, p);
     if (s->genre == GenreTrace::Lumiere) return ecrireLumiere(*s, nom, v);
+    if (s->animee) {
+        if (memeNom(nom, "MaximumNumPoints")) {
+            const double n = v.estScalaire() ? v.scal() : 0;
+            if (!(n >= 1)) erreur("MATLAB:hg:InvalidProperty",
+                                  "MaximumNumPoints must be a positive value or Inf.");
+            s->pointsMax = std::floor(n);
+            bornerLigneAnimee(*s);
+            return true;
+        }
+        // Ses points passent par addpoints et getpoints.
+        for (const char* absente : {"XData", "YData", "ZData", "String", "Position"})
+            if (memeNom(nom, absente))
+                erreur("MATLAB:hg:InvalidProperty",
+                       "Unrecognized property '" + nom + "' for class 'AnimatedLine'.");
+    }
+    if (memeNom(nom, "SeriesIndex")) {
+        if (v.estTexte() || v.estChaine()) {
+            if (!memeNom(v.versTexte(), "none"))
+                erreur("MATLAB:hg:InvalidProperty",
+                       "SeriesIndex must be a positive integer or 'none'.");
+            s->rangCouleur = 0;
+            return true;
+        }
+        const double rang = v.estScalaire() ? v.scal() : -1;
+        if (!(rang >= 0) || rang != std::floor(rang) || rang > 1e9)
+            erreur("MATLAB:hg:InvalidProperty", "SeriesIndex must be a positive integer or 'none'.");
+        s->rangCouleur = (int)rang;
+        if (rang > 0) s->couleur = couleurOrdre(*axesDe(it, p), (std::size_t)rang - 1);
+        return true;
+    }
     if ((s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) &&
         ecrireEclairageSerie(*s, nom, v, &it))
         return true;
@@ -769,7 +812,10 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "ZData")) { s->z = versVecteur(v); return true; }
     if (memeNom(nom, "Color")) {
         std::string couleur = couleurDepuisValeur(v);
-        if (!couleur.empty()) s->couleur = couleur;
+        if (!couleur.empty()) {
+            s->couleur = couleur;
+            s->rangCouleur = 0;
+        }
         return true;
     }
     if (memeNom(nom, "LineWidth")) { s->epaisseur = v.scal(); return true; }
@@ -814,6 +860,19 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
 bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     Serie* s = serieDe(it, p);
     if (s->genre == GenreTrace::Lumiere) return lireLumiere(p, *s, nom, sortie);
+    if (s->animee) {
+        if (memeNom(nom, "MaximumNumPoints")) {
+            sortie = Valeur::scalaire(s->pointsMax);
+            return true;
+        }
+        if (memeNom(nom, "Type")) { sortie = Valeur::texte("animatedline"); return true; }
+        for (const char* absente : {"XData", "YData", "ZData", "String", "Position"})
+            if (memeNom(nom, absente)) return false;
+    }
+    if (memeNom(nom, "SeriesIndex")) {
+        sortie = Valeur::scalaire(s->rangCouleur);
+        return true;
+    }
     // Les bulles de données posées sur la série sont ses enfants.
     if (memeNom(nom, "Children") && !s->bulles.empty()) {
         sortie = poigneesBulles((int)p.champ("NumeroFigure").scal(),
@@ -969,6 +1028,22 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
         sortie = Valeur::texte(a->climManuelle ? "manual" : "auto");
         return true;
     }
+    if (memeNom(nom, "ColorOrder")) {
+        sortie = ordreCouleursEnValeur(a->ordreCouleurs.size() >= 3 ? a->ordreCouleurs
+                                                                    : ordreCouleursParDefaut());
+        return true;
+    }
+    if (memeNom(nom, "ColorOrderIndex")) {
+        const std::size_t n = (a->ordreCouleurs.size() >= 3 ? a->ordreCouleurs.size()
+                                                            : ordreCouleursParDefaut().size()) / 3;
+        sortie = Valeur::scalaire((double)(rangCouleurSuivant(*a) % n) + 1);
+        return true;
+    }
+    if (memeNom(nom, "NextSeriesIndex")) {
+        sortie = Valeur::scalaire(a->rangCouleurImpose > 0
+                                      ? 0.0 : (double)rangCouleurSuivant(*a) + 1);
+        return true;
+    }
     if (memeNom(nom, "AmbientLightColor")) {
         sortie = Valeur::ligne({a->couleurAmbiante[0], a->couleurAmbiante[1],
                                 a->couleurAmbiante[2]});
@@ -1055,6 +1130,16 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
         return true;
     }
     if (memeNom(nom, "XLim") || memeNom(nom, "YLim")) {
+        // Une borne donnée se lit sans parcourir les courbes : des axes
+        // liés relisent les leurs à chaque commande.
+        if (memeNom(nom, "XLim") && a->limitesManuellesX) {
+            sortie = Valeur::ligne({a->xmin, a->xmax});
+            return true;
+        }
+        if (memeNom(nom, "YLim") && a->limitesManuellesY) {
+            sortie = Valeur::ligne({a->ymin, a->ymax});
+            return true;
+        }
         double xmin, xmax, ymin, ymax;
         limitesAxe(*a, xmin, xmax, ymin, ymax);
         sortie = memeNom(nom, "XLim") ? Valeur::ligne({xmin, xmax})
@@ -1112,23 +1197,25 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     // en tete, comme MATLAB les empile.
     if (memeNom(nom, "Children")) {
         std::vector<int> series;
-        bool lumieres = false;
+        bool melees = false;
+        auto classeDe = [](const Serie& s) {
+            return s.genre == GenreTrace::Lumiere ? CLASSE_LUMIERE
+                   : s.animee                     ? CLASSE_LIGNE_ANIMEE
+                                                  : CLASSE_LIGNE;
+        };
         for (auto it2 = a->series.rbegin(); it2 != a->series.rend(); ++it2) {
             series.push_back(it2->identifiant);
-            if (it2->genre == GenreTrace::Lumiere) lumieres = true;
+            if (it2->genre == GenreTrace::Lumiere || it2->animee) melees = true;
         }
         sortie = poigneeLignesInterne((int)p.champ("NumeroFigure", 0).scal(),
                                       (int)p.champ("NumeroAxe", 0).scal(), series);
-        // Des lumières parmi les courbes : un tableau mêlé, chaque élément
-        // sous sa classe (celle des courbes, ou Light).
-        if (lumieres) {
+        // Des lumières ou des lignes animées parmi les courbes : un tableau
+        // mêlé, chaque élément sous sa classe.
+        if (melees) {
             std::size_t k = 0;
             for (auto it2 = a->series.rbegin(); it2 != a->series.rend(); ++it2, ++k)
                 sortie.poserChamp("ClasseElement",
-                                  Valeur::texte(it2->genre == GenreTrace::Lumiere
-                                                    ? CLASSE_LUMIERE
-                                                    : CLASSE_LIGNE),
-                                  k);
+                                  Valeur::texte(classeDe(*it2)), k);
             sortie.nomObjet = "matlab.graphics.Graphics";
         }
         return true;
@@ -1568,6 +1655,11 @@ bool vueGraphique(Interpreteur& it, const Valeur& p, Valeur& vue) {
         classe = "Light";
         noms = {"Color", "Style", "Position", "Visible"};
         lire = lireLigne;
+    } else if (p.nomObjet == CLASSE_LIGNE_ANIMEE && estPoigneeSerie(p)) {
+        classe = "AnimatedLine";
+        noms = {"Color", "LineStyle", "LineWidth", "Marker", "MarkerSize", "MarkerFaceColor",
+                "MaximumNumPoints"};
+        lire = lireLigne;
     } else if (estPoigneeSerie(p)) {
         classe = p.nomObjet == CLASSE_TEXTE ? "Text" : "Line";
         if (p.nomObjet == CLASSE_TEXTE)
@@ -1754,15 +1846,19 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
     std::call_once(pose, [] {
     crochetEcrirePropriete = [](Interpreteur& moteur, const Valeur& objet,
                                 const std::string& nom, const Valeur& valeur) {
-        if (estPoigneePointage(objet)) return ecrirePointage(moteur, objet, nom, valeur);
-        if (estPoignee(objet, CLASSE_AXES)) return ecrireAxes(moteur, objet, nom, valeur);
-        if (estPoigneeEtiquette(objet)) return ecrireTexte(moteur, objet, nom, valeur);
-        if (estPoigneeLegende(objet)) return ecrireLegende(moteur, objet, nom, valeur);
-        if (estPoigneeBarre(objet)) return ecrireBarre(moteur, objet, nom, valeur);
-        if (estPoigneeSerie(objet)) return ecrireLigne(moteur, objet, nom, valeur);
-        if (estPoignee(objet, CLASSE_FIGURE)) return ecrireFigure(moteur, objet, nom, valeur);
-        if (estPoignee(objet, CLASSE_RACINE)) return ecrireRacine(moteur, nom, valeur);
-        return false;
+        const bool ecrite = [&] {
+            if (estPoigneePointage(objet)) return ecrirePointage(moteur, objet, nom, valeur);
+            if (estPoignee(objet, CLASSE_AXES)) return ecrireAxes(moteur, objet, nom, valeur);
+            if (estPoigneeEtiquette(objet)) return ecrireTexte(moteur, objet, nom, valeur);
+            if (estPoigneeLegende(objet)) return ecrireLegende(moteur, objet, nom, valeur);
+            if (estPoigneeBarre(objet)) return ecrireBarre(moteur, objet, nom, valeur);
+            if (estPoigneeSerie(objet)) return ecrireLigne(moteur, objet, nom, valeur);
+            if (estPoignee(objet, CLASSE_FIGURE)) return ecrireFigure(moteur, objet, nom, valeur);
+            if (estPoignee(objet, CLASSE_RACINE)) return ecrireRacine(moteur, nom, valeur);
+            return false;
+        }();
+        if (ecrite && moteur.liensGraphiques) synchroniserLiens(moteur);
+        return ecrite;
     };
     crochetLirePropriete = [](Interpreteur& moteur, const Valeur& objet,
                               const std::string& nom, Valeur& sortie) {

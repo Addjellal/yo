@@ -37,6 +37,9 @@ void Interpreteur::installerBibliotheque() {
     enregistrerPoigneesGraphiques(*this);
     enregistrerEclairage(*this);
     enregistrerPointage(*this);
+    enregistrerCouleursOrdre(*this);
+    enregistrerLignesAnimees(*this);
+    enregistrerLiensGraphiques(*this);
     // Apres les poignees : les controles enveloppent set, get, figure, clf.
     enregistrerControles(*this);
     enregistrerTests(*this);

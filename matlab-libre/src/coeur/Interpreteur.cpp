@@ -1,5 +1,6 @@
 #include <set>
 
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Parallele.h"
 
@@ -1298,6 +1299,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
             try {
                 auto r = it->second.fonction(*this, args, nargout);
                 verifierSorties(r);
+                if (liensGraphiques && it->second.groupe == "graphique") synchroniserLiens(*this);
                 return r;
             } catch (ErreurMatlab& e) {
                 if (e.fonctionNative.empty() && e.pile.empty() && !porteParole.count(nom))
@@ -1309,6 +1311,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
         try {
             auto r = it->second.fonction(*this, args, nargout);
             verifierSorties(r);
+            if (liensGraphiques && it->second.groupe == "graphique") synchroniserLiens(*this);
             profil.sortirAppel(nom);
             return r;
         } catch (ErreurMatlab& e) {

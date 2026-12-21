@@ -1299,6 +1299,8 @@ void descendantsAxe(const Figure& f, const Axes& a, std::vector<Valeur>& sortie)
                              ? poigneeTexteTrace(f.numero, a.identifiant, s->identifiant)
                          : s->genre == GenreTrace::Lumiere
                              ? poigneeLumiere(f.numero, a.identifiant, s->identifiant)
+                         : s->animee
+                             ? poigneeAnimee(f.numero, a.identifiant, s->identifiant)
                              : poigneeLigne(f.numero, a.identifiant, s->identifiant));
         // Les bulles de données, enfants de leur série.
         enfantsBulles(f, a, *s, sortie);

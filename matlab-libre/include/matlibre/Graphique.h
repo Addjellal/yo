@@ -70,6 +70,14 @@ struct Serie {
     // la laisse valide quand une autre courbe est ajoutee ou retiree.
     int identifiant = 0;
     GenreTrace genre = GenreTrace::Ligne;
+    // « SeriesIndex » : le rang, compté à partir de un, que la série tient
+    // dans l'ordre des couleurs de son axe (ColorOrder). Zéro : sa couleur
+    // lui a été donnée, et l'ordre ne la change pas.
+    int rangCouleur = 0;
+    // Une ligne animée (« animatedline ») : des points s'y ajoutent un à
+    // un, et au-delà de POINTSMAX (MaximumNumPoints) les plus vieux tombent.
+    bool animee = false;
+    double pointsMax = 1000000;
     std::vector<double> x, y, z;
     // Les coordonnees d'origine d'une courbe de l'espace. « plot3 » range
     // dans x et y la projection — c'est elle qu'on dessine, le rendu etant
@@ -250,6 +258,13 @@ struct Axes {
     // « imagesc » — la ligne 1 en haut.
     bool xInverse = false, yInverse = false;
     bool axesVisibles = true;
+    // L'ordre des couleurs des courbes (« colororder », ColorOrder), m
+    // lignes de trois valeurs rangées ligne par ligne ; vide, l'ordre par
+    // défaut. L'axe naît avec celui de sa figure. RANGCOULEURIMPOSE : la
+    // prochaine couleur quand le programme a écrit ColorOrderIndex ; zéro
+    // laisse compter les séries.
+    std::vector<double> ordreCouleurs;
+    int rangCouleurImpose = 0;
     // La palette de l'axe (m lignes de trois valeurs dans [0,1], rangées
     // ligne par ligne) : « colormap(ax, gray) » et « imshow » la posent.
     // Vide, c'est celle de la figure.
@@ -328,7 +343,21 @@ void limitesAxeDroite(const Axes& a, double& ymin, double& ymax);
 // La couleur d'un côté sous « yyaxis » : la première couleur de MATLAB à
 // gauche, la deuxième à droite. Les courbes et l'axe de ce côté la
 // prennent.
-const char* couleurCote(int cote);
+std::string couleurCote(const Axes& a, int cote);
+// L'ordre des couleurs (CouleursOrdre.cpp) : la palette par défaut, la
+// couleur d'un rang compté à partir de zéro — l'ordre reprend au début
+// quand il est épuisé —, et le rang de la prochaine série de l'axe.
+const std::vector<double>& ordreCouleursParDefaut();
+std::string couleurOrdre(const Axes& a, std::size_t rang);
+std::size_t rangCouleurSuivant(const Axes& a);
+// Donne à la série la prochaine couleur de l'axe où elle va entrer.
+void couleurAutomatique(Axes& a, Serie& s);
+// Pose l'ordre d'un axe, et recolore les séries qui en suivent un.
+void poserOrdreCouleurs(Axes& a, const std::vector<double>& ordre);
+// Un ordre écrit comme MATLAB l'accepte : matrice de triplets, noms de
+// couleurs, codes hexadécimaux, ou nom de palette.
+std::vector<double> ordreCouleursDepuis(const Valeur& v);
+Valeur ordreCouleursEnValeur(const std::vector<double>& ordre);
 // Les bornes de la troisième dimension : celles qu'on a fixées (« zlim »),
 // ou l'étendue des z des séries de l'espace, arrondie aux graduations.
 void limitesAxeZ(const Axes& a, double& zmin, double& zmax);
@@ -453,6 +482,8 @@ struct Figure {
     // défaut — viridis, faute de pouvoir reprendre parula, propre à
     // MathWorks.
     std::vector<double> palette;
+    // L'ordre des couleurs que prennent ses axes : « colororder(C) ».
+    std::vector<double> ordreCouleurs;
     // « Color » (vide : le blanc par défaut, peint), « NumberTitle » (le
     // titre de la fenêtre porte « Figure N: »), « Visible » (sans fenêtre
     // au bureau), « Tag ».
@@ -590,6 +621,14 @@ Valeur poigneeLigne(int figure, int axe, int serie);
 Valeur poigneeTexteTrace(int figure, int axe, int serie);
 // Une source de lumière : « h = light ».
 Valeur poigneeLumiere(int figure, int axe, int serie);
+// Une ligne animée (LignesAnimees.cpp) : la classe de sa poignée, et ses
+// points ramenés à MaximumNumPoints.
+inline const char* const CLASSE_LIGNE_ANIMEE = "matlab.graphics.animation.AnimatedLine";
+Valeur poigneeAnimee(int figure, int axe, int serie);
+void bornerLigneAnimee(Serie& s);
+// Les propriétés tenues égales par linkaxes et linkprop
+// (LiensGraphiques.cpp) : celle qui a changé donne sa valeur aux autres.
+void synchroniserLiens(Interpreteur& it);
 // Les bulles de données et le curseur de données (Pointage.cpp) : leurs
 // poignées (DataTip, DataCursorManager), lues, écrites, supprimées et
 // montrées par les crochets des poignées graphiques.

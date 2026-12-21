@@ -22,12 +22,6 @@ namespace {
     std::vector<Valeur> nom(Interpreteur& it, Arguments args, int nargout)
 #define INUTILISE (void)it; (void)args; (void)nargout;
 
-const char* palette(std::size_t k) {
-    static const char* couleurs[] = {"#0072BD", "#D95319", "#EDB120", "#7E2F8E",
-                                     "#77AC30", "#4DBEEE", "#A2142F"};
-    return couleurs[k % 7];
-}
-
 std::string couleurDeLettre(char c) {
     switch (c) {
         // Les lettres de MATLAB sont des couleurs pures : 'r' vaut [1 0 0],
@@ -240,16 +234,24 @@ int coteVise(const Axes& a, const Valeur* poignee) {
     return a.deuxOrdonnees ? a.coteActif : 0;
 }
 
+// Vrai si la couleur de la série vient de l'ordre des couleurs de l'axe et
+// non du programme.
+bool couleurDOffice(const Axes& a, const Serie& s) {
+    if (s.rangCouleur > 0) return true;
+    for (std::size_t k = 0; k < 7; ++k)
+        if (s.couleur == couleurOrdre(a, k)) return true;
+    return false;
+}
+
 int ajouterSerie(Interpreteur& it, Serie s) {
     auto a = axesCourants(it);
-    if (s.couleur.empty()) s.couleur = palette(a->series.size());
+    if (s.couleur.empty()) couleurAutomatique(*a, s);
     // Sous « yyaxis », la série va du côté actif, et en prend la couleur
     // tant qu'aucune ne lui a été imposée : une couleur de la palette par
     // défaut est celle que le tracé a choisie d'office.
     if (a->deuxOrdonnees) {
         s.cote = a->coteActif;
-        for (std::size_t k = 0; k < 7; ++k)
-            if (s.couleur == palette(k)) s.couleur = couleurCote(s.cote);
+        if (couleurDOffice(*a, s)) s.couleur = couleurCote(*a, s.cote);
     }
     s.identifiant = ++a->prochaineSerie;
     int identifiant = s.identifiant;
@@ -279,6 +281,10 @@ void nouveauTrace(Interpreteur& it) {
             a->grille = false;
         }
         a->limitesManuellesZ = false;
+        // L'ordre des couleurs posé sur l'axe seul ne survit pas à un tracé
+        // sans « hold on » (page Axes Properties, ColorOrder).
+        a->ordreCouleurs = figureCourante(it)->ordreCouleurs;
+        a->rangCouleurImpose = 0;
     }
 }
 
@@ -335,7 +341,6 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
         axes->logY = logY;
     }
     std::size_t k = 0;
-    std::size_t indexCouleur = axes->series.size();
     // « h = plot(x,y) » rend une poignee par courbe tracee.
     std::vector<int> identifiants;
     while (k < args.size()) {
@@ -402,7 +407,6 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
             Serie sc = s;
             sc.x = std::move(courbe.first);
             sc.y = std::move(courbe.second);
-            if (sc.couleur.empty()) sc.couleur = palette(indexCouleur++);
             identifiants.push_back(ajouterSerie(it, sc));
         }
     }
@@ -534,7 +538,6 @@ FONCTION(fnBar) {
     }
     nouveauTrace(it);
     auto axes = axesCourants(it);
-    std::size_t indexCouleur = axes->series.size();
     std::vector<int> identifiants;
     std::vector<double> hautPositif((std::size_t)lignes, 0.0);
     std::vector<double> hautNegatif((std::size_t)lignes, 0.0);
@@ -545,7 +548,7 @@ FONCTION(fnBar) {
     for (int c = 0; c < colonnes; ++c) {
         Serie s;
         s.genre = GenreTrace::Barres;
-        s.couleur = couleurFace.empty() ? palette(indexCouleur++) : couleurFace;
+        s.couleur = couleurFace;
         s.couleurBord = couleurBord;
         s.epaisseur = epaisseur;
         s.opacite = opacite;
@@ -593,7 +596,6 @@ FONCTION(fnPlot3) {
     exigerArguments(args, 3, 0, "plot3");
     nouveauTrace(it);
     auto axes = axesCourants(it);
-    std::size_t indexCouleur = axes->series.size();
     std::vector<int> identifiants;
     std::size_t k = 0;
     while (k + 2 < args.size() && args[k].estNumerique() && args[k + 1].estNumerique() &&
@@ -650,7 +652,6 @@ FONCTION(fnPlot3) {
                     erreur("MATLAB:plot3:XYZLengthMismatch",
                            "Vectors must be the same length.");
             }
-            if (s.couleur.empty()) s.couleur = palette(indexCouleur++);
             identifiants.push_back(ajouterSerie(it, s));
         }
     }
@@ -707,8 +708,7 @@ FONCTION(fnHistogramme) {
     s.histogramme = true;
     s.x = centres;
     s.y = valeursDe(comptes[0]);
-    s.couleur = palette(axesCourants(it)->series.size());
-    if (!couleur.empty() && couleur != "none") s.couleur = couleur;
+    s.couleur = couleur != "none" ? couleur : "";
     ajouterSerie(it, s);
     if (nargout > 0) return {comptes[0]};
     return {};
@@ -1526,6 +1526,7 @@ FONCTION(fnSubplot) {
 
     auto a = std::make_shared<Axes>();
     a->identifiant = f->prochainIdentifiant++;
+    a->ordreCouleurs = f->ordreCouleurs;
     a->rangee = lignes;
     a->colonne = colonnes;
     a->position = cases.front();
@@ -1572,6 +1573,7 @@ FONCTION(fnAxes) {
     auto f = figureCourante(it);
     auto a = std::make_shared<Axes>();
     a->identifiant = f->prochainIdentifiant++;
+    a->ordreCouleurs = f->ordreCouleurs;
     for (std::size_t k = 0; k + 1 < args.size(); k += 2) {
         std::string nom = args[k].versTexte();
         for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
@@ -1978,7 +1980,6 @@ std::vector<Valeur> surfaceRemplie(Interpreteur& it, Arguments args, GenreTrace 
     nouveauTrace(it);
     std::size_t k = 0;
     auto axes = axesCourants(it);
-    std::size_t indexCouleur = axes->series.size();
     std::vector<int> identifiants;
     while (k < args.size()) {
         Serie s;
@@ -2044,7 +2045,6 @@ std::vector<Valeur> surfaceRemplie(Interpreteur& it, Arguments args, GenreTrace 
             }
             k += 2;
         }
-        if (s.couleur.empty()) s.couleur = palette(indexCouleur++);
         identifiants.push_back(ajouterSerie(it, s));
     }
     if (nargout <= 0 || identifiants.empty()) return {};
@@ -2436,8 +2436,7 @@ FONCTION(fnYyaxis) {
         a->deuxOrdonnees = true;
         for (auto& s : a->series) {
             s.cote = 0;
-            for (std::size_t c = 0; c < 7; ++c)
-                if (s.couleur == palette(c)) s.couleur = couleurCote(0);
+            if (couleurDOffice(*a, s)) s.couleur = couleurCote(*a, 0);
         }
     }
     a->coteActif = cote == "right" ? 1 : 0;
@@ -2996,7 +2995,7 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
     if (hautNiveau) nouveauTrace(it);
     auto axes = axesCourants(it);
     if (s.couleur.empty() && s.valeursCouleurPoints.empty() && s.couleursPoints.empty())
-        s.couleur = palette(axes->series.size());
+        couleurAutomatique(*axes, s);
     if (s.couleur.empty()) s.couleur = "#000000";
     int identifiant = ajouterSerie(it, s);
     if (hautNiveau && avecZ) passerEnEspace(it);

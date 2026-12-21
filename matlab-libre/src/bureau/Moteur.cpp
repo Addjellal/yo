@@ -1014,6 +1014,8 @@ void Moteur::reglerVue(const ReglageVue& r) {
             a->elevation = r.elevation;
         }
     }
+    // Les axes liés (linkaxes) suivent le geste.
+    synchroniserLiens(*it_);
     publierEtat();
 }
 

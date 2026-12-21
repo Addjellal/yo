@@ -539,6 +539,19 @@ qu'ils ne font pas encore comme MATLAB.
   `colormap`, `clim`/`caxis`, `image` (indices directs), `imagesc` et
   `imshow` (gris sur la plage du type, couleurs vraies, images indexées)
   suivent MATLAB.
+- **Ordre des couleurs** (`colororder`, `ColorOrder`) : la palette par
+  défaut garde les valeurs d'avant R2025a, et les palettes `gem12`,
+  `glow`, `glow12`, `sail`, `meadow`, `dye` et `earth` sont refusées : les
+  pages les montrent en image, sans leurs valeurs. `ColorOrder` ne change
+  que la couleur des tracés, non leur style (`LineStyleOrder` manque).
+- **Lignes animées** (`animatedline`) : ni dates ni durées, ni axes
+  polaires ou géographiques.
+- **Axes et propriétés liés** : `linkaxes` écrit des bornes communes, ce
+  qui met `XLimMode` à `'manual'` ; `linkprop` lie les propriétés que
+  MatLibre connaît, `View` mais non `CameraPosition` ni
+  `CameraUpVector`. Un changement se propage à la fin de la commande qui
+  le fait. L'identifiant et le texte des erreurs ne sont pas dans les
+  pages.
 - **Légende** : les entrées, leurs styles et marqueurs, `Location` (y
   compris hors de l'axe et `'best'`), `Orientation` et `Box` suivent
   MATLAB ; la mise à jour automatique (`AutoUpdate`) et `NumColumns` sont

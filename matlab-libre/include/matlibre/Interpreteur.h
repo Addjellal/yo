@@ -355,6 +355,9 @@ public:
     bool avertissementsActifs = true;
     std::map<int, std::shared_ptr<Figure>> figures;
     int figureCourante = 0;
+    // Les liens de linkaxes et linkprop (LiensGraphiques.cpp) ; nul tant
+    // que rien n'a été lié.
+    std::shared_ptr<struct LiensGraphiques> liensGraphiques;
     std::map<std::string, Valeur> persistantes;
     std::unordered_map<std::string, Valeur> globales;
     long long compteurAppels = 0;
