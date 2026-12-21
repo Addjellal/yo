@@ -1366,8 +1366,22 @@ de MatLibre ne fait pas comme celle de MathWorks.
   `addAnalogInput`, `readData` et `writeData` en tiennent lieu.
 - **Instruments** : `visadev`, `writeline`, `readline` et `writeread`
   suivent MATLAB, mais l'instrument est simulé (un multimètre et une
-  alimentation SCPI). Aucune liaison réelle : VISA, GPIB, `serialport`,
-  `tcpclient` et `udpport` manquent.
+  alimentation SCPI). `tcpclient`, `tcpserver`, `echotcpip`, `serialport`
+  et `serialportlist` sont de vraies liaisons. Manquent : VISA et GPIB
+  réels, `udpport`, `tcpclientfind`, `tcpserverfind`, `serialportfind`,
+  `readbinblock` et `writebinblock`.
+  - Les rappels (`BytesAvailableFcn`, `ConnectionChangedFcn`) partent
+    pendant `pause`, `drawnow`, `uiwait` et au repos dans le bureau, mais
+    pas entre deux instructions ni pendant que la console attend une
+    commande ; `ErrorOccurredFcn` se garde sans être appelée ;
+  - au bout du délai, `read` rend ce qui est arrivé, avec l'avertissement
+    « 'tcpclient' unable to read all requested data. » : la page dit
+    seulement que l'attente s'arrête ;
+  - les pages ne donnent ni le texte ni l'identifiant des erreurs de
+    connexion et d'écriture : ceux de MatLibre sont les siens ;
+  - un second client d'un `tcpserver` attend que le premier parte ;
+  - l'écriture sur un port série s'arrête toujours au bout de `Timeout`
+    (`EnableWriteTimeout` manque).
 
 ### Coder, Compiler
 

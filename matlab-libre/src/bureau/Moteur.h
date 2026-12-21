@@ -348,6 +348,10 @@ private slots:
     // Posé en file à chaque dépôt : traite les gestes quand le moteur est
     // libre.
     void traiterGestes();
+    // Le moteur est au repos : appelle les rappels dus de tcpclient,
+    // tcpserver et serialport, puis revient tant qu'il y a des liaisons
+    // qui en ont.
+    void traiterLiaisonsAuRepos();
 
 private:
     // Exécute les gestes en attente, dans l'ordre, et republie les figures
@@ -371,6 +375,8 @@ private:
     ReponseDialogue reponse_;
 
     void publierEtat();
+    void programmerLiaisons();
+    bool liaisonsProgrammees_ = false;
     // Envoie a la fenetre la liste des noms qu'on peut ecrire.
     void publierNoms();
     // Purge complète de la sortie en attente vers le fil graphique.

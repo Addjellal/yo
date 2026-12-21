@@ -764,3 +764,24 @@ MATLIBRE_PNG_ECRIRE  Écrit un fichier PNG (interne à IMWRITE).
        delete('essai.png');
 
     Voir aussi IMWRITE, MATLIBRE_PNG_LIRE.
+
+### echotcpip
+ECHOTCPIP  Serveur TCP/IP qui renvoie ce qu'il reçoit.
+    ECHOTCPIP("on",PORT) le démarre sur le port PORT, de 1 à 65535 ;
+    ECHOTCPIP("off") l'arrête. Il tourne à côté du programme et sert à
+    essayer TCPCLIENT sans autre machine.
+
+    Syntaxe
+       echotcpip("on",port)
+       echotcpip("off")
+
+    Exemples
+       port = randi([20000 60000]);
+       echotcpip("on", port)
+       t = tcpclient("localhost", port);
+       writeline(t, "echo this string.");
+       readline(t)                    % "echo this string."
+       clear t
+       echotcpip("off")
+
+    Voir aussi TCPCLIENT, TCPSERVER, READLINE, WRITELINE.

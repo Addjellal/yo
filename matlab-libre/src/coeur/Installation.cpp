@@ -46,6 +46,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerCartes(*this);
     enregistrerJson(*this);
     enregistrerLectureTexte(*this);
+    enregistrerLiaisons(*this);
     enregistrerCreuses(*this);
     enregistrerParallele(*this);
     enregistrerGenerationC(*this);

@@ -51,6 +51,13 @@ void enregistrerArchives(Interpreteur& it);
 void enregistrerImages(Interpreteur& it);
 void enregistrerJson(Interpreteur& it);
 void enregistrerLectureTexte(Interpreteur& it);
+void enregistrerLiaisons(Interpreteur& it);
+// Les rappels de tcpclient, tcpserver et serialport (BytesAvailableFcn,
+// ConnectionChangedFcn) : y a-t-il des liaisons qui en ont, et appeler ceux
+// qui sont dus. « pause », « drawnow », « uiwait » et le bureau au repos le
+// font ; rend vrai si un rappel a été appelé.
+bool liaisonsASuivre();
+bool traiterLiaisons(Interpreteur& it);
 
 // --- utilitaires communs ---
 // Le nom de variable que matlab.lang.makeValidName tire d'un texte.

@@ -927,6 +927,27 @@ int main(int argc, char** argv) {
                      ligneDe(QStringLiteral("jamais")) < 0,
                  "uiwait interrompu ne poursuit pas le script");
 
+        // Le rappel d'une liaison TCP/IP part aussi quand rien ne tourne.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "for essaiPort = 1:50, portEcho = randi([20000 60000]); "
+            "try, echotcpip('on', portEcho); break; catch, end, end; "
+            "liaison = tcpclient('localhost', portEcho); "
+            "configureCallback(liaison, 'terminator', "
+            "@(s, e) assignin('base', 'ligneRecue', readline(s))); "
+            "writeline(liaison, 'au repos');"));
+        verifier(attendre([&] { return ligneDe(QStringLiteral("ligneRecue")) >= 0; }),
+                 "un rappel de tcpclient part quand le bureau est au repos");
+        // Et pendant une pause.
+        envoyer(fenetre, QStringLiteral(
+            "clear ligneRecue; writeline(liaison, 'en pause'); pause(0.5); "
+            "vuPendant = exist('ligneRecue', 'var');"));
+        verifier(attendre([&] { return ligneDe(QStringLiteral("vuPendant")) >= 0; }) &&
+                     variables->item(ligneDe(QStringLiteral("vuPendant")), 1)->text() ==
+                         QLatin1String("1"),
+                 "et pendant une pause");
+        envoyer(fenetre, QStringLiteral("clear liaison; echotcpip('off');"));
+
         // pause laisse passer le rappel d'un bouton pendant une boucle.
         envoyer(fenetre, QStringLiteral(
             "fp = figure(15); uicontrol(fp, 'String', 'Stop', 'Callback', 'arret = 1;'); "

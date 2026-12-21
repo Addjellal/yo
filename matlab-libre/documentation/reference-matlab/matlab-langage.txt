@@ -1,5 +1,8 @@
 # Fonctions du langage MATLAB et de sa bibliotheque de base.
 # Une ligne par nom ; « # » commence un commentaire.
+# Liaisons TCP/IP et serie, qui font partie de MATLAB depuis R2019b.
+tcpclient tcpserver echotcpip serialport serialportlist
+computer isvalid
 abs accumarray acos acosd acosh all allchild angle any arrayfun asin asind
 assert assignin atan atan2 atand bin2dec bitand bitcmp bitor
 bitget bitset bitshift bitxor count blanks break builtin cast cat ceil cell cell2mat cell2struct

@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QStringList>
+#include <QTimer>
 #include <ostream>
 #include <chrono>
 #include <cstring>
@@ -497,6 +498,7 @@ void Moteur::executer(const QString& texte) {
     occupe_ = false;
     publierEtat();
     emit commandeFinie();
+    programmerLiaisons();
 }
 
 // « Exécuter et chronométrer » : profile on, la commande, profile off, et
@@ -544,6 +546,7 @@ void Moteur::executerEtChronometrer(const QString& texte) {
     publierEtat();
     emit profilPret(entrees, duree);
     emit commandeFinie();
+    programmerLiaisons();
 }
 
 void Moteur::changerDossier(const QString& chemin) {
@@ -1082,6 +1085,34 @@ void Moteur::traiterGestes() {
     occupe_ = false;
     publierEtat();
     emit rappelsEnCours(false);
+    programmerLiaisons();
+}
+
+void Moteur::programmerLiaisons() {
+    if (liaisonsProgrammees_ || !liaisonsASuivre()) return;
+    liaisonsProgrammees_ = true;
+    QTimer::singleShot(20, this, &Moteur::traiterLiaisonsAuRepos);
+}
+
+void Moteur::traiterLiaisonsAuRepos() {
+    liaisonsProgrammees_ = false;
+    if (!it_) return;
+    occupe_ = true;
+    it_->armerInterruption();
+    bool appele = true;
+    try {
+        appele = traiterLiaisons(*it_);
+    } catch (const InterruptionUtilisateur&) {
+        *flux_ << "Operation terminated by user.\n";
+    } catch (const std::exception& e) {
+        *flux_ << "Error: " << e.what() << "\n";
+    }
+    occupe_ = false;
+    if (appele) {
+        viderSortie();
+        publierEtat();
+    }
+    programmerLiaisons();
 }
 
 void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) {
@@ -1107,11 +1138,24 @@ void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) 
             if (!sansFin && std::chrono::steady_clock::now() >= echeance) break;
             continue;
         }
+        // Une liaison TCP/IP ou serie a des rappels : on regarde souvent si
+        // des octets sont arrives.
+        const bool liaisons = it_ && liaisonsASuivre();
+        if (liaisons && traiterLiaisons(*it_)) {
+            viderSortie();
+            publierFigures();
+            continue;
+        }
         std::unique_lock<std::mutex> verrou(verrouGestes_);
         auto reveil = [this] {
             return !gestes_.empty() || (it_ && it_->interruption.load()) || fermeture_.load();
         };
-        if (sansFin) {
+        if (liaisons) {
+            const auto prochain = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+            if (!signalGestes_.wait_until(verrou, std::min(prochain, echeance), reveil) &&
+                !sansFin && std::chrono::steady_clock::now() >= echeance)
+                break;
+        } else if (sansFin) {
             signalGestes_.wait(verrou, reveil);
         } else if (!signalGestes_.wait_until(verrou, echeance, reveil)) {
             break;

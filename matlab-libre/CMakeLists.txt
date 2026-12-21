@@ -131,6 +131,10 @@ find_package(Threads QUIET)
 if(Threads_FOUND)
   target_link_libraries(matlibre_coeur PUBLIC Threads::Threads)
 endif()
+# Winsock, que Windows fournit : tcpclient, tcpserver, echotcpip.
+if(WIN32)
+  target_link_libraries(matlibre_coeur PUBLIC ws2_32)
+endif()
 
 # --- LAPACK et BLAS, facultatifs -------------------------------------------
 #   -DMATLIBRE_LAPACK=AUTO   (par defaut) employes s'ils sont trouves
