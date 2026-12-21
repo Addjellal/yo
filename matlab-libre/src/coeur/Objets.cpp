@@ -411,26 +411,39 @@ Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& ex
 
 Valeur Interpreteur::evaluerDefaut(DefinitionClasse& def, const std::string& nom,
                                    const NoeudPtr& expression) {
-    // Une constante s'évalue une fois par classe, puis se relit : « Each
-    // instance of the class uses the results of the initial evaluation of
-    // the expressions without re-evaluation ». Une constante poignée est
-    // ainsi la même à chaque lecture, et « C.K » lu un million de fois ne
-    // paie qu'une évaluation. Le contrôle des droits, lui, se fait à
-    // chaque lecture (lireConstante). Les autres valeurs par défaut gardent
-    // une évaluation par objet construit.
-    const AttributsPropriete* a = def.attributsDe(nom);
-    const bool constante = a && a->constante;
-    if (constante) {
-        auto deja = def.constantesEvaluees.find(nom);
-        if (deja != def.constantesEvaluees.end()) return deja->second;
-    }
-    Valeur valeur;
+    // Une valeur par défaut, constante ou non, s'évalue une fois par classe,
+    // puis se relit : « MATLAB evaluates a default expression when the
+    // property value is first needed », « The same default value is then
+    // used for all instances of a class », « MATLAB does not reevaluate the
+    // default expression unless the class definition is cleared from
+    // memory » (page « Initialize Property Values »). « x = rand » vaut
+    // donc la même chose dans chaque objet, et une poignée par défaut
+    // (« m = containers.Map() », un objet d'une classe handle) est la même
+    // pour tous : « uses the same object handle as the default for the
+    // property in all instances ». Une valeur, elle, se copie à l'écriture
+    // (Tampon.h, detacherStructure) : un objet qui modifie sa structure ou
+    // son tableau par défaut ne touche ni les autres ni celle-ci.
+    //
+    // La valeur se range dans la classe qui déclare la propriété, où elle
+    // s'évalue : une sous-classe lit celle de son parent, comme un objet
+    // du parent. Le contrôle des droits d'une constante se fait, lui, à
+    // chaque lecture (lireConstante). Une évaluation qui échoue ne laisse
+    // rien : la suivante la refait.
     auto origine = def.origineDefauts.find(nom);
     auto declarante = origine != def.origineDefauts.end() ? classeDefinie(origine->second)
                                                           : nullptr;
-    valeur = evaluerDansClasse(declarante ? *declarante : def, expression);
-    if (constante) def.constantesEvaluees[nom] = valeur;
-    return valeur;
+    DefinitionClasse& classe = declarante ? *declarante : def;
+    auto deja = classe.defautsEvalues.find(nom);
+    if (deja != classe.defautsEvalues.end()) return deja->second;
+    // L'expression est celle de la classe déclarante, non la copie que la
+    // sous-classe en a reçue : rangée là, la valeur doit être la sienne.
+    auto propre = classe.defauts.find(nom);
+    Valeur valeur = evaluerDansClasse(
+        classe, propre != classe.defauts.end() && propre->second ? propre->second : expression);
+    // Une évaluation qui en a fait une autre de la même propriété (une
+    // valeur par défaut qui construit sa classe) garde la première rangée.
+    auto rangee = classe.defautsEvalues.emplace(nom, std::move(valeur));
+    return rangee.first->second;
 }
 
 Valeur Interpreteur::lireConstante(DefinitionClasse& def, const std::string& nom,

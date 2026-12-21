@@ -32,6 +32,95 @@ correspondances = regexp('a1b22c', '\d+', 'match');
 assert(numel(correspondances) == 2 && strcmp(correspondances{2}, '22'));
 assert(strcmp(regexprep('abc', 'b', 'X'), 'aXc'));
 assert(strcmp(regexprep('2024-01-02', '(\d+)-(\d+)-(\d+)', '$3/$2/$1'), '02/01/2024'));
+% E70, page regexp, table « Anchors » : « \<expr » debut de mot, « expr\> »
+% fin de mot, avec les exemples de la page ('\<n\w*', '\w*e\>') ; « \< »
+% etait lu comme un « < » litteral. Dans une classe, rien ne change.
+assert(isequal(regexp('the nice note', '\<n\w*', 'match'), {'nice', 'note'}));
+assert(isequal(regexp('the nice note', '\w*e\>', 'match'), {'the', 'nice', 'note'}));
+assert(isequal(regexp('one tone none', '\<one\>'), 1));
+assert(isequal(regexp('a_b1 x', '\<\w'), [1 6]), 'le souligne et le chiffre sont du mot');
+assert(isequal(regexpi('Nice NOTE', '\<n\w*', 'match'), {'Nice', 'NOTE'}));
+assert(isequal(regexp('a<b>', '[\<\>]', 'match'), {'<', '>'}), 'dans une classe, < et >');
+assert(strcmp(regexprep('the cat', '\<(\w)', '$1$1'), 'tthe ccat'));
+% E70, page regexprep : une cellule de motifs s'applique motif par motif,
+% chacun au resultat du precedent (« applies each subsequent expression to
+% the preceding result ») ; un seul remplacement sert a tous ; deux
+% cellules vont par paires ; un texte de cellules garde sa forme.
+assert(strcmp(regexprep('abc', {'a', 'b'}, {'b', 'c'}), 'ccc'), 'motifs en sequence');
+assert(strcmp(regexprep('abc', {'a', 'c'}, '-'), '-b-'), 'un remplacement pour tous');
+assert(isequal(regexprep({'abc'; 'bab'}, {'a', 'b'}, {'1', '2'}), {'12c'; '212'}));
+assert(strcmp(regexprep("abc", ["a" "b"], ["x" "y"]), "xyc"), 'tableaux de chaines');
+assert(strcmp(regexprep('aXbX', 'X', {'1', '2'}, 'once'), 'a1b2'), 'N remplacements');
+assert(strcmp(regexprep('abc', {}, 'x'), 'abc'), 'aucun motif');
+leve = false;
+try
+    regexprep('abc', {'a', 'b'}, {'1'});
+catch err
+    leve = strcmp(err.identifier, 'MatLibre:regexprep:nombreRemplacements');
+end
+assert(leve, 'deux cellules de tailles differentes');
+% Pages regexp et regexprep, options : « 'noemptymatch' | 'emptymatch' |
+% Ignore zero length matches (default), or include them ». Une
+% correspondance vide comptait : regexp('abc', 'x*', 'match') rendait
+% quatre textes vides, regexprep('abc', '^', '__') rendait '__abc'.
+assert(isempty(regexp('abc', 'x*')) && isempty(regexp('abc', 'x*', 'match')));
+assert(isequal(regexp('abc', 'x*', 'emptymatch'), 1:4));
+assert(isequal(regexpi('ABC', 'x*', 'emptymatch'), 1:4));
+assert(isempty(regexp('ab', 'x*', 'emptymatch', 'noemptymatch')), 'la derniere option dit vrai');
+assert(isequal(regexp('baab', 'a*', 'match'), {'aa'}));
+assert(isequal(regexp('baab', 'a*', 'start'), 2));
+assert(isempty(regexp('abc', 'x*', 'once')));
+assert(isequal(regexp('abc', 'x*', 'split'), {'abc'}));
+assert(strcmp(regexprep('abc', '^', '__'), 'abc'), 'sans emptymatch, ^ ne remplace rien');
+assert(strcmp(regexprep('abc', '^', '__', 'emptymatch'), '__abc'), 'exemple de la page');
+assert(strcmp(regexprep('abc', 'x*', '-', 'emptymatch'), '-a-b-c-'));
+assert(strcmp(regexprep('a b', '\<', '*'), 'a b'));
+assert(strcmp(regexprep('a b', '\<', '*', 'emptymatch'), '*a *b'));
+assert(strcmp(regexprep('aXbX', 'X*', '-'), 'a-b-'));
+assert(strcmp(regexprep('xxa', 'x*', '-', 'emptymatch', 'once'), '-a'));
+% Quantificateurs paresseux et alternatives. Ce qui ne depend pas de la
+% lecture : une correspondance non vide se trouve, une branche vide
+% essayee en second ne gene pas.
+assert(isequal(regexp('aaa', 'a+?', 'match'), {'a', 'a', 'a'}));
+assert(isequal(regexp('<a><b>', '<.*?>', 'match'), {'<a>', '<b>'}));
+assert(isequal(regexp('abc', 'b|x*', 'match'), {'b'}));
+assert(strcmp(regexprep('abc', 'b|x*', '-'), 'a-c'));
+% Notre lecture de « Ignore zero length matches », qu'aucune page ne
+% tranche : la correspondance vide trouvee la premiere est ecartee et la
+% recherche avance d'un caractere, sans chercher au meme endroit une
+% correspondance non vide (Perl rendrait trois 'a', et 'a-c').
+assert(isempty(regexp('aaa', 'a*?', 'match')));
+assert(isequal(regexp('aaa', 'a*?', 'emptymatch'), 1:4));
+assert(isempty(regexp('abc', 'x*|b', 'match')));
+assert(strcmp(regexprep('abc', 'x*|b', '-'), 'abc'));
+% « ^ » ne prend qu'au debut du texte, meme quand la recherche reprend
+% plus loin : la libc++ de macOS le laissait prendre au debut de chaque
+% recherche (trois 'a', '__a__b__c__'). « \^ » et « [^...] » restent.
+assert(isequal(regexp('aaa', '^a', 'match'), {'a'}));
+assert(strcmp(regexprep('aaa', '^a', 'b'), 'baa'));
+assert(strcmp(regexprep('abc', '^|c', '_', 'emptymatch'), '_ab_'));
+assert(isequal(regexp('a^b^', '\^'), [2 4]));
+assert(isequal(regexp('aba', '[^a]', 'match'), {'b'}));
+assert(isequal(regexp('ab ab', '(^|\s)ab', 'start'), [1 3]));
+% Une classe « [...] » se passe d'un bloc, « [:alpha:] » compris : ni son
+% « ^ », ni ses « \< », ni ses parentheses ne sont des ancres ou des
+% groupes. Le « ^ » de « [[:alpha:]^] » se perdait apres la premiere
+% recherche, et « [(] » decalait les groupes nommes.
+assert(isequal(regexp('a^b', '[[:alpha:]^]', 'match'), {'a', '^', 'b'}));
+assert(strcmp(regexprep('x1^2', '[[:digit:]^]', '#'), 'x###'));
+assert(isequal(regexp('1<b', '[[:digit:]\<]', 'match'), {'1', '<'}));
+assert(isequal(regexp('a^a', '[\]^]', 'match'), {'^'}));
+jetonNomme = regexp('f(x)', '[(](?<nom>\w)[)]', 'names');
+assert(strcmp(jetonNomme.nom, 'x'), 'une parenthese dans une classe n''est pas un groupe');
+clear jetonNomme
+% Une recherche demandee par l'utilisateur garde une correspondance vide :
+% « Objects with property values satisfying the regular expression are
+% returned » (page findobj), et un texte vide satisfait '^$'.
+figureVide = figure('Visible', 'off');
+assert(isequal(findobj(figureVide, 'flat', '-regexp', 'Tag', '^$'), figureVide));
+assert(isempty(findobj(figureVide, 'flat', '-regexp', 'Tag', '[^'']')), 'exemple de la page');
+close(figureVide);
+clear figureVide
 
 % Formatage.
 assert(strcmp(sprintf('%d', 42), '42'));

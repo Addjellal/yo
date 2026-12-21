@@ -183,13 +183,26 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   accesseurs, fonctions locales du fichier, fonctions anonymes nées dans
   une méthode) a accès à ses membres restreints, et une valeur par défaut
   s'évalue dans la classe qui la déclare, où elle voit les fonctions
-  locales du fichier et son dossier `private/`. Une `Constant` s'évalue
-  une fois par classe, puis se relit (« Each instance of the class uses
-  the results of the initial evaluation of the expressions without
-  re-evaluation ») ; une autre valeur par défaut, elle, s'évalue encore à
-  chaque objet construit, là où MATLAB l'évalue aussi une seule fois :
-  `x = rand` diffère d'un objet à l'autre, et `m = containers.Map()`
-  donne à chaque objet sa propre carte, que MATLAB partagerait. Les
+  locales du fichier et son dossier `private/`. Une valeur par défaut,
+  constante ou non, s'évalue une fois par classe, au premier usage, puis
+  se relit (« The same default value is then used for all instances of a
+  class ») : `x = rand` vaut la même chose dans chaque objet, et une
+  poignée par défaut (`m = containers.Map()`, un objet d'une classe
+  `handle`) est la même pour tous. Une sous-classe lit les valeurs par
+  défaut héritées de son parent, évaluées une fois dans la classe qui les
+  déclare : la page ne le dit pas en toutes lettres, à confronter à
+  MATLAB. `clear classes` et `clear C` font réévaluer (la seconde oublie
+  aussi les classes qui dérivent de `C`), comme un fichier de classe
+  réécrit, relu à la réindexation suivante (`rehash`, `addpath`, un
+  fichier enregistré dans le bureau) ; un fichier modifié par un autre
+  programme n'est relu qu'alors (dans le dossier courant, quand son nom
+  est appelé après une autre commande), et non au retour à l'invite comme
+  dans MATLAB. Une classe relue fait oublier ses sous-classes, comme
+  `clear C` ; une sous-classe déjà chargée ne voit le parent réécrit
+  qu'une fois celui-ci relu. `clear classes` oublie les classes même quand des objets en
+  existent encore, là où MATLAB avertit et les garde ; `clear C` garde
+  une classe sans fichier (un `classdef` exécuté par `eval`, que MATLAB
+  n'admet pas), que rien ne relirait. Les
   messages sont ceux de MATLAB pour la lecture (« Getting the 'X'
   property of the 'C' class is not allowed. »,
   `MATLAB:class:GetProhibited`) ; pour l'écriture, le texte
@@ -264,6 +277,43 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   refer to this property access the property of the class defining the
   method »). Les méthodes du parent y ont accès, mais lisent la valeur
   de la sous-classe.
+- **Expressions régulières** : le moteur est celui d'ECMAScript (la
+  bibliothèque standard du C++), auquel MatLibre ajoute les groupes
+  nommés et les ancres de mot `\<` et `\>`, le mot étant fait des
+  caractères de `\w`, `[a-zA-Z_0-9]` (la page ne le dit que de `\w`).
+  Manquent la régression arrière (`(?<=`), les options `'lineanchors'`,
+  `'freespacing'`, `'dotexceptnewline'`, `'preservecase'` et la
+  N-ième occurrence de `regexprep`, les expressions dynamiques
+  (`${cmd}`, `(??@cmd)`), et un réglage que MATLAB fait par défaut :
+  `'dotall'` (le point ne prend pas ici la fin de ligne). « Ignore zero
+  length matches » se lit à la lettre : la correspondance vide trouvée
+  est écartée (gardée avec `'emptymatch'`) et la recherche reprend un
+  caractère plus loin, sans chercher au même endroit une correspondance
+  non vide comme Perl : `regexp('aaa', 'a*?', 'match')` rend `{}` (Perl
+  trois `'a'`), `regexprep('abc', 'x*|b', '-')` rend `'abc'` (Perl
+  `'a-c'`) ; avec `'emptymatch'`, une correspondance vide qui suit une
+  non vide compte (`regexprep('abc', 'b*', '-', 'emptymatch')` rend
+  `'-a--c-'`). Aucune page ne tranche : à confronter à MATLAB. GNU Octave
+  lit de même (`liboctave/util/lo-regexp.cc`, « Zero length match. Skip to
+  next char. »). Les recherches que l'utilisateur demande par une
+  expression (`findobj` et `findall` avec `-regexp`, `find_system` avec
+  `RegExp`, `verifyMatches`) gardent une correspondance vide : un texte
+  vide satisfait `'^$'`.
+  `regexprep` avec une
+  cellule de remplacements et un seul motif fait une passe par
+  remplacement, chacune sur le résultat de la précédente : c'est notre
+  lecture de « attempts N matches and replacements », à confronter à
+  MATLAB ; deux cellules de tailles différentes sont refusées
+  (`MatLibre:regexprep:nombreRemplacements`, texte propre à MatLibre).
+- **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
+  suit pas les liens symboliques que MATLAB résout (« resolves all path
+  names containing '.', '..', and symbolic links »), comme `addpath`.
+  La page ne dit pas comment MATLAB distingue `path(oldpath, newfolder)`
+  de `path(newfolder, oldpath)` : ici, l'argument qui a le moins de
+  dossiers est celui qu'on ajoute (le second à égalité), il se retire de
+  l'autre et va en fin s'il est second, en tête s'il est premier, sans
+  regarder le chemin courant. À confronter à MATLAB pour deux chemins de
+  plusieurs dossiers.
 - **Interfaces externes** : MEX, appel de Java, de Python, de C++.
 - **Générateur aléatoire** : `rand`, `randi`, `randperm` et `randn`
   suivent le générateur `'twister'` de MATLAB — MT19937, doubles sur

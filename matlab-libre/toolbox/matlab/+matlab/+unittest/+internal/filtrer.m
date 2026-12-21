@@ -45,7 +45,7 @@ function oui = correspond(valeurs, motifs)
         expression = regexprep(regexptranslate('escape', motifs{m}), '\\\*', '.*');
         expression = ['^' regexprep(expression, '\\\?', '.') '$'];
         for v = 1:numel(valeurs)
-            if ~isempty(regexp(valeurs{v}, expression, 'once'))
+            if ~isempty(regexp(valeurs{v}, expression, 'once', 'emptymatch'))
                 oui = true;
                 return;
             end
