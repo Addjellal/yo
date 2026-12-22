@@ -985,9 +985,14 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 avancer();
                 // type et validateurs éventuels : on saute jusqu'au « = » ou
                 // à la fin de la ligne.
+                int ouverts = 0;   // « X (1,1) double » : une virgule dedans, ou à la fin
                 while (!fini() && jeton().genre != Genre::NouvelleLigne &&
-                       !jeton().estOp("=") && !jeton().estOp(";"))
+                       !jeton().estOp("=") && !jeton().estOp(";") &&
+                       !(ouverts == 0 && jeton().estOp(","))) {
+                    if (jeton().estOp("(") || jeton().estOp("{")) ++ouverts;
+                    if (jeton().estOp(")") || jeton().estOp("}")) --ouverts;
                     avancer();
+                }
                 c->ordreDeclaration.push_back(nom);
                 if (dependantes) c->dependantes.push_back(nom);
                 else c->ordreProprietes.push_back(nom);

@@ -1049,6 +1049,18 @@ assert(isequal(size(max([])), [0 0]) && isa(max(zeros(0, 2, 'int8')), 'int8'));
 
 assert(isequal(cellfun(@(y) 2 * y, {1, 2}, 'uni', 0), {2, 4}));
 
+% --- classdef : des proprietes sur une ligne, separees par des virgules
+dossierVirgule = tempname; mkdir(dossierVirgule);
+fid = fopen(fullfile(dossierVirgule, 'ProprietesVirgule.m'), 'w');
+fprintf(fid, 'classdef ProprietesVirgule\n  properties, X = 1; Hs, Y (1,2) double, Z = 4, end\nend\n');
+fclose(fid);
+addpath(dossierVirgule);
+objetVirgule = ProprietesVirgule;
+assert(isequal(properties(objetVirgule)', {'X', 'Hs', 'Y', 'Z'}));
+assert(objetVirgule.X == 1 && isempty(objetVirgule.Hs) && objetVirgule.Z == 4);
+rmpath(dossierVirgule); clear objetVirgule
+rmdir(dossierVirgule, 's');
+
 % --- syntaxe commande : les guillemets restent
 assert(strcmp(strtrim(evalc('disp "string"')), '"string"'));
 assert(strcmp(strtrim(evalc('disp ''un texte''')), 'un texte'));
