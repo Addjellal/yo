@@ -841,6 +841,21 @@ void testPortSerie() {
 #endif
 }
 
+// Le drapeau d'interruption du fil part avec l'interpreteur qui l'a pose.
+void testInterruption() {
+    {
+        Interpreteur it;
+        it.armerInterruption();
+        verifier(drapeauInterruption() != nullptr, "interruption : le drapeau est pose");
+    }
+    verifier(drapeauInterruption() == nullptr, "interruption : et part avec l'interpreteur");
+    Interpreteur a;
+    a.armerInterruption();
+    { Interpreteur b; }
+    verifier(drapeauInterruption() == &a.interruption,
+             "interruption : un autre interpreteur n'y touche pas");
+}
+
 int main() {
     matlibre::ConsoleUtf8 console;
     struct Cas {
@@ -856,6 +871,7 @@ int main() {
         {"suggestion", testSuggestion}, {"edition de ligne", testEditionLigne},
         {"tramage", testTramage},       {"pile", testPile},
         {"pointage", testPointage},     {"port serie", testPortSerie},
+        {"interruption", testInterruption},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";
