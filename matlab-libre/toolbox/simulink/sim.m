@@ -1416,7 +1416,8 @@ function resultat = assembler(c, T, J, instants)
         end
     end
     % des sorties toutes d'un même type rendent yout de ce type
-    if ~isempty(typesSorties) && all(typesSorties == typesSorties(1)) && typesSorties(1) > 2
+    if ~isempty(typesSorties) && all(typesSorties == typesSorties(1)) && ...
+       horsDataset(typesSorties(1)) > 2
         yout = matlibre_sl_types('convertir', typesSorties(1), yout);
     end
     resultat.yout = yout;
@@ -1427,8 +1428,18 @@ function resultat = assembler(c, T, J, instants)
         format = char(c.config.SaveFormat);
     end
     if ~strcmp(format, 'Array')
-        resultat.yout = youtForme(c, parBloc, dimsBloc, sorties(ordre), typesSorties, ...
+        resultat.yout = youtForme(c, parBloc, dimsBloc, sorties(ordre), ...
+                                  typesSorties(ordre), ...
                                   instants, format);
+    end
+end
+
+% Hors du format Dataset, une virgule fixe se relève en double : « If you set
+% the Save format parameter to a value other than Dataset, fixed-point data
+% is logged as double. »
+function type = horsDataset(type)
+    if type > 100 && type <= 200
+        type = 2;
     end
 end
 
@@ -1463,6 +1474,10 @@ function y = youtForme(c, parBloc, dimsBloc, sorties, typesSorties, instants, fo
         if isempty(valeurs)
             valeurs = zeros(N, 1);
             d = [1 1];
+        end
+        % chaque signal garde son type : un booléen, un entier
+        if horsDataset(typesSorties(i)) > 2
+            valeurs = matlibre_sl_types('convertir', typesSorties(i), valeurs);
         end
         signaux(i).values = valeurs;
         signaux(i).dimensions = dimensionsSimulink(d);
