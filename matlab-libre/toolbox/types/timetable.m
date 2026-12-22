@@ -195,6 +195,24 @@ classdef timetable
                         v(lignes, :) = valeur;
                         tt.Donnees{vars(k)} = v;
                     end
+                case '()'
+                    if ~(isa(valeur, 'double') && isequal(size(valeur), [0 0]))
+                        error('MATLAB:timetable:badSubscript', ...
+                              'Unsupported assignment for timetable.');
+                    end
+                    % TT(lignes, :) = [] et TT(:, variables) = [] suppriment.
+                    [lignes, vars] = table.aGarder(height(tt), width(tt), s(1).subs, ...
+                        @(i) timetable.indicesLignes(tt, i), ...
+                        @(i) timetable.indicesVariables(tt, i));
+                    tt.Temps = tt.Temps(lignes);
+                    tt.Donnees = tt.Donnees(vars);
+                    for k = 1:numel(tt.Donnees)
+                        tt.Donnees{k} = table.lignesDe(tt.Donnees{k}, find(lignes));
+                    end
+                    tt.NomsVariables = tt.NomsVariables(vars);
+                    if ~isempty(tt.UnitesVariables)
+                        tt.UnitesVariables = tt.UnitesVariables(vars);
+                    end
                 otherwise
                     error('MATLAB:timetable:badSubscript', ...
                           'Unsupported assignment for timetable.');

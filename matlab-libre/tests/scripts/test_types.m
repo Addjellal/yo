@@ -801,6 +801,17 @@ catch err
     refus = err.identifier;
 end
 assert(strcmp(refus, 'MATLAB:table:InvalidEmptyAssignment'));
+refus = '';
+try
+    aCouper(10, :) = [];
+catch err
+    refus = err.message;
+end
+assert(~isempty(refus) && height(aCouper) == 1);
+aCouper = timetable(datetime(2020, 1, (1:3)'), [1; 2; 3], ["a"; "b"; "c"]);
+aCouper(2, :) = [];
+aCouper(:, 'Var2') = [];
+assert(isequal(aCouper.Var1, [1; 3]) && isequal(day(aCouper.Time), [1; 3]) && width(aCouper) == 1);
 aCouper = datetime(2020, 1, 1:3); aCouper(2) = [];
 assert(isequal(day(aCouper), [1 3]));
 aCouper = hours(1:3); aCouper(1) = [];
