@@ -1361,6 +1361,14 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
     erreurNomInconnu(nom);
 }
 
+// Une native peut rendre toutes ses sorties sans regarder combien on en
+// demande : un appel placé dans une liste d'arguments ou entre crochets n'en
+// donne qu'une.
+static void garderDemandees(std::vector<Valeur>& sorties, int nargout) {
+    const std::size_t demandees = (std::size_t)std::max(nargout, 1);
+    if (sorties.size() > demandees) sorties.resize(demandees);
+}
+
 std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Valeur> args,
                                           int nargout) {
     ++compteurAppels;
@@ -1493,6 +1501,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
         if (!profil.actif) {
             try {
                 auto r = it->second.fonction(*this, args, nargout);
+                garderDemandees(r, nargout);
                 verifierSorties(r);
                 if (liensGraphiques && it->second.groupe == "graphique") synchroniserLiens(*this);
                 return r;
@@ -1505,6 +1514,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
         profil.entrerAppel(nom);
         try {
             auto r = it->second.fonction(*this, args, nargout);
+            garderDemandees(r, nargout);
             verifierSorties(r);
             if (liensGraphiques && it->second.groupe == "graphique") synchroniserLiens(*this);
             profil.sortirAppel(nom);
@@ -1572,7 +1582,9 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
                 break;  // le premier objet décide, comme dans appeler()
             }
         }
-        return f.native(*this, args, nargout);
+        auto r = f.native(*this, args, nargout);
+        garderDemandees(r, nargout);
+        return r;
     }
     if (f.genre == Fonction::Utilisateur) {
         if (f.porteeEnglobante) englobanteEnAttente_ = f.porteeEnglobante;
