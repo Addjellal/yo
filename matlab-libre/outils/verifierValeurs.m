@@ -138,7 +138,7 @@ end
 % annonce ce qu'affiche la ligne, non une valeur qu'elle rendrait).
 function tf = estCommande(expr)
     tf = ~isempty(regexp(expr, ['^\s*(hold|axis|grid|close|clear|format|figure|disp|' ...
-                                'if|for|while|switch|try|parfor)\b'], 'once'));
+                                'if|for|while|switch|try|parfor)\>'], 'once'));
 end
 
 function [ecarts, casse] = executer(bloc)
