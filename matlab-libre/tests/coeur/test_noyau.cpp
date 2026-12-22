@@ -808,19 +808,17 @@ void testPortSerie() {
                             {numero, Valeur::scalaire(3), Valeur::scalaire(0.05),
                              Valeur::scalaire(1)});
         verifier(rien[0].nelem() == 0, "port serie : le delai");
-        // Un second serialport sur le même port échoue (TIOCEXCL), sauf pour
-        // l'administrateur, que le système laisse passer.
-        if (geteuid() != 0) {
-            bool refuse = false;
-            try {
-                appeler("matlibre_serie_ouvrir",
-                        {Valeur::texte(port), Valeur::scalaire(9600), Valeur::texte("none"),
-                         Valeur::scalaire(8), Valeur::scalaire(1), Valeur::texte("none")}, 2);
-            } catch (const ErreurMatlab& e) {
-                refuse = e.identifiant == "MATLAB:serialport:serialport:ConnectionFailed";
-            }
-            verifier(refuse, "port serie : le port n'est qu'a un");
+        // Un second serialport sur le même port échoue, même pour
+        // l'administrateur.
+        bool refuse = false;
+        try {
+            appeler("matlibre_serie_ouvrir",
+                    {Valeur::texte(port), Valeur::scalaire(9600), Valeur::texte("none"),
+                     Valeur::scalaire(8), Valeur::scalaire(1), Valeur::texte("none")}, 2);
+        } catch (const ErreurMatlab& e) {
+            refuse = e.identifiant == "MATLAB:serialport:serialport:ConnectionFailed";
         }
+        verifier(refuse, "port serie : le port n'est qu'a un");
         appeler("matlibre_serie_regler",
                 {numero, Valeur::scalaire(115200), Valeur::texte("even"), Valeur::scalaire(7),
                  Valeur::scalaire(2), Valeur::texte("software")}, 0);

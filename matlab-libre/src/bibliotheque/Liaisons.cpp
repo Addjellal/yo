@@ -48,7 +48,9 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
 #endif
@@ -112,6 +114,9 @@ struct Liaison {
     Prise ecoute = SANS_PRISE;   // serveur : la prise qui attend un client
 #ifdef _WIN32
     HANDLE serie = INVALID_HANDLE_VALUE;
+#endif
+#ifndef _WIN32
+    dev_t appareil = 0;          // port série : l'appareil lui-même
 #endif
     std::string recu;            // lu du système, pas encore rendu
     unsigned long long pris = 0; // octets rendus depuis l'ouverture
@@ -218,6 +223,18 @@ std::vector<Valeur> inscrire(std::shared_ptr<Liaison> l) {
     return {Valeur::scalaire(numero), Valeur::poignee(jeton)};
 }
 
+#ifndef _WIN32
+// Le système dit-il qu'il y a quelque chose à lire sur P, sans attendre ?
+bool lisible(Prise p) {
+    if (p < 0 || p >= FD_SETSIZE) return false;
+    fd_set lecture;
+    FD_ZERO(&lecture);
+    FD_SET(p, &lecture);
+    timeval rien{};
+    return ::select(p + 1, &lecture, nullptr, nullptr, &rien) > 0;
+}
+#endif
+
 // Prend au système tout ce qui est arrivé, en attendant au plus MS
 // millisecondes que quelque chose arrive. Un serveur sans client regarde
 // s'il s'en présente un ; ACCEPTER : il ne fait que cela.
@@ -233,12 +250,15 @@ void puiser(Liaison& l, int ms, bool accepter = false) {
             DWORD lus = 0;
             const bool perdu = !ReadFile(l.serie, tampon, sizeof tampon, &lus, nullptr);
 #else
+            // Un port muet et un port débranché rendent tous deux zéro octet.
+            // Le second se dit pourtant lisible (macOS), ou ne connaît plus ses
+            // réglages (Linux).
+            const bool annonce = lisible(l.prise);
             const ssize_t rendu = ::read(l.prise, tampon, sizeof tampon);
-            // Un port muet et un port débranché rendent tous deux zéro octet ;
-            // le second ne connaît plus ses réglages.
             termios reglages{};
             const bool perdu = (rendu < 0 && !enAttente()) ||
-                               (rendu == 0 && tcgetattr(l.prise, &reglages) != 0);
+                               (rendu == 0 &&
+                                (annonce || tcgetattr(l.prise, &reglages) != 0));
             const std::size_t lus = rendu > 0 ? (std::size_t)rendu : 0;
 #endif
             if (perdu) {
@@ -680,10 +700,23 @@ bool ouvrirPort(Liaison& l, const std::string& nom) {
                           OPEN_EXISTING, 0, nullptr);
     return l.serie != INVALID_HANDLE_VALUE;
 #else
+    // Le port n'est qu'à nous : un second serialport échoue. TIOCEXCL le dit
+    // aux autres programmes, mais laisse passer l'administrateur, et macOS
+    // ne l'applique pas à tous ses ports : ici, c'est le registre qui le sait.
+    struct stat etat{};
+    if (::stat(nom.c_str(), &etat) != 0) return false;
+    {
+        Registre& r = registre();
+        std::lock_guard<std::mutex> garde(r.verrou);
+        for (const auto& kv : r.liaisons)
+            if (kv.second->genre == Liaison::Genre::Serie && kv.second->ouverte() &&
+                kv.second->appareil == etat.st_rdev)
+                return false;
+    }
+    l.appareil = etat.st_rdev;
     l.prise = ::open(nom.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (l.prise == SANS_PRISE) return false;
     if (!isatty(l.prise)) return false;
-    // Le port n'est qu'à nous : un second serialport échoue.
     return ioctl(l.prise, TIOCEXCL) == 0;
 #endif
 }
