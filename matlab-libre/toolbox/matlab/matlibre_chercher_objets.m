@@ -96,7 +96,8 @@ function t = satisfait(o, entrees)
             try
                 v = get(o, char(entrees{k + 1}));
                 if ischar(v) || isstring(v)
-                    r = ~isempty(regexp(char(v), char(entrees{k + 2}), 'once'));
+                    r = ~isempty(regexp(char(v), char(entrees{k + 2}), 'once', ...
+                                         'emptymatch'));
                 end
             catch
             end

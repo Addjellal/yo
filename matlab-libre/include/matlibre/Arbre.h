@@ -230,8 +230,10 @@ struct DefinitionClasse {
     // dossier private/ et ses fonctions locales, avec les droits de la
     // classe et non ceux de qui la construit.
     std::shared_ptr<FonctionUtilisateur> contexteDefauts;
-    // Les constantes déjà évaluées : une fois par classe, comme MATLAB.
-    std::map<std::string, Valeur> constantesEvaluees;
+    // Les valeurs par défaut et les constantes déjà évaluées, rangées dans
+    // la classe qui les déclare : une fois par classe, comme MATLAB. Elles
+    // s'oublient avec la définition (clear classes, clear C, rehash).
+    std::map<std::string, Valeur> defautsEvalues;
     // Les noms (« pi », « true »...) que la classe redéfinit, ou non, dans
     // son dossier private/ : cherchés une fois.
     std::map<std::string, bool> nomsMasques;
@@ -247,8 +249,16 @@ struct DefinitionClasse {
     // consulte : un objet est de la classe de chacun d'eux.
     std::vector<std::string> ancetres;
     bool heritageFait = false;
+    // Les parents introuvables quand la classe s'est chargée : elle est
+    // incomplète, et se relit dès que le chemin change.
+    std::vector<std::string> parentsAbsents;
     std::string aide;
     std::string fichier;   // d'où elle vient, pour « help » et le navigateur
+    // L'empreinte du texte lu dans ce fichier : une réindexation du chemin
+    // (addpath, rehash, un fichier enregistré) garde la classe, ses valeurs
+    // par défaut évaluées comprises, tant que son fichier est le même.
+    std::size_t empreinteSource = 0;
+    bool sourceConnue = false;
     // Le groupe de ses méthodes et des fonctions locales de son fichier.
     std::shared_ptr<void> groupe;
     bool aMethode(const std::string& nom) const { return methodes.count(nom) > 0; }

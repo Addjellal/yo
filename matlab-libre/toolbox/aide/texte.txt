@@ -144,6 +144,11 @@ REGEXP  Cherche une expression régulière.
        'split'   les morceaux entre les correspondances
        'once'    la première correspondance seulement
        'start', 'end' les positions
+       'emptymatch' compte aussi les correspondances vides, que
+                 MATLAB ignore par défaut ('noemptymatch')
+    Les ancres \<EXPR et EXPR\> marquent le début et la fin d'un mot, fait
+    de lettres, de chiffres et de soulignés (\w) ; ^ et $, le début et la
+    fin du texte.
 
     Syntaxe
        debut = regexp(texte,motif)
@@ -154,6 +159,9 @@ REGEXP  Cherche une expression régulière.
        regexp('a1b22c', '\d+', 'match')       % {'1','22'}
        regexp('nom: Jean', '(\w+): (\w+)', 'tokens')
        regexp('a,b;c', '[,;]', 'split')       % {'a','b','c'}
+       regexp('the nice note', '\<n\w*', 'match')   % les mots qui commencent par n
+       regexp('one tone none', '\<one\>')           % 1
+       regexp('abc', 'x*', 'emptymatch')            % [1 2 3 4]
 
     Voir aussi REGEXPI, REGEXPREP, STRFIND, CONTAINS.
 
@@ -413,14 +421,27 @@ DEBLANK  Retire les blancs de fin.
 REGEXPREP  Remplace par expression régulière.
     REGEXPREP(S,MOTIF,REMPLACEMENT) remplace toutes les occurrences ; le
     remplacement peut citer les groupes par $1, $2…
+    MOTIF peut être une cellule de motifs : chacun s'applique, dans
+    l'ordre, au résultat du précédent. Avec une cellule de remplacements
+    de même taille, ils vont par paires ; un seul remplacement sert à tous
+    les motifs. S peut être une cellule : chaque texte est traité, et la
+    sortie garde sa forme.
+    Une correspondance vide (^, x*) ne se remplace qu'avec l'option
+    'emptymatch'.
 
     Syntaxe
        t = regexprep(s,motif,remplacement)
+       t = regexprep(s,{motif1,motif2},{remplacement1,remplacement2})
+       t = regexprep(s,motif,remplacement,'once')
+       t = regexprep(s,motif,remplacement,'emptymatch')
 
     Exemples
        regexprep('a1b22c', '\d+', '#')            % 'a#b#c'
        regexprep('2024-05-01', '(\d+)-(\d+)-(\d+)', '$3/$2/$1')
        regexprep('  trop   d''espaces ', '\s+', ' ')
+       regexprep('abc', {'a', 'b'}, {'b', 'c'})    % 'ccc'
+       regexprep('le chat', '\<(\w)', '$1$1')      % 'lle cchat'
+       regexprep('abc', '^', '__', 'emptymatch')   % '__abc'
 
     Voir aussi REGEXP, STRREP, REGEXPI.
 

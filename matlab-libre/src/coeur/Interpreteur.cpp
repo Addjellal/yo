@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <new>
 #include <stdexcept>
+#include <string_view>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -399,6 +401,22 @@ void Interpreteur::ajouterChemins(const std::vector<std::string>& dossiers, bool
     reindexerChemin();
 }
 
+void Interpreteur::remplacerChemin(const std::vector<std::string>& dossiers) {
+    std::vector<std::string> absolus;
+    for (const auto& dossier : dossiers) {
+        const std::string d = dossierAbsolu(dossier);
+        if (d.empty() || std::find(absolus.begin(), absolus.end(), d) != absolus.end())
+            continue;
+        absolus.push_back(d);
+    }
+    chemin_ = absolus;
+    reindexerChemin();
+}
+
+std::string Interpreteur::cheminAbsolu(const std::string& dossier) {
+    return dossierAbsolu(dossier);
+}
+
 void Interpreteur::retirerChemin(const std::string& dossier) {
     auto it = std::find(chemin_.begin(), chemin_.end(), dossierAbsolu(dossier));
     if (it != chemin_.end()) chemin_.erase(it);
@@ -440,8 +458,102 @@ void Interpreteur::reindexerChemin() {
         }
     }
     cacheFonctions_.clear();
-    cacheClasses_.clear();
+    // Une classe chargée reste chargée tant que le chemin la trouve dans le
+    // même fichier, au même texte : MATLAB n'initialise une classe qu'une
+    // fois, et ne recharge sa définition que si on l'efface (« clear
+    // classes ») ou que son fichier change (« Whenever the definition of a
+    // loaded class changes », page « Automatic Updates for Modified
+    // Classes »). Ses valeurs par défaut ne se réévaluent donc pas à chaque
+    // addpath. Le fichier se relit : la date d'écriture d'un fichier
+    // réécrit aussitôt après sa lecture peut ne pas changer.
+    filtrerClasses([this](const std::string& nom, const DefinitionClasse& def) {
+        if (!def.sourceConnue) return false;
+        // Un parent qui manquait est peut-être sur le chemin désormais.
+        if (!def.parentsAbsents.empty()) return false;
+        auto itc = indexClasses_.find(nom);
+        std::string chemin;
+        // Le fichier que l'on chargerait maintenant, dans l'ordre de
+        // classeDefinie puis de fonctionFichier : une classe du dossier
+        // courant n'est dans aucun index du chemin.
+        if (itc != indexClasses_.end()) {
+            chemin = itc->second;
+        } else {
+            auto itm = indexM_.find(nom);
+            chemin = itm != indexM_.end() ? itm->second : fichierDossierCourant(nom, true);
+            if (chemin.empty()) return false;
+        }
+        if (chemin != def.fichier) return false;
+        std::ifstream f(chemin, std::ios::binary);
+        if (!f) return false;
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        return std::hash<std::string>{}(ss.str()) == def.empreinteSource;
+    });
     signalerFichiersChanges();
+}
+
+void Interpreteur::filtrerClasses(
+    const std::function<bool(const std::string&, const DefinitionClasse&)>& garder) {
+    std::map<std::string, std::shared_ptr<DefinitionClasse>> gardees;
+    for (const auto& kv : cacheClasses_)
+        if (kv.second && garder(kv.first, *kv.second)) gardees.insert(kv);
+    // Une classe dérivée a reçu ce qu'elle tient de ses parents une fois
+    // pour toutes (heriterParents) : un parent oublié l'emporte, sauf si
+    // elle n'a pas de fichier d'où la relire.
+    for (bool retiree = true; retiree;) {
+        retiree = false;
+        for (auto it = gardees.begin(); it != gardees.end();) {
+            bool orpheline = false;
+            if (it->second->sourceConnue)
+                for (const auto& a : it->second->ancetres)
+                    orpheline = orpheline || (cacheClasses_.count(a) && !gardees.count(a));
+            if (orpheline) {
+                it = gardees.erase(it);
+                retiree = true;
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto it = cacheEnumerations_.begin(); it != cacheEnumerations_.end();) {
+        const std::size_t point = it->first.rfind('.');
+        if (point == std::string::npos || !gardees.count(it->first.substr(0, point)))
+            it = cacheEnumerations_.erase(it);
+        else
+            ++it;
+    }
+    cacheClasses_.swap(gardees);
+}
+
+void Interpreteur::oublierClasses() {
+    filtrerClasses([](const std::string&, const DefinitionClasse&) { return false; });
+    indexMethodes_.clear();
+    indexMethodesPret_ = false;
+}
+
+// Une définition nouvelle d'une classe déjà chargée (fichier réécrit puis
+// relu, classdef exécuté) remplace l'ancienne, ses valeurs par défaut
+// avec elle ; ses sous-classes, qui ont reçu l'ancienne une fois pour
+// toutes (heriterParents), s'oublient avec elle, comme pour « clear C » :
+// sans cela, une sous-classe périmée rangerait l'ancienne valeur dans la
+// nouvelle classe.
+void Interpreteur::retenirClasse(const std::shared_ptr<DefinitionClasse>& c) {
+    auto deja = cacheClasses_.find(c->nom);
+    if (deja != cacheClasses_.end() && deja->second != c) oublierClasse(c->nom);
+    cacheClasses_[c->nom] = c;
+}
+
+bool Interpreteur::classeRelisible(const std::string& nom) const {
+    auto it = cacheClasses_.find(nom);
+    return it != cacheClasses_.end() && it->second && it->second->sourceConnue;
+}
+
+bool Interpreteur::oublierClasse(const std::string& nom) {
+    if (!cacheClasses_.count(nom)) return false;
+    filtrerClasses([&nom](const std::string& n, const DefinitionClasse&) { return n != nom; });
+    indexMethodes_.clear();
+    indexMethodesPret_ = false;
+    return true;
 }
 
 // Un dossier « +paquet » : ses fonctions et ses classes se nomment
@@ -497,12 +609,53 @@ static void qualifierClasse(const std::shared_ptr<DefinitionClasse>& def,
     }
 }
 
+// Le fichier d'une classe et l'empreinte de son texte : reindexerChemin
+// garde la classe tant que son fichier dit la même chose.
+static void noterSource(DefinitionClasse& def, const std::string& chemin,
+                        const std::string& source) {
+    def.fichier = chemin;
+    def.empreinteSource = std::hash<std::string>{}(source);
+    def.sourceConnue = true;
+}
+
 static std::string lireFichier(const std::string& chemin) {
     std::ifstream f(chemin, std::ios::binary);
     if (!f) erreur("MATLAB:fileNotFound", "Unable to open file '" + chemin + "'.");
     std::ostringstream ss;
     ss << f.rdbuf();
     return ss.str();
+}
+
+// Le fichier définit-il une classe ? « classdef » en est alors le premier
+// mot, passé les lignes blanches et les commentaires. Le mot seul, dans un
+// commentaire ou un texte, ne suffit pas : une fonction qui en parle n'a
+// pas à être compilée, et échouer peut-être, parce qu'on demande si une
+// classe existe.
+static bool commenceParClasse(const std::string& source) {
+    std::size_t debut = 0;
+    if (source.compare(0, 3, "\xEF\xBB\xBF") == 0) debut = 3;   // BOM UTF-8
+    int blocs = 0;   // « %{ ... %} », qui s'emboîtent
+    while (debut < source.size()) {
+        std::size_t fin = source.find('\n', debut);
+        if (fin == std::string::npos) fin = source.size();
+        std::size_t a = debut, b = fin;
+        while (a < b && std::isspace((unsigned char)source[a])) ++a;
+        while (b > a && std::isspace((unsigned char)source[b - 1])) --b;
+        debut = fin + 1;
+        const std::string_view ligne(source.data() + a, b - a);
+        if (ligne == "%{" || ligne == "#{") {
+            ++blocs;
+            continue;
+        }
+        if (blocs > 0) {
+            if (ligne == "%}" || ligne == "#}") --blocs;
+            continue;
+        }
+        if (ligne.empty() || ligne[0] == '%' || ligne[0] == '#') continue;
+        return ligne.compare(0, 8, "classdef") == 0 &&
+               (ligne.size() == 8 || (!std::isalnum((unsigned char)ligne[8]) && ligne[8] != '_'));
+    }
+    return false;
 }
 
 std::string aideDepuisSource(const std::string& source) {
@@ -620,6 +773,15 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionFichier(const std::st
 std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::string& nom,
                                                                   const std::string& chemin) {
     std::string source = lireFichier(chemin);
+    // Une classe déjà chargée de ce fichier, au même texte, reste celle du
+    // cache : la recompiler la remplacerait, et ses valeurs par défaut se
+    // réévalueraient (le cache des fonctions se vide à chaque réindexation,
+    // celui du dossier courant à chaque commande).
+    auto chargee = cacheClasses_.find(nom);
+    if (chargee != cacheClasses_.end() && chargee->second && chargee->second->sourceConnue &&
+        chargee->second->fichier == chemin &&
+        chargee->second->empreinteSource == std::hash<std::string>{}(source))
+        return nullptr;
     UniteCompilee u = compiler(source, chemin);
     if (!u.classes.empty()) {
         // C'est un fichier de classe, pas de fonction : on le retient comme
@@ -628,8 +790,8 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
             relierClasse(c, u.fonctions);
             qualifierClasse(c, nom);
             c->aide = aideDepuisSource(source);
-            c->fichier = chemin;
-            cacheClasses_[c->nom] = c;
+            noterSource(*c, chemin, source);
+            retenirClasse(c);
         }
         for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
         return nullptr;
@@ -906,7 +1068,15 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
             continue;
         }
         auto parent = classeDefinie(nomParent);
-        if (!parent || parent.get() == def.get()) continue;
+        if (!parent) {
+            // Une classe fondamentale (« < uint8 ») n'a pas de fichier et
+            // n'en aura pas ; une autre arrive peut-être avec un addpath.
+            bool fondamentale = false;
+            classeDepuisNom(nomParent, &fondamentale);
+            if (!fondamentale) def->parentsAbsents.push_back(nomParent);
+            continue;
+        }
+        if (parent.get() == def.get()) continue;
         heriterParents(parent);
 
         def->ancetres.push_back(nomParent);
@@ -958,11 +1128,17 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
     if (itc != cacheClasses_.end()) return itc->second;
     auto it = indexClasses_.find(nom);
     if (it == indexClasses_.end()) {
+        // Un fichier du chemin, sinon du dossier courant, dans l'ordre de
+        // fonctionFichier : la classe parente d'une classe du dossier
+        // courant, ou une classe oubliée parce que son parent a changé, se
+        // trouve là sans qu'on l'ait appelée d'abord.
         auto itm = indexM_.find(nom);
-        if (itm == indexM_.end()) return nullptr;
-        std::string source = lireFichier(itm->second);
-        if (source.find("classdef") == std::string::npos) return nullptr;
-        UniteCompilee u = compiler(source, itm->second);
+        const std::string chemin =
+            itm != indexM_.end() ? itm->second : fichierDossierCourant(nom);
+        if (chemin.empty()) return nullptr;
+        std::string source = lireFichier(chemin);
+        if (!commenceParClasse(source)) return nullptr;
+        UniteCompilee u = compiler(source, chemin);
         if (u.classes.empty()) return nullptr;
         relierClasse(u.classes[0], u.fonctions);
         qualifierClasse(u.classes[0], nom);
@@ -970,7 +1146,7 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
         // classe, comme celui sous « function » l'est d'une fonction :
         // « help tf » doit le trouver.
         u.classes[0]->aide = aideDepuisSource(source);
-        u.classes[0]->fichier = itm->second;
+        noterSource(*u.classes[0], chemin, source);
         cacheClasses_[nom] = u.classes[0];
         heriterParentsOuOublier(nom, u.classes[0]);
         return u.classes[0];
@@ -981,7 +1157,7 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
     relierClasse(u.classes[0], u.fonctions);
     qualifierClasse(u.classes[0], nom);
     u.classes[0]->aide = aideDepuisSource(source);
-    u.classes[0]->fichier = it->second;
+    noterSource(*u.classes[0], it->second, source);
     cacheClasses_[nom] = u.classes[0];
     heriterParentsOuOublier(nom, u.classes[0]);
     return u.classes[0];
@@ -1505,7 +1681,7 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions);
-        cacheClasses_[c->nom] = c;
+        retenirClasse(c);
     }
     for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     if (!u.fonctions.empty()) {
@@ -1554,7 +1730,7 @@ void Interpreteur::executerFichier(const std::string& fichier,
     } restaurer{fichierCourant, precedent};
     GardeCadre cadre(*this, "<script>", fichier);
     UniteCompilee u = compiler(source, fichier);
-    for (auto& c : u.classes) cacheClasses_[c->nom] = c;
+    for (auto& c : u.classes) retenirClasse(c);
     for (auto& c : u.classes) relierClasse(c, u.fonctions);
     for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> voisines;

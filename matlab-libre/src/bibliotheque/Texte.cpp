@@ -932,6 +932,30 @@ FONCTION(fnPad) {
 
 // --------------------------------------------------------- expressions rég.
 
+// Où se ferme la classe « [...] » ouverte en MOTIF[K] : l'indice de son
+// crochet fermant, ou la fin du motif si elle ne se ferme pas. Le crochet
+// qui suit l'ouverture (« []a] », « [^]a] ») et ce qui est échappé sont des
+// caractères de la classe ; « [:alpha:] », « [.x.] » et « [=x=] » en sont
+// des éléments, dont le crochet ne la ferme pas : « [[:alpha:]^] » prend
+// une lettre ou un « ^ ».
+std::size_t finDeClasse(const std::string& motif, std::size_t k) {
+    std::size_t j = k + 1;
+    if (j < motif.size() && motif[j] == '^') ++j;
+    if (j < motif.size() && motif[j] == ']') ++j;
+    for (; j < motif.size(); ++j) {
+        if (motif[j] == '\\') {
+            ++j;
+        } else if (motif[j] == ']') {
+            return j;
+        } else if (motif[j] == '[' && j + 1 < motif.size() &&
+                   (motif[j + 1] == ':' || motif[j + 1] == '.' || motif[j + 1] == '=')) {
+            const std::size_t ferme = motif.find(std::string{motif[j + 1], ']'}, j + 2);
+            if (ferme != std::string::npos) j = ferme + 1;
+        }
+    }
+    return motif.size();
+}
+
 // Retire les noms de groupe « (?<nom>... ) » du motif et rend, pour
 // chacun, le rang du groupe capturant correspondant. La bibliotheque
 // standard ne connait pas cette notation — elle vient de Perl et MATLAB
@@ -949,6 +973,13 @@ std::string extraireNomsGroupes(const std::string& motif,
             sortie += motif[k];
             sortie += motif[k + 1];
             ++k;
+            continue;
+        }
+        // Une parenthèse dans une classe, « [(] », n'ouvre pas de groupe.
+        if (motif[k] == '[') {
+            const std::size_t f = finDeClasse(motif, k);
+            sortie.append(motif, k, f - k + 1);
+            k = f;
             continue;
         }
         if (motif[k] != '(') {
@@ -973,13 +1004,93 @@ std::string extraireNomsGroupes(const std::string& motif,
     return sortie;
 }
 
-std::regex compilerMotif(const std::string& motif, bool ignorerCasse) {
+// Les ancres de mot de MATLAB, « \<expr » (« Beginning of a word ») et
+// « expr\> » (« End of a word »), page regexp, table « Anchors ».
+// ECMAScript ne les connaît pas : il lisait « \< » comme un « < »
+// littéral. Un début de mot est une frontière suivie d'un caractère de
+// mot, une fin de mot une frontière qui n'en est pas suivie ; le mot est
+// celui de « \w », « [a-zA-Z_0-9] », comme dans MATLAB. Dans une classe
+// « [...] », rien ne change.
+std::string traduireAncresMot(const std::string& motif) {
+    std::string sortie;
+    for (std::size_t k = 0; k < motif.size(); ++k) {
+        const char c = motif[k];
+        if (c == '[') {
+            const std::size_t f = finDeClasse(motif, k);
+            sortie.append(motif, k, f - k + 1);
+            k = f;
+        } else if (c == '\\' && k + 1 < motif.size()) {
+            const char suivant = motif[++k];
+            if (suivant == '<') sortie += "\\b(?=\\w)";
+            else if (suivant == '>') sortie += "\\b(?!\\w)";
+            else {
+                sortie += c;
+                sortie += suivant;
+            }
+        } else {
+            sortie += c;
+        }
+    }
+    return sortie;
+}
+
+// MOTIF sans ses « ^ » de début de texte, chacun remplacé par une classe
+// qui ne prend rien ; ANCRE dit s'il y en avait. « \^ » et le « ^ » qui
+// nie une classe restent.
+std::string sansDebut(const std::string& motif, bool& ancre) {
+    std::string sortie;
+    ancre = false;
+    for (std::size_t k = 0; k < motif.size(); ++k) {
+        const char c = motif[k];
+        if (c == '[') {
+            const std::size_t f = finDeClasse(motif, k);
+            sortie.append(motif, k, f - k + 1);
+            k = f;
+        } else if (c == '\\' && k + 1 < motif.size()) {
+            sortie += c;
+            sortie += motif[++k];
+        } else if (c == '^') {
+            sortie += "[^\\s\\S]";
+            ancre = true;
+        } else {
+            sortie += c;
+        }
+    }
+    return sortie;
+}
+
+// Un motif compilé, et, s'il porte « ^ », une seconde fois sans : la
+// recherche qui part du début du texte prend le premier, celles qui
+// partent plus loin le second. Le caractère d'avant (match_prev_avail)
+// suffit à libstdc++ pour que « ^ » n'y prenne pas ; la libc++ de macOS,
+// elle, laisse « ^ » prendre au début de toute recherche : regexp('aaa',
+// '^a', 'match') y trouvait trois 'a', et regexprep('abc', '^', '__',
+// 'emptymatch') '__a__b__c__'. Sans « ^ », les deux disent la même chose.
+// Le second ne se compile qu'au premier besoin : avec 'once', ou sans
+// correspondance, il ne sert pas, et compiler coûte plus que chercher.
+struct MotifCompile {
+    std::regex debut;
+    std::string sans;  // vide : le motif n'a pas de « ^ »
+    std::regex::flag_type drapeaux = std::regex::ECMAScript;
+    mutable std::shared_ptr<std::regex> suite;
+    const std::regex& plusLoin() const {
+        if (sans.empty()) return debut;
+        if (!suite) suite = std::make_shared<std::regex>(sans, drapeaux);
+        return *suite;
+    }
+};
+
+MotifCompile compilerMotif(const std::string& motif, bool ignorerCasse) {
     auto drapeaux = std::regex::ECMAScript;
     if (ignorerCasse) drapeaux |= std::regex::icase;
     std::vector<std::pair<std::string, int>> noms;
-    std::string nu = extraireNomsGroupes(motif, noms);
+    std::string nu = traduireAncresMot(extraireNomsGroupes(motif, noms));
     try {
-        return std::regex(nu, drapeaux);
+        MotifCompile r{std::regex(nu, drapeaux), {}, drapeaux, nullptr};
+        bool ancre = false;
+        std::string sans = sansDebut(nu, ancre);
+        if (ancre) r.sans = std::move(sans);
+        return r;
     } catch (const std::regex_error& e) {
         // Un motif valide que le moteur ne sait pas lire n'est pas un
         // motif fautif : le dire autrement enverrait chercher une faute
@@ -993,6 +1104,53 @@ std::regex compilerMotif(const std::string& motif, bool ignorerCasse) {
     }
 }
 
+// Les correspondances de RE dans TEXTE, dans l'ordre. MATLAB ignore par
+// défaut celles de longueur nulle (« 'noemptymatch' ... Ignore zero length
+// matches (default), or include them », pages regexp et regexprep). On le
+// lit à la lettre : la recherche se fait comme avec 'emptymatch', et une
+// correspondance vide est écartée ; dans les deux cas, la recherche
+// reprend alors un caractère plus loin, sans chercher au même endroit une
+// correspondance non vide comme Perl ou ECMAScript. regexp('aaa', 'a*?',
+// 'match') rend donc {} (Perl : trois 'a'), regexprep('abc', 'x*|b', '-')
+// rend 'abc' (Perl : 'a-c'). Aucune page ne tranche : à confronter à
+// MATLAB (hors-fonctions.md). Après une correspondance non vide, la
+// recherche reprend à sa fin (« resumes parsing the character vector,
+// starting just after the end of the most recent match », page « Regular
+// Expressions »).
+std::vector<std::smatch> chercherTout(const std::string& texte, const MotifCompile& re,
+                                      bool vides, bool uneFois) {
+    std::vector<std::smatch> r;
+    auto position = texte.cbegin();
+    auto drapeaux = std::regex_constants::match_default;
+    std::smatch m;
+    while (std::regex_search(position, texte.cend(), m,
+                             position == texte.cbegin() ? re.debut : re.plusLoin(), drapeaux)) {
+        const bool vide = m.length(0) == 0;
+        if (vides || !vide) {
+            r.push_back(m);
+            if (uneFois) break;
+        }
+        position = m[0].second;
+        if (vide) {
+            if (position == texte.cend()) break;
+            ++position;
+        }
+        // Le caractère d'avant compte pour « ^ », « \b », « \< ».
+        drapeaux = std::regex_constants::match_prev_avail;
+    }
+    return r;
+}
+
+// 'emptymatch' ou 'noemptymatch' : le dernier dit vrai.
+bool optionVides(const std::vector<std::string>& options) {
+    bool vides = false;
+    for (const auto& o : options) {
+        if (o == "emptymatch") vides = true;
+        if (o == "noemptymatch") vides = false;
+    }
+    return vides;
+}
+
 std::vector<Valeur> regexpUn(std::vector<Valeur>& args, int nargout, bool ignorerCasse) {
     std::string texte = args[0].versTexte();
     std::string motif = args[1].versTexte();
@@ -1001,18 +1159,16 @@ std::vector<Valeur> regexpUn(std::vector<Valeur>& args, int nargout, bool ignore
     bool uneFois = std::find(options.begin(), options.end(), "once") != options.end();
     std::vector<std::pair<std::string, int>> nomsGroupes;
     extraireNomsGroupes(motif, nomsGroupes);
-    std::regex re = compilerMotif(motif, ignorerCasse);
+    MotifCompile re = compilerMotif(motif, ignorerCasse);
 
     std::vector<double> debuts, fins;
     std::vector<std::string> correspondances;
     std::vector<Valeur> jetons;
     std::vector<Valeur> nomsTrouves;
-    auto debut = std::sregex_iterator(texte.begin(), texte.end(), re);
-    auto fin = std::sregex_iterator();
-    for (auto i = debut; i != fin; ++i) {
-        const std::smatch& m = *i;
-        debuts.push_back((double)(m.position(0) + 1));
-        fins.push_back((double)(m.position(0) + m.length(0)));
+    for (const std::smatch& m : chercherTout(texte, re, optionVides(options), uneFois)) {
+        const auto position = m[0].first - texte.cbegin();
+        debuts.push_back((double)(position + 1));
+        fins.push_back((double)(position + m.length(0)));
         correspondances.push_back(m.str(0));
         Valeur groupe = Valeur::celluleDims({1, (int)(m.size() > 1 ? m.size() - 1 : 0)});
         for (std::size_t g = 1; g < m.size(); ++g)
@@ -1027,7 +1183,6 @@ std::vector<Valeur> regexpUn(std::vector<Valeur>& args, int nargout, bool ignore
                              Valeur::texte(g < m.size() && m[g].matched ? m.str(g) : ""));
         }
         nomsTrouves.push_back(nomme);
-        if (uneFois) break;
     }
 
     auto celluleDeTextes = [&](const std::vector<std::string>& v) {
@@ -1174,22 +1329,80 @@ FONCTION(fnRegexprep) {
     INUTILISE
     exigerArguments(args, 3, 0, "regexprep");
     ListeTextes l = listeDe(args[0]);
-    std::string motif = args[1].versTexte();
-    std::string remplacement = args[2].versTexte();
+    // Les motifs et les remplacements : un texte, ou une cellule (un
+    // tableau de chaînes) qui en porte plusieurs. Une cellule de motifs
+    // n'était lue que comme un texte vide.
+    auto textes = [](const Valeur& v, const char* role, bool& plusieurs) {
+        std::vector<std::string> t;
+        plusieurs = v.classe == Classe::Cellule ||
+                    (v.classe == Classe::Chaine && v.nelem() != 1);
+        if (v.classe == Classe::Cellule) {
+            for (const auto& c : v.cellules) {
+                if (!(c.classe == Classe::Caractere && c.nlignes() <= 1) &&
+                    !(c.classe == Classe::Chaine && c.nelem() == 1))
+                    erreur("MATLAB:regexprep:InvalidInput",
+                           std::string("Each element of the ") + role +
+                               " cell array of regexprep must be a character vector or a "
+                               "string.");
+                t.push_back(c.versTexte());
+            }
+        } else if (plusieurs) {
+            t = v.chaines;
+        } else {
+            t.push_back(v.versTexte());
+        }
+        return t;
+    };
+    bool motifsMultiples = false, remplacementsMultiples = false;
+    const std::vector<std::string> motifs = textes(args[1], "expression", motifsMultiples);
+    const std::vector<std::string> remplacements =
+        textes(args[2], "replace", remplacementsMultiples);
     bool ignorerCasse = false;
     bool uneFois = false;
+    std::vector<std::string> options;
     for (std::size_t k = 3; k < args.size(); ++k) {
         std::string o = minuscules(args[k].versTexte());
         if (o == "ignorecase") ignorerCasse = true;
         if (o == "once") uneFois = true;
+        options.push_back(o);
     }
+    const bool vides = optionVides(options);
+    // Les couples (motif, remplacement), appliqués dans l'ordre, chacun au
+    // résultat du précédent (« applies the first expression to str, and
+    // then applies each subsequent expression to the preceding result »).
+    // Un seul remplacement sert à tous les motifs ; une cellule de
+    // remplacements face à un seul motif fait autant de passes (« attempts
+    // N matches and replacements ») ; deux cellules vont par paires et
+    // doivent avoir autant d'éléments (page regexprep, argument replace).
+    if (motifsMultiples && remplacementsMultiples && motifs.size() != remplacements.size())
+        erreur("MatLibre:regexprep:nombreRemplacements",
+               "regexprep: the expression and replace cell arrays must have the same number "
+               "of elements (" + std::to_string(motifs.size()) + " and " +
+               std::to_string(remplacements.size()) + ").");
+    const std::size_t passes = motifsMultiples ? motifs.size() : remplacements.size();
     // MATLAB note les groupes « $1 », comme ECMAScript.
-    std::regex re = compilerMotif(motif, ignorerCasse);
+    std::vector<MotifCompile> re;
+    for (const auto& m : motifs) re.push_back(compilerMotif(m, ignorerCasse));
+    // Une correspondance vide n'est remplacée qu'avec 'emptymatch' :
+    // regexprep('abc', 'x*', '-') rend 'abc'.
+    auto remplacer = [&](const std::string& s, const MotifCompile& motif,
+                         const std::string& remplacement) {
+        std::string sortie;
+        auto dernier = s.cbegin();
+        for (const std::smatch& m : chercherTout(s, motif, vides, uneFois)) {
+            sortie.append(dernier, m[0].first);
+            sortie += m.format(remplacement);
+            dernier = m[0].second;
+        }
+        sortie.append(dernier, s.cend());
+        return sortie;
+    };
     std::vector<std::string> r;
-    for (const auto& s : l.valeurs) {
-        auto drapeaux = uneFois ? std::regex_constants::format_first_only
-                                : std::regex_constants::format_default;
-        r.push_back(std::regex_replace(s, re, remplacement, drapeaux));
+    for (std::string s : l.valeurs) {
+        for (std::size_t k = 0; k < passes; ++k)
+            s = remplacer(s, re[motifsMultiples ? k : 0],
+                          remplacements[remplacementsMultiples ? k : 0]);
+        r.push_back(s);
     }
     return {reconstituer(l, r)};
 }

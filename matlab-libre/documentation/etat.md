@@ -80,6 +80,18 @@ continue. Une récursion profonde s'arrête sur l'erreur de MATLAB à
 400 appels, au lieu de planter sous Windows. Et `figure` ouvre une
 figure sans axe, comme MATLAB : l'axe naît au premier tracé.
 
+Le 20 décembre : les surfaces s'éclairent — `light`, `lighting`,
+`material`, `camlight`, avec le modèle de MATLAB — et `shading interp`
+donne un vrai dégradé, le même en SVG, en PNG et dans la fenêtre ;
+`ginput` lit des clics dans les figures du bureau ; les bulles de
+données (`datatip`, `datacursormode`, le bouton de la barre d'outils)
+s'y posent et s'exportent ; une fonction de tracé qui reçoit un axe en
+tête (`plot(ax,…)`, `hold(ax,…)`, `cla(ax)`) agit sur lui. En cours
+(PR 20 et 21) : les valeurs par défaut des propriétés évaluées une fois
+par classe, `regexp` qui ignore les correspondances vides comme MATLAB,
+et le second lot de l'éditeur Simulink (brancher un fil, Ctrl+G,
+annotations, lecture pas à pas).
+
 ## 1. Ce que MatLibre est aujourd'hui
 
 Un interpréteur du langage MATLAB écrit en C++17, et une bibliothèque de
