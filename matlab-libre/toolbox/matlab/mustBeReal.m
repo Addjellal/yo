@@ -11,5 +11,5 @@ function mustBeReal(a)
 %
 %   Voir aussi MUSTBENUMERIC, MUSTBEFINITE, ISREAL, COMPLEX.
     matlibre_valider(isreal(a), 'MATLAB:validators:mustBeReal', ...
-                     'La valeur doit être réelle.');
+                     'Value must be real.');
 end

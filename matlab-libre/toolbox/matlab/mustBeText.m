@@ -12,7 +12,6 @@ function mustBeText(a)
 %      mustBeText({'a', 'b'});        % passe
 %
 %   Voir aussi MUSTBETEXTSCALAR, MUSTBEMEMBER, ISCELLSTR, ISSTRING.
-    matlibre_valider(ischar(a) || isstring(a) || iscellstr(a), ...
-                     'MATLAB:validators:mustBeText', ...
-                     'La valeur doit être du texte.');
+    matlibre_valider(ischar(a) || isstring(a) || iscellstr(a), 'MATLAB:validators:mustBeText', ...
+                     'Value must be a character vector, string array, or cell array of character vectors.');
 end

@@ -8,5 +8,5 @@ function mustBeNonempty(a)
 %
 %   Voir aussi MUSTBEVECTOR, ISEMPTY, MUSTBENUMERIC.
     matlibre_valider(~isempty(a), 'MATLAB:validators:mustBeNonempty', ...
-                     'La valeur ne doit pas être vide.');
+                     'Value must not be empty.');
 end

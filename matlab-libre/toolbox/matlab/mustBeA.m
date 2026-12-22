@@ -16,10 +16,11 @@ function mustBeA(a, classes)
     liste = cellstr(classes);
     ok = false;
     for k = 1:numel(liste)
-        if isa(a, liste{k})
-            ok = true;
-        end
+        ok = ok || isa(a, liste{k});
     end
+    noms = strcat('''', liste(:)', '''');
+    texte = strjoin(noms(1:max(end - 1, 1)), ', ');
+    if numel(noms) > 1, texte = [texte ' or ' noms{end}]; end
     matlibre_valider(ok, 'MATLAB:validators:mustBeA', ...
-                     'La valeur doit être de classe %s.', strjoin(liste, ' ou '));
+                     'Value must be of the following types: %s.', texte);
 end

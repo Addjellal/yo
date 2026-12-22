@@ -14,5 +14,5 @@ function mustBeVector(a, motCle)
     videAdmis = nargin >= 2 && strcmpi(char(motCle), 'allow-all-empties');
     matlibre_valider(isvector(a) || (videAdmis && isempty(a)), ...
                      'MATLAB:validators:mustBeVector', ...
-                     'La valeur doit être un vecteur.');
+                     'Value must be a 1-by-n vector or an n-by-1 vector.');
 end

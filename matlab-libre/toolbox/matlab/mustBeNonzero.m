@@ -10,5 +10,5 @@ function mustBeNonzero(a)
 %
 %   Voir aussi MUSTBEPOSITIVE, MUSTBENONEMPTY, VALIDATEATTRIBUTES.
     matlibre_valider(all(a(:) ~= 0), 'MATLAB:validators:mustBeNonzero', ...
-                     'La valeur doit être non nulle.');
+                     'Value must not be zero.');
 end

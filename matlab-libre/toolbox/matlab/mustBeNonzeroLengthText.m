@@ -9,9 +9,11 @@ function mustBeNonzeroLengthText(a)
 %      mustBeNonzeroLengthText({'a'});    % passe
 %
 %   Voir aussi MUSTBETEXT, MUSTBETEXTSCALAR, ISEMPTY.
-    mustBeText(a);
-    liste = cellstr(a);
-    matlibre_valider(~isempty(liste) && all(~cellfun(@isempty, liste)), ...
-                     'MATLAB:validators:mustBeNonzeroLengthText', ...
-                     'Le texte ne doit pas être vide.');
+    juste = ischar(a) || isstring(a) || iscellstr(a);
+    if juste
+        liste = cellstr(a);
+        juste = ~isempty(liste) && all(~cellfun(@isempty, liste(:)));
+    end
+    matlibre_valider(juste, 'MATLAB:validators:mustBeNonzeroLengthText', ...
+                     'Value must be text with one or more characters.');
 end

@@ -9,6 +9,7 @@ function mustBeLessThan(a, borne)
 %      mustBeLessThan([-1 0], 1);     % passe
 %
 %   Voir aussi MUSTBEPOSITIVE, MUSTBEMEMBER, VALIDATEATTRIBUTES.
-    matlibre_valider(all(a(:) < borne), 'MATLAB:validators:mustBeLessThan', ...
-                     'La valeur doit être strictement inférieure à %g.', borne);
+    matlibre_valider(isempty(a) || all(a(:) < borne(:)), ...
+                     'MATLAB:validators:mustBeLessThan', ...
+                     'Value must be less than %s.', matlibre_texte_borne(borne));
 end

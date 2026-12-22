@@ -12,7 +12,6 @@ function mustBeNumericOrLogical(a)
 %      mustBeNumericOrLogical(3);         % passe
 %
 %   Voir aussi MUSTBENUMERIC, MUSTBEREAL, ISLOGICAL.
-    matlibre_valider(isnumeric(a) || islogical(a), ...
-                     'MATLAB:validators:mustBeNumericOrLogical', ...
-                     'La valeur doit être numérique ou logique.');
+    matlibre_valider(isnumeric(a) || islogical(a), 'MATLAB:validators:mustBeNumericOrLogical', ...
+                     'Value must be numeric or logical.');
 end
