@@ -15,10 +15,10 @@ fichier est produit par mesure, non écrit à la main.
   capture, `classdef` en sémantique de valeur avec surcharge d'opérateurs,
   le contrôle de flux, `try/catch` avec identifiants d'erreur, `global` et
   `persistent`, les listes séparées par des virgules.
-- **759 fonctions natives** couvrant le MATLAB de base, **toutes**
+- **769 fonctions natives** couvrant le MATLAB de base, **toutes**
   documentées : résumé, description, syntaxes, exemples exécutés par la
   suite de tests et fonctions voisines, dans `toolbox/aide/`.
-- **3172 fonctions de toolbox** réparties en 54 modules, écrites dans le
+- **3183 fonctions de toolbox** réparties en 54 modules, écrites dans le
   langage.
 - **Les types de données de MATLAB moderne** : `duration`,
   `calendarDuration`, `datetime`, `categorical`, `table`, `timetable`,
@@ -56,7 +56,7 @@ fichier est produit par mesure, non écrit à la main.
   exécute le C produit pour le comparer à l'interpréteur, une qui exécute
   les 708 exemples de l'aide — et 557 vérifications du bureau natif,
   pilotées sans ouvrir de fenêtre. `outils/eprouverNatives.sh` appelle en
-  plus chacune des 759 fonctions natives avec des arguments qu'elle
+  plus chacune des 769 fonctions natives avec des arguments qu'elle
   n'attend pas — une cellule, une structure, une poignée, une taille
   absurde, une dimension négative — et vérifie qu'elle rend une erreur au
   lieu de tomber.
@@ -295,7 +295,7 @@ totalité.
    Jacobi ajoutées au MATLAB de base —, Bessel, l'équi-ondulation de Parks
    et McClellan par échange de Remez, l'ajustement sur gabarit de
    `yulewalk` et l'ajustement sur réponse complexe d'`invfreqz`.
-   L'Image Processing Toolbox en compte 143 — filtrage avec
+   L'Image Processing Toolbox en compte 147 — filtrage avec
    remplissage des bords, gradient, morphologie complète, régions,
    texture, qualité (PSNR, SSIM). La Control System Toolbox en compte
    125 : construction et conversion des modèles dans les trois

@@ -16,8 +16,8 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | identification | 40 | 0 | 100 % |
 | images | 74 | 0 | 100 % |
 | instruments-financiers | 55 | 0 | 100 % |
-| matlab-graphique | 177 | 0 | 100 % |
-| matlab-langage | 638 | 1 | 100 % |
+| matlab-graphique | 185 | 12 | 94 % |
+| matlab-langage | 642 | 14 | 98 % |
 | ondelettes | 112 | 0 | 100 % |
 | optimisation-globale | 15 | 0 | 100 % |
 | optimisation | 31 | 0 | 100 % |
@@ -29,11 +29,18 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | symbolique | 36 | 0 | 100 % |
 | types | 103 | 0 | 100 % |
 | vision | 59 | 0 | 100 % |
-| **ensemble** | **2469** | **1** | **100 %** |
+| **ensemble** | **2481** | **26** | **99 %** |
+
+## matlab-graphique
+
+`colorcube`, `turbo`, `copygraphics`, `contourslice`, `streamline`, `coneplot`
+`isosurface`, `isonormals`, `isocaps`, `reducepatch`, `linkdata`, `refreshdata`
 
 ## matlab-langage
 
-`functiontests`
+`functiontests`, `timer`, `publish`, `checkcode`, `mlint`, `openvar`, `web`
+`winopen`, `urlread`, `audioplayer`, `audiorecorder`, `sound`, `soundsc`
+`udpport`
 
 ## Ce qui manque au-delà des fonctions
 
@@ -618,8 +625,8 @@ qu'ils ne font pas encore comme MATLAB.
 - **Format `.fig`** : `savefig` écrit du SVG, `openfig` refuse le format
   de MathWorks.
 - **Export des figures** : `print`, `saveas` et `exportgraphics` écrivent
-  du PNG — tramé par MatLibre lui-même, sans Qt, à la console comme au
-  bureau — ou du SVG. JPEG, TIFF, PDF, EPS et EMF lèvent une erreur, comme
+  du PNG ou du JPEG — tramés par MatLibre lui-même, sans Qt, à la console
+  comme au bureau — ou du SVG. TIFF, PDF, EPS et EMF lèvent une erreur, comme
   `print` sans nom de fichier (MATLAB imprime) et `-clipboard`. La taille
   suit la documentation : la figure à sa taille d'écran, un pixel valant
   1/96 de pouce, tramée à 150 points par pouce par `saveas` et
@@ -638,6 +645,58 @@ qu'ils ne font pas encore comme MATLAB.
   900 points par pouce) ; au-delà, une erreur le dit. `Width`, `Height`,
   `Units`, `PreserveAspectRatio`, `Colorspace` autre que `'rgb'` et
   `Append` lèvent une erreur.
+- **JPEG** : `imread` lit les images de 8 bits par échantillon, de base ou
+  progressives, en gris, en couleurs ou en CMJN, `imwrite` en écrit de
+  base, avec `Quality` et `Comment` ; `print -djpeg`, `saveas` et
+  `exportgraphics` en écrivent aussi, à la qualité 75 — leurs pages n'en
+  donnent pas. Pas d'échantillons de 12 ou 16 bits, ni de mode sans perte,
+  ni de codage arithmétique : une erreur le dit, et une image `uint16` est
+  refusée. Les pixels lus sont ceux de la bibliothèque de l'IJG à une à
+  trois unités près : la transformée en cosinus se calcule ici en virgule
+  flottante. **Doutes**, faute de page qui tranche : une image CMJN se rend
+  M×N×4 comme pour un TIFF ; une image logique s'écrit en 0 et 255 ; un
+  fichier coupé rend ce qu'il porte, avec un avertissement ; `imfinfo`
+  nomme `'Sequential'` ou `'Progressive'` le procédé d'un JPEG. Des
+  étiquettes Exif, seule `Orientation` est lue.
+- **`getframe`** rend les pixels de l'axe ou de la figure tels que `print`
+  les trame, à un pixel d'image par pixel de figure, fenêtre ouverte ou
+  non ; MATLAB photographie l'écran. Il n'a plus le champ `svg` que
+  MatLibre lui ajoutait : `savefig` et `print -dsvg` écrivent le SVG.
+- **`movie`** joue les vues par-dessus la figure, au centre de l'objet, puis
+  la rend telle qu'elle était : la page ne dit pas ce qui reste affiché.
+  Avec `N` négatif, le retour reprend la dernière vue.
+- **Vidéos** : `VideoWriter` écrit les profils `'Motion JPEG AVI'`,
+  `'Uncompressed AVI'`, `'Indexed AVI'` et `'Grayscale AVI'` ; `'MPEG-4'`,
+  `'Motion JPEG 2000'` et `'Archival'` sont refusés, leurs codecs manquant.
+  `VideoReader` lit les AVI non comprimés (8, 24 et 32 bits) et Motion
+  JPEG, et refuse le reste en nommant le codec. `VideoWriter.getProfiles`
+  et `VideoReader.getFileFormats` n'existent pas. **Doutes** : une valeur
+  flottante hors de [0,1] est une erreur (« must be in the range ») ; les
+  indices `single` ou `double` d'un AVI indexé partent de 1, comme ceux
+  d'une image ; `Path` est le dossier, sans le nom du fichier ;
+  `read(...,'native')` d'une vidéo en gris rend la palette grise de 256
+  niveaux dans `colormap`.
+- **`xregion`, `yregion`** : la page ne donne pas la couleur par défaut, un
+  gris (`[0.149 0.149 0.149]`) à 0,3 d'opacité ici ; `Layer`, `EdgeAlpha`
+  et `SeriesIndex` ne sont pas pris en compte, une bande se peint à son
+  rang parmi les courbes.
+- **`axes`** pose l'axe par-dessus ceux qu'il recouvre et les laisse : seul
+  `subplot` les supprime, comme le dit sa page. `axes(PARENT,...)`,
+  `'Parent'` et `Units` (`'normalized'`, `'pixels'`, `'points'`,
+  `'inches'`, `'centimeters'`) sont pris en compte. Les propriétés d'un axe
+  que MatLibre n'a pas s'acceptent à la création sans effet ; un nom qui
+  n'en est pas un est une erreur.
+- **Place des figures** : `Position` donne aussi le coin de la fenêtre, que
+  le bureau suit ; `movegui` la change. En console, l'écran est supposé de
+  1920 × 1080. Avant qu'un programme ne la fixe, `Position` commence par
+  `[0 0]`, où que le bureau ait mis la fenêtre ; déplacer la fenêtre à la
+  souris ne la change pas.
+- **`clipboard`** est le presse-papiers du système dans le bureau ; en
+  console, MatLibre n'y a pas accès et le texte reste dans la session. Un
+  tableau se copie comme l'écrit `mat2str` (la page ne le précise pas).
+- **`matlab.net.base64encode`** rend une chaîne (« returns the encoded
+  characters as a string ») et n'y coupe pas de lignes ; `base64decode`
+  rend des `uint8` en ligne, forme que la page ne dit pas.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula
   appartiennent à MathWorks ; comme GNU Octave, MatLibre prend viridis
   (domaine public). `parula` n'existe pas : `colormap(parula)` lève

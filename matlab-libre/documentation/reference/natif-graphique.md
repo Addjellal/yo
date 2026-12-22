@@ -1326,6 +1326,12 @@ matlibre_cote_axe  Poignee d'un cote d'un axe a deux ordonnees.
 matlibre_figures_ouvertes  Numeros des figures ouvertes.
 ```
 
+## `matlibre_getframe`
+
+```
+matlibre_getframe  Les pixels d'une figure ou d'un axe (interne a GETFRAME).
+```
+
 ## `matlibre_lien`
 
 ```
@@ -1371,6 +1377,12 @@ MATLIBRE_PATCH  Faces d'un patch, sans effacer le tracé.
        matlibre_patch([0 1 1], [0 0 1], [], 'r');
 
     Voir aussi PATCH, FILL3.
+```
+
+## `matlibre_region`
+
+```
+matlibre_region  Une bande a travers l'axe (interne a XREGION et YREGION).
 ```
 
 ## `matlibre_svg`

@@ -2,6 +2,54 @@
 
 Fonctions natives du groupe `images`.
 
+## `matlibre_avi_ajouter`
+
+```
+matlibre_avi_ajouter  Ajoute une image a une video (interne a VIDEOWRITER).
+```
+
+## `matlibre_avi_creer`
+
+```
+matlibre_avi_creer  Cree une video AVI (interne a VIDEOWRITER).
+```
+
+## `matlibre_avi_fermer`
+
+```
+matlibre_avi_fermer  Referme une video (interne a VIDEOWRITER).
+```
+
+## `matlibre_avi_lire`
+
+```
+matlibre_avi_lire  Lit des images d'une video (interne a VIDEOREADER).
+```
+
+## `matlibre_avi_ouvrir`
+
+```
+matlibre_avi_ouvrir  Ouvre une video AVI (interne a VIDEOREADER).
+```
+
+## `matlibre_jpeg_ecrire`
+
+```
+matlibre_jpeg_ecrire  Ecrit un fichier JPEG (interne a IMWRITE).
+```
+
+## `matlibre_jpeg_entete`
+
+```
+matlibre_jpeg_entete  L'en-tete d'un JPEG (interne a IMFINFO).
+```
+
+## `matlibre_jpeg_lire`
+
+```
+matlibre_jpeg_lire  Lit un fichier JPEG (interne a IMREAD).
+```
+
 ## `matlibre_png_ecrire`
 
 ```

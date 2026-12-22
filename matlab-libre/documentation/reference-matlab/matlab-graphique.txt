@@ -22,3 +22,8 @@ ishandle isgraphics gco gcbo findall ancestor
 open_system
 uipanel uibuttongroup gcbf guidata guihandles closereq uiwait uiresume waitfor
 msgbox errordlg warndlg helpdlg questdlg listdlg uigetfile uiputfile uigetdir waitbar
+# Vues, vidéos, bandes et place des figures (E11)
+frame2im im2frame VideoWriter VideoReader imfinfo xregion yregion movegui
+# D'autres que MatLibre n'a pas encore (E11)
+colorcube turbo copygraphics contourslice streamline coneplot isosurface
+isonormals isocaps reducepatch linkdata refreshdata
