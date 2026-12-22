@@ -1820,6 +1820,11 @@ function [el, loi, nn] = elementsLoi(bloc, modeleE, bornes, nn, chemin)
         case 'npnbipolartransistor'
             % base à gauche ; collecteur, émetteur à droite
             temperature = nombre(bloc, 'Tm1', 25, 'K', chemin);
+            if ~(temperature > 0)
+                error('Simulink:Parameters:InvParamSetting', ...
+                      ['The measurement temperature of ''%s'' (Tm1) must be above absolute ' ...
+                       'zero.'], chemin);
+            end
             VT = 1.3806503e-23 * temperature / 1.602176e-19;
             BF = positifSansUnite(bloc, 'BF', 100, chemin);
             if strcmp(parametrisation(bloc, chemin), 'Specify from a datasheet')

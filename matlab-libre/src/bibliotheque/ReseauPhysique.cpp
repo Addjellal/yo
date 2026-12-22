@@ -52,7 +52,7 @@ struct Matrice {
 // compte déjà. Les formules sont celles des pages de référence de Simscape ;
 // ce qu'une page ne dit pas est signalé ici et dans hors-fonctions.md.
 
-enum CodeLoi { kDiode = 1, kInterrupteur, kButee, kFrottement, kMosfet, kNpn };
+enum CodeLoi { kDiode = 1, kInterrupteur, kButee, kFrottement, kMosfet, kNpn, kConstante };
 
 struct Loi {
     int code = 0;
@@ -70,6 +70,7 @@ Taille tailleLoi(int code) {
         case kFrottement: return {1, 1, 5};    // Fbrk, FC, f, vbrk, G
         case kMosfet: return {1, 2, 5};        // K, Vth, lambda, GMIN, G
         case kNpn: return {2, 2, 6};           // IS, BF, BR, 1/VA, kT/q, G
+        case kConstante: return {1, 0, 1};     // la valeur : le terme fixe d'une tangente
         default: return {0, 0, (std::size_t)-1};
     }
 }
@@ -82,17 +83,20 @@ Taille tailleLoi(int code) {
 // dit que l'effort monte « smoothly » à travers la région, que tout y est au
 // bout de la région, et que l'amortissement ne dépasse jamais la raideur au
 // retour ; elle n'écrit pas la courbe : c'est ici 3 z^2 - 2 z^3.
-double contact(double e, double w, double K, double D, int modele, double region, double& dw) {
-    dw = 0;
+double contact(double e, double w, double K, double D, int modele, double region, double& de,
+               double& dw) {
+    de = dw = 0;
     if (!(e >= 0)) return 0;
-    double part = 1;
+    double part = 1, dpart = 0;
     if (modele == 1 && e < region) {
         const double z = e / region;
         part = z * z * (3 - 2 * z);
+        dpart = 6 * z * (1 - z) / region;
     }
     if (modele == 3 && w < 0) D = 0;
     const double effort = part * (K * e + D * w);
     if (modele == 1 && effort < 0) return 0;
+    de = part * K + dpart * (K * e + D * w);
     dw = part * D;
     return effort;
 }
@@ -150,12 +154,12 @@ void appliquerLoi(const Loi& loi, const double* v, double commande, double* f, d
         case kButee: {
             const double w = v[0], x = v[1];
             const int modele = (int)p[6];
-            double dHaut, dBas;
-            const double haut = contact(x - p[0], w, p[2], p[4], modele, p[7], dHaut);
-            const double bas = contact(p[1] - x, -w, p[3], p[5], modele, p[7], dBas);
+            double eHaut, eBas, dHaut, dBas;
+            const double haut = contact(x - p[0], w, p[2], p[4], modele, p[7], eHaut, dHaut);
+            const double bas = contact(p[1] - x, -w, p[3], p[5], modele, p[7], eBas, dBas);
             f[0] = haut - bas - p[8] * w;
             df[0] = dHaut + dBas - p[8];
-            // la position est un état : Newton n'a pas besoin de sa dérivée
+            df[1] = eHaut + eBas;
             return;
         }
         case kFrottement: {
@@ -204,6 +208,7 @@ void appliquerLoi(const Loi& loi, const double* v, double commande, double* f, d
             df[3] = -dICc - p[5];
             return;
         }
+        case kConstante: f[0] = p[0]; return;
     }
 }
 
@@ -327,6 +332,27 @@ public:
     std::vector<Loi> lois;
     Vecteur v, h;
 
+    // Le réseau linéarisé autour de x et de u, sous la forme d'un autre
+    // segment : ses matrices, et le terme fixe qui le fait passer par ce point.
+    Vecteur tangente(const double* x, const double* u) const {
+        Vecteur i, H;
+        courants(v, i, &H);
+        // dv = (I - Fv H)^-1 [Cv Dv], dh = H dv
+        const std::size_t n = nx + nu;
+        Vecteur J = jacobienne(H), dh(nh * n, 0.0), dv(nv);
+        for (std::size_t c = 0; c < n; ++c) {
+            for (std::size_t a = 0; a < nv; ++a) dv[a] = c < nx ? Cv(a, c) : Dv(a, c - nx);
+            if (nv > 0 && !resoudreLineaire(J, dv))
+                dv.assign(nv, std::numeric_limits<double>::quiet_NaN());
+            Matrice{H.data(), nh, nv}.ajouter(dv.data(), dh.data() + c * nh);
+        }
+        Vecteur s = {(double)nx, (double)ny, (double)nu, 1, 0, 1};
+        etage(s, A, B, E, dh, x, u);
+        etage(s, C, D, F, dh, x, u);
+        for (double e : {(double)kConstante, 1.0, 1.0, 0.0, 1.0, 1.0}) s.push_back(e);
+        return s;
+    }
+
     // Ce que surveille la détection des passages par zéro.
     Vecteur passages() const {
         Vecteur g;
@@ -360,12 +386,47 @@ private:
         }
     }
 
+    // I - Fv dh/dv
+    Vecteur jacobienne(const Vecteur& derivee) const {
+        Vecteur J(nv * nv);
+        for (std::size_t b = 0; b < nv; ++b)
+            for (std::size_t a = 0; a < nv; ++a) {
+                double s = a == b ? 1.0 : 0.0;
+                for (std::size_t j = 0; j < nh; ++j) s -= Fv(a, j) * derivee[j + b * nh];
+                J[a + b * nv] = s;
+            }
+        return J;
+    }
+
+    // [X + Z dh/dx, Y + Z dh/du, reste] : X x + Y u + Z h, linéarisé.
+    void etage(Vecteur& s, const Matrice& X, const Matrice& Y, const Matrice& Z,
+               const Vecteur& dh, const double* x, const double* u) const {
+        const std::size_t l = X.l;
+        Vecteur reste(l, 0.0);
+        Z.ajouter(h.data(), reste.data());
+        for (std::size_t c = 0; c < nx + nu; ++c) {
+            Vecteur ajout(l, 0.0);
+            Z.ajouter(dh.data() + c * nh, ajout.data());
+            const double z = c < nx ? x[c] : u[c - nx];
+            for (std::size_t a = 0; a < l; ++a) {
+                reste[a] -= ajout[a] * z;
+                s.push_back((c < nx ? X(a, c) : Y(a, c - nx)) + ajout[a]);
+            }
+        }
+        s.insert(s.end(), reste.begin(), reste.end());
+    }
+
     // R = v - v0 - Fv h(v) ; rend aussi, par composante, la taille des termes
-    // qui s'y retranchent : l'arrondi ne permet pas de faire mieux.
+    // qui s'y retranchent, ceux d'une loi compris — au seuil d'une diode, son
+    // courant est la différence de deux ampères : l'arrondi ne permet pas de
+    // faire mieux.
     Vecteur residu(const Vecteur& tensions, const Vecteur& v0, Vecteur& r,
                    Vecteur* derivee = nullptr) const {
-        Vecteur i;
-        courants(tensions, i, derivee);
+        Vecteur i, H, termes(nh, 0.0);
+        courants(tensions, i, &H);
+        for (std::size_t b = 0; b < nv; ++b)
+            for (std::size_t j = 0; j < nh; ++j)
+                termes[j] += std::fabs(H[j + b * nh] * tensions[b]);
         r.resize(nv);
         Vecteur taille(nv);
         for (std::size_t a = 0; a < nv; ++a) {
@@ -373,11 +434,12 @@ private:
             for (std::size_t j = 0; j < nh; ++j) {
                 const double terme = Fv(a, j) * i[j];
                 somme += terme;
-                grand += std::fabs(terme);
+                grand += std::fabs(terme) + std::fabs(Fv(a, j)) * termes[j];
             }
             r[a] = tensions[a] - v0[a] - somme;
             taille[a] = grand;
         }
+        if (derivee) derivee->swap(H);
         return taille;
     }
 
@@ -387,24 +449,29 @@ private:
         return s;
     }
 
+    // Le pas entier d'abord : des lois faites de droites tombent juste en
+    // quelques tours, même au seuil d'une diode, où un pas raccourci
+    // piétinerait. S'il tourne en rond, le pas amorti.
     bool newton(const Vecteur& v0, Vecteur& tensions) const {
+        Vecteur essai = tensions;
+        if (iterer(v0, essai, false)) {
+            tensions.swap(essai);
+            return true;
+        }
+        return iterer(v0, tensions, true);
+    }
+
+    bool iterer(const Vecteur& v0, Vecteur& tensions, bool amorti) const {
         constexpr double eps = std::numeric_limits<double>::epsilon();
-        Vecteur r, derivee, J(nv * nv), pas(nv), essai(nv), rEssai;
+        Vecteur r, derivee, pas(nv), essai(nv), rEssai;
         Vecteur taille = residu(tensions, v0, r, &derivee);
-        for (int tour = 0; tour < 200; ++tour) {
+        for (int tour = 0; tour < (amorti ? 200 : 50); ++tour) {
             bool fini = true;
             for (std::size_t a = 0; a < nv; ++a)
                 if (!(std::fabs(r[a]) <= 4 * eps * taille[a])) fini = false;
             if (fini) return true;
-            // J = I - Fv dh/dv
-            for (std::size_t b = 0; b < nv; ++b)
-                for (std::size_t a = 0; a < nv; ++a) {
-                    double s = a == b ? 1.0 : 0.0;
-                    for (std::size_t j = 0; j < nh; ++j) s -= Fv(a, j) * derivee[j + b * nh];
-                    J[a + b * nv] = s;
-                }
             for (std::size_t a = 0; a < nv; ++a) pas[a] = -r[a];
-            if (!resoudreLineaire(J, pas)) return false;
+            if (!resoudreLineaire(jacobienne(derivee), pas)) return false;
             bool minuscule = true;
             for (std::size_t a = 0; a < nv; ++a)
                 if (!(std::fabs(pas[a]) <= 1e-13 * std::fabs(tensions[a]))) minuscule = false;
@@ -414,7 +481,7 @@ private:
             for (int coupe = 0; coupe < 30; ++coupe, t /= 2) {
                 for (std::size_t a = 0; a < nv; ++a) essai[a] = tensions[a] + t * pas[a];
                 Vecteur tailleEssai = residu(essai, v0, rEssai, &derivee);
-                if (norme(rEssai) < avant) {
+                if (norme(rEssai) < avant || (!amorti && !minuscule)) {
                     taille.swap(tailleEssai);
                     mieux = true;
                     break;
@@ -475,9 +542,13 @@ private:
 
 // [y, dx, g] = matlibre_sl_reseau(P, p, x, u) : les sorties, les dérivées de
 // l'état, et ce que surveille la détection des passages par zéro.
+// segment = matlibre_sl_reseau(P, p, x, u, 'tangente') : le réseau linéarisé
+// autour de ce point, que les solveurs implicites dérivent. Un décalage fini
+// de l'état ferait basculer une diode bloquée, dont le courant tient en
+// quelques nanoampères.
 std::vector<Valeur> fnReseau(Interpreteur& it, Arguments args, int nargout) {
     (void)it;
-    exigerArguments(args, 4, 4, "matlibre_sl_reseau");
+    exigerArguments(args, 4, 5, "matlibre_sl_reseau");
     Reseau reseau(args[0], args[1].scal());
     Vecteur x = args[2].re, u = args[3].re;
     if (u.size() == 1 && reseau.nu > 1) u.assign(reseau.nu, u[0]);
@@ -485,6 +556,10 @@ std::vector<Valeur> fnReseau(Interpreteur& it, Arguments args, int nargout) {
         erreur("Simulink:natif:Tables", "matlibre_sl_reseau: the network tables are not valid.");
     reseau.resoudre(x.data(), u.data());
     std::vector<Valeur> sorties;
+    if (args.size() > 4) {
+        sorties.push_back(Valeur::colonne(reseau.tangente(x.data(), u.data())));
+        return sorties;
+    }
     Vecteur y(reseau.ny, 0.0);
     reseau.C.ajouter(x.data(), y.data());
     reseau.D.ajouter(u.data(), y.data());

@@ -1712,6 +1712,9 @@ de MatLibre ne fait pas comme celle de MathWorks.
     vaut `1e-12` S. Une capacité drain-source négative (`Coss < Crss`, le cas
     des valeurs d'office) compte pour zéro. Trois bornes, sans diode de
     structure : on la pose à côté ;
+  - une bobine ou un transistor avec une diode bloquée font un modèle très
+    raide : prendre `ode15s`, `ode23t` ou `ode23tb`, qui dérivent la tangente
+    exacte du réseau ; `ode45` peut y passer un temps démesuré ;
   - transistor NPN : le courant de saturation tiré de `Vbe` et `Ib` est celui
     de l'équation de la base, jonction du collecteur bloquée. Ni temps de
     transit, ni dépendance à la température ;

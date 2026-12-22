@@ -57,6 +57,21 @@ end
 r = sim(red, 'StopTime', '0.06', 'Solver', 'ode4', 'FixedStep', '2e-6');
 assert(abs(r.yout(end) - 2.1979535846) < 1e-4);
 
+% une bobine derrière une diode : bloquée, celle-ci ne laisse passer que des
+% nanoampères, et le jacobien du solveur doit le voir
+bobine = @(solveur, fin, g) sim(reseau( ...
+    {'acvoltagesource', 'V', {'amp', 10, 'frequency', 1000}; 'diode', 'D', {}; ...
+     'inductor', 'L', {'l', 1e-3, 'r', 0, 'g', g}; 'currentsensor', 'I', {}}, ...
+    {'V/LConn1', 'L/LConn1'; 'L/RConn1', 'D/LConn1'; 'D/RConn1', 'I/LConn1'; ...
+     'I/RConn1', 'G/LConn1'; 'V/RConn1', 'G/LConn1'}, {'I'}, {}), 'StopTime', fin, ...
+    'Solver', solveur, 'RelTol', '1e-7', 'AbsTol', '1e-10');
+for solveur = {'ode15s', 'ode23tb', 'ode23t'}
+    r = bobine(solveur{1}, '6e-4', 0);
+    assert(abs(r.yout(end) - 2.23938355405) < 3e-5);
+    r = bobine(solveur{1}, '1e-3', 1e-9);
+    assert(abs(r.yout(end)) < 1e-6);
+end
+
 %% ------------------------------------------------------- l'interrupteur
 % ouvert puis fermé à t = 1 ms sur une bobine : i = (E / R) (1 - exp(-R t / L))
 inter = reseau({'dcvoltagesource', 'V', {'v0', 12}; ...
@@ -205,6 +220,10 @@ segment = [0; 1; 1; 1; 1; 1; 1 / (1 + G); -1 / (1 + G); 1 / (1 + G); -1 / (1 + G
 proche(y, 3.6 - (3.6 - 0.6 * (1 - 0.3e-8)) / 1.3, 1e-12);
 assert(isempty(dx));
 proche(g, y - 0.6, 1e-12);
+% sa tangente, que dérivent les solveurs implicites
+tangente = matlibre_sl_reseau(segment, 1, [], 3.6, 'tangente');
+proche(matlibre_sl_reseau(tangente, 1, [], 3.6), y, 1e-12);
+proche(matlibre_sl_reseau(tangente, 1, [], 4.6) - y, 0.3 / 1.3, 1e-12);
 % un étage d'essai parti à l'infini rend NaN, et le solveur réduit son pas
 assert(isnan(matlibre_sl_reseau(segment, 1, [], Inf)));
 assert(isnan(matlibre_sl_reseau(segment, 1, [], NaN)));
@@ -222,6 +241,7 @@ refuse(@() mesurer([base; {'translationalhardstop', 'B', ...
 refuse(@() mesurer([base; {'translationalfriction', 'B', {'brkwy_frc', 5}}], fils, {}, zero), ...
        'Simulink:Parameters:InvParamSetting');
 refuse(@() direct2({'Ron', 0}), 'Simulink:Parameters:InvParamSetting');
+refuse(@() npn(2, 1e5, 'Tm1', -300), 'Simulink:Parameters:InvParamSetting');
 refuse(@() mos(3, 5, 'Ciss', 10), 'Simulink:Parameters:InvParamSetting');
 refuse(@() mos(3, 5, 'Vgs', 1), 'Simulink:Parameters:InvParamSetting');
 

@@ -2080,8 +2080,17 @@ function [M, facteur] = retenirPas(M, aux, xNouveau, err, atol, rtol)
 end
 
 % Le jacobien des dérivées par rapport aux états, et leur dérivée par
-% rapport au temps, par différences finies.
+% rapport au temps, par différences finies. Un réseau physique non linéaire
+% y est remplacé par sa tangente : le décalage d'un état ferait basculer ses
+% diodes.
 function [Jac, dfdt, V, Z] = jacobien(T, V, Z, x, f0, t, touche)
+    for k = find(T.code(:).' == 123)
+        e = T.eD(k);
+        segment = matlibre_sl_reseau(T.P, T.pA(k), x(T.xA(k):T.xB(k)), ...
+                                     V(T.eA(e + 1):T.eB(e + 1)), 'tangente');
+        T.pA(k) = numel(T.P) + 1;
+        T.P = [T.P(:); segment];
+    end
     nx = numel(x);
     Jac = zeros(nx, nx);
     for j = 1:nx
