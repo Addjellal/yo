@@ -193,7 +193,12 @@ Interpreteur::Interpreteur() {
     piles_.back()->nomFonction = "base";
 }
 
-Interpreteur::~Interpreteur() = default;
+// Le fil garde l'adresse du drapeau d'interruption : un interpréteur qui
+// disparaît la retire, sinon la vérification suivante, sous un autre
+// interpréteur, lirait une mémoire rendue — et s'interromprait au hasard.
+Interpreteur::~Interpreteur() {
+    if (drapeauInterruption() == &interruption) poserDrapeauInterruption(nullptr);
+}
 
 std::ostream& Interpreteur::sortie() { return sortie_ ? *sortie_ : std::cout; }
 std::ostream& Interpreteur::erreurSortie() { return erreur_ ? *erreur_ : std::cerr; }
