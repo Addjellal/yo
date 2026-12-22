@@ -1411,6 +1411,7 @@ memes.LineWidth = 4;
 assert(lignes(1).LineWidth == 4 && isequal(size(memes), [1 1]));
 close all
 disp('tableaux d''objets : ok');
+
 % === poignee d'un constructeur, d'une methode statique ====================
 % « @Classe » et « @paquet.Classe » designent le constructeur.
 creer = @GrandParentEssai;

@@ -4,7 +4,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Fonctions natives
 
-771 fonctions ecrites en C++, reparties en 24 groupes.
+770 fonctions ecrites en C++, reparties en 24 groupes.
 
 | Groupe | Fichier |
 |---|---|
@@ -35,7 +35,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Toolboxes
 
-3186 fonctions ecrites dans le langage, reparties en 54 toolboxes.
+3206 fonctions ecrites dans le langage, reparties en 54 toolboxes.
 
 | Toolbox | Fonctions |
 |---|---|
@@ -59,7 +59,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`dsp`](reference/toolbox-dsp.md) | 6 |
 | [`econometrie`](reference/toolbox-econometrie.md) | 84 |
 | [`edp`](reference/toolbox-edp.md) | 5 |
-| [`finance`](reference/toolbox-finance.md) | 172 |
+| [`finance`](reference/toolbox-finance.md) | 173 |
 | [`flou`](reference/toolbox-flou.md) | 70 |
 | [`fusion-capteurs`](reference/toolbox-fusion-capteurs.md) | 5 |
 | [`gestion-risques`](reference/toolbox-gestion-risques.md) | 69 |
@@ -75,7 +75,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`mpc`](reference/toolbox-mpc.md) | 3 |
 | [`navigation`](reference/toolbox-navigation.md) | 5 |
 | [`ondelettes`](reference/toolbox-ondelettes.md) | 134 |
-| [`optimisation`](reference/toolbox-optimisation.md) | 27 |
+| [`optimisation`](reference/toolbox-optimisation.md) | 31 |
 | [`optimisation-globale`](reference/toolbox-optimisation-globale.md) | 18 |
 | [`radar`](reference/toolbox-radar.md) | 16 |
 | [`renforcement`](reference/toolbox-renforcement.md) | 5 |
@@ -85,7 +85,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`robuste`](reference/toolbox-robuste.md) | 93 |
 | [`signal`](reference/toolbox-signal.md) | 208 |
 | [`simscape`](reference/toolbox-simscape.md) | 9 |
-| [`simulink`](reference/toolbox-simulink.md) | 105 |
+| [`simulink`](reference/toolbox-simulink.md) | 120 |
 | [`stateflow`](reference/toolbox-stateflow.md) | 20 |
 | [`statistiques`](reference/toolbox-statistiques.md) | 298 |
 | [`symbolique`](reference/toolbox-symbolique.md) | 70 |
