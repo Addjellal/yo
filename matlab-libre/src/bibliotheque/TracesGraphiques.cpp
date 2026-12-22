@@ -1411,6 +1411,12 @@ FONCTION(fnFigure) {
             if (!(largeur > 0) || !(hauteur > 0))
                 erreur("MATLAB:hg:shaped_arrays",
                        "Position must have positive width and height.");
+            auto pixels = [](double x) {
+                return (int)std::lround(std::max(-1e6, std::min(1e6, std::isnan(x) ? 0 : x)));
+            };
+            fig.gauche = pixels(v.re[0]);
+            fig.bas = pixels(v.re[1]);
+            fig.placee = true;
             fig.largeur = (int)largeur;
             fig.hauteur = (int)hauteur;
         } else if (nom == "units") {

@@ -1060,14 +1060,17 @@ int main(int argc, char** argv) {
                  "clipboard('paste') le lit");
         // Position et movegui deplacent la fenetre d'une figure.
         envoyer(fenetre, QStringLiteral(
-            "fplace = figure('Name', 'Placee', 'Position', [120 60 300 200]);"));
+            "fplace = figure('Name', 'Placee', 'NumberTitle', 'off', 'Position', [120 60 300 200]);"));
         verifier(attendre([&] { return fenetreNommee(QStringLiteral("Placee")) != nullptr; }),
                  "la figure placee parait");
         if (FenetreFigure* f = fenetreNommee(QStringLiteral("Placee"))) {
             const QRect ecran = QGuiApplication::primaryScreen()->geometry();
             const QPoint avant = f->pos();
-            verifier(ecran.height() - (avant.y() - ecran.top()) - f->height() == 60,
-                     "Position compte depuis le bas de l'ecran");
+            const VueFigure* vue = f->findChild<VueFigure*>();
+            const QPoint coin = vue->mapTo(f, QPoint(0, vue->height())) + avant;
+            verifier(vue->size() == QSize(300, 200) && coin.x() - ecran.left() == 120 &&
+                         ecran.top() + ecran.height() - coin.y() == 60,
+                     "le dessin va ou le dit Position, depuis le bas de l'ecran");
             envoyer(fenetre, QStringLiteral("movegui(fplace, [220 90])"));
             verifier(attendre([&] { return f->pos() == avant + QPoint(100, -30); }),
                      "movegui deplace la fenetre");

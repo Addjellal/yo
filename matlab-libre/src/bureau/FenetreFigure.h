@@ -38,6 +38,7 @@ signals:
     void fermetureDemandee(int numero);
 
 protected:
+    void showEvent(QShowEvent* evenement) override;
     void closeEvent(QCloseEvent* evenement) override;
 
 private slots:
@@ -54,6 +55,8 @@ private:
     // La fenêtre a pris la taille que la figure demande (Position) : une
     // fois, à la première copie qui porte des contrôles.
     bool tailleAjustee_ = false;
+    void placer();
+    bool aPlacer_ = false;
     QRect place_;   // la dernière Position qu'un programme a donnée
     // L'outil que le programme a choisi (« zoom on ») la dernière fois
     // qu'on l'a lu : la barre ne suit que ses changements, pour ne pas

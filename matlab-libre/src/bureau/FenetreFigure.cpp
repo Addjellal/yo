@@ -7,7 +7,9 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QLayout>
 #include <QScreen>
+#include <QShowEvent>
 #include <QCloseEvent>
 #include <QFileDialog>
 #include <QImage>
@@ -109,6 +111,30 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
             [this](const QString& texte) { statusBar()->showMessage(texte, 3000); });
 }
 
+// Met le dessin à PLACE_ : sa taille, et son coin inférieur gauche compté
+// depuis celui de l'écran. La fenêtre doit être montrée : ses barres n'ont
+// leur taille qu'alors.
+void FenetreFigure::placer() {
+    aPlacer_ = false;
+    vue_->setMinimumSize(80, 40);
+    if (layout()) layout()->activate();
+    resize(size() + place_.size() - vue_->size());
+    if (layout()) layout()->activate();
+    const QScreen* ecran = QGuiApplication::primaryScreen();
+    if (!ecran) return;
+    const QRect e = ecran->geometry();
+    const QPoint coin = vue_->mapTo(this, QPoint(0, vue_->height()));
+    // Une barre de titre laissée hors de l'écran rendrait la fenêtre
+    // insaisissable.
+    const int haut = e.top() + e.height() - place_.y() - coin.y();
+    move(e.left() + place_.x() - coin.x(), std::max(e.top(), haut));
+}
+
+void FenetreFigure::showEvent(QShowEvent* evenement) {
+    QMainWindow::showEvent(evenement);
+    if (aPlacer_) placer();
+}
+
 void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     vue_->definirFigure(figure);
     const matlibre::Figure& f = figure.figure;
@@ -125,20 +151,11 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     // movegui) : la fenêtre s'y met, une fois ; l'utilisateur peut ensuite
     // la déplacer.
     const QRect place(f.gauche, f.bas, f.largeur, f.hauteur);
-    const bool deplacee = f.placee && place != place_;
-    if (deplacee) {
+    if (f.placee && place != place_) {
         place_ = place;
-        vue_->setMinimumSize(80, 40);
-        const QSize ecart = size() - vue_->size();
-        resize(f.largeur + std::max(0, ecart.width()), f.hauteur + std::max(0, ecart.height()));
+        aPlacer_ = true;
         tailleAjustee_ = true;
-        if (const QScreen* ecran = QGuiApplication::primaryScreen()) {
-            // Le coin inférieur gauche du dessin, compté depuis le bas de
-            // l'écran.
-            const QRect e = ecran->geometry();
-            move(e.left() + f.gauche - std::max(0, ecart.width()),
-                 e.top() + e.height() - f.bas - height());
-        }
+        if (isVisible()) placer();
     }
     if (!couche_->vide() && !tailleAjustee_) {
         tailleAjustee_ = true;
