@@ -20,6 +20,6 @@ function phat = betafit(x)
     if any(depart <= 0), depart = [1 1]; end
     % On optimise le logarithme des paramètres : ils restent positifs.
     but = @(t) betalike(exp(t), x);
-    phat = exp(fminsearch(but, log(depart)));
+    phat = exp(fminsearch(but, log(depart), matlibre_simplexe_serre()));
     phat = phat(:)';
 end

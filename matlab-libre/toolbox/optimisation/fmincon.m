@@ -1,84 +1,89 @@
-function [x, valeur, drapeau] = fmincon(fonction, x0, A, b, Aeq, beq, bas, haut, nonlin)
-%FMINCON Minimisation sous contraintes, par pénalisation extérieure.
-%   X = FMINCON(F,X0,A,B) minimise F sous A*x <= b.
-%   X = FMINCON(F,X0,A,B,AEQ,BEQ,LB,UB,NONLIN) ajoute les égalités, les
-%   bornes et les contraintes non linéaires : NONLIN rend [c, ceq], avec
-%   c <= 0 et ceq == 0.
+function [x, fval, exitflag, output, lambda, grad, hessian] = fmincon(fun, x0, A, b, Aeq, beq, lb, ub, nonlcon, options)
+%FMINCON Minimum d'une fonction de plusieurs variables, sous contraintes.
+%   X = FMINCON(F,X0,A,B) part de X0 et cherche un minimum local de F sous
+%   A*x <= B. X0 est un scalaire, un vecteur ou une matrice ; F le reçoit,
+%   et X se rend, sous cette forme.
+%   X = FMINCON(F,X0,A,B,AEQ,BEQ,LB,UB) ajoute AEQ*x = BEQ et LB <= x <= UB.
+%   X = FMINCON(F,X0,A,B,AEQ,BEQ,LB,UB,NONLCON) ajoute les contraintes
+%   [C,CEQ] = NONLCON(X), C <= 0 et CEQ = 0. Ce qui ne sert pas se laisse [].
+%   X = FMINCON(...,OPTIONS) prend les réglages d'OPTIMOPTIONS ou d'OPTIMSET :
+%   OptimalityTolerance (1e-6), ConstraintTolerance (1e-6), StepTolerance
+%   (1e-10), MaxIterations (1000), SpecifyObjectiveGradient et
+%   SpecifyConstraintGradient, OutputFcn, et Display, dont 'iter' montre
+%   chaque tour.
+%   X = FMINCON(PROBLEME) lit une structure à champs objective, x0, Aineq,
+%   bineq, Aeq, beq, lb, ub, nonlcon, solver et options.
 %
-%   [X,VAL] = FMINCON(...) rend aussi la valeur atteinte.
+%   [X,FVAL,EXITFLAG,OUTPUT] = FMINCON(...) rend aussi la valeur atteinte et
+%   ce qui a arrêté la recherche :
+%       1   un minimum : l'ordre un est sous la tolérance
+%       2   le pas est devenu trop petit, les contraintes respectées
+%       0   trop de tours, ou d'évaluations
+%      -1   OutputFcn l'a demandé
+%      -2   aucun point ne respecte les contraintes
+%      -3   F descend sans limite
+%   [...,LAMBDA,GRAD,HESSIAN] = FMINCON(...) rend les multiplicateurs de
+%   Lagrange, le gradient de F et l'approximation du hessien du lagrangien.
 %
-%   La méthode est la pénalisation extérieure : on minimise le critère
-%   augmenté du carré des violations, avec un poids qu'on multiplie par
-%   quatre à chaque tour. La solution s'approche donc de la frontière
-%   par l'extérieur, et une contrainte peut rester violée d'un
-%   millième.
+%   L'algorithme est toujours la programmation quadratique successive
+%   ('sqp'), quelle que soit l'option Algorithm. Les bornes sont respectées
+%   par tous les points où F est évaluée.
 %
 %   Exemple :
-%      % Le point du demi-plan x+y >= 2 le plus proche de l'origine :
-%      % c'est (1,1), sur la frontière.
-%      f = @(v) v(1)^2 + v(2)^2;
-%      x = fmincon(f, [2; 0], [-1 -1], -2);
-%      round(x, 2)                    % [1; 1]
+%      % La fonction de Rosenbrock dans le disque unité.
+%      f = @(x) 100 * (x(2) - x(1)^2)^2 + (1 - x(1))^2;
+%      disque = @(x) deal(x(1)^2 + x(2)^2 - 1, []);
+%      [x, fval] = fmincon(f, [0 0], [], [], [], [], [], [], disque);
+%      round(x, 4)                   % 0.7864 0.6177
+%      round(fval, 4)                % 0.0457
 %
 %   Voir aussi FMINUNC, FMINSEARCH, LINPROG, QUADPROG, CONEPROG,
 %   FMINIMAX, OPTIMOPTIONS.
-    if nargin < 3, A = []; end
-    if nargin < 4, b = []; end
-    if nargin < 5, Aeq = []; end
-    if nargin < 6, beq = []; end
-    if nargin < 7, bas = []; end
-    if nargin < 8, haut = []; end
-    if nargin < 9, nonlin = []; end
-    poids = 10;
-    x = x0(:);
-    for tour = 1:12
-        objectif = @(v) fonction(v) + poids * violation(v, A, b, Aeq, beq, bas, haut, nonlin);
-        x = fminsearch(objectif, x);
-        poids = poids * 4;
-    end
-    if ~isempty(bas), x = max(x, bas(:)); end
-    if ~isempty(haut), x = min(x, haut(:)); end
-    % La pénalisation rend toujours un point ; encore faut-il qu'il
-    % respecte les contraintes. Un problème sans point admissible se dit,
-    % il ne se résout pas de travers.
-    admissible = matlibre_point_admissible(x, A, b, Aeq, beq, bas, haut);
-    if admissible && ~isempty(nonlin)
-        [c, ceq] = nonlin(x);
-        if ~isempty(c) && any(c(:) > 1e-6), admissible = false; end
-        if ~isempty(ceq) && any(abs(ceq(:)) > 1e-6), admissible = false; end
-    end
-    if admissible
-        drapeau = 1;
-        valeur = fonction(x);
+    if nargin == 1 && isstruct(fun)
+        p = fun;
+        for nom = {'objective', 'x0', 'solver', 'options'}
+            if ~isfield(p, nom{1})
+                error('optim:fmincon:InvalidProblem', ...
+                      'The problem structure of FMINCON must have the field ''%s''.', nom{1});
+            end
+        end
+        fun = p.objective;
+        x0 = p.x0;
+        options = p.options;
+        C = contraintes();
+        champs = {'A', 'Aineq'; 'b', 'bineq'; 'Aeq', 'Aeq'; 'beq', 'beq'; 'lb', 'lb'; ...
+                  'ub', 'ub'; 'nonlcon', 'nonlcon'};
+        for k = 1:size(champs, 1)
+            if isfield(p, champs{k, 2})
+                C.(champs{k, 1}) = p.(champs{k, 2});
+            end
+        end
     else
-        drapeau = -2;
-        x = [];
-        valeur = [];
+        if nargin < 4
+            error('optim:fmincon:NotEnoughInputs', ...
+                  'FMINCON requires at least four input arguments.');
+        end
+        C = contraintes();
+        C.A = A;
+        C.b = b;
+        if nargin > 4, C.Aeq = Aeq; end
+        if nargin > 5, C.beq = beq; end
+        if nargin > 6, C.lb = lb; end
+        if nargin > 7, C.ub = ub; end
+        if nargin > 8, C.nonlcon = nonlcon; end
+        if nargin < 10, options = []; end
     end
+    C.nonlcon = enPoignee(C.nonlcon);
+    [x, fval, exitflag, output, lambda, grad, hessian] = ...
+        matlibre_sqp(enPoignee(fun), x0, C, options);
 end
 
-function v = violation(x, A, b, Aeq, beq, bas, haut, nonlin)
-    x = x(:);
-    v = 0;
-    if ~isempty(A)
-        v = v + sum(max(A * x - b(:), 0) .^ 2);
-    end
-    if ~isempty(Aeq)
-        v = v + sum((Aeq * x - beq(:)) .^ 2);
-    end
-    if ~isempty(bas)
-        v = v + sum(max(bas(:) - x, 0) .^ 2);
-    end
-    if ~isempty(haut)
-        v = v + sum(max(x - haut(:), 0) .^ 2);
-    end
-    if ~isempty(nonlin)
-        [c, ceq] = nonlin(x);
-        if ~isempty(c)
-            v = v + sum(max(c(:), 0) .^ 2);
-        end
-        if ~isempty(ceq)
-            v = v + sum(ceq(:) .^ 2);
-        end
+function C = contraintes()
+    C = struct('A', [], 'b', [], 'Aeq', [], 'beq', [], 'lb', [], 'ub', [], 'nonlcon', []);
+end
+
+function f = enPoignee(f)
+    if ischar(f) || isstring(f)
+        f = str2func(char(f));
     end
 end

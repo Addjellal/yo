@@ -46,9 +46,15 @@ function [x, valeur, drapeau] = coneprog(f, cones, A, b, Aeq, beq, bas, haut, x0
     [x, valeur] = fmincon(@(v) f.' * v(:), x0, A, b, Aeq, beq, bas, haut, contraintes);
     x = x(:);
     valeur = f.' * x;
-    % Le drapeau dit si la solution respecte les cônes, à la tolérance
-    % que donne une méthode de pénalisation.
+    % Le drapeau dit si la solution respecte les cônes et les contraintes
+    % linéaires, à la tolérance près.
     ecarts = conesEnInegalites(x, liste);
+    if ~isempty(A)
+        ecarts = [ecarts; A * x - b(:)];
+    end
+    if ~isempty(Aeq)
+        ecarts = [ecarts; abs(Aeq * x - beq(:))];
+    end
     if isempty(ecarts) || max(ecarts) <= 1e-4
         drapeau = 1;
     else

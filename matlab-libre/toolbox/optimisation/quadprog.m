@@ -54,7 +54,7 @@ function [x, valeur, drapeau] = quadprog(H, f, A, b, Aeq, beq, bas, haut, x0, op
     if isempty(x)
         objectif = @(v) 0.5 * v(:)' * H * v(:) + f' * v(:) + ...
                         penalite(v(:), A, b, Aeq, beq, bas, haut);
-        x = fminsearch(objectif, x0(:));
+        x = fminsearch(objectif, x0(:), matlibre_simplexe_serre());
         x = x(:);
         if ~isempty(bas), x = max(x, bas(:)); end
         if ~isempty(haut), x = min(x, haut(:)); end

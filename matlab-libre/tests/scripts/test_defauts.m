@@ -591,8 +591,10 @@ assert(drapeauBon == 1);
 assert(max(abs(optimum - [1; 1])) < 1e-4);
 assert(abs(critere + 1) < 1e-4);
 
+% FMINCON rend le dernier point essaye : « The size of x is the same as the
+% size of x0 ».
 [sansPoint, ~, drapeauCon] = fmincon(@(x) x, 0, [1], [-5], [], [], [0], []);
-assert(isempty(sansPoint));
+assert(isequal(size(sansPoint), [1 1]));
 assert(drapeauCon == -2);
 [minimum, ~, drapeauCon2] = fmincon(@(x) (x - 3) ^ 2, 0, [], []);
 assert(drapeauCon2 == 1);

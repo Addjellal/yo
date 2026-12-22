@@ -48,7 +48,7 @@ function [fis, info] = tunefis(fis, reglages, X, Y, options)
     end
     compteur = 0;
     critere = @(v) compter(fis, reglages, v, X, Y);
-    trouve = fminsearch(critere, depart);
+    trouve = fminsearch(critere, depart, matlibre_simplexe_serre());
     fis = setTunableValues(fis, reglages, trouve);
     erreurFinale = ecart(fis, reglages, getTunableValues(fis, reglages), X, Y);
     if erreurFinale > erreurInitiale

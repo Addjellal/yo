@@ -92,7 +92,7 @@ function modele = fitlme(donnees, formule, varargin)
     % effets aléatoires à celle du bruit. La recherche se fait sur son
     % logarithme, où la vraisemblance est bien conditionnée.
     objectif = @(logLambda) -logVraisemblanceProfilee(exp(logLambda), X, Z, y, reml);
-    logLambda = fminbnd(objectif, -12, 12);
+    logLambda = fminbnd(objectif, -12, 12, optimset('TolX', 1e-10));
     lambda = exp(logLambda);
     [logv, beta, sigma2, covariance, effets] = ...
         logVraisemblanceProfilee(lambda, X, Z, y, reml);

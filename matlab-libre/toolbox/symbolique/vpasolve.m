@@ -33,7 +33,10 @@ function racines = vpasolve(equation, variable, depart)
     fonction = @(v) double(symeval(equation.arbre, {nom}, {v}));
 
     if nargin >= 3 && ~isempty(depart)
-        valeur = fzero(fonction, double(depart));
+        [valeur, ~, drapeau] = fzero(fonction, double(depart), optimset('Display', 'off'));
+        if drapeau < 0
+            valeur = zeros(0, 1);           % aucune racine trouvée
+        end
         racines = sym(valeur);
         return
     end
@@ -65,7 +68,11 @@ function valeurs = balayer(fonction)
         if k > 1 && isfinite(courante) && isfinite(precedente) && ...
                 courante * precedente < 0
             try
-                valeurs(end + 1) = fzero(fonction, [grille(k-1) grille(k)]);   %#ok<AGROW>
+                [racine, ~, drapeau] = fzero(fonction, [grille(k-1) grille(k)], ...
+                                             optimset('Display', 'off'));
+                if drapeau > 0               % un pôle change aussi de signe
+                    valeurs(end + 1) = racine;   %#ok<AGROW>
+                end
             catch
             end
         elseif isfinite(courante) && courante == 0
