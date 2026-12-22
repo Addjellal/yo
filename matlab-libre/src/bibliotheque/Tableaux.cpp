@@ -220,8 +220,8 @@ FONCTION(fnProd) {
 // pas, dans l'ordre (la documentation de cumsum prévient que l'ordre des
 // additions change le résultat d'un entier signé). Les valeurs exactes
 // d'un int64 ou d'un uint64 y entrent sur 128 bits.
-enum class Cumul { Somme, Produit, Max, Min };
-static Valeur cumulEntier(const Valeur& v, int dim, Cumul op) {
+enum class Cumul { Somme, Produit };
+static Valeur cumulEntier(const Valeur& v, int dim, Cumul op, bool inverse) {
     Dims d = v.dims;
     while ((int)d.size() <= dim) d.push_back(1);
     std::size_t interne = 1;
@@ -233,22 +233,22 @@ static Valeur cumulEntier(const Valeur& v, int dim, Cumul op) {
         for (std::size_t b = 0; b < interne; ++b) {
             Int128 acc = 0;
             for (std::size_t i = 0; i < taille; ++i) {
-                const std::size_t p = a * interne * taille + b + i * interne;
+                const std::size_t p =
+                    a * interne * taille + b + (inverse ? taille - 1 - i : i) * interne;
                 const Int128 x = entierExact(v, p);
                 if (i == 0) acc = x;
                 else if (op == Cumul::Somme) acc = saturer128(acc + x, v.classe);
-                else if (op == Cumul::Produit) acc = saturer128(produitSature(acc, x), v.classe);
-                else if (op == Cumul::Max) acc = std::max(acc, x);
-                else acc = std::min(acc, x);
+                else acc = saturer128(produitSature(acc, x), v.classe);
                 valeurs[p] = acc;
             }
         }
     return valeurEntiers64(v.classe, v.dims, valeurs);
 }
 
-Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false) {
+Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false,
+                 bool inverse = false) {
     if (classeEntiere(brut.classe) && brut.im.empty())
-        return cumulEntier(brut, dim, produit ? Cumul::Produit : Cumul::Somme);
+        return cumulEntier(brut, dim, produit ? Cumul::Produit : Cumul::Somme, inverse);
     Valeur v = enDouble(brut);
     Valeur r = v;
     // La classe de l'entrée, sauf un logique (ou un texte) qui donne un double.
@@ -270,8 +270,11 @@ Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false
                 std::complex<double> acc = produit ? std::complex<double>(1.0, 0.0)
                                                    : std::complex<double>(0.0, 0.0);
                 for (std::size_t i = 0; i < taille; ++i) {
-                    std::size_t p = a * interne * taille + b + i * interne;
+                    std::size_t p =
+                        a * interne * taille + b + (inverse ? taille - 1 - i : i) * interne;
                     std::complex<double> z(v.re[p], v.im[p]);
+                    if (omettre && (std::isnan(z.real()) || std::isnan(z.imag())))
+                        z = produit ? 1.0 : 0.0;
                     if (produit) acc *= z;
                     else acc += z;
                     r.re[p] = acc.real();
@@ -285,7 +288,8 @@ Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false
         for (std::size_t b = 0; b < interne; ++b) {
             double acc = produit ? 1.0 : 0.0;
             for (std::size_t i = 0; i < taille; ++i) {
-                std::size_t p = a * interne * taille + b + i * interne;
+                std::size_t p =
+                        a * interne * taille + b + (inverse ? taille - 1 - i : i) * interne;
                 // « omitnan » traite un NaN comme un terme neutre : le
                 // cumul reprend là où il en était au lieu de rester NaN
                 // jusqu'au bout de la colonne.
@@ -301,17 +305,235 @@ Valeur cumulatif(const Valeur& brut, int dim, bool produit, bool omettre = false
     return r;
 }
 
+static std::string minusculesAscii(std::string s) {
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+
+// cumsum(A,dim,direction,nanflag) : « reverse » cumule du dernier au
+// premier, « omitnan » compte un NaN pour 0, ou 1 dans un produit.
+static Valeur cumulAvecOptions(std::vector<Valeur>& args, bool produit) {
+    const char* nom = produit ? "cumprod" : "cumsum";
+    exigerArguments(args, 1, 5, nom);
+    bool omettre = false, inverse = false;
+    std::vector<Valeur> reste = {args[0]};
+    for (std::size_t k = 1; k < args.size(); ++k) {
+        if (!args[k].estTexte() && !args[k].estChaine()) {
+            reste.push_back(args[k]);
+            continue;
+        }
+        const std::string option = minusculesAscii(args[k].versTexte());
+        if (option == "forward" || option == "reverse") inverse = option == "reverse";
+        else if (option == "omitnan" || option == "omitmissing") omettre = true;
+        else if (option == "includenan" || option == "includemissing") omettre = false;
+        else
+            erreur(std::string("MATLAB:") + nom + ":unknownOption",
+                   "Unknown option '" + args[k].versTexte() + "'.");
+    }
+    exigerArguments(reste, 1, 2, nom);
+    return cumulatif(args[0], dimensionArgument(reste, 1, args[0]), produit, omettre, inverse);
+}
+
 FONCTION(fnCumsum) {
     INUTILISE
-    bool omettre = optionOmettreNaN(args);
-    exigerArguments(args, 1, 3, "cumsum");
-    return {cumulatif(args[0], dimensionArgument(args, 1, args[0]), false, omettre)};
+    return {cumulAvecOptions(args, false)};
 }
 FONCTION(fnCumprod) {
     INUTILISE
-    bool omettre = optionOmettreNaN(args);
-    exigerArguments(args, 1, 3, "cumprod");
-    return {cumulatif(args[0], dimensionArgument(args, 1, args[0]), true, omettre)};
+    return {cumulAvecOptions(args, true)};
+}
+
+// Les options de max, min, cummax et cummin (pages max, min, cummax) :
+// « omitnan » et « includenan », sous leurs quatre noms, « linear »,
+// ComparisonMethod, et les dimensions.
+struct OptionsExtremum {
+    bool inclure = false;          // un manquant l'emporte
+    bool lineaire = false;         // des indices linéaires dans A
+    bool toutes = false;           // « all »
+    bool inverse = false;          // « reverse » : du dernier au premier
+    enum class Mesure { Auto, Reelle, Module } mesure = Mesure::Auto;
+    std::vector<int> dims;         // vide : la première qui n'est pas 1
+    bool module(bool complexe) const {
+        return mesure == Mesure::Module || (mesure == Mesure::Auto && complexe);
+    }
+};
+
+static OptionsExtremum lireOptionsExtremum(const std::vector<Valeur>& args, std::size_t depuis,
+                                           const char* nom, bool cumul) {
+    OptionsExtremum o;
+    const std::string id = std::string("MATLAB:") + nom + ":unknownOption";
+    for (std::size_t k = depuis; k < args.size(); ++k) {
+        if (!args[k].estTexte() && !args[k].estChaine()) {
+            if (args[k].estVide()) continue;
+            if (cumul && args[k].nelem() != 1)
+                erreur("MATLAB:getdimarg:dimensionMustBePositiveInteger",
+                       "Dimension argument must be a positive integer scalar within indexing "
+                       "range.");
+            for (double x : enDouble(args[k]).re) {
+                if (!(x >= 1) || x != std::floor(x) || x > 2147483647.0)
+                    erreur("MATLAB:getdimarg:dimensionMustBePositiveInteger",
+                           "Dimension argument must be a positive integer scalar within indexing "
+                           "range.");
+                const int d = (int)x - 1;
+                if (std::find(o.dims.begin(), o.dims.end(), d) != o.dims.end())
+                    erreur("MATLAB:getdimarg:vecDimsMustBeUniquePositiveIntegers",
+                           "Vector of dimensions must contain unique positive integers.");
+                o.dims.push_back(d);
+            }
+            continue;
+        }
+        const std::string option = minusculesAscii(args[k].versTexte());
+        if (option == "omitnan" || option == "omitmissing" || option == "omitnat" ||
+            option == "omitundefined") {
+            o.inclure = false;
+        } else if (option == "includenan" || option == "includemissing" ||
+                   option == "includenat" || option == "includeundefined") {
+            o.inclure = true;
+        } else if (!cumul && option == "all") {
+            o.toutes = true;
+        } else if (!cumul && option == "linear") {
+            o.lineaire = true;
+        } else if (cumul && (option == "forward" || option == "reverse")) {
+            o.inverse = option == "reverse";
+        } else if (!cumul && option == "comparisonmethod") {
+            if (k + 1 >= args.size())
+                erreur(id, "Name-value arguments must come in pairs.");
+            const std::string mesure = minusculesAscii(args[++k].versTexte());
+            if (mesure == "auto") o.mesure = OptionsExtremum::Mesure::Auto;
+            else if (mesure == "real") o.mesure = OptionsExtremum::Mesure::Reelle;
+            else if (mesure == "abs") o.mesure = OptionsExtremum::Mesure::Module;
+            else erreur(id, "'ComparisonMethod' must be 'auto', 'real', or 'abs'.");
+        } else {
+            erreur(id, "Unknown option '" + args[k].versTexte() + "'.");
+        }
+    }
+    return o;
+}
+
+// X l'emporte-t-il sur Y ? Par le module, l'argument départageant les
+// égalités ; ou par la partie réelle, puis l'imaginaire.
+static bool depasse(std::complex<double> x, std::complex<double> y, bool module, bool maximum) {
+    double a = module ? std::abs(x) : x.real(), b = module ? std::abs(y) : y.real();
+    if (a == b) {
+        a = module ? std::arg(x) : x.imag();
+        b = module ? std::arg(y) : y.imag();
+    }
+    return maximum ? a > b : a < b;
+}
+
+static std::complex<double> complexeEn(const Valeur& v, std::size_t k) {
+    return {v.re[k], v.im.empty() ? 0.0 : v.im[k]};
+}
+static bool manquant(std::complex<double> z) {
+    return std::isnan(z.real()) || std::isnan(z.imag());
+}
+
+// max(A,B) élément par élément, avec toutes les options.
+static Valeur extremumDeux(const Valeur& a, const Valeur& b, Classe cr, const OptionsExtremum& o,
+                           bool maximum) {
+    const Dims rd = dimsDiffusees(a.dims, b.dims);
+    const bool complexe = a.estComplexe() || b.estComplexe();
+    const bool module = o.module(complexe);
+    Valeur r = Valeur::matriceDims(rd);
+    if (complexe) r.assurerImaginaire();
+    for (std::size_t k = 0; k < r.re.size(); ++k) {
+        const std::complex<double> x = complexeEn(a, indexDiffuse(k, rd, a.dims));
+        const std::complex<double> y = complexeEn(b, indexDiffuse(k, rd, b.dims));
+        std::complex<double> z = x;
+        if (manquant(x)) z = o.inclure ? x : y;
+        else if (manquant(y)) z = o.inclure ? y : x;
+        else if (depasse(y, x, module, maximum)) z = y;
+        r.re[k] = z.real();
+        if (complexe) r.im[k] = z.imag();
+    }
+    if (complexe) r.compacter();
+    r.classe = Classe::Double;
+    return convertirValeurVers(r, cr);
+}
+
+// max(A,[],dims,...) en une passe : chaque élément de A va à la case du
+// résultat que donnent ses coordonnées hors des dimensions réduites.
+static std::vector<Valeur> extremumReduit(const Valeur& v, const OptionsExtremum& o, int nargout,
+                                          bool maximum) {
+    Dims d = v.dims;
+    std::vector<int> reduites = o.dims;
+    if (reduites.empty()) reduites.push_back(dimensionParDefaut(v));
+    for (int x : reduites)
+        if ((std::size_t)x >= d.size() && x < 64) d.resize((std::size_t)x + 1, 1);
+    Dims rd = d;
+    std::vector<char> reduite(d.size(), 0);
+    for (int x : reduites)
+        if ((std::size_t)x < d.size()) {
+            reduite[(std::size_t)x] = 1;
+            if (d[(std::size_t)x] != 0) rd[(std::size_t)x] = 1;
+        }
+    const std::size_t n = produitDims(rd);
+    constexpr std::size_t aucun = (std::size_t)-1;
+    std::vector<std::size_t> place(n, aucun);
+    Valeur idx = Valeur::matriceDims(rd);
+    std::fill(idx.re.begin(), idx.re.end(), 1.0);
+    const bool complexe = v.estComplexe(), module = o.module(complexe), exact = aEntiers64(v);
+    // Le pas de chaque dimension dans le résultat et dans la tranche.
+    std::vector<std::size_t> pasSortie(d.size(), 0), pasTranche(d.size(), 0), c(d.size(), 0);
+    std::size_t ps = 1, pt = 1;
+    for (std::size_t k = 0; k < d.size(); ++k) {
+        if (reduite[k]) { pasTranche[k] = pt; pt *= (std::size_t)d[k]; }
+        else { pasSortie[k] = ps; ps *= (std::size_t)d[k]; }
+    }
+    std::size_t sortie = 0, tranche = 0;
+    const std::size_t total = n ? v.nelem() : 0;
+    std::vector<std::size_t> premier;   // sans gagnant : le premier de la tranche
+    if (total) premier.assign(n, aucun);
+    for (std::size_t p = 0; p < total; ++p) {
+        std::size_t& tenant = place[sortie];
+        if (premier[sortie] == aucun) premier[sortie] = p;
+        bool gagne;
+        if (exact) {
+            gagne = tenant == aucun ||
+                    (maximum ? entierExact(v, p) > entierExact(v, tenant)
+                             : entierExact(v, p) < entierExact(v, tenant));
+        } else {
+            const std::complex<double> x = complexeEn(v, p);
+            if (manquant(x))
+                gagne = o.inclure && (tenant == aucun || !manquant(complexeEn(v, tenant)));
+            else if (tenant == aucun) gagne = true;
+            else {
+                const std::complex<double> y = complexeEn(v, tenant);
+                gagne = !manquant(y) && depasse(x, y, module, maximum);
+            }
+        }
+        if (gagne) {
+            tenant = p;
+            idx.re[sortie] = (double)((o.lineaire ? p : tranche) + 1);
+        }
+        for (std::size_t k = 0; k < d.size(); ++k) {
+            sortie += pasSortie[k];
+            tranche += pasTranche[k];
+            if (++c[k] < (std::size_t)d[k]) break;
+            c[k] = 0;
+            sortie -= pasSortie[k] * (std::size_t)d[k];
+            tranche -= pasTranche[k] * (std::size_t)d[k];
+        }
+    }
+    Valeur res = Valeur::matriceDims(rd);
+    if (complexe) res.assurerImaginaire();
+    std::vector<Int128> exacts;
+    if (exact) exacts.resize(n);
+    for (std::size_t k = 0; k < n && total; ++k) {
+        if (exact) {
+            exacts[k] = entierExact(v, place[k]);
+            continue;
+        }
+        res.re[k] = place[k] == aucun ? NAN : v.re[place[k]];
+        if (complexe) res.im[k] = place[k] == aucun ? NAN : v.im[place[k]];
+        if (place[k] == aucun && o.lineaire) idx.re[k] = (double)(premier[k] + 1);
+    }
+    if (exact) res = valeurEntiers64(v.classe, rd, exacts);
+    else res.classe = v.classe == Classe::Logique ? Classe::Double : v.classe;
+    res.normaliserDims();
+    idx.normaliserDims();
+    if (nargout >= 2) return {res, idx};
+    return {res};
 }
 
 // max / min : trois formes documentées.
@@ -319,10 +541,40 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
                              bool maximum) {
     (void)it;
     const char* nom = maximum ? "max" : "min";
-    exigerArguments(args, 1, 4, nom);
-    if (optionToutesDimensions(args)) {
-        std::vector<Valeur> plat = {aplatirColonne(args[0])};
-        return extremum(it, plat, nargout, maximum);
+    exigerArguments(args, 1, 8, nom);
+    if (args.size() > 2) {
+        const OptionsExtremum o = lireOptionsExtremum(args, 2, nom, false);
+        const bool deux = !args[1].estVide();
+        if (deux && (o.lineaire || o.toutes || !o.dims.empty()))
+            erreur(std::string("MATLAB:") + nom + ":caseNotSupported",
+                   std::string(maximum ? "MAX" : "MIN") +
+                       " with two matrices to compare and a working dimension is not supported.");
+        const bool speciale = o.inclure || o.mesure != OptionsExtremum::Mesure::Auto ||
+                              o.dims.size() > 1 || o.lineaire;
+        const Valeur a = enDouble(args[0]);
+        if (deux) {
+            const Valeur b = enDouble(args[1]);
+            const Classe cr = classeResultat(args[0], args[1], nom);
+            if (speciale && !classe64(cr)) return {extremumDeux(a, b, cr, o, maximum)};
+            args.resize(2);
+        } else if (o.toutes) {
+            OptionsExtremum plat = o;
+            plat.dims = {0};
+            return extremumReduit(aplatirColonne(a), plat, nargout, maximum);
+        } else if (speciale || a.estComplexe()) {
+            return extremumReduit(a, o, nargout, maximum);
+        } else {
+            const Valeur dim = o.dims.empty() ? Valeur() : Valeur::scalaire(o.dims[0] + 1);
+            args.resize(o.dims.empty() ? 1 : 2);
+            if (!o.dims.empty()) args.push_back(dim);
+        }
+    } else if (args[0].estComplexe() || (args.size() == 2 && args[1].estComplexe())) {
+        // Le module, puis l'argument : la page le dit des complexes.
+        const Valeur a = enDouble(args[0]);
+        if (args.size() == 1) return extremumReduit(a, OptionsExtremum(), nargout, maximum);
+        if (!args[1].estVide())
+            return {extremumDeux(a, enDouble(args[1]), classeResultat(args[0], args[1], nom),
+                                 OptionsExtremum(), maximum)};
     }
     // « max(A, B) » aussi quand B est vide : le résultat l'est, à la taille que
     // donnent les deux. Des tailles sans rapport, « max([1 2 3], []) », restent
@@ -446,49 +698,63 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
 FONCTION(fnMax) { return extremum(it, args, nargout, true); }
 FONCTION(fnMin) { return extremum(it, args, nargout, false); }
 
-// Le cumul d'un extremum, comme celui d'une somme : suivant une
-// dimension, non a travers tout le tableau. Le balayage lineaire cumulait
-// d'une colonne sur la suivante — cummax([3 1; 2 4]) rendait [3 3; 3 4]
-// au lieu de [3 1; 3 4] —, et l'argument de dimension etait ignore.
-static Valeur cumulExtremum(const Valeur& brut, int dim, bool maximum) {
-    if (classeEntiere(brut.classe) && brut.im.empty())
-        return cumulEntier(brut, dim, maximum ? Cumul::Max : Cumul::Min);
-    Valeur v = enDouble(brut);
+// Le cumul d'un extremum, comme celui d'une somme : suivant une dimension,
+// du premier au dernier ou l'inverse. Le résultat a la taille et la classe
+// de l'entrée. En ignorant les manquants, ceux qui viennent avant le premier
+// nombre le restent ; sans les ignorer, tout ce qui suit l'est.
+static Valeur cumulExtremum(const Valeur& brut, const OptionsExtremum& o, bool maximum) {
+    const Valeur v = enDouble(brut);
     Valeur r = v;
-    // « de même taille et de même type » que l'entrée : un single, un
-    // logique le restent.
-    r.classe = brut.classe == Classe::Simple || brut.classe == Classe::Logique ? brut.classe
-                                                                                : Classe::Double;
-    Dims d = v.dims;
-    while ((int)d.size() <= dim) d.push_back(1);
+    r.classe = brut.classe == Classe::Caractere ? Classe::Double : brut.classe;
+    const int dim = o.dims.empty() ? dimensionParDefaut(v) : o.dims[0];
+    if ((std::size_t)dim >= v.dims.size()) return r;
     std::size_t interne = 1;
-    for (int k = 0; k < dim; ++k) interne *= (std::size_t)d[(std::size_t)k];
-    std::size_t taille = (std::size_t)d[(std::size_t)dim];
-    std::size_t externe = (taille && interne) ? v.nelem() / (interne * taille) : 0;
+    for (int k = 0; k < dim; ++k) interne *= (std::size_t)v.dims[(std::size_t)k];
+    const std::size_t taille = (std::size_t)v.dims[(std::size_t)dim];
+    const std::size_t externe = (taille && interne) ? v.nelem() / (interne * taille) : 0;
+    const bool complexe = v.estComplexe(), module = o.module(complexe), exact = aEntiers64(v);
+    std::vector<Int128> exacts;
+    if (exact) exacts.resize(v.nelem());
     for (std::size_t a = 0; a < externe; ++a)
         for (std::size_t b = 0; b < interne; ++b) {
-            double acc = maximum ? -INFINITY : INFINITY;
+            std::size_t tenant = (std::size_t)-1;
             for (std::size_t i = 0; i < taille; ++i) {
-                std::size_t p = a * interne * taille + b + i * interne;
-                double x = v.re[p];
-                // Un NaN ne remplace pas l'accumulateur : MATLAB l'ignore,
-                // comme MAX et MIN l'ignorent.
-                if (!std::isnan(x)) acc = maximum ? std::max(acc, x) : std::min(acc, x);
-                r.re[p] = acc;
+                const std::size_t p =
+                    a * interne * taille + b + (o.inverse ? taille - 1 - i : i) * interne;
+                if (exact) {
+                    const Int128 x = entierExact(v, p);
+                    if (i == 0 || (maximum ? x > entierExact(v, tenant) : x < entierExact(v, tenant)))
+                        tenant = p;
+                    exacts[p] = entierExact(v, tenant);
+                    continue;
+                }
+                const std::complex<double> x = complexeEn(v, p);
+                if (i == 0) tenant = p;
+                else {
+                    const std::complex<double> y = complexeEn(v, tenant);
+                    if (manquant(y)) {
+                        if (!o.inclure) tenant = p;
+                    } else if (manquant(x) ? o.inclure : depasse(x, y, module, maximum)) {
+                        tenant = p;
+                    }
+                }
+                r.re[p] = v.re[tenant];
+                if (complexe) r.im[p] = v.im[tenant];
             }
         }
+    if (exact) return valeurEntiers64(v.classe, v.dims, exacts);
     return r;
 }
 
 FONCTION(fnCummax) {
     INUTILISE
-    exigerArguments(args, 1, 2, "cummax");
-    return {cumulExtremum(args[0], dimensionArgument(args, 1, args[0]), true)};
+    exigerArguments(args, 1, 6, "cummax");
+    return {cumulExtremum(args[0], lireOptionsExtremum(args, 1, "cummax", true), true)};
 }
 FONCTION(fnCummin) {
     INUTILISE
-    exigerArguments(args, 1, 2, "cummin");
-    return {cumulExtremum(args[0], dimensionArgument(args, 1, args[0]), false)};
+    exigerArguments(args, 1, 6, "cummin");
+    return {cumulExtremum(args[0], lireOptionsExtremum(args, 1, "cummin", true), false)};
 }
 
 // ------------------------------------------------------------------- tri

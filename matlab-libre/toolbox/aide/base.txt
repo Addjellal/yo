@@ -225,17 +225,30 @@ MAX  Plus grand élément.
     C = MAX(A,B) compare A et B terme à terme.
     M = MAX(A,[],DIM) travaille selon la dimension DIM.
 
-    Les NaN sont ignorés. Pour un complexe, MAX compare les modules.
+    DIM peut nommer plusieurs dimensions : MAX(A,[],[1 2]) réduit chaque
+    page. MAX(A,[],"all") réduit tout le tableau.
+    [M,I] = MAX(A,[],...,"linear") rend dans I des indices linéaires dans A.
+
+    Les NaN sont ignorés ; avec "includemissing" (ou "includenan"), un seul
+    suffit à rendre NaN. Pour des complexes, MAX compare les modules, puis
+    les arguments ; ComparisonMethod="real" compare les parties réelles,
+    "abs" les modules, même pour des réels.
 
     Syntaxe
        M = max(A)
        [M,I] = max(A)
        C = max(A,B)
        M = max(A,[],dim)
+       M = max(A,[],vecdim)
        M = max(A,[],'all')
+       M = max(...,missingflag)
+       [M,I] = max(A,[],...,'linear')
+       M = max(...,'ComparisonMethod',methode)
 
     Exemples
        max([3 1 4 1 5])      % 5
+       max([1 NaN 3], [], "includenan")                  % NaN
+       max([-1 2 -9], [], "ComparisonMethod", "abs")     % -9
        [m,i] = max([3 1 4]); % m = 4, i = 3
        max([1 2], [3 0])     % [3 2]
 
@@ -243,13 +256,17 @@ MAX  Plus grand élément.
 
 ### min
 MIN  Plus petit élément.
-    Mêmes formes que MAX, pour le minimum.
+    Mêmes formes et mêmes options que MAX, pour le minimum.
 
     Syntaxe
        M = min(A)
        [M,I] = min(A)
        C = min(A,B)
        M = min(A,[],dim)
+       M = min(A,[],vecdim)
+       M = min(A,[],'all')
+       M = min(...,missingflag)
+       [M,I] = min(A,[],...,'linear')
 
     Exemples
        min([3 1 4 1 5])      % 1
