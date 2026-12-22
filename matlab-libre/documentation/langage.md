@@ -153,6 +153,9 @@ c{2}           c{:}           % liste séparée par des virgules
 s.champ        s.(nom)        s(3).champ
 ```
 
+Un tableau garde sa classe quand on y écrit : `k = int8([1 2 3]);
+k(1) = 2.6` range 3, et `x = [1 2 3]; x(2) = int8(5)` reste un `double`.
+
 ## Entrées-sorties
 
 `disp`, `fprintf`, `sprintf`, `num2str`, `mat2str`, `input`, `error`,

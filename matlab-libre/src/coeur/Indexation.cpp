@@ -26,6 +26,8 @@ bool estColonMagique(const Valeur& v) {
 // Convertit un indice MATLAB (1-based) en positions 0-based.
 static std::vector<std::size_t> positions(const Valeur& idx, std::size_t taille,
                                           bool ecriture, std::size_t& borneMax) {
+    // Un indice creux, « x(S > 0) », se lit comme le même indice plein.
+    if (idx.estCreux()) return positions(denseDepuisCreux(idx), taille, ecriture, borneMax);
     std::vector<std::size_t> p;
     borneMax = 0;
     if (estColonMagique(idx)) {
@@ -322,7 +324,20 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
 
 // ----------------------------------------------------------------- écriture
 
-static Valeur convertirPourAffectation(const Valeur& cible, const Valeur& v) {
+// Un tableau de nombres, de logiques ou de caractères : ceux qui gardent
+// leur classe quand on y écrit autre chose.
+static bool classeSimple(Classe c) {
+    return classeNumerique(c) || c == Classe::Logique || c == Classe::Caractere;
+}
+
+// « MATLAB converts the data type of the new values to match the data type
+// of the existing array. […] If the data types are not compatible, the
+// assignment results in an error » (page « Indexed Assignment »).
+static Valeur convertirPourAffectation(const Valeur& cible, const Valeur& valeur) {
+    const Valeur dense = valeur.estCreux() && classeSimple(cible.classe)
+                             ? denseDepuisCreux(valeur)
+                             : Valeur();
+    const Valeur& v = valeur.estCreux() && classeSimple(cible.classe) ? dense : valeur;
     if (cible.classe == v.classe) return v;
     if (cible.classe == Classe::Cellule && v.classe != Classe::Cellule) {
         Valeur c = Valeur::celluleDims({1, 1});
@@ -332,24 +347,33 @@ static Valeur convertirPourAffectation(const Valeur& cible, const Valeur& v) {
     if (cible.classe == Classe::Chaine && v.classe != Classe::Chaine) {
         return enChaines(v);
     }
-    if (classeNumerique(cible.classe) || cible.classe == Classe::Logique ||
-        cible.classe == Classe::Caractere) {
-        Valeur r = v;
-        if (v.classe == Classe::Chaine) r = Valeur::texte(v.chaines.empty() ? "" : v.chaines[0]);
-        return r;
+    if (cible.classe == Classe::Caractere && v.classe == Classe::Chaine)
+        return Valeur::texte(v.chaines.empty() ? "" : v.chaines[0]);
+    if (classeSimple(cible.classe)) {
+        // Un complexe entier garde sa partie imaginaire, que « int8(z) » perd.
+        if (classeEntiere(cible.classe) && classeSimple(v.classe) && !v.im.empty()) {
+            Valeur r = v;
+            for (auto& x : r.re) x = saturer(x, cible.classe);
+            for (auto& x : r.im) x = saturer(x, cible.classe);
+            r.classe = cible.classe;
+            return r;
+        }
+        return convertirValeurVers(v, cible.classe);
     }
     return v;
 }
 
-// Classe résultante quand on écrit « v » dans « base ».
+// Classe résultante quand on écrit « v » dans « base » : celle de « base »,
+// sauf quand celle-ci est vide — « x = []; x(3) = int8(5) » fait un int8 —
+// ou quand un conteneur y entre.
 static Classe classeApresAffectation(const Valeur& base, const Valeur& v) {
     if (base.estVide() && base.classe == Classe::Double) return v.classe;
     if (base.classe == v.classe) return base.classe;
+    if (classeSimple(base.classe) && (!base.estVide() || classeSimple(v.classe)))
+        return base.classe;
     if (base.classe == Classe::Cellule || v.classe == Classe::Cellule) return Classe::Cellule;
     if (base.estStructure() || v.estStructure()) return base.classe;
-    if (base.classe == Classe::Caractere && classeNumerique(v.classe)) return Classe::Caractere;
-    if (classeNumerique(base.classe) && v.classe == Classe::Caractere) return base.classe;
-    if (base.classe == Classe::Logique && v.classe != Classe::Logique) return v.classe;
+    if (base.classe == Classe::Logique) return v.classe;
     if (classeEntiere(base.classe)) return base.classe;
     if (classeEntiere(v.classe)) return v.classe;
     if (base.classe == Classe::Chaine || v.classe == Classe::Chaine) return Classe::Chaine;
@@ -589,7 +613,10 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
     nd.resize(std::max(nd.size(), idx.size()), 1);
     for (std::size_t k = 0; k < idx.size(); ++k) {
         std::size_t taille = k < bd.size() ? (std::size_t)bd[k] : 1;
-        if (k + 1 == idx.size() && idx.size() < bd.size()) {
+        // Le dernier indice parcourt les dimensions qui restent, comme à la
+        // lecture : « N(2,3) = 7 » écrit dans la deuxième page d'un 2 x 2 x 2.
+        const bool replie = k + 1 == idx.size() && idx.size() < bd.size();
+        if (replie) {
             taille = 1;
             for (std::size_t d = k; d < bd.size(); ++d) taille *= (std::size_t)bd[d];
         }
@@ -614,7 +641,15 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
             p = positions(idx[k], taille, true, bmax);
         }
         pos.push_back(p);
-        if (bmax > (std::size_t)nd[k]) nd[k] = (int)bmax;
+        if (replie) {
+            // Au-delà, rien ne dit laquelle de ces dimensions grandit.
+            if (bmax > taille)
+                erreur("MATLAB:resizeMatrix",
+                       "Unable to perform assignment because the indices on the left side "
+                       "are not compatible with the size of the right side.");
+        } else if (bmax > (std::size_t)nd[k]) {
+            nd[k] = (int)bmax;
+        }
     }
     if (!memeDims(nd, base.dims)) base = redimensionnerConservant(base, nd);
     std::size_t n = 1;
@@ -677,19 +712,36 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
     if (genre != '(') return false;
     // Des entiers exacts à déplacer : au chemin général, qui sait les suivre.
     if (sourceEntiers64({&base, &v})) return false;
-    auto simple = [](Classe c) {
-        return classeNumerique(c) || c == Classe::Logique || c == Classe::Caractere;
-    };
-    if (!simple(base.classe) || !simple(v.classe) || v.estCreux() || base.estVide())
+    if (!classeSimple(base.classe) || !classeSimple(v.classe) || v.estCreux() || base.estVide())
         return false;
-    if (classeApresAffectation(base, v) != base.classe) return false;
     if (!v.im.empty() && base.im.empty()) return false;
     const std::size_t nv = v.nelem();
     if (nv == 0 || v.re.size() < nv) return false;
+    // La valeur prend la classe du tableau : un arrondi pour un entier ou un
+    // simple, vrai ou faux pour un logique. Ce qui demande davantage — un
+    // NaN vers un logique, un grand int64 — va au chemin général.
+    const bool convertir = v.classe != base.classe;
+    const bool logique = convertir && base.classe == Classe::Logique;
+    const bool arrondir =
+        convertir && (classeEntiere(base.classe) || base.classe == Classe::Simple);
+    if (logique || (convertir && classe64(base.classe))) {
+        if (!v.im.empty()) return false;
+        for (std::size_t k = 0; k < nv; ++k)
+            if (!(std::fabs(v.re[k]) < 9007199254740992.0)) return false;   // 2^53
+    }
+    const Classe classe = base.classe;
     auto poser = [&](std::size_t dst, std::size_t k) {
         std::size_t src = nv == 1 ? 0 : k;
-        base.re[dst] = v.re[src];
-        if (!base.im.empty()) base.im[dst] = src < v.im.size() ? v.im[src] : 0.0;
+        double x = v.re[src];
+        double y = src < v.im.size() ? v.im[src] : 0.0;
+        if (arrondir) {
+            x = saturer(x, classe);
+            y = saturer(y, classe);
+        } else if (logique) {
+            x = x != 0.0 ? 1.0 : 0.0;
+        }
+        base.re[dst] = x;
+        if (!base.im.empty()) base.im[dst] = y;
     };
 
     if (idx.size() == 1) {
@@ -748,6 +800,17 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
 // unique handles for each element of the array ».
 Valeur Interpreteur::ecrireElements(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur,
                                     char genre) {
+    // Un objet qu'on écrit parmi des nombres passe par la conversion de sa
+    // classe, « double(objet) » : un sym constant, une figure, un fi.
+    if (genre == '(' && valeur.classe == Classe::Objet && !base.estVide() && !base.estCreux() &&
+        classeSimple(base.classe)) {
+        auto convertie = appeler(base.classeNom(), {valeur}, 1);
+        if (convertie.empty() || !classeSimple(convertie[0].classe))
+            erreur("MATLAB:UnableToConvert",
+                   "Unable to perform assignment because value of type '" + valeur.classeNom() +
+                       "' is not convertible to '" + base.classeNom() + "'.");
+        return ecrire(std::move(base), idx, convertie[0], genre);
+    }
     const Dims avant = base.dims;
     const std::size_t nAvant = base.nelem();
     Valeur r = ecrire(std::move(base), idx, valeur, genre);
