@@ -18,7 +18,7 @@ fichier est produit par mesure, non écrit à la main.
 - **770 fonctions natives** couvrant le MATLAB de base, **toutes**
   documentées : résumé, description, syntaxes, exemples exécutés par la
   suite de tests et fonctions voisines, dans `toolbox/aide/`.
-- **3206 fonctions de toolbox** réparties en 54 modules, écrites dans le
+- **3207 fonctions de toolbox** réparties en 54 modules, écrites dans le
   langage.
 - **Les types de données de MATLAB moderne** : `duration`,
   `calendarDuration`, `datetime`, `categorical`, `table`, `timetable`,
@@ -244,8 +244,11 @@ totalité.
    opérationnel, les transformateurs, les réducteurs. Des éléments à état
    solidaires (deux inerties sur un même arbre) réduisent le réseau aux
    états qu'il laisse libres.
-   Manquent : les signaux de taille variable, et de Simscape tout ce qui
-   n'est pas un réseau linéaire électrique, mécanique ou thermique.
+   Les signaux de taille variable vont d'un Switch, d'un Selector, d'un
+   MATLAB Function ou d'une S-fonction de niveau 2 aux blocs qui savent
+   les lire, à travers les sous-systèmes conditionnels.
+   Manque de Simscape tout ce qui n'est pas un réseau linéaire
+   électrique, mécanique ou thermique.
    Stateflow a ses états emboîtés, ses régions parallèles, son
    historique, sa logique temporelle — SFAFTER, SFBEFORE, SFAT, SFEVERY,
    en réveils ou en secondes — et ses étiquettes écrites en texte :

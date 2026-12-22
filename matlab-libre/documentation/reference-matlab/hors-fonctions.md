@@ -17,10 +17,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   graphiques de MathWorks, que MatLibre n'a pas.
 - **Modèles Simulink `.slx`**. `load_system` lit les `.slx` et les
   `.mdl` de Simulink, et `save_system` écrit un `.slx` ; ce que MatLibre ne
-  connaît pas d'un modèle (dispositions de la boîte d'un masque, signaux de
-  taille variable) est perdu à la lecture. Les annotations de texte et les
-  zones (`Area`) sont lues et écrites, avec leur texte, leur place et leurs
-  réglages ; les annotations d'image, la mise en forme du texte enrichi (son
+  connaît pas d'un modèle (dispositions de la boîte d'un masque) est perdu à
+  la lecture, et la partie Stateflow du fichier n'est pas lue : le code d'un
+  bloc MATLAB Function, ses données et leur taille variable y sont. Les
+  annotations de texte et les zones (`Area`) sont lues et écrites, avec leur
+  texte, leur place et leurs réglages ; les annotations d'image, la mise en forme du texte enrichi (son
   texte brut est montré) et les lignes qui relient une annotation à un bloc ne le
   sont pas.
 - **Scripts vivants `.mlx`**. Le format est une archive OPC ; l'éditeur
@@ -524,6 +525,49 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   - n'ont pas de place dans un point, comme sur la page, les états de
     Memory, de Backlash et de Stateflow ; ni, ici, ceux d'un retard à
     longueur variable ou à remise externe.
+- **Signaux de taille variable** : Switch, Multiport Switch, Manual Switch,
+  Selector à indices de début et de fin lus sur un port, MATLAB Function,
+  From Workspace, entrée du modèle et S-fonction de niveau 2 en rendent ;
+  les blocs que leur fiche donne pour capables de les lire les suivent, les
+  autres les refusent en se nommant. Ce qui diffère de Simulink, ou que ses
+  pages ne disent pas :
+  - la taille maximale d'une sortie de MATLAB Function se dit par un
+    réglage du bloc, `VariableSizeOutputs` (`{'y', [5 1]}`), qui n'est qu'à
+    MatLibre : dans MATLAB, elle se règle sur la donnée
+    (`Props.Array.IsDynamic`, par `Stateflow.EMChart`), que MatLibre n'a
+    pas ;
+  - un sous-système qui ne relit les tailles qu'à son activation
+    (`PropagateVarSize`), et dont une entrée change de taille pendant qu'il
+    est actif : une erreur. La page dit que les tailles ne peuvent changer
+    qu'à l'activation, sans dire ce qui arrive sinon ;
+  - ses retards se remettent à leur condition initiale à chaque reprise,
+    même `StatesWhenEnabling` à `held` ; la page l'écrit de
+    l'initialisation ;
+  - un scalaire et un vecteur de taille variable d'un élément s'étendent
+    l'un comme l'autre dans une somme ou un produit ;
+  - `SaveFormat` à `Array`, demandé, est refusé. MatLibre part de ce format
+    là où Simulink part de `Dataset` : quand il n'a pas été demandé, la
+    matrice est complétée de NaN ;
+  - To Workspace en `Timeseries` rend de même un tableau complété de NaN, et
+    une entrée du modèle lit la structure à `valueDimensions` que lit From
+    Workspace : les pages n'en parlent pas ;
+  - un signal vide : la page dit que Simulink en accepte et que la plupart des
+    opérations par élément s'y prêtent, sans rien dire d'un MinMax à une
+    entrée. Il n'a pas d'élément à rendre : une erreur, qui nomme le bloc ;
+  - au-delà de la taille du moment, une énumération se complète de son membre
+    par défaut, un entier de zéros, un booléen de `false` ;
+  - les blocs qui ne les lisent que voie par voie (Discrete Filter,
+    Discrete Transfer Fcn) ou sans borne (Data Store Read et Write) les
+    refusent, ainsi que le programme qu'engendre
+    `matlibre_sl_programme`.
+- **Période d'une boucle d'héritiers** (Sum et Delay, tous deux à -1) :
+  la page dit que la période se propage vers l'avant, puis vers l'arrière,
+  puis par des règles qu'elle ne détaille pas. Une boucle prend ici la plus
+  rapide des périodes discrètes qui l'alimentent.
+- **Période d'un Inport de sous-système** (`SampleTime`) : la page la donne
+  pour « the discrete interval between sample time hits », sans dire ce qui
+  arrive quand le signal reçu en a une autre. Le signal ne passe ici qu'aux
+  instants du port, et se tient entre deux.
 - **Masques de Simulink** (`Simulink.Mask`, `Simulink.MaskParameter`, les
   réglages `Mask…` de `get_param` et `set_param`) : les paramètres et leurs
   types, le code d'initialisation, l'icône et la boîte de réglage sont là.

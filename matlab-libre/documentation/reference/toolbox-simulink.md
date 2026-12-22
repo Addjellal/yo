@@ -76,6 +76,17 @@
 %   le sous-système lui-même porte la valeur de sa première sortie. Ils
 %   s'emboîtent.
 %
+% Les signaux de taille variable
+%   Un Switch dont AllowDiffInputSizes vaut 'on', un Selector à indices de
+%   début et de fin lus sur un port, un MATLAB Function qui nomme sa sortie
+%   dans VariableSizeOutputs rendent un signal dont la taille change d'un
+%   pas à l'autre. Les blocs qui savent le lire suivent sa taille du
+%   moment ; les autres le refusent. Un retard ne le reçoit que dans un
+%   sous-système conditionnel qui n'en relit la taille qu'en reprenant
+%   (PropagateVarSize). SIM le relève en structure — values à la taille
+%   maximale, complétées par des NaN, et valueDimensions — ou en Dataset,
+%   une timetable dont chaque instant est une cellule.
+%
 % Le solveur et les réglages
 %   Les réglages sont ceux de la boîte « Paramètres de configuration » de
 %   Simulink : StartTime, StopTime, Solver, FixedStep, et les diagnostics
@@ -207,7 +218,9 @@ ADD_BLOCK Ajoute un bloc au modèle.
     repeatingsequence rep_seq_t, rep_seq_y    une séquence périodique
     randomnumber Mean, Variance, Seed, SampleTime
     uniformrandomnumber Minimum, Maximum, Seed, SampleTime
-    inport       Port, Value, PortDimensions  l'entrée du modèle
+    inport       Port, Value, PortDimensions, VarSizeSig (Inherit, No,
+                 Yes : un signal de taille variable, PortDimensions étant
+                 la plus grande), SampleTime     l'entrée du modèle
     fromworkspace VariableName, Interpolate, OutputAfterFinalValue
     fromfile     FileName, InterpolationWithinTimeRange,
                  ExtrapolationAfterLastDataPoint — le fichier MAT
@@ -373,6 +386,9 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  'Additional data port'), DiagnosticForDefault (Error,
                  Warning, None) ; une seule entrée de données (« Index
                  Vector ») : l'élément que désigne la commande
+                 AllowDiffInputSizes 'on', pour lui comme pour switch : des
+                 entrées de tailles différentes, et une sortie dont la
+                 taille est celle de l'entrée qui passe
     environmentcontroller —              deux entrées, Sim et Coder : rend Sim
     bustovector  —                            un bus de scalaires, en vecteur
     buscreator   Inputs ('a,b' : les noms des éléments, ou leur nombre),
@@ -388,15 +404,17 @@ ADD_BLOCK Ajoute un bloc au modèle.
     selector     Indices ; ou NumberOfDimensions (1 ou 2), IndexMode,
                  IndexOptionArray ('Select all', 'Index vector (dialog)',
                  'Index vector (port)', 'Starting index (dialog)',
-                 'Starting index (port)'), IndexParamArray,
-                 OutputSizeArray — une option par dimension, un port
-                 d'indices par option « (port) »
+                 'Starting index (port)', 'Starting and ending indices
+                 (port)' : la sortie, de taille variable, va d'un indice à
+                 l'autre), IndexParamArray, OutputSizeArray — une option
+                 par dimension, un port d'indices par option « (port) »
     assignment   NumberOfDimensions (1 ou 2), IndexMode, IndexOptionArray
                  ('Assign all', 'Index vector (dialog)', 'Starting index
                  (dialog)'), IndexParamArray, OutputInitialize,
                  OutputSizeArray — Y0, dont les éléments aux indices
                  reçoivent ceux de U
-    signalspecification Dimensions, OutDataTypeStr — laisse passer, en
+    signalspecification Dimensions, OutDataTypeStr, VarSizeSig (Inherit,
+                 No, Yes : de taille variable ou non) — laisse passer, en
                  vérifiant les dimensions et le type
     concatenate  NumInputs, Mode, ConcatenateDimension
     reshape      OutputDimensionality, OutputDimensions
@@ -404,7 +422,8 @@ ADD_BLOCK Ajoute un bloc au modèle.
     signalconversion  —
     merge        Inputs, InitialOutput        l'entrée dont le sous-système
                                               vient de calculer
-    manualswitch sw ('1' : la première entrée, '0' : la seconde)
+    manualswitch sw ('1' : la première entrée, '0' : la seconde), varsize
+                 ('on' : des entrées de tailles différentes)
     datastorememory DataStoreName, InitialValue, ReadBeforeWriteMsg,
                  WriteAfterReadMsg, WriteAfterWriteMsg ; datastoreread et
                  datastorewrite DataStoreName — une mémoire partagée,
@@ -506,7 +525,8 @@ ADD_BLOCK Ajoute un bloc au modèle.
                                               échantillons en ligne droite
 
   Sorties :
-    outport      Port, InitialOutput, OutputWhenDisabled (held, reset)
+    outport      Port, InitialOutput, OutputWhenDisabled (held, reset),
+                 VarSizeSig (Inherit, No, Yes)
     scope        NumInputPorts ; DataLogging ('on' : ses entrées se
                  journalisent), DataLoggingVariableName ('ScopeData'),
                  DataLoggingSaveFormat (Dataset, StructureWithTime,
@@ -610,7 +630,9 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  fonction ('sin') ou une expression de u
     matlabfunction Script                     le texte d'une fonction
                  MATLAB : ses arguments sont les entrées, ses sorties
-                 les sorties ; une variable persistante y garde un état
+                 les sorties ; une variable persistante y garde un état.
+                 VariableSizeOutputs ({'y', [5 1]}) nomme celles dont la
+                 taille change d'un pas à l'autre, et leur taille maximale
     sfunction    FunctionName, Parameters     une S-fonction de niveau 1,
                  [sys,x0,str,ts] = f(t,x,u,flag,p1,...)
     chart        Chart, Inputs, Outputs, InitialContext, SampleTime —
@@ -648,10 +670,17 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  le soit. 'Variant Subsystem' en donne un garni de deux
                  variantes, V == 1 et V == 2
     enableport   StatesWhenEnabling (held, reset)    posé dedans : il ne
-                 calcule que quand ce port reçoit un signal positif
+                 calcule que quand ce port reçoit un signal positif ;
+                 PropagateVarSize dit quand il relit la taille de ses
+                 entrées de taille variable : 'Only when enabling', où
+                 ses retards peuvent la suivre, ou 'During execution'
     triggerport  TriggerType (rising, falling, either, function-call)
                  posé dedans : il ne calcule qu'aux fronts du signal de
-                 ce port, ou quand un Function-Call Generator l'appelle
+                 ce port, ou quand un Function-Call Generator l'appelle ;
+                 PropagateVarSize (During execution, Only when enabling)
+    resetport    ResetTriggerType (rising, falling, either, level, level
+                 hold), PropagateVarSize (During execution, Only when
+                 resetting) — posé dedans : ses états se remettent
     functioncallgenerator sample_time    appelle, à chaque instant de sa
                  période, le sous-système relié à son port
     foriterator  IterationLimit, IterationSource (internal, external),
@@ -662,7 +691,8 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  calcule tant que l'entrée cond est vraie ; en while,
                  l'entrée IC dit s'il commence
     actionport   InitializeStates     posé dedans : il calcule quand un
-                 If ou un Switch Case le désigne
+                 If ou un Switch Case le désigne ; PropagateVarSize
+                 (Only when execution is resumed, During execution)
     if           NumInputs, IfExpression, ElseIfExpressions, ShowElse —
                  conditions sur u1, u2... ; une sortie d'action par
                  branche
@@ -1418,6 +1448,9 @@ GET_PARAM Lit un paramètre d'un bloc, ou un réglage du modèle.
     CompiledPortComplexSignals  la largeur, les dimensions ([nombre de
                   dimensions, dimensions...] par port), le type et la
                   complexité de ses ports, Inport et Outport
+    CompiledPortDimensionsMode  par port, 1 si le signal est de taille
+                  variable — ses dimensions sont alors les plus grandes —,
+                  0 sinon
 
   GET_PARAM(MODELE,'ModelWorkspace') rend l'espace de travail du modèle,
   un Simulink.ModelWorkspace, dont les variables passent avant celles de
@@ -2133,6 +2166,13 @@ MATLIBRE_SL_COMPILER Prépare un modèle pour la simulation.
   introuvable. Une entrée non reliée ou une boucle algébrique donnent un
   avertissement ou une erreur selon les réglages UnconnectedInputMsg et
   AlgebraicLoopMsg du modèle.
+
+  B = MATLIBRE_SL_COMPILER('bloc',C,K,DE) prépare de nouveau le seul bloc K
+  du modèle compilé C pour des entrées de dimensions DE : ses dimensions
+  de sortie, son segment de paramètres et son sous-genre. C'est ainsi que
+  l'exécution règle un bloc sur la taille du moment de ses signaux de
+  taille variable. DIMS = MATLIBRE_SL_COMPILER('tailles',C,G,DIMS) propage
+  ces tailles dans le sous-système de garde G.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
@@ -3305,6 +3345,12 @@ MATLIBRE_SL_MSFONCTION Fait tourner une S-fonction de niveau 2.
   Derivatives et Update à l'instant T, les entrées U (une cellule, un
   vecteur par port) et l'état continu X posés sur le bloc.
 
+  Pour les signaux de taille variable, V = MATLIBRE_SL_MSFONCTION(
+  'variables',CODE,E) dit lesquelles de ses sorties changent de taille
+  quand ses entrées E le font, MATLIBRE_SL_MSFONCTION('taille',CODE,J,D)
+  lui donne les dimensions du moment de l'entrée J, et l'action 'sorties'
+  rend en second celles de ses sorties.
+
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Exemple :
@@ -3848,7 +3894,8 @@ MATLIBRE_SL_PROGRAMME Écrit le programme .m qui simule un schéma-bloc.
   traduits de travers : les blocs échantillonnés à une autre période
   que le pas, le retard pur, les échanges avec l'espace de travail, les
   nombres au hasard, les signaux matrices, les boucles algébriques,
-  les sous-systèmes conditionnels, et les solveurs autres qu'Euler.
+  les sous-systèmes conditionnels, les signaux de taille variable, et les
+  solveurs autres qu'Euler.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB,
   dont le générateur de code écrit du C, non du MATLAB.
@@ -4241,6 +4288,61 @@ MATLIBRE_SL_TABLEPS Les tables des signaux physiques de Simscape.
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Voir aussi MATLIBRE_SL_PHYSIQUE.
+```
+
+## `matlibre_sl_taille`
+
+```
+MATLIBRE_SL_TAILLE Les signaux de taille variable d'un modèle compilé.
+  C = MATLIBRE_SL_TAILLE('propager',C) cherche, dans le modèle C que
+  MATLIBRE_SL_COMPILER prépare, les signaux dont la taille change en
+  cours de simulation. Leurs dimensions compilées, C.dims, sont leurs
+  dimensions maximales. C reçoit :
+     varSize      par port de sortie, vrai s'il change de taille ;
+     tailleLibre  vrai si elle peut changer à n'importe quel pas, faux si
+                  elle ne change que quand un sous-système reprend ;
+     nVar         par bloc, vrai s'il lit ou rend un tel signal ;
+     propage      par garde de sous-système, ce qui lui fait relire les
+                  tailles : 0 chaque pas, 1 l'activation, 2 le premier
+                  appel, 3 le port Reset (PropagateVarSize) ;
+     gardeTaille  par bloc, la garde la plus proche qui fige ses tailles.
+  Un bloc que Simulink ne donne pas pour capable de lire ces signaux est
+  refusé en le nommant.
+
+  C = MATLIBRE_SL_TAILLE('places',C) range à la suite des valeurs, dans
+  le tampon V, les dimensions du moment de chaque signal de taille
+  variable : C.tA(GP) est la place du premier nombre, deux par élément
+  de bus, C.feuilles{GP} une ligne [début, largeur, lignes, colonnes] par
+  élément.
+
+  MATLIBRE_SL_TAILLE('periodes',C) vérifie que chacun est discret.
+
+  M = MATLIBRE_SL_TAILLE('copies',C,K) dit où un bloc qui laisse passer
+  ses signaux prend les dimensions du moment de ses sorties.
+
+  [VALEURS,TAILLES,MAXIMUM] = MATLIBRE_SL_TAILLE('lire',S,N,BLOC) lit un
+  signal de taille variable, à la forme que Simulink journalise : S.values
+  à la taille maximale, S.valueDimensions une ligne par instant. TAILLES
+  et MAXIMUM sont vides pour un signal de taille fixe.
+
+  LISTE = MATLIBRE_SL_TAILLE('sorties',V,BLOC) lit le paramètre
+  VariableSizeOutputs d'un MATLAB Function : une ligne {nom, [m n]} par
+  sortie de taille variable, [m n] sa taille maximale.
+
+  [VALEURS,TAILLES] = MATLIBRE_SL_TAILLE('journal',TOUT,R,RANGS,TYPE) met
+  un relevé à la forme que Simulink journalise : VALEURS à la taille
+  maximale, complétées par des NaN — des zéros pour un type qui n'en a
+  pas —, et TAILLES, une ligne par instant (valueDimensions). L'action
+  'serie' en fait la timetable d'un Dataset, une cellule par instant.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     m = add_block(new_system('m'), 'constant', 'c', 'Value', 2);
+     c = matlibre_sl_compiler(m, struct('silencieux', true));
+     c.varSize                              % false : une taille fixe
+
+  Voir aussi SIM, MATLIBRE_SL_COMPILER, MATLIBRE_SL_EXECUTER.
 ```
 
 ## `matlibre_sl_toile`
