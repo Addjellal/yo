@@ -1145,7 +1145,6 @@ void Moteur::traiterGestes() {
     occupe_ = true;
     emit rappelsEnCours(true);
     it_->armerInterruption();
-    it_->debogueur.action = ActionDebogueur::Continuer;
     try {
         viderGestes(nullptr);
     } catch (const InterruptionUtilisateur&) {

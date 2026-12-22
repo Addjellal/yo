@@ -226,6 +226,16 @@ eval('dixCmd ./deuxCmd;');
 assert(ans == 5);
 eval('dixCmd *deuxCmd;');
 assert(ans == 20);
+% Un script lit les variables de qui l'appelle ; un signe egal affecte.
+dossierCmd = tempname; mkdir(dossierCmd);
+fid = fopen(fullfile(dossierCmd, 'scriptOperateur.m'), 'w');
+fprintf(fid, 'dixCmd ./deuxCmd;\nquotientCmd = ans;\nficheCmd .nom = ''x'';\n');
+fclose(fid);
+addpath(dossierCmd);
+scriptOperateur;
+assert(quotientCmd == 5 && strcmp(ficheCmd.nom, 'x'));
+rmpath(dossierCmd);
+rmdir(dossierCmd, 's');
 % Une variable, elle, se divise toujours : les espaces ne changent rien.
 sixDivise = 6; troisDivise = 3;
 assert(sixDivise /troisDivise == 2);

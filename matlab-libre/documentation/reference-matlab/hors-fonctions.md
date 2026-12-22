@@ -318,7 +318,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   or Function Syntax » : une espace avant l'opérateur et aucune après
   (`ls ./d`) appellent la fonction, avec tout opérateur sauf `=`. La page
   dit que l'espace de travail compte, sans dire comment : ici, un nom qui
-  est déjà une variable donne une opération (`a -b` soustrait). Les
+  est une variable quand la ligne s'exécute donne une opération (`a -b`
+  soustrait), dans un script comme à l'invite. Les
   crochets et les accolades (`disp [1 2]`) ne sont pas lus ainsi.
 - **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
   suit pas les liens symboliques que MATLAB résout (« resolves all path

@@ -332,6 +332,9 @@ public:
     void armerInterruption() {
         interruption.store(false, std::memory_order_relaxed);
         poserDrapeauInterruption(&interruption);
+        // Un pas a pas mene au bout du script finit avec lui : ce que l'hote
+        // lance ensuite ne s'arrete pas des sa premiere instruction.
+        debogueur.action = ActionDebogueur::Continuer;
     }
     // Pose le drapeau sans l'effacer : pour les entrees imbriquees — un
     // script qui en lance un autre — qui ne doivent pas annuler un Ctrl-C

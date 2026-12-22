@@ -98,11 +98,9 @@ void Analyseur::erreurSyntaxe(const std::string& msg) const {
 
 // --------------------------------------------------------------- unité
 
-UniteCompilee compiler(const std::string& source, const std::string& origine,
-                       std::function<bool(const std::string&)> estVariable) {
+UniteCompilee compiler(const std::string& source, const std::string& origine) {
     Lexeur l(source);
     Analyseur a(l.analyser(), origine);
-    a.consulterVariables(std::move(estVariable));
     return a.analyserUnite();
 }
 
@@ -235,12 +233,9 @@ bool Analyseur::ressembleCommande() const {
     const Jeton& t = jeton();
     if (t.genre != Genre::Ident) return false;
     // Une variable ne se commande pas : « x -1 » est une soustraction.
-    // L'espace de travail compte aussi (« MATLAB uses syntactic rules, the
-    // current workspace, and path »), sauf dans une fonction, qui a le sien.
     const Jeton& s = jeton(1);
     if (!s.espaceAvant) return false;
-    const bool variable = variablesVues_.count(t.texte) != 0 ||
-                          (estVariable_ && nomFonction_.empty() && estVariable_(t.texte));
+    const bool variable = variablesVues_.count(t.texte) != 0;
     if (variable && !commandesConnues().count(t.texte)) return false;
 
     // Un mot-cle en argument reste un mot : « dbstop if error » et
@@ -408,7 +403,7 @@ NoeudPtr Analyseur::instruction() {
         sauterBlocArguments();
         return Noeud::creer(TypeN::Rien);
     }
-    if (ressembleCommande()) return instructionCommande();
+    if (ressembleCommande()) return commandeOuOperation();
 
     // « obj@Parent(args) » : l'appel au constructeur du parent, qui n'est
     // ni une expression ni une affectation ordinaire. On le reecrit en
@@ -469,7 +464,44 @@ NoeudPtr Analyseur::instruction() {
         return affectation;
     }
 
-    int ligne = t.ligne;
+    return affectationOuExpression();
+}
+
+// « a -b », « a ./b » : un appel en syntaxe commande si a est une fonction,
+// une opération si c'est une variable. « MATLAB uses syntactic rules, the
+// current workspace, and path » pour trancher : l'espace de travail n'est
+// connu qu'à l'exécution — un script y trouve les variables de l'appelant.
+// Le nœud porte donc les deux lectures, et l'interpréteur choisit.
+NoeudPtr Analyseur::commandeOuOperation() {
+    const bool operateur = jeton(1).genre == Genre::Operateur && jeton(1).texte != "'";
+    if (!operateur || (variablesVues_.count(jeton().texte) == 0 &&
+                       (jeton(1).texte == "-" || jeton(1).texte == "+") &&
+                       commandesConnues().count(jeton().texte)))
+        return instructionCommande();
+    const std::size_t depart = i_;
+    const auto variables = variablesVues_;
+    NoeudPtr operation;
+    try {
+        operation = affectationOuExpression();
+    } catch (const ErreurMatlab&) {
+        // « ls ../d », « cd .. » : aucune autre lecture que la commande.
+        operation = nullptr;
+    }
+    // « An equal sign implies assignment » : « s .champ = 3 » affecte.
+    if (operation && operation->type == TypeN::Affectation) return operation;
+    i_ = depart;
+    variablesVues_ = variables;
+    NoeudPtr commande = instructionCommande();
+    if (operation) {
+        // sans ligne à elle : elle ne se compte ni ne s'arrête deux fois
+        operation->ligne = 0;
+        commande->enfants.push_back(operation);
+    }
+    return commande;
+}
+
+NoeudPtr Analyseur::affectationOuExpression() {
+    int ligne = jeton().ligne;
     NoeudPtr gauche = expression();
 
     static const char* composes[] = {"+=", "-=", "*=", "/=", "^=", nullptr};
