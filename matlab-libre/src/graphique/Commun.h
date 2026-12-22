@@ -21,6 +21,15 @@ Trait trait(const std::string& couleur, double epaisseur, const std::string& mot
 
 // Un texte sans interprète, en un seul morceau.
 std::vector<Morceau> simple(const std::string& texte);
+// Un texte dont les lignes sont séparées par des sauts de ligne, ancré en
+// (X, Y). VERTICAL dit où passe Y : 'm' au milieu du bloc, 't' au-dessus de
+// la première ligne, 'c' au sommet de ses capitales, 'b' sous la dernière
+// ligne, 'l' sur la ligne de base de la dernière, 'p' sur celle de la
+// première.
+void ecrireTexte(Toile& toile, double x, double y, const std::string& texte,
+                 const std::string& interprete, const StyleTexte& style, char vertical);
+int nombreLignes(const std::string& texte);
+extern const double INTERLIGNE;   // en fraction de la taille
 // L'étiquette d'une graduation : 10 puissance n sur un axe logarithmique.
 std::vector<Morceau> etiquetteGraduation(double v, bool log);
 

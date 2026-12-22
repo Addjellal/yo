@@ -407,9 +407,18 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         a->unites = u;
         return true;
     }
-    if (memeNom(nom, "Title")) { a->titre = v.versTexte(); return true; }
-    if (memeNom(nom, "XLabel")) { a->etiquetteX = v.versTexte(); return true; }
-    if (memeNom(nom, "YLabel")) { a->etiquetteY = v.versTexte(); return true; }
+    if (memeNom(nom, "Title")) {
+        a->titre = texteEnLignes(v, a->enLignes["title"]);
+        return true;
+    }
+    if (memeNom(nom, "XLabel")) {
+        a->etiquetteX = texteEnLignes(v, a->enLignes["xlabel"]);
+        return true;
+    }
+    if (memeNom(nom, "YLabel")) {
+        a->etiquetteY = texteEnLignes(v, a->enLignes["ylabel"]);
+        return true;
+    }
     if (memeNom(nom, "TitleFontSize")) { a->taillePoliceTitre = v.scal(); return true; }
     if (memeNom(nom, "UserData")) { a->donneesUtilisateur = v; return true; }
     erreur("MATLAB:hg:InvalidProperty",
@@ -424,7 +433,7 @@ bool ecrireTexte(Interpreteur& it, const Valeur& p, const std::string& nom,
     auto a = axesDe(it, p);
     std::string cible = p.champ("Cible", 0).versTexte();
     if (memeNom(nom, "String")) {
-        std::string texte = v.versTexte();
+        std::string texte = texteEnLignes(v, a->enLignes[cible]);
         if (cible == "xlabel") a->etiquetteX = texte;
         else if (cible == "ylabel") a->etiquetteY = texte;
         else if (cible == "colorbarlabel") a->etiquetteBarre = texte;
@@ -462,12 +471,14 @@ bool lireTexte(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         return true;
     }
     if (memeNom(nom, "String")) {
-        sortie = Valeur::texte(cible == "xlabel"          ? a->etiquetteX
+        auto lignes = a->enLignes.find(cible);
+        sortie = lignesDuTexte(cible == "xlabel"          ? a->etiquetteX
                                : cible == "ylabel"        ? a->etiquetteY
                                : cible == "colorbarlabel" ? a->etiquetteBarre
                                : cible == "zlabel"        ? a->etiquetteZ
                                : cible == "ylabeldroite"  ? a->etiquetteYDroite
-                                                          : a->titre);
+                                                          : a->titre,
+                               lignes != a->enLignes.end() && lignes->second);
         return true;
     }
     if (memeNom(nom, "FontSize")) {
@@ -856,6 +867,11 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
         else s->valeursCouleurPoints = valeurs;
         return true;
     }
+    if (s->genre == GenreTrace::Image && (memeNom(nom, "XData") || memeNom(nom, "YData"))) {
+        const bool x = memeNom(nom, "XData");
+        (x ? s->x : s->y) = bordsImage(versVecteur(v), x ? s->largeurImage : s->hauteurImage);
+        return true;
+    }
     if (memeNom(nom, "XData")) {
         s->x = versVecteur(v);
         if (!s->xVraies.empty()) s->xVraies = s->x;
@@ -881,7 +897,14 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "DisplayName")) { s->etiquette = v.versTexte(); return true; }
     // Un texte pose par « text(x,y,'ici') » : sa chaine, sa taille, son
     // interprete.
-    if (memeNom(nom, "String")) { s->legendeConstante = v.versTexte(); return true; }
+    if (memeNom(nom, "String")) {
+        s->legendeConstante = texteEnLignes(v, s->texteEnLignes);
+        return true;
+    }
+    if (memeNom(nom, "VerticalAlignment")) {
+        s->alignementVertical = alignementVertical(v);
+        return true;
+    }
     if (memeNom(nom, "Interpreter")) { s->interprete = interpreteValide(v); return true; }
     if (memeNom(nom, "FontSize")) { s->taillePoliceTexte = v.scal(); return true; }
     if (memeNom(nom, "Position")) {
@@ -964,6 +987,27 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             return true;
         }
     }
+    if (s->genre == GenreTrace::Image) {
+        if (memeNom(nom, "XData")) {
+            sortie = Valeur::ligne(centresImage(s->x, s->largeurImage));
+            return true;
+        }
+        if (memeNom(nom, "YData")) {
+            sortie = Valeur::ligne(centresImage(s->y, s->hauteurImage));
+            return true;
+        }
+        if (memeNom(nom, "CData")) {
+            sortie = Valeur::matrice(s->hauteurImage, s->largeurImage);
+            if (s->imageRvb) sortie.dims = {s->hauteurImage, s->largeurImage, 3};
+            sortie.re.assign(s->z.begin(), s->z.end());
+            return true;
+        }
+        if (memeNom(nom, "CDataMapping")) {
+            sortie = Valeur::texte(s->imageDirecte ? "direct" : "scaled");
+            return true;
+        }
+        if (memeNom(nom, "Type")) { sortie = Valeur::texte("image"); return true; }
+    }
     if (s->genre == GenreTrace::Constante && s->x.size() >= 2) {
         if (memeNom(nom, "Value")) { sortie = Valeur::ligne(s->x); return true; }
         if (memeNom(nom, "FaceColor")) { sortie = couleurLue(s->couleur); return true; }
@@ -1004,7 +1048,21 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     }
     if (memeNom(nom, "DisplayName")) { sortie = Valeur::texte(s->etiquette); return true; }
     if (memeNom(nom, "UserData")) { sortie = s->donneesUtilisateur; return true; }
-    if (memeNom(nom, "String")) { sortie = Valeur::texte(s->legendeConstante); return true; }
+    if (memeNom(nom, "String")) {
+        sortie = lignesDuTexte(s->legendeConstante, s->texteEnLignes);
+        return true;
+    }
+    if (memeNom(nom, "HorizontalAlignment")) {
+        sortie = Valeur::texte(s->alignement == 'c' ? "center" : s->alignement == 'r' ? "right"
+                                                                                      : "left");
+        return true;
+    }
+    if (memeNom(nom, "VerticalAlignment")) {
+        const char v = s->alignementVertical;
+        sortie = Valeur::texte(v == 't' ? "top" : v == 'c' ? "cap" : v == 'b' ? "bottom"
+                               : v == 'l' ? "baseline" : "middle");
+        return true;
+    }
     if (memeNom(nom, "Interpreter")) { sortie = Valeur::texte(s->interprete); return true; }
     if (memeNom(nom, "FontSize")) {
         sortie = Valeur::scalaire(s->taillePoliceTexte > 0 ? s->taillePoliceTexte : 11.0);
@@ -1738,8 +1796,11 @@ bool vueGraphique(Interpreteur& it, const Valeur& p, Valeur& vue) {
         classe = p.nomObjet == CLASSE_TEXTE ? "Text" : "Line";
         if (p.nomObjet == CLASSE_TEXTE)
             noms = {"String", "FontSize", "FontWeight", "FontName", "Color",
-                    "HorizontalAlignment", "Position", "Units"};
-        else
+                    "HorizontalAlignment", "VerticalAlignment", "Position", "Units"};
+        else if (serieDe(it, p)->genre == GenreTrace::Image) {
+            classe = "Image";
+            noms = {"CData", "CDataMapping", "XData", "YData", "Type"};
+        } else
             noms = {"Color", "LineStyle", "LineWidth", "Marker", "MarkerSize",
                     "MarkerFaceColor", "XData", "YData", "ZData"};
         lire = lireLigne;

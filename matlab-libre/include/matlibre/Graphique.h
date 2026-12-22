@@ -107,8 +107,13 @@ struct Serie {
     std::string legendeConstante;
     // Taille de police d'un texte pose ; zero veut dire celle de l'axe.
     double taillePoliceTexte = 0;
-    // Alignement horizontal d'un texte pose : 'l', 'c' ou 'r'.
+    // Alignement horizontal d'un texte pose : 'l', 'c' ou 'r' ; vertical :
+    // 'm' au milieu (le défaut de MATLAB), 't' en haut, 'c' au sommet des
+    // capitales, 'b' en bas, 'l' sur la ligne de base.
     char alignement = 'l';
+    char alignementVertical = 'm';
+    // Vrai si ses lignes viennent d'une cellule : « String » la rend.
+    bool texteEnLignes = false;
     // Marqueurs : la taille en points (6 par défaut, comme MATLAB), la
     // couleur de face (« none » : creux) et celle du bord (vide : celle du
     // trait).
@@ -299,6 +304,10 @@ struct Axes {
     // « colorbarlabel » et « ticks » (« TickLabelInterpreter »). Absent :
     // 'tex', le défaut de MATLAB.
     std::map<std::string, std::string> interpretes;
+    // Ceux de ces textes que le programme a donnés en cellule, une ligne par
+    // élément : « String » rend une cellule. Leurs lignes sont séparées par
+    // un saut de ligne.
+    std::map<std::string, bool> enLignes;
     // « yyaxis » : un second axe des ordonnées, à droite. Chaque série
     // porte son côté ; le côté actif reçoit les tracés, ylim, ylabel et
     // yticks. La droite a ses bornes, ses graduations et son étiquette.
@@ -693,6 +702,17 @@ Valeur poigneeLignes(int figure, int axe, const std::vector<int>& series);
 // Une couleur ecrite comme MATLAB l'accepte — 'r', 'red', '#D95319' ou
 // le triplet [0.85 0.55 0] — rendue sous forme hexadecimale.
 std::string couleurDepuisValeur(const Valeur& v);
+// XData et YData d'une image donnent le centre de son premier et de son
+// dernier pixel ; la série garde ses bords. N : le nombre de pixels.
+std::vector<double> bordsImage(const std::vector<double>& centres, int n);
+std::vector<double> centresImage(const std::vector<double>& bords, int n);
+// Un texte de plusieurs lignes — une cellule, un tableau de string, une
+// matrice de char : ses lignes, séparées par des sauts de ligne ; ENLIGNES
+// dit que V les donnait une à une. Et l'inverse, pour « String ».
+std::string texteEnLignes(const Valeur& v, bool& enLignes);
+Valeur lignesDuTexte(const std::string& texte, bool enLignes);
+// « VerticalAlignment » : 'm', 't', 'c', 'b' ou 'l' (voir Serie).
+char alignementVertical(const Valeur& v);
 // Le plus petit écart entre deux abscisses de barres (1 pour une seule).
 double ecartBarres(const std::vector<double>& x);
 

@@ -214,8 +214,9 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
                                      double& pr) { p.ecran(x, y, z, sx, sy, pr); };
     struct TextePose {
         double x, y;
-        std::vector<Morceau> texte;
+        std::string texte, interprete;
         StyleTexte style;
+        char vertical;
     };
     std::vector<TextePose> textes;
     for (const auto& s : a.series) {
@@ -244,7 +245,9 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             TextePose t;
             double pr;
             p.ecran(s.x[0], s.y[0], z(0), t.x, t.y, pr);
-            t.texte = morceauxInterpretes(s.legendeConstante, s.interprete);
+            t.texte = s.legendeConstante;
+            t.interprete = s.interprete;
+            t.vertical = s.alignementVertical;
             t.style.taille = s.taillePoliceTexte > 0 ? s.taillePoliceTexte : 11.0;
             t.style.tailleExplicite = true;
             t.style.ancre = s.alignement;
@@ -339,7 +342,8 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             toile.polyligne(lx, ly, trait(q.bord, q.epaisseur, q.motif));
         }
     }
-    for (const auto& t : textes) toile.texte(t.x, t.y, t.texte, t.style);
+    for (const auto& t : textes)
+        ecrireTexte(toile, t.x, t.y, t.texte, t.interprete, t.style, t.vertical);
 
     // Les bulles de données, posées en dernier, par-dessus tout.
     auto bulles = [&] {
@@ -432,8 +436,8 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             StyleTexte se;
             se.ancre = 'c';
             se.angle = angle;
-            toile.texte((x0 + x1) / 2 + recul * nx, (y0 + y1) / 2 + recul * ny + 4,
-                        morceauxInterpretes(*axe.etiquette, interpreteDe(a, axe.cible)), se);
+            ecrireTexte(toile, (x0 + x1) / 2 + recul * nx, (y0 + y1) / 2 + recul * ny + 4,
+                        *axe.etiquette, interpreteDe(a, axe.cible), se, 'p');
         }
     }
     bulles();

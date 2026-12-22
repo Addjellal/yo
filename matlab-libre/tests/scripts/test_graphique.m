@@ -548,7 +548,62 @@ assert(strcmp(class(poigneeUne), 'matlab.graphics.chart.primitive.Line'));
 assert(strcmp(get(xline(2), 'Type'), 'line'));
 assert(~isempty(fill([0 1 1], [0 0 1], 'r')));
 assert(~isempty(area([1 2 3], [1 4 2])));
-assert(strcmp(get(imagesc(magic(4)), 'Type'), 'line'));
+assert(strcmp(get(imagesc(magic(4)), 'Type'), 'image'));
+close('all');
+
+% ------------------------------------- textes de plusieurs lignes, images
+% Pour un point, une cellule donne les lignes d'un seul texte ; pour
+% plusieurs, le texte de chacun, une cellule imbriquee en donnant plusieurs.
+figure('Visible', 'off'); plot([0 5], [0 5]);
+t = text(1, 4, {'un', 'deux'}, 'HorizontalAlignment', 'center');
+assert(numel(t) == 1 && isequal(t.String, {'un'; 'deux'}));
+assert(strcmp(t.VerticalAlignment, 'middle') && strcmp(t.HorizontalAlignment, 'center'));
+dessinLignes = matlibre_svg();
+assert(contains(dessinLignes, '>un<') && contains(dessinLignes, '>deux<'));
+tt = text([1 2], [1 2], {{'a', 'b'}, 'c'});
+assert(numel(tt) == 2 && isequal(tt(1).String, {'a'; 'b'}) && strcmp(tt(2).String, 'c'));
+tn = text(3, 3, sprintf('x\ny'));
+assert(strcmp(tn.String, sprintf('x\ny')));
+ts = text(3, 2, ["p" "q"]);
+assert(isequal(ts.String, {'p'; 'q'}));
+tm = text(3, 1, ['ab'; 'cd']);
+assert(isequal(tm.String, {'ab'; 'cd'}));
+% La hauteur du point dans le texte : le milieu, sauf avis contraire.
+hauteurs = zeros(1, 5);
+modes = {'top', 'cap', 'middle', 'baseline', 'bottom'};
+for k = 1:5
+    cla; plot([0 5], [0 5]); text(1, 4, 'repere', 'VerticalAlignment', modes{k});
+    jeton = regexp(matlibre_svg(), '<text[^>]* y="([\d.]+)"[^>]*>repere<', 'tokens', 'once');
+    hauteurs(k) = str2double(jeton{1});
+end
+assert(all(diff(hauteurs) < 0), 'du haut du texte a son bas, la ligne de base remonte');
+refus = '';
+try, text(1, 1, 'x', 'VerticalAlignment', 'milieu'); catch err, refus = err.identifier; end
+assert(strcmp(refus, 'MATLAB:hg:InvalidProperty'));
+refus = '';
+try, text([1 2], 1, 'x'); catch err, refus = err.message; end
+assert(strcmp(refus, 'Vectors must be the same length.'));
+% Un titre en cellule : ses lignes, et la boite qui leur fait place.
+cla; title('seul'); seul = matlibre_svg();
+title({'premiere', 'seconde'}); deux = matlibre_svg();
+assert(contains(deux, '>premiere<') && contains(deux, '>seconde<') && ~strcmp(seul, deux));
+assert(isequal(get(get(gca, 'Title'), 'String'), {'premiere'; 'seconde'}));
+% X et Y d'une image donnent le centre de ses pixels des coins.
+clf; im = image([5 8], [3 6], [1 2 3 4; 5 6 7 8]);
+assert(isequal(im.XData, [5 8]) && isequal(im.YData, [3 6]));
+assert(isequal(xlim, [4.5 8.5]) && isequal(ylim, [1.5 7.5]));
+assert(isequal(im.CData, [1 2 3 4; 5 6 7 8]) && strcmp(im.CDataMapping, 'direct'));
+im = imagesc(3, 10, ones(2, 4));
+assert(isequal(im.XData, [3 6]) && isequal(im.YData, [10 11]) && strcmp(im.CDataMapping, 'scaled'));
+im.XData = [1 7];
+assert(isequal(xlim, [0 8]));
+% image('CData',C), de bas niveau : elle s'ajoute, l'axe garde ses reglages.
+clf; plot([0 5], [0 5]);
+im = image('CData', zeros(2, 2, 3), 'XData', [1 2], 'YData', [1 2]);
+assert(numel(get(gca, 'Children')) == 2 && strcmp(get(gca, 'YDir'), 'normal'));
+assert(isequal(size(im.CData), [2 2 3]));
+image(ones(2));
+assert(numel(get(gca, 'Children')) == 1 && strcmp(get(gca, 'YDir'), 'reverse'));
 close('all');
 
 % --------------------------------------------------- diagrammes nouveaux

@@ -769,8 +769,19 @@ qu'ils ne font pas encore comme MATLAB.
   grecques et symboles, `\bf`, `\it`, `\color`, `\fontsize`) ;
   `'Interpreter','none'` les écrit tels quels. L'interprète `'latex'` est
   lu comme du TeX sans les dollars : `\frac`, `\sqrt{}` et les
-  environnements de LaTeX ne sont pas mis en page. Un texte sur plusieurs
-  lignes (cellule) s'écrit sur une seule.
+  environnements de LaTeX ne sont pas mis en page. Un titre, une étiquette
+  d'axe ou un texte donné en cellule s'écrit sur plusieurs lignes, et la
+  boîte de l'axe leur fait place ; une entrée de légende, une graduation ou
+  l'étiquette d'une barre de couleurs reste sur une seule. La page des
+  propriétés de `text` ne dit pas comment `'VerticalAlignment'` se compte
+  sur plusieurs lignes : MatLibre place le bloc entier, `'baseline'`
+  prenant la ligne de base de la dernière.
+- **Images dans un axe** : `image(x,y,C)` et `imagesc(x,y,C)` prennent X et
+  Y pour les centres des pixels des coins ; ils donnaient les bords de
+  l'image. Pour une image d'une seule colonne et deux abscisses, la page ne
+  donne pas la largeur : elle couvre l'étendue. Sous `hold on`, la forme
+  de haut niveau retourne l'axe des y, puisque la page donne ce réglage
+  sans exception.
 - **Barre de couleurs** : ses huit positions, son étiquette
   (`cb.Label.String`), ses graduations et leurs textes suivent MATLAB ;
   `Direction`, `Limits` en écriture et la police (`FontSize`) ne sont pas

@@ -307,7 +307,8 @@ YLIM  Bornes de l'axe des ordonnées.
 
 ### title
 TITLE  Titre des axes.
-    TITLE(TEXTE) écrit un titre au-dessus des axes courants, en gras.
+    TITLE(TEXTE) écrit un titre au-dessus des axes courants, en gras ;
+    une cellule ou un tableau de string, une ligne par élément.
     TITLE(AX,TEXTE) le pose sur les axes AX.
     TITLE(TEXTE,'Nom',Valeur) règle 'FontSize' et 'Interpreter' ; 'Color'
     et 'FontWeight' sont acceptés sans effet.
@@ -327,6 +328,7 @@ TITLE  Titre des axes.
        plot(1:10); title('Ma courbe');
        title(sprintf('n = %d', 10));
        title('Grand', 'FontSize', 16);
+       title({'Première ligne', 'Seconde ligne'});
        title('Réponse en \omega, gain K_p^2');
        title('nom_de_fichier.m', 'Interpreter', 'none');
 
@@ -840,14 +842,21 @@ CONTOURC  Matrice des lignes de niveau, sans rien tracer.
 ### image
 IMAGE  Affiche une matrice comme une image.
     IMAGE(C) affiche C, chaque élément étant un indice dans la palette.
-    IMAGE(X,Y,C) place l'image dans le repère.
+    IMAGE(X,Y,C) place l'image dans le repère : le premier et le dernier
+    élément de X donnent le centre de ses colonnes extrêmes, ceux de Y le
+    centre de ses lignes extrêmes. Un scalaire place C(1,1), chaque élément
+    suivant une unité plus loin.
+    IMAGE('CData',C,'XData',X,'YData',Y), la forme de bas niveau, ajoute
+    l'image sans remplacer ce qui est tracé ni retourner l'axe des y.
 
     Syntaxe
        image(C)
        image(x,y,C)
+       image('CData',C)
 
     Exemples
        image(magic(8)); colormap(gray); axis image
+       plot([0 5], [0 5]); image('CData', magic(3), 'XData', [1 2], 'YData', [3 4]);
 
     Voir aussi IMAGESC, COLORMAP, COLORBAR, IMSHOW.
 
@@ -1227,9 +1236,15 @@ PCOLOR  Damier coloré : une case par élément.
 TEXT  Écrit du texte dans les axes.
     TEXT(X,Y,TEXTE) place le texte au point (X,Y) ; TEXT(X,Y,Z,TEXTE) au
     point de l'espace (X,Y,Z), que la perspective projette.
+    Pour un point, une cellule, un tableau de string ou une matrice de
+    char donne les lignes du texte ; sprintf('\n') coupe aussi. Pour
+    plusieurs points — X et Y des vecteurs —, une cellule donne le texte de
+    chacun ; une cellule imbriquée, plusieurs lignes.
     TEXT(...,'Nom',Valeur) règle 'FontSize', 'Color',
-    'HorizontalAlignment' et 'Interpreter'. Le texte passe par
-    l'interprète TeX, comme TITLE l'explique.
+    'HorizontalAlignment' ('left' par défaut, 'center', 'right'),
+    'VerticalAlignment' ('middle' par défaut, 'top', 'cap', 'baseline',
+    'bottom') et 'Interpreter'. Le texte passe par l'interprète TeX, comme
+    TITLE l'explique.
 
     Syntaxe
        text(x,y,texte)
@@ -1240,6 +1255,8 @@ TEXT  Écrit du texte dans les axes.
        plot(1:10);
        text(5, 5, 'ici', 'FontSize', 14, 'Color', 'r');
        text(2, 8, '\leftarrow y = x^2 au voisinage');
+       text(7, 3, {'deux', 'lignes'}, 'HorizontalAlignment', 'center');
+       text([1 2], [9 9], {'un', 'deux'});
 
     Voir aussi TITLE, XLABEL, LEGEND.
 

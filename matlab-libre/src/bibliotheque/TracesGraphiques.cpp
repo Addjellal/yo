@@ -43,6 +43,80 @@ std::string couleurDeLettre(char c) {
 // Une couleur écrite comme MATLAB l'accepte : la lettre 'r', le nom
 // « red », le code « #D95319 », ou le triplet [0.85 0.55 0]. Rendue sous
 // la forme hexadécimale, seule que garde une Serie.
+std::vector<double> bordsImage(const std::vector<double>& centres, int n) {
+    if (centres.empty()) return {0.5, n + 0.5};
+    const double a = centres.front();
+    // « Center C(1,1) at this location and each following element one unit
+    // apart. »
+    if (centres.size() == 1) return {a - 0.5, a + n - 0.5};
+    const double b = centres.back();
+    // Un seul pixel : la page ne dit pas sa largeur ; il couvre l'étendue.
+    if (n < 2) return {a, b};
+    const double demi = (b - a) / (n - 1) / 2;
+    return {a - demi, b + demi};
+}
+
+std::vector<double> centresImage(const std::vector<double>& bords, int n) {
+    if (bords.size() < 2 || n < 1) return bords;
+    const double demi = (bords[1] - bords[0]) / n / 2;
+    if (n == 1) return {bords[0] + demi};
+    return {bords[0] + demi, bords[1] - demi};
+}
+
+std::string texteEnLignes(const Valeur& v, bool& enLignes) {
+    std::vector<std::string> lignes;
+    enLignes = true;
+    if (v.classe == Classe::Cellule)
+        for (const auto& c : v.cellules) lignes.push_back(c.versTexte());
+    else if (v.estChaine() && v.nelem() > 1)
+        lignes.assign(v.chaines.begin(), v.chaines.end());
+    else if (v.estTexte() && v.nlignes() > 1)
+        for (int i = 0; i < v.nlignes(); ++i) {
+            std::string ligne;
+            for (int j = 0; j < v.ncolonnes(); ++j)
+                ligne += (char)v.re[(std::size_t)i + (std::size_t)j * (std::size_t)v.nlignes()];
+            lignes.push_back(ligne);
+        }
+    else {
+        enLignes = false;
+        return v.versTexte();
+    }
+    std::string t;
+    for (std::size_t k = 0; k < lignes.size(); ++k) t += (k ? "\n" : "") + lignes[k];
+    return t;
+}
+
+Valeur lignesDuTexte(const std::string& texte, bool enLignes) {
+    if (!enLignes) return Valeur::texte(texte);
+    std::vector<Valeur> lignes;
+    std::size_t debut = 0;
+    while (true) {
+        const std::size_t fin = texte.find('\n', debut);
+        lignes.push_back(Valeur::texte(texte.substr(debut, fin - debut)));
+        if (fin == std::string::npos) break;
+        debut = fin + 1;
+    }
+    Valeur c;
+    c.classe = Classe::Cellule;
+    c.dims = {(int)lignes.size(), 1};
+    c.cellules = std::move(lignes);
+    return c;
+}
+
+char alignementVertical(const Valeur& v) {
+    const std::string nom = v.versTexte();
+    static const std::map<std::string, char> valeurs = {
+        {"middle", 'm'}, {"top", 't'}, {"cap", 'c'}, {"bottom", 'b'}, {"baseline", 'l'}};
+    std::string bas = nom;
+    for (auto& c : bas) c = (char)std::tolower((unsigned char)c);
+    auto trouve = valeurs.find(bas);
+    if (trouve == valeurs.end())
+        erreur("MATLAB:hg:InvalidProperty",
+               "'" + nom + "' is not a valid value. Use one of these values: 'top' | 'cap' | "
+               "'middle' | 'baseline' | 'bottom'.");
+    return trouve->second;
+}
+
 std::string couleurDepuisValeur(const Valeur& v) {
     if (v.estTexte() || v.estChaine()) {
         std::string t = v.versTexte();
@@ -761,7 +835,7 @@ std::vector<Valeur> sansProprietes(Arguments args, const char* fonction) {
 // « sensMatrice » dit si la premiere ligne va en haut — c'est le cas
 // d'une image, ce ne l'est pas d'une surface, dont les ordonnees montent.
 std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargout,
-                               bool sensMatrice, bool direct) {
+                               bool sensMatrice, bool direct, bool basNiveau = false) {
     std::vector<Valeur> args(argsBruts.begin(), argsBruts.end());
     // « imagesc(C, clims) » et « imagesc(x, y, C, clims) » : les bornes de
     // couleur viennent en dernier, deux nombres.
@@ -775,7 +849,10 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
     const Valeur& z = args[args.size() - 1];
     if (!(z.estNumerique() || z.classe == Classe::Logique))
         erreur("MATLAB:image:InvalidCData", "Image data must be numeric or logical.");
-    nouveauTrace(it);
+    // La forme de bas niveau — image('CData',C) — « adds the image to the
+    // current axes without replacing existing plots », et ne touche pas aux
+    // réglages de l'axe.
+    if (!basNiveau) nouveauTrace(it);
     Serie s;
     s.genre = GenreTrace::Image;
     s.hauteurImage = z.nlignes();
@@ -808,21 +885,23 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
         a->cmin = bornesCouleur[0];
         a->cmax = bornesCouleur[1];
     }
-    s.x = {0.5, (double)s.largeurImage + 0.5};
-    s.y = {0.5, (double)s.hauteurImage + 0.5};
-    // « imagesc(x,y,Z) » : les deux premiers arguments donnent l'etendue
-    // reelle, et non les indices de colonne et de ligne.
-    if (args.size() >= 3 && args[0].nelem() >= 2 && args[1].nelem() >= 2) {
+    // « imagesc(x,y,Z) » : le premier et le dernier élément de X et de Y
+    // donnent le centre des pixels des coins, et non les bords.
+    std::vector<double> centresX, centresY;
+    if (args.size() >= 3) {
         exigerNumerique(args[0], "imagesc");
         exigerNumerique(args[1], "imagesc");
-        const Valeur& X = args[0];
-        const Valeur& Y = args[1];
-        s.x = {X.re.front(), X.re.back()};
-        s.y = {Y.re.front(), Y.re.back()};
+        centresX = valeursDe(args[0]);
+        centresY = valeursDe(args[1]);
     }
+    s.x = bordsImage(centresX, s.largeurImage);
+    s.y = bordsImage(centresY, s.hauteurImage);
+    // pcolor donne les sommets de ses mailles, non le centre de pixels.
+    if (!sensMatrice && centresX.size() > 1) s.x = {centresX.front(), centresX.back()};
+    if (!sensMatrice && centresY.size() > 1) s.y = {centresY.front(), centresY.back()};
     // MATLAB : une image se lit comme une matrice, la premiere ligne en
     // haut. C'est l'axe qui est retourne, pas l'image.
-    axesCourants(it)->yInverse = sensMatrice;
+    if (!basNiveau) axesCourants(it)->yInverse = sensMatrice;
     int identifiant = ajouterSerie(it, s);
     if (nargout > 0)
         return {poigneeLigne(figureCourante(it)->numero, axesCourants(it)->identifiant,
@@ -830,20 +909,14 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
     return {};
 }
 
-FONCTION(fnImagesc) {
-    INUTILISE
-    std::vector<Valeur> donnees = sansProprietes(args, "imagesc");
-    return traceImage(it, donnees, nargout, true, false);
-}
-
 // « image(C) » : comme dans MATLAB, les valeurs de C sont des rangs dans la
 // palette (CDataMapping 'direct'), à partir de 1 pour un double et de 0
 // pour un entier ; « 'CDataMapping','scaled' » les met à l'échelle comme
 // imagesc. Un tableau m x n x 3 est en couleurs vraies.
-FONCTION(fnImage) {
-    INUTILISE
-    bool direct = true;
+std::vector<Valeur> image(Interpreteur& it, Arguments args, int nargout, bool direct) {
     std::vector<Valeur> restants;
+    Valeur couleurs, x, y;
+    bool basNiveau = false, xDonne = false, yDonne = false;
     for (std::size_t k = 0; k < args.size(); ++k) {
         if ((args[k].estTexte() || args[k].estChaine()) && k + 1 < args.size()) {
             std::string nom = args[k].versTexte();
@@ -855,16 +928,31 @@ FONCTION(fnImage) {
                 ++k;
                 continue;
             }
-            if (nom == "cdata" || nom == "xdata" || nom == "ydata") {
-                restants.push_back(args[k + 1]);
-                ++k;
-                continue;
-            }
+            if (nom == "cdata") { couleurs = args[++k]; basNiveau = true; continue; }
+            if (nom == "xdata") { x = args[++k]; xDonne = true; continue; }
+            if (nom == "ydata") { y = args[++k]; yDonne = true; continue; }
         }
         restants.push_back(args[k]);
     }
-    std::vector<Valeur> donnees = sansProprietes(restants, "image");
-    return traceImage(it, donnees, nargout, true, direct);
+    std::vector<Valeur> donnees = sansProprietes(restants, direct ? "image" : "imagesc");
+    // « If you use image with 'CData' as an input argument, then you are using
+    // the low-level version. »
+    if (basNiveau) donnees = {couleurs};
+    if ((xDonne || yDonne) && !donnees.empty()) {
+        const Valeur c = donnees.size() >= 3 ? donnees[2] : donnees[0];
+        donnees = {xDonne ? x : Valeur::scalaire(1), yDonne ? y : Valeur::scalaire(1), c};
+    }
+    return traceImage(it, donnees, nargout, true, direct, basNiveau);
+}
+
+FONCTION(fnImage) {
+    INUTILISE
+    return image(it, args, nargout, true);
+}
+
+FONCTION(fnImagesc) {
+    INUTILISE
+    return image(it, args, nargout, false);
 }
 
 // « pcolor » suit les ordonnees croissantes vers le haut, comme une
@@ -1667,22 +1755,6 @@ std::string interpreteDepuis(const Valeur& v) {
     return mode;
 }
 
-// Le texte d'un titre ou d'une étiquette : une cellule donne une ligne par
-// élément dans MATLAB ; MatLibre, qui écrit sur une seule ligne, les met
-// bout à bout.
-std::string texteDe(const Valeur& v) {
-    if (v.classe == Classe::Cellule) {
-        std::string t;
-        for (const auto& c : v.cellules) t += (t.empty() ? "" : " ") + c.versTexte();
-        return t;
-    }
-    if (v.estChaine() && v.nelem() > 1) {
-        std::string t;
-        for (const auto& c : v.chaines) t += (t.empty() ? "" : " ") + c;
-        return t;
-    }
-    return v.versTexte();
-}
 
 // title, xlabel, ylabel, zlabel : TITLE(TEXTE), TITLE(AX,TEXTE), et les
 // paires Interpreter et FontSize ; les autres (Color, FontWeight…) sont
@@ -1696,13 +1768,15 @@ std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
         a = axesDeLaPoignee(it, args[0]);
         k = 1;
     }
-    std::string texte = k < args.size() ? texteDe(args[k++]) : std::string();
+    bool enLignes = false;
+    std::string texte = k < args.size() ? texteEnLignes(args[k++], enLignes) : std::string();
     const bool droite = cible == "ylabel" && coteVise(*a, k == 1 ? &args[0] : nullptr) == 1;
     if (cible == "title") a->titre = texte;
     else if (cible == "xlabel") a->etiquetteX = texte;
     else if (droite) a->etiquetteYDroite = texte;
     else if (cible == "ylabel") a->etiquetteY = texte;
     else a->etiquetteZ = texte;
+    a->enLignes[droite ? "ylabeldroite" : cible] = enLignes;
     for (; k + 1 < args.size(); k += 2) {
         std::string nom = enMinuscules(args[k].versTexte());
         if (nom == "interpreter")
@@ -3143,20 +3217,36 @@ FONCTION(fnText) {
         zs = valeursDe(args[2]);
         rangTexte = 3;
     }
-    // Le troisieme argument : un texte, ou une cellule de textes, un par
-    // point.
-    std::vector<std::string> textes;
+    // Pour un seul point, une cellule, un tableau de string ou une matrice de
+    // char donnent les lignes d'un même texte. Pour plusieurs, une cellule
+    // donne le texte de chacun — « for multiline text, use nested cell
+    // arrays » —, et un texte simple se répète.
+    exigerArguments(args, (int)rangTexte + 1, 0, "text");
+    if (xs.size() != ys.size() || (!zs.empty() && zs.size() != xs.size()))
+        erreur("MATLAB:text:InvalidData", "Vectors must be the same length.");
+    struct Contenu {
+        std::string texte;
+        bool enLignes = false;
+    };
+    std::vector<Contenu> textes;
     const Valeur& source = args[rangTexte];
-    if (source.classe == Classe::Cellule)
-        for (const auto& c : source.cellules) textes.push_back(c.versTexte());
+    auto ajouterContenu = [&](const Valeur& v) {
+        Contenu c;
+        c.texte = texteEnLignes(v, c.enLignes);
+        textes.push_back(std::move(c));
+    };
+    if (xs.size() == 1) ajouterContenu(source);
+    else if (source.classe == Classe::Cellule)
+        for (const auto& c : source.cellules) ajouterContenu(c);
     else if (source.estChaine() && source.nelem() > 1)
-        for (const auto& c : source.chaines) textes.push_back(c);
+        for (const auto& c : source.chaines) textes.push_back({c});
     else
-        textes.push_back(source.versTexte());
+        ajouterContenu(source);
+    if (textes.empty()) textes.push_back({});
 
     std::string couleur = "#000000";
     double taille = 0;
-    char alignement = 'l';
+    char alignement = 'l', vertical = 'm';
     std::string interprete = "tex";
     for (std::size_t k = rangTexte + 1; k + 1 < args.size(); k += 2) {
         std::string propriete = args[k].versTexte();
@@ -3169,6 +3259,8 @@ FONCTION(fnText) {
         } else if (propriete == "horizontalalignment") {
             std::string a = args[k + 1].versTexte();
             alignement = a.empty() ? 'l' : (a[0] == 'c' ? 'c' : (a[0] == 'r' ? 'r' : 'l'));
+        } else if (propriete == "verticalalignment") {
+            vertical = alignementVertical(args[k + 1]);
         } else if (propriete == "interpreter") {
             interprete = interpreteDepuis(args[k + 1]);
         }
@@ -3176,17 +3268,19 @@ FONCTION(fnText) {
 
     auto axes = axesCourants(it);
     std::vector<int> identifiants;
-    std::size_t combien = std::min(xs.size(), ys.size());
-    for (std::size_t k = 0; k < combien; ++k) {
+    for (std::size_t k = 0; k < xs.size(); ++k) {
         Serie s;
         s.genre = GenreTrace::Texte;
         s.x = {xs[k]};
         s.y = {ys[k]};
         if (!zs.empty()) s.z = {zs[std::min(k, zs.size() - 1)]};
-        s.legendeConstante = textes[std::min(k, textes.size() - 1)];
+        const Contenu& contenu = textes[std::min(k, textes.size() - 1)];
+        s.legendeConstante = contenu.texte;
+        s.texteEnLignes = contenu.enLignes;
         s.couleur = couleur;
         s.taillePoliceTexte = taille;
         s.alignement = alignement;
+        s.alignementVertical = vertical;
         s.interprete = interprete;
         s.identifiant = ++axes->prochaineSerie;
         identifiants.push_back(s.identifiant);

@@ -211,7 +211,9 @@ classdef binaryOccupancyMap < handle
 
         function show(obj)
         %SHOW Trace la carte, l'origine en bas à gauche.
-            imagesc(obj.XWorldLimits, obj.YWorldLimits, flipud(double(obj.grille)));
+            demi = 0.5 / obj.Resolution;   % IMAGESC veut le centre des cases
+            imagesc(obj.XWorldLimits + [demi -demi], obj.YWorldLimits + [demi -demi], ...
+                    flipud(double(obj.grille)));
             axis xy
             axis equal
             colormap(flipud(gray));
