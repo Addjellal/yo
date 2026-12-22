@@ -595,6 +595,15 @@ FONCTION(fnIsvarname) {
     return {Valeur::booleen(ok)};
 }
 
+// Ce que déclare une fonction : négatif quand elle prend varargin, à moins
+// qu'un bloc « arguments » ne le déclare (« the number of declared
+// positional arguments in the function definition as a non-negative value »,
+// page nargin).
+static double entreesDeclarees(const FonctionUtilisateur& f) {
+    if (f.validation && f.validation->entreesDeclarees) return f.validation->positionnels();
+    return (double)f.entrees.size() * (f.variadiqueEntree() ? -1 : 1);
+}
+
 FONCTION(fnNarginFn) {
     INUTILISE
     if (args.empty()) return {Valeur::scalaire(it.portee().nargin)};
@@ -606,18 +615,16 @@ FONCTION(fnNarginFn) {
         if (f.genre == Fonction::Anonyme)
             return {Valeur::scalaire((double)f.parametres.size())};
         if (f.genre == Fonction::Utilisateur && f.utilisateur)
-            return {Valeur::scalaire((double)f.utilisateur->entrees.size() *
-                                     (f.utilisateur->variadiqueEntree() ? -1 : 1))};
+            return {Valeur::scalaire(entreesDeclarees(*f.utilisateur))};
         auto declaree = it.fonctionFichier(f.nom);
         if (declaree)
-            return {Valeur::scalaire((double)declaree->entrees.size() *
-                                     (declaree->variadiqueEntree() ? -1 : 1))};
+            return {Valeur::scalaire(entreesDeclarees(*declaree))};
         return {Valeur::scalaire(-1)};
     }
     // nargin('nom') : nombre d'entrées déclarées.
     auto f = it.fonctionFichier(args[0].versTexte());
     if (!f) return {Valeur::scalaire(-1)};
-    return {Valeur::scalaire((double)f->entrees.size() * (f->variadiqueEntree() ? -1 : 1))};
+    return {Valeur::scalaire(entreesDeclarees(*f))};
 }
 
 FONCTION(fnNargoutFn) {

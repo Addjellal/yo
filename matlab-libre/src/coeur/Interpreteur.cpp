@@ -1768,7 +1768,11 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     }
     std::size_t fixes = f->entrees.size();
     if (f->variadiqueEntree()) fixes -= 1;
-    if (!f->variadiqueEntree() && args.size() > f->entrees.size())
+    // Un bloc « arguments » lie les entrées lui-même, une fois la fonction
+    // sur la pile : les valeurs par défaut s'évaluent dans son espace.
+    const bool declarees = f->validation && f->validation->entreesDeclarees;
+    if (declarees) fixes = 0;
+    if (!declarees && !f->variadiqueEntree() && args.size() > f->entrees.size())
         erreur("MATLAB:TooManyInputs",
                "Too many input arguments.");
     auto portee = std::make_shared<Portee>();
@@ -1786,7 +1790,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         if (f->entrees[k] == "~") continue;
         portee->variables[f->entrees[k]] = args[k];
     }
-    if (f->variadiqueEntree()) {
+    if (f->variadiqueEntree() && !declarees) {
         std::vector<Valeur> extra;
         for (std::size_t k = fixes; k < args.size(); ++k) extra.push_back(args[k]);
         portee->variables["varargin"] = Valeur::celluleLigne(extra);
@@ -1799,9 +1803,13 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     GardeCadre cadre(*this, f->nom, f->fichier);
     if (profil.actif) profil.entrerAppel(f->nom);
     try {
-        const Flux flux = suivreBloc(f->corps);
-        if (flux != Flux::Retour) leverFlux(flux);
-    } catch (RetourFonction&) {
+        if (declarees) lierArguments(*f, args);
+        try {
+            const Flux flux = suivreBloc(f->corps);
+            if (flux != Flux::Retour) leverFlux(flux);
+        } catch (RetourFonction&) {
+        }
+        if (f->validation && !f->validation->sorties.empty()) validerSorties(*f, nargout);
     } catch (ErreurMatlab& e) {
         if (profil.actif) profil.sortirAppel(f->nom);
         e.pile.push_back(cadres.back());

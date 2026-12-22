@@ -103,7 +103,11 @@ private:
         NiveauAcces niveau;
     };
     std::vector<AttributLu> attributs();
-    void sauterBlocArguments();
+    // Les blocs « arguments » en tête d'une fonction, et une déclaration :
+    // la suite d'un nom, « (1,:) double {mustBePositive} = 3 ».
+    bool debutBlocArguments() const;
+    void blocArguments(FonctionUtilisateur& f);
+    void suiteDeclaration(Declaration& d, const NoeudPtr& valeur);
 
     NoeudPtr expression();
     NoeudPtr ouCourt();

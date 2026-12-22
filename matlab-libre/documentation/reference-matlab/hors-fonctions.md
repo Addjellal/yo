@@ -367,6 +367,21 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   d'elle ; plusieurs tâches d'un coup, de la dernière créée à la première
   (la page ne donne pas d'ordre). Quitter MatLibre n'exécute pas celles
   qui vivent encore dans l'espace de travail.
+- **Blocs `arguments` et validation des propriétés** : taille, classe,
+  validateurs, valeurs par défaut, arguments répétés, options nom-valeur et
+  `opts.?Classe` suivent les pages « arguments », « Function Argument
+  Validation » et « Property Class and Size Validation ». Ce qu'elles ne
+  disent pas : le texte des erreurs d'un nom d'option inconnu ou ambigu,
+  d'un argument requis absent, d'une option refusée (« Invalid name-value
+  argument 'X'. … ») et d'une taille autre qu'un scalaire (« Size of value
+  must be 1-by-N. ») est donc le nôtre. Pour une propriété, les pages
+  écrivent tantôt « … of class 'C': » et un retour à la ligne, tantôt
+  « … of class 'C'. » : MatLibre prend la première forme pour la classe et
+  la taille, la seconde pour les validateurs. La casse des noms d'option ne
+  compte pas ; `[]` remplit toute taille qui a une dimension libre. Les
+  sorties demandées sont validées, les autres non. `opts.?Classe` d'une
+  classe que MatLibre ne décrit pas en `classdef` (les objets graphiques)
+  accepte tous les noms.
 - **`cellfun` et `arrayfun`** acceptent `'uni'` pour `'UniformOutput'` et
   `'Err'` pour `'ErrorHandler'` ; les pages ne citent pas ces abréviations.
 - **`sort`, `unique`, `ismember` de poignées** (objets graphiques, objets
@@ -1815,9 +1830,6 @@ de MatLibre ne fait pas comme celle de MathWorks.
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,
   arrêté à un résidu relatif de 1e-12 — : la solution est juste à 1e-10
   environ, non à la précision machine du solveur direct de MATLAB.
-  Une part d'une matrice creuse, `S(:, 2)` ou `S(1, 3)`, se rend pleine :
-  dans MATLAB elle reste creuse. Une affectation, elle, garde le rangement
-  du tableau où l'on écrit.
 - **`format short`** suit MATLAB pour les cas courants : dix colonnes par
   nombre, facteur commun d'une matrice (« 1.0e+03 * ») dès mille ou sous
   un millième, entiers mêlés de `NaN` ou `Inf` sans décimales, un entier

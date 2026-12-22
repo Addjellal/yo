@@ -165,6 +165,40 @@ struct AttributsPropriete {
 
 struct DefinitionClasse;
 
+// Ce qu'une ligne d'un bloc « arguments », ou une propriété d'une classe,
+// demande de sa valeur : « nom (dimensions) classe {validateurs} = défaut ».
+struct Declaration {
+    std::string nom;                 // l'argument, l'option ou la propriété
+    std::string structure;           // « opts » de « opts.Option »
+    bool aTaille = false;
+    std::vector<int> taille;         // -1 pour « : »
+    std::string classe;              // vide : aucune
+    std::vector<NoeudPtr> validateurs;   // des appels, l'argument compris
+    NoeudPtr defaut;                 // vide : argument requis
+    bool contrainte() const { return aTaille || !classe.empty() || !validateurs.empty(); }
+};
+
+// Les blocs « arguments » d'une fonction.
+struct ValidationFonction {
+    enum class Genre { Libre, Requis, Facultatif, Repete, Structure };
+    struct Argument {
+        Genre genre = Genre::Libre;  // Libre : dans la signature, non déclaré
+        Declaration declaration;
+    };
+    bool entreesDeclarees = false;       // un bloc d'entrées existe
+    std::vector<Argument> entrees;       // une par entrée de la signature
+    std::vector<Declaration> options;    // les arguments nom-valeur
+    std::string structureClasse, classeOptions;   // « opts.?Classe »
+    std::map<std::string, Declaration> sorties;
+    bool optionsNommees() const { return !options.empty() || !classeOptions.empty(); }
+    // Le nombre d'arguments de position déclarés : nargin(f).
+    int positionnels() const {
+        int n = 0;
+        for (const auto& a : entrees) n += a.genre != Genre::Structure;
+        return n;
+    }
+};
+
 struct FonctionUtilisateur {
     std::string nom;
     std::vector<std::string> entrees;
@@ -217,6 +251,8 @@ struct FonctionUtilisateur {
     // méthode doit pouvoir retrouver la nouvelle.
     std::string nomClasseAcces;
     bool constructeur = false;
+    // Ses blocs « arguments », ou rien.
+    std::shared_ptr<ValidationFonction> validation;
     bool variadiqueEntree() const {
         return !entrees.empty() && entrees.back() == "varargin";
     }
@@ -233,6 +269,8 @@ struct DefinitionClasse {
     std::vector<std::string> ordreProprietes;
     std::vector<std::string> ordreDeclaration;   // avec les dépendantes
     std::map<std::string, NoeudPtr> defauts;  // valeur par défaut (expression)
+    // La taille, la classe et les validateurs des propriétés qui en ont.
+    std::map<std::string, std::shared_ptr<Declaration>> validations;
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> methodes;
     std::vector<std::string> constantes;
     std::vector<std::string> dependantes;   // propriétés calculées par get.

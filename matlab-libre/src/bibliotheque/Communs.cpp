@@ -502,7 +502,8 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
                                    Valeur obj, std::vector<Valeur>& args,
                                    std::vector<std::string> nomsEntrees,
                                    const std::string& nomClasse) {
-    if (!f->variadiqueEntree() && args.size() > f->entrees.size())
+    const bool declarees = f->validation && f->validation->entreesDeclarees;
+    if (!declarees && !f->variadiqueEntree() && args.size() > f->entrees.size())
         erreur("MATLAB:TooManyInputs",
                "Too many input arguments.");
     auto portee = std::make_shared<Portee>();
@@ -513,9 +514,10 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
     portee->nomsEntrees = std::move(nomsEntrees);
     std::size_t fixes = f->entrees.size();
     if (f->variadiqueEntree()) fixes -= 1;
+    if (declarees) fixes = 0;
     for (std::size_t k = 0; k < fixes && k < args.size(); ++k)
         portee->variables[f->entrees[k]] = args[k];
-    if (f->variadiqueEntree()) {
+    if (f->variadiqueEntree() && !declarees) {
         std::vector<Valeur> extra;
         for (std::size_t k = fixes; k < args.size(); ++k) extra.push_back(args[k]);
         portee->variables["varargin"] = Valeur::celluleLigne(extra);
@@ -530,6 +532,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
     // message d'erreur nommait la mauvaise.
     GardeCadre cadre(it, f->nom, f->fichier);
     try {
+        if (declarees) it.lierArguments(*f, args);
         it.executerBloc(f->corps);
     } catch (RetourFonction&) {
     } catch (ErreurMatlab& e) {
@@ -681,11 +684,7 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
     // puisque la methode travaillait sur une copie.
     obj.poigneeObjet = def->poignee;
     for (const auto& nom : def->ordreProprietes) {
-        Valeur defaut = Valeur::vide();
-        auto itd = def->defauts.find(nom);
-        if (itd != def->defauts.end() && itd->second)
-            defaut = it.evaluerDefaut(*def, nom, itd->second);
-        obj.poserChamp(nom, defaut);
+        obj.poserChamp(nom, it.valeurInitiale(*def, nom));
     }
     std::vector<std::string> noms = it.prendreNomsArguments();
     auto ctor = def->methodes.find(def->nom);

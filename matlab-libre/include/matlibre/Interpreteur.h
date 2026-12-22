@@ -298,6 +298,22 @@ public:
                          const NoeudPtr& expression);
     Valeur lireConstante(DefinitionClasse& def, const std::string& nom,
                          const NoeudPtr& expression);
+    // La fonction sans corps au nom de laquelle s'évalue ce qu'une classe
+    // écrit hors de ses méthodes : ses valeurs par défaut, ses validateurs.
+    std::shared_ptr<FonctionUtilisateur> contexteDeClasse(DefinitionClasse& def);
+
+    // --- la validation des arguments et des propriétés (Validation.cpp)
+    // Lie ARGS aux entrées de F selon ses blocs « arguments », dans la
+    // portée du sommet de la pile ; et valide ses sorties.
+    void lierArguments(const FonctionUtilisateur& f, const std::vector<Valeur>& args);
+    void validerSorties(const FonctionUtilisateur& f, int nargout);
+    // V telle que la propriété NOM la reçoit : convertie, mise à sa taille,
+    // passée à ses validateurs. Les deux textes précèdent une erreur.
+    Valeur validerPropriete(DefinitionClasse& def, const std::string& nom, const Valeur& v,
+                            const std::string& situationForme,
+                            const std::string& situationValidateur);
+    // La valeur d'une propriété à la construction de l'objet.
+    Valeur valeurInitiale(DefinitionClasse& def, const std::string& nom);
     // La classe qui declare la methode nommee, s'il y en a une. « head »
     // et « height » ne sont des fonctions que par cette voie : sans elle,
     // « exist » et « help » ne les trouvaient pas, alors que « head(t) »
@@ -597,6 +613,12 @@ private:
     std::shared_ptr<std::ostream> journal_;
 
     Valeur evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Valeur>* multi);
+    bool estDeClasse(const Valeur& v, const std::string& classe);
+    Valeur convertirEnClasse(const Valeur& v, const std::string& classe);
+    Valeur ajusterTaille(Valeur v, const std::vector<int>& taille);
+    Valeur conformer(const Declaration& d, Valeur v);
+    void validerArgument(const Declaration& d, Valeur v, const std::string& prefixe);
+    Valeur defautImplicite(const Declaration& d);
     std::size_t lireSansCopie(const std::string& nom, const NoeudPtr& n,
                               std::vector<Valeur>& courant);
     void affecter(const NoeudPtr& cible, const Valeur& v);
