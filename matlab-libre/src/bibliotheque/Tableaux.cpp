@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <complex>
 #include <cstdlib>
 #include <map>
@@ -12,6 +14,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
 #include "matlibre/TexteNombres.h"
@@ -366,8 +369,19 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
         // faisait de « max([]) » une liste de deux valeurs : passee en
         // argument, elle en comptait deux, et « isempty(max([])) »
         // echouait sur un « trop d'arguments » incomprehensible.
-        if (nargout >= 2) return {Valeur::vide(), Valeur::vide()};
-        return {Valeur::vide()};
+        //
+        // La taille est celle de la page max : « If size(A,dim) is 0, then M
+        // is an empty array with the same size as A », sinon 1 selon DIM ; et
+        // sans DIM, la première dimension qui n'est pas 1.
+        const std::size_t selon =
+            (std::size_t)(args.size() >= 3 ? (int)args[2].scal() - 1 : dimensionParDefaut(v));
+        Dims taille = v.dims;
+        if (selon < taille.size() && taille[selon] != 0) taille[selon] = 1;
+        Valeur m = Valeur::matriceDims(taille);
+        const Valeur rangs = m;
+        m.classe = v.classe == Classe::Logique ? Classe::Double : v.classe;
+        if (nargout >= 2) return {m, rangs};
+        return {m};
     }
     int dim = args.size() >= 3 ? (int)args[2].scal() - 1 : dimensionParDefaut(v);
     Dims d = v.dims;
@@ -644,8 +658,48 @@ std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
     return {r};
 }
 
+// Des poignées (objets graphiques, objets « handle »), sous forme de textes : la page unique
+// accepte « a heterogeneous array [...] such as an array of graphics objects »,
+// ismember « an array of handles to graphics objects », et leur ordre est
+// « purely arbitrary » mais constant (page relationaloperators).
+static Valeur clesPoignees(const Valeur& v) {
+    Valeur r = Valeur::videClasse(Classe::Chaine);
+    r.dims = v.dims;
+    for (std::size_t k = 0; k < v.nelem(); ++k) {
+        if (v.poigneeObjet) {
+            // le même ordre que « < » : celui des adresses
+            char cle[2 * sizeof(std::uintptr_t) + 1];
+            std::snprintf(cle, sizeof cle, "%0*llx", (int)(2 * sizeof(std::uintptr_t)),
+                          (unsigned long long)(std::uintptr_t)v.poigneeA(k).st.get());
+            r.chaines.push_back(cle);
+        } else {
+            r.chaines.push_back(clePoigneeGraphique(v, k));
+        }
+    }
+    return r;
+}
+static bool sontPoignees(const Valeur& v) {
+    return v.classe == Classe::Objet && (v.poigneeObjet || estPoigneeGraphique(v));
+}
+// NOM (sort, unique) sur des poignées : la fonction range leurs textes, et ses
+// rangs disent lesquelles prendre.
+static std::vector<Valeur> rangerPoignees(Interpreteur& it, const char* nom,
+                                          std::vector<Valeur>& args, int nargout) {
+    const Valeur poignees = args[0];
+    std::vector<Valeur> autres = args;
+    autres[0] = clesPoignees(poignees);
+    std::vector<Valeur> r = it.appeler(nom, autres, std::max(2, nargout));
+    std::vector<Valeur> rangs = {r[1]};
+    r[0] = it.indexerParDefaut(poignees, rangs, '(');
+    r.resize((std::size_t)std::max(1, nargout));
+    return r;
+}
+
 FONCTION(fnSort) {
     INUTILISE
+    if (!args.empty() && sontPoignees(args[0]) &&
+        (args[0].nlignes() == 1 || args[0].ncolonnes() == 1))
+        return rangerPoignees(it, "sort", args, nargout);
     exigerSansObjet(args[0], "sort");
     return trier(args, nargout);
 }
@@ -1115,6 +1169,7 @@ std::vector<Valeur> uniqueParLignes(const Valeur& v, bool stable, int nargout) {
 FONCTION(fnUnique) {
     INUTILISE
     exigerArguments(args, 1, 3, "unique");
+    if (sontPoignees(args[0])) return rangerPoignees(it, "unique", args, nargout);
     exigerSansObjet(args[0], "unique");
     const Valeur& v = args[0];
     bool stable = false;
@@ -1343,6 +1398,12 @@ static Valeur rassemblerEnsemble(const std::vector<ElementSource>& elements, con
 FONCTION(fnIsmember) {
     INUTILISE
     exigerArguments(args, 2, 4, "ismember");
+    if (sontPoignees(args[0]) && sontPoignees(args[1])) {
+        std::vector<Valeur> textes = args;
+        textes[0] = clesPoignees(args[0]);
+        textes[1] = clesPoignees(args[1]);
+        return it.appeler("ismember", textes, nargout);
+    }
     const Valeur& a = args[0];
     const Valeur& b = args[1];
     OptionsEnsemble options = lireOptionsEnsemble(args, 2, "ismember");

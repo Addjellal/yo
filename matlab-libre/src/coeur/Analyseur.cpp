@@ -324,12 +324,17 @@ NoeudPtr Analyseur::instructionCommande() {
         // Un littéral que le lexeur a su reconnaître a perdu ses
         // apostrophes : on les lui rend, pour que le découpage qui suit le
         // traite comme les autres.
+        // Les guillemets, eux, restent : « disp "string" » vaut
+        // disp('"string"') (page « Choose Command Syntax or Function Syntax »).
         if (t.genre == Genre::Litteral || t.genre == Genre::LitteralChaine) {
+            const char* guillemet = t.genre == Genre::LitteralChaine ? "\"" : "";
             ligne += '\'';
+            ligne += guillemet;
             for (char c : t.texte) {
                 ligne += c;
                 if (c == '\'') ligne += c;
             }
+            ligne += guillemet;
             ligne += '\'';
         } else {
             ligne += t.texte;

@@ -1369,6 +1369,23 @@ static void garderDemandees(std::vector<Valeur>& sorties, int nargout) {
     if (sorties.size() > demandees) sorties.resize(demandees);
 }
 
+// Les fonctions qui ignorent le stockage creux reçoivent une copie dense :
+// aucun résultat ne dépend alors du stockage. Un appel par poignée (« f =
+// @sum; f(S) », cellfun) y passe aussi : il lisait hors du tableau.
+static void rendreDensesPour(const std::string& nom, std::vector<Valeur>& args) {
+    if (std::none_of(args.begin(), args.end(), [](const Valeur& a) { return a.estCreux(); }))
+        return;
+    static const std::set<std::string> saventLireCreux = {
+        "sparse", "full", "issparse", "nnz", "nonzeros", "spy", "size", "numel",
+        "length", "ndims", "isempty", "class", "isa", "isnumeric", "isreal",
+        "spalloc", "spones", "nzmax", "isequal", "disp", "display", "transpose",
+        "ctranspose", "spdiags", "speye", "sprand", "sprandn", "mtimes", "mldivide",
+        "plus", "minus", "times", "jsonencode", "cat", "horzcat", "vertcat"};
+    if (saventLireCreux.count(nom)) return;
+    for (auto& a : args)
+        if (a.estCreux()) a = denseDepuisCreux(a);
+}
+
 std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Valeur> args,
                                           int nargout) {
     ++compteurAppels;
@@ -1454,18 +1471,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
     if (uf) return appelerUtilisateur(uf, args, nargout);
     auto it = natifs_.find(nom);
     if (it != natifs_.end()) {
-        // Les fonctions qui ignorent le stockage creux reçoivent une copie
-        // dense : aucun résultat ne dépend alors du stockage.
-        static const std::set<std::string> saventLireCreux = {
-            "sparse", "full", "issparse", "nnz", "nonzeros", "spy", "size", "numel",
-            "length", "ndims", "isempty", "class", "isa", "isnumeric", "isreal",
-            "spalloc", "spones", "nzmax", "isequal", "disp", "display", "transpose",
-            "ctranspose", "spdiags", "speye", "sprand", "sprandn", "mtimes", "mldivide",
-            "plus", "minus", "times", "isdiag", "istriu", "istril", "issymmetric",
-            "jsonencode"};
-        if (!saventLireCreux.count(nom))
-            for (auto& a : args)
-                if (a.estCreux()) a = denseDepuisCreux(a);
+        rendreDensesPour(nom, args);
         // Garde-fou : une valeur numerique dont « re » est plus court que
         // « nelem » n'est pas lisible — sa mise en forme sortirait du
         // tableau, et le programme tomberait loin de la fonction fautive.
@@ -1582,6 +1588,7 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
                 break;  // le premier objet décide, comme dans appeler()
             }
         }
+        rendreDensesPour(f.nom, args);
         auto r = f.native(*this, args, nargout);
         garderDemandees(r, nargout);
         return r;
@@ -2373,6 +2380,8 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 Valeur p = n->enfants[0]->enfants[1] ? evaluer(n->enfants[0]->enfants[1])
                                                      : Valeur::scalaire(1.0);
                 Valeur f = evaluer(n->enfants[0]->enfants[2]);
+                for (Valeur* borne : {&d, &p, &f})
+                    if (borne->estCreux()) *borne = denseDepuisCreux(*borne);
                 const bool scalairesReels =
                     d.estScalaire() && p.estScalaire() && f.estScalaire() &&
                     d.estNumerique() && p.estNumerique() && f.estNumerique() &&
@@ -2425,6 +2434,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 plagePrete = true;
             }
             if (!plagePrete) plage = evaluer(n->enfants[0]);
+            if (plage.estCreux()) plage = denseDepuisCreux(plage);
             std::size_t colonnes;
             int lignes;
             if (plage.classe == Classe::Cellule) {

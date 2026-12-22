@@ -4,11 +4,13 @@
 #include <cstring>
 #include <memory>
 #include <random>
+#include <map>
 #include <set>
 #include <sstream>
 
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Entiers64.h"
+#include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
@@ -1330,6 +1332,31 @@ FONCTION(fnIsFonction) {
     return {Valeur::booleen(args[0].classe == Classe::Fonction)};
 }
 
+// Les mêmes nombres aux mêmes places ; un zéro rangé ne compte pas.
+static bool creusesEgales(const DonneesCreuses& a, const DonneesCreuses& b, bool nanEgaux) {
+    auto lire = [](const DonneesCreuses& c, std::size_t colonne) {
+        std::map<int, std::pair<double, double>> l;
+        for (int k = c.debutColonne[colonne]; k < c.debutColonne[colonne + 1]; ++k) {
+            const std::size_t i = (std::size_t)k;
+            const double im = c.imaginaire.empty() ? 0.0 : c.imaginaire[i];
+            if (c.valeur[i] != 0 || im != 0) l[c.ligne[i]] = {c.valeur[i], im};
+        }
+        return l;
+    };
+    auto pareils = [nanEgaux](double x, double y) {
+        return x == y || (nanEgaux && std::isnan(x) && std::isnan(y));
+    };
+    for (std::size_t j = 0; j + 1 < a.debutColonne.size(); ++j) {
+        const auto x = lire(a, j), y = lire(b, j);
+        if (x.size() != y.size()) return false;
+        for (auto i = x.begin(), k = y.begin(); i != x.end(); ++i, ++k)
+            if (i->first != k->first || !pareils(i->second.first, k->second.first) ||
+                !pareils(i->second.second, k->second.second))
+                return false;
+    }
+    return true;
+}
+
 bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     if (a.classe == Classe::Cellule || b.classe == Classe::Cellule) {
         if (a.classe != b.classe) return false;
@@ -1394,6 +1421,12 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     // isequal(ones(2), 1) et isequal([], 16) sont faux dans MATLAB. Ils
     // rendaient vrai, le scalaire étant comparé à chaque élément.
     if (!memeDims(a.dims, b.dims)) return false;
+    // Des matrices creuses, qui ne rangent rien dans « re » : deux creuses
+    // différentes passaient pour égales, une creuse et la pleine qu'elle
+    // vaut pour différentes. Deux creuses se comparent sans les remplir.
+    if (a.estCreux() && b.estCreux()) return creusesEgales(*a.creux, *b.creux, nanEgaux);
+    if (a.estCreux()) return egales(denseDepuisCreux(a), b, nanEgaux);
+    if (b.estCreux()) return egales(a, denseDepuisCreux(b), nanEgaux);
     // int64 et uint64 : la valeur exacte, non le double qui l'approche —
     // isequal(intmax('int64'), intmax('int64') - 1) est faux.
     if ((classe64(a.classe) || classe64(b.classe)) && a.im.empty() && b.im.empty()) {

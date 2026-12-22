@@ -739,6 +739,9 @@ std::string nombreCourt(double v);
 bool estPoigneeGraphique(const Valeur& v);
 std::string classeElementGraphique(const Valeur& p, std::size_t k);
 bool memePoigneeGraphique(const Valeur& a, std::size_t i, const Valeur& b, std::size_t j);
+// Un texte propre à l'objet que désigne la K-ième poignée : de quoi ranger des
+// poignées, dans un ordre quelconque mais toujours le même.
+std::string clePoigneeGraphique(const Valeur& p, std::size_t k);
 
 // La figure en SVG (voir Toile.h : le dessin est commun aux deux rendus).
 std::string rendreSVG(const Figure& figure);
