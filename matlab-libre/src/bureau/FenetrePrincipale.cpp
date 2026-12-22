@@ -159,6 +159,9 @@ FenetrePrincipale::FenetrePrincipale() {
         } else if (!enCours && !occupe_) {
             poserOccupe(false);
         }
+        // Les gestes faits a un point d'arret du rappel : aucune commande
+        // ne finit apres lui pour les envoyer.
+        if (!enCours) envoyerAttenteSimulink();
     });
     connect(moteur_, &Moteur::correctionProposee, this,
             [this](const QString& commande) { correctionEnAttente_ = commande; });
@@ -1007,10 +1010,17 @@ void FenetrePrincipale::envoyer(const QString& commande) {
 // Les commandes de l'editeur Simulink passent dans l'ordre des gestes, une
 // par une. A un point d'arret aussi elles attendent : passer devant celles
 // qui attendent deja les ferait porter sur un modele qu'elles n'ont pas
-// encore change.
+// encore change. Et le rappel d'une figure peut s'arreter sans qu'aucune
+// commande n'occupe la console : l'arret se regarde a part.
 void FenetrePrincipale::envoyerDeSimulink(const QString& commande) {
     attenteSimulink_ << commande;
-    if (!occupe_) envoyer(attenteSimulink_.takeFirst());
+    envoyerAttenteSimulink();
+}
+
+// Une seule : elle rend la console occupee, et sa fin enverra la suivante.
+void FenetrePrincipale::envoyerAttenteSimulink() {
+    if (occupe_ || enPause_ || attenteSimulink_.isEmpty()) return;
+    envoyer(attenteSimulink_.takeFirst());
 }
 
 void FenetrePrincipale::ecrire(const QString& texte, const QString& couleur) {
@@ -1053,9 +1063,7 @@ void FenetrePrincipale::surCommandeFinie() {
         console_->proposerSaisie(correctionEnAttente_);
         correctionEnAttente_.clear();
     }
-    // Une seule : elle rend la console occupée, et sa fin enverra la
-    // suivante.
-    if (!attenteSimulink_.isEmpty()) envoyer(attenteSimulink_.takeFirst());
+    envoyerAttenteSimulink();
 }
 
 void FenetrePrincipale::surEspaceTravail(const QVector<LigneEspaceTravail>& lignes) {

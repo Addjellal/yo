@@ -52,6 +52,7 @@ public:
     // quand le calcul a fini. Refusée, un geste déjà montré sur la feuille
     // serait perdu.
     void envoyerDeSimulink(const QString& commande);
+    void envoyerAttenteSimulink();
     // Relit le dossier courant. Public pour qu'un test puisse deposer des
     // fichiers et verifier ce que le panneau en montre.
     void rafraichirListeFichiers();

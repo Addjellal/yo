@@ -4272,6 +4272,46 @@ end
                              return !fenetre.occupe() && porteBloc(QStringLiteral("correcteur"));
                          }, 20000),
                          "et le bloc retrouve son nom");
+
+                // Le meme arret dans le rappel d'un bouton : aucune commande
+                // n'occupe alors la console. Les gestes attendent aussi, et
+                // passent un par un quand le rappel finit.
+                auto leBouton = [&]() -> QPushButton* {
+                    for (QPushButton* b : fenetre.findChildren<QPushButton*>())
+                        if (b->text() == QLatin1String("Pieger")) return b;
+                    return nullptr;
+                };
+                envoyer(fenetre, QStringLiteral(
+                    "fpiege = figure(41); uicontrol(fpiege, 'String', 'Pieger', 'Callback', "
+                    "@(varargin) piegeFonction); dbstop('in', 'piegeFonction', 'at', 2)"));
+                verifier(finie() && attendre([&] {
+                             return leBouton() != nullptr;
+                         }),
+                         "un bouton dont le rappel a un point d'arret");
+                if (QPushButton* piege = leBouton()) piege->click();
+                verifier(attendre([&] { return fenetre.enPause(); }, 20000),
+                         "le rappel du bouton s'arrete");
+                QMetaObject::invokeMethod(simulink, "renommerBloc",
+                                          Q_ARG(QString, QStringLiteral("correcteur")),
+                                          Q_ARG(QString, QStringLiteral("milieu")));
+                QMetaObject::invokeMethod(simulink, "renommerBloc",
+                                          Q_ARG(QString, QStringLiteral("milieu")),
+                                          Q_ARG(QString, QStringLiteral("dernier")));
+                for (int k = 0; k < 20; ++k) QCoreApplication::processEvents();
+                QMetaObject::invokeMethod(&fenetre, "continuerExecution");
+                verifier(attendre([&] {
+                             return !fenetre.enPause() && !fenetre.occupe() &&
+                                    porteBloc(QStringLiteral("dernier"));
+                         }, 20000),
+                         "deux gestes a l'arret d'un rappel passent dans l'ordre");
+                QMetaObject::invokeMethod(simulink, "renommerBloc",
+                                          Q_ARG(QString, QStringLiteral("dernier")),
+                                          Q_ARG(QString, QStringLiteral("correcteur")));
+                envoyer(fenetre, QStringLiteral("dbclear all, close(fpiege), clear fpiege"));
+                verifier(attendre([&] {
+                             return !fenetre.occupe() && porteBloc(QStringLiteral("correcteur"));
+                         }, 20000),
+                         "et le bloc retrouve encore son nom");
                 QFile::remove(QDir::current().filePath(QStringLiteral("piegeFonction.m")));
                 QFile::remove(QDir::current().filePath(QStringLiteral("piegeScript.m")));
                 for (FenetreFigure* f : fenetre.findChildren<FenetreFigure*>())
