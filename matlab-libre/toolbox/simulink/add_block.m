@@ -663,7 +663,11 @@ function modele = add_block(modele, type, nom, varargin)
             reglages{k + 1} = matlibre_sl_parametre('choix', reglages{k + 1}, 'Commented', ...
                                                     {'off', 'on', 'through'});
         end
-        bloc.parametres.(canon) = reglages{k + 1};
+        if isempty(matlibre_sl_masque('canon', canon))
+            bloc.parametres.(canon) = reglages{k + 1};
+        else
+            bloc = matlibre_sl_masque('regler', bloc, canon, reglages{k + 1});
+        end
     end
     modele.blocs{end + 1} = bloc;
 end

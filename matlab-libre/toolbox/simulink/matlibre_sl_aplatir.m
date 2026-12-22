@@ -63,14 +63,21 @@ function modele = matlibre_sl_aplatir(modele)
     modele = matlibre_sl_modele(modele);
     % les blocs mis en commentaire ne calculent pas : ils partent d'abord
     modele = matlibre_sl_commentes(modele);
-    modele.liens = matlibre_sl_liens(modele);
     modele = rafraichirLiens(modele);
-    for j = 1:numel(modele.blocs)
-        modele.blocs{j}.type = typeCanonique(modele.blocs{j}.type);
-    end
+    % le code d'un masque peut changer le contenu de son bloc : il tourne
+    % avant tout le reste
+    modele = matlibre_sl_masque('initialiser', modele);
+    modele.liens = matlibre_sl_liens(modele);
     nomRacine = '';
     if isfield(modele, 'nom')
         nomRacine = char(modele.nom);
+    end
+    for j = 1:numel(modele.blocs)
+        modele.blocs{j}.type = typeCanonique(modele.blocs{j}.type);
+        if ~seDeplie(modele.blocs{j})
+            modele.blocs{j} = ouvrirMasque(modele.blocs{j}, joindre(nomRacine, ...
+                                                                    modele.blocs{j}.nom));
+        end
     end
     modele = portsDeBus(modele, nomRacine);
     % Les Simulink Function du modèle, et les appels qui les désignent
@@ -101,6 +108,33 @@ function modele = matlibre_sl_aplatir(modele)
     end
 end
 
+% Un masque ouvre un espace : ses variables, évaluées dans l'espace de
+% celui qui l'englobe, valent pour les paramètres de son bloc et pour tous
+% les blocs du dedans. Une fois ouvert, le masque a fini son office.
+function bloc = ouvrirMasque(bloc, chemin)
+    if ~matlibre_sl_masque('ouvre', bloc)
+        return
+    end
+    parent = struct();
+    if isfield(bloc, 'espace')
+        parent = bloc.espace;
+    end
+    espace = matlibre_sl_masque('espace', bloc, parent, chemin);
+    bloc = matlibre_sl_masque('demasquer', matlibre_sl_masque('promouvoir', bloc, espace));
+    bloc.espace = espace;
+end
+
+function oui = seDeplie(bloc)
+    oui = any(strcmp(bloc.type, {'subsystem', 'subsystemreference', 'modelreference'}));
+end
+
+function chemin = joindre(racine, nom)
+    chemin = char(nom);
+    if ~isempty(racine)
+        chemin = [racine '/' chemin];
+    end
+end
+
 % Un sous-système itéré reste un bloc : son modèle, dont chaque bloc garde
 % l'espace du masque qui l'englobe, tourne à part. Un seul itérateur, et
 % pas de port de contrôle, comme dans Simulink.
@@ -118,9 +152,6 @@ function iterateur = sousSystemeItere(bloc, interne, iterateurs, g, chemin)
     espace = struct();
     if isfield(bloc, 'espace')
         espace = bloc.espace;
-    end
-    if ~isempty(matlibre_sl_masque('variables', bloc))
-        espace = matlibre_sl_masque('espace', bloc, espace, chemin);
     end
     if ~isempty(fieldnames(espace))
         for j = 1:numel(interne.blocs)
@@ -144,6 +175,10 @@ function modele = rafraichirLiens(modele)
         bloc = modele.blocs{j};
         if ~isfield(bloc, 'reference') || isempty(bloc.reference)
             continue
+        end
+        if isfield(bloc, 'espaceInit') && ...
+           strcmp(matlibre_sl_masque('reglage', bloc, 'MaskSelfModifiable'), 'on')
+            continue   % son code vient de bâtir ce contenu
         end
         barre = find(bloc.reference == '/', 1);
         source = [];
@@ -646,9 +681,10 @@ function modele = deplier(modele, k)
     if isfield(modele, 'nom') && ~isempty(modele.nom)
         chemin = [char(modele.nom) '/' chemin];
     end
+    bloc = ouvrirMasque(bloc, chemin);
     interne = contenu(bloc, chemin);
-    interne.liens = matlibre_sl_liens(interne);
     interne = rafraichirLiens(interne);
+    interne.liens = matlibre_sl_liens(interne);
     for j = 1:numel(interne.blocs)
         interne.blocs{j}.type = typeCanonique(interne.blocs{j}.type);
     end
@@ -671,20 +707,14 @@ function modele = deplier(modele, k)
         modele.blocs{k} = sousSystemeItere(bloc, interne, iterateurs, g, chemin);
         return
     end
-    % Un masque ouvre un espace : ses variables, évaluées dans l'espace de
-    % celui qui l'englobe, valent pour tous les blocs du dedans.
-    espaceParent = struct();
+    espaceInterieur = struct();
     if isfield(bloc, 'espace')
-        espaceParent = bloc.espace;
-    end
-    espaceInterieur = espaceParent;
-    if ~isempty(matlibre_sl_masque('variables', bloc))
-        espaceInterieur = matlibre_sl_masque('espace', bloc, espaceParent, chemin);
+        espaceInterieur = bloc.espace;
     end
     if strcmp(bloc.type, 'modelreference')
         % un modèle référencé ne voit que son propre espace de travail, et
         % les arguments que lui passe le bloc Model
-        espaceInterieur = espaceReference(bloc, interne, chemin, espaceParent);
+        espaceInterieur = espaceReference(bloc, interne, chemin, espaceInterieur);
     end
 
     % Le bloc du sous-système garde sa place dans la liste — donc son
@@ -726,6 +756,9 @@ function modele = deplier(modele, k)
         end
         if ~isempty(fieldnames(espaceInterieur))
             enfant.espace = espaceInterieur;
+        end
+        if ~seDeplie(enfant)
+            enfant = ouvrirMasque(enfant, [chemin '/' char(interne.blocs{j}.nom)]);
         end
         modele.blocs{n + j} = enfant;
     end

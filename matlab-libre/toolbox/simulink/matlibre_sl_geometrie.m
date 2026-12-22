@@ -1,4 +1,4 @@
-function geometrie = matlibre_sl_geometrie(modele)
+function geometrie = matlibre_sl_geometrie(modele, racine, systeme)
 %MATLIBRE_SL_GEOMETRIE Où se place chaque bloc, et par où passe chaque lien.
 %   G = MATLIBRE_SL_GEOMETRIE(MODELE) rend une structure décrivant le
 %   schéma : pour chaque bloc son nom, son type, son étiquette, ses signes
@@ -15,6 +15,11 @@ function geometrie = matlibre_sl_geometrie(modele)
 %   POSITION vaut [gauche haut droite bas], comme dans Simulink. Les
 %   autres sont placés par couches, de la source vers la sortie.
 %
+%   G = MATLIBRE_SL_GEOMETRIE(MODELE,RACINE,SYSTEME) fait de même pour un
+%   sous-système : RACINE est le modèle qui le contient, SYSTEME son chemin
+%   dedans. L'icône d'un masque peut dépendre de ceux qui l'englobent.
+%   MATLIBRE_SL_GEOMETRIE(MODELE,[]) place les blocs sans dessiner les icônes.
+%
 %   Les champs rendus :
 %     G.blocs(k).nom, .type, .etiquette, .signes
 %     G.blocs(k).noms, .valeurs                  ses réglages, en texte
@@ -29,6 +34,9 @@ function geometrie = matlibre_sl_geometrie(modele)
 %     G.blocs(k).masque                          vrai pour un sous-système
 %                                                masqué : ses paramètres sont
 %                                                les variables du masque
+%     G.blocs(k).icone                           ce que dessinent les commandes
+%                                                de son masque : voir
+%                                                MATLIBRE_SL_ICONE
 %     G.liens(k).source, .cible, .port, .sortie, .retour
 %     G.liens(k).nom, .journal                  le nom du signal, et s'il
 %                                                est journalisé
@@ -70,7 +78,15 @@ function geometrie = matlibre_sl_geometrie(modele)
                    'gauche', {}, 'haut', {}, 'droite', {}, 'bas', {}, ...
                    'pose', {}, 'noms', {}, 'valeurs', {}, 'entrees', {}, ...
                    'sorties', {}, 'parametres', {}, 'defauts', {}, 'choix', {}, ...
-                   'masque', {}, 'physG', {}, 'physD', {});
+                   'libelles', {}, 'typeMasque', {}, 'description', {}, ...
+                   'masque', {}, 'physG', {}, 'physD', {}, 'icone', {});
+    if nargin < 2
+        racine = modele;
+    end
+    if nargin < 3
+        systeme = '';
+    end
+    [W, initialises, cheminSysteme] = espaceDesIcones(modele, racine, systeme);
     for k = 1:n
         bloc = modele.blocs{k};
         pose = false;
@@ -101,7 +117,7 @@ function geometrie = matlibre_sl_geometrie(modele)
             valeurs{end + 1} = ecrireReglage(bloc.parametres.(champs{j}));  %#ok<AGROW>
         end
         [entrees, sorties] = ports(bloc);
-        [tous, defauts, choix] = dialogue(bloc);
+        [tous, defauts, choix, libelles] = dialogue(bloc);
         [physG, physD] = portsPhysiques(bloc);
         blocs(end + 1) = struct('nom', bloc.nom, 'type', bloc.type, ...
                                 'etiquette', matlibre_sl_etiquette(bloc), ...
@@ -112,9 +128,17 @@ function geometrie = matlibre_sl_geometrie(modele)
                                 'valeurs', {valeurs}, 'entrees', entrees, ...
                                 'sorties', sorties, 'parametres', {tous}, ...
                                 'defauts', {defauts}, 'choix', {choix}, ...
+                                'libelles', {libelles}, ...
+                                'typeMasque', matlibre_sl_masque('reglage', bloc, 'MaskType'), ...
+                                'description', matlibre_sl_masque('reglage', bloc, ...
+                                                                  'MaskDescription'), ...
                                 'masque', ~isempty(matlibre_sl_masque('variables', ...
                                                                       bloc)), ...
-                                'physG', physG, 'physD', physD);   %#ok<AGROW>
+                                'physG', physG, 'physD', physD, ...
+                                'icone', matlibre_sl_icone(initialises{k}, W, ...
+                                    [cheminSysteme '/' char(bloc.nom)], ...
+                                    40 * [cadre(3) - cadre(1), cadre(4) - cadre(2)], ...
+                                    [max(entrees, 0), sorties]));   %#ok<AGROW>
     end
     geometrie.blocs = blocs;
 
@@ -168,6 +192,41 @@ function geometrie = matlibre_sl_geometrie(modele)
         geometrie.configuration.(noms{k}) = ecrireReglage(configuration.(noms{k}));
     end
     geometrie.solveurs = matlibre_sl_config('solveurs');
+end
+
+% L'espace des masques qui englobent le système, et ses blocs, une fois
+% exécutés les codes d'initialisation : ce que les commandes de dessin
+% voient. Sans icône à dessiner, rien ne s'exécute.
+function [W, blocs, chemin] = espaceDesIcones(modele, racine, systeme)
+    W = struct();
+    blocs = modele.blocs;
+    if isempty(racine)
+        chemin = '';
+        for k = 1:numel(blocs)
+            blocs{k} = struct('nom', blocs{k}.nom, 'parametres', struct());
+        end
+        return
+    end
+    chemin = char(racine.nom);
+    if ~isempty(systeme)
+        chemin = [chemin '/' systeme];
+    end
+    dessine = false;
+    for k = 1:numel(blocs)
+        dessine = dessine || (matlibre_sl_masque('masque', blocs{k}) && ...
+                  ~isempty(matlibre_sl_masque('reglage', blocs{k}, 'MaskDisplay')));
+    end
+    if ~dessine
+        return
+    end
+    [W, S] = matlibre_sl_masque('contexte', racine, systeme);
+    noms = cellfun(@(b) char(b.nom), S.blocs, 'UniformOutput', false);
+    for k = 1:numel(blocs)
+        j = find(strcmp(noms, char(blocs{k}.nom)), 1);
+        if ~isempty(j)
+            blocs{k} = S.blocs{j};
+        end
+    end
 end
 
 % Un réglage tel qu'on le relira : le texte tel quel — c'est une
@@ -250,18 +309,28 @@ end
 % Tous les paramètres du type, avec la valeur que le bloc porte — ou, à
 % défaut, celle par défaut — et, pour un choix, les valeurs admises. C'est
 % ce que la boîte de réglages du bureau montre, comme celle de Simulink.
-function [tous, valeurs, choix] = dialogue(bloc)
+function [tous, valeurs, choix, libelles] = dialogue(bloc)
     tous = {};
     valeurs = {};
     choix = {};
+    libelles = {};       % ce qui s'écrit devant le champ ; vide : le nom
     % Un sous-système masqué montre les variables de son masque, comme un
     % bloc de la bibliothèque montre ses paramètres.
-    variablesMasque = matlibre_sl_masque('variables', bloc);
-    if ~isempty(variablesMasque)
-        for k = 1:numel(variablesMasque)
-            tous{end + 1} = variablesMasque{k};                                %#ok<AGROW>
-            valeurs{end + 1} = matlibre_sl_masque('lire', bloc, variablesMasque{k}); %#ok<AGROW>
+    P = matlibre_sl_masque('decrire', bloc);
+    if ~isempty(P)
+        % Un paramètre caché ou en lecture seule ne se règle pas là ;
+        % « Hidden » le cache, « Visible » aussi.
+        for p = P(strcmp({P.Hidden}, 'off') & strcmp({P.Visible}, 'on') & ...
+                  strcmp({P.ReadOnly}, 'off') & strcmp({P.Enabled}, 'on'))
+            tous{end + 1} = p.Name;                                            %#ok<AGROW>
+            valeurs{end + 1} = p.Value;                                        %#ok<AGROW>
             choix{end + 1} = '';                                               %#ok<AGROW>
+            libelles{end + 1} = p.Prompt;                                      %#ok<AGROW>
+            if strcmp(p.Type, 'checkbox')
+                choix{end} = 'on|off';
+            elseif any(strcmp(p.Type, {'popup', 'radiobutton'}))
+                choix{end} = strjoin(p.TypeOptions, '|');
+            end
         end
         return
     end

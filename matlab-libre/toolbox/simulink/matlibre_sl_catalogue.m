@@ -1736,4 +1736,6 @@ function nom = resoudreParametre(x, demande)
             return
         end
     end
+    % tout bloc peut porter un masque
+    nom = matlibre_sl_masque('canon', demande);
 end

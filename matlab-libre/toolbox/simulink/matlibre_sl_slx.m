@@ -311,41 +311,120 @@ function P = parametresP(noeud)
     end
 end
 
-% Le masque d'un bloc : chaque MaskParameter porte son nom, son libellé et
-% sa valeur. Ils deviennent les réglages Mask, MaskVariables,
-% MaskValueString et MaskPrompts, ceux que MatLibre lit.
+% Le masque d'un bloc : un élément par réglage de l'icône et du code, puis un
+% MaskParameter par paramètre. Ils deviennent les réglages Mask... que
+% MatLibre lit. MathWorks ne décrit pas ce format : un réglage inconnu est
+% passé.
 function P = parametresMasque(masque)
-    P = struct();
-    noms = {};
-    valeurs = {};
-    libelles = {};
+    bloc = struct('type', 'subsystem', 'nom', '', 'parametres', struct('Mask', 'on'));
+    [elements, reglages] = elementsMasque();
+    for k = 1:numel(elements)
+        e = enfant(masque, elements{k});
+        texte = attribut(masque, elements{k}, '');
+        if ~isempty(e)
+            texte = e.Text;
+        end
+        if ~isempty(texte)
+            bloc = matlibre_sl_masque('regler', bloc, reglages{k}, texte);
+        end
+    end
+    dessin = enfant(masque, 'Display');
+    if ~isempty(dessin) && isfield(dessin.Attributes, 'RunInitForIconRedraw')
+        bloc = matlibre_sl_masque('regler', bloc, 'MaskRunInitForIconRedraw', ...
+                                  dessin.Attributes.RunInitForIconRedraw);
+    end
+    vide = matlibre_sl_masque('parametreVide');
+    liste = repmat(vide, 1, 0);
     for k = 1:numel(masque.Children)
         e = masque.Children{k};
         if ~strcmp(e.Name, 'MaskParameter') || ~isfield(e.Attributes, 'Name')
             continue
         end
-        valeur = enfant(e, 'Value');
-        libelle = enfant(e, 'Prompt');
-        noms{end + 1} = e.Attributes.Name; %#ok<AGROW>
-        if isempty(valeur)
-            valeurs{end + 1} = ''; %#ok<AGROW>
-        else
-            valeurs{end + 1} = valeur.Text; %#ok<AGROW>
+        p = vide;
+        p.Prompt = e.Attributes.Name;
+        for champ = fieldnames(vide).'
+            if isfield(e.Attributes, champ{1})
+                p = matlibre_sl_masque('champ', p, champ{1}, e.Attributes.(champ{1}));
+            end
+            contenu = enfant(e, champ{1});
+            if strcmp(champ{1}, 'TypeOptions')
+                if ~isempty(contenu)
+                    p.TypeOptions = optionsLues(contenu);
+                end
+            elseif ~isempty(contenu)
+                p = matlibre_sl_masque('champ', p, champ{1}, contenu.Text);
+            end
         end
-        if isempty(libelle)
-            libelles{end + 1} = e.Attributes.Name; %#ok<AGROW>
-        else
-            libelles{end + 1} = libelle.Text; %#ok<AGROW>
+        liste(end + 1) = p; %#ok<AGROW>
+    end
+    if ~isempty(liste)
+        bloc = matlibre_sl_masque('poserListe', bloc, liste);
+    end
+    P = bloc.parametres;
+end
+
+function options = optionsLues(noeud)
+    options = {};
+    for k = 1:numel(noeud.Children)
+        if strcmp(noeud.Children{k}.Name, 'Option')
+            options{end + 1} = noeud.Children{k}.Text; %#ok<AGROW>
         end
     end
-    if isempty(noms)
-        return
+end
+
+function [elements, reglages] = elementsMasque()
+    elements = {'Type', 'Description', 'Help', 'Initialization', 'Display', 'SelfModifiable', ...
+                'IconFrame', 'IconOpaque', 'IconRotate', 'PortRotate', 'IconUnits', ...
+                'CallbackFile'};
+    reglages = strcat('Mask', elements);
+end
+
+% Et dans l'autre sens. Ce qui vaut le défaut ne s'écrit pas.
+function lignes = masqueEcrit(b, marge)
+    lignes = {[marge '    <Mask>']};
+    [elements, reglages] = elementsMasque();
+    nu = matlibre_sl_masque('demasquer', b);
+    for k = 1:numel(elements)
+        v = matlibre_sl_masque('reglage', b, reglages{k});
+        attribut = '';
+        if strcmp(elements{k}, 'Display') && ~isempty(v)
+            attribut = sprintf(' RunInitForIconRedraw="%s"', ...
+                               matlibre_sl_masque('reglage', b, 'MaskRunInitForIconRedraw'));
+        end
+        if ~strcmp(v, matlibre_sl_masque('reglage', nu, reglages{k}))
+            lignes{end + 1} = sprintf('%s      <%s%s>%s</%s>', marge, elements{k}, attribut, ...
+                                      matlibre_xml_echapper(v), elements{k}); %#ok<AGROW>
+        end
     end
-    P.Mask = 'on';
-    P.MaskVariables = strjoin(arrayfun(@(k) sprintf('%s=@%d;', noms{k}, k), ...
-                                       1:numel(noms), 'UniformOutput', false), '');
-    P.MaskValueString = strjoin(valeurs, '|');
-    P.MaskPrompts = libelles;
+    vide = matlibre_sl_masque('parametreVide');
+    for p = matlibre_sl_masque('decrire', b)
+        attributs = sprintf(' Name="%s" Type="%s"', p.Name, p.Type);
+        contenu = '';
+        for champ = fieldnames(vide).'
+            nom = champ{1};
+            if any(strcmp(nom, {'Name', 'Type'}))
+                continue
+            elseif strcmp(nom, 'TypeOptions')
+                if ~isempty(p.TypeOptions)
+                    options = cellfun(@(o) ['<Option>' matlibre_xml_echapper(o) '</Option>'], ...
+                                      p.TypeOptions, 'UniformOutput', false);
+                    contenu = [contenu '<TypeOptions>' strjoin(options, '') ...
+                               '</TypeOptions>']; %#ok<AGROW>
+                end
+            elseif any(strcmp(nom, {'Prompt', 'Value', 'Callback'}))
+                if any(strcmp(nom, {'Prompt', 'Value'})) || ~isempty(p.(nom))
+                    contenu = [contenu '<' nom '>' matlibre_xml_echapper(p.(nom)) ...
+                               '</' nom '>']; %#ok<AGROW>
+                end
+            elseif ~strcmp(p.(nom), vide.(nom))
+                attributs = [attributs sprintf(' %s="%s"', nom, ...
+                             matlibre_xml_echapper(p.(nom)))]; %#ok<AGROW>
+            end
+        end
+        lignes{end + 1} = sprintf('%s      <MaskParameter%s>%s</MaskParameter>', marge, ...
+                                  attributs, contenu); %#ok<AGROW>
+    end
+    lignes{end + 1} = [marge '    </Mask>'];
 end
 
 function defauts = defautsXml(noeud)
@@ -614,7 +693,7 @@ function oui = structurel(nom)
         'MinAlgLoopOccurrences', 'PropExecContextOutsideSubsystem', ...
         'CheckFcnCallInpInsideContextMsg', 'Permissions', 'ErrorFcn', ...
         'PermitHierarchicalResolution', 'SimViewingDevice', 'DataTypeOverride', ...
-        'MinMaxOverflowLogging', 'Opaque', 'MaskType', 'MaskDescription'}));
+        'MinMaxOverflowLogging', 'Opaque'}));
 end
 
 function [modele, refuses] = construire(S, nom, defauts, refuses)
@@ -1131,11 +1210,11 @@ function [lignes, compteur] = ecrireSysteme(modele, lignes, marge, compteur)
             lignes{end + 1} = sprintf('%s    <P Name="IsBusElementPort">on</P>', marge); %#ok<AGROW>
         end
         champs = fieldnames(b.parametres);
-        variablesMasque = matlibre_sl_masque('variables', b);
+        masque = matlibre_sl_masque('masque', b);
         for j = 1:numel(champs)
             valeur = b.parametres.(champs{j});
             if strcmp(champs{j}, 'Model') || ...
-               (~isempty(variablesMasque) && strncmp(champs{j}, 'Mask', 4))
+               (masque && ~isempty(matlibre_sl_masque('canon', champs{j})))
                 continue   % le masque s'écrit à part, comme Simulink le range
             end
             if strcmp(champs{j}, 'Position')
@@ -1157,21 +1236,8 @@ function [lignes, compteur] = ecrireSysteme(modele, lignes, marge, compteur)
             lignes{end + 1} = sprintf('%s    <P Name="%s">%s</P>', marge, champs{j}, ...
                                       matlibre_xml_echapper(texte)); %#ok<AGROW>
         end
-        if ~isempty(variablesMasque)
-            libelles = variablesMasque;
-            if isfield(b.parametres, 'MaskPrompts') && iscell(b.parametres.MaskPrompts) && ...
-               numel(b.parametres.MaskPrompts) == numel(variablesMasque)
-                libelles = b.parametres.MaskPrompts;
-            end
-            lignes{end + 1} = [marge '    <Mask>']; %#ok<AGROW>
-            for j = 1:numel(variablesMasque)
-                lignes{end + 1} = sprintf(['%s      <MaskParameter Name="%s" Type="edit">' ...
-                    '<Prompt>%s</Prompt><Value>%s</Value></MaskParameter>'], marge, ...
-                    variablesMasque{j}, matlibre_xml_echapper(char(libelles{j})), ...
-                    matlibre_xml_echapper(matlibre_sl_masque('lire', b, ...
-                                                             variablesMasque{j}))); %#ok<AGROW>
-            end
-            lignes{end + 1} = [marge '    </Mask>']; %#ok<AGROW>
+        if masque
+            lignes = [lignes, masqueEcrit(b, marge)]; %#ok<AGROW>
         end
         if isfield(b, 'signaux')
             % Les signaux qui partent du bloc, comme Simulink les range :

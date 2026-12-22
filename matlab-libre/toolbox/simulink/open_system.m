@@ -100,7 +100,7 @@ function h = open_system(modele)
         b = geometrie.blocs(k);
         matlibre_sl_forme(modele.blocs{k}, (b.gauche + b.droite) / 2, ...
                           -(b.haut + b.bas) / 2, b.droite - b.gauche, ...
-                          b.bas - b.haut);
+                          b.bas - b.haut, b.icone);
     end
 
     if n > 0 && ~isempty(geometrie.liens)

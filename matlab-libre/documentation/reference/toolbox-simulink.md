@@ -1159,7 +1159,8 @@ GCB Le bloc courant.
   GCB rend le chemin du bloc courant — celui qu'on a choisi dans
   l'éditeur de Simulink. Hors de l'éditeur, aucun bloc ne l'est : GCB
   rend un texte vide, comme Simulink quand rien n'est choisi.
-  GCB(SYSTEME) est accepté de même.
+  GCB(SYSTEME) est accepté de même. Pendant que s'exécute le code
+  d'initialisation d'un masque, c'est le bloc masqué.
 
   Exemple :
      bdclose('all');
@@ -1291,7 +1292,10 @@ GET_PARAM Lit un paramètre d'un bloc, ou un réglage du modèle.
     ObjectParameters  tous ses paramètres — ceux du dialogue, et Name,
                   Parent, BlockType, Ports... —, leur type, leurs valeurs
                   admises et s'ils se règlent (Attributes)
-    Mask, MaskType  'off' et '' pour un bloc sans masque
+    Mask, MaskType, MaskDescription, MaskDisplay, MaskInitialization,
+    MaskNames, MaskValues, MaskPrompts, MaskStyles, MaskWSVariables...
+                  le masque du bloc : voir SIMULINK.MASK. Mask vaut 'off'
+                  pour un bloc qui n'en a pas
     Position, Orientation, BackgroundColor, ShowName, Commented...  les
                   réglages que tout bloc porte ; non posés, ils valent
                   le défaut de Simulink, et Position le cadre où la mise
@@ -2605,6 +2609,10 @@ MATLIBRE_SL_FORME Dessine un bloc, selon ce qu'il fait.
   son signal. C'est la convention des schémas-blocs, et elle se lit
   plus vite qu'une liste de rectangles étiquetés.
 
+  MATLIBRE_SL_FORME(BLOC,X,Y,L,H,ICONE) trace à la place l'icône d'un bloc
+  masqué, celle que rend MATLIBRE_SL_ICONE, quand elle dessine quelque
+  chose.
+
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Exemple :
@@ -2634,6 +2642,11 @@ MATLIBRE_SL_GEOMETRIE Où se place chaque bloc, et par où passe chaque lien.
   POSITION vaut [gauche haut droite bas], comme dans Simulink. Les
   autres sont placés par couches, de la source vers la sortie.
 
+  G = MATLIBRE_SL_GEOMETRIE(MODELE,RACINE,SYSTEME) fait de même pour un
+  sous-système : RACINE est le modèle qui le contient, SYSTEME son chemin
+  dedans. L'icône d'un masque peut dépendre de ceux qui l'englobent.
+  MATLIBRE_SL_GEOMETRIE(MODELE,[]) place les blocs sans dessiner les icônes.
+
   Les champs rendus :
     G.blocs(k).nom, .type, .etiquette, .signes
     G.blocs(k).noms, .valeurs                  ses réglages, en texte
@@ -2648,6 +2661,9 @@ MATLIBRE_SL_GEOMETRIE Où se place chaque bloc, et par où passe chaque lien.
     G.blocs(k).masque                          vrai pour un sous-système
                                                masqué : ses paramètres sont
                                                les variables du masque
+    G.blocs(k).icone                           ce que dessinent les commandes
+                                               de son masque : voir
+                                               MATLIBRE_SL_ICONE
     G.liens(k).source, .cible, .port, .sortie, .retour
     G.liens(k).nom, .journal                  le nom du signal, et s'il
                                                est journalisé
@@ -2698,6 +2714,51 @@ MATLIBRE_SL_HASARD Le tirage suivant des blocs de nombres au hasard.
      v                                   % 16807 / (2^31 - 1)
 
   Voir aussi SIM, MATLIBRE_SL_EXECUTER.
+```
+
+## `matlibre_sl_icone`
+
+```
+MATLIBRE_SL_ICONE Le dessin que les commandes d'un masque donnent à son bloc.
+  I = MATLIBRE_SL_ICONE(BLOC,W,CHEMIN,TAILLE,PORTS) exécute les commandes
+  de MaskDisplay du BLOC, dans l'espace de son masque — W est celui qui
+  l'englobe — et rend ce qu'elles dessinent :
+    I.elements    une structure par trait, texte, surface ou image, de
+                  coordonnées 0 à 1 dans le cadre du bloc, l'origine en
+                  bas à gauche. Aucune : le bloc garde son dessin
+       .genre     'texte', 'ligne', 'face' ou 'image'
+       .x, .y     les points ; pour une image, ses deux bords
+       .texte, .interprete                un texte, 'none' ou 'tex'
+       .horizontal, .vertical             son alignement
+       .port      vrai pour le nom d'un port : il suit son port quand le
+                  bloc tourne
+       .couleur   [r g b]
+       .image     une image m-par-n-par-3
+    I.cadre       vrai quand le bord du bloc se trace
+    I.opaque      vrai quand son fond cache ce qu'il y a dessous
+    I.tourne      vrai quand le dessin tourne avec le bloc
+    I.erreur      pourquoi les commandes ont échoué : l'icône est alors
+                  « ? ? ? »
+  CHEMIN est le chemin complet du bloc, que GCB rend pendant le dessin,
+  TAILLE sa [largeur hauteur] en pixels, PORTS son nombre [entrées
+  sorties].
+
+  Les commandes sont celles des masques : COLOR, DISP, FPRINTF, TEXT, PLOT,
+  PATCH, IMAGE, PORT_LABEL, DPOLY, DROOTS et BLOCK_ICON. Les coordonnées de
+  PLOT, TEXT et PATCH suivent MaskIconUnits : 'autoscale' étire le dessin au
+  cadre, 'normalized' va de 0 à 1, 'pixels' compte des pixels.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     p = struct('Mask', 'on', 'MaskVariables', 'K=@1;', 'MaskValueString', '3', ...
+                'MaskDisplay', 'plot([0 K], [0 1]); disp(''Rampe'')');
+     b = struct('type', 'gain', 'nom', 'g', 'parametres', p);
+     I = matlibre_sl_icone(b, struct(), 'm/g', [40 40], [1 1]);
+     {I.elements.genre}      % {'ligne', 'texte'}
+     I.elements(1).x         % [0 1]
+
+  Voir aussi MATLIBRE_SL_MASQUE, MATLIBRE_SL_FORME, SIMULINK.MASK.
 ```
 
 ## `matlibre_sl_indice`
@@ -2868,6 +2929,22 @@ MATLIBRE_SL_MASQUE Les masques des sous-systèmes : leurs paramètres, leur espa
   V = MATLIBRE_SL_MASQUE('evaluer',TEXTE,ESPACE,CHEMIN,NOM) évalue une
   expression : les variables du masque d'abord, puis celles de l'espace
   de travail.
+
+  Le reste sert la classe SIMULINK.MASK :
+  'masque' dit si le bloc est masqué, 'ouvre' si son masque lui donne un
+  espace. 'decrire' rend ses paramètres, une structure par paramètre
+  (Name, Prompt, Type, TypeOptions, Value, Evaluate...) ; 'poserListe'
+  les range. 'canon', 'reglage' et 'regler' lisent et posent les
+  réglages Mask..., MaskType, MaskDisplay, MaskStyles... de GET_PARAM et
+  SET_PARAM. 'demasquer' retire tout.
+  'promouvoir' donne aux blocs du dedans la valeur des paramètres promus.
+  'initialiser' exécute, sur un modèle qu'on va simuler, les codes
+  d'initialisation qui changent le contenu de leur bloc ; 'appliquer' le
+  fait pour un bloc de la session qu'on vient de régler. 'courant' rend
+  le bloc dont le code s'exécute, celui que GCB désigne alors.
+  [W,S] = MATLIBRE_SL_MASQUE('contexte',MODELE,SYSTEME) rend l'espace dans
+  lequel les blocs du SYSTEME, chemin dans le MODELE, évaluent leurs masques,
+  et ce système, une fois exécutés les codes qui changent leur bloc.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 

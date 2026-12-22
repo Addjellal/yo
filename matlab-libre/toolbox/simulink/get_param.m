@@ -17,7 +17,10 @@ function valeur = get_param(modele, nom, parametre)
 %     ObjectParameters  tous ses paramètres — ceux du dialogue, et Name,
 %                   Parent, BlockType, Ports... —, leur type, leurs valeurs
 %                   admises et s'ils se règlent (Attributes)
-%     Mask, MaskType  'off' et '' pour un bloc sans masque
+%     Mask, MaskType, MaskDescription, MaskDisplay, MaskInitialization,
+%     MaskNames, MaskValues, MaskPrompts, MaskStyles, MaskWSVariables...
+%                   le masque du bloc : voir SIMULINK.MASK. Mask vaut 'off'
+%                   pour un bloc qui n'en a pas
 %     Position, Orientation, BackgroundColor, ShowName, Commented...  les
 %                   réglages que tout bloc porte ; non posés, ils valent
 %                   le défaut de Simulink, et Position le cadre où la mise
@@ -186,20 +189,14 @@ function valeur = get_param(modele, nom, parametre)
         end
         return
     end
-    canon = matlibre_sl_catalogue('parametre', entree, champ);
-    if isempty(canon) && any(strcmpi(champ, {'Mask', 'MaskType'}))
-        % un bloc sans masque : Mask vaut 'off', MaskType est vide
-        valeur = '';
-        if strcmpi(champ, 'Mask')
-            valeur = 'off';
-        end
-        for nomMasque = fieldnames(bloc.parametres).'
-            if strcmpi(nomMasque{1}, champ)
-                valeur = bloc.parametres.(nomMasque{1});
-            end
-        end
+    % Les réglages du masque, que tout bloc peut porter : sans masque, Mask
+    % vaut 'off' et les autres leur défaut.
+    canon = matlibre_sl_masque('canon', champ);
+    if ~isempty(canon)
+        valeur = matlibre_sl_masque('reglage', bloc, canon);
         return
     end
+    canon = matlibre_sl_catalogue('parametre', entree, champ);
     if isempty(canon)
         error('Simulink:Commands:ParamUnknown', ...
               'Block ''%s'' does not have a parameter named ''%s''.', feuille, champ);
@@ -229,7 +226,7 @@ function [connu, valeur] = defautCommun(modele, bloc, nom)
     connu = true;
     switch nom
         case 'Position'
-            g = matlibre_sl_geometrie(modele);
+            g = matlibre_sl_geometrie(modele, []);   % sans les icônes, qui peuvent la lire
             k = find(strcmp({g.blocs.nom}, char(bloc.nom)), 1);
             valeur = [g.blocs(k).gauche, g.blocs(k).haut, g.blocs(k).droite, g.blocs(k).bas];
         case 'Orientation'

@@ -60,7 +60,7 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   graphiques de MathWorks, que MatLibre n'a pas.
 - **Modèles Simulink `.slx`**. `load_system` lit les `.slx` et les
   `.mdl` de Simulink, et `save_system` écrit un `.slx` ; ce que MatLibre ne
-  connaît pas d'un modèle (masques au-delà des paramètres, signaux de
+  connaît pas d'un modèle (dispositions de la boîte d'un masque, signaux de
   taille variable) est perdu à la lecture. Les annotations de texte et les
   zones (`Area`) sont lues et écrites, avec leur texte, leur place et leurs
   réglages ; les annotations d'image, la mise en forme du texte enrichi (son
@@ -71,12 +71,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 
 ### Graphique
 
-- **La classe d'une poignée de tracé**. Un `patch` se déclare `Type =
-  'line'` et de classe `Line` : `findobj(gca,'Type','patch')` ne rend donc
-  rien. La classe est fixée à la création de la poignée, avant que le
-  genre du tracé ne soit connu ; la corriger demande de la faire suivre,
-  et de reprendre ce qui distingue une poignée de série des autres. Le
-  défaut est réel et connu ; il n'est pas corrigé.
+- **La classe d'une poignée de tracé**. Un `patch`, une image, une
+  surface disent leur `Type`, et `findobj(gca,'Type','patch')` les trouve,
+  mais `class` les déclare tous de classe `Line`. La classe est fixée à la
+  création de la poignée, avant que le genre du tracé ne soit connu ; la
+  corriger demande de la faire suivre, et de reprendre ce qui distingue une
+  poignée de série des autres.
 
 ### Langage
 - **`int64` et `uint64`** sont exacts sur leurs 64 bits pour la
@@ -93,7 +93,7 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   de 2^53 leur dernier chiffre peut se perdre : `floor`, `ceil`, `fix`,
   `round` (qui devraient rendre l'entier inchangé), `flip`, `circshift`,
   `repmat`, `permute`, `triu`, `tril`, `diag`, `mat2cell`, la troisième
-  sortie de `find`, `arrayfun`, `switch`, `string`, `sprintf('%x')`,
+  sortie de `find`, `switch`, `string`, `sprintf('%x')`,
   `dec2bin`, `dec2hex`,
   `median`, `mode`, et les littéraux `0x…s64`.
 - **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
@@ -149,8 +149,6 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   MatLibre n'a pas de ramasse-cycles, et la source et l'écouteur restent
   alors en mémoire jusqu'à `delete(el)`. Les travailleurs d'un `parfor` n'appellent pas les rappels du
   client. Manquent : les sources qui sont des tableaux d'objets,
-  `delete` sur un tableau d'écouteurs (`delete(els)` : les éléments d'un
-  tableau d'objets poignées n'y gardent pas leur identité),
   `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess` ;
   la source d'un événement de propriété est une
   structure (`Name`, `DefiningClass`) au lieu d'un
@@ -164,9 +162,17 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   l'affichage dit « handle to deleted X ». `clear` de la dernière copie
   n'exécute pas la méthode `delete`, et celle d'une superclasse ne
   s'exécute que si la sous-classe l'appelle (`delete@Parent(obj)`). Un
-  tableau `[a b]` d'objets poignées n'en porte que des copies : en
-  modifier ou en supprimer un élément ne touche pas l'original. Une
-  cellule `{a, b}` garde les objets eux-mêmes.
+  tableau `[a b]` d'objets poignées porte les objets eux-mêmes, comme une
+  cellule `{a, b}` : `a(2).X = v` se voit de partout, `==` compare les
+  objets un à un, `delete` et `isvalid` les prennent un à un. Agrandi
+  au-delà de sa fin, un tableau d'objets, poignées ou valeurs, reçoit des
+  copies d'un objet bâti une fois sans argument (page « Create and
+  Initialize Object Arrays »). `repmat(h, 1, 3)` répète la même poignée,
+  comme `h([1 1 1])` : la page de `repmat` ne parle pas des objets.
+  Manquent `sort` et `unique` sur ces tableaux, les tableaux
+  hétérogènes et la conversion par le constructeur dans une
+  concaténation. Un fichier MAT rend un tableau d'objets poignées neufs ;
+  une même poignée rangée deux fois en donne deux.
 - **`matlab.unittest`** : les classes de test (`matlab.unittest.TestCase`,
   blocs `Test`, `TestMethodSetup`, `TestMethodTeardown`,
   `TestClassSetup`, `TestClassTeardown`, superclasses d'abord, `TestTags`),
@@ -268,9 +274,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   la page « Properties Containing Objects » ; MatLibre étend la règle à
   une poignée rangée dans une cellule ou une structure de la propriété
   (`robot.Bodies{1}.Mass = 2`) et à une `containers.Map`, cas que la
-  page ne traite pas, et à une poignée qui définit `subsasgn` ; un tableau
-  de poignées (`r.Hs(2).X = 5`) reste refusé, ses éléments n'y gardant
-  pas leur identité. La page cite pour le refus un
+  page ne traite pas, à une poignée qui définit `subsasgn` et à un tableau
+  de poignées (`r.Hs(2).X = 5`). La page cite pour le refus un
   autre texte (« You cannot set the read-only property 'PropValue' of
   ReadOnlyProps. »).
   `struct(obj)` rend tout, sans l'avertissement de MATLAB. `Hidden` et
@@ -355,6 +360,15 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   lecture de « attempts N matches and replacements », à confronter à
   MATLAB ; deux cellules de tailles différentes sont refusées
   (`MatLibre:regexprep:nombreRemplacements`, texte propre à MatLibre).
+  Des options écrites dans le motif, seules `(?i)` et `(?-i)` en tête
+  sont lues ; `(?i:...)`, `(?s)`, `(?m)`, `(?x)` manquent.
+- **La syntaxe commande** suit la règle de la page « Choose Command Syntax
+  or Function Syntax » : une espace avant l'opérateur et aucune après
+  (`ls ./d`) appellent la fonction, avec tout opérateur sauf `=`. La page
+  dit que l'espace de travail compte, sans dire comment : ici, un nom qui
+  est une variable quand la ligne s'exécute donne une opération (`a -b`
+  soustrait), dans un script comme à l'invite. Les
+  crochets et les accolades (`disp [1 2]`) ne sont pas lus ainsi.
 - **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
   suit pas les liens symboliques que MATLAB résout (« resolves all path
   names containing '.', '..', and symbolic links »), comme `addpath`.
@@ -409,8 +423,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   convertit pas dans le type des clés est une erreur, comme une clé
   absente donnée à `remove`. Les textes et les identifiants des erreurs
   ne sont pas dans les pages. Un objet « handle » rangé comme valeur
-  reste le même objet quand on lit une clé à la fois ; plusieurs valeurs
-  lues ensemble font un tableau, qui n'en porte que des copies.
+  reste le même objet, lu seul ou avec d'autres.
+- **`arrayfun`, `cellfun`** sans `'UniformOutput'` : des résultats de
+  classes différentes sont une erreur, comme le dit la page, qui n'en
+  donne pas le texte ; des cellules d'un élément se concatènent, « array
+  of any data type ». Sans sortie demandée (`arrayfun(@(x) disp(x), 1:3)`),
+  la fonction peut n'en rendre aucune : la page ne le dit pas.
 - **`textscan`** suit les exemples de sa page. Elle ne dit pas ce que
   `%d` fait d'un nombre à virgule (arrondi, comme `int32`), ni si les
   blancs qui suivent un champ `%s` borné par un délimiteur sont gardés
@@ -525,6 +543,41 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   trace autour du contenu déplié (`'CreateArea'`, `'on'` par défaut) n'est
   pas tracée. Les pages ne disent pas non plus si le numéro d'une annotation
   effacée resert : ici, jamais, sa poignée ne désigne plus rien.
+
+- **Masques de Simulink** (`Simulink.Mask`, `Simulink.MaskParameter`, les
+  réglages `Mask…` de `get_param` et `set_param`) : les paramètres et leurs
+  types, le code d'initialisation, l'icône et la boîte de réglage sont là.
+  Manquent la disposition de la boîte (`addDialogControl` et les classes
+  `Simulink.dialog`), les contraintes, les identifiants de ports,
+  `getWorkspace`, et les rappels des paramètres (`Callback`,
+  `MaskCallbacks`), gardés et écrits mais jamais exécutés. Une icône ne
+  prend ni les commandes d'une fonction anonyme, comme dans Simulink, ni
+  une image `.svg`. Ce que les pages ne disent pas, ou disent de deux
+  façons :
+  - la page `mask-parameters` et celle de la classe n'ont pas toujours le
+    même défaut ; ceux d'ici sont `MaskIconFrame` `'on'`,
+    `MaskRunInitForIconRedraw` `'off'` et une valeur vide pour un paramètre
+    neuf ;
+  - un menu évalué vaut le rang de son choix : aucune page lue ne l'écrit,
+    leurs exemples le supposent. Une case vaut 0 ou 1 ;
+  - un paramètre dont une variable manque vaut `[]` quand on dessine le
+    bloc, et arrête la simulation. Une seule page le dit, à propos des
+    blocs de bibliothèque ;
+  - un code d'initialisation qui ne fait que calculer s'exécute à la
+    simulation et au dessin de l'icône ; un code qui change son bloc
+    (`set_param`, `add_block`…) s'exécute aussi dès qu'il change, ou qu'un
+    paramètre du masque change. Dans un bloc de bibliothèque, il est refusé
+    sans `MaskSelfModifiable` (`Simulink:Masks:NotSelfModifiable`, la page
+    ne donnant pas l'erreur) ;
+  - `'pixels'` compte l'origine en bas à gauche, comme les deux autres
+    unités ; une unité du schéma en vaut quarante ;
+  - `droots` écrit `s` quand on ne lui donne pas de variable ;
+  - une image donnée par un nom se place à sa taille, réduite si elle
+    déborde du bloc ; `MaskIconRotate` `'port'` tourne le dessin, ses
+    textes restant à l'endroit, et `MaskPortRotate` est gardé sans effet ;
+  - le format des masques dans un `.slx` n'est pas décrit : MatLibre lit et
+    écrit celui que portent les fichiers de Simulink, et passe ce qu'il n'y
+    connaît pas. Le masque d'un `.mdl` récent (`MaskObject`) n'est pas lu.
 
 ### Interfaces dans les figures
 
@@ -794,8 +847,19 @@ qu'ils ne font pas encore comme MATLAB.
   grecques et symboles, `\bf`, `\it`, `\color`, `\fontsize`) ;
   `'Interpreter','none'` les écrit tels quels. L'interprète `'latex'` est
   lu comme du TeX sans les dollars : `\frac`, `\sqrt{}` et les
-  environnements de LaTeX ne sont pas mis en page. Un texte sur plusieurs
-  lignes (cellule) s'écrit sur une seule.
+  environnements de LaTeX ne sont pas mis en page. Un titre, une étiquette
+  d'axe ou un texte donné en cellule s'écrit sur plusieurs lignes, et la
+  boîte de l'axe leur fait place ; une entrée de légende, une graduation ou
+  l'étiquette d'une barre de couleurs reste sur une seule. La page des
+  propriétés de `text` ne dit pas comment `'VerticalAlignment'` se compte
+  sur plusieurs lignes : MatLibre place le bloc entier, `'baseline'`
+  prenant la ligne de base de la dernière.
+- **Images dans un axe** : `image(x,y,C)` et `imagesc(x,y,C)` prennent X et
+  Y pour les centres des pixels des coins ; ils donnaient les bords de
+  l'image. Pour une image d'une seule colonne et deux abscisses, la page ne
+  donne pas la largeur : elle couvre l'étendue. Sous `hold on`, la forme
+  de haut niveau retourne l'axe des y, puisque la page donne ce réglage
+  sans exception.
 - **Barre de couleurs** : ses huit positions, son étiquette
   (`cb.Label.String`), ses graduations et leurs textes suivent MATLAB ;
   `Direction`, `Limits` en écriture et la police (`FontSize`) ne sont pas

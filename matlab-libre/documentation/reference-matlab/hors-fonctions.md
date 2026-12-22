@@ -17,7 +17,7 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   graphiques de MathWorks, que MatLibre n'a pas.
 - **Modèles Simulink `.slx`**. `load_system` lit les `.slx` et les
   `.mdl` de Simulink, et `save_system` écrit un `.slx` ; ce que MatLibre ne
-  connaît pas d'un modèle (masques au-delà des paramètres, signaux de
+  connaît pas d'un modèle (dispositions de la boîte d'un masque, signaux de
   taille variable) est perdu à la lecture. Les annotations de texte et les
   zones (`Area`) sont lues et écrites, avec leur texte, leur place et leurs
   réglages ; les annotations d'image, la mise en forme du texte enrichi (son
@@ -28,12 +28,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 
 ### Graphique
 
-- **La classe d'une poignée de tracé**. Un `patch` se déclare `Type =
-  'line'` et de classe `Line` : `findobj(gca,'Type','patch')` ne rend donc
-  rien. La classe est fixée à la création de la poignée, avant que le
-  genre du tracé ne soit connu ; la corriger demande de la faire suivre,
-  et de reprendre ce qui distingue une poignée de série des autres. Le
-  défaut est réel et connu ; il n'est pas corrigé.
+- **La classe d'une poignée de tracé**. Un `patch`, une image, une
+  surface disent leur `Type`, et `findobj(gca,'Type','patch')` les trouve,
+  mais `class` les déclare tous de classe `Line`. La classe est fixée à la
+  création de la poignée, avant que le genre du tracé ne soit connu ; la
+  corriger demande de la faire suivre, et de reprendre ce qui distingue une
+  poignée de série des autres.
 
 ### Langage
 - **`int64` et `uint64`** sont exacts sur leurs 64 bits pour la
@@ -50,7 +50,7 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   de 2^53 leur dernier chiffre peut se perdre : `floor`, `ceil`, `fix`,
   `round` (qui devraient rendre l'entier inchangé), `flip`, `circshift`,
   `repmat`, `permute`, `triu`, `tril`, `diag`, `mat2cell`, la troisième
-  sortie de `find`, `arrayfun`, `switch`, `string`, `sprintf('%x')`,
+  sortie de `find`, `switch`, `string`, `sprintf('%x')`,
   `dec2bin`, `dec2hex`,
   `median`, `mode`, et les littéraux `0x…s64`.
 - **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
@@ -500,6 +500,41 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   trace autour du contenu déplié (`'CreateArea'`, `'on'` par défaut) n'est
   pas tracée. Les pages ne disent pas non plus si le numéro d'une annotation
   effacée resert : ici, jamais, sa poignée ne désigne plus rien.
+
+- **Masques de Simulink** (`Simulink.Mask`, `Simulink.MaskParameter`, les
+  réglages `Mask…` de `get_param` et `set_param`) : les paramètres et leurs
+  types, le code d'initialisation, l'icône et la boîte de réglage sont là.
+  Manquent la disposition de la boîte (`addDialogControl` et les classes
+  `Simulink.dialog`), les contraintes, les identifiants de ports,
+  `getWorkspace`, et les rappels des paramètres (`Callback`,
+  `MaskCallbacks`), gardés et écrits mais jamais exécutés. Une icône ne
+  prend ni les commandes d'une fonction anonyme, comme dans Simulink, ni
+  une image `.svg`. Ce que les pages ne disent pas, ou disent de deux
+  façons :
+  - la page `mask-parameters` et celle de la classe n'ont pas toujours le
+    même défaut ; ceux d'ici sont `MaskIconFrame` `'on'`,
+    `MaskRunInitForIconRedraw` `'off'` et une valeur vide pour un paramètre
+    neuf ;
+  - un menu évalué vaut le rang de son choix : aucune page lue ne l'écrit,
+    leurs exemples le supposent. Une case vaut 0 ou 1 ;
+  - un paramètre dont une variable manque vaut `[]` quand on dessine le
+    bloc, et arrête la simulation. Une seule page le dit, à propos des
+    blocs de bibliothèque ;
+  - un code d'initialisation qui ne fait que calculer s'exécute à la
+    simulation et au dessin de l'icône ; un code qui change son bloc
+    (`set_param`, `add_block`…) s'exécute aussi dès qu'il change, ou qu'un
+    paramètre du masque change. Dans un bloc de bibliothèque, il est refusé
+    sans `MaskSelfModifiable` (`Simulink:Masks:NotSelfModifiable`, la page
+    ne donnant pas l'erreur) ;
+  - `'pixels'` compte l'origine en bas à gauche, comme les deux autres
+    unités ; une unité du schéma en vaut quarante ;
+  - `droots` écrit `s` quand on ne lui donne pas de variable ;
+  - une image donnée par un nom se place à sa taille, réduite si elle
+    déborde du bloc ; `MaskIconRotate` `'port'` tourne le dessin, ses
+    textes restant à l'endroit, et `MaskPortRotate` est gardé sans effet ;
+  - le format des masques dans un `.slx` n'est pas décrit : MatLibre lit et
+    écrit celui que portent les fichiers de Simulink, et passe ce qu'il n'y
+    connaît pas. Le masque d'un `.mdl` récent (`MaskObject`) n'est pas lu.
 
 ### Interfaces dans les figures
 

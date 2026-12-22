@@ -135,6 +135,11 @@ function modele = set_param(modele, nom, varargin)
             b = matlibre_sl_masque('poser', b, champ, valeur);
             continue
         end
+        canon = matlibre_sl_masque('canon', champ);
+        if ~isempty(canon)
+            b = matlibre_sl_masque('regler', b, canon, valeur);
+            continue
+        end
         canon = matlibre_sl_catalogue('parametre', entree, champ);
         if isempty(canon)
             error('Simulink:Commands:ParamUnknown', ...
