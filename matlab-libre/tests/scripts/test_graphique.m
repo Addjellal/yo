@@ -604,6 +604,25 @@ assert(numel(get(gca, 'Children')) == 2 && strcmp(get(gca, 'YDir'), 'normal'));
 assert(isequal(size(im.CData), [2 2 3]));
 image(ones(2));
 assert(numel(get(gca, 'Children')) == 1 && strcmp(get(gca, 'YDir'), 'reverse'));
+% Une image entiere rend les valeurs donnees, dans leur classe.
+clf; couleurs = uint8(cat(3, [200 10], [0 1], [255 7]));
+im = image(couleurs);
+assert(isequal(im.CData, couleurs) && isa(im.CData, 'uint8'));
+im.CData = uint16(1000 * ones(3, 4, 3));
+assert(isequal(im.CData, uint16(1000 * ones(3, 4, 3))) && isequal(im.XData, [1 4]));
+% Les limites de couleur, avec XData ou CData a la suite.
+clf; im = imagesc(magic(4), [0 20], 'XData', [1 2]);
+assert(isequal(caxis, [0 20]) && isequal(im.XData, [1 2]) && isequal(im.CData, magic(4)));
+clf; imagesc('CData', magic(4), [0 30]);
+assert(isequal(caxis, [0 30]));
+% Une seule colonne de pixels, ses deux centres au meme endroit.
+clf; imagesc([2 2], [1 3], [1; 2; 3]);
+assert(isequal(xlim, [1.5 2.5]) && isequal(ylim, [0.5 3.5]));
+% PCOLOR donne les sommets de ses mailles, non le centre de pixels.
+clf; p = pcolor(1:3, 4:6, magic(3));
+assert(isequal(p.XData, 1:3) && isequal(p.YData, 4:6) && isequal(xlim, [1 3]));
+p.XData = [2 6];
+assert(isequal(xlim, [2 6]));
 close('all');
 
 % --------------------------------------------------- diagrammes nouveaux

@@ -869,7 +869,27 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
     }
     if (s->genre == GenreTrace::Image && (memeNom(nom, "XData") || memeNom(nom, "YData"))) {
         const bool x = memeNom(nom, "XData");
-        (x ? s->x : s->y) = bordsImage(versVecteur(v), x ? s->largeurImage : s->hauteurImage);
+        const std::vector<double> places = versVecteur(v);
+        const int n = x ? s->largeurImage : s->hauteurImage;
+        std::vector<double>& bords = x ? s->x : s->y;
+        if (s->sommetsImage && places.size() > 1)
+            bords = {places.front(), places.back()};
+        else
+            bords = bordsImage(places, n);
+        return true;
+    }
+    if (s->genre == GenreTrace::Image && memeNom(nom, "CData")) {
+        const int largeur = s->largeurImage, hauteur = s->hauteurImage;
+        poserCouleursImage(*s, v);
+        // d'autres dimensions : la place par défaut suit, une place donnée reste
+        auto suivre = [&](std::vector<double>& bords, int avant, int apres) {
+            if (avant == apres || s->sommetsImage) return;
+            bords = bordsImage(bords == bordsImage({}, avant) ? std::vector<double>{}
+                                                              : centresImage(bords, avant),
+                               apres);
+        };
+        suivre(s->x, largeur, s->largeurImage);
+        suivre(s->y, hauteur, s->hauteurImage);
         return true;
     }
     if (memeNom(nom, "XData")) {
@@ -988,18 +1008,27 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         }
     }
     if (s->genre == GenreTrace::Image) {
-        if (memeNom(nom, "XData")) {
-            sortie = Valeur::ligne(centresImage(s->x, s->largeurImage));
-            return true;
-        }
-        if (memeNom(nom, "YData")) {
-            sortie = Valeur::ligne(centresImage(s->y, s->hauteurImage));
+        if (memeNom(nom, "XData") || memeNom(nom, "YData")) {
+            const bool x = memeNom(nom, "XData");
+            const std::vector<double>& bords = x ? s->x : s->y;
+            const int n = x ? s->largeurImage : s->hauteurImage;
+            if (!s->sommetsImage || bords.size() < 2 || n < 2) {
+                sortie = Valeur::ligne(centresImage(bords, n));
+                return true;
+            }
+            sortie = Valeur::matrice(1, n);  // un sommet par colonne, ou par ligne
+            const bool defaut = bords == bordsImage({}, n);
+            const double a = defaut ? 1 : bords[0], b = defaut ? n : bords[1];
+            for (int k = 0; k < n; ++k) sortie.re[(std::size_t)k] = a + (b - a) * k / (n - 1);
             return true;
         }
         if (memeNom(nom, "CData")) {
             sortie = Valeur::matrice(s->hauteurImage, s->largeurImage);
             if (s->imageRvb) sortie.dims = {s->hauteurImage, s->largeurImage, 3};
             sortie.re.assign(s->z.begin(), s->z.end());
+            sortie.classe = s->classeImage;
+            if (s->echelleImage != 1.0)
+                for (auto& valeur : sortie.re) valeur = std::round(valeur * s->echelleImage);
             return true;
         }
         if (memeNom(nom, "CDataMapping")) {

@@ -141,6 +141,12 @@ struct Serie {
     bool imageRvb = false;
     bool imageDirecte = false;
     bool imageEntiere = false;
+    // La classe de CData, et ce par quoi une image entière en couleurs vraies
+    // a été divisée : la propriété rend les valeurs données.
+    Classe classeImage = Classe::Double;
+    double echelleImage = 1.0;
+    // pcolor : X et Y placent les sommets des mailles, non le centre des pixels.
+    bool sommetsImage = false;
     // Barres : la largeur, en fraction de l'écart entre deux abscisses
     // (BarWidth, 0,8 comme MATLAB), et le pied de chaque barre — vide : la
     // ligne de base zéro ; rempli : des barres empilées, chacune posée sur
@@ -705,6 +711,8 @@ std::string couleurDepuisValeur(const Valeur& v);
 // XData et YData d'une image donnent le centre de son premier et de son
 // dernier pixel ; la série garde ses bords. N : le nombre de pixels.
 std::vector<double> bordsImage(const std::vector<double>& centres, int n);
+// Donne à une image ses couleurs, un tableau m x n, ou m x n x 3.
+void poserCouleursImage(struct Serie& s, const Valeur& z);
 std::vector<double> centresImage(const std::vector<double>& bords, int n);
 // Un texte de plusieurs lignes — une cellule, un tableau de string, une
 // matrice de char : ses lignes, séparées par des sauts de ligne ; ENLIGNES

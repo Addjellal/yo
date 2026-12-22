@@ -50,10 +50,36 @@ std::vector<double> bordsImage(const std::vector<double>& centres, int n) {
     // apart. »
     if (centres.size() == 1) return {a - 0.5, a + n - 0.5};
     const double b = centres.back();
-    // Un seul pixel : la page ne dit pas sa largeur ; il couvre l'étendue.
-    if (n < 2) return {a, b};
+    // Un seul pixel : la page ne dit pas sa largeur ; il couvre l'étendue,
+    // ou une unité si les deux centres sont au même endroit.
+    if (n < 2) return a == b ? std::vector<double>{a - 0.5, a + 0.5} : std::vector<double>{a, b};
     const double demi = (b - a) / (n - 1) / 2;
     return {a - demi, b + demi};
+}
+
+void poserCouleursImage(Serie& s, const Valeur& z) {
+    if (!(z.estNumerique() || z.classe == Classe::Logique))
+        erreur("MATLAB:image:InvalidCData", "Image data must be numeric or logical.");
+    if (z.dims.size() > 2 && !(z.dims.size() == 3 && z.dims[2] == 3))
+        erreur("MATLAB:image:InvalidCData",
+               "Image data must be an m-by-n matrix or an m-by-n-by-3 array.");
+    s.hauteurImage = z.nlignes();
+    // « ncolonnes » compte les colonnes de toutes les pages : la largeur
+    // de l'image est la deuxième dimension seule.
+    s.largeurImage = z.dims[1];
+    s.z.assign(z.re.begin(), z.re.end());
+    s.z.resize(z.nelem(), 0.0);
+    // Un tableau m x n x 3 est une image en couleurs vraies : ses valeurs
+    // sont des intensités, dans [0,1] pour un double, sur toute l'étendue
+    // du type pour un entier.
+    s.imageRvb = z.dims.size() == 3;
+    s.classeImage = z.classe;
+    s.echelleImage = 1.0;
+    if (s.imageRvb && z.classe == Classe::UInt8) s.echelleImage = 255.0;
+    if (s.imageRvb && z.classe == Classe::UInt16) s.echelleImage = 65535.0;
+    if (s.echelleImage != 1.0)
+        for (auto& v : s.z) v /= s.echelleImage;
+    s.imageEntiere = classeEntiere(z.classe);
 }
 
 std::vector<double> centresImage(const std::vector<double>& bords, int n) {
@@ -847,36 +873,15 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
     }
     exigerArguments(args, 1, 3, "imagesc");
     const Valeur& z = args[args.size() - 1];
-    if (!(z.estNumerique() || z.classe == Classe::Logique))
-        erreur("MATLAB:image:InvalidCData", "Image data must be numeric or logical.");
+    Serie s;
+    s.genre = GenreTrace::Image;
+    poserCouleursImage(s, z);
     // La forme de bas niveau — image('CData',C) — « adds the image to the
     // current axes without replacing existing plots », et ne touche pas aux
     // réglages de l'axe.
     if (!basNiveau) nouveauTrace(it);
-    Serie s;
-    s.genre = GenreTrace::Image;
-    s.hauteurImage = z.nlignes();
-    s.largeurImage = z.ncolonnes();
-    s.z = valeursDe(z);
-    // Un tableau m x n x 3 est une image en couleurs vraies : ses valeurs
-    // sont des intensités, dans [0,1] pour un double, sur toute l'étendue
-    // du type pour un entier.
-    if (z.dims.size() == 3 && z.dims[2] == 3) {
-        s.imageRvb = true;
-        // « ncolonnes » compte les colonnes de toutes les pages : la largeur
-        // de l'image est la deuxième dimension seule.
-        s.largeurImage = z.dims[1];
-        double echelle = 1.0;
-        if (z.classe == Classe::UInt8) echelle = 255.0;
-        else if (z.classe == Classe::UInt16) echelle = 65535.0;
-        if (echelle != 1.0)
-            for (auto& v : s.z) v /= echelle;
-    } else if (z.dims.size() > 2) {
-        erreur("MATLAB:image:InvalidCData",
-               "Image data must be an m-by-n matrix or an m-by-n-by-3 array.");
-    }
     s.imageDirecte = direct;
-    s.imageEntiere = classeEntiere(z.classe);
+    s.sommetsImage = !sensMatrice;
     if (!bornesCouleur.empty()) {
         auto a = axesCourants(it);
         if (!(bornesCouleur[1] > bornesCouleur[0]))
@@ -935,6 +940,18 @@ std::vector<Valeur> image(Interpreteur& it, Arguments args, int nargout, bool di
         restants.push_back(args[k]);
     }
     std::vector<Valeur> donnees = sansProprietes(restants, direct ? "image" : "imagesc");
+    // « imagesc(___,clims) » : les bornes suivent les données, où que celles-ci
+    // se donnent.
+    Valeur bornes;
+    const bool borne = !direct && !donnees.empty() && donnees.back().nelem() == 2 &&
+                       donnees.back().estNumerique() &&
+                       (basNiveau ? donnees.size() % 2 == 1
+                                  : donnees.size() % 2 == 0 &&
+                                        donnees[donnees.size() - 2].nelem() > 2);
+    if (borne) {
+        bornes = donnees.back();
+        donnees.pop_back();
+    }
     // « If you use image with 'CData' as an input argument, then you are using
     // the low-level version. »
     if (basNiveau) donnees = {couleurs};
@@ -942,6 +959,7 @@ std::vector<Valeur> image(Interpreteur& it, Arguments args, int nargout, bool di
         const Valeur c = donnees.size() >= 3 ? donnees[2] : donnees[0];
         donnees = {xDonne ? x : Valeur::scalaire(1), yDonne ? y : Valeur::scalaire(1), c};
     }
+    if (borne) donnees.push_back(bornes);
     return traceImage(it, donnees, nargout, true, direct, basNiveau);
 }
 
