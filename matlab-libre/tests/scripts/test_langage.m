@@ -977,6 +977,27 @@ end
 assert(refusNettoyage);
 disp('onCleanup : ok');
 
+% « The colon is equivalent to using 1:end for that dimension » : x(:) = v
+% remplit un tableau vide sans l'agrandir, et 0 x 3 reste 0 x 3.
+x = zeros(0, 3);
+x(:) = 5;
+assert(isequal(size(x), [0 3]), 'x(:) = v garde la forme d''un tableau vide');
+x = zeros(1, 0);
+try
+    x(:) = [1 2 3];
+    error('essai:rien', 'aucune erreur');
+catch err
+    assert(~strcmp(err.identifier, 'essai:rien') && isequal(size(x), [1 0]), ...
+           'trois valeurs ne tiennent pas dans un tableau vide');
+end
+c = cell(1, 0);
+c(:) = {4};
+assert(isequal(size(c), [1 0]));
+x = [];
+x(:) = [1 2 3];
+assert(isequal(x, [1 2 3]), 'une matrice nulle prend la taille de la valeur');
+disp('x(:) = v sur un vide : ok');
+
 
 %% ------------------------- une poignee appelee en instruction
 % « f() » en instruction ne demande aucune sortie, comme un appel de

@@ -549,7 +549,12 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
     if (idx.size() == 1) {
         std::size_t bmax;
         auto p = positions(idx[0], base.nelem(), true, bmax);
-        if (estColonMagique(idx[0]) && base.estVide() && v.nelem() > 0) {
+        // « x(:) = v » remplit x sans changer sa forme : 0 x 3 reste 0 x 3.
+        // Une matrice nulle, 0 x 0, est aussi celle d'une variable qui
+        // n'existe pas encore : elle prend, elle, la taille de v.
+        const bool nulle = std::all_of(base.dims.begin(), base.dims.end(),
+                                       [](int d) { return d == 0; });
+        if (estColonMagique(idx[0]) && base.estVide() && nulle && v.nelem() > 0) {
             p.resize(v.nelem());
             for (std::size_t k = 0; k < p.size(); ++k) p[k] = k;
             bmax = v.nelem();
