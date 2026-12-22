@@ -487,6 +487,7 @@ FONCTION(fnRepmat) {
         }
     }
     r.normaliserDims();
+    r.simplifierPoignees();  // « repmat(h, 1, 1) » est h
     return {r};
 }
 

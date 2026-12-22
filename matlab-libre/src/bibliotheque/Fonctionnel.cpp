@@ -130,6 +130,41 @@ Options lireOptions(std::vector<Valeur>& args, std::size_t debut) {
     return o;
 }
 
+// Une date, une durée, une catégorie… porte tous ses éléments dans un seul
+// objet : c'est sa classe qui les compte, les joint et les met en forme.
+bool classeAMethode(Interpreteur& it, const Valeur& v, const char* methode) {
+    if (v.classe != Classe::Objet || v.nomObjet.empty()) return false;
+    auto def = it.classeDefinie(v.nomObjet);
+    return def && def->aMethode(methode);
+}
+
+std::size_t nombreElements(Interpreteur& it, const Valeur& v) {
+    if (!classeAMethode(it, v, "numel") && !classeAMethode(it, v, "size")) return v.nelem();
+    const auto r = it.appeler("size", {v}, 1);
+    if (r.empty()) return v.nelem();
+    double n = 1;
+    for (double d : r[0].re) n *= d;
+    return (std::size_t)n;
+}
+
+Valeur assembler(Interpreteur& it, const std::vector<Valeur>& rendus, const Dims& forme) {
+    if (rendus.empty() || !classeAMethode(it, rendus[0], "horzcat"))
+        return reshaperVers(concatener(rendus, 1), forme);
+    if (rendus.size() == 1) return rendus[0];
+    const bool colonne = forme.size() == 2 && forme[1] == 1;
+    auto r = it.appeler(colonne ? "vertcat" : "horzcat", rendus, 1);
+    if (r.empty()) return Valeur::vide();
+    if (colonne || (forme.size() == 2 && forme[0] == 1)) return r[0];
+    if (!classeAMethode(it, r[0], "reshape"))
+        erreur("MATLAB:cellfun:NotAScalarOutput",
+               "Values of class '" + rendus[0].classeNom() +
+                   "' cannot form this array. Set 'UniformOutput' to false.");
+    Valeur dims = Valeur::matrice(1, (int)forme.size());
+    for (std::size_t k = 0; k < forme.size(); ++k) dims.re[k] = forme[k];
+    r = it.appeler("reshape", {r[0], dims}, 1);
+    return r.empty() ? Valeur::vide() : r[0];
+}
+
 std::vector<Valeur> appliquerSur(Interpreteur& it, const Valeur& fonction,
                                  const std::vector<Valeur>& entrees, bool cellule,
                                  const Options& options, int nargout, const Dims& forme,
@@ -175,7 +210,7 @@ std::vector<Valeur> appliquerSur(Interpreteur& it, const Valeur& fonction,
             // tableau, un texte pour des caractères, un tableau d'objets
             // pour des objets.
             for (std::size_t i = 0; i < n; ++i) {
-                if (rendus[i].nelem() != 1)
+                if (nombreElements(it, rendus[i]) != 1)
                     erreur("MATLAB:cellfun:NotAScalarOutput",
                            "Non-scalar in Uniform output. Set 'UniformOutput' to false.");
                 if (rendus[i].classeNom() != rendus[0].classeNom())
@@ -200,7 +235,7 @@ std::vector<Valeur> appliquerSur(Interpreteur& it, const Valeur& fonction,
                     }
                 }
             } else {
-                v = reshaperVers(concatener(rendus, 1), forme);
+                v = assembler(it, rendus, forme);
             }
             sortiesFinales.push_back(v);
         } else {

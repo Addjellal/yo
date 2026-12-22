@@ -751,7 +751,9 @@ Valeur Interpreteur::ecrireElements(Valeur base, std::vector<Valeur>& idx, const
         completerEnumeration(r);
         return r;
     }
-    if (r.nelem() <= nAvant + valeur.nelem()) return r;
+    if (r.nelem() <= nAvant) return r;
+    // « a(end+1) = x », le cas courant, ne laisse aucune case vide.
+    if (idx.size() == 1 && idx[0].nelem() == 1 && r.nelem() == nAvant + 1) return r;
     auto def = classeDefinie(r.nomObjet);
     if (!def || estCarte(r)) return r;
     // Les cases que l'écriture n'a pas touchées : la même écriture, sur un

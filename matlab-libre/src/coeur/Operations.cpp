@@ -986,6 +986,9 @@ static Valeur convertirPour(const Valeur& v, Classe c) {
     }
     Valeur r = v;
     if (v.classe == Classe::Chaine) r = Valeur::texte(v.chaines.empty() ? "" : v.chaines[0]);
+    // Un objet, seul ou en tableau, devient une structure à part : ses
+    // champs se copient, l'objet poignée garde les siens.
+    if (v.classe == Classe::Objet) r = v.enColonnes();
     r.classe = c;
     if (classeEntiere(c))
         for (auto& x : r.re) x = saturer(x, c);

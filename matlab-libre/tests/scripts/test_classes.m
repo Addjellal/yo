@@ -1370,4 +1370,46 @@ assert(~isvalid(g));
 assert(contains(evalc('disp(g)'), 'handle to deleted GrandParentEssai'));
 disp('appel du parent et objets supprimes : ok');
 
+% === tableaux d'objets : cases vides, conversions, fonctions appliquees ====
+% Une case que l'ecriture saute recoit un objet par defaut, meme quand une
+% autre case ecrite existait deja.
+dossierPoints = tempname;
+mkdir(dossierPoints);
+for nom = {'PointValeurEssai', 'PointPoigneeEssai', 'PointAutreEssai'}
+    fid = fopen(fullfile(dossierPoints, [nom{1} '.m']), 'w');
+    parent = ' < handle';
+    if strcmp(nom{1}, 'PointValeurEssai')
+        parent = '';
+    end
+    fprintf(fid, ['classdef %s%s\n properties\n x = 7\n end\n methods\n function o = %s(x)\n' ...
+                  ' if nargin, o.x = x; end\n end\n end\nend\n'], nom{1}, parent, nom{1});
+    fclose(fid);
+end
+addpath(dossierPoints);
+for creer = {@(x) PointValeurEssai(x), @(x) PointPoigneeEssai(x)}
+    p = creer{1};
+    points = [p(1) p(2) p(3)];
+    points([1 5]) = [p(10) p(50)];
+    assert(isequal([points.x], [10 2 3 7 50]));
+end
+% Deux classes de poignees jointes gardent leurs donnees.
+joints = [points(1:2) PointAutreEssai(9)];
+assert(isequal([joints.x], [10 2 9]));
+clear points joints
+rmpath(dossierPoints);
+rmdir(dossierPoints, 's');
+trois = [datetime(2020, 1, 1), datetime(2020, 1, 2), datetime(2020, 1, 3)];
+rendues = arrayfun(@(k) trois(k), 1:3);
+assert(isa(rendues, 'datetime') && isequal(size(rendues), [1 3]) && isequal(rendues, trois));
+durees = arrayfun(@(k) seconds(k), (1:3).');
+assert(isa(durees, 'duration') && isequal(size(durees), [3 1]) && isequal(seconds(durees), (1:3).'));
+genres = cellfun(@(t) categorical({t}), {'a', 'b', 'a'});
+assert(isa(genres, 'categorical') && isequal(cellstr(genres), {'a', 'b', 'a'}));
+lignes = plot(1:3, [1:3; 2:4; 3:5].');
+memes = repmat(lignes(1), 1, 1);
+memes.LineWidth = 4;
+assert(lignes(1).LineWidth == 4 && isequal(size(memes), [1 1]));
+close all
+disp('tableaux d''objets : ok');
+
 disp('classes : toutes les verifications passent');
