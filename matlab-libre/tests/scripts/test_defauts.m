@@ -991,6 +991,11 @@ assert(strcmp(cheminVuDuScript, fullfile(racineVraie, 'sous', 'ouSuisJe')), ...
        'run d''un chemin relatif : %s', cheminVuDuScript);
 rmdir(racineRun, 's');
 
+% --- max et min de deux tableaux vides : la taille qu'ils donnent ensemble ---
+assert(isequal(size(max(zeros(0, 1), zeros(0, 1))), [0 1]) && ...
+       isequal(size(min(zeros(0, 3), 5)), [0 3]) && isequal(size(max(5, [])), [0 0]));
+assert(isequal(max([1 5; 7 2], [], 2), [5; 7]));
+
 disp('defauts : toutes les verifications passent');
 
 function c = compteurCompte()

@@ -321,7 +321,17 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
         std::vector<Valeur> plat = {aplatirColonne(args[0])};
         return extremum(it, plat, nargout, maximum);
     }
-    if (args.size() >= 2 && !args[1].estVide()) {
+    // « max(A, B) » aussi quand B est vide : le résultat l'est, à la taille que
+    // donnent les deux. Des tailles sans rapport, « max([1 2 3], []) », restent
+    // lues comme « max(A, [], dim) ».
+    bool compatibles = args.size() == 2;
+    if (compatibles)
+        for (std::size_t k = 0; k < std::max(args[0].dims.size(), args[1].dims.size()); ++k) {
+            const int da = k < args[0].dims.size() ? args[0].dims[k] : 1;
+            const int db = k < args[1].dims.size() ? args[1].dims[k] : 1;
+            compatibles = compatibles && (da == db || da == 1 || db == 1);
+        }
+    if (args.size() >= 2 && (!args[1].estVide() || compatibles)) {
         Valeur a = enDouble(args[0]), b = enDouble(args[1]);
         Classe cr = classeResultat(args[0], args[1], nom);
         // int64 et uint64 : la comparaison exacte, élément par élément ; un
