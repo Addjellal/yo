@@ -5,6 +5,7 @@
 // seul « switch » à tenir, et l'arbre se sérialise sans effort.
 #pragma once
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -44,6 +45,11 @@ struct Noeud {
     bool imaginaire = false;
     bool afficher = false;          // instruction sans point-virgule
     bool drapeau = false;           // « else » présent, « otherwise » présent…
+    // Une expression qui peut se calculer sur des doubles, sans fabriquer de
+    // valeurs (Interpreteur::reelDirect) : sa hauteur, nulle si elle ne le
+    // peut pas ; et l'opérateur, en un caractère. L'analyseur les pose.
+    unsigned char direct = 0;
+    char op = 0;
     int ligne = 0;
     std::vector<NoeudPtr> enfants;
     std::vector<NoeudPtr> cibles;   // membres de gauche d'une affectation
@@ -55,6 +61,48 @@ struct Noeud {
         auto n = std::make_shared<Noeud>();
         n->type = t;
         return n;
+    }
+
+    // Pose « direct » et « op », une fois les enfants connus.
+    void marquerDirect() {
+        static constexpr unsigned char kHauteurMax = 12;
+        direct = 0;
+        op = 0;
+        unsigned char h = 0;
+        auto ajouter = [&h](const NoeudPtr& e) {
+            const unsigned char d =
+                !e || (e->type == TypeN::Nombre && e->imaginaire) ? 0
+                : e->type == TypeN::Nombre || e->type == TypeN::Ident ? 1
+                                                                      : e->direct;
+            h = std::max(h, d);
+            return d > 0 && d < kHauteurMax;
+        };
+        if (type == TypeN::OpBinaire) {
+            static const struct { const char* texte; char op; } connus[] = {
+                {"+", '+'}, {"-", '-'}, {"*", '*'}, {".*", '*'}, {"/", '/'}, {"./", '/'},
+                {"^", '^'}, {".^", '^'}, {"<", '<'}, {"<=", 'l'}, {">", '>'}, {">=", 'g'},
+                {"==", '='}, {"~=", '!'}, {"&&", '&'}, {"||", '|'}};
+            for (const auto& c : connus)
+                if (texte == c.texte) op = c.op;
+            if (!op || op == '&' || op == '|' || enfants.size() != 2) return;
+        } else if (type == TypeN::OpUnaire) {
+            op = texte == "-" ? 'm' : texte == "~" ? '~' : 0;
+            if (!op || enfants.size() != 1) return;
+        } else if (type == TypeN::Acces) {
+            // v(k) ou v(i,j), d'une variable
+            if (acces.size() != 1 || acces[0].genre != '(' || acces[0].nomValeur ||
+                acces[0].args.empty() || acces[0].args.size() > 2 || enfants.size() != 1 ||
+                !enfants[0] || enfants[0]->type != TypeN::Ident)
+                return;
+            for (const auto& a : acces[0].args)
+                if (!ajouter(a)) return;
+        } else {
+            return;
+        }
+        if (type != TypeN::Acces)
+            for (const auto& e : enfants)
+                if (!ajouter(e)) return;
+        direct = (unsigned char)(h + 1);
     }
 
     Noeud() = default;

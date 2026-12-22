@@ -207,10 +207,26 @@ posée dans la chasse d'Helvetica que la mise en page suppose.
 
 ## Ce que coûte un interpréteur à parcours d'arbre
 
-Une instruction scalaire coûte de l'ordre d'une demi-microseconde
-(`s = s + k*0.5`, mesuré par l'audit de reprise), dont un quart en
-allocations : chaque scalaire est une `Valeur` qui alloue ses dimensions
-et son tampon. Les opérations vectorisées, elles, tournent à la vitesse du
+Une instruction scalaire (`s = s + k*0.5`) coûte environ un dixième de
+microseconde. Trois choses y tiennent :
+
+- **Le calcul direct.** L'analyseur marque les expressions dont toutes les
+  feuilles sont des nombres, des variables ou un élément `v(i)`, `v(i,j)`
+  (`Noeud::direct`). Si les variables sont bien des doubles scalaires,
+  `Interpreteur::reelDirect` calcule sur des `double`, et le résultat
+  s'écrit dans la case de la variable. Au premier doute — une matrice, un
+  complexe, un indice faux — il renonce sans avoir rien fait, et
+  l'évaluation ordinaire reprend l'expression entière. Une règle à tenir :
+  ce chemin ne fait que lire, et ne donne aucun message.
+- **Les petits blocs.** Une `Valeur` garde quatre dimensions sur place
+  (`Dimensions.h`), et le tampon d'un scalaire rendu sert au suivant
+  (`Reserve.h`, une réserve par fil, éteinte sous ASan et TSan).
+- **`return`, `break` et `continue`** remontent par une valeur rendue
+  (`Interpreteur::Flux`). Une exception C++ coûtait une dizaine de
+  microsecondes ; il n'en part plus qu'à la frontière d'un `eval` ou d'un
+  travailleur parallèle.
+
+Les opérations vectorisées, elles, tournent à la vitesse du
 C++ : `sum(x)` sur un million d'éléments est une boucle native. La règle
 est donc celle de MATLAB — vectoriser plutôt que boucler — et elle est ici
 plus impérieuse encore.

@@ -513,6 +513,7 @@ NoeudPtr Analyseur::affectationOuExpression() {
             auto bin = Noeud::creer(TypeN::OpBinaire);
             bin->texte = op;
             bin->enfants = {gauche, droite};
+            bin->marquerDirect();
             auto n = Noeud::creer(TypeN::Affectation);
             n->ligne = ligne;
             n->cibles = {gauche};
@@ -530,6 +531,7 @@ NoeudPtr Analyseur::affectationOuExpression() {
         auto un = Noeud::creer(TypeN::Nombre);
         un->nombre = 1;
         bin->enfants = {gauche, un};
+        bin->marquerDirect();
         auto n = Noeud::creer(TypeN::Affectation);
         n->ligne = ligne;
         n->cibles = {gauche};
@@ -1100,6 +1102,7 @@ static NoeudPtr binaire(const std::string& op, NoeudPtr a, NoeudPtr b) {
     auto n = Noeud::creer(TypeN::OpBinaire);
     n->texte = op;
     n->enfants = {a, b};
+    n->marquerDirect();
     return n;
 }
 
@@ -1212,6 +1215,7 @@ NoeudPtr Analyseur::unaire() {
             n->texte = "+";
         }
         n->enfants = {unaire()};
+        n->marquerDirect();
         return n;
     }
     return puissance();
@@ -1232,6 +1236,7 @@ NoeudPtr Analyseur::puissance() {
             auto nu = Noeud::creer(TypeN::OpUnaire);
             nu->texte = u;
             nu->enfants = {postfixe()};
+            nu->marquerDirect();
             b = nu;
         } else {
             b = postfixe();
@@ -1354,6 +1359,7 @@ NoeudPtr Analyseur::postfixe() {
             break;
         }
     }
+    if (acces) acces->marquerDirect();
     return acces ? acces : base;
 }
 

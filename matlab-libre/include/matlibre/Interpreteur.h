@@ -138,9 +138,13 @@ public:
                          const std::vector<Valeur>& arguments = {});
     void executerBloc(const NoeudPtr& b);
     void executerInstruction(const NoeudPtr& n);
-    // Le corps d'executerInstruction : celle-ci n'y ajoute que la
-    // conversion d'un manque de mémoire en erreur MATLAB.
-    void executerInstructionBrute(const NoeudPtr& n);
+    // Ce qui reste à faire après une instruction : la suivante, ou remonter
+    // jusqu'à la boucle (break, continue) ou jusqu'à l'appel (return).
+    enum class Flux { Suite, Rupture, Continuer, Retour };
+    // Les mêmes qu'executerBloc et executerInstruction, qui lèvent une
+    // exception à la place : à préférer dans l'interpréteur.
+    Flux suivreBloc(const NoeudPtr& b);
+    Flux suivreInstruction(const NoeudPtr& n);
     // Un opérateur sur des opérandes déjà évalués, objets compris.
     std::vector<Valeur> appliquerBinaire(const std::string& op, const Valeur& a, const Valeur& b);
     std::vector<Valeur> appliquerUnaire(const std::string& op, const Valeur& a);
@@ -499,6 +503,18 @@ public:
                                        int position, int total);
 
 private:
+    // Le corps de suivreInstruction : celle-ci n'y ajoute que la
+    // conversion d'un manque de mémoire en erreur MATLAB.
+    Flux executerInstructionBrute(const NoeudPtr& n);
+    bool finitBoucle(const NoeudPtr& corps, Flux& flux);
+    static void leverFlux(Flux flux);
+    // Le calcul direct d'une expression sur des doubles (Noeud::direct).
+    bool reelDirect(const Noeud& n, double& r, bool& logique) const;
+    bool condition(const NoeudPtr& n);
+    void ecrireReel(const std::string& nom, double r);
+    bool ecrireElementReel(const Noeud& cible, double r);
+    static bool rangDirect(const Valeur& v, const double* indices, std::size_t nombre,
+                           std::size_t& rang);
     std::vector<std::shared_ptr<Portee>> piles_;
     // Portée à rattacher au prochain appel d'une fonction imbriquée.
     std::shared_ptr<Portee> englobanteEnAttente_;

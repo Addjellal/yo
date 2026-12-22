@@ -1336,7 +1336,7 @@ std::vector<Valeur> regexpInterne(std::vector<Valeur>& args, int nargout, bool i
                std::string(nom) + ": the text and pattern cell arrays must have the same "
                "number of elements (" + std::to_string(textes.size()) + " and " +
                std::to_string(motifs.size()) + ").");
-    std::vector<int> dims = tableauTextes ? args[0].dims : args[1].dims;
+    Dims dims = tableauTextes ? args[0].dims : args[1].dims;
     std::size_t n = tableauTextes ? textes.size() : motifs.size();
     std::vector<Valeur> sousArgs = args;
     auto appeler = [&](const std::string& t, const std::string& m) {
