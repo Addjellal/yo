@@ -98,9 +98,11 @@ void Analyseur::erreurSyntaxe(const std::string& msg) const {
 
 // --------------------------------------------------------------- unité
 
-UniteCompilee compiler(const std::string& source, const std::string& origine) {
+UniteCompilee compiler(const std::string& source, const std::string& origine,
+                       std::function<bool(const std::string&)> estVariable) {
     Lexeur l(source);
     Analyseur a(l.analyser(), origine);
+    a.consulterVariables(std::move(estVariable));
     return a.analyserUnite();
 }
 
@@ -233,9 +235,13 @@ bool Analyseur::ressembleCommande() const {
     const Jeton& t = jeton();
     if (t.genre != Genre::Ident) return false;
     // Une variable ne se commande pas : « x -1 » est une soustraction.
-    if (variablesVues_.count(t.texte) && !commandesConnues().count(t.texte)) return false;
+    // L'espace de travail compte aussi (« MATLAB uses syntactic rules, the
+    // current workspace, and path »), sauf dans une fonction, qui a le sien.
     const Jeton& s = jeton(1);
     if (!s.espaceAvant) return false;
+    const bool variable = variablesVues_.count(t.texte) != 0 ||
+                          (estVariable_ && nomFonction_.empty() && estVariable_(t.texte));
+    if (variable && !commandesConnues().count(t.texte)) return false;
 
     // Un mot-cle en argument reste un mot : « dbstop if error » et
     // « warning off all » sont des commandes, pas des « if » ni des
@@ -273,7 +279,20 @@ bool Analyseur::ressembleCommande() const {
         (s.texte == "-" || s.texte == "+" || s.texte == "~" || s.texte == "@" ||
          s.texte == "/" || s.texte == "\\"))
         return true;
-    return false;
+    if (variable || s.genre != Genre::Operateur) return false;
+    // « Space after an identifier, but not after a potential operator,
+    // implies a function call using command syntax » : « ls ./d » appelle
+    // ls('./d') (page « Choose Command Syntax or Function Syntax »). Il en
+    // va de même de tout opérateur, sauf ceux qui affectent.
+    static const std::set<std::string> operateurs = {
+        ".*", "./", ".\\", ".^", "*", "^", "==", "~=", "<", ">", "<=", ">=",
+        "&", "|", "&&", "||", ":", "--"};
+    const Jeton& u = jeton(2);
+    const bool dernier = u.genre == Genre::NouvelleLigne || u.genre == Genre::Fin ||
+                         u.estOp(";") || u.estOp(",");
+    // « cd . », « cd .. », « who * » : le signe est le mot entier.
+    if (dernier) return s.texte == "." || s.texte == "*";
+    return s.texte == "." ? !s.espaceApres : operateurs.count(s.texte) != 0 && !s.espaceApres;
 }
 
 // Retient un nom affecté. Seul le nom compte : « a(3) = 1 » fait de « a »

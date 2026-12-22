@@ -7,6 +7,7 @@
 // La puissance est associative à gauche : 2^3^2 vaut 64, comme dans MATLAB.
 #pragma once
 
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -22,6 +23,9 @@ public:
 
     UniteCompilee analyserUnite();  // un fichier entier
     NoeudPtr analyserBloc();        // une suite d'instructions (eval, REPL)
+    void consulterVariables(std::function<bool(const std::string&)> f) {
+        estVariable_ = std::move(f);
+    }
 
 private:
     // La profondeur de la descente récursive. Au-delà de PROFONDEUR_MAX
@@ -81,6 +85,7 @@ private:
     // syntaxe commande et une expression : « x -1 » soustrait quand x est
     // une variable, et appelle x('-1') quand c'est une fonction.
     std::set<std::string> variablesVues_;
+    std::function<bool(const std::string&)> estVariable_;
     std::string nomFonction_;  // la fonction dont on lit le corps
     void noterVariable(const NoeudPtr& cible);
 
@@ -121,7 +126,10 @@ private:
     bool nouvelElement() const;
 };
 
-UniteCompilee compiler(const std::string& source, const std::string& origine);
+// ESTVARIABLE dit si un nom est deja une variable de l'espace de travail :
+// a l'invite, « a -b » y soustrait, et n'appelle pas la fonction a.
+UniteCompilee compiler(const std::string& source, const std::string& origine,
+                       std::function<bool(const std::string&)> estVariable = nullptr);
 NoeudPtr compilerBloc(const std::string& source, const std::string& origine);
 
 }  // namespace matlibre

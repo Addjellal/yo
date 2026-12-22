@@ -213,6 +213,19 @@ sortieCmd = evalc('commandeDEssai /a/b-c-5bbd/d');
 assert(~isempty(strfind(sortieCmd, '/a/b-c-5bbd/d')));
 sortieCmd = evalc('commandeDEssai \\serveur\\part');
 assert(~isempty(strfind(sortieCmd, '\\serveur\\part')));
+% De meme tout operateur colle au mot et detache du nom : « ls ./d »
+% appelle ls('./d') (page « Choose Command Syntax or Function Syntax »).
+for motCmd = {'./d', '../a/b.m', '..', '.', '*.m', '*x', '==d', '<d', '.^2', '--help'}
+    sortieCmd = evalc(['commandeDEssai ' motCmd{1}]);
+    assert(~isempty(strfind(sortieCmd, motCmd{1})), motCmd{1});
+end
+% L'espace de travail compte : a l'invite, « a -b » soustrait.
+dixCmd = 10; deuxCmd = 2;
+assert(eval('dixCmd -deuxCmd') == 8);
+eval('dixCmd ./deuxCmd;');
+assert(ans == 5);
+eval('dixCmd *deuxCmd;');
+assert(ans == 20);
 % Une variable, elle, se divise toujours : les espaces ne changent rien.
 sixDivise = 6; troisDivise = 3;
 assert(sixDivise /troisDivise == 2);

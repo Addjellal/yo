@@ -1778,8 +1778,14 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     // « s = 'eval(s)'; eval(s) » se rappelle sans empiler de portée : la
     // pile se mesure aussi à chaque texte exécuté.
     exigerPile((int)piles_.size() + niveauExecution_);
+    // Un pas a pas qui a mene au bout du script finit avec lui : la
+    // commande suivante s'arretait sinon des sa premiere instruction.
+    if (niveauExecution_ == 0 && !debogueur.enPause)
+        debogueur.action = ActionDebogueur::Continuer;
     GardeNiveau niveau(niveauExecution_);
-    UniteCompilee u = compiler(source, origine);
+    UniteCompilee u = compiler(source, origine, [this](const std::string& nom) {
+        return trouverVariable(nom) != nullptr;
+    });
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions);
         retenirClasse(c);

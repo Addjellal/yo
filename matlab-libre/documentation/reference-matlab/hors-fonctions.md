@@ -312,6 +312,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   lecture de « attempts N matches and replacements », à confronter à
   MATLAB ; deux cellules de tailles différentes sont refusées
   (`MatLibre:regexprep:nombreRemplacements`, texte propre à MatLibre).
+  Des options écrites dans le motif, seules `(?i)` et `(?-i)` en tête
+  sont lues ; `(?i:...)`, `(?s)`, `(?m)`, `(?x)` manquent.
+- **La syntaxe commande** suit la règle de la page « Choose Command Syntax
+  or Function Syntax » : une espace avant l'opérateur et aucune après
+  (`ls ./d`) appellent la fonction, avec tout opérateur sauf `=`. La page
+  dit que l'espace de travail compte, sans dire comment : ici, un nom qui
+  est déjà une variable donne une opération (`a -b` soustrait). Les
+  crochets et les accolades (`disp [1 2]`) ne sont pas lus ainsi.
 - **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
   suit pas les liens symboliques que MATLAB résout (« resolves all path
   names containing '.', '..', and symbolic links »), comme `addpath`.
