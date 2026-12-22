@@ -269,10 +269,10 @@ function [gain, colonnes] = analyserTerme(terme, table, origine)
         terme = strtrim(terme(2:end));
     end
     % Un gain explicite, écrit devant le nom.
-    facteur = regexp(terme, '^\s*([0-9.]+([eE][+-]?\d+)?)\s*\*\s*(.*)$', 'tokens', 'once');
+    facteur = regexp(terme, '^\s*([0-9.]+(?:[eE][+-]?\d+)?)\s*\*\s*(.*)$', 'tokens', 'once');
     if ~isempty(facteur)
         gain = gain * str2double(facteur{1});
-        terme = strtrim(facteur{3});
+        terme = strtrim(facteur{2});
     end
     parties = regexp(terme, '^([A-Za-z]\w*)\s*(?:\(([^)]*)\))?$', 'tokens', 'once');
     if isempty(parties)

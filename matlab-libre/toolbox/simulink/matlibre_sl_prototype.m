@@ -30,15 +30,15 @@ function [sorties, nom, entrees] = matlibre_sl_prototype(texte)
         gauche = strtrim(t(1:egal - 1));
         t = strtrim(t(egal + 1:end));
     end
-    jetons = regexp(t, '^([A-Za-z]\w*(\.[A-Za-z]\w*)?)\s*(\((.*)\))?\s*$', 'tokens', 'once');
+    jetons = regexp(t, '^([A-Za-z]\w*(?:\.[A-Za-z]\w*)?)\s*(?:\((.*)\))?\s*$', 'tokens', 'once');
     if isempty(jetons)
         return
     end
     gauche = regexprep(gauche, '^\[|\]$', '');
     sorties = noms(gauche);
     entrees = {};
-    if numel(jetons) >= 4
-        entrees = noms(jetons{4});
+    if numel(jetons) >= 2
+        entrees = noms(jetons{2});
     end
     if any(cellfun(@isempty, regexp([sorties, entrees], '^[A-Za-z]\w*$', 'once')))
         sorties = {};

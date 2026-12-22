@@ -306,15 +306,28 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   refer to this property access the property of the class defining the
   method »). Les méthodes du parent y ont accès, mais lisent la valeur
   de la sous-classe.
-- **Expressions régulières** : le moteur est celui d'ECMAScript (la
-  bibliothèque standard du C++), auquel MatLibre ajoute les groupes
-  nommés et les ancres de mot `\<` et `\>`, le mot étant fait des
-  caractères de `\w`, `[a-zA-Z_0-9]` (la page ne le dit que de `\w`).
-  Manquent la régression arrière (`(?<=`), les options `'lineanchors'`,
-  `'freespacing'`, `'dotexceptnewline'`, `'preservecase'` et la
-  N-ième occurrence de `regexprep`, les expressions dynamiques
-  (`${cmd}`, `(??@cmd)`), et un réglage que MATLAB fait par défaut :
-  `'dotall'` (le point ne prend pas ici la fin de ligne). « Ignore zero
+- **Expressions régulières** : le moteur est écrit pour MatLibre
+  (`src/bibliotheque/ExpressionReguliere.cpp`) d'après les pages `regexp`,
+  `regexprep`, « Regular Expressions », « Tokens » et « Dynamic Regular
+  Expressions » : assertions avant et arrière, quantificateurs paresseux
+  et possessifs, groupes atomiques, conditions, expressions dynamiques,
+  `${cmd}`, et toutes les options. Trois choses surprennent qui vient
+  d'ailleurs, et suivent ces pages : `\b` est le retour arrière et non une
+  frontière de mot (`\<` et `\>`), le point prend la fin de ligne
+  (`'dotall'`), et un groupe dans un groupe n'est pas un jeton (« Only the
+  highest level parentheses are used »).
+  Les pages se taisent, et MatLibre choisit : sans groupe dans le motif,
+  `'tokens'` rend des cellules vides ; le mot de `\<` et `\>` est fait des
+  caractères de `\w`, `[a-zA-Z_0-9]` (un octet : une lettre accentuée n'en
+  est pas une) ; l'assertion arrière peut avoir une longueur variable ;
+  `(?i)` au milieu d'un motif vaut jusqu'à la fin de son groupe ; un groupe
+  nommé dans un autre garde sa valeur pour `'names'` et `\k<nom>` ; un
+  groupe d'une branche `|` non prise n'est pas un jeton (`ted` donne `t`
+  et `d` pour `and(y|rew)|(t)e(d)`, comme le tableau de la page), et
+  `$1` de `regexprep` compte de même ; un jeton vide rend fausse la
+  condition `(?(1)…)`, comme dans l'exemple `Mr(s?)` ; une option inconnue
+  est ignorée ; après les sorties demandées viennent les autres, dans
+  l'ordre de la page. « Ignore zero
   length matches » se lit à la lettre : la correspondance vide trouvée
   est écartée (gardée avec `'emptymatch'`) et la recherche reprend un
   caractère plus loin, sans chercher au même endroit une correspondance
@@ -334,8 +347,6 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   lecture de « attempts N matches and replacements », à confronter à
   MATLAB ; deux cellules de tailles différentes sont refusées
   (`MatLibre:regexprep:nombreRemplacements`, texte propre à MatLibre).
-  Des options écrites dans le motif, seules `(?i)` et `(?-i)` en tête
-  sont lues ; `(?i:...)`, `(?s)`, `(?m)`, `(?x)` manquent.
 - **La syntaxe commande** suit la règle de la page « Choose Command Syntax
   or Function Syntax » : une espace avant l'opérateur et aucune après
   (`ls ./d`) appellent la fonction, avec tout opérateur sauf `=`. La page
@@ -343,6 +354,18 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   est une variable quand la ligne s'exécute donne une opération (`a -b`
   soustrait), dans un script comme à l'invite. Les
   crochets et les accolades (`disp [1 2]`) ne sont pas lus ainsi.
+  Des guillemets restent dans l'argument (`disp "string"` vaut
+  `disp('"string"')`), et ce qu'ils entourent n'est pas coupé aux espaces :
+  la page ne le dit pas.
+- **Matrices creuses** : la page « Sparse Matrix Operations » règle les opérations mêlées
+  (« S+F, S*F, and F\S are full, while S.*F and S&F are sparse »), et la
+  concaténation rend un creux dès qu'un opérande numérique l'est. Elle ne
+  dit rien d'un creux 1×1 dans une plage (`1:sparse(3)`) ou un `for` :
+  il y vaut son nombre, et la plage est pleine.
+- **`sort`, `unique`, `ismember` de poignées** (objets graphiques, objets
+  « handle ») : l'ordre est « purely arbitrary », le même pendant toute la
+  session. La page `sort` ne cite pas ces objets, `unique` et `ismember`
+  si ; une matrice de poignées ne se trie pas.
 - **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
   suit pas les liens symboliques que MATLAB résout (« resolves all path
   names containing '.', '..', and symbolic links »), comme `addpath`.

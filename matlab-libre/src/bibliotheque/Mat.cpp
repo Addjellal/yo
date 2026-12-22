@@ -11,13 +11,14 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <regex>
+#include <memory>
 #include <set>
 #include <sstream>
 
 #include "matlibre/Affichage.h"
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/ExpressionReguliere.h"
 #include "matlibre/FichierMat.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -48,7 +49,8 @@ std::string avecExtension(const std::string& nom) {
 
 // Les motifs de MATLAB : « save f a* » sauve tout ce qui commence par a.
 // Le joker devient une expression régulière ancrée aux deux bouts.
-std::regex motifVersRegex(const std::string& motif) {
+using Motif = std::shared_ptr<const ExpressionReguliere>;
+Motif motifVersRegex(const std::string& motif) {
     std::string r = "^";
     for (char c : motif) {
         if (c == '*') r += ".*";
@@ -57,7 +59,7 @@ std::regex motifVersRegex(const std::string& motif) {
         else r += c;
     }
     r += "$";
-    return std::regex(r);
+    return ExpressionReguliere::compiler(r);
 }
 
 // L'écriture en texte de « -ascii » : les nombres, séparés par des
@@ -231,9 +233,9 @@ FONCTION(fnSave) {
                     aEcrire.push_back({motif, it.lireVariable(motif), false, {}});
                 continue;
             }
-            std::regex r = parRegex ? std::regex(motif) : motifVersRegex(motif);
+            const Motif r = parRegex ? ExpressionReguliere::compiler(motif) : motifVersRegex(motif);
             for (const std::string& nom : noms)
-                if (std::regex_search(nom, r) && deja.insert(nom).second)
+                if (r->chercher(nom) && deja.insert(nom).second)
                     aEcrire.push_back({nom, it.lireVariable(nom), false, {}});
         }
     }
@@ -350,10 +352,10 @@ FONCTION(fnLoad) {
     if (!motifs.empty()) {
         std::vector<VariableMat> gardees;
         for (const std::string& motif : motifs) {
-            std::regex r = parRegex ? std::regex(motif) : motifVersRegex(motif);
+            const Motif r = parRegex ? ExpressionReguliere::compiler(motif) : motifVersRegex(motif);
             bool trouve = false;
             for (const VariableMat& v : variables)
-                if (std::regex_search(v.nom, r)) {
+                if (r->chercher(v.nom)) {
                     gardees.push_back(v);
                     trouve = true;
                 }
