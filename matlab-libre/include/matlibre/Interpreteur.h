@@ -302,6 +302,10 @@ public:
     bool enConstructionEnumeration = false;
     bool estEnumeration(const Valeur& v) const;
     void completerEnumeration(Valeur& v);
+    // Ecrit VALEUR dans BASE(idx), et comble les trous d'un tableau
+    // d'objets agrandi par des objets batis sans argument.
+    Valeur ecrireElements(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur,
+                          char genre);
     bool baseEnumeration(const std::shared_ptr<DefinitionClasse>& def, Classe& base);
     Valeur membreEnumeration(const std::shared_ptr<DefinitionClasse>& def,
                              const std::string& nom);

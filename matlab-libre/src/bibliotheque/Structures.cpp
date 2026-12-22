@@ -32,11 +32,9 @@ FONCTION(fnStruct) {
         const Valeur& a = args[0];
         if (a.classe == Classe::Structure) return {a};
         if (a.classe == Classe::Objet && a.st) {
-            Valeur r = a;
+            Valeur r = a.enColonnes();
             r.classe = Classe::Structure;
             r.nomObjet.clear();
-            r.poigneeObjet = false;
-            r.st = std::make_shared<ChampsStructure>(*a.st);
             return {r};
         }
         if (a.estVide() && a.classe != Classe::Cellule) {

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <memory>
 
+#include "matlibre/Bibliotheque.h"
 #include "matlibre/Creux.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
@@ -84,6 +85,17 @@ static Valeur coquilleVide(const Valeur& modele, const Dims& d) {
         case Classe::Structure:
         case Classe::Objet:
             r.st = std::make_shared<ChampsStructure>();
+            if (modele.classe == Classe::Objet && modele.poigneeObjet) {
+                r.poigneeObjet = true;
+                r.cellules.assign(n, Valeur::vide());
+                // Vide, il garde les noms de ses propriétés.
+                if (n == 0)
+                    for (const auto& nom : modele.champs()) {
+                        r.st->ordre.push_back(nom);
+                        r.st->champs[nom] = {};
+                    }
+                break;
+            }
             if (modele.st) {
                 r.st->ordre = modele.st->ordre;
                 for (const auto& nom : modele.st->ordre)
@@ -109,6 +121,15 @@ static void copierCase(Valeur& dst, std::size_t di, const Valeur& src, std::size
             break;
         case Classe::Structure:
         case Classe::Objet: {
+            if (dst.tableauPoignees()) {
+                if (src.classe != Classe::Objet)
+                    erreur("MATLAB:UnableToConvert",
+                           "Unable to perform assignment because value of type '" +
+                               src.classeNom() + "' is not convertible to '" + dst.nomObjet +
+                               "'.");
+                dst.cellules[di] = si < src.nelem() ? src.poigneeA(si) : Valeur::vide();
+                break;
+            }
             // Écrire une structure dans un tableau de structures peut y
             // introduire des champs nouveaux : MATLAB les ajoute alors à
             // tout le tableau, vides ailleurs (« s(1).a = 1; s(1).b = 2 »).
@@ -287,6 +308,7 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
         for (std::size_t k = 0; k < r.cellules.size(); ++k) liste.push_back(r.cellules[k]);
         return liste;
     }
+    r.simplifierPoignees();
     // Un extrait d'un tableau complexe dont les parties imaginaires sont
     // toutes nulles est réel, comme dans MATLAB : z = [1+2i 3] ; z(2) vaut 3.
     r.compacter();
@@ -362,6 +384,13 @@ static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx);
 
 // « x(i) = [] », et les entiers exacts qui restent (Entiers64.h).
 static Valeur supprimer(const Valeur& base, std::vector<Valeur>& idx) {
+    if (base.classe == Classe::Objet && base.poigneeObjet) {
+        Valeur r = base;
+        r.versTableauPoignees();
+        r = supprimerBrut(r, idx);
+        r.simplifierPoignees();
+        return r;
+    }
     if (!aEntiers64(base)) return supprimerBrut(base, idx);
     std::vector<Valeur> idxOmbre = idx;
     Valeur r = supprimerBrut(base, idx);
@@ -438,8 +467,13 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
 // L'écriture à des indices, et les entiers exacts qu'elle déplace : la même
 // écriture, rejouée sur des ombres, dit d'où vient chaque élément.
 static Valeur ecrire(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur, char genre) {
-    if (genre != '(' || !sourceEntiers64({&base, &valeur}))
-        return ecrireBrut(std::move(base), idx, valeur, genre);
+    if (genre == '(' && base.classe == Classe::Objet && base.poigneeObjet)
+        base.versTableauPoignees();
+    if (genre != '(' || !sourceEntiers64({&base, &valeur})) {
+        Valeur r = ecrireBrut(std::move(base), idx, valeur, genre);
+        r.simplifierPoignees();
+        return r;
+    }
     const Valeur avant = base;
     std::vector<Valeur> idxOmbre = idx;
     Valeur r = ecrireBrut(std::move(base), idx, valeur, genre);
@@ -468,12 +502,16 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
         v = c;
     }
     Classe cible = classeApresAffectation(base, v);
+    // « p = C.empty; p(3) = objet » : le tableau vide devient l'un des siens.
+    if (cible == Classe::Objet && base.classe == Classe::Objet && base.estVide() &&
+        v.poigneeObjet && !base.poigneeObjet)
+        base = coquilleVide(v, base.dims);
     if (base.classe != cible) {
         Valeur nb = base;
         if (base.estVide() && base.classe != cible) {
             nb = coquilleVide(v, base.dims);
             nb.classe = cible;
-            if (cible == Classe::Structure || cible == Classe::Objet) {
+            if ((cible == Classe::Structure || cible == Classe::Objet) && !nb.poigneeObjet) {
                 nb.st = std::make_shared<ChampsStructure>();
                 if (v.st) nb.st->ordre = v.st->ordre;
                 for (const auto& nom : nb.st->ordre) nb.st->champs[nom] = {};
@@ -699,11 +737,49 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
     return true;
 }
 
+// Un tableau d'objets agrandi au-delà de sa fin : « MATLAB calls the
+// no-argument constructor once and copies that value to all the remaining
+// elements in the array » ; pour une classe « handle », MATLAB « Creates
+// unique handles for each element of the array ».
+Valeur Interpreteur::ecrireElements(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur,
+                                    char genre) {
+    const Dims avant = base.dims;
+    const std::size_t nAvant = base.nelem();
+    Valeur r = ecrire(std::move(base), idx, valeur, genre);
+    if (genre != '(' || r.classe != Classe::Objet) return r;
+    if (estEnumeration(r)) {
+        completerEnumeration(r);
+        return r;
+    }
+    if (r.nelem() <= nAvant + valeur.nelem()) return r;
+    auto def = classeDefinie(r.nomObjet);
+    if (!def || estCarte(r)) return r;
+    // Les cases que l'écriture n'a pas touchées : la même écriture, sur un
+    // tableau de nombres, y laisse des zéros.
+    const Valeur ecrites = ecrire(Valeur::matriceDims(avant, 1.0), idx, Valeur::scalaire(1), '(');
+    std::vector<std::size_t> trous;
+    for (std::size_t k = 0; k < r.nelem() && k < ecrites.re.size(); ++k)
+        if (ecrites.re[k] == 0) trous.push_back(k);
+    if (trous.empty()) return r;
+    std::vector<Valeur> aucun;
+    const Valeur modele = construireObjet(*this, def, aucun);
+    if (!modele.st) return r;
+    for (std::size_t k : trous) {
+        if (r.tableauPoignees()) {
+            r.cellules[k] = modele;
+            r.cellules[k].st = std::make_shared<ChampsStructure>(*modele.st);
+        } else {
+            for (const auto& nom : modele.champs()) r.poserChamp(nom, modele.champ(nom, 0), k);
+        }
+    }
+    return r;
+}
+
 // Écriture par indices déjà évalués : c'est « ecrire » rendu accessible aux
 // autres unités, notamment à l'exécution parallèle de parfor.
 Valeur Interpreteur::ecrireIndex(Valeur base, std::vector<Valeur>& idx, const Valeur& v,
                                  char genre) {
-    return ecrire(std::move(base), idx, v, genre);
+    return ecrireElements(std::move(base), idx, v, genre);
 }
 
 Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>& chaine,
@@ -763,6 +839,10 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
         // comme dans MATLAB, de modifier un objet poignée rangé dans une
         // propriété en lecture seule (« a.PropHandle.Hprop = 7 »).
         if (base.classe == Classe::Objet && !estCarte(base)) {
+            if (base.nelem() > 1)
+                erreur("MATLAB:index:expected_one_output_from_expression",
+                       "Expected one output from a curly brace or dot indexing expression, "
+                       "but there were " + std::to_string(base.nelem()) + " results.");
             if (k + 1 == chaine.size()) {
                 const bool poignee = base.poigneeObjet;
                 Valeur r = ecrireProprieteObjet(std::move(base), nom, v);
@@ -821,8 +901,7 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
         // Les indices ont pu appeler du code qui a posé le drapeau.
         affectationParPoignee_ = false;
         if (suppression && e.genre == '(') return supprimer(base, idx);
-        Valeur r = ecrire(std::move(base), idx, v, e.genre);
-        if (e.genre == '(' && estEnumeration(r)) completerEnumeration(r);
+        Valeur r = ecrireElements(std::move(base), idx, v, e.genre);
         affectationParPoignee_ = false;
         return r;
     }
@@ -840,11 +919,18 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
         existe = false;
         sous = Valeur::vide();
     }
-    (void)existe;
+    // « a(4).Prop = v » au-delà de la fin d'un tableau d'objets : la case
+    // naît d'un objet bâti sans argument.
+    if (!existe && e.genre == '(' && base.classe == Classe::Objet && chaine[k + 1].genre != '(') {
+        auto def = classeDefinie(base.nomObjet);
+        if (def && !def->estEnumeration()) {
+            std::vector<Valeur> aucun;
+            sous = construireObjet(*this, def, aucun);
+        }
+    }
     Valeur nouvelle = affecterIndex(std::move(sous), chaine, k + 1, v, suppression);
-    const bool parPoignee = affectationParPoignee_;
-    Valeur r = ecrire(std::move(base), idx, nouvelle, e.genre);
-    if (e.genre == '(' && estEnumeration(r)) completerEnumeration(r);
+    const bool parPoignee = affectationParPoignee_ && existe;
+    Valeur r = ecrireElements(std::move(base), idx, nouvelle, e.genre);
     affectationParPoignee_ = parPoignee;
     return r;
 }

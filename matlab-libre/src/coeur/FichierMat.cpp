@@ -191,6 +191,10 @@ void ecrireMatrice(Ecrivain& sortie, const std::string& nom, const Valeur& v, bo
 // Le corps d'un miMATRIX, sans son étiquette : c'est lui qu'on mesure
 // avant d'écrire la longueur.
 void ecrireCorpsMatrice(Ecrivain& e, const std::string& nom, const Valeur& v, bool globale) {
+    if (v.tableauPoignees()) {
+        ecrireCorpsMatrice(e, nom, v.enColonnes(), globale);
+        return;
+    }
     const bool creux = v.estCreux();
     std::uint8_t classe = creux ? (std::uint8_t)mxSPARSE : classeMx(v.classe);
     std::uint32_t drapeaux = 0;

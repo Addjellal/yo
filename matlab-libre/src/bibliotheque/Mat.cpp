@@ -20,6 +20,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/FichierMat.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Operations.h"
 
 namespace fs = std::filesystem;
 
@@ -265,6 +266,32 @@ FONCTION(fnSave) {
     return {};
 }
 
+// Le fichier ne dit pas qu'une classe est « handle » : c'est sa définition
+// qui le sait. Chaque élément redevient un objet à lui, que ses copies
+// désignent.
+void retablirPoignees(Interpreteur& it, Valeur& v) {
+    for (Valeur& c : v.cellules) retablirPoignees(it, c);
+    if (!v.st) return;
+    for (auto& champ : v.st->champs)
+        for (Valeur& c : champ.second) retablirPoignees(it, c);
+    if (v.classe != Classe::Objet || v.poigneeObjet) return;
+    const auto def = it.classeDefinie(v.nomObjet);
+    if (!def || !def->poignee) return;
+    if (v.nelem() == 1) {
+        v.poigneeObjet = true;
+        return;
+    }
+    std::vector<Valeur> elements;
+    for (std::size_t k = 0; k < v.nelem(); ++k) {
+        elements.push_back(extraireElement(v, k));
+        elements.back().poigneeObjet = true;
+    }
+    v.poigneeObjet = true;
+    if (elements.empty()) return;
+    v.st = std::make_shared<ChampsStructure>();
+    v.cellules = std::move(elements);
+}
+
 FONCTION(fnLoad) {
     INUTILISE
     if (args.empty())
@@ -336,6 +363,8 @@ FONCTION(fnLoad) {
         }
         variables.swap(gardees);
     }
+
+    for (VariableMat& v : variables) retablirPoignees(it, v.valeur);
 
     // Ce que la lecture a du signaler — un objet MCOS, une poignee de
     // fonction — se dit une fois par variable, comme un avertissement

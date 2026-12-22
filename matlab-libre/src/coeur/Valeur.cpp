@@ -321,16 +321,59 @@ void Valeur::assurerTaille(std::size_t n) {
     if (!im.empty() && im.size() < n) im.resize(n, 0.0);
 }
 
+void Valeur::versTableauPoignees() {
+    if (classe != Classe::Objet || !poigneeObjet || !cellules.empty() || nelem() != 1) return;
+    Valeur element = *this;
+    element.dims = {1, 1};
+    cellules.assign(1, std::move(element));
+    st = std::make_shared<ChampsStructure>();
+}
+
+void Valeur::simplifierPoignees() {
+    if (!tableauPoignees() || cellules.size() != 1 || cellules[0].classe != Classe::Objet) return;
+    Valeur element = cellules[0];
+    *this = std::move(element);
+}
+
+Valeur Valeur::enColonnes() const {
+    Valeur r = *this;
+    r.poigneeObjet = false;
+    r.cellules.clear();
+    if (!tableauPoignees()) {
+        if (st) {
+            r.st = std::make_shared<ChampsStructure>(*st);
+            r.st->suppression = ChampsStructure::Suppression::Non;
+        }
+        return r;
+    }
+    r.st = std::make_shared<ChampsStructure>();
+    const std::size_t n = cellules.size();
+    for (const auto& e : cellules)
+        for (const auto& nom : e.champs())
+            if (!r.st->champs.count(nom)) {
+                r.st->ordre.push_back(nom);
+                r.st->champs[nom] = std::vector<Valeur>(n, Valeur::vide());
+            }
+    for (std::size_t k = 0; k < n; ++k)
+        for (const auto& nom : cellules[k].champs())
+            r.st->champs[nom][k] = cellules[k].champ(nom, 0);
+    return r;
+}
+
 const std::vector<std::string>& Valeur::champs() const {
     static const std::vector<std::string> vide;
+    if (tableauPoignees()) return cellules[0].champs();
     return st ? st->ordre : vide;
 }
 
 bool Valeur::aChamp(const std::string& nom) const {
+    if (tableauPoignees()) return cellules[0].aChamp(nom);
     return st && st->champs.count(nom) > 0;
 }
 
 Valeur Valeur::champ(const std::string& nom, std::size_t idx) const {
+    if (tableauPoignees())
+        return idx < cellules.size() ? cellules[idx].champ(nom, 0) : Valeur::vide();
     if (!st) erreur("MATLAB:nonStrucReference", "Field reference on a non-structure.");
     auto it = st->champs.find(nom);
     if (it == st->champs.end())
@@ -352,6 +395,10 @@ void Valeur::detacherStructure() {
 }
 
 void Valeur::poserChamp(const std::string& nom, Valeur v, std::size_t idx) {
+    if (tableauPoignees() && idx < cellules.size()) {
+        cellules[idx].poserChamp(nom, std::move(v), 0);
+        return;
+    }
     detacherStructure();
     if (classe != Classe::Objet) classe = Classe::Structure;
     if (produitDims(dims) == 0) dims = {1, 1};

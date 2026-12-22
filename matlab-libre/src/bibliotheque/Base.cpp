@@ -4,6 +4,7 @@
 #include <cstring>
 #include <memory>
 #include <random>
+#include <set>
 #include <sstream>
 
 #include "matlibre/Bibliotheque.h"
@@ -420,12 +421,10 @@ FONCTION(fnColon) {
 FONCTION(fnRepmat) {
     INUTILISE
     exigerArguments(args, 2, 0, "repmat");
-    // Les structures et les objets de valeur sont admis — MATLAB les
-    // repete comme n'importe quel tableau, et le corps ci-dessous sait le
-    // faire. Un objet poignee ne l'est pas : ses copies designeraient un
-    // meme objet, ce que le rangement par champs ne sait pas dire.
-    if ((args[0].classe == Classe::Objet && args[0].poigneeObjet) ||
-        args[0].classe == Classe::Fonction)
+    // Les structures et les objets sont admis — MATLAB les repete comme
+    // n'importe quel tableau. Les copies d'un objet « handle » designent
+    // toutes le meme.
+    if (args[0].classe == Classe::Fonction)
         erreur("MATLAB:UndefinedFunction",
                formater("Undefined function '%s' for input arguments of type '%s'.",
                         "repmat", args[0].classeNom().c_str()));
@@ -437,6 +436,8 @@ FONCTION(fnRepmat) {
     rep.resize(nd, 1);
     for (std::size_t k = 0; k < nd; ++k) rd[k] = vd[k] * rep[k];
     Valeur r = v;
+    const bool poignees = v.classe == Classe::Objet && v.poigneeObjet;
+    r.versTableauPoignees();
     r.dims = rd;
     std::size_t n = produitDims(rd);
     switch (v.classe) {
@@ -444,6 +445,10 @@ FONCTION(fnRepmat) {
         case Classe::Chaine: r.chaines.assign(n, std::string()); break;
         case Classe::Structure:
         case Classe::Objet:
+            if (poignees) {
+                r.cellules.assign(n, Valeur::vide());
+                break;
+            }
             r.detacherStructure();
             for (auto& kv : r.st->champs) kv.second.assign(n, Valeur::vide());
             break;
@@ -466,6 +471,10 @@ FONCTION(fnRepmat) {
             case Classe::Chaine: r.chaines[k] = v.chaines[src]; break;
             case Classe::Structure:
             case Classe::Objet:
+                if (poignees) {
+                    r.cellules[k] = v.poigneeA(src);
+                    break;
+                }
                 for (auto& kv : r.st->champs) {
                     const auto& source = v.st->champs.at(kv.first);
                     kv.second[k] = src < source.size() ? source[src] : Valeur::vide();
@@ -1315,6 +1324,25 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     if (a.estStructure() || b.estStructure()) {
         if (!a.estStructure() || !b.estStructure()) return false;
         if (a.nelem() != b.nelem()) return false;
+        if (a.tableauPoignees() || b.tableauPoignees()) {
+            for (std::size_t k = 0; k < a.nelem(); ++k)
+                if (!egales(extraireElement(a, k), extraireElement(b, k), nanEgaux)) return false;
+            return true;
+        }
+        // Le même objet « handle » ; et deux objets qui se citent l'un
+        // l'autre ne se comparent pas sans fin.
+        if (a.poigneeObjet && b.poigneeObjet && a.st == b.st) return true;
+        static thread_local std::set<std::pair<const void*, const void*>> enCours;
+        struct Garde {
+            std::pair<const void*, const void*> cle;
+            bool pose = false;
+            ~Garde() { if (pose) enCours.erase(cle); }
+        } garde;
+        if (a.poigneeObjet && b.poigneeObjet) {
+            garde.cle = {a.st.get(), b.st.get()};
+            garde.pose = enCours.insert(garde.cle).second;
+            if (!garde.pose) return true;
+        }
         auto ca = a.champs(), cb = b.champs();
         std::sort(ca.begin(), ca.end());
         std::sort(cb.begin(), cb.end());
@@ -1419,7 +1447,7 @@ double octetsValeur(const Valeur& v) {
         case Classe::Structure:
         case Classe::Objet: {
             // La page dit que la mémoire d'un objet handle n'est pas comptée.
-            if (v.poigneeObjet) return 8;
+            if (v.poigneeObjet) return 8.0 * (double)v.nelem();
             double n = 0;
             if (v.st)
                 for (const auto& champ : v.st->champs) {

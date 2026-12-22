@@ -102,6 +102,22 @@ public:
     // Un objet de classe « handle » partage son état entre toutes ses
     // copies : l'écriture ne détache donc pas la structure.
     bool poigneeObjet = false;
+    // Un tableau d'objets « handle » n'en est pas un d'états : ses
+    // éléments, rangés un à un dans CELLULES, désignent chacun le leur, et
+    // « a(2).X = 3 » change l'objet que d'autres variables désignent. Un
+    // seul élément est l'objet lui-même (simplifierPoignees).
+    bool tableauPoignees() const {
+        return classe == Classe::Objet && poigneeObjet && !cellules.empty();
+    }
+    // L'élément K d'un tel tableau ; l'objet lui-même s'il est seul.
+    const Valeur& poigneeA(std::size_t k) const {
+        return tableauPoignees() ? cellules[k] : *this;
+    }
+    void versTableauPoignees();
+    void simplifierPoignees();
+    // Le même tableau rangé par champs, sans plus rien partager : pour le
+    // montrer, l'enregistrer ou le convertir en structure.
+    Valeur enColonnes() const;
     // Tableau creux : rangement par colonnes comprimées (CSC).
     std::shared_ptr<struct DonneesCreuses> creux;
 

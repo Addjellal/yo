@@ -106,8 +106,6 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   MatLibre n'a pas de ramasse-cycles, et la source et l'écouteur restent
   alors en mémoire jusqu'à `delete(el)`. Les travailleurs d'un `parfor` n'appellent pas les rappels du
   client. Manquent : les sources qui sont des tableaux d'objets,
-  `delete` sur un tableau d'écouteurs (`delete(els)` : les éléments d'un
-  tableau d'objets poignées n'y gardent pas leur identité),
   `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess` ;
   la source d'un événement de propriété est une
   structure (`Name`, `DefiningClass`) au lieu d'un
@@ -121,9 +119,17 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   l'affichage dit « handle to deleted X ». `clear` de la dernière copie
   n'exécute pas la méthode `delete`, et celle d'une superclasse ne
   s'exécute que si la sous-classe l'appelle (`delete@Parent(obj)`). Un
-  tableau `[a b]` d'objets poignées n'en porte que des copies : en
-  modifier ou en supprimer un élément ne touche pas l'original. Une
-  cellule `{a, b}` garde les objets eux-mêmes.
+  tableau `[a b]` d'objets poignées porte les objets eux-mêmes, comme une
+  cellule `{a, b}` : `a(2).X = v` se voit de partout, `==` compare les
+  objets un à un, `delete` et `isvalid` les prennent un à un. Agrandi
+  au-delà de sa fin, un tableau d'objets, poignées ou valeurs, reçoit des
+  copies d'un objet bâti une fois sans argument (page « Create and
+  Initialize Object Arrays »). `repmat(h, 1, 3)` répète la même poignée,
+  comme `h([1 1 1])` : la page de `repmat` ne parle pas des objets.
+  Manquent `sort` et `unique` sur ces tableaux, les tableaux
+  hétérogènes et la conversion par le constructeur dans une
+  concaténation. Un fichier MAT rend un tableau d'objets poignées neufs ;
+  une même poignée rangée deux fois en donne deux.
 - **`matlab.unittest`** : les classes de test (`matlab.unittest.TestCase`,
   blocs `Test`, `TestMethodSetup`, `TestMethodTeardown`,
   `TestClassSetup`, `TestClassTeardown`, superclasses d'abord, `TestTags`),
@@ -225,9 +231,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   la page « Properties Containing Objects » ; MatLibre étend la règle à
   une poignée rangée dans une cellule ou une structure de la propriété
   (`robot.Bodies{1}.Mass = 2`) et à une `containers.Map`, cas que la
-  page ne traite pas, et à une poignée qui définit `subsasgn` ; un tableau
-  de poignées (`r.Hs(2).X = 5`) reste refusé, ses éléments n'y gardant
-  pas leur identité. La page cite pour le refus un
+  page ne traite pas, à une poignée qui définit `subsasgn` et à un tableau
+  de poignées (`r.Hs(2).X = 5`). La page cite pour le refus un
   autre texte (« You cannot set the read-only property 'PropValue' of
   ReadOnlyProps. »).
   `struct(obj)` rend tout, sans l'avertissement de MATLAB. `Hidden` et

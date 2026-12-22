@@ -1617,6 +1617,14 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
             if (objet) objet->suppression = ChampsStructure::Suppression::Faite;
         }
     } finSuppression;
+    // « If H is an array of handle objects, then MATLAB calls the delete
+    // method on each object in the array. »
+    if (f->nom == "delete" && !f->classeProprietaire.empty() && !args.empty() &&
+        args[0].tableauPoignees()) {
+        const Valeur tableau = args[0];
+        for (const auto& e : tableau.cellules) appeler("delete", {e}, 0);
+        return {};
+    }
     if (!f->classeProprietaire.empty() && !args.empty() && args[0].poigneeObjet && args[0].st) {
         using Suppression = ChampsStructure::Suppression;
         Suppression& etat = args[0].st->suppression;
@@ -1886,7 +1894,13 @@ std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible) {
         if (!p) return vide;
         // « [s.champ] = deal(...) » : autant de sorties que d'éléments du
         // tableau de structures.
-        if (p->classe != Classe::Structure || p->nelem() <= 1) return vide;
+        if (!p->estStructure() || p->nelem() <= 1) return vide;
+        // La classe qui définit son subsasgn décide elle-même.
+        if (p->classe == Classe::Objet) {
+            auto def = const_cast<Interpreteur*>(this)->classeDe(*p);
+            if (!def || (def->aMethode("subsasgn") && !dansMethodeDe(p->nomObjet)))
+                return vide;
+        }
         std::vector<std::size_t> toutes;
         for (std::size_t k = 1; k <= p->nelem(); ++k) toutes.push_back(k);
         return toutes;
@@ -2200,7 +2214,16 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     // l'ecrit : la cellule se cree ici.
                     Valeur courante = existeVariable(nom) ? lireVariable(nom)
                                                           : Valeur::celluleLigne({});
-                    if (n->cibles[k]->acces[0].genre == '.') {
+                    if (n->cibles[k]->acces[0].genre == '.' &&
+                        courante.classe == Classe::Objet) {
+                        const std::string& champ = n->cibles[k]->acces[0].nom;
+                        for (std::size_t position : multiples[k]) {
+                            std::vector<Valeur> un{Valeur::scalaire((double)position)};
+                            Valeur element = indexer(courante, un, '(');
+                            element = ecrireProprieteObjet(std::move(element), champ, r[pris++]);
+                            courante = ecrireIndex(std::move(courante), un, element, '(');
+                        }
+                    } else if (n->cibles[k]->acces[0].genre == '.') {
                         const std::string& champ = n->cibles[k]->acces[0].nom;
                         courante.detacherStructure();
                         auto trouve = courante.st->champs.find(champ);
@@ -3066,9 +3089,10 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     // classe de la boîte à outils qui porte ses éléments
                     // dans ses champs) se lit comme avant.
                     const std::size_t nb = base.nelem();
-                    bool tableau = nb > 1 && !estCarte(base) && base.st &&
-                                   base.st->champs.count(nom) &&
-                                   base.st->champs.at(nom).size() == nb;
+                    bool tableau = base.tableauPoignees() ||
+                                   (nb > 1 && !estCarte(base) && base.st &&
+                                    base.st->champs.count(nom) &&
+                                    base.st->champs.at(nom).size() == nb);
                     if (!tableau) {
                         suivant.push_back(lireProprieteObjet(base, nom));
                     } else {

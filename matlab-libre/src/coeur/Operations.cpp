@@ -245,6 +245,11 @@ static Valeur transposerBrut(const Valeur& a, bool conjuguee) {
                 a.chaines[(std::size_t)i + (std::size_t)k * l];
         return r;
     }
+    if (a.classe == Classe::Objet && a.poigneeObjet) {
+        for (std::size_t p = 0; p < r.cellules.size(); ++p)
+            r.cellules[p] = a.cellules[p / (std::size_t)c + (p % (std::size_t)c) * (std::size_t)l];
+        return r;
+    }
     if (a.estStructure()) {
         r.detacherStructure();
         for (auto& kv : r.st->champs) {
@@ -666,6 +671,37 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
         }
         return r;
     }
+    // Des objets « handle » : « Copies of a handle variable always compare as
+    // equal », « Different handles are always not equal », et « the
+    // comparison is always false » avec autre chose. L'ordre est arbitraire,
+    // le même pendant toute la session.
+    const bool compare = op == "==" || op == "~=" || op == "<" || op == ">" || op == "<=" ||
+                         op == ">=";
+    auto handle = [](const Valeur& v) { return v.classe == Classe::Objet && v.poigneeObjet; };
+    if (compare && (handle(ga) || handle(gb))) {
+        Valeur r;
+        r.classe = Classe::Logique;
+        r.dims = dimsDiffusees(ga.dims, gb.dims);
+        const std::size_t n = produitDims(r.dims);
+        r.re.resize(n);
+        const bool deux = handle(ga) && handle(gb);
+        const std::less<const ChampsStructure*> avant{};
+        for (std::size_t k = 0; k < n; ++k) {
+            bool egal = false, inferieur = false, superieur = false;
+            if (deux) {
+                const Valeur& x = ga.poigneeA(indexDiffuse(k, r.dims, ga.dims));
+                const Valeur& y = gb.poigneeA(indexDiffuse(k, r.dims, gb.dims));
+                egal = x.st == y.st;
+                inferieur = avant(x.st.get(), y.st.get());
+                superieur = !egal && !inferieur;
+            }
+            const bool vrai = op == "==" ? egal : op == "~=" ? !egal : op == "<" ? inferieur
+                              : op == ">" ? superieur : op == "<=" ? egal || inferieur
+                                          : egal || superieur;
+            r.re[k] = vrai ? 1 : 0;
+        }
+        return r;
+    }
     verifierOperandes(ga, gb, op);
     Valeur a = preparer(ga), b = preparer(gb);
     Classe cr = classeResultat(a, b, op);
@@ -794,6 +830,7 @@ Valeur extraireElement(const Valeur& v, std::size_t k) {
         }
         case Classe::Structure:
         case Classe::Objet: {
+            if (v.classe == Classe::Objet && v.poigneeObjet && k < v.nelem()) return v.poigneeA(k);
             Valeur r;
             r.classe = v.classe;
             r.nomObjet = v.nomObjet;
@@ -842,6 +879,12 @@ void poserElement(Valeur& v, std::size_t k, const Valeur& e) {
             break;
         case Classe::Structure:
         case Classe::Objet: {
+            if (v.classe == Classe::Objet && v.poigneeObjet) {
+                v.versTableauPoignees();
+                if (v.cellules.size() <= k) v.cellules.resize(k + 1, Valeur::vide());
+                v.cellules[k] = e.poigneeA(0);
+                break;
+            }
             v.detacherStructure();
             std::size_t n = std::max(k + 1, produitDims(v.dims));
             for (const auto& nom : e.champs()) {
@@ -1098,6 +1141,9 @@ static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimen
         case Classe::Objet: {
             r.st = std::make_shared<ChampsStructure>();
             for (const auto& e : conv)
+                if (cible == Classe::Objet && e.poigneeObjet) r.poigneeObjet = true;
+            if (r.poigneeObjet) r.cellules.assign(n, Valeur::vide());
+            for (const auto& e : conv)
                 for (const auto& nom : e.champs())
                     if (!r.st->champs.count(nom)) {
                         r.st->ordre.push_back(nom);
@@ -1134,6 +1180,10 @@ static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimen
                 case Classe::Chaine: r.chaines[cible_i] = e.chaines[k]; break;
                 case Classe::Structure:
                 case Classe::Objet:
+                    if (r.poigneeObjet) {
+                        r.cellules[cible_i] = e.poigneeA(k);
+                        break;
+                    }
                     for (auto& kv : r.st->champs)
                         kv.second[cible_i] = e.aChamp(kv.first) ? e.champ(kv.first, k)
                                                                 : Valeur::vide();
@@ -1146,6 +1196,7 @@ static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimen
         }
         decalage += (dimension < (int)ed.size()) ? ed[dimension] : 1;
     }
+    r.simplifierPoignees();
     r.normaliserDims();
     return r;
 }

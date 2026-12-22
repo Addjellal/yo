@@ -425,15 +425,96 @@ assert(isequal(size(serie), [2 3]) && serie(2, 3).cote == 7 && isa(serie, 'Forme
        'repmat d''un objet de valeur');
 serie(1, 1).cote = 8;
 assert(serie(2, 2).cote == 7, 'les copies sont independantes');
-refusRepmat = '';
-try
-    repmat(CompteurAReference(), 1, 2);
-catch err
-    refusRepmat = err.identifier;
-end
-assert(strcmp(refusRepmat, 'MATLAB:UndefinedFunction'), 'repmat refuse un objet poignee');
+meme = CompteurAReference();
+serie = repmat(meme, 1, 2);
+serie(2).n = 5;
+assert(meme.n == 5 && serie(1).n == 5, 'repmat d''un objet poignee le repete lui-meme');
 clear formes carre enColonne fiches grille serie
 disp('reshape et repmat de tableaux d''objets : ok');
+
+%% ------------------- les tableaux d'objets « handle »
+% Un tableau d'objets poignees porte les objets eux-memes : ce qu'on ecrit
+% dans un element se voit de partout (« All copies of a handle object
+% variable refer to the same underlying object »).
+a = [CompteurAReference() CompteurAReference() CompteurAReference()];
+a(1).n = 1;
+seul = a(2);
+seul.n = 2;
+a(3).incrementer();
+a(3).n = a(3).n + 2;
+assert(isequal([a.n], 1:3), 'un element est l''objet, non sa copie');
+b = a;
+b(1).n = 10;
+assert(a(1).n == 10, 'les copies du tableau designent les memes objets');
+b(1) = CompteurAReference();
+b(1).n = 7;
+assert(a(1).n == 10 && b(1).n == 7, 'remplacer un element ne touche que ce tableau');
+assert(isequal(a == seul, [false true false]) && isequal(a ~= b, [true false false]), ...
+       '== compare les objets element par element');
+assert(~any(a == 3) && ismember(seul, a) && isequal(a(2), seul), 'et rien d''autre');
+rangs = {a', reshape(a, 3, 1), a(:), permute(a, [2 1])};
+for k = 1:numel(rangs)
+    assert(isequal(size(rangs{k}), [3 1]) && all(rangs{k}(2) == seul), 'mis en colonne');
+end
+tourne = fliplr(a);
+assert(tourne(2) == seul && tourne(1) == a(3) && isequal(size(rot90(a)), [3 1]), 'retourne');
+decale = circshift(a, 1);
+assert(decale(3) == seul, 'decale');
+a(1) = [];
+assert(numel(a) == 2 && a(1) == seul, 'un element retire');
+[a.n] = deal(20, 30);
+assert(seul.n == 20 && isequal(a(2).n, 30), '[a.n] = deal(...) ecrit chaque objet');
+for h = a
+    h.incrementer();
+end
+arrayfun(@(h) h.incrementer(), a);
+assert(isequal([a.n], [22 32]), 'for et arrayfun rendent les objets');
+range.liste = a;
+range.liste(1).n = 40;
+boite = {a};
+boite{1}(2).n = 41;
+assert(isequal([a.n], [40 41]), 'dans une structure, dans une cellule');
+% Les cases neuves viennent d'un seul appel du constructeur sans argument,
+% une copie distincte chacune : « Creates unique handles for each element ».
+neufs(4) = CompteurAReference();
+neufs(1).n = 5;
+neufs(6).n = 6;
+assert(isequal([neufs.n], [5 0 0 0 0 6]) && neufs(2) ~= neufs(3), 'les trous sont des objets distincts');
+carres = FormeDeBase(3);
+carres(4) = FormeDeBase(9);
+carres(5).cote = 2;
+assert(isequal([carres.cote], [3 1 1 9 2]), 'pour une classe valeur aussi');
+vides = CompteurAReference.empty;
+vides(end + 1) = seul;
+vides(1).n = 50;
+assert(seul.n == 50 && isscalar(vides), 'un tableau vide qui grandit');
+leve = '';
+try
+    a.n = 3;
+catch err
+    leve = err.identifier;
+end
+assert(strcmp(leve, 'MATLAB:TooManyOutputs'), 'a.n = v sur un tableau');
+assert(contains(evalc('a'), '1×2 CompteurAReference array with properties:'), 'affichage');
+% delete appelle la methode sur chaque objet, isvalid repond element par element.
+delete(a(1));
+assert(isequal(isvalid(a), [false true]) && ~isvalid(seul), 'isvalid element par element');
+delete(a);
+assert(~any(isvalid(a)), 'delete d''un tableau');
+fichier = [tempname '.mat'];
+neufs = neufs(5:6);
+save(fichier, 'neufs', 'carres');
+lu = load(fichier);
+delete(fichier);
+q = lu.neufs(2);
+q.n = 12;
+assert(isequal([lu.neufs.n], [0 12]) && isequal(lu.carres(4).cote, 9), 'relus d''un fichier MAT');
+clear a b neufs q carres h lu range boite vides rangs tourne decale seul meme serie
+% Une propriete Dependent se montre, avec la valeur que rend son accesseur.
+montre = evalc('j = JsonEssai()');
+assert(~isempty(regexp(montre, 'a: 1\s+b: ''x''\s+double: 2\s*$', 'once')), montre);
+clear j montre
+disp('tableaux d''objets poignees : ok');
 
 %% ------------------- les énumérations
 % Un membre d'énumération est un objet de sa classe : il se compare aux
@@ -674,10 +755,13 @@ cont.Poignee.n = 7;
 cont.Liste{1}.n = 8;
 cont.Carte('cle') = 9;
 cont.Indexee(3) = 7;
+cont.Tableau(2).n = 6;
 assert(isequal(cont.Indexee.Valeurs, [0 0 7]), 'poignee a subsasgn dans une propriete privee');
-assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8 && cont.Carte('cle') == 9, ...
+assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8 && cont.Carte('cle') == 9 && ...
+       isequal([cont.Tableau.n], [0 6]), ...
        'poignee (et containers.Map) dans une propriete privee');
-for cible = {'cont.Valeur.n = 2;', 'cont.Poignee = [];', 'cont.Liste{2} = 3;'}
+for cible = {'cont.Valeur.n = 2;', 'cont.Poignee = [];', 'cont.Liste{2} = 3;', ...
+              'cont.Tableau(3).n = 1;', 'cont.Tableau(1) = [];'}
     leve = false;
     try
         eval(cible{1});
