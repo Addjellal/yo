@@ -89,6 +89,13 @@ void exigerSansObjet(const Valeur& v, const char* nom) {
                         v.classeNom().c_str()));
 }
 
+void exigerSansFonction(const Valeur& v, const char* nom) {
+    if (v.classe != Classe::Fonction) return;
+    erreur("MATLAB:UndefinedFunction",
+           formater("Undefined function '%s' for input arguments of type '%s'.", nom,
+                    v.classeNom().c_str()));
+}
+
 double argScalaire(const std::vector<Valeur>& args, std::size_t k, const char* nom) {
     if (k >= args.size())
         erreur("MATLAB:minrhs", "Not enough input arguments.");

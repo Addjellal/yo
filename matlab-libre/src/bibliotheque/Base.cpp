@@ -525,27 +525,48 @@ FONCTION(fnReshape) {
     return {reshaperVers(args[0], d)};
 }
 
+// PERMUTE, FLIP, ROT90... ne font que ranger autrement les elements d'un
+// tableau. Pour un tableau de structures ou d'objets, on range donc les
+// rangs, et c'est l'indexation qui deplace les elements : FAIRE rend, d'un
+// tableau de nombres, le tableau range.
+template <typename F>
+Valeur rangerAutrement(Interpreteur& it, const Valeur& v, F faire) {
+    if (!v.estStructure()) return faire(v);
+    // Une table, une date : la classe range ses elements a sa facon, et
+    // l'objet n'est pas le tableau qu'il parait.
+    const auto def = v.classe == Classe::Objet ? it.classeDe(v) : nullptr;
+    if (def && def->aMethode("subsref"))
+        erreur("MATLAB:UndefinedFunction",
+               "Undefined function for input arguments of type '" + v.classeNom() + "'.");
+    Valeur rangs = Valeur::matriceDims(v.dims);
+    for (std::size_t k = 0; k < rangs.re.size(); ++k) rangs.re[k] = (double)(k + 1);
+    rangs = faire(rangs);
+    const Dims forme = rangs.dims;
+    std::vector<Valeur> idx{std::move(rangs)};
+    return reshaperVers(it.indexer(v, idx, '('), forme);
+}
+
 FONCTION(fnPermute) {
     INUTILISE
     exigerArguments(args, 2, 2, "permute");
-    exigerSansObjet(args[0], "permute");
+    exigerSansFonction(args[0], "permute");
     if (args.size() > 1) exigerNumerique(args[1], "permute");
     exigerPermutation(args[1], args[0], "permute");
     std::vector<int> ordre;
     for (std::size_t k = 0; k < args[1].nelem(); ++k) ordre.push_back((int)args[1].re[k] - 1);
-    return {permuterDims(args[0], ordre)};
+    return {rangerAutrement(it, args[0], [&](const Valeur& v) { return permuterDims(v, ordre); })};
 }
 
 FONCTION(fnIpermute) {
     INUTILISE
     exigerArguments(args, 2, 2, "ipermute");
-    exigerSansObjet(args[0], "ipermute");
+    exigerSansFonction(args[0], "ipermute");
     if (args.size() > 1) exigerNumerique(args[1], "ipermute");
     exigerPermutation(args[1], args[0], "ipermute");
     std::vector<int> ordre((std::size_t)args[1].nelem());
     for (std::size_t k = 0; k < args[1].nelem(); ++k)
         ordre[(std::size_t)((int)args[1].re[k] - 1)] = (int)k;
-    return {permuterDims(args[0], ordre)};
+    return {rangerAutrement(it, args[0], [&](const Valeur& v) { return permuterDims(v, ordre); })};
 }
 
 FONCTION(fnSqueeze) {
@@ -562,7 +583,7 @@ FONCTION(fnSqueeze) {
 FONCTION(fnCircshift) {
     INUTILISE
     exigerArguments(args, 2, 3, "circshift");
-    exigerSansObjet(args[0], "circshift");
+    exigerSansFonction(args[0], "circshift");
     for (std::size_t k = 1; k < args.size(); ++k) exigerNumerique(args[k], "circshift");
     // Un decalage fractionnaire n'a pas de sens : il etait tronque en
     // silence, si bien que circshift(x, 1.5) decalait de un sans le dire.
@@ -570,42 +591,43 @@ FONCTION(fnCircshift) {
         if (args[1].re[k] != std::floor(args[1].re[k]) || !std::isfinite(args[1].re[k]))
             erreur("MATLAB:circshift:InvalidShiftType",
                    "Shift amount must consist of integers.");
-    const Valeur& v = args[0];
-    Dims d = v.dims;
-    std::vector<int> decalages(d.size(), 0);
-    if (args.size() >= 3) {
-        int dim = (int)args[2].scal() - 1;
-        if (dim >= 0 && dim < (int)d.size()) decalages[(std::size_t)dim] = (int)args[1].scal();
-    } else if (args[1].nelem() == 1) {
-        int dim = dimensionParDefaut(v);
-        decalages[(std::size_t)dim] = (int)args[1].scal();
-    } else {
-        for (std::size_t k = 0; k < args[1].nelem() && k < d.size(); ++k)
-            decalages[k] = (int)args[1].re[k];
-    }
-    Valeur r = v;
-    std::size_t n = v.nelem();
-    std::vector<std::size_t> pas(d.size(), 1);
-    for (std::size_t k = 1; k < d.size(); ++k) pas[k] = pas[k - 1] * (std::size_t)d[k - 1];
-    for (std::size_t k = 0; k < n; ++k) {
-        std::size_t reste = k, src = 0;
-        for (std::size_t dd = 0; dd < d.size(); ++dd) {
-            long long taille = std::max(1, d[dd]);
-            long long coord = (long long)(reste % (std::size_t)taille);
-            reste /= (std::size_t)taille;
-            long long o = ((coord - decalages[dd]) % taille + taille) % taille;
-            src += (std::size_t)o * pas[dd];
+    return {rangerAutrement(it, args[0], [&](const Valeur& v) {
+        Dims d = v.dims;
+        std::vector<int> decalages(d.size(), 0);
+        if (args.size() >= 3) {
+            int dim = (int)args[2].scal() - 1;
+            if (dim >= 0 && dim < (int)d.size()) decalages[(std::size_t)dim] = (int)args[1].scal();
+        } else if (args[1].nelem() == 1) {
+            int dim = dimensionParDefaut(v);
+            decalages[(std::size_t)dim] = (int)args[1].scal();
+        } else {
+            for (std::size_t k = 0; k < args[1].nelem() && k < d.size(); ++k)
+                decalages[k] = (int)args[1].re[k];
         }
-        switch (v.classe) {
-            case Classe::Cellule: r.cellules[k] = v.cellules[src]; break;
-            case Classe::Chaine: r.chaines[k] = v.chaines[src]; break;
-            default:
-                r.re[k] = v.re[src];
-                if (!r.im.empty()) r.im[k] = v.im[src];
-                break;
+        Valeur r = v;
+        std::size_t n = v.nelem();
+        std::vector<std::size_t> pas(d.size(), 1);
+        for (std::size_t k = 1; k < d.size(); ++k) pas[k] = pas[k - 1] * (std::size_t)d[k - 1];
+        for (std::size_t k = 0; k < n; ++k) {
+            std::size_t reste = k, src = 0;
+            for (std::size_t dd = 0; dd < d.size(); ++dd) {
+                long long taille = std::max(1, d[dd]);
+                long long coord = (long long)(reste % (std::size_t)taille);
+                reste /= (std::size_t)taille;
+                long long o = ((coord - decalages[dd]) % taille + taille) % taille;
+                src += (std::size_t)o * pas[dd];
+            }
+            switch (v.classe) {
+                case Classe::Cellule: r.cellules[k] = v.cellules[src]; break;
+                case Classe::Chaine: r.chaines[k] = v.chaines[src]; break;
+                default:
+                    r.re[k] = v.re[src];
+                    if (!r.im.empty()) r.im[k] = v.im[src];
+                    break;
+            }
         }
-    }
-    return {r};
+        return r;
+    })};
 }
 
 Valeur retourner(const Valeur& v, int dimension) {
@@ -639,40 +661,41 @@ Valeur retourner(const Valeur& v, int dimension) {
 FONCTION(fnFlip) {
     INUTILISE
     exigerArguments(args, 1, 2, "flip");
-    exigerSansObjet(args[0], "flip");
+    exigerSansFonction(args[0], "flip");
     int dim = args.size() > 1 ? (int)args[1].scal() - 1 : dimensionParDefaut(args[0]);
-    return {retourner(args[0], dim)};
+    return {rangerAutrement(it, args[0], [&](const Valeur& v) { return retourner(v, dim); })};
 }
 FONCTION(fnFliplr) {
     INUTILISE
-    exigerSansObjet(args[0], "fliplr");
-    return {retourner(args[0], 1)};
+    exigerSansFonction(args[0], "fliplr");
+    return {rangerAutrement(it, args[0], [](const Valeur& v) { return retourner(v, 1); })};
 }
 FONCTION(fnFlipud) {
     INUTILISE
-    exigerSansObjet(args[0], "flipud");
-    return {retourner(args[0], 0)};
+    exigerSansFonction(args[0], "flipud");
+    return {rangerAutrement(it, args[0], [](const Valeur& v) { return retourner(v, 0); })};
 }
 
 FONCTION(fnRot90) {
     INUTILISE
     exigerArguments(args, 1, 2, "rot90");
-    exigerSansObjet(args[0], "rot90");
+    exigerSansFonction(args[0], "rot90");
     int k = args.size() > 1 ? ((int)args[1].scal() % 4 + 4) % 4 : 1;
-    Valeur v = args[0];
-    for (int i = 0; i < k; ++i) v = retourner(transposer(v, false), 0);
-    return {v};
+    return {rangerAutrement(it, args[0], [k](Valeur v) {
+        for (int i = 0; i < k; ++i) v = retourner(transposer(v, false), 0);
+        return v;
+    })};
 }
 
 FONCTION(fnTranspose) {
     INUTILISE
     exigerArguments(args, 1, 1, "transpose");
-    exigerSansObjet(args[0], "transpose");
+    exigerSansFonction(args[0], "transpose");
     return {transposer(args[0], false)};
 }
 FONCTION(fnCtranspose) {
     INUTILISE
-    exigerSansObjet(args[0], "ctranspose");
+    exigerSansFonction(args[0], "ctranspose");
     return {transposer(args[0], true)};
 }
 

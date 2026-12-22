@@ -512,10 +512,17 @@ for hostile = {struct(), @sin}
     assert(refuse);
 end
 
-% « transpose », lui, doit accepter une cellule — la transposer est
-% legitime — et refuser ce qui n'a pas de forme de tableau.
+% « transpose », comme « .' », accepte une cellule, un tableau de structures
+% ou d'objets, et refuse ce qui n'a pas de forme de tableau. De meme pour
+% ce qui range autrement les elements d'un tableau.
 assert(isequal(size(transpose({1, 2})), [2 1]));
-for hostile = {struct(), @sin}
+trois = struct('n', {1, 2, 3});
+assert(isequal(size(transpose(trois)), [3 1]) && isequal(size(permute(trois, [2 1])), [3 1]));
+assert(isequal([fliplr(trois).n], [3 2 1]) && isequal(size(rot90(trois)), [3 1]));
+decale = circshift(trois, 1);
+assert(isequal([decale.n], [3 1 2]) && isequal(size(flipud(trois)), [1 3]));
+clear trois decale
+for hostile = {@sin}
     refuse = false;
     try
         transpose(hostile{1});

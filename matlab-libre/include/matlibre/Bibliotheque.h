@@ -116,6 +116,7 @@ void exigerDimension(int dimension);
 void exigerNumerique(const Valeur& v, const char* nom);
 // Idem, cellules admises : « sort » et « setdiff » les acceptent.
 void exigerSansObjet(const Valeur& v, const char* nom);
+void exigerSansFonction(const Valeur& v, const char* nom);
 // Un fichier nommé sans dossier — « fisheriris.mat » —, cherché dans le
 // dossier courant puis dans les dossiers du chemin, comme MATLAB le fait
 // pour LOAD et WHICH. Rend son chemin, ou une chaîne vide.
