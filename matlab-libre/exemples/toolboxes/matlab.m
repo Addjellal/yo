@@ -182,9 +182,13 @@ image = [tempname '.png'];
 saveas(gcf, image);
 assert(isequal(size(imread(image)), [938 1250 3]), 'PNG a 150 points par pouce');
 delete(image);
+image = [tempname '.jpg'];
+saveas(gcf, image);
+assert(isequal(size(imread(image)), [938 1250 3]), 'JPEG de meme');
+delete(image);
 refuseFormat = false;
 try
-    saveas(gcf, [tempname '.jpg']);
+    saveas(gcf, [tempname '.eps']);
 catch
     refuseFormat = true;
 end
