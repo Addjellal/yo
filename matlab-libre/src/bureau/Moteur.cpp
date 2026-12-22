@@ -675,9 +675,9 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
     const QString racine = barre < 0 ? nom : nom.left(barre);
     const QString chemin = barre < 0 ? QString() : nom.mid(barre + 1);
     Valeur modele;
-    try {
-        modele = it_->lireVariable(racine.toStdString());
-    } catch (...) {
+    if (const Valeur* v = variableDeBase(racine.toStdString())) {
+        modele = *v;
+    } else {
         schema.erreur =
             QStringLiteral("« %1 » n'est plus dans l'espace de travail").arg(racine);
         emit schemaSimulinkPret(schema);
@@ -832,6 +832,49 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
             schema.connexions.push_back(c);
         }
     }
+    if (geometrie.aChamp("annotations")) {
+        Valeur annotations = geometrie.champ("annotations");
+        for (std::size_t k = 0; k < annotations.nelem(); ++k) {
+            AnnotationSchema a;
+            a.id = (int)annotations.champ("id", k).scal();
+            a.zone = annotations.champ("genre", k).versTexte() == "area";
+            a.texte = QString::fromStdString(annotations.champ("texte", k).versTexte());
+            a.alignement = QString::fromStdString(annotations.champ("alignement", k).versTexte());
+            a.gauche = annotations.champ("gauche", k).scal();
+            a.haut = annotations.champ("haut", k).scal();
+            a.droite = annotations.champ("droite", k).scal();
+            a.bas = annotations.champ("bas", k).scal();
+            schema.annotations.push_back(a);
+        }
+    }
+    // La simulation en cours du modèle, s'il y en a une : c'est ce que la
+    // barre d'état et les étiquettes des fils montrent.
+    try {
+        std::vector<Valeur> args = {Valeur::texte("etat"), Valeur::texte(racine.toStdString())};
+        auto sortie = it_->appeler("matlibre_sl_pas", args, 1);
+        if (!sortie.empty() && sortie[0].estStructure()) {
+            const Valeur& e = sortie[0];
+            SimulationSchema& sim = schema.simulation;
+            sim.active = e.champ("actif").scal() != 0.0;
+            sim.terminee = e.champ("termine").scal() != 0.0;
+            sim.t = e.champ("t").scal();
+            sim.debut = e.champ("debut").scal();
+            sim.fin = e.champ("fin").scal();
+            sim.course = (int)e.champ("course").scal();
+            sim.morceaux = (int)e.champ("morceaux").scal();
+            sim.jeton = (int)e.champ("jeton").scal();
+            sim.erreur = QString::fromStdString(e.champ("erreur").versTexte());
+            // MATLIBRE_SL_PAS marque ainsi la demande qu'il commence ; hors
+            // d'un point d'arrêt, c'est qu'elle a été interrompue.
+            sim.enSuspens = arrete_ && sim.erreur == QLatin1String("interrompue");
+            const Valeur& ports = e.champ("ports");
+            const Valeur& valeurs = e.champ("valeurs");
+            for (std::size_t k = 0; k < ports.cellules.size() && k < valeurs.cellules.size(); ++k)
+                sim.valeurs.insert(QString::fromStdString(ports.cellules[k].versTexte()),
+                                   QString::fromStdString(valeurs.cellules[k].versTexte()));
+        }
+    } catch (...) {
+    }
     emit schemaSimulinkPret(schema);
 }
 
@@ -913,6 +956,14 @@ void Moteur::publierNoms() {
     emit nomsConnus(noms);
 }
 
+const Valeur* Moteur::variableDeBase(const std::string& nom) const {
+    const Portee& base = it_->porteeBase();
+    const bool globale = base.globales.count(nom) != 0;
+    const auto& table = globale ? it_->globales : base.variables;
+    const auto trouvee = table.find(nom);
+    return trouvee == table.end() ? nullptr : &trouvee->second;
+}
+
 void Moteur::publierEtat() {
     if (!it_) return;
     // « cd » tape dans la console change le dossier courant du processus
@@ -934,11 +985,20 @@ void Moteur::publierEtat() {
         l.classe = classeTexte(v);
         l.valeur = resumeValeur(*it_, v);
         lignes.push_back(l);
-        // Un modele Simulink se reconnait a ses trois champs : c'est ce que
-        // NEW_SYSTEM rend, et ce que SIM et OPEN_SYSTEM attendent.
-        if (v.estStructure() && v.aChamp("nom") && v.aChamp("blocs") &&
-            v.aChamp("liens"))
-            modeles << l.nom;
+    }
+    // Les modeles sont ceux de l'espace de base : c'est la que les commandes
+    // de l'editeur Simulink les lisent et les changent. Arrete dans une
+    // fonction, l'espace courant ne les a pas. Un modele se reconnait a ses
+    // trois champs : c'est ce que NEW_SYSTEM rend, et ce que SIM et
+    // OPEN_SYSTEM attendent.
+    const Portee& base = it_->porteeBase();
+    std::set<std::string> nomsBase(base.globales);
+    for (const auto& kv : base.variables) nomsBase.insert(kv.first);
+    for (const std::string& nom : nomsBase) {
+        const Valeur* v = variableDeBase(nom);
+        if (v && v->estStructure() && v->aChamp("nom") && v->aChamp("blocs") &&
+            v->aChamp("liens"))
+            modeles << QString::fromStdString(nom);
     }
     emit espaceTravailChange(lignes);
     emit modelesSimulinkChanges(modeles);

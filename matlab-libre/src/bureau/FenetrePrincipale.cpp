@@ -159,6 +159,9 @@ FenetrePrincipale::FenetrePrincipale() {
         } else if (!enCours && !occupe_) {
             poserOccupe(false);
         }
+        // Les gestes faits a un point d'arret du rappel : aucune commande
+        // ne finit apres lui pour les envoyer.
+        if (!enCours) envoyerAttenteSimulink();
     });
     connect(moteur_, &Moteur::correctionProposee, this,
             [this](const QString& commande) { correctionEnAttente_ = commande; });
@@ -910,7 +913,7 @@ FenetreSimulink* FenetrePrincipale::fenetreSimulink() {
     if (!simulink_) {
         simulink_ = new FenetreSimulink(this);
         connect(simulink_, &FenetreSimulink::commandeDemandee, this,
-                &FenetrePrincipale::envoyerCommande);
+                &FenetrePrincipale::envoyerDeSimulink);
         connect(simulink_, &FenetreSimulink::insertionDemandee, this,
                 &FenetrePrincipale::insererLigne);
         connect(simulink_, &FenetreSimulink::schemaDemande, this,
@@ -1004,6 +1007,22 @@ void FenetrePrincipale::envoyer(const QString& commande) {
     QCoreApplication::sendEvent(console_, &entree);
 }
 
+// Les commandes de l'editeur Simulink passent dans l'ordre des gestes, une
+// par une. A un point d'arret aussi elles attendent : passer devant celles
+// qui attendent deja les ferait porter sur un modele qu'elles n'ont pas
+// encore change. Et le rappel d'une figure peut s'arreter sans qu'aucune
+// commande n'occupe la console : l'arret se regarde a part.
+void FenetrePrincipale::envoyerDeSimulink(const QString& commande) {
+    attenteSimulink_ << commande;
+    envoyerAttenteSimulink();
+}
+
+// Une seule : elle rend la console occupee, et sa fin enverra la suivante.
+void FenetrePrincipale::envoyerAttenteSimulink() {
+    if (occupe_ || enPause_ || attenteSimulink_.isEmpty()) return;
+    envoyer(attenteSimulink_.takeFirst());
+}
+
 void FenetrePrincipale::ecrire(const QString& texte, const QString& couleur) {
     console_->ecrireSortie(texte, couleur.isEmpty() ? theme::texte() : QColor(couleur));
 }
@@ -1044,6 +1063,7 @@ void FenetrePrincipale::surCommandeFinie() {
         console_->proposerSaisie(correctionEnAttente_);
         correctionEnAttente_.clear();
     }
+    envoyerAttenteSimulink();
 }
 
 void FenetrePrincipale::surEspaceTravail(const QVector<LigneEspaceTravail>& lignes) {
@@ -1605,6 +1625,7 @@ void FenetrePrincipale::versMoteur(std::function<void()> action) {
 
 void FenetrePrincipale::surArret(const QString& fichier, int ligne) {
     enPause_ = true;
+    if (simulink_) simulink_->definirArretDebogueur(true);
     activerCommandesDebogueur(true);
     etat_->setText(QStringLiteral("arrêté ligne %1").arg(ligne));
     if (Editeur* e = editeurDuFichier(fichier)) {
@@ -1619,6 +1640,7 @@ void FenetrePrincipale::surArret(const QString& fichier, int ligne) {
 
 void FenetrePrincipale::surReprise() {
     enPause_ = false;
+    if (simulink_) simulink_->definirArretDebogueur(false);
     activerCommandesDebogueur(false);
     poserOccupe(occupe_);
     for (int k = 0; k < onglets_->count(); ++k)

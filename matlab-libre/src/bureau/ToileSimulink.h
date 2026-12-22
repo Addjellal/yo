@@ -15,6 +15,7 @@
 // OPEN_SYSTEM tire sa figure : la toile et la figure s'accordent.
 #pragma once
 
+#include <QLineEdit>
 #include <QMenu>
 #include <QPointF>
 #include <QRectF>
@@ -45,6 +46,44 @@ public:
     // Le nombre d'entrées qu'un type de bloc accepte : c'est ce qui
     // décide du port où un fil se raccroche.
     static int nombreEntrees(const QString& type, const QString& signes);
+    // Le rang du lien qui va de SOURCE à CIBLE, ou -1 ; et un point de son
+    // tracé à l'écran, le milieu de son plus long segment : de quoi viser
+    // un fil, pour un test comme pour une branche.
+    int lienEntre(const QString& source, const QString& cible) const;
+    QPointF pointSurLien(int lien) const;
+    // Les points où un signal se ramifie, en unités du schéma : là où le
+    // fil d'une branche quitte celui de la première destination.
+    QVector<QPointF> jonctions() const;
+    // Le rectangle qu'occupe à l'écran le nom d'un bloc, sous lui ou à côté :
+    // un clic dessus le renomme, comme dans Simulink.
+    QRectF cadreDuNomEcran(const QString& nom) const;
+    // Ouvre le champ où l'on tape le nouveau nom d'un bloc, sur son nom ;
+    // Entrée le valide, Échap l'abandonne. Le champ, pour un test.
+    void commencerRenommage(const QString& nom);
+    QLineEdit* champDeNom() const { return champNom_; }
+    // Les annotations (textes libres) et les zones (Area) : leurs numéros,
+    // le cadre de l'une à l'écran, celle qui est choisie (0 : aucune), et
+    // le champ où l'on retape son texte. De quoi viser juste dans un test.
+    QVector<int> numerosAnnotations() const;
+    QRectF cadreAnnotationEcran(int id) const;
+    int annotationChoisie() const;
+    void commencerEdition(int id);
+    // La prochaine annotation ou zone qui paraîtra s'ouvrira à la saisie
+    // de son texte : on vient d'en demander une vide.
+    void attendreTexte();
+    // Le rectangle laissé par une sélection tracée, où l'on peut créer une
+    // zone ou un sous-système ; vide quand il n'y en a pas. À l'écran.
+    QRectF cadreDeSelection() const { return actionCadre_; }
+
+    // Les étiquettes de valeur des fils (Port Value Display) : la valeur de
+    // chaque port de sortie, « bloc:numéro », l'instant où elle a été
+    // calculée, et si une simulation est en cours. Une étiquette s'ajoute
+    // ou s'ôte par signal ; elle ne se range pas dans le modèle.
+    void definirValeurs(const QMap<QString, QString>& valeurs, bool simulation, int course,
+                        int avancees);
+    void basculerEtiquette(int lien);
+    QStringList etiquettes() const { return etiquettes_; }
+    QString texteEtiquette(const QString& port) const;
 
     void zoomer(double facteur);
     void ajusterVue();
@@ -72,6 +111,10 @@ signals:
     // Un fil a été tiré d'une sortie vers une entrée. SORTIE est le port
     // de sortie de la source : un Demux en a plusieurs.
     void lienDemande(const QString& source, const QString& cible, int port, int sortie);
+    // Plusieurs fils d'un coup : les blocs choisis reliés au bloc qu'on a
+    // désigné par Ctrl+clic, chacun sur la première entrée libre.
+    void liensDemandes(const QStringList& sources, const QString& cible,
+                       const QVector<int>& ports, const QVector<int>& sorties);
     // « Suppr » sur ce qui est choisi.
     void blocsSupprimes(const QStringList& noms);
     void lienSupprime(const QString& source, const QString& cible, int port, int sortie);
@@ -106,6 +149,19 @@ signals:
     void coupeDemandee(const QStringList& noms);
     void collageDemande();
     void retablissementDemande();
+    // Ctrl+G : les blocs choisis rangés dans un sous-système neuf.
+    void sousSystemeDemande(const QStringList& noms);
+    // Un bloc renommé en cliquant son nom.
+    void renommageDemande(const QString& ancien, const QString& nouveau);
+    // Des annotations ou des zones déplacées, avec les blocs qu'une zone
+    // emporte : tout part en une commande. Cadres en unités du schéma.
+    void annotationsDeplacees(const QVector<int>& ids, const QVector<QRectF>& cadres,
+                              const QStringList& blocs, const QVector<QRectF>& places);
+    // Une annotation retirée, ou son texte changé.
+    void annotationSupprimee(int id);
+    void annotationEditee(int id, const QString& texte);
+    // Une zone à créer sur ce cadre, en unités du schéma.
+    void zoneDemandee(const QRectF& cadre);
     // De quoi renseigner la barre d'état.
     void etatChange(const QString& texte);
     void choixChange();
@@ -122,6 +178,7 @@ protected:
     void dragEnterEvent(QDragEnterEvent* evenement) override;
     void dropEvent(QDropEvent* evenement) override;
     void contextMenuEvent(QContextMenuEvent* evenement) override;
+    bool eventFilter(QObject* objet, QEvent* evenement) override;
 
 private:
     struct BlocToile {
@@ -136,6 +193,13 @@ private:
     };
     struct ConnexionToile {
         int a = 0, pa = 1, b = 0, pb = 1;
+    };
+    // Une annotation : un texte posé là, ou une zone qui encadre.
+    struct AnnotationToile {
+        int id = 0;
+        bool zone = false;
+        QString texte, alignement;
+        QRectF cadre;   // en unités du schéma
     };
     struct LienToile {
         int source = 0, cible = 0, port = 1, sortie = 1;
@@ -169,6 +233,33 @@ private:
     void dessinerBloc(QPainter& peintre, const BlocToile& bloc, bool choisi) const;
     void dessinerFil(QPainter& peintre, const LienToile& lien, double basRetour) const;
     void annoncerChoix();
+    // Le fil qu'on tirait est lâché en ECRAN : il devient un lien, ou rien.
+    void terminerFil(const QPointF& ecran);
+    // Une branche commence sur le fil LIEN, au point ECRAN.
+    void commencerBranche(int lien, const QPointF& ecran);
+    // Ctrl+clic sur CIBLE, d'autres blocs étant choisis : on les y relie.
+    void relierAuChoix(int cible);
+    double basDesRetours() const;
+    QRectF cadreDuNom(int bloc) const;
+    int nomSous(const QPointF& ecran) const;
+    void validerRenommage();
+    // Le port qui produit le signal du lien : « bloc:numéro ».
+    QString portDuLien(int lien) const;
+    void dessinerEtiquettes(QPainter& peintre, double basRetour) const;
+    // Les annotations : où elles sont, ce qu'on y a pris, comment on les
+    // peint, et le menu des actions d'une sélection tracée.
+    QRectF cadreAnnotation(int k) const;   // à l'écran, texte compris
+    QRectF bandeauZone(int k) const;       // le titre d'une zone, à l'écran
+    int annotationSous(const QPointF& ecran) const;
+    int rangAnnotation(int id) const;
+    void dessinerAnnotation(QPainter& peintre, int k) const;
+    void prendreAnnotation(int k, const QPointF& ecran, bool seule);
+    QMenu* menuDeSelection(QWidget* parent);
+    // Une zone sur CADRE (à l'écran) ; elle englobe aussi les blocs choisis.
+    void creerZone(const QRectF& cadre);
+    // Le champ partagé par le renommage d'un bloc et le texte d'une
+    // annotation, créé au premier usage.
+    void preparerChamp();
 
     QString modele_;
     QVector<BlocToile> blocs_;
@@ -194,4 +285,43 @@ private:
     int filSortie_ = 1;       // et le port de sortie qu'on y a pris
     QPointF filVers_;         // le bout libre du fil, à l'écran
     bool deplacementFait_ = false;
+    // Une branche : le fil part d'un point d'un fil existant, non du port.
+    bool branche_ = false;
+    QPointF brancheDepuis_;   // en unités du schéma
+    // Le bouton droit pressé sur un fil : on ne sait pas encore s'il
+    // ouvrira le menu ou s'il tirera une branche. Le menu attend le
+    // relâchement quand Qt l'annonce dès la pression (X11).
+    int droitLien_ = -1;
+    QPointF droitDepart_;
+    bool droitGlisse_ = false;
+    bool droitMenuDiffere_ = false;
+    bool droitApresBranche_ = false;
+    // Le champ du renommage, et le bloc qu'il renomme.
+    QLineEdit* champNom_ = nullptr;
+    QString renomme_;
+    // Les valeurs des ports, et les étiquettes posées sur les fils ; celles
+    // qui attendent que la simulation avance pour montrer une valeur.
+    QMap<QString, QString> valeurs_;
+    bool simulationEnCours_ = false;
+    QPair<int, int> etapeValeurs_{0, 0};
+    QStringList etiquettes_;
+    QStringList sansDonnee_;
+    // Les annotations et les zones, celle qui est choisie (rang), et celle
+    // dont le champ retape le texte (numéro, 0 : aucune).
+    QVector<AnnotationToile> annotations_;
+    int annotChoisie_ = -1;
+    int annotEditee_ = 0;
+    // Une annotation qu'on déplace, et ce qu'une zone emporte avec elle.
+    int annotSaisie_ = -1;
+    QPointF annotDepart_;
+    QVector<int> emporteesAnnot_;      // rangs dans annotations_, la prise en tête
+    QVector<QRectF> emporteesCadres_;
+    QVector<int> emportesBlocs_;
+    QVector<QRectF> emportesCadres_;
+    bool annotBougee_ = false;
+    // Le cadre d'une sélection tracée, qui reste pour qu'on en fasse une
+    // zone ou un sous-système ; et une zone neuve dont on attend le titre.
+    QRectF actionCadre_;
+    QVector<int> idsAvantZone_;
+    bool titreAttendu_ = false;
 };

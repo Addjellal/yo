@@ -32,6 +32,9 @@ function geometrie = matlibre_sl_geometrie(modele)
 %     G.liens(k).source, .cible, .port, .sortie, .retour
 %     G.liens(k).nom, .journal                  le nom du signal, et s'il
 %                                                est journalisé
+%     G.annotations(k).id, .genre, .texte       une annotation ('note') ou une
+%                    .gauche, .haut, .droite,   zone ('area'), son cadre et
+%                    .bas, .alignement          l'alignement de son texte
 %     G.connexions(k).a, .pa, .b, .pb           une connexion physique : deux
 %                                                blocs et leurs ports, +i pour
 %                                                LConn i, -i pour RConn i
@@ -140,6 +143,21 @@ function geometrie = matlibre_sl_geometrie(modele)
         end
     end
     geometrie.connexions = connexions;
+    % Les annotations et les zones : leur numéro, leur genre, leur texte,
+    % leur cadre et l'alignement de leur texte.
+    annotations = struct('id', {}, 'genre', {}, 'texte', {}, 'gauche', {}, 'haut', {}, ...
+                         'droite', {}, 'bas', {}, 'alignement', {});
+    for id = matlibre_sl_annotations('numeros', modele)
+        p = matlibre_sl_annotations('lire', modele, id, 'Position');
+        genre = strrep(matlibre_sl_annotations('lire', modele, id, 'AnnotationType'), ...
+                       '_annotation', '');
+        annotations(end + 1) = struct('id', id, 'genre', genre, ...
+            'texte', matlibre_sl_annotations('lire', modele, id, 'PlainText'), ...
+            'gauche', p(1), 'haut', p(2), 'droite', p(3), 'bas', p(4), ...
+            'alignement', matlibre_sl_annotations('lire', modele, id, ...
+                                                  'HorizontalAlignment')); %#ok<AGROW>
+    end
+    geometrie.annotations = annotations;
 
     % Les réglages de simulation, en texte : c'est ce que la boîte
     % « Paramètres de configuration » du bureau montre.

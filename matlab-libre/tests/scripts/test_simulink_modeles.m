@@ -4272,4 +4272,583 @@ close_system(nomRelu, 0);
 delete(fichierSens);
 fprintf('orientation des blocs en .slx : ok\n');
 
+%% ------------------------------------- les lignes à branches en .slx
+% Un signal qui part vers plusieurs blocs — une branche tirée dans
+% l'éditeur, ou deux ADD_LINE de la même sortie — s'écrit comme Simulink le
+% range : une seule Line, sa source, une Branch par destination. Il
+% s'écrivait en autant de Line que de destinations.
+mb = new_system('branches');
+mb = add_block(mb, 'sine', 'u', 'Frequency', 2);
+mb = add_block(mb, 'gain', 'g', 'Gain', 3);
+mb = add_block(mb, 'gain', 'h', 'Gain', -1);
+mb = add_block(mb, 'sum', 's', 'Signs', '++');
+mb = add_line(mb, 'u', 'g');
+mb = add_line(mb, 'u', 'h');
+mb = add_line(mb, 'u', 's', 2);
+mb = add_line(mb, 'g', 's', 1);
+fichierBranches = [tempname() '.slx'];
+matlibre_sl_slx('ecrire', mb, fichierBranches);
+dossierBranches = tempname();
+unzip(fichierBranches, dossierBranches);
+texteBranches = fileread(fullfile(dossierBranches, 'simulink', 'blockdiagram.xml'));
+rmdir(dossierBranches, 's');
+lignesXml = regexp(texteBranches, '<Line>[\s\S]*?</Line>', 'match');
+assert(numel(lignesXml) == 2, 'deux Line : le signal de u, celui de g');
+avecBranches = lignesXml(contains(lignesXml, '<Branch>'));
+assert(isscalar(avecBranches) && numel(strfind(avecBranches{1}, '<Branch>')) == 3 && ...
+       numel(strfind(avecBranches{1}, 'Name="Src"')) == 1, ...
+       'la sortie de u : une Line, une source, trois Branch');
+assert(isempty(regexp(avecBranches{1}, '<Line>\s*<P Name="Src">[^<]*</P>\s*<P Name="Dst"', ...
+                      'once')), 'la destination est dans les Branch, non sur la Line');
+relu = matlibre_sl_slx('lire', fichierBranches);
+assert(size(relu.liens, 1) == 4, 'relue, la Line a branches rend ses trois liens');
+rA = sim(mb, 1, 0.01);
+rB = sim(relu, 1, 0.01);
+assert(max(abs(rA.signaux.s - rB.signaux.s)) < 1e-12, 'et le modele relu simule de meme');
+delete(fichierBranches);
+fprintf('lignes a branches en .slx : ok\n');
+
+%% ------------------------------------- un groupe placé (Ctrl+G du bureau)
+% Le sous-système fait d'un groupe de blocs placés prend la place du
+% groupe, ses Inport et Outport neufs se posent de part et d'autre, à la
+% hauteur des blocs qu'ils servent ; la simulation ne change pas.
+mg = new_system('groupe');
+mg = add_block(mg, 'constant', 'c', 'Value', 2, 'Position', [0 0 1 1]);
+mg = add_block(mg, 'gain', 'g', 'Gain', 3, 'Position', [3 0 4.5 1]);
+mg = add_block(mg, 'gain', 'h', 'Gain', 5, 'Position', [6 2 7.5 3]);
+mg = add_block(mg, 'outport', 'y', 'Position', [9 0 10 1]);
+mg = add_line(add_line(add_line(mg, 'c', 'g'), 'g', 'h'), 'h', 'y');
+[mg2, nomG] = matlibre_sl_restructurer('regrouper', mg, {'g', 'h'}, '', true, 'groupe');
+pg = get_param(mg2, nomG, 'Position');
+assert(abs((pg(1) + pg(3)) / 2 - 5.25) < 1e-12 && abs((pg(2) + pg(4)) / 2 - 1.5) < 1e-12, ...
+       'le sous-systeme est pose au centre du groupe');
+dedansG = get_param(mg2, nomG, 'Model');
+pIn = get_param(dedansG, 'In1', 'Position');
+pOut = get_param(dedansG, 'Out1', 'Position');
+assert(pIn(3) < 3 && abs((pIn(2) + pIn(4)) / 2 - 0.5) < 1e-12, ...
+       'l''Inport neuf a gauche du groupe, a la hauteur de g');
+assert(pOut(1) > 7.5 && abs((pOut(2) + pOut(4)) / 2 - 2.5) < 1e-12, ...
+       'l''Outport neuf a droite, a la hauteur de h');
+rg1 = sim(mg, 1, 0.1);
+rg2 = sim(mg2, 1, 0.1);
+assert(isequal(rg1.yout, rg2.yout) && rg2.yout(end) == 30, 'meme sortie : 2*3*5');
+fprintf('groupe place : ok\n');
+
+%% ------------------------------------- annotations et zones
+% Les annotations (texte libre) et les zones (Area), comme les décrivent
+% les pages « Simulink.Annotation » et « Create and Edit Annotations
+% Programmatically » : créées par SIMULINK.ANNOTATION ou ADD_BLOCK
+% ('built-in/Area'), trouvées par FIND_SYSTEM (FindAll, Type annotation),
+% lues et réglées par GET_PARAM et SET_PARAM, retirées par DELETE ;
+% écrites et relues en .slx, lues en .mdl, rebâties par le .m.
+bdclose('all');
+new_system('notes');
+add_block('built-in/Gain', 'notes/g');
+an = Simulink.Annotation('notes', 'Régulateur PI');
+an.FontSize = 18;
+an.HorizontalAlignment = 'center';
+assert(an.FontSize == 18 && strcmp(an.Text, 'Régulateur PI'), 'Simulink.Annotation se regle');
+add_block('built-in/Area', 'notes/Boucle', 'Position', [10 20 210 120]);
+ha = find_system('notes', 'FindAll', 'on', 'Type', 'annotation');
+assert(numel(ha) == 2, 'FIND_SYSTEM trouve la note et la zone');
+genres = get_param(ha, 'AnnotationType');
+assert(isequal(sort(genres(:)).', {'area_annotation', 'note_annotation'}), ...
+       'une note_annotation, une area_annotation');
+textes = get_param(ha, 'PlainText');
+assert(any(strcmp(textes, 'Régulateur PI')) && any(strcmp(textes, 'Boucle')), ...
+       'PlainText : le texte, le nom donne a la zone');
+hz = ha(strcmp(genres, 'area_annotation'));
+assert(isequal(get_param(hz, 'Position'), [10 20 210 120]), 'la zone a sa Position, en pixels');
+set_param(hz, 'Position', [0 0 300 150]);
+assert(isequal(get_param(hz, 'Position'), [0 0 300 150]), 'SET_PARAM la deplace');
+assert(strcmp(get_param(hz, 'Type'), 'annotation'), 'Type : annotation');
+oz = get_param(hz, 'Object');
+assert(strcmp(oz.Text, 'Boucle'), 'Object rend un Simulink.Annotation');
+fichierNotes = [tempname() '.slx'];
+save_system('notes', fichierNotes);
+dossierNotes = tempname();
+unzip(fichierNotes, dossierNotes);
+xmlNotes = fileread(fullfile(dossierNotes, 'simulink', 'blockdiagram.xml'));
+rmdir(dossierNotes, 's');
+assert(numel(strfind(xmlNotes, '<Annotation ')) == 2 && ...
+       contains(xmlNotes, '<P Name="AnnotationType">area_annotation</P>'), ...
+       'le .slx porte deux Annotation, la zone dite area_annotation');
+bdclose('all');
+load_system(fichierNotes);
+[~, nomNotes] = fileparts(fichierNotes);
+hr = find_system(nomNotes, 'FindAll', 'on', 'Type', 'annotation');
+assert(numel(hr) == 2, 'relu, le .slx rend ses deux annotations');
+for k = 1:2
+    if strcmp(get_param(hr(k), 'AnnotationType'), 'note_annotation')
+        assert(strcmp(get_param(hr(k), 'Text'), 'Régulateur PI') && ...
+               get_param(hr(k), 'FontSize') == 18 && ...
+               strcmp(get_param(hr(k), 'HorizontalAlignment'), 'center'), ...
+               'la note relue garde texte, police et alignement');
+    else
+        assert(isequal(get_param(hr(k), 'Position'), [0 0 300 150]), 'la zone relue garde sa place');
+    end
+end
+delete(get_param(hr(1), 'Object'));
+assert(numel(find_system(nomNotes, 'FindAll', 'on', 'Type', 'annotation')) == 1, ...
+       'DELETE retire l''annotation');
+bdclose('all');
+delete(fichierNotes);
+% Le modèle par valeur, et son programme .m.
+mn = new_system('notesValeur');
+mn = add_block(mn, 'constant', 'c', 'Value', 2);
+[mn, idn] = matlibre_sl_annotations('ajouter', mn, 'note', sprintf('deux\nlignes'), ...
+                                    'Position', [1 2 3 3], 'FontSize', 12);
+mn = matlibre_sl_annotations('ajouter', mn, 'area', 'Source', 'Position', [0 0 4 4]);
+mn = matlibre_sl_annotations('regler', mn, idn, 'ForegroundColor', 'red');
+dossierNotes = tempname();
+mkdir(dossierNotes);
+avantNotes = pwd();
+cd(dossierNotes);
+save_system(mn, fullfile(dossierNotes, 'notesRebaties.m'));
+clear notesRebaties
+mq = feval('notesRebaties');
+cd(avantNotes);
+rmdir(dossierNotes, 's');
+idsq = matlibre_sl_annotations('numeros', mq);
+assert(numel(idsq) == 2, 'le .m rebatit les deux annotations');
+assert(strcmp(matlibre_sl_annotations('lire', mq, idsq(1), 'Text'), sprintf('deux\nlignes')) && ...
+       matlibre_sl_annotations('lire', mq, idsq(1), 'FontSize') == 12 && ...
+       strcmp(matlibre_sl_annotations('lire', mq, idsq(1), 'ForegroundColor'), 'red') && ...
+       isequal(matlibre_sl_annotations('lire', mq, idsq(1), 'Position'), [1 2 3 3]), ...
+       'texte sur deux lignes, police, couleur et place');
+assert(strcmp(matlibre_sl_annotations('lire', mq, idsq(2), 'AnnotationType'), 'area_annotation'), ...
+       'et la zone');
+g = matlibre_sl_geometrie(mq);
+assert(numel(g.annotations) == 2 && strcmp(g.annotations(2).genre, 'area') && ...
+       g.annotations(2).droite == 4, 'la geometrie de l''editeur les porte');
+% Le .mdl : une section Annotation dans System, comme Simulink l'écrit.
+texteNotesMdl = sprintf(['Model {\n  Name "notesMdl"\n  System {\n    Name "notesMdl"\n' ...
+    '    Block {\n      BlockType Constant\n      Name "c"\n    }\n' ...
+    '    Annotation {\n      SID "3"\n      Name "Essai"\n' ...
+    '      Position [40, 80, 109, 95]\n      HorizontalAlignment "left"\n' ...
+    '      VerticalAlignment "top"\n    }\n  }\n}\n']);
+fichierNotesMdl = [tempname() '.mdl'];
+identifiantNotes = fopen(fichierNotesMdl, 'w');
+fprintf(identifiantNotes, '%s', texteNotesMdl);
+fclose(identifiantNotes);
+mm = load_system(fichierNotesMdl);
+delete(fichierNotesMdl);
+idsm = matlibre_sl_annotations('numeros', mm);
+assert(isscalar(idsm) && strcmp(matlibre_sl_annotations('lire', mm, idsm, 'Text'), 'Essai') && ...
+       isequal(matlibre_sl_annotations('lire', mm, idsm, 'Position'), [40 80 109 95] / 40), ...
+       'le .mdl rend son annotation, sa place en unites du schema');
+assert(isequal(sim(mm, 1, 0.5).yout, sim(rmfield(mm, 'annotations'), 1, 0.5).yout), ...
+       'une annotation ne change rien a la simulation');
+% Une annotation effacée ne prête pas sa poignée à la suivante ; delete et
+% view s'appellent aussi par le point, sans rien rendre.
+bdclose('all');
+new_system('noteEffacee');
+a1 = Simulink.Annotation('noteEffacee', 'premiere');
+a2 = Simulink.Annotation('noteEffacee', 'seconde');
+h2 = a2.Handle;
+a2.view;
+a2.view();
+a2.delete;
+a3 = Simulink.Annotation('noteEffacee', 'troisieme');
+assert(a3.Handle ~= h2, 'une poignee neuve pour une annotation neuve');
+perdue = '';
+try
+    get_param(h2, 'Text');
+catch e
+    perdue = e.identifier;
+end
+assert(strcmp(perdue, 'Simulink:Commands:InvSimulinkObjectHandle'), ...
+       'la poignee de l''effacee ne designe plus rien');
+a3.delete();
+restantes = find_system('noteEffacee', 'FindAll', 'on', 'Type', 'annotation');
+assert(isequal(get_param(restantes, 'Text'), 'premiere'), 'a.delete et a.delete() retirent');
+rien = '';
+try
+    x = a1.view; %#ok<NASGU>
+catch e
+    rien = e.identifier;
+end
+assert(~isempty(rien) && ~exist('x', 'var'), 'x = a.view : pas de sortie');
+Simulink.BlockDiagram.deleteContents('noteEffacee');
+h1 = a1.Handle;
+% Vider un système en retire les annotations (deleteContents : « deletes the
+% blocks, signal lines, and annotations »), et leurs poignées ne revivent pas.
+assert(isempty(find_system('noteEffacee', 'FindAll', 'on', 'Type', 'annotation')), ...
+       'deleteContents retire les annotations du modele');
+neuve = Simulink.Annotation('noteEffacee', 'apres');
+assert(neuve.Handle ~= h1, 'videe, la poignee ne revient pas');
+% Copier un système en copie les annotations, à la suite de celles de la
+% cible, qui ne doit manquer que de blocs et de liens.
+new_system('noteSource');
+add_block('built-in/Gain', 'noteSource/g');
+add_block('built-in/Area', 'noteSource/Zone', 'Position', [10 20 210 120]);
+n4 = Simulink.Annotation('noteSource', 'copiee');
+n4.FontSize = 18;
+new_system('noteCible');
+add_block('built-in/Subsystem', 'noteCible/S', 'Position', [400 400 440 440]);
+Simulink.Annotation('noteCible/S', 'deja la');
+Simulink.BlockDiagram.copyContentsToSubsystem('noteSource', 'noteCible/S');
+textesDe = @(s) get_param(find_system(s, 'FindAll', 'on', 'Type', 'annotation'), 'Text');
+assert(isequal(textesDe('noteCible/S'), {'deja la'; 'Zone'; 'copiee'}), ...
+       'copyContentsToSubsystem copie les annotations');
+hc = find_system('noteCible/S', 'FindAll', 'on', 'Type', 'annotation');
+assert(numel(unique(hc)) == 3 && get_param(hc(3), 'FontSize') == 18 && ...
+       isequal(get_param(hc(2), 'Position'), [10 20 210 120]) && ...
+       isequal(textesDe('noteSource'), {'Zone'; 'copiee'}), 'reglages, places, original intact');
+Simulink.BlockDiagram.deleteContents('noteSource');
+Simulink.SubSystem.copyContentsToBlockDiagram('noteCible/S', 'noteSource');
+assert(isequal(textesDe('noteSource'), {'deja la'; 'Zone'; 'copiee'}), ...
+       'copyContentsToBlockDiagram aussi');
+% Déplier un sous-système garde ses annotations et ses zones, dans leur
+% disposition, centrées sur la place qu'il occupait.
+Simulink.SubSystem.deleteContents('noteCible/S');
+assert(isempty(find_system('noteCible/S', 'FindAll', 'on', 'Type', 'annotation')), ...
+       'SubSystem.deleteContents retire les annotations du sous-systeme');
+add_block('built-in/Gain', 'noteCible/S/g');
+hz2 = add_block('built-in/Area', 'noteCible/S/Zone', 'Position', [0 0 200 100]);
+assert(~any(hc == hz2), 'poignee neuve dans le sous-systeme vide');
+n5 = Simulink.Annotation('noteCible/S', 'dedans');
+n5.Position = [20 20 60 40];
+Simulink.Annotation('noteCible', 'dehors');
+Simulink.BlockDiagram.expandSubsystem('noteCible/S');
+hd = find_system('noteCible', 'FindAll', 'on', 'Type', 'annotation');
+assert(isequal(get_param(hd, 'Text'), {'dehors'; 'Zone'; 'dedans'}), ...
+       'deplier garde les annotations et les zones');
+assert(isequal(get_param(hd(2), 'Position'), [320 370 520 470]) && ...
+       isequal(get_param(hd(3), 'Position'), [340 390 380 410]), ...
+       'leur disposition, centree sur le sous-systeme');
+% Le texte riche d'un .slx : une page HTML, dont PlainText rend le texte.
+page = ['<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0//EN">' char(10) ...
+        '<html><head><meta name="qrichtext" content="1" /><style type="text/css">' char(10) ...
+        'p, li { white-space: pre-wrap; }' char(10) '</style></head><body style="">' char(10) ...
+        '<p style="margin:0px;"><span style="font-weight:600;">Gain &lt; 2 &amp; stable' ...
+        '</span></p>' char(10) '<p>d&#233;j&#xE0;&nbsp;vu, &amp;lt;<br />fin</p></body></html>'];
+nr = Simulink.Annotation('noteEffacee', page);
+nr.Interpreter = 'rich';
+assert(strcmp(nr.PlainText, sprintf('Gain < 2 & stable\ndéjà vu, &lt;\nfin')), ...
+       'PlainText : ni style, ni balise, ni entite');
+assert(strcmp(nr.Text, page), 'Text garde la page entiere');
+nr.Interpreter = 'off';
+assert(strcmp(nr.PlainText, page), 'sans texte riche, le texte tel quel');
+% Le bureau réécrit le texte que montre PlainText : l'annotation n'est plus
+% riche, et ses lignes comme ses « < » restent.
+riche = new_system('noteEditee');
+[riche, idRiche] = matlibre_sl_annotations('ajouter', riche, 'note', ...
+                       '<html><body><p>Gain &lt; 2</p><p>Phase &gt; 45</p></body></html>', ...
+                       'Interpreter', 'rich');
+corrige = [matlibre_sl_annotations('lire', riche, idRiche, 'PlainText') '.'];
+riche = matlibre_sl_annotations('ecrire', riche, idRiche, corrige);
+assert(strcmp(corrige, sprintf('Gain < 2\nPhase > 45.')) && ...
+       strcmp(matlibre_sl_annotations('lire', riche, idRiche, 'PlainText'), corrige) && ...
+       strcmp(matlibre_sl_annotations('lire', riche, idRiche, 'Interpreter'), 'off'), ...
+       'un texte riche reecrit garde ses lignes et ses signes');
+bdclose('all');
+fprintf('annotations et zones : ok\n');
+
+%% ------------------------------------- la simulation de l'éditeur, par morceaux
+% « Pas suivant », « Pause », « Simuler » : MATLIBRE_SL_PAS avance par
+% morceaux d'une seule simulation, suspendue entre deux. Le
+% premier pas s'arrête à l'instant initial ; enchaînés, les morceaux
+% rendent la simulation d'un seul tenant ; les valeurs des ports sont
+% celles du dernier pas.
+mp = new_system('morceaux');
+mp = add_block(mp, 'step', 'u');
+mp = add_block(mp, 'sum', 's', 'Signs', '+-');
+mp = add_block(mp, 'gain', 'k', 'Gain', 4);
+mp = add_block(mp, 'integrator', 'x');
+mp = add_block(mp, 'scope', 'sc');
+mp = add_line(mp, 'u', 's', 1);
+mp = add_line(mp, 's', 'k');
+mp = add_line(mp, 'k', 'x');
+mp = add_line(mp, 'x', 's', 2);
+mp = add_line(mp, 'x', 'sc');
+mp = set_param(mp, 'Solver', 'ode4', 'FixedStep', '0.01', 'StopTime', '2');
+rp = sim(mp);
+ep = matlibre_sl_pas('avancer', 'mp', 'pas');
+assert(ep.actif && ep.t == 0 && ep.morceaux == 1, 'le premier pas s''arrete a StartTime');
+ep = matlibre_sl_pas('avancer', 'mp', 'pas');
+assert(abs(ep.t - 0.01) < 1e-12, 'le suivant avance du pas fixe');
+ep = matlibre_sl_pas('avancer', 'mp', 1.2);
+valeurP = @(e, port) str2double(e.valeurs{strcmp(e.ports, port)});
+assert(abs(ep.t - 1.21) < 1e-12 && valeurP(ep, 'u:1') == 1 && ...
+       abs(valeurP(ep, 's:1') - (1 - valeurP(ep, 'x:1'))) < 1e-3 && ...
+       abs(valeurP(ep, 'k:1') - 4 * valeurP(ep, 's:1')) < 1e-3, ...
+       'les valeurs des ports au dernier pas');
+while ~ep.termine
+    ep = matlibre_sl_pas('avancer', 'mp', 'morceau');
+end
+assert(ep.t == 2, 'les morceaux menent a StopTime');
+assert(isequal(resultatSimulink.tout, rp.tout) && ...
+       max(abs(resultatSimulink.signaux.sc - rp.signaux.sc)) < 1e-12, ...
+       'enchaines, ils rendent la simulation d''un seul tenant');
+ep = matlibre_sl_pas('etat', 'mp');
+assert(ep.actif && ep.termine, 'la simulation finie reste lisible');
+matlibre_sl_pas('arreter', 'mp');
+ep = matlibre_sl_pas('etat', 'mp');
+assert(~ep.actif && isempty(ep.ports), '« Arreter » l''abandonne');
+ep = matlibre_sl_pas('avancer', 'mp', 'morceau', 1);
+assert(ep.fin == 1 && abs(ep.t - 0.05) < 1e-12 && ep.course > 0, ...
+       'une simulation neuve prend la duree donnee, avance d''un vingtieme');
+matlibre_sl_pas('arreter', 'mp');
+fprintf('simulation par morceaux : ok\n');
+
+%% ------------------------------------- la simulation de l'éditeur, égale à SIM
+% Une seule simulation, suspendue et reprise : quel que soit le découpage,
+% tout, xout, yout, logsout, signaux, l'état final, les variables des blocs
+% To Workspace et des Scopes, et les rappels (une fois chacun) sont ceux de
+% SIM, au bit près.
+bm = new_system('boucleMorceaux');
+bm = add_block(bm, 'step', 'u');
+bm = add_block(bm, 'sum', 's', 'Signs', '+-');
+bm = add_block(bm, 'gain', 'k', 'Gain', 4);
+bm = add_block(bm, 'integrator', 'x');
+bm = add_block(bm, 'outport', 'y');
+bm = add_block(bm, 'toworkspace', 'tw', 'VariableName', 'relevePas', ...
+               'SaveFormat', 'Structure With Time');
+bm = add_line(bm, 'u', 's', 1);
+bm = add_line(bm, 's', 'k');
+bm = add_line(bm, 'k', 'x');
+bm = add_line(bm, 'x', 's', 2);
+bm = add_line(bm, 'x', 'y');
+bm = add_line(bm, 'x', 'tw');
+portsPas = get_param(bm, 'x', 'PortHandles');
+bm = set_param(bm, portsPas.Outport(1), 'DataLogging', 'on');
+bm = set_param(bm, 'SaveState', 'on', 'StopTime', '10', 'SaveFinalState', 'on');
+bf = set_param(bm, 'Solver', 'ode4', 'FixedStep', '0.1');
+% pas fixe, journal de signaux, Dataset, Decimation, LimitDataPoints
+assert(numel(sim(bf).tout) == 101 && numel(relevePas.time) == 101);
+casPas = {bf, 'pas fixe'; set_param(bf, 'SaveFormat', 'Dataset'), 'Dataset'; ...
+          set_param(bf, 'Decimation', 7), 'Decimation'; ...
+          set_param(bf, 'LimitDataPoints', 'on', 'MaxDataPoints', 12), 'LimitDataPoints'; ...
+          set_param(bf, 'SaveOperatingPoint', 'on', 'Solver', 'ode14x'), 'ode14x'; ...
+          bm, 'ode45'; set_param(bm, 'Refine', 4), 'Refine'; ...
+          set_param(bm, 'Solver', 'ode15s', 'SaveOperatingPoint', 'on'), 'ode15s'; ...
+          set_param(bm, 'Solver', 'ode113'), 'ode113'; ...
+          set_param(bm, 'OutputOption', 'SpecifiedOutputTimes', 'OutputTimes', '[1 2.5 7]'), ...
+          'OutputTimes'};
+for k = 1:size(casPas, 1)
+    for allure = {{'morceau'}, {'pas', 'pas', 0.37, 'morceau', 3}}
+        ecarts = morceauxCommeSim(casPas{k, 1}, allure{1}, {'relevePas'});
+        assert(isempty(ecarts), sprintf('%s, par morceaux : %s', casPas{k, 2}, ...
+                                        strjoin(ecarts, ', ')));
+    end
+end
+ecarts = morceauxCommeSim(bm, {'pas'}, {'relevePas'});
+assert(isempty(ecarts), ['ode45 pas a pas : ' strjoin(ecarts, ', ')]);
+% le pas maximal automatique est celui de la durée entière : (10 - 0) / 50
+assert(numel(sim(bm).tout) < 80, 'ode45 : une soixantaine d''instants');
+
+% deux cadences, un état discret, un retard pur, une mémoire persistante,
+% un signal matriciel, un tirage, un Scope journalisé
+mm = new_system('cadencesMorceaux');
+mm = add_block(mm, 'sine', 'u', 'Frequency', 3);
+mm = add_block(mm, 'zeroorderhold', 'z1', 'SampleTime', 0.2);
+mm = add_block(mm, 'unitdelay', 'z2', 'SampleTime', 0.3);
+mm = add_block(mm, 'transportdelay', 'r', 'DelayTime', 0.45);
+mm = add_block(mm, 'matlabfunction', 'cumul', 'Script', ...
+               sprintf(['function y = cumul(u)\npersistent n\nif isempty(n), n = 0; end\n' ...
+                        'n = n + 1;\ny = n + u;\nend']));
+mm = add_block(mm, 'constant', 'M', 'Value', [1 2 3; 4 5 6]);
+mm = add_block(mm, 'product', 'fois');
+mm = add_block(mm, 'relay', 'rel', 'OnSwitchValue', 0.5, 'OffSwitchValue', -0.5);
+mm = add_block(mm, 'randomnumber', 'hasard', 'SampleTime', 0.1);
+mm = add_block(mm, 'integrator', 'i', 'LimitOutput', 'on', 'UpperSaturationLimit', 0.2, ...
+               'LowerSaturationLimit', -0.2);
+mm = add_block(mm, 'toworkspace', 'tm', 'VariableName', 'releveMatrice', 'SaveFormat', ...
+               'Timeseries');
+mm = add_block(mm, 'scope', 'sc', 'DataLogging', 'on', 'DataLoggingVariableName', 'ScopePas');
+mm = add_block(mm, 'outport', 'y');
+mm = add_line(mm, 'u', 'z1');
+mm = add_line(mm, 'z1', 'z2');
+mm = add_line(mm, 'u', 'r');
+mm = add_line(mm, 'z2', 'cumul');
+mm = add_line(mm, 'M', 'fois', 1);
+mm = add_line(mm, 'r', 'fois', 2);
+mm = add_line(mm, 'fois', 'tm');
+mm = add_line(mm, 'u', 'rel');
+mm = add_line(mm, 'rel', 'i');
+mm = add_line(mm, 'i', 'sc');
+mm = add_line(mm, 'cumul', 'y');
+mm = set_param(mm, 'StopTime', '4');
+portsPas = get_param(mm, 'fois', 'PortHandles');
+mm = set_param(mm, portsPas.Outport(1), 'DataLogging', 'on');
+for solveurPas = {'VariableStepAuto', 'ode15s', 'ode3'}
+    m1 = set_param(mm, 'Solver', solveurPas{1});
+    if strcmp(solveurPas{1}, 'ode3')
+        m1 = set_param(m1, 'FixedStep', '0.05');
+    end
+    ecarts = morceauxCommeSim(m1, {'pas', 0.5, 'morceau'}, {'releveMatrice', 'ScopePas'});
+    assert(isempty(ecarts), sprintf('cadences, %s : %s', solveurPas{1}, strjoin(ecarts, ', ')));
+end
+assert(isequal(size(resultatSimulink.signaux.fois), [2 3 numel(resultatSimulink.tout)]), ...
+       'le signal matriciel est releve en entier');
+
+% un bloc Stop Simulation arrête aussi la simulation de l'éditeur, StopTime
+% fini ou infini
+ms = new_system('arretMorceaux');
+ms = add_block(ms, 'clock', 't');
+ms = add_block(ms, 'comparetoconstant', 'c', 'relop', '>=', 'const', '3');
+ms = add_block(ms, 'stop', 'fin');
+ms = add_block(ms, 'integrator', 'x');
+ms = add_line(ms, 't', 'c');
+ms = add_line(ms, 'c', 'fin');
+ms = add_line(ms, 't', 'x');
+ms = set_param(ms, 'Solver', 'ode4', 'FixedStep', '0.001', 'StopTime', '10');
+for finPas = {'10', 'Inf'}
+    ecarts = morceauxCommeSim(set_param(ms, 'StopTime', finPas{1}), {'morceau'});
+    assert(isempty(ecarts), ['bloc Stop : ' strjoin(ecarts, ', ')]);
+end
+ep = matlibre_sl_pas('avancer', 'ms', 'morceau');
+while ~ep.termine
+    ep = matlibre_sl_pas('avancer', 'ms', 'morceau');
+end
+assert(abs(ep.t - 3) < 1e-9 && ...
+       strcmp(resultatSimulink.SimulationMetadata.ExecutionInfo.StopEvent, 'StopCommand'), ...
+       'l''editeur dit T=3, pas StopTime');
+
+% sans fin : un morceau s'achève, et « Pas suivant » avance d'un pas
+mi = set_param(bf, 'StopTime', 'Inf');
+ep = matlibre_sl_pas('avancer', 'mi', 'pas');
+ep = matlibre_sl_pas('avancer', 'mi', 'pas');
+assert(abs(ep.t - 0.1) < 1e-12 && isinf(ep.fin), 'StopTime infini : un pas');
+ep = matlibre_sl_pas('avancer', 'mi', 'morceau');
+assert(abs(ep.t - 100.1) < 1e-9 && ~ep.termine, 'un morceau, mille pas');
+
+% StopTime se change en route ; le reste du modèle arrête la simulation
+% (StopFcn passe, le résultat reste) et une autre commence
+mi = set_param(mi, 'StopTime', '100.5');
+ep = matlibre_sl_pas('avancer', 'mi', 'morceau');
+assert(ep.termine && abs(ep.t - 100.5) < 1e-9 && ep.morceaux == 4, 'le nouveau StopTime vaut');
+matlibre_sl_pas('arreter', 'mi');
+mi = set_param(bm, 'StopTime', '10', 'StopFcn', 'arretsVus = arretsVus + 1;');
+arretsVus = 0;
+ep = matlibre_sl_pas('avancer', 'mi', 3);
+assert(resultatSimulink.tout(end) == ep.t && relevePas.time(end) == ep.t && arretsVus == 0, ...
+       'suspendue, ses donnees sont dans l''espace de travail');
+mi = set_param(mi, 'k', 'Gain', 5);
+eq = matlibre_sl_pas('avancer', 'mi', 'pas');
+assert(eq.course == ep.course + 1 && eq.t == 0 && arretsVus == 1, ...
+       'le modele a change : la simulation en cours s''arrete, une autre commence');
+matlibre_sl_pas('avancer', 'mi', 2);
+matlibre_sl_pas('arreter', 'mi');
+assert(arretsVus == 2 && resultatSimulink.tout(end) >= 2 && resultatSimulink.tout(end) < 3, ...
+       '« Arreter » lance StopFcn et garde le releve');
+
+% StopTime changé en pause : l'expression s'évalue comme au départ, avec les
+% variables de l'espace du modèle ; une faute de frappe laisse la simulation
+% où elle en était, et StopFcn ne passe pas.
+mf = set_param(bf, 'StopTime', '10', 'StopFcn', 'arretsVus = arretsVus + 1;');
+assignin(get_param(mf, 'ModelWorkspace'), 'Tf', 7);
+arretsVus = 0;
+ep = matlibre_sl_pas('avancer', 'mf', 5);
+mf = set_param(mf, 'StopTime', 'Tff');
+messagePas = '';
+try
+    matlibre_sl_pas('avancer', 'mf', 'morceau', [], 61);
+catch err
+    messagePas = err.message;
+end
+eq = matlibre_sl_pas('etat', 'mf');
+assert(contains(messagePas, 'Tff') && eq.actif && eq.course == ep.course && eq.t == ep.t && ...
+       eq.jeton == 61 && strcmp(eq.erreur, messagePas) && arretsVus == 0, ...
+       'un StopTime illisible laisse la simulation en pause');
+mf = set_param(mf, 'StopTime', 'Tf');
+eq = matlibre_sl_pas('avancer', 'mf', Inf);
+assert(eq.termine && eq.course == ep.course && abs(eq.t - 7) < 1e-9 && arretsVus == 1, ...
+       'StopTime : une variable de l''espace du modele');
+matlibre_sl_pas('arreter', 'mf');
+
+% StopTime allongé, puis raccourci : les instants relevés sont ceux de SIM
+% avec cette fin, OutputTimes au-delà de l'ancienne compris
+for optionPas = {'SpecifiedOutputTimes', 'AdditionalOutputTimes'}
+    for finPas = {'20', '8'}
+        mo = set_param(bm, 'StopTime', '10', 'OutputOption', optionPas{1}, ...
+                       'OutputTimes', '[1 5 7 15 20]', 'MaxStep', '0.2');
+        matlibre_sl_pas('avancer', 'mo', 5);
+        mo = set_param(mo, 'StopTime', finPas{1});
+        ep = matlibre_sl_pas('avancer', 'mo', Inf);
+        attendu = sim(mo);
+        assert(ep.termine && isequal(resultatSimulink.tout, attendu.tout) && ...
+               isequal(resultatSimulink.yout, attendu.yout), ...
+               sprintf('%s, StopTime 10 puis %s', optionPas{1}, finPas{1}));
+        matlibre_sl_pas('arreter', 'mo');
+    end
+end
+
+% un rappel qui règle le modèle à chaque départ : la simulation continue
+departsVus = 0;
+mr = set_param(bf, 'StopTime', '1', 'InitFcn', ...
+               'departsVus = departsVus + 1; mr = set_param(mr, ''k'', ''Gain'', 4 + departsVus);');
+ep = matlibre_sl_pas('avancer', 'mr', 'pas');
+eq = matlibre_sl_pas('avancer', 'mr', 'pas');
+assert(eq.course == ep.course && eq.t > ep.t && departsVus == 1, ...
+       'InitFcn change le modele : ce n''est pas une simulation neuve');
+mr = set_param(mr, 'k', 'Gain', 9);
+eq = matlibre_sl_pas('avancer', 'mr', 'pas');
+assert(eq.course == ep.course + 1 && departsVus == 2, 'mais un geste de l''utilisateur, si');
+matlibre_sl_pas('arreter', 'mr');
+clear mf mo mr
+
+% une erreur de mise en place, puis en route : la demande a sa réponse, et
+% la simulation suivante se compile à neuf
+clear pasAbsent
+me = set_param(bf, 'FixedStep', 'pasAbsent', 'StopTime', '1');
+messagePas = '';
+try
+    matlibre_sl_pas('avancer', 'me', 'morceau', [], 41);
+catch err
+    messagePas = err.message;
+end
+ep = matlibre_sl_pas('etat', 'me');
+assert(~isempty(messagePas) && ~ep.actif && ep.jeton == 41 && strcmp(ep.erreur, messagePas), ...
+       'une erreur de mise en place se lit dans l''etat');
+pasAbsent = 0.1;
+ep = matlibre_sl_pas('avancer', 'me', 'morceau', [], 42);
+assert(ep.actif && ep.jeton == 42 && isempty(ep.erreur) && numel(ep.valeurs) >= 4, ...
+       'la variable posee, la simulation part et les fils ont leurs valeurs');
+matlibre_sl_pas('arreter', 'me');
+me = add_block(new_system('infini'), 'clock', 't');
+me = add_block(me, 'math', 'inv', 'Operator', 'reciprocal');
+me = add_block(me, 'bias', 'b', 'Bias', -0.5);
+me = add_line(add_line(me, 't', 'b'), 'b', 'inv');
+me = set_param(me, 'Solver', 'FixedStepDiscrete', 'FixedStep', '0.25', 'StopTime', '1', ...
+               'SignalInfNanChecking', 'error');
+identifiantPas = {};
+for k = 1:2
+    try
+        matlibre_sl_pas('avancer', 'me', 2, [], 50 + k);
+    catch err
+        identifiantPas{k} = err.identifier;
+    end
+end
+try
+    sim(me);
+catch err
+end
+ep = matlibre_sl_pas('etat', 'me');
+assert(isequal(identifiantPas, {err.identifier, err.identifier}) && ~ep.actif && ...
+       ep.jeton == 52 && ~isempty(ep.erreur), 'une erreur en route met fin a la simulation');
+clear me mi pasAbsent
+fprintf('simulation suspendue, egale a sim : ok\n');
+
+%% ------------------------------------- un sous-système sans Outport (E65)
+% « Placing a block such as an Outport ... adds an output port from the
+% Subsystem block » (page Subsystem) : sans Outport, pas de sortie, et
+% l'entrée du sous-système, reliée, ne se dit pas « not connected ». Le
+% Scope du dedans reçoit le signal.
+dedans65 = new_system('dedans65');
+dedans65 = add_block(dedans65, 'inport', 'In1');
+dedans65 = add_block(dedans65, 'scope', 'sc');
+dedans65 = add_line(dedans65, 'In1', 'sc');
+m65 = new_system('m65');
+m65 = add_block(m65, 'sine', 'u');
+m65 = add_block(m65, 'subsystem', 'Sub', 'Model', dedans65);
+m65 = add_line(m65, 'u', 'Sub');
+lastwarn('');
+r65 = sim(m65, 1, 0.1);
+[texte65, id65] = lastwarn();
+assert(isempty(texte65), ['aucun avertissement de connexion : ' texte65 ' (' id65 ')']);
+assert(max(abs(r65.signaux.Sub_sc - sin(r65.tout))) < 1e-12, 'le Scope du dedans recoit le sinus');
+fprintf('sous-systeme sans Outport : ok\n');
+
 disp('simulink modeles : toutes les verifications passent');

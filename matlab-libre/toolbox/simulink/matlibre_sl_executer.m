@@ -13,6 +13,10 @@ function varargout = matlibre_sl_executer(action, varargin)
 %   porte le relevé — une colonne par instant, une ligne par valeur
 %   relevée, dans l'ordre de T.releves —, les états continus, et le rang
 %   du dernier instant simulé, qu'un bloc Stop Simulation peut avancer.
+%   Un quatrième argument reprend une simulation : ses champs V, Z, x,
+%   tampons et i0 (le rang de son premier instant) sont ceux d'un J
+%   précédent ; CALCULE à vrai dit que ce premier instant y est déjà
+%   calculé.
 %
 %   J = MATLIBRE_SL_EXECUTER('simulerVariable',T,TDEBUT,TFINAL,SOLVEUR,
 %   REGLAGES,IMPOSES) simule à pas variable, pour un modèle compilé avec
@@ -27,7 +31,11 @@ function varargout = matlibre_sl_executer(action, varargin)
 %   (échelon, front d'impulsion) et chaque passage par zéro, localisé
 %   dans le pas. IMPOSES, s'il n'est pas vide, donne les seuls instants
 %   relevés, que le solveur atteint exactement. J porte en plus le champ
-%   temps, les instants relevés.
+%   temps, les instants relevés. IMPOSES peut porter un champ suspension,
+%   struct('cible',T,'pas',N,'etat',E) : la simulation s'arrête au premier
+%   pas majeur qui atteint T, ou après N pas, et J.suspendu est l'état E
+%   qui la reprend là, le solveur compris — les pas sont ceux d'une
+%   simulation d'une traite. J.acheve dit que TFINAL est atteint.
 %
 %   [Y,DX] = MATLIBRE_SL_EXECUTER('point',T,X,U) évalue le modèle en un
 %   point : états continus X, entrées U des blocs INPORT dans l'ordre de
@@ -792,6 +800,10 @@ function J = simuler(T, instants, solveur, reprise)
         i0 = reprise.i0;
         avancerApres = reprise.avancer;
         premier = isfield(reprise, 'premier') && reprise.premier;
+        % la simulation suspendue de l'éditeur : son premier instant est
+        % celui où elle s'est arrêtée, déjà calculé ; il ne se refait ni ne
+        % se relève
+        calcule = isfield(reprise, 'calcule') && reprise.calcule;
     else
         V = T.V0;
         Z = T.Z0;
@@ -799,6 +811,7 @@ function J = simuler(T, instants, solveur, reprise)
         i0 = 0;
         avancerApres = false;
         premier = true;
+        calcule = false;
     end
     % Les tampons des retards variables vivent hors de Z ; une simulation
     % qui reprend garde les siens.
@@ -825,25 +838,27 @@ function J = simuler(T, instants, solveur, reprise)
         for g = 1:G
             touche(g) = i >= decalages(g) && mod(i - decalages(g), periodes(g)) == 0;
         end
-        if premier && r == 1
-            [V, Z] = passe(T, T.listeTout, V, Z, x, t, i, true, touche);
-        else
-            [V, Z] = passe(T, T.listeMajeure, V, Z, x, t, i, true, touche);
-        end
-        if T.aRemettre
-            [x, Z, refaire] = remettre(T, V, Z, x, t);
-            if refaire
+        if r > 1 || ~calcule
+            if premier && r == 1
+                [V, Z] = passe(T, T.listeTout, V, Z, x, t, i, true, touche);
+            else
                 [V, Z] = passe(T, T.listeMajeure, V, Z, x, t, i, true, touche);
             end
-        end
-        if infini
-            verifierFinitude(T, V, t);
-        end
-        releveV(:, r) = V(journal);
-        etats(:, r) = x;
-        if Z(1) ~= 0
-            dernier = r;
-            break
+            if T.aRemettre
+                [x, Z, refaire] = remettre(T, V, Z, x, t);
+                if refaire
+                    [V, Z] = passe(T, T.listeMajeure, V, Z, x, t, i, true, touche);
+                end
+            end
+            if infini
+                verifierFinitude(T, V, t);
+            end
+            releveV(:, r) = V(journal);
+            etats(:, r) = x;
+            if Z(1) ~= 0
+                dernier = r;
+                break
+            end
         end
         if r == N && ~avancerApres
             break
@@ -879,8 +894,9 @@ function J = simuler(T, instants, solveur, reprise)
             end
         end
     end
-    J = struct('releve', releveV(:, 1:dernier), 'etats', etats(:, 1:dernier), ...
-               'dernier', dernier, 'arret', Z(1) ~= 0, 'V', V, 'Z', Z, 'x', x);
+    J = struct('releve', releveV(:, 1 + calcule:dernier), ...
+               'etats', etats(:, 1 + calcule:dernier), 'dernier', dernier - calcule, ...
+               'arret', Z(1) ~= 0, 'V', V, 'Z', Z, 'x', x);
     J.tampons = T.tampons;
 end
 
@@ -1115,11 +1131,15 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
     % la reprise d'un état de fonctionnement : ses états, ses sorties, ses
     % tampons ; le solveur repart de son premier pas
     reprise = [];
+    suspension = [];
     if isstruct(imposes)
         tous = imposes.tous || isempty(imposes.imposes);
         affiner = double(imposes.affiner);
         if isfield(imposes, 'depart')
             reprise = imposes.depart.reprise;
+        end
+        if isfield(imposes, 'suspension')
+            suspension = imposes.suspension;
         end
         imposes = imposes.imposes;
     end
@@ -1157,8 +1177,14 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
     M.J = [];
     M.dfdt = [];
 
+    % Une simulation suspendue reprend au haut de sa boucle, avec tout ce
+    % que le solveur tenait : rien de ce qui précède la boucle ne se refait.
+    enCoursDeRoute = ~isempty(suspension) && ~isempty(suspension.etat);
+
     % Les tampons des retards, hors de Z : ils grandissent au besoin.
-    if isempty(reprise)
+    if enCoursDeRoute
+        T.tampons = suspension.etat.T.tampons;
+    elseif isempty(reprise)
         T.tampons = nouveauxTampons(T);
     else
         T.tampons = reprise.tampons;
@@ -1217,27 +1243,29 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
     t = tDebut;
     x = T.xDepart;
     Z = T.Z0;
-    touche = (abs(prochain - t) <= toleranceTemps(t)).';
-    if isempty(reprise)
-        [V, Z] = passe(T, T.listeTout, T.V0, Z, x, t, 0, true, touche);
-    else
-        x = reprise.x;
-        Z = reprise.Z;
-        [V, Z] = passe(T, T.listeMajeure, reprise.V, Z, x, t, 0, true, touche);
-    end
-    if T.aRemettre
-        [x, Z, refaire] = remettre(T, V, Z, x, t);
-        if refaire
-            [V, Z] = passe(T, T.listeMajeure, V, Z, x, t, 0, true, touche);
+    if ~enCoursDeRoute
+        touche = (abs(prochain - t) <= toleranceTemps(t)).';
+        if isempty(reprise)
+            [V, Z] = passe(T, T.listeTout, T.V0, Z, x, t, 0, true, touche);
+        else
+            x = reprise.x;
+            Z = reprise.Z;
+            [V, Z] = passe(T, T.listeMajeure, reprise.V, Z, x, t, 0, true, touche);
         end
+        if T.aRemettre
+            [x, Z, refaire] = remettre(T, V, Z, x, t);
+            if refaire
+                [V, Z] = passe(T, T.listeMajeure, V, Z, x, t, 0, true, touche);
+            end
+        end
+        if infini
+            verifierFinitude(T, V, t);
+        end
+        [temps, releveV, etats, n, iImpose] = noter(temps, releveV, etats, n, t, V(T.journal), ...
+                                                    x, imposes, iImpose, tous);
+        T = figerBornes(T, V, x);
+        avant = passagesZero(T, V, Z, x, t);
     end
-    if infini
-        verifierFinitude(T, V, t);
-    end
-    [temps, releveV, etats, n, iImpose] = noter(temps, releveV, etats, n, t, V(T.journal), ...
-                                                x, imposes, iImpose, tous);
-    T = figerBornes(T, V, x);
-    avant = passagesZero(T, V, Z, x, t);
     arret = Z(1) ~= 0;
     hPropose = [];
     hForce = [];
@@ -1274,7 +1302,26 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
         seuilZC = double(reglages.ZcThreshold);
     end
     desactive = false;
+    if enCoursDeRoute
+        E = suspension.etat;
+        T = E.T; M = E.M; V = E.V; Z = E.Z; x = E.x; t = E.t;
+        touche = E.touche; rangs = E.rangs; prochain = E.prochain; avant = E.avant;
+        hPropose = E.hPropose; hForce = E.hForce; pasMax = E.pasMax;
+        consecutifs = E.consecutifs; auMinimum = E.auMinimum; averti = E.averti;
+        avertiZC = E.avertiZC; sansZC = E.sansZC; desactive = E.desactive;
+        maxAbs = E.maxAbs; atol = E.atol; iImpose = E.iImpose;
+        if isempty(iImpose)
+            % StopTime a changé, et les instants à relever avec lui
+            iImpose = 1 + sum(imposes <= t + toleranceTemps(t));
+        end
+    end
+    pasFaits = 0;
     while ~arret && (isinf(tFinal) || t < tFinal - toleranceTemps(tFinal))
+        if ~isempty(suspension) && (pasFaits >= suspension.pas || ...
+                                    (pasFaits > 0 && t >= suspension.cible - toleranceTemps(t)))
+            break
+        end
+        pasFaits = pasFaits + 1;
         % Les états discrets avancent aux instants qui viennent de tomber.
         k1 = zeros(nx, 1);
         if nx > 0
@@ -1553,6 +1600,16 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
                'dernier', n, 'arret', arret, 'V', V, 'Z', Z, 'x', x);
     J.tampons = T.tampons;
     J.t = t;
+    if ~isempty(suspension)
+        J.acheve = arret || (isfinite(tFinal) && t >= tFinal - toleranceTemps(tFinal));
+        J.suspendu = struct('T', T, 'M', M, 'V', V, 'Z', Z, 'x', x, 't', t, ...
+                            'touche', touche, 'rangs', rangs, 'prochain', prochain, ...
+                            'avant', avant, 'hPropose', hPropose, 'hForce', hForce, ...
+                            'pasMax', pasMax, 'consecutifs', consecutifs, ...
+                            'auMinimum', auMinimum, 'averti', averti, ...
+                            'avertiZC', avertiZC, 'sansZC', sansZC, 'desactive', desactive, ...
+                            'maxAbs', maxAbs, 'atol', atol, 'iImpose', iImpose);
+    end
 end
 
 % Un instant relevé : tous, ou seulement les instants imposés. La

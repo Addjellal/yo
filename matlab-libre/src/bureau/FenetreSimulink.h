@@ -93,6 +93,15 @@ public:
     QTreeWidget* explorateur() const { return explorateur_; }
     ToileSimulink* toile() const { return toile_; }
     QLabel* description() const { return description_; }
+    // La simulation de l'éditeur : en lecture (« Simuler » tourne, morceau
+    // après morceau), et l'instant simulé que montre la barre d'état.
+    bool enLecture() const { return lecture_; }
+    // Le débogueur s'est arrêté, ou a repris : les commandes attendent.
+    void definirArretDebogueur(bool arrete);
+    QLabel* tempsSimule() const { return tempsSimule_; }
+    QAction* actionPause() const { return aPause_; }
+    QAction* actionPas() const { return aPas_; }
+    QAction* actionArreter() const { return aArreter_; }
     QString modeleChoisi() const;
     QString modeleAffiche() const { return affiche_; }
     // Le chemin ouvert dans le modèle : vide en surface, « boite » ou
@@ -125,7 +134,14 @@ signals:
 
 private slots:
     void ouvrirSchema();
+    // « Simuler » (Ctrl+T, F5) mène la simulation par morceaux, pour que
+    // « Pause » puisse l'arrêter entre deux ; « Pas suivant » avance d'un
+    // pas, « Arrêter » (Ctrl+Maj+T) l'abandonne. La barre d'état montre
+    // l'instant simulé.
     void simuler();
+    void mettreEnPause();
+    void pasSuivant();
+    void arreterSimulation();
     void insererBloc();
     void enregistrerModele();
     void genererProgramme();
@@ -135,6 +151,18 @@ private slots:
     // Les gestes de la toile, traduits en commandes sur le modele.
     void surBlocsDeplaces(const QStringList& noms, const QVector<QRectF>& places);
     void surLienDemande(const QString& source, const QString& cible, int port, int sortie);
+    void grouperBlocs(const QStringList& noms);
+    void renommerBloc(const QString& ancien, const QString& nouveau);
+    // Les annotations et les zones : MATLIBRE_SL_ANNOTATIONS les pose, les
+    // déplace, en change le texte et les retire.
+    void poserAnnotation(const QPointF& place, const QString& texte);
+    void poserZone(const QRectF& cadre);
+    void deplacerAnnotations(const QVector<int>& ids, const QVector<QRectF>& cadres,
+                             const QStringList& blocs, const QVector<QRectF>& places);
+    void editerAnnotation(int id, const QString& texte);
+    void retirerAnnotation(int id);
+    void surLiensDemandes(const QStringList& sources, const QString& cible,
+                          const QVector<int>& ports, const QVector<int>& sorties);
     void surBlocsSupprimes(const QStringList& noms);
     void surAnnulation();
     void surRetablissement();
@@ -220,6 +248,31 @@ private:
     QPushButton* bInserer_;
     QAction* aOuvrir_ = nullptr;
     QAction* aSimuler_ = nullptr;
+    QAction* aPause_ = nullptr;
+    QAction* aPas_ = nullptr;
+    QAction* aArreter_ = nullptr;
+    QLabel* tempsSimule_ = nullptr;
+    // La lecture en cours. Chaque demande d'avancer porte un jeton, que
+    // l'état de la simulation rend : on y reconnaît sa réponse parmi les
+    // schémas qui arrivent, même quand elle a échoué.
+    bool lecture_ = false;
+    bool attendReponse_ = false;
+    bool arretDemande_ = false;   // depuis la dernière demande d'avancer
+    bool simulationEnCours() const;
+    int jeton_ = 0;
+    // Le modèle dont on mène la simulation, et le StopTime que le modèle
+    // affiché porte, ou portera quand la console aura passé la commande.
+    QString modeleLu_;
+    QString dureeModele_;
+    void envoyerMorceau(const QString& duree, bool neuve);
+    // Rend ce qu'il y a à dire de la simulation dans la barre d'état.
+    QString suivreSimulation(const SimulationSchema& simulation);
+    // La commande qui arrête la simulation en cours, à mettre devant ce
+    // qui change le modèle ; vide s'il n'y en a pas.
+    QString arretAvantModification();
+    // On regarde un autre modèle : la lecture de celui-ci se suspend.
+    void quitterLecture();
+    bool dureeValable();
     QAction* aEnregistrer_ = nullptr;
     QAction* aProgramme_ = nullptr;
     QAction* aRemonter_ = nullptr;

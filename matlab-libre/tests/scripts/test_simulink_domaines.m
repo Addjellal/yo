@@ -707,6 +707,14 @@ assert(isequal(getdatasamples(serie, 2), 2), 'getdatasamples');
 matricielle = timeseries(reshape(1:12, 2, 2, 3), [0 1 2]);
 assert(~matricielle.IsTimeFirst && isequal(getdatasamples(matricielle, 2), [5 7; 6 8]), ...
        'des echantillons matriciels, l''instant en dernier');
+% trois dimensions : l'instant est la derniere, meme quand il y a autant de
+% lignes que d'instants ; un seul instant : la matrice est l'echantillon
+ambigue = timeseries(reshape(1:12, 2, 3, 2), [0 1]);
+assert(~ambigue.IsTimeFirst && isequal(getdatasamples(ambigue, 2), [7 9 11; 8 10 12]), ...
+       '2 x 3 x 2 : deux echantillons 2 x 3');
+seule = timeseries([1 2; 3 4], 0);
+assert(seule.Length == 1 && isequal(getdatasamples(seule, 1), [1 2; 3 4]), ...
+       'une matrice a un seul instant');
 assert(isequal(timeseries([7 8 9]).Time, [0; 1; 2]), 'sans instants : 0, 1, 2...');
 
 % Le bloc From Workspace lit une timeseries ; To Workspace en rend une.
