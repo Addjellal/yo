@@ -814,7 +814,7 @@ FONCTION(fnWhos) {
     // « -regexp » et des expressions.
     std::string fichier;
     bool dansFichier = false, global = false, expressions = false;
-    std::vector<std::string> motifs;
+    std::vector<std::pair<std::string, bool>> motifs;   // et s'il suit -regexp
     for (std::size_t k = 0; k < args.size(); ++k) {
         std::vector<std::string> mots;
         if (args[k].estChaine()) mots = args[k].chaines;
@@ -828,14 +828,14 @@ FONCTION(fnWhos) {
             } else if (enMinuscules(mot) == "-regexp") {
                 expressions = true;
             } else {
-                motifs.push_back(mot);
+                motifs.emplace_back(mot, expressions);
             }
         }
     }
     auto retenu = [&](const std::string& nom) {
         if (motifs.empty()) return true;
-        for (const std::string& m : motifs) {
-            if (!expressions) {
+        for (const auto& [m, expression] : motifs) {
+            if (!expression) {
                 if (suitJokers(nom, m)) return true;
                 continue;
             }
