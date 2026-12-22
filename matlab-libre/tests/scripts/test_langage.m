@@ -985,6 +985,8 @@ assert(strcmp(strtrim(evalc('dVie = {};')), 'fini'));
 % « If the object is passed outside the function » : c'est a qui le recoit.
 assert(isempty(evalc('cVie = rendNettoyage();')));
 assert(strcmp(strtrim(evalc('clear cVie')), 'fini'));
+% Range dans une cellule, une fonction imbriquee rendue : a la sortie aussi.
+assert(strcmp(strtrim(evalc('fVie = nettoyageEtImbriquee(3);')), 'fini') && fVie() == 3);
 % Un appel qui evalue dans la base ne la nettoie pas.
 cVie = onCleanup(@() disp('trop tot'));
 assert(isempty(evalc('evalin(''base'', ''1;''); max(3, 4);')));
@@ -1672,6 +1674,13 @@ end
 function noterNettoyage(message)
     global traceNettoyage
     traceNettoyage{end+1} = message;
+end
+function r = nettoyageEtImbriquee(valeur)
+    boite.c = {onCleanup(@() disp('fini'))};   %#ok<STRNU>
+    r = @lire;
+    function x = lire()
+        x = valeur;
+    end
 end
 function c = rendNettoyage()
     c = onCleanup(@() disp('fini'));

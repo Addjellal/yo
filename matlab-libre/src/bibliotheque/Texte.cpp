@@ -1252,7 +1252,8 @@ std::vector<Valeur> regexpInterne(Interpreteur& it, std::vector<Valeur>& args, i
     // les sorties sont déjà des cellules
     std::vector<Valeur> sousArgs;
     for (const Valeur& a : args)
-        if (sousArgs.size() < 2 || !a.estTexte() || minuscules(a.versTexte()) != "forcecelloutput")
+        if (sousArgs.size() < 2 || !(a.estTexte() || a.estChaine()) ||
+            minuscules(a.versTexte()) != "forcecelloutput")
             sousArgs.push_back(a);
     auto appeler = [&](const std::string& t, const std::string& m) {
         sousArgs[0] = args[0].classe == Classe::Chaine ? Valeur::chaine(t) : Valeur::texte(t);

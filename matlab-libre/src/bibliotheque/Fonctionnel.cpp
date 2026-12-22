@@ -109,21 +109,31 @@ struct Options {
 Options lireOptions(std::vector<Valeur>& args, std::size_t debut) {
     Options o;
     o.finDonnees = args.size();
-    for (std::size_t k = debut; k + 1 < args.size(); ++k) {
-        if (!(args[k].estTexte() || args[k].estChaine())) continue;
-        std::string nom = args[k].versTexte();
+    // Des couples, lus depuis la fin : « arrayfun(f, 'uni', 'abc') » a deux
+    // textes pour données. « 'uni', 0 » : l'abréviation, que la page ne cite
+    // pas, est courante.
+    bool uniformeLu = false, gestionnaireLu = false;
+    while (o.finDonnees >= debut + 2) {
+        const Valeur& quoi = args[o.finDonnees - 2];
+        const Valeur& valeur = args[o.finDonnees - 1];
+        if (!(quoi.estTexte() || quoi.estChaine())) break;
+        std::string nom = quoi.versTexte();
         for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
-        // « 'uni', 0 » : l'abréviation, que la page ne cite pas, est courante
-        auto abrege = [&nom](const char* complet, std::size_t moins) {
-            return nom.size() >= moins && std::string(complet).compare(0, nom.size(), nom) == 0;
+        auto designe = [&nom](const char* complet, bool bonneValeur) {
+            return nom == complet || (nom.size() >= 3 && bonneValeur &&
+                                      std::string(complet).compare(0, nom.size(), nom) == 0);
         };
-        if (abrege("uniformoutput", 3)) {
-            o.uniforme = args[k + 1].vrai();
-            o.finDonnees = std::min(o.finDonnees, k);
-        } else if (abrege("errorhandler", 3)) {
-            o.gestionnaire = args[k + 1];
-            o.finDonnees = std::min(o.finDonnees, k);
+        if (designe("uniformoutput", (valeur.estNumerique() || valeur.classe == Classe::Logique) &&
+                                         valeur.estScalaire())) {
+            if (!uniformeLu) o.uniforme = valeur.vrai();   // la dernière l'emporte
+            uniformeLu = true;
+        } else if (designe("errorhandler", valeur.classe == Classe::Fonction)) {
+            if (!gestionnaireLu) o.gestionnaire = valeur;
+            gestionnaireLu = true;
+        } else {
+            break;
         }
+        o.finDonnees -= 2;
     }
     return o;
 }

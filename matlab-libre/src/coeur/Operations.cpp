@@ -583,6 +583,26 @@ static bool operationEntiere64(const std::string& op, const Valeur& a, const Val
     return true;
 }
 
+// Retire d'une matrice creuse les zéros qu'elle range.
+static void oublierZeros(DonneesCreuses& c) {
+    std::size_t garde = 0;
+    int p = 0;
+    for (std::size_t j = 0; j + 1 < c.debutColonne.size(); ++j) {
+        for (const int fin = c.debutColonne[j + 1]; p < fin; ++p) {
+            const std::size_t k = (std::size_t)p;
+            if (c.valeur[k] == 0 && (c.imaginaire.empty() || c.imaginaire[k] == 0)) continue;
+            c.ligne[garde] = c.ligne[k];
+            c.valeur[garde] = c.valeur[k];
+            if (!c.imaginaire.empty()) c.imaginaire[garde] = c.imaginaire[k];
+            ++garde;
+        }
+        c.debutColonne[j + 1] = (int)garde;
+    }
+    c.ligne.resize(garde);
+    c.valeur.resize(garde);
+    if (!c.imaginaire.empty()) c.imaginaire.resize(garde);
+}
+
 Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& gb) {
     // Matrices creuses : les opérations qui gardent la structure creuse
     // sont traitées telles quelles ; les autres passent par le dense, ce
@@ -611,8 +631,8 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
             const bool diviser = op == "/" || op == "./";
             if (diviser && gaFacteur)
                 return operationBinaire(op, assurerDense(ga), assurerDense(gb));
-            // 0*NaN et 0/0 ne se voient pas dans ce qu'un creux range
-            if (!std::isfinite(facteur) || facteur == 0)
+            // 0*Inf et 0/0 valent NaN là où le creux ne range rien
+            if (diviser ? std::isnan(facteur) || facteur == 0 : !std::isfinite(facteur))
                 return creuxDepuisDense(operationBinaire(diviser ? "./" : ".*",
                                                          denseDepuisCreux(creuse),
                                                          Valeur::scalaire(facteur)));
@@ -621,6 +641,8 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
             // diviser, et non multiplier par l'inverse : 49 * (1 / 49) n'est pas 1
             for (auto* part : {&r.creux->valeur, &r.creux->imaginaire})
                 for (auto& v : *part) v = diviser ? v / facteur : v * facteur;
+            // « S*0 » ne range plus rien, sauf où S portait Inf ou NaN
+            if (facteur == 0 || std::isinf(facteur)) oublierZeros(*r.creux);
             return r;
         }
         return operationBinaire(op, assurerDense(ga), assurerDense(gb));

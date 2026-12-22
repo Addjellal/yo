@@ -152,7 +152,8 @@ assert(strcmp(join(mots, "-"), "Le-premier-essai-du-jour"));
 remplacee = regexprep("essai 12 et essai 34", '\d+', 'N');
 assert(strcmp(remplacee, "essai N et essai N"));
 nombres = regexp("essai 12 et essai 34", '\d+', 'match');
-assert(isequal(nombres, {'12', '34'}));
+% Un texte "string" rend des chaines, un texte 'char' une cellule.
+assert(isequal(nombres, ["12" "34"]));
 
 %% 7. Le tracé
 % Une figure hors écran : les exemples doivent tourner sans affichage.

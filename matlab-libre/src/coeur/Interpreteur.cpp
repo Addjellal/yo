@@ -144,20 +144,33 @@ GardePortee::GardePortee(Interpreteur& i, std::shared_ptr<Portee> p) : it(i) {
     exigerPile((int)it.piles_.size());
     it.piles_.push_back(std::move(p));
 }
+// Un objet onCleanup, ou une cellule, une structure, qui en contient un.
+static bool porteNettoyage(const Valeur& v) {
+    if (v.classe == Classe::Cellule)
+        return std::any_of(v.cellules.begin(), v.cellules.end(), porteNettoyage);
+    if (v.classe != Classe::Structure && v.classe != Classe::Objet) return false;
+    if (!v.st) return false;
+    if (v.st->veilleur) return true;
+    if (v.poigneeObjet) return false;   // un objet « handle » vit ailleurs
+    for (const auto& champ : v.st->champs)
+        if (std::any_of(champ.second.begin(), champ.second.end(), porteNettoyage)) return true;
+    return false;
+}
+
 GardePortee::~GardePortee() {
     const std::shared_ptr<Portee> portee = std::move(it.piles_.back());
     it.piles_.pop_back();
     // Un objet ONCLEANUP vit : ses variables s'effacent dès maintenant, pour
     // que sa tâche s'exécute avant que l'appelant ne reprenne. Une portée que
     // ses fonctions imbriquées partagent peut survivre dans une poignée : elle
-    // ne perd que ses objets onCleanup.
+    // ne perd que ses objets onCleanup, et ce qui en contient.
     if (it.nettoyages_->vivants.load(std::memory_order_relaxed) > 0 &&
         std::find(it.piles_.begin(), it.piles_.end(), portee) == it.piles_.end()) {
         if (!portee->fonction || portee->fonction->imbriquees.empty()) {
             portee->variables.clear();
         } else {
             for (auto v = portee->variables.begin(); v != portee->variables.end();)
-                v = v->second.classe == Classe::Objet && v->second.nomObjet == "onCleanup"
+                v = porteNettoyage(v->second)
                         ? portee->variables.erase(v)
                         : std::next(v);
         }

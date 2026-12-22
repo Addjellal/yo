@@ -84,6 +84,8 @@ str = 'bat cat can car coat court CUT ct CAT-scan';
 egal(regexp(str, 'c[aeiou]+t', 'forceCellOutput'), {[5 17]});
 [m, s] = regexp(str, 'c[aeiou]+t', 'match', 'split', 'forceCellOutput');
 egal([size(m), size(s), size(m{1}), size(s{1})], [1 1 1 1 1 2 1 3]);
+egal(regexp({'ab', 'cd'}, 'a', 'match', "forceCellOutput"), ...
+     regexp({'ab', 'cd'}, 'a', 'match'));
 egal(regexp('un(?#rien)', '(?# debut)un', 'match'), {'un'});
 
 % --- un scalaire string donne des chaines
@@ -144,6 +146,17 @@ for motif = {'(a', 'a)', '[a', '*a', 'a\', '(?<1x', '\2', '(?(3)a)', '[z-a]', 'a
     try
         regexp('a', motif{1});
         error('test:accepte', 'le motif %s est accepte', motif{1});
+    catch e
+        assert(strcmp(e.identifier, 'MATLAB:regexp:badPattern'), '%s', e.message);
+    end
+end
+% trop de quantificateurs, une expression qui s'insere elle-meme : une erreur,
+% non un plantage
+sansFin = '(??@sansFin)a';
+for motif = {['a' repmat('*', 1, 100000)], sansFin}
+    try
+        regexp('aaa', motif{1});
+        error('test:accepte', 'motif accepte');
     catch e
         assert(strcmp(e.identifier, 'MATLAB:regexp:badPattern'), '%s', e.message);
     end

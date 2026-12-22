@@ -559,7 +559,8 @@ struct AnalyseurMotif {
     }
 
     int quantifier(int atome) {
-        for (;;) {
+        for (int etages = 0;; ++etages) {
+            if (etages > 500) motifFautif("there are too many quantifiers in a row");
             sauterEspaces();
             if (fini()) return atome;
             int mini = 0, maxi = -1;
@@ -856,6 +857,7 @@ struct Execution {
     std::vector<Entree> pile;
     std::vector<long> reg;
     int sous = 0;
+    int insertions = 0;   // combien d'expressions dynamiques l'entourent
     long origine = 0;
     unsigned pasFaits = 0;
 
@@ -976,7 +978,13 @@ struct Execution {
         OptionsMotif o = p.options;
         o.ignorerCasse = i.c != 0;
         const auto dedans = ExpressionReguliere::compiler(motif, o);
+        // « p = '(??@p)a' » s'insère sans fin
+        if (insertions >= 200)
+            erreur("MATLAB:regexp:badPattern",
+                   "Invalid regular expression: its dynamic expressions insert one another "
+                   "too deeply.");
         Execution autre(*dedans, t, rappels);
+        autre.insertions = insertions + 1;
         long fin;
         autre.origine = pos;
         if (!autre.executer(0, pos, -1, fin)) return false;

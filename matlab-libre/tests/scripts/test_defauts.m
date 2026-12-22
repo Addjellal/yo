@@ -1025,6 +1025,11 @@ assert(isequal(full(sparse([1 0]) * sparse(3)), [3 0]));
 assert(isequaln(full(sparse([1 0]) / 0), [Inf NaN]));
 assert(isequal(full(sparse([1 + 2i 0]) * 2), [2 + 4i 0]));
 assert(sparse(49) / 49 == 1);
+% sans remplir les zeros : 1e10 elements ne tiendraient pas
+nulle = speye(1e5) * 0;
+assert(issparse(nulle) && nnz(nulle) == 0 && nnz(speye(1e5) / Inf) == 0);
+assert(isequaln(full(sparse([1 Inf 0]) * 0), [0 NaN 0]));
+assert(isequaln(full(sparse([2 0 Inf]) / Inf), [0 0 NaN]));
 if sparse([1 0]), error('un creux qui a un zero n''est pas vrai'); end
 if ~sparse([1 1]), error('un creux sans zero est vrai'); end
 
@@ -1048,6 +1053,8 @@ assert(isequal(size(min(zeros(3, 0), [], 2)), [3 0]));
 assert(isequal(size(max([])), [0 0]) && isa(max(zeros(0, 2, 'int8')), 'int8'));
 
 assert(isequal(cellfun(@(y) 2 * y, {1, 2}, 'uni', 0), {2, 4}));
+assert(isequal(arrayfun(@(a, b) a + b, 'uni', 'abc'), 'uni' + 'abc'));   % des donnees
+assert(isequal(cellfun(@(y) error('non'), {1, 2}, 'Err', @(e, y) 7), [7 7]));
 
 % --- classdef : des proprietes sur une ligne, separees par des virgules
 dossierVirgule = tempname; mkdir(dossierVirgule);
