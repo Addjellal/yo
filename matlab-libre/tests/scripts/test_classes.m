@@ -1411,5 +1411,15 @@ memes.LineWidth = 4;
 assert(lignes(1).LineWidth == 4 && isequal(size(memes), [1 1]));
 close all
 disp('tableaux d''objets : ok');
+% === poignee d'un constructeur, d'une methode statique ====================
+% « @Classe » et « @paquet.Classe » designent le constructeur.
+creer = @GrandParentEssai;
+assert(isa(creer(4), 'GrandParentEssai'));
+creer = @containers.Map;
+table = creer({'a'}, {1});
+assert(table('a') == 1);
+creer = @opcond.InputPoint;
+assert(isa(creer(), 'opcond.InputPoint'));
+disp('poignees de constructeurs : ok');
 
 disp('classes : toutes les verifications passent');

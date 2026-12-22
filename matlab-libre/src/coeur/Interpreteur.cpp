@@ -1344,6 +1344,16 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
         f->native = it->second.fonction;
         return f;
     }
+    // « @Classe », « @paquet.Classe », « @Classe.methodeStatique » : la
+    // poignée d'un constructeur ou d'une méthode statique. Sans fonction
+    // native, l'appel passe par le nom.
+    const std::size_t point = nom.rfind('.');
+    if (classeDefinie(nom) ||
+        (point != std::string::npos && point > 0 && classeDefinie(nom.substr(0, point)) &&
+         classeDefinie(nom.substr(0, point))->estStatique(nom.substr(point + 1)))) {
+        f->genre = Fonction::Native;
+        return f;
+    }
     // Un fichier écrit sans que rien ne l'ait signalé : on relit le
     // dossier courant avant de conclure que le nom est inconnu.
     if (!courant_.fichiers.count(nom) && !fichierDossierCourant(nom, true).empty())
@@ -1547,6 +1557,7 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
     }
     const Fonction& f = *poignee.fn;
     if (f.genre == Fonction::Native) {
+        if (!f.native) return appeler(f.nom, std::move(args), nargout);
         // « cellfun(@double, ...) » doit atteindre la méthode double de la
         // classe, comme « double(x) » l'atteint. Une poignée native saute
         // sinon l'aiguillage : elle appelle directement le natif, qui ne
