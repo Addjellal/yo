@@ -782,6 +782,32 @@ assert(isequal(melange{"v"}, [1 2 3]) && melange{"v"}(2) == 2);
 melange{"n"} = 4;
 assert(melange{"n"} == 4 && numEntries(melange) == 3);
 
+% T(lignes, :) = [] et T(:, variables) = [] suppriment, comme les pages
+% « Add and Delete Table Rows » et « ... Table Variables » ; de meme les
+% elements des tableaux de dates, de durees et de categories.
+aCouper = table([1; 2; 3], ["a"; "b"; "c"], {1; 2; 3}, 'VariableNames', {'x', 'y', 'z'}, ...
+                'RowNames', {'u', 'v', 'w'});
+aCouper([1 3], :) = [];
+assert(isequal(aCouper.x, 2) && isequal(aCouper.Properties.RowNames, {'v'}));
+aCouper(:, "y") = [];
+assert(isequal(aCouper.Properties.VariableNames, {'x', 'z'}));
+aCouper = table([1; 2; 3]);
+aCouper(aCouper.Var1 > 1, :) = [];
+assert(height(aCouper) == 1);
+refus = '';
+try
+    aCouper(1, 1) = [];
+catch err
+    refus = err.identifier;
+end
+assert(strcmp(refus, 'MATLAB:table:InvalidEmptyAssignment'));
+aCouper = datetime(2020, 1, 1:3); aCouper(2) = [];
+assert(isequal(day(aCouper), [1 3]));
+aCouper = hours(1:3); aCouper(1) = [];
+assert(isequal(hours(aCouper), [2 3]));
+aCouper = categorical({'a', 'b'; 'c', 'd'}); aCouper(1, :) = [];
+assert(isequal(cellstr(aCouper), {'c', 'd'}));
+
 % Un tableau de cles rend un tableau de valeurs de ses dimensions ;
 % « d(cle) = [] » retire l'entree.
 roues = dictionary(["Unicycle" "Bicycle" "Tricycle"], [1 2 3]);

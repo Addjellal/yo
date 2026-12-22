@@ -150,6 +150,13 @@ classdef calendarDuration
                     cd.(s(1).subs) = valeur;
                 case '()'
                     ind = s(1).subs;
+                    if isa(valeur, 'double') && isequal(size(valeur), [0 0])
+                        % cd(i) = [] supprime les elements.
+                        cd.Mois(ind{:}) = [];
+                        cd.Jours(ind{:}) = [];
+                        cd.Temps(ind{:}) = [];
+                        return
+                    end
                     v = calendarDuration(valeur);
                     cd.Mois(ind{:}) = v.Mois;
                     cd.Jours(ind{:}) = v.Jours;

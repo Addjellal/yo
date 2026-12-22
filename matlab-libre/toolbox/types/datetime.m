@@ -273,6 +273,11 @@ classdef datetime
             switch s(1).type
                 case '()'
                     ind = s(1).subs;
+                    if isa(valeur, 'double') && isequal(size(valeur), [0 0])
+                        % t(i) = [] supprime les elements.
+                        t.Serie(ind{:}) = [];
+                        return
+                    end
                     t.Serie(ind{:}) = serieDe(valeur);
                 case '.'
                     nom = s(1).subs;

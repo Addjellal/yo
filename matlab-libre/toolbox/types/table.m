@@ -949,6 +949,24 @@ classdef table
         end
 
         function t = affecter(t, indices, valeur, contenu)
+            % T(lignes, :) = [] et T(:, variables) = [] suppriment.
+            if ~contenu && isa(valeur, 'double') && isequal(size(valeur), [0 0])
+                tout = cellfun(@(i) ischar(i) && strcmp(i, ':'), indices);
+                if numel(indices) == 1
+                    t = removevars(t, table.indicesVariables(t, indices{1}));
+                elseif tout(1)
+                    t = removevars(t, table.indicesVariables(t, indices{2}));
+                elseif tout(2)
+                    garde = true(height(t), 1);
+                    garde(table.indicesLignes(t, indices{1})) = false;
+                    t = table.extraire(t, {find(garde), ':'}, false);
+                else
+                    error('MATLAB:table:InvalidEmptyAssignment', ...
+                          ['At least one subscript must be '':'' when you delete rows ' ...
+                           'or variables by assigning [].']);
+                end
+                return
+            end
             if numel(indices) == 1
                 lignes = (1:height(t))';
                 vars = table.indicesVariables(t, indices{1});
