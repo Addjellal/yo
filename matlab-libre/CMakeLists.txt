@@ -131,6 +131,10 @@ find_package(Threads QUIET)
 if(Threads_FOUND)
   target_link_libraries(matlibre_coeur PUBLIC Threads::Threads)
 endif()
+# Winsock, que Windows fournit : tcpclient, tcpserver, echotcpip.
+if(WIN32)
+  target_link_libraries(matlibre_coeur PUBLIC ws2_32)
+endif()
 
 # --- LAPACK et BLAS, facultatifs -------------------------------------------
 #   -DMATLIBRE_LAPACK=AUTO   (par defaut) employes s'ils sont trouves
@@ -330,6 +334,8 @@ if(MATLIBRE_BUREAU)
     add_library(matlibre_bureau STATIC
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetrePrincipale.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/Editeur.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/EditeurVariables.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/VueVariable.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/VueFigure.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/CoucheControles.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/BoitesDialogue.cpp

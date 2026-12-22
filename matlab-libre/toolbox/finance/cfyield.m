@@ -16,5 +16,5 @@ function rendement = cfyield(flux, dates, prix, reglement, base, composition)
     while ecart(haut) > 0 && haut < 1e4
         haut = haut * 2;
     end
-    rendement = fzero(ecart, [-0.99, haut]);
+    rendement = fzero(ecart, [matlibre_borne_basse(ecart, -0.99), haut]);
 end

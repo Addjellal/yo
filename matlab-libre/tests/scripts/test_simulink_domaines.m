@@ -991,9 +991,59 @@ Debord = Simulink.Parameter(300);
 Debord.DataType = 'int8';
 Fixe = Simulink.Parameter(1.03);
 Fixe.DataType = 'fixdt(1,16,4)';
-r = sim(set_param(t, 'c', 'Value', 'Fixe'), 1);
-assert(isfi(r.yout) && r.yout.FractionLength == 4 && double(r.yout(end)) == 1, ...
+r = sim(set_param(set_param(t, 'c', 'Value', 'Fixe'), 'SaveFormat', 'Dataset'), 1);
+fixe = r.yout.getElement(1).Values.Data;
+assert(isfi(fixe) && fixe.FractionLength == 4 && double(fixe(end)) == 1, ...
        'un Simulink.Parameter fixdt range sa valeur sur la grille de son type');
+r = sim(set_param(t, 'c', 'Value', 'Fixe'), 1);
+assert(isa(r.yout, 'double') && r.yout(end) == 1, ...
+       'hors du format Dataset, une virgule fixe se relève en double');
+% en structure, chaque sortie garde son type, dans l'ordre des ports
+sortiesTypees = new_system('sortiesTypees');
+sortiesTypees = add_block(sortiesTypees, 'constant', 'entier', 'Value', 5, ...
+                          'OutDataTypeStr', 'int8');
+sortiesTypees = add_block(sortiesTypees, 'constant', 'reel', 'Value', 2.5);
+sortiesTypees = add_block(sortiesTypees, 'constant', 'vrai', 'Value', true);
+sortiesTypees = add_block(sortiesTypees, 'outport', 'c', 'Port', 3);
+sortiesTypees = add_block(sortiesTypees, 'outport', 'a', 'Port', 1);
+sortiesTypees = add_block(sortiesTypees, 'outport', 'b', 'Port', 2);
+sortiesTypees = add_line(sortiesTypees, 'entier', 'a');
+sortiesTypees = add_line(sortiesTypees, 'reel', 'b');
+sortiesTypees = add_line(sortiesTypees, 'vrai', 'c');
+r = sim(set_param(sortiesTypees, 'SaveFormat', 'Structure', 'StopTime', 1));
+assert(isequal(arrayfun(@(s) class(s.values), r.yout.signals, 'UniformOutput', false), ...
+               {'int8', 'double', 'logical'}) && r.yout.signals(2).values(1) == 2.5, ...
+       'yout en structure garde le type de chaque sortie');
+r = sim(set_param(sortiesTypees, 'SaveFormat', 'Dataset', 'StopTime', 1));
+assert(isequal(arrayfun(@(q) class(r.yout.getElement(q).Values.Data), 1:3, ...
+                        'UniformOutput', false), {'int8', 'double', 'logical'}), ...
+       'yout en Dataset garde le type de chaque sortie, quel que soit l''ordre de pose');
+% Sum et Delay à période héritée, en boucle derrière une source discrète :
+% ils prennent la sienne, non le pas de base.
+boucle = new_system('boucle');
+boucle = add_block(boucle, 'digitalclock', 't', 'SampleTime', 0.5);
+boucle = add_block(boucle, 'sum', 'som', 'Signs', '++');
+boucle = add_block(boucle, 'delay', 'z', 'DelayLength', 1, 'SampleTime', -1);
+boucle = add_block(boucle, 'outport', 'y');
+boucle = add_line(boucle, 't', 'som', 1);
+boucle = add_line(boucle, 'z', 'som', 2);
+boucle = add_line(boucle, 'som', 'z');
+boucle = add_line(boucle, 'som', 'y');
+r = sim(set_param(boucle, 'Solver', 'ode4', 'FixedStep', 0.25, 'StopTime', 2));
+assert(isequal(r.yout(1:2:end).', cumsum(0:0.5:2)), ...
+       'une boucle d''héritiers cumule à la période de sa source');
+assert(isequal(get_param(boucle, 'z', 'CompiledSampleTime'), [0.5 0]));
+% la période d'un Inport posé dans un sous-système : son signal n'y passe
+% qu'à ses instants
+dedans = add_block(new_system('dedans'), 'inport', 'u', 'SampleTime', 1);
+dedans = add_line(add_block(dedans, 'outport', 'y'), 'u', 'y');
+cadence = add_block(new_system('cadence'), 'digitalclock', 't', 'SampleTime', 0.5);
+cadence = add_block(cadence, 'subsystem', 'S', 'Model', dedans);
+cadence = add_block(cadence, 'outport', 'y');
+cadence = add_line(add_line(cadence, 't', 'S'), 'S', 'y');
+r = sim(set_param(cadence, 'Solver', 'FixedStepDiscrete', 'FixedStep', 0.5, 'StopTime', 2));
+assert(isequal(r.yout.', [0 0 1 1 2]), 'la période d''un Inport intérieur');
+assert(isequal(get_param(cadence, 'S/u', 'CompiledSampleTime'), [1 0]));
 Alias = Simulink.Parameter(1);
 Alias.DataType = 'MonAlias';
 BusFaux = Simulink.Parameter(1);
@@ -4711,13 +4761,19 @@ for kT = 1:numel(types56)
         cle = [types56{kT} '|' genres56{kG, 1}];
         try
             r56 = [];
-            evalc('r56 = sim(m56, ''Solver'', ''ode1'', ''FixedStep'', 0.1, ''StopTime'', 0.3);');
+            % au format Dataset, le seul qui garde la virgule fixe
+            evalc(['r56 = sim(m56, ''Solver'', ''ode1'', ''FixedStep'', 0.1, ' ...
+                   '''StopTime'', 0.3, ''SaveFormat'', ''Dataset'');']);
             nSimules56 = nSimules56 + 1;
             classe = '';
-            if isfield(r56, 'yout') && ~isempty(r56.yout)
-                classe = class(r56.yout);
-                if isnumeric(r56.yout) && ~isreal(r56.yout)
-                    classe = [classe ' complexe'];
+            if isfield(r56, 'yout') && r56.yout.numElements > 0
+                donnees56 = r56.yout.getElement(1).Values;
+                if isobject(donnees56)
+                    donnees56 = donnees56.Data;
+                    classe = class(donnees56);
+                    if isnumeric(donnees56) && ~isreal(donnees56)
+                        classe = [classe ' complexe'];
+                    end
                 end
             end
             classes56(cle) = classe;

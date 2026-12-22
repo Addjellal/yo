@@ -37,10 +37,16 @@ void Interpreteur::installerBibliotheque() {
     enregistrerPoigneesGraphiques(*this);
     enregistrerEclairage(*this);
     enregistrerPointage(*this);
+    enregistrerCouleursOrdre(*this);
+    enregistrerLignesAnimees(*this);
+    enregistrerLiensGraphiques(*this);
     // Apres les poignees : les controles enveloppent set, get, figure, clf.
     enregistrerControles(*this);
     enregistrerTests(*this);
     enregistrerCartes(*this);
+    enregistrerJson(*this);
+    enregistrerLectureTexte(*this);
+    enregistrerLiaisons(*this);
     enregistrerCreuses(*this);
     enregistrerParallele(*this);
     enregistrerGenerationC(*this);
@@ -48,6 +54,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerInterface(*this);
     enregistrerArchives(*this);
     enregistrerImages(*this);
+    enregistrerVideo(*this);
 }
 
 std::string racineToolboxes(const std::string& executable) {

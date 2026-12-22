@@ -270,6 +270,8 @@ end
 assert(refuseNiveau, 'un seul niveau d''indexation dans une carte');
 remove(carte, 'cinq');
 remove(carte, 'six');
+% Des clés numériques se rangent dans l'ordre des nombres.
+assert(isequal(keys(containers.Map([10 9 -1 2.5], {1, 2, 3, 4})), {-1, 2.5, 9, 10}));
 
 %% ------------------------------------------------------------------- creux
 A = sparse([1 3], [2 3], [5 7], 3, 3);
@@ -283,6 +285,19 @@ assert(nnz(B) == 3);
 assert(isequal(full(B * A), full(A)));
 
 %% ------------------------------------------------- structures : champ ajouté
+% Les dimensions de struct sont celles de la cellule qui n'a pas un seul
+% élément (page struct) ; « {} » donne un tableau 0×0.
+assert(isequal(size(struct('x', {1 2; 3 4})), [2 2]));
+assert(isequal(size(struct('x', {1; 2}, 'y', 'c')), [2 1]));
+assert(isequal(size(struct('a', {}, 'b', {1 2})), [0 0]));
+assert(isscalar(struct('a', {{1 2}}, 'b', {3})));
+taillesRefusees = false;
+try
+    struct('a', {1 2}, 'b', {1; 2});
+catch
+    taillesRefusees = true;
+end
+assert(taillesRefusees, 'deux cellules de tailles différentes');
 clear q
 q(1).a = 1;
 q(1).b = 2;                          % ajout d'un champ par indexation
@@ -293,7 +308,29 @@ assert(isequal(fieldnames(w), {'a'; 'b'}));
 assert(isempty(w(1).b));
 
 %% ------------------------------------------------------------ matlab.lang
-assert(strcmp(matlab.lang.makeValidName('mon nom'), 'mon_nom'));
+% Les exemples de la page makeValidName, et ses options.
+assert(strcmp(matlab.lang.makeValidName('mon nom'), 'monNom'), ...
+       'un blanc s''efface, la minuscule qui le suit devient capitale');
+[nomsRendus, nomsModifies] = matlab.lang.makeValidName( ...
+    {'Item_#', 'Price/Unit', '1st order', 'Contact'});
+assert(isequal(nomsRendus, {'Item__', 'Price_Unit', 'x1stOrder', 'Contact'}));
+assert(islogical(nomsModifies) && isequal(nomsModifies, [true true true false]));
+assert(isequal(matlab.lang.makeValidName({'Item_#', 'Price/Unit'}, ...
+                                         'ReplacementStyle', 'delete'), {'Item_', 'PriceUnit'}));
+assert(isequal(matlab.lang.makeValidName(["Item_#" "Price/Unit"], ...
+                                         ReplacementStyle="hex"), ["Item_0x23" "Price0x2FUnit"]));
+assert(strcmp(matlab.lang.makeValidName('1a', 'Prefix', 'm_'), 'm_1a'));
+assert(strcmp(matlab.lang.makeValidName('_id'), 'x_id'));
+assert(strcmp(matlab.lang.makeValidName('end'), 'xEnd'), 'un mot réservé');
+assert(strcmp(matlab.lang.makeValidName('été'), 'x_t_'), 'un accent compte pour un caractère');
+assert(strcmp(matlab.lang.makeValidName(''), 'x'));
+prefixeRefuse = false;
+try
+    matlab.lang.makeValidName('a b', 'Prefix', '1');
+catch
+    prefixeRefuse = true;
+end
+assert(prefixeRefuse);
 assert(strcmp(matlab.lang.makeValidName('2eme'), 'x2eme'));
 assert(isequal(matlab.lang.makeUniqueStrings({'a', 'a'}), {'a', 'a_1'}));
 assert(isvarname('abc'));
@@ -420,8 +457,88 @@ assert(erreurFuseau);
 assert(isequal(ismissing([1 NaN 3]), [false true false]));
 assert(isequal(ismissing([1 2 -99], -99), [false false true]));
 assert(isequal(ismissing({'a', '', 'c'}), [false true false]));
-assert(isequal(ismissing(string({'a', '', 'c'})), [false true false]));
 assert(isequal(ismissing({'a', 'x', 'c'}, {'x'}), [false true false]));
+% La chaine vide n'est pas manquante ; <missing> l'est. Un indicateur
+% remplace les valeurs manquantes du type (« pour les garder, ajoutez
+% missing »). Un tableau de caracteres, des entiers n'en ont pas.
+assert(isequal(ismissing(["a" "" missing]), [false false true]));
+assert(isequal(ismissing([1 NaN -99], -99), [false false true]));
+assert(isequal(ismissing(["a" "Unset" missing], "Unset"), [false true false]));
+assert(isequal(ismissing(["a" "Unset" missing], ["Unset" missing]), [false true true]));
+assert(isequal(ismissing(['a'; ' ']), [false; false]) && ~any(ismissing(int8([0 1]))));
+trouee = table([1; NaN; -99], ["x"; "NA"; missing], {'a'; ''; '.'});
+assert(isequal(ismissing(trouee), logical([0 0 0; 1 0 1; 0 1 0])));
+assert(isequal(ismissing(trouee, {'' '.' 'NA' NaN -99}), logical([0 0 0; 1 1 1; 1 0 1])));
+nette = standardizeMissing(trouee, {'NA', -99, '.'});
+assert(isequal(ismissing(nette), logical([0 0 0; 1 1 1; 1 1 1])));
+assert(height(rmmissing(nette)) == 1);
+assert(isequal(standardizeMissing('a b', ' '), 'a b'));
+assert(isequaln(fillmissing(["a" missing "c" missing], 'previous'), ["a" "a" "c" "c"]));
+assert(isequaln(fillmissing([missing "a" missing], 'next'), ["a" "a" missing]));
+assert(isequal(fillmissing(["a" missing], 'constant', "z"), ["a" "z"]));
+assert(isequal(fillmissing({'a', '', 'c'}, 'constant', 'z'), {'a', 'z', 'c'}));
+jours = datetime(2020, 1, 1:3);
+jours(2) = missing;
+assert(isequal(fillmissing(jours, 'linear'), datetime(2020, 1, 1:3)));
+assert(isa(fillmissing(single([1 NaN 3]), 'linear'), 'single'));
+
+%% ------------------------------------------------------------ missing
+% « [missing 1 2 3 4] », « [missing "a" "b"] » : missing prend la valeur
+% manquante du type de ses voisins, dans un crochet comme dans une
+% affectation, ou il est refuse.
+assert(isequaln([missing 1 2 3 4], [NaN 1 2 3 4]));
+assert(isequal(isnat([missing datetime(2014, 1:4, 1)]), [true false false false false]));
+assert(isequal(ismissing([missing "a" "b"]), [true false false]));
+assert(isequal(ismissing([seconds(1) missing]), [false true]));
+x = [3 4 5];
+x(2) = missing;
+assert(isequaln(x, [3 NaN 5]));
+s = struct('x', [1 2]);
+s.x(1) = missing;
+assert(isequaln(s.x, [NaN 2]));
+c = categorical({'a', 'b'});
+c(2) = missing;
+assert(isequal(isundefined(c), [false true]));
+g = table([1; 2], ["a"; "b"]);
+g.Var1(2) = missing;
+g.Var2(1) = missing;
+assert(isequal(ismissing(g), [false true; true false]));
+clear m
+m(3) = missing;
+assert(isa(m, 'missing') && isequal(size(m), [1 3]) && all(ismissing(m)));
+assert(isa(missing, 'missing') && ~isequal(missing, missing) && ~(missing == missing));
+for refus = {int8([1 2]), true, 'ab'}
+    texte = '';
+    try
+        y = refus{1};
+        y(1) = missing;
+    catch err
+        texte = err.message;
+    end
+    assert(strcmp(texte, sprintf('Conversion to %s from missing is not possible.', ...
+                                 class(refus{1}))), texte);
+end
+
+% Une chaine manquante n'est egale a rien, traverse les fonctions de texte
+% et rend manquante la somme ou elle entre.
+a = ["b" missing "a"];
+assert(isequal(a == a, [true false true]) && isequal(a ~= a, [false true false]));
+assert(~isequal(a, a) && isequaln(a, a) && ~any(a == string(missing)));
+assert(isequal(strcmp(a, a), [true false true]));
+assert(ismissing("Jones" + string(missing)) && ismissing(join(a)));
+assert(isequaln(upper(a), ["B" missing "A"]) && isequaln(strlength(a), [1 NaN 1]));
+assert(isequaln(sort(a), ["a" "b" missing]) && isequaln(sort(a, 'descend'), [missing "b" "a"]));
+assert(isequaln(sort(a, 'MissingPlacement', 'first'), [missing "a" "b"]));
+assert(isequaln(sort([3 NaN 1], 'descend', 'MissingPlacement', 'last'), [3 1 NaN]));
+assert(isequal(sort([3 -4 1], 'ComparisonMethod', 'abs'), [1 3 -4]));
+assert(numel(unique([a a])) == 4);
+assert(strcmp(sprintf('%s,', a), 'b,<missing>,a,'));
+assert(strcmp(jsonencode(a), '["b",null,"a"]') && isequal(cellstr(a), {'b', '', 'a'}));
+% « MATLAB expands the array and fills unallocated elements with missing
+% values. »
+a = ["x" "y"];
+a(4) = "z";
+assert(isequal(ismissing(a), [false false true false]));
 
 % rmmissing retire les valeurs d'un vecteur, les lignes d'une matrice.
 assert(isequal(rmmissing([1 NaN 3]), [1 3]));
@@ -620,20 +737,34 @@ end
 assert(leve);
 assert(lookup(d, "z", 'FallbackValue', -1) == -1);
 
-% Les cles numeriques marchent aussi, mais on ne melange pas les types :
-% la premiere insertion fixe le type, et c'est ce qui distingue un
-% dictionnaire d'une structure.
+% Les cles numeriques marchent aussi. La premiere insertion fixe les
+% types : « new entries must be convertible to the configured types », et
+% ce qui ne se convertit pas est refuse.
 n = dictionary([1 2], [10 20]);
 assert(n(2) == 20);
 assert(isKey(n, 1));
-leve = false;
-try
-    m = dictionary("a", 1);
-    m(3) = 5;
-catch
-    leve = true;
+m = dictionary("a", 1);
+m(3) = 5;
+assert(isequal(keys(m), ["a"; "3"]) && m("3") == 5);
+m("b") = "7";
+assert(m("b") == 7 && isa(m("b"), 'double'));
+[typeCle, typeValeur] = types(m);
+assert(typeCle == "string" && typeValeur == "double");
+refus = {@() insert(m, {1}, 5), 'TypeMismatch'; ...
+         @() m("absente"), 'KeyNotFound'; ...
+         @() m{"a"}, 'BraceIndexing'; ...
+         @() dictionary("a", [1 2]), 'SizeMismatch'; ...
+         @() dictionary("a", table(1)), 'UnsupportedType'; ...
+         @() keys(dictionary), 'UnconfiguredDictionary'};
+for k = 1:size(refus, 1)
+    recu = '';
+    try
+        refus{k, 1}();
+    catch err
+        recu = err.identifier;
+    end
+    assert(strcmp(recu, ['MATLAB:dictionary:' refus{k, 2}]), '%s : %s', refus{k, 2}, recu);
 end
-assert(leve, 'une cle d''un autre type doit etre refusee');
 
 % Un dictionnaire vide n'est pas encore configure.
 vide = dictionary();
@@ -643,9 +774,126 @@ vide("x") = 1;
 assert(isConfigured(vide) && numEntries(vide) == 1);
 
 % Les valeurs peuvent etre de n'importe quel type.
+% Des tailles diverses se rangent dans des cellules : « d(cle) » rend la
+% cellule, « d{cle} » ce qu'elle porte.
 melange = dictionary(["t", "v"], {'texte', [1 2 3]});
-assert(strcmp(melange("t"), 'texte'));
-assert(isequal(melange("v"), [1 2 3]));
+assert(isequal(melange("t"), {'texte'}) && strcmp(melange{"t"}, 'texte'));
+assert(isequal(melange{"v"}, [1 2 3]) && melange{"v"}(2) == 2);
+melange{"n"} = 4;
+assert(melange{"n"} == 4 && numEntries(melange) == 3);
+
+% T(lignes, :) = [] et T(:, variables) = [] suppriment, comme les pages
+% « Add and Delete Table Rows » et « ... Table Variables » ; de meme les
+% elements des tableaux de dates, de durees et de categories.
+aCouper = table([1; 2; 3], ["a"; "b"; "c"], {1; 2; 3}, 'VariableNames', {'x', 'y', 'z'}, ...
+                'RowNames', {'u', 'v', 'w'});
+aCouper([1 3], :) = [];
+assert(isequal(aCouper.x, 2) && isequal(aCouper.Properties.RowNames, {'v'}));
+aCouper(:, "y") = [];
+assert(isequal(aCouper.Properties.VariableNames, {'x', 'z'}));
+aCouper = table([1; 2; 3]);
+aCouper(aCouper.Var1 > 1, :) = [];
+assert(height(aCouper) == 1);
+refus = '';
+try
+    aCouper(1, 1) = [];
+catch err
+    refus = err.identifier;
+end
+assert(strcmp(refus, 'MATLAB:table:InvalidEmptyAssignment'));
+refus = '';
+try
+    aCouper(10, :) = [];
+catch err
+    refus = err.message;
+end
+assert(~isempty(refus) && height(aCouper) == 1);
+aCouper = timetable(datetime(2020, 1, (1:3)'), [1; 2; 3], ["a"; "b"; "c"]);
+aCouper(2, :) = [];
+aCouper(:, 'Var2') = [];
+assert(isequal(aCouper.Var1, [1; 3]) && isequal(day(aCouper.Time), [1; 3]) && width(aCouper) == 1);
+% Une partie designee puis un champ : seule la partie change, et [] n'y
+% supprime rien.
+aCouper = timetable(datetime(2020, 1, (1:3)'), [1; 2; 3], 'VariableUnits', {'m'});
+aCouper.y = [4; 5; 6];
+aCouper(1, :) = [];
+assert(isequal(aCouper.y, [5; 6]));
+refus = {@() subsasgn(aCouper, substruct('()', {2, ':'}, '.', 'Var1'), []), ...
+         @() subsasgn(aCouper, substruct('()', {2}), []), ...
+         @() subsasgn(table([1; 2]), substruct('()', {2, ':'}, '.', 'Var1'), [])};
+for kRefus = 1:numel(refus)
+    message = '';
+    try
+        refus{kRefus}();
+    catch err
+        message = err.message;
+    end
+    assert(~isempty(message), sprintf('refus %d', kRefus));
+end
+aCouper = table([1; 2; 3], ["a"; "b"; "c"]);
+aCouper(2, :).Var1 = 7;
+aCouper{3, 1}(1) = 8;
+assert(isequal(aCouper.Var1, [1; 7; 8]) && isequal(aCouper.Var2, ["a"; "b"; "c"]));
+aCouper = datetime(2020, 1, 1:3); aCouper(2) = [];
+assert(isequal(day(aCouper), [1 3]));
+aCouper = hours(1:3); aCouper(1) = [];
+assert(isequal(hours(aCouper), [2 3]));
+aCouper = categorical({'a', 'b'; 'c', 'd'}); aCouper(1, :) = [];
+assert(isequal(cellstr(aCouper), {'c', 'd'}));
+
+% Un tableau de cles rend un tableau de valeurs de ses dimensions ;
+% « d(cle) = [] » retire l'entree.
+roues = dictionary(["Unicycle" "Bicycle" "Tricycle"], [1 2 3]);
+assert(isequal(roues(["Tricycle"; "Unicycle"]), [3; 1]));
+assert(isequal(isKey(roues, ["Bicycle" "x"; "y" "Unicycle"]), [true false; false true]));
+roues(["Truck" "Motorcycle"]) = [4 2];
+roues("Truck") = [];
+assert(isequal(keys(roues), ["Unicycle"; "Bicycle"; "Tricycle"; "Motorcycle"]));
+assert(isequal(values(roues, 'cell'), {1; 2; 3; 2}));
+assert(isequal(insert(roues, ["Bicycle" "Car"], [9 4], 'Overwrite', false).values, [1; 2; 3; 2; 4]));
+assert(isequal(lookup(roues, ["Bicycle" "Bus"], 'FallbackValue', 0), [2 0]));
+assert(strcmp(evalc('disp(dictionary(["Uni" "Tri"], [1 3]))'), sprintf([ ...
+    '  dictionary (string ⟼ double) with 2 entries:\n\n' ...
+    '    "Uni" ⟼ 1\n    "Tri" ⟼ 3\n'])));
+assert(strcmp(strtrim(evalc('disp(dictionary)')), 'dictionary with unset key and value types.'));
+[sansCle, sansValeur] = types(dictionary);
+assert(ismissing(sansCle) && ismissing(sansValeur));
+
+% entries : une table, une structure par entree, ou une cellule.
+e = entries(roues);
+assert(istable(e) && isequal(e.Key, keys(roues)) && isequal(e.Value, values(roues)));
+e = entries(roues, "struct");
+assert(isequal(size(e), [4 1]) && e(2).Key == "Bicycle" && e(2).Value == 2);
+e = entries(roues, "cell");
+assert(isequal(size(e), [4 2]) && isequal(e{3, 2}, 3));
+
+% configureDictionary fixe les types avant toute entree.
+types_ = configureDictionary("string", "single");
+assert(isConfigured(types_) && numEntries(types_) == 0 && isa(values(types_), 'single'));
+types_("a") = pi;
+assert(isa(types_("a"), 'single'));
+assert(strcmp(jsonencode(roues), '{"Unicycle":1,"Bicycle":2,"Tricycle":3,"Motorcycle":2}'));
+assert(strcmp(jsonencode(melange), '{"t":"texte","v":[1,2,3],"n":4}'));
+assert(strcmp(jsonencode(dictionary), '{}'));
+% Un objet « handle » y reste lui-meme.
+b1 = BasculeEssai(); b2 = BasculeEssai();
+d = dictionary("un", b1);
+d("deux") = b2;
+o = d("un"); o.Libre = 5;
+assert(b1.Libre == 5 && isvalid(o) && b2.Libre == 0);
+c = values(d, 'cell'); c{2}.Libre = 6;
+assert(b2.Libre == 6 && numel(values(d)) == 2);
+e = entries(d, 'struct'); e(1).Value.Libre = 7;
+assert(b1.Libre == 7);
+o = lookup(d, "trois", 'FallbackValue', b2); o.Libre = 8;
+assert(b2.Libre == 8);
+[~, type] = types(d);
+assert(type == "BasculeEssai" && contains(evalc('disp(d)'), 'BasculeEssai'));
+d("un") = [];
+assert(numEntries(d) == 1);
+% h(1) d'un seul objet est cet objet.
+o = b1(1); o.Libre = 9;
+assert(b1.Libre == 9 && isvalid(b1(1)) && isequal(isvalid([b1 b2]), [true true]));
 
 %% -------------------------------------------------------- INNER2OUTER
 % Echanger les deux niveaux d'une table de tables ne deplace aucune

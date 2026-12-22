@@ -15,10 +15,10 @@ fichier est produit par mesure, non écrit à la main.
   capture, `classdef` en sémantique de valeur avec surcharge d'opérateurs,
   le contrôle de flux, `try/catch` avec identifiants d'erreur, `global` et
   `persistent`, les listes séparées par des virgules.
-- **732 fonctions natives** couvrant le MATLAB de base, **toutes**
+- **770 fonctions natives** couvrant le MATLAB de base, **toutes**
   documentées : résumé, description, syntaxes, exemples exécutés par la
   suite de tests et fonctions voisines, dans `toolbox/aide/`.
-- **3169 fonctions de toolbox** réparties en 54 modules, écrites dans le
+- **3207 fonctions de toolbox** réparties en 54 modules, écrites dans le
   langage.
 - **Les types de données de MATLAB moderne** : `duration`,
   `calendarDuration`, `datetime`, `categorical`, `table`, `timetable`,
@@ -39,7 +39,7 @@ fichier est produit par mesure, non écrit à la main.
   MATLAB (tranches, réductions, diffusées, temporaires).
 - **Un générateur de code C** qui traduit l'arbre syntaxique, propage les
   types et les dimensions, et produit du C sans allocation.
-- **Une documentation qui ne ment pas** : 696 fonctions ont leur fiche —
+- **Une documentation qui ne ment pas** : 709 fonctions ont leur fiche —
   syntaxe, description, exemples, voisines —, le bureau les montre dans un
   navigateur d'aide, et chaque exemple est exécuté à chaque passage des
   tests.
@@ -50,13 +50,13 @@ fichier est produit par mesure, non écrit à la main.
   toolboxes depuis le langage, intégration continue : Ubuntu à chaque
   poussée, et chaque nuit la batterie entière, les assainisseurs, la
   couverture, macOS et Windows.
-- **Des tests** : 163 vérifications C++ sur le cœur, 22 suites écrites
+- **Des tests** : 189 vérifications C++ sur le cœur, 22 suites écrites
   dans le langage — dont une qui contrôle un résultat exact par toolbox,
   une les types de données, une le calcul parallèle, une qui compile puis
   exécute le C produit pour le comparer à l'interpréteur, une qui exécute
-  les 696 exemples de l'aide — et 615 vérifications du bureau natif,
+  les 709 exemples de l'aide — et 762 vérifications du bureau natif,
   pilotées sans ouvrir de fenêtre. `outils/eprouverNatives.sh` appelle en
-  plus chacune des 732 fonctions natives avec des arguments qu'elle
+  plus chacune des 770 fonctions natives avec des arguments qu'elle
   n'attend pas — une cellule, une structure, une poignée, une taille
   absurde, une dimension négative — et vérifie qu'elle rend une erreur au
   lieu de tomber.
@@ -191,8 +191,9 @@ totalité.
    s'enregistre dans le fichier ; `Simulink.findBlocks` et
    `Simulink.findBlocksOfType` cherchent par poignées ; `linio` et
    `linearize` linéarisent entre des points d'analyse — entrée, sortie,
-   coupure —, autour de l'état initial seulement, et en gardant tous les
-   états du modèle ; un modèle créé dans la session part des réglages
+   coupure —, autour de l'état initial, d'un instant simulé ou d'un point
+   de fonctionnement que `findop` a trouvé, `operspec` disant ce qu'on
+   en sait ; un modèle créé dans la session part des réglages
    d'un modèle neuf de Simulink (pas variable, sorties en Dataset) ; le
    modèle par valeur part du même solveur, mais garde ses sorties en
    tableau ; Commented retire un bloc du calcul ou le fait
@@ -200,7 +201,8 @@ totalité.
    `expandSubsystem` regroupent et déplient des blocs en rebranchant
    leurs liens — un sous-système masqué, lié, commenté, atomique,
    conditionnel ou à variantes ne se déplie pas, comme dans Simulink ; il
-   y manque `Simulink.Mask`, `operpoint` et `findop`, et les annotations ;
+   y manque les annotations ; les masques ont `Simulink.Mask` et leur
+   code d'initialisation ;
    les bus
    se forment et se défont par nom (Bus Creator, Bus Selector), et se
    typent par `Simulink.Bus` et `Simulink.BusElement` ; Data
@@ -242,8 +244,11 @@ totalité.
    opérationnel, les transformateurs, les réducteurs. Des éléments à état
    solidaires (deux inerties sur un même arbre) réduisent le réseau aux
    états qu'il laisse libres.
-   Manquent : les signaux de taille variable, et de Simscape tout ce qui
-   n'est pas un réseau linéaire électrique, mécanique ou thermique.
+   Les signaux de taille variable vont d'un Switch, d'un Selector, d'un
+   MATLAB Function ou d'une S-fonction de niveau 2 aux blocs qui savent
+   les lire, à travers les sous-systèmes conditionnels.
+   Manque de Simscape tout ce qui n'est pas un réseau linéaire
+   électrique, mécanique ou thermique.
    Stateflow a ses états emboîtés, ses régions parallèles, son
    historique, sa logique temporelle — SFAFTER, SFBEFORE, SFAT, SFEVERY,
    en réveils ou en secondes — et ses étiquettes écrites en texte :
@@ -295,7 +300,7 @@ totalité.
    Jacobi ajoutées au MATLAB de base —, Bessel, l'équi-ondulation de Parks
    et McClellan par échange de Remez, l'ajustement sur gabarit de
    `yulewalk` et l'ajustement sur réponse complexe d'`invfreqz`.
-   L'Image Processing Toolbox en compte 143 — filtrage avec
+   L'Image Processing Toolbox en compte 147 — filtrage avec
    remplissage des bords, gradient, morphologie complète, régions,
    texture, qualité (PSNR, SSIM). La Control System Toolbox en compte
    125 : construction et conversion des modèles dans les trois

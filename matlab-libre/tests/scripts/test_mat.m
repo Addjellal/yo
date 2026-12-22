@@ -125,6 +125,49 @@ for k = 1:numel(inventaire)
 end
 assert(any(strcmp(noms, 'x1')) && any(strcmp(noms, 'y1')));
 
+%% --------------------------------------------------------------- whos
+% La disposition et les octets de la page de WHOS (creux : 16*nnz + 8*ncol + 8).
+wA = zeros(2, 3); wc = [4+5i 9-3i 7+6i]; ws = sparse(eye(5)); wt = 'abcde';
+texte = evalc('whos wc ws');
+attendu = sprintf(['  Name      Size            Bytes  Class     Attributes\n\n' ...
+                   '  wc        1x3                48  double    complex   \n' ...
+                   '  ws        5x5               128  double    sparse    \n\n']);
+assert(isequal(texte, attendu));
+d = whos('w*');
+assert(isequal({d.name}, {'wA', 'wc', 'ws', 'wt'}) && isequal([d.bytes], [48 48 128 10]));
+assert(isequal(fieldnames(d)', {'name', 'size', 'bytes', 'class', 'global', 'sparse', ...
+                                'complex', 'nesting', 'persistent'}));
+assert(d(2).complex && d(3).sparse && ~d(1).global && isequal(d(1).size, [2 3]));
+d = whos('-regexp', '^w[As]$');
+assert(isequal({d.name}, {'wA', 'ws'}));
+d = whos('-regexp', '(?i)^WC$', '^ws$');
+assert(isequal({d.name}, {'wc', 'ws'}));
+maxWhos = 1; xWhos = 2; yWhos = 3;
+d = whos('xWhos', '-regexp', '^yWh');
+assert(isequal({d.name}, {'xWhos', 'yWhos'}));
+save('creux_whos.mat', 'ws', 'wA');
+d = whos('-file', 'creux_whos.mat', 'w*');
+assert(numel(d) == 2 && isequal([d.sparse], strcmp({d.name}, 'ws')));
+d = whos('nexistepas');
+assert(isempty(d) && isfield(d, 'bytes'));
+wT = table([1; 2; 3]);
+d = whos('wT');
+assert(isequal(d.size, [3 1]) && strcmp(d.class, 'table'));
+global wG %#ok<GVMIS>
+wG = 3;
+d = whos('global', 'wG');
+assert(d.global && d.bytes == 8);
+clear global wG
+d = whos('-file', 'choix.mat');
+assert(all([d.bytes] > 0) && isfield(d, 'nesting'));
+refus = '';
+try
+    openvar('nexistepas');
+catch err
+    refus = err.message;
+end
+assert(contains(refus, 'nexistepas'));
+
 %% --------------------------------------------------------------- ascii
 donnees = [1 2 3; 4 5 6];
 save('texte.txt', 'donnees', '-ascii');

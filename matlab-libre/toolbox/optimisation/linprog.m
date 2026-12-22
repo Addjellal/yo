@@ -54,7 +54,7 @@ function [x, valeur, drapeau] = linprog(f, A, b, Aeq, beq, bas, haut, x0)
     mu = 1;
     for tour = 1:30
         objectif = @(v) barriere(v, f, A, b, Aeq, beq, bas, haut, mu);
-        x = fminsearch(objectif, x);
+        x = fminsearch(objectif, x, matlibre_simplexe_serre());
         mu = mu * 0.45;
     end
     if ~isempty(bas)

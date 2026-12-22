@@ -19,7 +19,16 @@ classdef MSFcnRunTimeBlock < handle
 %      block.RegBlockMethod(NOM, @f)     une méthode : PostPropagationSetup,
 %                                InitializeConditions, Start, Outputs,
 %                                Update, Derivatives, Terminate,
-%                                CheckParameters.
+%                                CheckParameters,
+%                                SetInputPortDimensionsMode ;
+%      block.AddOutputDimsDependencyRules(J, [I...], @f)   une sortie de
+%                                taille variable : f(block, J, [I...]) pose
+%                                block.OutputPort(J).CurrentDimensions ;
+%      block.InputPortSameDimsAsOutputPort(I, J)   la sortie J a les
+%                                dimensions de l'entrée I.
+%   Une entrée ne reçoit un signal de taille variable que si la S-fonction
+%   enregistre SetInputPortDimensionsMode(block, port, mode), qui pose
+%   block.InputPort(port).DimensionsMode = mode.
 %   À chaque instant, block.CurrentTime est le temps, block.InputPort(i).Data
 %   l'entrée ; Outputs pose block.OutputPort(j).Data, Update les états
 %   discrets, Derivatives block.Derivatives.Data.
@@ -51,6 +60,7 @@ classdef MSFcnRunTimeBlock < handle
         CurrentTime = 0
         SimStateCompliance = 'DefaultSimState'
         Methodes = struct()
+        ReglesTaille = struct('sortie', {}, 'entrees', {}, 'regle', {})
     end
     methods
         function set.NumInputPorts(obj, n)
@@ -88,6 +98,23 @@ classdef MSFcnRunTimeBlock < handle
                       'RegBlockMethod requires a method name and a function handle.');
             end
             obj.Methodes.(char(nom)) = poignee;
+        end
+        function AddOutputDimsDependencyRules(obj, sortie, entrees, regle)
+            if ~isa(regle, 'function_handle')
+                error('Simulink:blocks:SFunctionDimsRule', ...
+                      ['AddOutputDimsDependencyRules requires an output index, input ' ...
+                       'indices and a function handle.']);
+            end
+            obj.ReglesTaille(end + 1) = struct('sortie', double(sortie), ...
+                                               'entrees', double(entrees(:)).', ...
+                                               'regle', regle);
+        end
+        function InputPortSameDimsAsOutputPort(obj, entree, sortie)
+            obj.ReglesTaille(end + 1) = struct('sortie', double(sortie), ...
+                                               'entrees', double(entree), 'regle', []);
+        end
+        function DWorkRequireResetForSignalSize(obj, varargin) %#ok<INUSD>
+            % un Dwork n'a pas ici de taille fixée : rien à remettre
         end
         function SetPreCompInpPortInfoToDynamic(obj)
             for k = 1:obj.NumInputPorts

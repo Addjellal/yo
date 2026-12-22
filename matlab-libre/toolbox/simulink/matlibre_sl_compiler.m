@@ -1,4 +1,4 @@
-function c = matlibre_sl_compiler(modele, options)
+function c = matlibre_sl_compiler(modele, options, varargin)
 %MATLIBRE_SL_COMPILER Prépare un modèle pour la simulation.
 %   C = MATLIBRE_SL_COMPILER(MODELE,OPTIONS) fait ce que Simulink fait
 %   avant de simuler : il déplie les sous-systèmes, résout le type et les
@@ -25,6 +25,13 @@ function c = matlibre_sl_compiler(modele, options)
 %   avertissement ou une erreur selon les réglages UnconnectedInputMsg et
 %   AlgebraicLoopMsg du modèle.
 %
+%   B = MATLIBRE_SL_COMPILER('bloc',C,K,DE) prépare de nouveau le seul bloc K
+%   du modèle compilé C pour des entrées de dimensions DE : ses dimensions
+%   de sortie, son segment de paramètres et son sous-genre. C'est ainsi que
+%   l'exécution règle un bloc sur la taille du moment de ses signaux de
+%   taille variable. DIMS = MATLIBRE_SL_COMPILER('tailles',C,G,DIMS) propage
+%   ces tailles dans le sous-système de garde G.
+%
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 %
 %   Exemple :
@@ -34,6 +41,21 @@ function c = matlibre_sl_compiler(modele, options)
 %      c.dims{c.portDebut(2)}                 % [3 1] : un vecteur de trois
 %
 %   Voir aussi SIM, MATLIBRE_SL_SORTIES, MATLIBRE_SL_CATALOGUE.
+    if ischar(modele)
+        switch modele
+            case 'bloc'
+                c = blocSeul(options, varargin{:});
+            case 'tailles'
+                c = taillesDedans(options, varargin{:});
+            case 'elementsAssignes'
+                c = elementsAssignes(options, varargin{:});
+            case 'elementsBus'
+                c = elementsChoisis(options, varargin{:});
+            otherwise
+                error('Simulink:Compiler:Action', 'Action inconnue : %s.', modele);
+        end
+        return
+    end
     if nargin < 2
         options = struct();
     end
@@ -178,9 +200,16 @@ function c = compiler(modele, options)
             rang = double(c.p{k}.Port);
             if rang <= numel(entreesExternes) && ~isempty(entreesExternes{rang})
                 c.types{k} = 'fromworkspace';
-                c.p{k} = struct('VariableName', '', 'Interpolate', 'on', ...
+                % un signal de taille variable ne s'interpole pas
+                interpoler = 'on';
+                if isfield(entreesExternes{rang}, 'tailles')
+                    interpoler = 'off';
+                end
+                c.p{k} = struct('VariableName', '', 'Interpolate', interpoler, ...
                                 'OutputAfterFinalValue', 'Holding final value', ...
-                                'SampleTime', 0, 'ZeroCross', 'on', ...
+                                'SampleTime', max(champ(c.p{k}, 'SampleTime', 0), 0), ...
+                                'ZeroCross', 'on', ...
+                                'VarSizeSig', champ(c.p{k}, 'VarSizeSig', 'Inherit'), ...
                                 'Donnees', entreesExternes{rang}, ...
                                 'OutDataTypeStr', champ(c.p{k}, 'OutDataTypeStr', ''));
             end
@@ -298,6 +327,10 @@ function c = compiler(modele, options)
     c.dims = propagerDimensions(c);
     c.dimsCourants = c.dims;   % la forme des bus se lit sur les dimensions
     verifierTypesBus(c);
+    % les signaux de taille variable : leurs dimensions sont les plus grandes
+    c = matlibre_sl_taille('propager', c);
+    % une largeur fixe se connaît d'avance ; celle du moment, non
+    c.direct(c.nVar & ismember(c.types, {'width', 'probe'})) = true;
 
     % les bus : la forme de celui qu'un Bus Selector ou un Bus Assignment
     % reçoit, et ce qu'il en choisit ; la forme qu'un Bus Creator typé tire
@@ -347,6 +380,8 @@ function c = compiler(modele, options)
         suivant = suivant + c.largeur(gp);
     end
     c.nV = suivant - 1;
+    % à la suite, les dimensions du moment des signaux de taille variable
+    c = matlibre_sl_taille('places', c);
     c.inA = cell(1, n);
     c.inB = cell(1, n);
     c.inDims = cell(1, n);
@@ -388,6 +423,11 @@ function c = compiler(modele, options)
         c.pas = pas;
     end
     c = periodes(c, pas);
+    if ~champ(options, 'itere', false)
+        % un sous-système itéré ne calcule qu'aux pas majeurs : rien n'y est
+        % continu
+        matlibre_sl_taille('periodes', c);
+    end
     contrainteDesPeriodes(c, config, champ(options, 'pasAuto', false));
     c = transitionsDeCadence(c, config, silencieux, champ(options, 'transitionsPosees', false));
 
@@ -416,6 +456,15 @@ function c = compiler(modele, options)
 
     % --- 10. ordre de calcul et boucles algébriques --------------------------
     c = ordonner(c);
+    for b = 1:numel(c.boucles)
+        fautif = find(c.nVar(c.boucles{b}.blocs), 1);
+        if ~isempty(fautif)
+            error('Simulink:Engine:VariableSizeAlgebraicLoop', ...
+                  ['''%s'' is in an algebraic loop with a variable-size signal: MatLibre ' ...
+                   'solves such loops only for fixed-size signals. Break the loop with a ' ...
+                   'delay.'], c.chemins{c.boucles{b}.blocs(fautif)});
+        end
+    end
     % Un Algebraic Constraint n'a de sens que dans une boucle : sa sortie z
     % doit revenir à son entrée f(z).
     for k = find(strcmp(c.types, 'algebraicconstraint'))
@@ -432,7 +481,7 @@ function c = compiler(modele, options)
     end
 
     % --- 11. passages par zéro ------------------------------------------------
-    c.zc = passagesParZero(c);
+    c.zc = passagesParZero(c) & ~c.nVar;
 
     % --- 12. diagnostics ----------------------------------------------------
     if ~silencieux
@@ -708,7 +757,14 @@ function [type, p] = normaliser(type, p, chemin)
             % MATLAB Function ; les seuls Indices d'autrefois restent natifs
             if ~isempty(celluleDe(champ(p, 'IndexOptionArray', {}))) || ...
                double(champ(p, 'NumberOfDimensions', 1)) ~= 1
+                % des indices de début et de fin lus sur un port : la sortie
+                % change de taille
+                bornes = any(strcmp(listeSelecteur(p.IndexOptionArray, true), ...
+                                    'Starting and ending indices (port)'));
                 p = struct('Script', scriptSelecteur(p, chemin), 'SampleTime', p.SampleTime);
+                if bornes
+                    p.TailleVariable = true;
+                end
                 type = 'matlabfunction';
             end
         case 'datatypescalingstrip'
@@ -933,6 +989,7 @@ function [type, p] = normaliser(type, p, chemin)
             p = struct('ConversionOutput', 'Signal copy', 'NombreDePorts', 1, ...
                        'OutDataTypeStr', 'Inherit: auto', ...
                        'DimensionsVerifiees', double(p.Dimensions), ...
+                       'VarSizeSig', p.VarSizeSig, ...
                        'TypeVerifie', char(p.OutDataTypeStr), ...
                        'ComplexiteVerifiee', char(p.SignalType));
             type = 'signalconversion';
@@ -1080,15 +1137,24 @@ function script = scriptSelecteur(p, chemin)
                 corps = [corps sprintf('if essai\n    %s = min(max(%s, 1), max(%s, 1));\nend\n', ...
                                        nom, nom, taille)]; %#ok<AGROW>
             case 'Starting and ending indices (port)'
-                error('Simulink:blocks:SelectorVariableSize', ...
-                      ['Dimension %d of Selector ''%s'' takes its start and end indices ' ...
-                       'from a port: the output changes size, and MatLibre does not ' ...
-                       'simulate variable-size signals yet.'], d, chemin);
+                % la compilation donne à la sortie la taille de l'entrée, la
+                % plus grande ; à chaque pas, elle prend celle de la plage
+                port = sprintf('idx%d', d);
+                arguments_{end + 1} = port; %#ok<AGROW>
+                corps = [corps sprintf(['if essai\n    %s = 1:%s;\nelse\n' ...
+                         '    if numel(%s) ~= 2\n        error(''Simulink:blocks:' ...
+                         'SelectorStartEnd'', [''The index port of dimension %d of ' ...
+                         '''''%%s'''' must receive two values, the start and end ' ...
+                         'indices; it receives %%d.''], %s, numel(%s));\n    end\n' ...
+                         '    %s = (round(double(%s(1))):round(double(%s(2)))) + %d;\n' ...
+                         'end\n'], nom, taille, port, d, ch, port, nom, port, port, ...
+                         zero)]; %#ok<AGROW>
             otherwise
                 error('Simulink:blocks:SelectorIndexOptions', ...
                       ['Index option ''%s'' of Selector ''%s'' is unknown. Expected ''Select ' ...
                        'all'', ''Index vector (dialog)'', ''Index vector (port)'', ''Starting ' ...
-                       'index (dialog)'', or ''Starting index (port)''.'], options{d}, chemin);
+                       'index (dialog)'', ''Starting index (port)'', or ''Starting and ending ' ...
+                       'indices (port)''.'], options{d}, chemin);
         end
         corps = [corps sprintf(['if any(%s < 1 | %s > %s)\n    error(''Simulink:Selector:' ...
                                 'IndexOutOfRange'', [''The indices of dimension %d of ' ...
@@ -3126,13 +3192,16 @@ end
 % fixe la taille — un intégrateur de condition initiale scalaire bouclé
 % sur un gain — reste alors indéterminée : les blocs à état y prennent la
 % taille de leur condition initiale, et l'on repart.
-function dims = propagerDimensions(c)
-    dims = cell(1, c.nPorts);
-    connu = false(1, c.nPorts);
+function dims = propagerDimensions(c, blocs, dims, connu)
+    if nargin < 2
+        blocs = 1:c.n;
+        dims = cell(1, c.nPorts);
+        connu = false(1, c.nPorts);
+    end
     forcer = false;
     for tour = 1:(4 * c.n + 10)
         progres = false;
-        for k = 1:c.n
+        for k = blocs
             enCours('bloc', k);
             if c.nOut(k) == 0
                 continue
@@ -3173,7 +3242,7 @@ function dims = propagerDimensions(c)
     % Une fois tout connu, chaque bloc vérifie ses entrées : c'est là que
     % tombent les désaccords de dimensions.
     c.dimsCourants = dims;
-    for k = 1:c.n
+    for k = blocs
         enCours('bloc', k);
         [dimsE, ~] = dimsEntrees(c, k, dims, connu);
         sortie = regleDims(c, k, dimsE, true, true);
@@ -3220,6 +3289,60 @@ function t = texteDims(d)
     end
 end
 
+% Le bloc K, réglé sur des entrées de dimensions DE : ce que l'exécution
+% lit à la place de ce que la compilation avait préparé pour les plus
+% grandes.
+function b = blocSeul(c, k, dE)
+    e = c.entrees{k};
+    for j = 1:numel(e)
+        c.inDims{k}{j} = dE{j};
+        c.inMat{k}(j) = all(dE{j} > 1);
+        if e(j) > 0
+            c.dims{e(j)} = dE{j};
+            c.largeur(e(j)) = prod(dE{j});
+        end
+    end
+    b.dims = regleDims(c, k, dE, true, true);
+    for q = 1:numel(b.dims)
+        gp = c.portDebut(k) + q - 1;
+        c.dims{gp} = b.dims{q};
+        c.largeur(gp) = prod(b.dims{q});
+    end
+    b.seg = zeros(0, 1);
+    b.sub = 0;
+    if all(cellfun(@prod, b.dims) > 0)
+        c = abaisser(c, c.pas, c.tDebut, k);
+        b.seg = c.seg{k};
+        b.sub = c.sub(k);
+    end
+end
+
+% Les dimensions des signaux du sous-système de garde G quand DIMS, une
+% cellule par port, donne celles des signaux qui y entrent. Un signal dont
+% la taille change au-dedans, à chaque pas, garde les siennes.
+function dims = taillesDedans(c, g, dims)
+    dedans = false(1, c.n);
+    for k = 1:c.n
+        h = c.garde(k);
+        while h > 0 && h ~= g
+            h = c.garde(h);
+        end
+        dedans(k) = h == g;
+    end
+    connu = true(1, c.nPorts);
+    blocs = [];
+    for k = find(dedans & c.nVar)
+        ports = c.portDebut(k) + (0:c.nOut(k) - 1);
+        ports = ports(c.varSize(ports) & ~c.tailleLibre(ports));
+        if ~isempty(ports)
+            connu(ports) = false;
+            dims(ports) = {[]};
+            blocs(end + 1) = k; %#ok<AGROW>
+        end
+    end
+    dims = propagerDimensions(c, blocs, dims, connu);
+end
+
 % La taille d'un paramètre devenu signal : un vecteur, ligne ou colonne,
 % est un vecteur ; une matrice reste une matrice.
 function d = dimsDe(v)
@@ -3259,6 +3382,24 @@ function d = accorder(liste, c, k, quoi)
                    'has dimensions %s. They must be equal, or one of them scalar.'], ...
                   c.chemins{k}, a, texteDims(d), b, texteDims(x));
         end
+    end
+end
+
+% Les plus grandes dimensions de signaux de tailles différentes. Un
+% scalaire ne s'y étend pas : « Simulink does not expand the scalar value ».
+function d = plusGrandes(liste)
+    d = [1 1];
+    for j = 1:numel(liste)
+        if ~isempty(liste{j})
+            d = max(d, liste{j});
+        end
+    end
+end
+
+function commandeScalaire(c, k, d)
+    if ~isempty(d) && prod(d) ~= 1
+        error('Simulink:Engine:DimensionMismatch', ...
+              'The control input of ''%s'' must be scalar.', c.chemins{k});
     end
 end
 
@@ -3317,6 +3458,13 @@ function s = regleDims(c, k, dE, complet, forcer)
             s = cell(1, numel(sorties));
             for j = 1:numel(sorties)
                 s{j} = ci.inDims{sorties(j)}{1};
+                source = ci.entrees{sorties(j)}(1);
+                if source > 0 && ci.varSize(source)
+                    error('Simulink:Engine:VariableSizeSignalNotSupported', ...
+                          ['Output %d of the iterator subsystem ''%s'' is a variable-size ' ...
+                           'signal: MatLibre keeps such signals inside an iterator ' ...
+                           'subsystem.'], j, c.chemins{k});
+                end
                 if ~isempty(chaque)
                     s{j} = dimsConcatenees(s{j}, chaque.N, chaque.concat(j));
                 end
@@ -3349,8 +3497,11 @@ function s = regleDims(c, k, dE, complet, forcer)
                 s = {dimsDe(p.Value)};
             end
         case 'fromworkspace'
-            [~, valeurs] = lireSignalEspace(p, c.chemins{k});
+            [~, valeurs, ~, maximum] = lireSignalEspace(p, c.chemins{k});
             s = {dimsDe(zeros(size(valeurs, 2), 1))};
+            if ~isempty(maximum)
+                s = {maximum};
+            end
         case 'from'
             if isempty(c.entrees{k}) || c.entrees{k}(1) == 0
                 s = {[1 1]};
@@ -3468,13 +3619,22 @@ function s = regleTraitement(c, k, dE, complet, forcer)
         case 'comparetoconstant'
             s = {accorder({dE{1}, dimsDe(p.const)}, c, k, {'the input', 'const'})};
         case 'switch'
-            s = {accorder(dE, c, k, q)};
+            if strcmp(p.AllowDiffInputSizes, 'on')
+                % des entrées de tailles différentes : la sortie change de
+                % taille, et ses dimensions sont les plus grandes
+                commandeScalaire(c, k, dE{2});
+                s = {plusGrandes(dE([1 3]))};
+            else
+                s = {accorder(dE, c, k, q)};
+            end
         case 'multiportswitch'
             if prod(dE{1}) ~= 1
                 error('Simulink:Engine:DimensionMismatch', ...
                       'The control input of ''%s'' must be scalar.', c.chemins{k});
             end
-            if numel(dE) == 2
+            if strcmp(p.AllowDiffInputSizes, 'on') && numel(dE) > 2
+                s = {plusGrandes(dE(2:end))};
+            elseif numel(dE) == 2
                 s = {[1 1]};   % une seule entrée de données : l'Index Vector en choisit un élément
             else
                 s = {accorder(dE(2:end), c, k, q(2:end))};
@@ -3656,7 +3816,11 @@ function s = regleTraitement(c, k, dE, complet, forcer)
             s = {accorder({dE{1}, dimsDe(p.uplimit), dimsDe(p.lowlimit)}, c, k, ...
                           {'the input', 'uplimit', 'lowlimit'})};
         case {'saturationdynamic', 'deadzonedynamic', 'manualswitch', 'directlookup'}
-            s = {accorder(dE, c, k, q)};
+            if strcmp(t, 'manualswitch') && strcmp(p.varsize, 'on')
+                s = {plusGrandes(dE)};
+            else
+                s = {accorder(dE, c, k, q)};
+            end
         case 'discreteintegrator'
             s = repmat({dimsAvecEtat(dE, p.InitialCondition, complet, forcer)}, 1, c.nOut(k));
         case {'discretetransferfcn', 'discretefilter'}
@@ -3931,6 +4095,9 @@ function c = periodes(c, pas, verifier)
                 end
             case {'datastorememory', 'width', 'probe'}
                 c.cadence(k) = Inf;
+                if isfield(c, 'nVar') && c.nVar(k)
+                    c.cadence(k) = -1;   % la taille du moment, à chaque instant de l'entrée
+                end
             case 'iterateur'
                 % Un sous-système itéré calcule aux pas majeurs, ou aux
                 % instants de la période qu'il hérite.
@@ -4067,7 +4234,7 @@ function c = periodes(c, pas, verifier)
         c.majeurSeul(k) = true;
     end
     % L'héritage : on propage jusqu'à ce que plus rien ne change.
-    for tour = 1:(n + 2)
+    for tour = 1:(2 * n + 2)
         change = false;
         for k = find(c.cadence == -1)
             e = c.entrees{k};
@@ -4107,10 +4274,31 @@ function c = periodes(c, pas, verifier)
             change = true;
         end
         if ~change
-            break
+            % une boucle d'héritiers — Sum et Unit Delay — : elle prend la
+            % période la plus rapide de ce qui l'alimente
+            entree = 0;
+            rapide = Inf;
+            for k = find(c.cadence == -1)
+                e = c.entrees{k};
+                cad = c.cadence(c.proprio(e(e > 0)));
+                periode = min([cad(cad > 0), Inf]);
+                if periode < rapide
+                    entree = k;
+                    rapide = periode;
+                end
+            end
+            if entree == 0
+                break
+            end
+            c.cadence(entree) = rapide;
+            sources = c.proprio(c.entrees{entree}(c.entrees{entree} > 0));
+            decalages = unique(c.decalage(sources(c.cadence(sources) == rapide)));
+            if isscalar(decalages)
+                c.decalage(entree) = decalages;
+            end
         end
     end
-    c.cadence(c.cadence == -1) = 0;   % une boucle d'héritiers : continue
+    c.cadence(c.cadence == -1) = 0;   % une boucle que rien ne cadence : continue
 
     % Un IC ne se calcule pas une fois pour toutes : il rend sa valeur au
     % premier instant, puis son entrée, fût-elle constante. Un sous-système
@@ -4649,8 +4837,11 @@ end
 %
 % La disposition de chaque segment est décrite à côté du bloc ; c'est
 % celle que lit MATLIBRE_SL_EXECUTER.
-function c = abaisser(c, pas, tDebut)
+function c = abaisser(c, pas, tDebut, liste)
     n = c.n;
+    if nargin < 4
+        liste = 1:n;
+    end
     c.objets = cell(1, n);
     c.xA = zeros(1, n);
     c.xB = zeros(1, n);
@@ -4658,7 +4849,7 @@ function c = abaisser(c, pas, tDebut)
     c.seg = cell(1, n);
     c.sub = zeros(1, n);
     c.z0 = cell(1, n);
-    for k = 1:n
+    for k = liste
         enCours('bloc', k);
         p = c.p{k};
         w = sortieLargeur(c, k);
@@ -5602,6 +5793,17 @@ function c = ordonner(c)
             end
         end
     end
+    % Une garde qui fige les tailles de son sous-système lit celles des
+    % signaux qui y entrent : elle calcule après ce qui les donne.
+    for g = find(~cellfun(@isempty, c.avantGarde))
+        for gp = c.avantGarde{g}(:).'
+            succ{c.proprio(gp)}(end + 1) = g;
+        end
+    end
+    % un retard, qui d'ordinaire passe avant la garde, en attend la taille
+    for k = find(c.nVar & ~c.direct & c.gardeTaille > 0)
+        succ{c.garde(k)}(end + 1) = k;
+    end
     % Une mémoire partagée se lit avant de s'écrire : chaque Data Store
     % Read passe avant les Data Store Write de sa mémoire, et rend ce que le
     % pas d'avant y a laissé.
@@ -5846,7 +6048,8 @@ function [interne, ci, entrees, sorties, iter, chaque] = interieurIterateur(c, k
         interne.blocs{rangs(j)}.parametres.Value = zeros(d);
         interne.blocs{rangs(j)}.parametres.PortDimensions = -1;
     end
-    options = struct('pas', 1, 'silencieux', true, 'variable', false, 'config', c.config);
+    options = struct('pas', 1, 'silencieux', true, 'variable', false, 'config', c.config, ...
+                     'itere', true);
     ci = matlibre_sl_compiler(interne, options);
     if ~isempty(ci.x0) && ~isempty(chaque)
         continu = find(ci.xA > 0, 1);
@@ -5997,7 +6200,32 @@ function code = preparerCode(c, k)
         case 'matlabfunction'
             code.h = matlibre_sl_fonction('installer', p.Script, ch);
             code.persistante = ~isempty(regexp(char(p.Script), '(^|\n)\s*persistent\s', 'once'));
+            % ses sorties de taille variable, et leur taille maximale
+            [~, ~, ~, code.sorties] = matlibre_sl_fonction('signature', p.Script);
+            code.tailles = cell(0, 2);
+            if isfield(p, 'VariableSizeOutputs')
+                code.tailles = matlibre_sl_taille('sorties', p.VariableSizeOutputs, ch);
+                for i = 1:size(code.tailles, 1)
+                    if ~any(strcmp(code.sorties, code.tailles{i, 1}))
+                        error('Simulink:blocks:MATLABFunctionVariableSize', ...
+                              ['VariableSizeOutputs of ''%s'' names ''%s'', which is not an ' ...
+                               'output of its function.'], ch, code.tailles{i, 1});
+                    end
+                end
+            end
             code.instant = ~isempty(strfind(char(p.Script), 'matlibre_sl_instant'));
+        case 'fromworkspace'
+            % la taille maximale d'un signal de taille variable, sinon rien
+            [~, ~, code.tailles, code.maximum] = lireSignalEspace(p, ch);
+            if ~isempty(code.maximum) && ~strcmp(p.Interpolate, 'off')
+                error('Simulink:blocks:FromWorkspaceVariableSize', ...
+                      ['From Workspace ''%s'' reads a variable-size signal: set Interpolate ' ...
+                       'to ''off''.'], ch);
+            elseif ~isempty(code.maximum) && strcmp(p.OutputAfterFinalValue, 'Extrapolation')
+                error('Simulink:blocks:FromWorkspaceVariableSize', ...
+                      ['From Workspace ''%s'' reads a variable-size signal, which cannot be ' ...
+                       'extrapolated: set OutputAfterFinalValue to another value.'], ch);
+            end
         case 'msfunction'
             code = matlibre_sl_msfonction('preparer', p.FunctionName, ...
                                           parametresSFonction(p, ch), ch);
@@ -6181,6 +6409,19 @@ function s = dimsFonction(c, k, dE)
                    'dimensions.'], q, c.chemins{k});
         end
         d = size(sorties{q});
+        tailles = c.fonctions{k}.tailles;
+        rang = find(strcmp(tailles(:, 1), c.fonctions{k}.sorties{q}), 1);
+        if ~isempty(rang)
+            % une sortie de taille variable : sa taille est la plus grande
+            if any(d > tailles{rang, 2})
+                error('Simulink:Engine:VariableSizeExceedsMaximum', ...
+                      ['Output ''%s'' of ''%s'' has dimensions %s, larger than its maximum ' ...
+                       'size %s (VariableSizeOutputs).'], tailles{rang, 1}, c.chemins{k}, ...
+                      mat2str(d), mat2str(tailles{rang, 2}));
+            end
+            s{q} = tailles{rang, 2};
+            continue
+        end
         if prod(d) == 0
             error('Simulink:blocks:MATLABFunctionOutput', ...
                   'Output %d of block ''%s'' is empty.', q, c.chemins{k});
@@ -7006,12 +7247,18 @@ end
 % base : une matrice [temps valeurs...], dont chaque colonne après la
 % première est un élément du signal, ou la structure à temps que SIM
 % journalise.
-function [temps, valeurs] = lireSignalEspace(p, nomBloc)
+function [temps, valeurs, tailles, maximum] = lireSignalEspace(p, nomBloc)
     nomVariable = char(p.VariableName);
+    tailles = [];   % une ligne par instant, pour un signal de taille variable
+    maximum = [];
     if isfield(p, 'Donnees')
         % une entrée externe du modèle : ses données sont déjà là
         temps = double(p.Donnees.temps(:));
         valeurs = double(p.Donnees.valeurs);
+        if isfield(p.Donnees, 'tailles')
+            tailles = p.Donnees.tailles;
+            maximum = p.Donnees.maximum;
+        end
         return
     end
     if isempty(nomVariable)
@@ -7032,9 +7279,13 @@ function [temps, valeurs] = lireSignalEspace(p, nomBloc)
         [temps, valeurs] = matlibre_sl_serie(donnees);
     elseif isstruct(donnees) && isfield(donnees, 'time') && isfield(donnees, 'signals')
         temps = double(donnees.time(:));
-        valeurs = double(donnees.signals(1).values);
-        if isvector(valeurs)
-            valeurs = valeurs(:);
+        [valeurs, tailles, maximum] = matlibre_sl_taille('lire', donnees.signals(1), ...
+                                                         numel(temps), nomBloc);
+        if isempty(maximum)
+            valeurs = double(donnees.signals(1).values);
+            if isvector(valeurs)
+                valeurs = valeurs(:);
+            end
         end
     elseif isnumeric(donnees) && ismatrix(donnees) && size(donnees, 2) >= 2 && ...
             (size(donnees, 1) >= 2 || size(donnees, 2) == 2)

@@ -7,6 +7,7 @@
 // dossier indiqué par MATLIBRE_FIGURES si la variable existe.
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -70,6 +71,14 @@ struct Serie {
     // la laisse valide quand une autre courbe est ajoutee ou retiree.
     int identifiant = 0;
     GenreTrace genre = GenreTrace::Ligne;
+    // « SeriesIndex » : le rang, compté à partir de un, que la série tient
+    // dans l'ordre des couleurs de son axe (ColorOrder). Zéro : sa couleur
+    // lui a été donnée, et l'ordre ne la change pas.
+    int rangCouleur = 0;
+    // Une ligne animée (« animatedline ») : des points s'y ajoutent un à
+    // un, et au-delà de POINTSMAX (MaximumNumPoints) les plus vieux tombent.
+    bool animee = false;
+    double pointsMax = 1000000;
     std::vector<double> x, y, z;
     // Les coordonnees d'origine d'une courbe de l'espace. « plot3 » range
     // dans x et y la projection — c'est elle qu'on dessine, le rendu etant
@@ -98,8 +107,13 @@ struct Serie {
     std::string legendeConstante;
     // Taille de police d'un texte pose ; zero veut dire celle de l'axe.
     double taillePoliceTexte = 0;
-    // Alignement horizontal d'un texte pose : 'l', 'c' ou 'r'.
+    // Alignement horizontal d'un texte pose : 'l', 'c' ou 'r' ; vertical :
+    // 'm' au milieu (le défaut de MATLAB), 't' en haut, 'c' au sommet des
+    // capitales, 'b' en bas, 'l' sur la ligne de base.
     char alignement = 'l';
+    char alignementVertical = 'm';
+    // Vrai si ses lignes viennent d'une cellule : « String » la rend.
+    bool texteEnLignes = false;
     // Marqueurs : la taille en points (6 par défaut, comme MATLAB), la
     // couleur de face (« none » : creux) et celle du bord (vide : celle du
     // trait).
@@ -127,6 +141,12 @@ struct Serie {
     bool imageRvb = false;
     bool imageDirecte = false;
     bool imageEntiere = false;
+    // La classe de CData, et ce par quoi une image entière en couleurs vraies
+    // a été divisée : la propriété rend les valeurs données.
+    Classe classeImage = Classe::Double;
+    double echelleImage = 1.0;
+    // pcolor : X et Y placent les sommets des mailles, non le centre des pixels.
+    bool sommetsImage = false;
     // Barres : la largeur, en fraction de l'écart entre deux abscisses
     // (BarWidth, 0,8 comme MATLAB), et le pied de chaque barre — vide : la
     // ligne de base zéro ; rempli : des barres empilées, chacune posée sur
@@ -228,6 +248,9 @@ struct Axes {
     // Position imposée, à la façon de MATLAB : « axes('Position',[g b l h]) »
     // ou « ax.Position = [...] », en fractions de la figure, l'origine en
     // bas à gauche. Sans elle, la case du découpage donne le rectangle.
+    // L'unité où Position se lit et s'écrit (« Units ») ; les quatre nombres
+    // qui suivent restent des fractions de la figure.
+    std::string unites = "normalized";
     bool positionManuelle = false;
     double posGauche = 0, posBas = 0, posLargeur = 1, posHauteur = 1;
     // Graduations imposées par l'utilisateur : « ax.XTick = [15 40 60] ».
@@ -250,6 +273,13 @@ struct Axes {
     // « imagesc » — la ligne 1 en haut.
     bool xInverse = false, yInverse = false;
     bool axesVisibles = true;
+    // L'ordre des couleurs des courbes (« colororder », ColorOrder), m
+    // lignes de trois valeurs rangées ligne par ligne ; vide, l'ordre par
+    // défaut. L'axe naît avec celui de sa figure. RANGCOULEURIMPOSE : la
+    // prochaine couleur quand le programme a écrit ColorOrderIndex ; zéro
+    // laisse compter les séries.
+    std::vector<double> ordreCouleurs;
+    int rangCouleurImpose = 0;
     // La palette de l'axe (m lignes de trois valeurs dans [0,1], rangées
     // ligne par ligne) : « colormap(ax, gray) » et « imshow » la posent.
     // Vide, c'est celle de la figure.
@@ -280,6 +310,10 @@ struct Axes {
     // « colorbarlabel » et « ticks » (« TickLabelInterpreter »). Absent :
     // 'tex', le défaut de MATLAB.
     std::map<std::string, std::string> interpretes;
+    // Ceux de ces textes que le programme a donnés en cellule, une ligne par
+    // élément : « String » rend une cellule. Leurs lignes sont séparées par
+    // un saut de ligne.
+    std::map<std::string, bool> enLignes;
     // « yyaxis » : un second axe des ordonnées, à droite. Chaque série
     // porte son côté ; le côté actif reçoit les tracés, ylim, ylabel et
     // yticks. La droite a ses bornes, ses graduations et son étiquette.
@@ -328,7 +362,21 @@ void limitesAxeDroite(const Axes& a, double& ymin, double& ymax);
 // La couleur d'un côté sous « yyaxis » : la première couleur de MATLAB à
 // gauche, la deuxième à droite. Les courbes et l'axe de ce côté la
 // prennent.
-const char* couleurCote(int cote);
+std::string couleurCote(const Axes& a, int cote);
+// L'ordre des couleurs (CouleursOrdre.cpp) : la palette par défaut, la
+// couleur d'un rang compté à partir de zéro — l'ordre reprend au début
+// quand il est épuisé —, et le rang de la prochaine série de l'axe.
+const std::vector<double>& ordreCouleursParDefaut();
+std::string couleurOrdre(const Axes& a, std::size_t rang);
+std::size_t rangCouleurSuivant(const Axes& a);
+// Donne à la série la prochaine couleur de l'axe où elle va entrer.
+void couleurAutomatique(Axes& a, Serie& s);
+// Pose l'ordre d'un axe, et recolore les séries qui en suivent un.
+void poserOrdreCouleurs(Axes& a, const std::vector<double>& ordre);
+// Un ordre écrit comme MATLAB l'accepte : matrice de triplets, noms de
+// couleurs, codes hexadécimaux, ou nom de palette.
+std::vector<double> ordreCouleursDepuis(const Valeur& v);
+Valeur ordreCouleursEnValeur(const std::vector<double>& ordre);
 // Les bornes de la troisième dimension : celles qu'on a fixées (« zlim »),
 // ou l'étendue des z des séries de l'espace, arrondie aux graduations.
 void limitesAxeZ(const Axes& a, double& zmin, double& zmax);
@@ -439,6 +487,15 @@ struct Controle {
 
 struct ValeursInterface;   // Controles.h
 
+// L'écran que décrit get(groot,'ScreenSize') ; le bureau y met le sien.
+struct Ecran {
+    int largeur = 1920, hauteur = 1080;
+};
+inline Ecran& ecranDesFigures() {
+    static Ecran ecran;
+    return ecran;
+}
+
 struct Figure {
     // « UserData » : ce que le programme range sur l'objet ([] par défaut).
     Valeur donneesUtilisateur = Valeur::vide();
@@ -448,11 +505,18 @@ struct Figure {
     int axeCourant = 0;
     int lignes = 1, colonnes = 1;
     int largeur = 800, hauteur = 600;
+    // Les deux premiers nombres de Position : le coin inférieur gauche dans
+    // l'écran. Tant qu'un programme n'a rien dit (PLACEE), la fenêtre va où
+    // le bureau la met, et Position se lit comme si elle était au centre.
+    int gauche = 0, bas = 0;
+    bool placee = false;
     std::string nom;
     // La palette de la figure : « colormap(map) ». Vide, la palette par
     // défaut — viridis, faute de pouvoir reprendre parula, propre à
     // MathWorks.
     std::vector<double> palette;
+    // L'ordre des couleurs que prennent ses axes : « colororder(C) ».
+    std::vector<double> ordreCouleurs;
     // « Color » (vide : le blanc par défaut, peint), « NumberTitle » (le
     // titre de la fenêtre porte « Figure N: »), « Visible » (sans fenêtre
     // au bureau), « Tag ».
@@ -590,6 +654,14 @@ Valeur poigneeLigne(int figure, int axe, int serie);
 Valeur poigneeTexteTrace(int figure, int axe, int serie);
 // Une source de lumière : « h = light ».
 Valeur poigneeLumiere(int figure, int axe, int serie);
+// Une ligne animée (LignesAnimees.cpp) : la classe de sa poignée, et ses
+// points ramenés à MaximumNumPoints.
+inline const char* const CLASSE_LIGNE_ANIMEE = "matlab.graphics.animation.AnimatedLine";
+Valeur poigneeAnimee(int figure, int axe, int serie);
+void bornerLigneAnimee(Serie& s);
+// Les propriétés tenues égales par linkaxes et linkprop
+// (LiensGraphiques.cpp) : celle qui a changé donne sa valeur aux autres.
+void synchroniserLiens(Interpreteur& it);
 // Les bulles de données et le curseur de données (Pointage.cpp) : leurs
 // poignées (DataTip, DataCursorManager), lues, écrites, supprimées et
 // montrées par les crochets des poignées graphiques.
@@ -636,6 +708,19 @@ Valeur poigneeLignes(int figure, int axe, const std::vector<int>& series);
 // Une couleur ecrite comme MATLAB l'accepte — 'r', 'red', '#D95319' ou
 // le triplet [0.85 0.55 0] — rendue sous forme hexadecimale.
 std::string couleurDepuisValeur(const Valeur& v);
+// XData et YData d'une image donnent le centre de son premier et de son
+// dernier pixel ; la série garde ses bords. N : le nombre de pixels.
+std::vector<double> bordsImage(const std::vector<double>& centres, int n);
+// Donne à une image ses couleurs, un tableau m x n, ou m x n x 3.
+void poserCouleursImage(struct Serie& s, const Valeur& z);
+std::vector<double> centresImage(const std::vector<double>& bords, int n);
+// Un texte de plusieurs lignes — une cellule, un tableau de string, une
+// matrice de char : ses lignes, séparées par des sauts de ligne ; ENLIGNES
+// dit que V les donnait une à une. Et l'inverse, pour « String ».
+std::string texteEnLignes(const Valeur& v, bool& enLignes);
+Valeur lignesDuTexte(const std::string& texte, bool enLignes);
+// « VerticalAlignment » : 'm', 't', 'c', 'b' ou 'l' (voir Serie).
+char alignementVertical(const Valeur& v);
 // Le plus petit écart entre deux abscisses de barres (1 pour une seule).
 double ecartBarres(const std::vector<double>& x);
 
@@ -667,7 +752,15 @@ struct ImageRVB {
 // La figure tramée (ToileImage.cpp), sans Qt ni police du système :
 // ECHELLE pixels de l'image par pixel de la figure — la résolution
 // demandée divisée par 96, la résolution d'un écran pour MATLAB.
-ImageRVB tramerFigure(const Figure& figure, double echelle);
+// CADRES, s'il est donné, reçoit la boîte de chaque axe dessiné, en pixels
+// de la figure.
+struct CadreAxe;
+// Position d'une figure, [gauche bas largeur hauteur] en pixels. L'écrire
+// garde leur place aux axes dont Units n'est pas « normalized ».
+std::array<double, 4> positionFigure(const Figure& figure);
+void placerFigure(Figure& figure, const double (&position)[4]);
+ImageRVB tramerFigure(const Figure& figure, double echelle,
+                      std::vector<CadreAxe>* cadres = nullptr);
 // Le fichier PNG d'une image RVB sur 8 bits (Images.cpp, qui sert aussi
 // IMWRITE).
 std::string encoderPNG(const ImageRVB& image);

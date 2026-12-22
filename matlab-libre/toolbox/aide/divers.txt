@@ -286,18 +286,28 @@ NATSORT  Tri naturel : les nombres se comparent comme des nombres.
 
 ### matlab.lang.makeValidName
 MATLAB.LANG.MAKEVALIDNAME  Rendre un texte utilisable comme nom de variable.
-    MATLAB.LANG.MAKEVALIDNAME(S) remplace ce qui ne peut pas figurer dans
-    un nom de variable — espaces, accents, ponctuation — par des
-    soulignés, et fait précéder d'un « x » un nom qui commencerait par un
-    chiffre. Le résultat est un nom que le langage accepte.
+    N = MATLAB.LANG.MAKEVALIDNAME(S) efface les blancs de S et met en
+    capitale la minuscule qui les suivait, remplace par « _ » chaque
+    caractère qu'un nom ne porte pas — accent, ponctuation —, et fait
+    précéder d'un « x » ce qui ne commence pas par une lettre. S est un
+    texte, une cellule de textes ou un tableau de chaînes.
+
+    [N,MODIFIE] = ... dit aussi quels noms ont changé.
+
+    'ReplacementStyle' : 'underscore', le défaut, 'delete', qui retire les
+    caractères interdits, ou 'hex', qui écrit leur code.
+    'Prefix' : ce qui remplace le « x » de tête.
 
     Syntaxe
        N = matlab.lang.makeValidName(S)
+       N = matlab.lang.makeValidName(S,Name,Value)
+       [N,modified] = matlab.lang.makeValidName(___)
 
     Exemples
-       matlab.lang.makeValidName('mon nom')       % 'mon_nom'
+       matlab.lang.makeValidName('mon nom')       % 'monNom'
        matlab.lang.makeValidName('2eme')          % 'x2eme'
-       matlab.lang.makeValidName({'a-b', 'c d'})  % {'a_b', 'c_d'}
+       matlab.lang.makeValidName({'a-b', 'c d'})  % {'a_b', 'cD'}
+       matlab.lang.makeValidName('a-b', 'ReplacementStyle', 'hex')  % 'a0x2Db'
        isvarname(matlab.lang.makeValidName('%!'))  % vrai
 
     Voir aussi ISVARNAME, MATLAB.LANG.MAKEUNIQUESTRINGS, GENVARNAME.

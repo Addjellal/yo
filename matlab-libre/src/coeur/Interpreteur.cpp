@@ -1,5 +1,6 @@
 #include <set>
 
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Parallele.h"
 
@@ -192,7 +193,12 @@ Interpreteur::Interpreteur() {
     piles_.back()->nomFonction = "base";
 }
 
-Interpreteur::~Interpreteur() = default;
+// Le fil garde l'adresse du drapeau d'interruption : un interpréteur qui
+// disparaît la retire, sinon la vérification suivante, sous un autre
+// interpréteur, lirait une mémoire rendue — et s'interromprait au hasard.
+Interpreteur::~Interpreteur() {
+    if (drapeauInterruption() == &interruption) poserDrapeauInterruption(nullptr);
+}
 
 std::ostream& Interpreteur::sortie() { return sortie_ ? *sortie_ : std::cout; }
 std::ostream& Interpreteur::erreurSortie() { return erreur_ ? *erreur_ : std::cerr; }
@@ -271,6 +277,20 @@ const Valeur* Interpreteur::trouverVariable(const std::string& nom) const {
         if (ic != p.capture->end()) return &ic->second;
     }
     return p.englobante ? chercherDansChaine(p, nom) : nullptr;
+}
+
+void Interpreteur::exigerFourni(const std::string& nom) const {
+    for (const Portee* p = &portee(); p; p = p->englobante.get()) {
+        bool absent = false;
+        if (p->anonyme) {
+            for (const std::string& a : p->nonFournis) absent = absent || a == nom;
+        } else if (p->fonction) {
+            const std::vector<std::string>& entrees = p->fonction->entrees;
+            for (std::size_t k = (std::size_t)std::max(p->nargin, 0); k < entrees.size(); ++k)
+                absent = absent || entrees[k] == nom;
+        }
+        if (absent) erreur("MATLAB:minrhs", "Not enough input arguments.");
+    }
 }
 
 bool Interpreteur::existeVariable(const std::string& nom) const {
@@ -918,9 +938,58 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::fonctionPrivee(const std::str
     return f;
 }
 
+static bool estMissing(const Valeur& v) {
+    return v.classe == Classe::Objet && v.nomObjet == "missing";
+}
+
+bool Interpreteur::ecritManquant(const Valeur& base, const std::vector<ElementAcces>& chaine,
+                                 std::size_t k, const Valeur& v) {
+    if (!estMissing(v) || estMissing(base) || k + 1 != chaine.size() || chaine[k].genre != '(' ||
+        base.classe == Classe::Cellule)
+        return false;
+    if (base.classe != Classe::Objet) return true;
+    auto def = classeDe(v);
+    return def && def->aMethode(base.nomObjet);
+}
+
+Valeur Interpreteur::manquantComme(const Valeur& m, const Valeur& modele) {
+    if (modele.classe == Classe::Cellule) {
+        Valeur c = Valeur::celluleDims({1, 1});
+        c.cellules[0] = m;
+        return c;
+    }
+    const std::string classe = modele.classeNom();
+    auto def = classeDe(m);
+    if (!def || classe == "missing" || !def->aMethode(classe))
+        erreur("MATLAB:invalidConversion",
+               "Conversion to " + classe + " from missing is not possible.");
+    auto r = appelerMethode(m, classe, {}, 1);
+    return r.empty() ? Valeur::vide() : r[0];
+}
+
 // Concaténation d'un crochet : quand une classe définit horzcat ou vertcat,
 // MATLAB lui confie l'assemblage plutôt que d'empiler les propriétés.
-Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& rangees) {
+Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& entrees) {
+    // « [missing 1 2] » : missing prend la valeur manquante du type des
+    // autres éléments, celui du premier qui en a un — une chaîne passant
+    // avant les nombres, comme dans tout crochet.
+    const Valeur* modele = nullptr;
+    bool manque = false;
+    for (const auto& r : entrees)
+        for (const auto& v : r) {
+            if (estMissing(v)) manque = true;
+            else if (!(v.classe == Classe::Double && v.estVide()) &&
+                     (!modele || (v.estChaine() && modele->classe != Classe::Objet)))
+                modele = &v;
+        }
+    std::vector<std::vector<Valeur>> converties;
+    if (manque && modele) {
+        converties = entrees;
+        for (auto& r : converties)
+            for (auto& v : r)
+                if (estMissing(v)) v = manquantComme(v, *modele);
+    }
+    const auto& rangees = converties.empty() ? entrees : converties;
     auto methodeUtile = [&](const std::vector<Valeur>& liste,
                             const std::string& methode) -> std::shared_ptr<DefinitionClasse> {
         for (const auto& v : liste) {
@@ -1093,6 +1162,10 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
         }
         for (const auto& q : def->ordreProprietes) ordre.push_back(q);
         def->ordreProprietes = ordre;
+        ordre = parent->ordreDeclaration;
+        for (const auto& q : def->ordreDeclaration)
+            if (std::find(ordre.begin(), ordre.end(), q) == ordre.end()) ordre.push_back(q);
+        def->ordreDeclaration = ordre;
         for (const auto& kv : parent->defauts)
             if (!def->defauts.count(kv.first)) {
                 def->defauts[kv.first] = kv.second;
@@ -1271,11 +1344,29 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
         f->native = it->second.fonction;
         return f;
     }
+    // « @Classe », « @paquet.Classe », « @Classe.methodeStatique » : la
+    // poignée d'un constructeur ou d'une méthode statique. Sans fonction
+    // native, l'appel passe par le nom.
+    const std::size_t point = nom.rfind('.');
+    if (classeDefinie(nom) ||
+        (point != std::string::npos && point > 0 && classeDefinie(nom.substr(0, point)) &&
+         classeDefinie(nom.substr(0, point))->estStatique(nom.substr(point + 1)))) {
+        f->genre = Fonction::Native;
+        return f;
+    }
     // Un fichier écrit sans que rien ne l'ait signalé : on relit le
     // dossier courant avant de conclure que le nom est inconnu.
     if (!courant_.fichiers.count(nom) && !fichierDossierCourant(nom, true).empty())
         return resoudrePoignee(nom);
     erreurNomInconnu(nom);
+}
+
+// Une native peut rendre toutes ses sorties sans regarder combien on en
+// demande : un appel placé dans une liste d'arguments ou entre crochets n'en
+// donne qu'une.
+static void garderDemandees(std::vector<Valeur>& sorties, int nargout) {
+    const std::size_t demandees = (std::size_t)std::max(nargout, 1);
+    if (sorties.size() > demandees) sorties.resize(demandees);
 }
 
 std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Valeur> args,
@@ -1370,7 +1461,8 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
             "length", "ndims", "isempty", "class", "isa", "isnumeric", "isreal",
             "spalloc", "spones", "nzmax", "isequal", "disp", "display", "transpose",
             "ctranspose", "spdiags", "speye", "sprand", "sprandn", "mtimes", "mldivide",
-            "plus", "minus", "times", "isdiag", "istriu", "istril", "issymmetric"};
+            "plus", "minus", "times", "isdiag", "istriu", "istril", "issymmetric",
+            "jsonencode"};
         if (!saventLireCreux.count(nom))
             for (auto& a : args)
                 if (a.estCreux()) a = denseDepuisCreux(a);
@@ -1409,7 +1501,9 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
         if (!profil.actif) {
             try {
                 auto r = it->second.fonction(*this, args, nargout);
+                garderDemandees(r, nargout);
                 verifierSorties(r);
+                if (liensGraphiques && it->second.groupe == "graphique") synchroniserLiens(*this);
                 return r;
             } catch (ErreurMatlab& e) {
                 if (e.fonctionNative.empty() && e.pile.empty() && !porteParole.count(nom))
@@ -1420,7 +1514,9 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
         profil.entrerAppel(nom);
         try {
             auto r = it->second.fonction(*this, args, nargout);
+            garderDemandees(r, nargout);
             verifierSorties(r);
+            if (liensGraphiques && it->second.groupe == "graphique") synchroniserLiens(*this);
             profil.sortirAppel(nom);
             return r;
         } catch (ErreurMatlab& e) {
@@ -1435,6 +1531,12 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
     }
     auto def = classeDefinie(nom);
     if (def) return {construireObjet(*this, def, args)};
+    // « methode@Parent(obj, args) » : l'analyseur n'écrit ce nom que dans
+    // une méthode ou une fonction qui s'appelle « methode ».
+    const std::size_t arobase = nom.find('@');
+    if (arobase != std::string::npos && arobase > 0)
+        return appelerMethodeParente(nom.substr(0, arobase), nom.substr(arobase + 1),
+                                     std::move(args), nargout);
     // « feval('Couleur.getDefaultValue') », « feval('Jour.Mardi') » : une
     // méthode statique, ou un membre d'énumération, nommés par un texte.
     const std::size_t point = nom.rfind('.');
@@ -1465,6 +1567,7 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
     }
     const Fonction& f = *poignee.fn;
     if (f.genre == Fonction::Native) {
+        if (!f.native) return appeler(f.nom, std::move(args), nargout);
         // « cellfun(@double, ...) » doit atteindre la méthode double de la
         // classe, comme « double(x) » l'atteint. Une poignée native saute
         // sinon l'aiguillage : elle appelle directement le natif, qui ne
@@ -1479,7 +1582,9 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
                 break;  // le premier objet décide, comme dans appeler()
             }
         }
-        return f.native(*this, args, nargout);
+        auto r = f.native(*this, args, nargout);
+        garderDemandees(r, nargout);
+        return r;
     }
     if (f.genre == Fonction::Utilisateur) {
         if (f.porteeEnglobante) englobanteEnAttente_ = f.porteeEnglobante;
@@ -1501,6 +1606,7 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
     for (std::size_t k = 0; k < f.parametres.size(); ++k) {
         if (f.parametres[k] == "~") continue;
         if (k < args.size()) portee->variables[f.parametres[k]] = args[k];
+        else portee->nonFournis.push_back(f.parametres[k]);
     }
     if (!f.parametres.empty() && f.parametres.back() == "varargin") {
         Valeur reste = Valeur::celluleDims({1, 0});
@@ -1530,6 +1636,36 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     if (f->acces.genre != Visibilite::Publique) {
         if (appelImplicite_) appelImplicite_ = false;
         else verifierAppel(*f, classeDuCode());
+    }
+    // delete, et ce qu'il laisse d'un objet « handle ».
+    struct FinSuppression {
+        std::shared_ptr<ChampsStructure> objet;
+        ~FinSuppression() {
+            if (objet) objet->suppression = ChampsStructure::Suppression::Faite;
+        }
+    } finSuppression;
+    // « If H is an array of handle objects, then MATLAB calls the delete
+    // method on each object in the array. »
+    if (f->nom == "delete" && !f->classeProprietaire.empty() && !args.empty() &&
+        args[0].tableauPoignees()) {
+        const Valeur tableau = args[0];
+        for (const auto& e : tableau.cellules) appeler("delete", {e}, 0);
+        return {};
+    }
+    if (!f->classeProprietaire.empty() && !args.empty() && args[0].poigneeObjet && args[0].st) {
+        using Suppression = ChampsStructure::Suppression;
+        Suppression& etat = args[0].st->suppression;
+        if (f->nom == "delete") {
+            // « delete » d'un objet déjà supprimé ne fait rien.
+            if (etat == Suppression::Faite) return {};
+            if (etat == Suppression::Non) {
+                etat = Suppression::EnCours;
+                finSuppression.objet = args[0].st;
+            }
+        } else if (etat == Suppression::Faite && f->nom == "disp") {
+            ecrireValeur(sortie(), args[0], (int)format, formatCompact);
+            return {};
+        }
     }
     if (piles_.size() > 400)
         erreur("MATLAB:recursionLimit",
@@ -1584,7 +1720,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     if (f->variadiqueEntree()) fixes -= 1;
     if (!f->variadiqueEntree() && args.size() > f->entrees.size())
         erreur("MATLAB:TooManyInputs",
-               "Too many input arguments to function '" + f->nom + "'.");
+               "Too many input arguments.");
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = f->nom;
     // la portée fait vivre tout le fichier de la fonction, le temps qu'elle
@@ -1785,7 +1921,13 @@ std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible) {
         if (!p) return vide;
         // « [s.champ] = deal(...) » : autant de sorties que d'éléments du
         // tableau de structures.
-        if (p->classe != Classe::Structure || p->nelem() <= 1) return vide;
+        if (!p->estStructure() || p->nelem() <= 1) return vide;
+        // La classe qui définit son subsasgn décide elle-même.
+        if (p->classe == Classe::Objet) {
+            auto def = const_cast<Interpreteur*>(this)->classeDe(*p);
+            if (!def || (def->aMethode("subsasgn") && !dansMethodeDe(p->nomObjet)))
+                return vide;
+        }
         std::vector<std::size_t> toutes;
         for (std::size_t k = 1; k <= p->nelem(); ++k) toutes.push_back(k);
         return toutes;
@@ -1835,6 +1977,8 @@ std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible) {
 // sur une copie avec les indices déjà évalués, comme le chemin général —
 // sans les évaluer deux fois. Rend faux quand rien n'a été fait.
 bool Interpreteur::affecterEnPlace(const NoeudPtr& cible, const Valeur& v) {
+    // « x(2) = missing » se convertit d'abord : le chemin général s'en charge.
+    if (estMissing(v)) return false;
     const auto& acces = cible->acces;
     const std::string& nom = cible->enfants[0]->texte;
     auto ordinaire = [](const Valeur* x) {
@@ -1924,6 +2068,11 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
         courante = Valeur::celluleDims({0, 0});
     else
         courante = Valeur::vide();
+    // « m(3) = missing » crée un tableau de valeurs manquantes.
+    if (!p && estMissing(v) && !cible->acces.empty() && cible->acces[0].genre == '(') {
+        courante = v;
+        courante.dims = {0, 0};
+    }
     // « courante » est notre copie de travail : on la déplace ensuite de
     // proche en proche plutôt que de recopier le tableau à chaque étape.
     if (courante.classe == Classe::Objet && !cible->acces.empty()) {
@@ -1938,7 +2087,9 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
         auto def = classeDe(courante);
         if (def && def->aMethode("subsasgn") && !dansMethodeDe(courante.nomObjet)) {
             Valeur s = substruct(cible->acces, 0, &courante);
-            auto r = appelerMethode(courante, "subsasgn", {s, v}, 1);
+            const bool manque = ecritManquant(courante, cible->acces, 0, v);
+            auto r = appelerMethode(courante, "subsasgn",
+                                    {s, manque ? manquantComme(v, courante) : v}, 1);
             if (!r.empty()) {
                 Valeur o = r[0];
                 o.classe = Classe::Objet;
@@ -2090,7 +2241,16 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     // l'ecrit : la cellule se cree ici.
                     Valeur courante = existeVariable(nom) ? lireVariable(nom)
                                                           : Valeur::celluleLigne({});
-                    if (n->cibles[k]->acces[0].genre == '.') {
+                    if (n->cibles[k]->acces[0].genre == '.' &&
+                        courante.classe == Classe::Objet) {
+                        const std::string& champ = n->cibles[k]->acces[0].nom;
+                        for (std::size_t position : multiples[k]) {
+                            std::vector<Valeur> un{Valeur::scalaire((double)position)};
+                            Valeur element = indexer(courante, un, '(');
+                            element = ecrireProprieteObjet(std::move(element), champ, r[pris++]);
+                            courante = ecrireIndex(std::move(courante), un, element, '(');
+                        }
+                    } else if (n->cibles[k]->acces[0].genre == '.') {
                         const std::string& champ = n->cibles[k]->acces[0].nom;
                         courante.detacherStructure();
                         auto trouve = courante.st->champs.find(champ);
@@ -2397,6 +2557,11 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             return;
         }
         case TypeN::Commande: {
+            // « a -b » où a est une variable : une opération, non un appel.
+            if (!n->enfants.empty() && trouverVariable(n->texte)) {
+                executerInstructionBrute(n->enfants[0]);
+                return;
+            }
             std::vector<Valeur> args;
             for (const auto& a : n->noms) args.push_back(Valeur::texte(a));
             std::vector<Valeur> r = appeler(n->texte, args, 0);
@@ -2626,6 +2791,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
     if (baseNoeud->type == TypeN::Ident) {
         const std::string& nom = baseNoeud->texte;
         const Valeur* v = trouverVariable(nom);
+        if (!v) exigerFourni(nom);
         if (v && !n->acces.empty() && v->classe != Classe::Objet &&
             v->classe != Classe::Fonction) {
             debut = lireSansCopie(nom, n, courant);
@@ -2922,9 +3088,13 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                         continue;
                     }
                     // Les méthodes que toute classe poignée tient de
-                    // handle : « obj.addlistener(...) », « obj.notify('Ev') ».
-                    if (base.poigneeObjet && !base.aChamp(nom) &&
-                        (nom == "addlistener" || nom == "listener" || nom == "notify")) {
+                    // handle : « obj.addlistener(...) », « obj.notify('Ev') »,
+                    // « obj.isvalid » ; les objets graphiques aussi, qui
+                    // n'ont pas de classe écrite.
+                    if (((base.poigneeObjet && !base.aChamp(nom) &&
+                          (nom == "addlistener" || nom == "listener" || nom == "notify")) ||
+                         ((base.poigneeObjet || !def) &&
+                          (nom == "isvalid" || nom == "delete")))) {
                         std::vector<Valeur> args = {base};
                         const bool appel = !dernier && n->acces[k + 1].genre == '(';
                         if (appel) {
@@ -2946,9 +3116,10 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     // classe de la boîte à outils qui porte ses éléments
                     // dans ses champs) se lit comme avant.
                     const std::size_t nb = base.nelem();
-                    bool tableau = nb > 1 && !estCarte(base) && base.st &&
-                                   base.st->champs.count(nom) &&
-                                   base.st->champs.at(nom).size() == nb;
+                    bool tableau = base.tableauPoignees() ||
+                                   (nb > 1 && !estCarte(base) && base.st &&
+                                    base.st->champs.count(nom) &&
+                                    base.st->champs.at(nom).size() == nb);
                     if (!tableau) {
                         suivant.push_back(lireProprieteObjet(base, nom));
                     } else {
@@ -2995,6 +3166,7 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
         case TypeN::Ident: {
             const Valeur* v = trouverVariable(n->texte);
             if (v) return {*v};
+            exigerFourni(n->texte);
             std::vector<Valeur> args;
             auto r = appeler(n->texte, args, nargout < 0 ? 1 : nargout);
             return r;

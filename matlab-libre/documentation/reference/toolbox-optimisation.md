@@ -15,6 +15,7 @@
 %
 % Optimisation non linéaire
 %   fmincon     - Minimisation sous contraintes
+%   fminunc     - Minimisation sans contrainte
 %   fminimax    - Minimise le pire des critères
 %
 % Moindres carrés
@@ -33,7 +34,7 @@
 % Réglages
 %   optimoptions - Options d'un solveur, noms modernes et anciens
 %
-% Les fonctions natives fminsearch, fminbnd, fminunc, fsolve, fzero et
+% Les fonctions natives fminsearch, fminbnd, fsolve, fzero et
 % lsqnonneg complètent l'ensemble.
 %
 % Objectifs multiples et contraintes semi-infinies
@@ -114,26 +115,43 @@ FGOALATTAIN Atteinte d'objectifs multiples.
 ## `fmincon`
 
 ```
-FMINCON Minimisation sous contraintes, par pénalisation extérieure.
-  X = FMINCON(F,X0,A,B) minimise F sous A*x <= b.
-  X = FMINCON(F,X0,A,B,AEQ,BEQ,LB,UB,NONLIN) ajoute les égalités, les
-  bornes et les contraintes non linéaires : NONLIN rend [c, ceq], avec
-  c <= 0 et ceq == 0.
+FMINCON Minimum d'une fonction de plusieurs variables, sous contraintes.
+  X = FMINCON(F,X0,A,B) part de X0 et cherche un minimum local de F sous
+  A*x <= B. X0 est un scalaire, un vecteur ou une matrice ; F le reçoit,
+  et X se rend, sous cette forme.
+  X = FMINCON(F,X0,A,B,AEQ,BEQ,LB,UB) ajoute AEQ*x = BEQ et LB <= x <= UB.
+  X = FMINCON(F,X0,A,B,AEQ,BEQ,LB,UB,NONLCON) ajoute les contraintes
+  [C,CEQ] = NONLCON(X), C <= 0 et CEQ = 0. Ce qui ne sert pas se laisse [].
+  X = FMINCON(...,OPTIONS) prend les réglages d'OPTIMOPTIONS ou d'OPTIMSET :
+  OptimalityTolerance (1e-6), ConstraintTolerance (1e-6), StepTolerance
+  (1e-10), MaxIterations (1000), SpecifyObjectiveGradient et
+  SpecifyConstraintGradient, OutputFcn, et Display, dont 'iter' montre
+  chaque tour.
+  X = FMINCON(PROBLEME) lit une structure à champs objective, x0, Aineq,
+  bineq, Aeq, beq, lb, ub, nonlcon, solver et options.
 
-  [X,VAL] = FMINCON(...) rend aussi la valeur atteinte.
+  [X,FVAL,EXITFLAG,OUTPUT] = FMINCON(...) rend aussi la valeur atteinte et
+  ce qui a arrêté la recherche :
+      1   un minimum : l'ordre un est sous la tolérance
+      2   le pas est devenu trop petit, les contraintes respectées
+      0   trop de tours, ou d'évaluations
+     -1   OutputFcn l'a demandé
+     -2   aucun point ne respecte les contraintes
+     -3   F descend sans limite
+  [...,LAMBDA,GRAD,HESSIAN] = FMINCON(...) rend les multiplicateurs de
+  Lagrange, le gradient de F et l'approximation du hessien du lagrangien.
 
-  La méthode est la pénalisation extérieure : on minimise le critère
-  augmenté du carré des violations, avec un poids qu'on multiplie par
-  quatre à chaque tour. La solution s'approche donc de la frontière
-  par l'extérieur, et une contrainte peut rester violée d'un
-  millième.
+  L'algorithme est toujours la programmation quadratique successive
+  ('sqp'), quelle que soit l'option Algorithm. Les bornes sont respectées
+  par tous les points où F est évaluée.
 
   Exemple :
-     % Le point du demi-plan x+y >= 2 le plus proche de l'origine :
-     % c'est (1,1), sur la frontière.
-     f = @(v) v(1)^2 + v(2)^2;
-     x = fmincon(f, [2; 0], [-1 -1], -2);
-     round(x, 2)                    % [1; 1]
+     % La fonction de Rosenbrock dans le disque unité.
+     f = @(x) 100 * (x(2) - x(1)^2)^2 + (1 - x(1))^2;
+     disque = @(x) deal(x(1)^2 + x(2)^2 - 1, []);
+     [x, fval] = fmincon(f, [0 0], [], [], [], [], [], [], disque);
+     round(x, 4)                   % 0.7864 0.6177
+     round(fval, 4)                % 0.0457
 
   Voir aussi FMINUNC, FMINSEARCH, LINPROG, QUADPROG, CONEPROG,
   FMINIMAX, OPTIMOPTIONS.
@@ -158,6 +176,33 @@ FMINIMAX Minimise le maximum d'un ensemble de fonctions.
      x = fminimax(f, 0)             % 1
 
   Voir aussi FMINCON, FGOALATTAIN, FMINSEARCH, LSQNONLIN.
+```
+
+## `fminunc`
+
+```
+FMINUNC Minimum d'une fonction de plusieurs variables, sans contrainte.
+  X = FMINUNC(F,X0) part de X0 et cherche un minimum local de F, qui
+  reçoit un tableau de la forme de X0 et rend un nombre.
+  X = FMINUNC(F,X0,OPTIONS) prend les réglages d'OPTIMOPTIONS ou d'OPTIMSET.
+  X = FMINUNC(PROBLEME) lit une structure à champs objective, x0, solver
+  et options.
+  [X,FVAL,EXITFLAG,OUTPUT,GRAD,HESSIAN] = FMINUNC(...) rend aussi la valeur
+  atteinte, ce qui a arrêté la recherche — 1 quand le gradient est nul à la
+  tolérance près, 2 quand le pas devient trop petit, 0 au bout du compte,
+  -1 par OutputFcn, -3 si F descend sans limite —, le compte rendu, le
+  gradient et l'approximation du hessien.
+
+  La méthode est quasi-newtonienne (BFGS), avec des différences finies
+  centrées si F ne donne pas son gradient (SpecifyObjectiveGradient).
+
+  Exemple :
+     f = @(x) 3 * x(1)^2 + 2 * x(1) * x(2) + x(2)^2 - 4 * x(1) + 5 * x(2);
+     [x, fval] = fminunc(f, [1 1]);
+     round(x, 4)                   % 2.25 -4.75
+     round(fval, 4)                % -16.375
+
+  Voir aussi FMINCON, FMINSEARCH, FSOLVE, LSQNONLIN, OPTIMOPTIONS.
 ```
 
 ## `fseminf`
@@ -370,6 +415,77 @@ MATLIBRE_QP_ACTIF Programme quadratique convexe, par contraintes actives.
   revient alors à une méthode moins exigeante.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+```
+
+## `matlibre_qp_dual`
+
+```
+MATLIBRE_QP_DUAL Programme quadratique strictement convexe, méthode duale.
+  [X,LI,LE,OK] = MATLIBRE_QP_DUAL(H,F,A,B,AEQ,BEQ) minimise
+  0,5*x'Hx + F'x sous A*x <= B et AEQ*x = BEQ, H étant définie positive.
+  LI et LE sont les multiplicateurs : H*x + F + A'*LI + AEQ'*LE = 0, avec
+  LI >= 0. OK est faux quand aucun point ne respecte les contraintes.
+
+  C'est la méthode de Goldfarb et Idnani (Mathematical Programming 27,
+  1983) : on part du minimum sans contrainte, et on ajoute une à une les
+  contraintes violées, en retirant celles dont le multiplicateur
+  s'annule. Le critère ne fait que croître : le même ensemble ne revient
+  pas, et une contrainte qu'on ne peut plus ajouter prouve qu'il n'y a pas
+  de solution.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     [x, l] = matlibre_qp_dual(2 * eye(2), [-2; -2], [1 1], 1, [], []);
+     x.'                  % 0.5 0.5
+     l                    % 1
+
+  Voir aussi QUADPROG, FMINCON.
+```
+
+## `matlibre_simplexe_serre`
+
+```
+MATLIBRE_SIMPLEXE_SERRE Les options d'une recherche FMINSEARCH poussée.
+  OPTIONS = MATLIBRE_SIMPLEXE_SERRE rend les options des fonctions de la
+  boîte à outils qui minimisent par FMINSEARCH : des tolérances de 1e-8,
+  plus serrées que ses défauts, pas de limite au nombre d'évaluations —
+  le nombre d'itérations garde la sienne —, et aucun message.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     x = fminsearch(@(x) (x - 2) ^ 4, 0, matlibre_simplexe_serre());
+     abs(x - 2) < 1e-1                 % 1
+
+  Voir aussi FMINSEARCH, OPTIMSET, LINPROG, QUADPROG.
+```
+
+## `matlibre_sqp`
+
+```
+MATLIBRE_SQP Minimisation sous contraintes, par programmes quadratiques.
+  [X,VAL,DRAPEAU,SORTIE,LAMBDA,G,B] = MATLIBRE_SQP(F,X0,C,OPTIONS)
+  minimise F sous les contraintes de C, une structure à champs A, b,
+  Aeq, beq, lb, ub et nonlcon. OPTIONS est une structure ou un objet
+  d'OPTIMSET ou d'OPTIMOPTIONS.
+
+  À chaque tour, le pas minimise un modèle quadratique du lagrangien sous
+  les contraintes linéarisées (MATLIBRE_QP_DUAL) ; sa longueur se règle
+  sur une fonction de mérite, F plus les violations pondérées. B, que
+  BFGS tient à jour, approche le hessien du lagrangien. Quand les
+  contraintes linéarisées se contredisent, le pas réduit leur violation.
+  Nocedal et Wright, Numerical Optimization, chapitre 18.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     C = struct('A', [-1 -1], 'b', -2, 'Aeq', [], 'beq', [], 'lb', [], ...
+                'ub', [], 'nonlcon', []);
+     x = matlibre_sqp(@(v) v(1)^2 + v(2)^2, [2; 0], C, struct());
+     round(x, 4).'                 % 1 1
+
+  Voir aussi FMINCON, FMINUNC, QUADPROG.
 ```
 
 ## `optimconstr`

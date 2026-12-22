@@ -211,7 +211,8 @@ CTRANSPOSE  Transposée conjuguée, l'opérateur « ' ».
 ```
 DOUBLE  Convertit en double précision.
     DOUBLE(X) convertit X en double : c'est la classe par défaut de tout
-    calcul en MATLAB. Sur du texte, elle rend les codes des caractères.
+    calcul en MATLAB. Sur un vecteur de caractères, elle rend les codes
+    des caractères ; sur une chaîne, le nombre qui y est écrit, ou NaN.
 
     Syntaxe
        y = double(x)
@@ -219,10 +220,11 @@ DOUBLE  Convertit en double précision.
     Exemples
        double(int8(-5))           % -5, en double
        double('A')                % 65
+       double(["3.5" "abc"])      % [3.5 NaN]
        double(true)               % 1
        class(double(single(1)))   % 'double'
 
-    Voir aussi SINGLE, INT32, CHAR, LOGICAL, CAST, CLASS.
+    Voir aussi SINGLE, INT32, CHAR, LOGICAL, STR2DOUBLE, CAST, CLASS.
 ```
 
 ## `e`

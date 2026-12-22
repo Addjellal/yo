@@ -1,6 +1,11 @@
 // Editeur.cpp — coloration et marge de l'éditeur.
 #include "Editeur.h"
 
+#include <QCryptographicHash>
+#include <QFileInfo>
+#include <QScrollBar>
+#include <algorithm>
+
 #include <QFile>
 #include <QFontDatabase>
 #include <QMouseEvent>
@@ -356,12 +361,28 @@ void Editeur::decommenter() {
     c.endEditBlock();
 }
 
+namespace {
+
+// L'empreinte d'un fichier qu'on sait supprimé.
+const QByteArray DISPARU = QByteArrayLiteral("disparu");
+
+QByteArray empreinteFichier(const QString& chemin) {
+    QFile f(chemin);
+    if (!f.open(QIODevice::ReadOnly)) return QByteArray();
+    QCryptographicHash h(QCryptographicHash::Sha1);
+    if (!h.addData(&f)) return QByteArray();
+    return h.result();
+}
+
+}  // namespace
+
 bool Editeur::chargerFichier(const QString& chemin) {
     QFile f(chemin);
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
     QTextStream flux(&f);
     setPlainText(flux.readAll());
     fichier_ = chemin;
+    empreinte_ = empreinteFichier(chemin);
     document()->setModified(false);
     return true;
 }
@@ -378,6 +399,38 @@ bool Editeur::enregistrerFichier(const QString& chemin) {
     f.close();
     if (f.error() != QFileDevice::NoError) return false;
     fichier_ = chemin;
+    empreinte_ = empreinteFichier(chemin);
     document()->setModified(false);
+    return true;
+}
+
+QString Editeur::titre() const {
+    return fichier_.isEmpty() ? titre_ : QFileInfo(fichier_).fileName();
+}
+
+Editeur::Disque Editeur::etatDisque() const {
+    if (fichier_.isEmpty() || empreinte_.isEmpty()) return Disque::Inchange;
+    if (!QFileInfo::exists(fichier_))
+        return empreinte_ == DISPARU ? Disque::Inchange : Disque::Disparu;
+    const QByteArray actuelle = empreinteFichier(fichier_);
+    // Illisible un instant — un autre programme l'écrit — : on n'en dit rien.
+    if (actuelle.isEmpty() || actuelle == empreinte_) return Disque::Inchange;
+    return Disque::Change;
+}
+
+void Editeur::accepterDisque() {
+    empreinte_ = QFileInfo::exists(fichier_) ? empreinteFichier(fichier_) : DISPARU;
+}
+
+bool Editeur::rechargerFichier() {
+    const int ligne = textCursor().blockNumber(), colonne = textCursor().positionInBlock();
+    const int haut = verticalScrollBar()->value();
+    if (!chargerFichier(fichier_)) return false;
+    const QTextBlock bloc =
+        document()->findBlockByNumber(std::min(ligne, document()->blockCount() - 1));
+    QTextCursor c(bloc);
+    c.setPosition(bloc.position() + std::min(colonne, std::max(0, bloc.length() - 1)));
+    setTextCursor(c);
+    verticalScrollBar()->setValue(haut);
     return true;
 }

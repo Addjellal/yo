@@ -10,7 +10,9 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Lexeur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 
@@ -62,7 +64,11 @@ ListeTextes listeDe(const Valeur& v) {
     return l;
 }
 
-Valeur reconstituer(const ListeTextes& l, const std::vector<std::string>& valeurs) {
+Valeur reconstituer(const ListeTextes& l, std::vector<std::string> valeurs) {
+    // Une chaîne manquante le reste, quoi qu'on en fasse.
+    if (l.origine == Classe::Chaine && l.valeurs.size() == valeurs.size())
+        for (std::size_t k = 0; k < valeurs.size(); ++k)
+            if (chaineManquante(l.valeurs[k])) valeurs[k] = texteManquant;
     if (!l.multiple && valeurs.size() == 1) {
         if (l.origine == Classe::Chaine) return Valeur::chaine(valeurs[0]);
         return Valeur::texte(valeurs[0]);
@@ -217,35 +223,57 @@ FONCTION(fnDeblank) {
 FONCTION(fnStrcat) {
     INUTILISE
     exigerArguments(args, 1, 0, "strcat");
-    bool cellule = false;
+    // Une cellule ou un tableau de chaînes : élément par élément, et le
+    // résultat est un tableau de chaînes dès qu'une entrée en est un.
+    bool cellule = false, chaine = false;
     std::size_t n = 1;
-    for (const auto& a : args)
-        if (a.classe == Classe::Cellule || (a.classe == Classe::Chaine && a.nelem() > 1)) {
-            cellule = true;
-            n = std::max(n, a.nelem());
+    Dims dims{1, 1};
+    for (const auto& a : args) {
+        cellule = cellule || a.classe == Classe::Cellule;
+        chaine = chaine || a.classe == Classe::Chaine;
+        if ((a.classe == Classe::Cellule || a.classe == Classe::Chaine) && a.nelem() != 1) {
+            if (n != 1 && a.nelem() != n)
+                erreur("MATLAB:strcat:InvalidInputSize",
+                       "All the inputs must be the same size or scalars.");
+            n = a.nelem();
+            dims = a.dims;
         }
-    if (!cellule) {
+    }
+    if (!cellule && !chaine) {
         std::string s;
         for (const auto& a : args) {
             std::string t = a.versTexte();
             // strcat retire les blancs finaux des tableaux de caractères.
-            if (a.classe == Classe::Caractere)
-                while (!t.empty() && t.back() == ' ') t.pop_back();
+            while (!t.empty() && t.back() == ' ') t.pop_back();
             s += t;
         }
-        bool chaine = false;
-        for (const auto& a : args)
-            if (a.classe == Classe::Chaine) chaine = true;
-        return {chaine ? Valeur::chaine(s) : Valeur::texte(s)};
+        return {Valeur::texte(s)};
     }
     std::vector<std::string> sortie(n);
+    std::vector<bool> manque(n, false);
     for (const auto& a : args) {
         ListeTextes l = listeDe(a);
-        for (std::size_t k = 0; k < n; ++k)
-            sortie[k] += l.valeurs.size() == 1 ? l.valeurs[0]
-                                               : (k < l.valeurs.size() ? l.valeurs[k] : "");
+        if (a.classe == Classe::Caractere)
+            for (auto& t : l.valeurs)
+                while (!t.empty() && t.back() == ' ') t.pop_back();
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::string t = l.valeurs.size() == 1  ? l.valeurs[0]
+                                  : k < l.valeurs.size() ? l.valeurs[k]
+                                                         : std::string();
+            manque[k] = manque[k] || chaineManquante(t);
+            sortie[k] += t;
+        }
     }
-    Valeur r = Valeur::celluleDims({1, (int)n});
+    if (chaine) {
+        Valeur r;
+        r.classe = Classe::Chaine;
+        r.dims = dims;
+        r.chaines = sortie;
+        for (std::size_t k = 0; k < n; ++k)
+            if (manque[k]) r.chaines[k] = texteManquant;
+        return {r};
+    }
+    Valeur r = Valeur::celluleDims(dims);
     for (std::size_t k = 0; k < n; ++k) r.cellules[k] = Valeur::texte(sortie[k]);
     return {r};
 }
@@ -264,7 +292,7 @@ FONCTION(fnStrcmp) {
     for (std::size_t k = 0; k < n; ++k) {
         const std::string& x = la.valeurs[la.valeurs.size() == 1 ? 0 : k];
         const std::string& y = lb.valeurs[lb.valeurs.size() == 1 ? 0 : k];
-        r[k] = (x == y);
+        r[k] = x == y && !chaineManquante(x);
     }
     const ListeTextes& modele = la.multiple ? la : lb;
     return {logiqueComme(modele, r)};
@@ -278,9 +306,11 @@ FONCTION(fnStrcmpi) {
     exigerMemeTaille(la, lb, "strcmpi");
     std::size_t n = std::max(la.valeurs.size(), lb.valeurs.size());
     std::vector<bool> r(n);
-    for (std::size_t k = 0; k < n; ++k)
-        r[k] = minuscules(la.valeurs[la.valeurs.size() == 1 ? 0 : k]) ==
-               minuscules(lb.valeurs[lb.valeurs.size() == 1 ? 0 : k]);
+    for (std::size_t k = 0; k < n; ++k) {
+        const std::string& x = la.valeurs[la.valeurs.size() == 1 ? 0 : k];
+        r[k] = !chaineManquante(x) &&
+               minuscules(x) == minuscules(lb.valeurs[lb.valeurs.size() == 1 ? 0 : k]);
+    }
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
 
@@ -296,7 +326,8 @@ FONCTION(fnStrncmp) {
     for (std::size_t k = 0; k < m; ++k) {
         const std::string& x = la.valeurs[la.valeurs.size() == 1 ? 0 : k];
         const std::string& y = lb.valeurs[lb.valeurs.size() == 1 ? 0 : k];
-        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0;
+        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0 &&
+               !chaineManquante(x) && !chaineManquante(y);
     }
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
@@ -313,7 +344,8 @@ FONCTION(fnStrncmpi) {
     for (std::size_t k = 0; k < m; ++k) {
         std::string x = minuscules(la.valeurs[la.valeurs.size() == 1 ? 0 : k]);
         std::string y = minuscules(lb.valeurs[lb.valeurs.size() == 1 ? 0 : k]);
-        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0;
+        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0 &&
+               !chaineManquante(x) && !chaineManquante(y);
     }
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
@@ -798,10 +830,13 @@ FONCTION(fnStrjoin) {
     ListeTextes l = listeDe(args[0]);
     std::string sep = args.size() > 1 ? args[1].versTexte() : " ";
     std::string r;
+    bool manque = false;
     for (std::size_t k = 0; k < l.valeurs.size(); ++k) {
         if (k) r += sep;
         r += l.valeurs[k];
+        manque = manque || chaineManquante(l.valeurs[k]);
     }
+    if (manque) r = texteManquant;
     return {args[0].classe == Classe::Chaine ? Valeur::chaine(r) : Valeur::texte(r)};
 }
 
@@ -908,7 +943,8 @@ FONCTION(fnStrlength) {
     ListeTextes l = listeDe(args[0]);
     Valeur r = Valeur::matriceDims(l.multiple ? l.dims : Dims{1, 1});
     r.re.resize(l.valeurs.size());
-    for (std::size_t k = 0; k < l.valeurs.size(); ++k) r.re[k] = (double)l.valeurs[k].size();
+    for (std::size_t k = 0; k < l.valeurs.size(); ++k)
+        r.re[k] = chaineManquante(l.valeurs[k]) ? NAN : (double)l.valeurs[k].size();
     return {r};
 }
 
@@ -1081,10 +1117,20 @@ struct MotifCompile {
 };
 
 MotifCompile compilerMotif(const std::string& motif, bool ignorerCasse) {
+    // « (?i) » et « (?-i) » en tête valent pour toute l'expression et
+    // l'emportent sur la fonction (page « Regular Expressions », Search Flags).
+    std::string sansOption = motif;
+    if (motif.compare(0, 4, "(?i)") == 0) {
+        ignorerCasse = true;
+        sansOption.erase(0, 4);
+    } else if (motif.compare(0, 5, "(?-i)") == 0) {
+        ignorerCasse = false;
+        sansOption.erase(0, 5);
+    }
     auto drapeaux = std::regex::ECMAScript;
     if (ignorerCasse) drapeaux |= std::regex::icase;
     std::vector<std::pair<std::string, int>> noms;
-    std::string nu = traduireAncresMot(extraireNomsGroupes(motif, noms));
+    std::string nu = traduireAncresMot(extraireNomsGroupes(sansOption, noms));
     try {
         MotifCompile r{std::regex(nu, drapeaux), {}, drapeaux, nullptr};
         bool ancre = false;
@@ -1412,11 +1458,22 @@ FONCTION(fnRegexprep) {
 FONCTION(fnCellstr) {
     INUTILISE
     exigerArguments(args, 1, 1, "cellstr");
+    if (args[0].classe == Classe::Cellule) {
+        for (const auto& c : args[0].cellules)
+            if (!c.estTexte())
+                erreur("MATLAB:cellstr:MustContainText",
+                       "Cell elements must be character vectors.");
+        return {args[0]};
+    }
     ListeTextes l = listeDe(args[0]);
-    Valeur r = Valeur::celluleDims({(int)l.valeurs.size(), 1});
+    const bool chaines = args[0].classe == Classe::Chaine;
+    Valeur r = Valeur::celluleDims(chaines ? args[0].dims : Dims{(int)l.valeurs.size(), 1});
     for (std::size_t k = 0; k < l.valeurs.size(); ++k) {
-        std::string s = l.valeurs[k];
-        while (!s.empty() && s.back() == ' ') s.pop_back();
+        // '' est la valeur manquante d'une cellule de textes.
+        std::string s = chaineManquante(l.valeurs[k]) ? std::string() : l.valeurs[k];
+        // Seuls les blancs qui complètent les lignes d'un tableau de
+        // caractères s'en vont.
+        while (!chaines && !s.empty() && s.back() == ' ') s.pop_back();
         r.cellules[k] = Valeur::texte(s);
     }
     return {r};
@@ -1432,32 +1489,18 @@ FONCTION(fnIscellstr) {
 
 FONCTION(fnString) {
     INUTILISE
-    exigerSansObjet(args[0], "string");
     if (args.empty()) return {Valeur::videClasse(Classe::Chaine)};
-    const Valeur& v = args[0];
-    if (v.classe == Classe::Chaine) return {v};
-    if (v.classe == Classe::Caractere) return {Valeur::chaine(v.versTexte())};
-    if (v.classe == Classe::Cellule) {
-        Valeur r;
-        r.classe = Classe::Chaine;
-        r.dims = v.dims;
-        for (const auto& c : v.cellules) r.chaines.push_back(c.versTexte());
-        return {r};
-    }
-    Valeur r;
-    r.classe = Classe::Chaine;
-    r.dims = v.dims;
-    for (std::size_t k = 0; k < v.nelem(); ++k) {
-        double x = v.re[k];
-        if (std::isnan(x))
-            r.chaines.push_back("NaN");   // comme MATLAB, non comme la bibliotheque C
-        else if (std::isinf(x))
-            r.chaines.push_back(x < 0 ? "-Inf" : "Inf");
-        else
-            r.chaines.push_back(x == std::floor(x) && std::fabs(x) < 1e15 ? formater("%.0f", x)
-                                                                          : formater("%g", x));
-    }
-    return {r};
+    exigerSansObjet(args[0], "string");
+    if (args[0].classe != Classe::Cellule) return {enChaines(args[0])};
+    // Une date, une catégorie, une valeur manquante se convertissent par
+    // leur propre méthode string.
+    Valeur v = args[0];
+    for (auto& c : v.cellules)
+        if (c.classe == Classe::Objet) {
+            auto r = it.appelerMethode(c, "string", {}, 1);
+            if (!r.empty()) c = r[0];
+        }
+    return {enChaines(v)};
 }
 
 // « std::isspace » et ses voisines n'admettent qu'une valeur representable
@@ -1579,42 +1622,137 @@ FONCTION(fnNatsort) {
 
 // --- espace de noms matlab.lang ------------------------------------------
 
-// Rend un identifiant valide : lettres, chiffres et « _ », premier caractère
-// alphabétique. Les autres caractères deviennent « _ », et un nom vide ou
-// commençant par un chiffre reçoit le préfixe « x », comme le documente
-// matlab.lang.makeValidName.
-std::string rendreNomValide(const std::string& entree) {
-    std::string s;
-    for (char c : entree) {
-        if (std::isalnum((unsigned char)c) || c == '_') s += c;
-        else if (!s.empty() || true) s += '_';
-    }
-    // Un blanc suivi d'une lettre donne une majuscule dans MATLAB ; on garde
-    // ici la substitution simple par « _ », plus lisible et réversible.
-    while (!s.empty() && s.back() == '_' && s.size() > 1 && entree.back() != '_')
-        s.pop_back();
-    if (s.empty()) s = "x";
-    if (!std::isalpha((unsigned char)s[0])) s = "x" + s;
-    if (s.size() > 63) s = s.substr(0, 63);
+bool nomDeVariable(const std::string& s) {
+    bool ok = !s.empty() && std::isalpha((unsigned char)s[0]) != 0;
+    for (char c : s)
+        if (!std::isalnum((unsigned char)c) && c != '_') ok = false;
+    return ok && !estMotCle(s);
+}
+
+std::string enMinuscules(std::string s) {
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
     return s;
 }
 
+// Combien d'octets tient le caractère UTF-8 qui commence en I ; un octet
+// qui n'en commence pas de valide compte seul.
+std::size_t longueurUtf8(const std::string& s, std::size_t i) {
+    const unsigned char c = (unsigned char)s[i];
+    const std::size_t l = c >= 0xF0 && c < 0xF8 ? 4 : c >= 0xE0 && c < 0xF0 ? 3
+                        : c >= 0xC0 && c < 0xE0 ? 2 : 1;
+    if (i + l > s.size()) return 1;
+    for (std::size_t k = 1; k < l; ++k)
+        if (((unsigned char)s[i + k] & 0xC0) != 0x80) return 1;
+    return l;
+}
+
+}  // namespace
+
+// matlab.lang.makeValidName : les blancs s'effacent et la minuscule qui les
+// suit devient capitale, puis chaque caractère qu'un nom ne porte pas laisse
+// la place à REMPLACEMENT — "underscore", "delete" ou "hex" — et PREFIXE
+// précède ce qui ne commence pas par une lettre. La page ne parle pas des
+// mots réservés ; GNU Octave rend « xEnd » pour « end », et nous aussi.
+std::string rendreNomValide(const std::string& entree, const std::string& remplacement,
+                            const std::string& prefixe) {
+    auto blanc = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+    auto lettre = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    std::string s;
+    bool apresBlanc = false;
+    for (const char c : entree) {
+        if (blanc(c)) {
+            apresBlanc = !s.empty();
+            continue;
+        }
+        s += apresBlanc && c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
+        apresBlanc = false;
+    }
+    if (estMotCle(s)) {
+        if (s[0] >= 'a' && s[0] <= 'z') s[0] = (char)(s[0] - 'a' + 'A');
+        s = prefixe + s;
+    }
+    if (s.empty() || !lettre(s[0])) s = prefixe + s;
+    std::string r;
+    for (std::size_t i = 0; i < s.size();) {
+        const unsigned char c = (unsigned char)s[i];
+        if (lettre(s[i]) || (c >= '0' && c <= '9') || c == '_') {
+            r += s[i++];
+            continue;
+        }
+        // Un caractère hors ASCII tient sur plusieurs octets et n'est
+        // remplacé qu'une fois.
+        const std::size_t l = longueurUtf8(s, i);
+        unsigned code = l == 1 ? c : c & (0xFFu >> (l + 1));
+        for (std::size_t k = 1; k < l; ++k) code = (code << 6) | ((unsigned char)s[i + k] & 0x3Fu);
+        i += l;
+        if (remplacement == "underscore") {
+            r += '_';
+        } else if (remplacement == "hex") {
+            char tampon[16];
+            std::snprintf(tampon, sizeof tampon, "0x%02X", code);
+            r += tampon;
+        }
+    }
+    if (r.size() > 63) r.resize(63);   // namelengthmax
+    return r;
+}
+
+namespace {
+
 FONCTION(fnMakeValidName) {
     INUTILISE
-    exigerArguments(args, 1, 3, "matlab.lang.makeValidName");
-    const Valeur& v = args[0];
-    if (v.classe == Classe::Cellule) {
-        Valeur r = v;
-        for (std::size_t k = 0; k < r.cellules.size(); ++k)
-            r.cellules[k] = Valeur::texte(rendreNomValide(r.cellules[k].versTexte()));
-        return {r};
+    const char* nom = "matlab.lang.makeValidName";
+    exigerArguments(args, 1, 5, nom);
+    std::string remplacement = "underscore", prefixe = "x";
+    if (args.size() % 2 == 0)
+        erreur("MATLAB:makeValidName:options", "Options must be given as name-value pairs.");
+    for (std::size_t k = 1; k + 1 < args.size(); k += 2) {
+        const std::string option = enMinuscules(args[k].versTexte());
+        const std::string valeur = args[k + 1].versTexte();
+        if (option == "replacementstyle") {
+            remplacement = enMinuscules(valeur);
+            if (remplacement != "underscore" && remplacement != "delete" && remplacement != "hex")
+                erreur("MATLAB:makeValidName:InvalidReplacementStyle",
+                       "ReplacementStyle must be 'underscore', 'delete' or 'hex'.");
+        } else if (option == "prefix") {
+            prefixe = valeur;
+            if (!nomDeVariable(prefixe))
+                erreur("MATLAB:makeValidName:InvalidPrefix",
+                       "Prefix must be a valid variable name.");
+        } else {
+            erreur("MATLAB:makeValidName:UnknownOption",
+                   "Unknown option '" + args[k].versTexte() +
+                       "'. The options are 'ReplacementStyle' and 'Prefix'.");
+        }
     }
-    if (v.classe == Classe::Chaine) {
-        Valeur r = v;
-        for (auto& c : r.chaines) c = rendreNomValide(c);
-        return {r};
+    Valeur r = args[0];
+    Valeur modifies = Valeur::matriceDims(
+        r.classe == Classe::Cellule || r.classe == Classe::Chaine ? r.dims : Dims{1, 1});
+    modifies.classe = Classe::Logique;
+    auto rendre = [&](const std::string& avant, std::size_t k) {
+        std::string apres = rendreNomValide(avant, remplacement, prefixe);
+        modifies.re[k] = apres != avant;
+        return apres;
+    };
+    if (r.classe == Classe::Cellule) {
+        for (std::size_t k = 0; k < r.cellules.size(); ++k) {
+            if (!r.cellules[k].estTexte() && !r.cellules[k].estChaine())
+                erreur("MATLAB:makeValidName:InvalidCandidateNames",
+                       "The input must be a string array, a character vector, or a cell "
+                       "array of character vectors.");
+            r.cellules[k] = Valeur::texte(rendre(r.cellules[k].versTexte(), k));
+        }
+    } else if (r.classe == Classe::Chaine) {
+        for (std::size_t k = 0; k < r.chaines.size(); ++k) r.chaines[k] = rendre(r.chaines[k], k);
+    } else if (r.classe == Classe::Caractere && (r.estLigne() || r.estVide())) {
+        r = Valeur::texte(rendre(r.versTexte(), 0));
+    } else {
+        erreur("MATLAB:makeValidName:InvalidCandidateNames",
+               "The input must be a string array, a character vector, or a cell array of "
+               "character vectors.");
     }
-    return {Valeur::texte(rendreNomValide(v.versTexte()))};
+    if (nargout < 2) return {r};
+    return {r, modifies};
 }
 
 FONCTION(fnMakeUniqueStrings) {
@@ -1648,16 +1786,7 @@ FONCTION(fnMakeUniqueStrings) {
 FONCTION(fnIsValidName) {
     INUTILISE
     exigerArguments(args, 1, 1, "isvarname");
-    std::string s = args[0].versTexte();
-    bool ok = !s.empty() && (std::isalpha((unsigned char)s[0]) != 0);
-    for (char c : s)
-        if (!std::isalnum((unsigned char)c) && c != '_') ok = false;
-    static const std::set<std::string> motsCles = {
-        "break", "case", "catch", "classdef", "continue", "else", "elseif", "end",
-        "for", "function", "global", "if", "otherwise", "parfor", "persistent",
-        "return", "spmd", "switch", "try", "while"};
-    if (motsCles.count(s)) ok = false;
-    return {Valeur::booleen(ok)};
+    return {Valeur::booleen(nomDeVariable(args[0].versTexte()))};
 }
 
 }  // namespace

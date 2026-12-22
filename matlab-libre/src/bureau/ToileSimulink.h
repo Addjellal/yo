@@ -190,6 +190,7 @@ private:
         // droite (entrées à gauche), 1 vers le bas, 2 vers la gauche, 3 vers
         // le haut. Ctrl+R tourne d'un quart, Ctrl+I retourne.
         int orientation = 0;
+        IconeBloc icone;   // d'un bloc masqué ; vide : le dessin de son type
     };
     struct ConnexionToile {
         int a = 0, pa = 1, b = 0, pb = 1;
@@ -231,6 +232,7 @@ private:
     QVector<QPointF> traceConnexion(const ConnexionToile& c) const;
     QString nomPortPhysique(int bloc, int code) const;
     void dessinerBloc(QPainter& peintre, const BlocToile& bloc, bool choisi) const;
+    void dessinerIcone(QPainter& peintre, const BlocToile& bloc) const;
     void dessinerFil(QPainter& peintre, const LienToile& lien, double basRetour) const;
     void annoncerChoix();
     // Le fil qu'on tirait est lâché en ECRAN : il devient un lien, ou rien.

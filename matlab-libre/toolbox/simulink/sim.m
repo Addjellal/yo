@@ -119,7 +119,8 @@ function varargout = sim(modele, varargin)
 %
 %   LoadInitialState ('on') et InitialState (un vecteur, ou l'expression
 %   qui le donne) posent l'état continu de départ, dans l'ordre des
-%   colonnes de xout ; SaveFinalState ('on') range l'état final dans le
+%   colonnes de xout ; une structure de GETSTATESTRUCT pose aussi les états
+%   discrets, bloc par bloc ; SaveFinalState ('on') range l'état final dans le
 %   champ FinalStateName ('xFinal') du résultat. Ensemble, ils reprennent
 %   une simulation là où la précédente s'est arrêtée — ses états
 %   continus. Avec SaveOperatingPoint ('on'), l'état final est l'état de
@@ -272,6 +273,11 @@ function s = ouvrirSimulation(modele, arguments)
     matlibre_sl_rappel(modele, 'InitFcn');
     [config, imposes, externe, tousLesPas] = lireArguments(matlibre_sl_config('lire', modele), ...
                                                            arguments);
+    formatDonne = isfield(config, 'formatDonne') || ...
+                  (isfield(modele, 'parametres') && isfield(modele.parametres, 'SaveFormat'));
+    if isfield(config, 'formatDonne')
+        config = rmfield(config, 'formatDonne');
+    end
     nomModele = char(modele.nom);
     debutSimulation = tic;
     tDebut = nombre(config.StartTime, nomModele, 'StartTime');
@@ -328,9 +334,11 @@ function s = ouvrirSimulation(modele, arguments)
         options.entrees = entreesExternes(modele, config.ExternalInput, nomModele);
     end
     c = matlibre_sl_compiler(modele, options);
+    c.formatDonne = formatDonne;
     pas = c.pas;
     if strcmpi(config.LoadInitialState, 'on') && isempty(depart)
-        c.xDepart = etatInitial(config.InitialState, c, nomModele);
+        [xDepart, c] = etatInitial(config.InitialState, c, nomModele);
+        c.xDepart = xDepart;
     end
     if ~isempty(depart)
         sortie.depart = preparerReprise(depart, c, variable, tDebut, pas);
@@ -745,6 +753,10 @@ function resultat = decimer(resultat, config)
         end
         for k = 1:numel(y.signals)
             y.signals(k).values = instantsGardes(y.signals(k).values, garde, N);
+            if isfield(y.signals, 'valueDimensions') && ...
+               ~isempty(y.signals(k).valueDimensions)
+                y.signals(k).valueDimensions = y.signals(k).valueDimensions(garde, :);
+            end
         end
         resultat.yout = y;
     else
@@ -752,8 +764,12 @@ function resultat = decimer(resultat, config)
         for k = 1:y.numElements
             s = y.getElement(k);
             v = s.Values;
-            s.Values = timeseries(instantsGardes(v.Data, garde, N), v.Time(garde), ...
-                                  'Name', v.Name);
+            if isa(v, 'timetable')
+                s.Values = v(garde, :);
+            else
+                s.Values = timeseries(instantsGardes(v.Data, garde, N), v.Time(garde), ...
+                                      'Name', v.Name);
+            end
             decime = addElement(decime, s);
         end
         resultat.yout = decime;
@@ -1180,6 +1196,9 @@ function config = poser(config, nom, valeur)
               strjoin(fieldnames(matlibre_sl_config('defauts')).', ', '));
     end
     config.(canon) = matlibre_sl_config('valider', canon, valeur);
+    if strcmp(canon, 'SaveFormat')
+        config.formatDonne = true;   % demandé, et non le réglage par défaut
+    end
     % Le solveur et son type vont ensemble, comme sur le modèle.
     if strcmp(canon, 'Solver')
         config.SolverType = matlibre_sl_config('type', config.Solver);
@@ -1250,9 +1269,15 @@ end
 % L'état de départ que donne InitialState : les états continus, dans
 % l'ordre des colonnes de xout — l'état final d'une simulation précédente
 % s'y reprend tel quel.
-function x = etatInitial(v, c, nomModele)
+% Une structure de GETSTATESTRUCT les donne bloc par bloc, états discrets
+% compris ; un état qu'elle ne nomme pas garde sa valeur.
+function [x, c] = etatInitial(v, c, nomModele)
     if ischar(v) || isstring(v)
-        v = matlibre_sl_expression(char(v), nomModele, 'InitialState');
+        v = matlibre_sl_expression(char(v), nomModele, 'InitialState', 'libre');
+    end
+    if isstruct(v) && isfield(v, 'signals')
+        [x, c] = etatStructure(v.signals, c, nomModele);
+        return
     end
     if ~(isnumeric(v) || islogical(v)) || ~(isvector(v) || isempty(v))
         error('Simulink:SimInput:InvalidInitialState', ...
@@ -1265,6 +1290,33 @@ function x = etatInitial(v, c, nomModele)
               ['The initial state of model ''%s'' has %d value(s), and the model has %d ' ...
                'continuous state(s), in the order of the columns of xout.'], nomModele, ...
               numel(x), numel(c.x0));
+    end
+end
+
+function [x, c] = etatStructure(signaux, c, nomModele)
+    x = double(c.x0(:));
+    T = matlibre_sl_executer('preparer', c);
+    T.blocsSortie = [];
+    D = matlibre_sl_fonctionnement('decrireCompile', T, c);
+    for s = reshape(signaux, 1, [])
+        memes = strcmp({D.etats.Block}, s.blockName);
+        if isfield(s, 'stateName')
+            memes = memes & strcmp({D.etats.StateName}, s.stateName);
+        end
+        e = D.etats(memes);
+        if numel(e) ~= 1 || size(s.values, 2) ~= numel(e.rangs)
+            error('Simulink:SimInput:InvalidInitialState', ...
+                  ['The initial state structure of model ''%s'' does not match its blocks: ' ...
+                   'see block ''%s''.'], nomModele, s.blockName);
+        end
+        v = double(s.values(end, :));
+        if strcmp(e.SampleType, 'CSTATE')
+            x(e.rangs) = v;
+        else
+            place = D.rangsZ(e.rangs - D.nc);
+            k = find(strcmp(T.chemins, e.Block), 1);
+            c.z0{k}(place - T.zA(k) + 1) = v;
+        end
     end
 end
 
@@ -1322,9 +1374,16 @@ function resultat = assembler(c, T, J, instants)
     resultat.signaux = struct();
     parBloc = cell(1, c.n);
     dimsBloc = cell(1, c.n);
+    variables = cell(1, c.n);   % les signaux de taille variable
     for q = 1:numel(T.releves)
         R = T.releves(q);
-        donnees = forme(J.releve(R.lignes, :), R.dims, N);
+        tailles = [];
+        if isempty(R.tailles)
+            donnees = forme(J.releve(R.lignes, :), R.dims, N);
+        else
+            [donnees, tailles] = matlibre_sl_taille('journal', J.releve, R, 1:N, ...
+                                                    horsDataset(typeReleve(c, R)));
+        end
         nom = nomValide(c.noms{R.bloc});
         if R.port > 1
             nom = sprintf('%s_port%d', nom, R.port);
@@ -1333,6 +1392,9 @@ function resultat = assembler(c, T, J, instants)
         if R.port == 1
             parBloc{R.bloc} = donnees;
             dimsBloc{R.bloc} = R.dims;
+            if ~isempty(R.tailles)
+                variables{R.bloc} = struct('releve', R, 'tailles', tailles);
+            end
         end
     end
     % La forme « structure with time » de Simulink : c'est celle que lisent
@@ -1350,6 +1412,9 @@ function resultat = assembler(c, T, J, instants)
         signals(k).dimensions = dimensionsSimulink(d);
         signals(k).label = c.noms{k};
         signals(k).blockName = c.noms{k};
+        if ~isempty(variables{k}) && ~isempty(variables{k}.tailles)
+            signals(k).valueDimensions = variables{k}.tailles;
+        end
     end
     resultat.signals = signals;
     resultat.blockName = c.nom;
@@ -1381,7 +1446,8 @@ function resultat = assembler(c, T, J, instants)
         end
     end
     % des sorties toutes d'un même type rendent yout de ce type
-    if ~isempty(typesSorties) && all(typesSorties == typesSorties(1)) && typesSorties(1) > 2
+    if ~isempty(typesSorties) && all(typesSorties == typesSorties(1)) && ...
+       horsDataset(typesSorties(1)) > 2
         yout = matlibre_sl_types('convertir', typesSorties(1), yout);
     end
     resultat.yout = yout;
@@ -1392,12 +1458,41 @@ function resultat = assembler(c, T, J, instants)
         format = char(c.config.SaveFormat);
     end
     if ~strcmp(format, 'Array')
-        resultat.yout = youtForme(c, parBloc, dimsBloc, sorties(ordre), typesSorties, ...
-                                  instants, format);
+        resultat.yout = youtForme(c, parBloc, dimsBloc, sorties(ordre), ...
+                                  typesSorties(ordre), instants, format, variables, J);
+    elseif isfield(c, 'formatDonne') && c.formatDonne && ...
+           ~all(cellfun(@isempty, variables(sorties)))
+        fautif = sorties(find(~cellfun(@isempty, variables(sorties)), 1));
+        refuserTableau(c, fautif, 'SaveFormat of the model');
     end
 end
 
-function y = youtForme(c, parBloc, dimsBloc, sorties, typesSorties, instants, format)
+% « Array format logging does not support variable-size signals. »
+function refuserTableau(c, k, reglage)
+    error('Simulink:Logging:VariableSizeArray', ...
+          ['The signal of ''%s'' has a variable size, which the Array format cannot log: set ' ...
+           '%s to ''Dataset'', ''Structure'' or ''StructureWithTime''.'], c.chemins{k}, reglage);
+end
+
+function type = typeReleve(c, R)
+    if R.entree
+        type = c.typePort(c.entrees{R.bloc}(R.port));
+    else
+        type = c.typePort(c.portDebut(R.bloc) + R.port - 1);
+    end
+end
+
+% Hors du format Dataset, une virgule fixe se relève en double : « If you set
+% the Save format parameter to a value other than Dataset, fixed-point data
+% is logged as double. »
+function type = horsDataset(type)
+    if type > 100 && type <= 200
+        type = 2;
+    end
+end
+
+function y = youtForme(c, parBloc, dimsBloc, sorties, typesSorties, instants, format, ...
+                       variables, J)
     N = numel(instants);
     if strcmp(format, 'Dataset')
         y = Simulink.SimulationData.Dataset;
@@ -1407,7 +1502,7 @@ function y = youtForme(c, parBloc, dimsBloc, sorties, typesSorties, instants, fo
             if isempty(valeurs)
                 valeurs = zeros(N, 1);
             end
-            if typesSorties(i) > 2
+            if typesSorties(i) > 2 && isempty(variables{k})
                 valeurs = matlibre_sl_types('convertir', typesSorties(i), valeurs);
             end
             s = Simulink.SimulationData.Signal;
@@ -1415,7 +1510,13 @@ function y = youtForme(c, parBloc, dimsBloc, sorties, typesSorties, instants, fo
             s.BlockPath = c.chemins{k};
             s.PortType = 'inport';
             s.PortIndex = 1;
-            s.Values = timeseries(valeurs, instants, 'Name', c.noms{k});
+            if isempty(variables{k})
+                s.Values = timeseries(valeurs, instants, 'Name', c.noms{k});
+            else
+                R = variables{k}.releve;
+                s.Values = matlibre_sl_taille('serie', J.releve, R, 1:N, instants, ...
+                                              typeReleve(c, R), c.noms{k});
+            end
             y = addElement(y, s);
         end
         return
@@ -1429,10 +1530,17 @@ function y = youtForme(c, parBloc, dimsBloc, sorties, typesSorties, instants, fo
             valeurs = zeros(N, 1);
             d = [1 1];
         end
+        % chaque signal garde son type : un booléen, un entier
+        if horsDataset(typesSorties(i)) > 2
+            valeurs = matlibre_sl_types('convertir', typesSorties(i), valeurs);
+        end
         signaux(i).values = valeurs;
         signaux(i).dimensions = dimensionsSimulink(d);
         signaux(i).label = '';
         signaux(i).blockName = c.chemins{k};
+        if ~isempty(variables{k}) && ~isempty(variables{k}.tailles)
+            signaux(i).valueDimensions = variables{k}.tailles;
+        end
     end
     temps = [];
     if strcmp(format, 'StructureWithTime')
@@ -1478,7 +1586,15 @@ function resultat = deposer(c, T, J, instants, resultat)
             continue
         end
         p = c.p{R.bloc};
-        donnees = forme(J.releve(R.lignes, :), R.dims, N);
+        tailles = [];
+        if isempty(R.tailles)
+            donnees = forme(J.releve(R.lignes, :), R.dims, N);
+        elseif strcmp(p.SaveFormat, 'Array')
+            refuserTableau(c, R.bloc, 'its SaveFormat');
+        else
+            [donnees, tailles] = matlibre_sl_taille('journal', J.releve, R, 1:N, ...
+                                                    typeReleve(c, R));
+        end
         % la variable a la classe du signal : int8, single, logical...
         source = c.entrees{R.bloc}(1);
         if source > 0 && c.typePort(source) > 2
@@ -1500,6 +1616,9 @@ function resultat = deposer(c, T, J, instants, resultat)
                                                   'label', '', ...
                                                   'blockName', c.chemins{R.bloc}), ...
                                 'blockName', c.chemins{R.bloc});
+                if ~isempty(tailles)
+                    valeur.signals.valueDimensions = tailles;
+                end
         end
         assignin('base', char(p.VariableName), valeur);
         % et dans le résultat, sous le même nom, comme Simulink le range
@@ -1540,13 +1659,21 @@ function resultat = oscilloscopes(c, T, J, instants, resultat)
         temps = instants(garde);
         entrees = {};
         dims = {};
+        tailles = {};
+        lus = {};
         for q = 1:numel(T.releves)
             R = T.releves(q);
             if R.bloc ~= k
                 continue
             end
-            brut = J.releve(R.lignes, garde);
-            v = forme(brut, R.dims, numel(garde));
+            tailles{R.port} = []; %#ok<AGROW>
+            lus{R.port} = R; %#ok<AGROW>
+            if isempty(R.tailles)
+                v = forme(J.releve(R.lignes, garde), R.dims, numel(garde));
+            else
+                [v, tailles{R.port}] = matlibre_sl_taille('journal', J.releve, R, garde, ...
+                                                          typeReleve(c, R)); %#ok<AGROW>
+            end
             source = 0;
             if R.port <= numel(c.entrees{k})
                 source = c.entrees{k}(R.port);
@@ -1566,13 +1693,21 @@ function resultat = oscilloscopes(c, T, J, instants, resultat)
                     s.BlockPath = c.chemins{k};
                     s.PortType = 'inport';
                     s.PortIndex = j;
-                    s.Values = timeseries(entrees{j}, temps);
+                    if isempty(lus{j}.tailles)
+                        s.Values = timeseries(entrees{j}, temps);
+                    else
+                        s.Values = matlibre_sl_taille('serie', J.releve, lus{j}, garde, temps, ...
+                                                      typeReleve(c, lus{j}), '');
+                    end
                     valeur = addElement(valeur, s);
                 end
             case 'Array'
                 valeur = temps;
                 for j = 1:numel(entrees)
                     d = dims{j};
+                    if ~isempty(lus{j}.tailles)
+                        refuserTableau(c, k, 'its DataLoggingSaveFormat');
+                    end
                     if numel(d) >= 2 && d(1) > 1 && d(2) > 1
                         error('Simulink:blocks:ScopeArrayMatrix', ...
                               ['Scope ''%s'' logs a matrix as Array on its ' ...
@@ -1590,6 +1725,9 @@ function resultat = oscilloscopes(c, T, J, instants, resultat)
                     signaux(j).label = '';
                     signaux(j).title = '';
                     signaux(j).plotStyle = zeros(1, prod(dims{j}));
+                    if ~isempty(tailles{j})
+                        signaux(j).valueDimensions = tailles{j};
+                    end
                 end
                 t = temps;
                 if strcmp(p.DataLoggingSaveFormat, 'Structure')
@@ -1698,6 +1836,9 @@ function entrees = entreesExternes(modele, donnees, nomModele)
                        'structure with time, or a timeseries.'], j, nomModele);
             end
             entrees{j} = struct('temps', temps, 'valeurs', v);
+            if isstruct(d)
+                entrees{j} = enTailleVariable(entrees{j}, d.signals(1), j, nomModele);
+            end
         end
         return
     end
@@ -1724,7 +1865,8 @@ function entrees = entreesExternes(modele, donnees, nomModele)
             if size(v, 1) ~= numel(temps)
                 v = reshape(v, numel(temps), []);
             end
-            entrees{j} = struct('temps', temps, 'valeurs', v);
+            entrees{j} = enTailleVariable(struct('temps', temps, 'valeurs', v), ...
+                                          donnees.signals(j), j, nomModele);
         end
         return
     end
@@ -1750,6 +1892,18 @@ function entrees = entreesExternes(modele, donnees, nomModele)
         entrees{j} = struct('temps', temps, ...
                             'valeurs', double(donnees(:, debut:debut + largeurs(j) - 1)));
         debut = debut + largeurs(j);
+    end
+end
+
+% Une entrée externe dont la taille varie : une structure à la forme que
+% journalise Simulink, avec valueDimensions.
+function entree = enTailleVariable(entree, s, j, nomModele)
+    [valeurs, tailles, maximum] = matlibre_sl_taille('lire', s, numel(entree.temps), ...
+        sprintf('External input %d of model %s', j, nomModele));
+    if ~isempty(maximum)
+        entree.valeurs = valeurs;
+        entree.tailles = tailles;
+        entree.maximum = maximum;
     end
 end
 

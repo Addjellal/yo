@@ -10,6 +10,8 @@
 %   calendarDuration  - Durée de calendrier (mois, jours, temps)
 %   datetime          - Date et heure, numéro de série compatible datenum
 %   categorical       - Valeurs prises dans un ensemble fini
+%   dictionary        - Association de clés à des valeurs, copiée par valeur
+%   missing           - Valeur manquante, quel que soit le type
 %   table             - Tableau à colonnes nommées et hétérogènes
 %   timetable         - Table indexée par un axe de temps
 %
@@ -38,6 +40,11 @@
 %   categories, iscategory, addcats, removecats, mergecats, renamecats,
 %   reordercats, setcats, countcats, isundefined, isordinal - méthodes
 %   iscategorical     - Test de type
+%
+% Dictionnaires
+%   configureDictionary - Dictionnaire vide dont les types sont fixés
+%   keys, values, lookup, insert, remove, isKey, numEntries, entries,
+%   types, isConfigured - méthodes
 %
 % Tables
 %   array2table, cell2table, struct2table - construction

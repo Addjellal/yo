@@ -11,6 +11,8 @@ semilogx semilogy set shading slice sphere spy stackedplot stairs stem stem3
 subplot surf surfc surfl surfnorm text tiledlayout title trimesh trisurf
 uicontrol uifigure view voronoi waterfall xlabel xlim xline xticklabels xticks
 ylabel ylim yline yticklabels yticks zlabel zlim zoom
+addpoints animatedline clearpoints colororder getpoints lines linkaxes linkprop
+orderedcolors
 bubblechart exportgraphics geoplot geoscatter swarmchart
 fplot3 fimplicit3
 groot ishghandle pan rotate3d
@@ -20,3 +22,8 @@ ishandle isgraphics gco gcbo findall ancestor
 open_system
 uipanel uibuttongroup gcbf guidata guihandles closereq uiwait uiresume waitfor
 msgbox errordlg warndlg helpdlg questdlg listdlg uigetfile uiputfile uigetdir waitbar
+# Vues, vidéos, bandes et place des figures (E11)
+frame2im im2frame VideoWriter VideoReader imfinfo xregion yregion movegui
+# D'autres que MatLibre n'a pas encore (E11)
+colorcube turbo copygraphics contourslice streamline coneplot isosurface
+isonormals isocaps reducepatch linkdata refreshdata

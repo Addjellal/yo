@@ -138,8 +138,12 @@ public:
     // Un groupe nommé : le SVG l'écrit, la fenêtre l'ignore.
     virtual void groupe(const std::string& classe) { (void)classe; }
     virtual void finGroupe() {}
-    // Un axe vient d'être posé : le SVG l'ignore, la fenêtre le retient.
-    virtual void cadreAxe(const CadreAxe& cadre) { (void)cadre; }
+    // Un axe vient d'être posé : le SVG l'ignore, la fenêtre le retient, et
+    // la toile tramée le donne à qui le demande (getframe).
+    virtual void cadreAxe(const CadreAxe& cadre) {
+        if (cadres) cadres->push_back(cadre);
+    }
+    std::vector<CadreAxe>* cadres = nullptr;
 };
 
 // Une toile tramée de LARGEUR × HAUTEUR pixels de figure, ECHELLE pixels

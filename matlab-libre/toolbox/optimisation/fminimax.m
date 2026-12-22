@@ -21,6 +21,6 @@ function [x, valeur] = fminimax(fonctions, x0)
                'a list of functions: write @(x) [f1(x); f2(x)].']);
     end
     objectif = @(v) max(fonctions(v));
-    x = fminsearch(objectif, x0);
+    x = fminsearch(objectif, x0, matlibre_simplexe_serre());
     valeur = max(fonctions(x));
 end

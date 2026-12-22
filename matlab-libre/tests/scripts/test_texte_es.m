@@ -1,4 +1,10 @@
 % test_texte_es.m — chaînes, formatage et fichiers.
+% « (?i) » et « (?-i) » en tete l'emportent sur la fonction (page
+% « Regular Expressions », Search Flags).
+assert(regexp('xabC', '(?i)abc', 'once') == 2);
+assert(isempty(regexpi('abC', '(?-i)abc')));
+assert(strcmp(regexprep('AbA', '(?i)a', 'x'), 'xbx'));
+
 disp('--- texte et entrees-sorties ---');
 
 assert(strcmp(upper('abc'), 'ABC'));
@@ -330,6 +336,137 @@ catch
 end
 assert(jsonRefuse);
 
+% La table de la page jsondecode, ligne par ligne.
+valeurJson = jsondecode('[1,null,3]');
+assert(isequaln(valeurJson, [1; NaN; 3]), 'null parmi des nombres : NaN');
+assert(isa(jsondecode('null'), 'double') && isequal(size(jsondecode('null')), [0 0]));
+valeurJson = jsondecode('[true,false]');
+assert(islogical(valeurJson) && isequal(valeurJson, [true; false]), 'des booleens : logical');
+assert(islogical(jsondecode('true')) && isscalar(jsondecode('true')));
+assert(isequal(jsondecode('["one","two","three"]'), {'one'; 'two'; 'three'}));
+valeurJson = jsondecode('[{"n":1,"t":"a"},{"t":"b","n":2}]');
+assert(isstruct(valeurJson) && isequal(size(valeurJson), [2 1]), 'memes champs : un tableau');
+assert(isequal([valeurJson.n], [1 2]) && strcmp(valeurJson(2).t, 'b'));
+assert(iscell(jsondecode('[{"a":1},{"b":2}]')), 'des champs differents : une cellule');
+assert(isequal(jsondecode('[1,"a",null,true]'), {1; 'a'; []; true}));
+assert(iscell(jsondecode('[true,null]')), 'null ne devient NaN que parmi des nombres');
+% Des tableaux de tableaux : la dimension exterieure la premiere.
+valeurJson = jsondecode('[[[1,2],[3,4]],[[5,6],[7,8]],[[9,10],[11,12]]]');
+assert(isequal(size(valeurJson), [3 2 2]) && valeurJson(3, 1, 2) == 10 && ...
+       valeurJson(2, 2, 1) == 7);
+assert(isequaln(jsondecode('[[1,2],[null,null],[3,null]]'), [1 2; NaN NaN; 3 NaN]));
+assert(isequal(jsondecode('[[1,2],[3]]'), {[1; 2]; 3}), 'des tailles differentes : une cellule');
+assert(isequal(jsondecode('[]'), []) && isequal(jsondecode('[[],[]]'), {[]; []}));
+assert(isempty(fieldnames(jsondecode('{}'))) && isscalar(jsondecode('{}')));
+% Les noms, rendus valides par makeValidName ; deux qui se confondent
+% gardent chacun leur valeur, le meme nom deux fois la derniere.
+valeurJson = jsondecode('{"a b":1,"aB":2,"_id":3,"end":4,"v":5,"v":6}');
+assert(isequal(valeurJson, struct('aB', 1, 'aB_1', 2, 'x_id', 3, 'xEnd', 4, 'v', 6)));
+% Les nombres se lisent au plus pres, quel que soit le nombre de chiffres.
+valeurJson = jsondecode(['[0.1,-2.5e-3,1E5,1.7976931348623157e308,5e-324,' ...
+                         '123456789012345678901234567890,9007199254740993,-0]']);
+assert(isequal(valeurJson, [0.1; -0.0025; 100000; realmax; 5e-324; ...
+                            123456789012345678901234567890; 9007199254740992; 0]));
+assert(1 / valeurJson(end) == -Inf, 'le zero garde son signe');
+% Les echappements ; une paire de substitution fait un caractere UTF-8.
+assert(strcmp(jsondecode('"a\"\\\/\b\f\n\r\t\u0041"'), ...
+              ['a"\/' char([8 12 10 13 9]) 'A']));
+assert(isequal(double(jsondecode('"\u00e9\ud83d\ude00"')), [195 169 240 159 152 128]));
+assert(isequal(jsondecode(sprintf(' \t\r\n[ 1 ,\n2 ] ')), [1; 2]));
+assert(isequal(jsondecode("[1,2]"), [1; 2]), 'une chaine vaut un texte');
+% Ce qui n'est pas du JSON est refuse, avec la ligne et la colonne.
+mauvaisJson = {'', '{"a":}', '[1,2', '{"a" 1}', '01', '"abc', '[1,]', 'tru', '1 2', ...
+               '{a:1}', '"\x"', '-', '1.', '[1 2]', '{"a":1,}', '+1', '.5', '"\u12"', 'nullement'};
+for iJson = 1:numel(mauvaisJson)
+    jsonRefuse = '';
+    try
+        jsondecode(mauvaisJson{iJson});
+    catch errJson
+        jsonRefuse = errJson.identifier;
+    end
+    assert(startsWith(jsonRefuse, 'MATLAB:json:'), ['refuse : ' mauvaisJson{iJson}]);
+end
+messageJson = '';
+try
+    jsondecode(sprintf('{"a":1,\n "b":x}'));
+catch errJson
+    messageJson = errJson.message;
+end
+assert(contains(messageJson, 'line 2, column 6'), 'le message situe l''erreur');
+jsonRefuse = false;
+try
+    jsondecode(12);
+catch
+    jsonRefuse = true;
+end
+assert(jsonRefuse, 'un nombre n''est pas un texte JSON');
+
+% La table de la page jsonencode.
+assert(strcmp(jsonencode({1 2; 3 4}), '[1,3,2,4]'), 'une cellule s''aplatit en colonnes');
+assert(strcmp(jsonencode({5}), '[5]') && strcmp(jsonencode({}), '[]') && ...
+       strcmp(jsonencode([]), '[]') && strcmp(jsonencode(''), '""'));
+assert(strcmp(jsonencode(["a" "b"; "c" "d"]), '[["a","b"],["c","d"]]'));
+assert(strcmp(jsonencode("a"), '"a"') && strcmp(jsonencode(["a"; "b"]), '["a","b"]'));
+assert(strcmp(jsonencode(['abc'; 'def']), '["abc","def"]'));
+assert(strcmp(jsonencode([true false; false true]), '[[true,false],[false,true]]'));
+assert(strcmp(jsonencode(struct('x', {1 2; 3 4})), '[[{"x":1},{"x":2}],[{"x":3},{"x":4}]]'), ...
+       'une matrice de structures donne des tableaux imbriques');
+assert(strcmp(jsonencode(struct('a', {})), '[]') && strcmp(jsonencode(struct()), '{}'));
+assert(strcmp(jsonencode([1 NaN Inf]), '[1,null,null]') && strcmp(jsonencode(NaN), 'null'));
+assert(strcmp(jsonencode([NaN Inf -Inf], 'ConvertInfAndNaN', false), '[NaN,Infinity,-Infinity]'));
+assert(isequaln(jsondecode('[NaN,Infinity,-Infinity]'), [NaN; Inf; -Inf]));
+% Un nom repete garde son champ, meme numerote apres une collision.
+r = jsondecode('{"a b":1,"aB":2,"aB":3}');
+assert(isequal(fieldnames(r), {'aB'; 'aB_1'}) && r.aB == 1 && r.aB_1 == 3);
+assert(strcmp(jsonencode(containers.Map({'Jan', 'Feb', 'Mar'}, [327 368 197])), ...
+              '{"Feb":368,"Jan":327,"Mar":197}'));
+assert(strcmp(jsonencode(containers.Map([10 9], {'x', 'y'})), '{"9":"y","10":"x"}'));
+assert(strcmp(jsonencode(categorical({'a', 'b'; 'c', 'a'})), '[["a","b"],["c","a"]]'));
+assert(strcmp(jsonencode(datetime(2015, 4, 8)), ['"' char(string(datetime(2015, 4, 8))) '"']));
+assert(strcmp(jsonencode(table([1; 2], {'x'; 'y'}, 'VariableNames', {'n', 't'})), ...
+              '[{"n":1,"t":"x"},{"n":2,"t":"y"}]'));
+assert(strcmp(jsonencode(table(1, 'VariableNames', {'n'})), '[{"n":1}]'), ...
+       'une table d''une ligne reste un tableau');
+% Les objets : leurs proprietes publiques, calculees comprises ; une
+% methode jsonencode decide, meme sous une structure ; une enumeration
+% s'ecrit par son nom.
+assert(strcmp(jsonencode(JsonEssai(4)), '{"a":4,"b":"x","double":8}'));
+assert(strcmp(jsonencode([JsonEssai(1) JsonEssai(2)]), ...
+              '[{"a":1,"b":"x","double":2},{"a":2,"b":"x","double":4}]'));
+assert(strcmp(jsonencode(struct('q', JsonMethodeEssai)), '{"q":{"ici":1}}'));
+assert(strcmp(jsonencode(JsonMethodeEssai), '{"ici":1}'));
+assert(strcmp(jsonencode(JsonCouleurEssai.Vert), '"Vert"'));
+assert(strcmp(jsonencode([JsonCouleurEssai.Vert JsonCouleurEssai.Rouge]), '["Vert","Rouge"]'));
+% Les nombres : le plus court texte qui se relit exactement.
+assert(strcmp(jsonencode([pi 0.1 100 0.1 + 0.2]), ...
+              '[3.141592653589793,0.1,100,0.30000000000000004]'));
+assert(strcmp(jsonencode(single(0.1)), '0.1') && strcmp(jsonencode(intmax('int64')), ...
+                                                       '9223372036854775807'));
+hasardJson = [randn(1, 200) .* 10 .^ randi([-300 300], 1, 200)];
+assert(isequal(jsondecode(jsonencode(hasardJson)), hasardJson'), 'l''aller-retour est exact');
+assert(strcmp(jsonencode(sprintf('q"\\/\n\t%c', 1)), '"q\"\\/\n\t\u0001"'));
+% La mise en forme de la page : deux espaces, un element par ligne.
+nlJson = newline;
+assert(strcmp(jsonencode(struct('a', [1 2], 'b', JsonMethodeEssai), PrettyPrint=true), ...
+              ['{' nlJson '  "a": [' nlJson '    1,' nlJson '    2' nlJson '  ],' nlJson ...
+               '  "b": {' nlJson '    "ici": 1' nlJson '  }' nlJson '}']));
+refusJson = {1 + 2i, sparse([1 0]), @sin};
+for iJson = 1:numel(refusJson)
+    jsonRefuse = false;
+    try
+        jsonencode(refusJson{iJson});
+    catch
+        jsonRefuse = true;
+    end
+    assert(jsonRefuse, ['jsonencode refuse un ' class(refusJson{iJson})]);
+end
+% Un JSON tres profond est refuse ou lu, sans jamais faire tomber le programme.
+try
+    jsondecode([repmat('[', 1, 200000) repmat(']', 1, 200000)]);
+catch errJson
+    assert(~isempty(errJson.message));
+end
+
 %% ------------------------------------------ lecture et ecriture de cases
 bac = tempdir();
 fCases = fullfile(bac, 'matlibre_cases.csv');
@@ -514,6 +651,142 @@ assert(isequaln(eval(mat2str([1 NaN -Inf Inf])), [1 NaN -Inf Inf]), 'mat2str se 
 assert(strcmp(mat2str(complex(1, Inf)), '1+Infi') && strcmp(mat2str(complex(1, -Inf)), '1-Infi'));
 assert(strcmp(num2str(complex(NaN, 2)), 'NaN+2i'));
 assert(strcmp(int2str(Inf), 'Inf') && strcmp(int2str(-Inf), '-Inf'));
-assert(string(NaN) == "NaN" && string(-Inf) == "-Inf", 'string de NaN et des infinis');
+% « Converted missing values, such as NaN, display as <missing> » ; les
+% autres nombres s'ecrivent comme num2str les ecrit, tout le tableau a la
+% precision du plus grand (exemples de la page « string »).
+assert(ismissing(string(NaN)) && string(-Inf) == "-Inf", 'string de NaN et des infinis');
+assert(isequal(string([137 3.1e-3 8.5e-6]), ["137" "0.0031" "8.5e-06"]));
+assert(isequal(string([256 pi 8.9e-3]), ["256" "3.141593" "0.0089"]));
+assert(string(pi) == "3.1416" && "a" + pi == "a3.1416" && isequal(["x" 2.5], ["x" "2.5"]));
+assert(isequal(string(logical([0 1])), ["false" "true"]) && "x" + true == "xtrue");
+assert(isequal(string({137, 'foo'}), ["137" "foo"]) && isequal(string(['ab'; 'cd']), ["ab"; "cd"]));
+% « Converting a string that does not represent a single numeric value to
+% double will produce a NaN result. »
+assert(isequal(double(["256" "3.1416" "8.9e-3"]), [256 3.1416 0.0089]) && isnan(double("abc")));
+assert(isnan(double("1 2")) && isnan(double("")));
+assert(str2double('1,200.34') == 1200.34 && str2double('3.14 + 2.7i') == 3.14 + 2.7i);
+assert(isequaln(str2double({'2.718', 'x'; '137', 5}), [2.718 NaN; 137 NaN]));
+% Les comparaisons de chaines suivent l'ordre des codes.
+assert("ABC" < "abc" && isequal(["Sanchez" "Jones" "de Ponte"] > "Matthews", [true false true]));
+assert(isequal(["Mercury" "Gemini"] == 'Gemini', [false true]));
+assert(isequal(sort(["Santos" "Burns"; "Jones" "Morita"; "Petrov" "Adams"]), ...
+               ["Jones" "Adams"; "Petrov" "Burns"; "Santos" "Morita"]));
+assert(isequal(strcat(["a" "b"], "c"), ["ac" "bc"]) && isequal(cellstr(["a" "b "]), {'a', 'b '}));
+
+%% ------------------------------------------- textscan (exemples de sa page)
+C = textscan('0.41 8.24 3.57 6.24 9.27', '%f');
+assert(isequal(C{1}, [0.41; 8.24; 3.57; 6.24; 9.27]));
+C = textscan('0.41 8.24 3.57 6.24 9.27', '%3.1f %*1d');
+assert(isequal(C{1}, [0.4; 8.2; 3.5; 6.2; 9.2]), 'largeur, precision et champ saute');
+C = textscan('0xFF 0x100 0x3C5E A F 10', '%x');
+assert(isa(C{1}, 'uint64') && isequal(double(C{1}'), [255 256 15454 10 15 16]));
+C = textscan('0b101010 0b11 0b100 1001 10', '%b');
+assert(isequal(double(C{1}'), [42 3 4 9 2]));
+T = ['09/12/2005 Level1 12.34 45 1.23e10 inf Nan Yes 5.1+3i' newline ...
+     '10/12/2005 Level2 23.54 60 9e19 -inf  0.001 No 2.2-.5i' newline ...
+     '11/12/2005 Level3 34.90 12 2e5   10  100   No 3.1+.1i' newline];
+C = textscan(T, '%{dd/MM/yyyy}D Level%d %f32 %d8 %u %f %f %s %f');
+assert(isdatetime(C{1}) && day(C{1}(2)) == 10 && isequal(C{2}, int32([1; 2; 3])));
+assert(isa(C{3}, 'single') && isequal(C{4}, int8([45; 60; 12])));
+assert(isequal(C{5}, [intmax('uint32'); intmax('uint32'); 200000]));
+assert(isequal(C{6}, [Inf; -Inf; 10]) && isequal(C{8}, {'Yes'; 'No'; 'No'}));
+assert(isequal(C{9}, [5.1 + 3i; 2.2 - 0.5i; 3.1 + 0.1i]));
+C = textscan(sprintf('abc, 2, NA, 3, 4\n// Comment Here\ndef, na, 5, 6, 7\n'), ...
+             '%s %n %n %n %n', 'Delimiter', ',', 'TreatAsEmpty', {'NA', 'na'}, ...
+             'CommentStyle', '//');
+assert(isequal(C{1}, {'abc'; 'def'}) && isequaln(C{2}, [2; NaN]) && isequaln(C{3}, [NaN; 5]));
+C = textscan(sprintf('1, 2, 3, 4,  , 6\n7, 8, 9,  , 11, 12\n'), '%f %f %f %f %u8 %f', ...
+             'Delimiter', ',', 'EmptyValue', -Inf);
+assert(isequal(C{4}, [4; -Inf]) && isequal(C{5}, uint8([0; 11])));
+C = textscan(sprintf('1,2,3\n4,5,6'), '%f %f %f', 'Delimiter', ',', 'CollectOutput', true);
+assert(isequal(C, {[1 2 3; 4 5 6]}));
+C = textscan(sprintf('a,b,,,c\n'), '%s', 'Delimiter', ',', 'MultipleDelimsAsOne', true);
+assert(isequal(C{1}, {'a'; 'b'; 'c'}));
+C = textscan('"a b" c', '%q %s', 'TextType', 'string');
+assert(isequal(C, {"a b", "c"}));
+[C, position] = textscan('1 2 3 4', '%f', 2);
+assert(isequal(C{1}, [1; 2]) && position == 3);
+% Un fichier se lit d'ou il en est, et la fin s'y voit.
+f = [tempname '.txt'];
+fid = fopen(f, 'w');
+fprintf(fid, 'nom age\nAnne 32\nBob 41\n');
+fclose(fid);
+fid = fopen(f);
+C = textscan(fid, '%s %f', 'HeaderLines', 1);
+assert(isequal(C, {{'Anne'; 'Bob'}, [32; 41]}) && feof(fid) == 1);
+frewind(fid);
+C = textscan(fid, '%s %s', 1);
+assert(isequal(C, {{'nom'}, {'age'}}) && feof(fid) == 0);
+C = textscan(fid, '%s %f');
+assert(isequal(C{2}, [32; 41]));
+fclose(fid);
+delete(f);
+% « %*[^\n] » saute le reste de la ligne, et d'elle seule.
+C = textscan(sprintf('a banana\nb x\nc\nd n n\n'), '%s %*[^\n]');
+assert(isequal(C, {{'a'; 'b'; 'c'; 'd'}}));
+C = textscan(sprintf('1,x,y\n2\n3,z\n'), '%f %*[^\n]', 'Delimiter', ',');
+assert(isequal(C, {[1; 2; 3]}));
+% Une ligne plus courte que le format ne prend rien a la suivante.
+C = textscan(sprintf('1,2\n3,4,5\n\n6\n7,8,9'), '%f %f %f', 'Delimiter', ',', 'CollectOutput', true);
+assert(isequaln(C{1}, [1 2 NaN; 3 4 5; 6 NaN NaN; 7 8 9]));
+C = textscan(sprintf('a,b\nc,d,e\n'), '%s %s %d', 'Delimiter', ',');
+assert(isequal(C{1}, {'a'; 'c'}) && isequal(C{3}(1), int32(0)));
+% Un grand fichier lu par morceaux rend la meme chose que d'un coup.
+f = [tempname '.txt'];
+fid = fopen(f, 'w');
+valeurs = [1:20000; (1:20000) / 7];
+fprintf(fid, '%d;%.15g\r\n', valeurs);
+fclose(fid);
+fid = fopen(f);
+lues = zeros(0, 2);
+while ~feof(fid)
+    C = textscan(fid, '%f %f', 3500, 'Delimiter', ';', 'CollectOutput', true);
+    lues = [lues; C{1}]; %#ok<AGROW>
+end
+fclose(fid);
+assert(size(lues, 1) == 20000 && max(max(abs(lues - valeurs'))) < 1e-9);
+fid = fopen(f);
+textscan(fid, '%f %f', 2, 'Delimiter', ';');
+assert(ftell(fid) == numel(sprintf('%d;%.15g\r\n', valeurs(:, 1:2))) && feof(fid) == 0);
+fclose(fid);
+delete(f);
+% Une virgule decimale n'est pas un separateur de milliers.
+f = [tempname '.csv'];
+fid = fopen(f, 'w');
+fprintf(fid, 'temps;valeur\n1;3,14\n2;2,72\n');
+fclose(fid);
+T = readtable(f);
+assert(isequal(T.temps, [1; 2]) && ~isnumeric(T.valeur) && strcmp(char(T.valeur(1)), '3,14'));
+C = readcell(f);
+assert(isequal(C{2, 1}, 1) && strcmp(C{2, 2}, '3,14'));
+M = readmatrix(f);
+assert(isequaln(M, [1 NaN; 2 NaN]));
+delete(f);
+assert(str2double('1,200.34') == 1200.34);
+
+%% --------------------------------- fread et fwrite : tailles, sauts, ordre
+f = [tempname '.bin'];
+fid = fopen(f, 'w+');
+assert(fwrite(fid, 1:9) == 9);
+frewind(fid);
+[A, n] = fread(fid, [2 Inf]);
+assert(isequal(A, [1 3 5 7 9; 2 4 6 8 0]) && n == 9);
+frewind(fid);
+[A, n] = fread(fid, [2 3], 'uint8=>uint8');
+assert(isequal(A, uint8([1 3 5; 2 4 6])) && isa(A, 'uint8') && n == 6 && ftell(fid) == 6);
+frewind(fid);
+assert(isequal(fread(fid, 2, 'uint16', 0, 'b'), [258; 772]), 'poids fort d''abord');
+frewind(fid);
+assert(isequal(fread(fid, [1 4], '2*uint8', 1), [1 2 4 5]), 'un octet saute apres deux');
+fclose(fid);
+fid = fopen(f, 'w');
+fwrite(fid, intmax('int64') - 1, 'int64');
+fwrite(fid, [1 2], 'uint16', 0, 'ieee-be');
+fclose(fid);
+fid = fopen(f);
+assert(fread(fid, 1, '*int64') == intmax('int64') - 1, 'un int64 sans passer par un double');
+assert(isequal(fread(fid)', [0 1 0 2]));
+fclose(fid);
+delete(f);
 
 disp('texte et entrees-sorties : toutes les verifications passent');

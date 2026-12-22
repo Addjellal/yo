@@ -22,12 +22,6 @@ namespace {
     std::vector<Valeur> nom(Interpreteur& it, Arguments args, int nargout)
 #define INUTILISE (void)it; (void)args; (void)nargout;
 
-const char* palette(std::size_t k) {
-    static const char* couleurs[] = {"#0072BD", "#D95319", "#EDB120", "#7E2F8E",
-                                     "#77AC30", "#4DBEEE", "#A2142F"};
-    return couleurs[k % 7];
-}
-
 std::string couleurDeLettre(char c) {
     switch (c) {
         // Les lettres de MATLAB sont des couleurs pures : 'r' vaut [1 0 0],
@@ -49,6 +43,106 @@ std::string couleurDeLettre(char c) {
 // Une couleur écrite comme MATLAB l'accepte : la lettre 'r', le nom
 // « red », le code « #D95319 », ou le triplet [0.85 0.55 0]. Rendue sous
 // la forme hexadécimale, seule que garde une Serie.
+std::vector<double> bordsImage(const std::vector<double>& centres, int n) {
+    if (centres.empty()) return {0.5, n + 0.5};
+    const double a = centres.front();
+    // « Center C(1,1) at this location and each following element one unit
+    // apart. »
+    if (centres.size() == 1) return {a - 0.5, a + n - 0.5};
+    const double b = centres.back();
+    // Un seul pixel : la page ne dit pas sa largeur ; il couvre l'étendue,
+    // ou une unité si les deux centres sont au même endroit.
+    if (n < 2) return a == b ? std::vector<double>{a - 0.5, a + 0.5} : std::vector<double>{a, b};
+    const double demi = (b - a) / (n - 1) / 2;
+    return {a - demi, b + demi};
+}
+
+void poserCouleursImage(Serie& s, const Valeur& z) {
+    if (!(z.estNumerique() || z.classe == Classe::Logique))
+        erreur("MATLAB:image:InvalidCData", "Image data must be numeric or logical.");
+    if (z.dims.size() > 2 && !(z.dims.size() == 3 && z.dims[2] == 3))
+        erreur("MATLAB:image:InvalidCData",
+               "Image data must be an m-by-n matrix or an m-by-n-by-3 array.");
+    s.hauteurImage = z.nlignes();
+    // « ncolonnes » compte les colonnes de toutes les pages : la largeur
+    // de l'image est la deuxième dimension seule.
+    s.largeurImage = z.dims[1];
+    s.z.assign(z.re.begin(), z.re.end());
+    s.z.resize(z.nelem(), 0.0);
+    // Un tableau m x n x 3 est une image en couleurs vraies : ses valeurs
+    // sont des intensités, dans [0,1] pour un double, sur toute l'étendue
+    // du type pour un entier.
+    s.imageRvb = z.dims.size() == 3;
+    s.classeImage = z.classe;
+    s.echelleImage = 1.0;
+    if (s.imageRvb && z.classe == Classe::UInt8) s.echelleImage = 255.0;
+    if (s.imageRvb && z.classe == Classe::UInt16) s.echelleImage = 65535.0;
+    if (s.echelleImage != 1.0)
+        for (auto& v : s.z) v /= s.echelleImage;
+    s.imageEntiere = classeEntiere(z.classe);
+}
+
+std::vector<double> centresImage(const std::vector<double>& bords, int n) {
+    if (bords.size() < 2 || n < 1) return bords;
+    const double demi = (bords[1] - bords[0]) / n / 2;
+    if (n == 1) return {bords[0] + demi};
+    return {bords[0] + demi, bords[1] - demi};
+}
+
+std::string texteEnLignes(const Valeur& v, bool& enLignes) {
+    std::vector<std::string> lignes;
+    enLignes = true;
+    if (v.classe == Classe::Cellule)
+        for (const auto& c : v.cellules) lignes.push_back(c.versTexte());
+    else if (v.estChaine() && v.nelem() > 1)
+        lignes.assign(v.chaines.begin(), v.chaines.end());
+    else if (v.estTexte() && v.nlignes() > 1)
+        for (int i = 0; i < v.nlignes(); ++i) {
+            std::string ligne;
+            for (int j = 0; j < v.ncolonnes(); ++j)
+                ligne += (char)v.re[(std::size_t)i + (std::size_t)j * (std::size_t)v.nlignes()];
+            lignes.push_back(ligne);
+        }
+    else {
+        enLignes = false;
+        return v.versTexte();
+    }
+    std::string t;
+    for (std::size_t k = 0; k < lignes.size(); ++k) t += (k ? "\n" : "") + lignes[k];
+    return t;
+}
+
+Valeur lignesDuTexte(const std::string& texte, bool enLignes) {
+    if (!enLignes) return Valeur::texte(texte);
+    std::vector<Valeur> lignes;
+    std::size_t debut = 0;
+    while (true) {
+        const std::size_t fin = texte.find('\n', debut);
+        lignes.push_back(Valeur::texte(texte.substr(debut, fin - debut)));
+        if (fin == std::string::npos) break;
+        debut = fin + 1;
+    }
+    Valeur c;
+    c.classe = Classe::Cellule;
+    c.dims = {(int)lignes.size(), 1};
+    c.cellules = std::move(lignes);
+    return c;
+}
+
+char alignementVertical(const Valeur& v) {
+    const std::string nom = v.versTexte();
+    static const std::map<std::string, char> valeurs = {
+        {"middle", 'm'}, {"top", 't'}, {"cap", 'c'}, {"bottom", 'b'}, {"baseline", 'l'}};
+    std::string bas = nom;
+    for (auto& c : bas) c = (char)std::tolower((unsigned char)c);
+    auto trouve = valeurs.find(bas);
+    if (trouve == valeurs.end())
+        erreur("MATLAB:hg:InvalidProperty",
+               "'" + nom + "' is not a valid value. Use one of these values: 'top' | 'cap' | "
+               "'middle' | 'baseline' | 'bottom'.");
+    return trouve->second;
+}
+
 std::string couleurDepuisValeur(const Valeur& v) {
     if (v.estTexte() || v.estChaine()) {
         std::string t = v.versTexte();
@@ -240,16 +334,24 @@ int coteVise(const Axes& a, const Valeur* poignee) {
     return a.deuxOrdonnees ? a.coteActif : 0;
 }
 
+// Vrai si la couleur de la série vient de l'ordre des couleurs de l'axe et
+// non du programme.
+bool couleurDOffice(const Axes& a, const Serie& s) {
+    if (s.rangCouleur > 0) return true;
+    for (std::size_t k = 0; k < 7; ++k)
+        if (s.couleur == couleurOrdre(a, k)) return true;
+    return false;
+}
+
 int ajouterSerie(Interpreteur& it, Serie s) {
     auto a = axesCourants(it);
-    if (s.couleur.empty()) s.couleur = palette(a->series.size());
+    if (s.couleur.empty()) couleurAutomatique(*a, s);
     // Sous « yyaxis », la série va du côté actif, et en prend la couleur
     // tant qu'aucune ne lui a été imposée : une couleur de la palette par
     // défaut est celle que le tracé a choisie d'office.
     if (a->deuxOrdonnees) {
         s.cote = a->coteActif;
-        for (std::size_t k = 0; k < 7; ++k)
-            if (s.couleur == palette(k)) s.couleur = couleurCote(s.cote);
+        if (couleurDOffice(*a, s)) s.couleur = couleurCote(*a, s.cote);
     }
     s.identifiant = ++a->prochaineSerie;
     int identifiant = s.identifiant;
@@ -279,6 +381,10 @@ void nouveauTrace(Interpreteur& it) {
             a->grille = false;
         }
         a->limitesManuellesZ = false;
+        // L'ordre des couleurs posé sur l'axe seul ne survit pas à un tracé
+        // sans « hold on » (page Axes Properties, ColorOrder).
+        a->ordreCouleurs = figureCourante(it)->ordreCouleurs;
+        a->rangCouleurImpose = 0;
     }
 }
 
@@ -335,7 +441,6 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
         axes->logY = logY;
     }
     std::size_t k = 0;
-    std::size_t indexCouleur = axes->series.size();
     // « h = plot(x,y) » rend une poignee par courbe tracee.
     std::vector<int> identifiants;
     while (k < args.size()) {
@@ -402,7 +507,6 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
             Serie sc = s;
             sc.x = std::move(courbe.first);
             sc.y = std::move(courbe.second);
-            if (sc.couleur.empty()) sc.couleur = palette(indexCouleur++);
             identifiants.push_back(ajouterSerie(it, sc));
         }
     }
@@ -534,7 +638,6 @@ FONCTION(fnBar) {
     }
     nouveauTrace(it);
     auto axes = axesCourants(it);
-    std::size_t indexCouleur = axes->series.size();
     std::vector<int> identifiants;
     std::vector<double> hautPositif((std::size_t)lignes, 0.0);
     std::vector<double> hautNegatif((std::size_t)lignes, 0.0);
@@ -545,7 +648,7 @@ FONCTION(fnBar) {
     for (int c = 0; c < colonnes; ++c) {
         Serie s;
         s.genre = GenreTrace::Barres;
-        s.couleur = couleurFace.empty() ? palette(indexCouleur++) : couleurFace;
+        s.couleur = couleurFace;
         s.couleurBord = couleurBord;
         s.epaisseur = epaisseur;
         s.opacite = opacite;
@@ -593,7 +696,6 @@ FONCTION(fnPlot3) {
     exigerArguments(args, 3, 0, "plot3");
     nouveauTrace(it);
     auto axes = axesCourants(it);
-    std::size_t indexCouleur = axes->series.size();
     std::vector<int> identifiants;
     std::size_t k = 0;
     while (k + 2 < args.size() && args[k].estNumerique() && args[k + 1].estNumerique() &&
@@ -650,7 +752,6 @@ FONCTION(fnPlot3) {
                     erreur("MATLAB:plot3:XYZLengthMismatch",
                            "Vectors must be the same length.");
             }
-            if (s.couleur.empty()) s.couleur = palette(indexCouleur++);
             identifiants.push_back(ajouterSerie(it, s));
         }
     }
@@ -707,8 +808,7 @@ FONCTION(fnHistogramme) {
     s.histogramme = true;
     s.x = centres;
     s.y = valeursDe(comptes[0]);
-    s.couleur = palette(axesCourants(it)->series.size());
-    if (!couleur.empty() && couleur != "none") s.couleur = couleur;
+    s.couleur = couleur != "none" ? couleur : "";
     ajouterSerie(it, s);
     if (nargout > 0) return {comptes[0]};
     return {};
@@ -761,7 +861,7 @@ std::vector<Valeur> sansProprietes(Arguments args, const char* fonction) {
 // « sensMatrice » dit si la premiere ligne va en haut — c'est le cas
 // d'une image, ce ne l'est pas d'une surface, dont les ordonnees montent.
 std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargout,
-                               bool sensMatrice, bool direct) {
+                               bool sensMatrice, bool direct, bool basNiveau = false) {
     std::vector<Valeur> args(argsBruts.begin(), argsBruts.end());
     // « imagesc(C, clims) » et « imagesc(x, y, C, clims) » : les bornes de
     // couleur viennent en dernier, deux nombres.
@@ -773,33 +873,15 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
     }
     exigerArguments(args, 1, 3, "imagesc");
     const Valeur& z = args[args.size() - 1];
-    if (!(z.estNumerique() || z.classe == Classe::Logique))
-        erreur("MATLAB:image:InvalidCData", "Image data must be numeric or logical.");
-    nouveauTrace(it);
     Serie s;
     s.genre = GenreTrace::Image;
-    s.hauteurImage = z.nlignes();
-    s.largeurImage = z.ncolonnes();
-    s.z = valeursDe(z);
-    // Un tableau m x n x 3 est une image en couleurs vraies : ses valeurs
-    // sont des intensités, dans [0,1] pour un double, sur toute l'étendue
-    // du type pour un entier.
-    if (z.dims.size() == 3 && z.dims[2] == 3) {
-        s.imageRvb = true;
-        // « ncolonnes » compte les colonnes de toutes les pages : la largeur
-        // de l'image est la deuxième dimension seule.
-        s.largeurImage = z.dims[1];
-        double echelle = 1.0;
-        if (z.classe == Classe::UInt8) echelle = 255.0;
-        else if (z.classe == Classe::UInt16) echelle = 65535.0;
-        if (echelle != 1.0)
-            for (auto& v : s.z) v /= echelle;
-    } else if (z.dims.size() > 2) {
-        erreur("MATLAB:image:InvalidCData",
-               "Image data must be an m-by-n matrix or an m-by-n-by-3 array.");
-    }
+    poserCouleursImage(s, z);
+    // La forme de bas niveau — image('CData',C) — « adds the image to the
+    // current axes without replacing existing plots », et ne touche pas aux
+    // réglages de l'axe.
+    if (!basNiveau) nouveauTrace(it);
     s.imageDirecte = direct;
-    s.imageEntiere = classeEntiere(z.classe);
+    s.sommetsImage = !sensMatrice;
     if (!bornesCouleur.empty()) {
         auto a = axesCourants(it);
         if (!(bornesCouleur[1] > bornesCouleur[0]))
@@ -808,21 +890,23 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
         a->cmin = bornesCouleur[0];
         a->cmax = bornesCouleur[1];
     }
-    s.x = {0.5, (double)s.largeurImage + 0.5};
-    s.y = {0.5, (double)s.hauteurImage + 0.5};
-    // « imagesc(x,y,Z) » : les deux premiers arguments donnent l'etendue
-    // reelle, et non les indices de colonne et de ligne.
-    if (args.size() >= 3 && args[0].nelem() >= 2 && args[1].nelem() >= 2) {
+    // « imagesc(x,y,Z) » : le premier et le dernier élément de X et de Y
+    // donnent le centre des pixels des coins, et non les bords.
+    std::vector<double> centresX, centresY;
+    if (args.size() >= 3) {
         exigerNumerique(args[0], "imagesc");
         exigerNumerique(args[1], "imagesc");
-        const Valeur& X = args[0];
-        const Valeur& Y = args[1];
-        s.x = {X.re.front(), X.re.back()};
-        s.y = {Y.re.front(), Y.re.back()};
+        centresX = valeursDe(args[0]);
+        centresY = valeursDe(args[1]);
     }
+    s.x = bordsImage(centresX, s.largeurImage);
+    s.y = bordsImage(centresY, s.hauteurImage);
+    // pcolor donne les sommets de ses mailles, non le centre de pixels.
+    if (!sensMatrice && centresX.size() > 1) s.x = {centresX.front(), centresX.back()};
+    if (!sensMatrice && centresY.size() > 1) s.y = {centresY.front(), centresY.back()};
     // MATLAB : une image se lit comme une matrice, la premiere ligne en
     // haut. C'est l'axe qui est retourne, pas l'image.
-    axesCourants(it)->yInverse = sensMatrice;
+    if (!basNiveau) axesCourants(it)->yInverse = sensMatrice;
     int identifiant = ajouterSerie(it, s);
     if (nargout > 0)
         return {poigneeLigne(figureCourante(it)->numero, axesCourants(it)->identifiant,
@@ -830,20 +914,14 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
     return {};
 }
 
-FONCTION(fnImagesc) {
-    INUTILISE
-    std::vector<Valeur> donnees = sansProprietes(args, "imagesc");
-    return traceImage(it, donnees, nargout, true, false);
-}
-
 // « image(C) » : comme dans MATLAB, les valeurs de C sont des rangs dans la
 // palette (CDataMapping 'direct'), à partir de 1 pour un double et de 0
 // pour un entier ; « 'CDataMapping','scaled' » les met à l'échelle comme
 // imagesc. Un tableau m x n x 3 est en couleurs vraies.
-FONCTION(fnImage) {
-    INUTILISE
-    bool direct = true;
+std::vector<Valeur> image(Interpreteur& it, Arguments args, int nargout, bool direct) {
     std::vector<Valeur> restants;
+    Valeur couleurs, x, y;
+    bool basNiveau = false, xDonne = false, yDonne = false;
     for (std::size_t k = 0; k < args.size(); ++k) {
         if ((args[k].estTexte() || args[k].estChaine()) && k + 1 < args.size()) {
             std::string nom = args[k].versTexte();
@@ -855,16 +933,44 @@ FONCTION(fnImage) {
                 ++k;
                 continue;
             }
-            if (nom == "cdata" || nom == "xdata" || nom == "ydata") {
-                restants.push_back(args[k + 1]);
-                ++k;
-                continue;
-            }
+            if (nom == "cdata") { couleurs = args[++k]; basNiveau = true; continue; }
+            if (nom == "xdata") { x = args[++k]; xDonne = true; continue; }
+            if (nom == "ydata") { y = args[++k]; yDonne = true; continue; }
         }
         restants.push_back(args[k]);
     }
-    std::vector<Valeur> donnees = sansProprietes(restants, "image");
-    return traceImage(it, donnees, nargout, true, direct);
+    std::vector<Valeur> donnees = sansProprietes(restants, direct ? "image" : "imagesc");
+    // « imagesc(___,clims) » : les bornes suivent les données, où que celles-ci
+    // se donnent.
+    Valeur bornes;
+    const bool borne = !direct && !donnees.empty() && donnees.back().nelem() == 2 &&
+                       donnees.back().estNumerique() &&
+                       (basNiveau ? donnees.size() % 2 == 1
+                                  : donnees.size() % 2 == 0 &&
+                                        donnees[donnees.size() - 2].nelem() > 2);
+    if (borne) {
+        bornes = donnees.back();
+        donnees.pop_back();
+    }
+    // « If you use image with 'CData' as an input argument, then you are using
+    // the low-level version. »
+    if (basNiveau) donnees = {couleurs};
+    if ((xDonne || yDonne) && !donnees.empty()) {
+        const Valeur c = donnees.size() >= 3 ? donnees[2] : donnees[0];
+        donnees = {xDonne ? x : Valeur::scalaire(1), yDonne ? y : Valeur::scalaire(1), c};
+    }
+    if (borne) donnees.push_back(bornes);
+    return traceImage(it, donnees, nargout, true, direct, basNiveau);
+}
+
+FONCTION(fnImage) {
+    INUTILISE
+    return image(it, args, nargout, true);
+}
+
+FONCTION(fnImagesc) {
+    INUTILISE
+    return image(it, args, nargout, false);
 }
 
 // « pcolor » suit les ordonnees croissantes vers le haut, comme une
@@ -1411,8 +1517,7 @@ FONCTION(fnFigure) {
             if (!(largeur > 0) || !(hauteur > 0))
                 erreur("MATLAB:hg:shaped_arrays",
                        "Position must have positive width and height.");
-            fig.largeur = (int)largeur;
-            fig.hauteur = (int)hauteur;
+            placerFigure(fig, {v.re[0], v.re[1], largeur, hauteur});
         } else if (nom == "units") {
             std::string unite = v.versTexte();
             for (auto& c : unite) c = (char)std::tolower((unsigned char)c);
@@ -1526,6 +1631,7 @@ FONCTION(fnSubplot) {
 
     auto a = std::make_shared<Axes>();
     a->identifiant = f->prochainIdentifiant++;
+    a->ordreCouleurs = f->ordreCouleurs;
     a->rangee = lignes;
     a->colonne = colonnes;
     a->position = cases.front();
@@ -1552,6 +1658,17 @@ FONCTION(fnSubplot) {
 // La position est celle de MATLAB : gauche, bas, largeur, hauteur, en
 // fractions de la figure, l'origine en bas a gauche.
 FONCTION(fnAxes) {
+    // Le parent : une figure, ou un panneau et ce qu'il contient, qui disent
+    // la leur. Les fenêtres d'UIFIGURE n'ont pas d'axes à elles : ceux qu'on
+    // y demande vont dans la figure courante, comme ceux d'UIAXES.
+    if (!args.empty() && args[0].classe == Classe::Objet &&
+        (!args[0].aChamp("NumeroAxe") || args[0].champ("NumeroAxe", 0).scal() == 0)) {
+        const Valeur parent = args[0];
+        std::vector<Valeur> suite(args.begin() + 1, args.end());
+        suite.push_back(Valeur::texte("Parent"));
+        suite.push_back(parent);
+        return fnAxes(it, suite, nargout);
+    }
     if (!args.empty() && args[0].classe == Classe::Objet) {
         const Valeur& p = args[0];
         int numero = (int)p.champ("NumeroFigure", 0).scal();
@@ -1563,40 +1680,88 @@ FONCTION(fnAxes) {
         for (std::size_t k = 0; k < liste.size(); ++k)
             if (liste[k] && liste[k]->identifiant == identifiant) {
                 it.figureCourante = numero;
-                trouve->second->axeCourant = (int)k;
+                // Il passe devant les autres, premier de Children.
+                std::rotate(liste.begin() + (std::ptrdiff_t)k,
+                            liste.begin() + (std::ptrdiff_t)k + 1, liste.end());
+                trouve->second->axeCourant = (int)liste.size() - 1;
                 return nargout > 0 ? std::vector<Valeur>{poigneeAxesCourants(it)}
                                    : std::vector<Valeur>{};
             }
         erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
     }
+    // « axes(FIGURE,...) », « axes(...,'Parent',FIGURE) » : dans cette
+    // figure, qui devient courante.
+    for (std::size_t k = 0; k + 1 < args.size(); k += 2)
+        if (enMinuscules(args[k].versTexte()) == "parent") {
+            const Valeur& p = args[k + 1];
+            if (p.classe == Classe::Objet && !p.aChamp("NumeroFigure")) continue;
+            const int numero = numeroDeFigure(p);
+            auto trouve = it.figures.find(numero);
+            if (trouve == it.figures.end() || !trouve->second)
+                erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
+            it.figureCourante = numero;
+        }
     auto f = figureCourante(it);
     auto a = std::make_shared<Axes>();
     a->identifiant = f->prochainIdentifiant++;
-    for (std::size_t k = 0; k + 1 < args.size(); k += 2) {
-        std::string nom = args[k].versTexte();
-        for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
-        if (nom == "position" || nom == "outerposition") {
-            const Valeur& r = args[k + 1];
-            if (r.re.size() != 4)
-                erreur("MATLAB:hg:shaped_arrays", "Position must have four elements.");
-            a->positionManuelle = true;
-            a->posGauche = r.re[0];
-            a->posBas = r.re[1];
-            a->posLargeur = r.re[2];
-            a->posHauteur = r.re[3];
-        } else if (nom == "userdata") {
-            a->donneesUtilisateur = args[k + 1];
-        }
-    }
-    auto fin = std::remove_if(f->axes.begin(), f->axes.end(),
-                              [&](const std::shared_ptr<Axes>& autre) {
-                                  return autre && axesSeRecouvrent(*autre, *a);
-                              });
-    f->axes.erase(fin, f->axes.end());
+    a->ordreCouleurs = f->ordreCouleurs;
+    // L'axe se pose par-dessus ceux qu'il recouvre et les laisse : c'est
+    // SUBPLOT qui les supprime, non AXES.
+    const int courantAvant = f->axeCourant;
     f->axes.push_back(a);
     f->axeCourant = (int)f->axes.size() - 1;
-    return nargout > 0 ? std::vector<Valeur>{poigneeAxesCourants(it)}
-                       : std::vector<Valeur>{};
+    Valeur poignee = poigneeAxesCourants(it);
+    try {
+        for (std::size_t k = 0; k + 1 < args.size(); k += 2) {
+            const std::string nom = enMinuscules(args[k].versTexte());
+            if (nom == "parent") continue;
+            // Des propriétés d'un axe que MatLibre n'a pas : un programme
+            // qui les donne tourne, sans leur effet.
+            // La liste est celle de la page Axes Properties : une propriété gérée
+            // qui s'y trouve prend effet quand même.
+            static const std::set<std::string> sansEffet = {
+                "fontname", "fontweight", "fontsize", "fontsizemode", "fontangle",
+                "labelfontsizemultiplier", "titlefontsizemultiplier", "titlefontweight",
+                "subtitlefontweight", "fontunits", "xtick", "ytick", "ztick", "xtickmode",
+                "ytickmode", "ztickmode", "xticklabel", "yticklabel", "zticklabel",
+                "xticklabelmode", "yticklabelmode", "zticklabelmode", "ticklabelinterpreter",
+                "xticklabelrotation", "yticklabelrotation", "zticklabelrotation",
+                "xticklabelrotationmode", "yticklabelrotationmode", "zticklabelrotationmode",
+                "xminortick", "yminortick", "zminortick", "tickdir", "tickdirmode", "ticklength",
+                "xlimmode", "ylimmode", "zlimmode", "xlimitmethod", "ylimitmethod",
+                "zlimitmethod", "xaxislocation", "yaxislocation", "xcolor", "ycolor", "zcolor",
+                "xcolormode", "ycolormode", "zcolormode", "xdir", "ydir", "zdir", "xscale",
+                "yscale", "zscale", "xgrid", "ygrid", "zgrid", "layer", "gridlinestyle",
+                "gridlinewidth", "gridlinewidthmode", "gridcolor", "gridcolormode", "gridalpha",
+                "gridalphamode", "xminorgrid", "yminorgrid", "zminorgrid", "minorgridlinestyle",
+                "minorgridlinewidth", "minorgridlinewidthmode", "minorgridcolor",
+                "minorgridcolormode", "minorgridalpha", "minorgridalphamode",
+                "titlehorizontalalignment", "colororder", "linestyleorder",
+                "linestylecyclingmethod", "nextseriesindex", "nextplot", "sortmethod",
+                "colororderindex", "linestyleorderindex", "colorscale", "climmode", "alphamap",
+                "alphascale", "alim", "alimmode", "color", "linewidth", "box", "boxstyle",
+                "clipping", "clippingstyle", "ambientlightcolor", "innerposition",
+                "positionconstraint", "dataaspectratio", "dataaspectratiomode",
+                "plotboxaspectratio", "plotboxaspectratiomode", "layout", "projection",
+                "cameraposition", "camerapositionmode", "cameratarget", "cameratargetmode",
+                "cameraupvector", "cameraupvectormode", "cameraviewangle", "cameraviewanglemode",
+                "interactionoptions", "toolbar", "toolbarlocation", "toolbarlocationmode",
+                "interactions", "visible", "contextmenu", "selected", "selectionhighlight",
+                "buttondownfcn", "createfcn", "deletefcn", "interruptible", "busyaction",
+                "pickableparts", "hittest", "handlevisibility", "tag", "activepositionproperty",
+                "uicontextmenu", "fontsmoothing"};
+            try {
+                it.ecrireProprieteObjet(poignee, args[k].versTexte(), args[k + 1]);
+            } catch (const ErreurMatlab& e) {
+                if (e.identifiant != "MATLAB:hg:InvalidProperty" || !sansEffet.count(nom)) throw;
+            }
+        }
+    } catch (...) {   // un axe mal décrit n'existe pas
+        f->axes.erase(std::remove(f->axes.begin(), f->axes.end(), a), f->axes.end());
+        f->axeCourant = courantAvant;
+        throw;
+    }
+    return nargout > 0 ? std::vector<Valeur>{poignee} : std::vector<Valeur>{};
 }
 
 // Un interprète de texte : 'tex', 'latex' ou 'none', comme MATLAB.
@@ -1608,22 +1773,6 @@ std::string interpreteDepuis(const Valeur& v) {
     return mode;
 }
 
-// Le texte d'un titre ou d'une étiquette : une cellule donne une ligne par
-// élément dans MATLAB ; MatLibre, qui écrit sur une seule ligne, les met
-// bout à bout.
-std::string texteDe(const Valeur& v) {
-    if (v.classe == Classe::Cellule) {
-        std::string t;
-        for (const auto& c : v.cellules) t += (t.empty() ? "" : " ") + c.versTexte();
-        return t;
-    }
-    if (v.estChaine() && v.nelem() > 1) {
-        std::string t;
-        for (const auto& c : v.chaines) t += (t.empty() ? "" : " ") + c;
-        return t;
-    }
-    return v.versTexte();
-}
 
 // title, xlabel, ylabel, zlabel : TITLE(TEXTE), TITLE(AX,TEXTE), et les
 // paires Interpreter et FontSize ; les autres (Color, FontWeight…) sont
@@ -1637,13 +1786,15 @@ std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
         a = axesDeLaPoignee(it, args[0]);
         k = 1;
     }
-    std::string texte = k < args.size() ? texteDe(args[k++]) : std::string();
+    bool enLignes = false;
+    std::string texte = k < args.size() ? texteEnLignes(args[k++], enLignes) : std::string();
     const bool droite = cible == "ylabel" && coteVise(*a, k == 1 ? &args[0] : nullptr) == 1;
     if (cible == "title") a->titre = texte;
     else if (cible == "xlabel") a->etiquetteX = texte;
     else if (droite) a->etiquetteYDroite = texte;
     else if (cible == "ylabel") a->etiquetteY = texte;
     else a->etiquetteZ = texte;
+    a->enLignes[droite ? "ylabeldroite" : cible] = enLignes;
     for (; k + 1 < args.size(); k += 2) {
         std::string nom = enMinuscules(args[k].versTexte());
         if (nom == "interpreter")
@@ -1978,7 +2129,6 @@ std::vector<Valeur> surfaceRemplie(Interpreteur& it, Arguments args, GenreTrace 
     nouveauTrace(it);
     std::size_t k = 0;
     auto axes = axesCourants(it);
-    std::size_t indexCouleur = axes->series.size();
     std::vector<int> identifiants;
     while (k < args.size()) {
         Serie s;
@@ -2044,7 +2194,6 @@ std::vector<Valeur> surfaceRemplie(Interpreteur& it, Arguments args, GenreTrace 
             }
             k += 2;
         }
-        if (s.couleur.empty()) s.couleur = palette(indexCouleur++);
         identifiants.push_back(ajouterSerie(it, s));
     }
     if (nargout <= 0 || identifiants.empty()) return {};
@@ -2188,6 +2337,32 @@ FONCTION(fnView) {
     }
     if (nargout >= 2) return {Valeur::scalaire(a->azimut), Valeur::scalaire(a->elevation)};
     return {Valeur::ligne({a->azimut, a->elevation})};
+}
+
+// H = MATLIBRE_REGION(AXE, X1, X2) : une bande de X1 à X2, d'un bord à
+// l'autre de l'axe ; AXE vaut 'x' ou 'y'. X1 et X2, de même taille, font
+// une bande par élément. Une droite constante de deux valeurs, dans la série.
+FONCTION(fnRegion) {
+    INUTILISE
+    exigerArguments(args, 3, 3, "matlibre_region");
+    auto a = axesCourants(it);
+    std::vector<int> identifiants;
+    for (std::size_t k = 0; k < std::min(args[1].re.size(), args[2].re.size()); ++k) {
+        Serie s;
+        s.genre = GenreTrace::Constante;
+        s.axeConstante = args[0].versTexte() == "y" ? 'y' : 'x';
+        s.x = {args[1].re[k], args[2].re[k]};
+        s.couleur = "#262626";
+        s.couleurBord = "none";
+        s.style = "-";
+        s.opacite = 0.3;
+        s.identifiant = ++a->prochaineSerie;
+        identifiants.push_back(s.identifiant);
+        a->series.push_back(s);
+    }
+    if (identifiants.size() == 1)
+        return {poigneeLigne(figureCourante(it)->numero, a->identifiant, identifiants[0])};
+    return {poigneeLignes(figureCourante(it)->numero, a->identifiant, identifiants)};
 }
 
 FONCTION(fnXline) { return droiteConstante(it, args, nargout, 'x'); }
@@ -2436,8 +2611,7 @@ FONCTION(fnYyaxis) {
         a->deuxOrdonnees = true;
         for (auto& s : a->series) {
             s.cote = 0;
-            for (std::size_t c = 0; c < 7; ++c)
-                if (s.couleur == palette(c)) s.couleur = couleurCote(0);
+            if (couleurDOffice(*a, s)) s.couleur = couleurCote(*a, 0);
         }
     }
     a->coteActif = cote == "right" ? 1 : 0;
@@ -2996,7 +3170,7 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
     if (hautNiveau) nouveauTrace(it);
     auto axes = axesCourants(it);
     if (s.couleur.empty() && s.valeursCouleurPoints.empty() && s.couleursPoints.empty())
-        s.couleur = palette(axes->series.size());
+        couleurAutomatique(*axes, s);
     if (s.couleur.empty()) s.couleur = "#000000";
     int identifiant = ajouterSerie(it, s);
     if (hautNiveau && avecZ) passerEnEspace(it);
@@ -3061,20 +3235,36 @@ FONCTION(fnText) {
         zs = valeursDe(args[2]);
         rangTexte = 3;
     }
-    // Le troisieme argument : un texte, ou une cellule de textes, un par
-    // point.
-    std::vector<std::string> textes;
+    // Pour un seul point, une cellule, un tableau de string ou une matrice de
+    // char donnent les lignes d'un même texte. Pour plusieurs, une cellule
+    // donne le texte de chacun — « for multiline text, use nested cell
+    // arrays » —, et un texte simple se répète.
+    exigerArguments(args, (int)rangTexte + 1, 0, "text");
+    if (xs.size() != ys.size() || (!zs.empty() && zs.size() != xs.size()))
+        erreur("MATLAB:text:InvalidData", "Vectors must be the same length.");
+    struct Contenu {
+        std::string texte;
+        bool enLignes = false;
+    };
+    std::vector<Contenu> textes;
     const Valeur& source = args[rangTexte];
-    if (source.classe == Classe::Cellule)
-        for (const auto& c : source.cellules) textes.push_back(c.versTexte());
+    auto ajouterContenu = [&](const Valeur& v) {
+        Contenu c;
+        c.texte = texteEnLignes(v, c.enLignes);
+        textes.push_back(std::move(c));
+    };
+    if (xs.size() == 1) ajouterContenu(source);
+    else if (source.classe == Classe::Cellule)
+        for (const auto& c : source.cellules) ajouterContenu(c);
     else if (source.estChaine() && source.nelem() > 1)
-        for (const auto& c : source.chaines) textes.push_back(c);
+        for (const auto& c : source.chaines) textes.push_back({c});
     else
-        textes.push_back(source.versTexte());
+        ajouterContenu(source);
+    if (textes.empty()) textes.push_back({});
 
     std::string couleur = "#000000";
     double taille = 0;
-    char alignement = 'l';
+    char alignement = 'l', vertical = 'm';
     std::string interprete = "tex";
     for (std::size_t k = rangTexte + 1; k + 1 < args.size(); k += 2) {
         std::string propriete = args[k].versTexte();
@@ -3087,6 +3277,8 @@ FONCTION(fnText) {
         } else if (propriete == "horizontalalignment") {
             std::string a = args[k + 1].versTexte();
             alignement = a.empty() ? 'l' : (a[0] == 'c' ? 'c' : (a[0] == 'r' ? 'r' : 'l'));
+        } else if (propriete == "verticalalignment") {
+            vertical = alignementVertical(args[k + 1]);
         } else if (propriete == "interpreter") {
             interprete = interpreteDepuis(args[k + 1]);
         }
@@ -3094,17 +3286,19 @@ FONCTION(fnText) {
 
     auto axes = axesCourants(it);
     std::vector<int> identifiants;
-    std::size_t combien = std::min(xs.size(), ys.size());
-    for (std::size_t k = 0; k < combien; ++k) {
+    for (std::size_t k = 0; k < xs.size(); ++k) {
         Serie s;
         s.genre = GenreTrace::Texte;
         s.x = {xs[k]};
         s.y = {ys[k]};
         if (!zs.empty()) s.z = {zs[std::min(k, zs.size() - 1)]};
-        s.legendeConstante = textes[std::min(k, textes.size() - 1)];
+        const Contenu& contenu = textes[std::min(k, textes.size() - 1)];
+        s.legendeConstante = contenu.texte;
+        s.texteEnLignes = contenu.enLignes;
         s.couleur = couleur;
         s.taillePoliceTexte = taille;
         s.alignement = alignement;
+        s.alignementVertical = vertical;
         s.interprete = interprete;
         s.identifiant = ++axes->prochaineSerie;
         identifiants.push_back(s.identifiant);
@@ -3204,6 +3398,8 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("matlibre_figures_ouvertes", fnFiguresOuvertes, "graphique",
                    "matlibre_figures_ouvertes  Numeros des figures ouvertes.");
     it.enregistrer("subplot", fnSubplot, "graphique", "subplot  Decoupe la figure en cases.");
+    it.enregistrer("matlibre_region", dansAxeVise<fnRegion>, "graphique",
+                   "matlibre_region  Une bande a travers l'axe (interne a XREGION et YREGION).");
     it.enregistrer("xline", dansAxeVise<fnXline>, "graphique", "xline  Droite verticale.");
     it.enregistrer("yline", dansAxeVise<fnYline>, "graphique", "yline  Droite horizontale.");
     it.enregistrer("xticks", dansAxeVise<fnXticks>, "graphique",

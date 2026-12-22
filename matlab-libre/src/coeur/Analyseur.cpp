@@ -233,9 +233,10 @@ bool Analyseur::ressembleCommande() const {
     const Jeton& t = jeton();
     if (t.genre != Genre::Ident) return false;
     // Une variable ne se commande pas : « x -1 » est une soustraction.
-    if (variablesVues_.count(t.texte) && !commandesConnues().count(t.texte)) return false;
     const Jeton& s = jeton(1);
     if (!s.espaceAvant) return false;
+    const bool variable = variablesVues_.count(t.texte) != 0;
+    if (variable && !commandesConnues().count(t.texte)) return false;
 
     // Un mot-cle en argument reste un mot : « dbstop if error » et
     // « warning off all » sont des commandes, pas des « if » ni des
@@ -273,7 +274,20 @@ bool Analyseur::ressembleCommande() const {
         (s.texte == "-" || s.texte == "+" || s.texte == "~" || s.texte == "@" ||
          s.texte == "/" || s.texte == "\\"))
         return true;
-    return false;
+    if (variable || s.genre != Genre::Operateur) return false;
+    // « Space after an identifier, but not after a potential operator,
+    // implies a function call using command syntax » : « ls ./d » appelle
+    // ls('./d') (page « Choose Command Syntax or Function Syntax »). Il en
+    // va de même de tout opérateur, sauf ceux qui affectent.
+    static const std::set<std::string> operateurs = {
+        ".*", "./", ".\\", ".^", "*", "^", "==", "~=", "<", ">", "<=", ">=",
+        "&", "|", "&&", "||", ":", "--"};
+    const Jeton& u = jeton(2);
+    const bool dernier = u.genre == Genre::NouvelleLigne || u.genre == Genre::Fin ||
+                         u.estOp(";") || u.estOp(",");
+    // « cd . », « cd .. », « who * » : le signe est le mot entier.
+    if (dernier) return s.texte == "." || s.texte == "*";
+    return s.texte == "." ? !s.espaceApres : operateurs.count(s.texte) != 0 && !s.espaceApres;
 }
 
 // Retient un nom affecté. Seul le nom compte : « a(3) = 1 » fait de « a »
@@ -389,7 +403,7 @@ NoeudPtr Analyseur::instruction() {
         sauterBlocArguments();
         return Noeud::creer(TypeN::Rien);
     }
-    if (ressembleCommande()) return instructionCommande();
+    if (ressembleCommande()) return commandeOuOperation();
 
     // « obj@Parent(args) » : l'appel au constructeur du parent, qui n'est
     // ni une expression ni une affectation ordinaire. On le reecrit en
@@ -401,8 +415,8 @@ NoeudPtr Analyseur::instruction() {
         while (jeton(k).estOp(".") && jeton(k + 1).genre == Genre::Ident) k += 2;
         return jeton(k).estOp("(");
     };
-    if (t.genre == Genre::Ident && jeton(1).estOp("@") && !jeton(1).espaceAvant &&
-        jeton(2).genre == Genre::Ident && nomPuisParenthese()) {
+    if (t.genre == Genre::Ident && t.texte != nomFonction_ && jeton(1).estOp("@") &&
+        !jeton(1).espaceAvant && jeton(2).genre == Genre::Ident && nomPuisParenthese()) {
         int ligneParent = t.ligne;
         std::string nomObjet = t.texte;
         avancer();   // l'objet
@@ -450,7 +464,44 @@ NoeudPtr Analyseur::instruction() {
         return affectation;
     }
 
-    int ligne = t.ligne;
+    return affectationOuExpression();
+}
+
+// « a -b », « a ./b » : un appel en syntaxe commande si a est une fonction,
+// une opération si c'est une variable. « MATLAB uses syntactic rules, the
+// current workspace, and path » pour trancher : l'espace de travail n'est
+// connu qu'à l'exécution — un script y trouve les variables de l'appelant.
+// Le nœud porte donc les deux lectures, et l'interpréteur choisit.
+NoeudPtr Analyseur::commandeOuOperation() {
+    const bool operateur = jeton(1).genre == Genre::Operateur && jeton(1).texte != "'";
+    if (!operateur || (variablesVues_.count(jeton().texte) == 0 &&
+                       (jeton(1).texte == "-" || jeton(1).texte == "+") &&
+                       commandesConnues().count(jeton().texte)))
+        return instructionCommande();
+    const std::size_t depart = i_;
+    const auto variables = variablesVues_;
+    NoeudPtr operation;
+    try {
+        operation = affectationOuExpression();
+    } catch (const ErreurMatlab&) {
+        // « ls ../d », « cd .. » : aucune autre lecture que la commande.
+        operation = nullptr;
+    }
+    // « An equal sign implies assignment » : « s .champ = 3 » affecte.
+    if (operation && operation->type == TypeN::Affectation) return operation;
+    i_ = depart;
+    variablesVues_ = variables;
+    NoeudPtr commande = instructionCommande();
+    if (operation) {
+        // sans ligne à elle : elle ne se compte ni ne s'arrête deux fois
+        operation->ligne = 0;
+        commande->enfants.push_back(operation);
+    }
+    return commande;
+}
+
+NoeudPtr Analyseur::affectationOuExpression() {
+    int ligne = jeton().ligne;
     NoeudPtr gauche = expression();
 
     static const char* composes[] = {"+=", "-=", "*=", "/=", "^=", nullptr};
@@ -724,6 +775,8 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     auto f = std::make_shared<FonctionUtilisateur>();
     avancer();  // « function »
     enteteFonction(*f);
+    std::string fonctionEnglobante = f->nom;
+    nomFonction_.swap(fonctionEnglobante);
     // MATLAB analyse chaque fonction pour elle-meme : ses parametres sont
     // des variables, et les variables de la fonction precedente ne le sont
     // plus. Sans cette remise a zero, un nom affecte dans une fonction
@@ -758,6 +811,7 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     }
     if (motFin()) avancer();
     variablesVues_.swap(variablesEnglobantes);
+    nomFonction_.swap(fonctionEnglobante);
     return f;
 }
 
@@ -927,6 +981,7 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 while (!fini() && jeton().genre != Genre::NouvelleLigne &&
                        !jeton().estOp("=") && !jeton().estOp(";"))
                     avancer();
+                c->ordreDeclaration.push_back(nom);
                 if (dependantes) c->dependantes.push_back(nom);
                 else c->ordreProprietes.push_back(nom);
                 if (constantes) c->constantes.push_back(nom);
@@ -1383,6 +1438,20 @@ NoeudPtr Analyseur::primaire() {
             n->texte = t.texte;
             n->ligne = t.ligne;
             avancer();
+            // « methode@Parent(obj, args) », dans la methode de meme nom
+            // d'une sous-classe : la methode de la classe parente. Le nom
+            // entier se resout a l'appel (Interpreteur::appeler).
+            if (n->texte == nomFonction_ && jeton().estOp("@") && !jeton().espaceAvant &&
+                jeton(1).genre == Genre::Ident && !jeton(1).espaceAvant) {
+                avancer();
+                n->texte += "@" + jeton().texte;
+                avancer();
+                while (jeton().estOp(".") && jeton(1).genre == Genre::Ident) {
+                    avancer();
+                    n->texte += "." + jeton().texte;
+                    avancer();
+                }
+            }
             return n;
         }
         case Genre::MotCle: {

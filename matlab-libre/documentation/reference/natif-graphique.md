@@ -2,6 +2,62 @@
 
 Fonctions natives du groupe `graphique`.
 
+## `addpoints`
+
+```
+ADDPOINTS  Ajoute des points à une ligne animée.
+    ADDPOINTS(H,X,Y) prolonge la ligne H, que rend ANIMATEDLINE, des points
+    X et Y, deux vecteurs de même longueur. ADDPOINTS(H,X,Y,Z) la prolonge
+    dans l'espace. DRAWNOW les montre.
+
+    Syntaxe
+       addpoints(h,x,y)
+       addpoints(h,x,y,z)
+
+    Exemples
+       figure
+       h = animatedline('Marker', 'o');
+       addpoints(h, 1:5, 1:5);
+       addpoints(h, 6, 3);
+       numel(getpoints(h))             % 6
+       close
+
+    Voir aussi ANIMATEDLINE, GETPOINTS, CLEARPOINTS, DRAWNOW.
+```
+
+## `animatedline`
+
+```
+ANIMATEDLINE  Courbe qui grandit point par point.
+    H = ANIMATEDLINE ajoute à l'axe courant une courbe sans points, que
+    ADDPOINTS remplit et que DRAWNOW montre.
+    H = ANIMATEDLINE(X,Y) ou (X,Y,Z) la commence avec des points.
+    H = ANIMATEDLINE(...,Nom,Valeur) règle Color, LineStyle, LineWidth,
+    Marker... et MaximumNumPoints : au-delà, les plus vieux points tombent
+    (un million par défaut ; Inf les garde tous).
+    H = ANIMATEDLINE(AX,...) l'ajoute à l'axe AX.
+
+    Syntaxe
+       h = animatedline
+       h = animatedline(x,y)
+       h = animatedline(x,y,z)
+       h = animatedline(___,Name,Value)
+       h = animatedline(ax,___)
+
+    Exemples
+       figure
+       h = animatedline('Color', 'r', 'MaximumNumPoints', 100);
+       axis([0 4*pi -1 1]);
+       for x = linspace(0, 4*pi, 200)
+           addpoints(h, x, sin(x));
+           drawnow limitrate
+       end
+       numel(getpoints(h))             % 100
+       close
+
+    Voir aussi ADDPOINTS, GETPOINTS, CLEARPOINTS, DRAWNOW, PLOT.
+```
+
 ## `area`
 
 ```
@@ -209,6 +265,25 @@ CLA  Vide l'axe courant.
     Voir aussi CLF, CLOSE, HOLD, SUBPLOT.
 ```
 
+## `clearpoints`
+
+```
+CLEARPOINTS  Vide une ligne animée.
+    CLEARPOINTS(H) ôte tous les points de la ligne, qui reste dans l'axe.
+
+    Syntaxe
+       clearpoints(h)
+
+    Exemples
+       figure
+       h = animatedline(1:4, 1:4);
+       clearpoints(h);
+       isempty(getpoints(h))           % 1
+       close
+
+    Voir aussi ANIMATEDLINE, ADDPOINTS, GETPOINTS.
+```
+
 ## `clf`
 
 ```
@@ -333,6 +408,38 @@ COLORMAP  Palette de couleurs.
        imagesc(peaks(40)); colormap('hot'); colorbar
 
     Voir aussi COLORBAR, CLIM, IMAGESC, SURF, SHADING.
+```
+
+## `colororder`
+
+```
+COLORORDER  Ordre des couleurs des courbes.
+    COLORORDER(C) donne aux axes de la figure courante les couleurs que
+    leurs courbes prennent tour à tour : une matrice de lignes [r v b],
+    ou des noms et des codes, ["red" "#00A0FF" "k"]. Les courbes déjà
+    tracées qui avaient pris leur couleur dans l'ordre en changent ; celles
+    à qui le programme en a donné une la gardent.
+    COLORORDER('gem') ou COLORORDER('default') reprend l'ordre par défaut.
+    COLORORDER(CIBLE,...) vise une figure ou un axe. L'ordre d'un axe ne
+    survit à un nouveau tracé que sous HOLD ON.
+    C = COLORORDER et C = COLORORDER(CIBLE) rendent l'ordre en vigueur.
+
+    Syntaxe
+       colororder(C)
+       colororder(nom)
+       colororder(cible,___)
+       C = colororder
+       C = colororder(cible)
+
+    Exemples
+       figure
+       plot(1:3, magic(3));
+       colororder([0.8 0.1 0.1; 1 0.5 0; 0.5 0.2 0.8]);
+       colororder(["red" "blue"]);
+       C = colororder                  % [1 0 0; 0 0 1]
+       close
+
+    Voir aussi ORDEREDCOLORS, LINES, COLORMAP, PLOT, YYAXIS.
 ```
 
 ## `contour`
@@ -795,6 +902,27 @@ GETCURSORINFO  Les bulles de données d'une figure.
     Voir aussi DATACURSORMODE, DATATIP.
 ```
 
+## `getpoints`
+
+```
+GETPOINTS  Points d'une ligne animée.
+    [X,Y] = GETPOINTS(H) et [X,Y,Z] = GETPOINTS(H) rendent les points de la
+    ligne en vecteurs lignes ; Z est nul dans le plan.
+
+    Syntaxe
+       [x,y] = getpoints(h)
+       [x,y,z] = getpoints(h)
+
+    Exemples
+       figure
+       h = animatedline(1:4, [2 4 6 8]);
+       [x,y] = getpoints(h);
+       y                               % [2 4 6 8]
+       close
+
+    Voir aussi ANIMATEDLINE, ADDPOINTS, CLEARPOINTS.
+```
+
 ## `ginput`
 
 ```
@@ -951,14 +1079,21 @@ HOLD  Conserve ou efface le tracé précédent.
 ```
 IMAGE  Affiche une matrice comme une image.
     IMAGE(C) affiche C, chaque élément étant un indice dans la palette.
-    IMAGE(X,Y,C) place l'image dans le repère.
+    IMAGE(X,Y,C) place l'image dans le repère : le premier et le dernier
+    élément de X donnent le centre de ses colonnes extrêmes, ceux de Y le
+    centre de ses lignes extrêmes. Un scalaire place C(1,1), chaque élément
+    suivant une unité plus loin.
+    IMAGE('CData',C,'XData',X,'YData',Y), la forme de bas niveau, ajoute
+    l'image sans remplacer ce qui est tracé ni retourner l'axe des y.
 
     Syntaxe
        image(C)
        image(x,y,C)
+       image('CData',C)
 
     Exemples
        image(magic(8)); colormap(gray); axis image
+       plot([0 5], [0 5]); image('CData', magic(3), 'XData', [1 2], 'YData', [3 4]);
 
     Voir aussi IMAGESC, COLORMAP, COLORBAR, IMSHOW.
 ```
@@ -1113,6 +1248,33 @@ LINE  Ajoute une courbe sans effacer ce qui est tracé.
     Voir aussi PLOT, XLINE, YLINE, HOLD, PATCH.
 ```
 
+## `linkaxes`
+
+```
+LINKAXES  Tient égales les bornes de plusieurs axes.
+    LINKAXES(AX) lie les bornes en x, y et z des axes du tableau AX : zoomer
+    dans l'un ou écrire ses bornes les change dans tous. Les premières
+    bornes communes contiennent celles de tous les axes.
+    LINKAXES(AX,DIM) ne lie que 'x', 'y', 'z', 'xy', 'xz' ou 'yz'.
+    LINKAXES(AX,'off') défait tous les liens de ces axes.
+
+    Syntaxe
+       linkaxes(ax)
+       linkaxes(ax,dim)
+       linkaxes(ax,'off')
+
+    Exemples
+       figure
+       ax1 = subplot(2,1,1); plot(0:10, (0:10).^2);
+       ax2 = subplot(2,1,2); plot(0:10, sqrt(0:10));
+       linkaxes([ax1 ax2], 'x');
+       ax1.XLim = [2 5];
+       ax2.XLim                        % [2 5]
+       close
+
+    Voir aussi LINKPROP, SUBPLOT, XLIM, YLIM, AXIS.
+```
+
 ## `loglog`
 
 ```
@@ -1171,6 +1333,18 @@ matlibre_cote_axe  Poignee d'un cote d'un axe a deux ordonnees.
 matlibre_figures_ouvertes  Numeros des figures ouvertes.
 ```
 
+## `matlibre_getframe`
+
+```
+matlibre_getframe  Les pixels d'une figure ou d'un axe (interne a GETFRAME).
+```
+
+## `matlibre_lien`
+
+```
+matlibre_lien  Enregistre un lien de linkprop.
+```
+
 ## `matlibre_outil_souris`
 
 ```
@@ -1212,6 +1386,12 @@ MATLIBRE_PATCH  Faces d'un patch, sans effacer le tracé.
     Voir aussi PATCH, FILL3.
 ```
 
+## `matlibre_region`
+
+```
+matlibre_region  Une bande a travers l'axe (interne a XREGION et YREGION).
+```
+
 ## `matlibre_svg`
 
 ```
@@ -1243,6 +1423,24 @@ MESH  Maillage d'une surface, en perspective.
        mesh(X, Y, peaks(X, Y));
 
     Voir aussi SURF, MESHC, MESHZ, SHADING, VIEW, PLOT3.
+```
+
+## `orderedcolors`
+
+```
+ORDEREDCOLORS  Couleurs d'une palette nommée.
+    C = ORDEREDCOLORS(NOM) rend les couleurs de la palette, une par
+    ligne : "gem", l'ordre par défaut des courbes, ou "reef".
+
+    Syntaxe
+       C = orderedcolors(nom)
+
+    Exemples
+       C = orderedcolors("gem");
+       size(C)                         % 7  3
+       C(1,:)                          % 0  0.4470  0.7410
+
+    Voir aussi COLORORDER, LINES.
 ```
 
 ## `pcolor`
@@ -1650,9 +1848,15 @@ SURF  Surface pleine, en perspective.
 TEXT  Écrit du texte dans les axes.
     TEXT(X,Y,TEXTE) place le texte au point (X,Y) ; TEXT(X,Y,Z,TEXTE) au
     point de l'espace (X,Y,Z), que la perspective projette.
+    Pour un point, une cellule, un tableau de string ou une matrice de
+    char donne les lignes du texte ; sprintf('\n') coupe aussi. Pour
+    plusieurs points — X et Y des vecteurs —, une cellule donne le texte de
+    chacun ; une cellule imbriquée, plusieurs lignes.
     TEXT(...,'Nom',Valeur) règle 'FontSize', 'Color',
-    'HorizontalAlignment' et 'Interpreter'. Le texte passe par
-    l'interprète TeX, comme TITLE l'explique.
+    'HorizontalAlignment' ('left' par défaut, 'center', 'right'),
+    'VerticalAlignment' ('middle' par défaut, 'top', 'cap', 'baseline',
+    'bottom') et 'Interpreter'. Le texte passe par l'interprète TeX, comme
+    TITLE l'explique.
 
     Syntaxe
        text(x,y,texte)
@@ -1663,6 +1867,8 @@ TEXT  Écrit du texte dans les axes.
        plot(1:10);
        text(5, 5, 'ici', 'FontSize', 14, 'Color', 'r');
        text(2, 8, '\leftarrow y = x^2 au voisinage');
+       text(7, 3, {'deux', 'lignes'}, 'HorizontalAlignment', 'center');
+       text([1 2], [9 9], {'un', 'deux'});
 
     Voir aussi TITLE, XLABEL, LEGEND.
 ```
@@ -1671,7 +1877,8 @@ TEXT  Écrit du texte dans les axes.
 
 ```
 TITLE  Titre des axes.
-    TITLE(TEXTE) écrit un titre au-dessus des axes courants, en gras.
+    TITLE(TEXTE) écrit un titre au-dessus des axes courants, en gras ;
+    une cellule ou un tableau de string, une ligne par élément.
     TITLE(AX,TEXTE) le pose sur les axes AX.
     TITLE(TEXTE,'Nom',Valeur) règle 'FontSize' et 'Interpreter' ; 'Color'
     et 'FontWeight' sont acceptés sans effet.
@@ -1691,6 +1898,7 @@ TITLE  Titre des axes.
        plot(1:10); title('Ma courbe');
        title(sprintf('n = %d', 10));
        title('Grand', 'FontSize', 16);
+       title({'Première ligne', 'Seconde ligne'});
        title('Réponse en \omega, gain K_p^2');
        title('nom_de_fichier.m', 'Interpreter', 'none');
 

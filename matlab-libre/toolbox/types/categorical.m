@@ -319,9 +319,17 @@ classdef categorical
             switch s(1).type
                 case '()'
                     ind = s(1).subs;
+                    if isa(valeur, 'double') && isequal(size(valeur), [0 0])
+                        % c(i) = [] supprime les elements.
+                        c.Codes(ind{:}) = [];
+                        return
+                    end
                     textes = categorical.enTextes(valeur);
                     codes = zeros(size(textes));
                     for k = 1:numel(textes)
+                        if any(strcmp(textes{k}, {'', '<undefined>'}))
+                            continue     % code 0 : aucune catégorie
+                        end
                         j = find(strcmp(textes{k}, c.Noms), 1);
                         if isempty(j)
                             if c.Protected

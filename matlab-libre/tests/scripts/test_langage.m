@@ -95,6 +95,24 @@ assert(p == 1);
 % cellfun et arrayfun.
 assert(isequal(cellfun(@numel, {'a', 'bb', 'ccc'}), [1 2 3]));
 assert(isequal(arrayfun(@(v) v^2, 1:3), [1 4 9]));
+% Sans sortie demandee, la fonction peut n'en rendre aucune.
+assert(strcmp(strtrim(evalc('arrayfun(@(v) fprintf(''%d;'', v), 1:3)')), '1;2;3;'));
+assert(strcmp(strtrim(evalc('cellfun(@(v) disp(v), {''a''})')), 'a'));
+% Le tableau a la classe des resultats, qui doit etre la meme pour tous.
+assert(strcmp(arrayfun(@(v) char(v), 65:67), 'ABC') && isa(arrayfun(@int8, 1:2), 'int8'));
+assert(isequal(arrayfun(@(v) intmax('int64') - v, int64([0 1]')), intmax('int64') - int64([0 1]')));
+assert(isequal(cellfun(@(c) string(c), {'a', 'b'; 'c', 'd'}), ["a" "b"; "c" "d"]));
+champs = arrayfun(@(v) struct('n', v), 1:3);
+assert(isstruct(champs) && isequal([champs.n], 1:3));
+leve = '';
+try
+    q = arrayfun(@(v) disp(v), []);
+    q = cellfun(@(c) c, {1, 'a'});
+catch err
+    leve = err.identifier;
+end
+assert(strcmp(leve, 'MatLibre:cellfun:classesDifferentes') && isequal(q, []));
+clear champs q
 r = cellfun(@(v) v * 2, {1, 2}, 'UniformOutput', false);
 assert(r{2} == 4);
 
@@ -213,6 +231,29 @@ sortieCmd = evalc('commandeDEssai /a/b-c-5bbd/d');
 assert(~isempty(strfind(sortieCmd, '/a/b-c-5bbd/d')));
 sortieCmd = evalc('commandeDEssai \\serveur\\part');
 assert(~isempty(strfind(sortieCmd, '\\serveur\\part')));
+% De meme tout operateur colle au mot et detache du nom : « ls ./d »
+% appelle ls('./d') (page « Choose Command Syntax or Function Syntax »).
+for motCmd = {'./d', '../a/b.m', '..', '.', '*.m', '*x', '==d', '<d', '.^2', '--help'}
+    sortieCmd = evalc(['commandeDEssai ' motCmd{1}]);
+    assert(~isempty(strfind(sortieCmd, motCmd{1})), motCmd{1});
+end
+% L'espace de travail compte : a l'invite, « a -b » soustrait.
+dixCmd = 10; deuxCmd = 2;
+assert(eval('dixCmd -deuxCmd') == 8);
+eval('dixCmd ./deuxCmd;');
+assert(ans == 5);
+eval('dixCmd *deuxCmd;');
+assert(ans == 20);
+% Un script lit les variables de qui l'appelle ; un signe egal affecte.
+dossierCmd = tempname; mkdir(dossierCmd);
+fid = fopen(fullfile(dossierCmd, 'scriptOperateur.m'), 'w');
+fprintf(fid, 'dixCmd ./deuxCmd;\nquotientCmd = ans;\nficheCmd .nom = ''x'';\n');
+fclose(fid);
+addpath(dossierCmd);
+scriptOperateur;
+assert(quotientCmd == 5 && strcmp(ficheCmd.nom, 'x'));
+rmpath(dossierCmd);
+rmdir(dossierCmd, 's');
 % Une variable, elle, se divise toujours : les espaces ne changent rien.
 sixDivise = 6; troisDivise = 3;
 assert(sixDivise /troisDivise == 2);
@@ -489,10 +530,17 @@ for hostile = {struct(), @sin}
     assert(refuse);
 end
 
-% « transpose », lui, doit accepter une cellule — la transposer est
-% legitime — et refuser ce qui n'a pas de forme de tableau.
+% « transpose », comme « .' », accepte une cellule, un tableau de structures
+% ou d'objets, et refuse ce qui n'a pas de forme de tableau. De meme pour
+% ce qui range autrement les elements d'un tableau.
 assert(isequal(size(transpose({1, 2})), [2 1]));
-for hostile = {struct(), @sin}
+trois = struct('n', {1, 2, 3});
+assert(isequal(size(transpose(trois)), [3 1]) && isequal(size(permute(trois, [2 1])), [3 1]));
+assert(isequal([fliplr(trois).n], [3 2 1]) && isequal(size(rot90(trois)), [3 1]));
+decale = circshift(trois, 1);
+assert(isequal([decale.n], [3 1 2]) && isequal(size(flipud(trois)), [1 3]));
+clear trois decale
+for hostile = {@sin}
     refuse = false;
     try
         transpose(hostile{1});
@@ -734,10 +782,7 @@ assert(iscell(enCellule) && strcmp(enCellule{1}, 'p+q'));
 prealloue = strings(1, 3);
 assert(isequal(size(prealloue), [1 3]));
 assert(isequal(strlength(prealloue), [0 0 0]));
-% MatLibre n'a pas de chaine manquante distincte de la chaine vide :
-% ISMISSING marque donc les cases fraichement preallouees. C'est une
-% difference avec MATLAB, documentee dans ISMISSING.
-assert(all(ismissing(prealloue)));
+assert(~any(ismissing(prealloue)));
 assert(isequal(size(strings(2)), [2 2]));
 assert(isequal(size(strings()), [1 1]));
 % dir comme MATLAB : « . » et « .. » en tete d'un dossier (l'idiome
@@ -931,6 +976,27 @@ catch
 end
 assert(refusNettoyage);
 disp('onCleanup : ok');
+
+% « The colon is equivalent to using 1:end for that dimension » : x(:) = v
+% remplit un tableau vide sans l'agrandir, et 0 x 3 reste 0 x 3.
+x = zeros(0, 3);
+x(:) = 5;
+assert(isequal(size(x), [0 3]), 'x(:) = v garde la forme d''un tableau vide');
+x = zeros(1, 0);
+try
+    x(:) = [1 2 3];
+    error('essai:rien', 'aucune erreur');
+catch err
+    assert(~strcmp(err.identifier, 'essai:rien') && isequal(size(x), [1 0]), ...
+           'trois valeurs ne tiennent pas dans un tableau vide');
+end
+c = cell(1, 0);
+c(:) = {4};
+assert(isequal(size(c), [1 0]));
+x = [];
+x(:) = [1 2 3];
+assert(isequal(x, [1 2 3]), 'une matrice nulle prend la taille de la valeur');
+disp('x(:) = v sur un vide : ok');
 
 
 %% ------------------------- une poignee appelee en instruction

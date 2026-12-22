@@ -45,6 +45,7 @@ function modele = replace_block(modele, ancien, nouveau, varargin)
             continue
         end
         gardes = struct();
+        masques = {};
         anciens = fieldnames(modele.blocs{i}.parametres);
         for k = 1:numel(anciens)
             canon = matlibre_sl_catalogue('parametre', nouveau, anciens{k});
@@ -59,9 +60,16 @@ function modele = replace_block(modele, ancien, nouveau, varargin)
                       'A %s block does not have a parameter named ''%s''.', nouveau.affiche, ...
                       char(varargin{k}));
             end
-            gardes.(canon) = varargin{k + 1};
+            if isempty(matlibre_sl_masque('canon', canon))
+                gardes.(canon) = varargin{k + 1};
+            else
+                masques(end + 1, :) = {canon, varargin{k + 1}}; %#ok<AGROW>
+            end
         end
         modele.blocs{i}.type = nouveau.type;
         modele.blocs{i}.parametres = gardes;
+        for k = 1:size(masques, 1)
+            modele.blocs{i} = matlibre_sl_masque('regler', modele.blocs{i}, masques{k, :});
+        end
     end
 end

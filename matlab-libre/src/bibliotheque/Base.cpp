@@ -4,6 +4,7 @@
 #include <cstring>
 #include <memory>
 #include <random>
+#include <set>
 #include <sstream>
 
 #include "matlibre/Bibliotheque.h"
@@ -12,6 +13,7 @@
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 namespace {
@@ -419,12 +421,10 @@ FONCTION(fnColon) {
 FONCTION(fnRepmat) {
     INUTILISE
     exigerArguments(args, 2, 0, "repmat");
-    // Les structures et les objets de valeur sont admis — MATLAB les
-    // repete comme n'importe quel tableau, et le corps ci-dessous sait le
-    // faire. Un objet poignee ne l'est pas : ses copies designeraient un
-    // meme objet, ce que le rangement par champs ne sait pas dire.
-    if ((args[0].classe == Classe::Objet && args[0].poigneeObjet) ||
-        args[0].classe == Classe::Fonction)
+    // Les structures et les objets sont admis — MATLAB les repete comme
+    // n'importe quel tableau. Les copies d'un objet « handle » designent
+    // toutes le meme.
+    if (args[0].classe == Classe::Fonction)
         erreur("MATLAB:UndefinedFunction",
                formater("Undefined function '%s' for input arguments of type '%s'.",
                         "repmat", args[0].classeNom().c_str()));
@@ -436,6 +436,8 @@ FONCTION(fnRepmat) {
     rep.resize(nd, 1);
     for (std::size_t k = 0; k < nd; ++k) rd[k] = vd[k] * rep[k];
     Valeur r = v;
+    const bool poignees = v.classe == Classe::Objet && v.poigneeObjet;
+    r.versTableauPoignees();
     r.dims = rd;
     std::size_t n = produitDims(rd);
     switch (v.classe) {
@@ -443,6 +445,10 @@ FONCTION(fnRepmat) {
         case Classe::Chaine: r.chaines.assign(n, std::string()); break;
         case Classe::Structure:
         case Classe::Objet:
+            if (poignees) {
+                r.cellules.assign(n, Valeur::vide());
+                break;
+            }
             r.detacherStructure();
             for (auto& kv : r.st->champs) kv.second.assign(n, Valeur::vide());
             break;
@@ -465,6 +471,10 @@ FONCTION(fnRepmat) {
             case Classe::Chaine: r.chaines[k] = v.chaines[src]; break;
             case Classe::Structure:
             case Classe::Objet:
+                if (poignees) {
+                    r.cellules[k] = v.poigneeA(src);
+                    break;
+                }
                 for (auto& kv : r.st->champs) {
                     const auto& source = v.st->champs.at(kv.first);
                     kv.second[k] = src < source.size() ? source[src] : Valeur::vide();
@@ -477,6 +487,7 @@ FONCTION(fnRepmat) {
         }
     }
     r.normaliserDims();
+    r.simplifierPoignees();  // « repmat(h, 1, 1) » est h
     return {r};
 }
 
@@ -524,27 +535,48 @@ FONCTION(fnReshape) {
     return {reshaperVers(args[0], d)};
 }
 
+// PERMUTE, FLIP, ROT90... ne font que ranger autrement les elements d'un
+// tableau. Pour un tableau de structures ou d'objets, on range donc les
+// rangs, et c'est l'indexation qui deplace les elements : FAIRE rend, d'un
+// tableau de nombres, le tableau range.
+template <typename F>
+Valeur rangerAutrement(Interpreteur& it, const Valeur& v, F faire) {
+    if (!v.estStructure()) return faire(v);
+    // Une table, une date : la classe range ses elements a sa facon, et
+    // l'objet n'est pas le tableau qu'il parait.
+    const auto def = v.classe == Classe::Objet ? it.classeDe(v) : nullptr;
+    if (def && def->aMethode("subsref"))
+        erreur("MATLAB:UndefinedFunction",
+               "Undefined function for input arguments of type '" + v.classeNom() + "'.");
+    Valeur rangs = Valeur::matriceDims(v.dims);
+    for (std::size_t k = 0; k < rangs.re.size(); ++k) rangs.re[k] = (double)(k + 1);
+    rangs = faire(rangs);
+    const Dims forme = rangs.dims;
+    std::vector<Valeur> idx{std::move(rangs)};
+    return reshaperVers(it.indexer(v, idx, '('), forme);
+}
+
 FONCTION(fnPermute) {
     INUTILISE
     exigerArguments(args, 2, 2, "permute");
-    exigerSansObjet(args[0], "permute");
+    exigerSansFonction(args[0], "permute");
     if (args.size() > 1) exigerNumerique(args[1], "permute");
     exigerPermutation(args[1], args[0], "permute");
     std::vector<int> ordre;
     for (std::size_t k = 0; k < args[1].nelem(); ++k) ordre.push_back((int)args[1].re[k] - 1);
-    return {permuterDims(args[0], ordre)};
+    return {rangerAutrement(it, args[0], [&](const Valeur& v) { return permuterDims(v, ordre); })};
 }
 
 FONCTION(fnIpermute) {
     INUTILISE
     exigerArguments(args, 2, 2, "ipermute");
-    exigerSansObjet(args[0], "ipermute");
+    exigerSansFonction(args[0], "ipermute");
     if (args.size() > 1) exigerNumerique(args[1], "ipermute");
     exigerPermutation(args[1], args[0], "ipermute");
     std::vector<int> ordre((std::size_t)args[1].nelem());
     for (std::size_t k = 0; k < args[1].nelem(); ++k)
         ordre[(std::size_t)((int)args[1].re[k] - 1)] = (int)k;
-    return {permuterDims(args[0], ordre)};
+    return {rangerAutrement(it, args[0], [&](const Valeur& v) { return permuterDims(v, ordre); })};
 }
 
 FONCTION(fnSqueeze) {
@@ -561,7 +593,7 @@ FONCTION(fnSqueeze) {
 FONCTION(fnCircshift) {
     INUTILISE
     exigerArguments(args, 2, 3, "circshift");
-    exigerSansObjet(args[0], "circshift");
+    exigerSansFonction(args[0], "circshift");
     for (std::size_t k = 1; k < args.size(); ++k) exigerNumerique(args[k], "circshift");
     // Un decalage fractionnaire n'a pas de sens : il etait tronque en
     // silence, si bien que circshift(x, 1.5) decalait de un sans le dire.
@@ -569,42 +601,43 @@ FONCTION(fnCircshift) {
         if (args[1].re[k] != std::floor(args[1].re[k]) || !std::isfinite(args[1].re[k]))
             erreur("MATLAB:circshift:InvalidShiftType",
                    "Shift amount must consist of integers.");
-    const Valeur& v = args[0];
-    Dims d = v.dims;
-    std::vector<int> decalages(d.size(), 0);
-    if (args.size() >= 3) {
-        int dim = (int)args[2].scal() - 1;
-        if (dim >= 0 && dim < (int)d.size()) decalages[(std::size_t)dim] = (int)args[1].scal();
-    } else if (args[1].nelem() == 1) {
-        int dim = dimensionParDefaut(v);
-        decalages[(std::size_t)dim] = (int)args[1].scal();
-    } else {
-        for (std::size_t k = 0; k < args[1].nelem() && k < d.size(); ++k)
-            decalages[k] = (int)args[1].re[k];
-    }
-    Valeur r = v;
-    std::size_t n = v.nelem();
-    std::vector<std::size_t> pas(d.size(), 1);
-    for (std::size_t k = 1; k < d.size(); ++k) pas[k] = pas[k - 1] * (std::size_t)d[k - 1];
-    for (std::size_t k = 0; k < n; ++k) {
-        std::size_t reste = k, src = 0;
-        for (std::size_t dd = 0; dd < d.size(); ++dd) {
-            long long taille = std::max(1, d[dd]);
-            long long coord = (long long)(reste % (std::size_t)taille);
-            reste /= (std::size_t)taille;
-            long long o = ((coord - decalages[dd]) % taille + taille) % taille;
-            src += (std::size_t)o * pas[dd];
+    return {rangerAutrement(it, args[0], [&](const Valeur& v) {
+        Dims d = v.dims;
+        std::vector<int> decalages(d.size(), 0);
+        if (args.size() >= 3) {
+            int dim = (int)args[2].scal() - 1;
+            if (dim >= 0 && dim < (int)d.size()) decalages[(std::size_t)dim] = (int)args[1].scal();
+        } else if (args[1].nelem() == 1) {
+            int dim = dimensionParDefaut(v);
+            decalages[(std::size_t)dim] = (int)args[1].scal();
+        } else {
+            for (std::size_t k = 0; k < args[1].nelem() && k < d.size(); ++k)
+                decalages[k] = (int)args[1].re[k];
         }
-        switch (v.classe) {
-            case Classe::Cellule: r.cellules[k] = v.cellules[src]; break;
-            case Classe::Chaine: r.chaines[k] = v.chaines[src]; break;
-            default:
-                r.re[k] = v.re[src];
-                if (!r.im.empty()) r.im[k] = v.im[src];
-                break;
+        Valeur r = v;
+        std::size_t n = v.nelem();
+        std::vector<std::size_t> pas(d.size(), 1);
+        for (std::size_t k = 1; k < d.size(); ++k) pas[k] = pas[k - 1] * (std::size_t)d[k - 1];
+        for (std::size_t k = 0; k < n; ++k) {
+            std::size_t reste = k, src = 0;
+            for (std::size_t dd = 0; dd < d.size(); ++dd) {
+                long long taille = std::max(1, d[dd]);
+                long long coord = (long long)(reste % (std::size_t)taille);
+                reste /= (std::size_t)taille;
+                long long o = ((coord - decalages[dd]) % taille + taille) % taille;
+                src += (std::size_t)o * pas[dd];
+            }
+            switch (v.classe) {
+                case Classe::Cellule: r.cellules[k] = v.cellules[src]; break;
+                case Classe::Chaine: r.chaines[k] = v.chaines[src]; break;
+                default:
+                    r.re[k] = v.re[src];
+                    if (!r.im.empty()) r.im[k] = v.im[src];
+                    break;
+            }
         }
-    }
-    return {r};
+        return r;
+    })};
 }
 
 Valeur retourner(const Valeur& v, int dimension) {
@@ -638,40 +671,41 @@ Valeur retourner(const Valeur& v, int dimension) {
 FONCTION(fnFlip) {
     INUTILISE
     exigerArguments(args, 1, 2, "flip");
-    exigerSansObjet(args[0], "flip");
+    exigerSansFonction(args[0], "flip");
     int dim = args.size() > 1 ? (int)args[1].scal() - 1 : dimensionParDefaut(args[0]);
-    return {retourner(args[0], dim)};
+    return {rangerAutrement(it, args[0], [&](const Valeur& v) { return retourner(v, dim); })};
 }
 FONCTION(fnFliplr) {
     INUTILISE
-    exigerSansObjet(args[0], "fliplr");
-    return {retourner(args[0], 1)};
+    exigerSansFonction(args[0], "fliplr");
+    return {rangerAutrement(it, args[0], [](const Valeur& v) { return retourner(v, 1); })};
 }
 FONCTION(fnFlipud) {
     INUTILISE
-    exigerSansObjet(args[0], "flipud");
-    return {retourner(args[0], 0)};
+    exigerSansFonction(args[0], "flipud");
+    return {rangerAutrement(it, args[0], [](const Valeur& v) { return retourner(v, 0); })};
 }
 
 FONCTION(fnRot90) {
     INUTILISE
     exigerArguments(args, 1, 2, "rot90");
-    exigerSansObjet(args[0], "rot90");
+    exigerSansFonction(args[0], "rot90");
     int k = args.size() > 1 ? ((int)args[1].scal() % 4 + 4) % 4 : 1;
-    Valeur v = args[0];
-    for (int i = 0; i < k; ++i) v = retourner(transposer(v, false), 0);
-    return {v};
+    return {rangerAutrement(it, args[0], [k](Valeur v) {
+        for (int i = 0; i < k; ++i) v = retourner(transposer(v, false), 0);
+        return v;
+    })};
 }
 
 FONCTION(fnTranspose) {
     INUTILISE
     exigerArguments(args, 1, 1, "transpose");
-    exigerSansObjet(args[0], "transpose");
+    exigerSansFonction(args[0], "transpose");
     return {transposer(args[0], false)};
 }
 FONCTION(fnCtranspose) {
     INUTILISE
-    exigerSansObjet(args[0], "ctranspose");
+    exigerSansFonction(args[0], "ctranspose");
     return {transposer(args[0], true)};
 }
 
@@ -839,6 +873,20 @@ FONCTION(fnSubsref) {
                "The second argument to subsref must be a substruct with fields "
                "'type' and 'subs'.");
     for (std::size_t k = 0; k < n; ++k) {
+        if (k > 0 && courant.classe == Classe::Objet && courant.nelem() == 1) {
+            // Un autre objet, trouve en chemin, dont la classe definit
+            // subsref : c'est elle qui lit la suite. Dans
+            // « ds.getElement(1).Values.Data », la timetable ne porte pas de
+            // propriete Data, sa methode la trouve parmi ses variables.
+            const auto def = it.classeDe(courant);
+            if (def && def->aMethode("subsref") && !it.dansMethodeDe(courant.nomObjet)) {
+                Valeur rangs = Valeur::matriceDims({1, (int)(n - k)});
+                for (std::size_t r = k; r < n; ++r) rangs.re[r - k] = (double)(r + 1);
+                std::vector<Valeur> idx{std::move(rangs)};
+                const Valeur suite = it.indexer(chaine, idx, '(');
+                return it.appelerMethode(courant, "subsref", {suite}, nargout);
+            }
+        }
         std::string genre = chaine.champ("type", k).versTexte();
         const Valeur& subs = chaine.champ("subs", k);
         if (genre == ".") {
@@ -994,27 +1042,13 @@ Valeur convertirVers(const Valeur& v, Classe c) {
         return r;
     }
     if (c == Classe::Chaine) {
-        if (v.classe == Classe::Chaine) return v;
-        if (v.classe == Classe::Caractere) {
-            Valeur r;
-            r.classe = Classe::Chaine;
-            r.dims = {1, 1};
-            r.chaines = {v.versTexte()};
-            return r;
-        }
-        Valeur r;
-        r.classe = Classe::Chaine;
-        r.dims = v.dims;
-        r.chaines.resize(v.nelem());
-        for (std::size_t k = 0; k < v.nelem(); ++k) {
-            double x = v.re[k];
-            r.chaines[k] = (x == std::floor(x) && std::fabs(x) < 1e15)
-                               ? formater("%.0f", x)
-                               : formater("%g", x);
-        }
-        return r;
+        return enChaines(v);
     }
     if (c == Classe::Caractere && v.classe == Classe::Chaine) {
+        for (const auto& t : v.chaines)
+            if (chaineManquante(t))
+                erreur("MATLAB:string:CannotConvertMissingElementToChar",
+                       "Conversion from <missing> to character vector is not supported.");
         // char("2D") rend le texte, pas le code numerique : c'est une
         // conversion de representation, pas de valeur. Un tableau de
         // chaines devient une matrice de caracteres completee par des
@@ -1034,12 +1068,8 @@ Valeur convertirVers(const Valeur& v, Classe c) {
     }
     Valeur base = v;
     if (v.classe == Classe::Chaine) {
-        // "3.5" -> 3.5 ; sinon les codes de caractères.
-        Valeur r;
-        r.dims = v.dims;
-        r.re.resize(v.nelem());
-        for (std::size_t k = 0; k < v.nelem(); ++k) r.re[k] = std::atof(v.chaines[k].c_str());
-        base = r;
+        // "3.5" devient 3.5 ; un texte qui n'est pas un nombre, NaN.
+        base = nombresDeTextes(v.chaines, v.dims);
     }
     // Une structure, un objet ou une poignee ne portent aucun nombre :
     // les convertir donnait une valeur numerique sans donnees, dont la
@@ -1189,7 +1219,12 @@ static void lignesTexte(const Valeur& v, std::vector<std::string>& sortie) {
         return;
     }
     if (v.classe == Classe::Chaine) {
-        for (const auto& s : v.chaines) sortie.push_back(s);
+        for (const auto& s : v.chaines) {
+            if (chaineManquante(s))
+                erreur("MATLAB:string:CannotConvertMissingElementToChar",
+                       "Conversion from <missing> to character vector is not supported.");
+            sortie.push_back(s);
+        }
         return;
     }
     if (v.classe == Classe::Caractere && v.nlignes() > 1) {
@@ -1304,6 +1339,25 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     if (a.estStructure() || b.estStructure()) {
         if (!a.estStructure() || !b.estStructure()) return false;
         if (a.nelem() != b.nelem()) return false;
+        if (a.tableauPoignees() || b.tableauPoignees()) {
+            for (std::size_t k = 0; k < a.nelem(); ++k)
+                if (!egales(extraireElement(a, k), extraireElement(b, k), nanEgaux)) return false;
+            return true;
+        }
+        // Le même objet « handle » ; et deux objets qui se citent l'un
+        // l'autre ne se comparent pas sans fin.
+        if (a.poigneeObjet && b.poigneeObjet && a.st == b.st) return true;
+        static thread_local std::set<std::pair<const void*, const void*>> enCours;
+        struct Garde {
+            std::pair<const void*, const void*> cle;
+            bool pose = false;
+            ~Garde() { if (pose) enCours.erase(cle); }
+        } garde;
+        if (a.poigneeObjet && b.poigneeObjet) {
+            garde.cle = {a.st.get(), b.st.get()};
+            garde.pose = enCours.insert(garde.cle).second;
+            if (!garde.pose) return true;
+        }
         auto ca = a.champs(), cb = b.champs();
         std::sort(ca.begin(), ca.end());
         std::sort(cb.begin(), cb.end());
@@ -1316,7 +1370,12 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     if ((a.estTexte() || a.estChaine()) && (b.estTexte() || b.estChaine())) {
         if (a.classe == b.classe && a.classe == Classe::Chaine) {
             if (!memeDims(a.dims, b.dims)) return false;
-            return a.chaines == b.chaines;
+            for (std::size_t k = 0; k < a.chaines.size(); ++k) {
+                // isequal les tient pour différentes, isequaln pour égales.
+                if (!nanEgaux && chaineManquante(a.chaines[k])) return false;
+                if (a.chaines[k] != b.chaines[k]) return false;
+            }
+            return true;
         }
         return a.versTexte() == b.versTexte();
     }
@@ -1376,6 +1435,47 @@ FONCTION(fnValidateattributes) {
 }
 
 }  // namespace
+
+// Les pages de WHOS et de « Strategies for Efficient Use of Memory » donnent
+// les octets par classe, 16*nnz + 8*ncol + 8 pour un creux, et des exemples
+// de structures et de cellules : un en-tête de 120 octets par cellule ou par
+// champ de chaque élément. Le reste — chaînes, poignées de fonction — n'y
+// est pas écrit : même en-tête, plus les données.
+double octetsValeur(const Valeur& v) {
+    const double enTete = 120;
+    if (v.creux) {
+        const double element =
+            (v.classe == Classe::Logique ? 1 : 8) * (v.creux->imaginaire.empty() ? 1 : 2) + 8;
+        return element * (double)v.creux->ligne.size() + 8.0 * v.ncolonnes() + 8;
+    }
+    switch (v.classe) {
+        case Classe::Cellule: {
+            double n = enTete * (double)v.cellules.size();
+            for (const auto& c : v.cellules) n += octetsValeur(c);
+            return n;
+        }
+        case Classe::Chaine: {
+            double n = enTete * (double)v.chaines.size();
+            for (const auto& c : v.chaines) n += 2.0 * (double)c.size();
+            return n;
+        }
+        case Classe::Structure:
+        case Classe::Objet: {
+            // La page dit que la mémoire d'un objet handle n'est pas comptée.
+            if (v.poigneeObjet) return 8.0 * (double)v.nelem();
+            double n = 0;
+            if (v.st)
+                for (const auto& champ : v.st->champs) {
+                    n += enTete * (double)champ.second.size();
+                    for (const auto& c : champ.second) n += octetsValeur(c);
+                }
+            return n;
+        }
+        case Classe::Fonction: return enTete;
+        default:
+            return (double)octetsDe(v.classe) * (double)v.nelem() * (v.im.empty() ? 1 : 2);
+    }
+}
 
 Valeur convertirValeurVers(const Valeur& v, Classe c) { return convertirVers(v, c); }
 

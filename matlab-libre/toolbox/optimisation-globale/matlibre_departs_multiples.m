@@ -74,13 +74,27 @@ end
 
 function [x, valeur] = matlibre_resoudre_local(probleme, depart)
 %MATLIBRE_RESOUDRE_LOCAL Un départ, passé au solveur local nommé.
+    drapeau = 1;
     switch probleme.solver
-        case 'fmincon'
-            [x, valeur] = fmincon(probleme.objective, depart, probleme.Aineq, ...
-                                  probleme.bineq, probleme.Aeq, probleme.beq, ...
-                                  probleme.lb, probleme.ub, probleme.nonlcon);
-        case 'fminunc'
-            [x, valeur] = fminunc(probleme.objective, depart);
+        case {'fmincon', 'fminunc'}
+            try
+                if strcmp(probleme.solver, 'fmincon')
+                    [x, valeur, drapeau] = fmincon(probleme.objective, depart, ...
+                                                   probleme.Aineq, probleme.bineq, ...
+                                                   probleme.Aeq, probleme.beq, probleme.lb, ...
+                                                   probleme.ub, probleme.nonlcon);
+                else
+                    [x, valeur, drapeau] = fminunc(probleme.objective, depart);
+                end
+            catch err
+                % un départ tiré là où la fonction n'est pas définie ne
+                % compte pas ; toute autre erreur est celle de l'appelant
+                if ~endsWith(err.identifier, ':UndefinedAtX0')
+                    rethrow(err)
+                end
+                x = depart;
+                valeur = Inf;
+            end
         case 'lsqnonlin'
             x = lsqnonlin(probleme.objective, depart, probleme.lb, probleme.ub);
             residus = probleme.objective(x);
@@ -94,7 +108,7 @@ function [x, valeur] = matlibre_resoudre_local(probleme, depart)
                   'Solveur inconnu : %s.', probleme.solver);
     end
     valeur = double(valeur);
-    if ~isfinite(valeur)
+    if ~isfinite(valeur) || drapeau < 0      % pas de point admissible
         valeur = Inf;
     end
 end

@@ -1299,6 +1299,8 @@ void descendantsAxe(const Figure& f, const Axes& a, std::vector<Valeur>& sortie)
                              ? poigneeTexteTrace(f.numero, a.identifiant, s->identifiant)
                          : s->genre == GenreTrace::Lumiere
                              ? poigneeLumiere(f.numero, a.identifiant, s->identifiant)
+                         : s->animee
+                             ? poigneeAnimee(f.numero, a.identifiant, s->identifiant)
                              : poigneeLigne(f.numero, a.identifiant, s->identifiant));
         // Les bulles de données, enfants de leur série.
         enfantsBulles(f, a, *s, sortie);
@@ -1691,8 +1693,17 @@ FONCTION(fnDrawnow) {
     const bool sansRappels = !args.empty() && (args[0].estTexte() || args[0].estChaine()) &&
                              minuscules(args[0].versTexte()).find("nocallbacks") !=
                                  std::string::npos;
+    if (!sansRappels) traiterLiaisons(it);
     if (!sansRappels && it.crochetTraiterEvenements) it.crochetTraiterEvenements(it);
     return r;
+}
+
+// DELAI secondes après DEBUT, un an au plus : au-delà, la durée convertie
+// déborderait.
+std::chrono::steady_clock::time_point apres(std::chrono::steady_clock::time_point debut,
+                                            double delai) {
+    return debut + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                       std::chrono::duration<double>(std::min(delai, 3.2e7)));
 }
 
 // pause : au bureau, l'attente traite les gestes, comme dans MATLAB ; en
@@ -1702,21 +1713,26 @@ FONCTION(fnPause) {
         return precedentPause(it, args, nargout);
     const double s = args[0].scal();
     if (!(s >= 0) || !std::isfinite(s)) return precedentPause(it, args, nargout);
+    const auto debut = std::chrono::steady_clock::now();
     if (it.crochetAttenteInterface) {
         if (s == 0) {
+            traiterLiaisons(it);
             if (it.crochetTraiterEvenements) it.crochetTraiterEvenements(it);
         } else {
             it.crochetAttenteInterface(it, [] { return false; }, s);
         }
         return {};
     }
-    if (s >= 3600) return precedentPause(it, args, nargout);
-    const auto fin = std::chrono::steady_clock::now() + std::chrono::duration<double>(s);
+    if (s >= 3600 && !liaisonsASuivre(it)) return precedentPause(it, args, nargout);
+    const auto fin = apres(debut, s);
     for (;;) {
         verifierInterruption();
+        const bool liaisons = liaisonsASuivre(it);
+        if (liaisons) traiterLiaisons(it, fin);
         const auto reste = fin - std::chrono::steady_clock::now();
         if (reste <= std::chrono::steady_clock::duration::zero()) break;
-        const std::chrono::steady_clock::duration tranche = std::chrono::milliseconds(50);
+        const std::chrono::steady_clock::duration tranche =
+            std::chrono::milliseconds(liaisons ? 5 : 50);
         std::this_thread::sleep_for(reste < tranche ? reste : tranche);
     }
     return {};
@@ -1807,10 +1823,11 @@ int figureDesignee(Interpreteur& it, const Valeur& v) {
 
 // Dort DELAI secondes par tranches, pour qu'un Ctrl-C l'interrompe, ou
 // jusqu'à ce que FINI tienne.
-void dormir(double delai, const std::function<bool()>& fini) {
-    const auto fin = std::chrono::steady_clock::now() + std::chrono::duration<double>(delai);
+void dormir(Interpreteur& it, double delai, const std::function<bool()>& fini) {
+    const auto fin = apres(std::chrono::steady_clock::now(), delai);
     while (!fini()) {
         verifierInterruption();
+        if (traiterLiaisons(it, fin) && fini()) break;
         const auto reste = fin - std::chrono::steady_clock::now();
         if (reste <= std::chrono::steady_clock::duration::zero()) break;
         const std::chrono::steady_clock::duration tranche = std::chrono::milliseconds(50);
@@ -1857,7 +1874,7 @@ FONCTION(fnUiAttendre) {
         return {};
     }
     if (delai >= 0) {
-        dormir(delai, fini);
+        dormir(it, delai, fini);
         return {};
     }
     const auto f = it.figures.find(figure);

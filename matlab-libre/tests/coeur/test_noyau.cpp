@@ -12,6 +12,12 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <cstdlib>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #include "matlibre/Affichage.h"
 #include "matlibre/AlgebreLineaire.h"
 #include "matlibre/Analyseur.h"
@@ -746,6 +752,108 @@ void testPointage() {
     }
 }
 
+// Un port série sans matériel : un pseudo-terminal, dont ce test tient
+// l'autre bout.
+void testPortSerie() {
+#ifndef _WIN32
+    const int maitre = posix_openpt(O_RDWR | O_NOCTTY);
+    if (maitre < 0 || grantpt(maitre) != 0 || unlockpt(maitre) != 0) {
+        if (maitre >= 0) close(maitre);
+        std::cout << "  pas de pseudo-terminal ici\n";
+        return;
+    }
+    const std::string port = ptsname(maitre);
+    Interpreteur it;
+    std::ostringstream sortie;
+    it.installerBibliotheque();
+    it.definirSortie(&sortie);
+    auto appeler = [&](const std::string& nom, const std::vector<Valeur>& args, int sorties = 1) {
+        return it.appeler(nom, args, sorties);
+    };
+    {
+        auto l = appeler("matlibre_serie_ouvrir",
+                         {Valeur::texte(port), Valeur::scalaire(9600), Valeur::texte("none"),
+                          Valeur::scalaire(8), Valeur::scalaire(1), Valeur::texte("none")}, 2);
+        const Valeur numero = l[0];
+        // Vers l'appareil, octets 10 et 13 compris : rien n'est traduit.
+        const std::string envoi("a\n\r\0b", 5);
+        Valeur octets = Valeur::ligne(std::vector<double>(envoi.size()));
+        for (std::size_t k = 0; k < envoi.size(); ++k) octets.re[k] = (unsigned char)envoi[k];
+        octets.classe = Classe::UInt8;
+        auto n = appeler("matlibre_liaison_ecrire", {numero, octets, Valeur::scalaire(5)});
+        verifier(n[0].scal() == 5, "port serie : cinq octets ecrits");
+        std::string lus;
+        char tampon[64];
+        while (lus.size() < envoi.size()) {
+            const auto r = read(maitre, tampon, sizeof tampon);
+            if (r <= 0) break;
+            lus.append(tampon, (std::size_t)r);
+        }
+        verifier(lus == envoi, "port serie : les octets arrivent tels quels");
+        // Depuis l'appareil : une ligne, puis des octets.
+        const std::string reponse = "3.300\r\nXYZ";
+        verifier(write(maitre, reponse.data(), reponse.size()) == (long)reponse.size(),
+                 "port serie : l'appareil repond");
+        Valeur fin = Valeur::ligne({13, 10});
+        fin.classe = Classe::UInt8;
+        auto ligne = appeler("matlibre_liaison_ligne", {numero, fin, Valeur::scalaire(5)}, 2);
+        verifier(ligne[1].vrai() && ligne[0].nelem() == 5 && ligne[0].re[0] == '3',
+                 "port serie : une ligne sans sa fin");
+        auto reste = appeler("matlibre_liaison_lire",
+                             {numero, Valeur::scalaire(3), Valeur::scalaire(5),
+                              Valeur::scalaire(1)});
+        verifier(reste[0].nelem() == 3 && reste[0].re[2] == 'Z', "port serie : le reste");
+        // Rien n'arrive : le délai rend la main.
+        auto rien = appeler("matlibre_liaison_lire",
+                            {numero, Valeur::scalaire(3), Valeur::scalaire(0.05),
+                             Valeur::scalaire(1)});
+        verifier(rien[0].nelem() == 0, "port serie : le delai");
+        // Un second serialport sur le même port échoue, même pour
+        // l'administrateur.
+        bool refuse = false;
+        try {
+            appeler("matlibre_serie_ouvrir",
+                    {Valeur::texte(port), Valeur::scalaire(9600), Valeur::texte("none"),
+                     Valeur::scalaire(8), Valeur::scalaire(1), Valeur::texte("none")}, 2);
+        } catch (const ErreurMatlab& e) {
+            refuse = e.identifiant == "MATLAB:serialport:serialport:ConnectionFailed";
+        }
+        verifier(refuse, "port serie : le port n'est qu'a un");
+        appeler("matlibre_serie_regler",
+                {numero, Valeur::scalaire(115200), Valeur::texte("even"), Valeur::scalaire(7),
+                 Valeur::scalaire(2), Valeur::texte("software")}, 0);
+        // L'appareil débranché : la liaison le dit.
+        close(maitre);
+        auto etat = appeler("matlibre_liaison_etat", {numero}, 2);
+        verifier(!etat[1].vrai(), "port serie : un appareil debranche");
+    }
+    bool refuse = false;
+    try {
+        appeler("matlibre_serie_ouvrir",
+                {Valeur::texte("/dev/null"), Valeur::scalaire(9600), Valeur::texte("none"),
+                 Valeur::scalaire(8), Valeur::scalaire(1), Valeur::texte("none")}, 2);
+    } catch (const ErreurMatlab&) {
+        refuse = true;
+    }
+    verifier(refuse, "port serie : un fichier qui n'est pas un port");
+#endif
+}
+
+// Le drapeau d'interruption du fil part avec l'interpreteur qui l'a pose.
+void testInterruption() {
+    {
+        Interpreteur it;
+        it.armerInterruption();
+        verifier(drapeauInterruption() != nullptr, "interruption : le drapeau est pose");
+    }
+    verifier(drapeauInterruption() == nullptr, "interruption : et part avec l'interpreteur");
+    Interpreteur a;
+    a.armerInterruption();
+    { Interpreteur b; }
+    verifier(drapeauInterruption() == &a.interruption,
+             "interruption : un autre interpreteur n'y touche pas");
+}
+
 int main() {
     matlibre::ConsoleUtf8 console;
     struct Cas {
@@ -760,7 +868,8 @@ int main() {
         {"signal", testSignal},         {"erreurs", testErreurs},
         {"suggestion", testSuggestion}, {"edition de ligne", testEditionLigne},
         {"tramage", testTramage},       {"pile", testPile},
-        {"pointage", testPointage},
+        {"pointage", testPointage},     {"port serie", testPortSerie},
+        {"interruption", testInterruption},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";

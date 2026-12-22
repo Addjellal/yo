@@ -228,6 +228,11 @@ classdef duration
             switch s(1).type
                 case '()'
                     indices = s(1).subs;
+                    if isa(valeur, 'double') && isequal(size(valeur), [0 0])
+                        % d(i) = [] supprime les elements.
+                        d.Secondes(indices{:}) = [];
+                        return
+                    end
                     if isa(valeur, 'duration')
                         valeur = valeur.Secondes;
                     end

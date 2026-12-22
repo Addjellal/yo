@@ -61,6 +61,8 @@ struct Portee {
     // activation ne les recopie pas — un tableau d'un million d'éléments
     // cité dans le corps coûterait sinon sa copie à chaque appel.
     std::shared_ptr<const std::unordered_map<std::string, Valeur>> capture;
+    // Les paramètres d'une fonction anonyme que l'appel n'a pas fournis.
+    std::vector<std::string> nonFournis;
 };
 
 enum class Format { Court, Long, CourtE, LongE, CourtG, LongG, Hex, Rationnel, Plus, Banque };
@@ -150,6 +152,10 @@ public:
 
     // --- appels ---
     std::vector<Valeur> appeler(const std::string& nom, std::vector<Valeur> args, int nargout);
+    // « methode@Parent(obj, args) », dans une méthode de même nom.
+    std::vector<Valeur> appelerMethodeParente(const std::string& methode,
+                                              const std::string& parent,
+                                              std::vector<Valeur> args, int nargout);
     std::vector<Valeur> appelerValeur(const Valeur& poignee, std::vector<Valeur> args,
                                       int nargout);
     std::vector<Valeur> appelerUtilisateur(const std::shared_ptr<FonctionUtilisateur>& f,
@@ -296,6 +302,10 @@ public:
     bool enConstructionEnumeration = false;
     bool estEnumeration(const Valeur& v) const;
     void completerEnumeration(Valeur& v);
+    // Ecrit VALEUR dans BASE(idx), et comble les trous d'un tableau
+    // d'objets agrandi par des objets batis sans argument.
+    Valeur ecrireElements(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur,
+                          char genre);
     bool baseEnumeration(const std::shared_ptr<DefinitionClasse>& def, Classe& base);
     Valeur membreEnumeration(const std::shared_ptr<DefinitionClasse>& def,
                              const std::string& nom);
@@ -326,6 +336,9 @@ public:
     void armerInterruption() {
         interruption.store(false, std::memory_order_relaxed);
         poserDrapeauInterruption(&interruption);
+        // Un pas a pas mene au bout du script finit avec lui : ce que l'hote
+        // lance ensuite ne s'arrete pas des sa premiere instruction.
+        debogueur.action = ActionDebogueur::Continuer;
     }
     // Pose le drapeau sans l'effacer : pour les entrees imbriquees — un
     // script qui en lance un autre — qui ne doivent pas annuler un Ctrl-C
@@ -337,6 +350,10 @@ public:
     // « doc nom » : le bureau ouvre son navigateur d'aide. Sans crochet,
     // « doc » imprime la documentation dans la console.
     std::function<void(const std::string& nom)> crochetDocumentation;
+    // « openvar nom » et « edit fichier » ouvrent un onglet du bureau. Sans
+    // crochet, ces deux commandes disent qu'elles ont besoin du bureau.
+    std::function<void(const std::string& nom)> crochetOuvrirVariable;
+    std::function<void(const std::string& fichier)> crochetEditer;
 
     std::ostream& sortie();
     std::ostream& erreurSortie();
@@ -367,6 +384,9 @@ public:
     bool avertissementsActifs = true;
     std::map<int, std::shared_ptr<Figure>> figures;
     int figureCourante = 0;
+    // Les liens de linkaxes et linkprop (LiensGraphiques.cpp) ; nul tant
+    // que rien n'a été lié.
+    std::shared_ptr<struct LiensGraphiques> liensGraphiques;
     std::map<std::string, Valeur> persistantes;
     std::unordered_map<std::string, Valeur> globales;
     long long compteurAppels = 0;
@@ -393,10 +413,22 @@ public:
     // MATLAB n'appelle alors ni subsref ni subsasgn, l'indexation à
     // l'intérieur d'une méthode reste celle du langage.
     bool dansMethodeDe(const std::string& classe) const;
+    // Lève « Not enough input arguments. » si NOM, qui n'est pas une
+    // variable, est un argument que l'appel en cours n'a pas fourni : ce
+    // n'est alors ni un nom inconnu, ni la fonction du même nom.
+    void exigerFourni(const std::string& nom) const;
     bool dansAccesseur(const std::string& accesseur) const;
     std::vector<Valeur> appelerMethode(const Valeur& objet, const std::string& methode,
                                        std::vector<Valeur> args, int nargout);
     Valeur concatenerObjets(const std::vector<std::vector<Valeur>>& rangees);
+    // Ce que devient M, une valeur « missing », dans un tableau de la classe
+    // de MODELE : NaN, NaT, <undefined>, <missing>, ou le refus.
+    Valeur manquantComme(const Valeur& m, const Valeur& modele);
+    // Vrai si l'affectation « base(…) = v », dernier maillon K de CHAINE,
+    // écrit une valeur « missing » dans un type qui a la sienne. Une table,
+    // une cellule, un dictionnaire décident eux-mêmes de ce qu'ils en font.
+    bool ecritManquant(const Valeur& base, const std::vector<ElementAcces>& chaine,
+                       std::size_t k, const Valeur& v);
     std::size_t nomPointe(const std::string& nom, const std::vector<ElementAcces>& acces);
     std::string fichierExecute() const;
     Valeur substruct(const std::vector<ElementAcces>& chaine, std::size_t debut,

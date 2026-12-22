@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QStringList>
+#include <QTimer>
 #include <ostream>
 #include <chrono>
 #include <cstring>
@@ -135,6 +136,9 @@ std::uint64_t empreinteFigure(const Figure& f) {
     h = melanger(h, (std::uint64_t)f.colonnes);
     h = melanger(h, (std::uint64_t)f.largeur);
     h = melanger(h, (std::uint64_t)f.hauteur);
+    h = melanger(h, (std::uint64_t)f.gauche);
+    h = melanger(h, (std::uint64_t)f.bas);
+    h = melanger(h, (std::uint64_t)f.placee);
     h = melangerTexte(h, f.nom);
     h = melangerTexte(h, f.outilSouris);
     h = melangerTexte(h, f.couleur);
@@ -252,65 +256,6 @@ std::uint64_t empreinteFigure(const Figure& f) {
     return h;
 }
 
-QString dimensionsTexte(const Valeur& v) {
-    QString s;
-    for (std::size_t k = 0; k < v.dims.size(); ++k) {
-        if (k) s += QStringLiteral("x");
-        s += QString::number(v.dims[k]);
-    }
-    return s;
-}
-
-QString classeTexte(const Valeur& v) {
-    switch (v.classe) {
-        case Classe::Double:    return QStringLiteral("double");
-        case Classe::Simple:    return QStringLiteral("single");
-        case Classe::Logique:   return QStringLiteral("logical");
-        case Classe::Caractere: return QStringLiteral("char");
-        case Classe::Chaine:    return QStringLiteral("string");
-        case Classe::Cellule:   return QStringLiteral("cell");
-        case Classe::Structure: return QStringLiteral("struct");
-        case Classe::Fonction:  return QStringLiteral("function_handle");
-        case Classe::Objet:
-            return v.nomObjet.empty() ? QStringLiteral("object")
-                                      : QString::fromStdString(v.nomObjet);
-        case Classe::Int8:      return QStringLiteral("int8");
-        case Classe::Int16:     return QStringLiteral("int16");
-        case Classe::Int32:     return QStringLiteral("int32");
-        case Classe::Int64:     return QStringLiteral("int64");
-        case Classe::UInt8:     return QStringLiteral("uint8");
-        case Classe::UInt16:    return QStringLiteral("uint16");
-        case Classe::UInt32:    return QStringLiteral("uint32");
-        case Classe::UInt64:    return QStringLiteral("uint64");
-    }
-    return QStringLiteral("double");
-}
-
-// Le resume que montre la colonne « Valeur », comme l'explorateur de
-// MATLAB : la valeur elle-meme quand elle tient, sinon sa forme. Le rendu
-// complet, avec ses « Columns 1 through 6 », n'a pas sa place dans une
-// case de tableau.
-QString resumeValeur(Interpreteur& it, const Valeur& v) {
-    if (v.estScalaire() && v.estNumerique() && !v.estComplexe()) {
-        std::ostringstream o;
-        o << v.re[0];
-        return QString::fromStdString(o.str());
-    }
-    if (v.estTexte() && v.nlignes() <= 1)
-        return QStringLiteral("'") + QString::fromStdString(v.versTexte()).left(60) +
-               QStringLiteral("'");
-    // Un petit vecteur numerique se lit d'un coup d'oeil : on le montre.
-    if (v.estNumerique() && !v.estComplexe() && v.dims.size() == 2 &&
-        (v.nlignes() == 1 || v.ncolonnes() == 1) && v.re.size() <= 8 && !v.re.empty()) {
-        QStringList morceaux;
-        for (double x : v.re) morceaux << QString::number(x, 'g', 5);
-        return QStringLiteral("[") + morceaux.join(QLatin1Char(' ')) + QStringLiteral("]");
-    }
-    // Sinon sa forme, entre chevrons, comme le fait MATLAB.
-    QString dims = dimensionsTexte(v);
-    return QStringLiteral("<%1 %2>").arg(dims, classeTexte(v));
-}
-
 }  // namespace
 
 // Le chemin de l'executable est releve ici, dans le fil graphique qui
@@ -347,6 +292,12 @@ void Moteur::demarrer() {
     // « doc nom » ouvre le navigateur d'aide au lieu d'imprimer.
     it_->crochetDocumentation = [this](const std::string& nom) {
         emit documentationDemandee(QString::fromStdString(nom));
+    };
+    it_->crochetOuvrirVariable = [this](const std::string& nom) {
+        emit variableDemandee(QString::fromStdString(nom));
+    };
+    it_->crochetEditer = [this](const std::string& fichier) {
+        emit editionDemandee(QString::fromStdString(fichier));
     };
 
     // Le crochet d'arret : appele par l'interpreteur avant l'instruction
@@ -497,6 +448,7 @@ void Moteur::executer(const QString& texte) {
     occupe_ = false;
     publierEtat();
     emit commandeFinie();
+    programmerLiaisons();
 }
 
 // « Exécuter et chronométrer » : profile on, la commande, profile off, et
@@ -544,6 +496,7 @@ void Moteur::executerEtChronometrer(const QString& texte) {
     publierEtat();
     emit profilPret(entrees, duree);
     emit commandeFinie();
+    programmerLiaisons();
 }
 
 void Moteur::changerDossier(const QString& chemin) {
@@ -650,6 +603,57 @@ void Moteur::demanderAide(const QString& nom) {
     emit aidePrete(fiche);
 }
 
+// Ce que rend MATLIBRE_SL_ICONE.
+static IconeBloc iconeDepuis(const Valeur& v) {
+    IconeBloc icone;
+    if (!v.aChamp("elements")) return icone;
+    auto vrai = [](const Valeur& x) { return !x.estVide() && x.scal() != 0.0; };
+    icone.cadre = vrai(v.champ("cadre"));
+    icone.opaque = vrai(v.champ("opaque"));
+    icone.tourne = vrai(v.champ("tourne"));
+    const Valeur elements = v.champ("elements");
+    for (std::size_t k = 0; k < elements.nelem(); ++k) {
+        ElementIcone e;
+        const std::string genre = elements.champ("genre", k).versTexte();
+        e.genre = genre == "ligne"   ? ElementIcone::Genre::Ligne
+                  : genre == "face"  ? ElementIcone::Genre::Face
+                  : genre == "image" ? ElementIcone::Genre::Image
+                                     : ElementIcone::Genre::Texte;
+        const Valeur x = elements.champ("x", k), y = elements.champ("y", k);
+        for (std::size_t j = 0; j < x.nelem() && j < y.nelem(); ++j)
+            e.points << QPointF(x.re[j], y.re[j]);
+        e.texte = QString::fromStdString(elements.champ("texte", k).versTexte());
+        e.tex = elements.champ("interprete", k).versTexte() == "tex";
+        const Valeur c = elements.champ("couleur", k);
+        if (c.nelem() == 3) e.couleur = QColor::fromRgbF(c.re[0], c.re[1], c.re[2]);
+        const std::string h = elements.champ("horizontal", k).versTexte();
+        e.horizontal = h == "left" ? -1 : h == "right" ? 1 : 0;
+        const std::string vertical = elements.champ("vertical", k).versTexte();
+        e.vertical = vertical == "base" ? 'l' : vertical.empty() ? 'm' : vertical[0];
+        e.port = vrai(elements.champ("port", k));
+        const Valeur image = elements.champ("image", k);
+        if (e.genre == ElementIcone::Genre::Image && image.dims.size() == 3 &&
+            image.dims[2] == 3) {
+            const int m = image.dims[0], n = image.dims[1];
+            const double echelle = image.classe == Classe::UInt8    ? 1.0
+                                   : image.classe == Classe::UInt16 ? 255.0 / 65535.0
+                                                                    : 255.0;
+            e.image = QImage(n, m, QImage::Format_RGB32);
+            const std::size_t plan = (std::size_t)m * (std::size_t)n;
+            auto octet = [&](std::size_t rang) {
+                return qBound(0, int(std::lround(image.re[rang] * echelle)), 255);
+            };
+            for (int i = 0; i < m; ++i)
+                for (int j = 0; j < n; ++j) {
+                    const std::size_t p = (std::size_t)i + (std::size_t)j * (std::size_t)m;
+                    e.image.setPixel(j, i, qRgb(octet(p), octet(p + plan), octet(p + 2 * plan)));
+                }
+        }
+        if (!e.points.isEmpty()) icone.elements.push_back(e);
+    }
+    return icone;
+}
+
 // La geometrie d'un schema : ou se place chaque bloc, et par ou passe
 // chaque lien. C'est MATLIBRE_SL_GEOMETRIE qui la calcule — la meme que
 // celle dont OPEN_SYSTEM tire sa figure —, si bien que la toile de
@@ -682,6 +686,7 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
         emit schemaSimulinkPret(schema);
         return;
     }
+    const Valeur entier = modele;
     if (!chemin.isEmpty()) {
         try {
             std::vector<Valeur> args = {modele, Valeur::texte(chemin.toStdString())};
@@ -701,7 +706,9 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
 
     Valeur geometrie;
     try {
-        std::vector<Valeur> args = {modele};
+        // Le modèle entier et le chemin : l'icône d'un masque peut se servir
+        // des variables de ceux qui l'englobent.
+        std::vector<Valeur> args = {modele, entier, Valeur::texte(chemin.toStdString())};
         auto sortie = it_->appeler("matlibre_sl_geometrie", args, 1);
         if (sortie.empty()) throw std::runtime_error("aucune geometrie rendue");
         geometrie = sortie[0];
@@ -774,6 +781,13 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
                                               : QString());
                 }
             }
+            if (blocs.aChamp("libelles"))
+                for (const Valeur& v : blocs.champ("libelles", k).cellules)
+                    b.parametresLibelles << QString::fromStdString(v.versTexte());
+            if (blocs.aChamp("typeMasque"))
+                b.typeMasque = QString::fromStdString(blocs.champ("typeMasque", k).versTexte());
+            if (blocs.aChamp("description"))
+                b.description = QString::fromStdString(blocs.champ("description", k).versTexte());
             const Valeur noms = blocs.champ("noms", k);
             const Valeur valeurs = blocs.champ("valeurs", k);
             for (std::size_t j = 0; j < noms.cellules.size(); ++j) {
@@ -794,6 +808,7 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
                                 : o == QLatin1String("up")   ? 3
                                                              : 0;
             }
+            if (blocs.aChamp("icone")) b.icone = iconeDepuis(blocs.champ("icone", k));
             schema.blocs.push_back(b);
         }
     }
@@ -958,8 +973,40 @@ const Valeur* Moteur::variableDeBase(const std::string& nom) const {
     return trouvee == table.end() ? nullptr : &trouvee->second;
 }
 
+namespace {
+
+// Relever l'espace de travail exécute des méthodes écrites en MATLAB — la
+// taille d'une table, le texte d'une date, une propriété. Ce n'est pas le
+// calcul de l'utilisateur : ni le pas à pas ni un point d'arrêt ne s'y
+// arrêtent, et le profileur ne le compte pas. Un Ctrl-C déjà demandé vaut
+// pour le calcul en cours, non pour le relevé ; levé hors de toute
+// commande, il ne vaut plus rien.
+class RelevePaisible {
+public:
+    RelevePaisible(Interpreteur& it, bool calculEnCours)
+        : it_(it), calcul_(calculEnCours), enPause_(it.debogueur.enPause),
+          profil_(it.profil.actif), demande_(it.interruption.exchange(false)) {
+        it_.debogueur.enPause = true;
+        it_.profil.actif = false;
+    }
+    ~RelevePaisible() {
+        it_.debogueur.enPause = enPause_;
+        it_.profil.actif = profil_;
+        if (demande_ && calcul_) it_.demanderArret();
+    }
+    // Un Ctrl-C arrivé pendant le relevé l'a coupé : il visait le calcul.
+    void interrompu() { demande_ = true; }
+
+private:
+    Interpreteur& it_;
+    bool calcul_, enPause_, profil_, demande_;
+};
+
+}  // namespace
+
 void Moteur::publierEtat() {
     if (!it_) return;
+    RelevePaisible releve(*it_, occupe_);
     // « cd » tape dans la console change le dossier courant du processus
     // sans que personne ne le dise a la fenetre : le panneau « Dossier
     // courant » restait sur l'ancien, et la completion proposait les
@@ -975,9 +1022,19 @@ void Moteur::publierEtat() {
         Valeur v = it_->lireVariable(nom);
         LigneEspaceTravail l;
         l.nom = QString::fromStdString(nom);
-        l.taille = dimensionsTexte(v);
-        l.classe = classeTexte(v);
-        l.valeur = resumeValeur(*it_, v);
+        l.classe = QString::fromStdString(v.classeNom());
+        l.source = sourceValeur(v);
+        try {
+            l.taille = dimensionsTexte(dimensionsDe(*it_, v));
+            l.valeur = resumeValeur(*it_, v);
+        } catch (const InterruptionUtilisateur&) {
+            releve.interrompu();
+        } catch (...) {
+            // Une méthode « size » fautive : la variable reste dans la
+            // liste. Rien ne doit traverser la boucle de Qt.
+        }
+        l.octets = octetsValeur(v);
+        if (statistiques_) l.statistiques = statistiquesDe(v, ignorerNaN_);
         lignes.push_back(l);
     }
     // Les modeles sont ceux de l'espace de base : c'est la que les commandes
@@ -996,7 +1053,30 @@ void Moteur::publierEtat() {
     }
     emit espaceTravailChange(lignes);
     emit modelesSimulinkChanges(modeles);
+    publierVariables();
     publierFigures();
+}
+
+void Moteur::publierVariables() {
+    if (!it_ || suivies_.isEmpty()) return;
+    RelevePaisible releve(*it_, occupe_);
+    QVector<VueVariable> vues;
+    for (const SuiviVariable& s : suivies_) {
+        vues.push_back(releverVariable(*it_, s));
+        if (vues.last().interrompue) releve.interrompu();
+    }
+    emit variablesRelevees(vues);
+}
+
+void Moteur::suivreVariables(const QVector<SuiviVariable>& suivies) {
+    suivies_ = suivies;
+    publierVariables();
+}
+
+void Moteur::reglerStatistiques(bool calculer, bool ignorerNaN) {
+    statistiques_ = calculer;
+    ignorerNaN_ = ignorerNaN;
+    publierEtat();
 }
 
 void Moteur::publierFigures() {
@@ -1074,6 +1154,8 @@ void Moteur::reglerVue(const ReglageVue& r) {
             a->elevation = r.elevation;
         }
     }
+    // Les axes liés (linkaxes) suivent le geste.
+    synchroniserLiens(*it_);
     publierEtat();
 }
 
@@ -1140,6 +1222,34 @@ void Moteur::traiterGestes() {
     occupe_ = false;
     publierEtat();
     emit rappelsEnCours(false);
+    programmerLiaisons();
+}
+
+void Moteur::programmerLiaisons() {
+    if (liaisonsProgrammees_ || !it_ || !liaisonsASuivre(*it_)) return;
+    liaisonsProgrammees_ = true;
+    QTimer::singleShot(20, this, &Moteur::traiterLiaisonsAuRepos);
+}
+
+void Moteur::traiterLiaisonsAuRepos() {
+    liaisonsProgrammees_ = false;
+    if (!it_) return;
+    occupe_ = true;
+    it_->armerInterruption();
+    bool appele = true;
+    try {
+        appele = traiterLiaisons(*it_);
+    } catch (const InterruptionUtilisateur&) {
+        *flux_ << "Operation terminated by user.\n";
+    } catch (const std::exception& e) {
+        *flux_ << "Error: " << e.what() << "\n";
+    }
+    occupe_ = false;
+    if (appele) {
+        viderSortie();
+        publierEtat();
+    }
+    programmerLiaisons();
 }
 
 void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) {
@@ -1165,11 +1275,25 @@ void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) 
             if (!sansFin && std::chrono::steady_clock::now() >= echeance) break;
             continue;
         }
+        // Une liaison TCP/IP ou serie a des rappels : on regarde souvent si
+        // des octets sont arrives.
+        const bool liaisons = it_ && liaisonsASuivre(*it_);
+        if (liaisons && traiterLiaisons(*it_, echeance)) {
+            viderSortie();
+            publierFigures();
+            if (!sansFin && std::chrono::steady_clock::now() >= echeance) break;
+            continue;
+        }
         std::unique_lock<std::mutex> verrou(verrouGestes_);
         auto reveil = [this] {
             return !gestes_.empty() || (it_ && it_->interruption.load()) || fermeture_.load();
         };
-        if (sansFin) {
+        if (liaisons) {
+            const auto prochain = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+            if (!signalGestes_.wait_until(verrou, std::min(prochain, echeance), reveil) &&
+                !sansFin && std::chrono::steady_clock::now() >= echeance)
+                break;
+        } else if (sansFin) {
             signalGestes_.wait(verrou, reveil);
         } else if (!signalGestes_.wait_until(verrou, echeance, reveil)) {
             break;

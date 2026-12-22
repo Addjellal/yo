@@ -6,9 +6,12 @@
 // figures quand la commande est finie.
 #pragma once
 
+#include <QColor>
+#include <QImage>
 #include <QMap>
 #include <QObject>
 #include <QPair>
+#include <QPointF>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -22,6 +25,7 @@
 #include <mutex>
 #include <memory>
 
+#include "VueVariable.h"
 #include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
 
@@ -35,6 +39,9 @@ struct LigneEspaceTravail {
     QString taille;
     QString classe;
     QString valeur;
+    QString source;      // la valeur à retaper ; nulle si elle ne tient pas
+    double octets = 0;
+    StatistiquesVariable statistiques;   // seulement si une colonne les montre
 };
 
 // Une entrée du profil, telle que la fenêtre du profileur la montre : la
@@ -127,6 +134,26 @@ struct DemandeBulle {
     bool ajouter = true;
 };
 
+// L'icône d'un bloc masqué : ce que dessinent les commandes de son masque
+// (matlibre_sl_icone.m). Les points vont de 0 à 1 dans le cadre du bloc,
+// l'origine en bas à gauche.
+struct ElementIcone {
+    enum class Genre { Texte, Ligne, Face, Image };
+    Genre genre = Genre::Texte;
+    QVector<QPointF> points;   // d'une image : son coin bas gauche, haut droit
+    QString texte;
+    bool tex = false;
+    QColor couleur = Qt::black;
+    int horizontal = 0;        // -1 à gauche du texte, 0 au milieu, 1 à droite
+    char vertical = 'm';       // t en haut, c capitales, m, b en bas, l ligne de base
+    bool port = false;         // le nom d'un port, qui suit son port
+    QImage image;
+};
+struct IconeBloc {
+    QVector<ElementIcone> elements;   // vide : le bloc garde son dessin
+    bool cadre = true, opaque = true, tourne = false;
+};
+
 // Un bloc tel que la toile de l'éditeur le dessine : ce qu'il est, ce
 // qu'il affiche, et le cadre qu'il occupe. Le cadre est en unités du
 // schéma, l'ordonnée vers le bas — la convention de Simulink pour
@@ -150,11 +177,15 @@ struct BlocSchema {
     // ou par défaut — et, pour un choix, les valeurs admises séparées par
     // « | ». C'est la boîte de Simulink : on y voit tout ce qui se règle.
     QStringList parametresNoms, parametresValeurs, parametresChoix;
+    // Ce que le masque écrit devant chacun, son type et sa description.
+    QStringList parametresLibelles;
+    QString typeMasque, description;
     // Un sous-système masqué : ses paramètres sont les variables de son
     // masque, et le double-clic les règle au lieu de l'ouvrir.
     bool masque = false;
     // Orientation : 0 right, 1 down, 2 left, 3 up — le sens du signal.
     int orientation = 0;
+    IconeBloc icone;
 };
 
 struct LienSchema {
@@ -306,6 +337,12 @@ public slots:
     // de calcul répond par un signal, sans jamais bloquer la fenêtre.
     void demanderAide(const QString& nom);
     void demanderIndexAide();
+    // Les expressions que l'éditeur de variables montre : relevées tout de
+    // suite, puis après chaque commande.
+    void suivreVariables(const QVector<SuiviVariable>& suivies);
+    // Les statistiques de l'espace de travail : seulement si on les montre,
+    // et avec ou sans les NaN.
+    void reglerStatistiques(bool calculer, bool ignorerNaN);
     // L'éditeur Simulink demande le schéma d'un modèle : le fil de
     // calcul le trace, le recopie, puis efface la figure — le schéma
     // appartient à l'éditeur, non à la liste des fenêtres de figures.
@@ -346,6 +383,10 @@ signals:
     void arreteSur(const QString& fichier, int ligne);
     void repriseEffectuee();
     void espaceTravailChange(const QVector<LigneEspaceTravail>& lignes);
+    void variablesRelevees(const QVector<VueVariable>& vues);
+    // « openvar nom » et « edit fichier », tapés dans la console.
+    void variableDemandee(const QString& expression);
+    void editionDemandee(const QString& fichier);
     // Les modeles Simulink que porte l'espace de travail : une structure a
     // champs « nom », « blocs » et « liens ». La fenetre Simulink en fait sa
     // liste, qui se met ainsi a jour comme l'espace de travail — les deux
@@ -376,6 +417,10 @@ private slots:
     // Posé en file à chaque dépôt : traite les gestes quand le moteur est
     // libre.
     void traiterGestes();
+    // Le moteur est au repos : appelle les rappels dus de tcpclient,
+    // tcpserver et serialport, puis revient tant qu'il y a des liaisons
+    // qui en ont.
+    void traiterLiaisonsAuRepos();
 
 private:
     // Exécute les gestes en attente, dans l'ordre, et republie les figures
@@ -402,6 +447,11 @@ private:
     // le calcul est arrêté dans une fonction.
     const matlibre::Valeur* variableDeBase(const std::string& nom) const;
     void publierEtat();
+    void publierVariables();
+    QVector<SuiviVariable> suivies_;
+    bool statistiques_ = false, ignorerNaN_ = false;
+    void programmerLiaisons();
+    bool liaisonsProgrammees_ = false;
     // Envoie a la fenetre la liste des noms qu'on peut ecrire.
     void publierNoms();
     // Purge complète de la sortie en attente vers le fil graphique.

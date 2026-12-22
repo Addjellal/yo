@@ -19,6 +19,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 
@@ -48,7 +49,7 @@ void aplatir(const std::vector<Valeur>& args, std::size_t debut, std::deque<Elem
             for (const auto& s : v.chaines) {
                 Element e;
                 e.texte = true;
-                e.chaine = s;
+                e.chaine = texteVisible(s);
                 sortie.push_back(e);
             }
         } else if (v.classe == Classe::Cellule) {
@@ -345,7 +346,7 @@ FONCTION(fnDisp) {
         return {};
     }
     if (v.classe == Classe::Chaine && v.estScalaire()) {
-        os << (v.chaines.empty() ? "" : v.chaines[0]) << "\n";
+        os << (v.chaines.empty() ? std::string() : texteVisible(v.chaines[0])) << "\n";
         return {};
     }
     if (it.estCarte(v)) {
@@ -650,32 +651,17 @@ FONCTION(fnStr2double) {
     INUTILISE
     exigerArguments(args, 1, 1, "str2double");
     const Valeur& v = args[0];
-    auto conv = [](const std::string& s) {
-        try {
-            std::size_t pos = 0;
-            std::string t = s;
-            while (!t.empty() && std::isspace((unsigned char)t.front())) t.erase(t.begin());
-            while (!t.empty() && std::isspace((unsigned char)t.back())) t.pop_back();
-            if (t.empty()) return std::nan("");
-            double x = std::stod(t, &pos);
-            if (pos != t.size()) return std::nan("");
-            return x;
-        } catch (...) {
-            return std::nan("");
-        }
-    };
     if (v.classe == Classe::Cellule) {
-        Valeur r = Valeur::matriceDims(v.dims);
-        for (std::size_t k = 0; k < v.cellules.size(); ++k)
-            r.re[k] = conv(v.cellules[k].versTexte());
-        return {r};
+        // « str2double returns NaN for cells that are not text » : une case
+        // qui porte déjà un nombre n'est pas lue.
+        std::vector<std::string> textes;
+        for (const auto& c : v.cellules)
+            textes.push_back(c.estTexte() || (c.estChaine() && c.estScalaire()) ? c.versTexte()
+                                                                              : std::string());
+        return {nombresDeTextes(textes, v.dims)};
     }
-    if (v.classe == Classe::Chaine) {
-        Valeur r = Valeur::matriceDims(v.dims);
-        for (std::size_t k = 0; k < v.chaines.size(); ++k) r.re[k] = conv(v.chaines[k]);
-        return {r};
-    }
-    return {Valeur::scalaire(conv(v.versTexte()))};
+    if (v.classe == Classe::Chaine) return {nombresDeTextes(v.chaines, v.dims)};
+    return {nombresDeTextes({v.estTexte() ? v.versTexte() : std::string()}, {1, 1})};
 }
 
 FONCTION(fnStr2num) {
@@ -1016,10 +1002,12 @@ FONCTION(fnFopen) {
     exigerArguments(args, 1, 3, "fopen");
     std::string nom = args[0].versTexte();
     std::string mode = args.size() > 1 ? args[1].versTexte() : "r";
+    // « + » ajoute la lecture à l'écriture, ou l'inverse.
+    const bool deuxSens = mode.find('+') != std::string::npos;
     std::ios::openmode drapeaux = std::ios::in;
     if (mode.find('w') != std::string::npos) drapeaux = std::ios::out | std::ios::trunc;
     else if (mode.find('a') != std::string::npos) drapeaux = std::ios::out | std::ios::app;
-    else if (mode.find('+') != std::string::npos) drapeaux = std::ios::in | std::ios::out;
+    if (deuxSens) drapeaux |= std::ios::in | std::ios::out;
     // Binaire par défaut, comme MATLAB : le mode texte se demande par « t »
     // ('rt', 'wt'). Ouvert en texte, un fichier écrit sous Windows voyait
     // chaque octet 0x0A devenir 0x0D 0x0A — un Parquet, un fichier écrit
@@ -1305,33 +1293,99 @@ static void encoderElement(std::ostream& f, double x, const PrecisionES& p) {
     f.write(tampon, p.octets);
 }
 
+// L'ordre des octets : « 'ieee-be' », « 'b' » disent le poids fort en tête.
+static bool grosBoutiste(const Valeur& v, const char* fonction) {
+    std::string m = v.versTexte();
+    for (auto& c : m) c = (char)std::tolower((unsigned char)c);
+    if (m == "b" || m == "ieee-be" || m == "s" || m == "ieee-be.l64") return true;
+    if (m == "n" || m == "native" || m == "l" || m == "ieee-le" || m == "a" ||
+        m == "ieee-le.l64")
+        return false;
+    throw ErreurMatlab(std::string("MATLAB:") + fonction + ":InvalidMachineFormat",
+                       "Invalid machine format.");
+}
+
 FONCTION(fnFread) {
     INUTILISE
-    exigerArguments(args, 1, 3, "fread");
+    exigerArguments(args, 1, 5, "fread");
     auto flux = fluxDe((int)args[0].scal());
     auto& f = *flux;
-    std::size_t combien = (std::size_t)-1;
-    std::size_t rangType = 0;
-    if (args.size() > 1) {
-        if (args[1].estTexte() || args[1].estChaine()) {
-            rangType = 1;
-        } else if (!args[1].estVide() && args[1].estNumerique()) {
-            double n = args[1].scal();
-            // « Inf » veut dire « tout ce qui reste » : le convertir en
-            // entier donnait zéro, et fread ne lisait alors rien du tout.
-            if (std::isfinite(n) && n >= 0) combien = (std::size_t)n;
+    // Combien d'éléments, et sur combien de lignes : « Inf », « n »,
+    // « [m n] », « [m Inf] ».
+    std::size_t combien = (std::size_t)-1, lignes = 0, rang = 1;
+    if (args.size() > 1 && !args[1].estTexte() && !args[1].estChaine()) {
+        rang = 2;
+        const Valeur& t = args[1];
+        for (double x : t.re)
+            if (std::isnan(x) || x < 0 || t.nelem() > 2)
+                erreur("MATLAB:badsize_mx", "Size argument must be a nonnegative scalar, [m n], or [m Inf].");
+        if (t.nelem() == 2) {
+            if (!std::isfinite(t.re[0]))
+                erreur("MATLAB:badsize_mx", "The number of rows must be finite.");
+            lignes = (std::size_t)t.re[0];
+            if (std::isfinite(t.re[1])) combien = lignes * (std::size_t)t.re[1];
+            else if (lignes == 0) combien = 0;
+        } else if (t.nelem() == 1 && std::isfinite(t.re[0])) {
+            combien = (std::size_t)t.re[0];
         }
     }
-    if (args.size() > 2 && (args[2].estTexte() || args[2].estChaine())) rangType = 2;
     PrecisionES p;
-    if (rangType) p = lirePrecision(args[rangType].versTexte(), "fread");
+    std::size_t parSaut = 1;      // « 'N*uint8' » : N éléments entre deux sauts
+    if (rang < args.size()) {
+        std::string nom = args[rang++].versTexte();
+        const std::size_t etoile = nom.find('*');
+        if (etoile != std::string::npos && etoile > 0 &&
+            std::all_of(nom.begin(), nom.begin() + (std::ptrdiff_t)etoile,
+                        [](unsigned char c) { return std::isdigit(c) || c == ' '; })) {
+            parSaut = (std::size_t)std::max(1, std::atoi(nom.c_str()));
+            nom = nom.substr(etoile + 1);
+        }
+        p = lirePrecision(nom, "fread");
+    }
+    std::streamoff saut = 0;
+    if (rang < args.size() && !args[rang].estTexte() && !args[rang].estChaine())
+        saut = (std::streamoff)args[rang++].scal();
+    const bool renverse = rang < args.size() && grosBoutiste(args[rang], "fread");
+    const bool exact = classe64(p.classe) && !p.flottant;
     std::vector<double> valeurs;
+    std::vector<Int128> exacts;
     std::vector<char> tampon((std::size_t)p.octets);
-    while (valeurs.size() < combien && f.read(tampon.data(), p.octets))
-        valeurs.push_back(decoderElement(tampon.data(), p));
-    Valeur r = Valeur::colonne(valeurs);
-    if (p.classe != Classe::Double) r.classe = p.classe;
-    return {r};
+    std::size_t lus = 0;
+    while (lus < combien && f.read(tampon.data(), p.octets)) {
+        if (renverse) std::reverse(tampon.begin(), tampon.end());
+        if (exact) {
+            unsigned long long brut = 0;
+            for (int i = 0; i < p.octets; ++i)
+                brut |= (unsigned long long)(unsigned char)tampon[(std::size_t)i] << (8 * i);
+            exacts.push_back(saturer128(p.octets == 8
+                                            ? (p.signe ? (Int128)(long long)brut : (Int128)brut)
+                                            : (Int128)decoderElement(tampon.data(), p),
+                                        p.classe));
+        } else {
+            valeurs.push_back(decoderElement(tampon.data(), p));
+        }
+        ++lus;
+        if (saut > 0 && lus % parSaut == 0) f.ignore(saut);
+    }
+    // Une matrice se remplit colonne par colonne, complétée par des zéros.
+    Dims d{(int)lus, 1};
+    if (lignes > 0 || (args.size() > 1 && args[1].estNumerique() && args[1].nelem() == 2))
+        d = {(int)lignes, lignes ? (int)((lus + lignes - 1) / lignes) : 0};
+    const double lues = (double)lus;
+    Valeur r;
+    if (exact) {
+        exacts.resize(produitDims(d), 0);
+        r = valeurEntiers64(p.classe, d, exacts);
+    } else {
+        valeurs.resize(produitDims(d), 0.0);
+        r = Valeur::matriceDims(d);
+        r.re = valeurs;
+        if (p.classe != Classe::Double) r.classe = p.classe;
+        if (classeEntiere(p.classe))
+            for (auto& x : r.re) x = saturer(x, p.classe);
+    }
+    if (nargout < 2) return {r};
+    return {r, Valeur::scalaire(lues)};
 }
 
 // « fscanf(fid, format) » : le meme decodage que sscanf, mais sur ce qui
@@ -1367,18 +1421,37 @@ FONCTION(fnFscanf) {
 
 FONCTION(fnFwrite) {
     INUTILISE
-    exigerArguments(args, 2, 3, "fwrite");
+    exigerArguments(args, 2, 5, "fwrite");
     auto flux = fluxDe((int)args[0].scal());
     auto& f = *flux;
     const Valeur& v = args[1];
     PrecisionES p;
-    if (args.size() > 2) p = lirePrecision(args[2].versTexte(), "fwrite");
-    if ((v.estTexte() || v.estChaine()) && p.octets == 1) {
+    std::size_t rang = 2;
+    if (args.size() > 2) p = lirePrecision(args[rang++].versTexte(), "fwrite");
+    std::streamoff saut = 0;
+    if (rang < args.size() && !args[rang].estTexte() && !args[rang].estChaine())
+        saut = (std::streamoff)args[rang++].scal();
+    const bool renverse = rang < args.size() && grosBoutiste(args[rang], "fwrite");
+    if ((v.estTexte() || v.estChaine()) && p.octets == 1 && saut == 0) {
         std::string s = v.versTexte();
         f.write(s.data(), (std::streamsize)s.size());
         return {Valeur::scalaire((double)s.size())};
     }
-    for (double x : v.re) encoderElement(f, x, p);
+    const bool exact = aEntiers64(v) && !p.flottant;
+    for (std::size_t k = 0; k < v.re.size(); ++k) {
+        // « skip » : des octets à sauter avant chaque valeur.
+        if (saut > 0) f.seekp(saut, std::ios::cur);
+        std::ostringstream un;
+        if (exact) {
+            const unsigned long long brut = (unsigned long long)entierExact(v, k);
+            for (int i = 0; i < p.octets; ++i) un.put((char)(unsigned char)(brut >> (8 * i)));
+        } else {
+            encoderElement(un, v.re[k], p);
+        }
+        std::string octets = un.str();
+        if (renverse) std::reverse(octets.begin(), octets.end());
+        f.write(octets.data(), (std::streamsize)octets.size());
+    }
     return {Valeur::scalaire((double)v.nelem())};
 }
 

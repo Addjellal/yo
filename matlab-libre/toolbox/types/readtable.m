@@ -81,7 +81,7 @@ function t = readtable(nomFichier, varargin)
         v = zeros(n, 1);
         numerique = true;
         for i = 1:n
-            x = str2double(brut{i, j});
+            x = matlibre_nombre_lu(brut{i, j});
             if isnan(x) && ~strcmpi(brut{i, j}, 'nan')
                 numerique = false; break
             end

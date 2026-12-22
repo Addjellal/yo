@@ -5,10 +5,12 @@
 // navigateur.
 #include <QApplication>
 #include <QFileInfo>
+#include <QScreen>
 
 #include "FenetrePrincipale.h"
 #include "Icone.h"
 #include "Theme.h"
+#include "matlibre/Graphique.h"
 
 int main(int argc, char** argv) {
     QApplication application(argc, argv);
@@ -16,6 +18,12 @@ int main(int argc, char** argv) {
     application.setOrganizationName(QStringLiteral("MatLibre"));
     theme::appliquer();
     application.setWindowIcon(iconeApplication());
+
+    // get(groot,'ScreenSize') : l'écran qu'on a, en pixels.
+    if (const QScreen* ecran = application.primaryScreen()) {
+        matlibre::ecranDesFigures().largeur = ecran->geometry().width();
+        matlibre::ecranDesFigures().hauteur = ecran->geometry().height();
+    }
 
     FenetrePrincipale fenetre;
     // Les fichiers passés en argument s'ouvrent dans l'éditeur.

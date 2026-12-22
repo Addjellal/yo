@@ -270,7 +270,11 @@ classdef occupancyMap < handle
 
         function show(obj)
         %SHOW Trace la carte, l'origine en bas à gauche.
-            imagesc(obj.XWorldLimits, obj.YWorldLimits, flipud(obj.occupancyMatrix()));
+            % IMAGESC veut le centre des cases ; une case seule couvre l'étendue
+            demi = 0.5 / obj.Resolution * [1 -1];
+            [m, n] = size(obj.occupancyMatrix());
+            imagesc(obj.XWorldLimits + demi * (n > 1), obj.YWorldLimits + demi * (m > 1), ...
+                    flipud(obj.occupancyMatrix()));
             axis xy
             axis equal
             colormap(flipud(gray));

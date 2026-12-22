@@ -9,11 +9,13 @@
 #include <functional>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <system_error>
 
+#include "matlibre/Affichage.h"
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
@@ -56,6 +58,14 @@ bool Interpreteur::dansAccesseur(const std::string& accesseur) const {
         return p->fonction->nom == accesseur;
     }
     return false;
+}
+
+// Lire ou écrire une propriété d'un objet supprimé (page Handle Object
+// Behavior).
+static void exigerValide(const Valeur& objet) {
+    if (objet.poigneeObjet && objet.st &&
+        objet.st->suppression == ChampsStructure::Suppression::Faite)
+        erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
 }
 
 static bool contient(const std::vector<std::string>& liste, const std::string& nom) {
@@ -255,6 +265,33 @@ void Interpreteur::verifierAppel(const FonctionUtilisateur& f,
            "Cannot access method '" + methode + "' in class '" + f.classeProprietaire + "'.");
 }
 
+std::vector<Valeur> Interpreteur::appelerMethodeParente(const std::string& methode,
+                                                        const std::string& parent,
+                                                        std::vector<Valeur> args,
+                                                        int nargout) {
+    // « Subclass methods can call superclass methods if both methods have
+    // the same name. » La page ne parle que de la superclasse ; un ancêtre
+    // plus lointain est accepté aussi.
+    const auto ici = classeDuCode();
+    if (!ici || !contient(ici->ancetres, parent))
+        erreur("MatLibre:classe:appelParent",
+               "'" + parent + "' is not a superclass of the class that calls '" + methode + "@" +
+                   parent + "'.");
+    if (auto def = classeDefinie(parent)) {
+        auto m = def->methodes.find(methode);
+        if (m != def->methodes.end()) return appelerUtilisateur(m->second, args, nargout);
+    }
+    // Les classes du système — handle, matlab.mixin… — n'ont pas de code :
+    // leur « delete » n'a rien à faire, leur « disp » est celui des objets.
+    if (methode == "delete") return {};
+    if ((methode == "disp" || methode == "display") && args.size() == 1) {
+        ecrireValeur(sortie(), vueVisible(args[0]), (int)format, formatCompact);
+        return {};
+    }
+    erreur("MatLibre:classe:appelParent",
+           "The class '" + parent + "' has no method '" + methode + "'.");
+}
+
 void Interpreteur::verifierInstanciation(const DefinitionClasse& def) {
     // « When you define any abstract methods or properties, MATLAB
     // automatically sets the class Abstract attribute to true. »
@@ -272,13 +309,46 @@ void Interpreteur::verifierInstanciation(const DefinitionClasse& def) {
 
 Valeur Interpreteur::vueVisible(const Valeur& v) {
     if (v.classe != Classe::Objet || !v.st) return v;
+    if (v.poigneeObjet && v.st->suppression == ChampsStructure::Suppression::Faite) return v;
     auto def = classeDe(v);
-    if (!def || !def->membresMasques) return v;
+    if (!def) return v;
+    // « When displaying an object, MATLAB calls any defined get methods for
+    // the properties it displays » — les propriétés Dependent en sont —, et
+    // « if a get method errors, MATLAB suppresses the error and omits that
+    // property ». Un tableau ne montre que les noms.
+    auto calculee = [&](const std::string& nom) {
+        return contient(def->dependantes, nom) || def->aMethode("get." + nom);
+    };
+    bool accesseurs = false;
+    for (const auto& nom : def->ordreDeclaration) accesseurs = accesseurs || calculee(nom);
+    if (!def->membresMasques && !accesseurs) return v;
     // Une copie, qui ne partage rien avec l'objet : un objet poignée garde
     // ses champs.
-    Valeur vue = v;
-    vue.st = std::make_shared<ChampsStructure>(*v.st);
-    vue.poigneeObjet = false;
+    Valeur vue = v.enColonnes();
+    if (accesseurs) {
+        std::vector<std::string> ordre;
+        for (const auto& nom : def->ordreDeclaration) {
+            if (!def->proprieteVisible(nom)) continue;
+            if (calculee(nom)) {
+                std::vector<Valeur> valeurs(v.nelem(), Valeur::vide());
+                if (v.nelem() == 1) {
+                    try {
+                        valeurs[0] = lireProprieteObjet(v, nom);
+                    } catch (const ErreurMatlab&) {
+                        vue.retirerChamp(nom);
+                        continue;
+                    }
+                }
+                vue.st->champs[nom] = std::move(valeurs);
+            } else if (!vue.st->champs.count(nom)) {
+                continue;
+            }
+            ordre.push_back(nom);
+        }
+        for (const auto& nom : vue.st->ordre)
+            if (!contient(ordre, nom)) ordre.push_back(nom);
+        vue.st->ordre = std::move(ordre);
+    }
     for (const auto& kv : def->attributsProprietes)
         if (!def->proprieteVisible(kv.first)) vue.retirerChamp(kv.first);
     return vue;
@@ -585,6 +655,7 @@ Valeur Interpreteur::lireProprieteObjet(const Valeur& objet, const std::string& 
     bool lue = false;
     bool signaler = false;
     if (def) {
+        exigerValide(objet);
         if (def->lecturesControlees) verifierLecture(*def, nom);
         // GetObservable : PreGet avant l'accesseur, PostGet après — une
         // fois, pas de nouveau pour la lecture que fait l'accesseur
@@ -644,6 +715,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
         return objet;
     auto def = classeDe(objet);
     if (def) {
+        exigerValide(objet);
         if (def->ecrituresControlees) verifierEcriture(*def, nom);
         // Une classe dit quelles propriétés elle porte. En écrire une
         // autre ne la crée pas : elle serait posée sur l'objet et lue par
@@ -726,8 +798,14 @@ void Interpreteur::ecrireCarte(const Valeur& carte, const Valeur& cle, const Val
     auto table = carteDe(carte);
     std::string k = cleCanonique(cle);
     if (!table->valeurs.count(k)) {
-        table->ordre.push_back(k);
-        std::sort(table->ordre.begin(), table->ordre.end());
+        // À sa place parmi les clés triées : les textes dans l'ordre des
+        // caractères, les nombres dans le leur (9 avant 10).
+        auto avant = [](const std::string& x, const std::string& y) {
+            if (x.compare(0, 2, "n:") != 0 || y.compare(0, 2, "n:") != 0) return x < y;
+            return std::strtod(x.c_str() + 2, nullptr) < std::strtod(y.c_str() + 2, nullptr);
+        };
+        table->ordre.insert(std::upper_bound(table->ordre.begin(), table->ordre.end(), k, avant),
+                            k);
         table->clesOriginales[k] = cle;
     }
     table->valeurs[k] = valeur;

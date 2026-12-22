@@ -27,7 +27,7 @@ function [meilleur, valeur] = multistart(fonction, bas, haut, nDeparts)
     meilleur = bas;
     for k = 1:nDeparts
         depart = bas + rand(size(bas)) .* (haut - bas);
-        x = fminsearch(fonction, depart);
+        x = fminsearch(fonction, depart, matlibre_simplexe_serre());
         v = fonction(x);
         if v < valeur
             valeur = v;

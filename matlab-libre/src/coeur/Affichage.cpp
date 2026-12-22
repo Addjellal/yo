@@ -12,6 +12,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 
@@ -299,6 +300,12 @@ struct CaseCellule {
     bool valeur = true;   // la valeur elle-même, pas son résumé
 };
 
+// Une chaîne entre guillemets ; une chaîne manquante, <missing>, sans.
+static std::string chaineMontree(const Valeur& v, std::size_t k) {
+    if (k >= v.chaines.size()) return "\"\"";
+    return chaineManquante(v.chaines[k]) ? "<missing>" : "\"" + v.chaines[k] + "\"";
+}
+
 static CaseCellule caseDeCellule(const Valeur& e, int format) {
     CaseCellule c;
     if (estMembre(e) && e.nelem() == 1) {
@@ -310,7 +317,7 @@ static CaseCellule caseDeCellule(const Valeur& e, int format) {
     } else if (e.estTexte() && e.dims.size() == 2 && e.nlignes() == 1 && e.ncolonnes() > 0) {
         c.texte = "'" + e.versTexte() + "'";
     } else if (e.estChaine() && e.estScalaire()) {
-        c.texte = "[\"" + (e.chaines.empty() ? std::string() : e.chaines[0]) + "\"]";
+        c.texte = "[" + chaineMontree(e, 0) + "]";
     } else if (e.estFonction()) {
         c.texte = e.fn ? e.fn->texte : std::string("@()");
     } else {
@@ -335,7 +342,7 @@ static std::string resumeChamp(const Valeur& e, int format) {
             break;
         case Classe::Chaine:
             if (e.estScalaire())
-                return "\"" + (e.chaines.empty() ? std::string() : e.chaines[0]) + "\"";
+                return chaineMontree(e, 0);
             break;
         case Classe::Fonction: return e.fn ? e.fn->texte : std::string("@()");
         case Classe::Cellule: {
@@ -434,9 +441,7 @@ static void ecrireTexte(std::ostream& os, const Valeur& v) {
 // chaîne, quatre espaces entre elles, comme dans MATLAB.
 static void ecrireChaines(std::ostream& os, const Valeur& v) {
     int l = v.nlignes(), c = v.ncolonnes();
-    auto texte = [&](std::size_t k) {
-        return "\"" + (k < v.chaines.size() ? v.chaines[k] : std::string()) + "\"";
-    };
+    auto texte = [&](std::size_t k) { return chaineMontree(v, k); };
     std::vector<std::size_t> larges((std::size_t)c, 0);
     for (int j = 0; j < c; ++j)
         for (int i = 0; i < l; ++i)
@@ -584,6 +589,11 @@ static void ecrireStructure(std::ostream& os, const Valeur& v, int format, bool 
     }
     const bool objet = v.classe == Classe::Objet;
     const std::string classe = objet ? nomSansPaquet(v.nomObjet) : std::string("struct");
+    if (objet && v.poigneeObjet && v.st &&
+        v.st->suppression == ChampsStructure::Suppression::Faite) {
+        os << "  handle to deleted " << classe << "\n";
+        return;
+    }
     const char* genre = objet ? "properties" : "fields";
     std::vector<std::string> noms;
     for (const auto& nom : v.champs())
@@ -741,7 +751,7 @@ void afficherResultat(Interpreteur& it, const std::string& nom, const Valeur& v)
         valeurCourte = "'" + v.versTexte() + "'";
     } else if (v.estChaine() && v.estScalaire()) {
         court = true;
-        valeurCourte = "\"" + (v.chaines.empty() ? std::string() : v.chaines[0]) + "\"";
+        valeurCourte = chaineMontree(v, 0);
     } else if (estZeroParZero(v) && v.classe == Classe::Double && !v.estCreux()) {
         court = true;
         valeurCourte = "[]";

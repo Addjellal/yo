@@ -184,6 +184,22 @@ classdef table
                         t.Donnees{j} = valeur;
                     end
                 case {'()', '{}'}
+                    contenu = strcmp(s(1).type, '{}');
+                    if numel(s) > 1
+                        % T(lignes,:).Var = v, T{i,j}(k) = v : la partie
+                        % designee se lit, se change, et se range
+                        partie = table.extraire(t, s(1).subs, contenu);
+                        if contenu
+                            valeur = assignerReste(partie, s(2:end), valeur);
+                        else
+                            valeur = subsasgn(partie, s(2:end), valeur);
+                            if ~isequal(size(valeur), size(partie))
+                                error('MATLAB:table:InvalidPartialAssignment', ...
+                                      ['T(rows,variables).Name = value cannot add or ' ...
+                                       'delete a variable or a row.']);
+                            end
+                        end
+                    end
                     t = table.affecter(t, s(1).subs, valeur, strcmp(s(1).type, '{}'));
                 otherwise
                     error('MATLAB:table:badSubscript', 'Unsupported assignment for table.');
@@ -948,7 +964,37 @@ classdef table
             r.Description = t.Description;
         end
 
+        function [lignes, vars] = aGarder(hauteur, largeur, indices, rangLignes, rangVars)
+            % Ce qui reste apres T(lignes, :) = [] ou T(:, variables) = [].
+            lignes = true(hauteur, 1); vars = true(1, largeur);
+            tout = cellfun(@(i) ischar(i) && strcmp(i, ':'), indices);
+            if numel(indices) == 1 || tout(1)
+                j = rangVars(indices{end});
+                vars(j);            % un indice hors bornes est une erreur
+                vars(j) = false;
+            elseif tout(2)
+                i = rangLignes(indices{1});
+                lignes(i);
+                lignes(i) = false;
+            else
+                error('MATLAB:table:InvalidEmptyAssignment', ...
+                      ['At least one subscript must be '':'' when you delete rows ' ...
+                       'or variables by assigning [].']);
+            end
+        end
+
         function t = affecter(t, indices, valeur, contenu)
+            % T(lignes, :) = [] et T(:, variables) = [] suppriment.
+            if ~contenu && isa(valeur, 'double') && isequal(size(valeur), [0 0])
+                [gardeLignes, gardeVars] = table.aGarder(height(t), width(t), indices, ...
+                    @(i) table.indicesLignes(t, i), @(i) table.indicesVariables(t, i));
+                if all(gardeLignes)
+                    t = removevars(t, find(~gardeVars));
+                else
+                    t = table.extraire(t, {find(gardeLignes), ':'}, false);
+                end
+                return
+            end
             if numel(indices) == 1
                 lignes = (1:height(t))';
                 vars = table.indicesVariables(t, indices{1});
@@ -1243,7 +1289,14 @@ classdef table
                 elseif isa(v, 'duration')
                     s = seconds(v); textes{i} = duration.rendre(s(i), v.Format);
                 elseif isstring(v)
-                    textes{i} = char(v(i));
+                    % Entre guillemets ; une chaîne manquante, sans.
+                    morceaux = cell(1, size(v, 2));
+                    for j = 1:numel(morceaux)
+                        if ismissing(v(i, j)), morceaux{j} = '<missing>';
+                        else, morceaux{j} = ['"' char(v(i, j)) '"'];
+                        end
+                    end
+                    textes{i} = strjoin(morceaux, '    ');
                 elseif ischar(v)
                     textes{i} = strtrim(v(i, :));
                 elseif islogical(v)

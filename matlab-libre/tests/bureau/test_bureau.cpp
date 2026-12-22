@@ -8,6 +8,9 @@
 // chaine de caracteres.
 #include <algorithm>
 
+#include <QScreen>
+#include <QGuiApplication>
+#include <QClipboard>
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
@@ -24,6 +27,7 @@
 #include <QPlainTextEdit>
 #include <QFontMetrics>
 #include <QTabWidget>
+#include <QSpinBox>
 #include <QToolButton>
 #include <QTableWidget>
 #include <QTreeWidget>
@@ -58,6 +62,7 @@
 
 #include "ConsoleCommandes.h"
 #include "Editeur.h"
+#include "EditeurVariables.h"
 #include "FenetreAide.h"
 #include "FenetreFigure.h"
 #include "FenetreProfileur.h"
@@ -929,6 +934,27 @@ int main(int argc, char** argv) {
                      ligneDe(QStringLiteral("jamais")) < 0,
                  "uiwait interrompu ne poursuit pas le script");
 
+        // Le rappel d'une liaison TCP/IP part aussi quand rien ne tourne.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        envoyer(fenetre, QStringLiteral(
+            "for essaiPort = 1:50, portEcho = randi([20000 60000]); "
+            "try, echotcpip('on', portEcho); break; catch, end, end; "
+            "liaison = tcpclient('localhost', portEcho); "
+            "configureCallback(liaison, 'terminator', "
+            "@(s, e) assignin('base', 'ligneRecue', readline(s))); "
+            "writeline(liaison, 'au repos');"));
+        verifier(attendre([&] { return ligneDe(QStringLiteral("ligneRecue")) >= 0; }),
+                 "un rappel de tcpclient part quand le bureau est au repos");
+        // Et pendant une pause.
+        envoyer(fenetre, QStringLiteral(
+            "clear ligneRecue; writeline(liaison, 'en pause'); pause(0.5); "
+            "vuPendant = exist('ligneRecue', 'var');"));
+        verifier(attendre([&] { return ligneDe(QStringLiteral("vuPendant")) >= 0; }) &&
+                     variables->item(ligneDe(QStringLiteral("vuPendant")), 1)->text() ==
+                         QLatin1String("1"),
+                 "et pendant une pause");
+        envoyer(fenetre, QStringLiteral("clear liaison; echotcpip('off');"));
+
         // pause laisse passer le rappel d'un bouton pendant une boucle.
         envoyer(fenetre, QStringLiteral(
             "fp = figure(15); uicontrol(fp, 'String', 'Stop', 'Callback', 'arret = 1;'); "
@@ -1022,6 +1048,42 @@ int main(int argc, char** argv) {
         }
         verifier(attendre([&] { return fenetreNommee(QStringLiteral("Lecture")) == nullptr; }),
                  "OK ferme la boite");
+        // clipboard : le presse-papiers du systeme, dans les deux sens.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        QGuiApplication::clipboard()->setText(QStringLiteral("d'ailleurs"));
+        envoyer(fenetre, QStringLiteral(
+            "colle = clipboard('paste'); clipboard('copy', [1 2; 3 4]); fcolle = 1;"));
+        verifier(attendre([&] {
+                     return !fenetre.occupe() && ligneDe(QStringLiteral("fcolle")) >= 0;
+                 }),
+                 "clipboard rend la main");
+        verifier(QGuiApplication::clipboard()->text() == QLatin1String("[1 2;3 4]"),
+                 "clipboard('copy') ecrit le presse-papiers");
+        envoyer(fenetre, QStringLiteral("assert(strcmp(colle, 'd''ailleurs')); colleBon = 1;"));
+        verifier(attendre([&] { return ligneDe(QStringLiteral("colleBon")) >= 0; }),
+                 "clipboard('paste') le lit");
+        // Position et movegui deplacent la fenetre d'une figure.
+        envoyer(fenetre, QStringLiteral(
+            "fplace = figure('Name', 'Placee', 'NumberTitle', 'off', 'Position', [120 60 300 200]);"));
+        verifier(attendre([&] { return fenetreNommee(QStringLiteral("Placee")) != nullptr; }),
+                 "la figure placee parait");
+        if (FenetreFigure* f = fenetreNommee(QStringLiteral("Placee"))) {
+            const QRect ecran = QGuiApplication::primaryScreen()->geometry();
+            const QPoint avant = f->pos();
+            const VueFigure* vue = f->findChild<VueFigure*>();
+            const QPoint coin = vue->mapTo(f, QPoint(0, vue->height())) + avant;
+            verifier(vue->size() == QSize(300, 200) && coin.x() - ecran.left() == 120 &&
+                         ecran.top() + ecran.height() - coin.y() == 60,
+                     "le dessin va ou le dit Position, depuis le bas de l'ecran");
+            envoyer(fenetre, QStringLiteral("movegui(fplace, [220 90])"));
+            verifier(attendre([&] { return f->pos() == avant + QPoint(100, -30); }),
+                     "movegui deplace la fenetre");
+            envoyer(fenetre, QStringLiteral("close(fplace), clear fplace"));
+            verifier(attendre([&] {
+                         return fenetreNommee(QStringLiteral("Placee")) == nullptr;
+                     }),
+                     "et la figure se ferme");
+        }
         // uiwait(msgbox(...)) attend qu'on ferme la boite.
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
         envoyer(fenetre, QStringLiteral(
@@ -4861,6 +4923,103 @@ end
                      "et la valeur changee part en SET_PARAM");
             verifier(attendre([&] { return !fenetre.occupe(); }, 20000),
                      "la commande passe");
+            // Le masque dessine l'icône du bloc, et présente sa boîte : ses
+            // libellés, ses menus, sans ses paramètres cachés.
+            envoyer(fenetre, QStringLiteral(
+                "modeleEmboite = set_param(modeleEmboite, 'boite', "
+                "'MaskVariables', 'K=@1;mode=@2;sec=@3;', 'MaskValueString', '5|vite|1', "
+                "'MaskPrompts', {'Gain du bloc', 'Mode', 'Secret'}, "
+                "'MaskStyles', {'edit', 'popup(lent|vite)', 'edit'}, "
+                "'MaskVisibilities', {'on', 'on', 'off'}, 'MaskType', 'Essai', "
+                "'MaskDescription', 'Pour voir', 'MaskIconUnits', 'normalized', "
+                "'MaskDisplay', 'patch([0 1 1 0], [0 0 1 1], [1 0 0]); "
+                "color(''blue''); plot([0 1], [.1 .1]); disp(sprintf(''K=%d'', K))');"));
+            verifier(attendre([&] { return !fenetre.occupe(); }, 20000),
+                     "le masque prend une icone");
+            const BlocSchema* masqueVu = nullptr;
+            verifier(attendre([&] {
+                         QCoreApplication::processEvents();
+                         masqueVu = nullptr;
+                         for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                             if (b.nom == QLatin1String("boite") && !b.icone.elements.isEmpty())
+                                 masqueVu = &b;
+                         return masqueVu != nullptr;
+                     }, 20000),
+                     "l'icone arrive au schema");
+            if (masqueVu) {
+                verifier(masqueVu->icone.elements.size() == 3 &&
+                             masqueVu->icone.elements[2].texte == QLatin1String("K=5"),
+                         "avec les variables du masque");
+                verifier(masqueVu->parametresNoms == QStringList({QStringLiteral("K"),
+                                                                  QStringLiteral("mode")}) &&
+                             masqueVu->parametresChoix[1] == QLatin1String("lent|vite"),
+                         "la boite n'a que les parametres visibles, un menu avec ses choix");
+            }
+            {
+                auto* toile = simulink->toile();
+                const QImage vue = toile->grab().toImage();
+                const double finesse = vue.devicePixelRatio();
+                const QPointF centre = viser(QStringLiteral("boite"));
+                auto couleurEn = [&](double dx, double dy) {
+                    return QColor(vue.pixel(int((centre.x() + dx) * finesse),
+                                            int((centre.y() + dy) * finesse)));
+                };
+                verifier(couleurEn(-14, -10) == QColor(255, 0, 0),
+                         "la toile peint l'icone du masque");
+            }
+            QString titreMasque, libelleMasque, descriptionMasque;
+            bool menuMasque = false;
+            QTimer::singleShot(0, [&] {
+                auto* ouverte = simulink->findChild<DialogueBloc*>(
+                    QStringLiteral("dialogueBloc"));
+                if (!ouverte) return;
+                if (auto* e = ouverte->findChild<QLabel*>(QStringLiteral("enteteBloc")))
+                    titreMasque = e->text();
+                if (auto* e = ouverte->findChild<QLabel*>(QStringLiteral("descriptionMasque")))
+                    descriptionMasque = e->text();
+                for (auto* e : ouverte->findChildren<QLabel*>())
+                    if (e->toolTip() == QLatin1String("K")) libelleMasque = e->text();
+                menuMasque = ouverte->listeReglage(QStringLiteral("mode")) != nullptr;
+                ouverte->reject();
+            });
+            QMetaObject::invokeMethod(simulink, "surBlocOuvert",
+                                      Q_ARG(QString, QStringLiteral("boite")));
+            QCoreApplication::processEvents();
+            verifier(titreMasque == QLatin1String("Essai (masque)") &&
+                         descriptionMasque == QLatin1String("Pour voir"),
+                     "la boite dit le type du masque et sa description");
+            verifier(libelleMasque == QLatin1String("Gain du bloc") && menuMasque,
+                     "et montre les libelles et les menus");
+            // Tous ses paramètres cachés, elle n'en montre aucun : ni ceux-là,
+            // ni les réglages internes du sous-système.
+            envoyer(fenetre, QStringLiteral(
+                "modeleEmboite = set_param(modeleEmboite, 'boite', "
+                "'MaskVisibilities', {'off', 'off', 'off'});"));
+            verifier(attendre([&] { return !fenetre.occupe(); }, 20000) &&
+                         attendre([&] {
+                             QCoreApplication::processEvents();
+                             for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                                 if (b.nom == QLatin1String("boite"))
+                                     return b.masque && b.parametresNoms.isEmpty();
+                             return false;
+                         }, 20000),
+                     "un masque peut cacher tous ses parametres");
+            bool boiteVue = false, reglageVu = false;
+            QTimer::singleShot(0, [&] {
+                auto* ouverte = simulink->findChild<DialogueBloc*>(
+                    QStringLiteral("dialogueBloc"));
+                if (!ouverte) return;
+                boiteVue = true;
+                for (auto* e : ouverte->findChildren<QLabel*>())
+                    reglageVu = reglageVu || e->text().contains(QLatin1String("MaskVariables")) ||
+                                e->toolTip().contains(QLatin1String("MaskVariables")) ||
+                                e->toolTip() == QLatin1String("K");
+                ouverte->reject();
+            });
+            QMetaObject::invokeMethod(simulink, "surBlocOuvert",
+                                      Q_ARG(QString, QStringLiteral("boite")));
+            QCoreApplication::processEvents();
+            verifier(boiteVue && !reglageVu, "et sa boite n'en montre alors aucun");
             const QPointF viseBoite = viser(QStringLiteral("boite"));
             glisser(viseBoite, viseBoite);
             simulink->actionSousMasque()->trigger();
@@ -4924,6 +5083,462 @@ end
             emit onglets->tabCloseRequested(onglets->indexOf(editeur));
             verifier(editeur.isNull(), "« Ne pas enregistrer » ferme l'onglet");
         }
+    }
+
+    // --- l'editeur de variables ---------------------------------------------
+    {
+        EditeurVariables* editeurV = fenetre.editeurVariables();
+        auto calme = [&] { return attendre([&] { return !fenetre.occupe(); }, 20000); };
+        auto executer = [&](const char* commande) {
+            envoyer(fenetre, QString::fromUtf8(commande));
+            calme();
+        };
+        // Change une case comme le fait une saisie, et attend la fin.
+        auto taper = [&](OngletVariable* o, int i, int j, const char* texte) {
+            const bool envoye = o->modele()->setData(o->modele()->index(i, j),
+                                                     QString::fromUtf8(texte), Qt::EditRole);
+            calme();
+            return envoye;
+        };
+        auto montre = [&](OngletVariable* o, int i, int j) {
+            return o->modele()->index(i, j).data().toString();
+        };
+        auto choisir = [&](OngletVariable* o, int i1, int j1, int i2, int j2) {
+            o->table()->selectionModel()->select(
+                QItemSelection(o->modele()->index(i1, j1), o->modele()->index(i2, j2)),
+                QItemSelectionModel::ClearAndSelect);
+            o->table()->selectionModel()->setCurrentIndex(o->modele()->index(i1, j1),
+                                                          QItemSelectionModel::NoUpdate);
+        };
+        // Verifie une condition ecrite en MATLAB, par ce que la console dit.
+        auto vrai = [&](const char* condition) {
+            executer("clc");
+            executer((std::string("if ") + condition + ", disp('OUIOUI'), end").c_str());
+            return attendre([&] {
+                return console->toPlainText().contains(QLatin1String("\nOUIOUI"));
+            }, 1500);
+        };
+
+        executer("clear; Mv = [1.5 2; 3 4]; Sv = struct('a', {{1, 'deux'}}, 'b', 5); "
+                 "Tv = table([1;2], [\"x\";\"y\"], 'VariableNames', {'n','t'}); "
+                 "Cv = {1, 'mot'; [1 2 3], zeros(20)}; Tx = [\"un\" \"deux\"]; "
+                 "Nd = zeros(2,2,3); Nd(:,:,3) = 7;");
+        const int rang = ligneDe(QStringLiteral("Mv"));
+        verifier(rang >= 0, "la variable est dans l'espace de travail");
+        emit variables->itemDoubleClicked(variables->item(rang, 0));
+        OngletVariable* o = editeurV->onglet(QStringLiteral("Mv"));
+        verifier(o != nullptr && editeurV->isVisible(),
+                 "un double-clic l'ouvre dans l'editeur de variables");
+        verifier(attendre([&] { return o->modele()->vue().existe; }) &&
+                     montre(o, 0, 0) == QLatin1String("1.5000") &&
+                     montre(o, 1, 1) == QLatin1String("4"),
+                 "ses valeurs se lisent dans les cases");
+        verifier(o->modele()->rowCount() > 2 && montre(o, 5, 5).isEmpty(),
+                 "une marge vide l'entoure");
+        verifier(taper(o, 0, 1, "pi") && vrai("isequal(Mv, [1.5 pi; 3 4])"),
+                 "une expression tapee dans une case change l'element");
+        verifier(attendre([&] { return montre(o, 0, 1) == QLatin1String("3.1416"); }),
+                 "et la case montre la nouvelle valeur");
+        verifier(o->modele()->index(0, 1).data(Qt::EditRole).toString().toDouble() ==
+                     3.141592653589793,
+                 "la saisie repart de tous les chiffres");
+        verifier(!taper(o, 1, 1, "4"), "retaper la meme valeur n'envoie rien");
+        taper(o, 3, 2, "9");
+        verifier(vrai("isequal(size(Mv), [4 3]) && Mv(4,3) == 9 && Mv(3,1) == 0"),
+                 "ecrire hors du tableau l'agrandit, avec des zeros");
+        choisir(o, 0, 0, 0, 0);
+        o->insererLigne(true);
+        calme();
+        verifier(vrai("isequal(size(Mv), [5 3]) && all(Mv(2,:) == 0) && Mv(3,1) == 3"),
+                 "une ligne s'insere en dessous");
+        choisir(o, 1, 0, 1, 0);
+        o->supprimerLignes();
+        calme();
+        choisir(o, 0, 2, 0, 2);
+        o->supprimerColonnes();
+        calme();
+        verifier(vrai("isequal(Mv, [1.5 pi; 3 4; 0 0; 0 0])"), "lignes et colonnes se suppriment");
+        choisir(o, 2, 0, 3, 0);
+        o->supprimerLignes();
+        calme();
+        choisir(o, 0, 0, 0, 0);
+        o->insererColonne(false);
+        calme();
+        o->transposer();
+        calme();
+        verifier(vrai("isequal(Mv, [0 0; 1.5 3; pi 4])"),
+                 "une colonne s'insere, et la matrice se transpose");
+        choisir(o, 1, 0, 2, 1);
+        o->copier();
+        verifier(QGuiApplication::clipboard()->text() ==
+                     QLatin1String("1.5\t3\n3.141592653589793\t4"),
+                 "la selection se copie comme dans un tableur");
+        choisir(o, 0, 1, 0, 1);
+        QGuiApplication::clipboard()->setText(QStringLiteral("5\t1,5\r\n6\t7\r\n"));
+        o->coller();
+        calme();
+        verifier(vrai("isequal(Mv, [0 5 1.5; 1.5 6 7; pi 4 0])"),
+                 "un bloc se colle, virgules decimales comprises");
+        choisir(o, 0, 1, 1, 1);
+        o->effacerContenu();
+        calme();
+        verifier(vrai("isequal(Mv(:,2), [0;0;4])"), "Suppr met des zeros");
+
+        // Une structure : une ligne par champ, et une cellule s'ouvre a part.
+        executer("openvar Sv");
+        verifier(attendre([&] {
+                     auto* s = editeurV->onglet(QStringLiteral("Sv"));
+                     return s && s->modele()->vue().existe;
+                 }),
+                 "openvar ouvre une variable");
+        o = editeurV->onglet(QStringLiteral("Sv"));
+        if (o) {
+            verifier(montre(o, 1, 0) == QLatin1String("b") && montre(o, 1, 1) == QLatin1String("5"),
+                     "les champs ont leur ligne");
+            taper(o, 1, 1, "'texte'");
+            verifier(vrai("strcmp(Sv.b, 'texte')"), "la valeur d'un champ se change");
+            emit o->table()->doubleClicked(o->modele()->index(0, 1));
+            OngletVariable* dedans = editeurV->onglet(QStringLiteral("Sv.a"));
+            verifier(dedans && attendre([&] { return dedans->modele()->vue().existe; }) &&
+                         montre(dedans, 0, 1) == QLatin1String("'deux'"),
+                     "un champ s'ouvre dans son onglet");
+            if (dedans) {
+                taper(dedans, 0, 2, "[1 2]");
+                verifier(vrai("isequal(Sv.a, {1, 'deux', [1 2]})"),
+                         "et s'ecrit dans la structure");
+                editeurV->monter();
+                verifier(editeurV->ongletCourant() == o, "Monter revient a la structure");
+            }
+            o->ajouterChamp(QStringLiteral("neuf"));
+            calme();
+            verifier(vrai("isfield(Sv, 'neuf') && isempty(Sv.neuf)"), "un champ s'ajoute");
+        }
+        verifier(EditeurVariables::parent(QStringLiteral("A{2}.b(3)")) ==
+                         QLatin1String("A{2}.b") &&
+                     EditeurVariables::parent(QStringLiteral("s.('un (nom')")) ==
+                         QLatin1String("s") &&
+                     EditeurVariables::parent(QStringLiteral("A")).isEmpty(),
+                 "le parent d'une expression se trouve");
+
+        // Une table, des chaines, des cellules, une page.
+        auto ouvrir = [&](const char* nom) {
+            fenetre.ouvrirVariable(QString::fromUtf8(nom));
+            OngletVariable* t = editeurV->onglet(QString::fromUtf8(nom));
+            attendre([&] { return t && t->modele()->vue().existe; });
+            return t;
+        };
+        o = ouvrir("Tv");
+        verifier(o->modele()->headerData(1, Qt::Horizontal, Qt::DisplayRole).toString() ==
+                         QLatin1String("t") && montre(o, 1, 1) == QLatin1String("y"),
+                 "une table montre ses variables");
+        taper(o, 0, 0, "8");
+        taper(o, 1, 1, "dit \"oui\"");
+        verifier(vrai("isequal(Tv.n, [8;2]) && Tv.t(2) == \"dit \"\"oui\"\"\""),
+                 "ses cases se changent, selon leur classe");
+        choisir(o, 0, 0, 0, 0);
+        o->supprimerLignes();
+        calme();
+        verifier(vrai("height(Tv) == 1 && Tv.n == 2"), "une ligne de table se supprime");
+        o = ouvrir("Tx");
+        taper(o, 0, 1, "l'autre");
+        verifier(vrai("isequal(Tx, [\"un\" \"l'autre\"])"), "un texte se tape sans guillemets");
+        o = ouvrir("Cv");
+        verifier(!(o->modele()->flags(o->modele()->index(1, 1)) & Qt::ItemIsEditable) &&
+                     montre(o, 1, 1) == QLatin1String("<20x20 double>"),
+                 "une grande cellule ne se retape pas");
+        taper(o, 1, 0, "{}");
+        verifier(vrai("isequal(Cv{2,1}, {}) && iscell(Cv{2,1})"), "une petite, si");
+        o = ouvrir("Nd");
+        auto* page = o->findChild<QSpinBox*>();
+        verifier(page != nullptr && page->maximum() == 3, "un tableau 3-D a un choix de page");
+        if (page) {
+            page->setValue(3);
+            verifier(attendre([&] { return montre(o, 0, 0) == QLatin1String("7"); }),
+                     "la page change ce qu'on voit");
+            taper(o, 1, 0, "5");
+            verifier(vrai("Nd(2,1,3) == 5 && Nd(2,1,1) == 0"), "et la ou l'on ecrit");
+        }
+        executer("clear Nd");
+        verifier(!o->modele()->vue().existe, "une variable effacee le dit dans son onglet");
+        editeurV->nouvelleVariable();
+        calme();
+        verifier(vrai("isequal(unnamed, 0)") && editeurV->ongletCourant()->expression() ==
+                                                    QLatin1String("unnamed"),
+                 "une variable neuve se cree et s'ouvre");
+        executer("Sp = sparse(3); Fn = @(x) x + 1; Vd = datetime(2020,1,2); Ob = struct('q', {1,2,3});");
+        o = ouvrir("Sp");
+        verifier(o->modele()->rowCount() == 0 && !o->modele()->vue().message.isEmpty(),
+                 "un tableau creux ne se montre pas");
+        o = ouvrir("Fn");
+        verifier(o->modele()->vue().message.contains(QLatin1String("x+1")),
+                 "une poignee de fonction montre son texte");
+        o = ouvrir("Vd");
+        verifier(montre(o, 0, 0).contains(QLatin1String("2020")), "une date se lit");
+        o = ouvrir("Ob");
+        taper(o, 1, 0, "20");
+        verifier(vrai("isequal([Ob.q], [1 20 3])"), "un tableau de structures se change");
+
+        // Dates, durees, lignes de caracteres, variables de table a
+        // plusieurs colonnes : la case se retouche telle qu'elle se lit.
+        executer("Vm = hours([1 2.5]); Ch = ['ab '; 'cde']; "
+                 "Tm = table([1;2], [1 2;3 4], [Vd; Vd], timetable(Vd+(1:2)', [7;8]), "
+                 "'VariableNames', {'n','m','d','tt'});");
+        o = ouvrir("Vd");
+        verifier(o->modele()->index(0, 0).data(Qt::EditRole).toString() ==
+                     QLatin1String("datetime(2020,1,2)"),
+                 "une date se retouche comme une expression");
+        taper(o, 0, 0, "datetime(2020,1,5)");
+        verifier(vrai("isequal(Vd, datetime(2020,1,5))"), "et se change");
+        taper(o, 0, 0, "03-Feb-2021");
+        verifier(vrai("isequal(Vd, datetime(2021,2,3))"), "une date se tape aussi telle quelle");
+        o = ouvrir("Vm");
+        verifier(o->modele()->index(0, 1).data(Qt::EditRole).toString() ==
+                     QLatin1String("hours(2.5)"),
+                 "une duree garde son unite");
+        taper(o, 0, 0, "01:30:00");
+        verifier(vrai("isequal(Vm, hours([1.5 2.5]))"), "une duree se tape en heures et minutes");
+        o = ouvrir("Ch");
+        taper(o, 0, 0, "xy");
+        verifier(vrai("isequal(Ch, ['xy '; 'cde'])"), "une ligne plus courte se complete");
+        taper(o, 1, 0, "l'aube");
+        verifier(vrai("isequal(Ch, ['xy    '; 'l''aube'])"), "une plus longue elargit le tableau");
+        executer("Ch = ['ab '; 'cde'];");
+        o = ouvrir("Ch");
+        choisir(o, 0, 0, 0, 0);
+        QGuiApplication::clipboard()->setText(QStringLiteral("abcdef\nxy"));
+        o->coller();
+        calme();
+        verifier(vrai("isequal(Ch, ['abcdef'; 'xy    '])"),
+                 "un collage de lignes inegales donne a toutes la meme longueur");
+        // Une date et une duree se tapent dans le format ou elles se lisent,
+        // et se copient telles qu'elles se lisent.
+        executer("Vj = datetime(2020,1,2); Vj.Format = 'dd/MM/yyyy'; "
+                 "Vk = hours([1 2]); Vk.Format = 'hh:mm';");
+        o = ouvrir("Vj");
+        taper(o, 0, 0, "03/01/2020");
+        verifier(vrai("isequal(Vj, datetime(2020,1,3))"), "le jour d'abord, comme le format");
+        choisir(o, 0, 0, 0, 0);
+        o->copier();
+        verifier(QGuiApplication::clipboard()->text() == QLatin1String("03/01/2020"),
+                 "une date se copie telle qu'elle se lit");
+        executer("Vj(1,2) = datetime(2021,1,1);");
+        o = ouvrir("Vj");
+        choisir(o, 0, 1, 0, 1);
+        o->coller();
+        calme();
+        verifier(vrai("isequal(Vj(2), datetime(2020,1,3))"), "et se recolle juste");
+        o = ouvrir("Vk");
+        taper(o, 0, 0, "03:00");
+        verifier(vrai("isequal(Vk, hours([3 2]))"), "03:00 vaut trois heures en hh:mm");
+        o = ouvrir("Tm");
+        verifier(o->modele()->columnCount() == 5 && montre(o, 0, 4).contains(
+                                                        QLatin1String("timetable")),
+                 "une variable d'objets n'empeche pas de voir la table");
+        taper(o, 1, 2, "9");
+        taper(o, 0, 3, "datetime(2022,3,4)");
+        verifier(vrai("isequal(Tm.m, [1 2;3 9]) && isequal(Tm.d(1), datetime(2022,3,4))"),
+                 "chaque colonne d'une variable s'ecrit a sa place");
+
+        // Copier et Coller du menu visent l'onglet qu'on voit.
+        o = ouvrir("Mv");
+        choisir(o, 0, 0, 0, 0);
+        QGuiApplication::clipboard()->setText(QStringLiteral("77"));
+        for (QAction* a : fenetre.findChildren<QAction*>())
+            if (a->shortcut() == QKeySequence(QKeySequence::Paste)) a->trigger();
+        calme();
+        verifier(vrai("Mv(1,1) == 77") && !editeur->toPlainText().contains(QLatin1String("77")),
+                 "Coller va dans la variable, non dans le script cache");
+
+        // Le pas a pas finit avec le script : il n'entre pas dans les
+        // methodes que le releve de l'espace de travail execute.
+        {
+            QFile f(QDir::current().filePath(QStringLiteral("pasFinal.m")));
+            if (f.open(QIODevice::WriteOnly)) f.write("pf = 1;\npf = 2;\n");
+        }
+        executer("rehash; dbstop in pasFinal at 2");
+        envoyer(fenetre, QStringLiteral("pasFinal"));
+        verifier(attendre([&] { return fenetre.enPause(); }), "le script s'arrete");
+        QMetaObject::invokeMethod(&fenetre, "entrerDedans");
+        verifier(attendre([&] { return !fenetre.enPause() && !fenetre.occupe(); }, 8000),
+                 "le pas a pas ne s'arrete pas dans la taille d'une table");
+        if (fenetre.enPause()) {
+            QMetaObject::invokeMethod(&fenetre, "continuerExecution");
+            calme();
+        }
+        executer("dbclear all");
+
+        // Deux gestes de suite pendant un calcul : ils attendent leur tour.
+        fenetre.ouvrirVariable(QStringLiteral("Mv"));
+        o = editeurV->onglet(QStringLiteral("Mv"));
+        envoyer(fenetre, QStringLiteral("pause(0.3)"));
+        o->modele()->setData(o->modele()->index(0, 0), QStringLiteral("11"), Qt::EditRole);
+        o->modele()->setData(o->modele()->index(1, 0), QStringLiteral("22"), Qt::EditRole);
+        attendre([&] { return !fenetre.occupe() && montre(o, 1, 0) == QLatin1String("22"); });
+        verifier(vrai("Mv(1,1) == 11 && Mv(2,1) == 22"),
+                 "deux saisies pendant un calcul passent l'une apres l'autre");
+
+        // --- l'espace de travail ---------------------------------------
+        verifier(variables->isColumnHidden(5) && !variables->isColumnHidden(3),
+                 "les statistiques sont cachees au depart");
+        fenetre.montrerColonneEspace(5, true);
+        fenetre.montrerColonneEspace(8, true);
+        fenetre.montrerColonneEspace(4, true);
+        executer("St = [4 NaN 2]; Sm = [1 2 6];");
+        const int rSt = ligneDe(QStringLiteral("St")), rSm = ligneDe(QStringLiteral("Sm"));
+        verifier(rSm >= 0 && variables->item(rSm, 5)->text() == QLatin1String("1") &&
+                     variables->item(rSm, 8)->text() == QLatin1String("3") &&
+                     variables->item(rSm, 4)->text() == QLatin1String("24"),
+                 "Min, Moyenne et Octets se lisent");
+        verifier(rSt >= 0 && variables->item(rSt, 5)->text() == QLatin1String("2") &&
+                     variables->item(rSt, 8)->text() == QLatin1String("NaN"),
+                 "un NaN ne compte pas pour min, et rend la moyenne NaN");
+        for (int j : {4, 5, 8}) fenetre.montrerColonneEspace(j, false);
+        fenetre.renommerVariable(QStringLiteral("Sm"), QStringLiteral("Sn"));
+        calme();
+        verifier(vrai("exist('Sn') == 1 && exist('Sm') == 0"), "une variable se renomme");
+        fenetre.renommerVariable(QStringLiteral("Sn"), QStringLiteral("1x"));
+        verifier(vrai("exist('Sn') == 1"), "un nom refuse ne change rien");
+        // La liste change pendant la saisie d'un nom : la saisie garde la
+        // variable qu'elle visait.
+        variables->editItem(variables->item(ligneDe(QStringLiteral("Sn")), 0));
+        auto* saisieNom = variables->findChild<QLineEdit*>();
+        verifier(saisieNom != nullptr, "le nom se change sur place");
+        if (saisieNom) {
+            saisieNom->setText(QStringLiteral("Sz"));
+            executer("Aa1 = 1; Aa2 = 2;");
+            QKeyEvent entree(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(saisieNom, &entree);
+            QCoreApplication::processEvents();
+            calme();
+            verifier(vrai("isequal(Sz, [1 2 6]) && exist('Sn') == 0"),
+                     "et c'est la bonne variable qui change de nom");
+            fenetre.renommerVariable(QStringLiteral("Sz"), QStringLiteral("Sn"));
+            calme();
+        }
+        // Une ligne courante qui n'est plus choisie ne se supprime pas.
+        variables->selectRow(ligneDe(QStringLiteral("Aa1")));
+        variables->selectionModel()->setCurrentIndex(
+            variables->model()->index(ligneDe(QStringLiteral("Aa2")), 0),
+            QItemSelectionModel::NoUpdate);
+        fenetre.supprimerVariables();
+        calme();
+        verifier(vrai("exist('Aa1') == 0 && exist('Aa2') == 1"),
+                 "seule la selection se supprime");
+        variables->selectRow(ligneDe(QStringLiteral("Sn")));
+        fenetre.dupliquerVariables();
+        calme();
+        verifier(vrai("isequal(SnCopy, Sn)"), "elle se duplique");
+        variables->selectRow(ligneDe(QStringLiteral("SnCopy")));
+        fenetre.supprimerVariables();
+        calme();
+        verifier(vrai("exist('SnCopy') == 0"), "et se supprime");
+        auto* ongletsV = editeurV->findChild<QTabWidget*>(QStringLiteral("ongletsVariables"));
+        while (ongletsV && ongletsV->count() > 0) emit ongletsV->tabCloseRequested(0);
+        QCoreApplication::processEvents();
+        verifier(!editeurV->isVisible(), "le dernier onglet ferme rend la place a l'editeur");
+    }
+
+    // --- les scripts neufs, et les fichiers modifies ailleurs ----------------
+    {
+        QTabWidget* onglets = nullptr;
+        for (auto* t : fenetre.findChildren<QTabWidget*>())
+            if (qobject_cast<Editeur*>(t->currentWidget())) onglets = t;
+        fenetre.ouvrirNouveauScript();
+        const QString premier = onglets->tabText(onglets->currentIndex());
+        fenetre.ouvrirNouveauScript();
+        const QString second = onglets->tabText(onglets->currentIndex());
+        verifier(premier.startsWith(QLatin1String("Untitled")) &&
+                     second.startsWith(QLatin1String("Untitled")) && premier != second,
+                 "deux scripts neufs ont deux noms");
+        auto* neuf = qobject_cast<Editeur*>(onglets->currentWidget());
+        neuf->insertPlainText(QStringLiteral("x"));
+        verifier(onglets->tabText(onglets->currentIndex()) == second + QLatin1Char('*'),
+                 "une etoile marque ce qui n'est pas enregistre");
+        neuf->undo();
+        verifier(onglets->tabText(onglets->currentIndex()) == second, "elle part avec la modification");
+
+        const QString chemin = QDir::current().filePath(QStringLiteral("ailleurs.m"));
+        auto ecrireAilleurs = [&](const char* texte) {
+            QFile f(chemin);
+            if (f.open(QIODevice::WriteOnly)) f.write(texte);
+        };
+        // Repond a la prochaine boite par le bouton qui porte TEXTE.
+        int questions = 0;
+        auto repondre = [&](const char* texte) {
+            auto* minuteur = new QTimer;
+            minuteur->setInterval(10);
+            const QString voulu = QString::fromUtf8(texte);
+            QObject::connect(minuteur, &QTimer::timeout, [minuteur, voulu, &questions] {
+                auto* boite = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!boite) return;
+                for (QAbstractButton* b : boite->buttons())
+                    if (b->text().remove(QLatin1Char('&')).startsWith(voulu)) {
+                        minuteur->stop();
+                        minuteur->deleteLater();
+                        ++questions;
+                        b->click();
+                        return;
+                    }
+            });
+            minuteur->start();
+        };
+        ecrireAilleurs("a = 1;\nb = 2;\n");
+        fenetre.ouvrirFichier(chemin);
+        QPointer<Editeur> e = qobject_cast<Editeur*>(onglets->currentWidget());
+        e->moveCursor(QTextCursor::End);
+        ecrireAilleurs("a = 1;\nb = 3;\n");
+        verifier(attendre([&] { return e->toPlainText().contains(QLatin1String("b = 3")); }) &&
+                     !e->document()->isModified() && e->textCursor().blockNumber() == 2,
+                 "un fichier modifie ailleurs se recharge, curseur en place");
+        e->insertPlainText(QStringLiteral("c = 4;"));
+        repondre("Garder");
+        ecrireAilleurs("autre = 1;\n");
+        verifier(attendre([&] { return questions == 1; }) &&
+                     e->toPlainText().contains(QLatin1String("c = 4;")),
+                 "avec des modifications en attente, MatLibre demande avant");
+        QMetaObject::invokeMethod(&fenetre, "enregistrer");
+        QFile lu(chemin);
+        verifier(questions == 1 && lu.open(QIODevice::ReadOnly) && lu.readAll().contains("c = 4;"),
+                 "garder sa version vaut aussi pour l'enregistrement");
+        lu.close();
+        // L'ecriture precedente a son propre signal : on le laisse passer.
+        attendre([] { return false; }, 500);
+        e->insertPlainText(QStringLiteral("d = 5;"));
+        ecrireAilleurs("autre = 2;\n");
+        repondre("Recharger");
+        QMetaObject::invokeMethod(&fenetre, "enregistrer");
+        verifier(questions == 2 && e->toPlainText() == QLatin1String("autre = 2;\n"),
+                 "enregistrer par-dessus un fichier change demande, et peut recharger");
+        attendre([] { return false; }, 500);
+        QFile::remove(chemin);
+        fenetre.verifierFichiersOuverts();
+        verifier(e->document()->isModified() && e->toPlainText().contains(QLatin1String("autre")),
+                 "un fichier supprime laisse son texte a enregistrer");
+        e->document()->setModified(false);
+        envoyer(fenetre, QStringLiteral("edit"));
+        attendre([&] { return !fenetre.occupe(); });
+        verifier(attendre([&] {
+                     return onglets->tabText(onglets->currentIndex())
+                         .startsWith(QLatin1String("Untitled"));
+                 }),
+                 "edit ouvre un script neuf");
+        ecrireAilleurs("z = 1;\n");
+        e->definirFichier(QString());
+        envoyer(fenetre, QStringLiteral("edit ailleurs"));
+        verifier(attendre([&] {
+                     return onglets->tabText(onglets->currentIndex()) ==
+                            QLatin1String("ailleurs.m");
+                 }),
+                 "edit f ouvre le fichier");
+        const int ouverts = onglets->count();
+        fenetre.ouvrirNouveauScript();
+        attendre([&] { return !fenetre.occupe(); });
+        envoyer(fenetre, QStringLiteral("edit ./ailleurs.m"));
+        verifier(attendre([&] {
+                     return onglets->tabText(onglets->currentIndex()) ==
+                            QLatin1String("ailleurs.m");
+                 }) && onglets->count() == ouverts + 1,
+                 "et pas deux fois le meme");
     }
 
     std::printf(echecs == 0 ? "bureau : toutes les verifications passent (%d)\n"

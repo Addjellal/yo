@@ -76,6 +76,17 @@
 %   le sous-système lui-même porte la valeur de sa première sortie. Ils
 %   s'emboîtent.
 %
+% Les signaux de taille variable
+%   Un Switch dont AllowDiffInputSizes vaut 'on', un Selector à indices de
+%   début et de fin lus sur un port, un MATLAB Function qui nomme sa sortie
+%   dans VariableSizeOutputs rendent un signal dont la taille change d'un
+%   pas à l'autre. Les blocs qui savent le lire suivent sa taille du
+%   moment ; les autres le refusent. Un retard ne le reçoit que dans un
+%   sous-système conditionnel qui n'en relit la taille qu'en reprenant
+%   (PropagateVarSize). SIM le relève en structure — values à la taille
+%   maximale, complétées par des NaN, et valueDimensions — ou en Dataset,
+%   une timetable dont chaque instant est une cellule.
+%
 % Le solveur et les réglages
 %   Les réglages sont ceux de la boîte « Paramètres de configuration » de
 %   Simulink : StartTime, StopTime, Solver, FixedStep, et les diagnostics
@@ -148,7 +159,20 @@
 %   dlinmod       - Linéarise et échantillonne
 %   trim          - Cherche un point d'équilibre
 %   linio         - Un point d'analyse : entrée, sortie, coupure
-%   linearize     - Linéarise entre des points d'analyse
+%   linearize     - Linéarise entre des points d'analyse, autour d'un point
+%   linearizeOptions - Réglages de LINEARIZE
+%
+% Points de fonctionnement
+%   operpoint      - Le point de départ d'un modèle : états et entrées
+%   operspec       - Ce qu'on sait d'un point à trouver
+%   findop         - Le trouve, ou relève l'état à des instants simulés
+%   findopOptions  - Réglages de FINDOP
+%   addoutputspec  - Ajoute une sortie de bloc à une spécification
+%   initopspec     - Part des valeurs d'un point
+%   getxu          - Les vecteurs d'état et d'entrée d'un point
+%   setxu          - Pose ces vecteurs
+%   getstatestruct - Les états, dans la forme que SIM reprend
+%   getinputstruct - Les entrées, dans la forme que SIM reprend
 ```
 
 ## `SlDemoSign`
@@ -194,7 +218,9 @@ ADD_BLOCK Ajoute un bloc au modèle.
     repeatingsequence rep_seq_t, rep_seq_y    une séquence périodique
     randomnumber Mean, Variance, Seed, SampleTime
     uniformrandomnumber Minimum, Maximum, Seed, SampleTime
-    inport       Port, Value, PortDimensions  l'entrée du modèle
+    inport       Port, Value, PortDimensions, VarSizeSig (Inherit, No,
+                 Yes : un signal de taille variable, PortDimensions étant
+                 la plus grande), SampleTime     l'entrée du modèle
     fromworkspace VariableName, Interpolate, OutputAfterFinalValue
     fromfile     FileName, InterpolationWithinTimeRange,
                  ExtrapolationAfterLastDataPoint — le fichier MAT
@@ -360,6 +386,9 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  'Additional data port'), DiagnosticForDefault (Error,
                  Warning, None) ; une seule entrée de données (« Index
                  Vector ») : l'élément que désigne la commande
+                 AllowDiffInputSizes 'on', pour lui comme pour switch : des
+                 entrées de tailles différentes, et une sortie dont la
+                 taille est celle de l'entrée qui passe
     environmentcontroller —              deux entrées, Sim et Coder : rend Sim
     bustovector  —                            un bus de scalaires, en vecteur
     buscreator   Inputs ('a,b' : les noms des éléments, ou leur nombre),
@@ -375,15 +404,17 @@ ADD_BLOCK Ajoute un bloc au modèle.
     selector     Indices ; ou NumberOfDimensions (1 ou 2), IndexMode,
                  IndexOptionArray ('Select all', 'Index vector (dialog)',
                  'Index vector (port)', 'Starting index (dialog)',
-                 'Starting index (port)'), IndexParamArray,
-                 OutputSizeArray — une option par dimension, un port
-                 d'indices par option « (port) »
+                 'Starting index (port)', 'Starting and ending indices
+                 (port)' : la sortie, de taille variable, va d'un indice à
+                 l'autre), IndexParamArray, OutputSizeArray — une option
+                 par dimension, un port d'indices par option « (port) »
     assignment   NumberOfDimensions (1 ou 2), IndexMode, IndexOptionArray
                  ('Assign all', 'Index vector (dialog)', 'Starting index
                  (dialog)'), IndexParamArray, OutputInitialize,
                  OutputSizeArray — Y0, dont les éléments aux indices
                  reçoivent ceux de U
-    signalspecification Dimensions, OutDataTypeStr — laisse passer, en
+    signalspecification Dimensions, OutDataTypeStr, VarSizeSig (Inherit,
+                 No, Yes : de taille variable ou non) — laisse passer, en
                  vérifiant les dimensions et le type
     concatenate  NumInputs, Mode, ConcatenateDimension
     reshape      OutputDimensionality, OutputDimensions
@@ -391,7 +422,8 @@ ADD_BLOCK Ajoute un bloc au modèle.
     signalconversion  —
     merge        Inputs, InitialOutput        l'entrée dont le sous-système
                                               vient de calculer
-    manualswitch sw ('1' : la première entrée, '0' : la seconde)
+    manualswitch sw ('1' : la première entrée, '0' : la seconde), varsize
+                 ('on' : des entrées de tailles différentes)
     datastorememory DataStoreName, InitialValue, ReadBeforeWriteMsg,
                  WriteAfterReadMsg, WriteAfterWriteMsg ; datastoreread et
                  datastorewrite DataStoreName — une mémoire partagée,
@@ -493,7 +525,8 @@ ADD_BLOCK Ajoute un bloc au modèle.
                                               échantillons en ligne droite
 
   Sorties :
-    outport      Port, InitialOutput, OutputWhenDisabled (held, reset)
+    outport      Port, InitialOutput, OutputWhenDisabled (held, reset),
+                 VarSizeSig (Inherit, No, Yes)
     scope        NumInputPorts ; DataLogging ('on' : ses entrées se
                  journalisent), DataLoggingVariableName ('ScopeData'),
                  DataLoggingSaveFormat (Dataset, StructureWithTime,
@@ -597,7 +630,9 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  fonction ('sin') ou une expression de u
     matlabfunction Script                     le texte d'une fonction
                  MATLAB : ses arguments sont les entrées, ses sorties
-                 les sorties ; une variable persistante y garde un état
+                 les sorties ; une variable persistante y garde un état.
+                 VariableSizeOutputs ({'y', [5 1]}) nomme celles dont la
+                 taille change d'un pas à l'autre, et leur taille maximale
     sfunction    FunctionName, Parameters     une S-fonction de niveau 1,
                  [sys,x0,str,ts] = f(t,x,u,flag,p1,...)
     chart        Chart, Inputs, Outputs, InitialContext, SampleTime —
@@ -635,10 +670,17 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  le soit. 'Variant Subsystem' en donne un garni de deux
                  variantes, V == 1 et V == 2
     enableport   StatesWhenEnabling (held, reset)    posé dedans : il ne
-                 calcule que quand ce port reçoit un signal positif
+                 calcule que quand ce port reçoit un signal positif ;
+                 PropagateVarSize dit quand il relit la taille de ses
+                 entrées de taille variable : 'Only when enabling', où
+                 ses retards peuvent la suivre, ou 'During execution'
     triggerport  TriggerType (rising, falling, either, function-call)
                  posé dedans : il ne calcule qu'aux fronts du signal de
-                 ce port, ou quand un Function-Call Generator l'appelle
+                 ce port, ou quand un Function-Call Generator l'appelle ;
+                 PropagateVarSize (During execution, Only when enabling)
+    resetport    ResetTriggerType (rising, falling, either, level, level
+                 hold), PropagateVarSize (During execution, Only when
+                 resetting) — posé dedans : ses états se remettent
     functioncallgenerator sample_time    appelle, à chaque instant de sa
                  période, le sous-système relié à son port
     foriterator  IterationLimit, IterationSource (internal, external),
@@ -649,7 +691,8 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  calcule tant que l'entrée cond est vraie ; en while,
                  l'entrée IC dit s'il commence
     actionport   InitializeStates     posé dedans : il calcule quand un
-                 If ou un Switch Case le désigne
+                 If ou un Switch Case le désigne ; PropagateVarSize
+                 (Only when execution is resumed, During execution)
     if           NumInputs, IfExpression, ElseIfExpressions, ShowElse —
                  conditions sur u1, u2... ; une sortie d'action par
                  branche
@@ -821,6 +864,28 @@ ADD_PARAM Pose un réglage sur le modèle lui-même.
 
   Voir aussi DELETE_PARAM, SET_PARAM, GET_PARAM, NEW_SYSTEM, SIM.
 La forme de MATLAB : le modèle désigné par son nom ou sa poignée.
+```
+
+## `addoutputspec`
+
+```
+ADDOUTPUTSPEC Ajoute une exigence sur un signal du modèle.
+  SPEC = ADDOUTPUTSPEC(SPEC,BLOC,PORT) ajoute à SPEC.OUTPUTS le signal qui
+  sort du port PORT de BLOC, donné par son chemin : FINDOP peut alors lui
+  imposer une valeur (Known, y) ou des bornes (Min, Max), comme à un
+  Outport du modèle. Un tableau de SPEC les reçoit toutes.
+
+  SPEC est une poignée : celle qu'on donne change aussi.
+
+  Exemple :
+     m = add_block(new_system('m'), 'integrator', 'x');
+     m = add_line(add_block(m, 'gain', 'g', 'Gain', 4), 'x', 'g');
+     spec = addoutputspec(operspec(m), 'm/g', 1);
+     set(spec.Outputs(1), 'Known', 1, 'y', 2);
+     op = findop(m, spec, findopOptions('DisplayReport', 'off'));
+     op.States(1).x                    % 0.5
+
+  Voir aussi OPERSPEC, FINDOP.
 ```
 
 ## `attachConfigSet`
@@ -1152,6 +1217,82 @@ La forme de MATLAB : les modèles ouverts, désignés par leur nom ;
 FIND_SYSTEM() les rend tous.
 ```
 
+## `findop`
+
+```
+FINDOP Cherche un point de fonctionnement d'un modèle.
+  OP = FINDOP(MODELE,SPEC) cherche un point qui respecte SPEC, que rend
+  OPERSPEC : les états à l'équilibre, ce qui est connu gardé à sa valeur,
+  tout dans ses bornes. OP est un OPCOND.OPERATINGPOINT, que prend
+  LINEARIZE. Un tableau de SPEC rend un tableau de points.
+  OP = FINDOP(MODELE,T) simule le modèle et rend son point à l'instant T ;
+  un vecteur d'instants en rend une colonne.
+  OP = FINDOP(MODELE,SPEC,PARAM) recommence pour chaque valeur d'un
+  paramètre : PARAM est une structure à champs Name, le nom d'une variable
+  — ou d'un élément, 'V(1)' —, et Value, le tableau de ses valeurs. Un
+  tableau de structures en fait varier plusieurs ensemble, sur une même
+  grille. Les variables reprennent ensuite leur valeur.
+  OP = FINDOP(...,OPTIONS) prend les réglages de FINDOPOPTIONS.
+  [OP,RAPPORT] = FINDOP(...) rend aussi un OPCOND.OPERATINGREPORT : ce qui
+  était demandé, ce qui est obtenu, les dérivées, les compteurs.
+
+  Le rapport s'affiche, même avec un point-virgule, sauf si l'option
+  DisplayReport vaut 'off'. Quand rien ne respecte SPEC, il le dit, et OP
+  est le meilleur point trouvé.
+
+  La recherche est celle de Newton sur les écarts, avec le plus petit pas
+  qui les annule et les bornes tenues : sans autre exigence, elle rend
+  donc un point proche des valeurs de départ. SPEC.CustomConstrFcn y
+  ajoute des contraintes ; SPEC.CustomObjFcn, un coût que FMINCON réduit
+  ensuite.
+
+  Exemple :
+     m = new_system('cuve');
+     m = add_block(m, 'inport', 'debit');
+     m = add_block(m, 'fcn', 'bilan', 'Expr', 'u(1) - 2*sqrt(u(2))');
+     m = add_block(m, 'mux', 'm', 'Inputs', 2);
+     m = add_block(m, 'integrator', 'niveau', 'InitialCondition', 1);
+     m = add_line(add_line(m, 'debit', 'm', 1), 'niveau', 'm', 2);
+     m = add_line(add_line(m, 'm', 'bilan'), 'bilan', 'niveau');
+     spec = operspec(m);
+     set(spec.Inputs(1), 'Known', 1, 'u', 4);
+     options = findopOptions('DisplayReport', 'off');
+     [op, rapport] = findop(m, spec, options);
+     op.States(1).x                    % 4 : 2*sqrt(4) = 4
+
+  Voir aussi OPERSPEC, FINDOPOPTIONS, OPERPOINT, LINEARIZE, TRIM.
+```
+
+## `findopOptions`
+
+```
+FINDOPOPTIONS Les réglages de la recherche d'un point de fonctionnement.
+  O = FINDOPOPTIONS rend les réglages par défaut de FINDOP, et
+  FINDOPOPTIONS(NOM,VALEUR,...) les donne :
+     OptimizerType       'graddescent-elim' (défaut), 'graddescent',
+                         'graddescent-proj', 'lsqnonlin',
+                         'lsqnonlin-proj' ou 'simplex'
+     OptimizationOptions une structure d'OPTIMSET : MaxIter, TolCon ou
+                         TolFun, TolX
+     DisplayReport       'on' (défaut), 'off', ou 'iter' pour suivre la
+                         recherche
+     AreParamsTunable    true (défaut) ; sans effet ici, le modèle se
+                         recompilant à chaque valeur d'un paramètre
+     ConstraintType      une structure à champs dx, x et y, 'hard' ou
+                         'soft' ; gardée sans effet
+
+  'graddescent-elim' fixe ce qui est connu et cherche le reste depuis les
+  valeurs de départ. 'graddescent' cherche tout, au plus près des valeurs
+  connues — ou de départ, si rien n'est connu. 'lsqnonlin' réduit la somme
+  des carrés des écarts, 'simplex' de même avec FMINSEARCH.
+
+  Exemple :
+     o = findopOptions('OptimizerType', 'graddescent', 'DisplayReport', 'off');
+     o.OptimizerType                   % 'graddescent'
+
+  Voir aussi FINDOP, OPERSPEC, OPTIMSET.
+```
+
 ## `gcb`
 
 ```
@@ -1159,7 +1300,8 @@ GCB Le bloc courant.
   GCB rend le chemin du bloc courant — celui qu'on a choisi dans
   l'éditeur de Simulink. Hors de l'éditeur, aucun bloc ne l'est : GCB
   rend un texte vide, comme Simulink quand rien n'est choisi.
-  GCB(SYSTEME) est accepté de même.
+  GCB(SYSTEME) est accepté de même. Pendant que s'exécute le code
+  d'initialisation d'un masque, c'est le bloc masqué.
 
   Exemple :
      bdclose('all');
@@ -1291,7 +1433,10 @@ GET_PARAM Lit un paramètre d'un bloc, ou un réglage du modèle.
     ObjectParameters  tous ses paramètres — ceux du dialogue, et Name,
                   Parent, BlockType, Ports... —, leur type, leurs valeurs
                   admises et s'ils se règlent (Attributes)
-    Mask, MaskType  'off' et '' pour un bloc sans masque
+    Mask, MaskType, MaskDescription, MaskDisplay, MaskInitialization,
+    MaskNames, MaskValues, MaskPrompts, MaskStyles, MaskWSVariables...
+                  le masque du bloc : voir SIMULINK.MASK. Mask vaut 'off'
+                  pour un bloc qui n'en a pas
     Position, Orientation, BackgroundColor, ShowName, Commented...  les
                   réglages que tout bloc porte ; non posés, ils valent
                   le défaut de Simulink, et Position le cadre où la mise
@@ -1303,6 +1448,9 @@ GET_PARAM Lit un paramètre d'un bloc, ou un réglage du modèle.
     CompiledPortComplexSignals  la largeur, les dimensions ([nombre de
                   dimensions, dimensions...] par port), le type et la
                   complexité de ses ports, Inport et Outport
+    CompiledPortDimensionsMode  par port, 1 si le signal est de taille
+                  variable — ses dimensions sont alors les plus grandes —,
+                  0 sinon
 
   GET_PARAM(MODELE,'ModelWorkspace') rend l'espace de travail du modèle,
   un Simulink.ModelWorkspace, dont les variables passent avant celles de
@@ -1372,10 +1520,80 @@ GETFULLNAME Le chemin complet d'un bloc, « modele/bloc ».
 La forme de MATLAB : GETFULLNAME(H), une poignée, plusieurs, ou un chemin.
 ```
 
+## `getinputstruct`
+
+```
+GETINPUTSTRUCT Les entrées d'un point, dans la forme que lit SIM.
+  S = GETINPUTSTRUCT(OP) rend une structure à champs time, nul, et
+  signals, un élément par Inport du modèle : values et dimensions. C'est
+  l'ExternalInput d'un modèle dont LoadExternalInput vaut 'on'. Un tableau
+  de points rend un tableau de structures.
+
+  Exemple :
+     m = add_block(new_system('m'), 'inport', 'u');
+     s = getinputstruct(operpoint(m));
+     s.signals.values                  % 0
+
+  Voir aussi GETSTATESTRUCT, GETXU, OPERPOINT, SIM.
+```
+
+## `getstatestruct`
+
+```
+GETSTATESTRUCT Les états d'un point, dans la forme que lit SIM.
+  S = GETSTATESTRUCT(OP) rend une structure à champs time, nul, et
+  signals, un élément par état : values, dimensions, label ('CSTATE' ou
+  'DSTATE'), blockName, stateName, inReferencedModel et sampleTime. C'est
+  l'InitialState d'un modèle dont LoadInitialState vaut 'on'. Un tableau
+  de points rend un tableau de structures.
+
+  Exemple :
+     m = add_block(new_system('m'), 'integrator', 'x', 'InitialCondition', 3);
+     s = getstatestruct(operpoint(m));
+     s.signals.values                  % 3
+
+  Voir aussi GETINPUTSTRUCT, GETXU, OPERPOINT, SIM.
+```
+
+## `getxu`
+
+```
+GETXU Les états et les entrées d'un point de fonctionnement, en vecteurs.
+  X = GETXU(OP) rend les états de OP dans l'ordre d'OP.STATES, et
+  [X,U] = GETXU(OP) aussi les entrées, dans celui des Inport du modèle.
+  [X,U,XSTRUCT] = GETXU(OP) rend enfin les états comme une structure, la
+  forme que rend GETSTATESTRUCT.
+
+  Exemple :
+     m = add_block(new_system('m'), 'integrator', 'x', 'InitialCondition', 3);
+     x = getxu(operpoint(m))           % 3
+
+  Voir aussi SETXU, GETSTATESTRUCT, GETINPUTSTRUCT, OPERPOINT.
+```
+
+## `initopspec`
+
+```
+INITOPSPEC Donne ses valeurs de départ à une recherche.
+  NEUF = INITOPSPEC(SPEC,OP) rend une copie de SPEC dont les états et les
+  entrées partent des valeurs de OP — un point, une spécification ou un
+  rapport. INITOPSPEC(SPEC,X,U) les prend dans des vecteurs, tels que
+  GETXU les rend ; X peut être la structure de GETSTATESTRUCT.
+
+  Exemple :
+     m = add_block(new_system('m'), 'integrator', 'x', 'InitialCondition', 3);
+     op = operpoint(m);
+     op.States(1).x = 7;
+     spec = initopspec(operspec(m), op);
+     spec.States(1).x                  % 7
+
+  Voir aussi OPERSPEC, FINDOP, GETXU, GETSTATESTRUCT.
+```
+
 ## `linearize`
 
 ```
-LINEARIZE Linéarise un modèle entre des points d'analyse.
+LINEARIZE Linéarise un modèle autour d'un point de fonctionnement.
   SYS = LINEARIZE(MODELE,IO) linéarise le modèle autour de son état
   initial, des entrées aux sorties que désignent les points IO de
   LINIO, et rend un modèle d'état SS. Une 'input' ajoute une
@@ -1384,8 +1602,25 @@ LINEARIZE Linéarise un modèle entre des points d'analyse.
   procédé seul, la boucle ouverte, ou la sensibilité.
   SYS = LINEARIZE(MODELE) linéarise des blocs INPORT aux blocs OUTPORT
   du modèle, comme LINMOD.
-  [SYS,POINT] = LINEARIZE(...) rend aussi le point de fonctionnement :
-  une structure à champs x et u.
+  SYS = LINEARIZE(MODELE,'modele/bloc') isole un bloc ou un sous-système :
+  de ses ports d'entrée à ses ports de sortie, sans le reste du modèle.
+
+  Ces arguments suivent, dans n'importe quel ordre :
+     OP          un point de FINDOP ou d'OPERPOINT, autour duquel
+                 linéariser
+     T           un instant : le modèle se simule jusque-là, et se
+                 linéarise au point où il se trouve
+     PARAM       une structure à champs Name et Value : la valeur que
+                 prend une variable pendant le calcul
+     OPTIONS     les réglages de LINEARIZEOPTIONS
+     'StateOrder',ORDRE
+                 les états mis en premier, par leur nom ou le chemin de
+                 leur bloc, dans une cellule
+
+  [SYS,LINOP,INFO] = LINEARIZE(...) rend aussi le point où l'on a
+  linéarisé, un OPCOND.OPERATINGPOINT, et INFO, dont le champ Offsets
+  porte les valeurs de x, dx, u et y en ce point quand l'option
+  StoreOffsets vaut 'struct'.
 
   MODELE est le nom d'un modèle de la session, ou un modèle par valeur.
   Un point se pose sur n'importe quel bloc, sous-systèmes compris, par
@@ -1395,13 +1630,14 @@ LINEARIZE Linéarise un modèle entre des points d'analyse.
   Le calcul est celui de LINMOD, sur le modèle où chaque point est
   devenu ce qu'il dit : il est donc exact, à l'arrondi près, sur un
   modèle linéaire. Un modèle à états discrets se linéarise par DLINMOD,
-  à la période de ses blocs discrets, et SYS est échantillonné.
+  à la période de ses blocs discrets, et SYS est échantillonné. Les états
+  qui ne pèsent pas sur le transfert demandé sont retirés, sauf si
+  l'option BlockReduction vaut 'off'.
 
-  Ce que LINEARIZE ne fait pas : choisir un autre point de
-  fonctionnement que l'état initial — LINMOD(MODELE,X,U) le fait, entre
-  les ports du modèle — ; retirer les états qui ne pèsent pas sur le
-  transfert demandé — SYS garde tous les états du modèle, et MINREAL
-  réduit — ; rééchantillonner un modèle à plusieurs périodes.
+  Ce que LINEARIZE ne fait pas : rendre plusieurs modèles à la fois —
+  MatLibre n'a pas de tableau de modèles ; une boucle sur les points de
+  FINDOP les donne un à un — ; remplacer un bloc par un modèle linéaire ;
+  linéariser un modèle à plusieurs périodes.
 
   Exemple :
      bdclose('all');
@@ -1420,9 +1656,45 @@ LINEARIZE Linéarise un modèle entre des points d'analyse.
      io(1) = linio('boucle/regul', 1, 'openinput');
      procede = linearize('boucle', io);
      dcgain(procede)                          % 1 : le procédé seul
+     seul = linearize('boucle', 'boucle/procede');
+     dcgain(seul)                             % 1 : le même, isolé
      bdclose('all');
 
-  Voir aussi LINIO, LINMOD, DLINMOD, TRIM, SS, MINREAL.
+  Voir aussi LINIO, FINDOP, OPERPOINT, LINEARIZEOPTIONS, LINMOD, SS.
+```
+
+## `linearizeOptions`
+
+```
+LINEARIZEOPTIONS Les réglages de LINEARIZE.
+  O = LINEARIZEOPTIONS rend les réglages par défaut, et
+  LINEARIZEOPTIONS(NOM,VALEUR,...) les donne :
+     LinearizationAlgorithm  'blockbyblock' (défaut) ; 'numericalpert' et
+                             'numericalpert2' ignorent les points
+                             d'analyse et vont d'Inport en Outport
+     SampleTime              la période du résultat : -1 (défaut), celle
+                             des blocs discrets ; 0, un modèle continu ;
+                             ou un nombre positif
+     UseFullBlockNameLabels  'on' : les voies et les états portent le
+                             chemin entier de leur bloc
+     BlockReduction          'on' (défaut) : les états qui ne pèsent pas
+                             sur le transfert demandé sont retirés
+     IgnoreDiscreteStates    'on' : les états discrets sont tenus à leur
+                             valeur, et retirés
+     StoreOffsets            'struct' : INFO.Offsets porte les valeurs du
+                             point ; 'none' (défaut)
+     NumericalPertRel        la perturbation relative, 1e-5
+     RateConversionOptions   Method, 'zoh' (défaut), 'tustin' ou
+                             'prewarp', et PrewarpFrequency, en rad/s
+  UseBusSignalLabels, BatchConsistency, UseExactDelayModel,
+  AreParamsTunable, StoreAdvisor, NumericalXPert et NumericalUPert ne se
+  règlent qu'à leur valeur par défaut.
+
+  Exemple :
+     o = linearizeOptions('SampleTime', 0.1);
+     o.SampleTime                      % 0.1
+
+  Voir aussi LINEARIZE, FINDOPOPTIONS, C2D.
 ```
 
 ## `linio`
@@ -1895,6 +2167,13 @@ MATLIBRE_SL_COMPILER Prépare un modèle pour la simulation.
   avertissement ou une erreur selon les réglages UnconnectedInputMsg et
   AlgebraicLoopMsg du modèle.
 
+  B = MATLIBRE_SL_COMPILER('bloc',C,K,DE) prépare de nouveau le seul bloc K
+  du modèle compilé C pour des entrées de dimensions DE : ses dimensions
+  de sortie, son segment de paramètres et son sous-genre. C'est ainsi que
+  l'exécution règle un bloc sur la taille du moment de ses signaux de
+  taille variable. DIMS = MATLIBRE_SL_COMPILER('tailles',C,G,DIMS) propage
+  ces tailles dans le sous-système de garde G.
+
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Exemple :
@@ -2157,7 +2436,8 @@ MATLIBRE_SL_CONFIG Les réglages d'un modèle : solveur, instants, diagnostics.
                                     dans l'ordre des colonnes de xout,
                                     ou un état de fonctionnement
                                     (Simulink.op.ModelOperatingPoint),
-                                    d'où elle reprend
+                                    d'où elle reprend, ou une
+                                    structure de GETSTATESTRUCT
     SaveFinalState       'off'      'on' : le résultat porte l'état
     FinalStateName       'xFinal'   final dans ce champ
     SaveOperatingPoint   'off'      'on' : cet état final est l'état de
@@ -2348,7 +2628,9 @@ MATLIBRE_SL_ETATS Recense les états continus, les entrées et les sorties.
   (RANGS, une cellule par bloc). ENTREES et SORTIES rendent les rangs
   des blocs INPORT et OUTPORT, classés par leur paramètre Port.
   [...,T] = MATLIBRE_SL_ETATS(MODELE) rend aussi le modèle compilé et
-  préparé, que MATLIBRE_SL_DERIVEE évalue sans le recompiler.
+  préparé, que MATLIBRE_SL_DERIVEE évalue sans le recompiler ; il peut
+  se donner à la place de MODELE. MATLIBRE_SL_ETATS(MODELE,T) compile à
+  l'instant T au lieu de zéro.
 
   Portent un état continu l'intégrateur, la représentation d'état, la
   fonction de transfert, le zéro-pôle et le PID — deux états par voie
@@ -2481,6 +2763,9 @@ MATLIBRE_SL_EXPRESSION Évalue un paramètre de bloc donné par une expression.
   Min et Max : '2*K' se calcule avec la valeur de K, comme dans
   Simulink.
 
+  Avec 'libre' en quatrième argument, la valeur se rend telle quelle, de
+  quelque classe qu'elle soit.
+
   L'espace consulté est celui de base, comme dans Simulink : un modèle
   ne voit pas les variables locales de la fonction qui le simule.
 
@@ -2594,6 +2879,45 @@ MATLIBRE_SL_FONCTION Les blocs de code : Fcn, MATLAB Function, S-Function.
   Voir aussi ADD_BLOCK, SIM.
 ```
 
+## `matlibre_sl_fonctionnement`
+
+```
+MATLIBRE_SL_FONCTIONNEMENT Les états et les ports d'un point de fonctionnement.
+  D = MATLIBRE_SL_FONCTIONNEMENT('decrire',MODELE,T) compile le modèle à
+  l'instant T et décrit ce qu'un point de fonctionnement en porte :
+  D.ETATS, un élément par état nommé (Block, StateName, SampleType, Ts,
+  RANGS dans le vecteur d'état, VALEUR, MIN, MAX), rangés par chemin ;
+  D.ENTREES et D.SORTIES, un par port du modèle ; D.T, le modèle préparé.
+  Le vecteur d'état porte les états continus, puis les discrets, comme
+  celui de DLINMOD. D = MATLIBRE_SL_FONCTIONNEMENT('decrireCompile',T,C)
+  le fait d'un modèle déjà compilé (C) et préparé (T).
+  [X,U] = MATLIBRE_SL_FONCTIONNEMENT('vecteurs',D,OP) range les valeurs
+  d'un point dans ces vecteurs ; un état que D n'a pas est une erreur.
+  [DX,Y,G] = MATLIBRE_SL_FONCTIONNEMENT('evaluer',D,X,U) évalue le modèle
+  en ce point : les dérivées, l'écart x(k+1) - x(k) des états discrets,
+  les sorties, puis les signaux que désigne D.PLAGES.
+  RANGS = MATLIBRE_SL_FONCTIONNEMENT('ordre',T,BLOCS,Z) rend la place, dans
+  Z, des états des blocs discrets ; ceux d'un retard vont du plus ancien
+  au plus récent, quelle que soit la tête de son anneau.
+  K = MATLIBRE_SL_FONCTIONNEMENT('port',T,CHEMIN,PORT) rend la plage d'un
+  port de sortie dans le vecteur des signaux.
+  MATLIBRE_SL_FONCTIONNEMENT('tableau',TITRES,LIGNES,CHEMINS) affiche une
+  section d'un point, comme la montrent les pages de MathWorks.
+
+  N'y sont pas les états internes que ces pages excluent — Memory,
+  Backlash, Stateflow —, ni ceux d'un retard à longueur ou à remise
+  externe.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     m = add_block(new_system('m'), 'integrator', 'x', 'InitialCondition', 3);
+     D = matlibre_sl_fonctionnement('decrire', m, 0);
+     D.etats.valeur                    % 3
+
+  Voir aussi OPERPOINT, OPERSPEC, FINDOP, LINEARIZE.
+```
+
 ## `matlibre_sl_forme`
 
 ```
@@ -2604,6 +2928,10 @@ MATLIBRE_SL_FORME Dessine un bloc, selon ce qu'il fait.
   un triangle, une sommation un cercle, une source porte l'allure de
   son signal. C'est la convention des schémas-blocs, et elle se lit
   plus vite qu'une liste de rectangles étiquetés.
+
+  MATLIBRE_SL_FORME(BLOC,X,Y,L,H,ICONE) trace à la place l'icône d'un bloc
+  masqué, celle que rend MATLIBRE_SL_ICONE, quand elle dessine quelque
+  chose.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
@@ -2634,6 +2962,11 @@ MATLIBRE_SL_GEOMETRIE Où se place chaque bloc, et par où passe chaque lien.
   POSITION vaut [gauche haut droite bas], comme dans Simulink. Les
   autres sont placés par couches, de la source vers la sortie.
 
+  G = MATLIBRE_SL_GEOMETRIE(MODELE,RACINE,SYSTEME) fait de même pour un
+  sous-système : RACINE est le modèle qui le contient, SYSTEME son chemin
+  dedans. L'icône d'un masque peut dépendre de ceux qui l'englobent.
+  MATLIBRE_SL_GEOMETRIE(MODELE,[]) place les blocs sans dessiner les icônes.
+
   Les champs rendus :
     G.blocs(k).nom, .type, .etiquette, .signes
     G.blocs(k).noms, .valeurs                  ses réglages, en texte
@@ -2648,6 +2981,9 @@ MATLIBRE_SL_GEOMETRIE Où se place chaque bloc, et par où passe chaque lien.
     G.blocs(k).masque                          vrai pour un sous-système
                                                masqué : ses paramètres sont
                                                les variables du masque
+    G.blocs(k).icone                           ce que dessinent les commandes
+                                               de son masque : voir
+                                               MATLIBRE_SL_ICONE
     G.liens(k).source, .cible, .port, .sortie, .retour
     G.liens(k).nom, .journal                  le nom du signal, et s'il
                                                est journalisé
@@ -2698,6 +3034,51 @@ MATLIBRE_SL_HASARD Le tirage suivant des blocs de nombres au hasard.
      v                                   % 16807 / (2^31 - 1)
 
   Voir aussi SIM, MATLIBRE_SL_EXECUTER.
+```
+
+## `matlibre_sl_icone`
+
+```
+MATLIBRE_SL_ICONE Le dessin que les commandes d'un masque donnent à son bloc.
+  I = MATLIBRE_SL_ICONE(BLOC,W,CHEMIN,TAILLE,PORTS) exécute les commandes
+  de MaskDisplay du BLOC, dans l'espace de son masque — W est celui qui
+  l'englobe — et rend ce qu'elles dessinent :
+    I.elements    une structure par trait, texte, surface ou image, de
+                  coordonnées 0 à 1 dans le cadre du bloc, l'origine en
+                  bas à gauche. Aucune : le bloc garde son dessin
+       .genre     'texte', 'ligne', 'face' ou 'image'
+       .x, .y     les points ; pour une image, ses deux bords
+       .texte, .interprete                un texte, 'none' ou 'tex'
+       .horizontal, .vertical             son alignement
+       .port      vrai pour le nom d'un port : il suit son port quand le
+                  bloc tourne
+       .couleur   [r g b]
+       .image     une image m-par-n-par-3
+    I.cadre       vrai quand le bord du bloc se trace
+    I.opaque      vrai quand son fond cache ce qu'il y a dessous
+    I.tourne      vrai quand le dessin tourne avec le bloc
+    I.erreur      pourquoi les commandes ont échoué : l'icône est alors
+                  « ? ? ? »
+  CHEMIN est le chemin complet du bloc, que GCB rend pendant le dessin,
+  TAILLE sa [largeur hauteur] en pixels, PORTS son nombre [entrées
+  sorties].
+
+  Les commandes sont celles des masques : COLOR, DISP, FPRINTF, TEXT, PLOT,
+  PATCH, IMAGE, PORT_LABEL, DPOLY, DROOTS et BLOCK_ICON. Les coordonnées de
+  PLOT, TEXT et PATCH suivent MaskIconUnits : 'autoscale' étire le dessin au
+  cadre, 'normalized' va de 0 à 1, 'pixels' compte des pixels.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     p = struct('Mask', 'on', 'MaskVariables', 'K=@1;', 'MaskValueString', '3', ...
+                'MaskDisplay', 'plot([0 K], [0 1]); disp(''Rampe'')');
+     b = struct('type', 'gain', 'nom', 'g', 'parametres', p);
+     I = matlibre_sl_icone(b, struct(), 'm/g', [40 40], [1 1]);
+     {I.elements.genre}      % {'ligne', 'texte'}
+     I.elements(1).x         % [0 1]
+
+  Voir aussi MATLIBRE_SL_MASQUE, MATLIBRE_SL_FORME, SIMULINK.MASK.
 ```
 
 ## `matlibre_sl_indice`
@@ -2869,6 +3250,25 @@ MATLIBRE_SL_MASQUE Les masques des sous-systèmes : leurs paramètres, leur espa
   expression : les variables du masque d'abord, puis celles de l'espace
   de travail.
 
+  Le reste sert la classe SIMULINK.MASK :
+  'masque' dit si le bloc est masqué, 'ouvre' si son masque lui donne un
+  espace. 'decrire' rend ses paramètres, une structure par paramètre
+  (Name, Prompt, Type, TypeOptions, Value, Evaluate...) ; 'poserListe'
+  les range. 'canon', 'reglage' et 'regler' lisent et posent les
+  réglages Mask..., MaskType, MaskDisplay, MaskStyles... de GET_PARAM et
+  SET_PARAM. 'demasquer' retire tout.
+  'promouvoir' donne aux blocs du dedans la valeur des paramètres promus.
+  'initialiser' exécute, sur un modèle qu'on va simuler, les codes
+  d'initialisation qui changent le contenu de leur bloc ; 'appliquer' le
+  fait pour un bloc de la session qu'on vient de régler. 'courant' rend
+  le bloc dont le code s'exécute, celui que GCB désigne alors.
+  [W,S] = MATLIBRE_SL_MASQUE('contexte',MODELE,SYSTEME) rend l'espace dans
+  lequel les blocs du SYSTEME, chemin dans le MODELE, évaluent leurs masques,
+  et ce système, une fois exécutés les codes qui changent leur bloc ;
+  'variablesDe' rend MaskWSVariables d'un bloc, évalué là où il est.
+
+  Une valeur qui contient « | » s'écrit « \| » dans MaskValueString.
+
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Exemple :
@@ -2900,6 +3300,23 @@ MATLIBRE_SL_MODELE Rend un modèle, qu'on l'ait donné par valeur ou par nom.
   Voir aussi LINMOD, TRIM, OPEN_SYSTEM, LOAD_SYSTEM, SIM.
 ```
 
+## `matlibre_sl_modeleValeur`
+
+```
+MATLIBRE_SL_MODELEVALEUR Un modèle, et ce qu'il faut en garder.
+  [M,V] = MATLIBRE_SL_MODELEVALEUR(MODELE) rend le modèle M que désigne un
+  nom, et V : vide pour un modèle de la session, qui se relit par son nom,
+  ou le modèle lui-même s'il a été donné par valeur.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     [m, v] = matlibre_sl_modeleValeur(new_system('m'));
+     isempty(v)                        % 0
+
+  Voir aussi OPERPOINT, MATLIBRE_SL_MODELE.
+```
+
 ## `matlibre_sl_msfonction`
 
 ```
@@ -2927,6 +3344,12 @@ MATLIBRE_SL_MSFONCTION Fait tourner une S-fonction de niveau 2.
   MATLIBRE_SL_MSFONCTION('maj',CODE,T,U,X) appellent Outputs,
   Derivatives et Update à l'instant T, les entrées U (une cellule, un
   vecteur par port) et l'état continu X posés sur le bloc.
+
+  Pour les signaux de taille variable, V = MATLIBRE_SL_MSFONCTION(
+  'variables',CODE,E) dit lesquelles de ses sorties changent de taille
+  quand ses entrées E le font, MATLIBRE_SL_MSFONCTION('taille',CODE,J,D)
+  lui donne les dimensions du moment de l'entrée J, et l'action 'sorties'
+  rend en second celles de ses sorties.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
@@ -3471,7 +3894,8 @@ MATLIBRE_SL_PROGRAMME Écrit le programme .m qui simule un schéma-bloc.
   traduits de travers : les blocs échantillonnés à une autre période
   que le pas, le retard pur, les échanges avec l'espace de travail, les
   nombres au hasard, les signaux matrices, les boucles algébriques,
-  les sous-systèmes conditionnels, et les solveurs autres qu'Euler.
+  les sous-systèmes conditionnels, les signaux de taille variable, et les
+  solveurs autres qu'Euler.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB,
   dont le générateur de code écrit du C, non du MATLAB.
@@ -3866,6 +4290,61 @@ MATLIBRE_SL_TABLEPS Les tables des signaux physiques de Simscape.
   Voir aussi MATLIBRE_SL_PHYSIQUE.
 ```
 
+## `matlibre_sl_taille`
+
+```
+MATLIBRE_SL_TAILLE Les signaux de taille variable d'un modèle compilé.
+  C = MATLIBRE_SL_TAILLE('propager',C) cherche, dans le modèle C que
+  MATLIBRE_SL_COMPILER prépare, les signaux dont la taille change en
+  cours de simulation. Leurs dimensions compilées, C.dims, sont leurs
+  dimensions maximales. C reçoit :
+     varSize      par port de sortie, vrai s'il change de taille ;
+     tailleLibre  vrai si elle peut changer à n'importe quel pas, faux si
+                  elle ne change que quand un sous-système reprend ;
+     nVar         par bloc, vrai s'il lit ou rend un tel signal ;
+     propage      par garde de sous-système, ce qui lui fait relire les
+                  tailles : 0 chaque pas, 1 l'activation, 2 le premier
+                  appel, 3 le port Reset (PropagateVarSize) ;
+     gardeTaille  par bloc, la garde la plus proche qui fige ses tailles.
+  Un bloc que Simulink ne donne pas pour capable de lire ces signaux est
+  refusé en le nommant.
+
+  C = MATLIBRE_SL_TAILLE('places',C) range à la suite des valeurs, dans
+  le tampon V, les dimensions du moment de chaque signal de taille
+  variable : C.tA(GP) est la place du premier nombre, deux par élément
+  de bus, C.feuilles{GP} une ligne [début, largeur, lignes, colonnes] par
+  élément.
+
+  MATLIBRE_SL_TAILLE('periodes',C) vérifie que chacun est discret.
+
+  M = MATLIBRE_SL_TAILLE('copies',C,K) dit où un bloc qui laisse passer
+  ses signaux prend les dimensions du moment de ses sorties.
+
+  [VALEURS,TAILLES,MAXIMUM] = MATLIBRE_SL_TAILLE('lire',S,N,BLOC) lit un
+  signal de taille variable, à la forme que Simulink journalise : S.values
+  à la taille maximale, S.valueDimensions une ligne par instant. TAILLES
+  et MAXIMUM sont vides pour un signal de taille fixe.
+
+  LISTE = MATLIBRE_SL_TAILLE('sorties',V,BLOC) lit le paramètre
+  VariableSizeOutputs d'un MATLAB Function : une ligne {nom, [m n]} par
+  sortie de taille variable, [m n] sa taille maximale.
+
+  [VALEURS,TAILLES] = MATLIBRE_SL_TAILLE('journal',TOUT,R,RANGS,TYPE) met
+  un relevé à la forme que Simulink journalise : VALEURS à la taille
+  maximale, complétées par des NaN — des zéros pour un type qui n'en a
+  pas —, et TAILLES, une ligne par instant (valueDimensions). L'action
+  'serie' en fait la timetable d'un Dataset, une cellule par instant.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     m = add_block(new_system('m'), 'constant', 'c', 'Value', 2);
+     c = matlibre_sl_compiler(m, struct('silencieux', true));
+     c.varSize                              % false : une taille fixe
+
+  Voir aussi SIM, MATLIBRE_SL_COMPILER, MATLIBRE_SL_EXECUTER.
+```
+
 ## `matlibre_sl_toile`
 
 ```
@@ -3971,6 +4450,29 @@ MATLIBRE_SL_TYPES Les types de données des signaux : propagation et contrôle.
   Voir aussi MATLIBRE_SL_COMPILER, ADD_BLOCK.
 ```
 
+## `matlibre_sl_varianteActive`
+
+```
+MATLIBRE_SL_VARIANTEACTIVE La variante active d'un sous-système à variantes.
+  [K,CHOIX,TYPES,NOMS] = MATLIBRE_SL_VARIANTEACTIVE(INTERNE,P,CHEMIN)
+  rend CHOIX, les rangs des variantes parmi les blocs du modèle INTERNE,
+  K, celle de CHOIX dont la condition VariantControl est vraie — 0 si
+  aucune ne l'est et que P l'admet (AllowZeroVariantControls) —, les TYPES
+  de tous ses blocs, et NOMS, les chemins des variantes. P porte les
+  paramètres du sous-système, CHEMIN son nom dans les erreurs.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     m = add_block(new_system('m'), 'subsystem', 'A', 'VariantControl', 'false', ...
+                   'Model', new_system('a'));
+     m = add_block(m, 'subsystem', 'B', 'VariantControl', 'true', ...
+                   'Model', new_system('b'));
+     matlibre_sl_varianteActive(m, struct(), 'm')          % 2
+
+  Voir aussi MATLIBRE_SL_VARIANTES, MATLIBRE_SL_APLATIR.
+```
+
 ## `matlibre_sl_variantes`
 
 ```
@@ -4005,6 +4507,27 @@ MATLIBRE_SL_VARIANTES La variante active parmi plusieurs.
                            'expression', '', false, 'm/v', {'un', 'deux'})  % 2
 
   Voir aussi SIMULINK.VARIANT, ADD_BLOCK, SIM.
+```
+
+## `matlibre_sl_variation`
+
+```
+MATLIBRE_SL_VARIATION Les valeurs que prennent les paramètres d'un modèle.
+  G = MATLIBRE_SL_VARIATION('grille',PARAM) rend les dimensions de la
+  grille que donne PARAM, un tableau de structures à champs Name et Value ;
+  [1 1] s'il est vide. Toutes doivent avoir les mêmes.
+  R = MATLIBRE_SL_VARIATION('poser',MODELE,PARAM,K) donne à chaque
+  variable sa K-ième valeur, dans l'espace du modèle si elle y est, dans
+  l'espace de travail sinon. MATLIBRE_SL_VARIATION('retablir',R) leur
+  rend ensuite la valeur d'avant.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     p = struct('Name', 'gainEssai', 'Value', [1 2 3]);
+     matlibre_sl_variation('grille', p)          % [1 3]
+
+  Voir aussi FINDOP, LINEARIZE.
 ```
 
 ## `new_system`
@@ -4098,6 +4621,68 @@ OPEN_SYSTEM Ouvre un modèle et en dessine le schéma-bloc.
      close_system(m);
 
   Voir aussi NEW_SYSTEM, ADD_BLOCK, ADD_LINE, CLOSE_SYSTEM, GCS, SIM.
+```
+
+## `operpoint`
+
+```
+OPERPOINT Le point de fonctionnement où part un modèle.
+  OP = OPERPOINT(MODELE) rend les valeurs initiales des états du modèle et
+  de ses entrées, un OPCOND.OPERATINGPOINT : OP.STATES(K).X est l'état du
+  bloc OP.STATES(K).BLOCK, OP.INPUTS(K).U la valeur du K-ième Inport,
+  nulle au départ. MODELE est le nom d'un modèle, ou un modèle par valeur.
+
+  Ce point n'est pas un équilibre : FINDOP en cherche un. OP est une
+  poignée ; COPY(OP) en fait un autre. LINEARIZE(MODELE,IO,OP) linéarise
+  autour de lui, SETXU en change les valeurs d'un coup, UPDATE(OP) suit
+  un modèle dont les blocs ont changé.
+
+  Les états sont rangés par chemin de bloc. N'y sont ni les états
+  internes de Memory, de Backlash et de Stateflow, ni ceux d'un retard
+  dont la longueur ou la remise vient d'un port.
+
+  Exemple :
+     m = new_system('cuve');
+     m = add_block(m, 'inport', 'debit');
+     m = add_block(m, 'integrator', 'niveau', 'InitialCondition', 1);
+     m = add_line(m, 'debit', 'niveau');
+     op = operpoint(m);
+     op.States(1).x                    % 1
+     op.Inputs(1).u                    % 0
+
+  Voir aussi FINDOP, OPERSPEC, GETXU, SETXU, LINEARIZE.
+```
+
+## `operspec`
+
+```
+OPERSPEC Ce qu'on demande au point de fonctionnement que cherche FINDOP.
+  SPEC = OPERSPEC(MODELE) rend un OPCOND.OPERATINGSPEC : chaque état doit
+  être à l'équilibre (SteadyState = 1), aucun n'est imposé (Known = 0),
+  les valeurs du modèle servent de départ, et les sorties sont libres.
+  On le règle ensuite, puis on le donne à FINDOP :
+     SPEC.STATES(K)   x, Known, SteadyState, Min, Max, dxMin, dxMax
+     SPEC.INPUTS(K)   u, Known, Min, Max
+     SPEC.OUTPUTS(K)  y, Known, Min, Max — un par Outport du modèle, et par
+                      signal ajouté avec ADDOUTPUTSPEC
+     SPEC.TIME        l'instant où s'évalue ce qui dépend du temps
+  SPEC = OPERSPEC(MODELE,N) en rend une colonne de N, et
+  OPERSPEC(MODELE,[L C ...]) un tableau de ces dimensions.
+
+  Exemple :
+     m = new_system('cuve');
+     m = add_block(m, 'inport', 'debit');
+     m = add_block(m, 'fcn', 'bilan', 'Expr', 'u(1) - 2*sqrt(u(2))');
+     m = add_block(m, 'mux', 'm', 'Inputs', 2);
+     m = add_block(m, 'integrator', 'niveau', 'InitialCondition', 1);
+     m = add_line(add_line(m, 'debit', 'm', 1), 'niveau', 'm', 2);
+     m = add_line(add_line(m, 'm', 'bilan'), 'bilan', 'niveau');
+     spec = operspec(m);
+     set(spec.States(1), 'Known', 1, 'x', 9);
+     op = findop(m, spec, findopOptions('DisplayReport', 'off'));
+     op.Inputs(1).u                    % 6 : le debit qui tient le niveau 9
+
+  Voir aussi FINDOP, ADDOUTPUTSPEC, INITOPSPEC, OPERPOINT.
 ```
 
 ## `parsim`
@@ -4331,6 +4916,23 @@ SET_PARAM Modifie les paramètres d'un bloc, ou les réglages du modèle.
 La forme de MATLAB : le modèle désigné par son nom ou sa poignée.
 ```
 
+## `setxu`
+
+```
+SETXU Un point de fonctionnement à d'autres états et d'autres entrées.
+  NEUF = SETXU(OP,X,U) rend une copie de OP dont les états valent X, dans
+  l'ordre d'OP.STATES, et les entrées U, dans celui des Inport du modèle.
+  X peut aussi être la structure que rend GETSTATESTRUCT ; X ou U vide
+  laisse les siens.
+
+  Exemple :
+     m = add_block(new_system('m'), 'integrator', 'x');
+     op = setxu(operpoint(m), 5, []);
+     op.States(1).x                    % 5
+
+  Voir aussi GETXU, OPERPOINT, INITOPSPEC.
+```
+
 ## `sim`
 
 ```
@@ -4454,7 +5056,8 @@ SIM Simule un modèle.
 
   LoadInitialState ('on') et InitialState (un vecteur, ou l'expression
   qui le donne) posent l'état continu de départ, dans l'ordre des
-  colonnes de xout ; SaveFinalState ('on') range l'état final dans le
+  colonnes de xout ; une structure de GETSTATESTRUCT pose aussi les états
+  discrets, bloc par bloc ; SaveFinalState ('on') range l'état final dans le
   champ FinalStateName ('xFinal') du résultat. Ensemble, ils reprennent
   une simulation là où la précédente s'est arrêtée — ses états
   continus. Avec SaveOperatingPoint ('on'), l'état final est l'état de

@@ -20,6 +20,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/FichierMat.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Operations.h"
 
 namespace fs = std::filesystem;
 
@@ -265,6 +266,32 @@ FONCTION(fnSave) {
     return {};
 }
 
+// Le fichier ne dit pas qu'une classe est « handle » : c'est sa définition
+// qui le sait. Chaque élément redevient un objet à lui, que ses copies
+// désignent.
+void retablirPoignees(Interpreteur& it, Valeur& v) {
+    for (Valeur& c : v.cellules) retablirPoignees(it, c);
+    if (!v.st) return;
+    for (auto& champ : v.st->champs)
+        for (Valeur& c : champ.second) retablirPoignees(it, c);
+    if (v.classe != Classe::Objet || v.poigneeObjet) return;
+    const auto def = it.classeDefinie(v.nomObjet);
+    if (!def || !def->poignee) return;
+    if (v.nelem() == 1) {
+        v.poigneeObjet = true;
+        return;
+    }
+    std::vector<Valeur> elements;
+    for (std::size_t k = 0; k < v.nelem(); ++k) {
+        elements.push_back(extraireElement(v, k));
+        elements.back().poigneeObjet = true;
+    }
+    v.poigneeObjet = true;
+    if (elements.empty()) return;
+    v.st = std::make_shared<ChampsStructure>();
+    v.cellules = std::move(elements);
+}
+
 FONCTION(fnLoad) {
     INUTILISE
     if (args.empty())
@@ -337,6 +364,8 @@ FONCTION(fnLoad) {
         variables.swap(gardees);
     }
 
+    for (VariableMat& v : variables) retablirPoignees(it, v.valeur);
+
     // Ce que la lecture a du signaler — un objet MCOS, une poignee de
     // fonction — se dit une fois par variable, comme un avertissement
     // MATLAB : le chargement, lui, a bien eu lieu.
@@ -363,7 +392,7 @@ FONCTION(fnContenuMat) {
     std::vector<VariableMat> variables = inventaireMat(fichier);
     Valeur s = Valeur::structureVide();
     s.st = std::make_shared<ChampsStructure>();
-    s.st->ordre = {"name", "size", "bytes", "class", "global", "complex"};
+    s.st->ordre = {"name", "size", "bytes", "class", "global", "sparse", "complex"};
     s.dims = {(int)variables.size(), 1};
     for (const auto& champ : s.st->ordre)
         s.st->champs[champ] = std::vector<Valeur>(variables.size(), Valeur::vide());
@@ -372,10 +401,10 @@ FONCTION(fnContenuMat) {
         s.st->champs["name"][k] = Valeur::texte(variables[k].nom);
         std::vector<double> dims(v.dims.begin(), v.dims.end());
         s.st->champs["size"][k] = Valeur::ligne(dims);
-        s.st->champs["bytes"][k] =
-            Valeur::scalaire((double)(v.re.size() + v.im.size()) * 8.0);
+        s.st->champs["bytes"][k] = Valeur::scalaire(octetsValeur(v));
         s.st->champs["class"][k] = Valeur::texte(v.classeNom());
         s.st->champs["global"][k] = Valeur::booleen(variables[k].globale);
+        s.st->champs["sparse"][k] = Valeur::booleen(v.estCreux());
         s.st->champs["complex"][k] = Valeur::booleen(v.estComplexe());
     }
     if (variables.empty()) s.dims = {0, 1};

@@ -122,6 +122,86 @@
 %   adapterBlanc, voisinageConnexite
 ```
 
+## `VideoReader`
+
+```
+VIDEOREADER Lit une vidéo AVI, image par image.
+  V = VIDEOREADER(FICHIER) ouvre une vidéo : un AVI non comprimé (8, 24
+  ou 32 bits par pixel) ou Motion JPEG, comme ceux qu'écrit VIDEOWRITER.
+  Les autres codecs et conteneurs (MPEG-4, H.264, MOV…) sont refusés.
+  VIDEOREADER(FICHIER,Nom,Valeur) règle CurrentTime, Tag ou UserData.
+
+  X = READ(V) rend toutes les images, H×L×3×F en uint8 ; READ(V,K)
+  celle de rang K ; READ(V,[A B]) de A à B, où Inf est la dernière.
+  READFRAME(V) rend l'image de l'instant V.CurrentTime et avance
+  celui-ci ; HASFRAME(V) dit s'il en reste une.
+
+  VideoFormat vaut 'RGB24', 'Grayscale' (les images sont H×L×1×F) ou
+  'Indexed' (elles sont converties en couleurs vraies). Avec 'native' en
+  dernier argument, READ et READFRAME rendent, pour ces deux derniers,
+  des vues de champs cdata, les indices, et colormap.
+
+  Se lisent aussi Duration, en secondes, FrameRate, NumFrames, Height,
+  Width, BitsPerPixel, Name et Path.
+
+  Exemple :
+     v = VideoWriter('gris.avi', 'Uncompressed AVI');
+     open(v);
+     writeVideo(v, rand(32, 48, 3, 5));
+     close(v);
+     v = VideoReader('gris.avi');
+     n = 0;
+     while hasFrame(v)
+         x = readFrame(v);
+         n = n + 1;
+     end
+     n                               % 5
+     size(read(v, [2 Inf]))          % 32 48 3 4
+
+  Voir aussi VIDEOWRITER, MOVIE, FRAME2IM, IMREAD.
+```
+
+## `VideoWriter`
+
+```
+VIDEOWRITER Écrit une vidéo AVI, image par image.
+  V = VIDEOWRITER(FICHIER) prépare une vidéo « Motion JPEG AVI », où
+  chaque image est un JPEG. V = VIDEOWRITER(FICHIER,PROFIL) choisit :
+    'Motion JPEG AVI'   comprimé avec perte, 75 de qualité ;
+    'Uncompressed AVI'  en couleurs vraies, sans perte ;
+    'Indexed AVI'       des indices et une palette de 256 couleurs ;
+    'Grayscale AVI'     en niveaux de gris, sans perte.
+  L'extension .avi s'ajoute à un nom qui ne l'a pas. Les profils
+  'MPEG-4', 'Motion JPEG 2000' et 'Archival' de MATLAB sont refusés :
+  leurs codecs manquent à MatLibre.
+
+  OPEN(V) crée le fichier, ou efface son contenu ; WRITEVIDEO(V,IMAGE)
+  ajoute une image ou plusieurs ; CLOSE(V) finit le fichier.
+
+  Avant OPEN se règlent FrameRate (30 images par seconde), Quality (de 0
+  à 100, pour Motion JPEG) et Colormap (P×3, pour 'Indexed AVI', à moins
+  que la première vue écrite n'ait la sienne). Duration, FrameCount,
+  Height, Width, ColorChannels, VideoBitsPerPixel, VideoFormat,
+  VideoCompressionMethod, FileFormat, Filename et Path se lisent.
+
+  IMAGE est H×L (gris ou indices), H×L×3, ou une suite H×L×1×F ou
+  H×L×3×F, en uint8, ou en single ou double de 0 à 1 ; ou les vues que
+  rend GETFRAME. Toutes les images d'une vidéo ont la même taille.
+
+  Exemple :
+     v = VideoWriter('onde.avi');
+     v.FrameRate = 10;
+     open(v);
+     for k = 1:20
+         plot(sin((1:100) / 10 + k / 5));
+         writeVideo(v, getframe(gcf));
+     end
+     close(v);
+     v.Duration                      % 2
+
+  Voir aussi VIDEOREADER, GETFRAME, IM2FRAME, MOVIE, IMWRITE.
+```
+
 ## `activecontour`
 
 ```
@@ -1341,6 +1421,32 @@ IMFINDCIRCLES Cherche des cercles par la transformée de Hough.
   Voir aussi HOUGH, HOUGHPEAKS, EDGE, REGIONPROPS, VISCIRCLES.
 ```
 
+## `imfinfo`
+
+```
+IMFINFO Ce que dit l'en-tête d'un fichier image, sans lire ses pixels.
+  INFO = IMFINFO(FICHIER) rend une structure : Filename, FileModDate,
+  FileSize en octets, Format ('png', 'jpg', 'pgm' ou 'ppm'),
+  FormatVersion, Width et Height en pixels, BitDepth en bits par pixel,
+  ColorType ('grayscale', 'truecolor' ou 'indexed'), et
+  AutoOrientedWidth et AutoOrientedHeight, la taille une fois l'image
+  tournée comme le dit son étiquette Exif Orientation.
+  IMFINFO(FICHIER,FORMAT) essaie aussi FICHIER.FORMAT.
+
+  Un JPEG porte de plus NumberOfSamples (1, 3 ou 4 composantes),
+  CodingMethod ('Huffman'), CodingProcess ('Sequential' ou
+  'Progressive'), Comment, une cellule de textes, et Orientation si le
+  fichier a cette étiquette avec une autre valeur que 1.
+
+  Exemple :
+     imwrite(zeros(30, 40, 3), 'essai.jpg', 'Comment', 'noir');
+     info = imfinfo('essai.jpg');
+     [info.Height info.Width info.BitDepth]    % 30 40 24
+     info.Comment{1}                           % 'noir'
+
+  Voir aussi IMREAD, IMWRITE.
+```
+
 ## `imgaussfilt`
 
 ```
@@ -1644,7 +1750,7 @@ IMQUANTIZE Quantifie une image selon des seuils.
 ## `imread`
 
 ```
-IMREAD Lit une image : PNG, et PGM ou PPM en texte (P2 et P3).
+IMREAD Lit une image : PNG, JPEG, et PGM ou PPM en texte (P2 et P3).
   X = IMREAD(FICHIER) lit l'image. Le format se reconnaît au contenu du
   fichier, non à son nom. IMREAD(FICHIER,FORMAT) donne le format ; si
   FICHIER n'existe pas tel quel, IMREAD essaie FICHIER.FORMAT, comme
@@ -1655,6 +1761,11 @@ IMREAD Lit une image : PNG, et PGM ou PPM en texte (P2 et P3).
   [X,MAP,ALPHA] = IMREAD(...) rend aussi la transparence d'un PNG qui en
   porte une, de la classe de X ; vide sinon.
 
+  X = IMREAD(...,'AutoOrient',TF) applique, si TF est vrai, l'orientation
+  qu'un appareil photo a notée dans un JPEG (l'étiquette Exif
+  Orientation) : l'image est tournée ou retournée comme elle doit être
+  vue. Par défaut, false : les pixels tels qu'ils sont rangés.
+
   La classe rendue suit la profondeur du fichier, comme dans MATLAB : un
   PNG de 1 bit en gris donne un tableau logique, de 2 à 8 bits un uint8,
   de 16 bits un uint16 ; un PGM ou un PPM uint8 jusqu'à 255, uint16
@@ -1662,8 +1773,9 @@ IMREAD Lit une image : PNG, et PGM ou PPM en texte (P2 et P3).
   de la même façon, et IM2DOUBLE existe pour passer de l'une à l'autre.
 
   Le PNG se lit entier — gris, couleur, palette, alpha, de 1 à 16 bits,
-  entrelacé ou non — sans bibliothèque externe. JPEG, TIFF et BMP ne se
-  lisent pas encore.
+  entrelacé ou non —, et le JPEG à 8 bits par échantillon, de base ou
+  progressif, en gris, en couleurs vraies ou en CMJN (M×N×4), sans
+  bibliothèque externe. TIFF et BMP ne se lisent pas encore.
 
   Exemple :
      imwrite(uint8(magic(8) * 4), 'essai.png');
@@ -1880,7 +1992,7 @@ IMTRANSLATE Décale une image d'un nombre entier de pixels.
 ## `imwrite`
 
 ```
-IMWRITE Écrit une image : PNG, ou PGM et PPM en texte.
+IMWRITE Écrit une image : PNG, JPEG, ou PGM et PPM en texte.
   IMWRITE(A,FICHIER) écrit l'image A au format que dit l'extension du
   fichier. A est en gris (M×N) ou en couleurs vraies (M×N×3) ; sa classe
   fixe la profondeur, comme dans MATLAB : logique en 1 bit, uint8 en 8,
@@ -1888,13 +2000,23 @@ IMWRITE Écrit une image : PNG, ou PGM et PPM en texte.
   IMWRITE(X,MAP,FICHIER) écrit une image indexée et sa palette MAP
   (N×3, de 0 à 1) ; X en double porte des indices partant de 1, en
   uint8 partant de 0.
-  IMWRITE(...,FORMAT) donne le format : 'png', 'pgm', 'ppm', 'pnm'.
+  IMWRITE(...,FORMAT) donne le format : 'png', 'jpg' ou
+  'jpeg', 'pgm', 'ppm', 'pnm'.
 
   Options, en paires nom-valeur, pour le PNG :
     'Alpha'     la transparence, M×N, de la classe de A ou de 0 à 1 ;
     'BitDepth'  8 ou 16, pour une image en double ou en single.
 
-  Le PNG s'écrit comprimé, sans bibliothèque externe. JPEG, TIFF et BMP
+  Options, pour le JPEG, qui perd un peu de l'image :
+    'Quality'   de 0 à 100, 75 par défaut : plus haut, plus fidèle et
+                plus gros ;
+    'Comment'   un commentaire, ou plusieurs en cellule de textes ou en
+                tableau de chaînes.
+  Une image indexée s'y écrit en couleurs vraies. Seuls les 8 bits par
+  échantillon avec perte s'écrivent : une image uint16, 'BitDepth' 12 ou
+  16 et 'Mode','lossless' sont refusés.
+
+  Le PNG et le JPEG s'écrivent sans bibliothèque externe. TIFF et BMP
   sont refusés en le disant, plutôt que d'écrire un autre format sous
   un nom qui annonce celui-là.
 
@@ -2051,6 +2173,22 @@ MAT2GRAY Ramène une matrice dans l'intervalle [0,1].
      [min(I(:)) max(I(:))]     % [0 1]
 
   Voir aussi IMADJUST, IM2DOUBLE, IMSHOW, RESCALE, STRETCHLIM.
+```
+
+## `matlibre_image_format`
+
+```
+MATLIBRE_IMAGE_FORMAT Le format d'une image, d'après ses premiers octets.
+  F = MATLIBRE_IMAGE_FORMAT(FICHIER) vaut 'png', 'jpg', 'pgm', 'ppm', ou
+  '' si le contenu n'est celui d'aucun format que MatLibre lit.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     imwrite(uint8(magic(4)), 'essai.png');
+     matlibre_image_format('essai.png')      % 'png'
+
+  Voir aussi IMREAD, IMFINFO.
 ```
 
 ## `matriceRVBversXYZ`

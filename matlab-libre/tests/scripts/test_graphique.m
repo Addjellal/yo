@@ -548,7 +548,81 @@ assert(strcmp(class(poigneeUne), 'matlab.graphics.chart.primitive.Line'));
 assert(strcmp(get(xline(2), 'Type'), 'line'));
 assert(~isempty(fill([0 1 1], [0 0 1], 'r')));
 assert(~isempty(area([1 2 3], [1 4 2])));
-assert(strcmp(get(imagesc(magic(4)), 'Type'), 'line'));
+assert(strcmp(get(imagesc(magic(4)), 'Type'), 'image'));
+close('all');
+
+% ------------------------------------- textes de plusieurs lignes, images
+% Pour un point, une cellule donne les lignes d'un seul texte ; pour
+% plusieurs, le texte de chacun, une cellule imbriquee en donnant plusieurs.
+figure('Visible', 'off'); plot([0 5], [0 5]);
+t = text(1, 4, {'un', 'deux'}, 'HorizontalAlignment', 'center');
+assert(numel(t) == 1 && isequal(t.String, {'un'; 'deux'}));
+assert(strcmp(t.VerticalAlignment, 'middle') && strcmp(t.HorizontalAlignment, 'center'));
+dessinLignes = matlibre_svg();
+assert(contains(dessinLignes, '>un<') && contains(dessinLignes, '>deux<'));
+tt = text([1 2], [1 2], {{'a', 'b'}, 'c'});
+assert(numel(tt) == 2 && isequal(tt(1).String, {'a'; 'b'}) && strcmp(tt(2).String, 'c'));
+tn = text(3, 3, sprintf('x\ny'));
+assert(strcmp(tn.String, sprintf('x\ny')));
+ts = text(3, 2, ["p" "q"]);
+assert(isequal(ts.String, {'p'; 'q'}));
+tm = text(3, 1, ['ab'; 'cd']);
+assert(isequal(tm.String, {'ab'; 'cd'}));
+% La hauteur du point dans le texte : le milieu, sauf avis contraire.
+hauteurs = zeros(1, 5);
+modes = {'top', 'cap', 'middle', 'baseline', 'bottom'};
+for k = 1:5
+    cla; plot([0 5], [0 5]); text(1, 4, 'repere', 'VerticalAlignment', modes{k});
+    jeton = regexp(matlibre_svg(), '<text[^>]* y="([\d.]+)"[^>]*>repere<', 'tokens', 'once');
+    hauteurs(k) = str2double(jeton{1});
+end
+assert(all(diff(hauteurs) < 0), 'du haut du texte a son bas, la ligne de base remonte');
+refus = '';
+try, text(1, 1, 'x', 'VerticalAlignment', 'milieu'); catch err, refus = err.identifier; end
+assert(strcmp(refus, 'MATLAB:hg:InvalidProperty'));
+refus = '';
+try, text([1 2], 1, 'x'); catch err, refus = err.message; end
+assert(strcmp(refus, 'Vectors must be the same length.'));
+% Un titre en cellule : ses lignes, et la boite qui leur fait place.
+cla; title('seul'); seul = matlibre_svg();
+title({'premiere', 'seconde'}); deux = matlibre_svg();
+assert(contains(deux, '>premiere<') && contains(deux, '>seconde<') && ~strcmp(seul, deux));
+assert(isequal(get(get(gca, 'Title'), 'String'), {'premiere'; 'seconde'}));
+% X et Y d'une image donnent le centre de ses pixels des coins.
+clf; im = image([5 8], [3 6], [1 2 3 4; 5 6 7 8]);
+assert(isequal(im.XData, [5 8]) && isequal(im.YData, [3 6]));
+assert(isequal(xlim, [4.5 8.5]) && isequal(ylim, [1.5 7.5]));
+assert(isequal(im.CData, [1 2 3 4; 5 6 7 8]) && strcmp(im.CDataMapping, 'direct'));
+im = imagesc(3, 10, ones(2, 4));
+assert(isequal(im.XData, [3 6]) && isequal(im.YData, [10 11]) && strcmp(im.CDataMapping, 'scaled'));
+im.XData = [1 7];
+assert(isequal(xlim, [0 8]));
+% image('CData',C), de bas niveau : elle s'ajoute, l'axe garde ses reglages.
+clf; plot([0 5], [0 5]);
+im = image('CData', zeros(2, 2, 3), 'XData', [1 2], 'YData', [1 2]);
+assert(numel(get(gca, 'Children')) == 2 && strcmp(get(gca, 'YDir'), 'normal'));
+assert(isequal(size(im.CData), [2 2 3]));
+image(ones(2));
+assert(numel(get(gca, 'Children')) == 1 && strcmp(get(gca, 'YDir'), 'reverse'));
+% Une image entiere rend les valeurs donnees, dans leur classe.
+clf; couleurs = uint8(cat(3, [200 10], [0 1], [255 7]));
+im = image(couleurs);
+assert(isequal(im.CData, couleurs) && isa(im.CData, 'uint8'));
+im.CData = uint16(1000 * ones(3, 4, 3));
+assert(isequal(im.CData, uint16(1000 * ones(3, 4, 3))) && isequal(im.XData, [1 4]));
+% Les limites de couleur, avec XData ou CData a la suite.
+clf; im = imagesc(magic(4), [0 20], 'XData', [1 2]);
+assert(isequal(caxis, [0 20]) && isequal(im.XData, [1 2]) && isequal(im.CData, magic(4)));
+clf; imagesc('CData', magic(4), [0 30]);
+assert(isequal(caxis, [0 30]));
+% Une seule colonne de pixels, ses deux centres au meme endroit.
+clf; imagesc([2 2], [1 3], [1; 2; 3]);
+assert(isequal(xlim, [1.5 2.5]) && isequal(ylim, [0.5 3.5]));
+% PCOLOR donne les sommets de ses mailles, non le centre de pixels.
+clf; p = pcolor(1:3, 4:6, magic(3));
+assert(isequal(p.XData, 1:3) && isequal(p.YData, 4:6) && isequal(xlim, [1 3]));
+p.XData = [2 6];
+assert(isequal(xlim, [2 6]));
 close('all');
 
 % --------------------------------------------------- diagrammes nouveaux
@@ -840,7 +914,7 @@ annotation('ellipse', [0.4 0.4 0.2 0.2]);
 poigneeBoite = annotation('textbox', [0.2 0.7 0.2 0.1], 'String', 'le sommet');
 assert(strcmp(get(poigneeBoite(1), 'String'), 'le sommet'));
 vue = getframe();
-assert(numel(vue.svg) > 0);
+assert(isa(vue.cdata, 'uint8') && size(vue.cdata, 3) == 3);
 movie(vue, 1);
 % Dans le dossier temporaire du système : /tmp n'existe pas sous Windows.
 figureSauvee = fullfile(tempdir, 'matlibre_test_figure');
@@ -1132,7 +1206,7 @@ c = print('-RGBImage', '-r0');
 assert(isequal(squeeze(c(2, 2, :))', uint8([0 255 0])));
 % Les formats que MatLibre n'écrit pas sont refusés, non écrits sous un
 % autre nom.
-refus = {@() print([base '.jpg']), @() print(base, '-dpdf'), ...
+refus = {@() print([base '.tif']), @() print(base, '-dpdf'), ...
          @() saveas(gcf, [base '.eps']), @() exportgraphics(gca, [base '.tif'])};
 for k = 1:numel(refus)
     try
@@ -1142,7 +1216,7 @@ for k = 1:numel(refus)
         assert(contains(e.identifier, 'UnsupportedFormat'), e.message);
     end
 end
-assert(~isfile([base '.jpg']));
+assert(~isfile([base '.tif']));
 close all;
 
 %% ------------------------------------------- PLOT3, FPLOT3, FIMPLICIT3

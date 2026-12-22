@@ -1,6 +1,7 @@
 // Editeur.h — l'éditeur de scripts : numérotation et coloration MATLAB.
 #pragma once
 
+#include <QByteArray>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QSyntaxHighlighter>
@@ -38,9 +39,28 @@ public:
     int largeurMarge() const;
 
     QString fichier() const { return fichier_; }
-    void definirFichier(const QString& chemin) { fichier_ = chemin; }
+    void definirFichier(const QString& chemin) {
+        fichier_ = chemin;
+        empreinte_.clear();   // rien n'en a été lu
+    }
     bool chargerFichier(const QString& chemin);
     bool enregistrerFichier(const QString& chemin);
+
+    // Le nom de l'onglet : celui du fichier, ou « Untitled.m » tant qu'il
+    // n'est pas enregistré.
+    QString titre() const;
+    void definirTitre(const QString& titre) { titre_ = titre; }
+
+    // Le fichier tel qu'il est sur le disque, face à ce qu'on en connaît :
+    // un autre programme a pu l'écrire ou le supprimer.
+    enum class Disque { Inchange, Change, Disparu };
+    Disque etatDisque() const;
+    // Relit le fichier en gardant le curseur, le défilement et les points
+    // d'arrêt.
+    bool rechargerFichier();
+    // On garde ce qui est dans l'éditeur : l'état actuel du disque est
+    // connu, il ne se redemande pas.
+    void accepterDisque();
 
     // --- points d'arrêt et ligne d'exécution ----------------------------
     const QSet<int>& pointsArret() const { return pointsArret_; }
@@ -76,6 +96,10 @@ private:
     QWidget* marge_;
     ColorationMatlab* coloration_;
     QString fichier_;
+    QString titre_;
+    // L'empreinte du fichier à la dernière lecture ou écriture ; vide
+    // quand l'éditeur ne l'a ni lu ni écrit.
+    QByteArray empreinte_;
     QSet<int> pointsArret_;      // numéros de ligne, à partir de 1
     int ligneArret_ = 0;
 };

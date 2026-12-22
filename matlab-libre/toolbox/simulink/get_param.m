@@ -17,7 +17,10 @@ function valeur = get_param(modele, nom, parametre)
 %     ObjectParameters  tous ses paramètres — ceux du dialogue, et Name,
 %                   Parent, BlockType, Ports... —, leur type, leurs valeurs
 %                   admises et s'ils se règlent (Attributes)
-%     Mask, MaskType  'off' et '' pour un bloc sans masque
+%     Mask, MaskType, MaskDescription, MaskDisplay, MaskInitialization,
+%     MaskNames, MaskValues, MaskPrompts, MaskStyles, MaskWSVariables...
+%                   le masque du bloc : voir SIMULINK.MASK. Mask vaut 'off'
+%                   pour un bloc qui n'en a pas
 %     Position, Orientation, BackgroundColor, ShowName, Commented...  les
 %                   réglages que tout bloc porte ; non posés, ils valent
 %                   le défaut de Simulink, et Position le cadre où la mise
@@ -29,6 +32,9 @@ function valeur = get_param(modele, nom, parametre)
 %     CompiledPortComplexSignals  la largeur, les dimensions ([nombre de
 %                   dimensions, dimensions...] par port), le type et la
 %                   complexité de ses ports, Inport et Outport
+%     CompiledPortDimensionsMode  par port, 1 si le signal est de taille
+%                   variable — ses dimensions sont alors les plus grandes —,
+%                   0 sinon
 %
 %   GET_PARAM(MODELE,'ModelWorkspace') rend l'espace de travail du modèle,
 %   un Simulink.ModelWorkspace, dont les variables passent avant celles de
@@ -99,6 +105,14 @@ function valeur = get_param(modele, nom, parametre)
         return
     end
     nom = char(nom);
+    if nargin == 3 && strcmpi(char(parametre), 'MaskWSVariables')
+        [parent, feuille] = decouper(modele, nom);
+        if ~isempty(parent)
+            feuille = [parent '/' feuille];
+        end
+        valeur = matlibre_sl_masque('variablesDe', modele, feuille);
+        return
+    end
     if nargin == 2
         [trouve, valeur] = reglageModele(modele, nom);
         if trouve
@@ -186,20 +200,14 @@ function valeur = get_param(modele, nom, parametre)
         end
         return
     end
-    canon = matlibre_sl_catalogue('parametre', entree, champ);
-    if isempty(canon) && any(strcmpi(champ, {'Mask', 'MaskType'}))
-        % un bloc sans masque : Mask vaut 'off', MaskType est vide
-        valeur = '';
-        if strcmpi(champ, 'Mask')
-            valeur = 'off';
-        end
-        for nomMasque = fieldnames(bloc.parametres).'
-            if strcmpi(nomMasque{1}, champ)
-                valeur = bloc.parametres.(nomMasque{1});
-            end
-        end
+    % Les réglages du masque, que tout bloc peut porter : sans masque, Mask
+    % vaut 'off' et les autres leur défaut.
+    canon = matlibre_sl_masque('canon', champ);
+    if ~isempty(canon)
+        valeur = matlibre_sl_masque('reglage', bloc, canon);
         return
     end
+    canon = matlibre_sl_catalogue('parametre', entree, champ);
     if isempty(canon)
         error('Simulink:Commands:ParamUnknown', ...
               'Block ''%s'' does not have a parameter named ''%s''.', feuille, champ);
@@ -229,7 +237,7 @@ function [connu, valeur] = defautCommun(modele, bloc, nom)
     connu = true;
     switch nom
         case 'Position'
-            g = matlibre_sl_geometrie(modele);
+            g = matlibre_sl_geometrie(modele, []);   % sans les icônes, qui peuvent la lire
             k = find(strcmp({g.blocs.nom}, char(bloc.nom)), 1);
             valeur = [g.blocs(k).gauche, g.blocs(k).haut, g.blocs(k).droite, g.blocs(k).bas];
         case 'Orientation'
@@ -280,7 +288,8 @@ function valeur = parametresObjet(entree)
     end
     for nom = {'Parent', 'BlockType', 'Ports', 'PortHandles', 'LinkStatus', 'ReferenceBlock', ...
                'DialogParameters', 'ObjectParameters', 'CompiledSampleTime', ...
-               'CompiledPortWidths', 'CompiledPortDimensions', 'CompiledPortDataTypes', ...
+               'CompiledPortWidths', 'CompiledPortDimensions', 'CompiledPortDimensionsMode', ...
+               'CompiledPortDataTypes', ...
                'CompiledPortComplexSignals'}
         valeur.(nom{1}) = struct('Type', 'string', 'Enum', {{}}, 'Attributes', {{'read-only'}});
     end
@@ -318,6 +327,9 @@ function valeur = compile(modele, nom, champ)
             valeur = struct('Inport', largeurs(c, entrees), 'Outport', largeurs(c, sorties));
         case 'compiledportdimensions'
             valeur = struct('Inport', dimensions(c, entrees), 'Outport', dimensions(c, sorties));
+        case 'compiledportdimensionsmode'
+            % 1 pour un signal de taille variable, 0 sinon
+            valeur = struct('Inport', modes(c, entrees), 'Outport', modes(c, sorties));
         case 'compiledportdatatypes'
             valeur = struct('Inport', {typesDesPorts(c, entrees)}, ...
                             'Outport', {typesDesPorts(c, sorties)});
@@ -353,6 +365,11 @@ function d = dimensions(c, ports)
             d = [d, numel(taille), taille]; %#ok<AGROW>
         end
     end
+end
+
+function m = modes(c, ports)
+    m = zeros(1, numel(ports));
+    m(ports > 0) = c.varSize(ports(ports > 0));
 end
 
 function t = typesDesPorts(c, ports)

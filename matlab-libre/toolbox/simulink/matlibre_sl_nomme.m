@@ -368,6 +368,7 @@ function h = ajouterBloc(source, destination, varargin)
     end
     pose = systeme.blocs{end}.nom;
     ranger(racine, reposer(modele, parent, systeme));
+    matlibre_sl_masque('appliquer', joindre(racine, parent, pose));
     h = poignee(racine, joindre(parent, pose), 'bloc', 0);
 end
 
@@ -573,6 +574,7 @@ function regler(objet, varargin)
               'SET_PARAM(OBJECT,NAME,VALUE,...): parameters must be name-value pairs.');
     end
     [racine, chemin, genre, port] = designer(objet);
+    objetRegle = genre;
     modele = modeleNomme(racine);
     info = matlibre_sl_ouverts('info', racine);
     switch genre
@@ -633,6 +635,9 @@ function regler(objet, varargin)
             modele = set_param(modele, double(objet), varargin{:});
     end
     ranger(racine, modele);
+    if strcmp(objetRegle, 'bloc')
+        matlibre_sl_masque('appliquer', joindre(racine, chemin));
+    end
     if isfield(info, 'DirtyDit')
         % Dirty réglé à la main l'emporte sur ce que le réglage a changé
         matlibre_sl_ouverts('noter', racine, struct('Dirty', info.Dirty));

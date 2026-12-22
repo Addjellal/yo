@@ -16,6 +16,7 @@ namespace matlibre {
 std::shared_ptr<Axes> ajouterAxes(Figure& f) {
     auto a = std::make_shared<Axes>();
     a->identifiant = f.prochainIdentifiant++;
+    a->ordreCouleurs = f.ordreCouleurs;
     f.axes.push_back(a);
     return a;
 }
@@ -34,10 +35,42 @@ std::shared_ptr<Figure> figureCourante(Interpreteur& it) {
     return it.figures[it.figureCourante];
 }
 
+std::array<double, 4> positionFigure(const Figure& f) {
+    double gauche = f.gauche, bas = f.bas;
+    if (!f.placee) {
+        // Ces deux nombres, réécrits tels quels (« f.Position(3) = 500 »),
+        // laissent la fenêtre au milieu de l'écran, non dans un coin.
+        gauche = std::max(0, (ecranDesFigures().largeur - f.largeur) / 2);
+        bas = std::max(0, (ecranDesFigures().hauteur - f.hauteur) / 2);
+    }
+    return {gauche, bas, (double)f.largeur, (double)f.hauteur};
+}
+
+void placerFigure(Figure& f, const double (&p)[4]) {
+    auto pixels = [](double x) {
+        return (int)std::max(-1e6, std::min(1e6, std::isnan(x) ? 0 : std::round(x)));
+    };
+    const int largeur = f.largeur, hauteur = f.hauteur;
+    f.gauche = pixels(p[0]);
+    f.bas = pixels(p[1]);
+    f.placee = true;
+    f.largeur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[2]) ? 0 : p[2]));
+    f.hauteur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[3]) ? 0 : p[3]));
+    if (f.largeur < 1 || f.hauteur < 1) return;
+    const double enX = (double)largeur / f.largeur, enY = (double)hauteur / f.hauteur;
+    for (const auto& a : f.axes)
+        if (a && a->positionManuelle && a->unites != "normalized") {
+            a->posGauche *= enX;
+            a->posLargeur *= enX;
+            a->posBas *= enY;
+            a->posHauteur *= enY;
+        }
+}
+
 std::shared_ptr<Axes> axesCourants(Interpreteur& it) {
     auto f = figureCourante(it);
     if (f->axes.empty()) ajouterAxes(*f);
-    if (f->axeCourant >= (int)f->axes.size()) f->axeCourant = 0;
+    if (f->axeCourant < 0 || f->axeCourant >= (int)f->axes.size()) f->axeCourant = 0;
     return f->axes[(std::size_t)f->axeCourant];
 }
 
@@ -624,8 +657,6 @@ void arrondirAuxDecades(double& bas, double& haut) {
 
 }  // namespace
 
-const char* couleurCote(int cote) { return cote == 1 ? "#D95319" : "#0072BD"; }
-
 void limitesAxeDroite(const Axes& a, double& ymin, double& ymax) {
     if (a.limitesManuellesYDroite) {
         ymin = a.yminDroite;
@@ -707,6 +738,14 @@ void limitesAxeZ(const Axes& a, double& zmin, double& zmax) {
 }
 
 void limitesAxe(const Axes& a, double& xmin, double& xmax, double& ymin, double& ymax) {
+    // Des bornes données ne demandent pas de parcourir les courbes.
+    if (a.limitesManuellesX && a.limitesManuellesY) {
+        xmin = a.xmin;
+        xmax = a.xmax;
+        ymin = a.ymin;
+        ymax = a.ymax;
+        return;
+    }
     etendueDonnees(a, xmin, xmax, ymin, ymax);
     // Une image serre l'axe sur son étendue, comme dans MATLAB ; sinon les
     // bornes tombent sur des graduations, ou des décades.

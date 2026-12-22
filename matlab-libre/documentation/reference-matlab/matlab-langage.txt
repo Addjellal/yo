@@ -1,5 +1,8 @@
 # Fonctions du langage MATLAB et de sa bibliotheque de base.
 # Une ligne par nom ; « # » commence un commentaire.
+# Liaisons TCP/IP et serie, qui font partie de MATLAB depuis R2019b.
+tcpclient tcpserver echotcpip serialport serialportlist
+computer isvalid
 abs accumarray acos acosd acosh all allchild angle any arrayfun asin asind
 assert assignin atan atan2 atand bin2dec bitand bitcmp bitor
 bitget bitset bitshift bitxor count blanks break builtin cast cat ceil cell cell2mat cell2struct
@@ -27,7 +30,7 @@ setdiff setfield setxor shiftdim sign sin sind single sinh size sort sortrows
 sparse split sprintf sqrt squeeze stack std str2double str2func str2num
 strcat strcmp strcmpi strfind strings strjoin strjust strlength strncmp strncmpi
 strrep strsplit strtok strtrim struct struct2cell structfun sub2ind subsasgn
-subsref substruct sum svd swapbytes switch tan tand tanh tic toc trace
+subsref substruct sum svd swapbytes switch tan tand tanh textscan tic toc trace
 transpose tril triu true typecast uint8 uint16 uint32 uint64 union unique
 upper validateattributes vertcat warning while who whos xor zeros
 # --- entrees-sorties et systeme
@@ -96,3 +99,8 @@ hess schur sylvester
 runtests testsuite functiontests
 matlab.unittest.TestCase matlab.unittest.TestSuite matlab.unittest.Test
 matlab.unittest.TestResult
+nargchk clipboard matlab.net.base64encode matlab.net.base64decode
+openvar edit
+# D'autres que MatLibre n'a pas encore (E11)
+timer publish checkcode mlint web winopen urlread audioplayer
+audiorecorder sound soundsc udpport

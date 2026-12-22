@@ -88,7 +88,7 @@ function M = readmatrix(nomFichier, varargin)
     for i = 1:numel(cellules)
         morceaux = cellules{i};
         for j = 1:numel(morceaux)
-            valeur = str2double(strtrim(morceaux{j}));
+            valeur = matlibre_nombre_lu(strtrim(morceaux{j}));
             M(i, j) = valeur;
         end
     end
@@ -129,7 +129,7 @@ function oui = porteUnNombre(ligne, delimiteur)
 %PORTEUNNOMBRE Vrai si la ligne contient au moins une case numérique.
     oui = false;
     for morceau = strsplit(ligne, delimiteur)
-        if ~isnan(str2double(strtrim(morceau{1})))
+        if ~isnan(matlibre_nombre_lu(strtrim(morceau{1})))
             oui = true;
             return
         end

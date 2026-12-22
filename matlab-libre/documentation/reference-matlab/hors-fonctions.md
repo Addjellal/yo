@@ -17,10 +17,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   graphiques de MathWorks, que MatLibre n'a pas.
 - **Modèles Simulink `.slx`**. `load_system` lit les `.slx` et les
   `.mdl` de Simulink, et `save_system` écrit un `.slx` ; ce que MatLibre ne
-  connaît pas d'un modèle (masques au-delà des paramètres, signaux de
-  taille variable) est perdu à la lecture. Les annotations de texte et les
-  zones (`Area`) sont lues et écrites, avec leur texte, leur place et leurs
-  réglages ; les annotations d'image, la mise en forme du texte enrichi (son
+  connaît pas d'un modèle (dispositions de la boîte d'un masque) est perdu à
+  la lecture, et la partie Stateflow du fichier n'est pas lue : le code d'un
+  bloc MATLAB Function, ses données et leur taille variable y sont. Les
+  annotations de texte et les zones (`Area`) sont lues et écrites, avec leur
+  texte, leur place et leurs réglages ; les annotations d'image, la mise en forme du texte enrichi (son
   texte brut est montré) et les lignes qui relient une annotation à un bloc ne le
   sont pas.
 - **Scripts vivants `.mlx`**. Le format est une archive OPC ; l'éditeur
@@ -28,12 +29,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 
 ### Graphique
 
-- **La classe d'une poignée de tracé**. Un `patch` se déclare `Type =
-  'line'` et de classe `Line` : `findobj(gca,'Type','patch')` ne rend donc
-  rien. La classe est fixée à la création de la poignée, avant que le
-  genre du tracé ne soit connu ; la corriger demande de la faire suivre,
-  et de reprendre ce qui distingue une poignée de série des autres. Le
-  défaut est réel et connu ; il n'est pas corrigé.
+- **La classe d'une poignée de tracé**. Un `patch`, une image, une
+  surface disent leur `Type`, et `findobj(gca,'Type','patch')` les trouve,
+  mais `class` les déclare tous de classe `Line`. La classe est fixée à la
+  création de la poignée, avant que le genre du tracé ne soit connu ; la
+  corriger demande de la faire suivre, et de reprendre ce qui distingue une
+  poignée de série des autres.
 
 ### Langage
 - **`int64` et `uint64`** sont exacts sur leurs 64 bits pour la
@@ -50,9 +51,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   de 2^53 leur dernier chiffre peut se perdre : `floor`, `ceil`, `fix`,
   `round` (qui devraient rendre l'entier inchangé), `flip`, `circshift`,
   `repmat`, `permute`, `triu`, `tril`, `diag`, `mat2cell`, la troisième
-  sortie de `find`, `arrayfun`, `switch`, `string`, `sprintf('%x')`,
+  sortie de `find`, `switch`, `string`, `sprintf('%x')`,
   `dec2bin`, `dec2hex`,
-  `median`, `mode`, `jsonencode`, et les littéraux `0x…s64`.
+  `median`, `mode`, et les littéraux `0x…s64`.
 - **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
   entier est de sa classe ; un double s'y arrondit comme une conversion
   vers l'entier, les bornes saturent dans la classe (`int8(120):200` a
@@ -106,17 +107,30 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   MatLibre n'a pas de ramasse-cycles, et la source et l'écouteur restent
   alors en mémoire jusqu'à `delete(el)`. Les travailleurs d'un `parfor` n'appellent pas les rappels du
   client. Manquent : les sources qui sont des tableaux d'objets,
-  `delete` sur un tableau d'écouteurs (`delete(els)` : les éléments d'un
-  tableau d'objets poignées n'y gardent pas leur identité),
-  `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess`,
-  `isvalid` et `delete` sur un objet poignée quelconque (ils ne valent
-  que pour un écouteur), et la source d'un événement de propriété est une
+  `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess` ;
+  la source d'un événement de propriété est une
   structure (`Name`, `DefiningClass`) au lieu d'un
   `matlab.metadata.Property`. Les refus (événement non déclaré, propriété
   non observable) portent des identifiants `MatLibre:…`, leurs textes
   n'étant pas publiés. Les **classes poignées** (`classdef X < handle`)
   partagent bien leur état : une méthode qui écrit dans l'objet se voit
-  depuis toutes ses copies.
+  depuis toutes ses copies. `delete(obj)` exécute la méthode `delete` de
+  la classe s'il y en a une, puis toutes les copies sont supprimées :
+  `isvalid` rend faux, une propriété lève « Invalid or deleted object. »,
+  l'affichage dit « handle to deleted X ». `clear` de la dernière copie
+  n'exécute pas la méthode `delete`, et celle d'une superclasse ne
+  s'exécute que si la sous-classe l'appelle (`delete@Parent(obj)`). Un
+  tableau `[a b]` d'objets poignées porte les objets eux-mêmes, comme une
+  cellule `{a, b}` : `a(2).X = v` se voit de partout, `==` compare les
+  objets un à un, `delete` et `isvalid` les prennent un à un. Agrandi
+  au-delà de sa fin, un tableau d'objets, poignées ou valeurs, reçoit des
+  copies d'un objet bâti une fois sans argument (page « Create and
+  Initialize Object Arrays »). `repmat(h, 1, 3)` répète la même poignée,
+  comme `h([1 1 1])` : la page de `repmat` ne parle pas des objets.
+  Manquent `sort` et `unique` sur ces tableaux, les tableaux
+  hétérogènes et la conversion par le constructeur dans une
+  concaténation. Un fichier MAT rend un tableau d'objets poignées neufs ;
+  une même poignée rangée deux fois en donne deux.
 - **`matlab.unittest`** : les classes de test (`matlab.unittest.TestCase`,
   blocs `Test`, `TestMethodSetup`, `TestMethodTeardown`,
   `TestClassSetup`, `TestClassTeardown`, superclasses d'abord, `TestTags`),
@@ -152,9 +166,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   d'échec, et vaut ce qu'elle écrit. Une ligne de « Stack Information »
   sans fichier connu (méthode statique d'une autre classe) s'écrit
   « In nom at ligne ». `verifyWarning` ne voit que le dernier
-  avertissement (`lastwarn`) et les rend muets ; `verifyError` qui passe
-  ne rend pas de sorties (`<missing>` n'existe pas : il lève une erreur),
-  et `verifyError(f, ?SousClasseDeMException)` échoue : une sous-classe
+  avertissement (`lastwarn`) et les rend muets ;
+  `verifyError(f, ?SousClasseDeMException)` échoue : une sous-classe
   d'`MException` levée par `throw` arrive comme un `MException` sans
   identifiant. Le lanceur fait du dossier d'un groupe de tests le dossier
   courant et l'ajoute au chemin le temps de le lancer ; une assertion
@@ -219,9 +232,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   la page « Properties Containing Objects » ; MatLibre étend la règle à
   une poignée rangée dans une cellule ou une structure de la propriété
   (`robot.Bodies{1}.Mass = 2`) et à une `containers.Map`, cas que la
-  page ne traite pas, et à une poignée qui définit `subsasgn` ; un tableau
-  de poignées (`r.Hs(2).X = 5`) reste refusé, ses éléments n'y gardant
-  pas leur identité. La page cite pour le refus un
+  page ne traite pas, à une poignée qui définit `subsasgn` et à un tableau
+  de poignées (`r.Hs(2).X = 5`). La page cite pour le refus un
   autre texte (« You cannot set the read-only property 'PropValue' of
   ReadOnlyProps. »).
   `struct(obj)` rend tout, sans l'avertissement de MATLAB. `Hidden` et
@@ -244,6 +256,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   sont pas publiés : ils sont `MatLibre:classe:…`. Le refus d'une méthode
   `Sealed` redéfinie dit un texte propre à MatLibre. Manque le refus de
   MATLAB d'une méthode redéfinie avec un autre accès que celui du parent.
+- **Méthodes du parent** : `methode@Parent(obj,args)`, dans la méthode de
+  même nom de la sous-classe, appelle celle du parent. La page ne dit pas
+  ce que vaut un ancêtre plus lointain : MatLibre l'accepte. `disp@handle`
+  et `delete@handle` sont admis aussi.
 - **Constructeurs de sous-classes** : `obj@Parent(args)` exécute le
   constructeur du parent sur l'objet en cours de construction (« MATLAB
   calls the constructor of each superclass class to initialize the
@@ -302,6 +318,15 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   lecture de « attempts N matches and replacements », à confronter à
   MATLAB ; deux cellules de tailles différentes sont refusées
   (`MatLibre:regexprep:nombreRemplacements`, texte propre à MatLibre).
+  Des options écrites dans le motif, seules `(?i)` et `(?-i)` en tête
+  sont lues ; `(?i:...)`, `(?s)`, `(?m)`, `(?x)` manquent.
+- **La syntaxe commande** suit la règle de la page « Choose Command Syntax
+  or Function Syntax » : une espace avant l'opérateur et aucune après
+  (`ls ./d`) appellent la fonction, avec tout opérateur sauf `=`. La page
+  dit que l'espace de travail compte, sans dire comment : ici, un nom qui
+  est une variable quand la ligne s'exécute donne une opération (`a -b`
+  soustrait), dans un script comme à l'invite. Les
+  crochets et les accolades (`disp [1 2]`) ne sont pas lus ainsi.
 - **`path`** range ses dossiers en absolu, `.` et `..` résolus, mais ne
   suit pas les liens symboliques que MATLAB résout (« resolves all path
   names containing '.', '..', and symbolic links »), comme `addpath`.
@@ -319,6 +344,75 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   dont MATLAB ne publie pas le détail, suit Marsaglia et Tsang et peut en
   différer. Les autres générateurs (`'philox'`, `'threefry'`,
   `'combRecursive'`...) sont refusés en le disant.
+- **JSON** : `jsondecode` et `jsonencode` suivent la table de conversion
+  de leurs pages. Ce qu'elles ne disent pas, à confronter à MATLAB : des
+  tableaux de nombres (ou de booléens) de mêmes dimensions s'empilent,
+  la dimension extérieure la première (`[[1,2],[3,4]]` vaut
+  `[1 2; 3 4]`, et `[[[…]]]` a trois dimensions), des tailles
+  différentes restent en cellule ; deux noms que `makeValidName` confond
+  gardent chacun leur valeur, le second numéroté (`aB`, `aB_1`), et le
+  même nom deux fois garde la dernière ; `[]` rend `[]`, et un tableau
+  seulement de `null` une cellule ; `NaN`, `Infinity` et `-Infinity`, que
+  `jsonencode(…,'ConvertInfAndNaN',false)` écrit, se relisent ;
+  l'identifiant et le texte des erreurs. À l'écriture : les tableaux de
+  plus de deux dimensions s'imbriquent la première dimension dehors ; un
+  nombre prend le plus court texte qui se relit exactement, à partir de
+  quinze chiffres (six pour un `single`), un `int64` tous les siens ; une
+  `timetable` écrit ses instants comme première colonne, une `duration`
+  le texte de `string`, un `dictionary` un objet comme une
+  `containers.Map` ; une poignée de fonction est refusée, comme les
+  complexes et les creux. La page écrit l'infini non converti `Infinity`
+  dans sa table et `Inf` dans son historique : `Infinity`.
+- **Valeurs manquantes** : `missing` prend la valeur manquante du type
+  où on le place, et les entiers, booléens et caractères le refusent.
+  Une chaîne manquante se propage par `+`, comme l'écrit la page
+  « string » ; les pages ne disent rien de `strcat`, `join` et `append`,
+  où elle se propage aussi, ni de `strlength`, qui rend `NaN`.
+  `char(<missing>)` est refusé, et `cellstr` de même ; `jsonencode`
+  l'écrit `null`. Le format MAT de niveau 5 ne sait pas la noter : elle
+  s'y enregistre comme une chaîne vide.
+- **Conversions entre texte et nombres** : `string(x)` écrit un nombre
+  comme `num2str`, un tableau entier à la précision du plus grand ; la
+  page ne montre pas de complexe, écrit `1+2i`. `double("0xFF")` vaut
+  `NaN`, la page ne citant pas la notation hexadécimale.
+- **`dictionary`** : des clés données dans une cellule font un
+  dictionnaire à clés `cell`. Les clés et les valeurs doivent avoir le
+  même nombre d'éléments, sauf une valeur seule. Une clé qui ne se
+  convertit pas dans le type des clés est une erreur, comme une clé
+  absente donnée à `remove`. Les textes et les identifiants des erreurs
+  ne sont pas dans les pages. Un objet « handle » rangé comme valeur
+  reste le même objet, lu seul ou avec d'autres.
+- **`arrayfun`, `cellfun`** sans `'UniformOutput'` : des résultats de
+  classes différentes sont une erreur, comme le dit la page, qui n'en
+  donne pas le texte ; des cellules d'un élément se concatènent, « array
+  of any data type ». Sans sortie demandée (`arrayfun(@(x) disp(x), 1:3)`),
+  la fonction peut n'en rendre aucune : la page ne le dit pas.
+- **`textscan`** suit les exemples de sa page. Elle ne dit pas ce que
+  `%d` fait d'un nombre à virgule (arrondi, comme `int32`), ni si les
+  blancs qui suivent un champ `%s` borné par un délimiteur sont gardés
+  (ils le sont). La page ne promet les champs vides qu'à la dernière
+  ligne incomplète qui finit par un saut de ligne ; avec un délimiteur,
+  MatLibre complète aussi une ligne trop courte au milieu du fichier, au
+  lieu de prendre ses champs à la suivante. `%*[^\n]` ne passe pas à la
+  ligne suivante quand il ne reste rien à sauter.
+- **`str2double`** ôte les virgules placées après un chiffre, où
+  qu'elles soient : la page n'en parle que comme séparateur de milliers,
+  sans dire ce que vaut `'3,14'` (314 ici). `readtable`, `readmatrix`,
+  `readcell` et `importdata` laissent en texte une case à virgule.
+- **`fread`** complète par des zéros la dernière colonne d'une taille
+  `[m n]` que le fichier ne remplit pas ; la page n'en parle pas. Les
+  précisions en bits (`'ubit4'`) manquent, ainsi que l'encodage donné à
+  `fopen` : le texte se lit en UTF-8.
+- **`matlab.lang.makeValidName`** efface les blancs et met en capitale la
+  minuscule qui suit (`'mon nom'` devient `monNom`), remplace chaque
+  caractère interdit selon `ReplacementStyle`, et rend l'indicateur des
+  noms modifiés. La page ne parle pas des mots réservés : `'end'` devient
+  `xEnd`, comme dans GNU Octave. Un nom est coupé à 63 caractères
+  (`namelengthmax`), la limite d'avant R2025a.
+- **`struct`** avec des cellules : le résultat a les dimensions de la
+  cellule qui n'a pas un seul élément, et deux de dimensions différentes
+  sont refusées ; la page ne donne ni le texte de ce refus, ni le sort
+  d'une cellule vide autre que `{}` (`cell(0,3)` donne ici `0×3`).
 - **`functions(f)`** ne rend pas le champ `workspace` d'une fonction
   anonyme. La capture elle-même suit MATLAB : seules les variables que le
   corps cite sont retenues, à leur valeur du moment, et lues sans copie
@@ -343,8 +437,34 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 - **App Designer et GUIDE** : la construction d'interfaces à la souris.
   `uicontrol`, `uipanel` et `uibuttongroup` sont là (section suivante) ;
   `uifigure` et ses composants sont un registre à part, non dessiné (E23).
-- **Éditeur de variables** : le tableau des variables se lit, il ne
-  s'édite pas au clavier comme celui de MATLAB.
+- **Éditeur de variables** (`openvar`, double-clic) : matrices, chaînes,
+  cellules, structures, tables et tableaux de structures s'éditent, chaque
+  geste devenant une ligne de MATLAB dans la fenêtre de commandes. Les
+  pages ne disent pas le nom d'une variable neuve (`unnamed`, `unnamed1`…
+  ici), ni celui d'une copie (`xCopy`), ni comment se tape un texte : dans
+  un tableau de chaînes, tel quel ; dans une cellule ou un champ, entre
+  guillemets, comme une expression. Transposer écrit `A = A.'`, qui ne
+  conjugue pas. Manquent le tri d'une table par son en-tête, le
+  déplacement et le renommage de ses variables à la souris, et le choix du
+  format des nombres. Un tableau de plus de cinq millions de nombres, ou de
+  200 000 cellules, ne se montre pas.
+- **Espace de travail** : la page de MATLAB ne donne ni la liste des
+  statistiques, ni ce qu'elles font des `NaN` par défaut. Elles suivent ici
+  les fonctions du même nom : `min` et `max` passent les `NaN`, `mean`,
+  `median`, `var` et `std` rendent `NaN`, sauf si l'on coche « Ignorer les
+  NaN ». Au-delà de 500 000 éléments, elles ne se calculent pas.
+- **Fichiers modifiés ailleurs** : un fichier ouvert sans modification en
+  attente se recharge de lui-même (« Reload unedited files that have been
+  externally modified »), et l'option se décoche dans le menu Fichier. La
+  page ne dit pas ce que fait MATLAB quand l'éditeur a aussi des
+  modifications : MatLibre demande, tout de suite et avant d'écraser.
+- **Scripts neufs** : `Untitled.m`, le nom de la page d'`edit` ; les
+  suivants, dont elle ne parle pas, sont `Untitled2.m`, `Untitled3.m`…
+- **`whos`** : les octets suivent les exemples des pages — 120 octets par
+  cellule ou champ d'élément, plus les données. Ceux d'une chaîne, d'une
+  table ou d'une poignée de fonction n'y sont pas écrits, ni le reste de
+  43 octets de leurs exemples de structures, qui n'est pas compté. Un objet
+  handle compte 8 octets, sa mémoire n'étant pas comprise.
 - **Outils interactifs des figures** : le zoom, le déplacement et la
   rotation 3D à la souris sont là (barre d'outils de la figure, molette,
   glisser, double-clic) ; manquent le curseur de données et la brosse, et
@@ -381,6 +501,111 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   trace autour du contenu déplié (`'CreateArea'`, `'on'` par défaut) n'est
   pas tracée. Les pages ne disent pas non plus si le numéro d'une annotation
   effacée resert : ici, jamais, sa poignée ne désigne plus rien.
+
+- **Points de fonctionnement** (`operpoint`, `operspec`, `findop`,
+  `linearize` autour d'un point) : les pages de Simulink Control Design
+  sont suivies. Ce qui diffère, ou qu'elles ne disent pas :
+  - les états d'un point se rangent dans l'ordre alphabétique de leurs
+    chemins ; les pages montrent leurs exemples dans cet ordre sans en
+    donner la règle. Ceux d'un modèle linéarisé gardent l'ordre des blocs
+    du modèle, et `StateOrder` en impose un autre ;
+  - les spécifications d'un intégrateur borné partent de ses bornes, comme
+    la cuve de la page (`Min` vaut 0) ;
+  - les algorithmes de `OptimizerType` sont ceux de `fmincon`, `fminunc`,
+    `lsqnonlin` et `fminsearch` de MatLibre ; ceux en `-proj` rendent le
+    même point que les autres, et le nombre d'itérations du rapport n'est
+    pas celui de MATLAB ;
+  - `findop` avec une grille de paramètres rend un tableau de points ;
+    `linearize`, lui, refuse plusieurs points ou plusieurs valeurs
+    (`Simulink:Linearize:ModelArrayUnsupported`) : MatLibre n'a pas de
+    tableaux de modèles ;
+  - ne sont pas faits : le régime périodique, la substitution de blocs,
+    `getlinio` et `setlinio` ; un réglage d'`OptimizationOptions` que les
+    solveurs de MatLibre n'ont pas reste sans effet ;
+  - n'ont pas de place dans un point, comme sur la page, les états de
+    Memory, de Backlash et de Stateflow ; ni, ici, ceux d'un retard à
+    longueur variable ou à remise externe.
+- **Signaux de taille variable** : Switch, Multiport Switch, Manual Switch,
+  Selector à indices de début et de fin lus sur un port, MATLAB Function,
+  From Workspace, entrée du modèle et S-fonction de niveau 2 en rendent ;
+  les blocs que leur fiche donne pour capables de les lire les suivent, les
+  autres les refusent en se nommant. Ce qui diffère de Simulink, ou que ses
+  pages ne disent pas :
+  - la taille maximale d'une sortie de MATLAB Function se dit par un
+    réglage du bloc, `VariableSizeOutputs` (`{'y', [5 1]}`), qui n'est qu'à
+    MatLibre : dans MATLAB, elle se règle sur la donnée
+    (`Props.Array.IsDynamic`, par `Stateflow.EMChart`), que MatLibre n'a
+    pas ;
+  - un sous-système qui ne relit les tailles qu'à son activation
+    (`PropagateVarSize`), et dont une entrée change de taille pendant qu'il
+    est actif : une erreur. La page dit que les tailles ne peuvent changer
+    qu'à l'activation, sans dire ce qui arrive sinon ;
+  - ses retards se remettent à leur condition initiale à chaque reprise,
+    même `StatesWhenEnabling` à `held` ; la page l'écrit de
+    l'initialisation ;
+  - un scalaire et un vecteur de taille variable d'un élément s'étendent
+    l'un comme l'autre dans une somme ou un produit ;
+  - `SaveFormat` à `Array`, demandé, est refusé. MatLibre part de ce format
+    là où Simulink part de `Dataset` : quand il n'a pas été demandé, la
+    matrice est complétée de NaN ;
+  - To Workspace en `Timeseries` rend de même un tableau complété de NaN, et
+    une entrée du modèle lit la structure à `valueDimensions` que lit From
+    Workspace : les pages n'en parlent pas ;
+  - un signal vide : la page dit que Simulink en accepte et que la plupart des
+    opérations par élément s'y prêtent, sans rien dire d'un MinMax à une
+    entrée. Il n'a pas d'élément à rendre : une erreur, qui nomme le bloc ;
+  - au-delà de la taille du moment, une énumération se complète de son membre
+    par défaut, un entier de zéros, un booléen de `false` ;
+  - les blocs qui ne les lisent que voie par voie (Discrete Filter,
+    Discrete Transfer Fcn) ou sans borne (Data Store Read et Write) les
+    refusent, ainsi que le programme qu'engendre
+    `matlibre_sl_programme`.
+- **Période d'une boucle d'héritiers** (Sum et Delay, tous deux à -1) :
+  la page dit que la période se propage vers l'avant, puis vers l'arrière,
+  puis par des règles qu'elle ne détaille pas. Une boucle prend ici la plus
+  rapide des périodes discrètes qui l'alimentent.
+- **Période d'un Inport de sous-système** (`SampleTime`) : la page la donne
+  pour « the discrete interval between sample time hits », sans dire ce qui
+  arrive quand le signal reçu en a une autre. Le signal ne passe ici qu'aux
+  instants du port, et se tient entre deux.
+- **Masques de Simulink** (`Simulink.Mask`, `Simulink.MaskParameter`, les
+  réglages `Mask…` de `get_param` et `set_param`) : les paramètres et leurs
+  types, le code d'initialisation, l'icône et la boîte de réglage sont là.
+  Manquent la disposition de la boîte (`addDialogControl` et les classes
+  `Simulink.dialog`), les contraintes, les identifiants de ports,
+  `getWorkspace`, et les rappels des paramètres (`Callback`,
+  `MaskCallbacks`), gardés et écrits mais jamais exécutés. Une icône ne
+  prend ni les commandes d'une fonction anonyme, comme dans Simulink, ni
+  une image `.svg`. Ce que les pages ne disent pas, ou disent de deux
+  façons :
+  - la page `mask-parameters` et celle de la classe n'ont pas toujours le
+    même défaut ; ceux d'ici sont `MaskIconFrame` `'on'`,
+    `MaskRunInitForIconRedraw` `'off'` et une valeur vide pour un paramètre
+    neuf ;
+  - un menu évalué vaut le rang de son choix : aucune page lue ne l'écrit,
+    leurs exemples le supposent. Une case vaut 0 ou 1 ;
+  - un paramètre dont une variable manque vaut `[]` quand on dessine le
+    bloc, et arrête la simulation. Une seule page le dit, à propos des
+    blocs de bibliothèque ;
+  - un code d'initialisation qui ne fait que calculer s'exécute à la
+    simulation et au dessin de l'icône ; un code qui change son bloc
+    (`set_param`, `add_block`…) s'exécute aussi dès qu'il change, ou qu'un
+    paramètre du masque change. Dans un bloc de bibliothèque, il est refusé
+    sans `MaskSelfModifiable` (`Simulink:Masks:NotSelfModifiable`, la page
+    ne donnant pas l'erreur). Un code qui appelle une fonction de
+    l'utilisateur, ou `eval`, est tenu pour un code qui change son bloc : on
+    ne peut le savoir sans l'exécuter ;
+  - dans `MaskValueString`, la barre d'une valeur s'écrit `\|` : aucune page
+    lue ne dit comment la distinguer de celle qui sépare les valeurs ;
+  - `'pixels'` compte l'origine en bas à gauche, comme les deux autres
+    unités ; une unité du schéma en vaut quarante ;
+  - `droots` écrit `s` quand on ne lui donne pas de variable ;
+  - une image donnée par un nom se place à sa taille, réduite si elle
+    déborde du bloc ; `MaskIconRotate` `'port'` tourne le dessin, ses
+    textes restant à l'endroit, et `MaskPortRotate` est gardé sans effet ;
+  - le format des masques dans un `.slx` n'est pas décrit : MatLibre lit et
+    écrit celui que portent les fichiers de Simulink, et passe ce qu'il n'y
+    connaît pas. Le masque d'un `.mdl` récent (`MaskObject`) n'est pas lu.
 
 ### Interfaces dans les figures
 
@@ -544,8 +769,8 @@ qu'ils ne font pas encore comme MATLAB.
 - **Format `.fig`** : `savefig` écrit du SVG, `openfig` refuse le format
   de MathWorks.
 - **Export des figures** : `print`, `saveas` et `exportgraphics` écrivent
-  du PNG — tramé par MatLibre lui-même, sans Qt, à la console comme au
-  bureau — ou du SVG. JPEG, TIFF, PDF, EPS et EMF lèvent une erreur, comme
+  du PNG ou du JPEG — tramés par MatLibre lui-même, sans Qt, à la console
+  comme au bureau — ou du SVG. TIFF, PDF, EPS et EMF lèvent une erreur, comme
   `print` sans nom de fichier (MATLAB imprime) et `-clipboard`. La taille
   suit la documentation : la figure à sa taille d'écran, un pixel valant
   1/96 de pouce, tramée à 150 points par pouce par `saveas` et
@@ -564,6 +789,61 @@ qu'ils ne font pas encore comme MATLAB.
   900 points par pouce) ; au-delà, une erreur le dit. `Width`, `Height`,
   `Units`, `PreserveAspectRatio`, `Colorspace` autre que `'rgb'` et
   `Append` lèvent une erreur.
+- **JPEG** : `imread` lit les images de 8 bits par échantillon, de base ou
+  progressives, en gris, en couleurs ou en CMJN, `imwrite` en écrit de
+  base, avec `Quality` et `Comment` ; `print -djpeg`, `saveas` et
+  `exportgraphics` en écrivent aussi, à la qualité 75 — leurs pages n'en
+  donnent pas. Pas d'échantillons de 12 ou 16 bits, ni de mode sans perte,
+  ni de codage arithmétique : une erreur le dit, et une image `uint16` est
+  refusée. Les pixels lus sont ceux de la bibliothèque de l'IJG à une à
+  trois unités près : la transformée en cosinus se calcule ici en virgule
+  flottante. **Doutes**, faute de page qui tranche : une image CMJN se rend
+  M×N×4 comme pour un TIFF ; une image logique s'écrit en 0 et 255 ; un
+  fichier coupé rend ce qu'il porte, avec un avertissement ; `imfinfo`
+  nomme `'Sequential'` ou `'Progressive'` le procédé d'un JPEG. Des
+  étiquettes Exif, seule `Orientation` est lue.
+- **`getframe`** rend les pixels de l'axe ou de la figure tels que `print`
+  les trame, à un pixel d'image par pixel de figure, fenêtre ouverte ou
+  non ; MATLAB photographie l'écran. Il n'a plus le champ `svg` que
+  MatLibre lui ajoutait : `savefig` et `print -dsvg` écrivent le SVG.
+- **`movie`** joue les vues par-dessus la figure, au centre de l'objet, puis
+  la rend telle qu'elle était : la page ne dit pas ce qui reste affiché.
+  Avec `N` négatif, le retour reprend la dernière vue.
+- **Vidéos** : `VideoWriter` écrit les profils `'Motion JPEG AVI'`,
+  `'Uncompressed AVI'`, `'Indexed AVI'` et `'Grayscale AVI'` ; `'MPEG-4'`,
+  `'Motion JPEG 2000'` et `'Archival'` sont refusés, leurs codecs manquant.
+  `VideoReader` lit les AVI non comprimés (8, 24 et 32 bits) et Motion
+  JPEG, et refuse le reste en nommant le codec. `VideoWriter.getProfiles`
+  et `VideoReader.getFileFormats` n'existent pas. **Doutes** : une valeur
+  flottante hors de [0,1] est une erreur (« must be in the range ») ; les
+  indices `single` ou `double` d'un AVI indexé partent de 1, comme ceux
+  d'une image ; `Path` est le dossier, sans le nom du fichier ;
+  `read(...,'native')` d'une vidéo en gris rend la palette grise de 256
+  niveaux dans `colormap`.
+- **`xregion`, `yregion`** : la page ne donne pas la couleur par défaut, un
+  gris (`[0.149 0.149 0.149]`) à 0,3 d'opacité ici ; `Layer`, `EdgeAlpha`
+  et `SeriesIndex` ne sont pas pris en compte, une bande se peint à son
+  rang parmi les courbes.
+- **`axes`** pose l'axe par-dessus ceux qu'il recouvre et les laisse : seul
+  `subplot` les supprime, comme le dit sa page. `axes(PARENT,...)`,
+  `'Parent'` et `Units` (`'normalized'`, `'pixels'`, `'points'`,
+  `'inches'`, `'centimeters'`) sont pris en compte ; un axe demandé dans une
+  `uifigure` va dans la figure courante, comme ceux d'`uiaxes`. Les propriétés d'un axe
+  que MatLibre n'a pas s'acceptent à la création sans effet ; un nom qui
+  n'en est pas un est une erreur.
+- **Place des figures** : `Position` donne aussi le coin de la fenêtre, que
+  le bureau suit ; `movegui` la change. En console, l'écran est supposé de
+  1920 × 1080. Avant qu'un programme ne la fixe, `Position` se lit comme si
+  la fenêtre était au centre de l'écran, où que le bureau l'ait mise ;
+  déplacer la fenêtre à la souris ne la change pas. Depuis R2025a, MATLAB
+  ancre ses figures et y rend toujours `[1 1]` ; MatLibre garde des
+  fenêtres séparées et le sens d'avant, par rapport à l'écran.
+- **`clipboard`** est le presse-papiers du système dans le bureau ; en
+  console, MatLibre n'y a pas accès et le texte reste dans la session. Un
+  tableau se copie comme l'écrit `mat2str` (la page ne le précise pas).
+- **`matlab.net.base64encode`** rend une chaîne (« returns the encoded
+  characters as a string ») et n'y coupe pas de lignes ; `base64decode`
+  rend des `uint8` en ligne, forme que la page ne dit pas.
 - **Palette par défaut** : viridis, et non parula. Les valeurs de parula
   appartiennent à MathWorks ; comme GNU Octave, MatLibre prend viridis
   (domaine public). `parula` n'existe pas : `colormap(parula)` lève
@@ -572,6 +852,19 @@ qu'ils ne font pas encore comme MATLAB.
   `colormap`, `clim`/`caxis`, `image` (indices directs), `imagesc` et
   `imshow` (gris sur la plage du type, couleurs vraies, images indexées)
   suivent MATLAB.
+- **Ordre des couleurs** (`colororder`, `ColorOrder`) : la palette par
+  défaut garde les valeurs d'avant R2025a, et les palettes `gem12`,
+  `glow`, `glow12`, `sail`, `meadow`, `dye` et `earth` sont refusées : les
+  pages les montrent en image, sans leurs valeurs. `ColorOrder` ne change
+  que la couleur des tracés, non leur style (`LineStyleOrder` manque).
+- **Lignes animées** (`animatedline`) : ni dates ni durées, ni axes
+  polaires ou géographiques.
+- **Axes et propriétés liés** : `linkaxes` écrit des bornes communes, ce
+  qui met `XLimMode` à `'manual'` ; `linkprop` lie les propriétés que
+  MatLibre connaît, `View` mais non `CameraPosition` ni
+  `CameraUpVector`. Un changement se propage à la fin de la commande qui
+  le fait. L'identifiant et le texte des erreurs ne sont pas dans les
+  pages. Rappeler `linkaxes` ajoute un lien, comme depuis R2026a.
 - **Légende** : les entrées, leurs styles et marqueurs, `Location` (y
   compris hors de l'axe et `'best'`), `Orientation` et `Box` suivent
   MATLAB ; la mise à jour automatique (`AutoUpdate`) et `NumColumns` sont
@@ -582,8 +875,19 @@ qu'ils ne font pas encore comme MATLAB.
   grecques et symboles, `\bf`, `\it`, `\color`, `\fontsize`) ;
   `'Interpreter','none'` les écrit tels quels. L'interprète `'latex'` est
   lu comme du TeX sans les dollars : `\frac`, `\sqrt{}` et les
-  environnements de LaTeX ne sont pas mis en page. Un texte sur plusieurs
-  lignes (cellule) s'écrit sur une seule.
+  environnements de LaTeX ne sont pas mis en page. Un titre, une étiquette
+  d'axe ou un texte donné en cellule s'écrit sur plusieurs lignes, et la
+  boîte de l'axe leur fait place ; une entrée de légende, une graduation ou
+  l'étiquette d'une barre de couleurs reste sur une seule. La page des
+  propriétés de `text` ne dit pas comment `'VerticalAlignment'` se compte
+  sur plusieurs lignes : MatLibre place le bloc entier, `'baseline'`
+  prenant la ligne de base de la dernière.
+- **Images dans un axe** : `image(x,y,C)` et `imagesc(x,y,C)` prennent X et
+  Y pour les centres des pixels des coins ; ils donnaient les bords de
+  l'image. Pour une image d'une seule colonne et deux abscisses, la page ne
+  donne pas la largeur : elle couvre l'étendue. Sous `hold on`, la forme
+  de haut niveau retourne l'axe des y, puisque la page donne ce réglage
+  sans exception.
 - **Barre de couleurs** : ses huit positions, son étiquette
   (`cb.Label.String`), ses graduations et leurs textes suivent MATLAB ;
   `Direction`, `Limits` en écriture et la police (`FontSize`) ne sont pas
@@ -725,9 +1029,23 @@ qu'ils ne font pas encore comme MATLAB.
   donc pas déléguer à `fmincon` un problème écrit ainsi.
 - **`solve` ne rend pas d'objet de sortie** : la solution est une
   structure à un champ par variable, non un `OptimizationResult`.
-- **`coneprog`** ramène les contraintes de cône à `fmincon` par
-  pénalisation, au lieu d'employer un point intérieur conique : la
-  solution est bonne à quelques millièmes, non à la précision machine.
+- **`fzero`, `fminbnd`, `fminsearch`, `fsolve`, `fminunc`, `fmincon`**
+  suivent leurs pages (R2026b) : sorties, codes de sortie, structure de
+  problème, `Display`, `OutputFcn`, défauts des tolérances. `fzero` et
+  `fminbnd` retrouvent les comptes d'itérations qu'elles donnent. Ce qui
+  diffère, ou que ces pages ne disent pas :
+  - `fmincon` n'a que la programmation quadratique successive, quel que
+    soit `Algorithm` : MATLAB part d'un point intérieur. Le minimum est le
+    même, les comptes et la valeur approchée de la hessienne non, et
+    `output.algorithm` vaut `'sqp'` ;
+  - `fsolve` amortit Newton, puis passe à Levenberg-Marquardt : ni région
+    de confiance, ni jacobien creux ; `output.algorithm` le dit ;
+  - sans `Display`, `fsolve`, `fminunc` et `fmincon` ne disent rien, là où
+    MATLAB écrit le message de sortie (`'final'`) ;
+  - les gradients absents se prennent par différences centrées, donc deux
+    évaluations par variable et par itération.
+- **`coneprog`** ramène les contraintes de cône à `fmincon`, au lieu
+  d'employer un point intérieur conique.
 - **`linprog` et `quadprog`** minimisent une barrière logarithmique par
   Nelder-Mead : pas de simplexe, pas de base optimale, donc ni variables
   duales ni analyse de sensibilité.
@@ -1378,8 +1696,27 @@ de MatLibre ne fait pas comme celle de MathWorks.
   `addAnalogInput`, `readData` et `writeData` en tiennent lieu.
 - **Instruments** : `visadev`, `writeline`, `readline` et `writeread`
   suivent MATLAB, mais l'instrument est simulé (un multimètre et une
-  alimentation SCPI). Aucune liaison réelle : VISA, GPIB, `serialport`,
-  `tcpclient` et `udpport` manquent.
+  alimentation SCPI). `tcpclient`, `tcpserver`, `echotcpip`, `serialport`
+  et `serialportlist` sont de vraies liaisons. Manquent : VISA et GPIB
+  réels, `udpport`, `tcpclientfind`, `tcpserverfind`, `serialportfind`,
+  `readbinblock` et `writebinblock`.
+  - Les rappels (`BytesAvailableFcn`, `ConnectionChangedFcn`) partent
+    pendant `pause`, `drawnow`, `uiwait` et au repos dans le bureau, mais
+    pas entre deux instructions ni pendant que la console attend une
+    commande ; `ErrorOccurredFcn` se garde sans être appelée ;
+  - au bout du délai, `read` rend ce qui est arrivé, avec l'avertissement
+    « 'tcpclient' unable to read all requested data. » : la page dit
+    seulement que l'attente s'arrête ;
+  - les pages ne donnent ni le texte ni l'identifiant des erreurs de
+    connexion et d'écriture : ceux de MatLibre sont les siens ;
+  - un second client d'un `tcpserver` attend que le premier parte ;
+  - `clear` ferme la liaison même si son rappel nomme l'objet
+    (`@(~,~) readline(t)`), mais pas si l'objet est pris plus loin, dans
+    un champ ou par une fonction imbriquée : il faut alors `delete(t)` ;
+  - chaque `pause` ou `drawnow` traite ce qui est arrivé à son début, et
+    ne dépasse son délai que d'un rappel ;
+  - l'écriture sur un port série s'arrête toujours au bout de `Timeout`
+    (`EnableWriteTimeout` manque).
 
 ### Coder, Compiler
 

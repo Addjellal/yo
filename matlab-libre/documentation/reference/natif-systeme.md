@@ -93,13 +93,20 @@ CLEAR  Efface des variables de l'espace de travail.
     prochain appel.
     CLEAR ALL efface aussi les fonctions en cache et leurs variables
     persistantes ; CLEAR FUNCTIONS, les fonctions seules.
+    CLEAR CLASSES efface les variables, les fonctions et les définitions
+    de classes : les valeurs par défaut des propriétés et les constantes,
+    évaluées une fois par classe, se réévaluent au prochain usage.
+    CLEAR NOMDECLASSE oublie la seule classe nommée, et celles qui en
+    dérivent.
 
     Syntaxe
        clear
        clear a b
        clear nomDeFonction
+       clear nomDeClasse
        clear all
        clear functions
+       clear classes
 
     Exemples
        aEffacer = 1;
@@ -114,13 +121,22 @@ CLEAR  Efface des variables de l'espace de travail.
 ```
 COMPUTER  Nom de la plate-forme.
     COMPUTER rend 'GLNXA64', 'MACA64', 'PCWIN64'… selon le système.
+    [NOM,TAILLE,ORDRE] = COMPUTER rend aussi le plus grand nombre
+    d'éléments d'un tableau, 2^48-1, et l'ordre des octets : 'L' quand
+    l'octet de poids faible vient d'abord, 'B' sinon.
+    COMPUTER('arch') rend l'architecture : 'glnxa64', 'maca64', 'win64'.
 
     Syntaxe
-       c = computer
+       nom = computer
+       [nom,taille] = computer
+       [nom,taille,ordre] = computer
+       architecture = computer('arch')
 
     Exemples
        computer
        ispc || isunix || ismac
+       [~, taille] = computer;
+       taille == 2^48 - 1                 % 1
 
     Voir aussi ISPC, ISUNIX, ISMAC, VERSION.
 ```
@@ -150,11 +166,16 @@ COPYFILE  Copie un fichier.
 ## `delete`
 
 ```
-DELETE  Supprime un fichier.
+DELETE  Supprime un fichier ou un objet.
     DELETE(NOM) efface le fichier ; le motif '*.txt' en efface plusieurs.
+    DELETE(H) supprime un objet graphique, ou un objet « handle » : sa
+    méthode delete s'exécute s'il en a une, puis aucune de ses copies ne
+    vaut plus rien (ISVALID rend faux). Le supprimer de nouveau ne fait
+    rien.
 
     Syntaxe
        delete(nom)
+       delete(h)
 
     Exemples
        f = fullfile(tempdir, 'essai.txt');
@@ -162,7 +183,7 @@ DELETE  Supprime un fichier.
        delete(f);
        isfile(f)                      % 0
 
-    Voir aussi RMDIR, ISFILE, DIR, MOVEFILE.
+    Voir aussi RMDIR, ISFILE, DIR, MOVEFILE, ISVALID, CLEAR.
 ```
 
 ## `diary`
@@ -241,6 +262,28 @@ DOS  Exécute une commande de l'invite, sous Windows.
        end
 
     Voir aussi SYSTEM, UNIX, ISPC.
+```
+
+## `edit`
+
+```
+EDIT  Ouvre un fichier dans l'editeur.
+    EDIT ouvre un script neuf, Untitled.m, qui n'est pas enregistre.
+    EDIT F ouvre le fichier F : un chemin, ou le nom d'un script, d'une
+    fonction ou d'une classe du dossier courant ou du chemin de recherche.
+    S'il n'existe pas, le bureau demande s'il faut le creer.
+    Il faut le bureau de MatLibre : dans la console seule, EDIT le dit.
+
+    Syntaxe
+       edit
+       edit fichier
+       edit fichier1 ... fichierN
+
+    Exemples
+       try, edit linspace, catch, end     % l'editeur s'ouvre, dans le bureau
+       exist('edit')                      % 5
+
+    Voir aussi OPENVAR, WHICH, TYPE, RUN.
 ```
 
 ## `exit`
@@ -462,6 +505,27 @@ ISUNIX  Tourne-t-on sous Linux ou macOS.
     Voir aussi ISPC, ISMAC, COMPUTER.
 ```
 
+## `isvalid`
+
+```
+ISVALID  L'objet existe-t-il encore.
+    B = ISVALID(H) rend vrai si l'objet « handle » H n'a pas été supprimé
+    par DELETE ; B a la taille de H. Lire une propriété d'un objet
+    supprimé lève « Invalid or deleted object. ».
+
+    Syntaxe
+       B = isvalid(H)
+
+    Exemples
+       h = plot(1:3);
+       isvalid(h)                     % 1
+       delete(h)
+       isvalid(h)                     % 0
+       close
+
+    Voir aussi DELETE, ISGRAPHICS, ISHANDLE.
+```
+
 ## `lookfor`
 
 ```
@@ -653,21 +717,56 @@ MOVEFILE  Déplace ou renomme un fichier.
     Voir aussi COPYFILE, DELETE, DIR.
 ```
 
+## `openvar`
+
+```
+OPENVAR  Ouvre une variable dans l'editeur de variables.
+    OPENVAR(NOM) montre la variable NOM dans un tableau dont les cases se
+    changent. NOM est un texte : openvar('A'), ou openvar A. Il peut designer
+    une partie de la variable : openvar('s.mesures{2}').
+    Une variable qui n'existe pas est une erreur. Il faut le bureau de
+    MatLibre : dans la console seule, OPENVAR le dit.
+
+    Syntaxe
+       openvar(nom)
+       openvar nom
+
+    Exemples
+       aVoir = magic(4);
+       try, openvar('aVoir'), catch, end  % l'editeur s'ouvre, dans le bureau
+       exist('aVoir')                     % 1
+
+    Voir aussi WHOS, EDIT, DISP.
+```
+
 ## `path`
 
 ```
 PATH  Chemin de recherche.
     PATH affiche le chemin ; P = PATH le rend en texte, les dossiers
     séparés par PATHSEP.
+    PATH(NEWPATH) remplace le chemin par NEWPATH.
+    PATH(OLDPATH,NEWFOLDER) ajoute NEWFOLDER en fin de chemin, et
+    PATH(NEWFOLDER,OLDPATH) en tête ; un dossier qui y était déjà s'y
+    déplace. NEWFOLDER est l'argument qui a le moins de dossiers.
+    P = PATH(...) rend le nouveau chemin.
 
     Syntaxe
        path
        p = path
+       path(newpath)
+       path(oldpath,newfolder)
+       path(newfolder,oldpath)
+       p = path(...)
 
     Exemples
        p = path;
        dossiers = strsplit(p, pathsep);
        numel(dossiers) > 0
+       ancien = path;
+       nouveau = path(ancien, tempdir);
+       path(ancien);
+       strcmp(path, ancien)      % true
 
     Voir aussi ADDPATH, RMPATH, PATHSEP, WHICH, REHASH.
 ```
@@ -727,7 +826,9 @@ QUIT  Quitte MatLibre.
 ```
 REHASH  Reconstruit l'index des fonctions du chemin.
     REHASH fait relire les dossiers du chemin : un fichier qu'on vient
-    d'écrire devient appelable sans redémarrer.
+    d'écrire devient appelable sans redémarrer. Une classe dont le fichier
+    a changé se relit ; les autres restent chargées, avec leurs valeurs
+    par défaut déjà évaluées.
 
     Syntaxe
        rehash
@@ -950,18 +1051,34 @@ WHO  Liste les variables de l'espace de travail.
 ## `whos`
 
 ```
-WHOS  Liste les variables avec leur taille et leur classe.
-    WHOS affiche un tableau ; S = WHOS le rend en structure.
+WHOS  Liste les variables avec leur taille, leur memoire et leur classe.
+    WHOS decrit les variables de l'espace de travail, par ordre
+    alphabetique : nom, taille, octets, classe et attributs (global,
+    persistent, sparse, complex).
+    WHOS VAR1 VAR2 ... ne garde que celles-la ; « * » vaut n'importe quels
+    caracteres. WHOS -REGEXP EXPR1 ... garde celles qui suivent une des
+    expressions regulieres.
+    WHOS GLOBAL decrit l'espace global, WHOS -FILE F le contenu d'un fichier
+    MAT.
+    S = WHOS(...) rend une structure de champs name, size, bytes, class,
+    global, sparse, complex, nesting et persistent.
+    La memoire d'un objet handle n'est pas comptee.
 
     Syntaxe
        whos
-       s = whos
+       whos var1 ... varN
+       whos -regexp expr1 ... exprN
+       whos global
+       whos -file fichier
+       s = whos(...)
 
     Exemples
        uneMatrice = magic(4);
-       s = whos;
-       isstruct(s)
+       s = whos('uneMat*');
+       s.name                             % 'uneMatrice'
+       s.bytes                            % 128
+       isequal(s.size, [4 4])             % 1
 
-    Voir aussi WHO, CLEAR, CLASS, SIZE.
+    Voir aussi WHO, CLEAR, CLASS, SIZE, OPENVAR.
 ```
 

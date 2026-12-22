@@ -24,7 +24,9 @@ function modele = add_block(modele, type, nom, varargin)
 %     repeatingsequence rep_seq_t, rep_seq_y    une séquence périodique
 %     randomnumber Mean, Variance, Seed, SampleTime
 %     uniformrandomnumber Minimum, Maximum, Seed, SampleTime
-%     inport       Port, Value, PortDimensions  l'entrée du modèle
+%     inport       Port, Value, PortDimensions, VarSizeSig (Inherit, No,
+%                  Yes : un signal de taille variable, PortDimensions étant
+%                  la plus grande), SampleTime     l'entrée du modèle
 %     fromworkspace VariableName, Interpolate, OutputAfterFinalValue
 %     fromfile     FileName, InterpolationWithinTimeRange,
 %                  ExtrapolationAfterLastDataPoint — le fichier MAT
@@ -190,6 +192,9 @@ function modele = add_block(modele, type, nom, varargin)
 %                  'Additional data port'), DiagnosticForDefault (Error,
 %                  Warning, None) ; une seule entrée de données (« Index
 %                  Vector ») : l'élément que désigne la commande
+%                  AllowDiffInputSizes 'on', pour lui comme pour switch : des
+%                  entrées de tailles différentes, et une sortie dont la
+%                  taille est celle de l'entrée qui passe
 %     environmentcontroller —              deux entrées, Sim et Coder : rend Sim
 %     bustovector  —                            un bus de scalaires, en vecteur
 %     buscreator   Inputs ('a,b' : les noms des éléments, ou leur nombre),
@@ -205,15 +210,17 @@ function modele = add_block(modele, type, nom, varargin)
 %     selector     Indices ; ou NumberOfDimensions (1 ou 2), IndexMode,
 %                  IndexOptionArray ('Select all', 'Index vector (dialog)',
 %                  'Index vector (port)', 'Starting index (dialog)',
-%                  'Starting index (port)'), IndexParamArray,
-%                  OutputSizeArray — une option par dimension, un port
-%                  d'indices par option « (port) »
+%                  'Starting index (port)', 'Starting and ending indices
+%                  (port)' : la sortie, de taille variable, va d'un indice à
+%                  l'autre), IndexParamArray, OutputSizeArray — une option
+%                  par dimension, un port d'indices par option « (port) »
 %     assignment   NumberOfDimensions (1 ou 2), IndexMode, IndexOptionArray
 %                  ('Assign all', 'Index vector (dialog)', 'Starting index
 %                  (dialog)'), IndexParamArray, OutputInitialize,
 %                  OutputSizeArray — Y0, dont les éléments aux indices
 %                  reçoivent ceux de U
-%     signalspecification Dimensions, OutDataTypeStr — laisse passer, en
+%     signalspecification Dimensions, OutDataTypeStr, VarSizeSig (Inherit,
+%                  No, Yes : de taille variable ou non) — laisse passer, en
 %                  vérifiant les dimensions et le type
 %     concatenate  NumInputs, Mode, ConcatenateDimension
 %     reshape      OutputDimensionality, OutputDimensions
@@ -221,7 +228,8 @@ function modele = add_block(modele, type, nom, varargin)
 %     signalconversion  —
 %     merge        Inputs, InitialOutput        l'entrée dont le sous-système
 %                                               vient de calculer
-%     manualswitch sw ('1' : la première entrée, '0' : la seconde)
+%     manualswitch sw ('1' : la première entrée, '0' : la seconde), varsize
+%                  ('on' : des entrées de tailles différentes)
 %     datastorememory DataStoreName, InitialValue, ReadBeforeWriteMsg,
 %                  WriteAfterReadMsg, WriteAfterWriteMsg ; datastoreread et
 %                  datastorewrite DataStoreName — une mémoire partagée,
@@ -323,7 +331,8 @@ function modele = add_block(modele, type, nom, varargin)
 %                                               échantillons en ligne droite
 %
 %   Sorties :
-%     outport      Port, InitialOutput, OutputWhenDisabled (held, reset)
+%     outport      Port, InitialOutput, OutputWhenDisabled (held, reset),
+%                  VarSizeSig (Inherit, No, Yes)
 %     scope        NumInputPorts ; DataLogging ('on' : ses entrées se
 %                  journalisent), DataLoggingVariableName ('ScopeData'),
 %                  DataLoggingSaveFormat (Dataset, StructureWithTime,
@@ -427,7 +436,9 @@ function modele = add_block(modele, type, nom, varargin)
 %                  fonction ('sin') ou une expression de u
 %     matlabfunction Script                     le texte d'une fonction
 %                  MATLAB : ses arguments sont les entrées, ses sorties
-%                  les sorties ; une variable persistante y garde un état
+%                  les sorties ; une variable persistante y garde un état.
+%                  VariableSizeOutputs ({'y', [5 1]}) nomme celles dont la
+%                  taille change d'un pas à l'autre, et leur taille maximale
 %     sfunction    FunctionName, Parameters     une S-fonction de niveau 1,
 %                  [sys,x0,str,ts] = f(t,x,u,flag,p1,...)
 %     chart        Chart, Inputs, Outputs, InitialContext, SampleTime —
@@ -465,10 +476,17 @@ function modele = add_block(modele, type, nom, varargin)
 %                  le soit. 'Variant Subsystem' en donne un garni de deux
 %                  variantes, V == 1 et V == 2
 %     enableport   StatesWhenEnabling (held, reset)    posé dedans : il ne
-%                  calcule que quand ce port reçoit un signal positif
+%                  calcule que quand ce port reçoit un signal positif ;
+%                  PropagateVarSize dit quand il relit la taille de ses
+%                  entrées de taille variable : 'Only when enabling', où
+%                  ses retards peuvent la suivre, ou 'During execution'
 %     triggerport  TriggerType (rising, falling, either, function-call)
 %                  posé dedans : il ne calcule qu'aux fronts du signal de
-%                  ce port, ou quand un Function-Call Generator l'appelle
+%                  ce port, ou quand un Function-Call Generator l'appelle ;
+%                  PropagateVarSize (During execution, Only when enabling)
+%     resetport    ResetTriggerType (rising, falling, either, level, level
+%                  hold), PropagateVarSize (During execution, Only when
+%                  resetting) — posé dedans : ses états se remettent
 %     functioncallgenerator sample_time    appelle, à chaque instant de sa
 %                  période, le sous-système relié à son port
 %     foriterator  IterationLimit, IterationSource (internal, external),
@@ -479,7 +497,8 @@ function modele = add_block(modele, type, nom, varargin)
 %                  calcule tant que l'entrée cond est vraie ; en while,
 %                  l'entrée IC dit s'il commence
 %     actionport   InitializeStates     posé dedans : il calcule quand un
-%                  If ou un Switch Case le désigne
+%                  If ou un Switch Case le désigne ; PropagateVarSize
+%                  (Only when execution is resumed, During execution)
 %     if           NumInputs, IfExpression, ElseIfExpressions, ShowElse —
 %                  conditions sur u1, u2... ; une sortie d'action par
 %                  branche
@@ -663,7 +682,11 @@ function modele = add_block(modele, type, nom, varargin)
             reglages{k + 1} = matlibre_sl_parametre('choix', reglages{k + 1}, 'Commented', ...
                                                     {'off', 'on', 'through'});
         end
-        bloc.parametres.(canon) = reglages{k + 1};
+        if isempty(matlibre_sl_masque('canon', canon))
+            bloc.parametres.(canon) = reglages{k + 1};
+        else
+            bloc = matlibre_sl_masque('regler', bloc, canon, reglages{k + 1});
+        end
     end
     modele.blocs{end + 1} = bloc;
 end

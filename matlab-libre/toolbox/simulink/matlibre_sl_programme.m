@@ -28,7 +28,8 @@ function texte = matlibre_sl_programme(modele, nomFonction)
 %   traduits de travers : les blocs échantillonnés à une autre période
 %   que le pas, le retard pur, les échanges avec l'espace de travail, les
 %   nombres au hasard, les signaux matrices, les boucles algébriques,
-%   les sous-systèmes conditionnels, et les solveurs autres qu'Euler.
+%   les sous-systèmes conditionnels, les signaux de taille variable, et les
+%   solveurs autres qu'Euler.
 %
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB,
 %   dont le générateur de code écrit du C, non du MATLAB.
@@ -82,6 +83,12 @@ function texte = matlibre_sl_programme(modele, nomFonction)
               ['Block ''%s'' belongs to a conditional subsystem (Enable, ' ...
                'Trigger, If, Switch Case, Merge): the generated program does not ' ...
                'support them yet.'], c.chemins{conditionnel});
+    end
+    variable = find(c.varSize, 1);
+    if ~isempty(variable)
+        error('Simulink:programme:BlocNonEcrit', ...
+              ['The output of block ''%s'' is a variable-size signal: the generated ' ...
+               'program does not support them yet.'], c.chemins{c.proprio(variable)});
     end
     % Un intégrateur qui se remet, lit sa condition initiale d'une entrée,
     % ou montre ses ports de saturation et d'état : pas encore écrit.

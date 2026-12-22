@@ -24,6 +24,7 @@ function options = optimoptions(solveur, varargin)
                          'Algorithm', 'default');
         if nargin >= 1 && (ischar(solveur) || isstring(solveur))
             options.Solver = char(solveur);
+            options = parDefaut(options);
             debut = 1;
         else
             debut = 1;
@@ -46,6 +47,24 @@ function options = optimoptions(solveur, varargin)
         k = k + 2;
     end
     options = apparier(options);
+end
+
+function options = parDefaut(options)
+%PARDEFAUT Les réglages d'un solveur, à la valeur que donne sa page.
+    switch options.Solver
+        case 'fmincon'
+            defauts = {'TolFun', 1e-6, 'TolX', 1e-10, 'TolCon', 1e-6, 'MaxIter', 1000, ...
+                       'MaxFunEvals', []};
+        case 'fsolve'
+            defauts = {'TolFun', 1e-6, 'TolX', 1e-6, 'MaxIter', 400, 'MaxFunEvals', []};
+        case 'fminunc'
+            defauts = {'TolFun', 1e-6, 'TolX', 1e-6, 'MaxIter', 400, 'MaxFunEvals', []};
+        otherwise
+            return
+    end
+    for k = 1:2:numel(defauts)
+        options.(defauts{k}) = defauts{k + 1};
+    end
 end
 
 function options = apparier(options)

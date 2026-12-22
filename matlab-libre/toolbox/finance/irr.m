@@ -21,5 +21,5 @@ function r = irr(flux)
 %
 %   Voir aussi NPV, PV, FV.
     f = @(t) npv(t, flux);
-    r = fzero(f, [-0.9999, 10]);
+    r = fzero(f, [matlibre_borne_basse(f, -0.9999), 10]);
 end

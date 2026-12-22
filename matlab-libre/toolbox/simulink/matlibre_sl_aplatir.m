@@ -63,14 +63,18 @@ function modele = matlibre_sl_aplatir(modele)
     modele = matlibre_sl_modele(modele);
     % les blocs mis en commentaire ne calculent pas : ils partent d'abord
     modele = matlibre_sl_commentes(modele);
+    modele = preparerMasques(rafraichirLiens(modele), struct());
     modele.liens = matlibre_sl_liens(modele);
-    modele = rafraichirLiens(modele);
-    for j = 1:numel(modele.blocs)
-        modele.blocs{j}.type = typeCanonique(modele.blocs{j}.type);
-    end
     nomRacine = '';
     if isfield(modele, 'nom')
         nomRacine = char(modele.nom);
+    end
+    for j = 1:numel(modele.blocs)
+        modele.blocs{j}.type = typeCanonique(modele.blocs{j}.type);
+        if ~seDeplie(modele.blocs{j})
+            modele.blocs{j} = ouvrirMasque(modele.blocs{j}, joindre(nomRacine, ...
+                                                                    modele.blocs{j}.nom));
+        end
     end
     modele = portsDeBus(modele, nomRacine);
     % Les Simulink Function du modèle, et les appels qui les désignent
@@ -101,6 +105,63 @@ function modele = matlibre_sl_aplatir(modele)
     end
 end
 
+% Le code d'un masque peut changer le contenu de son bloc : il tourne avant
+% tout le reste, sur les blocs que les bibliothèques portent aujourd'hui.
+% ESPACE est celui où les masques du modèle s'évaluent.
+function modele = preparerMasques(modele, espace)
+    modele = liensDuDedans(modele);
+    modele = matlibre_sl_masque('initialiser', modele, espace);
+end
+
+% Les blocs liés à une bibliothèque, dans tous les sous-systèmes. Le
+% dépliage les relira en les rencontrant : c'est lui qui avertit.
+function [modele, change] = liensDuDedans(modele)
+    change = false;
+    for j = 1:numel(modele.blocs)
+        p = modele.blocs{j}.parametres;
+        if ~isfield(p, 'Model') || ~isstruct(p.Model) || ~isfield(p.Model, 'blocs')
+            continue
+        end
+        dedans = p.Model;
+        lies = any(cellfun(@(b) isfield(b, 'reference') && ~isempty(b.reference), dedans.blocs));
+        if lies
+            dedans = rafraichirLiens(dedans, true);
+        end
+        [dedans, dessous] = liensDuDedans(dedans);
+        if lies || dessous
+            modele.blocs{j}.parametres.Model = dedans;
+            change = true;
+        end
+    end
+end
+
+% Un masque ouvre un espace : ses variables, évaluées dans l'espace de
+% celui qui l'englobe, valent pour les paramètres de son bloc et pour tous
+% les blocs du dedans. Une fois ouvert, le masque a fini son office.
+function bloc = ouvrirMasque(bloc, chemin)
+    if ~matlibre_sl_masque('ouvre', bloc)
+        return
+    end
+    parent = struct();
+    if isfield(bloc, 'espace')
+        parent = bloc.espace;
+    end
+    espace = matlibre_sl_masque('espace', bloc, parent, chemin);
+    bloc = matlibre_sl_masque('demasquer', matlibre_sl_masque('promouvoir', bloc, espace));
+    bloc.espace = espace;
+end
+
+function oui = seDeplie(bloc)
+    oui = any(strcmp(bloc.type, {'subsystem', 'subsystemreference', 'modelreference'}));
+end
+
+function chemin = joindre(racine, nom)
+    chemin = char(nom);
+    if ~isempty(racine)
+        chemin = [racine '/' chemin];
+    end
+end
+
 % Un sous-système itéré reste un bloc : son modèle, dont chaque bloc garde
 % l'espace du masque qui l'englobe, tourne à part. Un seul itérateur, et
 % pas de port de contrôle, comme dans Simulink.
@@ -119,9 +180,6 @@ function iterateur = sousSystemeItere(bloc, interne, iterateurs, g, chemin)
     if isfield(bloc, 'espace')
         espace = bloc.espace;
     end
-    if ~isempty(matlibre_sl_masque('variables', bloc))
-        espace = matlibre_sl_masque('espace', bloc, espace, chemin);
-    end
     if ~isempty(fieldnames(espace))
         for j = 1:numel(interne.blocs)
             interne.blocs{j}.espace = espace;
@@ -138,12 +196,16 @@ end
 % Un bloc lié à une bibliothèque reprend ce qu'elle porte au moment de
 % simuler : son type, ses paramètres, son contenu. Il garde son nom, et les
 % valeurs qu'on a données à son masque. Une bibliothèque introuvable laisse
-% la copie, en le disant.
-function modele = rafraichirLiens(modele)
+% la copie, en le disant — sauf si MUET.
+function modele = rafraichirLiens(modele, muet)
     for j = 1:numel(modele.blocs)
         bloc = modele.blocs{j};
         if ~isfield(bloc, 'reference') || isempty(bloc.reference)
             continue
+        end
+        if isfield(bloc, 'espaceInit') && ...
+           strcmp(matlibre_sl_masque('reglage', bloc, 'MaskSelfModifiable'), 'on')
+            continue   % son code vient de bâtir ce contenu
         end
         barre = find(bloc.reference == '/', 1);
         source = [];
@@ -163,10 +225,11 @@ function modele = rafraichirLiens(modele)
         catch
         end
         if isempty(source)
-            warning('Simulink:Libraries:MissingSourceBlock', ...
-                    ['Block ''%s'' is linked to ''%s'', which cannot be found: its copy is used ' ...
-                     '' ...
-                     'instead.'], char(bloc.nom), bloc.reference);
+            if nargin < 2 || ~muet
+                warning('Simulink:Libraries:MissingSourceBlock', ...
+                        ['Block ''%s'' is linked to ''%s'', which cannot be found: its copy is ' ...
+                         'used instead.'], char(bloc.nom), bloc.reference);
+            end
             continue
         end
         neuf = bloc;
@@ -646,9 +709,24 @@ function modele = deplier(modele, k)
     if isfield(modele, 'nom') && ~isempty(modele.nom)
         chemin = [char(modele.nom) '/' chemin];
     end
+    bloc = ouvrirMasque(bloc, chemin);
     interne = contenu(bloc, chemin);
-    interne.liens = matlibre_sl_liens(interne);
+    espaceInterieur = struct();
+    if isfield(bloc, 'espace')
+        espaceInterieur = bloc.espace;
+    end
+    if strcmp(bloc.type, 'modelreference')
+        % un modèle référencé ne voit que son propre espace de travail, et
+        % les arguments que lui passe le bloc Model
+        espaceInterieur = espaceReference(bloc, interne, chemin, espaceInterieur);
+    end
     interne = rafraichirLiens(interne);
+    if ~strcmp(bloc.type, 'subsystem')
+        % un contenu qui vient d'ailleurs : ses masques n'ont pas encore
+        % tourné. GCB y est un bloc de ce modèle-là.
+        interne = preparerMasques(interne, espaceInterieur);
+    end
+    interne.liens = matlibre_sl_liens(interne);
     for j = 1:numel(interne.blocs)
         interne.blocs{j}.type = typeCanonique(interne.blocs{j}.type);
     end
@@ -670,21 +748,6 @@ function modele = deplier(modele, k)
     if ~isempty(iterateurs)
         modele.blocs{k} = sousSystemeItere(bloc, interne, iterateurs, g, chemin);
         return
-    end
-    % Un masque ouvre un espace : ses variables, évaluées dans l'espace de
-    % celui qui l'englobe, valent pour tous les blocs du dedans.
-    espaceParent = struct();
-    if isfield(bloc, 'espace')
-        espaceParent = bloc.espace;
-    end
-    espaceInterieur = espaceParent;
-    if ~isempty(matlibre_sl_masque('variables', bloc))
-        espaceInterieur = matlibre_sl_masque('espace', bloc, espaceParent, chemin);
-    end
-    if strcmp(bloc.type, 'modelreference')
-        % un modèle référencé ne voit que son propre espace de travail, et
-        % les arguments que lui passe le bloc Model
-        espaceInterieur = espaceReference(bloc, interne, chemin, espaceParent);
     end
 
     % Le bloc du sous-système garde sa place dans la liste — donc son
@@ -727,6 +790,9 @@ function modele = deplier(modele, k)
         if ~isempty(fieldnames(espaceInterieur))
             enfant.espace = espaceInterieur;
         end
+        if ~seDeplie(enfant)
+            enfant = ouvrirMasque(enfant, [chemin '/' char(interne.blocs{j}.nom)]);
+        end
         modele.blocs{n + j} = enfant;
     end
     if ~isempty(interne.liens)
@@ -763,7 +829,8 @@ function modele = deplier(modele, k)
             revient = isfield(interieur.parametres, 'OutputWhenDisabled') && ...
                       strcmpi(char(interieur.parametres.OutputWhenDisabled), 'reset');
             modele.blocs{n + sorties(j)}.sortieConditionnelle = ...
-                struct('initiale', {initiale}, 'revient', revient);
+                struct('initiale', {initiale}, 'revient', revient, ...
+                       'dite', isfield(interieur.parametres, 'InitialOutput'));
         end
         modele.blocs{n + sorties(j)}.type = 'signalconversion';
         modele.blocs{n + sorties(j)}.parametres = typeDuPort(interieur.parametres);
@@ -858,6 +925,14 @@ function p = typeDuPort(parametres)
     if isfield(parametres, 'OutDataTypeStr') && ...
        ~isempty(matlibre_sl_bus('type', parametres.OutDataTypeStr))
         p.OutDataTypeStr = parametres.OutDataTypeStr;
+    end
+    % ce que le port exige de la taille de son signal
+    if isfield(parametres, 'VarSizeSig')
+        p.VarSizeSig = parametres.VarSizeSig;
+    end
+    % une période posée sur le port : le signal n'y passe qu'à ses instants
+    if isfield(parametres, 'SampleTime')
+        p.SampleTime = parametres.SampleTime;
     end
 end
 
@@ -957,33 +1032,7 @@ end
 % active et avec AllowZeroVariantControls à 'on', toutes les sorties
 % valent zéro.
 function nouveau = choisirVariante(interne, p, chemin)
-    types = cellfun(@(b) typeCanonique(b.type), interne.blocs, 'UniformOutput', false);
-    choix = find(ismember(types, {'subsystem', 'modelreference', 'subsystemreference'}));
-    autres = find(~ismember(types, {'subsystem', 'modelreference', 'subsystemreference', ...
-                                    'inport', 'outport'}));
-    if ~isempty(autres)
-        error('Simulink:Variants:InvalidBlockInVariant', ...
-              ['Variant subsystem ''%s'' contains only its ports and its ' ...
-               'variant choices; ''%s'' (%s) is not allowed there.'], chemin, ...
-              char(interne.blocs{autres(1)}.nom), types{autres(1)});
-    end
-    if isempty(choix)
-        error('Simulink:Variants:NoVariantChoices', ...
-              ['Variant subsystem ''%s'' has no variant choices: add ' ...
-               'subsystems to it, each with its VariantControl condition.'], chemin);
-    end
-    controles = cell(1, numel(choix));
-    noms = cell(1, numel(choix));
-    for i = 1:numel(choix)
-        b = interne.blocs{choix(i)};
-        controles{i} = char(lireParametre(b.parametres, 'VariantControl', ''));
-        noms{i} = [chemin '/' char(b.nom)];
-    end
-    k = matlibre_sl_variantes('choisir', controles, ...
-                              char(lireParametre(p, 'VariantControlMode', 'expression')), ...
-                              char(lireParametre(p, 'LabelModeActiveChoice', '')), ...
-                              strcmpi(char(lireParametre(p, 'AllowZeroVariantControls', ...
-                                                         'off')), 'on'), chemin, noms);
+    [k, choix, types, noms] = matlibre_sl_varianteActive(interne, p, chemin);
     nouveau = interne;
     nouveau.blocs = {};
     nouveau.liens = zeros(0, 4);
@@ -1277,6 +1326,37 @@ function p = parametresDeGarde(interne, controles)
         if isfield(q, 'InitializeStates') && strcmpi(char(q.InitializeStates), 'reset')
             p.Reset = 1;
         end
+    end
+    p.PropagateVarSize = quandLireTailles(interne, controles, p.Trigger);
+end
+
+% Quand le sous-système relit la taille des signaux de taille variable qui
+% y entrent, d'après le PropagateVarSize du port qui en décide : celui
+% d'activation s'il en a un, sinon celui d'appel de fonction — pour un
+% front, Simulink n'a pas ce réglage : à chaque exécution —, d'action ou
+% de remise.
+function quand = quandLireTailles(interne, controles, front)
+    quand = 'During execution';
+    if controles.enable > 0
+        port = controles.enable;
+        defaut = 'Only when enabling';
+    elseif controles.trigger > 0
+        if ~strcmp(front, 'function-call')
+            return
+        end
+        port = controles.trigger;
+        defaut = 'During execution';
+    elseif controles.action > 0
+        port = controles.action;
+        defaut = 'Only when execution is resumed';
+    else
+        port = controles.reset;
+        defaut = 'During execution';
+    end
+    quand = defaut;
+    q = interne.blocs{port}.parametres;
+    if isfield(q, 'PropagateVarSize')
+        quand = char(q.PropagateVarSize);
     end
 end
 

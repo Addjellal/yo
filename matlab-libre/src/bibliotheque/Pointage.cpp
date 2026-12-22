@@ -106,6 +106,8 @@ Designe designer(Interpreteur& it, const Valeur& p, std::size_t e = 0) {
 // Les séries qui prennent des bulles : celles qui ont un DataTipTemplate
 // dans MATLAB — courbes, nuages, tiges, escaliers, barres, surfaces.
 bool porteBulles(const Serie& s) {
+    // « Animated lines do not support data tips. » (page animatedline)
+    if (s.animee) return false;
     switch (s.genre) {
         case GenreTrace::Ligne:
         case GenreTrace::Points:

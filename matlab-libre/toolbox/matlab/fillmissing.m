@@ -1,8 +1,9 @@
 function [b, marque] = fillmissing(a, methode, varargin)
 %FILLMISSING Comble les valeurs manquantes.
-%   B = FILLMISSING(A,METHODE) remplace les valeurs manquantes de A —
-%   NaN pour un tableau numérique, la chaîne vide pour du texte, la
-%   catégorie indéfinie pour une catégorielle.
+%   B = FILLMISSING(A,METHODE) remplace les valeurs manquantes de A,
+%   celles que reconnaît ISMISSING. 'constant', 'previous', 'next' et
+%   'nearest' valent pour tous les types ; les autres méthodes, pour les
+%   nombres, les dates et les durées.
 %
 %   METHODE vaut :
 %      'constant'   remplace par la valeur donnée en troisième argument
@@ -37,6 +38,7 @@ function [b, marque] = fillmissing(a, methode, varargin)
 %   Exemple :
 %      fillmissing([1 NaN 3], 'linear')        % [1 2 3]
 %      fillmissing([1 NaN 3], 'constant', 0)   % [1 0 3]
+%      fillmissing(["a" missing "c"], 'previous')   % ["a" "a" "c"]
 %      fillmissing([NaN 2 3], 'previous')      % [NaN 2 3] : rien avant
 %      fillmissing([NaN 2 3], 'linear')        % [1 2 3] : prolongée
 %      fillmissing([NaN 2 3], 'previous', 'EndValues', 'nearest')   % [2 2 3]
@@ -91,25 +93,57 @@ function [b, marque] = comblerTable(a, methode, parametre, bouts, variables)
             continue
         end
         colonne = a.(noms{k});
-        if ~isnumeric(colonne)
+        constante = parametre;
+        if strcmp(methode, 'constant') && iscell(parametre)
+            constante = parametre{min(k, numel(parametre))};
+        end
+        if ~combleType(colonne, methode, constante)
             continue
         end
-        [rempli, ou] = comblerTableau(colonne, methode, parametre, bouts);
+        [rempli, ou] = comblerTableau(colonne, methode, constante, bouts);
         b.(noms{k}) = rempli;
         marque(:, k) = ou(:);
     end
 end
 
+function tf = combleType(colonne, methode, constante)
+% Une variable que la méthode ne sait pas combler reste telle quelle.
+    if strcmp(methode, 'constant')
+        texte = @(v) ischar(v) || isstring(v) || iscellstr(v) || iscategorical(v);
+        tf = (isnumeric(colonne) && isnumeric(constante)) || ...
+             (texte(colonne) && texte(constante)) || strcmp(class(colonne), class(constante));
+    else
+        tf = isnumeric(colonne) || isdatetime(colonne) || isduration(colonne) || ...
+             any(strcmp(methode, {'previous', 'next', 'nearest'}));
+    end
+end
+
 function [b, marque] = comblerTableau(a, methode, parametre, bouts)
     b = a;
-    if isnumeric(a) || islogical(a)
-        b = double(b);
-        marque = isnan(b);
-    else
-        marque = ismissing(a);
-    end
+    marque = ismissing(a);
     if ~any(marque(:))
         return
+    end
+    if ~any(strcmp(methode, {'constant', 'previous', 'next', 'nearest'})) && ~isnumeric(a)
+        % Une date ou une durée s'interpole en secondes.
+        if isdatetime(a)
+            origine = a(find(~marque, 1));
+            if isempty(origine)
+                return
+            end
+            [x, marque] = comblerTableau(seconds(a - origine), methode, ...
+                                         enSecondes(parametre), bouts);
+            b = origine + seconds(x);
+            b.Format = a.Format;
+            return
+        elseif isduration(a)
+            [x, marque] = comblerTableau(seconds(a), methode, enSecondes(parametre), bouts);
+            b = seconds(x);
+            b.Format = a.Format;
+            return
+        end
+        error('MATLAB:fillmissing:InterpolationInvalidTypeForMethod', ...
+              'Method ''%s'' requires numeric, datetime, or duration data.', methode);
     end
     marqueAvant = marque;
     % Une matrice se comble colonne par colonne : c'est la première
@@ -123,15 +157,17 @@ function [b, marque] = comblerTableau(a, methode, parametre, bouts)
         end
     end
     % Seules les positions effectivement comblées sont marquées.
-    if isnumeric(b)
-        marque = marqueAvant & ~isnan(b);
-    else
-        marque = marqueAvant & ~ismissing(b);
+    marque = marqueAvant & ~ismissing(b);
+end
+
+function x = enSecondes(x)
+    if isduration(x)
+        x = seconds(x);
     end
 end
 
 function v = valeurColonne(parametre, c)
-    if isnumeric(parametre) && ~isscalar(parametre) && numel(parametre) >= c
+    if ~ischar(parametre) && ~isscalar(parametre) && numel(parametre) >= c
         v = parametre(c);
     else
         v = parametre;
@@ -141,13 +177,13 @@ end
 function v = comblerVecteur(v, methode, parametre, bouts)
     forme = size(v);
     v = v(:);
-    manquants = isnan(v);
+    manquants = ismissing(v);
     if ~any(manquants)
         v = reshape(v, forme);
         return
     end
     connus = find(~manquants);
-    if isempty(connus)
+    if isempty(connus) && ~strcmp(methode, 'constant')
         v = reshape(v, forme);
         return
     end
@@ -158,11 +194,25 @@ function v = comblerVecteur(v, methode, parametre, bouts)
                 error('MATLAB:fillmissing:Constante', ...
                       'The ''constant'' method requires a fill value.');
             end
+            if iscell(v) && ~iscell(parametre)
+                parametre = {char(parametre)};
+            end
             v(manquants) = parametre;
             v = reshape(v, forme);
             return
-        case {'previous', 'next', 'nearest', 'linear', 'spline', 'pchip'}
-            if numel(connus) == 1 && any(strcmp(methode, {'linear', 'spline', 'pchip'}))
+        case {'previous', 'next', 'nearest'}
+            % Le rang de la valeur à reprendre, quel qu'en soit le type.
+            trous = find(manquants);
+            if isscalar(connus)
+                source = repmat(connus, size(trous));
+                source((strcmp(methode, 'previous') & trous < connus) | ...
+                       (strcmp(methode, 'next') & trous > connus)) = NaN;
+            else
+                source = interp1(connus, connus, trous, methode, NaN);
+            end
+            v(trous(~isnan(source))) = v(source(~isnan(source)));
+        case {'linear', 'spline', 'pchip'}
+            if isscalar(connus)
                 % Une seule valeur connue : aucune pente n'est définie, on
                 % la répète plutôt que de rendre des NaN.
                 v(manquants) = v(connus);
@@ -198,7 +248,7 @@ function v = comblerVecteur(v, methode, parametre, bouts)
     end
     % Les bouts : ce que l'interpolation n'a pas pu encadrer. Par défaut
     % ('extrap'), la méthode elle-même les comble, comme dans MATLAB.
-    restants = isnan(v);
+    restants = ismissing(v);
     if any(restants)
         if ischar(bouts) || isstring(bouts)
             bout = lower(char(bouts));

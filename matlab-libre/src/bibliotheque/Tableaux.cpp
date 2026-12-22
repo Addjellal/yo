@@ -14,6 +14,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 namespace matlibre {
 namespace {
@@ -320,7 +321,17 @@ std::vector<Valeur> extremum(Interpreteur& it, std::vector<Valeur>& args, int na
         std::vector<Valeur> plat = {aplatirColonne(args[0])};
         return extremum(it, plat, nargout, maximum);
     }
-    if (args.size() >= 2 && !args[1].estVide()) {
+    // « max(A, B) » aussi quand B est vide : le résultat l'est, à la taille que
+    // donnent les deux. Des tailles sans rapport, « max([1 2 3], []) », restent
+    // lues comme « max(A, [], dim) ».
+    bool compatibles = args.size() == 2;
+    if (compatibles)
+        for (std::size_t k = 0; k < std::max(args[0].dims.size(), args[1].dims.size()); ++k) {
+            const int da = k < args[0].dims.size() ? args[0].dims[k] : 1;
+            const int db = k < args[1].dims.size() ? args[1].dims[k] : 1;
+            compatibles = compatibles && (da == db || da == 1 || db == 1);
+        }
+    if (args.size() >= 2 && (!args[1].estVide() || compatibles)) {
         Valeur a = enDouble(args[0]), b = enDouble(args[1]);
         Classe cr = classeResultat(args[0], args[1], nom);
         // int64 et uint64 : la comparaison exacte, élément par élément ; un
@@ -469,40 +480,59 @@ FONCTION(fnCummin) {
 // ------------------------------------------------------------------- tri
 
 std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
-    exigerArguments(args, 1, 3, "sort");
+    exigerArguments(args, 1, 7, "sort");
     const Valeur& v = args[0];
     bool descendant = false;
     int dim = -1;
+    // Où vont les valeurs manquantes — NaN, <missing> : « 'auto' » les met
+    // en dernier en ordre croissant, en premier en ordre décroissant.
+    std::string place = "auto", mesure = "auto";
     for (std::size_t k = 1; k < args.size(); ++k) {
         if (args[k].estTexte() || args[k].estChaine()) {
             std::string mode = args[k].versTexte();
+            for (auto& c : mode) c = (char)std::tolower((unsigned char)c);
             // Un mode inconnu ne se replie pas en silence sur le tri
             // croissant : « sort(x, 'decroissant') » rendait alors
             // l'inverse de ce qu'on demandait, sans rien dire.
-            if (mode == "descend") descendant = true;
-            else if (mode != "ascend")
+            if (mode == "descend") {
+                descendant = true;
+            } else if (mode == "missingplacement" || mode == "comparisonmethod") {
+                const bool ou = mode[0] == 'm';
+                if (k + 1 >= args.size())
+                    erreur("MATLAB:sort:nameValuePairs", "Name-value arguments must come in pairs.");
+                std::string valeur = args[++k].versTexte();
+                for (auto& c : valeur) c = (char)std::tolower((unsigned char)c);
+                const bool admise = valeur == "auto" ||
+                                    (ou ? valeur == "first" || valeur == "last"
+                                        : valeur == "real" || valeur == "abs");
+                if (!admise)
+                    erreur("MATLAB:sort:invalidOption",
+                           ou ? "'MissingPlacement' must be 'auto', 'first', or 'last'."
+                              : "'ComparisonMethod' must be 'auto', 'real', or 'abs'.");
+                (ou ? place : mesure) = valeur;
+            } else if (mode != "ascend") {
                 erreur("MATLAB:sort:invalidDirection",
                        "Invalid direction. Use 'ascend' or 'descend'.");
+            }
         } else if (!args[k].estVide()) {
             dim = (int)args[k].scal() - 1;
         }
     }
-    if (v.classe == Classe::Cellule || v.classe == Classe::Chaine) {
+    const bool manquantesDevant = place == "first" || (place == "auto" && descendant);
+    if (v.classe == Classe::Cellule) {
         // Tri lexicographique de textes.
         std::size_t n = v.nelem();
         std::vector<std::size_t> ordre(n);
         std::iota(ordre.begin(), ordre.end(), 0);
-        auto texteDe = [&](std::size_t k) {
-            return v.classe == Classe::Cellule ? v.cellules[k].versTexte() : v.chaines[k];
-        };
+        std::vector<std::string> cles(n);
+        for (std::size_t k = 0; k < n; ++k) cles[k] = v.cellules[k].versTexte();
         std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
-            return descendant ? texteDe(a) > texteDe(b) : texteDe(a) < texteDe(b);
+            return descendant ? cles[a] > cles[b] : cles[a] < cles[b];
         });
         Valeur r = v;
         Valeur idx = Valeur::matriceDims(v.dims);
         for (std::size_t k = 0; k < n; ++k) {
-            if (v.classe == Classe::Cellule) r.cellules[k] = v.cellules[ordre[k]];
-            else r.chaines[k] = v.chaines[ordre[k]];
+            r.cellules[k] = v.cellules[ordre[k]];
             idx.re[k] = (double)(ordre[k] + 1);
         }
         if (nargout >= 2) return {r, idx};
@@ -517,7 +547,30 @@ std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
     for (int k = 0; k < dim; ++k) interne *= (std::size_t)d[(std::size_t)k];
     std::size_t taille = (std::size_t)d[(std::size_t)dim];
     std::size_t externe = (taille && interne) ? v.nelem() / (interne * taille) : 0;
+    if (v.classe == Classe::Chaine) {
+        for (std::size_t a = 0; a < externe; ++a)
+            for (std::size_t b = 0; b < interne; ++b) {
+                auto place1 = [&](std::size_t i) { return a * interne * taille + b + i * interne; };
+                std::vector<std::size_t> ordre(taille);
+                std::iota(ordre.begin(), ordre.end(), 0);
+                std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t x, std::size_t y) {
+                    const std::string &p = v.chaines[place1(x)], &q = v.chaines[place1(y)];
+                    const bool mp = chaineManquante(p), mq = chaineManquante(q);
+                    if (mp || mq) return mp != mq && mp == manquantesDevant;
+                    return descendant ? p > q : p < q;
+                });
+                for (std::size_t i = 0; i < taille; ++i) {
+                    r.chaines[place1(i)] = v.chaines[place1(ordre[i])];
+                    idx.re[place1(i)] = (double)(ordre[i] + 1);
+                }
+            }
+        if (nargout >= 2) return {r, idx};
+        return {r};
+    }
+    // « 'real' » range un complexe par sa partie réelle, puis imaginaire ;
+    // « 'abs' » range un réel par sa valeur absolue.
     bool complexe = v.estComplexe();
+    const bool parModule = mesure == "abs" || (mesure == "auto" && complexe);
     // int64 et uint64 : les valeurs exactes départagent ce que les doubles
     // confondent (intmax et intmax - 1 ont le même double).
     const bool exact = aEntiers64(v);
@@ -530,13 +583,16 @@ std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
                 std::vector<Int128> cles(taille);
                 for (std::size_t i = 0; i < taille; ++i)
                     cles[i] = entierExact(v, a * interne * taille + b + i * interne);
+                const std::vector<Int128> valeurs = cles;
+                if (parModule)
+                    for (auto& x : cles) x = x < 0 ? -x : x;
                 // Le tri est stable dans les deux sens, comme celui de MATLAB.
                 std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t x, std::size_t y) {
                     return descendant ? cles[x] > cles[y] : cles[x] < cles[y];
                 });
                 for (std::size_t i = 0; i < taille; ++i) {
                     const std::size_t dst = a * interne * taille + b + i * interne;
-                    exacts[dst] = cles[ordre[i]];
+                    exacts[dst] = valeurs[ordre[i]];
                     idx.re[dst] = (double)(ordre[i] + 1);
                 }
                 continue;
@@ -546,14 +602,19 @@ std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
             // par angle dans ]-pi, pi] ; un NaN, réel ou complexe, est
             // « missing » : dernier en ordre croissant, premier en ordre
             // décroissant (MissingPlacement 'auto').
-            std::vector<double> cles(taille), angles(complexe ? taille : 0);
+            std::vector<double> cles(taille), angles(complexe || parModule ? taille : 0);
             for (std::size_t i = 0; i < taille; ++i) {
                 std::size_t p = a * interne * taille + b + i * interne;
                 if (!complexe) {
-                    cles[i] = v.re[p];
+                    cles[i] = parModule ? std::fabs(v.re[p]) : v.re[p];
+                    // Deux réels de même module : l'angle, 0 puis pi.
+                    if (parModule) angles[i] = v.re[p] < 0 ? std::acos(-1.0) : 0.0;
                 } else if (std::isnan(v.re[p]) || std::isnan(v.im[p])) {
                     cles[i] = NAN;
                     angles[i] = 0.0;
+                } else if (!parModule) {
+                    cles[i] = v.re[p];
+                    angles[i] = v.im[p];
                 } else {
                     cles[i] = std::hypot(v.re[p], v.im[p]);
                     angles[i] = std::atan2(v.im[p], v.re[p]);
@@ -562,9 +623,9 @@ std::vector<Valeur> trier(std::vector<Valeur>& args, int nargout) {
             std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t x, std::size_t y) {
                 double cx = cles[x], cy = cles[y];
                 if (std::isnan(cx) || std::isnan(cy))
-                    return descendant ? std::isnan(cx) && !std::isnan(cy) : !std::isnan(cx) &&
-                                                                              std::isnan(cy);
-                if (cx == cy && complexe) {
+                    return std::isnan(cx) != std::isnan(cy) &&
+                           std::isnan(cx) == manquantesDevant;
+                if (cx == cy && !angles.empty()) {
                     cx = angles[x];
                     cy = angles[y];
                 }
@@ -840,14 +901,14 @@ struct CleValeur {
     }
     bool operator<(const CleValeur& o) const {
         if (texte != o.texte) return texte < o.texte;
-        if (texte) return chaine < o.chaine;
+        if (texte && !nan && !o.nan) return chaine < o.chaine;
         if (nan || o.nan) return nan != o.nan ? o.nan : bits < o.bits;
         if (exact || o.exact) return comparerExact(o) < 0;
         return nombre < o.nombre;
     }
     bool operator==(const CleValeur& o) const {
         if (texte != o.texte) return false;
-        if (texte) return chaine == o.chaine;
+        if (texte && !nan && !o.nan) return chaine == o.chaine;
         if (nan || o.nan) return nan && o.nan && bits == o.bits;
         if (exact || o.exact) return comparerExact(o) == 0;
         return nombre == o.nombre;
@@ -863,6 +924,11 @@ CleValeur cleDe(const Valeur& v, std::size_t k) {
     } else if (v.classe == Classe::Chaine) {
         c.texte = true;
         c.chaine = v.chaines[k];
+        // Chaque chaîne manquante est distincte de toutes, comme NaN.
+        if (chaineManquante(c.chaine)) {
+            c.nan = true;
+            c.bits = ++rangsNaN;
+        }
     } else {
         c.nombre = v.re.empty() ? 0 : v.re[k];
         if (classe64(v.classe) && v.im.empty()) {

@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "matlibre/Toile.h"
+
 namespace {
 
 const QColor kTrait(0x26, 0x26, 0x26);
@@ -95,6 +97,7 @@ void ToileSimulink::definirSchema(const SchemaSimulink& schema) {
         t.physD = qMax(0, b.physD);
         t.cadre = QRectF(QPointF(b.gauche, b.haut), QPointF(b.droite, b.bas));
         t.orientation = b.orientation;
+        t.icone = b.icone;
         blocs_.push_back(t);
     }
     connexions_.clear();
@@ -387,6 +390,61 @@ static QPointF dansLeBloc(const QRectF& r, int orientation, double u, double v) 
     }
 }
 
+// Un texte d'icône, ancré en POINT ; l'interprète TeX est celui des figures.
+static void dessinerTexte(QPainter& peintre, const QPointF& point, const ElementIcone& e,
+                          int horizontal, char vertical) {
+    const QFont police = peintre.font();
+    const QFontMetricsF mesure(police);
+    const QStringList lignes = e.texte.split(QLatin1Char('\n'));
+    const double pas = mesure.lineSpacing();
+    const double suite = (lignes.size() - 1) * pas;   // de la première à la dernière ligne
+    double y = point.y();
+    switch (vertical) {
+        case 't': y += mesure.ascent(); break;
+        case 'c': y += mesure.capHeight(); break;
+        case 'b': y -= mesure.descent() + suite; break;
+        case 'l': y -= suite; break;
+        default: y += (mesure.capHeight() - suite) / 2; break;
+    }
+    for (const QString& ligne : lignes) {
+        struct Bout {
+            QString texte;
+            QFont police;
+            QColor couleur;
+            double decalage, largeur;
+        };
+        QVector<Bout> bouts;
+        double total = 0;
+        for (const matlibre::Morceau& m :
+             matlibre::morceauxInterpretes(ligne.toStdString(), e.tex ? "tex" : "none")) {
+            Bout b;
+            b.texte = QString::fromStdString(m.texte);
+            b.police = police;
+            if (m.echelle != 1.0)
+                b.police.setPixelSize(qMax(5, int(std::lround(mesure.ascent() * m.echelle))));
+            b.police.setItalic(m.italique);
+            b.police.setBold(m.gras);
+            b.couleur = m.couleur.empty() ? e.couleur
+                                          : QColor(QString::fromStdString(m.couleur));
+            b.decalage = m.niveau > 0   ? -0.4 * mesure.capHeight() * m.niveau
+                         : m.niveau < 0 ? -0.3 * mesure.capHeight() * m.niveau
+                                        : 0.0;
+            b.largeur = QFontMetricsF(b.police).horizontalAdvance(b.texte);
+            total += b.largeur;
+            bouts.push_back(b);
+        }
+        double x = point.x() - (horizontal + 1) * total / 2;
+        for (const Bout& b : bouts) {
+            peintre.setFont(b.police);
+            peintre.setPen(b.couleur);
+            peintre.drawText(QPointF(x, y + b.decalage), b.texte);
+            x += b.largeur;
+        }
+        y += pas;
+    }
+    peintre.setFont(police);
+}
+
 static QPainterPath formeDuBloc(const QRectF& r, int orientation,
                                 std::initializer_list<QPointF> points) {
     QPainterPath forme;
@@ -401,13 +459,66 @@ static QPainterPath formeDuBloc(const QRectF& r, int orientation,
     return forme;
 }
 
+// L'icône d'un masque. Ses points suivent l'orientation du bloc quand
+// MaskIconRotate vaut 'port' ; les noms de ports la suivent toujours. Un
+// texte reste à l'endroit.
+void ToileSimulink::dessinerIcone(QPainter& peintre, const BlocToile& bloc) const {
+    const QRectF r = cadreEcran(bloc.cadre);
+    peintre.save();
+    peintre.setPen(Qt::NoPen);
+    if (bloc.icone.opaque) peintre.drawRect(r);
+    peintre.setClipRect(r.adjusted(-1, -1, 1, 1), Qt::IntersectClip);
+    for (const ElementIcone& e : bloc.icone.elements) {
+        const int sens = bloc.icone.tourne || e.port ? bloc.orientation : 0;
+        QPolygonF points;
+        for (const QPointF& p : e.points) points << dansLeBloc(r, sens, p.x(), 1 - p.y());
+        switch (e.genre) {
+            case ElementIcone::Genre::Ligne:
+                peintre.setPen(QPen(e.couleur, 1.2));
+                if (points.size() == 1) peintre.drawPoint(points[0]);
+                else peintre.drawPolyline(points);
+                break;
+            case ElementIcone::Genre::Face:
+                peintre.setPen(QPen(e.couleur, 1.0));
+                peintre.setBrush(e.couleur);
+                peintre.drawPolygon(points);
+                peintre.setBrush(Qt::white);
+                break;
+            case ElementIcone::Genre::Image:
+                if (points.size() == 2)
+                    peintre.drawImage(QRectF(points[0], points[1]).normalized(), e.image);
+                break;
+            case ElementIcone::Genre::Texte: {
+                int horizontal = e.horizontal;
+                char vertical = e.vertical;
+                if (e.port && sens == 2) horizontal = -horizontal;
+                if (e.port && (sens == 1 || sens == 3)) {
+                    // Entrée en haut quand le signal descend, en bas quand il
+                    // monte : le texte part du bord vers l'intérieur.
+                    vertical = (horizontal < 0) == (sens == 1) ? 't' : 'b';
+                    horizontal = 0;
+                }
+                dessinerTexte(peintre, points[0], e, horizontal, vertical);
+                break;
+            }
+        }
+    }
+    peintre.restore();
+}
+
 void ToileSimulink::dessinerBloc(QPainter& peintre, const BlocToile& bloc,
                                  bool choisi) const {
     const QRectF r = cadreEcran(bloc.cadre);
     peintre.setBrush(Qt::white);
     peintre.setPen(QPen(choisi ? kChoix : kTrait, choisi ? 2.0 : 1.2));
 
-    if (bloc.type == QLatin1String("gain") && bloc.orientation != 0) {
+    if (!bloc.icone.elements.isEmpty()) {
+        dessinerIcone(peintre, bloc);
+        // Choisi, un bloc montre toujours son cadre : c'est ce qui le dit.
+        peintre.setBrush(Qt::NoBrush);
+        peintre.setPen(QPen(choisi ? kChoix : kTrait, choisi ? 2.0 : 1.2));
+        if (choisi || bloc.icone.cadre) peintre.drawRect(r);
+    } else if (bloc.type == QLatin1String("gain") && bloc.orientation != 0) {
         peintre.drawPath(formeDuBloc(r, bloc.orientation, {{0, 0}, {1, 0.5}, {0, 1}}));
         peintre.setPen(kTrait);
         peintre.drawText(r, Qt::AlignCenter, bloc.etiquette);

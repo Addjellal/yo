@@ -100,6 +100,19 @@ classdef ss
             sys.Ts = Ts;
         end
 
+        % Les noms se rangent en colonne, quelle que soit la forme où on les
+        % donne ; un seul nom pour plusieurs voies s'étend, « controls »
+        % devenant {'controls(1)';'controls(2)'}, comme sur la page de SS.
+        function sys = set.InputName(sys, v)
+            sys.InputName = ss.colonneDeNoms(v, size(sys.D, 2));
+        end
+        function sys = set.OutputName(sys, v)
+            sys.OutputName = ss.colonneDeNoms(v, size(sys.D, 1));
+        end
+        function sys = set.StateName(sys, v)
+            sys.StateName = ss.colonneDeNoms(v, size(sys.A, 1));
+        end
+
         % --- algèbre des schémas-blocs -------------------------------------
         %
         % Tout se fait dans l'espace d'état, sans passer par les
@@ -328,10 +341,13 @@ classdef ss
 
         % --- affichage ------------------------------------------------------
         function disp(sys)
-            ss.montrer('A', sys.A, 'x', 'x');
-            ss.montrer('B', sys.B, 'x', 'u');
-            ss.montrer('C', sys.C, 'y', 'x');
-            ss.montrer('D', sys.D, 'y', 'u');
+            x = ss.etiquettes('x', size(sys.A, 1), sys.StateName);
+            u = ss.etiquettes('u', size(sys.D, 2), sys.InputName);
+            y = ss.etiquettes('y', size(sys.D, 1), sys.OutputName);
+            ss.montrer('A', sys.A, x, x);
+            ss.montrer('B', sys.B, x, u);
+            ss.montrer('C', sys.C, y, x);
+            ss.montrer('D', sys.D, y, u);
             if sys.Ts > 0
                 fprintf('Sample time: %g seconds\n', sys.Ts);
                 fprintf('Discrete-time state-space model.\n');
@@ -431,24 +447,47 @@ classdef ss
             v = v(:).';
         end
 
-        % Une matrice du modèle, avec les noms de lignes et de colonnes que
-        % MATLAB imprime : x1, x2 pour les états, u1 pour l'entrée, y1 pour
+        function noms = colonneDeNoms(v, n)
+            if isempty(v)
+                noms = {};
+                return
+            end
+            if iscell(v)
+                % voie par voie : celles qui n'ont pas de nom restent vides
+                v(cellfun(@isempty, v)) = {''};
+                noms = reshape(cellstr(v), [], 1);
+                noms(numel(noms) + 1:n, 1) = {''};
+                return
+            end
+            noms = reshape(cellstr(v), [], 1);
+            if isscalar(noms) && n > 1
+                noms = arrayfun(@(k) sprintf('%s(%d)', noms{1}, k), (1:n).', ...
+                                'UniformOutput', false);
+            end
+        end
+
+        % Les noms des lignes et des colonnes que MATLAB imprime : ceux du
+        % modèle s'il en a — « Identify channels on model display and
+        % plots » —, sinon x1, x2 pour les états, u1 pour l'entrée, y1 pour
         % la sortie.
-        function montrer(nom, M, prefixeLigne, prefixeColonne)
+        function noms = etiquettes(prefixe, n, donnes)
+            donnes = cellstr(donnes);
+            noms = cell(1, n);
+            for k = 1:n
+                noms{k} = sprintf('%s%d', prefixe, k);
+                if numel(donnes) == n && ~isempty(donnes{k})
+                    noms{k} = donnes{k};
+                end
+            end
+        end
+
+        function montrer(nom, M, etiquettes, entetes)
             fprintf('  %s = \n', nom);
             if isempty(M)
                 fprintf('     []\n\n');
                 return
             end
             [l, c] = size(M);
-            entetes = cell(1, c);
-            for j = 1:c
-                entetes{j} = sprintf('%s%d', prefixeColonne, j);
-            end
-            etiquettes = cell(1, l);
-            for i = 1:l
-                etiquettes{i} = sprintf('%s%d', prefixeLigne, i);
-            end
             largeurEtiquette = 0;
             for i = 1:l
                 largeurEtiquette = max(largeurEtiquette, numel(etiquettes{i}));
@@ -462,6 +501,8 @@ classdef ss
                     largeur(j) = max(largeur(j), numel(textes{i, j}));
                 end
             end
+            % une seule largeur pour toutes les colonnes d'une matrice
+            largeur(:) = max(largeur);
             ligne = repmat(' ', 1, largeurEtiquette + 4);
             for j = 1:c
                 ligne = [ligne sprintf('%*s  ', largeur(j), entetes{j})];

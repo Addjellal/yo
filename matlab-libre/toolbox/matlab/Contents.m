@@ -73,9 +73,8 @@
 %   splitapply    - Applique une fonction groupe par groupe
 %   pivot         - Tableau croisé d'une table
 %
-% Texte et JSON
+% Texte
 %   split, splitlines - Découpe du texte
-%   jsonencode, jsondecode - Écriture et lecture du JSON
 %
 % Fichiers et web
 %   readcell, writecell - Fichier délimité et tableau de cellules
@@ -121,10 +120,11 @@
 %   findall       - Objets graphiques, cachés compris
 %   waitfor       - Attend la suppression d'un objet ou une propriété
 %   numlock       - État du verrouillage numérique
+%   linkprop      - Propriétés tenues égales d'un objet à l'autre
 %
 % Cartes de couleurs
 %   gray, hot, cool, spring, summer, autumn, winter, bone, copper,
-%   pink, jet, hsv, flag, prism
+%   pink, jet, hsv, flag, prism, lines
 %
 % Interpolation et texte
 %   griddata            - Interpolation de donnees dispersees

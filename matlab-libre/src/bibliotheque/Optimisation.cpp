@@ -6,9 +6,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <limits>
+#include <ostream>
 
 #include "matlibre/AlgebreLineaire.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -50,269 +53,733 @@ double lireOption(const std::vector<Valeur>& args, std::size_t debut, const char
     return defaut;
 }
 
+// Un compte maximal : un nombre, ou le texte « 200*numberofvariables » que
+// rend OPTIMSET pour la recherche par simplexe.
+double compteOption(const Valeur& options, const char* nom, double defaut, std::size_t n) {
+    if (!options.aChamp(nom)) return defaut;
+    const Valeur v = options.champ(nom);
+    if (v.estVide()) return defaut;
+    if (!v.estTexte() && !v.estChaine()) return v.scal();
+    double facteur = 0;
+    if (std::sscanf(v.versTexte().c_str(), "%lf*numberofvariables", &facteur) == 1)
+        return facteur * (double)n;
+    erreur("MATLAB:optimfun:InvalidOption",
+           formater("Option '%s' must be a number.", nom));
+}
+
+// --- les solveurs sans contrainte : arguments, options, compte rendu ----
+
+// Ce que prennent fzero, fminbnd, fminsearch et fsolve : la fonction, ses
+// points de départ, les options — ou une seule structure « problem » qui
+// porte le tout, dans les champs CHAMPS.
+struct Demande {
+    Valeur fonction;
+    std::vector<Valeur> points;
+    Valeur options = Valeur::structureVide();
+};
+
+Demande lireDemande(Arguments args, const char* solveur, const std::vector<const char*>& champs) {
+    Demande d;
+    if (args.size() == 1 && args[0].estStructure()) {
+        const Valeur& p = args[0];
+        for (const char* nom : {"objective", "solver", "options"})
+            if (!p.aChamp(nom))
+                erreur(std::string("MATLAB:") + solveur + ":InvalidStructInput",
+                       formater("The problem structure of %s must have the field '%s'.", solveur,
+                                nom));
+        d.fonction = p.champ("objective");
+        for (const char* nom : champs) {
+            if (!p.aChamp(nom))
+                erreur(std::string("MATLAB:") + solveur + ":InvalidStructInput",
+                       formater("The problem structure of %s must have the field '%s'.", solveur,
+                                nom));
+            d.points.push_back(p.champ(nom));
+        }
+        if (p.champ("options").estStructure()) d.options = p.champ("options");
+        return d;
+    }
+    exigerArguments(args, 1 + champs.size(), 2 + champs.size(), solveur);
+    d.fonction = args[0];
+    for (std::size_t k = 1; k <= champs.size(); ++k) {
+        exigerNumerique(args[k], solveur);
+        d.points.push_back(args[k]);
+    }
+    if (args.size() > 1 + champs.size() && args.back().estStructure()) d.options = args.back();
+    return d;
+}
+
+// Le suivi d'une recherche : ce que demandent Display et OutputFcn.
+struct Suivi {
+    Interpreteur& it;
+    const Valeur& options;
+    std::string affichage = "notify";
+
+    Suivi(Interpreteur& interprete, const Valeur& o) : it(interprete), options(o) {
+        if (o.aChamp("Display") && !o.champ("Display").estVide()) {
+            affichage = o.champ("Display").versTexte();
+            for (auto& c : affichage) c = (char)std::tolower((unsigned char)c);
+        }
+    }
+    bool iterations() const { return affichage.rfind("iter", 0) == 0; }
+    void ligne(const std::string& texte) const {
+        if (iterations()) it.sortie() << texte << "\n";
+    }
+    // Le message de fin : toujours pour 'iter' et 'final', en cas d'échec
+    // seulement pour 'notify', le défaut.
+    void fin(const std::string& message, bool echec) const {
+        if (iterations() || affichage.rfind("final", 0) == 0 ||
+            (echec && affichage.rfind("notify", 0) == 0))
+            it.sortie() << "\n" << message << "\n";
+    }
+    // « stop = outfun(x, optimValues, state) » : vrai arrête la recherche.
+    bool arret(const Valeur& x, const std::vector<std::pair<const char*, Valeur>>& valeurs,
+               const char* etat) const {
+        if (!options.aChamp("OutputFcn")) return false;
+        const Valeur f = options.champ("OutputFcn");
+        if (f.estVide()) return false;
+        Valeur o = Valeur::structureVide();
+        for (const auto& [nom, v] : valeurs) o.poserChamp(nom, v);
+        const std::vector<Valeur> fonctions =
+            f.classe == Classe::Cellule ? f.cellules : std::vector<Valeur>{f};
+        bool stop = false;
+        for (const Valeur& une : fonctions) {
+            const auto r = it.appelerValeur(une, {x, o, Valeur::texte(etat)}, 1);
+            stop = stop || (!r.empty() && !r[0].estVide() && r[0].scal() != 0);
+        }
+        return stop;
+    }
+};
+
+Valeur structureDe(const std::vector<std::pair<const char*, Valeur>>& champs) {
+    Valeur o = Valeur::structureVide();
+    for (const auto& [nom, v] : champs) o.poserChamp(nom, v);
+    return o;
+}
+
+const char* kArretUtilisateur = "Optimization terminated prematurely by user.";
+
+// fzero : l'encadrement s'élargit autour d'un point de départ seul, puis la
+// méthode de Brent — bissection, sécante, interpolation quadratique inverse.
 FONCTION(fnFzero) {
     INUTILISE
-    exigerArguments(args, 2, 3, "fzero");
-    exigerNumerique(args[1], "fzero");
-    auto f = fonctionScalaire(it, args[0]);
-    double a, b;
-    if (args[1].nelem() >= 2) {
-        a = args[1].re[0];
-        b = args[1].re[1];
-    } else {
-        // Recherche d'un encadrement autour du point donné.
-        double x0 = args[1].scal();
-        double pas = (x0 == 0) ? 0.02 : std::fabs(x0) / 50.0;
-        a = x0;
-        b = x0;
-        double fa = f(a), fb = fa;
-        int essais = 0;
-        while (fa * fb > 0 && essais < 200) {
-            pas *= 1.4142135623730951;
-            a = x0 - pas;
-            b = x0 + pas;
-            fa = f(a);
-            fb = f(b);
-            ++essais;
-        }
+    const Demande d = lireDemande(args, "fzero", {"x0"});
+    const Suivi suivi(it, d.options);
+    const double tolX = lireOption({d.options}, 0, "TolX", 2.220446049250313e-16);
+    int evaluations = 0;
+    bool complexe = false;
+    auto f = [&](double x) {
+        auto r = it.appelerValeur(d.fonction, {Valeur::scalaire(x)}, 1);
+        ++evaluations;
+        if (r.empty() || r[0].re.empty()) return std::nan("");
+        for (double v : r[0].im) complexe = complexe || v != 0;
+        return r[0].re[0];
+    };
+    int recherches = 0, iterations = 0;
+    double a, b = 0, fa, fb = 0;
+    auto rendre = [&](double x, double fx, double drapeau, const std::string& message) {
+        suivi.fin(message, drapeau < 0);
+        return std::vector<Valeur>{
+            Valeur::scalaire(x), Valeur::scalaire(fx), Valeur::scalaire(drapeau),
+            structureDe({{"intervaliterations", Valeur::scalaire(recherches)},
+                         {"iterations", Valeur::scalaire(iterations)},
+                         {"funcCount", Valeur::scalaire(evaluations)},
+                         {"algorithm", Valeur::texte("bisection, interpolation")},
+                         {"message", Valeur::texte(message)}})};
+    };
+    auto suivre = [&](double x, double fx, const char* procede, const char* etat) {
+        if (std::string(etat) == "iter")
+            suivi.ligne(formater("%5d %15.6g %15.6g        %s", evaluations, x, fx, procede));
+        return suivi.arret(Valeur::scalaire(x),
+                           {{"funccount", Valeur::scalaire(evaluations)},
+                            {"fval", Valeur::scalaire(fx)},
+                            {"iteration", Valeur::scalaire(iterations)},
+                            {"intervaliteration", Valeur::scalaire(recherches)},
+                            {"procedure", Valeur::texte(procede)}},
+                           etat);
+    };
+    const Valeur& x0 = d.points[0];
+    for (double v : x0.re)
+        if (!std::isfinite(v))
+            erreur("MATLAB:fzero:Arg2NotFinite", "Second argument must be finite.");
+    std::string intervalle;
+    if (x0.nelem() == 2) {
+        a = x0.re[0];
+        b = x0.re[1];
+        fa = f(a);
+        fb = f(b);
+        if (!std::isfinite(fa) || !std::isfinite(fb) || complexe)
+            erreur("MATLAB:fzero:ValuesAtEndPtsComplexOrNotFinite",
+                   "Function values at interval endpoints must be finite and real.");
         if (fa * fb > 0)
-            erreur("MATLAB:fzero:NoSignChange",
+            erreur("MATLAB:fzero:ValuesAtEndPtsSameSign",
                    "Function values at the interval endpoints must differ in sign.");
+        suivi.ligne("\n Func-count    x          f(x)             Procedure");
+    } else if (x0.nelem() == 1) {
+        const double depart = x0.scal();
+        a = b = depart;
+        fa = fb = f(depart);
+        if (!std::isfinite(fa) || complexe)
+            erreur("MATLAB:fzero:ValueAtInitGuessComplexOrNotFinite",
+                   "Function value at starting guess must be finite and real.");
+        if (fa != 0) {
+            suivi.ligne(formater("\nSearch for an interval around %g containing a sign change:",
+                                 depart));
+            suivi.ligne(" Func-count    a          f(a)             b          f(b)        Procedure");
+        }
+        double pas = depart == 0 ? 1.0 / 50 : depart / 50;
+        while (fa != 0 && fa * fb > 0) {
+            ++recherches;
+            pas *= std::sqrt(2.0);
+            a = depart - pas;
+            fa = f(a);
+            if (std::isfinite(fa) && !complexe && fa * fb <= 0) break;
+            b = depart + pas;
+            fb = f(b);
+            suivi.ligne(formater("%5d %13.6g %13.6g %13.6g %13.6g   search", evaluations, a, fa, b,
+                                 fb));
+            if (suivre(depart, fb, "search", "iter"))
+                return rendre(NAN, NAN, -1, kArretUtilisateur);
+            const std::string debut =
+                "Exiting fzero: aborting search for an interval containing a sign change\n";
+            if (complexe)
+                return rendre(NAN, NAN, -4,
+                              debut + "    because complex function value encountered during "
+                                      "search.");
+            if (!std::isfinite(a) || !std::isfinite(b))
+                return rendre(NAN, NAN, -6,
+                              debut + "    because no sign change is detected during search.\n"
+                                      "Function may not have a root.");
+            if (!std::isfinite(fa) || !std::isfinite(fb))
+                return rendre(NAN, NAN, -3,
+                              debut + "    because NaN or Inf function value encountered during "
+                                      "search.");
+        }
+        suivi.ligne("\n Func-count    x          f(x)             Procedure");
+    } else {
+        erreur("MATLAB:fzero:LengthArg2", "Second argument must be of length 1 or 2.");
     }
-    double fa = f(a), fb = f(b);
-    if (fa == 0) return {Valeur::scalaire(a)};
-    if (fb == 0) return {Valeur::scalaire(b)};
-    if (fa * fb > 0)
-        erreur("MATLAB:fzero:ValuesAtEndPtsSameSign",
-               "The function values at the interval endpoints must differ in sign.");
-    // Méthode de Brent.
-    double c = a, fc = fa, d = b - a, e = d;
-    for (int k = 0; k < 200; ++k) {
-        if (fb * fc > 0) {
+    intervalle = formater("Zero found in the interval [%g, %g]", a, b);
+    // L'ampleur de F au départ : loin au-dessus, on aura trouvé un pôle.
+    const double ampleur = std::max(std::fabs(fa), std::fabs(fb));
+    if (suivre(b, fb, "initial", "init")) return rendre(b, fb, -1, kArretUtilisateur);
+    double c = a, fc = fb, ecart = 0, avant = 0;
+    const char* procede = "initial";
+    if (fa == 0) {
+        std::swap(a, b);
+        std::swap(fa, fb);
+    }
+    while (fb != 0 && a != b) {
+        // B garde la meilleure valeur, C l'autre bout de l'encadrement.
+        if ((fb > 0) == (fc > 0)) {
             c = a;
             fc = fa;
-            d = b - a;
-            e = d;
+            ecart = b - a;
+            avant = ecart;
         }
         if (std::fabs(fc) < std::fabs(fb)) {
-            a = b; b = c; c = a;
-            fa = fb; fb = fc; fc = fa;
+            a = b;
+            b = c;
+            c = a;
+            fa = fb;
+            fb = fc;
+            fc = fa;
         }
-        double tol = 2 * 2.220446049250313e-16 * std::fabs(b) + 1e-15;
-        double m = 0.5 * (c - b);
-        if (std::fabs(m) <= tol || fb == 0) break;
-        if (std::fabs(e) < tol || std::fabs(fa) <= std::fabs(fb)) {
-            d = m;
-            e = m;
+        const double m = 0.5 * (c - b);
+        const double tolerance = 2.0 * tolX * std::max(std::fabs(b), 1.0);
+        if (std::fabs(m) <= tolerance || fb == 0) break;
+        if (suivre(b, fb, procede, "iter")) return rendre(b, fb, -1, kArretUtilisateur);
+        if (std::fabs(avant) < tolerance || std::fabs(fa) <= std::fabs(fb)) {
+            ecart = m;
+            avant = m;
+            procede = "bisection";
         } else {
-            double s = fb / fa, p, q;
+            const double q0 = fb / fa;
+            double p, q;
             if (a == c) {
-                p = 2 * m * s;
-                q = 1 - s;
+                p = 2.0 * m * q0;
+                q = 1.0 - q0;
             } else {
-                double r = fb / fc;
-                q = fa / fc;
-                p = s * (2 * m * q * (q - r) - (b - a) * (r - 1));
-                q = (q - 1) * (r - 1) * (s - 1);
+                const double r1 = fa / fc, r2 = fb / fc;
+                p = q0 * (2.0 * m * r1 * (r1 - r2) - (b - a) * (r2 - 1.0));
+                q = (r1 - 1.0) * (r2 - 1.0) * (q0 - 1.0);
             }
             if (p > 0) q = -q;
-            p = std::fabs(p);
-            if (2 * p < std::min(3 * m * q - std::fabs(tol * q), std::fabs(e * q))) {
-                e = d;
-                d = p / q;
+            else p = -p;
+            if (2.0 * p < 3.0 * m * q - std::fabs(tolerance * q) &&
+                p < std::fabs(0.5 * avant * q)) {
+                avant = ecart;
+                ecart = p / q;
+                procede = "interpolation";
             } else {
-                d = m;
-                e = m;
+                ecart = m;
+                avant = m;
+                procede = "bisection";
             }
         }
         a = b;
         fa = fb;
-        b += (std::fabs(d) > tol) ? d : (m > 0 ? tol : -tol);
+        if (std::fabs(ecart) > tolerance) b += ecart;
+        else b += b > c ? -tolerance : tolerance;
         fb = f(b);
+        ++iterations;
     }
-    if (nargout >= 2) return {Valeur::scalaire(b), Valeur::scalaire(fb)};
-    return {Valeur::scalaire(b)};
+    suivre(b, fb, procede, "iter");
+    suivre(b, fb, procede, "done");
+    if (std::fabs(fb) <= ampleur) return rendre(b, fb, 1, intervalle);
+    return rendre(b, fb, -5,
+                  formater("Current point x may be near a singular point. The interval [%g, %g]\n"
+                           "reduced to the requested tolerance and the function changes sign in "
+                           "the interval,\nbut f(x) increased in magnitude as the interval "
+                           "reduced.",
+                           x0.re[0], x0.re.back()));
 }
 
+// Le message des recherches qui s'arrêtent à leur compte.
+std::string messageCompte(bool evaluations, double f) {
+    return formater("Exiting: Maximum number of %s has been exceeded\n"
+                    "         - increase %s option.\n         Current function value: %f \n",
+                    evaluations ? "function evaluations" : "iterations",
+                    evaluations ? "MaxFunEvals" : "MaxIter", f);
+}
+
+// fminbnd : section dorée et interpolation parabolique (Brent ; Forsythe,
+// Malcolm et Moler, « fmin »).
 FONCTION(fnFminbnd) {
     INUTILISE
-    exigerArguments(args, 3, 4, "fminbnd");
-    auto f = fonctionScalaire(it, args[0]);
-    double a = args[1].scal(), b = args[2].scal();
-    const double phi = 0.6180339887498949;
-    double c = b - phi * (b - a), d = a + phi * (b - a);
-    double fc = f(c), fd = f(d);
-    for (int k = 0; k < 200 && std::fabs(b - a) > 1e-10; ++k) {
-        if (fc < fd) {
-            b = d;
-            d = c;
-            fd = fc;
-            c = b - phi * (b - a);
-            fc = f(c);
-        } else {
-            a = c;
-            c = d;
-            fc = fd;
-            d = a + phi * (b - a);
-            fd = f(d);
+    const Demande d = lireDemande(args, "fminbnd", {"x1", "x2"});
+    const Suivi suivi(it, d.options);
+    const double tolX = lireOption({d.options}, 0, "TolX", 1e-4);
+    const double maxEvaluations = lireOption({d.options}, 0, "MaxFunEvals", 500);
+    const double maxIterations = lireOption({d.options}, 0, "MaxIter", 500);
+    double a = d.points[0].scal(), b = d.points[1].scal();
+    int evaluations = 0, iterations = 0;
+    auto fonction = fonctionScalaire(it, d.fonction);
+    auto f = [&](double x) {
+        ++evaluations;
+        return fonction(x);
+    };
+    auto rendre = [&](const Valeur& x, const Valeur& fx, double drapeau,
+                      const std::string& message) {
+        suivi.fin(message, drapeau <= 0);
+        return std::vector<Valeur>{
+            x, fx, Valeur::scalaire(drapeau),
+            structureDe({{"iterations", Valeur::scalaire(iterations)},
+                         {"funcCount", Valeur::scalaire(evaluations)},
+                         {"algorithm",
+                          Valeur::texte("golden section search, parabolic interpolation")},
+                         {"message", Valeur::texte(message)}})};
+    };
+    if (a > b)
+        return rendre(Valeur::vide(), Valeur::vide(), -2,
+                      "Exiting: The bounds are inconsistent because x1 > x2.");
+    const double dore = 0.5 * (3.0 - std::sqrt(5.0));
+    const double racine = std::sqrt(2.220446049250313e-16);
+    double x = a + dore * (b - a), v = x, w = x, ecart = 0, avant = 0;
+    double fx = f(x), fv = fx, fw = fx;
+    const char* procede = "initial";
+    auto suivre = [&](const char* etat) {
+        if (std::string(etat) != "done")
+            suivi.ligne(formater("%5d %15.6g %15.6g        %s", evaluations, x, fx, procede));
+        return suivi.arret(Valeur::scalaire(x),
+                           {{"funccount", Valeur::scalaire(evaluations)},
+                            {"fval", Valeur::scalaire(fx)},
+                            {"iteration", Valeur::scalaire(iterations)},
+                            {"procedure", Valeur::texte(procede)}},
+                           etat);
+    };
+    suivi.ligne("\n Func-count     x          f(x)         Procedure");
+    if (suivre("init"))
+        return rendre(Valeur::scalaire(x), Valeur::scalaire(fx), -1, kArretUtilisateur);
+    double milieu = 0.5 * (a + b);
+    double tol1 = racine * std::fabs(x) + tolX / 3.0, tol2 = 2.0 * tol1;
+    while (std::fabs(x - milieu) > tol2 - 0.5 * (b - a)) {
+        bool dorer = true;
+        if (std::fabs(avant) > tol1) {
+            // la parabole par les trois meilleurs points
+            double r = (x - w) * (fx - fv);
+            double q = (x - v) * (fx - fw);
+            double p = (x - v) * q - (x - w) * r;
+            q = 2.0 * (q - r);
+            if (q > 0) p = -p;
+            q = std::fabs(q);
+            r = avant;
+            avant = ecart;
+            if (std::fabs(p) < std::fabs(0.5 * q * r) && p > q * (a - x) && p < q * (b - x)) {
+                ecart = p / q;
+                const double u = x + ecart;
+                if (u - a < tol2 || b - u < tol2) ecart = milieu >= x ? tol1 : -tol1;
+                procede = "parabolic";
+                dorer = false;
+            }
         }
+        if (dorer) {
+            avant = x >= milieu ? a - x : b - x;
+            ecart = dore * avant;
+            procede = "golden";
+        }
+        const double u = x + (ecart >= 0 ? 1.0 : -1.0) * std::max(std::fabs(ecart), tol1);
+        const double fu = f(u);
+        ++iterations;
+        if (fu <= fx) {
+            (u >= x ? a : b) = x;
+            v = w;
+            fv = fw;
+            w = x;
+            fw = fx;
+            x = u;
+            fx = fu;
+        } else {
+            (u < x ? a : b) = u;
+            if (fu <= fw || w == x) {
+                v = w;
+                fv = fw;
+                w = u;
+                fw = fu;
+            } else if (fu <= fv || v == x || v == w) {
+                v = u;
+                fv = fu;
+            }
+        }
+        milieu = 0.5 * (a + b);
+        tol1 = racine * std::fabs(x) + tolX / 3.0;
+        tol2 = 2.0 * tol1;
+        if (suivre("iter"))
+            return rendre(Valeur::scalaire(x), Valeur::scalaire(fx), -1, kArretUtilisateur);
+        if (evaluations >= maxEvaluations || iterations >= maxIterations)
+            return rendre(Valeur::scalaire(x), Valeur::scalaire(fx), 0,
+                          messageCompte(evaluations >= maxEvaluations, fx));
     }
-    double x = 0.5 * (a + b);
-    if (nargout >= 2) return {Valeur::scalaire(x), Valeur::scalaire(f(x))};
-    return {Valeur::scalaire(x)};
+    suivre("done");
+    return rendre(Valeur::scalaire(x), Valeur::scalaire(fx), 1,
+                  formater("Optimization terminated:\n the current x satisfies the termination "
+                           "criteria using OPTIONS.TolX of %e \n",
+                           tolX));
 }
 
-// Nelder-Mead, tel que décrit dans la documentation de fminsearch.
+// Nelder et Mead, dans la forme de Lagarias, Reeds, Wright et Wright que
+// décrit la page « Optimizing Nonlinear Functions ».
 FONCTION(fnFminsearch) {
     INUTILISE
-    exigerArguments(args, 2, 3, "fminsearch");
-    auto f = fonctionVectorielle(it, args[0]);
-    Valeur x0 = versDouble(args[1]);
-    std::size_t n = x0.nelem();
-    double tolX = lireOption(args, 2, "TolX", 1e-8);
-    double tolF = lireOption(args, 2, "TolFun", 1e-8);
-    int maxIterations = (int)lireOption(args, 2, "MaxIter", (double)(200 * n));
+    const Demande d = lireDemande(args, "fminsearch", {"x0"});
+    const Suivi suivi(it, d.options);
+    const Valeur x0 = versDouble(d.points[0]);
+    const std::size_t n = x0.nelem();
+    const double tolX = lireOption({d.options}, 0, "TolX", 1e-4);
+    const double tolF = lireOption({d.options}, 0, "TolFun", 1e-4);
+    const double maxIterations = compteOption(d.options, "MaxIter", 200.0 * (double)n, n);
+    const double maxEvaluations = compteOption(d.options, "MaxFunEvals", 200.0 * (double)n, n);
 
-    auto evaluer = [&](const std::vector<double>& p) {
+    using Point = std::vector<double>;
+    auto enValeur = [&](const Point& p) {
         Valeur v = x0;
         for (std::size_t k = 0; k < n; ++k) v.re[k] = p[k];
-        Valeur r = f(v);
-        return r.re.empty() ? NAN : r.re[0];
+        return v;
     };
-    std::vector<std::vector<double>> simplexe;
-    std::vector<double> valeurs;
-    std::vector<double> base(x0.re.begin(), x0.re.end());
-    simplexe.push_back(base);
+    int evaluations = 0, iterations = 0;
+    auto evaluer = [&](const Point& p) {
+        ++evaluations;
+        const auto r = it.appelerValeur(d.fonction, {enValeur(p)}, 1);
+        return r.empty() || r[0].re.empty() ? NAN : r[0].re[0];
+    };
+    std::vector<std::pair<double, Point>> simplexe;
+    const char* procede = "";
+    auto rendre = [&](double drapeau, const std::string& message) {
+        suivi.fin(message, drapeau <= 0);
+        return std::vector<Valeur>{
+            enValeur(simplexe[0].second), Valeur::scalaire(simplexe[0].first),
+            Valeur::scalaire(drapeau),
+            structureDe({{"iterations", Valeur::scalaire(iterations)},
+                         {"funcCount", Valeur::scalaire(evaluations)},
+                         {"algorithm", Valeur::texte("Nelder-Mead simplex direct search")},
+                         {"message", Valeur::texte(message)}})};
+    };
+    auto suivre = [&](const char* etat) {
+        if (std::string(etat) != "done")
+            suivi.ligne(formater("%5d        %5d     %12.6g         %s", iterations, evaluations,
+                                 simplexe[0].first, procede));
+        return suivi.arret(enValeur(simplexe[0].second),
+                           {{"funccount", Valeur::scalaire(evaluations)},
+                            {"fval", Valeur::scalaire(simplexe[0].first)},
+                            {"iteration", Valeur::scalaire(iterations)},
+                            {"procedure", Valeur::texte(procede)}},
+                           etat);
+    };
+    auto ranger = [&] {
+        // une valeur NaN est la pire de toutes
+        std::stable_sort(simplexe.begin(), simplexe.end(), [](const auto& u, const auto& w) {
+            return std::isnan(w.first) ? !std::isnan(u.first) : u.first < w.first;
+        });
+    };
+    const Point base(x0.re.begin(), x0.re.end());
+    simplexe.push_back({evaluer(base), base});
+    suivi.ligne("\n Iteration   Func-count         f(x)         Procedure");
+    if (suivre("init")) return rendre(-1, kArretUtilisateur);
     for (std::size_t k = 0; k < n; ++k) {
-        std::vector<double> p = base;
-        p[k] = (p[k] != 0) ? p[k] * 1.05 : 0.00025;
-        simplexe.push_back(p);
+        Point p = base;
+        p[k] = p[k] != 0 ? p[k] * 1.05 : 0.00025;
+        const double fp = evaluer(p);
+        simplexe.push_back({fp, p});
     }
-    for (auto& p : simplexe) valeurs.push_back(evaluer(p));
-    // Le drapeau de sortie ne vaut 1 que si le simplexe s'est resserre.
-    // Rendre 1 dans tous les cas ferait passer une recherche arretee par
-    // le compteur d'iterations pour un minimum trouve.
-    bool convergence = false;
-
-    for (int iteration = 0; iteration < maxIterations; ++iteration) {
-        std::vector<std::size_t> ordre(simplexe.size());
-        for (std::size_t k = 0; k < ordre.size(); ++k) ordre[k] = k;
-        std::sort(ordre.begin(), ordre.end(),
-                  [&](std::size_t a, std::size_t b) { return valeurs[a] < valeurs[b]; });
-        std::vector<std::vector<double>> s2;
-        std::vector<double> v2;
-        for (auto k : ordre) {
-            s2.push_back(simplexe[k]);
-            v2.push_back(valeurs[k]);
-        }
-        simplexe = s2;
-        valeurs = v2;
-
-        double ecartX = 0, ecartF = 0;
-        for (std::size_t k = 1; k < simplexe.size(); ++k) {
-            ecartF = std::max(ecartF, std::fabs(valeurs[k] - valeurs[0]));
+    ranger();
+    iterations = 1;
+    procede = "initial simplex";
+    if (suivre("iter")) return rendre(-1, kArretUtilisateur);
+    auto ulp = [](double v) {
+        v = std::fabs(v);
+        return std::nextafter(v, std::numeric_limits<double>::infinity()) - v;
+    };
+    while (evaluations < maxEvaluations && iterations < maxIterations) {
+        double ecartX = 0, ecartF = 0, plusGrand = 0;
+        for (std::size_t j = 0; j < n; ++j)
+            plusGrand = std::max(plusGrand, std::fabs(simplexe[0].second[j]));
+        for (std::size_t k = 1; k <= n; ++k) {
+            const double df = std::fabs(simplexe[k].first - simplexe[0].first);
+            ecartF = std::isnan(df) ? std::numeric_limits<double>::infinity()
+                                    : std::max(ecartF, df);
             for (std::size_t j = 0; j < n; ++j)
-                ecartX = std::max(ecartX, std::fabs(simplexe[k][j] - simplexe[0][j]));
+                ecartX = std::max(ecartX,
+                                  std::fabs(simplexe[k].second[j] - simplexe[0].second[j]));
         }
-        if (ecartX < tolX && ecartF < tolF) {
-            convergence = true;
+        if (ecartF <= std::max(tolF, 10 * ulp(simplexe[0].first)) &&
+            ecartX <= std::max(tolX, 10 * ulp(plusGrand))) {
+            suivre("done");
+            return rendre(1, formater("Optimization terminated:\n the current x satisfies the "
+                                      "termination criteria using OPTIONS.TolX of %e \n and F(X) "
+                                      "satisfies the convergence criteria using OPTIONS.TolFun of "
+                                      "%e \n",
+                                      tolX, tolF));
+        }
+        Point centre(n, 0.0);
+        for (std::size_t k = 0; k < n; ++k)
+            for (std::size_t j = 0; j < n; ++j) centre[j] += simplexe[k].second[j] / (double)n;
+        const Point pire = simplexe[n].second;
+        // le point à T fois l'écart du pire au centre, de l'autre côté
+        auto vers = [&](double t) {
+            Point p(n);
+            for (std::size_t j = 0; j < n; ++j) p[j] = (1 + t) * centre[j] - t * pire[j];
+            return p;
+        };
+        const Point reflechi = vers(1.0);
+        const double fr = evaluer(reflechi);
+        bool reduire = false;
+        if (fr < simplexe[0].first) {
+            const Point etendu = vers(2.0);
+            const double fe = evaluer(etendu);
+            procede = fe < fr ? "expand" : "reflect";
+            simplexe[n] = fe < fr ? std::make_pair(fe, etendu) : std::make_pair(fr, reflechi);
+        } else if (fr < simplexe[n - 1].first) {
+            procede = "reflect";
+            simplexe[n] = {fr, reflechi};
+        } else if (fr < simplexe[n].first) {
+            const Point dehors = vers(0.5);
+            const double fc = evaluer(dehors);
+            procede = "contract outside";
+            if (fc <= fr) simplexe[n] = {fc, dehors};
+            else reduire = true;
+        } else {
+            const Point dedans = vers(-0.5);
+            const double fc = evaluer(dedans);
+            procede = "contract inside";
+            if (fc < simplexe[n].first) simplexe[n] = {fc, dedans};
+            else reduire = true;
+        }
+        if (reduire) {
+            procede = "shrink";
+            for (std::size_t k = 1; k <= n; ++k) {
+                for (std::size_t j = 0; j < n; ++j)
+                    simplexe[k].second[j] =
+                        simplexe[0].second[j] +
+                        0.5 * (simplexe[k].second[j] - simplexe[0].second[j]);
+                simplexe[k].first = evaluer(simplexe[k].second);
+            }
+        }
+        ranger();
+        ++iterations;
+        if (suivre("iter")) return rendre(-1, kArretUtilisateur);
+    }
+    suivre("done");
+    return rendre(0, messageCompte(evaluations >= maxEvaluations, simplexe[0].first));
+}
+
+// fsolve : Newton, amorti par la longueur de son pas ; quand cette direction
+// ne réduit rien, celle de Levenberg et Marquardt.
+FONCTION(fnFsolve) {
+    INUTILISE
+    const Demande d = lireDemande(args, "fsolve", {"x0"});
+    const Suivi suivi(it, d.options);
+    auto option = [&](const char* neuf, const char* ancien, double defaut) {
+        return lireOption({d.options}, 0, neuf, lireOption({d.options}, 0, ancien, defaut));
+    };
+    Valeur x = versDouble(d.points[0]);
+    const std::size_t n = x.nelem();
+    const double tolPas = option("StepTolerance", "TolX", 1e-6);
+    const double tolOrdre = option("OptimalityTolerance", "TolFun", 1e-6);
+    const double maxIterations = option("MaxIterations", "MaxIter", 400);
+    const double maxEvaluations =
+        option("MaxFunctionEvaluations", "MaxFunEvals", 100.0 * (double)n);
+    bool jacobienDonne = false;
+    for (const char* nom : {"SpecifyObjectiveGradient", "Jacobian"})
+        if (d.options.aChamp(nom)) {
+            const Valeur v = d.options.champ(nom);
+            jacobienDonne = jacobienDonne ||
+                            (v.estTexte() || v.estChaine() ? v.versTexte() == "on"
+                                                           : !v.estVide() && v.scal() != 0);
+        }
+    int evaluations = 0, iterations = 0;
+    Valeur J;
+    auto f = [&](const Valeur& p, bool avecJacobien) {
+        ++evaluations;
+        auto r = it.appelerValeur(d.fonction, {p}, avecJacobien && jacobienDonne ? 2 : 1);
+        if (r.empty()) return Valeur::vide();
+        if (avecJacobien && jacobienDonne) {
+            if (r.size() < 2)
+                erreur("optim:fsolve:MissingJacobian",
+                       "The objective function must return the Jacobian as a second output.");
+            J = versDouble(r[1].estCreux() ? denseDepuisCreux(r[1]) : r[1]);
+            const std::size_t lignes = r[0].nelem();
+            if (J.nelem() != lignes * n || J.re.size() < lignes * n || J.dims.size() != 2 ||
+                (std::size_t)J.dims[0] != lignes)
+                erreur("optim:fsolve:InvalidJacobian",
+                       formater("The Jacobian returned by the objective function must be %zu-by-%zu: "
+                                "one row per equation, one column per variable.",
+                                lignes, n));
+        }
+        return r[0];
+    };
+    auto carre = [](const Valeur& v) {
+        double s = 0;
+        for (double e : v.re) s += e * e;
+        for (double e : v.im) s += e * e;
+        return s;
+    };
+    auto jacobien = [&](const Valeur& p, const Valeur& fp) {
+        if (jacobienDonne) return;
+        const std::size_t m = fp.nelem();
+        J = Valeur::matrice((int)m, (int)n);
+        for (std::size_t j = 0; j < n; ++j) {
+            Valeur voisin = p;
+            const double h = 1e-7 * std::max(1.0, std::fabs(p.re[j]));
+            voisin.re[j] += h;
+            const Valeur fv = f(voisin, false);
+            for (std::size_t i = 0; i < m && i < fv.re.size(); ++i)
+                J.re[i + j * m] = (fv.re[i] - fp.re[i]) / h;
+        }
+    };
+    // Le pas p qui réduit |J p + F|² + amorti |p|², par moindres carrés : le
+    // système garde le plein rang même quand J ne l'a pas.
+    auto direction = [&](const Valeur& fx, double amorti) {
+        const std::size_t m = fx.nelem();
+        Valeur A = Valeur::matrice((int)(m + n), (int)n), b = Valeur::matrice((int)(m + n), 1);
+        for (std::size_t j = 0; j < n; ++j) {
+            for (std::size_t i = 0; i < m; ++i) A.re[i + j * (m + n)] = J.re[i + j * m];
+            A.re[m + j + j * (m + n)] = std::sqrt(amorti);
+        }
+        for (std::size_t i = 0; i < m; ++i) b.re[i] = -fx.re[i];
+        return divisionGauche(A, b);
+    };
+    auto ordre = [&](const Valeur& fx) {
+        double g = 0;
+        const std::size_t m = fx.nelem();
+        for (std::size_t j = 0; j < n; ++j) {
+            double s = 0;
+            for (std::size_t i = 0; i < m; ++i) s += J.re[i + j * m] * fx.re[i];
+            g = std::max(g, std::fabs(s));
+        }
+        return g;
+    };
+    Valeur fx = f(x, true);
+    if (fx.re.empty() || !std::isfinite(carre(fx)))
+        erreur("optim:trustnleqn:UsrObjUndefAtX0",
+               "Objective function is returning undefined values at initial point. FSOLVE cannot "
+               "continue.");
+    double somme = carre(fx), longueurPas = 0, drapeau = -2;
+    jacobien(x, fx);
+    auto suivre = [&](const char* etat) {
+        if (std::string(etat) != "done")
+            suivi.ligne(formater("%6d %11d %15.6g %14.6g %14.3g", iterations, evaluations, somme,
+                                 longueurPas, ordre(fx)));
+        return suivi.arret(x,
+                           {{"iteration", Valeur::scalaire(iterations)},
+                            {"funccount", Valeur::scalaire(evaluations)},
+                            {"fval", fx},
+                            {"stepsize", Valeur::scalaire(longueurPas)},
+                            {"firstorderopt", Valeur::scalaire(ordre(fx))}},
+                           etat);
+    };
+    suivi.ligne("\n Iteration  Func-count      ||f(x)||^2           step     optimality");
+    bool stop = suivre("init");
+    while (!stop && std::sqrt(somme) >= 1e-13) {
+        if (iterations >= maxIterations || evaluations >= maxEvaluations) {
+            drapeau = 0;
             break;
         }
-
-        std::vector<double> centre(n, 0.0);
-        for (std::size_t k = 0; k + 1 < simplexe.size(); ++k)
-            for (std::size_t j = 0; j < n; ++j) centre[j] += simplexe[k][j] / (double)n;
-        std::vector<double> pire = simplexe.back();
-        std::vector<double> reflechi(n);
-        for (std::size_t j = 0; j < n; ++j) reflechi[j] = centre[j] + (centre[j] - pire[j]);
-        double fr = evaluer(reflechi);
-        if (fr < valeurs[0]) {
-            std::vector<double> etendu(n);
-            for (std::size_t j = 0; j < n; ++j)
-                etendu[j] = centre[j] + 2.0 * (centre[j] - pire[j]);
-            double fe = evaluer(etendu);
-            simplexe.back() = (fe < fr) ? etendu : reflechi;
-            valeurs.back() = std::min(fe, fr);
-        } else if (fr < valeurs[valeurs.size() - 2]) {
-            simplexe.back() = reflechi;
-            valeurs.back() = fr;
-        } else {
-            std::vector<double> contracte(n);
-            for (std::size_t j = 0; j < n; ++j)
-                contracte[j] = centre[j] + 0.5 * (pire[j] - centre[j]);
-            double fc = evaluer(contracte);
-            if (fc < valeurs.back()) {
-                simplexe.back() = contracte;
-                valeurs.back() = fc;
-            } else {
-                for (std::size_t k = 1; k < simplexe.size(); ++k) {
-                    for (std::size_t j = 0; j < n; ++j)
-                        simplexe[k][j] = simplexe[0][j] + 0.5 * (simplexe[k][j] - simplexe[0][j]);
-                    valeurs[k] = evaluer(simplexe[k]);
+        double ampleur = 0;
+        for (double v : J.re) ampleur += v * v;
+        if (!std::isfinite(ampleur) || ampleur == 0) break;
+        bool mieux = false;
+        // d'abord Newton, raccourci au besoin ; puis des pas amortis
+        for (double amorti = 1e-20 * ampleur; amorti <= 1e6 * ampleur && !mieux;
+             amorti = amorti < 1e-10 * ampleur ? 1e-3 * ampleur : amorti * 10) {
+            const Valeur pas = direction(fx, amorti);
+            const bool newton = amorti < 1e-10 * ampleur;
+            for (double t = 1; t > (newton ? 1e-3 : 0.9) && !mieux; t /= 2) {
+                Valeur essai = x;
+                double norme = 0;
+                for (std::size_t j = 0; j < n; ++j) {
+                    essai.re[j] += t * pas.re[j];
+                    norme += t * t * pas.re[j] * pas.re[j];
+                }
+                if (!std::isfinite(norme)) continue;
+                const Valeur avant = J;
+                const Valeur fe = f(essai, true);
+                const double nouvelle = carre(fe);
+                if (fe.nelem() == fx.nelem() && nouvelle < somme) {
+                    mieux = true;
+                    x = essai;
+                    fx = fe;
+                    somme = nouvelle;
+                    longueurPas = std::sqrt(norme);
+                } else {
+                    J = avant;
                 }
             }
         }
+        if (!mieux) break;
+        ++iterations;
+        jacobien(x, fx);
+        stop = suivre("iter");
     }
-    std::size_t meilleur = 0;
-    for (std::size_t k = 1; k < valeurs.size(); ++k)
-        if (valeurs[k] < valeurs[meilleur]) meilleur = k;
-    Valeur x = x0;
-    for (std::size_t k = 0; k < n; ++k) x.re[k] = simplexe[meilleur][k];
-    if (nargout >= 3)
-        return {x, Valeur::scalaire(valeurs[meilleur]),
-                Valeur::scalaire(convergence ? 1.0 : 0.0)};
-    if (nargout >= 2) return {x, Valeur::scalaire(valeurs[meilleur])};
-    return {x};
-}
-
-FONCTION(fnFminunc) {
-    INUTILISE
-    return fnFminsearch(it, args, nargout);
-}
-
-FONCTION(fnFsolve) {
-    INUTILISE
-    exigerArguments(args, 2, 3, "fsolve");
-    auto f = fonctionVectorielle(it, args[0]);
-    Valeur x = versDouble(args[1]);
-    std::size_t n = x.nelem();
-    for (int iteration = 0; iteration < 200; ++iteration) {
-        Valeur fx = f(x);
-        double norme = 0;
-        for (double v : fx.re) norme += v * v;
-        if (std::sqrt(norme) < 1e-12) break;
-        // Jacobien par différences finies.
-        std::size_t m = fx.nelem();
-        Valeur J = Valeur::matrice((int)m, (int)n);
-        for (std::size_t j = 0; j < n; ++j) {
-            Valeur xp = x;
-            double h = 1e-7 * std::max(1.0, std::fabs(x.re[j]));
-            xp.re[j] += h;
-            Valeur fp = f(xp);
-            for (std::size_t i = 0; i < m; ++i)
-                J.re[i + j * m] = (fp.re[i] - fx.re[i]) / h;
-        }
-        Valeur second = Valeur::colonne(std::vector<double>(fx.re.begin(), fx.re.end()));
-        Valeur pas = divisionGauche(J, second);
-        double amplitude = 0;
-        for (std::size_t j = 0; j < n && j < pas.nelem(); ++j) {
-            x.re[j] -= pas.re[j];
-            amplitude = std::max(amplitude, std::fabs(pas.re[j]));
-        }
-        if (amplitude < 1e-14) break;
+    suivre("done");
+    const double premier = ordre(fx);
+    std::string message;
+    if (stop) {
+        drapeau = -1;
+        message = kArretUtilisateur;
+    } else if (std::sqrt(somme) < 1e-6) {
+        drapeau = 1;
+        message = "Equation solved.\n\nfsolve completed because the vector of function values is "
+                  "near zero\nas measured by the value of the function tolerance, and\nthe "
+                  "problem appears regular as measured by the gradient.";
+    } else if (drapeau == 0) {
+        message = "Solver stopped prematurely.\n\nfsolve stopped because it exceeded the iteration "
+                  "limit or the function evaluation limit.";
+    } else {
+        message = formater("No solution found.\n\nfsolve stopped because the last step was "
+                           "ineffective or the problem appears regular as measured by the "
+                           "gradient,\nbut the vector of function values is not near zero "
+                           "(StepTolerance = %g, OptimalityTolerance = %g).",
+                           tolPas, tolOrdre);
     }
-    // Le drapeau dit si la racine en est une : « fsolve(@(x) x^2+1, 1) »
-    // n'en a pas, et la derniere iteration ne doit pas passer pour une
-    // solution. MATLAB rend -2 quand l'algorithme s'arrete ailleurs.
-    if (nargout >= 3) {
-        Valeur fin = f(x);
-        double norme = 0;
-        for (double v : fin.re) norme += v * v;
-        double drapeau = std::sqrt(norme) < 1e-6 ? 1.0 : -2.0;
-        return {x, fin, Valeur::scalaire(drapeau)};
-    }
-    if (nargout >= 2) return {x, f(x)};
-    return {x};
+    suivi.fin(message, false);
+    return {x, fx, Valeur::scalaire(drapeau),
+            structureDe({{"iterations", Valeur::scalaire(iterations)},
+                         {"funcCount", Valeur::scalaire(evaluations)},
+                         {"algorithm", Valeur::texte("damped Newton, Levenberg-Marquardt")},
+                         {"cgiterations", Valeur::vide()},
+                         {"stepsize", Valeur::scalaire(longueurPas)},
+                         {"firstorderopt", Valeur::scalaire(premier)},
+                         {"message", Valeur::texte(message)}}),
+            J};
 }
 
 // Quadrature adaptative de Simpson.
@@ -1665,7 +2132,7 @@ FONCTION(fnOdeset) {
         debut = 1;
     }
     if (args.size() == debut && nargout == 0) {
-        for (const char* nom : nomsOptionsEDO()) std::printf("%s\n", nom);
+        for (const char* nom : nomsOptionsEDO()) it.sortie() << nom << "\n";
         return {};
     }
     for (std::size_t k = debut; k + 1 < args.size(); k += 2)
@@ -1673,19 +2140,83 @@ FONCTION(fnOdeset) {
     return {o};
 }
 
+// Les noms d'OPTIMSET, reconnus sans égard à la casse et par leur début.
+std::string canoniserOptionOptim(const std::string& nom) {
+    static const std::vector<const char*> noms = {
+        "Display", "MaxFunEvals", "MaxIter", "TolFun", "TolX", "FunValCheck", "OutputFcn",
+        "PlotFcns", "TolCon", "TypicalX", "Algorithm", "GradObj", "GradConstr", "Hessian",
+        "Jacobian", "LargeScale", "DerivativeCheck", "Diagnostics", "DiffMaxChange",
+        "DiffMinChange", "FinDiffType", "UseParallel", "ObjectiveLimit"};
+    auto commence = [&](const char* candidat, bool entier) {
+        const std::string c = candidat;
+        if (c.size() < nom.size() || (entier && c.size() != nom.size())) return false;
+        for (std::size_t k = 0; k < nom.size(); ++k)
+            if (std::tolower((unsigned char)c[k]) != std::tolower((unsigned char)nom[k]))
+                return false;
+        return true;
+    };
+    for (const char* c : noms)
+        if (commence(c, true)) return c;
+    std::string trouve;
+    if (nom.size() > 2)
+        for (const char* c : noms)
+            if (commence(c, false)) {
+                if (!trouve.empty()) return nom;
+                trouve = c;
+            }
+    return trouve.empty() ? nom : trouve;
+}
+
 FONCTION(fnOptimset) {
     INUTILISE
     Valeur o = Valeur::structureVide();
-    for (std::size_t k = 0; k + 1 < args.size(); k += 2)
-        o.poserChamp(args[k].versTexte(), args[k + 1]);
+    std::size_t debut = 0;
+    if (args.size() == 1 && (args[0].estTexte() || args[0].estChaine() ||
+                             args[0].classe == Classe::Fonction)) {
+        // « optimset(optimfun) » : les réglages de cette fonction, donnée par
+        // son nom ou par sa poignée, à leur défaut
+        const std::string f = args[0].classe == Classe::Fonction
+                                  ? (args[0].fn ? args[0].fn->nom : "")
+                                  : args[0].versTexte();
+        o.poserChamp("Display", Valeur::texte("notify"));
+        if (f == "fzero") {
+            o.poserChamp("TolX", Valeur::scalaire(2.220446049250313e-16));
+        } else if (f == "fminbnd") {
+            o.poserChamp("MaxFunEvals", Valeur::scalaire(500));
+            o.poserChamp("MaxIter", Valeur::scalaire(500));
+            o.poserChamp("TolX", Valeur::scalaire(1e-4));
+        } else if (f == "fminsearch") {
+            o.poserChamp("MaxFunEvals", Valeur::texte("200*numberofvariables"));
+            o.poserChamp("MaxIter", Valeur::texte("200*numberofvariables"));
+            o.poserChamp("TolFun", Valeur::scalaire(1e-4));
+            o.poserChamp("TolX", Valeur::scalaire(1e-4));
+        }
+        return {o};
+    }
+    // « optimset(oldopts, 'Nom', valeur) » et « optimset(oldopts, newopts) »
+    if (!args.empty() && args[0].estStructure()) {
+        o = args[0];
+        debut = 1;
+        if (args.size() > 1 && args[1].estStructure()) {
+            for (const auto& nom : args[1].champs())
+                if (!args[1].champ(nom).estVide()) o.poserChamp(nom, args[1].champ(nom));
+            debut = 2;
+        }
+    }
+    if ((args.size() - debut) % 2 != 0)
+        erreur("MATLAB:optimset:ArgNameValueMismatch",
+               "Arguments must occur in name-value pairs.");
+    for (std::size_t k = debut; k + 1 < args.size(); k += 2)
+        o.poserChamp(canoniserOptionOptim(args[k].versTexte()), args[k + 1]);
     return {o};
 }
 
 FONCTION(fnOptimget) {
     INUTILISE
     exigerArguments(args, 2, 3, "optimget");
-    if (args[0].estStructure() && args[0].aChamp(args[1].versTexte()))
-        return {args[0].champ(args[1].versTexte())};
+    const std::string nom = canoniserOptionOptim(args[1].versTexte());
+    if (args[0].estStructure() && args[0].aChamp(nom) && !args[0].champ(nom).estVide())
+        return {args[0].champ(nom)};
     return {args.size() > 2 ? args[2] : Valeur::vide()};
 }
 
@@ -1736,7 +2267,6 @@ void enregistrerOptimisation(Interpreteur& it) {
     it.enregistrer("fminbnd", fnFminbnd, "optimisation", "fminbnd  Minimum sur un intervalle.");
     it.enregistrer("fminsearch", fnFminsearch, "optimisation",
                    "fminsearch  Minimisation sans derivees (Nelder-Mead).");
-    it.enregistrer("fminunc", fnFminunc, "optimisation", "fminunc  Minimisation sans contrainte.");
     it.enregistrer("fsolve", fnFsolve, "optimisation", "fsolve  Systeme d'equations non lineaires.");
     it.enregistrer("integral", fnIntegral, "optimisation", "integral  Quadrature adaptative.");
     it.enregistrer("quad", fnQuad, "optimisation", "quad  Quadrature de Simpson adaptative.");

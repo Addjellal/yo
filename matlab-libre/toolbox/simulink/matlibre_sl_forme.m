@@ -1,4 +1,4 @@
-function matlibre_sl_forme(bloc, x, y, largeur, hauteur)
+function matlibre_sl_forme(bloc, x, y, largeur, hauteur, icone)
 %MATLIBRE_SL_FORME Dessine un bloc, selon ce qu'il fait.
 %   MATLIBRE_SL_FORME(BLOC,X,Y,L,H) trace le bloc centré en (X,Y).
 %
@@ -6,6 +6,10 @@ function matlibre_sl_forme(bloc, x, y, largeur, hauteur)
 %   un triangle, une sommation un cercle, une source porte l'allure de
 %   son signal. C'est la convention des schémas-blocs, et elle se lit
 %   plus vite qu'une liste de rectangles étiquetés.
+%
+%   MATLIBRE_SL_FORME(BLOC,X,Y,L,H,ICONE) trace à la place l'icône d'un bloc
+%   masqué, celle que rend MATLIBRE_SL_ICONE, quand elle dessine quelque
+%   chose.
 %
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 %
@@ -17,6 +21,12 @@ function matlibre_sl_forme(bloc, x, y, largeur, hauteur)
 %   Voir aussi OPEN_SYSTEM, MATLIBRE_SL_FIL.
     remplissage = [1 1 1];
     contour = [0.15 0.15 0.15];
+    if nargin > 5 && ~isempty(icone.elements)
+        dessinerIcone(icone, [x - largeur/2, y - hauteur/2], [largeur hauteur], ...
+                      remplissage, contour);
+        nommer(bloc, x, y, hauteur);
+        return
+    end
     switch bloc.type
         case 'gain'
             % Un triangle pointant vers la droite, comme dans un schéma.
@@ -76,12 +86,46 @@ function matlibre_sl_forme(bloc, x, y, largeur, hauteur)
                 texte(x, y, matlibre_sl_etiquette(bloc));
             end
     end
-    % Le nom du bloc va dessous, hors du cadre : c'est là que Simulink le
-    % met, et cela laisse l'intérieur à ce que le bloc calcule.
-    % Les noms de blocs s'écrivent tels quels, comme dans Simulink : un
-    % « Gain_1 » n'a pas d'indice.
+    nommer(bloc, x, y, hauteur);
+end
+
+% Le nom du bloc va dessous, hors du cadre : c'est là que Simulink le met,
+% et cela laisse l'intérieur à ce que le bloc calcule. Il s'écrit tel quel,
+% comme dans Simulink : un « Gain_1 » n'a pas d'indice.
+function nommer(bloc, x, y, hauteur)
     text(x, y - hauteur * 0.85, bloc.nom, 'HorizontalAlignment', 'center', ...
          'FontSize', 9, 'Interpreter', 'none');
+end
+
+% Une icône de masque : ses points vont de 0 à 1 dans le cadre du bloc.
+function dessinerIcone(icone, coin, taille, remplissage, contour)
+    if icone.opaque
+        patch(coin(1) + taille(1) * [0 1 1 0], coin(2) + taille(2) * [0 0 1 1], ...
+              remplissage, 'EdgeColor', 'none');
+    end
+    for e = icone.elements
+        px = coin(1) + taille(1) * e.x;
+        py = coin(2) + taille(2) * e.y;
+        switch e.genre
+            case 'ligne'
+                line(px, py, 'Color', e.couleur);
+            case 'face'
+                patch(px, py, e.couleur, 'EdgeColor', e.couleur);
+            case 'image'
+                [m, n, ~] = size(e.image);
+                dx = diff(px) / n;
+                dy = diff(py) / m;
+                image('XData', [px(1) + dx/2, px(2) - dx/2], ...
+                      'YData', [py(2) - dy/2, py(1) + dy/2], 'CData', e.image);
+            otherwise
+                text(px, py, e.texte, 'Color', e.couleur, 'FontSize', 10, ...
+                     'HorizontalAlignment', e.horizontal, 'VerticalAlignment', ...
+                     strrep(e.vertical, 'base', 'baseline'), 'Interpreter', e.interprete);
+        end
+    end
+    if icone.cadre
+        rectangle('Position', [coin taille], 'EdgeColor', contour);
+    end
 end
 
 function texte(x, y, contenu)

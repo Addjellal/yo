@@ -28,22 +28,22 @@ existant appellera.
 | `dsp` | DSP System Toolbox — traitement du signal en temps réel. | 6 |
 | `econometrie` | Econometrics Toolbox — séries temporelles et économétrie. | 84 |
 | `edp` | Partial Differential Equation Toolbox — équations aux dérivées partielles. | 5 |
-| `finance` | Financial Toolbox — finance quantitative. | 172 |
+| `finance` | Financial Toolbox — finance quantitative. | 173 |
 | `flou` | Fuzzy Logic Toolbox — logique floue. | 70 |
 | `fusion-capteurs` | Sensor Fusion and Tracking Toolbox — fusion de capteurs. | 5 |
 | `gestion-risques` | Risk Management Toolbox — mesures de risque. | 69 |
 | `identification` | System Identification Toolbox — identification de modèles. | 107 |
 | `imagerie-medicale` | Medical Imaging Toolbox — imagerie médicale. | 5 |
-| `images` | Image Processing Toolbox — traitement d'images. | 143 |
-| `instruments` | Instrument Control Toolbox — pilotage d'instruments (simulé). | 6 |
+| `images` | Image Processing Toolbox — traitement d'images. | 147 |
+| `instruments` | Instrument Control Toolbox — pilotage d'instruments (simulé). | 11 |
 | `instruments-financiers` | Financial Instruments Toolbox — instruments de taux. | 82 |
 | `lidar` | Lidar Toolbox — nuages de points. | 4 |
 | `maintenance-predictive` | Predictive Maintenance Toolbox — pronostic et santé des équipements. | 4 |
-| `matlab` | MATLAB de base — fonctions écrites dans le langage lui-même. | 482 |
+| `matlab` | MATLAB de base — fonctions écrites dans le langage lui-même. | 490 |
 | `mpc` | Model Predictive Control Toolbox — commande prédictive. | 3 |
 | `navigation` | Navigation Toolbox — localisation et planification. | 5 |
 | `ondelettes` | Wavelet Toolbox — analyse en ondelettes. | 134 |
-| `optimisation` | Optimization Toolbox — optimisation sous contraintes. | 27 |
+| `optimisation` | Optimization Toolbox — optimisation sous contraintes. | 31 |
 | `optimisation-globale` | Global Optimization Toolbox — optimisation globale. | 18 |
 | `radar` | Radar Toolbox — équation du radar et traitement d'impulsions. | 16 |
 | `renforcement` | Reinforcement Learning Toolbox — apprentissage par renforcement. | 5 |
@@ -53,14 +53,14 @@ existant appellera.
 | `robuste` | Robust Control Toolbox — analyse de robustesse. | 93 |
 | `signal` | Signal Processing Toolbox — traitement du signal. | 208 |
 | `simscape` | Simscape — réseaux physiques. | 9 |
-| `simulink` | Simulink — simulation de schémas-blocs. | 104 |
+| `simulink` | Simulink — simulation de schémas-blocs. | 121 |
 | `stateflow` | Stateflow — machines à états finis. | 20 |
 | `statistiques` | Statistics and Machine Learning Toolbox — statistiques et apprentissage. | 298 |
 | `symbolique` | Symbolic Math Toolbox — calcul formel. | 70 |
 | `vehicule` | Vehicle Dynamics / Powertrain — dynamique du véhicule. | 4 |
 | `virgule-fixe` | Fixed-Point Designer — nombres à virgule fixe. | 17 |
 | `vision` | Computer Vision Toolbox — vision par ordinateur. | 113 |
-Les fonctions natives — 732, écrites en C++ — couvrent le MATLAB de base :
+Les fonctions natives — 770, écrites en C++ — couvrent le MATLAB de base :
 tableaux, mathématiques élémentaires, algèbre linéaire, Fourier, chaînes,
 cellules et structures, entrées-sorties, graphique, temps, système. Elles
 sont documentées dans [`reference.md`](reference.md), généré par

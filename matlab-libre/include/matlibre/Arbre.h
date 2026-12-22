@@ -183,6 +183,7 @@ struct DefinitionClasse {
     std::vector<std::string> parents;
     bool poignee = false;  // < handle
     std::vector<std::string> ordreProprietes;
+    std::vector<std::string> ordreDeclaration;   // avec les dépendantes
     std::map<std::string, NoeudPtr> defauts;  // valeur par défaut (expression)
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> methodes;
     std::vector<std::string> constantes;

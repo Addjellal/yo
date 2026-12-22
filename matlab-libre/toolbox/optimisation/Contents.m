@@ -12,6 +12,7 @@
 %
 % Optimisation non linéaire
 %   fmincon     - Minimisation sous contraintes
+%   fminunc     - Minimisation sans contrainte
 %   fminimax    - Minimise le pire des critères
 %
 % Moindres carrés
@@ -30,7 +31,7 @@
 % Réglages
 %   optimoptions - Options d'un solveur, noms modernes et anciens
 %
-% Les fonctions natives fminsearch, fminbnd, fminunc, fsolve, fzero et
+% Les fonctions natives fminsearch, fminbnd, fsolve, fzero et
 % lsqnonneg complètent l'ensemble.
 %
 % Objectifs multiples et contraintes semi-infinies

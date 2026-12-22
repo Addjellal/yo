@@ -22,7 +22,7 @@ function rendement = bndyield(prix, tauxCoupon, reglement, echeance, periode, ba
     if nargin < 12, valeurFaciale = []; end
     ecart = @(y) bndprice(y, tauxCoupon, reglement, echeance, periode, base, ...
         regleFinMois, emission, premierCoupon, dernierCoupon, debut, valeurFaciale) - prix;
-    bas = -0.99;
+    bas = matlibre_borne_basse(ecart, -0.99);
     haut = 1;
     while ecart(haut) > 0 && haut < 1e4
         haut = haut * 2;

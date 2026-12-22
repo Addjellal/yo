@@ -425,15 +425,99 @@ assert(isequal(size(serie), [2 3]) && serie(2, 3).cote == 7 && isa(serie, 'Forme
        'repmat d''un objet de valeur');
 serie(1, 1).cote = 8;
 assert(serie(2, 2).cote == 7, 'les copies sont independantes');
-refusRepmat = '';
-try
-    repmat(CompteurAReference(), 1, 2);
-catch err
-    refusRepmat = err.identifier;
-end
-assert(strcmp(refusRepmat, 'MATLAB:UndefinedFunction'), 'repmat refuse un objet poignee');
+meme = CompteurAReference();
+serie = repmat(meme, 1, 2);
+serie(2).n = 5;
+assert(meme.n == 5 && serie(1).n == 5, 'repmat d''un objet poignee le repete lui-meme');
 clear formes carre enColonne fiches grille serie
 disp('reshape et repmat de tableaux d''objets : ok');
+
+%% ------------------- les tableaux d'objets « handle »
+% Un tableau d'objets poignees porte les objets eux-memes : ce qu'on ecrit
+% dans un element se voit de partout (« All copies of a handle object
+% variable refer to the same underlying object »).
+a = [CompteurAReference() CompteurAReference() CompteurAReference()];
+a(1).n = 1;
+seul = a(2);
+seul.n = 2;
+a(3).incrementer();
+a(3).n = a(3).n + 2;
+assert(isequal([a.n], 1:3), 'un element est l''objet, non sa copie');
+b = a;
+b(1).n = 10;
+assert(a(1).n == 10, 'les copies du tableau designent les memes objets');
+b(1) = CompteurAReference();
+b(1).n = 7;
+assert(a(1).n == 10 && b(1).n == 7, 'remplacer un element ne touche que ce tableau');
+assert(isequal(a == seul, [false true false]) && isequal(a ~= b, [true false false]), ...
+       '== compare les objets element par element');
+assert(~any(a == 3) && ismember(seul, a) && isequal(a(2), seul), 'et rien d''autre');
+rangs = {a', reshape(a, 3, 1), a(:), permute(a, [2 1])};
+for k = 1:numel(rangs)
+    assert(isequal(size(rangs{k}), [3 1]) && all(rangs{k}(2) == seul), 'mis en colonne');
+end
+tourne = fliplr(a);
+assert(tourne(2) == seul && tourne(1) == a(3) && isequal(size(rot90(a)), [3 1]), 'retourne');
+decale = circshift(a, 1);
+assert(decale(3) == seul, 'decale');
+a(1) = [];
+assert(numel(a) == 2 && a(1) == seul, 'un element retire');
+[a.n] = deal(20, 30);
+assert(seul.n == 20 && isequal(a(2).n, 30), '[a.n] = deal(...) ecrit chaque objet');
+for h = a
+    h.incrementer();
+end
+arrayfun(@(h) h.incrementer(), a);
+assert(isequal([a.n], [22 32]), 'for et arrayfun rendent les objets');
+range.liste = a;
+range.liste(1).n = 40;
+boite = {a};
+boite{1}(2).n = 41;
+assert(isequal([a.n], [40 41]), 'dans une structure, dans une cellule');
+% Les cases neuves viennent d'un seul appel du constructeur sans argument,
+% une copie distincte chacune : « Creates unique handles for each element ».
+neufs(4) = CompteurAReference();
+neufs(1).n = 5;
+neufs(6).n = 6;
+assert(isequal([neufs.n], [5 0 0 0 0 6]) && neufs(2) ~= neufs(3), 'les trous sont des objets distincts');
+carres = FormeDeBase(3);
+carres(4) = FormeDeBase(9);
+carres(5).cote = 2;
+assert(isequal([carres.cote], [3 1 1 9 2]), 'pour une classe valeur aussi');
+vides = CompteurAReference.empty;
+vides(end + 1) = seul;
+vides(1).n = 50;
+assert(seul.n == 50 && isscalar(vides), 'un tableau vide qui grandit');
+leve = '';
+try
+    a.n = 3;
+catch err
+    leve = err.identifier;
+end
+assert(strcmp(leve, 'MATLAB:TooManyOutputs'), 'a.n = v sur un tableau');
+assert(contains(evalc('a'), '1×2 CompteurAReference array with properties:'), 'affichage');
+% delete appelle la methode sur chaque objet, isvalid repond element par element.
+delete(a(1));
+assert(isequal(isvalid(a), [false true]) && ~isvalid(seul), 'isvalid element par element');
+delete(a);
+assert(~any(isvalid(a)), 'delete d''un tableau');
+fichier = [tempname '.mat'];
+neufs = neufs(5:6);
+save(fichier, 'neufs', 'carres');
+lu = load(fichier);
+delete(fichier);
+q = lu.neufs(2);
+q.n = 12;
+assert(isequal([lu.neufs.n], [0 12]) && isequal(lu.carres(4).cote, 9), 'relus d''un fichier MAT');
+clear a b neufs q carres h lu range boite vides rangs tourne decale seul meme serie
+% L'affichage appelle les accesseurs, ceux des proprietes Dependent aussi ;
+% celle dont l'accesseur echoue ne se montre pas.
+montre = evalc('j = AfficheAccesseurEssai()');
+assert(~isempty(regexp(montre, 'cote: 2\s+aire: 4\s+texte: ''\[a\]''\s*$', 'once')), montre);
+montre = evalc('j = [j j]');
+assert(~isempty(regexp(montre, 'cote\s+aire\s+perdue\s+texte\s*$', 'once')), montre);
+clear j montre
+disp('tableaux d''objets poignees : ok');
 
 %% ------------------- les énumérations
 % Un membre d'énumération est un objet de sa classe : il se compare aux
@@ -562,6 +646,10 @@ tableau = struct('v', {1, 2, 3});
 [u1, u2, u3] = subsref(tableau, substruct('.', 'v'));
 assert(isequal([u1 u2 u3], [1 2 3]), 'subsref rend la liste des champs');
 assert(isequal(subsref(tableau(2), substruct('.', 'v')), 2), 'subsref d''un seul element');
+% et une chaîne qui traverse un objet à subsref surchargé lui laisse la suite
+boite = struct('table', table([4; 5], 'VariableNames', {'Data'}));
+assert(isequal(subsref(boite, substruct('.', 'table', '.', 'Data', '()', {2})), 5), ...
+       'subsref laisse la suite à la classe de l''objet rencontré');
 disp('numArgumentsFromSubscript : ok');
 
 % « end » au bout d'une chaîne qui traverse un objet à subsref surchargé :
@@ -674,10 +762,13 @@ cont.Poignee.n = 7;
 cont.Liste{1}.n = 8;
 cont.Carte('cle') = 9;
 cont.Indexee(3) = 7;
+cont.Tableau(2).n = 6;
 assert(isequal(cont.Indexee.Valeurs, [0 0 7]), 'poignee a subsasgn dans une propriete privee');
-assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8 && cont.Carte('cle') == 9, ...
+assert(cont.Poignee.n == 7 && cont.Liste{1}.n == 8 && cont.Carte('cle') == 9 && ...
+       isequal([cont.Tableau.n], [0 6]), ...
        'poignee (et containers.Map) dans une propriete privee');
-for cible = {'cont.Valeur.n = 2;', 'cont.Poignee = [];', 'cont.Liste{2} = 3;'}
+for cible = {'cont.Valeur.n = 2;', 'cont.Poignee = [];', 'cont.Liste{2} = 3;', ...
+              'cont.Tableau(3).n = 1;', 'cont.Tableau(1) = [];'}
     leve = false;
     try
         eval(cible{1});
@@ -1240,5 +1331,100 @@ lv = listener(BasculeEssai(), 'Change', @(s, e) 1);
 assert(isempty(lv.Source), 'l''ecouteur ne retient pas sa source');
 clear global journalEvenements
 disp('evenements et ecouteurs : ok');
+
+% === methode@Parent(obj, args) ============================================
+e = EnfantAppelEssai();
+assert(e.aire(3) == 10 && aire(e, 2) == 5);
+assert(strcmp(e.journal, 'PEPE'), 'le parent travaille sur le meme objet');
+[a, b, c] = e.plusieurs(1, 'x');
+assert(a == 2 && b == 3 && isequal(c, {1, 'x'}), 'arguments et sorties passent');
+e.ecrire('abc');
+assert(endsWith(e.journal, '(ABC)'), 'appel sans sortie, en instruction');
+assert(isequal(e.lireSecret(), [7 8]), 'une methode protegee du parent');
+assert(contains(evalc('disp(e)'), 'enfant de   EnfantAppelEssai with'), 'disp@handle');
+p = PetitEnfantAppelEssai();
+assert(p.aire(2) == 50, 'deux niveaux');
+leve = '';
+try
+    p.plusieurs();
+catch err
+    leve = err.identifier;
+end
+assert(strcmp(leve, 'MatLibre:classe:appelParent'), 'une classe qui n''est pas parente');
+
+% === isvalid, delete et objets supprimes ==================================
+copie = e;
+assert(isvalid(e) && islogical(isvalid(e)));
+delete(e);
+assert(~isvalid(e) && ~isvalid(copie), 'toutes les copies sont supprimees');
+for action = {@() copie.journal, @() copie.aire(2)}
+    leve = '';
+    try
+        action{1}();
+    catch err
+        leve = err.message;
+    end
+    assert(strcmp(leve, 'Invalid or deleted object.'));
+end
+assert(contains(evalc('copie'), 'handle to deleted EnfantAppelEssai'));
+delete(copie);                    % ne fait rien
+g = GrandParentEssai(4);          % une classe sans methode delete
+delete(g);
+assert(~isvalid(g));
+assert(contains(evalc('disp(g)'), 'handle to deleted GrandParentEssai'));
+disp('appel du parent et objets supprimes : ok');
+
+% === tableaux d'objets : cases vides, conversions, fonctions appliquees ====
+% Une case que l'ecriture saute recoit un objet par defaut, meme quand une
+% autre case ecrite existait deja.
+dossierPoints = tempname;
+mkdir(dossierPoints);
+for nom = {'PointValeurEssai', 'PointPoigneeEssai', 'PointAutreEssai'}
+    fid = fopen(fullfile(dossierPoints, [nom{1} '.m']), 'w');
+    parent = ' < handle';
+    if strcmp(nom{1}, 'PointValeurEssai')
+        parent = '';
+    end
+    fprintf(fid, ['classdef %s%s\n properties\n x = 7\n end\n methods\n function o = %s(x)\n' ...
+                  ' if nargin, o.x = x; end\n end\n end\nend\n'], nom{1}, parent, nom{1});
+    fclose(fid);
+end
+addpath(dossierPoints);
+for creer = {@(x) PointValeurEssai(x), @(x) PointPoigneeEssai(x)}
+    p = creer{1};
+    points = [p(1) p(2) p(3)];
+    points([1 5]) = [p(10) p(50)];
+    assert(isequal([points.x], [10 2 3 7 50]));
+end
+% Deux classes de poignees jointes gardent leurs donnees.
+joints = [points(1:2) PointAutreEssai(9)];
+assert(isequal([joints.x], [10 2 9]));
+clear points joints
+rmpath(dossierPoints);
+rmdir(dossierPoints, 's');
+trois = [datetime(2020, 1, 1), datetime(2020, 1, 2), datetime(2020, 1, 3)];
+rendues = arrayfun(@(k) trois(k), 1:3);
+assert(isa(rendues, 'datetime') && isequal(size(rendues), [1 3]) && isequal(rendues, trois));
+durees = arrayfun(@(k) seconds(k), (1:3).');
+assert(isa(durees, 'duration') && isequal(size(durees), [3 1]) && isequal(seconds(durees), (1:3).'));
+genres = cellfun(@(t) categorical({t}), {'a', 'b', 'a'});
+assert(isa(genres, 'categorical') && isequal(cellstr(genres), {'a', 'b', 'a'}));
+lignes = plot(1:3, [1:3; 2:4; 3:5].');
+memes = repmat(lignes(1), 1, 1);
+memes.LineWidth = 4;
+assert(lignes(1).LineWidth == 4 && isequal(size(memes), [1 1]));
+close all
+disp('tableaux d''objets : ok');
+
+% === poignee d'un constructeur, d'une methode statique ====================
+% « @Classe » et « @paquet.Classe » designent le constructeur.
+creer = @GrandParentEssai;
+assert(isa(creer(4), 'GrandParentEssai'));
+creer = @containers.Map;
+table = creer({'a'}, {1});
+assert(table('a') == 1);
+creer = @opcond.InputPoint;
+assert(isa(creer(), 'opcond.InputPoint'));
+disp('poignees de constructeurs : ok');
 
 disp('classes : toutes les verifications passent');

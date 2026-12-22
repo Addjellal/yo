@@ -76,9 +76,8 @@
 %   splitapply    - Applique une fonction groupe par groupe
 %   pivot         - Tableau croisé d'une table
 %
-% Texte et JSON
+% Texte
 %   split, splitlines - Découpe du texte
-%   jsonencode, jsondecode - Écriture et lecture du JSON
 %
 % Fichiers et web
 %   readcell, writecell - Fichier délimité et tableau de cellules
@@ -124,10 +123,11 @@
 %   findall       - Objets graphiques, cachés compris
 %   waitfor       - Attend la suppression d'un objet ou une propriété
 %   numlock       - État du verrouillage numérique
+%   linkprop      - Propriétés tenues égales d'un objet à l'autre
 %
 % Cartes de couleurs
 %   gray, hot, cool, spring, summer, autumn, winter, bone, copper,
-%   pink, jet, hsv, flag, prism
+%   pink, jet, hsv, flag, prism, lines
 %
 % Interpolation et texte
 %   griddata            - Interpolation de donnees dispersees
@@ -740,6 +740,26 @@ CLEARALLMEMOIZEDCACHES Vide les caches de toutes les fonctions mémoïsées.
      s.CacheOccupancyPercent         % le cache s'est rempli a nouveau
 
   Voir aussi MEMOIZE, CLEARCACHE, STATS.
+```
+
+## `clipboard`
+
+```
+CLIPBOARD Copie du texte dans le presse-papiers, ou l'y prend.
+  CLIPBOARD('copy',X) y met X : un texte tel quel, sinon ce qu'en donne
+  MAT2STR, pour un tableau, ou l'affichage de X.
+  T = CLIPBOARD('paste') rend le texte qui s'y trouve, ou '' s'il n'y en
+  a pas.
+
+  Dans le bureau, c'est le presse-papiers du système, que partagent les
+  autres programmes. En console, MatLibre n'y a pas accès : le texte
+  reste dans la session.
+
+  Exemple :
+     clipboard('copy', 'bonjour');
+     clipboard('paste')              % 'bonjour'
+
+  Voir aussi MAT2STR, INPUT, FPRINTF.
 ```
 
 ## `closereq`
@@ -1713,9 +1733,10 @@ FILEMARKER Le caractère qui sépare un fichier de sa sous-fonction.
 
 ```
 FILLMISSING Comble les valeurs manquantes.
-  B = FILLMISSING(A,METHODE) remplace les valeurs manquantes de A —
-  NaN pour un tableau numérique, la chaîne vide pour du texte, la
-  catégorie indéfinie pour une catégorielle.
+  B = FILLMISSING(A,METHODE) remplace les valeurs manquantes de A,
+  celles que reconnaît ISMISSING. 'constant', 'previous', 'next' et
+  'nearest' valent pour tous les types ; les autres méthodes, pour les
+  nombres, les dates et les durées.
 
   METHODE vaut :
      'constant'   remplace par la valeur donnée en troisième argument
@@ -1750,6 +1771,7 @@ FILLMISSING Comble les valeurs manquantes.
   Exemple :
      fillmissing([1 NaN 3], 'linear')        % [1 2 3]
      fillmissing([1 NaN 3], 'constant', 0)   % [1 0 3]
+     fillmissing(["a" missing "c"], 'previous')   % ["a" "a" "c"]
      fillmissing([NaN 2 3], 'previous')      % [NaN 2 3] : rien avant
      fillmissing([NaN 2 3], 'linear')        % [1 2 3] : prolongée
      fillmissing([NaN 2 3], 'previous', 'EndValues', 'nearest')   % [2 2 3]
@@ -1987,6 +2009,22 @@ FPLOT3 Courbe paramétrée de l'espace.
   Voir aussi FPLOT, PLOT3, FSURF, FIMPLICIT3.
 ```
 
+## `frame2im`
+
+```
+FRAME2IM L'image d'une vue.
+  RGB = FRAME2IM(F) rend l'image de F, une vue de GETFRAME ou
+  d'IM2FRAME, en couleurs vraies. Si F porte une palette,
+  [X,MAP] = FRAME2IM(F) rend les indices et la palette.
+
+  Exemple :
+     f = im2frame(uint8([0 1; 1 0]), [0 0 0; 1 0 0]);
+     [x, map] = frame2im(f);
+     x                               % 0 1 ; 1 0
+
+  Voir aussi IM2FRAME, GETFRAME, MOVIE.
+```
+
 ## `fsurf`
 
 ```
@@ -2145,25 +2183,29 @@ GEOSCATTER Nuage de points sur des coordonnées géographiques.
 ## `getframe`
 
 ```
-GETFRAME Capture le contenu d'une figure.
-  F = GETFRAME capture la figure courante et rend une structure de deux
-  champs : F.cdata, l'image, et F.colormap, la carte de couleurs. C'est
-  ainsi que MATLAB construit les vues d'une animation, qu'on rejoue
-  ensuite avec MOVIE.
+GETFRAME Les pixels d'un axe ou d'une figure, pour une animation.
+  F = GETFRAME photographie l'axe courant : F.cdata est l'image, H×L×3
+  en uint8, un pixel par pixel de la figure, et F.colormap est vide.
+  L'image est la boîte de l'axe, contour compris : ses graduations, son
+  titre et ses étiquettes n'y sont pas.
 
-  F = GETFRAME(H) capture la figure ou l'axe désigné.
+  F = GETFRAME(AXE) photographie l'axe donné ; F = GETFRAME(FIGURE),
+  toute la figure, avec ses titres et ses étiquettes.
+  F = GETFRAME(...,[GAUCHE BAS LARGEUR HAUTEUR]) photographie ce
+  rectangle, en pixels, compté depuis le coin inférieur gauche de l'axe
+  ou de la figure. GAUCHE et BAS peuvent être négatifs pour un axe ; un
+  rectangle qui sort de la figure est une erreur.
 
-  MatLibre rend ses figures en SVG, non en tableau de pixels : F.cdata
-  est vide, et F.svg porte le dessin sous forme de texte. C'est ce
-  qu'il faut pour l'enregistrer ou le comparer ; ce qui manque est le
-  tableau de pixels que MOVIE rejouerait.
+  La figure se dessine telle qu'elle s'enregistre avec PRINT, qu'elle
+  soit affichée ou non.
 
-  Exemples :
-     plot(1:10);
-     f = getframe;
-     numel(f.svg) > 0
+  Exemple :
+     plot(sin(0:0.1:6));
+     f = getframe(gcf);
+     size(f.cdata)                   % hauteur, largeur, 3
+     imwrite(f.cdata, 'vue.png');
 
-  Voir aussi MOVIE, SAVEAS, PRINT, SAVEFIG, EXPORTGRAPHICS.
+  Voir aussi MOVIE, FRAME2IM, IM2FRAME, VIDEOWRITER, PRINT.
 ```
 
 ## `gmres`
@@ -2730,6 +2772,26 @@ ILU Factorisation LU incomplète.
   Voir aussi ICHOL, LU, GMRES, BICG, PCG.
 ```
 
+## `im2frame`
+
+```
+IM2FRAME Fait une vue d'une image.
+  F = IM2FRAME(RGB) range une image en couleurs vraies, H×L×3, dans une
+  structure de champs cdata et colormap, comme celles de GETFRAME.
+  F = IM2FRAME(X,MAP) y range une image indexée et sa palette ;
+  F = IM2FRAME(X) prend la palette de la figure courante.
+
+  Les images de classe double restent de valeurs 0 à 1 en couleurs, et
+  leurs indices, qui partent de 1, deviennent des uint8 partant de 0.
+
+  Exemple :
+     f = im2frame(zeros(4, 6, 3, 'uint8'));
+     size(f.cdata)                   % 4 6 3
+     isempty(f.colormap)             % 1
+
+  Voir aussi FRAME2IM, GETFRAME, MOVIE, VIDEOWRITER.
+```
+
 ## `imageDatastore`
 
 ```
@@ -3260,28 +3322,28 @@ ISMEMBERTOL Appartenance à un ensemble, à une tolérance près.
 
 ```
 ISMISSING Repère les valeurs manquantes.
-  TF = ISMISSING(A) rend un tableau de booléens marquant les valeurs
-  absentes : NaN pour un nombre, '' pour une cellule de texte, la
-  chaîne vide pour un tableau de chaînes, <undefined> pour une
-  catégorie, NaT pour une date.
+  TF = ISMISSING(A) rend un tableau de booléens, de la taille de A,
+  marquant les valeurs manquantes propres au type : NaN pour un double,
+  un single ou une durée, NaT pour une date, <undefined> pour une
+  catégorie, <missing> pour une chaîne, '' pour une cellule de textes.
+  La chaîne vide "" n'est pas manquante. Les entiers, les booléens et
+  les caractères n'ont pas de valeur manquante.
 
-  Une différence avec MATLAB, qui se voit sur les chaînes : MATLAB
-  distingue la chaîne vide "" — qui n'est pas manquante — de la chaîne
-  manquante <missing>, qui l'est. MatLibre n'a pas de chaîne manquante
-  distincte de la chaîne vide, et traite donc "" comme absente. Sur des
-  données où la chaîne vide est une valeur légitime, il faut employer
-  ISMISSING(A,IND) avec un indicateur propre.
+  TF = ISMISSING(A,IND) cherche à la place les valeurs de IND : un
+  scalaire, un tableau, ou une cellule mêlant nombres et textes. Elles
+  remplacent les valeurs manquantes du type ; pour garder celles-ci,
+  ajoutez-les à IND.
 
-  TF = ISMISSING(A,IND) traite en outre comme manquantes les valeurs
-  énumérées dans IND.
-
-  Pour une table, TF a une colonne par variable.
+  Pour une table, TF a une colonne par variable, et un indicateur ne
+  vaut que pour les variables de son type.
 
   Exemple :
      ismissing([1 NaN 3])          % [false true false]
-     ismissing([1 2 -99], -99)     % [false false true]
+     ismissing([1 NaN -99], -99)   % [false false true]
+     ismissing(["a" "" missing])   % [false false true]
+     ismissing(["a" "Unset" missing], ["Unset" missing])   % [false true true]
 
-  Voir aussi RMMISSING, STANDARDIZEMISSING, ISNAN, ISNAT.
+  Voir aussi MISSING, RMMISSING, STANDARDIZEMISSING, FILLMISSING, ISNAN, ISNAT.
 ```
 
 ## `isoutlier`
@@ -3564,43 +3626,51 @@ JOIN Réunit des éléments de texte en une seule chaîne.
   Voir aussi SPLIT, STRJOIN, STRSPLIT, PLUS.
 ```
 
-## `jsondecode`
+## `lines`
 
 ```
-JSONDECODE Lit du JSON et rend la valeur MATLAB correspondante.
-  V = JSONDECODE(TEXTE) traduit un document JSON :
-     un objet        devient une structure ;
-     un tableau      devient une matrice colonne s'il ne porte que des
-                     nombres de même forme, un tableau de cellules
-                     sinon ;
-     une chaîne      devient du texte ;
-     true, false     deviennent des booléens ;
-     null            devient [].
-
-  Les noms de champs qui ne sont pas des noms de variables valides sont
-  corrigés comme le fait MATLAB, par GENVARNAME.
+LINES Palette des couleurs que prennent les courbes.
+  C = LINES(M) rend M lignes [r v b] : les couleurs de l'ordre par défaut
+  des axes, reprises du début quand M en demande plus.
+  C = LINES en rend autant que la palette de la figure courante, 256 sans
+  figure.
 
   Exemple :
-     s = jsondecode('{"nom":"a","valeurs":[1,2,3]}');
-     s.valeurs(2)      % 2
+     c = lines(3)                    % bleu, orange, jaune
+     size(lines(10))                 % 10  3
+     isequal(lines(9), [lines(7); lines(2)])       % 1
 
-  Voir aussi JSONENCODE, WEBREAD, READSTRUCT.
+  Voir aussi COLORORDER, COLORMAP, PLOT.
 ```
 
-## `jsonencode`
+## `linkprop`
 
 ```
-JSONENCODE Écrit une valeur MATLAB en JSON.
-  T = JSONENCODE(V) rend le texte JSON de V : une structure devient un
-  objet, un tableau de cellules un tableau, une matrice un tableau de
-  tableaux, du texte une chaîne, [] la valeur null.
+LINKPROP Propriétés tenues égales d'un objet graphique à l'autre.
+  L = LINKPROP(OBJETS,'Propriete') lie une propriété de plusieurs objets
+  graphiques : la changer sur l'un la change sur tous. Au départ, tous
+  prennent la valeur du premier. LINKPROP(OBJETS,{'P1','P2'}) en lie
+  plusieurs.
 
-  JSONENCODE(V,'PrettyPrint',true) met en forme sur plusieurs lignes.
+  Le lien dure autant que l'objet L : il faut le garder — dans une
+  variable, ou dans le UserData de la figure —, et l'effacer le rompt.
+
+  ADDTARGET(L,OBJETS) et REMOVETARGET(L,OBJETS) ajoutent et ôtent des
+  objets ; ADDPROP(L,'P') et REMOVEPROP(L,'P'), des propriétés.
+
+  Un nouvel appel sur les mêmes objets remplace le lien précédent.
 
   Exemple :
-     jsonencode(struct('a', 1, 'b', 'deux'))
+     h = plot([1 2 3], [1 4 9; 1 2 3]');
+     lien = linkprop(h, {'LineWidth', 'LineStyle'});
+     h(1).LineWidth = 3;
+     h(2).LineWidth                  % 3
+     addprop(lien, 'Marker');
+     set(h(2), 'Marker', 'o');
+     h(1).Marker                     % 'o'
+     close
 
-  Voir aussi JSONDECODE, WEBWRITE.
+  Voir aussi LINKAXES, SET, GET.
 ```
 
 ## `listdlg`
@@ -5257,6 +5327,23 @@ MATLIBRE_NOM_VALIDE Fait d'un texte un nom de champ acceptable.
   Voir aussi MATLIBRE_XML_BALISE, GENVARNAME, ISVARNAME.
 ```
 
+## `matlibre_nombre_lu`
+
+```
+MATLIBRE_NOMBRE_LU Le nombre d'une case de fichier, NaN si elle n'en est pas un.
+  Comme STR2DOUBLE, sauf qu'une case à virgule n'est pas un nombre :
+  READTABLE et READMATRIX n'ont pas de séparateur de milliers sans
+  'ThousandsSeparator', et « 3,14 » d'un tableur français vaudrait 314.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_nombre_lu('3.14')      % 3.1400
+     matlibre_nombre_lu('3,14')      % NaN
+
+  Voir aussi STR2DOUBLE, READTABLE, READMATRIX, READCELL.
+```
+
 ## `matlibre_noyau_plaque`
 
 ```
@@ -6543,26 +6630,53 @@ MONTHS Nombre de mois entre deux dates.
   Voir aussi CALMONTHS, BETWEEN, DAYSACT, DATENUM.
 ```
 
+## `movegui`
+
+```
+MOVEGUI Place une figure à l'écran.
+  MOVEGUI(H,LIEU) place la figure H, ou celle qui contient l'objet H,
+  sans changer sa taille. LIEU vaut 'north', 'south', 'east', 'west',
+  'northeast', 'northwest', 'southeast', 'southwest', 'center' ou
+  'onscreen' : ramenée dans l'écran si elle en sort.
+  MOVEGUI(H,[X Y]) la place à X pixels du bord gauche et Y du bord bas ;
+  négatifs, ils comptent depuis le bord droit et le bord haut.
+
+  MOVEGUI(LIEU) agit sur la figure courante, et MOVEGUI(H) vaut
+  MOVEGUI(H,'onscreen'). L'écran est celui de get(groot,'ScreenSize').
+
+  Exemple :
+     f = figure('Position', [0 0 400 300]);
+     movegui(f, [10 20]);
+     f.Position                      % 10 20 400 300
+
+  Voir aussi FIGURE, UIFIGURE, GROOT.
+```
+
 ## `movie`
 
 ```
-MOVIE Rejoue une animation (acceptée, sans effet).
-  MOVIE(F) rejoue, dans MATLAB, les vues capturées par GETFRAME.
-  MOVIE(F,N) la rejoue N fois ; MOVIE(F,N,FPS) fixe la cadence.
+MOVIE Joue les vues d'une animation.
+  MOVIE(M) joue une fois les vues M, un tableau de structures de champs
+  cdata et colormap que rend GETFRAME ou IM2FRAME, au centre de l'axe
+  courant. MOVIE(M,N) les joue N fois ; si N est négatif, chaque tour va
+  puis revient. Si N est un vecteur, son premier élément est le nombre de
+  tours et les suivants, les rangs des vues à jouer.
+  MOVIE(M,N,FPS) joue FPS vues par seconde, 12 par défaut.
+  MOVIE(H,...) joue dans l'axe ou la figure H, et MOVIE(H,M,N,FPS,LOC)
+  place le coin inférieur gauche des vues à LOC(1:2) pixels de celui
+  de H.
 
-  Les figures de MatLibre sont rendues une fois pour toutes, et non
-  animées : l'appel est accepté pour qu'un programme tourne sans
-  retouche, et ne joue rien. La dernière vue reste affichée, ce qui est
-  ce qu'une animation laisse quand on l'imprime.
+  L'appel rend la main à la fin ; Ctrl+C l'interrompt. Les vues passent
+  par-dessus la figure, qui reparaît ensuite.
 
   Exemple :
      for k = 1:10
          plot(sin((1:100) / 10 + k));
-         F(k) = getframe;
+         M(k) = getframe;
      end
-     movie(F, 2);          % accepte, sans effet
+     movie(M, 1, 30);
 
-  Voir aussi GETFRAME, COMET, DRAWNOW, ANIMATEDLINE.
+  Voir aussi GETFRAME, IM2FRAME, VIDEOWRITER, COMET, ANIMATEDLINE.
 ```
 
 ## `movmad`
@@ -7022,6 +7136,24 @@ NAMELENGTHMAX Longueur maximale d'un nom.
      namelengthmax()             % 63 : la longueur maximale d'un nom
 
   Voir aussi ISVARNAME, GENVARNAME.
+```
+
+## `nargchk`
+
+```
+NARGCHK Vérifie un nombre d'arguments (ancienne forme de NARGINCHK).
+  MSG = NARGCHK(MIN,MAX,N) rend le texte d'une erreur si N n'est pas
+  entre MIN et MAX, et [] sinon. NARGCHK(MIN,MAX,N,'struct') rend, au
+  lieu du texte, une structure de champs message et identifier, que
+  ERROR accepte telle quelle ; 'string' est la forme par défaut.
+
+  NARGINCHK, plus récente, lève l'erreur elle-même.
+
+  Exemple :
+     nargchk(1, 2, 0)                % 'Not enough input arguments.'
+     isempty(nargchk(1, 2, 2))       % 1
+
+  Voir aussi NARGINCHK, NARGOUTCHK, NARGIN, ERROR.
 ```
 
 ## `native2unicode`
@@ -8948,17 +9080,20 @@ STACKEDPLOT Plusieurs signaux empilés, une échelle chacun.
 ```
 STANDARDIZEMISSING Remplace des valeurs par la marque de manquant.
   B = STANDARDIZEMISSING(A,IND) remplace par la valeur manquante
-  propre au type — NaN, '', <undefined>, NaT — toutes les valeurs
-  énumérées dans IND. C'est le pas à faire avant RMMISSING quand un
-  fichier code l'absence par -99 ou par 'N/A'.
+  propre au type — NaN, NaT, <undefined>, <missing>, '' dans une cellule
+  de textes — toutes les valeurs énumérées dans IND. C'est le pas à
+  faire avant RMMISSING quand un fichier code l'absence par -99 ou par
+  'N/A'. Un tableau d'entiers, de booléens ou de caractères, qui n'a pas
+  de valeur manquante, est rendu tel quel.
 
   STANDARDIZEMISSING(T,IND,'DataVariables',V) ne touche, dans une
   table, que les variables nommées.
 
   Exemple :
-     standardizeMissing([1 2 -99], -99)    % [1 2 NaN]
+     standardizeMissing([1 2 -99], -99)          % [1 2 NaN]
+     standardizeMissing(["a" "N/A"], "N/A")      % "a"    <missing>
 
-  Voir aussi ISMISSING, RMMISSING, FILLMISSING.
+  Voir aussi MISSING, ISMISSING, RMMISSING, FILLMISSING.
 ```
 
 ## `stem3`
@@ -10314,6 +10449,28 @@ XMLWRITE Écrit un document XML.
   Voir aussi XMLREAD, WRITESTRUCT, READSTRUCT.
 ```
 
+## `xregion`
+
+```
+XREGION Des bandes verticales, d'un bord à l'autre de l'axe.
+  XREGION(X1,X2) remplit la bande de X1 à X2, quelle que soit la hauteur
+  de l'axe, dont elle ne change pas les bornes. Des vecteurs de même
+  taille font une bande par élément ; XREGION(X) prend une matrice 2×n
+  ou n×2 : une bande par paire. Inf et -Inf vont jusqu'au bord.
+
+  XREGION(...,Nom,Valeur) règle FaceColor, FaceAlpha (0.3), EdgeColor
+  ('none'), LineStyle, LineWidth et DisplayName. XREGION(AXE,...) trace dans
+  l'axe donné. H = XREGION(...) rend les poignées, dont Value est
+  [X1 X2].
+
+  Exemple :
+     plot(0:0.1:6, sin(0:0.1:6));
+     h = xregion(1, 2, 'FaceColor', 'r');
+     h.Value                         % 1 2
+
+  Voir aussi YREGION, XLINE, YLINE, AREA, FILL.
+```
+
 ## `xtickangle`
 
 ```
@@ -10332,6 +10489,28 @@ XTICKANGLE Incline les étiquettes de graduation des abscisses.
      assert(xtickangle == 45);
 
   Voir aussi ytickangle, xticklabels, xticks.
+```
+
+## `yregion`
+
+```
+YREGION Des bandes horizontales, d'un bord à l'autre de l'axe.
+  YREGION(Y1,Y2) remplit la bande de Y1 à Y2, quelle que soit la largeur
+  de l'axe, dont elle ne change pas les bornes. Des vecteurs de même
+  taille font une bande par élément ; YREGION(X) prend une matrice 2×n
+  ou n×2 : une bande par paire. Inf et -Inf vont jusqu'au bord.
+
+  YREGION(...,Nom,Valeur) règle FaceColor, FaceAlpha (0.3), EdgeColor
+  ('none'), LineStyle, LineWidth et DisplayName. YREGION(AXE,...) trace dans
+  l'axe donné. H = YREGION(...) rend les poignées, dont Value est
+  [Y1 Y2].
+
+  Exemple :
+     plot(0:0.1:6, sin(0:0.1:6));
+     h = yregion(0, 0.5, 'FaceColor', 'r');
+     h.Value                         % 0 0.5
+
+  Voir aussi XREGION, XLINE, YLINE, AREA, FILL.
 ```
 
 ## `ytickangle`

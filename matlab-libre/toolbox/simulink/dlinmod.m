@@ -46,7 +46,9 @@ function [a, b, c, d] = dlinmod(modele, Ts, x, u, para)
               'The sample time must be a positive number.');
     end
     % un modèle de la session se désigne aussi par son nom
-    modele = matlibre_sl_modele(modele);
+    if ~(isstruct(modele) && isfield(modele, 'listeTout'))   % LINEARIZE l'a préparé
+        modele = matlibre_sl_modele(modele);
+    end
     if ~isempty(Ts) && Ts > 0
         [~, ~, entrees, ~, T] = matlibre_sl_etats(modele);
         discrets = blocsDiscrets(T, Ts);
@@ -107,28 +109,6 @@ function discrets = blocsDiscrets(T, Ts)
     end
 end
 
-% Les états discrets, rangés : ceux d'un retard du plus ancien au plus
-% récent, quelle que soit la tête de son anneau.
-function rangs = ordre(T, discrets, Z)
-    rangs = [];
-    for k = discrets
-        z = T.zA(k);
-        w = T.oB(k) - T.oA(k) + 1;
-        if T.code(k) == 80
-            L = T.P(T.pA(k));
-            tete = Z(z);
-            for s = 0:L - 1
-                case_ = mod(tete - 1 + s, L);
-                rangs = [rangs, z + 1 + case_ * w + (0:w - 1)]; %#ok<AGROW>
-            end
-        elseif T.code(k) == 83
-            rangs = [rangs, z:z + w - 1]; %#ok<AGROW>
-        else
-            rangs = [rangs, z:z + T.zN(k) - 1]; %#ok<AGROW>
-        end
-    end
-end
-
 % La linéarisation hybride : dérivées, mises à jour et sorties, par
 % différences centrées en les états continus, les états discrets et les
 % entrées ; puis la partie continue échantillonnée par bloqueur d'ordre
@@ -144,7 +124,7 @@ function [a, b, c, d] = hybride(T, entrees, discrets, Ts, x, u, para)
         nu = nu + T.oB(k) - T.oA(k) + 1;
     end
     Z0 = T.Z0(:);
-    rangs0 = ordre(T, discrets, Z0);
+    rangs0 = matlibre_sl_fonctionnement('ordre', T, discrets, Z0);
     nd = numel(rangs0);
     zd = Z0(rangs0);
     if isempty(x)
@@ -194,7 +174,7 @@ function f = evaluer(T, discrets, Z0, rangs0, point, nc, nd)
     Z = Z0;
     Z(rangs0) = point(nc + 1:nc + nd);
     [y, dx, Zn] = matlibre_sl_executer('pointHybride', T, point(1:nc), Z, point(nc + nd + 1:end));
-    f = [dx(:); Zn(ordre(T, discrets, Zn)); y(:)];
+    f = [dx(:); Zn(matlibre_sl_fonctionnement('ordre', T, discrets, Zn)); y(:)];
 end
 
 function [a, b, c, d] = rendre(ad, bd, cd, dd, combien)

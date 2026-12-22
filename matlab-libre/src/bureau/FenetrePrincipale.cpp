@@ -11,10 +11,12 @@
 #include <QFileDialog>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenuBar>
 #include <QClipboard>
@@ -23,15 +25,19 @@
 #include <QMessageBox>
 #include <QShortcut>
 #include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSet>
 #include <QSettings>
 #include <QSplitter>
+#include <QStyledItemDelegate>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QThread>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QToolBar>
 #include <QToolButton>
@@ -40,6 +46,7 @@
 
 #include "ConsoleCommandes.h"
 #include "Editeur.h"
+#include "EditeurVariables.h"
 #include "BoitesDialogue.h"
 #include "FenetreFigure.h"
 #include "FenetreAide.h"
@@ -108,9 +115,42 @@ bool estFichierTexte(const QString& chemin) {
     return true;
 }
 
+// Les colonnes de l'espace de travail. Les quatre premières se montrent
+// d'elles-mêmes ; les autres se cochent dans le menu de l'en-tête.
+enum ColonneEspace { ColNom, ColValeur, ColTaille, ColClasse, ColOctets, ColStatistiques };
+const char* const TITRES_ESPACE[] = {"Nom",     "Valeur",  "Taille",  "Classe", "Octets",
+                                     "Min",     "Max",     "Étendue", "Moyenne", "Médiane",
+                                     "Mode",    "Variance", "Écart type"};
+const int COLONNES_ESPACE = ColStatistiques + StatistiquesVariable::Nombre;
+
+// Le nom et la valeur se changent sur place : la case montre un résumé,
+// la saisie part de ce qu'on retaperait.
+class DelegueEspace : public QStyledItemDelegate {
+public:
+    DelegueEspace(QObject* parent, std::function<void(QString, int, QString)> valider)
+        : QStyledItemDelegate(parent), valider_(std::move(valider)) {}
+    void setEditorData(QWidget* editeur, const QModelIndex& i) const override {
+        // L'espace de travail se remplit de nouveau après chaque commande,
+        // et les lignes se décalent : la saisie garde la variable et le
+        // texte qu'elle a trouvés en s'ouvrant.
+        auto* champ = qobject_cast<QLineEdit*>(editeur);
+        if (!champ || champ->property("variable").isValid()) return;
+        const QVariant source = i.data(Qt::UserRole);
+        champ->setText(source.isValid() ? source.toString() : i.data(Qt::EditRole).toString());
+        champ->setProperty("variable", i.siblingAtColumn(ColNom).data().toString());
+        champ->setProperty("depart", champ->text());
+    }
+    void setModelData(QWidget* editeur, QAbstractItemModel*, const QModelIndex& i) const override {
+        if (auto* champ = qobject_cast<QLineEdit*>(editeur))
+            if (champ->text() != champ->property("depart").toString())
+                valider_(champ->property("variable").toString(), i.column(), champ->text());
+    }
+
+private:
+    std::function<void(QString, int, QString)> valider_;
+};
+
 }  // namespace
-
-
 
 FenetrePrincipale::FenetrePrincipale() {
     setWindowTitle(QStringLiteral("MatLibre %1").arg(QLatin1String(MATLIBRE_VERSION)));
@@ -133,6 +173,10 @@ FenetrePrincipale::FenetrePrincipale() {
     connect(moteur_, &Moteur::sortieProduite, this, &FenetrePrincipale::surSortie);
     connect(moteur_, &Moteur::espaceTravailChange, this,
             &FenetrePrincipale::surEspaceTravail);
+    connect(moteur_, &Moteur::variablesRelevees, this,
+            &FenetrePrincipale::surVariablesRelevees);
+    connect(moteur_, &Moteur::variableDemandee, this, &FenetrePrincipale::ouvrirVariable);
+    connect(moteur_, &Moteur::editionDemandee, this, &FenetrePrincipale::surEditionDemandee);
     connect(moteur_, &Moteur::modelesSimulinkChanges, this,
             &FenetrePrincipale::surModelesSimulink);
     connect(moteur_, &Moteur::schemaSimulinkPret, this,
@@ -161,7 +205,10 @@ FenetrePrincipale::FenetrePrincipale() {
         }
         // Les gestes faits a un point d'arret du rappel : aucune commande
         // ne finit apres lui pour les envoyer.
-        if (!enCours) envoyerAttenteSimulink();
+        if (!enCours) {
+            envoyerAttenteSimulink();
+            envoyerAttenteVariables();
+        }
     });
     connect(moteur_, &Moteur::correctionProposee, this,
             [this](const QString& commande) { correctionEnAttente_ = commande; });
@@ -224,6 +271,7 @@ void FenetrePrincipale::construirePanneaux() {
         QWidget* w = onglets_->widget(index);
         onglets_->removeTab(index);
         delete w;
+        surveillerFichiers();
         if (onglets_->count() == 0) nouveauFichier();
     });
 
@@ -259,10 +307,36 @@ void FenetrePrincipale::construirePanneaux() {
 
     // Les figures ne sont pas des onglets du bureau : chacune a sa fenêtre,
     // comme sous MATLAB. Le centre ne porte donc que l'éditeur.
-    auto* centreHaut = new QTabWidget;
-    centreHaut->setDocumentMode(true);
-    centreHaut->addTab(onglets_, iconeDessinee("script", 16),
-                       QStringLiteral("Éditeur"));
+    centre_ = new QTabWidget;
+    centre_->setDocumentMode(true);
+    centre_->addTab(onglets_, iconeDessinee("script", 16), QStringLiteral("Éditeur"));
+    // L'éditeur de variables partage la place de l'éditeur, comme sous
+    // MATLAB ; son onglet n'est là que si une variable est ouverte.
+    variables_ = new EditeurVariables;
+    centre_->addTab(variables_, iconeDessinee("variables", 16), QStringLiteral("Variables"));
+    centre_->setTabVisible(1, false);
+    connect(variables_, &EditeurVariables::commandeDemandee, this,
+            &FenetrePrincipale::envoyerDeVariables);
+    connect(variables_, &EditeurVariables::suivisChanges, this,
+            &FenetrePrincipale::suivreVariables);
+    connect(variables_, &EditeurVariables::vide, this, [this] {
+        centre_->setTabVisible(1, false);
+        centre_->setCurrentWidget(onglets_);
+    });
+
+    // Un fichier ouvert peut changer sous l'éditeur : git, un autre
+    // éditeur. On regarde quand le disque bouge — un peu après, le temps
+    // que l'écriture finisse — et quand la fenêtre reprend la main.
+    surveillance_ = new QFileSystemWatcher(this);
+    minuterieFichiers_ = new QTimer(this);
+    minuterieFichiers_->setSingleShot(true);
+    minuterieFichiers_->setInterval(300);
+    connect(minuterieFichiers_, &QTimer::timeout, this,
+            &FenetrePrincipale::verifierFichiersOuverts);
+    connect(surveillance_, &QFileSystemWatcher::fileChanged, minuterieFichiers_,
+            qOverload<>(&QTimer::start));
+    rechargerSeul_ =
+        QSettings().value(QStringLiteral("editeur/rechargerSeul"), true).toBool();
 
     // La console porte son titre, comme un panneau de MATLAB.
     auto* boiteConsole = new QWidget;
@@ -277,7 +351,7 @@ void FenetrePrincipale::construirePanneaux() {
     dispositionConsole->addWidget(console_, 1);
 
     auto* separateur = new QSplitter(Qt::Vertical);
-    separateur->addWidget(centreHaut);
+    separateur->addWidget(centre_);
     separateur->addWidget(boiteConsole);
     separateur->setStretchFactor(0, 2);
     separateur->setStretchFactor(1, 1);
@@ -323,22 +397,44 @@ void FenetrePrincipale::construirePanneaux() {
     dockFichiers->setObjectName(QStringLiteral("dockFichiers"));
     addDockWidget(Qt::LeftDockWidgetArea, dockFichiers);
 
-    tableVariables_ = new QTableWidget(0, 4);
-    tableVariables_->setHorizontalHeaderLabels(
-        {QStringLiteral("Nom"), QStringLiteral("Valeur"), QStringLiteral("Taille"),
-         QStringLiteral("Classe")});
+    tableVariables_ = new QTableWidget(0, COLONNES_ESPACE);
+    {
+        QStringList titres;
+        for (const char* t : TITRES_ESPACE) titres << QString::fromUtf8(t);
+        tableVariables_->setHorizontalHeaderLabels(titres);
+    }
     tableVariables_->horizontalHeader()->setStretchLastSection(true);
     tableVariables_->verticalHeader()->setVisible(false);
-    tableVariables_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // Un second clic sur le nom ou la valeur d'une ligne choisie, ou F2 : on
+    // renomme la variable, on change sa valeur.
+    tableVariables_->setEditTriggers(QAbstractItemView::SelectedClicked |
+                                     QAbstractItemView::EditKeyPressed);
+    tableVariables_->setItemDelegate(new DelegueEspace(
+        tableVariables_, [this](const QString& nom, int colonne, const QString& texte) {
+            if (colonne == ColNom) renommerVariable(nom, texte.trimmed());
+            else if (!texte.trimmed().isEmpty())
+                envoyerDeVariables(QStringLiteral("%1 = %2;").arg(nom, texte.trimmed()));
+        }));
+    tableVariables_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tableVariables_, &QWidget::customContextMenuRequested, this,
+            &FenetrePrincipale::menuEspaceTravail);
+    tableVariables_->horizontalHeader()->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tableVariables_->horizontalHeader(), &QWidget::customContextMenuRequested, this,
+            &FenetrePrincipale::menuColonnesEspace);
+    {
+        auto* supprimer = new QShortcut(QKeySequence(QKeySequence::Delete), tableVariables_);
+        supprimer->setContext(Qt::WidgetShortcut);
+        connect(supprimer, &QShortcut::activated, this, [this] { supprimerVariables(); });
+    }
     tableVariables_->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableVariables_->setAlternatingRowColors(true);
     tableVariables_->setShowGrid(false);
-    // Double-clic sur une variable : elle s'affiche dans la console, comme
-    // le fait MATLAB quand on ouvre une variable.
+    // Double-clic sur une variable : elle s'ouvre dans l'éditeur de
+    // variables, comme sous MATLAB.
     connect(tableVariables_, &QTableWidget::itemDoubleClicked, this,
             [this](QTableWidgetItem* item) {
                 QTableWidgetItem* nom = tableVariables_->item(item->row(), 0);
-                if (nom) envoyer(nom->text());
+                if (nom) ouvrirVariable(nom->text());
             });
     auto* dockVariables = new QDockWidget(QStringLiteral("Espace de travail"), this);
     dockVariables->setWidget(tableVariables_);
@@ -395,6 +491,20 @@ void FenetrePrincipale::construirePanneaux() {
         2, QHeaderView::ResizeToContents);
     tableVariables_->horizontalHeader()->setSectionResizeMode(
         3, QHeaderView::ResizeToContents);
+    // Les colonnes montrées la dernière fois.
+    const QStringList montrees = QSettings()
+                                     .value(QStringLiteral("espaceTravail/colonnes"),
+                                            QStringList{QStringLiteral("1"), QStringLiteral("2"),
+                                                        QStringLiteral("3")})
+                                     .toStringList();
+    for (int j = 1; j < COLONNES_ESPACE; ++j)
+        tableVariables_->setColumnHidden(j, !montrees.contains(QString::number(j)));
+    ignorerNaN_ = QSettings().value(QStringLiteral("espaceTravail/ignorerNaN"), false).toBool();
+    for (int j = ColStatistiques; j < COLONNES_ESPACE; ++j)
+        if (!tableVariables_->isColumnHidden(j)) {
+            reglerStatistiques();
+            break;
+        }
 }
 
 void FenetrePrincipale::construireMenus() {
@@ -420,18 +530,42 @@ void FenetrePrincipale::construireMenus() {
     QAction* aQuitter = fichier->addAction(QStringLiteral("&Quitter"), this, &QWidget::close);
     aQuitter->setShortcut(QKeySequence::Quit);
 
+    QAction* aRecharger =
+        fichier->addAction(QStringLiteral("Recharger les fichiers modifiés ailleurs"));
+    aRecharger->setObjectName(QStringLiteral("rechargerSeul"));
+    aRecharger->setCheckable(true);
+    aRecharger->setChecked(rechargerSeul_);
+    aRecharger->setToolTip(QStringLiteral("Un fichier sans modification en attente se "
+                                          "recharge de lui-même ; sinon MatLibre demande"));
+    connect(aRecharger, &QAction::toggled, this, [this](bool coche) {
+        rechargerSeul_ = coche;
+        QSettings().setValue(QStringLiteral("editeur/rechargerSeul"), coche);
+        verifierFichiersOuverts();
+    });
+
     QMenu* edition = menuBar()->addMenu(QStringLiteral("&Édition"));
     edition->addAction(QStringLiteral("&Annuler"), QKeySequence::Undo, this, [this] {
+        if (centre_->currentWidget() == variables_) return;   // rien à y annuler
         if (Editeur* e = editeurCourant()) e->undo();
     });
     edition->addAction(QStringLiteral("&Rétablir"), QKeySequence::Redo, this, [this] {
+        if (centre_->currentWidget() == variables_) return;
         if (Editeur* e = editeurCourant()) e->redo();
     });
     edition->addSeparator();
     edition->addAction(QStringLiteral("&Copier"), QKeySequence::Copy, this, [this] {
+        // L'onglet qu'on voit : une variable, ou un script.
+        if (centre_->currentWidget() == variables_) {
+            if (OngletVariable* o = variables_->ongletCourant()) o->copier();
+            return;
+        }
         if (Editeur* e = editeurCourant()) e->copy();
     });
     edition->addAction(QStringLiteral("Co&ller"), QKeySequence::Paste, this, [this] {
+        if (centre_->currentWidget() == variables_) {
+            if (OngletVariable* o = variables_->ongletCourant()) o->coller();
+            return;
+        }
         if (Editeur* e = editeurCourant()) e->paste();
     });
     edition->addSeparator();
@@ -679,31 +813,66 @@ Editeur* FenetrePrincipale::editeurCourant() const {
 
 void FenetrePrincipale::nouveauFichier() {
     auto* editeur = new Editeur;
-    connect(editeur, &Editeur::pointArretBascule, this, &FenetrePrincipale::surPointArret);
-    onglets_->addTab(editeur, QStringLiteral("sans-titre.m"));
-    onglets_->setCurrentWidget(editeur);
-    editeur->setFocus();
+    editeur->definirTitre(nomSansTitre());
+    ajouterOnglet(editeur);
 }
 
-void FenetrePrincipale::ouvrirFichier(const QString& chemin) {
+// « Untitled.m », le nom de la page d'EDIT, puis Untitled2.m, Untitled3.m…
+// tant qu'un onglet ou un fichier du dossier courant le porte. C'est aussi un
+// nom de script valable : il s'appelle par son nom une fois enregistré.
+QString FenetrePrincipale::nomSansTitre() const {
+    QStringList pris;
+    for (int k = 0; k < onglets_->count(); ++k)
+        if (auto* e = qobject_cast<Editeur*>(onglets_->widget(k))) pris << e->titre();
+    const QDir dossier(dossierCourant_);
+    QString nom = QStringLiteral("Untitled.m");
+    for (int k = 2; pris.contains(nom, Qt::CaseInsensitive) || dossier.exists(nom); ++k)
+        nom = QStringLiteral("Untitled%1.m").arg(k);
+    return nom;
+}
+
+void FenetrePrincipale::ajouterOnglet(Editeur* editeur) {
+    connect(editeur, &Editeur::pointArretBascule, this, &FenetrePrincipale::surPointArret);
+    // Une étoile à côté du nom tant que des modifications attendent.
+    connect(editeur->document(), &QTextDocument::modificationChanged, this,
+            [this, editeur] { majTitreOnglet(editeur); });
+    onglets_->addTab(editeur, editeur->titre());
+    onglets_->setCurrentWidget(editeur);
+    centre_->setCurrentWidget(onglets_);
+    editeur->setFocus();
+    surveillerFichiers();
+}
+
+void FenetrePrincipale::majTitreOnglet(Editeur* editeur) {
+    const int rang = onglets_->indexOf(editeur);
+    if (rang < 0) return;
+    onglets_->setTabText(rang, editeur->titre() + (editeur->document()->isModified()
+                                                       ? QStringLiteral("*")
+                                                       : QString()));
+    onglets_->setTabToolTip(rang, editeur->fichier());
+}
+
+void FenetrePrincipale::ouvrirFichier(const QString& demande) {
+    // Un seul nom par fichier : « ./f.m », ou « C:\d\f.m » que donne EDIT sous
+    // Windows, ouvriraient sinon un second onglet sur le même.
+    const QString chemin =
+        QDir::cleanPath(QFileInfo(QDir::fromNativeSeparators(demande)).absoluteFilePath());
     for (int k = 0; k < onglets_->count(); ++k) {
         auto* e = qobject_cast<Editeur*>(onglets_->widget(k));
         if (e && e->fichier() == chemin) {
             onglets_->setCurrentIndex(k);
+            centre_->setCurrentWidget(onglets_);
             return;
         }
     }
     auto* editeur = new Editeur;
-    connect(editeur, &Editeur::pointArretBascule, this, &FenetrePrincipale::surPointArret);
     if (!editeur->chargerFichier(chemin)) {
         delete editeur;
         QMessageBox::warning(this, QStringLiteral("MatLibre"),
                              QStringLiteral("Impossible d'ouvrir « %1 ».").arg(chemin));
         return;
     }
-    onglets_->addTab(editeur, QFileInfo(chemin).fileName());
-    onglets_->setCurrentWidget(editeur);
-    editeur->setFocus();
+    ajouterOnglet(editeur);
 }
 
 void FenetrePrincipale::ouvrirParDialogue() {
@@ -775,19 +944,128 @@ void FenetrePrincipale::ouvrirDepuisListe() {
 }
 
 void FenetrePrincipale::enregistrer() {
-    Editeur* editeur = editeurCourant();
-    if (!editeur) return;
+    if (Editeur* editeur = editeurCourant()) enregistrerEditeur(editeur);
+}
+
+bool FenetrePrincipale::enregistrerEditeur(Editeur* editeur) {
     if (editeur->fichier().isEmpty()) {
+        onglets_->setCurrentWidget(editeur);
         enregistrerSous();
-        return;
+        return !editeur->fichier().isEmpty();
     }
-    if (editeur->enregistrerFichier(editeur->fichier())) {
-        etat_->setText(QStringLiteral("enregistré : %1").arg(editeur->fichier()));
-        rafraichirListeFichiers();
-        QMetaObject::invokeMethod(moteur_, "reindexer", Qt::QueuedConnection);
-    } else {
+    if (editeur->etatDisque() == Editeur::Disque::Change) {
+        // Écrire sans rien dire effacerait le travail de l'autre programme.
+        QMessageBox boite(QMessageBox::Warning, QStringLiteral("MatLibre"),
+                          QStringLiteral("« %1 » a été modifié en dehors de MatLibre depuis "
+                                         "sa lecture.").arg(editeur->titre()),
+                          QMessageBox::NoButton, this);
+        QPushButton* ecraser =
+            boite.addButton(QStringLiteral("Écraser le fichier"), QMessageBox::DestructiveRole);
+        QPushButton* recharger = boite.addButton(QStringLiteral("Recharger le fichier"),
+                                                 QMessageBox::AcceptRole);
+        boite.addButton(QMessageBox::Cancel);
+        boite.setDefaultButton(QMessageBox::Cancel);
+        verificationEnCours_ = true;
+        boite.exec();
+        verificationEnCours_ = false;
+        if (boite.clickedButton() == recharger) {
+            editeur->rechargerFichier();
+            majTitreOnglet(editeur);
+            return true;
+        }
+        if (boite.clickedButton() != ecraser) return false;
+    }
+    if (!editeur->enregistrerFichier(editeur->fichier())) {
         etat_->setText(QStringLiteral("impossible d'écrire %1").arg(editeur->fichier()));
+        return false;
     }
+    etat_->setText(QStringLiteral("enregistré : %1").arg(editeur->fichier()));
+    majTitreOnglet(editeur);
+    surveillerFichiers();
+    rafraichirListeFichiers();
+    QMetaObject::invokeMethod(moteur_, "reindexer", Qt::QueuedConnection);
+    return true;
+}
+
+// --- les fichiers modifiés ailleurs -----------------------------------------
+
+void FenetrePrincipale::surveillerFichiers() {
+    QStringList voulus;
+    for (int k = 0; k < onglets_->count(); ++k) {
+        auto* e = qobject_cast<Editeur*>(onglets_->widget(k));
+        if (e && !e->fichier().isEmpty() && QFileInfo::exists(e->fichier()))
+            voulus << e->fichier();
+    }
+    // Un fichier remplacé — la façon d'écrire de bien des éditeurs — sort
+    // de la surveillance : on l'y remet.
+    const QStringList suivis = surveillance_->files();
+    for (const QString& f : suivis)
+        if (!voulus.contains(f)) surveillance_->removePath(f);
+    for (const QString& f : voulus)
+        if (!suivis.contains(f)) surveillance_->addPath(f);
+}
+
+void FenetrePrincipale::verifierFichiersOuverts() {
+    // Une boîte de question en attente ouvre une boucle d'événements : on
+    // ne repose pas la question par-dessus.
+    if (verificationEnCours_) return;
+    verificationEnCours_ = true;
+    QVector<QPointer<Editeur>> editeurs;
+    for (int k = 0; k < onglets_->count(); ++k)
+        if (auto* e = qobject_cast<Editeur*>(onglets_->widget(k))) editeurs << e;
+    for (const QPointer<Editeur>& e : editeurs) {
+        if (e.isNull()) continue;
+        const Editeur::Disque etat = e->etatDisque();
+        if (etat == Editeur::Disque::Inchange) continue;
+        if (etat == Editeur::Disque::Disparu) {
+            // Le texte n'existe plus que dans l'éditeur : il redevient un
+            // travail à enregistrer.
+            e->accepterDisque();
+            e->document()->setModified(true);
+            etat_->setText(QStringLiteral("« %1 » a été supprimé du disque").arg(e->titre()));
+            continue;
+        }
+        const bool modifie = e->document()->isModified();
+        if (modifie || !rechargerSeul_) {
+            onglets_->setCurrentWidget(e);
+            QMessageBox boite(
+                QMessageBox::Question, QStringLiteral("MatLibre"),
+                modifie ? QStringLiteral("« %1 » a été modifié en dehors de MatLibre, et "
+                                         "l'éditeur a des modifications non enregistrées.\n"
+                                         "Recharger le fichier les perd.").arg(e->titre())
+                        : QStringLiteral("« %1 » a été modifié en dehors de MatLibre. Le "
+                                         "recharger ?").arg(e->titre()),
+                QMessageBox::NoButton, this);
+            QPushButton* recharger = boite.addButton(QStringLiteral("Recharger le fichier"),
+                                                     QMessageBox::DestructiveRole);
+            QPushButton* garder = boite.addButton(QStringLiteral("Garder ma version"),
+                                                  QMessageBox::RejectRole);
+            boite.setDefaultButton(garder);
+            boite.setEscapeButton(garder);
+            boite.exec();
+            if (e.isNull()) continue;
+            if (boite.clickedButton() != recharger) {
+                // Le choix vaut pour cet état du fichier : ni question de
+                // plus, ni seconde question à l'enregistrement.
+                e->accepterDisque();
+                e->document()->setModified(true);
+                continue;
+            }
+        }
+        if (e->rechargerFichier()) {
+            majTitreOnglet(e);
+            etat_->setText(QStringLiteral("rechargé : %1").arg(e->fichier()));
+            QMetaObject::invokeMethod(moteur_, "reindexer", Qt::QueuedConnection);
+        }
+    }
+    verificationEnCours_ = false;
+    surveillerFichiers();
+}
+
+void FenetrePrincipale::changeEvent(QEvent* evenement) {
+    QMainWindow::changeEvent(evenement);
+    if (evenement->type() == QEvent::ActivationChange && isActiveWindow() && minuterieFichiers_)
+        minuterieFichiers_->start();
 }
 
 void FenetrePrincipale::enregistrerSous() {
@@ -795,11 +1073,13 @@ void FenetrePrincipale::enregistrerSous() {
     if (!editeur) return;
     QString chemin = QFileDialog::getSaveFileName(
         this, QStringLiteral("Enregistrer le script"),
-        QDir(dossierCourant_).filePath(QStringLiteral("sans-titre.m")),
+        editeur->fichier().isEmpty() ? QDir(dossierCourant_).filePath(editeur->titre())
+                                     : editeur->fichier(),
         QStringLiteral("Scripts MATLAB (*.m)"));
     if (chemin.isEmpty()) return;
     if (editeur->enregistrerFichier(chemin)) {
-        onglets_->setTabText(onglets_->currentIndex(), QFileInfo(chemin).fileName());
+        majTitreOnglet(editeur);
+        surveillerFichiers();
         etat_->setText(QStringLiteral("enregistré : %1").arg(chemin));
         rafraichirListeFichiers();
         QMetaObject::invokeMethod(moteur_, "reindexer", Qt::QueuedConnection);
@@ -816,12 +1096,12 @@ void FenetrePrincipale::executerScript() {
     if (editeur->fichier().isEmpty()) {
         enregistrerSous();
         if (editeur->fichier().isEmpty()) return;
-    } else if (editeur->document()->isModified()) {
-        editeur->enregistrerFichier(editeur->fichier());
+    } else if (editeur->document()->isModified() && !enregistrerEditeur(editeur)) {
+        return;
     }
     // On passe par run('chemin') et non par le nom du fichier : un fichier
-    // dont le nom n'est pas un identifiant MATLAB — « sans-titre.m », que
-    // le bureau propose par defaut — donnerait sinon « Unrecognized
+    // dont le nom n'est pas un identifiant MATLAB — « sans-titre.m » —
+    // donnerait sinon « Unrecognized
     // function or variable 'sans' ». run accepte n'importe quel chemin, et
     // n'exige pas que le dossier soit sur le chemin de recherche.
     QString chemin = QDir::toNativeSeparators(editeur->fichier());
@@ -837,8 +1117,8 @@ void FenetrePrincipale::executerEtChronometrer() {
     if (editeur->fichier().isEmpty()) {
         enregistrerSous();
         if (editeur->fichier().isEmpty()) return;
-    } else if (editeur->document()->isModified()) {
-        editeur->enregistrerFichier(editeur->fichier());
+    } else if (editeur->document()->isModified() && !enregistrerEditeur(editeur)) {
+        return;
     }
     if (occupe_) {
         if (!refusOccupeDit_) {
@@ -999,7 +1279,8 @@ void FenetrePrincipale::envoyer(const QString& commande) {
         }
         return;
     }
-    console_->poserInvite();
+    if (enPause_) console_->poserInvite(QStringLiteral("K>> "));
+    else console_->poserInvite();
     // La commande remplace la saisie : une correction proposée (« Did you
     // mean: ») ou un début de frappe s'y colleraient sinon.
     console_->proposerSaisie(commande);
@@ -1064,19 +1345,230 @@ void FenetrePrincipale::surCommandeFinie() {
         correctionEnAttente_.clear();
     }
     envoyerAttenteSimulink();
+    envoyerAttenteVariables();
 }
 
 void FenetrePrincipale::surEspaceTravail(const QVector<LigneEspaceTravail>& lignes) {
     if (enPause_) console_->poserInvite(QStringLiteral("K>> "));
+    envoiVariables_ = false;
     tableVariables_->setRowCount(lignes.size());
     nomsVariables_.clear();
     for (int k = 0; k < lignes.size(); ++k) {
-        tableVariables_->setItem(k, 0, new QTableWidgetItem(lignes[k].nom));
-        tableVariables_->setItem(k, 1, new QTableWidgetItem(lignes[k].valeur));
-        tableVariables_->setItem(k, 2, new QTableWidgetItem(lignes[k].taille));
-        tableVariables_->setItem(k, 3, new QTableWidgetItem(lignes[k].classe));
-        nomsVariables_ << lignes[k].nom;
+        const LigneEspaceTravail& l = lignes[k];
+        for (int j = 0; j < COLONNES_ESPACE; ++j) {
+            QTableWidgetItem* case_ = tableVariables_->item(k, j);
+            if (!case_) tableVariables_->setItem(k, j, case_ = new QTableWidgetItem);
+            bool modifiable = j == ColNom;
+            QString texte;
+            switch (j) {
+                case ColNom: texte = l.nom; break;
+                case ColValeur:
+                    texte = l.valeur;
+                    modifiable = !l.source.isNull();
+                    case_->setData(Qt::UserRole, modifiable ? QVariant(l.source) : QVariant());
+                    break;
+                case ColTaille: texte = l.taille; break;
+                case ColClasse: texte = l.classe; break;
+                case ColOctets: texte = QString::number(l.octets, 'f', 0); break;
+                default:
+                    if (l.statistiques.calculees)
+                        texte = nombreCourt(l.statistiques.valeurs[j - ColStatistiques]);
+            }
+            if (case_->text() != texte) case_->setText(texte);
+            case_->setFlags(modifiable ? case_->flags() | Qt::ItemIsEditable
+                                       : case_->flags() & ~Qt::ItemIsEditable);
+        }
+        nomsVariables_ << l.nom;
     }
+    variables_->definirNoms(nomsVariables_);
+    if (enPause_) envoyerAttenteVariables();
+}
+
+// --- l'éditeur de variables -------------------------------------------------
+
+void FenetrePrincipale::ouvrirVariable(const QString& expression) {
+    centre_->setTabVisible(1, true);
+    centre_->setCurrentWidget(variables_);
+    variables_->ouvrir(expression);
+}
+
+void FenetrePrincipale::suivreVariables() {
+    if (variables_->nombreOnglets() > 0) {
+        centre_->setTabVisible(1, true);
+        centre_->setCurrentWidget(variables_);
+    }
+    versFileFigures([m = moteur_, s = variables_->suivis()] { m->suivreVariables(s); });
+}
+
+void FenetrePrincipale::surVariablesRelevees(const QVector<VueVariable>& vues) {
+    variables_->poser(vues);
+}
+
+void FenetrePrincipale::envoyerDeVariables(const QString& commande) {
+    attenteVariables_ << commande;
+    envoyerAttenteVariables();
+}
+
+// Une par une : chacune porte sur ce que la précédente a laissé. A un point
+// d'arrêt, la commande s'évalue dans l'espace de travail de l'arrêt, celui
+// que l'éditeur montre alors ; il n'a de place que pour une à la fois.
+void FenetrePrincipale::envoyerAttenteVariables() {
+    if (attenteVariables_.isEmpty() || envoiVariables_ || (occupe_ && !enPause_)) return;
+    if (enPause_ && !moteur_->endormi()) return;
+    envoiVariables_ = true;
+    envoyer(attenteVariables_.takeFirst());
+}
+
+void FenetrePrincipale::surEditionDemandee(const QString& fichier) {
+    if (fichier.isEmpty()) {
+        nouveauFichier();
+        return;
+    }
+    if (!QFileInfo::exists(fichier)) {
+        const auto reponse = QMessageBox::question(
+            this, QStringLiteral("MatLibre"),
+            QStringLiteral("Le fichier « %1 » n'existe pas. Le créer ?")
+                .arg(QDir::toNativeSeparators(fichier)));
+        if (reponse != QMessageBox::Yes) return;
+        QFile f(fichier);
+        if (!f.open(QIODevice::WriteOnly)) {
+            etat_->setText(QStringLiteral("impossible d'écrire %1").arg(fichier));
+            return;
+        }
+        f.close();
+        rafraichirListeFichiers();
+        QMetaObject::invokeMethod(moteur_, "reindexer", Qt::QueuedConnection);
+    }
+    ouvrirFichier(fichier);
+}
+
+// --- l'espace de travail ----------------------------------------------------
+
+QStringList FenetrePrincipale::variablesChoisies() const {
+    QStringList noms;
+    for (int k = 0; k < tableVariables_->rowCount(); ++k)
+        if (tableVariables_->selectionModel()->isRowSelected(k))
+            if (QTableWidgetItem* i = tableVariables_->item(k, ColNom)) noms << i->text();
+    return noms;
+}
+
+void FenetrePrincipale::renommerVariable(const QString& ancien, const QString& nouveau) {
+    if (nouveau == ancien || nouveau.isEmpty()) return;
+    if (!estNomValide(nouveau)) {
+        etat_->setText(QStringLiteral("« %1 » n'est pas un nom de variable").arg(nouveau));
+        return;
+    }
+    if (nomsVariables_.contains(nouveau)) {
+        etat_->setText(QStringLiteral("la variable « %1 » existe déjà").arg(nouveau));
+        return;
+    }
+    envoyerDeVariables(QStringLiteral("%1 = %2; clear %2").arg(nouveau, ancien));
+}
+
+void FenetrePrincipale::dupliquerVariables() {
+    QStringList commandes, pris = nomsVariables_;
+    for (const QString& nom : variablesChoisies()) {
+        QString copie = nom + QStringLiteral("Copy");
+        for (int k = 1; pris.contains(copie); ++k)
+            copie = nom + QStringLiteral("Copy%1").arg(k);
+        pris << copie;
+        commandes << QStringLiteral("%1 = %2;").arg(copie, nom);
+    }
+    if (!commandes.isEmpty()) envoyerDeVariables(commandes.join(QLatin1Char(' ')));
+}
+
+void FenetrePrincipale::supprimerVariables() {
+    const QStringList noms = variablesChoisies();
+    if (!noms.isEmpty())
+        envoyerDeVariables(QStringLiteral("clear ") + noms.join(QLatin1Char(' ')));
+}
+
+void FenetrePrincipale::enregistrerVariables() {
+    const QStringList noms = variablesChoisies();
+    if (noms.isEmpty()) return;
+    QString chemin = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Enregistrer les variables"),
+        QDir(dossierCourant_).filePath(QStringLiteral("matlab.mat")),
+        QStringLiteral("Fichiers MAT (*.mat)"));
+    if (chemin.isEmpty()) return;
+    chemin.replace(QLatin1Char('\''), QStringLiteral("''"));
+    QString commande = QStringLiteral("save('%1'").arg(chemin);
+    for (const QString& nom : noms) commande += QStringLiteral(",'%1'").arg(nom);
+    envoyerDeVariables(commande + QStringLiteral(")"));
+}
+
+void FenetrePrincipale::menuEspaceTravail(const QPoint& position) {
+    QMenu menu(this);
+    if (QTableWidgetItem* vise = tableVariables_->itemAt(position)) {
+        const int ligne = vise->row();
+        if (!tableVariables_->selectionModel()->isRowSelected(ligne))
+            tableVariables_->selectRow(ligne);
+        const QStringList noms = variablesChoisies();
+        menu.addAction(QStringLiteral("Ouvrir la sélection"), this, [this, noms] {
+            for (const QString& nom : noms) ouvrirVariable(nom);
+        });
+        menu.addSeparator();
+        QAction* renommer = menu.addAction(QStringLiteral("Renommer"), this, [this, ligne] {
+            tableVariables_->editItem(tableVariables_->item(ligne, ColNom));
+        });
+        renommer->setEnabled(noms.size() == 1);
+        QAction* valeur = menu.addAction(QStringLiteral("Changer la valeur"), this, [this, ligne] {
+            tableVariables_->editItem(tableVariables_->item(ligne, ColValeur));
+        });
+        valeur->setEnabled(noms.size() == 1 &&
+                           tableVariables_->item(ligne, ColValeur)->flags() & Qt::ItemIsEditable);
+        menu.addAction(QStringLiteral("Dupliquer"), this, &FenetrePrincipale::dupliquerVariables);
+        menu.addAction(QStringLiteral("Supprimer"), this, &FenetrePrincipale::supprimerVariables);
+        menu.addAction(QStringLiteral("Enregistrer la sélection…"), this,
+                       &FenetrePrincipale::enregistrerVariables);
+        menu.addSeparator();
+    }
+    menu.addAction(QStringLiteral("Nouvelle variable"), variables_,
+                   &EditeurVariables::nouvelleVariable);
+    menu.addAction(QStringLiteral("Vider l'espace de travail"), this,
+                   [this] { envoyerDeVariables(QStringLiteral("clear")); });
+    menu.exec(tableVariables_->viewport()->mapToGlobal(position));
+}
+
+void FenetrePrincipale::menuColonnesEspace(const QPoint& position) {
+    QMenu menu(this);
+    for (int j = 1; j < COLONNES_ESPACE; ++j) {
+        QAction* a = menu.addAction(QString::fromUtf8(TITRES_ESPACE[j]));
+        a->setCheckable(true);
+        a->setChecked(!tableVariables_->isColumnHidden(j));
+        connect(a, &QAction::toggled, this, [this, j](bool v) { montrerColonneEspace(j, v); });
+    }
+    menu.addSeparator();
+    QAction* nan = menu.addAction(QStringLiteral("Ignorer les NaN dans les statistiques"));
+    nan->setCheckable(true);
+    nan->setChecked(ignorerNaN_);
+    connect(nan, &QAction::toggled, this, [this](bool v) {
+        ignorerNaN_ = v;
+        QSettings().setValue(QStringLiteral("espaceTravail/ignorerNaN"), v);
+        reglerStatistiques();
+    });
+    menu.exec(tableVariables_->horizontalHeader()->mapToGlobal(position));
+}
+
+void FenetrePrincipale::montrerColonneEspace(int colonne, bool visible) {
+    if (colonne < 1 || colonne >= COLONNES_ESPACE) return;
+    tableVariables_->setColumnHidden(colonne, !visible);
+    QStringList montrees;
+    for (int j = 1; j < COLONNES_ESPACE; ++j)
+        if (!tableVariables_->isColumnHidden(j)) montrees << QString::number(j);
+    QSettings().setValue(QStringLiteral("espaceTravail/colonnes"), montrees);
+    if (colonne >= ColStatistiques) reglerStatistiques();
+}
+
+// Les statistiques ne se calculent que si une colonne les montre : un
+// million de points à trier après chaque commande se sentirait.
+void FenetrePrincipale::reglerStatistiques() {
+    bool montrees = false;
+    for (int j = ColStatistiques; j < COLONNES_ESPACE; ++j)
+        montrees = montrees || !tableVariables_->isColumnHidden(j);
+    versFileFigures([m = moteur_, montrees, nan = ignorerNaN_] {
+        m->reglerStatistiques(montrees, nan);
+    });
 }
 
 // Ce que la tabulation propose dans la console.
@@ -1630,6 +2122,7 @@ void FenetrePrincipale::surArret(const QString& fichier, int ligne) {
     etat_->setText(QStringLiteral("arrêté ligne %1").arg(ligne));
     if (Editeur* e = editeurDuFichier(fichier)) {
         onglets_->setCurrentWidget(e);
+        centre_->setCurrentWidget(onglets_);
         e->definirLigneArret(ligne);
     }
     // L'invite passe à « K>> », comme MATLAB : on peut regarder et
@@ -1640,6 +2133,9 @@ void FenetrePrincipale::surArret(const QString& fichier, int ligne) {
 
 void FenetrePrincipale::surReprise() {
     enPause_ = false;
+    // Ce qui attendait portait sur les variables de l'arrêt.
+    attenteVariables_.clear();
+    envoiVariables_ = false;
     if (simulink_) simulink_->definirArretDebogueur(false);
     activerCommandesDebogueur(false);
     poserOccupe(occupe_);
@@ -1747,7 +2243,7 @@ bool FenetrePrincipale::peutFermerOnglet(int index) {
     auto reponse = QMessageBox::question(
         this, QStringLiteral("MatLibre"),
         QStringLiteral("« %1 » a été modifié. Enregistrer les modifications ?")
-            .arg(onglets_->tabText(index)),
+            .arg(e->titre()),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     if (reponse == QMessageBox::Discard) return true;
     if (reponse != QMessageBox::Save) return false;
@@ -1755,7 +2251,7 @@ bool FenetrePrincipale::peutFermerOnglet(int index) {
     enregistrer();
     if (e->document()->isModified()) {
         etat_->setText(QStringLiteral("« %1 » n'a pas été enregistré")
-                           .arg(onglets_->tabText(index)));
+                           .arg(e->titre()));
         return false;
     }
     return true;
