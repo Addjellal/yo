@@ -510,9 +510,12 @@ q = lu.neufs(2);
 q.n = 12;
 assert(isequal([lu.neufs.n], [0 12]) && isequal(lu.carres(4).cote, 9), 'relus d''un fichier MAT');
 clear a b neufs q carres h lu range boite vides rangs tourne decale seul meme serie
-% Une propriete Dependent se montre, avec la valeur que rend son accesseur.
-montre = evalc('j = JsonEssai()');
-assert(~isempty(regexp(montre, 'a: 1\s+b: ''x''\s+double: 2\s*$', 'once')), montre);
+% L'affichage appelle les accesseurs, ceux des proprietes Dependent aussi ;
+% celle dont l'accesseur echoue ne se montre pas.
+montre = evalc('j = AfficheAccesseurEssai()');
+assert(~isempty(regexp(montre, 'cote: 2\s+aire: 4\s+texte: ''\[a\]''\s*$', 'once')), montre);
+montre = evalc('j = [j j]');
+assert(~isempty(regexp(montre, 'cote\s+aire\s+perdue\s+texte\s*$', 'once')), montre);
 clear j montre
 disp('tableaux d''objets poignees : ok');
 

@@ -309,13 +309,46 @@ void Interpreteur::verifierInstanciation(const DefinitionClasse& def) {
 
 Valeur Interpreteur::vueVisible(const Valeur& v) {
     if (v.classe != Classe::Objet || !v.st) return v;
+    if (v.poigneeObjet && v.st->suppression == ChampsStructure::Suppression::Faite) return v;
     auto def = classeDe(v);
-    if (!def || !def->membresMasques) return v;
+    if (!def) return v;
+    // « When displaying an object, MATLAB calls any defined get methods for
+    // the properties it displays » — les propriétés Dependent en sont —, et
+    // « if a get method errors, MATLAB suppresses the error and omits that
+    // property ». Un tableau ne montre que les noms.
+    auto calculee = [&](const std::string& nom) {
+        return contient(def->dependantes, nom) || def->aMethode("get." + nom);
+    };
+    bool accesseurs = false;
+    for (const auto& nom : def->ordreDeclaration) accesseurs = accesseurs || calculee(nom);
+    if (!def->membresMasques && !accesseurs) return v;
     // Une copie, qui ne partage rien avec l'objet : un objet poignée garde
     // ses champs.
-    Valeur vue = v;
-    vue.st = std::make_shared<ChampsStructure>(*v.st);
-    vue.poigneeObjet = false;
+    Valeur vue = v.enColonnes();
+    if (accesseurs) {
+        std::vector<std::string> ordre;
+        for (const auto& nom : def->ordreDeclaration) {
+            if (!def->proprieteVisible(nom)) continue;
+            if (calculee(nom)) {
+                std::vector<Valeur> valeurs(v.nelem(), Valeur::vide());
+                if (v.nelem() == 1) {
+                    try {
+                        valeurs[0] = lireProprieteObjet(v, nom);
+                    } catch (const ErreurMatlab&) {
+                        vue.retirerChamp(nom);
+                        continue;
+                    }
+                }
+                vue.st->champs[nom] = std::move(valeurs);
+            } else if (!vue.st->champs.count(nom)) {
+                continue;
+            }
+            ordre.push_back(nom);
+        }
+        for (const auto& nom : vue.st->ordre)
+            if (!contient(ordre, nom)) ordre.push_back(nom);
+        vue.st->ordre = std::move(ordre);
+    }
     for (const auto& kv : def->attributsProprietes)
         if (!def->proprieteVisible(kv.first)) vue.retirerChamp(kv.first);
     return vue;

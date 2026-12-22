@@ -981,6 +981,7 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 while (!fini() && jeton().genre != Genre::NouvelleLigne &&
                        !jeton().estOp("=") && !jeton().estOp(";"))
                     avancer();
+                c->ordreDeclaration.push_back(nom);
                 if (dependantes) c->dependantes.push_back(nom);
                 else c->ordreProprietes.push_back(nom);
                 if (constantes) c->constantes.push_back(nom);

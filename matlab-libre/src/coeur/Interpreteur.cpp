@@ -1162,6 +1162,10 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
         }
         for (const auto& q : def->ordreProprietes) ordre.push_back(q);
         def->ordreProprietes = ordre;
+        ordre = parent->ordreDeclaration;
+        for (const auto& q : def->ordreDeclaration)
+            if (std::find(ordre.begin(), ordre.end(), q) == ordre.end()) ordre.push_back(q);
+        def->ordreDeclaration = ordre;
         for (const auto& kv : parent->defauts)
             if (!def->defauts.count(kv.first)) {
                 def->defauts[kv.first] = kv.second;
