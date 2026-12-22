@@ -1,4 +1,5 @@
-// Images.cpp — le format PNG, en lecture et en écriture, sans bibliothèque.
+// Images.cpp — les formats PNG et JPEG, en lecture et en écriture, sans
+// bibliothèque : le PNG ici, le JPEG dans Jpeg.cpp.
 //
 // Un PNG est une signature de huit octets suivie de morceaux (chunks) :
 // IHDR dit la taille et la nature des pixels, PLTE porte une palette,
@@ -30,6 +31,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Jpeg.h"
 
 namespace matlibre {
 
@@ -450,11 +452,108 @@ FONCTION(fnPngEcrire) {
     return {};
 }
 
+// --- JPEG -------------------------------------------------------------------
+
+Valeur imageOctetsEnValeur(const ImageOctets& im) {
+    const std::size_t H = (std::size_t)im.hauteur, L = (std::size_t)im.largeur;
+    const std::size_t n = (std::size_t)im.canaux;
+    Valeur X = tableau(Classe::UInt8, n == 1 ? Dims{im.hauteur, im.largeur}
+                                             : Dims{im.hauteur, im.largeur, im.canaux});
+    for (std::size_t c = 0; c < n; ++c)
+        for (std::size_t x = 0; x < L; ++x)
+            for (std::size_t y = 0; y < H; ++y)
+                X.re[y + x * H + c * H * L] = im.octets[(y * L + x) * n + c];
+    return X;
+}
+
+ImageOctets valeurEnImageOctets(const Valeur& X) {
+    ImageOctets im;
+    im.hauteur = X.nlignes();
+    im.largeur = X.dims.size() >= 2 ? X.dims[1] : 1;
+    im.canaux = X.dims.size() >= 3 ? X.dims[2] : 1;
+    if (X.classe != Classe::UInt8 || X.dims.size() > 3 || (im.canaux != 1 && im.canaux != 3) ||
+        im.hauteur < 1 || im.largeur < 1)
+        erreur("MATLAB:imagesci:writejpg:wrongImageDimensions",
+               "The image must be M-by-N (grayscale) or M-by-N-by-3 (truecolor).");
+    const std::size_t H = (std::size_t)im.hauteur, L = (std::size_t)im.largeur;
+    const std::size_t n = (std::size_t)im.canaux;
+    im.octets.resize(H * L * n);
+    for (std::size_t c = 0; c < n; ++c)
+        for (std::size_t x = 0; x < L; ++x)
+            for (std::size_t y = 0; y < H; ++y)
+                im.octets[(y * L + x) * n + c] = (unsigned char)X.re[y + x * H + c * H * L];
+    return im;
+}
+
+// [X, TRONQUE, ORIENTATION] = MATLIBRE_JPEG_LIRE(FICHIER)
+FONCTION(fnJpegLire) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_jpeg_lire");
+    const std::string fichier = args[0].versTexte();
+    const std::string donnees = lireFichierBinaire(fichier);
+    bool tronque = false;
+    const ImageOctets im = decoderJPEG(donnees, fichier, &tronque);
+    return {imageOctetsEnValeur(im), Valeur::booleen(tronque),
+            Valeur::scalaire(enteteJPEG(donnees, fichier).orientation)};
+}
+
+// S = MATLIBRE_JPEG_ENTETE(FICHIER) : ce qu'en dit IMFINFO.
+FONCTION(fnJpegEntete) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_jpeg_entete");
+    const std::string fichier = args[0].versTexte();
+    const EnteteJpeg e = enteteJPEG(lireFichierBinaire(fichier), fichier);
+    Valeur s = Valeur::structureVide();
+    s.poserChamp("Width", Valeur::scalaire(e.largeur));
+    s.poserChamp("Height", Valeur::scalaire(e.hauteur));
+    s.poserChamp("NumberOfSamples", Valeur::scalaire(e.canaux));
+    s.poserChamp("Precision", Valeur::scalaire(e.precision));
+    s.poserChamp("Progressive", Valeur::booleen(e.progressif));
+    s.poserChamp("Orientation", Valeur::scalaire(e.orientation));
+    Valeur c = Valeur::celluleDims({(int)e.commentaires.size(), e.commentaires.empty() ? 0 : 1});
+    for (std::size_t k = 0; k < e.commentaires.size(); ++k)
+        c.cellules[k] = Valeur::texte(e.commentaires[k]);
+    s.poserChamp("Comment", c);
+    return {s};
+}
+
+// MATLIBRE_JPEG_ECRIRE(X, FICHIER, QUALITE, COMMENTAIRES) : X est uint8,
+// COMMENTAIRES une cellule de textes. Sans FICHIER (vide), rend les octets.
+FONCTION(fnJpegEcrire) {
+    INUTILISE
+    exigerArguments(args, 3, 4, "matlibre_jpeg_ecrire");
+    std::vector<std::string> commentaires;
+    if (args.size() > 3)
+        for (const Valeur& c : args[3].cellules) commentaires.push_back(c.versTexte());
+    const std::string sortie =
+        encoderJPEG(valeurEnImageOctets(args[0]), (int)std::lround(args[2].scal()), commentaires);
+    const std::string fichier = args[1].versTexte();
+    if (fichier.empty()) {
+        Valeur v = tableau(Classe::UInt8, {(int)sortie.size(), 1});
+        for (std::size_t k = 0; k < sortie.size(); ++k) v.re[k] = (unsigned char)sortie[k];
+        return {v};
+    }
+    std::ofstream f(fichier, std::ios::binary);
+    if (!f)
+        erreur("MATLAB:imagesci:imwrite:fileOpen",
+               "Unable to open file \"" + fichier + "\" for writing.");
+    f.write(sortie.data(), (std::streamsize)sortie.size());
+    if (!f)
+        erreur("MATLAB:imagesci:imwrite:fileWrite", "Unable to write file \"" + fichier + "\".");
+    return {};
+}
+
 void enregistrerImages(Interpreteur& it) {
     it.enregistrer("matlibre_png_lire", fnPngLire, "images",
                    "matlibre_png_lire  Lit un fichier PNG (interne a IMREAD).");
     it.enregistrer("matlibre_png_ecrire", fnPngEcrire, "images",
                    "matlibre_png_ecrire  Ecrit un fichier PNG (interne a IMWRITE).");
+    it.enregistrer("matlibre_jpeg_lire", fnJpegLire, "images",
+                   "matlibre_jpeg_lire  Lit un fichier JPEG (interne a IMREAD).");
+    it.enregistrer("matlibre_jpeg_entete", fnJpegEntete, "images",
+                   "matlibre_jpeg_entete  L'en-tete d'un JPEG (interne a IMFINFO).");
+    it.enregistrer("matlibre_jpeg_ecrire", fnJpegEcrire, "images",
+                   "matlibre_jpeg_ecrire  Ecrit un fichier JPEG (interne a IMWRITE).");
 }
 
 }  // namespace matlibre

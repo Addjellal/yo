@@ -651,16 +651,16 @@ assert(isequal(size(ycbcr2rgb(rand(4, 5, 3))), [4 5 3]));
 %% ------------- IMWRITE refuse un format qu'il ne sait pas ecrire
 % Il ecrivait un PGM en texte sous n'importe quel nom : « image.png »
 % n'etait pas un PNG, et aucun autre logiciel ne l'ouvrait. Le PNG s'ecrit
-% desormais pour de bon ; un JPEG, que MatLibre n'ecrit pas, est refuse.
+% desormais pour de bon ; un TIFF, que MatLibre n'ecrit pas, est refuse.
 dossierImages = tempname();
 mkdir(dossierImages);
 try
-    imwrite(uint8(magic(8)), fullfile(dossierImages, 'image.jpg'));
-    assert(false, 'un JPEG ne doit pas etre ecrit en PGM');
+    imwrite(uint8(magic(8)), fullfile(dossierImages, 'image.tif'));
+    assert(false, 'un TIFF ne doit pas etre ecrit en PGM');
 catch e
     assert(strcmp(e.identifier, 'MATLAB:imagesci:imwrite:fileFormat'), e.identifier);
 end
-assert(~isfile(fullfile(dossierImages, 'image.jpg')), 'aucun fichier trompeur');
+assert(~isfile(fullfile(dossierImages, 'image.tif')), 'aucun fichier trompeur');
 imwrite(uint8(magic(8)), fullfile(dossierImages, 'image.pgm'));
 assert(isequal(imread(fullfile(dossierImages, 'image.pgm')), uint8(magic(8))));
 imwrite(uint8(magic(8)), fullfile(dossierImages, 'sansExtension'), 'pgm');
