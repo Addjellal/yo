@@ -11,6 +11,7 @@
 #include "matlibre/Analyseur.h"
 #include "matlibre/Lexeur.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -133,7 +134,10 @@ std::vector<Valeur> appliquerSur(Interpreteur& it, const Valeur& fonction,
                                  const std::vector<Valeur>& entrees, bool cellule,
                                  const Options& options, int nargout, const Dims& forme,
                                  std::size_t n) {
+    // Sans sortie demandée, FONCTION peut n'en rendre aucune : « arrayfun(
+    // @(x) disp(x), 1:3) » affiche, et ne range rien.
     int sorties = std::max(1, nargout);
+    bool rendu = nargout > 0 || n == 0;
     std::vector<std::vector<Valeur>> resultats((std::size_t)sorties);
     for (std::size_t i = 0; i < n; ++i) {
         std::vector<Valeur> appel;
@@ -145,7 +149,7 @@ std::vector<Valeur> appliquerSur(Interpreteur& it, const Valeur& fonction,
         }
         std::vector<Valeur> r;
         try {
-            r = it.appelerValeur(fonction, appel, sorties);
+            r = it.appelerValeur(fonction, appel, nargout);
         } catch (const ErreurMatlab& e) {
             if (options.gestionnaire.classe != Classe::Fonction) throw;
             Valeur info = Valeur::structureVide();
@@ -154,30 +158,50 @@ std::vector<Valeur> appliquerSur(Interpreteur& it, const Valeur& fonction,
             info.poserChamp("index", Valeur::scalaire((double)(i + 1)));
             std::vector<Valeur> appelGestion = {info};
             for (auto& a : appel) appelGestion.push_back(a);
-            r = it.appelerValeur(options.gestionnaire, appelGestion, sorties);
+            r = it.appelerValeur(options.gestionnaire, appelGestion, nargout);
         }
+        rendu = rendu || !r.empty();
         for (int s = 0; s < sorties; ++s)
             resultats[(std::size_t)s].push_back((std::size_t)s < r.size() ? r[(std::size_t)s]
                                                                           : Valeur::vide());
     }
+    if (!rendu) return {};
     std::vector<Valeur> sortiesFinales;
     for (int s = 0; s < sorties; ++s) {
         if (options.uniforme) {
-            Valeur v = Valeur::matriceDims(forme);
-            bool logique = true;
+            const std::vector<Valeur>& rendus = resultats[(std::size_t)s];
+            // « func must return scalars of the same data type, or arrayfun
+            // errors with this option » : la classe du premier est celle du
+            // tableau, un texte pour des caractères, un tableau d'objets
+            // pour des objets.
             for (std::size_t i = 0; i < n; ++i) {
-                const Valeur& e = resultats[(std::size_t)s][i];
-                if (e.nelem() != 1)
+                if (rendus[i].nelem() != 1)
                     erreur("MATLAB:cellfun:NotAScalarOutput",
                            "Non-scalar in Uniform output. Set 'UniformOutput' to false.");
-                v.re[i] = e.re.empty() ? 0.0 : e.re[0];
-                if (!e.im.empty()) {
-                    v.assurerImaginaire();
-                    v.im[i] = e.im[0];
-                }
-                if (e.classe != Classe::Logique) logique = false;
+                if (rendus[i].classeNom() != rendus[0].classeNom())
+                    erreur("MatLibre:cellfun:classesDifferentes",
+                           "The function returned a value of class '" + rendus[i].classeNom() +
+                               "' at index " + std::to_string(i + 1) + ", after values of class '" +
+                               rendus[0].classeNom() + "'. Set 'UniformOutput' to false.");
             }
-            if (logique && n > 0) v.classe = Classe::Logique;
+            const Classe classe = n > 0 ? rendus[0].classe : Classe::Double;
+            const bool nombres = (classeNumerique(classe) && !classe64(classe)) ||
+                                 classe == Classe::Logique || classe == Classe::Caractere;
+            Valeur v;
+            if (nombres) {
+                v = Valeur::matriceDims(forme);
+                v.classe = classe;
+                for (std::size_t i = 0; i < n; ++i) {
+                    const Valeur& e = rendus[i];
+                    v.re[i] = e.re.empty() ? 0.0 : e.re[0];
+                    if (!e.im.empty()) {
+                        v.assurerImaginaire();
+                        v.im[i] = e.im[0];
+                    }
+                }
+            } else {
+                v = reshaperVers(concatener(rendus, 1), forme);
+            }
             sortiesFinales.push_back(v);
         } else {
             Valeur v = Valeur::celluleDims(forme);

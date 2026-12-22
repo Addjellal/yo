@@ -95,6 +95,24 @@ assert(p == 1);
 % cellfun et arrayfun.
 assert(isequal(cellfun(@numel, {'a', 'bb', 'ccc'}), [1 2 3]));
 assert(isequal(arrayfun(@(v) v^2, 1:3), [1 4 9]));
+% Sans sortie demandee, la fonction peut n'en rendre aucune.
+assert(strcmp(strtrim(evalc('arrayfun(@(v) fprintf(''%d;'', v), 1:3)')), '1;2;3;'));
+assert(strcmp(strtrim(evalc('cellfun(@(v) disp(v), {''a''})')), 'a'));
+% Le tableau a la classe des resultats, qui doit etre la meme pour tous.
+assert(strcmp(arrayfun(@(v) char(v), 65:67), 'ABC') && isa(arrayfun(@int8, 1:2), 'int8'));
+assert(isequal(arrayfun(@(v) intmax('int64') - v, int64([0 1]')), intmax('int64') - int64([0 1]')));
+assert(isequal(cellfun(@(c) string(c), {'a', 'b'; 'c', 'd'}), ["a" "b"; "c" "d"]));
+champs = arrayfun(@(v) struct('n', v), 1:3);
+assert(isstruct(champs) && isequal([champs.n], 1:3));
+leve = '';
+try
+    q = arrayfun(@(v) disp(v), []);
+    q = cellfun(@(c) c, {1, 'a'});
+catch err
+    leve = err.identifier;
+end
+assert(strcmp(leve, 'MatLibre:cellfun:classesDifferentes') && isequal(q, []));
+clear champs q
 r = cellfun(@(v) v * 2, {1, 2}, 'UniformOutput', false);
 assert(r{2} == 4);
 

@@ -375,8 +375,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   convertit pas dans le type des clés est une erreur, comme une clé
   absente donnée à `remove`. Les textes et les identifiants des erreurs
   ne sont pas dans les pages. Un objet « handle » rangé comme valeur
-  reste le même objet quand on lit une clé à la fois ; plusieurs valeurs
-  lues ensemble font un tableau, qui n'en porte que des copies.
+  reste le même objet, lu seul ou avec d'autres.
+- **`arrayfun`, `cellfun`** sans `'UniformOutput'` : des résultats de
+  classes différentes sont une erreur, comme le dit la page, qui n'en
+  donne pas le texte ; des cellules d'un élément se concatènent, « array
+  of any data type ». Sans sortie demandée (`arrayfun(@(x) disp(x), 1:3)`),
+  la fonction peut n'en rendre aucune : la page ne le dit pas.
 - **`textscan`** suit les exemples de sa page. Elle ne dit pas ce que
   `%d` fait d'un nombre à virgule (arrondi, comme `int32`), ni si les
   blancs qui suivent un champ `%s` borné par un délimiteur sont gardés
