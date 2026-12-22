@@ -276,6 +276,10 @@ assert(toc(debut) < 5);
 drawnow
 configureCallback(c, 'off');
 assert(numel(compte('texte')) > 4);
+% Chaque rappel a lu une ligne « x » et en a fait envoyer deux : on attend
+% celles qui sont encore en route avant de les jeter.
+lues = numel(compte('texte')) / 2;
+attendre(@() c.NumBytesAvailable == 2 * (lues + 1));
 % L'attente d'un travailleur n'appelle pas les rappels du programme.
 flush(c, 'input');
 compte('texte') = '';
