@@ -873,6 +873,20 @@ FONCTION(fnSubsref) {
                "The second argument to subsref must be a substruct with fields "
                "'type' and 'subs'.");
     for (std::size_t k = 0; k < n; ++k) {
+        if (k > 0 && courant.classe == Classe::Objet && courant.nelem() == 1) {
+            // Un autre objet, trouve en chemin, dont la classe definit
+            // subsref : c'est elle qui lit la suite. Dans
+            // « ds.getElement(1).Values.Data », la timetable ne porte pas de
+            // propriete Data, sa methode la trouve parmi ses variables.
+            const auto def = it.classeDe(courant);
+            if (def && def->aMethode("subsref") && !it.dansMethodeDe(courant.nomObjet)) {
+                Valeur rangs = Valeur::matriceDims({1, (int)(n - k)});
+                for (std::size_t r = k; r < n; ++r) rangs.re[r - k] = (double)(r + 1);
+                std::vector<Valeur> idx{std::move(rangs)};
+                const Valeur suite = it.indexer(chaine, idx, '(');
+                return it.appelerMethode(courant, "subsref", {suite}, nargout);
+            }
+        }
         std::string genre = chaine.champ("type", k).versTexte();
         const Valeur& subs = chaine.champ("subs", k);
         if (genre == ".") {

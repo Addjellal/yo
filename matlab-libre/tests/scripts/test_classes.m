@@ -646,6 +646,10 @@ tableau = struct('v', {1, 2, 3});
 [u1, u2, u3] = subsref(tableau, substruct('.', 'v'));
 assert(isequal([u1 u2 u3], [1 2 3]), 'subsref rend la liste des champs');
 assert(isequal(subsref(tableau(2), substruct('.', 'v')), 2), 'subsref d''un seul element');
+% et une chaîne qui traverse un objet à subsref surchargé lui laisse la suite
+boite = struct('table', table([4; 5], 'VariableNames', {'Data'}));
+assert(isequal(subsref(boite, substruct('.', 'table', '.', 'Data', '()', {2})), 5), ...
+       'subsref laisse la suite à la classe de l''objet rencontré');
 disp('numArgumentsFromSubscript : ok');
 
 % « end » au bout d'une chaîne qui traverse un objet à subsref surchargé :
