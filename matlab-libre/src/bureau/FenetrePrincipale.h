@@ -28,6 +28,9 @@ class FenetreProfileur;
 class FenetreSimulink;
 class FenetreAide;
 class DialogueRecherche;
+class EditeurVariables;
+class QFileSystemWatcher;
+class QTimer;
 
 class FenetrePrincipale : public QMainWindow {
     Q_OBJECT
@@ -73,6 +76,23 @@ public:
     // Ouvre un onglet d'editeur vide, comme le bouton « Nouveau script ».
     void ouvrirNouveauScript();
 
+    // L'éditeur de variables, son onglet, et ce que ses gestes envoient :
+    // une commande attend que la console soit libre, et s'évalue à l'arrêt
+    // dans l'espace de travail de l'arrêt.
+    void ouvrirVariable(const QString& expression);
+    EditeurVariables* editeurVariables() const { return variables_; }
+    void envoyerDeVariables(const QString& commande);
+    // L'espace de travail : renommer ou changer la valeur sur place, et les
+    // colonnes qu'on montre (Octets, Min, Max...).
+    void renommerVariable(const QString& ancien, const QString& nouveau);
+    void montrerColonneEspace(int colonne, bool visible);
+    void dupliquerVariables();
+    void supprimerVariables();
+
+    // Relit les fichiers ouverts qu'un autre programme a changés. Le bureau
+    // l'appelle quand le disque bouge et quand la fenêtre reprend la main.
+    void verifierFichiersOuverts();
+
     // Vrai si l'onglet INDEX peut être fermé sans rien perdre : il n'est
     // pas modifié, ou l'utilisateur l'a enregistré, ou il a choisi de
     // l'abandonner. Faux s'il a annulé, ou si l'enregistrement n'a pas
@@ -81,6 +101,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* evenement) override;
+    void changeEvent(QEvent* evenement) override;
 
 private slots:
     void nouveauFichier();
@@ -98,6 +119,10 @@ private slots:
     void surProfil(const QVector<LigneProfil>& entrees, double duree);
     void surSortie(const QString& texte);
     void surEspaceTravail(const QVector<LigneEspaceTravail>& lignes);
+    void surVariablesRelevees(const QVector<VueVariable>& vues);
+    void surEditionDemandee(const QString& fichier);
+    void menuEspaceTravail(const QPoint& position);
+    void menuColonnesEspace(const QPoint& position);
     void surModelesSimulink(const QStringList& noms);
     void surSchemaSimulink(const SchemaSimulink& schema);
     void demanderSchemaSimulink(const QString& nom);
@@ -138,6 +163,19 @@ private:
     void construirePanneaux();
     void ecrire(const QString& texte, const QString& couleur = QString());
     void envoyer(const QString& commande);
+    void envoyerAttenteVariables();
+    void suivreVariables();
+    void reglerStatistiques();
+    QStringList variablesChoisies() const;
+    void enregistrerVariables();
+    // Un nouvel onglet d'éditeur, branché et mis devant.
+    void ajouterOnglet(Editeur* editeur);
+    void majTitreOnglet(Editeur* editeur);
+    QString nomSansTitre() const;
+    // Écrit l'onglet dans son fichier, ou demande où. Demande aussi ce
+    // qu'il faut faire quand un autre programme a changé le fichier.
+    bool enregistrerEditeur(Editeur* editeur);
+    void surveillerFichiers();
     Editeur* editeurCourant() const;
     FenetreProfileur* profileur();
     FenetreSimulink* fenetreSimulink();
@@ -150,6 +188,17 @@ private:
     Ruban* ruban_ = nullptr;
     QTabWidget* onglets_;
     ConsoleCommandes* console_;
+    QTabWidget* centre_ = nullptr;
+    EditeurVariables* variables_ = nullptr;
+    // Les commandes de l'éditeur de variables qui attendent, et vrai entre
+    // l'envoi de l'une et l'espace de travail qui en revient.
+    QStringList attenteVariables_;
+    bool envoiVariables_ = false;
+    bool ignorerNaN_ = false;
+    QFileSystemWatcher* surveillance_ = nullptr;
+    QTimer* minuterieFichiers_ = nullptr;
+    bool verificationEnCours_ = false;
+    bool rechargerSeul_ = true;
     QTableWidget* tableVariables_;
     // Le panneau « Dossier courant » : un arbre à colonnes, comme celui de
     // MATLAB — nom, taille, type — et une icône par famille de fichier.

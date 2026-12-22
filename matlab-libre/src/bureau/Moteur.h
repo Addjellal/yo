@@ -22,6 +22,7 @@
 #include <mutex>
 #include <memory>
 
+#include "VueVariable.h"
 #include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
 
@@ -35,6 +36,9 @@ struct LigneEspaceTravail {
     QString taille;
     QString classe;
     QString valeur;
+    QString source;      // la valeur à retaper ; nulle si elle ne tient pas
+    double octets = 0;
+    StatistiquesVariable statistiques;   // seulement si une colonne les montre
 };
 
 // Une entrée du profil, telle que la fenêtre du profileur la montre : la
@@ -306,6 +310,12 @@ public slots:
     // de calcul répond par un signal, sans jamais bloquer la fenêtre.
     void demanderAide(const QString& nom);
     void demanderIndexAide();
+    // Les expressions que l'éditeur de variables montre : relevées tout de
+    // suite, puis après chaque commande.
+    void suivreVariables(const QVector<SuiviVariable>& suivies);
+    // Les statistiques de l'espace de travail : seulement si on les montre,
+    // et avec ou sans les NaN.
+    void reglerStatistiques(bool calculer, bool ignorerNaN);
     // L'éditeur Simulink demande le schéma d'un modèle : le fil de
     // calcul le trace, le recopie, puis efface la figure — le schéma
     // appartient à l'éditeur, non à la liste des fenêtres de figures.
@@ -346,6 +356,10 @@ signals:
     void arreteSur(const QString& fichier, int ligne);
     void repriseEffectuee();
     void espaceTravailChange(const QVector<LigneEspaceTravail>& lignes);
+    void variablesRelevees(const QVector<VueVariable>& vues);
+    // « openvar nom » et « edit fichier », tapés dans la console.
+    void variableDemandee(const QString& expression);
+    void editionDemandee(const QString& fichier);
     // Les modeles Simulink que porte l'espace de travail : une structure a
     // champs « nom », « blocs » et « liens ». La fenetre Simulink en fait sa
     // liste, qui se met ainsi a jour comme l'espace de travail — les deux
@@ -406,6 +420,9 @@ private:
     // le calcul est arrêté dans une fonction.
     const matlibre::Valeur* variableDeBase(const std::string& nom) const;
     void publierEtat();
+    void publierVariables();
+    QVector<SuiviVariable> suivies_;
+    bool statistiques_ = false, ignorerNaN_ = false;
     void programmerLiaisons();
     bool liaisonsProgrammees_ = false;
     // Envoie a la fenetre la liste des noms qu'on peut ecrire.

@@ -256,65 +256,6 @@ std::uint64_t empreinteFigure(const Figure& f) {
     return h;
 }
 
-QString dimensionsTexte(const Valeur& v) {
-    QString s;
-    for (std::size_t k = 0; k < v.dims.size(); ++k) {
-        if (k) s += QStringLiteral("x");
-        s += QString::number(v.dims[k]);
-    }
-    return s;
-}
-
-QString classeTexte(const Valeur& v) {
-    switch (v.classe) {
-        case Classe::Double:    return QStringLiteral("double");
-        case Classe::Simple:    return QStringLiteral("single");
-        case Classe::Logique:   return QStringLiteral("logical");
-        case Classe::Caractere: return QStringLiteral("char");
-        case Classe::Chaine:    return QStringLiteral("string");
-        case Classe::Cellule:   return QStringLiteral("cell");
-        case Classe::Structure: return QStringLiteral("struct");
-        case Classe::Fonction:  return QStringLiteral("function_handle");
-        case Classe::Objet:
-            return v.nomObjet.empty() ? QStringLiteral("object")
-                                      : QString::fromStdString(v.nomObjet);
-        case Classe::Int8:      return QStringLiteral("int8");
-        case Classe::Int16:     return QStringLiteral("int16");
-        case Classe::Int32:     return QStringLiteral("int32");
-        case Classe::Int64:     return QStringLiteral("int64");
-        case Classe::UInt8:     return QStringLiteral("uint8");
-        case Classe::UInt16:    return QStringLiteral("uint16");
-        case Classe::UInt32:    return QStringLiteral("uint32");
-        case Classe::UInt64:    return QStringLiteral("uint64");
-    }
-    return QStringLiteral("double");
-}
-
-// Le resume que montre la colonne « Valeur », comme l'explorateur de
-// MATLAB : la valeur elle-meme quand elle tient, sinon sa forme. Le rendu
-// complet, avec ses « Columns 1 through 6 », n'a pas sa place dans une
-// case de tableau.
-QString resumeValeur(Interpreteur& it, const Valeur& v) {
-    if (v.estScalaire() && v.estNumerique() && !v.estComplexe()) {
-        std::ostringstream o;
-        o << v.re[0];
-        return QString::fromStdString(o.str());
-    }
-    if (v.estTexte() && v.nlignes() <= 1)
-        return QStringLiteral("'") + QString::fromStdString(v.versTexte()).left(60) +
-               QStringLiteral("'");
-    // Un petit vecteur numerique se lit d'un coup d'oeil : on le montre.
-    if (v.estNumerique() && !v.estComplexe() && v.dims.size() == 2 &&
-        (v.nlignes() == 1 || v.ncolonnes() == 1) && v.re.size() <= 8 && !v.re.empty()) {
-        QStringList morceaux;
-        for (double x : v.re) morceaux << QString::number(x, 'g', 5);
-        return QStringLiteral("[") + morceaux.join(QLatin1Char(' ')) + QStringLiteral("]");
-    }
-    // Sinon sa forme, entre chevrons, comme le fait MATLAB.
-    QString dims = dimensionsTexte(v);
-    return QStringLiteral("<%1 %2>").arg(dims, classeTexte(v));
-}
-
 }  // namespace
 
 // Le chemin de l'executable est releve ici, dans le fil graphique qui
@@ -351,6 +292,12 @@ void Moteur::demarrer() {
     // « doc nom » ouvre le navigateur d'aide au lieu d'imprimer.
     it_->crochetDocumentation = [this](const std::string& nom) {
         emit documentationDemandee(QString::fromStdString(nom));
+    };
+    it_->crochetOuvrirVariable = [this](const std::string& nom) {
+        emit variableDemandee(QString::fromStdString(nom));
+    };
+    it_->crochetEditer = [this](const std::string& fichier) {
+        emit editionDemandee(QString::fromStdString(fichier));
     };
 
     // Le crochet d'arret : appele par l'interpreteur avant l'instruction
@@ -981,9 +928,12 @@ void Moteur::publierEtat() {
         Valeur v = it_->lireVariable(nom);
         LigneEspaceTravail l;
         l.nom = QString::fromStdString(nom);
-        l.taille = dimensionsTexte(v);
-        l.classe = classeTexte(v);
+        l.taille = dimensionsTexte(dimensionsDe(*it_, v));
+        l.classe = QString::fromStdString(v.classeNom());
         l.valeur = resumeValeur(*it_, v);
+        l.source = sourceValeur(v);
+        l.octets = octetsValeur(v);
+        if (statistiques_) l.statistiques = statistiquesDe(v, ignorerNaN_);
         lignes.push_back(l);
     }
     // Les modeles sont ceux de l'espace de base : c'est la que les commandes
@@ -1002,7 +952,26 @@ void Moteur::publierEtat() {
     }
     emit espaceTravailChange(lignes);
     emit modelesSimulinkChanges(modeles);
+    publierVariables();
     publierFigures();
+}
+
+void Moteur::publierVariables() {
+    if (!it_ || suivies_.isEmpty()) return;
+    QVector<VueVariable> vues;
+    for (const SuiviVariable& s : suivies_) vues.push_back(releverVariable(*it_, s));
+    emit variablesRelevees(vues);
+}
+
+void Moteur::suivreVariables(const QVector<SuiviVariable>& suivies) {
+    suivies_ = suivies;
+    publierVariables();
+}
+
+void Moteur::reglerStatistiques(bool calculer, bool ignorerNaN) {
+    statistiques_ = calculer;
+    ignorerNaN_ = ignorerNaN;
+    publierEtat();
 }
 
 void Moteur::publierFigures() {

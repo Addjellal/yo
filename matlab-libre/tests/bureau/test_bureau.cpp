@@ -27,6 +27,7 @@
 #include <QPlainTextEdit>
 #include <QFontMetrics>
 #include <QTabWidget>
+#include <QSpinBox>
 #include <QToolButton>
 #include <QTableWidget>
 #include <QTreeWidget>
@@ -61,6 +62,7 @@
 
 #include "ConsoleCommandes.h"
 #include "Editeur.h"
+#include "EditeurVariables.h"
 #include "FenetreAide.h"
 #include "FenetreFigure.h"
 #include "FenetreProfileur.h"
@@ -4984,6 +4986,338 @@ end
             emit onglets->tabCloseRequested(onglets->indexOf(editeur));
             verifier(editeur.isNull(), "« Ne pas enregistrer » ferme l'onglet");
         }
+    }
+
+    // --- l'editeur de variables ---------------------------------------------
+    {
+        EditeurVariables* editeurV = fenetre.editeurVariables();
+        auto calme = [&] { return attendre([&] { return !fenetre.occupe(); }, 20000); };
+        auto executer = [&](const char* commande) {
+            envoyer(fenetre, QString::fromUtf8(commande));
+            calme();
+        };
+        // Change une case comme le fait une saisie, et attend la fin.
+        auto taper = [&](OngletVariable* o, int i, int j, const char* texte) {
+            const bool envoye = o->modele()->setData(o->modele()->index(i, j),
+                                                     QString::fromUtf8(texte), Qt::EditRole);
+            calme();
+            return envoye;
+        };
+        auto montre = [&](OngletVariable* o, int i, int j) {
+            return o->modele()->index(i, j).data().toString();
+        };
+        auto choisir = [&](OngletVariable* o, int i1, int j1, int i2, int j2) {
+            o->table()->selectionModel()->select(
+                QItemSelection(o->modele()->index(i1, j1), o->modele()->index(i2, j2)),
+                QItemSelectionModel::ClearAndSelect);
+            o->table()->selectionModel()->setCurrentIndex(o->modele()->index(i1, j1),
+                                                          QItemSelectionModel::NoUpdate);
+        };
+        // Verifie une condition ecrite en MATLAB, par ce que la console dit.
+        auto vrai = [&](const char* condition) {
+            executer("clc");
+            executer((std::string("if ") + condition + ", disp('OUIOUI'), end").c_str());
+            return attendre([&] {
+                return console->toPlainText().contains(QLatin1String("\nOUIOUI"));
+            }, 1500);
+        };
+
+        executer("clear; Mv = [1.5 2; 3 4]; Sv = struct('a', {{1, 'deux'}}, 'b', 5); "
+                 "Tv = table([1;2], [\"x\";\"y\"], 'VariableNames', {'n','t'}); "
+                 "Cv = {1, 'mot'; [1 2 3], zeros(20)}; Tx = [\"un\" \"deux\"]; "
+                 "Nd = zeros(2,2,3); Nd(:,:,3) = 7;");
+        const int rang = ligneDe(QStringLiteral("Mv"));
+        verifier(rang >= 0, "la variable est dans l'espace de travail");
+        emit variables->itemDoubleClicked(variables->item(rang, 0));
+        OngletVariable* o = editeurV->onglet(QStringLiteral("Mv"));
+        verifier(o != nullptr && editeurV->isVisible(),
+                 "un double-clic l'ouvre dans l'editeur de variables");
+        verifier(attendre([&] { return o->modele()->vue().existe; }) &&
+                     montre(o, 0, 0) == QLatin1String("1.5000") &&
+                     montre(o, 1, 1) == QLatin1String("4"),
+                 "ses valeurs se lisent dans les cases");
+        verifier(o->modele()->rowCount() > 2 && montre(o, 5, 5).isEmpty(),
+                 "une marge vide l'entoure");
+        verifier(taper(o, 0, 1, "pi") && vrai("isequal(Mv, [1.5 pi; 3 4])"),
+                 "une expression tapee dans une case change l'element");
+        verifier(attendre([&] { return montre(o, 0, 1) == QLatin1String("3.1416"); }),
+                 "et la case montre la nouvelle valeur");
+        verifier(o->modele()->index(0, 1).data(Qt::EditRole).toString().toDouble() ==
+                     3.141592653589793,
+                 "la saisie repart de tous les chiffres");
+        verifier(!taper(o, 1, 1, "4"), "retaper la meme valeur n'envoie rien");
+        taper(o, 3, 2, "9");
+        verifier(vrai("isequal(size(Mv), [4 3]) && Mv(4,3) == 9 && Mv(3,1) == 0"),
+                 "ecrire hors du tableau l'agrandit, avec des zeros");
+        choisir(o, 0, 0, 0, 0);
+        o->insererLigne(true);
+        calme();
+        verifier(vrai("isequal(size(Mv), [5 3]) && all(Mv(2,:) == 0) && Mv(3,1) == 3"),
+                 "une ligne s'insere en dessous");
+        choisir(o, 1, 0, 1, 0);
+        o->supprimerLignes();
+        calme();
+        choisir(o, 0, 2, 0, 2);
+        o->supprimerColonnes();
+        calme();
+        verifier(vrai("isequal(Mv, [1.5 pi; 3 4; 0 0; 0 0])"), "lignes et colonnes se suppriment");
+        choisir(o, 2, 0, 3, 0);
+        o->supprimerLignes();
+        calme();
+        choisir(o, 0, 0, 0, 0);
+        o->insererColonne(false);
+        calme();
+        o->transposer();
+        calme();
+        verifier(vrai("isequal(Mv, [0 0; 1.5 3; pi 4])"),
+                 "une colonne s'insere, et la matrice se transpose");
+        choisir(o, 1, 0, 2, 1);
+        o->copier();
+        verifier(QGuiApplication::clipboard()->text() ==
+                     QLatin1String("1.5\t3\n3.141592653589793\t4"),
+                 "la selection se copie comme dans un tableur");
+        choisir(o, 0, 1, 0, 1);
+        QGuiApplication::clipboard()->setText(QStringLiteral("5\t1,5\r\n6\t7\r\n"));
+        o->coller();
+        calme();
+        verifier(vrai("isequal(Mv, [0 5 1.5; 1.5 6 7; pi 4 0])"),
+                 "un bloc se colle, virgules decimales comprises");
+        choisir(o, 0, 1, 1, 1);
+        o->effacerContenu();
+        calme();
+        verifier(vrai("isequal(Mv(:,2), [0;0;4])"), "Suppr met des zeros");
+
+        // Une structure : une ligne par champ, et une cellule s'ouvre a part.
+        executer("openvar Sv");
+        verifier(attendre([&] {
+                     auto* s = editeurV->onglet(QStringLiteral("Sv"));
+                     return s && s->modele()->vue().existe;
+                 }),
+                 "openvar ouvre une variable");
+        o = editeurV->onglet(QStringLiteral("Sv"));
+        if (o) {
+            verifier(montre(o, 1, 0) == QLatin1String("b") && montre(o, 1, 1) == QLatin1String("5"),
+                     "les champs ont leur ligne");
+            taper(o, 1, 1, "'texte'");
+            verifier(vrai("strcmp(Sv.b, 'texte')"), "la valeur d'un champ se change");
+            emit o->table()->doubleClicked(o->modele()->index(0, 1));
+            OngletVariable* dedans = editeurV->onglet(QStringLiteral("Sv.a"));
+            verifier(dedans && attendre([&] { return dedans->modele()->vue().existe; }) &&
+                         montre(dedans, 0, 1) == QLatin1String("'deux'"),
+                     "un champ s'ouvre dans son onglet");
+            if (dedans) {
+                taper(dedans, 0, 2, "[1 2]");
+                verifier(vrai("isequal(Sv.a, {1, 'deux', [1 2]})"),
+                         "et s'ecrit dans la structure");
+                editeurV->monter();
+                verifier(editeurV->ongletCourant() == o, "Monter revient a la structure");
+            }
+            o->ajouterChamp(QStringLiteral("neuf"));
+            calme();
+            verifier(vrai("isfield(Sv, 'neuf') && isempty(Sv.neuf)"), "un champ s'ajoute");
+        }
+        verifier(EditeurVariables::parent(QStringLiteral("A{2}.b(3)")) ==
+                         QLatin1String("A{2}.b") &&
+                     EditeurVariables::parent(QStringLiteral("s.('un (nom')")) ==
+                         QLatin1String("s") &&
+                     EditeurVariables::parent(QStringLiteral("A")).isEmpty(),
+                 "le parent d'une expression se trouve");
+
+        // Une table, des chaines, des cellules, une page.
+        auto ouvrir = [&](const char* nom) {
+            fenetre.ouvrirVariable(QString::fromUtf8(nom));
+            OngletVariable* t = editeurV->onglet(QString::fromUtf8(nom));
+            attendre([&] { return t && t->modele()->vue().existe; });
+            return t;
+        };
+        o = ouvrir("Tv");
+        verifier(o->modele()->headerData(1, Qt::Horizontal, Qt::DisplayRole).toString() ==
+                         QLatin1String("t") && montre(o, 1, 1) == QLatin1String("y"),
+                 "une table montre ses variables");
+        taper(o, 0, 0, "8");
+        taper(o, 1, 1, "dit \"oui\"");
+        verifier(vrai("isequal(Tv.n, [8;2]) && Tv.t(2) == \"dit \"\"oui\"\"\""),
+                 "ses cases se changent, selon leur classe");
+        choisir(o, 0, 0, 0, 0);
+        o->supprimerLignes();
+        calme();
+        verifier(vrai("height(Tv) == 1 && Tv.n == 2"), "une ligne de table se supprime");
+        o = ouvrir("Tx");
+        taper(o, 0, 1, "l'autre");
+        verifier(vrai("isequal(Tx, [\"un\" \"l'autre\"])"), "un texte se tape sans guillemets");
+        o = ouvrir("Cv");
+        verifier(!(o->modele()->flags(o->modele()->index(1, 1)) & Qt::ItemIsEditable) &&
+                     montre(o, 1, 1) == QLatin1String("<20x20 double>"),
+                 "une grande cellule ne se retape pas");
+        taper(o, 1, 0, "{}");
+        verifier(vrai("isequal(Cv{2,1}, {}) && iscell(Cv{2,1})"), "une petite, si");
+        o = ouvrir("Nd");
+        auto* page = o->findChild<QSpinBox*>();
+        verifier(page != nullptr && page->maximum() == 3, "un tableau 3-D a un choix de page");
+        if (page) {
+            page->setValue(3);
+            verifier(attendre([&] { return montre(o, 0, 0) == QLatin1String("7"); }),
+                     "la page change ce qu'on voit");
+            taper(o, 1, 0, "5");
+            verifier(vrai("Nd(2,1,3) == 5 && Nd(2,1,1) == 0"), "et la ou l'on ecrit");
+        }
+        executer("clear Nd");
+        verifier(!o->modele()->vue().existe, "une variable effacee le dit dans son onglet");
+        editeurV->nouvelleVariable();
+        calme();
+        verifier(vrai("isequal(unnamed, 0)") && editeurV->ongletCourant()->expression() ==
+                                                    QLatin1String("unnamed"),
+                 "une variable neuve se cree et s'ouvre");
+        executer("Sp = sparse(3); Fn = @(x) x + 1; Vd = datetime(2020,1,2); Ob = struct('q', {1,2,3});");
+        o = ouvrir("Sp");
+        verifier(o->modele()->rowCount() == 0 && !o->modele()->vue().message.isEmpty(),
+                 "un tableau creux ne se montre pas");
+        o = ouvrir("Fn");
+        verifier(o->modele()->vue().message.contains(QLatin1String("x+1")),
+                 "une poignee de fonction montre son texte");
+        o = ouvrir("Vd");
+        verifier(montre(o, 0, 0).contains(QLatin1String("2020")), "une date se lit");
+        o = ouvrir("Ob");
+        taper(o, 1, 0, "20");
+        verifier(vrai("isequal([Ob.q], [1 20 3])"), "un tableau de structures se change");
+
+        // Deux gestes de suite pendant un calcul : ils attendent leur tour.
+        fenetre.ouvrirVariable(QStringLiteral("Mv"));
+        o = editeurV->onglet(QStringLiteral("Mv"));
+        envoyer(fenetre, QStringLiteral("pause(0.3)"));
+        o->modele()->setData(o->modele()->index(0, 0), QStringLiteral("11"), Qt::EditRole);
+        o->modele()->setData(o->modele()->index(1, 0), QStringLiteral("22"), Qt::EditRole);
+        attendre([&] { return !fenetre.occupe() && montre(o, 1, 0) == QLatin1String("22"); });
+        verifier(vrai("Mv(1,1) == 11 && Mv(2,1) == 22"),
+                 "deux saisies pendant un calcul passent l'une apres l'autre");
+
+        // --- l'espace de travail ---------------------------------------
+        verifier(variables->isColumnHidden(5) && !variables->isColumnHidden(3),
+                 "les statistiques sont cachees au depart");
+        fenetre.montrerColonneEspace(5, true);
+        fenetre.montrerColonneEspace(8, true);
+        fenetre.montrerColonneEspace(4, true);
+        executer("St = [4 NaN 2]; Sm = [1 2 6];");
+        const int rSt = ligneDe(QStringLiteral("St")), rSm = ligneDe(QStringLiteral("Sm"));
+        verifier(rSm >= 0 && variables->item(rSm, 5)->text() == QLatin1String("1") &&
+                     variables->item(rSm, 8)->text() == QLatin1String("3") &&
+                     variables->item(rSm, 4)->text() == QLatin1String("24"),
+                 "Min, Moyenne et Octets se lisent");
+        verifier(rSt >= 0 && variables->item(rSt, 5)->text() == QLatin1String("2") &&
+                     variables->item(rSt, 8)->text() == QLatin1String("NaN"),
+                 "un NaN ne compte pas pour min, et rend la moyenne NaN");
+        for (int j : {4, 5, 8}) fenetre.montrerColonneEspace(j, false);
+        fenetre.renommerVariable(QStringLiteral("Sm"), QStringLiteral("Sn"));
+        calme();
+        verifier(vrai("exist('Sn') == 1 && exist('Sm') == 0"), "une variable se renomme");
+        fenetre.renommerVariable(QStringLiteral("Sn"), QStringLiteral("1x"));
+        verifier(vrai("exist('Sn') == 1"), "un nom refuse ne change rien");
+        variables->selectRow(ligneDe(QStringLiteral("Sn")));
+        fenetre.dupliquerVariables();
+        calme();
+        verifier(vrai("isequal(SnCopy, Sn)"), "elle se duplique");
+        variables->selectRow(ligneDe(QStringLiteral("SnCopy")));
+        fenetre.supprimerVariables();
+        calme();
+        verifier(vrai("exist('SnCopy') == 0"), "et se supprime");
+        auto* ongletsV = editeurV->findChild<QTabWidget*>(QStringLiteral("ongletsVariables"));
+        while (ongletsV && ongletsV->count() > 0) emit ongletsV->tabCloseRequested(0);
+        QCoreApplication::processEvents();
+        verifier(!editeurV->isVisible(), "le dernier onglet ferme rend la place a l'editeur");
+    }
+
+    // --- les scripts neufs, et les fichiers modifies ailleurs ----------------
+    {
+        QTabWidget* onglets = nullptr;
+        for (auto* t : fenetre.findChildren<QTabWidget*>())
+            if (qobject_cast<Editeur*>(t->currentWidget())) onglets = t;
+        fenetre.ouvrirNouveauScript();
+        const QString premier = onglets->tabText(onglets->currentIndex());
+        fenetre.ouvrirNouveauScript();
+        const QString second = onglets->tabText(onglets->currentIndex());
+        verifier(premier.startsWith(QLatin1String("Untitled")) &&
+                     second.startsWith(QLatin1String("Untitled")) && premier != second,
+                 "deux scripts neufs ont deux noms");
+        auto* neuf = qobject_cast<Editeur*>(onglets->currentWidget());
+        neuf->insertPlainText(QStringLiteral("x"));
+        verifier(onglets->tabText(onglets->currentIndex()) == second + QLatin1Char('*'),
+                 "une etoile marque ce qui n'est pas enregistre");
+        neuf->undo();
+        verifier(onglets->tabText(onglets->currentIndex()) == second, "elle part avec la modification");
+
+        const QString chemin = QDir::current().filePath(QStringLiteral("ailleurs.m"));
+        auto ecrireAilleurs = [&](const char* texte) {
+            QFile f(chemin);
+            if (f.open(QIODevice::WriteOnly)) f.write(texte);
+        };
+        // Repond a la prochaine boite par le bouton qui porte TEXTE.
+        int questions = 0;
+        auto repondre = [&](const char* texte) {
+            auto* minuteur = new QTimer;
+            minuteur->setInterval(10);
+            const QString voulu = QString::fromUtf8(texte);
+            QObject::connect(minuteur, &QTimer::timeout, [minuteur, voulu, &questions] {
+                auto* boite = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!boite) return;
+                for (QAbstractButton* b : boite->buttons())
+                    if (b->text().remove(QLatin1Char('&')).startsWith(voulu)) {
+                        minuteur->stop();
+                        minuteur->deleteLater();
+                        ++questions;
+                        b->click();
+                        return;
+                    }
+            });
+            minuteur->start();
+        };
+        ecrireAilleurs("a = 1;\nb = 2;\n");
+        fenetre.ouvrirFichier(chemin);
+        QPointer<Editeur> e = qobject_cast<Editeur*>(onglets->currentWidget());
+        e->moveCursor(QTextCursor::End);
+        ecrireAilleurs("a = 1;\nb = 3;\n");
+        verifier(attendre([&] { return e->toPlainText().contains(QLatin1String("b = 3")); }) &&
+                     !e->document()->isModified() && e->textCursor().blockNumber() == 2,
+                 "un fichier modifie ailleurs se recharge, curseur en place");
+        e->insertPlainText(QStringLiteral("c = 4;"));
+        repondre("Garder");
+        ecrireAilleurs("autre = 1;\n");
+        verifier(attendre([&] { return questions == 1; }) &&
+                     e->toPlainText().contains(QLatin1String("c = 4;")),
+                 "avec des modifications en attente, MatLibre demande avant");
+        QMetaObject::invokeMethod(&fenetre, "enregistrer");
+        QFile lu(chemin);
+        verifier(questions == 1 && lu.open(QIODevice::ReadOnly) && lu.readAll().contains("c = 4;"),
+                 "garder sa version vaut aussi pour l'enregistrement");
+        lu.close();
+        // L'ecriture precedente a son propre signal : on le laisse passer.
+        attendre([] { return false; }, 500);
+        e->insertPlainText(QStringLiteral("d = 5;"));
+        ecrireAilleurs("autre = 2;\n");
+        repondre("Recharger");
+        QMetaObject::invokeMethod(&fenetre, "enregistrer");
+        verifier(questions == 2 && e->toPlainText() == QLatin1String("autre = 2;\n"),
+                 "enregistrer par-dessus un fichier change demande, et peut recharger");
+        attendre([] { return false; }, 500);
+        QFile::remove(chemin);
+        fenetre.verifierFichiersOuverts();
+        verifier(e->document()->isModified() && e->toPlainText().contains(QLatin1String("autre")),
+                 "un fichier supprime laisse son texte a enregistrer");
+        e->document()->setModified(false);
+        envoyer(fenetre, QStringLiteral("edit"));
+        attendre([&] { return !fenetre.occupe(); });
+        verifier(attendre([&] {
+                     return onglets->tabText(onglets->currentIndex())
+                         .startsWith(QLatin1String("Untitled"));
+                 }),
+                 "edit ouvre un script neuf");
+        ecrireAilleurs("z = 1;\n");
+        e->definirFichier(QString());
+        envoyer(fenetre, QStringLiteral("edit ailleurs"));
+        verifier(attendre([&] {
+                     return onglets->tabText(onglets->currentIndex()) ==
+                            QLatin1String("ailleurs.m");
+                 }),
+                 "edit f ouvre le fichier");
     }
 
     std::printf(echecs == 0 ? "bureau : toutes les verifications passent (%d)\n"

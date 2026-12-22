@@ -334,6 +334,8 @@ if(MATLIBRE_BUREAU)
     add_library(matlibre_bureau STATIC
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetrePrincipale.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/Editeur.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/EditeurVariables.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/VueVariable.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/VueFigure.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/CoucheControles.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/BoitesDialogue.cpp
