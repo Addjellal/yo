@@ -1018,6 +1018,21 @@ r = sim(set_param(sortiesTypees, 'SaveFormat', 'Dataset', 'StopTime', 1));
 assert(isequal(arrayfun(@(q) class(r.yout.getElement(q).Values.Data), 1:3, ...
                         'UniformOutput', false), {'int8', 'double', 'logical'}), ...
        'yout en Dataset garde le type de chaque sortie, quel que soit l''ordre de pose');
+% Sum et Delay à période héritée, en boucle derrière une source discrète :
+% ils prennent la sienne, non le pas de base.
+boucle = new_system('boucle');
+boucle = add_block(boucle, 'digitalclock', 't', 'SampleTime', 0.5);
+boucle = add_block(boucle, 'sum', 'som', 'Signs', '++');
+boucle = add_block(boucle, 'delay', 'z', 'DelayLength', 1, 'SampleTime', -1);
+boucle = add_block(boucle, 'outport', 'y');
+boucle = add_line(boucle, 't', 'som', 1);
+boucle = add_line(boucle, 'z', 'som', 2);
+boucle = add_line(boucle, 'som', 'z');
+boucle = add_line(boucle, 'som', 'y');
+r = sim(set_param(boucle, 'Solver', 'ode4', 'FixedStep', 0.25, 'StopTime', 2));
+assert(isequal(r.yout(1:2:end).', cumsum(0:0.5:2)), ...
+       'une boucle d''héritiers cumule à la période de sa source');
+assert(isequal(get_param(boucle, 'z', 'CompiledSampleTime'), [0.5 0]));
 Alias = Simulink.Parameter(1);
 Alias.DataType = 'MonAlias';
 BusFaux = Simulink.Parameter(1);

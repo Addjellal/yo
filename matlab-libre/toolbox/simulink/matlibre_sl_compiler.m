@@ -4067,7 +4067,7 @@ function c = periodes(c, pas, verifier)
         c.majeurSeul(k) = true;
     end
     % L'héritage : on propage jusqu'à ce que plus rien ne change.
-    for tour = 1:(n + 2)
+    for tour = 1:(2 * n + 2)
         change = false;
         for k = find(c.cadence == -1)
             e = c.entrees{k};
@@ -4107,10 +4107,31 @@ function c = periodes(c, pas, verifier)
             change = true;
         end
         if ~change
-            break
+            % une boucle d'héritiers — Sum et Unit Delay — : elle prend la
+            % période la plus rapide de ce qui l'alimente
+            entree = 0;
+            rapide = Inf;
+            for k = find(c.cadence == -1)
+                e = c.entrees{k};
+                cad = c.cadence(c.proprio(e(e > 0)));
+                periode = min([cad(cad > 0), Inf]);
+                if periode < rapide
+                    entree = k;
+                    rapide = periode;
+                end
+            end
+            if entree == 0
+                break
+            end
+            c.cadence(entree) = rapide;
+            sources = c.proprio(c.entrees{entree}(c.entrees{entree} > 0));
+            decalages = unique(c.decalage(sources(c.cadence(sources) == rapide)));
+            if isscalar(decalages)
+                c.decalage(entree) = decalages;
+            end
         end
     end
-    c.cadence(c.cadence == -1) = 0;   % une boucle d'héritiers : continue
+    c.cadence(c.cadence == -1) = 0;   % une boucle que rien ne cadence : continue
 
     % Un IC ne se calcule pas une fois pour toutes : il rend sa valeur au
     % premier instant, puis son entrée, fût-elle constante. Un sous-système
