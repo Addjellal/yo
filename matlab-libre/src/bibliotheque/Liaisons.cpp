@@ -60,6 +60,7 @@ namespace {
 using Prise = SOCKET;
 const Prise SANS_PRISE = INVALID_SOCKET;
 void fermerPrise(Prise p) { closesocket(p); }
+bool portPris() { return WSAGetLastError() == WSAEADDRINUSE; }
 bool enAttente() {
     const int e = WSAGetLastError();
     return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS;
@@ -80,6 +81,7 @@ void demarrerReseau() {
 using Prise = int;
 const Prise SANS_PRISE = -1;
 void fermerPrise(Prise p) { ::close(p); }
+bool portPris() { return errno == EADDRINUSE; }
 bool enAttente() {
     return errno == EWOULDBLOCK || errno == EAGAIN || errno == EINPROGRESS || errno == EINTR;
 }
@@ -373,7 +375,12 @@ Prise ecouter(const std::string& hote, int port, std::string& adresse) {
         if (x->ai_family == AF_INET6)
             ::setsockopt(p, IPPROTO_IPV6, IPV6_V6ONLY, (const char*)&zero, sizeof zero);
         if (::bind(p, x->ai_addr, (socklen_t)x->ai_addrlen) != 0 || ::listen(p, 1) != 0) {
+            // « localhost » vaut souvent 127.0.0.1 et ::1 : un port pris sur
+            // la première est pris. Écouter sur la seconde ferait un serveur
+            // que personne ne joint.
+            const bool pris = portPris();
             fermerPrise(p);
+            if (pris) break;
             continue;
         }
         sansBlocage(p);
