@@ -108,7 +108,10 @@ Valeur entreeDir(const std::string& nom, const fs::path& dossier, const fs::path
     bool repertoire = fs::is_directory(chemin, ec);
     Valeur s = Valeur::structureVide();
     s.poserChamp("name", Valeur::texte(nom));
-    s.poserChamp("folder", Valeur::texte(fs::absolute(dossier, ec).lexically_normal().string()));
+    // « . » normalisé laisse une barre finale, que le champ n'a pas.
+    fs::path complet = fs::absolute(dossier, ec).lexically_normal();
+    if (!complet.has_filename() && complet.has_relative_path()) complet = complet.parent_path();
+    s.poserChamp("folder", Valeur::texte(complet.string()));
     double jours = 0;
     std::string date;
     auto ecriture = fs::last_write_time(chemin, ec);

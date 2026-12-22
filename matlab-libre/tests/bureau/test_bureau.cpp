@@ -8,6 +8,9 @@
 // chaine de caracteres.
 #include <algorithm>
 
+#include <QScreen>
+#include <QGuiApplication>
+#include <QClipboard>
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
@@ -1041,6 +1044,39 @@ int main(int argc, char** argv) {
         }
         verifier(attendre([&] { return fenetreNommee(QStringLiteral("Lecture")) == nullptr; }),
                  "OK ferme la boite");
+        // clipboard : le presse-papiers du systeme, dans les deux sens.
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        QGuiApplication::clipboard()->setText(QStringLiteral("d'ailleurs"));
+        envoyer(fenetre, QStringLiteral(
+            "colle = clipboard('paste'); clipboard('copy', [1 2; 3 4]); fcolle = 1;"));
+        verifier(attendre([&] {
+                     return !fenetre.occupe() && ligneDe(QStringLiteral("fcolle")) >= 0;
+                 }),
+                 "clipboard rend la main");
+        verifier(QGuiApplication::clipboard()->text() == QLatin1String("[1 2;3 4]"),
+                 "clipboard('copy') ecrit le presse-papiers");
+        envoyer(fenetre, QStringLiteral("assert(strcmp(colle, 'd''ailleurs')); colleBon = 1;"));
+        verifier(attendre([&] { return ligneDe(QStringLiteral("colleBon")) >= 0; }),
+                 "clipboard('paste') le lit");
+        // Position et movegui deplacent la fenetre d'une figure.
+        envoyer(fenetre, QStringLiteral(
+            "fplace = figure('Name', 'Placee', 'Position', [120 60 300 200]);"));
+        verifier(attendre([&] { return fenetreNommee(QStringLiteral("Placee")) != nullptr; }),
+                 "la figure placee parait");
+        if (FenetreFigure* f = fenetreNommee(QStringLiteral("Placee"))) {
+            const QRect ecran = QGuiApplication::primaryScreen()->geometry();
+            const QPoint avant = f->pos();
+            verifier(ecran.height() - (avant.y() - ecran.top()) - f->height() == 60,
+                     "Position compte depuis le bas de l'ecran");
+            envoyer(fenetre, QStringLiteral("movegui(fplace, [220 90])"));
+            verifier(attendre([&] { return f->pos() == avant + QPoint(100, -30); }),
+                     "movegui deplace la fenetre");
+            envoyer(fenetre, QStringLiteral("close(fplace), clear fplace"));
+            verifier(attendre([&] {
+                         return fenetreNommee(QStringLiteral("Placee")) == nullptr;
+                     }),
+                     "et la figure se ferme");
+        }
         // uiwait(msgbox(...)) attend qu'on ferme la boite.
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
         envoyer(fenetre, QStringLiteral(

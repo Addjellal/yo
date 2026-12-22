@@ -236,6 +236,9 @@ struct Axes {
     // Position imposée, à la façon de MATLAB : « axes('Position',[g b l h]) »
     // ou « ax.Position = [...] », en fractions de la figure, l'origine en
     // bas à gauche. Sans elle, la case du découpage donne le rectangle.
+    // L'unité où Position se lit et s'écrit (« Units ») ; les quatre nombres
+    // qui suivent restent des fractions de la figure.
+    std::string unites = "normalized";
     bool positionManuelle = false;
     double posGauche = 0, posBas = 0, posLargeur = 1, posHauteur = 1;
     // Graduations imposées par l'utilisateur : « ax.XTick = [15 40 60] ».
@@ -468,6 +471,15 @@ struct Controle {
 
 struct ValeursInterface;   // Controles.h
 
+// L'écran que décrit get(groot,'ScreenSize') ; le bureau y met le sien.
+struct Ecran {
+    int largeur = 1920, hauteur = 1080;
+};
+inline Ecran& ecranDesFigures() {
+    static Ecran ecran;
+    return ecran;
+}
+
 struct Figure {
     // « UserData » : ce que le programme range sur l'objet ([] par défaut).
     Valeur donneesUtilisateur = Valeur::vide();
@@ -477,6 +489,11 @@ struct Figure {
     int axeCourant = 0;
     int lignes = 1, colonnes = 1;
     int largeur = 800, hauteur = 600;
+    // Les deux premiers nombres de Position : le coin inférieur gauche dans
+    // l'écran. Tant qu'un programme n'a rien dit (PLACEE), la fenêtre va où
+    // le bureau la met.
+    int gauche = 0, bas = 0;
+    bool placee = false;
     std::string nom;
     // La palette de la figure : « colormap(map) ». Vide, la palette par
     // défaut — viridis, faute de pouvoir reprendre parula, propre à
@@ -706,7 +723,11 @@ struct ImageRVB {
 // La figure tramée (ToileImage.cpp), sans Qt ni police du système :
 // ECHELLE pixels de l'image par pixel de la figure — la résolution
 // demandée divisée par 96, la résolution d'un écran pour MATLAB.
-ImageRVB tramerFigure(const Figure& figure, double echelle);
+// CADRES, s'il est donné, reçoit la boîte de chaque axe dessiné, en pixels
+// de la figure.
+struct CadreAxe;
+ImageRVB tramerFigure(const Figure& figure, double echelle,
+                      std::vector<CadreAxe>* cadres = nullptr);
 // Le fichier PNG d'une image RVB sur 8 bits (Images.cpp, qui sert aussi
 // IMWRITE).
 std::string encoderPNG(const ImageRVB& image);

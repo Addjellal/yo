@@ -593,6 +593,25 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             if (s.genre == GenreTrace::Lumiere) continue;
             if (s.genre == GenreTrace::Constante) {
                 if (s.x.empty()) continue;
+                if (s.x.size() >= 2) {   // une bande : xregion, yregion
+                    const bool enX = s.axeConstante == 'x';
+                    const double debut = enX ? gauche : haut, fin = enX ? droite : bas;
+                    double p0 = enX ? ex.versPixel(s.x[0]) : ey.versPixel(s.x[0]);
+                    double p1 = enX ? ex.versPixel(s.x[1]) : ey.versPixel(s.x[1]);
+                    if (std::isnan(p0) || std::isnan(p1)) continue;
+                    if (p0 > p1) std::swap(p0, p1);
+                    p0 = std::max(p0, debut);
+                    p1 = std::min(p1, fin);
+                    if (p1 <= p0) continue;
+                    const Trait bord = trait(s.couleurBord, s.epaisseur, s.style);
+                    const Trait* contour = s.couleurBord == "none" ? nullptr : &bord;
+                    if (s.couleur == "none" && !contour) continue;
+                    const double voile = s.couleur == "none" ? 0 : s.opacite;
+                    const std::string fond = s.couleur == "none" ? "white" : s.couleur;
+                    if (enX) toile.rectangle(p0, haut, p1 - p0, bas - haut, fond, voile, contour);
+                    else toile.rectangle(gauche, p0, droite - gauche, p1 - p0, fond, voile, contour);
+                    continue;
+                }
                 double px = s.axeConstante == 'x' ? ex.versPixel(s.x[0]) : gauche;
                 double py = s.axeConstante == 'y' ? ey.versPixel(s.x[0]) : haut;
                 Trait t = trait(s.couleur, s.epaisseur, s.style);
@@ -960,8 +979,10 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         const Serie& s = a.series[entrees[k].serie];
         std::string couleur = couleurDeSerie(figure, a, s);
         double milieu = ye + ligneLegende / 2;
-        if (s.genre == GenreTrace::Barres || s.genre == GenreTrace::Aire ||
-            s.genre == GenreTrace::Polygone) {
+        if (s.genre == GenreTrace::Constante && s.x.size() >= 2) {
+            toile.rectangle(xe + 8, milieu - 5, 20, 10, couleur, s.opacite, nullptr);
+        } else if (s.genre == GenreTrace::Barres || s.genre == GenreTrace::Aire ||
+                   s.genre == GenreTrace::Polygone) {
             Trait bord = trait(s.couleurBord.empty() ? couleur : s.couleurBord, 1);
             toile.rectangle(xe + 8, milieu - 5, 20, 10, couleur, s.opacite, &bord);
         } else if (s.genre == GenreTrace::Points) {

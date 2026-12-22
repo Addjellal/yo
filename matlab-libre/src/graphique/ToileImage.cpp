@@ -758,8 +758,9 @@ ImageRVB tramer(int largeur, int hauteur, double echelle,
     return toile.image();
 }
 
-ImageRVB tramerFigure(const Figure& figure, double echelle) {
+ImageRVB tramerFigure(const Figure& figure, double echelle, std::vector<CadreAxe>* cadres) {
     return tramer(figure.largeur, figure.hauteur, echelle, [&](Toile& toile) {
+        toile.cadres = cadres;
         dessinerFigure(figure, toile, figure.largeur, figure.hauteur);
     });
 }

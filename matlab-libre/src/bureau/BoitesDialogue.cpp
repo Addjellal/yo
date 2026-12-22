@@ -1,11 +1,13 @@
 // BoitesDialogue.cpp — les boîtes modales de MATLAB en vraies boîtes Qt.
 #include "BoitesDialogue.h"
 
+#include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -194,6 +196,17 @@ void fichier(QWidget* parent, const DemandeDialogue& d, Rendre rendre) {
 }  // namespace
 
 void ouvrirDialogue(QWidget* parent, const DemandeDialogue& d, Rendre rendre) {
+    // CLIPBOARD : le presse-papiers n'est qu'au fil graphique.
+    if (d.genre == QLatin1String("copier") || d.genre == QLatin1String("coller")) {
+        ReponseDialogue r;
+        r.annule = false;
+        if (d.genre == QLatin1String("copier"))
+            QGuiApplication::clipboard()->setText(d.valeurs.value(0));
+        else
+            r.textes << QGuiApplication::clipboard()->text();
+        rendre(r);
+        return;
+    }
     if (d.genre == QLatin1String("question")) question(parent, d, rendre);
     else if (d.genre == QLatin1String("saisie")) saisie(parent, d, rendre);
     else if (d.genre == QLatin1String("liste")) liste(parent, d, rendre);

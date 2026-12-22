@@ -6,6 +6,8 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QCloseEvent>
 #include <QFileDialog>
 #include <QImage>
@@ -119,6 +121,25 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     if (outils_) outils_->setVisible(!f.sansOutils);
     // Une figure qui porte des contrôles prend la taille que demande sa
     // Position : c'est la zone où ils se placent, au pixel près.
+    // Position donnée par un programme (« set(f,'Position',...) »,
+    // movegui) : la fenêtre s'y met, une fois ; l'utilisateur peut ensuite
+    // la déplacer.
+    const QRect place(f.gauche, f.bas, f.largeur, f.hauteur);
+    const bool deplacee = f.placee && place != place_;
+    if (deplacee) {
+        place_ = place;
+        vue_->setMinimumSize(80, 40);
+        const QSize ecart = size() - vue_->size();
+        resize(f.largeur + std::max(0, ecart.width()), f.hauteur + std::max(0, ecart.height()));
+        tailleAjustee_ = true;
+        if (const QScreen* ecran = QGuiApplication::primaryScreen()) {
+            // Le coin inférieur gauche du dessin, compté depuis le bas de
+            // l'écran.
+            const QRect e = ecran->geometry();
+            move(e.left() + f.gauche - std::max(0, ecart.width()),
+                 e.top() + e.height() - f.bas - height());
+        }
+    }
     if (!couche_->vide() && !tailleAjustee_) {
         tailleAjustee_ = true;
         vue_->setMinimumSize(80, 40);

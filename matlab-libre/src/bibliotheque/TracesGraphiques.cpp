@@ -1553,6 +1553,14 @@ FONCTION(fnSubplot) {
 // La position est celle de MATLAB : gauche, bas, largeur, hauteur, en
 // fractions de la figure, l'origine en bas a gauche.
 FONCTION(fnAxes) {
+    if (!args.empty() && args[0].classe == Classe::Objet &&
+        args[0].champ("NumeroAxe", 0).scal() == 0) {
+        const Valeur parent = args[0];
+        std::vector<Valeur> suite(args.begin() + 1, args.end());
+        suite.push_back(Valeur::texte("Parent"));
+        suite.push_back(parent);
+        return fnAxes(it, suite, nargout);
+    }
     if (!args.empty() && args[0].classe == Classe::Objet) {
         const Valeur& p = args[0];
         int numero = (int)p.champ("NumeroFigure", 0).scal();
@@ -1564,41 +1572,63 @@ FONCTION(fnAxes) {
         for (std::size_t k = 0; k < liste.size(); ++k)
             if (liste[k] && liste[k]->identifiant == identifiant) {
                 it.figureCourante = numero;
-                trouve->second->axeCourant = (int)k;
+                // Il passe devant les autres, premier de Children.
+                std::rotate(liste.begin() + (std::ptrdiff_t)k,
+                            liste.begin() + (std::ptrdiff_t)k + 1, liste.end());
+                trouve->second->axeCourant = (int)liste.size() - 1;
                 return nargout > 0 ? std::vector<Valeur>{poigneeAxesCourants(it)}
                                    : std::vector<Valeur>{};
             }
         erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
     }
+    // « axes(FIGURE,...) », « axes(...,'Parent',FIGURE) » : dans cette
+    // figure, qui devient courante.
+    for (std::size_t k = 0; k + 1 < args.size(); k += 2)
+        if (enMinuscules(args[k].versTexte()) == "parent") {
+            const Valeur& p = args[k + 1];
+            const int numero = p.classe == Classe::Objet ? (int)p.champ("NumeroFigure", 0).scal()
+                                                         : (int)p.scal();
+            auto trouve = it.figures.find(numero);
+            if (trouve == it.figures.end() || !trouve->second)
+                erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
+            it.figureCourante = numero;
+        }
     auto f = figureCourante(it);
     auto a = std::make_shared<Axes>();
     a->identifiant = f->prochainIdentifiant++;
     a->ordreCouleurs = f->ordreCouleurs;
-    for (std::size_t k = 0; k + 1 < args.size(); k += 2) {
-        std::string nom = args[k].versTexte();
-        for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
-        if (nom == "position" || nom == "outerposition") {
-            const Valeur& r = args[k + 1];
-            if (r.re.size() != 4)
-                erreur("MATLAB:hg:shaped_arrays", "Position must have four elements.");
-            a->positionManuelle = true;
-            a->posGauche = r.re[0];
-            a->posBas = r.re[1];
-            a->posLargeur = r.re[2];
-            a->posHauteur = r.re[3];
-        } else if (nom == "userdata") {
-            a->donneesUtilisateur = args[k + 1];
-        }
-    }
-    auto fin = std::remove_if(f->axes.begin(), f->axes.end(),
-                              [&](const std::shared_ptr<Axes>& autre) {
-                                  return autre && axesSeRecouvrent(*autre, *a);
-                              });
-    f->axes.erase(fin, f->axes.end());
+    // L'axe se pose par-dessus ceux qu'il recouvre et les laisse : c'est
+    // SUBPLOT qui les supprime, non AXES.
     f->axes.push_back(a);
     f->axeCourant = (int)f->axes.size() - 1;
-    return nargout > 0 ? std::vector<Valeur>{poigneeAxesCourants(it)}
-                       : std::vector<Valeur>{};
+    Valeur poignee = poigneeAxesCourants(it);
+    try {
+        for (std::size_t k = 0; k + 1 < args.size(); k += 2) {
+            const std::string nom = enMinuscules(args[k].versTexte());
+            if (nom == "parent") continue;
+            // Des propriétés d'un axe que MatLibre n'a pas : un programme
+            // qui les donne tourne, sans leur effet.
+            static const std::set<std::string> sansEffet = {
+                "tag", "nextplot", "color", "fontname", "fontweight", "fontangle", "fontunits",
+                "linewidth", "layer", "tickdir", "ticklength", "xcolor", "ycolor", "zcolor",
+                "visible", "hittest", "pickableparts", "handlevisibility", "clipping",
+                "activepositionproperty", "positionconstraint", "ticklabelinterpreter",
+                "xaxislocation", "yaxislocation", "gridlinestyle", "gridcolor", "gridalpha",
+                "xminortick", "yminortick", "zminortick", "xminorgrid", "yminorgrid",
+                "zminorgrid", "innerposition", "projection", "buttondownfcn", "createfcn",
+                "deletefcn", "selected", "interruptible", "busyaction", "toolbar"};
+            try {
+                it.ecrireProprieteObjet(poignee, args[k].versTexte(), args[k + 1]);
+            } catch (const ErreurMatlab& e) {
+                if (e.identifiant != "MATLAB:hg:InvalidProperty" || !sansEffet.count(nom)) throw;
+            }
+        }
+    } catch (...) {   // un axe mal décrit n'existe pas
+        f->axes.erase(std::remove(f->axes.begin(), f->axes.end(), a), f->axes.end());
+        f->axeCourant = (int)f->axes.size() - 1;
+        throw;
+    }
+    return nargout > 0 ? std::vector<Valeur>{poignee} : std::vector<Valeur>{};
 }
 
 // Un interprète de texte : 'tex', 'latex' ou 'none', comme MATLAB.
@@ -2188,6 +2218,32 @@ FONCTION(fnView) {
     }
     if (nargout >= 2) return {Valeur::scalaire(a->azimut), Valeur::scalaire(a->elevation)};
     return {Valeur::ligne({a->azimut, a->elevation})};
+}
+
+// H = MATLIBRE_REGION(AXE, X1, X2) : une bande de X1 à X2, d'un bord à
+// l'autre de l'axe ; AXE vaut 'x' ou 'y'. X1 et X2, de même taille, font
+// une bande par élément. Une droite constante de deux valeurs, dans la série.
+FONCTION(fnRegion) {
+    INUTILISE
+    exigerArguments(args, 3, 3, "matlibre_region");
+    auto a = axesCourants(it);
+    std::vector<int> identifiants;
+    for (std::size_t k = 0; k < std::min(args[1].re.size(), args[2].re.size()); ++k) {
+        Serie s;
+        s.genre = GenreTrace::Constante;
+        s.axeConstante = args[0].versTexte() == "y" ? 'y' : 'x';
+        s.x = {args[1].re[k], args[2].re[k]};
+        s.couleur = "#262626";
+        s.couleurBord = "none";
+        s.style = "-";
+        s.opacite = 0.3;
+        s.identifiant = ++a->prochaineSerie;
+        identifiants.push_back(s.identifiant);
+        a->series.push_back(s);
+    }
+    if (identifiants.size() == 1)
+        return {poigneeLigne(figureCourante(it)->numero, a->identifiant, identifiants[0])};
+    return {poigneeLignes(figureCourante(it)->numero, a->identifiant, identifiants)};
 }
 
 FONCTION(fnXline) { return droiteConstante(it, args, nargout, 'x'); }
@@ -3203,6 +3259,8 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("matlibre_figures_ouvertes", fnFiguresOuvertes, "graphique",
                    "matlibre_figures_ouvertes  Numeros des figures ouvertes.");
     it.enregistrer("subplot", fnSubplot, "graphique", "subplot  Decoupe la figure en cases.");
+    it.enregistrer("matlibre_region", dansAxeVise<fnRegion>, "graphique",
+                   "matlibre_region  Une bande a travers l'axe (interne a XREGION et YREGION).");
     it.enregistrer("xline", dansAxeVise<fnXline>, "graphique", "xline  Droite verticale.");
     it.enregistrer("yline", dansAxeVise<fnYline>, "graphique", "yline  Droite horizontale.");
     it.enregistrer("xticks", dansAxeVise<fnXticks>, "graphique",

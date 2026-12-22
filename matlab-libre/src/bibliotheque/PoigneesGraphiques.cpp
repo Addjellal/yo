@@ -250,6 +250,18 @@ void tripletCouleur(const Valeur& v, double sortie[3], const std::string& nom);
 
 // --- écriture -----------------------------------------------------------
 
+// Combien d'unités de Position font la largeur et la hauteur de la figure,
+// à 96 pixels par pouce.
+void parUnite(const Axes& a, const Figure& f, double& enX, double& enY) {
+    double pixels = 0;   // la taille d'une unité
+    if (a.unites == "pixels") pixels = 1;
+    else if (a.unites == "points") pixels = 96.0 / 72;
+    else if (a.unites == "inches") pixels = 96;
+    else if (a.unites == "centimeters") pixels = 96 / 2.54;
+    enX = pixels > 0 ? f.largeur / pixels : 1;
+    enY = pixels > 0 ? f.hauteur / pixels : 1;
+}
+
 bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
                 const Valeur& v) {
     {
@@ -365,11 +377,23 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         auto b = versVecteur(v);
         if (b.size() != 4)
             erreur("MATLAB:hg:shaped_arrays", "Position must have four elements.");
+        double enX, enY;
+        parUnite(*a, *figureDe(it, p), enX, enY);
         a->positionManuelle = true;
-        a->posGauche = b[0];
-        a->posBas = b[1];
-        a->posLargeur = b[2];
-        a->posHauteur = b[3];
+        a->posGauche = b[0] / enX;
+        a->posBas = b[1] / enY;
+        a->posLargeur = b[2] / enX;
+        a->posHauteur = b[3] / enY;
+        return true;
+    }
+    if (memeNom(nom, "Units")) {
+        std::string u = v.versTexte();
+        for (auto& c : u) c = (char)std::tolower((unsigned char)c);
+        if (u != "normalized" && u != "pixels" && u != "points" && u != "inches" &&
+            u != "centimeters")
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Units must be 'normalized', 'pixels', 'points', 'inches' or 'centimeters'.");
+        a->unites = u;
         return true;
     }
     if (memeNom(nom, "Title")) { a->titre = v.versTexte(); return true; }
@@ -791,6 +815,28 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
         if (memeNom(nom, "FaceAlpha")) { s->opacite = v.scal(); return true; }
         if (memeNom(nom, "EdgeAlpha")) return true;
     }
+    if (s->genre == GenreTrace::Constante && s->x.size() >= 2) {   // une bande
+        if (memeNom(nom, "Value")) {
+            const std::vector<double> b = versVecteur(v);
+            if (b.size() != 2)
+                erreur("MATLAB:hg:InvalidProperty", "Value must be a two-element vector.");
+            s->x = b;
+            return true;
+        }
+        if (memeNom(nom, "FaceColor") || memeNom(nom, "EdgeColor")) {
+            const std::string couleur = couleurDepuisValeur(v);
+            if (couleur.empty())
+                erreur("MATLAB:hg:InvalidProperty", nom + " must be a color or 'none'.");
+            (memeNom(nom, "FaceColor") ? s->couleur : s->couleurBord) = couleur;
+            return true;
+        }
+        if (memeNom(nom, "FaceAlpha")) {
+            if (!v.estScalaire() || !(v.scal() >= 0 && v.scal() <= 1))
+                erreur("MATLAB:hg:InvalidProperty", "FaceAlpha must be a number from 0 to 1.");
+            s->opacite = v.scal();
+            return true;
+        }
+    }
     if (s->genre == GenreTrace::Surface && (memeNom(nom, "ZData") || memeNom(nom, "CData"))) {
         std::vector<double> valeurs = versVecteur(v);
         if (valeurs.size() != s->x.size())
@@ -907,6 +953,17 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             return true;
         }
     }
+    if (s->genre == GenreTrace::Constante && s->x.size() >= 2) {
+        if (memeNom(nom, "Value")) { sortie = Valeur::ligne(s->x); return true; }
+        if (memeNom(nom, "FaceColor")) { sortie = couleurLue(s->couleur); return true; }
+        if (memeNom(nom, "EdgeColor")) { sortie = couleurLue(s->couleurBord); return true; }
+        if (memeNom(nom, "FaceAlpha")) { sortie = Valeur::scalaire(s->opacite); return true; }
+        if (memeNom(nom, "InterceptAxis")) {
+            sortie = Valeur::texte(std::string(1, s->axeConstante));
+            return true;
+        }
+        if (memeNom(nom, "Type")) { sortie = Valeur::texte("constantregion"); return true; }
+    }
     if (memeNom(nom, "MarkerSize")) { sortie = Valeur::scalaire(s->tailleMarqueur); return true; }
     if (memeNom(nom, "MarkerFaceColor")) {
         sortie = couleurLue(s->couleurFaceMarqueur.empty() ? "none" : s->couleurFaceMarqueur);
@@ -980,7 +1037,16 @@ bool ecrireFigure(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "Name")) { f->nom = v.versTexte(); return true; }
     if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
         auto b = versVecteur(v);
-        if (b.size() == 4) { f->largeur = (int)b[2]; f->hauteur = (int)b[3]; }
+        if (b.size() == 4) {
+            auto pixels = [](double x) {
+                return (int)std::lround(std::max(-1e6, std::min(1e6, std::isnan(x) ? 0 : x)));
+            };
+            f->gauche = pixels(b[0]);
+            f->bas = pixels(b[1]);
+            f->placee = true;
+            f->largeur = (int)b[2];
+            f->hauteur = (int)b[3];
+        }
         return true;
     }
     if (memeNom(nom, "Color")) {
@@ -1170,9 +1236,13 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
         // largeur, hauteur, l'origine en bas a gauche de la figure.
         double x, y, largeur, hauteur;
         cadreAxes(*a, x, y, largeur, hauteur);
-        sortie = Valeur::ligne({x, 1.0 - y - hauteur, largeur, hauteur});
+        double enX, enY;
+        parUnite(*a, *figureDe(it, p), enX, enY);
+        sortie = Valeur::ligne(
+            {x * enX, (1.0 - y - hauteur) * enY, largeur * enX, hauteur * enY});
         return true;
     }
+    if (memeNom(nom, "Units")) { sortie = Valeur::texte(a->unites); return true; }
     // « get(gca,'Title') » rend la poignee du texte, comme MATLAB : c'est
     // sur elle qu'on ecrit ensuite la taille de police.
     if (memeNom(nom, "Title") || memeNom(nom, "XLabel") || memeNom(nom, "YLabel") ||
@@ -1228,7 +1298,8 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
     if (memeNom(nom, "Name")) { sortie = Valeur::texte(f->nom); return true; }
     if (memeNom(nom, "Number")) { sortie = Valeur::scalaire(f->numero); return true; }
     if (memeNom(nom, "Position")) {
-        sortie = Valeur::ligne({0.0, 0.0, (double)f->largeur, (double)f->hauteur});
+        sortie = Valeur::ligne(
+            {(double)f->gauche, (double)f->bas, (double)f->largeur, (double)f->hauteur});
         return true;
     }
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("figure"); return true; }
@@ -1304,7 +1375,8 @@ bool lireRacine(Interpreteur& it, const std::string& nom, Valeur& sortie) {
     }
     if (memeNom(nom, "Children")) { sortie = figuresOuvertes(it); return true; }
     if (memeNom(nom, "ScreenSize") || memeNom(nom, "MonitorPositions")) {
-        sortie = Valeur::ligne({1, 1, 1920, 1080});
+        sortie = Valeur::ligne(
+            {1, 1, (double)ecranDesFigures().largeur, (double)ecranDesFigures().hauteur});
         return true;
     }
     if (memeNom(nom, "ScreenPixelsPerInch")) { sortie = Valeur::scalaire(96); return true; }

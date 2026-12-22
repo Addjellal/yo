@@ -840,7 +840,7 @@ annotation('ellipse', [0.4 0.4 0.2 0.2]);
 poigneeBoite = annotation('textbox', [0.2 0.7 0.2 0.1], 'String', 'le sommet');
 assert(strcmp(get(poigneeBoite(1), 'String'), 'le sommet'));
 vue = getframe();
-assert(numel(vue.svg) > 0);
+assert(isa(vue.cdata, 'uint8') && size(vue.cdata, 3) == 3);
 movie(vue, 1);
 % Dans le dossier temporaire du système : /tmp n'existe pas sous Windows.
 figureSauvee = fullfile(tempdir, 'matlibre_test_figure');
@@ -1132,7 +1132,7 @@ c = print('-RGBImage', '-r0');
 assert(isequal(squeeze(c(2, 2, :))', uint8([0 255 0])));
 % Les formats que MatLibre n'écrit pas sont refusés, non écrits sous un
 % autre nom.
-refus = {@() print([base '.jpg']), @() print(base, '-dpdf'), ...
+refus = {@() print([base '.tif']), @() print(base, '-dpdf'), ...
          @() saveas(gcf, [base '.eps']), @() exportgraphics(gca, [base '.tif'])};
 for k = 1:numel(refus)
     try
@@ -1142,7 +1142,7 @@ for k = 1:numel(refus)
         assert(contains(e.identifier, 'UnsupportedFormat'), e.message);
     end
 end
-assert(~isfile([base '.jpg']));
+assert(~isfile([base '.tif']));
 close all;
 
 %% ------------------------------------------- PLOT3, FPLOT3, FIMPLICIT3

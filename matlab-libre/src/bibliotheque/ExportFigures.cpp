@@ -1,10 +1,10 @@
 // ExportFigures.cpp — écrire une figure dans un fichier : print, saveas,
 // exportgraphics.
 //
-// Deux formats : le SVG, vectoriel, que la toile SVG écrit, et le PNG, que
-// la toile tramée (ToileImage.cpp) peint sans Qt — la console seule sait
-// donc le faire. Les autres formats de MATLAB (JPEG, TIFF, PDF, EPS…) sont
-// refusés par une erreur, plutôt qu'écrits dans un autre format sous leur
+// Trois formats : le SVG, vectoriel, que la toile SVG écrit, le PNG et le
+// JPEG, que la toile tramée (ToileImage.cpp) peint sans Qt — la console
+// seule sait donc le faire. Les autres formats de MATLAB (TIFF, PDF, EPS…)
+// sont refusés par une erreur, plutôt qu'écrits dans un autre format sous leur
 // nom.
 //
 // Tailles, d'après la documentation de MathWorks (pages print, saveas,
@@ -27,6 +27,8 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Jpeg.h"
+#include "matlibre/Toile.h"
 
 namespace matlibre {
 namespace {
@@ -63,10 +65,16 @@ std::string extensionDe(const std::string& nom) {
     return enMinuscules(nom.substr(point + 1));
 }
 
-// Ce qu'écrit un format : « svg » ou « png », vide s'il n'est pas géré.
+// La qualité d'un JPEG : les pages de print, saveas et exportgraphics n'en
+// disent rien ; c'est celle d'imwrite.
+constexpr int kQualiteJpeg = 75;
+
+// Ce qu'écrit un format : « svg », « png » ou « jpg », vide s'il n'est pas
+// géré.
 std::string formatGere(const std::string& format) {
     if (format == "svg") return "svg";
     if (format == "png") return "png";
+    if (format == "jpg" || format == "jpeg") return "jpg";
     return "";
 }
 
@@ -119,16 +127,30 @@ void ecrireFichier(const std::string& fichier, const std::string& contenu,
                "Unable to write '" + fichier + "'.");
 }
 
+// L'image, dans le format tramé FORMAT ; sa résolution va dans l'en-tête
+// d'un JPEG.
+std::string encoder(const ImageRVB& im, const std::string& format, double points) {
+    if (format == "png") return encoderPNG(im);
+    ImageOctets octets;
+    octets.largeur = im.largeur;
+    octets.hauteur = im.hauteur;
+    octets.canaux = 3;
+    octets.octets = im.pixels;
+    return encoderJPEG(octets, kQualiteJpeg, {}, (int)std::lround(std::min(points, 65535.0)));
+}
+
+// FORMAT est celui que rend formatGere.
 void ecrireFigure(const Figure& figure, const std::string& fichier, const std::string& format,
                   double points, const char* fonction) {
-    if (format == "png") ecrireFichier(fichier, encoderPNG(tramer(figure, points)), fonction);
+    if (format != "svg")
+        ecrireFichier(fichier, encoder(tramer(figure, points), format, points), fonction);
     else ecrireFichier(fichier, rendreSVG(figure), fonction);
 }
 
 void refuserFormat(const std::string& format, const char* fonction) {
     erreur(std::string("MATLAB:") + fonction + ":UnsupportedFormat",
-           "MatLibre saves figures as PNG or SVG; the '" + format +
-               "' format is not supported. Give a file name ending in .png or .svg.");
+           "MatLibre saves figures as PNG, JPEG or SVG; the '" + format +
+               "' format is not supported. Give a file name ending in .png, .jpg or .svg.");
 }
 
 // L'image tramée en tableau uint8 M×N×3, comme « print('-RGBImage') ».
@@ -188,8 +210,8 @@ FONCTION(fnPrint) {
                        "MatLibre cannot copy a figure to the clipboard; save it to a file.");
             }
             // Les autres options (-vector, -image, -painters, -opengl,
-            // -fillpage, -bestfit, -noui, -loose) ne changent rien à un PNG
-            // ou un SVG écrit à la taille de la figure.
+            // -fillpage, -bestfit, -noui, -loose) ne changent rien à un
+            // fichier écrit à la taille de la figure.
             continue;
         }
         fichier = s;
@@ -208,8 +230,8 @@ FONCTION(fnPrint) {
     const std::string choisi = format.empty() ? (extension.empty() ? "svg" : extension) : format;
     if (formatGere(choisi).empty()) refuserFormat(choisi, "print");
     // « Si le nom n'a pas d'extension, print ajoute celle du format. »
-    if (extension.empty()) fichier += "." + choisi;
-    ecrireFigure(*figure, fichier, choisi, points, "print");
+    if (extension.empty()) fichier += "." + formatGere(choisi);
+    ecrireFigure(*figure, fichier, formatGere(choisi), points, "print");
     return {};
 }
 
@@ -234,8 +256,8 @@ FONCTION(fnSaveas) {
     // pas ce format, écrit le SVG (hors-fonctions.md).
     const std::string choisi = !format.empty() ? format : extension.empty() ? "svg" : extension;
     if (formatGere(choisi).empty()) refuserFormat(choisi, "saveas");
-    if (extension.empty()) fichier += "." + choisi;
-    ecrireFigure(*figure, fichier, choisi, kPointsDefaut, "saveas");
+    if (extension.empty()) fichier += "." + formatGere(choisi);
+    ecrireFigure(*figure, fichier, formatGere(choisi), kPointsDefaut, "saveas");
     return {};
 }
 
@@ -303,9 +325,9 @@ FONCTION(fnExportgraphics) {
             if (t != "auto" && t != "image" && t != "vector")
                 erreur("MatLibre:exportgraphics:Contenu",
                        "ContentType must be 'auto', 'vector' or 'image'.");
-            if (t == "vector" && extensionDe(fichier) == "png")
+            if (t == "vector" && extensionDe(fichier) != "svg")
                 erreur("MatLibre:exportgraphics:Contenu",
-                       "ContentType 'vector' is not supported for PNG files.");
+                       "ContentType 'vector' is not supported for PNG and JPEG files.");
         } else if (nom == "colorspace") {
             if (!estTexte(v) || enMinuscules(v.versTexte()) != "rgb")
                 erreur("MatLibre:exportgraphics:Colorspace",
@@ -393,13 +415,83 @@ FONCTION(fnExportgraphics) {
             im = std::move(rogne);
         }
     }
-    ecrireFichier(fichier, encoderPNG(im), "exportgraphics");
+    ecrireFichier(fichier, encoder(im, formatGere(extension), points), "exportgraphics");
     return {};
 }
 
+// CDATA = MATLIBRE_GETFRAME(OBJET, RECT) : ce que montre l'écran d'une
+// figure ou d'un axe, un pixel pour un pixel. OBJET vide : l'axe courant.
+// L'axe seul est « the smallest rectangle that encloses the axes outline » :
+// son contour compris, sans les graduations. RECT, [gauche bas largeur
+// hauteur] en pixels, part du coin inférieur gauche de l'objet.
+FONCTION(fnGetframe) {
+    INUTILISE
+    exigerArguments(args, 2, 2, "matlibre_getframe");
+    std::shared_ptr<Figure> figure;
+    int axe = 0;
+    bool entiere = false;
+    if (args[0].estVide()) {
+        figure = figureCourante(it);
+    } else {
+        figure = figureDesignee(it, args[0], "getframe", &axe);
+        entiere = axe == 0;
+    }
+    if (axe == 0 && !entiere && figure->axeCourant >= 0 &&
+        figure->axeCourant < (int)figure->axes.size() &&
+        figure->axes[(std::size_t)figure->axeCourant])
+        axe = figure->axes[(std::size_t)figure->axeCourant]->identifiant;
+    std::vector<CadreAxe> cadres;
+    ImageRVB im;
+    try {
+        im = tramerFigure(*figure, 1, &cadres);
+    } catch (const std::bad_alloc&) {
+        erreur("MATLAB:nomem", "Out of memory.");
+    }
+    // colonnes [x0, x1[ et lignes [y0, y1[ de l'image
+    long x0 = 0, y0 = 0, x1 = im.largeur, y1 = im.hauteur;
+    if (axe != 0) {
+        for (const CadreAxe& c : cadres)
+            if (c.identifiant == axe) {
+                // le contour, large d'un pixel, déborde d'un demi de chaque côté
+                x0 = std::max(0L, (long)std::floor(c.gauche - 0.5));
+                y0 = std::max(0L, (long)std::floor(c.haut - 0.5));
+                x1 = std::min((long)im.largeur, (long)std::ceil(c.droite + 0.5));
+                y1 = std::min((long)im.hauteur, (long)std::ceil(c.bas + 0.5));
+            }
+    }
+    if (!args[1].estVide()) {
+        const Valeur& r = args[1];
+        if (!r.estNumerique() || r.nelem() != 4 || !(r.re[2] >= 1) || !(r.re[3] >= 1) ||
+            !(std::fabs(r.re[0]) < 1e6) || !(std::fabs(r.re[1]) < 1e6) || !(r.re[2] < 1e6) ||
+            !(r.re[3] < 1e6))
+            erreur("MATLAB:capturescreen:InvalidRect",
+                   "The rectangle must be a four-element vector [left bottom width height], in "
+                   "pixels, with a positive width and height.");
+        x0 += std::lround(r.re[0]);
+        x1 = x0 + std::lround(r.re[2]);
+        y1 -= std::lround(r.re[1]);
+        y0 = y1 - std::lround(r.re[3]);
+        if (x0 < 0 || y0 < 0 || x1 > im.largeur || y1 > im.hauteur)
+            erreur("MATLAB:capturescreen:RectMustBeAtLeastPartiallyOnScreen",
+                   "The specified rectangle is not fully contained within the figure.");
+    }
+    if (x1 <= x0 || y1 <= y0) return {imageEnValeur(ImageRVB())};
+    ImageRVB coupe;
+    coupe.largeur = (int)(x1 - x0);
+    coupe.hauteur = (int)(y1 - y0);
+    coupe.pixels.resize((std::size_t)coupe.largeur * (std::size_t)coupe.hauteur * 3);
+    for (long y = y0; y < y1; ++y)
+        std::copy_n(&im.pixels[((std::size_t)y * (std::size_t)im.largeur + (std::size_t)x0) * 3],
+                    (std::size_t)coupe.largeur * 3,
+                    &coupe.pixels[(std::size_t)(y - y0) * (std::size_t)coupe.largeur * 3]);
+    return {imageEnValeur(coupe)};
+}
+
 void enregistrerExportFigures(Interpreteur& it) {
+    it.enregistrer("matlibre_getframe", fnGetframe, "graphique",
+                   "matlibre_getframe  Les pixels d'une figure ou d'un axe (interne a GETFRAME).");
     it.enregistrer("print", fnPrint, "graphique",
-                   "print  Enregistre la figure dans un fichier PNG ou SVG.");
+                   "print  Enregistre la figure dans un fichier PNG, JPEG ou SVG.");
     it.enregistrer("saveas", fnSaveas, "graphique", "saveas  Enregistre la figure.");
     it.enregistrer("exportgraphics", fnExportgraphics, "graphique",
                    "exportgraphics  Enregistre un axe ou une figure, rogne au plus pres.");
