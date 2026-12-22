@@ -52,7 +52,8 @@ function sys = connect(varargin)
         [nbSorties(k), nbEntrees(k)] = size(m);
         e = matlibre_liste_noms(m.InputName);
         s = matlibre_liste_noms(m.OutputName);
-        if numel(e) ~= nbEntrees(k) || numel(s) ~= nbSorties(k)
+        if numel(e) ~= nbEntrees(k) || numel(s) ~= nbSorties(k) || ...
+           any(cellfun(@isempty, [e(:); s(:)]))
             error('Control:connect:NoNames', ...
                   ['Block %d does not name all of its channels: set InputName and ' ...
                    'OutputName, or use SUMBLK.'], k);

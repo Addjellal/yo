@@ -638,6 +638,20 @@ for p = [0.5 5]
     assert(abs(voies(2) - freqresp(feedback(Kc, Gc), p)) < 1e-12);
 end
 
+% Les noms se rangent en colonne ; donnes un a un, ils restent a leur place.
+noms = ss([0 1; -2 -3], [0 1; 1 0], [1 0], [0 0]);
+noms.InputName = "controls";
+assert(isequal(noms.InputName, {'controls(1)'; 'controls(2)'}));
+noms.InputName = {};
+noms.InputName{2} = 'y';
+assert(isequal(noms.InputName, {''; 'y'}));
+noms.InputName{1} = 'r';
+noms.OutputName = 'z';
+noms.StateName = ["Position", "Velocity"];
+assert(isequal(noms.InputName, {'r'; 'y'}) && isequal(noms.StateName, {'Position'; 'Velocity'}));
+affiche = evalc('noms');
+assert(contains(affiche, 'Position') && contains(affiche, 'r') && contains(affiche, 'z'));
+
 % Un gain dans le point de sommation, et un signal a plusieurs voies.
 S2 = sumblk('u = a - 2*b + c');
 assert(isequal(S2.D, [1 -2 1]));
