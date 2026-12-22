@@ -264,6 +264,28 @@ DOS  Exécute une commande de l'invite, sous Windows.
     Voir aussi SYSTEM, UNIX, ISPC.
 ```
 
+## `edit`
+
+```
+EDIT  Ouvre un fichier dans l'editeur.
+    EDIT ouvre un script neuf, Untitled.m, qui n'est pas enregistre.
+    EDIT F ouvre le fichier F : un chemin, ou le nom d'un script, d'une
+    fonction ou d'une classe du dossier courant ou du chemin de recherche.
+    S'il n'existe pas, le bureau demande s'il faut le creer.
+    Il faut le bureau de MatLibre : dans la console seule, EDIT le dit.
+
+    Syntaxe
+       edit
+       edit fichier
+       edit fichier1 ... fichierN
+
+    Exemples
+       try, edit linspace, catch, end     % l'editeur s'ouvre, dans le bureau
+       exist('edit')                      % 5
+
+    Voir aussi OPENVAR, WHICH, TYPE, RUN.
+```
+
 ## `exit`
 
 ```
@@ -695,6 +717,28 @@ MOVEFILE  Déplace ou renomme un fichier.
     Voir aussi COPYFILE, DELETE, DIR.
 ```
 
+## `openvar`
+
+```
+OPENVAR  Ouvre une variable dans l'editeur de variables.
+    OPENVAR(NOM) montre la variable NOM dans un tableau dont les cases se
+    changent. NOM est un texte : openvar('A'), ou openvar A. Il peut designer
+    une partie de la variable : openvar('s.mesures{2}').
+    Une variable qui n'existe pas est une erreur. Il faut le bureau de
+    MatLibre : dans la console seule, OPENVAR le dit.
+
+    Syntaxe
+       openvar(nom)
+       openvar nom
+
+    Exemples
+       aVoir = magic(4);
+       try, openvar('aVoir'), catch, end  % l'editeur s'ouvre, dans le bureau
+       exist('aVoir')                     % 1
+
+    Voir aussi WHOS, EDIT, DISP.
+```
+
 ## `path`
 
 ```
@@ -1007,18 +1051,34 @@ WHO  Liste les variables de l'espace de travail.
 ## `whos`
 
 ```
-WHOS  Liste les variables avec leur taille et leur classe.
-    WHOS affiche un tableau ; S = WHOS le rend en structure.
+WHOS  Liste les variables avec leur taille, leur memoire et leur classe.
+    WHOS decrit les variables de l'espace de travail, par ordre
+    alphabetique : nom, taille, octets, classe et attributs (global,
+    persistent, sparse, complex).
+    WHOS VAR1 VAR2 ... ne garde que celles-la ; « * » vaut n'importe quels
+    caracteres. WHOS -REGEXP EXPR1 ... garde celles qui suivent une des
+    expressions regulieres.
+    WHOS GLOBAL decrit l'espace global, WHOS -FILE F le contenu d'un fichier
+    MAT.
+    S = WHOS(...) rend une structure de champs name, size, bytes, class,
+    global, sparse, complex, nesting et persistent.
+    La memoire d'un objet handle n'est pas comptee.
 
     Syntaxe
        whos
-       s = whos
+       whos var1 ... varN
+       whos -regexp expr1 ... exprN
+       whos global
+       whos -file fichier
+       s = whos(...)
 
     Exemples
        uneMatrice = magic(4);
-       s = whos;
-       isstruct(s)
+       s = whos('uneMat*');
+       s.name                             % 'uneMatrice'
+       s.bytes                            % 128
+       isequal(s.size, [4 4])             % 1
 
-    Voir aussi WHO, CLEAR, CLASS, SIZE.
+    Voir aussi WHO, CLEAR, CLASS, SIZE, OPENVAR.
 ```
 

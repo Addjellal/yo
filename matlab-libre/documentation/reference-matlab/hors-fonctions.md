@@ -418,8 +418,34 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 - **App Designer et GUIDE** : la construction d'interfaces à la souris.
   `uicontrol`, `uipanel` et `uibuttongroup` sont là (section suivante) ;
   `uifigure` et ses composants sont un registre à part, non dessiné (E23).
-- **Éditeur de variables** : le tableau des variables se lit, il ne
-  s'édite pas au clavier comme celui de MATLAB.
+- **Éditeur de variables** (`openvar`, double-clic) : matrices, chaînes,
+  cellules, structures, tables et tableaux de structures s'éditent, chaque
+  geste devenant une ligne de MATLAB dans la fenêtre de commandes. Les
+  pages ne disent pas le nom d'une variable neuve (`unnamed`, `unnamed1`…
+  ici), ni celui d'une copie (`xCopy`), ni comment se tape un texte : dans
+  un tableau de chaînes, tel quel ; dans une cellule ou un champ, entre
+  guillemets, comme une expression. Transposer écrit `A = A.'`, qui ne
+  conjugue pas. Manquent le tri d'une table par son en-tête, le
+  déplacement et le renommage de ses variables à la souris, et le choix du
+  format des nombres. Un tableau de plus de cinq millions de nombres, ou de
+  200 000 cellules, ne se montre pas.
+- **Espace de travail** : la page de MATLAB ne donne ni la liste des
+  statistiques, ni ce qu'elles font des `NaN` par défaut. Elles suivent ici
+  les fonctions du même nom : `min` et `max` passent les `NaN`, `mean`,
+  `median`, `var` et `std` rendent `NaN`, sauf si l'on coche « Ignorer les
+  NaN ». Au-delà de 500 000 éléments, elles ne se calculent pas.
+- **Fichiers modifiés ailleurs** : un fichier ouvert sans modification en
+  attente se recharge de lui-même (« Reload unedited files that have been
+  externally modified »), et l'option se décoche dans le menu Fichier. La
+  page ne dit pas ce que fait MATLAB quand l'éditeur a aussi des
+  modifications : MatLibre demande, tout de suite et avant d'écraser.
+- **Scripts neufs** : `Untitled.m`, le nom de la page d'`edit` ; les
+  suivants, dont elle ne parle pas, sont `Untitled2.m`, `Untitled3.m`…
+- **`whos`** : les octets suivent les exemples des pages — 120 octets par
+  cellule ou champ d'élément, plus les données. Ceux d'une chaîne, d'une
+  table ou d'une poignée de fonction n'y sont pas écrits, ni le reste de
+  43 octets de leurs exemples de structures, qui n'est pas compté. Un objet
+  handle compte 8 octets, sa mémoire n'étant pas comprise.
 - **Outils interactifs des figures** : le zoom, le déplacement et la
   rotation 3D à la souris sont là (barre d'outils de la figure, molette,
   glisser, double-clic) ; manquent le curseur de données et la brosse, et

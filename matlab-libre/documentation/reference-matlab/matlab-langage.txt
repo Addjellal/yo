@@ -100,6 +100,7 @@ runtests testsuite functiontests
 matlab.unittest.TestCase matlab.unittest.TestSuite matlab.unittest.Test
 matlab.unittest.TestResult
 nargchk clipboard matlab.net.base64encode matlab.net.base64decode
+openvar edit
 # D'autres que MatLibre n'a pas encore (E11)
-timer publish checkcode mlint openvar web winopen urlread audioplayer
+timer publish checkcode mlint web winopen urlread audioplayer
 audiorecorder sound soundsc udpport
