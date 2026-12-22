@@ -56,6 +56,83 @@ struct Cases {
     }
 };
 
+// Les dates, les durées et les catégories : des tableaux, bien que des objets.
+bool estGrille(const Valeur& v) {
+    return v.classe == Classe::Objet &&
+           (v.nomObjet == "datetime" || v.nomObjet == "duration" ||
+            v.nomObjet == "calendarDuration" || v.nomObjet == "categorical");
+}
+
+SaisieVariable saisieGrille(const std::string& classe) {
+    if (classe == "categorical") return SaisieVariable::Texte;
+    if (classe == "datetime") return SaisieVariable::Date;
+    if (classe == "duration") return SaisieVariable::Duree;
+    return SaisieVariable::Expression;
+}
+
+// Les cases DEBUT à DEBUT+N d'une grille : le texte que la classe en donne,
+// et l'expression qui les réécrit.
+void casesDeGrille(Interpreteur& it, VueVariable& vue, const Valeur& v, std::size_t debut,
+                   std::size_t n) {
+    Cases cases{vue};
+    std::vector<Valeur> args = {v};
+    const Valeur t = it.appeler("string", args, 1).at(0);
+    auto champ = [&](const char* nom) { return v.aChamp(nom) ? v.champ(nom) : Valeur::vide(); };
+    const bool date = v.nomObjet == "datetime", duree = v.nomObjet == "duration";
+    const Valeur x = champ(date ? "Serie" : duree ? "Secondes" : "Mois");
+    const Valeur jours = champ("Jours"), temps = champ("Temps");
+    const std::string format =
+        duree && v.aChamp("Format") ? v.champ("Format").versTexte() : std::string();
+    auto nombre = [](double e) { return nombreExact(e); };
+    Valeur composantes;
+    if (date && x.re.size() >= debut + n && n > 0) {
+        std::vector<Valeur> a = {Valeur::colonne(std::vector<double>(
+            x.re.begin() + (std::ptrdiff_t)debut, x.re.begin() + (std::ptrdiff_t)(debut + n)))};
+        composantes = it.appeler("datevec", a, 1).at(0);
+    }
+    for (std::size_t k = 0; k < n; ++k) {
+        const std::size_t p = debut + k;
+        const std::string texte = p < t.chaines.size() ? t.chaines[p] : std::string();
+        const QString montre = estManquante(texte) ? QStringLiteral("<missing>") : qs(texte);
+        QString source = montre;
+        if (date) {
+            if (p >= x.re.size() || std::isnan(x.re[p])) {
+                source = QStringLiteral("NaT");
+            } else if (composantes.re.size() == 6 * n) {
+                QStringList c;
+                for (int j = 0; j < 6; ++j) c << nombre(composantes.re[k + n * (std::size_t)j]);
+                // Un numéro de série ne tient pas mieux que le centième de
+                // milliseconde.
+                c[5] = nombre(std::round(composantes.re[k + n * 5] * 1e5) / 1e5);
+                if (c[3] == QLatin1String("0") && c[4] == QLatin1String("0") &&
+                    c[5] == QLatin1String("0"))
+                    c = c.mid(0, 3);
+                source = QStringLiteral("datetime(") + c.join(QLatin1Char(',')) + QLatin1Char(')');
+            }
+        } else if (duree && p < x.re.size()) {
+            const double s = x.re[p];
+            struct Unite { const char* nom; double secondes; };
+            Unite u{"seconds", 1};
+            if (format == "y") u = {"years", 365.2425 * 86400};
+            else if (format == "d") u = {"days", 86400};
+            else if (format == "h") u = {"hours", 3600};
+            else if (format == "m") u = {"minutes", 60};
+            // L'unité affichée, si elle redonne la même durée.
+            const double e = nombre(s / u.secondes).toDouble();
+            if (!(e * u.secondes == s)) u = {"seconds", 1};
+            source = QStringLiteral("%1(%2)").arg(QLatin1String(u.nom), nombre(s / u.secondes));
+        } else if (v.nomObjet == "calendarDuration" && p < x.re.size() && p < jours.re.size() &&
+                   p < temps.re.size()) {
+            const double annees = std::trunc(x.re[p] / 12);
+            QStringList c = {nombre(annees), nombre(x.re[p] - 12 * annees), nombre(jours.re[p])};
+            if (temps.re[p] != 0) c << QStringLiteral("0,0") << nombre(temps.re[p]);
+            source = QStringLiteral("calendarDuration(") + c.join(QLatin1Char(',')) +
+                     QLatin1Char(')');
+        }
+        cases.ajouter(montre, source, false);
+    }
+}
+
 bool grandeur(VueVariable& vue, double cases, double maximum) {
     if (cases <= maximum) return true;
     vue.genre = VueVariable::Genre::Autre;
@@ -74,8 +151,8 @@ void colonneDeTable(Interpreteur& it, VueVariable& vue, const QString& nom, cons
     auto poser = [&](SaisieVariable saisie, bool accolades, int k) {
         ColonneVariable c;
         c.entete = largeur > 1 ? QStringLiteral("%1 (%2)").arg(nom).arg(k + 1) : nom;
-        const QString suite = largeur > 1 ? QStringLiteral("%1,%2").arg("%1").arg(k + 1)
-                                          : QStringLiteral("%1");
+        QString suite = QStringLiteral("%1");
+        if (largeur > 1) suite += QLatin1Char(',') + QString::number(k + 1);
         c.motif = acces + (accolades ? QLatin1Char('{') : QLatin1Char('(')) + suite +
                   (accolades ? QLatin1Char('}') : QLatin1Char(')'));
         c.saisie = saisie;
@@ -114,22 +191,12 @@ void colonneDeTable(Interpreteur& it, VueVariable& vue, const QString& nom, cons
         }
         return;
     }
-    if (largeur >= 1 && v.classe == Classe::Objet && v.nomObjet != "table") {
-        std::vector<Valeur> args = {v};
-        const Valeur t = it.appeler("string", args, 1).at(0);
-        if (t.estChaine() && t.chaines.size() == n * (std::size_t)largeur) {
-            const bool categories = v.nomObjet == "categorical";
-            for (int k = 0; k < largeur; ++k) {
-                poser(categories ? SaisieVariable::Texte : SaisieVariable::Expression, false, k);
-                for (std::size_t i = 0; i < n; ++i) {
-                    const std::string& c = t.chaines[i + n * (std::size_t)k];
-                    const QString texte =
-                        estManquante(c) ? QStringLiteral("<missing>") : qs(c);
-                    cases.ajouter(texte, texte, false);
-                }
-            }
-            return;
+    if (largeur >= 1 && estGrille(v)) {
+        for (int k = 0; k < largeur; ++k) {
+            poser(saisieGrille(v.nomObjet), false, k);
+            casesDeGrille(it, vue, v, n * (std::size_t)k, n);
         }
+        return;
     }
     ColonneVariable c;
     c.entete = nom;
@@ -230,10 +297,7 @@ void relever(Interpreteur& it, VueVariable& vue, const Valeur& v) {
         releverTable(it, vue);
         return;
     }
-    static const QSet<QString> grilles = {
-        QStringLiteral("datetime"), QStringLiteral("duration"),
-        QStringLiteral("calendarDuration"), QStringLiteral("categorical")};
-    const bool grille = v.classe == Classe::Objet && grilles.contains(vue.classe);
+    const bool grille = estGrille(v);
     if (v.estStructure() && !grille) {
         if (v.nelem() == 1) releverChamps(it, vue, v);
         else if (v.classe == Classe::Structure) releverElements(it, vue, v);
@@ -316,13 +380,8 @@ void relever(Interpreteur& it, VueVariable& vue, const Valeur& v) {
     }
     if (grille) {
         vue.genre = Genre::Grille;
-        std::vector<Valeur> args = {v};
-        const Valeur t = it.appeler("string", args, 1).at(0);
-        for (std::size_t k = 0; pas && k < n && debut + k < t.chaines.size(); ++k) {
-            const std::string& c = t.chaines[debut + k];
-            const QString texte = estManquante(c) ? QStringLiteral("<missing>") : qs(c);
-            cases.ajouter(texte, texte, false);
-        }
+        vue.saisie = saisieGrille(v.nomObjet);
+        if (pas) casesDeGrille(it, vue, v, debut, n);
         return;
     }
     vue.message = QStringLiteral("Une valeur de classe %1.").arg(vue.classe);
@@ -491,6 +550,7 @@ VueVariable releverVariable(Interpreteur& it, const SuiviVariable& suivi) {
         relever(it, vue, v);
     } catch (const InterruptionUtilisateur&) {
         vue.genre = VueVariable::Genre::Autre;
+        vue.interrompue = true;
         vue.message = QStringLiteral("Lecture interrompue.");
     } catch (const ErreurMatlab& e) {
         vue.genre = VueVariable::Genre::Autre;
@@ -498,6 +558,9 @@ VueVariable releverVariable(Interpreteur& it, const SuiviVariable& suivi) {
     } catch (const std::exception& e) {
         vue.genre = VueVariable::Genre::Autre;
         vue.message = QString::fromUtf8(e.what());
+    } catch (...) {
+        vue.genre = VueVariable::Genre::Autre;
+        vue.message = QStringLiteral("Lecture interrompue.");
     }
     if (vue.genre == VueVariable::Genre::Autre) {
         vue.lignes = vue.colonnes = 0;

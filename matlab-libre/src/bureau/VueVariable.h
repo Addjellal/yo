@@ -31,6 +31,8 @@ enum class SaisieVariable {
     Expression,   // le texte est une expression : 3, 'abc', [1 2]
     Nombre,       // de même, et une case vide vaut 0
     Texte,        // le texte lui-même, mis entre guillemets
+    Date,         // une expression, ou une date telle qu'elle se lit
+    Duree,        // de même, pour 01:30:00
 };
 
 struct ColonneVariable {
@@ -53,8 +55,10 @@ struct VueVariable {
     };
     QString expression;
     bool existe = false;
+    bool interrompue = false;   // Ctrl-C pendant le relevé
     QString message;
     Genre genre = Genre::Autre;
+    SaisieVariable saisie = SaisieVariable::Expression;   // d'une Grille
     QString classe, taille;
     QVector<int> dims, page;
     int lignes = 0, colonnes = 0;

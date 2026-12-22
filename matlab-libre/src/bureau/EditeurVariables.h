@@ -45,6 +45,8 @@ public:
     SaisieVariable saisie(int ligne, int colonne) const;
     // Le texte tapé, devenu une expression de MATLAB.
     QString valeurTapee(int ligne, int colonne, const QString& texte) const;
+    // La commande qui range TEXTE dans la case.
+    QString commande(int ligne, int colonne, const QString& texte) const;
     // Ce que MATLAB met dans une case vide : 0, "", [].
     QString remplissage() const;
     // Une page d'un tableau à deux dimensions au plus se coupe et s'étend.

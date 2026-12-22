@@ -127,21 +127,27 @@ const int COLONNES_ESPACE = ColStatistiques + StatistiquesVariable::Nombre;
 // la saisie part de ce qu'on retaperait.
 class DelegueEspace : public QStyledItemDelegate {
 public:
-    DelegueEspace(QObject* parent, std::function<void(int, int, QString)> valider)
+    DelegueEspace(QObject* parent, std::function<void(QString, int, QString)> valider)
         : QStyledItemDelegate(parent), valider_(std::move(valider)) {}
     void setEditorData(QWidget* editeur, const QModelIndex& i) const override {
-        const QVariant source = i.data(Qt::UserRole);
+        // L'espace de travail se remplit de nouveau après chaque commande,
+        // et les lignes se décalent : la saisie garde la variable et le
+        // texte qu'elle a trouvés en s'ouvrant.
         auto* champ = qobject_cast<QLineEdit*>(editeur);
-        if (champ && source.isValid()) champ->setText(source.toString());
-        else QStyledItemDelegate::setEditorData(editeur, i);
+        if (!champ || champ->property("variable").isValid()) return;
+        const QVariant source = i.data(Qt::UserRole);
+        champ->setText(source.isValid() ? source.toString() : i.data(Qt::EditRole).toString());
+        champ->setProperty("variable", i.siblingAtColumn(ColNom).data().toString());
+        champ->setProperty("depart", champ->text());
     }
     void setModelData(QWidget* editeur, QAbstractItemModel*, const QModelIndex& i) const override {
         if (auto* champ = qobject_cast<QLineEdit*>(editeur))
-            valider_(i.row(), i.column(), champ->text());
+            if (champ->text() != champ->property("depart").toString())
+                valider_(champ->property("variable").toString(), i.column(), champ->text());
     }
 
 private:
-    std::function<void(int, int, QString)> valider_;
+    std::function<void(QString, int, QString)> valider_;
 };
 
 }  // namespace
@@ -404,16 +410,10 @@ void FenetrePrincipale::construirePanneaux() {
     tableVariables_->setEditTriggers(QAbstractItemView::SelectedClicked |
                                      QAbstractItemView::EditKeyPressed);
     tableVariables_->setItemDelegate(new DelegueEspace(
-        tableVariables_, [this](int ligne, int colonne, const QString& texte) {
-            QTableWidgetItem* nom = tableVariables_->item(ligne, ColNom);
-            QTableWidgetItem* valeur = tableVariables_->item(ligne, ColValeur);
-            if (!nom || !valeur) return;
-            if (colonne == ColNom) {
-                renommerVariable(nom->text(), texte.trimmed());
-            } else if (!texte.trimmed().isEmpty() &&
-                       texte != valeur->data(Qt::UserRole).toString()) {
-                envoyerDeVariables(QStringLiteral("%1 = %2;").arg(nom->text(), texte.trimmed()));
-            }
+        tableVariables_, [this](const QString& nom, int colonne, const QString& texte) {
+            if (colonne == ColNom) renommerVariable(nom, texte.trimmed());
+            else if (!texte.trimmed().isEmpty())
+                envoyerDeVariables(QStringLiteral("%1 = %2;").arg(nom, texte.trimmed()));
         }));
     tableVariables_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tableVariables_, &QWidget::customContextMenuRequested, this,
@@ -545,16 +545,27 @@ void FenetrePrincipale::construireMenus() {
 
     QMenu* edition = menuBar()->addMenu(QStringLiteral("&Édition"));
     edition->addAction(QStringLiteral("&Annuler"), QKeySequence::Undo, this, [this] {
+        if (centre_->currentWidget() == variables_) return;   // rien à y annuler
         if (Editeur* e = editeurCourant()) e->undo();
     });
     edition->addAction(QStringLiteral("&Rétablir"), QKeySequence::Redo, this, [this] {
+        if (centre_->currentWidget() == variables_) return;
         if (Editeur* e = editeurCourant()) e->redo();
     });
     edition->addSeparator();
     edition->addAction(QStringLiteral("&Copier"), QKeySequence::Copy, this, [this] {
+        // L'onglet qu'on voit : une variable, ou un script.
+        if (centre_->currentWidget() == variables_) {
+            if (OngletVariable* o = variables_->ongletCourant()) o->copier();
+            return;
+        }
         if (Editeur* e = editeurCourant()) e->copy();
     });
     edition->addAction(QStringLiteral("Co&ller"), QKeySequence::Paste, this, [this] {
+        if (centre_->currentWidget() == variables_) {
+            if (OngletVariable* o = variables_->ongletCourant()) o->coller();
+            return;
+        }
         if (Editeur* e = editeurCourant()) e->paste();
     });
     edition->addSeparator();
@@ -841,7 +852,11 @@ void FenetrePrincipale::majTitreOnglet(Editeur* editeur) {
     onglets_->setTabToolTip(rang, editeur->fichier());
 }
 
-void FenetrePrincipale::ouvrirFichier(const QString& chemin) {
+void FenetrePrincipale::ouvrirFichier(const QString& demande) {
+    // Un seul nom par fichier : « ./f.m », ou « C:\d\f.m » que donne EDIT sous
+    // Windows, ouvriraient sinon un second onglet sur le même.
+    const QString chemin =
+        QDir::cleanPath(QFileInfo(QDir::fromNativeSeparators(demande)).absoluteFilePath());
     for (int k = 0; k < onglets_->count(); ++k) {
         auto* e = qobject_cast<Editeur*>(onglets_->widget(k));
         if (e && e->fichier() == chemin) {
@@ -1432,8 +1447,7 @@ void FenetrePrincipale::surEditionDemandee(const QString& fichier) {
 QStringList FenetrePrincipale::variablesChoisies() const {
     QStringList noms;
     for (int k = 0; k < tableVariables_->rowCount(); ++k)
-        if (tableVariables_->selectionModel()->isRowSelected(k) ||
-            tableVariables_->currentRow() == k)
+        if (tableVariables_->selectionModel()->isRowSelected(k))
             if (QTableWidgetItem* i = tableVariables_->item(k, ColNom)) noms << i->text();
     return noms;
 }

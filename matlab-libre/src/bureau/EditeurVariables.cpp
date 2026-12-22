@@ -102,8 +102,7 @@ SaisieVariable ModeleVariable::saisie(int ligne, int colonne) const {
         case Genre::Caracteres: return SaisieVariable::Texte;
         case Genre::Cellules: return SaisieVariable::Expression;
         case Genre::Grille:
-            return vue_.classe == QLatin1String("categorical") ? SaisieVariable::Texte
-                                                               : SaisieVariable::Expression;
+            return vue_.saisie;
         case Genre::Champs:
         case Genre::Elements:
         case Genre::Table:
@@ -146,10 +145,44 @@ QString ModeleVariable::valeurTapee(int ligne, int colonne, const QString& texte
         case SaisieVariable::Nombre:
             t = t.trimmed();
             return t.isEmpty() ? QStringLiteral("0") : t;
+        case SaisieVariable::Date:
+        case SaisieVariable::Duree: {
+            t = t.trimmed();
+            const bool date = saisie(ligne, colonne) == SaisieVariable::Date;
+            if (t.isEmpty()) return date ? QStringLiteral("NaT") : QStringLiteral("seconds(NaN)");
+            // « 02-Jan-2020 » et « 01:30:00 », tels qu'ils se lisent ; un
+            // nombre seul et une expression restent ce qu'ils sont.
+            bool nombre = false;
+            t.toDouble(&nombre);
+            if (nombre || !t[0].isDigit() || t.contains(QLatin1Char('('))) return t;
+            if (date) return entre(t, QLatin1Char('"'));
+            return t.contains(QLatin1Char(':'))
+                       ? QStringLiteral("duration(%1)").arg(entre(t, QLatin1Char('\'')))
+                       : t;
+        }
         default:
             t = t.trimmed();
             return t.isEmpty() ? QStringLiteral("[]") : t;
     }
+}
+
+QString ModeleVariable::commande(int ligne, int colonne, const QString& texte) const {
+    const QString valeur = valeurTapee(ligne, colonne, texte);
+    if (vue_.genre != Genre::Caracteres || vue_.lignes <= 1)
+        return QStringLiteral("%1 = %2;").arg(cible(ligne, colonne), valeur);
+    // Les lignes d'un tableau de caractères ont toutes la même longueur :
+    // la plus courte se complète par des blancs, la plus longue élargit
+    // le tableau.
+    QString t = texte;
+    t.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    const qsizetype largeur = vue_.dims.value(1), longueur = t.toUtf8().size();
+    QString avant;
+    if (longueur > largeur)
+        avant = vue_.expression + QStringLiteral("(:,end+1:%1) = ' '; ").arg(longueur);
+    else
+        t += QString(largeur - longueur, QLatin1Char(' '));
+    return avant + cible(ligne, colonne) + QStringLiteral(" = ") + entre(t, QLatin1Char('\'')) +
+           QLatin1Char(';');
 }
 
 QString ModeleVariable::remplissage() const {
@@ -209,7 +242,7 @@ bool ModeleVariable::setData(const QModelIndex& index, const QVariant& valeur, i
     // Rien n'a changé, ou la case vide est restée vide : pas de commande.
     if (dansLeTableau(i, j) ? texte == data(index, Qt::EditRole).toString() : texte.isEmpty())
         return false;
-    emit commandeDemandee(QStringLiteral("%1 = %2;").arg(cible(i, j), valeurTapee(i, j, texte)));
+    emit commandeDemandee(commande(i, j, texte));
     return true;
 }
 
@@ -467,9 +500,7 @@ void OngletVariable::effacerContenu() {
             if (!modele_->dansLeTableau(i.row(), i.column()) ||
                 modele_->saisie(i.row(), i.column()) == SaisieVariable::Aucune)
                 continue;
-            commandes << QStringLiteral("%1 = %2;")
-                             .arg(modele_->cible(i.row(), i.column()),
-                                  modele_->valeurTapee(i.row(), i.column(), QString()));
+            commandes << modele_->commande(i.row(), i.column(), QString());
         }
     }
     if (!commandes.isEmpty()) emit commandeDemandee(commandes.join(QLatin1Char(' ')));
@@ -508,8 +539,7 @@ void OngletVariable::coller() {
                 if (l >= modele_->rowCount() || c >= modele_->columnCount() ||
                     modele_->saisie(l, c) == SaisieVariable::Aucune)
                     continue;
-                commandes << QStringLiteral("%1 = %2;")
-                                 .arg(modele_->cible(l, c), modele_->valeurTapee(l, c, rang[j]));
+                commandes << modele_->commande(l, c, rang[j]);
             }
         }
         if (!commandes.isEmpty()) emit commandeDemandee(commandes.join(QLatin1Char(' ')));

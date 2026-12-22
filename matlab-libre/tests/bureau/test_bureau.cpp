@@ -5181,6 +5181,67 @@ end
         taper(o, 1, 0, "20");
         verifier(vrai("isequal([Ob.q], [1 20 3])"), "un tableau de structures se change");
 
+        // Dates, durees, lignes de caracteres, variables de table a
+        // plusieurs colonnes : la case se retouche telle qu'elle se lit.
+        executer("Vm = hours([1 2.5]); Ch = ['ab '; 'cde']; "
+                 "Tm = table([1;2], [1 2;3 4], [Vd; Vd], timetable(Vd+(1:2)', [7;8]), "
+                 "'VariableNames', {'n','m','d','tt'});");
+        o = ouvrir("Vd");
+        verifier(o->modele()->index(0, 0).data(Qt::EditRole).toString() ==
+                     QLatin1String("datetime(2020,1,2)"),
+                 "une date se retouche comme une expression");
+        taper(o, 0, 0, "datetime(2020,1,5)");
+        verifier(vrai("isequal(Vd, datetime(2020,1,5))"), "et se change");
+        taper(o, 0, 0, "03-Feb-2021");
+        verifier(vrai("isequal(Vd, datetime(2021,2,3))"), "une date se tape aussi telle quelle");
+        o = ouvrir("Vm");
+        verifier(o->modele()->index(0, 1).data(Qt::EditRole).toString() ==
+                     QLatin1String("hours(2.5)"),
+                 "une duree garde son unite");
+        taper(o, 0, 0, "01:30:00");
+        verifier(vrai("isequal(Vm, hours([1.5 2.5]))"), "une duree se tape en heures et minutes");
+        o = ouvrir("Ch");
+        taper(o, 0, 0, "xy");
+        verifier(vrai("isequal(Ch, ['xy '; 'cde'])"), "une ligne plus courte se complete");
+        taper(o, 1, 0, "l'aube");
+        verifier(vrai("isequal(Ch, ['xy    '; 'l''aube'])"), "une plus longue elargit le tableau");
+        o = ouvrir("Tm");
+        verifier(o->modele()->columnCount() == 5 && montre(o, 0, 4).contains(
+                                                        QLatin1String("timetable")),
+                 "une variable d'objets n'empeche pas de voir la table");
+        taper(o, 1, 2, "9");
+        taper(o, 0, 3, "datetime(2022,3,4)");
+        verifier(vrai("isequal(Tm.m, [1 2;3 9]) && isequal(Tm.d(1), datetime(2022,3,4))"),
+                 "chaque colonne d'une variable s'ecrit a sa place");
+
+        // Copier et Coller du menu visent l'onglet qu'on voit.
+        o = ouvrir("Mv");
+        choisir(o, 0, 0, 0, 0);
+        QGuiApplication::clipboard()->setText(QStringLiteral("77"));
+        for (QAction* a : fenetre.findChildren<QAction*>())
+            if (a->shortcut() == QKeySequence(QKeySequence::Paste)) a->trigger();
+        calme();
+        verifier(vrai("Mv(1,1) == 77") && !editeur->toPlainText().contains(QLatin1String("77")),
+                 "Coller va dans la variable, non dans le script cache");
+
+        // Le pas a pas finit avec le script : il n'entre pas dans les
+        // methodes que le releve de l'espace de travail execute.
+        {
+            QFile f(QDir::current().filePath(QStringLiteral("pasFinal.m")));
+            if (f.open(QIODevice::WriteOnly)) f.write("pf = 1;\npf = 2;\n");
+        }
+        executer("rehash; dbstop in pasFinal at 2");
+        envoyer(fenetre, QStringLiteral("pasFinal"));
+        verifier(attendre([&] { return fenetre.enPause(); }), "le script s'arrete");
+        QMetaObject::invokeMethod(&fenetre, "entrerDedans");
+        verifier(attendre([&] { return !fenetre.enPause() && !fenetre.occupe(); }, 8000),
+                 "le pas a pas ne s'arrete pas dans la taille d'une table");
+        if (fenetre.enPause()) {
+            QMetaObject::invokeMethod(&fenetre, "continuerExecution");
+            calme();
+        }
+        executer("dbclear all");
+
         // Deux gestes de suite pendant un calcul : ils attendent leur tour.
         fenetre.ouvrirVariable(QStringLiteral("Mv"));
         o = editeurV->onglet(QStringLiteral("Mv"));
@@ -5212,6 +5273,32 @@ end
         verifier(vrai("exist('Sn') == 1 && exist('Sm') == 0"), "une variable se renomme");
         fenetre.renommerVariable(QStringLiteral("Sn"), QStringLiteral("1x"));
         verifier(vrai("exist('Sn') == 1"), "un nom refuse ne change rien");
+        // La liste change pendant la saisie d'un nom : la saisie garde la
+        // variable qu'elle visait.
+        variables->editItem(variables->item(ligneDe(QStringLiteral("Sn")), 0));
+        auto* saisieNom = variables->findChild<QLineEdit*>();
+        verifier(saisieNom != nullptr, "le nom se change sur place");
+        if (saisieNom) {
+            saisieNom->setText(QStringLiteral("Sz"));
+            executer("Aa1 = 1; Aa2 = 2;");
+            QKeyEvent entree(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QCoreApplication::sendEvent(saisieNom, &entree);
+            QCoreApplication::processEvents();
+            calme();
+            verifier(vrai("isequal(Sz, [1 2 6]) && exist('Sn') == 0"),
+                     "et c'est la bonne variable qui change de nom");
+            fenetre.renommerVariable(QStringLiteral("Sz"), QStringLiteral("Sn"));
+            calme();
+        }
+        // Une ligne courante qui n'est plus choisie ne se supprime pas.
+        variables->selectRow(ligneDe(QStringLiteral("Aa1")));
+        variables->selectionModel()->setCurrentIndex(
+            variables->model()->index(ligneDe(QStringLiteral("Aa2")), 0),
+            QItemSelectionModel::NoUpdate);
+        fenetre.supprimerVariables();
+        calme();
+        verifier(vrai("exist('Aa1') == 0 && exist('Aa2') == 1"),
+                 "seule la selection se supprime");
         variables->selectRow(ligneDe(QStringLiteral("Sn")));
         fenetre.dupliquerVariables();
         calme();
@@ -5318,6 +5405,15 @@ end
                             QLatin1String("ailleurs.m");
                  }),
                  "edit f ouvre le fichier");
+        const int ouverts = onglets->count();
+        fenetre.ouvrirNouveauScript();
+        attendre([&] { return !fenetre.occupe(); });
+        envoyer(fenetre, QStringLiteral("edit ./ailleurs.m"));
+        verifier(attendre([&] {
+                     return onglets->tabText(onglets->currentIndex()) ==
+                            QLatin1String("ailleurs.m");
+                 }) && onglets->count() == ouverts + 1,
+                 "et pas deux fois le meme");
     }
 
     std::printf(echecs == 0 ? "bureau : toutes les verifications passent (%d)\n"

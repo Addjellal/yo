@@ -911,8 +911,40 @@ const Valeur* Moteur::variableDeBase(const std::string& nom) const {
     return trouvee == table.end() ? nullptr : &trouvee->second;
 }
 
+namespace {
+
+// Relever l'espace de travail exécute des méthodes écrites en MATLAB — la
+// taille d'une table, le texte d'une date, une propriété. Ce n'est pas le
+// calcul de l'utilisateur : ni le pas à pas ni un point d'arrêt ne s'y
+// arrêtent, et le profileur ne le compte pas. Un Ctrl-C déjà demandé vaut
+// pour le calcul en cours, non pour le relevé ; levé hors de toute
+// commande, il ne vaut plus rien.
+class RelevePaisible {
+public:
+    RelevePaisible(Interpreteur& it, bool calculEnCours)
+        : it_(it), calcul_(calculEnCours), enPause_(it.debogueur.enPause),
+          profil_(it.profil.actif), demande_(it.interruption.exchange(false)) {
+        it_.debogueur.enPause = true;
+        it_.profil.actif = false;
+    }
+    ~RelevePaisible() {
+        it_.debogueur.enPause = enPause_;
+        it_.profil.actif = profil_;
+        if (demande_ && calcul_) it_.demanderArret();
+    }
+    // Un Ctrl-C arrivé pendant le relevé l'a coupé : il visait le calcul.
+    void interrompu() { demande_ = true; }
+
+private:
+    Interpreteur& it_;
+    bool calcul_, enPause_, profil_, demande_;
+};
+
+}  // namespace
+
 void Moteur::publierEtat() {
     if (!it_) return;
+    RelevePaisible releve(*it_, occupe_);
     // « cd » tape dans la console change le dossier courant du processus
     // sans que personne ne le dise a la fenetre : le panneau « Dossier
     // courant » restait sur l'ancien, et la completion proposait les
@@ -928,10 +960,17 @@ void Moteur::publierEtat() {
         Valeur v = it_->lireVariable(nom);
         LigneEspaceTravail l;
         l.nom = QString::fromStdString(nom);
-        l.taille = dimensionsTexte(dimensionsDe(*it_, v));
         l.classe = QString::fromStdString(v.classeNom());
-        l.valeur = resumeValeur(*it_, v);
         l.source = sourceValeur(v);
+        try {
+            l.taille = dimensionsTexte(dimensionsDe(*it_, v));
+            l.valeur = resumeValeur(*it_, v);
+        } catch (const InterruptionUtilisateur&) {
+            releve.interrompu();
+        } catch (...) {
+            // Une méthode « size » fautive : la variable reste dans la
+            // liste. Rien ne doit traverser la boucle de Qt.
+        }
         l.octets = octetsValeur(v);
         if (statistiques_) l.statistiques = statistiquesDe(v, ignorerNaN_);
         lignes.push_back(l);
@@ -958,8 +997,12 @@ void Moteur::publierEtat() {
 
 void Moteur::publierVariables() {
     if (!it_ || suivies_.isEmpty()) return;
+    RelevePaisible releve(*it_, occupe_);
     QVector<VueVariable> vues;
-    for (const SuiviVariable& s : suivies_) vues.push_back(releverVariable(*it_, s));
+    for (const SuiviVariable& s : suivies_) {
+        vues.push_back(releverVariable(*it_, s));
+        if (vues.last().interrompue) releve.interrompu();
+    }
     emit variablesRelevees(vues);
 }
 
@@ -1102,6 +1145,7 @@ void Moteur::traiterGestes() {
     occupe_ = true;
     emit rappelsEnCours(true);
     it_->armerInterruption();
+    it_->debogueur.action = ActionDebogueur::Continuer;
     try {
         viderGestes(nullptr);
     } catch (const InterruptionUtilisateur&) {
