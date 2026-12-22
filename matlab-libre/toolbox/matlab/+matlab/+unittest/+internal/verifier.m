@@ -177,7 +177,7 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
                           '    Actual Class:', ['        ' class(a)], '    Expected Type:', ...
                           '        string', ''}, bloc('Actual Value', a, '')];
             elseif strcmp(nom, 'Matches')
-                reussi = ~isempty(regexp(char(a), char(motif), 'once'));
+                reussi = ~isempty(regexp(char(a), char(motif), 'once', 'emptymatch'));
                 if ~reussi
                     cadre = [{'--> The value does not match the regular expression.', ''}, ...
                              bloc('Actual Value', a, ''), bloc('Regular Expression', motif, '')];

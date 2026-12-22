@@ -485,7 +485,12 @@ FONCTION(fnExist) {
         if (!it.fichierDossierCourant(nom, true).empty()) return {Valeur::scalaire(2)};
     }
     if (genre.empty() || genre == "class") {
-        if (it.classeDefinie(nom)) return {Valeur::scalaire(8)};
+        // Un fichier que l'on ne sait pas lire n'est pas une classe :
+        // « exist » répond, il n'échoue pas.
+        try {
+            if (it.classeDefinie(nom)) return {Valeur::scalaire(8)};
+        } catch (const ErreurMatlab&) {
+        }
     }
     // Une classe fondamentale sans fonction de construction — c'est le
     // cas de « function_handle » : MATLAB la donne pour une classe.
