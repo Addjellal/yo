@@ -9,7 +9,6 @@
 #include <iostream>
 #include <sstream>
 #include <random>
-#include <regex>
 #include <mutex>
 #include <cstdio>
 #ifndef _WIN32
@@ -786,6 +785,27 @@ void ecrireWhos(std::ostream& o, const std::vector<LigneWhos>& lignes) {
     o << "\n";
 }
 
+// « * » vaut n'importe quels caractères, le reste se lit tel quel.
+bool suitJokers(const std::string& nom, const std::string& motif) {
+    std::size_t i = 0, j = 0, etoile = std::string::npos, reprise = 0;
+    while (i < nom.size()) {
+        if (j < motif.size() && motif[j] == '*') {
+            etoile = j++;
+            reprise = i;
+        } else if (j < motif.size() && motif[j] == nom[i]) {
+            ++i;
+            ++j;
+        } else if (etoile != std::string::npos) {
+            j = etoile + 1;
+            i = ++reprise;
+        } else {
+            return false;
+        }
+    }
+    while (j < motif.size() && motif[j] == '*') ++j;
+    return j == motif.size();
+}
+
 FONCTION(fnWhos) {
     INUTILISE
     // « whos -file f.mat » regarde dans un fichier au lieu de l'espace de
@@ -794,7 +814,7 @@ FONCTION(fnWhos) {
     // « -regexp » et des expressions.
     std::string fichier;
     bool dansFichier = false, global = false, expressions = false;
-    std::vector<std::regex> motifs;
+    std::vector<std::string> motifs;
     for (std::size_t k = 0; k < args.size(); ++k) {
         std::vector<std::string> mots;
         if (args[k].estChaine()) mots = args[k].chaines;
@@ -808,29 +828,21 @@ FONCTION(fnWhos) {
             } else if (enMinuscules(mot) == "-regexp") {
                 expressions = true;
             } else {
-                std::string motif = mot;
-                if (!expressions) {
-                    motif = "^";
-                    for (char c : mot) {
-                        if (c == '*') motif += ".*";
-                        else if (std::isalnum((unsigned char)c) || c == '_') motif += c;
-                        else motif += std::string("\\") + c;
-                    }
-                    motif += "$";
-                }
-                try {
-                    motifs.emplace_back(motif, std::regex::ECMAScript);
-                } catch (const std::regex_error&) {
-                    throw ErreurMatlab("MATLAB:whos:badRegexp",
-                                       "Invalid regular expression: '" + mot + "'.");
-                }
+                motifs.push_back(mot);
             }
         }
     }
     auto retenu = [&](const std::string& nom) {
         if (motifs.empty()) return true;
-        for (const auto& m : motifs)
-            if (std::regex_search(nom, m)) return true;
+        for (const std::string& m : motifs) {
+            if (!expressions) {
+                if (suitJokers(nom, m)) return true;
+                continue;
+            }
+            std::vector<Valeur> a = {Valeur::texte(nom), Valeur::texte(m), Valeur::texte("once")};
+            const std::vector<Valeur> debut = it.appeler("regexp", a, 1);
+            if (!debut.empty() && !debut[0].estVide()) return true;
+        }
         return false;
     };
     auto attribut = [](std::string& liste, bool vrai, const char* nom) {
@@ -879,7 +891,7 @@ FONCTION(fnWhos) {
             if (!retenu(nom)) continue;
             ajouter(nom, inventaire.champ("size", j), inventaire.champ("bytes", j).scal(),
                     inventaire.champ("class", j).versTexte(),
-                    inventaire.champ("global", j).vrai(), false,
+                    inventaire.champ("global", j).vrai(), inventaire.champ("sparse", j).vrai(),
                     inventaire.champ("complex", j).vrai(), std::string(), 1, false);
         }
     } else {

@@ -140,6 +140,11 @@ assert(isequal(fieldnames(d)', {'name', 'size', 'bytes', 'class', 'global', 'spa
 assert(d(2).complex && d(3).sparse && ~d(1).global && isequal(d(1).size, [2 3]));
 d = whos('-regexp', '^w[As]$');
 assert(isequal({d.name}, {'wA', 'ws'}));
+d = whos('-regexp', '(?i)^WC$', '^ws$');
+assert(isequal({d.name}, {'wc', 'ws'}));
+save('creux_whos.mat', 'ws', 'wA');
+d = whos('-file', 'creux_whos.mat', 'w*');
+assert(numel(d) == 2 && isequal([d.sparse], strcmp({d.name}, 'ws')));
 d = whos('nexistepas');
 assert(isempty(d) && isfield(d, 'bytes'));
 wT = table([1; 2; 3]);

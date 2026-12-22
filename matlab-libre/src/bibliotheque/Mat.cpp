@@ -363,7 +363,7 @@ FONCTION(fnContenuMat) {
     std::vector<VariableMat> variables = inventaireMat(fichier);
     Valeur s = Valeur::structureVide();
     s.st = std::make_shared<ChampsStructure>();
-    s.st->ordre = {"name", "size", "bytes", "class", "global", "complex"};
+    s.st->ordre = {"name", "size", "bytes", "class", "global", "sparse", "complex"};
     s.dims = {(int)variables.size(), 1};
     for (const auto& champ : s.st->ordre)
         s.st->champs[champ] = std::vector<Valeur>(variables.size(), Valeur::vide());
@@ -375,6 +375,7 @@ FONCTION(fnContenuMat) {
         s.st->champs["bytes"][k] = Valeur::scalaire(octetsValeur(v));
         s.st->champs["class"][k] = Valeur::texte(v.classeNom());
         s.st->champs["global"][k] = Valeur::booleen(variables[k].globale);
+        s.st->champs["sparse"][k] = Valeur::booleen(v.estCreux());
         s.st->champs["complex"][k] = Valeur::booleen(v.estComplexe());
     }
     if (variables.empty()) s.dims = {0, 1};
