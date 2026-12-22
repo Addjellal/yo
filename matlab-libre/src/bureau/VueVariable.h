@@ -33,12 +33,14 @@ enum class SaisieVariable {
     Texte,        // le texte lui-même, mis entre guillemets
     Date,         // une expression, ou une date telle qu'elle se lit
     Duree,        // de même, pour 01:30:00
+    DureeCalendaire,   // une expression ; montrée « 1y 2mo »
 };
 
 struct ColonneVariable {
     QString entete;
     QString motif;   // la case de la ligne %1, telle qu'un programme l'écrit
     SaisieVariable saisie = SaisieVariable::Expression;
+    QString format;  // celui où se lisent ses dates ou ses durées
 };
 
 struct VueVariable {
@@ -59,6 +61,7 @@ struct VueVariable {
     QString message;
     Genre genre = Genre::Autre;
     SaisieVariable saisie = SaisieVariable::Expression;   // d'une Grille
+    QString format;             // le sien, s'il n'est pas celui par défaut
     QString classe, taille;
     QVector<int> dims, page;
     int lignes = 0, colonnes = 0;

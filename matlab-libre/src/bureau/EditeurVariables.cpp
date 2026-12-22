@@ -10,6 +10,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
+#include <QMimeData>
 #include <QRegularExpression>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -155,10 +156,29 @@ QString ModeleVariable::valeurTapee(int ligne, int colonne, const QString& texte
             bool nombre = false;
             t.toDouble(&nombre);
             if (nombre || !t[0].isDigit() || t.contains(QLatin1Char('('))) return t;
-            if (date) return entre(t, QLatin1Char('"'));
-            return t.contains(QLatin1Char(':'))
-                       ? QStringLiteral("duration(%1)").arg(entre(t, QLatin1Char('\'')))
-                       : t;
+            const QString format = vue_.genre == Genre::Table ? vue_.modeles[colonne].format
+                                                              : vue_.format;
+            if (date) {
+                // Tapée comme elle se lit : 03/01/2020 est le 3 janvier où
+                // le format est dd/MM/yyyy. Un texte d'une autre forme se
+                // lit comme DATETIME le ferait.
+                static const QRegularExpression mots(QStringLiteral("[A-Za-z0-9]+"));
+                const QString cite = entre(t, QLatin1Char('"'));
+                const auto forme = [](QString s) { return s.replace(mots, QStringLiteral("x")); };
+                return format.isEmpty() || forme(t) != forme(format)
+                           ? cite
+                           : QStringLiteral("datetime(") + cite +
+                                 QStringLiteral(", 'InputFormat', ") +
+                                 entre(format, QLatin1Char('\'')) + QLatin1Char(')');
+            }
+            const QStringList champs = t.split(QLatin1Char(':'));
+            if (champs.size() < 2) return t;
+            // Deux champs sont des minutes et des secondes, sauf où la
+            // colonne montre des heures et des minutes.
+            if (champs.size() == 2 && format == QLatin1String("hh:mm"))
+                return QStringLiteral("duration(") + champs.join(QLatin1Char(',')) +
+                       QStringLiteral(",0)");
+            return QStringLiteral("duration(") + entre(t, QLatin1Char('\'')) + QLatin1Char(')');
         }
         default:
             t = t.trimmed();
@@ -172,17 +192,19 @@ QString ModeleVariable::commande(int ligne, int colonne, const QString& texte) c
         return QStringLiteral("%1 = %2;").arg(cible(ligne, colonne), valeur);
     // Les lignes d'un tableau de caractères ont toutes la même longueur :
     // la plus courte se complète par des blancs, la plus longue élargit
-    // le tableau.
-    QString t = texte;
-    t.replace(QLatin1Char('\n'), QLatin1Char(' '));
-    const qsizetype largeur = vue_.dims.value(1), longueur = t.toUtf8().size();
-    QString avant;
-    if (longueur > largeur)
-        avant = vue_.expression + QStringLiteral("(:,end+1:%1) = ' '; ").arg(longueur);
-    else
-        t += QString(largeur - longueur, QLatin1Char(' '));
-    return avant + cible(ligne, colonne) + QStringLiteral(" = ") + entre(t, QLatin1Char('\'')) +
-           QLatin1Char(';');
+    // le tableau. Sa largeur se lit quand la commande s'exécute : celle qui
+    // la précède, dans un collage, a pu la changer.
+    const qsizetype longueur = QString(texte).replace(QLatin1Char('\n'), QLatin1Char(' '))
+                                   .toUtf8().size();
+    const QString rang = QString::number(ligne + 1);
+    QString c;
+    if (longueur > vue_.dims.value(1))
+        c = vue_.expression + QStringLiteral("(:,end+1:%1) = ' '; ").arg(longueur);
+    c += cible(ligne, colonne) + QStringLiteral(" = ' ';");
+    if (longueur > 0)
+        c += QLatin1Char(' ') + vue_.expression + QLatin1Char('(') + rang +
+             QStringLiteral(",1:%1) = ").arg(longueur) + valeur + QLatin1Char(';');
+    return c;
 }
 
 QString ModeleVariable::remplissage() const {
@@ -508,23 +530,44 @@ void OngletVariable::effacerContenu() {
 
 // Des tabulations entre les colonnes, un saut entre les lignes : ce qu'un
 // tableur donne et comprend.
+// Une date y va telle qu'elle se lit ; l'expression qui la réécrit part à
+// côté, pour qui recolle ici.
+static const char* kCasesMatlab = "application/x-matlibre-cases";
+
 void OngletVariable::copier() {
     const QVector<int> lignes = lignesChoisies(), colonnes = colonnesChoisies();
-    QStringList rangs;
+    QStringList rangs, sources;
     for (int i : lignes) {
         if (i >= modele_->vue().lignes) break;
-        QStringList rang;
-        for (int j : colonnes)
-            if (j < modele_->vue().colonnes)
-                rang << modele_->index(i, j).data(Qt::EditRole).toString();
+        QStringList rang, source;
+        for (int j : colonnes) {
+            if (j >= modele_->vue().colonnes) continue;
+            const SaisieVariable s = modele_->saisie(i, j);
+            const bool lue = s == SaisieVariable::Date || s == SaisieVariable::Duree ||
+                             s == SaisieVariable::DureeCalendaire;
+            source << modele_->index(i, j).data(Qt::EditRole).toString();
+            rang << (lue ? modele_->index(i, j).data(Qt::DisplayRole).toString() : source.last());
+        }
         rangs << rang.join(QLatin1Char('\t'));
+        sources << source.join(QLatin1Char('\t'));
     }
-    if (!rangs.isEmpty()) QApplication::clipboard()->setText(rangs.join(QLatin1Char('\n')));
+    if (rangs.isEmpty()) return;
+    auto* contenu = new QMimeData;
+    contenu->setText(rangs.join(QLatin1Char('\n')));
+    if (sources != rangs)
+        contenu->setData(QLatin1String(kCasesMatlab), sources.join(QLatin1Char('\n')).toUtf8());
+    QApplication::clipboard()->setMimeData(contenu);
 }
 
 void OngletVariable::coller() {
     const QModelIndex coin = table_->currentIndex();
-    QString texte = QApplication::clipboard()->text();
+    const QMimeData* depot = QApplication::clipboard()->mimeData();
+    QString texte = depot ? depot->text() : QString();
+    // Les expressions vont dans une case qui en attend une ; un tableau de
+    // textes prend ce qui se lit.
+    if (depot && depot->hasFormat(QLatin1String(kCasesMatlab)) && coin.isValid() &&
+        modele_->vue().genre != Genre::Textes && modele_->vue().genre != Genre::Caracteres)
+        texte = QString::fromUtf8(depot->data(QLatin1String(kCasesMatlab)));
     texte.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     while (texte.endsWith(QLatin1Char('\n'))) texte.chop(1);
     if (!coin.isValid() || texte.isEmpty()) return;

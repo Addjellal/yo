@@ -5205,6 +5205,34 @@ end
         verifier(vrai("isequal(Ch, ['xy '; 'cde'])"), "une ligne plus courte se complete");
         taper(o, 1, 0, "l'aube");
         verifier(vrai("isequal(Ch, ['xy    '; 'l''aube'])"), "une plus longue elargit le tableau");
+        executer("Ch = ['ab '; 'cde'];");
+        o = ouvrir("Ch");
+        choisir(o, 0, 0, 0, 0);
+        QGuiApplication::clipboard()->setText(QStringLiteral("abcdef\nxy"));
+        o->coller();
+        calme();
+        verifier(vrai("isequal(Ch, ['abcdef'; 'xy    '])"),
+                 "un collage de lignes inegales donne a toutes la meme longueur");
+        // Une date et une duree se tapent dans le format ou elles se lisent,
+        // et se copient telles qu'elles se lisent.
+        executer("Vj = datetime(2020,1,2); Vj.Format = 'dd/MM/yyyy'; "
+                 "Vk = hours([1 2]); Vk.Format = 'hh:mm';");
+        o = ouvrir("Vj");
+        taper(o, 0, 0, "03/01/2020");
+        verifier(vrai("isequal(Vj, datetime(2020,1,3))"), "le jour d'abord, comme le format");
+        choisir(o, 0, 0, 0, 0);
+        o->copier();
+        verifier(QGuiApplication::clipboard()->text() == QLatin1String("03/01/2020"),
+                 "une date se copie telle qu'elle se lit");
+        executer("Vj(1,2) = datetime(2021,1,1);");
+        o = ouvrir("Vj");
+        choisir(o, 0, 1, 0, 1);
+        o->coller();
+        calme();
+        verifier(vrai("isequal(Vj(2), datetime(2020,1,3))"), "et se recolle juste");
+        o = ouvrir("Vk");
+        taper(o, 0, 0, "03:00");
+        verifier(vrai("isequal(Vk, hours([3 2]))"), "03:00 vaut trois heures en hh:mm");
         o = ouvrir("Tm");
         verifier(o->modele()->columnCount() == 5 && montre(o, 0, 4).contains(
                                                         QLatin1String("timetable")),

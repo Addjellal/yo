@@ -67,7 +67,16 @@ SaisieVariable saisieGrille(const std::string& classe) {
     if (classe == "categorical") return SaisieVariable::Texte;
     if (classe == "datetime") return SaisieVariable::Date;
     if (classe == "duration") return SaisieVariable::Duree;
+    if (classe == "calendarDuration") return SaisieVariable::DureeCalendaire;
     return SaisieVariable::Expression;
+}
+
+// Le format où une date ou une durée se montre, s'il a été choisi.
+QString formatGrille(const Valeur& v) {
+    if ((v.nomObjet != "datetime" && v.nomObjet != "duration") || !v.aChamp("Format"))
+        return QString();
+    const std::string f = v.champ("Format").versTexte();
+    return f.rfind("default", 0) == 0 || f.rfind("dd-MMM-uuuu", 0) == 0 ? QString() : qs(f);
 }
 
 // Les cases DEBUT à DEBUT+N d'une grille : le texte que la classe en donne,
@@ -194,6 +203,7 @@ void colonneDeTable(Interpreteur& it, VueVariable& vue, const QString& nom, cons
     if (largeur >= 1 && estGrille(v)) {
         for (int k = 0; k < largeur; ++k) {
             poser(saisieGrille(v.nomObjet), false, k);
+            vue.modeles.last().format = formatGrille(v);
             casesDeGrille(it, vue, v, n * (std::size_t)k, n);
         }
         return;
@@ -381,6 +391,7 @@ void relever(Interpreteur& it, VueVariable& vue, const Valeur& v) {
     if (grille) {
         vue.genre = Genre::Grille;
         vue.saisie = saisieGrille(v.nomObjet);
+        vue.format = formatGrille(v);
         if (pas) casesDeGrille(it, vue, v, debut, n);
         return;
     }
