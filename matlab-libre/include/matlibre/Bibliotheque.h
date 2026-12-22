@@ -132,6 +132,9 @@ Valeur appliquerParElements(const std::vector<Valeur>& arguments, const char* no
 // Quantile de la loi normale centrée réduite (AS 241 de Wichura, poli
 // par un pas de Newton) : juste sur tout ]0,1[, queues comprises.
 double quantileNormal(double p);
+// La mémoire d'une valeur, telle que « whos » la dit : les octets de ses
+// éléments, et un en-tête par cellule ou par champ de chaque élément.
+double octetsValeur(const Valeur& v);
 // Une taille : finie, positive, representable.
 int argTaille(double x, const char* nom);
 // L'ordre de PERMUTE doit etre une permutation de 1..N.

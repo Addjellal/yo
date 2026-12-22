@@ -372,8 +372,7 @@ FONCTION(fnContenuMat) {
         s.st->champs["name"][k] = Valeur::texte(variables[k].nom);
         std::vector<double> dims(v.dims.begin(), v.dims.end());
         s.st->champs["size"][k] = Valeur::ligne(dims);
-        s.st->champs["bytes"][k] =
-            Valeur::scalaire((double)(v.re.size() + v.im.size()) * 8.0);
+        s.st->champs["bytes"][k] = Valeur::scalaire(octetsValeur(v));
         s.st->champs["class"][k] = Valeur::texte(v.classeNom());
         s.st->champs["global"][k] = Valeur::booleen(variables[k].globale);
         s.st->champs["complex"][k] = Valeur::booleen(v.estComplexe());

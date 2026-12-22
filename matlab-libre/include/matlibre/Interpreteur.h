@@ -343,6 +343,10 @@ public:
     // « doc nom » : le bureau ouvre son navigateur d'aide. Sans crochet,
     // « doc » imprime la documentation dans la console.
     std::function<void(const std::string& nom)> crochetDocumentation;
+    // « openvar nom » et « edit fichier » ouvrent un onglet du bureau. Sans
+    // crochet, ces deux commandes disent qu'elles ont besoin du bureau.
+    std::function<void(const std::string& nom)> crochetOuvrirVariable;
+    std::function<void(const std::string& fichier)> crochetEditer;
 
     std::ostream& sortie();
     std::ostream& erreurSortie();

@@ -9,6 +9,7 @@
 #include <iostream>
 #include <sstream>
 #include <random>
+#include <regex>
 #include <mutex>
 #include <cstdio>
 #ifndef _WIN32
@@ -732,55 +733,257 @@ FONCTION(fnWho) {
     return {c};
 }
 
+std::string enMinuscules(std::string t) {
+    for (char& c : t) c = (char)std::tolower((unsigned char)c);
+    return t;
+}
+
+// Une ligne du tableau de « whos ».
+struct LigneWhos {
+    std::string nom, classe, attributs;
+    std::vector<double> taille;
+    double octets = 0;
+};
+
+// La disposition de la page de WHOS : les tailles alignées sur leur
+// premier « x », les octets à droite, douze espaces entre les deux.
+void ecrireWhos(std::ostream& o, const std::vector<LigneWhos>& lignes) {
+    if (lignes.empty()) return;
+    std::vector<std::string> tailles, octets;
+    std::size_t nom = 4, gauche = 1, droite = 0, largeurOctets = 5, classe = 5;
+    for (const auto& l : lignes) {
+        std::string t;
+        for (std::size_t k = 0; k < l.taille.size(); ++k)
+            t += (k ? "x" : "") + formater("%.0f", l.taille[k]);
+        const std::size_t x = std::min(t.find('x'), t.size());
+        nom = std::max(nom, l.nom.size());
+        gauche = std::max(gauche, x);
+        droite = std::max(droite, t.size() - x);
+        tailles.push_back(t);
+        octets.push_back(formater("%.0f", l.octets));
+        largeurOctets = std::max(largeurOctets, octets.back().size());
+        classe = std::max(classe, l.classe.size());
+    }
+    auto completer = [](std::string t, std::size_t n) {
+        if (t.size() < n) t.append(n - t.size(), ' ');
+        return t;
+    };
+    auto aDroite = [](const std::string& t, std::size_t n) {
+        return std::string(n > t.size() ? n - t.size() : 0, ' ') + t;
+    };
+    const std::size_t largeurTaille = std::max<std::size_t>(4, gauche + droite);
+    o << "  " << completer("Name", nom + 6) << completer("Size", largeurTaille + 12)
+      << aDroite("Bytes", largeurOctets) << "  " << completer("Class", classe + 4)
+      << "Attributes\n\n";
+    for (std::size_t k = 0; k < lignes.size(); ++k) {
+        const std::size_t x = std::min(tailles[k].find('x'), tailles[k].size());
+        o << "  " << completer(lignes[k].nom, nom + 6)
+          << completer(std::string(gauche - x, ' ') + tailles[k], largeurTaille + 12)
+          << aDroite(octets[k], largeurOctets) << "  "
+          << completer(lignes[k].classe, classe + 4) << completer(lignes[k].attributs, 10)
+          << "\n";
+    }
+    o << "\n";
+}
+
 FONCTION(fnWhos) {
     INUTILISE
     // « whos -file f.mat » regarde dans un fichier au lieu de l'espace de
     // travail : c'est ce qu'on fait avant de charger, pour savoir ce qu'on
-    // va charger.
-    for (std::size_t k = 0; k + 1 < args.size(); ++k) {
-        std::string mot = args[k].versTexte();
-        for (char& c : mot) c = (char)std::tolower((unsigned char)c);
-        if (mot != "-file") continue;
-        std::vector<Valeur> a = {args[k + 1]};
+    // va charger. « global », puis des noms avec des jokers, ou
+    // « -regexp » et des expressions.
+    std::string fichier;
+    bool dansFichier = false, global = false, expressions = false;
+    std::vector<std::regex> motifs;
+    for (std::size_t k = 0; k < args.size(); ++k) {
+        std::vector<std::string> mots;
+        if (args[k].estChaine()) mots = args[k].chaines;
+        else mots.push_back(argTexte(args, k, "whos"));
+        for (const std::string& mot : mots) {
+            if (k == 0 && mot == "global") {
+                global = true;
+            } else if (enMinuscules(mot) == "-file" && k + 1 < args.size()) {
+                dansFichier = true;
+                fichier = args[++k].versTexte();
+            } else if (enMinuscules(mot) == "-regexp") {
+                expressions = true;
+            } else {
+                std::string motif = mot;
+                if (!expressions) {
+                    motif = "^";
+                    for (char c : mot) {
+                        if (c == '*') motif += ".*";
+                        else if (std::isalnum((unsigned char)c) || c == '_') motif += c;
+                        else motif += std::string("\\") + c;
+                    }
+                    motif += "$";
+                }
+                try {
+                    motifs.emplace_back(motif, std::regex::ECMAScript);
+                } catch (const std::regex_error&) {
+                    throw ErreurMatlab("MATLAB:whos:badRegexp",
+                                       "Invalid regular expression: '" + mot + "'.");
+                }
+            }
+        }
+    }
+    auto retenu = [&](const std::string& nom) {
+        if (motifs.empty()) return true;
+        for (const auto& m : motifs)
+            if (std::regex_search(nom, m)) return true;
+        return false;
+    };
+    auto attribut = [](std::string& liste, bool vrai, const char* nom) {
+        if (vrai) liste += (liste.empty() ? "" : ", ") + std::string(nom);
+    };
+
+    std::vector<LigneWhos> lignes;
+    std::vector<Valeur> resultat;
+    auto ajouter = [&](const std::string& nom, const Valeur& taille, double octets,
+                       const std::string& classe, bool globale, bool creux, bool complexe,
+                       const std::string& fonction, double niveau, bool persistante) {
+        LigneWhos l;
+        l.nom = nom;
+        l.classe = classe;
+        l.taille.assign(taille.re.begin(), taille.re.end());
+        l.octets = octets;
+        attribut(l.attributs, globale, "global");
+        attribut(l.attributs, persistante, "persistent");
+        attribut(l.attributs, creux, "sparse");
+        attribut(l.attributs, complexe, "complex");
+        lignes.push_back(l);
+        if (nargout == 0) return;
+        Valeur s = Valeur::structureVide();
+        s.poserChamp("name", Valeur::texte(nom));
+        s.poserChamp("size", taille);
+        s.poserChamp("bytes", Valeur::scalaire(octets));
+        s.poserChamp("class", Valeur::texte(classe));
+        s.poserChamp("global", Valeur::booleen(globale));
+        s.poserChamp("sparse", Valeur::booleen(creux));
+        s.poserChamp("complex", Valeur::booleen(complexe));
+        Valeur niveaux = Valeur::structureVide();
+        niveaux.poserChamp("function", Valeur::texte(fonction));
+        niveaux.poserChamp("level", Valeur::scalaire(niveau));
+        s.poserChamp("nesting", niveaux);
+        s.poserChamp("persistent", Valeur::booleen(persistante));
+        resultat.push_back(s);
+    };
+
+    if (dansFichier) {
+        std::vector<Valeur> a = {Valeur::texte(fichier)};
         std::vector<Valeur> r = it.appeler("matlibre_contenu_mat", a, 1);
         if (r.empty()) return {};
         const Valeur& inventaire = r[0];
-        std::size_t n = inventaire.nelem();
-        if (nargout > 0) return {inventaire};
-        it.sortie() << formater("%-20s %-12s %-10s\n", "Name", "Size", "Class");
-        for (std::size_t j = 0; j < n; ++j) {
-            Valeur nom = inventaire.champ("name", j);
-            Valeur taille = inventaire.champ("size", j);
-            Valeur classe = inventaire.champ("class", j);
-            Dims d;
-            for (double x : taille.re) d.push_back((int)x);
-            it.sortie() << formater("%-20s %-12s %-10s\n", nom.versTexte().c_str(),
-                                    texteDims(d).c_str(), classe.versTexte().c_str());
+        for (std::size_t j = 0; j < inventaire.nelem(); ++j) {
+            const std::string nom = inventaire.champ("name", j).versTexte();
+            if (!retenu(nom)) continue;
+            ajouter(nom, inventaire.champ("size", j), inventaire.champ("bytes", j).scal(),
+                    inventaire.champ("class", j).versTexte(),
+                    inventaire.champ("global", j).vrai(), false,
+                    inventaire.champ("complex", j).vrai(), std::string(), 1, false);
         }
-        return {};
-    }
-    auto noms = it.nomsVariables();
-    if (nargout == 0) {
-        it.sortie() << formater("%-20s %-12s %-10s\n", "Name", "Size", "Class");
+    } else {
+        const Portee& portee = it.portee();
+        std::vector<std::string> noms;
+        if (global) {
+            for (const auto& g : it.globales) noms.push_back(g.first);
+            std::sort(noms.begin(), noms.end());
+        } else {
+            noms = it.nomsVariables();
+        }
         for (const auto& n : noms) {
-            Valeur v = it.lireVariable(n);
-            it.sortie() << formater("%-20s %-12s %-10s\n", n.c_str(),
-                                    texteDims(v.dims).c_str(), v.classeNom().c_str());
+            if (!retenu(n)) continue;
+            const Valeur v = global ? it.globales.at(n) : it.lireVariable(n);
+            // La taille d'un objet est celle que dit sa classe : une table
+            // a des lignes et des variables.
+            Valeur taille;
+            if (v.classe == Classe::Objet) {
+                std::vector<Valeur> a = {v};
+                auto r = it.appeler("size", a, 1);
+                if (!r.empty()) taille = versDouble(r[0]);
+            }
+            if (taille.re.empty())
+                taille = Valeur::ligne(std::vector<double>(v.dims.begin(), v.dims.end()));
+            ajouter(n, taille, octetsValeur(v), v.classeNom(),
+                    global || portee.globales.count(n) != 0, v.estCreux(), v.estComplexe(),
+                    portee.nomFonction == "base" ? std::string() : portee.nomFonction, 1,
+                    portee.liensPersistants.count(n) != 0);
         }
+    }
+    if (nargout == 0) {
+        ecrireWhos(it.sortie(), lignes);
         return {};
     }
-    std::vector<Valeur> lignes;
-    for (const auto& n : noms) {
-        Valeur v = it.lireVariable(n);
+    if (resultat.empty()) {
         Valeur s = Valeur::structureVide();
-        s.poserChamp("name", Valeur::texte(n));
-        std::vector<double> d(v.dims.begin(), v.dims.end());
-        s.poserChamp("size", Valeur::ligne(d));
-        s.poserChamp("class", Valeur::texte(v.classeNom()));
-        lignes.push_back(s);
+        for (const char* c : {"name", "size", "bytes", "class", "global", "sparse", "complex",
+                              "nesting", "persistent"})
+            s.poserChamp(c, Valeur::vide());
+        Valeur aucune = Valeur::videClasse(Classe::Structure);
+        aucune.dims = {0, 1};
+        aucune.st = std::make_shared<ChampsStructure>();
+        aucune.st->ordre = s.st->ordre;
+        for (const auto& c : aucune.st->ordre) aucune.st->champs[c] = {};
+        return {aucune};
     }
-    if (lignes.empty()) return {Valeur::videClasse(Classe::Structure)};
-    return {concatener(lignes, 0)};
+    return {concatener(resultat, 0)};
+}
+
+// « openvar nom » : l'éditeur de variables du bureau. Une variable qui
+// n'existe pas est une erreur, depuis R2025a.
+FONCTION(fnOpenvar) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "openvar");
+    const std::string nom = argTexte(args, 0, "openvar");
+    std::size_t fin = 0;
+    while (fin < nom.size() && (std::isalnum((unsigned char)nom[fin]) || nom[fin] == '_')) ++fin;
+    const std::string racine = nom.substr(0, fin);
+    if (racine.empty() || !it.existeVariable(racine))
+        throw ErreurMatlab("MATLAB:openvar:invalidVariable",
+                           "Unrecognized variable '" + nom + "'.");
+    if (!it.crochetOuvrirVariable)
+        throw ErreurMatlab("MatLibre:sansBureau",
+                           "openvar opens the Variables editor of the MatLibre desktop "
+                           "(matlibre-bureau).");
+    it.crochetOuvrirVariable(nom);
+    return {};
+}
+
+// « edit » ouvre un script neuf, « edit f » le fichier F : un chemin, ou un
+// nom cherché dans le dossier courant puis sur le chemin.
+FONCTION(fnEdit) {
+    INUTILISE
+    if (!it.crochetEditer)
+        throw ErreurMatlab("MatLibre:sansBureau",
+                           "edit opens the Editor of the MatLibre desktop (matlibre-bureau).");
+    if (args.empty()) {
+        it.crochetEditer(std::string());
+        return {};
+    }
+    for (std::size_t k = 0; k < args.size(); ++k) {
+        const std::string nom = argTexte(args, k, "edit");
+        namespace fs = std::filesystem;
+        std::error_code e;
+        std::string chemin;
+        for (const std::string& essai : {nom, nom + ".m"})
+            if (chemin.empty() && fs::is_regular_file(essai, e)) chemin = essai;
+        if (chemin.empty()) {
+            const auto index = it.indexFichiers();
+            auto f = index.find(nom);
+            if (f != index.end()) chemin = f->second;
+        }
+        if (chemin.empty() && nom.find('.') != std::string::npos)
+            chemin = fichierSurChemin(it, nom);
+        if (chemin.empty()) {
+            if (it.natif(nom))
+                throw ErreurMatlab("MATLAB:Editor:BuiltIn",
+                                   "'" + nom + "' is a built-in function: it has no file to edit.");
+            // Il n'existe pas : le bureau demande s'il faut le créer.
+            chemin = fs::path(nom).has_extension() ? nom : nom + ".m";
+        }
+        it.crochetEditer(fs::absolute(chemin, e).string());
+    }
+    return {};
 }
 
 FONCTION(fnClear) {
@@ -1052,11 +1255,6 @@ std::string sansBlancs(const std::string& s) {
     if (a == std::string::npos) return std::string();
     std::size_t b = s.find_last_not_of(" \t\r\n");
     return s.substr(a, b - a + 1);
-}
-
-std::string enMinuscules(std::string s) {
-    for (auto& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
 }
 
 // Le nom d'une section, ou vide. On accepte le francais et l'anglais :
@@ -1521,6 +1719,10 @@ void enregistrerSysteme(Interpreteur& it) {
     it.enregistrer("rehash", fnRehash, "systeme", "rehash  Reconstruit l'index du chemin.");
     it.enregistrer("which", fnWhich, "systeme", "which  Ou se trouve une fonction.");
     it.enregistrer("who", fnWho, "systeme", "who  Liste les variables.");
+    it.enregistrer("openvar", fnOpenvar, "systeme",
+                   "openvar  Ouvre une variable dans l'editeur de variables du bureau.");
+    it.enregistrer("edit", fnEdit, "systeme",
+                   "edit  Ouvre un fichier dans l'editeur du bureau, ou un script neuf.");
     it.enregistrer("whos", fnWhos, "systeme", "whos  Liste detaillee des variables.");
     it.enregistrer("clear", fnClear, "systeme", "clear  Efface des variables.");
     it.enregistrer("matlibre_persistantes", fnPersistantes, "systeme",

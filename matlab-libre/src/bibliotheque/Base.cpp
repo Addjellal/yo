@@ -1370,6 +1370,47 @@ FONCTION(fnValidateattributes) {
 
 }  // namespace
 
+// Les pages de WHOS et de « Strategies for Efficient Use of Memory » donnent
+// les octets par classe, 16*nnz + 8*ncol + 8 pour un creux, et des exemples
+// de structures et de cellules : un en-tête de 120 octets par cellule ou par
+// champ de chaque élément. Le reste — chaînes, poignées de fonction — n'y
+// est pas écrit : même en-tête, plus les données.
+double octetsValeur(const Valeur& v) {
+    const double enTete = 120;
+    if (v.creux) {
+        const double element =
+            (v.classe == Classe::Logique ? 1 : 8) * (v.creux->imaginaire.empty() ? 1 : 2) + 8;
+        return element * (double)v.creux->ligne.size() + 8.0 * v.ncolonnes() + 8;
+    }
+    switch (v.classe) {
+        case Classe::Cellule: {
+            double n = enTete * (double)v.cellules.size();
+            for (const auto& c : v.cellules) n += octetsValeur(c);
+            return n;
+        }
+        case Classe::Chaine: {
+            double n = enTete * (double)v.chaines.size();
+            for (const auto& c : v.chaines) n += 2.0 * (double)c.size();
+            return n;
+        }
+        case Classe::Structure:
+        case Classe::Objet: {
+            // La page dit que la mémoire d'un objet handle n'est pas comptée.
+            if (v.poigneeObjet) return 8;
+            double n = 0;
+            if (v.st)
+                for (const auto& champ : v.st->champs) {
+                    n += enTete * (double)champ.second.size();
+                    for (const auto& c : champ.second) n += octetsValeur(c);
+                }
+            return n;
+        }
+        case Classe::Fonction: return enTete;
+        default:
+            return (double)octetsDe(v.classe) * (double)v.nelem() * (v.im.empty() ? 1 : 2);
+    }
+}
+
 Valeur convertirValeurVers(const Valeur& v, Classe c) { return convertirVers(v, c); }
 
 void enregistrerBase(Interpreteur& it) {
