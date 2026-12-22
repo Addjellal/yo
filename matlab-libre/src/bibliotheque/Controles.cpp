@@ -2224,9 +2224,11 @@ bool vueControle(Interpreteur& it, const Valeur& objet, Valeur& vue) {
         !(objet.nomObjet == CLASSE_GRAPHIQUE && objet.aChamp(CHAMP_CLASSE)))
         return false;
     if (objet.nelem() != 1) {
+        // Un tableau mêlé dit la sorte de chaque élément : l'affichage s'en charge.
+        if (objet.nomObjet == CLASSE_GRAPHIQUE) return false;
         vue = Valeur::structureVide();
         vue.classe = Classe::Objet;
-        vue.nomObjet = objet.nomObjet == CLASSE_GRAPHIQUE ? "Graphics" : "UIControl";
+        vue.nomObjet = "UIControl";
         vue.dims = objet.dims;
         return true;
     }

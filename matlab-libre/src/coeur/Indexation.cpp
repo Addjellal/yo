@@ -794,6 +794,68 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
     return true;
 }
 
+// Un objet graphique, ou la place que lui garde gobjects.
+static bool graphique(const Valeur& v) {
+    return v.classe == Classe::Objet && !v.poigneeObjet &&
+           (v.nomObjet.compare(0, 10, "matlab.ui.") == 0 ||
+            v.nomObjet.compare(0, 16, "matlab.graphics.") == 0);
+}
+
+static const char* const classePlace = "matlab.graphics.GraphicsPlaceholder";
+static const char* const classeMelee = "matlab.graphics.Graphics";
+
+// Avant d'écrire une poignée parmi d'autres d'une autre sorte : chaque
+// élément reçoit sa classe en champ caché, comme dans une concaténation.
+static void melerGraphiques(Valeur& base, Valeur& v) {
+    if (base.estVide()) {
+        base.nomObjet = v.nomObjet;
+        return;
+    }
+    if (base.nomObjet != v.nomObjet || base.aChamp("ClasseElement") ||
+        v.aChamp("ClasseElement")) {
+        for (Valeur* t : {&base, &v}) {
+            if (!t->aChamp("ClasseElement"))
+                for (std::size_t k = 0; k < t->nelem(); ++k)
+                    t->poserChamp("ClasseElement", Valeur::texte(t->nomObjet), k);
+            t->nomObjet = classeMelee;
+        }
+    }
+    // Ce que la nouvelle poignée ne porte pas s'efface de la case écrite.
+    for (const auto& nom : base.champs())
+        if (!v.aChamp(nom))
+            for (std::size_t k = 0; k < v.nelem(); ++k) v.poserChamp(nom, Valeur::vide(), k);
+}
+
+// Après : les cases sautées sont des places libres, et un tableau dont tous
+// les éléments sont de la même sorte en prend le nom.
+static void unirGraphiques(Valeur& r, std::size_t avant) {
+    if (r.nelem() == 0) return;
+    if (r.nelem() > avant && r.nomObjet != classePlace) {
+        auto libre = [&](std::size_t k) {
+            for (const auto& nom : r.champs())
+                if (!r.champ(nom, k).estVide()) return false;
+            return true;
+        };
+        std::vector<std::size_t> trous;
+        for (std::size_t k = 0; k < r.nelem(); ++k)
+            if (libre(k)) trous.push_back(k);
+        if (!trous.empty()) {
+            if (!r.aChamp("ClasseElement"))
+                for (std::size_t k = 0; k < r.nelem(); ++k)
+                    r.poserChamp("ClasseElement", Valeur::texte(r.nomObjet), k);
+            for (std::size_t k : trous)
+                r.poserChamp("ClasseElement", Valeur::texte(classePlace), k);
+            r.nomObjet = classeMelee;
+        }
+    }
+    if (!r.aChamp("ClasseElement")) return;
+    const std::string premiere = r.champ("ClasseElement", 0).versTexte();
+    for (std::size_t k = 1; k < r.nelem(); ++k)
+        if (r.champ("ClasseElement", k).versTexte() != premiere) return;
+    r.nomObjet = premiere;
+    r.retirerChamp("ClasseElement");
+}
+
 // Un tableau d'objets agrandi au-delà de sa fin : « MATLAB calls the
 // no-argument constructor once and copies that value to all the remaining
 // elements in the array » ; pour une classe « handle », MATLAB « Creates
@@ -810,6 +872,14 @@ Valeur Interpreteur::ecrireElements(Valeur base, std::vector<Valeur>& idx, const
                    "Unable to perform assignment because value of type '" + valeur.classeNom() +
                        "' is not convertible to '" + base.classeNom() + "'.");
         return ecrire(std::move(base), idx, convertie[0], genre);
+    }
+    if (genre == '(' && graphique(base) && graphique(valeur) && valeur.nelem() > 0) {
+        const std::size_t avant = base.nelem();
+        Valeur v = valeur;
+        melerGraphiques(base, v);
+        Valeur r = ecrire(std::move(base), idx, v, genre);
+        unirGraphiques(r, avant);
+        return r;
     }
     const Dims avant = base.dims;
     const std::size_t nAvant = base.nelem();

@@ -102,6 +102,40 @@ assert(isequal(Q(sparse([1 0; 0 1]) > 0), [1; 4]));
 Q(sparse([1 0; 0 1]) > 0) = 9;
 assert(isequal(Q, [9 2; 3 9]));
 
+% un tableau de poignees se prepare avec gobjects, non avec zeros
+figure('Visible', 'off');
+courbe = plot(1:3);
+refuse(@(x) ecrire(x, 1, courbe), zeros(1, 2), 'MATLAB:invalidConversion');
+H = gobjects(1, 2);
+H(1) = courbe;
+assert(isequal(H(1), courbe) && isgraphics(H(1)) && ~isgraphics(H(2)));
+assert(strcmp(class(H), 'matlab.graphics.Graphics') && isequal(isgraphics(H), [true false]));
+assert(strcmp(class(H(2)), 'matlab.graphics.GraphicsPlaceholder'));
+H(2) = title('essai');
+assert(strcmp(get(H(2), 'Type'), 'text') && strcmp(get(H(1), 'Type'), 'line'));
+set(H, 'Color', 'r');
+assert(isequal(get(courbe, 'Color'), [1 0 0]));
+hold on
+H(2) = plot(4:6);                       % tous de la meme sorte
+assert(strcmp(class(H), class(courbe)));
+H(4) = gcf;                             % une autre sorte, et une case sautee
+assert(isequal(isgraphics(H), [true true false true]) && isequal(H(4), gcf));
+H(1) = gcf;                             % rien de la courbe ne reste
+assert(isequal(H(1), gcf) && isequal(H(1), H(4)));
+assert(isequal(size(gobjects(2)), [2 2]) && isequal(size(gobjects([2 3 4])), [2 3 4]));
+assert(isequal(size(gobjects), [1 1]) && isequal(size(gobjects(-1, 2)), [0 2]));
+montre = evalc('disp(gobjects(2, 1))');
+assert(contains(montre, sprintf('GraphicsPlaceholder array:\n\n  GraphicsPlaceholder\n')));
+assert(contains(evalc('G = gobjects(0)'), 'empty GraphicsPlaceholder array.'));
+G = gobjects(0);
+G(end + 1) = plot(1:2);
+G(end + 1) = xlabel('x');
+assert(numel(G) == 2 && strcmp(get(G(2), 'Type'), 'text'));
+close all
+
+% des fonctions qui comptaient sur l'ancienne regle
+assert(isa(padarray(true(2), [1 1]), 'logical') && isa(padarray(uint8(1), [1 1]), 'uint8'));
+
 disp('affectation indexee : ok');
 
 function x = ecrire(x, k, v)

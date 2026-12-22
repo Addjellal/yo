@@ -46,6 +46,13 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   avec moins d'indices que de dimensions, le dernier parcourt celles qui
   restent, comme à la lecture, et ne peut pas les agrandir ; une valeur
   creuse écrite dans un tableau plein le laisse plein.
+  La poignée d'une courbe, d'un axe ou d'un texte est refusée dans un
+  tableau de nombres (« Do not attempt to perform operations involving
+  handles that convert the handles to a numeric […] type ») ; seule une
+  figure y laisse son numéro. Le tableau se prépare avec `gobjects`, dont
+  chaque place reçoit un objet de n'importe quelle sorte ; la page ne dit
+  pas la classe d'un tableau à moitié rempli, MatLibre rend
+  `matlab.graphics.Graphics`, comme pour un tableau mêlé.
 - **`int64` et `uint64`** sont exacts sur leurs 64 bits pour la
   création (`intmax`, `intmin`, `int64(…)`), l'affichage, `+ - * / ^`,
   les comparaisons, `isequal`, l'indexation et la concaténation,

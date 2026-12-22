@@ -73,7 +73,7 @@ function [rejet, pValeur, statistique, valeurCritique, estimations] = jcitest(Y,
               'The test statistic must be ''trace'' or ''maxeig'', not ''%s''.', forme);
     end
     [lambda, vecteurs, Teff, ~, S00, S01] = matlibre_johansen(Y, retards, modele);
-    rejet = zeros(1, n);
+    rejet = false(1, n);
     pValeur = zeros(1, n);
     statistique = zeros(1, n);
     valeurCritique = zeros(1, n);

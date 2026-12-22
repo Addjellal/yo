@@ -155,6 +155,9 @@ s.champ        s.(nom)        s(3).champ
 
 Un tableau garde sa classe quand on y écrit : `k = int8([1 2 3]);
 k(1) = 2.6` range 3, et `x = [1 2 3]; x(2) = int8(5)` reste un `double`.
+Ce qui ne se convertit pas est refusé : une cellule, une structure, la
+poignée d'une courbe ou d'un axe dans un tableau de nombres. Un tableau de
+poignées se prépare avec `gobjects(1, n)`, non avec `zeros(1, n)`.
 
 ## Entrées-sorties
 

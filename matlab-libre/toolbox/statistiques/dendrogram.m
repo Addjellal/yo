@@ -88,7 +88,7 @@ function [H, T, ordre] = dendrogram(Z, p, varargin)
         cla;
     end
     hold('on');
-    H = zeros(m, 1);
+    H = gobjects(m, 1);
     couleurs = {'b', 'r', 'g', 'm', 'c', [0.85 0.55 0], [0.5 0 0.7]};
     couleurDe = zeros(nf + m, 1);   % 0 : pas encore attribuée
     suivante = 0;
