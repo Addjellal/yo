@@ -84,6 +84,8 @@ struct ChampsStructure {
     // delete, « isvalid » dit déjà faux, mais ses propriétés se lisent.
     enum class Suppression : unsigned char { Non, EnCours, Faite };
     Suppression suppression = Suppression::Non;
+    // Ce qui doit agir quand la dernière copie disparaît (onCleanup).
+    std::shared_ptr<void> veilleur;
 };
 
 class Valeur {

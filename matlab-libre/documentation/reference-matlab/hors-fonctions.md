@@ -362,6 +362,13 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   concaténation rend un creux dès qu'un opérande numérique l'est. Elle ne
   dit rien d'un creux 1×1 dans une plage (`1:sparse(3)`) ou un `for` :
   il y vaut son nombre, et la plage est pleine.
+- **`onCleanup`** : la tâche s'exécute quand la dernière copie de l'objet
+  disparaît, juste après l'instruction qui l'efface, et non au milieu
+  d'elle ; plusieurs tâches d'un coup, de la dernière créée à la première
+  (la page ne donne pas d'ordre). Quitter MatLibre n'exécute pas celles
+  qui vivent encore dans l'espace de travail.
+- **`cellfun` et `arrayfun`** acceptent `'uni'` pour `'UniformOutput'` et
+  `'Err'` pour `'ErrorHandler'` ; les pages ne citent pas ces abréviations.
 - **`sort`, `unique`, `ismember` de poignées** (objets graphiques, objets
   « handle ») : l'ordre est « purely arbitrary », le même pendant toute la
   session. La page `sort` ne cite pas ces objets, `unique` et `ismember`

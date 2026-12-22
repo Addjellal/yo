@@ -49,30 +49,24 @@ FONCTION(fnBuiltin) {
     return n->fonction(it, passees, std::max(nargout, 1));
 }
 
-// ONCLEANUP inscrit une tache dans la portee de l'appelant : elle sera
-// executee quand cette portee se fermera, quelle qu'en soit la raison —
-// retour normal, « return », ou erreur qui remonte. C'est ce qui permet
-// de fermer un fichier ou de rendre un verrou sans avoir a prevoir toutes
-// les sorties possibles.
-//
-// MATLAB en fait un objet dont le destructeur agit. Ici la portee porte
-// la liste, ce qui produit le meme effet la ou ONCLEANUP sert : dans une
-// fonction. La difference est qu'effacer la variable ne declenche pas le
-// nettoyage avant la fin de la portee, et l'aide le dit.
+// ONCLEANUP rend un objet dont la disparition exécute la tâche : à la fin de
+// la fonction où il vit, quelle qu'en soit la raison — retour normal,
+// « return », erreur qui remonte —, ou dès que la variable est effacée ou
+// reçoit autre chose (« whenever the object is destroyed (e.g., by clearing
+// the object variable) », page « Clean Up When Functions Complete »). C'est ce
+// qui permet de fermer un fichier ou de rendre un verrou sans avoir a prevoir
+// toutes les sorties possibles.
 FONCTION(fnOnCleanup) {
     INUTILISE
     exigerArguments(args, 1, 1, "onCleanup");
     if (args[0].classe != Classe::Fonction || !args[0].fn)
         erreur("MATLAB:onCleanup:BadInput",
                "Input must be a function handle.");
-    it.inscrireNettoyage(args[0]);
-    // On rend un objet qui se laisse ranger dans une variable, comme le
-    // fait MATLAB : c'est par lui que le lecteur voit qu'un nettoyage est
-    // pose.
     Valeur r = Valeur::structureVide();
     r.poserChamp("Task", args[0]);
     r.classe = Classe::Objet;
     r.nomObjet = "onCleanup";
+    r.st->veilleur = it.veillerNettoyage(args[0]);
     return {r};
 }
 
@@ -119,10 +113,14 @@ Options lireOptions(std::vector<Valeur>& args, std::size_t debut) {
         if (!(args[k].estTexte() || args[k].estChaine())) continue;
         std::string nom = args[k].versTexte();
         for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
-        if (nom == "uniformoutput") {
+        // « 'uni', 0 » : l'abréviation, que la page ne cite pas, est courante
+        auto abrege = [&nom](const char* complet, std::size_t moins) {
+            return nom.size() >= moins && std::string(complet).compare(0, nom.size(), nom) == 0;
+        };
+        if (abrege("uniformoutput", 3)) {
             o.uniforme = args[k + 1].vrai();
             o.finDonnees = std::min(o.finDonnees, k);
-        } else if (nom == "errorhandler") {
+        } else if (abrege("errorhandler", 3)) {
             o.gestionnaire = args[k + 1];
             o.finDonnees = std::min(o.finDonnees, k);
         }

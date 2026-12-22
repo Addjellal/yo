@@ -975,6 +975,21 @@ catch
     refusNettoyage = true;
 end
 assert(refusNettoyage);
+% « whenever the object is destroyed (e.g., by clearing the object variable) »
+% (page Clean Up When Functions Complete).
+assert(strcmp(strtrim(evalc('cVie = onCleanup(@() disp(''fini'')); clear cVie')), 'fini'));
+assert(strcmp(strtrim(evalc('cVie = onCleanup(@() disp(''fini'')); cVie = 1;')), 'fini'));
+% Une copie retient la tache, et la boite qui porte l'objet aussi.
+assert(isempty(evalc('cVie = onCleanup(@() disp(''fini'')); dVie = {cVie}; clear cVie')));
+assert(strcmp(strtrim(evalc('dVie = {};')), 'fini'));
+% « If the object is passed outside the function » : c'est a qui le recoit.
+assert(isempty(evalc('cVie = rendNettoyage();')));
+assert(strcmp(strtrim(evalc('clear cVie')), 'fini'));
+% Un appel qui evalue dans la base ne la nettoie pas.
+cVie = onCleanup(@() disp('trop tot'));
+assert(isempty(evalc('evalin(''base'', ''1;''); max(3, 4);')));
+clear dVie
+evalc('clear cVie');
 disp('onCleanup : ok');
 
 % « The colon is equivalent to using 1:end for that dimension » : x(:) = v
@@ -1657,6 +1672,9 @@ end
 function noterNettoyage(message)
     global traceNettoyage
     traceNettoyage{end+1} = message;
+end
+function c = rendNettoyage()
+    c = onCleanup(@() disp('fini'));
 end
 function nettoyageRetourNormal()
     c = onCleanup(@() noterNettoyage('nettoye'));   %#ok<NASGU>

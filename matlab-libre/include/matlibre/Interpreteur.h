@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <set>
 #include <string>
@@ -36,6 +37,19 @@ struct EntreeNative {
 
 struct Portee;
 
+// Les tâches d'ONCLEANUP. Un objet onCleanup porte un veilleur, que partagent
+// ses copies ; quand la dernière disparaît — la fonction se termine, la
+// variable est effacée ou reçoit autre chose —, la tâche entre dans cette
+// file. Elle n'est pas exécutée sur-le-champ : l'objet peut disparaître au
+// milieu d'une écriture dans une table de variables.
+struct FileNettoyages {
+    std::mutex verrou;
+    std::vector<std::pair<unsigned long, Valeur>> taches;   // rang de création, tâche
+    std::atomic<bool> enAttente{false};
+    std::atomic<long> vivants{0};
+    std::atomic<unsigned long> rang{0};
+};
+
 struct Portee {
     std::unordered_map<std::string, Valeur> variables;
     std::set<std::string> globales;
@@ -47,10 +61,6 @@ struct Portee {
     int nargin = 0;
     int nargout = 0;
     std::shared_ptr<FonctionUtilisateur> fonction;
-    // Les taches posees par ONCLEANUP : elles s'executent quand la portee
-    // se ferme, quelle qu'en soit la raison — retour normal, « return »,
-    // ou erreur qui remonte.
-    std::vector<Valeur> nettoyages;
     // Portée de la fonction englobante : une fonction imbriquée lit et écrit
     // les variables de son parent à travers ce chaînage.
     std::shared_ptr<Portee> englobante;
@@ -228,10 +238,13 @@ public:
     // s'il n'y a rien à proposer, ou si l'erreur est née plus loin, dans
     // un fichier que la commande appelait.
     std::string correctionCommande(const ErreurMatlab& e, const std::string& commande) const;
-    // Inscrit une tache de nettoyage dans la portee courante.
-    void inscrireNettoyage(const Valeur& tache);
-    // Execute les taches d'ONCLEANUP d'une portee qui se ferme.
-    void executerNettoyages(const std::shared_ptr<Portee>& portee);
+    // Le veilleur d'un objet onCleanup : TACHE s'exécute après lui.
+    std::shared_ptr<void> veillerNettoyage(const Valeur& tache);
+    // Exécute les tâches dont l'objet a disparu, de la dernière créée à la
+    // première.
+    void executerNettoyages() {
+        if (nettoyages_->enAttente.load(std::memory_order_relaxed)) viderNettoyages();
+    }
     std::shared_ptr<DefinitionClasse> classeDefinie(const std::string& nom);
     // Verse dans une classe ce qu'elle tient de ses parents : proprietes,
     // methodes, constantes. Ce qu'elle definit elle-meme l'emporte.
@@ -503,6 +516,8 @@ public:
                                        int position, int total);
 
 private:
+    std::shared_ptr<FileNettoyages> nettoyages_ = std::make_shared<FileNettoyages>();
+    void viderNettoyages();
     // Le corps de suivreInstruction : celle-ci n'y ajoute que la
     // conversion d'un manque de mémoire en erreur MATLAB.
     Flux executerInstructionBrute(const NoeudPtr& n);

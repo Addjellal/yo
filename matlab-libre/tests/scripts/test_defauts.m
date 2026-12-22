@@ -1047,6 +1047,8 @@ assert(isequal(size(min(zeros(0, 3), [], 2)), [0 1]));
 assert(isequal(size(min(zeros(3, 0), [], 2)), [3 0]));
 assert(isequal(size(max([])), [0 0]) && isa(max(zeros(0, 2, 'int8')), 'int8'));
 
+assert(isequal(cellfun(@(y) 2 * y, {1, 2}, 'uni', 0), {2, 4}));
+
 % --- syntaxe commande : les guillemets restent
 assert(strcmp(strtrim(evalc('disp "string"')), '"string"'));
 assert(strcmp(strtrim(evalc('disp ''un texte''')), 'un texte'));

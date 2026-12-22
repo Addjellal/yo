@@ -46,7 +46,7 @@ function ex = matlibre_sl_fautif(err, type, parametres, chemin)
     elseif ~isempty(donnes)
         quoi = sprintf('one of its parameters (%s)', strjoin(unique(donnes), ', '));
     else
-        quoi = 'ses parametres';
+        quoi = 'its parameters';
     end
     ex = MException('Simulink:Parameters:InvParamSetting', ...
                     'Invalid parameter in ''%s'': the block cannot use %s. Details: %s', ...

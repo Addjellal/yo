@@ -145,32 +145,61 @@ GardePortee::GardePortee(Interpreteur& i, std::shared_ptr<Portee> p) : it(i) {
     it.piles_.push_back(std::move(p));
 }
 GardePortee::~GardePortee() {
-    // Avant de quitter la portee, on execute les nettoyages qu'elle
-    // porte : c'est ce que promet ONCLEANUP — « quoi qu'il arrive, ceci
-    // sera fait ». La portee est encore en place pendant l'appel, pour
-    // que le nettoyage voie ce qu'il doit voir.
-    it.executerNettoyages(it.piles_.back());
+    const std::shared_ptr<Portee> portee = std::move(it.piles_.back());
     it.piles_.pop_back();
+    // Un objet ONCLEANUP vit : ses variables s'effacent dès maintenant, pour
+    // que sa tâche s'exécute avant que l'appelant ne reprenne. Une portée que
+    // ses fonctions imbriquées partagent peut survivre dans une poignée : elle
+    // ne perd que ses objets onCleanup.
+    if (it.nettoyages_->vivants.load(std::memory_order_relaxed) > 0 &&
+        std::find(it.piles_.begin(), it.piles_.end(), portee) == it.piles_.end()) {
+        if (!portee->fonction || portee->fonction->imbriquees.empty()) {
+            portee->variables.clear();
+        } else {
+            for (auto v = portee->variables.begin(); v != portee->variables.end();)
+                v = v->second.classe == Classe::Objet && v->second.nomObjet == "onCleanup"
+                        ? portee->variables.erase(v)
+                        : std::next(v);
+        }
+    }
+    it.executerNettoyages();
 }
 
-// Les objets ONCLEANUP d'une portee, executes dans l'ordre inverse de
-// leur creation : le dernier pose est le premier defait, comme une pile.
+std::shared_ptr<void> Interpreteur::veillerNettoyage(const Valeur& tache) {
+    struct Veilleur {
+        std::shared_ptr<FileNettoyages> file;
+        unsigned long rang;
+        Valeur tache;
+        Veilleur(std::shared_ptr<FileNettoyages> f, const Valeur& t)
+            : file(std::move(f)), rang(file->rang.fetch_add(1)), tache(t) {
+            file->vivants.fetch_add(1);
+        }
+        ~Veilleur() {
+            file->vivants.fetch_sub(1);
+            const std::lock_guard<std::mutex> garde(file->verrou);
+            file->taches.push_back({rang, std::move(tache)});
+            file->enAttente.store(true);
+        }
+    };
+    return std::make_shared<Veilleur>(nettoyages_, tache);
+}
+
 // Une erreur dans un nettoyage n'empeche pas les autres — sinon le
 // premier qui echoue laisserait tout le reste en plan, ce qui est
 // exactement ce qu'ONCLEANUP existe pour eviter.
-void Interpreteur::inscrireNettoyage(const Valeur& tache) {
-    if (piles_.empty()) return;
-    piles_.back()->nettoyages.push_back(tache);
-}
-
-void Interpreteur::executerNettoyages(const std::shared_ptr<Portee>& portee) {
-    if (!portee || portee->nettoyages.empty()) return;
-    std::vector<Valeur> taches = portee->nettoyages;
-    portee->nettoyages.clear();
-    for (std::size_t k = taches.size(); k-- > 0;) {
+void Interpreteur::viderNettoyages() {
+    std::vector<std::pair<unsigned long, Valeur>> taches;
+    {
+        const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
+        taches.swap(nettoyages_->taches);
+        nettoyages_->enAttente.store(false);
+    }
+    std::sort(taches.begin(), taches.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (auto& t : taches) {
         try {
             std::vector<Valeur> sansArgument;
-            appelerValeur(taches[k], sansArgument, 0);
+            appelerValeur(t.second, sansArgument, 0);
         } catch (...) {
         }
     }
@@ -2168,7 +2197,9 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
 // La demande n'a pas eu lieu : la mémoire n'est pas épuisée pour autant.
 Interpreteur::Flux Interpreteur::suivreInstruction(const NoeudPtr& n) {
     try {
-        return executerInstructionBrute(n);
+        const Flux flux = executerInstructionBrute(n);
+        executerNettoyages();   // « clear c », « c = [] »
+        return flux;
     } catch (const std::bad_alloc&) {
         erreur("MATLAB:nomem", "Out of memory. The requested array is too large.");
     } catch (const std::length_error&) {
