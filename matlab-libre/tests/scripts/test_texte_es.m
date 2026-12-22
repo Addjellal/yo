@@ -1,4 +1,10 @@
 % test_texte_es.m — chaînes, formatage et fichiers.
+% « (?i) » et « (?-i) » en tete l'emportent sur la fonction (page
+% « Regular Expressions », Search Flags).
+assert(regexp('xabC', '(?i)abc', 'once') == 2);
+assert(isempty(regexpi('abC', '(?-i)abc')));
+assert(strcmp(regexprep('AbA', '(?i)a', 'x'), 'xbx'));
+
 disp('--- texte et entrees-sorties ---');
 
 assert(strcmp(upper('abc'), 'ABC'));

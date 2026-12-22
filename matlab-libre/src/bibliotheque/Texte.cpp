@@ -1117,10 +1117,20 @@ struct MotifCompile {
 };
 
 MotifCompile compilerMotif(const std::string& motif, bool ignorerCasse) {
+    // « (?i) » et « (?-i) » en tête valent pour toute l'expression et
+    // l'emportent sur la fonction (page « Regular Expressions », Search Flags).
+    std::string sansOption = motif;
+    if (motif.compare(0, 4, "(?i)") == 0) {
+        ignorerCasse = true;
+        sansOption.erase(0, 4);
+    } else if (motif.compare(0, 5, "(?-i)") == 0) {
+        ignorerCasse = false;
+        sansOption.erase(0, 5);
+    }
     auto drapeaux = std::regex::ECMAScript;
     if (ignorerCasse) drapeaux |= std::regex::icase;
     std::vector<std::pair<std::string, int>> noms;
-    std::string nu = traduireAncresMot(extraireNomsGroupes(motif, noms));
+    std::string nu = traduireAncresMot(extraireNomsGroupes(sansOption, noms));
     try {
         MotifCompile r{std::regex(nu, drapeaux), {}, drapeaux, nullptr};
         bool ancre = false;
