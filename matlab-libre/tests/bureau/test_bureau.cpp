@@ -4990,6 +4990,36 @@ end
                      "la boite dit le type du masque et sa description");
             verifier(libelleMasque == QLatin1String("Gain du bloc") && menuMasque,
                      "et montre les libelles et les menus");
+            // Tous ses paramètres cachés, elle n'en montre aucun : ni ceux-là,
+            // ni les réglages internes du sous-système.
+            envoyer(fenetre, QStringLiteral(
+                "modeleEmboite = set_param(modeleEmboite, 'boite', "
+                "'MaskVisibilities', {'off', 'off', 'off'});"));
+            verifier(attendre([&] { return !fenetre.occupe(); }, 20000) &&
+                         attendre([&] {
+                             QCoreApplication::processEvents();
+                             for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                                 if (b.nom == QLatin1String("boite"))
+                                     return b.masque && b.parametresNoms.isEmpty();
+                             return false;
+                         }, 20000),
+                     "un masque peut cacher tous ses parametres");
+            bool boiteVue = false, reglageVu = false;
+            QTimer::singleShot(0, [&] {
+                auto* ouverte = simulink->findChild<DialogueBloc*>(
+                    QStringLiteral("dialogueBloc"));
+                if (!ouverte) return;
+                boiteVue = true;
+                for (auto* e : ouverte->findChildren<QLabel*>())
+                    reglageVu = reglageVu || e->text().contains(QLatin1String("MaskVariables")) ||
+                                e->toolTip().contains(QLatin1String("MaskVariables")) ||
+                                e->toolTip() == QLatin1String("K");
+                ouverte->reject();
+            });
+            QMetaObject::invokeMethod(simulink, "surBlocOuvert",
+                                      Q_ARG(QString, QStringLiteral("boite")));
+            QCoreApplication::processEvents();
+            verifier(boiteVue && !reglageVu, "et sa boite n'en montre alors aucun");
             const QPointF viseBoite = viser(QStringLiteral("boite"));
             glisser(viseBoite, viseBoite);
             simulink->actionSousMasque()->trigger();

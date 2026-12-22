@@ -1154,7 +1154,9 @@ void FenetreSimulink::reglerBloc(const QString& nom) {
     // Tous les réglages du type, avec leur valeur — donnée ou par défaut —
     // quand le schéma les porte : c'est la boîte de Simulink, où l'on voit
     // tout ce qui se règle. Seuls les champs touchés en ressortent.
-    const bool complet = !bloc->parametresNoms.isEmpty();
+    // Un masque dont tous les paramètres sont cachés n'en montre aucun : ses
+    // réglages internes ne sont pas à montrer à leur place.
+    const bool complet = bloc->masque || !bloc->parametresNoms.isEmpty();
     DialogueBloc boite(bloc->nom, bloc->type,
                        complet ? bloc->parametresNoms : bloc->reglagesNoms,
                        complet ? bloc->parametresValeurs : bloc->reglagesValeurs,

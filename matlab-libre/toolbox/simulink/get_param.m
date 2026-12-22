@@ -102,6 +102,14 @@ function valeur = get_param(modele, nom, parametre)
         return
     end
     nom = char(nom);
+    if nargin == 3 && strcmpi(char(parametre), 'MaskWSVariables')
+        [parent, feuille] = decouper(modele, nom);
+        if ~isempty(parent)
+            feuille = [parent '/' feuille];
+        end
+        valeur = matlibre_sl_masque('variablesDe', modele, feuille);
+        return
+    end
     if nargin == 2
         [trouve, valeur] = reglageModele(modele, nom);
         if trouve

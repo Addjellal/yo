@@ -241,9 +241,185 @@ assert(strcmp(get_param([nom '/S'], 'MaskDisplay'), 'disp(''nu'')') && ...
        strcmp(get_param([nom '/S'], 'Mask'), 'on'));
 bdclose('all');
 delete(fichier);
+% Un type inconnu, une valeur refusee : le modele se charge, le defaut reste.
+new_system('mk');
+add_block('built-in/Subsystem', 'mk/S');
+M = Simulink.Mask.create('mk/S');
+M.addParameter('Name', 'K', 'Value', 'a||b');
+M.addParameter('Name', 'n', 'Type', 'checkbox', 'Value', 'on');
+save_system('mk', fichier);
+bdclose('all');
+dossier = tempname;
+unzip(fichier, dossier);
+schema = fullfile(dossier, 'simulink', 'blockdiagram.xml');
+if ~contains(fileread(schema), 'checkbox')
+    schema = fullfile(dossier, 'simulink', 'systems', 'system_root.xml');
+end
+texte = fileread(schema);
+assert(contains(texte, 'checkbox'));
+f = fopen(schema, 'w');
+fwrite(f, strrep(texte, 'checkbox', 'cadranfutur'));
+fclose(f);
+delete(fichier);
+contenu = {dir(dossier).name};
+zip([fichier(1:end - 4) '.zip'], setdiff(contenu, {'.', '..'}), dossier);
+movefile([fichier(1:end - 4) '.zip'], fichier);
+avertir = warning('off', 'Simulink:slx:MaskSettingIgnored');
+load_system(fichier);
+warning(avertir);
+assert(strcmp(get_param([nom '/S'], 'K'), 'a||b') && strcmp(get_param([nom '/S'], 'n'), 'on'));
+M = Simulink.Mask.get([nom '/S']);
+assert(strcmp(M.getParameter('n').Type, 'edit'));
+bdclose('all');
+delete(fichier);
+rmdir(dossier, 's');
+% Tous les parametres caches : la boite n'en montre aucun.
+new_system('mk');
+add_block('built-in/Subsystem', 'mk/S');
+M = Simulink.Mask.create('mk/S');
+M.addParameter('Name', 'K', 'Value', '3', 'Hidden', 'on');
+G = matlibre_sl_geometrie(matlibre_sl_ouverts('lire', 'mk'));
+assert(G.blocs(1).masque && isempty(G.blocs(1).parametres));
+bdclose('all');
 fprintf('boite de dialogue et fichier .slx : ok\n');
 
+%% --------------------------------------- les masques dans la simulation
+% Des boutons valent le rang du choix, comme un menu ; une valeur peut
+% contenir la barre qui separe les valeurs.
+gainMasque('m', '3');
+set_param('m/S/g', 'Gain', 'mode');
+M = Simulink.Mask.create('m/S');
+M.addParameter('Type', 'radiobutton', 'Name', 'mode', ...
+               'TypeOptions', {'Fast mode', 'Slow mode'}, 'Value', 'Slow mode');
+assert(finale('m') == 6);
+M.addParameter('Name', 'q', 'Value', '1|0');
+assert(strcmp(M.getParameter('q').Value, '1|0') && ...
+       isequal(get_param('m/S', 'MaskValues'), {'Slow mode'; '1|0'}));
+% Les variables du masque s'evaluent la ou est le bloc.
+assignin(get_param('m', 'ModelWorkspace'), 'Kw', 11);
+set_param('m/S', 'q', 'Kw');
+W = get_param('m/S', 'MaskWSVariables');
+assert(isequal({W.Name}, {'mode', 'q'}) && W(1).Value == 2 && W(2).Value == 11);
+W = M.getWorkspaceVariables();
+assert(W(2).Value == 11);
+bdclose('all');
+
+% Une fonction de l'utilisateur, appelee par le code, change le bloc. Une
+% variable encore absente ne se reclame qu'a la simulation.
+dossier = tempname;
+mkdir(dossier);
+f = fopen(fullfile(dossier, 'reglerGainEssai.m'), 'w');
+fprintf(f, 'function reglerGainEssai(bloc, K)\nset_param([bloc ''/g''], ''Gain'', num2str(K))\nend\n');
+fclose(f);
+addpath(dossier);
+gainMasque('h', '3');
+M = Simulink.Mask.create('h/S');
+M.addParameter('Name', 'K', 'Value', '2');
+M.Initialization = 'reglerGainEssai(gcb, K)';
+assert(strcmp(get_param('h/S/g', 'Gain'), '2'));
+clear gainEssai
+set_param('h/S', 'K', 'gainEssai');
+assert(~isempty(refusDe(@() sim('h', 'StopTime', '0'))));
+gainEssai = 5;
+assert(finale('h') == 15);
+bdclose('all');
+rmpath(dossier);
+rmdir(dossier, 's');
+
+% Un masque dans un modele reference : son code tourne aussi.
+new_system('ref9');
+add_block('built-in/Subsystem', 'ref9/S');
+add_block('built-in/Outport', 'ref9/y');
+add_block('built-in/Constant', 'ref9/S/g', 'Value', '1');
+add_block('built-in/Outport', 'ref9/S/y');
+add_line('ref9/S', 'g/1', 'y/1');
+add_line('ref9', 'S/1', 'y/1');
+M = Simulink.Mask.create('ref9/S');
+M.addParameter('Name', 'K', 'Value', '4');
+M.Initialization = 'set_param([gcb ''/g''], ''Value'', num2str(K))';
+set_param('ref9/S/g', 'Value', '1');
+new_system('top');
+add_block('simulink/Ports & Subsystems/Model', 'top/ref', 'ModelName', 'ref9');
+add_block('built-in/Outport', 'top/y');
+add_line('top', 'ref/1', 'y/1');
+assert(finale('top') == 4);
+bdclose('all');
+
+% La variante inactive ne s'evalue pas, meme si un autre code change son bloc.
+gainMasque('v', '3');
+M = Simulink.Mask.create('v/S');
+M.addParameter('Name', 'K', 'Value', '2');
+M.Initialization = 'set_param([gcb ''/g''], ''Gain'', num2str(K))';
+add_block('simulink/Ports & Subsystems/Variant Subsystem', 'v/V');
+set_param('v/V', 'VariantControlMode', 'expression');
+set_param('v/V/Choix1', 'VariantControl', 'true');
+set_param('v/V/Choix2', 'VariantControl', 'false');
+M = Simulink.Mask.create('v/V/Choix2');
+M.addParameter('Name', 'P', 'Value', 'absente');
+M.Initialization = 'set_param(gcb, ''Tag'', ''x'')';
+assert(finale('v') == 6);
+bdclose('all');
+
+% Un code qui echoue n'empeche pas d'ouvrir le bloc.
+new_system('e');
+add_block('built-in/Subsystem', 'e/S');
+add_block('built-in/Subsystem', 'e/S/T');
+M = Simulink.Mask.create('e/S');
+M.addParameter('Name', 'K', 'Value', '7');
+M.addParameter('Name', 'vide', 'Value', 'absente');
+M.Initialization = 'tau = 1 / vide(1);';
+M = Simulink.Mask.create('e/S/T');
+M.addParameter('Name', 'L', 'Value', 'K');
+M.Display = 'disp(num2str(L))';
+racine = matlibre_sl_ouverts('lire', 'e');
+G = matlibre_sl_geometrie(matlibre_sl_dedans(racine, 'S'), racine, 'S');
+assert(isempty(G.blocs(1).icone.erreur) && strcmp(G.blocs(1).icone.elements(end).texte, '7'));
+bdclose('all');
+
+% Un lien de bibliotheque dans un sous-systeme ordinaire : son code tourne sur
+% le bloc que la bibliotheque porte aujourd'hui.
+new_system('bib', 'Library');
+add_block('built-in/Subsystem', 'bib/L');
+add_block('built-in/Constant', 'bib/L/c', 'Value', '1');
+add_block('built-in/Outport', 'bib/L/y');
+add_line('bib/L', 'c/1', 'y/1');
+M = Simulink.Mask.create('bib/L');
+M.SelfModifiable = 'on';
+M.addParameter('Name', 'K', 'Value', '2');
+M.Initialization = 'set_param([gcb ''/c''], ''Value'', num2str(K))';
+new_system('u');
+add_block('built-in/Subsystem', 'u/S');
+add_block('bib/L', 'u/S/L');
+add_block('built-in/Outport', 'u/S/y');
+add_line('u/S', 'L/1', 'y/1');
+add_block('built-in/Outport', 'u/y');
+add_line('u', 'S/1', 'y/1');
+assert(finale('u') == 2);
+M.Initialization = 'set_param([gcb ''/c''], ''Value'', num2str(10 * K))';
+assert(finale('u') == 20);
+bdclose('all');
+fprintf('masques dans la simulation : ok\n');
+
 disp('masques : toutes les verifications passent');
+
+% Une constante, un sous-systeme S qui porte un gain g, une sortie.
+function gainMasque(nom, valeur)
+    new_system(nom);
+    add_block('built-in/Constant', [nom '/c'], 'Value', valeur);
+    add_block('built-in/Subsystem', [nom '/S']);
+    add_block('built-in/Outport', [nom '/y']);
+    add_block('built-in/Inport', [nom '/S/u']);
+    add_block('built-in/Gain', [nom '/S/g']);
+    add_block('built-in/Outport', [nom '/S/y']);
+    add_line([nom '/S'], {'u/1', 'g/1'}, {'g/1', 'y/1'});
+    add_line(nom, {'c/1', 'S/1'}, {'S/1', 'y/1'});
+end
+
+% La sortie du modele a l'instant zero.
+function v = finale(nom)
+    r = sim(nom, 'StopTime', '0');
+    v = r.yout{1}.Values.Data(end);
+end
 
 function identifiant = refusDe(f)
     identifiant = '';

@@ -525,7 +525,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
     (`set_param`, `add_block`…) s'exécute aussi dès qu'il change, ou qu'un
     paramètre du masque change. Dans un bloc de bibliothèque, il est refusé
     sans `MaskSelfModifiable` (`Simulink:Masks:NotSelfModifiable`, la page
-    ne donnant pas l'erreur) ;
+    ne donnant pas l'erreur). Un code qui appelle une fonction de
+    l'utilisateur, ou `eval`, est tenu pour un code qui change son bloc : on
+    ne peut le savoir sans l'exécuter ;
+  - dans `MaskValueString`, la barre d'une valeur s'écrit `\|` : aucune page
+    lue ne dit comment la distinguer de celle qui sépare les valeurs ;
   - `'pixels'` compte l'origine en bas à gauche, comme les deux autres
     unités ; une unité du schéma en vaut quarante ;
   - `droots` écrit `s` quand on ne lui donne pas de variable ;

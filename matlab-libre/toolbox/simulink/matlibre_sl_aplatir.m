@@ -63,10 +63,7 @@ function modele = matlibre_sl_aplatir(modele)
     modele = matlibre_sl_modele(modele);
     % les blocs mis en commentaire ne calculent pas : ils partent d'abord
     modele = matlibre_sl_commentes(modele);
-    modele = rafraichirLiens(modele);
-    % le code d'un masque peut changer le contenu de son bloc : il tourne
-    % avant tout le reste
-    modele = matlibre_sl_masque('initialiser', modele);
+    modele = preparerMasques(rafraichirLiens(modele), struct());
     modele.liens = matlibre_sl_liens(modele);
     nomRacine = '';
     if isfield(modele, 'nom')
@@ -105,6 +102,36 @@ function modele = matlibre_sl_aplatir(modele)
                    'subsystem contains itself, directly or indirectly.']);
         end
         modele = deplier(modele, k);
+    end
+end
+
+% Le code d'un masque peut changer le contenu de son bloc : il tourne avant
+% tout le reste, sur les blocs que les bibliothèques portent aujourd'hui.
+% ESPACE est celui où les masques du modèle s'évaluent.
+function modele = preparerMasques(modele, espace)
+    modele = liensDuDedans(modele);
+    modele = matlibre_sl_masque('initialiser', modele, espace);
+end
+
+% Les blocs liés à une bibliothèque, dans tous les sous-systèmes. Le
+% dépliage les relira en les rencontrant : c'est lui qui avertit.
+function [modele, change] = liensDuDedans(modele)
+    change = false;
+    for j = 1:numel(modele.blocs)
+        p = modele.blocs{j}.parametres;
+        if ~isfield(p, 'Model') || ~isstruct(p.Model) || ~isfield(p.Model, 'blocs')
+            continue
+        end
+        dedans = p.Model;
+        lies = any(cellfun(@(b) isfield(b, 'reference') && ~isempty(b.reference), dedans.blocs));
+        if lies
+            dedans = rafraichirLiens(dedans, true);
+        end
+        [dedans, dessous] = liensDuDedans(dedans);
+        if lies || dessous
+            modele.blocs{j}.parametres.Model = dedans;
+            change = true;
+        end
     end
 end
 
@@ -169,8 +196,8 @@ end
 % Un bloc lié à une bibliothèque reprend ce qu'elle porte au moment de
 % simuler : son type, ses paramètres, son contenu. Il garde son nom, et les
 % valeurs qu'on a données à son masque. Une bibliothèque introuvable laisse
-% la copie, en le disant.
-function modele = rafraichirLiens(modele)
+% la copie, en le disant — sauf si MUET.
+function modele = rafraichirLiens(modele, muet)
     for j = 1:numel(modele.blocs)
         bloc = modele.blocs{j};
         if ~isfield(bloc, 'reference') || isempty(bloc.reference)
@@ -198,10 +225,11 @@ function modele = rafraichirLiens(modele)
         catch
         end
         if isempty(source)
-            warning('Simulink:Libraries:MissingSourceBlock', ...
-                    ['Block ''%s'' is linked to ''%s'', which cannot be found: its copy is used ' ...
-                     '' ...
-                     'instead.'], char(bloc.nom), bloc.reference);
+            if nargin < 2 || ~muet
+                warning('Simulink:Libraries:MissingSourceBlock', ...
+                        ['Block ''%s'' is linked to ''%s'', which cannot be found: its copy is ' ...
+                         'used instead.'], char(bloc.nom), bloc.reference);
+            end
             continue
         end
         neuf = bloc;
@@ -683,7 +711,21 @@ function modele = deplier(modele, k)
     end
     bloc = ouvrirMasque(bloc, chemin);
     interne = contenu(bloc, chemin);
+    espaceInterieur = struct();
+    if isfield(bloc, 'espace')
+        espaceInterieur = bloc.espace;
+    end
+    if strcmp(bloc.type, 'modelreference')
+        % un modèle référencé ne voit que son propre espace de travail, et
+        % les arguments que lui passe le bloc Model
+        espaceInterieur = espaceReference(bloc, interne, chemin, espaceInterieur);
+    end
     interne = rafraichirLiens(interne);
+    if ~strcmp(bloc.type, 'subsystem')
+        % un contenu qui vient d'ailleurs : ses masques n'ont pas encore
+        % tourné. GCB y est un bloc de ce modèle-là.
+        interne = preparerMasques(interne, espaceInterieur);
+    end
     interne.liens = matlibre_sl_liens(interne);
     for j = 1:numel(interne.blocs)
         interne.blocs{j}.type = typeCanonique(interne.blocs{j}.type);
@@ -706,15 +748,6 @@ function modele = deplier(modele, k)
     if ~isempty(iterateurs)
         modele.blocs{k} = sousSystemeItere(bloc, interne, iterateurs, g, chemin);
         return
-    end
-    espaceInterieur = struct();
-    if isfield(bloc, 'espace')
-        espaceInterieur = bloc.espace;
-    end
-    if strcmp(bloc.type, 'modelreference')
-        % un modèle référencé ne voit que son propre espace de travail, et
-        % les arguments que lui passe le bloc Model
-        espaceInterieur = espaceReference(bloc, interne, chemin, espaceInterieur);
     end
 
     % Le bloc du sous-système garde sa place dans la liste — donc son
@@ -990,33 +1023,7 @@ end
 % active et avec AllowZeroVariantControls à 'on', toutes les sorties
 % valent zéro.
 function nouveau = choisirVariante(interne, p, chemin)
-    types = cellfun(@(b) typeCanonique(b.type), interne.blocs, 'UniformOutput', false);
-    choix = find(ismember(types, {'subsystem', 'modelreference', 'subsystemreference'}));
-    autres = find(~ismember(types, {'subsystem', 'modelreference', 'subsystemreference', ...
-                                    'inport', 'outport'}));
-    if ~isempty(autres)
-        error('Simulink:Variants:InvalidBlockInVariant', ...
-              ['Variant subsystem ''%s'' contains only its ports and its ' ...
-               'variant choices; ''%s'' (%s) is not allowed there.'], chemin, ...
-              char(interne.blocs{autres(1)}.nom), types{autres(1)});
-    end
-    if isempty(choix)
-        error('Simulink:Variants:NoVariantChoices', ...
-              ['Variant subsystem ''%s'' has no variant choices: add ' ...
-               'subsystems to it, each with its VariantControl condition.'], chemin);
-    end
-    controles = cell(1, numel(choix));
-    noms = cell(1, numel(choix));
-    for i = 1:numel(choix)
-        b = interne.blocs{choix(i)};
-        controles{i} = char(lireParametre(b.parametres, 'VariantControl', ''));
-        noms{i} = [chemin '/' char(b.nom)];
-    end
-    k = matlibre_sl_variantes('choisir', controles, ...
-                              char(lireParametre(p, 'VariantControlMode', 'expression')), ...
-                              char(lireParametre(p, 'LabelModeActiveChoice', '')), ...
-                              strcmpi(char(lireParametre(p, 'AllowZeroVariantControls', ...
-                                                         'off')), 'on'), chemin, noms);
+    [k, choix, types, noms] = matlibre_sl_varianteActive(interne, p, chemin);
     nouveau = interne;
     nouveau.blocs = {};
     nouveau.liens = zeros(0, 4);

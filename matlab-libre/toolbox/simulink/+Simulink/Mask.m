@@ -232,7 +232,8 @@ classdef Mask < handle
         end
 
         function S = getWorkspaceVariables(m)
-            S = m.reglage('MaskWSVariables');
+            m.bloc();    % une erreur si le masque n'existe plus
+            S = get_param(m.Poignee, 'MaskWSVariables');
         end
 
         function oui = isMaskWithDialog(m)

@@ -38,7 +38,10 @@ function varargout = matlibre_sl_masque(action, varargin)
 %   le bloc dont le code s'exécute, celui que GCB désigne alors.
 %   [W,S] = MATLIBRE_SL_MASQUE('contexte',MODELE,SYSTEME) rend l'espace dans
 %   lequel les blocs du SYSTEME, chemin dans le MODELE, évaluent leurs masques,
-%   et ce système, une fois exécutés les codes qui changent leur bloc.
+%   et ce système, une fois exécutés les codes qui changent leur bloc ;
+%   'variablesDe' rend MaskWSVariables d'un bloc, évalué là où il est.
+%
+%   Une valeur qui contient « | » s'écrit « \| » dans MaskValueString.
 %
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 %
@@ -68,6 +71,8 @@ function varargout = matlibre_sl_masque(action, varargin)
             varargout{1} = canon(varargin{1});
         case 'reglage'
             varargout{1} = lireReglage(varargin{:});
+        case 'variablesDe'
+            varargout{1} = variablesDe(varargin{:});
         case 'regler'
             varargout{1} = poserReglage(varargin{:});
         case 'demasquer'
@@ -79,7 +84,7 @@ function varargout = matlibre_sl_masque(action, varargin)
         case 'modifie'
             varargout{1} = modifie(varargin{1});
         case 'initialiser'
-            varargout{1} = initialiser(varargin{1});
+            varargout{1} = initialiser(varargin{:});
         case 'contexte'
             [varargout{1:2}] = contexte(varargin{:});
         case 'appliquer'
@@ -141,8 +146,14 @@ end
 function valeurs = valeursDe(bloc)
     valeurs = {};
     if isfield(bloc.parametres, 'MaskValueString')
-        valeurs = strsplit(char(bloc.parametres.MaskValueString), '|');
+        % « \| » est une barre dans une valeur
+        texte = strrep(char(bloc.parametres.MaskValueString), '\|', char(1));
+        valeurs = strrep(strsplit(texte, '|'), char(1), '|');
     end
+end
+
+function texte = valeursJointes(valeurs)
+    texte = strjoin(strrep(valeurs, '|', '\|'), '|');
 end
 
 function v = lire(bloc, nom)
@@ -174,25 +185,30 @@ function bloc = poser(bloc, nom, v)
         end
     end
     v = char(v);
-    if any(v == '|')
-        error('Simulink:Masks:InvalidValue', ...
-              'A mask variable value cannot contain ''|'', which separates them.');
-    end
     P = decrire(bloc);
     if strcmp(P(rang).Type, 'checkbox')
         v = matlibre_sl_parametre('choix', v, nom, {'on', 'off'});
-    elseif strcmp(P(rang).Type, 'popup') && ~isempty(P(rang).TypeOptions)
+    elseif aChoix(P(rang))
         v = matlibre_sl_parametre('choix', v, nom, P(rang).TypeOptions);
     end
     valeurs = valeursDe(bloc);
     valeurs(end + 1:details(rang).rang) = {''};
     valeurs{details(rang).rang} = v;
-    bloc.parametres.MaskValueString = strjoin(valeurs, '|');
+    bloc.parametres.MaskValueString = valeursJointes(valeurs);
     if strcmp(P(rang).Type, 'promote') && ~isempty(strtrim(v))
         bloc = regler(bloc, P(rang).TypeOptions, v);
     end
 end
 
+% Un menu, ou des boutons dont un seul s'enfonce : la valeur est un des
+% choix de TypeOptions.
+function oui = aChoix(p)
+    oui = any(strcmp(p.Type, {'popup', 'radiobutton'})) && ~isempty(p.TypeOptions);
+end
+
+% L'espace d'un masque. MODE 'icone' : un paramètre qui ne s'évalue pas vaut
+% [], et un code qui change le bloc ne tourne pas ; 'parametres' : de même,
+% et sans aucun code.
 function W = espace(bloc, parent, chemin, mode)
     if nargin < 2 || isempty(parent)
         parent = struct();
@@ -207,7 +223,7 @@ function W = espace(bloc, parent, chemin, mode)
         W = bloc.espaceInit;   % son code vient de tourner : voir INITIALISER
         return
     end
-    icone = strcmp(mode, 'icone');
+    icone = any(strcmp(mode, {'icone', 'parametres'}));
     W = parent;
     P = decrire(bloc);
     for k = 1:numel(P)
@@ -223,7 +239,7 @@ function W = espace(bloc, parent, chemin, mode)
         end
     end
     code = texteDe(bloc, 'MaskInitialization');
-    if isempty(strtrim(code)) || (icone && modifie(code))
+    if isempty(strtrim(code)) || strcmp(mode, 'parametres') || (icone && modifie(code))
         return
     end
     W = executerInitialisation(code, W, chemin);
@@ -250,7 +266,7 @@ function v = valeurDansEspace(p, parent, nomBloc, chemin)
         v = double(strcmpi(texte, 'on'));
         return
     end
-    if strcmp(p.Type, 'popup') && ~isempty(p.TypeOptions)
+    if aChoix(p)
         v = find(strcmp(p.TypeOptions, texte), 1);
         if isempty(v)
             error('Simulink:Masks:InvalidPopupValue', ...
@@ -375,10 +391,29 @@ function avant = courant(chemin)
     end
 end
 
-% Le code change-t-il le modèle, ou ne calcule-t-il que des variables ?
+% Le code change-t-il le modèle, ou ne calcule-t-il que des variables ? Une
+% fonction de l'utilisateur, ou un texte qui s'exécute, peut le changer sans
+% que cela se lise ici : le code tourne alors comme s'il le changeait.
 function oui = modifie(code)
     oui = ~isempty(regexp(code, ['\<(set_param|add_block|delete_block|add_line|delete_line|' ...
-                                 'replace_block|add_param|deleteContents)\>'], 'once'));
+                                 'replace_block|add_param|deleteContents|eval|evalin|evalc|' ...
+                                 'feval|run|str2func)\>'], 'once'));
+    if oui || isempty(strtrim(code))
+        return
+    end
+    persistent racine
+    if isempty(racine)
+        racine = fileparts(fileparts(mfilename('fullpath')));
+    end
+    % les mots du code, hors des commentaires et des textes
+    nu = regexprep(code, '''[^''\n]*''|"[^"\n]*"|%[^\n]*', ' ');
+    mots = unique(regexp(nu, '\.?\w+', 'match'));    % « .champ » n'est pas un nom
+    for mot = mots(cellfun(@isvarname, mots))
+        if exist(mot{1}, 'file') == 2 && ~startsWith(which(mot{1}), racine)
+            oui = true;
+            return
+        end
+    end
 end
 
 function oui = aModifier(modele)
@@ -409,7 +444,10 @@ end
 % session : le modèle à simuler y prend sa place le temps qu'ils tournent,
 % du masque le plus extérieur au plus intérieur. Les variables calculées
 % restent dans le bloc (espaceInit) : le code ne tourne qu'une fois.
-function modele = initialiser(modele)
+function modele = initialiser(modele, W0)
+    if nargin < 2
+        W0 = struct();
+    end
     if ~isfield(modele, 'nom') || ~aModifier(modele)
         return
     end
@@ -422,7 +460,7 @@ function modele = initialiser(modele)
     end
     matlibre_sl_ouverts('inscrire', nom, modele);
     try
-        espaces = parcourir(nom, '', struct(), {});
+        espaces = parcourir(nom, '', W0, {});
         modele = matlibre_sl_ouverts('lire', nom);
     catch erreur
         remettre();
@@ -446,6 +484,7 @@ end
 function espaces = parcourir(racine, systeme, W, espaces)
     S = matlibre_sl_dedans(matlibre_sl_ouverts('lire', racine), systeme);
     noms = cellfun(@(b) char(b.nom), S.blocs, 'UniformOutput', false);
+    noms = noms(calcules(racine, systeme, S));
     for k = 1:numel(noms)
         chemin = noms{k};
         if ~isempty(systeme)
@@ -454,6 +493,11 @@ function espaces = parcourir(racine, systeme, W, espaces)
         bloc = blocDe(racine, systeme, noms{k});
         if isempty(bloc)
             continue   % le code d'un autre l'a retiré
+        end
+        % seuls comptent les masques sur le chemin d'un code qui change son
+        % bloc : les autres s'évaluent au dépliage, s'ils y viennent
+        if ~aModifier(struct('blocs', {{bloc}}))
+            continue
         end
         interieur = W;
         if ouvre(bloc)
@@ -464,6 +508,29 @@ function espaces = parcourir(racine, systeme, W, espaces)
         if ~isempty(bloc) && ~isempty(interieurDe(bloc))
             espaces = parcourir(racine, chemin, interieur, espaces);
         end
+    end
+end
+
+% Les blocs d'un système qui calculeront : dans un sous-système à variantes,
+% la seule variante active.
+function oui = calcules(racine, systeme, S)
+    oui = true(1, numel(S.blocs));
+    if isempty(systeme)
+        return
+    end
+    [dessus, feuille] = couper(systeme);
+    porteur = blocDe(racine, dessus, feuille);
+    if ~isfield(porteur.parametres, 'Variant') || ~strcmpi(char(porteur.parametres.Variant), 'on')
+        return
+    end
+    try
+        [k, choix] = matlibre_sl_varianteActive(S, porteur.parametres, [racine '/' systeme]);
+    catch
+        return   % le dépliage dira ce qui ne va pas
+    end
+    oui(choix) = false;
+    if k > 0
+        oui(choix(k)) = true;
     end
 end
 
@@ -530,10 +597,28 @@ function [W, S] = contexte(modele, systeme)
         parent = S.blocs{matlibre_sl_indice(S, etape{1})};
         chemin = [chemin '/' etape{1}]; %#ok<AGROW>
         if ouvre(parent)
-            W = espace(parent, W, chemin, 'icone');
+            W = espaceMontre(parent, W, chemin);
         end
         S = interieurDe(parent);
     end
+end
+
+% L'espace d'un masque qu'on ne fait que montrer : un code qui échoue laisse
+% les paramètres, et n'empêche pas d'ouvrir le bloc pour le réparer.
+function W = espaceMontre(bloc, parent, chemin)
+    try
+        W = espace(bloc, parent, chemin, 'icone');
+    catch
+        W = espace(bloc, parent, chemin, 'parametres');
+    end
+end
+
+% Les variables du masque d'un bloc, évaluées là où il est dans le modèle.
+function V = variablesDe(modele, chemin)
+    [systeme, feuille] = couper(chemin);
+    [parent, S] = contexte(modele, systeme);
+    bloc = S.blocs{matlibre_sl_indice(S, feuille)};
+    V = variablesEspace(espace(bloc, parent, [char(modele.nom) '/' chemin], 'icone'));
 end
 
 % SET_PARAM vient de régler un bloc de la session : si son code change son
@@ -566,10 +651,18 @@ function appliquer(cheminComplet)
         end
         dessus = [dessus etapes{k}]; %#ok<AGROW>
         if ouvre(parent)
-            W = espace(parent, W, [racine '/' dessus], 'icone');
+            W = espaceMontre(parent, W, [racine '/' dessus]);
         end
     end
-    initialiserBloc(bloc, racine, chemin, W);
+    try
+        initialiserBloc(bloc, racine, chemin, W);
+    catch erreur
+        % une variable peut venir plus tard : la simulation la réclamera
+        if ~any(strcmp(erreur.identifier, {'Simulink:Commands:ParametreNonEvalue', ...
+                                           'Simulink:Masks:EmptyValue'}))
+            rethrow(erreur);
+        end
+    end
 end
 
 % --- les paramètres promus -------------------------------------------------
@@ -666,7 +759,7 @@ function p = commencer(bloc, varargin)
     switch p.Type
         case 'checkbox'
             p.Value = 'on';
-        case 'popup'
+        case {'popup', 'radiobutton'}
             p.Value = '';
             if ~isempty(p.TypeOptions)
                 p.Value = p.TypeOptions{1};
@@ -1002,10 +1095,6 @@ function bloc = poserListe(bloc, P)
     styles = cell(1, n);
     conduites = cell(1, n);
     for k = 1:n
-        if any(P(k).Value == '|')
-            error('Simulink:Masks:InvalidValue', ...
-                  'A mask variable value cannot contain ''|'', which separates them.');
-        end
         signe = '@';
         if strcmp(P(k).Evaluate, 'off')
             signe = '&';
@@ -1020,7 +1109,7 @@ function bloc = poserListe(bloc, P)
     end
     bloc.parametres.Mask = 'on';
     bloc.parametres.MaskVariables = variablesMasque;
-    bloc.parametres.MaskValueString = strjoin({P.Value}, '|');
+    bloc.parametres.MaskValueString = valeursJointes({P.Value});
     bloc = poserOuRetirer(bloc, 'MaskStyles', styles, 'edit');
     bloc = poserOuRetirer(bloc, 'MaskBehaviors', conduites, '');
     T = champs();

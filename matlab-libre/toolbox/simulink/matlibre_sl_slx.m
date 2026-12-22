@@ -325,13 +325,13 @@ function P = parametresMasque(masque)
             texte = e.Text;
         end
         if ~isempty(texte)
-            bloc = matlibre_sl_masque('regler', bloc, reglages{k}, texte);
+            bloc = reglageLu('regler', bloc, reglages{k}, texte);
         end
     end
     dessin = enfant(masque, 'Display');
     if ~isempty(dessin) && isfield(dessin.Attributes, 'RunInitForIconRedraw')
-        bloc = matlibre_sl_masque('regler', bloc, 'MaskRunInitForIconRedraw', ...
-                                  dessin.Attributes.RunInitForIconRedraw);
+        bloc = reglageLu('regler', bloc, 'MaskRunInitForIconRedraw', ...
+                         dessin.Attributes.RunInitForIconRedraw);
     end
     vide = matlibre_sl_masque('parametreVide');
     liste = repmat(vide, 1, 0);
@@ -344,7 +344,7 @@ function P = parametresMasque(masque)
         p.Prompt = e.Attributes.Name;
         for champ = fieldnames(vide).'
             if isfield(e.Attributes, champ{1})
-                p = matlibre_sl_masque('champ', p, champ{1}, e.Attributes.(champ{1}));
+                p = reglageLu('champ', p, champ{1}, e.Attributes.(champ{1}));
             end
             contenu = enfant(e, champ{1});
             if strcmp(champ{1}, 'TypeOptions')
@@ -352,7 +352,7 @@ function P = parametresMasque(masque)
                     p.TypeOptions = optionsLues(contenu);
                 end
             elseif ~isempty(contenu)
-                p = matlibre_sl_masque('champ', p, champ{1}, contenu.Text);
+                p = reglageLu('champ', p, champ{1}, contenu.Text);
             end
         end
         liste(end + 1) = p; %#ok<AGROW>
@@ -361,6 +361,16 @@ function P = parametresMasque(masque)
         bloc = matlibre_sl_masque('poserListe', bloc, liste);
     end
     P = bloc.parametres;
+end
+
+% Une valeur que MatLibre n'admet pas laisse le défaut : le modèle se charge.
+function o = reglageLu(action, o, nom, texte)
+    try
+        o = matlibre_sl_masque(action, o, nom, texte);
+    catch erreur
+        warning('Simulink:slx:MaskSettingIgnored', ...
+                'Mask setting %s = ''%s'' is ignored: %s', nom, texte, erreur.message);
+    end
 end
 
 function options = optionsLues(noeud)
