@@ -1264,33 +1264,26 @@ addpath(dossierVie);
 if exist('/proc/self/status', 'file') == 2
     memoireVie = @() str2double(regexp(fileread('/proc/self/status'), ...
                                        'VmRSS:\s*(\d+)', 'tokens', 'once'));
-    % Une chauffe jusqu'a stabilite : sous AddressSanitizer, la memoire
-    % liberee passe d'abord par une quarantaine (256 Mo), qui grossit la
-    % memoire residente tant qu'elle n'est pas pleine, quelle que soit la
-    % quantite liberee a chaque tour. Une fuite, elle, ne se stabilise
-    % pas : la chauffe s'arrete au bout de 40 blocs, et la mesure qui
-    % suit la voit encore.
-    precedenteVie = memoireVie();
-    for blocVie = 1:40
-        for kVie = 1:25
+    % Sous AddressSanitizer, la memoire liberee passe d'abord par une
+    % quarantaine (256 Mo), qui grossit la memoire residente tant qu'elle
+    % n'est pas pleine. Une fuite, elle, grossit a chaque bloc : il suffit
+    % donc d'un bloc sur trente ou la memoire ne bouge presque pas. Une
+    % chauffe qui s'arretait au premier petit bloc de 25 tours finissait
+    % parfois avant la quarantaine, et la mesure qui suivait echouait.
+    stable = false;
+    for blocVie = 1:30
+        avantVie = memoireVie();
+        for kVie = 1:150
             rehash();
-            vieFichierEssai();
+            poigneeVie = vieFichierEssai();
             strjoin({'a', 'b'}, '-');
         end
-        actuelleVie = memoireVie();
-        if actuelleVie - precedenteVie < 2000
+        if memoireVie() - avantVie < 20000
+            stable = true;
             break;
         end
-        precedenteVie = actuelleVie;
     end
-    avantVie = memoireVie();
-    for kVie = 1:150
-        rehash();
-        poigneeVie = vieFichierEssai();
-        strjoin({'a', 'b'}, '-');
-    end
-    assert(memoireVie() - avantVie < 20000, ...
-           'les arbres des fichiers que rehash fait relire se liberent');
+    assert(stable, 'les arbres des fichiers que rehash fait relire se liberent');
     assert(poigneeVie(1) == 3);
 end
 rmpath(dossierVie);
