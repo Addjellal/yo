@@ -1033,6 +1033,17 @@ r = sim(set_param(boucle, 'Solver', 'ode4', 'FixedStep', 0.25, 'StopTime', 2));
 assert(isequal(r.yout(1:2:end).', cumsum(0:0.5:2)), ...
        'une boucle d''héritiers cumule à la période de sa source');
 assert(isequal(get_param(boucle, 'z', 'CompiledSampleTime'), [0.5 0]));
+% la période d'un Inport posé dans un sous-système : son signal n'y passe
+% qu'à ses instants
+dedans = add_block(new_system('dedans'), 'inport', 'u', 'SampleTime', 1);
+dedans = add_line(add_block(dedans, 'outport', 'y'), 'u', 'y');
+cadence = add_block(new_system('cadence'), 'digitalclock', 't', 'SampleTime', 0.5);
+cadence = add_block(cadence, 'subsystem', 'S', 'Model', dedans);
+cadence = add_block(cadence, 'outport', 'y');
+cadence = add_line(add_line(cadence, 't', 'S'), 'S', 'y');
+r = sim(set_param(cadence, 'Solver', 'FixedStepDiscrete', 'FixedStep', 0.5, 'StopTime', 2));
+assert(isequal(r.yout.', [0 0 1 1 2]), 'la période d''un Inport intérieur');
+assert(isequal(get_param(cadence, 'S/u', 'CompiledSampleTime'), [1 0]));
 Alias = Simulink.Parameter(1);
 Alias.DataType = 'MonAlias';
 BusFaux = Simulink.Parameter(1);

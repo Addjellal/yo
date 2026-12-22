@@ -930,6 +930,10 @@ function p = typeDuPort(parametres)
     if isfield(parametres, 'VarSizeSig')
         p.VarSizeSig = parametres.VarSizeSig;
     end
+    % une période posée sur le port : le signal n'y passe qu'à ses instants
+    if isfield(parametres, 'SampleTime')
+        p.SampleTime = parametres.SampleTime;
+    end
 end
 
 function interne = contenu(bloc, chemin)
