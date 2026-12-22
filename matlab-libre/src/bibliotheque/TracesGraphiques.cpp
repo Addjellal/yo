@@ -1411,14 +1411,7 @@ FONCTION(fnFigure) {
             if (!(largeur > 0) || !(hauteur > 0))
                 erreur("MATLAB:hg:shaped_arrays",
                        "Position must have positive width and height.");
-            auto pixels = [](double x) {
-                return (int)std::lround(std::max(-1e6, std::min(1e6, std::isnan(x) ? 0 : x)));
-            };
-            fig.gauche = pixels(v.re[0]);
-            fig.bas = pixels(v.re[1]);
-            fig.placee = true;
-            fig.largeur = (int)largeur;
-            fig.hauteur = (int)hauteur;
+            placerFigure(fig, {v.re[0], v.re[1], largeur, hauteur});
         } else if (nom == "units") {
             std::string unite = v.versTexte();
             for (auto& c : unite) c = (char)std::tolower((unsigned char)c);
@@ -1559,8 +1552,11 @@ FONCTION(fnSubplot) {
 // La position est celle de MATLAB : gauche, bas, largeur, hauteur, en
 // fractions de la figure, l'origine en bas a gauche.
 FONCTION(fnAxes) {
+    // Le parent : une figure, ou un panneau et ce qu'il contient, qui disent
+    // la leur. Les fenêtres d'UIFIGURE n'ont pas d'axes à elles : ceux qu'on
+    // y demande vont dans la figure courante, comme ceux d'UIAXES.
     if (!args.empty() && args[0].classe == Classe::Objet &&
-        args[0].champ("NumeroAxe", 0).scal() == 0) {
+        (!args[0].aChamp("NumeroAxe") || args[0].champ("NumeroAxe", 0).scal() == 0)) {
         const Valeur parent = args[0];
         std::vector<Valeur> suite(args.begin() + 1, args.end());
         suite.push_back(Valeur::texte("Parent"));
@@ -1592,8 +1588,8 @@ FONCTION(fnAxes) {
     for (std::size_t k = 0; k + 1 < args.size(); k += 2)
         if (enMinuscules(args[k].versTexte()) == "parent") {
             const Valeur& p = args[k + 1];
-            const int numero = p.classe == Classe::Objet ? (int)p.champ("NumeroFigure", 0).scal()
-                                                         : (int)p.scal();
+            if (p.classe == Classe::Objet && !p.aChamp("NumeroFigure")) continue;
+            const int numero = numeroDeFigure(p);
             auto trouve = it.figures.find(numero);
             if (trouve == it.figures.end() || !trouve->second)
                 erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
@@ -1605,6 +1601,7 @@ FONCTION(fnAxes) {
     a->ordreCouleurs = f->ordreCouleurs;
     // L'axe se pose par-dessus ceux qu'il recouvre et les laisse : c'est
     // SUBPLOT qui les supprime, non AXES.
+    const int courantAvant = f->axeCourant;
     f->axes.push_back(a);
     f->axeCourant = (int)f->axes.size() - 1;
     Valeur poignee = poigneeAxesCourants(it);
@@ -1614,15 +1611,39 @@ FONCTION(fnAxes) {
             if (nom == "parent") continue;
             // Des propriétés d'un axe que MatLibre n'a pas : un programme
             // qui les donne tourne, sans leur effet.
+            // La liste est celle de la page Axes Properties : une propriété gérée
+            // qui s'y trouve prend effet quand même.
             static const std::set<std::string> sansEffet = {
-                "tag", "nextplot", "color", "fontname", "fontweight", "fontangle", "fontunits",
-                "linewidth", "layer", "tickdir", "ticklength", "xcolor", "ycolor", "zcolor",
-                "visible", "hittest", "pickableparts", "handlevisibility", "clipping",
-                "activepositionproperty", "positionconstraint", "ticklabelinterpreter",
-                "xaxislocation", "yaxislocation", "gridlinestyle", "gridcolor", "gridalpha",
-                "xminortick", "yminortick", "zminortick", "xminorgrid", "yminorgrid",
-                "zminorgrid", "innerposition", "projection", "buttondownfcn", "createfcn",
-                "deletefcn", "selected", "interruptible", "busyaction", "toolbar"};
+                "fontname", "fontweight", "fontsize", "fontsizemode", "fontangle",
+                "labelfontsizemultiplier", "titlefontsizemultiplier", "titlefontweight",
+                "subtitlefontweight", "fontunits", "xtick", "ytick", "ztick", "xtickmode",
+                "ytickmode", "ztickmode", "xticklabel", "yticklabel", "zticklabel",
+                "xticklabelmode", "yticklabelmode", "zticklabelmode", "ticklabelinterpreter",
+                "xticklabelrotation", "yticklabelrotation", "zticklabelrotation",
+                "xticklabelrotationmode", "yticklabelrotationmode", "zticklabelrotationmode",
+                "xminortick", "yminortick", "zminortick", "tickdir", "tickdirmode", "ticklength",
+                "xlimmode", "ylimmode", "zlimmode", "xlimitmethod", "ylimitmethod",
+                "zlimitmethod", "xaxislocation", "yaxislocation", "xcolor", "ycolor", "zcolor",
+                "xcolormode", "ycolormode", "zcolormode", "xdir", "ydir", "zdir", "xscale",
+                "yscale", "zscale", "xgrid", "ygrid", "zgrid", "layer", "gridlinestyle",
+                "gridlinewidth", "gridlinewidthmode", "gridcolor", "gridcolormode", "gridalpha",
+                "gridalphamode", "xminorgrid", "yminorgrid", "zminorgrid", "minorgridlinestyle",
+                "minorgridlinewidth", "minorgridlinewidthmode", "minorgridcolor",
+                "minorgridcolormode", "minorgridalpha", "minorgridalphamode",
+                "titlehorizontalalignment", "colororder", "linestyleorder",
+                "linestylecyclingmethod", "nextseriesindex", "nextplot", "sortmethod",
+                "colororderindex", "linestyleorderindex", "colorscale", "climmode", "alphamap",
+                "alphascale", "alim", "alimmode", "color", "linewidth", "box", "boxstyle",
+                "clipping", "clippingstyle", "ambientlightcolor", "innerposition",
+                "positionconstraint", "dataaspectratio", "dataaspectratiomode",
+                "plotboxaspectratio", "plotboxaspectratiomode", "layout", "projection",
+                "cameraposition", "camerapositionmode", "cameratarget", "cameratargetmode",
+                "cameraupvector", "cameraupvectormode", "cameraviewangle", "cameraviewanglemode",
+                "interactionoptions", "toolbar", "toolbarlocation", "toolbarlocationmode",
+                "interactions", "visible", "contextmenu", "selected", "selectionhighlight",
+                "buttondownfcn", "createfcn", "deletefcn", "interruptible", "busyaction",
+                "pickableparts", "hittest", "handlevisibility", "tag", "activepositionproperty",
+                "uicontextmenu", "fontsmoothing"};
             try {
                 it.ecrireProprieteObjet(poignee, args[k].versTexte(), args[k + 1]);
             } catch (const ErreurMatlab& e) {
@@ -1631,7 +1652,7 @@ FONCTION(fnAxes) {
         }
     } catch (...) {   // un axe mal décrit n'existe pas
         f->axes.erase(std::remove(f->axes.begin(), f->axes.end(), a), f->axes.end());
-        f->axeCourant = (int)f->axes.size() - 1;
+        f->axeCourant = courantAvant;
         throw;
     }
     return nargout > 0 ? std::vector<Valeur>{poignee} : std::vector<Valeur>{};

@@ -683,14 +683,17 @@ qu'ils ne font pas encore comme MATLAB.
 - **`axes`** pose l'axe par-dessus ceux qu'il recouvre et les laisse : seul
   `subplot` les supprime, comme le dit sa page. `axes(PARENT,...)`,
   `'Parent'` et `Units` (`'normalized'`, `'pixels'`, `'points'`,
-  `'inches'`, `'centimeters'`) sont pris en compte. Les propriétés d'un axe
+  `'inches'`, `'centimeters'`) sont pris en compte ; un axe demandé dans une
+  `uifigure` va dans la figure courante, comme ceux d'`uiaxes`. Les propriétés d'un axe
   que MatLibre n'a pas s'acceptent à la création sans effet ; un nom qui
   n'en est pas un est une erreur.
 - **Place des figures** : `Position` donne aussi le coin de la fenêtre, que
   le bureau suit ; `movegui` la change. En console, l'écran est supposé de
-  1920 × 1080. Avant qu'un programme ne la fixe, `Position` commence par
-  `[0 0]`, où que le bureau ait mis la fenêtre ; déplacer la fenêtre à la
-  souris ne la change pas.
+  1920 × 1080. Avant qu'un programme ne la fixe, `Position` se lit comme si
+  la fenêtre était au centre de l'écran, où que le bureau l'ait mise ;
+  déplacer la fenêtre à la souris ne la change pas. Depuis R2025a, MATLAB
+  ancre ses figures et y rend toujours `[1 1]` ; MatLibre garde des
+  fenêtres séparées et le sens d'avant, par rapport à l'écran.
 - **`clipboard`** est le presse-papiers du système dans le bureau ; en
   console, MatLibre n'y a pas accès et le texte reste dans la session. Un
   tableau se copie comme l'écrit `mat2str` (la page ne le précise pas).

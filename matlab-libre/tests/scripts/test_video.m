@@ -357,6 +357,58 @@ assert(strcmp(s.identifier, 'MATLAB:nargchk:tooManyInputs'));
 d = dir('.');
 assert(strcmp(d(1).folder, pwd));
 
+% Les axes : ce qu'un refus laisse, les parents, les pixels.
+close all;
+figure;
+refus = '';
+try
+    axes('Truc', 1);
+catch err
+    refus = err.message;
+end
+assert(contains(refus, 'Truc'));
+plot(1:3);                              % plantait
+f = gcf;
+assert(isscalar(f.Children));
+a = axes('DataAspectRatio', [1 1 1], 'XTickMode', 'auto', 'SortMethod', 'depth');
+assert(isequal(gca, a));
+panneau = uipanel(f);
+b = axes('Parent', panneau);
+assert(isequal(gcf, f) && isequal(gca, b));
+fenetre = uifigure;
+c = axes('Parent', fenetre);
+assert(isequal(gca, c));
+close all;
+f = figure;
+a = axes('Units', 'pixels', 'Position', [100 100 300 200]);
+f.Position(3:4) = [500 400];
+assert(max(abs(a.Position - [100 100 300 200])) < 1e-9);
+place = f.Position;                     % non placee, elle etait au centre
+assert(isequal(place(1:2), [560 240]));
+b = axes('Position', [0.7 0.7 0.2 0.2]);
+movie(a, im2frame(zeros(20, 20, 3, 'uint8')), 1, 100);
+assert(isequal(gca, b) && strcmp(a.Units, 'pixels') && numel(f.Children) == 2);
+
+% Un diagramme de Bode remplace l'axe, sans le laisser dessous.
+close all;
+bode(tf(1, [1 1]));
+assert(numel(get(gcf, 'Children')) == 2);
+close all;
+
+% Un en-tete demesure ne reserve pas la memoire qu'il annonce.
+fid = fopen('demesure.jpg', 'w');
+fwrite(fid, [255 216 255 219 0 67 0 ones(1, 64) 255 192 0 17 8 255 220 255 220 3 ...
+             1 17 0 2 17 0 3 17 0 255 218 0 12 3 1 0 2 0 3 0 0 63 0 zeros(1, 50)]);
+fclose(fid);
+refus = '';
+try
+    imread('demesure.jpg');
+catch err
+    refus = err.message;
+end
+delete('demesure.jpg');
+assert(contains(refus, 'too short'));
+
 % Base 64 : les exemples de la RFC 4648, section 10.
 clair = {'', 'f', 'fo', 'foo', 'foob', 'fooba', 'foobar'};
 code = {'', 'Zg==', 'Zm8=', 'Zm9v', 'Zm9vYg==', 'Zm9vYmE=', 'Zm9vYmFy'};

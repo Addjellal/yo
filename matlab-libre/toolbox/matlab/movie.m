@@ -75,9 +75,12 @@ function movie(varargin)
         zone = [0 0 taille(3:4)];
     else
         fig = get(objet, 'Parent');
-        avant = objet;
+        avant = get(fig, 'CurrentAxes');
         taille = get(fig, 'Position');
+        unites = get(objet, 'Units');
+        set(objet, 'Units', 'normalized');
         zone = get(objet, 'Position') .* taille([3 4 3 4]);
+        set(objet, 'Units', unites);
         % la boîte de l'axe est à l'intérieur de sa case
         [~, dedans] = caseAutour([0 0 0 0], zone(3:4));
         zone = [zone(1:2) + dedans(1:2), dedans(3:4)];

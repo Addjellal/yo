@@ -393,6 +393,17 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
             u != "centimeters")
             erreur("MATLAB:hg:InvalidProperty",
                    "Units must be 'normalized', 'pixels', 'points', 'inches' or 'centimeters'.");
+        if (u != "normalized" && !a->positionManuelle) {
+            // La case du découpage suit la figure ; en pixels, l'axe garde
+            // la place qu'il a.
+            double x, y, largeur, hauteur;
+            cadreAxes(*a, x, y, largeur, hauteur);
+            a->positionManuelle = true;
+            a->posGauche = x;
+            a->posBas = 1.0 - y - hauteur;
+            a->posLargeur = largeur;
+            a->posHauteur = hauteur;
+        }
         a->unites = u;
         return true;
     }
@@ -1037,16 +1048,7 @@ bool ecrireFigure(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "Name")) { f->nom = v.versTexte(); return true; }
     if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
         auto b = versVecteur(v);
-        if (b.size() == 4) {
-            auto pixels = [](double x) {
-                return (int)std::lround(std::max(-1e6, std::min(1e6, std::isnan(x) ? 0 : x)));
-            };
-            f->gauche = pixels(b[0]);
-            f->bas = pixels(b[1]);
-            f->placee = true;
-            f->largeur = (int)b[2];
-            f->hauteur = (int)b[3];
-        }
+        if (b.size() == 4) placerFigure(*f, {b[0], b[1], b[2], b[3]});
         return true;
     }
     if (memeNom(nom, "Color")) {
@@ -1298,8 +1300,8 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
     if (memeNom(nom, "Name")) { sortie = Valeur::texte(f->nom); return true; }
     if (memeNom(nom, "Number")) { sortie = Valeur::scalaire(f->numero); return true; }
     if (memeNom(nom, "Position")) {
-        sortie = Valeur::ligne(
-            {(double)f->gauche, (double)f->bas, (double)f->largeur, (double)f->hauteur});
+        const std::array<double, 4> b = positionFigure(*f);
+        sortie = Valeur::ligne({b[0], b[1], b[2], b[3]});
         return true;
     }
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("figure"); return true; }

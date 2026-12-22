@@ -325,7 +325,8 @@ FONCTION(fnExportgraphics) {
             if (t != "auto" && t != "image" && t != "vector")
                 erreur("MatLibre:exportgraphics:Contenu",
                        "ContentType must be 'auto', 'vector' or 'image'.");
-            if (t == "vector" && extensionDe(fichier) != "svg")
+            const std::string ecrit = formatGere(extensionDe(fichier));
+            if (t == "vector" && (ecrit == "png" || ecrit == "jpg"))
                 erreur("MatLibre:exportgraphics:Contenu",
                        "ContentType 'vector' is not supported for PNG and JPEG files.");
         } else if (nom == "colorspace") {

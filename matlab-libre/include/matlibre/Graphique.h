@@ -7,6 +7,7 @@
 // dossier indiqué par MATLIBRE_FIGURES si la variable existe.
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -491,7 +492,7 @@ struct Figure {
     int largeur = 800, hauteur = 600;
     // Les deux premiers nombres de Position : le coin inférieur gauche dans
     // l'écran. Tant qu'un programme n'a rien dit (PLACEE), la fenêtre va où
-    // le bureau la met.
+    // le bureau la met, et Position se lit comme si elle était au centre.
     int gauche = 0, bas = 0;
     bool placee = false;
     std::string nom;
@@ -726,6 +727,10 @@ struct ImageRVB {
 // CADRES, s'il est donné, reçoit la boîte de chaque axe dessiné, en pixels
 // de la figure.
 struct CadreAxe;
+// Position d'une figure, [gauche bas largeur hauteur] en pixels. L'écrire
+// garde leur place aux axes dont Units n'est pas « normalized ».
+std::array<double, 4> positionFigure(const Figure& figure);
+void placerFigure(Figure& figure, const double (&position)[4]);
 ImageRVB tramerFigure(const Figure& figure, double echelle,
                       std::vector<CadreAxe>* cadres = nullptr);
 // Le fichier PNG d'une image RVB sur 8 bits (Images.cpp, qui sert aussi

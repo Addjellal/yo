@@ -9,7 +9,9 @@ function [haut, bas] = matlibre_cases_bode()
 %   Automatique : elle n'existe pas dans MATLAB.
 %
 %   Voir aussi BODE, MARGIN, SUBPLOT, AXES.
-    place = get(gca, 'Position');
+    remplace = gca;
+    place = get(remplace, 'Position');
+    delete(remplace);
     haut = axes('Position', [place(1), place(2) + place(4) / 2, ...
                              place(3), place(4) / 2]);
     bas = axes('Position', [place(1), place(2), place(3), place(4) / 2]);

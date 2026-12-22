@@ -329,6 +329,13 @@ private:
             hMax_ = std::max(hMax_, k.h);
             vMax_ = std::max(vMax_, k.v);
         }
+        // Le code le plus court donne un bit par bloc et par composante : un
+        // octet ne porte pas plus de quelques centaines de pixels. Une image
+        // immense dans un fichier minuscule est un en-tête abîmé, et ses
+        // coefficients prendraient toute la mémoire.
+        const std::size_t pixels = (std::size_t)entete.largeur * (std::size_t)entete.hauteur;
+        if (pixels > (std::size_t)1 << 26 && pixels / 2048 > n_)
+            invalide(fichier_, "the file is far too short for the image size it declares.");
         mcuL_ = (entete.largeur + 8 * hMax_ - 1) / (8 * hMax_);
         mcuH_ = (entete.hauteur + 8 * vMax_ - 1) / (8 * vMax_);
         for (ComposanteLue& k : lues) {

@@ -35,10 +35,42 @@ std::shared_ptr<Figure> figureCourante(Interpreteur& it) {
     return it.figures[it.figureCourante];
 }
 
+std::array<double, 4> positionFigure(const Figure& f) {
+    double gauche = f.gauche, bas = f.bas;
+    if (!f.placee) {
+        // Ces deux nombres, réécrits tels quels (« f.Position(3) = 500 »),
+        // laissent la fenêtre au milieu de l'écran, non dans un coin.
+        gauche = std::max(0, (ecranDesFigures().largeur - f.largeur) / 2);
+        bas = std::max(0, (ecranDesFigures().hauteur - f.hauteur) / 2);
+    }
+    return {gauche, bas, (double)f.largeur, (double)f.hauteur};
+}
+
+void placerFigure(Figure& f, const double (&p)[4]) {
+    auto pixels = [](double x) {
+        return (int)std::max(-1e6, std::min(1e6, std::isnan(x) ? 0 : std::round(x)));
+    };
+    const int largeur = f.largeur, hauteur = f.hauteur;
+    f.gauche = pixels(p[0]);
+    f.bas = pixels(p[1]);
+    f.placee = true;
+    f.largeur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[2]) ? 0 : p[2]));
+    f.hauteur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[3]) ? 0 : p[3]));
+    if (f.largeur < 1 || f.hauteur < 1) return;
+    const double enX = (double)largeur / f.largeur, enY = (double)hauteur / f.hauteur;
+    for (const auto& a : f.axes)
+        if (a && a->positionManuelle && a->unites != "normalized") {
+            a->posGauche *= enX;
+            a->posLargeur *= enX;
+            a->posBas *= enY;
+            a->posHauteur *= enY;
+        }
+}
+
 std::shared_ptr<Axes> axesCourants(Interpreteur& it) {
     auto f = figureCourante(it);
     if (f->axes.empty()) ajouterAxes(*f);
-    if (f->axeCourant >= (int)f->axes.size()) f->axeCourant = 0;
+    if (f->axeCourant < 0 || f->axeCourant >= (int)f->axes.size()) f->axeCourant = 0;
     return f->axes[(std::size_t)f->axeCourant];
 }
 
