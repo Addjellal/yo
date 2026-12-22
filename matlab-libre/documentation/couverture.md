@@ -15,7 +15,7 @@ fichier est produit par mesure, non écrit à la main.
   capture, `classdef` en sémantique de valeur avec surcharge d'opérateurs,
   le contrôle de flux, `try/catch` avec identifiants d'erreur, `global` et
   `persistent`, les listes séparées par des virgules.
-- **772 fonctions natives** couvrant le MATLAB de base, **toutes**
+- **773 fonctions natives** couvrant le MATLAB de base, **toutes**
   documentées : résumé, description, syntaxes, exemples exécutés par la
   suite de tests et fonctions voisines, dans `toolbox/aide/`.
 - **3207 fonctions de toolbox** réparties en 54 modules, écrites dans le
@@ -50,13 +50,13 @@ fichier est produit par mesure, non écrit à la main.
   toolboxes depuis le langage, intégration continue : Ubuntu à chaque
   poussée, et chaque nuit la batterie entière, les assainisseurs, la
   couverture, macOS et Windows.
-- **Des tests** : 189 vérifications C++ sur le cœur, 22 suites écrites
+- **Des tests** : 194 vérifications C++ sur le cœur, 22 suites écrites
   dans le langage — dont une qui contrôle un résultat exact par toolbox,
   une les types de données, une le calcul parallèle, une qui compile puis
   exécute le C produit pour le comparer à l'interpréteur, une qui exécute
   les 710 exemples de l'aide — et 762 vérifications du bureau natif,
   pilotées sans ouvrir de fenêtre. `outils/eprouverNatives.sh` appelle en
-  plus chacune des 772 fonctions natives avec des arguments qu'elle
+  plus chacune des 773 fonctions natives avec des arguments qu'elle
   n'attend pas — une cellule, une structure, une poignée, une taille
   absurde, une dimension négative — et vérifie qu'elle rend une erreur au
   lieu de tomber.
@@ -247,8 +247,11 @@ totalité.
    Les signaux de taille variable vont d'un Switch, d'un Selector, d'un
    MATLAB Function ou d'une S-fonction de niveau 2 aux blocs qui savent
    les lire, à travers les sous-systèmes conditionnels.
-   Manque de Simscape tout ce qui n'est pas un réseau linéaire
-   électrique, mécanique ou thermique.
+   La diode, l'interrupteur, le transistor MOSFET à canal N, le transistor
+   NPN, les butées et les frottements s'y ajoutent, non linéaires : la
+   méthode de Newton les résout avec le réseau à chaque évaluation.
+   Manquent de Simscape les autres composants non linéaires, les domaines
+   hydraulique, pneumatique et magnétique, et le langage Simscape.
    Stateflow a ses états emboîtés, ses régions parallèles, son
    historique, sa logique temporelle — SFAFTER, SFBEFORE, SFAT, SFEVERY,
    en réveils ou en secondes — et ses étiquettes écrites en texte :

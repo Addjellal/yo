@@ -1470,6 +1470,12 @@ LT  Strictement inférieur, sous forme de fonction.
 matlibre_sl_natif  Les blocs arithmetiques d'un schema-bloc.
 ```
 
+## `matlibre_sl_reseau`
+
+```
+matlibre_sl_reseau  Un reseau physique non lineaire.
+```
+
 ## `minus`
 
 ```

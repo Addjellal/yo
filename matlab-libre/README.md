@@ -5,7 +5,7 @@ Un interpréteur libre du langage MATLAB, écrit de zéro en C++17, avec
 
 ```bash
 make            # compile — aucune dépendance obligatoire
-make test       # 126 verifications C++, le bureau, 62 suites en langage MATLAB
+make test       # 126 verifications C++, le bureau, 63 suites en langage MATLAB
 ./build/bin/matlibre
 ```
 
@@ -43,7 +43,7 @@ sous-fonctions, fonctions anonymes avec capture, `classdef` avec
 surcharge d'opérateurs, `try/catch` avec les identifiants d'erreur de
 MATLAB, `global` et `persistent`, listes séparées par des virgules.
 
-- **772 fonctions natives** en C++ : tableaux, mathématiques, algèbre
+- **773 fonctions natives** en C++ : tableaux, mathématiques, algèbre
   linéaire (LU, QR, Cholesky, SVD, valeurs propres), Fourier (Cooley-Tukey
   et Bluestein, donc exacte pour toute longueur), chaînes, cellules et
   structures, entrées-sorties, graphique, temps, système.
@@ -84,7 +84,7 @@ MATLAB, ce sont plusieurs milliers de fonctions et un environnement
 graphique complet. Ce dépôt en couvre une part utile, pas la totalité :
 l'éditeur de schéma Simulink du bureau pose, câble, règle et simule, mais
 n'a pas d'annotations, et la bibliothèque qu'il propose au clic
-compte quarante blocs (les deux cent cinquante-cinq types se posent par
+compte quarante blocs (les types, près de trois cents, se posent par
 `add_block`) ; pas d'App Designer, génération de code C restreinte aux scalaires et aux matrices de
 taille fixe, pas d'objets ni de poignées de fonction dans les fichiers
 MAT. Qui vient de MATLAB lira d'abord
@@ -183,7 +183,7 @@ propres fonctions : l'aide est le bloc de commentaires placé sous la ligne
 | [`langage.md`](documentation/langage.md) | ce que l'interpréteur comprend, type par type |
 | [`installation.md`](documentation/installation.md) | compiler, installer, empaqueter, gérer les toolboxes |
 | [`toolboxes.md`](documentation/toolboxes.md) | les 54 modules et leur correspondance MathWorks |
-| [`reference.md`](documentation/reference.md) | les 3979 fonctions, avec leur aide — généré |
+| [`reference.md`](documentation/reference.md) | les 3980 fonctions, avec leur aide — généré |
 | [`architecture.md`](documentation/architecture.md) | comment l'interpréteur est bâti |
 | [`developpeur.md`](documentation/developpeur.md) | ajouter une fonction, une toolbox, un test |
 | [`couverture.md`](documentation/couverture.md) | ce qui manque, dit franchement |
@@ -199,7 +199,7 @@ make test
 ```
 
 126 vérifications C++ sur le lexeur, l'analyseur, l'indexation, l'algèbre,
-les messages d'erreur et l'édition de la ligne de commande ; le bureau, éprouvé hors écran ; 62 suites en langage MATLAB dont une qui
+les messages d'erreur et l'édition de la ligne de commande ; le bureau, éprouvé hors écran ; 63 suites en langage MATLAB dont une qui
 contrôle **un résultat exact par toolbox** : `blsprice(100,100,0.05,1,0.2)`
 doit rendre 10,4506 ; `butter(2,0.2)` les coefficients de la référence ;
 `atmosisa(0)` 288,15 K et 101 325 Pa ; l'encodeur convolutif suivi du

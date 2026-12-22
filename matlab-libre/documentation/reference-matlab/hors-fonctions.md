@@ -1689,8 +1689,34 @@ de MatLibre ne fait pas comme celle de MathWorks.
   condensateurs, bobines, sources). L'intégration suit la règle des
   trapèzes de SPICE, au départ de condensateurs déchargés et de bobines
   sans courant ; pas d'analyse en fréquence, ni de composants non
-  linéaires, ni de langage Simscape (`.ssc`, `ssc_build`). Les blocs
+  linéaires (un schéma Simulink les prend), ni de langage Simscape
+  (`.ssc`, `ssc_build`). Les blocs
   Simscape des schémas Simulink sont décrits avec Simulink.
+- **Composants non linéaires des schémas Simulink** : `diode`,
+  `electricalswitch`, `nchannelmosfet`, `npnbipolartransistor`,
+  `translationalhardstop`, `rotationalhardstop`, `translationalfriction` et
+  `rotationalfriction` suivent les équations de leurs pages de référence.
+  La méthode de Newton les résout avec le réseau à chaque évaluation, et le
+  solveur à pas variable localise le seuil d'une diode, d'un interrupteur ou
+  d'une butée sans transition. Ce que les pages ne disent pas, et ce que
+  MatLibre fait :
+  - butée, modèle par défaut : la page dit que l'effort monte « smoothly »
+    à travers la région de transition, sans écrire la courbe ; c'est ici
+    `3 z^2 - 2 z^3`. Le modèle « Based on coefficient of restitution » est
+    refusé ;
+  - la position de départ d'une butée se donne par `x` (ou `phi`), 0 d'office ;
+  - MOSFET : la page n'écrit le courant que pour une tension drain-source
+    positive ; en dessous, le drain et la source s'échangent. Le gain tiré de
+    `RDS_on`, `Ids` et `Vgs` est celui de l'équation de la région linéaire,
+    sans retrancher `RS` et `RD`. La conductance GMIN en parallèle au canal
+    vaut `1e-12` S. Une capacité drain-source négative (`Coss < Crss`, le cas
+    des valeurs d'office) compte pour zéro. Trois bornes, sans diode de
+    structure : on la pose à côté ;
+  - transistor NPN : le courant de saturation tiré de `Vbe` et `Ib` est celui
+    de l'équation de la base, jonction du collecteur bloquée. Ni temps de
+    transit, ni dépendance à la température ;
+  - les pages des deux transistors ne donnent pas les noms de leurs
+    paramètres : ceux de MatLibre abrègent les libellés.
 
 ### Calcul parallèle, base de données, acquisition, instruments
 

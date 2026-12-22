@@ -379,6 +379,18 @@ function modele = add_block(modele, type, nom, varargin)
 %                  k, i1, i2 ; opencircuit
 %     voltagecontrolledvoltagesource K, currentcontrolledvoltagesource K —
 %                  la commande à gauche, la sortie à droite
+%     diode Vf, Ron, Goff — passante de + à - au-delà de Vf
+%     electricalswitch R_closed, G_open, Threshold — fermé quand le signal
+%                  physique de son entrée dépasse Threshold
+%     nchannelmosfet — grille (LConn1), drain, source (RConn1, RConn2) :
+%                  parameterization 'Specify from a datasheet' (RDS_on, Ids,
+%                  Vgs) ou 'Specify using equation parameters directly' (K) ;
+%                  Vth, L, RS, RD, Ciss, Crss, Coss
+%     npnbipolartransistor — base (LConn1), collecteur, émetteur (RConn1,
+%                  RConn2) : parameterization, de même (h_oe, Ic, Vbe, Ib, ou
+%                  IS, VAF) ; BF, BR, Tm1, RC, RE, RB, CBC, CBE
+%                  Les transistors et leurs capacités font un modèle raide :
+%                  prendre ode15s, ode23t ou ode23tb.
 %     simulinkpsconverter InputSignalUnit, ApplyAffineConversion,
 %                  FilteringAndDerivatives ('Provide signals', 'Filter input,
 %                  derivatives calculated', 'Zero derivatives (piecewise
@@ -389,6 +401,11 @@ function modele = add_block(modele, type, nom, varargin)
 %     mass mass, v ; translationalspring spr_rate, x ; translationaldamper D
 %     inertia inertia, w ; rotationalspring spr_rate, phi ; rotationaldamper D
 %     mechanicaltranslationalreference, mechanicalrotationalreference
+%     translationalhardstop upper_bnd, lower_bnd, stiff_up, stiff_low, D_up,
+%                  D_low, model, transition, x — une butée, x la position de
+%                  R au départ ; rotationalhardstop, de même, phi l'angle
+%     translationalfriction brkwy_frc, brkwy_vel, Col_frc, visc_coef ;
+%                  rotationalfriction brkwy_trq, brkwy_vel, Col_trq, visc_coef
 %     idealforcesource, idealtorquesource, idealtranslationalvelocitysource,
 %                  idealangularvelocitysource — commandés par leur entrée
 %     idealtranslationalmotionsensor x0, idealrotationalmotionsensor phi0 —

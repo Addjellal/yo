@@ -1450,7 +1450,9 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
             % atteindre — une fin, un échantillon, une cassure — le raccourcit
             hPropose = max(min(hPropose, pasMax), pasMin);
             h = min(hPropose, borne);
-            plancher = max(pasMin, 16 * eps(max(abs(t), 1)));
+            % le plus petit pas suit l'arrondi de t : un transistor sans
+            % résistance de grille s'établit en 1e-14 s au départ
+            plancher = max(pasMin, 16 * eps(max(abs(t), 1e-10)));
             refus = 0;
             while true
                 [xNouveau, err, V, Z, aux] = unPas(T, M, V, Z, x, k1, t, h, atol, rtol, ...
@@ -2288,6 +2290,9 @@ function g = passagesZero(T, V, Z, x, t) %#ok<INUSD>
                     r = V(T.eA(e + rang):T.eB(e + rang));
                     g = [g; r(:)]; %#ok<AGROW>
                 end
+            case 123   % réseau physique : les seuils de ses éléments
+                [~, ~, seuils] = matlibre_sl_reseau(T.P, p, x(T.xA(k):T.xB(k)), u);
+                g = [g; seuils]; %#ok<AGROW>
             case 70   % intégrateur : ses bornes, sa dérivée s'il y est tenu, sa remise
                 if T.P(p) ~= 0
                     xk = x(T.xA(k):T.xB(k));
@@ -3269,6 +3274,13 @@ function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
                 end
             case 12
                 switch code(k)
+                    case 123   % réseau physique non linéaire
+                        if T.direct(k)
+                            u = V(eA(e + 1):eB(e + 1));
+                        else
+                            u = zeros(T.P(p + 2), 1);
+                        end
+                        V(a:b) = matlibre_sl_reseau(T.P, p, x(T.xA(k):T.xB(k)), u);
                     case 122   % probe : ses mesures, une sortie après l'autre
                         q0 = p;
                         for j = 1:T.nOut(k)
@@ -5890,6 +5902,8 @@ function dx = derivees(T, V, x, t)
                 end
             case {72, 73, 74}
                 dx(a:b) = deriveeEtat(T, p, x(a:b), u);
+            case 123   % réseau physique non linéaire
+                [~, dx(a:b)] = matlibre_sl_reseau(T.P, p, x(a:b), u);
             case 103   % S-function : les dérivées, drapeau 1
                 sys = appelerSFonction(T, k, V, [], x, t, 1);
                 dx(a:b) = double(sys(:));

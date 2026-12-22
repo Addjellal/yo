@@ -46,6 +46,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerCartes(*this);
     enregistrerJson(*this);
     enregistrerSimulinkNatif(*this);
+    enregistrerReseauPhysique(*this);
     enregistrerLectureTexte(*this);
     enregistrerLiaisons(*this);
     enregistrerCreuses(*this);

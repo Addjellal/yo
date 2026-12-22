@@ -32,7 +32,7 @@ function varargout = matlibre_sl_physique(action, varargin)
 %   vitesses des masses et des inerties, les températures des masses
 %   thermiques, les courants des bobines, les
 %   efforts des ressorts, et la position que mesure chaque capteur de
-%   mouvement. Le réseau étant linéaire, il devient une représentation
+%   mouvement. Un réseau linéaire devient une représentation
 %   d'état : le bloc Solver Configuration devient un bloc State-Space, que
 %   tous les solveurs intègrent et que LINMOD linéarise.
 %
@@ -54,6 +54,12 @@ function varargout = matlibre_sl_physique(action, varargin)
 %   de couple positive agit de C vers R : elle pousse le port R. Une
 %   source de température impose T(B) - T(A), ses ports A et B étant à
 %   gauche et à droite ; les températures sont absolues.
+%
+%   Une diode, un interrupteur, un transistor, une butée, un frottement ne
+%   sont pas linéaires : chacun laisse dans la représentation d'état une
+%   conductance et un courant, que MATLIBRE_SL_RESEAU trouve par la méthode de
+%   Newton. Le Solver Configuration devient alors un bloc interne, à la place
+%   du bloc State-Space.
 %
 %   Les blocs de signaux physiques — PS Gain, PS Add, PS Subtract, PS
 %   Product, PS Divide, PS Abs, PS Sign, PS Ceil, PS Floor, PS Round, PS
@@ -160,6 +166,14 @@ function T = table()
         'gearbox',                          'reducteur',      1, 1, 0, 0, 'r', 'r'
         'wheelandaxle',                     'reducteur',      1, 1, 0, 0, 'r', 't'
         'perfectinsulator',                 'libre',          1, 0, 0, 0, 'h', ''
+        'diode',                            'loi',            1, 1, 0, 0, 'e', 'e'
+        'electricalswitch',                 'loi',            1, 1, 1, 0, 'e', 'e'
+        'nchannelmosfet',                   'loi',            1, 2, 0, 0, 'e', 'e'
+        'npnbipolartransistor',             'loi',            1, 2, 0, 0, 'e', 'e'
+        'translationalhardstop',            'loi',            1, 1, 0, 0, 't', 't'
+        'translationalfriction',            'loi',            1, 1, 0, 0, 't', 't'
+        'rotationalhardstop',               'loi',            1, 1, 0, 0, 'r', 'r'
+        'rotationalfriction',               'loi',            1, 1, 0, 0, 'r', 'r'
         };
     tableau = T;
 end
@@ -299,6 +313,12 @@ function type = composant(chemin)
         'foundation.mechanical.mechanisms.gear_box',          'gearbox'
         'foundation.mechanical.mechanisms.wheel_axle',        'wheelandaxle'
         'foundation.thermal.elements.perfect_insulator',      'perfectinsulator'
+        'foundation.electrical.elements.diode',               'diode'
+        'foundation.electrical.elements.switch',              'electricalswitch'
+        'foundation.mechanical.translational.hardstop',       'translationalhardstop'
+        'foundation.mechanical.translational.friction',       'translationalfriction'
+        'foundation.mechanical.rotational.hardstop',          'rotationalhardstop'
+        'foundation.mechanical.rotational.friction',          'rotationalfriction'
         };
     k = find(strcmp(char(chemin), table(:, 1)), 1);
     type = char(chemin);
@@ -358,6 +378,7 @@ function unites = tableUnites()
         'N*m/(rad/s)', 'B', 1; 'N*m*s/rad', 'B', 1
         'V/(rad/s)', 'E', 1; 'V/rpm', 'E', 30 / pi; 'N*m/A', 'E', 1
         'V/(m/s)', 'Et', 1; 'N/A', 'Et', 1
+        'A/V^2', 'KP', 1; 'mA/V^2', 'KP', 1e-3; '1/V', 'lV', 1
         's', 's', 1; 'ms', 's', 1e-3; 'us', 's', 1e-6
         'K', 'tK', 1; 'degC', 'tK', 1; 'degF', 'tK', 5 / 9; 'degR', 'tK', 5 / 9
         'W', 'P', 1; 'kW', 'P', 1e3; 'mW', 'P', 1e-3
@@ -898,6 +919,7 @@ function modele = remplacer(modele, membres, ports, noeud, chemin)
                 'valeur', {}, 'r', {}, 'g', {}, 'initial', {}, 'signe', {}, ...
                 'sorties', {}, 'position', {}, 'mp', {}, 'mn', {}, 'matrice', {}, ...
                 'initial2', {}, 'filtre', {}, 'ordre', {}, 'constant', {}, 'amont', {});
+    lois = struct('code', {}, 'parametres', {}, 'courants', {}, 'mesures', {}, 'commande', {});
     for k = membres
         type = modele.blocs{k}.type;
         ligne = entreeDe(type);
@@ -908,6 +930,19 @@ function modele = remplacer(modele, membres, ports, noeud, chemin)
                    'n', 0, 'valeur', 0, 'r', 0, 'g', 0, 'initial', 0, 'signe', 1, ...
                    'sorties', ligne{6}, 'position', 0, 'mp', 0, 'mn', 0, 'matrice', [], ...
                    'initial2', 0, 'filtre', 0, 'ordre', 0, 'constant', false, 'amont', 0);
+        if strcmp(ligne{2}, 'loi')
+            % un élément non linéaire : ses courants et ses mesures, autour
+            % d'éléments linéaires
+            bornes = [arrayfun(@(p) numero(k, p), 1:ligne{3}), ...
+                      arrayfun(@(p) numero(k, -p), 1:ligne{4})];
+            [nouveaux, loi, nn] = elementsLoi(modele.blocs{k}, e, bornes, nn, chemin(k));
+            for champ = {'courants', 'mesures', 'commande'}
+                loi.(champ{1}) = loi.(champ{1}) + numel(el);
+            end
+            el = [el, nouveaux]; %#ok<AGROW>
+            lois(end + 1) = loi; %#ok<AGROW>
+            continue
+        end
         switch ligne{2}
             case {'convertisseur', 'mutuelle', 'vcvs', 'ccvs'}
                 % deux couples de ports : +, - à gauche ; +, - (ou R, C) à droite
@@ -951,9 +986,13 @@ function modele = remplacer(modele, membres, ports, noeud, chemin)
     capacites = find(strcmp(comportements, 'capacite'));
     inductances = find(strcmp(comportements, 'inductance'));
     mutuelles = find(strcmp(comportements, 'mutuelle'));
-    sources = find(ismember(comportements, {'sourceAcross', 'sourceThrough'}));
+    % les entrées : les sources et les commandes des interrupteurs, puis les
+    % courants des éléments non linéaires ; de même pour les mesures
+    externes = find(ismember(comportements, {'sourceAcross', 'sourceThrough', 'commandeLoi'}));
+    sources = [externes, find(strcmp(comportements, 'courantLoi'))];
     filtres = sources([el(sources).ordre] > 0);
-    capteurs = find(ismember(comportements, {'capteurAcross', 'capteurThrough'}));
+    affiches = find(ismember(comportements, {'capteurAcross', 'capteurThrough'}));
+    capteurs = [affiches, find(strcmp(comportements, 'mesureLoi'))];
     mouvements = capteurs([el(capteurs).sorties] == 2);   % une position à intégrer
     % les états : tensions des capacités, courants des inductances, deux
     % courants par paire d'inductances couplées, sorties des filtres des
@@ -989,7 +1028,7 @@ function modele = remplacer(modele, membres, ports, noeud, chemin)
         switch e.comportement
             case 'conductance'
                 M = conductance(M, p, q, e.valeur);
-            case 'sourceThrough'
+            case {'sourceThrough', 'courantLoi'}
                 % la grandeur traversante va de p à q à travers la source ;
                 % SIGNE -1 : elle pousse p (force, couple)
                 N = injection(N, p, -e.signe, commande(i));
@@ -1004,7 +1043,7 @@ function modele = remplacer(modele, membres, ports, noeud, chemin)
                 N = injection(N, q, 1, colonneEtat(i));
                 N = injection(N, e.mp, -1, colonneEtat(i) + 1);
                 N = injection(N, e.mn, 1, colonneEtat(i) + 1);
-            case {'capteurAcross', 'libre'}
+            case {'capteurAcross', 'libre', 'mesureLoi', 'commandeLoi'}
             case {'convertisseur', 'reducteur'}
                 % v(+) - v(-) = K (w(R) - w(C)) ; le couple K i pousse R
                 b = branche(i);
@@ -1060,8 +1099,8 @@ function modele = remplacer(modele, membres, ports, noeud, chemin)
         [A, B, C, D, X0] = reseauSingulier(M, N, el, branche, colonneEtat, capacites, ...
             inductances, mutuelles, filtres, colonneFiltre, colonneEntree, capteurs, ...
             constantes, nx, nu, noms);
-        modele = reecrire(modele, config, el, sources, capteurs, A, B, C, D, X0, membres, ...
-                          chemin);
+        modele = reecrire(modele, config, el, externes, affiches, A, B, C, D, X0, membres, ...
+                          chemin, lois);
         return
     end
     Z = zeros(0, nx + nu);
@@ -1097,7 +1136,7 @@ function modele = remplacer(modele, membres, ports, noeud, chemin)
     estPosition = false(0, 1);
     for j = 1:numel(capteurs)
         i = capteurs(j);
-        if strcmp(el(i).comportement, 'capteurAcross')
+        if ~strcmp(el(i).comportement, 'capteurThrough')
             H(end + 1, 1:nx + nu) = ligne(el(i).p) - ligne(el(i).n); %#ok<AGROW>
             estPosition(end + 1, 1) = false; %#ok<AGROW>
             if el(i).sorties == 2
@@ -1128,7 +1167,8 @@ function modele = remplacer(modele, membres, ports, noeud, chemin)
         D(l, :) = 0;
         X0 = [X0; el(mouvements(j)).position]; %#ok<AGROW>
     end
-    modele = reecrire(modele, config, el, sources, capteurs, A, B, C, D, X0, membres, chemin);
+    modele = reecrire(modele, config, el, externes, affiches, A, B, C, D, X0, membres, chemin, ...
+                      lois);
 end
 
 function k = numeroNoeud(racineNoeud, masse, autres)
@@ -1332,7 +1372,7 @@ function [A, B, C, D, X0] = reseauSingulier(M, N, el, branche, colonneEtat, capa
     for j = 1:numel(capteurs)
         i = capteurs(j);
         l = l + 1;
-        if strcmp(el(i).comportement, 'capteurAcross')
+        if ~strcmp(el(i).comportement, 'capteurThrough')
             Hz(l, :) = unitaire(el(i).p) - unitaire(el(i).n);
             if el(i).sorties == 2
                 jp = jp + 1;
@@ -1620,11 +1660,315 @@ function v = valeurParametre(bloc, nom, defaut, chemin)
     v = double(v);
 end
 
+% --- les éléments non linéaires --------------------------------------------------
+%
+% Une diode, un interrupteur, un transistor, une butée, un frottement : le
+% courant (l'effort) y est une fonction de la tension (de la vitesse, de la
+% position). La représentation d'état du réseau en garde la part linéaire —
+% une conductance G, choisie entre celles de l'élément ouvert et fermé — ; le
+% reste est un courant de plus parmi ses entrées, et ce qui le commande une
+% mesure de plus parmi ses sorties. MATLIBRE_SL_RESEAU, en C++, résout ces
+% lois avec le réseau à chaque évaluation, par la méthode de Newton.
+
+% Les éléments que devient le bloc, sa loi — les rangs de ses courants, de ses
+% mesures et de sa commande parmi eux — et le nombre de nœuds, qui grandit
+% avec ses résistances internes. BORNES : le nœud de chacun de ses ports.
+function [el, loi, nn] = elementsLoi(bloc, modeleE, bornes, nn, chemin)
+    type = modeleE.type;
+    el = modeleE([]);
+    bloc.parametres = avecUnites(bloc.parametres, ...
+        {'Ciss', 'pF'; 'Crss', 'pF'; 'Coss', 'pF'; 'CBC', 'pF'; 'CBE', 'pF'; ...
+         'Ic', 'mA'; 'Ib', 'mA'; 'Tm1', 'degC'});
+    loi = struct('code', 0, 'parametres', [], 'courants', [], 'mesures', [], 'commande', []);
+    switch type
+        case 'diode'
+            Vf = positif(bloc, 'Vf', 0.6, 'V', chemin);
+            Ron = positif(bloc, 'Ron', 0.3, 'Ohm', chemin);
+            Goff = positif(bloc, 'Goff', 1e-8, '1/Ohm', chemin);
+            G = sqrt(Goff / Ron);
+            loi.code = 1;
+            loi.parametres = [Vf; Ron; Goff; G];
+            [el, loi] = brancheLoi(el, loi, modeleE, bornes(1), bornes(2), G, 1, 0);
+        case 'electricalswitch'
+            R = positif(bloc, 'R_closed', 0.01, 'Ohm', chemin);
+            Gouvert = positif(bloc, 'G_open', 1e-8, '1/Ohm', chemin);
+            G = sqrt(Gouvert / R);
+            loi.code = 2;
+            loi.parametres = [R; Gouvert; valeurParametre(bloc, 'Threshold', 0.5, chemin); G];
+            [el, loi] = brancheLoi(el, loi, modeleE, bornes(1), bornes(2), G, 1, 0);
+            modeleE.comportement = 'commandeLoi';
+            el(end + 1) = modeleE;
+            loi.commande = numel(el);
+        case {'translationalhardstop', 'rotationalhardstop'}
+            if strcmp(type, 'translationalhardstop')
+                position = {'x', 'm'};
+                unites = {'N/m', 'N/(m/s)'};
+                defauts = [150, 0.1];
+                bloc.parametres = avecUnites(bloc.parametres, {'transition', 'mm'});
+            else
+                position = {'phi', 'rad'};
+                unites = {'N*m/rad', 'N*m/(rad/s)'};
+                defauts = [0.01, 1e-3];
+            end
+            haut = nombre(bloc, 'upper_bnd', 0.1, position{2}, chemin);
+            bas = nombre(bloc, 'lower_bnd', -0.1, position{2}, chemin);
+            if ~(haut > bas)
+                error('Simulink:Parameters:InvParamSetting', ...
+                      ['The upper bound of ''%s'' (upper_bnd) must be greater than its lower ' ...
+                       'bound (lower_bnd).'], chemin);
+            end
+            modeles = {['Stiffness and damping applied smoothly through transition region, ' ...
+                        'damped rebound'], ...
+                       'Full stiffness and damping applied at bounds, damped rebound', ...
+                       'Full stiffness and damping applied at bounds, undamped rebound', ...
+                       'Based on coefficient of restitution'};
+            % les noms que la page donne aux mêmes choix, dans un fichier
+            noms = strcat('simscape.enum.hardstop.', ...
+                          {'smooth', 'fulldamped', 'fullundamped', 'modechart'});
+            if isfield(bloc.parametres, 'model') && any(strcmp(bloc.parametres.model, noms))
+                bloc.parametres.model = modeles{strcmp(bloc.parametres.model, noms)};
+            end
+            rang = find(strcmp(choix(bloc, 'model', modeles{1}, modeles, chemin), modeles), 1);
+            if rang == 4
+                error('Simulink:Parameters:InvParamSetting', ...
+                      ['The hard stop model of ''%s'' is ''%s'': MatLibre computes the three ' ...
+                       'other models.'], chemin, modeles{4});
+            end
+            Dhaut = positifOuNul(bloc, 'D_up', defauts(1), unites{2}, chemin);
+            Dbas = positifOuNul(bloc, 'D_low', defauts(1), unites{2}, chemin);
+            region = 0;
+            if rang == 1
+                region = positif(bloc, 'transition', defauts(2), position{2}, chemin);
+            end
+            G = (Dhaut + Dbas) / 2;
+            if G == 0
+                G = 1;
+            end
+            loi.code = 3;
+            loi.parametres = [haut; bas; positif(bloc, 'stiff_up', 1e6, unites{1}, chemin); ...
+                              positif(bloc, 'stiff_low', 1e6, unites{1}, chemin); ...
+                              Dhaut; Dbas; rang; region; G];
+            depart = nombre(bloc, position{1}, 0, position{2}, chemin);
+            [el, loi] = brancheLoi(el, loi, modeleE, bornes(1), bornes(2), G, 2, depart);
+        case {'translationalfriction', 'rotationalfriction'}
+            if strcmp(type, 'translationalfriction')
+                noms = {'brkwy_frc', 'Col_frc'};
+                unites = {'N', 'm/s', 'N/(m/s)'};
+                visqueux = 100;
+            else
+                noms = {'brkwy_trq', 'Col_trq'};
+                unites = {'N*m', 'rad/s', 'N*m/(rad/s)'};
+                visqueux = 0.001;
+            end
+            arrache = positifOuNul(bloc, noms{1}, 25, unites{1}, chemin);
+            coulomb = positifOuNul(bloc, noms{2}, 20, unites{1}, chemin);
+            if arrache < coulomb
+                error('Simulink:Parameters:InvParamSetting', ...
+                      ['The breakaway friction of ''%s'' (%s) must be greater than or equal ' ...
+                       'to its Coulomb friction (%s).'], chemin, noms{:});
+            end
+            vitesse = positif(bloc, 'brkwy_vel', 0.1, unites{2}, chemin);
+            f = positifOuNul(bloc, 'visc_coef', visqueux, unites{3}, chemin);
+            G = f + arrache / vitesse;
+            if G == 0
+                G = 1;
+            end
+            loi.code = 4;
+            loi.parametres = [arrache; coulomb; f; vitesse; G];
+            [el, loi] = brancheLoi(el, loi, modeleE, bornes(1), bornes(2), G, 1, 0);
+        case 'nchannelmosfet'
+            % grille à gauche ; drain, source à droite
+            Vth = nombre(bloc, 'Vth', 1.7, 'V', chemin);
+            if strcmp(parametrisation(bloc, chemin), 'Specify from a datasheet')
+                % le gain que donnent la résistance à l'état passant, son
+                % courant et sa tension de grille, dans la région linéaire
+                courant = positif(bloc, 'Ids', 6, 'A', chemin);
+                vds = positif(bloc, 'RDS_on', 0.025, 'Ohm', chemin) * courant;
+                exces = nombre(bloc, 'Vgs', 10, 'V', chemin) - Vth;
+                if ~(exces > vds)
+                    error('Simulink:Parameters:InvParamSetting', ...
+                          ['The on-state point of ''%s'' (RDS_on, Ids, Vgs) is not in the ' ...
+                           'linear region: Vgs - Vth must exceed RDS_on * Ids.'], chemin);
+                end
+                K = courant / (exces * vds - vds^2 / 2);
+            else
+                K = positif(bloc, 'K', 5, 'A/V^2', chemin);
+            end
+            lambda = positifOuNul(bloc, 'L', 0, '1/V', chemin);
+            fuite = 1e-12;   % GMIN, la conductance que Simscape met en parallèle au canal
+            G = sqrt(fuite * K);
+            [el, S, nn] = resistanceInterne(el, modeleE, bornes(3), ...
+                                            positifOuNul(bloc, 'RS', 1e-4, 'Ohm', chemin), nn);
+            [el, D, nn] = resistanceInterne(el, modeleE, bornes(2), ...
+                                            positifOuNul(bloc, 'RD', 0.01, 'Ohm', chemin), nn);
+            Ciss = positifOuNul(bloc, 'Ciss', 350, 'F', chemin);
+            Crss = positifOuNul(bloc, 'Crss', 80, 'F', chemin);
+            Coss = positifOuNul(bloc, 'Coss', 0, 'F', chemin);
+            if Ciss < Crss
+                error('Simulink:Parameters:InvParamSetting', ...
+                      ['The input capacitance of ''%s'' (Ciss) must be greater than or equal ' ...
+                       'to its reverse transfer capacitance (Crss).'], chemin);
+            end
+            el = capaciteInterne(el, modeleE, bornes(1), S, Ciss - Crss);
+            el = capaciteInterne(el, modeleE, bornes(1), D, Crss);
+            el = capaciteInterne(el, modeleE, D, S, max(0, Coss - Crss));
+            loi.code = 5;
+            loi.parametres = [K; Vth; lambda; fuite; G];
+            el(end + 1) = mesureDe(modeleE, bornes(1), S, 1, 0);
+            loi.mesures = numel(el);
+            [el, loi] = brancheLoi(el, loi, modeleE, D, S, G, 1, 0);
+        case 'npnbipolartransistor'
+            % base à gauche ; collecteur, émetteur à droite
+            temperature = nombre(bloc, 'Tm1', 25, 'K', chemin);
+            VT = 1.3806503e-23 * temperature / 1.602176e-19;
+            BF = positifSansUnite(bloc, 'BF', 100, chemin);
+            if strcmp(parametrisation(bloc, chemin), 'Specify from a datasheet')
+                VA = positif(bloc, 'Ic', 1, 'A', chemin) / ...
+                     positif(bloc, 'h_oe', 50e-6, '1/Ohm', chemin);
+                IS = positif(bloc, 'Ib', 0.5, 'A', chemin) * BF / ...
+                     expm1(positif(bloc, 'Vbe', 0.55, 'V', chemin) / VT);
+            else
+                VA = positif(bloc, 'VAF', 200, 'V', chemin);
+                IS = positif(bloc, 'IS', 1e-14, 'A', chemin);
+            end
+            G = 1e-4;
+            [el, C, nn] = resistanceInterne(el, modeleE, bornes(2), ...
+                                            positifOuNul(bloc, 'RC', 0.01, 'Ohm', chemin), nn);
+            [el, E, nn] = resistanceInterne(el, modeleE, bornes(3), ...
+                                            positifOuNul(bloc, 'RE', 1e-4, 'Ohm', chemin), nn);
+            [el, B, nn] = resistanceInterne(el, modeleE, bornes(1), ...
+                                            positifOuNul(bloc, 'RB', 1, 'Ohm', chemin), nn);
+            el = capaciteInterne(el, modeleE, B, C, ...
+                                 positifOuNul(bloc, 'CBC', 5, 'F', chemin));
+            el = capaciteInterne(el, modeleE, B, E, ...
+                                 positifOuNul(bloc, 'CBE', 5, 'F', chemin));
+            loi.code = 6;
+            loi.parametres = [IS; BF; positifSansUnite(bloc, 'BR', 1, chemin); 1 / VA; VT; G];
+            [el, loi] = brancheLoi(el, loi, modeleE, B, E, G, 1, 0);
+            [el, loi] = brancheLoi(el, loi, modeleE, B, C, G, 1, 0);
+    end
+end
+
+% L'unité que la boîte de dialogue propose, quand le modèle n'en dit pas.
+function p = avecUnites(p, liste)
+    for i = 1:size(liste, 1)
+        champ = [liste{i, 1} '_unit'];
+        if ~isfield(p, champ)
+            p.(champ) = liste{i, 2};
+        end
+    end
+end
+
+% Une branche de P à Q : sa conductance, son courant, et la tension qu'on y
+% mesure — avec la position, quand SORTIES vaut 2.
+function [el, loi] = brancheLoi(el, loi, modeleE, p, q, G, sorties, position)
+    e = modeleE;
+    e.p = p;
+    e.n = q;
+    e.comportement = 'conductance';
+    e.valeur = G;
+    el(end + 1) = e;
+    e.valeur = 0;
+    e.comportement = 'courantLoi';
+    el(end + 1) = e;
+    loi.courants(end + 1) = numel(el);
+    el(end + 1) = mesureDe(modeleE, p, q, sorties, position);
+    loi.mesures(end + 1) = numel(el);
+end
+
+function e = mesureDe(e, p, q, sorties, position)
+    e.p = p;
+    e.n = q;
+    e.comportement = 'mesureLoi';
+    e.sorties = sorties;
+    e.position = position;
+end
+
+% Une résistance entre un port et le composant : un nœud de plus, sauf si
+% elle est nulle.
+function [el, interne, nn] = resistanceInterne(el, e, port, R, nn)
+    interne = port;
+    if R == 0
+        return
+    end
+    nn = nn + 1;
+    interne = nn;
+    e.comportement = 'conductance';
+    e.p = port;
+    e.n = interne;
+    e.valeur = 1 / R;
+    el(end + 1) = e;
+end
+
+function el = capaciteInterne(el, e, p, q, C)
+    if C == 0
+        return
+    end
+    e.comportement = 'capacite';
+    e.p = p;
+    e.n = q;
+    e.valeur = C;
+    el(end + 1) = e;
+end
+
+function v = parametrisation(bloc, chemin)
+    v = choix(bloc, 'parameterization', 'Specify from a datasheet', ...
+              {'Specify from a datasheet', 'Specify using equation parameters directly'}, chemin);
+end
+
+function v = positifOuNul(bloc, nom, defaut, base, chemin)
+    v = nombre(bloc, nom, defaut, base, chemin);
+    if ~(v >= 0)
+        error('Simulink:Parameters:InvParamSetting', ...
+              'Parameter ''%s'' of ''%s'' is %s: it must be positive or zero.', nom, chemin, ...
+              mat2str(v, 6));
+    end
+end
+
+% Les paramètres du bloc que calcule MATLIBRE_SL_RESEAU ; ReseauPhysique.cpp
+% dit l'ordre du segment.
+function p = segmentReseau(el, lois, sources, A, B, E, C, D, F, Cv, Dv, Fv)
+    courants = find(strcmp({el.comportement}, 'courantLoi'));
+    mesures = find(strcmp({el.comportement}, 'mesureLoi'));
+    ligne = cumsum([0, el(mesures).sorties]) + 1;
+    s = [size(A, 1); size(C, 1); size(B, 2); size(E, 2); size(Cv, 1); numel(lois); ...
+         A(:); B(:); E(:); C(:); D(:); F(:); Cv(:); Dv(:); Fv(:)];
+    commandee = false;
+    casse = false;
+    for i = 1:numel(lois)
+        loi = lois(i);
+        commande = 0;
+        if ~isempty(loi.commande)
+            commande = find(sources == loi.commande, 1);
+            commandee = true;
+        end
+        casse = casse || any(loi.code == [1 2]) || (loi.code == 3 && loi.parametres(7) ~= 1);
+        s = [s; loi.code; find(courants == loi.courants(1), 1); ...
+             ligne(find(mesures == loi.mesures(1), 1)); commande; ...
+             numel(loi.parametres); loi.parametres]; %#ok<AGROW>
+    end
+    p = struct('Segment', s, 'Direct', ...
+               double(any(D(:)) || (any(F(:)) && (commandee || any(Dv(:))))), ...
+               'Passages', double(casse));
+end
+
 % --- les blocs ordinaires qui calculent le réseau ------------------------------
 
-function modele = reecrire(modele, config, el, sources, capteurs, A, B, C, D, X0, membres, chemin)
+% SOURCES et CAPTEURS sont ceux du schéma. Les colonnes de B et de D qui les
+% suivent sont les courants des éléments non linéaires, les lignes de C et de
+% D qui les suivent leurs mesures.
+function modele = reecrire(modele, config, el, sources, capteurs, A, B, C, D, X0, membres, ...
+                           chemin, lois)
     nu = numel(sources);
-    ny = size(C, 1);
+    ny = sum([el(capteurs).sorties]);
+    E = B(:, nu + 1:end);
+    B = B(:, 1:nu);
+    Cv = C(ny + 1:end, :);
+    C = C(1:ny, :);
+    Dv = D(ny + 1:end, 1:nu);
+    Fv = D(ny + 1:end, nu + 1:end);
+    F = D(1:ny, nu + 1:end);
+    D = D(1:ny, 1:nu);
     base = modele.blocs{config};
     nomReseau = base.nom;
     % les sources
@@ -1679,17 +2023,27 @@ function modele = reecrire(modele, config, el, sources, capteurs, A, B, C, D, X0
         B = zeros(1, max(nu, 1));
         C = zeros(ny, 1);
         X0 = 0;
+        E = zeros(1, size(E, 2));
+        Cv = zeros(size(Cv, 1), 1);
     end
     if nu == 0
         B = zeros(size(A, 1), 1);
         D = zeros(ny, 1);
+        Dv = zeros(size(Dv, 1), 1);
     end
     if ny == 0
         C = zeros(1, size(A, 1));
         D = zeros(1, size(B, 2));
+        F = zeros(1, size(F, 2));
     end
-    modele.blocs{config} = remplace(base, 'statespace', struct('A', A, 'B', B, 'C', C, ...
-                                                              'D', D, 'X0', X0));
+    if isempty(lois)
+        modele.blocs{config} = remplace(base, 'statespace', struct('A', A, 'B', B, 'C', C, ...
+                                                                  'D', D, 'X0', X0));
+    else
+        p = segmentReseau(el, lois, sources, A, B, E, C, D, F, Cv, Dv, Fv);
+        p.X0 = X0;
+        modele.blocs{config} = remplace(base, 'reseauphysique', p);
+    end
     entrees = heriter(struct('type', 'mux', 'nom', [nomReseau '/entrees'], ...
                              'parametres', struct('Inputs', max(nu, 1))), base);
     sorties = heriter(struct('type', 'demux', 'nom', [nomReseau '/sorties'], ...
