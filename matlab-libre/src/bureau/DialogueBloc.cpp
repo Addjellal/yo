@@ -19,12 +19,22 @@ DialogueBloc::DialogueBloc(const QString& nomBloc, const QString& type,
     auto* colonne = new QVBoxLayout(this);
 
     auto* entete = new QLabel(QStringLiteral("Bloc de type « %1 »").arg(type));
+    entete->setObjectName(QStringLiteral("enteteBloc"));
+    entete_ = entete;
     QFont grasse = entete->font();
     grasse.setBold(true);
     entete->setFont(grasse);
     colonne->addWidget(entete);
 
+    description_ = new QLabel;
+    description_->setObjectName(QStringLiteral("descriptionMasque"));
+    description_->setWordWrap(true);
+    description_->setTextFormat(Qt::PlainText);
+    description_->hide();
+    colonne->addWidget(description_);
+
     auto* formulaire = new QFormLayout;
+    formulaire_ = formulaire;
     champNom_ = new QLineEdit(nomBloc);
     champNom_->setObjectName(QStringLiteral("champNom"));
     formulaire->addRow(QStringLiteral("Nom du bloc"), champNom_);
@@ -85,6 +95,26 @@ DialogueBloc::DialogueBloc(const QString& nomBloc, const QString& type,
     connect(boutons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(boutons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     colonne->addWidget(boutons);
+}
+
+// La boîte d'un bloc masqué se présente comme le masque le dit : son type,
+// sa description, et devant chaque champ le libellé de son paramètre.
+void DialogueBloc::montrerMasque(const QString& type, const QString& description,
+                                 const QStringList& libelles) {
+    if (!type.isEmpty()) entete_->setText(QStringLiteral("%1 (masque)").arg(type));
+    if (!description.isEmpty()) {
+        description_->setText(description);
+        description_->show();
+    }
+    for (int k = 0; k < libelles.size() && k < champs_.size(); ++k) {
+        QWidget* champ = champs_[k]    ? static_cast<QWidget*>(champs_[k])
+                         : listes_[k] ? static_cast<QWidget*>(listes_[k])
+                                      : static_cast<QWidget*>(textes_[k]);
+        auto* etiquette = qobject_cast<QLabel*>(formulaire_->labelForField(champ));
+        if (!etiquette || libelles[k].isEmpty()) continue;
+        etiquette->setText(libelles[k]);
+        etiquette->setToolTip(noms_[k]);
+    }
 }
 
 QString DialogueBloc::nomDemande() const { return champNom_->text().trimmed(); }

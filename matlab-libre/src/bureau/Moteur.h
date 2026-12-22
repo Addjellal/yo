@@ -6,9 +6,12 @@
 // figures quand la commande est finie.
 #pragma once
 
+#include <QColor>
+#include <QImage>
 #include <QMap>
 #include <QObject>
 #include <QPair>
+#include <QPointF>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -131,6 +134,26 @@ struct DemandeBulle {
     bool ajouter = true;
 };
 
+// L'icône d'un bloc masqué : ce que dessinent les commandes de son masque
+// (matlibre_sl_icone.m). Les points vont de 0 à 1 dans le cadre du bloc,
+// l'origine en bas à gauche.
+struct ElementIcone {
+    enum class Genre { Texte, Ligne, Face, Image };
+    Genre genre = Genre::Texte;
+    QVector<QPointF> points;   // d'une image : son coin bas gauche, haut droit
+    QString texte;
+    bool tex = false;
+    QColor couleur = Qt::black;
+    int horizontal = 0;        // -1 à gauche du texte, 0 au milieu, 1 à droite
+    char vertical = 'm';       // t en haut, c capitales, m, b en bas, l ligne de base
+    bool port = false;         // le nom d'un port, qui suit son port
+    QImage image;
+};
+struct IconeBloc {
+    QVector<ElementIcone> elements;   // vide : le bloc garde son dessin
+    bool cadre = true, opaque = true, tourne = false;
+};
+
 // Un bloc tel que la toile de l'éditeur le dessine : ce qu'il est, ce
 // qu'il affiche, et le cadre qu'il occupe. Le cadre est en unités du
 // schéma, l'ordonnée vers le bas — la convention de Simulink pour
@@ -154,11 +177,15 @@ struct BlocSchema {
     // ou par défaut — et, pour un choix, les valeurs admises séparées par
     // « | ». C'est la boîte de Simulink : on y voit tout ce qui se règle.
     QStringList parametresNoms, parametresValeurs, parametresChoix;
+    // Ce que le masque écrit devant chacun, son type et sa description.
+    QStringList parametresLibelles;
+    QString typeMasque, description;
     // Un sous-système masqué : ses paramètres sont les variables de son
     // masque, et le double-clic les règle au lieu de l'ouvrir.
     bool masque = false;
     // Orientation : 0 right, 1 down, 2 left, 3 up — le sens du signal.
     int orientation = 0;
+    IconeBloc icone;
 };
 
 struct LienSchema {

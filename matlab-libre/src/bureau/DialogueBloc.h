@@ -20,6 +20,8 @@
 #include <QVector>
 
 class QComboBox;
+class QFormLayout;
+class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 
@@ -32,6 +34,11 @@ public:
     DialogueBloc(const QString& nomBloc, const QString& type,
                  const QStringList& noms, const QStringList& valeurs,
                  const QStringList& choix = QStringList(), QWidget* parent = nullptr);
+
+    // Un bloc masqué : le type et la description de son masque, et le libellé
+    // de chaque réglage (vide : son nom).
+    void montrerMasque(const QString& type, const QString& description,
+                       const QStringList& libelles);
 
     // Le nom demandé, qui peut différer de celui d'origine.
     QString nomDemande() const;
@@ -50,6 +57,9 @@ private:
     QStringList noms_;
     QStringList valeursOrigine_;
     QLineEdit* champNom_;
+    QLabel* entete_ = nullptr;
+    QLabel* description_ = nullptr;
+    QFormLayout* formulaire_ = nullptr;
     // Un champ, une liste ou un texte par réglage : les autres sont nuls.
     // Le texte sert au code d'un bloc MATLAB Function, qui tient sur
     // plusieurs lignes.

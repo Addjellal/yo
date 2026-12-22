@@ -603,6 +603,57 @@ void Moteur::demanderAide(const QString& nom) {
     emit aidePrete(fiche);
 }
 
+// Ce que rend MATLIBRE_SL_ICONE.
+static IconeBloc iconeDepuis(const Valeur& v) {
+    IconeBloc icone;
+    if (!v.aChamp("elements")) return icone;
+    auto vrai = [](const Valeur& x) { return !x.estVide() && x.scal() != 0.0; };
+    icone.cadre = vrai(v.champ("cadre"));
+    icone.opaque = vrai(v.champ("opaque"));
+    icone.tourne = vrai(v.champ("tourne"));
+    const Valeur elements = v.champ("elements");
+    for (std::size_t k = 0; k < elements.nelem(); ++k) {
+        ElementIcone e;
+        const std::string genre = elements.champ("genre", k).versTexte();
+        e.genre = genre == "ligne"   ? ElementIcone::Genre::Ligne
+                  : genre == "face"  ? ElementIcone::Genre::Face
+                  : genre == "image" ? ElementIcone::Genre::Image
+                                     : ElementIcone::Genre::Texte;
+        const Valeur x = elements.champ("x", k), y = elements.champ("y", k);
+        for (std::size_t j = 0; j < x.nelem() && j < y.nelem(); ++j)
+            e.points << QPointF(x.re[j], y.re[j]);
+        e.texte = QString::fromStdString(elements.champ("texte", k).versTexte());
+        e.tex = elements.champ("interprete", k).versTexte() == "tex";
+        const Valeur c = elements.champ("couleur", k);
+        if (c.nelem() == 3) e.couleur = QColor::fromRgbF(c.re[0], c.re[1], c.re[2]);
+        const std::string h = elements.champ("horizontal", k).versTexte();
+        e.horizontal = h == "left" ? -1 : h == "right" ? 1 : 0;
+        const std::string vertical = elements.champ("vertical", k).versTexte();
+        e.vertical = vertical == "base" ? 'l' : vertical.empty() ? 'm' : vertical[0];
+        e.port = vrai(elements.champ("port", k));
+        const Valeur image = elements.champ("image", k);
+        if (e.genre == ElementIcone::Genre::Image && image.dims.size() == 3 &&
+            image.dims[2] == 3) {
+            const int m = image.dims[0], n = image.dims[1];
+            const double echelle = image.classe == Classe::UInt8    ? 1.0
+                                   : image.classe == Classe::UInt16 ? 255.0 / 65535.0
+                                                                    : 255.0;
+            e.image = QImage(n, m, QImage::Format_RGB32);
+            const std::size_t plan = (std::size_t)m * (std::size_t)n;
+            auto octet = [&](std::size_t rang) {
+                return qBound(0, int(std::lround(image.re[rang] * echelle)), 255);
+            };
+            for (int i = 0; i < m; ++i)
+                for (int j = 0; j < n; ++j) {
+                    const std::size_t p = (std::size_t)i + (std::size_t)j * (std::size_t)m;
+                    e.image.setPixel(j, i, qRgb(octet(p), octet(p + plan), octet(p + 2 * plan)));
+                }
+        }
+        if (!e.points.isEmpty()) icone.elements.push_back(e);
+    }
+    return icone;
+}
+
 // La geometrie d'un schema : ou se place chaque bloc, et par ou passe
 // chaque lien. C'est MATLIBRE_SL_GEOMETRIE qui la calcule — la meme que
 // celle dont OPEN_SYSTEM tire sa figure —, si bien que la toile de
@@ -635,6 +686,7 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
         emit schemaSimulinkPret(schema);
         return;
     }
+    const Valeur entier = modele;
     if (!chemin.isEmpty()) {
         try {
             std::vector<Valeur> args = {modele, Valeur::texte(chemin.toStdString())};
@@ -654,7 +706,9 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
 
     Valeur geometrie;
     try {
-        std::vector<Valeur> args = {modele};
+        // Le modèle entier et le chemin : l'icône d'un masque peut se servir
+        // des variables de ceux qui l'englobent.
+        std::vector<Valeur> args = {modele, entier, Valeur::texte(chemin.toStdString())};
         auto sortie = it_->appeler("matlibre_sl_geometrie", args, 1);
         if (sortie.empty()) throw std::runtime_error("aucune geometrie rendue");
         geometrie = sortie[0];
@@ -727,6 +781,13 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
                                               : QString());
                 }
             }
+            if (blocs.aChamp("libelles"))
+                for (const Valeur& v : blocs.champ("libelles", k).cellules)
+                    b.parametresLibelles << QString::fromStdString(v.versTexte());
+            if (blocs.aChamp("typeMasque"))
+                b.typeMasque = QString::fromStdString(blocs.champ("typeMasque", k).versTexte());
+            if (blocs.aChamp("description"))
+                b.description = QString::fromStdString(blocs.champ("description", k).versTexte());
             const Valeur noms = blocs.champ("noms", k);
             const Valeur valeurs = blocs.champ("valeurs", k);
             for (std::size_t j = 0; j < noms.cellules.size(); ++j) {
@@ -747,6 +808,7 @@ void Moteur::demanderSchemaSimulink(const QString& nom) {
                                 : o == QLatin1String("up")   ? 3
                                                              : 0;
             }
+            if (blocs.aChamp("icone")) b.icone = iconeDepuis(blocs.champ("icone", k));
             schema.blocs.push_back(b);
         }
     }

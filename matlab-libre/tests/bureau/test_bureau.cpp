@@ -4923,6 +4923,73 @@ end
                      "et la valeur changee part en SET_PARAM");
             verifier(attendre([&] { return !fenetre.occupe(); }, 20000),
                      "la commande passe");
+            // Le masque dessine l'icône du bloc, et présente sa boîte : ses
+            // libellés, ses menus, sans ses paramètres cachés.
+            envoyer(fenetre, QStringLiteral(
+                "modeleEmboite = set_param(modeleEmboite, 'boite', "
+                "'MaskVariables', 'K=@1;mode=@2;sec=@3;', 'MaskValueString', '5|vite|1', "
+                "'MaskPrompts', {'Gain du bloc', 'Mode', 'Secret'}, "
+                "'MaskStyles', {'edit', 'popup(lent|vite)', 'edit'}, "
+                "'MaskVisibilities', {'on', 'on', 'off'}, 'MaskType', 'Essai', "
+                "'MaskDescription', 'Pour voir', 'MaskIconUnits', 'normalized', "
+                "'MaskDisplay', 'patch([0 1 1 0], [0 0 1 1], [1 0 0]); "
+                "color(''blue''); plot([0 1], [.1 .1]); disp(sprintf(''K=%d'', K))');"));
+            verifier(attendre([&] { return !fenetre.occupe(); }, 20000),
+                     "le masque prend une icone");
+            const BlocSchema* masqueVu = nullptr;
+            verifier(attendre([&] {
+                         QCoreApplication::processEvents();
+                         masqueVu = nullptr;
+                         for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+                             if (b.nom == QLatin1String("boite") && !b.icone.elements.isEmpty())
+                                 masqueVu = &b;
+                         return masqueVu != nullptr;
+                     }, 20000),
+                     "l'icone arrive au schema");
+            if (masqueVu) {
+                verifier(masqueVu->icone.elements.size() == 3 &&
+                             masqueVu->icone.elements[2].texte == QLatin1String("K=5"),
+                         "avec les variables du masque");
+                verifier(masqueVu->parametresNoms == QStringList({QStringLiteral("K"),
+                                                                  QStringLiteral("mode")}) &&
+                             masqueVu->parametresChoix[1] == QLatin1String("lent|vite"),
+                         "la boite n'a que les parametres visibles, un menu avec ses choix");
+            }
+            {
+                auto* toile = simulink->toile();
+                const QImage vue = toile->grab().toImage();
+                const double finesse = vue.devicePixelRatio();
+                const QPointF centre = viser(QStringLiteral("boite"));
+                auto couleurEn = [&](double dx, double dy) {
+                    return QColor(vue.pixel(int((centre.x() + dx) * finesse),
+                                            int((centre.y() + dy) * finesse)));
+                };
+                verifier(couleurEn(-14, -10) == QColor(255, 0, 0),
+                         "la toile peint l'icone du masque");
+            }
+            QString titreMasque, libelleMasque, descriptionMasque;
+            bool menuMasque = false;
+            QTimer::singleShot(0, [&] {
+                auto* ouverte = simulink->findChild<DialogueBloc*>(
+                    QStringLiteral("dialogueBloc"));
+                if (!ouverte) return;
+                if (auto* e = ouverte->findChild<QLabel*>(QStringLiteral("enteteBloc")))
+                    titreMasque = e->text();
+                if (auto* e = ouverte->findChild<QLabel*>(QStringLiteral("descriptionMasque")))
+                    descriptionMasque = e->text();
+                for (auto* e : ouverte->findChildren<QLabel*>())
+                    if (e->toolTip() == QLatin1String("K")) libelleMasque = e->text();
+                menuMasque = ouverte->listeReglage(QStringLiteral("mode")) != nullptr;
+                ouverte->reject();
+            });
+            QMetaObject::invokeMethod(simulink, "surBlocOuvert",
+                                      Q_ARG(QString, QStringLiteral("boite")));
+            QCoreApplication::processEvents();
+            verifier(titreMasque == QLatin1String("Essai (masque)") &&
+                         descriptionMasque == QLatin1String("Pour voir"),
+                     "la boite dit le type du masque et sa description");
+            verifier(libelleMasque == QLatin1String("Gain du bloc") && menuMasque,
+                     "et montre les libelles et les menus");
             const QPointF viseBoite = viser(QStringLiteral("boite"));
             glisser(viseBoite, viseBoite);
             simulink->actionSousMasque()->trigger();

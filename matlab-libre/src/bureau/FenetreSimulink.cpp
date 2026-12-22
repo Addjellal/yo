@@ -1159,6 +1159,8 @@ void FenetreSimulink::reglerBloc(const QString& nom) {
                        complet ? bloc->parametresNoms : bloc->reglagesNoms,
                        complet ? bloc->parametresValeurs : bloc->reglagesValeurs,
                        complet ? bloc->parametresChoix : QStringList(), this);
+    if (bloc->masque)
+        boite.montrerMasque(bloc->typeMasque, bloc->description, bloc->parametresLibelles);
     if (boite.exec() != QDialog::Accepted) return;
 
     // Une seule commande, quoi qu'on ait change : la console refuse ce
