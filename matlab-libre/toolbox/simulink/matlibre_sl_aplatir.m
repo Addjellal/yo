@@ -694,7 +694,9 @@ function modele = deplier(modele, k)
     passePlat = bloc;
     passePlat.type = 'signalconversion';
     passePlat.parametres = struct();
-    if numel(sorties) > 1
+    % Sans Outport — un Scope au fond —, le passe-plat n'a aucun port :
+    % il n'attend pas une entrée que rien ne lui donne (E65).
+    if numel(sorties) ~= 1
         passePlat.parametres.NombreDePorts = numel(sorties);
     end
     if isfield(bloc.parametres, 'Position')

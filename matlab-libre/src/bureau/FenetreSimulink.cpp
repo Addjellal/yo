@@ -13,6 +13,7 @@
 #include <QAbstractItemView>
 #include <QHeaderView>
 #include <QLabel>
+#include <QTimer>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPalette>
@@ -605,6 +606,12 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
     addDockWidget(Qt::RightDockWidgetArea, dockModeles);
 
     statusBar()->showMessage(QStringLiteral("Prêt."));
+    // L'instant simulé, à droite de la barre d'état, comme dans Simulink
+    // (« The status bar shows the simulation time of the time step that
+    // most recently computed output values »).
+    tempsSimule_ = new QLabel;
+    tempsSimule_->setObjectName(QStringLiteral("tempsSimule"));
+    statusBar()->addPermanentWidget(tempsSimule_);
     construireBibliotheque();
     definirModeles({});
 
@@ -625,6 +632,16 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
             &FenetreSimulink::surBlocsDeplaces);
     connect(toile_, &ToileSimulink::lienDemande, this,
             &FenetreSimulink::surLienDemande);
+    connect(toile_, &ToileSimulink::liensDemandes, this,
+            &FenetreSimulink::surLiensDemandes);
+    connect(toile_, &ToileSimulink::sousSystemeDemande, this, &FenetreSimulink::grouperBlocs);
+    connect(toile_, &ToileSimulink::renommageDemande, this, &FenetreSimulink::renommerBloc);
+    connect(toile_, &ToileSimulink::zoneDemandee, this, &FenetreSimulink::poserZone);
+    connect(toile_, &ToileSimulink::annotationsDeplacees, this,
+            &FenetreSimulink::deplacerAnnotations);
+    connect(toile_, &ToileSimulink::annotationEditee, this, &FenetreSimulink::editerAnnotation);
+    connect(toile_, &ToileSimulink::annotationSupprimee, this,
+            &FenetreSimulink::retirerAnnotation);
     connect(toile_, &ToileSimulink::blocsSupprimes, this,
             &FenetreSimulink::surBlocsSupprimes);
     connect(toile_, &ToileSimulink::annulationDemandee, this,
@@ -660,32 +677,49 @@ static QString ecrireNombre(double v) {
     return QString::number(v, 'g', 12);
 }
 
+// Une chaîne telle que MATLAB la relira entre apostrophes : défini plus
+// bas, avec les autres utilitaires d'écriture.
+static QString chaineMatlab(const QString& texte);
+
 // Toute modification passe par ici : une seule ligne, precedee de la mise
-// en reserve de l'etat courant. La console refuse ce qu'on lui envoie
-// pendant qu'elle calcule, si bien que deux lignes d'affilee en
-// perdraient une ; et sans la mise en reserve, Ctrl+Z n'aurait rien a
-// defaire.
+// en reserve de l'etat courant, sans laquelle Ctrl+Z n'aurait rien a
+// defaire. Si la console calcule, la ligne attend son tour
+// (FenetrePrincipale::envoyerDeSimulink).
 void FenetreSimulink::envoyerModification(const QString& corps,
                                           const QString& annonce) {
     const QString modele = modeleChoisi();
     if (modele.isEmpty() || corps.isEmpty()) return;
+    QString ligne;
     if (chemin_.isEmpty()) {
-        emit commandeDemandee(
-            QStringLiteral("matlibre_sl_pile('poser', %1); %2").arg(modele, corps));
+        ligne = QStringLiteral("matlibre_sl_pile('poser', %1); %2").arg(modele, corps);
     } else {
         // Dans un sous-systeme, le geste ne porte pas sur le modele mais
         // sur celui qu'il abrite : on le sort, on le modifie, on le
         // repose. Le tout tient en une ligne -- il le faut, la console
         // refusant la seconde -- et Ctrl+Z le defait d'un coup, puisque
         // c'est le modele entier qui est mis en reserve avant.
-        emit commandeDemandee(
-            QStringLiteral("matlibre_sl_pile('poser', %1); "
-                           "matlibre_sl_travail = matlibre_sl_dedans(%1, '%2'); %3 "
-                           "%1 = matlibre_sl_remplacer(%1, '%2', matlibre_sl_travail); "
-                           "clear matlibre_sl_travail;")
-                .arg(modele, chemin_, corps));
+        ligne = QStringLiteral("matlibre_sl_pile('poser', %1); "
+                               "matlibre_sl_travail = matlibre_sl_dedans(%1, %2); %3 "
+                               "%1 = matlibre_sl_remplacer(%1, %2, matlibre_sl_travail); "
+                               "clear matlibre_sl_travail;")
+                    .arg(modele, chaineMatlab(chemin_), corps);
     }
-    poserEtat(annonce);
+    // Un modèle qu'on change ne se simule plus comme avant : la simulation
+    // en cours, qui repartirait d'un état qui ne lui correspond plus,
+    // s'arrête.
+    const QString arret = arretAvantModification();
+    emit commandeDemandee(arret + ligne);
+    poserEtat(arret.isEmpty() ? annonce
+                              : annonce + QStringLiteral(" La simulation en cours s'arrête."));
+}
+
+QString FenetreSimulink::arretAvantModification() {
+    if (!lecture_ && !attendReponse_ && !dernier_.simulation.active) return QString();
+    lecture_ = false;
+    arretDemande_ = true;
+    dernier_.simulation = SimulationSchema();
+    ajusterBoutons();
+    return QStringLiteral("matlibre_sl_pas('arreter', '%1'); ").arg(modeleChoisi());
 }
 
 // La variable sur laquelle les gestes ecrivent. En surface, c'est le
@@ -728,9 +762,9 @@ void FenetreSimulink::surBlocsDeplaces(const QStringList& noms,
     if (modele.isEmpty()) return;
     QStringList morceaux;
     for (int k = 0; k < noms.size() && k < places.size(); ++k)
-        morceaux << QStringLiteral("%1 = set_param(%1, '%2', 'Position', "
+        morceaux << QStringLiteral("%1 = set_param(%1, %2, 'Position', "
                                    "[%3 %4 %5 %6]);")
-                        .arg(modele, noms[k], ecrireNombre(places[k].left()),
+                        .arg(modele, chaineMatlab(noms[k]), ecrireNombre(places[k].left()),
                              ecrireNombre(places[k].top()),
                              ecrireNombre(places[k].right()),
                              ecrireNombre(places[k].bottom()));
@@ -742,10 +776,6 @@ void FenetreSimulink::surBlocsDeplaces(const QStringList& noms,
                             : QStringLiteral("%1 blocs deplaces.").arg(noms.size()));
 }
 
-// Une chaîne telle que MATLAB la relira entre apostrophes : défini plus
-// bas, avec les autres utilitaires d'écriture.
-static QString chaineMatlab(const QString& texte);
-static QString texteMatlab(const QString& texte);
 
 void FenetreSimulink::surLienDemande(const QString& source, const QString& cible,
                                      int port, int sortie) {
@@ -775,6 +805,32 @@ void FenetreSimulink::surLienDemande(const QString& source, const QString& cible
                                   .arg(cible));
 }
 
+// Ctrl+clic : les blocs choisis reliés d'un coup au bloc désigné. Une
+// seule ligne, que Ctrl+Z défait d'un coup.
+void FenetreSimulink::surLiensDemandes(const QStringList& sources, const QString& cible,
+                                       const QVector<int>& ports,
+                                       const QVector<int>& sorties) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || sources.isEmpty()) return;
+    QStringList morceaux;
+    for (int k = 0; k < sources.size() && k < ports.size() && k < sorties.size(); ++k) {
+        QString ligne = QStringLiteral("%1 = add_line(%1, %2, %3, %4")
+                            .arg(modele, chaineMatlab(sources[k]), chaineMatlab(cible))
+                            .arg(ports[k]);
+        if (sorties[k] > 1) ligne += QStringLiteral(", %1").arg(sorties[k]);
+        morceaux << ligne + QStringLiteral(");");
+    }
+    envoyerModification(morceaux.join(QLatin1Char(' ')),
+                        sources.size() == 1
+                            ? QStringLiteral("« %1 » alimente l'entree %2 de « %3 ».")
+                                  .arg(sources[0])
+                                  .arg(ports[0])
+                                  .arg(cible)
+                            : QStringLiteral("%1 blocs relies a « %2 ».")
+                                  .arg(sources.size())
+                                  .arg(cible));
+}
+
 // Deux ports physiques reliés : un même nœud du réseau, sans sens.
 void FenetreSimulink::surConnexionDemandee(const QString& a, const QString& b) {
     const QString modele = cibleModele();
@@ -796,12 +852,101 @@ namespace {
 // {'a', 'b'} : une cellule de noms, apostrophes doublées.
 QString celluleNoms(const QStringList& noms) {
     QStringList cites;
-    for (QString n : noms) cites << QLatin1Char('\'') + n.replace(QLatin1Char('\''),
-                                                               QStringLiteral("''")) +
-                                         QLatin1Char('\'');
+    for (const QString& n : noms) cites << chaineMatlab(n);
     return QLatin1Char('{') + cites.join(QStringLiteral(", ")) + QLatin1Char('}');
 }
 }  // namespace
+
+// Ctrl+G : les blocs choisis dans un sous-système neuf, que le moteur
+// bâtit comme SIMULINK.BLOCKDIAGRAM.CREATESUBSYSTEM : les fils coupés
+// deviennent ses Inport et ses Outport.
+void FenetreSimulink::grouperBlocs(const QStringList& noms) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || noms.isEmpty()) return;
+    envoyerModification(
+        QStringLiteral("%1 = matlibre_sl_restructurer('regrouper', %1, %2, '', true, %3);")
+            .arg(modele, celluleNoms(noms), chaineMatlab(ancreAffichee())),
+        noms.size() == 1
+            ? QStringLiteral("« %1 » rangé dans un sous-système.").arg(noms[0])
+            : QStringLiteral("%1 blocs rangés dans un sous-système.").arg(noms.size()));
+}
+
+// Un clic sur le nom d'un bloc, un nom tapé : SET_PARAM(…, 'Name', …).
+void FenetreSimulink::renommerBloc(const QString& ancien, const QString& nouveau) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    envoyerModification(QStringLiteral("%1 = set_param(%1, %2, 'Name', %3);")
+                            .arg(modele, chaineMatlab(ancien), chaineMatlab(nouveau)),
+                        QStringLiteral("« %1 » s'appelle désormais « %2 ».").arg(ancien, nouveau));
+}
+
+// Une annotation de texte, posée par l'insertion rapide à l'endroit du
+// double-clic, à la taille par défaut de Simulink.Annotation (28 × 14
+// pixels). Vide, on en tape le texte aussitôt.
+void FenetreSimulink::poserAnnotation(const QPointF& place, const QString& texte) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    if (texte.isEmpty()) toile_->attendreTexte();
+    envoyerModification(
+        QStringLiteral("%1 = matlibre_sl_annotations('ajouter', %1, 'note', %2, "
+                       "'Position', [%3 %4 %5 %6]);")
+            .arg(modele, chaineMatlab(texte), ecrireNombre(place.x()), ecrireNombre(place.y()),
+                 ecrireNombre(place.x() + 0.7), ecrireNombre(place.y() + 0.35)),
+        QStringLiteral("Annotation posée sur la feuille."));
+}
+
+void FenetreSimulink::poserZone(const QRectF& cadre) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    envoyerModification(
+        QStringLiteral("%1 = matlibre_sl_annotations('ajouter', %1, 'area', '', "
+                       "'Position', [%2 %3 %4 %5]);")
+            .arg(modele, ecrireNombre(cadre.left()), ecrireNombre(cadre.top()),
+                 ecrireNombre(cadre.right()), ecrireNombre(cadre.bottom())),
+        QStringLiteral("Zone créée : tapez son titre."));
+}
+
+// Une zone déplacée emporte ce qu'elle contient : tout part en une ligne,
+// pour qu'un seul Ctrl+Z la remette en place.
+void FenetreSimulink::deplacerAnnotations(const QVector<int>& ids, const QVector<QRectF>& cadres,
+                                          const QStringList& blocs,
+                                          const QVector<QRectF>& places) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty() || ids.isEmpty()) return;
+    QStringList morceaux;
+    for (int k = 0; k < ids.size() && k < cadres.size(); ++k)
+        morceaux << QStringLiteral("%1 = matlibre_sl_annotations('regler', %1, %2, "
+                                   "'Position', [%3 %4 %5 %6]);")
+                        .arg(modele, QString::number(ids[k]), ecrireNombre(cadres[k].left()),
+                             ecrireNombre(cadres[k].top()), ecrireNombre(cadres[k].right()),
+                             ecrireNombre(cadres[k].bottom()));
+    for (int k = 0; k < blocs.size() && k < places.size(); ++k)
+        morceaux << QStringLiteral("%1 = set_param(%1, %2, 'Position', [%3 %4 %5 %6]);")
+                        .arg(modele, chaineMatlab(blocs[k]), ecrireNombre(places[k].left()),
+                             ecrireNombre(places[k].top()), ecrireNombre(places[k].right()),
+                             ecrireNombre(places[k].bottom()));
+    envoyerModification(morceaux.join(QLatin1Char(' ')),
+                        blocs.isEmpty() && ids.size() == 1
+                            ? QStringLiteral("Annotation déplacée.")
+                            : QStringLiteral("Zone déplacée avec son contenu."));
+}
+
+void FenetreSimulink::editerAnnotation(int id, const QString& texte) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    envoyerModification(QStringLiteral("%1 = matlibre_sl_annotations('ecrire', %1, %2, "
+                                       "%3);")
+                            .arg(modele, QString::number(id), chaineMatlab(texte)),
+                        QStringLiteral("Texte de l'annotation changé."));
+}
+
+void FenetreSimulink::retirerAnnotation(int id) {
+    const QString modele = cibleModele();
+    if (modele.isEmpty()) return;
+    envoyerModification(QStringLiteral("%1 = matlibre_sl_annotations('retirer', %1, %2);")
+                            .arg(modele, QString::number(id)),
+                        QStringLiteral("Annotation retirée."));
+}
 
 void FenetreSimulink::orienterBlocs(const QStringList& noms, int (*nouvelle)(int),
                                     bool tourne, const QString& annonce) {
@@ -889,7 +1034,7 @@ void FenetreSimulink::surBlocsSupprimes(const QStringList& noms) {
     if (modele.isEmpty() || noms.isEmpty()) return;
     QStringList morceaux;
     for (const QString& nom : noms)
-        morceaux << QStringLiteral("%1 = delete_block(%1, '%2');").arg(modele, nom);
+        morceaux << QStringLiteral("%1 = delete_block(%1, %2);").arg(modele, chaineMatlab(nom));
     envoyerModification(morceaux.join(QLatin1Char(' ')),
                         noms.size() == 1
                             ? QStringLiteral("« %1 » retire, avec les liens qui y "
@@ -901,16 +1046,17 @@ void FenetreSimulink::surBlocsSupprimes(const QStringList& noms) {
 void FenetreSimulink::surAnnulation() {
     const QString modele = modeleChoisi();
     if (modele.isEmpty()) return;
-    emit commandeDemandee(
-        QStringLiteral("%1 = matlibre_sl_pile('annuler', %1);").arg(modele));
+    // Le modèle change : la simulation en cours n'est plus la sienne.
+    emit commandeDemandee(arretAvantModification() +
+                          QStringLiteral("%1 = matlibre_sl_pile('annuler', %1);").arg(modele));
     poserEtat(QStringLiteral("Annulé."));
 }
 
 void FenetreSimulink::surRetablissement() {
     const QString modele = modeleChoisi();
     if (modele.isEmpty()) return;
-    emit commandeDemandee(
-        QStringLiteral("%1 = matlibre_sl_pile('refaire', %1);").arg(modele));
+    emit commandeDemandee(arretAvantModification() +
+                          QStringLiteral("%1 = matlibre_sl_pile('refaire', %1);").arg(modele));
     poserEtat(QStringLiteral("Rétabli."));
 }
 
@@ -1028,7 +1174,7 @@ void FenetreSimulink::reglerBloc(const QString& nom) {
     for (const auto& couple : boite.changements())
         morceaux << QStringLiteral("%1 = set_param(%1, %2, '%3', %4);")
                         .arg(modele, chaineMatlab(nom), couple.first,
-                             texteMatlab(couple.second));
+                             chaineMatlab(couple.second));
     const QString neuf = boite.nomDemande();
     if (!neuf.isEmpty() && neuf != nom)
         morceaux << QStringLiteral("%1 = set_param(%1, %2, 'Name', %3);")
@@ -1123,9 +1269,29 @@ void FenetreSimulink::construireBarre() {
     connect(aOuvrir_, &QAction::triggered, this, &FenetreSimulink::ouvrirSchema);
     barre->addSeparator();
 
+    // Les commandes de la simulation, avec les raccourcis de Simulink
+    // (« Keyboard Shortcuts and Mouse Actions » : « Start simulation
+    // Ctrl+T or F5 », « Stop simulation Ctrl+Shift+T »).
     aSimuler_ = barre->addAction(iconeDessinee(QStringLiteral("executer"), 20),
                                  QStringLiteral("Simuler"));
+    aSimuler_->setShortcuts({QKeySequence(QStringLiteral("Ctrl+T")), QKeySequence(Qt::Key_F5)});
+    aSimuler_->setToolTip(QStringLiteral("Lancer la simulation, ou la reprendre après une "
+                                         "pause (Ctrl+T, F5)"));
     connect(aSimuler_, &QAction::triggered, this, &FenetreSimulink::simuler);
+    aPause_ = barre->addAction(iconeDessinee(QStringLiteral("pause"), 20),
+                               QStringLiteral("Pause"));
+    aPause_->setToolTip(QStringLiteral("Suspendre la simulation ; « Simuler » la reprend"));
+    connect(aPause_, &QAction::triggered, this, &FenetreSimulink::mettreEnPause);
+    aPas_ = barre->addAction(iconeDessinee(QStringLiteral("pasapas"), 20),
+                             QStringLiteral("Pas suivant"));
+    aPas_->setToolTip(QStringLiteral("Avancer la simulation d'un pas ; le premier s'arrête "
+                                     "à l'instant initial"));
+    connect(aPas_, &QAction::triggered, this, &FenetreSimulink::pasSuivant);
+    aArreter_ = barre->addAction(iconeDessinee(QStringLiteral("arret"), 20),
+                                 QStringLiteral("Arrêter"));
+    aArreter_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")));
+    aArreter_->setToolTip(QStringLiteral("Arrêter la simulation (Ctrl+Maj+T)"));
+    connect(aArreter_, &QAction::triggered, this, &FenetreSimulink::arreterSimulation);
     barre->addWidget(new QLabel(QStringLiteral("  durée ")));
     duree_ = new QLineEdit(QStringLiteral("10"));
     duree_->setMaximumWidth(70);
@@ -1443,15 +1609,18 @@ class InsertionRapide : public QFrame {
 public:
     using Chercher = std::function<QList<QTreeWidgetItem*>(const QString&)>;
     InsertionRapide(QWidget* parent, Chercher chercher,
-                    std::function<void(QTreeWidgetItem*)> choisir)
-        : QFrame(parent, Qt::Popup), chercher_(std::move(chercher)), choisir_(std::move(choisir)) {
+                    std::function<void(QTreeWidgetItem*)> choisir,
+                    std::function<void(const QString&)> annoter)
+        : QFrame(parent, Qt::Popup), chercher_(std::move(chercher)), choisir_(std::move(choisir)),
+          annoter_(std::move(annoter)) {
         setObjectName(QStringLiteral("insertionRapide"));
         setFrameShape(QFrame::StyledPanel);
         setAttribute(Qt::WA_DeleteOnClose);
         auto* colonne = new QVBoxLayout(this);
         colonne->setContentsMargins(4, 4, 4, 4);
         champ_ = new QLineEdit;
-        champ_->setPlaceholderText(QStringLiteral("Nom d'un bloc : gain, sine, scope…"));
+        champ_->setPlaceholderText(
+            QStringLiteral("Nom d'un bloc (gain, sine, scope…) ou texte d'une annotation"));
         liste_ = new QListWidget;
         liste_->setMinimumSize(340, 220);
         colonne->addWidget(champ_);
@@ -1485,26 +1654,48 @@ protected:
     }
 
 private:
+    // Champ vide, « Créer une annotation » vient en tête : c'est l'option
+    // par défaut de Simulink. Un texte tapé : les blocs qui y répondent,
+    // puis l'annotation qui porte ce texte.
     void remplir() {
         liste_->clear();
-        entrees_ = chercher_(champ_->text());
+        const QString texte = champ_->text();
+        entrees_ = chercher_(texte);
+        rangAnnotation_ = -1;
+        if (texte.isEmpty()) {
+            rangAnnotation_ = 0;
+            new QListWidgetItem(QStringLiteral("Créer une annotation"), liste_);
+        }
         for (QTreeWidgetItem* e : entrees_) {
             auto* ligne = new QListWidgetItem(
                 QStringLiteral("%1   —   %2").arg(e->text(0), e->text(1)), liste_);
             ligne->setToolTip(e->data(0, Qt::UserRole).toString());
         }
+        if (!texte.isEmpty()) {
+            rangAnnotation_ = liste_->count();
+            new QListWidgetItem(QStringLiteral("Créer une annotation « %1 »").arg(texte), liste_);
+        }
         if (liste_->count() > 0) liste_->setCurrentRow(0);
     }
     void accepter() {
         const int rang = liste_->currentRow();
-        if (rang < 0 || rang >= entrees_.size()) return;
-        QTreeWidgetItem* choisi = entrees_[rang];
+        if (rang == rangAnnotation_) {
+            const QString texte = champ_->text();
+            close();
+            annoter_(texte);
+            return;
+        }
+        const int k = (rangAnnotation_ == 0) ? rang - 1 : rang;
+        if (k < 0 || k >= entrees_.size()) return;
+        QTreeWidgetItem* choisi = entrees_[k];
         close();
         choisir_(choisi);
     }
 
     Chercher chercher_;
     std::function<void(QTreeWidgetItem*)> choisir_;
+    std::function<void(const QString&)> annoter_;
+    int rangAnnotation_ = -1;
     QLineEdit* champ_;
     QListWidget* liste_;
     QList<QTreeWidgetItem*> entrees_;
@@ -1515,10 +1706,12 @@ private:
 void FenetreSimulink::ouvrirInsertionRapide(const QPointF& place, const QPoint& ecran) {
     auto* liste = new InsertionRapide(
         this, [this](const QString& texte) { return blocsPour(texte); },
-        [this, place](QTreeWidgetItem* entree) { poserBloc(entree, place); });
+        [this, place](QTreeWidgetItem* entree) { poserBloc(entree, place); },
+        [this, place](const QString& texte) { poserAnnotation(place, texte); });
     liste->move(ecran);
     liste->show();
-    poserEtat(QStringLiteral("Tapez le nom d'un bloc, puis Entrée pour le poser ici."));
+    poserEtat(QStringLiteral("Tapez le nom d'un bloc, puis Entrée pour le poser ici ; "
+                             "Entrée sur un champ vide crée une annotation."));
 }
 
 QString FenetreSimulink::nomLibre(const QString& base) const {
@@ -1573,6 +1766,7 @@ void FenetreSimulink::definirModeles(const QStringList& noms) {
     // console peut lui ajouter un bloc. On redemande son schéma, qui est
     // ainsi toujours celui de la valeur d'à présent.
     const QString courant = modeleChoisi();
+    if (courant != modeleLu_) quitterLecture();
     // Si le modele affiche a change sous nos pieds -- efface de l'espace
     // de travail, par exemple --, le chemin ouvert designait ses blocs :
     // il n'a plus de sens dans celui qui prend sa place.
@@ -1583,7 +1777,7 @@ void FenetreSimulink::definirModeles(const QStringList& noms) {
     // Seulement si la fenêtre est ouverte : retracer un schéma après
     // chaque commande de la console coûterait un dessin à qui ne le
     // regarde pas.
-    if (!courant.isEmpty() && isVisible()) emit schemaDemande(ancreAffichee());
+    if (!courant.isEmpty() && (isVisible() || attendReponse_)) emit schemaDemande(ancreAffichee());
     if (courant.isEmpty()) {
         affiche_.clear();
         titreToile_->setText(QStringLiteral("Aucun schéma"));
@@ -1591,19 +1785,25 @@ void FenetreSimulink::definirModeles(const QStringList& noms) {
     }
 }
 
-void FenetreSimulink::definirSchema(const SchemaSimulink& schema) {
-    if (schema.nom != ancreAffichee()) return;   // une réponse en retard
+void FenetreSimulink::definirSchema(const SchemaSimulink& recu) {
+    if (recu.nom != ancreAffichee()) return;   // une réponse en retard
+    SchemaSimulink schema = recu;
+    // Un point d'arrêt atteint au milieu d'un morceau : la simulation n'est
+    // plus dans sa table pendant qu'elle avance, et ne dit rien de neuf.
+    if (schema.simulation.enSuspens) schema.simulation = dernier_.simulation;
     for (const BlocSchema& b : schema.blocs) nomsPoses_.remove(b.nom);
     explorateur_->clear();
     if (!schema.erreur.isEmpty()) {
         titreToile_->setText(QStringLiteral("%1 — %2").arg(schema.nom, schema.erreur));
         toile_->vider();
+        quitterLecture();
         poserEtat(schema.erreur);
         return;
     }
     affiche_ = schema.nom;
     dernier_ = schema;
     toile_->definirSchema(schema);
+    const QString etatSimulation = suivreSimulation(schema.simulation);
     // La barre montre les réglages du modèle : son solveur, sa durée. Ce
     // n'est pas un choix de l'utilisateur, rien ne doit partir.
     if (chemin_.isEmpty() && !schema.configuration.isEmpty()) {
@@ -1621,7 +1821,10 @@ void FenetreSimulink::definirSchema(const SchemaSimulink& schema) {
                                             Qt::MatchFixedString);
         if (rang >= 0) solveur_->setCurrentIndex(rang);
         const QString fin = schema.configuration.value(QStringLiteral("StopTime"));
-        if (!fin.isEmpty() && !duree_->hasFocus()) duree_->setText(fin);
+        dureeModele_ = fin;
+        // Une durée qu'on est en train de taper reste ; le focus seul ne la
+        // garde pas, sans quoi « Simuler » imposerait un StopTime périmé.
+        if (!fin.isEmpty() && !(duree_->hasFocus() && duree_->isModified())) duree_->setText(fin);
         majReglages_ = false;
     }
     titreToile_->setText(QStringLiteral("%1 — %2 bloc(s), %3 lien(s)")
@@ -1679,7 +1882,10 @@ void FenetreSimulink::definirSchema(const SchemaSimulink& schema) {
                                                            nomPort(c.b, c.pb)));
         rubriqueConnexions->setExpanded(true);
     }
-    poserEtat(QStringLiteral("Schéma de « %1 » à jour.").arg(schema.nom));
+    if (!etatSimulation.isEmpty())
+        poserEtat(etatSimulation);
+    else if (!lecture_)
+        poserEtat(QStringLiteral("Schéma de « %1 » à jour.").arg(schema.nom));
 }
 
 QString FenetreSimulink::modeleChoisi() const {
@@ -1719,7 +1925,11 @@ void FenetreSimulink::montrerBloc() {
 void FenetreSimulink::ajusterBoutons() {
     const bool choisi = !modeleChoisi().isEmpty();
     if (aOuvrir_) aOuvrir_->setEnabled(choisi);
-    if (aSimuler_) aSimuler_->setEnabled(choisi);
+    if (aSimuler_) aSimuler_->setEnabled(choisi && !lecture_);
+    const bool active = choisi && dernier_.simulation.active;
+    if (aPause_) aPause_->setEnabled(lecture_);
+    if (aPas_) aPas_->setEnabled(choisi && !lecture_);
+    if (aArreter_) aArreter_->setEnabled(lecture_ || active);
     if (aEnregistrer_) aEnregistrer_->setEnabled(choisi);
     if (aProgramme_) aProgramme_->setEnabled(choisi);
 }
@@ -1731,6 +1941,9 @@ void FenetreSimulink::surModeleChoisi() {
     // designait des blocs de l'ancien, et n'a plus de sens dans le neuf.
     chemin_.clear();
     majChemin();
+    if (modeleChoisi() != modeleLu_) quitterLecture();
+    // L'état de la simulation montré était celui de l'ancien.
+    dernier_.simulation = SimulationSchema();
     ajusterBoutons();
     const QString nom = modeleChoisi();
     if (!nom.isEmpty()) emit schemaDemande(nom);
@@ -1754,26 +1967,144 @@ void FenetreSimulink::ouvrirSchema() {
 
 void FenetreSimulink::simuler() {
     const QString nom = modeleChoisi();
-    if (nom.isEmpty()) return;
-    bool nombre = false;
-    const double fin = duree_->text().toDouble(&nombre);
-    if (!nombre || !(fin > 0)) {
-        poserEtat(QStringLiteral("La durée doit être un nombre de secondes positif."));
-        return;
-    }
+    if (nom.isEmpty() || lecture_) return;
+    if (!dureeValable()) return;
     // Le résultat reste dans l'espace de travail sous « resultatSimulink » :
     // la simulation n'est pas un cul-de-sac, on la reprend au clavier. Le
-    // solveur n'y parait pas : il est sur le modèle, où la liste de la
-    // barre et la boîte de configuration l'ont posé, et SIM l'y lit.
+    // solveur est sur le modèle, où la barre et la boîte de configuration
+    // l'ont posé, et SIM l'y lit. Une simulation en pause reprend où elle
+    // en était.
+    const bool reprise = simulationEnCours();
+    // Une durée tapée sans être validée vaut quand même : elle devient le
+    // StopTime du modèle, que la simulation en pause suit aussi.
+    surDureeChangee();
+    lecture_ = true;
+    envoyerMorceau(QStringLiteral("'morceau'"), !reprise);
     const QString choisi = solveur_ ? solveur_->currentText() : QString();
+    poserEtat(reprise ? QStringLiteral("Simulation de « %1 » reprise.").arg(nom)
+                      : QStringLiteral("Simulation de « %1 » sur %2 s par %3 ; ses Scopes "
+                                       "montrent le résultat, et le relevé entier est dans "
+                                       "resultatSimulink.")
+                            .arg(nom, duree_->text(),
+                                 choisi.isEmpty() ? QStringLiteral("ode1") : choisi));
+    ajusterBoutons();
+}
+
+// Une simulation à poursuivre : celle que montre le schéma, ou celle qu'une
+// demande encore sans réponse vient de commencer.
+bool FenetreSimulink::simulationEnCours() const {
+    if (attendReponse_ && modeleLu_ == modeleChoisi()) return !arretDemande_;
+    return dernier_.simulation.active && !dernier_.simulation.terminee;
+}
+
+// Un morceau de simulation : MATLIBRE_SL_PAS avance du morceau DUREE. Une
+// simulation neuve abandonne la précédente.
+void FenetreSimulink::envoyerMorceau(const QString& duree, bool neuve) {
+    const QString nom = modeleChoisi();
+    if (nom.isEmpty()) return;
+    modeleLu_ = nom;
+    attendReponse_ = true;
+    arretDemande_ = false;
+    ++jeton_;
     emit commandeDemandee(
-        QStringLiteral("resultatSimulink = sim(%1, %2); "
-                       "matlibre_sl_oscillo(resultatSimulink, %1);")
-            .arg(nom, duree_->text()));
-    poserEtat(QStringLiteral("Simulation de « %1 » sur %2 s par %3 ; ses Scopes montrent "
-                             "le résultat, et le relevé entier est dans resultatSimulink.")
-                  .arg(nom, duree_->text(),
-                       choisi.isEmpty() ? QStringLiteral("ode1") : choisi));
+        (neuve ? QStringLiteral("matlibre_sl_pas('arreter', '%1'); ").arg(nom) : QString()) +
+        QStringLiteral("matlibre_sl_pas('avancer', '%1', %2, [], %3);")
+            .arg(nom, duree, QString::number(jeton_)));
+}
+
+// La pause : aucun morceau ne suit celui qui est parti, et ce que la
+// simulation a relevé va dans l'espace de travail, comme dans Simulink
+// (« the simulation writes logged data to the workspace »).
+void FenetreSimulink::mettreEnPause() {
+    if (!lecture_) return;
+    lecture_ = false;
+    emit commandeDemandee(QStringLiteral("matlibre_sl_pas('relever', '%1');").arg(modeleLu_));
+    poserEtat(QStringLiteral("La simulation se met en pause à la fin du morceau en cours."));
+    ajusterBoutons();
+}
+
+void FenetreSimulink::definirArretDebogueur(bool arrete) {
+    if (arrete)
+        poserEtat(QStringLiteral("Calcul arrêté sur un point d'arrêt : les gestes de l'éditeur "
+                                 "passeront à la reprise."));
+}
+
+void FenetreSimulink::quitterLecture() {
+    if (lecture_)
+        emit commandeDemandee(
+            QStringLiteral("matlibre_sl_pas('relever', '%1');").arg(modeleLu_));
+    lecture_ = false;
+    attendReponse_ = false;
+    ajusterBoutons();
+}
+
+bool FenetreSimulink::dureeValable() {
+    // StopTime peut être une expression, « Tf » : le moteur l'évaluera.
+    bool nombre = false;
+    const QString texte = duree_->text().trimmed();
+    const double fin = texte.toDouble(&nombre);
+    if (!texte.isEmpty() && (!nombre || fin > 0)) return true;
+    poserEtat(QStringLiteral("La durée doit être un nombre de secondes positif."));
+    return false;
+}
+
+void FenetreSimulink::pasSuivant() {
+    if (modeleChoisi().isEmpty() || lecture_ || !dureeValable()) return;
+    const bool neuve = !simulationEnCours();
+    surDureeChangee();
+    envoyerMorceau(QStringLiteral("'pas'"), neuve);
+    poserEtat(QStringLiteral("Un pas de simulation."));
+}
+
+void FenetreSimulink::arreterSimulation() {
+    const QString nom = modeleChoisi();
+    if (nom.isEmpty()) return;
+    lecture_ = false;
+    arretDemande_ = true;
+    dernier_.simulation = SimulationSchema();
+    emit commandeDemandee(QStringLiteral("matlibre_sl_pas('arreter', '%1');").arg(nom));
+    poserEtat(QStringLiteral("Simulation arrêtée ; son relevé reste dans resultatSimulink."));
+    ajusterBoutons();
+}
+
+// Chaque schéma porte l'état de la simulation : l'instant simulé pour la
+// barre d'état, les valeurs des ports pour les étiquettes des fils, et la
+// réponse à la dernière demande d'avancer — en lecture, on envoie alors le
+// morceau suivant, ou l'on s'arrête à la fin ou sur une erreur.
+QString FenetreSimulink::suivreSimulation(const SimulationSchema& simulation) {
+    const QString prefixe = chemin_.isEmpty() ? QString() : chemin_ + QLatin1Char('/');
+    QMap<QString, QString> vue;
+    for (auto it = simulation.valeurs.constBegin(); it != simulation.valeurs.constEnd(); ++it) {
+        if (!it.key().startsWith(prefixe)) continue;
+        const QString reste = it.key().mid(prefixe.size());
+        const int deuxPoints = reste.lastIndexOf(QLatin1Char(':'));
+        if (deuxPoints < 0 || reste.left(deuxPoints).contains(QLatin1Char('/'))) continue;
+        vue.insert(reste, it.value());
+    }
+    toile_->definirValeurs(vue, simulation.active, simulation.course, simulation.morceaux);
+    tempsSimule_->setText(simulation.active
+                              ? QStringLiteral("T=%1").arg(simulation.t, 0, 'g', 6)
+                              : QString());
+    QString annonce;
+    if (attendReponse_ && simulation.jeton == jeton_) {
+        attendReponse_ = false;
+        if (!simulation.erreur.isEmpty()) {
+            lecture_ = false;
+            annonce = QStringLiteral("Simulation interrompue : %1").arg(simulation.erreur);
+        } else if (!simulation.active || simulation.terminee) {
+            lecture_ = false;
+            annonce = QStringLiteral("Simulation terminée à T=%1.").arg(simulation.t, 0, 'g', 6);
+        } else if (lecture_) {
+            envoyerMorceau(QStringLiteral("'morceau'"), false);
+        }
+    }
+    if (annonce.isEmpty() && !lecture_ && !attendReponse_ && simulation.active &&
+        !simulation.terminee)
+        annonce = QStringLiteral("Simulation en pause à T=%1 ; « Simuler » la reprend, « Pas "
+                                 "suivant » avance d'un pas.")
+                      .arg(simulation.t, 0, 'g', 6);
+    ajusterBoutons();
+    return annonce;
 }
 
 // La liste des solveurs a changé. Quand c'est l'utilisateur, le choix se
@@ -1790,18 +2121,22 @@ void FenetreSimulink::surSolveurChoisi(int rang) {
                             .arg(modele, choisi));
 }
 
-// La durée de la barre est le StopTime du modèle, comme dans Simulink.
+// La durée de la barre est le StopTime du modèle, comme dans Simulink. Ce
+// réglage ne passe pas par ENVOYERMODIFICATION : il se change pendant la
+// simulation (« Modify some configuration parameters, including the stop
+// time »), qui continue ; et il est du modèle, même vu d'un sous-système.
 void FenetreSimulink::surDureeChangee() {
     if (majReglages_) return;
     const QString modele = modeleChoisi();
-    if (modele.isEmpty() || !chemin_.isEmpty()) return;
     const QString texte = duree_->text().trimmed();
-    if (texte.isEmpty() || texte == dernier_.configuration.value(QStringLiteral("StopTime")))
+    duree_->setModified(false);
+    if (modele.isEmpty() || dureeModele_.isEmpty() || texte.isEmpty() || texte == dureeModele_)
         return;
-    envoyerModification(QStringLiteral("%1 = set_param(%1, 'StopTime', %2);")
-                            .arg(modele, chaineMatlab(texte)),
-                        QStringLiteral("La simulation de « %1 » s'arrêtera à %2 s.")
-                            .arg(modele, texte));
+    dureeModele_ = texte;
+    emit commandeDemandee(QStringLiteral("matlibre_sl_pile('poser', %1); "
+                                         "%1 = set_param(%1, 'StopTime', %2);")
+                              .arg(modele, chaineMatlab(texte)));
+    poserEtat(QStringLiteral("La simulation de « %1 » s'arrêtera à %2 s.").arg(modele, texte));
 }
 
 // Ctrl+U : ouvrir le sous-système choisi, fût-il masqué.
@@ -1857,20 +2192,16 @@ void FenetreSimulink::ouvrirConfiguration() {
 
 // Un chemin peut porter une apostrophe — « /home/…/l'essai/pid.m » —, et
 // dans une chaîne MATLAB elle se double. Sans cela la chaîne se
-// refermerait au milieu du chemin, et la fin passerait pour du code.
+// refermerait au milieu du chemin, et la fin passerait pour du code. Un
+// texte de plusieurs lignes — le nom d'un bloc écrit sur deux lignes, le
+// code d'un bloc MATLAB Function — ne tient pas dans une chaîne MATLAB :
+// ses lignes s'y recousent par char(10).
 static QString chaineMatlab(const QString& texte) {
-    QString echappe = texte;
-    echappe.replace(QLatin1Char('\''), QLatin1String("''"));
-    return QStringLiteral("'%1'").arg(echappe);
-}
-
-// Un texte de plusieurs lignes — le code d'un bloc MATLAB Function — ne
-// tient pas dans une chaîne MATLAB : ses lignes s'y recousent par char(10).
-static QString texteMatlab(const QString& texte) {
-    if (!texte.contains(QLatin1Char('\n'))) return chaineMatlab(texte);
     QStringList lignes;
-    for (const QString& ligne : texte.split(QLatin1Char('\n')))
-        lignes << chaineMatlab(ligne);
+    for (QString ligne : texte.split(QLatin1Char('\n')))
+        lignes << QLatin1Char('\'') +
+                      ligne.replace(QLatin1Char('\''), QLatin1String("''")) + QLatin1Char('\'');
+    if (lignes.size() == 1) return lignes.first();
     return QStringLiteral("strjoin({%1}, char(10))").arg(lignes.join(QStringLiteral(", ")));
 }
 

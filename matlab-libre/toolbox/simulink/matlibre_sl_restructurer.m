@@ -7,16 +7,21 @@ function varargout = matlibre_sl_restructurer(action, varargin)
 %
 %   S = MATLIBRE_SL_RESTRUCTURER('arranger',S)  retire la Position de
 %       chaque bloc du système : la mise en place automatique les range.
-%   S = MATLIBRE_SL_RESTRUCTURER('vider',S)  retire ses blocs et ses liens.
+%   S = MATLIBRE_SL_RESTRUCTURER('vider',S)  retire ses blocs, ses liens et
+%       ses annotations.
 %   [S,NOM] = MATLIBRE_SL_RESTRUCTURER('regrouper',S,BLOCS,NOM,UNIQUE,OU)
 %       range les blocs nommés dans un sous-système neuf, et rend son nom.
+%       Quand chacun a sa POSITION, le sous-système est posé au centre du
+%       groupe, et ses Inport et Outport neufs à gauche et à droite des
+%       blocs qu'ils servent (Ctrl+G dans l'éditeur du bureau).
 %   [S,NOMS] = MATLIBRE_SL_RESTRUCTURER('deplier',S,BLOC,OU)  remplace le
 %       sous-système BLOC par son contenu, et rend les noms des blocs posés.
+%       Ses annotations et ses zones passent avec lui.
 %   C = MATLIBRE_SL_RESTRUCTURER('contenu',S,BLOC,OU)  le contenu du
 %       sous-système BLOC.
 %   S = MATLIBRE_SL_RESTRUCTURER('viderSousSysteme',S,BLOC,OU)
 %   S = MATLIBRE_SL_RESTRUCTURER('remplir',S,BLOC,C,OU)  pose le contenu C
-%       dans le sous-système vide BLOC.
+%       dans le sous-système vide BLOC, annotations comprises.
 %   OU est le chemin du système, pour que les erreurs nomment les blocs
 %   comme Simulink.
 %
@@ -110,6 +115,7 @@ function systeme = vider(systeme)
     if isfield(systeme, 'connexions')
         systeme.connexions = zeros(0, 4);
     end
+    systeme = matlibre_sl_annotations('vider', systeme);
 end
 
 % --- regrouper ----------------------------------------------------------------
@@ -327,9 +333,61 @@ function [systeme, nom] = regrouper(systeme, choisis, nom, unique, ou)
         c = connexions(~garde, :);
         parent.connexions = [versHors(c(:, 1)).', c(:, 2), versHors(c(:, 3)).', c(:, 4)];
     end
+    [parent.blocs{ss}, interieur] = placer(parent.blocs{ss}, interieur, systeme.blocs(dans), ...
+                                           entrees, sorties, rangEntree, rangSortie, ...
+                                           liens, dedans, versDans);
     parent.blocs{ss}.parametres.Model = interieur;
     parent.liens = liensHors;
     systeme = parent;
+end
+
+% Quand chaque bloc du groupe a sa place (POSITION), le sous-système prend
+% celle du groupe — il est posé en son centre —, et dedans, chaque Inport
+% neuf se pose à gauche du groupe, à la hauteur du bloc qu'il alimente,
+% chaque Outport neuf à droite, à la hauteur de celui qui l'alimente : un
+% groupe fait à la souris garde l'allure du schéma. Sans place, la mise en
+% place automatique les range, comme les autres.
+function [porteur, interieur] = placer(porteur, interieur, groupe, entrees, sorties, ...
+                                       rangEntree, rangSortie, liens, dedans, versDans)
+    cadres = zeros(numel(groupe), 4);
+    for k = 1:numel(groupe)
+        if ~isfield(groupe{k}.parametres, 'Position')
+            return
+        end
+        cadres(k, :) = double(groupe{k}.parametres.Position(:).');
+    end
+    boite = [min(cadres(:, 1)), min(cadres(:, 2)), max(cadres(:, 3)), max(cadres(:, 4))];
+    centre = [(boite(1) + boite(3)) / 2, (boite(2) + boite(4)) / 2];
+    demiHauteur = max(0.7, 0.35 * max(numel(entrees), numel(sorties)));
+    porteur.parametres.Position = [centre(1) - 1.25, centre(2) - demiHauteur, ...
+                                   centre(1) + 1.25, centre(2) + demiHauteur];
+    milieu = @(j) (interieur.blocs{j}.parametres.Position(2) + ...
+                   interieur.blocs{j}.parametres.Position(4)) / 2;
+    for r = 1:numel(entrees)
+        j = rangEntree(r);
+        if isfield(interieur.blocs{j}.parametres, 'Position')
+            continue   % un Inport du groupe garde sa place
+        end
+        switch entrees(r).genre
+            case 'libre'
+                y = milieu(versDans(entrees(r).bloc));
+            otherwise
+                q = find(liens(:, 1) == entrees(r).bloc & liens(:, 4) == entrees(r).port & ...
+                         dedans(liens(:, 2)).', 1);
+                y = milieu(versDans(liens(q, 2)));
+        end
+        interieur.blocs{j}.parametres.Position = [boite(1) - 2, y - 0.35, ...
+                                                  boite(1) - 1.25, y + 0.35];
+    end
+    for r = 1:numel(sorties)
+        j = rangSortie(r);
+        if isfield(interieur.blocs{j}.parametres, 'Position')
+            continue
+        end
+        y = milieu(versDans(sorties(r).bloc));
+        interieur.blocs{j}.parametres.Position = [boite(3) + 1.25, y - 0.35, ...
+                                                  boite(3) + 2, y + 0.35];
+    end
 end
 
 % Le port qui remplace, dehors, un Inport ou un Outport parti dans le
@@ -471,7 +529,21 @@ function [systeme, poses] = deplier(systeme, nomBloc, ou)
     if ~isempty(connexions) || isfield(parent, 'connexions')
         parent.connexions = connexions;
     end
-    systeme = parent;
+    % Les annotations et les zones du dedans restent, dans leur
+    % disposition. Les places du dedans ne valent rien dehors : quand le
+    % sous-système en avait une, leur groupe se centre dessus.
+    decalage = [0 0];
+    ids = matlibre_sl_annotations('numeros', c);
+    if ~isempty(ids) && isfield(b.parametres, 'Position')
+        cadres = zeros(numel(ids), 4);
+        for k = 1:numel(ids)
+            cadres(k, :) = matlibre_sl_annotations('lire', c, ids(k), 'Position');
+        end
+        place = double(b.parametres.Position(:).');
+        decalage = (place([1 2]) + place([3 4]) - min(cadres(:, 1:2), [], 1) - ...
+                    max(cadres(:, 3:4), [], 1)) / 2;
+    end
+    systeme = matlibre_sl_annotations('verser', parent, c, decalage);
 end
 
 % Les Inport — ou les Outport — d'un système et leur rang : leur place
@@ -512,7 +584,13 @@ function systeme = viderSousSysteme(systeme, nomBloc, ou)
     b = systeme.blocs{i};
     complet = [ou '/' char(nomBloc)];
     exigerModifiable(b, complet);
-    systeme.blocs{i} = poserContenu(b, systemeVide(nomBloc));
+    vide = systemeVide(nomBloc);
+    % le compteur des annotations demeure : leurs poignées ne revivent pas
+    reste = matlibre_sl_annotations('vider', contenuDe(b, complet));
+    if isfield(reste, 'derniereAnnotation')
+        vide.derniereAnnotation = reste.derniereAnnotation;
+    end
+    systeme.blocs{i} = poserContenu(b, vide);
     % ses ports disparaissent, et les liens qui y tenaient avec eux
     liens = matlibre_sl_liens(systeme);
     systeme.liens = liens(liens(:, 1) ~= i & liens(:, 2) ~= i, :);
@@ -539,6 +617,14 @@ function systeme = remplir(systeme, nomBloc, c, ou)
     if isfield(c, 'connexions') && ~isempty(c.connexions)
         plein.connexions = c.connexions;
     end
+    % Seuls les blocs et les liens doivent manquer à la cible : une
+    % annotation qu'elle porte reste, celles du contenu viennent à sa suite.
+    for champ = {'annotations', 'derniereAnnotation'}
+        if isfield(actuel, champ{1})
+            plein.(champ{1}) = actuel.(champ{1});
+        end
+    end
+    plein = matlibre_sl_annotations('verser', plein, c);
     systeme.blocs{i} = poserContenu(b, plein);
 end
 

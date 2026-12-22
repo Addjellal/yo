@@ -4,7 +4,8 @@ classdef timeseries
 %   TS = TIMESERIES(DATA,TIME) donne les instants, croissants. DATA porte
 %   un échantillon par ligne — un scalaire, ou une ligne de valeurs, par
 %   instant — ou, pour des échantillons matriciels, un tableau m-par-n-
-%   par-N, l'instant en dernier.
+%   par-N, l'instant en dernier ; à un seul instant, une matrice est
+%   l'échantillon.
 %   TS = TIMESERIES(...,'Name',NOM) nomme la série.
 %
 %   Ses propriétés : Name ('unnamed'), Data, Time, Length (le nombre
@@ -75,9 +76,14 @@ classdef timeseries
                 error('MATLAB:timeseries:TimeNotMonotonic', ...
                       'Time vector must be increasing.');
             end
-            if size(data, 1) == numel(temps)
+            % « Three or more dimensions, then the last dimension of the data
+            % array is aligned with the time vector » (page timeseries de
+            % MathWorks) ; à un seul instant, une matrice est son échantillon
+            if ndims(data) > 2 && size(data, ndims(data)) == numel(temps)
+                ts.IsTimeFirst = false;
+            elseif size(data, 1) == numel(temps)
                 ts.IsTimeFirst = true;
-            elseif size(data, ndims(data)) == numel(temps)
+            elseif size(data, ndims(data)) == numel(temps) || isscalar(temps)
                 ts.IsTimeFirst = false;
             else
                 error('MATLAB:timeseries:SizeMismatch', ...
@@ -101,6 +107,13 @@ classdef timeseries
                 if isvector(ts.Data)
                     d = ts.Data(i);
                 end
+            elseif ts.Length == 1
+                d = ts.Data;
+                if any(i ~= 1)
+                    error('MATLAB:badsubscript', ...
+                          'Index exceeds the number of samples. It must not exceed 1.');
+                end
+                d = repmat(d, [1 1 numel(i)]);
             else
                 autres = repmat({':'}, 1, ndims(ts.Data) - 1);
                 d = ts.Data(autres{:}, i);

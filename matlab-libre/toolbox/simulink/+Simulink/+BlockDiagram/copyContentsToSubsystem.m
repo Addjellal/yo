@@ -1,9 +1,9 @@
 function copyContentsToSubsystem(source, sousSysteme)
 %SIMULINK.BLOCKDIAGRAM.COPYCONTENTSTOSUBSYSTEM Copie un modèle dans un sous-système vide.
 %   SIMULINK.BLOCKDIAGRAM.COPYCONTENTSTOSUBSYSTEM(MODELE,SOUSSYSTEME)
-%   copie les blocs, les liens et les connexions physiques du modèle —
-%   ouvert dans la session, ou donné par valeur — dans le sous-système,
-%   désigné par son chemin ou sa poignée. Comme dans Simulink, le
+%   copie les blocs, les liens, les connexions physiques et les annotations
+%   du modèle — ouvert dans la session, ou donné par valeur — dans le
+%   sous-système, désigné par son chemin ou sa poignée. Comme dans Simulink, le
 %   sous-système ne contient ni bloc ni lien, et le modèle ne le contient
 %   pas ; SIMULINK.SUBSYSTEM.DELETECONTENTS le vide d'abord. Les Inport et
 %   les Outport du modèle deviennent les ports du sous-système, qu'ADD_LINE

@@ -54,8 +54,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   graphiques de MathWorks, que MatLibre n'a pas.
 - **Modèles Simulink `.slx`**. `load_system` lit les `.slx` et les
   `.mdl` de Simulink, et `save_system` écrit un `.slx` ; ce que MatLibre ne
-  connaît pas d'un modèle (annotations, masques au-delà des paramètres,
-  signaux de taille variable) est perdu à la lecture.
+  connaît pas d'un modèle (masques au-delà des paramètres, signaux de
+  taille variable) est perdu à la lecture. Les annotations de texte et les
+  zones (`Area`) sont lues et écrites, avec leur texte, leur place et leurs
+  réglages ; les annotations d'image, la mise en forme du texte enrichi (son
+  texte brut est montré) et les lignes qui relient une annotation à un bloc ne le
+  sont pas.
 - **Scripts vivants `.mlx`**. Le format est une archive OPC ; l'éditeur
   ne les ouvre pas.
 
@@ -366,6 +370,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   avec son propre texte (« Out of program stack at recursion depth N:
   the recursion stops here instead of crashing MatLibre. ») au lieu de
   tomber ; ce que fait MATLAB dans ce cas n'est pas documenté.
+- **`timeseries` à un seul instant** : la page dit où est le temps à deux
+  dimensions et à trois, non ce qu'est une matrice donnée avec un seul
+  instant. Le nombre d'échantillons étant celui des instants, la matrice
+  est ici cet unique échantillon.
 
 ### Bureau
 
@@ -380,6 +388,36 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   le zoom d'un axe en perspective.
 - **Comparaison de fichiers** (`visdiff`), **analyse de code**
   (`checkcode`, l'analyseur qui souligne dans l'éditeur).
+- **Simulation pas à pas dans l'éditeur Simulink** : « Simuler »,
+  « Pause », « Pas suivant » et « Arrêter » sont là, l'instant simulé dans
+  la barre d'état, et les étiquettes de valeur sur les fils (Port Value
+  Display). C'est une seule simulation, suspendue entre deux morceaux : son
+  résultat est celui de `sim`, au bit près. Quand on simule en continu, un
+  morceau vaut un vingtième de la durée, et mille pas au plus : la pause
+  demandée tombe à la fin du morceau, là où Simulink s'arrête à la fin du
+  pas en cours. En pause, StopTime se change et la simulation continue (un
+  MaxStep `'auto'` reste celui du départ : les pages lues ne disent pas
+  s'il se recalcule) ;
+  toute autre modification du modèle l'arrête, alors que Simulink laisse
+  régler en route certains paramètres de blocs, et refuse d'y changer la
+  structure. Manquent le retour en arrière (Step Back), le pas bloc par
+  bloc (Step Over, Step In), le réglage du nombre de pas par avancée, les
+  points d'arrêt sur un signal, les rappels PauseFcn et ContinueFcn, la
+  mise à jour des Scopes pendant la simulation (ils se tracent à la fin),
+  et la valeur à la sortie d'un sous-système, que l'étiquette dit
+  « inaccessible ». À pas variable, la page
+  `stepping-through-a-simulation` ne dit pas ce qu'est « one time step » ;
+  « Pas suivant » avance ici d'un pas majeur du solveur, les étiquettes ne
+  montrant que ceux-là.
+  Pendant un arrêt du débogueur, les gestes de l'éditeur attendent la
+  reprise. Corriger dans l'éditeur une annotation en texte riche en ôte la
+  mise en forme : elle devient du texte simple.
+- **Annotations d'un sous-système déplié** : la page d'`expandSubsystem` ne
+  dit pas ce que deviennent celles du dedans. Elles sont gardées, dans leur
+  disposition, centrées sur la place du sous-système. L'aire que Simulink
+  trace autour du contenu déplié (`'CreateArea'`, `'on'` par défaut) n'est
+  pas tracée. Les pages ne disent pas non plus si le numéro d'une annotation
+  effacée resert : ici, jamais, sa poignée ne désigne plus rien.
 
 ### Interfaces dans les figures
 

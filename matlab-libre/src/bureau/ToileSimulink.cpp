@@ -29,6 +29,17 @@ const QColor kGrille(0xe8, 0xe8, 0xe8);
 const double kZonePort = 0.22;
 // Le bleu des réseaux électriques de Simscape : fils et ports physiques.
 const QColor kPhysique(0x2a, 0x4b, 0x8d);
+// Une zone : un fond uni et clair, un bord et un titre plus soutenus.
+const QColor kFondZone(0xe9, 0xf1, 0xfa);
+const QColor kBordZone(0x9d, 0xb3, 0xcc);
+const QColor kTitreZone(0x3a, 0x55, 0x75);
+
+// La police des annotations suit le zoom, comme le reste du schéma.
+QFont policeAnnotation(const QFont& base, double echelle) {
+    QFont police = base;
+    police.setPixelSize(qMax(7, int(std::lround(0.3 * echelle))));
+    return police;
+}
 
 }  // namespace
 
@@ -96,6 +107,24 @@ void ToileSimulink::definirSchema(const SchemaSimulink& schema) {
         connexions_.push_back(t);
     }
     connexionChoisie_ = -1;
+    const int idChoisi = (memeModele && annotChoisie_ >= 0 && annotChoisie_ < annotations_.size())
+                             ? annotations_[annotChoisie_].id
+                             : 0;
+    QVector<int> idsAvant;
+    for (const AnnotationToile& a : annotations_) idsAvant.push_back(a.id);
+    annotations_.clear();
+    annotChoisie_ = -1;
+    annotSaisie_ = -1;
+    for (const AnnotationSchema& a : schema.annotations) {
+        AnnotationToile t;
+        t.id = a.id;
+        t.zone = a.zone;
+        t.texte = a.texte;
+        t.alignement = a.alignement;
+        t.cadre = QRectF(QPointF(a.gauche, a.haut), QPointF(a.droite, a.bas)).normalized();
+        if (memeModele && t.id == idChoisi) annotChoisie_ = annotations_.size();
+        annotations_.push_back(t);
+    }
     for (const LienSchema& l : schema.liens) {
         LienToile t;
         t.source = l.source;
@@ -114,12 +143,39 @@ void ToileSimulink::definirSchema(const SchemaSimulink& schema) {
         for (int k = 0; k < blocs_.size(); ++k)
             if (choisisAvant.contains(blocs_[k].nom)) choisis_.push_back(k);
     lienChoisi_ = -1;
-    if (!memeModele) ajusterVue();
+    actionCadre_ = QRectF();
+    if (!memeModele) {
+        ajusterVue();
+        if (champNom_) champNom_->hide();
+        renomme_.clear();
+        etiquettes_.clear();
+        sansDonnee_.clear();
+        annotEditee_ = 0;
+        titreAttendu_ = false;
+    }
     update();
     annoncerChoix();
+    // Une zone ou une annotation vide qu'on vient de créer : on tape son
+    // texte aussitôt, comme Simulink le propose (« type the label »).
+    if (memeModele && titreAttendu_) {
+        titreAttendu_ = false;
+        for (const AnnotationToile& a : annotations_)
+            if (!idsAvantZone_.contains(a.id) && !idsAvant.contains(a.id)) {
+                commencerEdition(a.id);
+                break;
+            }
+    }
 }
 
 void ToileSimulink::vider() {
+    if (champNom_) champNom_->hide();
+    renomme_.clear();
+    annotEditee_ = 0;
+    annotations_.clear();
+    annotChoisie_ = -1;
+    annotSaisie_ = -1;
+    actionCadre_ = QRectF();
+    titreAttendu_ = false;
     modele_.clear();
     blocs_.clear();
     liens_.clear();
@@ -184,13 +240,16 @@ QRectF ToileSimulink::cadreEcranDe(const QString& nom) const {
 }
 
 void ToileSimulink::ajusterVue() {
-    if (blocs_.isEmpty()) {
+    if (blocs_.isEmpty() && annotations_.isEmpty()) {
         echelle_ = 40.0;
         origine_ = QPointF(-width() / 80.0, -height() / 80.0);
         return;
     }
-    QRectF etendue = blocs_[0].cadre;
+    QRectF etendue = blocs_.isEmpty() ? annotations_[0].cadre : blocs_[0].cadre;
     for (const BlocToile& b : blocs_) etendue = etendue.united(b.cadre);
+    // Les annotations et les zones comptent aussi : un texte posé à l'écart
+    // doit rester en vue.
+    for (const AnnotationToile& a : annotations_) etendue = etendue.united(a.cadre);
     // De la place sous le schéma pour les contre-réactions, et autour
     // pour les noms de blocs.
     int retours = 0;
@@ -437,6 +496,94 @@ void ToileSimulink::dessinerBloc(QPainter& peintre, const BlocToile& bloc,
     else
         peintre.drawText(QRectF(r.left() - 40, r.bottom() + 2, r.width() + 80, 16),
                          Qt::AlignHCenter | Qt::AlignTop, bloc.nom);
+}
+
+// Là où DESSINERBLOC écrit le nom, resserré sur le texte : c'est la cible
+// du clic qui renomme.
+QRectF ToileSimulink::cadreDuNom(int bloc) const {
+    const BlocToile& b = blocs_[bloc];
+    const QRectF r = cadreEcran(b.cadre);
+    const QFontMetricsF mesure(font());
+    const double l = mesure.horizontalAdvance(b.nom) + 6;
+    const double h = mesure.height() + 2;
+    if (b.orientation == 1 || b.orientation == 3)
+        return QRectF(r.right() + 2, r.center().y() - h / 2, l, h);
+    return QRectF(r.center().x() - l / 2, r.bottom() + 1, l, h);
+}
+
+QRectF ToileSimulink::cadreDuNomEcran(const QString& nom) const {
+    for (int k = 0; k < blocs_.size(); ++k)
+        if (blocs_[k].nom == nom) return cadreDuNom(k);
+    return QRectF();
+}
+
+int ToileSimulink::nomSous(const QPointF& ecran) const {
+    for (int k = blocs_.size() - 1; k >= 0; --k)
+        if (cadreDuNom(k).contains(ecran)) return k;
+    return -1;
+}
+
+void ToileSimulink::commencerRenommage(const QString& nom) {
+    int bloc = -1;
+    for (int k = 0; k < blocs_.size(); ++k)
+        if (blocs_[k].nom == nom) bloc = k;
+    if (bloc < 0) return;
+    preparerChamp();
+    champNom_->setAlignment(Qt::AlignCenter);
+    annotEditee_ = 0;
+    annotChoisie_ = -1;
+    renomme_ = nom;
+    choisis_ = {bloc};
+    lienChoisi_ = -1;
+    const QRectF r = cadreDuNom(bloc);
+    const double l = qMax(r.width() + 40, 120.0);
+    champNom_->setGeometry(QRectF(r.center().x() - l / 2, r.top() - 3, l, r.height() + 6)
+                               .toRect());
+    champNom_->setText(nom);
+    champNom_->selectAll();
+    champNom_->show();
+    champNom_->setFocus();
+    emit etatChange(QStringLiteral("Tapez le nouveau nom de « %1 », Entrée pour le garder, "
+                                   "Échap pour renoncer.").arg(nom));
+    update();
+}
+
+// Entrée, ou le champ qui perd le focus : le nom tapé part au modèle s'il
+// a changé. RENOMME_ vidé d'abord, si bien qu'un seul des deux signaux du
+// champ agit.
+// Échap dans le champ du nom : on renonce, le nom reste.
+bool ToileSimulink::eventFilter(QObject* objet, QEvent* evenement) {
+    if (objet == champNom_ && evenement->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent*>(evenement)->key() == Qt::Key_Escape) {
+        renomme_.clear();
+        annotEditee_ = 0;
+        champNom_->hide();
+        setFocus();
+        return true;
+    }
+    return QWidget::eventFilter(objet, evenement);
+}
+
+void ToileSimulink::validerRenommage() {
+    if (!champNom_) return;
+    if (annotEditee_ != 0) {
+        const int id = annotEditee_;
+        annotEditee_ = 0;
+        const QString texte = champNom_->text();
+        champNom_->hide();
+        setFocus();
+        const int k = rangAnnotation(id);
+        if (k >= 0 && texte != annotations_[k].texte) emit annotationEditee(id, texte);
+        return;
+    }
+    if (renomme_.isEmpty()) return;
+    const QString ancien = renomme_;
+    const QString nouveau = champNom_->text().trimmed();
+    renomme_.clear();
+    champNom_->hide();
+    setFocus();
+    if (nouveau.isEmpty() || nouveau == ancien) return;
+    emit renommageDemande(ancien, nouveau);
 }
 
 // Les sorties se répartissent sur le bord droit comme les entrées sur le
@@ -770,6 +917,13 @@ QMenu* ToileSimulink::menuDuLien(int lien, QWidget* parent) {
     journaliser->setChecked(signalJournalise(lien));
     connect(journaliser, &QAction::toggled, this,
             [this, lien](bool actif) { journaliserSignal(lien, actif); });
+    // « Right-click a selection of one or more signals, and then click
+    // Show port value label » : la page « View Signal Values Using Port
+    // Value Labels ».
+    QAction* valeur = menu->addAction(QStringLiteral("Afficher la valeur du port"));
+    valeur->setCheckable(true);
+    valeur->setChecked(etiquettes_.contains(portDuLien(lien)));
+    connect(valeur, &QAction::triggered, this, [this, lien] { basculerEtiquette(lien); });
     return menu;
 }
 
@@ -792,10 +946,30 @@ QMenu* ToileSimulink::menuDuBloc(int bloc, QWidget* parent) {
     connect(copier, &QAction::triggered, this, [this] { emit copieDemandee(blocsChoisis()); });
     QAction* couper = menu->addAction(QStringLiteral("Couper\tCtrl+X"));
     connect(couper, &QAction::triggered, this, [this] { emit coupeDemandee(blocsChoisis()); });
+    menu->addSeparator();
+    QAction* renommer = menu->addAction(QStringLiteral("Renommer\tF2"));
+    connect(renommer, &QAction::triggered, this, [this, nom] { commencerRenommage(nom); });
+    QAction* grouper = menu->addAction(QStringLiteral("Créer un sous-système\tCtrl+G"));
+    connect(grouper, &QAction::triggered, this,
+            [this] { emit sousSystemeDemande(blocsChoisis()); });
     return menu;
 }
 
 void ToileSimulink::contextMenuEvent(QContextMenuEvent* evenement) {
+    if (evenement->reason() == QContextMenuEvent::Mouse) {
+        // Le bouton droit tient encore un fil : il peut encore tirer une
+        // branche, le menu attend qu'on le relâche sans avoir glissé.
+        if (droitLien_ >= 0) {
+            droitMenuDiffere_ = true;
+            return;
+        }
+        // Le menu qui suit le relâchement (Windows) n'a pas lieu d'être
+        // quand le geste a tiré une branche.
+        if (droitApresBranche_) {
+            droitApresBranche_ = false;
+            return;
+        }
+    }
     const int sous = blocSous(evenement->pos());
     if (sous >= 0) {
         // Le bloc visé rejoint le choix, comme au clic : les actions du
@@ -841,7 +1015,11 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
             peintre.drawLine(QPointF(0, y), QPointF(width(), y));
     }
 
-    if (blocs_.isEmpty()) {
+    // Les zones d'abord : elles sont le fond sur lequel le reste se pose.
+    for (int k = 0; k < annotations_.size(); ++k)
+        if (annotations_[k].zone) dessinerAnnotation(peintre, k);
+
+    if (blocs_.isEmpty() && annotations_.isEmpty()) {
         peintre.setPen(QColor(0x80, 0x80, 0x80));
         peintre.drawText(rect(), Qt::AlignCenter,
                          modele_.isEmpty()
@@ -854,10 +1032,7 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
         return;
     }
 
-    // Le couloir des contre-réactions : sous le plus bas des blocs.
-    double basRetour = blocs_[0].cadre.bottom();
-    for (const BlocToile& b : blocs_) basRetour = qMax(basRetour, b.cadre.bottom());
-    basRetour += hauteurType_ * 1.4;
+    const double basRetour = basDesRetours();
 
     peintre.setPen(QPen(kTrait, 1.2));
     peintre.setBrush(Qt::NoBrush);
@@ -866,6 +1041,13 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
                             k == lienChoisi_ ? 2.2 : 1.2));
         dessinerFil(peintre, liens_[k], basRetour);
     }
+    // Le point de ramification d'un signal qui part vers plusieurs blocs.
+    peintre.setPen(Qt::NoPen);
+    peintre.setBrush(kTrait);
+    const double rayon = qBound(2.0, 0.07 * echelle_, 4.5);
+    for (const QPointF& j : jonctions()) peintre.drawEllipse(versEcran(j), rayon, rayon);
+    peintre.setBrush(Qt::NoBrush);
+    dessinerEtiquettes(peintre, basRetour);
     // Les connexions physiques : sans flèche, puisqu'elles n'ont pas de sens.
     for (int k = 0; k < connexions_.size(); ++k) {
         const QVector<QPointF> points = traceConnexion(connexions_[k]);
@@ -878,6 +1060,9 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
     }
     for (int k = 0; k < blocs_.size(); ++k)
         dessinerBloc(peintre, blocs_[k], choisis_.contains(k));
+    // Les annotations de texte, par-dessus.
+    for (int k = 0; k < annotations_.size(); ++k)
+        if (!annotations_[k].zone) dessinerAnnotation(peintre, k);
 
     // Le rectangle qu'on trace pour choisir plusieurs blocs d'un coup.
     if (elastique_) {
@@ -888,11 +1073,23 @@ void ToileSimulink::paintEvent(QPaintEvent*) {
         peintre.drawRect(QRectF(elastiqueDe_, elastiqueA_).normalized());
         peintre.setBrush(Qt::NoBrush);
     }
+    // La sélection tracée reste, avec ses points de suspension : c'est de
+    // là qu'on en fait une zone ou un sous-système.
+    if (!actionCadre_.isNull()) {
+        peintre.setPen(QPen(kChoix, 1.0, Qt::DashLine));
+        peintre.setBrush(Qt::NoBrush);
+        peintre.drawRect(actionCadre_);
+        peintre.setPen(kChoix);
+        peintre.drawText(QRectF(actionCadre_.right() + 2, actionCadre_.top() - 14, 24, 14),
+                         Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("…"));
+    }
 
     // Le fil qu'on est en train de tirer.
     if (filDepuis_ >= 0) {
         peintre.setPen(QPen(kChoix, 1.6, Qt::DashLine));
-        peintre.drawLine(versEcran(pointSortie(filDepuis_, filSortie_)), filVers_);
+        peintre.drawLine(branche_ ? versEcran(brancheDepuis_)
+                                  : versEcran(pointSortie(filDepuis_, filSortie_)),
+                         filVers_);
     }
     if (physDepuis_ >= 0) {
         peintre.setPen(QPen(kPhysique, 1.6, Qt::DashLine));
@@ -909,10 +1106,114 @@ int ToileSimulink::blocSous(const QPointF& ecran) const {
     return -1;
 }
 
-int ToileSimulink::lienSous(const QPointF& ecran) const {
-    double basRetour = 0;
+// Le couloir des contre-réactions : sous le plus bas des blocs.
+double ToileSimulink::basDesRetours() const {
+    if (blocs_.isEmpty()) return 0;
+    double basRetour = blocs_[0].cadre.bottom();
     for (const BlocToile& b : blocs_) basRetour = qMax(basRetour, b.cadre.bottom());
-    basRetour += hauteurType_ * 1.4;
+    return basRetour + hauteurType_ * 1.4;
+}
+
+int ToileSimulink::lienEntre(const QString& source, const QString& cible) const {
+    for (int k = 0; k < liens_.size(); ++k) {
+        const LienToile& l = liens_[k];
+        if (l.source >= 1 && l.source <= blocs_.size() && l.cible >= 1 &&
+            l.cible <= blocs_.size() && blocs_[l.source - 1].nom == source &&
+            blocs_[l.cible - 1].nom == cible)
+            return k;
+    }
+    return -1;
+}
+
+QPointF ToileSimulink::pointSurLien(int lien) const {
+    if (lien < 0 || lien >= liens_.size()) return QPointF();
+    const QVector<QPointF> points = traceLien(liens_[lien], basDesRetours());
+    QPointF milieu;
+    double plusLong = -1;
+    for (int i = 1; i < points.size(); ++i) {
+        const double l = std::hypot(points[i].x() - points[i - 1].x(),
+                                    points[i].y() - points[i - 1].y());
+        if (l > plusLong) {
+            plusLong = l;
+            milieu = (points[i] + points[i - 1]) / 2;
+        }
+    }
+    return plusLong < 0 ? QPointF() : versEcran(milieu);
+}
+
+namespace {
+// Vrai quand P est sur la ligne brisée POINTS, à EPS près.
+bool surLeTrace(const QPointF& p, const QVector<QPointF>& points, double eps = 1e-7) {
+    for (int i = 1; i < points.size(); ++i) {
+        const QPointF a = points[i - 1], b = points[i];
+        const QPointF ab = b - a;
+        const double n2 = ab.x() * ab.x() + ab.y() * ab.y();
+        double t = n2 > 0 ? ((p.x() - a.x()) * ab.x() + (p.y() - a.y()) * ab.y()) / n2 : 0;
+        t = qBound(0.0, t, 1.0);
+        const QPointF q = a + ab * t;
+        if (std::hypot(p.x() - q.x(), p.y() - q.y()) <= eps) return true;
+    }
+    return false;
+}
+
+// L'abscisse curviligne de P le long de POINTS (P supposé dessus).
+double abscisse(const QPointF& p, const QVector<QPointF>& points) {
+    double parcouru = 0;
+    for (int i = 1; i < points.size(); ++i) {
+        const QVector<QPointF> segment = {points[i - 1], points[i]};
+        if (surLeTrace(p, segment))
+            return parcouru + std::hypot(p.x() - points[i - 1].x(), p.y() - points[i - 1].y());
+        parcouru += std::hypot(points[i].x() - points[i - 1].x(),
+                               points[i].y() - points[i - 1].y());
+    }
+    return -1;
+}
+}  // namespace
+
+// Les fils d'un même signal partent tous du même port et se superposent
+// jusqu'à ce qu'ils se séparent : c'est là que Simulink dessine le point de
+// ramification. Chaque branche se compare au fil de la première
+// destination ; le point est le dernier qu'elles ont en commun en partant
+// du port, et il est toujours un sommet de l'un des deux tracés.
+QVector<QPointF> ToileSimulink::jonctions() const {
+    QVector<QPointF> points;
+    const double basRetour = basDesRetours();
+    for (int k = 0; k < liens_.size(); ++k) {
+        int premier = -1;
+        for (int j = 0; j < k && premier < 0; ++j)
+            if (liens_[j].source == liens_[k].source && liens_[j].sortie == liens_[k].sortie)
+                premier = j;
+        if (premier < 0) continue;
+        const QVector<QPointF> ref = traceLien(liens_[premier], basRetour);
+        const QVector<QPointF> autre = traceLien(liens_[k], basRetour);
+        if (ref.size() < 2 || autre.size() < 2) continue;
+        // Les sommets des deux tracés qui sont sur celui de la branche,
+        // rangés le long de la branche.
+        QVector<QPair<double, QPointF>> candidats;
+        for (const QVector<QPointF>* trace : {&ref, &autre})
+            for (const QPointF& p : *trace)
+                if (surLeTrace(p, autre)) candidats.push_back({abscisse(p, autre), p});
+        std::sort(candidats.begin(), candidats.end(),
+                  [](const QPair<double, QPointF>& a, const QPair<double, QPointF>& b) {
+                      return a.first < b.first;
+                  });
+        QPointF commun = autre.first();
+        for (int i = 1; i < candidats.size(); ++i) {
+            const QPointF a = candidats[i - 1].second, b = candidats[i].second;
+            // Le morceau de la branche entre deux candidats est commun aux
+            // deux fils si son milieu l'est, et ses deux bouts.
+            if (!surLeTrace(b, ref) || !surLeTrace((a + b) / 2, ref)) break;
+            commun = b;
+        }
+        if (std::hypot(commun.x() - autre.first().x(), commun.y() - autre.first().y()) > 1e-7 &&
+            std::hypot(commun.x() - autre.last().x(), commun.y() - autre.last().y()) > 1e-7)
+            points.push_back(commun);
+    }
+    return points;
+}
+
+int ToileSimulink::lienSous(const QPointF& ecran) const {
+    const double basRetour = basDesRetours();
     const QPointF schema = versSchema(ecran);
     const double tolerance = 6.0 / echelle_;
     for (int k = 0; k < liens_.size(); ++k) {
@@ -973,12 +1274,78 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
     setFocus();
     const QPointF ecran = evenement->position();
     const int sous = blocSous(ecran);
+    droitApresBranche_ = false;
+    if (evenement->button() == Qt::RightButton && sous < 0) {
+        // Un clic droit sur un fil : glisser tire une branche, comme dans
+        // Simulink ; relâcher sur place ouvre le menu du fil.
+        const int lien = lienSous(ecran);
+        if (lien >= 0) {
+            droitLien_ = lien;
+            droitDepart_ = ecran;
+            droitGlisse_ = false;
+            droitMenuDiffere_ = false;
+            evenement->accept();
+            return;
+        }
+    }
     if (evenement->button() != Qt::LeftButton) {
         QWidget::mousePressEvent(evenement);
         return;
     }
-    const bool ajoute = evenement->modifiers().testFlag(Qt::ControlModifier) ||
-                        evenement->modifiers().testFlag(Qt::ShiftModifier);
+    const bool ctrl = evenement->modifiers().testFlag(Qt::ControlModifier);
+    const bool ajoute = ctrl || evenement->modifiers().testFlag(Qt::ShiftModifier);
+    // La sélection tracée : ses points de suspension ouvrent la barre
+    // d'actions ; un clic dedans, sur le vide et rien n'étant choisi, crée
+    // l'option en tête, la zone.
+    if (!actionCadre_.isNull()) {
+        const QRectF cadre = actionCadre_;
+        const QRectF suspension(cadre.right() + 2, cadre.top() - 14, 24, 14);
+        if (suspension.contains(ecran)) {
+            QMenu* menu = menuDeSelection(this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->popup(mapToGlobal(ecran.toPoint()));
+            return;
+        }
+        actionCadre_ = QRectF();
+        update();
+        if (!ajoute && cadre.contains(ecran) && choisis_.isEmpty() && sous < 0 &&
+            annotationSous(ecran) < 0) {
+            creerZone(cadre);
+            return;
+        }
+    }
+    // Ctrl+glisser un fil en tire une branche.
+    if (ctrl && sous < 0) {
+        const int lien = lienSous(ecran);
+        if (lien >= 0) {
+            commencerBranche(lien, ecran);
+            return;
+        }
+    }
+    // Un clic sur le nom d'un bloc le renomme.
+    if (!ajoute && sous < 0) {
+        const int nomme = nomSous(ecran);
+        if (nomme >= 0) {
+            commencerRenommage(blocs_[nomme].nom);
+            return;
+        }
+    }
+    // Une annotation, ou le bord d'une zone : on la prend, pour la
+    // déplacer ; Alt laisse dans la zone ce qu'elle contient.
+    if (!ajoute && sous < 0) {
+        const int annotation = annotationSous(ecran);
+        if (annotation >= 0) {
+            prendreAnnotation(annotation, ecran,
+                              evenement->modifiers().testFlag(Qt::AltModifier));
+            return;
+        }
+    }
+    annotChoisie_ = -1;
+    // Des blocs choisis, puis Ctrl+clic sur un autre : on les y relie.
+    if (ctrl && sous >= 0 && !choisis_.isEmpty() && !choisis_.contains(sous)) {
+        relierAuChoix(sous);
+        return;
+    }
     // Un port physique pris : on tire une connexion. Il est à cheval sur
     // le bord, si bien qu'on le cherche avant le bloc.
     int code = 0;
@@ -1024,6 +1391,10 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
     }
     if (!ajoute) choisis_.clear();
     lienChoisi_ = lienSous(ecran);
+    // Pendant une simulation, un clic sur un fil pose ou ôte son étiquette
+    // de valeur (« During simulation, by default, clicking a signal line
+    // adds or removes the port value label »).
+    if (simulationEnCours_ && lienChoisi_ >= 0 && !ajoute) basculerEtiquette(lienChoisi_);
     connexionChoisie_ = lienChoisi_ < 0 ? connexionSous(ecran) : -1;
     if (lienChoisi_ < 0 && connexionChoisie_ < 0) {
         // Sur le vide : on trace un rectangle, et ce qu'il touche est pris.
@@ -1037,6 +1408,12 @@ void ToileSimulink::mousePressEvent(QMouseEvent* evenement) {
 
 void ToileSimulink::mouseMoveEvent(QMouseEvent* evenement) {
     const QPointF ecran = evenement->position();
+    if (droitLien_ >= 0 && !droitGlisse_ &&
+        evenement->buttons().testFlag(Qt::RightButton) &&
+        (ecran - droitDepart_).manhattanLength() >= 4) {
+        droitGlisse_ = true;
+        commencerBranche(droitLien_, droitDepart_);
+    }
     if (physDepuis_ >= 0) {
         filVers_ = ecran;
         update();
@@ -1044,6 +1421,16 @@ void ToileSimulink::mouseMoveEvent(QMouseEvent* evenement) {
     }
     if (filDepuis_ >= 0) {
         filVers_ = ecran;
+        update();
+        return;
+    }
+    if (annotSaisie_ >= 0) {
+        const QPointF ecart = versSchema(ecran) - annotDepart_;
+        for (int i = 0; i < emporteesAnnot_.size(); ++i)
+            annotations_[emporteesAnnot_[i]].cadre = emporteesCadres_[i].translated(ecart);
+        for (int i = 0; i < emportesBlocs_.size(); ++i)
+            blocs_[emportesBlocs_[i]].cadre = emportesCadres_[i].translated(ecart);
+        if (!qFuzzyIsNull(ecart.x()) || !qFuzzyIsNull(ecart.y())) annotBougee_ = true;
         update();
         return;
     }
@@ -1073,6 +1460,10 @@ void ToileSimulink::mouseMoveEvent(QMouseEvent* evenement) {
     if (sous >= 0) {
         setCursor(blocs_[sous].sorties > 0 && presDesSorties(sous, ecran) ? Qt::CrossCursor
                                                                          : Qt::SizeAllCursor);
+    } else if (annotationSous(ecran) >= 0) {
+        setCursor(Qt::SizeAllCursor);
+    } else if (nomSous(ecran) >= 0) {
+        setCursor(Qt::IBeamCursor);
     } else {
         setCursor(Qt::ArrowCursor);
     }
@@ -1097,22 +1488,46 @@ void ToileSimulink::mouseReleaseEvent(QMouseEvent* evenement) {
                                nomPortPhysique(cible, code));
         return;
     }
+    if (evenement->button() == Qt::RightButton && droitLien_ >= 0) {
+        const int lien = droitLien_;
+        droitLien_ = -1;
+        if (droitGlisse_) {
+            droitApresBranche_ = true;
+            terminerFil(ecran);
+        } else if (droitMenuDiffere_ && lien < liens_.size()) {
+            lienChoisi_ = lien;
+            choisis_.clear();
+            update();
+            QMenu* menu = menuDuLien(lien, this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->popup(evenement->globalPosition().toPoint());
+        }
+        droitMenuDiffere_ = false;
+        droitGlisse_ = false;
+        return;
+    }
     if (filDepuis_ >= 0) {
-        const int cible = blocSous(ecran);
-        const int depuis = filDepuis_;
-        filDepuis_ = -1;
-        update();
-        if (cible < 0 || cible == depuis) {
-            emit etatChange(QStringLiteral("Le fil n'aboutit nulle part."));
-            return;
+        terminerFil(ecran);
+        return;
+    }
+    if (annotSaisie_ >= 0) {
+        annotSaisie_ = -1;
+        if (annotBougee_) {
+            QVector<int> ids;
+            QVector<QRectF> cadres;
+            for (int k : emporteesAnnot_) {
+                ids << annotations_[k].id;
+                cadres << annotations_[k].cadre;
+            }
+            QStringList noms;
+            QVector<QRectF> places;
+            for (int k : emportesBlocs_) {
+                noms << blocs_[k].nom;
+                places << blocs_[k].cadre;
+            }
+            emit annotationsDeplacees(ids, cadres, noms, places);
         }
-        if (entreesDe(cible) == 0) {
-            emit etatChange(QStringLiteral("« %1 » est une source : elle n'a pas "
-                                           "d'entrée.").arg(blocs_[cible].nom));
-            return;
-        }
-        emit lienDemande(blocs_[depuis].nom, blocs_[cible].nom,
-                         portVise(cible, ecran), filSortie_);
+        annotBougee_ = false;
         return;
     }
     if (saisi_ >= 0) {
@@ -1134,11 +1549,15 @@ void ToileSimulink::mouseReleaseEvent(QMouseEvent* evenement) {
         const QRectF pris = QRectF(elastiqueDe_, elastiqueA_).normalized();
         // Un rectangle d'un pixel est un clic, non une sélection : sans
         // ce garde-fou, cliquer sur le vide prendrait ce qui est dessous.
-        if (pris.width() > 3 && pris.height() > 3)
+        if (pris.width() > 3 && pris.height() > 3) {
             for (int k = 0; k < blocs_.size(); ++k)
                 if (pris.intersects(cadreEcran(blocs_[k].cadre)) &&
                     !choisis_.contains(k))
                     choisis_.push_back(k);
+            // Le cadre reste, avec ses points de suspension : la barre
+            // d'actions de Simulink, d'où l'on crée une zone.
+            actionCadre_ = pris;
+        }
         std::sort(choisis_.begin(), choisis_.end());
         annoncerChoix();
         update();
@@ -1147,12 +1566,114 @@ void ToileSimulink::mouseReleaseEvent(QMouseEvent* evenement) {
     QWidget::mouseReleaseEvent(evenement);
 }
 
+void ToileSimulink::terminerFil(const QPointF& ecran) {
+    const int cible = blocSous(ecran);
+    const int depuis = filDepuis_;
+    filDepuis_ = -1;
+    branche_ = false;
+    update();
+    if (depuis < 0 || depuis >= blocs_.size()) return;
+    if (cible < 0 || cible == depuis) {
+        emit etatChange(QStringLiteral("Le fil n'aboutit nulle part."));
+        return;
+    }
+    if (entreesDe(cible) == 0) {
+        emit etatChange(QStringLiteral("« %1 » est une source : elle n'a pas "
+                                       "d'entrée.").arg(blocs_[cible].nom));
+        return;
+    }
+    emit lienDemande(blocs_[depuis].nom, blocs_[cible].nom, portVise(cible, ecran),
+                     filSortie_);
+}
+
+// Une branche porte le signal du fil qu'on a pris : sa source, et le port
+// de sortie d'où il part. Elle se dessine depuis le point pris.
+void ToileSimulink::commencerBranche(int lien, const QPointF& ecran) {
+    if (lien < 0 || lien >= liens_.size()) return;
+    const LienToile& l = liens_[lien];
+    if (l.source < 1 || l.source > blocs_.size()) return;
+    filDepuis_ = l.source - 1;
+    filSortie_ = l.sortie;
+    branche_ = true;
+    brancheDepuis_ = versSchema(ecran);
+    filVers_ = ecran;
+    choisis_.clear();
+    lienChoisi_ = lien;
+    emit etatChange(QStringLiteral("Branche du signal de « %1 » : tirez jusqu'à l'entrée "
+                                   "d'un bloc.").arg(blocs_[filDepuis_].nom));
+    update();
+}
+
+// Les blocs choisis se relient au bloc CIBLE : chacun par sa première
+// sortie libre (la première s'il n'en a pas), sur la première entrée
+// libre de CIBLE, dans l'ordre où on les a choisis. CIBLE devient le choix,
+// si bien qu'un second Ctrl+clic prolonge la chaîne.
+void ToileSimulink::relierAuChoix(int cible) {
+    const int entrees = entreesDe(cible);
+    if (entrees <= 0) {
+        emit etatChange(QStringLiteral("« %1 » est une source : elle n'a pas "
+                                       "d'entrée.").arg(blocs_[cible].nom));
+        return;
+    }
+    QVector<bool> prise(entrees + 1, false);
+    for (const LienToile& l : liens_)
+        if (l.cible - 1 == cible && l.port >= 1 && l.port <= entrees) prise[l.port] = true;
+    QStringList sources;
+    QVector<int> ports, sorties;
+    int prochaine = 1;
+    for (int k : choisis_) {
+        if (k == cible || k < 0 || k >= blocs_.size() || blocs_[k].sorties <= 0) continue;
+        bool dejaRelie = false;
+        for (const LienToile& l : liens_)
+            dejaRelie = dejaRelie || (l.source - 1 == k && l.cible - 1 == cible);
+        if (dejaRelie) continue;
+        while (prochaine <= entrees && prise[prochaine]) ++prochaine;
+        if (prochaine > entrees) break;
+        int sortie = 1;
+        for (int s = 1; s <= blocs_[k].sorties; ++s) {
+            bool occupee = false;
+            for (const LienToile& l : liens_)
+                occupee = occupee || (l.source - 1 == k && l.sortie == s);
+            if (!occupee) {
+                sortie = s;
+                break;
+            }
+        }
+        sources << blocs_[k].nom;
+        ports << prochaine;
+        sorties << sortie;
+        prise[prochaine] = true;
+    }
+    choisis_ = {cible};
+    lienChoisi_ = -1;
+    update();
+    if (sources.isEmpty()) {
+        emit etatChange(QStringLiteral("Rien à relier : « %1 » n'a plus d'entrée libre, "
+                                       "ou les blocs choisis y sont déjà reliés.")
+                            .arg(blocs_[cible].nom));
+        return;
+    }
+    emit liensDemandes(sources, blocs_[cible].nom, ports, sorties);
+}
+
 void ToileSimulink::mouseDoubleClickEvent(QMouseEvent* evenement) {
     const int sous = blocSous(evenement->position());
     if (sous >= 0) {
         choisis_ = {sous};
         update();
         emit blocOuvert(blocs_[sous].nom);
+        return;
+    }
+    const int nomme = nomSous(evenement->position());
+    if (nomme >= 0) {
+        commencerRenommage(blocs_[nomme].nom);
+        return;
+    }
+    // Une annotation, ou le titre d'une zone : on en retape le texte.
+    const int annotation = annotationSous(evenement->position());
+    if (annotation >= 0) {
+        annotSaisie_ = -1;
+        commencerEdition(annotations_[annotation].id);
         return;
     }
     if (lienSous(evenement->position()) < 0 && connexionSous(evenement->position()) < 0) {
@@ -1183,6 +1704,24 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
         }
         return;
     }
+    // Ctrl+G : un sous-système à partir de la sélection.
+    if (evenement->modifiers() == Qt::ControlModifier && evenement->key() == Qt::Key_G) {
+        if (!choisis_.isEmpty()) emit sousSystemeDemande(blocsChoisis());
+        return;
+    }
+    // F2 : renommer le bloc choisi.
+    if (evenement->key() == Qt::Key_F2 && evenement->modifiers() == Qt::NoModifier) {
+        if (choisis_.size() == 1) commencerRenommage(blocChoisi());
+        else if (choisis_.isEmpty() && annotChoisie_ >= 0)
+            commencerEdition(annotations_[annotChoisie_].id);
+        return;
+    }
+    // Entrée sur une sélection tracée vide : l'option en tête, la zone.
+    if ((evenement->key() == Qt::Key_Return || evenement->key() == Qt::Key_Enter) &&
+        !actionCadre_.isNull() && choisis_.isEmpty()) {
+        creerZone(actionCadre_);
+        return;
+    }
     if (evenement->matches(QKeySequence::Copy) || evenement->matches(QKeySequence::Cut)) {
         if (!choisis_.isEmpty()) {
             if (evenement->matches(QKeySequence::Copy)) emit copieDemandee(blocsChoisis());
@@ -1203,6 +1742,11 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
         return;
     }
     if (evenement->key() == Qt::Key_Delete || evenement->key() == Qt::Key_Backspace) {
+        // Une zone choisie seule part sans ce qu'elle contient.
+        if (choisis_.isEmpty() && annotChoisie_ >= 0 && annotChoisie_ < annotations_.size()) {
+            emit annotationSupprimee(annotations_[annotChoisie_].id);
+            return;
+        }
         if (!choisis_.isEmpty()) {
             emit blocsSupprimes(blocsChoisis());
             return;
@@ -1229,7 +1773,12 @@ void ToileSimulink::keyPressEvent(QKeyEvent* evenement) {
         connexionChoisie_ = -1;
         physDepuis_ = -1;
         filDepuis_ = -1;
+        branche_ = false;
+        droitLien_ = -1;
         elastique_ = false;
+        annotChoisie_ = -1;
+        annotSaisie_ = -1;
+        actionCadre_ = QRectF();
         update();
         annoncerChoix();
         return;
@@ -1248,4 +1797,298 @@ void ToileSimulink::dragEnterEvent(QDragEnterEvent* evenement) {
 void ToileSimulink::dropEvent(QDropEvent* evenement) {
     emit blocDepose(versSchema(evenement->position()));
     evenement->acceptProposedAction();
+}
+
+// --- les annotations et les zones -------------------------------------------
+
+void ToileSimulink::preparerChamp() {
+    if (champNom_) return;
+    champNom_ = new QLineEdit(this);
+    champNom_->setObjectName(QStringLiteral("renommageBloc"));
+    connect(champNom_, &QLineEdit::returnPressed, this, &ToileSimulink::validerRenommage);
+    connect(champNom_, &QLineEdit::editingFinished, this, &ToileSimulink::validerRenommage);
+    champNom_->installEventFilter(this);
+}
+
+QVector<int> ToileSimulink::numerosAnnotations() const {
+    QVector<int> ids;
+    for (const AnnotationToile& a : annotations_) ids << a.id;
+    return ids;
+}
+
+int ToileSimulink::rangAnnotation(int id) const {
+    for (int k = 0; k < annotations_.size(); ++k)
+        if (annotations_[k].id == id) return k;
+    return -1;
+}
+
+QRectF ToileSimulink::cadreAnnotationEcran(int id) const {
+    const int k = rangAnnotation(id);
+    return k < 0 ? QRectF() : cadreAnnotation(k);
+}
+
+int ToileSimulink::annotationChoisie() const {
+    return (annotChoisie_ >= 0 && annotChoisie_ < annotations_.size())
+               ? annotations_[annotChoisie_].id
+               : 0;
+}
+
+// Le cadre d'une annotation à l'écran : celui que porte le modèle, élargi
+// à son texte quand le texte déborde. Pour une zone, le cadre seul.
+QRectF ToileSimulink::cadreAnnotation(int k) const {
+    const AnnotationToile& a = annotations_[k];
+    const QRectF r = cadreEcran(a.cadre);
+    if (a.zone || a.texte.isEmpty()) return r;
+    const QFontMetricsF mesure(policeAnnotation(font(), echelle_));
+    const QRectF texte = mesure.boundingRect(QRectF(r.topLeft(), QSizeF(1e5, 1e5)),
+                                             Qt::AlignLeft | Qt::AlignTop, a.texte);
+    return r.united(texte);
+}
+
+// Le titre d'une zone : une bande en haut, où le texte s'écrit à gauche.
+QRectF ToileSimulink::bandeauZone(int k) const {
+    const QRectF r = cadreEcran(annotations_[k].cadre);
+    const double h = QFontMetricsF(policeAnnotation(font(), echelle_)).height() + 4;
+    return QRectF(r.left(), r.top(), r.width(), qMin(h, r.height()));
+}
+
+// Ce qu'on prend sous la souris : une annotation de texte n'importe où sur
+// elle ; une zone par son bord ou son titre seulement, puisque son dedans
+// est de la toile où l'on pose et où l'on trace des sélections.
+int ToileSimulink::annotationSous(const QPointF& ecran) const {
+    for (int k = annotations_.size() - 1; k >= 0; --k)
+        if (!annotations_[k].zone && cadreAnnotation(k).adjusted(-2, -2, 2, 2).contains(ecran))
+            return k;
+    for (int k = annotations_.size() - 1; k >= 0; --k) {
+        if (!annotations_[k].zone) continue;
+        const QRectF r = cadreEcran(annotations_[k].cadre);
+        const bool surLeBord =
+            r.adjusted(-5, -5, 5, 5).contains(ecran) && !r.adjusted(5, 5, -5, -5).contains(ecran);
+        if (surLeBord || bandeauZone(k).contains(ecran)) return k;
+    }
+    return -1;
+}
+
+void ToileSimulink::dessinerAnnotation(QPainter& peintre, int k) const {
+    const AnnotationToile& a = annotations_[k];
+    const bool choisie = (k == annotChoisie_);
+    const QFont avant = peintre.font();
+    peintre.setFont(policeAnnotation(font(), echelle_));
+    if (a.zone) {
+        const QRectF r = cadreEcran(a.cadre);
+        peintre.setPen(QPen(choisie ? kChoix : kBordZone, choisie ? 2.0 : 1.0));
+        peintre.setBrush(kFondZone);
+        peintre.drawRect(r);
+        peintre.setBrush(Qt::NoBrush);
+        if (!a.texte.isEmpty()) {
+            peintre.setPen(kTitreZone);
+            peintre.drawText(bandeauZone(k).adjusted(4, 2, -4, 0),
+                             Qt::AlignLeft | Qt::AlignTop | Qt::TextSingleLine, a.texte);
+        }
+    } else {
+        const QRectF r = cadreAnnotation(k);
+        Qt::Alignment sens = Qt::AlignLeft;
+        if (a.alignement == QLatin1String("center")) sens = Qt::AlignHCenter;
+        else if (a.alignement == QLatin1String("right")) sens = Qt::AlignRight;
+        peintre.setPen(kTrait);
+        peintre.drawText(r, sens | Qt::AlignTop, a.texte);
+        if (choisie || a.texte.isEmpty()) {
+            peintre.setPen(QPen(choisie ? kChoix : kGrille.darker(130), 1.0, Qt::DashLine));
+            peintre.drawRect(r.adjusted(-2, -2, 2, 2));
+        }
+    }
+    peintre.setFont(avant);
+}
+
+// Prendre une annotation : elle devient le choix, et on la déplace en
+// glissant. Une zone emporte ce qu'elle contient, blocs et annotations,
+// sauf avec Alt (SEULE) ; un clic sur le titre d'une zone déjà choisie en
+// retape le texte.
+void ToileSimulink::prendreAnnotation(int k, const QPointF& ecran, bool seule) {
+    const AnnotationToile& a = annotations_[k];
+    if (k == annotChoisie_ && a.zone && bandeauZone(k).contains(ecran)) {
+        commencerEdition(a.id);
+        return;
+    }
+    annotChoisie_ = k;
+    choisis_.clear();
+    lienChoisi_ = -1;
+    connexionChoisie_ = -1;
+    annotSaisie_ = k;
+    annotDepart_ = versSchema(ecran);
+    annotBougee_ = false;
+    emporteesAnnot_ = {k};
+    emporteesCadres_ = {a.cadre};
+    emportesBlocs_.clear();
+    emportesCadres_.clear();
+    if (a.zone && !seule) {
+        for (int j = 0; j < blocs_.size(); ++j)
+            if (a.cadre.contains(blocs_[j].cadre)) {
+                emportesBlocs_ << j;
+                emportesCadres_ << blocs_[j].cadre;
+            }
+        for (int j = 0; j < annotations_.size(); ++j)
+            if (j != k && a.cadre.contains(annotations_[j].cadre)) {
+                emporteesAnnot_ << j;
+                emporteesCadres_ << annotations_[j].cadre;
+            }
+    }
+    emit choixChange();
+    emit etatChange(a.zone ? QStringLiteral("Zone choisie. Glissez son bord pour la déplacer "
+                                            "avec ce qu'elle contient (Alt : elle seule), "
+                                            "cliquez son titre pour le changer, « Suppr » "
+                                            "l'enlève sans son contenu.")
+                           : QStringLiteral("Annotation choisie. Glissez-la pour la déplacer, "
+                                            "double-cliquez pour en changer le texte, "
+                                            "« Suppr » l'enlève."));
+    update();
+}
+
+void ToileSimulink::commencerEdition(int id) {
+    const int k = rangAnnotation(id);
+    if (k < 0) return;
+    preparerChamp();
+    renomme_.clear();
+    choisis_.clear();
+    annotChoisie_ = k;
+    annotEditee_ = id;
+    const AnnotationToile& a = annotations_[k];
+    const QRectF r = a.zone ? bandeauZone(k) : cadreAnnotation(k);
+    const double l = qMax(r.width(), 160.0);
+    champNom_->setAlignment(Qt::AlignLeft);
+    champNom_->setGeometry(QRectF(r.left(), r.top() - 3, l, qMax(r.height(), 18.0) + 6).toRect());
+    champNom_->setText(a.texte);
+    champNom_->selectAll();
+    champNom_->show();
+    champNom_->setFocus();
+    emit etatChange(a.zone ? QStringLiteral("Tapez le titre de la zone, Entrée pour le garder.")
+                           : QStringLiteral("Tapez le texte de l'annotation, Entrée pour le "
+                                            "garder, Échap pour renoncer."));
+    update();
+}
+
+// La barre d'actions d'une sélection tracée : une zone, et, si des blocs
+// sont pris, un sous-système.
+QMenu* ToileSimulink::menuDeSelection(QWidget* parent) {
+    auto* menu = new QMenu(parent);
+    menu->setObjectName(QStringLiteral("actionsSelection"));
+    const QRectF cadre = actionCadre_;
+    if (choisis_.isEmpty()) {
+        menu->addAction(QStringLiteral("Zone"), this, [this, cadre] { creerZone(cadre); });
+    } else {
+        menu->addAction(QStringLiteral("Créer une zone"), this,
+                        [this, cadre] { creerZone(cadre); });
+        const QStringList noms = blocsChoisis();
+        menu->addAction(QStringLiteral("Créer un sous-système\tCtrl+G"), this, [this, noms] {
+            actionCadre_ = QRectF();
+            update();
+            emit sousSystemeDemande(noms);
+        });
+    }
+    return menu;
+}
+
+void ToileSimulink::creerZone(const QRectF& cadre) {
+    QRectF zone(versSchema(cadre.topLeft()), versSchema(cadre.bottomRight()));
+    // Ce qu'on a pris y entre en entier, nom du bloc compris.
+    for (int k : choisis_)
+        if (k >= 0 && k < blocs_.size())
+            zone = zone.united(blocs_[k].cadre.adjusted(-0.3, -0.6, 0.3, 0.6));
+    actionCadre_ = QRectF();
+    attendreTexte();
+    update();
+    emit zoneDemandee(zone);
+}
+
+void ToileSimulink::attendreTexte() {
+    idsAvantZone_ = numerosAnnotations();
+    titreAttendu_ = true;
+}
+
+// --- les valeurs des ports ----------------------------------------------------
+
+QString ToileSimulink::portDuLien(int lien) const {
+    if (lien < 0 || lien >= liens_.size()) return QString();
+    const LienToile& l = liens_[lien];
+    if (l.source < 1 || l.source > blocs_.size()) return QString();
+    return QStringLiteral("%1:%2").arg(blocs_[l.source - 1].nom).arg(l.sortie);
+}
+
+// Les valeurs arrivent avec chaque schéma. Une simulation qui a avancé
+// donne une valeur aux étiquettes qui n'en avaient pas encore. C'est le
+// compte de ses avancées qui le dit, et non l'instant : le premier pas
+// s'arrête à l'instant initial, T=0 comme avant lui.
+void ToileSimulink::definirValeurs(const QMap<QString, QString>& valeurs, bool simulation,
+                                   int course, int avancees) {
+    const QPair<int, int> etape = simulation ? qMakePair(course, avancees) : qMakePair(0, 0);
+    if (etape != etapeValeurs_) sansDonnee_.clear();
+    if (!simulation) {
+        // Sans simulation, une étiquette attend la prochaine.
+        sansDonnee_ = etiquettes_;
+    }
+    valeurs_ = valeurs;
+    simulationEnCours_ = simulation;
+    etapeValeurs_ = etape;
+    update();
+}
+
+// Une étiquette posée montre « pas encore de donnée » jusqu'à ce que la
+// simulation avance (« the label initially shows no data yet ») ; ôtée,
+// elle ne garde rien.
+void ToileSimulink::basculerEtiquette(int lien) {
+    const QString port = portDuLien(lien);
+    if (port.isEmpty()) return;
+    if (etiquettes_.contains(port)) {
+        etiquettes_.removeAll(port);
+        sansDonnee_.removeAll(port);
+        emit etatChange(QStringLiteral("Étiquette de valeur ôtée du signal de %1.").arg(port));
+    } else {
+        etiquettes_ << port;
+        sansDonnee_ << port;
+        emit etatChange(QStringLiteral("Étiquette de valeur posée sur le signal de %1 ; "
+                                       "elle se remplit quand la simulation avance.")
+                            .arg(port));
+    }
+    update();
+}
+
+QString ToileSimulink::texteEtiquette(const QString& port) const {
+    if (sansDonnee_.contains(port) || !simulationEnCours_)
+        return QStringLiteral("pas encore de donnée");
+    // Un port que la simulation ne range pas à part — la sortie d'un
+    // sous-système, que le schéma aplati ne garde pas — est inaccessible.
+    return valeurs_.value(port, QStringLiteral("inaccessible"));
+}
+
+void ToileSimulink::dessinerEtiquettes(QPainter& peintre, double basRetour) const {
+    if (etiquettes_.isEmpty()) return;
+    peintre.save();
+    QFont police = font();
+    police.setPixelSize(qMax(8, int(std::lround(0.28 * echelle_))));
+    peintre.setFont(police);
+    const QFontMetricsF mesure(police);
+    for (const QString& port : etiquettes_) {
+        int lien = -1;
+        for (int k = 0; k < liens_.size() && lien < 0; ++k)
+            if (portDuLien(k) == port) lien = k;
+        if (lien < 0) continue;
+        const QVector<QPointF> points = traceLien(liens_[lien], basRetour);
+        if (points.size() < 2) continue;
+        const QPointF source = versEcran(points[0]);
+        const QString texte = texteEtiquette(port);
+        const double l = mesure.horizontalAdvance(texte) + 8;
+        const double h = mesure.height() + 4;
+        // Au-dessus du nom du signal, s'il en a un.
+        const double hauteurNom = liens_[lien].nom.isEmpty() ? 0.0 : 0.35 * echelle_;
+        const QRectF cadre(source.x() + 0.2 * echelle_,
+                           source.y() - 0.3 * echelle_ - hauteurNom - h, l, h);
+        peintre.setPen(QPen(QColor(0x8c, 0x8c, 0x8c), 1.0));
+        peintre.setBrush(QColor(0xff, 0xfb, 0xe6));
+        peintre.drawRoundedRect(cadre, 3, 3);
+        peintre.drawLine(QPointF(cadre.left() + 4, cadre.bottom()),
+                         QPointF(source.x() + 0.12 * echelle_, source.y()));
+        peintre.setPen(kTrait);
+        peintre.drawText(cadre, Qt::AlignCenter, texte);
+    }
+    peintre.restore();
 }
