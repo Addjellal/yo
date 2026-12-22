@@ -445,9 +445,11 @@ function ds = journal(c, T, J, instants)
             if strcmp(reglage.DataLoggingLimitDataPoints, 'on')
                 rangs = rangs(max(1, end - str2double(reglage.DataLoggingMaxPoints) + 1):end);
             end
-            valeurs = mettreEnForme(donnees(:, rangs), R.dims, numel(rangs));
             type = c.typePort(c.portDebut(k) + reglage.Port - 1);
-            if type > 200
+            if isempty(R.tailles)
+                valeurs = mettreEnForme(donnees(:, rangs), R.dims, numel(rangs));
+            end
+            if type > 200 && isempty(R.tailles)
                 % un signal énuméré se journalise en membres de son type
                 valeurs = matlibre_sl_types('convertir', type, valeurs);
             end
@@ -461,7 +463,12 @@ function ds = journal(c, T, J, instants)
             element.BlockPath = c.chemins{k};
             element.PortType = 'outport';
             element.PortIndex = reglage.Port;
-            serie = timeseries(valeurs, instants(rangs), 'Name', nom);
+            if isempty(R.tailles)
+                serie = timeseries(valeurs, instants(rangs), 'Name', nom);
+            else
+                serie = matlibre_sl_taille('serie', J.releve, R, rangs, instants(rangs), ...
+                                           type, nom);
+            end
             element.Values = serie;
             ds = ds.addElement(element, nom);
         end

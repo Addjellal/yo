@@ -1650,7 +1650,7 @@ refus90 = {
     {'NumberOfDimensions', 1, 'IndexOptionArray', {'Index vector (dialog)'}, ...
      'IndexParamArray', {9}}, 'Simulink:Selector:IndexOutOfRange'
     {'NumberOfDimensions', 1, 'IndexOptionArray', {'Starting and ending indices (port)'}}, ...
-        'Simulink:blocks:SelectorVariableSize'
+        'Simulink:blocks:SelectorStartEnd'
     {'NumberOfDimensions', 3}, 'Simulink:blocks:SelectorDimensions'
     {'NumberOfDimensions', 1, 'IndexOptionArray', {'Choix inconnu'}}, ...
         'Simulink:blocks:SelectorIndexOptions'
@@ -1659,7 +1659,7 @@ for q = 1:size(refus90, 1)
     m90 = new_system('refus90');
     m90 = add_block(m90, 'constant', 'u', 'Value', (1:4)');
     m90 = add_block(m90, 'selector', 's', refus90{q, 1}{:});
-    m90 = add_block(m90, 'terminator', 't');
+    m90 = add_block(m90, 'outport', 't');
     m90 = add_line(add_line(m90, 'u', 's'), 's', 't');
     vu90 = '';
     message90 = '';

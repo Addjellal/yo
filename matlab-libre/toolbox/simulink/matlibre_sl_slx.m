@@ -1532,10 +1532,36 @@ function t = texteValeur(v)
     elseif iscellstr(v)
         t = ['{' strjoin(cellfun(@(c) ['''' strrep(c, '''', '''''') ''''], v, ...
                                  'UniformOutput', false), ', ') '}'];
+    elseif iscell(v)
+        t = texteCellule(v);
     elseif isobject(v) && isenum(v)
         t = matlibre_sl_types('texte', v);   % un membre : 'Couleur.Rouge'
     else
         t = '';
+    end
+end
+
+% Une cellule de textes et de nombres, en l'expression qui la refait :
+% « {'y', [5 1]; 'z', 3} » ; vide si une valeur ne s'écrit pas.
+function t = texteCellule(v)
+    t = '';
+    rangees = cell(1, size(v, 1));
+    for i = 1:size(v, 1)
+        morceaux = cell(1, size(v, 2));
+        for j = 1:size(v, 2)
+            x = v{i, j};
+            if ischar(x) || isstring(x)
+                morceaux{j} = ['''' strrep(char(x), '''', '''''') ''''];
+            elseif (isnumeric(x) || islogical(x)) && ndims(x) <= 2
+                morceaux{j} = mat2str(double(x), 17);
+            else
+                return
+            end
+        end
+        rangees{i} = strjoin(morceaux, ', ');
+    end
+    if ~isempty(v)
+        t = ['{' strjoin(rangees, '; ') '}'];
     end
 end
 

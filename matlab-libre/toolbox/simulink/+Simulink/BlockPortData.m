@@ -10,7 +10,12 @@ classdef BlockPortData < handle
 %      DatatypeID         0          0 : double
 %      Complexity         'Real'
 %      SamplingMode       'Sample'
-%      DimensionsMode     'Fixed'
+%      DimensionsMode     'Fixed'    'Variable' : un signal dont la taille
+%                                    change en cours de simulation,
+%                                    Dimensions étant la plus grande
+%      CurrentDimensions  []         les dimensions du moment, à lire pour
+%                                    une entrée, à poser pour une sortie de
+%                                    taille variable
 %
 %   Exemple :
 %      p = Simulink.BlockPortData;
@@ -26,5 +31,6 @@ classdef BlockPortData < handle
         Complexity = 'Real'
         SamplingMode = 'Sample'
         DimensionsMode = 'Fixed'
+        CurrentDimensions = []
     end
 end

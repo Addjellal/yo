@@ -829,7 +829,8 @@ function modele = deplier(modele, k)
             revient = isfield(interieur.parametres, 'OutputWhenDisabled') && ...
                       strcmpi(char(interieur.parametres.OutputWhenDisabled), 'reset');
             modele.blocs{n + sorties(j)}.sortieConditionnelle = ...
-                struct('initiale', {initiale}, 'revient', revient);
+                struct('initiale', {initiale}, 'revient', revient, ...
+                       'dite', isfield(interieur.parametres, 'InitialOutput'));
         end
         modele.blocs{n + sorties(j)}.type = 'signalconversion';
         modele.blocs{n + sorties(j)}.parametres = typeDuPort(interieur.parametres);
@@ -924,6 +925,10 @@ function p = typeDuPort(parametres)
     if isfield(parametres, 'OutDataTypeStr') && ...
        ~isempty(matlibre_sl_bus('type', parametres.OutDataTypeStr))
         p.OutDataTypeStr = parametres.OutDataTypeStr;
+    end
+    % ce que le port exige de la taille de son signal
+    if isfield(parametres, 'VarSizeSig')
+        p.VarSizeSig = parametres.VarSizeSig;
     end
 end
 
@@ -1317,6 +1322,37 @@ function p = parametresDeGarde(interne, controles)
         if isfield(q, 'InitializeStates') && strcmpi(char(q.InitializeStates), 'reset')
             p.Reset = 1;
         end
+    end
+    p.PropagateVarSize = quandLireTailles(interne, controles, p.Trigger);
+end
+
+% Quand le sous-système relit la taille des signaux de taille variable qui
+% y entrent, d'après le PropagateVarSize du port qui en décide : celui
+% d'activation s'il en a un, sinon celui d'appel de fonction — pour un
+% front, Simulink n'a pas ce réglage : à chaque exécution —, d'action ou
+% de remise.
+function quand = quandLireTailles(interne, controles, front)
+    quand = 'During execution';
+    if controles.enable > 0
+        port = controles.enable;
+        defaut = 'Only when enabling';
+    elseif controles.trigger > 0
+        if ~strcmp(front, 'function-call')
+            return
+        end
+        port = controles.trigger;
+        defaut = 'During execution';
+    elseif controles.action > 0
+        port = controles.action;
+        defaut = 'Only when execution is resumed';
+    else
+        port = controles.reset;
+        defaut = 'During execution';
+    end
+    quand = defaut;
+    q = interne.blocs{port}.parametres;
+    if isfield(q, 'PropagateVarSize')
+        quand = char(q.PropagateVarSize);
     end
 end
 

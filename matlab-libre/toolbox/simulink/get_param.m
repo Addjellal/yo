@@ -32,6 +32,9 @@ function valeur = get_param(modele, nom, parametre)
 %     CompiledPortComplexSignals  la largeur, les dimensions ([nombre de
 %                   dimensions, dimensions...] par port), le type et la
 %                   complexité de ses ports, Inport et Outport
+%     CompiledPortDimensionsMode  par port, 1 si le signal est de taille
+%                   variable — ses dimensions sont alors les plus grandes —,
+%                   0 sinon
 %
 %   GET_PARAM(MODELE,'ModelWorkspace') rend l'espace de travail du modèle,
 %   un Simulink.ModelWorkspace, dont les variables passent avant celles de
@@ -285,7 +288,8 @@ function valeur = parametresObjet(entree)
     end
     for nom = {'Parent', 'BlockType', 'Ports', 'PortHandles', 'LinkStatus', 'ReferenceBlock', ...
                'DialogParameters', 'ObjectParameters', 'CompiledSampleTime', ...
-               'CompiledPortWidths', 'CompiledPortDimensions', 'CompiledPortDataTypes', ...
+               'CompiledPortWidths', 'CompiledPortDimensions', 'CompiledPortDimensionsMode', ...
+               'CompiledPortDataTypes', ...
                'CompiledPortComplexSignals'}
         valeur.(nom{1}) = struct('Type', 'string', 'Enum', {{}}, 'Attributes', {{'read-only'}});
     end
@@ -323,6 +327,9 @@ function valeur = compile(modele, nom, champ)
             valeur = struct('Inport', largeurs(c, entrees), 'Outport', largeurs(c, sorties));
         case 'compiledportdimensions'
             valeur = struct('Inport', dimensions(c, entrees), 'Outport', dimensions(c, sorties));
+        case 'compiledportdimensionsmode'
+            % 1 pour un signal de taille variable, 0 sinon
+            valeur = struct('Inport', modes(c, entrees), 'Outport', modes(c, sorties));
         case 'compiledportdatatypes'
             valeur = struct('Inport', {typesDesPorts(c, entrees)}, ...
                             'Outport', {typesDesPorts(c, sorties)});
@@ -358,6 +365,11 @@ function d = dimensions(c, ports)
             d = [d, numel(taille), taille]; %#ok<AGROW>
         end
     end
+end
+
+function m = modes(c, ports)
+    m = zeros(1, numel(ports));
+    m(ports > 0) = c.varSize(ports(ports > 0));
 end
 
 function t = typesDesPorts(c, ports)

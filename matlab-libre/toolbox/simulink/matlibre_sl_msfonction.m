@@ -24,6 +24,12 @@ function varargout = matlibre_sl_msfonction(action, varargin)
 %   Derivatives et Update à l'instant T, les entrées U (une cellule, un
 %   vecteur par port) et l'état continu X posés sur le bloc.
 %
+%   Pour les signaux de taille variable, V = MATLIBRE_SL_MSFONCTION(
+%   'variables',CODE,E) dit lesquelles de ses sorties changent de taille
+%   quand ses entrées E le font, MATLIBRE_SL_MSFONCTION('taille',CODE,J,D)
+%   lui donne les dimensions du moment de l'entrée J, et l'action 'sorties'
+%   rend en second celles de ses sorties.
+%
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 %
 %   Exemple :
@@ -42,7 +48,11 @@ function varargout = matlibre_sl_msfonction(action, varargin)
         case 'demarrer'
             varargout{1} = demarrer(varargin{:});
         case 'sorties'
-            varargout{1} = sorties(varargin{:});
+            [varargout{1:2}] = sorties(varargin{:});
+        case 'variables'
+            varargout{1} = variables(varargin{:});
+        case 'taille'
+            donnerTaille(varargin{:});
         case 'derivees'
             varargout{1} = derivees(varargin{:});
         case 'maj'
@@ -149,6 +159,56 @@ function ds = dimensions(code, dE, chemin)
         end
         ds{j} = enLignes(voulu);
     end
+    for j = 1:bloc.NumInputPorts
+        bloc.InputPort(j).CurrentDimensions = bloc.InputPort(j).Dimensions;
+    end
+    for j = 1:bloc.NumOutputPorts
+        bloc.OutputPort(j).CurrentDimensions = bloc.OutputPort(j).Dimensions;
+    end
+end
+
+% Les sorties dont la taille change quand les entrées E le font : celles que
+% la S-fonction déclare variables, et celles qui suivent une de ces entrées.
+function v = variables(code, e)
+    bloc = code.bloc;
+    for j = find(e)
+        if isfield(bloc.Methodes, 'SetInputPortDimensionsMode')
+            f = bloc.Methodes.SetInputPortDimensionsMode;
+            try
+                f(bloc, j, 'Variable');
+            catch err
+                error('Simulink:blocks:SFunctionMethodError', ...
+                      ['S-function ''%s'' of block ''%s'' fails in ' ...
+                       'SetInputPortDimensionsMode: %s'], code.nom, code.chemin, err.message);
+            end
+        end
+        if ~strcmpi(char(bloc.InputPort(j).DimensionsMode), 'Variable')
+            error('Simulink:Engine:VariableSizeSignalNotSupported', ...
+                  ['Input %d of S-function ''%s'' (block ''%s'') receives a variable-size ' ...
+                   'signal: the S-function must accept it in its SetInputPortDimensionsMode ' ...
+                   'method.'], j, code.nom, code.chemin);
+        end
+    end
+    v = false(1, bloc.NumOutputPorts);
+    for q = 1:bloc.NumOutputPorts
+        v(q) = strcmpi(char(bloc.OutputPort(q).DimensionsMode), 'Variable');
+    end
+    for r = 1:numel(bloc.ReglesTaille)
+        R = bloc.ReglesTaille(r);
+        if any(e(R.entrees))
+            v(R.sortie) = true;
+        end
+    end
+end
+
+% Un port de dimension 3 dit sa taille du moment par un nombre, un port de
+% dimensions [2 3] par deux.
+function donnerTaille(code, j, d)
+    port = code.bloc.InputPort(j);
+    if isscalar(port.Dimensions)
+        d = prod(d);
+    end
+    port.CurrentDimensions = d;
 end
 
 function x0 = demarrer(code, chemin) %#ok<INUSD>
@@ -178,7 +238,7 @@ function poser(code, t, u, x)
     bloc.CurrentTime = t;
     for j = 1:bloc.NumInputPorts
         valeur = u{j};
-        d = enLignes(bloc.InputPort(j).Dimensions);
+        d = enLignes(bloc.InputPort(j).CurrentDimensions);
         if prod(d) == numel(valeur)
             valeur = reshape(valeur, d);
         end
@@ -189,14 +249,25 @@ function poser(code, t, u, x)
     end
 end
 
-function s = sorties(code, t, u, x)
+function [s, tailles] = sorties(code, t, u, x)
     poser(code, t, u, x);
-    appeler(code, 'Outputs', sprintf(' a t = %g', t));
     bloc = code.bloc;
+    for r = 1:numel(bloc.ReglesTaille)
+        R = bloc.ReglesTaille(r);
+        if isempty(R.regle)
+            bloc.OutputPort(R.sortie).CurrentDimensions = ...
+                bloc.InputPort(R.entrees).CurrentDimensions;
+        else
+            R.regle(bloc, R.sortie, R.entrees);
+        end
+    end
+    appeler(code, 'Outputs', sprintf(' a t = %g', t));
     s = cell(1, bloc.NumOutputPorts);
+    tailles = s;
     for j = 1:bloc.NumOutputPorts
         y = double(bloc.OutputPort(j).Data);
-        attendu = prod(enLignes(bloc.OutputPort(j).Dimensions));
+        tailles{j} = enLignes(bloc.OutputPort(j).CurrentDimensions);
+        attendu = prod(tailles{j});
         if numel(y) ~= attendu
             error('Simulink:blocks:SFunctionOutputDimensions', ...
                   ['S-function ''%s'' of block ''%s'' sets %d value(s) on its output %d, ' ...

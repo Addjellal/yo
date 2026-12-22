@@ -126,7 +126,7 @@ function T = preparer(c)
     T.saturerK = c.saturerK;
     % Les plages [OutMin, OutMax] : la sortie du bloc, ou l'entrée d'un
     % Outport, élément par élément.
-    T.plages = struct('k', {}, 'a', {}, 'b', {}, 'bas', {}, 'haut', {});
+    T.plages = struct('k', {}, 'a', {}, 'b', {}, 'bas', {}, 'haut', {}, 'taille', {});
     if isfield(c, 'plage')
         for k = 1:c.n
             P = c.plage{k};
@@ -139,9 +139,11 @@ function T = preparer(c)
                 end
                 a = c.inA{k}(1);
                 b = c.inB{k}(1);
+                taille = c.tA(c.entrees{k}(1));
             elseif c.nOut(k) >= 1
                 a = c.oA(k);
                 b = c.oB(k);
+                taille = c.tA(c.portDebut(k));
             else
                 continue
             end
@@ -152,7 +154,7 @@ function T = preparer(c)
                        'element of its signal, which has %d.'], c.chemins{k}, w);
             end
             T.plages(end + 1) = struct('k', k, 'a', a, 'b', b, 'bas', P.bas + zeros(w, 1), ...
-                                       'haut', P.haut + zeros(w, 1));
+                                       'haut', P.haut + zeros(w, 1), 'taille', taille);
         end
     end
     T.nom = c.nom;
@@ -267,6 +269,7 @@ function T = preparer(c)
             end
         end
     end
+    T = preparerTailles(T, c);
     T.revient = false(1, n);
     % l'instant d'où reprend un état de fonctionnement : les blocs MATLAB
     % Function y ont déjà calculé — leur sortie et leur mémoire sont celles
@@ -281,7 +284,12 @@ function T = preparer(c)
             if isempty(valeur)
                 valeur = 0;
             end
-            valeur = valeur + zeros(w, 1);
+            if T.tA(c.portDebut(k)) > 0
+                [valeur, T.tInitiale{k}] = sortieInitiale(T, c, k, w);
+                T.V0(T.tA(c.portDebut(k)) + (0:numel(T.tInitiale{k}) - 1)) = T.tInitiale{k};
+            else
+                valeur = valeur + zeros(w, 1);
+            end
             T.V0(c.oA(k):c.oB(k)) = valeur;
             T.revient(k) = c.sortieCond{k}.revient;
             T.initiale{k} = valeur;
@@ -350,6 +358,13 @@ function T = preparer(c)
         if T.retardAvance(k) && (c.seg{k}(4) ~= 0 || c.seg{k}(5) > 0 || c.seg{k}(6) ~= 0)
             T.reinit(end + 1) = k;
         end
+    end
+    % Les gardes qui figent les tailles : dans Z, si elles sont lues, puis
+    % celles qu'elles ont lues.
+    T.zTaille = zeros(1, n);
+    for g = find(T.propage > 0)
+        T.zTaille(g) = numel(T.Z0) + 1;
+        T.Z0 = [T.Z0; 0; zeros(numel(T.lues{g}), 1)];
     end
     T.aRemettre = ~isempty(T.remises) || ~isempty(T.reinit) || ~isempty(T.remisesPort);
     T.h = c.pas;
@@ -603,17 +618,19 @@ function T = preparer(c)
     % Le relevé : pour chaque port de sortie, sa valeur ; pour un bloc
     % sans sortie, ce qui arrive à ses entrées.
     T.journal = zeros(0, 1);
-    T.releves = struct('bloc', {}, 'port', {}, 'entree', {}, 'dims', {}, 'lignes', {});
+    T.releves = struct('bloc', {}, 'port', {}, 'entree', {}, 'dims', {}, 'lignes', {}, ...
+                       'tailles', {}, 'feuilles', {});
     for k = 1:n
         enCours(k);
         if c.nOut(k) >= 1
             for q = 1:c.nOut(k)
                 gp = c.portDebut(k) + q - 1;
-                T = releve(T, k, q, false, c.dims{gp}, (c.vA(gp):c.vB(gp)).');
+                T = releve(T, k, q, false, c.dims{gp}, (c.vA(gp):c.vB(gp)).', gp, c);
             end
         else
             for j = 1:c.nIn(k)
-                T = releve(T, k, j, true, c.inDims{k}{j}, (c.inA{k}(j):c.inB{k}(j)).');
+                T = releve(T, k, j, true, c.inDims{k}{j}, (c.inA{k}(j):c.inB{k}(j)).', ...
+                           c.entrees{k}(j), c);
             end
         end
     end
@@ -627,11 +644,22 @@ function T = preparer(c)
     end
 end
 
-function T = releve(T, k, port, entree, dims, indices)
+function T = releve(T, k, port, entree, dims, indices, gp, c)
     debut = numel(T.journal);
     T.journal = [T.journal; indices];
+    lignes = debut + (1:numel(indices));
+    % un signal de taille variable se relève avec ses dimensions du moment
+    tailles = [];
+    feuilles = [];
+    if gp > 0 && T.tA(gp) > 0
+        feuilles = c.feuilles{gp};
+        nombre = 2 * size(feuilles, 1);
+        T.journal = [T.journal; T.tA(gp) + (0:nombre - 1).'];
+        tailles = lignes(end) + (1:nombre);
+    end
     T.releves(end + 1) = struct('bloc', k, 'port', port, 'entree', entree, ...
-                                'dims', dims, 'lignes', debut + (1:numel(indices)));
+                                'dims', dims, 'lignes', lignes, 'tailles', tailles, ...
+                                'feuilles', feuilles);
 end
 
 function blocs = parPort(c, type)
@@ -2431,6 +2459,7 @@ function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
     sub = T.sub;
     diagnostic = T.diagnostic;
     castK = T.castK;
+    aTaille = T.tv;   % un bloc à signal de taille variable
     acces = majeur && T.accesMemoire && isfield(T, 'alertes');
     if acces
         ecrit = zeros(1, numel(code));
@@ -2465,11 +2494,21 @@ function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
             % valeur initiale.
             if code(k) == 113
                 V(a) = 0;
+                if T.propage(k) == 1 && majeur
+                    Z(T.zTaille(k)) = 0;
+                end
             elseif T.revient(k)
                 V(a:b) = T.initiale{k};
+                if aTaille(k)
+                    V(T.tA(T.pd(k)) + (0:numel(T.tInitiale{k}) - 1)) = T.tInitiale{k};
+                end
             elseif T.zTenue(k) > 0
                 V(a:b) = Z(T.zTenue(k):T.zTenue(k) + b - a);
             end
+            continue
+        end
+        if aTaille(k)
+            [V, Z] = passeTaille(T, k, V, Z, x, t, i, majeur, touche);
             continue
         end
         if gele(k)
@@ -2680,7 +2719,12 @@ function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
                     case 27   % minmax
                         nIn = T.P(p);
                         if nIn == 1
-                            if sub(k) == 1
+                            if isempty(u)
+                                error('Simulink:blocks:MinMaxEmptyInput', ...
+                                      ['MinMax block ''%s'' has one input and receives an ' ...
+                                       'empty signal at t = %g: it has no minimum or ' ...
+                                       'maximum element.'], T.chemins{k}, t);
+                            elseif sub(k) == 1
                                 V(a) = min(u);
                             else
                                 V(a) = max(u);
@@ -3203,6 +3247,9 @@ function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
                         end
                     case 113   % garde d'un sous-système conditionnel
                         V(a) = double(gardeActive(T, k, V, Z, p, e));
+                        if T.propage(k) > 0
+                            [V, Z] = lireTailles(T, k, V, Z, p, e, t);
+                        end
                     case 118   % rate transition : tenue, ou retard d'une période lente
                         if sub(k) == 1
                             V(a:b) = V(eA(e + 1):eB(e + 1));
@@ -3379,6 +3426,9 @@ function verifierPlages(T, V, t)
         P = T.plages(q);
         v = real(V(P.a:P.b));
         i = find(v < P.bas | v > P.haut, 1);
+        if P.taille > 0 && ~isempty(i) && i > V(P.taille) * V(P.taille + 1)
+            continue   % au-delà de la taille du moment, il n'y a pas de signal
+        end
         if isempty(i)
             continue
         end
@@ -3646,8 +3696,14 @@ function V = appelerFonction(T, k, V, p, e)
     nIn = T.P(p);
     nOut = T.P(p + 1);
     u = cell(1, nIn);
+    variable = T.genreTaille(k) == 3;
     for j = 1:nIn
-        u{j} = reshape(V(T.eA(e + j):T.eB(e + j)), T.formes{k}{j});
+        if variable
+            d = tailleEntree(T, V, k, j);
+            u{j} = reshape(V(T.eA(e + j):T.eA(e + j) + prod(d) - 1), d);
+        else
+            u{j} = reshape(V(T.eA(e + j):T.eB(e + j)), T.formes{k}{j});
+        end
         if isnumeric(T.classesEntree{k}{j}) && ~isempty(T.classesEntree{k}{j})
             u{j} = matlibre_sl_types('convertir', T.classesEntree{k}{j}, u{j});
         elseif ~isempty(T.classesEntree{k}{j})
@@ -3672,6 +3728,10 @@ function V = appelerFonction(T, k, V, p, e)
                   ['Output %d of block ''%s'' becomes complex, while compilation ' ...
                    'found it real: make it complex from the start (complex), or ' ...
                    'keep it real (real, abs).'], q, T.chemins{k});
+        end
+        if variable && T.tA(pd + q - 1) > 0
+            V = poserTaille(T, k, q, V, y, size(y));
+            continue
         end
         if numel(y) ~= b - a + 1
             error('Simulink:blocks:MATLABFunctionOutputSize', ...
@@ -3711,6 +3771,11 @@ function u = entreesNiveau2(T, k, V)
     u = cell(1, T.nIn(k));
     for j = 1:T.nIn(k)
         u{j} = V(T.eA(e + j):T.eB(e + j));
+        if T.genreTaille(k) == 6
+            d = tailleEntree(T, V, k, j);
+            u{j} = u{j}(1:prod(d));
+            matlibre_sl_msfonction('taille', T.objets{k}, j, d);
+        end
     end
 end
 
@@ -3719,9 +3784,14 @@ function V = sortiesNiveau2(T, k, V, x, t)
     if T.xA(k) > 0
         etats = x(T.xA(k):T.xB(k));
     end
-    s = matlibre_sl_msfonction('sorties', T.objets{k}, t, entreesNiveau2(T, k, V), etats);
+    [s, tailles] = matlibre_sl_msfonction('sorties', T.objets{k}, t, ...
+                                          entreesNiveau2(T, k, V), etats);
     pd = T.pd(k);
     for q = 1:T.nOut(k)
+        if T.tA(pd + q - 1) > 0
+            V = poserTaille(T, k, q, V, s{q}, tailles{q});
+            continue
+        end
         V(T.poA(pd + q - 1):T.poB(pd + q - 1)) = s{q};
     end
 end
@@ -3913,6 +3983,373 @@ function choisi = brancheChoisie(T, k, V, p, e)
     end
 end
 
+% === signaux de taille variable ================================================
+%
+% V garde, à la suite des valeurs, les dimensions du moment de chaque signal
+% de taille variable (T.tA). Ses valeurs sont rangées au début de sa place,
+% le reste est à zéro. Un bloc qui en lit un se calcule par le même code que
+% les autres, réglé sur la taille du moment : son segment de paramètres est
+% préparé une fois par taille, et gardé.
+%
+% T.genreTaille : 1 un bloc qui laisse passer ses signaux, 2 un bloc qui
+% choisit une de ses entrées, 3 une fonction MATLAB, 4 tout autre bloc,
+% 5 From Workspace, 6 une S-fonction de niveau 2, 0 un bloc ordinaire.
+function T = preparerTailles(T, c)
+    n = c.n;
+    T.tv = false(1, n);
+    T.genreTaille = zeros(1, n);
+    T.propage = zeros(1, n);
+    T.tInitiale = cell(1, n);
+    T.lues = cell(1, n);
+    T.tA = zeros(1, c.nPorts);
+    if ~any(c.varSize)
+        return
+    end
+    T.tA = c.tA;
+    T.modele = c;
+    T.reglages = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    T.copies = cell(1, n);
+    % avant le premier calcul, la plus grande taille
+    for gp = find(c.varSize)
+        f = c.feuilles{gp};
+        T.V0(c.tA(gp) + (0:2 * size(f, 1) - 1)) = reshape(f(:, 3:4).', [], 1);
+    end
+    T.V0(c.rangs) = 1:numel(c.rangs);
+    for k = find(c.nVar)
+        genre = 4;
+        ports = c.portDebut(k) + (0:c.nOut(k) - 1);
+        switch c.types{k}
+            case {'signalconversion', 'from', 'buscreator', 'busselector', 'busassignment'}
+                genre = 1;
+                T.copies{k} = matlibre_sl_taille('copies', c, k);
+            case {'switch', 'multiportswitch', 'manualswitch'}
+                if (strcmp(champDe(c.p{k}, 'AllowDiffInputSizes'), 'on') && ...
+                    c.nIn(k) > 2) || strcmp(champDe(c.p{k}, 'varsize'), 'on')
+                    genre = 2;
+                end
+            case 'matlabfunction'
+                genre = 3;
+            case 'fromworkspace'
+                genre = 5;
+            case 'msfunction'
+                genre = 6;
+            case {'inport', 'garde'}
+                genre = 0;
+            otherwise
+                if isempty(ports)
+                    genre = 0;   % il ne fait que recevoir
+                end
+        end
+        T.genreTaille(k) = genre;
+    end
+    T.tv = T.genreTaille > 0;
+    % les gardes qui figent les tailles des signaux qui entrent
+    for g = find(c.propage > 0)
+        dedans = find(arrayfun(@(k) sousLaGarde(c, k, g), 1:n));
+        if ~any(c.nVar(dedans))
+            continue
+        end
+        T.propage(g) = c.propage(g);
+        bus = false;
+        for gp = c.avantGarde{g}(:).'
+            nombre = 2 * size(c.feuilles{gp}, 1);
+            bus = bus || nombre > 2;
+            T.lues{g} = [T.lues{g}, c.tA(gp) + (0:nombre - 1)];
+        end
+        retards = dedans(c.nVar(dedans) & ismember(c.types(dedans), {'delay', 'difference'}));
+        if bus && ~isempty(retards)
+            error('Simulink:Engine:VariableSizeSignalNotSupported', ...
+                  ['A bus with variable-size elements enters the subsystem of ''%s'': ' ...
+                   'MatLibre does not delay a variable-size signal there. Select the ' ...
+                   'element outside of the subsystem.'], c.chemins{retards(1)});
+        end
+    end
+end
+
+function oui = sousLaGarde(c, k, g)
+    h = c.garde(k);
+    while h > 0 && h ~= g
+        h = c.garde(h);
+    end
+    oui = h == g;
+end
+
+function v = champDe(p, nom)
+    v = '';
+    if isfield(p, nom)
+        v = p.(nom);
+    end
+end
+
+% Ce que rend, avant le premier calcul et à l'arrêt, la sortie de taille
+% variable d'un sous-système conditionnel. Si les tailles ne changent qu'à
+% l'activation : InitialOutput, un scalaire, étendu à la plus grande taille,
+% ou rien, et c'est la masse. Si elles changent à chaque pas : la taille
+% d'InitialOutput, ou un signal vide s'il n'est pas donné.
+function [valeur, taille] = sortieInitiale(T, c, k, w)
+    gp = c.portDebut(k);
+    S = c.sortieCond{k};
+    initiale = double(S.initiale);
+    f = c.feuilles{gp};
+    plusGrande = reshape(f(:, 3:4).', [], 1);
+    if T.propage(c.garde(k)) > 0 || size(f, 1) > 1
+        if numel(initiale) > 1
+            error('Simulink:Engine:VariableSizeInitialOutput', ...
+                  ['InitialOutput of ''%s'' has %d values: when the sizes of variable-size ' ...
+                   'signals change only as the subsystem resumes, it must be a scalar or [].'], ...
+                  c.chemins{k}, numel(initiale));
+        end
+        if isempty(initiale)
+            initiale = 0;
+        end
+        valeur = initiale + zeros(w, 1);
+        taille = plusGrande;
+        return
+    end
+    if isempty(initiale) || ~S.dite
+        taille = plusGrande;
+        taille(1 + (plusGrande(1) == 1 && plusGrande(2) > 1)) = 0;
+        valeur = zeros(w, 1);
+        return
+    end
+    taille = size(initiale).';
+    if plusGrande(2) == 1 && taille(1) == 1
+        taille = flipud(taille);   % un vecteur se donne en ligne ou en colonne
+    end
+    if any(taille > plusGrande)
+        error('Simulink:Engine:VariableSizeInitialOutput', ...
+              ['InitialOutput of ''%s'' has dimensions %s, larger than those of its ' ...
+               'signal, %s.'], c.chemins{k}, mat2str(taille.'), mat2str(plusGrande.'));
+    end
+    valeur = zeros(w, 1);
+    valeur(1:numel(initiale)) = initiale(:);
+end
+
+% Les dimensions du moment de l'entrée J du bloc K.
+function d = tailleEntree(T, V, k, j)
+    gp = T.modele.entrees{k}(j);
+    if gp > 0 && T.tA(gp) > 0 && size(T.modele.feuilles{gp}, 1) == 1
+        d = [V(T.tA(gp)), V(T.tA(gp) + 1)];
+    else
+        d = T.modele.inDims{k}{j};
+    end
+end
+
+% La sortie Q du bloc K devient Y, de dimensions D.
+function V = poserTaille(T, k, q, V, y, d)
+    gp = T.pd(k) + q - 1;
+    a = T.poA(gp);
+    b = T.poB(gp);
+    maximum = T.modele.dims{gp};
+    if numel(d) > 2 || any(d > maximum)
+        error('Simulink:Engine:VariableSizeExceedsMaximum', ...
+              ['Output %d of ''%s'' has dimensions %s, larger than its maximum size ' ...
+               '%s.'], q, T.chemins{k}, mat2str(d), mat2str(maximum));
+    end
+    w = numel(y);
+    V(a:b) = 0;
+    V(a:a + w - 1) = y(:);
+    V(T.tA(gp)) = d(1);
+    V(T.tA(gp) + 1) = d(2);
+end
+
+function [V, Z] = passeTaille(T, k, V, Z, x, t, i, majeur, touche)
+    a = T.oA(k);
+    e = T.eD(k);
+    genre = T.genreTaille(k);
+    if genre == 2
+        % le bloc, calculé sur le rang de ses entrées, dit laquelle passe
+        cle = sprintf('choix%d', k);
+        if isKey(T.reglages, cle)
+            Tk = T.reglages(cle);
+        else
+            rangs = T.modele.rangs;
+            Tk = T;
+            Tk.reglages = [];   % le réglage gardé ne garde pas le carnet
+            Tk.tv(k) = false;
+            Tk.castK(k) = false;
+            commande = (T.code(k) == 60) * 2 + (T.code(k) == 61);
+            for j = 1:T.nIn(k)
+                if j ~= commande
+                    Tk.eA(e + j) = rangs(j);
+                    Tk.eB(e + j) = rangs(j);
+                end
+            end
+            Tk.oA(k) = rangs(end);
+            Tk.oB(k) = rangs(end);
+            T.reglages(cle) = Tk;
+        end
+        [V, Z] = passe(Tk, k, V, Z, x, t, i, majeur, touche);
+        j = V(Tk.oA(k));
+        if j < 1
+            d = [0 0];   % aucune entrée ne passe
+        else
+            d = tailleEntree(T, V, k, j);
+        end
+        V = poserTaille(T, k, 1, V, V(T.eA(e + max(j, 1)) + (0:prod(d) - 1)), d);
+        if T.castK(k)
+            V = convertirSorties(T, k, V, majeur, t);
+        end
+        return
+    end
+    if genre ~= 4
+        Tk = T;
+        Tk.tv(k) = false;
+        [V, Z] = passe(Tk, k, V, Z, x, t, i, majeur, touche);
+        if genre == 1
+            V(T.copies{k}(:, 1)) = V(T.copies{k}(:, 2));
+        elseif genre == 5
+            tA = T.tA(T.pd(k));
+            V(tA:tA + 1) = T.modele.fonctions{k}.tailles(Z(T.zA(k)), :);
+        end
+        return
+    end
+    [Tk, dS] = regler(T, k, V, t);
+    if any(cellfun(@prod, dS) > 0)
+        [V, Z] = passe(Tk, k, V, Z, x, t, i, majeur, touche);
+    end
+    for q = 1:numel(dS)
+        gp = T.pd(k) + q - 1;
+        V(T.poA(gp) + prod(dS{q}):T.poB(gp)) = 0;
+        if T.tA(gp) > 0
+            V(T.tA(gp)) = dS{q}(1);
+            V(T.tA(gp) + 1) = dS{q}(2);
+        end
+    end
+end
+
+% Le bloc K réglé sur la taille du moment de ses entrées, et les dimensions
+% de ses sorties.
+function [Tk, dS] = regler(T, k, V, t)
+    dE = cell(1, T.nIn(k));
+    for j = 1:T.nIn(k)
+        dE{j} = tailleEntree(T, V, k, j);
+    end
+    cle = [sprintf('%d:', k), sprintf('%d,', dE{:})];
+    if isKey(T.reglages, cle)
+        R = T.reglages(cle);
+        Tk = R.T;
+        dS = R.dims;
+        return
+    end
+    c = T.modele;
+    try
+        B = matlibre_sl_compiler('bloc', c, k, dE);
+    catch err
+        lues = cellfun(@mat2str, dE, 'UniformOutput', false);
+        error('Simulink:Engine:VariableSizeMismatch', ...
+              '%s (at t = %g, when the inputs of ''%s'' have dimensions %s)', err.message, t, ...
+              T.chemins{k}, strjoin(lues, ', '));
+    end
+    dS = B.dims;
+    Tk = T;
+    Tk.reglages = [];   % le réglage gardé ne garde pas le carnet
+    Tk.tv(k) = false;
+    Tk.P = B.seg;
+    Tk.pA(k) = 1;
+    Tk.sub(k) = B.sub;
+    e = T.eD(k);
+    for j = 1:T.nIn(k)
+        if c.entrees{k}(j) > 0
+            Tk.eB(e + j) = T.eA(e + j) + prod(dE{j}) - 1;
+        end
+    end
+    for q = 1:numel(dS)
+        gp = T.pd(k) + q - 1;
+        maximum = c.dims{gp};
+        if (T.tA(gp) == 0 && ~isequal(dS{q}, maximum)) || any(dS{q} > maximum)
+            error('Simulink:Engine:VariableSizeExceedsMaximum', ...
+                  ['Output %d of ''%s'' has dimensions %s at t = %g, and compilation found ' ...
+                   '%s.'], q, T.chemins{k}, mat2str(dS{q}), t, mat2str(maximum));
+        end
+        Tk.poB(gp) = T.poA(gp) + prod(dS{q}) - 1;
+    end
+    if ~isempty(dS)
+        Tk.oB(k) = Tk.poB(T.pd(k));
+    end
+    T.reglages(cle) = struct('T', Tk, 'dims', {dS});
+end
+
+% Un sous-système qui ne relit la taille de ses entrées que quand il
+% reprend, à son premier appel ou à sa remise : il la propage alors à ses
+% signaux, et ses blocs à états repartent de leurs conditions initiales.
+% Entre-temps, elle ne doit pas changer.
+function [V, Z] = lireTailles(T, g, V, Z, p, e, t)
+    z = T.zTaille(g);
+    if T.propage(g) == 1
+        enMarche = V(T.oA(g)) ~= 0;
+        if T.P(p) ~= 0
+            enMarche = any(V(T.eA(e + 1):T.eB(e + 1)) > 0);
+        end
+        if ~enMarche
+            Z(z) = 0;
+        end
+    end
+    if V(T.oA(g)) == 0
+        return
+    end
+    lues = V(T.lues{g});
+    places = z + (1:numel(lues));
+    if Z(z) ~= 0 && ~(T.propage(g) == 3 && remiseDemandee(T, g, V, Z))
+        change = find(lues(:) ~= Z(places), 1);
+        if ~isempty(change)
+            quand = {'it is enabled', 'it is first called', 'it is reset'};
+            [~, gp] = max(T.tA .* (T.tA <= T.lues{g}(change)));
+            error('Simulink:Engine:VariableSizeChangeWhileActive', ...
+                  ['The size of the signal from ''%s'' changes at t = %g while the subsystem ' ...
+                   'of ''%s'' is active, and that subsystem reads the sizes of its inputs only ' ...
+                   'when %s (PropagateVarSize).'], T.chemins{T.modele.proprio(gp)}, t, ...
+                  T.chemins{g}, quand{T.propage(g)});
+        end
+        return
+    end
+    Z(z) = 1;
+    Z(places) = lues;
+    c = T.modele;
+    cle = [sprintf('garde%d:', g), sprintf('%d,', lues)];
+    if isKey(T.reglages, cle)
+        R = T.reglages(cle);
+    else
+        dims = c.dims;
+        for gp = c.avantGarde{g}(:).'
+            if size(c.feuilles{gp}, 1) == 1
+                dims{gp} = [V(T.tA(gp)), V(T.tA(gp) + 1)];
+            end
+        end
+        try
+            dims = matlibre_sl_compiler('tailles', c, g, dims);
+        catch err
+            error('Simulink:Engine:VariableSizeMismatch', ...
+                  '%s (at t = %g, when the subsystem reads the sizes of its inputs)', ...
+                  err.message, t);
+        end
+        R = struct('places', zeros(1, 0), 'tailles', zeros(1, 0));
+        for k = T.sousGarde{g}
+            for gp = c.portDebut(k) + (0:c.nOut(k) - 1)
+                if c.varSize(gp) && ~c.tailleLibre(gp) && size(c.feuilles{gp}, 1) == 1
+                    R.places = [R.places, T.tA(gp), T.tA(gp) + 1];
+                    R.tailles = [R.tailles, dims{gp}(1), dims{gp}(2)];
+                end
+            end
+        end
+        T.reglages(cle) = R;
+    end
+    V(R.places) = R.tailles;
+    for k = T.sousGarde{g}
+        if ~c.nVar(k)
+            continue
+        end
+        if T.zN(k) > 0
+            plage = T.zA(k):T.zA(k) + T.zN(k) - 1;
+            Z(plage) = T.Z0(plage);
+        end
+        if ~isempty(T.initiale{k})
+            % « are also reset to their initial output parameter values »
+            V(T.oA(k):T.oB(k)) = T.initiale{k};
+        end
+    end
+end
+
 % Un sous-système calcule si son Enable est positif, s'il vient d'y avoir
 % un front de son Trigger, si son If ou son Switch Case l'a désigné. Un
 % front se lit contre la valeur du pas majeur précédent : pas de front à
@@ -4002,29 +4439,7 @@ function [x, Z, refaire] = remettre(T, V, Z, x, t)
         if V(T.oA(g)) == 0
             continue   % un sous-système qui ne calcule pas ne se remet pas
         end
-        p = T.pA(g);
-        z = T.zA(g);
-        e = T.eD(g);
-        rang = (T.P(p) ~= 0) + (T.P(p + 1) > 0) + (T.P(p + 2) ~= 0) + 1;
-        u = V(T.eA(e + rang):T.eB(e + rang));
-        debut = z + 2 + T.P(p + 4);
-        avant = Z(debut:debut + numel(u) - 1);
-        amorcee = Z(z) ~= 0;
-        monte = (avant < 0 & u >= 0) | (avant == 0 & u > 0);
-        descend = (avant > 0 & u <= 0) | (avant == 0 & u < 0);
-        switch T.P(p + 5)
-            case 1
-                remis = amorcee && any(monte);
-            case 2
-                remis = amorcee && any(descend);
-            case 3
-                remis = amorcee && any(monte | descend);
-            case 4   % level : non nul, ou qui vient de retomber à zéro
-                remis = any(u ~= 0) || (amorcee && any(avant ~= 0 & u == 0));
-            otherwise   % level hold : tant qu'il est non nul
-                remis = any(u ~= 0);
-        end
-        if ~remis
+        if ~remiseDemandee(T, g, V, Z)
             continue
         end
         for k = T.sousGarde{g}
@@ -4043,6 +4458,32 @@ function [x, Z, refaire] = remettre(T, V, Z, x, t)
             end
         end
         refaire = true;
+    end
+end
+
+% Le port Reset du sous-système de garde G demande-t-il la remise ?
+function remis = remiseDemandee(T, g, V, Z)
+    p = T.pA(g);
+    z = T.zA(g);
+    e = T.eD(g);
+    rang = (T.P(p) ~= 0) + (T.P(p + 1) > 0) + (T.P(p + 2) ~= 0) + 1;
+    u = V(T.eA(e + rang):T.eB(e + rang));
+    debut = z + 2 + T.P(p + 4);
+    avant = Z(debut:debut + numel(u) - 1);
+    amorcee = Z(z) ~= 0;
+    monte = (avant < 0 & u >= 0) | (avant == 0 & u > 0);
+    descend = (avant > 0 & u <= 0) | (avant == 0 & u < 0);
+    switch T.P(p + 5)
+        case 1
+            remis = amorcee && any(monte);
+        case 2
+            remis = amorcee && any(descend);
+        case 3
+            remis = amorcee && any(monte | descend);
+        case 4   % level : non nul, ou qui vient de retomber à zéro
+            remis = any(u ~= 0) || (amorcee && any(avant ~= 0 & u == 0));
+        otherwise   % level hold : tant qu'il est non nul
+            remis = any(u ~= 0);
     end
 end
 
@@ -5424,6 +5865,17 @@ function Z = majs(T, V, Z, t, touche, x)
         end
         g = T.garde(k);
         if g > 0 && V(T.oA(g)) == 0
+            continue
+        end
+        if T.genreTaille(k) == 4
+            % à la taille du moment, comme il a calculé
+            [Tk, dS] = regler(T, k, V, t);
+            if all(cellfun(@prod, dS) == 0)
+                continue   % un signal vide : rien à retenir
+            end
+            Tk.genreTaille(k) = 0;
+            Tk.aMettreAJour = k;
+            Z = majs(Tk, V, Z, t, touche, x);
             continue
         end
         z = T.zA(k);

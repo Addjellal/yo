@@ -73,6 +73,17 @@
 %   le sous-système lui-même porte la valeur de sa première sortie. Ils
 %   s'emboîtent.
 %
+% Les signaux de taille variable
+%   Un Switch dont AllowDiffInputSizes vaut 'on', un Selector à indices de
+%   début et de fin lus sur un port, un MATLAB Function qui nomme sa sortie
+%   dans VariableSizeOutputs rendent un signal dont la taille change d'un
+%   pas à l'autre. Les blocs qui savent le lire suivent sa taille du
+%   moment ; les autres le refusent. Un retard ne le reçoit que dans un
+%   sous-système conditionnel qui n'en relit la taille qu'en reprenant
+%   (PropagateVarSize). SIM le relève en structure — values à la taille
+%   maximale, complétées par des NaN, et valueDimensions — ou en Dataset,
+%   une timetable dont chaque instant est une cellule.
+%
 % Le solveur et les réglages
 %   Les réglages sont ceux de la boîte « Paramètres de configuration » de
 %   Simulink : StartTime, StopTime, Solver, FixedStep, et les diagnostics
