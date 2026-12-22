@@ -196,7 +196,8 @@ classdef timetable
                         tt.Donnees{vars(k)} = v;
                     end
                 case '()'
-                    if ~(isa(valeur, 'double') && isequal(size(valeur), [0 0]))
+                    if numel(s) > 1 || numel(s(1).subs) ~= 2 || ...
+                       ~(isa(valeur, 'double') && isequal(size(valeur), [0 0]))
                         error('MATLAB:timetable:badSubscript', ...
                               'Unsupported assignment for timetable.');
                     end
@@ -211,7 +212,10 @@ classdef timetable
                     end
                     tt.NomsVariables = tt.NomsVariables(vars);
                     if ~isempty(tt.UnitesVariables)
-                        tt.UnitesVariables = tt.UnitesVariables(vars);
+                        % une variable ajoutee depuis n'a pas d'unite
+                        unites = tt.UnitesVariables;
+                        unites(end + 1:numel(vars)) = {''};
+                        tt.UnitesVariables = unites(vars);
                     end
                 otherwise
                     error('MATLAB:timetable:badSubscript', ...

@@ -812,6 +812,28 @@ aCouper = timetable(datetime(2020, 1, (1:3)'), [1; 2; 3], ["a"; "b"; "c"]);
 aCouper(2, :) = [];
 aCouper(:, 'Var2') = [];
 assert(isequal(aCouper.Var1, [1; 3]) && isequal(day(aCouper.Time), [1; 3]) && width(aCouper) == 1);
+% Une partie designee puis un champ : seule la partie change, et [] n'y
+% supprime rien.
+aCouper = timetable(datetime(2020, 1, (1:3)'), [1; 2; 3], 'VariableUnits', {'m'});
+aCouper.y = [4; 5; 6];
+aCouper(1, :) = [];
+assert(isequal(aCouper.y, [5; 6]));
+refus = {@() subsasgn(aCouper, substruct('()', {2, ':'}, '.', 'Var1'), []), ...
+         @() subsasgn(aCouper, substruct('()', {2}), []), ...
+         @() subsasgn(table([1; 2]), substruct('()', {2, ':'}, '.', 'Var1'), [])};
+for kRefus = 1:numel(refus)
+    message = '';
+    try
+        refus{kRefus}();
+    catch err
+        message = err.message;
+    end
+    assert(~isempty(message), sprintf('refus %d', kRefus));
+end
+aCouper = table([1; 2; 3], ["a"; "b"; "c"]);
+aCouper(2, :).Var1 = 7;
+aCouper{3, 1}(1) = 8;
+assert(isequal(aCouper.Var1, [1; 7; 8]) && isequal(aCouper.Var2, ["a"; "b"; "c"]));
 aCouper = datetime(2020, 1, 1:3); aCouper(2) = [];
 assert(isequal(day(aCouper), [1 3]));
 aCouper = hours(1:3); aCouper(1) = [];

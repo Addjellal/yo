@@ -184,6 +184,22 @@ classdef table
                         t.Donnees{j} = valeur;
                     end
                 case {'()', '{}'}
+                    contenu = strcmp(s(1).type, '{}');
+                    if numel(s) > 1
+                        % T(lignes,:).Var = v, T{i,j}(k) = v : la partie
+                        % designee se lit, se change, et se range
+                        partie = table.extraire(t, s(1).subs, contenu);
+                        if contenu
+                            valeur = assignerReste(partie, s(2:end), valeur);
+                        else
+                            valeur = subsasgn(partie, s(2:end), valeur);
+                            if ~isequal(size(valeur), size(partie))
+                                error('MATLAB:table:InvalidPartialAssignment', ...
+                                      ['T(rows,variables).Name = value cannot add or ' ...
+                                       'delete a variable or a row.']);
+                            end
+                        end
+                    end
                     t = table.affecter(t, s(1).subs, valeur, strcmp(s(1).type, '{}'));
                 otherwise
                     error('MATLAB:table:badSubscript', 'Unsupported assignment for table.');
