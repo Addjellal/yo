@@ -2718,6 +2718,11 @@ MATLIBRE_SL_EXECUTER Fait tourner un modèle compilé.
   OUTPORT —, DX la dérivée des états. C'est ce que LINMOD et TRIM
   perturbent.
 
+  AVANT = MATLIBRE_SL_EXECUTER('natif',OUI) met en marche ou coupe la passe
+  en C++, et rend ce qui valait avant ; sans OUI, il le lit seulement. Les
+  deux calculs rendent les mêmes nombres, au bit près : c'est ce que
+  vérifie test_simulink_natif, et le seul usage de ce réglage.
+
   Chaque pas se fait comme dans Simulink. Une passe de sortie d'abord,
   où chaque bloc calcule sa sortie dans l'ordre que la compilation a
   fixé ; une boucle algébrique y est résolue par la méthode de Newton,

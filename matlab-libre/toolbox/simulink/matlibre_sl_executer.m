@@ -43,6 +43,11 @@ function varargout = matlibre_sl_executer(action, varargin)
 %   OUTPORT —, DX la dérivée des états. C'est ce que LINMOD et TRIM
 %   perturbent.
 %
+%   AVANT = MATLIBRE_SL_EXECUTER('natif',OUI) met en marche ou coupe la passe
+%   en C++, et rend ce qui valait avant ; sans OUI, il le lit seulement. Les
+%   deux calculs rendent les mêmes nombres, au bit près : c'est ce que
+%   vérifie test_simulink_natif, et le seul usage de ce réglage.
+%
 %   Chaque pas se fait comme dans Simulink. Une passe de sortie d'abord,
 %   où chaque bloc calcule sa sortie dans l'ordre que la compilation a
 %   fixé ; une boucle algébrique y est résolue par la méthode de Newton,
@@ -87,6 +92,8 @@ function varargout = matlibre_sl_executer(action, varargin)
             else
                 enCours(varargin{1});
             end
+        case 'natif'
+            varargout{1} = interrupteurNatif(varargin{:});
         otherwise
             error('Simulink:Engine:Action', 'Action inconnue : %s.', char(action));
     end
@@ -642,6 +649,43 @@ function T = preparer(c)
     for k = parPort(c, 'outport')
         T.sortiesModele = [T.sortiesModele; (c.inA{k}(1):c.inB{k}(1)).'];
     end
+    [T.natif, T.tables] = tablesNatives(T);
+end
+
+% La passe en C++ sert-elle ? Oui, sauf si on l'a coupée ; rend ce qui valait
+% avant l'appel.
+function avant = interrupteurNatif(valeur)
+    persistent allume
+    if isempty(allume)
+        allume = true;
+    end
+    avant = allume;
+    if nargin > 0
+        allume = logical(valeur);
+    end
+end
+
+% Les tables que lit MATLIBRE_SL_NATIF, la passe en C++, dans l'ordre de son
+% énumération « Table » : la longueur de chacune, puis toutes bout à bout. Et
+% s'il peut servir. Un bloc de taille variable, une
+% sortie de sous-système qui se tient ou revient à sa valeur, une garde qui
+% propage des tailles restent au simulateur ; un signal complexe, ou les
+% diagnostics d'accès aux mémoires partagées, lui laissent tout le modèle.
+function [natif, tables] = tablesNatives(T)
+    natif = interrupteurNatif() && ~any(T.complexePort) && ~T.accesMemoire;
+    enroule = ~cellfun(@isempty, T.enroulement);
+    ici = ~(T.tv | T.revient | T.zTenue > 0 | T.propage > 0);
+    tables = {double(T.code), double(T.sub), T.mode, T.grp, T.garde, double(ici), ...
+              double(T.gele), T.zmA, double(T.castK), T.oA, T.oB, T.eD, T.eA, T.eB, T.pA, ...
+              T.zA, T.xA, T.xB, T.nIn, T.nOut, T.pd, T.poA, T.poB, double(T.direct), ...
+              double(T.retardAvance), double(enroule), double(T.typePort), ...
+              double(T.arrondiK), double(T.saturerK), T.fixes, ...
+              [T.h, T.tDebut, double(T.fixe)], T.continus, T.aMettreAJour};
+    longueurs = cellfun(@numel, tables);
+    for q = 1:numel(tables)
+        tables{q} = tables{q}(:);
+    end
+    tables = [longueurs(:); vertcat(tables{:})];
 end
 
 function T = releve(T, k, port, entree, dims, indices, gp, c)
@@ -2442,7 +2486,20 @@ end
 % est déjà calculé. Un nombre négatif dans la liste est une boucle
 % algébrique, résolue là. MAJEUR dit si c'est un pas majeur ; TOUCHE,
 % quels groupes de période tombent à cet instant.
+%
+% Les blocs arithmétiques se calculent en C++ (MATLIBRE_SL_NATIF), par les
+% mêmes formules ; il rend la main au premier bloc qui n'est pas de ceux-là.
 function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
+    combien = numel(liste);
+    prochain = 1;
+    natif = T.natif && ~T.diagnostic;
+    if natif
+        [V, Z, prochain] = matlibre_sl_natif('passe', T.tables, T.P, liste, prochain, V, Z, ...
+                                             x, t, majeur, touche);
+        if prochain > combien
+            return
+        end
+    end
     gele = T.gele;
     gardes = T.garde;
     code = T.code;
@@ -2465,8 +2522,18 @@ function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
         ecrit = zeros(1, numel(code));
         lu = zeros(1, numel(code));
     end
-    for q = 1:numel(liste)
-        k = liste(q);
+    fait = natif;
+    while prochain <= combien
+        if natif && ~fait
+            [V, Z, prochain] = matlibre_sl_natif('passe', T.tables, T.P, liste, prochain, V, ...
+                                                 Z, x, t, majeur, touche);
+            if prochain > combien
+                break
+            end
+        end
+        fait = false;
+        k = liste(prochain);
+        prochain = prochain + 1;
         if diagnostic
             enCours(k);
         end
@@ -4167,6 +4234,7 @@ function [V, Z] = passeTaille(T, k, V, Z, x, t, i, majeur, touche)
             Tk = T;
             Tk.reglages = [];   % le réglage gardé ne garde pas le carnet
             Tk.tv(k) = false;
+            Tk.natif = false;   % ses tables ne sont plus celles de T
             Tk.castK(k) = false;
             commande = (T.code(k) == 60) * 2 + (T.code(k) == 61);
             for j = 1:T.nIn(k)
@@ -4195,6 +4263,7 @@ function [V, Z] = passeTaille(T, k, V, Z, x, t, i, majeur, touche)
     if genre ~= 4
         Tk = T;
         Tk.tv(k) = false;
+        Tk.natif = false;
         [V, Z] = passe(Tk, k, V, Z, x, t, i, majeur, touche);
         if genre == 1
             V(T.copies{k}(:, 1)) = V(T.copies{k}(:, 2));
@@ -4245,6 +4314,7 @@ function [Tk, dS] = regler(T, k, V, t)
     Tk = T;
     Tk.reglages = [];   % le réglage gardé ne garde pas le carnet
     Tk.tv(k) = false;
+    Tk.natif = false;   % ses tables ne sont plus celles de T
     Tk.P = B.seg;
     Tk.pA(k) = 1;
     Tk.sub(k) = B.sub;
@@ -5762,7 +5832,23 @@ end
 function dx = derivees(T, V, x, t)
     dx = zeros(numel(x), 1);
     diagnostic = T.diagnostic;
-    for k = T.continus
+    natif = T.natif && ~diagnostic;
+    satures = [];
+    if natif && isfield(T, 'satures')
+        satures = T.satures;
+    end
+    prochain = 1;
+    nombre = numel(T.continus);
+    while prochain <= nombre
+        if natif
+            [dx, prochain] = matlibre_sl_natif('derivees', T.tables, T.P, prochain, dx, V, x, ...
+                                               satures);
+            if prochain > nombre
+                break
+            end
+        end
+        k = T.continus(prochain);
+        prochain = prochain + 1;
         if diagnostic
             enCours(k);
         end
@@ -5856,7 +5942,18 @@ end
 
 function Z = majs(T, V, Z, t, touche, x)
     diagnostic = T.diagnostic;
-    for k = T.aMettreAJour
+    natif = T.natif && ~diagnostic;
+    prochain = 1;
+    nombre = numel(T.aMettreAJour);
+    while prochain <= nombre
+        if natif
+            [Z, prochain] = matlibre_sl_natif('majs', T.tables, T.P, prochain, V, Z, t, touche);
+            if prochain > nombre
+                break
+            end
+        end
+        k = T.aMettreAJour(prochain);
+        prochain = prochain + 1;
         if diagnostic
             enCours(k);
         end

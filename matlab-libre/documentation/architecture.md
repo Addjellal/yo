@@ -23,7 +23,7 @@ des jetons, les jetons un arbre, l'arbre est parcouru.
        ├── FichierMat.cpp      le format MAT, lecture et écriture
        ├── Compression.cpp     DEFLATE, pour les MAT compressés
        ├── Suggestion.cpp      « Did you mean: » sur une faute de frappe
-       └── bibliotheque/       770 fonctions natives, par domaine
+       └── bibliotheque/       771 fonctions natives, par domaine
 ```
 
 ## Le type unique
@@ -50,6 +50,21 @@ transposer — rejouent la même opération sur une « ombre » dont chaque
 toucher à leur logique.
 
 Le rangement est celui de MATLAB : par colonnes.
+
+## Le simulateur de schémas-blocs
+
+Il est écrit en langage MATLAB : `matlibre_sl_compiler.m` range un modèle
+en tableaux de nombres, `matlibre_sl_executer.m` le fait avancer. À
+chaque étage du solveur, les blocs se calculent un à un, dans l'ordre que
+la compilation a fixé.
+
+Les blocs arithmétiques, les plus nombreux, se calculent en C++
+(`SimulinkNatif.cpp`), par les mêmes formules. La passe C++ avance dans la
+liste des blocs et s'arrête au premier qu'elle ne connaît pas, ou dont le
+cas demande un message ; le simulateur le calcule, puis lui rend la main.
+Un bloc nouveau s'écrit donc d'abord en langage MATLAB, et ne passe en
+C++ que s'il le mérite. Les deux calculs rendent les mêmes nombres au bit
+près : `test_simulink_natif` les compare sur tout le catalogue.
 
 ## Les deux ambiguïtés du langage
 
