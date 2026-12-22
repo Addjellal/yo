@@ -1,4 +1,4 @@
-function [blocs, rangs, entrees, sorties, T] = matlibre_sl_etats(modele)
+function [blocs, rangs, entrees, sorties, T, c] = matlibre_sl_etats(modele, t)
 %MATLIBRE_SL_ETATS Recense les états continus, les entrées et les sorties.
 %   [BLOCS,RANGS,ENTREES,SORTIES] = MATLIBRE_SL_ETATS(MODELE) rend, pour
 %   chaque bloc à état continu, son rang dans le modèle déplié (BLOCS) et
@@ -6,7 +6,9 @@ function [blocs, rangs, entrees, sorties, T] = matlibre_sl_etats(modele)
 %   (RANGS, une cellule par bloc). ENTREES et SORTIES rendent les rangs
 %   des blocs INPORT et OUTPORT, classés par leur paramètre Port.
 %   [...,T] = MATLIBRE_SL_ETATS(MODELE) rend aussi le modèle compilé et
-%   préparé, que MATLIBRE_SL_DERIVEE évalue sans le recompiler.
+%   préparé, que MATLIBRE_SL_DERIVEE évalue sans le recompiler ; il peut
+%   se donner à la place de MODELE. MATLIBRE_SL_ETATS(MODELE,T) compile à
+%   l'instant T au lieu de zéro.
 %
 %   Portent un état continu l'intégrateur, la représentation d'état, la
 %   fonction de transfert, le zéro-pôle et le PID — deux états par voie
@@ -25,14 +27,29 @@ function [blocs, rangs, entrees, sorties, T] = matlibre_sl_etats(modele)
 %      numel(b)                          % 1 : un seul etat
 %
 %   Voir aussi LINMOD, DLINMOD, TRIM, SIM.
-    c = matlibre_sl_compiler(modele, struct('silencieux', true, 'tFinal', 0));
-    T = matlibre_sl_executer('preparer', c);
+    if isfield(modele, 'listeTout')
+        T = modele;   % déjà préparé ici, peut-être à un autre état
+        c = [];
+    else
+        options = struct('silencieux', true, 'tFinal', 0);
+        if nargin > 1
+            options.tDebut = t;
+            options.tFinal = t;
+        end
+        c = matlibre_sl_compiler(modele, options);
+        T = matlibre_sl_executer('preparer', c);
+        T.blocsSortie = rangerSorties(c);
+    end
     blocs = T.continus;
     rangs = cell(1, numel(blocs));
     for i = 1:numel(blocs)
         rangs{i} = T.xA(blocs(i)):T.xB(blocs(i));
     end
     entrees = T.entreesModele;
+    sorties = T.blocsSortie;
+end
+
+function sorties = rangerSorties(c)
     sorties = [];
     for k = find(strcmp(c.types, 'outport'))
         sorties(end + 1) = k; %#ok<AGROW>

@@ -119,7 +119,8 @@ function varargout = sim(modele, varargin)
 %
 %   LoadInitialState ('on') et InitialState (un vecteur, ou l'expression
 %   qui le donne) posent l'état continu de départ, dans l'ordre des
-%   colonnes de xout ; SaveFinalState ('on') range l'état final dans le
+%   colonnes de xout ; une structure de GETSTATESTRUCT pose aussi les états
+%   discrets, bloc par bloc ; SaveFinalState ('on') range l'état final dans le
 %   champ FinalStateName ('xFinal') du résultat. Ensemble, ils reprennent
 %   une simulation là où la précédente s'est arrêtée — ses états
 %   continus. Avec SaveOperatingPoint ('on'), l'état final est l'état de
@@ -330,7 +331,8 @@ function s = ouvrirSimulation(modele, arguments)
     c = matlibre_sl_compiler(modele, options);
     pas = c.pas;
     if strcmpi(config.LoadInitialState, 'on') && isempty(depart)
-        c.xDepart = etatInitial(config.InitialState, c, nomModele);
+        [xDepart, c] = etatInitial(config.InitialState, c, nomModele);
+        c.xDepart = xDepart;
     end
     if ~isempty(depart)
         sortie.depart = preparerReprise(depart, c, variable, tDebut, pas);
@@ -1250,9 +1252,15 @@ end
 % L'état de départ que donne InitialState : les états continus, dans
 % l'ordre des colonnes de xout — l'état final d'une simulation précédente
 % s'y reprend tel quel.
-function x = etatInitial(v, c, nomModele)
+% Une structure de GETSTATESTRUCT les donne bloc par bloc, états discrets
+% compris ; un état qu'elle ne nomme pas garde sa valeur.
+function [x, c] = etatInitial(v, c, nomModele)
     if ischar(v) || isstring(v)
-        v = matlibre_sl_expression(char(v), nomModele, 'InitialState');
+        v = matlibre_sl_expression(char(v), nomModele, 'InitialState', 'libre');
+    end
+    if isstruct(v) && isfield(v, 'signals')
+        [x, c] = etatStructure(v.signals, c, nomModele);
+        return
     end
     if ~(isnumeric(v) || islogical(v)) || ~(isvector(v) || isempty(v))
         error('Simulink:SimInput:InvalidInitialState', ...
@@ -1265,6 +1273,33 @@ function x = etatInitial(v, c, nomModele)
               ['The initial state of model ''%s'' has %d value(s), and the model has %d ' ...
                'continuous state(s), in the order of the columns of xout.'], nomModele, ...
               numel(x), numel(c.x0));
+    end
+end
+
+function [x, c] = etatStructure(signaux, c, nomModele)
+    x = double(c.x0(:));
+    T = matlibre_sl_executer('preparer', c);
+    T.blocsSortie = [];
+    D = matlibre_sl_fonctionnement('decrireCompile', T, c);
+    for s = reshape(signaux, 1, [])
+        memes = strcmp({D.etats.Block}, s.blockName);
+        if isfield(s, 'stateName')
+            memes = memes & strcmp({D.etats.StateName}, s.stateName);
+        end
+        e = D.etats(memes);
+        if numel(e) ~= 1 || size(s.values, 2) ~= numel(e.rangs)
+            error('Simulink:SimInput:InvalidInitialState', ...
+                  ['The initial state structure of model ''%s'' does not match its blocks: ' ...
+                   'see block ''%s''.'], nomModele, s.blockName);
+        end
+        v = double(s.values(end, :));
+        if strcmp(e.SampleType, 'CSTATE')
+            x(e.rangs) = v;
+        else
+            place = D.rangsZ(e.rangs - D.nc);
+            k = find(strcmp(T.chemins, e.Block), 1);
+            c.z0{k}(place - T.zA(k) + 1) = v;
+        end
     end
 end
 

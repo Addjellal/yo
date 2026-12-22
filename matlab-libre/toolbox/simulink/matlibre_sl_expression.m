@@ -18,6 +18,9 @@ function valeur = matlibre_sl_expression(texte, nomBloc, nomParametre, classe)
 %   Min et Max : '2*K' se calcule avec la valeur de K, comme dans
 %   Simulink.
 %
+%   Avec 'libre' en quatrième argument, la valeur se rend telle quelle, de
+%   quelque classe qu'elle soit.
+%
 %   L'espace consulté est celui de base, comme dans Simulink : un modèle
 %   ne voit pas les variables locales de la fonction qui le simule.
 %
@@ -47,6 +50,9 @@ function valeur = matlibre_sl_expression(texte, nomBloc, nomParametre, classe)
               ['Parameter ''%s'' of block ''%s'' is ''%s'', and this ' ...
                'expression cannot be evaluated in the base ' ...
                'workspace: %s'], nomParametre, nomBloc, texte, err.message);
+    end
+    if nargin > 3 && strcmp(classe, 'libre')
+        return
     end
     % un membre d'énumération passe : sa classe dit le type du signal
     membre = isobject(valeur) && isenum(valeur);

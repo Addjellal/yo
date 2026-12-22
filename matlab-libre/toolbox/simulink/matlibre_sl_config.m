@@ -247,7 +247,8 @@ function varargout = matlibre_sl_config(action, varargin)
 %                                     dans l'ordre des colonnes de xout,
 %                                     ou un état de fonctionnement
 %                                     (Simulink.op.ModelOperatingPoint),
-%                                     d'où elle reprend
+%                                     d'où elle reprend, ou une
+%                                     structure de GETSTATESTRUCT
 %     SaveFinalState       'off'      'on' : le résultat porte l'état
 %     FinalStateName       'xFinal'   final dans ce champ
 %     SaveOperatingPoint   'off'      'on' : cet état final est l'état de
@@ -481,11 +482,13 @@ function v = valider(nom, v)
                 v = char(v);
             end
             if ~(ischar(v) || ((isnumeric(v) || islogical(v)) && (isvector(v) || isempty(v))) || ...
-                 isa(v, 'Simulink.op.ModelOperatingPoint'))
+                 isa(v, 'Simulink.op.ModelOperatingPoint') || ...
+                 (isstruct(v) && isfield(v, 'signals')))
                 error('Simulink:Config:InvalidValue', ...
                       ['InitialState must be a vector (the continuous states, in ' ...
                        'the order of xout), an operating point ' ...
-                       '(Simulink.op.ModelOperatingPoint), or the expression that gives it.']);
+                       '(Simulink.op.ModelOperatingPoint), a structure from GETSTATESTRUCT, ' ...
+                       'or the expression that gives it.']);
             end
         case {'PreLoadFcn', 'PostLoadFcn', 'InitFcn', 'StartFcn', 'StopFcn', ...
               'PreSaveFcn', 'PostSaveFcn', 'CloseFcn'}

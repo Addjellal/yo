@@ -501,6 +501,29 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   pas tracée. Les pages ne disent pas non plus si le numéro d'une annotation
   effacée resert : ici, jamais, sa poignée ne désigne plus rien.
 
+- **Points de fonctionnement** (`operpoint`, `operspec`, `findop`,
+  `linearize` autour d'un point) : les pages de Simulink Control Design
+  sont suivies. Ce qui diffère, ou qu'elles ne disent pas :
+  - les états d'un point se rangent dans l'ordre alphabétique de leurs
+    chemins ; les pages montrent leurs exemples dans cet ordre sans en
+    donner la règle. Ceux d'un modèle linéarisé gardent l'ordre des blocs
+    du modèle, et `StateOrder` en impose un autre ;
+  - les spécifications d'un intégrateur borné partent de ses bornes, comme
+    la cuve de la page (`Min` vaut 0) ;
+  - les algorithmes de `OptimizerType` sont ceux de `fmincon`, `fminunc`,
+    `lsqnonlin` et `fminsearch` de MatLibre ; ceux en `-proj` rendent le
+    même point que les autres, et le nombre d'itérations du rapport n'est
+    pas celui de MATLAB ;
+  - `findop` avec une grille de paramètres rend un tableau de points ;
+    `linearize`, lui, refuse plusieurs points ou plusieurs valeurs
+    (`Simulink:Linearize:ModelArrayUnsupported`) : MatLibre n'a pas de
+    tableaux de modèles ;
+  - ne sont pas faits : le régime périodique, la substitution de blocs,
+    `getlinio` et `setlinio` ; un réglage d'`OptimizationOptions` que les
+    solveurs de MatLibre n'ont pas reste sans effet ;
+  - n'ont pas de place dans un point, comme sur la page, les états de
+    Memory, de Backlash et de Stateflow ; ni, ici, ceux d'un retard à
+    longueur variable ou à remise externe.
 - **Masques de Simulink** (`Simulink.Mask`, `Simulink.MaskParameter`, les
   réglages `Mask…` de `get_param` et `set_param`) : les paramètres et leurs
   types, le code d'initialisation, l'icône et la boîte de réglage sont là.
@@ -962,9 +985,23 @@ qu'ils ne font pas encore comme MATLAB.
   donc pas déléguer à `fmincon` un problème écrit ainsi.
 - **`solve` ne rend pas d'objet de sortie** : la solution est une
   structure à un champ par variable, non un `OptimizationResult`.
-- **`coneprog`** ramène les contraintes de cône à `fmincon` par
-  pénalisation, au lieu d'employer un point intérieur conique : la
-  solution est bonne à quelques millièmes, non à la précision machine.
+- **`fzero`, `fminbnd`, `fminsearch`, `fsolve`, `fminunc`, `fmincon`**
+  suivent leurs pages (R2026b) : sorties, codes de sortie, structure de
+  problème, `Display`, `OutputFcn`, défauts des tolérances. `fzero` et
+  `fminbnd` retrouvent les comptes d'itérations qu'elles donnent. Ce qui
+  diffère, ou que ces pages ne disent pas :
+  - `fmincon` n'a que la programmation quadratique successive, quel que
+    soit `Algorithm` : MATLAB part d'un point intérieur. Le minimum est le
+    même, les comptes et la valeur approchée de la hessienne non, et
+    `output.algorithm` vaut `'sqp'` ;
+  - `fsolve` amortit Newton, puis passe à Levenberg-Marquardt : ni région
+    de confiance, ni jacobien creux ; `output.algorithm` le dit ;
+  - sans `Display`, `fsolve`, `fminunc` et `fmincon` ne disent rien, là où
+    MATLAB écrit le message de sortie (`'final'`) ;
+  - les gradients absents se prennent par différences centrées, donc deux
+    évaluations par variable et par itération.
+- **`coneprog`** ramène les contraintes de cône à `fmincon`, au lieu
+  d'employer un point intérieur conique.
 - **`linprog` et `quadprog`** minimisent une barrière logarithmique par
   Nelder-Mead : pas de simplexe, pas de base optimale, donc ni variables
   duales ni analyse de sensibilité.

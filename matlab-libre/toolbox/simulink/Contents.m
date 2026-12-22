@@ -145,4 +145,17 @@
 %   dlinmod       - Linéarise et échantillonne
 %   trim          - Cherche un point d'équilibre
 %   linio         - Un point d'analyse : entrée, sortie, coupure
-%   linearize     - Linéarise entre des points d'analyse
+%   linearize     - Linéarise entre des points d'analyse, autour d'un point
+%   linearizeOptions - Réglages de LINEARIZE
+%
+% Points de fonctionnement
+%   operpoint      - Le point de départ d'un modèle : états et entrées
+%   operspec       - Ce qu'on sait d'un point à trouver
+%   findop         - Le trouve, ou relève l'état à des instants simulés
+%   findopOptions  - Réglages de FINDOP
+%   addoutputspec  - Ajoute une sortie de bloc à une spécification
+%   initopspec     - Part des valeurs d'un point
+%   getxu          - Les vecteurs d'état et d'entrée d'un point
+%   setxu          - Pose ces vecteurs
+%   getstatestruct - Les états, dans la forme que SIM reprend
+%   getinputstruct - Les entrées, dans la forme que SIM reprend
