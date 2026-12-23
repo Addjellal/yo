@@ -313,6 +313,10 @@ struct DefinitionClasse {
     // Ce qu'une classe concrète doit encore définir : les membres abstraits
     // hérités qu'elle n'implémente pas (rempli avec l'héritage).
     std::vector<std::string> aImplementer;
+    // Ses destructeurs — sa méthode delete, puis celles de ses ancêtres —,
+    // dans l'ordre où la destruction d'un objet les appelle, chacun avec sa
+    // distance dans l'héritage.
+    std::vector<std::pair<int, std::shared_ptr<FonctionUtilisateur>>> destructeurs;
     bool definitAbstraits = false;   // déclare elle-même un membre abstrait
     // Vrais si l'une des propriétés restreint sa lecture (GetAccess) ou son
     // écriture (SetAccess, Constant) : seules ces classes paient un contrôle

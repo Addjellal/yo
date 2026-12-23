@@ -512,6 +512,7 @@ FONCTION(fnCopierObjet) {
         erreur("MatLibre:matlibre_copierObjet:objet", "Expected a scalar object.");
     Valeur copie = v;
     copie.st = std::make_shared<ChampsStructure>(*v.st);
+    it.veillerDestruction(copie);
     return {copie};
 }
 

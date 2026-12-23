@@ -698,16 +698,25 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
         obj.poserChamp(nom, it.valeurInitiale(*def, nom));
     }
     std::vector<std::string> noms = it.prendreNomsArguments();
+    it.veillerDestruction(obj);
     auto ctor = def->methodes.find(def->nom);
     // Un constructeur restreint (un singleton, une fabrique) : seul le code
     // permis l'appelle.
     if (ctor != def->methodes.end() && !ctor->second->acces.publique() && !membreEnumeration)
         it.verifierAppel(*ctor->second, it.classeDuCode());
-    obj = ctor == def->methodes.end()
-              ? constructeurImplicite(it, *def, obj, args, noms)
-              : executerConstructeur(it, ctor->second,
-                                     parentsImplicites(it, *def, *ctor->second, obj), args,
-                                     noms, def->nom);
+    try {
+        obj = ctor == def->methodes.end()
+                  ? constructeurImplicite(it, *def, obj, args, noms)
+                  : executerConstructeur(it, ctor->second,
+                                         parentsImplicites(it, *def, *ctor->second, obj), args,
+                                         noms, def->nom);
+    } catch (const ErreurMatlab&) {
+        // « Errors that occur while constructing an object can result in a
+        // call to delete before the object is fully created. »
+        obj = Valeur();
+        it.executerNettoyages();
+        throw;
+    }
     obj.classe = Classe::Objet;
     obj.nomObjet = def->nom;
     obj.poigneeObjet = def->poignee;

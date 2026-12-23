@@ -41,13 +41,30 @@ struct Portee;
 // ses copies ; quand la dernière disparaît — la fonction se termine, la
 // variable est effacée ou reçoit autre chose —, la tâche entre dans cette
 // file. Elle n'est pas exécutée sur-le-champ : l'objet peut disparaître au
-// milieu d'une écriture dans une table de variables.
+// milieu d'une écriture dans une table de variables. Les objets « handle »
+// dont la classe a une méthode delete y entrent eux-mêmes (Destructeur).
 struct FileNettoyages {
     std::mutex verrou;
     std::vector<std::pair<unsigned long, Valeur>> taches;   // rang de création, tâche
     std::atomic<bool> enAttente{false};
+    std::atomic<bool> fermee{false};   // l'interpréteur a disparu
     std::atomic<long> vivants{0};
     std::atomic<unsigned long> rang{0};
+};
+
+// Le suppresseur de l'état d'un objet « handle » dont la classe a une méthode
+// delete. Un objet finit quand il n'est « no longer referenced anywhere »
+// (page « Handle Class Destructor ») : à la dernière référence qui tombe,
+// l'état, que FOND possède encore, part dans la file des nettoyages, où
+// delete le recevra entier. Les références faibles prises sur l'objet sont
+// mortes à ce moment-là ; celle qui doit durer jusqu'à delete se prend sur
+// FOND.
+struct Destructeur {
+    std::shared_ptr<FileNettoyages> file;
+    std::shared_ptr<ChampsStructure> fond;
+    std::string classe;
+    unsigned long rang;
+    void operator()(ChampsStructure*);
 };
 
 struct Portee {
@@ -253,6 +270,9 @@ public:
     std::string correctionCommande(const ErreurMatlab& e, const std::string& commande) const;
     // Le veilleur d'un objet onCleanup : TACHE s'exécute après lui.
     std::shared_ptr<void> veillerNettoyage(const Valeur& tache);
+    // La méthode delete d'OBJET, un objet « handle », s'appellera quand sa
+    // dernière référence tombera. Ne fait rien si sa classe n'en a pas.
+    void veillerDestruction(Valeur& objet);
     // Exécute les tâches dont l'objet a disparu, de la dernière créée à la
     // première.
     void executerNettoyages() {
@@ -566,6 +586,14 @@ public:
 private:
     std::shared_ptr<FileNettoyages> nettoyages_ = std::make_shared<FileNettoyages>();
     void viderNettoyages();
+    // La destruction d'un objet : l'événement ObjectBeingDestroyed, puis les
+    // méthodes delete de la classe et de ses ancêtres. PREMIERE, si elle est
+    // donnée, est celle qu'un appel explicite a trouvée, ARGS ses arguments.
+    void detruireObjet(Valeur objet, const std::shared_ptr<FonctionUtilisateur>& premiere,
+                       std::vector<Valeur>& args);
+    // Les classes dont la méthode delete a déjà reçu l'objet, le temps de sa
+    // destruction : « delete@Parent(obj) » ne la fait pas appeler deux fois.
+    std::map<const ChampsStructure*, std::set<std::string>> destructions_;
     // Le corps de suivreInstruction : celle-ci n'y ajoute que la
     // conversion d'un manque de mémoire en erreur MATLAB.
     Flux executerInstructionBrute(const NoeudPtr& n);

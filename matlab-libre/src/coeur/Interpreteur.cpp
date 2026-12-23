@@ -167,7 +167,7 @@ static bool porteNettoyage(const Valeur& v) {
 }
 
 GardePortee::~GardePortee() {
-    const std::shared_ptr<Portee> portee = std::move(it.piles_.back());
+    std::shared_ptr<Portee> portee = std::move(it.piles_.back());
     it.piles_.pop_back();
     // Un objet ONCLEANUP vit : ses variables s'effacent dès maintenant, pour
     // que sa tâche s'exécute avant que l'appelant ne reprenne. Une portée que
@@ -184,6 +184,7 @@ GardePortee::~GardePortee() {
                         : std::next(v);
         }
     }
+    portee.reset();
     it.executerNettoyages();
 }
 
@@ -206,25 +207,113 @@ std::shared_ptr<void> Interpreteur::veillerNettoyage(const Valeur& tache) {
     return std::make_shared<Veilleur>(nettoyages_, tache);
 }
 
+void Destructeur::operator()(ChampsStructure*) {
+    file->vivants.fetch_sub(1);
+    // Déjà supprimé par un « delete » explicite, ou plus personne pour
+    // l'appeler : l'état s'en va simplement, hors du verrou.
+    if (fond->suppression != ChampsStructure::Suppression::Non || file->fermee.load()) {
+        fond.reset();
+        return;
+    }
+    Valeur objet;
+    objet.classe = Classe::Objet;
+    objet.nomObjet = classe;
+    objet.poigneeObjet = true;
+    objet.dims = {1, 1};
+    objet.st = std::move(fond);
+    const std::lock_guard<std::mutex> garde(file->verrou);
+    file->taches.push_back({rang, std::move(objet)});
+    file->enAttente.store(true);
+}
+
+void Interpreteur::veillerDestruction(Valeur& objet) {
+    if (objet.classe != Classe::Objet || !objet.poigneeObjet || !objet.st) return;
+    if (std::get_deleter<Destructeur>(objet.st)) return;
+    auto def = classeDefinie(objet.nomObjet);
+    if (!def || def->destructeurs.empty()) return;
+    ChampsStructure* etat = objet.st.get();
+    nettoyages_->vivants.fetch_add(1);
+    objet.st = std::shared_ptr<ChampsStructure>(
+        etat, Destructeur{nettoyages_, objet.st, objet.nomObjet, nettoyages_->rang.fetch_add(1)});
+}
+
 // Une erreur dans un nettoyage n'empeche pas les autres — sinon le
 // premier qui echoue laisserait tout le reste en plan, ce qui est
-// exactement ce qu'ONCLEANUP existe pour eviter.
+// exactement ce qu'ONCLEANUP existe pour eviter. Un objet detruit en
+// libere d'autres, ceux de ses proprietes : on recommence tant qu'il en
+// vient.
 void Interpreteur::viderNettoyages() {
-    std::vector<std::pair<unsigned long, Valeur>> taches;
-    {
-        const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
-        taches.swap(nettoyages_->taches);
-        nettoyages_->enAttente.store(false);
-    }
-    std::sort(taches.begin(), taches.end(),
-              [](const auto& a, const auto& b) { return a.first > b.first; });
-    for (auto& t : taches) {
-        try {
-            std::vector<Valeur> sansArgument;
-            appelerValeur(t.second, sansArgument, 0);
-        } catch (...) {
+    while (nettoyages_->enAttente.load()) {
+        std::vector<std::pair<unsigned long, Valeur>> taches;
+        {
+            const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
+            taches.swap(nettoyages_->taches);
+            nettoyages_->enAttente.store(false);
+        }
+        std::sort(taches.begin(), taches.end(),
+                  [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (auto& t : taches) {
+            const bool objet = t.second.classe == Classe::Objet;
+            try {
+                std::vector<Valeur> sansArgument;
+                if (objet) detruireObjet(t.second, nullptr, sansArgument);
+                else appelerValeur(t.second, sansArgument, 0);
+            } catch (const ErreurMatlab& e) {
+                if (!objet) continue;
+                const std::string id = "MatLibre:delete:erreur";
+                const std::string message = "Error occurred while executing the delete method "
+                                            "of class " + t.second.nomObjet + ": " + e.message;
+                noterAvertissement(message, id);
+                if (avertissementsActifs && !avertissementsEteints.count(id))
+                    erreurSortie() << "Warning: " << message << "\n";
+            } catch (...) {
+            }
+            t.second = Valeur();
         }
     }
+}
+
+// La méthode delete de la classe d'abord, puis celles de ses superclasses
+// immédiates, et ainsi jusqu'à la plus générale (page « Handle Class
+// Destructor »). Une erreur n'arrête rien (« Once called, a delete method
+// cannot abort or prevent object destruction ») : la première ressort à la
+// fin.
+void Interpreteur::detruireObjet(Valeur objet, const std::shared_ptr<FonctionUtilisateur>& premiere,
+                                 std::vector<Valeur>& args) {
+    using Suppression = ChampsStructure::Suppression;
+    const std::shared_ptr<ChampsStructure> etat = objet.st;
+    if (etat->suppression != Suppression::Non) return;
+    if (crochetDestruction) crochetDestruction(*this, objet);
+    if (etat->suppression != Suppression::Non) return;   // un rappel l'a supprimé
+    etat->suppression = Suppression::EnCours;
+    destructions_[etat.get()];
+    struct Fin {
+        Interpreteur& it;
+        const std::shared_ptr<ChampsStructure>& etat;
+        ~Fin() {
+            etat->suppression = Suppression::Faite;
+            it.destructions_.erase(etat.get());
+        }
+    } fin{*this, etat};
+    auto def = classeDe(objet);
+    std::exception_ptr erreurPremiere;
+    auto lancer = [&](const std::shared_ptr<FonctionUtilisateur>& f, std::vector<Valeur>& a) {
+        try {
+            if (&a != &args && f->acces.genre != Visibilite::Publique) appelImplicite_ = true;
+            appelerUtilisateur(f, a, 0);
+        } catch (...) {
+            if (!erreurPremiere) erreurPremiere = std::current_exception();
+        }
+    };
+    if (premiere) lancer(premiere, args);
+    if (def) {
+        const auto destructeurs = def->destructeurs;
+        for (const auto& d : destructeurs) {
+            std::vector<Valeur> seul = {objet};
+            lancer(d.second, seul);
+        }
+    }
+    if (erreurPremiere) std::rethrow_exception(erreurPremiere);
 }
 
 // Empile un cadre d'exécution pour la durée d'un appel. Le cadre reste
@@ -249,6 +338,13 @@ Interpreteur::Interpreteur() {
 // interpréteur, lirait une mémoire rendue — et s'interromprait au hasard.
 Interpreteur::~Interpreteur() {
     if (drapeauInterruption() == &interruption) poserDrapeauInterruption(nullptr);
+    // Les objets qui restent s'en vont sans leur delete : il n'y a plus
+    // d'interpréteur pour l'exécuter, et une file qui les retiendrait les
+    // retiendrait pour toujours, puisqu'ils la tiennent.
+    std::vector<std::pair<unsigned long, Valeur>> perdues;
+    const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
+    nettoyages_->fermee.store(true);
+    perdues.swap(nettoyages_->taches);
 }
 
 std::ostream& Interpreteur::sortie() { return sortie_ ? *sortie_ : std::cout; }
@@ -1845,13 +1941,6 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         if (appelImplicite_) appelImplicite_ = false;
         else verifierAppel(*f, classeDuCode());
     }
-    // delete, et ce qu'il laisse d'un objet « handle ».
-    struct FinSuppression {
-        std::shared_ptr<ChampsStructure> objet;
-        ~FinSuppression() {
-            if (objet) objet->suppression = ChampsStructure::Suppression::Faite;
-        }
-    } finSuppression;
     // « If H is an array of handle objects, then MATLAB calls the delete
     // method on each object in the array. »
     if (f->nom == "delete" && !f->classeProprietaire.empty() && !args.empty() &&
@@ -1867,11 +1956,12 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
             // « delete » d'un objet déjà supprimé ne fait rien.
             if (etat == Suppression::Faite) return {};
             if (etat == Suppression::Non) {
-                if (crochetDestruction) crochetDestruction(*this, args[0]);
-                if (etat != Suppression::Non) return {};   // un rappel l'a supprimé
-                etat = Suppression::EnCours;
-                finSuppression.objet = args[0].st;
+                detruireObjet(args[0], f, args);
+                return {};
             }
+            auto d = destructions_.find(args[0].st.get());
+            if (d != destructions_.end() && !d->second.insert(f->classeProprietaire).second)
+                return {};   // cette classe a déjà rendu l'objet
         } else if (etat == Suppression::Faite && f->nom == "disp") {
             ecrireValeur(sortie(), args[0], (int)format, formatCompact);
             return {};
@@ -2769,6 +2859,9 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 dernierMessage = e.message;
                 Valeur err = objetErreur(e);
                 derniereErreur = err;
+                // Ce que l'erreur a laissé derrière elle se détruit avant que
+                // le « catch » ne commence.
+                executerNettoyages();
                 if (!n->texte.empty()) ecrireVariable(n->texte, err);
                 return suivreBloc(n->enfants[1]);
             }

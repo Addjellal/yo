@@ -42,6 +42,9 @@ namespace {
 struct Inscription {
     const Interpreteur* interpreteur = nullptr;
     std::weak_ptr<ChampsStructure> source;     // l'objet source, sans le retenir
+    // Celle qui dure jusqu'à la fin de sa méthode delete (Destructeur) : un
+    // écouteur d'ObjectBeingDestroyed est appelé juste avant.
+    std::weak_ptr<ChampsStructure> fond;
     std::string classeSource;                  // sa classe, pour le rendre
     std::string evenement;                     // « Ev », ou « PostSet:Prop »
     std::weak_ptr<ChampsStructure> ecouteur;   // l'objet event.listener
@@ -69,8 +72,13 @@ std::size_t& depuisNettoyage() {
     return n;
 }
 
-bool vivante(const Inscription& i, const ChampsStructure* adresse) {
+std::shared_ptr<ChampsStructure> sourceDe(const Inscription& i) {
     auto s = i.source.lock();
+    return s ? s : i.fond.lock();
+}
+
+bool vivante(const Inscription& i, const ChampsStructure* adresse) {
+    auto s = sourceDe(i);
     return s && s.get() == adresse && !i.ecouteur.expired();
 }
 
@@ -176,6 +184,7 @@ void inscrire(Interpreteur& it, const Valeur& ecouteur, const Valeur& source) {
         Inscription i;
         i.interpreteur = &it;
         i.source = source.st;
+        if (const auto* d = std::get_deleter<Destructeur>(source.st)) i.fond = d->fond;
         i.classeSource = source.nomObjet;
         i.evenement = cle;
         i.ecouteur = ecouteur.st;
@@ -394,7 +403,7 @@ FONCTION(fnEcouteur) {
                     continue;
                 }
                 if (action == "source") {
-                    if (auto s = i->source.lock()) {
+                    if (auto s = sourceDe(*i)) {
                         source.classe = Classe::Objet;
                         source.poigneeObjet = true;
                         source.dims = {1, 1};

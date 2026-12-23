@@ -280,12 +280,14 @@ void retablirPoignees(Interpreteur& it, Valeur& v) {
     if (!def || !def->poignee) return;
     if (v.nelem() == 1) {
         v.poigneeObjet = true;
+        it.veillerDestruction(v);
         return;
     }
     std::vector<Valeur> elements;
     for (std::size_t k = 0; k < v.nelem(); ++k) {
         elements.push_back(extraireElement(v, k));
         elements.back().poigneeObjet = true;
+        it.veillerDestruction(elements.back());
     }
     v.poigneeObjet = true;
     if (elements.empty()) return;

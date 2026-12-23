@@ -126,8 +126,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `AbortSet`, `NotifyAccess` et `ListenAccess`. `ObjectBeingDestroyed`
   part de `delete`, avant la méthode du même nom, l'objet étant encore
   valide (la page « Handle Class Destructor » ne dit pas ce que vaut
-  `isvalid` dans le rappel) ; la disparition de la dernière copie ne le
-  déclenche pas ;
+  `isvalid` dans le rappel) ; la disparition de la dernière copie le
+  déclenche aussi, mais seulement si la classe a une méthode `delete` ;
   la source d'un événement de propriété est une
   structure (`Name`, `DefiningClass`) au lieu d'un
   `matlab.metadata.Property`. Les refus (événement non déclaré, propriété
@@ -137,10 +137,19 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   depuis toutes ses copies. `delete(obj)` exécute la méthode `delete` de
   la classe s'il y en a une, puis toutes les copies sont supprimées :
   `isvalid` rend faux, une propriété lève « Invalid or deleted object. »,
-  l'affichage dit « handle to deleted X ». `clear` de la dernière copie
-  n'exécute pas la méthode `delete`, et celle d'une superclasse ne
-  s'exécute que si la sous-classe l'appelle (`delete@Parent(obj)`). Un
-  tableau `[a b]` d'objets poignées porte les objets eux-mêmes, comme une
+  l'affichage dit « handle to deleted X ». La méthode `delete` s'exécute
+  aussi quand la dernière référence disparaît (`clear`, une autre valeur,
+  la fin de la fonction, une erreur en route, une construction qui
+  échoue), puis celles des superclasses, comme le dit la page « Handle
+  Class Destructor » ; `delete@Parent(obj)` ne fait pas passer deux fois
+  dans la même. Une erreur y devient un avertissement
+  (`MatLibre:delete:erreur`), ou ressort d'un `delete(obj)` explicite,
+  l'objet étant détruit de toute façon : la page ne dit ni l'un ni
+  l'autre. Restent en vie, sans appel de `delete` : les objets qui se
+  désignent en rond (pas de ramasse-cycles), ceux que l'espace de travail
+  d'une fonction imbriquée retient par sa propre poignée, et ceux qui
+  existent encore quand le programme se ferme, dont la page ne parle pas.
+  Un tableau `[a b]` d'objets poignées porte les objets eux-mêmes, comme une
   cellule `{a, b}` : `a(2).X = v` se voit de partout, `==` compare les
   objets un à un, `delete` et `isvalid` les prennent un à un. Agrandi
   au-delà de sa fin, un tableau d'objets, poignées ou valeurs, reçoit des

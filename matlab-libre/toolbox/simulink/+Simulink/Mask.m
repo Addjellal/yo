@@ -219,6 +219,11 @@ classdef Mask < handle
                                matlibre_sl_masque('copier', m.bloc(), source.bloc()));
         end
 
+    end
+    % Sealed : une méthode delete scellée n'est pas un destructeur (page
+    % « Handle Class Destructor »). Le masque vit dans son bloc, et ne
+    % disparaît pas avec la variable qui le désigne.
+    methods (Sealed)
         function delete(m)
             if ~isempty(m.Poignee)
                 matlibre_sl_masque('ranger', m.Poignee, ...
@@ -226,6 +231,8 @@ classdef Mask < handle
                 m.Poignee = [];
             end
         end
+    end
+    methods
 
         function h = getOwner(m)
             h = m.Poignee;

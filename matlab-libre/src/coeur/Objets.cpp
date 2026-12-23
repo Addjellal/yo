@@ -120,6 +120,29 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
             if (!def.methodesAbstraites.count(kv.first))
                 def.methodesAbstraites[kv.first] = kv.second;
     }
+    // Ses destructeurs, de sa méthode delete à celles des plus lointains
+    // ancêtres. « MATLAB will not call a noncompliant delete method when
+    // destroying objects of the class » : un seul argument, sans sortie ni
+    // bloc « arguments », ni Sealed, ni Static.
+    def.destructeurs.clear();
+    auto propre = def.methodes.find("delete");
+    if (def.poignee && propre != def.methodes.end() && contient(propresMethodes, "delete")) {
+        const FonctionUtilisateur& d = *propre->second;
+        if (d.entrees.size() == 1 && !d.variadiqueEntree() && d.sorties.empty() && !d.scellee &&
+            !contient(def.statiques, "delete") &&
+            !(d.validation && d.validation->entreesDeclarees))
+            def.destructeurs.push_back({0, propre->second});
+    }
+    for (const auto& nomParent : def.parents) {
+        auto parent = classeDefinie(nomParent);
+        if (!parent || parent.get() == &def) continue;
+        for (const auto& d : parent->destructeurs)
+            if (std::none_of(def.destructeurs.begin(), def.destructeurs.end(),
+                             [&](const auto& x) { return x.second == d.second; }))
+                def.destructeurs.push_back({d.first + 1, d.second});
+    }
+    std::stable_sort(def.destructeurs.begin(), def.destructeurs.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
     // Une méthode abstraite qu'un parent ou la classe implémente ne l'est
     // plus.
     // Une liste d'accès réserve l'implémentation aux classes qu'elle nomme

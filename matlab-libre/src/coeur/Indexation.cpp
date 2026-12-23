@@ -904,10 +904,15 @@ Valeur Interpreteur::ecrireElements(Valeur base, std::vector<Valeur>& idx, const
     std::vector<Valeur> aucun;
     const Valeur modele = construireObjet(*this, def, aucun);
     if (!modele.st) return r;
+    bool premier = true;   // le modèle lui-même prend la première case
     for (std::size_t k : trous) {
         if (r.tableauPoignees()) {
             r.cellules[k] = modele;
-            r.cellules[k].st = std::make_shared<ChampsStructure>(*modele.st);
+            if (!premier) {
+                r.cellules[k].st = std::make_shared<ChampsStructure>(*modele.st);
+                veillerDestruction(r.cellules[k]);
+            }
+            premier = false;
         } else {
             for (const auto& nom : modele.champs()) r.poserChamp(nom, modele.champ(nom, 0), k);
         }
