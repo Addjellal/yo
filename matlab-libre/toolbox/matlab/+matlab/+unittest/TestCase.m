@@ -69,7 +69,8 @@ classdef (Abstract) TestCase < matlab.unittest.qualifications.Verifiable & ...
             classe = char(classe);
             testCase = feval(classe);
             if o.ApplySharedTestFixtures
-                fixations = matlab.unittest.internal.fixationsDe(classe, fileparts(which(classe)));
+                dossier = matlab.unittest.internal.espaceDeNoms(fileparts(which(classe)));
+                fixations = matlab.unittest.internal.fixationsDe(classe, dossier);
                 for k = 1:numel(fixations)
                     cadreAppliquer(testCase, fixations(k));
                     testCase.CadrePartagees{end + 1} = fixations(k);

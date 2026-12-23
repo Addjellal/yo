@@ -165,6 +165,26 @@ classdef Session < handle
                 finirPoints(s, s.Flux{k});
             end
         end
+        % ------------------------------------------------ la fin
+        function degager(s)
+            % Quoi qu'il soit arrivé, « dbquit » et Ctrl-C compris : les
+            % greffons rendent ce qu'ils ont pris, le dossier d'avant
+            % revient, et la session ne retient plus les objets de test, qui
+            % la citent.
+            for g = s.Greffons
+                cadreDegager(g{1});
+            end
+            s.RetourDossier = [];
+            for objet = [{s.Courant, s.Modele}, s.Partagees]
+                if ~isempty(objet{1})
+                    objet{1}.CadreSession = [];
+                end
+            end
+            s.Courant = [];
+            s.Modele = [];
+            s.Partagees = {};
+            s.DuGroupe = {};
+        end
     end
     methods (Access = private)
         function k = fluxDe(s, flux)

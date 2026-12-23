@@ -91,6 +91,12 @@ classdef XMLPlugin < matlab.unittest.plugins.TestRunnerPlugin
                                     matlab.unittest.internal.echapper( ...
                                         nomCourt(s.Suite(i).Name, groupe{1})), s.Duree(i));
                     corps = elements(plugin, plugin.Entrees{i}, sautes(k), s.Raisons{i});
+                    if isempty(corps) && s.Echoue(i)
+                        % L'échec est celui d'une fixation partagée, que
+                        % disent les tests d'une classe d'avant.
+                        texte = matlab.unittest.internal.echapper(strjoin(s.Raisons{i}, ' '));
+                        corps = {sprintf('      <failure>%s</failure>', texte)};
+                    end
                     if isempty(corps)
                         lignes{end + 1} = [debut '/>']; %#ok<AGROW>
                     else

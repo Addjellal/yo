@@ -77,8 +77,9 @@ classdef (Sealed) TestRunner < handle
                 cadrePreparer(g{1}, s, lanceur);
             end
             tous = 1:numel(suite);
+            % Même si la session s'interrompt (« dbquit », Ctrl-C).
+            menage = onCleanup(@() degager(s)); %#ok<NASGU>
             if s.ArretErreurs
-                % Même si la session s'interrompt (« dbquit », Ctrl-C).
                 desarmer = onCleanup(@() matlibre_arretTest('erreurs', -1)); %#ok<NASGU>
             end
             try
@@ -197,9 +198,6 @@ function entrerDossier(s, dossier)
 % content and adds it to the path »). Deux classes d'un même dossier se
 % suivent sans en sortir : une fixation partagée peut l'avoir changé.
     if ~isempty(s.RetourDossier) && strcmp(s.Dossier, dossier)
-        if isempty(s.Partagees)
-            cd(dossier);
-        end
         return;
     end
     retirerPartagees(s, false(1, numel(s.Partagees)));
@@ -266,6 +264,9 @@ function installerPartagees(s, t, indices)
         end
     end
     retirerPartagees(s, garder);
+    if isempty(s.Partagees) && ~isempty(s.RetourDossier)
+        cd(s.Dossier);   % la classe d'avant a pu en sortir
+    end
     for d = 1:numel(demandees)
         if ~isempty(s.DuGroupe{d})
             continue;

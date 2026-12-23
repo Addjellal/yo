@@ -102,5 +102,8 @@ classdef (Abstract) TestRunnerPlugin < handle & matlab.mixin.Heterogeneous
         function cadreEvaluer(plugin, genre, nom, session) %#ok<INUSD>
             % Une méthode, ou un rangement, va passer.
         end
+        function cadreDegager(plugin) %#ok<MANU>
+            % Après la session, même interrompue : rendre ce qui a été pris.
+        end
     end
 end

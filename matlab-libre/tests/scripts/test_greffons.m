@@ -178,6 +178,16 @@ noms = cellfun(@(c) string(c.nameAttribute), s.testsuite.testcase);
 assert(isequal(noms(:)', ["testOne" "testTwo" "testThree" "testFour" "testFive"]), ...
        'XML lisible');
 
+% Des tests qui échouent sans rien dire : la fixation partagée est tombée
+% devant une autre classe.
+l = testrunner('minimal');
+l.addPlugin(XMLPlugin.producingJUnitFormat(nom))
+run(l, testsuite({'PartageRateEssai', 'PartageRateSuiteEssai'}));
+lignes = lignesDe(fileread(nom));
+k = find(contains(lignes, 'name="trois"'));
+assert(isscalar(k) && endsWith(lignes{k}, '>') && ~endsWith(lignes{k}, '/>') && ...
+       startsWith(lignes{k + 1}, '      <failure'), 'un échec se voit toujours');
+
 %% ------------------- TAP
 nom = fullfile(bac, 'sortie.tap');
 l = testrunner('minimal');
@@ -224,8 +234,30 @@ assert(contains(page, '<title>MATLAB® Test Report</title>') && ~contains(page, 
        isfile(fullfile(bac, 'rapport', 'report.css')), 'generateHTMLReport dans un dossier');
 assert(contains(page, 'Error using ExempleGreffonEssai/testFive (line 20)'), 'ses diagnostics');
 
+%% ------------------- une assertion fatale ne laisse rien derrière elle
+avant = pwd;
+l = testrunner('minimal');
+l.addPlugin(FailOnWarningsPlugin)
+l.addPlugin(TestReportPlugin.producingHTML(fullfile(bac, 'fatal.html'), ...
+                                           IncludingCommandWindowText=true))
+fatale = false;
+try
+    evalc('run(l, testsuite(''FataleClasseEssai''));');
+catch e
+    fatale = strcmp(e.identifier, 'MatLibre:unittest:fatale');
+end
+assert(fatale && strcmp(pwd, avant) && isfile(fullfile(bac, 'fatal.html')), 'fatalAssert');
+evalc('warning(''essai:apres'', ''noté si quelque chose écoute'')');
+assert(matlibre_avertissements('debut') == 0, 'plus rien n''écoute les avertissements');
+matlibre_avertissements('fin', 0);
+
 %% ------------------- événements et diagnostics
 tc = matlab.unittest.TestCase.forInteractiveUse;
+texte = evalc('tc.verifyThat(7.5, ContrainteAfficheeEssai)');
+assert(contains(texte, '7.5000'), 'le diagnostic d''une contrainte à soi');
+import matlab.unittest.constraints.Eventually
+texte = evalc('tc.verifyThat(@() 7.5, Eventually(ContrainteAfficheeEssai, WithTimeoutOf=0.02))');
+assert(contains(texte, '7.5000'), 'et dans Eventually');
 assert(~event.hasListener(tc, 'VerificationFailed'), 'hasListener : aucun');
 vus = {};
 el = addlistener(tc, 'VerificationFailed', @(~, e) assignin('base', 'evenementVu', e));

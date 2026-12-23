@@ -303,6 +303,11 @@ classdef (Abstract) Contenu < handle
                     fatale = err;
                 end
             end
+            if ~isempty(fixation.CadreParent)
+                % Un test qui garde sa fixation dans une propriété, et que la
+                % session garde, fermerait un cycle que rien ne libère.
+                fixation.CadreSession = [];
+            end
             fixation.CadreParent = [];
             fixation.CadreAjouts = {};
             if ~isempty(fatale)

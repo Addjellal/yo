@@ -9,10 +9,14 @@ dbcont
 fprintf('== c %d\n', getfield(dbstack, {1}, 'line'))
 dbcont
 fprintf('== d %s\n', sprintf('%d', r.Failed))
-% Une hypothèse n'arrête que si on le demande ; dbquit finit l'exécution.
+% Une hypothèse n'arrête que si on le demande ; dbquit finit
+% l'exécution, rend le dossier d'avant et cesse de copier l'affichage.
 l = testrunner("minimal");
 l.addPlugin(matlab.unittest.plugins.StopOnFailuresPlugin("IncludingAssumptionFailures", true))
+l.addPlugin(matlab.unittest.plugins.TestReportPlugin.producingHTML(tempname, ...
+    IncludingCommandWindowText=true))
+avant = {pwd, path};
 run(l, testsuite("ExempleGreffonEssai/testFour"));
 fprintf('== e %d\n', getfield(dbstack, {1}, 'line'))
 dbquit
-disp('== f fin')
+fprintf('== f %d %d\n', isequal(avant, {pwd, path}), isempty(matlibre_copieAffichage('fin')))

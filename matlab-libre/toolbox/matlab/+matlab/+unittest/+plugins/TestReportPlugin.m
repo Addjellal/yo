@@ -30,6 +30,7 @@ classdef TestReportPlugin < matlab.unittest.plugins.TestRunnerPlugin
     properties (Access = private)
         Options = struct()
         Entrees = {}
+        Copie = false
     end
     methods (Static)
         function plugin = producingHTML(varargin)
@@ -61,6 +62,7 @@ classdef TestReportPlugin < matlab.unittest.plugins.TestRunnerPlugin
             s = pluginData.CadreSession;
             if plugin.IncludeCommandWindowText
                 matlibre_copieAffichage('debut');
+                plugin.Copie = true;
             end
             arret = [];
             try
@@ -71,6 +73,7 @@ classdef TestReportPlugin < matlab.unittest.plugins.TestRunnerPlugin
             o = plugin.Options;
             if plugin.IncludeCommandWindowText
                 o.Commandes = matlibre_copieAffichage('fin');
+                plugin.Copie = false;
             end
             n = numel(s.Suite);
             groupes = arrayfun(@matlab.unittest.internal.groupe, s.Suite, ...
@@ -99,6 +102,12 @@ classdef TestReportPlugin < matlab.unittest.plugins.TestRunnerPlugin
                 for i = session.Indices
                     plugin.Entrees{i}{end + 1} = entree;
                 end
+            end
+        end
+        function cadreDegager(plugin)
+            if plugin.Copie
+                matlibre_copieAffichage('fin');
+                plugin.Copie = false;
             end
         end
     end

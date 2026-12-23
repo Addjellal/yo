@@ -60,6 +60,12 @@ classdef FailOnWarningsPlugin < matlab.unittest.plugins.TestRunnerPlugin
         function cadrePreparer(plugin, ~, ~)
             plugin.Ecoutes = [];
         end
+        function cadreDegager(plugin)
+            for ecoute = fliplr(plugin.Ecoutes)
+                matlibre_avertissements('fin', ecoute);
+            end
+            plugin.Ecoutes = [];
+        end
     end
     methods (Access = private)
         function ecouter(plugin)

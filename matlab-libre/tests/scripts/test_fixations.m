@@ -123,6 +123,14 @@ evalc('r = run(lanceur, testsuite(''PartageRateEssai''));');
 assert(all([r.Failed]) && all([r.Incomplete]), 'une fixation partagée qui échoue');
 assert(isequal(journalTests, {'setup d', 'setup ratee', 'rangement ratee', 'teardown d', ...
                               'second d', 'premier d'}), 'aucun test ne tourne');
+% Une classe qui en sort, et dont la fixation partagée s'efface, laisse la
+% suivante chez elle.
+r = run(lanceur, testsuite({'SortieEssai', 'SortieSuiteEssai'}));
+assert(all([r.Passed]), 'le dossier de la classe suivante');
+% Un test qui garde sa fixation se détruit quand même après l'exécution.
+journalTests = {};
+r = run(lanceur, testsuite('GardeeEssai'));
+assert(r.Passed && sum(strcmp(journalTests, 'delete')) == 2, 'les objets de test se détruisent');
 % PrebuiltFixtures : le lanceur les tient pour déjà installées.
 lanceur.PrebuiltFixtures = [FixationEssai('a'), FixationEssai('b')];
 journalTests = {''};
@@ -142,6 +150,20 @@ assert(contains(texte, strjoin(bloc, newline)), 'Additional Diagnostic');
 entree = r(3).Details.DiagnosticRecord;
 assert(strcmp(strtrim(entree.AdditionalDiagnosticResults.DiagnosticText), ...
               'texte de la fonction'), 'une poignée donne ce qu''elle affiche');
+
+%% ------------------- la classe d'un paquet
+% Un dossier relatif se lit depuis celui qui porte le paquet, dans le
+% lanceur comme en interactif.
+paquet = fullfile(ici, 'unittest', 'fixations', 'espace');
+addpath(paquet);
+r = run(lanceur, testsuite('partages.PartageRelatifEssai'));
+assert(all([r.Passed]), 'lanceur, classe d''un paquet');
+tc = matlab.unittest.TestCase.forInteractiveUse(?partages.PartageRelatifEssai, ...
+                                                ApplySharedTestFixtures=true);
+assert(contains(path, 'voisin'), 'forInteractiveUse, classe d''un paquet');
+clear tc
+assert(~contains(path, 'voisin'), 'et ses rangements');
+rmpath(paquet);
 
 rmpath(fullfile(ici, 'unittest', 'fixations'));
 disp('fixations : toutes les verifications passent');
