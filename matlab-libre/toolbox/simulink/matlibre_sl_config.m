@@ -118,6 +118,10 @@ function varargout = matlibre_sl_config(action, varargin)
 %     LoggingFileName      'out.mat'  Dataset — logsout, yout, xout — vont
 %                                     aussi dans ce fichier MAT
 %     SignalLoggingSaveFormat 'Dataset'  la forme du journal des signaux
+%     InspectSignalLogs    'off'      'on' : l'inspecteur de données reçoit
+%                                     aussi, d'une simulation lancée dans
+%                                     l'éditeur, les sorties d'un format
+%                                     autre que Dataset
 %     Description          ''         un texte qui décrit le modèle
 %     FastRestart          'off'      'on' est accepté : chaque simulation
 %                                     recompile le modèle, et donne ce
@@ -374,7 +378,7 @@ function d = defauts()
                'StrictBusMsg', 'ErrorLevel1', 'DefaultParameterBehavior', 'Tunable', ...
                'InlineParams', 'off', 'SystemTargetFile', 'grt.tlc', 'TargetLang', 'C', ...
                'GenerateReport', 'off', 'Lock', 'off', 'SampleTimeColors', 'off', ...
-               'ShowPortDataTypes', 'off', 'RecordCoverage', 'off');
+               'ShowPortDataTypes', 'off', 'RecordCoverage', 'off', 'InspectSignalLogs', 'off');
 end
 
 % Les solveurs de Simulink, tous. odeN, à pas fixe, applique sans
@@ -586,7 +590,8 @@ function v = valider(nom, v)
         case 'SampleTimeProperty'
             v = proprietesPeriodes(v);
         case {'LoggingToFile', 'FastRestart', 'EnablePacing', 'InlineParams', ...
-              'GenerateReport', 'Lock', 'SampleTimeColors', 'ShowPortDataTypes', 'RecordCoverage'}
+              'GenerateReport', 'Lock', 'SampleTimeColors', 'ShowPortDataTypes', ...
+              'RecordCoverage', 'InspectSignalLogs'}
             v = choix(nom, v, {'off', 'on'});
         case 'SignalLoggingSaveFormat'
             v = choix(nom, v, {'Dataset'});

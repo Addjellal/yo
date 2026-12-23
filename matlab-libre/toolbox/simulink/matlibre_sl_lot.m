@@ -204,6 +204,10 @@ function sortie = executer(entree, modele, capturer)
         avant = [];
         resultat.ErrorMessage = '';
         resultat.SimulationMetadata = metadonnees(entree, modele, true, toc(debut));
+        passage = Simulink.sdi.getCurrentSimulationRun(char(modele.nom));
+        if ~isempty(passage) && ~isempty(entree.UserString)
+            passage.matlibre_poser('UserString', entree.UserString);
+        end
         sortie = appelerApres(entree, resultat);
     catch err
         restaurer(avant);

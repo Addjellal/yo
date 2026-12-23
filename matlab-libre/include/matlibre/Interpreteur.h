@@ -440,6 +440,9 @@ public:
     // crochet, ces deux commandes disent qu'elles ont besoin du bureau.
     std::function<void(const std::string& nom)> crochetOuvrirVariable;
     std::function<void(const std::string& fichier)> crochetEditer;
+    // « Simulink.sdi.view » ouvre la fenêtre de l'inspecteur de données sur
+    // son volet ONGLET (1 : Inspecter, 2 : Comparer) ; zéro la ferme.
+    std::function<void(int onglet)> crochetInspecteur;
 
     std::ostream& sortie();
     std::ostream& erreurSortie();

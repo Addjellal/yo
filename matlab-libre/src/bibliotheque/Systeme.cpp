@@ -968,6 +968,17 @@ FONCTION(fnOpenvar) {
     return {};
 }
 
+// OUI = matlibre_inspecteur('ouvrir', VOLET), matlibre_inspecteur('fermer') :
+// la fenêtre du Simulation Data Inspector. Faux sans bureau.
+FONCTION(fnInspecteur) {
+    INUTILISE
+    exigerArguments(args, 1, 2, "matlibre_inspecteur");
+    const bool ouvrir = argTexte(args, 0, "matlibre_inspecteur") == "ouvrir";
+    if (!it.crochetInspecteur) return {Valeur::booleen(false)};
+    it.crochetInspecteur(!ouvrir ? 0 : args.size() > 1 ? (int)args[1].scal() : 1);
+    return {Valeur::booleen(true)};
+}
+
 // « edit » ouvre un script neuf, « edit f » le fichier F : un chemin, ou un
 // nom cherché dans le dossier courant puis sur le chemin.
 FONCTION(fnEdit) {
@@ -1794,6 +1805,8 @@ void enregistrerSysteme(Interpreteur& it) {
     it.enregistrer("who", fnWho, "systeme", "who  Liste les variables.");
     it.enregistrer("openvar", fnOpenvar, "systeme",
                    "openvar  Ouvre une variable dans l'editeur de variables du bureau.");
+    it.enregistrer("matlibre_inspecteur", fnInspecteur, "systeme",
+                   "matlibre_inspecteur  Ouvre ou ferme l'inspecteur de donnees du bureau.");
     it.enregistrer("edit", fnEdit, "systeme",
                    "edit  Ouvre un fichier dans l'editeur du bureau, ou un script neuf.");
     it.enregistrer("whos", fnWhos, "systeme", "whos  Liste detaillee des variables.");

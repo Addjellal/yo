@@ -133,9 +133,7 @@ function op = instantanes(modele, valeur, instants)
     for t = reshape(instants, 1, [])
         un = operpoint(modele);
         D = matlibre_sl_fonctionnement('decrire', matlibre_sl_modele(modele), t);
-        s = sim(modele, 'StopTime', num2str(t, 17), 'SaveFinalState', 'on', ...
-                'SaveOperatingPoint', 'on', 'FinalStateName', 'xFinal', ...
-                'ReturnWorkspaceOutputs', 'on');
+        s = simulerEnSilence(modele, t);
         final = s.xFinal.Etat;
         % les entrées, telles que la simulation les donnait à cet instant
         for k = 1:numel(D.entrees)
@@ -151,6 +149,21 @@ function op = instantanes(modele, valeur, instants)
         un.Time = t;
         op = [op; un]; %#ok<AGROW>
     end
+end
+
+% La simulation jusqu'à T : un calcul, qui ne laisse pas de passage dans
+% l'inspecteur de données.
+function s = simulerEnSilence(modele, t)
+    matlibre_sdi_enregistrer('taire', true);
+    try
+        s = sim(modele, 'StopTime', num2str(t, 17), 'SaveFinalState', 'on', ...
+                'SaveOperatingPoint', 'on', 'FinalStateName', 'xFinal', ...
+                'ReturnWorkspaceOutputs', 'on');
+    catch err
+        matlibre_sdi_enregistrer('taire', false);
+        rethrow(err);
+    end
+    matlibre_sdi_enregistrer('taire', false);
 end
 
 % === la recherche =============================================================
