@@ -808,6 +808,17 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   - à un instant répété, la dernière valeur compte ;
   - après `StopOnFirstMismatch`, un signal sans pendant arrête la comparaison
     avant les autres ;
+  - `RunIndex` et le numéro du nom comptent les passages créés depuis le
+    début, ou depuis `clear` : quand l'archive se vide de ses plus anciens
+    passages, le numéro continue. Le second résultat de `createRun` et de
+    `copyRun` est le rang du moment, celui de `getRunIDByIndex` ;
+  - d'un fichier de plusieurs passages, chacun garde son nom, et prend celui
+    qu'on donne à `createRun` s'il n'en a pas ;
+  - une partie, réelle ou imaginaire, d'un signal complexe suit les
+    tolérances du signal tant qu'elle n'a pas les siennes ;
+  - replier un signal dont un canal a été supprimé fait un vecteur des
+    canaux qui restent ; un signal supprimé pendant une pause ne revient pas
+    à la reprise ;
   - la page de `Signal` montre 1 comme valeur de départ de `DisplayOffset`,
     ce qui décalerait tout tracé : elle est ici de 0 ;
   - `clear` avec l'option `Export` ne change rien, et `setSubPlotLayout`

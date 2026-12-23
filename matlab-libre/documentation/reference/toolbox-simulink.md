@@ -1924,7 +1924,9 @@ MATLIBRE_SDI_CANAUX Éclate ou recompose un signal à plusieurs canaux.
   C = MATLIBRE_SDI_CANAUX('series',S) rend les canaux de S sans rien
   changer : une structure à champs Name, Channel et Serie ;
   C = MATLIBRE_SDI_CANAUX('decouper',TS,DIMS,NOM) fait de même de la
-  timeseries TS, dont un échantillon a les dimensions DIMS.
+  timeseries TS, dont un échantillon a les dimensions DIMS ;
+  D = MATLIBRE_SDI_CANAUX('dimensions',TS) rend ces dimensions : 1, [1 w]
+  ou [m n].
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
@@ -2053,8 +2055,9 @@ MATLIBRE_SDI_DEPOT Les passages que garde le Simulation Data Inspector.
 
   N = MATLIBRE_SDI_DEPOT('numero') rend un identifiant neuf, un int32 ;
   les passages et les signaux ne partagent jamais le leur.
-  MATLIBRE_SDI_DEPOT('ajouter',RUN) range un passage à la suite des
-  autres et lui donne son rang ; 'passages' les rend tous, dans une
+  [RANG,N] = MATLIBRE_SDI_DEPOT('ajouter',RUN) range un passage à la suite
+  des autres et rend son rang, puis le nombre de passages créés depuis le
+  début ou depuis 'recompter', effacés compris ; 'passages' les rend tous, dans une
   cellule ; 'passage',ID rend celui de cet identifiant et 'signal',ID un
   signal, [] s'il n'y en a pas ; 'inscrire',SIGNAL et 'rayer',ID tiennent
   la table des signaux ; 'retirer',ID efface un passage et ses signaux.
@@ -2112,13 +2115,14 @@ MATLIBRE_SDI_ENREGISTRER Range une simulation dans l'inspecteur de données.
 
 ```
 MATLIBRE_SDI_EXPORTER Rend des signaux de l'inspecteur, ou les écrit.
-  D = MATLIBRE_SDI_EXPORTER(SIGNAUX,false) range les signaux de la
+  C = MATLIBRE_SDI_EXPORTER(SIGNAUX,false) range les signaux de la
   cellule SIGNAUX dans un Simulink.SimulationData.Dataset — des passages
-  y font chacun un élément ;
-  TS = MATLIBRE_SDI_EXPORTER({S},true) rend les valeurs du seul S.
+  y font chacun un élément —, que porte la cellule C ;
+  C = MATLIBRE_SDI_EXPORTER({S},true) y met les valeurs du seul S.
   MATLIBRE_SDI_EXPORTER(...,DEBUT,FIN) ne garde que cet intervalle, et
   MATLIBRE_SDI_EXPORTER(...,'To','file','Filename',F) écrit le résultat
-  dans un fichier .mat, sous le nom data.
+  dans un fichier .mat, sous le nom data ; C est alors vide. C est ainsi
+  le varargout de l'appelant.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
@@ -2126,7 +2130,7 @@ MATLIBRE_SDI_EXPORTER Rend des signaux de l'inspecteur, ou les écrit.
      ts = timeseries([1; 2], [0 1], 'Name', 'a');
      r = Simulink.sdi.Run.create('Essai', 'vars', ts);
      d = matlibre_sdi_exporter(r.matlibre_signaux, false);
-     d{1}.Name                     % 'a'
+     d{1}{1}.Name                  % 'a'
      Simulink.sdi.deleteRun(r.ID);
 
   Voir aussi SIMULINK.SDI.EXPORTRUN, SIMULINK.SDI.RUN.
@@ -2180,6 +2184,8 @@ MATLIBRE_SDI_IMPORTER Range des variables dans un passage de l'inspecteur.
   IDS = MATLIBRE_SDI_IMPORTER(PASSAGE,'file',FICHIER) ceux des variables
   d'un fichier .mat ; IDS = MATLIBRE_SDI_IMPORTER(PASSAGE,V) ceux de V.
   IDS porte les identifiants des signaux ajoutés.
+  C = MATLIBRE_SDI_IMPORTER('lire',FICHIER) rend les variables du fichier,
+  dans une structure, sans rien ranger.
 
   Une variable est une timeseries, une structure de timeseries (un bus),
   un Simulink.SimulationData.Dataset ou Signal, une structure à champs
@@ -2206,7 +2212,10 @@ MATLIBRE_SDI_IMPORTER Range des variables dans un passage de l'inspecteur.
 MATLIBRE_SDI_NOUVEAU Crée un passage, de ce que l'appelant a reçu.
   [ID,RANG,IDS] = MATLIBRE_SDI_NOUVEAU(NOMS,...) prend les arguments de
   SIMULINK.SDI.CREATERUN ; NOMS porte le nom de la variable de chacun, ''
-  pour une expression. Si l'import échoue, il ne reste pas de passage.
+  pour une expression. Un fichier de plusieurs passages en crée autant :
+  ID et RANG sont alors des colonnes, « a vector when a file contains
+  several runs » (page createRun de MathWorks). Si l'import échoue, il ne
+  reste pas de passage.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
