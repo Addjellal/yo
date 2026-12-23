@@ -2709,20 +2709,14 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                 !ciblesCellule(n->cibles[0], &aucune).empty();
             // « [varargout{1:nargout}] = f(...) » appelé sans sortie : f est
             // appelée sans sortie elle aussi (page nargout : « the number of
-            // function output arguments specified in the call »). La valeur
-            // qu'elle rend malgré tout va dans la première case : c'est elle
-            // que l'appelant met dans « ans ».
+            // function output arguments specified in the call »). Aucune
+            // case n'est désignée : la cellule reste comme elle est, et naît
+            // vide si elle n'existe pas.
             if (aucune && (n->enfants[0]->type == TypeN::Acces ||
                            n->enfants[0]->type == TypeN::Ident)) {
-                std::vector<Valeur> r = evaluerMulti(n->enfants[0], 0);
+                evaluerMulti(n->enfants[0], 0);
                 const std::string& nom = n->cibles[0]->enfants[0]->texte;
-                Valeur cellule = existeVariable(nom) ? lireVariable(nom)
-                                                     : Valeur::celluleLigne({});
-                if (!r.empty()) {
-                    std::vector<Valeur> un{Valeur::scalaire(1)};
-                    cellule = ecrireIndex(std::move(cellule), un, r[0], '{');
-                }
-                ecrireVariable(nom, std::move(cellule));
+                if (!existeVariable(nom)) ecrireVariable(nom, Valeur::celluleLigne({}));
                 if (n->afficher) afficherResultat(*this, nom, lireVariable(nom));
                 return Flux::Suite;
             }

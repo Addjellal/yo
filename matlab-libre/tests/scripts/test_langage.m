@@ -1630,6 +1630,12 @@ assert(sortiesVues == 0);
 assert(sortiesVues == 2);
 [vide{1:0}] = noterSorties();
 assert(sortiesVues == 0 && iscell(vide) && isempty(vide));
+% aucune case désignée : la cellule garde ce qu'elle a
+pleine = {1, 2, 3};
+pleine{find([0 0 0])} = numel(5); %#ok<FNDSB>
+assert(isequal(pleine, {1, 2, 3}));
+[pleine{1:0}] = numel(5);
+assert(isequal(pleine, {1, 2, 3}));
 clear global sortiesVues
 disp('relais sans sortie : ok');
 
