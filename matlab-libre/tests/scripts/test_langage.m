@@ -1589,6 +1589,37 @@ for k = 1:3
 end
 disp('recursion : ok');
 
+% mlock : « mlock locks the currently running function in memory », ce qui
+% empeche clear de remettre a zero ses variables persistantes (pages mlock,
+% munlock et mislocked). Une fonction de paquet s'y nomme en entier.
+dossierVerrou = tempname;
+mkdir(fullfile(dossierVerrou, '+paqVerrou'));
+idVerrou = fopen(fullfile(dossierVerrou, '+paqVerrou', 'compteVerrou.m'), 'w');
+fprintf(idVerrou, '%s\n', 'function n = compteVerrou(garder)', 'persistent k', ...
+        'if isempty(k), k = 0; end', 'if garder, mlock; end', 'n = suivant(k); k = n;', 'end', ...
+        'function n = suivant(k)', 'persistent appels', 'appels = [appels k]; n = numel(appels);', ...
+        'end');
+fclose(idVerrou);
+addpath(dossierVerrou);
+paqVerrou.compteVerrou(false);
+clear functions
+assert(paqVerrou.compteVerrou(true) == 1 && mislocked('paqVerrou.compteVerrou'));
+clear functions
+clear compteVerrou
+assert(paqVerrou.compteVerrou(true) == 2, 'mlock garde aussi les sous-fonctions');
+munlock('paqVerrou.compteVerrou');
+clear compteVerrou
+assert(~mislocked('compteVerrou') && paqVerrou.compteVerrou(false) == 1);
+rmpath(dossierVerrou);
+rmdir(dossierVerrou, 's');
+refusVerrou = '';
+try
+    munlock(3);
+catch errVerrou
+    refusVerrou = errVerrou.message;
+end
+assert(~isempty(refusVerrou));
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)

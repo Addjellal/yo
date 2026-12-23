@@ -467,6 +467,20 @@ Valeur Interpreteur::lireVariable(const std::string& nom) const {
     return *v;
 }
 
+void Interpreteur::viderPersistantes() {
+    if (verrouillees.empty()) {
+        persistantes.clear();
+        return;
+    }
+    // La clé commence par le fichier : « f::v », ou « f>sous::v ».
+    for (auto p = persistantes.begin(); p != persistantes.end();) {
+        if (verrouillees.count(p->first.substr(0, p->first.find_first_of(":>"))))
+            ++p;
+        else
+            p = persistantes.erase(p);
+    }
+}
+
 void Interpreteur::ecrireVariable(const std::string& nom, Valeur v) {
     Portee& p = *piles_.back();
     // Une variable déjà présente dans une portée englobante s'écrit là-bas :

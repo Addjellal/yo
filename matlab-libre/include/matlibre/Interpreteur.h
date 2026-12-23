@@ -493,6 +493,11 @@ public:
     // que rien n'a été lié.
     std::shared_ptr<struct LiensGraphiques> liensGraphiques;
     std::map<std::string, Valeur> persistantes;
+    // Les fichiers que MLOCK garde en mémoire, par leur nom sans extension :
+    // CLEAR laisse leurs variables persistantes.
+    std::set<std::string> verrouillees;
+    // Efface les variables persistantes, sauf celles des fichiers verrouillés.
+    void viderPersistantes();
     std::unordered_map<std::string, Valeur> globales;
     long long compteurAppels = 0;
     bool modeInteractif = false;
