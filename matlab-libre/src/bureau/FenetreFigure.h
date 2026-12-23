@@ -56,6 +56,9 @@ private:
     // fois, à la première copie qui porte des contrôles.
     bool tailleAjustee_ = false;
     void placer();
+    void brancherVue(VueFigure* vue);
+    bool application_ = false;   // une fenêtre d'« uifigure »
+    std::string etatFenetre_ = "normal";
     bool aPlacer_ = false;
     QRect place_;   // la dernière Position qu'un programme a donnée
     // L'outil que le programme a choisi (« zoom on ») la dernière fois

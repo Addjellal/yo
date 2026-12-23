@@ -34,6 +34,7 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     setCentralWidget(vue_);
     couche_ = new CoucheControles(vue_, this);
     connect(couche_, &CoucheControles::evenement, this, &FenetreFigure::evenementControle);
+    connect(couche_, &CoucheControles::vueCreee, this, &FenetreFigure::brancherVue);
     resize(700, 520);
 
     QMenu* fichier = menuBar()->addMenu(QStringLiteral("&Fichier"));
@@ -104,11 +105,20 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
                                           "lui seul)"));
     connect(aRestaurer, &QAction::triggered, vue_, &VueFigure::restaurerVue);
 
-    connect(vue_, &VueFigure::vueReglee, this, &FenetreFigure::vueReglee);
-    connect(vue_, &VueFigure::pointSaisi, this, &FenetreFigure::pointSaisi);
-    connect(vue_, &VueFigure::bulleDemandee, this, &FenetreFigure::bulleDemandee);
-    connect(vue_, &VueFigure::message, this,
-            [this](const QString& texte) { statusBar()->showMessage(texte, 3000); });
+    brancherVue(vue_);
+}
+
+// Les gestes d'une vue, celle de la figure ou celle d'un « uiaxes », vont au
+// moteur par la même porte.
+void FenetreFigure::brancherVue(VueFigure* vue) {
+    connect(vue, &VueFigure::vueReglee, this, &FenetreFigure::vueReglee);
+    connect(vue, &VueFigure::pointSaisi, this, &FenetreFigure::pointSaisi);
+    connect(vue, &VueFigure::bulleDemandee, this, &FenetreFigure::bulleDemandee);
+    // Une fenêtre d'application n'a pas de barre d'état : la créer lui
+    // prendrait de la hauteur.
+    connect(vue, &VueFigure::message, this, [this](const QString& texte) {
+        if (!application_) statusBar()->showMessage(texte, 3000);
+    });
 }
 
 // Met le dessin à PLACE_ : sa taille, et son coin inférieur gauche compté
@@ -136,10 +146,32 @@ void FenetreFigure::showEvent(QShowEvent* evenement) {
 }
 
 void FenetreFigure::definirFigure(const FigureCopiee& figure) {
-    vue_->definirFigure(figure);
     const matlibre::Figure& f = figure.figure;
+    application_ = f.application;
+    if (application_) {
+        // Les « uiaxes » se dessinent chacun dans son widget, à sa place
+        // parmi les composants.
+        FigureCopiee fond = figure;
+        auto& axes = fond.figure.axes;
+        axes.erase(std::remove_if(axes.begin(), axes.end(),
+                                  [](const std::shared_ptr<matlibre::Axes>& a) {
+                                      return a && a->application;
+                                  }),
+                   axes.end());
+        vue_->definirFigure(fond);
+    } else {
+        vue_->definirFigure(figure);
+    }
     couche_->appliquer(f);
     fermetureGeree_ = f.fermetureGeree;
+    // WindowState : une fois par changement, l'utilisateur garde la main.
+    if (f.etatFenetre != etatFenetre_) {
+        etatFenetre_ = f.etatFenetre;
+        setWindowState(etatFenetre_ == "maximized"    ? Qt::WindowMaximized
+                       : etatFenetre_ == "minimized"  ? Qt::WindowMinimized
+                       : etatFenetre_ == "fullscreen" ? Qt::WindowFullScreen
+                                                      : Qt::WindowNoState);
+    }
     // MenuBar et ToolBar à 'none' : une fenêtre de dialogue, sans menu ni
     // barre d'outils.
     menuBar()->setVisible(!f.sansMenu);
@@ -157,7 +189,7 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
         tailleAjustee_ = true;
         if (isVisible()) placer();
     }
-    if (!couche_->vide() && !tailleAjustee_) {
+    if ((!couche_->vide() || application_) && !tailleAjustee_) {
         tailleAjustee_ = true;
         vue_->setMinimumSize(80, 40);
         const QSize ecart = size() - vue_->size();
