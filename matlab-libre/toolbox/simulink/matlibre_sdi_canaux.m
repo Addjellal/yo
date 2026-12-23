@@ -11,7 +11,9 @@ function groupe = matlibre_sdi_canaux(action, signal, dims, nom)
 %   C = MATLIBRE_SDI_CANAUX('series',S) rend les canaux de S sans rien
 %   changer : une structure à champs Name, Channel et Serie ;
 %   C = MATLIBRE_SDI_CANAUX('decouper',TS,DIMS,NOM) fait de même de la
-%   timeseries TS, dont un échantillon a les dimensions DIMS.
+%   timeseries TS, dont un échantillon a les dimensions DIMS ;
+%   D = MATLIBRE_SDI_CANAUX('dimensions',TS) rend ces dimensions : 1, [1 w]
+%   ou [m n].
 %
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 %
@@ -28,6 +30,8 @@ function groupe = matlibre_sdi_canaux(action, signal, dims, nom)
             groupe = decouper(signal.matlibre_serie, signal.Dimensions, signal.Name);
         case 'decouper'
             groupe = decouper(signal, dims, nom);
+        case 'dimensions'
+            groupe = dimensionsDe(signal);
         case 'grouper'
             groupe = grouper(signal);
         case 'eclater'
@@ -64,6 +68,24 @@ function canaux = decouper(serie, dims, nom)
     end
 end
 
+% Les dimensions d'un échantillon : 1, [1 w] ou [m n].
+function d = dimensionsDe(serie)
+    taille = size(serie.Data);
+    if serie.IsTimeFirst
+        d = taille(2:end);
+        if numel(d) == 1 && d > 1
+            d = [1 d];
+        end
+    elseif numel(serie.Time) == 1 && numel(taille) == 2
+        d = taille;
+    else
+        d = taille(1:end - 1);
+    end
+    if prod(d) == 1
+        d = 1;
+    end
+end
+
 % Un groupe neuf, dont SIGNAL est le premier canal.
 function groupe = grouper(signal)
     canaux = decouper(signal.matlibre_serie, signal.Dimensions, signal.Name);
@@ -71,7 +93,8 @@ function groupe = grouper(signal)
                'PortIndex', 'Description', 'DataType', 'Complexity', 'StoredUnits', ...
                'DisplayUnits', 'SampleTime', 'RootSource', 'TimeSource', 'DataSource', ...
                'LineDashed', 'LineWidth', 'InterpMethod', 'AbsTol', 'RelTol', 'TimeTol', ...
-               'OverrideGlobalTol', 'SyncMethod'};
+               'OverrideGlobalTol', 'SyncMethod', 'DisplayScaling', 'DisplayOffset', ...
+               'ComplexFormat'};
     d = struct();
     for nom = communs
         d.(nom{1}) = signal.(nom{1});
@@ -97,6 +120,7 @@ function groupe = grouper(signal)
     d.ID = matlibre_sdi_depot('numero');
     d.Name = signal.Name;
     d.nomPropre = signal.matlibre_nomPropre;
+    d.matlibre_cle = signal.matlibre_cle;
     d.Dimensions = signal.Dimensions;
     d.genre = 'canaux';
     d.enfants = enfants;
@@ -142,9 +166,13 @@ function remplacer(idPassage, signal, premier)
     if isempty(premier)
         liste{k} = grouper(signal);
     else
-        premier.matlibre_poser('matlibre_serie', signal.Values, 'Name', signal.Name, ...
-                               'Dimensions', signal.Dimensions, 'Channel', [], ...
-                               'matlibre_nomPropre', signal.matlibre_nomPropre);
+        % des canaux ont pu être supprimés : les dimensions sont celles de ce
+        % qui reste
+        serie = signal.Values;
+        premier.matlibre_poser('matlibre_serie', serie, 'Name', signal.Name, ...
+                               'Dimensions', dimensionsDe(serie), 'Channel', [], ...
+                               'matlibre_nomPropre', signal.matlibre_nomPropre, ...
+                               'matlibre_cle', signal.matlibre_cle);
         for e = signal.matlibre_enfants(2:end)
             matlibre_sdi_depot('rayer', e{1}.ID);
             delete(e{1});

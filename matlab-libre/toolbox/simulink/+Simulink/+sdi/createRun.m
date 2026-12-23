@@ -10,7 +10,8 @@ function [id, rang, ids] = createRun(varargin)
 %   celles de la cellule VALEURS ; la cellule SOURCES dit d'où elles
 %   viennent (RootSource, TimeSource, DataSource).
 %   ID = SIMULINK.SDI.CREATERUN(NOM,"file",FICHIER) importe les variables
-%   d'un fichier .mat, le seul format que MatLibre lise ici.
+%   d'un fichier .mat, le seul format que MatLibre lise ici ; si le fichier
+%   porte plusieurs passages, ID est la colonne de leurs identifiants.
 %   [ID,RANG,IDS] = SIMULINK.SDI.CREATERUN(...) rend aussi le rang du
 %   passage et les identifiants des signaux importés.
 %

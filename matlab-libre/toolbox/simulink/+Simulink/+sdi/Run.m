@@ -10,8 +10,9 @@ classdef Run < handle
 %   R = SIMULINK.SDI.RUN.CREATE(...) en crée un, avec les mêmes arguments
 %   que SIMULINK.SDI.CREATERUN.
 %
-%   Propriétés : ID, RunIndex (son rang à sa création), Name, Description,
-%   Tag, DateCreated, SignalCount, NumBytes ; StartTime et StopTime, le
+%   Propriétés : ID, RunIndex (son numéro : combien de passages
+%   ont été créés avec lui, effacés compris), Name, Description, Tag,
+%   DateCreated, SignalCount, NumBytes ; StartTime et StopTime, le
 %   premier et le dernier instant communs à tous ses signaux ; pour une
 %   simulation, Model, SimMode, SLVersion, ModelVersion, UserID,
 %   MachineName, Platform, SolverType, SolverName, SolverStepSize,
@@ -85,6 +86,7 @@ classdef Run < handle
         matlibre_signaux = {}
         matlibre_archive = false
         matlibre_jeton = 0       % la simulation suspendue d'où il vient
+        matlibre_cles = {}       % ce qu'elle y a déjà rangé
     end
 
     methods
@@ -137,7 +139,7 @@ classdef Run < handle
             for k = 1:numel(obj)
                 liste = [liste, obj(k).matlibre_signaux]; %#ok<AGROW>
             end
-            [varargout{1:nargout}] = matlibre_sdi_exporter(liste, false, varargin{:});
+            varargout = matlibre_sdi_exporter(liste, false, varargin{:});
         end
 
         function s = getSignalByIndex(obj, rang)
@@ -205,7 +207,10 @@ classdef Run < handle
                 noms{k} = inputname(k);
             end
             id = matlibre_sdi_nouveau(noms, varargin{:});
-            r = matlibre_sdi_depot('passage', id);
+            r = Simulink.sdi.Run.empty;
+            for k = 1:numel(id)      % un fichier peut en porter plusieurs
+                r(1, k) = matlibre_sdi_depot('passage', id(k));
+            end
         end
         function r = getLatest()
             %SIMULINK.SDI.RUN.GETLATEST rend le dernier passage créé.

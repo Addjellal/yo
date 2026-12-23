@@ -155,15 +155,11 @@ end
 % l'inspecteur de données.
 function s = simulerEnSilence(modele, t)
     matlibre_sdi_enregistrer('taire', true);
-    try
-        s = sim(modele, 'StopTime', num2str(t, 17), 'SaveFinalState', 'on', ...
-                'SaveOperatingPoint', 'on', 'FinalStateName', 'xFinal', ...
-                'ReturnWorkspaceOutputs', 'on');
-    catch err
-        matlibre_sdi_enregistrer('taire', false);
-        rethrow(err);
-    end
-    matlibre_sdi_enregistrer('taire', false);
+    % aussi quand Ctrl-C ou une erreur coupe la simulation
+    reprendre = onCleanup(@() matlibre_sdi_enregistrer('taire', false)); %#ok<NASGU>
+    s = sim(modele, 'StopTime', num2str(t, 17), 'SaveFinalState', 'on', ...
+            'SaveOperatingPoint', 'on', 'FinalStateName', 'xFinal', ...
+            'ReturnWorkspaceOutputs', 'on');
 end
 
 % === la recherche =============================================================

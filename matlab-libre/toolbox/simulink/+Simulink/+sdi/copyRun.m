@@ -16,8 +16,8 @@ function [id, rang, ids] = copyRun(source)
 %
 %   Voir aussi SIMULINK.SDI.DELETERUN, SIMULINK.SDI.DELETESIGNAL.
     copie = matlibre_copier(Simulink.sdi.getRun(source), matlibre_sdi_depot('numero'));
-    rang = matlibre_sdi_depot('ajouter', copie);
-    copie.matlibre_poser('RunIndex', rang);
+    [rang, numero] = matlibre_sdi_depot('ajouter', copie);
+    copie.matlibre_poser('RunIndex', numero);
     id = copie.ID;
     ids = getAllSignalIDs(copie);
 end

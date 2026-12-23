@@ -19,5 +19,6 @@ function clear(varargin)
     for id = Simulink.sdi.getAllRunIDs().'
         matlibre_sdi_depot('retirer', id);
     end
+    matlibre_sdi_depot('recompter');
     matlibre_sdi_depot('poser', 'comparaison', []);
 end

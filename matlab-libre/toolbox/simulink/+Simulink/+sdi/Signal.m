@@ -105,6 +105,7 @@ classdef Signal < handle
         matlibre_enfants = {}
         matlibre_traces = zeros(0, 2)
         matlibre_nomPropre = ''    % son nom dans le bus qui le porte
+        matlibre_cle = ''          % ce que la simulation y range, à chaque reprise
     end
 
     methods
@@ -159,7 +160,7 @@ classdef Signal < handle
                         v.(matlab.lang.makeValidName(e.matlibre_nomPropre)) = e.Values;
                     end
                 case 'canaux'
-                    v = recomposer(obj.matlibre_enfants);
+                    v = recomposer(obj.matlibre_enfants, obj.Dimensions);
                     v.Name = obj.Name;
                 otherwise
                     v = obj.matlibre_serie;
@@ -292,7 +293,7 @@ classdef Signal < handle
             for k = 1:numel(obj)
                 liste{k} = obj(k);
             end
-            [varargout{1:nargout}] = matlibre_sdi_exporter(liste, numel(obj) == 1, varargin{:});
+            varargout = matlibre_sdi_exporter(liste, numel(obj) == 1, varargin{:});
         end
 
         function expand(obj)
@@ -383,14 +384,15 @@ function t = instants(obj)
 end
 
 % Les canaux d'un vecteur, remis en un seul signal.
-function serie = recomposer(canaux)
+% Les canaux d'un échantillon de dimensions DIMS ; s'il en manque — on les a
+% supprimés —, ceux qui restent font un vecteur.
+function serie = recomposer(canaux, dims)
     serie = canaux{1}.matlibre_serie;
-    rang = canaux{end}.Channel;
     colonnes = cellfun(@(c) reshape(c.matlibre_serie.Data, [], 1), canaux, ...
                        'UniformOutput', false);
     donnees = [colonnes{:}];
-    if numel(rang) > 1
-        donnees = reshape(donnees.', [rang, numel(serie.Time)]);
+    if sum(dims > 1) > 1 && prod(dims) == numel(canaux)
+        donnees = reshape(donnees.', [dims, numel(serie.Time)]);
     end
     methode = serie.DataInfo;
     serie = timeseries(donnees, serie.Time);

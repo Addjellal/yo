@@ -22,7 +22,11 @@ function setNumCursors(n, volet)
     if n < numel(places)
         places = places(1:n);
     elseif n > numel(places)
-        etendue = etendueTracee();
+        if strcmpi(char(volet), 'compare')
+            etendue = etendueComparee();
+        else
+            etendue = etendueTracee();
+        end
         libres = etendue(1) + diff(etendue) * [0.25 0.75];
         if isempty(places)
             places = libres(1:n);
@@ -40,6 +44,30 @@ function setNumCursors(n, volet)
         end
     end
     matlibre_sdi_curseurs(volet, places);
+end
+
+% Les instants du résultat que montre le volet Comparer, à défaut de tous
+% ceux de la comparaison ; [0 1] sans comparaison.
+function e = etendueComparee()
+    e = [Inf -Inf];
+    r = matlibre_sdi_depot('lire', 'comparaison');
+    resultats = {};
+    if ~isempty(r)
+        resultats = r.matlibre_resultats;
+        choisi = matlibre_sdi_depot('lire', 'resultat');
+        if choisi >= 1 && choisi <= numel(resultats) && ~isempty(resultats{choisi}.Diff)
+            resultats = resultats(choisi);
+        end
+    end
+    for d = resultats
+        if ~isempty(d{1}.Diff)
+            t = d{1}.Diff.Time;
+            e = [min(e(1), t(1)), max(e(2), t(end))];
+        end
+    end
+    if ~(e(1) < e(2))
+        e = [0 1];
+    end
 end
 
 % Les instants que couvrent les signaux tracés ; [0 1] sans tracé.

@@ -300,6 +300,94 @@ d = Simulink.sdi.compareSignals(ids(1), ids(2));
 assert(isequal({d.Name}, {'z (real)', 'z (imag)'}) && d(1).MaxDifference == 0 && ...
        d(2).MaxDifference == 3, 'les parties réelle et imaginaire');
 
+% les canaux d'un vecteur complexe aussi, éclatés (moins de quatre) ou non
+for n = [2 5]
+    v = repmat([1i; 2], 1, n);
+    w = v;
+    w(2, 2) = 2 + 3i;
+    [~, ~, ids] = Simulink.sdi.createRun('ZZ', 'vars', timeseries(v, [0 1], 'Name', 'v'), ...
+                                         timeseries(w, [0 1], 'Name', 'w'));
+    if n == 2
+        d = Simulink.sdi.compareSignals(ids(2), ids(4));
+        rangs = 1:2;
+    else
+        d = Simulink.sdi.compareSignals(ids(1), ids(2), ExpandChannels=true);
+        assert(numel(d) == 10, 'deux résultats par canal');
+        rangs = 3:4;
+    end
+    assert(isequal({d(rangs).Name}, {'v(2) (real)', 'v(2) (imag)'}) && ...
+           d(rangs(1)).MaxDifference == 0 && d(rangs(2)).MaxDifference == 3 && ...
+           strcmp(char(d(rangs(2)).Status), 'OutOfTolerance'), 'un vecteur complexe');
+end
+% un canal complexe trace ses deux parties
+s = Simulink.sdi.getSignal(ids(1));
+s.Checked = true;
+vue = matlibre_sdi_vue();
+assert(numel(vue.traces) == 10 && strcmp(vue.traces(2).nom, 'v(1) (imag)') && ...
+       isequal(vue.traces(2).y, [1 0]), 'le tracé d''un canal complexe');
+
+%% --- les canaux, l'échelle, les fichiers de plusieurs passages --------------
+Simulink.sdi.clear;
+[~, ~, id] = Simulink.sdi.createRun('V', 'vars', timeseries(reshape(1:10, 2, 5), [0 1], ...
+                                                            'Name', 'v'));
+s = Simulink.sdi.getSignal(id);
+s.DisplayScaling = 10;
+s.DisplayOffset = 1;
+expand(s);
+r = Simulink.sdi.Run.getLatest;
+c = getAllSignals(r);
+assert(isequal([c.DisplayScaling], repmat(10, 1, 5)) && isequal([c.DisplayOffset], ones(1, 5)), ...
+       'l''échelle va à tous les canaux');
+% un canal supprimé, puis le signal replié : ses dimensions suivent
+Simulink.sdi.deleteSignal(c(2).ID);
+collapse(c(1));
+s = getAllSignals(r);
+assert(isscalar(s) && isequal(s.Dimensions, [1 4]) && ...
+       isequal(s.Values.Data, [1 5 7 9; 2 6 8 10]), 'les canaux qui restent');
+s.Checked = true;
+assert(numel(matlibre_sdi_vue().traces) == 4, 'la vue les montre');
+expand(s);
+assert(numel(getAllSignals(r)) == 4, 'et ils s''éclatent encore');
+% une matrice, entière puis privée d'un canal
+[idm, ~, id] = Simulink.sdi.createRun('M', 'vars', timeseries(reshape(1:12, 2, 2, 3), 0:2, ...
+                                                              'Name', 'm'));
+r = Simulink.sdi.getRun(idm);
+expand(Simulink.sdi.getSignal(id));
+collapse(getSignalByIndex(r, 1));
+s = getSignalByIndex(r, 1);
+assert(isequal(s.Dimensions, [2 2]) && isequal(s.Values.Data, reshape(1:12, 2, 2, 3)), 'matrice');
+expand(s);
+Simulink.sdi.deleteSignal(getSignalByIndex(r, 4).ID);
+collapse(getSignalByIndex(r, 1));
+s = getSignalByIndex(r, 1);
+assert(isequal(s.Dimensions, [1 3]) && isequal(s.Values.Data, [1 2 3; 5 6 7; 9 10 11]), ...
+       'la matrice incomplète fait un vecteur');
+% plusieurs passages dans un fichier, et l'intervalle de l'export
+Simulink.sdi.clear;
+t = (0:4).';
+a = Simulink.sdi.createRun('A', 'vars', timeseries(t, t, 'Name', 'x'));
+b = Simulink.sdi.createRun('B', 'vars', timeseries(2 * t, t, 'Name', 'x'), ...
+                           timeseries(3 * t, t, 'Name', 'y'));
+ds = Simulink.sdi.exportRun([a b], 1, 3);
+assert(isequal(ds{2}{1}.Values.Time, (1:3).') && isequal(ds{1}{1}.Values.Data, (1:3).'), ...
+       'l''intervalle vaut pour chaque passage');
+fichier = [tempname '.mat'];
+Simulink.sdi.exportRun([a b], To="file", Filename=fichier);
+[idr, rang, ids] = Simulink.sdi.createRun('Relus', 'file', fichier);
+assert(numel(idr) == 2 && isequal(rang, int32([3; 4])) && numel(ids) == 3, 'deux passages');
+assert(isequal(arrayfun(@(k) Simulink.sdi.getRun(k).Name, idr.', 'UniformOutput', false), ...
+               {'A', 'B'}), 'chacun sous son nom');
+assert(isequal(Simulink.sdi.getSignal(ids(3)).Values.Data, 3 * t), 'et ses valeurs');
+r = Simulink.sdi.Run.create('Relus', 'file', fichier);
+assert(isequal(size(r), [1 2]) && r(2).SignalCount == 2, 'Run.create les rend tous');
+r = Simulink.sdi.Run.create('Un seul');
+add(r, 'file', fichier);
+assert(r.SignalCount == 3, 'ajoutés à un passage, ils s''y rangent tous');
+delete(fichier);
+% sans sortie, la valeur va dans ans
+Simulink.sdi.exportRun(a);
+assert(isa(ans, 'Simulink.SimulationData.Dataset'), 'ans'); %#ok<NOANS>
+
 %% --- ce qu'une simulation y range --------------------------------------------
 Simulink.sdi.clear;
 new_system('inspecte');
@@ -376,6 +464,39 @@ entree = setModelParameter(Simulink.SimulationInput('tableau'), 'StopTime', '2')
 entree.UserString = 'essai';
 sim(entree);
 assert(strcmp(Simulink.sdi.Run.getLatest().UserString, 'essai'), 'UserString');
+% un lot qui n'enregistre rien ne touche pas au passage d'avant
+muette = setModelParameter(Simulink.SimulationInput('tableau'), 'SaveOutput', 'off');
+muette.UserString = 'muette';
+sim(muette);
+assert(strcmp(Simulink.sdi.Run.getLatest().UserString, 'essai'), 'UserString du précédent');
+% le numéro d'un passage ne se répète pas quand l'archive se vide
+Simulink.sdi.clear;
+Simulink.sdi.setArchiveRunLimit(1);
+for k = 1:4
+    sim('tableau');
+end
+r = Simulink.sdi.Run.getLatest;
+assert(Simulink.sdi.getRunCount == 2 && strcmp(r.Name, 'Run 4: tableau') && r.RunIndex == 4, ...
+       'Run 4');
+Simulink.sdi.clear;
+sim('tableau');
+assert(strcmp(Simulink.sdi.Run.getLatest().Name, 'Run 1: tableau'), 'clear recommence à 1');
+Simulink.sdi.clearPreferences;
+% une recherche d'équilibre qui échoue ne laisse pas l'inspecteur muet
+n = Simulink.sdi.getRunCount;
+new_system('casse');
+add_block('simulink/Sources/Constant', 'casse/C', 'Value', 'inconnue_ici');
+add_block('simulink/Sinks/Out1', 'casse/S');
+add_line('casse', 'C/1', 'S/1');
+try
+    findop('casse', 1);
+    error('test:pasDErreur', 'findop devait échouer');
+catch e
+    assert(~strcmp(e.identifier, 'test:pasDErreur'), e.message);
+end
+close_system('casse', 0);
+sim('tableau');
+assert(Simulink.sdi.getRunCount == n + 1, 'après un findop en erreur');
 % une simulation suspendue remplit un seul passage
 Simulink.sdi.clear;
 m = matlibre_sl_modele('inspecte');
@@ -389,6 +510,28 @@ s = sim(s, 'avancer', Inf, Inf);
 sim(s, 'achever');
 assert(Simulink.sdi.getRunCount == 1 && r.StopTime == 10 && isvalid(onde) && ...
        onde.Values.Time(end) == 10 && strcmp(r.Status, 'ReachedStopTime'), 'à la fin');
+% pendant la pause : un canal supprimé, un signal supprimé, et une autre
+% simulation du même modèle
+Simulink.sdi.clear;
+set_param('inspecte/G', 'Gain', '[1;2;3]');
+m = matlibre_sl_modele('inspecte');
+s = sim(struct('suspendue', []), 'ouvrir', m, {});
+s = sim(s, 'avancer', 2, Inf);
+sim(s, 'relever');
+r = Simulink.sdi.getCurrentSimulationRun('inspecte');
+Simulink.sdi.deleteSignal(getSignalsByName(r, 'inspecte/S(1)').ID);
+Simulink.sdi.deleteSignal(getSignalsByName(r, 'versEspace').ID);
+onde = getSignalsByName(r, 'onde');
+sim('inspecte');
+s = sim(s, 'avancer', Inf, Inf);
+sim(s, 'achever');
+assert(Simulink.sdi.getRunCount == 2 && isvalid(r) && r.StopTime == 10, 'le même passage');
+for k = 2:3
+    y = getSignalsByName(r, sprintf('inspecte/S(%d)', k));
+    assert(isequal(y.Values.Data, k * onde.Values.Data), 'chaque canal garde ses données');
+end
+assert(r.SignalCount == 4 && isempty(getSignalsByName(r, 'versEspace')), ...
+       'un signal supprimé ne revient pas');
 close_system('inspecte', 0);
 close_system('muet', 0);
 close_system('tableau', 0);
@@ -409,6 +552,33 @@ assert(vue.comparaison.choisi == 1 && max(abs(vue.comparaison.diff - t.')) < 1e-
 matlibre_sdi_geste('tolerance', sa.ID, 'RelTol', 1);
 vue = matlibre_sdi_vue();
 assert(strcmp(vue.comparaison.resultats.statut, 'WithinTolerance'), 'une tolérance changée');
+% éditer une tolérance garde les deux autres, celles de la comparaison
+sa.OverrideGlobalTol = false;
+matlibre_sdi_geste('comparer', a, b, [0.25 0.5 0.125]);
+matlibre_sdi_geste('tolerance', sa.ID, 'RelTol', 2);
+vue = matlibre_sdi_vue();
+assert(isequal(vue.comparaison.resultats.tolerances, [0.25 2 0.125]), 'les deux autres restent');
+% la partie imaginaire d'un signal complexe a sa tolérance propre
+a = Simulink.sdi.createRun('C', 'vars', timeseries([1; 2 + 1i], [0 1], 'Name', 'z'));
+b = Simulink.sdi.createRun('D', 'vars', timeseries([1; 2 + 2i], [0 1], 'Name', 'z'));
+matlibre_sdi_geste('comparer', a, b, [0.5 0 0]);
+vue = matlibre_sdi_vue();
+assert(strcmp(vue.comparaison.resultats(2).statut, 'OutOfTolerance'), 'hors tolérance');
+matlibre_sdi_geste('tolerance', vue.comparaison.resultats(2).id1, 'AbsTol', 1);
+vue = matlibre_sdi_vue();
+assert(strcmp(vue.comparaison.resultats(2).statut, 'WithinTolerance') && ...
+       vue.comparaison.resultats(2).tolerances(1) == 1 && ...
+       vue.comparaison.resultats(1).tolerances(1) == 0.5, 'une partie, et elle seule');
+% les curseurs du volet Comparer se posent dans les données comparées
+a = Simulink.sdi.createRun('E', 'vars', timeseries([1; 2], [100 200], 'Name', 'e'));
+matlibre_sdi_geste('comparer', a, a, [0 0 0]);
+Simulink.sdi.setNumCursors(2, 'compare');
+assert(isequal(matlibre_sdi_curseurs('compare'), [125 175]), 'dans les données comparées');
+Simulink.sdi.setNumCursors(0, 'compare');
+Simulink.sdi.deleteRun(a);
+a = Simulink.sdi.getRunIDByIndex(3);
+Simulink.sdi.deleteRun(a);
+Simulink.sdi.deleteRun(Simulink.sdi.getRunIDByIndex(3));
 texte = evalc('Simulink.sdi.view');
 assert(contains(texte, '2 passage(s)') && contains(texte, '* '), 'view, en console');
 Simulink.sdi.clear;

@@ -117,15 +117,16 @@ function taches = detailler(paire, options, globales)
             end
             suite = detailler(struct('Un', e, 'Deux', pendant, 'Par', paire.Par), options, ...
                               globales);
-            if strcmp(composes{1}, 'complexe')
-                suite{1}.tolerances = t.tolerances;   % celles du signal, non de sa partie
+            if strcmp(composes{1}, 'complexe') && ~e.OverrideGlobalTol
+                % celles du signal, tant que sa partie n'a pas les siennes
+                suite{1}.tolerances = t.tolerances;
             end
             taches = [taches, suite]; %#ok<AGROW>
         end
         return
     end
     if prod(a.Dimensions) == 1 && prod(b.Dimensions) == 1
-        taches = {t};
+        taches = separer(t);
         return
     end
     if ~options.ExpandChannels || prod(a.Dimensions) ~= prod(b.Dimensions)
@@ -135,12 +136,36 @@ function taches = detailler(paire, options, globales)
     end
     un = matlibre_sdi_canaux('series', a);
     deux = matlibre_sdi_canaux('series', b);
-    taches = cell(1, numel(un));
+    taches = {};
     for k = 1:numel(un)
-        taches{k} = t;
-        taches{k}.nom = un(k).Name;
-        taches{k}.serieA = un(k).Serie;
-        taches{k}.serieB = deux(k).Serie;
+        canal = t;
+        canal.nom = un(k).Name;
+        canal.serieA = un(k).Serie;
+        canal.serieB = deux(k).Serie;
+        taches = [taches, separer(canal)]; %#ok<AGROW>
+    end
+end
+
+% La tâche d'un canal, ou, s'il est complexe, celles de ses deux parties :
+% un signal complexe de plusieurs canaux n'a pas d'enfants qui les portent.
+function taches = separer(t)
+    complexes = strcmp({t.a.Complexity, t.b.Complexity}, 'complex');
+    if ~any(complexes)
+        taches = {t};
+        return
+    end
+    if ~all(complexes)
+        t.issue = 'Unsupported';
+        taches = {t};
+        return
+    end
+    taches = {t, t};
+    parties = {@real, @imag};
+    noms = {' (real)', ' (imag)'};
+    for k = 1:2
+        taches{k}.nom = [t.nom, noms{k}];
+        taches{k}.serieA = timeseries(parties{k}(t.serieA.Data), t.serieA.Time);
+        taches{k}.serieB = timeseries(parties{k}(t.serieB.Data), t.serieB.Time);
     end
 end
 

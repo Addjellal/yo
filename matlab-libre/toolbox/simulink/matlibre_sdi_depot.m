@@ -8,8 +8,9 @@ function varargout = matlibre_sdi_depot(action, varargin)
 %
 %   N = MATLIBRE_SDI_DEPOT('numero') rend un identifiant neuf, un int32 ;
 %   les passages et les signaux ne partagent jamais le leur.
-%   MATLIBRE_SDI_DEPOT('ajouter',RUN) range un passage à la suite des
-%   autres et lui donne son rang ; 'passages' les rend tous, dans une
+%   [RANG,N] = MATLIBRE_SDI_DEPOT('ajouter',RUN) range un passage à la suite
+%   des autres et rend son rang, puis le nombre de passages créés depuis le
+%   début ou depuis 'recompter', effacés compris ; 'passages' les rend tous, dans une
 %   cellule ; 'passage',ID rend celui de cet identifiant et 'signal',ID un
 %   signal, [] s'il n'y en a pas ; 'inscrire',SIGNAL et 'rayer',ID tiennent
 %   la table des signaux ; 'retirer',ID efface un passage et ses signaux.
@@ -28,13 +29,14 @@ function varargout = matlibre_sdi_depot(action, varargin)
 %      matlibre_sdi_depot('poser', 'regle', regle);
 %
 %   Voir aussi SIMULINK.SDI.VIEW, SIMULINK.SDI.CREATERUN, SIM.
-    persistent passages signaux numero version reglages simulations
+    persistent passages signaux numero version reglages simulations crees
     if isempty(version)
         mlock;
         passages = {};
         signaux = containers.Map('KeyType', 'double', 'ValueType', 'any');
         simulations = containers.Map('KeyType', 'char', 'ValueType', 'double');
         numero = 0;
+        crees = 0;
         version = 0;
         reglages = reglagesParDefaut();
         reglages.comparaison = [];
@@ -49,8 +51,11 @@ function varargout = matlibre_sdi_depot(action, varargin)
             version = version + 1;
         case 'ajouter'
             passages{end + 1} = varargin{1};
+            crees = crees + 1;
             version = version + 1;
-            varargout{1} = int32(numel(passages));
+            varargout = {int32(numel(passages)), int32(crees)};
+        case 'recompter'
+            crees = 0;
         case 'passages'
             varargout{1} = passages;
         case 'passage'

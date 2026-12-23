@@ -7,6 +7,8 @@ function ids = matlibre_sdi_importer(passage, forme, varargin)
 %   IDS = MATLIBRE_SDI_IMPORTER(PASSAGE,'file',FICHIER) ceux des variables
 %   d'un fichier .mat ; IDS = MATLIBRE_SDI_IMPORTER(PASSAGE,V) ceux de V.
 %   IDS porte les identifiants des signaux ajoutés.
+%   C = MATLIBRE_SDI_IMPORTER('lire',FICHIER) rend les variables du fichier,
+%   dans une structure, sans rien ranger.
 %
 %   Une variable est une timeseries, une structure de timeseries (un bus),
 %   un Simulink.SimulationData.Dataset ou Signal, une structure à champs
@@ -25,6 +27,10 @@ function ids = matlibre_sdi_importer(passage, forme, varargin)
 %      Simulink.sdi.deleteRun(r.ID);
 %
 %   Voir aussi SIMULINK.SDI.CREATERUN, SIMULINK.SDI.ADDTORUN.
+    if ischar(passage)
+        ids = lire(forme);
+        return
+    end
     avant = numel(passage.matlibre_signaux);
     noms = cell(1, numel(varargin) + 1);
     noms(:) = {''};
@@ -72,7 +78,7 @@ function [noms, valeurs] = verifierPaires(arguments_)
     valeurs = arguments_{2};
 end
 
-function importerFichier(passage, fichier, varargin)
+function contenu = lire(fichier)
     fichier = char(fichier);
     [~, ~, extension] = fileparts(fichier);
     if ~any(strcmpi(extension, {'.mat', ''}))
@@ -81,6 +87,10 @@ function importerFichier(passage, fichier, varargin)
               fichier);
     end
     contenu = load(fichier);
+end
+
+function importerFichier(passage, fichier, varargin)
+    contenu = lire(fichier);
     trouve = false;
     for nom = fieldnames(contenu).'
         if lisible(contenu.(nom{1}))
@@ -89,7 +99,7 @@ function importerFichier(passage, fichier, varargin)
         end
     end
     if ~trouve
-        error('MatLibre:sdi:Donnee', '''%s'' holds no signal to import.', fichier);
+        error('MatLibre:sdi:Donnee', '''%s'' holds no signal to import.', char(fichier));
     end
 end
 
@@ -157,6 +167,10 @@ function importer(passage, v, nom)
 end
 
 function importerElement(passage, element, nom, chemin)
+    if isa(element, 'Simulink.SimulationData.Dataset')
+        importer(passage, element, chemin);   % un passage parmi plusieurs
+        return
+    end
     infos = origine(nom, [chemin '.Values']);
     if isempty(nom)
         infos = origine('', '');

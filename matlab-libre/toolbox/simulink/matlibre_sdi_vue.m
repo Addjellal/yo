@@ -87,41 +87,37 @@ end
 % Les courbes d'un signal : une par canal, et pour un complexe celles que
 % dit ComplexFormat, la seconde éclaircie.
 function courbes = courbesDe(s)
-    donnees = s.matlibre_serie.Data;
-    if strcmp(s.matlibre_genre, 'complexe')
-        donnees = double(donnees(:));
-        switch s.ComplexFormat
-            case 'magnitude'
-                parts = {'(magnitude)', abs(donnees)};
-            case 'magnitude-phase'
-                parts = {'(magnitude)', abs(donnees); '(phase)', angle(donnees)};
-            case 'phase'
-                parts = {'(phase)', angle(donnees)};
-            otherwise
-                parts = {'(real)', real(donnees); '(imag)', imag(donnees)};
-        end
-        courbes = struct('nom', {}, 'y', {}, 'couleur', {});
-        for k = 1:size(parts, 1)
-            couleur = s.LineColor;
-            if k == 2
-                couleur = 1 - (1 - couleur) / 2;
-            end
-            courbes(k) = struct('nom', [s.Name, ' ', parts{k, 1}], ...
-                                'y', reshape(parts{k, 2}, 1, []), 'couleur', couleur);
-        end
-        return
-    end
     if prod(s.Dimensions) == 1
-        courbes = struct('nom', s.Name, 'y', reshape(double(donnees), 1, []), ...
-                         'couleur', s.LineColor);
-        return
+        canaux = struct('Name', s.Name, 'Serie', s.matlibre_serie);
+    else
+        canaux = matlibre_sdi_canaux('series', s);
     end
     courbes = struct('nom', {}, 'y', {}, 'couleur', {});
-    canaux = matlibre_sdi_canaux('series', s);
     for k = 1:numel(canaux)
-        courbes(k) = struct('nom', canaux(k).Name, ...
-                            'y', reshape(double(real(canaux(k).Serie.Data)), 1, []), ...
-                            'couleur', s.LineColor);
+        y = double(canaux(k).Serie.Data(:)).';
+        if ~strcmp(s.Complexity, 'complex')
+            courbes(end + 1) = struct('nom', canaux(k).Name, 'y', y, ...
+                                      'couleur', s.LineColor); %#ok<AGROW>
+            continue
+        end
+        switch s.ComplexFormat
+            case 'magnitude'
+                parts = {'(magnitude)', abs(y)};
+            case 'magnitude-phase'
+                parts = {'(magnitude)', abs(y); '(phase)', angle(y)};
+            case 'phase'
+                parts = {'(phase)', angle(y)};
+            otherwise
+                parts = {'(real)', real(y); '(imag)', imag(y)};
+        end
+        for j = 1:size(parts, 1)
+            couleur = s.LineColor;
+            if j == 2
+                couleur = 1 - (1 - couleur) / 2;
+            end
+            courbes(end + 1) = struct('nom', [canaux(k).Name, ' ', parts{j, 1}], ...
+                                      'y', parts{j, 2}, 'couleur', couleur); %#ok<AGROW>
+        end
     end
 end
 

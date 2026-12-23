@@ -72,7 +72,7 @@ function signal = creer(idPassage, nom, nomPropre, valeurs, infos, couleur)
     d.ID = matlibre_sdi_depot('numero');
     d.serie = valeurs;
     d.DataType = class(valeurs.Data);
-    d.Dimensions = dimensionsDe(valeurs);
+    d.Dimensions = matlibre_sdi_canaux('dimensions', valeurs);
     if ~isfield(d, 'StoredUnits')
         d.StoredUnits = '';
         if isfield(valeurs.DataInfo, 'Units') && ischar(valeurs.DataInfo.Units)
@@ -124,23 +124,5 @@ function enfants = parties(d, valeurs)
         d.serie.DataInfo = valeurs.DataInfo;
         enfants{k} = Simulink.sdi.Signal(d);
         matlibre_sdi_depot('inscrire', enfants{k});
-    end
-end
-
-% Les dimensions d'un échantillon : 1, [1 w] ou [m n].
-function d = dimensionsDe(serie)
-    taille = size(serie.Data);
-    if serie.IsTimeFirst
-        d = taille(2:end);
-        if numel(d) == 1 && d > 1
-            d = [1 d];
-        end
-    elseif numel(serie.Time) == 1 && numel(taille) == 2
-        d = taille;
-    else
-        d = taille(1:end - 1);
-    end
-    if prod(d) == 1
-        d = 1;
     end
 end

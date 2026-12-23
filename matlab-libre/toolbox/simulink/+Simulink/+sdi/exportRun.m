@@ -19,9 +19,8 @@ function varargout = exportRun(ids, varargin)
         passages{k} = Simulink.sdi.getRun(ids(k));
     end
     if numel(passages) == 1
-        [varargout{1:nargout}] = matlibre_sdi_exporter(passages{1}.matlibre_signaux, false, ...
-                                                       varargin{:});
+        varargout = matlibre_sdi_exporter(passages{1}.matlibre_signaux, false, varargin{:});
     else
-        [varargout{1:nargout}] = matlibre_sdi_exporter(passages, false, varargin{:});
+        varargout = matlibre_sdi_exporter(passages, false, varargin{:});
     end
 end

@@ -77,8 +77,20 @@ function matlibre_sdi_geste(action, varargin)
             matlibre_sdi_depot('poser', 'resultat', double(a{1}));
         case 'tolerance'
             s = Simulink.sdi.getSignal(a{1});
-            s.(a{2}) = a{3};
             r = Simulink.sdi.getCurrentComparison();
+            if ~isempty(r) && ~s.OverrideGlobalTol
+                % les deux autres restent celles que la ligne montrait
+                for d = r.matlibre_resultats
+                    if d{1}.SignalID1 == s.ID
+                        t = d{1}.matlibre_tolerances;
+                        s.AbsTol = t(1);
+                        s.RelTol = t(2);
+                        s.TimeTol = t(3);
+                        break
+                    end
+                end
+            end
+            s.(a{2}) = a{3};
             if ~isempty(r)
                 choisi = matlibre_sdi_depot('lire', 'resultat');
                 g = r.GlobalTolerance;
