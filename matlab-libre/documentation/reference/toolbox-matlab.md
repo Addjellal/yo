@@ -471,11 +471,19 @@ BOUNDARY Contour d'un nuage de points, plus ou moins serré.
 
 ```
 BOUNDS Minimum et maximum en un seul appel.
-  [B,H] = BOUNDS(X) rend le plus petit et le plus grand élément.
+  [B,H] = BOUNDS(X) rend le plus petit et le plus grand élément d'un
+  vecteur, ou de chaque colonne d'une matrice : la réduction suit la
+  première dimension qui n'est pas de taille 1.
+  [B,H] = BOUNDS(X,DIM) suit la dimension DIM, ou toutes celles du vecteur
+  DIM ; BOUNDS(X,"all") réduit tout le tableau.
+  [B,H] = BOUNDS(...,"includemissing") rend NaN dès qu'une valeur manque ;
+  "omitmissing", par défaut, ignore les valeurs manquantes.
 
   Exemple :
      [bas, haut] = bounds([3 1 4 1 5]);
-     [bas haut]                  % 1 5
+     [bas haut]                              % [1 5]
+     [bas, haut] = bounds([1 2; 3 0], 2);
+     [bas haut]                              % [1 2; 0 3]
 
   Voir aussi MIN, MAX, RANGE.
 ```
@@ -1910,6 +1918,12 @@ FINDOBJ Cherche des objets graphiques par leurs propriétés.
   FINDOBJ(OBJETS,'-depth',D,...) jusqu'à D niveaux sous eux ;
   FINDOBJ(OBJETS,'flat',...) dans OBJETS seulement.
 
+  H = FINDOBJ(OBJETS,...), pour des objets d'une classe « handle », rend
+  dans une colonne ceux qui remplissent les critères : 'Nom',VALEUR
+  (ISEQUAL, casse comprise), '-regexp', '-function',F ou
+  '-function','Nom',F, '-class', '-isa', '-property', '-method',
+  '-event', et les mêmes opérateurs. Seuls les membres publics comptent.
+
   Un objet dont HandleVisibility vaut 'off' n'est pas rendu, ni ses
   descendants ; FINDALL les rend.
 
@@ -2819,27 +2833,6 @@ IMAGEDATASTORE Lecture par morceaux d'une collection d'images.
      size(read(ds))                  % 4 par 4
 
   Voir aussi DATASTORE, TABULARTEXTDATASTORE, IMREAD, READ, READALL.
-```
-
-## `import`
-
-```
-IMPORT Importe un espace de noms.
-  IMPORT ESPACE.* rendrait visibles sans préfixe les fonctions et les
-  classes d'un espace de noms. L = IMPORT() rend la liste des
-  importations en vigueur.
-
-  MatLibre n'a pas d'espaces de noms : toutes les fonctions sont
-  visibles par leur nom, et il n'y a donc jamais rien à importer. La
-  liste est vide — ce qui est la réponse exacte, non une lacune — et
-  demander une importation échoue au lieu de la passer sous silence,
-  car un programme qui croit avoir importé appellerait ensuite un nom
-  court que rien ne définit.
-
-  Exemple :
-     isempty(import())               % 1 : aucune importation
-
-  Voir aussi WHICH, EXIST, PATH, CLASS.
 ```
 
 ## `importdata`
@@ -4444,6 +4437,21 @@ MATLIBRE_FICHIERS_MODULE Les fichiers .m d'un module de toolbox.
   Voir aussi DIR, WHAT.
 ```
 
+## `matlibre_filtrer_poignees`
+
+```
+MATLIBRE_FILTRER_POIGNEES FINDOBJ sur des objets « handle » (interne).
+  H = MATLIBRE_FILTRER_POIGNEES(OBJETS,...) n'existe pas dans MATLAB :
+  c'est ce que fait FINDOBJ quand on lui donne des objets d'une classe
+  « handle », qui n'ont pas de descendants.
+
+  Exemple :
+     l = event.listener.empty;
+     isempty(matlibre_filtrer_poignees(l))   % 1
+
+  Voir aussi FINDOBJ, ISPROP, ISMETHOD.
+```
+
 ## `matlibre_filtres_fichiers`
 
 ```
@@ -5966,6 +5974,19 @@ MATLIBRE_TALL_VALEUR Valeur d'un argument, différée ou non.
   Voir aussi TALL, GATHER, ISTALL.
 ```
 
+## `matlibre_texte_borne`
+
+```
+MATLIBRE_TEXTE_BORNE La borne d'un validateur, telle que l'écrit son message.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_texte_borne(2.5)     % '2.5'
+
+  Voir aussi MATLIBRE_VALIDER, MUSTBEGREATERTHAN.
+```
+
 ## `matlibre_texte_ou_nombre`
 
 ```
@@ -6756,6 +6777,49 @@ MUSTBEA Exige une valeur d'une classe donnée.
   Voir aussi ISA, CLASS, MUSTBENUMERIC, VALIDATEATTRIBUTES.
 ```
 
+## `mustBeBetween`
+
+```
+MUSTBEBETWEEN Exige une valeur dans un intervalle.
+  MUSTBEBETWEEN(A,BAS,HAUT) refuse tout élément hors de [BAS,HAUT],
+  bornes comprises.
+  MUSTBEBETWEEN(A,BAS,HAUT,INTERVALLE) choisit les bornes admises :
+  "closed" les deux (par défaut), "open" aucune, "openleft" ou
+  "closedright" la haute seule, "openright" ou "closedleft" la basse.
+
+  Exemple :
+     mustBeBetween([1 2 5], 0, 5);              % passe : borne comprise
+     mustBeBetween([1 2], 0, 5, "open");        % passe
+
+  Voir aussi MUSTBEINRANGE, MUSTBEGREATERTHAN, MUSTBELESSTHAN.
+```
+
+## `mustBeColumn`
+
+```
+MUSTBECOLUMN Exige un vecteur colonne.
+  MUSTBECOLUMN(A) refuse ce qui n'est pas de taille N×1.
+
+  Exemple :
+     mustBeColumn([1; 2; 3]);           % passe
+
+  Voir aussi MUSTBEROW, MUSTBEVECTOR, ISCOLUMN.
+```
+
+## `mustBeFile`
+
+```
+MUSTBEFILE Exige le nom d'un fichier qui existe.
+  MUSTBEFILE(NOM) lève une erreur, qui nomme les fichiers absents, si
+  l'un des textes de NOM n'est pas un fichier.
+
+  Exemple :
+     nom = [tempname '.txt']; fclose(fopen(nom, 'w'));
+     mustBeFile(nom);                   % passe
+
+  Voir aussi MUSTBEFOLDER, MUSTBENONZEROLENGTHTEXT, ISFILE.
+```
+
 ## `mustBeFinite`
 
 ```
@@ -6767,6 +6831,32 @@ MUSTBEFINITE Exige des valeurs finies.
      mustBeFinite(0);               % passe
 
   Voir aussi MUSTBENONNAN, MUSTBEREAL, ISFINITE.
+```
+
+## `mustBeFloat`
+
+```
+MUSTBEFLOAT Exige un tableau à virgule flottante.
+  MUSTBEFLOAT(A) refuse ce qui n'est ni double ni single.
+
+  Exemple :
+     mustBeFloat(3);                    % passe
+     mustBeFloat(single([1 2]));        % passe
+
+  Voir aussi MUSTBENUMERIC, MUSTBEREAL, ISFLOAT.
+```
+
+## `mustBeFolder`
+
+```
+MUSTBEFOLDER Exige le nom d'un dossier qui existe.
+  MUSTBEFOLDER(NOM) lève une erreur, qui nomme les dossiers absents, si
+  l'un des textes de NOM n'est pas un dossier.
+
+  Exemple :
+     mustBeFolder(tempdir);             % passe
+
+  Voir aussi MUSTBEFILE, MUSTBENONZEROLENGTHTEXT, ISFOLDER.
 ```
 
 ## `mustBeGreaterThan`
@@ -6868,6 +6958,20 @@ MUSTBELESSTHANOREQUAL Exige une valeur inférieure ou égale à une borne.
   Voir aussi MUSTBEPOSITIVE, MUSTBEMEMBER, VALIDATEATTRIBUTES.
 ```
 
+## `mustBeMatrix`
+
+```
+MUSTBEMATRIX Exige une matrice.
+  MUSTBEMATRIX(A) refuse un tableau de plus de deux dimensions. Une
+  matrice vide passe.
+
+  Exemple :
+     mustBeMatrix(magic(3));            % passe
+     mustBeMatrix([]);                  % passe
+
+  Voir aussi MUSTBEVECTOR, MUSTBEROW, ISMATRIX.
+```
+
 ## `mustBeMember`
 
 ```
@@ -6929,6 +7033,20 @@ MUSTBENONEMPTY Refuse une valeur vide.
   Voir aussi MUSTBEVECTOR, ISEMPTY, MUSTBENUMERIC.
 ```
 
+## `mustBeNonmissing`
+
+```
+MUSTBENONMISSING Refuse les valeurs manquantes.
+  MUSTBENONMISSING(A) lève une erreur si A contient un NaN, un NaT, un
+  texte <missing> ou une catégorie <undefined>.
+
+  Exemple :
+     mustBeNonmissing([1 2 3]);         % passe
+     mustBeNonmissing("abc");           % passe
+
+  Voir aussi MUSTBENONNAN, MUSTBENONEMPTY, ISMISSING.
+```
+
 ## `mustBeNonnegative`
 
 ```
@@ -6957,6 +7075,19 @@ MUSTBENONPOSITIVE Exige une valeur négative ou nulle.
      mustBeNonpositive([-1 0]);     % passe
 
   Voir aussi MUSTBENEGATIVE, MUSTBENONNEGATIVE, VALIDATEATTRIBUTES.
+```
+
+## `mustBeNonsparse`
+
+```
+MUSTBENONSPARSE Refuse une matrice creuse.
+  MUSTBENONSPARSE(A) lève une erreur si A est creuse. Un tableau vide
+  passe.
+
+  Exemple :
+     mustBeNonsparse([1 2 3]);          % passe
+
+  Voir aussi MUSTBESPARSE, ISSPARSE, FULL.
 ```
 
 ## `mustBeNonzero`
@@ -7058,6 +7189,31 @@ MUSTBEREAL Exige une valeur réelle.
   Voir aussi MUSTBENUMERIC, MUSTBEFINITE, ISREAL, COMPLEX.
 ```
 
+## `mustBeRow`
+
+```
+MUSTBEROW Exige un vecteur ligne.
+  MUSTBEROW(A) refuse ce qui n'est pas de taille 1×N.
+
+  Exemple :
+     mustBeRow([1 2 3]);                % passe
+
+  Voir aussi MUSTBECOLUMN, MUSTBEVECTOR, ISROW.
+```
+
+## `mustBeScalar`
+
+```
+MUSTBESCALAR Exige un scalaire.
+  MUSTBESCALAR(A) refuse ce qui n'est pas de taille 1×1, un vide
+  compris.
+
+  Exemple :
+     mustBeScalar(5);                   % passe
+
+  Voir aussi MUSTBESCALAROREMPTY, MUSTBEVECTOR, ISSCALAR.
+```
+
 ## `mustBeScalarOrEmpty`
 
 ```
@@ -7073,6 +7229,35 @@ MUSTBESCALAROREMPTY Exige un scalaire ou un vide.
      mustBeScalarOrEmpty([]);       % passe
 
   Voir aussi MUSTBEVECTOR, MUSTBENONEMPTY, ISSCALAR, ISEMPTY.
+```
+
+## `mustBeSorted`
+
+```
+MUSTBESORTED Exige un tableau trié.
+  MUSTBESORTED(A) lève une erreur si A n'est pas en ordre croissant.
+  MUSTBESORTED(A,DIM), MUSTBESORTED(...,SENS) et MUSTBESORTED(...,
+  Nom=valeur) prennent les arguments d'ISSORTED : "descend",
+  "strictascend", "monotonic"...
+
+  Exemple :
+     mustBeSorted([1 2 2 5]);              % passe
+     mustBeSorted([5 2 1], "descend");     % passe
+
+  Voir aussi ISSORTED, SORT, MUSTBEBETWEEN.
+```
+
+## `mustBeSparse`
+
+```
+MUSTBESPARSE Exige une matrice creuse.
+  MUSTBESPARSE(A) lève une erreur si A n'est pas creuse. Un tableau vide
+  passe.
+
+  Exemple :
+     mustBeSparse(speye(3));            % passe
+
+  Voir aussi MUSTBENONSPARSE, ISSPARSE, SPARSE.
 ```
 
 ## `mustBeText`
@@ -7097,15 +7282,28 @@ MUSTBETEXT Exige du texte.
 
 ```
 MUSTBETEXTSCALAR Exige un seul texte.
-  MUSTBETEXTSCALAR(A) accepte une ligne de caractères, une string
-  scalaire ou une cellule d'un seul texte, et refuse un tableau de
-  plusieurs.
+  MUSTBETEXTSCALAR(A) accepte une ligne de caractères, même vide, ou une
+  string scalaire. Une cellule est refusée, même d'un seul texte.
 
   Exemple :
      mustBeTextScalar('abc');       % passe
-     mustBeTextScalar({'abc'});     % passe
+     mustBeTextScalar("abc");       % passe
 
   Voir aussi MUSTBETEXT, MUSTBENONZEROLENGTHTEXT, ISSCALAR.
+```
+
+## `mustBeValidVariableName`
+
+```
+MUSTBEVALIDVARIABLENAME Exige un nom de variable valide.
+  MUSTBEVALIDVARIABLENAME(NOM) lève une erreur, qui les nomme, si l'un
+  des textes de NOM ne peut pas nommer une variable.
+
+  Exemple :
+     mustBeValidVariableName('vitesse');       % passe
+     mustBeValidVariableName(["a1" "b_2"]);    % passe
+
+  Voir aussi MUSTBENONZEROLENGTHTEXT, ISVARNAME.
 ```
 
 ## `mustBeVector`
@@ -7123,6 +7321,20 @@ MUSTBEVECTOR Exige un vecteur.
      mustBeVector(5);               % passe : un scalaire est un vecteur
 
   Voir aussi MUSTBESCALAROREMPTY, MUSTBENONEMPTY, ISVECTOR, ISSCALAR.
+```
+
+## `mustBeVectorOrEmpty`
+
+```
+MUSTBEVECTOROREMPTY Exige un vecteur, ou un tableau vide.
+  MUSTBEVECTOROREMPTY(A) refuse une matrice, et accepte un tableau vide
+  de n'importe quelle taille.
+
+  Exemple :
+     mustBeVectorOrEmpty([1 2 3]);      % passe
+     mustBeVectorOrEmpty(zeros(0, 3));  % passe
+
+  Voir aussi MUSTBEVECTOR, MUSTBESCALAROREMPTY, ISVECTOR.
 ```
 
 ## `namelengthmax`

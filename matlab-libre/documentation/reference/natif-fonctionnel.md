@@ -240,6 +240,34 @@ FUNCTIONS  Renseignements sur une poignée de fonction.
     Voir aussi FUNC2STR, STR2FUNC, FEVAL, CLASS.
 ```
 
+## `import`
+
+```
+IMPORT  Appelle par leur nom court les membres d'un paquet.
+    import PAQUET.NOM donne accès à la fonction ou à la classe PAQUET.NOM
+    par son seul nom ; import PAQUET.* à tout ce que contient le paquet ;
+    import PAQUET.Classe.methode à une méthode statique.
+    L = import rend la liste des importations, dans une colonne de cellules.
+
+    Une importation vaut pour toute la fonction où elle est écrite, ses
+    fonctions imbriquées comprises, pour le script, ou pour la ligne de
+    commande, où « clear import » l'oublie. Un nom importé en toutes lettres
+    passe avant toute autre fonction ; ceux d'un « * », après les fonctions
+    locales du fichier.
+
+    Syntaxe
+       import paquet.nom
+       import paquet.*
+       import
+       L = import
+
+    Exemples
+       import matlab.lang.makeValidName
+       makeValidName('a b')           % 'aB'
+
+    Voir aussi WHICH, EXIST, PATH, CLASS.
+```
+
 ## `inputname`
 
 ```
