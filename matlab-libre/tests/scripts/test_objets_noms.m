@@ -121,6 +121,8 @@ function r = joker()
     import pq.*
     h = @() f(3);
     k = K(5);
+    nu = K;   % sans parentheses
+    assert(isequal({nu.v, class(K), class(feval(@() K))}, {0, 'pq.K', 'pq.K'}))
     r = {sum(3), f(2), h(), arrayfun(@(x) f(x), 1:2), locale(), K.C, k.v, class(k)};
 end
 function r = imbriquee()

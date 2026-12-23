@@ -3597,8 +3597,12 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
             const Valeur* v = trouverVariable(n->texte);
             if (v) return {*v};
             exigerFourni(n->texte);
+            // Un nom importé vaut aussi sans parenthèses : « x = Classe ».
+            std::string complet;
+            if (portee().importations || portee().englobante) complet = nomImporte(n->texte);
             std::vector<Valeur> args;
-            auto r = appeler(n->texte, args, nargout < 0 ? 1 : nargout);
+            auto r = appeler(complet.empty() ? n->texte : complet, args,
+                             nargout < 0 ? 1 : nargout);
             return r;
         }
         case TypeN::FinIndice: {
