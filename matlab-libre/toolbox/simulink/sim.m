@@ -234,9 +234,14 @@ function varargout = sim(modele, varargin)
     end
     [resultat, journalSignaux, xFinal] = achever(s, T, J, instants, resultat, journalSignaux);
     if nargout > 1
+        % « [t, x, y] = sim(...) » rend des matrices : les sorties ne vont
+        % pas dans l'inspecteur, les signaux journalisés si
+        s.config.SaveOutput = 'off';
+        enregistrer(s, T, J, instants(:), journalSignaux, resultat);
         varargout = {resultat.tout, resultat.xout, resultat.yout};
         return
     end
+    enregistrer(s, T, J, instants(:), journalSignaux, resultat);
     [sortie, resultat, exportes] = emballer(s, resultat);
     config = s.config;
     if strcmpi(config.LoggingToFile, 'on')
@@ -375,7 +380,7 @@ function s = ouvrirSimulation(modele, arguments)
     matlibre_sl_rappel(modele, 'StartFcn');
     s = struct('modele', modele, 'c', c, 'config', config, 'variable', variable, ...
                'solveur', solveur, 'tDebut', tDebut, 'tFinal', tFinal, 'pas', pas, ...
-               'sortie', sortie, 'nomModele', nomModele, 'horloge', debutSimulation);
+               'sortie', sortie, 'nomModele', nomModele, 'horloge', debutSimulation, 'jeton', 0);
     % ce que l'appel demandait de relever, si StopTime change en route
     s.imposes = imposes;
     s.tousLesPas = tousLesPas;
@@ -467,6 +472,16 @@ function [resultat, journalSignaux, xFinal] = achever(s, T, J, instants, resulta
     resultat = decimer(resultat, config);
 end
 
+% Le Simulation Data Inspector reçoit ce que la simulation a journalisé.
+function enregistrer(s, T, J, instants, journalSignaux, resultat, enPause)
+    meta = metadonneesSimulation(s.nomModele, s.config, s.tDebut, s.tFinal, resultat, ...
+                                 toc(s.horloge));
+    if nargin > 6 && enPause
+        meta.enPause = true;
+    end
+    matlibre_sdi_enregistrer(s, T, J, instants, journalSignaux, meta);
+end
+
 % Le résultat, un Simulink.SimulationOutput : les variables, les
 % métadonnées de la simulation, et son message d'erreur, vide.
 function [sortie, resultat, exportes] = emballer(s, resultat)
@@ -498,6 +513,7 @@ function r = suspendre(s, action, varargin)
         case 'ouvrir'
             r = ouvrirSimulation(varargin{:});
             r.suspendue = true;
+            r.jeton = matlibre_sdi_depot('numero');
             try
                 r = amorcerSuspendue(r);
             catch err
@@ -528,6 +544,7 @@ function r = suspendre(s, action, varargin)
             else
                 resultat = decimer(resultat, s.config);
             end
+            enregistrer(s, s.T, J, instants, journalSignaux, resultat, strcmp(action, 'relever'));
             [r, resultat] = emballer(s, resultat);
             if strcmp(action, 'achever') && strcmpi(s.config.LoggingToFile, 'on')
                 journalEnFichier(resultat, char(s.config.LoggingFileName), s.nomModele);

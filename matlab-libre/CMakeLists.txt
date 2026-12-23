@@ -347,6 +347,7 @@ if(MATLIBRE_BUREAU)
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/Ruban.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetreFigure.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetreProfileur.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetreInspecteur.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetreSimulink.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/ToileSimulink.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/DialogueBloc.cpp
@@ -665,6 +666,11 @@ if(MATLIBRE_TESTS)
       set_tests_properties(langage_${nom} PROPERTIES LABELS lent)
     endif()
   endforeach()
+  # test_ecosysteme installe une toolbox dans toolbox/ et compte celles qui
+  # y sont ; l'exemple d'installToolbox, que lance test_aide, y en installe
+  # une aussi. Ensemble, l'un compte celle de l'autre.
+  set_property(TEST langage_test_ecosysteme langage_test_aide
+               PROPERTY RESOURCE_LOCK dossier_des_toolboxes)
   # Deux .m de meme nom, ou un .m qui masque une fonction native : le
   # controle de « make test », que CTest — et donc l'integration
   # continue — ne faisait pas.

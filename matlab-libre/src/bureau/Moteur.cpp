@@ -300,6 +300,7 @@ void Moteur::demarrer() {
     it_->crochetOuvrirVariable = [this](const std::string& nom) {
         emit variableDemandee(QString::fromStdString(nom));
     };
+    it_->crochetInspecteur = [this](int volet) { emit inspecteurDemande(volet); };
     it_->crochetEditer = [this](const std::string& fichier) {
         emit editionDemandee(QString::fromStdString(fichier));
     };
@@ -1069,7 +1070,170 @@ void Moteur::publierEtat() {
     emit espaceTravailChange(lignes);
     emit modelesSimulinkChanges(modeles);
     publierVariables();
+    publierInspecteur();
     publierFigures();
+}
+
+// --- l'inspecteur de donnees ------------------------------------------------
+
+void Moteur::suivreInspecteur(bool suivre) {
+    inspecteurSuivi_ = suivre;
+    versionInspecteur_ = -1;
+    publierInspecteur();
+}
+
+void Moteur::gesteInspecteur(const QString& action, std::vector<Valeur> args) {
+    if (!it_) return;
+    {
+        RelevePaisible releve(*it_, occupe_);
+        args.insert(args.begin(), Valeur::texte(action.toStdString()));
+        try {
+            it_->appeler("matlibre_sdi_geste", args, 0);
+        } catch (const std::exception& e) {
+            emit inspecteurErreur(QString::fromStdString(e.what()));
+        } catch (...) {
+            emit inspecteurErreur(QStringLiteral("la commande n'a pas abouti"));
+        }
+    }
+    viderSortie();
+    // Même après une erreur : la fenêtre a déjà coché ou renommé, et doit
+    // revenir à ce qui est.
+    versionInspecteur_ = -1;
+    publierInspecteur();
+}
+
+namespace {
+
+QString texteDuRang(const Valeur& v, const char* champ, std::size_t k = 0) {
+    return QString::fromStdString(v.champ(champ, k).versTexte());
+}
+double nombreDuRang(const Valeur& v, const char* champ, std::size_t k = 0) {
+    const Valeur x = v.champ(champ, k);
+    return x.estVide() ? 0.0 : x.scal();
+}
+// Les N premiers nombres d'un champ, dans un tableau de cette taille.
+template <std::size_t N>
+void nombresDuRang(const Valeur& v, const char* champ, std::size_t k, double (&sortie)[N]) {
+    const Valeur x = v.champ(champ, k);
+    for (std::size_t j = 0; j < N && j < x.re.size(); ++j) sortie[j] = x.re[j];
+}
+std::vector<double> vecteurDuRang(const Valeur& v, const char* champ, std::size_t k = 0) {
+    const Valeur x = v.champ(champ, k);
+    return std::vector<double>(x.re.begin(), x.re.end());
+}
+QVector<double> listeDuChamp(const Valeur& v, const char* champ) {
+    const std::vector<double> x = vecteurDuRang(v, champ);
+    return QVector<double>(x.begin(), x.end());
+}
+
+EtatInspecteur etatInspecteur(const Valeur& v) {
+    EtatInspecteur e;
+    double paire[2] = {1, 1};
+    nombresDuRang(v, "grille", 0, paire);
+    e.lignes = (int)paire[0];
+    e.colonnes = (int)paire[1];
+    nombresDuRang(v, "actif", 0, paire);
+    e.ligneActive = (int)paire[0];
+    e.colonneActive = (int)paire[1];
+    e.archiver = nombreDuRang(v, "archiver") != 0;
+    e.curseurs = listeDuChamp(v, "curseurs");
+    e.curseursComparer = listeDuChamp(v, "curseursComparer");
+    const Valeur passages = v.champ("passages");
+    for (std::size_t k = 0; passages.estStructure() && k < passages.nelem(); ++k) {
+        PassageInspecteur p;
+        p.id = (int)nombreDuRang(passages, "id", k);
+        p.nom = texteDuRang(passages, "nom", k);
+        p.infos = texteDuRang(passages, "infos", k);
+        p.archive = nombreDuRang(passages, "archive", k) != 0;
+        p.debut = (int)nombreDuRang(passages, "debut", k) - 1;
+        p.nombre = (int)nombreDuRang(passages, "nombre", k);
+        e.passages.push_back(p);
+    }
+    const Valeur signaux = v.champ("signaux");
+    for (std::size_t k = 0; signaux.estStructure() && k < signaux.nelem(); ++k) {
+        SignalInspecteur s;
+        s.id = (int)nombreDuRang(signaux, "id", k);
+        s.niveau = (int)nombreDuRang(signaux, "niveau", k);
+        s.nom = texteDuRang(signaux, "nom", k);
+        s.infos = texteDuRang(signaux, "infos", k);
+        s.trait = texteDuRang(signaux, "trait", k);
+        s.groupe = nombreDuRang(signaux, "groupe", k) != 0;
+        s.coche = nombreDuRang(signaux, "coche", k) != 0;
+        s.epaisseur = nombreDuRang(signaux, "epaisseur", k);
+        nombresDuRang(signaux, "couleur", k, s.couleur);
+        e.signaux.push_back(s);
+    }
+    const Valeur traces = v.champ("traces");
+    for (std::size_t k = 0; traces.estStructure() && k < traces.nelem(); ++k) {
+        TraceInspecteur t;
+        t.signal = (int)nombreDuRang(traces, "signal", k);
+        t.ligne = (int)nombreDuRang(traces, "ligne", k);
+        t.colonne = (int)nombreDuRang(traces, "colonne", k);
+        t.nom = texteDuRang(traces, "nom", k);
+        t.passage = texteDuRang(traces, "passage", k);
+        t.trait = texteDuRang(traces, "trait", k);
+        t.mode = texteDuRang(traces, "mode", k);
+        t.epaisseur = nombreDuRang(traces, "epaisseur", k);
+        nombresDuRang(traces, "couleur", k, t.couleur);
+        t.t = vecteurDuRang(traces, "t", k);
+        t.y = vecteurDuRang(traces, "y", k);
+        t.y.resize(t.t.size(), NAN);
+        e.traces.push_back(std::move(t));
+    }
+    const Valeur c = v.champ("comparaison");
+    if (!c.estStructure() || c.estVide()) return e;
+    e.comparaison = true;
+    e.id1 = (int)nombreDuRang(c, "id1");
+    e.id2 = (int)nombreDuRang(c, "id2");
+    e.nom1 = texteDuRang(c, "nom1");
+    e.nom2 = texteDuRang(c, "nom2");
+    e.choisi = (int)nombreDuRang(c, "choisi");
+    nombresDuRang(c, "tolerances", 0, e.tolerances);
+    const Valeur resultats = c.champ("resultats");
+    for (std::size_t k = 0; resultats.estStructure() && k < resultats.nelem(); ++k) {
+        ResultatInspecteur r;
+        r.nom = texteDuRang(resultats, "nom", k);
+        r.statut = texteDuRang(resultats, "statut", k);
+        r.id1 = (int)nombreDuRang(resultats, "id1", k);
+        r.ecart = nombreDuRang(resultats, "ecart", k);
+        nombresDuRang(resultats, "tolerances", k, r.tolerances);
+        e.resultats.push_back(r);
+    }
+    if (e.choisi > 0 && c.aChamp("diff")) {
+        e.t = vecteurDuRang(c, "t");
+        e.y1 = vecteurDuRang(c, "y1");
+        e.y2 = vecteurDuRang(c, "y2");
+        e.ecart = vecteurDuRang(c, "diff");
+        e.bas = vecteurDuRang(c, "bas");
+        e.haut = vecteurDuRang(c, "haut");
+        for (auto* x : {&e.y1, &e.y2, &e.ecart, &e.bas, &e.haut}) x->resize(e.t.size(), NAN);
+    }
+    return e;
+}
+
+}  // namespace
+
+// L'état n'est relevé que si le dépôt a changé depuis : son compteur le dit,
+// et une commande qui n'y touche pas ne recopie aucun signal.
+void Moteur::publierInspecteur() {
+    if (!it_ || !inspecteurSuivi_) return;
+    RelevePaisible releve(*it_, occupe_);
+    try {
+        std::vector<Valeur> args = {Valeur::texte("version")};
+        auto version = it_->appeler("matlibre_sdi_depot", args, 1);
+        if (version.empty() || version[0].scal() == versionInspecteur_) return;
+        args.clear();
+        auto vue = it_->appeler("matlibre_sdi_vue", args, 1);
+        if (vue.empty()) return;
+        versionInspecteur_ = version[0].scal();
+        emit inspecteurPret(etatInspecteur(vue[0]));
+    } catch (const InterruptionUtilisateur&) {
+        releve.interrompu();
+    } catch (const std::exception& e) {
+        emit inspecteurErreur(QString::fromStdString(e.what()));
+    } catch (...) {
+        emit inspecteurErreur(QStringLiteral("l'inspecteur n'a pas pu etre releve"));
+    }
 }
 
 void Moteur::publierVariables() {

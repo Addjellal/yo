@@ -194,6 +194,7 @@ function sortie = executer(entree, modele, capturer)
         modele = resoudre(entree, modele);
         modele = appliquer(modele, entree);
         avant = poserVariables(entree.Variables, char(modele.nom));
+        precedent = matlibre_sdi_depot('simulation', char(modele.nom));
         if isempty(entree.ExternalInput)
             resultat = sim(modele);
         else
@@ -204,6 +205,10 @@ function sortie = executer(entree, modele, capturer)
         avant = [];
         resultat.ErrorMessage = '';
         resultat.SimulationMetadata = metadonnees(entree, modele, true, toc(debut));
+        passage = Simulink.sdi.getCurrentSimulationRun(char(modele.nom));
+        if ~isempty(passage) && passage.ID ~= precedent && ~isempty(entree.UserString)
+            passage.matlibre_poser('UserString', entree.UserString);
+        end
         sortie = appelerApres(entree, resultat);
     catch err
         restaurer(avant);

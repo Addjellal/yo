@@ -1069,6 +1069,17 @@ FONCTION(fnOpenvar) {
     return {};
 }
 
+// OUI = matlibre_inspecteur('ouvrir', VOLET), matlibre_inspecteur('fermer') :
+// la fenêtre du Simulation Data Inspector. Faux sans bureau.
+FONCTION(fnInspecteur) {
+    INUTILISE
+    exigerArguments(args, 1, 2, "matlibre_inspecteur");
+    const bool ouvrir = argTexte(args, 0, "matlibre_inspecteur") == "ouvrir";
+    if (!it.crochetInspecteur) return {Valeur::booleen(false)};
+    it.crochetInspecteur(!ouvrir ? 0 : args.size() > 1 ? (int)args[1].scal() : 1);
+    return {Valeur::booleen(true)};
+}
+
 // « edit » ouvre un script neuf, « edit f » le fichier F : un chemin, ou un
 // nom cherché dans le dossier courant puis sur le chemin.
 FONCTION(fnEdit) {
@@ -1118,12 +1129,12 @@ FONCTION(fnClear) {
             for (const auto& v : it.nomsVariables()) it.effacerVariable(v);
             // « clear all » décharge aussi les fonctions, et avec elles
             // leurs variables persistantes, comme dans MATLAB.
-            if (n == "all") it.persistantes.clear();
+            if (n == "all") it.viderPersistantes();
         } else if (n == "import") {
             it.portee().importations.reset();
         } else if (n == "functions") {
             it.reindexerChemin();
-            it.persistantes.clear();
+            it.viderPersistantes();
         } else if (n == "classes") {
             // « clear classes » efface les variables, les fonctions et les
             // définitions de classes : les valeurs par défaut et les
@@ -1131,7 +1142,7 @@ FONCTION(fnClear) {
             // class, then MATLAB reinitializes the class by reevaluating
             // the expressions »).
             for (const auto& v : it.nomsVariables()) it.effacerVariable(v);
-            it.persistantes.clear();
+            it.viderPersistantes();
             it.reindexerChemin();
             it.oublierClasses();
         } else {
@@ -1143,7 +1154,8 @@ FONCTION(fnClear) {
             // « clear C » qui n'efface souvent que la variable du même nom.
             if (it.classeRelisible(n)) it.oublierClasse(n);
             // « clear f » décharge la fonction f : ses variables persistantes
-            // repartent de zéro au prochain appel.
+            // repartent de zéro au prochain appel, sauf si MLOCK la garde.
+            if (it.verrouillees.count(n)) continue;
             const std::string prefixe = n + "::";
             const std::string sousFonctions = n + ">";
             for (auto p = it.persistantes.begin(); p != it.persistantes.end();) {
@@ -1156,6 +1168,52 @@ FONCTION(fnClear) {
         }
     }
     return {};
+}
+
+// Le fichier qu'exécute l'appelant, sans dossier ni extension : c'est lui
+// que MLOCK garde en mémoire, pour toutes ses sous-fonctions.
+static std::string fichierAppelant(Interpreteur& it, const std::string& commande) {
+    const Portee& p = it.portee();
+    std::string chemin = it.fichierCourant;
+    if (p.script)
+        chemin = p.script->fichier;
+    else if (p.fonction && !p.fonction->fichier.empty())
+        chemin = p.fonction->fichier;
+    const std::string nom = std::filesystem::path(chemin).stem().string();
+    if (nom.empty())
+        erreur("MatLibre:mlock:HorsFichier",
+               "'" + commande + "' without an argument can only be used within a MATLAB code file.");
+    return nom;
+}
+
+// « plot », mais aussi « paquet.fonction » : le nom du fichier en est la fin.
+static std::string fichierNomme(const std::vector<Valeur>& args, const char* commande) {
+    std::string nom = argTexte(args, 0, commande);
+    const std::size_t point = nom.rfind('.');
+    return point == std::string::npos ? nom : nom.substr(point + 1);
+}
+
+FONCTION(fnMlock) {
+    INUTILISE
+    exigerArguments(args, 0, 0, "mlock");
+    it.verrouillees.insert(fichierAppelant(it, "mlock"));
+    return {};
+}
+
+FONCTION(fnMunlock) {
+    INUTILISE
+    exigerArguments(args, 0, 1, "munlock");
+    it.verrouillees.erase(args.empty() ? fichierAppelant(it, "munlock")
+                                       : fichierNomme(args, "munlock"));
+    return {};
+}
+
+FONCTION(fnMislocked) {
+    INUTILISE
+    exigerArguments(args, 0, 1, "mislocked");
+    const std::string nom =
+        args.empty() ? fichierAppelant(it, "mislocked") : fichierNomme(args, "mislocked");
+    return {Valeur::booleen(it.verrouillees.count(nom) > 0)};
 }
 
 // Les variables persistantes d'une fonction et de ses sous-fonctions, pour
@@ -1871,10 +1929,18 @@ void enregistrerSysteme(Interpreteur& it) {
     it.enregistrer("who", fnWho, "systeme", "who  Liste les variables.");
     it.enregistrer("openvar", fnOpenvar, "systeme",
                    "openvar  Ouvre une variable dans l'editeur de variables du bureau.");
+    it.enregistrer("matlibre_inspecteur", fnInspecteur, "systeme",
+                   "matlibre_inspecteur  Ouvre ou ferme l'inspecteur de donnees du bureau.");
     it.enregistrer("edit", fnEdit, "systeme",
                    "edit  Ouvre un fichier dans l'editeur du bureau, ou un script neuf.");
     it.enregistrer("whos", fnWhos, "systeme", "whos  Liste detaillee des variables.");
     it.enregistrer("clear", fnClear, "systeme", "clear  Efface des variables.");
+    it.enregistrer("mlock", fnMlock, "systeme",
+                   "mlock  Garde en memoire la fonction en cours, malgre clear.");
+    it.enregistrer("munlock", fnMunlock, "systeme",
+                   "munlock  Rend a clear une fonction que mlock gardait.");
+    it.enregistrer("mislocked", fnMislocked, "systeme",
+                   "mislocked  Dit si mlock garde une fonction en memoire.");
     it.enregistrer("matlibre_persistantes", fnPersistantes, "systeme",
                    "matlibre_persistantes  Lit ou remet les variables persistantes d'une "
                    "fonction.");

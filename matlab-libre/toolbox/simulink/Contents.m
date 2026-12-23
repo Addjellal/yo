@@ -151,6 +151,27 @@
 %   SET_PARAM(M,H,'Name','vitesse','DataLogging','on') nomme le signal qui
 %   part du port H et le journalise : SIM le range dans logsout.
 %
+% Inspecteur de données
+%   Chaque simulation range ses signaux journalisés et ses sorties dans un
+%   passage (« run ») du Simulation Data Inspector.
+%   Simulink.sdi.view, close       - Ouvre ou ferme la fenêtre du bureau
+%   Simulink.sdi.createRun, addToRun, Run.create - Importe des variables ou
+%                               un fichier .mat
+%   Simulink.sdi.getRunCount, getRunIDByIndex, getAllRunIDs,
+%   getCurrentSimulationRun   - Trouve un passage
+%   Simulink.sdi.getRun, getSignal - Un passage (Simulink.sdi.Run), un
+%                               signal (Simulink.sdi.Signal)
+%   Simulink.sdi.copyRun, exportRun, deleteRun, deleteSignal, clear
+%   Simulink.sdi.compareRuns, compareSignals, getCurrentComparison -
+%                               Compare, sous des tolérances ; le résultat
+%                               est un DiffRunResult ou un DiffSignalResult
+%   Simulink.sdi.setSubPlotLayout, clearSubPlot, clearAllSubPlots,
+%   setNumCursors, setCursorPositions, getCursorPositions - Les tracés et
+%                               les curseurs de la fenêtre
+%   Simulink.sdi.setRunNamingRule, setAutoArchiveMode, setArchiveRunLimit,
+%   clearPreferences          - Les réglages, et leurs fonctions get et reset
+%   Simulink.sdi.markSignalForStreaming - Journalise un signal
+%
 % Linéarisation
 %   linmod        - Linéarise autour d'un point de fonctionnement
 %   dlinmod       - Linéarise et échantillonne
