@@ -890,7 +890,7 @@ void FenetreInspecteur::menuArbre(const QPoint& point) {
             a->setChecked(trait == s.trait);
         }
         QMenu* epaisseurs = menu.addMenu(QStringLiteral("Épaisseur"));
-        for (double e : {0.5, 1.0, 1.5, 2.0, 3.0, 5.0}) {
+        for (double e : {1.0, 2.0, 3.0, 5.0, 8.0}) {   // des entiers de 1 à 20
             QAction* a = epaisseurs->addAction(
                 nombre(e), this, [s, style, couleur, e] { style(couleur, s.trait, e); });
             a->setCheckable(true);
@@ -919,9 +919,15 @@ void FenetreInspecteur::importer() {
 }
 
 void FenetreInspecteur::exporter(int passage) {
-    const QString fichier = QFileDialog::getSaveFileName(
-        this, QStringLiteral("Exporter le passage"), QString(),
-        QStringLiteral("Fichiers MAT (*.mat)"));
+    // Une boîte à soi, et non getSaveFileName : l'extension s'ajoute avant que
+    // la boîte ne cherche si le fichier existe, et ne demande à l'écraser.
+    QFileDialog boite(this, QStringLiteral("Exporter le passage"), QString(),
+                      QStringLiteral("Fichiers MAT (*.mat)"));
+    boite.setObjectName(QStringLiteral("boiteExporter"));
+    boite.setAcceptMode(QFileDialog::AcceptSave);
+    boite.setDefaultSuffix(QStringLiteral("mat"));
+    if (boite.exec() != QDialog::Accepted) return;
+    const QString fichier = boite.selectedFiles().value(0);
     if (!fichier.isEmpty())
         envoyer(QStringLiteral("exporter"), {nombreValeur(passage), texteValeur(fichier)});
 }

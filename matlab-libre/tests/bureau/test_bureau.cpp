@@ -13,6 +13,7 @@
 #include <QClipboard>
 #include <QApplication>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QDockWidget>
@@ -277,6 +278,89 @@ static void verifierInspecteur(FenetrePrincipale& fenetre, ConsoleCommandes* con
              }),
              "une tolerance ecrite dans la table refait la comparaison");
     capturer("-tolerance.png");
+
+    // Le menu de la liste : les epaisseurs sont celles que LineWidth accepte.
+    executer(QStringLiteral("Simulink.sdi.view(Simulink.sdi.GUITabType.InspectSignals)"));
+    attendre([&] { return arbre->isVisible(); });
+    QTreeWidgetItem* premierSignal = arbre->topLevelItem(0)->child(0);
+    arbre->scrollToItem(premierSignal);
+    QStringList epaisseurs;
+    QTimer::singleShot(0, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!menu) return;
+        for (QAction* a : menu->actions())
+            if (a->menu() && a->text() == QString::fromUtf8("Épaisseur")) {
+                for (QAction* e : a->menu()->actions()) epaisseurs << e->text();
+                a->menu()->actions().last()->trigger();
+            }
+        menu->close();
+    });
+    QMetaObject::invokeMethod(arbre, "customContextMenuRequested",
+                              Q_ARG(QPoint, arbre->visualItemRect(premierSignal).center()));
+    bool entieres = !epaisseurs.isEmpty();
+    for (const QString& e : epaisseurs) {
+        bool lu = false;
+        const int v = e.toInt(&lu);
+        entieres = entieres && lu && v >= 1 && v <= 20;
+    }
+    verifier(entieres, "le menu n'offre que des epaisseurs entieres, de 1 a 20");
+    verifier(!epaisseurs.isEmpty() &&
+                 dit(QStringLiteral("fprintf('epais=%d\\n', "
+                                    "getSignalByIndex(Simulink.sdi.getRun(idB), 1).LineWidth)"),
+                     QStringLiteral("epais=") + epaisseurs.last()),
+             "et celle qu'on choisit est posee");
+
+    // Exporter : un nom sans extension prend « .mat », et un fichier deja la
+    // n'est pas ecrase sans question.
+    QTemporaryDir bacExport;
+    const QString sansExtension = bacExport.filePath(QStringLiteral("mesure"));
+    const QString avecExtension = sansExtension + QStringLiteral(".mat");
+    bool question = false;
+    auto exporterSous = [&](const QString& nom) {
+        arbre->setCurrentItem(arbre->topLevelItem(0));
+        QTimer::singleShot(0, [&question, nom] {
+            auto* boite = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if (!boite) return;
+            if (auto* champ = boite->findChild<QLineEdit*>()) champ->setText(nom);
+            QTimer::singleShot(0, [&question] {
+                auto* demande = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                question = demande != nullptr;
+                if (demande) demande->button(QMessageBox::No)->click();
+            });
+            if (auto* boutons = boite->findChild<QDialogButtonBox*>())
+                boutons->button(QDialogButtonBox::Save)->click();
+            if (boite->isVisible()) boite->reject();   // reste ouverte quand on a refuse d'ecraser
+        });
+        for (QAction* a : inspecteur->findChildren<QAction*>())
+            if (a->text() == QLatin1String("Exporter")) a->trigger();
+        attendre([&] { return !fenetre.occupe(); });
+    };
+    exporterSous(sansExtension);
+    verifier(attendre([&] { return QFileInfo::exists(avecExtension); }) && !question,
+             "un nom sans extension s'exporte en .mat, sans question");
+    QFile dejaLa(avecExtension);
+    if (dejaLa.open(QIODevice::WriteOnly)) dejaLa.write("a garder");
+    dejaLa.close();
+    exporterSous(sansExtension);
+    attendre([] { return false; }, 300);
+    QByteArray garde;
+    if (dejaLa.open(QIODevice::ReadOnly)) garde = dejaLa.readAll();
+    verifier(question && garde == "a garder",
+             "et un fichier deja la n'est pas ecrase sans qu'on le demande");
+
+    // Une recherche d'equilibre coupee par Ctrl-C ne laisse pas l'inspecteur
+    // muet : la simulation suivante, plus bas, y parait.
+    executer(QStringLiteral(
+        "new_system('longI'); add_block('simulink/Sources/Sine Wave', 'longI/Onde'); "
+        "add_block('simulink/Sinks/Out1', 'longI/S'); add_line('longI', 'Onde/1', 'S/1'); "
+        "set_param('longI', 'MaxStep', '0.001');"));
+    envoyer(fenetre, QStringLiteral("findop('longI', 1e5);"));
+    attendre([&] { return fenetre.occupe(); });
+    attendre([] { return false; }, 800);
+    verifier(fenetre.occupe(), "findop simule longuement");
+    QMetaObject::invokeMethod(&fenetre, "interrompre");
+    verifier(attendre([&] { return !fenetre.occupe(); }, 15000), "Ctrl-C le coupe");
+    executer(QStringLiteral("close_system('longI', 0);"));
 
     // Une simulation, lancee fenetre ouverte, y parait.
     executer(QStringLiteral(
