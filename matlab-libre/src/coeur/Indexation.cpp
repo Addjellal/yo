@@ -964,6 +964,15 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
     }
     const ElementAcces& e = chaine[k];
 
+    // « If the left side is an object array, MATLAB converts the right side to
+    // the class of the left side » : « a(2) = 3 » construit l'objet.
+    if (base.classe == Classe::Objet && e.genre == '(' && k + 1 == chaine.size() &&
+        !suppression && !(v.classe == Classe::Double && v.estVide())) {
+        const Valeur convertie = convertirVersObjet(v, base);
+        if (convertie.nomObjet != v.nomObjet)
+            return affecterIndex(std::move(base), chaine, k, convertie, suppression);
+    }
+
     if (e.genre == '.' || e.genre == '?') {
         std::string nom = e.nom;
         if (e.genre == '?') {

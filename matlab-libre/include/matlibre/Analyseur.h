@@ -83,6 +83,8 @@ private:
     // syntaxe commande et une expression : « x -1 » soustrait quand x est
     // une variable, et appelle x('-1') quand c'est une fonction.
     std::set<std::string> variablesVues_;
+    // Ce qu'importe la fonction, ou le script, qu'on lit.
+    std::vector<std::string> importations_;
     std::string nomFonction_;  // la fonction dont on lit le corps
     void noterVariable(const NoeudPtr& cible);
 
@@ -103,7 +105,11 @@ private:
         NiveauAcces niveau;
     };
     std::vector<AttributLu> attributs();
-    void sauterBlocArguments();
+    // Les blocs « arguments » en tête d'une fonction, et une déclaration :
+    // la suite d'un nom, « (1,:) double {mustBePositive} = 3 ».
+    bool debutBlocArguments() const;
+    void blocArguments(FonctionUtilisateur& f);
+    void suiteDeclaration(Declaration& d, const NoeudPtr& valeur);
 
     NoeudPtr expression();
     NoeudPtr ouCourt();
@@ -125,5 +131,7 @@ private:
 
 UniteCompilee compiler(const std::string& source, const std::string& origine);
 NoeudPtr compilerBloc(const std::string& source, const std::string& origine);
+// « paquet.f », « paquet.* » : ce qu'« import » accepte.
+bool importationValide(const std::string& nom);
 
 }  // namespace matlibre

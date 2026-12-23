@@ -502,20 +502,23 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
                                    Valeur obj, std::vector<Valeur>& args,
                                    std::vector<std::string> nomsEntrees,
                                    const std::string& nomClasse) {
-    if (!f->variadiqueEntree() && args.size() > f->entrees.size())
+    const bool declarees = f->validation && f->validation->entreesDeclarees;
+    if (!declarees && !f->variadiqueEntree() && args.size() > f->entrees.size())
         erreur("MATLAB:TooManyInputs",
                "Too many input arguments.");
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = f->nom;
     portee->fonction = f;
+    portee->importations = f->importations;
     // Le constructeur voit les noms des variables qu'on lui passe, comme
     // toute fonction : « table(y,x) » nomme ainsi ses colonnes.
     portee->nomsEntrees = std::move(nomsEntrees);
     std::size_t fixes = f->entrees.size();
     if (f->variadiqueEntree()) fixes -= 1;
+    if (declarees) fixes = 0;
     for (std::size_t k = 0; k < fixes && k < args.size(); ++k)
         portee->variables[f->entrees[k]] = args[k];
-    if (f->variadiqueEntree()) {
+    if (f->variadiqueEntree() && !declarees) {
         std::vector<Valeur> extra;
         for (std::size_t k = fixes; k < args.size(); ++k) extra.push_back(args[k]);
         portee->variables["varargin"] = Valeur::celluleLigne(extra);
@@ -530,6 +533,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
     // message d'erreur nommait la mauvaise.
     GardeCadre cadre(it, f->nom, f->fichier);
     try {
+        if (declarees) it.lierArguments(*f, args);
         it.executerBloc(f->corps);
     } catch (RetourFonction&) {
     } catch (ErreurMatlab& e) {
@@ -610,7 +614,9 @@ static bool appelleParentMemo(const FonctionUtilisateur& f, const std::string& p
 static Valeur parentsImplicites(Interpreteur& it, const DefinitionClasse& def,
                                 const FonctionUtilisateur& f, Valeur obj) {
     for (const auto& nomParent : def.parents) {
-        if (!it.classeDefinie(nomParent) || appelleParentMemo(f, nomParent)) continue;
+        if ((nomParent != "MException" && !it.classeDefinie(nomParent)) ||
+            appelleParentMemo(f, nomParent))
+            continue;
         std::vector<Valeur> aucun;
         obj = heriterDeParent(it, obj, nomParent, aucun, {}, &def);
     }
@@ -621,6 +627,14 @@ Valeur heriterDeParent(Interpreteur& it, Valeur obj, const std::string& nomParen
                        std::vector<Valeur>& args, const std::vector<std::string>& nomsEntrees,
                        const DefinitionClasse* appelant) {
     auto parent = it.classeDefinie(nomParent);
+    if (!parent && nomParent == "MException") {
+        // La classe des exceptions n'a pas de fichier : son constructeur
+        // formate le message, et l'objet en reçoit les propriétés.
+        if (args.empty()) args = {Valeur::texte(""), Valeur::texte("")};
+        const auto e = it.appeler("MException", args, 1);
+        for (const auto& champ : e[0].st->ordre) obj.poserChamp(champ, e[0].champ(champ, 0));
+        return obj;
+    }
     if (!parent) return obj;   // handle, struct... : rien à construire
     const Classe classe = obj.classe;
     const std::string nomObjet = obj.nomObjet;
@@ -681,11 +695,7 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
     // puisque la methode travaillait sur une copie.
     obj.poigneeObjet = def->poignee;
     for (const auto& nom : def->ordreProprietes) {
-        Valeur defaut = Valeur::vide();
-        auto itd = def->defauts.find(nom);
-        if (itd != def->defauts.end() && itd->second)
-            defaut = it.evaluerDefaut(*def, nom, itd->second);
-        obj.poserChamp(nom, defaut);
+        obj.poserChamp(nom, it.valeurInitiale(*def, nom));
     }
     std::vector<std::string> noms = it.prendreNomsArguments();
     auto ctor = def->methodes.find(def->nom);

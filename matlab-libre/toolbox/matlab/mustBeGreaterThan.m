@@ -9,6 +9,7 @@ function mustBeGreaterThan(a, borne)
 %      mustBeGreaterThan([2 5], 1);   % passe
 %
 %   Voir aussi MUSTBEPOSITIVE, MUSTBEMEMBER, VALIDATEATTRIBUTES.
-    matlibre_valider(all(a(:) > borne), 'MATLAB:validators:mustBeGreaterThan', ...
-                     'La valeur doit être strictement supérieure à %g.', borne);
+    matlibre_valider(isempty(a) || all(a(:) > borne(:)), ...
+                     'MATLAB:validators:mustBeGreaterThan', ...
+                     'Value must be greater than %s.', matlibre_texte_borne(borne));
 end

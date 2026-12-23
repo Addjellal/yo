@@ -998,6 +998,96 @@ assert(isequal(size(max(zeros(0, 1), zeros(0, 1))), [0 1]) && ...
        isequal(size(min(zeros(0, 3), 5)), [0 3]) && isequal(size(max(5, [])), [0 0]));
 assert(isequal(max([1 5; 7 2], [], 2), [5; 7]));
 
+% --- scalaires et matrices creuses
+% « S*F [is] full, while S.*F [is] sparse » ; la concatenation « produces
+% sparse results for mixed operands » (page Sparse Matrix Operations).
+tours = 0;
+for k = 1:sparse(3), tours = tours + k; end
+assert(tours == 6);
+for k = sparse([1 0; 0 2]), tours = tours + k(2); end
+assert(tours == 8);
+assert(isequal(1:sparse(3), 1:3) && isequal(sparse(1):3, 1:3));
+assert(isequal([sparse(2) 1], [2 1]) && issparse([sparse(2) 1]));
+assert(issparse(vertcat(sparse([1 0]), [3 4])) && issparse([sparse([1 0]); true(1, 2)]));
+assert(issparse(cat(1, sparse(1), 2)));
+assert(isequal(sparse([1 0]), [1 0]) && ~isequal(sparse([1 0]), sparse([5 0])));
+assert(isequal(sparse([1 0]), sparse([1 0])) && ~isequal(sparse([1 0]), sparse([0 1])));
+assert(~isequal(sparse([1 NaN]), sparse([1 NaN])) && isequaln(sparse([1 NaN]), [1 NaN]));
+assert(isequal({sparse(3)}, {3}) && isequal(speye(20000), speye(20000)));
+creux = {sparse(1), 2};
+assert(issparse(creux{1}) && ~issparse(creux{2}));
+produit = sparse(2) * ones(2);
+assert(isequal(produit, [2 2; 2 2]) && ~issparse(produit));
+produit = sparse(2) .* ones(2);
+assert(isequal(produit, [2 2; 2 2]) && issparse(produit));
+assert(isequal(full(sparse(2) * sparse(eye(2))), 2 * eye(2)));
+assert(isequal(full(sparse([1 0]) * sparse(3)), [3 0]));
+assert(isequaln(full(sparse([1 0]) / 0), [Inf NaN]));
+assert(isequal(full(sparse([1 + 2i 0]) * 2), [2 + 4i 0]));
+assert(sparse(49) / 49 == 1);
+% sans remplir les zeros : 1e10 elements ne tiendraient pas
+nulle = speye(1e5) * 0;
+assert(issparse(nulle) && nnz(nulle) == 0 && nnz(speye(1e5) / Inf) == 0);
+assert(isequaln(full(sparse([1 Inf 0]) * 0), [0 NaN 0]));
+assert(isequaln(full(sparse([2 0 Inf]) / Inf), [0 0 NaN]));
+if sparse([1 0]), error('un creux qui a un zero n''est pas vrai'); end
+if ~sparse([1 1]), error('un creux sans zero est vrai'); end
+
+% Par poignee aussi : « f = @sum; f(S) » lisait hors du tableau, comme
+% isdiag, istriu, istril et issymmetric appelees par leur nom.
+creuse = sparse([1 2; 0 3]);
+pleine = full(creuse);
+for poignee = {@sum, @any, @diag, @max, @sort, @unique, @find, @det, @isdiag, @istriu, ...
+               @istril, @issymmetric, @logical, @mat2str}
+    f = poignee{1};
+    assert(isequal(f(creuse), f(pleine)), '%s d''une creuse', func2str(f));
+end
+assert(istriu(creuse) && ~isdiag(creuse) && ~issymmetric(creuse) && ~istril(creuse));
+
+% --- max et min d'un tableau vide
+% « If A is an empty array whose first dimension has zero length, then M is
+% an empty array with the same size as A » (page max).
+assert(isequal(size(max(zeros(0, 3))), [0 3]) && isequal(size(max(zeros(3, 0))), [1 0]));
+assert(isequal(size(min(zeros(0, 3), [], 2)), [0 1]));
+assert(isequal(size(min(zeros(3, 0), [], 2)), [3 0]));
+assert(isequal(size(max([])), [0 0]) && isa(max(zeros(0, 2, 'int8')), 'int8'));
+
+assert(isequal(cellfun(@(y) 2 * y, {1, 2}, 'uni', 0), {2, 4}));
+assert(isequal(arrayfun(@(a, b) a + b, 'uni', 'abc'), 'uni' + 'abc'));   % des donnees
+assert(isequal(cellfun(@(y) error('non'), {1, 2}, 'Err', @(e, y) 7), [7 7]));
+
+% --- classdef : des proprietes sur une ligne, separees par des virgules
+dossierVirgule = tempname; mkdir(dossierVirgule);
+fid = fopen(fullfile(dossierVirgule, 'ProprietesVirgule.m'), 'w');
+fprintf(fid, 'classdef ProprietesVirgule\n  properties, X = 1; Hs, Y (1,2) double, Z = 4, end\nend\n');
+fclose(fid);
+addpath(dossierVirgule);
+objetVirgule = ProprietesVirgule;
+assert(isequal(properties(objetVirgule)', {'X', 'Hs', 'Y', 'Z'}));
+assert(objetVirgule.X == 1 && isempty(objetVirgule.Hs) && objetVirgule.Z == 4);
+rmpath(dossierVirgule); clear objetVirgule
+rmdir(dossierVirgule, 's');
+
+% --- syntaxe commande : les guillemets restent
+assert(strcmp(strtrim(evalc('disp "string"')), '"string"'));
+assert(strcmp(strtrim(evalc('disp ''un texte''')), 'un texte'));
+
+% --- sort, unique et ismember de poignees
+h1 = line(1:2, 1:2);
+h2 = line(1:2, 2:3);
+poignees = [h2 h1 h2];
+[u, ~, ic] = unique(poignees);
+assert(numel(u) == 2 && isequal(u(ic), poignees));
+assert(isequal(sort([h1 h2]), sort([h2 h1])));
+tri = sort([h1 h2]);
+assert(tri(1) < tri(2) && ~(tri(2) < tri(1)) && h1 <= h1);
+[dedans, rang] = ismember(poignees, h1);
+assert(isequal(dedans, [false true false]) && isequal(rang, [0 1 0]));
+close all
+c1 = CompteurAReference; c2 = CompteurAReference;
+tri = sort([c2 c1 c2]);
+assert(numel(unique([c2 c1 c2])) == 2 && tri(1) <= tri(2) && tri(2) <= tri(3));
+
 disp('defauts : toutes les verifications passent');
 
 function c = compteurCompte()

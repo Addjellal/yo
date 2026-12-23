@@ -12,8 +12,8 @@ function mustBeInteger(a)
 %      mustBeInteger(int8(5));        % passe
 %
 %   Voir aussi MUSTBEPOSITIVE, MUSTBEFINITE, ROUND, ISINTEGER.
-    v = double(a(:));
-    matlibre_valider(all(isfinite(v)) && all(v == round(v)), ...
-                     'MATLAB:validators:mustBeInteger', ...
-                     'La valeur doit être entière.');
+    v = a(:);
+    if isnumeric(v), v = double(v); end
+    matlibre_valider(all(isfinite(v)) && all(v == floor(v)), ...
+                     'MATLAB:validators:mustBeInteger', 'Value must be integer.');
 end

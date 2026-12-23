@@ -100,16 +100,21 @@ CUMMAX  Maximum courant.
     suivant la première dimension qui n'est pas de longueur un — donc
     colonne par colonne sur une matrice, chacune repartant de son propre
     début. CUMMAX(X,DIM) choisit la dimension.
+    CUMMAX(...,"reverse") part du dernier élément.
 
-    Un NaN ne remplace pas le maximum courant : il n'est plus grand que
-    rien, pas même que lui-même.
+    Un NaN est ignoré : il n'est plus grand que rien, et seuls ceux qui
+    précèdent le premier nombre restent. Avec "includenan", tout ce qui
+    suit un NaN est NaN.
 
     Syntaxe
        y = cummax(x)
        y = cummax(x,dim)
+       y = cummax(...,direction)
+       y = cummax(...,nanflag)
 
     Exemples
        cummax([3 1 4 1 5])                    % [3 3 4 4 5]
+       cummax([3 1 4 1 5], "reverse")         % [5 5 5 5 5]
        isequal(cummax([3 1; 2 4]), [3 1; 3 4])     % par colonne
        isequal(cummax([3 1; 2 4], 2), [3 3; 2 4])  % par ligne
        plafond = cummax(randn(1,10));
@@ -122,9 +127,13 @@ CUMMAX  Maximum courant.
 ```
 CUMMIN  Minimum courant.
     CUMMIN(X) rend, à chaque position, le plus petit élément vu jusque-là.
+    Mêmes formes que CUMMAX : la dimension, "reverse", "includenan".
 
     Syntaxe
        y = cummin(x)
+       y = cummin(x,dim)
+       y = cummin(...,direction)
+       y = cummin(...,nanflag)
 
     Exemples
        cummin([3 1 4 1 5])                    % [3 1 1 1 1]
@@ -138,14 +147,19 @@ CUMMIN  Minimum courant.
 CUMPROD  Produit cumulé.
     CUMPROD(X) rend les produits successifs.
     CUMPROD(X,DIM) travaille selon la dimension DIM.
+    CUMPROD(...,"reverse") part du dernier élément ; "omitnan" compte un NaN
+    pour 1.
     Le résultat est de la classe de X (un logique donne un double) : un
     entier sature à chaque pas, un int64 ou un uint64 reste exact.
 
     Syntaxe
        y = cumprod(x)
        y = cumprod(x,dim)
+       y = cumprod(...,direction)
+       y = cumprod(...,nanflag)
 
     Exemples
+       cumprod([1 2 3], "reverse")            % [6 6 3]
        cumprod([1 2 3 4])                     % [1 2 6 24]
        cumprod(int8([100 2 -1]))              % [100 127 -127]
        cumprod([1 2; 3 4])
@@ -161,6 +175,9 @@ CUMSUM  Somme cumulée.
     B = CUMSUM(A) rend les sommes partielles : B(k) est la somme des k
     premiers éléments. Sur une matrice, travaille par colonnes.
     B = CUMSUM(A,DIM) selon la dimension DIM.
+    B = CUMSUM(...,"reverse") cumule du dernier élément au premier.
+    B = CUMSUM(...,"omitnan") compte un NaN pour 0 ; sans cela, tout ce qui
+    suit un NaN est NaN.
     B est de la classe de A (un logique donne un double) : un entier
     sature à chaque pas, dans l'ordre, et un int64 ou un uint64 se cumule
     exactement, au-delà de 2^53 ; un single cumule en simple précision.
@@ -168,8 +185,12 @@ CUMSUM  Somme cumulée.
     Syntaxe
        B = cumsum(A)
        B = cumsum(A,dim)
+       B = cumsum(...,direction)
+       B = cumsum(...,nanflag)
 
     Exemples
+       cumsum([1 2 3], "reverse")     % [6 5 3]
+       cumsum([1 NaN 3], "omitnan")   % [1 1 4]
 
        cumsum([1 2 3 4])              % [1 3 6 10]
        cumsum(int8([100 100 -100]))   % [100 127 27]
@@ -401,17 +422,30 @@ MAX  Plus grand élément.
     C = MAX(A,B) compare A et B terme à terme.
     M = MAX(A,[],DIM) travaille selon la dimension DIM.
 
-    Les NaN sont ignorés. Pour un complexe, MAX compare les modules.
+    DIM peut nommer plusieurs dimensions : MAX(A,[],[1 2]) réduit chaque
+    page. MAX(A,[],"all") réduit tout le tableau.
+    [M,I] = MAX(A,[],...,"linear") rend dans I des indices linéaires dans A.
+
+    Les NaN sont ignorés ; avec "includemissing" (ou "includenan"), un seul
+    suffit à rendre NaN. Pour des complexes, MAX compare les modules, puis
+    les arguments ; ComparisonMethod="real" compare les parties réelles,
+    "abs" les modules, même pour des réels.
 
     Syntaxe
        M = max(A)
        [M,I] = max(A)
        C = max(A,B)
        M = max(A,[],dim)
+       M = max(A,[],vecdim)
        M = max(A,[],'all')
+       M = max(...,missingflag)
+       [M,I] = max(A,[],...,'linear')
+       M = max(...,'ComparisonMethod',methode)
 
     Exemples
        max([3 1 4 1 5])      % 5
+       max([1 NaN 3], [], "includenan")                  % NaN
+       max([-1 2 -9], [], "ComparisonMethod", "abs")     % -9
        [m,i] = max([3 1 4]); % m = 4, i = 3
        max([1 2], [3 0])     % [3 2]
 
@@ -422,13 +456,17 @@ MAX  Plus grand élément.
 
 ```
 MIN  Plus petit élément.
-    Mêmes formes que MAX, pour le minimum.
+    Mêmes formes et mêmes options que MAX, pour le minimum.
 
     Syntaxe
        M = min(A)
        [M,I] = min(A)
        C = min(A,B)
        M = min(A,[],dim)
+       M = min(A,[],vecdim)
+       M = min(A,[],'all')
+       M = min(...,missingflag)
+       [M,I] = min(A,[],...,'linear')
 
     Exemples
        min([3 1 4 1 5])      % 1

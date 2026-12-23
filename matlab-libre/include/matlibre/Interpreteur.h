@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <set>
 #include <string>
@@ -36,6 +37,19 @@ struct EntreeNative {
 
 struct Portee;
 
+// Les tâches d'ONCLEANUP. Un objet onCleanup porte un veilleur, que partagent
+// ses copies ; quand la dernière disparaît — la fonction se termine, la
+// variable est effacée ou reçoit autre chose —, la tâche entre dans cette
+// file. Elle n'est pas exécutée sur-le-champ : l'objet peut disparaître au
+// milieu d'une écriture dans une table de variables.
+struct FileNettoyages {
+    std::mutex verrou;
+    std::vector<std::pair<unsigned long, Valeur>> taches;   // rang de création, tâche
+    std::atomic<bool> enAttente{false};
+    std::atomic<long> vivants{0};
+    std::atomic<unsigned long> rang{0};
+};
+
 struct Portee {
     std::unordered_map<std::string, Valeur> variables;
     std::set<std::string> globales;
@@ -47,10 +61,6 @@ struct Portee {
     int nargin = 0;
     int nargout = 0;
     std::shared_ptr<FonctionUtilisateur> fonction;
-    // Les taches posees par ONCLEANUP : elles s'executent quand la portee
-    // se ferme, quelle qu'en soit la raison — retour normal, « return »,
-    // ou erreur qui remonte.
-    std::vector<Valeur> nettoyages;
     // Portée de la fonction englobante : une fonction imbriquée lit et écrit
     // les variables de son parent à travers ce chaînage.
     std::shared_ptr<Portee> englobante;
@@ -61,6 +71,8 @@ struct Portee {
     // activation ne les recopie pas — un tableau d'un million d'éléments
     // cité dans le corps coûterait sinon sa copie à chaque appel.
     std::shared_ptr<const std::unordered_map<std::string, Valeur>> capture;
+    // Les noms importés : « paquet.f », « paquet.* ».
+    std::shared_ptr<const std::vector<std::string>> importations;
     // Les paramètres d'une fonction anonyme que l'appel n'a pas fournis.
     std::vector<std::string> nonFournis;
 };
@@ -166,6 +178,14 @@ public:
                                            std::vector<Valeur>& args, int nargout);
     bool fonctionExiste(const std::string& nom) const;
     std::shared_ptr<Fonction> resoudrePoignee(const std::string& nom);
+    // Le nom complet que « import » donne à NOM là où l'on est, ou rien.
+    std::string nomImporte(const std::string& nom);
+    // V dans la classe de l'objet MODELE, qui domine ; V tel quel s'il n'y a
+    // rien à convertir.
+    Valeur convertirVersObjet(const Valeur& v, const Valeur& modele);
+    // NOM, avec ses paquets, désigne-t-il une fonction, une classe ou un
+    // membre statique ?
+    bool nomCompletExiste(const std::string& nom);
 
     // --- espace de travail ---
     Portee& portee() { return *piles_.back(); }
@@ -228,10 +248,13 @@ public:
     // s'il n'y a rien à proposer, ou si l'erreur est née plus loin, dans
     // un fichier que la commande appelait.
     std::string correctionCommande(const ErreurMatlab& e, const std::string& commande) const;
-    // Inscrit une tache de nettoyage dans la portee courante.
-    void inscrireNettoyage(const Valeur& tache);
-    // Execute les taches d'ONCLEANUP d'une portee qui se ferme.
-    void executerNettoyages(const std::shared_ptr<Portee>& portee);
+    // Le veilleur d'un objet onCleanup : TACHE s'exécute après lui.
+    std::shared_ptr<void> veillerNettoyage(const Valeur& tache);
+    // Exécute les tâches dont l'objet a disparu, de la dernière créée à la
+    // première.
+    void executerNettoyages() {
+        if (nettoyages_->enAttente.load(std::memory_order_relaxed)) viderNettoyages();
+    }
     std::shared_ptr<DefinitionClasse> classeDefinie(const std::string& nom);
     // Verse dans une classe ce qu'elle tient de ses parents : proprietes,
     // methodes, constantes. Ce qu'elle definit elle-meme l'emporte.
@@ -285,6 +308,22 @@ public:
                          const NoeudPtr& expression);
     Valeur lireConstante(DefinitionClasse& def, const std::string& nom,
                          const NoeudPtr& expression);
+    // La fonction sans corps au nom de laquelle s'évalue ce qu'une classe
+    // écrit hors de ses méthodes : ses valeurs par défaut, ses validateurs.
+    std::shared_ptr<FonctionUtilisateur> contexteDeClasse(DefinitionClasse& def);
+
+    // --- la validation des arguments et des propriétés (Validation.cpp)
+    // Lie ARGS aux entrées de F selon ses blocs « arguments », dans la
+    // portée du sommet de la pile ; et valide ses sorties.
+    void lierArguments(const FonctionUtilisateur& f, const std::vector<Valeur>& args);
+    void validerSorties(const FonctionUtilisateur& f, int nargout);
+    // V telle que la propriété NOM la reçoit : convertie, mise à sa taille,
+    // passée à ses validateurs. Les deux textes précèdent une erreur.
+    Valeur validerPropriete(DefinitionClasse& def, const std::string& nom, const Valeur& v,
+                            const std::string& situationForme,
+                            const std::string& situationValidateur);
+    // La valeur d'une propriété à la construction de l'objet.
+    Valeur valeurInitiale(DefinitionClasse& def, const std::string& nom);
     // La classe qui declare la methode nommee, s'il y en a une. « head »
     // et « height » ne sont des fonctions que par cette voie : sans elle,
     // « exist » et « help » ne les trouvaient pas, alors que « head(t) »
@@ -503,6 +542,8 @@ public:
                                        int position, int total);
 
 private:
+    std::shared_ptr<FileNettoyages> nettoyages_ = std::make_shared<FileNettoyages>();
+    void viderNettoyages();
     // Le corps de suivreInstruction : celle-ci n'y ajoute que la
     // conversion d'un manque de mémoire en erreur MATLAB.
     Flux executerInstructionBrute(const NoeudPtr& n);
@@ -582,6 +623,12 @@ private:
     std::shared_ptr<std::ostream> journal_;
 
     Valeur evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Valeur>* multi);
+    bool estDeClasse(const Valeur& v, const std::string& classe);
+    Valeur convertirEnClasse(const Valeur& v, const std::string& classe);
+    Valeur ajusterTaille(Valeur v, const std::vector<int>& taille);
+    Valeur conformer(const Declaration& d, Valeur v);
+    void validerArgument(const Declaration& d, Valeur v, const std::string& prefixe);
+    Valeur defautImplicite(const Declaration& d);
     std::size_t lireSansCopie(const std::string& nom, const NoeudPtr& n,
                               std::vector<Valeur>& courant);
     void affecter(const NoeudPtr& cible, const Valeur& v);
@@ -622,6 +669,8 @@ extern std::function<bool(Interpreteur&, const Valeur&, const std::string&, Vale
 // Et celui qui supprime : « delete(h) » sur une poignee doit retirer
 // l'objet du trace, non chercher un fichier de ce nom.
 extern std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
+// Un objet « handle » va être supprimé : l'événement ObjectBeingDestroyed.
+extern std::function<void(Interpreteur&, const Valeur&)> crochetDestruction;
 // Et celui qui montre une poignée comme MATLAB : « Figure (1) with
 // properties: Number, Name, Color… » au lieu de ses champs internes. Rend
 // vrai et remplit VUE (un objet dont les champs sont les propriétés

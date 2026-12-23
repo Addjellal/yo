@@ -25,12 +25,16 @@ function mustBeInRange(a, bas, haut, varargin)
             case 'inclusive'
             otherwise
                 error('MATLAB:validators:mustBeInRange', ...
-                      'Option inconnue : %s.', char(varargin{k}));
+                      'Unknown bound flag ''%s''.', char(varargin{k}));
         end
     end
     v = a(:);
-    if basOuvert, dessus = all(v > bas); else, dessus = all(v >= bas); end
-    if hautOuvert, dessous = all(v < haut); else, dessous = all(v <= haut); end
-    matlibre_valider(dessus && dessous, 'MATLAB:validators:mustBeInRange', ...
-                     'La valeur doit être entre %g et %g.', bas, haut);
+    dessous = 'greater than or equal to';
+    dessus = 'less than or equal to';
+    if basOuvert, dedans = all(v > bas); dessous = 'greater than'; else, dedans = all(v >= bas); end
+    if hautOuvert, dedans = dedans && all(v < haut); dessus = 'less than';
+    else, dedans = dedans && all(v <= haut); end
+    matlibre_valider(dedans, 'MATLAB:validators:mustBeInRange', ...
+                     'Value must be %s %s, and %s %s.', dessous, matlibre_texte_borne(bas), ...
+                     dessus, matlibre_texte_borne(haut));
 end

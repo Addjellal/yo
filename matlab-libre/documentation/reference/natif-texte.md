@@ -574,11 +574,21 @@ REGEXP  Cherche une expression régulière.
        'match'   les textes trouvés
        'tokens'  les groupes capturés
        'names'   les groupes nommés
+       'tokenExtents' le début et la fin de chaque groupe
        'split'   les morceaux entre les correspondances
        'once'    la première correspondance seulement
        'start', 'end' les positions
        'emptymatch' compte aussi les correspondances vides, que
                  MATLAB ignore par défaut ('noemptymatch')
+       'ignorecase' sans distinguer majuscules et minuscules
+       'lineanchors' ^ et $ valent à chaque ligne
+       'dotexceptnewline' le point ne prend pas la fin de ligne
+       'freespacing' espaces et commentaires # ignorés dans MOTIF
+       'forceCellOutput' chaque sortie dans une cellule
+    Un groupe dans un groupe ne donne pas de jeton : seules comptent les
+    parenthèses extérieures. (?:EXPR) groupe sans capturer, (?<NOM>EXPR)
+    nomme le groupe, EXPR(?=SUITE) et (?<=AVANT)EXPR regardent autour sans
+    prendre. \b est le retour arrière, pas une frontière de mot.
     Les ancres \<EXPR et EXPR\> marquent le début et la fin d'un mot, fait
     de lettres, de chiffres et de soulignés (\w) ; ^ et $, le début et la
     fin du texte.
@@ -595,6 +605,7 @@ REGEXP  Cherche une expression régulière.
        regexp('the nice note', '\<n\w*', 'match')   % les mots qui commencent par n
        regexp('one tone none', '\<one\>')           % 1
        regexp('abc', 'x*', 'emptymatch')            % [1 2 3 4]
+       regexp('renew, reuse', '(?<=re)\w*', 'match')   % {'new','use'}
 
     Voir aussi REGEXPI, REGEXPREP, STRFIND, CONTAINS.
 ```
@@ -621,14 +632,17 @@ REGEXPI  Expression régulière, sans distinguer la casse.
 ```
 REGEXPREP  Remplace par expression régulière.
     REGEXPREP(S,MOTIF,REMPLACEMENT) remplace toutes les occurrences ; le
-    remplacement peut citer les groupes par $1, $2…
+    remplacement peut citer les groupes par $1, $2…, un groupe nommé par
+    $<NOM>, toute la correspondance par $0, et le résultat d'une commande
+    par ${CMD}. \n et \t y sont un saut de ligne et une tabulation.
     MOTIF peut être une cellule de motifs : chacun s'applique, dans
     l'ordre, au résultat du précédent. Avec une cellule de remplacements
     de même taille, ils vont par paires ; un seul remplacement sert à tous
     les motifs. S peut être une cellule : chaque texte est traité, et la
     sortie garde sa forme.
     Une correspondance vide (^, x*) ne se remplace qu'avec l'option
-    'emptymatch'.
+    'emptymatch'. Un entier N en option ne remplace que la N-ième ;
+    'preservecase' ignore la casse et la rend au remplacement.
 
     Syntaxe
        t = regexprep(s,motif,remplacement)
@@ -643,6 +657,7 @@ REGEXPREP  Remplace par expression régulière.
        regexprep('abc', {'a', 'b'}, {'b', 'c'})    % 'ccc'
        regexprep('le chat', '\<(\w)', '$1$1')      % 'lle cchat'
        regexprep('abc', '^', '__', 'emptymatch')   % '__abc'
+       regexprep('un mot', '^.', '${upper($0)}')   % 'Un mot'
 
     Voir aussi REGEXP, STRREP, REGEXPI.
 ```

@@ -11,7 +11,6 @@ function mustBeScalarOrEmpty(a)
 %      mustBeScalarOrEmpty([]);       % passe
 %
 %   Voir aussi MUSTBEVECTOR, MUSTBENONEMPTY, ISSCALAR, ISEMPTY.
-    matlibre_valider(isscalar(a) || isempty(a), ...
-                     'MATLAB:validators:mustBeScalarOrEmpty', ...
-                     'La valeur doit être un scalaire ou un vide.');
+    matlibre_valider(isscalar(a) || isempty(a), 'MATLAB:validators:mustBeScalarOrEmpty', ...
+                     'Value must be scalar or empty.');
 end

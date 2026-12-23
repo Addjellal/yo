@@ -19,6 +19,12 @@ function h = findobj(varargin)
 %   FINDOBJ(OBJETS,'-depth',D,...) jusqu'à D niveaux sous eux ;
 %   FINDOBJ(OBJETS,'flat',...) dans OBJETS seulement.
 %
+%   H = FINDOBJ(OBJETS,...), pour des objets d'une classe « handle », rend
+%   dans une colonne ceux qui remplissent les critères : 'Nom',VALEUR
+%   (ISEQUAL, casse comprise), '-regexp', '-function',F ou
+%   '-function','Nom',F, '-class', '-isa', '-property', '-method',
+%   '-event', et les mêmes opérateurs. Seuls les membres publics comptent.
+%
 %   Un objet dont HandleVisibility vaut 'off' n'est pas rendu, ni ses
 %   descendants ; FINDALL les rend.
 %
@@ -31,5 +37,10 @@ function h = findobj(varargin)
 %      close(f)
 %
 %   Voir aussi FINDALL, GCA, GCF, GET, SET, ANCESTOR.
-    h = matlibre_chercher_objets(false, varargin{:});
+    if ~isempty(varargin) && isobject(varargin{1}) && isa(varargin{1}, 'handle') && ...
+            ~any(isgraphics(varargin{1}), 'all')
+        h = matlibre_filtrer_poignees(varargin{:});
+    else
+        h = matlibre_chercher_objets(false, varargin{:});
+    end
 end

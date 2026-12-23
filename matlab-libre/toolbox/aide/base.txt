@@ -225,17 +225,30 @@ MAX  Plus grand élément.
     C = MAX(A,B) compare A et B terme à terme.
     M = MAX(A,[],DIM) travaille selon la dimension DIM.
 
-    Les NaN sont ignorés. Pour un complexe, MAX compare les modules.
+    DIM peut nommer plusieurs dimensions : MAX(A,[],[1 2]) réduit chaque
+    page. MAX(A,[],"all") réduit tout le tableau.
+    [M,I] = MAX(A,[],...,"linear") rend dans I des indices linéaires dans A.
+
+    Les NaN sont ignorés ; avec "includemissing" (ou "includenan"), un seul
+    suffit à rendre NaN. Pour des complexes, MAX compare les modules, puis
+    les arguments ; ComparisonMethod="real" compare les parties réelles,
+    "abs" les modules, même pour des réels.
 
     Syntaxe
        M = max(A)
        [M,I] = max(A)
        C = max(A,B)
        M = max(A,[],dim)
+       M = max(A,[],vecdim)
        M = max(A,[],'all')
+       M = max(...,missingflag)
+       [M,I] = max(A,[],...,'linear')
+       M = max(...,'ComparisonMethod',methode)
 
     Exemples
        max([3 1 4 1 5])      % 5
+       max([1 NaN 3], [], "includenan")                  % NaN
+       max([-1 2 -9], [], "ComparisonMethod", "abs")     % -9
        [m,i] = max([3 1 4]); % m = 4, i = 3
        max([1 2], [3 0])     % [3 2]
 
@@ -243,13 +256,17 @@ MAX  Plus grand élément.
 
 ### min
 MIN  Plus petit élément.
-    Mêmes formes que MAX, pour le minimum.
+    Mêmes formes et mêmes options que MAX, pour le minimum.
 
     Syntaxe
        M = min(A)
        [M,I] = min(A)
        C = min(A,B)
        M = min(A,[],dim)
+       M = min(A,[],vecdim)
+       M = min(A,[],'all')
+       M = min(...,missingflag)
+       [M,I] = min(A,[],...,'linear')
 
     Exemples
        min([3 1 4 1 5])      % 1
@@ -617,6 +634,31 @@ FALSE  Tableau logique de faux.
        find(vus)
 
     Voir aussi TRUE, LOGICAL, ANY, ALL.
+
+### import
+IMPORT  Appelle par leur nom court les membres d'un paquet.
+    import PAQUET.NOM donne accès à la fonction ou à la classe PAQUET.NOM
+    par son seul nom ; import PAQUET.* à tout ce que contient le paquet ;
+    import PAQUET.Classe.methode à une méthode statique.
+    L = import rend la liste des importations, dans une colonne de cellules.
+
+    Une importation vaut pour toute la fonction où elle est écrite, ses
+    fonctions imbriquées comprises, pour le script, ou pour la ligne de
+    commande, où « clear import » l'oublie. Un nom importé en toutes lettres
+    passe avant toute autre fonction ; ceux d'un « * », après les fonctions
+    locales du fichier.
+
+    Syntaxe
+       import paquet.nom
+       import paquet.*
+       import
+       L = import
+
+    Exemples
+       import matlab.lang.makeValidName
+       makeValidName('a b')           % 'aB'
+
+    Voir aussi WHICH, EXIST, PATH, CLASS.
 
 ### class
 CLASS  Nom de la classe d'une valeur.
@@ -1250,25 +1292,23 @@ ONCLEANUP  Tâche à exécuter en quittant la portée.
     chaque sortie possible, et une erreur non prévue laisserait la
     ressource ouverte.
 
-    Les tâches d'une même portée s'exécutent dans l'ordre inverse de leur
+    La tâche suit la vie de l'objet : effacer la variable, ou y ranger autre
+    chose, l'exécute aussitôt ; une fonction qui rend l'objet la laisse à
+    qui le reçoit. Dans un script, l'objet reste dans l'espace de travail :
+    c'est CLEAR qui déclenche la tâche, non la fin du script.
+
+    Les tâches d'une même fonction s'exécutent dans l'ordre inverse de leur
     création : la dernière posée est la première défaite, comme une pile.
     Une tâche qui échoue n'empêche pas les autres de s'exécuter.
-
-    MATLAB en fait un objet dont le destructeur agit, si bien qu'effacer
-    la variable déclenche le nettoyage aussitôt. Ici c'est la portée qui
-    porte la liste : le nettoyage a lieu à la fin de la fonction, non à
-    l'effacement de la variable. La différence ne se voit pas dans l'usage
-    courant, et elle est dite ici plutôt que laissée à découvrir.
 
     Syntaxe
        c = onCleanup(@() instruction)
 
     Exemples
        % Dans une fonction : « c = onCleanup(@() fclose(f)); » ferme le
-       % fichier quoi qu'il arrive. Ici, au plus haut niveau, la tache
-       % s'inscrit et l'objet rendu le montre.
-       c = onCleanup(@() 1);
-       strcmp(class(c), 'onCleanup')
+       % fichier quoi qu'il arrive. Au plus haut niveau, CLEAR la declenche.
+       c = onCleanup(@() disp('fini'));
+       clear c                        % affiche « fini »
 
     Voir aussi TRY, FCLOSE, FUNCTION_HANDLE, CLEAR.
 

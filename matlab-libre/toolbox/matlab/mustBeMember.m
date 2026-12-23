@@ -12,14 +12,34 @@ function mustBeMember(a, ensemble)
 %      mustBeMember([1 2], [1 2 3]);                    % passe
 %
 %   Voir aussi ISMEMBER, VALIDATESTRING, MUSTBETEXT.
-    if ischar(a) || isstring(a) || iscellstr(a)
-        dedans = all(ismember(cellstr(a), cellstr(ensemble)));
-        liste = strjoin(cellstr(ensemble), ', ');
+    textes = ischar(a) || isstring(a) || iscellstr(a);
+    if textes && (ischar(ensemble) || isstring(ensemble) || iscellstr(ensemble))
+        dedans = all(ismember(cellstr(a), cellstr(ensemble)), 'all');
+    elseif textes || iscell(ensemble)
+        dedans = false;
     else
         dedans = all(ismember(a(:), ensemble(:)));
-        liste = strjoin(arrayfun(@(v) num2str(v), ensemble(:)', ...
-                                 'UniformOutput', false), ', ');
     end
-    matlibre_valider(dedans, 'MATLAB:validators:mustBeMember', ...
-                     'La valeur doit être l''une de : %s.', liste);
+    if dedans, return; end
+    matlibre_valider(false, 'MATLAB:validators:mustBeMember', '%s', ...
+                     sprintf('Value\n%s\nmust be a member of this set:\n%s', ...
+                             enumerer(a), enumerer(ensemble)));
+end
+
+% Un élément par ligne, en retrait ; un texte entre ses guillemets.
+function texte = enumerer(v)
+    if ischar(v)
+        lignes = strcat('''', cellstr(v), '''');
+    elseif iscellstr(v)
+        lignes = strcat('''', v(:), '''');
+    elseif isstring(v)
+        lignes = cellstr(strcat('"', v(:), '"'));
+    elseif isnumeric(v) || islogical(v)
+        lignes = arrayfun(@(x) num2str(x), v(:), 'UniformOutput', false);
+    elseif iscell(v)
+        lignes = {class(v)};
+    else
+        lignes = cellstr(string(v(:)));
+    end
+    texte = strjoin(strcat({'    '}, lignes(:)'), newline);
 end

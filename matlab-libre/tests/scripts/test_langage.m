@@ -855,7 +855,7 @@ passants = {@() mustBeNumeric(3), @() mustBeNumericOrLogical(true), ...
             @() mustBeInteger(int8(5)), @() mustBeMember('a', {'a', 'b'}), ...
             @() mustBeGreaterThan(3, 1), @() mustBeLessThan(0, 1), ...
             @() mustBeGreaterThanOrEqual(1, 1), @() mustBeLessThanOrEqual(1, 1), ...
-            @() mustBeText('abc'), @() mustBeTextScalar({'abc'}), ...
+            @() mustBeText('abc'), @() mustBeTextScalar(''), ...
             @() mustBeNonzeroLengthText('a'), @() mustBeVector(5), ...
             @() mustBeScalarOrEmpty([]), @() mustBeA(3, 'double'), ...
             @() mustBeInRange(0.5, 0, 1)};
@@ -871,7 +871,7 @@ refuses = {@() mustBeNumeric('a'), @() mustBeReal(1i), @() mustBeFinite(Inf), ..
            @() mustBeMember('x', {'a'}), @() mustBeGreaterThan(0, 1), ...
            @() mustBeLessThan(2, 1), @() mustBeGreaterThanOrEqual(0, 1), ...
            @() mustBeLessThanOrEqual(2, 1), @() mustBeText(3), ...
-           @() mustBeTextScalar({'a', 'b'}), @() mustBeNonzeroLengthText(''), ...
+           @() mustBeTextScalar({'a'}), @() mustBeNonzeroLengthText(''), ...
            @() mustBeVector(magic(3)), @() mustBeScalarOrEmpty([1 2]), ...
            @() mustBeA(3, 'int8'), @() mustBeInRange(2, 0, 1)};
 for k = 1:numel(refuses)
@@ -975,6 +975,23 @@ catch
     refusNettoyage = true;
 end
 assert(refusNettoyage);
+% « whenever the object is destroyed (e.g., by clearing the object variable) »
+% (page Clean Up When Functions Complete).
+assert(strcmp(strtrim(evalc('cVie = onCleanup(@() disp(''fini'')); clear cVie')), 'fini'));
+assert(strcmp(strtrim(evalc('cVie = onCleanup(@() disp(''fini'')); cVie = 1;')), 'fini'));
+% Une copie retient la tache, et la boite qui porte l'objet aussi.
+assert(isempty(evalc('cVie = onCleanup(@() disp(''fini'')); dVie = {cVie}; clear cVie')));
+assert(strcmp(strtrim(evalc('dVie = {};')), 'fini'));
+% « If the object is passed outside the function » : c'est a qui le recoit.
+assert(isempty(evalc('cVie = rendNettoyage();')));
+assert(strcmp(strtrim(evalc('clear cVie')), 'fini'));
+% Range dans une cellule, une fonction imbriquee rendue : a la sortie aussi.
+assert(strcmp(strtrim(evalc('fVie = nettoyageEtImbriquee(3);')), 'fini') && fVie() == 3);
+% Un appel qui evalue dans la base ne la nettoie pas.
+cVie = onCleanup(@() disp('trop tot'));
+assert(isempty(evalc('evalin(''base'', ''1;''); max(3, 4);')));
+clear dVie
+evalc('clear cVie');
 disp('onCleanup : ok');
 
 % « The colon is equivalent to using 1:end for that dimension » : x(:) = v
@@ -1264,33 +1281,26 @@ addpath(dossierVie);
 if exist('/proc/self/status', 'file') == 2
     memoireVie = @() str2double(regexp(fileread('/proc/self/status'), ...
                                        'VmRSS:\s*(\d+)', 'tokens', 'once'));
-    % Une chauffe jusqu'a stabilite : sous AddressSanitizer, la memoire
-    % liberee passe d'abord par une quarantaine (256 Mo), qui grossit la
-    % memoire residente tant qu'elle n'est pas pleine, quelle que soit la
-    % quantite liberee a chaque tour. Une fuite, elle, ne se stabilise
-    % pas : la chauffe s'arrete au bout de 40 blocs, et la mesure qui
-    % suit la voit encore.
-    precedenteVie = memoireVie();
-    for blocVie = 1:40
-        for kVie = 1:25
+    % Sous AddressSanitizer, la memoire liberee passe d'abord par une
+    % quarantaine (256 Mo), qui grossit la memoire residente tant qu'elle
+    % n'est pas pleine. Une fuite, elle, grossit a chaque bloc : il suffit
+    % donc d'un bloc sur trente ou la memoire ne bouge presque pas. Une
+    % chauffe qui s'arretait au premier petit bloc de 25 tours finissait
+    % parfois avant la quarantaine, et la mesure qui suivait echouait.
+    stable = false;
+    for blocVie = 1:30
+        avantVie = memoireVie();
+        for kVie = 1:150
             rehash();
-            vieFichierEssai();
+            poigneeVie = vieFichierEssai();
             strjoin({'a', 'b'}, '-');
         end
-        actuelleVie = memoireVie();
-        if actuelleVie - precedenteVie < 2000
+        if memoireVie() - avantVie < 20000
+            stable = true;
             break;
         end
-        precedenteVie = actuelleVie;
     end
-    avantVie = memoireVie();
-    for kVie = 1:150
-        rehash();
-        poigneeVie = vieFichierEssai();
-        strjoin({'a', 'b'}, '-');
-    end
-    assert(memoireVie() - avantVie < 20000, ...
-           'les arbres des fichiers que rehash fait relire se liberent');
+    assert(stable, 'les arbres des fichiers que rehash fait relire se liberent');
     assert(poigneeVie(1) == 3);
 end
 rmpath(dossierVie);
@@ -1664,6 +1674,16 @@ end
 function noterNettoyage(message)
     global traceNettoyage
     traceNettoyage{end+1} = message;
+end
+function r = nettoyageEtImbriquee(valeur)
+    boite.c = {onCleanup(@() disp('fini'))};   %#ok<STRNU>
+    r = @lire;
+    function x = lire()
+        x = valeur;
+    end
+end
+function c = rendNettoyage()
+    c = onCleanup(@() disp('fini'));
 end
 function nettoyageRetourNormal()
     c = onCleanup(@() noterNettoyage('nettoye'));   %#ok<NASGU>

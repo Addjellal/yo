@@ -83,7 +83,8 @@ static std::shared_ptr<FonctionUtilisateur> partager(
 }
 
 static void relierClasse(const std::shared_ptr<DefinitionClasse>& def,
-                         const std::vector<std::shared_ptr<FonctionUtilisateur>>& locales) {
+                         const std::vector<std::shared_ptr<FonctionUtilisateur>>& locales,
+                         const std::string& fichier) {
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> voisines;
     GroupeFonctions membres = locales;
     for (auto& kv : def->methodes) membres.push_back(kv.second);
@@ -99,6 +100,7 @@ static void relierClasse(const std::shared_ptr<DefinitionClasse>& def,
         [&](const std::shared_ptr<FonctionUtilisateur>& f) {
             f->classeAcces = def;
             f->nomClasseAcces = def->nom;
+            if (f->fichier.empty()) f->fichier = fichier;
             for (auto& kv : f->imbriquees) donnerAcces(kv.second);
         };
     for (auto& kv : def->methodes) {
@@ -144,33 +146,75 @@ GardePortee::GardePortee(Interpreteur& i, std::shared_ptr<Portee> p) : it(i) {
     exigerPile((int)it.piles_.size());
     it.piles_.push_back(std::move(p));
 }
-GardePortee::~GardePortee() {
-    // Avant de quitter la portee, on execute les nettoyages qu'elle
-    // porte : c'est ce que promet ONCLEANUP — « quoi qu'il arrive, ceci
-    // sera fait ». La portee est encore en place pendant l'appel, pour
-    // que le nettoyage voie ce qu'il doit voir.
-    it.executerNettoyages(it.piles_.back());
-    it.piles_.pop_back();
+// Un objet onCleanup, ou une cellule, une structure, qui en contient un.
+static bool porteNettoyage(const Valeur& v) {
+    if (v.classe == Classe::Cellule)
+        return std::any_of(v.cellules.begin(), v.cellules.end(), porteNettoyage);
+    if (v.classe != Classe::Structure && v.classe != Classe::Objet) return false;
+    if (!v.st) return false;
+    if (v.st->veilleur) return true;
+    if (v.poigneeObjet) return false;   // un objet « handle » vit ailleurs
+    for (const auto& champ : v.st->champs)
+        if (std::any_of(champ.second.begin(), champ.second.end(), porteNettoyage)) return true;
+    return false;
 }
 
-// Les objets ONCLEANUP d'une portee, executes dans l'ordre inverse de
-// leur creation : le dernier pose est le premier defait, comme une pile.
+GardePortee::~GardePortee() {
+    const std::shared_ptr<Portee> portee = std::move(it.piles_.back());
+    it.piles_.pop_back();
+    // Un objet ONCLEANUP vit : ses variables s'effacent dès maintenant, pour
+    // que sa tâche s'exécute avant que l'appelant ne reprenne. Une portée que
+    // ses fonctions imbriquées partagent peut survivre dans une poignée : elle
+    // ne perd que ses objets onCleanup, et ce qui en contient.
+    if (it.nettoyages_->vivants.load(std::memory_order_relaxed) > 0 &&
+        std::find(it.piles_.begin(), it.piles_.end(), portee) == it.piles_.end()) {
+        if (!portee->fonction || portee->fonction->imbriquees.empty()) {
+            portee->variables.clear();
+        } else {
+            for (auto v = portee->variables.begin(); v != portee->variables.end();)
+                v = porteNettoyage(v->second)
+                        ? portee->variables.erase(v)
+                        : std::next(v);
+        }
+    }
+    it.executerNettoyages();
+}
+
+std::shared_ptr<void> Interpreteur::veillerNettoyage(const Valeur& tache) {
+    struct Veilleur {
+        std::shared_ptr<FileNettoyages> file;
+        unsigned long rang;
+        Valeur tache;
+        Veilleur(std::shared_ptr<FileNettoyages> f, const Valeur& t)
+            : file(std::move(f)), rang(file->rang.fetch_add(1)), tache(t) {
+            file->vivants.fetch_add(1);
+        }
+        ~Veilleur() {
+            file->vivants.fetch_sub(1);
+            const std::lock_guard<std::mutex> garde(file->verrou);
+            file->taches.push_back({rang, std::move(tache)});
+            file->enAttente.store(true);
+        }
+    };
+    return std::make_shared<Veilleur>(nettoyages_, tache);
+}
+
 // Une erreur dans un nettoyage n'empeche pas les autres — sinon le
 // premier qui echoue laisserait tout le reste en plan, ce qui est
 // exactement ce qu'ONCLEANUP existe pour eviter.
-void Interpreteur::inscrireNettoyage(const Valeur& tache) {
-    if (piles_.empty()) return;
-    piles_.back()->nettoyages.push_back(tache);
-}
-
-void Interpreteur::executerNettoyages(const std::shared_ptr<Portee>& portee) {
-    if (!portee || portee->nettoyages.empty()) return;
-    std::vector<Valeur> taches = portee->nettoyages;
-    portee->nettoyages.clear();
-    for (std::size_t k = taches.size(); k-- > 0;) {
+void Interpreteur::viderNettoyages() {
+    std::vector<std::pair<unsigned long, Valeur>> taches;
+    {
+        const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
+        taches.swap(nettoyages_->taches);
+        nettoyages_->enAttente.store(false);
+    }
+    std::sort(taches.begin(), taches.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (auto& t : taches) {
         try {
             std::vector<Valeur> sansArgument;
-            appelerValeur(taches[k], sansArgument, 0);
+            appelerValeur(t.second, sansArgument, 0);
         } catch (...) {
         }
     }
@@ -241,6 +285,7 @@ static void nomsCites(const NoeudPtr& n, std::unordered_set<std::string>& noms) 
 // Cherche une variable dans une portée, puis dans celles qui l'englobent :
 // c'est le partage d'espace de travail des fonctions imbriquées.
 static const Valeur* chercherDansChaine(const Portee& depart, const std::string& nom) {
+    if (depart.fonction && !depart.anonyme && depart.fonction->estArgument(nom)) return nullptr;
     for (const Portee* p = depart.englobante.get(); p; p = p->englobante.get()) {
         auto it = p->variables.find(nom);
         if (it != p->variables.end()) return &it->second;
@@ -308,11 +353,20 @@ void Interpreteur::ecrireVariable(const std::string& nom, Valeur v) {
     Portee& p = *piles_.back();
     // Une variable déjà présente dans une portée englobante s'écrit là-bas :
     // la fonction imbriquée et son parent partagent bien la même case.
-    if (p.englobante && p.variables.find(nom) == p.variables.end()) {
+    // Ses propres arguments, eux, ne sont qu'à elle.
+    if (p.englobante && p.variables.find(nom) == p.variables.end() &&
+        !(p.fonction && !p.anonyme && p.fonction->estArgument(nom))) {
         for (Portee* q = p.englobante.get(); q; q = q->englobante.get()) {
             auto it = q->variables.find(nom);
             if (it != q->variables.end()) {
                 it->second = std::move(v);
+                return;
+            }
+            // Le parent peut ne l'affecter que plus loin, ou seulement la
+            // rendre.
+            if (!q->anonyme && q->fonction && q->fonction->variablesPropres.count(nom) &&
+                !q->globales.count(nom) && !q->liensPersistants.count(nom)) {
+                q->variables[nom] = std::move(v);
                 return;
             }
         }
@@ -807,7 +861,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
         // C'est un fichier de classe, pas de fonction : on le retient comme
         // tel et l'on ne rend rien.
         for (auto& c : u.classes) {
-            relierClasse(c, u.fonctions);
+            relierClasse(c, u.fonctions, chemin);
             qualifierClasse(c, nom);
             c->aide = aideDepuisSource(source);
             noterSource(*c, chemin, source);
@@ -836,6 +890,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
         f->entrees.clear();
         f->sorties.clear();
         f->script = true;
+        f->importations = u.importations;
         for (const auto& kv : voisines) f->voisines[kv.first] = kv.second;
         f->groupesPossedes.push_back(groupe);
         return f;
@@ -868,6 +923,52 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
     // Le nom du fichier prime sur celui écrit dans la première fonction ;
     // les suivantes restent privées au fichier, visibles par « voisines ».
     return std::shared_ptr<FonctionUtilisateur>(groupe, u.fonctions[0].get());
+}
+
+// --- import ---------------------------------------------------------------
+//
+// « When you invoke a function, MATLAB searches (…) » (page « Function
+// Precedence Order ») : les variables, les importations explicites, les
+// fonctions imbriquées, les fonctions locales, les importations par « * »,
+// puis tout le reste.
+bool Interpreteur::nomCompletExiste(const std::string& nom) {
+    if (natif(nom) || indexFichiers().count(nom) || classeDefinie(nom)) return true;
+    const std::size_t point = nom.rfind('.');
+    if (point == std::string::npos || point == 0) return false;
+    auto def = classeDefinie(nom.substr(0, point));
+    return def && def->estStatique(nom.substr(point + 1));
+}
+
+//
+// Seuls passent ici les noms que l'utilisateur écrit : une fonction native qui
+// appelle « repmat » ou « isa » pour son compte ne doit pas tomber sur celle
+// d'un paquet importé.
+std::string Interpreteur::nomImporte(const std::string& nom) {
+    // « import a.f.g » nomme g, non f.g.
+    if (nom.find('.') != std::string::npos) return {};
+    bool jokers = false;
+    for (const Portee* q = piles_.back().get(); q; q = q->englobante.get()) {
+        if (!q->importations) continue;
+        for (auto i = q->importations->rbegin(); i != q->importations->rend(); ++i) {
+            if (i->back() == '*') jokers = true;
+            else if (i->size() > nom.size() && (*i)[i->size() - nom.size() - 1] == '.' &&
+                     i->compare(i->size() - nom.size(), nom.size(), nom) == 0)
+                return *i;
+        }
+    }
+    if (!jokers) return {};
+    for (const Portee* q = piles_.back().get(); q; q = q->englobante.get())
+        if (q->fonction && (q->fonction->imbriquees.count(nom) || q->fonction->voisines.count(nom)))
+            return {};
+    for (const Portee* q = piles_.back().get(); q; q = q->englobante.get()) {
+        if (!q->importations) continue;
+        for (const std::string& i : *q->importations) {
+            if (i.back() != '*') continue;
+            std::string complet = i.substr(0, i.size() - 1) + nom;
+            if (nomCompletExiste(complet)) return complet;
+        }
+    }
+    return {};
 }
 
 // --- les dossiers « private » ----------------------------------------------
@@ -969,6 +1070,39 @@ Valeur Interpreteur::manquantComme(const Valeur& m, const Valeur& modele) {
 
 // Concaténation d'un crochet : quand une classe définit horzcat ou vertcat,
 // MATLAB lui confie l'assemblage plutôt que d'empiler les propriétés.
+// « If the inferior class has a converter method with the same name as the
+// dominant class, MATLAB calls it ; otherwise the dominant class constructor »
+// (page « Concatenating Objects of Different Classes »). Une hiérarchie
+// matlab.mixin.Heterogeneous garde la classe de chacun. Une cellule ou une
+// structure n'est pas convertie : la page n'en dit rien de précis.
+Valeur Interpreteur::convertirVersObjet(const Valeur& v, const Valeur& modele) {
+    if (v.classe == Classe::Cellule || v.classe == Classe::Structure) return v;
+    if (v.classe == Classe::Objet && v.nomObjet == modele.nomObjet) return v;
+    if (modele.classe != Classe::Objet || estCarte(modele) || estCarte(v)) return v;
+    auto def = classeDe(modele);
+    if (!def || !def->enumerations.empty()) return v;
+    auto parentCommun = [](const DefinitionClasse& d) {
+        return std::find(d.ancetres.begin(), d.ancetres.end(), "matlab.mixin.Heterogeneous") !=
+               d.ancetres.end();
+    };
+    if (parentCommun(*def)) return v;
+    if (v.classe == Classe::Objet) {
+        auto autre = classeDe(v);
+        if (!autre) return v;
+        if (autre->aMethode(def->nom)) {
+            auto r = appelerMethode(v, def->nom, {}, 1);
+            if (!r.empty()) return r[0];
+        }
+    }
+    std::vector<Valeur> source = {v};
+    Valeur r = construireObjet(*this, def, source);
+    if (r.classe != Classe::Objet || r.nomObjet != modele.nomObjet)
+        erreur("MATLAB:UnableToConvert", "Unable to convert a value of class '" +
+                                             std::string(v.classeNom()) + "' to class '" +
+                                             modele.nomObjet + "'.");
+    return r;
+}
+
 Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& entrees) {
     // « [missing 1 2] » : missing prend la valeur manquante du type des
     // autres éléments, celui du premier qui en a un — une chaîne passant
@@ -999,6 +1133,53 @@ Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& en
         }
         return nullptr;
     };
+    // Sans horzcat ni vertcat à elle, la classe de l'objet le plus à gauche
+    // domine, et les autres éléments se convertissent.
+    auto convertir = [&](std::vector<Valeur>& liste) {
+        const Valeur* premier = nullptr;
+        for (const Valeur& v : liste) {
+            if (v.classe == Classe::Cellule || v.classe == Classe::Structure) return;
+            if (!premier && v.classe == Classe::Objet) premier = &v;
+        }
+        if (!premier) return;
+        const Valeur modele = *premier;
+        for (Valeur& v : liste) v = convertirVersObjet(v, modele);
+    };
+    // « The class of the heterogeneous array is the class of the most specific
+    // superclass common to all objects in the array » (page « Designing
+    // Heterogeneous Class Hierarchies »).
+    auto reunir = [&](const std::vector<Valeur>& liste, int dimension) {
+        std::vector<std::string> communs;
+        std::map<const ChampsStructure*, std::string> classes;
+        bool melange = false;
+        for (const Valeur& v : liste) {
+            if (v.classe != Classe::Objet || !v.poigneeObjet) return concatener(liste, dimension);
+            for (std::size_t k = 0; k < v.nelem(); ++k) {
+                const Valeur e = v.poigneeA(k);
+                auto def = classeDefinie(e.nomObjet);
+                if (!def) return concatener(liste, dimension);
+                classes[e.st.get()] = e.nomObjet;
+                std::vector<std::string> siens = {def->nom};
+                siens.insert(siens.end(), def->ancetres.begin(), def->ancetres.end());
+                if (communs.empty()) communs = siens;
+                melange = melange || def->nom != communs[0];
+                std::vector<std::string> reste;
+                for (const auto& c : communs)
+                    if (std::find(siens.begin(), siens.end(), c) != siens.end())
+                        reste.push_back(c);
+                if (std::find(reste.begin(), reste.end(), "matlab.mixin.Heterogeneous") ==
+                    reste.end())
+                    return concatener(liste, dimension);
+                communs = reste;
+            }
+        }
+        if (!melange) return concatener(liste, dimension);
+        std::vector<Valeur> memes = liste;
+        for (Valeur& v : memes) v.nomObjet = communs[0];
+        Valeur r = concatener(memes, dimension);
+        for (Valeur& e : r.cellules) e.nomObjet = classes[e.st.get()];
+        return r;
+    };
     std::vector<Valeur> lignes;
     for (const auto& r : rangees) {
         std::vector<Valeur> elements;
@@ -1027,7 +1208,8 @@ Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& en
         } else if (def) {
             lignes.push_back(elements[0]);
         } else {
-            lignes.push_back(concatener(elements, 1));
+            convertir(elements);
+            lignes.push_back(reunir(elements, 1));
         }
     }
     if (lignes.empty()) return Valeur::vide();
@@ -1042,7 +1224,8 @@ Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& en
         return acc;
     }
     if (def) return lignes[0];
-    return concatener(lignes, 0);
+    convertir(lignes);
+    return reunir(lignes, 0);
 }
 
 // Longueur, en nombre d'accès pointés, du plus long nom composé connu qui
@@ -1137,6 +1320,11 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
             continue;
         }
         auto parent = classeDefinie(nomParent);
+        if (!parent && (nomParent == "MException" || nomParent.rfind("matlab.mixin.", 0) == 0)) {
+            // Sans fichier non plus, mais « isa » doit les connaître.
+            def->ancetres.push_back(nomParent);
+            continue;
+        }
         if (!parent) {
             // Une classe fondamentale (« < uint8 ») n'a pas de fichier et
             // n'en aura pas ; une autre arrive peut-être avec un addpath.
@@ -1213,7 +1401,7 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
         if (!commenceParClasse(source)) return nullptr;
         UniteCompilee u = compiler(source, chemin);
         if (u.classes.empty()) return nullptr;
-        relierClasse(u.classes[0], u.fonctions);
+        relierClasse(u.classes[0], u.fonctions, chemin);
         qualifierClasse(u.classes[0], nom);
         // Le bloc de commentaires sous « classdef » est l'aide de la
         // classe, comme celui sous « function » l'est d'une fonction :
@@ -1227,7 +1415,7 @@ std::shared_ptr<DefinitionClasse> Interpreteur::classeDefinie(const std::string&
     std::string source = lireFichier(it->second);
     UniteCompilee u = compiler(source, it->second);
     if (u.classes.empty()) return nullptr;
-    relierClasse(u.classes[0], u.fonctions);
+    relierClasse(u.classes[0], u.fonctions, it->second);
     qualifierClasse(u.classes[0], nom);
     u.classes[0]->aide = aideDepuisSource(source);
     noterSource(*u.classes[0], it->second, source);
@@ -1302,6 +1490,10 @@ bool Interpreteur::fonctionExiste(const std::string& nom) const {
 }
 
 std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) {
+    if (piles_.back()->importations || piles_.back()->englobante) {
+        const std::string complet = nomImporte(nom);
+        if (!complet.empty()) return resoudrePoignee(complet);
+    }
     auto f = std::make_shared<Fonction>();
     f->nom = nom;
     const Portee& p = *piles_.back();
@@ -1367,6 +1559,23 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
 static void garderDemandees(std::vector<Valeur>& sorties, int nargout) {
     const std::size_t demandees = (std::size_t)std::max(nargout, 1);
     if (sorties.size() > demandees) sorties.resize(demandees);
+}
+
+// Les fonctions qui ignorent le stockage creux reçoivent une copie dense :
+// aucun résultat ne dépend alors du stockage. Un appel par poignée (« f =
+// @sum; f(S) », cellfun) y passe aussi : il lisait hors du tableau.
+static void rendreDensesPour(const std::string& nom, std::vector<Valeur>& args) {
+    if (std::none_of(args.begin(), args.end(), [](const Valeur& a) { return a.estCreux(); }))
+        return;
+    static const std::set<std::string> saventLireCreux = {
+        "sparse", "full", "issparse", "nnz", "nonzeros", "spy", "size", "numel",
+        "length", "ndims", "isempty", "class", "isa", "isnumeric", "isreal",
+        "spalloc", "spones", "nzmax", "isequal", "disp", "display", "transpose",
+        "ctranspose", "spdiags", "speye", "sprand", "sprandn", "mtimes", "mldivide",
+        "plus", "minus", "times", "jsonencode", "cat", "horzcat", "vertcat"};
+    if (saventLireCreux.count(nom)) return;
+    for (auto& a : args)
+        if (a.estCreux()) a = denseDepuisCreux(a);
 }
 
 std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Valeur> args,
@@ -1454,18 +1663,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
     if (uf) return appelerUtilisateur(uf, args, nargout);
     auto it = natifs_.find(nom);
     if (it != natifs_.end()) {
-        // Les fonctions qui ignorent le stockage creux reçoivent une copie
-        // dense : aucun résultat ne dépend alors du stockage.
-        static const std::set<std::string> saventLireCreux = {
-            "sparse", "full", "issparse", "nnz", "nonzeros", "spy", "size", "numel",
-            "length", "ndims", "isempty", "class", "isa", "isnumeric", "isreal",
-            "spalloc", "spones", "nzmax", "isequal", "disp", "display", "transpose",
-            "ctranspose", "spdiags", "speye", "sprand", "sprandn", "mtimes", "mldivide",
-            "plus", "minus", "times", "isdiag", "istriu", "istril", "issymmetric",
-            "jsonencode"};
-        if (!saventLireCreux.count(nom))
-            for (auto& a : args)
-                if (a.estCreux()) a = denseDepuisCreux(a);
+        rendreDensesPour(nom, args);
         // Garde-fou : une valeur numerique dont « re » est plus court que
         // « nelem » n'est pas lisible — sa mise en forme sortirait du
         // tableau, et le programme tomberait loin de la fonction fautive.
@@ -1582,6 +1780,7 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
                 break;  // le premier objet décide, comme dans appeler()
             }
         }
+        rendreDensesPour(f.nom, args);
         auto r = f.native(*this, args, nargout);
         garderDemandees(r, nargout);
         return r;
@@ -1597,6 +1796,7 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
     portee->englobante = f.porteeEnglobante;
     portee->anonyme = true;
     portee->capture = f.capture;
+    portee->importations = f.importations;
     // Un argument de trop est refusé, comme dans MATLAB et comme pour une
     // fonction écrite dans un fichier : « f = @(x) x; f(1,2) » rendait 1,
     // l'argument en trop passant sans rien dire.
@@ -1659,6 +1859,8 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
             // « delete » d'un objet déjà supprimé ne fait rien.
             if (etat == Suppression::Faite) return {};
             if (etat == Suppression::Non) {
+                if (crochetDestruction) crochetDestruction(*this, args[0]);
+                if (etat != Suppression::Non) return {};   // un rappel l'a supprimé
                 etat = Suppression::EnCours;
                 finSuppression.objet = args[0].st;
             }
@@ -1702,8 +1904,15 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         struct RendrePortee {
             std::shared_ptr<Portee> portee;
             std::shared_ptr<FonctionUtilisateur> fonction;
-            ~RendrePortee() { portee->fonction = fonction; }
-        } rendre{portee, fonctionPrecedente};
+            std::shared_ptr<const std::vector<std::string>> importations;
+            ~RendrePortee() {
+                portee->fonction = fonction;
+                portee->importations = importations;
+            }
+        } rendre{portee, fonctionPrecedente, portee->importations};
+        // « The import list scope is the script body » : ce qu'il importe ne
+        // reste pas à l'appelant, dont il ne voit pas les importations.
+        portee->importations = f->importations;
         if (!f->voisines.empty()) portee->fonction = f;
         // « return » dans un script rend la main a ce qui l'a lance : il
         // arrete le script, il ne quitte pas la fonction appelante.
@@ -1719,7 +1928,11 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     }
     std::size_t fixes = f->entrees.size();
     if (f->variadiqueEntree()) fixes -= 1;
-    if (!f->variadiqueEntree() && args.size() > f->entrees.size())
+    // Un bloc « arguments » lie les entrées lui-même, une fois la fonction
+    // sur la pile : les valeurs par défaut s'évaluent dans son espace.
+    const bool declarees = f->validation && f->validation->entreesDeclarees;
+    if (declarees) fixes = 0;
+    if (!declarees && !f->variadiqueEntree() && args.size() > f->entrees.size())
         erreur("MATLAB:TooManyInputs",
                "Too many input arguments.");
     auto portee = std::make_shared<Portee>();
@@ -1727,6 +1940,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     // la portée fait vivre tout le fichier de la fonction, le temps qu'elle
     // tourne : ses voisines restent joignables même si le cache l'oublie
     portee->fonction = partager(f);
+    portee->importations = f->importations;
     if (f->imbriquee) {
         portee->englobante = englobanteEnAttente_;
         englobanteEnAttente_.reset();
@@ -1737,7 +1951,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         if (f->entrees[k] == "~") continue;
         portee->variables[f->entrees[k]] = args[k];
     }
-    if (f->variadiqueEntree()) {
+    if (f->variadiqueEntree() && !declarees) {
         std::vector<Valeur> extra;
         for (std::size_t k = fixes; k < args.size(); ++k) extra.push_back(args[k]);
         portee->variables["varargin"] = Valeur::celluleLigne(extra);
@@ -1747,12 +1961,17 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     portee->nomsEntrees = std::move(nomsArgumentsAppel_);
     nomsArgumentsAppel_.clear();
     GardePortee garde(*this, portee);
-    GardeCadre cadre(*this, f->nom, f->fichier);
+    // Une méthode se nomme sans son fichier, celui de la classe.
+    GardeCadre cadre(*this, f->nom, f->classeProprietaire.empty() ? f->fichier : std::string());
     if (profil.actif) profil.entrerAppel(f->nom);
     try {
-        const Flux flux = suivreBloc(f->corps);
-        if (flux != Flux::Retour) leverFlux(flux);
-    } catch (RetourFonction&) {
+        if (declarees) lierArguments(*f, args);
+        try {
+            const Flux flux = suivreBloc(f->corps);
+            if (flux != Flux::Retour) leverFlux(flux);
+        } catch (RetourFonction&) {
+        }
+        if (f->validation && !f->validation->sorties.empty()) validerSorties(*f, nargout);
     } catch (ErreurMatlab& e) {
         if (profil.actif) profil.sortirAppel(f->nom);
         e.pile.push_back(cadres.back());
@@ -1818,7 +2037,7 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     GardeNiveau niveau(niveauExecution_);
     UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {
-        relierClasse(c, u.fonctions);
+        relierClasse(c, u.fonctions, origine[0] == '<' ? std::string() : origine);
         retenirClasse(c);
     }
     for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
@@ -1869,7 +2088,7 @@ void Interpreteur::executerFichier(const std::string& fichier,
     GardeCadre cadre(*this, "<script>", fichier);
     UniteCompilee u = compiler(source, fichier);
     for (auto& c : u.classes) retenirClasse(c);
-    for (auto& c : u.classes) relierClasse(c, u.fonctions);
+    for (auto& c : u.classes) relierClasse(c, u.fonctions, fichier);
     for (auto& c : u.classes) heriterParentsOuOublier(c->nom, c);
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> voisines;
     for (auto& f : u.fonctions) f->fichier = fichier;
@@ -1877,6 +2096,12 @@ void Interpreteur::executerFichier(const std::string& fichier,
     for (auto& f : u.fonctions) propagerVoisines(f, voisines);
     if (u.script) {
         auto portee = piles_.back();
+        struct RendreImportations {
+            std::shared_ptr<Portee> portee;
+            std::shared_ptr<const std::vector<std::string>> importations;
+            ~RendreImportations() { portee->importations = importations; }
+        } rendre{portee, portee->importations};
+        portee->importations = u.importations;
         if (!voisines.empty()) {
             auto enveloppe = std::make_shared<FonctionUtilisateur>();
             enveloppe->nom = "<script>";
@@ -2161,7 +2386,9 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
 // La demande n'a pas eu lieu : la mémoire n'est pas épuisée pour autant.
 Interpreteur::Flux Interpreteur::suivreInstruction(const NoeudPtr& n) {
     try {
-        return executerInstructionBrute(n);
+        const Flux flux = executerInstructionBrute(n);
+        executerNettoyages();   // « clear c », « c = [] »
+        return flux;
     } catch (const std::bad_alloc&) {
         erreur("MATLAB:nomem", "Out of memory. The requested array is too large.");
     } catch (const std::length_error&) {
@@ -2373,6 +2600,8 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 Valeur p = n->enfants[0]->enfants[1] ? evaluer(n->enfants[0]->enfants[1])
                                                      : Valeur::scalaire(1.0);
                 Valeur f = evaluer(n->enfants[0]->enfants[2]);
+                for (Valeur* borne : {&d, &p, &f})
+                    if (borne->estCreux()) *borne = denseDepuisCreux(*borne);
                 const bool scalairesReels =
                     d.estScalaire() && p.estScalaire() && f.estScalaire() &&
                     d.estNumerique() && p.estNumerique() && f.estNumerique() &&
@@ -2425,6 +2654,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 plagePrete = true;
             }
             if (!plagePrete) plage = evaluer(n->enfants[0]);
+            if (plage.estCreux()) plage = denseDepuisCreux(plage);
             std::size_t colonnes;
             int lignes;
             if (plage.classe == Classe::Cellule) {
@@ -2514,7 +2744,8 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             } catch (ErreurMatlab& e) {
                 dernierIdentifiant = e.identifiant;
                 dernierMessage = e.message;
-                Valeur err = Valeur::structureVide();
+                Valeur err = e.objet ? *std::static_pointer_cast<const Valeur>(e.objet)
+                                     : Valeur::structureVide();
                 err.poserChamp("identifier", Valeur::texte(e.identifiant));
                 err.poserChamp("message", Valeur::texte(e.message));
                 // « err.stack » de MATLAB : un cadre par appel traverse, du
@@ -2541,7 +2772,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 }
                 err.poserChamp("stack", pile);
                 err.classe = Classe::Objet;
-                err.nomObjet = "MException";
+                if (!e.objet) err.nomObjet = "MException";
                 derniereErreur = err;
                 if (!n->texte.empty()) ecrireVariable(n->texte, err);
                 return suivreBloc(n->enfants[1]);
@@ -2588,7 +2819,8 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             }
             std::vector<Valeur> args;
             for (const auto& a : n->noms) args.push_back(Valeur::texte(a));
-            std::vector<Valeur> r = appeler(n->texte, args, 0);
+            const std::string complet = nomImporte(n->texte);
+            std::vector<Valeur> r = appeler(complet.empty() ? n->texte : complet, args, 0);
             if (!r.empty()) {
                 ecrireVariable("ans", r[0]);
                 if (n->afficher) afficherResultat(*this, "ans", r[0]);
@@ -2669,7 +2901,9 @@ Valeur Interpreteur::evaluer(const NoeudPtr& n) {
                 const char* methode = n->texte == "'" ? "ctranspose" : "transpose";
                 auto def = classeDe(a);
                 if (def && def->aMethode(methode)) {
-                    auto r = appelerMethode(a, methode, {}, 1);
+                    // comme tout opérateur, une méthode privée reste privée
+                    std::vector<Valeur> args = {a};
+                    auto r = appelerUtilisateur(def->methodes[methode], args, 1);
                     if (!r.empty()) return r[0];
                 }
             }
@@ -2980,9 +3214,14 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
     std::size_t debut = 0;
 
     if (baseNoeud->type == TypeN::Ident) {
-        const std::string& nom = baseNoeud->texte;
-        const Valeur* v = trouverVariable(nom);
-        if (!v) exigerFourni(nom);
+        const Valeur* v = trouverVariable(baseNoeud->texte);
+        std::string complet;
+        if (!v) {
+            exigerFourni(baseNoeud->texte);
+            if (portee().importations || portee().englobante)
+                complet = nomImporte(baseNoeud->texte);
+        }
+        const std::string& nom = complet.empty() ? baseNoeud->texte : complet;
         if (v && !n->acces.empty() && v->classe != Classe::Objet &&
             v->classe != Classe::Fonction) {
             debut = lireSansCopie(nom, n, courant);
@@ -3436,7 +3675,8 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
                 const char* methode = n->texte == "'" ? "ctranspose" : "transpose";
                 auto def = classeDe(a);
                 if (def && def->aMethode(methode)) {
-                    auto r = appelerMethode(a, methode, {}, 1);
+                    std::vector<Valeur> args = {a};
+                    auto r = appelerUtilisateur(def->methodes[methode], args, 1);
                     if (!r.empty()) return {r[0]};
                 }
             }
@@ -3479,6 +3719,7 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
                 f->capture = capture;
             }
             f->contexte = portee().fonction;
+            f->importations = portee().importations;
             // Si la fonction courante a des imbriquées, ou en est une, la
             // poignée garde sa portée : le rappel appelé plus tard y
             // retrouvera les variables partagées.

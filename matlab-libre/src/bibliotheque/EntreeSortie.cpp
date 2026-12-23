@@ -986,7 +986,10 @@ FONCTION(fnRethrow) {
     exigerArguments(args, 1, 1, "rethrow");
     std::string id = args[0].aChamp("identifier") ? args[0].champ("identifier").versTexte() : "";
     std::string msg = args[0].aChamp("message") ? args[0].champ("message").versTexte() : "";
-    erreur(id, msg);
+    ErreurMatlab e(id, msg);
+    if (args[0].classe == Classe::Objet && args[0].nomObjet != "MException")
+        e.objet = std::make_shared<const Valeur>(args[0]);
+    throw e;
 }
 
 FONCTION(fnAssertLance) {

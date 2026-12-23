@@ -573,6 +573,18 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  k, i1, i2 ; opencircuit
     voltagecontrolledvoltagesource K, currentcontrolledvoltagesource K —
                  la commande à gauche, la sortie à droite
+    diode Vf, Ron, Goff — passante de + à - au-delà de Vf
+    electricalswitch R_closed, G_open, Threshold — fermé quand le signal
+                 physique de son entrée dépasse Threshold
+    nchannelmosfet — grille (LConn1), drain, source (RConn1, RConn2) :
+                 parameterization 'Specify from a datasheet' (RDS_on, Ids,
+                 Vgs) ou 'Specify using equation parameters directly' (K) ;
+                 Vth, L, RS, RD, Ciss, Crss, Coss
+    npnbipolartransistor — base (LConn1), collecteur, émetteur (RConn1,
+                 RConn2) : parameterization, de même (h_oe, Ic, Vbe, Ib, ou
+                 IS, VAF) ; BF, BR, Tm1, RC, RE, RB, CBC, CBE
+                 Les transistors et leurs capacités font un modèle raide :
+                 prendre ode15s, ode23t ou ode23tb.
     simulinkpsconverter InputSignalUnit, ApplyAffineConversion,
                  FilteringAndDerivatives ('Provide signals', 'Filter input,
                  derivatives calculated', 'Zero derivatives (piecewise
@@ -583,6 +595,11 @@ ADD_BLOCK Ajoute un bloc au modèle.
     mass mass, v ; translationalspring spr_rate, x ; translationaldamper D
     inertia inertia, w ; rotationalspring spr_rate, phi ; rotationaldamper D
     mechanicaltranslationalreference, mechanicalrotationalreference
+    translationalhardstop upper_bnd, lower_bnd, stiff_up, stiff_low, D_up,
+                 D_low, model, transition, x — une butée, x la position de
+                 R au départ ; rotationalhardstop, de même, phi l'angle
+    translationalfriction brkwy_frc, brkwy_vel, Col_frc, visc_coef ;
+                 rotationalfriction brkwy_trq, brkwy_vel, Col_trq, visc_coef
     idealforcesource, idealtorquesource, idealtranslationalvelocitysource,
                  idealangularvelocitysource — commandés par leur entrée
     idealtranslationalmotionsensor x0, idealrotationalmotionsensor phi0 —
@@ -3681,7 +3698,7 @@ MATLIBRE_SL_PHYSIQUE Les réseaux physiques de Simscape dans un schéma.
   vitesses des masses et des inerties, les températures des masses
   thermiques, les courants des bobines, les
   efforts des ressorts, et la position que mesure chaque capteur de
-  mouvement. Le réseau étant linéaire, il devient une représentation
+  mouvement. Un réseau linéaire devient une représentation
   d'état : le bloc Solver Configuration devient un bloc State-Space, que
   tous les solveurs intègrent et que LINMOD linéarise.
 
@@ -3703,6 +3720,12 @@ MATLIBRE_SL_PHYSIQUE Les réseaux physiques de Simscape dans un schéma.
   de couple positive agit de C vers R : elle pousse le port R. Une
   source de température impose T(B) - T(A), ses ports A et B étant à
   gauche et à droite ; les températures sont absolues.
+
+  Une diode, un interrupteur, un transistor, une butée, un frottement ne
+  sont pas linéaires : chacun laisse dans la représentation d'état une
+  conductance et un courant, que MATLIBRE_SL_RESEAU trouve par la méthode de
+  Newton. Le Solver Configuration devient alors un bloc interne, à la place
+  du bloc State-Space.
 
   Les blocs de signaux physiques — PS Gain, PS Add, PS Subtract, PS
   Product, PS Divide, PS Abs, PS Sign, PS Ceil, PS Floor, PS Round, PS

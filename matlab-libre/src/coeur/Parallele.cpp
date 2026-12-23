@@ -372,8 +372,20 @@ Valeur elementNeutre(std::string op) {
 // sont faibles ; l'hôte fait vivre leurs groupes.
 std::shared_ptr<FonctionUtilisateur> fonctionsDeLAppelant(const Interpreteur& it) {
     const Portee& p = it.portee();
-    if (!p.fonction || p.fonction->voisines.empty()) return nullptr;
+    // Ce qu'importe l'appelant, et celles qui l'englobent, vaut aussi dans le
+    // corps de la boucle.
+    std::vector<std::string> importations;
+    for (const Portee* q = &p; q; q = q->englobante.get())
+        if (q->importations)
+            importations.insert(importations.begin(), q->importations->begin(),
+                                q->importations->end());
+    const bool locales = p.fonction && !p.fonction->voisines.empty();
+    if (!locales && importations.empty()) return nullptr;
     auto hote = std::make_shared<FonctionUtilisateur>();
+    if (!importations.empty())
+        hote->importations =
+            std::make_shared<const std::vector<std::string>>(std::move(importations));
+    if (!locales) return hote;
     hote->nom = p.fonction->nom;
     hote->fichier = p.fonction->fichier;
     hote->voisines = p.fonction->voisines;
@@ -382,6 +394,12 @@ std::shared_ptr<FonctionUtilisateur> fonctionsDeLAppelant(const Interpreteur& it
     if (auto groupe = p.fonction->groupe.lock()) hote->groupesPossedes.push_back(groupe);
     for (const auto& g : p.fonction->groupesPossedes) hote->groupesPossedes.push_back(g);
     return hote;
+}
+
+void installerHote(Interpreteur& ouvrier, const std::shared_ptr<FonctionUtilisateur>& hote) {
+    if (!hote) return;
+    ouvrier.porteeBase().importations = hote->importations;
+    if (!hote->voisines.empty()) ouvrier.porteeBase().fonction = hote;
 }
 
 struct ResultatTravailleur {
@@ -432,7 +450,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             Interpreteur ouvrier;
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
-            if (hote) ouvrier.porteeBase().fonction = hote;
+            installerHote(ouvrier, hote);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
@@ -582,7 +600,7 @@ std::vector<std::vector<Valeur>> appliquerEnParallele(
             Interpreteur ouvrier;
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
-            if (hote) ouvrier.porteeBase().fonction = hote;
+            installerHote(ouvrier, hote);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
@@ -646,7 +664,7 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
             Interpreteur ouvrier;
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
-            if (hote) ouvrier.porteeBase().fonction = hote;
+            installerHote(ouvrier, hote);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
@@ -778,7 +796,7 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
             Interpreteur ouvrier;
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
-            if (hote) ouvrier.porteeBase().fonction = hote;
+            installerHote(ouvrier, hote);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);

@@ -10,5 +10,5 @@ function mustBeNonNan(a)
 %
 %   Voir aussi MUSTBEFINITE, ISNAN, ISMISSING.
     matlibre_valider(~any(isnan(a(:))), 'MATLAB:validators:mustBeNonNan', ...
-                     'La valeur ne doit pas contenir de NaN.');
+                     'Value must not be NaN.');
 end

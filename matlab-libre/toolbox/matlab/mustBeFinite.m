@@ -8,5 +8,5 @@ function mustBeFinite(a)
 %
 %   Voir aussi MUSTBENONNAN, MUSTBEREAL, ISFINITE.
     matlibre_valider(all(isfinite(a(:))), 'MATLAB:validators:mustBeFinite', ...
-                     'La valeur doit être finie.');
+                     'Value must be finite.');
 end

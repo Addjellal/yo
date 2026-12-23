@@ -1,6 +1,7 @@
 #include "matlibre/Analyseur.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -136,6 +137,8 @@ UniteCompilee Analyseur::analyserUnite() {
     if (!jeton().estMot("function")) {
         u.script = bloc({"function"});
         if (u.script->enfants.empty()) u.script = nullptr;
+        if (!importations_.empty())
+            u.importations = std::make_shared<std::vector<std::string>>(importations_);
     }
     while (!fini()) {
         sauterSeparateurs();
@@ -160,6 +163,17 @@ UniteCompilee Analyseur::analyserUnite() {
 // « end » qui ne ferme aucun bloc de contrôle : c'est celui de la fonction.
 // Les « end » d'indexation, entre parenthèses ou crochets, sont ignorés.
 bool Analyseur::detecterFonctionsTerminees() const {
+    // « arguments » n'est pas un mot réservé : seul, en tête de ligne, il
+    // ouvre un bloc.
+    auto blocArguments = [&](std::size_t k) {
+        if (j_[k].genre != Genre::Ident || j_[k].texte != "arguments" || k == 0 ||
+            j_[k - 1].genre != Genre::NouvelleLigne || k + 1 >= j_.size())
+            return false;
+        if (j_[k + 1].genre == Genre::NouvelleLigne) return true;
+        return j_[k + 1].estOp("(") && k + 2 < j_.size() &&
+               (j_[k + 2].texte == "Input" || j_[k + 2].texte == "Output" ||
+                j_[k + 2].texte == "Repeating");
+    };
     static const std::set<std::string> ouvrants = {
         "if", "for", "parfor", "while", "switch", "try", "spmd", "do",
         "unwind_protect", "classdef", "methods", "properties", "events",
@@ -167,13 +181,15 @@ bool Analyseur::detecterFonctionsTerminees() const {
     int profondeur = 0;
     int crochets = 0;
     bool vuFonction = false;
-    for (const Jeton& t : j_) {
+    for (std::size_t k = 0; k < j_.size(); ++k) {
+        const Jeton& t = j_[k];
         if (t.genre == Genre::Operateur) {
             if (t.texte == "(" || t.texte == "[" || t.texte == "{") ++crochets;
             else if (t.texte == ")" || t.texte == "]" || t.texte == "}") --crochets;
             continue;
         }
         if (crochets > 0) continue;
+        if (vuFonction && blocArguments(k)) { ++profondeur; continue; }
         if (t.genre != Genre::MotCle) continue;
         if (t.texte == "function") { vuFonction = true; continue; }
         if (ouvrants.count(t.texte)) { ++profondeur; continue; }
@@ -302,6 +318,26 @@ void Analyseur::noterVariable(const NoeudPtr& cible) {
         noterVariable(cible->enfants[0]);
 }
 
+// « paquet.f », « paquet.sous.* » : des identifiants séparés par des points,
+// le dernier pouvant être une étoile.
+bool importationValide(const std::string& nom) {
+    bool point = false, debut = true;
+    for (std::size_t k = 0; k < nom.size(); ++k) {
+        const unsigned char c = (unsigned char)nom[k];
+        if (c == '.') {
+            if (debut) return false;
+            point = debut = true;
+        } else if (c == '*') {
+            return point && debut && k + 1 == nom.size();
+        } else if (std::isalpha(c) || (!debut && (std::isdigit(c) || c == '_'))) {
+            debut = false;
+        } else {
+            return false;
+        }
+    }
+    return point && !debut;
+}
+
 NoeudPtr Analyseur::instructionCommande() {
     auto n = Noeud::creer(TypeN::Commande);
     n->ligne = jeton().ligne;
@@ -324,12 +360,17 @@ NoeudPtr Analyseur::instructionCommande() {
         // Un littéral que le lexeur a su reconnaître a perdu ses
         // apostrophes : on les lui rend, pour que le découpage qui suit le
         // traite comme les autres.
+        // Les guillemets, eux, restent : « disp "string" » vaut
+        // disp('"string"') (page « Choose Command Syntax or Function Syntax »).
         if (t.genre == Genre::Litteral || t.genre == Genre::LitteralChaine) {
+            const char* guillemet = t.genre == Genre::LitteralChaine ? "\"" : "";
             ligne += '\'';
+            ligne += guillemet;
             for (char c : t.texte) {
                 ligne += c;
                 if (c == '\'') ligne += c;
             }
+            ligne += guillemet;
             ligne += '\'';
         } else {
             ligne += t.texte;
@@ -361,6 +402,10 @@ NoeudPtr Analyseur::instructionCommande() {
     }
     if (dansMot) n->noms.push_back(mot);
     terminer(n);
+    // « import » vaut pour toute la fonction : elle se note à la lecture.
+    if (n->texte == "import")
+        for (const std::string& nom : n->noms)
+            if (importationValide(nom)) importations_.push_back(nom);
     return n;
 }
 
@@ -398,11 +443,9 @@ NoeudPtr Analyseur::instruction() {
     // « arguments » n'est pas un mot réservé : c'est un bloc seulement en
     // tête de fonction, suivi d'un retour à la ligne. Ailleurs, c'est un
     // nom de variable comme un autre.
-    if (t.genre == Genre::Ident && t.texte == "arguments" &&
-        jeton(1).genre == Genre::NouvelleLigne) {
-        sauterBlocArguments();
-        return Noeud::creer(TypeN::Rien);
-    }
+    if (debutBlocArguments() && !variablesVues_.count("arguments"))
+        erreurSyntaxe("An arguments block must come before any executable code in the "
+                      "function.");
     if (ressembleCommande()) return commandeOuOperation();
 
     // « obj@Parent(args) » : l'appel au constructeur du parent, qui n'est
@@ -415,6 +458,15 @@ NoeudPtr Analyseur::instruction() {
         while (jeton(k).estOp(".") && jeton(k + 1).genre == Genre::Ident) k += 2;
         return jeton(k).estOp("(");
     };
+    // « obj = obj@Parent(args) », la forme des pages de MathWorks, dit la
+    // même chose.
+    if (t.genre == Genre::Ident && jeton(1).estOp("=") && jeton(2).genre == Genre::Ident &&
+        jeton(2).texte == t.texte && t.texte != nomFonction_ && jeton(3).estOp("@") &&
+        !jeton(3).espaceAvant && jeton(4).genre == Genre::Ident) {
+        avancer();
+        avancer();
+        return instruction();
+    }
     if (t.genre == Genre::Ident && t.texte != nomFonction_ && jeton(1).estOp("@") &&
         !jeton(1).espaceAvant && jeton(2).genre == Genre::Ident && nomPuisParenthese()) {
         int ligneParent = t.ligne;
@@ -704,20 +756,208 @@ NoeudPtr Analyseur::instructionEssayer() {
     return n;
 }
 
-void Analyseur::sauterBlocArguments() {
-    avancer();  // « arguments »
-    int profondeur = 1;
-    while (!fini() && profondeur > 0) {
-        if (jeton().genre == Genre::MotCle) {
-            const std::string& s = jeton().texte;
-            if (s == "if" || s == "for" || s == "while" || s == "switch" || s == "try" ||
-                s == "function" || s == "arguments")
-                ++profondeur;
-            else if (motFin())
-                --profondeur;
+// --------------------------------------------------- blocs « arguments »
+
+bool Analyseur::debutBlocArguments() const {
+    const Jeton& t = jeton();
+    if (t.genre != Genre::Ident || t.texte != "arguments") return false;
+    if (jeton(1).genre == Genre::NouvelleLigne || jeton(1).estOp(";")) return true;
+    if (!jeton(1).estOp("(")) return false;
+    const std::string& a = jeton(2).texte;
+    return jeton(2).genre == Genre::Ident && (a == "Input" || a == "Output" || a == "Repeating") &&
+           (jeton(3).estOp(")") || jeton(3).estOp(","));
+}
+
+// « (1,:) double {mustBePositive, mustBeLessThan(x,5)} = 3 » : chaque partie
+// est facultative, dans cet ordre. VALEUR est ce que lisent les validateurs
+// écrits par leur seul nom : « mustBePositive » vaut « mustBePositive(x) ».
+void Analyseur::suiteDeclaration(Declaration& d, const NoeudPtr& valeur) {
+    auto finDeLigne = [&] {
+        return fini() || jeton().genre == Genre::NouvelleLigne || jeton().estOp(";") ||
+               jeton().estOp(",");
+    };
+    if (accepterOp("(")) {
+        d.aTaille = true;
+        for (;;) {
+            if (accepterOp(":")) d.taille.push_back(-1);
+            else if (jeton().genre == Genre::Nombre && jeton().nombre >= 0 &&
+                     jeton().nombre <= 2147483647.0 &&
+                     jeton().nombre == std::floor(jeton().nombre)) {
+                d.taille.push_back((int)jeton().nombre);
+                avancer();
+            } else {
+                erreurSyntaxe("Size in the declaration of '" + d.nom +
+                              "' must be made of nonnegative integers and colons.");
+            }
+            if (!accepterOp(",")) break;
         }
-        avancer();
+        exigerOp(")");
+        if (d.taille.size() < 2)
+            erreurSyntaxe("Size in the declaration of '" + d.nom +
+                          "' must have at least two dimensions.");
     }
+    if (jeton().genre == Genre::Ident) {
+        d.classe = jeton().texte;
+        avancer();
+        while (jeton().estOp(".") && jeton(1).genre == Genre::Ident) {
+            avancer();
+            d.classe += "." + jeton().texte;
+            avancer();
+        }
+    }
+    if (accepterOp("{")) {
+        const int tableau = dansTableau_;
+        dansTableau_ = 0;
+        for (;;) {
+            sauterFinsLignes();
+            if (accepterOp("}")) break;
+            if (jeton().genre != Genre::Ident)
+                erreurSyntaxe("Expected the name of a validation function.");
+            NoeudPtr v = postfixe();
+            const bool appel = v->type == TypeN::Acces && !v->acces.empty() &&
+                               v->acces.back().genre == '(';
+            if (!appel) {
+                if (v->type != TypeN::Acces) {
+                    auto a = Noeud::creer(TypeN::Acces);
+                    a->enfants = {v};
+                    a->ligne = v->ligne;
+                    v = a;
+                }
+                ElementAcces parenthese;
+                parenthese.genre = '(';
+                parenthese.args = {valeur};
+                v->acces.push_back(std::move(parenthese));
+            }
+            d.validateurs.push_back(v);
+            sauterFinsLignes();
+            if (accepterOp(",")) continue;
+            exigerOp("}");
+            break;
+        }
+        dansTableau_ = tableau;
+    }
+    if (accepterOp("=")) d.defaut = expression();
+    if (!finDeLigne() && !motFin()) erreurSyntaxe("Unexpected token '" + jeton().texte + "'.");
+}
+
+void Analyseur::blocArguments(FonctionUtilisateur& f) {
+    using Genre_ = ValidationFonction::Genre;
+    avancer();   // « arguments »
+    bool sortie = false, repete = false;
+    if (accepterOp("(")) {
+        for (;;) {
+            const std::string a = jeton().texte;
+            if (a == "Output") sortie = true;
+            else if (a == "Repeating") repete = true;
+            else if (a != "Input") erreurSyntaxe("Invalid attribute '" + a + "' for an arguments block.");
+            avancer();
+            if (!accepterOp(",")) break;
+        }
+        exigerOp(")");
+    }
+    if (!f.validation) f.validation = std::make_shared<ValidationFonction>();
+    ValidationFonction& v = *f.validation;
+    if (!sortie && !v.entreesDeclarees) {
+        if (!v.sorties.empty())
+            erreurSyntaxe("Input arguments blocks must come before output arguments blocks.");
+        v.entreesDeclarees = true;
+        v.entrees.resize(f.entrees.size());
+    }
+    // La place d'un nom dans la signature ; un « ~ » prend le premier « ~ »
+    // qui n'est pas encore déclaré.
+    auto placeDe = [&](const std::string& nom) {
+        for (std::size_t k = 0; k < f.entrees.size(); ++k)
+            if (f.entrees[k] == nom && (nom != "~" || v.entrees[k].genre == Genre_::Libre))
+                return k;
+        erreurSyntaxe("Argument '" + nom + "' in the arguments block is not in the signature of "
+                      "function '" + f.nom + "'.");
+    };
+    // Requis, facultatifs, répétés, puis nom-valeur : dans cet ordre.
+    auto exigerOrdre = [&](std::size_t place, Genre_ genre, const std::string& nom) {
+        if (v.entrees[place].genre != Genre_::Libre)
+            erreurSyntaxe("Argument '" + nom + "' is declared more than once.");
+        for (std::size_t k = 0; k < v.entrees.size(); ++k) {
+            const Genre_ g = v.entrees[k].genre;
+            if (g == Genre_::Libre) continue;
+            if ((k < place && g > genre) || (k > place && g < genre))
+                erreurSyntaxe("Argument '" + nom + "': required positional arguments must come "
+                              "first, then optional, repeating and name-value arguments.");
+        }
+        v.entrees[place].genre = genre;
+    };
+    for (;;) {
+        sauterSeparateurs();
+        if (fini() || motFin()) break;
+        Declaration d;
+        if (accepterOp("~")) {
+            if (sortie) erreurSyntaxe("Invalid output argument declaration.");
+            v.entrees[placeDe("~")].genre = Genre_::Requis;
+            continue;
+        }
+        if (jeton().genre != Genre::Ident) erreurSyntaxe("Expected an argument name.");
+        const int ligne = jeton().ligne;
+        d.nom = jeton().texte;
+        avancer();
+        auto valeur = Noeud::creer(TypeN::Ident);
+        valeur->texte = d.nom;
+        valeur->ligne = ligne;
+        if (!sortie && jeton().estOp(".")) {
+            avancer();
+            const std::string structure = d.nom;
+            const std::size_t place = placeDe(structure);
+            if (repete) erreurSyntaxe("Name-value arguments cannot be repeating.");
+            if (v.entrees[place].genre != Genre_::Structure)
+                exigerOrdre(place, Genre_::Structure, structure);
+            // « opts.?Classe » : les propriétés publiques d'une classe.
+            if (accepterOp("?")) {
+                if (!v.classeOptions.empty())
+                    erreurSyntaxe("Name-value arguments can be taken from one class only.");
+                while (jeton().genre == Genre::Ident) {
+                    v.classeOptions += jeton().texte;
+                    avancer();
+                    if (!jeton().estOp(".") || jeton(1).genre != Genre::Ident) break;
+                    avancer();
+                    v.classeOptions += ".";
+                }
+                if (v.classeOptions.empty()) erreurSyntaxe("Expected a class name after '?'.");
+                v.structureClasse = structure;
+                continue;
+            }
+            if (jeton().genre != Genre::Ident) erreurSyntaxe("Expected an option name.");
+            d.structure = structure;
+            d.nom = jeton().texte;
+            avancer();
+            for (const auto& o : v.options)
+                if (o.nom == d.nom)
+                    erreurSyntaxe("Argument '" + d.nom + "' is declared more than once.");
+            auto champ = Noeud::creer(TypeN::Acces);
+            champ->enfants = {valeur};
+            champ->ligne = ligne;
+            ElementAcces e;
+            e.genre = '.';
+            e.nom = d.nom;
+            champ->acces.push_back(e);
+            suiteDeclaration(d, champ);
+            v.options.push_back(std::move(d));
+            continue;
+        }
+        suiteDeclaration(d, valeur);
+        if (sortie) {
+            if (d.defaut) erreurSyntaxe("Output arguments cannot have default values.");
+            if (std::find(f.sorties.begin(), f.sorties.end(), d.nom) == f.sorties.end())
+                erreurSyntaxe("Argument '" + d.nom + "' in the arguments block is not an output "
+                              "of function '" + f.nom + "'.");
+            if (!v.sorties.emplace(d.nom, d).second)
+                erreurSyntaxe("Argument '" + d.nom + "' is declared more than once.");
+            continue;
+        }
+        const std::size_t place = placeDe(d.nom);
+        if (repete && d.defaut) erreurSyntaxe("Repeating arguments cannot have default values.");
+        exigerOrdre(place, repete ? Genre_::Repete : d.defaut ? Genre_::Facultatif : Genre_::Requis,
+                    d.nom);
+        v.entrees[place].declaration = std::move(d);
+    }
+    exigerMotFin();
 }
 
 // ---------------------------------------------------------- fonctions
@@ -785,8 +1025,15 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     // empecherait la syntaxe commande dans la suivante.
     std::set<std::string> variablesEnglobantes;
     variablesEnglobantes.swap(variablesVues_);
+    std::vector<std::string> importationsEnglobantes;
+    importationsEnglobantes.swap(importations_);
     for (const auto& nom : f->entrees) variablesVues_.insert(nom);
     for (const auto& nom : f->sorties) variablesVues_.insert(nom);
+    sauterSeparateurs();
+    while (debutBlocArguments()) {
+        blocArguments(*f);
+        sauterSeparateurs();
+    }
     f->corps = bloc({"function"});
     // Dans un fichier dont les fonctions sont fermées par « end », une
     // fonction écrite avant ce « end » est imbriquée : elle partage
@@ -811,6 +1058,22 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
             for (auto& n : suite->enfants) f->corps->enfants.push_back(n);
         }
     }
+    // Un nom importé en toutes lettres ne peut être ni affecté, ni porté par
+    // une fonction imbriquée (page « Upgrade Code for R2019b Changes To
+    // Function Precedence Order »).
+    for (const std::string& i : importations_) {
+        const std::string nom = i.substr(i.rfind('.') + 1);
+        if (variablesVues_.count(nom))
+            erreurSyntaxe("'" + nom + "' is imported by this function and cannot be used as "
+                          "a variable.");
+        if (f->imbriquees.count(nom))
+            erreurSyntaxe("'" + nom + "' is both imported by this function and the name of a "
+                          "nested function.");
+    }
+    if (!importations_.empty())
+        f->importations = std::make_shared<std::vector<std::string>>(importations_);
+    importations_.swap(importationsEnglobantes);
+    if (!f->imbriquees.empty()) f->variablesPropres = variablesVues_;
     if (motFin()) avancer();
     variablesVues_.swap(variablesEnglobantes);
     nomFonction_.swap(fonctionEnglobante);
@@ -978,18 +1241,19 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 if (jeton().genre != Genre::Ident) { avancer(); continue; }
                 std::string nom = jeton().texte;
                 avancer();
-                // type et validateurs éventuels : on saute jusqu'au « = » ou
-                // à la fin de la ligne.
-                while (!fini() && jeton().genre != Genre::NouvelleLigne &&
-                       !jeton().estOp("=") && !jeton().estOp(";"))
-                    avancer();
+                auto valeur = Noeud::creer(TypeN::Ident);
+                valeur->texte = nom;
+                valeur->ligne = jeton().ligne;
+                auto declaration = std::make_shared<Declaration>();
+                declaration->nom = nom;
+                suiteDeclaration(*declaration, valeur);
+                if (declaration->contrainte()) c->validations[nom] = declaration;
                 c->ordreDeclaration.push_back(nom);
                 if (dependantes) c->dependantes.push_back(nom);
                 else c->ordreProprietes.push_back(nom);
                 if (constantes) c->constantes.push_back(nom);
                 if (!attributsBloc.parDefaut()) c->attributsProprietes[nom] = attributsBloc;
-                if (accepterOp("=")) c->defauts[nom] = expression();
-                else c->defauts[nom] = nullptr;
+                c->defauts[nom] = declaration->defaut;
                 sauterSeparateurs();
             }
             exigerMotFin();

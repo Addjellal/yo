@@ -63,6 +63,8 @@ struct Fonction {
     // Fonction où la poignée a été créée : ses sous-fonctions restent
     // visibles depuis le corps, comme dans MATLAB.
     std::shared_ptr<FonctionUtilisateur> contexte;
+    // Les importations en vigueur là où une fonction anonyme est écrite.
+    std::shared_ptr<const std::vector<std::string>> importations;
     std::string texte;  // pour func2str
 };
 
@@ -84,6 +86,8 @@ struct ChampsStructure {
     // delete, « isvalid » dit déjà faux, mais ses propriétés se lisent.
     enum class Suppression : unsigned char { Non, EnCours, Faite };
     Suppression suppression = Suppression::Non;
+    // Ce qui doit agir quand la dernière copie disparaît (onCleanup).
+    std::shared_ptr<void> veilleur;
 };
 
 class Valeur {

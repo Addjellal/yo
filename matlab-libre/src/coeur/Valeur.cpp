@@ -1,5 +1,7 @@
 #include "matlibre/TexteNombres.h"
 #include "matlibre/Valeur.h"
+
+#include "matlibre/Creux.h"
 #include "matlibre/Entiers64.h"
 
 #include <algorithm>
@@ -252,11 +254,16 @@ double Valeur::scal() const {
         std::complex<double> z;
         return nombreDeTexte(chaines[0], z) ? z.real() : std::nan("");
     }
+    // Un creux range ses nombres dans « creux », et rien dans « re ».
+    if (creux && nelem() > 0) return elementCreux(*this, 0, 0);
     if (re.empty()) erreur("MATLAB:badsubscript", "Index exceeds the number of array elements.");
     return re[0];
 }
 
-double Valeur::scalIm() const { return im.empty() ? 0.0 : im[0]; }
+double Valeur::scalIm() const {
+    if (creux && nelem() > 0) return denseDepuisCreux(*this).scalIm();
+    return im.empty() ? 0.0 : im[0];
+}
 
 bool Valeur::vrai() const {
     if (classe == Classe::Cellule)
@@ -267,6 +274,11 @@ bool Valeur::vrai() const {
         for (const auto& s : chaines)
             if (s.empty()) return false;
         return true;
+    }
+    if (creux) {
+        // un seul zéro, qu'un creux ne range pas, suffit à dire faux
+        if (creux->valeur.empty() || creux->valeur.size() < nelem()) return false;
+        return denseDepuisCreux(*this).vrai();
     }
     if (re.empty()) return false;
     for (std::size_t i = 0; i < re.size(); ++i) {

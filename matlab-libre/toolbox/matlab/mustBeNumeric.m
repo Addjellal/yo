@@ -15,5 +15,5 @@ function mustBeNumeric(a)
 %
 %   Voir aussi MUSTBEREAL, MUSTBEFINITE, MUSTBEINTEGER, VALIDATEATTRIBUTES.
     matlibre_valider(isnumeric(a), 'MATLAB:validators:mustBeNumeric', ...
-                     'La valeur doit être numérique.');
+                     'Value must be numeric.');
 end

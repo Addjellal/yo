@@ -361,15 +361,32 @@ std::string classeElementGraphique(const Valeur& p, std::size_t k) {
 // Deux poignées désignent-elles le même objet ? La même classe, et les
 // mêmes champs qui le désignent ; un champ absent vaut un champ vide — un
 // élément d'un tableau mêlé porte les champs de tous les autres, vides.
+static const char* const kIdentitePoignee[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie",
+                                               "NumeroControle", "Cible", "Racine", "Cote",
+                                               "NumeroBulle", "Curseur"};
+
+std::string clePoigneeGraphique(const Valeur& p, std::size_t k) {
+    std::string cle;
+    for (const char* nom : kIdentitePoignee) {
+        const Valeur x = p.aChamp(nom) ? p.champ(nom, k) : Valeur::vide();
+        if (x.estNumerique() && x.estScalaire()) {
+            // complété à gauche : dix vient après neuf
+            const std::string n = std::to_string((long long)x.scal());
+            cle += std::string(n.size() < 20 ? 20 - n.size() : 0, ' ') + n;
+        } else if (!x.estVide()) {
+            cle += x.versTexte();
+        }
+        cle += '|';
+    }
+    return cle + classeElementGraphique(p, k);
+}
+
 bool memePoigneeGraphique(const Valeur& a, std::size_t i, const Valeur& b, std::size_t j) {
     if (classeElementGraphique(a, i) != classeElementGraphique(b, j)) return false;
     // « Cote » : les deux axes d'un plotyy partagent leur identifiant et ne
     // se distinguent que par lui ; deux bulles d'une même courbe, par
     // « NumeroBulle ».
-    static const char* identite[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie",
-                                     "NumeroControle", "Cible", "Racine", "Cote",
-                                     "NumeroBulle", "Curseur"};
-    for (const char* nom : identite) {
+    for (const char* nom : kIdentitePoignee) {
         const Valeur x = a.aChamp(nom) ? a.champ(nom, i) : Valeur::vide();
         const Valeur y = b.aChamp(nom) ? b.champ(nom, j) : Valeur::vide();
         if (x.estVide() || y.estVide()) {
@@ -566,6 +583,26 @@ static bool operationEntiere64(const std::string& op, const Valeur& a, const Val
     return true;
 }
 
+// Retire d'une matrice creuse les zéros qu'elle range.
+static void oublierZeros(DonneesCreuses& c) {
+    std::size_t garde = 0;
+    int p = 0;
+    for (std::size_t j = 0; j + 1 < c.debutColonne.size(); ++j) {
+        for (const int fin = c.debutColonne[j + 1]; p < fin; ++p) {
+            const std::size_t k = (std::size_t)p;
+            if (c.valeur[k] == 0 && (c.imaginaire.empty() || c.imaginaire[k] == 0)) continue;
+            c.ligne[garde] = c.ligne[k];
+            c.valeur[garde] = c.valeur[k];
+            if (!c.imaginaire.empty()) c.imaginaire[garde] = c.imaginaire[k];
+            ++garde;
+        }
+        c.debutColonne[j + 1] = (int)garde;
+    }
+    c.ligne.resize(garde);
+    c.valeur.resize(garde);
+    if (!c.imaginaire.empty()) c.imaginaire.resize(garde);
+}
+
 Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& gb) {
     // Matrices creuses : les opérations qui gardent la structure creuse
     // sont traitées telles quelles ; les autres passent par le dense, ce
@@ -582,16 +619,30 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
         if (op == "\\" && ga.estCreux()) return resoudreCreux(ga, assurerDense(gb));
         if ((op == "*" || op == ".*" || op == "/" || op == "./") &&
             (ga.estScalaire() || gb.estScalaire())) {
-            // Un facteur scalaire préserve la structure creuse.
-            const Valeur& creuse = ga.estCreux() ? ga : gb;
-            double facteur = ga.estCreux() ? gb.scal() : ga.scal();
-            if (op == "/" || op == "./") {
-                if (!ga.estCreux()) return operationBinaire(op, assurerDense(ga), assurerDense(gb));
-                facteur = 1.0 / facteur;
+            // Un scalaire creux et une matrice pleine : « S*F » est plein,
+            // « S.*F » creux (sparse-matrix-operations).
+            const bool gaFacteur = ga.estScalaire() && !(gb.estScalaire() && ga.estCreux());
+            const Valeur& creuse = gaFacteur ? gb : ga;
+            if (!creuse.estCreux() || ga.estComplexe() || gb.estComplexe()) {
+                Valeur r = operationBinaire(op, assurerDense(ga), assurerDense(gb));
+                return op == ".*" ? creuxDepuisDense(r) : r;
             }
+            const double facteur = gaFacteur ? ga.scal() : gb.scal();
+            const bool diviser = op == "/" || op == "./";
+            if (diviser && gaFacteur)
+                return operationBinaire(op, assurerDense(ga), assurerDense(gb));
+            // 0*Inf et 0/0 valent NaN là où le creux ne range rien
+            if (diviser ? std::isnan(facteur) || facteur == 0 : !std::isfinite(facteur))
+                return creuxDepuisDense(operationBinaire(diviser ? "./" : ".*",
+                                                         denseDepuisCreux(creuse),
+                                                         Valeur::scalaire(facteur)));
             Valeur r = creuse;
             r.creux = std::make_shared<DonneesCreuses>(*creuse.creux);
-            for (auto& v : r.creux->valeur) v *= facteur;
+            // diviser, et non multiplier par l'inverse : 49 * (1 / 49) n'est pas 1
+            for (auto* part : {&r.creux->valeur, &r.creux->imaginaire})
+                for (auto& v : *part) v = diviser ? v / facteur : v * facteur;
+            // « S*0 » ne range plus rien, sauf où S portait Inf ou NaN
+            if (facteur == 0 || std::isinf(facteur)) oublierZeros(*r.creux);
             return r;
         }
         return operationBinaire(op, assurerDense(ga), assurerDense(gb));
@@ -657,6 +708,18 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
     // Deux poignées graphiques (« f == gcf ») : la même figure, le même
     // axe, la même courbe. Ce sont des références, comme les objets handle
     // de MATLAB : on compare ce qu'elles désignent.
+    // « < » et les autres suivent l'ordre où SORT les range.
+    if ((op == "<" || op == ">" || op == "<=" || op == ">=") && estPoigneeGraphique(ga) &&
+        estPoigneeGraphique(gb)) {
+        auto cles = [](const Valeur& v) {
+            Valeur r = Valeur::videClasse(Classe::Chaine);
+            r.dims = v.dims;
+            for (std::size_t k = 0; k < v.nelem(); ++k)
+                r.chaines.push_back(clePoigneeGraphique(v, k));
+            return r;
+        };
+        return operationBinaire(op, cles(ga), cles(gb));
+    }
     if ((op == "==" || op == "~=") && estPoigneeGraphique(ga) && estPoigneeGraphique(gb)) {
         Dims rd = dimsDiffusees(ga.dims, gb.dims);
         Valeur r;
@@ -996,10 +1059,37 @@ static Valeur convertirPour(const Valeur& v, Classe c) {
 }
 
 static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimension);
+static Valeur concatenerPleins(const std::vector<Valeur>& elementsBruts, int dimension);
 
 // La concaténation, et les entiers exacts qu'elle déplace : [intmax('int64')
 // x] garde ses dix-neuf chiffres (Entiers64.h).
 Valeur concatener(const std::vector<Valeur>& elementsBruts, int dimension) {
+    // « Matrix concatenation using either the cat function or square brackets
+    // produces sparse results for mixed operands » (sparse-matrix-operations).
+    bool unCreux = false, nombres = true;
+    for (const auto& e : elementsBruts) {
+        unCreux = unCreux || e.estCreux();
+        nombres = nombres && (e.classe == Classe::Double || e.classe == Classe::Logique);
+    }
+    if (unCreux) {
+        std::vector<Valeur> pleins;
+        for (const auto& e : elementsBruts)
+            pleins.push_back(nombres || classeNumerique(e.classe) ? assurerDense(e) : e);
+        // rangé dans une cellule, un creux le reste ; dans un texte ou une
+        // autre classe de nombres, il devient plein
+        if (!nombres) {
+            const bool cellule = std::any_of(elementsBruts.begin(), elementsBruts.end(),
+                                             [](const Valeur& e) { return e.estCellule(); });
+            return cellule ? concatenerPleins(elementsBruts, dimension)
+                           : concatenerPleins(pleins, dimension);
+        }
+        Valeur r = concatenerPleins(pleins, dimension);
+        return r.classe == Classe::Double && r.dims.size() == 2 ? creuxDepuisDense(r) : r;
+    }
+    return concatenerPleins(elementsBruts, dimension);
+}
+
+static Valeur concatenerPleins(const std::vector<Valeur>& elementsBruts, int dimension) {
     Valeur r = concatenerBrut(elementsBruts, dimension);
     std::vector<const Valeur*> sources;
     for (const auto& e : elementsBruts) sources.push_back(&e);

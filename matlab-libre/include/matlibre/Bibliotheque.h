@@ -53,6 +53,7 @@ void enregistrerImages(Interpreteur& it);
 void enregistrerVideo(Interpreteur& it);
 void enregistrerJson(Interpreteur& it);
 void enregistrerSimulinkNatif(Interpreteur& it);
+void enregistrerReseauPhysique(Interpreteur& it);
 void enregistrerLectureTexte(Interpreteur& it);
 void enregistrerLiaisons(Interpreteur& it);
 // Les rappels de tcpclient, tcpserver et serialport (BytesAvailableFcn,

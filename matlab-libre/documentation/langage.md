@@ -78,6 +78,29 @@ ne vaut que dans les parenthèses d'un appel, après tous les autres
 arguments — un argument ordinaire qui la suit est refusé à l'analyse —,
 et elle ne sert pas à indexer une variable.
 
+Un bloc `arguments`, en tête d'une fonction, déclare ses entrées, et
+`arguments (Output)` ses sorties : taille, classe, validateurs et valeur
+par défaut, chacun facultatif, dans cet ordre.
+
+```matlab
+function s = lisser(x, n, opts)
+    arguments
+        x (1,:) double {mustBeFinite}
+        n (1,1) {mustBeInteger, mustBePositive} = 3
+        opts.Methode (1,1) string {mustBeMember(opts.Methode, ["moyenne" "mediane"])} = "moyenne"
+    end
+    ...
+end
+```
+
+La valeur reçue est convertie dans la classe, mise à la taille demandée par
+les règles de l'affectation indexée (un scalaire remplit, une colonne se met
+en ligne), puis passée aux validateurs `mustBe…`, de gauche à droite.
+`arguments (Repeating)` déclare des arguments répétés, reçus en cellules, et
+`opts.?Classe` prend pour options les propriétés publiques d'une classe.
+`nargin` ne compte que les arguments de position. Les propriétés d'une classe
+se déclarent de la même façon.
+
 ## Classes
 
 ```matlab

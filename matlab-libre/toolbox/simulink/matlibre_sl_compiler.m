@@ -2649,7 +2649,8 @@ function x = codeDe(type)
                 'xygraph', 97; 'tofile', 98; ...
                 'datastorememory', 117; 'ratetransition', 118; ...
                 'iterateur', 105; 'foriterator', 106; 'whileiterator', 107; ...
-                'functioncallgenerator', 108; 'directlookup', 120};
+                'functioncallgenerator', 108; 'directlookup', 120; ...
+                'reseauphysique', 123};
         table = containers.Map(noms(:, 1)', noms(:, 2)');
     end
     x = table(type);
@@ -3101,6 +3102,8 @@ function d = transmissionDirecte(c, k)
             d = strcmp(p.includeCurrent, 'on');
         case {'statespace', 'discretestatespace'}
             d = any(p.D(:) ~= 0);
+        case 'reseauphysique'
+            d = p.Direct ~= 0;
         case 'transferfcn'
             [num, den] = transmittance(p.Numerator, p.Denominator, c.chemins{k});
             d = numel(num) == numel(den) && num(1) ~= 0;
@@ -3512,7 +3515,8 @@ function s = regleDims(c, k, dE, complet, forcer)
                 s = dE(1);
             end
         otherwise
-            if ~complet && ~forcer && ~ismember(t, {'statespace', 'transferfcn', ...
+            if ~complet && ~forcer && ~ismember(t, {'statespace', 'reseauphysique', ...
+                    'transferfcn', ...
                     'zeropole', 'discretetransferfcn', 'discretefilter', ...
                     'discretestatespace', 'integrator', 'delay', 'memory', ...
                     'discreteintegrator', 'sfunction', 'msfunction', 'secondorderintegrator', ...
@@ -3856,6 +3860,8 @@ function s = regleTraitement(c, k, dE, complet, forcer)
                 end
             end
             s = {[size(C, 1) 1]};
+        case 'reseauphysique'
+            s = {[p.Segment(2) 1]};
         case 'transportdelay'
             s = {accorder({dE{1}, dimsDe(p.InitialOutput)}, c, k, ...
                           {'the input', 'InitialOutput'})};
@@ -4065,7 +4071,7 @@ function c = periodes(c, pas, verifier)
                     c.cadence(k) = -2;   % héritée en arrière, plus bas
                 end
             case {'integrator', 'transferfcn', 'statespace', 'zeropole', 'pidcontroller', ...
-                  'secondorderintegrator', 'chirp'}
+                  'secondorderintegrator', 'reseauphysique', 'chirp'}
                 c.cadence(k) = 0;
             case 'signalgenerator'
                 c.cadence(k) = 0;
@@ -5406,6 +5412,9 @@ function c = abaisser(c, pas, tDebut, liste)
                 end
                 c = ajouterEtat(c, k, x0);
                 seg = matricesSegment(A, B, C, D);
+            case 'reseauphysique'         % voir ReseauPhysique.cpp
+                c = ajouterEtat(c, k, double(p.X0(:)));
+                seg = double(p.Segment(:));
             case 'transportdelay'         % [retard; longueur; sortie initiale]  Z : [n; tampon]
                 if p.DelayTime < 0
                     error('Simulink:blocks:TransportDelayNegativeDelay', ...
@@ -7116,7 +7125,8 @@ function zc = passagesParZero(c)
     zc = false(1, c.n);
     capables = {'abs', 'sign', 'comparetozero', 'comparetoconstant', 'relational', ...
                 'minmax', 'saturation', 'deadzone', 'relay', 'hitcrossing', 'switch', ...
-                'integrator', 'backlash', 'coulombfriction', 'garde', 'secondorderintegrator'};
+                'integrator', 'backlash', 'coulombfriction', 'garde', 'secondorderintegrator', ...
+                'reseauphysique'};
     controle = 'UseLocalSettings';
     if isstruct(c.config) && isfield(c.config, 'ZeroCrossControl')
         controle = char(c.config.ZeroCrossControl);
@@ -7148,6 +7158,10 @@ function zc = passagesParZero(c)
                 end
             case 'minmax'
                 if c.nIn(k) < 2
+                    continue
+                end
+            case 'reseauphysique'
+                if p.Passages == 0
                     continue
                 end
             case 'garde'

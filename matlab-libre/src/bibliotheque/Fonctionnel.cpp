@@ -29,7 +29,8 @@ FONCTION(fnFeval) {
     std::vector<Valeur> reste(args.begin() + 1, args.end());
     if (args[0].classe == Classe::Fonction)
         return it.appelerValeur(args[0], reste, std::max(nargout, 1));
-    return it.appeler(args[0].versTexte(), reste, std::max(nargout, 1));
+    const std::string nom = args[0].versTexte(), complet = it.nomImporte(nom);
+    return it.appeler(complet.empty() ? nom : complet, reste, std::max(nargout, 1));
 }
 
 // « builtin » court-circuite toute surcharge : c'est la fonction native
@@ -49,30 +50,24 @@ FONCTION(fnBuiltin) {
     return n->fonction(it, passees, std::max(nargout, 1));
 }
 
-// ONCLEANUP inscrit une tache dans la portee de l'appelant : elle sera
-// executee quand cette portee se fermera, quelle qu'en soit la raison —
-// retour normal, « return », ou erreur qui remonte. C'est ce qui permet
-// de fermer un fichier ou de rendre un verrou sans avoir a prevoir toutes
-// les sorties possibles.
-//
-// MATLAB en fait un objet dont le destructeur agit. Ici la portee porte
-// la liste, ce qui produit le meme effet la ou ONCLEANUP sert : dans une
-// fonction. La difference est qu'effacer la variable ne declenche pas le
-// nettoyage avant la fin de la portee, et l'aide le dit.
+// ONCLEANUP rend un objet dont la disparition exécute la tâche : à la fin de
+// la fonction où il vit, quelle qu'en soit la raison — retour normal,
+// « return », erreur qui remonte —, ou dès que la variable est effacée ou
+// reçoit autre chose (« whenever the object is destroyed (e.g., by clearing
+// the object variable) », page « Clean Up When Functions Complete »). C'est ce
+// qui permet de fermer un fichier ou de rendre un verrou sans avoir a prevoir
+// toutes les sorties possibles.
 FONCTION(fnOnCleanup) {
     INUTILISE
     exigerArguments(args, 1, 1, "onCleanup");
     if (args[0].classe != Classe::Fonction || !args[0].fn)
         erreur("MATLAB:onCleanup:BadInput",
                "Input must be a function handle.");
-    it.inscrireNettoyage(args[0]);
-    // On rend un objet qui se laisse ranger dans une variable, comme le
-    // fait MATLAB : c'est par lui que le lecteur voit qu'un nettoyage est
-    // pose.
     Valeur r = Valeur::structureVide();
     r.poserChamp("Task", args[0]);
     r.classe = Classe::Objet;
     r.nomObjet = "onCleanup";
+    r.st->veilleur = it.veillerNettoyage(args[0]);
     return {r};
 }
 
@@ -115,17 +110,31 @@ struct Options {
 Options lireOptions(std::vector<Valeur>& args, std::size_t debut) {
     Options o;
     o.finDonnees = args.size();
-    for (std::size_t k = debut; k + 1 < args.size(); ++k) {
-        if (!(args[k].estTexte() || args[k].estChaine())) continue;
-        std::string nom = args[k].versTexte();
+    // Des couples, lus depuis la fin : « arrayfun(f, 'uni', 'abc') » a deux
+    // textes pour données. « 'uni', 0 » : l'abréviation, que la page ne cite
+    // pas, est courante.
+    bool uniformeLu = false, gestionnaireLu = false;
+    while (o.finDonnees >= debut + 2) {
+        const Valeur& quoi = args[o.finDonnees - 2];
+        const Valeur& valeur = args[o.finDonnees - 1];
+        if (!(quoi.estTexte() || quoi.estChaine())) break;
+        std::string nom = quoi.versTexte();
         for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
-        if (nom == "uniformoutput") {
-            o.uniforme = args[k + 1].vrai();
-            o.finDonnees = std::min(o.finDonnees, k);
-        } else if (nom == "errorhandler") {
-            o.gestionnaire = args[k + 1];
-            o.finDonnees = std::min(o.finDonnees, k);
+        auto designe = [&nom](const char* complet, bool bonneValeur) {
+            return nom == complet || (nom.size() >= 3 && bonneValeur &&
+                                      std::string(complet).compare(0, nom.size(), nom) == 0);
+        };
+        if (designe("uniformoutput", (valeur.estNumerique() || valeur.classe == Classe::Logique) &&
+                                         valeur.estScalaire())) {
+            if (!uniformeLu) o.uniforme = valeur.vrai();   // la dernière l'emporte
+            uniformeLu = true;
+        } else if (designe("errorhandler", valeur.classe == Classe::Fonction)) {
+            if (!gestionnaireLu) o.gestionnaire = valeur;
+            gestionnaireLu = true;
+        } else {
+            break;
         }
+        o.finDonnees -= 2;
     }
     return o;
 }
@@ -370,11 +379,59 @@ FONCTION(fnRun) {
         std::string valeur;
         ~RestaurerFichier() { moteur.fichierCourant = valeur; }
     } restaurerFichier{it, fichierPrecedent};
+    // Ce que le script importe ne reste pas à l'appelant.
+    struct RestaurerImportations {
+        Portee& portee;
+        std::shared_ptr<const std::vector<std::string>> valeur;
+        ~RestaurerImportations() { portee.importations = valeur; }
+    } restaurerImportations{it.portee(), it.portee().importations};
+    it.portee().importations.reset();
     // « return » dans le script arrete le script, comme quand on l'appelle
     // par son nom ; il ne quitte pas la fonction qui a appele « run ».
     try {
         it.executerTexte(tampon.str(), chemin);
     } catch (RetourFonction&) {
+    }
+    return {};
+}
+
+// import paquet.f ; import paquet.* ; L = import. L'instruction elle-même est
+// notée à l'analyse, pour toute la fonction ; ici, on vérifie que le nom
+// existe, et l'on complète la liste de l'espace de travail de base.
+FONCTION(fnImport) {
+    auto& liste = it.portee().importations;
+    if (args.empty()) {
+        std::vector<Valeur> noms;
+        if (liste)
+            for (const auto& n : *liste) noms.push_back(Valeur::texte(n));
+        Valeur c = Valeur::celluleLigne(noms);
+        c.dims = {(int)noms.size(), noms.empty() ? 0 : 1};
+        if (nargout > 0) return {c};
+        for (const auto& n : noms) it.sortie() << n.versTexte() << "\n";
+        return {};
+    }
+    for (const auto& a : args) {
+        const std::string nom = a.versTexte();
+        if (!importationValide(nom)) {
+            it.appeler("warning",
+                       {Valeur::texte("MATLAB:import:InvalidName"), Valeur::texte("%s"),
+                        Valeur::texte("The import statement 'import " + nom +
+                                      "' has no effect. Import arguments must be qualified "
+                                      "names, such as 'ns.name' or 'ns.*'.")},
+                       0);
+            continue;
+        }
+        if (nom.compare(0, 5, "java.") == 0)
+            erreur("MATLAB:import:NoJava",
+                   "Import argument '" + nom + "' cannot be found: MatLibre has no Java.");
+        if (nom.back() != '*' && !it.nomCompletExiste(nom))
+            erreur("MATLAB:import:NotFound",
+                   "Import argument '" + nom + "' cannot be found or cannot be imported.");
+        if (liste && std::find(liste->begin(), liste->end(), nom) != liste->end()) continue;
+        auto neuve = std::make_shared<std::vector<std::string>>();
+        if (liste) *neuve = *liste;
+        neuve->push_back(nom);
+        liste = neuve;
     }
     return {};
 }
@@ -587,6 +644,15 @@ FONCTION(fnIsvarname) {
     return {Valeur::booleen(ok)};
 }
 
+// Ce que déclare une fonction : négatif quand elle prend varargin, à moins
+// qu'un bloc « arguments » ne le déclare (« the number of declared
+// positional arguments in the function definition as a non-negative value »,
+// page nargin).
+static double entreesDeclarees(const FonctionUtilisateur& f) {
+    if (f.validation && f.validation->entreesDeclarees) return f.validation->positionnels();
+    return (double)f.entrees.size() * (f.variadiqueEntree() ? -1 : 1);
+}
+
 FONCTION(fnNarginFn) {
     INUTILISE
     if (args.empty()) return {Valeur::scalaire(it.portee().nargin)};
@@ -598,18 +664,16 @@ FONCTION(fnNarginFn) {
         if (f.genre == Fonction::Anonyme)
             return {Valeur::scalaire((double)f.parametres.size())};
         if (f.genre == Fonction::Utilisateur && f.utilisateur)
-            return {Valeur::scalaire((double)f.utilisateur->entrees.size() *
-                                     (f.utilisateur->variadiqueEntree() ? -1 : 1))};
+            return {Valeur::scalaire(entreesDeclarees(*f.utilisateur))};
         auto declaree = it.fonctionFichier(f.nom);
         if (declaree)
-            return {Valeur::scalaire((double)declaree->entrees.size() *
-                                     (declaree->variadiqueEntree() ? -1 : 1))};
+            return {Valeur::scalaire(entreesDeclarees(*declaree))};
         return {Valeur::scalaire(-1)};
     }
     // nargin('nom') : nombre d'entrées déclarées.
     auto f = it.fonctionFichier(args[0].versTexte());
     if (!f) return {Valeur::scalaire(-1)};
-    return {Valeur::scalaire((double)f->entrees.size() * (f->variadiqueEntree() ? -1 : 1))};
+    return {Valeur::scalaire(entreesDeclarees(*f))};
 }
 
 FONCTION(fnNargoutFn) {
@@ -691,6 +755,8 @@ void enregistrerFonctionnel(Interpreteur& it) {
     it.enregistrer("arrayfun", fnArrayfun, "fonctionnel", "arrayfun  Applique a chaque element.");
     it.enregistrer("structfun", fnStructfun, "fonctionnel", "structfun  Applique a chaque champ.");
     it.enregistrer("eval", fnEval, "fonctionnel", "eval  Evalue du code.");
+    it.enregistrer("import", fnImport, "fonctionnel",
+                   "import  Donne accès par leur nom court aux membres d'un paquet.");
     it.enregistrer("run", fnRun, "fonctionnel",
                    "run  Execute un script, meme hors du chemin de recherche.");
     it.enregistrer("evalc", fnEvalc, "fonctionnel", "evalc  Evalue et capture l'affichage.");

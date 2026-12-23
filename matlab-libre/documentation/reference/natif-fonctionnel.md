@@ -240,6 +240,34 @@ FUNCTIONS  Renseignements sur une poignée de fonction.
     Voir aussi FUNC2STR, STR2FUNC, FEVAL, CLASS.
 ```
 
+## `import`
+
+```
+IMPORT  Appelle par leur nom court les membres d'un paquet.
+    import PAQUET.NOM donne accès à la fonction ou à la classe PAQUET.NOM
+    par son seul nom ; import PAQUET.* à tout ce que contient le paquet ;
+    import PAQUET.Classe.methode à une méthode statique.
+    L = import rend la liste des importations, dans une colonne de cellules.
+
+    Une importation vaut pour toute la fonction où elle est écrite, ses
+    fonctions imbriquées comprises, pour le script, ou pour la ligne de
+    commande, où « clear import » l'oublie. Un nom importé en toutes lettres
+    passe avant toute autre fonction ; ceux d'un « * », après les fonctions
+    locales du fichier.
+
+    Syntaxe
+       import paquet.nom
+       import paquet.*
+       import
+       L = import
+
+    Exemples
+       import matlab.lang.makeValidName
+       makeValidName('a b')           % 'aB'
+
+    Voir aussi WHICH, EXIST, PATH, CLASS.
+```
+
 ## `inputname`
 
 ```
@@ -361,25 +389,23 @@ ONCLEANUP  Tâche à exécuter en quittant la portée.
     chaque sortie possible, et une erreur non prévue laisserait la
     ressource ouverte.
 
-    Les tâches d'une même portée s'exécutent dans l'ordre inverse de leur
+    La tâche suit la vie de l'objet : effacer la variable, ou y ranger autre
+    chose, l'exécute aussitôt ; une fonction qui rend l'objet la laisse à
+    qui le reçoit. Dans un script, l'objet reste dans l'espace de travail :
+    c'est CLEAR qui déclenche la tâche, non la fin du script.
+
+    Les tâches d'une même fonction s'exécutent dans l'ordre inverse de leur
     création : la dernière posée est la première défaite, comme une pile.
     Une tâche qui échoue n'empêche pas les autres de s'exécuter.
-
-    MATLAB en fait un objet dont le destructeur agit, si bien qu'effacer
-    la variable déclenche le nettoyage aussitôt. Ici c'est la portée qui
-    porte la liste : le nettoyage a lieu à la fin de la fonction, non à
-    l'effacement de la variable. La différence ne se voit pas dans l'usage
-    courant, et elle est dite ici plutôt que laissée à découvrir.
 
     Syntaxe
        c = onCleanup(@() instruction)
 
     Exemples
        % Dans une fonction : « c = onCleanup(@() fclose(f)); » ferme le
-       % fichier quoi qu'il arrive. Ici, au plus haut niveau, la tache
-       % s'inscrit et l'objet rendu le montre.
-       c = onCleanup(@() 1);
-       strcmp(class(c), 'onCleanup')
+       % fichier quoi qu'il arrive. Au plus haut niveau, CLEAR la declenche.
+       c = onCleanup(@() disp('fini'));
+       clear c                        % affiche « fini »
 
     Voir aussi TRY, FCLOSE, FUNCTION_HANDLE, CLEAR.
 ```

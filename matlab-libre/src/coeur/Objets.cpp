@@ -114,6 +114,8 @@ void Interpreteur::conclureHeritage(DefinitionClasse& def,
         for (const auto& kv : parent->attributsProprietes)
             if (!contient(propresProprietes, kv.first) && !def.attributsProprietes.count(kv.first))
                 def.attributsProprietes[kv.first] = kv.second;
+        for (const auto& kv : parent->validations)
+            if (!contient(propresProprietes, kv.first)) def.validations.insert(kv);
         for (const auto& kv : parent->methodesAbstraites)
             if (!def.methodesAbstraites.count(kv.first))
                 def.methodesAbstraites[kv.first] = kv.second;
@@ -425,6 +427,14 @@ Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& ex
         if (valeurNommee(expression->texte, v) && !nomMasque(def, expression->texte))
             return v;
     }
+    auto portee = std::make_shared<Portee>();
+    portee->nomFonction = def.nom;
+    portee->fonction = contexteDeClasse(def);
+    GardePortee garde(*this, portee);
+    return evaluer(expression);
+}
+
+std::shared_ptr<FonctionUtilisateur> Interpreteur::contexteDeClasse(DefinitionClasse& def) {
     if (!def.contexteDefauts) {
         def.contexteDefauts = std::make_shared<FonctionUtilisateur>();
         def.contexteDefauts->nom = def.nom;
@@ -435,11 +445,7 @@ Valeur Interpreteur::evaluerDansClasse(DefinitionClasse& def, const NoeudPtr& ex
         def.contexteDefauts->fichier = def.fichier;
         def.contexteDefauts->voisines = def.fonctionsLocales;
     }
-    auto portee = std::make_shared<Portee>();
-    portee->nomFonction = def.nom;
-    portee->fonction = def.contexteDefauts;
-    GardePortee garde(*this, portee);
-    return evaluer(expression);
+    return def.contexteDefauts;
 }
 
 Valeur Interpreteur::evaluerDefaut(DefinitionClasse& def, const std::string& nom,
@@ -471,8 +477,26 @@ Valeur Interpreteur::evaluerDefaut(DefinitionClasse& def, const std::string& nom
     // L'expression est celle de la classe déclarante, non la copie que la
     // sous-classe en a reçue : rangée là, la valeur doit être la sienne.
     auto propre = classe.defauts.find(nom);
-    Valeur valeur = evaluerDansClasse(
-        classe, propre != classe.defauts.end() && propre->second ? propre->second : expression);
+    const NoeudPtr ecrite =
+        propre != classe.defauts.end() && propre->second ? propre->second : expression;
+    // Sans valeur écrite, celle que donnent la classe et la taille
+    // déclarées ; l'une et l'autre passent la validation de la propriété.
+    Valeur valeur;
+    auto declaree = classe.validations.find(nom);
+    if (ecrite) valeur = evaluerDansClasse(classe, ecrite);
+    else if (declaree != classe.validations.end()) valeur = defautImplicite(*declaree->second);
+    // Une classe sans valeur vide ici (un composant graphique, handle,
+    // function_handle) : la propriété reste vide jusqu'à sa première écriture.
+    const bool enAttente = !ecrite && valeur.classe == Classe::Double && valeur.estVide() &&
+                           declaree != classe.validations.end() &&
+                           !declaree->second->classe.empty() &&
+                           declaree->second->classe != "double";
+    if (declaree != classe.validations.end() && !enAttente) {
+        const std::string situation = std::string("Error using ") + (ecrite ? "" : "implicit ") +
+                                      "default value of property '" + nom + "' of class '" +
+                                      classe.nom + "'. ";
+        valeur = validerPropriete(classe, nom, valeur, situation, situation);
+    }
     // Une évaluation qui en a fait une autre de la même propriété (une
     // valeur par défaut qui construit sa classe) garde la première rangée.
     auto rangee = classe.defautsEvalues.emplace(nom, std::move(valeur));
@@ -689,6 +713,7 @@ std::function<bool(Interpreteur&, const Valeur&, const std::string&, const Valeu
 std::function<bool(Interpreteur&, const Valeur&, const std::string&, Valeur&)>
     crochetLirePropriete;
 std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
+std::function<void(Interpreteur&, const Valeur&)> crochetDestruction;
 std::function<bool(Interpreteur&, const Valeur&, Valeur&)> crochetVueGraphique;
 std::function<void(Interpreteur&, const Valeur&, const std::string&, const char*)>
     crochetEvenementPropriete;
@@ -739,9 +764,18 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
         // fois, pas de nouveau pour l'écriture que fait l'accesseur.
         std::string accesseur = "set." + nom;
         const bool signaler = observee(def, objet, nom, true) && !dansAccesseur(accesseur);
+        // La validation précède l'accesseur : il reçoit la valeur convertie.
+        Valeur validee;
+        const bool controlee = !def->validations.empty() && def->validations.count(nom);
+        if (controlee) {
+            const std::string situation =
+                "Error setting property '" + nom + "' of class '" + objet.nomObjet + "'";
+            validee = validerPropriete(*def, nom, valeur, situation + ":\n", situation + ". ");
+        }
+        const Valeur& ecrite = controlee ? validee : valeur;
         if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreSet");
         if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
-            auto r = appelerMethode(objet, accesseur, {valeur}, 1);
+            auto r = appelerMethode(objet, accesseur, {ecrite}, 1);
             if (!r.empty()) {
                 Valeur o = r[0];
                 o.classe = Classe::Objet;
@@ -750,7 +784,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
                 objet = o;
             }
         } else {
-            objet.poserChamp(nom, valeur, 0);
+            objet.poserChamp(nom, ecrite, 0);
         }
         if (signaler) crochetEvenementPropriete(*this, objet, nom, "PostSet");
         return objet;
@@ -878,11 +912,7 @@ Valeur Interpreteur::membreEnumeration(const std::shared_ptr<DefinitionClasse>& 
         membre.poserChamp(champMembre, Valeur::texte(nom));
         membre.poserChamp(champValeurEnum, convertirValeurVers(args[0], base));
         for (const auto& p : def->ordreProprietes) {
-            Valeur defaut = Valeur::vide();
-            auto itd = def->defauts.find(p);
-            if (itd != def->defauts.end() && itd->second)
-                defaut = evaluerDefaut(*def, p, itd->second);
-            membre.poserChamp(p, defaut);
+            membre.poserChamp(p, valeurInitiale(*def, p));
         }
     } else {
         // les arguments vont au constructeur, qui pose les propriétés

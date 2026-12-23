@@ -10,5 +10,5 @@ function mustBeNonnegative(a)
 %
 %   Voir aussi MUSTBEPOSITIVE, MUSTBENONPOSITIVE, VALIDATEATTRIBUTES.
     matlibre_valider(all(a(:) >= 0), 'MATLAB:validators:mustBeNonnegative', ...
-                     'La valeur doit être positive ou nulle.');
+                     'Value must be nonnegative.');
 end
