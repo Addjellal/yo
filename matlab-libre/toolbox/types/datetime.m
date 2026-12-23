@@ -299,7 +299,8 @@ classdef datetime
                                     % Un tour de plus : le décalage
                                     % d'arrivée se juge sur l'heure locale
                                     % d'arrivée, pas sur l'instant nu.
-                                    arrivee = datetime.decalageZone(nouveau, instant + arrivee / 24);
+                                    arrivee = datetime.decalageZone(nouveau, ...
+                                                                    instant + arrivee / 24);
                                     % Ajouter la différence d'un coup évite
                                     % la double erreur d'arrondi d'un
                                     % retrait suivi d'un ajout.
@@ -812,17 +813,23 @@ classdef datetime
             %ANALYSERFORMAT Lit une date en suivant un format documenté.
             c = struct('Year', 0, 'Month', 1, 'Day', 1, 'Hour', 0, 'Minute', 0, 'Second', 0);
             i = 1; k = 1;
+            apresMidi = [];
+            fraction = 0;
             noms = {'January', 'February', 'March', 'April', 'May', 'June', 'July', ...
                     'August', 'September', 'October', 'November', 'December'};
             while k <= numel(format)
                 jeton = datetime.jetonSuivant(format, k);
                 largeur = numel(jeton);
                 switch jeton
-                    case {'uuuu', 'yyyy'}
-                        c.Year = str2double(texte(i:i + 3)); i = i + 4;
                     case {'uu', 'yy'}
-                        a = str2double(texte(i:i + 1)); i = i + 2;
+                        [a, i] = datetime.lireNombre(texte, i, 2, 2, format);
                         if a < 50, c.Year = 2000 + a; else, c.Year = 1900 + a; end
+                    case 'a'
+                        if i + 1 > numel(texte) || ~any(strcmpi(texte(i:i + 1), {'AM', 'PM'}))
+                            datetime.illisible(texte, format);
+                        end
+                        apresMidi = strcmpi(texte(i:i + 1), 'PM');
+                        i = i + 2;
                     case 'MMMM'
                         trouve = 0;
                         for m = 1:12
@@ -831,37 +838,95 @@ classdef datetime
                                 c.Month = m; i = i + n; trouve = 1; break
                             end
                         end
-                        if ~trouve
-                            error('MATLAB:datetime:ParseErr', ...
-                                  'Unable to parse ''%s'' with format ''%s''.', texte, format);
-                        end
+                        if ~trouve, datetime.illisible(texte, format); end
                     case 'MMM'
-                        for m = 1:12
-                            if strcmpi(texte(i:i + 2), noms{m}(1:3)), c.Month = m; break, end
+                        m = 0;
+                        if i + 2 <= numel(texte)
+                            m = find(strcmpi(cellfun(@(nom) nom(1:3), noms, ...
+                                                     'UniformOutput', false), ...
+                                             texte(i:i + 2)), 1);
                         end
+                        if isempty(m) || m == 0, datetime.illisible(texte, format); end
+                        c.Month = m;
                         i = i + 3;
-                    case 'MM', c.Month = str2double(texte(i:i + 1)); i = i + 2;
-                    case 'dd', c.Day = str2double(texte(i:i + 1)); i = i + 2;
-                    case 'HH', c.Hour = str2double(texte(i:i + 1)); i = i + 2;
-                    case 'mm', c.Minute = str2double(texte(i:i + 1)); i = i + 2;
-                    case 'ss', c.Second = str2double(texte(i:i + 1)); i = i + 2;
-                    case 'SSS'
-                        c.Second = c.Second + str2double(texte(i:i + 2)) / 1000; i = i + 3;
+                    case {'MM', 'M', 'dd', 'd', 'HH', 'H', 'hh', 'h', 'mm', 'm', 'ss', 's'}
+                        % Un ou deux chiffres pour « M », deux pour « MM ».
+                        [a, i] = datetime.lireNombre(texte, i, largeur, 2, format);
+                        champs = struct('M', 'Month', 'd', 'Day', 'H', 'Hour', 'h', 'Hour', ...
+                                        'm', 'Minute', 's', 'Second');
+                        c.(champs.(jeton(1))) = a;
                     otherwise
-                        i = i + largeur;   % séparateur littéral
+                        switch jeton(1)
+                            case {'u', 'y'}
+                                [c.Year, i] = datetime.lireNombre(texte, i, min(largeur, 4), ...
+                                                                  max(largeur, 4), format);
+                            case 'S'
+                                debut = i;
+                                [a, i] = datetime.lireNombre(texte, i, largeur, largeur, format);
+                                fraction = a / 10 ^ (i - debut);
+                            otherwise   % séparateur littéral
+                                i = i + numel(datetime.litteral(jeton));
+                        end
                 end
                 k = k + largeur;
             end
-            s = matlibre_ymd2num(c.Year, c.Month, c.Day, c.Hour, c.Minute, c.Second);
+            if ~isempty(apresMidi), c.Hour = mod(c.Hour, 12) + 12 * apresMidi; end
+            s = matlibre_ymd2num(c.Year, c.Month, c.Day, c.Hour, c.Minute, c.Second + fraction);
+        end
+
+        function [a, i] = lireNombre(texte, i, mini, maxi, format)
+            % Un nombre de MINI à MAXI chiffres, et la place qui le suit.
+            fin = i;
+            while fin <= numel(texte) && fin - i < maxi && any(texte(fin) == '0':'9')
+                fin = fin + 1;
+            end
+            if fin - i < mini, datetime.illisible(texte, format); end
+            a = str2double(texte(i:fin - 1));
+            i = fin;
+        end
+
+        function illisible(texte, format)
+            error('MATLAB:datetime:ParseErr', ...
+                  'Unable to parse ''%s'' with format ''%s''.', texte, format);
         end
 
         function j = jetonSuivant(format, k)
             car = format(k);
             n = 1;
+            if car == ''''
+                % Un texte entre apostrophes ; doublée, l'apostrophe y est
+                % elle-même.
+                while k + n <= numel(format)
+                    if format(k + n) ~= ''''
+                        n = n + 1;
+                    elseif n > 1 && k + n < numel(format) && format(k + n + 1) == ''''
+                        n = n + 2;
+                    else
+                        n = n + 1;
+                        break;
+                    end
+                end
+                j = format(k:k + n - 1);
+                return;
+            end
             while k + n <= numel(format) && format(k + n) == car
                 n = n + 1;
             end
             j = format(k:k + n - 1);
+        end
+
+        function t = litteral(jeton)
+            % Ce qu'écrit un morceau de format qui n'est pas un champ.
+            t = jeton;
+            if jeton(1) == ''''
+                if strcmp(jeton, '''''')
+                    t = '''';
+                elseif jeton(end) == ''''
+                    t = strrep(jeton(2:end - 1), '''''', '''');
+                else
+                    t = strrep(jeton(2:end), '''''', '''');
+                end
+            end
         end
 
         function s = limite(c, unite, serie, fin)
@@ -936,31 +1001,46 @@ classdef datetime
                      'Saturday'};
             m = max(1, min(12, c(2)));
             js = matlibre_weekday(serie);
+            % La série garde l'heure à quelques microsecondes près.
+            secondes = round(c(6), 5);
+            if secondes >= 60, secondes = c(6); end
             s = '';
             k = 1;
             while k <= numel(format)
                 jeton = datetime.jetonSuivant(format, k);
                 k = k + numel(jeton);
+                n = numel(jeton);
                 switch jeton
-                    case {'uuuu', 'yyyy'}, s = [s sprintf('%04d', c(1))];
-                    case {'uu', 'yy'},     s = [s sprintf('%02d', mod(c(1), 100))];
+                    case {'uu', 'yy'}, s = [s sprintf('%02d', mod(c(1), 100))];
+                    case 'MMMMM', s = [s noms{m}(1)];
                     case 'MMMM', s = [s noms{m}];
                     case 'MMM',  s = [s noms{m}(1:3)];
-                    case 'MM',   s = [s sprintf('%02d', c(2))];
-                    case 'M',    s = [s sprintf('%d', c(2))];
-                    case 'dd',   s = [s sprintf('%02d', c(3))];
-                    case 'd',    s = [s sprintf('%d', c(3))];
-                    case 'EEEE', s = [s jours{js}];
-                    case 'EEE',  s = [s jours{js}(1:3)];
-                    case 'HH',   s = [s sprintf('%02d', c(4))];
-                    case 'H',    s = [s sprintf('%d', c(4))];
-                    case 'hh',   s = [s sprintf('%02d', mod(c(4) - 1, 12) + 1)];
-                    case 'mm',   s = [s sprintf('%02d', c(5))];
-                    case 'ss',   s = [s sprintf('%02d', floor(c(6)))];
-                    case 'SSS',  s = [s sprintf('%03d', round(mod(c(6), 1) * 1000))];
+                    case {'MM', 'M'}, s = [s sprintf('%0*d', n, c(2))];
+                    case 'QQQ',  s = [s sprintf('Q%d', ceil(m / 3))];
+                    case {'QQ', 'Q'}, s = [s sprintf('%0*d', n, ceil(m / 3))];
+                    case {'dd', 'd'}, s = [s sprintf('%0*d', n, c(3))];
+                    case {'DDD', 'DD', 'D'}
+                        s = [s sprintf('%0*d', n, floor(serie) - matlibre_ymd2num(c(1), 1, 1) + 1)];
+                    case {'eeeee', 'EEEEE'}, s = [s jours{js}(1)];
+                    case {'eeee', 'EEEE'}, s = [s jours{js}];
+                    case {'eee', 'EEE'}, s = [s jours{js}(1:3)];
+                    case {'ee', 'e'}, s = [s sprintf('%0*d', n, js)];
+                    case {'HH', 'H'}, s = [s sprintf('%0*d', n, c(4))];
+                    case {'hh', 'h'}, s = [s sprintf('%0*d', n, mod(c(4) - 1, 12) + 1)];
+                    case {'mm', 'm'}, s = [s sprintf('%0*d', n, c(5))];
+                    case {'ss', 's'}, s = [s sprintf('%0*d', n, floor(secondes))];
                     case 'a'
                         if c(4) < 12, s = [s 'AM']; else, s = [s 'PM']; end
-                    otherwise,   s = [s jeton];
+                    otherwise
+                        switch jeton(1)
+                            case {'u', 'y'}, s = [s sprintf('%0*d', n, c(1))];
+                            case 'S'
+                                % Les décimales sont coupées, non arrondies :
+                                % SSS montre 6.123 pour 6.12345.
+                                decimales = sprintf('%.9f', mod(secondes, 1));
+                                s = [s decimales(3:min(end, 2 + n))];
+                            otherwise, s = [s datetime.litteral(jeton)];
+                        end
                 end
             end
         end
