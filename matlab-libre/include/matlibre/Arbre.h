@@ -43,6 +43,9 @@ struct Noeud {
     TypeN type = TypeN::Rien;
     std::string texte;              // nom, opérateur, littéral
     double nombre = 0.0;
+    // « 0x2A », « 0b101s8 » : la valeur entière du littéral, dont TEXTE garde
+    // l'écriture.
+    std::shared_ptr<const Valeur> constante;
     bool imaginaire = false;
     bool afficher = false;          // instruction sans point-virgule
     bool drapeau = false;           // « else » présent, « otherwise » présent…
@@ -72,7 +75,7 @@ struct Noeud {
         unsigned char h = 0;
         auto ajouter = [&h](const NoeudPtr& e) {
             const unsigned char d =
-                !e || (e->type == TypeN::Nombre && e->imaginaire) ? 0
+                !e || (e->type == TypeN::Nombre && (e->imaginaire || e->constante)) ? 0
                 : e->type == TypeN::Nombre || e->type == TypeN::Ident ? 1
                                                                       : e->direct;
             h = std::max(h, d);

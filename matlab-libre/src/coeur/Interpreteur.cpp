@@ -2931,6 +2931,7 @@ Valeur Interpreteur::evaluer(const NoeudPtr& n) {
     // serrée, c'est l'essentiel du coût.
     switch (n->type) {
         case TypeN::Nombre:
+            if (n->constante) return *n->constante;
             if (n->imaginaire) return Valeur::complexe(0.0, n->nombre);
             return Valeur::scalaire(n->nombre);
         case TypeN::Litteral: return Valeur::texte(n->texte);
@@ -3175,7 +3176,7 @@ bool Interpreteur::reelDirect(const Noeud& n, double& r, bool& logique) const {
     switch (n.type) {
         case TypeN::Nombre:
             r = n.nombre;
-            return !n.imaginaire;
+            return !n.imaginaire && !n.constante;
         case TypeN::Ident: {
             const Valeur* v = trouverVariable(n.texte);
             if (!v || !reel(*v) || v->re.size() != 1 || v->dims.size() != 2) return false;
@@ -3677,6 +3678,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
 std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
     switch (n->type) {
         case TypeN::Nombre: {
+            if (n->constante) return {*n->constante};
             if (n->imaginaire) return {Valeur::complexe(0.0, n->nombre)};
             return {Valeur::scalaire(n->nombre)};
         }

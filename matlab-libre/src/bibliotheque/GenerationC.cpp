@@ -17,6 +17,7 @@
 #include <sstream>
 
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 
@@ -641,6 +642,18 @@ Expression Traducteur::traduire(const NoeudPtr& n) {
     if (!n) refuser("an empty expression", 0);
     switch (n->type) {
         case TypeN::Nombre: {
+            if (n->constante) {  // « 0x2A » : un entier de sa classe
+                const TypeC te = typeDepuisTexte(n->constante->classeNom(), 1, 1, false);
+                const Int128 x = entierExact(*n->constante, 0);
+                const bool signe = n->constante->classe == Classe::Int64;
+                const std::string code =
+                    signe && x == -((Int128)1 << 63)
+                        ? "-9223372036854775807LL - 1"
+                        : texteEntier(x) + (n->constante->classe == Classe::UInt64 ? "ULL"
+                                            : signe                                ? "LL"
+                                                                                   : "");
+                return scalaire("((" + te.nomC() + ")(" + code + "))", te);
+            }
             std::ostringstream o;
             o.precision(17);
             o << n->nombre;

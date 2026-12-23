@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <set>
 
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 
 namespace matlibre {
@@ -1692,6 +1694,16 @@ NoeudPtr Analyseur::primaire() {
             auto n = Noeud::creer(TypeN::Nombre);
             n->nombre = t.nombre;
             n->imaginaire = t.imaginaire;
+            if (t.entier) {
+                n->texte = t.texte;
+                const bool signe = t.classe == Classe::Int8 || t.classe == Classe::Int16 ||
+                                   t.classe == Classe::Int32 || t.classe == Classe::Int64;
+                const Int128 x = signe ? (Int128)(std::int64_t)t.bits : (Int128)t.bits;
+                Valeur v = classe64(t.classe) ? valeurEntiers64(t.classe, {1, 1}, {x})
+                                              : Valeur::scalaire(t.nombre);
+                v.classe = t.classe;
+                n->constante = std::make_shared<const Valeur>(std::move(v));
+            }
             n->ligne = t.ligne;
             avancer();
             return n;

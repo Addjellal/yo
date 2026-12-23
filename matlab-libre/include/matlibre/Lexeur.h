@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "matlibre/Valeur.h"
+
 namespace matlibre {
 
 enum class Genre {
@@ -31,6 +33,11 @@ struct Jeton {
     std::string texte;
     double nombre = 0.0;
     bool imaginaire = false;
+    // « 0x2A », « 0b101s8 » : un entier, ses 64 bits et sa classe. TEXTE est
+    // alors ce qui est écrit.
+    bool entier = false;
+    unsigned long long bits = 0;
+    Classe classe = Classe::Double;
     int ligne = 1;
     int colonne = 1;
     bool espaceAvant = false;
@@ -49,6 +56,7 @@ public:
     std::vector<Jeton> analyser();
 
 private:
+    void lireEntierLitteral(Jeton& j);
     std::string src_;
     std::size_t i_ = 0;
     int ligne_ = 1;

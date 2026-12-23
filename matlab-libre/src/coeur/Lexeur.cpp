@@ -1,6 +1,7 @@
 #include "matlibre/Lexeur.h"
 
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <set>
@@ -48,6 +49,61 @@ bool Lexeur::finLigneCommentaire() {
 
 static bool estDebutIdent(char c) { return std::isalpha((unsigned char)c) || c == '_'; }
 static bool estIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
+
+// « 0x2A », « 0b101010 », « 0xFFs8 » (page « Specify Hexadecimal and Binary
+// Numbers ») : « By default, MATLAB stores the number as the smallest
+// unsigned integer type that can accommodate it » ; un suffixe u8 à u64, s8
+// à s64 fixe la classe, un nombre signé s'écrivant « in two's complement
+// form ». La page ne dit rien d'un nombre qui n'y tient pas : il est refusé.
+void Lexeur::lireEntierLitteral(Jeton& j) {
+    const bool hexa = suivant() == 'x' || suivant() == 'X';
+    const std::size_t debut = i_;
+    avancer(2);
+    unsigned long long bits = 0;
+    bool deborde = false;
+    while (hexa ? std::isxdigit((unsigned char)actuel()) != 0
+                : actuel() == '0' || actuel() == '1') {
+        const char c = actuel();
+        const unsigned chiffre = std::isdigit((unsigned char)c)
+                                     ? (unsigned)(c - '0')
+                                     : (unsigned)(std::tolower((unsigned char)c) - 'a' + 10);
+        const int decalage = hexa ? 4 : 1;
+        if (bits >> (64 - decalage)) deborde = true;
+        bits = (bits << decalage) | chiffre;
+        avancer();
+    }
+    static const Classe nonSignees[] = {Classe::UInt8, Classe::UInt16, Classe::UInt32,
+                                        Classe::UInt64};
+    static const Classe signees[] = {Classe::Int8, Classe::Int16, Classe::Int32, Classe::Int64};
+    int rang = -1;
+    bool signe = false;
+    if (actuel() == 'u' || actuel() == 's') {
+        static const char* tailles[] = {"8", "16", "32", "64"};
+        for (int k = 0; k < 4 && rang < 0; ++k) {
+            const std::size_t l = std::strlen(tailles[k]);
+            if (src_.compare(i_ + 1, l, tailles[k]) == 0 && !estIdent(suivant((int)l + 1))) {
+                rang = k;
+                signe = actuel() == 's';
+                avancer((int)l + 1);
+            }
+        }
+    }
+    j.texte = src_.substr(debut, i_ - debut);
+    const bool choisie = rang >= 0;
+    if (!choisie)
+        for (rang = 0; rang < 3 && (bits >> (8 << rang)) != 0;) ++rang;
+    const int taille = 8 << rang;
+    if (deborde || (choisie && taille < 64 && (bits >> taille) != 0))
+        erreur("MatLibre:litteral:depassement",
+               "The number '" + j.texte + "' does not fit in " +
+                   (choisie ? "the integer type of its suffix." : "64 bits."));
+    if (signe && taille < 64 && (bits >> (taille - 1)) != 0) bits |= ~0ULL << taille;
+    j.genre = Genre::Nombre;
+    j.entier = true;
+    j.bits = bits;
+    j.classe = signe ? signees[rang] : nonSignees[rang];
+    j.nombre = signe ? (double)(std::int64_t)bits : (double)bits;
+}
 
 std::vector<Jeton> Lexeur::analyser() {
     std::vector<Jeton> jetons;
@@ -146,24 +202,11 @@ std::vector<Jeton> Lexeur::analyser() {
         if (std::isdigit((unsigned char)c) ||
             (c == '.' && std::isdigit((unsigned char)suivant()))) {
             std::string s;
-            if (c == '0' && (suivant() == 'x' || suivant() == 'X')) {
-                avancer(2);
-                std::string h;
-                while (std::isxdigit((unsigned char)actuel())) { h += actuel(); avancer(); }
-                j.genre = Genre::Nombre;
-                j.nombre = (double)std::strtoull(h.c_str(), nullptr, 16);
-                j.texte = "0x" + h;
-                jetons.push_back(j);
-                continue;
-            }
-            if (c == '0' && (suivant() == 'b' || suivant() == 'B') &&
-                (suivant(2) == '0' || suivant(2) == '1')) {
-                avancer(2);
-                std::string h;
-                while (actuel() == '0' || actuel() == '1') { h += actuel(); avancer(); }
-                j.genre = Genre::Nombre;
-                j.nombre = (double)std::strtoull(h.c_str(), nullptr, 2);
-                j.texte = "0b" + h;
+            if (c == '0' && (((suivant() == 'x' || suivant() == 'X') &&
+                              std::isxdigit((unsigned char)suivant(2))) ||
+                             ((suivant() == 'b' || suivant() == 'B') &&
+                              (suivant(2) == '0' || suivant(2) == '1')))) {
+                lireEntierLitteral(j);
                 jetons.push_back(j);
                 continue;
             }
