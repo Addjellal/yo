@@ -114,7 +114,7 @@ function h = installer(script, chemin)
     nom = sprintf('matlibre_mfb_%d', empreinte);
     dossier = fullfile(tempdir(), 'matlibre_blocs_fonction');
     if ~exist(dossier, 'dir')
-        mkdir(dossier);
+        [~, ~] = mkdir(dossier);   % un autre MatLibre a pu le créer entre-temps
     end
     chemins = strsplit(path(), pathsep());
     if ~any(strcmp(chemins, dossier))

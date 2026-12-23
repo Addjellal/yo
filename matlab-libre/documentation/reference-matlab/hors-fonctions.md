@@ -195,7 +195,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `InferiorClasses` n'y est pas lu, et une cellule ou une structure, dont
   la page ne dit rien de précis, se joint comme avant. Un tableau
   hétérogène (`matlab.mixin.Heterogeneous`) existe pour les objets
-  poignées, sous le nom de leur superclasse commune ; pour des objets
+  poignées, sous le nom de leur superclasse commune, dont il montre les
+  propriétés visibles ; un tableau vide s'y joint ; pour des objets
   valeurs, il se réduit encore à une structure, et `convertObject` et
   `getDefaultScalarElement` ne sont pas appelés. Un fichier MAT rend un tableau d'objets poignées neufs ;
   une même poignée rangée deux fois en donne deux.
@@ -242,14 +243,64 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   rien ; une sous-classe d'`MException` levée par `throw` arrive avec sa classe
   et ses propriétés. Le lanceur fait du dossier d'un groupe de tests le dossier
   courant et l'ajoute au chemin le temps de le lancer ; une assertion
-  fatale laisse passer les rangements, écrit les diagnostics notés, puis
-  lève l'erreur ; un échec dans `TestClassTeardown` fait échouer le
-  dernier test de la classe. La table des échecs
-  (`Failure table`) s'affiche avec la mise en forme des tables de
-  MatLibre. Un test d'un dossier `+pkg` se nomme `pkg.Classe/methode`.
-  Manquent : les fixations (`applyFixture`, `SharedTestFixtures`),
-  `onFailure`, les greffons et les rapports, et
-  `TestParameterDefinition`.
+  fatale laisse passer les rangements, puis lève l'erreur ; un échec dans
+  `TestClassTeardown` fait échouer le dernier test de la classe. La table
+  des échecs (`Failure table`) s'affiche avec la mise en forme des tables
+  de MatLibre. Un test d'un dossier `+pkg` se nomme `pkg.Classe/methode`.
+  Un test filtré s'annonce comme sur la page « Assumable » (« X was
+  filtered. », « Test Diagnostic: … »), sans la pile, sauf au niveau de
+  détail `Verbose`. Manque `TestParameterDefinition`.
+- **Fixations de `matlab.unittest`** : `applyFixture`,
+  `createTemporaryFolder`, `getSharedTestFixtures`, l'attribut
+  `SharedTestFixtures` d'une classe et la propriété du même nom d'un
+  `Test`, `forInteractiveUse(…, ApplySharedTestFixtures=true)`,
+  `onFailure` (`IncludingAssumptionFailures`), `applyAndRun`, et dans
+  `matlab.unittest.fixtures` : `Fixture`, dont dérivent les siennes
+  (`setup`, `teardown`, `addTeardown`, `isCompatible`, `needsReset`,
+  `SetupDescription`, `TeardownDescription`), `TemporaryFolderFixture`
+  (`PreservingOnFailure`, `WithSuffix`), `WorkingFolderFixture`,
+  `CurrentFolderFixture`, `PathFixture` (`IncludingSubfolders`,
+  `Position`), `SuppressedWarningsFixture` et
+  `EnvironmentVariableFixture`. Les pages ne disent pas, et c'est un
+  choix d'ici : `teardown` passe avant ce qu'`addTeardown` a noté, et ne
+  passe que si `setup` est allé au bout ; deux fixations d'une même
+  classe se valent si `isCompatible` n'est pas surchargée ; d'une classe
+  à la suivante, dans un même dossier, le lanceur ne démonte que les
+  fixations partagées dont la suivante n'a pas besoin, et toutes en
+  changeant de dossier ; les tests d'une classe dont une fixation partagée
+  ne s'installe pas échouent sans tourner ; un échec dans son démontage
+  est celui du dernier test. Manquent `ProjectFixture` et
+  `UIFigureFixture`.
+- **Lanceur et greffons** : `testrunner` (`"textoutput"`, `"minimal"`),
+  `TestRunner.withTextOutput`, `withDefaultPlugins`,
+  `withNoPlugins`, `addPlugin`, `run`, `PrebuiltFixtures`, les options
+  `OutputDetail`, `LoggingLevel`, `Strict`, `Debug` et `Superclass` de
+  `runtests`, et dans `matlab.unittest.plugins` :
+  `TestRunProgressPlugin`, `DiagnosticsOutputPlugin`,
+  `DiagnosticsRecordingPlugin` (et les enregistrements de
+  `Details.DiagnosticRecord`), `LoggingPlugin`, `StopOnFailuresPlugin`,
+  `FailOnWarningsPlugin`, `XMLPlugin.producingJUnitFormat`,
+  `TAPPlugin.producingVersion13` et `producingOriginalFormat`,
+  `TestReportPlugin.producingHTML`, et `TestRunnerPlugin`, dont dérivent
+  les siens : ses étapes et leurs données (`plugindata`) sont celles des
+  pages, `ResultDetails.append` compris. `generateHTMLReport` écrit un
+  rapport depuis des résultats. Les flux sont ceux de
+  `matlab.automation.streams`, `ToStandardOutput`, `ToFile` et
+  `ToUniqueFile`, aussi sous leurs anciens noms. Les événements des
+  qualifications (`VerificationFailed`…), `ExceptionThrown` et
+  `DiagnosticLogged` s'écoutent, `event.hasListener` dit si quelqu'un le
+  fait, et les diagnostics (`Diagnostic`, `join`,
+  `FunctionHandleDiagnostic`, `DisplayDiagnostic`) sont là. Les pages ne
+  disent pas, et c'est un choix d'ici : le premier greffon ajouté entoure
+  les suivants ; la forme des éléments `error` et `skipped` de JUnit ; le
+  `# SKIP` d'un test sauté en TAP ; la mise en page du rapport HTML ; un
+  rapport JUnit ou HTML s'écrit aussi quand une assertion fatale arrête
+  l'exécution ; `dbquit` rend le dossier et le chemin d'avant, sans passer
+  par les rangements des tests ni démonter les fixations. Manquent les rapports PDF, Word et de couverture
+  (`producingPDF`, `producingDOCX`, `CodeCoveragePlugin`,
+  `ReportCoverageFor`), `runInParallel` et `UseParallel`, les tests d'une
+  dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
+  artefacts, `QualifyingPlugin` et `QualificationContext`.
 - **Tests en fonctions, scripts à sections, paramètres**
   (`matlab.unittest`) : `functiontests(localfunctions)`, avec `setupOnce`,
   `setup`, `teardown`, `teardownOnce` et `TestData` (page
@@ -286,7 +337,29 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   « the exception tree » sans en dire plus. Manquent l'option `Using` et
   les comparateurs d'`IsEqualTo`.
 - **`log` d'un test** : seul le niveau 1 (`Terse`) s'affiche, comme le
-  fait le lanceur par défaut ; il n'y a pas d'option pour en voir plus.
+  fait le lanceur par défaut ; `LoggingLevel` de `runtests` et
+  `LoggingPlugin` en montrent plus.
+- **`diary`** : le journal garde les commandes tapées, sans leur invite,
+  et ce qu'elles affichent, erreurs et avertissements compris ; il
+  s'ajoute à la fin du fichier (page « diary »). Les pages ne disent pas,
+  et c'est un choix d'ici : `diary(nom)` quand un journal est ouvert le
+  ferme et ouvre l'autre ; ce que capture `evalc` n'y va pas.
+- **`mkdir`, `rmdir`** : le statut, le message et l'identifiant des pages ;
+  sans sortie, `mkdir` d'un dossier qui existe avertit, et un échec lève
+  une erreur. Manque `ResolveSymbolicLinks`.
+- **`setenv`, `isenv`, `unsetenv`** : les formes à un nom, un tableau de
+  noms et `missing` ; manquent `setenv` d'un dictionnaire et `getenv` sans
+  argument.
+- **Formats de `datetime`** : les identifiants de la page, à la lecture
+  (`InputFormat`) comme à l'écriture, et le texte entre apostrophes ;
+  manquent l'ère (`G`), `QQQQ`, la semaine du mois (`W`), les fuseaux
+  (`z`, `Z`, `x`, `X`) et `B`. Les décimales de la seconde s'arrêtent à
+  dix microsecondes, ce que tient le numéro de série. Un texte illisible
+  donne `NaT` (page « NaT » : « creates a `NaT` value automatically when it
+  cannot convert text to a `datetime` value ») ; quand aucun ne se lit avec
+  `InputFormat`, une erreur, ce dont les pages ne parlent pas.
+- **`dbstack`** : ce que montre l'exemple de sa page, et `dbstack(n)` ; le
+  second résultat vaut toujours 1, faute de `dbup`.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
   paquet.Classe.statique`, `import` et `L = import`, dans l'ordre de
   préséance de la page « Function Precedence Order » ; une importation

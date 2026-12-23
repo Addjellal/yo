@@ -11,7 +11,7 @@
 
 racine = pwd();
 dossierSortie = fullfile(racine, 'documentation', 'reference');
-mkdir(dossierSortie);
+if ~isfolder(dossierSortie), mkdir(dossierSortie); end
 
 % ------------------------------------------------------------ fonctions natives
 table = matlibre_fonctions();

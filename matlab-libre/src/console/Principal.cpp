@@ -218,12 +218,13 @@ void consoleDebogueur(Interpreteur& it, const std::string& fichier, int ligne) {
         while (!mot.empty() && (mot.back() == ' ' || mot.back() == '\t')) mot.pop_back();
         if (mot == "return") mot = "dbcont";
         if (mot.empty()) continue;
+        it.affichage.noterSaisie(commande + "\n");
         try {
             it.executerTexte(mot, "<debogueur>");
         } catch (const ErreurMatlab& e) {
-            std::cerr << rapportErreur(e);
+            it.erreurPrincipale() << rapportErreur(e);
         } catch (const InterruptionUtilisateur&) {
-            std::cout << "\nOperation terminated by user.\n";
+            it.sortiePrincipale() << "\nOperation terminated by user.\n";
         }
         if (it.debogueur.reprise) return;   // dbcont, dbstep, dbquit
     }
@@ -325,6 +326,7 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
             continue;
         }
         if (edition) lecteur.retenir(ligne);
+        it.affichage.noterSaisie(ligne + "\n");
         tampon += ligne + "\n";
         // Continuation explicite.
         std::string sansBlanc = ligne;
@@ -338,7 +340,7 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
             it.executerTexte(tampon, "<console>");
             tampon.clear();
         } catch (const InterruptionUtilisateur& e) {
-            if (!e.abandon) std::cout << "\nOperation terminated by user.\n";
+            if (!e.abandon) it.sortiePrincipale() << "\nOperation terminated by user.\n";
             tampon.clear();
         } catch (const ErreurMatlab& e) {
             // Un bloc incomplet (if/for/function) attend la suite.
@@ -348,17 +350,17 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
                 continue;
             }
             it.derniereException = it.objetErreur(e);
-            std::cerr << rapportErreur(e);
+            it.erreurPrincipale() << rapportErreur(e);
             // Une faute de frappe dans la commande : la commande corrigée,
             // comme MATLAB. Pas hors terminal, où personne ne la lirait
             // pour la retaper (« matlab -batch » ne la propose pas non plus).
             if (terminal) {
                 const std::string correction = it.correctionCommande(e, tampon);
                 if (!correction.empty() && edition) {
-                    std::cerr << "\nDid you mean:\n" << std::flush;
+                    it.erreurPrincipale() << "\nDid you mean:\n" << std::flush;
                     proposition = correction;
                 } else if (!correction.empty()) {
-                    std::cerr << "\nDid you mean:\n    " << correction << "\n";
+                    it.erreurPrincipale() << "\nDid you mean:\n    " << correction << "\n";
                 }
             }
             tampon.clear();
@@ -502,10 +504,10 @@ int main(int argc, char** argv) {
         return s.code;
     } catch (const InterruptionUtilisateur& e) {
         if (e.abandon) return 1;   // « dbquit »
-        std::cout << "\nOperation terminated by user.\n";
+        it.sortiePrincipale() << "\nOperation terminated by user.\n";
         return 130;
     } catch (const ErreurMatlab& e) {
-        std::cerr << rapportErreur(e);
+        it.erreurPrincipale() << rapportErreur(e);
         return 1;
     } catch (const std::exception& e) {
         std::cerr << "Erreur interne : " << e.what() << "\n";

@@ -108,7 +108,10 @@ fonctionnement (`findop`, `linearize`), signaux de taille variable, et
 les blocs arithmétiques calculés en C++. Simscape résout diodes,
 transistors, interrupteurs, butées et frottements. `matlab.unittest`
 lance les tests en fonctions, un test par section d'un script, les tests
-à paramètres, et connaît les contraintes de `verifyThat`.
+à paramètres, connaît les contraintes de `verifyThat`, les fixations, les
+greffons du lanceur, et écrit des rapports JUnit, TAP et HTML. `diary`
+tient vraiment son journal, et les avertissements s'affichent dans la
+fenêtre de commandes du bureau.
 
 ## 1. Ce que MatLibre est aujourd'hui
 

@@ -360,12 +360,25 @@ FONCTION(fnNotify) {
 // matlibre_ecouteur('inscrire', el, source) : inscrit un écouteur
 // construit (constructeur d'event.listener) ; 'retirer' le retire (son
 // delete) ; 'source' rend sa source dans une cellule, vide si elle est
-// morte ou l'écouteur retiré.
+// morte ou l'écouteur retiré. matlibre_ecouteur('ecoute', source, 'Ev') dit
+// si un écouteur actif attend l'événement.
 FONCTION(fnEcouteur) {
     INUTILISE
     exigerArguments(args, 2, 3, "matlibre_ecouteur");
     const std::string action = args[0].versTexte();
     const Valeur& e = args[1];
+    if (action == "ecoute") {
+        exigerArguments(args, 3, 3, "matlibre_ecouteur");
+        std::lock_guard<std::mutex> g(verrou());
+        for (const auto& ecouteur : ecouteursDe(it, e, args[2].versTexte())) {
+            Valeur v;
+            v.classe = Classe::Objet;
+            v.st = ecouteur;
+            v.dims = {1, 1};
+            if (v.champ("Enabled", 0).vrai()) return {Valeur::booleen(true)};
+        }
+        return {Valeur::booleen(false)};
+    }
     if (!estPoignee(e))
         erreur("MatLibre:matlibre_ecouteur:objet", "A listener object is expected.");
     if (action == "inscrire") {

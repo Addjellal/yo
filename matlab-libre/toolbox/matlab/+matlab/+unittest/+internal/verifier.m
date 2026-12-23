@@ -6,9 +6,11 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
 %   CADRE est le diagnostic du cadre (« Framework Diagnostic »), une ligne
 %   par cellule, sans le retrait du bloc, et sans la ligne « verifyX
 %   failed. » ; TEST est celui que donne l'appelant (« Test Diagnostic »),
-%   vide s'il n'y en a pas ; SORTIES les N valeurs que rendent
-%   verifyError, verifyWarning et verifyWarningFree. Rien n'est écrit :
-%   c'est le TestCase qui affiche, et qui décide de la suite.
+%   une cellule de lignes pour chacun s'il y en a plusieurs, vide s'il n'y
+%   en a pas, tel quel si la qualification passe ; SORTIES
+%   les N valeurs que rendent verifyError, verifyWarning et
+%   verifyWarningFree. Rien n'est écrit : c'est le TestCase qui affiche, et
+%   qui décide de la suite.
 %
 %   Les messages sont ceux des pages de MathWorks (verifyEqual,
 %   verifyTrue, verifySize...).
@@ -18,8 +20,11 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
 %
 %   Voir aussi MATLAB.UNITTEST.TESTCASE.
     if strcmp(nomComplet, 'texteDiagnostic')
-        % Les lignes d'un diagnostic, pour LOG : elles viennent dans OK.
-        reussi = texteDiagnostic(exigerDiagnostic(args{1}));
+        % Les diagnostics de l'argument, évalués, pour LOG ou pour une
+        % qualification qui passe : ils viennent dans OK, une cellule de
+        % lignes pour chacun.
+        test = exigerDiagnostic(args{1});
+        reussi = textesDiagnostics(test{1});
         return;
     end
     nom = nomComplet;
@@ -219,10 +224,9 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
     end
     % Le diagnostic de l'appelant ne s'évalue qu'en cas d'échec (« typically
     % only in the event of a test failure »).
-    if reussi || isempty(test)
-        test = {};
-    else
-        test = texteDiagnostic(test);
+    % Quand elle passe, il est rendu tel quel, dans une cellule.
+    if ~reussi && ~isempty(test)
+        test = textesDiagnostics(test{1});
     end
 end
 
@@ -740,12 +744,25 @@ function d = exigerDiagnostic(d)
     d = {d};
 end
 
+function textes = textesDiagnostics(d)
+% Les lignes de chaque diagnostic : un seul, ou un tableau de Diagnostic.
+    if isa(d, 'matlab.automation.diagnostics.Diagnostic')
+        textes = cell(1, numel(d));
+        for k = 1:numel(d)
+            textes{k} = texteDiagnostic({d(k)});
+        end
+    else
+        textes = {texteDiagnostic({d})};
+    end
+end
+
 function lignes = texteDiagnostic(d)
 % Le texte d'un diagnostic : le texte même, ou ce qu'écrit la fonction
 % quand on la lance (« the same as the text displayed at the command
 % prompt when MATLAB runs the function »).
     d = d{1};
     if isa(d, 'matlab.automation.diagnostics.Diagnostic')
+        diagnose(d);
         d = d.DiagnosticText;
     end
     if isa(d, 'function_handle')

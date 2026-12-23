@@ -236,23 +236,62 @@ FONCTION(fnLs) {
     return {Valeur::texte(s)};
 }
 
+// Ce que rendent mkdir et rmdir : l'état, le message et son identifiant ;
+// sans sortie demandée, l'échec est une erreur.
+std::vector<Valeur> compteRendu(int nargout, bool fait, const std::string& message,
+                                const std::string& identifiant) {
+    if (nargout == 0) {
+        if (!fait) erreur(identifiant, message);
+        return {};
+    }
+    return {Valeur::booleen(fait), Valeur::texte(message), Valeur::texte(identifiant)};
+}
+
+// « If folderName exists, MATLAB issues a warning » ; avec des sorties, le
+// message y vient à la place, et l'état reste vrai.
 FONCTION(fnMkdir) {
-    INUTILISE
     exigerArguments(args, 1, 2, "mkdir");
+    fs::path dossier(args[0].versTexte());
+    if (args.size() > 1) dossier /= args[1].versTexte();
     std::error_code ec;
-    bool ok = fs::create_directories(args[0].versTexte(), ec);
-    return {Valeur::booleen(ok || !ec)};
+    if (fs::is_directory(dossier, ec)) {
+        const std::string message = "Directory already exists.";
+        const std::string identifiant = "MATLAB:MKDIR:DirectoryExists";
+        if (nargout == 0) it.avertir(message, identifiant);
+        return compteRendu(nargout, true, message, identifiant);
+    }
+    fs::create_directories(dossier, ec);
+    std::error_code absent;   // sans lui, un nom trop long lèverait une erreur
+    if (!fs::is_directory(dossier, absent)) {
+        const std::string raison = ec ? ": " + ec.message() : std::string();
+        return compteRendu(nargout, false,
+                           "Unable to create the folder '" + dossier.string() + "'" + raison + ".",
+                           "MATLAB:MKDIR:OSError");
+    }
+    return compteRendu(nargout, true, "", "");
 }
 
 FONCTION(fnRmdir) {
     INUTILISE
     exigerArguments(args, 1, 2, "rmdir");
+    const std::string dossier = args[0].versTexte();
+    const bool recursif = args.size() > 1 && args[1].versTexte() == "s";
     std::error_code ec;
-    bool recursif = args.size() > 1 && args[1].versTexte() == "s";
-    if (recursif) fs::remove_all(args[0].versTexte(), ec);
-    else fs::remove(args[0].versTexte(), ec);
+    if (!fs::is_directory(dossier, ec))
+        return compteRendu(nargout, false, "'" + dossier + "' is not a folder.",
+                           "MATLAB:RMDIR:NotADirectory");
+    if (recursif) fs::remove_all(dossier, ec);
+    else fs::remove(dossier, ec);
     Interpreteur::signalerFichiersChanges();
-    return {Valeur::booleen(!ec)};
+    if (ec) {
+        std::string message = "Unable to remove '" + dossier + "'";
+        if (!recursif)
+            message += ". The folder must be empty, or the \"s\" flag given.";
+        else
+            message += ": " + ec.message() + ".";
+        return compteRendu(nargout, false, message, "MATLAB:RMDIR:DirectoryNotRemoved");
+    }
+    return compteRendu(nargout, true, "", "");
 }
 
 FONCTION(fnDelete) {
@@ -422,16 +461,78 @@ FONCTION(fnGetenv) {
     return {Valeur::texte(v ? v : "")};
 }
 
+// Donne VALEUR à la variable NOM, ou l'efface si VALEUR est nul.
+void poserVariable(const std::string& nom, const char* valeur) {
+    // Windows n'a pas setenv : _putenv_s fait la meme chose, et sans lui
+    // l'appel etait un silencieux coup d'epee dans l'eau. Une valeur vide y
+    // efface la variable (« this syntax is equivalent to removing the
+    // variable », page setenv).
+#ifdef _WIN32
+    _putenv_s(nom.c_str(), valeur ? valeur : "");
+#else
+    if (valeur)
+        ::setenv(nom.c_str(), valeur, 1);
+    else
+        ::unsetenv(nom.c_str());
+#endif
+}
+
+// Les noms d'un argument : un texte, un tableau de chaînes, une cellule de
+// textes ; FORME en a les dimensions.
+std::vector<std::string> nomsVariables(const Valeur& v, const char* fonction, Dims& forme) {
+    if (v.classe == Classe::Caractere) {
+        forme = {1, 1};
+        return {v.versTexte()};
+    }
+    std::vector<std::string> noms;
+    forme = v.dims;
+    if (v.classe == Classe::Chaine) {
+        noms = v.chaines;
+    } else if (v.classe == Classe::Cellule) {
+        for (const auto& c : v.cellules) noms.push_back(c.versTexte());
+    } else {
+        erreur(std::string("MATLAB:") + fonction + ":InvalidInput",
+               "The variable name must be text.");
+    }
+    return noms;
+}
+
 FONCTION(fnSetenv) {
     INUTILISE
-    exigerArguments(args, 2, 2, "setenv");
-    // Windows n'a pas setenv : _putenv_s fait la meme chose, et sans lui
-    // l'appel etait un silencieux coup d'epee dans l'eau.
-#ifdef _WIN32
-    _putenv_s(args[0].versTexte().c_str(), args[1].versTexte().c_str());
-#else
-    ::setenv(args[0].versTexte().c_str(), args[1].versTexte().c_str(), 1);
-#endif
+    exigerArguments(args, 1, 2, "setenv");
+    const std::string nom = args[0].versTexte();
+    // « Remove an environment variable by setting its value to missing. »
+    if (args.size() > 1 && args[1].classe == Classe::Objet && args[1].nomObjet == "missing") {
+        poserVariable(nom, nullptr);
+        return {};
+    }
+    // « setenv(varname) ... is equivalent to setenv(varname,"") ».
+    const std::string valeur = args.size() > 1 ? args[1].versTexte() : std::string();
+    poserVariable(nom, valeur.c_str());
+    return {};
+}
+
+// « returns a logical array containing 1 (true) where the elements of the
+// varname array are operating system environment variables ».
+FONCTION(fnIsenv) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "isenv");
+    Dims forme;
+    const auto noms = nomsVariables(args[0], "isenv", forme);
+    Valeur r = Valeur::matriceDims(forme);
+    r.classe = Classe::Logique;
+    for (std::size_t k = 0; k < noms.size(); ++k)
+        r.re[k] = !noms[k].empty() && std::getenv(noms[k].c_str()) ? 1.0 : 0.0;
+    return {r};
+}
+
+// « If any elements in varname do not exist, then unsetenv has no effect. »
+FONCTION(fnUnsetenv) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "unsetenv");
+    Dims forme;
+    for (const auto& nom : nomsVariables(args[0], "unsetenv", forme))
+        if (!nom.empty()) poserVariable(nom, nullptr);
     return {};
 }
 
@@ -1124,10 +1225,29 @@ FONCTION(fnMore) {
 
 FONCTION(fnDiary) {
     INUTILISE
-    if (args.empty()) return {};
-    std::string s = args[0].versTexte();
-    if (s == "off") it.fermerJournal();
-    else it.ouvrirJournal(s == "on" ? "diary" : s);
+    exigerArguments(args, 0, 1, "diary");
+    Affichage& a = it.affichage;
+    // Sans argument, « diary » bascule.
+    std::string s = a.journalOuvert() ? "off" : "on";
+    if (!args.empty()) {
+        if (!args[0].estTexte() && !(args[0].estChaine() && args[0].nelem() == 1))
+            erreur("MATLAB:diary:InvalidInput",
+                   "The file name must be a character vector or a string scalar.");
+        s = args[0].versTexte();
+    }
+    if (s == "off") {
+        a.fermerJournal();
+    } else if (s != "on" || !a.journalOuvert()) {
+        // Un fichier qui ne s'ouvre pas laisse le journal en cours ouvert.
+        std::string avant = a.nomJournal;
+        if (s != "on") a.nomJournal = s;
+        try {
+            it.ouvrirJournal();
+        } catch (...) {
+            a.nomJournal = std::move(avant);
+            throw;
+        }
+    }
     return {};
 }
 
@@ -1728,6 +1848,10 @@ void enregistrerSysteme(Interpreteur& it) {
     it.enregistrer("tempname", fnTempname, "systeme", "tempname  Nom de fichier temporaire.");
     it.enregistrer("getenv", fnGetenv, "systeme", "getenv  Variable d'environnement.");
     it.enregistrer("setenv", fnSetenv, "systeme", "setenv  Pose une variable d'environnement.");
+    it.enregistrer("isenv", fnIsenv, "systeme",
+                   "isenv  Dit si une variable d'environnement existe.");
+    it.enregistrer("unsetenv", fnUnsetenv, "systeme",
+                   "unsetenv  Efface une variable d'environnement.");
     it.enregistrer("system", fnSystem, "systeme", "system  Execute une commande du systeme.");
     it.enregistrer("unix", fnSystem, "systeme", "unix  Execute une commande du systeme.");
     it.enregistrer("dos", fnSystem, "systeme", "dos  Execute une commande du systeme.");

@@ -1,17 +1,18 @@
 classdef Verbosity
-%VERBOSITY Niveaux de détail des diagnostics de matlab.unittest.
-%   matlab.unittest.Verbosity.Terse (1), Concise (2), Detailed (3) et
-%   Verbose (4) nomment le niveau d'un diagnostic de LOG. MatLibre les
-%   rend en nombres, qui se comparent comme les niveaux.
+%VERBOSITY Ancien nom de matlab.automation.Verbosity.
+%   matlab.unittest.Verbosity.None, Terse, Concise, Detailed et Verbose
+%   valent les membres de même nom de matlab.automation.Verbosity, que
+%   MATLAB nomme ainsi depuis R2023a.
 %
 %   Exemple :
-%      matlab.unittest.Verbosity.Detailed    % 3
+%      double(matlab.unittest.Verbosity.Detailed)    % 3
 %
-%   Voir aussi MATLAB.UNITTEST.TESTCASE.
+%   Voir aussi MATLAB.AUTOMATION.VERBOSITY, MATLAB.UNITTEST.TESTCASE.
     properties (Constant)
-        Terse = 1
-        Concise = 2
-        Detailed = 3
-        Verbose = 4
+        None = matlab.automation.Verbosity.None
+        Terse = matlab.automation.Verbosity.Terse
+        Concise = matlab.automation.Verbosity.Concise
+        Detailed = matlab.automation.Verbosity.Detailed
+        Verbose = matlab.automation.Verbosity.Verbose
     end
 end

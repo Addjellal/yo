@@ -4,9 +4,9 @@ classdef Test < matlab.unittest.TestSuite
 %   nom du test (« Classe/methode »), ProcedureName (la méthode),
 %   TestClass (la classe, vide pour un script), BaseFolder (le dossier),
 %   Parameterization (les matlab.unittest.parameters.Parameter du test,
-%   vide s'il n'en a pas), SharedTestFixtures (vide : MatLibre n'a pas de
-%   fixations partagées) et Tags (les TestTags de la classe et de la
-%   méthode).
+%   vide s'il n'en a pas), SharedTestFixtures (les fixations partagées que
+%   demande la classe, voir MATLAB.UNITTEST.FIXTURES.FIXTURE) et Tags (les
+%   TestTags de la classe et de la méthode).
 %
 %   Exemple :
 %      t = matlab.unittest.Test('Essai/test', 'test', 'Essai', pwd, {}, '');
@@ -19,7 +19,7 @@ classdef Test < matlab.unittest.TestSuite
         TestClass = ''
         BaseFolder = ''
         Parameterization = matlab.unittest.parameters.Parameter.empty(1, 0)
-        SharedTestFixtures = []
+        SharedTestFixtures = matlab.unittest.fixtures.Fixture.empty(1, 0)
         Tags = {}
     end
     properties (Hidden, SetAccess = immutable)
@@ -48,11 +48,14 @@ classdef Test < matlab.unittest.TestSuite
             if nargin < 7
                 return;
             end
-            % Parameterization, CleClasse, Section ou Fonctions.
+            % Parameterization, SharedTestFixtures, CleClasse, Section ou
+            % Fonctions.
             for champ = reshape(fieldnames(complement), 1, [])
                 switch champ{1}
                     case 'Parameterization'
                         t.Parameterization = complement.Parameterization;
+                    case 'SharedTestFixtures'
+                        t.SharedTestFixtures = complement.SharedTestFixtures;
                     case 'CleClasse'
                         t.CleClasse = complement.CleClasse;
                     case 'Section'

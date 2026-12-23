@@ -8976,13 +8976,21 @@ RUNTESTS Lance des tests et rend leurs résultats.
   assert fait échouer ; ce qui précède la première prépare les variables
   que tous reçoivent.
   RUNTESTS(..., Name=N, ProcedureName=P, Tag=T, BaseFolder=D,
-  ParameterProperty=Q, ParameterName=V) filtre (jokers * et ?),
-  IncludeSubfolders=true descend dans les sous-dossiers. Un fichier de
-  tests en fonctions dont la fonction principale échoue vaut un
-  avertissement ; InvalidFileFoundAction="error" en fait une erreur. Un
-  échec ne lève
-  pas d'erreur : ASSERTSUCCESS(RUNTESTS(...)) en lève une, pour une
+  ParameterProperty=Q, ParameterName=V, Superclass=C) filtre (jokers * et
+  ?, sauf pour Superclass), IncludeSubfolders=true descend dans les
+  sous-dossiers. Un fichier de tests en fonctions dont la fonction
+  principale échoue vaut un avertissement ;
+  InvalidFileFoundAction="error" en fait une erreur. Un échec ne lève pas
+  d'erreur : ASSERTSUCCESS(RUNTESTS(...)) en lève une, pour une
   intégration continue.
+
+  RUNTESTS(..., OutputDetail=N) règle le détail de l'affichage, de 0 à 4
+  ("None", "Terse", "Concise", "Detailed", "Verbose"), LoggingLevel=N le
+  niveau des messages de LOG à écrire (1). Strict=true fait échouer un
+  test qui émet un avertissement ; Debug=true s'arrête à chaque échec,
+  dans l'espace de travail du test, à l'invite « K>> » (DBCONT continue,
+  DBQUIT abandonne). TESTRUNNER fait un lanceur à soi, avec d'autres
+  greffons : rapports JUnit, TAP ou HTML.
 
   L'exécution s'écrit comme dans MATLAB (« Running Classe », un point par
   test, « Done Classe »), avec le diagnostic de chaque échec et le
@@ -8993,7 +9001,7 @@ RUNTESTS Lance des tests et rend leurs résultats.
      r = runtests('matlab.unittest.TestCase');
      isempty(r)    % 1
 
-  Voir aussi TESTSUITE, MATLAB.UNITTEST.TESTCASE, MATLAB.UNITTEST.TESTRESULT.
+  Voir aussi TESTSUITE, TESTRUNNER, MATLAB.UNITTEST.TESTCASE, MATLAB.UNITTEST.TESTRESULT.
 ```
 
 ## `savefig`
@@ -9756,6 +9764,29 @@ TENSORPROD Produit tensoriel avec contraction de dimensions.
   Voir aussi PAGEMTIMES, KRON, DOT, MTIMES, PERMUTE.
 ```
 
+## `testrunner`
+
+```
+TESTRUNNER Lanceur de tests.
+  LANCEUR = TESTRUNNER est celui de RUNTESTS : il écrit l'avancement et
+  les diagnostics, et garde ceux-ci dans les résultats.
+  TESTRUNNER("textoutput") écrit de même, sans les garder ;
+  TESTRUNNER("minimal") n'écrit rien. OutputDetail=N règle le détail de
+  l'affichage et LoggingLevel=N le niveau des messages de LOG, de 0 à 4 ou
+  par leur nom ("None", "Terse", "Concise", "Detailed", "Verbose").
+
+  addPlugin(LANCEUR, GREFFON) lui ajoute un greffon de
+  matlab.unittest.plugins, et run(LANCEUR, SUITE) lance une suite de
+  TESTSUITE.
+
+  Exemple :
+     lanceur = testrunner("minimal");
+     r = run(lanceur, testsuite('matlab.unittest.TestCase'));
+     isempty(r)    % 1
+
+  Voir aussi RUNTESTS, TESTSUITE, MATLAB.UNITTEST.TESTRUNNER, MATLAB.UNITTEST.PLUGINS.TESTRUNNERPLUGIN.
+```
+
 ## `testsuite`
 
 ```
@@ -9764,7 +9795,7 @@ TESTSUITE Suite de tests, sans les lancer.
   RUNTESTS(TESTS) : un dossier, un fichier, une classe de test,
   « Classe/methode », ou une cellule de ceux-là ; sans argument, le
   dossier courant. Les options Name=, ProcedureName=, Tag=, BaseFolder=,
-  ParameterProperty=, ParameterName=, IncludeSubfolders= et
+  ParameterProperty=, ParameterName=, Superclass=, IncludeSubfolders= et
   InvalidFileFoundAction= sont celles de RUNTESTS.
   RUN(SUITE) les lance.
 

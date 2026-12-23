@@ -5,8 +5,13 @@ classdef TestResult
 %   vérification, une assertion ou une erreur a échoué), Incomplete (le
 %   test ne s'est pas déroulé jusqu'au bout : assertion, hypothèse,
 %   erreur), Duration (secondes, mise en place comprise) et Details (une
-%   structure). L'affichage finit par les totaux ; TABLE(R) en fait une
-%   table, ASSERTSUCCESS(R) lève une erreur si un test a échoué.
+%   structure : DiagnosticRecord y garde les diagnostics, et les greffons
+%   du lanceur peuvent y ajouter des champs). L'affichage finit par les
+%   totaux ; TABLE(R) en fait une table, ASSERTSUCCESS(R) lève une erreur si
+%   un test a échoué, generateHTMLReport(R) écrit un rapport HTML dans un
+%   dossier temporaire ; generateHTMLReport(R, DOSSIER) l'écrit dans
+%   DOSSIER, generateHTMLReport(R, "rapport.html") en un seul fichier ;
+%   MainFile= et Title= en règlent la page principale et le titre.
 %
 %   Exemple :
 %      r = matlab.unittest.TestResult('Essai/test', false, false, 0.5);
@@ -22,15 +27,20 @@ classdef TestResult
         Details = struct()
     end
     methods
-        function r = TestResult(nom, echoue, incomplet, duree)
+        function r = TestResult(nom, echoue, incomplet, duree, details, fait)
+            % FAIT est faux pour un test que l'exécution n'a pas atteint :
+            % ni passé, ni en échec.
             if nargin == 0
                 return;
             end
             r.Name = char(nom);
             r.Failed = logical(echoue);
             r.Incomplete = logical(incomplet);
-            r.Passed = ~r.Failed && ~r.Incomplete;
+            r.Passed = ~r.Failed && ~r.Incomplete && (nargin < 6 || fait);
             r.Duration = double(duree);
+            if nargin > 4
+                r.Details = details;
+            end
         end
         function disp(r)
             if isscalar(r)
@@ -76,6 +86,33 @@ classdef TestResult
             end
             t = table(noms, passes, echecs, incomplets, durees, details, 'VariableNames', ...
                       {'Name', 'Passed', 'Failed', 'Incomplete', 'Duration', 'Details'});
+        end
+        function generateHTMLReport(r, varargin)
+            destination = '';
+            if mod(numel(varargin), 2) == 1
+                destination = varargin{1};
+                varargin(1) = [];
+                if ~ischar(destination) && ~(isstring(destination) && isscalar(destination))
+                    error('MatLibre:unittest:fichier', 'The file or folder name must be text.');
+                end
+            end
+            o = matlab.unittest.internal.optionsNommees(varargin, ...
+                    {'MainFile', 'index.html', 'Title', 'MATLAB® Test Report'});
+            o.Destination = destination;
+            o.Commandes = '';
+            n = numel(r);
+            groupes = cell(1, n);
+            textes = repmat({{}}, 1, n);
+            for i = 1:n
+                groupes{i} = regexprep(r(i).Name, '[/\[].*$', '');
+                if isfield(r(i).Details, 'DiagnosticRecord')
+                    entrees = r(i).Details.DiagnosticRecord;
+                    for k = 1:numel(entrees)
+                        textes{i}{end + 1} = entrees(k).Report;
+                    end
+                end
+            end
+            matlab.unittest.internal.rapportHTML(r, groupes, textes, o);
         end
         function r = assertSuccess(r)
             for k = 1:numel(r)

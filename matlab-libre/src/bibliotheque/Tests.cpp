@@ -147,23 +147,20 @@ FONCTION(fnTexteValeur) {
     // s'afficher par sa classe (disp, display) ; puis on ôte « x = ».
     std::ostringstream tampon;
     {
-        std::ostream* precedente = &it.sortie();
+        const DetournerAffichage detour(it, tampon, nullptr);
         const Format format = it.format;
         const bool compact = it.formatCompact;
-        it.definirSortie(&tampon);
         it.format = Format::Long;
         it.formatCompact = false;
         struct Restaurer {
             Interpreteur& moteur;
-            std::ostream* sortie;
             Format format;
             bool compact;
             ~Restaurer() {
-                moteur.definirSortie(sortie);
                 moteur.format = format;
                 moteur.formatCompact = compact;
             }
-        } restaurer{it, precedente, format, compact};
+        } restaurer{it, format, compact};
         afficherResultat(it, "x", v);
     }
     std::string texte = tampon.str();
@@ -319,6 +316,31 @@ FONCTION(fnParametresTest) {
     return {r};
 }
 
+// matlibre_fixationsTest(nom) : les fixations partagées d'une classe de
+// test, « classdef (SharedTestFixtures = {...}) » — une cellule, celles des
+// superclasses d'abord. L'expression s'évalue à chaque appel, dans la
+// classe qui l'écrit.
+FONCTION(fnFixationsTest) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_fixationsTest");
+    std::vector<Valeur> toutes;
+    std::set<std::string> vues;
+    std::function<void(const std::shared_ptr<DefinitionClasse>&)> parcourir =
+        [&](const std::shared_ptr<DefinitionClasse>& c) {
+            if (!c || !vues.insert(c->nom).second) return;
+            for (const auto& p : c->parents) parcourir(it.classeDefinie(p));
+            if (!c->fixationsPartagees) return;
+            Valeur v = it.evaluerDansClasse(*c, c->fixationsPartagees);
+            if (v.classe != Classe::Cellule)
+                erreur("MatLibre:unittest:fixationsPartagees",
+                       "The SharedTestFixtures attribute of class '" + c->nom +
+                           "' must be a cell array of fixtures.");
+            toutes.insert(toutes.end(), v.cellules.begin(), v.cellules.end());
+        };
+    parcourir(it.classeDefinie(args[0].versTexte()));
+    return {Valeur::celluleLigne(toutes)};
+}
+
 // Les lignes d'un script.
 std::vector<std::string> lignesDe(const std::string& chemin) {
     std::vector<std::string> lignes;
@@ -441,10 +463,25 @@ FONCTION(fnLieuPoignee) {
     return {Valeur::celluleLigne({Valeur::texte(fichier), Valeur::texte(nom)})};
 }
 
+// matlibre_copieAffichage('debut') garde une copie de ce qui s'affiche dans
+// la fenêtre de commande ; TEXTE = matlibre_copieAffichage('fin') la rend.
+FONCTION(fnCopieAffichage) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_copieAffichage");
+    if (args[0].versTexte() == "debut") {
+        it.commencerCopie();
+        return {};
+    }
+    return {Valeur::texte(it.finirCopie())};
+}
+
 // N = matlibre_avertissements('debut') commence à noter les avertissements
 // émis ; [IDS, MESSAGES] = matlibre_avertissements('fin', N) rend ceux
-// notés depuis, dans l'ordre. Les écoutes s'emboîtent : une vérification
-// peut en contenir une autre.
+// notés depuis, dans l'ordre : ils sont jugés. Les écoutes s'emboîtent :
+// une vérification peut en contenir une autre. [IDS, MESSAGES, PILES] =
+// matlibre_avertissements('restants', N) finit de même, mais ne rend que
+// ceux qu'aucune vérification n'a jugés et qui n'étaient pas éteints, avec
+// la pile (file, name, line) de chacun.
 FONCTION(fnAvertissements) {
     INUTILISE
     exigerArguments(args, 1, 2, "matlibre_avertissements");
@@ -452,17 +489,54 @@ FONCTION(fnAvertissements) {
         ++it.ecoutesAvertissements;
         return {Valeur::scalaire((double)it.avertissementsNotes.size())};
     }
-    const auto& notes = it.avertissementsNotes;
+    const bool restants = args[0].versTexte() == "restants";
+    auto& notes = it.avertissementsNotes;
     const std::size_t debut = std::min(notes.size(), (std::size_t)std::max(0.0, args[1].scal()));
-    Valeur ids = Valeur::celluleDims({1, (int)(notes.size() - debut)});
-    Valeur messages = ids;
+    std::vector<Valeur> ids, messages, piles;
     for (std::size_t k = debut; k < notes.size(); ++k) {
-        ids.cellules[k - debut] = Valeur::texte(notes[k].first);
-        messages.cellules[k - debut] = Valeur::texte(notes[k].second);
+        if (restants && (notes[k].juge || notes[k].eteint)) continue;
+        notes[k].juge = true;
+        ids.push_back(Valeur::texte(notes[k].identifiant));
+        messages.push_back(Valeur::texte(notes[k].message));
+        std::vector<CadreErreur> pile;
+        for (auto c = notes[k].pile.rbegin(); c != notes[k].pile.rend(); ++c)
+            if (!c->nom.empty()) pile.push_back(*c);
+        Valeur s = Valeur::structureVide();
+        s.st = std::make_shared<ChampsStructure>();
+        s.st->ordre = {"file", "name", "line"};
+        s.dims = {(int)pile.size(), 1};
+        for (const auto& c : pile) {
+            s.st->champs["file"].push_back(Valeur::texte(c.fichier));
+            s.st->champs["name"].push_back(Valeur::texte(c.nom));
+            s.st->champs["line"].push_back(Valeur::scalaire(c.ligne));
+        }
+        piles.push_back(s);
     }
     if (it.ecoutesAvertissements > 0 && --it.ecoutesAvertissements == 0)
         it.avertissementsNotes.clear();
-    return {ids, messages};
+    return {Valeur::celluleLigne(ids), Valeur::celluleLigne(messages),
+            Valeur::celluleLigne(piles)};
+}
+
+// matlibre_arretTest('chez', NOM) rend la main à l'invite « K>> » dans
+// l'espace de travail de l'appelant de NOM ; matlibre_arretTest('erreurs',
+// true) fait arrêter, à sa source, une erreur que rien n'attrape sous
+// l'appel en cours, et rend l'état d'avant, à rendre par
+// matlibre_arretTest('erreurs', AVANT). Interne à StopOnFailuresPlugin.
+FONCTION(fnArretTest) {
+    INUTILISE
+    exigerArguments(args, 2, 2, "matlibre_arretTest");
+    if (args[0].versTexte() == "chez") {
+        if (!it.crochetArret)
+            it.sortie() << "K>> (keyboard : pas de console attachee, on continue)\n";
+        it.arreterChezAppelantDe(args[1].versTexte());
+        return {};
+    }
+    const int avant = it.debogueur.essaisTest;
+    it.debogueur.essaisTest =
+        args[1].classe == Classe::Logique ? (args[1].vrai() ? it.essaisEnCours : -1)
+                                          : (int)args[1].scal();
+    return {Valeur::scalaire(avant)};
 }
 
 // matlibre_lieuMethode(classe, nom) : où vit la fonction NOM vue depuis la
@@ -538,10 +612,16 @@ void enregistrerTests(Interpreteur& it) {
                    "matlibre_lancerScript  Execute un script de test sous son nom.");
     it.enregistrer("matlibre_parametresTest", fnParametresTest, "tests",
                    "matlibre_parametresTest  Parametres des tests d'une classe.");
+    it.enregistrer("matlibre_fixationsTest", fnFixationsTest, "tests",
+                   "matlibre_fixationsTest  Fixations partagees d'une classe de test.");
     it.enregistrer("matlibre_sectionsScript", fnSectionsScript, "tests",
                    "matlibre_sectionsScript  Sections d'un script de test.");
     it.enregistrer("matlibre_lieuPoignee", fnLieuPoignee, "tests",
                    "matlibre_lieuPoignee  Fichier et nom de la fonction d'une poignee.");
+    it.enregistrer("matlibre_arretTest", fnArretTest, "tests",
+                   "matlibre_arretTest  Arret au premier echec d'un test (interne).");
+    it.enregistrer("matlibre_copieAffichage", fnCopieAffichage, "tests",
+                   "matlibre_copieAffichage  Copie de ce qui s'affiche.");
     it.enregistrer("matlibre_avertissements", fnAvertissements, "tests",
                    "matlibre_avertissements  Avertissements emis pendant une verification.");
     it.enregistrer("matlibre_lieuMethode", fnLieuMethode, "tests",

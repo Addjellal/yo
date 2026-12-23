@@ -19,7 +19,9 @@ performance, E60 (PR 28) ; Simscape, E47 (PR 29) ; un moteur
 d'expressions régulières propre et des défauts divers (PR 30) ; les blocs
 `arguments`, qui étaient lus sans être appliqués, `import` et l'essentiel
 d'E69 (PR 31) ; la suite de `matlab.unittest`, E71 (PR 32) ; les petits
-défauts, et la quatrième étape de P43, E1 (PR 33). L'ordre de la
+défauts, et la quatrième étape de P43, E1 (PR 33) ; la fin d'E71 — les
+fixations, `onFailure`, les greffons et les rapports de
+`matlab.unittest` (PR 36). L'ordre de la
 dernière section est donc fait jusqu'au point 13, E60 compris. Ce qui
 vient ensuite est dans `reprise.md`, section 6.
 
@@ -324,7 +326,7 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E68 | **Fait** (PR 20, `524c577`). **Valeurs par défaut des propriétés** évaluées à chaque objet construit, alors que MATLAB les évalue une seule fois (`x = rand` diffère d'un objet à l'autre, `m = containers.Map()` n'est pas partagée) ; une `Constant`, elle, l'est déjà une fois par classe (`2060483`). Détail et citation dans `hors-fonctions.md`. Vérifier d'abord les fichiers de la boîte à outils qui en dépendraient. | ●● | M | moyen (toolbox) | visible (accordé) |
 | E69 | **Fait** (PR 20, 23, 25, 30 et 31), sauf le dernier point : un écouteur dont le rappel capture sa source reste en mémoire. **Objets, signalés en route par l'équipe langage** (à reproduire et à confronter à la documentation au début du lot) : les éléments d'un tableau d'objets poignées perdent leur identité (`delete(els)` échoue, `r.Hs(2).X = 5` refusé), `==` entre poignées, `@MaClasse`, `import`, une classe du dossier courant hors du chemin, `mfilename` dans une méthode, `obj = obj@Parent(args);` refusé par l'analyseur, une sous-classe d'`MException` levée par `throw`, `o'` face à `o + 1` sur des méthodes privées, un écouteur dont le rappel capture sa source qui reste en mémoire (pas de ramasse-cycles) | ●● | M | moyen (cœur) | |
 | E70 | **Fait** (PR 20, `524c577`). **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
-| E71 | **Fait en grande partie** (PR 32) : tests en fonctions, sections, paramètres, contraintes, `verifySameHandle`, `log` ; restent les fixations (`applyFixture`), `onFailure`, les greffons et les rapports. **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
+| E71 | **Fait** (PR 32, puis PR 36) : tests en fonctions, sections, paramètres, contraintes, `verifySameHandle`, `log` ; fixations (`applyFixture`, `SharedTestFixtures`), `onFailure`, `TestRunner` et ses greffons, rapports JUnit, TAP et HTML. Ce qui manque encore (PDF, couverture, exécution parallèle) est dans `hors-fonctions.md`. **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
 | E72 | **Fait** (PR 19, `3883e50`). **Un axe donné en tête ignoré** (trouvé par la relecture de la PR 17) : `surf(ax,…)`, `mesh(ax,…)`, `scatter(ax,…)` tracent dans la figure courante quand `ax` est dans une autre ; `plot(ax,…)`, `hold(ax,…)`, `grid(ax,…)`, `axis(ax,…)`, `cla(ax)`, `xticks(ax,…)`, `xticklabels(ax,…)` agissent sur l'axe courant ; `ishold(ax)` ne lit pas son argument. Défaut antérieur à E67 ; `title`, `xlim`, `legend`, `colorbar`, `view`… lisent déjà leur axe (PR 17) | ●● | S | faible | |
 
 ## Ordre proposé

@@ -1610,6 +1610,7 @@ FONCTION(fnInput) {
     it.sortie() << args[0].versTexte() << std::flush;
     std::string ligne;
     if (!std::getline(std::cin, ligne)) return {Valeur::vide()};
+    it.affichage.noterSaisie(ligne + "\n");
     bool brut = args.size() > 1 && args[1].versTexte() == "s";
     if (brut) return {Valeur::texte(ligne)};
     if (ligne.empty()) return {Valeur::vide()};
