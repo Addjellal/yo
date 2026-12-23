@@ -878,8 +878,7 @@ diffère, ou que ces pages ne disent pas :
   'none' retire menu et barres (les boîtes standard). Une figure à
   contrôles garde sa barre d'outils (`ToolBar` 'auto' la retirait dans
   MATLAB d'après des témoignages anciens, non vérifiés).
-- **Absents** : `uimenu`, `uicontextmenu`, `uitabgroup` hors d'une
-  `uifigure`, des axes dans un
+- **Absents** : `uimenu`, `uicontextmenu`, des axes dans un onglet ou un
   `uipanel`, `KeyPressFcn` et `ButtonDownFcn` (acceptés, jamais
   appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
   `msgbox` (acceptée, non dessinée), `WindowStyle` 'modal' d'une boîte
@@ -925,6 +924,19 @@ disent pas :
 - **Un seul bouton radio** dans son groupe reste choisi.
 - **`close all`** laisse les fenêtres d'`uifigure`, dont la poignée est
   cachée ; `close all force` les ferme (« closes all figures »).
+- **`findobj`** ne trouve ni une `uifigure` ni ce qu'elle contient, même
+  quand on lui passe la fenêtre : la page dit, sans exception, que l'objet
+  dont `HandleVisibility` vaut `'off'` n'est pas rendu, ni ses descendants.
+  `findall` les rend.
+- **Taille de la fenêtre** : l'agrandir à la main change `Position`, la
+  grille et, si `AutoResizeChildren` vaut `'off'`, lance `SizeChangedFcn`.
+  La déplacer ne change pas `Position`. `AutoResizeChildren` `'on'` ne
+  redimensionne pas les composants posés sans grille (la page dit que
+  certains ne bougent pas, sans dire comment les autres suivent) ; le
+  `SizeChangedFcn` d'un panneau ou d'un onglet n'est pas appelé. Une
+  figure ordinaire garde sa `Position` quand on la redimensionne.
+- **Bornes exclues** : quand `Limits` change, « the lowest value within the
+  new range » est, borne exclue, le nombre flottant le plus proche d'elle.
 - **`uiconfirm`** rend la réponse d'annulation (`CancelOption`) quand on
   ferme la fenêtre pendant la question ; la page ne le dit pas.
 - **Un rappel plus lent que la souris** : `ValueChangingFcn` reçoit alors la
