@@ -413,9 +413,9 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  (dialog)'), IndexParamArray, OutputInitialize,
                  OutputSizeArray — Y0, dont les éléments aux indices
                  reçoivent ceux de U
-    signalspecification Dimensions, OutDataTypeStr, VarSizeSig (Inherit,
-                 No, Yes : de taille variable ou non) — laisse passer, en
-                 vérifiant les dimensions et le type
+    signalspecification Dimensions, OutDataTypeStr, SampleTime, VarSizeSig
+                 (Inherit, No, Yes : de taille variable ou non) — laisse
+                 passer, en vérifiant les dimensions, le type et la période
     concatenate  NumInputs, Mode, ConcatenateDimension
     reshape      OutputDimensionality, OutputDimensions
     goto         GotoTag, TagVisibility : local, scoped, global

@@ -393,7 +393,10 @@ BETALN  Logarithme de la fonction bêta.
 ```
 BIN2DEC  Texte binaire vers entier.
     BIN2DEC(S) lit une chaîne de 0 et de 1 et rend l'entier qu'elle
-    représente. Les espaces sont ignorés.
+    représente, un double. Les espaces sont ignorés. Un tableau de textes
+    donne un tableau de nombres. Le texte peut porter le préfixe 0b et un
+    suffixe : u8, u16, u32, u64, ou s8 à s64 pour un nombre signé.
+    BIN2DEC prévient au-delà de FLINTMAX, où le double n'est plus exact.
 
     Syntaxe
        D = bin2dec(S)
@@ -402,6 +405,7 @@ BIN2DEC  Texte binaire vers entier.
        bin2dec('1010')        % 10
        bin2dec('11111111')    % 255
        bin2dec('0')           % 0
+       bin2dec('0b11111111s8')    % -1
        dec2bin(bin2dec('1101'))   % '1101'
 
     Voir aussi DEC2BIN, HEX2DEC, DEC2HEX.
@@ -779,8 +783,11 @@ CSCH  Cosécante hyperbolique.
 ```
 DEC2BIN  Entier vers texte binaire.
     DEC2BIN(D) rend l'écriture binaire de D, dans une chaîne de
-    caractères. DEC2BIN(D,N) la complète à gauche par des zéros pour
-    atteindre N chiffres.
+    caractères ; d'un tableau, une ligne par élément. DEC2BIN(D,N) la
+    complète à gauche par des zéros pour atteindre N chiffres.
+    Un nombre fractionnaire est tronqué ; un nombre négatif s'écrit en
+    complément à deux, sur 8, 16, 32 ou 64 bits, et se complète par des
+    uns. Un int64 et un uint64 s'écrivent exactement.
 
     Syntaxe
        S = dec2bin(D)
@@ -790,6 +797,8 @@ DEC2BIN  Entier vers texte binaire.
        dec2bin(10)            % '1010'
        dec2bin(5, 8)          % '00000101'
        dec2bin(0)             % '0'
+       dec2bin(-16)           % '11110000'
+       dec2bin([1; 5])        % une ligne par nombre : 001, 101
        bin2dec(dec2bin(42))   % 42
 
     Voir aussi BIN2DEC, DEC2HEX, HEX2DEC, BITSHIFT.
@@ -799,8 +808,11 @@ DEC2BIN  Entier vers texte binaire.
 
 ```
 DEC2HEX  Entier vers texte hexadécimal.
-    DEC2HEX(D) rend l'écriture hexadécimale de D, en majuscules.
+    DEC2HEX(D) rend l'écriture hexadécimale de D, en majuscules ; d'un
+    tableau, une ligne par élément.
     DEC2HEX(D,N) la complète à gauche par des zéros.
+    Un nombre négatif s'écrit en complément à deux, et se complète par
+    des F ; un nombre fractionnaire est refusé.
 
     Syntaxe
        S = dec2hex(D)
@@ -810,6 +822,7 @@ DEC2HEX  Entier vers texte hexadécimal.
        dec2hex(255)           % 'FF'
        dec2hex(16, 4)         % '0010'
        dec2hex(0)             % '0'
+       dec2hex(-1)            % 'FF'
        hex2dec(dec2hex(3735928559))   % 3735928559
 
     Voir aussi HEX2DEC, DEC2BIN, BIN2DEC.
@@ -1162,7 +1175,9 @@ GT  Strictement supérieur, sous forme de fonction.
 ```
 HEX2DEC  Texte hexadécimal vers entier.
     HEX2DEC(S) lit une chaîne de chiffres hexadécimaux, majuscules ou
-    minuscules, et rend l'entier qu'elle représente.
+    minuscules, et rend l'entier qu'elle représente, un double. Un
+    tableau de textes donne un tableau de nombres. Le texte peut porter
+    le préfixe 0x et un suffixe u8 à u64, ou s8 à s64.
 
     Syntaxe
        D = hex2dec(S)
@@ -1172,6 +1187,8 @@ HEX2DEC  Texte hexadécimal vers entier.
        hex2dec('ff')          % 255 : la casse est indifferente
        hex2dec('10')          % 16
        hex2dec('DEADBEEF')    % 3735928559
+       hex2dec('0xFFs8')      % -1
+       hex2dec({'FF'; '10'})  % [255; 16]
 
     Voir aussi DEC2HEX, BIN2DEC, DEC2BIN.
 ```

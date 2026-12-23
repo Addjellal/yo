@@ -6,17 +6,27 @@ Fonctions natives du groupe `deboguage`.
 
 ```
 DBCLEAR  Retire des points d'arrêt.
-    DBCLEAR ALL les retire tous.
-    DBCLEAR IN fichier retire ceux d'un fichier.
+    DBCLEAR ALL les retire tous, conditions comprises.
+    DBCLEAR IN fichier retire ceux d'un fichier, DBCLEAR IN fichier AT ligne
+    un seul.
+    DBCLEAR IF condition retire ceux que DBSTOP IF condition a posés ; un
+    identifiant, à la suite, n'en retire qu'un.
 
     Syntaxe
        dbclear all
        dbclear in fichier
+       dbclear in fichier at ligne
+       dbclear if error
+       dbclear if error identifiant
 
     Exemples
-       dbstop if error
        dbclear all
-       dbstatus
+       dbstop if error
+       dbstop if caught error
+       dbclear if error
+       s = dbstatus;
+       s.cond                       % 'caught error'
+       dbclear all
 
     Voir aussi DBSTOP, DBSTATUS.
 ```
@@ -40,6 +50,8 @@ DBCONT  Reprend l'exécution après un point d'arrêt.
 
 ```
 DBQUIT  Abandonne le débogage et rend la main à l'invite.
+    Ni le fichier arrêté ni ceux qui l'ont lancé ne vont au bout, et rien
+    n'est rendu. Les points d'arrêt restent.
 
     Syntaxe
        dbquit
@@ -74,14 +86,27 @@ DBSTACK  Pile des appels.
 
 ```
 DBSTATUS  Liste les points d'arrêt posés.
+    DBSTATUS les affiche tous, DBSTATUS fichier ceux d'un fichier ;
+    '-completenames' écrit les chemins entiers.
+    S = DBSTATUS les rend dans une structure en colonne : un élément par
+    fichier — name, file, line, un vecteur, et expression, les conditions —,
+    puis un par condition de DBSTOP IF — cond et identifier. DBSTOP(S) les
+    repose.
 
     Syntaxe
        dbstatus
+       dbstatus fichier
+       dbstatus -completenames
        s = dbstatus
 
     Exemples
        dbclear all
+       dbstop if error
        dbstatus
+       s = dbstatus;
+       size(s)                      % [1 1]
+       dbclear all
+       numel(dbstatus)              % 0
 
     Voir aussi DBSTOP, DBCLEAR.
 ```
@@ -90,11 +115,14 @@ DBSTATUS  Liste les points d'arrêt posés.
 
 ```
 DBSTEP  Avance d'une ligne dans le débogueur.
-    DBSTEP exécute la ligne courante et s'arrête à la suivante.
+    DBSTEP exécute la ligne courante et s'arrête à la suivante, sans
+    s'arrêter aux points posés dans les fonctions qu'elle appelle ;
+    DBSTEP N en exécute N.
     DBSTEP IN entre dans l'appel ; DBSTEP OUT en sort.
 
     Syntaxe
        dbstep
+       dbstep n
        dbstep in
        dbstep out
 
@@ -111,16 +139,34 @@ DBSTEP  Avance d'une ligne dans le débogueur.
 
 ```
 DBSTOP  Pose un point d'arrêt.
-    DBSTOP IN fichier AT ligne arrête avant cette ligne.
-    DBSTOP IF ERROR arrête à la première erreur.
+    DBSTOP IN fichier AT ligne arrête avant cette ligne ; sans ligne, avant
+    la première instruction du fichier. « fichier>locale » désigne une
+    fonction locale. Le fichier peut être une fonction ou un script, quel que
+    soit ce qui le lance.
+    DBSTOP IN fichier AT ligne IF expression n'arrête que si l'expression,
+    lue dans l'espace de travail de la ligne, est vraie.
+    DBSTOP IF ERROR arrête à une erreur que rien n'attrape, DBSTOP IF CAUGHT
+    ERROR à une erreur née dans un TRY, DBSTOP IF WARNING à un
+    avertissement ; un identifiant de message, à la suite, ne retient que
+    celui-là.
+    DBSTOP(B) repose les arrêts qu'a rendus B = DBSTATUS.
 
     Syntaxe
+       dbstop in fichier
        dbstop in fichier at ligne
+       dbstop in fichier at ligne if expression
        dbstop if error
+       dbstop if error identifiant
+       dbstop if caught error
+       dbstop if warning
+       dbstop(b)
 
     Exemples
+       dbclear all
        dbstop if error
-       dbstatus
+       dbstop if warning MATLAB:monAvis
+       s = dbstatus;
+       {s.cond}                     % {'error','warning'}
        dbclear all
 
     Voir aussi DBCLEAR, DBSTATUS, DBSTEP, DBCONT, DBQUIT, KEYBOARD.
