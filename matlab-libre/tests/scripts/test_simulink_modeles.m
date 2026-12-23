@@ -2691,6 +2691,14 @@ m99 = add_block(m99, 'counterfreerunning', 'n', 'SampleTime', -1);
 m99 = add_block(m99, 'outport', 'y');
 m99 = add_line(m99, 'n', 'y');
 declencheurs99(end + 1) = struct('reglage', 'InheritedTsInSrcMsg', 'modele', m99, 'regle', {{}});
+% période annoncée par un Signal Specification
+m99 = new_system('annonce99');
+m99 = add_block(m99, 'sine', 'u', 'SampleTime', 0.1);
+m99 = add_block(m99, 'signalspecification', 'spec', 'SampleTime', 0.2);
+m99 = add_block(m99, 'outport', 'y');
+m99 = add_line(add_line(m99, 'u', 'spec'), 'spec', 'y');
+declencheurs99(end + 1) = struct('reglage', 'SigSpecEnsureSampleTimeMsg', 'modele', m99, ...
+                                 'regle', {{}});
 % paramètres rangés dans un type étroit
 m99 = new_system('parametres99');
 m99 = add_block(m99, 'constant', 'c', 'Value', 2.3, 'OutDataTypeStr', 'int8');

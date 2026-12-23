@@ -423,6 +423,10 @@ function c = compiler(modele, options)
         c.pas = pas;
     end
     c = periodes(c, pas);
+    [c, enTort] = periodesAnnoncees(c, config, silencieux);
+    if enTort
+        c = periodes(c, pas);
+    end
     if ~champ(options, 'itere', false)
         % un sous-système itéré ne calcule qu'aux pas majeurs : rien n'y est
         % continu
@@ -4329,25 +4333,6 @@ function c = periodes(c, pas, verifier)
     end
     c.cadence(c.cadence == -1) = 0;   % une boucle que rien ne cadence : continue
 
-    % Signal Specification : la période annoncée doit être celle de l'entrée.
-    % Il ne l'échantillonne pas (« plays no role in the simulation of the
-    % model »).
-    for k = find(strcmp(c.types, 'signalconversion'))
-        e = c.entrees{k};
-        if ~isfield(c.p{k}, 'DimensionsVerifiees') || isempty(c.p{k}.SampleTime) || ...
-           c.p{k}.SampleTime(1) == -1 || isempty(e) || e(1) == 0
-            continue
-        end
-        s = c.proprio(e(1));
-        if abs(c.cadence(s) - c.cadence(k)) > 1e-9 * c.cadence(k) || ...
-           abs(c.decalage(s) - c.decalage(k)) > 1e-9 * c.cadence(k)
-            error('Simulink:SampleTime:SignalSpecificationMismatch', ...
-                  ['Signal Specification block ''%s'' specifies sample time %s, and its ' ...
-                   'input has %s.'], c.chemins{k}, ...
-                  mat2str(c.p{k}.SampleTime), textePeriode(c.cadence(s), c.decalage(s)));
-        end
-    end
-
     % Un IC ne se calcule pas une fois pour toutes : il rend sa valeur au
     % premier instant, puis son entrée, fût-elle constante. Un sous-système
     % itéré non plus : ses états avancent à chaque pas ; ni une fonction qui
@@ -4706,6 +4691,41 @@ function [periode, decalage] = periodeEnAval(c, k, lecteurs)
         periode = trouvees(1, 1);
         decalage = trouvees(1, 2);
     end
+end
+
+% Signal Specification annonce la période de son entrée. Quand « the sample
+% time of the source port of a signal specified by a Signal Specification
+% block differs from the signal's destination port », le diagnostic
+% SigSpecEnsureSampleTimeMsg se tait, avertit ou arrête. Le bloc, virtuel, ne
+% rééchantillonne rien : en tort, il garde la période de son entrée. Une
+% constante, qui ne change jamais, s'accorde à toutes.
+function [c, enTort] = periodesAnnoncees(c, config, silencieux)
+    enTort = false;
+    niveau = lower(char(champ(config, 'SigSpecEnsureSampleTimeMsg', 'none')));
+    for k = find(strcmp(c.types, 'signalconversion'))
+        e = c.entrees{k};
+        if ~isfield(c.p{k}, 'DimensionsVerifiees') || isempty(c.p{k}.SampleTime) || ...
+           c.p{k}.SampleTime(1) == -1 || isempty(e) || e(1) == 0
+            continue
+        end
+        s = c.proprio(e(1));
+        if isinf(c.cadence(s)) || memePeriode(c.cadence(s), c.cadence(k)) && ...
+           (c.cadence(s) == 0 || memePeriode(c.decalage(s), c.decalage(k)))
+            continue
+        end
+        if ~silencieux && ~strcmp(niveau, 'none')
+            signaler(niveau, 'Simulink:SampleTime:SignalSpecificationMismatch', ...
+                     ['Signal Specification block ''%s'' specifies sample time %s, and its ' ...
+                      'input has %s.'], c.chemins{k}, mat2str(c.p{k}.SampleTime), ...
+                     textePeriode(c.cadence(s), c.decalage(s)));
+        end
+        c.p{k}.SampleTime = -1;
+        enTort = true;
+    end
+end
+
+function tf = memePeriode(a, b)
+    tf = a == b || abs(a - b) <= 1e-9 * min(abs(a), abs(b));
 end
 
 function s = textePeriode(periode, decalage)

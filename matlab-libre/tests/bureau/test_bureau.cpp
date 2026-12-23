@@ -4697,6 +4697,8 @@ end
                              boite.liste(QStringLiteral("EnableMultiTasking"))->isEnabled() &&
                              boite.liste(QStringLiteral("MultiTaskRateTransMsg")) != nullptr &&
                              boite.liste(QStringLiteral("InheritedTsInSrcMsg")) != nullptr &&
+                             boite.liste(QStringLiteral("SigSpecEnsureSampleTimeMsg")) !=
+                                 nullptr &&
                              boite.liste(QStringLiteral("WriteAfterWriteMsg")) != nullptr &&
                              boite.liste(QStringLiteral("BusObjectLabelMismatch")) != nullptr &&
                              boite.liste(QStringLiteral("ParameterOverflowMsg"))->isEnabled() &&
