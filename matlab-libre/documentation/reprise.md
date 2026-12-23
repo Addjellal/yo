@@ -7,14 +7,12 @@ le rendu sont bâtis), `developpeur.md` (compiler, ajouter une fonction,
 conventions), `reference-matlab/hors-fonctions.md` (ce qui diffère de
 MATLAB, domaine par domaine).
 
-**Dernière mise à jour : 21 décembre 2026.** La session du 19 au 21
-décembre a fait coordonner trois équipes. La PR 19 (E17 éclairage et
-`shading interp`, E18 `ginput` et bulles de données, E72 axe donné en
-tête) est fusionnée en `e4ec01a` ; la nuit du 21 sur `main` est verte.
-**Deux PR restent ouvertes**, à finir d'abord : la PR 20 (langage : E68,
-E70, `noemptymatch`) et la PR 21 (second lot de l'éditeur Simulink).
-Leur état exact et ce qui leur manque sont à la section 6, « Où l'on en
-est au 21 décembre ».
+**Dernière mise à jour : 23 décembre 2026.** La session du 21 au 23
+décembre a mené l'ordre de `ecarts-clone.md` jusqu'à E60 compris : les
+PR 20 à 31 (langage, éditeur et moteur Simulink, point 11, performance,
+Simscape, blocs `arguments`), puis la PR 32 (la suite de
+`matlab.unittest`, et ces documents). Ce qui vient ensuite est à la
+section 6, « Où l'on en est au 23 décembre ».
 
 Mise à jour précédente : 6 décembre 2026. Le but est désormais celui d'un
 clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
@@ -37,7 +35,11 @@ minutes, avec et sans LAPACK. La suite est le point 7, P43 (section 6).
   décembre : `claude/clone-figures-179656073718611`, la PR suivante), partie de `main`, sur
   `addjellal/yo`. On n'intègre à `main` que par une pull request, qu'on ne
   fusionne que sur l'accord de l'utilisateur, l'intégration continue
-  verte.
+  verte. Le 21 décembre, l'utilisateur a donné cet accord d'avance pour
+  les PR de la session qui remplissaient quatre conditions : relecture
+  faite, batterie verte sur la fusion avec `main`, nuit verte, CI rapide
+  verte. Il vaut pour cette session ; la suivante le redemande, ou le lit
+  dans le message qui l'ouvre (section 7).
 - **Tout commiter et pousser avant de rendre la main** : un hook d'arrêt
   le vérifie et relance la session tant qu'il reste des modifications.
 - **Messages de commit** : en français **sans accents**, un titre
@@ -95,10 +97,11 @@ cd build && ctest -LE lent -j4                       # sans les scripts lents : 
 cd build && ctest -R bureau                          # l'application de bureau, hors écran
 ```
 
-- La batterie compte 59 tests (les 50 scripts, les vérifications C++, le
-  bureau, cinq tests de la ligne de commande dont `console_terminal` sous
-  un pseudo-terminal, les valeurs des fiches d'aide, les doublons de
-  noms) et dure **7 minutes avec `-j4`**. `test_simulink` est
+- La batterie compte 81 tests (les 67 scripts, les vérifications C++, le
+  bureau, ceux de la ligne de commande dont `console_terminal` sous un
+  pseudo-terminal, `matlibre --test` sur des dossiers de tests, les
+  valeurs des fiches d'aide, les doublons de noms) et dure **7 à 8
+  minutes avec `-j4`**. `test_simulink` est
   coupé en quatre parts contiguës (`test_simulink`, `_catalogue`,
   `_domaines`, `_modeles`, de quatre à neuf minutes ; leurs fonctions
   d'aide dans `tests/scripts/simulink/`) ; `test_aide` tient en quatre
@@ -183,7 +186,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
   (aide, exemples, tests par boîte à outils), `outils/verifierExemples.m`
   (tous les exemples d'aide), `outils/verifierValeurs.m` (les valeurs
   qu'annoncent les exemples, « expr % valeur », comparées à ce que rend
-  l'expression ; 1 730 valeurs, aucun écart, dans la batterie),
+  l'expression ; 1 870 valeurs, aucun écart, dans la batterie),
   `outils/couverture.sh` (le tableau de couverture gcov par fichier d'un
   arbre `-DMATLIBRE_COUVERTURE=ON` qui a tourné),
   `outils/eprouverNatives.sh` (chaque native appelée avec des arguments
@@ -258,6 +261,15 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | `3830086` → `753903d` | **P43, troisième étape** : cumuls, tris, ensembles, `mod`/`rem`/`idivide`, opérations sur les bits, `typecast`, deux-points exacts sur les entiers de 64 bits ; **E3** : attributs d'accès des classes ; **E4** : événements et écouteurs ; **E5** : `matlab.unittest`, en langage MATLAB (`toolbox/matlab/+matlab/+unittest`), et `matlibre --test`. Trouvé par la nuit : la pile manquait avant la limite de 400 appels (plantage sous Windows, dont la pile est de 2 Mo, et sous ASan) — `exigerPile` et `FilPile` (`src/coeur/Pile.cpp`), fils de calcul à 64 Mo, réserve de 64 Mo des exécutables Windows. Une revue `code-review` au niveau max puis une xhigh y ont trouvé 22 défauts, tous corrigés. (Équipe A, PR 13, fusionnée le 14 décembre en `62a50f3`.) |
 | `15ff432` → `6091cc0` | **E67** : `figure`, `gcf` et `clf` laissent la figure sans axe, qui naît au premier tracé ; `title(ax,…)`, `xlim(ax,…)`, `legend(ax,…)`… visent leur axe sans en créer ailleurs, `title(ax,…)` rend le titre de `ax`, `delete` d'un axe garde l'axe courant. Le test des gestes du bureau, qui échouait au hasard sous charge, attend que la vue montre le moteur (la vue était parfois redimensionnée par la mise en page). (Équipe B, PR 17, fusionnée le 14 décembre en `a216a8b`.) |
 | `ed36766` → `418766c` | **E17** : `shading interp` en vrai dégradé (mailles découpées en triangles unis, même image en SVG, PNG et fenêtre) ; l'éclairage — `light`, `lighting`, `material`, `camlight`, FaceLighting, AmbientStrength…, normales —, couleurs vérifiées contre NumPy ; `lighting phong` lu `gouraud` avec un avertissement (pages Surface et Patch). **E18** : `ginput` au bureau (Suppr et Retour arrière retirent le dernier point, choix propre à MatLibre), `datatip`, `datacursormode`, le bouton du curseur de données ; un clic sans outil **ajoute** une bulle (la page montre des bulles persistantes), le curseur remplace sauf avec Maj. **E72** : `plot(ax,…)`, `surf`, `hold(ax,…)`, `cla(ax)`… visent `ax` sans en faire l'axe courant. Une relecture `code-review` (high) a trouvé sept défauts, tous corrigés avec un test (`00a28a8`, `4ee3230`, `418766c`). (Équipe graphiques, PR 19, fusionnée le 20 décembre en `e4ec01a`.) |
+| `524c577` (PR 20) | **E68**, **E70** et `'noemptymatch'` : les valeurs par défaut des propriétés évaluées une fois par classe (100 000 constructions : 0,51 → 0,21 s), `\<` et `\>`, les cellules de motifs dans `regexprep`, `path(p)` qui remplace. |
+| `9ead305` (PR 21) | **E35, E37, E39, E38 réduit, E65** : brancher un fil, Ctrl+G, renommer sur la toile, annotations et zones, simulation pas à pas (une seule simulation suspendue, au bit près celle de `sim`). |
+| `79f9965` (PR 23) | **Le point 11** : `jsondecode` et `jsonencode` natifs, messages d'erreur de MATLAB, `animatedline`, `colororder`, `textscan`, `tcpclient`, `serialport`, `dictionary`, `missing`, JPEG, `VideoReader` et `VideoWriter` ; au bureau, l'éditeur de variables, les fichiers modifiés ailleurs, les colonnes de l'espace de travail. |
+| `6ef7798` (PR 24), `2137d1a` (PR 25), `ec735c7` (PR 26), `6ee2802` (PR 27) | **Le moteur Simulink** : E44 (`Simulink.Mask`), E45 (`operpoint`, `findop`, `linearize`, et l'optimisation qu'ils demandent), E43 (signaux de taille variable), E42 (blocs arithmétiques en C++, 823 simulations identiques au bit près). |
+| `4a662c2` (PR 28) | **E60** : `return`, `break` et `continue` sans exception C++, scalaires sans allocation ; l'affectation indexée garde la classe du tableau. |
+| PR 29 | **E47** : diode, interrupteur, MOSFET canal N, transistor NPN, butées et frottements ; le réseau résolu en C++ par la méthode de Newton. |
+| PR 30 | Un moteur d'expressions régulières propre (`std::regex` n'est plus employé par `regexp`), creux qui restent creux, `onCleanup` qui suit la vie de l'objet, égalité et tri des poignées. |
+| PR 31 | **E69** et les blocs `arguments` (jusque-là lus sans être appliqués), validateurs, `import`, options de `max`, `min` et des cumuls. |
+| PR 32 | **E71** : tests en fonctions, sections d'un script, paramètres, contraintes de `verifyThat`, `log` ; `err.stack` porte toute la pile. |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -325,6 +337,32 @@ attendaient leur nuit. Ce qu'on en retient de plus :
   macOS et la libstdc++ de Linux (correspondances vides) : une
   bibliothèque standard n'est pas la même partout.
 
+**La session du 21 au 23 décembre** : un coordinateur Opus qui a écrit
+lui-même une bonne part des lots, avec deux équipes au plus. Ce qu'on en
+retient de plus :
+
+- **Empiler les PR** : chaque lot part de la branche du précédent, sa PR
+  le dit (« à fusionner après… »). Tant que `main` n'avance que par ces
+  fusions, `git merge-tree --write-tree origin/main <tête>` rend l'arbre
+  de la tête : la batterie et la nuit de la branche valent pour la
+  fusion, sans rien repasser.
+- **Ne plus pousser sur une branche dont la nuit tourne** : la nuit
+  repart de zéro. Un correctif trouvé après coup part avec le lot suivant.
+- **Les machines macOS de GitHub** manquent souvent : la tâche est
+  annulée au bout d'un quart d'heure sans avoir commencé. Relancer les
+  seuls échecs : `gh api -X POST
+  repos/Addjellal/yo/actions/runs/<id>/rerun-failed-jobs`.
+- **La relecture trouve toujours quelque chose** : sept défauts
+  importants ou plus par lot, batterie verte. Elle passe avant la nuit.
+- **Lire la page avant de l'écrire dans un commit ou une fiche** : deux
+  fiches d'aide écrites de mémoire disaient faux, et une citation
+  attribuée à une page n'y était pas. Une phrase citée se copie de la
+  page ; quand la page se tait, `hors-fonctions.md` le dit.
+- `\b` n'est pas une borne de mot dans `regexp` : c'est un retour
+  arrière, comme dans MATLAB (`\<` et `\>` bornent les mots).
+- `long` n'a que 32 bits sous Windows : `std::int64_t` pour ce qui
+  compte des éléments ou des octets.
+
 ## 4. Les pièces récentes, et où elles sont
 
 - **Rendu graphique** — `include/matlibre/Toile.h` déclare la toile
@@ -352,6 +390,23 @@ attendaient leur nuit. Ce qu'on en retient de plus :
   détache le tampon (voir `architecture.md`).
 - **Calcul parallèle** — `src/coeur/Parallele.cpp` (`analyserParfor`, les
   fils sont créés à chaque `parfor`), `src/bibliotheque/Parallele.cpp`.
+- **Expressions régulières** — `src/bibliotheque/ExpressionReguliere.cpp` :
+  l'analyse du motif et la recherche, pour `regexp`, `regexpi` et
+  `regexprep` ; `std::regex` n'y entre plus.
+- **Simulink en C++** — `src/bibliotheque/SimulinkNatif.cpp`
+  (`matlibre_sl_natif`) avance dans la liste des blocs et rend la main au
+  premier qu'il ne connaît pas ; `matlibre_sl_executer('natif', false)`
+  le coupe, et `test_simulink_natif` compare les deux calculs au bit près.
+- **Simscape** — `src/bibliotheque/ReseauPhysique.cpp` résout les
+  équations du réseau à chaque étape (Newton, tangente exacte).
+- **Blocs `arguments`** — `src/coeur/Validation.cpp` applique tailles,
+  classes et validateurs aux entrées d'une fonction et aux propriétés
+  d'une classe.
+- **`matlab.unittest`** — `toolbox/matlab/+matlab/+unittest` :
+  `TestCase.m`, `+constraints` pour `verifyThat`, `+internal` pour la
+  découverte, le filtrage, les paramètres et l'exécution ;
+  `src/bibliotheque/Tests.cpp` lit les fonctions et les sections d'un
+  fichier de tests.
 - **Base de données** — `toolbox/base-de-donnees/` : des tables en
   mémoire (`dbTable`, `dbSelect`...) sauvées en CSV.
 
@@ -387,7 +442,7 @@ passe dans `analyseSeule` (analyse sans exécution).
    (ceux de `Base.cpp`, `Mat.cpp`, `Math.cpp`, `Statistiques.cpp` sont
    connus), puis la même chose avec `-Wall -Wextra -Wshadow
    -Wconversion` pour mesurer la dette, sans tout corriger.
-2. **La batterie complète** (49 tests) et le bureau (`ctest -R bureau`).
+2. **La batterie complète** (81 tests) et le bureau (`ctest -R bureau`).
    Un test rouge est le premier travail : en trouver la cause — défaut
    réel, ou test qui ne tenait qu'au hasard — avant toute autre chose.
 3. **La santé de la mémoire et des fils** : construire avec ASan et
@@ -522,56 +577,39 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 ## 6. Ce qui reste, par ordre d'intérêt
 
-### Où l'on en est au 21 décembre
+### Où l'on en est au 23 décembre
 
-`main` est à `e4ec01a` (PR 19 fusionnée), nuit du 21 verte. Accordés par
-l'utilisateur le 19 décembre : E17 et E18 en entier, le second lot
-Simulink réduit (E35, E37, E39, E38 sans le Simulation Data Inspector),
-E72, E70 et E65 ajoutés aux lots, et `noemptymatch` (MATLAB ignore par
-défaut les correspondances vides de `regexp` et `regexprep`). Non pris :
-E69.
+L'ordre de `ecarts-clone.md` est fait jusqu'à E60 (point 13). Aucun écart
+accordé n'attend. Ce qui suit est une proposition, à confirmer au début
+de la session suivante.
 
-**À finir d'abord, dans cet ordre :**
+**Petits défauts connus, laissés faute de temps :**
 
-1. **PR 20, langage** (branche `claude/langage-defauts-1797695501`,
-   sous-session `session_01FZoJkMVXu9HspbQi72RiBr`, Opus xhigh) :
-   E68 (valeurs par défaut évaluées une fois par classe, `clear classes`,
-   classe rechargée quand son fichier change), E70 (`\<` et `\>`,
-   cellules de motifs dans `regexprep`, `path(p)` qui remplace),
-   `noemptymatch`. Les quatre défauts de la relecture sont corrigés
-   (`9d5edcd`, `2ce6e03`, `e830b56`). Poussé : `e830b56`. La batterie
-   complète est verte ici sur `e830b56` et sur sa fusion avec la PR 19.
-   **La nuit sur `e830b56` est rouge sur macOS seulement** :
-   `regexprep('abc','^','__','emptymatch')` ne rend pas `'__abc'`
-   (`test_texte_es`, ligne 75) — la libc++ d'Apple traite autrement les
-   correspondances vides de `std::sregex_iterator`. Le correctif demandé :
-   une boucle de recherche écrite à la main pour `'emptymatch'`, qui
-   avance d'un caractère après une correspondance vide. L'équipe avait
-   des commits non poussés (`79f5e17`, `4b6d187`) quand la limite l'a
-   arrêtée le 20 au soir. Ensuite : batterie, nuit verte, fusion avec
-   `main` vérifiée ici, accord de l'utilisateur, fusion.
-2. **PR 21, Simulink** (branche `claude/simulink-editeur-1797720249`,
-   sous-session `session_01FZoJkLmJuoB71KyFP2WZRv`, Opus high) : poussés
-   E35 (brancher un fil depuis un fil, relier par Ctrl+clic, `6eb4f42`),
-   E37 (Ctrl+G, renommer par le nom, `67b5524`), E39 (annotations et
-   zones dans le modèle, le `.slx` et l'éditeur, `348fa42`) ; CI rapide
-   verte. Restent E38 réduit (Lecture, Pause, Pas à pas, Arrêt, temps
-   simulé, valeurs sur les fils) et E65 ; des commits non poussés
-   (`10e79b0`, `89f6324`). Ni nuit ni relecture encore ; la branche part
-   de `ab165fc` et devra être confrontée au `main` qui a reçu la PR 19.
-3. **Les documents** : `etat.md`, `ecarts-clone.md` et
-   `venir-de-matlab.md` disent E17, E18 et E72 faits ; y ajouter E68,
-   E70, E35, E37, E39, E38, E65 quand leurs PR seront fusionnées.
+- une `MException` ne porte pas de causes : `addCause`, `cause`, et avec
+  elles `CausedBy` et `RespectingSet` de la contrainte `Throws` ;
+- `rethrow` refait la pile au lieu de garder celle de l'erreur ;
+- `disp` d'un tableau d'objets vide n'écrit rien ; `fieldnames` d'une
+  table montre ses champs internes ; `unique` ne prend pas de table ;
+- `x = 'abc'; x(2) = 65.7` garde 65.7 dans un tableau de caractères ;
+- `a(:,:,2) = ss(...)` ne fait pas un tableau de modèles ;
+- `clear` d'un objet « handle » n'appelle pas sa méthode `delete` ;
+- un écouteur dont le rappel capture sa source reste en mémoire ;
+- `signalspecification` ne vérifie pas `SampleTime` ; un gain
+  `Matrix(K*u)` d'entrée [1 3] avec un K de 2×3 ;
+- un point d'arrêt posé dans un script lancé depuis une fonction ;
+- les fonctions qui calculent encore en double au-delà de 2^53 (P43,
+  liste dans `hors-fonctions.md`).
 
-Les deux sous-sessions gardent leur contexte : un `send_message` les
-relance (« la limite est remise à zéro, reprends où tu en étais »). Si
-elles ne répondent plus, une nouvelle sous-session reprend la branche.
+**Puis, par intérêt :**
 
-**Ensuite, l'ordre de `ecarts-clone.md`** : le point 11 (E11, E12, E13
-`jsondecode` natif, E25 éditeur de variables, E26, E27), puis le moteur
-Simulink (E44, E45, E43, E42) et Simscape E47, puis la performance (E60).
-E69 (défauts des objets) et E71 (`matlab.unittest`, la suite) attendent
-un accord. Le reste d'E1 (P43) se fait sujet par sujet.
+1. **La suite d'E71** : les fixations (`applyFixture`,
+   `TemporaryFolderFixture`), `onFailure`, les greffons et les rapports.
+2. **Le Simulation Data Inspector** (reste d'E38) et l'éditeur de masques
+   à la souris (E41).
+3. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
+   `webread`), P38 pour les blocs encore interprétés, P12.
+4. **`uifigure` et ses composants** (E23), le plus gros manque qui reste
+   au bureau.
 
 ### Le détail, du 14 décembre
 
@@ -712,36 +750,39 @@ Les suites d'avant l'audit restent, avec ce qu'il en a appris :
 Pour **la suite du clone**, coller ce message :
 
 > Reprends le projet MatLibre : dépôt `addjellal/yo`, dossier
-> `matlab-libre`, branche `main`. Lis d'abord, en entier,
+> `matlab-libre`, branche `main`. Tu es le coordinateur : travaille de
+> façon autonome. Lis d'abord, en entier,
 > `matlab-libre/documentation/reprise.md`, puis `ecarts-clone.md` (le
-> tableau de ce qui sépare MatLibre d'un clone de MATLAB et Simulink, et
-> l'ordre accordé), `etat.md`, `architecture.md`, `venir-de-matlab.md` et
-> `developpeur.md`.
+> tableau de ce qui sépare MatLibre d'un clone de MATLAB et Simulink),
+> `etat.md`, `architecture.md`, `venir-de-matlab.md` et `developpeur.md`.
 >
 > Regarde d'abord les PR ouvertes et les derniers résultats de
 > l'intégration continue (rapide et nuit : Linux, macOS, Windows, ASan,
-> TSan, couverture) ; corrige ce qui y est rouge. Puis finis les deux PR
-> ouvertes, dans l'ordre de la section 6 (« Où l'on en est au
-> 21 décembre ») : la PR 20 (langage, nuit rouge sur macOS), puis la
-> PR 21 (second lot de l'éditeur Simulink). Relis chacune avec
-> `code-review` avant de me proposer sa fusion. Ensuite, reprends l'ordre
-> de `ecarts-clone.md`. Pose-moi en une seule fois, au début, les
-> questions qui demandent mon accord, chacune avec ta recommandation.
+> TSan, couverture) ; finis ce qui est ouvert, corrige ce qui est rouge.
+> Ensuite, suis la section 6 (« Où l'on en est au 23 décembre ») : les
+> petits défauts, puis la liste par intérêt. Pose-moi en une seule fois,
+> au début, les questions qui demandent mon accord, chacune avec ta
+> recommandation.
 >
-> Tu peux coordonner des équipes en sous-sessions (une ou deux à la
-> fois, pour le quota ; chacune sur sa branche et sa PR), en donnant
-> toujours le modèle explicitement, sans jamais employer Fable ; ce
-> qu'on en a appris est à la section 3.
-> Un commit par sujet, la batterie complète (`ctest -j4 --timeout 7000`,
-> dans un git worktree, en Release) repassée avant chaque poussée, sans
-> avertissement ; un défaut d'algèbre se vérifie avec et sans LAPACK. Ne
-> dis jamais un comportement de MATLAB de mémoire : lis la page de
-> MathWorks et cite-la dans le commit ; un résultat numérique se vérifie
-> contre une implémentation indépendante. Demande-moi avant d'ajouter une
-> dépendance, de changer un comportement visible ou de remanier un gros
-> fichier ; pour intégrer à `main`, ouvre une PR, fusionnée sur mon
-> accord, CI verte. Réponds en français, simplement. À la fin, mets à
-> jour `reprise.md`, `etat.md` et `ecarts-clone.md`.
+> Pour chaque PR : la relire avec `code-review` au niveau high et
+> corriger ; la batterie complète (`ctest -j4 --timeout 7000`, dans un
+> git worktree, en Release), sans avertissement, sur sa fusion avec
+> `main` ; la nuit lancée sur la branche, et verte ; la CI rapide verte.
+> Je t'autorise à fusionner une PR qui remplit ces quatre conditions, et
+> à changer un comportement visible quand la page de MathWorks citée le
+> montre (à noter dans `hors-fonctions.md`).
+>
+> Tu peux coordonner une ou deux sous-sessions, chacune sur sa branche et
+> sa PR, en donnant toujours le modèle explicitement (`opus`, jamais
+> Fable) ; ce qu'on en a appris est à la section 3. Un commit par sujet,
+> en français sans accents. Un défaut d'algèbre se vérifie avec et sans
+> LAPACK. Ne dis jamais un comportement de MATLAB de mémoire : lis la page
+> de MathWorks et cite-la dans le commit ; un résultat numérique se
+> vérifie contre une implémentation indépendante. Demande-moi avant
+> d'ajouter une dépendance, de découper un gros fichier ou de t'écarter
+> volontairement de MATLAB. Réponds en français, simplement. À la fin,
+> mets à jour `reprise.md`, `etat.md`, `ecarts-clone.md` et
+> `venir-de-matlab.md`.
 
 Pour **un nouvel audit complet**, la méthode est à la section 5 ; le
 message de l'audit précédent :

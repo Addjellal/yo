@@ -724,6 +724,33 @@ FONCTION(fnInputname) {
     return {Valeur::texte(noms[(std::size_t)k - 1])};
 }
 
+// localfunctions : les poignées des fonctions locales du fichier en cours,
+// en colonne, dans l'ordre où il les écrit — ni sa fonction principale, ni
+// les fonctions imbriquées. Vide depuis la ligne de commande et depuis une
+// fonction anonyme (page « localfunctions »).
+FONCTION(fnLocalfunctions) {
+    INUTILISE
+    exigerArguments(args, 0, 0, "localfunctions");
+    std::vector<std::shared_ptr<FonctionUtilisateur>> locales;
+    const Portee& p = it.portee();
+    if (p.fonction && !p.anonyme)
+        for (const auto& kv : p.fonction->voisines)
+            if (auto f = kv.second.lock())
+                if (!f->principale) locales.push_back(f);
+    std::sort(locales.begin(), locales.end(),
+              [](const auto& a, const auto& b) { return a->ligne < b->ligne; });
+    Valeur c = Valeur::celluleDims({(int)locales.size(), locales.empty() ? 0 : 1});
+    for (std::size_t k = 0; k < locales.size(); ++k) {
+        auto f = std::make_shared<Fonction>();
+        f->genre = Fonction::Utilisateur;
+        f->nom = locales[k]->nom;
+        f->texte = "@" + f->nom;
+        f->utilisateur = locales[k];
+        c.cellules[k] = Valeur::poignee(f);
+    }
+    return {c};
+}
+
 FONCTION(fnFunctions) {
     INUTILISE
     exigerArguments(args, 1, 1, "functions");
@@ -770,6 +797,8 @@ void enregistrerFonctionnel(Interpreteur& it) {
     it.enregistrer("nargoutchk", fnNargoutchk, "fonctionnel",
                    "nargoutchk  Verifie le nombre de sorties.");
     it.enregistrer("inputname", fnInputname, "fonctionnel", "inputname  Nom de l'argument appelant.");
+    it.enregistrer("localfunctions", fnLocalfunctions, "fonctionnel",
+                   "localfunctions  Poignées des fonctions locales du fichier.");
     it.enregistrer("functions", fnFunctions, "fonctionnel", "functions  Information sur une poignee.");
 }
 

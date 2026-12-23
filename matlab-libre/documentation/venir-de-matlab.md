@@ -52,7 +52,8 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
   chaînes `s.a(2).b{3}`), cellules, structures, chaînes `"..."` et
   `'...'`, fonctions locales et imbriquées, anonymes qui capturent leur
   espace de travail, `try`/`catch` et `MException`, arguments
-  `nom=valeur` (R2021a), blocs `arguments`, dossiers `private/`,
+  `nom=valeur` (R2021a), blocs `arguments` (tailles, classes,
+  validateurs, valeurs par défaut), `import`, dossiers `private/`,
   `classdef` — héritage simple et multiple, classes `handle`, méthodes
   statiques, énumérations, paquets `+dossier`, attributs d'accès,
   `Hidden`, `Constant`, `Abstract`, `Sealed` —, `parfor`, `spmd` et `parfeval`.
@@ -90,8 +91,8 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
 | `get(h, 'Color')` | `[0 0.4470 0.7410]` | `[0 0.4471 0.7412]` | La lecture rend le triplet, comme MATLAB, à 1/255 près (une couleur est rangée sur 8 bits) ; `'none'`, `'flat'`… restent du texte, et `findobj('Color','r')` trouve une courbe posée en `[1 0 0]`. |
 | `intmax('int64')` | `9223372036854775807` | `9223372036854775807` | `int64` et `uint64` sont exacts sur leurs 64 bits — l'affichage, `int64(2)^62 + 1`, les comparaisons, l'indexation, la concaténation, `sum(…, 'native')`, `prod`, `max`, `min`, `abs`, `sprintf('%d')`, `num2str` et les `.mat` —, `cumsum`, `sort`, `unique`, les ensembles, `idivide`, les opérations sur les bits, `typecast` et les deux-points ; d'autres fonctions (`round`, `find`, `diag`, `median`, `dec2bin`…) calculent encore en double au-delà de 2^53 (liste dans `hors-fonctions.md`). (Sans `'native'`, `sum` d'entiers rend un double, comme MATLAB.) |
 | `zeros(2)(1)`, `zeros(2.7)` | refusés | `0`, puis une matrice 2×2 | MatLibre est plus tolérant ; un code qui marche ici peut être refusé par MATLAB. |
-| `imread('a.jpg')`, `imwrite(I, 'a.tif')` | PNG, JPEG, TIFF… | refusés | Les images se lisent et s'écrivent en **PNG** (gris, couleur, palette, transparence, 1 à 16 bits, sans bibliothèque externe) et en PGM ou PPM texte ; JPEG, TIFF et BMP pas encore. |
-| `print('-dpng', ...)`, `savefig` | PNG, PDF, `.fig` | **PNG** et **SVG** | Une figure s'écrit en PNG (`print -dpng`, `saveas(f,'a.png')`, `exportgraphics`, à 150 points par pouce ou à `-rN`), tramé sans bibliothèque, ou en SVG ; PDF, EPS, JPEG et TIFF sont refusés, `savefig` écrit du SVG et `openfig` refuse le format de MathWorks. |
+| `imwrite(I, 'a.tif')` | PNG, JPEG, TIFF, BMP… | refusé | Les images se lisent et s'écrivent en **PNG** (gris, couleur, palette, transparence, 1 à 16 bits), en **JPEG** et en PGM ou PPM texte, sans bibliothèque externe ; TIFF et BMP pas encore. |
+| `print('-dpng', ...)`, `savefig` | PNG, PDF, `.fig` | **PNG**, **JPEG** et **SVG** | Une figure s'écrit en PNG (`print -dpng`, `saveas(f,'a.png')`, `exportgraphics`, à 150 points par pouce ou à `-rN`) ou en JPEG, tramés sans bibliothèque, ou en SVG ; PDF, EPS et TIFF sont refusés, `savefig` écrit du SVG et `openfig` refuse le format de MathWorks. |
 | `webread('…/donnees.csv')` | une table | une matrice | Lire le texte, puis `readtable` sur un fichier, si l'on veut une table. |
 | `histogram(x)` | ses bords « ronds » | d'autres bords | Les effectifs automatiques diffèrent pour les mêmes données ; donner `BinEdges` pour comparer. |
 | `fclose('all')` dans un `parfor` | ses fichiers seuls | ceux de tous les travailleurs | Les travailleurs sont des fils d'un même processus, non des processus : la table des fichiers ouverts est commune. |
@@ -101,8 +102,9 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
 Et deux différences de fond :
 
 - **La vitesse.** MatLibre interprète l'arbre syntaxique, sans
-  compilation à la volée : une instruction scalaire coûte environ une
-  demi-microseconde, une boucle est donc plus lente que dans MATLAB. Le
+  compilation à la volée : une instruction scalaire coûte environ un
+  dixième de microseconde, un appel de fonction un peu plus d'une
+  microseconde, une boucle est donc plus lente que dans MATLAB. Le
   calcul vectoriel tourne à la vitesse du C++. Vectoriser, la règle de
   MATLAB, est ici plus impérieuse encore. L'algèbre linéaire dense passe
   par LAPACK quand la construction l'a trouvé (`installation.md`) :
@@ -130,14 +132,16 @@ Et deux différences de fond :
 - **Les interfaces externes** : MEX, Java (`usejava('jvm')` rend faux),
   Python, C++.
 - **Dans le langage** : du cadre `matlab.unittest`, les classes de test,
-  les qualifications `verify…`/`assert…`/`assume…`, `runtests` et les
-  résultats sont là ; les tests en fonctions (`functiontests`), les
-  paramètres, les fixations et les contraintes (`verifyThat`) manquent,
-  et `import` n'existe pas : on écrit les noms en entier.
-- **Dans Simulink** : les signaux de taille variable, les annotations,
-  `Simulink.Mask`, la linéarisation autour d'un point de fonctionnement
-  calculé (`operpoint`, `findop`) ; Simscape au-delà des réseaux linéaires
-  électriques, mécaniques et thermiques.
+  les tests en fonctions, les scripts à sections, les paramètres, les
+  qualifications, les contraintes (`verifyThat`), `runtests` et les
+  résultats sont là ; les fixations (`applyFixture`), `onFailure`, les
+  greffons et les rapports manquent. Une `MException` ne porte pas de
+  causes (`addCause`).
+- **Dans Simulink** : le Simulation Data Inspector, l'éditeur de masques
+  à la souris (`Simulink.Mask` se programme, l'icône se dessine), les
+  tableaux de modèles linéarisés. Dans Simscape, les composants au-delà
+  des réseaux linéaires, de la diode, de l'interrupteur, du MOSFET canal
+  N, du transistor NPN, des butées et des frottements.
 - **Dans les toolboxes** : cinquante-quatre modules répondent aux
   toolboxes de MathWorks, mais vingt-neuf d'entre eux n'en sont que des
   esquisses — de deux à neuf fonctions, le rouage central du domaine

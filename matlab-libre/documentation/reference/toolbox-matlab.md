@@ -2064,6 +2064,36 @@ FSURF Trace une surface donnée par une poignée.
   Voir aussi SURF, FCONTOUR, FMESH, FPLOT, EZSURF, MESHGRID.
 ```
 
+## `functiontests`
+
+```
+FUNCTIONTESTS Tests écrits en fonctions.
+  TESTS = FUNCTIONTESTS(F) rend un tableau de matlab.unittest.Test, un
+  par poignée de la cellule F dont le nom commence ou finit par « test »,
+  sans égard à la casse. La fonction principale d'un fichier de tests
+  l'appelle avec ses fonctions locales :
+
+     function tests = racineTest
+     tests = functiontests(localfunctions);
+     end
+
+     function testRacine(testCase)
+     verifyEqual(testCase, sqrt(4), 2)
+     end
+
+  Chaque test reçoit un matlab.unittest.FunctionTestCase. Les fonctions
+  nommées setupOnce et teardownOnce passent une fois, avant et après les
+  tests du fichier ; setup et teardown, autour de chacun. TestData porte
+  ce qu'elles préparent. RUNTESTS('racineTest'), ou RUN(TESTS), les
+  lance.
+
+  Exemple :
+     t = functiontests({});
+     isempty(t)    % 1
+
+  Voir aussi LOCALFUNCTIONS, RUNTESTS, MATLAB.UNITTEST.FUNCTIONTESTCASE.
+```
+
 ## `gcbf`
 
 ```
@@ -8940,14 +8970,17 @@ RUNTESTS Lance des tests et rend leurs résultats.
   RUNTESTS(TESTS) ceux qu'on nomme : un dossier, un fichier, une classe
   de test (dérivée de matlab.unittest.TestCase), « Classe/methode », ou
   une cellule de ceux-là. Dans un dossier, une classe de test se prend
-  quel que soit son nom, un script si son nom commence ou finit par
-  « test » ; un script est un test, qu'une erreur ou un assert fait
-  échouer.
-  RUNTESTS(..., Name=N, ProcedureName=P, Tag=T, BaseFolder=D) filtre
-  (jokers * et ?), IncludeSubfolders=true descend dans les sous-dossiers.
-  Un fichier de tests écrits en fonctions (functiontests), que MatLibre
-  ne sait pas lancer, vaut un avertissement par fichier ;
-  InvalidFileFoundAction="error" en fait une erreur. Un échec ne lève
+  quel que soit son nom, un script ou un fichier de tests écrits en
+  fonctions (FUNCTIONTESTS) si son nom commence ou finit par « test ».
+  Chaque section « %% » d'un script est un test, qu'une erreur ou un
+  assert fait échouer ; ce qui précède la première prépare les variables
+  que tous reçoivent.
+  RUNTESTS(..., Name=N, ProcedureName=P, Tag=T, BaseFolder=D,
+  ParameterProperty=Q, ParameterName=V) filtre (jokers * et ?),
+  IncludeSubfolders=true descend dans les sous-dossiers. Un fichier de
+  tests en fonctions dont la fonction principale échoue vaut un
+  avertissement ; InvalidFileFoundAction="error" en fait une erreur. Un
+  échec ne lève
   pas d'erreur : ASSERTSUCCESS(RUNTESTS(...)) en lève une, pour une
   intégration continue.
 
@@ -9730,8 +9763,9 @@ TESTSUITE Suite de tests, sans les lancer.
   SUITE = TESTSUITE(TESTS) rend les matlab.unittest.Test que lancerait
   RUNTESTS(TESTS) : un dossier, un fichier, une classe de test,
   « Classe/methode », ou une cellule de ceux-là ; sans argument, le
-  dossier courant. Les options Name=, ProcedureName=, Tag=, BaseFolder=
-  IncludeSubfolders= et InvalidFileFoundAction= sont celles de RUNTESTS.
+  dossier courant. Les options Name=, ProcedureName=, Tag=, BaseFolder=,
+  ParameterProperty=, ParameterName=, IncludeSubfolders= et
+  InvalidFileFoundAction= sont celles de RUNTESTS.
   RUN(SUITE) les lance.
 
   Exemple :

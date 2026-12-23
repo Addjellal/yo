@@ -896,6 +896,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
         return f;
     }
     u.fonctions[0]->aide = aideDepuisSource(source);
+    u.fonctions[0]->principale = true;
     // Un fichier d'un dossier « @C » à côté du classdef de C est une
     // méthode de C à part entière : elle a accès aux membres restreints de
     // sa classe, comme celles écrites dans le classdef.
@@ -2035,6 +2036,16 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     // pile se mesure aussi à chaque texte exécuté.
     exigerPile((int)piles_.size() + niveauExecution_);
     GardeNiveau niveau(niveauExecution_);
+    // Les lignes du texte d'un « eval » ne sont pas celles du fichier : la
+    // pile d'une erreur nomme la ligne de l'appel.
+    struct GardeLigne {
+        std::vector<CadreErreur>& cadres;
+        std::size_t rang;
+        int ligne;
+        ~GardeLigne() {
+            if (rang && cadres.size() >= rang) cadres[rang - 1].ligne = ligne;
+        }
+    } gardeLigne{cadres, cadres.size(), cadres.empty() ? 0 : cadres.back().ligne};
     UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions, origine[0] == '<' ? std::string() : origine);
@@ -2067,19 +2078,21 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     }
 }
 
-void Interpreteur::executerFichier(const std::string& fichier,
-                                   const std::vector<Valeur>& arguments) {
+void Interpreteur::executerFichier(const std::string& donne,
+                                   const std::vector<Valeur>& arguments,
+                                   const std::string* texte) {
     suivreInterruption();
     GardeNiveau niveau(niveauExecution_);
-    std::string source = lireFichier(fichier);
+    std::string source = texte ? *texte : lireFichier(donne);
+    // Absolu : un script qui change de dossier ne doit pas perdre le sien.
+    // La pile des erreurs et DBSTACK donnent ce même chemin entier, avec les
+    // séparateurs du système, comme dans les exemples de leurs pages.
+    std::error_code ec;
+    const fs::path absolu = fs::absolute(fs::path(donne), ec);
+    const std::string fichier = ec ? donne : absolu.lexically_normal().string();
     // mfilename doit pouvoir nommer le fichier en cours d'exécution.
     std::string precedent = fichierCourant;
-    // Absolu : un script qui change de dossier ne doit pas perdre le sien.
-    {
-        std::error_code ec;
-        const fs::path absolu = fs::absolute(fs::path(fichier), ec);
-        fichierCourant = ec ? fichier : absolu.lexically_normal().string();
-    }
+    fichierCourant = fichier;
     struct Restaurer {
         std::string& cible;
         std::string valeur;
@@ -2120,8 +2133,11 @@ void Interpreteur::executerFichier(const std::string& fichier,
             e.pile.push_back(cadres.back());
             throw;
         }
-    } else if (!u.fonctions.empty()) {
+    } else if (!u.fonctions.empty() && !texte) {
+        // Un TEXTE est une section de script : s'il n'y reste que les
+        // fonctions locales, il n'y a rien à exécuter.
         std::vector<Valeur> args = arguments;
+        u.fonctions[0]->principale = true;
         appelerUtilisateur(u.fonctions[0], args, 0);
     }
 }
@@ -2748,27 +2764,24 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                      : Valeur::structureVide();
                 err.poserChamp("identifier", Valeur::texte(e.identifiant));
                 err.poserChamp("message", Valeur::texte(e.message));
-                // « err.stack » de MATLAB : un cadre par appel traverse, du
-                // plus profond au plus haut, avec son fichier et sa ligne.
+                // « err.stack » : un cadre par appel, du plus profond au plus
+                // haut — ceux que l'erreur a traverses, puis ceux qui
+                // tournent encore, a commencer par la fonction du « try ».
+                std::vector<CadreErreur> suite = e.pile;
+                suite.insert(suite.end(), cadres.rbegin(), cadres.rend());
+                suite.erase(std::remove_if(suite.begin(), suite.end(),
+                                           [](const CadreErreur& c) { return c.nom.empty(); }),
+                            suite.end());
                 Valeur pile = Valeur::structureVide();
                 pile.st = std::make_shared<ChampsStructure>();
                 pile.st->ordre = {"file", "name", "line"};
-                std::size_t cadresErreur = e.pile.size();
-                pile.dims = {1, (int)std::max<std::size_t>(cadresErreur, 1)};
+                pile.dims = {(int)suite.size(), 1};
                 for (const auto& champ : pile.st->ordre)
-                    pile.st->champs[champ] =
-                        std::vector<Valeur>(std::max<std::size_t>(cadresErreur, 1),
-                                            Valeur::vide());
-                if (cadresErreur == 0) {
-                    pile.st->champs["file"][0] = Valeur::texte("");
-                    pile.st->champs["name"][0] = Valeur::texte(portee().nomFonction);
-                    pile.st->champs["line"][0] = Valeur::scalaire(n->ligne);
-                } else {
-                    for (std::size_t k = 0; k < cadresErreur; ++k) {
-                        pile.st->champs["file"][k] = Valeur::texte(e.pile[k].fichier);
-                        pile.st->champs["name"][k] = Valeur::texte(e.pile[k].nom);
-                        pile.st->champs["line"][k] = Valeur::scalaire(e.pile[k].ligne);
-                    }
+                    pile.st->champs[champ] = std::vector<Valeur>(suite.size(), Valeur::vide());
+                for (std::size_t k = 0; k < suite.size(); ++k) {
+                    pile.st->champs["file"][k] = Valeur::texte(suite[k].fichier);
+                    pile.st->champs["name"][k] = Valeur::texte(suite[k].nom);
+                    pile.st->champs["line"][k] = Valeur::scalaire(suite[k].ligne);
                 }
                 err.poserChamp("stack", pile);
                 err.classe = Classe::Objet;
@@ -3597,8 +3610,12 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
             const Valeur* v = trouverVariable(n->texte);
             if (v) return {*v};
             exigerFourni(n->texte);
+            // Un nom importé vaut aussi sans parenthèses : « x = Classe ».
+            std::string complet;
+            if (portee().importations || portee().englobante) complet = nomImporte(n->texte);
             std::vector<Valeur> args;
-            auto r = appeler(n->texte, args, nargout < 0 ? 1 : nargout);
+            auto r = appeler(complet.empty() ? n->texte : complet, args,
+                             nargout < 0 ? 1 : nargout);
             return r;
         }
         case TypeN::FinIndice: {

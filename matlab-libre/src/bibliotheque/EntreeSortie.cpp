@@ -939,8 +939,7 @@ FONCTION(fnWarning) {
     } else {
         message = formatMatlab(premier, args, 1);
     }
-    it.dernierAvertissement = message;
-    it.dernierAvertissementId = id;
+    it.noterAvertissement(message, id);
     if (!it.avertissementsActifs || it.avertissementsEteints.count(id)) return {};
     it.erreurSortie() << "Warning: " << message << "\n";
     return {};

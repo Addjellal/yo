@@ -4,11 +4,12 @@ classdef TestSuite
 %   d'une classe de test ; fromFile(FICHIER), fromFolder(DOSSIER),
 %   fromName('Classe/methode') et fromMethod(?Classe, 'methode') ceux d'un
 %   fichier, d'un dossier, d'un test nommé. Les options Name=,
-%   ProcedureName=, Tag= et BaseFolder= filtrent (jokers * et ?), comme
-%   SELECTIF(SUITE, ...). fromFolder prend aussi IncludingSubfolders= et
-%   InvalidFileFoundAction= ('warn' ou 'error', pour un fichier de tests
-%   écrits en fonctions). [S1 S2] réunit deux suites ; RUN(SUITE) lance
-%   les tests et rend leurs TestResult.
+%   ProcedureName=, Tag=, BaseFolder=, ParameterProperty= et
+%   ParameterName= filtrent (jokers * et ?), comme SELECTIF(SUITE, ...).
+%   fromFolder prend aussi IncludingSubfolders= et InvalidFileFoundAction=
+%   ('warn' ou 'error', pour un fichier de tests écrits en fonctions dont
+%   la fonction principale échoue). [S1 S2] réunit deux suites ;
+%   RUN(SUITE) lance les tests et rend leurs TestResult.
 %
 %   Exemple :
 %      classe = ?matlab.unittest.internal.TestCaseInteractif;

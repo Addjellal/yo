@@ -13,8 +13,18 @@ classdef (Abstract) TestCase < handle
 %   True, False, Equal (AbsTol=, RelTol=), NotEqual, ReturnsTrue, Fail,
 %   Error, Warning, WarningFree, GreaterThan, GreaterThanOrEqual, LessThan,
 %   LessThanOrEqual, Empty, NotEmpty, Size, Length, NumElements, Class,
-%   InstanceOf, Substring ou Matches ; un dernier argument facultatif est
-%   le diagnostic du test.
+%   InstanceOf, Substring, Matches, SameHandle ou That (une valeur et une
+%   contrainte de matlab.unittest.constraints) ; un dernier argument
+%   facultatif est le diagnostic du test.
+%
+%   Un test à paramètres reçoit, après TC, les propriétés d'un bloc
+%   « properties (TestParameter) » que ses entrées nomment, une cellule ou
+%   une structure de valeurs : il tourne une fois par combinaison.
+%   MethodSetupParameter et ClassSetupParameter servent de même
+%   TestMethodSetup et TestClassSetup.
+%
+%   LOG(TC, DIAGNOSTIC) ou LOG(TC, NIVEAU, DIAGNOSTIC) écrit un diagnostic
+%   au niveau 1 (Terse) ; aux niveaux 2 à 4, il ne s'affiche pas.
 %
 %   TC.addTeardown(F, ARGS...) range F(ARGS...) pour la fin du test (ou de
 %   la classe, appelé dans TestClassSetup) ; les rangements passent dans
@@ -37,6 +47,7 @@ classdef (Abstract) TestCase < handle
         CadreRaisons = {}
         CadreBlocs = {}
         CadreDemontages = {}
+        CadreEcrit = false
     end
     methods (Static)
         function testCase = forInteractiveUse(classe)
@@ -69,6 +80,25 @@ classdef (Abstract) TestCase < handle
         end
         function addTeardown(testCase, fonction, varargin)
             testCase.CadreDemontages{end + 1} = {fonction, varargin};
+        end
+        function log(testCase, varargin)
+            % « log(testCase,diagnostic) » vaut le niveau 2 (Concise) ;
+            % le lanceur n'affiche que le niveau 1 (Terse).
+            if nargin < 2
+                error('MATLAB:minrhs', 'Not enough input arguments.');
+            end
+            niveau = 2;
+            if nargin > 2
+                niveau = niveauDeDetail(varargin{1});
+            end
+            if niveau > 1
+                return;
+            end
+            texte = matlab.unittest.internal.verifier('texteDiagnostic', varargin(end), 0);
+            fprintf('\n[Terse] Diagnostic logged (%s): %s\n', ...
+                    char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')), ...
+                    strjoin(texte, newline));
+            testCase.CadreEcrit = true;
         end
         % --- verify
         function verifyTrue(testCase, varargin)
@@ -152,6 +182,12 @@ classdef (Abstract) TestCase < handle
         function verifyMatches(testCase, varargin)
             qualifier(testCase, 'verifyMatches', varargin, 0);
         end
+        function verifySameHandle(testCase, varargin)
+            qualifier(testCase, 'verifySameHandle', varargin, 0);
+        end
+        function verifyThat(testCase, varargin)
+            qualifier(testCase, 'verifyThat', varargin, 0);
+        end
         % --- assert
         function assertTrue(testCase, varargin)
             qualifier(testCase, 'assertTrue', varargin, 0);
@@ -233,6 +269,12 @@ classdef (Abstract) TestCase < handle
         end
         function assertMatches(testCase, varargin)
             qualifier(testCase, 'assertMatches', varargin, 0);
+        end
+        function assertSameHandle(testCase, varargin)
+            qualifier(testCase, 'assertSameHandle', varargin, 0);
+        end
+        function assertThat(testCase, varargin)
+            qualifier(testCase, 'assertThat', varargin, 0);
         end
         % --- assume
         function assumeTrue(testCase, varargin)
@@ -316,6 +358,12 @@ classdef (Abstract) TestCase < handle
         function assumeMatches(testCase, varargin)
             qualifier(testCase, 'assumeMatches', varargin, 0);
         end
+        function assumeSameHandle(testCase, varargin)
+            qualifier(testCase, 'assumeSameHandle', varargin, 0);
+        end
+        function assumeThat(testCase, varargin)
+            qualifier(testCase, 'assumeThat', varargin, 0);
+        end
         % --- fatalAssert
         function fatalAssertTrue(testCase, varargin)
             qualifier(testCase, 'fatalAssertTrue', varargin, 0);
@@ -398,6 +446,12 @@ classdef (Abstract) TestCase < handle
         function fatalAssertMatches(testCase, varargin)
             qualifier(testCase, 'fatalAssertMatches', varargin, 0);
         end
+        function fatalAssertSameHandle(testCase, varargin)
+            qualifier(testCase, 'fatalAssertSameHandle', varargin, 0);
+        end
+        function fatalAssertThat(testCase, varargin)
+            qualifier(testCase, 'fatalAssertThat', varargin, 0);
+        end
     end
     methods (Static, Hidden)
         function resultats = executerSuite(suite)
@@ -441,7 +495,7 @@ function [resultats, resume] = executerGroupe(suite)
         cd(dossier);
     end
     retablir = onCleanup(@() retablirDossier(avant, dossier, ajoute)); %#ok<NASGU>
-    if isempty(suite(1).TestClass)
+    if isempty(suite(1).TestClass) && isempty(suite(1).Fonctions)
         [resultats, resume] = executerScript(suite);
     else
         [resultats, resume] = executerClasse(suite);
@@ -456,24 +510,103 @@ function retablirDossier(avant, dossier, ajoute)
 end
 
 function cle = cleDeGroupe(t)
-    if isempty(t.TestClass)
-        cle = ['script:' t.Fichier];
-    else
+    if ~isempty(t.TestClass)
         cle = t.TestClass;
+    elseif ~isempty(t.Fonctions)
+        cle = ['fonctions:' t.Fichier];
+    else
+        cle = ['script:' t.Fichier];
     end
 end
 
 function [resultats, resume] = executerClasse(suite)
-    nomClasse = suite(1).TestClass;
-    info = matlibre_methodesTest(nomClasse);
-    fprintf('Running %s\n', nomClasse);
+% Les tests d'une classe, ou d'un fichier de tests en fonctions. Chaque jeu
+% de ClassSetupParameter a sa mise en place ; « Running » et « Done » ne
+% s'écrivent qu'une fois.
+    if isempty(suite(1).TestClass)
+        nomClasse = 'matlab.unittest.FunctionTestCase';
+        nomAffiche = strtok(suite(1).Name, '/');
+    else
+        nomClasse = suite(1).TestClass;
+        nomAffiche = nomClasse;
+    end
+    fprintf('Running %s\n', nomAffiche);
     resultats = matlab.unittest.TestResult.empty(1, 0);
     resume = cell(0, 4);
-    ouverte = false;
+    points = 0;
+    k = 1;
+    while k <= numel(suite)
+        j = k;
+        while j < numel(suite) && strcmp(suite(j + 1).CleClasse, suite(k).CleClasse)
+            j = j + 1;
+        end
+        [r, lignes, points] = executerInstance(suite(k:j), nomClasse, nomAffiche, points);
+        resultats = [resultats, r]; %#ok<AGROW>
+        resume = [resume; lignes]; %#ok<AGROW>
+        k = j + 1;
+    end
+    if points > 0
+        fprintf('\n');
+    end
+    fprintf('Done %s\n__________\n\n', nomAffiche);
+end
+
+function etapes = preparer(t, info, entrees)
+% Ce que le lanceur appelle autour du test T, dans l'ordre : pour chaque
+% étape, une cellule de {cible, arguments} ; la cible est le nom d'une
+% méthode, ou une poignée pour un test écrit en fonctions.
+    etapes = struct();
+    if isempty(t.TestClass)
+        f = t.Fonctions;
+        etapes.TestClassSetup = seule(f.setupOnce);
+        etapes.TestMethodSetup = seule(f.setup);
+        etapes.Test = seule(f.Test);
+        etapes.TestMethodTeardown = seule(f.teardown);
+        etapes.TestClassTeardown = seule(f.teardownOnce);
+        return;
+    end
+    listes = {'TestClassSetup', info.TestClassSetup
+              'TestMethodSetup', info.TestMethodSetup
+              'Test', {t.ProcedureName}
+              'TestMethodTeardown', fliplr(info.TestMethodTeardown)
+              'TestClassTeardown', fliplr(info.TestClassTeardown)};
+    for l = 1:size(listes, 1)
+        noms = listes{l, 2};
+        actions = cell(1, numel(noms));
+        for k = 1:numel(noms)
+            arguments = {};
+            for e = entrees.(noms{k})
+                rang = strcmp({t.Parameterization.Property}, e{1});
+                if any(rang)
+                    arguments{end + 1} = t.Parameterization(rang).Value; %#ok<AGROW>
+                end
+            end
+            actions{k} = {noms{k}, arguments};
+        end
+        etapes.(listes{l, 1}) = actions;
+    end
+end
+
+function actions = seule(poignee)
+    actions = {};
+    if ~isempty(poignee)
+        actions = {{poignee, {}}};
+    end
+end
+
+function [resultats, resume, points] = executerInstance(suite, nomClasse, nomAffiche, points)
+% Un objet de la classe, sa mise en place, les tests de SUITE, puis ses
+% rangements. POINTS compte les points déjà écrits sur la ligne.
+    info = matlibre_methodesTest(nomClasse);
+    entrees = matlibre_parametresTest(nomClasse).Entrees;
+    nomInstance = [nomAffiche suite(1).CleClasse];
+    resultats = matlab.unittest.TestResult.empty(1, 0);
+    resume = cell(0, 4);
     % L'objet de la classe, et sa mise en place : chaque test en reçoit une
     % copie.
     modele = [];
     arret = false;
+    classe = preparer(suite(1), info, entrees);
     try
         modele = feval(nomClasse);
     catch err
@@ -482,17 +615,16 @@ function [resultats, resume] = executerClasse(suite)
     end
     if ~arret
         modele.CadreInteractif = false;
-        modele.CadreNomTest = nomClasse;
+        modele.CadreNomTest = nomInstance;
         try
-            arret = ~executerMethodes(modele, info.TestClassSetup, false);
+            arret = ~executerMethodes(modele, classe.TestClassSetup, false);
         catch err
             % Une assertion fatale dans la mise en place de la classe : son
             % diagnostic s'écrit, la classe se range, puis la session
             % s'arrête.
-            abandonnerClasse(err, modele, info, ouverte, 0);
+            abandonnerClasse(err, modele, classe, points, 0);
         end
-        ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
-        modele.CadreBlocs = {};
+        [points, modele] = imprimerBlocs(modele, points);
     end
     for i = 1:numel(suite)
         t = suite(i);
@@ -501,86 +633,96 @@ function [resultats, resume] = executerClasse(suite)
             echoue = true;
             incomplet = true;
             raisons = {'Errored.'};
-            blocs = blocErreur(t.Name, erreurConstruction);
+            points = imprimerLignes(blocErreur(t.Name, erreurConstruction), points);
         elseif arret
             echoue = modele.CadreEchoue;
             incomplet = true;
             raisons = modele.CadreRaisons;
-            blocs = {};
         else
             tc = matlibre_copierObjet(modele);
             tc.CadreNomTest = t.Name;
             tc.CadreBlocs = {};
             tc.CadreDemontages = {};
+            etapes = preparer(t, info, entrees);
             % L'étape atteinte : une assertion fatale ne refait pas un
             % rangement déjà passé.
             etape = 0;
             try
-                if executerMethodes(tc, info.TestMethodSetup, false)
-                    executerMethodes(tc, {t.ProcedureName}, false);
+                if executerMethodes(tc, etapes.TestMethodSetup, false)
+                    executerMethodes(tc, etapes.Test, false);
                 end
                 etape = 1;
-                executerMethodes(tc, fliplr(info.TestMethodTeardown), true);
+                executerMethodes(tc, etapes.TestMethodTeardown, true);
                 etape = 2;
                 demonter(tc);
             catch err
                 % Une assertion fatale abandonne la session ; on range tout de
                 % même ce qui peut l'être et l'on écrit les diagnostics notés.
-                abandonner(err, tc, modele, info, etape);
+                abandonner(err, tc, modele, etapes, etape);
             end
             echoue = tc.CadreEchoue;
             incomplet = tc.CadreIncomplet;
             raisons = tc.CadreRaisons;
-            blocs = tc.CadreBlocs;
         end
         duree = toc(debut);
-        ouverte = imprimerBlocs(blocs, ouverte);
-        fprintf('.');
-        ouverte = true;
+        if ~isempty(modele) && ~arret
+            points = imprimerBlocs(tc, points);
+        end
+        points = ecrirePoint(points);
         resultats(end + 1) = matlab.unittest.TestResult(t.Name, echoue, incomplet, ...
                                                         duree); %#ok<AGROW>
         if echoue || incomplet
             resume(end + 1, :) = {t.Name, echoue, incomplet, raisons}; %#ok<AGROW>
         end
     end
-    if ~isempty(modele)
-        % Les rangements de la classe : un échec y fait échouer le résultat
-        % du dernier test (« a failure condition either in a test or in
-        % setting up and tearing down test fixtures »).
-        modele.CadreNomTest = nomClasse;
-        modele.CadreEchoue = false;
-        modele.CadreIncomplet = false;
-        modele.CadreRaisons = {};
-        etape = 0;
-        try
-            executerMethodes(modele, fliplr(info.TestClassTeardown), true);
-            etape = 1;
-            demonter(modele);
-        catch err
-            abandonnerClasse(err, modele, info, ouverte, etape + 1);
-        end
-        ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
-        if modele.CadreEchoue || modele.CadreIncomplet
-            dernier = resultats(end);
-            echoue = dernier.Failed || modele.CadreEchoue;
-            incomplet = dernier.Incomplete || modele.CadreIncomplet;
-            resultats(end) = matlab.unittest.TestResult(dernier.Name, echoue, incomplet, ...
-                                                        dernier.Duration);
-            raisons = modele.CadreRaisons;
-            if ~isempty(resume) && strcmp(resume{end, 1}, dernier.Name)
-                raisons = [resume{end, 4}, raisons];
-                resume(end, :) = [];
-            end
-            resume(end + 1, :) = {dernier.Name, echoue, incomplet, raisons};
-        end
+    if isempty(modele)
+        return;
     end
-    if ouverte
-        fprintf('\n');
+    % Les rangements de la classe : un échec y fait échouer le résultat
+    % du dernier test (« a failure condition either in a test or in
+    % setting up and tearing down test fixtures »).
+    modele.CadreNomTest = nomInstance;
+    modele.CadreEchoue = false;
+    modele.CadreIncomplet = false;
+    modele.CadreRaisons = {};
+    etape = 0;
+    try
+        executerMethodes(modele, classe.TestClassTeardown, true);
+        etape = 1;
+        demonter(modele);
+    catch err
+        abandonnerClasse(err, modele, classe, points, etape + 1);
     end
-    fprintf('Done %s\n__________\n\n', nomClasse);
+    points = imprimerBlocs(modele, points);
+    if modele.CadreEchoue || modele.CadreIncomplet
+        dernier = resultats(end);
+        echoue = dernier.Failed || modele.CadreEchoue;
+        incomplet = dernier.Incomplete || modele.CadreIncomplet;
+        resultats(end) = matlab.unittest.TestResult(dernier.Name, echoue, incomplet, ...
+                                                    dernier.Duration);
+        raisons = modele.CadreRaisons;
+        if ~isempty(resume) && strcmp(resume{end, 1}, dernier.Name)
+            raisons = [resume{end, 4}, raisons];
+            resume(end, :) = [];
+        end
+        resume(end + 1, :) = {dernier.Name, echoue, incomplet, raisons};
+    end
 end
 
-function abandonner(err, tc, modele, info, etape)
+function points = ecrirePoint(points)
+% Un point par test, par groupes de dix, cinq groupes par ligne, comme les
+% montre la page « Create Advanced Parameterized Test ».
+    if points == 50
+        fprintf('\n');
+        points = 0;
+    elseif points > 0 && mod(points, 10) == 0
+        fprintf(' ');
+    end
+    fprintf('.');
+    points = points + 1;
+end
+
+function abandonner(err, tc, modele, etapes, etape)
 % Après une erreur qui n'est pas d'un test (l'assertion fatale) : les
 % rangements du test que l'ETAPE atteinte n'a pas encore passés (0 : aucun,
 % 1 : TestMethodTeardown commencé, 2 : addTeardown commencé), puis ceux de
@@ -590,7 +732,7 @@ function abandonner(err, tc, modele, info, etape)
     end
     if etape < 1
         try
-            executerMethodes(tc, fliplr(info.TestMethodTeardown), true);
+            executerMethodes(tc, etapes.TestMethodTeardown, true);
         catch
         end
     end
@@ -600,24 +742,23 @@ function abandonner(err, tc, modele, info, etape)
         catch
         end
     end
-    imprimerBlocs(tc.CadreBlocs, true);
-    abandonnerClasse(err, modele, info, true, 0);
+    imprimerBlocs(tc, 1);
+    abandonnerClasse(err, modele, etapes, 1, 0);
 end
 
-function abandonnerClasse(err, modele, info, ouverte, etape)
+function abandonnerClasse(err, modele, etapes, points, etape)
 % L'assertion fatale vue au niveau de la classe : ses diagnostics notés
 % s'écrivent, les rangements de la classe que l'ETAPE n'a pas encore
 % passés (0 : aucun, 1 : TestClassTeardown commencé, 2 : addTeardown
 % commencé) passent, puis l'erreur remonte.
     if ~strcmp(err.identifier, 'MatLibre:unittest:fatale')
-        imprimerBlocs(modele.CadreBlocs, ouverte);
+        imprimerBlocs(modele, points);
         rethrow(err);
     end
-    ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
-    modele.CadreBlocs = {};
+    points = imprimerBlocs(modele, points);
     if etape < 1
         try
-            executerMethodes(modele, fliplr(info.TestClassTeardown), true);
+            executerMethodes(modele, etapes.TestClassTeardown, true);
         catch
         end
     end
@@ -627,45 +768,57 @@ function abandonnerClasse(err, modele, info, ouverte, etape)
         catch
         end
     end
-    ouverte = imprimerBlocs(modele.CadreBlocs, ouverte);
-    if ouverte
+    points = imprimerBlocs(modele, points);
+    if points > 0
         fprintf('\n');
     end
     rethrow(err);
 end
 
 function [resultats, resume] = executerScript(suite)
-% Un script de test : un test, qu'une erreur fait échouer. Il tourne dans
-% son propre espace de travail, sous son nom.
-    t = suite(1);
-    fprintf('Running %s\n', t.Name);
-    debut = tic;
-    blocs = {};
-    echoue = false;
-    try
-        matlibre_lancerScript(t.Fichier);
-    catch err
-        echoue = true;
-        blocs = blocErreur(t.Name, err);
-    end
-    duree = toc(debut);
-    imprimerBlocs(blocs, false);
-    fprintf('.\nDone %s\n__________\n\n', t.Name);
-    resultats = matlab.unittest.TestResult(t.Name, echoue, echoue, duree);
+% Un script de test : un test par section « %% », ou un seul, qu'une
+% erreur fait échouer. Chacun tourne dans son propre espace de travail,
+% sous le nom du script, après le code des variables partagées (« the test
+% runs the shared variables section before each test »).
+    [~, nom] = fileparts(suite(1).Fichier);
+    fprintf('Running %s\n', nom);
+    resultats = matlab.unittest.TestResult.empty(1, 0);
     resume = cell(0, 4);
-    if echoue
-        resume(1, :) = {t.Name, true, true, {'Errored.'}};
+    points = 0;
+    for k = 1:numel(suite)
+        t = suite(k);
+        debut = tic;
+        echoue = false;
+        try
+            matlibre_lancerScript(t.Fichier, t.Section);
+        catch err
+            echoue = true;
+            points = imprimerLignes(blocErreur(t.Name, err), points);
+        end
+        resultats(end + 1) = matlab.unittest.TestResult(t.Name, echoue, echoue, ...
+                                                        toc(debut)); %#ok<AGROW>
+        points = ecrirePoint(points);
+        if echoue
+            resume(end + 1, :) = {t.Name, true, true, {'Errored.'}}; %#ok<AGROW>
+        end
     end
+    fprintf('\nDone %s\n__________\n\n', nom);
 end
 
-function ok = executerMethodes(tc, noms, toutes)
-% Appelle les méthodes NOMS de TC ; la première qui s'arrête (assertion,
+function ok = executerMethodes(tc, actions, toutes)
+% Appelle les ACTIONS d'une étape sur TC (voir preparer) ; la première qui s'arrête (assertion,
 % hypothèse, erreur) arrête les suivantes, sauf si TOUTES (les rangements).
     ok = true;
     fatale = [];
-    for k = 1:numel(noms)
+    for k = 1:numel(actions)
+        cible = actions{k}{1};
+        arguments = actions{k}{2};
         try
-            tc.(noms{k})();
+            if ischar(cible)
+                tc.(cible)(arguments{:});
+            else
+                cible(tc, arguments{:});
+            end
         catch err
             ok = false;
             switch err.identifier
@@ -752,15 +905,43 @@ function lignes = blocErreur(nom, err, classe)
                '    --------------'}, prefixer(details, '    '), {separateur()}];
 end
 
-function ouverte = imprimerBlocs(blocs, ouverte)
-% Les diagnostics d'un test s'écrivent avant son point : on termine la
-% ligne des points (ou l'on laisse une ligne vide sous « Running »).
-    if isempty(blocs)
+function [points, tc] = imprimerBlocs(tc, points)
+% Les diagnostics notés dans TC s'écrivent avant le point du test, et n'y
+% restent pas. Un diagnostic de LOG, écrit pendant le test, a déjà fini la
+% ligne des points.
+    if tc.CadreEcrit
+        points = 0;
+        tc.CadreEcrit = false;
+    end
+    points = imprimerLignes(tc.CadreBlocs, points);
+    tc.CadreBlocs = {};
+end
+
+function points = imprimerLignes(lignes, points)
+% On termine la ligne des points (ou l'on laisse une ligne vide sous
+% « Running »).
+    if isempty(lignes)
         return;
     end
     fprintf('\n');
-    fprintf('%s\n', blocs{:});
-    ouverte = false;
+    fprintf('%s\n', lignes{:});
+    points = 0;
+end
+
+function niveau = niveauDeDetail(v)
+% Un niveau de matlab.unittest.Verbosity : 1 à 4, ou son nom.
+    noms = {'Terse', 'Concise', 'Detailed', 'Verbose'};
+    if ischar(v) || isstring(v)
+        niveau = find(strcmpi(noms, char(v)), 1);
+    elseif isnumeric(v) && isscalar(v) && any(v == 1:4)
+        niveau = double(v);
+    else
+        niveau = [];
+    end
+    if isempty(niveau)
+        error('MatLibre:unittest:niveau', ...
+              'The verbosity level must be 1 to 4, or one of %s.', strjoin(noms, ', '));
+    end
 end
 
 function afficherResume(resume)
@@ -859,8 +1040,13 @@ function lignes = blocDiagnostic(nom, cadre, test, pile)
         lignes = [lignes, {'----------------', 'Test Diagnostic:', '----------------'}, test];
     end
     if ~isempty(cadre)
+        % Une contrainte écrit elle-même « IsEqualTo failed. ».
+        entete = {[nom ' failed.']};
+        if numel(nom) > 4 && strcmp(nom(end - 3:end), 'That')
+            entete = {};
+        end
         lignes = [lignes, {'---------------------', 'Framework Diagnostic:', ...
-                           '---------------------', [nom ' failed.']}, cadre];
+                           '---------------------'}, entete, cadre];
     end
     if ~isempty(pile)
         lignes = [lignes, {'------------------', 'Stack Information:', ...
@@ -877,7 +1063,8 @@ function pile = pileDAppel(nomQualification, classeTest)
     % Le dossier du cadre, lu dans la définition de TestCase : dans une
     % méthode, mfilename rend le fichier de l'appelant.
     cadre = fileparts(matlibre_methodesTest('matlab.unittest.TestCase').Fichier);
-    lanceur = {'executerMethodes', 'demonter', 'executerClasse', 'executerScript', ...
+    lanceur = {'executerMethodes', 'demonter', 'executerInstance', 'executerClasse', ...
+               'executerScript', ...
                'executerGroupe', 'abandonner', ...
                'executerSuite'};
     s = dbstack('-completenames');

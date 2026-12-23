@@ -165,12 +165,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `assume` et `fatalAssert` de True, False, Equal (`AbsTol`, `RelTol`),
   NotEqual, ReturnsTrue, Fail, Error, Warning, WarningFree, GreaterThan,
   GreaterThanOrEqual, LessThan, LessThanOrEqual, Empty, NotEmpty, Size,
-  Length, NumElements, Class, InstanceOf, Substring et Matches, avec le
+  Length, NumElements, Class, InstanceOf, Substring, Matches, SameHandle
+  et That (les contraintes de `matlab.unittest.constraints`), avec le
   diagnostic de MATLAB (« Verification failed. », « Framework
   Diagnostic: », « Stack Information: »), `forInteractiveUse`,
   `run(testCase)`, `runtests` et `testsuite` (dossier, fichier, classe,
   « Classe/methode » ; `Name`, `ProcedureName`, `Tag`, `BaseFolder`,
-  `IncludeSubfolders`), `TestSuite.fromClass`, `fromFile`, `fromFolder`,
+  `ParameterProperty`, `ParameterName`, `IncludeSubfolders`),
+  `TestSuite.fromClass`, `fromFile`, `fromFolder`,
   `fromName`, `fromMethod`, `selectIf`, et `TestResult` (affichage et
   « Totals: », `table`, `assertSuccess`). La syntaxe `?Classe` rend la
   métaclasse. Les textes viennent des pages de MathWorks ; n'y figurent
@@ -192,27 +194,57 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   montre pas. Un diagnostic donné par une fonction ne s'évalue qu'en cas
   d'échec, et vaut ce qu'elle écrit. Une ligne de « Stack Information »
   sans fichier connu (méthode statique d'une autre classe) s'écrit
-  « In nom at ligne ». `verifyWarning` ne voit que le dernier
-  avertissement (`lastwarn`) et les rend muets ;
-  une sous-classe d'`MException` levée par `throw` arrive avec sa classe
+  « In nom at ligne ». `verifyWarning` voit tous les avertissements de la
+  fonction et les rend muets : chacun des identifiants demandés doit
+  venir, les autres sont ignorés. Un avertissement que la fonction a
+  éteint (`warning('off', id)`) compte aussi, ce dont les pages ne disent
+  rien ; une sous-classe d'`MException` levée par `throw` arrive avec sa classe
   et ses propriétés. Le lanceur fait du dossier d'un groupe de tests le dossier
   courant et l'ajoute au chemin le temps de le lancer ; une assertion
   fatale laisse passer les rangements, écrit les diagnostics notés, puis
   lève l'erreur ; un échec dans `TestClassTeardown` fait échouer le
   dernier test de la classe. La table des échecs
   (`Failure table`) s'affiche avec la mise en forme des tables de
-  MatLibre. Un script de test est un seul test, non un test par section
-  `%%`. Un fichier de tests en fonctions trouvé dans un dossier compte
-  pour un fichier invalide (`InvalidFileFoundAction`, « a test file that
-  the framework cannot run ») : un avertissement par fichier, ou une
-  erreur avec `"error"`, que prend `matlibre --test`. Un test d'un
-  dossier `+pkg` se nomme `pkg.Classe/methode`. Manquent : les tests en
-  fonctions (`functiontests`), les
-  paramètres (`TestParameter`), les fixations (`applyFixture`,
-  `SharedTestFixtures`), les contraintes (`verifyThat`, `IsEqualTo`…),
-  `verifySameHandle`, `log`, `onFailure`, les greffons et les rapports,
-  et `import` (on écrit `matlab.unittest.TestSuite.fromClass` en
-  entier).
+  MatLibre. Un test d'un dossier `+pkg` se nomme `pkg.Classe/methode`.
+  Manquent : les fixations (`applyFixture`, `SharedTestFixtures`),
+  `onFailure`, les greffons et les rapports, et
+  `TestParameterDefinition`.
+- **Tests en fonctions, scripts à sections, paramètres**
+  (`matlab.unittest`) : `functiontests(localfunctions)`, avec `setupOnce`,
+  `setup`, `teardown`, `teardownOnce` et `TestData` (page
+  « functiontests ») ; un test par section `%%` d'un script, les lignes
+  d'avant la première étant refaites pour chacun (« Write Script-Based
+  Unit Tests ») ; `TestParameter`, `MethodSetupParameter`,
+  `ClassSetupParameter` et `ParameterCombination` `exhaustive`,
+  `sequential` et `pairwise` (« Use Parameters in Class-Based Tests »,
+  « Create Advanced Parameterized Test »). Un paramètre sans valeur
+  laisse de côté les tests qui le demandent, sans rien dire. Dans un
+  dossier, un fichier de tests en fonctions dont la fonction principale
+  échoue, ou une classe dont une méthode demande un paramètre qui n'existe
+  pas, compte pour un fichier invalide (`InvalidFileFoundAction`) : un
+  avertissement, ou une erreur avec `"error"`, que prend
+  `matlibre --test`. Les pages ne disent pas, et
+  c'est un choix d'ici : le nom d'une section sans titre (`Section4`, son
+  rang) ; celui d'une valeur de cellule qui n'est ni un entier ni un nom
+  (0.5, -1, un texte à espaces) ou qui se répète ; les combinaisons
+  exactes de `pairwise`, qui couvrent chaque paire ; l'ordre des tests
+  d'une même graine de `MethodSetupParameter`.
+- **Contraintes** (`matlab.unittest.constraints`) : `verifyThat` et ses
+  formes `assert`, `assume` et `fatalAssert` prennent les contraintes de
+  la page du paquet, `&`, `|` et `~` entre elles, les tolérances
+  `AbsoluteTolerance` et `RelativeTolerance` et leurs `&` et `|`,
+  `AnyCellOf`, `AnyElementOf`, `EveryCellOf`, `EveryElementOf`, et une
+  contrainte à soi, dérivée de `Constraint` ou de `BooleanConstraint`.
+  Le diagnostic de `IsEqualTo` sur des textes, de `IsEmpty` et de
+  `~HasSize` est celui des pages ; pour une contrainte qui a sa
+  qualification (`IsLessThan` et `verifyLessThan`), c'est celui de la
+  qualification ; les autres textes d'échec, et ceux d'une combinaison
+  (« AndConstraint failed. », « OrConstraint failed. »), ne sont pas
+  publiés. Manquent l'option `Using` et les comparateurs d'`IsEqualTo`,
+  et `CausedBy` et `RespectingSet` de `Throws`, faute de causes dans une
+  `MException` (`addCause`).
+- **`log` d'un test** : seul le niveau 1 (`Terse`) s'affiche, comme le
+  fait le lanceur par défaut ; il n'y a pas d'option pour en voir plus.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
   paquet.Classe.statique`, `import` et `L = import`, dans l'ordre de
   préséance de la page « Function Precedence Order » ; une importation
@@ -222,6 +254,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   la page se taisant ; `import java.…` est refusé, faute de Java. Les
   noms de superclasse et de classe de propriété d'un `classdef` ne
   passent pas par les importations.
+- **`err.stack`** : une structure N×1 (`file`, `name`, `line`), le lieu de
+  l'erreur d'abord, puis ses appelants jusqu'au script lancé, celui du
+  `try` compris (page « MException », « N represents the depth of the call
+  stack »). Une erreur née à la ligne de commande, ce dont la page ne dit
+  rien, donne une pile 0×1. Un `eval` ou un `evalc` compte à la ligne de
+  son appel. `rethrow` refait la pile au lieu de garder la première.
+  `file` est un chemin entier, comme dans les exemples des pages
+  « MException » et « dbstack » ; leur texte ne dit que « file name », et
+  la page de `dbstack` ne dit pas ce que ce champ porte sans
+  `'-completenames'` : le même chemin ici.
 - **Fonctions imbriquées** : elles partagent les variables du parent,
   c'est-à-dire « its input and output arguments, and any variables
   assigned in the parent function » (page « Nested Functions »), même

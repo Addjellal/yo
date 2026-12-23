@@ -146,8 +146,11 @@ public:
     void executerTexte(const std::string& source, const std::string& origine);
     // ARGUMENTS va à la fonction principale d'un fichier de fonctions,
     // comme une application compilée par MATLAB reçoit sa ligne de commande.
+    // TEXTE, s'il est donné, s'exécute à la place du contenu du fichier : une
+    // section d'un script de test, aux mêmes lignes.
     void executerFichier(const std::string& fichier,
-                         const std::vector<Valeur>& arguments = {});
+                         const std::vector<Valeur>& arguments = {},
+                         const std::string* texte = nullptr);
     void executerBloc(const NoeudPtr& b);
     void executerInstruction(const NoeudPtr& n);
     // Ce qui reste à faire après une instruction : la suivante, ou remonter
@@ -422,6 +425,16 @@ public:
     // LASTWARN rend. Un avertissement éteint y est rangé aussi, comme dans
     // MATLAB — on le tait, on ne l'oublie pas.
     std::string dernierAvertissement, dernierAvertissementId;
+    // Les avertissements émis (identifiant, message) tant qu'une
+    // vérification de matlab.unittest les écoute : verifyWarning en veut
+    // la liste, non le dernier seul.
+    std::vector<std::pair<std::string, std::string>> avertissementsNotes;
+    int ecoutesAvertissements = 0;
+    void noterAvertissement(const std::string& message, const std::string& id) {
+        dernierAvertissement = message;
+        dernierAvertissementId = id;
+        if (ecoutesAvertissements > 0) avertissementsNotes.emplace_back(id, message);
+    }
     Valeur derniereErreur;
     std::set<std::string> avertissementsEteints;
     bool avertissementsActifs = true;

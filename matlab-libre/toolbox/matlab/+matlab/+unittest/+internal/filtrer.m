@@ -2,8 +2,9 @@ function suite = filtrer(suite, options)
 %FILTRER Garde les tests d'une suite qui répondent aux options.
 %   SUITE = matlab.unittest.internal.filtrer(SUITE, {NOM, VALEUR, ...}) :
 %   Name et ProcedureName comparent le nom du test ou de sa méthode, Tag
-%   veut l'une de ses étiquettes, BaseFolder son dossier ; les jokers * et
-%   ? valent, comme dans MATLAB.
+%   veut l'une de ses étiquettes, BaseFolder son dossier, ParameterProperty
+%   et ParameterName la propriété et le nom d'un de ses paramètres ; les
+%   jokers * et ? valent, comme dans MATLAB.
 %
 %   Exemple :
 %      s = matlab.unittest.Test.empty(1, 0);
@@ -29,6 +30,12 @@ function suite = filtrer(suite, options)
                     valeurs = suite(k).Tags;
                 case 'basefolder'
                     valeurs = {suite(k).BaseFolder};
+                case 'parameterproperty'
+                    valeurs = arrayfun(@(p) p.Property, suite(k).Parameterization, ...
+                                       'UniformOutput', false);
+                case 'parametername'
+                    valeurs = arrayfun(@(p) p.Name, suite(k).Parameterization, ...
+                                       'UniformOutput', false);
                 otherwise
                     error('MatLibre:unittest:optionNonPrise', ...
                           'MatLibre does not support the ''%s'' selector.', char(options{o}));

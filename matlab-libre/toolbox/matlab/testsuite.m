@@ -3,8 +3,9 @@ function suite = testsuite(varargin)
 %   SUITE = TESTSUITE(TESTS) rend les matlab.unittest.Test que lancerait
 %   RUNTESTS(TESTS) : un dossier, un fichier, une classe de test,
 %   « Classe/methode », ou une cellule de ceux-là ; sans argument, le
-%   dossier courant. Les options Name=, ProcedureName=, Tag=, BaseFolder=
-%   IncludeSubfolders= et InvalidFileFoundAction= sont celles de RUNTESTS.
+%   dossier courant. Les options Name=, ProcedureName=, Tag=, BaseFolder=,
+%   ParameterProperty=, ParameterName=, IncludeSubfolders= et
+%   InvalidFileFoundAction= sont celles de RUNTESTS.
 %   RUN(SUITE) les lance.
 %
 %   Exemple :

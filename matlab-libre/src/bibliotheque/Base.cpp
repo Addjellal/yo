@@ -1005,6 +1005,10 @@ FONCTION(fnIsa) {
         if (def)
             for (const auto& ancetre : def->ancetres)
                 if (ancetre == cible) return {Valeur::booleen(true)};
+        // Un objet graphique et une containers.Map, partagés par référence,
+        // n'ont pas de classdef où lire « handle ».
+        if (cible == "handle" && (it.estCarte(args[0]) || estPoigneeGraphique(args[0])))
+            return {Valeur::booleen(true)};
     }
     if (cible == "numeric") return {Valeur::booleen(args[0].estNumerique())};
     if (cible == "float")

@@ -303,6 +303,26 @@ ISVARNAME  Le texte est-il un nom de variable valide.
     Voir aussi GENVARNAME, EXIST, FIELDNAMES.
 ```
 
+## `localfunctions`
+
+```
+LOCALFUNCTIONS  Poignées des fonctions locales du fichier.
+    F = LOCALFUNCTIONS rend, en colonne et dans l'ordre du fichier, les
+    poignées des fonctions locales de la fonction ou du script en cours ;
+    ni la fonction principale, ni les fonctions imbriquées. Une cellule
+    vide depuis la ligne de commande. FUNCTIONTESTS(LOCALFUNCTIONS) en
+    fait des tests.
+
+    Syntaxe
+       f = localfunctions
+
+    Exemples
+       f = localfunctions;
+       iscell(f)    % 1
+
+    Voir aussi FUNCTIONTESTS, FUNCTIONS, FUNC2STR.
+```
+
 ## `nargin`
 
 ```

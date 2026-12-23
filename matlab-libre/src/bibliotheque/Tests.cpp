@@ -2,11 +2,13 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <set>
 #include <sstream>
 
 #include "matlibre/Affichage.h"
+#include "matlibre/Analyseur.h"
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
@@ -250,13 +252,163 @@ FONCTION(fnMethodesTest) {
     return {r};
 }
 
+// matlibre_parametresTest(nom) : ce qui sert aux tests à paramètres d'une
+// classe de test — ses propriétés TestParameter, MethodSetupParameter et
+// ClassSetupParameter (Noms, Genres, Valeurs, celles des superclasses
+// d'abord), et, pour chaque méthode des blocs Test, TestMethodSetup et
+// TestClassSetup, ses entrées après l'objet de test (Entrees.methode) et
+// son attribut ParameterCombination (Combinaisons.methode).
+FONCTION(fnParametresTest) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_parametresTest");
+    auto def = it.classeDefinie(args[0].versTexte());
+    if (!def) return {Valeur::vide()};
+    std::vector<std::pair<std::string, std::string>> proprietes;   // nom, genre
+    // Une méthode redéfinie dans un bloc « methods » nu garde le rôle que
+    // lui donne l'ancêtre, comme dans matlibre_methodesTest.
+    std::map<std::string, std::string> etiquetees;                 // nom, combinaison
+    std::set<std::string> vues, classesVues;
+    Valeur entrees = Valeur::structureVide(), combinaisons = Valeur::structureVide();
+    std::function<void(const std::shared_ptr<DefinitionClasse>&)> parcourir =
+        [&](const std::shared_ptr<DefinitionClasse>& c) {
+            if (!c || !classesVues.insert(c->nom).second) return;
+            for (const auto& p : c->parents) parcourir(it.classeDefinie(p));
+            for (const auto& kv : c->methodes)
+                if (kv.second && !kv.second->etiquettes.empty())
+                    etiquetees[kv.first] = kv.second->combinaison;
+            for (const auto& nom : c->ordreDeclaration) {
+                auto a = c->attributsProprietes.find(nom);
+                if (a == c->attributsProprietes.end() || a->second.parametreTest.empty()) continue;
+                if (vues.insert(nom).second) proprietes.emplace_back(nom, a->second.parametreTest);
+            }
+        };
+    parcourir(def);
+    for (const auto& kv : etiquetees) {
+        auto trouvee = def->methodes.find(kv.first);
+        if (trouvee == def->methodes.end() || !trouvee->second) continue;
+        const auto& f = trouvee->second;
+        Valeur noms = Valeur::celluleDims({1, std::max(0, (int)f->entrees.size() - 1)});
+        for (std::size_t k = 1; k < f->entrees.size(); ++k)
+            noms.cellules[k - 1] = Valeur::texte(f->entrees[k]);
+        entrees.poserChamp(kv.first, noms);
+        combinaisons.poserChamp(kv.first, Valeur::texte(kv.second));
+    }
+    const int n = (int)proprietes.size();
+    Valeur noms = Valeur::celluleDims({1, n}), genres = Valeur::celluleDims({1, n}),
+           valeurs = Valeur::celluleDims({1, n});
+    for (int k = 0; k < n; ++k) {
+        const std::string& nom = proprietes[(std::size_t)k].first;
+        noms.cellules[(std::size_t)k] = Valeur::texte(nom);
+        genres.cellules[(std::size_t)k] = Valeur::texte(proprietes[(std::size_t)k].second);
+        auto ecrite = def->defauts.find(nom);
+        valeurs.cellules[(std::size_t)k] = it.evaluerDefaut(
+            *def, nom, ecrite == def->defauts.end() ? NoeudPtr() : ecrite->second);
+    }
+    Valeur r = Valeur::structureVide();
+    r.poserChamp("Noms", noms);
+    r.poserChamp("Genres", genres);
+    r.poserChamp("Valeurs", valeurs);
+    r.poserChamp("Entrees", entrees);
+    r.poserChamp("Combinaisons", combinaisons);
+    return {r};
+}
+
+// Les lignes d'un script.
+std::vector<std::string> lignesDe(const std::string& chemin) {
+    std::vector<std::string> lignes;
+    std::ifstream flux(chemin, std::ios::binary);
+    if (!flux) erreur("MATLAB:FileIO:InvalidFid", "Unable to open file '" + chemin + "'.");
+    for (std::string l; std::getline(flux, l);) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        lignes.push_back(l);
+    }
+    return lignes;
+}
+
+std::string sansBlancs(const std::string& s) {
+    const auto a = s.find_first_not_of(" \t");
+    if (a == std::string::npos) return "";
+    return s.substr(a, s.find_last_not_of(" \t") - a + 1);
+}
+
+// matlibre_sectionsScript(fichier) : le découpage d'un script de test.
+// Titres et Debuts donnent chaque section « %% » (la ligne du titre), et
+// Fonctions la ligne où commencent les fonctions locales (une de plus que
+// la dernière ligne s'il n'y en a pas). Un « %% » dans une boucle, un if,
+// des crochets ou un bloc de commentaires n'ouvre pas de section : ce qui
+// le précède ne s'analyse pas seul.
+FONCTION(fnSectionsScript) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_sectionsScript");
+    const std::vector<std::string> lignes = lignesDe(args[0].versTexte());
+    std::vector<std::string> titres;
+    std::vector<double> debuts;
+    std::string avant;
+    std::size_t fonctions = lignes.size() + 1;
+    int blocCommentaire = 0;
+    for (std::size_t k = 0; k < lignes.size(); ++k) {
+        const std::string l = sansBlancs(lignes[k]);
+        if (l == "%{") ++blocCommentaire;
+        else if (l == "%}" && blocCommentaire > 0) --blocCommentaire;
+        else if (blocCommentaire == 0) {
+            if (l.rfind("function", 0) == 0 &&
+                (l.size() == 8 || l[8] == ' ' || l[8] == '\t' || l[8] == '[')) {
+                fonctions = k + 1;
+                break;
+            }
+            if (l.rfind("%%", 0) == 0 && (l.size() == 2 || l[2] == ' ' || l[2] == '\t')) {
+                bool entiere = true;
+                try {
+                    compiler(avant, "<section>");
+                } catch (const ErreurMatlab&) {
+                    entiere = false;
+                }
+                if (entiere) {
+                    titres.push_back(sansBlancs(l.substr(2)));
+                    debuts.push_back((double)(k + 1));
+                }
+            }
+        }
+        avant += lignes[k];
+        avant += '\n';
+    }
+    Valeur t = Valeur::celluleDims({1, (int)titres.size()});
+    Valeur d = Valeur::matrice(1, (int)debuts.size());
+    for (std::size_t k = 0; k < titres.size(); ++k) {
+        t.cellules[k] = Valeur::texte(titres[k]);
+        d.re[k] = debuts[k];
+    }
+    Valeur r = Valeur::structureVide();
+    r.poserChamp("Titres", t);
+    r.poserChamp("Debuts", d);
+    r.poserChamp("Fonctions", Valeur::scalaire((double)fonctions));
+    return {r};
+}
+
 // matlibre_lancerScript(fichier) : exécute un script de test dans son
 // propre espace de travail, sous son nom : mfilename le nomme, et une
 // erreur se rapporte à lui (« Error using testX (line 3) »).
+// matlibre_lancerScript(fichier, [partage debut fin fonctions]) n'en
+// exécute que les lignes 1 à PARTAGE (les variables partagées), DEBUT à FIN
+// (la section) et les fonctions locales ; les autres sont vidées, si bien
+// que les numéros de ligne restent ceux du fichier.
 FONCTION(fnLancerScript) {
     INUTILISE
-    exigerArguments(args, 1, 1, "matlibre_lancerScript");
+    exigerArguments(args, 1, 2, "matlibre_lancerScript");
     const std::string chemin = args[0].versTexte();
+    std::string section;
+    const bool enSection = args.size() > 1 && args[1].nelem() == 4;
+    if (enSection) {
+        const double partage = args[1].re[0], debut = args[1].re[1], fin = args[1].re[2],
+                     fonctions = args[1].re[3];
+        double numero = 0;
+        for (const std::string& l : lignesDe(chemin)) {
+            ++numero;
+            if (numero <= partage || (numero >= debut && numero <= fin) || numero >= fonctions)
+                section += l;
+            section += '\n';
+        }
+    }
     auto enveloppe = std::make_shared<FonctionUtilisateur>();
     enveloppe->nom = std::filesystem::path(chemin).stem().string();
     enveloppe->fichier = chemin;
@@ -265,8 +417,46 @@ FONCTION(fnLancerScript) {
     portee->nomFonction = enveloppe->nom;
     portee->fonction = enveloppe;
     GardePortee garde(it, portee);
-    it.executerFichier(chemin);
+    it.executerFichier(chemin, {}, enSection ? &section : nullptr);
     return {};
+}
+
+// matlibre_lieuPoignee(f) : {fichier, nom} de la fonction que désigne une
+// poignée ; le fichier est vide pour une native ou une fonction anonyme.
+FONCTION(fnLieuPoignee) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_lieuPoignee");
+    std::string fichier, nom;
+    if (args[0].fn) {
+        nom = args[0].fn->nom;
+        if (args[0].fn->genre == Fonction::Utilisateur && args[0].fn->utilisateur)
+            fichier = args[0].fn->utilisateur->fichier;
+    }
+    return {Valeur::celluleLigne({Valeur::texte(fichier), Valeur::texte(nom)})};
+}
+
+// N = matlibre_avertissements('debut') commence à noter les avertissements
+// émis ; [IDS, MESSAGES] = matlibre_avertissements('fin', N) rend ceux
+// notés depuis, dans l'ordre. Les écoutes s'emboîtent : une vérification
+// peut en contenir une autre.
+FONCTION(fnAvertissements) {
+    INUTILISE
+    exigerArguments(args, 1, 2, "matlibre_avertissements");
+    if (args.size() < 2) {
+        ++it.ecoutesAvertissements;
+        return {Valeur::scalaire((double)it.avertissementsNotes.size())};
+    }
+    const auto& notes = it.avertissementsNotes;
+    const std::size_t debut = std::min(notes.size(), (std::size_t)std::max(0.0, args[1].scal()));
+    Valeur ids = Valeur::celluleDims({1, (int)(notes.size() - debut)});
+    Valeur messages = ids;
+    for (std::size_t k = debut; k < notes.size(); ++k) {
+        ids.cellules[k - debut] = Valeur::texte(notes[k].first);
+        messages.cellules[k - debut] = Valeur::texte(notes[k].second);
+    }
+    if (it.ecoutesAvertissements > 0 && --it.ecoutesAvertissements == 0)
+        it.avertissementsNotes.clear();
+    return {ids, messages};
 }
 
 // matlibre_lieuMethode(classe, nom) : où vit la fonction NOM vue depuis la
@@ -339,6 +529,14 @@ void enregistrerTests(Interpreteur& it) {
                    "matlibre_methodesTest  Methodes de test d'une classe.");
     it.enregistrer("matlibre_lancerScript", fnLancerScript, "tests",
                    "matlibre_lancerScript  Execute un script de test sous son nom.");
+    it.enregistrer("matlibre_parametresTest", fnParametresTest, "tests",
+                   "matlibre_parametresTest  Parametres des tests d'une classe.");
+    it.enregistrer("matlibre_sectionsScript", fnSectionsScript, "tests",
+                   "matlibre_sectionsScript  Sections d'un script de test.");
+    it.enregistrer("matlibre_lieuPoignee", fnLieuPoignee, "tests",
+                   "matlibre_lieuPoignee  Fichier et nom de la fonction d'une poignee.");
+    it.enregistrer("matlibre_avertissements", fnAvertissements, "tests",
+                   "matlibre_avertissements  Avertissements emis pendant une verification.");
     it.enregistrer("matlibre_lieuMethode", fnLieuMethode, "tests",
                    "matlibre_lieuMethode  Fichier et nom d'une methode, vue d'une classe.");
     it.enregistrer("matlibre_copierObjet", fnCopierObjet, "tests",

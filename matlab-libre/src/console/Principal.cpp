@@ -461,10 +461,9 @@ int main(int argc, char** argv) {
                 return 0;
             } else if (a == "--test") {
                 std::string dossier = (k + 1 < arguments.size()) ? arguments[k + 1] : "tests";
-                // InvalidFileFoundAction="error" : un fichier de test que
-                // MatLibre ne sait pas lancer (des tests écrits en
-                // fonctions) fait échouer la commande au lieu d'être sauté
-                // en silence.
+                // InvalidFileFoundAction="error" : un fichier de tests
+                // écrits en fonctions dont la fonction principale échoue
+                // fait échouer la commande au lieu d'être sauté.
                 std::vector<Valeur> v = {Valeur::texte(dossier),
                                          Valeur::texte("InvalidFileFoundAction"),
                                          Valeur::texte("error")};

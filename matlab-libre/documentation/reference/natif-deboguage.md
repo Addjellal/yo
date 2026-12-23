@@ -56,7 +56,8 @@ DBQUIT  Abandonne le débogage et rend la main à l'invite.
 ```
 DBSTACK  Pile des appels.
     DBSTACK affiche la pile ; S = DBSTACK la rend en structure, champs
-    file, name et line.
+    file, name et line. Le champ file est le chemin entier du fichier,
+    avec ou sans l'option '-completenames'.
 
     Syntaxe
        dbstack
