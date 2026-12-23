@@ -430,6 +430,7 @@ void Moteur::executer(const QString& texte) {
         // Le message de MATLAB, mot pour mot.
         *flux_ << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
+        it_->derniereException = it_->objetErreur(e);
         *flux_ << rapportErreur(e);
         // Une faute de frappe : la commande corrigée attend dans la
         // saisie, Entrée l'exécute — comme dans MATLAB.
@@ -467,6 +468,7 @@ void Moteur::executerEtChronometrer(const QString& texte) {
     } catch (const InterruptionUtilisateur&) {
         *flux_ << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
+        it_->derniereException = it_->objetErreur(e);
         *flux_ << rapportErreur(e);
     } catch (const std::exception& e) {
         *flux_ << "Error: " << e.what() << "\n";
@@ -1212,6 +1214,7 @@ void Moteur::traiterGestes() {
     } catch (const InterruptionUtilisateur&) {
         *flux_ << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
+        it_->derniereException = it_->objetErreur(e);
         *flux_ << rapportErreur(e);
     } catch (const std::exception& e) {
         *flux_ << "Error: " << e.what() << "\n";
@@ -1444,6 +1447,7 @@ void Moteur::fermerFigure(int numero) {
     try {
         supprimerFigure(*it_, numero);
     } catch (const ErreurMatlab& e) {
+        it_->derniereException = it_->objetErreur(e);
         *flux_ << rapportErreur(e);
         it_->figures.erase(numero);
     }

@@ -35,9 +35,21 @@ struct ErreurMatlab : std::runtime_error {
     // fonction, quand c'est la cause de l'erreur : la console en tire sa
     // proposition (« Did you mean: »).
     std::string nomInconnu;
-    // L'objet lancé, une Valeur, quand sa classe dérive de MException :
-    // « catch e » le rend avec ses propriétés.
+    // L'objet lancé, une Valeur : « catch e » le rend avec sa classe, ses
+    // propriétés et ses causes.
     std::shared_ptr<const void> objet;
+    // « rethrow » garde la pile de l'erreur qu'il relance : ce qu'elle
+    // traverse ensuite ne s'y ajoute pas.
+    bool pileFigee = false;
+    // « throwAsCaller » lance l'erreur au nom de l'appelant : le cadre de la
+    // fonction qui la lance, le premier traversé, ne s'inscrit pas.
+    bool passerCadre = false;
+    // L'erreur sort du cadre C.
+    void traverser(const CadreErreur& c) {
+        if (pileFigee) return;
+        if (passerCadre) passerCadre = false;
+        else pile.push_back(c);
+    }
     ErreurMatlab(std::string id, std::string msg)
         : std::runtime_error(msg), identifiant(std::move(id)), message(std::move(msg)) {}
 };
@@ -46,6 +58,9 @@ struct ErreurMatlab : std::runtime_error {
 // puis un cadre par appelant avec la ligne de code fautive. Sans pile, il
 // se réduit à « Error: <message> », ce qu'on imprimait jusqu'ici.
 std::string rapportErreur(const ErreurMatlab& e);
+// Ce que rend « getReport » : le même texte, sans « Error: » devant le
+// message d'une erreur sans pile.
+std::string rapportException(const ErreurMatlab& e);
 
 [[noreturn]] void erreur(const std::string& identifiant, const std::string& message);
 [[noreturn]] void erreurSimple(const std::string& message);

@@ -240,9 +240,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   qualification (`IsLessThan` et `verifyLessThan`), c'est celui de la
   qualification ; les autres textes d'échec, et ceux d'une combinaison
   (« AndConstraint failed. », « OrConstraint failed. »), ne sont pas
-  publiés. Manquent l'option `Using` et les comparateurs d'`IsEqualTo`,
-  et `CausedBy` et `RespectingSet` de `Throws`, faute de causes dans une
-  `MException` (`addCause`).
+  publiés. `CausedBy` et `RespectingSet` de `Throws` cherchent les causes
+  dans tout l'arbre, causes des causes comprises : la page parle de
+  « the exception tree » sans en dire plus. Manquent l'option `Using` et
+  les comparateurs d'`IsEqualTo`.
 - **`log` d'un test** : seul le niveau 1 (`Terse`) s'affiche, comme le
   fait le lanceur par défaut ; il n'y a pas d'option pour en voir plus.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
@@ -259,7 +260,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `try` compris (page « MException », « N represents the depth of the call
   stack »). Une erreur née à la ligne de commande, ce dont la page ne dit
   rien, donne une pile 0×1. Un `eval` ou un `evalc` compte à la ligne de
-  son appel. `rethrow` refait la pile au lieu de garder la première.
+  son appel. `rethrow` garde la pile de l'erreur d'origine, `throw` la
+  refait depuis son appel, `throwAsCaller` depuis celui de la fonction qui
+  l'appelle (pages « rethrow », « throw », « throwAsCaller ») ; un `rethrow`
+  d'une exception jamais levée, dont la page ne dit rien, prend la pile
+  d'où il est appelé.
+- **`MException`** : `cause` et `addCause`, `getReport` (`'basic'`,
+  `'extended'`, l'option `'hyperlinks'` acceptée sans qu'il y ait de
+  liens), `MException.last`. Les causes d'une cause s'écrivent décalées de
+  quatre blancs de plus, ce que la page ne montre pas. Manquent
+  `addCorrection` et les corrections de `matlab.lang.correction` :
+  `Correction` reste vide, et `error(correction, ...)` est refusé.
+- **`error`** : avec un seul argument, `\n` et `%d` restent tels quels, et
+  `%%` aussi (« If you only use one input argument with error, then MATLAB
+  does not convert \n to a line break ») ; rien n'est levé quand tout est
+  vide ; une structure garde sa pile. **`assert(cond, id, message)`** : la
+  page ne dit pas comment l'identifiant se distingue d'un message ; il se
+  reconnaît à sa forme, comme pour `error`.
   `file` est un chemin entier, comme dans les exemples des pages
   « MException » et « dbstack » ; leur texte ne dit que « file name », et
   la page de `dbstack` ne dit pas ce que ce champ porte sans

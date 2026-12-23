@@ -591,6 +591,13 @@ if(MATLIBRE_TESTS)
              COMMAND sh -c "echo 'disp(6*7)' | '$<TARGET_FILE:matlibre>'")
     set_tests_properties(console_tube PROPERTIES
       PASS_REGULAR_EXPRESSION "42" FAIL_REGULAR_EXPRESSION "MatLibre|>>")
+    # MException.last : l'erreur que rien n'a attrapee, d'une commande a la
+    # suivante ; celle qu'un « try » attrape n'y touche pas.
+    add_test(NAME console_derniere_exception
+             COMMAND sh -c "'$<TARGET_FILE:matlibre>' < derniereException.m 2>/dev/null"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console)
+    set_tests_properties(console_derniere_exception PROPERTIES
+      PASS_REGULAR_EXPRESSION "derniere : un:deux non.*oubliee : 0")
     # L'edition de ligne, sous un vrai terminal (un pseudo-terminal) :
     # fleches, historique relu et ecrit, Tab, Ctrl-C, Ctrl-D.
     add_executable(matlibre_tests_terminal

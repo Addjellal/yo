@@ -17,6 +17,7 @@
 
 namespace matlibre {
 
+bool ressembleIdentifiant(const std::string& s);
 std::string formatMatlab(const std::string& format, const std::vector<Valeur>& args,
                          std::size_t debut);
 
@@ -50,10 +51,15 @@ bool memesTextes(const Valeur& a, const Valeur& b) {
 FONCTION(fnAssert) {
     INUTILISE
     exigerArguments(args, 1, 0, "assert");
-    // Forme MATLAB : assert(condition, message, ...)
+    // Forme MATLAB : assert(condition, message, ...), et assert(condition,
+    // identifiant, message, ...). La page ne dit pas comment l'identifiant se
+    // reconnaît : à sa forme, comme pour « error ».
     if (args.size() == 1 || (args.size() >= 2 && (args[1].estTexte() || args[1].estChaine()) &&
                              !(args[0].estTexte() || args[0].estChaine()))) {
         if (args[0].vrai()) return {};
+        if (args.size() > 2 && (args[2].estTexte() || args[2].estChaine()) &&
+            ressembleIdentifiant(args[1].versTexte()))
+            erreur(args[1].versTexte(), formatMatlab(args[2].versTexte(), args, 3));
         std::string message = args.size() > 1 ? formatMatlab(args[1].versTexte(), args, 2)
                                               : "Assertion failed.";
         erreur("MATLAB:assertion:failed", message);

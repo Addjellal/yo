@@ -355,6 +355,7 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
                  e.message.find("Unexpected end of statement") != std::string::npos)) {
                 continue;
             }
+            it.derniereException = it.objetErreur(e);
             std::cerr << rapportErreur(e);
             // Une faute de frappe dans la commande : la commande corrigée,
             // comme MATLAB. Pas hors terminal, où personne ne la lirait

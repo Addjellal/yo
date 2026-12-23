@@ -136,7 +136,7 @@ Et deux différences de fond :
   qualifications, les contraintes (`verifyThat`), `runtests` et les
   résultats sont là ; les fixations (`applyFixture`), `onFailure`, les
   greffons et les rapports manquent. Une `MException` ne porte pas de
-  causes (`addCause`).
+  correction (`addCorrection`).
 - **Dans Simulink** : le Simulation Data Inspector, l'éditeur de masques
   à la souris (`Simulink.Mask` se programme, l'icône se dessine), les
   tableaux de modèles linéarisés. Dans Simscape, les composants au-delà

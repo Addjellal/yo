@@ -134,6 +134,13 @@ std::string nomCourt(const std::string& nom, const std::string& fichier) {
     return nom;
 }
 
+// Les méthodes de MException, qui n'a pas de classdef où les lire :
+// « e.getReport », « e.throw() ».
+static bool methodeDException(const std::string& nom) {
+    return nom == "throw" || nom == "rethrow" || nom == "throwAsCaller" ||
+           nom == "getReport" || nom == "addCause";
+}
+
 GardePortee::GardePortee(Interpreteur& i, std::shared_ptr<Portee> p) : it(i) {
     // Toute portée empilée — fonction, fonction anonyme, constructeur,
     // valeur par défaut, evalin — compte pour la limite de récursion, et
@@ -1922,7 +1929,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
             if (flux != Flux::Retour) leverFlux(flux);
         } catch (RetourFonction&) {
         } catch (ErreurMatlab& e) {
-            e.pile.push_back(cadres.back());
+            e.traverser(cadres.back());
             throw;
         }
         return {};
@@ -1975,7 +1982,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         if (f->validation && !f->validation->sorties.empty()) validerSorties(*f, nargout);
     } catch (ErreurMatlab& e) {
         if (profil.actif) profil.sortirAppel(f->nom);
-        e.pile.push_back(cadres.back());
+        e.traverser(cadres.back());
         throw;
     } catch (...) {
         if (profil.actif) profil.sortirAppel(f->nom);
@@ -2130,7 +2137,7 @@ void Interpreteur::executerFichier(const std::string& donne,
         } catch (RetourFonction&) {
             if (profondeur() > 1) throw;
         } catch (ErreurMatlab& e) {
-            e.pile.push_back(cadres.back());
+            e.traverser(cadres.back());
             throw;
         }
     } else if (!u.fonctions.empty() && !texte) {
@@ -2760,32 +2767,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             } catch (ErreurMatlab& e) {
                 dernierIdentifiant = e.identifiant;
                 dernierMessage = e.message;
-                Valeur err = e.objet ? *std::static_pointer_cast<const Valeur>(e.objet)
-                                     : Valeur::structureVide();
-                err.poserChamp("identifier", Valeur::texte(e.identifiant));
-                err.poserChamp("message", Valeur::texte(e.message));
-                // « err.stack » : un cadre par appel, du plus profond au plus
-                // haut — ceux que l'erreur a traverses, puis ceux qui
-                // tournent encore, a commencer par la fonction du « try ».
-                std::vector<CadreErreur> suite = e.pile;
-                suite.insert(suite.end(), cadres.rbegin(), cadres.rend());
-                suite.erase(std::remove_if(suite.begin(), suite.end(),
-                                           [](const CadreErreur& c) { return c.nom.empty(); }),
-                            suite.end());
-                Valeur pile = Valeur::structureVide();
-                pile.st = std::make_shared<ChampsStructure>();
-                pile.st->ordre = {"file", "name", "line"};
-                pile.dims = {(int)suite.size(), 1};
-                for (const auto& champ : pile.st->ordre)
-                    pile.st->champs[champ] = std::vector<Valeur>(suite.size(), Valeur::vide());
-                for (std::size_t k = 0; k < suite.size(); ++k) {
-                    pile.st->champs["file"][k] = Valeur::texte(suite[k].fichier);
-                    pile.st->champs["name"][k] = Valeur::texte(suite[k].nom);
-                    pile.st->champs["line"][k] = Valeur::scalaire(suite[k].ligne);
-                }
-                err.poserChamp("stack", pile);
-                err.classe = Classe::Objet;
-                if (!e.objet) err.nomObjet = "MException";
+                Valeur err = objetErreur(e);
                 derniereErreur = err;
                 if (!n->texte.empty()) ecrireVariable(n->texte, err);
                 return suivreBloc(n->enfants[1]);
@@ -3537,7 +3519,8 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     if (((base.poigneeObjet && !base.aChamp(nom) &&
                           (nom == "addlistener" || nom == "listener" || nom == "notify")) ||
                          ((base.poigneeObjet || !def) &&
-                          (nom == "isvalid" || nom == "delete")))) {
+                          (nom == "isvalid" || nom == "delete")) ||
+                         (methodeDException(nom) && estException(base)))) {
                         std::vector<Valeur> args = {base};
                         const bool appel = !dernier && n->acces[k + 1].genre == '(';
                         if (appel) {

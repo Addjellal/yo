@@ -537,7 +537,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
         it.executerBloc(f->corps);
     } catch (RetourFonction&) {
     } catch (ErreurMatlab& e) {
-        e.pile.push_back(it.cadres.back());
+        e.traverser(it.cadres.back());
         throw;
     }
     const Valeur* resultat = it.trouverVariable(nomSortie);

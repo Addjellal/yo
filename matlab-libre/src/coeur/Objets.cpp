@@ -309,6 +309,92 @@ void Interpreteur::verifierInstanciation(const DefinitionClasse& def) {
                    "' must implement if you do not intend the class to be abstract.");
 }
 
+// --- les exceptions -----------------------------------------------------------
+
+// Le nom de la fonction native qui a levé l'erreur (« Error using cat »). La
+// pile de MATLAB ne le porte pas, et « rethrow » l'écrit pourtant encore :
+// il se range à part, hors des propriétés visibles.
+static const std::string champNative = "\x01native";
+
+static Valeur pileEnStructure(const std::vector<CadreErreur>& suite) {
+    Valeur pile = Valeur::structureVide();
+    pile.st = std::make_shared<ChampsStructure>();
+    pile.st->ordre = {"file", "name", "line"};
+    pile.dims = {(int)suite.size(), 1};
+    for (const auto& champ : pile.st->ordre)
+        pile.st->champs[champ] = std::vector<Valeur>(suite.size(), Valeur::vide());
+    for (std::size_t k = 0; k < suite.size(); ++k) {
+        pile.st->champs["file"][k] = Valeur::texte(suite[k].fichier);
+        pile.st->champs["name"][k] = Valeur::texte(suite[k].nom);
+        pile.st->champs["line"][k] = Valeur::scalaire(suite[k].ligne);
+    }
+    return pile;
+}
+
+bool Interpreteur::estException(const Valeur& v) {
+    if (v.classe != Classe::Objet || !v.st) return false;
+    if (v.nomObjet == "MException") return true;
+    auto def = classeDefinie(v.nomObjet);
+    return def && contient(def->ancetres, "MException");
+}
+
+Valeur Interpreteur::objetErreur(const ErreurMatlab& e) const {
+    Valeur err = e.objet ? *std::static_pointer_cast<const Valeur>(e.objet)
+                         : Valeur::structureVide();
+    err.poserChamp("identifier", Valeur::texte(e.identifiant));
+    err.poserChamp("message", Valeur::texte(e.message));
+    if (!err.aChamp("cause")) err.poserChamp("cause", Valeur::celluleDims({0, 0}));
+    // « err.stack » : un cadre par appel, du plus profond au plus haut —
+    // ceux que l'erreur a traversés, puis ceux qui tournent encore, à
+    // commencer par la fonction du « try ». Une erreur relancée garde la
+    // pile qu'elle avait.
+    std::vector<CadreErreur> suite = e.pile;
+    if (!e.pileFigee) {
+        auto debut = cadres.rbegin();
+        if (e.passerCadre && debut != cadres.rend()) ++debut;
+        suite.insert(suite.end(), debut, cadres.rend());
+    }
+    suite.erase(std::remove_if(suite.begin(), suite.end(),
+                               [](const CadreErreur& c) { return c.nom.empty(); }),
+                suite.end());
+    err.poserChamp("stack", pileEnStructure(suite));
+    if (!err.aChamp("Correction")) err.poserChamp("Correction", Valeur::vide());
+    err.classe = Classe::Objet;
+    if (!e.objet) err.nomObjet = "MException";
+    if (e.fonctionNative.empty()) err.st->champs.erase(champNative);
+    else err.st->champs[champNative] = {Valeur::texte(e.fonctionNative)};
+    return err;
+}
+
+ErreurMatlab Interpreteur::erreurDe(const Valeur& objet) {
+    auto texteDe = [&](const char* nom) {
+        return objet.aChamp(nom) ? objet.champ(nom).versTexte() : std::string();
+    };
+    ErreurMatlab e(texteDe("identifier"), texteDe("message"));
+    if (objet.classe == Classe::Objet) {
+        e.objet = std::make_shared<const Valeur>(objet);
+        auto native = objet.st->champs.find(champNative);
+        if (native != objet.st->champs.end() && !native->second.empty())
+            e.fonctionNative = native->second[0].versTexte();
+    }
+    if (!objet.aChamp("stack")) return e;
+    const Valeur pile = objet.champ("stack");
+    if (!pile.estStructure()) return e;
+    for (std::size_t k = 0; k < pile.nelem(); ++k) {
+        CadreErreur c;
+        if (pile.aChamp("name")) c.nom = pile.champ("name", k).versTexte();
+        if (pile.aChamp("file")) c.fichier = pile.champ("file", k).versTexte();
+        if (pile.aChamp("line")) {
+            // « Invalid line values, such as NaN or Inf, become 0 »
+            const Valeur ligne = pile.champ("line", k);
+            const double l = ligne.nelem() > 0 ? ligne.scal() : 0.0;
+            c.ligne = l > -1e9 && l < 1e9 ? (int)l : 0;
+        }
+        e.pile.push_back(c);
+    }
+    return e;
+}
+
 Valeur Interpreteur::vueVisible(const Valeur& v) {
     if (v.classe != Classe::Objet || !v.st) return v;
     if (v.poigneeObjet && v.st->suppression == ChampsStructure::Suppression::Faite) return v;

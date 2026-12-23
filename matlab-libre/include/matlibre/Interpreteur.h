@@ -436,6 +436,15 @@ public:
         if (ecoutesAvertissements > 0) avertissementsNotes.emplace_back(id, message);
     }
     Valeur derniereErreur;
+    // La dernière erreur que rien n'a attrapée, pour « MException.last » ;
+    // la console et le bureau la notent quand ils l'écrivent.
+    Valeur derniereException;
+    // L'objet MException — ou d'une classe qui en dérive — de l'erreur E,
+    // avec sa pile, telle que « catch » le rend ; et l'erreur d'un tel objet,
+    // prête à être relancée ou racontée.
+    Valeur objetErreur(const ErreurMatlab& e) const;
+    static ErreurMatlab erreurDe(const Valeur& objet);
+    bool estException(const Valeur& v);
     std::set<std::string> avertissementsEteints;
     bool avertissementsActifs = true;
     std::map<int, std::shared_ptr<Figure>> figures;

@@ -101,6 +101,16 @@ std::string echapper(const std::string& s) {
 
 }  // namespace
 
+// « composant:mnemonique » : la forme d'un identifiant d'erreur.
+bool ressembleIdentifiant(const std::string& s) {
+    if (s.find(':') == std::string::npos) return false;
+    if (s.find(' ') != std::string::npos) return false;
+    if (s.find('%') != std::string::npos) return false;
+    for (char c : s)
+        if (!(std::isalnum((unsigned char)c) || c == ':' || c == '_' || c == '-')) return false;
+    return true;
+}
+
 std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur>& args,
                          std::size_t debut) {
     std::string format = echapper(formatBrut);
@@ -859,23 +869,34 @@ FONCTION(fnSscanf) {
 
 // ------------------------------------------------------------- erreurs
 
-bool ressembleIdentifiant(const std::string& s) {
-    if (s.find(':') == std::string::npos) return false;
-    if (s.find(' ') != std::string::npos) return false;
-    if (s.find('%') != std::string::npos) return false;
-    for (char c : s)
-        if (!(std::isalnum((unsigned char)c) || c == ':' || c == '_' || c == '-')) return false;
-    return true;
+static bool texteVide(const Valeur& v) {
+    if (v.classe == Classe::Chaine) return v.estVide() || (v.nelem() == 1 && v.versTexte().empty());
+    return v.classe != Classe::Structure && v.estVide();
+}
+
+// « The structure must contain at least one of » message, identifier, stack
+// (pages error et rethrow).
+static void exigerChampsErreur(const Valeur& s, const char* fonction) {
+    if (s.nelem() != 1 ||
+        !(s.aChamp("message") || s.aChamp("identifier") || s.aChamp("stack")))
+        erreur(std::string("MATLAB:") + fonction + ":InvalidInput",
+               std::string("The structure given to ") + fonction +
+                   " must be scalar and have a 'message', 'identifier' or 'stack' field.");
 }
 
 FONCTION(fnError) {
     INUTILISE
     if (args.empty()) erreur("MATLAB:error", "Not enough input arguments.");
+    // « If all inputs to error are empty, MATLAB does not throw an error. »
+    if (std::all_of(args.begin(), args.end(), [](const Valeur& v) { return texteVide(v); }))
+        return {};
     if (args[0].estStructure()) {
-        std::string id = args[0].aChamp("identifier") ? args[0].champ("identifier").versTexte()
-                                                      : "";
-        std::string msg = args[0].aChamp("message") ? args[0].champ("message").versTexte() : "";
-        erreur(id, msg);
+        // « The error function displays the message as specified and does not
+        // convert special characters » ; la pile donnée est celle de l'erreur.
+        exigerChampsErreur(args[0], "error");
+        ErreurMatlab e = Interpreteur::erreurDe(args[0]);
+        e.pileFigee = !e.pile.empty();
+        throw e;
     }
     std::string premier = args[0].versTexte();
     if (args.size() > 1 && ressembleIdentifiant(premier))
@@ -883,7 +904,9 @@ FONCTION(fnError) {
     if (args.size() == 1 && ressembleIdentifiant(premier) && premier.find(' ') ==
                                                                  std::string::npos)
         erreur(premier, premier);
-    erreur("", formatMatlab(premier, args, 1));
+    // « If you only use one input argument with error, then MATLAB does not
+    // convert "\n" to a line break. »
+    erreur("", args.size() == 1 ? premier : formatMatlab(premier, args, 1));
 }
 
 // L'état d'un avertissement, sous la forme que « warning » rend et
@@ -969,32 +992,120 @@ FONCTION(fnLasterr) {
 FONCTION(fnMException) {
     INUTILISE
     exigerArguments(args, 1, 0, "MException");
-    Valeur e = Valeur::structureVide();
-    e.classe = Classe::Objet;
-    e.nomObjet = "MException";
-    e.poserChamp("identifier", Valeur::texte(args[0].versTexte()));
-    e.poserChamp("message",
-                 Valeur::texte(args.size() > 1 ? formatMatlab(args[1].versTexte(), args, 2)
-                                               : ""));
-    e.poserChamp("stack", Valeur::vide());
-    return {e};
+    // « MATLAB generates the stack only when it throws the exception. »
+    return {it.objetErreur([&] {
+        ErreurMatlab e(args[0].versTexte(),
+                       args.size() > 1 ? formatMatlab(args[1].versTexte(), args, 2) : "");
+        e.pileFigee = true;
+        return e;
+    }())};
 }
 
+static void exigerException(Interpreteur& it, const Valeur& v, const char* fonction) {
+    if (!it.estException(v) || v.nelem() != 1)
+        erreur(std::string("MATLAB:") + fonction + ":InvalidInput",
+               std::string("Input to ") + fonction + " must be a scalar MException object.");
+}
+
+// rethrow(ME) « handles the stack trace differently from error, assert, and
+// throw » : la pile est celle de l'erreur d'origine. Une erreur jamais levée
+// n'en a pas ; elle prend celle d'ici. rethrow(S), S une structure : « If the
+// stack field is specified, the stack of the rethrown error will be set to
+// that value. Otherwise, the stack will be set to the line at which the
+// rethrow occurs. »
 FONCTION(fnRethrow) {
     INUTILISE
     exigerArguments(args, 1, 1, "rethrow");
-    std::string id = args[0].aChamp("identifier") ? args[0].champ("identifier").versTexte() : "";
-    std::string msg = args[0].aChamp("message") ? args[0].champ("message").versTexte() : "";
-    ErreurMatlab e(id, msg);
-    if (args[0].classe == Classe::Objet && args[0].nomObjet != "MException")
-        e.objet = std::make_shared<const Valeur>(args[0]);
+    if (args[0].classe == Classe::Structure) exigerChampsErreur(args[0], "rethrow");
+    else exigerException(it, args[0], "rethrow");
+    ErreurMatlab e = Interpreteur::erreurDe(args[0]);
+    e.pileFigee = !e.pile.empty();
     throw e;
 }
 
-FONCTION(fnAssertLance) {
+// throw(ME) « creates the stack trace from the location where MATLAB calls
+// the function » ; throwAsCaller(ME), de celle d'où la fonction est appelée.
+static ErreurMatlab erreurNeuve(Interpreteur& it, const Valeur& v, const char* fonction) {
+    exigerException(it, v, fonction);
+    ErreurMatlab e = Interpreteur::erreurDe(v);
+    e.pile.clear();
+    e.fonctionNative.clear();
+    return e;
+}
+
+FONCTION(fnThrow) {
     INUTILISE
-    exigerArguments(args, 1, 0, "throw");
-    return fnRethrow(it, args, nargout);
+    exigerArguments(args, 1, 1, "throw");
+    throw erreurNeuve(it, args[0], "throw");
+}
+
+FONCTION(fnThrowAsCaller) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "throwAsCaller");
+    ErreurMatlab e = erreurNeuve(it, args[0], "throwAsCaller");
+    e.passerCadre = true;
+    throw e;
+}
+
+// ME = addCause(ME, CAUSE) range CAUSE au bout de ME.cause, une colonne.
+FONCTION(fnAddCause) {
+    INUTILISE
+    exigerArguments(args, 2, 2, "addCause");
+    exigerException(it, args[0], "addCause");
+    exigerException(it, args[1], "addCause");
+    Valeur base = args[0];
+    std::vector<Valeur> causes = base.champ("cause").cellules;
+    causes.push_back(args[1]);
+    Valeur c = Valeur::celluleDims({(int)causes.size(), 1});
+    c.cellules = std::move(causes);
+    base.poserChamp("cause", c);
+    return {base};
+}
+
+// TEXTE = getReport(ME, TYPE, 'hyperlinks', LIENS) : le texte que MATLAB
+// écrit pour cette erreur ('extended'), ou son seul message ('basic'). Il n'y
+// a pas de liens ici : l'option se vérifie, et ne change rien.
+FONCTION(fnGetReport) {
+    INUTILISE
+    exigerArguments(args, 1, 4, "getReport");
+    exigerException(it, args[0], "getReport");
+    auto choix = [&](std::size_t k, std::initializer_list<const char*> permis) {
+        std::string mot = args[k].versTexte();
+        for (char& c : mot) c = (char)std::tolower((unsigned char)c);
+        for (const char* p : permis)
+            if (mot == p) return mot;
+        erreur("MATLAB:MException:getReport:InvalidOption",
+               "Invalid option '" + args[k].versTexte() + "' for getReport.");
+    };
+    const std::string type = args.size() > 1 ? choix(1, {"extended", "basic"}) : "extended";
+    if (args.size() > 2) {
+        choix(2, {"hyperlinks"});
+        if (args.size() < 4)
+            erreur("MATLAB:MException:getReport:InvalidOption",
+                   "The 'hyperlinks' option of getReport needs a value.");
+        choix(3, {"default", "on", "off"});
+    }
+    ErreurMatlab e = Interpreteur::erreurDe(args[0]);
+    return {Valeur::texte(type == "basic" ? e.message : rapportException(e))};
+}
+
+// MException.last : la dernière erreur que rien n'a attrapée.
+FONCTION(fnDerniereException) {
+    INUTILISE
+    exigerArguments(args, 0, 1, "MException.last");
+    if (!args.empty()) {
+        if (args[0].versTexte() != "reset")
+            erreur("MATLAB:MException:last:InvalidOption",
+                   "The only option of MException.last is 'reset'.");
+        it.derniereException = Valeur();
+        return {};
+    }
+    if (it.derniereException.classe != Classe::Objet) {
+        ErreurMatlab vide("", "");
+        vide.pileFigee = true;
+        return {it.objetErreur(vide)};
+    }
+    return {it.derniereException};
 }
 
 // -------------------------------------------------------------- fichiers
@@ -1609,7 +1720,13 @@ void enregistrerEntreeSortie(Interpreteur& it) {
                    "lastwarn  Dernier avertissement : message et identifiant.");
     it.enregistrer("MException", fnMException, "es", "MException  Construit une exception.");
     it.enregistrer("rethrow", fnRethrow, "es", "rethrow  Relance une exception.");
-    it.enregistrer("throw", fnAssertLance, "es", "throw  Lance une exception.");
+    it.enregistrer("throw", fnThrow, "es", "throw  Lance une exception.");
+    it.enregistrer("throwAsCaller", fnThrowAsCaller, "es",
+                   "throwAsCaller  Lance une exception au nom de l'appelant.");
+    it.enregistrer("addCause", fnAddCause, "es", "addCause  Ajoute une cause a une exception.");
+    it.enregistrer("getReport", fnGetReport, "es", "getReport  Texte complet d'une erreur.");
+    it.enregistrer("MException.last", fnDerniereException, "es",
+                   "MException.last  Derniere erreur que rien n'a attrapee.");
     it.enregistrer("fopen", fnFopen, "es", "fopen  Ouvre un fichier.");
     it.enregistrer("fclose", fnFclose, "es", "fclose  Ferme un fichier.");
     it.enregistrer("fgetl", fnFgetl, "es", "fgetl  Lit une ligne sans le saut de ligne.");
