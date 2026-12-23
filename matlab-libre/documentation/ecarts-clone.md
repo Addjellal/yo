@@ -11,13 +11,21 @@ l'interpréteur le 1er décembre 2026.
 Il se tient à jour à chaque session : un écart comblé est marqué
 **fait**, avec son commit.
 
-**État au 21 décembre 2026.** Fusionnée le 20 décembre (PR 19,
-`e4ec01a`), la PR de l'équipe graphiques : E17 (`shading interp` en
-vrai dégradé, l'éclairage), E18 (`ginput` au bureau, bulles de données,
-curseur de données) et E72 (un axe donné en tête est visé). En cours,
-PR ouvertes : E68 et E70 (PR 20, avec `noemptymatch`, accordé le
-19 décembre), E35, E37, E39, puis E38 réduit et E65 (PR 21) ; l'état
-de chacune est dans `reprise.md`, section 6.
+**État au 23 décembre 2026.** Faits depuis le 21 : E68 et E70 (PR 20) ;
+E35, E37, E39, E38 réduit et E65 (PR 21) ; le point 11 en entier — E11,
+E12, E13, E25, E26, E27, et E54 pour le JPEG (PR 23) ; le moteur
+Simulink — E44 (PR 24), E45 (PR 25), E43 (PR 26), E42 (PR 27) ; la
+performance, E60 (PR 28) ; Simscape, E47 (PR 29) ; un moteur
+d'expressions régulières propre et des défauts divers (PR 30) ; les blocs
+`arguments`, qui étaient lus sans être appliqués, `import` et l'essentiel
+d'E69 (PR 31) ; la suite de `matlab.unittest`, E71 (PR 32). L'ordre de la
+dernière section est donc fait jusqu'au point 13, E60 compris. Ce qui
+vient ensuite est dans `reprise.md`, section 6.
+
+État au 21 décembre 2026. Fusionnée le 20 décembre (PR 19, `e4ec01a`), la
+PR de l'équipe graphiques : E17 (`shading interp` en vrai dégradé,
+l'éclairage), E18 (`ginput` au bureau, bulles de données, curseur de
+données) et E72 (un axe donné en tête est visé).
 
 État au 14 décembre 2026. Fusionnée le 14 décembre (PR 13,
 `62a50f3`), la PR de l'équipe langage : la troisième étape de P43 (E1 :
@@ -100,9 +108,9 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 | E8 | **Fait** (`24a501f`, accordé le 6 décembre). **P22 — `format short` au plus près** : entiers mêlés de `NaN`/`Inf` sans décimales, dix colonnes par nombre, facteur d'échelle commun d'une matrice (`1.0e+03 *`), complexes `1.0000 + 2.0000i`, entiers d'un milliard et plus en exponentielle, `num2str` d'un tableau. Reste à confronter à MATLAB la largeur des colonnes d'entiers de plus de cinq chiffres | ●●● | M | moyen (tests qui lisent l'affichage) | visible |
 | E9 | **Fait** (`5dd7636`) pour `schur` (réelle et complexe), `hess`, `sylvester`, écrits à la main. Restent `ordschur`, `qz`, `rsf2csf` | ●● | M | faible | |
 | E10 | **Fait** (`1c66cd8`, accordé le 7 décembre). `get(h,'Color')` rend le triplet `[0 0.4471 0.7412]`, plus `'#0072BD'`. La couleur est rangée sur 8 bits : relue à 1/255 près (`[0.85 0.55 0]` rend `[0.8510 0.5490 0]`, accordé le 11 décembre). `findobj` trouve une couleur sous toutes ses formes (`'r'`, `'red'`, `'#FF0000'`, `[1 0 0]`) | ●● | S | moyen (`findobj`, tests) | visible |
-| E11 | Fonctions courantes absentes trouvées en essayant : `animatedline`, `colororder`, `waitbar`, `msgbox`, `questdlg`, `uigetfile`/`uiputfile`, `camlight`, `VideoReader`, `serialport`, `tcpclient` | ●● | M (par lot) | faible | |
-| E12 | Messages d'appel sans argument faux : `readtable`, `uitable` sans argument → « Unrecognized … 'nomFichier' » au lieu de « Not enough input arguments » ; `dictionary` s'affiche en français | ● | S | faible | |
-| E13 | **P11 — `jsondecode` natif** : 0,5 s pour 4 000 nombres (écrit en langage) | ●● | M | faible | |
+| E11 | **Fait** (PR 23, `79f9965`). Fonctions courantes absentes trouvées en essayant : `animatedline`, `colororder`, `waitbar`, `msgbox`, `questdlg`, `uigetfile`/`uiputfile`, `camlight`, `VideoReader`, `serialport`, `tcpclient` | ●● | M (par lot) | faible | |
+| E12 | **Fait** (PR 23, `79f9965`). Messages d'appel sans argument faux : `readtable`, `uitable` sans argument → « Unrecognized … 'nomFichier' » au lieu de « Not enough input arguments » ; `dictionary` s'affiche en français | ● | S | faible | |
+| E13 | **Fait** (PR 23, `79f9965`). **P11 — `jsondecode` natif** : 0,5 s pour 4 000 nombres (écrit en langage) | ●● | M | faible | |
 | E14 | `webread` d'un `.csv` rend une matrice et non une table (P21) ; histogrammes aux bords de MATLAB (P29) | ● | S–M | faible | visible |
 
 ## 3. Graphiques et interaction avec les figures
@@ -129,9 +137,9 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E25 | **Éditeur de variables** : double-clic sur une variable de l'espace de travail ouvre un tableau éditable (MATLAB `openvar`) | ●●● | M | faible | |
-| E26 | **P36 — fichiers modifiés ailleurs** : proposer de recharger au lieu d'écraser | ●● | S | faible | |
-| E27 | **P31** — colonnes de l'espace de travail, scripts neufs numérotés (`untitled2.m`) | ●● | S | faible | |
+| E25 | **Fait** (PR 23, `79f9965`). **Éditeur de variables** : double-clic sur une variable de l'espace de travail ouvre un tableau éditable (MATLAB `openvar`) | ●●● | M | faible | |
+| E26 | **Fait** (PR 23, `79f9965`). **P36 — fichiers modifiés ailleurs** : proposer de recharger au lieu d'écraser | ●● | S | faible | |
+| E27 | **Fait** (PR 23, `79f9965`). **P31** — colonnes de l'espace de travail, scripts neufs numérotés (`untitled2.m`) | ●● | S | faible | |
 | E28 | Analyse de code dans l'éditeur (soulignement des erreurs de syntaxe et des variables inutilisées, comme `checkcode`) | ●● | M | faible | |
 | E29 | Recherche dans plusieurs fichiers, repliement de code, comparaison de fichiers | ● | M | faible | |
 | E30 | **P33 — thème sombre** | ● | M | faible | visible |
@@ -153,11 +161,11 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 | E32 | **Fait** (`744a37f`). **P32 — la bibliothèque sous les noms de Simulink** : familles « Sources, Sinks, Continuous, Discrete, Math Operations, Signal Routing… » et blocs « Sine Wave », « Transfer Fcn », « Repeating Sequence Interpolated », au lieu des identifiants internes (`repeatingsequenceinterpolated`) et de familles en français. On ne trouve pas ce qu'on ne reconnaît pas | ●●● | S | faible | visible |
 | E33 | **Fait** (`e3308c0`). **Le Scope qui s'ouvre** : double-clic sur un Scope montre ses courbes (une fenêtre par Scope, axes par entrée), comme dans Simulink ; aujourd'hui la simulation ouvre une figure `simplot` de tous les signaux | ●●● | M | faible | visible |
 | E34 | **Fait** (`3059ec9`, `3e41981`, `c93cd82`) : copier, couper, coller (Ctrl+C/X/V), tourner et retourner (Ctrl+R, Ctrl+I), menu du bloc ; l'orientation s'écrit dans le `.slx` comme Simulink la range. Reste dupliquer par Ctrl+glisser | ●●● | M | faible | |
-| E35 | **En cours** (PR 21, `6eb4f42`). **Brancher un fil** depuis un fil existant (clic droit-glisser ou Ctrl), relier deux blocs en choisissant l'un puis Ctrl+clic sur l'autre | ●●● | M | moyen (toile) | |
+| E35 | **Fait** (PR 21, `9ead305`). **Brancher un fil** depuis un fil existant (clic droit-glisser ou Ctrl), relier deux blocs en choisissant l'un puis Ctrl+clic sur l'autre | ●●● | M | moyen (toile) | |
 | E36 | **Fait** (`66054c5`). **Insertion rapide** : double-clic sur le fond, taper « gain », Entrée — le geste le plus employé des habitués | ●● | S | faible | |
-| E37 | **En cours** (PR 21, `67b5524`). **Créer un sous-système à partir de la sélection** (Ctrl+G), renommer un bloc en cliquant son nom, nom affiché sous le bloc | ●● | M | moyen | |
-| E38 | **En cours, réduit** (PR 21 ; sans le Simulation Data Inspector, accordé le 19 décembre). Bouton Lecture / Pas à pas / Arrêt, temps courant de la simulation dans la barre d'état, valeurs affichées sur les fils (`Port Value Display`), Simulation Data Inspector | ●● | L | moyen | |
-| E39 | **En cours** (PR 21, `348fa42`). **Annotations** (texte libre sur le schéma), zones (`Area`) | ●● | S (éditeur) + S (moteur et `.slx`) | faible | |
+| E37 | **Fait** (PR 21, `9ead305`). **Créer un sous-système à partir de la sélection** (Ctrl+G), renommer un bloc en cliquant son nom, nom affiché sous le bloc | ●● | M | moyen | |
+| E38 | **Fait, réduit** (PR 21, `9ead305` ; sans le Simulation Data Inspector, accordé le 19 décembre). Bouton Lecture / Pas à pas / Arrêt, temps courant de la simulation dans la barre d'état, valeurs affichées sur les fils (`Port Value Display`), Simulation Data Inspector | ●● | L | moyen | |
+| E39 | **Fait** (PR 21, `9ead305`). **Annotations** (texte libre sur le schéma), zones (`Area`) | ●● | S (éditeur) + S (moteur et `.slx`) | faible | |
 | E40 | Navigateur de modèle (arborescence des sous-systèmes), bibliothèques d'utilisateur, recherche de blocs par mot | ● | M | faible | |
 | E41 | Masques édités à la souris (éditeur de masque, icône du masque) — voir E44 | ● | L | moyen | |
 
@@ -165,17 +173,17 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E42 | **P38 — simuler par le programme engendré** au lieu de bloc par bloc : 0,17 ms par pas et onze millions d'allocations pour deux petites simulations | ●● | L | moyen | |
-| E43 | **Signaux de taille variable** | ●● | L | moyen | |
-| E44 | **`Simulink.Mask`** (`Simulink.Mask.create`, `get`, paramètres, code d'initialisation, icône) — les masques ne se lisent aujourd'hui que pour leurs paramètres | ●● | M | faible | |
-| E45 | **Point de fonctionnement** : `operpoint`, `findop`, `linearize` autour d'un point trouvé | ●● | M | faible | |
-| E46 | Ce que la lecture d'un `.slx` perd (annotations, masques au-delà des paramètres, tailles variables) | ●● | suit E39, E43, E44 | faible | |
+| E42 | **Fait** (PR 27, `6ee2802` : les blocs arithmétiques se calculent en C++, 2,5 s devient 0,6 s pour cinquante blocs et quatre cents pas d'`ode4` ; les autres blocs restent interprétés). **P38 — simuler par le programme engendré** au lieu de bloc par bloc : 0,17 ms par pas et onze millions d'allocations pour deux petites simulations | ●● | L | moyen | |
+| E43 | **Fait** (PR 26, `ec735c7`). **Signaux de taille variable** | ●● | L | moyen | |
+| E44 | **Fait** (PR 24, `6ef7798`). **`Simulink.Mask`** (`Simulink.Mask.create`, `get`, paramètres, code d'initialisation, icône) — les masques ne se lisent aujourd'hui que pour leurs paramètres | ●● | M | faible | |
+| E45 | **Fait** (PR 25, `2137d1a` ; restent le régime périodique, la substitution de blocs et les tableaux de modèles). **Point de fonctionnement** : `operpoint`, `findop`, `linearize` autour d'un point trouvé | ●● | M | faible | |
+| E46 | **Fait** avec E39 (PR 21), E44 (PR 24) et E43 (PR 26). Ce que la lecture d'un `.slx` perd (annotations, masques au-delà des paramètres, tailles variables) | ●● | suit E39, E43, E44 | faible | |
 
 ## 8. Simscape
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E47 | **Composants non linéaires** : diode, transistor, interrupteur, saturation mécanique, frottement de Coulomb — la résolution DAE de Newton existe pour les boucles algébriques, à étendre au réseau | ●● | L | moyen | |
+| E47 | **Fait** (PR 29, `2c607ba`) : diode, interrupteur, MOSFET canal N, transistor NPN, butées et frottements en translation et en rotation. **Composants non linéaires** : diode, transistor, interrupteur, saturation mécanique, frottement de Coulomb — la résolution DAE de Newton existe pour les boucles algébriques, à étendre au réseau | ●● | L | moyen | |
 | E48 | Domaines manquants : hydraulique, gaz, magnétique ; analyse en fréquence d'un réseau | ● | L chacun | moyen | |
 | E49 | Langage Simscape (`.ssc`, `ssc_build`) | ● | XL | élevé | |
 
@@ -192,7 +200,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E54 | **PNG fait** (`0cf7e34`, voir E16) ; **JPEG** en lecture (décodeur de base, sans dépendance), BMP | ●● | M | faible | |
+| E54 | **PNG et JPEG faits** (`0cf7e34`, voir E16 ; PR 23, lecture et écriture) ; restent BMP et TIFF | ●● | M | faible | |
 | E55 | **MAT v7.3** (HDF5) : le format par défaut de MATLAB pour les grosses variables ; un lecteur HDF5 minimal écrit à la main | ●● | L | moyen | |
 | E56 | Objets MCOS (`table`, `datetime`, `string`, poignées de fonction) dans un `.mat` écrit par MATLAB : format non public, reconstruit au mieux | ●● | L | moyen | |
 | E57 | Excel `.xlsx` réel (archive OOXML, format publié) en lecture et en écriture | ●● | M | faible | |
@@ -203,7 +211,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
 | E59 | **Fait** (`67c2fa3`, `315d420`, `3fe0bb8`) : l'appel natif, cinq fois moins cher sous Windows (le dossier courant n'est plus interrogé à chaque appel) ; le script du bureau qui pose et simule tous les blocs prend sous Windows 8,1 s au bureau seul (58,4 s le 5 décembre) et 8,7 s à la console, avec le profil de Linux ; le reste de l'écart était la boucle d'attente du test et la charge de la batterie (détail ci-dessous) | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
-| E60 | **P13 — un scalaire sans allocation** : un quart d'une boucle scalaire | ●● | L | moyen (cœur) | gros fichier |
+| E60 | **Fait** (PR 28, `4a662c2` : `s = s + k*0.5` passe de 0,58 à 0,10 µs, un tour de boucle avec un test de 1,06 à 0,15). **P13 — un scalaire sans allocation** : un quart d'une boucle scalaire | ●● | L | moyen (cœur) | gros fichier |
 | E61 | **L'algèbre écrite à la main**, le repli sans OpenBLAS : `eig` symétrique par tridiagonalisation et QR, LU par colonnes et par blocs, produit par blocs et sur les cœurs, SVD de Golub-Kahan (mesures en `reprise.md` §6) | ● (OpenBLAS est désormais trouvé et livré sous Linux et Windows) | L | moyen | gros fichier (`AlgebreLineaire.cpp`) |
 | E62 | **P12** — l'interpréteur sur un fil à pile explicite (même profondeur de récursion sous Windows que sous Linux) | ● | M | moyen | |
 | E63 | P37 — compilation en bytecode | ● | XL | élevé | |
@@ -309,22 +317,21 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
 | E64 | **Fait** (`6e90420`, accordé le 6 décembre). **Les poignées de figure** : `f = figure` rend l'objet `matlab.ui.Figure` (`f.Name = ...`, `f.Number`, `double(f)`), le numéro tient lieu de poignée (`get(1,'Name')`, `set(1,...)`), `groot` et `0` sont la racine, `f == gcf` compare ; Color, NumberTitle, Visible, Tag, Units, CurrentAxes ; une poignée s'affiche par ses propriétés, comme MATLAB. Restent `UserData` et les valeurs par défaut (`set(groot,'default…')`, qui avertit) | ●●● | M | moyen (tests qui lisent un numéro) | visible |
-| E65 | **En cours** (PR 21). Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
+| E65 | **Fait** (PR 21, `9ead305`). Un sous-système sans Outport (un Scope dedans) avertit à tort « Input port 1 of 'm/Sub' is not connected » ; la valeur, elle, est juste | ● | S | faible | |
 | E66 | Le Scope : une figure par Scope, mise à jour à chaque simulation ; manquent la mise à jour pendant la simulation, plusieurs axes (`Layout`), le zoom propre au Scope | ●● | M | faible | |
 | E67 | **Fait** (PR 17, `15ff432` à `6091cc0`, fusionnée le 14 décembre en `a216a8b` ; accordé le 11 décembre). `figure`, `gcf` et `clf` laissent la figure sans axe ; l'axe naît au premier tracé, à `gca`, `axes`, `subplot`, `hold`, `title`… (pages `figure`, `newplot`, `gca` citées dans le commit) ; le contournement du premier `uicontrol` est retiré. En route : `title(ax,…)`, `xlim(ax,…)`, `legend(ax,…)`… visent leur axe sans en créer ailleurs, `title(ax,…)` rend le titre de `ax`, et `delete` d'un axe garde l'axe courant. Reste : E72 | ●● | M | moyen (tous les tests graphiques) | visible (accordé) |
-| E68 | **En cours** (PR 20, `b4ff0ed`, `e830b56` : nuit rouge sur macOS, voir `reprise.md`). **Valeurs par défaut des propriétés** évaluées à chaque objet construit, alors que MATLAB les évalue une seule fois (`x = rand` diffère d'un objet à l'autre, `m = containers.Map()` n'est pas partagée) ; une `Constant`, elle, l'est déjà une fois par classe (`2060483`). Détail et citation dans `hors-fonctions.md`. Vérifier d'abord les fichiers de la boîte à outils qui en dépendraient. **Accordé le 14 décembre**, lot à part | ●● | M | moyen (toolbox) | visible (accordé) |
-| E69 | **Objets, signalés en route par l'équipe langage** (à reproduire et à confronter à la documentation au début du lot) : les éléments d'un tableau d'objets poignées perdent leur identité (`delete(els)` échoue, `r.Hs(2).X = 5` refusé), `==` entre poignées, `@MaClasse`, `import`, une classe du dossier courant hors du chemin, `mfilename` dans une méthode, `obj = obj@Parent(args);` refusé par l'analyseur, une sous-classe d'`MException` levée par `throw`, `o'` face à `o + 1` sur des méthodes privées, un écouteur dont le rappel capture sa source qui reste en mémoire (pas de ramasse-cycles) | ●● | M | moyen (cœur) | |
-| E70 | **En cours** (PR 20, `cf79a16`, `84e3b92`, `2ce6e03`, avec `noemptymatch` `7c9d882`, `9d5edcd`). **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
-| E71 | **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
+| E68 | **Fait** (PR 20, `524c577`). **Valeurs par défaut des propriétés** évaluées à chaque objet construit, alors que MATLAB les évalue une seule fois (`x = rand` diffère d'un objet à l'autre, `m = containers.Map()` n'est pas partagée) ; une `Constant`, elle, l'est déjà une fois par classe (`2060483`). Détail et citation dans `hors-fonctions.md`. Vérifier d'abord les fichiers de la boîte à outils qui en dépendraient. | ●● | M | moyen (toolbox) | visible (accordé) |
+| E69 | **Fait** (PR 20, 23, 25, 30 et 31), sauf le dernier point : un écouteur dont le rappel capture sa source reste en mémoire. **Objets, signalés en route par l'équipe langage** (à reproduire et à confronter à la documentation au début du lot) : les éléments d'un tableau d'objets poignées perdent leur identité (`delete(els)` échoue, `r.Hs(2).X = 5` refusé), `==` entre poignées, `@MaClasse`, `import`, une classe du dossier courant hors du chemin, `mfilename` dans une méthode, `obj = obj@Parent(args);` refusé par l'analyseur, une sous-classe d'`MException` levée par `throw`, `o'` face à `o + 1` sur des méthodes privées, un écouteur dont le rappel capture sa source qui reste en mémoire (pas de ramasse-cycles) | ●● | M | moyen (cœur) | |
+| E70 | **Fait** (PR 20, `524c577`). **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
+| E71 | **Fait en grande partie** (PR 32) : tests en fonctions, sections, paramètres, contraintes, `verifySameHandle`, `log` ; restent les fixations (`applyFixture`), `onFailure`, les greffons et les rapports. **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
 | E72 | **Fait** (PR 19, `3883e50`). **Un axe donné en tête ignoré** (trouvé par la relecture de la PR 17) : `surf(ax,…)`, `mesh(ax,…)`, `scatter(ax,…)` tracent dans la figure courante quand `ax` est dans une autre ; `plot(ax,…)`, `hold(ax,…)`, `grid(ax,…)`, `axis(ax,…)`, `cla(ax)`, `xticks(ax,…)`, `xticklabels(ax,…)` agissent sur l'axe courant ; `ishold(ax)` ne lit pas son argument. Défaut antérieur à E67 ; `title`, `xlim`, `legend`, `colorbar`, `view`… lisent déjà leur axe (PR 17) | ●● | S | faible | |
 
 ## Ordre proposé
 
-Les points 1 à 6 sont faits, avec E64 monté juste après le point 5, le
-point 8 (E21, E22) le 11 décembre, la troisième étape du **point 7**
-(P43) et le **point 10** (E3, E4, E5) le 14 décembre (voir l'état en
-tête), avec E67. E17, E18 et E72 le 20 décembre (PR 19). En cours :
-E68 et E70 (PR 20), le point 9 (PR 21). Ensuite : le point 11.
+Les points 1 à 12 sont faits, et E60 du point 13 (voir l'état en tête) ;
+du point 7 (P43) restent les fonctions qui calculent encore en double,
+listées dans `hors-fonctions.md`, et du point 9 le Simulation Data
+Inspector. Ensuite : la fin du point 13, puis le point 14.
 
 Par lots, chacun d'une à deux sessions, en tête ce qu'un utilisateur de
 MATLAB rencontre dans sa première heure. Les chantiers longs (P43, E21)
