@@ -489,6 +489,17 @@ void CoucheControles::disposer() {
         if (!e.widget) continue;
         QWidget* parent = e.widget->parentWidget();
         if (!parent) continue;
+        auto p = entrees_.find(e.modele.parent);
+        if (e.modele.genre == GenreControle::AppOnglet && p != entrees_.end()) {
+            // La page d'un groupe d'onglets le remplit, sous sa barre.
+            const RectangleApp z =
+                zoneConteneur(p->second.modele, parent->width(), parent->height());
+            e.widget->setGeometry((int)std::lround(z.x),
+                                  (int)std::lround(parent->height() - z.y - z.hauteur),
+                                  (int)std::lround(z.largeur), (int)std::lround(z.hauteur));
+            e.widget->setHidden(p->second.modele.selection != id);
+            continue;
+        }
         const QRect zone = zoneInterieure(parent);
         double r[4];
         positionPixels(e.modele, zone.width(), zone.height(), r);
@@ -496,6 +507,10 @@ void CoucheControles::disposer() {
         const int hauteur = std::max(1, (int)std::lround(r[3]));
         const int y = zone.top() + zone.height() - (int)std::lround(r[1]) - hauteur;
         e.widget->setGeometry(x, y, std::max(1, (int)std::lround(r[2])), hauteur);
+        if (estComposantApp(e.modele.genre)) {
+            e.widget->setHidden(!e.modele.visible);
+            poserOngletsApp(e);
+        }
         if (auto* s = qobject_cast<QScrollBar*>(e.widget)) {
             // Plus haut que large : un curseur vertical, le minimum en bas.
             const bool vertical = r[3] > r[2];
@@ -580,6 +595,8 @@ void CoucheControles::appliquer(const Figure& figure) {
                     // montre, et la révision vue.
                     if (c.genre == GenreControle::Saisie) e.modele.chaine = texteVu;
                     if (estComposantApp(c.genre)) {
+                        // Sa couleur, Enable... suivent ; sa valeur attend.
+                        poserApparence(e);
                         faits.insert(c.identifiant);
                         it->second.widget->raise();
                         continue;

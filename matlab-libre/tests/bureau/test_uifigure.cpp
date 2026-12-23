@@ -25,6 +25,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QWheelEvent>
 #include <cstdio>
 #include <cstdlib>
 
@@ -305,11 +306,27 @@ int main(int argc, char** argv) {
              "un onglet ne montre que sa page");
     auto* onglets = qobject_cast<OngletsApp*>(widget(f, "o"));
     verifier(onglets && onglets->barre()->count() == 2, "les onglets portent leurs titres");
-    if (onglets) emit onglets->barre()->tabBarClicked(1);
+    if (onglets) cliquer(onglets->barre(), onglets->barre()->tabRect(1).center());
     verifier(ecrit("<onglet Table>"), "cliquer un onglet lance SelectionChangedFcn");
     verifier(attendre([&] { return table->isVisible() && !axes->isVisible(); }),
              "et montre l'autre page");
     capturer(f, "onglet");
+    // Le clavier et la molette changent d'onglet comme un clic.
+    if (onglets) touche(onglets->barre(), Qt::Key_Left);
+    verifier(ecrit("<onglet Courbe>") && attendre([&] { return axes->isVisible(); }),
+             "une fleche sur la barre change aussi de page");
+    if (onglets) {
+        QWheelEvent molette(QPointF(5, 5), onglets->barre()->mapToGlobal(QPointF(5, 5)),
+                            QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                            Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(onglets->barre(), &molette);
+        const bool suivi = attendre([&] {
+            return axes->isVisible() == (onglets->barre()->currentIndex() == 0);
+        });
+        verifier(suivi, "et la molette ne laisse pas l'onglet sans sa page");
+        onglets->barre()->setCurrentIndex(1);
+        attendre([&] { return table->isVisible(); });
+    }
     auto* tableau = qobject_cast<QTableWidget*>(table);
     verifier(tableau && tableau->rowCount() == 4 && tableau->item(0, 0)->text() ==
                                                         QLatin1String("16"),
@@ -330,6 +347,19 @@ int main(int argc, char** argv) {
     verifier(attendre([&] { return boite() != nullptr; }), "uiconfirm montre sa boite");
     verifier(boite() && boite()->size() == f->vue()->size(), "modale, elle couvre la fenetre");
     capturer(f, "confirmer");
+    // Le clavier est a la boite, et n'en sort pas.
+    auto dedans = [&] {
+        QWidget* foyer = f->focusWidget();
+        return boite() && foyer && (foyer == boite() || boite()->isAncestorOf(foyer));
+    };
+    verifier(attendre([&] { return dedans(); }), "la boite prend le clavier");
+    bool reste = true;
+    for (int k = 0; k < 7; ++k) {
+        if (QWidget* foyer = f->focusWidget())
+            touche(foyer, k < 4 ? Qt::Key_Tab : Qt::Key_Backtab);
+        reste = reste && dedans();
+    }
+    verifier(reste, "Tab tourne parmi ses boutons");
     if (boite())
         for (QPushButton* b : boite()->findChildren<QPushButton*>())
             if (b->text() == QLatin1String("Garder")) { b->click(); break; }
@@ -337,8 +367,17 @@ int main(int argc, char** argv) {
     verifier(attendre([&] { return boite() == nullptr; }), "la boite s'en va");
     envoyer("uialert(fg, 'Introuvable', 'Fichier', 'CloseFcn', @(s, e) disp('<ferme>'));");
     verifier(attendre([&] { return boite() != nullptr; }), "uialert montre sa boite");
-    if (boite()) touche(boite(), Qt::Key_Escape);
+    attendre([&] { return f->focusWidget() && boite()->isAncestorOf(f->focusWidget()); });
+    if (QWidget* foyer = f->focusWidget()) touche(foyer, Qt::Key_Escape);
     verifier(ecrit("<ferme>"), "Echap la ferme et lance CloseFcn");
+
+    // Une question, repondue d'Entree sans toucher la souris.
+    envoyer("disp(['<entree ' uiconfirm(fg, 'Oui ?', 'Question', 'Options', "
+            "{'Oui', 'Non'}, 'DefaultOption', 2) '>']);");
+    attendre([&] { return boite() && f->focusWidget() &&
+                          boite()->isAncestorOf(f->focusWidget()); });
+    if (QWidget* foyer = f->focusWidget()) touche(foyer, Qt::Key_Return);
+    verifier(ecrit("<entree Non>"), "Entree choisit le bouton par defaut");
 
     // La croix ferme la fenetre, ou laisse CloseRequestFcn decider.
     envoyer("fg.CloseRequestFcn = @(s, e) disp('<demande>');");
@@ -364,6 +403,7 @@ int main(int argc, char** argv) {
             "uigauge(fv, 'semicircular', 'Position', [380 40 120 65], 'Value', 70);"
             "uigauge(fv, 'ninetydegree', 'Position', [380 120 90 90], 'Value', 20);"
             "uidropdown(fv, 'Tag', 'dv', 'Editable', 'on', 'Position', [120 290 110 22], "
+            "'Items', {'apple', 'zebre'}, "
             "'ValueChangedFcn', @(s, e) fprintf('<saisi %s>\\n', e.Value));"
             "pv = uipanel(fv, 'Title', 'Panneau', 'Position', [240 200 130 120]);"
             "uibutton(pv, 'Tag', 'bv', 'Position', [10 10 100 22], 'ButtonPushedFcn', "
@@ -407,6 +447,73 @@ int main(int argc, char** argv) {
     verifier(attendre([&] { return fenetre("Formes") == nullptr && !principale.occupe(); }),
              "fermer la fenetre pendant uiconfirm rend la main");
     verifier(ecrit("<rendu Cancel>"), "avec la reponse d'annulation");
+
+    // --- la taille prise a la souris, la saisie en cours, une figure ordinaire --
+    envoyer("fr = uifigure('Name', 'Taille', 'Position', [120 120 400 300], "
+            "'AutoResizeChildren', 'off', 'SizeChangedFcn', "
+            "@(s, e) fprintf('<taille %d %d>\\n', s.Position(3), s.Position(4)));"
+            "gr = uigridlayout(fr, [2 1]); gr.RowHeight = {22, '1x'}; "
+            "er = uieditfield(gr, 'Tag', 'er', 'ValueChangingFcn', "
+            "@(s, e) set(s, 'BackgroundColor', 'r', 'Tooltip', e.Value));"
+            "ur = uispinner(gr, 'Tag', 'ur', 'Limits', [0 pi], 'Value', 3);");
+    verifier(attendre([&] { return widget(fenetre("Taille"), "ur") != nullptr; }),
+             "la fenetre a sa taille s'ouvre");
+    f = fenetre("Taille");
+    if (!f) return 1;
+    verifier(ecrit("<taille 400 300>"), "SizeChangedFcn part quand la fenetre parait");
+    for (int k = 1; k <= 10; ++k) f->resize(f->width() + 10, f->height() + 5);
+    verifier(ecrit("<taille 500 350>"), "et quand on l'agrandit a la main");
+    envoyer("fprintf('<grille %g, bas %d>\\n', ur.Position(3), fr.Position(2));");
+    verifier(ecrit("<grille 480, bas 70>"), "Position et la grille du programme suivent");
+    verifier(f->vue()->size() == QSize(500, 350), "sans que la fenetre revienne en arriere");
+    envoyer("fr.Position(3:4) = [450 320];");
+    verifier(attendre([&] { return f->vue()->size() == QSize(450, 320); }) &&
+                 ecrit("<taille 450 320>"),
+             "le programme peut la reprendre");
+    envoyer("fr.Position(3:4) = [450 320]; fprintf('<encore %d>\\n', fr.Position(3));");
+    verifier(ecrit("<encore 450>"), "et la redire");
+    f->resize(f->width() + 50, f->height());
+    verifier(ecrit("<taille 500 320>"), "la souris garde la main ensuite");
+    if (auto* l = qobject_cast<QLineEdit*>(widget(f, "er"))) {
+        l->setFocus();
+        touche(l, Qt::Key_X, QStringLiteral("x"));
+        verifier(attendre([&] {
+                     return l->palette().color(QPalette::Base) == QColor(Qt::red) &&
+                            l->toolTip() == QLatin1String("x");
+                 }) && l->text() == QLatin1String("x"),
+                 "ce que ValueChangingFcn change au champ se voit pendant la saisie");
+    }
+    if (auto* t = qobject_cast<ToupieApp*>(widget(f, "ur"))) {
+        t->setFocus();
+        t->stepUp();
+        touche(t, Qt::Key_Return);
+    }
+    envoyer("fprintf('<pi %d>\\n', ur.Value == pi);");
+    verifier(ecrit("<pi 1>"), "une fleche s'arrete a la borne, sans la depasser");
+    envoyer("close(fr); fo = figure('Name', 'Ordinaire', 'NumberTitle', 'off'); "
+            "go = uitabgroup(fo, 'Tag', 'go'); o1 = uitab(go, 'Title', 'Un'); "
+            "o2 = uitab(go, 'Title', 'Deux'); uicontrol(o1, 'Style', 'pushbutton'); "
+            "to = uitable(o2, 'Tag', 'to', 'Data', magic(3));");
+    verifier(attendre([&] { return widget(fenetre("Ordinaire"), "to") != nullptr; }),
+             "des onglets dans une figure ordinaire");
+    f = fenetre("Ordinaire");
+    if (!f) return 1;
+    onglets = qobject_cast<OngletsApp*>(widget(f, "go"));
+    table = widget(f, "to");
+    verifier(onglets && onglets->barre()->count() == 2 && !table->isVisible() &&
+                 onglets->size() == f->vue()->size(),
+             "la remplissent, et montrent la premiere page");
+    envoyer("go.SelectedTab = o2;");
+    verifier(attendre([&] { return table->isVisible(); }), "puis l'autre");
+    capturer(f, "ordinaire");
+    verifier(table->parentWidget()->width() == f->vue()->width() - 2,
+             "a la taille de la zone des pages");
+    envoyer("to.Visible = 'off';");
+    verifier(attendre([&] { return table->isHidden(); }), "Visible cache un tableau");
+    envoyer("go.Visible = 'off';");
+    verifier(attendre([&] { return onglets->isHidden(); }), "et un groupe d'onglets");
+    envoyer("close(fo);");
+    verifier(attendre([&] { return fenetre("Ordinaire") == nullptr; }), "la figure se ferme");
 
     const QString tout = console->toPlainText();
     verifier(!tout.contains(QLatin1String("Error")), "aucune erreur dans la console");

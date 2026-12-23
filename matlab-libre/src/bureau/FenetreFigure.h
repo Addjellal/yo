@@ -8,6 +8,7 @@
 #include <QMainWindow>
 
 class QToolBar;
+class QTimer;
 
 #include "Moteur.h"
 
@@ -40,6 +41,7 @@ signals:
 protected:
     void showEvent(QShowEvent* evenement) override;
     void closeEvent(QCloseEvent* evenement) override;
+    bool eventFilter(QObject* objet, QEvent* evenement) override;
 
 private slots:
     void enregistrerImage();
@@ -61,6 +63,13 @@ private:
     std::string etatFenetre_ = "normal";
     bool aPlacer_ = false;
     QRect place_;   // la dernière Position qu'un programme a donnée
+    // La taille d'une fenêtre d'application, dite au programme quand elle
+    // s'est posée : « Position », la grille et SizeChangedFcn la suivent.
+    void direTaille();
+    QTimer* repos_;
+    unsigned revisionPlace_ = 0;
+    QSize tailleDite_;
+    unsigned revisionDite_ = 0;
     // L'outil que le programme a choisi (« zoom on ») la dernière fois
     // qu'on l'a lu : la barre ne suit que ses changements, pour ne pas
     // défaire un outil choisi à la main.

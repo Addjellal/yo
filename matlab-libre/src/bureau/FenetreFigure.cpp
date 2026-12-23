@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QStatusBar>
+#include <QTimer>
 #include <QToolBar>
 
 #include "CoucheControles.h"
@@ -106,6 +107,30 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     connect(aRestaurer, &QAction::triggered, vue_, &VueFigure::restaurerVue);
 
     brancherVue(vue_);
+    repos_ = new QTimer(this);
+    repos_->setSingleShot(true);
+    repos_->setInterval(15);
+    connect(repos_, &QTimer::timeout, this, &FenetreFigure::direTaille);
+    vue_->installEventFilter(this);
+}
+
+bool FenetreFigure::eventFilter(QObject* objet, QEvent* evenement) {
+    if (objet == vue_ && application_ && evenement->type() == QEvent::Resize) repos_->start();
+    return QMainWindow::eventFilter(objet, evenement);
+}
+
+void FenetreFigure::direTaille() {
+    if (!application_ || !isVisible() || isMinimized() || aPlacer_) return;
+    if (vue_->size() == tailleDite_ && revisionPlace_ == revisionDite_) return;
+    tailleDite_ = vue_->size();
+    revisionDite_ = revisionPlace_;
+    matlibre::EvenementControle e;
+    e.figure = numero_;
+    e.taille = true;
+    e.enCours = true;   // la dernière taille remplace celles qui attendent
+    e.valeur = {(double)tailleDite_.width(), (double)tailleDite_.height()};
+    e.revisionPlace = revisionPlace_;
+    emit evenementControle(e);
 }
 
 // Les gestes d'une vue, celle de la figure ou celle d'un « uiaxes », vont au
@@ -143,6 +168,7 @@ void FenetreFigure::placer() {
 void FenetreFigure::showEvent(QShowEvent* evenement) {
     QMainWindow::showEvent(evenement);
     if (aPlacer_) placer();
+    if (application_) repos_->start();
 }
 
 void FenetreFigure::definirFigure(const FigureCopiee& figure) {
@@ -183,7 +209,10 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     // movegui) : la fenêtre s'y met, une fois ; l'utilisateur peut ensuite
     // la déplacer.
     const QRect place(f.gauche, f.bas, f.largeur, f.hauteur);
-    if (f.placee && place != place_) {
+    const bool ecrite = f.revisionPlace != revisionPlace_;
+    revisionPlace_ = f.revisionPlace;
+    if (application_ && ecrite) repos_->start();
+    if (f.placee && (application_ ? ecrite : place != place_)) {
         place_ = place;
         aPlacer_ = true;
         tailleAjustee_ = true;

@@ -5,6 +5,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -412,8 +413,10 @@ OngletsApp::OngletsApp(QWidget* parent) : WidgetPeint(parent), barre_(new QTabBa
     barre_->setDrawBase(false);
     barre_->setExpanding(false);
     barre_->setUsesScrollButtons(true);
-    connect(barre_, &QTabBar::tabBarClicked, this, [this](int rang) {
-        if (rang >= 0 && rang < (int)identifiants_.size() && rang != barre_->currentIndex())
+    // Un clic, la molette ou les flèches ; ce que pose poserOnglets est
+    // tenu par son QSignalBlocker.
+    connect(barre_, &QTabBar::currentChanged, this, [this](int rang) {
+        if (rang >= 0 && rang < (int)identifiants_.size())
             emit choisi(identifiants_[(std::size_t)rang]);
     });
 }
@@ -484,8 +487,10 @@ void ToupieApp::stepBy(int n) {
     double v = courante() + n * c_.app.pas;
     v = std::strtod(QByteArray::number(v, 'g', 12).constData(), nullptr);
     v = std::min(std::max(v, c_.minimum), c_.maximum);
-    if (v == courante()) return;
-    lineEdit()->setText(QString::number(v, 'g', 12));
+    if (v == courante() || (v <= c_.minimum && !c_.app.basInclus) ||
+        (v >= c_.maximum && !c_.app.hautInclus))
+        return;
+    lineEdit()->setText(QString::number(v, 'g', QLocale::FloatingPointShortest));
     emit pas(v);
 }
 
@@ -548,6 +553,24 @@ BoiteApp::BoiteApp(const Controle& c, QWidget* parent)
         if ((int)k + 1 == c.app.boutonDefaut) setFocusProxy(b);
     }
     colonne->addLayout(boutons);
+    if (!focusProxy()) setFocusPolicy(Qt::StrongFocus);
+}
+
+// La boîte prend le clavier : Entrée et Échap lui répondent aussitôt.
+void BoiteApp::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    setFocus(Qt::OtherFocusReason);
+}
+
+bool BoiteApp::focusNextPrevChild(bool suivant) {
+    const auto boutons = cadre_->findChildren<QPushButton*>();
+    if (!c_.app.modale || boutons.isEmpty()) return QWidget::focusNextPrevChild(suivant);
+    qsizetype rang = suivant ? -1 : boutons.size();
+    for (qsizetype k = 0; k < boutons.size(); ++k)
+        if (boutons[k]->hasFocus()) rang = k;
+    rang = (rang + (suivant ? 1 : -1) + boutons.size()) % boutons.size();
+    boutons[rang]->setFocus(suivant ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+    return true;
 }
 
 void BoiteApp::placer() {

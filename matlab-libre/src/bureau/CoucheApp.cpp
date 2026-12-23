@@ -227,8 +227,6 @@ void CoucheControles::poserValeursApp(Entree& e) {
         }
         case GenreControle::AppSaisie: {
             auto* l = static_cast<QLineEdit*>(w);
-            l->setPlaceholderText(QString::fromStdString(c.app.indication));
-            l->setReadOnly(!c.app.editable);
             const QString t = lignesDe(c);
             if (l->text() != t) l->setText(t);
             break;
@@ -239,15 +237,11 @@ void CoucheControles::poserValeursApp(Entree& e) {
             auto* l = toupie ? toupie->champ() : static_cast<QLineEdit*>(w);
             const QSignalBlocker bloque(l);
             if (toupie) toupie->regler(c);
-            l->setPlaceholderText(QString::fromStdString(c.app.indication));
-            l->setReadOnly(!c.app.editable);
             l->setText(w->hasFocus() ? nombreNu(c) : lignesDe(c));
             break;
         }
         case GenreControle::AppZoneTexte: {
             auto* z = static_cast<QPlainTextEdit*>(w);
-            z->setPlaceholderText(QString::fromStdString(c.app.indication));
-            z->setReadOnly(!c.app.editable);
             z->setLineWrapMode(c.app.retourLigne ? QPlainTextEdit::WidgetWidth
                                                  : QPlainTextEdit::NoWrap);
             if (z->toPlainText() != lignesDe(c)) z->setPlainText(lignesDe(c));
@@ -257,6 +251,9 @@ void CoucheControles::poserValeursApp(Entree& e) {
             auto* m = static_cast<QComboBox*>(w);
             if (m->isEditable() != c.app.editable) {
                 m->setEditable(c.app.editable);
+                // Le compléteur de Qt changerait ce qu'on tape (« app » en
+                // « apple », un élément de la liste).
+                if (c.app.editable) m->setCompleter(nullptr);
                 if (QLineEdit* l = m->lineEdit()) {
                     const int id = c.identifiant;
                     connect(l, &QLineEdit::textEdited, this, [this, id] {
@@ -357,8 +354,16 @@ void CoucheControles::poserApparenceApp(Entree& e) {
                                   !c.couleurFond.empty() && c.couleurFond != "none"));
     }
     if (auto* l = qobject_cast<QLabel*>(w)) l->setAlignment(alignement(c));
-    if (auto* l = qobject_cast<QLineEdit*>(w)) l->setAlignment(alignement(c));
-    if (auto* t = qobject_cast<ToupieApp*>(w)) t->setAlignment(alignement(c));
+    auto* toupie = qobject_cast<ToupieApp*>(w);
+    if (auto* l = toupie ? toupie->champ() : qobject_cast<QLineEdit*>(w)) {
+        l->setAlignment(alignement(c));
+        l->setPlaceholderText(QString::fromStdString(c.app.indication));
+        l->setReadOnly(!c.app.editable);
+    }
+    if (auto* z = qobject_cast<QPlainTextEdit*>(w)) {
+        z->setPlaceholderText(QString::fromStdString(c.app.indication));
+        z->setReadOnly(!c.app.editable);
+    }
     w->setToolTip(QString::fromStdString(c.infobulle));
     w->setProperty("etiquette", QString::fromStdString(c.etiquette));   // Tag, pour les tests
     w->setEnabled(c.actif == "on");
@@ -457,14 +462,19 @@ void CoucheControles::disposerApp() {
         if (tient && e.widget->geometry() != g) e.widget->setGeometry(g);
         const bool montrer = c.visible && tient && choisi;
         if (e.widget->isHidden() == montrer) e.widget->setHidden(!montrer);
-        if (auto* o = qobject_cast<OngletsApp*>(e.widget)) {
-            std::vector<std::pair<int, std::string>> onglets;
-            for (const auto& f : entrees_)
-                if (f.second.modele.parent == kv.first)
-                    onglets.push_back({f.first, f.second.modele.titre});
-            o->poserOnglets(onglets, c.selection);
-        }
+        poserOngletsApp(e);
     }
+}
+
+// Les titres d'un groupe d'onglets, et celui qu'on voit.
+void CoucheControles::poserOngletsApp(Entree& e) {
+    auto* o = qobject_cast<OngletsApp*>(e.widget);
+    if (!o) return;
+    std::vector<std::pair<int, std::string>> onglets;
+    for (const auto& f : entrees_)
+        if (f.second.modele.parent == e.modele.identifiant)
+            onglets.push_back({f.first, f.second.modele.titre});
+    o->poserOnglets(onglets, e.modele.selection);
 }
 
 // Entrer dans un champ de nombre y montre le nombre nu ; en sortir sans rien

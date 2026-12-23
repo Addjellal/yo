@@ -179,6 +179,9 @@ signals:
     void repondu(int rang);
 
 protected:
+    void showEvent(QShowEvent* e) override;
+    // Tab tourne parmi les boutons de la boîte, sans passer derrière.
+    bool focusNextPrevChild(bool suivant) override;
     void paintEvent(QPaintEvent*) override;
     void keyPressEvent(QKeyEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;

@@ -70,6 +70,7 @@ private:
     void poserApparenceApp(Entree& e);
     void poserAxesApp(const matlibre::Figure& figure);
     void disposerApp();
+    void poserOngletsApp(Entree& e);
     void foyerNombre(QObject* objet, bool entre);
     void envoyerPassage(int identifiant, const QString& texte);
 
