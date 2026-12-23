@@ -1473,6 +1473,16 @@ bool lireRacine(Interpreteur& it, const std::string& nom, Valeur& sortie) {
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("root"); return true; }
     if (memeNom(nom, "Tag")) { sortie = Valeur::texte(""); return true; }
     if (memeNom(nom, "Parent")) { sortie = Valeur::vide(); return true; }
+    // La page de « diary » : get(0,'Diary') rend 'on' ou 'off', et
+    // get(0,'DiaryFile') le nom du journal.
+    if (memeNom(nom, "Diary")) {
+        sortie = Valeur::texte(it.affichage.journalOuvert() ? "on" : "off");
+        return true;
+    }
+    if (memeNom(nom, "DiaryFile")) {
+        sortie = Valeur::texte(it.affichage.nomJournal);
+        return true;
+    }
     return false;
 }
 

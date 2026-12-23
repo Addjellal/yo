@@ -362,13 +362,38 @@ Interpreteur::~Interpreteur() {
     perdues.swap(nettoyages_->taches);
 }
 
-std::ostream& Interpreteur::sortie() { return sortie_ ? *sortie_ : std::cout; }
-std::ostream& Interpreteur::erreurSortie() { return erreur_ ? *erreur_ : std::cerr; }
-
-void Interpreteur::ouvrirJournal(const std::string& fichier) {
-    journal_ = std::make_shared<std::ofstream>(fichier, std::ios::app);
+std::ostream& Interpreteur::sortie() {
+    return affichage.avecCopies(sortie_ ? *sortie_ : std::cout);
 }
-void Interpreteur::fermerJournal() { journal_.reset(); }
+std::ostream& Interpreteur::erreurSortie() {
+    return affichage.avecCopies(erreur_ ? *erreur_ : std::cerr);
+}
+std::ostream& Interpreteur::sortiePrincipale() {
+    return affichage.avecCopies(principale_ ? *principale_ : std::cout);
+}
+std::ostream& Interpreteur::erreurPrincipale() {
+    return affichage.avecCopies(erreurPrincipale_ ? *erreurPrincipale_ : std::cerr);
+}
+
+// Le journal suit la fenêtre de commande : ce qu'evalc capture n'y va pas.
+void Interpreteur::ouvrirJournal() {
+    affichage.ouvrirJournal(principale_ ? *principale_ : std::cout,
+                            erreurPrincipale_ ? *erreurPrincipale_ : std::cerr);
+}
+
+void Interpreteur::commencerCopie() {
+    copies_.push_back(std::make_shared<std::ostringstream>());
+    affichage.copier(sortie_ ? *sortie_ : std::cout, copies_.back());
+    affichage.copier(erreur_ ? *erreur_ : std::cerr, copies_.back());
+}
+
+std::string Interpreteur::finirCopie() {
+    if (copies_.empty()) return std::string();
+    const std::shared_ptr<std::ostringstream> copie = copies_.back();
+    copies_.pop_back();
+    affichage.retirerCopie(copie);
+    return copie->str();
+}
 
 Portee& Interpreteur::porteeAppelante() {
     if (piles_.size() < 2) return *piles_.front();

@@ -467,20 +467,30 @@ CSVREAD  Lit une matrice dans un fichier CSV.
 
 ### diary
 DIARY  Enregistre la session dans un fichier.
-    DIARY ON commence l'enregistrement dans « diary », DIARY OFF l'arrête.
-    DIARY(NOM) enregistre dans le fichier nommé.
+    DIARY(NOM) ajoute à la fin du fichier NOM ce qui s'écrit dans la
+    fenêtre de commande : les commandes tapées, sans l'invite, et leur
+    affichage, avertissements et erreurs compris ; les figures n'y vont
+    pas, ni ce que capture EVALC. DIARY OFF l'arrête, DIARY ON le reprend
+    dans le même fichier, « diary » du dossier courant si l'on n'en a pas
+    donné ; DIARY sans argument bascule de l'un à l'autre.
+
+    get(0,'Diary') rend 'on' ou 'off', et get(0,'DiaryFile') le nom du
+    fichier. Un nom relatif se lit depuis le dossier courant à chaque
+    reprise. Fermer le journal avant de lire le fichier.
 
     Syntaxe
+       diary
        diary on
        diary off
        diary(nom)
 
     Exemples
-       f = fullfile(tempdir,'journal.txt');
-       diary(f);
-       disp('ceci est enregistré');
+       f = [tempname '.txt'];
+       diary(f)
+       disp('ceci est enregistré')
        diary off
-       delete(f);
+       strtrim(fileread(f))    % 'ceci est enregistré'
+       delete(f)
 
     Voir aussi FPRINTF, EVALC, DISP.
 

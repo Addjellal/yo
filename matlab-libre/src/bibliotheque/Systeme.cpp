@@ -1124,10 +1124,25 @@ FONCTION(fnMore) {
 
 FONCTION(fnDiary) {
     INUTILISE
-    if (args.empty()) return {};
-    std::string s = args[0].versTexte();
-    if (s == "off") it.fermerJournal();
-    else it.ouvrirJournal(s == "on" ? "diary" : s);
+    exigerArguments(args, 0, 1, "diary");
+    Affichage& a = it.affichage;
+    // Sans argument, « diary » bascule.
+    std::string s = a.journalOuvert() ? "off" : "on";
+    if (!args.empty()) {
+        if (!args[0].estTexte() && !(args[0].estChaine() && args[0].nelem() == 1))
+            erreur("MATLAB:diary:InvalidInput",
+                   "The file name must be a character vector or a string scalar.");
+        s = args[0].versTexte();
+    }
+    if (s == "off") {
+        a.fermerJournal();
+    } else if (s != "on" || !a.journalOuvert()) {
+        if (s != "on") {
+            a.fermerJournal();
+            a.nomJournal = s;
+        }
+        it.ouvrirJournal();
+    }
     return {};
 }
 

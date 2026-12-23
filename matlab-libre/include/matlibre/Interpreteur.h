@@ -25,6 +25,7 @@
 #include "matlibre/Arbre.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Deboguage.h"
+#include "matlibre/Journal.h"
 #include "matlibre/Valeur.h"
 
 namespace matlibre {
@@ -443,13 +444,23 @@ public:
 
     std::ostream& sortie();
     std::ostream& erreurSortie();
-    void definirSortie(std::ostream* s) { sortie_ = s; }
+    // Le flux de la fenêtre de commande ; un détournement passager se fait par
+    // DetournerAffichage.
+    void definirSortie(std::ostream* s) { sortie_ = principale_ = s; }
     // Les avertissements et fprintf(2, ...) : evalc les capture comme le
     // reste de l'affichage. Nul : la sortie d'erreur du processus.
-    void definirErreurSortie(std::ostream* s) { erreur_ = s; }
-    std::ostream* erreurSortieDefinie() const { return erreur_; }
-    void ouvrirJournal(const std::string& fichier);
-    void fermerJournal();
+    void definirErreurSortie(std::ostream* s) { erreur_ = erreurPrincipale_ = s; }
+    // Les copies de l'affichage : le journal de « diary » et les rapports de
+    // tests.
+    Affichage affichage;
+    // La fenêtre de commande elle-même, quoi que detourne evalc.
+    std::ostream& sortiePrincipale();
+    std::ostream& erreurPrincipale();
+    void ouvrirJournal();
+    // Copie l'affichage dans une chaîne jusqu'à finirCopie, qui la rend. Les
+    // copies s'emboîtent.
+    void commencerCopie();
+    std::string finirCopie();
 
     // --- état visible par l'utilisateur ---
     // L'affichage démarre en « format short », comme MATLAB : « pi »
@@ -707,7 +718,10 @@ private:
     std::vector<std::tuple<const Valeur*, int, int>> pileFin_;
     std::ostream* sortie_ = nullptr;
     std::ostream* erreur_ = nullptr;
-    std::shared_ptr<std::ostream> journal_;
+    std::ostream* principale_ = nullptr;
+    std::ostream* erreurPrincipale_ = nullptr;
+    std::vector<std::shared_ptr<std::ostringstream>> copies_;
+    friend class DetournerAffichage;
 
     Valeur evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Valeur>* multi);
     bool estDeClasse(const Valeur& v, const std::string& classe);

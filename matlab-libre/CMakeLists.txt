@@ -605,6 +605,12 @@ if(MATLIBRE_TESTS)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/debogueur)
     set_tests_properties(console_debogueur PROPERTIES
       ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
+    # « diary » : les commandes tapees, sans l'invite, leur affichage et
+    # leurs erreurs.
+    add_test(NAME console_journal
+             COMMAND sh -c "'$<TARGET_FILE:matlibre>' < journal.m 2>/dev/null"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console)
+    set_tests_properties(console_journal PROPERTIES PASS_REGULAR_EXPRESSION "journal 1")
     # L'edition de ligne, sous un vrai terminal (un pseudo-terminal) :
     # fleches, historique relu et ecrit, Tab, Ctrl-C, Ctrl-D.
     add_executable(matlibre_tests_terminal

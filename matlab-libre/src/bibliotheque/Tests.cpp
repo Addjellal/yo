@@ -147,23 +147,20 @@ FONCTION(fnTexteValeur) {
     // s'afficher par sa classe (disp, display) ; puis on ôte « x = ».
     std::ostringstream tampon;
     {
-        std::ostream* precedente = &it.sortie();
+        const DetournerAffichage detour(it, tampon, nullptr);
         const Format format = it.format;
         const bool compact = it.formatCompact;
-        it.definirSortie(&tampon);
         it.format = Format::Long;
         it.formatCompact = false;
         struct Restaurer {
             Interpreteur& moteur;
-            std::ostream* sortie;
             Format format;
             bool compact;
             ~Restaurer() {
-                moteur.definirSortie(sortie);
                 moteur.format = format;
                 moteur.formatCompact = compact;
             }
-        } restaurer{it, precedente, format, compact};
+        } restaurer{it, format, compact};
         afficherResultat(it, "x", v);
     }
     std::string texte = tampon.str();
