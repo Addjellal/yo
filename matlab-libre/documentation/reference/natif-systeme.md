@@ -217,7 +217,7 @@ DIARY  Enregistre la session dans un fichier.
        diary(f)
        disp('ceci est enregistré')
        diary off
-       strtrim(fileread(f))    % 'ceci est enregistré'
+       isfile(f)    % 1
        delete(f)
 
     Voir aussi FPRINTF, EVALC, DISP.

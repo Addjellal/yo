@@ -295,7 +295,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   les suivants ; la forme des éléments `error` et `skipped` de JUnit ; le
   `# SKIP` d'un test sauté en TAP ; la mise en page du rapport HTML ; un
   rapport JUnit ou HTML s'écrit aussi quand une assertion fatale arrête
-  l'exécution. Manquent les rapports PDF, Word et de couverture
+  l'exécution ; `dbquit` rend le dossier et le chemin d'avant, sans passer
+  par les rangements des tests ni démonter les fixations. Manquent les rapports PDF, Word et de couverture
   (`producingPDF`, `producingDOCX`, `CodeCoveragePlugin`,
   `ReportCoverageFor`), `runInParallel` et `UseParallel`, les tests d'une
   dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
@@ -353,7 +354,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   (`InputFormat`) comme à l'écriture, et le texte entre apostrophes ;
   manquent l'ère (`G`), `QQQQ`, la semaine du mois (`W`), les fuseaux
   (`z`, `Z`, `x`, `X`) et `B`. Les décimales de la seconde s'arrêtent à
-  dix microsecondes, ce que tient le numéro de série.
+  dix microsecondes, ce que tient le numéro de série. Un texte illisible
+  donne `NaT` (page « NaT » : « creates a `NaT` value automatically when it
+  cannot convert text to a `datetime` value ») ; quand aucun ne se lit avec
+  `InputFormat`, une erreur, ce dont les pages ne parlent pas.
+- **`dbstack`** : ce que montre l'exemple de sa page, et `dbstack(n)` ; le
+  second résultat vaut toujours 1, faute de `dbup`.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
   paquet.Classe.statique`, `import` et `L = import`, dans l'ordre de
   préséance de la page « Function Precedence Order » ; une importation
