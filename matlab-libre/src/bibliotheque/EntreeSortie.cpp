@@ -382,7 +382,9 @@ FONCTION(fnDisp) {
            << "\n";
         return {};
     }
-    if (v.estVide()) return {};
+    // « disp prints nothing for built-in types [...] when the value is
+    // empty » ; un tableau d'objets vide montre ses propriétés.
+    if (v.estVide() && v.classe != Classe::Objet) return {};
     ecrireValeur(os, it.vueVisible(v), (int)it.format, it.formatCompact, 80);
     return {};
 }

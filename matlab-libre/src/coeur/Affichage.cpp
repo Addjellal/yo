@@ -634,7 +634,10 @@ static void ecrireStructure(std::ostream& os, const Valeur& v, int format, bool 
     for (const auto& nom : v.champs())
         if (!estCache(nom)) noms.push_back(nom);
     if (v.nelem() != 1) {
-        os << "  " << dimsFois(v.dims) << (v.estVide() ? " empty " : " ") << classe
+        // « 0x5 EmployeeInfo array with properties: » : un tableau d'objets
+        // vide ne le dit que par ses dimensions (page « Class with Default
+        // Object Display »).
+        os << "  " << dimsFois(v.dims) << (v.estVide() && !objet ? " empty " : " ") << classe
            << " array with ";
         if (noms.empty()) {
             os << "no " << genre << ".\n";

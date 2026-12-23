@@ -1438,15 +1438,27 @@ FONCTION(fnUnique) {
     if (sontPoignees(args[0])) return rangerPoignees(it, "unique", args, nargout);
     exigerSansObjet(args[0], "unique");
     const Valeur& v = args[0];
-    bool stable = false;
-    bool parLignes = false;
-    for (std::size_t k = 1; k < args.size(); ++k)
-        if (args[k].estTexte() || args[k].estChaine()) {
-            std::string opt = args[k].versTexte();
-            if (opt == "stable") stable = true;
-            if (opt == "rows") parLignes = true;
-        }
-    if (parLignes) return uniqueParLignes(v, stable, nargout);
+    bool stable = false, parLignes = false, derniers = false;
+    for (std::size_t k = 1; k < args.size(); ++k) {
+        const std::string opt =
+            args[k].estTexte() || args[k].estChaine() ? args[k].versTexte() : std::string();
+        if (opt == "stable" || opt == "sorted") stable = opt == "stable";
+        else if (opt == "first" || opt == "last") derniers = opt == "last";
+        else if (opt == "rows") parLignes = true;
+        else
+            erreur("MATLAB:UNIQUE:UnknownInput",
+                   "MatLibre supports the options 'rows', 'stable', 'sorted', 'first' and "
+                   "'last' of unique.");
+    }
+    // IA désigne la première occurrence de chaque valeur, ou la dernière.
+    auto rendre = [&](std::vector<Valeur> r) {
+        if (derniers)
+            for (std::size_t k = 0; k < r[2].re.size(); ++k)
+                r[1].re[(std::size_t)r[2].re[k] - 1] = (double)(k + 1);
+        r.resize((std::size_t)std::min(3, std::max(1, nargout)));
+        return r;
+    };
+    if (parLignes) return rendre(uniqueParLignes(v, stable, derniers ? 3 : nargout));
     std::size_t n = v.nelem();
     std::vector<std::size_t> ordre(n);
     std::iota(ordre.begin(), ordre.end(), 0);
@@ -1541,8 +1553,7 @@ FONCTION(fnUnique) {
     // l'entree : c'est la regle de MATLAB, et elle compte — « x(ia) »
     // rendait une ligne la ou le code appelant attendait une colonne.
     if (nargout <= 1) return {u};
-    if (nargout == 2) return {u, Valeur::colonne(ia)};
-    return {u, Valeur::colonne(ia), Valeur::colonne(ic)};
+    return rendre({u, Valeur::colonne(ia), Valeur::colonne(ic)});
 }
 
 // ---------------------------------------------- union, intersect, setdiff

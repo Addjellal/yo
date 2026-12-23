@@ -261,6 +261,16 @@ classdef timetable
             tt = timetable.extraire(tt, {i, ':'}, false);
         end
 
+        function [tt, ia, ic] = unique(tt, varargin)
+        % Les lignes distinctes, instant compris, rangées par instant.
+            [ia, ic] = table.lignesUniques([{tt.Temps}, tt.Donnees], height(tt), varargin);
+            tt = timetable.extraire(tt, {ia, ':'}, false);
+        end
+        function noms = fieldnames(tt)
+        % Ce que TT.nom sait lire, et non les propriétés de la classe.
+            noms = [tt.NomsVariables(:); {'Properties'}; tt.NomsDimensions(:)];
+        end
+
         function s = retime(tt, nouveauxTemps, methode, varargin)
             %RETIME Ré-échantillonne une timetable sur de nouveaux instants.
             %   S = RETIME(TT,INSTANTS,METHODE) rééchantillonne sur les
