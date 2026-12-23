@@ -583,6 +583,11 @@ struct Figure {
     // le bureau la met, et Position se lit comme si elle était au centre.
     int gauche = 0, bas = 0;
     bool placee = false;
+    // Combien de fois un programme a écrit Position : la fenêtre se replace
+    // à chaque fois, et non quand c'est elle qui a dit sa taille.
+    unsigned revisionPlace = 0;
+    // La dernière taille qu'a montrée une fenêtre d'application.
+    int tailleMontree[2] = {0, 0};
     std::string nom;
     // La palette de la figure : « colormap(map) ». Vide, la palette par
     // défaut — viridis, faute de pouvoir reprendre parula, propre à

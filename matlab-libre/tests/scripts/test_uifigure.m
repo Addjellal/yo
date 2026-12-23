@@ -460,6 +460,102 @@ assert(strcmp(app.etiquette.Text, '5'));
 closeApp(app.figure);
 assert(~isvalid(app.bouton));
 clear global traceApp
+%% -------------------------------------------- défauts trouvés à la relecture
+% clf d'une fenêtre d'application n'en fait pas la figure courante.
+close all;
+f = uifigure('Visible', 'off');
+uibutton(f);
+clf(f);
+assert(isempty(f.Children) && isempty(get(groot, 'CurrentFigure')));
+% La racine ne liste pas une poignée cachée, findobj non plus, ni ce que la
+% figure contient ; findall les rend.
+assert(isempty(get(groot, 'Children')));
+b = uibutton(f, 'Tag', 'go');
+assert(isempty(findobj(f, 'Tag', 'go')) && isequal(findall(f, 'Tag', 'go'), b));
+f.HandleVisibility = 'on';
+assert(any(get(groot, 'Children') == f) && isequal(findobj(f, 'Tag', 'go'), b));
+
+% La valeur d'un geste reste dans Limits, l'arrondi compris.
+s = uislider(f, 'Limits', [0 pi]);
+matlibre_declencher_controle(s, pi);
+assert(s.Value <= s.Limits(2) && s.Value == pi);
+
+% Déplacer l'onglet montré : l'ancien groupe montre une autre page.
+g1 = uitabgroup(f);
+g2 = uitabgroup(f);
+t1 = uitab(g1); t2 = uitab(g1); t3 = uitab(g2);
+t1.Parent = g2;
+assert(isequal(g1.SelectedTab, t2) && isequal(g2.SelectedTab, t3));
+% Déplacer un bouton choisi : un seul reste choisi.
+p1 = uibuttongroup(f);
+p2 = uibuttongroup(f);
+r1 = uiradiobutton(p1); r2 = uiradiobutton(p2);
+r1.Parent = p2;
+assert(~r1.Value && r2.Value && isequal(p2.SelectedObject, r2));
+
+% InnerPosition : en lecture seule pour un panneau et un groupe de boutons ;
+% réécrite telle quelle, elle ne déplace pas un groupe d'onglets.
+assert(strcmp(identifiantErreur(@() set(uipanel(f), 'InnerPosition', [1 1 9 9])), ...
+              'MATLAB:hg:propswch:PropertyReadOnly'));
+assert(strcmp(identifiantErreur(@() set(p1, 'InnerPosition', [1 1 9 9])), ...
+              'MATLAB:hg:propswch:PropertyReadOnly'));
+for cote = {'top', 'bottom', 'left', 'right'}
+    g1.TabLocation = cote{1};
+    g1.Position = [30 40 300 200];
+    g1.InnerPosition = g1.InnerPosition;
+    assert(max(abs(g1.Position - [30 40 300 200])) < 1e-9);
+end
+
+% Changer Limits garde une valeur permise.
+n = uieditfield(f, 'numeric', 'Value', 5, 'RoundFractionalValues', 'on');
+n.Limits = [6.5 20];
+assert(n.Value == 7);
+n.Limits = [0 6.5];
+assert(n.Value == 6);
+n = uispinner(f, 'Limits', [0 100], 'Value', 5, 'LowerLimitInclusive', 'off');
+n.Limits = [50 100];
+assert(n.Value > 50 && n.Value < 50.001);
+n.UpperLimitInclusive = 'off';
+n.Limits = [0 20];
+assert(n.Value < 20 && n.Value > 19.999);
+n = uieditfield(f, 'numeric', 'Value', 5, 'RoundFractionalValues', 'on');
+assert(~isempty(identifiantErreur(@() set(n, 'Limits', [6.2 6.8]))));
+assert(strcmp(n.RoundFractionalValues, 'off') && n.Value == 6.2);
+
+% Une création qui échoue ne laisse pas de fenêtre.
+avant = numel(findall(groot, 'Type', 'figure'));
+assert(~isempty(identifiantErreur(@() uibutton('Txt', 'OK'))));
+assert(~isempty(identifiantErreur(@() uitab('Txt', 'OK'))));
+assert(numel(findall(groot, 'Type', 'figure')) == avant);
+
+% Deux graduations voisines ne s'écrivent pas pareil.
+s = uislider(f, 'Limits', [2000000 2000100]);
+assert(numel(unique(s.MajorTickLabels)) == numel(s.MajorTicks));
+assert(strcmp(s.MajorTickLabels{2}, sprintf('%d', s.MajorTicks(2))));
+delete(f);
+
+% Après la suppression de l'onglet montré, l'export dessine l'autre.
+f = uifigure('Visible', 'off');
+g = uitabgroup(f, 'Position', [10 10 500 380]);
+t1 = uitab(g); t2 = uitab(g);
+a = uiaxes(t2); plot(a, 1:3); title(a, 'Seconde');
+fichier = [tempname '.svg'];
+saveas(f, fichier);
+assert(~contains(fileread(fichier), 'Seconde'));
+delete(t1);
+saveas(f, fichier);
+assert(contains(fileread(fichier), 'Seconde'));
+delete(fichier);
+delete(f);
+
+% Dans une figure ordinaire, une page a la taille de la zone de son groupe.
+f = figure('Visible', 'off', 'Position', [1 1 400 300]);
+t = uitab(uitabgroup(f));
+b = uicontrol(t, 'Units', 'normalized', 'Position', [0 0 1 1]);
+b.Units = 'pixels';
+assert(isequal(b.Position(3:4), t.Position(3:4)) && b.Position(3) == 398);
+close(f);
+
 disp('uifigure : toutes les verifications passent');
 
 function geste(h, varargin)
@@ -485,4 +581,14 @@ function refuse(f)
         leve = true;
     end
     assert(leve, 'erreur attendue : %s', func2str(f));
+end
+
+function id = identifiantErreur(f)
+%IDENTIFIANTERREUR L'identifiant de l'erreur que lève F, vide sinon.
+    id = '';
+    try
+        f();
+    catch e
+        id = e.identifier;
+    end
 end

@@ -52,6 +52,10 @@ struct EvenementControle {
     // Une valeur de passage (ValueChangingFcn) : le curseur qu'on tire, le
     // champ qu'on remplit. Le modèle ne change pas.
     bool enCours = false;
+    // La fenêtre d'application a changé de taille (controle vaut 0, valeur
+    // [largeur hauteur]), alors qu'elle montrait cette révision de Position.
+    bool taille = false;
+    unsigned revisionPlace = 0;
 };
 
 // Applique un geste puis lance le rappel du contrôle (ou celui de son
@@ -63,6 +67,11 @@ void supprimerFigure(Interpreteur& it, int numero);
 // La croix de la fenêtre : CloseRequestFcn s'il y en a une, sinon la
 // figure est supprimée.
 void demanderFermetureFigure(Interpreteur& it, int numero);
+
+// Vrai si HandleVisibility vaut 'on' : les autres figures sont « not visible
+// in the lists returned by the graphics root Children or CurrentFigure
+// properties » (page Figure).
+bool poigneeVisible(const Figure& f);
 
 const Controle* trouverControle(const Figure& f, int identifiant);
 Controle* trouverControle(Figure& f, int identifiant);

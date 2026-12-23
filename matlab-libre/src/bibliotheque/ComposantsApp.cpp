@@ -408,12 +408,49 @@ double arrondir(const Controle& c, double v) {
     return r;
 }
 
+// Après un changement de Limits ou de leurs bornes : « MATLAB sets Value to
+// the lowest value within the new range » (page NumericEditField). Une borne
+// exclue n'est pas une valeur de la plage : le nombre le plus proche l'est.
+void ramenerDansLimites(Controle& c) {
+    if (c.valeur.empty()) return;
+    double v = std::min(std::max(c.valeur[0], c.minimum), c.maximum);
+    if (!c.app.basInclus && v <= c.minimum) v = std::nextafter(c.minimum, c.maximum);
+    if (!c.app.hautInclus && v >= c.maximum) v = std::nextafter(c.maximum, c.minimum);
+    c.valeur[0] = v;
+    if (!c.app.arrondi) return;
+    const double r = arrondir(c, v);
+    if (dansLimites(c, r)) {
+        c.valeur[0] = r;
+        return;
+    }
+    // « If the limits are configured such that there is no valid integer in
+    // the range, then MATLAB sets the RoundFractionalValues property value
+    // back to 'off' and displays an error message » (même page).
+    c.app.arrondi = false;
+    refuser("RoundFractionalValues", "there is no integer within 'Limits'.");
+}
+
 // --- l'échelle d'un curseur ou d'une jauge ---------------------------------
 
-std::string nombreCourt(double v) {
-    char tampon[32];
-    std::snprintf(tampon, sizeof tampon, "%.5g", v);
-    return tampon;
+// Les étiquettes d'une suite de graduations : assez de chiffres pour que
+// deux voisines ne s'écrivent pas pareil (2000000, 2000020...).
+std::vector<std::string> etiquettesDe(const std::vector<double>& graduations) {
+    double plusGrand = 0, pas = 0;
+    for (std::size_t k = 0; k < graduations.size(); ++k) {
+        plusGrand = std::max(plusGrand, std::fabs(graduations[k]));
+        const double ecart = k ? std::fabs(graduations[k] - graduations[k - 1]) : 0;
+        if (ecart > 0 && (pas == 0 || ecart < pas)) pas = ecart;
+    }
+    int chiffres = 5;
+    if (pas > 0)
+        chiffres = std::min(15, std::max(5, (int)std::ceil(std::log10(plusGrand / pas)) + 2));
+    std::vector<std::string> textes;
+    for (double v : graduations) {
+        char tampon[40];
+        std::snprintf(tampon, sizeof tampon, "%.*g", chiffres, v);
+        textes.push_back(tampon);
+    }
+    return textes;
 }
 
 void recalculerEchelle(Controle& c) {
@@ -437,9 +474,7 @@ void recalculerEchelle(Controle& c) {
         }
     }
     if (!c.app.etiquettesManuelles) {
-        c.app.etiquettesGraduations.clear();
-        for (double t : c.app.graduations)
-            c.app.etiquettesGraduations.push_back(nombreCourt(t));
+        c.app.etiquettesGraduations = etiquettesDe(c.app.graduations);
     }
     if (!c.app.pasManuel) c.app.pas = (c.maximum - c.minimum) / 1000;
 }
@@ -1337,6 +1372,17 @@ void ecrireValeur(Interpreteur& it, Figure& f, Controle& c, const Valeur& v) {
     }
 }
 
+// La Value d'un champ de nombre dans ses nouvelles limites, et son texte.
+void ramenerNombre(Interpreteur& it, Controle& c) {
+    try {
+        ramenerDansLimites(c);
+    } catch (...) {
+        formaterNombre(it, c);
+        throw;
+    }
+    formaterNombre(it, c);
+}
+
 void ecrireLimites(Interpreteur& it, Controle& c, const Valeur& v) {
     const auto x = vecteur(v, "Limits");
     const bool echelle = c.genre == GenreControle::AppCurseur ||
@@ -1349,10 +1395,11 @@ void ecrireLimites(Interpreteur& it, Controle& c, const Valeur& v) {
     c.maximum = x[1];
     if (echelle) recalculerEchelle(c);
     if (c.genre == GenreControle::AppJauge || c.valeur.empty()) return;
-    // « MATLAB sets Value to the lowest value within the new range » (pages
-    // NumericEditField et Slider).
-    c.valeur[0] = std::min(std::max(c.valeur[0], c.minimum), c.maximum);
-    if (estNumerique(c.genre)) formaterNombre(it, c);
+    if (!estNumerique(c.genre)) {
+        c.valeur[0] = std::min(std::max(c.valeur[0], c.minimum), c.maximum);
+        return;
+    }
+    ramenerNombre(it, c);
 }
 
 std::vector<double> graduationsDe(const Valeur& v, const std::string& nom) {
@@ -1391,6 +1438,20 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
         if (x.size() != 4)
             erreur("MATLAB:hg:shaped_arrays", "Position must have four elements.");
         for (int k = 0; k < 4; ++k) c->position[k] = x[(std::size_t)k];
+        if (nom == "InnerPosition" && c->genre == GenreControle::AppOnglets) {
+            // La zone des pages, sans la barre ni le trait : Position est
+            // plus grande d'autant.
+            double pl, ph, fx, fy;
+            tailleParent(f, *c, pl, ph);
+            facteursUnite(c->unites, pl, ph, fx, fy);
+            const RectangleApp z = zoneConteneur(*c, 1000, 1000);
+            if (fx > 0 && fy > 0) {
+                c->position[0] -= z.x / fx;
+                c->position[1] -= z.y / fy;
+                c->position[2] += (1000 - z.largeur) / fx;
+                c->position[3] += (1000 - z.hauteur) / fy;
+            }
+        }
         return;
     }
     if (nom == "Units") {
@@ -1507,8 +1568,16 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     }
     if (nom == "Value") { ecrireValeur(it, f, *c, v); return; }
     if (nom == "Limits") { ecrireLimites(it, *c, v); return; }
-    if (nom == "LowerLimitInclusive") { c->app.basInclus = lireMarche(v, nom); return; }
-    if (nom == "UpperLimitInclusive") { c->app.hautInclus = lireMarche(v, nom); return; }
+    if (nom == "LowerLimitInclusive") {
+        c->app.basInclus = lireMarche(v, nom);
+        ramenerNombre(it, *c);
+        return;
+    }
+    if (nom == "UpperLimitInclusive") {
+        c->app.hautInclus = lireMarche(v, nom);
+        ramenerNombre(it, *c);
+        return;
+    }
     if (nom == "RoundFractionalValues") {
         c->app.arrondi = lireMarche(v, nom);
         if (!c->valeur.empty()) {
@@ -1812,11 +1881,12 @@ bool appliquerGeste(Interpreteur& it, Figure& f, Controle& c, const EvenementCon
             // Le pouce s'arrête aux pas de Step, comptés depuis le minimum.
             double x = c.minimum + std::floor((e.valeur[0] - c.minimum) / c.app.pas + 0.5) *
                                        c.app.pas;
-            x = std::min(std::max(x, c.minimum), c.maximum);
-            // 3 * 0.1 doit donner 0.3, non 0.30000000000000004.
+            // 3 * 0.1 doit donner 0.3, non 0.30000000000000004. L'arrondi
+            // d'abord : après, il pourrait dépasser une borne comme pi.
             char arrondi[40];
             std::snprintf(arrondi, sizeof arrondi, "%.12g", x);
             x = std::strtod(arrondi, nullptr);
+            x = std::min(std::max(x, c.minimum), c.maximum);
             if (c.valeur.size() == 1 && c.valeur[0] == x) return false;
             c.valeur = {x};
             return true;
@@ -2225,6 +2295,18 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
     std::shared_ptr<Figure> f;
     int parent = 0;
     std::size_t debut = 0;
+    // Ce que la création ouvre d'elle-même, fenêtre ou groupe d'onglets,
+    // s'en va si elle échoue : une erreur ne laisse pas de fenêtre vide.
+    struct Defaire {
+        Interpreteur& it;
+        int courante, figure = 0;
+        bool garder = false;
+        ~Defaire() {
+            if (garder || !figure) return;
+            it.figures.erase(figure);
+            it.figureCourante = it.figures.count(courante) ? courante : figureSuivante(it);
+        }
+    } defaire{it, it.figureCourante};
     auto prendreParent = [&](const Valeur& v) {
         if (!lireParent(it, v, f, parent))
             erreur("MATLAB:hg:InvalidParent", "Invalid parent for " + fonction + ".");
@@ -2260,16 +2342,20 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
     for (std::size_t k = debut; k + 1 < args.size(); k += 2)
         if (memeNom(nomArgument(args[k]), "Parent")) prendreParent(args[k + 1]);
     const ModeleApp& modele = modeleDuType(type);
+    int groupeNeuf = 0;
     const bool ordinaire = modele.genre == GenreControle::AppOnglets ||
                            modele.genre == GenreControle::AppOnglet ||
                            modele.genre == GenreControle::AppTableau;
     if (!f) {
         // Sans parent, uitab, uitabgroup et uitable vont dans la figure
         // courante ; les autres créent leur fenêtre.
+        const std::size_t avant = it.figures.size();
         f = ordinaire ? figureCourante(it) : nouvelleFenetre(it);
+        if (it.figures.size() > avant) defaire.figure = f->numero;
         if (modele.genre == GenreControle::AppOnglet) {
             const Valeur groupe = creerComposant(it, "uitabgroup", {poigneeFigure(f->numero)});
             prendreParent(groupe);
+            groupeNeuf = parent;
         }
     }
     if (!f->application && !ordinaire)
@@ -2316,8 +2402,10 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
             it.ecrireProprieteObjet(poignee, args[k].versTexte(), args[k + 1]);
     } catch (...) {
         supprimerControle(it, numero, identifiant);
+        if (groupeNeuf) supprimerControle(it, numero, groupeNeuf);
         throw;
     }
+    defaire.garder = true;
     // Le premier bouton d'un groupe y est choisi, et vaut 1.
     if (estBoutonApp(modele.genre) && parent != 0) {
         Controle* groupe = trouverControle(*f, parent);

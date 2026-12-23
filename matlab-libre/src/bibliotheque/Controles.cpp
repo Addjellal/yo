@@ -277,14 +277,30 @@ void tailleParent(const Figure& f, const Controle& c, double& largeur, double& h
     }
     double pl, ph;
     tailleParent(f, *p, pl, ph);
+    if (p->genre == GenreControle::AppOnglet) {
+        largeur = pl;   // une page remplit la zone de son groupe
+        hauteur = ph;
+        return;
+    }
     double rect[4];
     positionPixels(*p, pl, ph, rect);
     largeur = rect[2];
     hauteur = rect[3];
+    if (p->genre == GenreControle::AppOnglets) {
+        const RectangleApp zone = zoneConteneur(*p, largeur, hauteur);
+        largeur = zone.largeur;
+        hauteur = zone.hauteur;
+    }
 }
 
 }  // namespace controles
 using namespace controles;
+
+bool poigneeVisible(const Figure& f) {
+    if (!f.valeursInterface) return true;
+    auto v = f.valeursInterface->autres.find("HandleVisibility");
+    return v == f.valeursInterface->autres.end() || memeNom(v->second.versTexte(), "on");
+}
 
 void positionPixels(const Controle& c, double largeurParent, double hauteurParent,
                     double sortie[4]) {
@@ -654,12 +670,25 @@ void changerParent(Figure& f, Controle& c, const Valeur& v) {
     // Le bouton choisi qui quitte son groupe n'y est plus choisi ; celui
     // qui arrive dans un groupe sans choix le devient.
     if (Controle* ancien = trouverControle(f, c.parent))
-        if (ancien->selection == c.identifiant) ancien->selection = 0;
+        if (ancien->selection == c.identifiant) {
+            ancien->selection = 0;
+            ++ancien->revision;
+            // Un groupe d'onglets montre toujours une page.
+            if (ancien->genre == GenreControle::AppOnglets)
+                for (const auto& e : f.controles)
+                    if (e.parent == ancien->identifiant && e.identifiant != c.identifiant) {
+                        ancien->selection = e.identifiant;
+                        break;
+                    }
+        }
     c.parent = nouveau;
     if (Controle* groupe = trouverControle(f, nouveau))
-        if (groupe->genre == GenreControle::GroupeBoutons && groupe->selection == 0 &&
-            estBouton(c.genre))
-            choisirDansGroupe(f, *groupe, c.identifiant);
+        if (groupe->genre == GenreControle::GroupeBoutons && estBouton(c.genre)) {
+            // « only one button in the group can be selected at a time »
+            // (page RadioButton) : le bouton choisi du groupe le reste.
+            if (groupe->selection == 0) choisirDansGroupe(f, *groupe, c.identifiant);
+            else c.valeur = {c.minimum};
+        }
     accueillirApp(f, c.identifiant);
 }
 
@@ -689,6 +718,11 @@ void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::str
         erreur("MATLAB:hg:propswch:PropertyReadOnly",
                "Unable to set the '" + nom + "' property: the grid layout places the object. "
                "Set its Layout property instead.");
+    // Pages Panel et ButtonGroup : InnerPosition, « Read-only ».
+    if (conteneur && memeNom(nom, "InnerPosition"))
+        erreur("MATLAB:hg:propswch:PropertyReadOnly",
+               "Unable to set the 'InnerPosition' property: it is read-only. Set the "
+               "'Position' property instead.");
     if (memeNom(nom, "Position") || memeNom(nom, "InnerPosition") ||
         memeNom(nom, "OuterPosition")) {
         auto x = vecteur(v, "Position");
@@ -891,7 +925,6 @@ const char* defautFigure(const std::string& nom) {
     if (nom == "Interruptible") return "on";
     if (nom == "BusyAction") return "queue";
     if (nom == "Scrollable") return "off";
-    if (nom == "AutoResizeChildren") return "on";
     if (nom == "WindowState") return "normal";
     return "";
 }
@@ -913,7 +946,10 @@ bool lireFigureInterface(Figure& f, const std::string& nom, Valeur& sortie) {
             return true;
         }
     }
-    sortie = Valeur::texte(defautFigure(n));
+    // « 'on' [...] is the default for figures created using the uifigure
+    // function », 'off' pour celles de figure (page Figure).
+    if (n == "AutoResizeChildren") sortie = Valeur::texte(f.application ? "on" : "off");
+    else sortie = Valeur::texte(defautFigure(n));
     return true;
 }
 
@@ -1028,6 +1064,8 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
         }
     if (encore->second->valeursInterface)
         encore->second->valeursInterface->controles.erase(identifiant);
+    // L'onglet montré a pu changer, une grille se resserrer.
+    if (encore->second->application) actualiserAxesApp(*encore->second);
 }
 
 // --- rappels ----------------------------------------------------------------
@@ -1098,10 +1136,53 @@ Valeur donneesEvenement(const char* classe, const Valeur& source, const char* no
 }  // namespace controles
 using namespace controles;
 
+// La fenêtre d'application a pris une taille : Position et la grille
+// suivent, puis SizeChangedFcn. Elle « executes when the figure becomes
+// visible for the first time [...] is visible while its size changes », et
+// « will not execute unless the AutoResizeChildren property of the figure is
+// set to 'off' » (page Figure).
+void prendreTaille(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                   const EvenementControle& e) {
+    // Partie avant que le programme n'écrive Position : elle ne vaut plus,
+    // la fenêtre redira la sienne.
+    if (e.valeur.size() != 2 || e.revisionPlace != f->revisionPlace || !f->application) return;
+    const int largeur = (int)e.valeur[0], hauteur = (int)e.valeur[1];
+    if (largeur < 1 || hauteur < 1) return;
+    if (largeur != f->largeur || hauteur != f->hauteur) {
+        const bool placee = f->placee;
+        const unsigned revision = f->revisionPlace;
+        // On tire le bord du bas : celui du haut ne bouge pas.
+        const double p[4] = {(double)f->gauche, (double)f->bas + f->hauteur - hauteur,
+                             (double)largeur, (double)hauteur};
+        placerFigure(*f, p);
+        f->placee = placee;
+        f->revisionPlace = revision;
+        actualiserAxesApp(*f);
+    }
+    if (f->tailleMontree[0] == largeur && f->tailleMontree[1] == hauteur) return;
+    f->tailleMontree[0] = largeur;
+    f->tailleMontree[1] = hauteur;
+    Valeur ajuste, rappel;
+    lireFigureInterface(*f, "AutoResizeChildren", ajuste);
+    lireFigureInterface(*f, "SizeChangedFcn", rappel);
+    if (lireMarche(ajuste, "AutoResizeChildren")) return;
+    const Valeur poignee = poigneeFigure(f->numero);
+    Valeur donnees = Valeur::structureVide();
+    donnees.poserChamp("Source", poignee);
+    donnees.poserChamp("EventName", Valeur::texte("SizeChanged"));
+    donnees.classe = Classe::Objet;
+    donnees.nomObjet = "matlab.ui.eventdata.SizeChangedData";
+    lancerRappel(it, rappel, poignee, donnees, f->numero, "Figure SizeChangedFcn");
+}
+
 void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
     auto trouve = it.figures.find(e.figure);
     if (trouve == it.figures.end() || !trouve->second) return;
     std::shared_ptr<Figure> f = trouve->second;
+    if (e.taille) {
+        prendreTaille(it, f, e);
+        return;
+    }
     Controle* c = trouverControle(*f, e.controle);
     // Un contrôle effacé entre le geste et son traitement, ou rendu
     // inopérant : le geste se perd, comme dans MATLAB.
@@ -1856,7 +1937,9 @@ FONCTION(fnClf) {
     for (const auto& a : args)
         if (a.estTexte() || a.estChaine()) reste.push_back(a);
     auto r = appelerPrecedent(precedentClf, it, reste, nargout);
-    if (it.figures.count(avant)) it.figureCourante = avant;
+    // Zéro : aucune figure courante, quand il n'y a que des fenêtres
+    // d'UIFIGURE ; effacer l'une d'elles ne la rend pas courante.
+    if (it.figures.count(avant) || (avant == 0 && numero != 0)) it.figureCourante = avant;
     // clf efface aussi les contrôles de la figure, enfants comme les axes.
     // Le numéro, non l'itérateur : un DeleteFcn peut fermer la figure.
     auto f = it.figures.find(numero);
@@ -1970,7 +2053,8 @@ FONCTION(fnClose) {
             const int avant = it.figureCourante;
             it.figureCourante = n;
             demanderFermetureFigure(it, n);
-            if (it.figures.count(avant) && avant != n) it.figureCourante = avant;
+            if ((avant == 0 || it.figures.count(avant)) && avant != n)
+                it.figureCourante = avant;
             if (it.figures.count(n)) toutesFermees = false;
             continue;
         }

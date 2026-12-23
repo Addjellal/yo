@@ -15,6 +15,7 @@
 
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 
@@ -1448,9 +1449,12 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
 // récente à la plus ancienne : l'ordre d'empilement de MATLAB.
 Valeur figuresOuvertes(Interpreteur& it) {
     std::vector<int> numeros;
-    if (it.figures.count(it.figureCourante)) numeros.push_back(it.figureCourante);
+    auto courante = it.figures.find(it.figureCourante);
+    if (courante != it.figures.end() && courante->second && poigneeVisible(*courante->second))
+        numeros.push_back(it.figureCourante);
     for (auto f = it.figures.rbegin(); f != it.figures.rend(); ++f)
-        if (f->second && f->first != it.figureCourante) numeros.push_back(f->first);
+        if (f->second && f->first != it.figureCourante && poigneeVisible(*f->second))
+            numeros.push_back(f->first);
     Valeur v = Valeur::structureVide();
     v.dims = {(int)numeros.size(), 1};
     for (std::size_t k = 0; k < numeros.size(); ++k) {
@@ -1467,7 +1471,8 @@ Valeur figuresOuvertes(Interpreteur& it) {
 // rend celui d'un écran courant, 1920 sur 1080 à 96 points par pouce.
 bool lireRacine(Interpreteur& it, const std::string& nom, Valeur& sortie) {
     if (memeNom(nom, "CurrentFigure")) {
-        sortie = it.figures.count(it.figureCourante)
+        auto f = it.figures.find(it.figureCourante);
+        sortie = f != it.figures.end() && f->second && poigneeVisible(*f->second)
                      ? poignee(CLASSE_FIGURE, it.figureCourante, 0)
                      : Valeur::vide();
         return true;

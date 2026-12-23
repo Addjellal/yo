@@ -82,6 +82,7 @@ void placerFigure(Figure& f, const double (&p)[4]) {
     f.gauche = pixels(p[0]);
     f.bas = pixels(p[1]);
     f.placee = true;
+    ++f.revisionPlace;
     f.largeur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[2]) ? 0 : p[2]));
     f.hauteur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[3]) ? 0 : p[3]));
     if (f.largeur < 1 || f.hauteur < 1) return;
