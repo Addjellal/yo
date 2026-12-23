@@ -322,7 +322,7 @@ invalides = fullfile(dossier, 'invalides');
 lastwarn('');
 evalc('re = runtests(invalides);');
 [~, idAvertissement] = lastwarn;
-assert(strcmp(idAvertissement, 'MatLibre:unittest:testsEnFonctions'), ...
+assert(strcmp(idAvertissement, 'MatLibre:unittest:fichierInvalide'), ...
        'un fichier de tests en fonctions qui echoue est signale');
 assert(numel(re) == 1 && re.Passed && strcmp(re.Name, 'testVoisinEssai'), ...
        'les autres tests du dossier tournent');
@@ -332,12 +332,13 @@ try
 catch err
     identifiant = err.identifier;
 end
-assert(strcmp(identifiant, 'MatLibre:unittest:testsEnFonctions'), ...
+assert(strcmp(identifiant, 'MatLibre:unittest:fichierInvalide'), ...
        'InvalidFileFoundAction="error" refuse le fichier');
 verifierTestsEnFonctions(fullfile(dossier, 'enfonctions'));
 verifierSections(fullfile(dossier, 'sections'));
 verifierParametres(fullfile(dossier, 'parametres'));
 verifierContraintes(tc);
+verifierCasRares(tc);
 fatales = fullfile(fileparts(mfilename('fullpath')), 'unittest', 'fatales');
 cas = {'FataleMiseEnPlaceEssai', ...
           {'mise en place', 'rangement de classe', 'demontage de classe'}, ...
@@ -599,6 +600,108 @@ function verifierContraintes(tc)
     assert(contains(evalc('tc.log(matlab.unittest.Verbosity.Terse, "un message")'), ...
                     '): un message'), 'log de niveau 1');
     assert(isa(carte, 'handle'), 'une containers.Map est une poignee');
+end
+
+function verifierCasRares(tc)
+% Des cas que la relecture a trouves en defaut.
+    global journalTests
+    import matlab.unittest.constraints.*
+    d = tempname;
+    mkdir(fullfile(d, '+pkgEssai'));
+    nettoyage = onCleanup(@() rmdir(d, 's')); %#ok<NASGU>
+    ecrire = @(nom, lignes) ecrireFichier(fullfile(d, nom), lignes);
+
+    % Un script sans section tourne, et peut echouer.
+    ecrire('scriptEntierTest.m', {'assert(false, ''echec voulu'')'});
+    evalc('re = runtests(fullfile(d, ''scriptEntierTest.m''));');
+    assert(isscalar(re) && re.Failed, 'un script sans section est execute');
+
+    % Une section de commentaires n'appelle pas la premiere fonction locale.
+    journalTests = {};
+    ecrire('commentairesTest.m', {'%% Les tests de aide', '% rien a executer', '%% Un', ...
+           'assert(aide(1) == 2)', 'function y = aide(x)', 'global journalTests', ...
+           'journalTests{end + 1} = nargin;', 'y = 2 * x;', 'end'});
+    evalc('re = runtests(fullfile(d, ''commentairesTest.m''));');
+    assert(numel(re) == 2 && all([re.Passed]) && isequal(journalTests, {1}), ...
+           'une section sans code ne fait rien');
+
+    % Une methode redefinie dans un bloc « methods » nu garde son role.
+    ecrire('ParentEssai.m', {'classdef ParentEssai < matlab.unittest.TestCase', ...
+           'methods (TestMethodSetup), function preparer(~), end, end', ...
+           'methods (Test), function un(tc), tc.verifyTrue(false), end, end', 'end'});
+    ecrire('EnfantEssai.m', {'classdef EnfantEssai < ParentEssai', 'methods', ...
+           'function preparer(~), end', 'function un(tc), tc.verifyTrue(true), end', 'end', 'end'});
+    evalc('re = runtests(fullfile(d, ''EnfantEssai.m''));');
+    assert(isscalar(re) && re.Passed, 'une methode redefinie sans attribut');
+
+    % Une classe aux parametres mal ecrits n'arrete pas le dossier.
+    ecrire('FautifEssai.m', {'classdef FautifEssai < matlab.unittest.TestCase', ...
+           'properties (TestParameter), niveau = {1, 2}; end', ...
+           'methods (Test), function un(~, nivau), end, end', 'end'});
+    lastwarn('');
+    sortie = evalc('re = runtests(d);');
+    [message, identifiant] = lastwarn;
+    assert(numel(re) == 5 && strcmp(identifiant, 'MatLibre:unittest:fichierInvalide') && ...
+           contains(message, 'FautifEssai.m') && contains(sortie, 'Running EnfantEssai'), ...
+           'une classe fautive est signalee, les autres tournent');
+    delete(fullfile(d, 'FautifEssai.m'))
+
+    % Des tests en fonctions dans un dossier d'espace de noms.
+    ecrire('+pkgEssai/aide.m', {'function y = aide(x)', 'y = x + 1;', 'end'});
+    ecrire('+pkgEssai/calculTest.m', {'function t = calculTest', ...
+           't = functiontests(localfunctions);', 'end', 'function testUn(tc)', ...
+           'tc.verifyEqual(pkgEssai.aide(1), 2)', 'end'});
+    evalc('re = runtests(fullfile(d, ''+pkgEssai''));');
+    assert(isscalar(re) && re.Passed && strcmp(re.Name, 'pkgEssai.calculTest/testUn'), ...
+           'des tests en fonctions dans un paquet');
+
+    % Les avertissements des fonctions natives.
+    texte = evalc(['tc.verifyWarning(@() garder(fullfile(d, ''poignee.mat'')), ' ...
+                   '''MatLibre:save:PoigneeNonEcrite'')']);
+    assert(contains(texte, 'passed'), 'un avertissement leve par le coeur');
+
+    % C1 & C2 : la seconde ne se lit pas quand la premiere a echoue.
+    texte = evalc('tc.verifyThat({1}, IsInstanceOf(?double) & IsFinite)');
+    assert(contains(texte, 'IsInstanceOf failed.') && ~contains(texte, 'IsFinite'), ...
+           'C1 & C2 s''arrete a C1');
+    texte = evalc('tc.verifyThat({1}, ~(IsInstanceOf(?cell) | IsFinite))');
+    assert(contains(texte, 'Negated IsInstanceOf failed.'), '~(C1 | C2) s''arrete a C1');
+
+    % La fonction n'est appelee qu'une fois.
+    compteur = containers.Map({'n'}, {0});
+    evalc('tc.verifyThat(@() compter(compteur), Throws(''a:b''))');
+    assert(compteur('n') == 1, 'Throws n''appelle la fonction qu''une fois');
+    evalc('tc.verifyThat(@() compter(compteur), IssuesWarnings({''a:b''}))');
+    assert(compteur('n') == 2, 'IssuesWarnings aussi');
+    evalc('tc.verifyThat(@() compter(compteur), Eventually(IsTrue, WithTimeoutOf = 0))');
+    assert(compteur('n') == 3, 'Eventually n''attend qu''une fois');
+
+    % Une tolerance par classe, jusque dans une structure.
+    texte = evalc(['tc.verifyThat(struct(''a'', single(1.05), ''b'', {{2}}), ' ...
+                   'IsEqualTo(struct(''a'', single(1), ''b'', {{2 + 1e-12}}), ' ...
+                   'Within = AbsoluteTolerance(1e-9, single(0.1))))']);
+    assert(contains(texte, 'passed'), 'une tolerance par classe dans une structure');
+
+    % Une table est un ensemble de lignes.
+    t = table([1; 1; 2], {'a'; 'b'; 'a'}, [1 2; 1 2; 1 2]);
+    assert(HasUniqueElements().satisfiedBy(t) && ~HasUniqueElements().satisfiedBy([t; t(2, :)]), ...
+           'HasUniqueElements sur une table');
+end
+
+function garder(fichier)
+    h = @sin; %#ok<NASGU>
+    save(fichier, 'h');
+end
+
+function r = compter(compteur)
+    compteur('n') = compteur('n') + 1;
+    r = false;
+end
+
+function ecrireFichier(chemin, lignes)
+    fid = fopen(chemin, 'w');
+    fprintf(fid, '%s\n', lignes{:});
+    fclose(fid);
 end
 
 function varargout = selonSorties()

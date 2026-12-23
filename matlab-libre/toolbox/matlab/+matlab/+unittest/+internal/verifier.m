@@ -311,6 +311,8 @@ function [ok, r] = comparer(a, e, absTol, relTol)
     % only to values of the same data type ») ; sinon elle est ignorée.
     ignoree = false;
     if isnumeric(a) && (~isempty(absTol) || ~isempty(relTol))
+        absTol = deLaClasse(absTol, e);
+        relTol = deLaClasse(relTol, e);
         if ~isempty(absTol) && ~strcmp(class(absTol), class(e))
             absTol = [];
             ignoree = true;
@@ -376,6 +378,19 @@ function [ok, r] = comparer(a, e, absTol, relTol)
             r = {'--> The values are not equal using "isequaln".'};
         end
     end
+end
+
+function tolerance = deLaClasse(tolerance, e)
+% AbsoluteTolerance(1e-9, single(0.1)) donne une cellule de tolérances :
+% celle de la classe de E, ou, à défaut, la première, qui sera ignorée.
+    if ~iscell(tolerance) || isempty(tolerance)
+        return;
+    end
+    rang = find(cellfun(@(x) strcmp(class(x), class(e)), tolerance), 1);
+    if isempty(rang)
+        rang = 1;
+    end
+    tolerance = tolerance{rang};
 end
 
 function r = chemin(lieu, sous, a, e)

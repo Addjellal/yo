@@ -270,8 +270,7 @@ void diffuser(Interpreteur& it, const Valeur& source, const std::string& cle,
             const std::string id = "MatLibre:notify:rappel";
             const std::string message = "Error occurred while executing the listener callback "
                                         "for event " + cle + ": " + err.message;
-            it.dernierAvertissement = message;
-            it.dernierAvertissementId = id;
+            it.noterAvertissement(message, id);
             if (it.avertissementsActifs && !it.avertissementsEteints.count(id))
                 it.erreurSortie() << "Warning: " << message << "\n";
         }

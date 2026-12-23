@@ -24,56 +24,23 @@ classdef ContrainteComposee < matlab.unittest.constraints.BooleanConstraint
             c.Conditions = conditions;
         end
         function tf = satisfiedBy(c, valeur)
-            tf = c.Conditions{1}.satisfiedBy(valeur);
-            switch c.Genre
-                case 'and'
-                    tf = tf && c.Conditions{2}.satisfiedBy(valeur);
-                case 'or'
-                    tf = tf || c.Conditions{2}.satisfiedBy(valeur);
-                otherwise
-                    tf = ~tf;
-            end
+            tf = matlab.unittest.internal.evaluer(c, valeur, false);
         end
         function diagnostic = getDiagnosticFor(c, valeur)
-            if strcmp(c.Genre, 'not')
-                diagnostic = c.Conditions{1}.diagnosticNie(valeur);
-                return;
-            end
-            fautives = {};
-            for k = 1:2
-                if ~c.Conditions{k}.satisfiedBy(valeur)
-                    fautives{end + 1} = c.Conditions{k}.getDiagnosticFor(valeur); %#ok<AGROW>
-                end
-            end
-            diagnostic = reunir(c.Genre, fautives);
+            diagnostic = texteDe(c, valeur, false);
         end
     end
     methods (Access = protected)
         function diagnostic = getNegativeDiagnosticFor(c, valeur)
-            if strcmp(c.Genre, 'not')
-                diagnostic = c.Conditions{1}.getDiagnosticFor(valeur);
-                return;
-            end
-            fautives = {};
-            for k = 1:2
-                if c.Conditions{k}.satisfiedBy(valeur)
-                    fautives{end + 1} = c.Conditions{k}.diagnosticNie(valeur); %#ok<AGROW>
-                end
-            end
-            genres = {'or', 'and'};
-            diagnostic = reunir(genres{1 + strcmp(c.Genre, 'or')}, fautives);
+            diagnostic = texteDe(c, valeur, true);
         end
     end
 end
 
-function d = reunir(genre, fautives)
-% « AndConstraint failed. », puis le diagnostic de chaque condition qui
-% manque, en retrait.
-    noms = {'AndConstraint failed.', 'OrConstraint failed.'};
-    texte = noms{1 + strcmp(genre, 'or')};
-    for k = 1:numel(fautives)
-        lignes = strsplit(char(fautives{k}.DiagnosticText), newline, 'CollapseDelimiters', false);
-        texte = [texte, newline, '--> ', strjoin(lignes, [newline '    '])]; %#ok<AGROW>
+function d = texteDe(c, valeur, nie)
+    [ok, lignes] = matlab.unittest.internal.evaluer(c, valeur, nie);
+    if ok
+        lignes = {'The value satisfies the constraint.'};
     end
-    d = matlab.automation.diagnostics.StringDiagnostic(texte);
+    d = matlab.automation.diagnostics.StringDiagnostic(strjoin(lignes, newline));
 end

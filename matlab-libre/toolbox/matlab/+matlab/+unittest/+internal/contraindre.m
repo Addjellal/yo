@@ -14,18 +14,16 @@ function [ok, lignes] = contraindre(valeur, contrainte)
         error('MatLibre:unittest:contrainte', ...
               'The constraint must be a matlab.unittest.constraints.Constraint.');
     end
-    lignes = {};
     if ~isa(valeur, 'matlab.unittest.internal.ValeurParElement')
-        ok = estSatisfaite(contrainte, valeur);
-        if ~ok
-            lignes = texteDe(contrainte, valeur);
-        end
+        [ok, lignes] = matlab.unittest.internal.evaluer(contrainte, valeur, false);
         return;
     end
+    lignes = {};
     elements = valeur.elements();
     bons = false(1, numel(elements));
+    details = cell(1, numel(elements));
     for k = 1:numel(elements)
-        bons(k) = estSatisfaite(contrainte, elements{k});
+        [bons(k), details{k}] = matlab.unittest.internal.evaluer(contrainte, elements{k}, false);
     end
     if valeur.Toutes
         ok = all(bons);
@@ -39,23 +37,9 @@ function [ok, lignes] = contraindre(valeur, contrainte)
     end
     nom = strsplit(class(valeur), '.');
     lignes = {[nom{end} ' failed.'], raison};
-    fautifs = find(~bons);
-    if ~isempty(fautifs)
-        detail = texteDe(contrainte, elements{fautifs(1)});
-        lignes = [lignes, {sprintf('--> Element %d:', fautifs(1))}, strcat({'    '}, detail)];
+    fautif = find(~bons, 1);
+    if ~isempty(fautif)
+        lignes = [lignes, {sprintf('--> Element %d:', fautif)}, ...
+                  strcat({'    '}, details{fautif})];
     end
-end
-
-function ok = estSatisfaite(contrainte, valeur)
-    ok = contrainte.satisfiedBy(valeur);
-    if ~(islogical(ok) && isscalar(ok))
-        error('MatLibre:unittest:contrainte', ...
-              'The satisfiedBy method must return a logical scalar.');
-    end
-end
-
-function lignes = texteDe(contrainte, valeur)
-    d = contrainte.getDiagnosticFor(valeur);
-    texte = d.DiagnosticText;
-    lignes = strsplit(char(texte), newline, 'CollapseDelimiters', false);
 end

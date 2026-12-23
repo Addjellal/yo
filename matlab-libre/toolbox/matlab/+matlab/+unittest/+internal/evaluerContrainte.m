@@ -150,7 +150,7 @@ function [ok, texte, contraire] = constater(nom, a)
                                           'At least one element must be missing.', ...
                                           'No element must be missing.');
         case 'HasUniqueElements'
-            [ok, texte, contraire] = deal(numel(unique(a)) == nombre(a), ...
+            [ok, texte, contraire] = deal(distincts(a), ...
                                           'The value must have only unique elements.', ...
                                           'The value must have repeated elements.');
         case 'IsFile'
@@ -168,14 +168,25 @@ function [ok, texte, contraire] = constater(nom, a)
     ok = logical(ok);
 end
 
-function n = nombre(a)
+function oui = distincts(a)
 % Un tableau de caractères est un ensemble de caractères, une table un
 % ensemble de lignes.
-    if istable(a)
-        n = height(a);
-    else
-        n = numel(a);
+    if ~istable(a)
+        oui = numel(unique(a)) == numel(a);
+        return;
     end
+    noms = a.Properties.VariableNames;
+    rangs = zeros(height(a), numel(noms));
+    for k = 1:numel(noms)
+        v = a.(noms{k});
+        if iscolumn(v)
+            [~, ~, rang] = unique(v);
+        else
+            [~, ~, rang] = unique(v, 'rows');
+        end
+        rangs(:, k) = rang;
+    end
+    oui = size(unique(rangs, 'rows'), 1) == height(a);
 end
 
 % ------------------------------------------------------------ égalité
@@ -245,24 +256,16 @@ function [ok, d] = selon(tolerance, a, e)
 end
 
 function [ok, d] = comparer(a, e, absolue, relative)
+% Les tolérances de chaque classe passent toutes : une structure ou une
+% cellule peut mêler des double et des single.
     options = {};
     if ~isempty(absolue)
-        options = {'AbsTol', deLaClasse(absolue.Values, e)};
+        options = {'AbsTol', absolue.Values};
     end
     if ~isempty(relative)
-        options = [options, {'RelTol', deLaClasse(relative.Values, e)}];
+        options = [options, {'RelTol', relative.Values}];
     end
     [ok, d] = qualifier('Equal', [{a, e}, options]);
-end
-
-function v = deLaClasse(valeurs, e)
-% Parmi les tolérances données, celle de la classe de E ; à défaut, la
-% première, que la comparaison ignorera en le disant.
-    rang = find(cellfun(@(x) strcmp(class(x), class(e)), valeurs), 1);
-    if isempty(rang)
-        rang = 1;
-    end
-    v = valeurs{rang};
 end
 
 function v = effacer(v, c)

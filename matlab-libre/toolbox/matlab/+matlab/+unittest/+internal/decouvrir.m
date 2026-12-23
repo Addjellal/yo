@@ -8,8 +8,9 @@ function suite = decouvrir(genre, cible, varargin)
 %   ProcedureName=, Tag=, BaseFolder=, ParameterProperty= et
 %   ParameterName= filtrent ; IncludeSubfolders= (ou IncludingSubfolders=)
 %   descend dans les sous-dossiers ; InvalidFileFoundAction= ('warn' ou
-%   'error') dit ce que devient un fichier de tests écrits en fonctions,
-%   trouvé dans un dossier, dont la fonction principale échoue.
+%   'error') dit ce que devient, dans un dossier, un fichier dont on ne
+%   peut tirer les tests : une fonction principale qui échoue, une classe
+%   aux paramètres mal écrits.
 %
 %   Une classe de test dérive de matlab.unittest.TestCase ; un script de
 %   test, dans un dossier, a un nom qui commence ou finit par « test », et
@@ -172,12 +173,7 @@ function suite = depuisClasse(nom, exiger)
     end
     % Pour une classe d'espace de noms, le dossier de base est le parent du
     % premier dossier « + » (page TestSuite.fromFile).
-    dossier = absolu(fileparts(info.Fichier));
-    [parent, feuille] = fileparts(dossier);
-    while ~isempty(feuille) && any(feuille(1) == '+@')
-        dossier = parent;
-        [parent, feuille] = fileparts(dossier);
-    end
+    dossier = matlab.unittest.internal.espaceDeNoms(absolu(fileparts(info.Fichier)));
     for k = 1:numel(info.Test)
         variantes = matlab.unittest.internal.parametrer(nom, info.Test{k});
         for v = 1:numel(variantes)
@@ -241,7 +237,7 @@ function suite = depuisFichier(chemin, exiger)
     suite = matlab.unittest.Test.empty(1, 0);
     [dossier, base] = fileparts(chemin);
     dossier = absolu(dossier);
-    [racine, prefixe] = espaceDeNoms(dossier);
+    [racine, prefixe] = matlab.unittest.internal.espaceDeNoms(dossier);
     ajouterDossier(racine);
     switch genreDeFichier(chemin, [prefixe base])
         case 'classdef'
@@ -303,32 +299,14 @@ function suite = depuisScript(chemin, dossier, base)
     end
 end
 
-function [racine, prefixe] = espaceDeNoms(dossier)
-% Un dossier d'espace de noms (« t/+p/+q ») : ses classes se nomment
-% « p.q.Classe » (PREFIXE « p.q. »), et c'est le dossier au-dessus du
-% premier « + » (RACINE, « t ») qui va sur le chemin (« For test files
-% defined in namespaces, the base folder is the parent of the top-level
-% namespace folder »). Un dossier « @Classe » se traite de même.
-    racine = dossier;
-    prefixe = '';
-    [parent, feuille] = fileparts(racine);
-    while ~isempty(feuille) && any(feuille(1) == '+@')
-        if feuille(1) == '+'
-            prefixe = [feuille(2:end) '.' prefixe]; %#ok<AGROW>
-        end
-        racine = parent;
-        [parent, feuille] = fileparts(racine);
-    end
-end
-
 function suite = depuisDossier(dossier, sousDossiers, invalide, paquet)
 % Les tests d'un dossier ; PAQUET est le préfixe « p.q. » d'un dossier
 % d'espace de noms, que IncludeSubfolders parcourt aussi. INVALIDE dit
-% ce que devient un fichier de tests écrits en fonctions qui ne rend pas
-% ses tests : 'warn', un avertissement par fichier, 'error', une erreur.
+% ce que devient un fichier dont on ne peut tirer les tests : 'warn', un
+% avertissement par fichier, 'error', une erreur.
     if nargin < 4
         dossier = absolu(dossier);
-        [racine, paquet] = espaceDeNoms(dossier);
+        [racine, paquet] = matlab.unittest.internal.espaceDeNoms(dossier);
         ajouterDossier(racine);
     end
     suite = matlab.unittest.Test.empty(1, 0);
@@ -344,7 +322,13 @@ function suite = depuisDossier(dossier, sousDossiers, invalide, paquet)
         if strcmp(genre, 'classdef')
             info = matlibre_methodesTest([paquet base]);
             if ~isempty(info) && info.EstTestCase
-                suite = [suite, depuisClasse([paquet base], false)]; %#ok<AGROW>
+                % Des paramètres mal écrits n'empêchent pas les autres
+                % fichiers du dossier de tourner.
+                try
+                    suite = [suite, depuisClasse([paquet base], false)]; %#ok<AGROW>
+                catch err
+                    fichierInvalide(chemin, err, invalide);
+                end
             end
         elseif isempty(paquet) && strcmp(genre, 'script') && nommeTest(base)
             suite = [suite, depuisFichier(chemin, false)]; %#ok<AGROW>
@@ -354,12 +338,7 @@ function suite = depuisDossier(dossier, sousDossiers, invalide, paquet)
             try
                 suite = [suite, depuisFonctions([paquet base], chemin)]; %#ok<AGROW>
             catch err
-                texte = sprintf('Unable to get the tests of the file ''%s'': %s', chemin, ...
-                                err.message);
-                if strcmp(invalide, 'error')
-                    error('MatLibre:unittest:testsEnFonctions', '%s', texte);
-                end
-                warning('MatLibre:unittest:testsEnFonctions', '%s', texte);
+                fichierInvalide(chemin, err, invalide);
             end
         end
     end
@@ -380,6 +359,15 @@ function suite = depuisDossier(dossier, sousDossiers, invalide, paquet)
             end
         end
     end
+end
+
+function fichierInvalide(chemin, err, invalide)
+% InvalidFileFoundAction : un avertissement, ou une erreur.
+    texte = sprintf('Unable to get the tests of the file ''%s'': %s', chemin, err.message);
+    if strcmp(invalide, 'error')
+        error('MatLibre:unittest:fichierInvalide', '%s', texte);
+    end
+    warning('MatLibre:unittest:fichierInvalide', '%s', texte);
 end
 
 function oui = nommeTest(base)

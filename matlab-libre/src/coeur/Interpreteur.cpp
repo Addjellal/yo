@@ -2132,7 +2132,9 @@ void Interpreteur::executerFichier(const std::string& fichier,
             e.pile.push_back(cadres.back());
             throw;
         }
-    } else if (!u.fonctions.empty()) {
+    } else if (!u.fonctions.empty() && !texte) {
+        // Un TEXTE est une section de script : s'il n'y reste que les
+        // fonctions locales, il n'y a rien à exécuter.
         std::vector<Valeur> args = arguments;
         u.fonctions[0]->principale = true;
         appelerUtilisateur(u.fonctions[0], args, 0);

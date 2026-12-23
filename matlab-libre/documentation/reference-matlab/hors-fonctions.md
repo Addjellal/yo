@@ -218,11 +218,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `ClassSetupParameter` et `ParameterCombination` `exhaustive`,
   `sequential` et `pairwise` (« Use Parameters in Class-Based Tests »,
   « Create Advanced Parameterized Test »). Un paramètre sans valeur
-  laisse de côté les tests qui le demandent, sans rien dire. Un fichier de
-  tests en fonctions trouvé dans un dossier, et dont la fonction
-  principale échoue, compte pour un fichier invalide
-  (`InvalidFileFoundAction`) : un avertissement, ou une erreur avec
-  `"error"`, que prend `matlibre --test`. Les pages ne disent pas, et
+  laisse de côté les tests qui le demandent, sans rien dire. Dans un
+  dossier, un fichier de tests en fonctions dont la fonction principale
+  échoue, ou une classe dont une méthode demande un paramètre qui n'existe
+  pas, compte pour un fichier invalide (`InvalidFileFoundAction`) : un
+  avertissement, ou une erreur avec `"error"`, que prend
+  `matlibre --test`. Les pages ne disent pas, et
   c'est un choix d'ici : le nom d'une section sans titre (`Section4`, son
   rang) ; celui d'une valeur de cellule qui n'est ni un entier ni un nom
   (0.5, -1, un texte à espaces) ou qui se répète ; les combinaisons

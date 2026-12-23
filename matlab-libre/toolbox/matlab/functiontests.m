@@ -51,6 +51,11 @@ function tests = functiontests(fonctions)
         nom = func2str(retenus{k});
         if isempty(base)
             base = nom;
+        else
+            % « pkg.fichier/fonction », et le parent du dossier « +pkg »
+            % pour dossier de base, comme pour une classe.
+            [dossier, prefixe] = matlab.unittest.internal.espaceDeNoms(dossier);
+            base = [prefixe base];
         end
         encadrement.Test = retenus{k};
         tests(end + 1) = matlab.unittest.Test([base '/' nom], nom, '', dossier, {}, lieu{1}, ...

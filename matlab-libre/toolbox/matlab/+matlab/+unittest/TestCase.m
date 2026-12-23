@@ -525,10 +525,7 @@ function [resultats, resume] = executerClasse(suite)
 % s'écrivent qu'une fois.
     if isempty(suite(1).TestClass)
         nomClasse = 'matlab.unittest.FunctionTestCase';
-        [~, nomAffiche] = fileparts(suite(1).Fichier);
-        if isempty(nomAffiche)
-            nomAffiche = strtok(suite(1).Name, '/');
-        end
+        nomAffiche = strtok(suite(1).Name, '/');
     else
         nomClasse = suite(1).TestClass;
         nomAffiche = nomClasse;

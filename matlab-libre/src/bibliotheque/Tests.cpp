@@ -264,12 +264,18 @@ FONCTION(fnParametresTest) {
     auto def = it.classeDefinie(args[0].versTexte());
     if (!def) return {Valeur::vide()};
     std::vector<std::pair<std::string, std::string>> proprietes;   // nom, genre
+    // Une méthode redéfinie dans un bloc « methods » nu garde le rôle que
+    // lui donne l'ancêtre, comme dans matlibre_methodesTest.
+    std::map<std::string, std::string> etiquetees;                 // nom, combinaison
     std::set<std::string> vues, classesVues;
     Valeur entrees = Valeur::structureVide(), combinaisons = Valeur::structureVide();
     std::function<void(const std::shared_ptr<DefinitionClasse>&)> parcourir =
         [&](const std::shared_ptr<DefinitionClasse>& c) {
             if (!c || !classesVues.insert(c->nom).second) return;
             for (const auto& p : c->parents) parcourir(it.classeDefinie(p));
+            for (const auto& kv : c->methodes)
+                if (kv.second && !kv.second->etiquettes.empty())
+                    etiquetees[kv.first] = kv.second->combinaison;
             for (const auto& nom : c->ordreDeclaration) {
                 auto a = c->attributsProprietes.find(nom);
                 if (a == c->attributsProprietes.end() || a->second.parametreTest.empty()) continue;
@@ -277,14 +283,15 @@ FONCTION(fnParametresTest) {
             }
         };
     parcourir(def);
-    for (const auto& kv : def->methodes) {
-        const auto& f = kv.second;
-        if (!f || f->etiquettes.empty()) continue;
+    for (const auto& kv : etiquetees) {
+        auto trouvee = def->methodes.find(kv.first);
+        if (trouvee == def->methodes.end() || !trouvee->second) continue;
+        const auto& f = trouvee->second;
         Valeur noms = Valeur::celluleDims({1, std::max(0, (int)f->entrees.size() - 1)});
         for (std::size_t k = 1; k < f->entrees.size(); ++k)
             noms.cellules[k - 1] = Valeur::texte(f->entrees[k]);
         entrees.poserChamp(kv.first, noms);
-        combinaisons.poserChamp(kv.first, Valeur::texte(f->combinaison));
+        combinaisons.poserChamp(kv.first, Valeur::texte(kv.second));
     }
     const int n = (int)proprietes.size();
     Valeur noms = Valeur::celluleDims({1, n}), genres = Valeur::celluleDims({1, n}),
@@ -390,7 +397,8 @@ FONCTION(fnLancerScript) {
     exigerArguments(args, 1, 2, "matlibre_lancerScript");
     const std::string chemin = args[0].versTexte();
     std::string section;
-    if (args.size() > 1 && args[1].nelem() == 4) {
+    const bool enSection = args.size() > 1 && args[1].nelem() == 4;
+    if (enSection) {
         const double partage = args[1].re[0], debut = args[1].re[1], fin = args[1].re[2],
                      fonctions = args[1].re[3];
         double numero = 0;
@@ -409,7 +417,7 @@ FONCTION(fnLancerScript) {
     portee->nomFonction = enveloppe->nom;
     portee->fonction = enveloppe;
     GardePortee garde(it, portee);
-    it.executerFichier(chemin, {}, args.size() > 1 ? &section : nullptr);
+    it.executerFichier(chemin, {}, enSection ? &section : nullptr);
     return {};
 }
 

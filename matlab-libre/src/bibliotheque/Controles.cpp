@@ -1801,8 +1801,7 @@ FONCTION(fnClose) {
 // --- uiwait, uiresume, waitfor ---------------------------------------------
 
 void avertir(Interpreteur& it, const std::string& id, const std::string& message) {
-    it.dernierAvertissement = message;
-    it.dernierAvertissementId = id;
+    it.noterAvertissement(message, id);
     if (it.avertissementsActifs && !it.avertissementsEteints.count(id))
         it.erreurSortie() << "Warning: " << message << "\n";
 }
