@@ -185,6 +185,25 @@ void reporterOrigines(Valeur& r,
     r = std::move(exact);
 }
 
+Valeur cueillir(const Valeur& v, const std::vector<std::size_t>& rangs, const Dims& dims) {
+    Valeur r = Valeur::matriceDims(dims);
+    r.classe = v.classe;
+    const std::size_t n = r.re.size();
+    for (std::size_t k = 0; k < n; ++k) r.re[k] = rangs[k] == HORS ? 0.0 : v.re[rangs[k]];
+    if (!v.im.empty()) {
+        r.im.assign(n, 0.0);
+        for (std::size_t k = 0; k < n; ++k)
+            if (rangs[k] != HORS) r.im[k] = v.im[rangs[k]];
+    }
+    if (aEntiers64(v) && r.im.empty()) {
+        std::vector<Int128> exacts(n);
+        for (std::size_t k = 0; k < n; ++k)
+            exacts[k] = rangs[k] == HORS ? 0 : entierExact(v, rangs[k]);
+        poserEntiers64(r, exacts);
+    }
+    return r;
+}
+
 Int128 diviserEntier(Int128 a, Int128 b, Arrondi m) {
     if (b == 0) {
         const Int128 grand = (Int128)1 << 100;

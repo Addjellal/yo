@@ -181,9 +181,23 @@ ELEMENTAIRE(fnCscd, 1.0 / std::sin(x * 3.14159265358979323846 / 180.0))
 ELEMENTAIRE(fnCotd, 1.0 / std::tan(x * 3.14159265358979323846 / 180.0))
 ELEMENTAIRE(fnDeg2rad, x * 3.14159265358979323846 / 180.0)
 ELEMENTAIRE(fnRad2deg, x * 180.0 / 3.14159265358979323846)
-ELEMENTAIRE(fnFloor, std::floor(x))
-ELEMENTAIRE(fnCeil, std::ceil(x))
-ELEMENTAIRE(fnFix, (x < 0 ? std::ceil(x) : std::floor(x)))
+// L'arrondi d'un entier est lui-même : le refaire en double perdrait les
+// derniers chiffres d'un int64.
+ELEMENTAIRE(arrondiBas, std::floor(x))
+ELEMENTAIRE(arrondiHaut, std::ceil(x))
+ELEMENTAIRE(arrondiZero, std::trunc(x))
+FONCTION(fnFloor) {
+    if (!args.empty() && classeEntiere(args[0].classe)) return {args[0]};
+    return arrondiBas(it, args, nargout);
+}
+FONCTION(fnCeil) {
+    if (!args.empty() && classeEntiere(args[0].classe)) return {args[0]};
+    return arrondiHaut(it, args, nargout);
+}
+FONCTION(fnFix) {
+    if (!args.empty() && classeEntiere(args[0].classe)) return {args[0]};
+    return arrondiZero(it, args, nargout);
+}
 ELEMENTAIRE(fnGammaLn, std::lgamma(x))
 ELEMENTAIRE(fnGamma, std::tgamma(x))
 ELEMENTAIRE(fnErf, std::erf(x))
@@ -219,6 +233,19 @@ FONCTION(fnRound) {
     INUTILISE
     exigerArguments(args, 1, 2, "round");
     int chiffres = args.size() > 1 ? (int)args[1].scal() : 0;
+    if (classeEntiere(args[0].classe) && args[0].im.empty()) {
+        if (chiffres >= 0) return {args[0]};
+        // round(X, -2) : à la centaine, sur les entiers eux-mêmes
+        Int128 pas = 1;
+        for (int k = 0; k < std::min(-chiffres, 25); ++k) pas *= 10;
+        Valeur r = args[0];
+        std::vector<Int128> exacts(r.re.size());
+        for (std::size_t k = 0; k < exacts.size(); ++k)
+            exacts[k] = saturer128(quotientArrondi(entierExact(args[0], k), pas) * pas, r.classe);
+        if (classe64(r.classe)) return {valeurEntiers64(r.classe, r.dims, exacts)};
+        for (std::size_t k = 0; k < exacts.size(); ++k) r.re[k] = (double)exacts[k];
+        return {r};
+    }
     double echelle = std::pow(10.0, chiffres);
     Valeur v = numerique(args[0]);
     Valeur r = appliquerReel(v, [echelle](double x) {
@@ -927,41 +954,151 @@ FONCTION(fnBitcmp) {
 
 // ---------------------------------------------------------- représentations
 
-FONCTION(fnDec2bin) {
-    INUTILISE
-    exigerArguments(args, 1, 2, "dec2bin");
-    unsigned long long n = (unsigned long long)argScalaire(args, 0, "dec2bin");
-    int largeur = args.size() > 1 ? (int)args[1].scal() : 1;
-    std::string s;
-    while (n) {
-        s = char('0' + (n & 1)) + s;
-        n >>= 1;
+// dec2bin et dec2hex. Une ligne par élément, toutes de la largeur de la plus
+// longue ; un nombre négatif s'écrit « using their two's complement binary
+// values », sur 8, 16, 32 ou 64 bits, le plus petit des quatre où tiennent
+// tous les nombres du tableau, comme les exemples de la page (dec2bin(-16)
+// vaut '11110000') ; un positif se complète par des zéros, un négatif par des
+// uns, ou des F. dec2bin tronque un nombre fractionnaire (« always to the
+// nearest integer less than or equal to that element »), dec2hex le refuse.
+std::vector<Valeur> ecrireBase(std::vector<Valeur>& args, const char* nom, int bitsParChiffre) {
+    exigerArguments(args, 1, 2, nom);
+    const std::string prefixe = std::string("MatLibre:") + nom;
+    const Valeur d = args[0].estChaine() ? versDouble(args[0]) : args[0];
+    exigerNumerique(d, nom);
+    if (d.estComplexe()) erreur(prefixe + ":complexe", "Input must be real.");
+    std::size_t largeur = 1;
+    if (args.size() > 1) {
+        const double n = argScalaire(args, 1, nom);
+        if (!(n >= 0) || n != std::floor(n) || n > 1e6)
+            erreur(prefixe + ":largeur",
+                   "The minimum number of digits must be a nonnegative integer.");
+        largeur = (std::size_t)n;
     }
-    if (s.empty()) s = "0";
-    while ((int)s.size() < largeur) s = "0" + s;
-    return {Valeur::texte(s)};
+    const Int128 bas = -((Int128)1 << 63), haut = ((Int128)1 << 64) - 1;
+    std::vector<Int128> n(d.nelem());
+    Int128 minimum = 0;
+    for (std::size_t k = 0; k < n.size(); ++k) {
+        if (classeEntiere(d.classe)) {
+            n[k] = entierExact(d, k);
+        } else {
+            const double x = std::floor(d.re[k]);
+            if (bitsParChiffre == 4 && x != d.re[k])
+                erreur(prefixe + ":fraction", "Input must contain integer values.");
+            if (!(x >= (double)bas && x < 18446744073709551616.0))
+                erreur(prefixe + ":bornes",
+                       "Input values must be between intmin('int64') and intmax('uint64').");
+            n[k] = (Int128)x;
+        }
+        minimum = std::min(minimum, n[k]);
+    }
+    int taille = 8;
+    while (minimum < -((Int128)1 << (taille - 1))) taille *= 2;
+    std::vector<std::string> textes(n.size());
+    std::size_t plusLong = largeur;
+    for (std::size_t k = 0; k < n.size(); ++k) {
+        UInt128 x = (UInt128)(n[k] < 0 ? n[k] + ((Int128)1 << taille) : std::min(n[k], haut));
+        std::string& s = textes[k];
+        for (; x != 0; x >>= bitsParChiffre)
+            s += "0123456789ABCDEF"[(unsigned)(x & (((UInt128)1 << bitsParChiffre) - 1))];
+        std::reverse(s.begin(), s.end());
+        // « dec2bin(0,0) returns '0' rather than a 1x0 character vector »
+        if (s.empty()) s = "0";
+        plusLong = std::max(plusLong, s.size());
+    }
+    if (n.empty()) plusLong = 0;
+    Valeur r = Valeur::matrice((int)n.size(), (int)plusLong);
+    r.classe = Classe::Caractere;
+    for (std::size_t k = 0; k < n.size(); ++k) {
+        const char remplir = n[k] >= 0 ? '0' : bitsParChiffre == 1 ? '1' : 'F';
+        const std::string s = std::string(plusLong - textes[k].size(), remplir) + textes[k];
+        for (std::size_t c = 0; c < s.size(); ++c)
+            r.re[k + c * n.size()] = (double)(unsigned char)s[c];
+    }
+    return {r};
 }
-FONCTION(fnBin2dec) {
-    INUTILISE
-    std::string s = argTexte(args, 0, "bin2dec");
+
+// bin2dec et hex2dec : un double, même au-delà de flintmax, où ils
+// préviennent. Un préfixe (0b, 0x) et un suffixe (u8 à s64) sont admis :
+// « bin2dec('0b11111111s8') » vaut -1. La page ne dit rien d'un caractère
+// étranger, il est refusé.
+double lireBase(const std::string& brut, const char* nom, int bitsParChiffre, bool& grand) {
+    std::string s;
+    for (char c : brut)
+        if (!std::isspace((unsigned char)c)) s += (char)std::tolower((unsigned char)c);
+    const std::string ecrit = s;
+    if (s.size() > 1 && s[0] == '0' && s[1] == (bitsParChiffre == 1 ? 'b' : 'x')) s.erase(0, 2);
+    int signe = 0;
+    const std::size_t marque = s.find_first_of("us");
+    if (marque != std::string::npos) {
+        const std::string t = s.substr(marque + 1);
+        signe = t == "8" ? 8 : t == "16" ? 16 : t == "32" ? 32 : t == "64" ? 64 : -1;
+        if (s[marque] == 'u') signe = signe < 0 ? -1 : 0;
+        s.erase(marque);
+    }
     double v = 0;
-    for (char c : s)
-        if (c == '0' || c == '1') v = v * 2 + (c - '0');
-    return {Valeur::scalaire(v)};
+    UInt128 exact = 0;
+    bool juste = signe >= 0;
+    for (char c : s) {
+        const int chiffre = std::isdigit((unsigned char)c) ? c - '0'
+                            : c >= 'a' && c <= 'f'         ? c - 'a' + 10
+                                                           : 99;
+        if (chiffre >= (1 << bitsParChiffre)) juste = false;
+        v = v * (double)(1 << bitsParChiffre) + chiffre;
+        exact = (exact << bitsParChiffre) | (UInt128)(unsigned)chiffre;
+    }
+    if (!juste)
+        erreur(std::string("MatLibre:") + nom + ":chiffres",
+               "'" + brut + "' is not a " + (bitsParChiffre == 1 ? "binary" : "hexadecimal") +
+                   " number.");
+    if (signe > 0 && v < 18446744073709551616.0 && exact >= (UInt128)1 << (signe - 1))
+        v = (double)((Int128)exact - ((Int128)1 << signe));
+    else if (exact < (UInt128)1 << 100 && v < 1e30)
+        v = (double)exact;  // arrondi une fois, non chiffre après chiffre
+    if (std::fabs(v) >= 9007199254740992.0) grand = true;
+    return v;
 }
-FONCTION(fnDec2hex) {
-    INUTILISE
-    unsigned long long n = (unsigned long long)argScalaire(args, 0, "dec2hex");
-    int largeur = args.size() > 1 ? (int)args[1].scal() : 1;
-    std::string s = formater("%llX", n);
-    while ((int)s.size() < largeur) s = "0" + s;
-    return {Valeur::texte(s)};
+
+std::vector<Valeur> lireBases(Interpreteur& it, std::vector<Valeur>& args, const char* nom,
+                              int bitsParChiffre) {
+    exigerArguments(args, 1, 1, nom);
+    const Valeur& v = args[0];
+    std::vector<std::string> textes;
+    Dims dims{1, 1};
+    if (v.estTexte()) {
+        const int l = v.nlignes(), c = v.ncolonnes();
+        dims = {std::max(l, 1), 1};
+        textes.resize((std::size_t)dims[0]);
+        for (int i = 0; i < l; ++i)
+            for (int j = 0; j < c; ++j)
+                textes[(std::size_t)i] +=
+                    (char)(int)v.re[(std::size_t)i + (std::size_t)j * (std::size_t)l];
+    } else if (v.estChaine()) {
+        dims = v.dims;
+        textes = v.chaines;
+    } else if (v.classe == Classe::Cellule) {
+        dims = v.dims;
+        for (std::size_t k = 0; k < v.cellules.size(); ++k) textes.push_back(argTexte(v.cellules, k, nom));
+    } else {
+        textes.push_back(argTexte(args, 0, nom));
+    }
+    Valeur r = Valeur::matriceDims(dims);
+    bool grand = false;
+    for (std::size_t k = 0; k < textes.size(); ++k)
+        r.re[k] = lireBase(textes[k], nom, bitsParChiffre, grand);
+    if (grand)
+        it.appeler("warning",
+                   {Valeur::texte(std::string("MatLibre:") + nom + ":flintmax"),
+                    Valeur::texte("Values at or above flintmax might not be represented "
+                                  "exactly as floating-point values.")},
+                   0);
+    return {r};
 }
-FONCTION(fnHex2dec) {
-    INUTILISE
-    std::string s = argTexte(args, 0, "hex2dec");
-    return {Valeur::scalaire((double)std::strtoull(s.c_str(), nullptr, 16))};
-}
+
+FONCTION(fnDec2bin) { INUTILISE return ecrireBase(args, "dec2bin", 1); }
+FONCTION(fnDec2hex) { INUTILISE return ecrireBase(args, "dec2hex", 4); }
+FONCTION(fnBin2dec) { INUTILISE return lireBases(it, args, "bin2dec", 1); }
+FONCTION(fnHex2dec) { INUTILISE return lireBases(it, args, "hex2dec", 4); }
 
 // ------------------------------------------------------- fonctions spéciales
 

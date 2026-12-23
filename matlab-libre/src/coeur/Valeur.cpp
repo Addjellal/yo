@@ -87,6 +87,12 @@ double saturer(double v, Classe c) {
     return r;
 }
 
+// « Rounds nonintegers toward zero », « Treats values less than 0 as 0 »,
+// « Treats values greater than 65535 as 65535 » (page de char).
+double codeCaractere(double x) {
+    return std::isnan(x) ? 0.0 : std::clamp(std::trunc(x), 0.0, 65535.0);
+}
+
 std::size_t produitDims(const Dims& d) {
     std::size_t n = 1;
     for (int x : d) {
@@ -488,6 +494,9 @@ Valeur appliquerClasse(Valeur v, Classe c) {
         for (auto& x : v.re) x = saturer(x, c);
         if (classeEntiere(c)) v.im.clear();
         else for (auto& x : v.im) x = saturer(x, c);
+    } else if (c == Classe::Caractere && v.classe != Classe::Caractere) {
+        for (auto& x : v.re) x = codeCaractere(x);
+        v.im.clear();
     }
     v.classe = c;
     return v;

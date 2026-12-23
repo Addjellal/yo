@@ -8,6 +8,7 @@
 #include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Operations.h"
 
 namespace matlibre {
@@ -71,8 +72,11 @@ FONCTION(fnNonzeros) {
                  p < args[0].creux->debutColonne[(std::size_t)j + 1]; ++p)
                 v.push_back(args[0].creux->valeur[(std::size_t)p]);
     } else {
-        for (double x : args[0].re)
-            if (x != 0) v.push_back(x);
+        const Valeur& a = args[0];
+        std::vector<std::size_t> rangs;
+        for (std::size_t k = 0; k < a.re.size(); ++k)
+            if (a.re[k] != 0 || (!a.im.empty() && a.im[k] != 0)) rangs.push_back(k);
+        return {cueillir(a, rangs, {(int)rangs.size(), rangs.empty() ? 0 : 1})};
     }
     return {Valeur::colonne(v)};
 }

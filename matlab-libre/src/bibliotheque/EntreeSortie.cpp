@@ -70,6 +70,13 @@ void aplatir(const std::vector<Valeur>& args, std::size_t debut, std::deque<Elem
     }
 }
 
+// Les 64 bits d'un nombre entier : le complément à deux d'un négatif, le plus
+// grand au-delà de 2^64.
+unsigned long long bitsDe(double x) {
+    if (x < 0) return (unsigned long long)(long long)std::max(x, -9223372036854775808.0);
+    return x < 18446744073709551616.0 ? (unsigned long long)x : ~0ULL;
+}
+
 std::string echapper(const std::string& s) {
     std::string r;
     for (std::size_t k = 0; k < s.size(); ++k) {
@@ -189,23 +196,28 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
             Element e = elements.front();
             elements.pop_front();
             consomme = true;
+            if (e.texte && std::strchr("diuxXo", conversion)) {
+                // Une chaîne se déroule en codes de caractères.
+                if (e.chaine.empty()) continue;
+                if (e.chaine.size() > 1) {
+                    Element suite;
+                    suite.texte = true;
+                    suite.chaine = e.chaine.substr(1);
+                    elements.push_front(suite);
+                }
+                e.nombre = (double)(unsigned char)e.chaine[0];
+                e.texte = false;
+            }
+            // « If you specify a value that does not fit the conversion […]
+            // MATLAB may override the specified conversion » : un nombre
+            // fractionnaire n'a pas d'écriture entière, il passe en « %e »,
+            // comme pour « %d ».
+            if (std::strchr("uxXo", conversion) && !e.entier64 &&
+                (!std::isfinite(e.nombre) || e.nombre != std::floor(e.nombre)))
+                conversion = 'd';
             switch (conversion) {
                 case 'd':
                 case 'i': {
-                    if (e.texte) {
-                        // Une chaîne se déroule en codes de caractères.
-                        std::string reste = e.chaine;
-                        if (reste.empty()) break;
-                        double x = (double)(unsigned char)reste[0];
-                        if (reste.size() > 1) {
-                            Element suite;
-                            suite.texte = true;
-                            suite.chaine = reste.substr(1);
-                            elements.push_front(suite);
-                        }
-                        sortie += formater((spec + "lld").c_str(), (long long)x);
-                        break;
-                    }
                     if (e.entier64) {
                         // Le texte exact, cadré comme « %d » l'aurait cadré.
                         sortie += formater(("%" + drapeaux + largeur + "s").c_str(),
@@ -239,8 +251,7 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                                            texteEntier(e.exact).c_str());
                         break;
                     }
-                    sortie += formater((spec + "llu").c_str(),
-                                       (unsigned long long)(e.texte ? 0 : e.nombre));
+                    sortie += formater((spec + "llu").c_str(), bitsDe(e.nombre));
                     break;
                 }
                 case 'f':
@@ -269,7 +280,8 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                 case 'o': {
                     std::string s2 = spec + "ll";
                     s2 += conversion;
-                    sortie += formater(s2.c_str(), (long long)(e.texte ? 0 : e.nombre));
+                    sortie += formater(s2.c_str(), e.entier64 ? (unsigned long long)e.exact
+                                                              : bitsDe(e.nombre));
                     break;
                 }
                 case 'c': {
@@ -293,6 +305,8 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                     std::string t;
                     if (e.texte) {
                         t = e.chaine;
+                    } else if (e.entier64) {
+                        t = texteEntier(e.exact);
                     } else if (e.nombre == std::floor(e.nombre) && std::isfinite(e.nombre)) {
                         t = formater("%lld", (long long)e.nombre);
                     } else {

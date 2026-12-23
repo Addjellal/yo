@@ -58,6 +58,12 @@ void reporterEntiers64(Valeur& resultat, const Valeur& numeros,
 // exactes pour un entier, arrondies et saturées pour un double.
 void reporterOrigines(Valeur& r,
                       const std::vector<std::pair<const Valeur*, std::size_t>>& origines);
+// Les éléments de V (nombres, logiques ou caractères) aux rangs donnés,
+// dans un tableau de dimensions DIMS et de la classe de V ; le rang HORS
+// laisse un zéro. C'est ce que font repmat, diag, find, triu : aucun
+// chiffre d'un int64 ne s'y perd, ni aucune classe.
+constexpr std::size_t HORS = (std::size_t)-1;
+Valeur cueillir(const Valeur& v, const std::vector<std::size_t>& rangs, const Dims& dims);
 // Vrai si l'une des valeurs porte des entiers exacts : seul cas où les
 // opérations de déplacement ont à rejouer leur ombre.
 bool sourceEntiers64(const std::vector<const Valeur*>& sources);

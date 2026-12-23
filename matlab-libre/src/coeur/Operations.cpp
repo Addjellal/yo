@@ -1041,11 +1041,10 @@ static Valeur convertirPour(const Valeur& v, Classe c) {
         return enChaines(v);
     }
     if (c == Classe::Caractere) {
-        Valeur r = v;
-        if (v.classe == Classe::Chaine) r = Valeur::texte(v.chaines.empty() ? "" : v.chaines[0]);
-        r.classe = Classe::Caractere;
-        r.im.clear();
-        return r;
+        if (v.classe == Classe::Chaine)
+            return Valeur::texte(v.chaines.empty() ? "" : v.chaines[0]);
+        // ['a' 66.6] : le nombre devient un caractère comme char le fait.
+        return appliquerClasse(v, Classe::Caractere);
     }
     Valeur r = v;
     if (v.classe == Classe::Chaine) r = Valeur::texte(v.chaines.empty() ? "" : v.chaines[0]);

@@ -61,15 +61,47 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`,
   `intersect`, `setdiff`, `mod`, `rem`, `idivide`, `bitand`, `bitor`,
   `bitxor`, `bitshift`, `bitcmp`, `bitget`, `bitset`, `typecast`, les
-  deux-points (`colon`, la variable d'une boucle `for`) et `diff`. Un
+  deux-points (`colon`, la variable d'une boucle `for`), `diff`, les
+  arrondis, `flip`, `circshift`, `repmat`, `permute`, `rot90`, `triu`,
+  `tril`, `diag`, `kron`, `mat2cell`, `nonzeros`, la troisième sortie de
+  `find`, `switch`, `string`, `sprintf('%x')`, `dec2bin`, `dec2hex`,
+  `median`, `mode`, `mean(…, 'native')` et les littéraux `0x…s64`. Un
   produit ou un quotient par un double fractionnaire est exact pour le
-  produit, approché pour le quotient. Restent en double, si bien qu'au-delà
-  de 2^53 leur dernier chiffre peut se perdre : `floor`, `ceil`, `fix`,
-  `round` (qui devraient rendre l'entier inchangé), `flip`, `circshift`,
-  `repmat`, `permute`, `triu`, `tril`, `diag`, `mat2cell`, la troisième
-  sortie de `find`, `switch`, `string`, `sprintf('%x')`,
-  `dec2bin`, `dec2hex`,
-  `median`, `mode`, et les littéraux `0x…s64`.
+  produit, approché pour le quotient. Rendent un double, si bien qu'au-delà
+  de 2^53 leur dernier chiffre peut se perdre : `blkdiag`, `trace`,
+  `toeplitz`, `meshgrid`, `ndgrid`, `accumarray`, `dot`, `range`, `movsum`.
+- **Classe d'une moyenne, d'une médiane, d'un produit de Kronecker** :
+  `median` et `mode` rendent la classe de leur entrée, `mean` un double
+  sauf pour un `single` ou avec `'native'`, comme le disent leurs pages.
+  Quatre lectures qu'elles ne tranchent pas : la demie d'une médiane
+  d'entiers s'arrondit au plus loin de zéro, comme `int8(2.5)` ;
+  `median([true false])` est vrai ; `mean(X, 'native')` d'entiers fait la
+  somme dans leur classe, donc la sature (`mean(int8([100 100 100]),
+  'native')` vaut 42 : « These options also specify the data type in which
+  the operation is performed ») ; `diag` et `kron` rendent la classe des
+  éléments et celle de leurs produits.
+- **Littéraux `0x2A` et `0b101010`** : ils sont du plus petit entier non
+  signé qui les contient, ou de la classe de leur suffixe (`u8` à `u64`,
+  `s8` à `s64`, en complément à deux), comme le dit la page « Specify
+  Hexadecimal and Binary Numbers ». Trois points qu'elle ne dit pas : la
+  classe suit la valeur et non le nombre de chiffres écrits (`0x002A` est
+  un `uint8`) ; un nombre trop grand pour son suffixe, ou pour 64 bits, est
+  refusé (`MatLibre:litteral:depassement`) ; un nombre signé plus court que
+  son type est positif (`0xFFs16` vaut 255).
+- **`dec2bin`, `dec2hex`, `bin2dec`, `hex2dec`** suivent leurs pages :
+  tableaux, nombres négatifs, préfixes et suffixes, avertissement au-delà
+  de `flintmax`. La page ne dit pas combien de chiffres prend un négatif :
+  8, 16, 32 ou 64 bits, le plus petit où tiennent tous les nombres du
+  tableau. Sont refusés, faute d'une règle : un nombre au-delà de 2^64, un
+  `NaN`, un chiffre étranger (`bin2dec('102')`).
+- **`sprintf('%x', …)`, `%X`, `%o`, `%u`** : un nombre fractionnaire
+  s'écrit en `%e`, comme avec `%d` (« MATLAB may override the specified
+  conversion ») ; un négatif s'écrit en complément à deux sur 64 bits, ce
+  que la page ne précise pas.
+- **Un nombre écrit dans un texte** devient un caractère comme avec
+  `char` : « Rounds nonintegers toward zero. », de 0 à 65535. La page de
+  `char` ne parle que d'elle-même ; la même règle vaut ici pour
+  `x(2) = 65.7`, où `x` est un texte, et pour `['a' 66.6]`.
 - **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
   entier est de sa classe ; un double s'y arrondit comme une conversion
   vers l'entier, les bornes saturent dans la classe (`int8(120):200` a

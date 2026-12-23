@@ -131,10 +131,13 @@ MEAN  Moyenne arithmétique.
     MEAN(X) rend la moyenne d'un vecteur, ou la moyenne de chaque colonne
     d'une matrice.
     MEAN(X,DIM) travaille selon la dimension DIM.
+    La moyenne est un double, ou un single si X en est un. MEAN(...,TYPE)
+    fixe sa classe : 'double', 'default', ou 'native' pour celle de X.
 
     Syntaxe
        m = mean(x)
        m = mean(x,dim)
+       m = mean(...,type)
 
     Exemples
        mean([1 2 3 4])                % 2.5000
@@ -148,7 +151,8 @@ MEAN  Moyenne arithmétique.
 ### median
 MEDIAN  Médiane : la valeur du milieu.
     MEDIAN(X) rend la médiane, insensible aux valeurs extrêmes — c'est ce
-    qui la distingue de la moyenne.
+    qui la distingue de la moyenne. Elle est de la classe de X : la
+    médiane d'entiers est un entier, arrondi.
 
     Syntaxe
        m = median(x)
@@ -158,6 +162,7 @@ MEDIAN  Médiane : la valeur du milieu.
        median([1 2 3 4 100])          % 3
        mean([1 2 3 4 100])            % 22 — une valeur aberrante suffit
        median([1 2; 3 4])
+       median(int8(1:4))              % 3 — un int8
 
     Voir aussi MEAN, MODE, PRCTILE, QUANTILE, SORT.
 
@@ -196,7 +201,7 @@ VAR  Variance.
 ### mode
 MODE  Valeur la plus fréquente.
     MODE(X) rend la valeur qui revient le plus souvent ; à égalité, la
-    plus petite.
+    plus petite. Elle est de la classe de X.
     [M,F] = MODE(X) rend aussi le nombre de fois qu'elle revient.
     [M,F,C] = MODE(X) rend en plus, dans une cellule, toutes les valeurs
     également fréquentes : sans elle, on ne saurait pas qu'il y a eu

@@ -632,7 +632,6 @@ FONCTION(fnCell2mat) {
 FONCTION(fnMat2cell) {
     INUTILISE
     exigerArguments(args, 2, 3, "mat2cell");
-    exigerNumerique(args[0], "mat2cell");
     for (std::size_t k = 1; k < args.size(); ++k) exigerNumerique(args[k], "mat2cell");
     const Valeur& v = args[0];
     std::vector<int> lignes, colonnes;
@@ -645,13 +644,12 @@ FONCTION(fnMat2cell) {
     for (std::size_t i = 0; i < lignes.size(); ++i) {
         int decalageColonne = 0;
         for (std::size_t j = 0; j < colonnes.size(); ++j) {
-            Valeur bloc = Valeur::matrice(lignes[i], colonnes[j]);
-            for (int a = 0; a < lignes[i]; ++a)
-                for (int b = 0; b < colonnes[j]; ++b)
-                    bloc.re[(std::size_t)a + (std::size_t)b * lignes[i]] =
-                        v.re[(std::size_t)(decalageLigne + a) +
-                             (std::size_t)(decalageColonne + b) * v.nlignes()];
-            r.cellules[i + j * lignes.size()] = bloc;
+            // le bloc A(l, c), de la classe de A
+            std::vector<double> l, c;
+            for (int a = 0; a < lignes[i]; ++a) l.push_back(decalageLigne + a + 1);
+            for (int b = 0; b < colonnes[j]; ++b) c.push_back(decalageColonne + b + 1);
+            std::vector<Valeur> indices{Valeur::ligne(l), Valeur::ligne(c)};
+            r.cellules[i + j * lignes.size()] = it.indexer(v, indices, '(');
             decalageColonne += colonnes[j];
         }
         decalageLigne += lignes[i];
