@@ -303,6 +303,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   stack »). Une erreur née à la ligne de commande, ce dont la page ne dit
   rien, donne une pile 0×1. Un `eval` ou un `evalc` compte à la ligne de
   son appel. `rethrow` refait la pile au lieu de garder la première.
+  `file` est un chemin entier, comme dans les exemples des pages
+  « MException » et « dbstack » ; leur texte ne dit que « file name », et
+  la page de `dbstack` ne dit pas ce que ce champ porte sans
+  `'-completenames'` : le même chemin ici.
 - **Fonctions imbriquées** : elles partagent les variables du parent,
   c'est-à-dire « its input and output arguments, and any variables
   assigned in the parent function » (page « Nested Functions »), même

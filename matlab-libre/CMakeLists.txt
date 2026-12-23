@@ -542,6 +542,12 @@ if(MATLIBRE_TESTS)
   set_tests_properties(console_options PROPERTIES PASS_REGULAR_EXPRESSION "42")
   add_test(NAME console_option_inconnue COMMAND matlibre --option-inconnue)
   set_tests_properties(console_option_inconnue PROPERTIES WILL_FAIL TRUE)
+  # Un script lance par un chemin relatif connait son chemin entier.
+  add_test(NAME console_chemin_relatif
+           COMMAND matlibre -q --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox
+                   ../console/cheminRelatif.m
+           WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console)
+  set_tests_properties(console_chemin_relatif PROPERTIES PASS_REGULAR_EXPRESSION "chemin entier")
   # « --test » : reussit quand tous les tests passent ; echoue sur un
   # fichier de tests en fonctions dont la fonction principale echoue, et
   # quand aucun test ne tourne, au lieu de rendre 0 en silence.

@@ -97,7 +97,7 @@ cd build && ctest -LE lent -j4                       # sans les scripts lents : 
 cd build && ctest -R bureau                          # l'application de bureau, hors écran
 ```
 
-- La batterie compte 80 tests (les 67 scripts, les vérifications C++, le
+- La batterie compte 81 tests (les 67 scripts, les vérifications C++, le
   bureau, ceux de la ligne de commande dont `console_terminal` sous un
   pseudo-terminal, `matlibre --test` sur des dossiers de tests, les
   valeurs des fiches d'aide, les doublons de noms) et dure **7 à 8
@@ -442,7 +442,7 @@ passe dans `analyseSeule` (analyse sans exécution).
    (ceux de `Base.cpp`, `Mat.cpp`, `Math.cpp`, `Statistiques.cpp` sont
    connus), puis la même chose avec `-Wall -Wextra -Wshadow
    -Wconversion` pour mesurer la dette, sans tout corriger.
-2. **La batterie complète** (80 tests) et le bureau (`ctest -R bureau`).
+2. **La batterie complète** (81 tests) et le bureau (`ctest -R bureau`).
    Un test rouge est le premier travail : en trouver la cause — défaut
    réel, ou test qui ne tenait qu'au hasard — avant toute autre chose.
 3. **La santé de la mémoire et des fils** : construire avec ASan et

@@ -2078,20 +2078,21 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     }
 }
 
-void Interpreteur::executerFichier(const std::string& fichier,
+void Interpreteur::executerFichier(const std::string& donne,
                                    const std::vector<Valeur>& arguments,
                                    const std::string* texte) {
     suivreInterruption();
     GardeNiveau niveau(niveauExecution_);
-    std::string source = texte ? *texte : lireFichier(fichier);
+    std::string source = texte ? *texte : lireFichier(donne);
+    // Absolu : un script qui change de dossier ne doit pas perdre le sien.
+    // La pile des erreurs et DBSTACK donnent ce même chemin entier, avec les
+    // séparateurs du système, comme dans les exemples de leurs pages.
+    std::error_code ec;
+    const fs::path absolu = fs::absolute(fs::path(donne), ec);
+    const std::string fichier = ec ? donne : absolu.lexically_normal().string();
     // mfilename doit pouvoir nommer le fichier en cours d'exécution.
     std::string precedent = fichierCourant;
-    // Absolu : un script qui change de dossier ne doit pas perdre le sien.
-    {
-        std::error_code ec;
-        const fs::path absolu = fs::absolute(fs::path(fichier), ec);
-        fichierCourant = ec ? fichier : absolu.lexically_normal().string();
-    }
+    fichierCourant = fichier;
     struct Restaurer {
         std::string& cible;
         std::string valeur;
