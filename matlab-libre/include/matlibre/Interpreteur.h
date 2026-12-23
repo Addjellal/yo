@@ -476,15 +476,25 @@ public:
     // LASTWARN rend. Un avertissement éteint y est rangé aussi, comme dans
     // MATLAB — on le tait, on ne l'oublie pas.
     std::string dernierAvertissement, dernierAvertissementId;
-    // Les avertissements émis (identifiant, message) tant qu'une
-    // vérification de matlab.unittest les écoute : verifyWarning en veut
-    // la liste, non le dernier seul.
-    std::vector<std::pair<std::string, std::string>> avertissementsNotes;
+    // Les avertissements émis tant qu'une vérification de matlab.unittest
+    // les écoute : verifyWarning en veut la liste, non le dernier seul, et
+    // le greffon FailOnWarningsPlugin, ceux qu'aucune vérification n'a jugés
+    // et qui n'étaient pas éteints, avec le lieu d'où ils viennent.
+    struct AvertissementNote {
+        std::string identifiant, message;
+        std::vector<CadreErreur> pile;   // du plus haut au plus profond
+        bool eteint = false;
+        bool juge = false;
+    };
+    std::vector<AvertissementNote> avertissementsNotes;
     int ecoutesAvertissements = 0;
     void noterAvertissement(const std::string& message, const std::string& id) {
         dernierAvertissement = message;
         dernierAvertissementId = id;
-        if (ecoutesAvertissements > 0) avertissementsNotes.emplace_back(id, message);
+        if (ecoutesAvertissements > 0)
+            avertissementsNotes.push_back(
+                {id, message, cadres,
+                 !avertissementsActifs || avertissementsEteints.count(id) > 0, false});
     }
     Valeur derniereErreur;
     // La dernière erreur que rien n'a attrapée, pour « MException.last » ;
@@ -524,6 +534,11 @@ public:
     // Rend la main à l'utilisateur ici même, en pause, et repart à son
     // ordre. « dbquit » lève InterruptionUtilisateur.
     void arreterIci();
+    // De même, mais chez l'appelant de la fonction NOM, dont l'espace de
+    // travail devient celui de l'invite : une vérification qui échoue
+    // s'inspecte dans le test, non dans le cadre qui l'évalue. Sans appel de
+    // NOM en cours, l'arrêt se fait ici même.
+    void arreterChezAppelantDe(const std::string& nom);
     // Écrit l'avertissement, sauf s'il est éteint, et le note.
     void avertir(const std::string& message, const std::string& id);
     // Appelé avant chaque instruction quand le débogueur est armé. Rend la

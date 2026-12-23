@@ -1,0 +1,18 @@
+addpath ../../scripts/unittest/greffons
+warning('off', 'essai:attention')
+% Debug=true s'arrête sur chaque échec, dans l'espace de travail du test.
+r = runtests("ExempleGreffonEssai", Debug=true, OutputDetail=0);
+fprintf('== a %s %d\n', class(testCase), getfield(dbstack, {1}, 'line'))
+dbcont
+fprintf('== b %d\n', getfield(dbstack, {1}, 'line'))
+dbcont
+fprintf('== c %d\n', getfield(dbstack, {1}, 'line'))
+dbcont
+fprintf('== d %s\n', sprintf('%d', r.Failed))
+% Une hypothèse n'arrête que si on le demande ; dbquit finit l'exécution.
+l = testrunner("minimal");
+l.addPlugin(matlab.unittest.plugins.StopOnFailuresPlugin("IncludingAssumptionFailures", true))
+run(l, testsuite("ExempleGreffonEssai/testFour"));
+fprintf('== e %d\n', getfield(dbstack, {1}, 'line'))
+dbquit
+disp('== f fin')

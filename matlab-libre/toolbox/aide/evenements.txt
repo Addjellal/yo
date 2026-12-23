@@ -80,13 +80,17 @@ MATLIBRE_ECOUTEUR  Inscrit ou retire un écouteur (interne).
     MATLIBRE_ECOUTEUR('inscrire',EL) inscrit l'écouteur EL auprès de sa
     source ; c'est ce que fait le constructeur d'event.listener.
     MATLIBRE_ECOUTEUR('retirer',EL) le retire ; c'est ce que fait
-    delete(EL).
+    delete(EL). MATLIBRE_ECOUTEUR('source',EL) rend sa source dans une
+    cellule, vide si elle a disparu. MATLIBRE_ECOUTEUR('ecoute',SRC,EV) dit
+    si un écouteur actif attend l'événement EV de SRC (event.hasListener).
 
     Fonction interne à MatLibre : elle n'existe pas dans MATLAB.
 
     Syntaxe
        matlibre_ecouteur('inscrire', el)
        matlibre_ecouteur('retirer', el)
+       source = matlibre_ecouteur('source', el)
+       oui = matlibre_ecouteur('ecoute', source, evenement)
 
     Exemples
        el = event.listener;             % sans source : rien à inscrire

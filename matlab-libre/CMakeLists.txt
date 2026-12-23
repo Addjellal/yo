@@ -605,6 +605,12 @@ if(MATLIBRE_TESTS)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/debogueur)
     set_tests_properties(console_debogueur PROPERTIES
       ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
+    # De meme, l'arret sur l'echec d'un test (runtests, Debug=true).
+    add_test(NAME console_arret_test
+             COMMAND sh -c "'$<TARGET_FILE:matlibre>' < commandes.txt 2>/dev/null | grep -o '== .*' | diff - attendu.txt"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/arrettest)
+    set_tests_properties(console_arret_test PROPERTIES
+      ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
     # « diary » : les commandes tapees, sans l'invite, leur affichage et
     # leurs erreurs.
     add_test(NAME console_journal

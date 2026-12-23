@@ -2587,6 +2587,23 @@ void Interpreteur::arreterIci() {
     }
 }
 
+void Interpreteur::arreterChezAppelantDe(const std::string& nom) {
+    std::size_t p = piles_.size(), c = cadres.size();
+    while (p > 0 && piles_[p - 1]->nomFonction != nom) --p;
+    while (c > 0 && cadres[c - 1].nom != nom) --c;
+    if (p < 2 || c < 2) {
+        arreterIci();
+        return;
+    }
+    // La portée de l'appelant se rempile telle quelle, sans copie : ce que
+    // l'on change à l'invite reste changé quand le test reprend.
+    GardePortee portee(*this, piles_[p - 2]);
+    const CadreErreur appelant = cadres[c - 2];
+    GardeCadre cadre(*this, appelant.nom, appelant.fichier);
+    cadres.back() = appelant;
+    arreterIci();
+}
+
 bool Interpreteur::arretDemande(int ligne) {
     const int hauteur = (int)cadres.size();
     if (debogueur.finitPas(hauteur)) return true;
@@ -2629,10 +2646,16 @@ void Interpreteur::surveillerErreur(ErreurMatlab& e) {
     e.vue = true;
     if (cadres.empty()) return;   // tapée à l'invite : il n'y a rien à inspecter
     const ArretSi& si = essaisEnCours > 0 ? debogueur.erreursAttrapees : debogueur.erreurs;
-    if (!si.vise(e.identifiant)) return;
+    // Une assertion ou une hypothèse qui arrête le test n'est pas une erreur.
+    const bool duTest = debogueur.essaisTest >= 0 && essaisEnCours <= debogueur.essaisTest &&
+                        e.identifiant.rfind("MatLibre:unittest:", 0) != 0;
+    if (!duTest && !si.vise(e.identifiant)) return;
     ErreurMatlab ici = e;   // le message et la ligne, comme si rien ne l'attrapait
     ici.traverser(cadres.back());
     erreurSortie() << rapportErreur(ici);
+    if (duTest)
+        sortie() << "Test execution paused due to failure. To terminate the test run, use "
+                    "dbquit. To continue, use dbcont.\n";
     arreterIci();
 }
 

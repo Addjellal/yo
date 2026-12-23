@@ -10,13 +10,21 @@ function resultats = runtests(varargin)
 %   assert fait échouer ; ce qui précède la première prépare les variables
 %   que tous reçoivent.
 %   RUNTESTS(..., Name=N, ProcedureName=P, Tag=T, BaseFolder=D,
-%   ParameterProperty=Q, ParameterName=V) filtre (jokers * et ?),
-%   IncludeSubfolders=true descend dans les sous-dossiers. Un fichier de
-%   tests en fonctions dont la fonction principale échoue vaut un
-%   avertissement ; InvalidFileFoundAction="error" en fait une erreur. Un
-%   échec ne lève
-%   pas d'erreur : ASSERTSUCCESS(RUNTESTS(...)) en lève une, pour une
+%   ParameterProperty=Q, ParameterName=V, Superclass=C) filtre (jokers * et
+%   ?, sauf pour Superclass), IncludeSubfolders=true descend dans les
+%   sous-dossiers. Un fichier de tests en fonctions dont la fonction
+%   principale échoue vaut un avertissement ;
+%   InvalidFileFoundAction="error" en fait une erreur. Un échec ne lève pas
+%   d'erreur : ASSERTSUCCESS(RUNTESTS(...)) en lève une, pour une
 %   intégration continue.
+%
+%   RUNTESTS(..., OutputDetail=N) règle le détail de l'affichage, de 0 à 4
+%   ("None", "Terse", "Concise", "Detailed", "Verbose"), LoggingLevel=N le
+%   niveau des messages de LOG à écrire (1). Strict=true fait échouer un
+%   test qui émet un avertissement ; Debug=true s'arrête à chaque échec,
+%   dans l'espace de travail du test, à l'invite « K>> » (DBCONT continue,
+%   DBQUIT abandonne). TESTRUNNER fait un lanceur à soi, avec d'autres
+%   greffons : rapports JUnit, TAP ou HTML.
 %
 %   L'exécution s'écrit comme dans MATLAB (« Running Classe », un point par
 %   test, « Done Classe »), avec le diagnostic de chaque échec et le
@@ -27,10 +35,41 @@ function resultats = runtests(varargin)
 %      r = runtests('matlab.unittest.TestCase');
 %      isempty(r)    % 1
 %
-%   Voir aussi TESTSUITE, MATLAB.UNITTEST.TESTCASE, MATLAB.UNITTEST.TESTRESULT.
+%   Voir aussi TESTSUITE, TESTRUNNER, MATLAB.UNITTEST.TESTCASE, MATLAB.UNITTEST.TESTRESULT.
     [cibles, options] = separerArguments(varargin);
+    [options, affichage, strict, pauses] = separerOptions(options);
     suite = matlab.unittest.internal.decouvrir('auto', cibles, options{:});
-    resultats = matlab.unittest.TestCase.executerSuite(suite);
+    lanceur = matlab.unittest.TestRunner.withDefaultPlugins(affichage{:});
+    if strict
+        addPlugin(lanceur, matlab.unittest.plugins.FailOnWarningsPlugin);
+    end
+    if pauses
+        addPlugin(lanceur, matlab.unittest.plugins.StopOnFailuresPlugin);
+    end
+    resultats = run(lanceur, suite);
+end
+
+function [suite, affichage, strict, pauses] = separerOptions(options)
+% Les options du lanceur ; les autres sont celles de la suite.
+    suite = {};
+    affichage = {};
+    strict = false;
+    pauses = false;
+    if mod(numel(options), 2) ~= 0
+        error('MATLAB:InputParser:ParamMissingValue', 'Name-value arguments must come in pairs.');
+    end
+    for k = 1:2:numel(options)
+        switch lower(char(options{k}))
+            case {'outputdetail', 'logginglevel'}
+                affichage = [affichage, options(k:k + 1)]; %#ok<AGROW>
+            case 'strict'
+                strict = logical(options{k + 1});
+            case 'debug'
+                pauses = logical(options{k + 1});
+            otherwise
+                suite = [suite, options(k:k + 1)]; %#ok<AGROW>
+        end
+    end
 end
 
 function [cibles, options] = separerArguments(arguments)

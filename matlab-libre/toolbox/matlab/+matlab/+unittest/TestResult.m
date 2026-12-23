@@ -22,15 +22,20 @@ classdef TestResult
         Details = struct()
     end
     methods
-        function r = TestResult(nom, echoue, incomplet, duree)
+        function r = TestResult(nom, echoue, incomplet, duree, details, fait)
+            % FAIT est faux pour un test que l'exécution n'a pas atteint :
+            % ni passé, ni en échec.
             if nargin == 0
                 return;
             end
             r.Name = char(nom);
             r.Failed = logical(echoue);
             r.Incomplete = logical(incomplet);
-            r.Passed = ~r.Failed && ~r.Incomplete;
+            r.Passed = ~r.Failed && ~r.Incomplete && (nargin < 6 || fait);
             r.Duration = double(duree);
+            if nargin > 4
+                r.Details = details;
+            end
         end
         function disp(r)
             if isscalar(r)
