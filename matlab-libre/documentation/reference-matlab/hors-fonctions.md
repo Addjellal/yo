@@ -1203,6 +1203,11 @@ qu'ils ne font pas encore comme MATLAB.
   refusé en disant comment faire — assembler les voies,
   `[G11 G12; G21 G22]`, ce qui rend le modèle d'état à plusieurs voies
   que `step`, `bode`, `impulse`, `lsim`, `freqresp` et `sigma` traitent.
+- **Pas de tableau de modèles** : `sys(:,:,k) = ...`, `cat(3,G1,G2)` et
+  `tf(zeros(1,1,3))` sont refusés (`MatLibre:lti:indexedAssignment`,
+  `MatLibre:lti:modelArray`), et `stack` n'existe pas ; une cellule,
+  `{G1, G2}`, garde plusieurs modèles. Une voie ne s'écrit pas non plus par
+  ses indices (`H(1,2) = ...`) : `[G11 G12; G21 G22]` assemble les voies.
 - **Un modèle à une voie rend des colonnes** : `[m,p] = bode(sys)` et
   `y = step(sys)` rendent des vecteurs colonnes, là où MATLAB rend des
   tableaux 1 × 1 × N qu'on passe à `squeeze`. À plusieurs voies, les
