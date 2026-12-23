@@ -1392,6 +1392,26 @@ int main(int argc, char** argv) {
                  "sans point d'arret, le script tourne d'un trait");
         verifier(!fenetre.enPause(), "et ne s'arrete pas");
 
+        // Les commandes tapees a « K>> » avancent et reprennent aussi, dans
+        // un script lance par une fonction.
+        QFile lanceur(QDir::current().filePath(QStringLiteral("essaiLanceur.m")));
+        if (lanceur.open(QIODevice::WriteOnly))
+            lanceur.write("function essaiLanceur\nessaiDebug\nend\n");
+        lanceur.close();
+        fenetre.envoyerCommande(QStringLiteral("rehash; dbstop in essaiDebug at 2"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le point d'arret est tape");
+        fenetre.envoyerCommande(QStringLiteral("essaiLanceur"));
+        verifier(attendre([&] { return editeur->ligneArret() == 2; }, 15000),
+                 "l'arret tombe dans le script que la fonction lance");
+        fenetre.envoyerCommande(QStringLiteral("dbstep"));
+        verifier(attendre([&] { return editeur->ligneArret() == 3; }, 15000),
+                 "« dbstep » tape avance d'une ligne");
+        fenetre.envoyerCommande(QStringLiteral("dbcont"));
+        verifier(attendre([&] { return !fenetre.enPause() && !fenetre.occupe(); }, 15000),
+                 "« dbcont » tape reprend");
+        fenetre.envoyerCommande(QStringLiteral("dbclear all"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "plus de point d'arret");
+
         // Une bulle posee a la souris sur un point d'arret attend la reprise :
         // son UpdateFcn est du code de l'utilisateur, qui ne tourne que dans
         // le fil de calcul, jamais dans celui de la fenetre.

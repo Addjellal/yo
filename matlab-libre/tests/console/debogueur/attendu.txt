@@ -1,0 +1,21 @@
+== a dbgScript dbgLance 2 3
+== a 1 1
+== b dbgScript dbgLance 2 5
+== c fin
+== d 3 3
+== e 11
+== f 4 12 dbgSomme
+== g 4
+== g 5
+== g 6
+== g 6
+== g 12
+== g 8
+== h 11
+== h rendu
+== i 6 2
+== j 8
+== k 3
+== k 6
+== l 7
+== m fin

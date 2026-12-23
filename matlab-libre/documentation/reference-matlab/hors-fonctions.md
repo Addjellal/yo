@@ -609,6 +609,21 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   anonyme. La capture elle-même suit MATLAB : seules les variables que le
   corps cite sont retenues, à leur valeur du moment, et lues sans copie
   à chaque appel.
+- **Débogueur.** `dbstop if naninf` et `if unsuppressed output` sont
+  refusés (`MatLibre:dbstop:condition`), comme un point d'arrêt dans une
+  fonction anonyme (`at 1@2`). À la fin d'une fonction, `dbstep` s'arrête
+  chez l'appelant, sans l'arrêt « End of function ». Ce que les pages
+  taisent : une condition de point d'arrêt fautive arrête l'exécution, et
+  dit pourquoi ; `dbstop` d'un fichier introuvable passe si une ligne est
+  donnée, et échoue sinon ; les lignes d'un texte passé à `eval` ne sont
+  pas des lignes du fichier, et aucun point d'arrêt n'y tombe ;
+  `dbstatus` rend `{}` pour l'`identifier` d'une condition posée sans
+  identifiant ; à une invite « K>> », ce que l'on lance ne s'arrête pas
+  aux points d'arrêt.
+- **`run`** exécute aussi un fichier de fonction, sans argument, et ne
+  figure pas dans la pile (`dbstack`, `MException.stack`), où le script,
+  lui, a son cadre : la page n'en dit rien. Si le script change de dossier,
+  on y reste après lui, comme le dit la page.
 - **La limite de récursion** vaut 400 appels ; `set(0,
   'RecursionLimit', N)`, que cite son message, est refusé (propriété
   inconnue de la racine). Toute portée empilée compte :

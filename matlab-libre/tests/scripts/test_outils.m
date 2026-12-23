@@ -93,8 +93,86 @@ end
 % Condition mémorisée telle quelle.
 dbstop('in', 'profChaud', 'at', 4, 'if', 'k > 10');
 etat = dbstatus();
-assert(strcmp(etat(1).cond, 'k > 10'));
+assert(isequal(etat(1).expression, {'k > 10'}) && isempty(etat(1).cond));
 dbclear all
+
+% La structure de dbstatus : une colonne, un élément par fichier — « line :
+% vector of breakpoint line numbers » —, puis un par condition ; dbstop la
+% reprend.
+dbstop in profChaud at 9
+dbstop in profChaud at 4 if k > 10
+dbstop if caught error essai:un
+dbstop if error
+etat = dbstatus;
+assert(isequal(size(etat), [3 1]) && isequal(fieldnames(etat), {'name'; 'file'; 'line'; ...
+       'anonymous'; 'expression'; 'cond'; 'identifier'}));
+assert(isequal(etat(1).line, [4 9]) && isequal(etat(1).expression, {'k > 10', ''}) && ...
+       isequal(etat(1).anonymous, [0 0]));
+assert(isequal({etat.cond}, {'', 'error', 'caught error'}) && isempty(etat(2).identifier) && ...
+       isequal(etat(3).identifier, {'essai:un'}));
+affiche = evalc('dbstatus');
+assert(contains(affiche, 'Breakpoints for profChaud are on lines  4, 9.') && ...
+       contains(affiche, sprintf('Stop if error.\n')) && ...
+       contains(affiche, 'Stop if caught error essai:un.'), affiche);
+assert(numel(dbstatus('profChaud')) == 1, '« the error breakpoint is not listed »');
+dbclear if caught error essai:un
+dbclear if error
+assert(numel(dbstatus) == 1);
+dbclear all
+dbstop(etat);
+assert(isequal(dbstatus, etat), 'dbstop(b) repose ce que dbstatus a rendu');
+dbclear all
+for refus = {{'if', 'naninf'}, 'MatLibre:dbstop:condition'
+             {'if', 'jamais'}, 'MATLAB:dbstop:InvalidInput'
+             {'in', 'fichierQuiNExistePas'}, 'MATLAB:dbstop:InvalidInput'
+             {}, 'MATLAB:minrhs'}'
+    try
+        dbstop(refus{1}{:});
+        assert(false, 'un point d''arrêt impossible doit être refusé');
+    catch e
+        assert(strcmp(e.identifier, refus{2}), e.identifier);
+    end
+end
+
+%% ----------------------------- un script lancé d'une fonction sait où il est
+% « mfilename returns […] the name of the file in which the function call
+% occurs » : le script, et non la fonction qui le lance. DBSTACK et la pile
+% d'une erreur le nomment aussi, qu'il soit lancé par son nom ou par RUN.
+dossierPile = tempname();
+mkdir(fullfile(dossierPile, 'private'));
+ecrirePile = @(nom, texte) fclose(fopenEtEcrire(fullfile(dossierPile, nom), texte));
+ecrirePile('pileScript.m', sprintf(['vuNom = mfilename; vuPrive = pilePrivee;\n' ...
+    'vuPile = dbstack;\nif casser\n    error(''essai:pile'', ''voulue'');\nend\n']));
+ecrirePile('pileLocale.m', sprintf(['vuNom = nomLocal; vuPrive = 0;\nvuPile = dbstack;\n' ...
+    'function n = nomLocal\nn = mfilename;\nend\n']));
+ecrirePile(fullfile('private', 'pilePrivee.m'), sprintf('function y = pilePrivee\ny = 7;\nend\n'));
+ecrirePile('pileBouge.m', sprintf('cd(ailleursPile);\n'));
+addpath(dossierPile);
+for parRun = [false true]
+    [n, p, d] = lancerPile(parRun, false, 'pileScript');
+    assert(strcmp(n, 'pileScript') && p == 7, 'mfilename et le dossier private du script');
+    assert(isequal({d(1:2).name}, {'pileScript', 'test_outils>lancerPile'}) && d(1).line == 2);
+    n = lancerPile(parRun, false, 'pileLocale');
+    assert(strcmp(n, 'pileLocale'), n);
+    try
+        lancerPile(parRun, true, 'pileScript');
+        assert(false);
+    catch e
+        assert(strcmp(e.stack(1).name, 'pileScript') && e.stack(1).line == 4);
+        assert(strcmp(e.stack(2).name, 'test_outils>lancerPile'), e.stack(2).name);
+    end
+end
+% « If the script itself changes folders, then run does not revert to the
+% original folder ».
+avantPile = pwd;
+ailleursPile = tempdir;
+run(fullfile(dossierPile, 'pileBouge.m'));
+ensuitePile = pwd;
+cd(ailleursPile);
+assert(strcmp(ensuitePile, pwd), 'run laisse le dossier où le script est allé');
+cd(avantPile);
+rmpath(dossierPile);
+rmdir(dossierPile, 's');
 
 %% --------------------------------------------------------------- dbstack
 pile = dbstack();
@@ -201,3 +279,18 @@ assert(~isempty(strfind(journalValeurs, '9 valeurs comparees, 2 ecarts')));
 disp('verifierValeurs : ok');
 
 disp('outils : toutes les verifications passent');
+
+function fid = fopenEtEcrire(fichier, texte)
+fid = fopen(fichier, 'w');
+fwrite(fid, texte);
+end
+
+function [vuNom, vuPrive, vuPile] = lancerPile(parRun, casser, quoi) %#ok<INUSL>
+if parRun
+    run(quoi);
+elseif strcmp(quoi, 'pileScript')
+    pileScript;
+else
+    pileLocale;
+end
+end

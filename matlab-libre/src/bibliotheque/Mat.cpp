@@ -164,9 +164,7 @@ void avertirPoigneeNonEcrite(Interpreteur& it, const std::string& nom) {
     const std::string message = "Variable '" + nom +
                                 "' was not saved: MatLibre cannot write function handles "
                                 "to a MAT-file.";
-    it.noterAvertissement(message, id);
-    if (!it.avertissementsActifs || it.avertissementsEteints.count(id)) return;
-    it.erreurSortie() << "Warning: " << message << "\n";
+    it.avertir(message, id);
 }
 
 FONCTION(fnSave) {

@@ -1,0 +1,66 @@
+% Un point d'arrêt dans un script lancé par une fonction, par son nom puis
+% par « run » ; les lignes du texte d'un eval ne sont pas celles du fichier.
+dbstop in dbgScript at 2
+dbgLance
+p = dbstack; fprintf('== a %s %s %d %d\n', p(1).name, p(2).name, p(1).line, p(2).line)
+fprintf('== a %d %d\n', dedansLance, unScript)
+dbcont
+p = dbstack; fprintf('== b %s %s %d %d\n', p(1).name, p(2).name, p(1).line, p(2).line)
+dbcont
+disp('== c fin')
+dbclear all
+% Une condition ne laisse passer que ce qu'elle dit.
+dbstop in dbgSomme at 6 if k == 3 && y > 2
+r = dbgSomme(4);
+fprintf('== d %d %d\n', k, y)
+dbcont
+fprintf('== e %d\n', r)
+dbclear all
+% Sans ligne : la première instruction ; une fonction locale par « > ».
+dbstop in dbgSomme
+dbstop in dbgSomme>dbgAutre
+s = dbstatus; fprintf('== f %d %d %s\n', s.line, s.name)
+r = dbgSomme(2);
+fprintf('== g %d\n', getfield(dbstack, {1}, 'line'))
+% dbstep passe les points d'arrêt des fonctions appelées, dbstep in y entre.
+dbstep
+fprintf('== g %d\n', getfield(dbstack, {1}, 'line'))
+dbstep
+fprintf('== g %d\n', getfield(dbstack, {1}, 'line'))
+dbstep
+fprintf('== g %d\n', getfield(dbstack, {1}, 'line'))
+dbclear all
+dbstep in
+fprintf('== g %d\n', getfield(dbstack, {1}, 'line'))
+dbstep out
+fprintf('== g %d\n', getfield(dbstack, {1}, 'line'))
+% dbquit : rien n'est rendu, rien ne suit.
+dbquit
+fprintf('== h %d\n', r)
+r = dbgSomme(3); disp('== h rendu')
+% dbstep n : autant de lignes.
+dbstop in dbgSomme at 4
+dbgSomme(2);
+dbstep 3
+fprintf('== i %d %d\n', getfield(dbstack, {1}, 'line'), k)
+dbclear all
+dbcont
+% L'erreur que rien n'attrape, celle qu'un try attrape, l'avertissement.
+dbstop if error
+dbgCasse
+fprintf('== j %d\n', getfield(dbstack, {1}, 'line'))
+dbcont
+dbclear if error
+dbstop if caught error
+dbgCasse
+fprintf('== k %d\n', getfield(dbstack, {1}, 'line'))
+dbcont
+fprintf('== k %d\n', getfield(dbstack, {1}, 'line'))
+dbcont
+dbclear all
+dbstop if warning essai:avis
+dbstop if error autre:identifiant
+dbgCasse
+fprintf('== l %d\n', getfield(dbstack, {1}, 'line'))
+dbcont
+disp('== m fin')

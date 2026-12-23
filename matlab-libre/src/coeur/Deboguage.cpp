@@ -71,31 +71,39 @@ std::vector<EntreeProfil> Profil::classees() const {
     return v;
 }
 
-bool Debogueur::doitArreter(const std::string& fichier, int ligne, int profondeur) const {
-    if (enPause) return false;
-    if (action == ActionDebogueur::PasAPas && profondeur <= profondeurPause) return true;
-    if (action == ActionDebogueur::EntrerDedans) return true;
-    if (action == ActionDebogueur::SortirDe && profondeur < profondeurPause) return true;
-    if (points.empty()) return false;
-    std::string nom = nomCourt(fichier);
-    for (const auto& p : points) {
-        if (p.surErreur || p.surAvertissement) continue;
-        if (p.ligne == ligne && (p.fichier == nom || p.fichier == fichier)) return true;
-    }
-    return false;
+bool ArretSi::vise(const std::string& identifiant) const {
+    return tous || std::find(identifiants.begin(), identifiants.end(), identifiant) !=
+                       identifiants.end();
 }
 
-void Debogueur::poser(const std::string& fichier, int ligne, const std::string& condition) {
+bool Debogueur::finitPas(int hauteur) {
+    switch (action) {
+        case ActionDebogueur::PasAPas:
+            return hauteur <= hauteurPause && --pasRestants <= 0;
+        case ActionDebogueur::EntrerDedans: return true;
+        case ActionDebogueur::SortirDe: return hauteur < hauteurPause;
+        default: return false;
+    }
+}
+
+bool Debogueur::passePoints(int hauteur) const {
+    return action == ActionDebogueur::PasAPas && pasRestants == 0 && hauteur > hauteurPause;
+}
+
+void Debogueur::poser(const std::string& fichier, int ligne, const std::string& condition,
+                      const std::string& chemin) {
     std::string nom = nomCourt(fichier);
     for (auto& p : points)
         if (p.fichier == nom && p.ligne == ligne) {
             p.condition = condition;
+            if (!chemin.empty()) p.chemin = chemin;
             return;
         }
     PointArret p;
     p.fichier = nom;
     p.ligne = ligne;
     p.condition = condition;
+    p.chemin = chemin;
     points.push_back(p);
     actif = true;
 }
@@ -113,6 +121,7 @@ void Debogueur::retirer(const std::string& fichier, int ligne) {
 
 void Debogueur::toutRetirer() {
     points.clear();
+    erreurs = erreursAttrapees = avertissements = ArretSi();
     actif = false;
 }
 

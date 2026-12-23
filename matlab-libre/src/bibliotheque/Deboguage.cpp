@@ -138,15 +138,110 @@ static bool texteDeChiffres(const Valeur& v) {
     return !t.empty() && t.find_first_not_of("0123456789") == std::string::npos;
 }
 
+// Les arguments à partir du rang K, en un seul texte : la forme commande
+// coupe « if n >= 4 » en trois mots.
+static std::string reste(const Arguments& args, std::size_t k) {
+    std::string t;
+    for (; k < args.size(); ++k) t += (t.empty() ? "" : " ") + args[k].versTexte();
+    return t;
+}
+
+// « dbstop if CONDITION [ID] » et « dbclear if CONDITION [ID] » : la
+// condition que nomment les arguments à partir du rang K ; IDENTIFIANT reçoit
+// l'identifiant de message, s'il y en a un.
+static ArretSi& conditionNommee(Interpreteur& it, const Arguments& args, std::size_t k,
+                                std::string& identifiant, const char* fonction) {
+    std::string nom = k < args.size() ? args[k++].versTexte() : std::string();
+    if (nom == "caught" && k < args.size() && args[k].versTexte() == "error") {
+        nom += " error";
+        ++k;
+    }
+    if (nom == "unsuppressed" && k < args.size() && args[k].versTexte() == "output") {
+        nom += " output";
+        ++k;
+    }
+    if (nom == "naninf" || nom == "infnan" || nom == "unsuppressed output")
+        erreur("MatLibre:dbstop:condition",
+               "MatLibre does not support the '" + nom + "' condition of " + fonction + ".");
+    if (k < args.size()) identifiant = args[k].versTexte();
+    Debogueur& d = it.debogueur;
+    if (nom == "error") return d.erreurs;
+    if (nom == "caught error") return d.erreursAttrapees;
+    if (nom == "warning") return d.avertissements;
+    erreur(std::string("MATLAB:") + fonction + ":InvalidInput",
+           "'" + nom + "' is not a valid condition. Use 'error', 'caught error' or 'warning'.");
+    return d.erreurs;
+}
+
+// Le fichier que nomme DEMANDE — un nom, ou un chemin — chargé ; nullptr s'il
+// est introuvable, ou si c'est une classe.
+static std::shared_ptr<FonctionUtilisateur> fichierDuPoint(Interpreteur& it,
+                                                           const std::string& demande) {
+    const std::filesystem::path p(demande);
+    std::error_code ec;
+    try {
+        if (p.has_parent_path() || p.extension() == ".m") {
+            const auto absolu = std::filesystem::absolute(p, ec).lexically_normal();
+            if (std::filesystem::is_regular_file(absolu, ec))
+                return it.chargerFichier(absolu.stem().string(), absolu.string());
+        }
+        return it.fonctionFichier(p.stem().string());
+    } catch (const ErreurMatlab&) {
+        return nullptr;   // un fichier qui ne s'analyse pas encore
+    }
+}
+
+static int premiereLigne(const FonctionUtilisateur& f) {
+    if (f.corps)
+        for (const auto& n : f.corps->enfants)
+            if (n && n->ligne > 0) return n->ligne;
+    return 0;
+}
+
+// Les points d'une structure rendue par dbstatus.
+static void reposer(Interpreteur& it, const Valeur& b) {
+    for (std::size_t k = 0; k < b.nelem(); ++k) {
+        const std::string cond = b.aChamp("cond") ? b.champ("cond", k).versTexte() : "";
+        if (!cond.empty()) {
+            std::vector<Valeur> mots;
+            std::istringstream coupe(cond);
+            for (std::string mot; coupe >> mot;) mots.push_back(Valeur::texte(mot));
+            std::string rien;
+            ArretSi& si = conditionNommee(it, mots, 0, rien, "dbstop");
+            const Valeur ids = b.aChamp("identifier") ? b.champ("identifier", k) : Valeur();
+            if (ids.cellules.empty()) si.tous = true;
+            for (const Valeur& id : ids.cellules)
+                if (!si.vise(id.versTexte())) si.identifiants.push_back(id.versTexte());
+            continue;
+        }
+        const std::string nom = b.champ("name", k).versTexte();
+        const std::string chemin = b.aChamp("file") ? b.champ("file", k).versTexte() : "";
+        const Valeur lignes = b.champ("line", k);
+        const Valeur conditions = b.aChamp("expression") ? b.champ("expression", k) : Valeur();
+        for (std::size_t i = 0; i < lignes.nelem(); ++i)
+            it.debogueur.poser(nom, (int)lignes.re[i],
+                               i < conditions.cellules.size() ? conditions.cellules[i].versTexte()
+                                                              : std::string(),
+                               chemin);
+    }
+}
+
+// dbstop in f [at n] [if expression] ; dbstop if condition [id] ; dbstop(b).
 FONCTION(fnDbstop) {
     INUTILISE
-    if (args.empty()) {
-        it.debogueur.arretSurErreur = true;
+    exigerArguments(args, 1, 0, "dbstop");
+    if (args[0].estStructure()) {
+        reposer(it, args[0]);
         return {};
     }
     std::string premier = args[0].versTexte();
-    if (premier == "if" || premier == "error" || premier == "caught" || premier == "warning") {
-        it.debogueur.arretSurErreur = true;
+    if (premier == "if") {
+        std::string identifiant;
+        ArretSi& si = conditionNommee(it, args, 1, identifiant, "dbstop");
+        if (identifiant.empty()) si.tous = true;
+        else if (std::find(si.identifiants.begin(), si.identifiants.end(), identifiant) ==
+                 si.identifiants.end())
+            si.identifiants.push_back(identifiant);
         return {};
     }
     // dbstop('in','f','at',12) ou dbstop('f', 12)
@@ -160,7 +255,8 @@ FONCTION(fnDbstop) {
         } else if (a == "at" && k + 1 < args.size()) {
             ligne = numeroDeLigne(args[++k], "dbstop");
         } else if (a == "if" && k + 1 < args.size()) {
-            condition = args[++k].versTexte();
+            condition = reste(args, k + 1);
+            break;
         } else if (args[k].estNumerique() || (!fichier.empty() && texteDeChiffres(args[k]))) {
             ligne = numeroDeLigne(args[k], "dbstop");
         } else if (fichier.empty()) {
@@ -169,15 +265,44 @@ FONCTION(fnDbstop) {
     }
     if (fichier.empty())
         erreur("MATLAB:dbstop:InvalidInput", "Specify the file where the breakpoint goes.");
-    it.debogueur.poser(fichier, ligne, condition);
+    // « f>locale » nomme une fonction locale de f.
+    const std::size_t chevron = fichier.find('>');
+    const std::string locale = chevron == std::string::npos ? "" : fichier.substr(chevron + 1);
+    if (chevron != std::string::npos) fichier.resize(chevron);
+    if (!locale.empty() && ligne > 0)
+        erreur("MATLAB:dbstop:InvalidInput",
+               "You cannot specify a line number with a local function name.");
+    const auto f = fichierDuPoint(it, fichier);
+    if (ligne == 0) {
+        // « sets a breakpoint at the first executable line in file »
+        std::shared_ptr<FonctionUtilisateur> visee = f;
+        if (f && !locale.empty()) {
+            const auto v = f->voisines.find(locale);
+            visee = v == f->voisines.end() ? nullptr : v->second.lock();
+        }
+        ligne = visee ? premiereLigne(*visee) : 0;
+        if (ligne == 0)
+            erreur("MATLAB:dbstop:InvalidInput",
+                   "No executable line found in '" + fichier +
+                       (locale.empty() ? "" : ">" + locale) + "'.");
+    }
+    it.debogueur.poser(fichier, ligne, condition, f ? f->fichier : std::string());
     return {};
 }
 
+// dbclear all ; dbclear in f [at n] ; dbclear if condition [id].
 FONCTION(fnDbclear) {
     INUTILISE
     if (args.empty() || args[0].versTexte() == "all") {
         it.debogueur.toutRetirer();
-        it.debogueur.arretSurErreur = false;
+        return {};
+    }
+    if (args[0].versTexte() == "if") {
+        std::string identifiant;
+        ArretSi& si = conditionNommee(it, args, 1, identifiant, "dbclear");
+        auto& ids = si.identifiants;
+        if (identifiant.empty()) si = ArretSi();
+        else ids.erase(std::remove(ids.begin(), ids.end(), identifiant), ids.end());
         return {};
     }
     std::string fichier;
@@ -196,52 +321,127 @@ FONCTION(fnDbclear) {
     return {};
 }
 
+// dbstatus [f] [-completenames] : un élément par fichier — « line : vector of
+// breakpoint line numbers » —, puis un par condition.
 FONCTION(fnDbstatus) {
-    INUTILISE
-    if (nargout > 0) {
-        const auto& points = it.debogueur.points;
-        Valeur s = Valeur::structureVide();
-        std::size_t n = std::max<std::size_t>(points.size(), 1);
-        s.dims = {1, (int)points.size()};
-        s.st = std::make_shared<ChampsStructure>();
-        s.st->ordre = {"name", "line", "cond"};
-        for (const auto& nom : s.st->ordre)
-            s.st->champs[nom] = std::vector<Valeur>(n, Valeur::vide());
-        for (std::size_t k = 0; k < points.size(); ++k) {
-            s.st->champs["name"][k] = Valeur::texte(points[k].fichier);
-            s.st->champs["line"][k] = Valeur::scalaire(points[k].ligne);
-            s.st->champs["cond"][k] = Valeur::texte(points[k].condition);
-        }
-        if (points.empty()) s.dims = {0, 0};
-        return {s};
+    std::string seul;
+    bool complets = false;
+    for (const auto& a : args) {
+        const std::string t = a.versTexte();
+        if (t == "-completenames") complets = true;
+        else seul = std::filesystem::path(t).stem().string();
     }
+    std::vector<std::vector<PointArret>> fichiers;
     for (const auto& p : it.debogueur.points) {
-        it.sortie() << "Breakpoint for " << p.fichier << " is on line " << p.ligne;
-        if (!p.condition.empty()) it.sortie() << " if " << p.condition;
-        it.sortie() << ".\n";
+        if (!seul.empty() && p.fichier != seul) continue;
+        auto groupe = std::find_if(fichiers.begin(), fichiers.end(),
+                                   [&](const auto& g) { return g[0].fichier == p.fichier; });
+        if (groupe == fichiers.end()) fichiers.push_back({p});
+        else groupe->push_back(p);
     }
-    return {};
+    for (auto& g : fichiers)
+        std::stable_sort(g.begin(), g.end(),
+                         [](const PointArret& a, const PointArret& b) { return a.ligne < b.ligne; });
+    // Une condition sans identifiant et la même avec des identifiants sont
+    // deux arrêts : l'un ne contient pas l'autre dans la structure.
+    struct Condition {
+        const char* nom;
+        std::vector<std::string> identifiants;
+    };
+    std::vector<Condition> conditions;
+    if (seul.empty()) {
+        const Debogueur& d = it.debogueur;
+        const std::pair<const char*, const ArretSi*> toutes[] = {
+            {"error", &d.erreurs}, {"caught error", &d.erreursAttrapees},
+            {"warning", &d.avertissements}};
+        for (const auto& c : toutes) {
+            if (c.second->tous) conditions.push_back({c.first, {}});
+            if (!c.second->identifiants.empty())
+                conditions.push_back({c.first, c.second->identifiants});
+        }
+    }
+    const auto nomDe = [&](const PointArret& p) {
+        return complets && !p.chemin.empty() ? p.chemin + ">" + p.fichier : p.fichier;
+    };
+    if (nargout == 0) {
+        std::ostream& s = it.sortie();
+        for (const auto& g : fichiers) {
+            s << (g.size() > 1 ? "Breakpoints for " : "Breakpoint for ") << nomDe(g[0])
+              << (g.size() > 1 ? " are on lines  " : " is on line ");
+            for (std::size_t k = 0; k < g.size(); ++k) s << (k ? ", " : "") << g[k].ligne;
+            s << ".\n";
+        }
+        for (const auto& c : conditions) {
+            if (c.identifiants.empty()) s << "Stop if " << c.nom << ".\n";
+            for (const auto& id : c.identifiants) s << "Stop if " << c.nom << " " << id << ".\n";
+        }
+        return {};
+    }
+    const std::size_t total = fichiers.size() + conditions.size();
+    Valeur s = Valeur::structureVide();
+    s.dims = {(int)total, 1};   // « returned as a m-by-1 structure »
+    s.st = std::make_shared<ChampsStructure>();
+    s.st->ordre = {"name", "file", "line", "anonymous", "expression", "cond", "identifier"};
+    for (const auto& nom : s.st->ordre)
+        s.st->champs[nom] = std::vector<Valeur>(total, Valeur::vide());
+    auto& champs = s.st->champs;
+    for (std::size_t k = 0; k < total; ++k) {
+        champs["name"][k] = champs["file"][k] = champs["cond"][k] = Valeur::texte("");
+        champs["expression"][k] = champs["identifier"][k] = Valeur::celluleDims({0, 0});
+        if (k < fichiers.size()) {
+            const auto& g = fichiers[k];
+            Valeur lignes = Valeur::matrice(1, (int)g.size()), anonymes = lignes;
+            std::vector<Valeur> textes;
+            for (std::size_t i = 0; i < g.size(); ++i) {
+                lignes.re[i] = g[i].ligne;
+                textes.push_back(Valeur::texte(g[i].condition));
+            }
+            champs["name"][k] = Valeur::texte(nomDe(g[0]));
+            champs["file"][k] = Valeur::texte(g[0].chemin);
+            champs["line"][k] = lignes;
+            champs["anonymous"][k] = anonymes;
+            champs["expression"][k] = Valeur::celluleLigne(textes);
+        } else {
+            const Condition& c = conditions[k - fichiers.size()];
+            std::vector<Valeur> ids;
+            for (const auto& id : c.identifiants) ids.push_back(Valeur::texte(id));
+            champs["cond"][k] = Valeur::texte(c.nom);
+            if (!ids.empty()) champs["identifier"][k] = Valeur::celluleLigne(ids);
+        }
+    }
+    return {s};
 }
 
+// dbstep, dbstep n, dbstep in, dbstep out.
 FONCTION(fnDbstep) {
     INUTILISE
+    Debogueur& d = it.debogueur;
     std::string mode = args.empty() ? std::string() : args[0].versTexte();
-    if (mode == "in") it.debogueur.action = ActionDebogueur::EntrerDedans;
-    else if (mode == "out") it.debogueur.action = ActionDebogueur::SortirDe;
-    else it.debogueur.action = ActionDebogueur::PasAPas;
-    it.debogueur.profondeurPause = it.profondeur();
+    d.pasRestants = 0;
+    if (mode == "in") {
+        d.action = ActionDebogueur::EntrerDedans;
+    } else if (mode == "out") {
+        d.action = ActionDebogueur::SortirDe;
+    } else {
+        if (!args.empty()) d.pasRestants = numeroDeLigne(args[0], "dbstep");
+        d.action = ActionDebogueur::PasAPas;
+    }
+    d.hauteurPause = (int)it.cadres.size();
+    d.reprise = true;
     return {};
 }
 
 FONCTION(fnDbcont) {
     INUTILISE
     it.debogueur.action = ActionDebogueur::Continuer;
+    it.debogueur.reprise = true;
     return {};
 }
 
 FONCTION(fnDbquit) {
     INUTILISE
     it.debogueur.action = ActionDebogueur::Quitter;
+    it.debogueur.reprise = true;
     return {};
 }
 
@@ -280,9 +480,7 @@ FONCTION(fnKeyboard) {
         it.sortie() << "K>> (keyboard : pas de console attachee, on continue)\n";
         return {};
     }
-    it.debogueur.enPause = true;
-    it.crochetArret(it, it.fichierExecute(), it.debogueur.ligneCourante);
-    it.debogueur.enPause = false;
+    it.arreterIci();
     return {};
 }
 

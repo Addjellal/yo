@@ -78,6 +78,9 @@ struct Portee {
     int nargin = 0;
     int nargout = 0;
     std::shared_ptr<FonctionUtilisateur> fonction;
+    // Le script qui s'exécute dans cette portée : il partage les variables de
+    // l'appelant, mais c'est son fichier à lui qui est en cours.
+    std::shared_ptr<FonctionUtilisateur> script;
     // Portée de la fonction englobante : une fonction imbriquée lit et écrit
     // les variables de son parent à travers ce chaînage.
     std::shared_ptr<Portee> englobante;
@@ -161,6 +164,9 @@ public:
 
     // --- exécution ---
     void executerTexte(const std::string& source, const std::string& origine);
+    // Exécute le fichier CHEMIN dans la portée courante, comme un appel par son
+    // nom : un script, ou une fonction sans argument.
+    void lancerChemin(const std::string& chemin);
     // ARGUMENTS va à la fonction principale d'un fichier de fonctions,
     // comme une application compilée par MATLAB reçoit sa ligne de commande.
     // TEXTE, s'il est donné, s'exécute à la place du contenu du fichier : une
@@ -177,6 +183,7 @@ public:
     // exception à la place : à préférer dans l'interpréteur.
     Flux suivreBloc(const NoeudPtr& b);
     Flux suivreInstruction(const NoeudPtr& n);
+    Flux suivreInstructionNue(const NoeudPtr& n);
     // Un opérateur sur des opérandes déjà évalués, objets compris.
     std::vector<Valeur> appliquerBinaire(const std::string& op, const Valeur& a, const Valeur& b);
     std::vector<Valeur> appliquerUnaire(const std::string& op, const Valeur& a);
@@ -237,6 +244,10 @@ public:
     const EntreeNative* natif(const std::string& nom) const;
     std::vector<std::string> nomsNatifs() const;
     std::shared_ptr<FonctionUtilisateur> fonctionFichier(const std::string& nom);
+    // Le fichier CHEMIN, lu et compilé, sans rien retenir ; nullptr pour une
+    // classe, qui devient connue.
+    std::shared_ptr<FonctionUtilisateur> chargerFichier(const std::string& nom,
+                                                        const std::string& chemin);
     const std::map<std::string, std::string>& indexFichiers() const { return indexM_; }
     // Range dans l'index les fonctions et classes d'un dossier « +paquet ».
     void indexerPaquet(const std::filesystem::path& dossier, const std::string& prefixe);
@@ -487,6 +498,14 @@ public:
     // --- profileur et débogueur (Deboguage.h) ---
     Profil profil;
     Debogueur debogueur;
+    // Les « try » en cours, et « eval(texte, secours) », qui en est un : une
+    // erreur qui naît dedans est attrapée.
+    int essaisEnCours = 0;
+    // Rend la main à l'utilisateur ici même, en pause, et repart à son
+    // ordre. « dbquit » lève InterruptionUtilisateur.
+    void arreterIci();
+    // Écrit l'avertissement, sauf s'il est éteint, et le note.
+    void avertir(const std::string& message, const std::string& id);
     // Appelé avant chaque instruction quand le débogueur est armé. Rend la
     // main quand l'utilisateur reprend l'exécution.
     std::function<void(Interpreteur&, const std::string& fichier, int ligne)> crochetArret;
@@ -516,6 +535,9 @@ public:
                        std::size_t k, const Valeur& v);
     std::size_t nomPointe(const std::string& nom, const std::vector<ElementAcces>& acces);
     std::string fichierExecute() const;
+    // Un point d'arrêt ou un pas demandé tombe-t-il sur cette ligne ?
+    bool arretDemande(int ligne);
+    void surveillerErreur(ErreurMatlab& e);
     Valeur substruct(const std::vector<ElementAcces>& chaine, std::size_t debut,
                      const Valeur* base);
     Valeur lireProprieteObjet(const Valeur& objet, const std::string& nom);
@@ -651,11 +673,13 @@ private:
     // La fonction NOM du dossier « private » que voit le fichier en cours,
     // ou nullptr.
     std::shared_ptr<FonctionUtilisateur> fonctionPrivee(const std::string& nom);
-    std::shared_ptr<FonctionUtilisateur> chargerFichier(const std::string& nom,
-                                                        const std::string& chemin);
     // Profondeur des exécutions de texte ou de fichier en cours : 0 avant
     // une commande tapée, ce qui la distingue d'un eval.
     int niveauExecution_ = 0;
+    // Le nombre de cadres au lancement du texte en cours — une commande tapée,
+    // un eval. Une instruction exécutée à cette hauteur vient du texte : son
+    // numéro de ligne n'est pas une ligne du fichier.
+    std::size_t cadresDuTexte_ = 0;
     std::map<std::string, std::shared_ptr<DefinitionClasse>> cacheClasses_;
     std::map<std::string, Valeur> cacheEnumerations_;
     // Met C dans le cache ; une autre définition du même nom s'oublie
@@ -695,6 +719,15 @@ struct GardePortee {
     Interpreteur& it;
     explicit GardePortee(Interpreteur& i, std::shared_ptr<Portee> p);
     ~GardePortee();
+};
+
+// Un « try » en cours, le temps de ce qu'il essaie.
+struct GardeEssai {
+    int& essais;
+    explicit GardeEssai(int& n) : essais(n) { ++essais; }
+    ~GardeEssai() { --essais; }
+    GardeEssai(const GardeEssai&) = delete;
+    GardeEssai& operator=(const GardeEssai&) = delete;
 };
 
 // Empile un cadre d'exécution — nom, fichier, ligne — pour la durée d'un

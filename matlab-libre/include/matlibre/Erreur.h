@@ -44,6 +44,9 @@ struct ErreurMatlab : std::runtime_error {
     // « throwAsCaller » lance l'erreur au nom de l'appelant : le cadre de la
     // fonction qui la lance, le premier traversé, ne s'inscrit pas.
     bool passerCadre = false;
+    // Le débogueur l'a vue naître : « dbstop if error » ne s'arrête qu'une
+    // fois, là où elle naît.
+    bool vue = false;
     // L'erreur sort du cadre C.
     void traverser(const CadreErreur& c) {
         if (pileFigee) return;
@@ -87,7 +90,12 @@ struct DemandeSortie { int code = 0; };
 //
 // L'interruption n'est PAS une ErreurMatlab : « try/catch » ne l'attrape
 // donc pas, exactement comme sous MATLAB.
-struct InterruptionUtilisateur {};
+//
+// « dbquit » s'en sert aussi : « The file being executed is not completed
+// and no result is returned. » ABANDON est alors vrai, et rien ne s'écrit.
+struct InterruptionUtilisateur {
+    bool abandon = false;
+};
 
 void poserDrapeauInterruption(std::atomic<bool>* drapeau);
 std::atomic<bool>* drapeauInterruption();

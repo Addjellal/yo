@@ -263,9 +263,7 @@ void Interpreteur::viderNettoyages() {
                 const std::string id = "MatLibre:delete:erreur";
                 const std::string message = "Error occurred while executing the delete method "
                                             "of class " + t.second.nomObjet + ": " + e.message;
-                noterAvertissement(message, id);
-                if (avertissementsActifs && !avertissementsEteints.count(id))
-                    erreurSortie() << "Warning: " << message << "\n";
+                avertir(message, id);
             } catch (...) {
             }
             t.second = Valeur();
@@ -1091,11 +1089,12 @@ const Interpreteur::ListePrivee* Interpreteur::listePrivee() {
     const Portee& p = *piles_.back();
     const FonctionUtilisateur* appelant = p.fonction.get();
     const std::uint64_t generation = generationFichiers.load(std::memory_order_relaxed);
-    // Un script lancé par RUN s'exécute dans la portée de l'appelant : c'est
-    // alors le fichier en cours qui dit où l'on est, comme pour mfilename.
-    const bool script = appelant && (appelant->script || appelant->nom == "<script>");
-    const std::string& fichier = appelant && !appelant->fichier.empty() &&
-                                         !(script && !fichierCourant.empty())
+    // Un script s'exécute dans la portée de l'appelant : c'est de son fichier
+    // que l'on part, et non de celui de la fonction qui l'a lancé.
+    const bool enveloppe = appelant && (appelant->script || appelant->nom == "<script>");
+    const std::string& fichier = p.script ? p.script->fichier
+                                 : appelant && !appelant->fichier.empty() &&
+                                         !(enveloppe && !fichierCourant.empty())
                                      ? appelant->fichier
                                      : fichierCourant;
     for (const MemoPrive& m : memoPrive_)
@@ -1350,6 +1349,7 @@ std::size_t Interpreteur::nomPointe(const std::string& nom,
 std::string Interpreteur::fichierExecute() const {
     for (auto it = piles_.rbegin(); it != piles_.rend(); ++it) {
         const auto& p = *it;
+        if (p && p->script) return p->script->fichier;
         if (p && p->fonction && !p->fonction->fichier.empty()) return p->fonction->fichier;
     }
     return fichierCourant;
@@ -1998,16 +1998,17 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         // rend ensuite -- les variables, elles, restent bien celles de
         // l'appelant.
         auto portee = piles_.back();
-        auto fonctionPrecedente = portee->fonction;
         struct RendrePortee {
             std::shared_ptr<Portee> portee;
-            std::shared_ptr<FonctionUtilisateur> fonction;
+            std::shared_ptr<FonctionUtilisateur> fonction, script;
             std::shared_ptr<const std::vector<std::string>> importations;
             ~RendrePortee() {
                 portee->fonction = fonction;
+                portee->script = script;
                 portee->importations = importations;
             }
-        } rendre{portee, fonctionPrecedente, portee->importations};
+        } rendre{portee, portee->fonction, portee->script, portee->importations};
+        portee->script = f;
         // « The import list scope is the script body » : ce qu'il importe ne
         // reste pas à l'appelant, dont il ne voit pas les importations.
         portee->importations = f->importations;
@@ -2134,15 +2135,14 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     exigerPile((int)piles_.size() + niveauExecution_);
     GardeNiveau niveau(niveauExecution_);
     // Les lignes du texte d'un « eval » ne sont pas celles du fichier : la
-    // pile d'une erreur nomme la ligne de l'appel.
-    struct GardeLigne {
-        std::vector<CadreErreur>& cadres;
-        std::size_t rang;
-        int ligne;
-        ~GardeLigne() {
-            if (rang && cadres.size() >= rang) cadres[rang - 1].ligne = ligne;
-        }
-    } gardeLigne{cadres, cadres.size(), cadres.empty() ? 0 : cadres.back().ligne};
+    // pile d'une erreur et DBSTACK nomment la ligne de l'appel, et un point
+    // d'arrêt n'y répond pas.
+    struct GardeTexte {
+        std::size_t& cible;
+        std::size_t precedent;
+        ~GardeTexte() { cible = precedent; }
+    } gardeTexte{cadresDuTexte_, cadresDuTexte_};
+    cadresDuTexte_ = cadres.size();
     UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions, origine[0] == '<' ? std::string() : origine);
@@ -2173,6 +2173,14 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
             if (profondeur() > 1) throw;
         }
     }
+}
+
+void Interpreteur::lancerChemin(const std::string& chemin) {
+    const std::string nom = fs::path(chemin).stem().string();
+    auto f = chargerFichier(nom, chemin);
+    if (!f) return;   // un fichier de classe : la voilà définie
+    std::vector<Valeur> rien;
+    appelerUtilisateur(f, rien, 0);
 }
 
 void Interpreteur::executerFichier(const std::string& donne,
@@ -2497,7 +2505,95 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
 // console s'arrêtait sur « Erreur interne », l'espace de travail perdu.
 // C'est une erreur comme une autre, que MATLAB lève et laisse attraper.
 // La demande n'a pas eu lieu : la mémoire n'est pas épuisée pour autant.
+// --- arrêts du débogueur --------------------------------------------------
+
+void Interpreteur::arreterIci() {
+    if (!crochetArret || debogueur.enPause) return;
+    struct Pause {
+        Debogueur& d;
+        explicit Pause(Debogueur& cible) : d(cible) { d.enPause = true; }
+        ~Pause() { d.enPause = false; }
+    };
+    debogueur.fichierCourant = fichierExecute();
+    debogueur.ligneCourante = cadres.empty() ? 0 : cadres.back().ligne;
+    debogueur.reprise = false;
+    {
+        Pause pause(debogueur);
+        crochetArret(*this, debogueur.fichierCourant, debogueur.ligneCourante);
+    }
+    if (debogueur.action == ActionDebogueur::Quitter) {
+        debogueur.action = ActionDebogueur::Continuer;
+        throw InterruptionUtilisateur{true};
+    }
+}
+
+bool Interpreteur::arretDemande(int ligne) {
+    const int hauteur = (int)cadres.size();
+    if (debogueur.finitPas(hauteur)) return true;
+    if (debogueur.passePoints(hauteur)) return false;
+    std::string nom;
+    for (std::size_t k = 0; k < debogueur.points.size(); ++k) {
+        if (debogueur.points[k].ligne != ligne) continue;
+        if (nom.empty()) nom = fs::path(fichierExecute()).stem().string();
+        if (debogueur.points[k].fichier != nom) continue;
+        const std::string texte = debogueur.points[k].condition;
+        if (texte.empty()) return true;
+        // La condition se lit dans l'espace de travail de la ligne, sans
+        // qu'un point d'arrêt l'interrompe. Une condition fautive arrête, et
+        // dit pourquoi : la page ne prévoit pas le cas.
+        struct SansArret {
+            Debogueur& d;
+            explicit SansArret(Debogueur& cible) : d(cible) { d.enPause = true; }
+            ~SansArret() { d.enPause = false; }
+        } sansArret(debogueur);
+        try {
+            const UniteCompilee u = compiler(texte, "<condition>");
+            if (!u.script || u.script->enfants.size() != 1 ||
+                u.script->enfants[0]->type != TypeN::Expression)
+                erreur("MATLAB:dbstop:InvalidInput", "'" + texte + "' is not an expression.");
+            if (evaluer(u.script->enfants[0]->enfants[0]).vrai()) return true;
+        } catch (const ErreurMatlab& e) {
+            erreurSortie() << "Error in the condition of the breakpoint at line " << ligne
+                           << " of " << nom << ": " << e.message << "\n";
+            return true;
+        }
+    }
+    return false;
+}
+
+// Une erreur vient de naître. « dbstop if error » : « Run-time error that
+// occurs outside a try/catch block » ; « if caught error » : « within the try
+// portion of a try/catch block ».
+void Interpreteur::surveillerErreur(ErreurMatlab& e) {
+    if (e.vue || debogueur.enPause || !crochetArret) return;
+    e.vue = true;
+    if (cadres.empty()) return;   // tapée à l'invite : il n'y a rien à inspecter
+    const ArretSi& si = essaisEnCours > 0 ? debogueur.erreursAttrapees : debogueur.erreurs;
+    if (!si.vise(e.identifiant)) return;
+    ErreurMatlab ici = e;   // le message et la ligne, comme si rien ne l'attrapait
+    ici.traverser(cadres.back());
+    erreurSortie() << rapportErreur(ici);
+    arreterIci();
+}
+
+void Interpreteur::avertir(const std::string& message, const std::string& id) {
+    noterAvertissement(message, id);
+    if (!avertissementsActifs || avertissementsEteints.count(id)) return;
+    erreurSortie() << "Warning: " << message << "\n";
+    if (debogueur.avertissements.vise(id) && !cadres.empty()) arreterIci();
+}
+
 Interpreteur::Flux Interpreteur::suivreInstruction(const NoeudPtr& n) {
+    if (!debogueur.surveilleErreurs()) return suivreInstructionNue(n);
+    try {
+        return suivreInstructionNue(n);
+    } catch (ErreurMatlab& e) {
+        surveillerErreur(e);
+        throw;
+    }
+}
+
+Interpreteur::Flux Interpreteur::suivreInstructionNue(const NoeudPtr& n) {
     try {
         const Flux flux = executerInstructionBrute(n);
         executerNettoyages();   // « clear c », « c = [] »
@@ -2517,22 +2613,13 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
     verifierInterruption();
     // Ou l'on en est : une ecriture d'entier, pour que le message d'erreur
     // puisse nommer la ligne.
-    if (n->ligne > 0 && !cadres.empty()) cadres.back().ligne = n->ligne;
+    const bool duFichier = cadres.size() != cadresDuTexte_ && n->ligne > 0;
+    if (duFichier) cadres.back().ligne = n->ligne;
     // Profileur et débogueur : deux tests de booléen quand ils sont éteints.
-    if (profil.actif) profil.compterLigne(fichierExecute(), n->ligne);
+    if (profil.actif && duFichier) profil.compterLigne(fichierExecute(), n->ligne);
     if ((debogueur.actif || debogueur.action != ActionDebogueur::Continuer) &&
-        crochetArret && n->ligne > 0) {
-        std::string fichier = fichierExecute();
-        if (debogueur.doitArreter(fichier, n->ligne, profondeur())) {
-            debogueur.enPause = true;
-            debogueur.fichierCourant = fichier;
-            debogueur.ligneCourante = n->ligne;
-            crochetArret(*this, fichier, n->ligne);
-            debogueur.enPause = false;
-            if (debogueur.action == ActionDebogueur::Quitter)
-                return Flux::Retour;
-        }
-    }
+        crochetArret && duFichier && !debogueur.enPause && arretDemande(n->ligne))
+        arreterIci();
     switch (n->type) {
         case TypeN::Rien:
             return Flux::Suite;
@@ -2853,6 +2940,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 return fin != Flux::Suite ? fin : flux;
             }
             try {
+                GardeEssai essai(essaisEnCours);
                 return suivreBloc(n->enfants[0]);
             } catch (ErreurMatlab& e) {
                 dernierIdentifiant = e.identifiant;
