@@ -145,6 +145,9 @@ classdef tf
             if nargin < 3
                 Ts = 0;
             end
+            if ndims(num) > 2 || ndims(den) > 2
+                ss.refuserTableau();
+            end
             sys.num = num(:).';
             sys.den = den(:).';
             sys.Ts = Ts;
@@ -247,6 +250,28 @@ classdef tf
                 modeles{k} = ss(varargin{k});
             end
             r = vertcat(modeles{:});
+        end
+
+        % Une propriété s'écrit. « SYS(:,:,K) = AUTRE » demande un tableau de
+        % modèles, que MatLibre n'a pas : sans ce refus, l'affectation
+        % faisait un tableau d'objets que rien d'autre ne savait lire.
+        function sys = subsasgn(sys, s, v)
+            if ~strcmp(s(1).type, '.')
+                error('MatLibre:lti:indexedAssignment', ...
+                      ['MatLibre does not support arrays of models nor assignment into ' ...
+                       'a model by index. Keep several models in a cell array, ' ...
+                       '{G1, G2}; assemble channels with [G11 G12; G21 G22].']);
+            end
+            sys = builtin('subsasgn', sys, s, v);
+        end
+
+        function r = cat(dim, varargin)
+            switch dim
+                case 1, r = vertcat(varargin{:});
+                case 2, r = horzcat(varargin{:});
+                otherwise
+                    ss.refuserTableau();
+            end
         end
 
         % NORM(SYS) est la norme H2 -- l'energie de la reponse

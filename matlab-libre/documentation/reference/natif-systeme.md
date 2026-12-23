@@ -172,6 +172,11 @@ DELETE  Supprime un fichier ou un objet.
     méthode delete s'exécute s'il en a une, puis aucune de ses copies ne
     vaut plus rien (ISVALID rend faux). Le supprimer de nouveau ne fait
     rien.
+    La méthode delete d'un objet « handle » s'exécute aussi d'elle-même
+    quand sa dernière référence disparaît : CLEAR, une autre valeur, la fin
+    de la fonction. Celles des superclasses suivent. Elle n'a qu'un argument,
+    l'objet, et pas de sortie ; Sealed ou Static, elle n'est appelée que par
+    DELETE(H).
 
     Syntaxe
        delete(nom)
@@ -647,7 +652,8 @@ MEXEXT  Extension des fichiers MEX de la plate-forme.
 ```
 MFILENAME  Nom du fichier en cours d'exécution.
     MFILENAME rend le nom sans extension du script ou de la fonction qui
-    l'appelle, et le texte vide à l'invite.
+    l'appelle, et le texte vide à l'invite. Dans un script lancé par une
+    fonction, c'est le nom du script.
     MFILENAME('fullpath') rend le chemin complet, sans extension.
 
     Syntaxe

@@ -1062,14 +1062,15 @@ FONCTION(fnFind) {
         return {fabriquer(idx)};
     }
     int l = v.nlignes();
-    std::vector<double> is, js, vs;
+    std::vector<double> is, js;
     for (auto k : trouves) {
         is.push_back((double)(k % (std::size_t)std::max(1, l) + 1));
         js.push_back((double)(k / (std::size_t)std::max(1, l) + 1));
-        vs.push_back(v.re[k]);
     }
     if (nargout == 2) return {fabriquer(is), fabriquer(js)};
-    return {fabriquer(is), fabriquer(js), fabriquer(vs)};
+    Valeur i = fabriquer(is);
+    const Dims forme = i.dims;
+    return {i, fabriquer(js), cueillir(v, trouves, forme)};
 }
 
 FONCTION(fnAny) {
@@ -1438,15 +1439,27 @@ FONCTION(fnUnique) {
     if (sontPoignees(args[0])) return rangerPoignees(it, "unique", args, nargout);
     exigerSansObjet(args[0], "unique");
     const Valeur& v = args[0];
-    bool stable = false;
-    bool parLignes = false;
-    for (std::size_t k = 1; k < args.size(); ++k)
-        if (args[k].estTexte() || args[k].estChaine()) {
-            std::string opt = args[k].versTexte();
-            if (opt == "stable") stable = true;
-            if (opt == "rows") parLignes = true;
-        }
-    if (parLignes) return uniqueParLignes(v, stable, nargout);
+    bool stable = false, parLignes = false, derniers = false;
+    for (std::size_t k = 1; k < args.size(); ++k) {
+        const std::string opt =
+            args[k].estTexte() || args[k].estChaine() ? args[k].versTexte() : std::string();
+        if (opt == "stable" || opt == "sorted") stable = opt == "stable";
+        else if (opt == "first" || opt == "last") derniers = opt == "last";
+        else if (opt == "rows") parLignes = true;
+        else
+            erreur("MATLAB:UNIQUE:UnknownInput",
+                   "MatLibre supports the options 'rows', 'stable', 'sorted', 'first' and "
+                   "'last' of unique.");
+    }
+    // IA désigne la première occurrence de chaque valeur, ou la dernière.
+    auto rendre = [&](std::vector<Valeur> r) {
+        if (derniers)
+            for (std::size_t k = 0; k < r[2].re.size(); ++k)
+                r[1].re[(std::size_t)r[2].re[k] - 1] = (double)(k + 1);
+        r.resize((std::size_t)std::min(3, std::max(1, nargout)));
+        return r;
+    };
+    if (parLignes) return rendre(uniqueParLignes(v, stable, derniers ? 3 : nargout));
     std::size_t n = v.nelem();
     std::vector<std::size_t> ordre(n);
     std::iota(ordre.begin(), ordre.end(), 0);
@@ -1541,8 +1554,7 @@ FONCTION(fnUnique) {
     // l'entree : c'est la regle de MATLAB, et elle compte — « x(ia) »
     // rendait une ligne la ou le code appelant attendait une colonne.
     if (nargout <= 1) return {u};
-    if (nargout == 2) return {u, Valeur::colonne(ia)};
-    return {u, Valeur::colonne(ia), Valeur::colonne(ic)};
+    return rendre({u, Valeur::colonne(ia), Valeur::colonne(ic)});
 }
 
 // ---------------------------------------------- union, intersect, setdiff
@@ -1882,31 +1894,29 @@ FONCTION(fnSetdiff) {
 FONCTION(fnDiag) {
     INUTILISE
     exigerArguments(args, 1, 2, "diag");
-    const Valeur& v = enDouble(args[0]);
+    // « diag(v) […] with the elements of vector v on the main diagonal » : ces
+    // éléments gardent leur classe, logique, caractère ou entier.
+    enDouble(args[0]);
+    const Valeur v = args[0].classe == Classe::Chaine ? enDouble(args[0]) : args[0];
     int k = args.size() > 1 ? (int)args[1].scal() : 0;
+    std::vector<std::size_t> rangs;
     if (v.estVecteur() || v.estScalaire()) {
         int n = (int)v.nelem() + std::abs(k);
-        Valeur r = Valeur::matrice(n, n);
-        if (v.estComplexe()) r.assurerImaginaire();
+        rangs.assign((std::size_t)n * (std::size_t)n, HORS);
         for (std::size_t i = 0; i < v.nelem(); ++i) {
             int li = (int)i + (k < 0 ? -k : 0);
             int co = (int)i + (k > 0 ? k : 0);
-            r.re[(std::size_t)li + (std::size_t)co * n] = v.re[i];
-            if (v.estComplexe()) r.im[(std::size_t)li + (std::size_t)co * n] = v.im[i];
+            rangs[(std::size_t)li + (std::size_t)co * (std::size_t)n] = i;
         }
-        return {r};
+        return {cueillir(v, rangs, {n, n})};
     }
     int l = v.nlignes(), c = v.ncolonnes();
-    std::vector<double> d, di;
     for (int i = 0; i < l; ++i) {
         int j = i + k;
         if (j < 0 || j >= c) continue;
-        d.push_back(v.re[(std::size_t)i + (std::size_t)j * l]);
-        if (v.estComplexe()) di.push_back(v.im[(std::size_t)i + (std::size_t)j * l]);
+        rangs.push_back((std::size_t)i + (std::size_t)j * (std::size_t)l);
     }
-    Valeur r = Valeur::colonne(d);
-    if (!di.empty()) r.im = di;
-    return {r};
+    return {cueillir(v, rangs, {(int)rangs.size(), rangs.empty() ? 0 : 1})};
 }
 
 FONCTION(fnTriu) {
@@ -1922,6 +1932,12 @@ FONCTION(fnTriu) {
                 v.re[(std::size_t)i + (std::size_t)j * l] = 0;
                 if (!v.im.empty()) v.im[(std::size_t)i + (std::size_t)j * l] = 0;
             }
+    if (aEntiers64(args[0])) {
+        std::vector<Int128> exacts(v.re.size());
+        for (std::size_t p = 0; p < exacts.size(); ++p)
+            exacts[p] = v.re[p] == 0 ? 0 : entierExact(args[0], p);
+        poserEntiers64(v, exacts);
+    }
     return {v};
 }
 
@@ -1938,6 +1954,12 @@ FONCTION(fnTril) {
                 v.re[(std::size_t)i + (std::size_t)j * l] = 0;
                 if (!v.im.empty()) v.im[(std::size_t)i + (std::size_t)j * l] = 0;
             }
+    if (aEntiers64(args[0])) {
+        std::vector<Int128> exacts(v.re.size());
+        for (std::size_t p = 0; p < exacts.size(); ++p)
+            exacts[p] = v.re[p] == 0 ? 0 : entierExact(args[0], p);
+        poserEntiers64(v, exacts);
+    }
     return {v};
 }
 
@@ -1947,6 +1969,23 @@ FONCTION(fnKron) {
     const Valeur& a = enDouble(args[0]);
     const Valeur& b = enDouble(args[1]);
     int la = a.nlignes(), ca = a.ncolonnes(), lb = b.nlignes(), cb = b.ncolonnes();
+    if (classeEntiere(a.classe) || classeEntiere(b.classe) || a.classe == Classe::Simple ||
+        b.classe == Classe::Simple) {
+        // Chaque élément est un produit de MATLAB : sa classe, sa saturation,
+        // ses 64 bits exacts.
+        const Dims rd{la * lb, ca * cb};
+        std::vector<std::size_t> ra, rb;
+        ra.reserve(produitDims(rd));
+        rb.reserve(produitDims(rd));
+        for (int j = 0; j < ca; ++j)
+            for (int q = 0; q < cb; ++q)
+                for (int i = 0; i < la; ++i)
+                    for (int p = 0; p < lb; ++p) {
+                        ra.push_back((std::size_t)i + (std::size_t)j * (std::size_t)la);
+                        rb.push_back((std::size_t)p + (std::size_t)q * (std::size_t)lb);
+                    }
+        return {operationBinaire(".*", cueillir(a, ra, rd), cueillir(b, rb, rd))};
+    }
     Valeur r = Valeur::matrice(la * lb, ca * cb);
     // Un facteur complexe donne un produit complexe : (x+iy)(u+iv).
     bool complexe = a.estComplexe() || b.estComplexe();

@@ -34,6 +34,8 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
             arite = 0;
         case {'True', 'False', 'Empty', 'NotEmpty', 'ReturnsTrue', 'WarningFree'}
             arite = 1;
+        case 'Throws'   % la contrainte Throws : la fonction, l'erreur, ses causes
+            arite = 4;
         otherwise
             arite = 2;
     end
@@ -194,8 +196,9 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
                              bloc('Actual Value', a, ''), bloc('Expected Substring', motif, '')];
                 end
             end
-        case 'Error'
-            [reussi, cadre, sorties] = verifierErreur(valeurs{1}, valeurs{2}, nsorties);
+        case {'Error', 'Throws'}
+            [reussi, cadre, sorties] = verifierErreur(valeurs{1}, valeurs{2}, nsorties, ...
+                                                      valeurs{3:end});
         case {'Warning', 'WarningFree'}
             if strcmp(nom, 'Warning')
                 attendus = cellstr(valeurs{2});
@@ -491,7 +494,14 @@ end
 
 % ------------------------------------------------- erreurs, avertissements
 
-function [ok, cadre, sorties] = verifierErreur(f, attendu, n)
+function [ok, cadre, sorties] = verifierErreur(f, attendu, n, causes, ensemble)
+% CAUSES, celles que l'erreur doit porter, où que ce soit dans l'arbre de ses
+% causes (« the exception tree ») ; ENSEMBLE, vrai si elle n'en porte pas
+% d'autre.
+    if nargin < 5
+        causes = {};
+        ensemble = false;
+    end
     sorties = cell(1, n);
     cadre = {};
     if ~isa(f, 'function_handle')
@@ -528,8 +538,21 @@ function [ok, cadre, sorties] = verifierErreur(f, attendu, n)
         ok = isa(err, classe);
     end
     if ok
+        [ok, raisons] = causesTrouvees(err, causes, ensemble);
+    else
+        raisons = {'--> The function threw the wrong exception.', '    ', ...
+                   '    Actual Exception:', ['        ''' err.identifier ''''], ...
+                   '    Expected Exception:', ['        ' texteAttendu]};
+        causes = {};
+        ensemble = false;
+    end
+    if ok
         sorties(:) = {missing};
         return;
+    end
+    texteEvalue = func2str(f);
+    if texteEvalue(1) ~= '@'
+        texteEvalue = ['@' texteEvalue];
     end
     rapport = {};
     cadreTests = fileparts(fileparts(mfilename('fullpath')));
@@ -537,13 +560,72 @@ function [ok, cadre, sorties] = verifierErreur(f, attendu, n)
             ~strncmp(err.stack(1).file, cadreTests, numel(cadreTests))
         rapport{end + 1} = sprintf('Error using %s (line %d)', err.stack(1).name, ...
                                    err.stack(1).line);
+    elseif strncmp(texteEvalue, '@(', 2)
+        rapport{end + 1} = ['Error using ' texteEvalue];
     end
-    rapport = [rapport, decouper(err.message)];
-    cadre = [{'--> The function threw the wrong exception.', '    ', '    Actual Exception:', ...
-              ['        ''' err.identifier ''''], '    Expected Exception:', ...
-              ['        ' texteAttendu], '--> Actual Error Report:'}, ...
-             retrait(rapport, '        '), ...
-             {''}, fonctionEvaluee(f)];
+    % Le message et les causes, sans la pile, qui est celle du cadre de tests.
+    nue = MException(err.identifier, '%s', err.message);
+    for k = 1:numel(err.cause)
+        nue = addCause(nue, err.cause{k});
+    end
+    rapport = [rapport, decouper(getReport(nue))];
+    cadre = [raisons, {'--> Actual Error Report:'}, retrait(rapport, '        '), {''}];
+    if ~isempty(causes) || ensemble
+        cadre = [cadre, {'Actual Error Structure:'}, arbreErreur(err, '    ', ''), {''}];
+    end
+    cadre = [cadre, fonctionEvaluee(f)];
+end
+
+function [ok, raisons] = causesTrouvees(err, attendues, ensemble)
+    portees = arbreCauses(err);
+    trouvees = false(1, numel(attendues));
+    admises = false(1, numel(portees));
+    for k = 1:numel(attendues)
+        if isstruct(attendues)
+            memes = cellfun(@(c) isa(c, attendues(k).Name), portees);
+        else
+            memes = cellfun(@(c) strcmp(c.identifier, attendues{k}), portees);
+        end
+        trouvees(k) = any(memes);
+        admises = admises | memes;
+    end
+    raisons = {};
+    if ~all(trouvees)
+        raisons = {'--> The following causes were not found in the exception tree:'};
+        for k = find(~trouvees)
+            if isstruct(attendues)
+                raisons{end + 1} = ['    --> ?' attendues(k).Name]; %#ok<AGROW>
+            else
+                raisons{end + 1} = ['    --> ''' attendues{k} '''']; %#ok<AGROW>
+            end
+        end
+    end
+    if ensemble && ~all(admises)
+        raisons{end + 1} = ['--> The following causes were unexpectedly found in the ' ...
+                            'exception tree:'];
+        for k = find(~admises)
+            raisons{end + 1} = ['    --> ''' portees{k}.identifier '''']; %#ok<AGROW>
+        end
+    end
+    ok = isempty(raisons);
+end
+
+function causes = arbreCauses(err)
+% Les causes de ERR, chacune suivie des siennes.
+    causes = {};
+    for k = 1:numel(err.cause)
+        causes = [causes, err.cause(k), arbreCauses(err.cause{k})]; %#ok<AGROW>
+    end
+end
+
+function lignes = arbreErreur(err, marge, fleche)
+    lignes = {[marge fleche '?' class(err) ' ''' err.identifier '''']};
+    if ~isempty(fleche)
+        marge = [marge '    '];
+    end
+    for k = 1:numel(err.cause)
+        lignes = [lignes, arbreErreur(err.cause{k}, marge, '--> ')]; %#ok<AGROW>
+    end
 end
 
 function [ok, cadre, sorties] = verifierAvertissement(f, attendus, aucun, n)

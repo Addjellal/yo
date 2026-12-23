@@ -1865,6 +1865,35 @@ sp = add_block(sp, 'signalspecification', 'spec', 'Dimensions', 3, 'OutDataTypeS
 sp = add_line(add_line(add_block(sp, 'outport', 'y'), 'spec', 'y'), 'u', 'spec');
 r = sim(sp, 1);
 assert(isequal(r.yout(end, :), [1 2 3]), 'Signal Specification laisse passer');
+% ... et la période : celle de l'entrée, qu'il ne change pas ; une source qui
+% hérite la prend de lui.
+ps = new_system('periode');
+ps = add_block(ps, 'sine', 'u', 'SampleTime', [0.2 0.1]);
+ps = add_block(ps, 'signalspecification', 'spec', 'SampleTime', [0.2 0.1]);
+ps = add_line(add_line(add_block(ps, 'outport', 'y'), 'spec', 'y'), 'u', 'spec');
+r = sim(ps, 1);
+sansSpec = sim(set_param(ps, 'spec', 'SampleTime', -1), 1);
+assert(isequal(r.yout, sansSpec.yout), 'la meme periode laisse passer');
+continu = set_param(set_param(ps, 'u', 'SampleTime', 0), 'spec', 'SampleTime', 0);
+sim(continu, 1);
+compteur = new_system('herite');
+compteur = add_block(compteur, 'counterfreerunning', 'u');
+compteur = add_block(compteur, 'signalspecification', 'spec', 'SampleTime', 0.25);
+compteur = add_line(add_line(add_block(compteur, 'outport', 'y'), 'spec', 'y'), 'u', 'spec');
+compteur = set_param(compteur, 'InheritedTsInSrcMsg', 'none');
+r = sim(compteur, 1);
+assert(max(r.yout) == 4, 'la source prend la periode annoncee');
+% Une autre periode : SigSpecEnsureSampleTimeMsg avertit, et le signal passe
+% comme il est, sans etre reechantillonne. Une constante va avec toutes.
+lastwarn('');
+evalc('r = sim(set_param(ps, ''spec'', ''SampleTime'', 0.4), 1);');
+[~, idPeriode] = lastwarn();
+assert(strcmp(idPeriode, 'Simulink:SampleTime:SignalSpecificationMismatch'), idPeriode);
+assert(isequal(r.yout, sansSpec.yout), 'le signal n''est pas reechantillonne');
+lastwarn('');
+r = sim(set_param(sp, 'spec', 'SampleTime', 0.1), 1);
+assert(isempty(lastwarn()) && isequal(r.yout(end, :), [1 2 3]), 'une constante va avec 0.1');
+ps = set_param(ps, 'SigSpecEnsureSampleTimeMsg', 'error');
 
 casErreurs = {
     @() sim(set_param(lu, 'ff', 'FileName', 'absent_introuvable.mat'), 1), ...
@@ -1889,6 +1918,14 @@ casErreurs = {
         'Simulink:blocks:SignalSpecificationDimensions', 'specification/spec'
     @() sim(set_param(sp, 'spec', 'OutDataTypeStr', 'int8'), 1), ...
         'Simulink:DataType:SignalSpecificationMismatch', 'specification/spec'
+    @() sim(set_param(ps, 'spec', 'SampleTime', 0.1), 1), ...
+        'Simulink:SampleTime:SignalSpecificationMismatch', 'sample time 0.1, and its input has [0.2 0.1]'
+    @() sim(set_param(ps, 'spec', 'SampleTime', 0.2), 1), ...
+        'Simulink:SampleTime:SignalSpecificationMismatch', 'periode/spec'
+    @() sim(set_param(ps, 'spec', 'SampleTime', 0), 1), ...
+        'Simulink:SampleTime:SignalSpecificationMismatch', 'periode/spec'
+    @() sim(set_param(ps, 'spec', 'SampleTime', Inf), 1), ...
+        'Simulink:SampleTime:SignalSpecificationMismatch', 'periode/spec'
     };
 for kE = 1:size(casErreurs, 1)
     vu = '';

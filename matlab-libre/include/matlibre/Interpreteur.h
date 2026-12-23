@@ -41,13 +41,30 @@ struct Portee;
 // ses copies ; quand la dernière disparaît — la fonction se termine, la
 // variable est effacée ou reçoit autre chose —, la tâche entre dans cette
 // file. Elle n'est pas exécutée sur-le-champ : l'objet peut disparaître au
-// milieu d'une écriture dans une table de variables.
+// milieu d'une écriture dans une table de variables. Les objets « handle »
+// dont la classe a une méthode delete y entrent eux-mêmes (Destructeur).
 struct FileNettoyages {
     std::mutex verrou;
     std::vector<std::pair<unsigned long, Valeur>> taches;   // rang de création, tâche
     std::atomic<bool> enAttente{false};
+    std::atomic<bool> fermee{false};   // l'interpréteur a disparu
     std::atomic<long> vivants{0};
     std::atomic<unsigned long> rang{0};
+};
+
+// Le suppresseur de l'état d'un objet « handle » dont la classe a une méthode
+// delete. Un objet finit quand il n'est « no longer referenced anywhere »
+// (page « Handle Class Destructor ») : à la dernière référence qui tombe,
+// l'état, que FOND possède encore, part dans la file des nettoyages, où
+// delete le recevra entier. Les références faibles prises sur l'objet sont
+// mortes à ce moment-là ; celle qui doit durer jusqu'à delete se prend sur
+// FOND.
+struct Destructeur {
+    std::shared_ptr<FileNettoyages> file;
+    std::shared_ptr<ChampsStructure> fond;
+    std::string classe;
+    unsigned long rang;
+    void operator()(ChampsStructure*);
 };
 
 struct Portee {
@@ -61,6 +78,9 @@ struct Portee {
     int nargin = 0;
     int nargout = 0;
     std::shared_ptr<FonctionUtilisateur> fonction;
+    // Le script qui s'exécute dans cette portée : il partage les variables de
+    // l'appelant, mais c'est son fichier à lui qui est en cours.
+    std::shared_ptr<FonctionUtilisateur> script;
     // Portée de la fonction englobante : une fonction imbriquée lit et écrit
     // les variables de son parent à travers ce chaînage.
     std::shared_ptr<Portee> englobante;
@@ -144,6 +164,9 @@ public:
 
     // --- exécution ---
     void executerTexte(const std::string& source, const std::string& origine);
+    // Exécute le fichier CHEMIN dans la portée courante, comme un appel par son
+    // nom : un script, ou une fonction sans argument.
+    void lancerChemin(const std::string& chemin);
     // ARGUMENTS va à la fonction principale d'un fichier de fonctions,
     // comme une application compilée par MATLAB reçoit sa ligne de commande.
     // TEXTE, s'il est donné, s'exécute à la place du contenu du fichier : une
@@ -160,6 +183,7 @@ public:
     // exception à la place : à préférer dans l'interpréteur.
     Flux suivreBloc(const NoeudPtr& b);
     Flux suivreInstruction(const NoeudPtr& n);
+    Flux suivreInstructionNue(const NoeudPtr& n);
     // Un opérateur sur des opérandes déjà évalués, objets compris.
     std::vector<Valeur> appliquerBinaire(const std::string& op, const Valeur& a, const Valeur& b);
     std::vector<Valeur> appliquerUnaire(const std::string& op, const Valeur& a);
@@ -220,6 +244,10 @@ public:
     const EntreeNative* natif(const std::string& nom) const;
     std::vector<std::string> nomsNatifs() const;
     std::shared_ptr<FonctionUtilisateur> fonctionFichier(const std::string& nom);
+    // Le fichier CHEMIN, lu et compilé, sans rien retenir ; nullptr pour une
+    // classe, qui devient connue.
+    std::shared_ptr<FonctionUtilisateur> chargerFichier(const std::string& nom,
+                                                        const std::string& chemin);
     const std::map<std::string, std::string>& indexFichiers() const { return indexM_; }
     // Range dans l'index les fonctions et classes d'un dossier « +paquet ».
     void indexerPaquet(const std::filesystem::path& dossier, const std::string& prefixe);
@@ -253,10 +281,22 @@ public:
     std::string correctionCommande(const ErreurMatlab& e, const std::string& commande) const;
     // Le veilleur d'un objet onCleanup : TACHE s'exécute après lui.
     std::shared_ptr<void> veillerNettoyage(const Valeur& tache);
+    // La méthode delete d'OBJET, un objet « handle », s'appellera quand sa
+    // dernière référence tombera. Ne fait rien si sa classe n'en a pas.
+    void veillerDestruction(Valeur& objet);
     // Exécute les tâches dont l'objet a disparu, de la dernière créée à la
     // première.
     void executerNettoyages() {
         if (nettoyages_->enAttente.load(std::memory_order_relaxed)) viderNettoyages();
+    }
+    // Relève l'arrêt — « dbquit », Ctrl-C, « exit » — demandé pendant un
+    // nettoyage. Celui-ci s'exécute souvent depuis un destructeur C++, d'où
+    // aucune exception ne sort : l'arrêt attend qu'on en soit sorti.
+    void leverArretReporte() {
+        if (!arretReporte_) return;
+        const std::exception_ptr arret = arretReporte_;
+        arretReporte_ = nullptr;
+        std::rethrow_exception(arret);
     }
     std::shared_ptr<DefinitionClasse> classeDefinie(const std::string& nom);
     // Verse dans une classe ce qu'elle tient de ses parents : proprietes,
@@ -436,6 +476,15 @@ public:
         if (ecoutesAvertissements > 0) avertissementsNotes.emplace_back(id, message);
     }
     Valeur derniereErreur;
+    // La dernière erreur que rien n'a attrapée, pour « MException.last » ;
+    // la console et le bureau la notent quand ils l'écrivent.
+    Valeur derniereException;
+    // L'objet MException — ou d'une classe qui en dérive — de l'erreur E,
+    // avec sa pile, telle que « catch » le rend ; et l'erreur d'un tel objet,
+    // prête à être relancée ou racontée.
+    Valeur objetErreur(const ErreurMatlab& e) const;
+    static ErreurMatlab erreurDe(const Valeur& objet);
+    bool estException(const Valeur& v);
     std::set<std::string> avertissementsEteints;
     bool avertissementsActifs = true;
     std::map<int, std::shared_ptr<Figure>> figures;
@@ -458,6 +507,14 @@ public:
     // --- profileur et débogueur (Deboguage.h) ---
     Profil profil;
     Debogueur debogueur;
+    // Les « try » en cours, et « eval(texte, secours) », qui en est un : une
+    // erreur qui naît dedans est attrapée.
+    int essaisEnCours = 0;
+    // Rend la main à l'utilisateur ici même, en pause, et repart à son
+    // ordre. « dbquit » lève InterruptionUtilisateur.
+    void arreterIci();
+    // Écrit l'avertissement, sauf s'il est éteint, et le note.
+    void avertir(const std::string& message, const std::string& id);
     // Appelé avant chaque instruction quand le débogueur est armé. Rend la
     // main quand l'utilisateur reprend l'exécution.
     std::function<void(Interpreteur&, const std::string& fichier, int ligne)> crochetArret;
@@ -487,6 +544,9 @@ public:
                        std::size_t k, const Valeur& v);
     std::size_t nomPointe(const std::string& nom, const std::vector<ElementAcces>& acces);
     std::string fichierExecute() const;
+    // Un point d'arrêt ou un pas demandé tombe-t-il sur cette ligne ?
+    bool arretDemande(int ligne);
+    void surveillerErreur(ErreurMatlab& e);
     Valeur substruct(const std::vector<ElementAcces>& chaine, std::size_t debut,
                      const Valeur* base);
     Valeur lireProprieteObjet(const Valeur& objet, const std::string& nom);
@@ -557,6 +617,18 @@ public:
 private:
     std::shared_ptr<FileNettoyages> nettoyages_ = std::make_shared<FileNettoyages>();
     void viderNettoyages();
+    std::exception_ptr arretReporte_;
+    // Le corps d'appelerUtilisateur, sa portée empilée puis dépilée.
+    std::vector<Valeur> executerFonction(const std::shared_ptr<FonctionUtilisateur>& f,
+                                         std::vector<Valeur>& args, int nargout);
+    // La destruction d'un objet : l'événement ObjectBeingDestroyed, puis les
+    // méthodes delete de la classe et de ses ancêtres. PREMIERE, si elle est
+    // donnée, est celle qu'un appel explicite a trouvée, ARGS ses arguments.
+    void detruireObjet(Valeur objet, const std::shared_ptr<FonctionUtilisateur>& premiere,
+                       std::vector<Valeur>& args);
+    // Les classes dont la méthode delete a déjà reçu l'objet, le temps de sa
+    // destruction : « delete@Parent(obj) » ne la fait pas appeler deux fois.
+    std::map<const ChampsStructure*, std::set<std::string>> destructions_;
     // Le corps de suivreInstruction : celle-ci n'y ajoute que la
     // conversion d'un manque de mémoire en erreur MATLAB.
     Flux executerInstructionBrute(const NoeudPtr& n);
@@ -614,11 +686,13 @@ private:
     // La fonction NOM du dossier « private » que voit le fichier en cours,
     // ou nullptr.
     std::shared_ptr<FonctionUtilisateur> fonctionPrivee(const std::string& nom);
-    std::shared_ptr<FonctionUtilisateur> chargerFichier(const std::string& nom,
-                                                        const std::string& chemin);
     // Profondeur des exécutions de texte ou de fichier en cours : 0 avant
     // une commande tapée, ce qui la distingue d'un eval.
     int niveauExecution_ = 0;
+    // Le nombre de cadres au lancement du texte en cours — une commande tapée,
+    // un eval. Une instruction exécutée à cette hauteur vient du texte : son
+    // numéro de ligne n'est pas une ligne du fichier.
+    std::size_t cadresDuTexte_ = 0;
     std::map<std::string, std::shared_ptr<DefinitionClasse>> cacheClasses_;
     std::map<std::string, Valeur> cacheEnumerations_;
     // Met C dans le cache ; une autre définition du même nom s'oublie
@@ -654,10 +728,21 @@ private:
 Valeur listeVersCellule(const std::vector<Valeur>& v);
 bool estColonMagique(const Valeur& v);
 
+bool porteeRetenue(const std::shared_ptr<Portee>& portee);   // Retenues.cpp
+
 struct GardePortee {
     Interpreteur& it;
     explicit GardePortee(Interpreteur& i, std::shared_ptr<Portee> p);
     ~GardePortee();
+};
+
+// Un « try » en cours, le temps de ce qu'il essaie.
+struct GardeEssai {
+    int& essais;
+    explicit GardeEssai(int& n) : essais(n) { ++essais; }
+    ~GardeEssai() { --essais; }
+    GardeEssai(const GardeEssai&) = delete;
+    GardeEssai& operator=(const GardeEssai&) = delete;
 };
 
 // Empile un cadre d'exécution — nom, fichier, ligne — pour la durée d'un

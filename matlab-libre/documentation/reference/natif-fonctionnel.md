@@ -437,6 +437,8 @@ RUN  Exécute un script désigné par son chemin.
     RUN(CHEMIN) exécute le script dans l'espace de travail courant, même
     si son dossier n'est pas sur le chemin de recherche — et même si son
     nom n'est pas un identifiant valide.
+    Le dossier du script devient le dossier courant le temps qu'il
+    s'exécute. Si le script en change lui-même, on y reste après lui.
 
     Syntaxe
        run(chemin)

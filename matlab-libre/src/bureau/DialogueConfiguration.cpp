@@ -356,6 +356,10 @@ DialogueConfiguration::DialogueConfiguration(const QString& modele,
                   QStringLiteral("une source a la période -1"), kNiveaux,
                   QStringLiteral("Un bloc source — un compteur par défaut — qui hérite sa "
                                  "période en arrière, de ce qu'il alimente"));
+    nouvelleListe(QStringLiteral("SigSpecEnsureSampleTimeMsg"), formulaireCadences,
+                  QStringLiteral("un Signal Specification annonce une autre période"), kNiveaux,
+                  QStringLiteral("La période annoncée n'est pas celle du signal qui entre dans "
+                                 "le bloc"));
     colonneDiagnostics->addWidget(groupeCadences);
     auto* groupeBus = new QGroupBox(QStringLiteral("Bus"));
     auto* formulaireBus = new QFormLayout(groupeBus);

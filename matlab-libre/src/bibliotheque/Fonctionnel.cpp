@@ -344,54 +344,29 @@ FONCTION(fnRun) {
             chemin = trouve;
         }
     }
-    std::ifstream f(chemin);
-    if (!f) erreur("MATLAB:run:FileNotFound", "Unable to open file '" + chemin + "'.");
-    std::ostringstream tampon;
-    tampon << f.rdbuf();
-    // Le dossier du script devient temporairement le dossier courant, comme
-    // le fait MATLAB : un script trouve ainsi ses voisins.
-    // Le chemin se rend absolu avant de changer de dossier : relatif, il
+    // Le dossier du script devient le dossier courant le temps qu'il
+    // s'exécute : « run changes to the folder that contains the script,
+    // executes it, and resets back to the original folder. If the script
+    // itself changes folders, then run does not revert to the original
+    // folder, unless scriptname changes to the folder in which this script
+    // resides. » Le chemin se rend absolu avant d'y entrer : relatif, il
     // désignerait ensuite un autre fichier (« d/s.m » lu depuis d donnait
-    // d/d/s.m), et mfilename('fullpath') le rendait faux.
+    // d/d/s.m).
     const fs::path absolu = fs::absolute(fs::path(chemin), ec).lexically_normal();
-    fs::path dossier = absolu.parent_path();
-    fs::path avant = fs::current_path(ec);
-    if (!dossier.empty()) fs::current_path(dossier, ec);
+    const fs::path avant = fs::current_path(ec);
+    fs::current_path(absolu.parent_path(), ec);
     Interpreteur::signalerFichiersChanges();
     struct Restaurer {
-        fs::path cible;
-        bool actif;
+        fs::path cible, dossier;   // d'où l'on vient, où le script est entré
         ~Restaurer() {
-            if (actif) {
-                std::error_code e;
-                fs::current_path(cible, e);
-                Interpreteur::signalerFichiersChanges();
-            }
+            std::error_code e;
+            const fs::path ici = fs::current_path(e);
+            if (!e && ici != dossier) return;
+            fs::current_path(cible, e);
+            Interpreteur::signalerFichiersChanges();
         }
-    } restaurer{avant, !dossier.empty()};
-    // Le fichier en cours doit etre connu de l'interpreteur : c'est ce qui
-    // permet au debogueur de reconnaitre ses points d'arret, et a
-    // mfilename de nommer le script.
-    std::string fichierPrecedent = it.fichierCourant;
-    it.fichierCourant = absolu.string();
-    struct RestaurerFichier {
-        Interpreteur& moteur;
-        std::string valeur;
-        ~RestaurerFichier() { moteur.fichierCourant = valeur; }
-    } restaurerFichier{it, fichierPrecedent};
-    // Ce que le script importe ne reste pas à l'appelant.
-    struct RestaurerImportations {
-        Portee& portee;
-        std::shared_ptr<const std::vector<std::string>> valeur;
-        ~RestaurerImportations() { portee.importations = valeur; }
-    } restaurerImportations{it.portee(), it.portee().importations};
-    it.portee().importations.reset();
-    // « return » dans le script arrete le script, comme quand on l'appelle
-    // par son nom ; il ne quitte pas la fonction qui a appele « run ».
-    try {
-        it.executerTexte(tampon.str(), chemin);
-    } catch (RetourFonction&) {
-    }
+    } restaurer{avant, fs::current_path(ec)};
+    it.lancerChemin(absolu.string());
     return {};
 }
 
@@ -485,19 +460,19 @@ FONCTION(fnEval) {
     INUTILISE
     exigerArguments(args, 1, 2, "eval");
     std::string code = args[0].versTexte();
+    const auto executer = [&](const std::string& texte) -> std::vector<Valeur> {
+        if (nargout > 0) return evaluerAvecSorties(it, texte, nargout);
+        it.executerTexte(texte, "<eval>");
+        return {};
+    };
+    if (args.size() == 1) return executer(code);
     try {
-        if (nargout > 0) return evaluerAvecSorties(it, code, nargout);
-        it.executerTexte(code, "<eval>");
+        GardeEssai essai(it.essaisEnCours);
+        return executer(code);
     } catch (const ErreurMatlab& e) {
-        if (args.size() > 1) {
-            it.dernierMessage = e.message;
-            if (nargout > 0) return evaluerAvecSorties(it, args[1].versTexte(), nargout);
-            it.executerTexte(args[1].versTexte(), "<eval>");
-            return {};
-        }
-        throw;
+        it.dernierMessage = e.message;
     }
-    return {};
+    return executer(args[1].versTexte());
 }
 
 FONCTION(fnEvalc) {

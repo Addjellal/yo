@@ -91,11 +91,16 @@ ERROR  Lève une erreur et arrête l'exécution.
     ERROR(FORMAT,A,...) met le message en forme comme SPRINTF.
     ERROR(IDENTIFIANT,FORMAT,...) donne en plus un identifiant de la
     forme « composant:mnemonique », que TRY/CATCH peut examiner.
+    ERROR(S), S une structure aux champs message, identifier ou stack, lève
+    l'erreur qu'elle décrit, sa pile comprise.
+    Avec un seul argument, le message s'écrit tel quel : « \n » et
+    « %d » n'y sont pas convertis. Si tout est vide, rien n'est levé.
 
     Syntaxe
        error(message)
        error(format,A1,...)
        error(identifiant,format,A1,...)
+       error(s)
 
     Exemples
 

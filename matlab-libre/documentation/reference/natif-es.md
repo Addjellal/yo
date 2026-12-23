@@ -5,9 +5,13 @@ Fonctions natives du groupe `es`.
 ## `MException`
 
 ```
-MEXCEPTION  Objet d'erreur : identifiant, message, pile.
+MEXCEPTION  Objet d'erreur : identifiant, message, causes, pile.
     E = MEXCEPTION(ID,FORMAT,...) construit l'erreur sans la lever.
-    THROW(E) la lève.
+    THROW(E) la lève. E.cause est la colonne des exceptions qu'ADDCAUSE y a
+    rangées ; E.stack, une structure N×1 (file, name, line), le lieu de
+    l'erreur d'abord, est vide tant que l'erreur n'est pas levée.
+    MEXCEPTION.LAST est la dernière erreur que rien n'a attrapée, à la ligne
+    de commande ; MEXCEPTION.LAST('reset') l'oublie.
 
     Syntaxe
        e = MException(id,format,...)
@@ -23,7 +27,48 @@ MEXCEPTION  Objet d'erreur : identifiant, message, pile.
            disp(f.message);
        end
 
-    Voir aussi ERROR, THROW, RETHROW, TRY.
+    Voir aussi ERROR, THROW, RETHROW, ADDCAUSE, GETREPORT, TRY.
+```
+
+## `MException.last`
+
+```
+MEXCEPTION.LAST  La dernière erreur que rien n'a attrapée.
+    E = MEXCEPTION.LAST rend la dernière erreur revenue jusqu'à la ligne de
+    commande ; une erreur prise par un TRY n'en est pas une. Si aucune
+    n'est venue, E a un identifiant et un message vides.
+    MEXCEPTION.LAST('reset') l'oublie.
+
+    Syntaxe
+       e = MException.last
+       MException.last('reset')
+
+    Exemples
+       MException.last('reset');
+       e = MException.last;
+       isempty(e.message)          % 1
+
+    Voir aussi MEXCEPTION, GETREPORT, RETHROW, LASTERR.
+```
+
+## `addCause`
+
+```
+ADDCAUSE  Ajoute une cause à une exception.
+    E = ADDCAUSE(E,CAUSE) range l'exception CAUSE au bout de E.cause. Le
+    rapport de E les écrit toutes, sous « Caused by: ».
+
+    Syntaxe
+       e = addCause(e,cause)
+       e = e.addCause(cause)
+
+    Exemples
+       e = MException('Mon:id', 'lecture impossible');
+       e = addCause(e, MException('Mon:absent', 'fichier absent'));
+       numel(e.cause)              % 1
+       e.cause{1}.message          % 'fichier absent'
+
+    Voir aussi MEXCEPTION, GETREPORT, THROW.
 ```
 
 ## `csvread`
@@ -172,11 +217,16 @@ ERROR  Lève une erreur et arrête l'exécution.
     ERROR(FORMAT,A,...) met le message en forme comme SPRINTF.
     ERROR(IDENTIFIANT,FORMAT,...) donne en plus un identifiant de la
     forme « composant:mnemonique », que TRY/CATCH peut examiner.
+    ERROR(S), S une structure aux champs message, identifier ou stack, lève
+    l'erreur qu'elle décrit, sa pile comprise.
+    Avec un seul argument, le message s'écrit tel quel : « \n » et
+    « %d » n'y sont pas convertis. Si tout est vide, rien n'est levé.
 
     Syntaxe
        error(message)
        error(format,A1,...)
        error(identifiant,format,A1,...)
+       error(s)
 
     Exemples
 
@@ -645,6 +695,32 @@ FWRITE  Écrit des octets dans un fichier.
     Voir aussi FREAD, FPRINTF, FOPEN.
 ```
 
+## `getReport`
+
+```
+GETREPORT  Texte complet d'une erreur.
+    T = GETREPORT(E) rend le texte que la ligne de commande écrit pour E :
+    la fonction et la ligne fautives, le message, les causes et la pile.
+    GETREPORT(E,'basic') n'en rend que le message.
+    L'option 'hyperlinks' s'accepte : il n'y a pas de liens ici.
+
+    Syntaxe
+       t = getReport(e)
+       t = getReport(e,type)
+       t = getReport(e,type,'hyperlinks',liens)
+
+    Exemples
+       e = MException('Mon:id', 'raté');
+       getReport(e)                % 'raté'
+       try
+           ones(2,3) * ones(2,3);
+       catch f
+           t = getReport(f, 'basic');
+       end
+
+    Voir aussi MEXCEPTION, ADDCAUSE, RETHROW, LASTERR.
+```
+
 ## `input`
 
 ```
@@ -913,11 +989,15 @@ PRINTF  Affiche du texte formaté ; synonyme hérité du C.
 
 ```
 RETHROW  Relance une erreur capturée.
-    RETHROW(E) relance l'erreur telle quelle, identifiant et message
-    compris : c'est ce qu'on fait après avoir nettoyé dans un catch.
+    RETHROW(E) relance l'erreur telle quelle : identifiant, message, causes,
+    et la pile de l'erreur d'origine, que THROW referait. C'est ce qu'on
+    fait après avoir nettoyé dans un catch.
+    RETHROW(S), S une structure aux champs message, identifier ou stack,
+    lève l'erreur qu'elle décrit.
 
     Syntaxe
        rethrow(e)
+       rethrow(s)
 
     Exemples
        try
@@ -930,7 +1010,7 @@ RETHROW  Relance une erreur capturée.
            disp(f.identifier);
        end
 
-    Voir aussi ERROR, MEXCEPTION, THROW, LASTERR.
+    Voir aussi ERROR, MEXCEPTION, THROW, THROWASCALLER, GETREPORT, LASTERR.
 ```
 
 ## `save`
@@ -1113,6 +1193,8 @@ TEXTSCAN  Lit des colonnes dans un texte ou un fichier.
 
 ```
 THROW  Lève une erreur construite avec MException.
+    THROW(E) lève E ; sa pile part de cet appel. RETHROW garde celle de
+    l'erreur d'origine.
 
     Syntaxe
        throw(e)
@@ -1124,7 +1206,28 @@ THROW  Lève une erreur construite avec MException.
            disp(e.identifier);
        end
 
-    Voir aussi MEXCEPTION, ERROR, RETHROW.
+    Voir aussi MEXCEPTION, ERROR, RETHROW, THROWASCALLER.
+```
+
+## `throwAsCaller`
+
+```
+THROWASCALLER  Lève une erreur au nom de la fonction appelante.
+    THROWASCALLER(E) lève E comme si elle naissait dans la fonction qui a
+    appelé celle-ci : une fonction de vérification ne se montre pas dans la
+    pile.
+
+    Syntaxe
+       throwAsCaller(e)
+
+    Exemples
+       try
+           throwAsCaller(MException('Mon:id', 'raté'));
+       catch e
+           disp(e.message);
+       end
+
+    Voir aussi THROW, RETHROW, MEXCEPTION.
 ```
 
 ## `unzip`

@@ -1202,4 +1202,30 @@ Hattendu = freqresp(Gm, wm);
 assert(max(abs(Hassemble(:) - Hattendu(:))) < 1e-12, ...
        'l''assemblage conseille rend la matrice de transferts attendue');
 
+% Pas de tableau de modeles : « sys(:,:,k) = ... » faisait un tableau
+% d'objets dont SIZE ne voyait qu'un modele. Chaque forme se refuse, et ce
+% que le message conseille marche.
+G1 = tf(1, [1 1]);
+G2 = ss(-2, 1, 1, 0);
+G3 = frd([1 2 3], [1 2 3]);
+refus = {'G1(:,:,2) = G1;', 'G2(:,:,2) = G2;', 'G3(:,:,2) = G3;', 'G2(1,1) = G1;'};
+for k = 1:numel(refus)
+    vu = '';
+    try, eval(refus{k}); catch err, vu = err.identifier; end
+    assert(strcmp(vu, 'MatLibre:lti:indexedAssignment'), refus{k});
+end
+refus = {'cat(3, G1, G1);', 'cat(3, G2, G1);', 'tf(zeros(1,1,3));', 'ss(zeros(1,1,3));'};
+for k = 1:numel(refus)
+    vu = '';
+    try, eval(refus{k}); catch err, vu = err.identifier; end
+    assert(strcmp(vu, 'MatLibre:lti:modelArray'), refus{k});
+end
+assert(isequal(size(cat(1, G1, G2)), [2 1]) && isequal(size(cat(2, G2, G1, 3)), [1 3]));
+G1.num = 5;
+G2.A(1, 1) = -7;
+G2.InputName = 'u';
+G3.Ts = 0.5;
+assert(isequal(G1.num, 5) && G2.A == -7 && isequal(G2.InputName, {'u'}) && G3.Ts == 0.5, ...
+       'les proprietes s''ecrivent toujours');
+
 disp('automatique : toutes les verifications passent');

@@ -461,6 +461,8 @@ FONCTION(fnRepmat) {
     }
     std::vector<std::size_t> pasSrc(nd, 1);
     for (std::size_t k = 1; k < nd; ++k) pasSrc[k] = pasSrc[k - 1] * (std::size_t)vd[k - 1];
+    const bool exact = aEntiers64(v);
+    std::vector<Int128> exacts(exact ? n : 0);
     for (std::size_t k = 0; k < n; ++k) {
         std::size_t reste = k, src = 0;
         for (std::size_t d = 0; d < nd; ++d) {
@@ -468,6 +470,7 @@ FONCTION(fnRepmat) {
             reste /= (std::size_t)std::max(1, rd[d]);
             src += (coord % (std::size_t)std::max(1, vd[d])) * pasSrc[d];
         }
+        if (exact) exacts[k] = entierExact(v, src);
         switch (v.classe) {
             case Classe::Cellule: r.cellules[k] = v.cellules[src]; break;
             case Classe::Chaine: r.chaines[k] = v.chaines[src]; break;
@@ -488,6 +491,7 @@ FONCTION(fnRepmat) {
                 break;
         }
     }
+    if (exact) poserEntiers64(r, exacts);
     r.normaliserDims();
     r.simplifierPoignees();  // « repmat(h, 1, 1) » est h
     return {r};
@@ -543,6 +547,13 @@ FONCTION(fnReshape) {
 // tableau de nombres, le tableau range.
 template <typename F>
 Valeur rangerAutrement(Interpreteur& it, const Valeur& v, F faire) {
+    if (aEntiers64(v)) {
+        // Un int64 au-delà de 2^53 : les rangs se rangent, les valeurs suivent.
+        Valeur rangs = Valeur::matriceDims(v.dims);
+        for (std::size_t k = 0; k < rangs.re.size(); ++k) rangs.re[k] = (double)k;
+        rangs = faire(rangs);
+        return cueillir(v, std::vector<std::size_t>(rangs.re.begin(), rangs.re.end()), rangs.dims);
+    }
     if (!v.estStructure()) return faire(v);
     // Une table, une date : la classe range ses elements a sa facon, et
     // l'objet n'est pas le tableau qu'il parait.

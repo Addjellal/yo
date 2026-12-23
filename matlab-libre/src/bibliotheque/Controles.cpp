@@ -1801,9 +1801,7 @@ FONCTION(fnClose) {
 // --- uiwait, uiresume, waitfor ---------------------------------------------
 
 void avertir(Interpreteur& it, const std::string& id, const std::string& message) {
-    it.noterAvertissement(message, id);
-    if (it.avertissementsActifs && !it.avertissementsEteints.count(id))
-        it.erreurSortie() << "Warning: " << message << "\n";
+    it.avertir(message, id);
 }
 
 // Le numéro de la figure que désigne un argument d'uiwait ou d'uiresume :

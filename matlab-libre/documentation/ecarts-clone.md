@@ -18,7 +18,8 @@ Simulink — E44 (PR 24), E45 (PR 25), E43 (PR 26), E42 (PR 27) ; la
 performance, E60 (PR 28) ; Simscape, E47 (PR 29) ; un moteur
 d'expressions régulières propre et des défauts divers (PR 30) ; les blocs
 `arguments`, qui étaient lus sans être appliqués, `import` et l'essentiel
-d'E69 (PR 31) ; la suite de `matlab.unittest`, E71 (PR 32). L'ordre de la
+d'E69 (PR 31) ; la suite de `matlab.unittest`, E71 (PR 32) ; les petits
+défauts, et la quatrième étape de P43, E1 (PR 33). L'ordre de la
 dernière section est donc fait jusqu'au point 13, E60 compris. Ce qui
 vient ensuite est dans `reprise.md`, section 6.
 
@@ -93,7 +94,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E1 | **P43 — `int64`/`uint64` exacts. Première étape faite** (6 décembre) : les 64 bits exacts portés par le tampon à côté des doubles (`Entiers64.h`) ; `intmax`, `intmin`, `int64(…)`, l'affichage, `+ - * / ^` et les comparaisons sur 128 bits, `isequal`, l'indexation, l'écriture, la suppression, la concaténation, la transposée, `sprintf('%d')`, `num2str`, `int2str`, `mat2str`, les `.mat`. **Deuxième étape faite** : `sum` et `prod` (`'native'` exact, `'double'`, et un `single` qui reste `single`), `max`, `min`, `abs`. **Troisième étape faite** (PR 13, `6652173` à `f0f24ba`, fusionnée le 14 décembre) : `cumsum`, `cumprod`, `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`, `intersect`, `setdiff`, `mod`, `rem`, `idivide`, les opérations sur les bits, `typecast`, les deux-points, `colon`, `diff`. **Reste** en double (liste dans `hors-fonctions.md`) : `floor`, `ceil`, `fix`, `round`, `flip`, `circshift`, `repmat`, `permute`, `triu`, `tril`, `diag`, `find`, `arrayfun`, `switch`, `string`, `sprintf('%x')`, `dec2bin`, `dec2hex`, `median`, `mode`, `jsonencode`, les littéraux `0x…s64` | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
+| E1 | **P43 — `int64`/`uint64` exacts. Première étape faite** (6 décembre) : les 64 bits exacts portés par le tampon à côté des doubles (`Entiers64.h`) ; `intmax`, `intmin`, `int64(…)`, l'affichage, `+ - * / ^` et les comparaisons sur 128 bits, `isequal`, l'indexation, l'écriture, la suppression, la concaténation, la transposée, `sprintf('%d')`, `num2str`, `int2str`, `mat2str`, les `.mat`. **Deuxième étape faite** : `sum` et `prod` (`'native'` exact, `'double'`, et un `single` qui reste `single`), `max`, `min`, `abs`. **Troisième étape faite** (PR 13, `6652173` à `f0f24ba`, fusionnée le 14 décembre) : `cumsum`, `cumprod`, `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`, `intersect`, `setdiff`, `mod`, `rem`, `idivide`, les opérations sur les bits, `typecast`, les deux-points, `colon`, `diff`. **Quatrième étape faite** (PR 33) : les arrondis, `repmat`, `triu`, `tril`, `diag`, `kron`, `find`, `median`, `mode`, `sprintf('%x')`, `dec2bin`, `dec2hex`, les littéraux `0x…s64`. **Reste** en double : la courte liste de `hors-fonctions.md` | ●● | XL (par étapes S/M) | moyen (cœur) | accordé |
 | E2 | **Fait** (`a7652f2`). Dossiers `private/` : visibles des fichiers du dossier parent et entre eux, avant le chemin | ●●● | S | faible | |
 | E3 | **Fait** (PR 13, `4624ca5` à `d7a1028`, puis les relectures ; fusionnée le 14 décembre, accordé le 7 décembre). **Attributs d'accès des classes** : `Access`, `GetAccess`, `SetAccess` (listes `{?A,?B}` comprises), `Constant`, `Hidden`, `Abstract`, `Sealed` appliqués, avec les messages de MATLAB là où ils sont publiés (les autres textes sont dans `hors-fonctions.md`) | ●● | M | moyen (code qui en profitait) | visible (accordé) |
 | E4 | **Fait** (PR 13, `422bb4a`, `ef6276f`, fusionnée le 14 décembre). **Événements et écouteurs** : `events`, `addlistener`, `listener`, `notify`, `event.EventData`, `event.listener`, `event.proplistener`, `PreSet`/`PostSet`/`PreGet`/`PostGet`. Manques listés dans `hors-fonctions.md` (sources en tableau, `AbortSet`, `ObjectBeingDestroyed`…) | ●● | M | faible | |
@@ -329,7 +330,7 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 ## Ordre proposé
 
 Les points 1 à 12 sont faits, et E60 du point 13 (voir l'état en tête) ;
-du point 7 (P43) restent les fonctions qui calculent encore en double,
+du point 7 (P43) restent quelques fonctions qui calculent encore en double,
 listées dans `hors-fonctions.md`, et du point 9 le Simulation Data
 Inspector. Ensuite : la fin du point 13, puis le point 14.
 

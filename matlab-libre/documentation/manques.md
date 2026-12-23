@@ -104,15 +104,47 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `cummax`, `cummin`, `sort`, `sortrows`, `unique`, `ismember`, `union`,
   `intersect`, `setdiff`, `mod`, `rem`, `idivide`, `bitand`, `bitor`,
   `bitxor`, `bitshift`, `bitcmp`, `bitget`, `bitset`, `typecast`, les
-  deux-points (`colon`, la variable d'une boucle `for`) et `diff`. Un
+  deux-points (`colon`, la variable d'une boucle `for`), `diff`, les
+  arrondis, `flip`, `circshift`, `repmat`, `permute`, `rot90`, `triu`,
+  `tril`, `diag`, `kron`, `mat2cell`, `nonzeros`, la troisième sortie de
+  `find`, `switch`, `string`, `sprintf('%x')`, `dec2bin`, `dec2hex`,
+  `median`, `mode`, `mean(…, 'native')` et les littéraux `0x…s64`. Un
   produit ou un quotient par un double fractionnaire est exact pour le
-  produit, approché pour le quotient. Restent en double, si bien qu'au-delà
-  de 2^53 leur dernier chiffre peut se perdre : `floor`, `ceil`, `fix`,
-  `round` (qui devraient rendre l'entier inchangé), `flip`, `circshift`,
-  `repmat`, `permute`, `triu`, `tril`, `diag`, `mat2cell`, la troisième
-  sortie de `find`, `switch`, `string`, `sprintf('%x')`,
-  `dec2bin`, `dec2hex`,
-  `median`, `mode`, et les littéraux `0x…s64`.
+  produit, approché pour le quotient. Rendent un double, si bien qu'au-delà
+  de 2^53 leur dernier chiffre peut se perdre : `blkdiag`, `trace`,
+  `toeplitz`, `meshgrid`, `ndgrid`, `accumarray`, `dot`, `range`, `movsum`.
+- **Classe d'une moyenne, d'une médiane, d'un produit de Kronecker** :
+  `median` et `mode` rendent la classe de leur entrée, `mean` un double
+  sauf pour un `single` ou avec `'native'`, comme le disent leurs pages.
+  Quatre lectures qu'elles ne tranchent pas : la demie d'une médiane
+  d'entiers s'arrondit au plus loin de zéro, comme `int8(2.5)` ;
+  `median([true false])` est vrai ; `mean(X, 'native')` d'entiers fait la
+  somme dans leur classe, donc la sature (`mean(int8([100 100 100]),
+  'native')` vaut 42 : « These options also specify the data type in which
+  the operation is performed ») ; `diag` et `kron` rendent la classe des
+  éléments et celle de leurs produits.
+- **Littéraux `0x2A` et `0b101010`** : ils sont du plus petit entier non
+  signé qui les contient, ou de la classe de leur suffixe (`u8` à `u64`,
+  `s8` à `s64`, en complément à deux), comme le dit la page « Specify
+  Hexadecimal and Binary Numbers ». Trois points qu'elle ne dit pas : la
+  classe suit la valeur et non le nombre de chiffres écrits (`0x002A` est
+  un `uint8`) ; un nombre trop grand pour son suffixe, ou pour 64 bits, est
+  refusé (`MatLibre:litteral:depassement`) ; un nombre signé plus court que
+  son type est positif (`0xFFs16` vaut 255).
+- **`dec2bin`, `dec2hex`, `bin2dec`, `hex2dec`** suivent leurs pages :
+  tableaux, nombres négatifs, préfixes et suffixes, avertissement au-delà
+  de `flintmax`. La page ne dit pas combien de chiffres prend un négatif :
+  8, 16, 32 ou 64 bits, le plus petit où tiennent tous les nombres du
+  tableau. Sont refusés, faute d'une règle : un nombre au-delà de 2^64, un
+  `NaN`, un chiffre étranger (`bin2dec('102')`).
+- **`sprintf('%x', …)`, `%X`, `%o`, `%u`** : un nombre fractionnaire
+  s'écrit en `%e`, comme avec `%d` (« MATLAB may override the specified
+  conversion ») ; un négatif s'écrit en complément à deux sur 64 bits, ce
+  que la page ne précise pas.
+- **Un nombre écrit dans un texte** devient un caractère comme avec
+  `char` : « Rounds nonintegers toward zero. », de 0 à 65535. La page de
+  `char` ne parle que d'elle-même ; la même règle vaut ici pour
+  `x(2) = 65.7`, où `x` est un texte, et pour `['a' 66.6]`.
 - **Les deux-points sur des entiers** : `a:s:b` dont un opérande est
   entier est de sa classe ; un double s'y arrondit comme une conversion
   vers l'entier, les bornes saturent dans la classe (`int8(120):200` a
@@ -169,8 +201,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `AbortSet`, `NotifyAccess` et `ListenAccess`. `ObjectBeingDestroyed`
   part de `delete`, avant la méthode du même nom, l'objet étant encore
   valide (la page « Handle Class Destructor » ne dit pas ce que vaut
-  `isvalid` dans le rappel) ; la disparition de la dernière copie ne le
-  déclenche pas ;
+  `isvalid` dans le rappel) ; la disparition de la dernière copie le
+  déclenche aussi, mais seulement si la classe a une méthode `delete` ;
   la source d'un événement de propriété est une
   structure (`Name`, `DefiningClass`) au lieu d'un
   `matlab.metadata.Property`. Les refus (événement non déclaré, propriété
@@ -180,10 +212,19 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   depuis toutes ses copies. `delete(obj)` exécute la méthode `delete` de
   la classe s'il y en a une, puis toutes les copies sont supprimées :
   `isvalid` rend faux, une propriété lève « Invalid or deleted object. »,
-  l'affichage dit « handle to deleted X ». `clear` de la dernière copie
-  n'exécute pas la méthode `delete`, et celle d'une superclasse ne
-  s'exécute que si la sous-classe l'appelle (`delete@Parent(obj)`). Un
-  tableau `[a b]` d'objets poignées porte les objets eux-mêmes, comme une
+  l'affichage dit « handle to deleted X ». La méthode `delete` s'exécute
+  aussi quand la dernière référence disparaît (`clear`, une autre valeur,
+  la fin de la fonction, une erreur en route, une construction qui
+  échoue), puis celles des superclasses, comme le dit la page « Handle
+  Class Destructor » ; `delete@Parent(obj)` ne fait pas passer deux fois
+  dans la même. Une erreur y devient un avertissement
+  (`MatLibre:delete:erreur`), ou ressort d'un `delete(obj)` explicite,
+  l'objet étant détruit de toute façon : la page ne dit ni l'un ni
+  l'autre. Restent en vie, sans appel de `delete` : les objets qui se
+  désignent en rond (pas de ramasse-cycles), ceux que l'espace de travail
+  d'une fonction imbriquée retient par sa propre poignée, et ceux qui
+  existent encore quand le programme se ferme, dont la page ne parle pas.
+  Un tableau `[a b]` d'objets poignées porte les objets eux-mêmes, comme une
   cellule `{a, b}` : `a(2).X = v` se voit de partout, `==` compare les
   objets un à un, `delete` et `isvalid` les prennent un à un. Agrandi
   au-delà de sa fin, un tableau d'objets, poignées ou valeurs, reçoit des
@@ -283,9 +324,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   qualification (`IsLessThan` et `verifyLessThan`), c'est celui de la
   qualification ; les autres textes d'échec, et ceux d'une combinaison
   (« AndConstraint failed. », « OrConstraint failed. »), ne sont pas
-  publiés. Manquent l'option `Using` et les comparateurs d'`IsEqualTo`,
-  et `CausedBy` et `RespectingSet` de `Throws`, faute de causes dans une
-  `MException` (`addCause`).
+  publiés. `CausedBy` et `RespectingSet` de `Throws` cherchent les causes
+  dans tout l'arbre, causes des causes comprises : la page parle de
+  « the exception tree » sans en dire plus. Manquent l'option `Using` et
+  les comparateurs d'`IsEqualTo`.
 - **`log` d'un test** : seul le niveau 1 (`Terse`) s'affiche, comme le
   fait le lanceur par défaut ; il n'y a pas d'option pour en voir plus.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
@@ -302,7 +344,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `try` compris (page « MException », « N represents the depth of the call
   stack »). Une erreur née à la ligne de commande, ce dont la page ne dit
   rien, donne une pile 0×1. Un `eval` ou un `evalc` compte à la ligne de
-  son appel. `rethrow` refait la pile au lieu de garder la première.
+  son appel. `rethrow` garde la pile de l'erreur d'origine, `throw` la
+  refait depuis son appel, `throwAsCaller` depuis celui de la fonction qui
+  l'appelle (pages « rethrow », « throw », « throwAsCaller ») ; un `rethrow`
+  d'une exception jamais levée, dont la page ne dit rien, prend la pile
+  d'où il est appelé.
+- **`MException`** : `cause` et `addCause`, `getReport` (`'basic'`,
+  `'extended'`, l'option `'hyperlinks'` acceptée sans qu'il y ait de
+  liens), `MException.last`. Les causes d'une cause s'écrivent décalées de
+  quatre blancs de plus, ce que la page ne montre pas. Manquent
+  `addCorrection` et les corrections de `matlab.lang.correction` :
+  `Correction` reste vide, et `error(correction, ...)` est refusé.
+- **`error`** : avec un seul argument, `\n` et `%d` restent tels quels, et
+  `%%` aussi (« If you only use one input argument with error, then MATLAB
+  does not convert \n to a line break ») ; rien n'est levé quand tout est
+  vide ; une structure garde sa pile. **`assert(cond, id, message)`** : la
+  page ne dit pas comment l'identifiant se distingue d'un message ; il se
+  reconnaît à sa forme, comme pour `error`.
   `file` est un chemin entier, comme dans les exemples des pages
   « MException » et « dbstack » ; leur texte ne dit que « file name », et
   la page de `dbstack` ne dit pas ce que ce champ porte sans
@@ -311,7 +369,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   c'est-à-dire « its input and output arguments, and any variables
   assigned in the parent function » (page « Nested Functions »), même
   affectées plus loin. Leurs propres arguments ne sont qu'à elles, ce que
-  la page laisse entendre sans le dire.
+  la page laisse entendre sans le dire. Une poignée rendue à l'appelant
+  garde les variables du parent que citent les fonctions imbriquées, toutes
+  ensemble (« explicitly referenced by the nested function ») : un nom lu
+  par `eval` seulement n'en est pas. Si l'une de ces variables tient la
+  poignée elle-même, le tout reste en mémoire (pas de ramasse-cycles).
 - **`findobj` sur des objets poignées** rend une colonne, comme l'exemple
   de la page ; `-and` lie plus fort que `-or`, et `-xor` compte ici comme
   `-or`.
@@ -594,6 +656,24 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   anonyme. La capture elle-même suit MATLAB : seules les variables que le
   corps cite sont retenues, à leur valeur du moment, et lues sans copie
   à chaque appel.
+- **Débogueur.** `dbstop if naninf` et `if unsuppressed output` sont
+  refusés (`MatLibre:dbstop:condition`), comme un point d'arrêt dans une
+  fonction anonyme (`at 1@2`). À la fin d'une fonction, `dbstep` s'arrête
+  chez l'appelant, sans l'arrêt « End of function ». Ce que les pages
+  taisent : une condition de point d'arrêt fautive arrête l'exécution, et
+  dit pourquoi ; `dbstop` d'un fichier introuvable passe si une ligne est
+  donnée, et échoue sinon ; `dbclear in f>locale` et `dbstatus f>locale`
+  ne visent que les points de la fonction locale ; les lignes d'un texte passé à `eval` ne sont
+  pas des lignes du fichier, et aucun point d'arrêt n'y tombe ;
+  `dbstatus` rend `{}` pour l'`identifier` d'une condition posée sans
+  identifiant ; à une invite « K>> », ce que l'on lance ne s'arrête pas
+  aux points d'arrêt. `dbquit`, Ctrl-C et `exit` pendant qu'une méthode
+  `delete` s'exécute d'elle-même laissent les autres objets se détruire,
+  puis arrêtent le programme.
+- **`run`** exécute aussi un fichier de fonction, sans argument, et ne
+  figure pas dans la pile (`dbstack`, `MException.stack`), où le script,
+  lui, a son cadre : la page n'en dit rien. Si le script change de dossier,
+  on y reste après lui, comme le dit la page.
 - **La limite de récursion** vaut 400 appels ; `set(0,
   'RecursionLimit', N)`, que cite son message, est refusé (propriété
   inconnue de la racine). Toute portée empilée compte :
@@ -1173,6 +1253,11 @@ qu'ils ne font pas encore comme MATLAB.
   refusé en disant comment faire — assembler les voies,
   `[G11 G12; G21 G22]`, ce qui rend le modèle d'état à plusieurs voies
   que `step`, `bode`, `impulse`, `lsim`, `freqresp` et `sigma` traitent.
+- **Pas de tableau de modèles** : `sys(:,:,k) = ...`, `cat(3,G1,G2)` et
+  `tf(zeros(1,1,3))` sont refusés (`MatLibre:lti:indexedAssignment`,
+  `MatLibre:lti:modelArray`), et `stack` n'existe pas ; une cellule,
+  `{G1, G2}`, garde plusieurs modèles. Une voie ne s'écrit pas non plus par
+  ses indices (`H(1,2) = ...`) : `[G11 G12; G21 G22]` assemble les voies.
 - **Un modèle à une voie rend des colonnes** : `[m,p] = bode(sys)` et
   `y = step(sys)` rendent des vecteurs colonnes, là où MATLAB rend des
   tableaux 1 × 1 × N qu'on passe à `squeeze`. À plusieurs voies, les
@@ -1853,6 +1938,17 @@ de MatLibre ne fait pas comme celle de MathWorks.
   linéaires (un schéma Simulink les prend), ni de langage Simscape
   (`.ssc`, `ssc_build`). Les blocs
   Simscape des schémas Simulink sont décrits avec Simulink.
+- **Le bloc Gain** en `Matrix(K*u)` prend une matrice n×q et rend une
+  matrice m×q. Un signal [1 N] y passe pour un vecteur, comme un [N 1] :
+  MatLibre ne distingue pas un vecteur sans orientation — une constante
+  `[1 2 3]` — d'une matrice d'une ligne, dont la page ne dit pas le sort.
+- **Signal Specification** qui annonce une autre période que celle de son
+  entrée : le diagnostic `SigSpecEnsureSampleTimeMsg` (`'warning'`
+  d'office) le dit, et le signal passe comme il est. Une constante, de
+  période `Inf`, va avec toute période annoncée : les pages n'en disent
+  rien. Celle du diagnostic ajoute que son réglage est ignoré quand
+  « Default parameter behavior » vaut « Tunable », sans dire ce qui se
+  passe alors ; MatLibre le suit toujours.
 - **Composants non linéaires des schémas Simulink** : `diode`,
   `electricalswitch`, `nchannelmosfet`, `npnbipolartransistor`,
   `translationalhardstop`, `rotationalhardstop`, `translationalfriction` et

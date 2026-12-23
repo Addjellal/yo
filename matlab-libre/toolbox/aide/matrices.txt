@@ -183,7 +183,7 @@ DIAG  Diagonale d'une matrice, ou matrice diagonale.
     est V.
     DIAG(A), A étant une matrice, rend sa diagonale en colonne.
     DIAG(X,K) travaille sur la K-ième diagonale : K>0 au-dessus, K<0
-    en dessous.
+    en dessous. Le résultat est de la classe de X.
 
     Syntaxe
        D = diag(v)

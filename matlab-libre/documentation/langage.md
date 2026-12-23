@@ -8,9 +8,9 @@ pas reconnu ; la liste des écarts connus est dans
 
 | Classe | Exemple | Remarque |
 |---|---|---|
-| `double` | `3.14`, `1e-3`, `0x1F`, `0b1010` | par défaut |
+| `double` | `3.14`, `1e-3` | par défaut |
 | `single` | `single(1)` | arrondi à la précision simple |
-| `int8` … `uint64` | `int32(7)` | saturation aux bornes, arrondi au plus loin de zéro |
+| `int8` … `uint64` | `int32(7)`, `0x1F`, `0b1010s8` | saturation aux bornes, arrondi au plus loin de zéro ; un littéral `0x` ou `0b` est du plus petit entier non signé qui le contient, ou de la classe de son suffixe (`u8` à `u64`, `s8` à `s64`) |
 | `logical` | `true`, `x > 0` | |
 | `char` | `'abc'` | tableau de codes |
 | `string` | `"abc"` | `+` concatène |

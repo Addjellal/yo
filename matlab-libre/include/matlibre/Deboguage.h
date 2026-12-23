@@ -47,8 +47,16 @@ struct PointArret {
     std::string fichier;   // nom court, sans dossier ni extension
     int ligne = 0;
     std::string condition; // expression MATLAB, vide si inconditionnel
-    bool surErreur = false;
-    bool surAvertissement = false;
+    std::string chemin;    // chemin entier, quand le fichier est connu
+};
+
+// « dbstop if error », « if caught error », « if warning » : pour tous les
+// identifiants, ou pour ceux de la liste.
+struct ArretSi {
+    bool tous = false;
+    std::vector<std::string> identifiants;
+    bool pose() const { return tous || !identifiants.empty(); }
+    bool vise(const std::string& identifiant) const;
 };
 
 // Ce que le débogueur doit faire au prochain arrêt.
@@ -56,17 +64,30 @@ enum class ActionDebogueur { Continuer, PasAPas, EntrerDedans, SortirDe, Quitter
 
 struct Debogueur {
     bool actif = false;                 // au moins un point d'arrêt posé
-    bool arretSurErreur = false;
+    ArretSi erreurs, erreursAttrapees, avertissements;
     std::vector<PointArret> points;
     ActionDebogueur action = ActionDebogueur::Continuer;
+    // Une commande tapée à l'arrêt — dbcont, dbstep, dbquit — demande de
+    // repartir ; l'hôte qui tient l'invite « K>> » la lit et l'efface.
+    bool reprise = false;
     bool enPause = false;
-    int profondeurPause = 0;
+    int hauteurPause = 0;   // hauteur de la pile d'exécution à l'arrêt
+    int pasRestants = 0;    // « dbstep n » ; 0 pour un simple « dbstep »
     std::string fichierCourant;
     int ligneCourante = 0;
 
-    bool doitArreter(const std::string& fichier, int ligne, int profondeur) const;
-    void poser(const std::string& fichier, int ligne, const std::string& condition);
-    void retirer(const std::string& fichier, int ligne);
+    bool surveilleErreurs() const { return erreurs.pose() || erreursAttrapees.pose(); }
+    // L'instruction qui vient, à cette hauteur de pile, finit-elle le pas
+    // demandé ?
+    bool finitPas(int hauteur);
+    // « dbstep » passe les points d'arrêt « set in functions called by the
+    // current line ».
+    bool passePoints(int hauteur) const;
+    void poser(const std::string& fichier, int ligne, const std::string& condition,
+               const std::string& chemin = std::string());
+    void retirer(const std::string& fichier, int ligne);   // 0 : tous
+    // Ceux des lignes DEBUT à FIN, comprises.
+    void retirerEntre(const std::string& fichier, int debut, int fin);
     void toutRetirer();
 };
 

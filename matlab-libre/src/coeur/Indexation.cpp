@@ -722,6 +722,7 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
     // NaN vers un logique, un grand int64 — va au chemin général.
     const bool convertir = v.classe != base.classe;
     const bool logique = convertir && base.classe == Classe::Logique;
+    const bool caractere = convertir && base.classe == Classe::Caractere;
     const bool arrondir =
         convertir && (classeEntiere(base.classe) || base.classe == Classe::Simple);
     if (logique || (convertir && classe64(base.classe))) {
@@ -739,6 +740,8 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
             y = saturer(y, classe);
         } else if (logique) {
             x = x != 0.0 ? 1.0 : 0.0;
+        } else if (caractere) {
+            x = codeCaractere(x);
         }
         base.re[dst] = x;
         if (!base.im.empty()) base.im[dst] = y;
@@ -904,10 +907,15 @@ Valeur Interpreteur::ecrireElements(Valeur base, std::vector<Valeur>& idx, const
     std::vector<Valeur> aucun;
     const Valeur modele = construireObjet(*this, def, aucun);
     if (!modele.st) return r;
+    bool premier = true;   // le modèle lui-même prend la première case
     for (std::size_t k : trous) {
         if (r.tableauPoignees()) {
             r.cellules[k] = modele;
-            r.cellules[k].st = std::make_shared<ChampsStructure>(*modele.st);
+            if (!premier) {
+                r.cellules[k].st = std::make_shared<ChampsStructure>(*modele.st);
+                veillerDestruction(r.cellules[k]);
+            }
+            premier = false;
         } else {
             for (const auto& nom : modele.champs()) r.poserChamp(nom, modele.champ(nom, 0), k);
         }

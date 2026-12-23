@@ -96,6 +96,9 @@ classdef ss
             if nargin < 5
                 Ts = 0;
             end
+            if any([ndims(A), ndims(B), ndims(C), ndims(D)] > 2)
+                ss.refuserTableau();
+            end
             sys.A = A; sys.B = B; sys.C = C; sys.D = D;
             sys.Ts = Ts;
         end
@@ -298,6 +301,28 @@ classdef ss
         end
         function r = isempty(sys), r = isempty(sys.D); end
 
+        % Une propriété s'écrit. « SYS(:,:,K) = AUTRE » demande un tableau de
+        % modèles, que MatLibre n'a pas : sans ce refus, l'affectation
+        % faisait un tableau d'objets que rien d'autre ne savait lire.
+        function sys = subsasgn(sys, s, v)
+            if ~strcmp(s(1).type, '.')
+                error('MatLibre:lti:indexedAssignment', ...
+                      ['MatLibre does not support arrays of models nor assignment into ' ...
+                       'a model by index. Keep several models in a cell array, ' ...
+                       '{G1, G2}; assemble channels with [G11 G12; G21 G22].']);
+            end
+            sys = builtin('subsasgn', sys, s, v);
+        end
+
+        function r = cat(dim, varargin)
+            switch dim
+                case 1, r = vertcat(varargin{:});
+                case 2, r = horzcat(varargin{:});
+                otherwise
+                    ss.refuserTableau();
+            end
+        end
+
         % L'indexation d'un modèle choisit des voies : SYS(I,J) est le
         % modèle qui va des entrées J aux sorties I. C'est ce que MATLAB
         % appelle « subsystem selection », et c'est ce qui permet d'écrire
@@ -361,6 +386,13 @@ classdef ss
     end
 
     methods (Static)
+        % « ss(zeros(1,1,3)) », « cat(3,G1,G2) » : un tableau de modèles.
+        function refuserTableau()
+            error('MatLibre:lti:modelArray', ...
+                  ['MatLibre does not support arrays of models. Keep them in a cell ' ...
+                   'array, {G1, G2}.']);
+        end
+
         % Ce qu'un opérateur accepte à côté d'un modèle : un autre modèle,
         % ou une matrice — un gain statique.
         function sys = modele(x)

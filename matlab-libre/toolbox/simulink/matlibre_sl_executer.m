@@ -2742,27 +2742,19 @@ function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
                 switch code(k)
                     case 20   % gain
                         nK = T.P(p) * T.P(p + 1);
-                        switch sub(k)
-                            case 1
-                                if nK == 1
-                                    V(a:b) = T.P(p + 2) * u;
-                                else
-                                    V(a:b) = T.P(p + 2:p + 1 + nK) .* u;
-                                end
-                            case {2, 4}
-                                if nK == 1
-                                    V(a:b) = T.P(p + 2) * u;
-                                else
-                                    y = reshape(T.P(p + 2:p + 1 + nK), T.P(p), T.P(p + 1)) * u;
-                                    V(a:b) = y;
-                                end
-                            otherwise
-                                if nK == 1
-                                    V(a:b) = T.P(p + 2) * u;
-                                else
-                                    y = u.' * reshape(T.P(p + 2:p + 1 + nK), T.P(p), T.P(p + 1));
-                                    V(a:b) = y.';
-                                end
+                        q = T.P(p + 2);   % les vecteurs que porte l'entrée
+                        if nK == 1
+                            V(a:b) = T.P(p + 3) * u;
+                        elseif sub(k) == 1
+                            V(a:b) = T.P(p + 3:p + 2 + nK) .* u;
+                        else
+                            y = reshape(T.P(p + 3:p + 2 + nK), T.P(p), T.P(p + 1));
+                            if sub(k) == 3
+                                y = reshape(u, q, []) * y;
+                            else
+                                y = y * reshape(u, [], q);
+                            end
+                            V(a:b) = y(:);
                         end
                     case 21   % sum
                         nIn = T.P(p);

@@ -39,6 +39,11 @@ classdef listener < handle
         function s = get.Source(obj)
             s = matlibre_ecouteur('source', obj);
         end
+    end
+    % Sealed : une méthode delete scellée n'est pas un destructeur (page
+    % « Handle Class Destructor »). L'inscription d'un écouteur oublié tombe
+    % d'elle-même.
+    methods (Sealed)
         function delete(obj)
             matlibre_ecouteur('retirer', obj);
             obj.Retire = true;

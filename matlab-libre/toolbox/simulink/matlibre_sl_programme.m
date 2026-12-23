@@ -383,7 +383,7 @@ function [initiales, sortie, derivee, maj] = ecrireBloc(c, k, v, variables, u)
             end
         case 'gain'
             nK = s(1) * s(2);
-            K = reshape(s(3:end), s(1), s(2));
+            K = reshape(s(4:end), s(1), s(2));   % s(3) vaut 1 : une matrice est refusée
             switch c.sub(k)
                 case 1
                     if nK == 1

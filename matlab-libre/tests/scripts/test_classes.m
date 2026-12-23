@@ -496,6 +496,11 @@ catch err
 end
 assert(strcmp(leve, 'MATLAB:TooManyOutputs'), 'a.n = v sur un tableau');
 assert(contains(evalc('a'), '1×2 CompteurAReference array with properties:'), 'affichage');
+% « 0x5 EmployeeInfo array with properties: », par disp aussi
+videObjets = CompteurAReference.empty(0, 5);
+assert(contains(evalc('videObjets'), '0×5 CompteurAReference array with properties:'));
+assert(contains(evalc('disp(videObjets)'), '0×5 CompteurAReference array with properties:'));
+assert(isempty(evalc('disp(struct([]))')) && isempty(evalc('disp([])')));
 % delete appelle la methode sur chaque objet, isvalid repond element par element.
 delete(a(1));
 assert(isequal(isvalid(a), [false true]) && ~isvalid(seul), 'isvalid element par element');

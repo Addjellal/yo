@@ -302,6 +302,11 @@ DELETE  Supprime un fichier ou un objet.
     méthode delete s'exécute s'il en a une, puis aucune de ses copies ne
     vaut plus rien (ISVALID rend faux). Le supprimer de nouveau ne fait
     rien.
+    La méthode delete d'un objet « handle » s'exécute aussi d'elle-même
+    quand sa dernière référence disparaît : CLEAR, une autre valeur, la fin
+    de la fonction. Celles des superclasses suivent. Elle n'a qu'un argument,
+    l'objet, et pas de sortie ; Sealed ou Static, elle n'est appelée que par
+    DELETE(H).
 
     Syntaxe
        delete(nom)
@@ -648,53 +653,97 @@ PROFILE  Profileur : où passe le temps.
 
 ### dbstop
 DBSTOP  Pose un point d'arrêt.
-    DBSTOP IN fichier AT ligne arrête avant cette ligne.
-    DBSTOP IF ERROR arrête à la première erreur.
+    DBSTOP IN fichier AT ligne arrête avant cette ligne ; sans ligne, avant
+    la première instruction du fichier. « fichier>locale » désigne une
+    fonction locale. Le fichier peut être une fonction ou un script, quel que
+    soit ce qui le lance.
+    DBSTOP IN fichier AT ligne IF expression n'arrête que si l'expression,
+    lue dans l'espace de travail de la ligne, est vraie.
+    DBSTOP IF ERROR arrête à une erreur que rien n'attrape, DBSTOP IF CAUGHT
+    ERROR à une erreur née dans un TRY, DBSTOP IF WARNING à un
+    avertissement ; un identifiant de message, à la suite, ne retient que
+    celui-là.
+    DBSTOP(B) repose les arrêts qu'a rendus B = DBSTATUS.
 
     Syntaxe
+       dbstop in fichier
        dbstop in fichier at ligne
+       dbstop in fichier at ligne if expression
        dbstop if error
+       dbstop if error identifiant
+       dbstop if caught error
+       dbstop if warning
+       dbstop(b)
 
     Exemples
+       dbclear all
        dbstop if error
-       dbstatus
+       dbstop if warning MATLAB:monAvis
+       s = dbstatus;
+       {s.cond}                     % {'error','warning'}
        dbclear all
 
     Voir aussi DBCLEAR, DBSTATUS, DBSTEP, DBCONT, DBQUIT, KEYBOARD.
 
 ### dbclear
 DBCLEAR  Retire des points d'arrêt.
-    DBCLEAR ALL les retire tous.
-    DBCLEAR IN fichier retire ceux d'un fichier.
+    DBCLEAR ALL les retire tous, conditions comprises.
+    DBCLEAR IN fichier retire ceux d'un fichier, DBCLEAR IN fichier AT ligne
+    un seul, DBCLEAR IN fichier>fonction ceux d'une fonction locale.
+    DBCLEAR IF condition retire ceux que DBSTOP IF condition a posés ; un
+    identifiant, à la suite, n'en retire qu'un.
 
     Syntaxe
        dbclear all
        dbclear in fichier
+       dbclear in fichier at ligne
+       dbclear in fichier>fonction
+       dbclear if error
+       dbclear if error identifiant
 
     Exemples
-       dbstop if error
        dbclear all
-       dbstatus
+       dbstop if error
+       dbstop if caught error
+       dbclear if error
+       s = dbstatus;
+       s.cond                       % 'caught error'
+       dbclear all
 
     Voir aussi DBSTOP, DBSTATUS.
 
 ### dbstatus
 DBSTATUS  Liste les points d'arrêt posés.
+    DBSTATUS les affiche tous, DBSTATUS fichier ceux d'un fichier,
+    DBSTATUS fichier>fonction ceux d'une fonction locale ;
+    '-completenames' écrit les chemins entiers.
+    S = DBSTATUS les rend dans une structure en colonne : un élément par
+    fichier — name, file, line, un vecteur, et expression, les conditions —,
+    puis un par condition de DBSTOP IF — cond et identifier. DBSTOP(S) les
+    repose.
 
     Syntaxe
        dbstatus
+       dbstatus fichier
+       dbstatus -completenames
        s = dbstatus
 
     Exemples
        dbclear all
+       dbstop if error
        dbstatus
+       s = dbstatus;
+       size(s)                      % [1 1]
+       dbclear all
+       numel(dbstatus)              % 0
 
     Voir aussi DBSTOP, DBCLEAR.
 
 ### mfilename
 MFILENAME  Nom du fichier en cours d'exécution.
     MFILENAME rend le nom sans extension du script ou de la fonction qui
-    l'appelle, et le texte vide à l'invite.
+    l'appelle, et le texte vide à l'invite. Dans un script lancé par une
+    fonction, c'est le nom du script.
     MFILENAME('fullpath') rend le chemin complet, sans extension.
 
     Syntaxe
@@ -770,11 +819,15 @@ VALIDATEATTRIBUTES  Vérifie qu'une valeur a la forme attendue.
 
 ### rethrow
 RETHROW  Relance une erreur capturée.
-    RETHROW(E) relance l'erreur telle quelle, identifiant et message
-    compris : c'est ce qu'on fait après avoir nettoyé dans un catch.
+    RETHROW(E) relance l'erreur telle quelle : identifiant, message, causes,
+    et la pile de l'erreur d'origine, que THROW referait. C'est ce qu'on
+    fait après avoir nettoyé dans un catch.
+    RETHROW(S), S une structure aux champs message, identifier ou stack,
+    lève l'erreur qu'elle décrit.
 
     Syntaxe
        rethrow(e)
+       rethrow(s)
 
     Exemples
        try
@@ -787,12 +840,16 @@ RETHROW  Relance une erreur capturée.
            disp(f.identifier);
        end
 
-    Voir aussi ERROR, MEXCEPTION, THROW, LASTERR.
+    Voir aussi ERROR, MEXCEPTION, THROW, THROWASCALLER, GETREPORT, LASTERR.
 
 ### MException
-MEXCEPTION  Objet d'erreur : identifiant, message, pile.
+MEXCEPTION  Objet d'erreur : identifiant, message, causes, pile.
     E = MEXCEPTION(ID,FORMAT,...) construit l'erreur sans la lever.
-    THROW(E) la lève.
+    THROW(E) la lève. E.cause est la colonne des exceptions qu'ADDCAUSE y a
+    rangées ; E.stack, une structure N×1 (file, name, line), le lieu de
+    l'erreur d'abord, est vide tant que l'erreur n'est pas levée.
+    MEXCEPTION.LAST est la dernière erreur que rien n'a attrapée, à la ligne
+    de commande ; MEXCEPTION.LAST('reset') l'oublie.
 
     Syntaxe
        e = MException(id,format,...)
@@ -808,10 +865,70 @@ MEXCEPTION  Objet d'erreur : identifiant, message, pile.
            disp(f.message);
        end
 
-    Voir aussi ERROR, THROW, RETHROW, TRY.
+    Voir aussi ERROR, THROW, RETHROW, ADDCAUSE, GETREPORT, TRY.
+
+### MException.last
+MEXCEPTION.LAST  La dernière erreur que rien n'a attrapée.
+    E = MEXCEPTION.LAST rend la dernière erreur revenue jusqu'à la ligne de
+    commande ; une erreur prise par un TRY n'en est pas une. Si aucune
+    n'est venue, E a un identifiant et un message vides.
+    MEXCEPTION.LAST('reset') l'oublie.
+
+    Syntaxe
+       e = MException.last
+       MException.last('reset')
+
+    Exemples
+       MException.last('reset');
+       e = MException.last;
+       isempty(e.message)          % 1
+
+    Voir aussi MEXCEPTION, GETREPORT, RETHROW, LASTERR.
+
+### addCause
+ADDCAUSE  Ajoute une cause à une exception.
+    E = ADDCAUSE(E,CAUSE) range l'exception CAUSE au bout de E.cause. Le
+    rapport de E les écrit toutes, sous « Caused by: ».
+
+    Syntaxe
+       e = addCause(e,cause)
+       e = e.addCause(cause)
+
+    Exemples
+       e = MException('Mon:id', 'lecture impossible');
+       e = addCause(e, MException('Mon:absent', 'fichier absent'));
+       numel(e.cause)              % 1
+       e.cause{1}.message          % 'fichier absent'
+
+    Voir aussi MEXCEPTION, GETREPORT, THROW.
+
+### getReport
+GETREPORT  Texte complet d'une erreur.
+    T = GETREPORT(E) rend le texte que la ligne de commande écrit pour E :
+    la fonction et la ligne fautives, le message, les causes et la pile.
+    GETREPORT(E,'basic') n'en rend que le message.
+    L'option 'hyperlinks' s'accepte : il n'y a pas de liens ici.
+
+    Syntaxe
+       t = getReport(e)
+       t = getReport(e,type)
+       t = getReport(e,type,'hyperlinks',liens)
+
+    Exemples
+       e = MException('Mon:id', 'raté');
+       getReport(e)                % 'raté'
+       try
+           ones(2,3) * ones(2,3);
+       catch f
+           t = getReport(f, 'basic');
+       end
+
+    Voir aussi MEXCEPTION, ADDCAUSE, RETHROW, LASTERR.
 
 ### throw
 THROW  Lève une erreur construite avec MException.
+    THROW(E) lève E ; sa pile part de cet appel. RETHROW garde celle de
+    l'erreur d'origine.
 
     Syntaxe
        throw(e)
@@ -823,7 +940,25 @@ THROW  Lève une erreur construite avec MException.
            disp(e.identifier);
        end
 
-    Voir aussi MEXCEPTION, ERROR, RETHROW.
+    Voir aussi MEXCEPTION, ERROR, RETHROW, THROWASCALLER.
+
+### throwAsCaller
+THROWASCALLER  Lève une erreur au nom de la fonction appelante.
+    THROWASCALLER(E) lève E comme si elle naissait dans la fonction qui a
+    appelé celle-ci : une fonction de vérification ne se montre pas dans la
+    pile.
+
+    Syntaxe
+       throwAsCaller(e)
+
+    Exemples
+       try
+           throwAsCaller(MException('Mon:id', 'raté'));
+       catch e
+           disp(e.message);
+       end
+
+    Voir aussi THROW, RETHROW, MEXCEPTION.
 
 ### evalin
 EVALIN  Évalue du texte dans un autre espace de travail.
@@ -1088,11 +1223,14 @@ LOOKFOR  Cherche un mot dans la première ligne d'aide des fonctions.
 
 ### dbstep
 DBSTEP  Avance d'une ligne dans le débogueur.
-    DBSTEP exécute la ligne courante et s'arrête à la suivante.
+    DBSTEP exécute la ligne courante et s'arrête à la suivante, sans
+    s'arrêter aux points posés dans les fonctions qu'elle appelle ;
+    DBSTEP N en exécute N.
     DBSTEP IN entre dans l'appel ; DBSTEP OUT en sort.
 
     Syntaxe
        dbstep
+       dbstep n
        dbstep in
        dbstep out
 
@@ -1118,6 +1256,8 @@ DBCONT  Reprend l'exécution après un point d'arrêt.
 
 ### dbquit
 DBQUIT  Abandonne le débogage et rend la main à l'invite.
+    Ni le fichier arrêté ni ceux qui l'ont lancé ne vont au bout, et rien
+    n'est rendu. Les points d'arrêt restent.
 
     Syntaxe
        dbquit
@@ -1193,6 +1333,8 @@ RUN  Exécute un script désigné par son chemin.
     RUN(CHEMIN) exécute le script dans l'espace de travail courant, même
     si son dossier n'est pas sur le chemin de recherche — et même si son
     nom n'est pas un identifiant valide.
+    Le dossier du script devient le dossier courant le temps qu'il
+    s'exécute. Si le script en change lui-même, on y reste après lui.
 
     Syntaxe
        run(chemin)

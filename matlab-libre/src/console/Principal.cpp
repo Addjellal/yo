@@ -216,24 +216,16 @@ void consoleDebogueur(Interpreteur& it, const std::string& fichier, int ligne) {
         }
         std::string mot = commande;
         while (!mot.empty() && (mot.back() == ' ' || mot.back() == '\t')) mot.pop_back();
-        if (mot == "dbcont" || mot == "return") {
-            it.debogueur.action = ActionDebogueur::Continuer;
-            return;
-        }
-        if (mot == "dbstep" || mot == "dbstep in" || mot == "dbstep out" || mot == "dbquit") {
-            try {
-                it.executerTexte(mot, "<debogueur>");
-            } catch (const ErreurMatlab& e) {
-                std::cerr << rapportErreur(e);
-            }
-            return;
-        }
+        if (mot == "return") mot = "dbcont";
         if (mot.empty()) continue;
         try {
             it.executerTexte(mot, "<debogueur>");
         } catch (const ErreurMatlab& e) {
             std::cerr << rapportErreur(e);
+        } catch (const InterruptionUtilisateur&) {
+            std::cout << "\nOperation terminated by user.\n";
         }
+        if (it.debogueur.reprise) return;   // dbcont, dbstep, dbquit
     }
 }
 
@@ -345,8 +337,8 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
             it.armerInterruption();
             it.executerTexte(tampon, "<console>");
             tampon.clear();
-        } catch (const InterruptionUtilisateur&) {
-            std::cout << "\nOperation terminated by user.\n";
+        } catch (const InterruptionUtilisateur& e) {
+            if (!e.abandon) std::cout << "\nOperation terminated by user.\n";
             tampon.clear();
         } catch (const ErreurMatlab& e) {
             // Un bloc incomplet (if/for/function) attend la suite.
@@ -355,6 +347,7 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
                  e.message.find("Unexpected end of statement") != std::string::npos)) {
                 continue;
             }
+            it.derniereException = it.objetErreur(e);
             std::cerr << rapportErreur(e);
             // Une faute de frappe dans la commande : la commande corrigée,
             // comme MATLAB. Pas hors terminal, où personne ne la lirait
@@ -507,7 +500,8 @@ int main(int argc, char** argv) {
         return executerFluxInteractif(it, silencieux);
     } catch (const DemandeSortie& s) {
         return s.code;
-    } catch (const InterruptionUtilisateur&) {
+    } catch (const InterruptionUtilisateur& e) {
+        if (e.abandon) return 1;   // « dbquit »
         std::cout << "\nOperation terminated by user.\n";
         return 130;
     } catch (const ErreurMatlab& e) {

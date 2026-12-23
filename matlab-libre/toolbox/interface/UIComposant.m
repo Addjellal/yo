@@ -126,9 +126,16 @@ classdef UIComposant < handle
         function set.Data(h, v),       matlibre_ui_poser(h.Id, 'Data', v); end
         function set.ColumnName(h, v), matlibre_ui_poser(h.Id, 'ColumnName', v); end
 
+    end
+    % Sealed : une méthode delete scellée n'est pas un destructeur (page
+    % « Handle Class Destructor »). Le composant vit dans sa fenêtre, et ne
+    % disparaît pas avec la variable qui le désigne.
+    methods (Sealed)
         function delete(h)
             matlibre_ui_supprimer(h.Id);
         end
+    end
+    methods
 
         function declencher(h, valeur)
             %DECLENCHER Appelle le rappel du composant, comme le ferait un clic.

@@ -236,5 +236,7 @@ std::string texteDims(const Dims& d);
 // Conversions utiles partout.
 Valeur versDouble(const Valeur& v);
 Valeur appliquerClasse(Valeur v, Classe c);
+// Le caractère que devient un nombre écrit dans un texte.
+double codeCaractere(double x);
 
 }  // namespace matlibre

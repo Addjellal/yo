@@ -197,6 +197,8 @@ assert(numel(serialportlist("available")) <= numel(ports));
 erreurAttendue(@() serialport('/dev/aucun_port_ici', 9600), 'MATLAB:serialport:serialport:ConnectionFailed');
 erreurAttendue(@() serialport('/dev/aucun_port_ici', -1), 'MATLAB:serialport:invalidBaudRate');
 erreurAttendue(@() serialport('/dev/aucun_port_ici', 9600, 'DataBits', 9), 'MATLAB:serialport:invalidDataBits');
+% Un port qui ne s'est pas ouvert ne se retient pas.
+erreurAttendue(@() serialport(), 'MATLAB:serialport:noPreviousSettings');
 
 % === isvalid et delete des objets « handle » ==============================
 l = event.listener.empty;

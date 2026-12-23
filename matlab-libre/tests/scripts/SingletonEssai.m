@@ -9,6 +9,12 @@ classdef SingletonEssai < handle
             obj.Valeur = 1;
         end
     end
+    methods
+        function delete(~)
+            global journalDestructeur
+            journalDestructeur{end + 1} = 'singleton';
+        end
+    end
     methods (Static)
         function obj = instance()
             persistent unique

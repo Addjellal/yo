@@ -74,7 +74,9 @@ classdef serialport < matlibre_liaison
         end
 
         function delete(s)
-            s.retenir();
+            if s.numero > 0   % un port qui ne s'est pas ouvert ne se retient pas
+                s.retenir();
+            end
             delete@matlibre_liaison(s);
         end
 

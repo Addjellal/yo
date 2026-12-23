@@ -360,6 +360,17 @@ bool comparerCas(const Valeur& sujet, const Valeur& cas) {
         return sujet.versTexte() == cas.versTexte();
     if (sujet.estTexte() || sujet.estChaine() || cas.estTexte() || cas.estChaine()) return false;
     if (sujet.estVide() || cas.estVide()) return sujet.estVide() && cas.estVide();
+    if (aEntiers64(sujet) || aEntiers64(cas)) {
+        // un int64 au-delà de 2^53 : la comparaison exacte
+        if (!memeDims(sujet.dims, cas.dims) || !sujet.im.empty() || !cas.im.empty() ||
+            sujet.re.empty() || cas.re.empty())
+            return false;
+        for (std::size_t k = 0; k < sujet.re.size(); ++k) {
+            const OperandeEntier x = operandeEntier(sujet, k), y = operandeEntier(cas, k);
+            if (!x.entier || !y.entier || x.n != y.n) return false;
+        }
+        return true;
+    }
     if (cas.estScalaire() && sujet.estScalaire())
         return sujet.re[0] == cas.re[0] &&
                (sujet.im.empty() ? 0.0 : sujet.im[0]) == (cas.im.empty() ? 0.0 : cas.im[0]);
@@ -423,6 +434,7 @@ std::string texteExpression(const NoeudPtr& n, int priorite) {
     if (!n) return "";
     switch (n->type) {
         case TypeN::Nombre: {
+            if (n->constante) return n->texte;
             std::string s = nombreVersTexte(n->nombre, 15);
             return n->imaginaire ? s + "i" : s;
         }
@@ -527,7 +539,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
     portee->variables[nomSortie] = obj;
     portee->nargin = (int)args.size();
     portee->nargout = 1;
-    GardePortee garde(it, portee);
+    GardePortee garde(it, std::move(portee));   // seule à la tenir
     // Le constructeur est un cadre d'execution comme un autre : sans cela,
     // ses instructions ecrasaient la ligne courante de l'appelant, et le
     // message d'erreur nommait la mauvaise.
@@ -537,7 +549,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
         it.executerBloc(f->corps);
     } catch (RetourFonction&) {
     } catch (ErreurMatlab& e) {
-        e.pile.push_back(it.cadres.back());
+        e.traverser(it.cadres.back());
         throw;
     }
     const Valeur* resultat = it.trouverVariable(nomSortie);
@@ -703,11 +715,22 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
     // permis l'appelle.
     if (ctor != def->methodes.end() && !ctor->second->acces.publique() && !membreEnumeration)
         it.verifierAppel(*ctor->second, it.classeDuCode());
-    obj = ctor == def->methodes.end()
-              ? constructeurImplicite(it, *def, obj, args, noms)
-              : executerConstructeur(it, ctor->second,
-                                     parentsImplicites(it, *def, *ctor->second, obj), args,
-                                     noms, def->nom);
+    // L'appel est permis : dès maintenant, l'objet a un destructeur.
+    it.veillerDestruction(obj);
+    try {
+        obj = ctor == def->methodes.end()
+                  ? constructeurImplicite(it, *def, obj, args, noms)
+                  : executerConstructeur(it, ctor->second,
+                                         parentsImplicites(it, *def, *ctor->second, obj), args,
+                                         noms, def->nom);
+    } catch (const ErreurMatlab&) {
+        // « Errors that occur while constructing an object can result in a
+        // call to delete before the object is fully created. »
+        obj = Valeur();
+        it.executerNettoyages();
+        it.leverArretReporte();
+        throw;
+    }
     obj.classe = Classe::Objet;
     obj.nomObjet = def->nom;
     obj.poigneeObjet = def->poignee;

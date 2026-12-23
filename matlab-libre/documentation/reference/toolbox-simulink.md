@@ -413,9 +413,9 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  (dialog)'), IndexParamArray, OutputInitialize,
                  OutputSizeArray — Y0, dont les éléments aux indices
                  reçoivent ceux de U
-    signalspecification Dimensions, OutDataTypeStr, VarSizeSig (Inherit,
-                 No, Yes : de taille variable ou non) — laisse passer, en
-                 vérifiant les dimensions et le type
+    signalspecification Dimensions, OutDataTypeStr, SampleTime, VarSizeSig
+                 (Inherit, No, Yes : de taille variable ou non) — laisse
+                 passer, en vérifiant les dimensions, le type et la période
     concatenate  NumInputs, Mode, ConcatenateDimension
     reshape      OutputDimensionality, OutputDimensions
     goto         GotoTag, TagVisibility : local, scoped, global
@@ -2373,6 +2373,9 @@ MATLIBRE_SL_CONFIG Les réglages d'un modèle : solveur, instants, diagnostics.
                                     Stair par défaut —, qui l'hérite en
                                     arrière de ce qu'il alimente : none,
                                     warning, error
+    SigSpecEnsureSampleTimeMsg 'warning'  un Signal Specification qui
+                                    annonce une autre période que celle
+                                    de son entrée : none, warning, error
     BusObjectLabelMismatch 'warning'  un signal nommé qui entre dans un
                                     Bus Creator typé sous un autre nom
                                     que son élément : none, warning,

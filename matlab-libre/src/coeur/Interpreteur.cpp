@@ -134,6 +134,13 @@ std::string nomCourt(const std::string& nom, const std::string& fichier) {
     return nom;
 }
 
+// Les méthodes de MException, qui n'a pas de classdef où les lire :
+// « e.getReport », « e.throw() ».
+static bool methodeDException(const std::string& nom) {
+    return nom == "throw" || nom == "rethrow" || nom == "throwAsCaller" ||
+           nom == "getReport" || nom == "addCause";
+}
+
 GardePortee::GardePortee(Interpreteur& i, std::shared_ptr<Portee> p) : it(i) {
     // Toute portée empilée — fonction, fonction anonyme, constructeur,
     // valeur par défaut, evalin — compte pour la limite de récursion, et
@@ -160,23 +167,30 @@ static bool porteNettoyage(const Valeur& v) {
 }
 
 GardePortee::~GardePortee() {
-    const std::shared_ptr<Portee> portee = std::move(it.piles_.back());
+    std::shared_ptr<Portee> portee = std::move(it.piles_.back());
     it.piles_.pop_back();
-    // Un objet ONCLEANUP vit : ses variables s'effacent dès maintenant, pour
-    // que sa tâche s'exécute avant que l'appelant ne reprenne. Une portée que
-    // ses fonctions imbriquées partagent peut survivre dans une poignée : elle
-    // ne perd que ses objets onCleanup, et ce qui en contient.
-    if (it.nettoyages_->vivants.load(std::memory_order_relaxed) > 0 &&
+    const bool partagee = portee->fonction && !portee->fonction->imbriquees.empty();
+    if ((partagee || it.nettoyages_->vivants.load(std::memory_order_relaxed) > 0) &&
         std::find(it.piles_.begin(), it.piles_.end(), portee) == it.piles_.end()) {
-        if (!portee->fonction || portee->fonction->imbriquees.empty()) {
+        // Un objet vit, qui a une tâche à sa fin : les variables s'effacent
+        // dès maintenant, avant que l'appelant ne reprenne. Une portée que ses
+        // fonctions imbriquées partagent peut survivre dans une poignée rendue
+        // à l'appelant : elle garde ce que ces fonctions citent (« Variables
+        // in the parent workspace that are referenced by nested functions are
+        // cleared once the last nested function handle created by that call to
+        // the parent function has been cleared », page « Nested Functions »),
+        // sauf ses objets onCleanup, et ce qui en contient.
+        if (!partagee || !porteeRetenue(portee)) {
             portee->variables.clear();
         } else {
+            const auto& cites = portee->fonction->nomsDesImbriquees;
             for (auto v = portee->variables.begin(); v != portee->variables.end();)
-                v = porteNettoyage(v->second)
+                v = !cites.count(v->first) || porteNettoyage(v->second)
                         ? portee->variables.erase(v)
                         : std::next(v);
         }
     }
+    portee.reset();
     it.executerNettoyages();
 }
 
@@ -199,25 +213,122 @@ std::shared_ptr<void> Interpreteur::veillerNettoyage(const Valeur& tache) {
     return std::make_shared<Veilleur>(nettoyages_, tache);
 }
 
+void Destructeur::operator()(ChampsStructure*) {
+    file->vivants.fetch_sub(1);
+    // Déjà supprimé par un « delete » explicite, ou plus personne pour
+    // l'appeler : l'état s'en va simplement, hors du verrou.
+    if (fond->suppression != ChampsStructure::Suppression::Non || file->fermee.load()) {
+        fond.reset();
+        return;
+    }
+    Valeur objet;
+    objet.classe = Classe::Objet;
+    objet.nomObjet = classe;
+    objet.poigneeObjet = true;
+    objet.dims = {1, 1};
+    objet.st = std::move(fond);
+    const std::lock_guard<std::mutex> garde(file->verrou);
+    file->taches.push_back({rang, std::move(objet)});
+    file->enAttente.store(true);
+}
+
+void Interpreteur::veillerDestruction(Valeur& objet) {
+    if (objet.classe != Classe::Objet || !objet.poigneeObjet || !objet.st) return;
+    if (std::get_deleter<Destructeur>(objet.st)) return;
+    auto def = classeDefinie(objet.nomObjet);
+    if (!def || def->destructeurs.empty()) return;
+    ChampsStructure* etat = objet.st.get();
+    nettoyages_->vivants.fetch_add(1);
+    objet.st = std::shared_ptr<ChampsStructure>(
+        etat, Destructeur{nettoyages_, objet.st, objet.nomObjet, nettoyages_->rang.fetch_add(1)});
+}
+
 // Une erreur dans un nettoyage n'empeche pas les autres — sinon le
 // premier qui echoue laisserait tout le reste en plan, ce qui est
-// exactement ce qu'ONCLEANUP existe pour eviter.
+// exactement ce qu'ONCLEANUP existe pour eviter. Un objet detruit en
+// libere d'autres, ceux de ses proprietes : on recommence tant qu'il en
+// vient.
 void Interpreteur::viderNettoyages() {
-    std::vector<std::pair<unsigned long, Valeur>> taches;
-    {
-        const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
-        taches.swap(nettoyages_->taches);
-        nettoyages_->enAttente.store(false);
-    }
-    std::sort(taches.begin(), taches.end(),
-              [](const auto& a, const auto& b) { return a.first > b.first; });
-    for (auto& t : taches) {
-        try {
-            std::vector<Valeur> sansArgument;
-            appelerValeur(t.second, sansArgument, 0);
-        } catch (...) {
+    // « dbquit » dans une méthode delete, ou à l'arrêt sur son avertissement :
+    // les autres objets se détruisent, puis le programme s'arrête.
+    std::exception_ptr arret;
+    while (nettoyages_->enAttente.load()) {
+        std::vector<std::pair<unsigned long, Valeur>> taches;
+        {
+            const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
+            taches.swap(nettoyages_->taches);
+            nettoyages_->enAttente.store(false);
+        }
+        std::sort(taches.begin(), taches.end(),
+                  [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (auto& t : taches) {
+            const bool objet = t.second.classe == Classe::Objet;
+            try {
+                try {
+                    std::vector<Valeur> sansArgument;
+                    if (objet) detruireObjet(t.second, nullptr, sansArgument);
+                    else appelerValeur(t.second, sansArgument, 0);
+                } catch (const ErreurMatlab& e) {
+                    if (objet)
+                        avertir("Error occurred while executing the delete method of class " +
+                                    t.second.nomObjet + ": " + e.message,
+                                "MatLibre:delete:erreur");
+                }
+            } catch (const InterruptionUtilisateur&) {
+                arret = std::current_exception();
+            } catch (const DemandeSortie&) {
+                arret = std::current_exception();
+            } catch (...) {
+            }
+            t.second = Valeur();
         }
     }
+    if (arret) arretReporte_ = arret;
+}
+
+// La méthode delete de la classe d'abord, puis celles de ses superclasses
+// immédiates, et ainsi jusqu'à la plus générale (page « Handle Class
+// Destructor »). Une erreur n'arrête rien (« Once called, a delete method
+// cannot abort or prevent object destruction ») : la première ressort à la
+// fin.
+void Interpreteur::detruireObjet(Valeur objet, const std::shared_ptr<FonctionUtilisateur>& premiere,
+                                 std::vector<Valeur>& args) {
+    using Suppression = ChampsStructure::Suppression;
+    const std::shared_ptr<ChampsStructure> etat = objet.st;
+    if (etat->suppression != Suppression::Non) return;
+    if (crochetDestruction) crochetDestruction(*this, objet);
+    if (etat->suppression != Suppression::Non) return;   // un rappel l'a supprimé
+    etat->suppression = Suppression::EnCours;
+    destructions_[etat.get()];
+    struct Fin {
+        Interpreteur& it;
+        const std::shared_ptr<ChampsStructure>& etat;
+        ~Fin() {
+            etat->suppression = Suppression::Faite;
+            it.destructions_.erase(etat.get());
+        }
+    } fin{*this, etat};
+    auto def = classeDe(objet);
+    std::exception_ptr erreurPremiere;
+    auto lancer = [&](const std::shared_ptr<FonctionUtilisateur>& f, std::vector<Valeur>& a) {
+        try {
+            if (&a != &args && f->acces.genre != Visibilite::Publique) appelImplicite_ = true;
+            appelerUtilisateur(f, a, 0);
+        } catch (const ErreurMatlab&) {
+            if (!erreurPremiere) erreurPremiere = std::current_exception();
+        } catch (...) {   // « dbquit », Ctrl-C : l'arrêt passe avant une erreur
+            erreurPremiere = std::current_exception();
+        }
+    };
+    if (premiere) lancer(premiere, args);
+    if (def) {
+        const auto destructeurs = def->destructeurs;
+        for (const auto& d : destructeurs) {
+            std::vector<Valeur> seul = {objet};
+            lancer(d.second, seul);
+        }
+    }
+    if (erreurPremiere) std::rethrow_exception(erreurPremiere);
 }
 
 // Empile un cadre d'exécution pour la durée d'un appel. Le cadre reste
@@ -242,6 +353,13 @@ Interpreteur::Interpreteur() {
 // interpréteur, lirait une mémoire rendue — et s'interromprait au hasard.
 Interpreteur::~Interpreteur() {
     if (drapeauInterruption() == &interruption) poserDrapeauInterruption(nullptr);
+    // Les objets qui restent s'en vont sans leur delete : il n'y a plus
+    // d'interpréteur pour l'exécuter, et une file qui les retiendrait les
+    // retiendrait pour toujours, puisqu'ils la tiennent.
+    std::vector<std::pair<unsigned long, Valeur>> perdues;
+    const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
+    nettoyages_->fermee.store(true);
+    perdues.swap(nettoyages_->taches);
 }
 
 std::ostream& Interpreteur::sortie() { return sortie_ ? *sortie_ : std::cout; }
@@ -271,7 +389,7 @@ std::shared_ptr<Portee> Interpreteur::trouverPortee(const Portee* brut) const {
 
 // Les noms qu'une expression cite : identificateurs, bases des accès,
 // jusque dans les fonctions anonymes qu'elle contient.
-static void nomsCites(const NoeudPtr& n, std::unordered_set<std::string>& noms) {
+void nomsCites(const NoeudPtr& n, std::unordered_set<std::string>& noms) {
     if (!n) return;
     if (n->type == TypeN::Ident) noms.insert(n->texte);
     for (const auto& e : n->enfants) nomsCites(e, noms);
@@ -988,11 +1106,12 @@ const Interpreteur::ListePrivee* Interpreteur::listePrivee() {
     const Portee& p = *piles_.back();
     const FonctionUtilisateur* appelant = p.fonction.get();
     const std::uint64_t generation = generationFichiers.load(std::memory_order_relaxed);
-    // Un script lancé par RUN s'exécute dans la portée de l'appelant : c'est
-    // alors le fichier en cours qui dit où l'on est, comme pour mfilename.
-    const bool script = appelant && (appelant->script || appelant->nom == "<script>");
-    const std::string& fichier = appelant && !appelant->fichier.empty() &&
-                                         !(script && !fichierCourant.empty())
+    // Un script s'exécute dans la portée de l'appelant : c'est de son fichier
+    // que l'on part, et non de celui de la fonction qui l'a lancé.
+    const bool enveloppe = appelant && (appelant->script || appelant->nom == "<script>");
+    const std::string& fichier = p.script ? p.script->fichier
+                                 : appelant && !appelant->fichier.empty() &&
+                                         !(enveloppe && !fichierCourant.empty())
                                      ? appelant->fichier
                                      : fichierCourant;
     for (const MemoPrive& m : memoPrive_)
@@ -1247,6 +1366,7 @@ std::size_t Interpreteur::nomPointe(const std::string& nom,
 std::string Interpreteur::fichierExecute() const {
     for (auto it = piles_.rbegin(); it != piles_.rend(); ++it) {
         const auto& p = *it;
+        if (p && p->script) return p->script->fichier;
         if (p && p->fonction && !p->fonction->fichier.empty()) return p->fonction->fichier;
     }
     return fichierCourant;
@@ -1821,7 +1941,7 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
     portee->nargout = nargout;
     portee->nomsEntrees = std::move(nomsArgumentsAppel_);
     nomsArgumentsAppel_.clear();
-    GardePortee garde(*this, portee);
+    GardePortee garde(*this, std::move(portee));   // seule à la tenir
     auto sorties = evaluerMulti(f.corps, nargout);
     std::size_t demandees = (std::size_t)std::max(nargout, 1);
     if (sorties.size() > demandees) sorties.resize(demandees);
@@ -1829,6 +1949,13 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
 }
 
 std::vector<Valeur> Interpreteur::appelerUtilisateur(
+    const std::shared_ptr<FonctionUtilisateur>& f, std::vector<Valeur>& args, int nargout) {
+    std::vector<Valeur> sorties = executerFonction(f, args, nargout);
+    leverArretReporte();   // demandé pendant que ses objets se détruisaient
+    return sorties;
+}
+
+std::vector<Valeur> Interpreteur::executerFonction(
     const std::shared_ptr<FonctionUtilisateur>& f, std::vector<Valeur>& args, int nargout) {
     // Une méthode restreinte (Access = private, protected, liste) : le
     // contrôle se fait avant d'empiler sa trame, dans le contexte de
@@ -1838,13 +1965,6 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         if (appelImplicite_) appelImplicite_ = false;
         else verifierAppel(*f, classeDuCode());
     }
-    // delete, et ce qu'il laisse d'un objet « handle ».
-    struct FinSuppression {
-        std::shared_ptr<ChampsStructure> objet;
-        ~FinSuppression() {
-            if (objet) objet->suppression = ChampsStructure::Suppression::Faite;
-        }
-    } finSuppression;
     // « If H is an array of handle objects, then MATLAB calls the delete
     // method on each object in the array. »
     if (f->nom == "delete" && !f->classeProprietaire.empty() && !args.empty() &&
@@ -1860,11 +1980,12 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
             // « delete » d'un objet déjà supprimé ne fait rien.
             if (etat == Suppression::Faite) return {};
             if (etat == Suppression::Non) {
-                if (crochetDestruction) crochetDestruction(*this, args[0]);
-                if (etat != Suppression::Non) return {};   // un rappel l'a supprimé
-                etat = Suppression::EnCours;
-                finSuppression.objet = args[0].st;
+                detruireObjet(args[0], f, args);
+                return {};
             }
+            auto d = destructions_.find(args[0].st.get());
+            if (d != destructions_.end() && !d->second.insert(f->classeProprietaire).second)
+                return {};   // cette classe a déjà rendu l'objet
         } else if (etat == Suppression::Faite && f->nom == "disp") {
             ecrireValeur(sortie(), args[0], (int)format, formatCompact);
             return {};
@@ -1901,16 +2022,17 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         // rend ensuite -- les variables, elles, restent bien celles de
         // l'appelant.
         auto portee = piles_.back();
-        auto fonctionPrecedente = portee->fonction;
         struct RendrePortee {
             std::shared_ptr<Portee> portee;
-            std::shared_ptr<FonctionUtilisateur> fonction;
+            std::shared_ptr<FonctionUtilisateur> fonction, script;
             std::shared_ptr<const std::vector<std::string>> importations;
             ~RendrePortee() {
                 portee->fonction = fonction;
+                portee->script = script;
                 portee->importations = importations;
             }
-        } rendre{portee, fonctionPrecedente, portee->importations};
+        } rendre{portee, portee->fonction, portee->script, portee->importations};
+        portee->script = f;
         // « The import list scope is the script body » : ce qu'il importe ne
         // reste pas à l'appelant, dont il ne voit pas les importations.
         portee->importations = f->importations;
@@ -1922,7 +2044,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
             if (flux != Flux::Retour) leverFlux(flux);
         } catch (RetourFonction&) {
         } catch (ErreurMatlab& e) {
-            e.pile.push_back(cadres.back());
+            e.traverser(cadres.back());
             throw;
         }
         return {};
@@ -1961,7 +2083,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     portee->nargout = nargout;
     portee->nomsEntrees = std::move(nomsArgumentsAppel_);
     nomsArgumentsAppel_.clear();
-    GardePortee garde(*this, portee);
+    GardePortee garde(*this, std::move(portee));   // seule à la tenir
     // Une méthode se nomme sans son fichier, celui de la classe.
     GardeCadre cadre(*this, f->nom, f->classeProprietaire.empty() ? f->fichier : std::string());
     if (profil.actif) profil.entrerAppel(f->nom);
@@ -1975,7 +2097,7 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         if (f->validation && !f->validation->sorties.empty()) validerSorties(*f, nargout);
     } catch (ErreurMatlab& e) {
         if (profil.actif) profil.sortirAppel(f->nom);
-        e.pile.push_back(cadres.back());
+        e.traverser(cadres.back());
         throw;
     } catch (...) {
         if (profil.actif) profil.sortirAppel(f->nom);
@@ -2036,16 +2158,16 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     // pile se mesure aussi à chaque texte exécuté.
     exigerPile((int)piles_.size() + niveauExecution_);
     GardeNiveau niveau(niveauExecution_);
+    if (niveauExecution_ == 1) arretReporte_ = nullptr;   // celui d'avant n'est plus en cours
     // Les lignes du texte d'un « eval » ne sont pas celles du fichier : la
-    // pile d'une erreur nomme la ligne de l'appel.
-    struct GardeLigne {
-        std::vector<CadreErreur>& cadres;
-        std::size_t rang;
-        int ligne;
-        ~GardeLigne() {
-            if (rang && cadres.size() >= rang) cadres[rang - 1].ligne = ligne;
-        }
-    } gardeLigne{cadres, cadres.size(), cadres.empty() ? 0 : cadres.back().ligne};
+    // pile d'une erreur et DBSTACK nomment la ligne de l'appel, et un point
+    // d'arrêt n'y répond pas.
+    struct GardeTexte {
+        std::size_t& cible;
+        std::size_t precedent;
+        ~GardeTexte() { cible = precedent; }
+    } gardeTexte{cadresDuTexte_, cadresDuTexte_};
+    cadresDuTexte_ = cadres.size();
     UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions, origine[0] == '<' ? std::string() : origine);
@@ -2078,11 +2200,20 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     }
 }
 
+void Interpreteur::lancerChemin(const std::string& chemin) {
+    const std::string nom = fs::path(chemin).stem().string();
+    auto f = chargerFichier(nom, chemin);
+    if (!f) return;   // un fichier de classe : la voilà définie
+    std::vector<Valeur> rien;
+    appelerUtilisateur(f, rien, 0);
+}
+
 void Interpreteur::executerFichier(const std::string& donne,
                                    const std::vector<Valeur>& arguments,
                                    const std::string* texte) {
     suivreInterruption();
     GardeNiveau niveau(niveauExecution_);
+    if (niveauExecution_ == 1) arretReporte_ = nullptr;   // celui d'avant n'est plus en cours
     std::string source = texte ? *texte : lireFichier(donne);
     // Absolu : un script qui change de dossier ne doit pas perdre le sien.
     // La pile des erreurs et DBSTACK donnent ce même chemin entier, avec les
@@ -2130,7 +2261,7 @@ void Interpreteur::executerFichier(const std::string& donne,
         } catch (RetourFonction&) {
             if (profondeur() > 1) throw;
         } catch (ErreurMatlab& e) {
-            e.pile.push_back(cadres.back());
+            e.traverser(cadres.back());
             throw;
         }
     } else if (!u.fonctions.empty() && !texte) {
@@ -2400,10 +2531,99 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
 // console s'arrêtait sur « Erreur interne », l'espace de travail perdu.
 // C'est une erreur comme une autre, que MATLAB lève et laisse attraper.
 // La demande n'a pas eu lieu : la mémoire n'est pas épuisée pour autant.
+// --- arrêts du débogueur --------------------------------------------------
+
+void Interpreteur::arreterIci() {
+    if (!crochetArret || debogueur.enPause) return;
+    struct Pause {
+        Debogueur& d;
+        explicit Pause(Debogueur& cible) : d(cible) { d.enPause = true; }
+        ~Pause() { d.enPause = false; }
+    };
+    debogueur.fichierCourant = fichierExecute();
+    debogueur.ligneCourante = cadres.empty() ? 0 : cadres.back().ligne;
+    debogueur.reprise = false;
+    {
+        Pause pause(debogueur);
+        crochetArret(*this, debogueur.fichierCourant, debogueur.ligneCourante);
+    }
+    if (debogueur.action == ActionDebogueur::Quitter) {
+        debogueur.action = ActionDebogueur::Continuer;
+        throw InterruptionUtilisateur{true};
+    }
+}
+
+bool Interpreteur::arretDemande(int ligne) {
+    const int hauteur = (int)cadres.size();
+    if (debogueur.finitPas(hauteur)) return true;
+    if (debogueur.passePoints(hauteur)) return false;
+    std::string nom;
+    for (std::size_t k = 0; k < debogueur.points.size(); ++k) {
+        if (debogueur.points[k].ligne != ligne) continue;
+        if (nom.empty()) nom = fs::path(fichierExecute()).stem().string();
+        if (debogueur.points[k].fichier != nom) continue;
+        const std::string texte = debogueur.points[k].condition;
+        if (texte.empty()) return true;
+        // La condition se lit dans l'espace de travail de la ligne, sans
+        // qu'un point d'arrêt l'interrompe. Une condition fautive arrête, et
+        // dit pourquoi : la page ne prévoit pas le cas.
+        struct SansArret {
+            Debogueur& d;
+            explicit SansArret(Debogueur& cible) : d(cible) { d.enPause = true; }
+            ~SansArret() { d.enPause = false; }
+        } sansArret(debogueur);
+        try {
+            const UniteCompilee u = compiler(texte, "<condition>");
+            if (!u.script || u.script->enfants.size() != 1 ||
+                u.script->enfants[0]->type != TypeN::Expression)
+                erreur("MATLAB:dbstop:InvalidInput", "'" + texte + "' is not an expression.");
+            if (evaluer(u.script->enfants[0]->enfants[0]).vrai()) return true;
+        } catch (const ErreurMatlab& e) {
+            erreurSortie() << "Error in the condition of the breakpoint at line " << ligne
+                           << " of " << nom << ": " << e.message << "\n";
+            return true;
+        }
+    }
+    return false;
+}
+
+// Une erreur vient de naître. « dbstop if error » : « Run-time error that
+// occurs outside a try/catch block » ; « if caught error » : « within the try
+// portion of a try/catch block ».
+void Interpreteur::surveillerErreur(ErreurMatlab& e) {
+    if (e.vue || debogueur.enPause || !crochetArret) return;
+    e.vue = true;
+    if (cadres.empty()) return;   // tapée à l'invite : il n'y a rien à inspecter
+    const ArretSi& si = essaisEnCours > 0 ? debogueur.erreursAttrapees : debogueur.erreurs;
+    if (!si.vise(e.identifiant)) return;
+    ErreurMatlab ici = e;   // le message et la ligne, comme si rien ne l'attrapait
+    ici.traverser(cadres.back());
+    erreurSortie() << rapportErreur(ici);
+    arreterIci();
+}
+
+void Interpreteur::avertir(const std::string& message, const std::string& id) {
+    noterAvertissement(message, id);
+    if (!avertissementsActifs || avertissementsEteints.count(id)) return;
+    erreurSortie() << "Warning: " << message << "\n";
+    if (debogueur.avertissements.vise(id) && !cadres.empty()) arreterIci();
+}
+
 Interpreteur::Flux Interpreteur::suivreInstruction(const NoeudPtr& n) {
+    if (!debogueur.surveilleErreurs()) return suivreInstructionNue(n);
+    try {
+        return suivreInstructionNue(n);
+    } catch (ErreurMatlab& e) {
+        surveillerErreur(e);
+        throw;
+    }
+}
+
+Interpreteur::Flux Interpreteur::suivreInstructionNue(const NoeudPtr& n) {
     try {
         const Flux flux = executerInstructionBrute(n);
         executerNettoyages();   // « clear c », « c = [] »
+        leverArretReporte();
         return flux;
     } catch (const std::bad_alloc&) {
         erreur("MATLAB:nomem", "Out of memory. The requested array is too large.");
@@ -2418,24 +2638,16 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
     // permet de sortir d'une boucle qui ne finit pas, et de couper
     // l'affichage d'un tableau énorme.
     verifierInterruption();
+    leverArretReporte();
     // Ou l'on en est : une ecriture d'entier, pour que le message d'erreur
     // puisse nommer la ligne.
-    if (n->ligne > 0 && !cadres.empty()) cadres.back().ligne = n->ligne;
+    const bool duFichier = cadres.size() != cadresDuTexte_ && n->ligne > 0;
+    if (duFichier) cadres.back().ligne = n->ligne;
     // Profileur et débogueur : deux tests de booléen quand ils sont éteints.
-    if (profil.actif) profil.compterLigne(fichierExecute(), n->ligne);
+    if (profil.actif && duFichier) profil.compterLigne(fichierExecute(), n->ligne);
     if ((debogueur.actif || debogueur.action != ActionDebogueur::Continuer) &&
-        crochetArret && n->ligne > 0) {
-        std::string fichier = fichierExecute();
-        if (debogueur.doitArreter(fichier, n->ligne, profondeur())) {
-            debogueur.enPause = true;
-            debogueur.fichierCourant = fichier;
-            debogueur.ligneCourante = n->ligne;
-            crochetArret(*this, fichier, n->ligne);
-            debogueur.enPause = false;
-            if (debogueur.action == ActionDebogueur::Quitter)
-                return Flux::Retour;
-        }
-    }
+        crochetArret && duFichier && !debogueur.enPause && arretDemande(n->ligne))
+        arreterIci();
     switch (n->type) {
         case TypeN::Rien:
             return Flux::Suite;
@@ -2756,37 +2968,17 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 return fin != Flux::Suite ? fin : flux;
             }
             try {
+                GardeEssai essai(essaisEnCours);
                 return suivreBloc(n->enfants[0]);
             } catch (ErreurMatlab& e) {
                 dernierIdentifiant = e.identifiant;
                 dernierMessage = e.message;
-                Valeur err = e.objet ? *std::static_pointer_cast<const Valeur>(e.objet)
-                                     : Valeur::structureVide();
-                err.poserChamp("identifier", Valeur::texte(e.identifiant));
-                err.poserChamp("message", Valeur::texte(e.message));
-                // « err.stack » : un cadre par appel, du plus profond au plus
-                // haut — ceux que l'erreur a traverses, puis ceux qui
-                // tournent encore, a commencer par la fonction du « try ».
-                std::vector<CadreErreur> suite = e.pile;
-                suite.insert(suite.end(), cadres.rbegin(), cadres.rend());
-                suite.erase(std::remove_if(suite.begin(), suite.end(),
-                                           [](const CadreErreur& c) { return c.nom.empty(); }),
-                            suite.end());
-                Valeur pile = Valeur::structureVide();
-                pile.st = std::make_shared<ChampsStructure>();
-                pile.st->ordre = {"file", "name", "line"};
-                pile.dims = {(int)suite.size(), 1};
-                for (const auto& champ : pile.st->ordre)
-                    pile.st->champs[champ] = std::vector<Valeur>(suite.size(), Valeur::vide());
-                for (std::size_t k = 0; k < suite.size(); ++k) {
-                    pile.st->champs["file"][k] = Valeur::texte(suite[k].fichier);
-                    pile.st->champs["name"][k] = Valeur::texte(suite[k].nom);
-                    pile.st->champs["line"][k] = Valeur::scalaire(suite[k].ligne);
-                }
-                err.poserChamp("stack", pile);
-                err.classe = Classe::Objet;
-                if (!e.objet) err.nomObjet = "MException";
+                Valeur err = objetErreur(e);
                 derniereErreur = err;
+                // Ce que l'erreur a laissé derrière elle se détruit avant que
+                // le « catch » ne commence.
+                executerNettoyages();
+                leverArretReporte();
                 if (!n->texte.empty()) ecrireVariable(n->texte, err);
                 return suivreBloc(n->enfants[1]);
             }
@@ -2856,6 +3048,7 @@ Valeur Interpreteur::evaluer(const NoeudPtr& n) {
     // serrée, c'est l'essentiel du coût.
     switch (n->type) {
         case TypeN::Nombre:
+            if (n->constante) return *n->constante;
             if (n->imaginaire) return Valeur::complexe(0.0, n->nombre);
             return Valeur::scalaire(n->nombre);
         case TypeN::Litteral: return Valeur::texte(n->texte);
@@ -3100,7 +3293,7 @@ bool Interpreteur::reelDirect(const Noeud& n, double& r, bool& logique) const {
     switch (n.type) {
         case TypeN::Nombre:
             r = n.nombre;
-            return !n.imaginaire;
+            return !n.imaginaire && !n.constante;
         case TypeN::Ident: {
             const Valeur* v = trouverVariable(n.texte);
             if (!v || !reel(*v) || v->re.size() != 1 || v->dims.size() != 2) return false;
@@ -3537,7 +3730,8 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     if (((base.poigneeObjet && !base.aChamp(nom) &&
                           (nom == "addlistener" || nom == "listener" || nom == "notify")) ||
                          ((base.poigneeObjet || !def) &&
-                          (nom == "isvalid" || nom == "delete")))) {
+                          (nom == "isvalid" || nom == "delete")) ||
+                         (methodeDException(nom) && estException(base)))) {
                         std::vector<Valeur> args = {base};
                         const bool appel = !dernier && n->acces[k + 1].genre == '(';
                         if (appel) {
@@ -3601,6 +3795,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
 std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
     switch (n->type) {
         case TypeN::Nombre: {
+            if (n->constante) return {*n->constante};
             if (n->imaginaire) return {Valeur::complexe(0.0, n->nombre)};
             return {Valeur::scalaire(n->nombre)};
         }

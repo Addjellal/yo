@@ -423,6 +423,10 @@ function c = compiler(modele, options)
         c.pas = pas;
     end
     c = periodes(c, pas);
+    [c, enTort] = periodesAnnoncees(c, config, silencieux);
+    if enTort
+        c = periodes(c, pas);
+    end
     if ~champ(options, 'itere', false)
         % un sous-système itéré ne calcule qu'aux pas majeurs : rien n'y est
         % continu
@@ -985,9 +989,9 @@ function [type, p] = normaliser(type, p, chemin)
             p = struct('Script', scriptPIDDiscret(p, chemin), 'SampleTime', p.SampleTime);
             type = 'matlabfunction';
         case 'signalspecification'
-            % un passage qui vérifie ses dimensions et son type
+            % un passage qui vérifie ses dimensions, son type et sa période
             p = struct('ConversionOutput', 'Signal copy', 'NombreDePorts', 1, ...
-                       'OutDataTypeStr', 'Inherit: auto', ...
+                       'OutDataTypeStr', 'Inherit: auto', 'SampleTime', double(p.SampleTime), ...
                        'DimensionsVerifiees', double(p.Dimensions), ...
                        'VarSizeSig', p.VarSizeSig, ...
                        'TypeVerifie', char(p.OutDataTypeStr), ...
@@ -3539,17 +3543,22 @@ function s = regleTraitement(c, k, dE, complet, forcer)
                 case 'Element-wise(K.*u)'
                     s = {accorder({dimsDe(K), dE{1}}, c, k, {'the gain', 'the input'})};
                 case {'Matrix(K*u)', 'Matrix(K*u) (u vector)'}
-                    if prod(dE{1}) ~= size(K, 2) && ~(isscalar(K))
+                    q = colonnesDuGain(p, dE{1});
+                    if q == 0
                         erreurMatrice(c, k, sprintf(['the gain has %d column(s) and ' ...
-                            'the input %d element(s)'], size(K, 2), prod(dE{1})));
+                            'the input is %s'], size(K, 2), texteDims(dE{1})));
                     end
-                    if isscalar(K), s = dE(1); else, s = {[size(K, 1) 1]}; end
+                    if isscalar(K), s = dE(1); else, s = {[size(K, 1) q]}; end
                 case 'Matrix(u*K)'
-                    if prod(dE{1}) ~= size(K, 1) && ~isscalar(K)
+                    q = colonnesDuGain(p, dE{1});
+                    if q == 0
                         erreurMatrice(c, k, sprintf(['the gain has %d row(s) and ' ...
-                            'the input %d element(s)'], size(K, 1), prod(dE{1})));
+                            'the input is %s'], size(K, 1), texteDims(dE{1})));
                     end
-                    if isscalar(K), s = dE(1); else, s = {[size(K, 2) 1]}; end
+                    if isscalar(K), s = dE(1);
+                    elseif q > 1, s = {[q size(K, 2)]};
+                    else, s = {[size(K, 2) 1]};
+                    end
             end
         case {'sum', 'product', 'minmax'}
             if numel(dE) == 1 && ~(strcmp(t, 'product') && ...
@@ -3959,6 +3968,24 @@ function d = dimsAvecEtat(dE, ci, complet, forcer)
     d = [];
     if isempty(d)
         d = [];
+    end
+end
+
+% Combien de vecteurs un gain matriciel multiplie : les colonnes de l'entrée
+% pour K*u — « For an m-by-n gain matrix, the input can propagate to an
+% n-by-q matrix, and the output becomes an m-by-q matrix » (page « Gain ») —,
+% ses lignes pour u*K. Un vecteur en vaut un, quelle que soit son
+% orientation : une constante [1 2 3] n'en a pas. 0 : les tailles ne vont pas
+% ensemble. 'Matrix(K*u) (u vector)' ne prend qu'un vecteur.
+function q = colonnesDuGain(p, d)
+    K = p.Gain;
+    aDroite = strcmp(p.Multiplication, 'Matrix(u*K)');
+    n = size(K, 2 - aDroite);
+    q = 0;
+    if isscalar(K) || prod(d) == n && any(d == 1)
+        q = 1;
+    elseif ~strcmp(p.Multiplication, 'Matrix(K*u) (u vector)') && d(1 + aDroite) == n
+        q = d(2 - aDroite);
     end
 end
 
@@ -4666,6 +4693,49 @@ function [periode, decalage] = periodeEnAval(c, k, lecteurs)
     end
 end
 
+% Signal Specification annonce la période de son entrée. Quand « the sample
+% time of the source port of a signal specified by a Signal Specification
+% block differs from the signal's destination port », le diagnostic
+% SigSpecEnsureSampleTimeMsg se tait, avertit ou arrête. Le bloc, virtuel, ne
+% rééchantillonne rien : en tort, il garde la période de son entrée. Une
+% constante, qui ne change jamais, s'accorde à toutes.
+function [c, enTort] = periodesAnnoncees(c, config, silencieux)
+    enTort = false;
+    niveau = lower(char(champ(config, 'SigSpecEnsureSampleTimeMsg', 'none')));
+    for k = find(strcmp(c.types, 'signalconversion'))
+        e = c.entrees{k};
+        if ~isfield(c.p{k}, 'DimensionsVerifiees') || isempty(c.p{k}.SampleTime) || ...
+           c.p{k}.SampleTime(1) == -1 || isempty(e) || e(1) == 0
+            continue
+        end
+        s = c.proprio(e(1));
+        if isinf(c.cadence(s)) || memePeriode(c.cadence(s), c.cadence(k)) && ...
+           (c.cadence(s) == 0 || memePeriode(c.decalage(s), c.decalage(k)))
+            continue
+        end
+        if ~silencieux && ~strcmp(niveau, 'none')
+            signaler(niveau, 'Simulink:SampleTime:SignalSpecificationMismatch', ...
+                     ['Signal Specification block ''%s'' specifies sample time %s, and its ' ...
+                      'input has %s.'], c.chemins{k}, mat2str(c.p{k}.SampleTime), ...
+                     textePeriode(c.cadence(s), c.decalage(s)));
+        end
+        c.p{k}.SampleTime = -1;
+        enTort = true;
+    end
+end
+
+function tf = memePeriode(a, b)
+    tf = a == b || abs(a - b) <= 1e-9 * min(abs(a), abs(b));
+end
+
+function s = textePeriode(periode, decalage)
+    if decalage == 0
+        s = mat2str(periode);
+    else
+        s = mat2str([periode decalage]);
+    end
+end
+
 function [periode, decalage] = lirePeriode(v)
     v = double(v);
     periode = v(1);
@@ -4939,7 +5009,7 @@ function c = abaisser(c, pas, tDebut, liste)
                        temps; valeurs(:)];
                 z0 = 1;   % le rang du dernier instant atteint, pour ne pas chercher
             % --- opérations ---
-            case 'gain'                   % [lignes; colonnes; K(:)]
+            case 'gain'                   % [lignes; colonnes; vecteurs; K(:)]
                 K = double(p.Gain);
                 if c.entrees{k}(1) > 0 && c.typePort(c.entrees{k}(1)) > 100 && ...
                    c.typePort(c.entrees{k}(1)) <= 200
@@ -4951,7 +5021,11 @@ function c = abaisser(c, pas, tDebut, liste)
                 end
                 sub = find(strcmp(p.Multiplication, {'Element-wise(K.*u)', 'Matrix(K*u)', ...
                                                      'Matrix(u*K)', 'Matrix(K*u) (u vector)'}));
-                seg = [size(K, 1); size(K, 2); K(:)];
+                q = 1;
+                if sub > 1
+                    q = max(1, colonnesDuGain(p, c.inDims{k}{1}));
+                end
+                seg = [size(K, 1); size(K, 2); q; K(:)];
             case 'sum'                    % [n; signes]
                 signes = signesDe(p.Signs, '+-', c.nIn(k));
                 if numel(signes) ~= c.nIn(k)

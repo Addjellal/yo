@@ -937,4 +937,53 @@ catch err
 end
 assert(refusePasTable);
 
+% === unique et fieldnames d'une table =====================================
+% L'exemple de la page « unique » : les lignes distinctes, sans les noms.
+A = table([38;43;38;40;38], [71;69;64;67;64], [176;163;131;185;131], ...
+          'VariableNames', {'Age', 'Height', 'Weight'}, ...
+          'RowNames', {'Fred';'Betty';'Bob';'George';'Jane'});
+[C, ia, ic] = unique(A);
+assert(isequal(C.Properties.RowNames(:)', {'Bob', 'Fred', 'George', 'Betty'}));
+assert(isequal(ia, [3; 1; 4; 2]) && isequal(ic, [2; 4; 1; 3; 1]));
+assert(isequal(table2array(C(ic, :)), table2array(A)));
+[~, ia] = unique(A, 'last');
+assert(isequal(ia, [5; 1; 4; 2]));
+[~, ia, ic] = unique(A, 'stable');
+assert(isequal(ia, (1:4)') && isequal(ic, [1; 2; 3; 4; 3]));
+assert(isequal(fieldnames(A), {'Age'; 'Height'; 'Weight'; 'Properties'; 'Row'; 'Variables'}));
+% du texte, une variable à deux colonnes, des NaN distincts ou non
+T = table({'b'; 'a'; 'b'; 'a'}, [1 2; 3 4; 1 2; 3 5], [NaN; 1; NaN; 1]);
+[~, ia] = unique(T);
+assert(isequal(ia, [2; 4; 1; 3]));
+[~, ia, ic] = unique(T, 'TreatMissingAsDistinct', false);
+assert(isequal(ia, [2; 4; 1]) && isequal(ic, [3; 1; 3; 2]));
+% une timetable : l'instant range les lignes, et les distingue
+tt = timetable(datetime(2024, 1, [2; 1; 2; 1; 3]), [1; 5; 1; 6; 1]);
+[u, ia, ic] = unique(tt);
+assert(istimetable(u) && isequal(ia, [2; 4; 1; 5]) && isequal(ic, [3; 1; 3; 2; 4]));
+assertError(@() unique(A, 'legacy'), 'MATLAB:UNIQUE:UnknownInput');
+% des entiers de 64 bits qui ne diffèrent qu'au dernier chiffre, une chaîne
+% manquante et une vide, des variables à plusieurs colonnes
+grand = intmax('int64');
+[u, ia] = unique(table([grand; grand - 1; grand]));
+assert(isequal(u.Var1, [grand - 1; grand]) && isequal(ia, [2; 1]));
+assert(height(unique(table([""; string(missing); ""]))) == 2);
+jours = reshape(datetime(2024, 1, [1 1 1 2 3 2]), 3, 2);
+durees = seconds([1 2; 1 3; 1 2]);
+genres = categorical({'a' 'b'; 'a' 'b'; 'a' 'b'});
+for v = {jours, durees, genres, ["x" "y"; "x" "z"; "x" "y"], table([1; 2; 1], [4; 4; 4])}
+    [~, ia, ic] = unique(table([7; 7; 7], v{1}));
+    if isequal(v{1}, genres), attendus = {1, [1; 1; 1]}; else, attendus = {[1; 2], [1; 2; 1]}; end
+    assert(isequal({ia, ic}, attendus), class(v{1}));
+end
+% sans table : la dernière occurrence
+[~, ia, ic] = unique([3 1 3 2], 'last');
+assert(isequal(ia, [2; 4; 3]) && isequal(ic, [3; 1; 3; 2]));
+[~, ia] = unique([1 2; 3 4; 1 2], 'rows', 'last');
+assert(isequal(ia, [3; 2]));
+[c, ia] = unique({'x', 'y', 'x'}, 'stable', 'last');
+assert(isequal(c, {'x', 'y'}) && isequal(ia, [3; 2]));
+assertError(@() unique(1:3, 'legacy'), 'MATLAB:UNIQUE:UnknownInput');
+disp('unique d''une table : ok');
+
 disp('types : toutes les verifications passent');

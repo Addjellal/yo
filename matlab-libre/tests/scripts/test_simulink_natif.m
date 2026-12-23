@@ -98,6 +98,46 @@ for kC = 1:size(cas, 1)
     end
 end
 
+% --- le gain matriciel d'une matrice : « For an m-by-n gain matrix, the input
+% can propagate to an n-by-q matrix, and the output becomes an m-by-q matrix »
+K = [1 -2 3; 0.5 4 -1];
+for cote = {'Matrix(K*u)', 'Matrix(u*K)'}
+    droite = strcmp(cote{1}, 'Matrix(u*K)');
+    matricielle = new_system('matricielle');
+    matricielle = add_block(matricielle, 'clock', 't');
+    texte = 'function y = f(t)\ny = [t 1; 2 -t; t^2 3 + t]%s;\n';
+    matricielle = add_block(matricielle, 'matlabfunction', 'u', 'Script', ...
+                            sprintf(texte, choisir(droite, '.''', '')));
+    matricielle = add_block(matricielle, 'gain', 'g', 'Multiplication', cote{1}, ...
+                            'Gain', choisir(droite, K.', K));
+    matricielle = add_block(matricielle, 'integrator', 'x');
+    matricielle = add_block(matricielle, 'outport', 'y');
+    matricielle = brancher(matricielle, {'t', 'u'; 'u', 'g'; 'g', 'x'; 'x', 'y'});
+    [identiques, simule] = deuxCalculs(matricielle, 'ode4');
+    assert(identiques && simule, cote{1});
+    % l'intégrale de K*u de 0 à 1, calculée à part
+    r = sim(matricielle, 1);
+    attendue = K * [1/2 1; 2 -1/2; 1/3 7/2];
+    if droite, attendue = attendue.'; end
+    vue = r.yout;
+    assert(max(abs(vue(end, :).' - attendue(:))) < 1e-9, cote{1});
+    refuse = '';
+    try
+        sim(set_param(matricielle, 'g', 'Gain', eye(4)), 1);
+    catch e
+        refuse = e.identifier;
+    end
+    assert(strcmp(refuse, 'Simulink:Engine:DimensionMismatch'), refuse);
+end
+refuse = '';
+try   % ce mode-là ne prend qu'un vecteur
+    sim(set_param(set_param(matricielle, 'u', 'Script', sprintf(texte, '')), 'g', ...
+                  'Gain', K, 'Multiplication', 'Matrix(K*u) (u vector)'), 1);
+catch e
+    refuse = e.identifier;
+end
+assert(strcmp(refuse, 'Simulink:Engine:DimensionMismatch'), refuse);
+
 % --- les types : entiers, simple, virgule fixe, à chaque arrondi, replié ou saturé
 types = {'int8', 'uint8', 'int16', 'uint32', 'single', 'boolean', 'fixdt(1,8,3)', 'fixdt(0,6,2)', ...
          'fixdt(1,16,0.25,1)'};

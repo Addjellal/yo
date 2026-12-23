@@ -9,6 +9,7 @@
 #include <random>
 
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -160,31 +161,89 @@ double varianceDe(const std::vector<double>& t, int normalisation) {
     return s / (double)(t.size() - (normalisation == 1 ? 0 : 1));
 }
 
+// La moyenne est « double, unless the input data type is single » ; avec
+// « 'native' », de la classe de l'entrée, sauf un logique, et calculée dans
+// cette classe (« These options also specify the data type in which the
+// operation is performed »).
 FONCTION(fnMean) {
     INUTILISE
     bool omettre = optionOmettreNaN(args);
+    std::string type = "default";
+    std::vector<Valeur>& liste = args;
+    for (std::size_t k = liste.size(); k-- > 1;)
+        if (liste[k].estTexte() || liste[k].estChaine()) {
+            const std::string t = liste[k].versTexte();
+            if (t != "double" && t != "native" && t != "default") continue;
+            type = t;
+            liste.erase(liste.begin() + (std::ptrdiff_t)k);
+        }
     exigerArguments(args, 1, 3, "mean");
+    const Classe entree = args[0].classe;
+    if (type == "native" && classeEntiere(entree) && args[0].im.empty() && !args[0].estVide()) {
+        std::vector<Valeur> somme = args;
+        somme.push_back(Valeur::texte("native"));
+        const Valeur s = it.appeler("sum", somme, 1)[0];
+        const double n = (double)args[0].nelem() / (double)std::max<std::size_t>(1, s.nelem());
+        return {operationBinaire("./", s, Valeur::scalaire(n))};
+    }
+    const Classe sortie =
+        type != "double" && entree == Classe::Simple ? Classe::Simple : Classe::Double;
     Valeur v = versDouble(args[0]);
     if (v.estVide()) return {Valeur::scalaire(NAN)};
     if (optionToutesDimensions(args)) v = aplatirColonne(v);
     int dim = dimensionChoisie(args, 1, v);
-    return {reduireDeuxParties(v, dim, [omettre](const std::vector<double>& t) {
+    return {appliquerClasse(reduireDeuxParties(v, dim, [omettre](const std::vector<double>& t) {
         return moyenneDe(omettre ? sansNaN(t) : t);
-    })};
+    }), sortie)};
+}
+
+// La médiane de nombres entiers, dans leur classe : « M is the mean of the
+// middle two numbers in sorted order returned as an 8-bit integer », la
+// demie s'arrondissant comme partout, au plus loin de zéro.
+static Valeur medianeEntiere(const Valeur& v, int dim) {
+    Valeur rangs = Valeur::matriceDims(v.dims);
+    for (std::size_t k = 0; k < rangs.re.size(); ++k) rangs.re[k] = (double)k;
+    Dims rd = v.dims;
+    while ((int)rd.size() <= dim) rd.push_back(1);
+    rd[(std::size_t)dim] = 1;
+    std::vector<Int128> medianes(produitDims(rd));
+    parcourirTranches(rangs, dim, [&](std::vector<double>& t, std::size_t k) {
+        std::vector<Int128> x;
+        for (double p : t) x.push_back(entierExact(v, (std::size_t)p));
+        std::sort(x.begin(), x.end());
+        const std::size_t n = x.size();
+        medianes[k] = n % 2 ? x[n / 2] : quotientArrondi(x[n / 2 - 1] + x[n / 2], 2);
+    });
+    Valeur r = classe64(v.classe) ? valeurEntiers64(v.classe, rd, medianes)
+                                  : Valeur::matriceDims(rd);
+    r.classe = v.classe;
+    if (!classe64(v.classe))
+        for (std::size_t k = 0; k < medianes.size(); ++k) r.re[k] = (double)medianes[k];
+    r.normaliserDims();
+    return r;
 }
 
 FONCTION(fnMedian) {
     INUTILISE
     bool omettre = optionOmettreNaN(args);
     exigerArguments(args, 1, 3, "median");
+    // « median returns natively in the class of A, such that class(M) =
+    // class(A) »
+    const Classe entree = args[0].classe;
+    const bool garder = classeEntiere(entree) || entree == Classe::Simple ||
+                        entree == Classe::Logique;
+    if (classeEntiere(entree) && !args[0].estVide() && args[0].im.empty()) {
+        const Valeur a = optionToutesDimensions(args) ? aplatirColonne(args[0]) : args[0];
+        return {medianeEntiere(a, dimensionChoisie(args, 1, a))};
+    }
     Valeur v = versDouble(args[0]);
     if (v.estVide()) return {Valeur::scalaire(NAN)};
     if (optionToutesDimensions(args)) v = aplatirColonne(v);
     int dim = dimensionChoisie(args, 1, v);
     if (!v.estComplexe())
-        return {reduire(v, dim, false, [omettre](const std::vector<double>& t) {
+        return {appliquerClasse(reduire(v, dim, false, [omettre](const std::vector<double>& t) {
             return medianeDe(omettre ? sansNaN(t) : t);
-        })};
+        }), garder ? entree : Classe::Double)};
     // MATLAB classe les complexes par module, puis par argument : la
     // mediane d'un echantillon complexe suit ce meme ordre.
     Valeur partieReelle = reduirePaires(
@@ -229,7 +288,24 @@ FONCTION(fnMode) {
     INUTILISE
     optionOmettreNaN(args);
     exigerArguments(args, 1, 2, "mode");
-    Valeur v = versDouble(args[0]);
+    // « the output M is an array of the same class » ; un int64 au-delà de
+    // 2^53 se compte par les rangs de ses valeurs, puis se relit.
+    const Valeur source = args[0];
+    Valeur v = versDouble(source), distincts;
+    if (aEntiers64(source)) {
+        std::vector<Valeur> r = it.appeler("unique", {source}, 3);
+        distincts = r[0];
+        v = Valeur::matriceDims(source.dims);
+        for (std::size_t k = 0; k < v.re.size(); ++k) v.re[k] = r[2].re[k];
+    }
+    auto rendre = [&](const Valeur& m) {
+        if (aEntiers64(source)) {
+            std::vector<std::size_t> rangs;
+            for (double x : m.re) rangs.push_back((std::size_t)x - 1);
+            return cueillir(distincts, rangs, m.dims);
+        }
+        return source.classe == Classe::Chaine ? m : appliquerClasse(m, source.classe);
+    };
     if (optionToutesDimensions(args)) v = aplatirColonne(v);
     int dim = dimensionChoisie(args, 1, v);
     // MODE écarte toujours les NaN, avec ou sans option : ils ne sont
@@ -237,7 +313,7 @@ FONCTION(fnMode) {
     Valeur m = reduire(v, dim, false, [](const std::vector<double>& brut) {
         return modeDe(brut, nullptr, nullptr);
     });
-    if (nargout <= 1) return {m};
+    if (nargout <= 1) return {rendre(m)};
     // [M,F] rend aussi le nombre de fois que le mode revient, et [M,F,C]
     // la liste de toutes les valeurs egalement frequentes : sans elle on
     // ne saurait pas qu'il y avait egalite.
@@ -246,7 +322,7 @@ FONCTION(fnMode) {
         modeDe(brut, &frequence, nullptr);
         return (double)frequence;
     });
-    if (nargout == 2) return {m, f};
+    if (nargout == 2) return {rendre(m), f};
     std::vector<std::vector<double>> listes;
     Valeur marque = reduire(v, dim, false, [&listes](const std::vector<double>& brut) {
         std::vector<double> tous;
@@ -256,8 +332,8 @@ FONCTION(fnMode) {
     });
     Valeur c = Valeur::celluleDims(marque.dims);
     for (std::size_t k = 0; k < c.cellules.size() && k < listes.size(); ++k)
-        c.cellules[k] = Valeur::colonne(listes[k]);
-    return {m, f, c};
+        c.cellules[k] = rendre(Valeur::colonne(listes[k]));
+    return {rendre(m), f, c};
 }
 
 FONCTION(fnVar) {

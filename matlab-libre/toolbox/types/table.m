@@ -320,6 +320,16 @@ classdef table
             end
             t = table.extraire(t, {i, ':'}, false);
         end
+        function [t, ia, ic] = unique(t, varargin)
+        % Les lignes distinctes, rangées par la première variable, puis la
+        % suivante ; les noms des lignes ne comptent pas.
+            [ia, ic] = table.lignesUniques(t.Donnees, height(t), varargin);
+            t = table.extraire(t, {ia, ':'}, false);
+        end
+        function noms = fieldnames(t)
+        % Ce que T.nom sait lire, et non les propriétés de la classe.
+            noms = [t.NomsVariables(:); {'Properties'}; t.NomsDimensions(:)];
+        end
         function t = head(t, n)
             if nargin < 2, n = 8; end
             n = min(n, height(t));
@@ -1128,6 +1138,58 @@ classdef table
             elseif isstring(v), cle = cellstr(v); cle = cle(:);
             else, cle = double(v);
             end
+        end
+
+        function cle = cleUnique(v, n)
+        % Ce que UNIQUE compare dans une variable de N lignes, une colonne
+        % par colonne : les entiers de 64 bits et les chaînes manquantes
+        % tels quels, une table par ses propres lignes distinctes.
+            if isa(v, 'table')
+                [~, cle] = table.lignesUniques(v.Donnees, n, {});
+                return
+            elseif isa(v, 'categorical'), cle = double(v);
+            elseif isa(v, 'datetime'), cle = v.Serie;
+            elseif isa(v, 'duration'), cle = seconds(v);
+            elseif ischar(v), cle = cellstr(v);
+            else, cle = v;
+            end
+            cle = reshape(cle, n, []);
+        end
+
+        function [ia, ic] = lignesUniques(colonnes, n, options)
+        % Les rangs des lignes distinctes de COLONNES, une cellule de
+        % variables, et pour chaque ligne le rang de sa pareille.
+            distinctes = true;
+            choix = {};
+            k = 1;
+            while k <= numel(options)
+                mot = lower(char(options{k}));
+                if any(strcmp(mot, {'sorted', 'stable', 'first', 'last'}))
+                    choix{end + 1} = mot; %#ok<AGROW>
+                elseif strcmp(mot, 'treatmissingasdistinct') && k < numel(options)
+                    k = k + 1;
+                    distinctes = logical(options{k});
+                elseif ~strcmp(mot, 'rows')
+                    error('MATLAB:UNIQUE:UnknownInput', ...
+                          'unique does not support the option ''%s'' for a table.', ...
+                          char(options{k}));
+                end
+                k = k + 1;
+            end
+            % Chaque colonne devient celle des rangs de ses valeurs.
+            rangs = zeros(n, 0);
+            for v = 1:numel(colonnes)
+                cle = table.cleUnique(colonnes{v}, n);
+                for c = 1:size(cle, 2)
+                    [~, ~, r] = unique(cle(:, c));
+                    if ~distinctes
+                        manque = ismissing(cle(:, c));
+                        r(manque) = max([r(manque); 0]);
+                    end
+                    rangs(:, end + 1) = r; %#ok<AGROW>
+                end
+            end
+            [~, ia, ic] = unique(rangs, 'rows', choix{:});
         end
 
         function cles = clesGroupes(t, ig)

@@ -10,9 +10,9 @@ MATLAB, domaine par domaine).
 **Dernière mise à jour : 23 décembre 2026.** La session du 21 au 23
 décembre a mené l'ordre de `ecarts-clone.md` jusqu'à E60 compris : les
 PR 20 à 31 (langage, éditeur et moteur Simulink, point 11, performance,
-Simscape, blocs `arguments`), puis la PR 32 (la suite de
-`matlab.unittest`, et ces documents). Ce qui vient ensuite est à la
-section 6, « Où l'on en est au 23 décembre ».
+Simscape, blocs `arguments`), la PR 32 (la suite de `matlab.unittest`),
+puis la PR 33 (les petits défauts, et ces documents). Ce qui vient
+ensuite est à la section 6, « Où l'on en est au 23 décembre ».
 
 Mise à jour précédente : 6 décembre 2026. Le but est désormais celui d'un
 clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
@@ -270,6 +270,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | PR 30 | Un moteur d'expressions régulières propre (`std::regex` n'est plus employé par `regexp`), creux qui restent creux, `onCleanup` qui suit la vie de l'objet, égalité et tri des poignées. |
 | PR 31 | **E69** et les blocs `arguments` (jusque-là lus sans être appliqués), validateurs, `import`, options de `max`, `min` et des cumuls. |
 | PR 32 | **E71** : tests en fonctions, sections d'un script, paramètres, contraintes de `verifyThat`, `log` ; `err.stack` porte toute la pile. |
+| PR 33 | **Les petits défauts** : causes, rapport et pile d'une `MException` ; destructeur `delete` d'un objet handle ; `unique` et `fieldnames` d'une table ; littéraux `0x…` et `0b…` entiers ; entiers de 64 bits exacts dans les arrondis, `find`, `repmat`, `median`, `sprintf('%x')`… ; le débogueur (conditions, `if error`, `dbstep n`, `dbquit`, un script lancé d'une fonction) ; gain matriciel d'une matrice, période de Signal Specification (`SigSpecEnsureSampleTimeMsg`). |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -579,26 +580,23 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 ### Où l'on en est au 23 décembre
 
-L'ordre de `ecarts-clone.md` est fait jusqu'à E60 (point 13). Aucun écart
+L'ordre de `ecarts-clone.md` est fait jusqu'à E60 (point 13), et les
+petits défauts que cette fiche listait le sont aussi (PR 33). Aucun écart
 accordé n'attend. Ce qui suit est une proposition, à confirmer au début
 de la session suivante.
 
-**Petits défauts connus, laissés faute de temps :**
+**Ce que les petits défauts ont laissé :**
 
-- une `MException` ne porte pas de causes : `addCause`, `cause`, et avec
-  elles `CausedBy` et `RespectingSet` de la contrainte `Throws` ;
-- `rethrow` refait la pile au lieu de garder celle de l'erreur ;
-- `disp` d'un tableau d'objets vide n'écrit rien ; `fieldnames` d'une
-  table montre ses champs internes ; `unique` ne prend pas de table ;
-- `x = 'abc'; x(2) = 65.7` garde 65.7 dans un tableau de caractères ;
-- `a(:,:,2) = ss(...)` ne fait pas un tableau de modèles ;
-- `clear` d'un objet « handle » n'appelle pas sa méthode `delete` ;
-- un écouteur dont le rappel capture sa source reste en mémoire ;
-- `signalspecification` ne vérifie pas `SampleTime` ; un gain
-  `Matrix(K*u)` d'entrée [1 3] avec un K de 2×3 ;
-- un point d'arrêt posé dans un script lancé depuis une fonction ;
-- les fonctions qui calculent encore en double au-delà de 2^53 (P43,
-  liste dans `hors-fonctions.md`).
+- un écouteur dont le rappel capture sa source, ou une poignée de fonction
+  imbriquée rangée dans une variable qu'elle cite, reste en mémoire : il
+  faudrait un ramasse-miettes des cycles ;
+- les tableaux de modèles linéaires (`sys(:,:,k) = ...`, `stack`) n'existent
+  pas ; ils se refusent au lieu de se perdre ;
+- un signal [1 N] vaut un vecteur dans un gain `Matrix(K*u)` : MatLibre ne
+  distingue pas un vecteur sans orientation d'une matrice d'une ligne ;
+- `dbstop if naninf` et `if unsuppressed output` se refusent ;
+- quelques fonctions calculent encore en double au-delà de 2^53 (liste
+  dans `hors-fonctions.md`).
 
 **Puis, par intérêt :**
 
@@ -759,8 +757,8 @@ Pour **la suite du clone**, coller ce message :
 > Regarde d'abord les PR ouvertes et les derniers résultats de
 > l'intégration continue (rapide et nuit : Linux, macOS, Windows, ASan,
 > TSan, couverture) ; finis ce qui est ouvert, corrige ce qui est rouge.
-> Ensuite, suis la section 6 (« Où l'on en est au 23 décembre ») : les
-> petits défauts, puis la liste par intérêt. Pose-moi en une seule fois,
+> Ensuite, suis la section 6 (« Où l'on en est au 23 décembre »), la
+> liste par intérêt. Pose-moi en une seule fois,
 > au début, les questions qui demandent mon accord, chacune avec ta
 > recommandation.
 >

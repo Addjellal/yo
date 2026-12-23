@@ -348,13 +348,19 @@ void Moteur::demarrer() {
             evaluationArret_ = false;
             viderSortie();
             publierEtat();
+            if (moteur.debogueur.reprise) {   // dbcont, dbstep, dbquit, tapés
+                action = -1;
+                break;
+            }
         }
         // C'est ici, dans le fil de calcul, que l'action prend effet :
         // l'interpréteur n'est jamais écrit depuis le fil graphique.
-        auto mode = (ActionDebogueur)action;
-        moteur.debogueur.action = mode;
-        if (mode == ActionDebogueur::PasAPas || mode == ActionDebogueur::SortirDe)
-            moteur.debogueur.profondeurPause = moteur.profondeur();
+        // Une commande tapée l'a déjà posée.
+        if (action >= 0) {
+            moteur.debogueur.action = (ActionDebogueur)action;
+            moteur.debogueur.hauteurPause = (int)moteur.cadres.size();
+            moteur.debogueur.pasRestants = 0;
+        }
         arrete_ = false;
         emit repriseEffectuee();
     };
@@ -426,10 +432,11 @@ void Moteur::executer(const QString& texte) {
     it_->armerInterruption();
     try {
         it_->executerTexte(texte.toStdString(), "<bureau>");
-    } catch (const InterruptionUtilisateur&) {
-        // Le message de MATLAB, mot pour mot.
-        *flux_ << "Operation terminated by user.\n";
+    } catch (const InterruptionUtilisateur& e) {
+        // Le message de MATLAB, mot pour mot ; « dbquit » n'en écrit pas.
+        if (!e.abandon) *flux_ << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
+        it_->derniereException = it_->objetErreur(e);
         *flux_ << rapportErreur(e);
         // Une faute de frappe : la commande corrigée attend dans la
         // saisie, Entrée l'exécute — comme dans MATLAB.
@@ -464,9 +471,10 @@ void Moteur::executerEtChronometrer(const QString& texte) {
     chrono.start();
     try {
         it_->executerTexte(texte.toStdString(), "<bureau>");
-    } catch (const InterruptionUtilisateur&) {
-        *flux_ << "Operation terminated by user.\n";
+    } catch (const InterruptionUtilisateur& e) {
+        if (!e.abandon) *flux_ << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
+        it_->derniereException = it_->objetErreur(e);
         *flux_ << rapportErreur(e);
     } catch (const std::exception& e) {
         *flux_ << "Error: " << e.what() << "\n";
@@ -1209,9 +1217,10 @@ void Moteur::traiterGestes() {
     it_->armerInterruption();
     try {
         viderGestes(nullptr);
-    } catch (const InterruptionUtilisateur&) {
-        *flux_ << "Operation terminated by user.\n";
+    } catch (const InterruptionUtilisateur& e) {
+        if (!e.abandon) *flux_ << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
+        it_->derniereException = it_->objetErreur(e);
         *flux_ << rapportErreur(e);
     } catch (const std::exception& e) {
         *flux_ << "Error: " << e.what() << "\n";
@@ -1239,8 +1248,8 @@ void Moteur::traiterLiaisonsAuRepos() {
     bool appele = true;
     try {
         appele = traiterLiaisons(*it_);
-    } catch (const InterruptionUtilisateur&) {
-        *flux_ << "Operation terminated by user.\n";
+    } catch (const InterruptionUtilisateur& e) {
+        if (!e.abandon) *flux_ << "Operation terminated by user.\n";
     } catch (const std::exception& e) {
         *flux_ << "Error: " << e.what() << "\n";
     }
@@ -1444,6 +1453,7 @@ void Moteur::fermerFigure(int numero) {
     try {
         supprimerFigure(*it_, numero);
     } catch (const ErreurMatlab& e) {
+        it_->derniereException = it_->objetErreur(e);
         *flux_ << rapportErreur(e);
         it_->figures.erase(numero);
     }

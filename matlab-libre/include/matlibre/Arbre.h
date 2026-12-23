@@ -10,6 +10,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "matlibre/Valeur.h"
@@ -43,6 +44,9 @@ struct Noeud {
     TypeN type = TypeN::Rien;
     std::string texte;              // nom, opérateur, littéral
     double nombre = 0.0;
+    // « 0x2A », « 0b101s8 » : la valeur entière du littéral, dont TEXTE garde
+    // l'écriture.
+    std::shared_ptr<const Valeur> constante;
     bool imaginaire = false;
     bool afficher = false;          // instruction sans point-virgule
     bool drapeau = false;           // « else » présent, « otherwise » présent…
@@ -72,7 +76,7 @@ struct Noeud {
         unsigned char h = 0;
         auto ajouter = [&h](const NoeudPtr& e) {
             const unsigned char d =
-                !e || (e->type == TypeN::Nombre && e->imaginaire) ? 0
+                !e || (e->type == TypeN::Nombre && (e->imaginaire || e->constante)) ? 0
                 : e->type == TypeN::Nombre || e->type == TypeN::Ident ? 1
                                                                       : e->direct;
             h = std::max(h, d);
@@ -203,6 +207,9 @@ struct ValidationFonction {
     }
 };
 
+// Ajoute à NOMS les identificateurs que cite un arbre.
+void nomsCites(const NoeudPtr& n, std::unordered_set<std::string>& noms);
+
 struct FonctionUtilisateur {
     std::string nom;
     std::vector<std::string> entrees;
@@ -235,6 +242,10 @@ struct FonctionUtilisateur {
     // arguments, and any variables assigned in the parent function » (page
     // « Nested Functions »). Ce sont celles que les imbriquées partagent.
     std::set<std::string> variablesPropres;
+    // Tous les noms que lisent ses imbriquées, à toute profondeur : ce qu'une
+    // poignée vers l'une d'elles garde, « the values of variables explicitly
+    // referenced by the nested function » (même page).
+    std::unordered_set<std::string> nomsDesImbriquees;
     bool estArgument(const std::string& v) const {
         return std::find(entrees.begin(), entrees.end(), v) != entrees.end() ||
                std::find(sorties.begin(), sorties.end(), v) != sorties.end();
@@ -313,6 +324,10 @@ struct DefinitionClasse {
     // Ce qu'une classe concrète doit encore définir : les membres abstraits
     // hérités qu'elle n'implémente pas (rempli avec l'héritage).
     std::vector<std::string> aImplementer;
+    // Ses destructeurs — sa méthode delete, puis celles de ses ancêtres —,
+    // dans l'ordre où la destruction d'un objet les appelle, chacun avec sa
+    // distance dans l'héritage.
+    std::vector<std::pair<int, std::shared_ptr<FonctionUtilisateur>>> destructeurs;
     bool definitAbstraits = false;   // déclare elle-même un membre abstrait
     // Vrais si l'une des propriétés restreint sa lecture (GetAccess) ou son
     // écriture (SetAccess, Constant) : seules ces classes paient un contrôle
