@@ -19,3 +19,9 @@
 == k 6
 == l 7
 == m fin
+== n dbgDetruit
+== detruit
+== n apres
+== detruit
+== o apres
+== p fin

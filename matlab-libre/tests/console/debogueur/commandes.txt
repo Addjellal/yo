@@ -64,3 +64,18 @@ dbgCasse
 fprintf('== l %d\n', getfield(dbstack, {1}, 'line'))
 dbcont
 disp('== m fin')
+% dbquit pendant qu'un objet se détruit : l'autre objet se détruit aussi,
+% rien ne suit, et la session continue.
+dbstop if warning
+dbgDetruit(true)
+fprintf('== n %s\n', getfield(dbstack, {1}, 'name'))
+dbquit
+disp('== n apres')
+dbclear all
+dbstop in dbgObjet at 10
+dbgDetruit(false)
+dbclear all
+dbquit
+disp('== o apres')
+dbgTemoin = 1; clear dbgTemoin
+disp('== p fin')

@@ -1077,6 +1077,15 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
         f->importations = std::make_shared<std::vector<std::string>>(importations_);
     importations_.swap(importationsEnglobantes);
     if (!f->imbriquees.empty()) f->variablesPropres = variablesVues_;
+    for (const auto& kv : f->imbriquees) {
+        const FonctionUtilisateur& sous = *kv.second;
+        auto& noms = f->nomsDesImbriquees;
+        nomsCites(sous.corps, noms);
+        noms.insert(sous.nomsDesImbriquees.begin(), sous.nomsDesImbriquees.end());
+        if (!sous.validation) continue;
+        for (const auto& a : sous.validation->entrees) nomsCites(a.declaration.defaut, noms);
+        for (const auto& o : sous.validation->options) nomsCites(o.defaut, noms);
+    }
     if (motFin()) avancer();
     variablesVues_.swap(variablesEnglobantes);
     nomFonction_.swap(fonctionEnglobante);

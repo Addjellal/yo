@@ -369,7 +369,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   c'est-à-dire « its input and output arguments, and any variables
   assigned in the parent function » (page « Nested Functions »), même
   affectées plus loin. Leurs propres arguments ne sont qu'à elles, ce que
-  la page laisse entendre sans le dire.
+  la page laisse entendre sans le dire. Une poignée rendue à l'appelant
+  garde les variables du parent que citent les fonctions imbriquées, toutes
+  ensemble (« explicitly referenced by the nested function ») : un nom lu
+  par `eval` seulement n'en est pas. Si l'une de ces variables tient la
+  poignée elle-même, le tout reste en mémoire (pas de ramasse-cycles).
 - **`findobj` sur des objets poignées** rend une colonne, comme l'exemple
   de la page ; `-and` lie plus fort que `-or`, et `-xor` compte ici comme
   `-or`.
@@ -658,11 +662,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   chez l'appelant, sans l'arrêt « End of function ». Ce que les pages
   taisent : une condition de point d'arrêt fautive arrête l'exécution, et
   dit pourquoi ; `dbstop` d'un fichier introuvable passe si une ligne est
-  donnée, et échoue sinon ; les lignes d'un texte passé à `eval` ne sont
+  donnée, et échoue sinon ; `dbclear in f>locale` et `dbstatus f>locale`
+  ne visent que les points de la fonction locale ; les lignes d'un texte passé à `eval` ne sont
   pas des lignes du fichier, et aucun point d'arrêt n'y tombe ;
   `dbstatus` rend `{}` pour l'`identifier` d'une condition posée sans
   identifiant ; à une invite « K>> », ce que l'on lance ne s'arrête pas
-  aux points d'arrêt.
+  aux points d'arrêt. `dbquit`, Ctrl-C et `exit` pendant qu'une méthode
+  `delete` s'exécute d'elle-même laissent les autres objets se détruire,
+  puis arrêtent le programme.
 - **`run`** exécute aussi un fichier de fonction, sans argument, et ne
   figure pas dans la pile (`dbstack`, `MException.stack`), où le script,
   lui, a son cadre : la page n'en dit rien. Si le script change de dossier,
@@ -1935,10 +1942,13 @@ de MatLibre ne fait pas comme celle de MathWorks.
   matrice m×q. Un signal [1 N] y passe pour un vecteur, comme un [N 1] :
   MatLibre ne distingue pas un vecteur sans orientation — une constante
   `[1 2 3]` — d'une matrice d'une ligne, dont la page ne dit pas le sort.
-- **Signal Specification** refuse une entrée d'une autre période que la
-  sienne (`Simulink:SampleTime:SignalSpecificationMismatch`), constante
-  comprise, dont la période est `Inf` : la page dit seulement que des
-  attributs qui diffèrent sont une erreur.
+- **Signal Specification** qui annonce une autre période que celle de son
+  entrée : le diagnostic `SigSpecEnsureSampleTimeMsg` (`'warning'`
+  d'office) le dit, et le signal passe comme il est. Une constante, de
+  période `Inf`, va avec toute période annoncée : les pages n'en disent
+  rien. Celle du diagnostic ajoute que son réglage est ignoré quand
+  « Default parameter behavior » vaut « Tunable », sans dire ce qui se
+  passe alors ; MatLibre le suit toujours.
 - **Composants non linéaires des schémas Simulink** : `diode`,
   `electricalswitch`, `nchannelmosfet`, `npnbipolartransistor`,
   `translationalhardstop`, `rotationalhardstop`, `translationalfriction` et

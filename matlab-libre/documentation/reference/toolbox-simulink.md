@@ -2373,6 +2373,9 @@ MATLIBRE_SL_CONFIG Les réglages d'un modèle : solveur, instants, diagnostics.
                                     Stair par défaut —, qui l'hérite en
                                     arrière de ce qu'il alimente : none,
                                     warning, error
+    SigSpecEnsureSampleTimeMsg 'warning'  un Signal Specification qui
+                                    annonce une autre période que celle
+                                    de son entrée : none, warning, error
     BusObjectLabelMismatch 'warning'  un signal nommé qui entre dans un
                                     Bus Creator typé sous un autre nom
                                     que son élément : none, warning,

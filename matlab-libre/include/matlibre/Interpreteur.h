@@ -289,6 +289,15 @@ public:
     void executerNettoyages() {
         if (nettoyages_->enAttente.load(std::memory_order_relaxed)) viderNettoyages();
     }
+    // Relève l'arrêt — « dbquit », Ctrl-C, « exit » — demandé pendant un
+    // nettoyage. Celui-ci s'exécute souvent depuis un destructeur C++, d'où
+    // aucune exception ne sort : l'arrêt attend qu'on en soit sorti.
+    void leverArretReporte() {
+        if (!arretReporte_) return;
+        const std::exception_ptr arret = arretReporte_;
+        arretReporte_ = nullptr;
+        std::rethrow_exception(arret);
+    }
     std::shared_ptr<DefinitionClasse> classeDefinie(const std::string& nom);
     // Verse dans une classe ce qu'elle tient de ses parents : proprietes,
     // methodes, constantes. Ce qu'elle definit elle-meme l'emporte.
@@ -608,6 +617,10 @@ public:
 private:
     std::shared_ptr<FileNettoyages> nettoyages_ = std::make_shared<FileNettoyages>();
     void viderNettoyages();
+    std::exception_ptr arretReporte_;
+    // Le corps d'appelerUtilisateur, sa portée empilée puis dépilée.
+    std::vector<Valeur> executerFonction(const std::shared_ptr<FonctionUtilisateur>& f,
+                                         std::vector<Valeur>& args, int nargout);
     // La destruction d'un objet : l'événement ObjectBeingDestroyed, puis les
     // méthodes delete de la classe et de ses ancêtres. PREMIERE, si elle est
     // donnée, est celle qu'un appel explicite a trouvée, ARGS ses arguments.
@@ -714,6 +727,8 @@ private:
 // Utilitaires partagés par la bibliothèque.
 Valeur listeVersCellule(const std::vector<Valeur>& v);
 bool estColonMagique(const Valeur& v);
+
+bool porteeRetenue(const std::shared_ptr<Portee>& portee);   // Retenues.cpp
 
 struct GardePortee {
     Interpreteur& it;

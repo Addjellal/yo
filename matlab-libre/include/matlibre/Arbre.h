@@ -10,6 +10,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "matlibre/Valeur.h"
@@ -206,6 +207,9 @@ struct ValidationFonction {
     }
 };
 
+// Ajoute à NOMS les identificateurs que cite un arbre.
+void nomsCites(const NoeudPtr& n, std::unordered_set<std::string>& noms);
+
 struct FonctionUtilisateur {
     std::string nom;
     std::vector<std::string> entrees;
@@ -238,6 +242,10 @@ struct FonctionUtilisateur {
     // arguments, and any variables assigned in the parent function » (page
     // « Nested Functions »). Ce sont celles que les imbriquées partagent.
     std::set<std::string> variablesPropres;
+    // Tous les noms que lisent ses imbriquées, à toute profondeur : ce qu'une
+    // poignée vers l'une d'elles garde, « the values of variables explicitly
+    // referenced by the nested function » (même page).
+    std::unordered_set<std::string> nomsDesImbriquees;
     bool estArgument(const std::string& v) const {
         return std::find(entrees.begin(), entrees.end(), v) != entrees.end() ||
                std::find(sorties.begin(), sorties.end(), v) != sorties.end();

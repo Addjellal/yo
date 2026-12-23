@@ -8,7 +8,7 @@ Fonctions natives du groupe `deboguage`.
 DBCLEAR  Retire des points d'arrêt.
     DBCLEAR ALL les retire tous, conditions comprises.
     DBCLEAR IN fichier retire ceux d'un fichier, DBCLEAR IN fichier AT ligne
-    un seul.
+    un seul, DBCLEAR IN fichier>fonction ceux d'une fonction locale.
     DBCLEAR IF condition retire ceux que DBSTOP IF condition a posés ; un
     identifiant, à la suite, n'en retire qu'un.
 
@@ -16,6 +16,7 @@ DBCLEAR  Retire des points d'arrêt.
        dbclear all
        dbclear in fichier
        dbclear in fichier at ligne
+       dbclear in fichier>fonction
        dbclear if error
        dbclear if error identifiant
 
@@ -86,7 +87,8 @@ DBSTACK  Pile des appels.
 
 ```
 DBSTATUS  Liste les points d'arrêt posés.
-    DBSTATUS les affiche tous, DBSTATUS fichier ceux d'un fichier ;
+    DBSTATUS les affiche tous, DBSTATUS fichier ceux d'un fichier,
+    DBSTATUS fichier>fonction ceux d'une fonction locale ;
     '-completenames' écrit les chemins entiers.
     S = DBSTATUS les rend dans une structure en colonne : un élément par
     fichier — name, file, line, un vecteur, et expression, les conditions —,

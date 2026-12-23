@@ -23,6 +23,25 @@ assert(isequal(vider(), {'argument0'}));
 imbriquees = avecImbriquee();
 assert(isempty(vider()) && imbriquees() == 7, 'la poignée d''une fonction imbriquée tient l''objet');
 
+% une poignée rangée dans la portée qu'elle partage ne la tient pas en vie ;
+% rendue, ou rangée dans ce que l'appelant tient, si
+ImbriqueesEssai('gardee');
+assert(isequal(vider(), {'gardee0'}), 'la portée ne se tient pas elle-même');
+ImbriqueesEssai('objet');
+assert(isequal(sort(vider()), {'objet0', 'second0'}));
+for cas = {'rendue', 'relais', 'donnee'}
+    tenue = ImbriqueesEssai(cas{1});
+    assert(isempty(vider()), cas{1});
+    if iscell(tenue), lue = tenue{1}();
+    elseif isobject(tenue), lue = tenue.Contenu();
+    else, lue = tenue();
+    end
+    assert(strcmp(lue, cas{1}));
+    clear tenue
+    journal = vider();
+    assert(any(strcmp(journal, [cas{1} '0'])), cas{1});
+end
+
 % une erreur en route
 try
     echouer();
@@ -85,6 +104,16 @@ catch e
     assert(isequal(vider(), {'fille rate', 'rate0'}));
 end
 assert(strcmp(leve, 'essai:construction'));
+
+% un constructeur interdit : aucun objet n'est né, aucun ne se détruit
+unique = SingletonEssai.instance();
+leve = '';
+try
+    f = SingletonEssai();
+catch e
+    leve = e.identifier;
+end
+assert(~isempty(leve) && isempty(vider()) && isvalid(unique));
 
 % delete explicite : une seule fois
 a = DestructeurEssai('explicite');

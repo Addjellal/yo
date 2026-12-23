@@ -539,7 +539,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
     portee->variables[nomSortie] = obj;
     portee->nargin = (int)args.size();
     portee->nargout = 1;
-    GardePortee garde(it, portee);
+    GardePortee garde(it, std::move(portee));   // seule à la tenir
     // Le constructeur est un cadre d'execution comme un autre : sans cela,
     // ses instructions ecrasaient la ligne courante de l'appelant, et le
     // message d'erreur nommait la mauvaise.
@@ -710,12 +710,13 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
         obj.poserChamp(nom, it.valeurInitiale(*def, nom));
     }
     std::vector<std::string> noms = it.prendreNomsArguments();
-    it.veillerDestruction(obj);
     auto ctor = def->methodes.find(def->nom);
     // Un constructeur restreint (un singleton, une fabrique) : seul le code
     // permis l'appelle.
     if (ctor != def->methodes.end() && !ctor->second->acces.publique() && !membreEnumeration)
         it.verifierAppel(*ctor->second, it.classeDuCode());
+    // L'appel est permis : dès maintenant, l'objet a un destructeur.
+    it.veillerDestruction(obj);
     try {
         obj = ctor == def->methodes.end()
                   ? constructeurImplicite(it, *def, obj, args, noms)
@@ -727,6 +728,7 @@ Valeur construireObjet(Interpreteur& it, const std::shared_ptr<DefinitionClasse>
         // call to delete before the object is fully created. »
         obj = Valeur();
         it.executerNettoyages();
+        it.leverArretReporte();
         throw;
     }
     obj.classe = Classe::Objet;
