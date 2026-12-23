@@ -863,6 +863,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   - le format des masques dans un `.slx` n'est pas décrit : MatLibre lit et
     écrit celui que portent les fichiers de Simulink, et passe ce qu'il n'y
     connaît pas. Le masque d'un `.mdl` récent (`MaskObject`) n'est pas lu.
+- **L'éditeur de masque** du bureau (Ctrl+M, ou le menu du bloc) suit la page
+  `mask-editor-overview` : la palette, la liste des paramètres, leurs
+  propriétés, le code, l'icône et ses options, la documentation, et les
+  boutons qui enregistrent, montrent la boîte et suppriment le masque. Il n'a
+  de la palette que les contrôles de paramètre : ni conteneurs, ni textes et
+  images, ni boutons et liens, ni table (`Simulink.dialog` manque). Manquent
+  aussi le volet des contraintes, l'ouverture sur plusieurs blocs à la fois
+  et la disposition (`Layout`). Ce que la page ne dit pas :
+  - un masque dont le code d'initialisation ou une valeur ne s'évalue pas
+    s'enregistre quand même, et l'éditeur montre l'erreur ; un nom de
+    paramètre invalide ou pris deux fois l'empêche ;
+  - « Essayer le code » n'est pas dans l'éditeur de Simulink ;
+  - l'aperçu de l'icône montre celle du masque enregistré ;
+  - fermer avec des changements non enregistrés demande confirmation ;
+  - un seul éditeur de masque est ouvert à la fois ;
+  - un paramètre neuf s'appelle `Parameter1`, `Parameter2`…, comme avec
+    `addParameter`.
 
 ### Interfaces dans les figures
 

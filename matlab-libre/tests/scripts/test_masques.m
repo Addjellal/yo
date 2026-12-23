@@ -400,6 +400,53 @@ assert(finale('u') == 20);
 bdclose('all');
 fprintf('masques dans la simulation : ok\n');
 
+%% ---------------------------------------- ce que lit et range l'editeur
+bdclose('all');
+m = add_block(new_system('edite'), 'gain', 'g', 'Gain', '2*K');
+F = matlibre_sl_editeur_masque('lire', m, 'g');
+assert(~F.masque && isempty(F.parametres) && isequal(F.reglages(:, 2), F.reglages(:, 3)));
+choix = sprintf('lent\nvite');
+liste = {{'Name', 'K', 'Prompt', 'Gain du bloc', 'Value', '3'}, ...
+         {'Name', 'mode', 'Type', 'popup', 'TypeOptions', choix, 'Value', 'vite', ...
+          'Evaluate', 'off'}};
+m = matlibre_sl_editeur_masque('poser', m, 'g', {'MaskType', 'Double', ...
+                               'MaskInitialization', 'a = 2*K;'}, liste);
+assert(strcmp(get_param(m, 'g', 'K'), '3') && strcmp(get_param(m, 'g', 'mode'), 'vite'));
+assert(isequal(get_param(m, 'g', 'MaskPrompts'), {'Gain du bloc'; ''}));
+F = matlibre_sl_editeur_masque('lire', m, 'g');
+assert(F.masque && isequal(F.reglages(1, :), {'MaskType', 'Double', ''}));
+P = struct(F.parametres{2}{:});
+assert(strcmp(P.TypeOptions, choix) && strcmp(P.Evaluate, 'off') && strcmp(P.Type, 'popup'));
+% relire puis reposer ne change rien
+R = reshape(F.reglages(:, 1:2).', 1, []);
+G = matlibre_sl_editeur_masque('lire', ...
+        matlibre_sl_editeur_masque('poser', m, 'g', R, F.parametres), 'g');
+assert(isequal(G, F));
+% l'essai : un code qui echoue n'empeche pas de poser, un nom invalide si
+[t, refus] = matlibre_sl_editeur_masque('verifier', m, '', 'g', R, F.parametres);
+assert(isempty(t) && ~refus);
+[t, refus] = matlibre_sl_editeur_masque('verifier', m, '', 'g', ...
+                                        {'MaskInitialization', 'a = inconnue + K;'}, liste);
+assert(contains(t, 'inconnue') && ~refus);
+[t, refus] = matlibre_sl_editeur_masque('verifier', m, '', 'g', {}, {{'Name', '1a'}});
+assert(contains(t, '1a') && refus);
+[~, refus] = matlibre_sl_editeur_masque('verifier', m, '', 'g', {}, liste([1 1]));
+assert(refus, 'un nom ne se prend pas deux fois');
+[~, refus] = matlibre_sl_editeur_masque('verifier', m, '', 'g', {}, ...
+    {{'Name', 'p', 'Type', 'popup', 'TypeOptions', 'a', 'Value', 'b'}});
+assert(refus, 'un menu ne prend que ses choix');
+% ce qu'on ne dit plus reprend son defaut ; un parametre promu prend la
+% valeur de son bloc, et la lui rend
+m = matlibre_sl_editeur_masque('poser', m, 'g', {}, ...
+    {{'Name', 'G', 'Type', 'promote', 'TypeOptions', 'Gain'}});
+assert(isempty(get_param(m, 'g', 'MaskType')) && strcmp(get_param(m, 'g', 'G'), '2*K'));
+m = matlibre_sl_editeur_masque('poser', m, 'g', {}, ...
+    {{'Name', 'G', 'Type', 'promote', 'TypeOptions', 'Gain', 'Value', '7'}});
+assert(strcmp(get_param(m, 'g', 'Gain'), '7'));
+m = matlibre_sl_editeur_masque('demasquer', m, 'g');
+F = matlibre_sl_editeur_masque('lire', m, 'g');
+assert(~F.masque && strcmp(get_param(m, 'g', 'Gain'), '7'));
+
 disp('masques : toutes les verifications passent');
 
 % Une constante, un sous-systeme S qui porte un gain g, une sortie.
