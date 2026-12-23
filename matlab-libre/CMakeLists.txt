@@ -597,11 +597,11 @@ if(MATLIBRE_TESTS)
   # parts de quatre a neuf minutes (test_simulink, _catalogue, _domaines,
   # _modeles) ; test_aide, quatre minutes depuis que deux exemples de la
   # logique floue n'en prennent plus sept ; test_exemples, test_ondelettes,
-  # test_domaines et test_robuste, une a cinq. Le plus long des autres,
-  # test_couverture, 56 s.
+  # test_domaines, test_robuste et test_simulink_natif, une a cinq. Le plus
+  # long des autres, test_couverture, 56 s.
   set(MATLIBRE_TESTS_LENTS
       test_simulink test_simulink_catalogue test_simulink_domaines test_simulink_modeles
-      test_aide test_exemples test_ondelettes test_domaines test_robuste)
+      test_simulink_natif test_aide test_exemples test_ondelettes test_domaines test_robuste)
   file(GLOB MATLIBRE_TESTS_M CONFIGURE_DEPENDS
        ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_*.m)
   # Chaque script tourne dans son propre dossier : ctest -j4 les lance

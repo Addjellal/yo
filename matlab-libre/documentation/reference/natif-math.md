@@ -1464,6 +1464,12 @@ LT  Strictement inférieur, sous forme de fonction.
     Voir aussi LE, GT, GE, SORT, FIND.
 ```
 
+## `matlibre_sl_natif`
+
+```
+matlibre_sl_natif  Les blocs arithmetiques d'un schema-bloc.
+```
+
 ## `minus`
 
 ```
