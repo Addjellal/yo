@@ -127,6 +127,30 @@ FAIL  Faire échouer un test, avec un message.
     Voir aussi ASSERT, ERROR, TRY, MEXCEPTION.
 ```
 
+## `matlibre_avertissements`
+
+```
+MATLIBRE_AVERTISSEMENTS  Avertissements levés par une fonction.
+    N = MATLIBRE_AVERTISSEMENTS('debut') commence à noter les
+    avertissements ; [IDS, MESSAGES] = MATLIBRE_AVERTISSEMENTS('fin', N)
+    cesse, et rend dans l'ordre ceux qui sont venus entre-temps. Interne à
+    matlab.unittest (verifyWarning, IssuesWarnings).
+
+    Syntaxe
+       n = matlibre_avertissements('debut')
+       [ids, messages] = matlibre_avertissements('fin', n)
+
+    Exemples
+       n = matlibre_avertissements('debut');
+       avant = warning('off', 'a:b');
+       warning('a:b', 'muet')
+       ids = matlibre_avertissements('fin', n);
+       warning(avant)
+       ids{1}    % 'a:b'
+
+    Voir aussi LASTWARN, WARNING.
+```
+
 ## `matlibre_copierObjet`
 
 ```
@@ -152,16 +176,19 @@ MATLIBRE_COPIEROBJET  Copie superficielle d'un objet poignée.
 MATLIBRE_LANCERSCRIPT  Exécute un script de test sous son nom.
     MATLIBRE_LANCERSCRIPT(FICHIER) exécute le script FICHIER dans son
     propre espace de travail : mfilename le nomme, et une erreur se
-    rapporte à lui. Interne à runtests.
+    rapporte à lui. MATLIBRE_LANCERSCRIPT(FICHIER, [P D F L]) n'en exécute
+    que les lignes 1 à P (les variables partagées), D à F (une section) et
+    les fonctions locales, à partir de la ligne L. Interne à runtests.
 
     Syntaxe
        matlibre_lancerScript(fichier)
+       matlibre_lancerScript(fichier, [partage debut fin fonctions])
 
     Exemples
        % matlibre_lancerScript('testMonScript.m')
        disp('runtests lance ainsi les scripts de test')
 
-    Voir aussi RUNTESTS, RUN, MFILENAME.
+    Voir aussi RUNTESTS, RUN, MFILENAME, MATLIBRE_SECTIONSSCRIPT.
 ```
 
 ## `matlibre_lieuMethode`
@@ -184,6 +211,24 @@ MATLIBRE_LIEUMETHODE  Fichier et nom d'une méthode, vue d'une classe.
     Voir aussi DBSTACK, MATLAB.UNITTEST.TESTCASE.
 ```
 
+## `matlibre_lieuPoignee`
+
+```
+MATLIBRE_LIEUPOIGNEE  Fichier et nom d'une fonction, vue d'une poignée.
+    L = MATLIBRE_LIEUPOIGNEE(F) rend {fichier, nom} de la fonction que
+    désigne la poignée F ; le fichier est vide pour une fonction native ou
+    anonyme. Interne à matlab.unittest.
+
+    Syntaxe
+       l = matlibre_lieuPoignee(f)
+
+    Exemples
+       l = matlibre_lieuPoignee(@sin);
+       l{2}    % 'sin'
+
+    Voir aussi FUNCTIONS, FUNCTIONTESTS.
+```
+
 ## `matlibre_methodesTest`
 
 ```
@@ -203,6 +248,51 @@ MATLIBRE_METHODESTEST  Méthodes de test d'une classe.
        s.EstTestCase    % 1
 
     Voir aussi RUNTESTS, METACLASS.
+```
+
+## `matlibre_parametresTest`
+
+```
+MATLIBRE_PARAMETRESTEST  Paramètres d'une classe de test.
+    S = MATLIBRE_PARAMETRESTEST(NOM) rend les propriétés TestParameter,
+    MethodSetupParameter et ClassSetupParameter d'une classe (Noms, Genres,
+    Valeurs), et, pour chaque méthode de test ou de préparation, ses
+    entrées après l'objet de test (Entrees) et son attribut
+    ParameterCombination (Combinaisons). Interne à matlab.unittest.
+
+    Syntaxe
+       s = matlibre_parametresTest(nom)
+
+    Exemples
+       s = matlibre_parametresTest('matlab.unittest.TestCase');
+       isempty(s.Noms)    % 1
+
+    Voir aussi MATLIBRE_METHODESTEST, RUNTESTS.
+```
+
+## `matlibre_sectionsScript`
+
+```
+MATLIBRE_SECTIONSSCRIPT  Découpage d'un script de test en sections.
+    S = MATLIBRE_SECTIONSSCRIPT(FICHIER) rend les titres des sections
+    « %% » du script (Titres), la ligne de chacun (Debuts) et la ligne où
+    commencent les fonctions locales (Fonctions), une de plus que la
+    dernière s'il n'y en a pas. Interne à runtests.
+
+    Syntaxe
+       s = matlibre_sectionsScript(fichier)
+
+    Exemples
+       f = [tempname '.m'];
+       fid = fopen(f, 'w');
+       fprintf(fid, 'x = 1;\n%%%% Un\nassert(x == 1)\n');
+       fclose(fid);
+       s = matlibre_sectionsScript(f);
+       delete(f)
+       s.Titres{1}    % 'Un'
+       s.Debuts    % 2
+
+    Voir aussi RUNTESTS, MATLIBRE_LANCERSCRIPT.
 ```
 
 ## `matlibre_texteValeur`
