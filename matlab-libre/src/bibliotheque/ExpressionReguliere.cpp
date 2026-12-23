@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <list>
 #include <map>
@@ -540,9 +541,9 @@ struct AnalyseurMotif {
         std::size_t j = k + 1;
         auto nombre = [&](int& v) {
             const std::size_t depart = j;
-            long n = 0;
+            std::int64_t n = 0;
             while (j < m.size() && std::isdigit((unsigned char)m[j]))
-                n = std::min(1000000000L, n * 10 + (m[j++] - '0'));
+                n = std::min<std::int64_t>(1000000000, n * 10 + (m[j++] - '0'));
             v = (int)n;
             return j > depart;
         };
@@ -589,24 +590,28 @@ struct AnalyseurMotif {
 
     // --- largeurs, premiers caractères ------------------------------------
 
-    void largeur(int i, long& mini, long& maxi) const {   // maxi -1 : sans borne
+    // « long » n'a que 32 bits sous Windows ; et une largeur bornée à kLarge
+    // se multiplie encore par un compte de répétitions.
+    static constexpr std::int64_t kLarge = std::int64_t{1} << 31;
+
+    void largeur(int i, std::int64_t& mini, std::int64_t& maxi) const {   // maxi -1 : sans borne
         const Noeud& n = noeuds[(std::size_t)i];
         mini = maxi = 0;
         switch (n.genre) {
             case Genre::Classe: mini = maxi = 1; return;
             case Genre::Suite:
                 for (int e : n.enfants) {
-                    long a, b;
+                    std::int64_t a, b;
                     largeur(e, a, b);
-                    mini = std::min(mini + a, 1L << 40);
-                    maxi = maxi < 0 || b < 0 ? -1 : std::min(maxi + b, 1L << 40);
+                    mini = std::min(mini + a, kLarge);
+                    maxi = maxi < 0 || b < 0 ? -1 : std::min(maxi + b, kLarge);
                 }
                 return;
             case Genre::Condition:
             case Genre::Alternance: {
                 const std::size_t branches = n.genre == Genre::Condition ? 2 : n.enfants.size();
                 for (std::size_t j = 0; j < branches; ++j) {
-                    long a, b;
+                    std::int64_t a, b;
                     largeur(n.enfants[j], a, b);
                     mini = j == 0 ? a : std::min(mini, a);
                     maxi = maxi < 0 || b < 0 ? -1 : std::max(maxi, b);
@@ -616,10 +621,10 @@ struct AnalyseurMotif {
             case Genre::Capture:
             case Genre::Atomique: largeur(n.enfants[0], mini, maxi); return;
             case Genre::Repete: {
-                long a, b;
+                std::int64_t a, b;
                 largeur(n.enfants[0], a, b);
-                mini = std::min(a * n.a, 1L << 40);
-                maxi = b == 0 ? 0 : (b < 0 || n.b < 0 ? -1 : std::min(b * n.b, 1L << 40));
+                mini = std::min(a * n.a, kLarge);
+                maxi = b == 0 ? 0 : (b < 0 || n.b < 0 ? -1 : std::min(b * n.b, kLarge));
                 return;
             }
             case Genre::Reference: maxi = -1; return;
@@ -760,9 +765,9 @@ struct AnalyseurMotif {
     }
     // E : où aller si l'assertion est fausse, -1 pour échouer.
     int regard(const Noeud& n, bool condition) {
-        long mini, maxi;
+        std::int64_t mini, maxi;
         largeur(n.enfants[0], mini, maxi);
-        const long borne = 1L << 30;
+        const std::int64_t borne = 1 << 30;
         const int r = emettre(Op::Regard, 0, n.a, (int)std::min(mini, borne),
                               maxi < 0 || maxi > borne ? -1 : (int)maxi, condition ? 0 : -1);
         produire(n.enfants[0]);
