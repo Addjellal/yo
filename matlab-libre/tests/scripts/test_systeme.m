@@ -1,0 +1,82 @@
+%% test_systeme : dossiers, variables d'environnement, journal
+% mkdir, rmdir, setenv, isenv, unsetenv, diary : ce que disent leurs pages.
+disp('--- systeme ---');
+
+%% ------------------- mkdir et rmdir
+base = tempname;
+[fait, message, identifiant] = mkdir(base);
+assert(islogical(fait) && fait && isempty(message) && isempty(identifiant), 'mkdir');
+[fait, message, identifiant] = mkdir(base);
+assert(fait && strcmp(message, 'Directory already exists.') && ...
+       strcmp(identifiant, 'MATLAB:MKDIR:DirectoryExists'), 'mkdir sur un dossier qui existe');
+assert(contains(evalc('mkdir(base)'), 'Warning: Directory already exists.'), ...
+       'sans sortie, un avertissement');
+assert(isempty(evalc('mkdir(base, ''sous'')')) && isfolder(fullfile(base, 'sous')), ...
+       'mkdir(parent, dossier)');
+fichier = fullfile(base, 'fichier');
+fclose(fopen(fichier, 'w'));
+[fait, message, identifiant] = mkdir(fichier, 'x');
+assert(~fait && ~isempty(message) && ~isempty(identifiant), 'mkdir qui échoue');
+assert(leve(@() mkdir(fichier, 'x')), 'sans sortie, une erreur');
+[fait, message, identifiant] = rmdir(base);
+assert(~fait && contains(message, 'must be empty') && ...
+       strcmp(identifiant, 'MATLAB:RMDIR:DirectoryNotRemoved'), 'rmdir d''un dossier plein');
+assert(leve(@() rmdir(base)), 'rmdir sans sortie');
+[fait, message] = rmdir(base, 's');
+assert(fait && isempty(message) && ~isfolder(base), 'rmdir(d, ''s'')');
+
+%% ------------------- l'environnement
+setenv('MATLIBRE_ESSAI_ENV', 'valeur')
+assert(strcmp(getenv('MATLIBRE_ESSAI_ENV'), 'valeur') && isenv('MATLIBRE_ESSAI_ENV'), 'setenv');
+assert(isequal(isenv(["MATLIBRE_ESSAI_ENV", "MATLIBRE_ABSENTE"]), [true false]), 'isenv');
+assert(isequal(isenv({'MATLIBRE_ESSAI_ENV'; 'MATLIBRE_ABSENTE'}), [true; false]), 'sa forme');
+unsetenv('MATLIBRE_ESSAI_ENV')
+assert(~isenv('MATLIBRE_ESSAI_ENV') && isempty(getenv('MATLIBRE_ESSAI_ENV')), 'unsetenv');
+unsetenv(["MATLIBRE_ESSAI_ENV", "MATLIBRE_ABSENTE"])
+setenv('MATLIBRE_ESSAI_ENV', 'valeur')
+setenv('MATLIBRE_ESSAI_ENV', missing)
+assert(~isenv('MATLIBRE_ESSAI_ENV'), 'setenv(nom, missing)');
+
+%% ------------------- diary
+nom = [tempname '.txt'];
+assert(strcmp(get(0, 'Diary'), 'off'), 'pas de journal');
+diary(nom)
+assert(strcmp(get(0, 'Diary'), 'on') && strcmp(get(groot, 'DiaryFile'), nom), 'diary(nom)');
+disp('un')
+cache = evalc('disp(''cache'')');
+warning('MatLibre:essai:journal', 'averti')
+diary off
+disp('deux')
+diary on
+disp('trois')
+diary
+assert(strcmp(get(0, 'Diary'), 'off'), 'diary bascule');
+assert(strcmp(fileread(nom), sprintf('un\nWarning: averti\ntrois\n')), 'le texte du journal');
+delete(nom)
+assert(leve(@() diary(fullfile(nom, 'absent.txt'))), 'un journal qu''on ne peut ouvrir');
+assert(strcmp(get(0, 'Diary'), 'off'), 'reste fermé');
+
+%% ------------------- [c{1:0}] = f() : aucune cible
+[aucune{1:0}] = disp('sans sortie');
+assert(iscell(aucune) && isempty(aucune), 'une liste vide de cibles');
+assert(isempty(relayer(@() disp('relayé'))), '[varargout{1:nargout}] sans sortie');
+
+disp('systeme : toutes les verifications passent');
+
+function oui = leve(f)
+oui = false;
+try
+    f();
+catch
+    oui = true;
+end
+end
+
+function r = relayer(f)
+transmettre(f)
+r = [];
+end
+
+function varargout = transmettre(f)
+[varargout{1:nargout}] = f();
+end
