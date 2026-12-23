@@ -261,7 +261,8 @@ FONCTION(fnMkdir) {
         return compteRendu(nargout, true, message, identifiant);
     }
     fs::create_directories(dossier, ec);
-    if (!fs::is_directory(dossier)) {
+    std::error_code absent;   // sans lui, un nom trop long lèverait une erreur
+    if (!fs::is_directory(dossier, absent)) {
         const std::string raison = ec ? ": " + ec.message() : std::string();
         return compteRendu(nargout, false,
                            "Unable to create the folder '" + dossier.string() + "'" + raison + ".",
@@ -1237,11 +1238,15 @@ FONCTION(fnDiary) {
     if (s == "off") {
         a.fermerJournal();
     } else if (s != "on" || !a.journalOuvert()) {
-        if (s != "on") {
-            a.fermerJournal();
-            a.nomJournal = s;
+        // Un fichier qui ne s'ouvre pas laisse le journal en cours ouvert.
+        std::string avant = a.nomJournal;
+        if (s != "on") a.nomJournal = s;
+        try {
+            it.ouvrirJournal();
+        } catch (...) {
+            a.nomJournal = std::move(avant);
+            throw;
         }
-        it.ouvrirJournal();
     }
     return {};
 }

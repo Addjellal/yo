@@ -18,6 +18,8 @@ fclose(fopen(fichier, 'w'));
 [fait, message, identifiant] = mkdir(fichier, 'x');
 assert(~fait && ~isempty(message) && ~isempty(identifiant), 'mkdir qui échoue');
 assert(leve(@() mkdir(fichier, 'x')), 'sans sortie, une erreur');
+[fait, message] = mkdir(base, repmat('a', 1, 300));
+assert(~fait && ~isempty(message), 'un nom trop long se refuse');
 [fait, message, identifiant] = rmdir(base);
 assert(~fait && contains(message, 'must be empty') && ...
        strcmp(identifiant, 'MATLAB:RMDIR:DirectoryNotRemoved'), 'rmdir d''un dossier plein');
@@ -55,11 +57,28 @@ assert(strcmp(fileread(nom), sprintf('un\nWarning: averti\ntrois\n')), 'le texte
 delete(nom)
 assert(leve(@() diary(fullfile(nom, 'absent.txt'))), 'un journal qu''on ne peut ouvrir');
 assert(strcmp(get(0, 'Diary'), 'off'), 'reste fermé');
+diary(nom)
+assert(leve(@() diary(fullfile(tempname, 'absent', 'x.txt'))), 'pendant un autre journal');
+disp('suite')
+diary off
+diary on    % reprend le même fichier
+diary off
+assert(strcmp(fileread(nom), sprintf('suite\n')), 'le journal en cours continue');
+delete(nom)
 
 %% ------------------- [c{1:0}] = f() : aucune cible
 [aucune{1:0}] = disp('sans sortie');
 assert(iscell(aucune) && isempty(aucune), 'une liste vide de cibles');
 assert(isempty(relayer(@() disp('relayé'))), '[varargout{1:nargout}] sans sortie');
+c = cell(1, 2);
+[a, c{1:2}] = deal(1, 2, 3);
+assert(a == 1 && isequal(c, {2, 3}), 'une variable et une liste de cibles');
+[~, c{:}] = deal(4, 5, 6);
+assert(isequal(c, {5, 6}), '« ~ » et une liste de cibles');
+[a, c{1:0}] = size(ones(3, 1));
+assert(isequal(a, [3 1]) && isequal(c, {5, 6}), 'une variable et une liste vide');
+c{find([0 0 0])} = 7;
+assert(isequal(c, {5, 6}), 'un indice vide n''écrit rien');
 
 disp('systeme : toutes les verifications passent');
 

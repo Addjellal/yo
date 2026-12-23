@@ -509,7 +509,7 @@ FONCTION(fnDbstack) {
     // change rien ici, où les chemins sont toujours entiers.
     std::size_t omis = 0;
     for (const Valeur& a : args) {
-        if (a.estTexte()) {
+        if (a.estTexte() || (a.estChaine() && a.nelem() == 1)) {
             if (a.versTexte() != "-completenames")
                 throw ErreurMatlab("MatLibre:dbstack:option", "Unknown option '" + a.versTexte() +
                                                                   "'. Use '-completenames'.");

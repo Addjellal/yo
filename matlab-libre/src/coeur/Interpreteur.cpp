@@ -2802,13 +2802,14 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             } else {
                 std::size_t pris = 0;
                 for (std::size_t k = 0; k < n->cibles.size(); ++k) {
+                    // Une variable seule, ou « ~ », n'a pas d'enfant.
+                    if (multiples[k].empty() && !aucunes[k]) {
+                        affecter(n->cibles[k], r[pris++]);
+                        continue;
+                    }
                     const std::string& nom = n->cibles[k]->enfants[0]->texte;
                     if (aucunes[k]) {
                         if (!existeVariable(nom)) ecrireVariable(nom, Valeur::celluleDims({0, 0}));
-                        continue;
-                    }
-                    if (multiples[k].empty()) {
-                        affecter(n->cibles[k], r[pris++]);
                         continue;
                     }
                     // « varargout » n'existe pas encore au moment ou on
