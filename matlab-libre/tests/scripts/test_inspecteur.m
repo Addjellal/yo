@@ -217,10 +217,13 @@ avance = timeseries(sin(2 * T), T);
 retard = timeseries(sin(2 * (T - 0.05)), T);
 [~, ~, ids] = Simulink.sdi.createRun('Retard', 'vars', avance, retard);
 sa = Simulink.sdi.getSignal(ids(1));
-for paire = [0.02 0.04 0.05 0.06; 495 489 45 5]
+% (à 0.05 les deux courbes se touchent, au dernier bit de SIN près : d'où la
+% marge ; restent dehors les cinq premiers points, que rien ne précède)
+for paire = [0.02 0.04 0.05 0.06; 495 489 5 5]
     sa.TimeTol = paire(1);
     d = Simulink.sdi.compareSignals(ids(1), ids(2));
-    dehors = d.Sync2.Data < d.matlibre_bande(:, 1) | d.Sync2.Data > d.matlibre_bande(:, 2);
+    dehors = d.Sync2.Data < d.matlibre_bande(:, 1) - 1e-12 | ...
+             d.Sync2.Data > d.matlibre_bande(:, 2) + 1e-12;
     assert(sum(dehors) == paire(2), sprintf('TimeTol = %g', paire(1)));
 end
 assert(abs(d.MaxDifference - 0.09995697562781479) < 1e-14, 'son écart');
