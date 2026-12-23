@@ -38,6 +38,12 @@ matlibre_descendants  (interne) Les objets graphiques et leurs descendants.
 matlibre_dialogue  (interne) Une boite modale du bureau.
 ```
 
+## `matlibre_dialogue_app`
+
+```
+matlibre_dialogue_app  (interne) La boite de UIALERT et de UICONFIRM.
+```
+
 ## `matlibre_guidata`
 
 ```
@@ -86,58 +92,16 @@ matlibre_terminal  (interne) Vrai si l'entree est un terminal.
 matlibre_ui_attendre  (interne) L'attente de UIWAIT.
 ```
 
-## `matlibre_ui_creer`
-
-```
-matlibre_ui_creer  Cree un composant d'interface.
-```
-
-## `matlibre_ui_declencher`
-
-```
-matlibre_ui_declencher  Declenche le rappel d'un composant.
-```
-
-## `matlibre_ui_enfants`
-
-```
-matlibre_ui_enfants  Numeros des composants enfants.
-```
-
-## `matlibre_ui_figure`
-
-```
-matlibre_ui_figure  Identifiant de la fenetre courante.
-```
-
-## `matlibre_ui_lire`
-
-```
-matlibre_ui_lire  Lit une propriete d'un composant.
-```
-
-## `matlibre_ui_liste`
-
-```
-matlibre_ui_liste  Liste les composants d'interface.
-```
-
-## `matlibre_ui_poser`
-
-```
-matlibre_ui_poser  Pose une propriete d'un composant.
-```
-
 ## `matlibre_ui_reprendre`
 
 ```
 matlibre_ui_reprendre  (interne) La reprise de UIRESUME.
 ```
 
-## `matlibre_ui_supprimer`
+## `matlibre_uicomposant`
 
 ```
-matlibre_ui_supprimer  Supprime un composant et ses enfants.
+matlibre_uicomposant  (interne) Un composant d'application, par le nom de sa fonction.
 ```
 
 ## `matlibre_uiconteneur`
@@ -150,5 +114,11 @@ matlibre_uiconteneur  (interne) Cree un uipanel ou un uibuttongroup.
 
 ```
 matlibre_uicontrol  (interne) Cree un uicontrol ; voir UICONTROL.
+```
+
+## `matlibre_uifigure`
+
+```
+matlibre_uifigure  (interne) La fenetre d'application ; voir UIFIGURE.
 ```
 

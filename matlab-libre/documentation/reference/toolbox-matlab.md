@@ -9953,7 +9953,7 @@ TRISURF Surface définie par une triangulation.
 ## `uibuttongroup`
 
 ```
-UIBUTTONGROUP Groupe de boutons exclusifs dans une figure.
+UIBUTTONGROUP Groupe de boutons exclusifs.
   H = UIBUTTONGROUP crée un groupe dans la figure courante.
   H = UIBUTTONGROUP(PARENT,Nom,Valeur,...) le pose dans PARENT (une
   figure ou un UIPANEL) et le règle.
@@ -9969,6 +9969,10 @@ UIBUTTONGROUP Groupe de boutons exclusifs dans une figure.
   Units vaut 'normalized' et Position [0 0 1 1] par défaut : le groupe
   occupe son parent. Title est le titre du cadre.
 
+  Dans une fenêtre UIFIGURE, on y pose des UIRADIOBUTTON ou des
+  UITOGGLEBUTTON, et il se mesure en pixels : [20 20 260 221] par
+  défaut. Buttons rend ses boutons.
+
   Exemple :
      f = figure('Visible', 'off');
      g = uibuttongroup(f, 'Title', 'Couleur', 'Position', [0 0 0.5 1]);
@@ -9980,7 +9984,7 @@ UIBUTTONGROUP Groupe de boutons exclusifs dans une figure.
      r1.Value                        % 0
      close(f)
 
-  Voir aussi UICONTROL, UIPANEL.
+  Voir aussi UICONTROL, UIPANEL, UIRADIOBUTTON, UITOGGLEBUTTON.
 ```
 
 ## `uicontrol`

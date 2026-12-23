@@ -21,6 +21,9 @@ sgtitle subtitle
 ishandle isgraphics gco gcbo findall ancestor
 open_system
 uipanel uibuttongroup gcbf guidata guihandles closereq uiwait uiresume waitfor
+uiaxes uibutton uicheckbox uidropdown uieditfield uigauge uigridlayout uilabel
+uilamp uilistbox uiradiobutton uislider uispinner uiswitch uitab uitabgroup
+uitable uitextarea uitogglebutton uialert uiconfirm
 msgbox errordlg warndlg helpdlg questdlg listdlg uigetfile uiputfile uigetdir waitbar
 # Vues, vidéos, bandes et place des figures (E11)
 frame2im im2frame VideoWriter VideoReader imfinfo xregion yregion movegui
