@@ -270,7 +270,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | PR 30 | Un moteur d'expressions régulières propre (`std::regex` n'est plus employé par `regexp`), creux qui restent creux, `onCleanup` qui suit la vie de l'objet, égalité et tri des poignées. |
 | PR 31 | **E69** et les blocs `arguments` (jusque-là lus sans être appliqués), validateurs, `import`, options de `max`, `min` et des cumuls. |
 | PR 32 | **E71** : tests en fonctions, sections d'un script, paramètres, contraintes de `verifyThat`, `log` ; `err.stack` porte toute la pile. |
-| PR 33 | **Les petits défauts** : causes, rapport et pile d'une `MException` ; destructeur `delete` d'un objet handle ; `unique` et `fieldnames` d'une table ; littéraux `0x…` et `0b…` entiers ; entiers de 64 bits exacts dans les arrondis, `find`, `repmat`, `median`, `sprintf('%x')`… ; le débogueur (conditions, `if error`, `dbstep n`, `dbquit`, un script lancé d'une fonction) ; gain matriciel d'une matrice, période de Signal Specification. |
+| PR 33 | **Les petits défauts** : causes, rapport et pile d'une `MException` ; destructeur `delete` d'un objet handle ; `unique` et `fieldnames` d'une table ; littéraux `0x…` et `0b…` entiers ; entiers de 64 bits exacts dans les arrondis, `find`, `repmat`, `median`, `sprintf('%x')`… ; le débogueur (conditions, `if error`, `dbstep n`, `dbquit`, un script lancé d'une fonction) ; gain matriciel d'une matrice, période de Signal Specification (`SigSpecEnsureSampleTimeMsg`). |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -587,7 +587,8 @@ de la session suivante.
 
 **Ce que les petits défauts ont laissé :**
 
-- un écouteur dont le rappel capture sa source reste en mémoire : il
+- un écouteur dont le rappel capture sa source, ou une poignée de fonction
+  imbriquée rangée dans une variable qu'elle cite, reste en mémoire : il
   faudrait un ramasse-miettes des cycles ;
 - les tableaux de modèles linéaires (`sys(:,:,k) = ...`, `stack`) n'existent
   pas ; ils se refusent au lieu de se perdre ;
