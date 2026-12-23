@@ -30,8 +30,8 @@ function b = padarray(a, taille, valeur, direction)
     if ischar(valeur) || isstring(valeur)
         b = a(lignes, colonnes);
     else
-        b = valeur * ones(m + avantLignes + apresLignes, ...
-                          n + avantColonnes + apresColonnes, class(a));
+        b = repmat(cast(valeur, class(a)), m + avantLignes + apresLignes, ...
+                   n + avantColonnes + apresColonnes);
         b(avantLignes + (1:m), avantColonnes + (1:n)) = a;
     end
 end

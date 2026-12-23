@@ -1708,7 +1708,8 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
         // « return » dans un script rend la main a ce qui l'a lance : il
         // arrete le script, il ne quitte pas la fonction appelante.
         try {
-            executerBloc(f->corps);
+            const Flux flux = suivreBloc(f->corps);
+            if (flux != Flux::Retour) leverFlux(flux);
         } catch (RetourFonction&) {
         } catch (ErreurMatlab& e) {
             e.pile.push_back(cadres.back());
@@ -1749,7 +1750,8 @@ std::vector<Valeur> Interpreteur::appelerUtilisateur(
     GardeCadre cadre(*this, f->nom, f->fichier);
     if (profil.actif) profil.entrerAppel(f->nom);
     try {
-        executerBloc(f->corps);
+        const Flux flux = suivreBloc(f->corps);
+        if (flux != Flux::Retour) leverFlux(flux);
     } catch (RetourFonction&) {
     } catch (ErreurMatlab& e) {
         if (profil.actif) profil.sortirAppel(f->nom);
@@ -1899,9 +1901,47 @@ void Interpreteur::executerFichier(const std::string& fichier,
     }
 }
 
-void Interpreteur::executerBloc(const NoeudPtr& b) {
-    if (!b) return;
-    for (const auto& n : b->enfants) executerInstruction(n);
+// « return », « break » et « continue » remontent d'une instruction à celle
+// qui la contient par une valeur rendue. Une exception C++ coûtait une
+// dizaine de microsecondes : plus que tout le reste de l'appel d'une petite
+// fonction qui finit par « return ». L'exception reste ce qu'on lève à la
+// frontière, vers ceux qui exécutent un bloc sans connaître ces valeurs —
+// un eval, un travailleur — et les boucles la rattrapent encore.
+void Interpreteur::leverFlux(Flux flux) {
+    switch (flux) {
+        case Flux::Suite: return;
+        case Flux::Rupture: throw RuptureBoucle{};
+        case Flux::Continuer: throw ContinuerBoucle{};
+        case Flux::Retour: throw RetourFonction{};
+    }
+}
+
+void Interpreteur::executerBloc(const NoeudPtr& b) { leverFlux(suivreBloc(b)); }
+
+void Interpreteur::executerInstruction(const NoeudPtr& n) { leverFlux(suivreInstruction(n)); }
+
+Interpreteur::Flux Interpreteur::suivreBloc(const NoeudPtr& b) {
+    if (!b) return Flux::Suite;
+    for (const auto& n : b->enfants) {
+        const Flux flux = suivreInstruction(n);
+        if (flux != Flux::Suite) return flux;
+    }
+    return Flux::Suite;
+}
+
+// Un tour de boucle. Rend vrai s'il faut en sortir ; FLUX dit alors par quoi.
+bool Interpreteur::finitBoucle(const NoeudPtr& corps, Flux& flux) {
+    try {
+        flux = suivreBloc(corps);
+    } catch (RuptureBoucle&) {
+        flux = Flux::Rupture;
+    } catch (ContinuerBoucle&) {
+        flux = Flux::Continuer;
+    }
+    if (flux == Flux::Retour) return true;
+    const bool sortir = flux == Flux::Rupture;
+    flux = Flux::Suite;
+    return sortir;
 }
 
 static bool estSuppression(const NoeudPtr& valeur) {
@@ -2119,9 +2159,9 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
 // console s'arrêtait sur « Erreur interne », l'espace de travail perdu.
 // C'est une erreur comme une autre, que MATLAB lève et laisse attraper.
 // La demande n'a pas eu lieu : la mémoire n'est pas épuisée pour autant.
-void Interpreteur::executerInstruction(const NoeudPtr& n) {
+Interpreteur::Flux Interpreteur::suivreInstruction(const NoeudPtr& n) {
     try {
-        executerInstructionBrute(n);
+        return executerInstructionBrute(n);
     } catch (const std::bad_alloc&) {
         erreur("MATLAB:nomem", "Out of memory. The requested array is too large.");
     } catch (const std::length_error&) {
@@ -2129,8 +2169,8 @@ void Interpreteur::executerInstruction(const NoeudPtr& n) {
     }
 }
 
-void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
-    if (!n) return;
+Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
+    if (!n) return Flux::Suite;
     // Ctrl-C : un test de booléen atomique par instruction. C'est ce qui
     // permet de sortir d'une boucle qui ne finit pas, et de couper
     // l'affichage d'un tableau énorme.
@@ -2150,18 +2190,17 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             crochetArret(*this, fichier, n->ligne);
             debogueur.enPause = false;
             if (debogueur.action == ActionDebogueur::Quitter)
-                throw RetourFonction{};
+                return Flux::Retour;
         }
     }
     switch (n->type) {
         case TypeN::Rien:
-            return;
+            return Flux::Suite;
         case TypeN::Bloc:
             // Un bloc marqué « spmd » part sur tous les travailleurs ; les
             // variables qu'il écrit reviennent en Composite.
-            if (n->texte == "spmd" && executerSpmd(*this, n)) return;
-            executerBloc(n);
-            return;
+            if (n->texte == "spmd" && executerSpmd(*this, n)) return Flux::Suite;
+            return suivreBloc(n);
         case TypeN::Expression: {
             const NoeudPtr& e = n->enfants[0];
             // Un appel de fonction sans sortie ne pose pas « ans ».
@@ -2172,7 +2211,7 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 if (n->afficher)
                     afficherResultat(*this, estVariable ? e->texte : "ans", r[0]);
             }
-            return;
+            return Flux::Suite;
         }
         case TypeN::Affectation: {
             // « x(2) = [] » supprime des éléments ; « s.champ = [] » et
@@ -2196,16 +2235,29 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                                     Valeur::vide(), true);
                     ecrireVariable(nom, std::move(nouvelle));
                     if (n->afficher) afficherResultat(*this, nom, lireVariable(nom));
-                    return;
+                    return Flux::Suite;
                 }
-                v = evaluer(n->enfants[0]);
-                affecter(n->cibles[0], v);
+                double reel = 0;
+                bool logique = false;
+                const NoeudPtr& cible = n->cibles[0];
+                const NoeudPtr& source = n->enfants[0];
+                const bool simple = (source->direct || source->type == TypeN::Nombre) &&
+                                    reelDirect(*source, reel, logique) && !logique;
+                if (simple && cible->type == TypeN::Ident && cible->texte != "~") {
+                    ecrireReel(cible->texte, reel);
+                } else if (simple && cible->direct && cible->type == TypeN::Acces &&
+                           ecrireElementReel(*cible, reel)) {
+                    // écrit dans la case même
+                } else {
+                    v = simple ? Valeur::scalaire(reel) : evaluer(source);
+                    affecter(cible, v);
+                }
                 if (n->afficher) {
                     const NoeudPtr& c = n->cibles[0];
                     std::string nom = c->type == TypeN::Ident ? c->texte : c->enfants[0]->texte;
                     afficherResultat(*this, nom, lireVariable(nom));
                 }
-                return;
+                return Flux::Suite;
             }
             // Une cible « c{...} » peut désigner plusieurs éléments : elle
             // consomme alors autant de sorties, ce qui rend possible le
@@ -2277,44 +2329,31 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     std::string nom = c->type == TypeN::Ident ? c->texte : c->enfants[0]->texte;
                     afficherResultat(*this, nom, lireVariable(nom));
                 }
-            return;
+            return Flux::Suite;
         }
         case TypeN::Si: {
             // Les enfants alternent condition et bloc ; le dernier est le
             // bloc « else » quand le drapeau est levé.
             std::size_t nPaires = n->enfants.size() - (n->drapeau ? 1 : 0);
             for (std::size_t k = 0; k + 1 < nPaires; k += 2) {
-                if (evaluer(n->enfants[k]).vrai()) {
-                    executerBloc(n->enfants[k + 1]);
-                    return;
+                if (condition(n->enfants[k])) {
+                    return suivreBloc(n->enfants[k + 1]);
                 }
             }
-            if (n->drapeau) executerBloc(n->enfants.back());
-            return;
+            return n->drapeau ? suivreBloc(n->enfants.back()) : Flux::Suite;
         }
         case TypeN::TantQue: {
-            while (evaluer(n->enfants[0]).vrai()) {
-                try {
-                    executerBloc(n->enfants[1]);
-                } catch (RuptureBoucle&) {
-                    break;
-                } catch (ContinuerBoucle&) {
-                    continue;
-                }
-            }
-            return;
+            Flux flux = Flux::Suite;
+            while (condition(n->enfants[0]))
+                if (finitBoucle(n->enfants[1], flux)) break;
+            return flux;
         }
         case TypeN::FaireJusqua: {
-            for (;;) {
-                try {
-                    executerBloc(n->enfants[0]);
-                } catch (RuptureBoucle&) {
-                    break;
-                } catch (ContinuerBoucle&) {
-                }
-                if (evaluer(n->enfants[1]).vrai()) break;
-            }
-            return;
+            Flux flux = Flux::Suite;
+            do {
+                if (finitBoucle(n->enfants[0], flux)) break;
+            } while (!condition(n->enfants[1]));
+            return flux;
         }
         case TypeN::Pour: {
             // « for k = 1:1e9 » ne doit rien allouer : MATLAB parcourt un
@@ -2327,6 +2366,7 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // rapide, ne le sont pas une seconde fois.
             Valeur plage;
             bool plagePrete = false;
+            Flux flux = Flux::Suite;
             if (!n->drapeau && n->enfants[0] && n->enfants[0]->type == TypeN::Plage &&
                 n->cibles.size() == 1 && n->cibles[0]->type == TypeN::Ident) {
                 Valeur d = evaluer(n->enfants[0]->enfants[0]);
@@ -2347,15 +2387,9 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                         ecrireVariable(nomBoucle,
                                        valeurEntiers64(entiere.classe, Dims{1, 1},
                                                        {entiere.debut + j * entiere.pas}));
-                        try {
-                            executerBloc(n->enfants[1]);
-                        } catch (RuptureBoucle&) {
-                            break;
-                        } catch (ContinuerBoucle&) {
-                            continue;
-                        }
+                        if (finitBoucle(n->enfants[1], flux)) return flux;
                     }
-                    return;
+                    return Flux::Suite;
                 }
                 if (scalairesReels) {
                     // Une plage single donne des singles, arrondis comme
@@ -2374,21 +2408,18 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     const std::string& nomBoucle = n->cibles[0]->texte;
                     for (long long j = 0; j < tours; ++j) {
                         verifierInterruption();
-                        Valeur courant = Valeur::scalaire(a + (double)j * pas);
-                        if (simple) {
-                            courant.re[0] = (double)(float)courant.re[0];
-                            courant.classe = Classe::Simple;
-                        }
-                        ecrireVariable(nomBoucle, std::move(courant));
-                        try {
-                            executerBloc(n->enfants[1]);
-                        } catch (RuptureBoucle&) {
-                            break;
-                        } catch (ContinuerBoucle&) {
+                        if (!simple) {
+                            ecrireReel(nomBoucle, a + (double)j * pas);
+                            if (finitBoucle(n->enfants[1], flux)) return flux;
                             continue;
                         }
+                        Valeur courant = Valeur::scalaire(a + (double)j * pas);
+                        courant.re[0] = (double)(float)courant.re[0];
+                        courant.classe = Classe::Simple;
+                        ecrireVariable(nomBoucle, std::move(courant));
+                        if (finitBoucle(n->enfants[1], flux)) return flux;
                     }
-                    return;
+                    return Flux::Suite;
                 }
                 plage = construirePlage(d, p, f);
                 plagePrete = true;
@@ -2406,7 +2437,7 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 lignes = plage.nlignes();
                 colonnes = (std::size_t)plage.ncolonnes();
             }
-            if (plage.nelem() == 0) return;
+            if (plage.nelem() == 0) return Flux::Suite;
             // parfor : on tente le pool de travailleurs. Si le corps n'est
             // pas classable (variables ni en tranches ni réduites), on
             // retombe sur la boucle séquentielle, dont le résultat est le
@@ -2424,7 +2455,7 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     // après une boucle ordinaire.
                     if (!iterations.empty())
                         ecrireVariable(n->cibles[0]->texte, iterations.back());
-                    return;
+                    return Flux::Suite;
                 }
             }
             for (std::size_t j = 0; j < colonnes; ++j) {
@@ -2442,15 +2473,9 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     iteration = indexer(plage, idx, '(');
                 }
                 affecter(n->cibles[0], iteration);
-                try {
-                    executerBloc(n->enfants[1]);
-                } catch (RuptureBoucle&) {
-                    break;
-                } catch (ContinuerBoucle&) {
-                    continue;
-                }
+                if (finitBoucle(n->enfants[1], flux)) return flux;
             }
-            return;
+            return Flux::Suite;
         }
         case TypeN::Choix: {
             Valeur sujet = evaluer(n->enfants[0]);
@@ -2466,26 +2491,26 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     correspond = comparerCas(sujet, cas);
                 }
                 if (correspond) {
-                    executerBloc(n->enfants[k + 1]);
-                    return;
+                    return suivreBloc(n->enfants[k + 1]);
                 }
             }
-            if (n->drapeau) executerBloc(n->enfants.back());
-            return;
+            return n->drapeau ? suivreBloc(n->enfants.back()) : Flux::Suite;
         }
         case TypeN::Essayer: {
             if (n->drapeau) {  // unwind_protect
+                Flux flux = Flux::Suite;
                 try {
-                    executerBloc(n->enfants[0]);
+                    flux = suivreBloc(n->enfants[0]);
                 } catch (...) {
-                    executerBloc(n->enfants[1]);
+                    const Flux fin = suivreBloc(n->enfants[1]);
+                    if (fin != Flux::Suite) return fin;
                     throw;
                 }
-                executerBloc(n->enfants[1]);
-                return;
+                const Flux fin = suivreBloc(n->enfants[1]);
+                return fin != Flux::Suite ? fin : flux;
             }
             try {
-                executerBloc(n->enfants[0]);
+                return suivreBloc(n->enfants[0]);
             } catch (ErreurMatlab& e) {
                 dernierIdentifiant = e.identifiant;
                 dernierMessage = e.message;
@@ -2519,13 +2544,12 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 err.nomObjet = "MException";
                 derniereErreur = err;
                 if (!n->texte.empty()) ecrireVariable(n->texte, err);
-                executerBloc(n->enfants[1]);
+                return suivreBloc(n->enfants[1]);
             }
-            return;
         }
-        case TypeN::Rupture: throw RuptureBoucle{};
-        case TypeN::Continuer: throw ContinuerBoucle{};
-        case TypeN::Retour: throw RetourFonction{};
+        case TypeN::Rupture: return Flux::Rupture;
+        case TypeN::Continuer: return Flux::Continuer;
+        case TypeN::Retour: return Flux::Retour;
         case TypeN::Global: {
             for (std::size_t k = 0; k < n->noms.size(); ++k) {
                 const std::string& nom = n->noms[k];
@@ -2534,7 +2558,7 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     globales[nom] = n->enfants[k] ? evaluer(n->enfants[k]) : Valeur::vide();
                 }
             }
-            return;
+            return Flux::Suite;
         }
         case TypeN::Persistant: {
             // La case d'une variable persistante porte le nom de sa fonction
@@ -2554,13 +2578,13 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 if (!persistantes.count(cle))
                     persistantes[cle] = n->enfants[k] ? evaluer(n->enfants[k]) : Valeur::vide();
             }
-            return;
+            return Flux::Suite;
         }
         case TypeN::Commande: {
             // « a -b » où a est une variable : une opération, non un appel.
             if (!n->enfants.empty() && trouverVariable(n->texte)) {
                 executerInstructionBrute(n->enfants[0]);
-                return;
+                return Flux::Suite;
             }
             std::vector<Valeur> args;
             for (const auto& a : n->noms) args.push_back(Valeur::texte(a));
@@ -2569,12 +2593,12 @@ void Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 ecrireVariable("ans", r[0]);
                 if (n->afficher) afficherResultat(*this, "ans", r[0]);
             }
-            return;
+            return Flux::Suite;
         }
         default: {
             Valeur v = evaluer(n);
             (void)v;
-            return;
+            return Flux::Suite;
         }
     }
 }
@@ -2602,6 +2626,13 @@ Valeur Interpreteur::evaluer(const NoeudPtr& n) {
         // hasard, deux affichages, un objet handle modifié deux fois.
         case TypeN::OpBinaire: {
             const std::string& op = n->texte;
+            if (n->direct) {
+                double r = 0;
+                bool logique = false;
+                if (reelDirect(*n, r, logique))
+                    return logique ? Valeur::booleen(r != 0) : Valeur::scalaire(r);
+            }
+            if (n->op == '&' || n->op == '|') return Valeur::booleen(condition(n));
             if (op != "&&" && op != "||") {
                 Valeur a = evaluer(n->enfants[0]);
                 Valeur b = evaluer(n->enfants[1]);
@@ -2613,6 +2644,13 @@ Valeur Interpreteur::evaluer(const NoeudPtr& n) {
                            "Too many output arguments: the expression produced no value.");
                 return r[0];
             }
+            break;
+        }
+        case TypeN::Acces: {
+            double r = 0;
+            bool logique = false;
+            if (n->direct && reelDirect(*n, r, logique))
+                return logique ? Valeur::booleen(r != 0) : Valeur::scalaire(r);
             break;
         }
         case TypeN::OpUnaire: {
@@ -2780,6 +2818,159 @@ std::size_t Interpreteur::lireSansCopie(const std::string& nom, const NoeudPtr& 
         for (auto& x : liste) courant.push_back(std::move(x));
     }
     return k + 1;
+}
+
+// Le rang, à partir de zéro, de l'élément v(i) ou v(i,j) ; faux si l'un des
+// indices n'en est pas un ou sort du tableau.
+bool Interpreteur::rangDirect(const Valeur& v, const double* indices, std::size_t nombre,
+                              std::size_t& rang) {
+    const double i = indices[0];
+    if (nombre == 1) {
+        if (!(i >= 1 && i <= (double)v.re.size()) || i != std::floor(i)) return false;
+        rang = (std::size_t)i - 1;
+        return true;
+    }
+    const double j = indices[1];
+    if (v.dims.size() != 2 || !(i >= 1 && i <= v.dims[0] && j >= 1 && j <= v.dims[1]) ||
+        i != std::floor(i) || j != std::floor(j))
+        return false;
+    rang = (std::size_t)(i - 1) + (std::size_t)(j - 1) * (std::size_t)v.dims[0];
+    return rang < v.re.size();
+}
+
+// La valeur d'une expression dont toutes les feuilles sont des nombres, des
+// variables scalaires ou un élément désigné par de telles expressions : le
+// corps des boucles de calcul. Rien ne s'alloue, et rien ne se passe
+// d'autre que des lectures : au premier doute — une matrice, un complexe,
+// un indice qui n'en est pas un, un message à donner — on rend faux, et
+// l'évaluation ordinaire reprend tout depuis le début.
+bool Interpreteur::reelDirect(const Noeud& n, double& r, bool& logique) const {
+    auto reel = [](const Valeur& v) {
+        return (v.classe == Classe::Double || v.classe == Classe::Logique) && v.im.empty() &&
+               !v.creux;
+    };
+    logique = false;
+    switch (n.type) {
+        case TypeN::Nombre:
+            r = n.nombre;
+            return !n.imaginaire;
+        case TypeN::Ident: {
+            const Valeur* v = trouverVariable(n.texte);
+            if (!v || !reel(*v) || v->re.size() != 1 || v->dims.size() != 2) return false;
+            r = v->re[0];
+            logique = v->classe == Classe::Logique;
+            return true;
+        }
+        case TypeN::Acces: {
+            const Valeur* v = trouverVariable(n.enfants[0]->texte);
+            if (!v || !reel(*v)) return false;
+            const auto& args = n.acces[0].args;
+            double indices[2] = {0, 0};
+            for (std::size_t k = 0; k < args.size(); ++k) {
+                bool l = false;
+                if (!reelDirect(*args[k], indices[k], l) || l) return false;
+            }
+            std::size_t rang = 0;
+            if (!rangDirect(*v, indices, args.size(), rang)) return false;
+            r = v->re[rang];
+            logique = v->classe == Classe::Logique;
+            return true;
+        }
+        case TypeN::OpUnaire: {
+            bool l = false;
+            if (!reelDirect(*n.enfants[0], r, l)) return false;
+            if (n.op == '~') {
+                if (std::isnan(r)) return false;
+                r = r == 0;
+                logique = true;
+                return true;
+            }
+            r = -r;
+            return !l;
+        }
+        case TypeN::OpBinaire: {
+            double x = 0, y = 0;
+            bool lx = false, ly = false;
+            if (!reelDirect(*n.enfants[0], x, lx) || !reelDirect(*n.enfants[1], y, ly))
+                return false;
+            switch (n.op) {
+                case '+': r = x + y; return true;
+                case '-': r = x - y; return true;
+                case '*': r = x * y; return true;
+                case '/': r = x / y; return true;
+                case '^':
+                    // une base négative à un exposant fractionnaire est complexe
+                    if (lx || ly || (x < 0 && y != std::floor(y))) return false;
+                    r = std::pow(x, y);
+                    return true;
+                case '<': r = x < y; break;
+                case 'l': r = x <= y; break;
+                case '>': r = x > y; break;
+                case 'g': r = x >= y; break;
+                case '=': r = x == y; break;
+                case '!': r = x != y; break;
+                default: return false;
+            }
+            logique = true;
+            return true;
+        }
+        default: return false;
+    }
+}
+
+// Ce que vaut l'expression d'un « if » ou d'un « while ».
+bool Interpreteur::condition(const NoeudPtr& n) {
+    if (n->op == '&' && n->type == TypeN::OpBinaire)
+        return condition(n->enfants[0]) && condition(n->enfants[1]);
+    if (n->op == '|' && n->type == TypeN::OpBinaire)
+        return condition(n->enfants[0]) || condition(n->enfants[1]);
+    double r = 0;
+    bool logique = false;
+    if (n->direct && reelDirect(*n, r, logique)) return r != 0 && !std::isnan(r);
+    if (n->type == TypeN::Ident) {
+        const Valeur* v = trouverVariable(n->texte);
+        if (v && v->classe != Classe::Objet) return v->vrai();
+    }
+    return evaluer(n).vrai();
+}
+
+// « nom = r » : dans la case même, si elle tient déjà un double.
+void Interpreteur::ecrireReel(const std::string& nom, double r) {
+    Portee& p = *piles_.back();
+    if (p.globales.empty() && p.liensPersistants.empty()) {
+        auto it = p.variables.find(nom);
+        if (it != p.variables.end()) {
+            Valeur& v = it->second;
+            if (v.classe == Classe::Double && v.im.empty() && !v.creux && v.re.size() == 1 &&
+                v.dims.size() == 2) {
+                v.re[0] = r;
+                return;
+            }
+        }
+    }
+    ecrireVariable(nom, Valeur::scalaire(r));
+}
+
+// « v(k) = r » et « v(i,j) = r », dans un tableau de doubles assez grand.
+// Rend faux, sans avoir rien écrit, si ce n'est pas ce cas.
+bool Interpreteur::ecrireElementReel(const Noeud& cible, double r) {
+    Portee& p = *piles_.back();
+    if (!p.globales.empty() || !p.liensPersistants.empty()) return false;
+    const auto& args = cible.acces[0].args;
+    double indices[2] = {0, 0};
+    for (std::size_t k = 0; k < args.size(); ++k) {
+        bool l = false;
+        if (!reelDirect(*args[k], indices[k], l) || l) return false;
+    }
+    auto it = p.variables.find(cible.enfants[0]->texte);
+    if (it == p.variables.end()) return false;
+    Valeur& v = it->second;
+    std::size_t rang = 0;
+    if (v.classe != Classe::Double || !v.im.empty() || v.creux ||
+        !rangDirect(v, indices, args.size(), rang))
+        return false;
+    v.re[rang] = r;
+    return true;
 }
 
 // Développe les listes séparées par des virgules d'un accès.

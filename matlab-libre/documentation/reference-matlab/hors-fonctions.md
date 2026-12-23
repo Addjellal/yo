@@ -37,6 +37,22 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   poignée de série des autres.
 
 ### Langage
+- **Affectation indexée** : le tableau garde sa classe et ce qu'on y écrit
+  s'y convertit, comme le dit la page « Indexed Assignment » : après
+  `x = [1 2 3]; x(2) = int8(5)`, `x` est un `double`, et `L(2) = 5` écrit
+  `true` dans un tableau logique. Ce qui ne se convertit pas — une cellule,
+  une structure, un `NaN` vers un logique — est refusé. Trois lectures que
+  la page ne tranche pas : un tableau vide prend la classe de la valeur ;
+  avec moins d'indices que de dimensions, le dernier parcourt celles qui
+  restent, comme à la lecture, et ne peut pas les agrandir ; une valeur
+  creuse écrite dans un tableau plein le laisse plein.
+  La poignée d'une courbe, d'un axe ou d'un texte est refusée dans un
+  tableau de nombres (« Do not attempt to perform operations involving
+  handles that convert the handles to a numeric […] type ») ; seule une
+  figure y laisse son numéro. Le tableau se prépare avec `gobjects`, dont
+  chaque place reçoit un objet de n'importe quelle sorte ; la page ne dit
+  pas la classe d'un tableau à moitié rempli, MatLibre rend
+  `matlab.graphics.Graphics`, comme pour un tableau mêlé.
 - **`int64` et `uint64`** sont exacts sur leurs 64 bits pour la
   création (`intmax`, `intmin`, `int64(…)`), l'affichage, `+ - * / ^`,
   les comparaisons, `isequal`, l'indexation et la concaténation,
@@ -1740,6 +1756,9 @@ de MatLibre ne fait pas comme celle de MathWorks.
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,
   arrêté à un résidu relatif de 1e-12 — : la solution est juste à 1e-10
   environ, non à la précision machine du solveur direct de MATLAB.
+  Une part d'une matrice creuse, `S(:, 2)` ou `S(1, 3)`, se rend pleine :
+  dans MATLAB elle reste creuse. Une affectation, elle, garde le rangement
+  du tableau où l'on écrit.
 - **`format short`** suit MATLAB pour les cas courants : dix colonnes par
   nombre, facteur commun d'une matrice (« 1.0e+03 * ») dès mille ou sous
   un millième, entiers mêlés de `NaN` ou `Inf` sans décimales, un entier

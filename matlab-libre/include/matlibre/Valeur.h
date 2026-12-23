@@ -13,6 +13,7 @@
 // Le rangement est celui de MATLAB : par colonnes (column-major).
 #pragma once
 
+#include "matlibre/Dimensions.h"
 #include "matlibre/Tampon.h"
 #include <cstdint>
 #include <memory>
@@ -37,8 +38,6 @@ bool classeNumerique(Classe c);
 double borneBasse(Classe c);
 double borneHaute(Classe c);
 double saturer(double v, Classe c);
-
-using Dims = std::vector<int>;
 
 // --- poignée de fonction (@sin, @(x) x.^2, ou une fonction de fichier) ---
 struct Bloc;   // Arbre.h

@@ -10,6 +10,7 @@
 #include "matlibre/Creux.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
 #include "matlibre/TexteNombres.h"
@@ -575,6 +576,39 @@ static std::string rendreEnumeration(const Valeur& v) {
     return sortie;
 }
 
+// Un tableau d'objets graphiques de sortes différentes dit la sorte de
+// chacun, comme celui que rend gobjects.
+static bool ecrireTableauGraphique(std::ostream& os, const Valeur& v, bool compact) {
+    const bool places = v.nomObjet == "matlab.graphics.GraphicsPlaceholder";
+    if (!places && v.nomObjet != "matlab.graphics.Graphics") return false;
+    if (v.nelem() == 1 || v.dims.size() > 2) return false;
+    const std::string classe = places ? "GraphicsPlaceholder" : "graphics";
+    if (v.estVide()) {
+        os << "  " << dimsFois(v.dims) << " empty " << classe << " array.\n";
+        return true;
+    }
+    os << "  " << dimsFois(v.dims) << " " << classe << " array:\n";
+    if (!compact) os << "\n";
+    std::vector<std::string> noms(v.nelem());
+    std::size_t large = 0;
+    for (std::size_t k = 0; k < noms.size(); ++k) {
+        noms[k] = nomSansPaquet(classeElementGraphique(v, k));
+        large = std::max(large, noms[k].size());
+    }
+    const std::size_t lignes = (std::size_t)v.nlignes();
+    for (std::size_t i = 0; i < lignes; ++i) {
+        verifierInterruption();
+        std::string ligne = places ? "  " : "    ";
+        for (std::size_t k = i; k < noms.size(); k += lignes) {
+            if (k > i) ligne += "    ";
+            ligne += noms[k];
+            if (k + lignes < noms.size()) ligne += std::string(large - noms[k].size(), ' ');
+        }
+        os << ligne << "\n";
+    }
+    return true;
+}
+
 // Une structure ou un objet, comme MATLAB : l'en-tête « struct with
 // fields: » ou « Point with properties: », puis un champ par ligne, les
 // noms calés à droite pour aligner les deux-points. Un tableau de
@@ -588,6 +622,7 @@ static void ecrireStructure(std::ostream& os, const Valeur& v, int format, bool 
         return;
     }
     const bool objet = v.classe == Classe::Objet;
+    if (objet && ecrireTableauGraphique(os, v, compact)) return;
     const std::string classe = objet ? nomSansPaquet(v.nomObjet) : std::string("struct");
     if (objet && v.poigneeObjet && v.st &&
         v.st->suppression == ChampsStructure::Suppression::Faite) {

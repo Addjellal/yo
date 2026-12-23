@@ -1754,6 +1754,18 @@ bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom,
            "Unrecognized property '" + nom + "' for class 'ColorBar'.");
 }
 
+// gobjects(N), gobjects(S1,...,SN), gobjects(V) : « Initialized graphics
+// object array of type GraphicsPlaceholder ».
+FONCTION(fnGobjects) {
+    (void)it;
+    (void)nargout;
+    Valeur v = Valeur::structureVide();
+    v.classe = Classe::Objet;
+    v.nomObjet = "matlab.graphics.GraphicsPlaceholder";
+    v.dims = dimsDepuisArguments(args, 0, args.size());
+    return {v};
+}
+
 FONCTION(fnGetPoignee) {
     (void)nargout;
     if (args.size() < 2) return {Valeur::vide()};
@@ -2051,6 +2063,8 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
                    "get  Lit une propriete d'une poignee graphique.");
     it.enregistrer("groot", fnGroot, "graphique",
                    "groot  La racine de l'arbre graphique.");
+    it.enregistrer("gobjects", fnGobjects, "graphique",
+                   "gobjects  Prepare un tableau d'objets graphiques.");
 }
 
 }  // namespace matlibre

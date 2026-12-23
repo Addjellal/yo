@@ -990,7 +990,7 @@ int main(int argc, char** argv) {
         // suivent) paraissait sous macOS, plus lent.
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
         envoyer(fenetre, QStringLiteral(
-            "figure(21); s21 = 0; for k = 1:3e6, s21 = s21 + 1; end; plot(1:3);"));
+            "figure(21); d21 = tic; while toc(d21) < 2, s21 = 1; end; plot(1:3);"));
         attendre([] { return false; }, 400);
         verifier(fenetre.occupe() && fenetreFigure(21) == nullptr,
                  "figure ne montre pas une figure a moitie construite pendant la commande");

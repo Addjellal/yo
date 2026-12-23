@@ -10,6 +10,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef _WIN32
@@ -854,6 +855,76 @@ void testInterruption() {
              "interruption : un autre interpreteur n'y touche pas");
 }
 
+// Les dimensions, rangées sur place jusqu'à quatre : l'interface d'un
+// std::vector<int>, des deux côtés de cette limite.
+void testDimensions() {
+    bool justes = true;
+    for (std::size_t n = 0; n <= 9; ++n) {
+        std::vector<int> temoin;
+        Dims d;
+        for (std::size_t k = 0; k < n; ++k) {
+            temoin.push_back((int)k + 1);
+            d.push_back((int)k + 1);
+        }
+        const Dims copie = d;
+        Dims deplacee = std::move(d);
+        d = Dims();
+        justes = justes && std::vector<int>(copie) == temoin && copie == deplacee &&
+                 d.empty() && copie.size() == n;
+        d = copie;
+        d.insert(d.begin() + (std::ptrdiff_t)(n / 2), 7);
+        temoin.insert(temoin.begin() + (std::ptrdiff_t)(n / 2), 7);
+        d.insert(d.end(), copie.begin(), copie.end());
+        temoin.insert(temoin.end(), copie.begin(), copie.end());
+        justes = justes && std::vector<int>(d) == temoin;
+        d.erase(d.begin() + (std::ptrdiff_t)(n / 2));
+        temoin.erase(temoin.begin() + (std::ptrdiff_t)(n / 2));
+        d.resize(n + 3, 1);
+        temoin.resize(n + 3, 1);
+        justes = justes && std::vector<int>(d) == temoin && d.back() == temoin.back();
+        d.assign(d.begin() + 1, d.end());   // une part d'elle-même
+        temoin.erase(temoin.begin());
+        justes = justes && std::vector<int>(d) == temoin && !(d < d) && d != copie;
+        swap(d, deplacee);
+        justes = justes && d == copie && std::vector<int>(deplacee) == temoin;
+        const Dims& meme = d;
+        d = meme;
+        justes = justes && d == copie;
+    }
+    verifier(justes, "Dims se tient comme un std::vector<int>, de 0 à 9 dimensions");
+}
+
+// Les scalaires rendus servent aux suivants, fil par fil : une valeur née
+// dans un fil et finie dans un autre, ou après la fin du sien, se libère.
+void testReserve() {
+    Valeur a = Valeur::scalaire(3.0);
+    Valeur b = a;
+    b.re[0] = 4.0;
+    verifier(a.re[0] == 3.0 && b.re[0] == 4.0, "écrire dans la copie ne change pas l'original");
+    Valeur::scalaire(9.0);
+    Valeur c = Valeur::scalaire(5.0);
+    Valeur d = Valeur::scalaire(6.0);
+    verifier(c.re[0] == 5.0 && d.re[0] == 6.0 && !c.re.partage(),
+             "deux scalaires pris à la réserve sont distincts");
+    std::vector<Valeur> venues;
+    std::thread naissance([&venues] {
+        for (int k = 0; k < 200; ++k) venues.push_back(Valeur::scalaire(k));
+        for (int k = 0; k < 200; ++k) Valeur::scalaire(-k);
+    });
+    naissance.join();
+    double somme = 0;
+    for (const auto& v : venues) somme += v.scal();
+    std::thread fin([&venues] { venues.clear(); });
+    fin.join();
+    verifier(somme == 19900.0 && venues.empty(), "des scalaires passent d'un fil à l'autre");
+    Valeur longue = Valeur::scalaire(1.0);
+    longue.re.resize(1000, 2.0);
+    longue.re.resize(1);
+    longue = Valeur();
+    verifier(Valeur::scalaire(8.0).re.capacity() == 1,
+             "la réserve ne garde pas un tampon devenu grand");
+}
+
 int main() {
     matlibre::ConsoleUtf8 console;
     struct Cas {
@@ -869,7 +940,8 @@ int main() {
         {"suggestion", testSuggestion}, {"edition de ligne", testEditionLigne},
         {"tramage", testTramage},       {"pile", testPile},
         {"pointage", testPointage},     {"port serie", testPortSerie},
-        {"interruption", testInterruption},
+        {"interruption", testInterruption}, {"dimensions", testDimensions},
+        {"reserve", testReserve},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";

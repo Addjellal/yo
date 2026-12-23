@@ -963,6 +963,35 @@ GINPUT  Lit des points cliqués dans la figure.
     Voir aussi DATATIP, DATACURSORMODE, WAITFORBUTTONPRESS, INPUT.
 ```
 
+## `gobjects`
+
+```
+GOBJECTS  Prépare un tableau d'objets graphiques.
+    H = GOBJECTS(N) rend un tableau N x N de places libres ; H =
+    GOBJECTS(M,N,...) et H = GOBJECTS([M N ...]) en donnent les tailles. Une
+    taille négative compte pour zéro, et GOBJECTS seul rend une place.
+
+    Chaque place reçoit ensuite un objet graphique de n'importe quelle
+    sorte. ZEROS ne convient pas : une poignée ne se range pas parmi des
+    nombres. ISGRAPHICS rend faux tant que la place est libre.
+
+    Syntaxe
+       h = gobjects(n)
+       h = gobjects(m,n,...)
+       h = gobjects([m n ...])
+       h = gobjects
+
+    Exemples
+       h = gobjects(1, 3);
+       figure
+       h(1) = plot(1:3);
+       h(2) = title('essai');
+       isgraphics(h)                      % 1 1 0
+       close
+
+    Voir aussi ISGRAPHICS, ISHANDLE, GCA, GROOT, ZEROS.
+```
+
 ## `grid`
 
 ```

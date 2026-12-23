@@ -21,6 +21,8 @@
 #include <memory>
 #include <vector>
 
+#include "matlibre/Reserve.h"
+
 namespace matlibre {
 
 // Les valeurs exactes d'un tableau int64 ou uint64 (P43). Un double ne
@@ -75,9 +77,9 @@ public:
     }
 
     explicit TamponDouble(size_type n, double v = 0.0)
-        : d_(n ? std::make_shared<std::vector<double>>(n, v) : nullptr) {}
+        : d_(neuf(n, v)) {}
     TamponDouble(std::initializer_list<double> l)
-        : d_(l.size() ? std::make_shared<std::vector<double>>(l) : nullptr) {}
+        : d_(neuf(l)) {}
     TamponDouble(const std::vector<double>& v)  // NOLINT : conversion voulue
         : d_(v.empty() ? nullptr : std::make_shared<std::vector<double>>(v)) {}
     TamponDouble(std::vector<double>&& v)  // NOLINT : conversion voulue
@@ -100,7 +102,7 @@ public:
         return *this;
     }
     TamponDouble& operator=(std::initializer_list<double> l) {
-        d_ = l.size() ? std::make_shared<std::vector<double>>(l) : nullptr;
+        d_ = neuf(l);
         x_.reset();
         seul_.store(false, std::memory_order_relaxed);
         return *this;
@@ -218,18 +220,28 @@ public:
     }
 
 private:
+    static VecteurPartage neuf(size_type n, double v) {
+        if (n == 1) return nouveauScalaire(v);
+        return n ? std::make_shared<std::vector<double>>(n, v) : nullptr;
+    }
+    static VecteurPartage neuf(std::initializer_list<double> l) {
+        if (l.size() == 1) return nouveauScalaire(*l.begin());
+        return l.size() ? std::make_shared<std::vector<double>>(l) : nullptr;
+    }
 #if defined(__GNUC__)
     __attribute__((noinline, cold))
 #endif
     std::vector<double>& detacher() {
         x_.reset();   // on va écrire : les entiers exacts ne vaudraient plus
         if (!d_) d_ = std::make_shared<std::vector<double>>();
-        else if (d_.use_count() > 1) d_ = std::make_shared<std::vector<double>>(*d_);
+        else if (d_.use_count() > 1)
+            d_ = d_->size() == 1 ? nouveauScalaire((*d_)[0])
+                                 : std::make_shared<std::vector<double>>(*d_);
         seul_.store(true, std::memory_order_relaxed);
         return *d_;
     }
 
-    std::shared_ptr<std::vector<double>> d_;
+    VecteurPartage d_;
     std::shared_ptr<const Entiers64> x_;
     // Vrai quand ce tampon est sûrement seul à tenir son vecteur.
     mutable std::atomic<bool> seul_{false};

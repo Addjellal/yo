@@ -1087,6 +1087,15 @@ Valeur convertirVers(const Valeur& v, Classe c) {
                formater("Conversion to %s from %s is not possible.",
                         cible.classeNom().c_str(), v.classeNom().c_str()));
     }
+    // « Complex values and NaNs cannot be converted to logical values and
+    // result in a conversion error » (page de logical).
+    if (c == Classe::Logique && base.classe != Classe::Logique && !base.estCreux()) {
+        if (!base.im.empty())
+            erreur("MATLAB:nologicalcomplex", "Complex values cannot be converted to logicals.");
+        for (double x : base.re)
+            if (std::isnan(x))
+                erreur("MATLAB:nologicalnan", "NaN values cannot be converted to logicals.");
+    }
     return appliquerClasse(base, c);
 }
 
