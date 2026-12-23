@@ -28,6 +28,7 @@ egal(regexp('anon', '(?:[aeiou][^aeiou]){2}', 'match'), {'anon'});
 egal(regexp('aaaa', 'a{2,3}?', 'match'), {'aa', 'aa'});
 egal(regexp('abab', '(?:a|b)*+b', 'match'), cell(1, 0));
 egal(regexp('xaay', '(?:a*)*y', 'match'), {'aay'});
+egal(regexp('aaa', 'a{1,99999999999}', 'match'), {'aaa'});
 
 % --- ancres et assertions
 egal(regexp('Flying, not falling.', '\w*(?=ing)', 'match'), {'Fly', 'fall'});
