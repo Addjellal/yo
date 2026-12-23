@@ -962,6 +962,20 @@ tt = timetable(datetime(2024, 1, [2; 1; 2; 1; 3]), [1; 5; 1; 6; 1]);
 [u, ia, ic] = unique(tt);
 assert(istimetable(u) && isequal(ia, [2; 4; 1; 5]) && isequal(ic, [3; 1; 3; 2; 4]));
 assertError(@() unique(A, 'legacy'), 'MATLAB:UNIQUE:UnknownInput');
+% des entiers de 64 bits qui ne diffèrent qu'au dernier chiffre, une chaîne
+% manquante et une vide, des variables à plusieurs colonnes
+grand = intmax('int64');
+[u, ia] = unique(table([grand; grand - 1; grand]));
+assert(isequal(u.Var1, [grand - 1; grand]) && isequal(ia, [2; 1]));
+assert(height(unique(table([""; string(missing); ""]))) == 2);
+jours = reshape(datetime(2024, 1, [1 1 1 2 3 2]), 3, 2);
+durees = seconds([1 2; 1 3; 1 2]);
+genres = categorical({'a' 'b'; 'a' 'b'; 'a' 'b'});
+for v = {jours, durees, genres, ["x" "y"; "x" "z"; "x" "y"], table([1; 2; 1], [4; 4; 4])}
+    [~, ia, ic] = unique(table([7; 7; 7], v{1}));
+    if isequal(v{1}, genres), attendus = {1, [1; 1; 1]}; else, attendus = {[1; 2], [1; 2; 1]}; end
+    assert(isequal({ia, ic}, attendus), class(v{1}));
+end
 % sans table : la dernière occurrence
 [~, ia, ic] = unique([3 1 3 2], 'last');
 assert(isequal(ia, [2; 4; 3]) && isequal(ic, [3; 1; 3; 2]));

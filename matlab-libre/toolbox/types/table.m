@@ -1140,6 +1140,22 @@ classdef table
             end
         end
 
+        function cle = cleUnique(v, n)
+        % Ce que UNIQUE compare dans une variable de N lignes, une colonne
+        % par colonne : les entiers de 64 bits et les chaînes manquantes
+        % tels quels, une table par ses propres lignes distinctes.
+            if isa(v, 'table')
+                [~, cle] = table.lignesUniques(v.Donnees, n, {});
+                return
+            elseif isa(v, 'categorical'), cle = double(v);
+            elseif isa(v, 'datetime'), cle = v.Serie;
+            elseif isa(v, 'duration'), cle = seconds(v);
+            elseif ischar(v), cle = cellstr(v);
+            else, cle = v;
+            end
+            cle = reshape(cle, n, []);
+        end
+
         function [ia, ic] = lignesUniques(colonnes, n, options)
         % Les rangs des lignes distinctes de COLONNES, une cellule de
         % variables, et pour chaque ligne le rang de sa pareille.
@@ -1163,8 +1179,7 @@ classdef table
             % Chaque colonne devient celle des rangs de ses valeurs.
             rangs = zeros(n, 0);
             for v = 1:numel(colonnes)
-                cle = table.cleTri(colonnes{v});
-                if iscell(cle), cle = reshape(cle, n, []); end
+                cle = table.cleUnique(colonnes{v}, n);
                 for c = 1:size(cle, 2)
                     [~, ~, r] = unique(cle(:, c));
                     if ~distinctes
