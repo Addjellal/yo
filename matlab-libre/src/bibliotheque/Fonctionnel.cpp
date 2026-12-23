@@ -378,11 +378,59 @@ FONCTION(fnRun) {
         std::string valeur;
         ~RestaurerFichier() { moteur.fichierCourant = valeur; }
     } restaurerFichier{it, fichierPrecedent};
+    // Ce que le script importe ne reste pas à l'appelant.
+    struct RestaurerImportations {
+        Portee& portee;
+        std::shared_ptr<const std::vector<std::string>> valeur;
+        ~RestaurerImportations() { portee.importations = valeur; }
+    } restaurerImportations{it.portee(), it.portee().importations};
+    it.portee().importations.reset();
     // « return » dans le script arrete le script, comme quand on l'appelle
     // par son nom ; il ne quitte pas la fonction qui a appele « run ».
     try {
         it.executerTexte(tampon.str(), chemin);
     } catch (RetourFonction&) {
+    }
+    return {};
+}
+
+// import paquet.f ; import paquet.* ; L = import. L'instruction elle-même est
+// notée à l'analyse, pour toute la fonction ; ici, on vérifie que le nom
+// existe, et l'on complète la liste de l'espace de travail de base.
+FONCTION(fnImport) {
+    auto& liste = it.portee().importations;
+    if (args.empty()) {
+        std::vector<Valeur> noms;
+        if (liste)
+            for (const auto& n : *liste) noms.push_back(Valeur::texte(n));
+        Valeur c = Valeur::celluleLigne(noms);
+        c.dims = {(int)noms.size(), noms.empty() ? 0 : 1};
+        if (nargout > 0) return {c};
+        for (const auto& n : noms) it.sortie() << n.versTexte() << "\n";
+        return {};
+    }
+    for (const auto& a : args) {
+        const std::string nom = a.versTexte();
+        if (!importationValide(nom)) {
+            it.appeler("warning",
+                       {Valeur::texte("MATLAB:import:InvalidName"), Valeur::texte("%s"),
+                        Valeur::texte("The import statement 'import " + nom +
+                                      "' has no effect. Import arguments must be qualified "
+                                      "names, such as 'ns.name' or 'ns.*'.")},
+                       0);
+            continue;
+        }
+        if (nom.compare(0, 5, "java.") == 0)
+            erreur("MATLAB:import:NoJava",
+                   "Import argument '" + nom + "' cannot be found: MatLibre has no Java.");
+        if (nom.back() != '*' && !it.nomCompletExiste(nom))
+            erreur("MATLAB:import:NotFound",
+                   "Import argument '" + nom + "' cannot be found or cannot be imported.");
+        if (liste && std::find(liste->begin(), liste->end(), nom) != liste->end()) continue;
+        auto neuve = std::make_shared<std::vector<std::string>>();
+        if (liste) *neuve = *liste;
+        neuve->push_back(nom);
+        liste = neuve;
     }
     return {};
 }
@@ -706,6 +754,8 @@ void enregistrerFonctionnel(Interpreteur& it) {
     it.enregistrer("arrayfun", fnArrayfun, "fonctionnel", "arrayfun  Applique a chaque element.");
     it.enregistrer("structfun", fnStructfun, "fonctionnel", "structfun  Applique a chaque champ.");
     it.enregistrer("eval", fnEval, "fonctionnel", "eval  Evalue du code.");
+    it.enregistrer("import", fnImport, "fonctionnel",
+                   "import  Donne accès par leur nom court aux membres d'un paquet.");
     it.enregistrer("run", fnRun, "fonctionnel",
                    "run  Execute un script, meme hors du chemin de recherche.");
     it.enregistrer("evalc", fnEvalc, "fonctionnel", "evalc  Evalue et capture l'affichage.");

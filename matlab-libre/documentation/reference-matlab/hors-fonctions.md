@@ -123,7 +123,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   MatLibre n'a pas de ramasse-cycles, et la source et l'écouteur restent
   alors en mémoire jusqu'à `delete(el)`. Les travailleurs d'un `parfor` n'appellent pas les rappels du
   client. Manquent : les sources qui sont des tableaux d'objets,
-  `AbortSet`, `ObjectBeingDestroyed`, `NotifyAccess` et `ListenAccess` ;
+  `AbortSet`, `NotifyAccess` et `ListenAccess`. `ObjectBeingDestroyed`
+  part de `delete`, avant la méthode du même nom, l'objet étant encore
+  valide (la page « Handle Class Destructor » ne dit pas ce que vaut
+  `isvalid` dans le rappel) ; la disparition de la dernière copie ne le
+  déclenche pas ;
   la source d'un événement de propriété est une
   structure (`Name`, `DefiningClass`) au lieu d'un
   `matlab.metadata.Property`. Les refus (événement non déclaré, propriété
@@ -143,9 +147,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   copies d'un objet bâti une fois sans argument (page « Create and
   Initialize Object Arrays »). `repmat(h, 1, 3)` répète la même poignée,
   comme `h([1 1 1])` : la page de `repmat` ne parle pas des objets.
-  Manquent `sort` et `unique` sur ces tableaux, les tableaux
-  hétérogènes et la conversion par le constructeur dans une
-  concaténation. Un fichier MAT rend un tableau d'objets poignées neufs ;
+  Manquent `sort` et `unique` sur ces tableaux. Entre deux classes,
+  `[a b]` convertit au plus à gauche : la méthode de conversion de
+  l'autre, sinon le constructeur de la classe qui domine (`[obj 3]`,
+  `obj(2) = 3` ; page « Concatenating Objects of Different Classes ») ;
+  `InferiorClasses` n'y est pas lu, et une cellule ou une structure, dont
+  la page ne dit rien de précis, se joint comme avant. Un tableau
+  hétérogène (`matlab.mixin.Heterogeneous`) existe pour les objets
+  poignées, sous le nom de leur superclasse commune ; pour des objets
+  valeurs, il se réduit encore à une structure, et `convertObject` et
+  `getDefaultScalarElement` ne sont pas appelés. Un fichier MAT rend un tableau d'objets poignées neufs ;
   une même poignée rangée deux fois en donne deux.
 - **`matlab.unittest`** : les classes de test (`matlab.unittest.TestCase`,
   blocs `Test`, `TestMethodSetup`, `TestMethodTeardown`,
@@ -183,9 +194,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   sans fichier connu (méthode statique d'une autre classe) s'écrit
   « In nom at ligne ». `verifyWarning` ne voit que le dernier
   avertissement (`lastwarn`) et les rend muets ;
-  `verifyError(f, ?SousClasseDeMException)` échoue : une sous-classe
-  d'`MException` levée par `throw` arrive comme un `MException` sans
-  identifiant. Le lanceur fait du dossier d'un groupe de tests le dossier
+  une sous-classe d'`MException` levée par `throw` arrive avec sa classe
+  et ses propriétés. Le lanceur fait du dossier d'un groupe de tests le dossier
   courant et l'ajoute au chemin le temps de le lancer ; une assertion
   fatale laisse passer les rangements, écrit les diagnostics notés, puis
   lève l'erreur ; un échec dans `TestClassTeardown` fait échouer le
@@ -203,6 +213,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `verifySameHandle`, `log`, `onFailure`, les greffons et les rapports,
   et `import` (on écrit `matlab.unittest.TestSuite.fromClass` en
   entier).
+- **`import`** : `import paquet.nom`, `import paquet.*`, `import
+  paquet.Classe.statique`, `import` et `L = import`, dans l'ordre de
+  préséance de la page « Function Precedence Order » ; une importation
+  vaut pour toute la fonction, ses imbriquées, le script, ou la ligne de
+  commande (`clear import`). Le texte des erreurs et avertissements n'est
+  pas publié ; un paquet inconnu suivi de `*` est accepté sans rien dire,
+  la page se taisant ; `import java.…` est refusé, faute de Java. Les
+  noms de superclasse et de classe de propriété d'un `classdef` ne
+  passent pas par les importations.
+- **Fonctions imbriquées** : elles partagent les variables du parent,
+  c'est-à-dire « its input and output arguments, and any variables
+  assigned in the parent function » (page « Nested Functions »), même
+  affectées plus loin. Leurs propres arguments ne sont qu'à elles, ce que
+  la page laisse entendre sans le dire.
+- **`findobj` sur des objets poignées** rend une colonne, comme l'exemple
+  de la page ; `-and` lie plus fort que `-or`, et `-xor` compte ici comme
+  `-or`.
 - **Mots-clés de `classdef`** : `properties`, `methods`, `events` et
   `enumeration` sont sensibles au contexte, comme dans MATLAB — ce sont
   des mots-clés dans un `classdef`, des identificateurs partout ailleurs,

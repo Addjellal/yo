@@ -274,6 +274,8 @@ FONCTION(fnDelete) {
             continue;
         }
         if (a.classe == Classe::Objet && a.poigneeObjet && a.st) {
+            if (a.st->suppression == ChampsStructure::Suppression::Non && crochetDestruction)
+                crochetDestruction(it, a);
             a.st->suppression = ChampsStructure::Suppression::Faite;
             continue;
         }
@@ -1016,6 +1018,8 @@ FONCTION(fnClear) {
             // « clear all » décharge aussi les fonctions, et avec elles
             // leurs variables persistantes, comme dans MATLAB.
             if (n == "all") it.persistantes.clear();
+        } else if (n == "import") {
+            it.portee().importations.reset();
         } else if (n == "functions") {
             it.reindexerChemin();
             it.persistantes.clear();
@@ -1596,10 +1600,11 @@ FONCTION(fnMfilename) {
     // porte encore la fonction — ou l'enveloppe du script — d'où l'on
     // vient : c'est alors le fichier en cours, que RUN a posé, qui dit où
     // l'on est.
-    std::string chemin;
+    std::string chemin, classe;
     for (int k = it.profondeur() - 1; k >= 0; --k) {
         const Portee& p = it.porteeNumero(k);
         if (p.fonction && !p.fonction->fichier.empty()) {
+            classe = p.fonction->classeProprietaire;
             const bool script = p.fonction->script || p.fonction->nom == "<script>";
             chemin = script && !it.fichierCourant.empty() ? it.fichierCourant
                                                            : p.fonction->fichier;
@@ -1617,7 +1622,8 @@ FONCTION(fnMfilename) {
         absolu.replace_extension();
         return {Valeur::texte(absolu.string())};
     }
-    if (mode == "class") return {Valeur::texte("")};
+    // « When called from a method, mfilename("class") returns the class name »
+    if (mode == "class") return {Valeur::texte(classe)};
     return {Valeur::texte(p.stem().string())};
 }
 

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -227,6 +228,14 @@ struct FonctionUtilisateur {
     // Fonctions imbriquées, écrites dans le corps de celle-ci : elles
     // partagent son espace de travail, comme le veut MATLAB.
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> imbriquees;
+    // Ses variables à elle, si elle a des imbriquées : « its input and output
+    // arguments, and any variables assigned in the parent function » (page
+    // « Nested Functions »). Ce sont celles que les imbriquées partagent.
+    std::set<std::string> variablesPropres;
+    bool estArgument(const std::string& v) const {
+        return std::find(entrees.begin(), entrees.end(), v) != entrees.end() ||
+               std::find(sorties.begin(), sorties.end(), v) != sorties.end();
+    }
     bool imbriquee = false;   // vraie pour une fonction écrite dans une autre
     // Vraie pour un fichier .m sans « function » : un script. MATLAB
     // l'exécute dans l'espace de travail de l'appelant, pas dans le sien —
@@ -253,6 +262,9 @@ struct FonctionUtilisateur {
     bool constructeur = false;
     // Ses blocs « arguments », ou rien.
     std::shared_ptr<ValidationFonction> validation;
+    // Ce qu'elle importe (« import paquet.* »), ou rien. Une importation vaut
+    // pour toute la fonction, code qui la précède compris.
+    std::shared_ptr<const std::vector<std::string>> importations;
     bool variadiqueEntree() const {
         return !entrees.empty() && entrees.back() == "varargin";
     }
@@ -360,6 +372,7 @@ struct UniteCompilee {
     NoeudPtr script;  // instructions de tête (script) — peut être nul
     std::vector<std::shared_ptr<FonctionUtilisateur>> fonctions;
     std::vector<std::shared_ptr<DefinitionClasse>> classes;
+    std::shared_ptr<const std::vector<std::string>> importations;   // du script
     std::string aide;
 };
 

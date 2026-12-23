@@ -613,7 +613,9 @@ static bool appelleParentMemo(const FonctionUtilisateur& f, const std::string& p
 static Valeur parentsImplicites(Interpreteur& it, const DefinitionClasse& def,
                                 const FonctionUtilisateur& f, Valeur obj) {
     for (const auto& nomParent : def.parents) {
-        if (!it.classeDefinie(nomParent) || appelleParentMemo(f, nomParent)) continue;
+        if ((nomParent != "MException" && !it.classeDefinie(nomParent)) ||
+            appelleParentMemo(f, nomParent))
+            continue;
         std::vector<Valeur> aucun;
         obj = heriterDeParent(it, obj, nomParent, aucun, {}, &def);
     }
@@ -624,6 +626,14 @@ Valeur heriterDeParent(Interpreteur& it, Valeur obj, const std::string& nomParen
                        std::vector<Valeur>& args, const std::vector<std::string>& nomsEntrees,
                        const DefinitionClasse* appelant) {
     auto parent = it.classeDefinie(nomParent);
+    if (!parent && nomParent == "MException") {
+        // La classe des exceptions n'a pas de fichier : son constructeur
+        // formate le message, et l'objet en reçoit les propriétés.
+        if (args.empty()) args = {Valeur::texte(""), Valeur::texte("")};
+        const auto e = it.appeler("MException", args, 1);
+        for (const auto& champ : e[0].st->ordre) obj.poserChamp(champ, e[0].champ(champ, 0));
+        return obj;
+    }
     if (!parent) return obj;   // handle, struct... : rien à construire
     const Classe classe = obj.classe;
     const std::string nomObjet = obj.nomObjet;

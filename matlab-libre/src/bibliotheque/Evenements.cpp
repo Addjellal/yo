@@ -110,6 +110,9 @@ void exigerSourceScalaire(const Valeur& v, const char* fonction) {
 // parents) : « All of the objects in H must define the named event ».
 void exigerEvenement(Interpreteur& it, const Valeur& source, const std::string& nom,
                      const char* fonction) {
+    // « All handle objects define this event » (page « Handle Class ») ;
+    // notify, lui, ne peut pas le déclencher : son NotifyAccess est privé.
+    if (nom == "ObjectBeingDestroyed" && std::string(fonction) != "notify") return;
     auto def = it.classeDe(source);
     if (def && std::find(def->evenements.begin(), def->evenements.end(), nom) !=
                    def->evenements.end())
@@ -442,6 +445,21 @@ void signalerPropriete(Interpreteur& it, const Valeur& objet, const std::string&
     diffuser(it, objet, cle, {propriete, donnees});
 }
 
+// « Triggered when a handle object is about to be destroyed, but before
+// calling the delete method ».
+void signalerDestruction(Interpreteur& it, const Valeur& objet) {
+    static const std::string evenement = "ObjectBeingDestroyed";
+    {
+        std::lock_guard<std::mutex> g(verrou());
+        if (ecouteursDe(it, objet, evenement).empty()) return;
+    }
+    auto r = it.appeler("event.EventData", {}, 1);
+    Valeur donnees = r.empty() ? Valeur::vide() : r[0];
+    donnees.poserChamp("Source", objet, 0);
+    donnees.poserChamp("EventName", Valeur::texte(evenement), 0);
+    diffuser(it, objet, evenement, {objet, donnees});
+}
+
 }  // namespace
 
 void enregistrerEvenements(Interpreteur& it) {
@@ -456,7 +474,10 @@ void enregistrerEvenements(Interpreteur& it) {
     // Chaque interpréteur (les travailleurs d'un parfor aussi) passe ici :
     // le crochet, global, ne s'écrit qu'une fois, avant qu'aucun ne le lise.
     static std::once_flag pose;
-    std::call_once(pose, [] { crochetEvenementPropriete = signalerPropriete; });
+    std::call_once(pose, [] {
+        crochetEvenementPropriete = signalerPropriete;
+        crochetDestruction = signalerDestruction;
+    });
 }
 
 }  // namespace matlibre

@@ -1396,9 +1396,11 @@ for creer = {@(x) PointValeurEssai(x), @(x) PointPoigneeEssai(x)}
     points([1 5]) = [p(10) p(50)];
     assert(isequal([points.x], [10 2 3 7 50]));
 end
-% Deux classes de poignees jointes gardent leurs donnees.
+% Deux classes sans parent Heterogeneous : celle de gauche domine, et son
+% constructeur recoit l'autre objet (« C = [A,ClassA(B)] », page
+% « Concatenating Objects of Different Classes »).
 joints = [points(1:2) PointAutreEssai(9)];
-assert(isequal([joints.x], [10 2 9]));
+assert(isa(joints, 'PointPoigneeEssai') && joints(3).x.x == 9);
 clear points joints
 rmpath(dossierPoints);
 rmdir(dossierPoints, 's');

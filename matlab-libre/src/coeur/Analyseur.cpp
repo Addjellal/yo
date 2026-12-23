@@ -137,6 +137,8 @@ UniteCompilee Analyseur::analyserUnite() {
     if (!jeton().estMot("function")) {
         u.script = bloc({"function"});
         if (u.script->enfants.empty()) u.script = nullptr;
+        if (!importations_.empty())
+            u.importations = std::make_shared<std::vector<std::string>>(importations_);
     }
     while (!fini()) {
         sauterSeparateurs();
@@ -316,6 +318,26 @@ void Analyseur::noterVariable(const NoeudPtr& cible) {
         noterVariable(cible->enfants[0]);
 }
 
+// « paquet.f », « paquet.sous.* » : des identifiants séparés par des points,
+// le dernier pouvant être une étoile.
+bool importationValide(const std::string& nom) {
+    bool point = false, debut = true;
+    for (std::size_t k = 0; k < nom.size(); ++k) {
+        const unsigned char c = (unsigned char)nom[k];
+        if (c == '.') {
+            if (debut) return false;
+            point = debut = true;
+        } else if (c == '*') {
+            return point && debut && k + 1 == nom.size();
+        } else if (std::isalpha(c) || (!debut && (std::isdigit(c) || c == '_'))) {
+            debut = false;
+        } else {
+            return false;
+        }
+    }
+    return point && !debut;
+}
+
 NoeudPtr Analyseur::instructionCommande() {
     auto n = Noeud::creer(TypeN::Commande);
     n->ligne = jeton().ligne;
@@ -380,6 +402,10 @@ NoeudPtr Analyseur::instructionCommande() {
     }
     if (dansMot) n->noms.push_back(mot);
     terminer(n);
+    // « import » vaut pour toute la fonction : elle se note à la lecture.
+    if (n->texte == "import")
+        for (const std::string& nom : n->noms)
+            if (importationValide(nom)) importations_.push_back(nom);
     return n;
 }
 
@@ -432,6 +458,15 @@ NoeudPtr Analyseur::instruction() {
         while (jeton(k).estOp(".") && jeton(k + 1).genre == Genre::Ident) k += 2;
         return jeton(k).estOp("(");
     };
+    // « obj = obj@Parent(args) », la forme des pages de MathWorks, dit la
+    // même chose.
+    if (t.genre == Genre::Ident && jeton(1).estOp("=") && jeton(2).genre == Genre::Ident &&
+        jeton(2).texte == t.texte && t.texte != nomFonction_ && jeton(3).estOp("@") &&
+        !jeton(3).espaceAvant && jeton(4).genre == Genre::Ident) {
+        avancer();
+        avancer();
+        return instruction();
+    }
     if (t.genre == Genre::Ident && t.texte != nomFonction_ && jeton(1).estOp("@") &&
         !jeton(1).espaceAvant && jeton(2).genre == Genre::Ident && nomPuisParenthese()) {
         int ligneParent = t.ligne;
@@ -990,6 +1025,8 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     // empecherait la syntaxe commande dans la suivante.
     std::set<std::string> variablesEnglobantes;
     variablesEnglobantes.swap(variablesVues_);
+    std::vector<std::string> importationsEnglobantes;
+    importationsEnglobantes.swap(importations_);
     for (const auto& nom : f->entrees) variablesVues_.insert(nom);
     for (const auto& nom : f->sorties) variablesVues_.insert(nom);
     sauterSeparateurs();
@@ -1021,6 +1058,22 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
             for (auto& n : suite->enfants) f->corps->enfants.push_back(n);
         }
     }
+    // Un nom importé en toutes lettres ne peut être ni affecté, ni porté par
+    // une fonction imbriquée (page « Upgrade Code for R2019b Changes To
+    // Function Precedence Order »).
+    for (const std::string& i : importations_) {
+        const std::string nom = i.substr(i.rfind('.') + 1);
+        if (variablesVues_.count(nom))
+            erreurSyntaxe("'" + nom + "' is imported by this function and cannot be used as "
+                          "a variable.");
+        if (f->imbriquees.count(nom))
+            erreurSyntaxe("'" + nom + "' is both imported by this function and the name of a "
+                          "nested function.");
+    }
+    if (!importations_.empty())
+        f->importations = std::make_shared<std::vector<std::string>>(importations_);
+    importations_.swap(importationsEnglobantes);
+    if (!f->imbriquees.empty()) f->variablesPropres = variablesVues_;
     if (motFin()) avancer();
     variablesVues_.swap(variablesEnglobantes);
     nomFonction_.swap(fonctionEnglobante);

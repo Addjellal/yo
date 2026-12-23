@@ -63,6 +63,8 @@ struct Fonction {
     // Fonction où la poignée a été créée : ses sous-fonctions restent
     // visibles depuis le corps, comme dans MATLAB.
     std::shared_ptr<FonctionUtilisateur> contexte;
+    // Les importations en vigueur là où une fonction anonyme est écrite.
+    std::shared_ptr<const std::vector<std::string>> importations;
     std::string texte;  // pour func2str
 };
 

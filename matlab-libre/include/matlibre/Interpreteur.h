@@ -71,6 +71,8 @@ struct Portee {
     // activation ne les recopie pas — un tableau d'un million d'éléments
     // cité dans le corps coûterait sinon sa copie à chaque appel.
     std::shared_ptr<const std::unordered_map<std::string, Valeur>> capture;
+    // Les noms importés : « paquet.f », « paquet.* ».
+    std::shared_ptr<const std::vector<std::string>> importations;
     // Les paramètres d'une fonction anonyme que l'appel n'a pas fournis.
     std::vector<std::string> nonFournis;
 };
@@ -176,6 +178,14 @@ public:
                                            std::vector<Valeur>& args, int nargout);
     bool fonctionExiste(const std::string& nom) const;
     std::shared_ptr<Fonction> resoudrePoignee(const std::string& nom);
+    // Le nom complet que « import » donne à NOM là où l'on est, ou rien.
+    std::string nomImporte(const std::string& nom);
+    // V dans la classe de l'objet MODELE, qui domine ; V tel quel s'il n'y a
+    // rien à convertir.
+    Valeur convertirVersObjet(const Valeur& v, const Valeur& modele);
+    // NOM, avec ses paquets, désigne-t-il une fonction, une classe ou un
+    // membre statique ?
+    bool nomCompletExiste(const std::string& nom);
 
     // --- espace de travail ---
     Portee& portee() { return *piles_.back(); }
@@ -659,6 +669,8 @@ extern std::function<bool(Interpreteur&, const Valeur&, const std::string&, Vale
 // Et celui qui supprime : « delete(h) » sur une poignee doit retirer
 // l'objet du trace, non chercher un fichier de ce nom.
 extern std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
+// Un objet « handle » va être supprimé : l'événement ObjectBeingDestroyed.
+extern std::function<void(Interpreteur&, const Valeur&)> crochetDestruction;
 // Et celui qui montre une poignée comme MATLAB : « Figure (1) with
 // properties: Number, Name, Color… » au lieu de ses champs internes. Rend
 // vrai et remplit VUE (un objet dont les champs sont les propriétés

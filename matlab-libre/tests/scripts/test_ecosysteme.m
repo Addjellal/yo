@@ -182,15 +182,12 @@ for nom = {'javaaddpath', 'javarmpath'}
     assert(refuseChemin);
 end
 
-% Sans espaces de noms, la liste des importations est vide — ce qui est
-% exact — et demander une importation echoue au lieu de se taire.
-assert(isempty(import()));
-assert(iscell(import()));
+% import : voir test_objets_noms. Java n'est pas la.
 refuseImport = false;
 try
     import java.util.*;
 catch err
-    refuseImport = strcmp(err.identifier, 'MATLAB:import:NoNamespaces');
+    refuseImport = strcmp(err.identifier, 'MATLAB:import:NoJava');
 end
 assert(refuseImport);
 

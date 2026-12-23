@@ -7,6 +7,7 @@
 #pragma once
 
 #include <atomic>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -34,6 +35,9 @@ struct ErreurMatlab : std::runtime_error {
     // fonction, quand c'est la cause de l'erreur : la console en tire sa
     // proposition (« Did you mean: »).
     std::string nomInconnu;
+    // L'objet lancé, une Valeur, quand sa classe dérive de MException :
+    // « catch e » le rend avec ses propriétés.
+    std::shared_ptr<const void> objet;
     ErreurMatlab(std::string id, std::string msg)
         : std::runtime_error(msg), identifiant(std::move(id)), message(std::move(msg)) {}
 };
