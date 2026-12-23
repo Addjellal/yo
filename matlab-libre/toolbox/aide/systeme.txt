@@ -823,6 +823,24 @@ MEXCEPTION  Objet d'erreur : identifiant, message, causes, pile.
 
     Voir aussi ERROR, THROW, RETHROW, ADDCAUSE, GETREPORT, TRY.
 
+### MException.last
+MEXCEPTION.LAST  La dernière erreur que rien n'a attrapée.
+    E = MEXCEPTION.LAST rend la dernière erreur revenue jusqu'à la ligne de
+    commande ; une erreur prise par un TRY n'en est pas une. Si aucune
+    n'est venue, E a un identifiant et un message vides.
+    MEXCEPTION.LAST('reset') l'oublie.
+
+    Syntaxe
+       e = MException.last
+       MException.last('reset')
+
+    Exemples
+       MException.last('reset');
+       e = MException.last;
+       isempty(e.message)          % 1
+
+    Voir aussi MEXCEPTION, GETREPORT, RETHROW, LASTERR.
+
 ### addCause
 ADDCAUSE  Ajoute une cause à une exception.
     E = ADDCAUSE(E,CAUSE) range l'exception CAUSE au bout de E.cause. Le
