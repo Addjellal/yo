@@ -787,10 +787,22 @@ classdef datetime
         function s = analyser(texte, format)
             if nargin < 2, format = ''; end
             if iscellstr(texte) || (isstring(texte) && numel(texte) > 1)
+                % Un texte qu'on ne sait pas lire donne NaT (page « nat ») ;
+                % si aucun ne se lit, le format est faux : une erreur.
                 c = cellstr(texte);
                 s = zeros(size(c));
+                lus = 0;
                 for k = 1:numel(c)
-                    s(k) = datetime.analyser(c{k}, format);
+                    try
+                        s(k) = datetime.analyser(c{k}, format);
+                        lus = lus + 1;
+                    catch refus
+                        if ~strcmp(refus.identifier, 'MATLAB:datetime:ParseErr') || ...
+                                (k == numel(c) && lus == 0)
+                            rethrow(refus);
+                        end
+                        s(k) = NaN;
+                    end
                 end
                 return
             end
@@ -800,7 +812,7 @@ classdef datetime
                 case 'today',     s = floor(now()); return
                 case 'yesterday', s = floor(now()) - 1; return
                 case 'tomorrow',  s = floor(now()) + 1; return
-                case 'nat',       s = NaN; return
+                case {'nat', ''}, s = NaN; return
             end
             if ~isempty(format)
                 s = datetime.analyserFormat(mot, format);

@@ -114,6 +114,16 @@ assert(datetime('8/6/2024 5:07 PM', 'InputFormat', 'M/d/yyyy h:mm a') == ...
        datetime(2024, 8, 6, 17, 7, 0));
 assert(datetime('12:30 AM 01/02/2024', 'InputFormat', 'hh:mm a dd/MM/uuuu') == ...
        datetime(2024, 2, 1, 0, 30, 0));
+% Un texte illisible donne NaT parmi d'autres ; seul, une erreur.
+d = datetime({'2020-01-05', '2020-xx-05', '', '2020-02-07'}, 'InputFormat', 'yyyy-MM-dd');
+assert(isequal(isnat(d), [false true true false]) && day(d(4)) == 7);
+refuse = false;
+try
+    datetime({'mardi', 'jeudi'}, 'InputFormat', 'yyyy-MM-dd');
+catch e
+    refuse = strcmp(e.identifier, 'MATLAB:datetime:ParseErr');
+end
+assert(refuse, 'aucun texte lisible');
 
 % dateshift et between.
 assert(strcmp(char(dateshift(t, 'start', 'month')), '01-Feb-2024 00:00:00'));
