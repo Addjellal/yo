@@ -10,10 +10,7 @@ function uiresume(f)
 %      uiresume(f)                     % aucune attente : sans effet
 %      close(f)
 %
-%   Voir aussi UIWAIT, WAITFOR, GCBF.
-    if nargin >= 1 && isa(f, 'UIComposant')
-        return;
-    end
+%   Voir aussi UIWAIT, WAITFOR, UIFIGURE, GCBF.
     if nargin < 1
         matlibre_ui_reprendre();
     else

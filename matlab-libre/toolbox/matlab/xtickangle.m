@@ -15,7 +15,8 @@ function angle = xtickangle(varargin)
 %
 %   Voir aussi ytickangle, xticklabels, xticks.
     reste = varargin;
-    if ~isempty(reste) && strcmp(class(reste{1}), 'matlab.graphics.axis.Axes')
+    if ~isempty(reste) && any(strcmp(class(reste{1}), {'matlab.graphics.axis.Axes', ...
+            'matlab.ui.control.UIAxes'}))
         ax = reste{1};
         reste = reste(2:end);
     else

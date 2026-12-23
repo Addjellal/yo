@@ -14,7 +14,7 @@ function uiwait(f, delai)
 %   avec un délai, il attend ce délai. La documentation de MATLAB ne dit
 %   rien de ce cas (hors-fonctions.md).
 %
-%   Dans une fenêtre UIFIGURE, UIWAIT rend la main aussitôt.
+%   F peut être une figure ou une fenêtre UIFIGURE.
 %
 %   Exemple :
 %      f = figure('Visible', 'off');
@@ -22,10 +22,7 @@ function uiwait(f, delai)
 %      uiwait(f, 0.1);                 % rend la main au bout de 0,1 s
 %      close(f)
 %
-%   Voir aussi UIRESUME, WAITFOR, UICONTROL, GCBF.
-    if nargin >= 1 && isa(f, 'UIComposant')
-        return;
-    end
+%   Voir aussi UIRESUME, WAITFOR, UICONTROL, UIFIGURE, GCBF.
     if nargin < 1
         matlibre_ui_attendre();
     elseif nargin < 2

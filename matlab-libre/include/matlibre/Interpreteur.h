@@ -101,25 +101,6 @@ enum class Format { Court, Long, CourtE, LongE, CourtG, LongG, Hex, Rationnel, P
 
 struct Figure;  // Graphique.h
 
-// Un composant d'interface : ce que pose uifigure, uibutton, uislider…
-// Une interface lit cette table pour dessiner la fenêtre, et renvoie les
-// événements qui déclenchent les rappels.
-struct ComposantInterface {
-    long long id = 0;
-    long long parent = 0;
-    std::string type;
-    std::string texte;
-    std::vector<double> position;   // [x y largeur hauteur]
-    Valeur valeur;
-    std::vector<std::string> items;
-    double minimum = 0.0;
-    double maximum = 1.0;
-    bool actif = true;
-    bool visible = true;
-    Valeur rappel;
-    std::map<std::string, Valeur> autres;
-};
-
 // Table associative de « containers.Map ». Elle vit dans l'interpréteur et
 // non dans la valeur : c'est ce qui donne à containers.Map sa sémantique de
 // poignée, où toutes les copies désignent la même table.
@@ -567,11 +548,6 @@ public:
     std::map<long long, std::shared_ptr<CarteAssociative>> cartes;
     long long prochaineCarte = 1;
     std::map<std::string, std::vector<Valeur>> auditeurs;  // événements
-
-    // --- interface (Interface.cpp) ---
-    std::map<long long, ComposantInterface> composantsInterface;
-    long long prochainComposant = 1;
-    long long figureInterfaceCourante = 0;
 
     // --- interfaces dans les figures (Controles.cpp) ---
     // L'objet dont le rappel s'exécute et sa figure : ce que rendent

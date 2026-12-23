@@ -230,6 +230,9 @@ struct Axes {
     // lui, et non par son rang, ce qui les laisse valides quand « subplot »
     // en efface un autre.
     int identifiant = 0;
+    // Un axe créé par « uiaxes » : un composant de même identifiant (genre
+    // AppAxes) dit où il est, et sa classe est matlab.ui.control.UIAxes.
+    bool application = false;
     std::vector<Serie> series;
     // Compteur des identifiants de courbes de cet axe.
     int prochaineSerie = 0;
@@ -434,9 +437,77 @@ void appliquerProportions(const Axes& a, int& gauche, int& droite, int& haut, in
 // Le genre d'un objet d'interface posé dans une figure : le Style d'un
 // « uicontrol », ou l'un des deux conteneurs, « uipanel » et
 // « uibuttongroup ».
+//
+// Puis les composants d'une application (« uifigure ») : ceux que créent
+// uibutton, uilabel, uieditfield... Leur code est dans ComposantsApp.cpp.
 enum class GenreControle {
     Bouton, Bascule, Radio, Case, Saisie, Texte, Curseur, Liste, Menu, Cadre,
-    Panneau, GroupeBoutons
+    Panneau, GroupeBoutons,
+    AppBouton, AppBascule, AppEtiquette, AppSaisie, AppNombre, AppCase,
+    AppDeroulante, AppListe, AppCurseur, AppToupie, AppZoneTexte,
+    AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
+    AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppDialogue
+};
+
+// Une ligne ou une colonne d'un « uigridlayout » : une part de la place
+// libre ('x'), un nombre de pixels ('p'), ou la taille du contenu ('f').
+struct PisteGrille {
+    char genre = 'x';
+    double valeur = 1;
+};
+
+// Ce que les composants d'une application ajoutent à un contrôle. Rien que
+// des données simples, comme Controle.
+struct DonneesApp {
+    std::string alignementVertical = "center";
+    bool retourLigne = false;       // WordWrap
+    bool editable = true;           // Editable
+    bool multiple = false;          // Multiselect
+    std::string indication;         // Placeholder
+    bool antihoraire = false;       // ScaleDirection 'counterclockwise'
+    std::string interprete = "none";   // Interpreter : none, tex, latex, html
+    bool secret = false;            // InputType 'password'
+    // Une liste déroulante Editable dont Value n'est pas dans Items.
+    bool saisieLibre = false;
+    std::string texteLibre;
+    // Le nombre d'éléments présentés, ou -1 : tous (ItemsData plus court).
+    int presents = -1;
+    // Un champ numérique, une toupie : le nombre écrit selon
+    // ValueDisplayFormat est dans « chaine ».
+    std::string format = "%11.4g";
+    bool arrondi = false, videPermis = false;
+    bool basInclus = true, hautInclus = true;
+    double pas = 1;                 // Step
+    bool pasManuel = false;
+    double caracteres[2] = {0, 0};  // CharacterLimits ; [1] nul : sans fin
+    std::string orientation = "horizontal";
+    // « uiswitch » : slider, rocker, toggle ; « uigauge » : circular,
+    // linear, ninetydegree, semicircular.
+    std::string variante;
+    std::vector<double> graduations, petitesGraduations;
+    std::vector<std::string> etiquettesGraduations;
+    bool graduationsManuelles = false, petitesManuelles = false,
+         etiquettesManuelles = false;
+    // Les bandes de couleur d'une jauge : des '#RRGGBB' et leurs bornes, deux
+    // par bande.
+    std::vector<std::string> couleursEchelle;
+    std::vector<double> bornesCouleurs;
+    std::string couleur;            // Color d'un voyant
+    // Un « uigridlayout ».
+    std::vector<PisteGrille> lignes, colonnes;
+    double espaceLignes = 10, espaceColonnes = 10;
+    double marges[4] = {10, 10, 10, 10};   // gauche bas droite haut
+    // Layout.Row et Layout.Column : première et dernière case, 0 sans.
+    int rangee[2] = {0, 0}, colonne[2] = {0, 0};
+    std::string placeOnglets = "top";      // TabLocation
+    // Un « uitable » : ses cases, colonne après colonne, dans « chaine ».
+    int lignesTableau = 0, colonnesTableau = 0;
+    std::vector<std::string> nomsColonnes, nomsLignes;
+    // Une boîte d'uialert ou d'uiconfirm : ses boutons sont dans « chaine »,
+    // son titre dans « titre », son message ici.
+    std::vector<std::string> message;
+    int boutonDefaut = 1, boutonAnnuler = 1;
+    bool modale = true;
 };
 
 // Un uicontrol, un uipanel ou un uibuttongroup. Rien que des données
@@ -478,6 +549,8 @@ struct Controle {
     // La jauge d'une barre d'attente (waitbar) : sa fraction dans [0, 1],
     // ou négative pour un contrôle ordinaire.
     double jauge = -1;
+    // Un composant d'application.
+    DonneesApp app;
     // Le nombre d'écritures du programme (set, h.Value = …). Un geste de
     // l'utilisateur ne le change pas : la fenêtre ne réécrit un widget que
     // lorsque le programme y a touché, jamais sous les doigts de celui qui
@@ -540,6 +613,10 @@ struct Figure {
     // Vrai quand CloseRequestFcn n'est pas 'closereq' : la croix de la
     // fenêtre demande alors au programme au lieu de fermer.
     bool fermetureGeree = false;
+    // Une fenêtre d'application, créée par « uifigure ».
+    bool application = false;
+    // « WindowState » : normal, maximized, minimized, fullscreen.
+    std::string etatFenetre = "normal";
     // « SelectionType » : 'normal' pour un clic, 'open' pour un double-clic.
     std::string typeSelection = "normal";
     // « ginput » attend des points : la fenêtre prend la croix, et chaque
@@ -554,6 +631,19 @@ struct Figure {
     std::string styleCurseur = "datatip";
     std::string interpreteCurseur = "tex";
 };
+
+// Les figures sans numéro ordinaire (IntegerHandle 'off') : boîtes standard
+// et fenêtres d'application. Leur poignée est cachée : ni gcf ni la figure
+// qui devient courante quand une autre se ferme ne les prennent.
+const int PREMIER_NUMERO_CACHE = 100000;
+int numeroCacheLibre(Interpreteur& it);
+// La figure qui devient courante quand la courante disparaît ; 0 : aucune.
+int figureSuivante(const Interpreteur& it);
+
+// La classe d'un axe : matlab.graphics.axis.Axes, ou matlab.ui.control.UIAxes
+// pour celui d'« uiaxes ».
+bool estClasseAxes(const std::string& nom);
+const char* classeAxes(const Figure& f, int identifiant);
 
 // La palette par défaut : viridis à 256 couleurs (van der Walt et Smith,
 // domaine public), choisie comme le fait GNU Octave.

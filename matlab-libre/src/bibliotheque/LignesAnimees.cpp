@@ -62,7 +62,7 @@ std::vector<Valeur> fnAnimatedline(Interpreteur& it, Arguments args, int) {
     std::shared_ptr<Axes> axe;
     int figure = 0;
     if (!args.empty() && args[0].classe == Classe::Objet &&
-        args[0].nomObjet == "matlab.graphics.axis.Axes") {
+        estClasseAxes(args[0].nomObjet)) {
         figure = (int)args[0].champ("NumeroFigure").scal();
         const auto f = it.figures.find(figure);
         if (f != it.figures.end() && f->second)

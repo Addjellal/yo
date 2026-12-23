@@ -42,6 +42,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerLiensGraphiques(*this);
     // Apres les poignees : les controles enveloppent set, get, figure, clf.
     enregistrerControles(*this);
+    enregistrerComposantsApp(*this);
     enregistrerTests(*this);
     enregistrerCartes(*this);
     enregistrerJson(*this);
@@ -53,7 +54,6 @@ void Interpreteur::installerBibliotheque() {
     enregistrerParallele(*this);
     enregistrerGenerationC(*this);
     enregistrerDeboguage(*this);
-    enregistrerInterface(*this);
     enregistrerArchives(*this);
     enregistrerImages(*this);
     enregistrerVideo(*this);

@@ -94,7 +94,16 @@ Valeur poigneeLignesInterne(int figure, int axe, const std::vector<int>& series)
 }
 
 bool estPoignee(const Valeur& v, const char* classe) {
+    // Un axe d'« uiaxes » se lit et s'écrit comme un autre.
+    if (classe == CLASSE_AXES) return v.classe == Classe::Objet && estClasseAxes(v.nomObjet);
     return v.classe == Classe::Objet && v.nomObjet == classe;
+}
+
+// La poignée de l'axe AXE, sous sa classe : Axes ou UIAxes.
+Valeur poigneeAxe(Interpreteur& it, int figure, int axe) {
+    auto f = it.figures.find(figure);
+    const bool la = f != it.figures.end() && f->second;
+    return poignee(la ? classeAxes(*f->second, axe) : CLASSE_AXES, figure, axe);
 }
 
 // Deux sortes de poignees portent le nom de classe d'un texte : celle
@@ -569,7 +578,8 @@ bool ecrireLumiere(Serie& s, const std::string& nom, const Valeur& v) {
     erreur("MATLAB:hg:InvalidProperty", "Unrecognized property '" + nom + "' for class 'Light'.");
 }
 
-bool lireLumiere(const Valeur& p, const Serie& s, const std::string& nom, Valeur& sortie) {
+bool lireLumiere(Interpreteur& it, const Valeur& p, const Serie& s, const std::string& nom,
+                 Valeur& sortie) {
     if (memeNom(nom, "Position")) {
         sortie = Valeur::ligne({s.x.empty() ? 0.0 : s.x[0], s.y.empty() ? 0.0 : s.y[0],
                                 s.z.empty() ? 0.0 : s.z[0]});
@@ -588,8 +598,8 @@ bool lireLumiere(const Valeur& p, const Serie& s, const std::string& nom, Valeur
     if (memeNom(nom, "UserData")) { sortie = s.donneesUtilisateur; return true; }
     if (memeNom(nom, "Tag")) { sortie = Valeur::texte(s.etiquette); return true; }
     if (memeNom(nom, "Parent")) {
-        sortie = poignee(CLASSE_AXES, (int)p.champ("NumeroFigure", 0).scal(),
-                         (int)p.champ("NumeroAxe", 0).scal());
+        sortie = poigneeAxe(it, (int)p.champ("NumeroFigure", 0).scal(),
+                            (int)p.champ("NumeroAxe", 0).scal());
         return true;
     }
     return false;
@@ -959,7 +969,7 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
 
 bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     Serie* s = serieDe(it, p);
-    if (s->genre == GenreTrace::Lumiere) return lireLumiere(p, *s, nom, sortie);
+    if (s->genre == GenreTrace::Lumiere) return lireLumiere(it, p, *s, nom, sortie);
     if (s->animee) {
         if (memeNom(nom, "MaximumNumPoints")) {
             sortie = Valeur::scalaire(s->pointsMax);
@@ -1108,8 +1118,8 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         return true;
     }
     if (memeNom(nom, "Parent")) {
-        sortie = poignee(CLASSE_AXES, (int)p.champ("NumeroFigure", 0).scal(),
-                         (int)p.champ("NumeroAxe", 0).scal());
+        sortie = poigneeAxe(it, (int)p.champ("NumeroFigure", 0).scal(),
+                            (int)p.champ("NumeroAxe", 0).scal());
         return true;
     }
     return false;
@@ -1405,8 +1415,8 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
         sortie = Valeur::vide();
         if (f->axeCourant >= 0 && f->axeCourant < (int)f->axes.size() &&
             f->axes[(std::size_t)f->axeCourant])
-            sortie = poignee(CLASSE_AXES, f->numero,
-                             f->axes[(std::size_t)f->axeCourant]->identifiant);
+            sortie = poigneeAxe(it, f->numero,
+                                f->axes[(std::size_t)f->axeCourant]->identifiant);
         return true;
     }
     if (memeNom(nom, "Parent")) { sortie = poigneeRacine(); return true; }
@@ -1912,7 +1922,7 @@ bool vueGraphique(Interpreteur& it, const Valeur& p, Valeur& vue) {
 
 Valeur poigneeAxesCourants(Interpreteur& it) {
     auto a = axesCourants(it);
-    return poignee(CLASSE_AXES, figureCourante(it)->numero, a->identifiant);
+    return poigneeAxe(it, figureCourante(it)->numero, a->identifiant);
 }
 
 Valeur poigneeTexteCourant(Interpreteur& it, const std::string& cible) {
@@ -1975,8 +1985,7 @@ bool supprimerGraphique(Interpreteur& moteur, const Valeur& p) {
         if (!p.aChamp("NumeroAxe") || estPoignee(p, CLASSE_FIGURE)) {
             moteur.figures.erase(numeroFigure);
             if (!moteur.figures.count(moteur.figureCourante))
-                moteur.figureCourante =
-                    moteur.figures.empty() ? 0 : moteur.figures.begin()->first;
+                moteur.figureCourante = figureSuivante(moteur);
             continue;
         }
         int identifiantAxe = (int)p.champ("NumeroAxe", e).scal();

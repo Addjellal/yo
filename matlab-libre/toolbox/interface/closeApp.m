@@ -1,23 +1,20 @@
 function closeApp(f)
-%CLOSEAPP Ferme une fenêtre d'application et tous ses composants.
-%   CLOSEAPP(F) supprime la fenêtre et, avec elle, l'arbre entier de ses
-%   composants. F est une UIComposant ou un identifiant numérique.
+%CLOSEAPP Supprime une fenêtre d'application et ses composants.
+%   CLOSEAPP(F) supprime la fenêtre F, créée par UIFIGURE, sans passer par
+%   son CloseRequestFcn. CLOSEAPP sans argument supprime la figure courante.
 %
-%   Supprimer les enfants avec le parent est ce qui évite les composants
-%   orphelins : le registre d'interface les garderait sinon indéfiniment,
-%   et leurs rappels resteraient déclenchables.
+%   Propre à MatLibre : dans MATLAB, on écrit DELETE(F), ou CLOSE(F) pour
+%   que CloseRequestFcn soit appelé.
 %
 %   Exemple :
 %      f = uifigure('Name', 'essai');
 %      uibutton(f, 'Text', 'ok');
 %      closeApp(f);
+%      isvalid(f)                      % false
 %
-%   Voir aussi UIFIGURE, UIBUTTON, UIRESUME.
-    if isa(f, 'UIComposant')
-        matlibre_ui_supprimer(f.Id);
-    elseif isnumeric(f)
-        matlibre_ui_supprimer(f);
-    else
-        matlibre_ui_supprimer(matlibre_ui_figure());
+%   Voir aussi UIFIGURE, CLOSE, DELETE.
+    if nargin < 1
+        f = get(groot, 'CurrentFigure');
     end
+    delete(f);
 end
