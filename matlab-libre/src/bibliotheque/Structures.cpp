@@ -232,6 +232,10 @@ FONCTION(fnMetaclass) {
     std::string nomClasse = (args[0].estTexte() || args[0].estChaine())
                                 ? args[0].versTexte()
                                 : args[0].classeNom();
+    if (args[0].estTexte()) {
+        const std::string complet = it.nomImporte(nomClasse);   // « import p.C ; ?C »
+        if (!complet.empty()) nomClasse = complet;
+    }
     Valeur r = Valeur::structureVide();
     r.poserChamp("Name", Valeur::texte(nomClasse));
     auto enCellule = [](const std::vector<std::string>& v) {

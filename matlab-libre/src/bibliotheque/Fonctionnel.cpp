@@ -29,7 +29,8 @@ FONCTION(fnFeval) {
     std::vector<Valeur> reste(args.begin() + 1, args.end());
     if (args[0].classe == Classe::Fonction)
         return it.appelerValeur(args[0], reste, std::max(nargout, 1));
-    return it.appeler(args[0].versTexte(), reste, std::max(nargout, 1));
+    const std::string nom = args[0].versTexte(), complet = it.nomImporte(nom);
+    return it.appeler(complet.empty() ? nom : complet, reste, std::max(nargout, 1));
 }
 
 // « builtin » court-circuite toute surcharge : c'est la fonction native

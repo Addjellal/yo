@@ -14,6 +14,9 @@ ecrire(dossier, '+pq/K.m', ['classdef K' 10 'properties, v = 0; end' 10 ...
     'function o = K(x), if nargin, o.v = x; end, end' 10 ...
     'function r = nom(~), r = {mfilename, mfilename(''class'')}; end' 10 'end' 10 ...
     'methods (Static)' 10 'function r = st(x), r = x + 1; end' 10 'end' 10 'end']);
+ecrire(dossier, '+pq/repmat.m', 'function r = repmat(varargin), r = -5; end');
+mkdir(fullfile(dossier, '+pqq', '+pq'));
+ecrire(dossier, '+pqq/+pq/f.m', 'function r = f(x), r = -x; end');
 ecrire(dossier, 'pqscript.m', ['import pq.f' 10 'vuDuScript = f(3);']);
 ecrire(dossier, 'pqaffecte.m', ['function pqaffecte()' 10 'import pq.f' 10 'f = 1;' 10 'end']);
 ecrire(dossier, 'pqexception.m', ['classdef pqexception < MException' 10 ...
@@ -38,6 +41,12 @@ egal(avant(), 10)
 egal(joker(), {-1, 20, 30, [10 20], 'locale', 42, 5, 'pq.K'})
 egal(imbriquee(), 7)
 refuse(@() sansImport(), 'MATLAB:UndefinedFunction')
+% Le nom court, et lui seul ; par feval, parfor, ?Classe et dans un bloc
+% « arguments », mais pas dans ce que MatLibre appelle pour son compte.
+egal(homonyme(), [20 -2])
+egal(parAilleurs(), [10 20 30 40 50])
+egal(typee(pq.K(4)), {'pq.K', 4, 'pq.K'})
+egal(remplie(6), [6 6 6])
 import pq.K
 o = K(3); egal(o.v, 3), egal(K.C, 42)
 import pq.K.st
@@ -120,6 +129,32 @@ function r = imbriquee()
         r = g();
     end
     interieur();
+end
+function r = homonyme()
+    import pqq.pq.f
+    r = [pq.f(2) f(2)];
+end
+function r = parAilleurs()
+    import pq.*
+    r = [feval('f', 1) cellfun('f', {2}) 0 0 0];
+    parfor k = 3:5
+        r(k) = f(k);
+    end
+end
+function r = typee(k)
+    arguments
+        k (1,1) K
+    end
+    import pq.K
+    m = ?K;
+    r = {class(k), k.v, m.Name};
+end
+function r = remplie(r)
+    arguments
+        r (1,3) double
+    end
+    import pq.*
+    f(1);
 end
 function sansImport()
     f(1);

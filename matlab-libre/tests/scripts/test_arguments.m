@@ -22,6 +22,10 @@ fclose(f);
 f = fopen(fullfile(dossier, 'ArgFille.m'), 'w');
 fprintf(f, 'classdef ArgFille < ArgProp\n    properties\n        Plus (1,1) {mustBePositive} = 1\n    end\nend\n');
 fclose(f);
+f = fopen(fullfile(dossier, 'ArgVide.m'), 'w');
+fprintf(f, ['classdef ArgVide\n    properties\n        Fig matlab.ui.Figure\n' ...
+    '        Fonc function_handle\n        Poignee handle\n    end\nend\n']);
+fclose(f);
 f = fopen(fullfile(dossier, 'ArgFaux.m'), 'w');
 fprintf(f, 'classdef ArgFaux\n    properties\n        P (1,1) {mustBePositive}\n    end\nend\n');
 fclose(f);
@@ -72,6 +76,9 @@ assert(n == 1 && isequal(size(x), [1 0]))
 refuse(@() repeter(9, 1), '')
 refuse(@() repeter(9, 1, "a", [1 2], "b"), 'Invalid argument at position 4. Size of value must be scalar.')
 assert(isequal(variables(1, "2", 3), {1, 2, 3}))
+% Un validateur qui cite un autre argument repete lit celui du meme groupe.
+assert(isequal(apparies([1 2], [3 4], 5, 6), {2, {[3 4], 6}}))
+refuse(@() apparies([1 2], [3 4], 5, [6 7]), 'Invalid argument at position 4. tailles')
 
 %% sorties
 assert(sortie("3") == 3)
@@ -89,6 +96,11 @@ arguments = 4;
 assert(arguments == 4)
 
 %% propriétés : valeurs implicites
+% Une classe sans valeur vide a elle laisse la propriete vide.
+p = ArgVide;
+assert(isempty(p.Fig) && isempty(p.Fonc) && isempty(p.Poignee))
+p.Fonc = @sin;
+assert(p.Fonc(0) == 0)
 p = ArgProp;
 assert(p.Valeur == 5 && isequal(p.Lieu, [0 0 0]) && isequal(p.Donnees, []))
 assert(isequal(size(p.Paire), [2 2]) && isstring(p.Paire) && isa(p.Entier, 'int8') && isempty(p.Entier))
@@ -224,6 +236,16 @@ function [n, x, y] = repeter(z, x, y)
         y (1,1) string
     end
     n = nargin;
+end
+function n = apparies(x, y)
+    arguments (Repeating)
+        x (1,:) double
+        y (1,:) double {memeTaille(x, y)}
+    end
+    n = {numel(x), y};
+end
+function memeTaille(x, y)
+    if numel(x) ~= numel(y), error('essai:taille', 'tailles'); end
 end
 function r = variables(varargin)
     arguments (Repeating)

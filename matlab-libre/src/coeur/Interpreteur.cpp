@@ -939,7 +939,13 @@ bool Interpreteur::nomCompletExiste(const std::string& nom) {
     return def && def->estStatique(nom.substr(point + 1));
 }
 
+//
+// Seuls passent ici les noms que l'utilisateur écrit : une fonction native qui
+// appelle « repmat » ou « isa » pour son compte ne doit pas tomber sur celle
+// d'un paquet importé.
 std::string Interpreteur::nomImporte(const std::string& nom) {
+    // « import a.f.g » nomme g, non f.g.
+    if (nom.find('.') != std::string::npos) return {};
     bool jokers = false;
     for (const Portee* q = piles_.back().get(); q; q = q->englobante.get()) {
         if (!q->importations) continue;
@@ -950,7 +956,7 @@ std::string Interpreteur::nomImporte(const std::string& nom) {
                 return *i;
         }
     }
-    if (!jokers || nom.find('.') != std::string::npos) return {};
+    if (!jokers) return {};
     for (const Portee* q = piles_.back().get(); q; q = q->englobante.get())
         if (q->fonction && (q->fonction->imbriquees.count(nom) || q->fonction->voisines.count(nom)))
             return {};
@@ -1576,10 +1582,6 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
                                           int nargout) {
     ++compteurAppels;
     const Portee& p = *piles_.back();
-    if (p.importations || p.englobante) {
-        const std::string complet = nomImporte(nom);
-        if (!complet.empty()) return appeler(complet, std::move(args), nargout);
-    }
     // Une fonction imbriquée se résout d'abord : elle est visible depuis son
     // parent et depuis ses sœurs, et nulle part ailleurs.
     {
@@ -2817,7 +2819,8 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             }
             std::vector<Valeur> args;
             for (const auto& a : n->noms) args.push_back(Valeur::texte(a));
-            std::vector<Valeur> r = appeler(n->texte, args, 0);
+            const std::string complet = nomImporte(n->texte);
+            std::vector<Valeur> r = appeler(complet.empty() ? n->texte : complet, args, 0);
             if (!r.empty()) {
                 ecrireVariable("ans", r[0]);
                 if (n->afficher) afficherResultat(*this, "ans", r[0]);

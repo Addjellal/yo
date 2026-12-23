@@ -408,7 +408,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   compte pas ; `[]` remplit toute taille qui a une dimension libre. Les
   sorties demandées sont validées, les autres non. `opts.?Classe` d'une
   classe que MatLibre ne décrit pas en `classdef` (les objets graphiques)
-  accepte tous les noms.
+  accepte tous les noms. Un validateur qui cite un autre argument répété
+  lit la valeur du même groupe : les pages disent que la validation porte
+  sur chaque élément, sans parler de ce cas. Une propriété sans valeur par
+  défaut dont la classe n'a pas de tableau vide ici (`matlab.ui.Figure`,
+  `handle`, `function_handle`) vaut `[]` jusqu'à sa première écriture.
 - **`cellfun` et `arrayfun`** acceptent `'uni'` pour `'UniformOutput'` et
   `'Err'` pour `'ErrorHandler'` ; les pages ne citent pas ces abréviations.
 - **`sort`, `unique`, `ismember` de poignées** (objets graphiques, objets

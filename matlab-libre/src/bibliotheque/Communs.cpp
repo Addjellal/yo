@@ -509,6 +509,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
     auto portee = std::make_shared<Portee>();
     portee->nomFonction = f->nom;
     portee->fonction = f;
+    portee->importations = f->importations;
     // Le constructeur voit les noms des variables qu'on lui passe, comme
     // toute fonction : « table(y,x) » nomme ainsi ses colonnes.
     portee->nomsEntrees = std::move(nomsEntrees);

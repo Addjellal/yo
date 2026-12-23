@@ -210,6 +210,17 @@ Valeur Interpreteur::conformer(const Declaration& d, Valeur v) {
 // ----------------------------------------------------------- arguments
 
 void Interpreteur::validerArgument(const Declaration& d, Valeur v, const std::string& prefixe) {
+    // « Any packages, classes, or functions added to the scope of the function
+    // using the import command are added to the scope of the arguments block »
+    // (page « Function Argument Validation »).
+    if (!d.classe.empty()) {
+        const std::string complet = nomImporte(d.classe);
+        if (!complet.empty()) {
+            Declaration importee = d;
+            importee.classe = complet;
+            return validerArgument(importee, std::move(v), prefixe);
+        }
+    }
     auto poser = [&](const Valeur& x) {
         auto& variables = piles_.back()->variables;
         if (d.structure.empty()) variables[d.nom] = x;
@@ -288,20 +299,24 @@ void Interpreteur::lierArguments(const FonctionUtilisateur& f, const std::vector
         }
         auto place = std::find(repetes.begin(), repetes.end(), k);
         if (place != repetes.end()) {
-            std::vector<Valeur> valeurs;
-            for (std::size_t q = fixes + (std::size_t)(place - repetes.begin()); q < debut;
-                 q += repetes.size()) {
-                if (a.genre == Genre::Libre) {
-                    valeurs.push_back(args[q]);
-                    continue;
-                }
-                validerArgument(a.declaration, args[q],
-                                "Invalid argument at position " + std::to_string(q + 1) + ". ");
-                valeurs.push_back(portee.variables[nom]);
+            if (place != repetes.begin()) continue;   // liés avec le premier
+            // Groupe par groupe : un validateur qui cite un autre argument
+            // répété lit la valeur du même groupe, non la cellule entière.
+            const std::size_t groupes = suite / repetes.size();
+            std::vector<Valeur> cellules(repetes.size(),
+                                         Valeur::celluleDims({1, (int)groupes}));
+            for (std::size_t q = 0; q < suite; ++q) {
+                const std::size_t r = repetes[q % repetes.size()];
+                Valeur& liee = portee.variables[f.entrees[r]];
+                if (regles.entrees[r].genre == Genre::Libre) liee = args[fixes + q];
+                else
+                    validerArgument(regles.entrees[r].declaration, args[fixes + q],
+                                    "Invalid argument at position " +
+                                        std::to_string(fixes + q + 1) + ". ");
+                cellules[q % repetes.size()].cellules[q / repetes.size()] = liee;
             }
-            Valeur cellule = Valeur::celluleDims({1, (int)valeurs.size()});
-            cellule.cellules = std::move(valeurs);
-            portee.variables[nom] = std::move(cellule);
+            for (std::size_t r = 0; r < repetes.size(); ++r)
+                portee.variables[f.entrees[repetes[r]]] = std::move(cellules[r]);
             continue;
         }
         const std::size_t position = rang++;

@@ -485,7 +485,13 @@ Valeur Interpreteur::evaluerDefaut(DefinitionClasse& def, const std::string& nom
     auto declaree = classe.validations.find(nom);
     if (ecrite) valeur = evaluerDansClasse(classe, ecrite);
     else if (declaree != classe.validations.end()) valeur = defautImplicite(*declaree->second);
-    if (declaree != classe.validations.end()) {
+    // Une classe sans valeur vide ici (un composant graphique, handle,
+    // function_handle) : la propriété reste vide jusqu'à sa première écriture.
+    const bool enAttente = !ecrite && valeur.classe == Classe::Double && valeur.estVide() &&
+                           declaree != classe.validations.end() &&
+                           !declaree->second->classe.empty() &&
+                           declaree->second->classe != "double";
+    if (declaree != classe.validations.end() && !enAttente) {
         const std::string situation = std::string("Error using ") + (ecrite ? "" : "implicit ") +
                                       "default value of property '" + nom + "' of class '" +
                                       classe.nom + "'. ";
