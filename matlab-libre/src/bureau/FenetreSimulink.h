@@ -131,6 +131,8 @@ signals:
     void insertionDemandee(const QString& ligne);
     // Le schéma d'un modèle : c'est le moteur qui le trace.
     void schemaDemande(const QString& nom);
+    // L'inspecteur de données, que la fenêtre principale tient.
+    void inspecteurDemande();
 
 private slots:
     void ouvrirSchema();

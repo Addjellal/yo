@@ -65,6 +65,7 @@
 #include "EditeurVariables.h"
 #include "FenetreAide.h"
 #include "FenetreFigure.h"
+#include "FenetreInspecteur.h"
 #include "FenetreProfileur.h"
 #include "FenetreSimulink.h"
 #include "DialogueBloc.h"
@@ -121,6 +122,181 @@ static bool envoyer(FenetrePrincipale& fenetre, const QString& commande) {
     if (!attendre([&] { return !fenetre.occupe(); })) return false;
     fenetre.envoyerCommande(commande);
     return true;
+}
+
+// L'inspecteur de donnees : la fenetre suit la console, et la souris agit
+// sur ce que lit Simulink.sdi.
+static void verifierInspecteur(FenetrePrincipale& fenetre, ConsoleCommandes* console) {
+    // Ce que la console ecrit apres COMMANDE contient-il ATTENDU ?
+    auto dit = [&](const QString& commande, const QString& attendu) {
+        const int avant = console->toPlainText().size();
+        envoyer(fenetre, commande);
+        return attendre([&] {
+            return !fenetre.occupe() && console->toPlainText().mid(avant).contains(attendu);
+        });
+    };
+    auto executer = [&](const QString& commande) {
+        envoyer(fenetre, commande);
+        return attendre([&] { return !fenetre.occupe(); }, 20000);
+    };
+    executer(QStringLiteral("Simulink.sdi.clear; Simulink.sdi.clearPreferences;"));
+    verifier(fenetre.findChild<FenetreInspecteur*>() == nullptr,
+             "l'inspecteur n'est pas construit tant qu'on ne le demande pas");
+    executer(QStringLiteral(
+        "tI = (0:0.1:10)'; idA = Simulink.sdi.createRun('Mesure', 'vars', "
+        "timeseries(sin(tI), tI, 'Name', 'onde'), timeseries(cos(tI), tI, 'Name', 'pente')); "
+        "idB = Simulink.sdi.createRun('Essai', 'vars', "
+        "timeseries(1.1*sin(tI), tI, 'Name', 'onde'), timeseries(cos(tI), tI, 'Name', "
+        "'pente'));"));
+    executer(QStringLiteral("Simulink.sdi.view"));
+    FenetreInspecteur* inspecteur = nullptr;
+    attendre([&] { return (inspecteur = fenetre.findChild<FenetreInspecteur*>()) != nullptr; });
+    verifier(inspecteur && inspecteur->isVisible(), "Simulink.sdi.view ouvre l'inspecteur");
+    if (!inspecteur) return;
+    inspecteur->resize(1180, 760);
+    auto* arbre = inspecteur->findChild<QTreeWidget*>(QStringLiteral("arbrePassages"));
+    auto* traces = inspecteur->findChild<VueTraces*>(QStringLiteral("tracesInspecter"));
+    auto* valeurs = inspecteur->findChild<QTableWidget*>(QStringLiteral("valeursCurseurs"));
+    auto* resultats =
+        inspecteur->findChild<QTableWidget*>(QStringLiteral("resultatsComparaison"));
+    auto* ecarts = inspecteur->findChild<VueTraces*>(QStringLiteral("tracesComparer"));
+    auto capturer = [&](const char* suffixe) {
+        const char* capture = std::getenv("MATLIBRE_CAPTURE_INSPECTEUR");
+        if (!capture) return;
+        QCoreApplication::processEvents();
+        inspecteur->grab().save(QString::fromLocal8Bit(capture) + QLatin1String(suffixe));
+    };
+    verifier(attendre([&] { return arbre->topLevelItemCount() == 2; }), "il liste les passages");
+    verifier(arbre->topLevelItem(0)->text(0) == QLatin1String("Essai") &&
+                 arbre->topLevelItem(1)->text(0) == QLatin1String("Mesure") &&
+                 arbre->topLevelItem(1)->childCount() == 2 &&
+                 arbre->topLevelItem(1)->child(0)->text(0) == QLatin1String("onde"),
+             "le dernier en tete, et leurs signaux dessous");
+    verifier(arbre->topLevelItem(1)->child(0)->checkState(0) == Qt::Unchecked,
+             "rien n'est coche d'office");
+
+    // Une coche trace, et la console le voit.
+    arbre->topLevelItem(1)->child(0)->setCheckState(0, Qt::Checked);
+    verifier(dit(QStringLiteral("disp(['coche ', num2str(getSignalByIndex("
+                                "Simulink.sdi.getRun(idA), 1).Checked)])"),
+                 QStringLiteral("coche 1")),
+             "une coche trace le signal");
+    executer(QStringLiteral("sB = getSignalByIndex(Simulink.sdi.getRun(idB), 1); "
+                            "sB.Checked = true; sB.InterpMethod = 'zoh';"));
+    verifier(attendre([&] {
+                 return arbre->topLevelItem(0)->child(0)->checkState(0) == Qt::Checked;
+             }),
+             "et ce que trace la console se coche");
+
+    // Deux curseurs, leurs valeurs, et un curseur tire a la souris.
+    executer(QStringLiteral("Simulink.sdi.setCursorPositions(Left=2, Right=5.05)"));
+    verifier(attendre([&] { return valeurs->isVisible() && valeurs->rowCount() == 2; }),
+             "les curseurs montrent leurs valeurs");
+    auto texte = [](QTableWidget* t, int l, int c) {
+        return t->item(l, c) ? t->item(l, c)->text() : QString();
+    };
+    // sin(2) = 0.909297 ; entre 5 et 5.1, la moyenne de sin(5) et sin(5.1)
+    // est -0.942369 ; 1.1*sin(5) = -1.05482, tenu.
+    verifier(texte(valeurs, 0, 2) == QLatin1String("0.909297") &&
+                 texte(valeurs, 0, 3) == QLatin1String("-0.942369*"),
+             "une valeur interpolee porte un asterisque");
+    verifier(texte(valeurs, 1, 3) == QLatin1String("-1.05482*"),
+             "un signal en zoh garde sa derniere valeur");
+    capturer("-inspecter.png");
+    auto souris = [](QWidget* vue, QEvent::Type genre, const QPointF& point) {
+        QMouseEvent e(genre, point, vue->mapToGlobal(point), Qt::LeftButton,
+                      genre == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                      Qt::NoModifier);
+        QCoreApplication::sendEvent(vue, &e);
+    };
+    (void)traces->grab();
+    verifier(traces->cadres().size() == 1, "une seule case d'office");
+    if (traces->cadres().size() == 1) {
+        const matlibre::CadreAxe cadre = traces->cadres()[0];
+        double x = 0, y = 0, arrivee = 0;
+        pixelDuPoint(cadre, 2, 0, 0, x, y);
+        pixelDuPoint(cadre, 8, 0, 0, arrivee, y);
+        souris(traces, QEvent::MouseButtonPress, QPointF(x, y));
+        souris(traces, QEvent::MouseMove, QPointF(arrivee, y));
+        souris(traces, QEvent::MouseButtonRelease, QPointF(arrivee, y));
+        verifier(dit(QStringLiteral("[tG, tD] = Simulink.sdi.getCursorPositions; "
+                                    "disp(['places ', num2str(tG), ' ', "
+                                    "num2str(abs(tD - 8) < 0.05)])"),
+                     QStringLiteral("places 5.05 1")),
+                 "un curseur tire au-dela de l'autre echange sa place");
+    }
+    // Un renommage dans l'arbre.
+    arbre->topLevelItem(1)->setText(0, QStringLiteral("Banc"));
+    verifier(dit(QStringLiteral("disp(['nom ', Simulink.sdi.getRun(idA).Name])"),
+                 QStringLiteral("nom Banc")),
+             "renommer dans l'arbre renomme le passage");
+    // La grille, et la case active.
+    executer(QStringLiteral("Simulink.sdi.setSubPlotLayout(2, 1)"));
+    verifier(attendre([&] {
+                 (void)traces->grab();
+                 return traces->cadres().size() == 2;
+             }),
+             "la grille suit setSubPlotLayout");
+    if (traces->cadres().size() == 2) {
+        const matlibre::CadreAxe bas = traces->cadres()[1];
+        const QPointF milieu(bas.gauche + 20, (bas.haut + bas.bas) / 2);
+        souris(traces, QEvent::MouseButtonPress, milieu);
+        souris(traces, QEvent::MouseButtonRelease, milieu);
+        verifier(attendre([&] {
+                     return arbre->topLevelItem(1)->child(0)->checkState(0) == Qt::Unchecked;
+                 }),
+                 "un clic rend une case active, et les coches sont les siennes");
+        arbre->topLevelItem(1)->child(1)->setCheckState(0, Qt::Checked);
+        verifier(dit(QStringLiteral("disp(['case ', mat2str(getSignalByIndex("
+                                    "Simulink.sdi.getRun(idA), 2).matlibre_traces)])"),
+                     QStringLiteral("case [2 1]")),
+                 "un signal coche va dans la case active");
+        capturer("-grille.png");
+    }
+
+    // Comparer deux passages.
+    executer(QStringLiteral("Simulink.sdi.view(Simulink.sdi.GUITabType.CompareRuns)"));
+    auto* bouton = inspecteur->findChild<QPushButton*>(QStringLiteral("boutonComparer"));
+    verifier(attendre([&] { return bouton->isVisible(); }), "view ouvre le volet Comparer");
+    bouton->click();
+    verifier(attendre([&] { return resultats->rowCount() == 2; }), "Comparer rend un resultat "
+                                                                   "par signal");
+    verifier(resultats->item(0, 1)->data(Qt::UserRole).toString() ==
+                     QLatin1String("OutOfTolerance") &&
+                 resultats->item(1, 1)->data(Qt::UserRole).toString() ==
+                     QLatin1String("WithinTolerance"),
+             "et son issue");
+    (void)ecarts->grab();
+    verifier(ecarts->cadres().size() == 2 && resultats->currentRow() == 0,
+             "les courbes du premier ecart se tracent");
+    capturer("-comparer.png");
+    resultats->item(0, 4)->setText(QStringLiteral("0,11"));
+    verifier(attendre([&] {
+                 return resultats->item(0, 1)->data(Qt::UserRole).toString() ==
+                        QLatin1String("WithinTolerance");
+             }),
+             "une tolerance ecrite dans la table refait la comparaison");
+    capturer("-tolerance.png");
+
+    // Une simulation, lancee fenetre ouverte, y parait.
+    executer(QStringLiteral(
+        "new_system('mI'); add_block('simulink/Sources/Sine Wave', 'mI/Onde'); "
+        "add_block('simulink/Sinks/Out1', 'mI/S'); add_line('mI', 'Onde/1', 'S/1'); "
+        "sim('mI'); sim('mI');"));
+    verifier(attendre([&] {
+                 return arbre->topLevelItemCount() == 4 &&
+                        arbre->topLevelItem(0)->text(0) == QLatin1String("Run 4: mI") &&
+                        arbre->topLevelItem(3)->text(0) == QLatin1String("Archive (1)");
+             }),
+             "une simulation ajoute son passage, et archive le precedent");
+    executer(QStringLiteral("Simulink.sdi.close"));
+    verifier(attendre([&] { return !inspecteur->isVisible(); }), "Simulink.sdi.close la ferme");
+    executer(QStringLiteral("Simulink.sdi.clear; Simulink.sdi.clearPreferences; "
+                            "close_system('mI', 0); clear tI idA idB sB tG tD"));
+    executer(QStringLiteral("Simulink.sdi.view"));
+    verifier(attendre([&] { return inspecteur->isVisible() && arbre->topLevelItemCount() == 0; }),
+             "rouverte, elle montre l'etat du moment");
+    inspecteur->close();
 }
 
 int main(int argc, char** argv) {
@@ -5562,6 +5738,9 @@ end
                  }) && onglets->count() == ouverts + 1,
                  "et pas deux fois le meme");
     }
+
+    std::printf("--- inspecteur de donnees ---\n");
+    verifierInspecteur(fenetre, console);
 
     std::printf(echecs == 0 ? "bureau : toutes les verifications passent (%d)\n"
                             : "bureau : %d ECHEC(S) sur %d\n",

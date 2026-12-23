@@ -50,6 +50,7 @@
 #include "BoitesDialogue.h"
 #include "FenetreFigure.h"
 #include "FenetreAide.h"
+#include "FenetreInspecteur.h"
 #include "FenetreProfileur.h"
 #include "FenetreSimulink.h"
 #include "Icone.h"
@@ -217,6 +218,7 @@ FenetrePrincipale::FenetrePrincipale() {
     connect(moteur_, &Moteur::arreteSur, this, &FenetrePrincipale::surArret);
     connect(moteur_, &Moteur::repriseEffectuee, this, &FenetrePrincipale::surReprise);
     connect(moteur_, &Moteur::profilPret, this, &FenetrePrincipale::surProfil);
+    connect(moteur_, &Moteur::inspecteurDemande, this, &FenetrePrincipale::montrerInspecteur);
     connect(moteur_, &Moteur::documentationDemandee, this, &FenetrePrincipale::montrerAide);
     connect(moteur_, &Moteur::aidePrete, this, [this](const FicheAide& fiche) {
         if (fenetreAide_) fenetreAide_->poserFiche(fiche);
@@ -1189,6 +1191,32 @@ void FenetrePrincipale::montrerProfileur() {
     profileur()->raise();
 }
 
+// L'inspecteur de données : VOLET 1 montre « Inspecter », 2 « Comparer », et
+// zéro ferme la fenêtre. Le fil de calcul n'en relève l'état que tant qu'elle
+// est ouverte.
+void FenetrePrincipale::montrerInspecteur(int volet) {
+    if (volet == 0) {
+        if (inspecteur_) inspecteur_->close();
+        return;
+    }
+    if (!inspecteur_) {
+        inspecteur_ = new FenetreInspecteur(this);
+        connect(moteur_, &Moteur::inspecteurPret, inspecteur_, &FenetreInspecteur::definirEtat);
+        connect(moteur_, &Moteur::inspecteurErreur, inspecteur_,
+                &FenetreInspecteur::montrerErreur);
+        connect(inspecteur_, &FenetreInspecteur::suiviDemande, this, [this](bool suivre) {
+            versMoteur([this, suivre] { moteur_->suivreInspecteur(suivre); });
+        });
+        connect(inspecteur_, &FenetreInspecteur::geste, this,
+                [this](const QString& action, const std::vector<matlibre::Valeur>& args) {
+                    versMoteur([this, action, args] { moteur_->gesteInspecteur(action, args); });
+                });
+    }
+    inspecteur_->choisirVolet(volet);
+    inspecteur_->show();
+    inspecteur_->raise();
+}
+
 FenetreSimulink* FenetrePrincipale::fenetreSimulink() {
     if (!simulink_) {
         simulink_ = new FenetreSimulink(this);
@@ -1196,6 +1224,8 @@ FenetreSimulink* FenetrePrincipale::fenetreSimulink() {
                 &FenetrePrincipale::envoyerDeSimulink);
         connect(simulink_, &FenetreSimulink::insertionDemandee, this,
                 &FenetrePrincipale::insererLigne);
+        connect(simulink_, &FenetreSimulink::inspecteurDemande, this,
+                [this] { montrerInspecteur(1); });
         connect(simulink_, &FenetreSimulink::schemaDemande, this,
                 &FenetrePrincipale::demanderSchemaSimulink);
         // La fenetre peut naitre apres que le moteur a publie sa liste :

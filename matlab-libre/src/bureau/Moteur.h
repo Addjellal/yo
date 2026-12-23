@@ -91,6 +91,51 @@ struct FigureCopiee {
     matlibre::Figure figure;
 };
 
+// Ce que montre l'inspecteur de données (Simulation Data Inspector), relevé
+// par « matlibre_sdi_vue » : la fenêtre n'a pas d'autre source.
+struct PassageInspecteur {
+    int id = 0;
+    QString nom, infos;
+    bool archive = false;
+    int debut = 0, nombre = 0;   // ses signaux, dans la liste commune
+};
+struct SignalInspecteur {
+    int id = 0, niveau = 0;
+    QString nom, infos, trait;
+    bool groupe = false, coche = false;
+    double couleur[3] = {0, 0, 0};
+    double epaisseur = 0.5;
+};
+struct TraceInspecteur {
+    int signal = 0, ligne = 1, colonne = 1;
+    QString nom, passage, trait, mode;   // mode : « linear », « zoh », « none »
+    double couleur[3] = {0, 0, 0};
+    double epaisseur = 0.5;
+    std::vector<double> t, y;
+};
+struct ResultatInspecteur {
+    QString nom, statut;
+    int id1 = 0;
+    double ecart = 0;
+    double tolerances[3] = {0, 0, 0};   // AbsTol, RelTol, TimeTol
+};
+struct EtatInspecteur {
+    QVector<PassageInspecteur> passages;
+    QVector<SignalInspecteur> signaux;
+    QVector<TraceInspecteur> traces;
+    int lignes = 1, colonnes = 1, ligneActive = 1, colonneActive = 1;
+    bool archiver = true;
+    QVector<double> curseurs, curseursComparer;
+    // La comparaison en cours, s'il y en a une, et les courbes du résultat
+    // choisi (compté à partir de un ; zéro : aucun).
+    bool comparaison = false;
+    int id1 = 0, id2 = 0, choisi = 0;
+    QString nom1, nom2;
+    double tolerances[3] = {0, 0, 0};
+    QVector<ResultatInspecteur> resultats;
+    std::vector<double> t, y1, y2, ecart, bas, haut;
+};
+
 // Ce qu'un geste de la souris change à un axe : ses bornes (zoom,
 // déplacement) ou son point de vue (rotation). Le fil de calcul le pose
 // dans la figure, sans rien écrire dans la console, comme MATLAB : ensuite
@@ -333,6 +378,11 @@ public slots:
     // Un zoom, un déplacement ou une rotation faits à la souris dans la
     // fenêtre d'une figure.
     void reglerVue(const ReglageVue& reglage);
+    // L'inspecteur de données est ouvert, ou ne l'est plus : son état suit
+    // chaque commande tant qu'il l'est.
+    void suivreInspecteur(bool suivre);
+    // Un geste fait dans l'inspecteur (voir matlibre_sdi_geste).
+    void gesteInspecteur(const QString& action, std::vector<matlibre::Valeur> args);
     // Le navigateur d'aide demande une fiche, ou l'index complet ; le fil
     // de calcul répond par un signal, sans jamais bloquer la fenêtre.
     void demanderAide(const QString& nom);
@@ -400,6 +450,10 @@ signals:
     // « doc nom » tapé dans la console : la fenêtre d'aide s'ouvre.
     void documentationDemandee(const QString& nom);
     void profilPret(const QVector<LigneProfil>& entrees, double duree);
+    // « Simulink.sdi.view » : le volet à montrer, 1 ou 2 ; zéro ferme.
+    void inspecteurDemande(int volet);
+    void inspecteurPret(const EtatInspecteur& etat);
+    void inspecteurErreur(const QString& message);
     void figuresChangees(const QVector<FigureCopiee>& figures, int courante);
     void dossierChange(const QString& chemin);
     // Tous les noms qu'on peut ecrire : fonctions natives, fichiers .m du
@@ -448,6 +502,9 @@ private:
     const matlibre::Valeur* variableDeBase(const std::string& nom) const;
     void publierEtat();
     void publierVariables();
+    void publierInspecteur();
+    bool inspecteurSuivi_ = false;
+    double versionInspecteur_ = -1;   // celle que la fenêtre montre
     QVector<SuiviVariable> suivies_;
     bool statistiques_ = false, ignorerNaN_ = false;
     void programmerLiaisons();
