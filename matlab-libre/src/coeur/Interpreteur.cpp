@@ -2330,6 +2330,15 @@ bool Interpreteur::finitBoucle(const NoeudPtr& corps, Flux& flux) {
     return sortir;
 }
 
+// Les noms des arguments qui sont de simples variables, vides pour une
+// expression : « inputname » les rend, « display » s'en sert.
+static std::vector<std::string> nomsDesVariables(const std::vector<NoeudPtr>& args) {
+    std::vector<std::string> noms;
+    for (const NoeudPtr& a : args)
+        noms.push_back(a && a->type == TypeN::Ident ? a->texte : std::string());
+    return noms;
+}
+
 static bool estSuppression(const NoeudPtr& valeur) {
     return valeur && valeur->type == TypeN::Matrice && valeur->rangees.empty();
 }
@@ -2337,7 +2346,9 @@ static bool estSuppression(const NoeudPtr& valeur) {
 // Positions désignées par une cible « c{...} » quand elle en désigne
 // plusieurs. Rend une liste vide si la cible ne consomme qu'une sortie —
 // c'est le cas ordinaire.
-std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible) {
+// AUCUNE, s'il est donné, devient vrai pour « c{1:0} » : la cible n'en
+// désigne aucune.
+std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible, bool* aucune) {
     std::vector<std::size_t> vide;
     if (!cible || cible->type != TypeN::Acces || cible->acces.size() != 1) return vide;
     const NoeudPtr& base = cible->enfants[0];
@@ -2387,6 +2398,7 @@ std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible) {
                 positions.push_back((std::size_t)idx.re[k]);
         }
     }
+    if (aucune) *aucune = positions.empty();
     if (positions.size() <= 1) return vide;
     return positions;
 }
@@ -2692,8 +2704,28 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                n->cibles[0]->acces.back().genre == '(';
             // « [c{:}] = deal(...) » n'a qu'une cible écrite, mais elle en
             // désigne plusieurs : ce cas passe par le chemin général.
+            bool aucune = false;
             bool cibleEclatee = n->cibles.size() == 1 && !suppression &&
-                                !ciblesCellule(n->cibles[0]).empty();
+                                !ciblesCellule(n->cibles[0], &aucune).empty();
+            // « [varargout{1:nargout}] = f(...) » appelé sans sortie : f est
+            // appelée sans sortie elle aussi (page nargout : « the number of
+            // function output arguments specified in the call »). La valeur
+            // qu'elle rend malgré tout va dans la première case : c'est elle
+            // que l'appelant met dans « ans ».
+            if (aucune && (n->enfants[0]->type == TypeN::Acces ||
+                           n->enfants[0]->type == TypeN::Ident)) {
+                std::vector<Valeur> r = evaluerMulti(n->enfants[0], 0);
+                const std::string& nom = n->cibles[0]->enfants[0]->texte;
+                Valeur cellule = existeVariable(nom) ? lireVariable(nom)
+                                                     : Valeur::celluleLigne({});
+                if (!r.empty()) {
+                    std::vector<Valeur> un{Valeur::scalaire(1)};
+                    cellule = ecrireIndex(std::move(cellule), un, r[0], '{');
+                }
+                ecrireVariable(nom, std::move(cellule));
+                if (n->afficher) afficherResultat(*this, nom, lireVariable(nom));
+                return Flux::Suite;
+            }
             if (n->cibles.size() == 1 && !cibleEclatee) {
                 Valeur v;
                 if (suppression && n->cibles[0]->type == TypeN::Acces) {
@@ -3516,6 +3548,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     debut = segments + 1;
                     if (n->acces.size() > debut && n->acces[debut].genre == '(') {
                         args = evaluerListe(n->acces[debut].args);
+                        poserNomsArguments(nomsDesVariables(n->acces[debut].args));
                         debut += 1;
                     }
                     courant = appelerUtilisateur(
@@ -3539,6 +3572,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 debut = segments;
                 if (n->acces.size() > segments && n->acces[segments].genre == '(') {
                     args = evaluerListe(n->acces[segments].args);
+                    poserNomsArguments(nomsDesVariables(n->acces[segments].args));
                     debut = segments + 1;
                 }
                 courant = appeler(compose, args,
@@ -3583,6 +3617,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 debut = 1;
                 if (n->acces.size() > 1 && n->acces[1].genre == '(') {
                     args = evaluerListe(n->acces[1].args);
+                    poserNomsArguments(nomsDesVariables(n->acces[1].args));
                     debut = 2;
                 }
                 courant = appelerUtilisateur(def->methodes[membre], args,
@@ -3604,10 +3639,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 auto args = evaluerListe(n->acces[0].args);
                 // Les noms des arguments qui sont de simples variables :
                 // « inputname » les rend, « display » s'en sert.
-                std::vector<std::string> noms;
-                for (const NoeudPtr& a : n->acces[0].args)
-                    noms.push_back(a && a->type == TypeN::Ident ? a->texte : std::string());
-                poserNomsArguments(std::move(noms));
+                poserNomsArguments(nomsDesVariables(n->acces[0].args));
                 courant = appeler(nom, args, n->acces.size() > 1 ? 1 : demandees);
                 debut = 1;
             } else {
@@ -3730,6 +3762,11 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                         }
                         auto extra = evaluerListe(n->acces[k + 1].args);
                         for (auto& x : extra) args.push_back(x);
+                        auto noms = nomsDesVariables(n->acces[k + 1].args);
+                        noms.insert(noms.begin(), k == 0 && baseNoeud->type == TypeN::Ident
+                                                      ? baseNoeud->texte
+                                                      : std::string());
+                        poserNomsArguments(std::move(noms));
                         auto r = appelerUtilisateur(
                             def->methodes[nom], args,
                             (k + 2 == n->acces.size()) ? (nargout < 0 ? 1 : nargout) : 1);

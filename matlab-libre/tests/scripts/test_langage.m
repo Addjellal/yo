@@ -1620,6 +1620,19 @@ catch errVerrou
 end
 assert(~isempty(refusVerrou));
 
+% --- « [varargout{1:nargout}] = f(...) » appelé sans sortie ---------------
+% nargout est « the number of function output arguments specified in the
+% call » : zéro, que le relais transmet
+global sortiesVues
+relayerSorties();
+assert(sortiesVues == 0);
+[~, ~] = relayerSorties();
+assert(sortiesVues == 2);
+[vide{1:0}] = noterSorties();
+assert(sortiesVues == 0 && iscell(vide) && isempty(vide));
+clear global sortiesVues
+disp('relais sans sortie : ok');
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)
@@ -1778,4 +1791,16 @@ end
 % S'appelle jusqu'a la limite de recursion.
 function r = recursionSansFin(n)
     r = recursionSansFin(n + 1);
+end
+
+function varargout = relayerSorties()
+    [varargout{1:nargout}] = noterSorties();
+end
+
+function varargout = noterSorties()
+    global sortiesVues
+    sortiesVues = nargout;
+    for k = 1:nargout
+        varargout{k} = k;
+    end
 end

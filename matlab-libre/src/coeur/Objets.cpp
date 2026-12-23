@@ -50,12 +50,20 @@ bool Interpreteur::dansMethodeDe(const std::string& classe) const {
 
 // Dans son propre accesseur, une propriété se lit et s'écrit directement :
 // « obj.X = v » dans set.X ne rappelle pas set.X, « obj.X » dans get.X ne
-// rappelle pas get.X — sans quoi l'accesseur s'appellerait sans fin.
-bool Interpreteur::dansAccesseur(const std::string& accesseur) const {
+// rappelle pas get.X — sans quoi l'accesseur s'appellerait sans fin. Cela ne
+// vaut que pour l'objet de l'accesseur : dans get.X, « autre.X » appelle
+// get.X pour cet autre objet, comme un nœud qui interroge ses enfants. Une
+// poignée se reconnaît à ses données, partagées ; un objet valeur se recopie
+// dès qu'on le change, et tout objet y passe pour celui de l'accesseur.
+bool Interpreteur::dansAccesseur(const std::string& accesseur, const Valeur& objet) const {
     for (auto it = piles_.rbegin(); it != piles_.rend(); ++it) {
         const auto& p = *it;
         if (!p || !p->fonction) continue;
-        return p->fonction->nom == accesseur;
+        if (p->fonction->nom != accesseur) return false;
+        if (!objet.poigneeObjet || p->fonction->entrees.empty()) return true;
+        const auto lui = p->variables.find(p->fonction->entrees[0]);
+        return lui == p->variables.end() || !lui->second.poigneeObjet ||
+               lui->second.st == objet.st;
     }
     return false;
 }
@@ -794,10 +802,10 @@ Valeur Interpreteur::lireProprieteObjet(const Valeur& objet, const std::string& 
         // fois, pas de nouveau pour la lecture que fait l'accesseur
         // lui-même, et seulement pour une lecture permise.
         std::string accesseur = "get." + nom;
-        signaler = observee(def, objet, nom, false) && !dansAccesseur(accesseur);
+        signaler = observee(def, objet, nom, false) && !dansAccesseur(accesseur, objet);
         if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreGet");
         // Une propriété dépendante passe par son accesseur get.
-        if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
+        if (def->aMethode(accesseur) && !dansAccesseur(accesseur, objet)) {
             auto r = appelerMethode(objet, accesseur, {}, 1);
             valeur = r.empty() ? Valeur::vide() : r[0];
             lue = true;
@@ -872,7 +880,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
         // SetObservable : PreSet avant l'accesseur set, PostSet après — une
         // fois, pas de nouveau pour l'écriture que fait l'accesseur.
         std::string accesseur = "set." + nom;
-        const bool signaler = observee(def, objet, nom, true) && !dansAccesseur(accesseur);
+        const bool signaler = observee(def, objet, nom, true) && !dansAccesseur(accesseur, objet);
         // La validation précède l'accesseur : il reçoit la valeur convertie.
         Valeur validee;
         const bool controlee = !def->validations.empty() && def->validations.count(nom);
@@ -883,7 +891,7 @@ Valeur Interpreteur::ecrireProprieteObjet(Valeur objet, const std::string& nom,
         }
         const Valeur& ecrite = controlee ? validee : valeur;
         if (signaler) crochetEvenementPropriete(*this, objet, nom, "PreSet");
-        if (def->aMethode(accesseur) && !dansAccesseur(accesseur)) {
+        if (def->aMethode(accesseur) && !dansAccesseur(accesseur, objet)) {
             auto r = appelerMethode(objet, accesseur, {ecrite}, 1);
             if (!r.empty()) {
                 Valeur o = r[0];

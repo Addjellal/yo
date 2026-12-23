@@ -535,7 +535,7 @@ public:
     // variable, est un argument que l'appel en cours n'a pas fourni : ce
     // n'est alors ni un nom inconnu, ni la fonction du même nom.
     void exigerFourni(const std::string& nom) const;
-    bool dansAccesseur(const std::string& accesseur) const;
+    bool dansAccesseur(const std::string& accesseur, const Valeur& objet) const;
     std::vector<Valeur> appelerMethode(const Valeur& objet, const std::string& methode,
                                        std::vector<Valeur> args, int nargout);
     Valeur concatenerObjets(const std::vector<std::vector<Valeur>>& rangees);
@@ -725,7 +725,7 @@ private:
                               std::vector<Valeur>& courant);
     void affecter(const NoeudPtr& cible, const Valeur& v);
     bool affecterEnPlace(const NoeudPtr& cible, const Valeur& v);
-    std::vector<std::size_t> ciblesCellule(const NoeudPtr& cible);
+    std::vector<std::size_t> ciblesCellule(const NoeudPtr& cible, bool* aucune = nullptr);
     friend struct GardePortee;
 };
 
