@@ -98,6 +98,8 @@ CLEAR  Efface des variables de l'espace de travail.
     évaluées une fois par classe, se réévaluent au prochain usage.
     CLEAR NOMDECLASSE oublie la seule classe nommée, et celles qui en
     dérivent.
+    Une fonction que MLOCK garde en mémoire, et ses variables
+    persistantes, restent : MUNLOCK d'abord.
 
     Syntaxe
        clear
@@ -113,7 +115,7 @@ CLEAR  Efface des variables de l'espace de travail.
        clear aEffacer
        exist('aEffacer','var')        % 0
 
-    Voir aussi CLC, WHO, WHOS, EXIST.
+    Voir aussi CLC, WHO, WHOS, EXIST, MLOCK.
 ```
 
 ## `computer`
@@ -585,6 +587,12 @@ matlibre_executable  Chemin de l'interpreteur en cours.
 matlibre_fonctions  Liste des fonctions natives et de leur groupe.
 ```
 
+## `matlibre_inspecteur`
+
+```
+matlibre_inspecteur  Ouvre ou ferme l'inspecteur de donnees du bureau.
+```
+
 ## `matlibre_persistantes`
 
 ```
@@ -667,6 +675,24 @@ MFILENAME  Nom du fichier en cours d'exécution.
     Voir aussi WHICH, INPUTNAME, DBSTACK, EXIST.
 ```
 
+## `mislocked`
+
+```
+MISLOCKED  Dit si mlock garde une fonction en mémoire.
+    TF = MISLOCKED(FUN) rend vrai si la fonction ou le script FUN est
+    verrouillé. TF = MISLOCKED, écrit dans un fichier de code, le dit du
+    fichier en cours.
+
+    Syntaxe
+       tf = mislocked(fun)
+       tf = mislocked
+
+    Exemples
+       mislocked('plot')              % false
+
+    Voir aussi MLOCK, MUNLOCK, CLEAR.
+```
+
 ## `mkdir`
 
 ```
@@ -685,6 +711,33 @@ MKDIR  Crée un dossier.
        rmdir(d);
 
     Voir aussi RMDIR, ISFOLDER, DIR, DELETE.
+```
+
+## `mlock`
+
+```
+MLOCK  Garde en mémoire la fonction en cours.
+    MLOCK, écrit dans un fichier de code, y verrouille la fonction qui
+    s'exécute : CLEAR ne la décharge plus, et ses variables persistantes
+    gardent leur valeur. MUNLOCK lève le verrou.
+
+    Syntaxe
+       mlock
+
+    Exemples
+       d = tempname; mkdir(d);
+       f = fopen(fullfile(d, 'compteAide.m'), 'w');
+       fprintf(f, 'function n = compteAide\n%s\n', ...
+               'persistent k; mlock; if isempty(k), k = 0; end; k = k+1; n = k;');
+       fclose(f); addpath(d);
+       compteAide(); clear compteAide
+       compteAide()                   % 2
+       mislocked('compteAide')        % true
+       munlock('compteAide'); clear compteAide
+       compteAide()                   % 1
+       munlock('compteAide'); rmpath(d);
+
+    Voir aussi MUNLOCK, MISLOCKED, CLEAR.
 ```
 
 ## `more`
@@ -721,6 +774,24 @@ MOVEFILE  Déplace ou renomme un fichier.
        delete(b);
 
     Voir aussi COPYFILE, DELETE, DIR.
+```
+
+## `munlock`
+
+```
+MUNLOCK  Lève le verrou posé par mlock.
+    MUNLOCK(FUN) rend à CLEAR la fonction ou le script de nom FUN.
+    MUNLOCK, écrit dans un fichier de code, vise le fichier en cours.
+
+    Syntaxe
+       munlock(fun)
+       munlock
+
+    Exemples
+       munlock('plot')
+       mislocked('plot')              % false
+
+    Voir aussi MLOCK, MISLOCKED, CLEAR.
 ```
 
 ## `openvar`

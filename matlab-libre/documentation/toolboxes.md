@@ -53,14 +53,14 @@ existant appellera.
 | `robuste` | Robust Control Toolbox — analyse de robustesse. | 93 |
 | `signal` | Signal Processing Toolbox — traitement du signal. | 208 |
 | `simscape` | Simscape — réseaux physiques. | 9 |
-| `simulink` | Simulink — simulation de schémas-blocs. | 121 |
+| `simulink` | Simulink — simulation de schémas-blocs. | 137 |
 | `stateflow` | Stateflow — machines à états finis. | 20 |
 | `statistiques` | Statistics and Machine Learning Toolbox — statistiques et apprentissage. | 298 |
 | `symbolique` | Symbolic Math Toolbox — calcul formel. | 70 |
 | `vehicule` | Vehicle Dynamics / Powertrain — dynamique du véhicule. | 4 |
 | `virgule-fixe` | Fixed-Point Designer — nombres à virgule fixe. | 17 |
 | `vision` | Computer Vision Toolbox — vision par ordinateur. | 113 |
-Les fonctions natives — 783, écrites en C++ — couvrent le MATLAB de base :
+Les fonctions natives — 787, écrites en C++ — couvrent le MATLAB de base :
 tableaux, mathématiques élémentaires, algèbre linéaire, Fourier, chaînes,
 cellules et structures, entrées-sorties, graphique, temps, système. Elles
 sont documentées dans [`reference.md`](reference.md), généré par

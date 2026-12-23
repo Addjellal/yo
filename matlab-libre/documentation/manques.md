@@ -825,6 +825,38 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   pour « the discrete interval between sample time hits », sans dire ce qui
   arrive quand le signal reçu en a une autre. Le signal ne passe ici qu'aux
   instants du port, et se tient entre deux.
+- **Inspecteur de données** (`Simulink.sdi`) : les passages, les signaux, les
+  tracés, les curseurs, l'archivage et la comparaison sont là, en console
+  comme au bureau. Manquent :
+  - les fichiers `.mldatx` et `.xlsx` : seul le `.mat` s'importe et
+    s'exporte, et `save`, `load`, `saveResult`, `report` et `snapshot`
+    n'existent pas ;
+  - les visualisations autres que la courbe en fonction du temps, la reprise
+    dans le temps (« replay ») et la lecture pendant que la simulation
+    tourne : le passage paraît à la fin, ou à la pause ;
+  - les états, les mémoires partagées et les signaux de taille variable
+    d'une simulation ; les signaux de texte ; la comparaison d'`int64` et
+    d'`uint64` (issue `Unsupported`) ;
+  - ce qu'enregistre un `parfor` : ses ouvriers ont leur propre dépôt.
+
+  Ce que les pages ne disent pas, et la lecture retenue :
+  - une sortie va à l'inspecteur quand `SaveFormat` est `Dataset` ou n'a pas
+    été demandé, puisque MatLibre part alors de `Array` là où Simulink part
+    de `Dataset` ; un autre format n'y va que d'une simulation de l'éditeur,
+    avec `InspectSignalLogs` à `'on'` ;
+  - une simulation qui échoue, ou qui ne journalise rien, ne laisse pas de
+    passage ; seuls les passages d'une simulation s'archivent ;
+  - l'écart est le signal comparé moins la référence, les bornes d'une
+    tolérance en font partie, et deux NaN au même instant sont égaux ;
+  - à un instant répété, la dernière valeur compte ;
+  - après `StopOnFirstMismatch`, un signal sans pendant arrête la comparaison
+    avant les autres ;
+  - la page de `Signal` montre 1 comme valeur de départ de `DisplayOffset`,
+    ce qui décalerait tout tracé : elle est ici de 0 ;
+  - `clear` avec l'option `Export` ne change rien, et `setSubPlotLayout`
+    n'accepte qu'un onglet ;
+  - `ModelVersion` est vide, et des durées d'une simulation seule la durée
+    totale est donnée.
 - **Masques de Simulink** (`Simulink.Mask`, `Simulink.MaskParameter`, les
   réglages `Mask…` de `get_param` et `set_param`) : les paramètres et leurs
   types, le code d'initialisation, l'icône et la boîte de réglage sont là.
