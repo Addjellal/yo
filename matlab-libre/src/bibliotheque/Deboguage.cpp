@@ -6,6 +6,7 @@
 // de travail, on avance pas à pas.
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -504,14 +505,38 @@ FONCTION(fnDbquit) {
 }
 
 FONCTION(fnDbstack) {
-    INUTILISE
+    // « dbstack(n) omits the first n stack frames » ; '-completenames' ne
+    // change rien ici, où les chemins sont toujours entiers.
+    std::size_t omis = 0;
+    for (const Valeur& a : args) {
+        if (a.estTexte()) {
+            if (a.versTexte() != "-completenames")
+                throw ErreurMatlab("MatLibre:dbstack:option", "Unknown option '" + a.versTexte() +
+                                                                  "'. Use '-completenames'.");
+            continue;
+        }
+        const double n = a.estNumerique() && a.nelem() == 1 ? a.scal() : -1;
+        if (!(n >= 0) || n != std::floor(n))
+            throw ErreurMatlab("MatLibre:dbstack:nombre",
+                               "Number of frames to omit must be a nonnegative integer.");
+        omis = n > 1e9 ? it.cadres.size() : static_cast<std::size_t>(n);
+    }
     // La pile d'exécution que tient l'interpréteur pour ses messages
     // d'erreur : le cadre le plus récent d'abord, chacun avec la ligne où
     // il en est — celle de l'appel, pour les appelants. La ligne venait du
     // débogueur, et valait 0 hors de lui.
-    std::vector<const CadreErreur*> cadres;
+    std::vector<CadreErreur> cadres;
     for (std::size_t k = it.cadres.size(); k-- > 0;)
-        if (!it.cadres[k].nom.empty()) cadres.push_back(&it.cadres[k]);
+        if (!it.cadres[k].nom.empty()) cadres.push_back(it.cadres[k]);
+    // En pause (K>>), les commandes tapées passent par le cadre arrêté : sa
+    // ligne est celle de l'arrêt, que le débogueur a retenue.
+    if (!cadres.empty() && it.debogueur.enPause) cadres[0].ligne = it.debogueur.ligneCourante;
+    cadres.erase(cadres.begin(), cadres.begin() + std::min(omis, cadres.size()));
+    if (nargout == 0) {
+        for (const CadreErreur& c : cadres)
+            it.sortie() << "In " << c.nom << " (line " << c.ligne << ")\n";
+        return {};
+    }
     Valeur s = Valeur::structureVide();
     s.st = std::make_shared<ChampsStructure>();
     s.st->ordre = {"file", "name", "line"};
@@ -520,15 +545,13 @@ FONCTION(fnDbstack) {
     for (const auto& nom : s.st->ordre)
         s.st->champs[nom] = std::vector<Valeur>(n, Valeur::vide());
     for (std::size_t k = 0; k < n; ++k) {
-        s.st->champs["file"][k] = Valeur::texte(cadres[k]->fichier);
-        s.st->champs["name"][k] = Valeur::texte(cadres[k]->nom);
-        // En pause (K>>), les commandes tapées passent par le cadre arrêté :
-        // sa ligne est celle de l'arrêt, que le débogueur a retenue.
-        const bool arrete = k == 0 && it.debogueur.enPause;
-        s.st->champs["line"][k] =
-            Valeur::scalaire(arrete ? it.debogueur.ligneCourante : cadres[k]->ligne);
+        s.st->champs["file"][k] = Valeur::texte(cadres[k].fichier);
+        s.st->champs["name"][k] = Valeur::texte(cadres[k].nom);
+        s.st->champs["line"][k] = Valeur::scalaire(cadres[k].ligne);
     }
-    return {s};
+    // L'espace de travail courant est toujours celui où l'exécution se
+    // trouve : il n'y a pas de dbup.
+    return {s, Valeur::scalaire(1)};
 }
 
 // keyboard : rend la main à l'utilisateur au milieu d'un programme.

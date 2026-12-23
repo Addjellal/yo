@@ -203,6 +203,24 @@ pile = dbstack();
 assert(isstruct(pile) || isempty(pile));
 % Chaque cadre dit sa ligne, hors du debogueur aussi (elle valait 0).
 assert(isempty(pile) || pile(1).line > 0, 'dbstack rend la ligne');
+% L'exemple de la page : ce que dbstack affiche depuis une fonction locale.
+dossierPile = tempname; mkdir(dossierPile);
+fid = fopen(fullfile(dossierPile, 'pileEssai.m'), 'w');
+fprintf(fid, ['function varargout = pileEssai(varargin)\n[varargout{1:nargout}] = ' ...
+              'locale(varargin{:});\nend\n\nfunction varargout = locale(varargin)\n' ...
+              '[varargout{1:nargout}] = dbstack(varargin{:});\nend\n']);
+fclose(fid);
+addpath(dossierPile);
+lignes = strsplit(evalc('pileEssai'), newline);
+assert(isequal(lignes(1:2), {'In pileEssai>locale (line 6)', 'In pileEssai (line 2)'}), ...
+       'dbstack affiche la pile');
+lignes = strsplit(evalc('pileEssai(1)'), newline);
+assert(strcmp(lignes{1}, 'In pileEssai (line 2)'), 'dbstack(n)');
+[pile, rang] = pileEssai('-completenames', 1);
+assert(strcmp(pile(1).name, 'pileEssai') && pile(1).line == 2 && rang == 1 && ...
+       strcmp(pile(1).file, fullfile(dossierPile, 'pileEssai.m')) && size(pile, 2) == 1, ...
+       '[s, i] = dbstack(''-completenames'', n)');
+rmpath(dossierPile); rmdir(dossierPile, 's');
 
 %% -------------------------------------------------------------- mfilename
 assert(strcmp(mfilename(), 'test_outils'));
