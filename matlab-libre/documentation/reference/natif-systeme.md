@@ -195,20 +195,30 @@ DELETE  Supprime un fichier ou un objet.
 
 ```
 DIARY  Enregistre la session dans un fichier.
-    DIARY ON commence l'enregistrement dans « diary », DIARY OFF l'arrête.
-    DIARY(NOM) enregistre dans le fichier nommé.
+    DIARY(NOM) ajoute à la fin du fichier NOM ce qui s'écrit dans la
+    fenêtre de commande : les commandes tapées, sans l'invite, et leur
+    affichage, avertissements et erreurs compris ; les figures n'y vont
+    pas, ni ce que capture EVALC. DIARY OFF l'arrête, DIARY ON le reprend
+    dans le même fichier, « diary » du dossier courant si l'on n'en a pas
+    donné ; DIARY sans argument bascule de l'un à l'autre.
+
+    get(0,'Diary') rend 'on' ou 'off', et get(0,'DiaryFile') le nom du
+    fichier. Un nom relatif se lit depuis le dossier courant à chaque
+    reprise. Fermer le journal avant de lire le fichier.
 
     Syntaxe
+       diary
        diary on
        diary off
        diary(nom)
 
     Exemples
-       f = fullfile(tempdir,'journal.txt');
-       diary(f);
-       disp('ceci est enregistré');
+       f = [tempname '.txt'];
+       diary(f)
+       disp('ceci est enregistré')
        diary off
-       delete(f);
+       strtrim(fileread(f))    % 'ceci est enregistré'
+       delete(f)
 
     Voir aussi FPRINTF, EVALC, DISP.
 ```
@@ -371,7 +381,7 @@ GETENV  Lit une variable d'environnement.
        getenv('MATLIBRE_ESSAI')
        isempty(getenv('VARIABLE_QUI_NEXISTE_PAS'))
 
-    Voir aussi SETENV, SYSTEM, COMPUTER.
+    Voir aussi SETENV, ISENV, UNSETENV, SYSTEM, COMPUTER.
 ```
 
 ## `getpid`
@@ -429,6 +439,24 @@ HELP  Aide d'une fonction.
        t = help('sort');
 
     Voir aussi DOC, LOOKFOR, WHICH, VER, IDE.
+```
+
+## `isenv`
+
+```
+ISENV  Dit si une variable d'environnement existe.
+    ISENV(NOMS) rend vrai pour chaque élément de NOMS, un texte, un tableau
+    de chaînes ou une cellule de textes, qui nomme une variable
+    d'environnement ; le résultat a les dimensions de NOMS.
+
+    Syntaxe
+       tf = isenv(noms)
+
+    Exemples
+       setenv('MATLIBRE_ESSAI', '42');
+       isenv(["MATLIBRE_ESSAI" "VARIABLE_QUI_NEXISTE_PAS"])
+
+    Voir aussi UNSETENV, SETENV, GETENV.
 ```
 
 ## `isfile`
@@ -671,12 +699,15 @@ MFILENAME  Nom du fichier en cours d'exécution.
 
 ```
 MKDIR  Crée un dossier.
-    MKDIR(D) crée le dossier D, avec ses parents au besoin.
-    [OK,MESSAGE] = MKDIR(D) rend un compte rendu au lieu d'une erreur.
+    MKDIR(D) crée le dossier D, avec ses parents au besoin ; MKDIR(P, D) le
+    crée dans P. Un dossier qui existe vaut un avertissement, un échec une
+    erreur. [OK,MESSAGE,IDENTIFIANT] = MKDIR(...) en rend compte à la
+    place : OK est vrai si le dossier est créé ou existait déjà.
 
     Syntaxe
        mkdir(dossier)
-       [ok,message] = mkdir(dossier)
+       mkdir(parent,dossier)
+       [ok,message,identifiant] = mkdir(dossier)
 
     Exemples
        d = fullfile(tempdir, 'essaiMatLibre');
@@ -850,11 +881,13 @@ REHASH  Reconstruit l'index des fonctions du chemin.
 ```
 RMDIR  Supprime un dossier.
     RMDIR(D) supprime le dossier s'il est vide.
-    RMDIR(D,'s') le supprime avec son contenu.
+    RMDIR(D,'s') le supprime avec son contenu. Un échec lève une erreur ;
+    [OK,MESSAGE,IDENTIFIANT] = RMDIR(...) en rend compte à la place.
 
     Syntaxe
        rmdir(dossier)
        rmdir(dossier,'s')
+       [ok,message,identifiant] = rmdir(dossier)
 
     Exemples
        d = fullfile(tempdir,'aSupprimer');
@@ -885,15 +918,19 @@ RMPATH  Retire un dossier du chemin de recherche.
 
 ```
 SETENV  Écrit une variable d'environnement.
+    SETENV(NOM, VALEUR) la crée ou remplace sa valeur. SETENV(NOM) lui donne
+    une valeur vide ; sous Windows, cela l'efface. SETENV(NOM, missing)
+    l'efface partout, comme UNSETENV.
 
     Syntaxe
        setenv(nom,valeur)
+       setenv(nom)
 
     Exemples
        setenv('MATLIBRE_ESSAI', '42');
        str2double(getenv('MATLIBRE_ESSAI'))
 
-    Voir aussi GETENV, SYSTEM.
+    Voir aussi GETENV, ISENV, UNSETENV, SYSTEM.
 ```
 
 ## `system`
@@ -979,6 +1016,25 @@ UNIX  Exécute une commande du shell, sous Linux et macOS.
        end
 
     Voir aussi SYSTEM, DOS, ISUNIX, GETENV.
+```
+
+## `unsetenv`
+
+```
+UNSETENV  Efface une variable d'environnement.
+    UNSETENV(NOMS) efface les variables que nomment les éléments de NOMS, un
+    texte, un tableau de chaînes ou une cellule de textes. Une variable qui
+    n'existe pas est ignorée.
+
+    Syntaxe
+       unsetenv(noms)
+
+    Exemples
+       setenv('MATLIBRE_ESSAI', '42');
+       unsetenv('MATLIBRE_ESSAI')
+       isenv('MATLIBRE_ESSAI')
+
+    Voir aussi ISENV, SETENV, GETENV.
 ```
 
 ## `ver`
