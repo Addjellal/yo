@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <sstream>
 
@@ -138,6 +139,16 @@ static bool texteDeChiffres(const Valeur& v) {
     return !t.empty() && t.find_first_not_of("0123456789") == std::string::npos;
 }
 
+// Ce qui suit « at » : une ligne, ou une fonction locale (« Name of a local
+// function in file »).
+static void lieu(const Valeur& v, int& ligne, std::string& locale, const char* fonction) {
+    if (v.estNumerique() || texteDeChiffres(v) ||
+        !std::isalpha((unsigned char)(v.versTexte() + ' ')[0]))
+        ligne = numeroDeLigne(v, fonction);
+    else
+        locale = v.versTexte();
+}
+
 // Les arguments à partir du rang K, en un seul texte : la forme commande
 // coupe « if n >= 4 » en trois mots.
 static std::string reste(const Arguments& args, std::size_t k) {
@@ -189,6 +200,44 @@ static std::shared_ptr<FonctionUtilisateur> fichierDuPoint(Interpreteur& it,
     } catch (const ErreurMatlab&) {
         return nullptr;   // un fichier qui ne s'analyse pas encore
     }
+}
+
+// Ce que vise « f », « f>locale » ou « f at locale » : le fichier, et les
+// lignes de la fonction locale, toutes sinon.
+struct Cible {
+    std::string fichier;
+    std::shared_ptr<FonctionUtilisateur> principale, locale;
+    int debut = 0, fin = std::numeric_limits<int>::max();
+};
+
+// NOM peut suivre un « at » ; un fichier ou une fonction locale introuvables
+// laissent leur pointeur nul, et un intervalle de lignes vide.
+static Cible cibleDe(Interpreteur& it, std::string texte, std::string nom = std::string()) {
+    Cible c;
+    const std::size_t chevron = texte.find('>');
+    if (chevron != std::string::npos) {
+        nom = texte.substr(chevron + 1);
+        texte.resize(chevron);
+    }
+    c.fichier = texte;
+    c.principale = fichierDuPoint(it, texte);
+    if (nom.empty()) return c;
+    c.debut = 1;
+    c.fin = 0;
+    if (!c.principale) return c;
+    const auto& voisines = c.principale->voisines;
+    const auto v = voisines.find(nom);
+    if (nom == c.principale->nom) c.locale = c.principale;
+    else if (v != voisines.end()) c.locale = v->second.lock();
+    if (!c.locale) return c;
+    c.debut = c.locale->ligne;
+    c.fin = std::numeric_limits<int>::max();
+    const auto borner = [&](const std::shared_ptr<FonctionUtilisateur>& f) {
+        if (f && f->ligne > c.debut) c.fin = std::min(c.fin, f->ligne - 1);
+    };
+    borner(c.principale);
+    for (const auto& kv : voisines) borner(kv.second.lock());
+    return c;
 }
 
 static int premiereLigne(const FonctionUtilisateur& f) {
@@ -247,13 +296,13 @@ FONCTION(fnDbstop) {
     // dbstop('in','f','at',12) ou dbstop('f', 12)
     std::string fichier;
     int ligne = 0;
-    std::string condition;
+    std::string condition, locale;
     for (std::size_t k = 0; k < args.size(); ++k) {
         std::string a = args[k].estNumerique() ? std::string() : args[k].versTexte();
         if (a == "in" && k + 1 < args.size()) {
             fichier = args[++k].versTexte();
         } else if (a == "at" && k + 1 < args.size()) {
-            ligne = numeroDeLigne(args[++k], "dbstop");
+            lieu(args[++k], ligne, locale, "dbstop");
         } else if (a == "if" && k + 1 < args.size()) {
             condition = reste(args, k + 1);
             break;
@@ -265,28 +314,21 @@ FONCTION(fnDbstop) {
     }
     if (fichier.empty())
         erreur("MATLAB:dbstop:InvalidInput", "Specify the file where the breakpoint goes.");
-    // « f>locale » nomme une fonction locale de f.
-    const std::size_t chevron = fichier.find('>');
-    const std::string locale = chevron == std::string::npos ? "" : fichier.substr(chevron + 1);
-    if (chevron != std::string::npos) fichier.resize(chevron);
-    if (!locale.empty() && ligne > 0)
+    if (fichier.find('>') != std::string::npos && (ligne > 0 || !locale.empty()))
         erreur("MATLAB:dbstop:InvalidInput",
-               "You cannot specify a line number with a local function name.");
-    const auto f = fichierDuPoint(it, fichier);
+               "You cannot specify a location with a local function name.");
+    const Cible c = cibleDe(it, fichier, locale);
     if (ligne == 0) {
         // « sets a breakpoint at the first executable line in file »
-        std::shared_ptr<FonctionUtilisateur> visee = f;
-        if (f && !locale.empty()) {
-            const auto v = f->voisines.find(locale);
-            visee = v == f->voisines.end() ? nullptr : v->second.lock();
-        }
+        const auto& visee = c.debut == 0 ? c.principale : c.locale;
         ligne = visee ? premiereLigne(*visee) : 0;
         if (ligne == 0)
             erreur("MATLAB:dbstop:InvalidInput",
                    "No executable line found in '" + fichier +
                        (locale.empty() ? "" : ">" + locale) + "'.");
     }
-    it.debogueur.poser(fichier, ligne, condition, f ? f->fichier : std::string());
+    it.debogueur.poser(c.fichier, ligne, condition,
+                       c.principale ? c.principale->fichier : std::string());
     return {};
 }
 
@@ -305,7 +347,7 @@ FONCTION(fnDbclear) {
         else ids.erase(std::remove(ids.begin(), ids.end(), identifiant), ids.end());
         return {};
     }
-    std::string fichier;
+    std::string fichier, locale;
     int ligne = 0;
     for (std::size_t k = 0; k < args.size(); ++k) {
         if (args[k].estNumerique() || (!fichier.empty() && texteDeChiffres(args[k])))
@@ -313,11 +355,18 @@ FONCTION(fnDbclear) {
         else if (args[k].versTexte() == "in" && k + 1 < args.size())
             fichier = args[++k].versTexte();
         else if (args[k].versTexte() == "at" && k + 1 < args.size())
-            ligne = numeroDeLigne(args[++k], "dbclear");
+            lieu(args[++k], ligne, locale, "dbclear");
         else if (fichier.empty())
             fichier = args[k].versTexte();
     }
-    it.debogueur.retirer(fichier, ligne);
+    if (ligne > 0) {
+        it.debogueur.retirer(fichier.substr(0, fichier.find('>')), ligne);
+    } else if (locale.empty() && fichier.find('>') == std::string::npos) {
+        it.debogueur.retirer(fichier, 0);
+    } else {
+        const Cible c = cibleDe(it, fichier, locale);
+        it.debogueur.retirerEntre(c.fichier, c.debut, c.fin);
+    }
     return {};
 }
 
@@ -325,15 +374,24 @@ FONCTION(fnDbclear) {
 // breakpoint line numbers » —, puis un par condition.
 FONCTION(fnDbstatus) {
     std::string seul;
+    int debut = 0, fin = std::numeric_limits<int>::max();
     bool complets = false;
     for (const auto& a : args) {
         const std::string t = a.versTexte();
-        if (t == "-completenames") complets = true;
-        else seul = std::filesystem::path(t).stem().string();
+        if (t == "-completenames") {
+            complets = true;
+        } else if (t.find('>') == std::string::npos) {
+            seul = std::filesystem::path(t).stem().string();
+        } else {
+            const Cible c = cibleDe(it, t);
+            seul = std::filesystem::path(c.fichier).stem().string();
+            debut = c.debut;
+            fin = c.fin;
+        }
     }
     std::vector<std::vector<PointArret>> fichiers;
     for (const auto& p : it.debogueur.points) {
-        if (!seul.empty() && p.fichier != seul) continue;
+        if (!seul.empty() && (p.fichier != seul || p.ligne < debut || p.ligne > fin)) continue;
         auto groupe = std::find_if(fichiers.begin(), fichiers.end(),
                                    [&](const auto& g) { return g[0].fichier == p.fichier; });
         if (groupe == fichiers.end()) fichiers.push_back({p});

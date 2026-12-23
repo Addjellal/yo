@@ -122,6 +122,30 @@ dbclear all
 dbstop(etat);
 assert(isequal(dbstatus, etat), 'dbstop(b) repose ce que dbstatus a rendu');
 dbclear all
+% « fichier>fonction », ou « at fonction » : ceux de la fonction locale.
+dossierLocales = tempname();
+mkdir(dossierLocales);
+fclose(fopenEtEcrire(fullfile(dossierLocales, 'dbgLocales.m'), ...
+       sprintf('function dbgLocales\nx = 1;\nend\n\nfunction suite\ny = 2;\nend\n')));
+addpath(dossierLocales);
+dbstop in dbgLocales
+dbstop in dbgLocales>suite
+dbstop in dbgLocales at suite
+etat = dbstatus('dbgLocales');
+assert(isequal(etat.line, [2 6]), mat2str(etat.line));
+etat = dbstatus('dbgLocales>suite');
+assert(isequal(etat.line, 6));
+assert(isempty(dbstatus('dbgLocales>absente')));
+dbclear in dbgLocales>absente
+dbclear in dbgLocales>suite
+etat = dbstatus;
+assert(isequal(etat.line, 2));
+dbstop in dbgLocales at suite
+dbclear in dbgLocales at suite
+dbclear in dbgLocales>dbgLocales
+assert(isempty(dbstatus));
+rmpath(dossierLocales);
+rmdir(dossierLocales, 's');
 for refus = {{'if', 'naninf'}, 'MatLibre:dbstop:condition'
              {'if', 'jamais'}, 'MATLAB:dbstop:InvalidInput'
              {'in', 'fichierQuiNExistePas'}, 'MATLAB:dbstop:InvalidInput'

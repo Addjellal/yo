@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 
 namespace matlibre {
 namespace {
@@ -109,11 +110,15 @@ void Debogueur::poser(const std::string& fichier, int ligne, const std::string& 
 }
 
 void Debogueur::retirer(const std::string& fichier, int ligne) {
+    retirerEntre(fichier, ligne, ligne > 0 ? ligne : std::numeric_limits<int>::max());
+}
+
+void Debogueur::retirerEntre(const std::string& fichier, int debut, int fin) {
     std::string nom = nomCourt(fichier);
     points.erase(std::remove_if(points.begin(), points.end(),
                                 [&](const PointArret& p) {
                                     return p.fichier == nom &&
-                                           (ligne == 0 || p.ligne == ligne);
+                                           p.ligne >= debut && p.ligne <= fin;
                                 }),
                  points.end());
     actif = !points.empty();

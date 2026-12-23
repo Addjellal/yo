@@ -85,7 +85,9 @@ struct Debogueur {
     bool passePoints(int hauteur) const;
     void poser(const std::string& fichier, int ligne, const std::string& condition,
                const std::string& chemin = std::string());
-    void retirer(const std::string& fichier, int ligne);
+    void retirer(const std::string& fichier, int ligne);   // 0 : tous
+    // Ceux des lignes DEBUT à FIN, comprises.
+    void retirerEntre(const std::string& fichier, int debut, int fin);
     void toutRetirer();
 };
 
