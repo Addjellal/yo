@@ -734,7 +734,7 @@ private:
                               std::vector<Valeur>& courant);
     void affecter(const NoeudPtr& cible, const Valeur& v);
     bool affecterEnPlace(const NoeudPtr& cible, const Valeur& v);
-    std::vector<std::size_t> ciblesCellule(const NoeudPtr& cible);
+    std::vector<std::size_t> ciblesCellule(const NoeudPtr& cible, bool* aucune = nullptr);
     friend struct GardePortee;
 };
 

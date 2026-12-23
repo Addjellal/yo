@@ -1293,7 +1293,14 @@ Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& en
     // « The class of the heterogeneous array is the class of the most specific
     // superclass common to all objects in the array » (page « Designing
     // Heterogeneous Class Hierarchies »).
-    auto reunir = [&](const std::vector<Valeur>& liste, int dimension) {
+    auto reunir = [&](const std::vector<Valeur>& toutes, int dimension) {
+        // Un tableau vide d'une classe mère, « Fixture.empty(1, 0) » où l'on
+        // ajoute des objets un à un, n'a pas d'élément dont la classe
+        // compte : il s'efface devant les autres.
+        std::vector<Valeur> liste;
+        for (const Valeur& v : toutes)
+            if (v.classe != Classe::Objet || !v.poigneeObjet || v.nelem() > 0) liste.push_back(v);
+        if (liste.empty()) liste = toutes;
         std::vector<std::string> communs;
         std::map<const ChampsStructure*, std::string> classes;
         bool melange = false;
@@ -2347,8 +2354,9 @@ static bool estSuppression(const NoeudPtr& valeur) {
 
 // Positions désignées par une cible « c{...} » quand elle en désigne
 // plusieurs. Rend une liste vide si la cible ne consomme qu'une sortie —
-// c'est le cas ordinaire.
-std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible) {
+// c'est le cas ordinaire — ou, AUCUNE devenant vrai, si elle n'en désigne
+// aucune : « [varargout{1:nargout}] = f() » appelé sans sortie.
+std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible, bool* aucune) {
     std::vector<std::size_t> vide;
     if (!cible || cible->type != TypeN::Acces || cible->acces.size() != 1) return vide;
     const NoeudPtr& base = cible->enfants[0];
@@ -2398,6 +2406,7 @@ std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible) {
                 positions.push_back((std::size_t)idx.re[k]);
         }
     }
+    if (positions.empty() && aucune) *aucune = true;
     if (positions.size() <= 1) return vide;
     return positions;
 }
@@ -2703,8 +2712,9 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                n->cibles[0]->acces.back().genre == '(';
             // « [c{:}] = deal(...) » n'a qu'une cible écrite, mais elle en
             // désigne plusieurs : ce cas passe par le chemin général.
+            bool sansCible = false;
             bool cibleEclatee = n->cibles.size() == 1 && !suppression &&
-                                !ciblesCellule(n->cibles[0]).empty();
+                                (!ciblesCellule(n->cibles[0], &sansCible).empty() || sansCible);
             if (n->cibles.size() == 1 && !cibleEclatee) {
                 Valeur v;
                 if (suppression && n->cibles[0]->type == TypeN::Acces) {
@@ -2743,11 +2753,16 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // consomme alors autant de sorties, ce qui rend possible le
             // « [c{:}] = deal(...) » de MATLAB.
             std::vector<std::vector<std::size_t>> multiples(n->cibles.size());
+            std::vector<char> aucunes(n->cibles.size(), 0);
             std::size_t total = 0;
             bool aMultiple = false;
             for (std::size_t k = 0; k < n->cibles.size(); ++k) {
-                multiples[k] = ciblesCellule(n->cibles[k]);
-                if (multiples[k].empty()) {
+                bool aucune = false;
+                multiples[k] = ciblesCellule(n->cibles[k], &aucune);
+                if (aucune) {
+                    aucunes[k] = 1;
+                    aMultiple = true;
+                } else if (multiples[k].empty()) {
                     total += 1;
                 } else {
                     total += multiples[k].size();
@@ -2764,11 +2779,15 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             } else {
                 std::size_t pris = 0;
                 for (std::size_t k = 0; k < n->cibles.size(); ++k) {
+                    const std::string& nom = n->cibles[k]->enfants[0]->texte;
+                    if (aucunes[k]) {
+                        if (!existeVariable(nom)) ecrireVariable(nom, Valeur::celluleDims({0, 0}));
+                        continue;
+                    }
                     if (multiples[k].empty()) {
                         affecter(n->cibles[k], r[pris++]);
                         continue;
                     }
-                    const std::string& nom = n->cibles[k]->enfants[0]->texte;
                     // « varargout » n'existe pas encore au moment ou on
                     // l'ecrit : la cellule se cree ici.
                     Valeur courante = existeVariable(nom) ? lireVariable(nom)
