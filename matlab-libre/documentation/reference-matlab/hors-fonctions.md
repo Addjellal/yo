@@ -1888,6 +1888,14 @@ de MatLibre ne fait pas comme celle de MathWorks.
   linéaires (un schéma Simulink les prend), ni de langage Simscape
   (`.ssc`, `ssc_build`). Les blocs
   Simscape des schémas Simulink sont décrits avec Simulink.
+- **Le bloc Gain** en `Matrix(K*u)` prend une matrice n×q et rend une
+  matrice m×q. Un signal [1 N] y passe pour un vecteur, comme un [N 1] :
+  MatLibre ne distingue pas un vecteur sans orientation — une constante
+  `[1 2 3]` — d'une matrice d'une ligne, dont la page ne dit pas le sort.
+- **Signal Specification** refuse une entrée d'une autre période que la
+  sienne (`Simulink:SampleTime:SignalSpecificationMismatch`), constante
+  comprise, dont la période est `Inf` : la page dit seulement que des
+  attributs qui diffèrent sont une erreur.
 - **Composants non linéaires des schémas Simulink** : `diode`,
   `electricalswitch`, `nchannelmosfet`, `npnbipolartransistor`,
   `translationalhardstop`, `rotationalhardstop`, `translationalfriction` et

@@ -996,11 +996,11 @@ private:
     }
 
     bool gain(std::size_t p, int sub, Operande u, std::size_t w) {
-        const double* c = parametres(p, 2);
+        const double* c = parametres(p, 3);
         if (!c) return false;
-        const int l = (int)c[0], n = (int)c[1];
+        const int l = (int)c[0], n = (int)c[1], q = (int)c[2];
         const std::size_t nK = (std::size_t)l * (std::size_t)n;
-        const double* K = nK ? parametres(p + 2, nK) : nullptr;
+        const double* K = nK ? parametres(p + 3, nK) : nullptr;
         if (!K) return false;
         double* y = y_.data();
         if (nK == 1) {
@@ -1015,9 +1015,11 @@ private:
             return true;
         }
         const bool gauche = sub == 2 || sub == 4;
-        if (u.n != 1 && (int)u.n != (gauche ? n : l)) return false;
-        const bool fait = gauche ? produit(K, l, n, u.p, (int)u.n, 1, autre_)
-                                 : produit(u.p, 1, (int)u.n, K, l, n, autre_);
+        const int longueur = gauche ? n : l;
+        if (u.n != 1 && (double)u.n != (double)longueur * q) return false;
+        const int m = u.n == 1 ? 1 : longueur;
+        const bool fait = gauche ? produit(K, l, n, u.p, m, q, autre_)
+                                 : produit(u.p, q, m, K, l, n, autre_);
         if (!fait || (autre_.size() != w && autre_.size() != 1)) return false;
         POUR y[i] = autre_.size() == 1 ? autre_[0] : autre_[i];
         return true;
