@@ -32,6 +32,7 @@
 #include <QToolButton>
 #include <QTableWidget>
 #include <QTreeWidget>
+#include <QMimeData>
 #include <QTreeWidgetItemIterator>
 #include <QTextBrowser>
 #include <QFrame>
@@ -60,9 +61,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 
 #include "ConsoleCommandes.h"
 #include "Editeur.h"
+#include "EditeurMasque.h"
 #include "EditeurVariables.h"
 #include "FenetreAide.h"
 #include "FenetreFigure.h"
@@ -381,6 +384,254 @@ static void verifierInspecteur(FenetrePrincipale& fenetre, ConsoleCommandes* con
     verifier(attendre([&] { return inspecteur->isVisible() && arbre->topLevelItemCount() == 0; }),
              "rouverte, elle montre l'etat du moment");
     inspecteur->close();
+}
+
+// L'editeur de masque : ce qu'on y compose arrive au modele en une commande,
+// que Ctrl+Z defait.
+static void verifierEditeurMasque(FenetrePrincipale& fenetre, ConsoleCommandes* console) {
+    auto executer = [&](const QString& commande) {
+        envoyer(fenetre, commande);
+        return attendre([&] { return !fenetre.occupe(); }, 20000);
+    };
+    auto dit = [&](const QString& commande, const QString& attendu) {
+        attendre([&] { return !fenetre.occupe(); }, 20000);
+        const int avant = console->toPlainText().size();
+        envoyer(fenetre, commande);
+        return attendre([&] {
+            return !fenetre.occupe() && console->toPlainText().mid(avant).contains(attendu);
+        });
+    };
+    executer(QStringLiteral(
+        "clear; mMasque = add_block(new_system('mMasque'), 'gain', 'ampli', 'Gain', '2*K'); "
+        "mBoite = add_block(new_system('mBoite'), 'gain', 'g', 'Gain', '1'); "
+        "mMasque = add_block(mMasque, 'subsystem', 'boite', 'Model', mBoite);"));
+    QMetaObject::invokeMethod(&fenetre, "montrerSimulink");
+    auto* simulink = fenetre.findChild<FenetreSimulink*>();
+    verifier(simulink != nullptr, "l'editeur Simulink s'ouvre");
+    if (!simulink) return;
+    simulink->resize(1200, 800);
+    const auto bloc = [&](const char* nom) -> const BlocSchema* {
+        for (const BlocSchema& b : simulink->schemaAffiche().blocs)
+            if (b.nom == QLatin1String(nom)) return &b;
+        return nullptr;
+    };
+    attendre([&] {
+        const auto trouves =
+            simulink->listeModeles()->findItems(QStringLiteral("mMasque"), Qt::MatchExactly);
+        if (trouves.isEmpty()) return false;
+        simulink->listeModeles()->setCurrentItem(trouves.first());
+        return true;
+    });
+    verifier(attendre([&] { return bloc("ampli") != nullptr; }), "le modele s'affiche");
+    auto capturer = [&](QWidget* vue, const char* suffixe) {
+        const char* capture = std::getenv("MATLIBRE_CAPTURE_MASQUE");
+        if (!capture) return;
+        QCoreApplication::processEvents();
+        vue->grab().save(QString::fromLocal8Bit(capture) + QLatin1String(suffixe));
+    };
+
+    // Le menu du bloc et Ctrl+M y menent.
+    QStringList entrees;
+    std::unique_ptr<QMenu> menu(simulink->toile()->menuDuBloc(0, nullptr));
+    QAction* creer = nullptr;
+    for (QAction* a : menu->actions())
+        if (a->text().startsWith(QStringLiteral("Créer un masque"))) creer = a;
+    verifier(creer != nullptr, "le menu d'un bloc sans masque propose d'en creer un");
+    if (!creer) return;
+    creer->trigger();
+    EditeurMasque* editeur = simulink->editeurMasque();
+    verifier(editeur && editeur->bloc() == QLatin1String("ampli"), "et ouvre l'editeur");
+    if (!editeur) return;
+    verifier(attendre([&] { return editeur->isEnabled(); }), "qui lit le masque du bloc");
+    auto* palette = editeur->findChild<QListWidget*>(QStringLiteral("paletteMasque"));
+    auto* liste = editeur->findChild<QTreeWidget*>(QStringLiteral("listeMasque"));
+    auto* message = editeur->findChild<QLabel*>(QStringLiteral("messageMasque"));
+    auto ligne = [&](const char* nom) {
+        return editeur->findChild<QLineEdit*>(QLatin1String(nom));
+    };
+    auto texte = [&](const char* nom) {
+        return editeur->findChild<QPlainTextEdit*>(QLatin1String(nom));
+    };
+    auto choix = [&](const char* nom) {
+        return editeur->findChild<QComboBox*>(QLatin1String(nom));
+    };
+    auto appuyer = [&](const char* nom) {
+        editeur->findChild<QPushButton*>(QLatin1String(nom))->click();
+    };
+    // Un clic de souris sur une entree de la palette.
+    auto prendre = [&](const char* type) {
+        for (int k = 0; k < palette->count(); ++k) {
+            if (palette->item(k)->data(Qt::UserRole).toString() != QLatin1String(type)) continue;
+            palette->scrollToItem(palette->item(k));
+            const QPoint p = palette->visualItemRect(palette->item(k)).center();
+            const QPointF global = palette->viewport()->mapToGlobal(QPointF(p));
+            QMouseEvent bas(QEvent::MouseButtonPress, p, global, Qt::LeftButton, Qt::LeftButton,
+                            Qt::NoModifier);
+            QMouseEvent haut(QEvent::MouseButtonRelease, p, global, Qt::LeftButton, Qt::NoButton,
+                             Qt::NoModifier);
+            QCoreApplication::sendEvent(palette->viewport(), &bas);
+            QCoreApplication::sendEvent(palette->viewport(), &haut);
+        }
+    };
+    prendre("edit");
+    verifier(liste->topLevelItemCount() == 1 &&
+                 liste->topLevelItem(0)->text(2) == QLatin1String("Parameter1"),
+             "un clic dans la palette ajoute un parametre");
+    ligne("masqueName")->setText(QStringLiteral("K"));
+    ligne("masquePrompt")->setText(QStringLiteral("Gain de l'ampli"));
+    choix("masqueValue")->setEditText(QStringLiteral("3"));
+    prendre("popup");
+    ligne("masqueName")->setText(QStringLiteral("mode"));
+    texte("masqueTypeOptions")->setPlainText(QStringLiteral("lent\nvite"));
+    verifier(choix("masqueValue")->count() == 2 &&
+                 choix("masqueValue")->currentText() == QLatin1String("lent"),
+             "un menu prend son premier choix");
+    choix("masqueValue")->setCurrentIndex(1);
+    verifier(liste->topLevelItem(0)->text(1) == QLatin1String("Gain de l'ampli") &&
+                 liste->topLevelItem(1)->text(2) == QLatin1String("mode"),
+             "la liste suit les proprietes");
+    appuyer("monterParametre");
+    verifier(liste->topLevelItem(0)->text(2) == QLatin1String("mode"), "les lignes se rangent");
+    appuyer("descendreParametre");
+    // Lacher ENTREE, une ligne de la palette ou de la liste, en un point de la
+    // liste. La plateforme sans ecran de Qt ne mene aucun glisser : on donne a
+    // la liste ce que la vue d'ou l'on tire y aurait mis.
+    auto lacher = [&](QAbstractItemView* source, int entree, const QPoint& ou) {
+        std::unique_ptr<QMimeData> contenu(
+            source->model()->mimeData({source->model()->index(entree, 0)}));
+        QDragEnterEvent entre(ou, Qt::CopyAction, contenu.get(), Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(liste->viewport(), &entre);
+        QDragMoveEvent survol(ou, Qt::CopyAction, contenu.get(), Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(liste->viewport(), &survol);
+        QDropEvent lache(ou, Qt::CopyAction, contenu.get(), Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(liste->viewport(), &lache);
+        return survol.isAccepted() && lache.isAccepted();
+    };
+    auto rangs = [&] {
+        QStringList noms;
+        for (int k = 0; k < liste->topLevelItemCount(); ++k)
+            noms << liste->topLevelItem(k)->text(2);
+        return noms.join(QLatin1Char(' '));
+    };
+    const auto cadre = [&](int k) { return liste->visualItemRect(liste->topLevelItem(k)); };
+    verifier(lacher(palette, 1, QPoint(60, cadre(1).top() + 2)) &&
+                 rangs() == QLatin1String("K Parameter3 mode"),
+             "un controle tire de la palette se pose entre deux lignes");
+    verifier(lacher(liste, 0, QPoint(60, cadre(2).bottom())) &&
+                 rangs() == QLatin1String("Parameter3 mode K"),
+             "une ligne se range en la tirant");
+    lacher(liste, 2, QPoint(60, cadre(0).top() + 1));
+    liste->setCurrentItem(liste->topLevelItem(1));
+    appuyer("retirerParametre");
+    verifier(rangs() == QLatin1String("K mode"), "et « Retirer » en enleve une");
+    liste->setCurrentItem(liste->topLevelItem(1));
+    ligne("MaskType")->setText(QStringLiteral("Ampli"));
+    texte("MaskDescription")->setPlainText(QStringLiteral("Un gain\nsur deux lignes"));
+    texte("MaskDisplay")->setPlainText(QStringLiteral("disp(sprintf('K=%d %1', K))"));
+    texte("MaskInitialization")->setPlainText(QStringLiteral("a = inconnue;"));
+    capturer(editeur, "-parametres.png");
+
+    // L'essai ne range rien, et montre l'erreur.
+    appuyer("essayerMasque");
+    verifier(attendre([&] { return message->text().contains(QLatin1String("inconnue")); }) &&
+                 bloc("ampli")->typeMasque.isEmpty(),
+             "l'essai montre l'erreur du code, sans rien ranger");
+    texte("MaskInitialization")->setPlainText(QStringLiteral("a = 2*K; % l'essai"));
+    appuyer("essayerMasque");
+    verifier(attendre([&] { return message->text().contains(QLatin1String("sans erreur")); }),
+             "un code juste passe l'essai");
+    ligne("masqueName")->setText(QStringLiteral("K"));
+    appuyer("enregistrerMasque");
+    verifier(attendre([&] { return message->text().contains(QLatin1String("already has")); }) &&
+                 bloc("ampli")->typeMasque.isEmpty(),
+             "un nom pris deux fois ne s'enregistre pas");
+    ligne("masqueName")->setText(QStringLiteral("mode"));
+    verifier(editeur->modifie(), "l'editeur sait qu'il porte des changements");
+    appuyer("enregistrerMasque");
+    verifier(attendre([&] {
+                 const BlocSchema* b = bloc("ampli");
+                 return b && b->masque && b->typeMasque == QLatin1String("Ampli") &&
+                        !b->icone.elements.isEmpty();
+             }),
+             "le masque s'enregistre");
+    verifier(!editeur->modifie() && simulink->editeurMasque() == editeur && editeur->isVisible(),
+             "et l'editeur reste ouvert");
+    const BlocSchema* vu = bloc("ampli");
+    verifier(vu->parametresNoms ==
+                     QStringList({QStringLiteral("K"), QStringLiteral("mode")}) &&
+                 vu->parametresValeurs ==
+                     QStringList({QStringLiteral("3"), QStringLiteral("vite")}) &&
+                 vu->parametresLibelles.value(0) == QLatin1String("Gain de l'ampli"),
+             "avec ses parametres dans l'ordre");
+    verifier(vu->icone.elements[0].texte.startsWith(QLatin1String("K=3")) &&
+                 vu->description == QLatin1String("Un gain\nsur deux lignes"),
+             "son icone et sa description");
+    editeur->findChild<QTabWidget*>()->setCurrentIndex(2);
+    capturer(editeur, "-icone.png");
+    editeur->findChild<QTabWidget*>()->setCurrentIndex(0);
+
+    // La boite du bloc, par « Apercu ».
+    QString titre;
+    auto* guet = new QTimer(simulink);
+    QObject::connect(guet, &QTimer::timeout, simulink, [&] {
+        auto* ouverte = simulink->findChild<DialogueBloc*>(QStringLiteral("dialogueBloc"));
+        if (!ouverte) return;
+        if (auto* e = ouverte->findChild<QLabel*>(QStringLiteral("enteteBloc")))
+            titre = e->text();
+        guet->stop();
+        ouverte->reject();
+    });
+    guet->start(20);
+    ligne("MaskType")->setText(QStringLiteral("Ampli 2"));
+    appuyer("apercuMasque");
+    verifier(attendre([&] { return !titre.isEmpty(); }) &&
+                 titre == QLatin1String("Ampli 2 (masque)"),
+             "l'apercu enregistre et ouvre la boite du bloc");
+    delete guet;
+
+    // Ce qui change ailleurs se voit dans l'editeur, et Ctrl+Z defait.
+    attendre([&] { return !fenetre.occupe(); });
+    executer(QStringLiteral("mMasque = set_param(mMasque, 'ampli', 'K', '9');"));
+    liste->setCurrentItem(liste->topLevelItem(0));
+    verifier(attendre([&] {
+                 return choix("masqueValue")->currentText() == QLatin1String("9");
+             }),
+             "une valeur changee dans la console se lit dans l'editeur");
+    QMetaObject::invokeMethod(simulink, "surAnnulation");
+    verifier(attendre([&] { return ligne("MaskType")->text() == QLatin1String("Ampli"); }),
+             "Ctrl+Z rend le masque d'avant, et l'editeur le suit");
+
+    // La suppression ferme l'editeur.
+    appuyer("supprimerMasque");
+    verifier(attendre([&] { return bloc("ampli") && !bloc("ampli")->masque; }) &&
+                 simulink->editeurMasque() == nullptr,
+             "« Supprimer le masque » demasque le bloc et ferme l'editeur");
+    verifier(dit(QStringLiteral("disp(['gain ', get_param(mMasque, 'ampli', 'Gain')])"),
+                 QStringLiteral("gain 2*K")),
+             "le bloc garde ses reglages");
+
+    // Dans un sous-systeme, le masque va au bloc du dedans.
+    QMetaObject::invokeMethod(simulink, "surBlocOuvert",
+                              Q_ARG(QString, QStringLiteral("boite")));
+    verifier(attendre([&] { return bloc("g") != nullptr; }), "on descend dans un sous-systeme");
+    QMetaObject::invokeMethod(simulink, "editerMasque", Q_ARG(QString, QStringLiteral("g")));
+    editeur = simulink->editeurMasque();
+    verifier(editeur && attendre([&] { return editeur->isEnabled(); }),
+             "l'editeur s'ouvre sur un bloc du dedans");
+    if (!editeur) return;
+    editeur->ajouterParametre(QStringLiteral("edit"));
+    // On remonte avant d'enregistrer : le masque va quand meme au bon bloc.
+    simulink->remonter();
+    editeur->findChild<QPushButton*>(QStringLiteral("enregistrerMasque"))->click();
+    verifier(attendre([&] { return !editeur->modifie(); }) &&
+                 dit(QStringLiteral("disp(['vaut ', get_param(matlibre_sl_dedans(mMasque, "
+                                    "'boite'), 'g', 'Parameter1')])"),
+                     QStringLiteral("vaut []")),
+             "et y range le masque, meme remonte au-dessus");
+    editeur->reject();
+    QCoreApplication::processEvents();
+    verifier(simulink->editeurMasque() == nullptr, "« Fermer » le ferme");
+    executer(QStringLiteral("clear mMasque mBoite"));
 }
 
 int main(int argc, char** argv) {
@@ -5825,6 +6076,9 @@ end
 
     std::printf("--- inspecteur de donnees ---\n");
     verifierInspecteur(fenetre, console);
+
+    std::printf("--- editeur de masque ---\n");
+    verifierEditeurMasque(fenetre, console);
 
     std::printf(echecs == 0 ? "bureau : toutes les verifications passent (%d)\n"
                             : "bureau : %d ECHEC(S) sur %d\n",

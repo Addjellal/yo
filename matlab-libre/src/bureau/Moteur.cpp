@@ -1067,6 +1067,120 @@ void Moteur::publierEtat() {
     publierFigures();
 }
 
+// --- l'editeur de masque ----------------------------------------------------
+
+QStringList FicheMasque::reglagesDits() const {
+    QStringList dits;
+    for (auto it = reglages.begin(); it != reglages.end(); ++it)
+        if (it.value() != defauts.value(it.key())) dits << it.key() << it.value();
+    return dits;
+}
+
+// Le nom d'abord : c'est lui que cite une erreur sur la suite.
+QStringList FicheMasque::parametreDit(const QMap<QString, QString>& p) {
+    QStringList dits{QStringLiteral("Name"), p.value(QStringLiteral("Name"))};
+    for (auto it = p.begin(); it != p.end(); ++it) {
+        const QString& cle = it.key();
+        if (cle == QLatin1String("Name")) continue;
+        QString defaut;
+        if (cle == QLatin1String("Type")) defaut = QStringLiteral("edit");
+        else if (cle == QLatin1String("ReadOnly") || cle == QLatin1String("Hidden") ||
+                 cle == QLatin1String("NeverSave")) defaut = QStringLiteral("off");
+        else if (cle == QLatin1String("Evaluate") || cle == QLatin1String("Tunable") ||
+                 cle == QLatin1String("Enabled") || cle == QLatin1String("Visible") ||
+                 cle == QLatin1String("ShowTooltip")) defaut = QStringLiteral("on");
+        if (it.value() != defaut) dits << cle << it.value();
+    }
+    return dits;
+}
+
+namespace {
+
+Valeur celluleDeTextes(const QStringList& textes) {
+    std::vector<Valeur> v;
+    for (const QString& t : textes) v.push_back(Valeur::texte(t.toStdString()));
+    return Valeur::celluleLigne(v);
+}
+
+}  // namespace
+
+void Moteur::demanderMasque(const QString& ancre, const QString& bloc) {
+    FicheMasque fiche;
+    fiche.ancre = ancre;
+    fiche.bloc = bloc;
+    if (!it_) return;
+    {
+        RelevePaisible releve(*it_, occupe_);
+        try {
+            const int barre = ancre.indexOf(QLatin1Char('/'));
+            const Valeur* modele = variableDeBase(ancre.left(barre).toStdString());
+            if (!modele)
+                throw std::runtime_error("ce modele n'est plus dans l'espace de travail");
+            std::vector<Valeur> args = {
+                *modele, Valeur::texte(barre < 0 ? "" : ancre.mid(barre + 1).toStdString())};
+            auto systeme = it_->appeler("matlibre_sl_dedans", args, 1);
+            args = {Valeur::texte("lire"), systeme.at(0), Valeur::texte(bloc.toStdString())};
+            const auto sortie = it_->appeler("matlibre_sl_editeur_masque", args, 1);
+            const Valeur& f = sortie.at(0);
+            const auto texte = [](const Valeur& v) {
+                return QString::fromStdString(v.versTexte());
+            };
+            fiche.masque = f.champ("masque").scal() != 0.0;
+            const Valeur reglages = f.champ("reglages");
+            const std::size_t n = reglages.cellules.size() / 3;
+            for (std::size_t k = 0; k < n; ++k) {
+                const QString nom = texte(reglages.cellules[k]);
+                fiche.reglages[nom] = texte(reglages.cellules[k + n]);
+                fiche.defauts[nom] = texte(reglages.cellules[k + 2 * n]);
+            }
+            for (const Valeur& p : f.champ("parametres").cellules) {
+                QMap<QString, QString> parametre;
+                for (std::size_t k = 0; k + 1 < p.cellules.size(); k += 2)
+                    parametre[texte(p.cellules[k])] = texte(p.cellules[k + 1]);
+                fiche.parametres.push_back(parametre);
+            }
+        } catch (const std::exception& e) {
+            fiche.erreur = QString::fromStdString(e.what());
+        } catch (...) {
+            fiche.erreur = QStringLiteral("le masque n'a pas pu etre lu");
+        }
+    }
+    emit masquePret(fiche);
+}
+
+void Moteur::essayerMasque(const FicheMasque& fiche) {
+    if (!it_) return;
+    QString texte;
+    bool refus = true;
+    {
+        RelevePaisible releve(*it_, occupe_);
+        try {
+            const int barre = fiche.ancre.indexOf(QLatin1Char('/'));
+            const Valeur* modele = variableDeBase(fiche.ancre.left(barre).toStdString());
+            if (!modele)
+                throw std::runtime_error("ce modele n'est plus dans l'espace de travail");
+            std::vector<Valeur> parametres;
+            for (const auto& p : fiche.parametres)
+                parametres.push_back(celluleDeTextes(FicheMasque::parametreDit(p)));
+            const Valeur liste = Valeur::celluleLigne(parametres);
+            std::vector<Valeur> args = {
+                Valeur::texte("verifier"), *modele,
+                Valeur::texte(barre < 0 ? "" : fiche.ancre.mid(barre + 1).toStdString()),
+                Valeur::texte(fiche.bloc.toStdString()), celluleDeTextes(fiche.reglagesDits()),
+                liste};
+            const auto sortie = it_->appeler("matlibre_sl_editeur_masque", args, 2);
+            texte = QString::fromStdString(sortie.at(0).versTexte());
+            refus = sortie.at(1).scal() != 0.0;
+        } catch (const std::exception& e) {
+            texte = QString::fromStdString(e.what());
+        } catch (...) {
+            texte = QStringLiteral("le masque n'a pas pu etre essaye");
+        }
+    }
+    viderSortie();
+    emit masqueEssaye(fiche.ancre, fiche.bloc, texte, refus);
+}
+
 // --- l'inspecteur de donnees ------------------------------------------------
 
 void Moteur::suivreInspecteur(bool suivre) {

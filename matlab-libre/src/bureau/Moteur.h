@@ -247,6 +247,20 @@ struct ConnexionSchema {
     int a = 0, pa = 1, b = 0, pb = 1;
 };
 
+// Le masque d'un bloc, tel que l'éditeur de masque le montre et le rend :
+// tout en texte (matlibre_sl_editeur_masque.m).
+struct FicheMasque {
+    QString ancre;   // le modèle et le chemin du système qui porte le bloc
+    QString bloc;
+    QString erreur;  // le bloc ou son masque ne se lit pas
+    bool masque = false;
+    QMap<QString, QString> reglages, defauts;       // MaskType, MaskDisplay...
+    QVector<QMap<QString, QString>> parametres;     // Name, Prompt, Type...
+    // Les paires que reçoit la commande : ce qui n'est pas d'office.
+    QStringList reglagesDits() const;
+    static QStringList parametreDit(const QMap<QString, QString>& parametre);
+};
+
 // Une annotation (texte libre) ou une zone (Area) du schéma : son numéro
 // dans le système, son texte et son cadre, en unités du schéma.
 struct AnnotationSchema {
@@ -381,6 +395,10 @@ public slots:
     // L'inspecteur de données est ouvert, ou ne l'est plus : son état suit
     // chaque commande tant qu'il l'est.
     void suivreInspecteur(bool suivre);
+    // L'éditeur de masque : lire le masque d'un bloc, puis essayer celui
+    // qu'on y a composé, sans rien ranger.
+    void demanderMasque(const QString& ancre, const QString& bloc);
+    void essayerMasque(const FicheMasque& fiche);
     // Un geste fait dans l'inspecteur (voir matlibre_sdi_geste).
     void gesteInspecteur(const QString& action, std::vector<matlibre::Valeur> args);
     // Le navigateur d'aide demande une fiche, ou l'index complet ; le fil
@@ -452,6 +470,11 @@ signals:
     void profilPret(const QVector<LigneProfil>& entrees, double duree);
     // « Simulink.sdi.view » : le volet à montrer, 1 ou 2 ; zéro ferme.
     void inspecteurDemande(int volet);
+    void masquePret(const FicheMasque& fiche);
+    // Ce qui ne va pas dans un masque essayé, vide si tout va ; REFUS : il ne
+    // peut pas se poser.
+    void masqueEssaye(const QString& ancre, const QString& bloc, const QString& texte,
+                      bool refus);
     void inspecteurPret(const EtatInspecteur& etat);
     void inspecteurErreur(const QString& message);
     void figuresChangees(const QVector<FigureCopiee>& figures, int courante);

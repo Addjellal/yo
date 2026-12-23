@@ -1226,6 +1226,16 @@ FenetreSimulink* FenetrePrincipale::fenetreSimulink() {
                 &FenetrePrincipale::insererLigne);
         connect(simulink_, &FenetreSimulink::inspecteurDemande, this,
                 [this] { montrerInspecteur(1); });
+        connect(simulink_, &FenetreSimulink::masqueDemande, this,
+                [this](const QString& ancre, const QString& bloc) {
+                    versMoteur([this, ancre, bloc] { moteur_->demanderMasque(ancre, bloc); });
+                });
+        connect(simulink_, &FenetreSimulink::essaiMasqueDemande, this,
+                [this](const FicheMasque& fiche) {
+                    versMoteur([this, fiche] { moteur_->essayerMasque(fiche); });
+                });
+        connect(moteur_, &Moteur::masquePret, simulink_, &FenetreSimulink::definirMasque);
+        connect(moteur_, &Moteur::masqueEssaye, simulink_, &FenetreSimulink::surMasqueEssaye);
         connect(simulink_, &FenetreSimulink::schemaDemande, this,
                 &FenetrePrincipale::demanderSchemaSimulink);
         // La fenetre peut naitre apres que le moteur a publie sa liste :

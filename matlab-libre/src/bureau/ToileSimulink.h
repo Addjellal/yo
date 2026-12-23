@@ -127,6 +127,9 @@ signals:
     // Le menu d'un bloc : sa boîte de paramètres, même pour un Scope, que
     // le double-clic ouvre sur ses courbes.
     void parametresDemandes(const QString& nom);
+    // Ctrl+M : l'éditeur de masque ; Ctrl+U : sous le masque.
+    void masqueDemande(const QString& nom);
+    void dessousDemande();
     // Quelque chose a été lâché sur la toile depuis la bibliothèque.
     void blocDepose(const QPointF& place);
     // Un double-clic sur le fond : l'insertion rapide de Simulink, où l'on
@@ -190,6 +193,7 @@ private:
         // droite (entrées à gauche), 1 vers le bas, 2 vers la gauche, 3 vers
         // le haut. Ctrl+R tourne d'un quart, Ctrl+I retourne.
         int orientation = 0;
+        bool masque = false;
         IconeBloc icone;   // d'un bloc masqué ; vide : le dessin de son type
     };
     struct ConnexionToile {

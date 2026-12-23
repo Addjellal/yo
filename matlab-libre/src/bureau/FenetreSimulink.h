@@ -37,6 +37,7 @@ class QDockWidget;
 class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
+class EditeurMasque;
 class ToileSimulink;
 
 // Un bloc de la bibliothèque : sa famille, son type, ce qu'il fait, et
@@ -110,6 +111,12 @@ public:
     const SchemaSimulink& schemaAffiche() const { return dernier_; }
     // Le modèle et le chemin réunis, tels que le moteur les attend.
     QString ancreAffichee() const;
+    // L'éditeur de masque ouvert, ou nullptr ; ce que le moteur en a lu, et
+    // ce qu'il a trouvé en essayant le masque composé.
+    EditeurMasque* editeurMasque() const { return editeurMasque_; }
+    void definirMasque(const FicheMasque& fiche);
+    void surMasqueEssaye(const QString& ancre, const QString& bloc, const QString& texte,
+                         bool refus);
     // Remonter d'un cran dans les sous-systèmes ouverts.
     void remonter();
     // La ligne qu'insérerait « Insérer », pour le bloc choisi.
@@ -133,6 +140,9 @@ signals:
     void schemaDemande(const QString& nom);
     // L'inspecteur de données, que la fenêtre principale tient.
     void inspecteurDemande();
+    // L'éditeur de masque : le masque d'un bloc à lire, un autre à essayer.
+    void masqueDemande(const QString& ancre, const QString& bloc);
+    void essaiMasqueDemande(const FicheMasque& fiche);
 
 private slots:
     void ouvrirSchema();
@@ -196,6 +206,8 @@ private slots:
     // Ctrl+E : les paramètres de configuration du modèle.
     void ouvrirConfiguration();
     void regarderSousMasque();
+    // Ctrl+M : l'éditeur de masque, sur le bloc choisi.
+    void editerMasque(const QString& nom);
     // Le solveur choisi dans la barre se pose sur le modèle, comme dans
     // la boîte de configuration.
     void surSolveurChoisi(int rang);
@@ -219,9 +231,14 @@ private:
     // Toute modification part par ici : une seule ligne, precedee de la
     // mise en reserve de l etat courant pour Ctrl+Z.
     void envoyerModification(const QString& corps, const QString& annonce);
+    // La même, sur un système qui n'est peut-être plus celui qu'on voit.
+    void modifierSysteme(const QString& ancre, const QString& corps, const QString& annonce);
     // La variable sur laquelle les gestes travaillent : le modèle
     // lui-même en surface, une variable de passage dans un sous-système.
     QString cibleModele() const;
+    static QString cibleDe(const QString& ancre);
+    void suivreMasque(const SchemaSimulink& schema);
+    void enregistrerMasque();
     // Le fil d'Ariane, et le bouton qui remonte.
     void majChemin();
     void construireBarre();
@@ -246,6 +263,10 @@ private:
     bool majReglages_ = false;
     QAction* aConfiguration_ = nullptr;
     QAction* aSousMasque_ = nullptr;
+    EditeurMasque* editeurMasque_ = nullptr;   // nul dès qu'il se ferme
+    QString ancreMasque_;          // le système du bloc qu'il édite
+    bool rangerMasque_ = false;    // l'essai en cours précède un enregistrement
+    bool apercuMasque_ = false;    // et la boîte du bloc doit s'ouvrir ensuite
     QDockWidget* dockBibliotheque_;
     QPushButton* bInserer_;
     QAction* aOuvrir_ = nullptr;

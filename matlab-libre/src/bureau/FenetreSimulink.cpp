@@ -35,6 +35,7 @@
 #include "Theme.h"
 #include "DialogueBloc.h"
 #include "DialogueConfiguration.h"
+#include "EditeurMasque.h"
 #include "ToileSimulink.h"
 
 namespace {
@@ -668,6 +669,8 @@ FenetreSimulink::FenetreSimulink(QWidget* parent) : QMainWindow(parent) {
             &FenetreSimulink::surJournalisation);
     connect(toile_, &ToileSimulink::blocOuvert, this, &FenetreSimulink::surBlocOuvert);
     connect(toile_, &ToileSimulink::parametresDemandes, this, &FenetreSimulink::reglerBloc);
+    connect(toile_, &ToileSimulink::masqueDemande, this, &FenetreSimulink::editerMasque);
+    connect(toile_, &ToileSimulink::dessousDemande, this, &FenetreSimulink::regarderSousMasque);
     connect(toile_, &ToileSimulink::blocDepose, this, &FenetreSimulink::surBlocDepose);
     connect(toile_, &ToileSimulink::insertionRapideDemandee, this,
             &FenetreSimulink::ouvrirInsertionRapide);
@@ -696,10 +699,17 @@ static QString chaineMatlab(const QString& texte);
 // (FenetrePrincipale::envoyerDeSimulink).
 void FenetreSimulink::envoyerModification(const QString& corps,
                                           const QString& annonce) {
-    const QString modele = modeleChoisi();
+    modifierSysteme(ancreAffichee(), corps, annonce);
+}
+
+void FenetreSimulink::modifierSysteme(const QString& ancre, const QString& corps,
+                                      const QString& annonce) {
+    const int barre = ancre.indexOf(QLatin1Char('/'));
+    const QString modele = ancre.left(barre);
+    const QString chemin = barre < 0 ? QString() : ancre.mid(barre + 1);
     if (modele.isEmpty() || corps.isEmpty()) return;
     QString ligne;
-    if (chemin_.isEmpty()) {
+    if (chemin.isEmpty()) {
         ligne = QStringLiteral("matlibre_sl_pile('poser', %1); %2").arg(modele, corps);
     } else {
         // Dans un sous-systeme, le geste ne porte pas sur le modele mais
@@ -711,7 +721,7 @@ void FenetreSimulink::envoyerModification(const QString& corps,
                                "matlibre_sl_travail = matlibre_sl_dedans(%1, %2); %3 "
                                "%1 = matlibre_sl_remplacer(%1, %2, matlibre_sl_travail); "
                                "clear matlibre_sl_travail;")
-                    .arg(modele, chaineMatlab(chemin_), corps);
+                    .arg(modele, chaineMatlab(chemin), corps);
     }
     // Un modèle qu'on change ne se simule plus comme avant : la simulation
     // en cours, qui repartirait d'un état qui ne lui correspond plus,
@@ -735,9 +745,11 @@ QString FenetreSimulink::arretAvantModification() {
 // modele lui-meme ; dans un sous-systeme, la variable de passage
 // qu'ENVOYERMODIFICATION sort et repose autour du geste.
 QString FenetreSimulink::cibleModele() const {
-    if (chemin_.isEmpty()) return modeleChoisi();
-    if (modeleChoisi().isEmpty()) return QString();
-    return QStringLiteral("matlibre_sl_travail");
+    return cibleDe(ancreAffichee());
+}
+
+QString FenetreSimulink::cibleDe(const QString& ancre) {
+    return ancre.contains(QLatin1Char('/')) ? QStringLiteral("matlibre_sl_travail") : ancre;
 }
 
 // Le modele et le chemin reunis : « asservi » en surface,
@@ -1346,6 +1358,11 @@ void FenetreSimulink::construireBarre() {
     aSousMasque_->setShortcut(QKeySequence(QStringLiteral("Ctrl+U")));
     connect(aSousMasque_, &QAction::triggered, this, &FenetreSimulink::regarderSousMasque);
     addAction(aSousMasque_);
+    auto* aMasque = new QAction(QStringLiteral("Éditer le masque"), this);
+    aMasque->setObjectName(QStringLiteral("actionMasque"));
+    aMasque->setShortcut(QKeySequence(QStringLiteral("Ctrl+M")));
+    connect(aMasque, &QAction::triggered, this, [this] { editerMasque(toile_->blocChoisi()); });
+    addAction(aMasque);
     barre->addSeparator();
 
     QAction* aAjuster = barre->addAction(QStringLiteral("Ajuster"));
@@ -1822,6 +1839,7 @@ void FenetreSimulink::definirSchema(const SchemaSimulink& recu) {
     affiche_ = schema.nom;
     dernier_ = schema;
     toile_->definirSchema(schema);
+    suivreMasque(schema);
     const QString etatSimulation = suivreSimulation(schema.simulation);
     // La barre montre les réglages du modèle : son solveur, sa durée. Ce
     // n'est pas un choix de l'utilisateur, rien ne doit partir.
@@ -2171,6 +2189,110 @@ void FenetreSimulink::regarderSousMasque() {
         return;
     }
     poserEtat(QStringLiteral("Choisissez d'abord un sous-système."));
+}
+
+// --- l'editeur de masque ------------------------------------------------------
+
+// Un seul editeur a la fois : ouvrir le masque d'un autre bloc perdrait ce
+// qu'on n'a pas encore enregistre dans le premier.
+void FenetreSimulink::editerMasque(const QString& nom) {
+    if (nom.isEmpty() || ancreAffichee().isEmpty()) {
+        poserEtat(QStringLiteral("Choisissez d'abord le bloc à masquer."));
+        return;
+    }
+    if (editeurMasque_) {
+        editeurMasque_->show();
+        editeurMasque_->raise();
+        editeurMasque_->activateWindow();
+        if (editeurMasque_->bloc() != nom || ancreMasque_ != ancreAffichee())
+            poserEtat(QStringLiteral("L'éditeur de masque est ouvert sur « %1 » : fermez-le "
+                                     "d'abord.").arg(editeurMasque_->bloc()));
+        return;
+    }
+    ancreMasque_ = ancreAffichee();
+    rangerMasque_ = apercuMasque_ = false;
+    editeurMasque_ = new EditeurMasque(nom, this);
+    editeurMasque_->setAttribute(Qt::WA_DeleteOnClose);
+    connect(editeurMasque_, &QDialog::finished, this, [this] { editeurMasque_ = nullptr; });
+    connect(editeurMasque_, &EditeurMasque::enregistrementDemande, this, [this](bool apercu) {
+        rangerMasque_ = true;
+        apercuMasque_ = apercu;
+        emit essaiMasqueDemande(editeurMasque_->fiche());
+    });
+    connect(editeurMasque_, &EditeurMasque::essaiDemande, this, [this] {
+        rangerMasque_ = apercuMasque_ = false;
+        emit essaiMasqueDemande(editeurMasque_->fiche());
+    });
+    connect(editeurMasque_, &EditeurMasque::suppressionDemandee, this, [this] {
+        const QString bloc = editeurMasque_->bloc();
+        const QString modele = cibleDe(ancreMasque_);
+        modifierSysteme(ancreMasque_,
+                        QStringLiteral("%1 = matlibre_sl_editeur_masque('demasquer', %1, %2);")
+                            .arg(modele, chaineMatlab(bloc)),
+                        QStringLiteral("« %1 » n'a plus de masque.").arg(bloc));
+        editeurMasque_->noterEnregistre();
+        editeurMasque_->close();
+    });
+    suivreMasque(dernier_);
+    editeurMasque_->show();
+}
+
+// Le schéma vient de changer : l'aperçu de l'icône, et le masque s'il a
+// changé ailleurs — Ctrl+Z, SET_PARAM, la boîte du bloc.
+void FenetreSimulink::suivreMasque(const SchemaSimulink& schema) {
+    if (!editeurMasque_ || schema.nom != ancreMasque_) return;
+    for (const BlocSchema& b : schema.blocs)
+        if (b.nom == editeurMasque_->bloc()) editeurMasque_->definirBloc(b);
+    emit masqueDemande(ancreMasque_, editeurMasque_->bloc());
+    if (!apercuMasque_ || rangerMasque_) return;
+    apercuMasque_ = false;
+    const QString nom = editeurMasque_->bloc();
+    if (ancreAffichee() == ancreMasque_)
+        QTimer::singleShot(0, this, [this, nom] { reglerBloc(nom); });
+}
+
+void FenetreSimulink::definirMasque(const FicheMasque& fiche) {
+    if (editeurMasque_ && fiche.ancre == ancreMasque_ && fiche.bloc == editeurMasque_->bloc())
+        editeurMasque_->definirFiche(fiche);
+}
+
+void FenetreSimulink::surMasqueEssaye(const QString& ancre, const QString& bloc,
+                                      const QString& texte, bool refus) {
+    if (!editeurMasque_ || ancre != ancreMasque_ || bloc != editeurMasque_->bloc()) return;
+    const bool ranger = rangerMasque_;
+    rangerMasque_ = false;
+    if (refus || !ranger) {
+        apercuMasque_ = false;
+        editeurMasque_->dire(texte.isEmpty()
+                                 ? QStringLiteral("Les valeurs et le code s'évaluent sans erreur.")
+                                 : texte,
+                             !texte.isEmpty());
+        return;
+    }
+    enregistrerMasque();
+    // Un masque dont le code ne tourne pas encore s'enregistre quand même :
+    // il peut attendre une variable de l'espace de travail.
+    editeurMasque_->dire(texte.isEmpty() ? QStringLiteral("Masque enregistré.")
+                                         : QStringLiteral("Masque enregistré, mais : ") + texte,
+                         !texte.isEmpty());
+}
+
+void FenetreSimulink::enregistrerMasque() {
+    const FicheMasque fiche = editeurMasque_->fiche();
+    const auto cellule = [](const QStringList& textes) {
+        QStringList ecrits;
+        for (const QString& t : textes) ecrits << chaineMatlab(t);
+        return QLatin1Char('{') + ecrits.join(QStringLiteral(", ")) + QLatin1Char('}');
+    };
+    QStringList parametres;
+    for (const auto& p : fiche.parametres) parametres << cellule(FicheMasque::parametreDit(p));
+    modifierSysteme(
+        ancreMasque_,
+        QStringLiteral("%1 = matlibre_sl_editeur_masque('poser', %1, %2, %3, {%4});")
+            .arg(cibleDe(ancreMasque_), chaineMatlab(fiche.bloc), cellule(fiche.reglagesDits()),
+                 parametres.join(QStringLiteral(", "))),
+        QStringLiteral("Masque de « %1 » enregistré.").arg(fiche.bloc));
+    editeurMasque_->noterEnregistre();
 }
 
 // Ctrl+E : les réglages de simulation du modèle, dans une boîte à volets.
