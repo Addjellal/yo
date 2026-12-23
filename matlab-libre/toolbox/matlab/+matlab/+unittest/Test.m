@@ -3,9 +3,10 @@ classdef Test < matlab.unittest.TestSuite
 %   Les éléments d'une suite (TestSuite.fromClass, testsuite) : Name, le
 %   nom du test (« Classe/methode »), ProcedureName (la méthode),
 %   TestClass (la classe, vide pour un script), BaseFolder (le dossier),
-%   Parameterization et SharedTestFixtures (vides : MatLibre n'a ni
-%   paramètres ni fixations partagées) et Tags (les TestTags de la
-%   classe et de la méthode).
+%   Parameterization (les matlab.unittest.parameters.Parameter du test,
+%   vide s'il n'en a pas), SharedTestFixtures (vide : MatLibre n'a pas de
+%   fixations partagées) et Tags (les TestTags de la classe et de la
+%   méthode).
 %
 %   Exemple :
 %      t = matlab.unittest.Test('Essai/test', 'test', 'Essai', pwd, {}, '');
@@ -17,15 +18,24 @@ classdef Test < matlab.unittest.TestSuite
         ProcedureName = ''
         TestClass = ''
         BaseFolder = ''
-        Parameterization = []
+        Parameterization = matlab.unittest.parameters.Parameter.empty(1, 0)
         SharedTestFixtures = []
         Tags = {}
     end
     properties (Hidden, SetAccess = immutable)
         Fichier = ''
+        % Ce qui distingue, dans une classe, les groupes que TestClassSetup
+        % encadre : « [generator=twister] », vide sans ClassSetupParameter.
+        CleClasse = ''
+        % La section d'un script : [partage debut fin fonctions], voir
+        % matlibre_lancerScript. Vide : le script entier.
+        Section = []
+        % Les poignées d'un test écrit en fonctions : Test, et setupOnce,
+        % setup, teardown, teardownOnce ([] s'il n'y en a pas).
+        Fonctions = []
     end
     methods
-        function t = Test(nom, procedure, classe, dossier, etiquettes, fichier)
+        function t = Test(nom, procedure, classe, dossier, etiquettes, fichier, complement)
             if nargin == 0
                 return;
             end
@@ -35,6 +45,22 @@ classdef Test < matlab.unittest.TestSuite
             t.BaseFolder = char(dossier);
             t.Tags = etiquettes;
             t.Fichier = char(fichier);
+            if nargin < 7
+                return;
+            end
+            % Parameterization, CleClasse, Section ou Fonctions.
+            for champ = reshape(fieldnames(complement), 1, [])
+                switch champ{1}
+                    case 'Parameterization'
+                        t.Parameterization = complement.Parameterization;
+                    case 'CleClasse'
+                        t.CleClasse = complement.CleClasse;
+                    case 'Section'
+                        t.Section = complement.Section;
+                    case 'Fonctions'
+                        t.Fonctions = complement.Fonctions;
+                end
+            end
         end
     end
 end

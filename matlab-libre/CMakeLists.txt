@@ -543,19 +543,22 @@ if(MATLIBRE_TESTS)
   add_test(NAME console_option_inconnue COMMAND matlibre --option-inconnue)
   set_tests_properties(console_option_inconnue PROPERTIES WILL_FAIL TRUE)
   # « --test » : reussit quand tous les tests passent ; echoue sur un
-  # fichier de tests en fonctions, que MatLibre ne sait pas lancer, et
+  # fichier de tests en fonctions dont la fonction principale echoue, et
   # quand aucun test ne tourne, au lieu de rendre 0 en silence.
   add_test(NAME console_test_reussi
            COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/espace/+essaitests)
+  add_test(NAME console_test_en_fonctions
+           COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/enfonctions)
   # Ces deux-la doivent echouer, et pour leur raison : echecAttendu.cmake
   # verifie le code de sortie et le message (WILL_FAIL seul rendrait vert
   # n'importe quel echec).
   set(arguments --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/enfonctions)
-  add_test(NAME console_test_en_fonctions
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/unittest/invalides)
+  add_test(NAME console_test_invalide
            COMMAND ${CMAKE_COMMAND} -DPROGRAMME=$<TARGET_FILE:matlibre> "-DARGUMENTS=${arguments}"
-                   "-DATTENDU=is a function-based test file"
+                   "-DATTENDU=Unable to get the tests of the file"
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/echecAttendu.cmake)
   file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/console_test_vide)
   set(arguments --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox --test
@@ -567,7 +570,8 @@ if(MATLIBRE_TESTS)
   # runtests est dans la toolbox : une construction hors de l'arbre ne la
   # retrouve pas depuis son executable, et --path n'ajoute pas ses
   # sous-dossiers.
-  set_tests_properties(console_test_reussi console_test_en_fonctions console_test_vide
+  set_tests_properties(console_test_reussi console_test_en_fonctions console_test_invalide
+    console_test_vide
     PROPERTIES ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
   if(UNIX)
     add_test(NAME console_silencieuse

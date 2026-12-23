@@ -1015,6 +1015,7 @@ void Analyseur::enteteFonction(FonctionUtilisateur& fonction) {
 
 std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     auto f = std::make_shared<FonctionUtilisateur>();
+    f->ligne = jeton().ligne;
     avancer();  // « function »
     enteteFonction(*f);
     std::string fonctionEnglobante = f->nom;
@@ -1227,6 +1228,9 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 else if (a.nom == "Abstract") attributsBloc.abstraite = a.vrai;
                 else if (a.nom == "SetObservable") attributsBloc.observable = a.vrai;
                 else if (a.nom == "GetObservable") attributsBloc.observableLecture = a.vrai;
+                else if (a.nom == "TestParameter" || a.nom == "MethodSetupParameter" ||
+                         a.nom == "ClassSetupParameter")
+                    attributsBloc.parametreTest = a.vrai ? a.nom : std::string();
                 else if (a.nom == "Access" || a.nom == "GetAccess" || a.nom == "SetAccess") {
                     if (!a.aNiveau) erreurSyntaxe("Invalid value for attribute '" + a.nom + "'.");
                     if (a.niveau.genre == Visibilite::Immuable && a.nom != "SetAccess")
@@ -1272,6 +1276,8 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                     modele.acces = a.niveau;
                 } else if (a.nom == "TestTags") {
                     modele.marques = a.textes;
+                } else if (a.nom == "ParameterCombination") {
+                    modele.combinaison = a.textes.empty() ? std::string() : a.textes[0];
                 } else if (a.vrai && !a.aNiveau && !a.autreValeur) {
                     modele.etiquettes.push_back(a.nom);
                 }
@@ -1282,6 +1288,7 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 f.scellee = modele.scellee;
                 f.etiquettes = modele.etiquettes;
                 f.marques = modele.marques;
+                f.combinaison = modele.combinaison;
                 if (statiques) c->statiques.push_back(f.nom);
                 c->ordreMethodes.push_back(f.nom);
             };

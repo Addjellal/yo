@@ -17,6 +17,11 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
 %      ok = matlab.unittest.internal.verifier('verifyTrue', {true}, 0)   % 1
 %
 %   Voir aussi MATLAB.UNITTEST.TESTCASE.
+    if strcmp(nomComplet, 'texteDiagnostic')
+        % Les lignes d'un diagnostic, pour LOG : elles viennent dans OK.
+        reussi = texteDiagnostic(exigerDiagnostic(args{1}));
+        return;
+    end
     nom = nomComplet;
     for prefixe = {'fatalAssert', 'assert', 'assume', 'verify'}
         if strncmp(nomComplet, prefixe{1}, numel(prefixe{1}))
@@ -201,6 +206,10 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
                                                              strcmp(nom, 'WarningFree'), nsorties);
         case 'ReturnsTrue'
             [reussi, cadre] = verifierRenvoi(valeurs{1});
+        case 'SameHandle'
+            [reussi, cadre] = memesPoignees(valeurs{1}, valeurs{2});
+        case 'That'
+            [reussi, cadre] = matlab.unittest.internal.contraindre(valeurs{1}, valeurs{2});
         otherwise
             error('MatLibre:unittest:qualificationInconnue', ...
                   'MatLibre does not provide the qualification ''%s''.', nomComplet);
@@ -212,6 +221,31 @@ function [reussi, cadre, test, sorties] = verifier(nomComplet, args, nsorties)
     else
         test = texteDiagnostic(test);
     end
+end
+
+function [ok, r] = memesPoignees(a, e)
+% verifySameHandle : même taille, et les mêmes objets terme à terme.
+    r = {};
+    ok = false;
+    if ~isobject(a) || ~isa(a, 'handle')
+        r = {'--> The value must be an instance of the expected type.', '    ', ...
+             '    Actual Class:', ['        ' class(a)], '    Expected Type:', ...
+             '        handle'};
+    elseif ~isequal(size(a), size(e))
+        r = [{'--> Sizes do not match.', '    '}, bloc('Actual size', size(a), '    '), ...
+             bloc('Expected size', size(e), '    ')];
+    else
+        memes = isa(e, 'handle') && all(reshape(a == e, [], 1));
+        if memes
+            ok = true;
+            return;
+        elseif isscalar(a)
+            r = {'--> Values do not refer to the same handle.'};
+        else
+            r = {'--> Some elements in the handle array refer to the wrong handle.'};
+        end
+    end
+    r = [r, {''}, bloc('Actual Value', a, ''), bloc('Expected Handle Object', e, '')];
 end
 
 % ------------------------------------------------------------ égalité
@@ -484,7 +518,8 @@ function [ok, cadre, sorties] = verifierErreur(f, attendu, n)
     end
     rapport = {};
     cadreTests = fileparts(fileparts(mfilename('fullpath')));
-    if ~isempty(err.stack) && ~strncmp(err.stack(1).file, cadreTests, numel(cadreTests))
+    if ~isempty(err.stack) && ~strcmp(err.stack(1).name, 'verifierErreur') && ...
+            ~strncmp(err.stack(1).file, cadreTests, numel(cadreTests))
         rapport{end + 1} = sprintf('Error using %s (line %d)', err.stack(1).name, ...
                                    err.stack(1).line);
     end
@@ -497,8 +532,9 @@ function [ok, cadre, sorties] = verifierErreur(f, attendu, n)
 end
 
 function [ok, cadre, sorties] = verifierAvertissement(f, attendus, aucun, n)
-% MatLibre ne voit que le dernier avertissement émis par F (lastwarn) ;
-% ils ne s'affichent pas pendant la vérification.
+% Les avertissements que F émet, muets pendant la vérification : tous les
+% identifiants attendus doivent en être, les autres sont ignorés (page
+% « verifyWarning »).
     sorties = cell(1, n);
     cadre = {};
     if ~isa(f, 'function_handle')
@@ -507,7 +543,7 @@ function [ok, cadre, sorties] = verifierAvertissement(f, attendus, aucun, n)
         return;
     end
     etat = warning('off', 'all');
-    lastwarn('');
+    ecoute = matlibre_avertissements('debut');
     try
         if n == 0
             f();
@@ -516,33 +552,39 @@ function [ok, cadre, sorties] = verifierAvertissement(f, attendus, aucun, n)
         end
     catch err
         warning(etat);
+        matlibre_avertissements('fin', ecoute);
         rethrow(err);
     end
     warning(etat);
-    [message, identifiant] = lastwarn;
-    emis = ~(isempty(message) && isempty(identifiant));
+    [identifiants, messages] = matlibre_avertissements('fin', ecoute);
+    emis = ~isempty(identifiants);
     if aucun
         ok = ~emis;
         cadre = {};
         if ~ok
-            cadre = [{'--> The function issued warnings.', '    ', '    Warnings Issued:', ...
-                      ['        --> Identifier: "' identifiant '"'], ...
-                      ['            Message: ' message], ''}, fonctionEvaluee(f)];
+            cadre = {'--> The function issued warnings.', '    ', '    Warnings Issued:'};
+            for k = 1:numel(identifiants)
+                cadre = [cadre, {['        --> Identifier: "' identifiants{k} '"'], ...
+                                 ['            Message: ' messages{k}]}]; %#ok<AGROW>
+            end
+            cadre = [cadre, {''}, fonctionEvaluee(f)];
         end
         return;
     end
-    ok = emis && all(strcmp(attendus, identifiant));
+    ok = emis && all(ismember(attendus, identifiants));
     if ok
         return;
     end
-    lignesAttendues = cellfun(@(id) ['        --> ''' id ''''], attendus, 'UniformOutput', false);
+    enLignes = @(ids) cellfun(@(id) ['        --> ''' id ''''], reshape(ids, 1, []), ...
+                              'UniformOutput', false);
+    lignesAttendues = enLignes(attendus);
     if ~emis
         cadre = [{'--> The function handle did not issue any warnings.', '    ', ...
                   '    Expected Warning(s):'}, lignesAttendues];
     else
         cadre = [{'--> The function handle did not issue the expected warning(s).', '    ', ...
-                  '    Actual Warning(s):', ['        --> ''' identifiant ''''], ...
-                  '    Expected Warning(s):'}, lignesAttendues];
+                  '    Actual Warning(s):'}, enLignes(identifiants), ...
+                 {'    Expected Warning(s):'}, lignesAttendues];
     end
     cadre = [cadre, {''}, fonctionEvaluee(f)];
 end
@@ -592,9 +634,11 @@ end
 function d = exigerDiagnostic(d)
 % Le diagnostic de l'appelant : un texte, ou une fonction ; il est gardé
 % tel quel et ne s'évalue qu'en cas d'échec.
-    if ~(ischar(d) || isstring(d) || isa(d, 'function_handle'))
+    if ~(ischar(d) || isstring(d) || isa(d, 'function_handle') || ...
+            isa(d, 'matlab.automation.diagnostics.Diagnostic'))
         error('MatLibre:unittest:diagnostic', ...
-              'MatLibre takes a diagnostic as text or as a function handle.');
+              ['MatLibre takes a diagnostic as text, as a function handle or as a ' ...
+               'Diagnostic object.']);
     end
     d = {d};
 end
@@ -604,6 +648,9 @@ function lignes = texteDiagnostic(d)
 % quand on la lance (« the same as the text displayed at the command
 % prompt when MATLAB runs the function »).
     d = d{1};
+    if isa(d, 'matlab.automation.diagnostics.Diagnostic')
+        d = d.DiagnosticText;
+    end
     if isa(d, 'function_handle')
         d = strtrim(evalc('feval(d)'));
     elseif isstring(d)

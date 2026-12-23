@@ -4,14 +4,17 @@ function resultats = runtests(varargin)
 %   RUNTESTS(TESTS) ceux qu'on nomme : un dossier, un fichier, une classe
 %   de test (dérivée de matlab.unittest.TestCase), « Classe/methode », ou
 %   une cellule de ceux-là. Dans un dossier, une classe de test se prend
-%   quel que soit son nom, un script si son nom commence ou finit par
-%   « test » ; un script est un test, qu'une erreur ou un assert fait
-%   échouer.
-%   RUNTESTS(..., Name=N, ProcedureName=P, Tag=T, BaseFolder=D) filtre
-%   (jokers * et ?), IncludeSubfolders=true descend dans les sous-dossiers.
-%   Un fichier de tests écrits en fonctions (functiontests), que MatLibre
-%   ne sait pas lancer, vaut un avertissement par fichier ;
-%   InvalidFileFoundAction="error" en fait une erreur. Un échec ne lève
+%   quel que soit son nom, un script ou un fichier de tests écrits en
+%   fonctions (FUNCTIONTESTS) si son nom commence ou finit par « test ».
+%   Chaque section « %% » d'un script est un test, qu'une erreur ou un
+%   assert fait échouer ; ce qui précède la première prépare les variables
+%   que tous reçoivent.
+%   RUNTESTS(..., Name=N, ProcedureName=P, Tag=T, BaseFolder=D,
+%   ParameterProperty=Q, ParameterName=V) filtre (jokers * et ?),
+%   IncludeSubfolders=true descend dans les sous-dossiers. Un fichier de
+%   tests en fonctions dont la fonction principale échoue vaut un
+%   avertissement ; InvalidFileFoundAction="error" en fait une erreur. Un
+%   échec ne lève
 %   pas d'erreur : ASSERTSUCCESS(RUNTESTS(...)) en lève une, pour une
 %   intégration continue.
 %

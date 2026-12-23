@@ -158,9 +158,12 @@ struct AttributsPropriete {
     bool observable = false;            // SetObservable : PreSet et PostSet
     bool observableLecture = false;     // GetObservable : PreGet et PostGet
     std::string definisseur;            // la classe qui la déclare
+    // TestParameter, MethodSetupParameter ou ClassSetupParameter : un
+    // paramètre des tests de matlab.unittest. Vide pour toute autre.
+    std::string parametreTest;
     bool parDefaut() const {
         return lecture.publique() && ecriture.publique() && !constante && !cachee &&
-               !abstraite && !observable && !observableLecture;
+               !abstraite && !observable && !observableLecture && parametreTest.empty();
     }
 };
 
@@ -248,6 +251,11 @@ struct FonctionUtilisateur {
     bool cachee = false, scellee = false;
     std::vector<std::string> etiquettes;
     std::vector<std::string> marques;   // TestTags = {...}
+    std::string combinaison;            // ParameterCombination = '...'
+    int ligne = 0;                      // celle du mot « function »
+    // La première fonction d'un fichier de fonctions : localfunctions ne la
+    // compte pas parmi les fonctions locales.
+    bool principale = false;
     // Pour un constructeur : appelle-t-il « obj@Parent » ? Calculé une fois
     // par parent, sous le verrou de Communs.cpp.
     mutable std::map<std::string, bool> appelleParent;

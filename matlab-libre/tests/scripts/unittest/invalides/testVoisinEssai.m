@@ -2,5 +2,5 @@
 %   Pour test_unittest : il passe.
 %
 %   Exemple :
-%      % runtests('enfonctions')
+%      % runtests('invalides')
 assert(1 + 1 == 2);

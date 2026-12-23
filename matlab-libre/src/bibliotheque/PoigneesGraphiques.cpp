@@ -1493,8 +1493,7 @@ bool ecrireRacine(Interpreteur& it, const std::string& nom, const Valeur& v) {
         const std::string id = "MatLibre:graphics:DefaultsIgnored";
         const std::string message =
             "Graphics defaults are not supported: '" + nom + "' has no effect.";
-        it.dernierAvertissement = message;
-        it.dernierAvertissementId = id;
+        it.noterAvertissement(message, id);
         if (it.avertissementsActifs && !it.avertissementsEteints.count(id))
             it.erreurSortie() << "Warning: " << message << "\n";
         return true;

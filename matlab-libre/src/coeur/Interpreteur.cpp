@@ -896,6 +896,7 @@ std::shared_ptr<FonctionUtilisateur> Interpreteur::chargerFichier(const std::str
         return f;
     }
     u.fonctions[0]->aide = aideDepuisSource(source);
+    u.fonctions[0]->principale = true;
     // Un fichier d'un dossier « @C » à côté du classdef de C est une
     // méthode de C à part entière : elle a accès aux membres restreints de
     // sa classe, comme celles écrites dans le classdef.
@@ -2035,7 +2036,6 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     // pile se mesure aussi à chaque texte exécuté.
     exigerPile((int)piles_.size() + niveauExecution_);
     GardeNiveau niveau(niveauExecution_);
-    UniteCompilee u = compiler(source, origine);
     // Les lignes du texte d'un « eval » ne sont pas celles du fichier : la
     // pile d'une erreur nomme la ligne de l'appel.
     struct GardeLigne {
@@ -2046,6 +2046,7 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
             if (rang && cadres.size() >= rang) cadres[rang - 1].ligne = ligne;
         }
     } gardeLigne{cadres, cadres.size(), cadres.empty() ? 0 : cadres.back().ligne};
+    UniteCompilee u = compiler(source, origine);
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions, origine[0] == '<' ? std::string() : origine);
         retenirClasse(c);
@@ -2078,10 +2079,11 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
 }
 
 void Interpreteur::executerFichier(const std::string& fichier,
-                                   const std::vector<Valeur>& arguments) {
+                                   const std::vector<Valeur>& arguments,
+                                   const std::string* texte) {
     suivreInterruption();
     GardeNiveau niveau(niveauExecution_);
-    std::string source = lireFichier(fichier);
+    std::string source = texte ? *texte : lireFichier(fichier);
     // mfilename doit pouvoir nommer le fichier en cours d'exécution.
     std::string precedent = fichierCourant;
     // Absolu : un script qui change de dossier ne doit pas perdre le sien.
@@ -2132,6 +2134,7 @@ void Interpreteur::executerFichier(const std::string& fichier,
         }
     } else if (!u.fonctions.empty()) {
         std::vector<Valeur> args = arguments;
+        u.fonctions[0]->principale = true;
         appelerUtilisateur(u.fonctions[0], args, 0);
     }
 }
