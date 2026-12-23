@@ -3410,7 +3410,8 @@ end
             // s'y retrouver, sans quoi la souris et le clavier ne
             // travailleraient pas sur le meme modele.
             QString commandeVue;
-            QObject::connect(simulink, &FenetreSimulink::commandeDemandee,
+            QObject ecoute;   // debranche a la fin du bloc, avant COMMANDEVUE
+            QObject::connect(simulink, &FenetreSimulink::commandeDemandee, &ecoute,
                              [&commandeVue](const QString& c) { commandeVue = c; });
             ToileSimulink* toile = simulink->toile();
             simulink->resize(1180, 780);
