@@ -2036,6 +2036,16 @@ void Interpreteur::executerTexte(const std::string& source, const std::string& o
     exigerPile((int)piles_.size() + niveauExecution_);
     GardeNiveau niveau(niveauExecution_);
     UniteCompilee u = compiler(source, origine);
+    // Les lignes du texte d'un « eval » ne sont pas celles du fichier : la
+    // pile d'une erreur nomme la ligne de l'appel.
+    struct GardeLigne {
+        std::vector<CadreErreur>& cadres;
+        std::size_t rang;
+        int ligne;
+        ~GardeLigne() {
+            if (rang && cadres.size() >= rang) cadres[rang - 1].ligne = ligne;
+        }
+    } gardeLigne{cadres, cadres.size(), cadres.empty() ? 0 : cadres.back().ligne};
     for (auto& c : u.classes) {
         relierClasse(c, u.fonctions, origine[0] == '<' ? std::string() : origine);
         retenirClasse(c);
@@ -2748,27 +2758,24 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                      : Valeur::structureVide();
                 err.poserChamp("identifier", Valeur::texte(e.identifiant));
                 err.poserChamp("message", Valeur::texte(e.message));
-                // « err.stack » de MATLAB : un cadre par appel traverse, du
-                // plus profond au plus haut, avec son fichier et sa ligne.
+                // « err.stack » : un cadre par appel, du plus profond au plus
+                // haut — ceux que l'erreur a traverses, puis ceux qui
+                // tournent encore, a commencer par la fonction du « try ».
+                std::vector<CadreErreur> suite = e.pile;
+                suite.insert(suite.end(), cadres.rbegin(), cadres.rend());
+                suite.erase(std::remove_if(suite.begin(), suite.end(),
+                                           [](const CadreErreur& c) { return c.nom.empty(); }),
+                            suite.end());
                 Valeur pile = Valeur::structureVide();
                 pile.st = std::make_shared<ChampsStructure>();
                 pile.st->ordre = {"file", "name", "line"};
-                std::size_t cadresErreur = e.pile.size();
-                pile.dims = {1, (int)std::max<std::size_t>(cadresErreur, 1)};
+                pile.dims = {(int)suite.size(), 1};
                 for (const auto& champ : pile.st->ordre)
-                    pile.st->champs[champ] =
-                        std::vector<Valeur>(std::max<std::size_t>(cadresErreur, 1),
-                                            Valeur::vide());
-                if (cadresErreur == 0) {
-                    pile.st->champs["file"][0] = Valeur::texte("");
-                    pile.st->champs["name"][0] = Valeur::texte(portee().nomFonction);
-                    pile.st->champs["line"][0] = Valeur::scalaire(n->ligne);
-                } else {
-                    for (std::size_t k = 0; k < cadresErreur; ++k) {
-                        pile.st->champs["file"][k] = Valeur::texte(e.pile[k].fichier);
-                        pile.st->champs["name"][k] = Valeur::texte(e.pile[k].nom);
-                        pile.st->champs["line"][k] = Valeur::scalaire(e.pile[k].ligne);
-                    }
+                    pile.st->champs[champ] = std::vector<Valeur>(suite.size(), Valeur::vide());
+                for (std::size_t k = 0; k < suite.size(); ++k) {
+                    pile.st->champs["file"][k] = Valeur::texte(suite[k].fichier);
+                    pile.st->champs["name"][k] = Valeur::texte(suite[k].nom);
+                    pile.st->champs["line"][k] = Valeur::scalaire(suite[k].ligne);
                 }
                 err.poserChamp("stack", pile);
                 err.classe = Classe::Objet;

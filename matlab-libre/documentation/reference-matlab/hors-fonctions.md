@@ -251,6 +251,12 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   MATLAB. `clear classes` et `clear C` font réévaluer (la seconde oublie
   aussi les classes qui dérivent de `C`), comme un fichier de classe
   réécrit, relu à la réindexation suivante (`rehash`, `addpath`, un
+- **`err.stack`** : une structure N×1 (`file`, `name`, `line`), le lieu de
+  l'erreur d'abord, puis ses appelants jusqu'au script lancé, celui du
+  `try` compris (page « MException », « N represents the depth of the call
+  stack »). Une erreur née à la ligne de commande, ce dont la page ne dit
+  rien, donne une pile 0×1. Un `eval` ou un `evalc` compte à la ligne de
+  son appel. `rethrow` refait la pile au lieu de garder la première.
   fichier enregistré dans le bureau) ; un fichier modifié par un autre
   programme n'est relu qu'alors (dans le dossier courant, quand son nom
   est appelé après une autre commande), et non au retour à l'invite comme

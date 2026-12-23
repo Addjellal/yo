@@ -405,6 +405,15 @@ catch e
     assert(~isempty(strfind(e.stack(2).name, 'profondEnErreur')));
     assert(e.stack(2).line > e.stack(1).line - 100);
 end
+% Un eval ou un evalc ne deplace pas la ligne ou l'erreur se rapporte.
+try
+    error(evalc('disp(1)'));
+catch e
+    lignesDuTest = strsplit(fileread([mfilename('fullpath') '.m']), newline, ...
+                            'CollapseDelimiters', false);
+    assert(contains(lignesDuTest{e.stack(1).line}, 'error(evalc('));
+    assert(size(e.stack, 2) == 1 && strcmp(e.stack(1).file, [mfilename('fullpath') '.m']));
+end
 
 % « (a)(b) » : une multiplication oubliee. MATLAB le refuse a l'analyse ;
 % on rendait « Index in position 1 is invalid », qui ne designe rien.
