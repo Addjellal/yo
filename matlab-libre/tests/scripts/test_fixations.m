@@ -125,7 +125,7 @@ assert(isequal(journalTests, {'setup d', 'setup ratee', 'rangement ratee', 'tear
                               'second d', 'premier d'}), 'aucun test ne tourne');
 % Une classe qui en sort, et dont la fixation partagée s'efface, laisse la
 % suivante chez elle.
-r = run(lanceur, testsuite({'SortieEssai', 'SortieSuiteEssai'}));
+r = run(lanceur, testsuite({'SortieEssai', 'SortieDeuxEssai', 'SortieSuiteEssai'}));
 assert(all([r.Passed]), 'le dossier de la classe suivante');
 % Un test qui garde sa fixation se détruit quand même après l'exécution.
 journalTests = {};

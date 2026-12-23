@@ -188,8 +188,18 @@ function lancerGroupe(s, indices)
     end
     entrerDossier(s, t.BaseFolder);
     installerPartagees(s, t, indices);
+    % Une classe qui change de dossier n'y laisse ni la suivante ni les
+    % fixations partagées : Windows refuse d'effacer le dossier courant.
+    depart = pwd;
+    retour = onCleanup(@() revenir(depart)); %#ok<NASGU>
     etape(s, 'runTestClass', nomAffiche, indices, ...
           @() lancerClasse(s, indices, nomClasse, nomAffiche));
+end
+
+function revenir(dossier)
+    if isfolder(dossier)
+        cd(dossier);
+    end
 end
 
 function entrerDossier(s, dossier)
@@ -265,7 +275,7 @@ function installerPartagees(s, t, indices)
     end
     retirerPartagees(s, garder);
     if isempty(s.Partagees) && ~isempty(s.RetourDossier)
-        cd(s.Dossier);   % la classe d'avant a pu en sortir
+        cd(s.Dossier);   % une fixation a pu en sortir
     end
     for d = 1:numel(demandees)
         if ~isempty(s.DuGroupe{d})
