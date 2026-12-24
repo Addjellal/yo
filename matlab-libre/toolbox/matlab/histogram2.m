@@ -27,8 +27,6 @@ function [n, bordsX, bordsY] = histogram2(x, y, varargin)
     imagesc([centresX(1) centresX(end)], [centresY(1) centresY(end)], n');
     axis('xy');
     colorbar();
-    xlabel('x');
-    ylabel('y');
     if nargout == 0
         clear n bordsX bordsY;
     end
