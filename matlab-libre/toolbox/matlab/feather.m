@@ -34,7 +34,7 @@ function H = feather(u, v, style)
     n = numel(u);
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     H = plot([0.5, n + 0.5], [0 0], 'Color', [0.7 0.7 0.7]);

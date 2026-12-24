@@ -59,7 +59,7 @@ function H = pie(x, decoller, etiquettes)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     H = [];

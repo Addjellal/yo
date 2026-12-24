@@ -41,7 +41,7 @@ function [H, effectifs, centres] = rose(theta, classes)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
         matlibre_grille_polaire(max(effectifs));
     end
     hold('on');

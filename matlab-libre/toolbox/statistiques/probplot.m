@@ -49,7 +49,7 @@ function H = probplot(loi, y, varargin)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     H = [];

@@ -30,7 +30,7 @@ function comet(x, y, queue)
     debutQueue = max(1, n - round(queue * n));
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     plot(x, y, 'Color', [0.6 0.6 0.85]);

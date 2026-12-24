@@ -36,7 +36,7 @@ function H = compass(u, v, style)
     rayons = sqrt(u .^ 2 + v .^ 2);
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
         matlibre_grille_polaire(max(rayons));
     end
     hold('on');

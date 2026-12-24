@@ -22,6 +22,49 @@ std::shared_ptr<Axes> ajouterAxes(Figure& f) {
     return a;
 }
 
+void effacerTraces(Axes& a) {
+    // La légende suit les tracés (« automatically updates when you add or
+    // delete data series », page legend) : les noms donnés aux tracés qui
+    // restent les suivent.
+    std::vector<std::string> noms;
+    std::vector<int> restent;
+    std::vector<Serie> gardees;
+    if (a.deuxOrdonnees) {
+        for (const auto& e : entreesLegende(a))
+            if (a.series[e.serie].cote != a.coteActif) {
+                noms.push_back(e.texte);
+                restent.push_back(a.series[e.serie].identifiant);
+            }
+        for (auto& s : a.series)
+            if (s.cote != a.coteActif) gardees.push_back(std::move(s));
+    }
+    if (!a.legende.empty()) a.legende = std::move(noms);
+    if (!a.seriesLegende.empty()) a.seriesLegende = std::move(restent);
+    a.series = std::move(gardees);
+    a.rangCouleurImpose = 0;
+}
+
+void remettreAxe(Axes& a, const Figure& f) {
+    Axes neuf;
+    neuf.identifiant = a.identifiant;
+    neuf.application = a.application;
+    // Les numéros des tracés ne resservent pas : une poignée d'avant ne
+    // désigne jamais un tracé d'après.
+    neuf.prochaineSerie = a.prochaineSerie;
+    neuf.ordreCouleurs = f.ordreCouleurs;
+    neuf.rangee = a.rangee;
+    neuf.colonne = a.colonne;
+    neuf.position = a.position;
+    neuf.positionFin = a.positionFin;
+    neuf.unites = a.unites;
+    neuf.positionManuelle = a.positionManuelle;
+    neuf.posGauche = a.posGauche;
+    neuf.posBas = a.posBas;
+    neuf.posLargeur = a.posLargeur;
+    neuf.posHauteur = a.posHauteur;
+    a = std::move(neuf);
+}
+
 std::shared_ptr<Figure> figureCourante(Interpreteur& it) {
     if (it.figureCourante == 0 || !it.figures.count(it.figureCourante)) {
         int numero = it.figureCourante ? it.figureCourante : 1;

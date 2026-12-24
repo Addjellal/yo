@@ -182,25 +182,30 @@ ZTICKLABELS  Textes des graduations de l'axe des z.
 
 ### cla
 CLA  Vide l'axe courant.
-    CLA efface les courbes, le titre, les étiquettes, la légende et les
-    graduations imposées de l'axe courant, sans toucher aux autres axes de
-    la figure ni à la figure elle-même. C'est ce qu'il faut pour redessiner
-    une case d'un SUBPLOT.
+    CLA efface les tracés de l'axe courant et garde le reste : son titre,
+    ses étiquettes, ses limites et ses autres réglages. Le tracé suivant
+    reprend la première couleur. Sous YYAXIS, seul le côté actif se vide.
+    CLA RESET efface les tracés et rend aussi à l'axe ses réglages par
+    défaut, sauf sa place et son unité.
+    CLA(AX) et CLA(AX,'reset') visent l'axe AX au lieu de l'axe courant.
 
     CLF, lui, vide toute la figure ; CLOSE la ferme.
 
     Syntaxe
        cla
+       cla reset
        cla(ax)
+       cla(ax,'reset')
 
     Exemples
        figure
-       subplot(1, 2, 1); plot(1:10); title('a effacer');
-       subplot(1, 2, 2); plot(10:-1:1); title('a garder');
-       subplot(1, 2, 1); cla;
+       plot(1:10); title('mesures');
+       cla                      % la courbe part, le titre reste
+       plot(10:-1:1);           % le titre part : hold est à off
+       cla reset
        close
 
-    Voir aussi CLF, CLOSE, HOLD, SUBPLOT.
+    Voir aussi CLF, CLOSE, HOLD, NEWPLOT, SUBPLOT.
 
 ### area
 AREA  Aire sous une courbe.

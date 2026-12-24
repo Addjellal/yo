@@ -432,11 +432,13 @@ assert(strcmp(ylim('mode'), 'auto') && isequal(ylim(), [1 3]));
 xlim(gca, [1 4]);
 assert(isequal(xlim(gca), [1 4]));
 
-% « cla » vide l'axe courant, et lui seul.
+% « cla reset » vide l'axe courant, et lui seul ; « cla » garde le titre.
 figure
 subplot(1, 2, 1); plot(1:10); title('a effacer');
 subplot(1, 2, 2); plot(10:-1:1); title('a garder');
 subplot(1, 2, 1); cla;
+assert(~isempty(strfind(matlibre_svg(), 'a effacer')));
+cla reset;
 svgApresCla = matlibre_svg();
 assert(isempty(strfind(svgApresCla, 'a effacer')));
 assert(~isempty(strfind(svgApresCla, 'a garder')));

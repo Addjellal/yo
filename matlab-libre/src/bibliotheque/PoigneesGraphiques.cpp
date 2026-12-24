@@ -43,6 +43,19 @@ const char* CLASSE_RACINE = "matlab.ui.Root";
 
 bool lireMarche(const Valeur& v, const std::string& nom);
 
+// Une valeur de NextPlot, sans casse, parmi celles que l'objet accepte.
+std::string suiteTraceDepuis(const Valeur& v, std::initializer_list<const char*> permises) {
+    std::string s = v.estTexte() || v.estChaine() ? v.versTexte() : std::string();
+    for (auto& c : s) c = (char)std::tolower((unsigned char)c);
+    std::string liste;
+    for (const char* p : permises) {
+        if (s == p) return s;
+        liste += std::string(liste.empty() ? "'" : ", '") + p + "'";
+    }
+    erreur("MATLAB:datatypes:InvalidEnumValueFor",
+           "Error setting property 'NextPlot'. Value must be one of: " + liste + ".");
+}
+
 Valeur poignee(const char* classe, int figure, int axe) {
     Valeur v = Valeur::structureVide();
     v.poserChamp("NumeroFigure", Valeur::scalaire(figure));
@@ -385,6 +398,13 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "XGrid") || memeNom(nom, "YGrid")) { a->grille = vraiDe(v); return true; }
     if (memeNom(nom, "Box")) { a->boite = vraiDe(v); return true; }
     if (memeNom(nom, "Visible")) { a->axesVisibles = lireMarche(v, "Visible"); return true; }
+    if (memeNom(nom, "NextPlot")) {
+        const std::string suite =
+            suiteTraceDepuis(v, {"add", "replace", "replaceall", "replacechildren"});
+        a->tenir = suite == "add";
+        if (!a->tenir) a->suiteTrace = suite;
+        return true;
+    }
     if (memeNom(nom, "FontSize")) { a->taillePolice = v.scal(); return true; }
     if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
         auto b = versVecteur(v);
@@ -1172,6 +1192,10 @@ bool ecrireFigure(Interpreteur& it, const Valeur& p, const std::string& nom,
                "Invalid value for 'CurrentAxes' property. Specify an axes of the figure.");
     }
     if (memeNom(nom, "NumberTitle")) { f->titreNumero = lireMarche(v, nom); return true; }
+    if (memeNom(nom, "NextPlot")) {
+        f->suiteTrace = suiteTraceDepuis(v, {"add", "new", "replace", "replacechildren"});
+        return true;
+    }
     if (memeNom(nom, "Visible")) { f->visible = lireMarche(v, nom); return true; }
     if (memeNom(nom, "Tag")) { f->etiquette = v.versTexte(); return true; }
     if (memeNom(nom, "UserData")) { f->donneesUtilisateur = v; return true; }
@@ -1345,6 +1369,10 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     if (memeNom(nom, "XGrid") || memeNom(nom, "YGrid")) { sortie = marche(a->grille); return true; }
     if (memeNom(nom, "Box")) { sortie = marche(a->boite); return true; }
     if (memeNom(nom, "Visible")) { sortie = marche(a->axesVisibles); return true; }
+    if (memeNom(nom, "NextPlot")) {
+        sortie = Valeur::texte(a->tenir ? "add" : a->suiteTrace);
+        return true;
+    }
     if (memeNom(nom, "FontSize")) { sortie = Valeur::scalaire(a->taillePolice); return true; }
     if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
         // La position est rendue a la façon de MATLAB : gauche, bas,
@@ -1423,6 +1451,7 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
         return true;
     }
     if (memeNom(nom, "NumberTitle")) { sortie = marche(f->titreNumero); return true; }
+    if (memeNom(nom, "NextPlot")) { sortie = Valeur::texte(f->suiteTrace); return true; }
     if (memeNom(nom, "Visible")) { sortie = marche(f->visible); return true; }
     if (memeNom(nom, "Tag")) { sortie = Valeur::texte(f->etiquette); return true; }
     if (memeNom(nom, "UserData")) { sortie = f->donneesUtilisateur; return true; }

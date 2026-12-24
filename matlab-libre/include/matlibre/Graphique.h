@@ -238,7 +238,11 @@ struct Axes {
     int prochaineSerie = 0;
     std::string titre, etiquetteX, etiquetteY, etiquetteZ;
     bool grille = false;
+    // « NextPlot » : TENIR, c'est 'add' (« hold on ») ; sinon SUITETRACE dit
+    // ce que fait le tracé suivant — 'replace', le défaut, 'replaceall' ou
+    // 'replacechildren', le défaut d'un « uiaxes ».
     bool tenir = false;
+    std::string suiteTrace = "replace";
     bool logX = false, logY = false;
     bool limitesManuellesX = false, limitesManuellesY = false;
     double xmin = 0, xmax = 1, ymin = 0, ymax = 1;
@@ -605,6 +609,8 @@ struct Figure {
     // L'outil de la souris dans la fenêtre : « zoom », « pan »,
     // « rotate3d », ou vide — les gestes par défaut. « zoom on » le pose.
     std::string outilSouris;
+    // « NextPlot » : 'add' (le défaut), 'new', 'replace', 'replacechildren'.
+    std::string suiteTrace = "add";
     // Les contrôles et conteneurs de la figure (« uicontrol », « uipanel »,
     // « uibuttongroup »), dans l'ordre de création.
     std::vector<Controle> controles;
@@ -864,5 +870,11 @@ ImageRVB tramerFigure(const Figure& figure, double echelle,
 std::string encoderPNG(const ImageRVB& image);
 std::shared_ptr<Figure> figureCourante(Interpreteur& it);
 std::shared_ptr<Axes> axesCourants(Interpreteur& it);
+// Ce que fait « cla » : les tracés partent (ceux du côté actif, sous
+// « yyaxis »), les réglages et les textes de l'axe restent.
+void effacerTraces(Axes& a);
+// Ce que fait « cla reset » : l'axe redevient neuf, sauf sa place, son unité
+// et son numéro.
+void remettreAxe(Axes& a, const Figure& f);
 
 }  // namespace matlibre

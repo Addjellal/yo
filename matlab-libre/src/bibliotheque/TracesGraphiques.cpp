@@ -359,32 +359,43 @@ int ajouterSerie(Interpreteur& it, Serie s) {
     return identifiant;
 }
 
+// Vrai tant qu'un tracé vise un axe donné, « plot(ax, ...) » : la figure de
+// cet axe n'a pas à être vidée ni remplacée d'après son NextPlot.
+int axesVises = 0;
+
+// Prépare la figure et l'axe courants à un nouveau tracé, comme le dit la
+// page newplot : NextPlot de la figure d'abord, celui de l'axe ensuite.
 void nouveauTrace(Interpreteur& it) {
-    auto a = axesCourants(it);
-    if (!a->tenir && a->deuxOrdonnees) {
-        // Sous « yyaxis », un tracé ne remplace que ceux de son côté.
-        std::vector<Serie> gardees;
-        for (auto& s : a->series)
-            if (s.cote != a->coteActif) gardees.push_back(std::move(s));
-        a->series = std::move(gardees);
-        return;
+    if (!axesVises) {
+        const std::string suite = figureCourante(it)->suiteTrace;
+        if (suite == "new") it.appeler("figure", {}, 0);
+        else if (suite == "replacechildren") it.appeler("clf", {}, 0);
+        else if (suite == "replace") it.appeler("clf", {Valeur::texte("reset")}, 0);
+        if (suite != "add" && suite != "new") figureCourante(it)->suiteTrace = "add";
     }
-    if (!a->tenir) {
-        a->series.clear();
-        a->legendeVisible = false;
-        a->legende.clear();
-        // Un tracé plan qui remplace un tracé de l'espace revient à la vue
-        // de dessus, et sans la grille que l'espace avait posée.
-        if (vueEspace(*a)) {
-            a->azimut = 0;
-            a->elevation = 90;
-            a->grille = false;
+    auto f = figureCourante(it);
+    auto a = axesCourants(it);
+    if (a->tenir) return;
+    if (a->suiteTrace == "replacechildren") {
+        effacerTraces(*a);
+    } else if (a->deuxOrdonnees && a->suiteTrace == "replace") {
+        // « replace » ne touche que le côté actif ; « replaceall », les deux.
+        effacerTraces(*a);
+        if (a->coteActif == 1) {
+            a->limitesManuellesYDroite = false;
+            a->logYDroite = false;
+            a->ticksYDroite.clear();
+            a->etiquettesTicksYDroite.clear();
+            a->etiquetteYDroite.clear();
+        } else {
+            a->limitesManuellesY = false;
+            a->logY = false;
+            a->ticksY.clear();
+            a->etiquettesTicksY.clear();
+            a->etiquetteY.clear();
         }
-        a->limitesManuellesZ = false;
-        // L'ordre des couleurs posé sur l'axe seul ne survit pas à un tracé
-        // sans « hold on » (page Axes Properties, ColorOrder).
-        a->ordreCouleurs = figureCourante(it)->ordreCouleurs;
-        a->rangCouleurImpose = 0;
+    } else {
+        remettreAxe(*a, *f);
     }
 }
 
@@ -427,19 +438,12 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
     exigerArguments(args, 1, 0, "plot");
     nouveauTrace(it);
     auto axes = axesCourants(it);
-    // Sous « hold on », un plot garde l'échelle de l'axe, comme dans
-    // MATLAB : semilogy puis plot restait sinon en échelle linéaire.
-    if (axes->deuxOrdonnees && axes->coteActif == 1) {
-        // L'échelle logarithmique d'un tracé de droite est celle de droite.
-        axes->logX = axes->logX || logX;
-        axes->logYDroite = logY || (axes->tenir && axes->logYDroite);
-    } else if (axes->tenir && !axes->series.empty()) {
-        axes->logX = axes->logX || logX;
-        axes->logY = axes->logY || logY;
-    } else {
-        axes->logX = logX;
-        axes->logY = logY;
-    }
+    // Un axe remis à zéro est linéaire ; sous « hold on », un plot garde
+    // l'échelle de l'axe : semilogy puis plot restait sinon en linéaire.
+    axes->logX = axes->logX || logX;
+    // L'échelle logarithmique d'un tracé de droite est celle de droite.
+    bool& logYActif = axes->deuxOrdonnees && axes->coteActif == 1 ? axes->logYDroite : axes->logY;
+    logYActif = logYActif || logY;
     std::size_t k = 0;
     // « h = plot(x,y) » rend une poignee par courbe tracee.
     std::vector<int> identifiants;
@@ -1546,6 +1550,22 @@ FONCTION(fnClf) {
     f->axeCourant = 0;
     f->lignes = 1;
     f->colonnes = 1;
+    // « clf reset » rend aussi à la figure ses réglages par défaut, sauf sa
+    // place et son unité.
+    if (!args.empty() && enMinuscules(args.back().versTexte()) == "reset") {
+        const Figure neuve;
+        f->donneesUtilisateur = neuve.donneesUtilisateur;
+        f->nom = neuve.nom;
+        f->palette = neuve.palette;
+        f->ordreCouleurs = neuve.ordreCouleurs;
+        f->couleur = neuve.couleur;
+        f->titreNumero = neuve.titreNumero;
+        f->etiquette = neuve.etiquette;
+        f->outilSouris = neuve.outilSouris;
+        f->suiteTrace = neuve.suiteTrace;
+        f->sansMenu = neuve.sansMenu;
+        f->sansOutils = neuve.sansOutils;
+    }
     return {};
 }
 
@@ -1737,7 +1757,7 @@ FONCTION(fnAxes) {
                 "minorgridlinewidth", "minorgridlinewidthmode", "minorgridcolor",
                 "minorgridcolormode", "minorgridalpha", "minorgridalphamode",
                 "titlehorizontalalignment", "colororder", "linestyleorder",
-                "linestylecyclingmethod", "nextseriesindex", "nextplot", "sortmethod",
+                "linestylecyclingmethod", "nextseriesindex", "sortmethod",
                 "colororderindex", "linestyleorderindex", "colorscale", "climmode", "alphamap",
                 "alphascale", "alim", "alimmode", "color", "linewidth", "box", "boxstyle",
                 "clipping", "clippingstyle", "ambientlightcolor", "innerposition",
@@ -1970,14 +1990,15 @@ FONCTION(fnIshold) {
 FONCTION(fnHold) {
     INUTILISE
     auto a = axesCourants(it);
-    if (args.empty()) {
-        a->tenir = !a->tenir;
-        return {};
+    const std::string s = args.empty() ? std::string() : args[0].versTexte();
+    a->tenir = s == "on" || (s != "off" && !a->tenir);
+    // « hold » pose NextPlot : 'add' ou 'replace' pour l'axe, 'add' pour la
+    // figure (page hold). Une fonction de toolbox/ qui tient l'axe le temps
+    // de son tracé rend, elle, celui qu'elle a trouvé.
+    if (it.racineToolbox().empty() || it.fichierExecute().rfind(it.racineToolbox(), 0) != 0) {
+        if (!a->tenir) a->suiteTrace = "replace";
+        figureCourante(it)->suiteTrace = "add";
     }
-    std::string s = args[0].versTexte();
-    if (s == "on") a->tenir = true;
-    else if (s == "off") a->tenir = false;
-    else a->tenir = !a->tenir;
     return {};
 }
 
@@ -2490,28 +2511,23 @@ FONCTION(fnYticklabels) { INUTILISE return etiquettesAxe(it, args, 'y'); }
 FONCTION(fnZticklabels) { INUTILISE return etiquettesAxe(it, args, 'z'); }
 
 // « cla » vide l'axe courant sans toucher aux autres.
+// « cla » efface les tracés et garde les réglages ; « cla reset » rend l'axe
+// neuf, sauf sa place et son unité (page cla).
 FONCTION(fnCla) {
     INUTILISE
+    exigerArguments(args, 0, 1, "cla");
+    if (!args.empty() && enMinuscules(args[0].versTexte()) != "reset")
+        erreur("MATLAB:cla:UnknownOption", "Unknown command option.");
     auto a = axesCourants(it);
-    a->series.clear();
-    a->titre.clear();
-    a->etiquetteX.clear();
-    a->etiquetteY.clear();
-    a->legende.clear();
-    a->legendeVisible = false;
-    a->limitesManuellesX = false;
-    a->limitesManuellesY = false;
-    a->ticksX.clear();
-    a->ticksY.clear();
-    a->etiquettesTicksX.clear();
-    a->etiquettesTicksY.clear();
-    a->deuxOrdonnees = false;
-    a->coteActif = 0;
-    a->limitesManuellesYDroite = false;
-    a->logYDroite = false;
-    a->ticksYDroite.clear();
-    a->etiquettesTicksYDroite.clear();
-    a->etiquetteYDroite.clear();
+    if (args.empty()) effacerTraces(*a);
+    else remettreAxe(*a, *figureCourante(it));
+    return {};
+}
+
+// matlibre_nouveau_trace() : ce que fait NEWPLOT avant un tracé.
+FONCTION(fnNouveauTrace) {
+    INUTILISE
+    nouveauTrace(it);
     return {};
 }
 
@@ -3378,6 +3394,7 @@ struct AxeCourantGarde {
     std::shared_ptr<Figure> figureCible;
     std::shared_ptr<Axes> axeCibleAvant;
     ~AxeCourantGarde() {
+        if (figureCible) --axesVises;
         // Zéro : aucune figure courante, comme quand il n'y a que des
         // fenêtres d'UIFIGURE. Tracer dans leurs axes n'en crée pas une.
         if (figureAvant == 0 || it.figures.count(figureAvant)) it.figureCourante = figureAvant;
@@ -3394,6 +3411,7 @@ void viserAxe(Interpreteur& it, const Valeur& p, AxeCourantGarde& garde) {
     auto figure = it.figures[numero];
     garde.figureAvant = it.figureCourante;
     garde.figureCible = figure;
+    ++axesVises;
     if (figure->axeCourant >= 0 && figure->axeCourant < (int)figure->axes.size())
         garde.axeCibleAvant = figure->axes[(std::size_t)figure->axeCourant];
     it.figureCourante = numero;
@@ -3441,9 +3459,9 @@ const std::set<std::string>& tracesAxeEnTete() {
         "alpha", "bar3", "bar3h", "barh", "boxchart", "bubblechart", "comet", "comet3",
         "compass", "errorbar", "ezcontour", "ezmesh", "ezplot", "ezsurf", "fcontour", "feather",
         "fimplicit", "fmesh", "fplot", "fplot3", "fsurf", "geoplot", "histogram2", "meshc",
-        "meshz", "pan", "pareto", "patch", "pie", "pie3", "plotmatrix", "plotyy", "polarplot",
-        "quiver", "quiver3", "rectangle", "ribbon", "rose", "rotate3d", "slice", "stem3",
-        "subtitle", "surfc", "surfl", "swarmchart", "waterfall", "zoom"};
+        "meshz", "newplot", "pan", "pareto", "patch", "pie", "pie3", "plotmatrix", "plotyy",
+        "polarplot", "quiver", "quiver3", "rectangle", "ribbon", "rose", "rotate3d", "slice",
+        "stem3", "subtitle", "surfc", "surfl", "swarmchart", "waterfall", "zoom"};
     return noms;
 }
 
@@ -3548,6 +3566,8 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("zticklabels", dansAxeVise<fnZticklabels>, "graphique",
                    "zticklabels  Textes des graduations de l'axe des z.");
     it.enregistrer("cla", dansAxeVise<fnCla>, "graphique", "cla  Vide l'axe courant.");
+    it.enregistrer("matlibre_nouveau_trace", fnNouveauTrace, "graphique",
+                   "matlibre_nouveau_trace  Prepare l'axe courant a un trace.");
     it.enregistrer("area", dansAxeVise<fnArea>, "graphique", "area  Trace une aire remplie.");
     it.enregistrer("fill", dansAxeVise<fnFill>, "graphique", "fill  Remplit un polygone.");
     it.enregistrer("line", dansAxeVise<fnLine>, "graphique",

@@ -27,7 +27,7 @@ function H = polarplot(theta, rho, varargin)
     rho = rho(:);
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
         matlibre_grille_polaire(max(abs(rho)));
     end
     hold('on');

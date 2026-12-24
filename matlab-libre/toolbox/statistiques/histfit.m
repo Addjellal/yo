@@ -45,7 +45,7 @@ function H = histfit(x, nombreClasses, loi)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     H = bar(centres, effectifs);
     hold('on');

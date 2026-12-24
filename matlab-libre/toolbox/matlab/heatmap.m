@@ -62,7 +62,7 @@ function H = heatmap(varargin)
     M = double(M);
     [lignes, colonnes] = size(M);
 
-    cla;
+    cla reset;
     H = imagesc(M);
     hold('on');
     if barreVisible

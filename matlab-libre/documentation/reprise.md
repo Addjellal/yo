@@ -614,11 +614,11 @@ de la session suivante.
 
 **Puis, par intérêt :**
 
-0. **E74 et E75**, trouvés le 23 décembre en passant en revue tous les
-   tracés (E73) : un nouveau tracé qui ne remet pas l'axe à zéro, et le
-   modèle des objets graphiques (classes, `Visible`, `Tag`, `XTickLabel`
-   vide, `Position` d'un axe, l'objet que rendent `histogram` et
-   `errorbar`). C'est ce qu'un script de MATLAB rencontre le plus tôt.
+0. **E75**, trouvé le 23 décembre en passant en revue tous les tracés
+   (E73 et E74, faits) : le modèle des objets graphiques (classes,
+   `Visible`, `Tag`, `XTickLabel` vide, `Position` d'un axe, l'objet que
+   rendent `histogram` et `errorbar`). C'est ce qu'un script de MATLAB
+   rencontre le plus tôt.
 1. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
    la couverture (`CodeCoveragePlugin`) et `runInParallel`.
 2. **L'éditeur de masques** à la souris (E41).

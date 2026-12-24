@@ -26,7 +26,7 @@ function H = barh(varargin)
     [x, y, largeur, style] = matlibre_arguments_barres(varargin, 'barh');
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     H = [];

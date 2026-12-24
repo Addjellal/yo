@@ -61,7 +61,7 @@ function [S, AX, BigAx, H, HAx] = plotmatrix(X, Y, style)
             end
         end
     end
-    cla(BigAx);
+    cla(BigAx, 'reset');
     BigAx.Visible = 'off';
     figureCadre = ancestor(BigAx, 'figure');
     cadre = BigAx.Position;

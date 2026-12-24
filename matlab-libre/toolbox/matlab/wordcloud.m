@@ -40,6 +40,7 @@ function h = wordcloud(varargin)
         polices = repmat((minimale + maximale) / 2, 1, numel(tailles));
     end
 
+    newplot;
     tenu = ishold;
     poignees = [];
     places = zeros(0, 4);          % x, y, demi-largeur, demi-hauteur

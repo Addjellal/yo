@@ -69,7 +69,7 @@ function H = quiver(varargin)
     end
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     pointe = 0.3 * echelle * max(sqrt(u .^ 2 + v .^ 2));

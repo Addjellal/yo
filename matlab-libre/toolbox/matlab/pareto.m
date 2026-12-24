@@ -49,7 +49,7 @@ function [H, indices] = pareto(y, noms, seuil)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     H = bar(1:garde, triees);
     hold('on');
