@@ -10,6 +10,9 @@ function H = heatmap(varargin)
 %   HEATMAP(...,'CellLabelFormat',F) change le format des nombres écrits
 %   dans les cases ; '%.2f' par exemple. La chaîne vide n'écrit rien.
 %
+%   HEATMAP(FIGURE,...) dessine dans la figure donnée. MATLAB accepte
+%   aussi un panneau ou un onglet ; MatLibre, une figure seulement.
+%
 %   H = HEATMAP(...) rend la poignée de l'image.
 %
 %   C'est la façon de montrer une matrice de corrélation, une table de

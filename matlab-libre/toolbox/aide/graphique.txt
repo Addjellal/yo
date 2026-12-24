@@ -7,7 +7,8 @@ PLOT  Trace des courbes en deux dimensions.
     PLOT(...,'Nom',Valeur) règle 'LineWidth', 'Color', 'DisplayName'.
     PLOT(AX,...) trace dans l'axe AX au lieu de l'axe courant ; AX ne
     devient pas l'axe courant. Même règle pour SURF, MESH, SCATTER, HOLD,
-    GRID, AXIS, CLA, XTICKS, XTICKLABELS et les autres tracés.
+    GRID, AXIS, CLA, XTICKS, XTICKLABELS et les autres tracés. La paire
+    PLOT(...,'Parent',AX) fait de même.
 
     Le style est une chaîne : une couleur (b r g c m y k w), un style de
     trait (- -- : -.) et un marqueur (o + * . x s d), dans n'importe quel

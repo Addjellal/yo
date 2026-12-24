@@ -5,6 +5,8 @@ function H = ezmesh(fonction, intervalle)
 %
 %   EZMESH(F,[A B]) ou EZMESH(F,[A B C D]) fixe le domaine.
 %
+%   EZMESH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = EZMESH(...) rend la poignée.
 %
 %   Exemples :

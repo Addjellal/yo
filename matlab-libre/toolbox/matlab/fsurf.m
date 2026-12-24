@@ -14,6 +14,8 @@ function H = fsurf(fonction, intervalle, varargin)
 %   La surface est tracée par SURF, en perspective ; FCONTOUR en donne les
 %   lignes de niveau.
 %
+%   FSURF(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      fsurf(@(x, y) x .* exp(-x.^2 - y.^2), [-2 2]);
 %      fsurf(@(x, y) sin(x) .* cos(y), [-pi pi -pi pi]);

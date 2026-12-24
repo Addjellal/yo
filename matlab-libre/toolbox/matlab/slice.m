@@ -12,6 +12,8 @@ function H = slice(varargin)
 %   Une coupe tombe sur le plan de grille le plus proche de la position
 %   demandée ; MATLAB interpole entre deux plans.
 %
+%   SLICE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = SLICE(...) rend une poignée par coupe.
 %
 %   Exemples :

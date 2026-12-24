@@ -7,6 +7,8 @@ function H = stem3(varargin)
 %   STEM3(...,'filled') remplit les cercles ; STEM3(...,STYLE) prend une
 %   chaîne de style (« 'r--d' »).
 %
+%   STEM3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = STEM3(...) rend la poignée des tiges.
 %
 %   Exemples :

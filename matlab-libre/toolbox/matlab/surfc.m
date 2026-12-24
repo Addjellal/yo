@@ -4,6 +4,8 @@ function H = surfc(varargin)
 %   ses lignes de niveau, chacune de la couleur de son niveau. SURFC(Z)
 %   prend une grille entière.
 %
+%   SURFC(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = SURFC(...) rend la poignée de la surface.
 %
 %   Exemples :

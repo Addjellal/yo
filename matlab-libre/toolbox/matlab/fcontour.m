@@ -9,6 +9,8 @@ function H = fcontour(fonction, intervalle, varargin)
 %   FCONTOUR(...,'MeshDensity',N) change la finesse de la grille, 80 par
 %   défaut. Une grille trop grossière donne des lignes anguleuses.
 %
+%   FCONTOUR(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = FCONTOUR(...) rend la poignée.
 %
 %   Exemples :

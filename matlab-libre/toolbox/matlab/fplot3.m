@@ -11,6 +11,8 @@ function H = fplot3(fx, fy, fz, intervalle, varargin)
 %   une courbe qui accélère est donc moins finement décrite là où elle va
 %   vite. Serrer l'intervalle est le remède.
 %
+%   FPLOT3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemple :
 %      fplot3(@(t) sin(t), @(t) cos(t), @(t) t, [0 6*pi]);   % une helice
 %

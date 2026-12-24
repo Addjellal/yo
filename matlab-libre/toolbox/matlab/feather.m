@@ -9,6 +9,8 @@ function H = feather(u, v, style)
 %
 %   FEATHER(...,STYLE) prend une chaîne de style.
 %
+%   FEATHER(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = FEATHER(...) rend les poignées.
 %
 %   Exemples :

@@ -18,6 +18,8 @@ function H = rectangle(varargin)
 %   C'est ainsi qu'on dessine un cercle dans MATLAB : un rectangle carré
 %   de courbure un.
 %
+%   RECTANGLE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      rectangle('Position', [0 0 2 1]);
 %      rectangle('Position', [0 0 2 2], 'Curvature', 1);    % un cercle

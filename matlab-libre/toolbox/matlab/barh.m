@@ -14,6 +14,8 @@ function H = barh(varargin)
 %   Une barre horizontale se lit mieux qu'une verticale quand les
 %   étiquettes sont longues : c'est le seul motif de préférer BARH à BAR.
 %
+%   BARH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      barh([3 5 2 7]);
 %      yticklabels({'nord', 'sud', 'est', 'ouest'});

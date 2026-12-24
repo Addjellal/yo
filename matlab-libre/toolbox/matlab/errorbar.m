@@ -10,6 +10,8 @@ function errorbar(varargin)
 %
 %   ERRORBAR(...,STYLE) prend une chaîne de style, comme PLOT.
 %
+%   ERRORBAR(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemple :
 %      x = 1:5;
 %      y = [2 4 3 5 4];

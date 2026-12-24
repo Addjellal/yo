@@ -14,6 +14,8 @@ function H = boxchart(varargin)
 %   premier, et par sa place dans la boîte à outils de base plutôt que
 %   dans celle des statistiques.
 %
+%   BOXCHART(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      boxchart(randn(100, 3));
 %      boxchart([1 1 1 2 2 2]', [1 2 3 10 11 12]');

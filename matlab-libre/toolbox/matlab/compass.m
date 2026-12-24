@@ -9,6 +9,8 @@ function H = compass(u, v, style)
 %
 %   COMPASS(...,STYLE) prend une chaîne de style, comme PLOT.
 %
+%   COMPASS(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = COMPASS(...) rend les poignées.
 %
 %   Exemples :

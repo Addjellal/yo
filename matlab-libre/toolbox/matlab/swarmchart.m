@@ -16,6 +16,8 @@ function H = swarmchart(varargin)
 %   groupe sont répartis symétriquement autour de leur abscisse, ce qui
 %   redonne le même dessin d'un appel à l'autre.
 %
+%   SWARMCHART(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemple :
 %      figure();
 %      x = [ones(1, 20), 2 * ones(1, 20)];

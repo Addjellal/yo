@@ -3387,26 +3387,109 @@ struct AxeCourantGarde {
     }
 };
 
-template <Builtin F>
-std::vector<Valeur> dansAxeVise(Interpreteur& it, Arguments args, int nargout) {
-    if (args.empty() || !estPoigneeAxes(args[0]) || args[0].nelem() != 1)
-        return F(it, args, nargout);
-    auto cible = axesDeLaPoignee(it, args[0]);
-    const int numero = (int)args[0].champ("NumeroFigure").scal();
+// Rend courant l'axe de la poignée P ; GARDE se souvient de celui d'avant.
+void viserAxe(Interpreteur& it, const Valeur& p, AxeCourantGarde& garde) {
+    auto cible = axesDeLaPoignee(it, p);
+    const int numero = (int)p.champ("NumeroFigure").scal();
     auto figure = it.figures[numero];
-    AxeCourantGarde garde{it, it.figureCourante, figure, nullptr};
+    garde.figureAvant = it.figureCourante;
+    garde.figureCible = figure;
     if (figure->axeCourant >= 0 && figure->axeCourant < (int)figure->axes.size())
         garde.axeCibleAvant = figure->axes[(std::size_t)figure->axeCourant];
     it.figureCourante = numero;
     for (std::size_t i = 0; i < figure->axes.size(); ++i)
         if (figure->axes[i] == cible) figure->axeCourant = (int)i;
-    std::vector<Valeur> reste(args.begin() + 1, args.end());
+}
+
+// Où un appel nomme l'axe où tracer : en tête, « f(ax, ...) », ou par la
+// paire « 'Parent', ax » (page Line Properties, Parent). Rend le rang de
+// l'axe et met dans PREMIER celui du premier argument à retirer ; -1 sans
+// axe nommé. EN_TETE : la page de la fonction donne la forme f(ax, ...).
+template <typename Liste>
+int rangAxeNomme(const Liste& args, bool enTete, int& premier) {
+    auto axe = [](const Valeur& v) { return estPoigneeAxes(v) && v.nelem() == 1; };
+    const int n = (int)args.size();
+    if (n > 0 && axe(args[0])) return enTete ? premier = 0 : -1;
+    for (int k = 0; k + 1 < n; ++k)
+        if (axe(args[(std::size_t)k + 1]) &&
+            (args[(std::size_t)k].estTexte() || args[(std::size_t)k].estChaine()) &&
+            args[(std::size_t)k].nelem() <= 6 &&
+            enMinuscules(args[(std::size_t)k].versTexte()) == "parent") {
+            premier = k;
+            return k + 1;
+        }
+    return -1;
+}
+
+template <Builtin F>
+std::vector<Valeur> dansAxeVise(Interpreteur& it, Arguments args, int nargout) {
+    int premier = 0;
+    const int rang = rangAxeNomme(args, true, premier);
+    if (rang < 0) return F(it, args, nargout);
+    AxeCourantGarde garde{it, it.figureCourante, nullptr, nullptr};
+    viserAxe(it, args[(std::size_t)rang], garde);
+    std::vector<Valeur> reste(args.begin(), args.end());
+    reste.erase(reste.begin() + premier, reste.begin() + rang + 1);
     return F(it, reste, nargout);
+}
+
+// Les tracés écrits en langage MATLAB, dans toolbox/ : tous tracent dans
+// l'axe courant, et n'ont donc rien à savoir de l'axe nommé. La page de
+// MathWorks de ceux-ci donne une syntaxe f(ax, ...) ; 'Parent' vaut aussi.
+const std::set<std::string>& tracesAxeEnTete() {
+    static const std::set<std::string> noms{
+        "alpha", "bar3", "bar3h", "barh", "boxchart", "bubblechart", "comet", "comet3",
+        "compass", "errorbar", "ezcontour", "ezmesh", "ezplot", "ezsurf", "fcontour", "feather",
+        "fimplicit", "fmesh", "fplot", "fplot3", "fsurf", "geoplot", "histogram2", "meshc",
+        "meshz", "pan", "pareto", "patch", "pie", "pie3", "plotmatrix", "plotyy", "polarplot",
+        "quiver", "quiver3", "rectangle", "ribbon", "rose", "rotate3d", "slice", "stem3",
+        "subtitle", "surfc", "surfl", "swarmchart", "waterfall", "zoom"};
+    return noms;
+}
+
+// Ceux-ci n'ont que « 'Parent', ax », d'après leur page.
+const std::set<std::string>& tracesParParent() {
+    static const std::set<std::string> noms{"imshow", "trimesh", "trisurf"};
+    return noms;
+}
+
+// Ceux-ci prennent en tête leur conteneur : « heatmap(parent, ...) ». Une
+// figure seulement : MatLibre ne pose pas d'axe dans un panneau.
+const std::set<std::string>& tracesEnFigure() {
+    static const std::set<std::string> noms{"heatmap", "stackedplot", "wordcloud"};
+    return noms;
+}
+
+std::shared_ptr<void> axeEnTete(Interpreteur& it, const FonctionUtilisateur& f,
+                                std::vector<Valeur>& args) {
+    const bool enTete = tracesAxeEnTete().count(f.nom) > 0;
+    const bool enFigure = tracesEnFigure().count(f.nom) > 0;
+    if (!enTete && !enFigure && !tracesParParent().count(f.nom)) return nullptr;
+    if (it.racineToolbox().empty() || f.fichier.rfind(it.racineToolbox(), 0) != 0) return nullptr;
+    std::shared_ptr<AxeCourantGarde> garde(
+        new AxeCourantGarde{it, it.figureCourante, nullptr, nullptr});
+    if (enFigure) {
+        if (!estPoigneeFigure(args[0]) || args[0].nelem() != 1) return nullptr;
+        const int numero = numeroDeFigure(args[0]);
+        auto trouve = it.figures.find(numero);
+        if (trouve == it.figures.end() || !trouve->second)
+            erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
+        it.figureCourante = numero;
+        args.erase(args.begin());
+        return garde;
+    }
+    int premier = 0;
+    const int rang = rangAxeNomme(args, enTete, premier);
+    if (rang < 0) return nullptr;
+    viserAxe(it, args[(std::size_t)rang], *garde);
+    args.erase(args.begin() + premier, args.begin() + rang + 1);
+    return garde;
 }
 
 }  // namespace
 
 void enregistrerGraphique(Interpreteur& it) {
+    crochetAxeVise = axeEnTete;
     it.enregistrer("plot", dansAxeVise<fnPlot>, "graphique", "plot  Trace des courbes 2-D.");
     it.enregistrer("plot3", dansAxeVise<fnPlot3>, "graphique",
                    "plot3  Trace une courbe de l'espace.");

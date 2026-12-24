@@ -15,6 +15,8 @@ function H = bubblechart(varargin)
 %   devient un petit disque, la plus grande un gros, et les autres entre
 %   les deux proportionnellement à la donnée.
 %
+%   BUBBLECHART(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemple :
 %      figure();
 %      bubblechart(1:5, rand(1, 5), [1 4 9 16 25]);

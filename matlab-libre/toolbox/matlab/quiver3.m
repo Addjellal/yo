@@ -11,6 +11,8 @@ function H = quiver3(varargin)
 %   ECHELLE = 0 garde les longueurs telles quelles. QUIVER3(...,STYLE)
 %   prend une chaîne de style.
 %
+%   QUIVER3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = QUIVER3(...) rend la poignée des flèches.
 %
 %   Exemples :

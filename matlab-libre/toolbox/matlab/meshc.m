@@ -4,6 +4,8 @@ function H = meshc(varargin)
 %   du bas de l'axe, ses lignes de niveau, chacune de la couleur de son
 %   niveau. MESHC(Z) prend une grille entière.
 %
+%   MESHC(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = MESHC(...) rend la poignée du maillage.
 %
 %   Exemples :

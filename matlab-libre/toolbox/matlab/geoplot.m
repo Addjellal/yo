@@ -15,6 +15,8 @@ function H = geoplot(latitudes, longitudes, varargin)
 %   sur une grande étendue, comme toute projection plane, et l'aide le dit
 %   plutôt que de laisser croire à une carte exacte.
 %
+%   GEOPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemple :
 %      figure();
 %      geoplot([48.85 43.30 45.76], [2.35 5.37 4.83]);

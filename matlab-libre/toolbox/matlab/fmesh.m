@@ -6,6 +6,8 @@ function H = fmesh(fonction, intervalle, varargin)
 %   FMESH(F,[A B]) et FMESH(F,[A B C D]) fixent le domaine, comme FSURF.
 %   FMESH(...,'MeshDensity',N) change la finesse de la grille.
 %
+%   FMESH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = FMESH(...) rend la poignée.
 %
 %   Exemples :

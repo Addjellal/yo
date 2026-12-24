@@ -7,6 +7,8 @@ function H = bar3h(varargin)
 %   Dans MatLibre, les barres restent verticales comme celles de BAR3,
 %   rangées et colonnes échangées ; MATLAB les couche le long des x.
 %
+%   BAR3H(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      bar3h(magic(4));
 %

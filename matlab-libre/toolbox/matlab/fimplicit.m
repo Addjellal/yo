@@ -12,6 +12,8 @@ function H = fimplicit(fonction, intervalle)
 %   méthode que CONTOUR : c'est exactement ce qu'est une courbe
 %   implicite.
 %
+%   FIMPLICIT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      fimplicit(@(x, y) x.^2 + y.^2 - 1);              % le cercle unite
 %      fimplicit(@(x, y) x.^3 + y.^3 - 3*x.*y, [-3 3]); % le folium

@@ -1996,6 +1996,13 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
 
 std::vector<Valeur> Interpreteur::appelerUtilisateur(
     const std::shared_ptr<FonctionUtilisateur>& f, std::vector<Valeur>& args, int nargout) {
+    std::shared_ptr<void> axeVise;
+    if (crochetAxeVise && f->classeProprietaire.empty() &&
+        std::any_of(args.begin(), args.end(),
+                    [](const Valeur& v) { return v.classe == Classe::Objet; })) {
+        axeVise = crochetAxeVise(*this, *f, args);
+        if (axeVise) nomsArgumentsAppel_.clear();
+    }
     std::vector<Valeur> sorties = executerFonction(f, args, nargout);
     leverArretReporte();   // demandé pendant que ses objets se détruisaient
     return sorties;

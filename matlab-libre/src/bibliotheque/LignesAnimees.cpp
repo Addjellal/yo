@@ -5,6 +5,7 @@
 // est le même. S'en distinguent sa classe (AnimatedLine), ses défauts, et
 // la limite MaximumNumPoints au-delà de laquelle les plus vieux points
 // tombent.
+#include <cctype>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -16,6 +17,11 @@
 
 namespace matlibre {
 namespace {
+
+std::string minuscules(std::string t) {
+    for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+    return t;
+}
 
 std::vector<double> valeursDe(const Valeur& v, const char* fonction) {
     if (!v.estNumerique() && v.classe != Classe::Logique)
@@ -57,7 +63,18 @@ Serie& ligneDe(Interpreteur& it, const Valeur& p) {
     erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
 }
 
-std::vector<Valeur> fnAnimatedline(Interpreteur& it, Arguments args, int) {
+std::vector<Valeur> fnAnimatedline(Interpreteur& it, Arguments donnes, int) {
+    // « animatedline(..., 'Parent', ax) » vaut « animatedline(ax, ...) ».
+    std::vector<Valeur> args(donnes.begin(), donnes.end());
+    for (std::size_t j = 0; j + 1 < args.size(); ++j)
+        if ((args[j].estTexte() || args[j].estChaine()) && args[j].nelem() <= 6 &&
+            minuscules(args[j].versTexte()) == "parent" && args[j + 1].classe == Classe::Objet &&
+            estClasseAxes(args[j + 1].nomObjet)) {
+            const Valeur parent = args[j + 1];
+            args.erase(args.begin() + (std::ptrdiff_t)j, args.begin() + (std::ptrdiff_t)j + 2);
+            args.insert(args.begin(), parent);
+            break;
+        }
     std::size_t k = 0;
     std::shared_ptr<Axes> axe;
     int figure = 0;

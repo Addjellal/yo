@@ -27,6 +27,8 @@ function H = patch(varargin)
 %   sans effacer le tracé ni changer la vue. H = PATCH(...) rend la
 %   poignée de l'objet, un seul pour toutes ses faces.
 %
+%   PATCH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      patch([0 1 1 0], [0 0 1 1], 'r');            % un carre rouge
 %

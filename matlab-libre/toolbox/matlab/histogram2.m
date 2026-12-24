@@ -13,6 +13,8 @@ function [n, bordsX, bordsY] = histogram2(x, y, varargin)
 %   perspective : sur une densité, les barres du fond se cachent entre
 %   elles.
 %
+%   HISTOGRAM2(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemple :
 %      x = randn(1, 500);  y = x + 0.5 * randn(1, 500);
 %      histogram2(x, y, [12 12]);

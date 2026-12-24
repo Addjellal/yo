@@ -9,6 +9,8 @@ function H = ezsurf(fonction, intervalle)
 %
 %   Depuis R2016b, MATLAB recommande FSURF ; MatLibre garde les deux.
 %
+%   EZSURF(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      ezsurf('x^2 - y^2');
 %      ezsurf(@(x, y) sin(x) .* cos(y), [-pi pi]);

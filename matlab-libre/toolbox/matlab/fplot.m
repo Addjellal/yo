@@ -20,6 +20,8 @@ function H = fplot(fonction, intervalle, varargin)
 %   les fonctions usuelles. Une fonction à variation très rapide demande
 %   d'augmenter 'MeshDensity'.
 %
+%   FPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      fplot(@(x) sin(x) ./ x, [-20 20]);
 %      fplot(@sin, [0 2*pi], 'r--');

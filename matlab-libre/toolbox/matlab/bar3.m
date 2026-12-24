@@ -7,6 +7,8 @@ function H = bar3(varargin)
 %   BAR3(...,LARGEUR) donne aux barres une largeur relative (0,8 par
 %   défaut).
 %
+%   BAR3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = BAR3(...) rend une poignée par colonne de Z, comme MATLAB.
 %
 %   Exemples :

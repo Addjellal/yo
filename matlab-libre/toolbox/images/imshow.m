@@ -11,8 +11,9 @@ function h = imshow(I, varargin)
 %   IMSHOW(X,MAP) affiche l'image indexée X avec la palette MAP.
 %   IMSHOW(NOMFICHIER) lit l'image avec IMREAD puis l'affiche.
 %   IMSHOW(...,'DisplayRange',[BAS HAUT]) et 'Colormap',MAP comme
-%   ci-dessus ; 'InitialMagnification', 'Border', 'Interpolation',
-%   'Parent', 'XData', 'YData' et 'Reduce' sont acceptés.
+%   ci-dessus. IMSHOW(...,'Parent',AXE) affiche dans l'axe donné.
+%   'InitialMagnification', 'Border', 'Interpolation', 'XData', 'YData'
+%   et 'Reduce' sont acceptés sans effet.
 %   H = IMSHOW(...) rend la poignée de l'image.
 %
 %   Comme MATLAB, IMSHOW donne à l'axe une palette grise (sauf pour une
@@ -64,7 +65,7 @@ function h = imshow(I, varargin)
                 plageDonnee = true;
             case 'colormap'
                 carte = reste{k + 1};
-            case {'initialmagnification', 'border', 'interpolation', 'parent', ...
+            case {'initialmagnification', 'border', 'interpolation', ...
                   'xdata', 'ydata', 'reduce'}
                 % Acceptées : le rendu de MatLibre n'en a pas l'usage.
             otherwise

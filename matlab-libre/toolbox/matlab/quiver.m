@@ -13,6 +13,8 @@ function H = quiver(varargin)
 %
 %   QUIVER(...,STYLE) prend une chaîne de style, comme PLOT.
 %
+%   QUIVER(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = QUIVER(...) rend les poignées.
 %
 %   Exemples :
