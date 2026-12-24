@@ -614,6 +614,11 @@ de la session suivante.
 
 **Puis, par intérêt :**
 
+0. **E74 et E75**, trouvés le 23 décembre en passant en revue tous les
+   tracés (E73) : un nouveau tracé qui ne remet pas l'axe à zéro, et le
+   modèle des objets graphiques (classes, `Visible`, `Tag`, `XTickLabel`
+   vide, `Position` d'un axe, l'objet que rendent `histogram` et
+   `errorbar`). C'est ce qu'un script de MATLAB rencontre le plus tôt.
 1. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
    la couverture (`CodeCoveragePlugin`) et `runInParallel`.
 2. **L'éditeur de masques** à la souris (E41).
@@ -621,8 +626,7 @@ de la session suivante.
    `webread`), P38 pour les blocs encore interprétés, P12.
 4. **Ce qui manque à `uifigure`** : `uitree`, `uidatepicker`, `uiknob`,
    `uimenu`, `uistyle`, le curseur `'range'`, l'édition des cases
-   d'`uitable`, le défilement ; puis `timer`, qui n'existe pas, et l'axe
-   en premier argument que `patch`, `errorbar` ou `quiver` refusent.
+   d'`uitable`, le défilement ; puis `timer`, qui n'existe pas.
 
 ### Le détail, du 14 décembre
 
