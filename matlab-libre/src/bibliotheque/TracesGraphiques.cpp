@@ -2006,6 +2006,13 @@ FONCTION(fnAxis) {
         return {Valeur::ligne(v)};
     };
     if (args.empty()) return nargout > 0 ? rendreBornes() : std::vector<Valeur>{};
+    // axis(false), axis(0) cachent l'axe, axis(true), axis(1) le montrent
+    // (page axis, R2024a).
+    if (args[0].estScalaire() && (args[0].classe == Classe::Logique || args[0].estNumerique()) &&
+        (args[0].scal() == 0 || args[0].scal() == 1)) {
+        a->axesVisibles = args[0].scal() != 0;
+        return nargout > 0 ? rendreBornes() : std::vector<Valeur>{};
+    }
     if (args[0].estTexte() || args[0].estChaine()) {
         std::string s = args[0].versTexte();
         for (auto& c : s) c = (char)std::tolower((unsigned char)c);

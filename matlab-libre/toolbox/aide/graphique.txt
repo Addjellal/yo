@@ -67,8 +67,8 @@ GCA  Poignée des axes courants.
     l'axe courant sans en créer, GET(GCF,'CurrentAxes'), vide sans axe.
 
     Propriétés réglables : XTick, YTick, XTickLabel, YTickLabel, XLim,
-    YLim, XScale, YScale, XGrid, YGrid, Box, FontSize, Title, XLabel,
-    YLabel.
+    YLim, XScale, YScale, XGrid, YGrid, Box, Visible, FontSize, Title,
+    XLabel, YLabel.
 
     Une poignée n'est pas une copie : deux poignées du même axe le
     modifient toutes deux.
@@ -274,7 +274,8 @@ AXIS  Bornes et proportions des axes.
     AXIS IMAGE fait de même, la boîte serrée sur les données.
     AXIS SQUARE rend la boîte des axes carrée.
     AXIS TIGHT serre les bornes sur les données.
-    AXIS OFF / AXIS ON cache ou montre les axes.
+    AXIS OFF / AXIS ON cache ou montre les axes, comme AXIS(FALSE) et
+    AXIS(TRUE) ; c'est la propriété Visible de l'axe.
     V = AXIS rend les bornes courantes.
 
     Syntaxe

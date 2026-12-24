@@ -41,6 +41,8 @@ const char* CLASSE_LUMIERE = "matlab.graphics.primitive.Light";
 // La racine de l'arbre graphique : « groot », ou le numéro 0.
 const char* CLASSE_RACINE = "matlab.ui.Root";
 
+bool lireMarche(const Valeur& v, const std::string& nom);
+
 Valeur poignee(const char* classe, int figure, int axe) {
     Valeur v = Valeur::structureVide();
     v.poserChamp("NumeroFigure", Valeur::scalaire(figure));
@@ -382,6 +384,7 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "YDir")) { a->yInverse = v.versTexte() == "reverse"; return true; }
     if (memeNom(nom, "XGrid") || memeNom(nom, "YGrid")) { a->grille = vraiDe(v); return true; }
     if (memeNom(nom, "Box")) { a->boite = vraiDe(v); return true; }
+    if (memeNom(nom, "Visible")) { a->axesVisibles = lireMarche(v, "Visible"); return true; }
     if (memeNom(nom, "FontSize")) { a->taillePolice = v.scal(); return true; }
     if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
         auto b = versVecteur(v);
@@ -526,8 +529,6 @@ std::string modeDepuis(const Valeur& v) {
         erreur("MATLAB:hg:InvalidColor", "Couleur inconnue : " + v.versTexte() + ".");
     return couleur;
 }
-
-bool lireMarche(const Valeur& v, const std::string& nom);
 
 // Une couleur de lumière ou d'ambiance : un triplet gardé tel quel (0,5
 // se relit 0,5), ou un nom, une lettre, un code.
@@ -1157,6 +1158,19 @@ bool ecrireFigure(Interpreteur& it, const Valeur& p, const std::string& nom,
         f->couleur = c;
         return true;
     }
+    // L'axe courant de la figure (page Figure Properties, CurrentAxes).
+    if (memeNom(nom, "CurrentAxes")) {
+        const bool axe = v.classe == Classe::Objet && v.nelem() == 1 &&
+                         estClasseAxes(v.nomObjet) && !v.aChamp("NumeroSerie") &&
+                         (int)v.champ("NumeroFigure").scal() == f->numero;
+        for (std::size_t k = 0; axe && k < f->axes.size(); ++k)
+            if (f->axes[k] && f->axes[k]->identifiant == (int)v.champ("NumeroAxe").scal()) {
+                f->axeCourant = (int)k;
+                return true;
+            }
+        erreur("MATLAB:hg:InvalidProperty",
+               "Invalid value for 'CurrentAxes' property. Specify an axes of the figure.");
+    }
     if (memeNom(nom, "NumberTitle")) { f->titreNumero = lireMarche(v, nom); return true; }
     if (memeNom(nom, "Visible")) { f->visible = lireMarche(v, nom); return true; }
     if (memeNom(nom, "Tag")) { f->etiquette = v.versTexte(); return true; }
@@ -1330,6 +1344,7 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     }
     if (memeNom(nom, "XGrid") || memeNom(nom, "YGrid")) { sortie = marche(a->grille); return true; }
     if (memeNom(nom, "Box")) { sortie = marche(a->boite); return true; }
+    if (memeNom(nom, "Visible")) { sortie = marche(a->axesVisibles); return true; }
     if (memeNom(nom, "FontSize")) { sortie = Valeur::scalaire(a->taillePolice); return true; }
     if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
         // La position est rendue a la façon de MATLAB : gauche, bas,
