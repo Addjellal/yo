@@ -183,6 +183,16 @@ std::vector<Valeur> Interpreteur::indexerListeParDefaut(const Valeur& base,
     return indexerListe(base, idx, genre);
 }
 
+static void unirGraphiques(Valeur& r, std::size_t avant);
+
+// Ce qu'on tire d'un tableau de poignées de sortes différentes : quand tous
+// les éléments pris sont de la même sorte, ils en reprennent le nom.
+static void demelerGraphiques(Valeur& r) {
+    if (r.classe != Classe::Objet || !r.aChamp("ClasseElement")) return;
+    if (r.nelem() == 1) r = extraireElement(r, 0);
+    else unirGraphiques(r, r.nelem());
+}
+
 Valeur Interpreteur::indexer(const Valeur& base, std::vector<Valeur>& idx, char genre) {
     auto liste = indexerListe(base, idx, genre);
     if (liste.empty()) {
@@ -311,6 +321,7 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
         return liste;
     }
     r.simplifierPoignees();
+    demelerGraphiques(r);
     // Un extrait d'un tableau complexe dont les parties imaginaires sont
     // toutes nulles est réel, comme dans MATLAB : z = [1+2i 3] ; z(2) vaut 3.
     r.compacter();
