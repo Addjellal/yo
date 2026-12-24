@@ -172,21 +172,25 @@ ALLCHILD Enfants d'un objet graphique, y compris les cachés.
 ## `alpha`
 
 ```
-ALPHA Transparence (acceptée, sans effet).
-  ALPHA(A) règle, dans MATLAB, la transparence des objets de l'axe
-  courant : A va de 0 — transparent — à 1 — opaque.
-  ALPHA('clear'), ALPHA('opaque') et ALPHA('flat') sont les formes
-  nommées.
+ALPHA Transparence des surfaces, des polygones et des images d'un axe.
+  ALPHA(V) règle l'opacité des objets de l'axe courant qui en ont une :
+  V va de 0, transparent, à 1, opaque. ALPHA('clear') vaut ALPHA(0),
+  ALPHA('opaque') vaut ALPHA(1).
 
-  Le rendu de MatLibre ne gère pas la transparence : l'appel est
-  accepté pour qu'un programme tourne sans retouche et ne change rien à
-  l'image.
+  ALPHA(AXE,V) règle ceux d'un autre axe, ALPHA(OBJETS,V) les seuls
+  objets donnés.
 
-  Exemple :
-     surf(peaks(30)); alpha(0.5);
+  Les formes qui font varier la transparence d'un point à l'autre
+  ('flat', 'interp', 'x', 'color', une matrice...) sont acceptées sans
+  effet : MatLibre peint chaque objet d'une seule opacité.
+
+  Exemples :
+     s = surf(peaks(30));
+     alpha(0.5);
+     s.FaceAlpha                   % 0.5000
+     alpha(s, 'opaque');
 
   Voir aussi SHADING, COLORMAP, LIGHTING, PATCH, FILL.
-Elle vise l'axe courant, que gca cree s'il manque (E67).
 ```
 
 ## `alphaShape`
@@ -323,6 +327,8 @@ BAR3 Diagramme en barres à trois dimensions.
   BAR3(...,LARGEUR) donne aux barres une largeur relative (0,8 par
   défaut).
 
+  BAR3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   H = BAR3(...) rend une poignée par colonne de Z, comme MATLAB.
 
   Exemples :
@@ -342,6 +348,8 @@ BAR3H Diagramme en barres horizontales à trois dimensions.
 
   Dans MatLibre, les barres restent verticales comme celles de BAR3,
   rangées et colonnes échangées ; MATLAB les couche le long des x.
+
+  BAR3H(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      bar3h(magic(4));
@@ -366,6 +374,8 @@ BARH Diagramme en barres horizontales.
 
   Une barre horizontale se lit mieux qu'une verticale quand les
   étiquettes sont longues : c'est le seul motif de préférer BARH à BAR.
+
+  BARH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      barh([3 5 2 7]);
@@ -506,6 +516,8 @@ BOXCHART Boîtes à moustaches (forme moderne).
   premier, et par sa place dans la boîte à outils de base plutôt que
   dans celle des statistiques.
 
+  BOXCHART(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemples :
      boxchart(randn(100, 3));
      boxchart([1 1 1 2 2 2]', [1 2 3 10 11 12]');
@@ -548,6 +560,8 @@ BUBBLECHART Nuage de points dont la taille porte une troisième variable.
   Les tailles sont ramenées à une plage lisible : la plus petite donnée
   devient un petit disque, la plus grande un gros, et les autres entre
   les deux proportionnellement à la donnée.
+
+  BUBBLECHART(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemple :
      figure();
@@ -847,6 +861,8 @@ COMET Trace une courbe comme si elle se dessinait.
   dernière traînée en évidence et un point à la tête. Ce que l'on garde
   d'une animation quand on l'imprime, c'est exactement cela.
 
+  COMET(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemples :
      t = linspace(0, 10*pi, 500);
      comet(t .* cos(t), t .* sin(t));
@@ -864,6 +880,8 @@ COMET3 Trace une courbe de l'espace comme si elle se dessinait.
 
   L'animation n'est pas jouée — voir COMET : la courbe est montrée dans
   son état final, en perspective, sa queue appuyée et sa tête marquée.
+
+  COMET3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      t = linspace(0, 10*pi, 500);
@@ -909,6 +927,8 @@ COMPASS Flèches partant de l'origine.
   imaginaire.
 
   COMPASS(...,STYLE) prend une chaîne de style, comme PLOT.
+
+  COMPASS(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   H = COMPASS(...) rend les poignées.
 
@@ -1538,6 +1558,8 @@ ERRORBAR Courbe avec barres d'erreur.
 
   ERRORBAR(...,STYLE) prend une chaîne de style, comme PLOT.
 
+  ERRORBAR(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemple :
      x = 1:5;
      y = [2 4 3 5 4];
@@ -1584,6 +1606,8 @@ EZCONTOUR Lignes de niveau d'une fonction (nom historique).
 
   Depuis R2016b, MATLAB recommande FCONTOUR ; MatLibre garde les deux.
 
+  EZCONTOUR(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemples :
      ezcontour('x^2 + y^2');
      ezcontour(@(x, y) sin(x) + cos(y), [-pi pi]);
@@ -1599,6 +1623,8 @@ EZMESH Trace le maillage d'une surface (nom historique).
   blanches, arêtes colorées, comme MESH — plutôt que la surface pleine.
 
   EZMESH(F,[A B]) ou EZMESH(F,[A B C D]) fixe le domaine.
+
+  EZMESH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   H = EZMESH(...) rend la poignée.
 
@@ -1630,6 +1656,8 @@ EZPLOT Trace une fonction ou une courbe implicite (nom historique).
   une fonction d'une variable et FIMPLICIT pour une courbe implicite.
   MatLibre garde les trois.
 
+  EZPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemples :
      ezplot('sin(x)/x');
      ezplot(@(x) x.^2 - 2, [-3 3]);
@@ -1651,6 +1679,8 @@ EZSURF Trace une surface (nom historique).
 
   Depuis R2016b, MATLAB recommande FSURF ; MatLibre garde les deux.
 
+  EZSURF(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemples :
      ezsurf('x^2 - y^2');
      ezsurf(@(x, y) sin(x) .* cos(y), [-pi pi]);
@@ -1670,6 +1700,8 @@ FCONTOUR Lignes de niveau d'une fonction donnée par une poignée.
   FCONTOUR(...,'LevelList',L) impose les niveaux.
   FCONTOUR(...,'MeshDensity',N) change la finesse de la grille, 80 par
   défaut. Une grille trop grossière donne des lignes anguleuses.
+
+  FCONTOUR(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   H = FCONTOUR(...) rend la poignée.
 
@@ -1692,6 +1724,8 @@ FEATHER Flèches réparties le long de l'axe des abscisses.
   imaginaire.
 
   FEATHER(...,STYLE) prend une chaîne de style.
+
+  FEATHER(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   H = FEATHER(...) rend les poignées.
 
@@ -1825,6 +1859,8 @@ FIMPLICIT Courbe implicite F(x,y) = 0.
   La courbe est obtenue comme la ligne de niveau zéro de F, par la même
   méthode que CONTOUR : c'est exactement ce qu'est une courbe
   implicite.
+
+  FIMPLICIT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      fimplicit(@(x, y) x.^2 + y.^2 - 1);              % le cercle unite
@@ -1962,6 +1998,8 @@ FMESH Trace le maillage d'une surface donnée par une poignée.
   FMESH(F,[A B]) et FMESH(F,[A B C D]) fixent le domaine, comme FSURF.
   FMESH(...,'MeshDensity',N) change la finesse de la grille.
 
+  FMESH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   H = FMESH(...) rend la poignée.
 
   Exemples :
@@ -1994,6 +2032,8 @@ FPLOT Trace une fonction donnée par une poignée.
   les fonctions usuelles. Une fonction à variation très rapide demande
   d'augmenter 'MeshDensity'.
 
+  FPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemples :
      fplot(@(x) sin(x) ./ x, [-20 20]);
      fplot(@sin, [0 2*pi], 'r--');
@@ -2016,6 +2056,8 @@ FPLOT3 Courbe paramétrée de l'espace.
   L'échantillonnage est régulier en paramètre, non en longueur d'arc :
   une courbe qui accélère est donc moins finement décrite là où elle va
   vite. Serrer l'intervalle est le remède.
+
+  FPLOT3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemple :
      fplot3(@(t) sin(t), @(t) cos(t), @(t) t, [0 6*pi]);   % une helice
@@ -2056,6 +2098,8 @@ FSURF Trace une surface donnée par une poignée.
 
   La surface est tracée par SURF, en perspective ; FCONTOUR en donne les
   lignes de niveau.
+
+  FSURF(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      fsurf(@(x, y) x .* exp(-x.^2 - y.^2), [-2 2]);
@@ -2196,6 +2240,8 @@ GEOPLOT Trace une trajectoire sur des coordonnées géographiques.
   La projection est donc une équirectangulaire locale. Elle est fausse
   sur une grande étendue, comme toute projection plane, et l'aide le dit
   plutôt que de laisser croire à une carte exacte.
+
+  GEOPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemple :
      figure();
@@ -2610,6 +2656,9 @@ HEATMAP Carte de chaleur d'une matrice.
   HEATMAP(...,'CellLabelFormat',F) change le format des nombres écrits
   dans les cases ; '%.2f' par exemple. La chaîne vide n'écrit rien.
 
+  HEATMAP(FIGURE,...) dessine dans la figure donnée. MATLAB accepte
+  aussi un panneau ou un onglet ; MatLibre, une figure seulement.
+
   H = HEATMAP(...) rend la poignée de l'image.
 
   C'est la façon de montrer une matrice de corrélation, une table de
@@ -2699,6 +2748,8 @@ HISTOGRAM2 Histogramme à deux dimensions.
   'DisplayStyle','tile' de MATLAB — plutôt que les barres en
   perspective : sur une densité, les barres du fond se cachent entre
   elles.
+
+  HISTOGRAM2(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemple :
      x = randn(1, 500);  y = x + 0.5 * randn(1, 500);
@@ -6568,6 +6619,8 @@ MESHC Maillage d'une surface, avec ses lignes de niveau en dessous.
   du bas de l'axe, ses lignes de niveau, chacune de la couleur de son
   niveau. MESHC(Z) prend une grille entière.
 
+  MESHC(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   H = MESHC(...) rend la poignée du maillage.
 
   Exemples :
@@ -6589,6 +6642,8 @@ MESHZ Maillage d'une surface, avec un rideau sur les bords.
   bas.
 
   MESHZ(Z) prend une grille entière.
+
+  MESHZ(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   H = MESHZ(...) rend la poignée.
 
@@ -7803,6 +7858,8 @@ PAN Déplacement à la souris.
   Les bornes qu'on obtient à la souris sont celles de l'axe : XLIM et
   YLIM les rendent ensuite.
 
+  PAN(AXE,...) vise l'axe donné, au lieu de l'axe courant.
+
   Exemple :
      plot(1:100); pan('on');
 
@@ -7824,6 +7881,8 @@ PARETO Diagramme de Pareto : les causes rangées par importance.
   PARETO(Y,NOMS,SEUIL) ne montre que les premières barres, jusqu'à ce
   que le cumul atteigne SEUIL — une fraction entre 0 et 1. Le défaut
   est 0.95 : on s'arrête quand 95 pour cent est expliqué.
+
+  PARETO(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   [H,I] = PARETO(...) rend les poignées et l'ordre de tri.
 
@@ -7984,6 +8043,8 @@ PATCH Polygones remplis, dans le plan ou dans l'espace.
   Comme dans MATLAB, PATCH est de bas niveau : il ajoute ses polygones
   sans effacer le tracé ni changer la vue. H = PATCH(...) rend la
   poignée de l'objet, un seul pour toutes ses faces.
+
+  PATCH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      patch([0 1 1 0], [0 0 1 1], 'r');            % un carre rouge
@@ -8186,6 +8247,8 @@ PIE Diagramme circulaire.
   longueurs. Un BAR trié, ou un PARETO, dit souvent la même chose plus
   clairement.
 
+  PIE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemples :
      pie([3 1 1]);
      pie([30 20 50], [0 0 1], {'nord', 'sud', 'est'});
@@ -8211,6 +8274,8 @@ PIE3 Diagramme circulaire en perspective.
   La perspective d'un diagramme circulaire fausse la lecture : les
   secteurs du devant paraissent plus grands que ceux du fond, à surface
   égale. PIE existe pour cette raison, et vaut mieux.
+
+  PIE3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      pie3([3 1 1]);
@@ -8268,27 +8333,36 @@ PIVOT Tableau croisé d'une table.
 ## `plotmatrix`
 
 ```
-PLOTMATRIX Tableau de nuages de points, toutes les paires de colonnes.
-  PLOTMATRIX(X) trace, pour chaque paire de colonnes de X, le nuage de
-  l'une contre l'autre, dans une grille d'axes. La diagonale porte
-  l'histogramme de chaque colonne. C'est la façon la plus rapide de
-  voir d'un coup toutes les relations deux à deux d'un jeu de données.
+PLOTMATRIX Toutes les paires de variables, en tableau de nuages.
+  PLOTMATRIX(X,Y) trace un nuage par paire de colonnes : la ligne I,
+  colonne J montre la colonne I de Y contre la colonne J de X.
+  PLOTMATRIX(X) trace les colonnes de X deux à deux, avec un
+  histogramme sur la diagonale.
 
-  PLOTMATRIX(X,Y) trace chaque colonne de Y contre chaque colonne de X.
-  La grille compte alors autant de lignes que Y a de colonnes et autant
-  de colonnes que X en a, et il n'y a pas d'histogramme.
+  C'est la première chose à faire devant des données à plusieurs
+  variables : les relations, les amas et les valeurs aberrantes s'y
+  voient d'un coup.
 
-  PLOTMATRIX(...,STYLE) prend une chaîne de style, comme PLOT. Le
-  défaut est le point.
+  PLOTMATRIX(...,STYLE) prend une chaîne de style, comme PLOT ('.' par
+  défaut).
+  PLOTMATRIX(AXE,...) trace dans l'axe donné, qui devient le cadre
+  invisible du tableau, au lieu de l'axe courant. Un second PLOTMATRIX
+  dans le même cadre remplace le premier.
 
-  H = PLOTMATRIX(...) rend les poignées des nuages.
+  [S,AX,BIGAX,H,HAX] = PLOTMATRIX(...) rend les nuages, leurs axes, le
+  grand axe qui les encadre, les histogrammes et leurs axes invisibles.
+  Le grand axe reste l'axe courant : TITLE et XLABEL se placent par
+  rapport au tableau entier. S sur la diagonale est une courbe vide.
 
   Exemples :
      X = randn(200, 3);
      X(:, 3) = X(:, 1) + 0.3 * randn(200, 1);
      plotmatrix(X);                % la liaison 1-3 saute aux yeux
+     title('Trois variables');
 
-     plotmatrix(randn(100, 2), randn(100, 3));
+     [S, AX] = plotmatrix(randn(100, 2), randn(100, 3), 'r.');
+     size(AX)                      % 3 2
+     ylabel(AX(1, 1), 'y_1');
 
   Voir aussi PLOT, SCATTER, SUBPLOT, CORR, PCA.
 ```
@@ -8311,6 +8385,8 @@ PLOTYY Deux courbes, deux échelles d'ordonnées.
   l'échelle de droite — et les poignées des deux courbes.
 
   Depuis R2016a, MATLAB recommande YYAXIS plutôt que PLOTYY.
+
+  PLOTYY(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      x = 0:0.1:10;
@@ -8355,6 +8431,8 @@ POLARPLOT Courbe en coordonnées polaires.
   sont dessinés les cercles de rayon constant et les rayons qui
   servent de graduations. La lecture est la même ; ce qui manque est
   la graduation angulaire en degrés autour du cadre.
+
+  POLARPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      theta = linspace(0, 2*pi, 400);
@@ -8523,6 +8601,8 @@ QUIVER Champ de vecteurs.
 
   QUIVER(...,STYLE) prend une chaîne de style, comme PLOT.
 
+  QUIVER(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   H = QUIVER(...) rend les poignées.
 
   Exemples :
@@ -8550,6 +8630,8 @@ QUIVER3 Champ de vecteurs en trois dimensions.
   QUIVER3(...,ECHELLE) multiplie la mise à l'échelle automatique ;
   ECHELLE = 0 garde les longueurs telles quelles. QUIVER3(...,STYLE)
   prend une chaîne de style.
+
+  QUIVER3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   H = QUIVER3(...) rend la poignée des flèches.
 
@@ -8730,6 +8812,8 @@ RECTANGLE Rectangle, éventuellement arrondi ou elliptique.
   C'est ainsi qu'on dessine un cercle dans MATLAB : un rectangle carré
   de courbure un.
 
+  RECTANGLE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   Exemples :
      rectangle('Position', [0 0 2 1]);
      rectangle('Position', [0 0 2 2], 'Curvature', 1);    % un cercle
@@ -8844,6 +8928,8 @@ RIBBON Colonnes dessinées en rubans côte à côte.
   couleur dans la palette. RIBBON(X,Y) place les points en X.
   RIBBON(X,Y,LARGEUR) donne aux bandes la largeur voulue.
 
+  RIBBON(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   H = RIBBON(...) rend la poignée de la première bande.
 
   Exemples :
@@ -8910,6 +8996,8 @@ ROSE Histogramme angulaire.
   ROSE(THETA,N) emploie N secteurs.
   ROSE(THETA,BORDS) emploie les bords donnés.
 
+  ROSE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   [H,N,C] = ROSE(THETA,...) rend les poignées, les effectifs et les
   centres des secteurs.
 
@@ -8955,6 +9043,8 @@ ROTATE3D Rotation à la souris.
   ROTATE3D(FIG, ...) vise la figure FIG.
 
   Le point de vue obtenu est celui de l'axe : VIEW le rend ensuite.
+
+  ROTATE3D(AXE,...) vise l'axe donné, au lieu de l'axe courant.
 
   Exemple :
      surf(peaks(30)); rotate3d('on');
@@ -9170,6 +9260,8 @@ SLICE Coupes d'un volume, dans l'espace.
   Une coupe tombe sur le plan de grille le plus proche de la position
   demandée ; MATLAB interpole entre deux plans.
 
+  SLICE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   H = SLICE(...) rend une poignée par coupe.
 
   Exemples :
@@ -9318,6 +9410,8 @@ STACKEDPLOT Plusieurs signaux empilés, une échelle chacun.
   STACKEDPLOT(...,'DisplayLabels',L) nomme les cadres avec les chaînes
   de L.
 
+  STACKEDPLOT(FIGURE,...) trace dans la figure donnée.
+
   H = STACKEDPLOT(...) rend les poignées des courbes.
 
   Exemples :
@@ -9359,6 +9453,8 @@ STEM3 Tiges dans l'espace.
   J et la ligne I de Z en (J, I).
   STEM3(...,'filled') remplit les cercles ; STEM3(...,STYLE) prend une
   chaîne de style (« 'r--d' »).
+
+  STEM3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   H = STEM3(...) rend la poignée des tiges.
 
@@ -9407,6 +9503,9 @@ SUBTITLE Sous-titre d'un axe, sous son titre.
   bien là, mais sur la même poignée que le titre : le modifier ensuite
   modifie les deux. C'est dit ici plutôt que laissé à découvrir.
 
+  SUBTITLE(AXE,...) pose le sous-titre de l'axe donné, au lieu de l'axe
+  courant.
+
   Exemple :
      figure; plot(1:10);
      title('Signal');
@@ -9446,6 +9545,8 @@ SURFC Surface, avec ses lignes de niveau en dessous.
   ses lignes de niveau, chacune de la couleur de son niveau. SURFC(Z)
   prend une grille entière.
 
+  SURFC(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   H = SURFC(...) rend la poignée de la surface.
 
   Exemples :
@@ -9473,6 +9574,8 @@ SURFL Surface éclairée.
   surface est montrée en couleurs, comme SURF, et la direction de la
   source est acceptée sans effet. Pour une surface éclairée, LIGHT ou
   CAMLIGHT, puis LIGHTING GOURAUD.
+
+  SURFL(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      surfl(peaks(40));
@@ -9570,6 +9673,8 @@ SWARMCHART Nuage de points dispersés par catégorie.
   L'écart est déterministe, non tiré au hasard : les points d'un même
   groupe sont répartis symétriquement autour de leur abscisse, ce qui
   redonne le même dessin d'un appel à l'autre.
+
+  SWARMCHART(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemple :
      figure();
@@ -9948,7 +10053,7 @@ TRIMESH Maillage défini par une triangulation.
   moyenne des Z de leur face, sur des faces blanches, comme MESH.
   TRIMESH(T,X,Y) trace la triangulation à plat.
   TRIMESH(...,'EdgeColor',C,...) ou TRIMESH(...,'Color',C) règle la
-  couleur des arêtes.
+  couleur des arêtes ; 'Parent',AXE choisit l'axe.
 
   H = TRIMESH(...) rend la poignée du maillage.
 
@@ -9969,7 +10074,8 @@ TRISURF Surface définie par une triangulation.
   indices des sommets d'une face. Chaque face prend la couleur de la
   moyenne des Z de ses sommets, par la palette ; les arêtes sont noires.
   TRISURF(T,X,Y,Z,C) colore les sommets par C.
-  TRISURF(...,'FaceColor',C,'EdgeColor',C2,...) règle les couleurs.
+  TRISURF(...,'FaceColor',C,'EdgeColor',C2,...) règle les couleurs ;
+  'Parent',AXE choisit l'axe.
 
   H = TRISURF(...) rend la poignée de la surface.
 
@@ -10382,6 +10488,8 @@ WATERFALL Surface dessinée en rideaux, un par rangée.
 
   WATERFALL(Z) prend une grille entière.
 
+  WATERFALL(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
   H = WATERFALL(...) rend la poignée.
 
   Exemples :
@@ -10578,6 +10686,7 @@ WORDCLOUD Nuage de mots, dont la taille suit la fréquence.
   WORDCLOUD(MOTS,TAILLES) place chaque mot, écrit d'autant plus grand
   que sa taille est élevée.
   WORDCLOUD(TEXTE) compte les mots d'un texte et les place.
+  WORDCLOUD(FIGURE,...) place les mots dans la figure donnée.
   H = WORDCLOUD(...) rend les poignées des textes posés.
 
   Le placement est en spirale : le mot le plus fréquent au centre, les
@@ -10839,6 +10948,8 @@ ZOOM Loupe à la souris, ou grossissement donné.
   ZOOM(FACTEUR) grossit d'un facteur donné autour du centre de l'axe ;
   ZOOM OUT et ZOOM RESET reviennent aux bornes automatiques.
   ZOOM(FIG, ...) vise la figure FIG, qui devient la figure courante.
+
+  ZOOM(AXE,...) vise l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      plot(1:100); zoom(2);         % on voit deux fois moins large
