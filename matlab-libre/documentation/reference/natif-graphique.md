@@ -131,7 +131,8 @@ AXIS  Bornes et proportions des axes.
     AXIS IMAGE fait de même, la boîte serrée sur les données.
     AXIS SQUARE rend la boîte des axes carrée.
     AXIS TIGHT serre les bornes sur les données.
-    AXIS OFF / AXIS ON cache ou montre les axes.
+    AXIS OFF / AXIS ON cache ou montre les axes, comme AXIS(FALSE) et
+    AXIS(TRUE) ; c'est la propriété Visible de l'axe.
     V = AXIS rend les bornes courantes.
 
     Syntaxe
@@ -821,8 +822,8 @@ GCA  Poignée des axes courants.
     l'axe courant sans en créer, GET(GCF,'CurrentAxes'), vide sans axe.
 
     Propriétés réglables : XTick, YTick, XTickLabel, YTickLabel, XLim,
-    YLim, XScale, YScale, XGrid, YGrid, Box, FontSize, Title, XLabel,
-    YLabel.
+    YLim, XScale, YScale, XGrid, YGrid, Box, Visible, FontSize, Title,
+    XLabel, YLabel.
 
     Une poignée n'est pas une copie : deux poignées du même axe le
     modifient toutes deux.
@@ -1260,12 +1261,20 @@ LINE  Ajoute une courbe sans effacer ce qui est tracé.
     tracé de bas niveau, celui qu'on emploie pour ajouter un repère à une
     figure déjà faite.
 
-    LINE(X,Y,'Nom',valeur) accepte 'Color', 'LineWidth', 'LineStyle' et
-    'Marker'.
+    LINE(X,Y,Z) la trace dans l'espace. Si X ou Y est une matrice, il
+    trace une courbe par colonne. LINE seul va de (0,0) à (1,1).
+    LINE(...,'Nom',valeur) règle les propriétés de la courbe : 'Color',
+    'LineWidth', 'LineStyle', 'Marker'... Les données peuvent venir ainsi :
+    LINE('XData',X,'YData',Y).
+    LINE(AX,...) trace dans l'axe AX. P = LINE(...) rend les courbes.
 
     Syntaxe
+       line
        line(x,y)
-       line(x,y,'Nom',valeur,...)
+       line(x,y,z)
+       line(___,'Nom',valeur,...)
+       line(ax,___)
+       p = line(___)
 
     Exemples
        figure
@@ -1500,7 +1509,8 @@ PLOT  Trace des courbes en deux dimensions.
     PLOT(...,'Nom',Valeur) règle 'LineWidth', 'Color', 'DisplayName'.
     PLOT(AX,...) trace dans l'axe AX au lieu de l'axe courant ; AX ne
     devient pas l'axe courant. Même règle pour SURF, MESH, SCATTER, HOLD,
-    GRID, AXIS, CLA, XTICKS, XTICKLABELS et les autres tracés.
+    GRID, AXIS, CLA, XTICKS, XTICKLABELS et les autres tracés. La paire
+    PLOT(...,'Parent',AX) fait de même.
 
     Le style est une chaîne : une couleur (b r g c m y k w), un style de
     trait (- -- : -.) et un marqueur (o + * . x s d), dans n'importe quel

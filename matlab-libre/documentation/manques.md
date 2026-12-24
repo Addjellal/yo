@@ -1157,8 +1157,21 @@ qu'ils ne font pas encore comme MATLAB.
 - **Axes polaires** : `polarplot`, `compass` et `rose` convertissent en
   coordonnées cartésiennes et dessinent eux-mêmes cercles et rayons ; la
   graduation angulaire du cadre manque.
-- **Transparence** (`alpha`) et **bandes de `contourf`** : le fond est
-  posé en champ continu, non découpé par niveau.
+- **Bandes de `contourf`** : le fond est posé en champ continu, non
+  découpé par niveau.
+- **`alpha`** règle `FaceAlpha`, une opacité par objet ; les formes qui la
+  font varier d'un point à l'autre (`'flat'`, `'interp'`, `'x'`,
+  `'color'`, une matrice…) sont acceptées sans effet.
+- **L'axe nommé** : `f(ax,…)` et `f(…,'Parent',ax)` tracent dans `ax`
+  sans en faire l'axe courant, pour les fonctions dont la page donne ces
+  formes ; `spy`, `trisurf`, `trimesh` et `voronoi` n'ont pas la
+  première. `heatmap`, `wordcloud` et `stackedplot` prennent en tête leur
+  conteneur : une figure ici, là où MATLAB accepte aussi un panneau, un
+  onglet ou une grille. `polarplot` et `geoplot` prennent un axe
+  ordinaire, MatLibre n'ayant ni `PolarAxes` ni `GeographicAxes`.
+- **`plotmatrix`** : la page montre `S` en matrice sans dire ce qu'y vaut
+  la diagonale quand un histogramme la remplace ; c'est ici une courbe
+  vide (`NaN`).
 - **`histogram2`** dessine le quadrillage en couleurs — le
   `'DisplayStyle','tile'` de MATLAB — et non les barres en perspective.
 - **Interaction à la souris** : dans la fenêtre d'une figure du bureau,
