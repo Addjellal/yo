@@ -2214,50 +2214,88 @@ FONCTION(fnFill) {
 
 // « line(x,y) » ajoute une courbe sans effacer ce qui est déjà tracé et
 // sans toucher au titre : c'est le tracé de bas niveau de MATLAB.
+// La page line : « line(x,y) », « line(x,y,z) », une courbe par colonne
+// quand x ou y est une matrice ; « line » seul va de (0,0) à (1,1) ; les
+// données peuvent venir par « line('XData',x,'YData',y) ».
 FONCTION(fnLine) {
     INUTILISE
-    exigerArguments(args, 2, 0, "line");
-    exigerNumerique(args[0], "line");
-    exigerNumerique(args[1], "line");
-    Serie s;
-    s.genre = GenreTrace::Ligne;
-    s.x = valeursDe(args[0]);
-    s.y = valeursDe(args[1]);
-    // line(x,y,z) : une ligne de l'espace.
-    std::size_t debutPaires = 2;
-    if (args.size() >= 3 && args[2].estNumerique() && !args[2].estTexte()) {
-        s.z = valeursDe(args[2]);
-        if (s.z.size() != s.x.size())
-            erreur("MATLAB:line:XYZLengthMismatch", "Vectors must be the same length.");
-        debutPaires = 3;
+    std::size_t k = 0;
+    std::vector<Valeur> donnees;
+    while (k < args.size() && !args[k].estTexte() && !args[k].estChaine()) {
+        exigerNumerique(args[k], "line");
+        donnees.push_back(args[k++]);
     }
-    for (std::size_t k = debutPaires; k + 1 < args.size(); k += 2) {
-        std::string propriete = args[k].versTexte();
-        for (auto& c : propriete) c = (char)std::tolower((unsigned char)c);
-        if (propriete == "color") {
-            std::string couleur = couleurDepuisValeur(args[k + 1]);
-            if (!couleur.empty()) s.couleur = couleur;
-        } else if (propriete == "userdata") {
-            s.donneesUtilisateur = args[k + 1];
-        } else if (propriete == "linewidth") {
-            s.epaisseur = args[k + 1].scal();
-        } else if (propriete == "linestyle") {
-            s.style = args[k + 1].versTexte();
-        } else if (propriete == "marker") {
-            s.marqueur = args[k + 1].versTexte();
-        } else if (propriete == "markersize") {
-            s.tailleMarqueur = args[k + 1].scal();
-        } else if (propriete == "markerfacecolor") {
-            s.couleurFaceMarqueur = couleurMarqueurDepuis(args[k + 1]);
-        } else if (propriete == "markeredgecolor") {
-            s.couleurBordMarqueur = couleurMarqueurDepuis(args[k + 1]);
+    if (donnees.size() == 1 || donnees.size() > 3 || (args.size() - k) % 2 != 0)
+        erreur("MATLAB:line:InvalidArguments", "Invalid input arguments.");
+    std::vector<Valeur> paires;
+    Valeur parPaire[3];
+    bool donnee[3] = {false, false, false};
+    for (; k + 1 < args.size(); k += 2) {
+        if (!args[k].estTexte() && !args[k].estChaine())
+            erreur("MATLAB:line:InvalidArguments", "Invalid input arguments.");
+        const std::string nom = enMinuscules(args[k].versTexte());
+        if (nom.size() == 5 && nom.compare(1, 4, "data") == 0 && nom[0] >= 'x' && nom[0] <= 'z') {
+            exigerNumerique(args[k + 1], "line");
+            parPaire[nom[0] - 'x'] = args[k + 1];
+            donnee[nom[0] - 'x'] = true;
+        } else {
+            paires.push_back(args[k]);
+            paires.push_back(args[k + 1]);
         }
     }
-    int identifiant = ajouterSerie(it, s);
-    if (nargout > 0)
-        return {poigneeLigne(figureCourante(it)->numero, axesCourants(it)->identifiant,
-                             identifiant)};
-    return {};
+    if (donnees.empty()) {
+        if (donnee[0] || donnee[1]) {
+            // Un seul des deux donné, l'autre compte les points.
+            const std::size_t n = donnee[0] ? parPaire[0].nelem() : parPaire[1].nelem();
+            for (int d = 0; d < 2; ++d) {
+                if (donnee[d]) continue;
+                std::vector<double> rangs(n);
+                for (std::size_t p = 0; p < n; ++p) rangs[p] = (double)(p + 1);
+                parPaire[d] = Valeur::ligne(rangs);
+            }
+            donnees = {parPaire[0], parPaire[1]};
+            if (donnee[2]) donnees.push_back(parPaire[2]);
+        } else {
+            donnees = {Valeur::ligne({0, 1}), Valeur::ligne({0, 1})};
+        }
+    }
+    auto courbes = courbesDe(&donnees[0], donnees[1]);
+    std::vector<std::vector<double>> cotes(courbes.size());
+    if (donnees.size() == 3) {
+        const auto enZ = courbesDe(&donnees[0], donnees[2]);
+        if (enZ.size() != courbes.size() && enZ.size() != 1)
+            erreur("MATLAB:line:XYZLengthMismatch", "Vectors must be the same length.");
+        for (std::size_t c = 0; c < courbes.size(); ++c)
+            cotes[c] = enZ[enZ.size() == 1 ? 0 : c].second;
+    }
+    for (std::size_t c = 0; c < courbes.size(); ++c)
+        if (courbes[c].first.size() != courbes[c].second.size() ||
+            (donnees.size() == 3 && cotes[c].size() != courbes[c].first.size()))
+            erreur("MATLAB:line:XYZLengthMismatch", "Vectors must be the same length.");
+    auto a = axesCourants(it);
+    const int figure = figureCourante(it)->numero;
+    std::vector<int> identifiants;
+    for (std::size_t c = 0; c < courbes.size(); ++c) {
+        Serie s;
+        s.genre = GenreTrace::Ligne;
+        s.x = courbes[c].first;
+        s.y = courbes[c].second;
+        s.z = cotes[c];
+        identifiants.push_back(ajouterSerie(it, s));
+        const Valeur p = poigneeLigne(figure, a->identifiant, identifiants.back());
+        for (std::size_t j = 0; j + 1 < paires.size(); j += 2) {
+            try {
+                crochetEcrirePropriete(it, p, paires[j].versTexte(), paires[j + 1]);
+            } catch (...) {
+                a->series.erase(a->series.end() - (std::ptrdiff_t)(c + 1), a->series.end());
+                throw;
+            }
+        }
+    }
+    if (nargout <= 0) return {};
+    if (identifiants.size() == 1)
+        return {poigneeLigne(figure, a->identifiant, identifiants[0])};
+    return {poigneeLignes(figure, a->identifiant, identifiants)};
 }
 
 // zlim([bas haut]), zlim('auto'), zlim() : les bornes de la troisième
