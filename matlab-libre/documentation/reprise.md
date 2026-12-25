@@ -7,13 +7,16 @@ le rendu sont bâtis), `developpeur.md` (compiler, ajouter une fonction,
 conventions), `reference-matlab/hors-fonctions.md` (ce qui diffère de
 MATLAB, domaine par domaine).
 
-**Dernière mise à jour : 23 décembre 2026.** La session du 21 au 23
+**Dernière mise à jour : 25 décembre 2026.** La session du 21 au 23
 décembre a mené l'ordre de `ecarts-clone.md` jusqu'à E60 compris : les
 PR 20 à 31 (langage, éditeur et moteur Simulink, point 11, performance,
 Simscape, blocs `arguments`), la PR 32 (la suite de `matlab.unittest`),
 puis la PR 33 (les petits défauts), la PR 36 (fixations, greffons et rapports de
 `matlab.unittest`), la PR 34 (`uifigure`) et la PR 35 (le Simulation
-Data Inspector). Ce qui vient ensuite est à la section 6, « Où l'on en est au 25 décembre ».
+Data Inspector). Celle des 24 et 25 décembre a mené les PR 37 à 44 : les
+tracés (E73 à E78), l'éditeur de masque (E41), `timer`, les dates écrites
+de `datetime`, la suite d'`uifigure`, `compose` et `sprintf`. Ce qui
+vient ensuite est à la section 6, « Où l'on en est au 25 décembre ».
 
 Mise à jour précédente : 6 décembre 2026. Le but est désormais celui d'un
 clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
@@ -280,6 +283,8 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | la même | **E76** : `src/graphique/PlaceAxes.cpp` tient toute la place d'un axe — `placeDemandee` (ce que l'axe demande, sans rien mesurer), `disposerAxe` (ce que ses textes, sa légende et sa barre lui laissent), `conteneurAxe` (la zone du panneau qui le porte) ; `dessinerAxe`, `Position`, `OuterPosition` et `TightInset` y puisent, l'écran et l'export donnent donc la même place. Un axe a un `conteneur` ; au bureau, chaque panneau qui en porte a sa `VueFigure`, sous ses contrôles (`poserAxesConteneurs`). |
 | celle d'après | **E78** : une disposition (`Mosaique` dans `Graphique.h`) est un `Axes` d'une sorte à part (`cadre`), rangée dans `Figure::mosaiques` et non parmi les axes ; le titre de `sgtitle` aussi, dans `titresCommuns`. `src/graphique/PlaceMosaiques.cpp` calcule la grille et la boîte de chaque tuile (`placerMosaiques`), `src/bibliotheque/Mosaiques.cpp` tient `tiledlayout`, `nexttile`, `sgtitle` et leurs propriétés. Un axe, une barre ou une légende posés dans une disposition portent une `Tuile` ; `disposerAxe` prend alors la boîte que la disposition lui tient. |
 | celle de `timer` | **Les minuteries** : `toolbox/matlab/timer.m` tient les propriétés, `src/bibliotheque/Minuteries.cpp` l'heure et les rappels. Tout ce qui attend (`pause`, `uiwait`, `wait`, l'invite de la console par `LecteurLignes::definirRepos`, le bureau au repos par `Moteur::programmerRappels`) passe par `traiterRappels` et `prochainRappel`, qui réunissent les minuteries et les liaisons TCP/série : un rappel d'une nouvelle sorte s'ajoute là. **`get` et `set` des classes** `matlab.mixin.SetGet` : `src/bibliotheque/ProprietesObjets.cpp`. |
+| PR 41 | **La suite d'E23** : un fichier par famille dans `src/bibliotheque` (`ArbreApp.cpp`, `DateApp.cpp`, `MenusApp.cpp`, `StylesApp.cpp`, `TableauApp.cpp`, `DefilementApp.cpp`) pour le modèle ; dans `src/bureau`, `CoucheApp.cpp` pose les composants, `WidgetsApp.cpp`, `TableauApp.cpp`, `MenusFigure.cpp` et `PinceauStyle.cpp` les dessinent. Les gestes de souris s'éprouvent par `tests/bureau/test_uifigure_*.cpp`, sur `BancUifigure.h`. |
+| PR 43 et 44 | **Les dates écrites** : `toolbox/types/datetime.m` lit un tableau de textes colonne par colonne (`motifDe`, `lire`) ; une date impossible y est un texte illisible. **Les formats** : `formatMatlab` (`EntreeSortie.cpp`) sert `sprintf`, `fprintf`, `error`, `warning` et `compose` ; un opérateur neuf s'ajoute là. |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -619,14 +624,18 @@ de la session suivante.
 
 **Puis, par intérêt :**
 
-1. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
+1. **E79, les lettres accentuées** : un texte se range en octets UTF-8 et
+   non en caractères, `numel('été')` vaut 5. Le plus visible des écarts
+   qui restent, pour qui écrit en français ; il touche au cœur : à faire
+   seul, sur sa branche, à l'effort `xhigh`.
+2. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
    la couverture (`CodeCoveragePlugin`) et `runInParallel`.
-2. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
+3. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
    `webread`), P38 pour les blocs encore interprétés, P12.
-3. **Ce qui manque à `uifigure`** : `uitree`, `uidatepicker`, `uiknob`,
-   `uimenu`, `uistyle`, le curseur `'range'`, l'édition des cases
-   d'`uitable`, le défilement. `timer` est fait.
-4. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
+4. **Ce qui manque à `uifigure`** : `uihtml`, `uiimage`, `uihyperlink`,
+   `uitoolbar`, `uiprogressdlg` ; les colonnes triées et déplacées à la
+   souris d'`uitable`.
+5. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
    des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
    la palette (`Simulink.dialog`), le volet des contraintes.
 
