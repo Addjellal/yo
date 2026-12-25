@@ -1285,6 +1285,52 @@ int main(int argc, char** argv) {
                  }),
                  "un panneau deplace garde ses enfants, et le bureau ne plante pas");
 
+        // Les axes d'un panneau le suivent quand il change de parent.
+        envoyer(fenetre, QStringLiteral(
+            "fs = figure(19); ps = uipanel(fs); qs = uipanel(fs, 'Position', [0 0 .5 1]); "
+            "plot(axes(ps), 1:5);"));
+        auto vuesPanneau = [&] {
+            QList<VueFigure*> vues;
+            if (FenetreFigure* f = fenetreFigure(19))
+                for (VueFigure* v : f->vue()->findChildren<VueFigure*>())
+                    if (v->objectName().startsWith(QLatin1String("axes_"))) vues << v;
+            return vues;
+        };
+        verifier(attendre([&] { return !fenetre.occupe() && vuesPanneau().size() == 1; }),
+                 "l'axe du panneau a sa vue");
+        envoyer(fenetre, QStringLiteral("ps.Parent = qs;"));
+        verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        verifier(vuesPanneau().size() == 1 && !vuesPanneau().front()->isHidden(),
+                 "la vue des axes suit son panneau chez un autre parent");
+        // Clipping d'un texte et InterceptAxis d'une droite redessinent.
+        envoyer(fenetre, QStringLiteral(
+            "figure(19); clf; plot(1:10); ts = text(9, 5, 'un texte qui deborde'); "
+            "ds = xline(3); hold on; ss = surf(eye(4)); view(2);"));
+        verifier(attendre([&] { return !fenetre.occupe() && vuesPanneau().isEmpty(); }),
+                 "la figure videe n'a plus de vue de panneau");
+        if (FenetreFigure* fs = fenetreFigure(19)) {
+            auto image = [&] {
+                QImage i(fs->vue()->size(), QImage::Format_ARGB32);
+                i.fill(Qt::white);
+                fs->vue()->render(&i);
+                return i;
+            };
+            QImage avant = image();
+            envoyer(fenetre, QStringLiteral("ts.Clipping = 'on';"));
+            verifier(attendre([&] { return !fenetre.occupe() && image() != avant; }),
+                     "Clipping d'un texte redessine la figure");
+            avant = image();
+            envoyer(fenetre, QStringLiteral("ds.InterceptAxis = 'y';"));
+            verifier(attendre([&] { return !fenetre.occupe() && image() != avant; }),
+                     "InterceptAxis d'une droite redessine la figure");
+            avant = image();
+            envoyer(fenetre, QStringLiteral("ss.EdgeAlpha = 0.1;"));
+            verifier(attendre([&] { return !fenetre.occupe() && image() != avant; }),
+                     "EdgeAlpha d'une surface redessine la figure");
+        }
+        envoyer(fenetre, QStringLiteral("close(19);"));
+
         // Des axes dans un panneau (axes(p), subplot(...,'Parent',p)) : une
         // vue dans le panneau, sous ses controles ; celle de la figure ne les
         // peint pas. Les outils de la barre valent pour les deux.

@@ -140,6 +140,20 @@ std::uint64_t melangerAspect(std::uint64_t h, const AspectTexte& t) {
     return melangerReels(h, {t.taille, t.angle, t.epaisseur, t.marge});
 }
 
+// Ce qui quitte ce fil d'une série : ses valeurs MATLAB restent, sauf les deux
+// que le dessin lit, refaites à neuf.
+void detacherValeurs(Serie& s) {
+    s.donneesUtilisateur = Valeur::vide();
+    const auto coupe = s.communes.autres.find("clipping");
+    const std::string decoupe =
+        coupe == s.communes.autres.end() ? std::string() : coupe->second.versTexte();
+    const double opacite = opaciteBord(s);
+    s.communes = Communes();
+    s.propres.clear();
+    if (!decoupe.empty()) s.communes.autres["clipping"] = Valeur::texte(decoupe);
+    if (opacite != 1) s.propres["edgealpha"] = Valeur::scalaire(opacite);
+}
+
 std::uint64_t empreinteFigure(const Figure& f) {
     std::uint64_t h = 1469598103934665603ULL;
     h = melanger(h, (std::uint64_t)f.largeur);
@@ -218,6 +232,10 @@ std::uint64_t empreinteFigure(const Figure& f) {
             // Un texte posé, l'étiquette d'une droite, la couche d'une bande.
             h = melangerAspect(h, s.aspect);
             h = melangerTexte(h, s.legendeConstante);
+            h = melanger(h, (std::uint64_t)(unsigned char)s.axeConstante);
+            const auto coupe = s.communes.autres.find("clipping");
+            if (coupe != s.communes.autres.end())
+                h = melangerTexte(h, coupe->second.versTexte());
             h = melanger(h, (std::uint64_t)(unsigned char)s.alignement);
             h = melanger(h, (std::uint64_t)(unsigned char)s.alignementVertical);
             h = melanger(h, (std::uint64_t)(s.etiquetteHorizontale + 2 * s.auDessus +
@@ -1336,11 +1354,7 @@ void Moteur::publierFigures() {
                 auto copie = std::make_shared<Axes>(*a);
                 copie->donneesUtilisateur = Valeur::vide();
                 copie->communes = Communes();
-                for (auto& s : copie->series) {
-                    s.donneesUtilisateur = Valeur::vide();
-                    s.communes = Communes();
-                    s.propres.clear();
-                }
+                for (auto& s : copie->series) detacherValeurs(s);
                 f.figure.axes.push_back(copie);
             }
         }

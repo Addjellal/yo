@@ -571,6 +571,11 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
             vue->setObjectName(QStringLiteral("axes_%1").arg(kv.first));
             emit vueCreee(vue);
             vue->show();
+        } else if (vue->parentWidget() != e->second.widget) {
+            // Le panneau a changé de parent : son widget est neuf, l'ancien
+            // emporterait la vue avec lui.
+            vue->setParent(e->second.widget);
+            vue->show();
         }
         vue->lower();
         FigureCopiee seule;
