@@ -53,6 +53,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerReseauPhysique(*this);
     enregistrerLectureTexte(*this);
     enregistrerLiaisons(*this);
+    enregistrerMinuteries(*this);
     enregistrerCreuses(*this);
     enregistrerParallele(*this);
     enregistrerGenerationC(*this);

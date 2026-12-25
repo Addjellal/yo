@@ -19,6 +19,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "matlibre/Aleatoire.h"
@@ -37,6 +38,7 @@ struct EntreeNative {
 };
 
 struct Portee;
+struct Minuteries;
 
 // Les tâches d'ONCLEANUP. Un objet onCleanup porte un veilleur, que partagent
 // ses copies ; quand la dernière disparaît — la fonction se termine, la
@@ -594,6 +596,14 @@ public:
         bool levee = false;
     };
     std::vector<AttenteInterface> attentesInterface;
+    // Les objets « timer » qui n'ont pas été supprimés (Minuteries.cpp).
+    std::shared_ptr<Minuteries> minuteries;
+    // À faire une fois, juste avant le premier rappel que traiterRappels
+    // appelle ; rien si aucun n'est dû.
+    std::function<void()> avantRappel;
+    void annoncerRappel() {
+        if (const auto avant = std::exchange(avantRappel, nullptr)) avant();
+    }
     // Posés par le bureau, nuls dans la console. Le premier traite les
     // gestes en attente (« drawnow », « pause(0) ») ; le second attend en
     // les traitant, jusqu'à ce que FINI tienne ou que DELAI secondes

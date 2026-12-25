@@ -1970,7 +1970,7 @@ FONCTION(fnDrawnow) {
     const bool sansRappels = !args.empty() && (args[0].estTexte() || args[0].estChaine()) &&
                              minuscules(args[0].versTexte()).find("nocallbacks") !=
                                  std::string::npos;
-    if (!sansRappels) traiterLiaisons(it);
+    if (!sansRappels) traiterRappels(it);
     if (!sansRappels && it.crochetTraiterEvenements) it.crochetTraiterEvenements(it);
     return r;
 }
@@ -1983,6 +1983,20 @@ std::chrono::steady_clock::time_point apres(std::chrono::steady_clock::time_poin
                        std::chrono::duration<double>(std::min(delai, 3.2e7)));
 }
 
+// Dort jusqu'au prochain rappel, 50 ms au plus — un Ctrl-C se voit entre
+// deux sommes. Rend faux passé FIN. Ce que le programme a écrit paraît
+// d'abord : la console garde sa sortie dans un tampon, et « disp(k), pause(1) »
+// dans une boucle ne montrait rien avant la fin.
+bool sommeiller(Interpreteur& it, std::chrono::steady_clock::time_point fin) {
+    const auto maintenant = std::chrono::steady_clock::now();
+    if (maintenant >= fin) return false;
+    it.sortiePrincipale().flush();
+    const auto reveil = std::min({fin, maintenant + std::chrono::milliseconds(50),
+                                  prochainRappel(it, std::chrono::milliseconds(5))});
+    if (reveil > maintenant) std::this_thread::sleep_for(reveil - maintenant);
+    return true;
+}
+
 // pause : au bureau, l'attente traite les gestes, comme dans MATLAB ; en
 // console, elle dort par tranches, pour qu'un Ctrl-C l'interrompe.
 FONCTION(fnPause) {
@@ -1993,25 +2007,19 @@ FONCTION(fnPause) {
     const auto debut = std::chrono::steady_clock::now();
     if (it.crochetAttenteInterface) {
         if (s == 0) {
-            traiterLiaisons(it);
+            traiterRappels(it);
             if (it.crochetTraiterEvenements) it.crochetTraiterEvenements(it);
         } else {
             it.crochetAttenteInterface(it, [] { return false; }, s);
         }
         return {};
     }
-    if (s >= 3600 && !liaisonsASuivre(it)) return precedentPause(it, args, nargout);
+    if (s >= 3600 && !rappelsASuivre(it)) return precedentPause(it, args, nargout);
     const auto fin = apres(debut, s);
-    for (;;) {
+    do {
         verifierInterruption();
-        const bool liaisons = liaisonsASuivre(it);
-        if (liaisons) traiterLiaisons(it, fin);
-        const auto reste = fin - std::chrono::steady_clock::now();
-        if (reste <= std::chrono::steady_clock::duration::zero()) break;
-        const std::chrono::steady_clock::duration tranche =
-            std::chrono::milliseconds(liaisons ? 5 : 50);
-        std::this_thread::sleep_for(reste < tranche ? reste : tranche);
-    }
+        traiterRappels(it, fin);
+    } while (sommeiller(it, fin));
     return {};
 }
 
@@ -2103,11 +2111,8 @@ void dormir(Interpreteur& it, double delai, const std::function<bool()>& fini) {
     const auto fin = apres(std::chrono::steady_clock::now(), delai);
     while (!fini()) {
         verifierInterruption();
-        if (traiterLiaisons(it, fin) && fini()) break;
-        const auto reste = fin - std::chrono::steady_clock::now();
-        if (reste <= std::chrono::steady_clock::duration::zero()) break;
-        const std::chrono::steady_clock::duration tranche = std::chrono::milliseconds(50);
-        std::this_thread::sleep_for(reste < tranche ? reste : tranche);
+        if (traiterRappels(it, fin) && fini()) break;
+        if (!sommeiller(it, fin)) break;
     }
 }
 

@@ -494,6 +494,8 @@ struct LecteurLignes::Etat {
     // le délai (millisecondes ; négatif : attendre).
     int lireOctet(unsigned char& c, int delai);
     std::string octetsEnAttente;
+    std::function<int()> delaiRepos;     // LecteurLignes::definirRepos
+    Repos faireRepos;
 };
 
 namespace {
@@ -679,6 +681,7 @@ LecteurLignes::Resultat LecteurLignes::lire(const std::string& invite, std::stri
                                             const std::string& texteInitial) {
     Etat& e = *etat_;
     if (!e.edition || !e.passerEnBrut()) {
+        if (e.delaiRepos && e.delaiRepos() == 0) e.faireRepos([] {});
         if (!invite.empty()) {
             std::cout << invite << std::flush;
         }
@@ -693,8 +696,24 @@ LecteurLignes::Resultat LecteurLignes::lire(const std::string& invite, std::stri
         unsigned char c = 0;
         Evenement ev;
         // Après un ESC, on attend un instant la suite : rien ne vient, et
-        // c'était la touche Échap.
-        const int r = e.lireOctet(c, e.decodeur.enCours() ? 50 : -1);
+        // c'était la touche Échap. Sinon, on attend la touche suivante, ou
+        // l'heure d'un rappel (timer).
+        const bool echappe = e.decodeur.enCours();
+        const int r = e.lireOctet(c, echappe ? 50 : e.delaiRepos ? e.delaiRepos() : -1);
+        if (r < 0 && !echappe) {
+            bool effacee = false;
+            e.faireRepos([&] {
+                if (effacee) return;
+                effacee = true;
+                ecrire("\r\x1B[K");
+                e.revenir();
+            });
+            if (effacee) {
+                if (!e.passerEnBrut()) return Resultat::FinFichier;
+                ecrire(ed.rendu(e.largeur()));
+            }
+            continue;
+        }
         if (r == 0) {
             e.revenir();
             ecrire("\r\n");
@@ -754,6 +773,11 @@ LecteurLignes::Resultat LecteurLignes::lire(const std::string& invite, std::stri
             ecrire(ed.rendu(e.largeur()));
         }
     }
+}
+
+void LecteurLignes::definirRepos(std::function<int()> delai, Repos faire) {
+    etat_->delaiRepos = std::move(delai);
+    etat_->faireRepos = std::move(faire);
 }
 
 std::string LecteurLignes::cheminHistoriqueParDefaut() {

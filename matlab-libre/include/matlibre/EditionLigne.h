@@ -163,6 +163,13 @@ public:
                   const std::string& texteInitial = std::string());
 
     void definirCompleteur(EditeurLigne::Completeur c);
+    // Ce qu'il y a à faire pendant qu'on attend une touche : DELAI dit dans
+    // combien de millisecondes (négatif : rien), FAIRE le fait. Avant
+    // d'écrire, il appelle la fonction qu'on lui passe : elle efface
+    // l'invite, qui revient quand il a fini. Sans édition, on ne le fait
+    // qu'entre deux lignes, s'il est déjà temps.
+    using Repos = std::function<void(const std::function<void()>& effacerInvite)>;
+    void definirRepos(std::function<int()> delai, Repos faire);
     // L'historique se relit d'un fichier et s'y ajoute ligne à ligne ;
     // un chemin vide n'enregistre rien.
     void ouvrirHistorique(const std::string& chemin);

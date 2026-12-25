@@ -506,6 +506,34 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   montre la page de `SetGetExactNames` ; celui d'un nom ambigu est de
   MatLibre. Sur un objet qui ne dérive que de `handle`, `get` et `set`
   sont refusés : seul le mixin « provides set and get methods ».
+- **`timer`** : les propriétés, les rappels, les quatre `ExecutionMode` et
+  les trois `BusyMode` suivent les pages. Un rappel part à l'invite, au
+  repos du bureau, et pendant `pause`, `drawnow`, `uiwait` et `wait` ; il
+  ne coupe jamais un calcul entre deux instructions (aucune page ne dit
+  s'il le peut dans MATLAB), et `input` ne les laisse pas partir. À la
+  console, quand l'entrée n'est pas un terminal, ils partent entre deux
+  lignes lues. Ce que les pages ne disent pas, et que MatLibre a choisi :
+  - `TasksToExecute` vaut `Inf` par défaut, et `TasksExecuted` repart de
+    zéro à chaque `start` : sinon une minuterie arrivée à sa limite ne
+    repartirait plus. Il compte le rappel en cours ;
+  - `Period` accepte 0,001 (« a number greater than 0.001 ») et n'est pas
+    arrondi à la milliseconde ;
+  - `event.Data.time` est un vecteur de date : les exemples le passent à
+    `datestr` et à `datetime` ;
+  - `startat` accepte une heure passée de moins de 25 jours (« within 25
+    days of the current time ») : le premier rappel part aussitôt ;
+  - quand un rappel échoue, `ErrorFcn` part pendant que `Running` vaut
+    encore `'on'`, puis la minuterie s'arrête et appelle `StopFcn` ; une
+    erreur de `StartFcn` fait de même ;
+  - Ctrl-C dans un rappel arrête sa minuterie, sans `ErrorFcn` ni
+    `StopFcn` ;
+  - `drawnow` et chaque tour de `pause` appellent au plus une fois chaque
+    minuterie échue ;
+  - les textes « Cannot start timer because it is already running. »,
+    « Error while evaluating TimerFcn for timer 'timer-1' » et celui de la
+    suppression d'une minuterie en marche viennent de MATLAB Answers (89108,
+    270597, 1850663), qui dit aussi que `StopFcn` reçoit alors une minuterie
+    vide ; les autres messages et tous les identifiants sont de MatLibre.
 - **Propriétés privées redéclarées** : une sous-classe qui redéclare une
   propriété privée de son parent en partage la valeur avec lui, MatLibre
   rangeant les propriétés à plat ; MATLAB en garde deux (« methods that
@@ -2327,9 +2355,9 @@ de MatLibre ne fait pas comme celle de MathWorks.
   réels, `udpport`, `tcpclientfind`, `tcpserverfind`, `serialportfind`,
   `readbinblock` et `writebinblock`.
   - Les rappels (`BytesAvailableFcn`, `ConnectionChangedFcn`) partent
-    pendant `pause`, `drawnow`, `uiwait` et au repos dans le bureau, mais
-    pas entre deux instructions ni pendant que la console attend une
-    commande ; `ErrorOccurredFcn` se garde sans être appelée ;
+    pendant `pause`, `drawnow`, `uiwait`, à l'invite de la console et au
+    repos dans le bureau, mais pas entre deux instructions ;
+    `ErrorOccurredFcn` se garde sans être appelée ;
   - au bout du délai, `read` rend ce qui est arrivé, avec l'avertissement
     « 'tcpclient' unable to read all requested data. » : la page dit
     seulement que l'attente s'arrête ;

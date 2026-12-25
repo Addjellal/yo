@@ -307,6 +307,7 @@ FONCTION(fnDelete) {
         // nom de l'objet partait a FS::REMOVE, qui ne trouvait rien et
         // se taisait : « delete(h) » ne faisait rien du tout.
         if (crochetSupprimerGraphique && crochetSupprimerGraphique(it, a)) continue;
+        if (supprimerMinuteries(it, a)) continue;
         // Un objet « handle » sans méthode delete.
         if (a.tableauPoignees()) {
             for (const auto& e : a.cellules) it.appeler("delete", {e}, 0);
@@ -1145,6 +1146,7 @@ FONCTION(fnClear) {
             it.viderPersistantes();
             it.reindexerChemin();
             it.oublierClasses();
+            recompterMinuteries(it);
         } else {
             it.effacerVariable(n);
             // « clear C » oublie la classe C (« To clear a particular class,

@@ -1651,6 +1651,44 @@ int main(int argc, char** argv) {
                  "et pendant une pause");
         envoyer(fenetre, QStringLiteral("clear liaison; echotcpip('off');"));
 
+        // Une minuterie (timer) part de même ; l'espace de travail la suit.
+        envoyer(fenetre, QStringLiteral(
+            "tours = 0; lente = timer('TimerFcn', 'jamaisLente = 1;', 'StartDelay', 600); "
+            "start(lente); vive = timer('TimerFcn', 'tours = tours + 1;', 'Period', 0.05, "
+            "'ExecutionMode', 'fixedRate', 'TasksToExecute', 5, "
+            "'StopFcn', 'viveFinie = 1;');"));
+        envoyer(fenetre, QStringLiteral("start(vive)"));
+        verifier(attendre([&] {
+                     return ligneDe(QStringLiteral("viveFinie")) >= 0 &&
+                            variables->item(ligneDe(QStringLiteral("tours")), 1)->text() ==
+                                QLatin1String("5");
+                 }),
+                 "une minuterie part quand le bureau est au repos, une autre plus lente en marche");
+        // « wait » attend au bureau, une figure ouverte par le rappel paraît.
+        envoyer(fenetre, QStringLiteral(
+            "vive.TasksToExecute = 1; vive.TimerFcn = 'ft = figure(16); "
+            "uicontrol(ft, ''String'', ''Minuterie'');'; start(vive); wait(vive); "
+            "apresWait = vive.Running;"));
+        verifier(attendre([&] {
+                     return bouton(16, QStringLiteral("Minuterie")) != nullptr &&
+                            ligneDe(QStringLiteral("apresWait")) >= 0;
+                 }),
+                 "wait rend la main a l'arret, la figure du rappel est la");
+        // Ctrl-C arrete un rappel trop long, et sa minuterie.
+        envoyer(fenetre, QStringLiteral(
+            "delete(timerfindall); vive = timer('TimerFcn', 'debutLong = 1; pause(60)', "
+            "'ExecutionMode', 'fixedRate', 'StartDelay', 0.1); start(vive)"));
+        attendre([&] { return !fenetre.occupe(); });
+        attendre([] { return false; }, 500);
+        QMetaObject::invokeMethod(&fenetre, "interrompre");
+        envoyer(fenetre, QStringLiteral("marcheEncore = strcmp(vive.Running, 'on'); "
+                                        "delete(timerfindall)"));
+        verifier(attendre([&] { return ligneDe(QStringLiteral("marcheEncore")) >= 0; }) &&
+                     variables->item(ligneDe(QStringLiteral("marcheEncore")), 1)->text() ==
+                         QLatin1String("0") &&
+                     ligneDe(QStringLiteral("jamaisLente")) < 0,
+                 "Ctrl-C interrompt un TimerFcn, et sa minuterie ne repart pas");
+
         // pause laisse passer le rappel d'un bouton pendant une boucle.
         envoyer(fenetre, QStringLiteral(
             "fp = figure(15); uicontrol(fp, 'String', 'Stop', 'Callback', 'arret = 1;'); "
