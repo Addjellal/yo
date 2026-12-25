@@ -1175,6 +1175,7 @@ std::vector<Analyseur::AttributLu> Analyseur::attributs() {
                 avancer();
             } else if (v.genre == Genre::Nombre) {
                 a.vrai = v.nombre != 0;
+                a.nombre = v.nombre;
                 avancer();
             } else if (v.estOp("?")) {
                 a.aNiveau = true;
@@ -1254,6 +1255,12 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
                 else if (a.nom == "Abstract") attributsBloc.abstraite = a.vrai;
                 else if (a.nom == "SetObservable") attributsBloc.observable = a.vrai;
                 else if (a.nom == "GetObservable") attributsBloc.observableLecture = a.vrai;
+                else if (a.nom == "PartialMatchPriority") {
+                    if (!(a.nombre >= 1 && a.nombre <= 1e9 && a.nombre == std::floor(a.nombre)))
+                        erreurSyntaxe("The value of attribute 'PartialMatchPriority' must be a "
+                                      "positive integer.");
+                    attributsBloc.prioritePartielle = (int)a.nombre;
+                }
                 else if (a.nom == "TestParameter" || a.nom == "MethodSetupParameter" ||
                          a.nom == "ClassSetupParameter")
                     attributsBloc.parametreTest = a.vrai ? a.nom : std::string();

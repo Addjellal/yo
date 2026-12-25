@@ -486,6 +486,50 @@ FONCTION(fnYmdVersNum) {
     return {r};
 }
 
+// matlibre_decalage_local(serie, utc) : les heures à ajouter au temps
+// universel pour avoir l'heure de la machine, à l'instant dit en temps
+// universel (utc vrai) ou à l'heure de la machine.
+FONCTION(fnDecalageLocal) {
+    INUTILISE
+    exigerArguments(args, 2, 2, "matlibre_decalage_local");
+    exigerNumerique(args[0], "matlibre_decalage_local");
+    double serie = args[0].scal();
+    if (!std::isfinite(serie)) return {Valeur::scalaire(0.0)};
+    const double epoque = 719529.0;  // 1er janvier 1970
+#ifdef _WIN32
+    // Pas d'heure locale avant 1970 sous Windows : le calendrier se répète
+    // tous les vingt-huit ans, et le décalage d'hiver et d'été avec lui.
+    while (serie < epoque + 366.0) serie += 10227.0;
+    _tzset();
+#else
+    tzset();
+#endif
+    std::time_t t = (std::time_t)std::llround((serie - epoque) * 86400.0);
+    std::tm local{};
+    if (!args[1].vrai()) {
+        int annee, mois, jour, heure, minute;
+        double seconde;
+        depuisDatenum(serie, annee, mois, jour, heure, minute, seconde);
+        local.tm_year = annee - 1900;
+        local.tm_mon = mois - 1;
+        local.tm_mday = jour;
+        local.tm_hour = heure;
+        local.tm_min = minute;
+        local.tm_sec = (int)seconde;
+        local.tm_isdst = -1;
+        t = std::mktime(&local);
+    }
+#ifdef _WIN32
+    if (localtime_s(&local, &t) != 0) return {Valeur::scalaire(0.0)};
+#else
+    if (!localtime_r(&t, &local)) return {Valeur::scalaire(0.0)};
+#endif
+    const double ici = versDatenum(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
+                                   local.tm_hour, local.tm_min, local.tm_sec);
+    const double secondes = std::round((ici - epoque - (double)t / 86400.0) * 86400.0);
+    return {Valeur::scalaire(secondes / 3600.0)};
+}
+
 FONCTION(fnNumVersYmd) {
     INUTILISE
     exigerArguments(args, 1, 1, "matlibre_num2ymd");
@@ -567,6 +611,8 @@ void enregistrerTemps(Interpreteur& it) {
                    "matlibre_ymd2num  Composantes de date -> numero de serie (vectorise).");
     it.enregistrer("matlibre_num2ymd", fnNumVersYmd, "temps",
                    "matlibre_num2ymd  Numero de serie -> matrice Nx6 de composantes.");
+    it.enregistrer("matlibre_decalage_local", fnDecalageLocal, "temps",
+                   "matlibre_decalage_local  Decalage du fuseau de la machine, en heures.");
     it.enregistrer("matlibre_addmonths", fnAjouterMois, "temps",
                    "matlibre_addmonths  Ajout de mois calendaires avec calage de fin de mois.");
     it.enregistrer("matlibre_weekday", fnJourSemaine, "temps",

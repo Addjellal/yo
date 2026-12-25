@@ -100,6 +100,7 @@ private:
         std::string nom;
         bool vrai = true;            // valeur logique
         bool aNiveau = false;        // valeur d'accès : public, ?A, {?A,?B}...
+        double nombre = 0;           // valeur numérique (PartialMatchPriority = 2)
         bool autreValeur = false;    // une autre valeur, sautée (TestTags = {...})
         std::vector<std::string> textes;  // ses textes littéraux
         NoeudPtr expression;              // SharedTestFixtures = {...}

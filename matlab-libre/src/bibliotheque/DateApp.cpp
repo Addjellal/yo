@@ -124,8 +124,10 @@ double dateEnNombres(Interpreteur& it, const std::string& format, const std::str
     double an = nombres[ordre.find('y')];
     // « yy » : le siècle, comme datetime le devine.
     if (format.find("yy") != std::string::npos && format.find("yyy") == std::string::npos &&
-        an < 100)
-        an += an < 50 ? 2000 : 1900;
+        an < 100) {
+        const double pivot = un(it.appeler("clock", {}, 1)).re[0] - 50;
+        an = pivot + std::fmod(an - pivot + 10000, 100);
+    }
     const double mois = nombres[ordre.find('M')],
                  jour = nombres[ordre.find('d')];
     if (mois < 1 || mois > 12 || jour < 1) return std::nan("");
@@ -138,40 +140,13 @@ double dateEnNombres(Interpreteur& it, const std::string& format, const std::str
     return n < numero(mois + 1, 1) ? n : std::nan("");
 }
 
-// Les nombres et les mots d'une date, sans leurs séparateurs ni leurs zéros.
-std::vector<std::string> morceaux(const std::string& texte) {
-    std::vector<std::string> tous;
-    for (std::size_t k = 0; k < texte.size();) {
-        const std::size_t debut = k;
-        auto suite = [&](auto genre) {
-            while (k < texte.size() && genre((unsigned char)texte[k])) ++k;
-            return k > debut;
-        };
-        if (suite([](unsigned char o) { return std::isdigit(o) != 0; })) {
-            std::string n = texte.substr(debut, k - debut);
-            n.erase(0, std::min(n.find_first_not_of('0'), n.size() - 1));
-            tous.push_back(n);
-        } else if (suite([](unsigned char o) { return std::isalpha(o) || o >= 128; })) {
-            tous.push_back(minuscules(texte.substr(debut, k - debut)));
-        } else {
-            ++k;
-        }
-    }
-    return tous;
-}
-
 double dateTapee(Interpreteur& it, const Controle& c, const std::string& texte) {
     try {
         const Valeur d = un(it.appeler("datetime", {Valeur::texte(texte),
                                                     Valeur::texte("InputFormat"),
                                                     Valeur::texte(c.app.format)}, 1));
         const auto jours = joursDe(it, d);
-        // datetime reporte ce qui déborde, le 31 avril au 1er mai : la date
-        // lue doit se récrire comme elle a été tapée.
-        if (jours.size() == 1 && !std::isnan(jours[0]) &&
-            morceaux(un(it.appeler("char", {dateDe(it, c, jours)}, 1)).versTexte()) ==
-                morceaux(texte))
-            return jours[0];
+        if (jours.size() == 1 && !std::isnan(jours[0])) return jours[0];
     } catch (const ErreurMatlab&) {
     }
     return dateEnNombres(it, c.app.format, texte);
