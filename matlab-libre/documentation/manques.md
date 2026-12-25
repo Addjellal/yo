@@ -971,6 +971,35 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   - le format des masques dans un `.slx` n'est pas décrit : MatLibre lit et
     écrit celui que portent les fichiers de Simulink, et passe ce qu'il n'y
     connaît pas. Le masque d'un `.mdl` récent (`MaskObject`) n'est pas lu.
+- **L'éditeur de masque** du bureau (Ctrl+M, ou le menu du bloc) suit la page
+  `mask-editor-overview` : la palette, la liste des paramètres, leurs
+  propriétés, le code, l'icône et ses options, la documentation, et les
+  boutons qui enregistrent, montrent la boîte et suppriment le masque. Il n'a
+  de la palette que les contrôles de paramètre : ni conteneurs, ni textes et
+  images, ni boutons et liens, ni table (`Simulink.dialog` manque). Manquent
+  aussi le volet des contraintes, l'ouverture sur plusieurs blocs à la fois
+  et la disposition (`Layout`). Ce que la page ne dit pas :
+  - un masque dont le code d'initialisation ou une valeur ne s'évalue pas
+    s'enregistre quand même, et l'éditeur montre l'erreur ; un nom de
+    paramètre invalide ou pris deux fois l'empêche ;
+  - un paramètre ne prend pas le nom d'un paramètre du bloc : les pages le
+    disent (« must not match the built-in parameter name »), sans donner
+    l'erreur ni parler de la casse. MatLibre compare le nom exact, aux noms
+    que rend `ObjectParameters` et à ceux des réglages `Mask…` ;
+  - un paramètre promu dont le bloc n'a pas la cible est refusé ; un
+    paramètre qu'on promeut, ou dont on change la cible, reprend la valeur
+    qu'a le bloc ;
+  - « Essayer le code » n'est pas dans l'éditeur de Simulink. Un code qui
+    peut changer le modèle n'y est pas exécuté : seules les valeurs le sont,
+    et l'éditeur le dit ;
+  - un bloc renommé garde son éditeur ouvert. MatLibre le reconnaît à son
+    rang, son type et sa place dans le schéma ;
+  - l'aperçu de l'icône montre celle du masque enregistré ;
+  - fermer l'éditeur, ou quitter, avec des changements non enregistrés
+    demande confirmation ;
+  - un seul éditeur de masque est ouvert à la fois ;
+  - un paramètre neuf s'appelle `Parameter1`, `Parameter2`…, comme avec
+    `addParameter`.
 
 ### Interfaces dans les figures
 
@@ -1417,6 +1446,12 @@ qu'ils ne font pas encore comme MATLAB.
     écrit et s'y relit sans effet. `print` et `saveas` d'une figure
     ordinaire dessinent les axes d'un panneau, non le cadre du panneau ni
     ses contrôles.
+- **`rotate`** (page `rotate`) : l'axe passe d'office par « the center of the
+  plot box », lu ici comme le milieu des bornes des axes ; jusqu'au
+  25 décembre 2026 c'était celui de l'objet, et seule la part de la rotation
+  autour de Z comptait. La page dit la rotation « clockwise » sans dire d'où
+  on la regarde : MatLibre suit la main droite. Un texte change de `Position`,
+  ses lettres restent droites ; la page n'en dit rien.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.

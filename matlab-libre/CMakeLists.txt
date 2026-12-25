@@ -348,6 +348,7 @@ if(MATLIBRE_BUREAU)
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetreFigure.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetreProfileur.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetreInspecteur.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/EditeurMasque.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/FenetreSimulink.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/ToileSimulink.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/DialogueBloc.cpp
