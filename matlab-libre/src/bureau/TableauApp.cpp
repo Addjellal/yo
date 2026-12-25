@@ -15,6 +15,7 @@
 #include <QStyledItemDelegate>
 #include <QTimer>
 
+#include "PinceauStyle.h"
 #include "WidgetsApp.h"
 
 using namespace matlibre;
@@ -38,6 +39,7 @@ public:
         if (!fonds.empty())
             fond = couleurApp(fonds[c.app.rayures ? (std::size_t)ou.row() % fonds.size() : 0],
                               Qt::white);
+        fond = couleurApp(t_->styleCase(ou.row(), ou.column()).fond, fond);
         const bool grise = !(option.state & QStyle::State_Enabled);
         p->save();
         p->fillRect(option.rect, fond);
@@ -53,27 +55,15 @@ public:
             if (!grise) boite.state |= QStyle::State_Enabled;
             t_->style()->drawPrimitive(QStyle::PE_IndicatorItemViewItemCheck, &boite, p, t_);
         } else {
-            QRect zone = option.rect.adjusted(MARGE, 0, -MARGE, 0);
+            const QRect zone = zoneTexte(option.rect, ou);
             if (menu(ou)) {
-                zone.setRight(option.rect.right() - FLECHE);
                 QStyleOption fleche;
                 fleche.rect = t_->fleche(option.rect).adjusted(4, 0, -4, 0);
                 fleche.palette = option.palette;
                 fleche.state = grise ? QStyle::State_None : QStyle::State_Enabled;
                 t_->style()->drawPrimitive(QStyle::PE_IndicatorArrowDown, &fleche, p, t_);
             }
-            p->setFont(option.font);
-            p->setPen(option.palette.color(grise ? QPalette::Disabled : QPalette::Active,
-                                           QPalette::Text));
-            const QString texte = ou.data(Qt::DisplayRole).toString();
-            p->setClipRect(option.rect);
-            if (texte.contains(QLatin1Char('\n')))
-                p->drawText(zone, (sorte == 'n' ? Qt::AlignRight : Qt::AlignLeft) |
-                                      Qt::AlignVCenter, texte);
-            else
-                p->drawText(zone, (sorte == 'n' ? Qt::AlignRight : Qt::AlignLeft) |
-                                      Qt::AlignVCenter | Qt::TextSingleLine,
-                            option.fontMetrics.elidedText(texte, Qt::ElideRight, zone.width()));
+            dessinerTexte(p, zone, texteDe(option, ou));
         }
         if (option.state & QStyle::State_HasFocus) {
             p->setPen(option.palette.color(QPalette::Highlight));
@@ -83,8 +73,7 @@ public:
     }
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& ou) const override {
-        const QString texte = ou.data(Qt::DisplayRole).toString();
-        const QSize s = option.fontMetrics.size(0, texte);
+        const QSize s = tailleTexte(texteDe(option, ou));
         return {s.width() + 2 * MARGE + (menu(ou) ? FLECHE : 0), s.height() + 6};
     }
 
@@ -128,6 +117,32 @@ public:
         const QString texte = m ? m->currentText() : l ? l->text() : QString();
         if (texte != ou.data(Qt::DisplayRole).toString())
             emit t_->tape(ou.row() + 1, ou.column() + 1, texte);
+    }
+
+    QRect zoneTexte(const QRect& zone, const QModelIndex& ou) const {
+        QRect z = zone.adjusted(MARGE, 0, -MARGE, 0);
+        if (menu(ou)) z.setRight(zone.right() - FLECHE);
+        return z;
+    }
+
+    // Un style passe devant les couleurs du tableau et le côté que donne le
+    // format de la colonne (page Style, HorizontalAlignment).
+    TexteStyle texteDe(const QStyleOptionViewItem& option, const QModelIndex& ou) const {
+        TexteStyle t;
+        t.style = t_->styleCase(ou.row(), ou.column());
+        t.texte = ou.data(Qt::DisplayRole).toString();
+        t.police = policeStyle(option.font, t.style);
+        const bool grise = !(option.state & QStyle::State_Enabled);
+        t.couleur = option.palette.color(grise ? QPalette::Disabled : QPalette::Active,
+                                         QPalette::Text);
+        if (!grise) t.couleur = couleurApp(t.style.texte, t.couleur);
+        const std::string& cote = t.style.alignement;
+        t.cote = cote == "center" ? Qt::AlignHCenter
+                 : cote == "right" ||
+                         (cote.empty() && t_->sorte(ou.row(), ou.column()) == 'n')
+                     ? Qt::AlignRight : Qt::AlignLeft;
+        t.widget = t_;
+        return t;
     }
 
 private:
@@ -186,11 +201,44 @@ QRect TableauApp::fleche(const QRect& zone) {
     return {zone.right() - FLECHE + 1, zone.top(), FLECHE, zone.height()};
 }
 
+StyleApp TableauApp::styleCase(int i, int j) const {
+    const std::size_t k = (std::size_t)j * (std::size_t)c_.app.lignesTableau + (std::size_t)i;
+    return i >= 0 && j >= 0 && k < styles_.size() ? styles_[k] : StyleApp{};
+}
+
+void TableauApp::fondreStyles() {
+    const int m = c_.app.lignesTableau, n = c_.app.colonnesTableau;
+    styles_.clear();
+    if (c_.app.styles.empty()) return;
+    styles_.resize((std::size_t)m * (std::size_t)n);
+    for (const StylePose& p : c_.app.styles) {
+        auto poser = [&](int i, int j) {
+            if (i >= 0 && j >= 0 && i < m && j < n)
+                poserDessus(styles_[(std::size_t)j * (std::size_t)m + (std::size_t)i], p.style);
+        };
+        if (p.cible == "cell") {
+            for (std::size_t k = 0; k + 1 < p.indices.size(); k += 2)
+                poser(p.indices[k] - 1, p.indices[k + 1] - 1);
+        } else if (p.cible == "row") {
+            for (int i : p.indices)
+                for (int j = 0; j < n; ++j) poser(i - 1, j);
+        } else if (p.cible == "column") {
+            for (int j : p.indices)
+                for (int i = 0; i < m; ++i) poser(i, j - 1);
+        } else {
+            for (int j = 0; j < n; ++j)
+                for (int i = 0; i < m; ++i) poser(i, j);
+        }
+    }
+}
+
 void TableauApp::montrer(const Controle& c) {
     const QSignalBlocker muet(this);
     const bool memes = c.chaine == c_.chaine && c.app.lignesTableau == c_.app.lignesTableau &&
-                       c.app.colonnesTableau == c_.app.colonnesTableau;
+                       c.app.colonnesTableau == c_.app.colonnesTableau &&
+                       c.app.styles.empty() && styles_.empty();
     c_ = c;
+    fondreStyles();
     const int m = c.app.lignesTableau, n = c.app.colonnesTableau;
     if (rowCount() != m) setRowCount(m);
     if (columnCount() != n) setColumnCount(n);
@@ -313,7 +361,19 @@ void TableauApp::mouseReleaseEvent(QMouseEvent* e) {
     if (change_) direSelection();
     change_ = false;
     const QModelIndex ou = indexAt(e->position().toPoint());
-    if (!ou.isValid() || ou != currentIndex() || !modifiable(ou.row(), ou.column())) return;
+    if (!ou.isValid() || ou != currentIndex()) return;
+    if (styleCase(ou.row(), ou.column()).interprete == "html") {
+        const auto* pinceau = static_cast<const PinceauCases*>(itemDelegate());
+        QStyleOptionViewItem o;
+        initViewItemOption(&o);
+        const QString adresse = lienSous(pinceau->zoneTexte(visualRect(ou), ou),
+                                         pinceau->texteDe(o, ou), e->position().toPoint());
+        if (!adresse.isEmpty()) {
+            emit lien(adresse);
+            return;
+        }
+    }
+    if (!modifiable(ou.row(), ou.column())) return;
     const char s = sorte(ou.row(), ou.column());
     const QRect zone = visualRect(ou);
     const QPoint p = e->position().toPoint();

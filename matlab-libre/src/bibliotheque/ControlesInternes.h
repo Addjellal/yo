@@ -165,6 +165,15 @@ void executerClicDroit(Interpreteur& it, const std::shared_ptr<Figure>& f,
 EvenementControle gesteClicDroit(Interpreteur& it, const Valeur& objet,
                                  const std::vector<Valeur>& args);
 
+// --- de StylesApp.cpp : « uistyle » et « addStyle » ------------------------
+
+// Vrai pour un composant qui prend des styles.
+bool porteStyles(GenreControle g);
+// La table de StyleConfigurations.
+Valeur lireStyles(Interpreteur& it, const Figure& f, const Controle& c);
+// Relit les styles gardés : les noms de colonne suivent Data.
+void refaireStyles(Figure& f, int identifiant);
+
 // --- de TableauApp.cpp : « uitable » ---------------------------------------
 
 void preparerTableau(Controle& c);

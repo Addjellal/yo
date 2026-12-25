@@ -1361,6 +1361,8 @@ classdef table
                     textes{i} = strjoin(morceaux, '    ');
                 elseif ischar(v)
                     textes{i} = strtrim(v(i, :));
+                elseif isobject(v)
+                    textes{i} = ['1x1 ' class(v)];
                 elseif islogical(v)
                     textes{i} = sprintf('%d', v(i));
                 else

@@ -651,6 +651,21 @@ struct PisteGrille {
 
 // Ce que les composants d'une application ajoutent à un contrôle. Rien que
 // des données simples, comme Controle.
+// Un style d'« uistyle » : une propriété vide laisse l'aspect du composant.
+struct StyleApp {
+    std::string fond, texte;          // '#RRGGBB'
+    std::string police, graisse, angle, alignement, coupe, interprete, icone, placeIcone;
+};
+
+// Un style posé par « addStyle » sur une partie d'un composant : table, row,
+// column, cell (la ligne et la colonne de chaque case), tree, node, subtree
+// (les identifiants des nœuds), level, listbox, dropdown, item.
+struct StylePose {
+    std::string cible;
+    std::vector<int> indices;
+    StyleApp style;
+};
+
 // Une colonne d'« uitable » : ce que ColumnFormat, ColumnEditable et
 // ColumnWidth en disent.
 struct ColonneTableau {
@@ -720,6 +735,9 @@ struct DonneesApp {
     std::string typeSelection = "cell";
     bool rayures = true;                 // RowStriping
     std::vector<std::string> fondsLignes;   // BackgroundColor, en '#RRGGBB'
+    // Les styles d'un tableau, d'un arbre ou d'une liste, dans l'ordre où ils
+    // ont été posés : le dernier l'emporte.
+    std::vector<StylePose> styles;
     // Un « uidatepicker » : les dates (en jours de datenum) et les jours de la
     // semaine (1 : dimanche) qu'on ne peut pas choisir.
     std::vector<double> datesExclues;

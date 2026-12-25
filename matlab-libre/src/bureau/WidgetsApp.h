@@ -253,6 +253,7 @@ private:
     void basculer(QTreeWidgetItem* l);
     bool cases_ = false;
     bool surCase_ = false, double_ = false;
+    class PinceauStyle* pinceau_;
     std::vector<std::pair<int, int>> structure_;   // chaque nœud et son parent
 };
 

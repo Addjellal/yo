@@ -34,6 +34,6 @@ function h = uitree(varargin)
 %      numel(t.CheckedNodes)           % 3 : Fruits l'est aussi
 %      close(f)
 %
-%   Voir aussi UITREENODE, EXPAND, COLLAPSE, MOVE, UILISTBOX, UIFIGURE.
+%   Voir aussi UITREENODE, EXPAND, COLLAPSE, MOVE, ADDSTYLE, UIFIGURE.
     h = matlibre_uicomposant('uitree', varargin{:});
 end

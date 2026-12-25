@@ -21,6 +21,6 @@ function h = uilistbox(varargin)
 %      l.ValueIndex                    % [1 3]
 %      close(f)
 %
-%   Voir aussi UIFIGURE, UIDROPDOWN, UITABLE, UIGRIDLAYOUT.
+%   Voir aussi UIFIGURE, UIDROPDOWN, UITABLE, ADDSTYLE, UIGRIDLAYOUT.
     h = matlibre_uicomposant('uilistbox', varargin{:});
 end

@@ -1,6 +1,8 @@
 // WidgetsApp.cpp — les widgets propres aux fenêtres d'application.
 #include "WidgetsApp.h"
 
+#include "PinceauStyle.h"
+
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -668,6 +670,26 @@ namespace {
 
 const int NOEUD = Qt::UserRole;
 
+// Les styles de chaque nœud. ORDRE donne un parent avant ses enfants.
+std::map<int, StyleApp> stylesNoeuds(const Controle& arbre,
+                                     const std::vector<const Controle*>& ordre) {
+    std::map<int, StyleApp> sortie;
+    std::map<int, int> niveaux = {{arbre.identifiant, 0}};
+    for (const Controle* n : ordre) niveaux[n->identifiant] = niveaux[n->parent] + 1;
+    for (const StylePose& p : arbre.app.styles) {
+        std::set<int> vises(p.indices.begin(), p.indices.end());
+        StyleApp s = p.style;
+        if (p.cible != "tree") s.coupe.clear();   // sans effet sur une partie
+        for (const Controle* n : ordre) {
+            if (p.cible == "subtree" && vises.count(n->parent)) vises.insert(n->identifiant);
+            if (p.cible == "tree" ||
+                vises.count(p.cible == "level" ? niveaux[n->identifiant] : n->identifiant))
+                poserDessus(sortie[n->identifiant], s);
+        }
+    }
+    return sortie;
+}
+
 
 }  // namespace
 
@@ -675,6 +697,8 @@ ArbreApp::ArbreApp(QWidget* parent) : QTreeWidget(parent) {
     setColumnCount(1);
     setHeaderHidden(true);
     setUniformRowHeights(false);
+    pinceau_ = new PinceauStyle(this, true);
+    setItemDelegate(pinceau_);
     connect(this, &QTreeWidget::itemSelectionChanged, this, [this] {
         // Dans l'ordre où l'arbre les montre.
         std::vector<double> ids;
@@ -738,6 +762,10 @@ void ArbreApp::montrer(const Controle& arbre, const std::vector<Controle>& noeud
     // Un double-clic corrige le texte, ou déplie : pas les deux.
     setExpandsOnDoubleClick(!arbre.app.editable);
     const std::set<int> choix(arbre.valeur.begin(), arbre.valeur.end());
+    if (pinceau_->poser(stylesNoeuds(arbre, ordre))) {
+        scheduleDelayedItemsLayout();
+        viewport()->update();
+    }
     for (const Controle* n : ordre) {
         QTreeWidgetItem* l = lignes[n->identifiant];
         const QString texte =

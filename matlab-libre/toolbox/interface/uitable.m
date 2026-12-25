@@ -29,6 +29,6 @@ function h = uitable(varargin)
 %      t.CellEditCallback = @(s, e) disp(e.NewData);
 %      close(f)
 %
-%   Voir aussi UIFIGURE, UILISTBOX, TABLE, FORMAT, UIGRIDLAYOUT.
+%   Voir aussi UIFIGURE, UISTYLE, ADDSTYLE, UILISTBOX, TABLE, FORMAT.
     h = matlibre_uicomposant('uitable', varargin{:});
 end

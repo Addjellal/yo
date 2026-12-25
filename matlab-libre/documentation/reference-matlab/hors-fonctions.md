@@ -1100,6 +1100,19 @@ pas :
     bonne ;
   - `ColumnWidth` `'auto'` prend la largeur du contenu, 60 pixels au moins ;
     la page ne chiffre pas ses « several factors ».
+- **Styles** (`uistyle`, `addStyle`, `removeStyle`) :
+  - une image donnée en matrice à `Icon` se garde mais ne se montre pas ; un
+    nom d'icône et un fichier se montrent, en 16 pixels de côté ;
+  - un lien HTML ne se suit que dans un tableau, et seulement vers une
+    adresse `http` ou `https` ;
+  - le HTML est celui que Qt sait mettre en page, non tout celui d'un
+    navigateur ;
+  - un numéro de ligne, de colonne ou d'élément trop grand s'accepte et ne
+    colore rien : la page ne dit pas s'il est refusé ;
+  - un style posé sur un nœud supprimé ensuite reste dans
+    `StyleConfigurations` ;
+  - dans une liste, la ligne choisie garde la couleur de son style sous le
+    voile de la sélection.
 - **Arbre** (`uitree`), ce que ses pages ne disent pas :
   - `move` vers un frère d'un autre parent donne ce parent au nœud (« moves
     the target node after the specified sibling node ») ;

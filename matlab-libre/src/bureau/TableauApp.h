@@ -23,11 +23,14 @@ public:
     // La case à cocher, ou la flèche du menu, dans le rectangle d'une case.
     QRect caseACocher(const QRect& zone) const;
     static QRect fleche(const QRect& zone);
+    // Le style d'une case, tous ceux qui la touchent fondus.
+    matlibre::StyleApp styleCase(int i, int j) const;
 
 signals:
     // Les rangs partent de 1.
     void tape(int ligne, int colonne, const QString& texte);
     void coche(int ligne, int colonne, bool etat);
+    void lien(const QString& adresse);
     void choisies(const std::vector<double>& selection);
     void editionFinie();
 
@@ -42,9 +45,11 @@ protected:
 
 private:
     void placerColonnes();
+    void fondreStyles();
     void poserSelection();
     void direSelection();
     matlibre::Controle c_;
+    std::vector<matlibre::StyleApp> styles_;   // un par case, ou aucun
     std::map<int, int> tirees_;   // les largeurs que l'utilisateur a prises
     bool place_ = false;          // les largeurs changent du fait du programme
     bool enfonce_ = false, change_ = false;

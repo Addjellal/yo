@@ -8,6 +8,7 @@
 #include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
@@ -20,11 +21,13 @@
 #include <QSignalBlocker>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QUrl>
 #include <algorithm>
 #include <cmath>
 
 #include "ChampDate.h"
 #include "CoucheControles.h"
+#include "PinceauStyle.h"
 #include "TableauApp.h"
 #include "VueFigure.h"
 #include "WidgetsApp.h"
@@ -144,6 +147,7 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
         case GenreControle::AppDeroulante: {
             auto* m = new QComboBox(parent);
             m->setInsertPolicy(QComboBox::NoInsert);
+            m->setItemDelegate(new PinceauStyle(m, false));
             connect(m, qOverload<int>(&QComboBox::activated), this, [this, id, ici](int rang) {
                 if (Entree* e = ici()) e->modifie = false;
                 envoyerValeur(id, {(double)rang + 1});
@@ -152,6 +156,7 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
         }
         case GenreControle::AppListe: {
             auto* l = new QListWidget(parent);
+            l->setItemDelegate(new PinceauStyle(l, false));
             connect(l, &QListWidget::itemSelectionChanged, this, [this, id, l] {
                 std::vector<double> v;
                 for (const QModelIndex& i : l->selectionModel()->selectedIndexes())
@@ -207,6 +212,12 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             });
             connect(t, &TableauApp::choisies, this, [this, id](const std::vector<double>& s) {
                 envoyerAction(id, "cells", 0, s);
+            });
+            // Une page du web, et rien d'autre : ni fichier ni programme.
+            connect(t, &TableauApp::lien, this, [](const QString& adresse) {
+                const QUrl url(adresse);
+                if (url.scheme() == "http" || url.scheme() == "https")
+                    QDesktopServices::openUrl(url);
             });
             connect(t, &TableauApp::editionFinie, this, [this, ici] {
                 Entree* e = ici();
@@ -328,6 +339,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
             m->clear();
             for (std::size_t k = 0; k < presentes(c); ++k)
                 m->addItem(QString::fromStdString(c.chaine[k]));
+            static_cast<PinceauStyle*>(m->itemDelegate())->poser(stylesElements(c));
             m->setPlaceholderText(QString::fromStdString(c.app.indication));
             m->setCurrentIndex(c.valeur.empty() || c.app.saisieLibre ? -1
                                                                      : (int)c.valeur[0] - 1);
@@ -354,6 +366,8 @@ void CoucheControles::poserValeursApp(Entree& e) {
                                                : QAbstractItemView::SingleSelection);
             if (defilement >= 0 && defilement < l->count())
                 l->setCurrentRow(defilement, QItemSelectionModel::NoUpdate);
+            if (static_cast<PinceauStyle*>(l->itemDelegate())->poser(stylesElements(c)))
+                l->doItemsLayout();
             for (double v : c.valeur)
                 if (QListWidgetItem* i = l->item((int)v - 1)) i->setSelected(true);
             break;

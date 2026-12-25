@@ -31,6 +31,9 @@
 %   uiknob         - Bouton rotatif, gradué ou à positions
 %   uiaxes         - Axes
 %   uitable        - Tableau de données
+%   uistyle        - Style pour une partie d'un tableau, d'un arbre, d'une liste
+%   addStyle       - Pose un style sur un composant
+%   removeStyle    - Retire des styles
 %   uitree         - Arbre, avec ou sans cases à cocher
 %   uitreenode     - Nœud d'un arbre
 %   expand         - Déplie un arbre ou un nœud

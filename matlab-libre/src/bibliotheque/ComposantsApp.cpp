@@ -193,7 +193,7 @@ const ModeleApp MODELES[] = {
      " Data DisplayData DisplayDataChangedFcn DisplaySelection DoubleClickedFcn"
      " FontAngle FontName FontSize FontUnits FontWeight ForegroundColor"
      " KeyPressFcn KeyReleaseFcn Multiselect RowName RowStriping Selection"
-     " SelectionChangedFcn SelectionType Units"
+     " SelectionChangedFcn SelectionType StyleConfigurations Units"
      PROPRIETES_GESTE PROPRIETES_COMMUNES},
     {GenreControle::AppArbre, "tree", "uitree", "matlab.ui.container.Tree",
      {20, 20, 100, 300},
@@ -1240,6 +1240,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
     if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
     if (estMenu(c.genre) && lireMenu(f, c, nom, sortie)) return true;
+    if (nom == "StyleConfigurations") return rendre(lireStyles(it, f, c));
     if (c.genre == GenreControle::AppTableau && lireTableau(f, c, nom, sortie)) return true;
     if (nom == "Children") {
         // Les onglets, dans l'ordre où ils se présentent.
@@ -1592,7 +1593,7 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
         erreur("MATLAB:hg:InvalidProperty", "Unrecognized property '" + demande +
                                                 "' for class '" + nomCourtApp(*c) + "'.");
     if (nom == "Type" || (nom == "Children" && !estMenu(c->genre)) || nom == "BeingDeleted" ||
-        nom == "Group" || nom == "TightInset")
+        nom == "Group" || nom == "TightInset" || nom == "StyleConfigurations")
         lectureSeule(nom);
     ValeursControle& vals = valeursDe(f, identifiant);
     ++c->revision;

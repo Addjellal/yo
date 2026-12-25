@@ -225,6 +225,7 @@ void refaireCases(Interpreteur& it, Figure& f, int identifiant) {
         }
     }
     reglerColonnes(f, *c);
+    refaireStyles(f, identifiant);
     ++c->revision;
 }
 
