@@ -77,7 +77,7 @@ function nouvelles = copyobj(poignees, parents, mode)
         % groupe le restent.
         k = find(reste, 1);
         lot = k;
-        if strcmp(get(parent(k), 'Type'), 'axes')
+        if ~isscalar(poignees) && strcmp(get(parent(k), 'Type'), 'axes')
             lot = find(reste);
             if ~isscalar(parents)
                 lot = lot(arrayfun(@(j) isequal(parent(j), parent(k)), lot));
