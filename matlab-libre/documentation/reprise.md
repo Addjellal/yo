@@ -609,15 +609,20 @@ petits défauts que cette fiche listait le sont aussi (PR 33). Aucun écart
 accordé n'attend. Ce qui suit est une proposition, à confirmer au début
 de la session suivante.
 
-**Les quatre dernières PR, 41 à 44, forment une pile** : 42 (`timer`),
-43 (`datetime`), 41 (la suite d'`uifigure`), 44 (`compose`, `sprintf` et
-cette fiche), chacune contenant les précédentes. Fusionner la 44 fusionne
-les quatre. Si elles sont encore ouvertes, tout y est fini et relu, les
-constats de relecture corrigés : il ne reste que la nuit de la branche de
-la 44 (`claude/compose-1798229000`) à voir verte. Deux rouges connus n'y
-sont pas des défauts : macOS « cancelled », quand GitHub n'a pas de
-machine libre (relancer ce travail seul), et `test_minuteries` sur macOS,
-trop strict dans les PR 42 et 43, corrigé dans la 41 et la 44.
+Les PR 41 à 44 sont fusionnées. **Deux chantiers sont ouverts**, chacun
+confié à une équipe partie de la PR 44, chacun sur sa branche ; le corps
+de leur PR, s'il y en a une, dit ce qui est fait et ce qui reste :
+
+- **E79, les lettres accentuées**, branche `claude/accents-1798239600` :
+  un texte rangé en caractères et non en octets, `numel('été')` égal à 3.
+  Quatre étapes : les pages et un test, l'inventaire du code qui compte
+  des octets, le changement, la mesure de son coût. Il touche au cœur :
+  ne rien mener d'autre dans l'interpréteur tant qu'il est ouvert ;
+- **la suite d'`uifigure`**, branche `claude/uifigure-images-1798239600` :
+  `uiimage` et `uihyperlink`, puis `uitoolbar` et ses boutons, puis
+  `uiprogressdlg`, puis `uicolorpicker`.
+
+Une branche sans PR se reprend par `git log origin/main..origin/<branche>`.
 
 **Ce que les petits défauts ont laissé :**
 
@@ -634,17 +639,14 @@ trop strict dans les PR 42 et 43, corrigé dans la 41 et la 44.
 
 **Puis, par intérêt :**
 
-1. **E79, les lettres accentuées** : un texte se range en octets UTF-8 et
-   non en caractères, `numel('été')` vaut 5. Le plus visible des écarts
-   qui restent, pour qui écrit en français ; il touche au cœur : à faire
-   seul, sur sa branche, à l'effort `xhigh`.
+1. **E79, les lettres accentuées**, en cours (ci-dessus) : le plus visible
+   des écarts qui restent, pour qui écrit en français ; à l'effort `xhigh`.
 2. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
    la couverture (`CodeCoveragePlugin`) et `runInParallel`.
 3. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
    `webread`), P38 pour les blocs encore interprétés, P12.
-4. **Ce qui manque à `uifigure`** : `uihtml`, `uiimage`, `uihyperlink`,
-   `uitoolbar`, `uiprogressdlg` ; les colonnes triées et déplacées à la
-   souris d'`uitable`.
+4. **Ce qui manque à `uifigure`**, hors du chantier en cours : `uihtml` ;
+   les colonnes triées et déplacées à la souris d'`uitable`.
 5. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
    des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
    la palette (`Simulink.dialog`), le volet des contraintes.
@@ -809,9 +811,17 @@ Pour **la suite du clone**, coller ce message :
 > à changer un comportement visible quand la page de MathWorks citée le
 > montre (à noter dans `hors-fonctions.md`).
 >
-> Tu peux coordonner une ou deux sous-sessions, chacune sur sa branche et
-> sa PR, en donnant toujours le modèle explicitement (`opus`, jamais
-> Fable) ; ce qu'on en a appris est à la section 3. Un commit par sujet,
+> Répartis les tâches dans de nouvelles conversations, deux à la fois au
+> plus, chacune sur sa branche et sa PR, en donnant toujours le modèle
+> explicitement (`opus`, jamais Fable), à l'effort `high`, ou `xhigh` pour
+> le cœur du langage ; surveille-les, relance celle que la limite de cinq
+> heures arrête ; ce qu'on en a appris est à la section 3. Quand ta propre
+> conversation devient longue (vers 200 000 jetons), ouvres-en une qui te
+> remplace et t'archive, au lieu de compacter. À 60 % d'utilisation de la
+> semaine, arrête le projet, sauf indication contraire : arrête les
+> équipes dès 57 %, et publie d'abord les fiches de reprise, qui passent
+> avant le reste. Dis-moi de temps en temps, en quelques mots, ce que tu
+> fais. Un commit par sujet,
 > en français sans accents. Un défaut d'algèbre se vérifie avec et sans
 > LAPACK. Ne dis jamais un comportement de MATLAB de mémoire : lis la page
 > de MathWorks et cite-la dans le commit ; un résultat numérique se
