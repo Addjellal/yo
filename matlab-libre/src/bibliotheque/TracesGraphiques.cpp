@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <set>
 
 #include "matlibre/Bibliotheque.h"
@@ -3786,7 +3787,9 @@ void retracerContour(Interpreteur& it, Axes& a, int identifiant) {
 }
 
 void enregistrerGraphique(Interpreteur& it) {
-    crochetAxeVise = axeEnTete;
+    // Commun au processus, et chaque travailleur d'un parfor passe ici.
+    static std::once_flag pose;
+    std::call_once(pose, [] { crochetAxeVise = axeEnTete; });
     it.enregistrer("plot", dansAxeVise<fnPlot>, "graphique", "plot  Trace des courbes 2-D.");
     it.enregistrer("plot3", dansAxeVise<fnPlot3>, "graphique",
                    "plot3  Trace une courbe de l'espace.");
