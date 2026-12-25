@@ -1726,6 +1726,38 @@ assert(k == 3 && isequal([s.a], [1 50 60 7 8 9 10]));
 compteAppels(0);
 [k, s(compteAppels()).a] = deal(1, 70);
 assert(compteAppels() == 2 && s(1).a == 70);
+ops.suivant = @() compteAppels();
+c = {ops.suivant};
+s = struct('a', {1, 2, 3});
+compteAppels(0);
+[k, s(ops.suivant()).a] = deal(1, 70);
+[k, s(c{1}()).a] = deal(1, 71);
+assert(compteAppels(-1) == 2 && isequal([s.a], [70 71 3]));
+% Une fonction sans effet se relit aussi.
+s = struct('a', 1);
+[s(numel(s) + 1).a, s(numel(s) + 1).a] = deal(5, 6);
+assert(isequal([s.a], [1 5 6]));
+k = 1;
+[k, s(min(k, 3)).a] = deal(2, 50);
+assert(isequal([s.a], [1 50 6]));
+% Ce qu'une cible d'avant cree, un champ ou un element compris.
+clear p v
+[p.n, s(p.n).a] = deal(3, 60);
+[p.m, s(p.m).a] = deal(1, 61);
+[v(1), s(v(1)).a] = deal(2, 62);
+assert(isequal([s.a], [61 62 60]));
+% « : » compte toute sa dimension, au-dela de la fin aussi.
+s = struct('a', {1; 2; 3});
+refuse = false;
+try
+    s(:, 2).a = 5;
+catch e
+    refuse = strcmp(e.identifier, 'MATLAB:index:expected_one_output_from_expression');
+end
+assert(refuse && isequal(size(s), [3 1]));
+s = struct('a', 1);
+s(:, 2).a = 5;
+assert(isequal([s.a], [1 5]));
 % Le temps grandit comme le nombre d'elements, non comme son carre.
 s = struct('a', num2cell(1:20000), 'b', 'x');
 [s(:).a] = deal(0);

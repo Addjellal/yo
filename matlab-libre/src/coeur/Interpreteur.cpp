@@ -2452,6 +2452,28 @@ static bool tousLesNoms(const NoeudPtr& n, const std::function<bool(const std::s
                        [&](const ElementAcces& e) { return tous(e.args); });
 }
 
+// Vrai si « v... » dans un indice peut appeler du code : une poignée de
+// fonction, un objet, ou ce qui en contient.
+static bool peutAppeler(const Valeur& v) {
+    if (v.classe == Classe::Fonction || v.classe == Classe::Objet) return true;
+    if (v.classe == Classe::Cellule)
+        return std::any_of(v.cellules.begin(), v.cellules.end(), peutAppeler);
+    if (v.estStructure() && v.st)
+        for (const auto& champ : v.st->champs)
+            if (std::any_of(champ.second.begin(), champ.second.end(), peutAppeler)) return true;
+    return false;
+}
+
+// Les fonctions qu'un indice peut appeler deux fois sans que rien ne le voie.
+static bool sansEffet(const std::string& nom) {
+    static const std::set<std::string> PURES{
+        "numel", "length", "size",  "height", "width", "ndims", "min",   "max",    "sum",
+        "abs",   "floor",  "ceil",  "round",  "fix",   "mod",   "rem",   "double", "find",
+        "any",   "all",    "nnz",   "isempty", "true", "false", "colon", "int32",  "sub2ind",
+        "not",   "strcmp", "strcmpi"};
+    return PURES.count(nom) > 0;
+}
+
 // Écrit R, à partir de PRIS, dans CIBLES, les éléments d'une même variable :
 // elle n'est lue et rangée qu'une fois.
 void Interpreteur::affecterElements(const std::vector<NoeudPtr>& cibles,
@@ -2856,22 +2878,38 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             std::vector<std::vector<NoeudPtr>> parElement(n->cibles.size());
             bool eclatees = false;
             if (n->drapeau && !suppression) {
-                // « [n, s(n).a] = f() » : N n'existe qu'à son tour.
-                std::set<std::string> aVenir;
+                // « [n, s(n).a] = f() » : N n'existe qu'à son tour. « [p.n,
+                // s(p.n).a] = f() » : P existe peut-être, mais pas encore P.N ;
+                // la cible compte alors pour une et se lit à son tour.
+                std::set<std::string> aVenir, touchees;
                 for (std::size_t k = 0; k < n->cibles.size(); ++k) {
                     const NoeudPtr& c = n->cibles[k];
-                    if (c->type == TypeN::Ident) {
-                        if (!existeVariable(c->texte)) aVenir.insert(c->texte);
-                    } else if (c->type != TypeN::Acces || c->acces.empty() ||
-                               std::all_of(c->acces[0].args.begin(), c->acces[0].args.end(),
+                    auto sans = [&](const std::set<std::string>& noms) {
+                        return std::all_of(c->acces[0].args.begin(), c->acces[0].args.end(),
                                            [&](const NoeudPtr& a) {
                                                return tousLesNoms(a, [&](const std::string& nom) {
-                                                   return !aVenir.count(nom);
+                                                   return !noms.count(nom);
                                                });
-                                           })) {
-                        parElement[k] = ciblesChamp(c);
+                                           });
+                    };
+                    if (c->type == TypeN::Acces && !c->acces.empty() && sans(aVenir)) {
+                        if (sans(touchees)) {
+                            parElement[k] = ciblesChamp(c);
+                        } else {
+                            try {
+                                parElement[k] = ciblesChamp(c);
+                            } catch (const ErreurMatlab&) {
+                                parElement[k].clear();
+                            }
+                        }
                     }
                     eclatees = eclatees || !parElement[k].empty();
+                    const NoeudPtr& base = c->type == TypeN::Ident     ? c
+                                           : c->type == TypeN::Acces ? c->enfants[0]
+                                                                       : c;
+                    if (base->type != TypeN::Ident) continue;
+                    touchees.insert(base->texte);
+                    if (!existeVariable(base->texte)) aVenir.insert(base->texte);
                 }
             }
             bool cibleEclatee = n->cibles.size() == 1 && !suppression && !eclatees &&
@@ -2947,16 +2985,16 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 for (std::size_t k = 0; k < n->cibles.size(); ++k) {
                     if (!parElement[k].empty()) {
                         // Un indice relit ce que les cibles d'avant ont écrit,
-                        // comme « x(end + 1) », s'il n'appelle rien : une
+                        // comme « x(end + 1) » ou « x(numel(x) + 1) », s'il
+                        // n'appelle rien qui puisse avoir un effet : une
                         // fonction n'est appelée qu'une fois.
                         const auto& args = n->cibles[k]->acces[0].args;
-                        auto variable = [&](const std::string& nom) {
+                        auto relisible = [&](const std::string& nom) {
                             const Valeur* v = trouverVariable(nom);
-                            return v && v->classe != Classe::Fonction &&
-                                   v->classe != Classe::Objet;
+                            return v ? !peutAppeler(*v) : sansEffet(nom) && natif(nom);
                         };
                         if (k > 0 && std::all_of(args.begin(), args.end(), [&](const NoeudPtr& a) {
-                                return tousLesNoms(a, variable);
+                                return tousLesNoms(a, relisible);
                             })) {
                             auto relues = ciblesChamp(n->cibles[k]);
                             if (relues.size() == parElement[k].size())
