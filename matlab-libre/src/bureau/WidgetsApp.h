@@ -1,6 +1,6 @@
 // WidgetsApp.h — les widgets d'une fenêtre d'application que Qt n'a pas
 // tels que MATLAB les dessine : curseur gradué, interrupteur, cadran,
-// voyant, panneau, groupe d'onglets, champ à flèches, boîte de message.
+// voyant, panneau, groupe d'onglets, champ à flèches, arbre, boîte de message.
 //
 // Ils montrent un Controle (Graphique.h) et disent ce que fait
 // l'utilisateur ; CoucheApp.cpp les crée, les règle et les écoute.
@@ -8,6 +8,7 @@
 
 #include <QAbstractSpinBox>
 #include <QFrame>
+#include <QTreeWidget>
 #include <QWidget>
 
 #include "matlibre/Graphique.h"
@@ -165,6 +166,48 @@ protected:
 private:
     double courante() const;
     matlibre::Controle c_;
+};
+
+// uitree : les nœuds sont des Controle eux aussi, mais c'est l'arbre qui les
+// montre tous.
+class ArbreApp : public QTreeWidget {
+    Q_OBJECT
+public:
+    explicit ArbreApp(QWidget* parent);
+    // Met l'arbre d'accord avec le modèle. NOEUDS sont ceux de toute la
+    // figure ; ceux des autres arbres sont laissés.
+    void montrer(const matlibre::Controle& arbre,
+                 const std::vector<matlibre::Controle>& noeuds);
+    // La ligne d'un nœud, nulle s'il n'est pas de cet arbre.
+    QTreeWidgetItem* ligne(int noeud) const;
+    // La case de cette ligne (les tests la cliquent).
+    QRect caseDe(const QTreeWidgetItem* ligne) const;
+    // Un texte est en cours de frappe.
+    bool enEdition() const { return state() == QAbstractItemView::EditingState; }
+
+signals:
+    void choisis(const std::vector<double>& noeuds);
+    // ACTION est celle d'EvenementControle : expand, collapse, check, uncheck.
+    void geste(const char* action, int noeud);
+    void texteTape(int noeud, const QString& texte);
+    // NOEUD est nul à côté de toute ligne.
+    void clique(int noeud, bool deux, const QPoint& ou);
+    void editionFinie();
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void mouseDoubleClickEvent(QMouseEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
+    void closeEditor(QWidget* editeur, QAbstractItemDelegate::EndEditHint suite) override;
+    QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex& ou,
+                                                         const QEvent* e) const override;
+
+private:
+    void basculer(QTreeWidgetItem* l);
+    bool cases_ = false;
+    bool surCase_ = false, double_ = false;
+    std::vector<std::pair<int, int>> structure_;   // chaque nœud et son parent
 };
 
 // uialert et uiconfirm : une boîte par-dessus la fenêtre, un voile derrière

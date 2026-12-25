@@ -638,7 +638,8 @@ enum class GenreControle {
     AppBouton, AppBascule, AppEtiquette, AppSaisie, AppNombre, AppCase,
     AppDeroulante, AppListe, AppCurseur, AppToupie, AppZoneTexte,
     AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
-    AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppDialogue
+    AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppArbre, AppNoeud,
+    AppDialogue
 };
 
 // Une ligne ou une colonne d'un « uigridlayout » : une part de la place
@@ -695,6 +696,13 @@ struct DonneesApp {
     // Un « uitable » : ses cases, colonne après colonne, dans « chaine ».
     int lignesTableau = 0, colonnesTableau = 0;
     std::vector<std::string> nomsColonnes, nomsLignes;
+    // Un nœud d'« uitree » : son rang parmi ses frères, s'il montre les siens,
+    // et sa case (0, 1 quand une partie de ses enfants est cochée, 2). Les
+    // nœuds choisis sont dans « valeur » de l'arbre, par leur identifiant.
+    int rang = 0;
+    bool deplie = false;
+    int coche = 0;
+    bool suppression = false;       // le nœud s'en va, avec les siens
     // Une boîte d'uialert ou d'uiconfirm : ses boutons sont dans « chaine »,
     // son titre dans « titre », son message ici.
     std::vector<std::string> message;

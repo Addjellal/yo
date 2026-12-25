@@ -379,6 +379,15 @@ if(MATLIBRE_BUREAU)
                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/bureau/test_uifigure.cpp)
       target_link_libraries(matlibre_tests_uifigure PRIVATE matlibre_bureau)
       add_test(NAME bureau_uifigure COMMAND matlibre_tests_uifigure)
+      # La suite, un programme par sujet : ils tournent cote a cote.
+      set(MATLIBRE_TESTS_UIFIGURE)
+      foreach(sujet arbre)
+        add_executable(matlibre_tests_uifigure_${sujet}
+                       ${CMAKE_CURRENT_SOURCE_DIR}/tests/bureau/test_uifigure_${sujet}.cpp)
+        target_link_libraries(matlibre_tests_uifigure_${sujet} PRIVATE matlibre_bureau)
+        add_test(NAME bureau_uifigure_${sujet} COMMAND matlibre_tests_uifigure_${sujet})
+        list(APPEND MATLIBRE_TESTS_UIFIGURE bureau_uifigure_${sujet})
+      endforeach()
       # La toolbox est donnee comme aux tests en langage : sans elle, un
       # arbre de construction range hors du depot (build-asan ailleurs)
       # ne la trouvait pas, et le test echouait pour une autre raison.
@@ -415,7 +424,7 @@ if(MATLIBRE_BUREAU)
       endif()
       # Une demi-minute ici ; quinze au plus, plutot que la demi-heure de
       # l'integration continue, si quelque chose le bloque encore.
-      set_tests_properties(bureau bureau_uifigure
+      set_tests_properties(bureau bureau_uifigure ${MATLIBRE_TESTS_UIFIGURE}
                            PROPERTIES ENVIRONMENT "${MATLIBRE_ENV_BUREAU}" TIMEOUT 900)
     endif()
 

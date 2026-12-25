@@ -304,6 +304,7 @@ bool CoucheControles::manipule(const Entree& e) const {
     if (!e.widget) return false;
     if (auto* s = qobject_cast<QScrollBar*>(e.widget)) return s->isSliderDown();
     if (auto* s = qobject_cast<CurseurApp*>(e.widget)) return s->tenu();
+    if (auto* a = qobject_cast<ArbreApp*>(e.widget)) return a->enEdition();
     if (estComposantApp(e.modele.genre)) return e.modifie;
     if (estChamp(e.modele.genre) && e.modele.genre == GenreControle::Saisie)
         return e.widget->hasFocus() && e.modifie;
@@ -599,7 +600,11 @@ void CoucheControles::appliquer(const Figure& figure) {
     figure_ = figure.numero;
     application_ = figure.application;
     std::set<int> presents;
-    for (const auto& c : figure.controles) presents.insert(c.identifiant);
+    noeuds_.clear();
+    for (const auto& c : figure.controles) {
+        if (c.genre == GenreControle::AppNoeud) noeuds_.push_back(c);
+        else presents.insert(c.identifiant);
+    }
     // Ce que le programme a supprimé.
     for (auto it = entrees_.begin(); it != entrees_.end();) {
         if (!presents.count(it->first)) {
@@ -647,7 +652,7 @@ void CoucheControles::appliquer(const Figure& figure) {
     do {
         avant = faits.size();
         for (const auto& c : figure.controles) {
-            if (faits.count(c.identifiant)) continue;
+            if (faits.count(c.identifiant) || !presents.count(c.identifiant)) continue;
             QWidget* parent = parentDe(c);
             if (!parent) continue;
             auto it = entrees_.find(c.identifiant);

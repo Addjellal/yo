@@ -91,6 +91,34 @@ Valeur positionApp(const Figure& f, const Controle& c, bool interieure);
 void actualiserAxesApp(Figure& f);
 // Ce qui reste à faire quand un composant s'en va.
 void adieuApp(Interpreteur& it, int figure, int identifiant);
+// Lance le rappel RAPPEL du composant IDENTIFIANT, s'il en a un.
+void lancerRappelApp(Interpreteur& it, int figure, int identifiant, const char* rappel,
+                     const Valeur& source, const Valeur& donnees);
+
+// --- de ArbreApp.cpp : « uitree » et « uitreenode » ------------------------
+
+bool estDansArbre(GenreControle g);
+// Ce qui peut être le Parent d'un autre objet : un conteneur, un arbre, un
+// nœud.
+bool peutPorter(GenreControle g);
+// Les nœuds sous IDENTIFIANT, niveau après niveau, sur PROFONDEUR niveaux.
+std::vector<int> descendantsArbre(const Figure& f, int identifiant, int profondeur);
+// L'arbre qui porte IDENTIFIANT est à redessiner.
+void signalerArbre(Figure& f, int identifiant);
+// Un nœud vient de prendre son parent : il s'y range en dernier.
+void accueillirNoeud(Figure& f, int identifiant);
+// Un nœud vient de quitter ANCIENPARENT.
+void departNoeud(Figure& f, int ancienParent);
+bool lireArbre(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireArbre(Figure& f, int identifiant, const std::string& nom, const Valeur& v);
+void executerEvenementArbre(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                            const EvenementControle& e);
+EvenementControle gesteArbre(const Figure& f, const Controle& c,
+                             const std::vector<Valeur>& args);
+// Le nœud que V désigne, enfant de PARENT ; et 'after' ou 'before'.
+int noeudFrere(const Figure& f, int parent, const Valeur& v);
+bool placeAvant(const Valeur& v);
+void rangerNoeud(Figure& f, int identifiant, int frere, bool avant);
 
 }  // namespace controles
 

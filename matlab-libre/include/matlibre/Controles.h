@@ -56,6 +56,10 @@ struct EvenementControle {
     // [largeur hauteur]), alors qu'elle montrait cette révision de Position.
     bool taille = false;
     unsigned revisionPlace = 0;
+    // Ce qu'on fait à une partie d'un composant (un nœud d'arbre) : le geste
+    // et l'identifiant de cette partie.
+    std::string action;
+    int cible = 0;
 };
 
 // Applique un geste puis lance le rappel du contrôle (ou celui de son

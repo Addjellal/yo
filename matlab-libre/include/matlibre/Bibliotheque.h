@@ -43,6 +43,7 @@ void enregistrerLiensGraphiques(Interpreteur& it);
 void enregistrerExportFigures(Interpreteur& it);
 void enregistrerControles(Interpreteur& it);
 void enregistrerComposantsApp(Interpreteur& it);
+void enregistrerArbreApp(Interpreteur& it);
 void enregistrerListeProprietes(Interpreteur& it);
 void enregistrerTests(Interpreteur& it);
 void enregistrerCartes(Interpreteur& it);

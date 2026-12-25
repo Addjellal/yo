@@ -6,6 +6,7 @@
 // l'écran et dans le modèle.
 #include <QCheckBox>
 #include <QComboBox>
+#include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -13,6 +14,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
 #include <QSignalBlocker>
 #include <QTabBar>
 #include <QTableWidget>
@@ -188,6 +190,29 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             t->setAlternatingRowColors(true);
             return t;
         }
+        case GenreControle::AppArbre: {
+            auto* a = new ArbreApp(parent);
+            connect(a, &ArbreApp::choisis, this, [this, id](const std::vector<double>& noeuds) {
+                envoyerAction(id, "select", 0, noeuds);
+            });
+            connect(a, &ArbreApp::geste, this, [this, id](const char* action, int noeud) {
+                envoyerAction(id, action, noeud);
+            });
+            connect(a, &ArbreApp::texteTape, this, [this, id](int noeud, const QString& t) {
+                envoyerAction(id, "text", noeud, {}, t);
+            });
+            connect(a, &ArbreApp::clique, this,
+                    [this, id](int noeud, bool deux, const QPoint& ou) {
+                        envoyerAction(id, deux ? "doubleclick" : "click", noeud,
+                                      lieuClic(id, ou));
+                    });
+            // Ce que le programme a changé pendant la frappe se montre après.
+            connect(a, &ArbreApp::editionFinie, this, [this, ici] {
+                Entree* e = ici();
+                if (e && e->widget && e->revisionVue != e->modele.revision) poserValeurs(*e);
+            }, Qt::QueuedConnection);
+            return a;
+        }
         case GenreControle::AppDialogue: {
             auto* b = new BoiteApp(c, parent);
             connect(b, &BoiteApp::repondu, this, [this, id, b](int rang) {
@@ -326,6 +351,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
             t->resizeColumnsToContents();
             break;
         }
+        case GenreControle::AppArbre: static_cast<ArbreApp*>(w)->montrer(c, noeuds_); break;
         default:
             break;   // un widget qui se peint lit son Controle tout seul
     }
@@ -510,4 +536,35 @@ void CoucheControles::envoyerPassage(int identifiant, const QString& texte) {
     for (const QString& ligne : texte.split(QLatin1Char('\n')))
         e.texte.push_back(ligne.toStdString());
     emit evenement(e);
+}
+
+void CoucheControles::envoyerAction(int identifiant, const char* action, int cible,
+                                    const std::vector<double>& valeur, const QString& texte) {
+    EvenementControle e;
+    e.figure = figure_;
+    e.controle = identifiant;
+    e.action = action;
+    e.cible = cible;
+    e.valeur = valeur;
+    e.texte = {texte.toStdString()};
+    emit evenement(e);
+}
+
+std::vector<double> CoucheControles::lieuClic(int identifiant, const QPoint& ou) const {
+    const auto e = entrees_.find(identifiant);
+    if (e == entrees_.end() || !e->second.widget) return {0, 0, 0, 0};
+    const QWidget* w = e->second.widget;
+    const QPoint p = w->mapToParent(ou);
+    const QWidget* pere = w->parentWidget();
+    double gauche = 0, bas = pere ? pere->height() : 0;
+    const auto parent = entrees_.find(e->second.modele.parent);
+    if (pere && parent != entrees_.end()) {
+        const RectangleApp z = zoneConteneur(parent->second.modele, pere->width(), pere->height());
+        gauche = z.x;
+        bas -= z.y;
+    }
+    const QPoint ecran = w->mapToGlobal(ou);
+    const QScreen* principal = QGuiApplication::primaryScreen();
+    const int hauteur = principal ? principal->geometry().height() : 0;
+    return {p.x() - gauche, bas - p.y(), (double)ecran.x(), (double)(hauteur - ecran.y())};
 }

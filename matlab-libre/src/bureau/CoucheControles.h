@@ -78,11 +78,19 @@ private:
     void poserOngletsApp(Entree& e);
     void foyerNombre(QObject* objet, bool entre);
     void envoyerPassage(int identifiant, const QString& texte);
+    // Un geste sur la partie CIBLE d'un composant : un nœud d'arbre.
+    void envoyerAction(int identifiant, const char* action, int cible,
+                       const std::vector<double>& valeur = {}, const QString& texte = QString());
+    // Le point OU du widget d'un composant, en pixels : [x y] depuis le coin
+    // inférieur gauche de son parent, puis de l'écran principal.
+    std::vector<double> lieuClic(int identifiant, const QPoint& ou) const;
 
     QWidget* hote_;
     int figure_ = 0;
     bool application_ = false;   // une fenêtre d'« uifigure »
     std::map<int, Entree> entrees_;
+    // Les nœuds des arbres : ils n'ont pas de widget, leur arbre les montre.
+    std::vector<matlibre::Controle> noeuds_;
     std::map<int, QPointer<VueFigure>> vuesConteneurs_;
     // Les widgets « inactive » : visibles, mais qui avalent souris et
     // clavier sans rien faire.

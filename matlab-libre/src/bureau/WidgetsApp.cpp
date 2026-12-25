@@ -9,13 +9,18 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QStyle>
 #include <QSignalBlocker>
+#include <QStyleOptionViewItem>
 #include <QTabBar>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
+#include <set>
 
 #include "matlibre/Controles.h"
 
@@ -500,6 +505,170 @@ QAbstractSpinBox::StepEnabled ToupieApp::stepEnabled() const {
     if (v < c_.maximum) e |= StepUpEnabled;
     if (v > c_.minimum) e |= StepDownEnabled;
     return e;
+}
+
+// --- uitree -------------------------------------------------------------------
+
+namespace {
+
+const int NOEUD = Qt::UserRole;
+
+int noeudDe(const QTreeWidgetItem* l) { return l ? l->data(0, NOEUD).toInt() : 0; }
+
+}  // namespace
+
+ArbreApp::ArbreApp(QWidget* parent) : QTreeWidget(parent) {
+    setColumnCount(1);
+    setHeaderHidden(true);
+    setUniformRowHeights(false);
+    connect(this, &QTreeWidget::itemSelectionChanged, this, [this] {
+        // Dans l'ordre où l'arbre les montre.
+        std::vector<double> ids;
+        for (QTreeWidgetItemIterator l(this, QTreeWidgetItemIterator::Selected); *l; ++l)
+            ids.push_back(noeudDe(*l));
+        emit choisis(ids);
+    });
+    connect(this, &QTreeWidget::itemExpanded, this,
+            [this](QTreeWidgetItem* l) { emit geste("expand", noeudDe(l)); });
+    connect(this, &QTreeWidget::itemCollapsed, this,
+            [this](QTreeWidgetItem* l) { emit geste("collapse", noeudDe(l)); });
+    connect(this, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* l) {
+        if (enEdition()) emit texteTape(noeudDe(l), l->text(0));
+    });
+}
+
+void ArbreApp::montrer(const Controle& arbre, const std::vector<Controle>& noeuds) {
+    cases_ = arbre.app.variante == "checkbox";
+    std::map<int, std::vector<const Controle*>> enfants;
+    for (const auto& n : noeuds) enfants[n.parent].push_back(&n);
+    for (auto& e : enfants)
+        std::stable_sort(e.second.begin(), e.second.end(),
+                         [](const Controle* a, const Controle* b) {
+                             return a->app.rang < b->app.rang;
+                         });
+    // Les nœuds de cet arbre, chacun après son parent.
+    std::vector<const Controle*> ordre;
+    std::vector<int> pile = {arbre.identifiant};
+    while (!pile.empty()) {
+        const int id = pile.back();
+        pile.pop_back();
+        const auto siens = enfants.find(id);
+        if (siens == enfants.end()) continue;
+        for (const Controle* n : siens->second) ordre.push_back(n);
+        for (const Controle* n : siens->second) pile.push_back(n->identifiant);
+    }
+    std::vector<std::pair<int, int>> structure;
+    for (const Controle* n : ordre) structure.push_back({n->identifiant, n->parent});
+    const int hauteur = verticalScrollBar()->value(), cote = horizontalScrollBar()->value();
+    const int courant = noeudDe(currentItem());
+    std::map<int, QTreeWidgetItem*> lignes;
+    const bool refaire = structure != structure_;
+    if (refaire) {
+        clear();
+        for (const Controle* n : ordre) {
+            const auto parent = lignes.find(n->parent);
+            auto* l = parent == lignes.end() ? new QTreeWidgetItem(this)
+                                             : new QTreeWidgetItem(parent->second);
+            l->setData(0, NOEUD, n->identifiant);
+            lignes[n->identifiant] = l;
+        }
+        structure_ = structure;
+    } else {
+        for (QTreeWidgetItemIterator l(this); *l; ++l) lignes[noeudDe(*l)] = *l;
+    }
+    setSelectionMode(arbre.app.multiple ? QAbstractItemView::ExtendedSelection
+                                        : QAbstractItemView::SingleSelection);
+    setEditTriggers(arbre.app.editable ? QAbstractItemView::DoubleClicked |
+                                             QAbstractItemView::EditKeyPressed
+                                       : QAbstractItemView::NoEditTriggers);
+    // Un double-clic corrige le texte, ou déplie : pas les deux.
+    setExpandsOnDoubleClick(!arbre.app.editable);
+    const std::set<int> choix(arbre.valeur.begin(), arbre.valeur.end());
+    for (const Controle* n : ordre) {
+        QTreeWidgetItem* l = lignes[n->identifiant];
+        const QString texte =
+            n->chaine.empty() ? QString() : QString::fromStdString(n->chaine[0]);
+        if (l->text(0) != texte) l->setText(0, texte);
+        const QPixmap image =
+            n->icone.empty() ? QPixmap() : QPixmap(QString::fromStdString(n->icone));
+        l->setIcon(0, image.isNull() ? QIcon() : QIcon(image));
+        l->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable |
+                    (arbre.app.editable ? Qt::ItemIsEditable : Qt::NoItemFlags));
+        if (cases_)
+            l->setCheckState(0, n->app.coche == 2   ? Qt::Checked
+                                : n->app.coche == 1 ? Qt::PartiallyChecked
+                                                    : Qt::Unchecked);
+        l->setExpanded(n->app.deplie);
+        l->setSelected(choix.count(n->identifiant) > 0);
+    }
+    if (!refaire) return;
+    const auto encore = lignes.find(courant);
+    if (encore != lignes.end()) setCurrentItem(encore->second, 0, QItemSelectionModel::NoUpdate);
+    verticalScrollBar()->setValue(hauteur);
+    horizontalScrollBar()->setValue(cote);
+}
+
+QTreeWidgetItem* ArbreApp::ligne(int noeud) const {
+    for (QTreeWidgetItemIterator l(const_cast<ArbreApp*>(this)); *l; ++l)
+        if (noeudDe(*l) == noeud) return *l;
+    return nullptr;
+}
+
+QRect ArbreApp::caseDe(const QTreeWidgetItem* l) const {
+    if (!cases_ || !l) return QRect();
+    QStyleOptionViewItem option;
+    initViewItemOption(&option);
+    option.rect = visualItemRect(l);
+    option.features |= QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDisplay;
+    return style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, this);
+}
+
+void ArbreApp::basculer(QTreeWidgetItem* l) {
+    emit geste(l->checkState(0) == Qt::Checked ? "uncheck" : "check", noeudDe(l));
+}
+
+// La case se coche sans choisir la ligne ; cliquer la ligne la choisit sans
+// la cocher (page uitree, 'checkbox').
+void ArbreApp::mousePressEvent(QMouseEvent* e) {
+    double_ = false;
+    QTreeWidgetItem* l = itemAt(e->position().toPoint());
+    surCase_ = l && caseDe(l).contains(e->position().toPoint());
+    if (surCase_ && e->button() == Qt::LeftButton) basculer(l);
+    else QTreeWidget::mousePressEvent(e);
+}
+
+void ArbreApp::mouseReleaseEvent(QMouseEvent* e) {
+    if (!surCase_) QTreeWidget::mouseReleaseEvent(e);
+    surCase_ = false;
+    if (e->button() != Qt::LeftButton || double_) return;
+    const QPoint ou = e->position().toPoint();
+    emit clique(noeudDe(itemAt(ou)), false, viewport()->mapTo(this, ou));
+}
+
+void ArbreApp::mouseDoubleClickEvent(QMouseEvent* e) {
+    QTreeWidgetItem* l = itemAt(e->position().toPoint());
+    surCase_ = l && caseDe(l).contains(e->position().toPoint());
+    if (surCase_ && e->button() == Qt::LeftButton) basculer(l);
+    else QTreeWidget::mouseDoubleClickEvent(e);
+    if (e->button() != Qt::LeftButton) return;
+    double_ = true;
+    emit clique(noeudDe(l), true, viewport()->mapTo(this, e->position().toPoint()));
+}
+
+void ArbreApp::keyPressEvent(QKeyEvent* e) {
+    if (cases_ && e->key() == Qt::Key_Space && currentItem()) basculer(currentItem());
+    else QTreeWidget::keyPressEvent(e);
+}
+
+// Cliquer à côté de tout nœud n'en choisit pas un autre : le choix reste.
+QItemSelectionModel::SelectionFlags ArbreApp::selectionCommand(const QModelIndex& ou,
+                                                               const QEvent* e) const {
+    return ou.isValid() ? QTreeWidget::selectionCommand(ou, e) : QItemSelectionModel::NoUpdate;
+}
+
+void ArbreApp::closeEditor(QWidget* editeur, QAbstractItemDelegate::EndEditHint suite) {
+    QTreeWidget::closeEditor(editeur, suite);
+    emit editionFinie();
 }
 
 // --- la boîte ------------------------------------------------------------------

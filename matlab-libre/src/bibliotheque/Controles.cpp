@@ -647,7 +647,7 @@ void changerParent(Figure& f, Controle& c, const Valeur& v) {
         nouveau = 0;
     else if (estPoigneeControle(p) && (int)p.champ("NumeroFigure").scal() == f.numero) {
         const Controle* cible = trouverControle(f, (int)p.champ("NumeroControle").scal());
-        if (cible && estConteneur(cible->genre)) nouveau = cible->identifiant;
+        if (cible && peutPorter(cible->genre)) nouveau = cible->identifiant;
     }
     if (nouveau < 0)
         erreur("MATLAB:hg:InvalidProperty",
@@ -679,6 +679,7 @@ void changerParent(Figure& f, Controle& c, const Valeur& v) {
                         break;
                     }
         }
+    const int quitte = c.parent;
     c.parent = nouveau;
     if (Controle* groupe = trouverControle(f, nouveau))
         if (groupe->genre == GenreControle::GroupeBoutons && estBouton(c.genre)) {
@@ -688,6 +689,7 @@ void changerParent(Figure& f, Controle& c, const Valeur& v) {
             else c.valeur = {c.minimum};
         }
     accueillirApp(f, c.identifiant);
+    if (c.genre == GenreControle::AppNoeud) departNoeud(f, quitte);
 }
 
 void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::string& nom,
@@ -1036,6 +1038,7 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
     std::shared_ptr<Figure> f = trouve->second;
     const Controle* c = trouverControle(*f, identifiant);
     if (!c) return;
+    trouverControle(*f, identifiant)->app.suppression = true;
     // Les enfants d'abord, du plus récent au plus ancien.
     std::vector<int> enfants;
     for (const auto& e : f->controles)
@@ -1079,6 +1082,7 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
             liste.erase(liste.begin() + (long)k);
             if (Controle* p = parent ? trouverControle(*encore->second, parent) : nullptr) {
                 ++p->revision;
+                if (estDansArbre(p->genre)) departNoeud(*encore->second, parent);
                 if (p->selection == identifiant) p->selection = 0;
                 if (p->genre == GenreControle::AppOnglets && p->selection == 0)
                     for (const auto& c2 : liste)
@@ -1333,7 +1337,7 @@ bool lireParent(Interpreteur& it, const Valeur& v, std::shared_ptr<Figure>& f, i
     }
     if (estPoigneeControle(v)) {
         Designe d = designe(it, v);
-        if (!estConteneur(d.controle->genre))
+        if (!peutPorter(d.controle->genre))
             erreur("MATLAB:hg:InvalidParent",
                    "A UIControl cannot be the parent of another component.");
         f = d.figure;
@@ -1522,14 +1526,22 @@ void descendantsCadre(const Figure& f, int identifiant, int profondeur,
 // Ceux du conteneur CONTENEUR, ou de la figure s'il est nul.
 void descendantsConteneur(const Figure& f, int conteneur, int profondeur,
                           std::vector<Valeur>& sortie) {
-    if (profondeur == 0) return;
+    if (profondeur <= 0) return;
+    const Controle* porteur = conteneur ? trouverControle(f, conteneur) : nullptr;
+    if (porteur && estDansArbre(porteur->genre)) {
+        // Les nœuds d'un arbre viennent niveau après niveau, comme les rend
+        // findall (page CheckBoxTree, CheckedNodesChangedData).
+        for (int id : descendantsArbre(f, conteneur, profondeur))
+            sortie.push_back(poigneeControle(f.numero, *trouverControle(f, id)));
+        return;
+    }
     for (const auto& e : rangerEnfants(f, conteneur)) {
         const Controle* c = e.second ? trouverControle(f, e.first) : nullptr;
         sortie.push_back(c ? poigneeControle(f.numero, *c)
                            : poigneeAxe(f.numero, e.first, classeAxes(f, e.first)));
         if (!c || c->genre == GenreControle::AppAxes)
             descendantsCadre(f, e.first, profondeur - 1, sortie);
-        if (c && estConteneur(c->genre))
+        if (c && peutPorter(c->genre))
             descendantsConteneur(f, c->identifiant, profondeur - 1, sortie);
     }
 }
@@ -1585,7 +1597,7 @@ FONCTION(fnDescendants) {
             if (f == it.figures.end() || !f->second) continue;
             const Controle* c = trouverControle(*f->second,
                                                 (int)p.champ("NumeroControle").scal());
-            if (c && estConteneur(c->genre))
+            if (c && peutPorter(c->genre))
                 descendantsConteneur(*f->second, c->identifiant, profondeur, sortie);
         } else if ((estClasseAxes(p.nomObjet) || estPoigneeMosaique(p)) &&
                    !p.aChamp("NumeroSerie")) {
@@ -2501,7 +2513,10 @@ bool vueControle(Interpreteur& it, const Valeur& objet, Valeur& vue) {
         if (objet.nomObjet == CLASSE_GRAPHIQUE) return false;
         vue = Valeur::structureVide();
         vue.classe = Classe::Objet;
-        vue.nomObjet = "UIControl";
+        // Des composants d'application se nomment par leur classe.
+        const std::size_t point = objet.nomObjet.rfind('.');
+        vue.nomObjet = objet.nomObjet == CLASSE_CONTROLE || point == std::string::npos
+                           ? "UIControl" : objet.nomObjet.substr(point + 1);
         vue.dims = objet.dims;
         return true;
     }

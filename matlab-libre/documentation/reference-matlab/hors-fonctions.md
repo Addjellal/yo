@@ -1033,9 +1033,10 @@ diffère, ou que ces pages ne disent pas :
 `'numeric'`), `uicheckbox`, `uidropdown`, `uilistbox`, `uislider`,
 `uispinner`, `uitextarea`, `uiswitch`, `uibuttongroup` avec `uiradiobutton`
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
-`uiaxes`, `uigauge`, `uilamp`, `uitable`, `uialert` et `uiconfirm` suivent
-les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne
-disent pas :
+`uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
+`uitreenode`, `expand`, `collapse`, `move`, `uialert` et
+`uiconfirm` suivent les pages de MathWorks (R2026b). Ce qui diffère, ou
+que ces pages ne disent pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1079,10 +1080,25 @@ disent pas :
   dernière valeur du curseur, non toutes celles qu'il a traversées.
 - **`uitable`** montre ses données sans les laisser corriger :
   `ColumnEditable`, `CellEditCallback` et la sélection n'ont pas d'effet.
-- **Absents** : le curseur `'range'`, `uitree`, `uidatepicker`,
+- **Arbre** (`uitree`), ce que ses pages ne disent pas :
+  - `move` vers un frère d'un autre parent donne ce parent au nœud (« moves
+    the target node after the specified sibling node ») ;
+  - `expand` d'un nœud sans enfant ne fait rien : l'enfant qu'on lui donne
+    ensuite reste caché ;
+  - un nœud ajouté sous un nœud coché naît coché, à la lettre de « if
+    CheckedNodes contains a parent node, all the children of the parent
+    node are automatically added » ;
+  - un nœud dont un seul descendant éloigné est coché compte parmi les
+    `IndeterminateCheckedNodes`, comme sa case le montre ;
+  - cliquer à côté de tout nœud garde le nœud choisi (« when the user
+    selects a different node ») ; un double-clic lance `ClickedFcn` une
+    fois, puis `DoubleClickedFcn` ;
+  - le nom de classe d'`InteractionInformation` n'est pas donné
+    (`matlab.ui.eventdata.TreeInteraction` ici, à vérifier).
+- **Absents** : le curseur `'range'`, `uidatepicker`,
   `uicolorpicker`, `uiknob`, `uihyperlink`, `uihtml`, `uiimage`,
-  `uitoolbar`, `uimenu`, `uiprogressdlg`, `uistyle` ; `ClickedFcn`,
-  `DoubleClickedFcn`, `DropDownOpeningFcn` ; les icônes données en pixels,
+  `uitoolbar`, `uimenu`, `uiprogressdlg`, `uistyle` ; `ClickedFcn` et
+  `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels,
   les interprètes `'latex'` et `'tex'` ; le défilement (`Scrollable`
   s'accepte, sans effet).
 

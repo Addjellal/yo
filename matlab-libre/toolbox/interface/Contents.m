@@ -29,6 +29,11 @@
 %   uislider       - Curseur
 %   uiaxes         - Axes
 %   uitable        - Tableau de données
+%   uitree         - Arbre, avec ou sans cases à cocher
+%   uitreenode     - Nœud d'un arbre
+%   expand         - Déplie un arbre ou un nœud
+%   collapse       - Replie un arbre ou un nœud
+%   move           - Déplace un nœud
 %   uigauge        - Cadran
 %   uilamp         - Voyant
 %
