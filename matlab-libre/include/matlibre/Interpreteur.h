@@ -204,6 +204,11 @@ public:
     Portee& porteeBase() { return *piles_.front(); }
     const Portee& porteeNumero(int k) const { return *piles_[(std::size_t)k]; }
     Portee& porteeAppelante();
+    // Les mêmes, à rempiler telles quelles (GardePortee) : ce qui s'y
+    // exécute lit et écrit la vraie table.
+    std::shared_ptr<Portee> porteePartagee(bool base) {
+        return base || piles_.size() < 2 ? piles_.front() : piles_[piles_.size() - 2];
+    }
     bool existeVariable(const std::string& nom) const;
     const Valeur* trouverVariable(const std::string& nom) const;
     Valeur lireVariable(const std::string& nom) const;

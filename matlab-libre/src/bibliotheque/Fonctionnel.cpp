@@ -498,21 +498,11 @@ FONCTION(fnEvalin) {
     // l'espace de travail vise : c'est tout ce que evalin veut dire. Sans
     // cela, « evalin('base','x') » lisait la portee courante, et ne
     // trouvait pas ce qu'assignin venait d'ecrire dans la base.
-    Portee& cible = ou == "base" ? it.porteeBase() : it.porteeAppelante();
-    auto sauvegarde = std::make_shared<Portee>(cible);
-    GardePortee garde(it, sauvegarde);
-    struct Reporter {
-        Portee& cible;
-        const std::shared_ptr<Portee>& source;
-        // L'espace vise recoit la table entiere, et non les seules
-        // variables ecrites : « evalin('caller','clear x') » doit effacer
-        // x chez l'appelant, ce qu'une fusion ne fait jamais.
-        ~Reporter() {
-            cible.variables = source->variables;
-            cible.globales = source->globales;
-            cible.liensPersistants = source->liensPersistants;
-        }
-    } reporter{cible, sauvegarde};
+    //
+    // L'espace vise se rempile lui-meme, sans copie : « evalin('caller',
+    // 'clear x') » efface x chez l'appelant, et ce qu'un autre rappel ecrit
+    // dans la base pendant que ce texte attend (« pause ») y reste.
+    GardePortee garde(it, it.porteePartagee(ou == "base"));
     if (nargout > 0) {
         Analyseur analyseur(Lexeur(texte).analyser(), "<evalin>");
         NoeudPtr bloc = analyseur.analyserBloc();
