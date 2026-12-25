@@ -106,14 +106,9 @@ function [neuve, message] = convertir(avant, saisie, format)
     elseif isdatetime(avant)
         neuve = NaT;
         try
-            lue = datetime(saisie, 'InputFormat', avant.Format);
-            % Un jour qui n'existe pas, comme le 31 avril, déborde sur le
-            % suivant : la date relue le trahit.
-            lue.Format = avant.Format;
-            if strcmpi(char(lue), strtrim(saisie))
-                neuve = lue;
-            end
+            neuve = datetime(saisie, 'InputFormat', avant.Format);
         catch
+            % Une saisie qui n'est pas une date donne NaT.
         end
         neuve.Format = avant.Format;
     else
