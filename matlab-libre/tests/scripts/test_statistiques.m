@@ -1323,6 +1323,18 @@ for reglage = {{}, {3}, {'BinWidth', 1}, {'BinMethod', 'integers'}, {'BinMethod'
         [n, bords] = histcounts(x{1}, reglage{1}{:});
         assert(sum(n) == 3 && all(isfinite(bords)) && all(diff(bords) > 0));
     end
+    for x = {realmax, -realmax}      % une seule valeur : des bords distincts
+        [n, bords] = histcounts(x{1}, reglage{1}{:});
+        assert(sum(n) == 1 && all(isfinite(bords)) && all(diff(bords) > 0));
+    end
+end
+[n, bords] = histcounts(realmax, 'BinMethod', 'scott');
+assert(sum(n) == 1 && all(isfinite(bords)) && all(diff(bords) > 0));
+for x = {[1 2 realmax], [0 1e200 2e200], [-realmax 0 realmax]}
+    for regle = {'scott', 'fd'}
+        n = histcounts2(x{1}, 1:3, 'BinMethod', regle{1});
+        assert(sum(n(:)) == 3);
+    end
 end
 
 disp('statistiques : toutes les verifications passent');

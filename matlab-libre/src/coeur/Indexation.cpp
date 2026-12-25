@@ -1092,11 +1092,22 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
         const char suite = chaine[k + 1].genre;
         if (e.genre == '(' && (suite == '.' || suite == '?')) {
             std::size_t vises = 1;
-            for (const Valeur& i : idx)
-                vises *= i.classe == Classe::Logique
-                             ? (std::size_t)std::count_if(i.re.begin(), i.re.end(),
-                                                          [](double x) { return x != 0; })
-                             : i.nelem();
+            for (std::size_t d = 0; d < idx.size(); ++d) {
+                const Valeur& i = idx[d];
+                std::size_t n = i.nelem();
+                if (i.classe == Classe::Logique) {
+                    n = (std::size_t)std::count_if(i.re.begin(), i.re.end(),
+                                                   [](double x) { return x != 0; });
+                } else if (i.estTexte() && i.versTexte() == ":") {
+                    // Toute la dimension ; le dernier indice, celles qui restent.
+                    n = 1;
+                    for (std::size_t q = d; q < base.dims.size(); ++q) {
+                        n *= (std::size_t)base.dims[q];
+                        if (d + 1 < idx.size()) break;
+                    }
+                }
+                vises *= n;
+            }
             if (vises > 1)
                 erreur("MATLAB:index:expected_one_output_from_expression",
                        "Expected one output from a curly brace or dot indexing expression, "

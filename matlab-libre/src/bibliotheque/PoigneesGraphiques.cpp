@@ -2023,10 +2023,25 @@ FONCTION(fnCopier) {
     if (estPoigneeSerie(source) && versAxe) {
         const auto vers = axesDe(it, parent);
         if (question) return {};
-        std::vector<int> neufs;
+        // Les copies s'empilent comme les originaux, quel que soit l'ordre où
+        // on les donne : « Children » met le dernier tracé en tête, et l'ordre
+        // des séries range les barres d'un groupe.
+        std::vector<int> neufs(traces.size());
+        std::vector<const Axes*> sources;
+        std::map<std::pair<std::size_t, std::size_t>, std::size_t> ordre;
+        for (std::size_t k = 0; k < traces.size(); ++k) {
+            const auto de = axesDe(it, traces[k]);
+            const int ancien = serieDe(it, traces[k])->identifiant;
+            std::size_t rang = 0, axe = 0;
+            while (axe < sources.size() && sources[axe] != de.get()) ++axe;
+            if (axe == sources.size()) sources.push_back(de.get());
+            while (rang < de->series.size() && de->series[rang].identifiant != ancien) ++rang;
+            ordre[{axe, rang}] = k;
+        }
         // Les barres et les aires d'un même appel restent un même lot.
         std::map<std::pair<const Axes*, int>, int> lots;
-        for (const Valeur& un : traces) {
+        for (const auto& suivant : ordre) {
+            const Valeur& un = traces[suivant.second];
             const auto de = axesDe(it, un);
             const int ancien = serieDe(it, un)->identifiant;
             std::vector<Serie> copies;
@@ -2043,7 +2058,7 @@ FONCTION(fnCopier) {
                 sansRappels(s.communes);
                 vers->series.push_back(std::move(s));
             }
-            neufs.push_back(neuf);
+            neufs[suivant.second] = neuf;
         }
         const int figure = figureDe(it, parent)->numero;
         lancerCreation(it, figure, vers, neufs);

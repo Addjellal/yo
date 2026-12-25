@@ -309,6 +309,29 @@ deux = [subplot(2, 1, 1), subplot(2, 1, 2)];
 t = text(0, 0, 'm');
 c = copyobj(t, deux);
 assert(isequal(size(c), [2 1]) && isequal(c(1).Parent, deux(1)) && isequal(c(2).Parent, deux(2)));
+% Une barre copiée deux fois donne deux barres, chacune seule dans son groupe.
+clf;
+a = axes;
+b = bar(a, 1:3);
+c = copyobj(b, [a a]);
+c(1).BarWidth = 0.5;
+assert(isequal(c(1).XEndPoints, 1:3) && c(2).BarWidth == b.BarWidth);
+% « Children » met le dernier tracé en tête : les copies s'empilent comme les
+% originaux, et les barres d'un groupe gardent leur rang.
+clf;
+a = subplot(2, 1, 1);
+bar(a, magic(3));
+hold(a, 'on');
+plot(a, 1:3);
+o = a.Children;
+la = subplot(2, 1, 2);
+c = copyobj(o, la);
+assert(isequal(get(la, 'Children'), c));
+c(3).BarWidth = 0.5;
+o(3).BarWidth = 0.5;
+for k = 2:4
+    assert(isequal(c(k).YData, o(k).YData) && isequal(c(k).XEndPoints, o(k).XEndPoints));
+end
 % Un axe emporte ses tracés ; sa légende vient avec lui si on la donne.
 clf;
 plot(1:3, 'DisplayName', 'un');

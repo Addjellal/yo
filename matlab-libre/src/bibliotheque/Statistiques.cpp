@@ -532,6 +532,11 @@ double bordFini(double b) {
 template <class Bord>
 std::vector<double> multiples(double premier, double dernier, Bord bord) {
     if (dernier <= premier) dernier = premier + 1;
+    // Près du plus grand double, un seul bord peut le dépasser : la grille
+    // recule jusque-là.
+    const double m = std::numeric_limits<double>::max();
+    for (; bord(dernier - 1) >= m; --premier) --dernier;
+    for (; bord(premier + 1) <= -m; ++dernier) ++premier;
     std::vector<double> bords;
     const auto n = (std::size_t)(dernier - premier);
     for (std::size_t k = 0; k <= n; ++k) bords.push_back(bordFini(bord(premier + (double)k)));
@@ -541,9 +546,16 @@ std::vector<double> multiples(double premier, double dernier, Bord bord) {
 // Des classes de même largeur, sur les multiples du plus proche de 1, 2, 3,
 // 5 ou 10 fois une puissance de dix.
 std::vector<double> bordsParLargeur(double bas, double haut, double largeur) {
+    // De -realmax à realmax, l'étendue n'est plus un double : au quart.
+    if (!std::isfinite(haut - bas) && std::isfinite(bas) && std::isfinite(haut)) {
+        std::vector<double> bords = bordsParLargeur(bas / 4, haut / 4, largeur / 4);
+        for (double& b : bords) b = bordFini(b * 4);
+        return bords;
+    }
+    if (std::isinf(largeur)) largeur = haut - bas;
     if (!(largeur > 0) || !std::isfinite(largeur)) {
         const double demi = std::max(0.5, pasMinimal(bas, haut));
-        return {bas - demi, bas + demi};
+        return {bordFini(bas - demi), bordFini(bas + demi)};
     }
     largeur = std::max(largeur, 2 * pasMinimal(bas, haut));
     double puissance = std::floor(std::log10(largeur));
@@ -563,7 +575,9 @@ std::vector<double> bordsParNombre(double bas, double haut, int n) {
     const double minimal = pasMinimal(bas, haut);
     if (!(haut > bas) || (haut - bas) / n < minimal) {
         const double largeur = haut > bas ? minimal : std::max(1.0 / n, minimal);
-        const double milieu = bas + (haut - bas) / 2;
+        // Près du plus grand double, les classes s'arrêtent à lui.
+        const double m = std::numeric_limits<double>::max(), demi = n / 2.0 * largeur;
+        const double milieu = std::min(std::max(bas + (haut - bas) / 2, demi - m), m - demi);
         std::vector<double> bords;
         for (int k = 0; k <= n; ++k) bords.push_back(bordFini(milieu + (k - n / 2.0) * largeur));
         return bords;
