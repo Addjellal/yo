@@ -1586,6 +1586,99 @@ FONCTION(fnIsdigitTexte) {
     return {parFamille(args[0], "isdigit", [](char16_t c) { return c >= '0' && c <= '9'; })};
 }
 
+// Les catégories d'isstrprop : « categories defined by the Unicode standard ».
+// Les signes ASCII ($ + < = > ^ ` | ~) restent de la ponctuation, comme
+// l'entend la bibliothèque C, là où Unicode les range parmi les symboles.
+static bool ponctuation(char16_t c) {
+    const Famille f = familleDe(c);
+    return f == Famille::Ponctuation || (c < 128 && f == Famille::Signe);
+}
+// « All Unicode characters as graphic, except unassigned, whitespace, line
+// separator, paragraph separator, control, private user-defined, surrogate. »
+static bool graphique(char16_t c) {
+    const Famille f = familleDe(c);
+    return f != Famille::Autre && f != Famille::Commande && f != Famille::Blanc;
+}
+static bool chiffreAscii(char16_t c) { return c >= '0' && c <= '9'; }
+
+FONCTION(fnIsstrprop) {
+    exigerArguments(args, 2, 2, "isstrprop");
+    const Valeur& v = args[0];
+    // Une cellule, ou plusieurs chaînes : un masque par élément.
+    if (v.classe == Classe::Cellule || (v.estChaine() && v.nelem() != 1)) {
+        Valeur r = Valeur::celluleDims(v.dims);
+        for (std::size_t k = 0; k < v.nelem(); ++k) {
+            std::vector<Valeur> un = {v.estChaine() ? Valeur::texte(v.chaines[k]) : v.cellules[k],
+                                      args[1]};
+            r.cellules[k] = fnIsstrprop(it, un, 1)[0];
+        }
+        return {r};
+    }
+    static const std::map<std::string, bool (*)(char16_t)> categories = {
+        {"alpha", estLettre},
+        {"alphanum", [](char16_t c) { return estLettre(c) || familleDe(c) == Famille::Chiffre; }},
+        {"cntrl", [](char16_t c) {
+             return familleDe(c) == Famille::Commande || (c >= 9 && c <= 13) || c == 0x85;
+         }},
+        {"digit", [](char16_t c) { return familleDe(c) == Famille::Chiffre; }},
+        {"graphic", graphique},
+        {"lower", [](char16_t c) { return familleDe(c) == Famille::Minuscule; }},
+        {"print", [](char16_t c) { return c == ' ' || graphique(c); }},
+        {"punct", ponctuation},
+        {"upper", [](char16_t c) { return familleDe(c) == Famille::Majuscule; }},
+        {"wspace", estBlanc},
+        {"xdigit", [](char16_t c) {
+             return chiffreAscii(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+         }}};
+    const std::string nom = args[1].versTexte();
+    const auto f = categories.find(minuscules(nom));
+    if (f == categories.end())
+        erreur("MATLAB:isstrprop:Propriete", "Unknown property: " + nom + ".");
+    return {parFamille(v.estChaine() ? Valeur::texte(v.chaines[0]) : v, "isstrprop", f->second)};
+}
+
+// unicode2native et native2unicode : le même code que les fichiers. Une
+// colonne rend une colonne : « the same general array shape as bytes ».
+static bool enColonne(const Valeur& v) {
+    return v.dims.size() == 2 && v.dims[1] == 1 && v.dims[0] > 1;
+}
+FONCTION(fnUnicode2native) {
+    INUTILISE
+    exigerArguments(args, 1, 2, "unicode2native");
+    const Encodage e = encodageNomme(args.size() > 1 ? args[1].versTexte() : std::string());
+    if (!args[0].estTexte() && !args[0].estChaine())
+        erreur("MATLAB:unicode2native:InvalidInput", "The first argument must be text.");
+    Valeur t = args[0].estChaine() ? Valeur::texte(args[0].versTexte()) : args[0];
+    t.dims = {1, (int)t.nelem()};
+    const std::string octets = encoder(t.versTexte(), e);
+    Valeur r = Valeur::matrice(1, (int)octets.size());
+    r.classe = Classe::UInt8;
+    for (std::size_t k = 0; k < octets.size(); ++k) r.re[k] = (unsigned char)octets[k];
+    if (enColonne(args[0])) r.dims = {(int)octets.size(), 1};
+    return {r};
+}
+FONCTION(fnNative2unicode) {
+    INUTILISE
+    exigerArguments(args, 1, 2, "native2unicode");
+    const Encodage e = encodageNomme(args.size() > 1 ? args[1].versTexte() : std::string());
+    if (args[0].estTexte() || args[0].estChaine()) return {args[0]};
+    exigerNumerique(args[0], "native2unicode");
+    std::string octets;
+    for (std::size_t k = 0; k < args[0].nelem(); ++k) {
+        const double x = args[0].re[k];
+        if (!(x >= 0 && x <= 255) || x != std::floor(x))
+            erreur("MATLAB:native2unicode:InvalidInput",
+                   "The bytes must be integers from 0 to 255.");
+        if (e == Encodage::Ascii && x > 127)
+            erreur("MATLAB:unicode:HorsAscii", "A byte above 127 is not US-ASCII.");
+        octets += (char)(unsigned char)(int)x;
+    }
+    const std::u16string u = versUnites(decoder(octets, e));
+    Valeur r = texteUnites(u);
+    if (enColonne(args[0])) r.dims = {(int)u.size(), 1};
+    return {r};
+}
+
 FONCTION(fnStrvcat) {
     INUTILISE
     std::vector<std::string> lignes;
@@ -2080,6 +2173,11 @@ void enregistrerTexte(Interpreteur& it) {
     it.enregistrer("string", fnString, "texte", "string  Vers tableau string.");
     it.enregistrer("isspace", fnIsspace, "texte", "isspace  Caracteres blancs.");
     it.enregistrer("isletter", fnIsletter, "texte", "isletter  Caracteres alphabetiques.");
+    it.enregistrer("isstrprop", fnIsstrprop, "texte", "isstrprop  Nature de chaque caractere.");
+    it.enregistrer("unicode2native", fnUnicode2native, "texte",
+                   "unicode2native  Texte converti en octets.");
+    it.enregistrer("native2unicode", fnNative2unicode, "texte",
+                   "native2unicode  Octets convertis en texte.");
     it.enregistrer("isdigit", fnIsdigitTexte, "texte", "isdigit  Caracteres numeriques.");
     it.enregistrer("strvcat", fnStrvcat, "texte", "strvcat  Empile des textes en lignes.");
     it.enregistrer("compose", fnCompose, "texte", "compose  Un texte par ligne de donnees.");

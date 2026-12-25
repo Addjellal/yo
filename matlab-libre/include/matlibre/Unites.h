@@ -31,6 +31,8 @@ std::size_t compterUnites(const std::string& s);
 std::u16string versUnites(const std::string& s);
 std::string versUtf8(const char16_t* u, std::size_t n);
 inline std::string versUtf8(const std::u16string& u) { return versUtf8(u.data(), u.size()); }
+// Combien d'octets tiennent les N premières unités de S.
+std::size_t octetsPourUnites(const std::string& s, std::size_t n);
 // Le texte T suivi du code (d'une unité, ou d'un caractère entier).
 void ajouterCode(std::string& t, unsigned long code);
 // Deux moitiés qui se suivent, écrites chacune sur trois octets, font un
@@ -47,6 +49,19 @@ Valeur texteUnites(const std::u16string& u);   // 1xN char
 std::string ligneTexte(const Valeur& v, std::size_t ligne);
 std::vector<std::string> lignesDeTexte(const Valeur& v);
 Valeur matriceTexte(const std::vector<std::string>& lignes);
+
+// ---- les encodages ----
+// « If you do not specify an encoding scheme when opening a file for writing,
+// fopen defaults to using UTF-8 » (page de fopen).
+enum class Encodage { Utf8, Latin1, Ascii };
+// Les orthographes usuelles ; un encodage inconnu lève une erreur, plutôt que
+// d'écrire dans un voisin un texte presque juste.
+Encodage encodageNomme(const std::string& nom);
+const char* nomEncodage(Encodage e);
+// Du texte aux octets et retour. Un caractère que l'encodage n'a pas devient
+// « ? » ; à la lecture, un octet qui n'est pas de l'UTF-8 vaut son code.
+std::string encoder(std::string texte, Encodage e);
+std::string decoder(const std::string& octets, Encodage e);
 
 // ---- les familles d'Unicode ----
 enum class Famille : unsigned char {

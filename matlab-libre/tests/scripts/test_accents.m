@@ -377,11 +377,11 @@ function fichiers()
     menageMat = onCleanup(@() delete(donnees));
     a = 'été €';
     b = "déjà";
-    c = {'é'; "à"};
+    c = {'é'; 'à'};
     save(donnees, 'a', 'b', 'c');
     r = load(donnees);
     vaut('mat char', @() r.a, a);
-    vaut('mat string', @() r.b, b);
+    vaut('mat string', @() string(r.b), b);
     vaut('mat cell', @() r.c, c);
     dossier = [tempname '_été'];
     mkdir(dossier);

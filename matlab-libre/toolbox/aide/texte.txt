@@ -1017,3 +1017,47 @@ REGEXPTRANSLATE  Rend un texte utilisable comme motif.
        regexp('a.b', regexptranslate('escape', 'a.b'), 'once')
 
     Voir aussi REGEXP, REGEXPREP, STRFIND, CONTAINS.
+
+### isstrprop
+ISSTRPROP  Nature de chaque caractère d'un texte.
+    M = ISSTRPROP(TEXTE,CATEGORIE) rend un tableau logique de la taille du
+    texte, vrai là où le caractère est de la catégorie demandée. Pour un
+    tableau de cellules, ou plusieurs chaînes, M est une cellule de masques.
+    Un tableau de nombres se lit comme des codes de caractères.
+
+    Les catégories suivent Unicode : 'alpha' (toute lettre, accentuée ou
+    non), 'alphanum', 'digit', 'xdigit', 'lower', 'upper', 'punct',
+    'wspace', 'cntrl', 'graphic' (ce qui se dessine) et 'print' ('graphic'
+    et l'espace).
+
+    Exemple
+       isstrprop('a1 ', 'digit')            % 0 1 0
+       isstrprop('été', 'alpha')            % 1 1 1
+
+    Voir aussi ISLETTER, ISSPACE, REGEXP.
+
+### unicode2native
+UNICODE2NATIVE  Convertit du texte en octets.
+    B = UNICODE2NATIVE(T) rend, en uint8, les octets du texte T en UTF-8.
+    B = UNICODE2NATIVE(T,ENCODAGE) choisit l'encodage : 'UTF-8',
+    'US-ASCII' ou 'ISO-8859-1' (ou 'latin1'). Un caractère que l'encodage
+    n'a pas devient un point d'interrogation.
+
+    Exemple
+       unicode2native('é')                  % 195 169 : deux octets en UTF-8
+       unicode2native('é', 'latin1')        % 233 : un seul
+
+    Voir aussi NATIVE2UNICODE, CHAR, DOUBLE, FWRITE, FOPEN.
+
+### native2unicode
+NATIVE2UNICODE  Convertit des octets en texte.
+    T = NATIVE2UNICODE(B) lit les octets B comme de l'UTF-8.
+    T = NATIVE2UNICODE(B,ENCODAGE) choisit l'encodage : 'UTF-8', 'US-ASCII'
+    ou 'ISO-8859-1' (ou 'latin1'). Un octet qui n'est pas de l'UTF-8 vaut
+    le caractère de ce code. Un texte est rendu tel quel.
+
+    Exemple
+       native2unicode(uint8([195 169]))     % 'é'
+       native2unicode(uint8(233), 'latin1') % 'é'
+
+    Voir aussi UNICODE2NATIVE, CHAR, FREAD, FOPEN.

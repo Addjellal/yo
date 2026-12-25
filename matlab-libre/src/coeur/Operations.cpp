@@ -1,3 +1,4 @@
+#include "matlibre/Unites.h"
 #include "matlibre/Operations.h"
 
 #include <algorithm>
@@ -163,9 +164,9 @@ static Valeur concatChaines(const Valeur& ga, const Valeur& gb) {
     for (std::size_t k = 0; k < n; ++k) {
         std::size_t ia = indexDiffuse(k, rd, a.dims);
         std::size_t ib = indexDiffuse(k, rd, b.dims);
-        r.chaines[k] = chaineManquante(a.chaines[ia]) || chaineManquante(b.chaines[ib])
-                           ? texteManquant
-                           : a.chaines[ia] + b.chaines[ib];
+        const bool manque = chaineManquante(a.chaines[ia]) || chaineManquante(b.chaines[ib]);
+        r.chaines[k] = manque ? std::string(texteManquant) : a.chaines[ia];
+        if (!manque) joindre(r.chaines[k], b.chaines[ib]);
     }
     return r;
 }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "matlibre/Erreur.h"
 #include "matlibre/Valeur.h"
 
 namespace matlibre {
@@ -150,6 +151,49 @@ std::u16string versUnites(const std::string& s) {
         }
     }
     return u;
+}
+
+std::size_t octetsPourUnites(const std::string& s, std::size_t n) {
+    std::size_t k = 0;
+    while (n > 0 && k < s.size()) n -= std::min<std::size_t>(n, lireCode(s, k) > 0xFFFF ? 2 : 1);
+    return k;
+}
+
+Encodage encodageNomme(const std::string& nom) {
+    std::string n;
+    for (char c : nom)
+        if (c != '-' && c != '_' && c != ' ')
+            n += c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+    if (n.empty() || n == "utf8" || n == "utf8bom") return Encodage::Utf8;
+    if (n == "usascii" || n == "ascii") return Encodage::Ascii;
+    if (n == "iso88591" || n == "latin1" || n == "l1" || n == "iso8859") return Encodage::Latin1;
+    erreur("MATLAB:unicode:EncodageInconnu",
+           "Unsupported encoding '" + nom +
+               "'. MatLibre supports UTF-8, US-ASCII, and ISO-8859-1.");
+}
+const char* nomEncodage(Encodage e) {
+    return e == Encodage::Utf8 ? "UTF-8" : e == Encodage::Latin1 ? "ISO-8859-1" : "US-ASCII";
+}
+
+std::string encoder(std::string texte, Encodage e) {
+    reunirMoities(texte);
+    if (e == Encodage::Utf8 || estAscii(texte)) return texte;
+    const unsigned long limite = e == Encodage::Latin1 ? 256 : 128;
+    std::string r;
+    for (std::size_t k = 0; k < texte.size();) {
+        const unsigned long code = lireCode(texte, k);
+        r += code < limite ? (char)(unsigned char)code : '?';
+    }
+    return r;
+}
+std::string decoder(const std::string& octets, Encodage e) {
+    if (estAscii(octets)) return octets;
+    std::string r;
+    for (std::size_t k = 0; k < octets.size();) {
+        if (e == Encodage::Utf8) ajouterCode(r, lireCode(octets, k));
+        else ajouterCode(r, (unsigned char)octets[k++]);
+    }
+    return r;
 }
 
 void ajouterCode(std::string& t, unsigned long code) {

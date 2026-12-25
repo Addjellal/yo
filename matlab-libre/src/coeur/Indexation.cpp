@@ -210,6 +210,15 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
         Valeur dense = denseDepuisCreux(base);
         return indexerListe(dense, idx, genre);
     }
+    // « curly braces are used to access and modify characters within a string
+    // element » (page Create String Arrays) : « s{k} » rend un char.
+    if (genre == '{' && base.classe == Classe::Chaine) {
+        Valeur textes = Valeur::celluleDims(base.dims);
+        for (std::size_t k = 0; k < base.chaines.size(); ++k)
+            textes.cellules[k] = Valeur::texte(chaineManquante(base.chaines[k]) ? std::string()
+                                                                              : base.chaines[k]);
+        return indexerListe(textes, idx, genre);
+    }
     if (genre == '{' && base.classe != Classe::Cellule)
         erreur("MATLAB:cellRefFromNonCell",
                formater("Brace indexing is not supported for variables of this type. "
@@ -528,7 +537,10 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
         return creuxDepuisDense(ecrireBrut(std::move(dense), idx, valeur, genre));
     }
     Valeur v = valeur;
-    if (genre == '{') {
+    if (genre == '{' && base.classe == Classe::Chaine && !base.estVide() &&
+        (v.estTexte() || v.estChaine())) {
+        v = Valeur::chaine(v.versTexte());
+    } else if (genre == '{') {
         if (base.classe != Classe::Cellule && base.estVide()) base = Valeur::celluleDims({0, 0});
         if (base.classe != Classe::Cellule)
             erreur("MATLAB:cellAssToNonCell",
