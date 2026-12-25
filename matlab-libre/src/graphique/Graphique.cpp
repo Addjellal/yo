@@ -286,8 +286,7 @@ std::vector<double> graduationsAxe(double bas, double haut, int cible, bool log)
 
 std::vector<double> graduationsEffectives(const Axes& a, char axe, double bas, double haut,
                                           bool log) {
-    const std::vector<double>& imposees = axe == 'x' ? a.ticksX : a.ticksY;
-    if (!imposees.empty()) return imposees;
+    if (graduationsDe(a, axe).placesImposees) return graduationsDe(a, axe).places;
     if (axe == 'x' && !log) {
         std::vector<double> positions;
         bool barres = false;
@@ -308,6 +307,55 @@ std::vector<double> graduationsEffectives(const Axes& a, char axe, double bas, d
         }
     }
     return graduationsAxe(bas, haut, 6, log);
+}
+
+const Graduations& graduationsDe(const Axes& a, char axe) {
+    return axe == 'x' ? a.graduationsX : axe == 'y' ? a.graduationsY
+           : axe == 'z' ? a.graduationsZ : a.graduationsYDroite;
+}
+
+namespace {
+// Les bornes d'un axe, et s'il est logarithmique.
+bool bornesMontrees(const Axes& a, char axe, double& bas, double& haut) {
+    if (axe == 'z') {
+        limitesAxeZ(a, bas, haut);
+        return false;
+    }
+    if (axe == 'd') {
+        limitesAxeDroite(a, bas, haut);
+        return a.logYDroite;
+    }
+    double xmin, xmax, ymin, ymax;
+    limitesAxe(a, xmin, xmax, ymin, ymax);
+    bas = axe == 'x' ? xmin : ymin;
+    haut = axe == 'x' ? xmax : ymax;
+    return axe == 'x' ? a.logX : a.logY;
+}
+}  // namespace
+
+std::vector<double> graduationsMontrees(const Axes& a, char axe) {
+    double bas, haut;
+    const bool log = bornesMontrees(a, axe, bas, haut);
+    return graduationsEffectives(a, axe, bas, haut, log);
+}
+
+std::string texteImpose(const Graduations& g, std::size_t k) {
+    return g.textes.empty() ? std::string() : g.textes[k % g.textes.size()];
+}
+
+std::vector<std::string> etiquettesMontrees(const Axes& a, char axe) {
+    const Graduations& g = graduationsDe(a, axe);
+    if (g.textesImposes) return g.textes;
+    double bas, haut;
+    const bool log = bornesMontrees(a, axe, bas, haut);
+    std::vector<std::string> r;
+    for (double v : graduationsMontrees(a, axe)) {
+        const double e = log && v > 0 ? std::log10(v) : 0.5;
+        r.push_back(std::fabs(e - std::round(e)) < 1e-9
+                        ? "10^{" + nombreCourt(std::round(e)) + "}"
+                        : nombreCourt(v));
+    }
+    return r;
 }
 
 bool bornesLog(double& bas, double& haut) {

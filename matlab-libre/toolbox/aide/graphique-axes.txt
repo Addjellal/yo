@@ -49,19 +49,21 @@ YLINE  Droite horizontale sur toute la largeur de l'axe.
 
 ### xticks
 XTICKS  Graduations de l'axe des abscisses.
-    XTICKS(V) place les graduations aux valeurs de V, au lieu de les
-    laisser choisir.
+    XTICKS(V) place les graduations aux valeurs de V, un vecteur croissant,
+    au lieu de les laisser choisir ; XTICKS([]) n'en montre aucune.
 
-    XTICKS sans argument rend les graduations en place ; il rend un
-    vecteur vide tant qu'on n'en a pas imposé, les graduations étant alors
-    calculées à chaque tracé.
+    XTICKS sans argument rend les graduations que montre le tracé, même
+    choisies d'office.
 
-    XTICKS('auto') rend le choix automatique.
+    XTICKS('auto') rend le choix automatique, XTICKS('manual') fige les
+    graduations montrées, XTICKS('mode') dit lequel des deux est en cours.
 
     Syntaxe
        xticks(v)
        v = xticks
        xticks('auto')
+       xticks('manual')
+       m = xticks('mode')
        xticks(ax,___)
 
     Exemples
@@ -69,6 +71,7 @@ XTICKS  Graduations de l'axe des abscisses.
        plot(1:10);
        xticks([1 5 10]);
        xticks                          % 1  5  10
+       xticks('mode')                  % 'manual'
        xticks('auto');
        close
 
@@ -76,13 +79,16 @@ XTICKS  Graduations de l'axe des abscisses.
 
 ### yticks
 YTICKS  Graduations de l'axe des ordonnées.
-    YTICKS(V) place les graduations aux valeurs de V. YTICKS sans
-    argument les rend, YTICKS('auto') rend le choix automatique.
+    YTICKS(V) place les graduations aux valeurs de V, YTICKS([]) n'en montre
+    aucune. YTICKS sans argument les rend, YTICKS('auto') rend le choix
+    automatique, YTICKS('manual') le fige, YTICKS('mode') dit lequel est en
+    cours.
 
     Syntaxe
        yticks(v)
        v = yticks
        yticks('auto')
+       m = yticks('mode')
 
     Exemples
        figure
@@ -95,19 +101,26 @@ YTICKS  Graduations de l'axe des ordonnées.
 
 ### xticklabels
 XTICKLABELS  Étiquettes des graduations en abscisse.
-    XTICKLABELS(C) écrit les textes de C sous les graduations, dans
-    l'ordre, au lieu des nombres. C est un tableau de cellules de chaînes.
+    XTICKLABELS(C) écrit les textes de C sous les graduations, dans l'ordre,
+    au lieu des nombres. C est une cellule de textes ou un tableau de
+    chaînes. Les graduations sont alors figées ; celles qui n'ont pas reçu
+    d'étiquette en ont une vide. XTICKLABELS({}) n'en montre aucune.
 
-    XTICKLABELS sans argument les rend. XTICKLABELS('auto') rend les
-    nombres.
+    XTICKLABELS sans argument rend les étiquettes montrées, une par ligne
+    d'une cellule. XTICKLABELS('auto') rend les nombres, XTICKLABELS('manual')
+    fige les étiquettes, XTICKLABELS('mode') dit lequel est en cours.
 
     Les étiquettes vont avec les graduations : poser les unes sans les
     autres donne un axe qui ment. On écrit donc XTICKS puis XTICKLABELS.
+
+    Par la propriété, AX.XTICKLABEL = C, les étiquettes se répètent s'il en
+    manque.
 
     Syntaxe
        xticklabels(c)
        c = xticklabels
        xticklabels('auto')
+       m = xticklabels('mode')
        xticklabels(ax,___)
 
     Exemples
@@ -116,20 +129,23 @@ XTICKLABELS  Étiquettes des graduations en abscisse.
        xticks([1 2 3]);
        xticklabels({'lundi', 'mardi', 'mercredi'});
        numel(xticklabels)              % 3
+       xticklabels('mode')             % 'manual'
        close
 
     Voir aussi XTICKS, YTICKLABELS, BAR, SET.
 
 ### yticklabels
 YTICKLABELS  Étiquettes des graduations en ordonnée.
-    YTICKLABELS(C) écrit les textes de C en regard des graduations.
-    YTICKLABELS sans argument les rend, YTICKLABELS('auto') rend les
-    nombres.
+    YTICKLABELS(C) écrit les textes de C en regard des graduations, et les
+    fige ; YTICKLABELS({}) n'en montre aucune. YTICKLABELS sans argument les
+    rend, YTICKLABELS('auto') rend les nombres, YTICKLABELS('manual') les
+    fige, YTICKLABELS('mode') dit lequel est en cours.
 
     Syntaxe
        yticklabels(c)
        c = yticklabels
        yticklabels('auto')
+       m = yticklabels('mode')
 
     Exemples
        figure

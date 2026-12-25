@@ -128,6 +128,13 @@ std::vector<Morceau> etiquetteGraduation(double v, bool log) {
     return simple(nombreCourt(v));
 }
 
+std::vector<Morceau> texteGraduation(const Axes& a, char axe, std::size_t rang, double v,
+                                     bool log) {
+    const Graduations& g = graduationsDe(a, axe);
+    return g.textesImposes ? morceauxInterpretes(texteImpose(g, rang), interpreteDe(a, "ticks"))
+                           : etiquetteGraduation(v, log);
+}
+
 // Un marqueur de MATLAB : BORD et FACE sont des couleurs, FACE pouvant
 // valoir « none ».
 void dessinerMarqueur(Toile& toile, const FormeMarqueur& f, double px, double py,
@@ -333,7 +340,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     // peuvent être longues : la marge s'élargit pour qu'elles tiennent,
     // comme MATLAB le fait, au lieu de les rogner au bord.
     double largeurEtiquettesY = 0;
-    for (const auto& e : a.etiquettesTicksY)
+    for (const auto& e : a.graduationsY.textes)
         largeurEtiquettesY =
             std::max(largeurEtiquettesY,
                      toile.largeur(morceauxInterpretes(e, interpreteDe(a, "ticks")), 12));
@@ -347,17 +354,11 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     // l'étiquette de l'axe descend avec elle.
     double descenteX = 0;
     if (a.axesVisibles && a.angleTicksX != 0) {
-        double x0, x1, y0, y1;
-        limitesAxe(a, x0, x1, y0, y1);
-        std::vector<double> t = graduationsEffectives(a, 'x', x0, x1, a.logX);
+        const std::vector<double> t = graduationsMontrees(a, 'x');
         double plusLarge = 0;
         for (std::size_t k = 0; k < t.size(); ++k)
-            plusLarge = std::max(
-                plusLarge, toile.largeur(morceauxInterpretes(k < a.etiquettesTicksX.size()
-                                                                 ? a.etiquettesTicksX[k]
-                                                                 : nombreCourt(t[k]),
-                                                             interpreteDe(a, "ticks")),
-                                         12));
+            plusLarge = std::max(plusLarge, toile.largeur(texteGraduation(a, 'x', k, t[k], a.logX),
+                                                          12));
         double angle = std::fabs(a.angleTicksX) * PI / 180;
         descenteX = std::max(0.0, plusLarge * std::sin(angle) + 12 * std::cos(angle) - 12);
         bas -= (int)std::ceil(descenteX);
@@ -465,17 +466,11 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     if (deuxOrdonnees) {
         limitesAxeDroite(a, yminDroite, ymaxDroite);
         if (a.axesVisibles) {
-            tyDroite = a.ticksYDroite.empty()
-                           ? graduationsAxe(yminDroite, ymaxDroite, 6, a.logYDroite)
-                           : a.ticksYDroite;
+            tyDroite = graduationsEffectives(a, 'd', yminDroite, ymaxDroite, a.logYDroite);
             for (std::size_t k = 0; k < tyDroite.size(); ++k)
                 largeurDroite = std::max(
                     largeurDroite,
-                    toile.largeur(k < a.etiquettesTicksYDroite.size()
-                                      ? morceauxInterpretes(a.etiquettesTicksYDroite[k],
-                                                            interpreteDe(a, "ticks"))
-                                      : etiquetteGraduation(tyDroite[k], a.logYDroite),
-                                  12));
+                    toile.largeur(texteGraduation(a, 'd', k, tyDroite[k], a.logYDroite), 12));
             droite -= (int)std::ceil(largeurDroite + (a.etiquetteYDroite.empty() ? 0 : 26.0));
         }
         if (droite <= gauche + 10) return;
@@ -561,18 +556,14 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         styleGraduationX.angle = a.angleTicksX;
         const double sinX = std::sin(a.angleTicksX * PI / 180);
         const double cosX = std::cos(a.angleTicksX * PI / 180);
-        std::size_t rangTick = 0;
-        for (double v : tx) {
+        for (std::size_t k = 0; k < tx.size(); ++k) {
+            const double v = tx[k];
             double px = ex.versPixel(v);
             if (px < gauche - 1 || px > droite + 1) continue;
             if (a.grille) toile.ligne(px, haut, px, bas, traitGrille());
             toile.ligne(px, bas, px, bas - 4, traitAxe());
             // « xticklabels({'a','b'}) » l'emporte sur les nombres.
-            std::vector<Morceau> texte = rangTick < a.etiquettesTicksX.size()
-                                             ? morceauxInterpretes(a.etiquettesTicksX[rangTick],
-                                                                   interpreteDe(a, "ticks"))
-                                             : etiquetteGraduation(v, logX);
-            ++rangTick;
+            std::vector<Morceau> texte = texteGraduation(a, 'x', k, v, logX);
             if (a.angleTicksX == 0) toile.texte(px, bas + 16, texte, styleGraduationX);
             else toile.texte(px + 4 * sinX, bas + 8 + 4 * cosX, texte, styleGraduationX);
         }
@@ -584,17 +575,13 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         if (deuxOrdonnees) styleGraduationY.couleur = couleurCote(a, 0);
         const double sinY = std::sin(a.angleTicksY * PI / 180);
         const double cosY = std::cos(a.angleTicksY * PI / 180);
-        rangTick = 0;
-        for (double v : ty) {
+        for (std::size_t k = 0; k < ty.size(); ++k) {
+            const double v = ty[k];
             double py = ey.versPixel(v);
             if (py < haut - 1 || py > bas + 1) continue;
             if (a.grille) toile.ligne(gauche, py, droite, py, traitGrille());
             toile.ligne(gauche, py, gauche + 4, py, traitAxe());
-            std::vector<Morceau> texte = rangTick < a.etiquettesTicksY.size()
-                                             ? morceauxInterpretes(a.etiquettesTicksY[rangTick],
-                                                                   interpreteDe(a, "ticks"))
-                                             : etiquetteGraduation(v, logY);
-            ++rangTick;
+            std::vector<Morceau> texte = texteGraduation(a, 'y', k, v, logY);
             toile.texte(gauche - 8 + 4 * sinY, py + 4 * cosY, texte, styleGraduationY);
         }
         if (deuxOrdonnees) {
@@ -606,11 +593,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 if (py < haut - 1 || py > bas + 1) continue;
                 toile.ligne(droite, py, droite - 4, py, traitDroite);
                 toile.texte(droite + 8, py + 4,
-                            k < a.etiquettesTicksYDroite.size()
-                                ? morceauxInterpretes(a.etiquettesTicksYDroite[k],
-                                                      interpreteDe(a, "ticks"))
-                                : etiquetteGraduation(tyDroite[k], a.logYDroite),
-                            styleDroite);
+                            texteGraduation(a, 'd', k, tyDroite[k], a.logYDroite), styleDroite);
             }
             if (a.axesVisibles) {
                 toile.ligne(gauche, haut, gauche, bas, trait(couleurCote(a, 0), 1));

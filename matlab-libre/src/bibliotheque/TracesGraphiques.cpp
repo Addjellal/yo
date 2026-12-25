@@ -12,6 +12,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
+#include "ObjetsTraces.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
 
@@ -396,14 +397,12 @@ void nouveauTrace(Interpreteur& it) {
         if (a->coteActif == 1) {
             a->limitesManuellesYDroite = false;
             a->logYDroite = false;
-            a->ticksYDroite.clear();
-            a->etiquettesTicksYDroite.clear();
+            a->graduationsYDroite = Graduations();
             a->etiquetteYDroite.clear();
         } else {
             a->limitesManuellesY = false;
             a->logY = false;
-            a->ticksY.clear();
-            a->etiquettesTicksY.clear();
+            a->graduationsY = Graduations();
             a->etiquetteY.clear();
         }
     } else {
@@ -2450,81 +2449,53 @@ FONCTION(fnRegion) {
 FONCTION(fnXline) { return droiteConstante(it, args, nargout, 'x'); }
 FONCTION(fnYline) { return droiteConstante(it, args, nargout, 'y'); }
 
-// « xticks([0 5 10]) » pose les graduations ; sans argument, il les rend.
-std::vector<Valeur> graduationsAxe(Interpreteur& it, Arguments args, char axe) {
+// xticks et xticklabels, avec leurs sœurs de y et de z : sans argument,
+// les graduations montrées, même choisies d'office, ou leurs étiquettes ;
+// 'mode' rend le mode, 'auto' et 'manual' le changent.
+std::vector<Valeur> graduationsAxe(Interpreteur& it, Arguments args, char axe, bool textes) {
     auto a = axesCourants(it);
-    const bool droite = axe == 'y' && a->deuxOrdonnees && a->coteActif == 1;
-    std::vector<double>& cible = axe == 'x'   ? a->ticksX
-                                 : droite     ? a->ticksYDroite
-                                 : axe == 'y' ? a->ticksY
-                                              : a->ticksZ;
-    if (args.empty() && droite) {
-        double ymin, ymax;
-        limitesAxeDroite(*a, ymin, ymax);
-        return {Valeur::ligne(a->ticksYDroite.empty()
-                                  ? matlibre::graduationsAxe(ymin, ymax, 6, a->logYDroite)
-                                  : a->ticksYDroite)};
-    }
+    const std::string nom =
+        std::string(1, (char)std::toupper((unsigned char)axe)) + (textes ? "TickLabel" : "Tick");
+    if (axe == 'y' && a->deuxOrdonnees && a->coteActif == 1) axe = 'd';
+    const std::string fonction = std::string(1, axe == 'd' ? 'y' : axe) +
+                                 (textes ? "ticklabels" : "ticks");
+    exigerArguments(args, 0, 1, fonction.c_str());
     if (args.empty()) {
-        // Les graduations montrées, même choisies d'office, comme MATLAB.
-        double xmin, xmax, ymin, ymax;
-        limitesAxe(*a, xmin, xmax, ymin, ymax);
-        if (axe == 'z') {
-            double zmin, zmax;
-            limitesAxeZ(*a, zmin, zmax);
-            return {Valeur::ligne(a->ticksZ.empty() ? matlibre::graduationsAxe(zmin, zmax, 6, false)
-                                                    : a->ticksZ)};
-        }
-        return {Valeur::ligne(axe == 'x' ? graduationsEffectives(*a, 'x', xmin, xmax, a->logX)
-                                         : graduationsEffectives(*a, 'y', ymin, ymax, a->logY))};
+        Valeur r;
+        lireGraduations(*a, axe, nom, r);
+        return {r};
     }
-    if (args[0].estTexte() || args[0].estChaine()) {
-        // « xticks('auto') » rend le choix automatique.
-        std::string mode = args[0].versTexte();
-        if (mode == "auto") cible.clear();
+    const std::string mot = args[0].estTexte() || args[0].estChaine()
+                                ? enMinuscules(args[0].versTexte()) : std::string();
+    if (mot == "mode") {
+        Valeur r;
+        lireGraduations(*a, axe, nom + "Mode", r);
+        return {r};
+    }
+    if (mot == "auto" || mot == "manual") {
+        ecrireGraduations(*a, axe, nom + "Mode", args[0]);
         return {};
     }
-    exigerNumerique(args[0], axe == 'x' ? "xticks" : axe == 'y' ? "yticks" : "zticks");
-    cible.assign(args[0].re.begin(), args[0].re.end());
-    return {};
-}
-
-FONCTION(fnXticks) { INUTILISE return graduationsAxe(it, args, 'x'); }
-FONCTION(fnYticks) { INUTILISE return graduationsAxe(it, args, 'y'); }
-FONCTION(fnZticks) { INUTILISE return graduationsAxe(it, args, 'z'); }
-
-std::vector<Valeur> etiquettesAxe(Interpreteur& it, Arguments args, char axe) {
-    auto a = axesCourants(it);
-    const bool droite = axe == 'y' && a->deuxOrdonnees && a->coteActif == 1;
-    std::vector<std::string>& cible = axe == 'x'   ? a->etiquettesTicksX
-                                      : droite     ? a->etiquettesTicksYDroite
-                                      : axe == 'y' ? a->etiquettesTicksY
-                                                   : a->etiquettesTicksZ;
-    if (args.empty()) {
-        std::vector<Valeur> c;
-        for (const std::string& t : cible) c.push_back(Valeur::texte(t));
-        return {Valeur::celluleLigne(c)};
-    }
-    cible.clear();
-    if (args[0].classe == Classe::Cellule) {
-        for (const Valeur& v : args[0].cellules) cible.push_back(v.versTexte());
-    } else if ((args[0].estTexte() || args[0].estChaine()) && args[0].versTexte() == "auto") {
-        // rien : les nombres reviennent
-    } else if (args[0].estTexte() || args[0].estChaine()) {
-        cible.push_back(args[0].versTexte());
-    } else {
-        for (double v : args[0].re) {
-            char tampon[32];
-            std::snprintf(tampon, sizeof(tampon), "%g", v);
-            cible.push_back(tampon);
-        }
+    if (!textes) exigerNumerique(args[0], fonction.c_str());
+    ecrireGraduations(*a, axe, nom, args[0]);
+    if (textes) {
+        // La page xticklabels : les deux modes passent à 'manual', et les
+        // graduations sans étiquette en ont une vide.
+        ecrireGraduations(*a, axe, nom.substr(0, 5) + "Mode", Valeur::texte("manual"));
+        Graduations& g = const_cast<Graduations&>(graduationsDe(*a, axe));
+        if (!g.textes.empty() && g.textes.size() < g.places.size())
+            g.textes.resize(g.places.size());
     }
     return {};
 }
 
-FONCTION(fnXticklabels) { INUTILISE return etiquettesAxe(it, args, 'x'); }
-FONCTION(fnYticklabels) { INUTILISE return etiquettesAxe(it, args, 'y'); }
-FONCTION(fnZticklabels) { INUTILISE return etiquettesAxe(it, args, 'z'); }
+FONCTION(fnXticks) { INUTILISE return graduationsAxe(it, args, 'x', false); }
+FONCTION(fnYticks) { INUTILISE return graduationsAxe(it, args, 'y', false); }
+FONCTION(fnZticks) { INUTILISE return graduationsAxe(it, args, 'z', false); }
+
+FONCTION(fnXticklabels) { INUTILISE return graduationsAxe(it, args, 'x', true); }
+FONCTION(fnYticklabels) { INUTILISE return graduationsAxe(it, args, 'y', true); }
+FONCTION(fnZticklabels) { INUTILISE return graduationsAxe(it, args, 'z', true); }
 
 // « cla » vide l'axe courant sans toucher aux autres.
 // « cla » efface les tracés et garde les réglages ; « cla reset » rend l'axe

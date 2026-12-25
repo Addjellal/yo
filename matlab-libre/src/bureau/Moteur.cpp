@@ -180,12 +180,14 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melanger(h, (std::uint64_t)a->yInverse);
         h = melangerReels(h, {a->azimut, a->elevation, a->zmin, a->zmax, a->yminDroite,
                               a->ymaxDroite});
-        h = melangerReels(h, a->ticksX);
-        h = melangerReels(h, a->ticksY);
+        for (const char axe : {'x', 'y', 'z', 'd'}) {
+            const Graduations& g = graduationsDe(*a, axe);
+            h = melanger(h, (std::uint64_t)(g.placesImposees + 2 * g.textesImposes));
+            h = melangerReels(h, g.places);
+            for (const auto& e : g.textes) h = melangerTexte(h, e);
+        }
         h = melanger(h, (std::uint64_t)a->legendeVisible);
         for (const auto& e : a->legende) h = melangerTexte(h, e);
-        for (const auto& e : a->etiquettesTicksX) h = melangerTexte(h, e);
-        for (const auto& e : a->etiquettesTicksY) h = melangerTexte(h, e);
         for (const auto& s : a->series) {
             h = melanger(h, (std::uint64_t)s.genre);
             h = melangerTexte(h, s.couleur);

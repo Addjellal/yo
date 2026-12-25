@@ -247,6 +247,15 @@ struct Serie {
 // coordonnée.)
 bool serieEspace(const Serie& s);
 
+// Les graduations d'un axe et leurs étiquettes. Imposées (« XTickMode » ou
+// « XTickLabelMode » à 'manual'), ce sont PLACES et TEXTES, vides pour n'en
+// montrer aucune ; sinon l'axe les choisit.
+struct Graduations {
+    std::vector<double> places;
+    std::vector<std::string> textes;
+    bool placesImposees = false, textesImposes = false;
+};
+
 struct Axes {
     Communes communes;
     // « UserData » : ce que le programme range sur l'objet ([] par défaut).
@@ -285,10 +294,7 @@ struct Axes {
     std::string unites = "normalized";
     bool positionManuelle = false;
     double posGauche = 0, posBas = 0, posLargeur = 1, posHauteur = 1;
-    // Graduations imposées par l'utilisateur : « ax.XTick = [15 40 60] ».
-    // Vides, les graduations sont choisies automatiquement.
-    std::vector<double> ticksX, ticksY;
-    std::vector<std::string> etiquettesTicksX, etiquettesTicksY;
+    Graduations graduationsX, graduationsY, graduationsZ;
     bool boite = true;
     double taillePolice = 10;
     // La taille du titre, quand « set(z,'FontSize',16) » l'impose ; zéro
@@ -354,13 +360,10 @@ struct Axes {
     bool limitesManuellesYDroite = false;
     double yminDroite = 0, ymaxDroite = 1;
     bool logYDroite = false;
-    std::vector<double> ticksYDroite;
-    std::vector<std::string> etiquettesTicksYDroite;
+    Graduations graduationsYDroite;
     std::string etiquetteYDroite;
     bool limitesManuellesZ = false;
     double zmin = 0, zmax = 1;
-    std::vector<double> ticksZ;
-    std::vector<std::string> etiquettesTicksZ;
     // La légende : sa position (« Location » de MATLAB, en minuscules), son
     // orientation, son cadre, et les courbes qu'elle nomme quand
     // « legend(h, ...) » les désigne (vide : toutes).
@@ -448,14 +451,23 @@ void couleurCarte(double t, int& r, int& v, int& b);
 // pas de place. Rend faux si aucune donnée ne peut être portée.
 bool bornesLog(double& bas, double& haut);
 
-// Les graduations d'un axe (« x » ou « y ») telles que le tracé les
-// montre entre BAS et HAUT : celles qu'on a imposées ; sinon, sous des
+// Les graduations d'un axe (« x », « y », « z », ou « d » pour les ordonnées
+// de droite) telles que le tracé les montre entre BAS et HAUT : celles qu'on a imposées ; sinon, sous des
 // barres, une par barre tant qu'elles sont peu nombreuses — c'est ce que
 // fait MATLAB, et ce qui met « xticklabels » sous les bonnes barres — ;
 // sinon des graduations rondes. « xticks » et « get(ax,'XTick') » rendent
 // les mêmes.
 std::vector<double> graduationsEffectives(const Axes& a, char axe, double bas, double haut,
                                           bool log);
+// Les mêmes, entre les bornes et à l'échelle où l'axe est.
+std::vector<double> graduationsMontrees(const Axes& a, char axe);
+const Graduations& graduationsDe(const Axes& a, char axe);
+// L'étiquette imposée de la graduation de rang K : les textes se répètent
+// quand ils manquent.
+std::string texteImpose(const Graduations& g, std::size_t k);
+// Les étiquettes montrées, imposées ou non ; « 10^{3} » sous une échelle
+// logarithmique.
+std::vector<std::string> etiquettesMontrees(const Axes& a, char axe);
 
 // Applique « axis equal » et « axis square » : ajuste la boite en pixels
 // et les bornes pour tenir les proportions demandees. Les deux rendus —

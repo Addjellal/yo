@@ -160,17 +160,21 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     };
 
     std::vector<double> graduations[3];
+    std::vector<std::size_t> rangs[3];   // avant d'écarter celles du dehors
     if (a.axesVisibles) {
         graduations[0] = graduationsEffectives(a, 'x', p.bornes[0][0], p.bornes[0][1], false);
         graduations[1] = graduationsEffectives(a, 'y', p.bornes[1][0], p.bornes[1][1], false);
-        graduations[2] = a.ticksZ.empty() ? graduationsAxe(p.bornes[2][0], p.bornes[2][1], 6, false)
-                                          : a.ticksZ;
+        graduations[2] = graduationsEffectives(a, 'z', p.bornes[2][0], p.bornes[2][1], false);
         for (int k = 0; k < 3; ++k) {
             std::vector<double> dedans;
-            for (double v : graduations[k])
-                if (v >= p.bornes[k][0] - 1e-9 * (std::fabs(v) + 1) &&
-                    v <= p.bornes[k][1] + 1e-9 * (std::fabs(v) + 1))
-                    dedans.push_back(v);
+            for (std::size_t r = 0; r < graduations[k].size(); ++r) {
+                const double v = graduations[k][r];
+                if (v < p.bornes[k][0] - 1e-9 * (std::fabs(v) + 1) ||
+                    v > p.bornes[k][1] + 1e-9 * (std::fabs(v) + 1))
+                    continue;
+                dedans.push_back(v);
+                rangs[k].push_back(r);
+            }
             graduations[k] = dedans;
         }
     }
@@ -381,12 +385,11 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     struct Axe {
         int indice;
         const std::string* etiquette;
-        const std::vector<std::string>* textes;
         const char* cible;
     };
-    const Axe axes[3] = {{0, &a.etiquetteX, &a.etiquettesTicksX, "xlabel"},
-                         {1, &a.etiquetteY, &a.etiquettesTicksY, "ylabel"},
-                         {2, &a.etiquetteZ, &a.etiquettesTicksZ, "zlabel"}};
+    const Axe axes[3] = {{0, &a.etiquetteX, "xlabel"},
+                         {1, &a.etiquetteY, "ylabel"},
+                         {2, &a.etiquetteZ, "zlabel"}};
     for (const Axe& axe : axes) {
         // L'arête de l'axe, d'un bout à l'autre.
         auto lieu = [&](double u, double& sx, double& sy) {
@@ -419,10 +422,8 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             double sx, sy;
             lieu(p.normale(axe.indice, t[k]), sx, sy);
             toile.ligne(sx, sy, sx - 5 * nx, sy - 5 * ny, traitAxe());
-            std::vector<Morceau> texte =
-                k < axe.textes->size()
-                    ? morceauxInterpretes((*axe.textes)[k], interpreteDe(a, "ticks"))
-                    : etiquetteGraduation(t[k], false);
+            std::vector<Morceau> texte = texteGraduation(
+                a, "xyz"[axe.indice], rangs[axe.indice][k], t[k], false);
             double l = toile.largeur(texte, 12);
             plusLarge = std::max(plusLarge, l);
             toile.texte(sx + nx * (12 + l / 2), sy + ny * (10 + 7) + 4, texte, st);

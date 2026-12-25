@@ -16,6 +16,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "ControlesInternes.h"
+#include "ObjetsTraces.h"
 #include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
@@ -242,16 +243,6 @@ Valeur depuisVecteur(const std::vector<double>& v) {
     return r;
 }
 
-std::vector<std::string> versTextes(const Valeur& v) {
-    std::vector<std::string> r;
-    if (v.classe == Classe::Cellule) {
-        for (const auto& c : v.cellules) r.push_back(c.versTexte());
-        return r;
-    }
-    if (v.estTexte() || v.estChaine()) r.push_back(v.versTexte());
-    return r;
-}
-
 bool vraiDe(const Valeur& v) {
     if (v.estTexte() || v.estChaine()) {
         std::string s = v.versTexte();
@@ -340,10 +331,9 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         }
     }
     auto a = axesDe(it, p);
+    if (ecrireGraduations(*a, coteDe(*a, p) == 1 ? 'd' : 'y', nom, v)) return true;
     if (coteDe(*a, p) == 1) {
         // Le côté droit d'un axe à deux ordonnées.
-        if (memeNom(nom, "YTick")) { a->ticksYDroite = versVecteur(v); return true; }
-        if (memeNom(nom, "YTickLabel")) { a->etiquettesTicksYDroite = versTextes(v); return true; }
         if (memeNom(nom, "YScale")) { a->logYDroite = v.versTexte() == "log"; return true; }
         if (memeNom(nom, "YLabel")) { a->etiquetteYDroite = v.versTexte(); return true; }
         if (memeNom(nom, "YLim")) {
@@ -355,17 +345,12 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
             return true;
         }
     }
-    if (memeNom(nom, "XTick")) { a->ticksX = versVecteur(v); return true; }
-    if (memeNom(nom, "YTick")) { a->ticksY = versVecteur(v); return true; }
-    if (memeNom(nom, "XTickLabel")) { a->etiquettesTicksX = versTextes(v); return true; }
     if (memeNom(nom, "XTickLabelRotation")) { a->angleTicksX = v.scal(); return true; }
     if (memeNom(nom, "ZTickLabelRotation")) { a->angleTicksZ = v.scal(); return true; }
-    if (memeNom(nom, "ZTick")) { a->ticksZ = versVecteur(v); return true; }
     if (memeNom(nom, "TickLabelInterpreter")) {
         a->interpretes["ticks"] = interpreteValide(v);
         return true;
     }
-    if (memeNom(nom, "ZTickLabel")) { a->etiquettesTicksZ = versTextes(v); return true; }
     if (memeNom(nom, "View")) {
         auto b = versVecteur(v);
         if (b.size() != 2) erreur("MATLAB:hg:shaped_arrays", "View must have two elements.");
@@ -382,11 +367,36 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         a->limitesManuellesZ = true;
         return true;
     }
-    if (memeNom(nom, "ZLimMode")) { a->limitesManuellesZ = v.versTexte() == "manual"; return true; }
+    if (memeNom(nom, "XLimMode") || memeNom(nom, "YLimMode") || memeNom(nom, "ZLimMode")) {
+        std::string mode = v.versTexte();
+        for (auto& c : mode) c = (char)std::tolower((unsigned char)c);
+        if (mode != "auto" && mode != "manual")
+            erreur("MATLAB:datatypes:InvalidEnumValueFor",
+                   "Error setting property '" + nom + "'. Value must be one of: 'auto', 'manual'.");
+        const bool manuel = mode == "manual";
+        // 'manual' garde les bornes montrées.
+        if (memeNom(nom, "ZLimMode")) {
+            if (manuel) limitesAxeZ(*a, a->zmin, a->zmax);
+            a->limitesManuellesZ = manuel;
+        } else if (memeNom(nom, "YLimMode") && coteDe(*a, p) == 1) {
+            if (manuel) limitesAxeDroite(*a, a->yminDroite, a->ymaxDroite);
+            a->limitesManuellesYDroite = manuel;
+        } else {
+            double xmin, xmax, ymin, ymax;
+            limitesAxe(*a, xmin, xmax, ymin, ymax);
+            if (memeNom(nom, "XLimMode")) {
+                if (manuel) { a->xmin = xmin; a->xmax = xmax; }
+                a->limitesManuellesX = manuel;
+            } else {
+                if (manuel) { a->ymin = ymin; a->ymax = ymax; }
+                a->limitesManuellesY = manuel;
+            }
+        }
+        return true;
+    }
     if (memeNom(nom, "ZLabel")) { a->etiquetteZ = v.versTexte(); return true; }
     if (memeNom(nom, "ZGrid")) { a->grille = vraiDe(v); return true; }
     if (memeNom(nom, "YTickLabelRotation")) { a->angleTicksY = v.scal(); return true; }
-    if (memeNom(nom, "YTickLabel")) { a->etiquettesTicksY = versTextes(v); return true; }
     if (memeNom(nom, "XLim")) {
         auto b = versVecteur(v);
         if (b.size() != 2) erreur("MATLAB:hg:shaped_arrays", "XLim must have two elements.");
@@ -1313,15 +1323,20 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
         sortie = Valeur::ligne({1.0, 1.0, 1.0});
         return true;
     }
+    if (lireGraduations(*a, coteDe(*a, p) == 1 ? 'd' : 'y', nom, sortie)) return true;
+    if (memeNom(nom, "XLimMode") || memeNom(nom, "YLimMode") || memeNom(nom, "ZLimMode")) {
+        const bool manuel = memeNom(nom, "XLimMode")   ? a->limitesManuellesX
+                            : memeNom(nom, "ZLimMode") ? a->limitesManuellesZ
+                            : coteDe(*a, p) == 1       ? a->limitesManuellesYDroite
+                                                       : a->limitesManuellesY;
+        sortie = Valeur::texte(manuel ? "manual" : "auto");
+        return true;
+    }
     if (coteDe(*a, p) == 1) {
-        if (memeNom(nom, "YLim") || memeNom(nom, "YTick")) {
+        if (memeNom(nom, "YLim")) {
             double ymin, ymax;
             limitesAxeDroite(*a, ymin, ymax);
-            if (memeNom(nom, "YLim")) sortie = Valeur::ligne({ymin, ymax});
-            else
-                sortie = depuisVecteur(a->ticksYDroite.empty()
-                                           ? graduationsAxe(ymin, ymax, 6, a->logYDroite)
-                                           : a->ticksYDroite);
+            sortie = Valeur::ligne({ymin, ymax});
             return true;
         }
         if (memeNom(nom, "YScale")) {
@@ -1333,22 +1348,6 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
                                   (int)p.champ("NumeroAxe", 0).scal(), "ylabeldroite");
             return true;
         }
-    }
-    if (memeNom(nom, "XTick") || memeNom(nom, "YTick")) {
-        // Les graduations montrées, même choisies d'office, comme MATLAB.
-        double xmin, xmax, ymin, ymax;
-        limitesAxe(*a, xmin, xmax, ymin, ymax);
-        sortie = depuisVecteur(memeNom(nom, "XTick")
-                                   ? graduationsEffectives(*a, 'x', xmin, xmax, a->logX)
-                                   : graduationsEffectives(*a, 'y', ymin, ymax, a->logY));
-        return true;
-    }
-    if (memeNom(nom, "ZTick")) {
-        double zmin, zmax;
-        limitesAxeZ(*a, zmin, zmax);
-        sortie = depuisVecteur(a->ticksZ.empty() ? graduationsAxe(zmin, zmax, 6, false)
-                                                 : a->ticksZ);
-        return true;
     }
     if (memeNom(nom, "ZLim")) {
         double zmin, zmax;
@@ -1840,7 +1839,7 @@ bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom,
         return true;
     }
     if (memeNom(nom, "TickLabels")) {
-        a->etiquettesTicksBarre = versTextes(v);
+        a->etiquettesTicksBarre = textesGraduations(nom, v);
         return true;
     }
     if (memeNom(nom, "FontSize")) return true;

@@ -32,6 +32,9 @@ int nombreLignes(const std::string& texte);
 extern const double INTERLIGNE;   // en fraction de la taille
 // L'étiquette d'une graduation : 10 puissance n sur un axe logarithmique.
 std::vector<Morceau> etiquetteGraduation(double v, bool log);
+// L'étiquette de la graduation V, de rang RANG sur l'axe : imposée, ou V.
+std::vector<Morceau> texteGraduation(const Axes& a, char axe, std::size_t rang, double v,
+                                     bool log);
 
 // Un marqueur de MATLAB en (PX, PY) : BORD et FACE sont des couleurs, FACE
 // pouvant valoir « none ».
