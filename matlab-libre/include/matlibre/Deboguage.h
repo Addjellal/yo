@@ -71,12 +71,18 @@ struct Debogueur {
     // repartir ; l'hôte qui tient l'invite « K>> » la lit et l'efface.
     bool reprise = false;
     bool enPause = false;
+    // StopOnFailuresPlugin : une erreur qu'aucun « try » du test n'attrape
+    // arrête à sa source. Le lanceur, lui, l'attrape : ESSAISTEST est le
+    // nombre de « try » en cours quand il a lancé le test ; -1, rien.
+    int essaisTest = -1;
     int hauteurPause = 0;   // hauteur de la pile d'exécution à l'arrêt
     int pasRestants = 0;    // « dbstep n » ; 0 pour un simple « dbstep »
     std::string fichierCourant;
     int ligneCourante = 0;
 
-    bool surveilleErreurs() const { return erreurs.pose() || erreursAttrapees.pose(); }
+    bool surveilleErreurs() const {
+        return erreurs.pose() || erreursAttrapees.pose() || essaisTest >= 0;
+    }
     // L'instruction qui vient, à cette hauteur de pile, finit-elle le pas
     // demandé ?
     bool finitPas(int hauteur);

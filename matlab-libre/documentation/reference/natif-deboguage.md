@@ -68,13 +68,18 @@ DBQUIT  Abandonne le débogage et rend la main à l'invite.
 
 ```
 DBSTACK  Pile des appels.
-    DBSTACK affiche la pile ; S = DBSTACK la rend en structure, champs
-    file, name et line. Le champ file est le chemin entier du fichier,
-    avec ou sans l'option '-completenames'.
+    DBSTACK affiche les appels en cours, du plus profond au plus haut, un
+    par ligne : « In fichier>fonction (line 5) ». DBSTACK(N) laisse de côté
+    les N premiers. S = DBSTACK(...) les rend dans une structure M×1, champs
+    file, name et line ; [S,I] = DBSTACK(...) rend aussi le rang de l'espace
+    de travail courant, toujours 1 ici, faute de dbup. Le champ file est le
+    chemin entier du fichier, avec ou sans l'option '-completenames'.
 
     Syntaxe
        dbstack
-       s = dbstack
+       dbstack(n)
+       dbstack(..., '-completenames')
+       [s,i] = dbstack(...)
 
     Exemples
        s = dbstack;

@@ -108,7 +108,7 @@ function [sousDossiers, filtres, invalide] = lireOptions(options)
             case {'includesubfolders', 'includingsubfolders'}
                 sousDossiers = logical(options{k + 1});
             case {'name', 'procedurename', 'tag', 'basefolder', 'parameterproperty', ...
-                  'parametername'}
+                  'parametername', 'superclass'}
                 filtres = [filtres, options(k:k + 1)]; %#ok<AGROW>
             case 'invalidfilefoundaction'
                 % « "warn" (default) | "error" » : ce que devient un
@@ -174,6 +174,7 @@ function suite = depuisClasse(nom, exiger)
     % Pour une classe d'espace de noms, le dossier de base est le parent du
     % premier dossier « + » (page TestSuite.fromFile).
     dossier = matlab.unittest.internal.espaceDeNoms(absolu(fileparts(info.Fichier)));
+    fixations = matlab.unittest.internal.fixationsDe(nom, dossier);
     for k = 1:numel(info.Test)
         variantes = matlab.unittest.internal.parametrer(nom, info.Test{k});
         for v = 1:numel(variantes)
@@ -182,6 +183,7 @@ function suite = depuisClasse(nom, exiger)
                 separateur = '';
             end
             complement = struct('CleClasse', variantes(v).CleClasse);
+            complement.SharedTestFixtures = fixations;
             complement.Parameterization = variantes(v).Parametres;
             suite(end + 1) = matlab.unittest.Test([nom separateur variantes(v).Nom], ...
                                                   info.Test{k}, nom, dossier, info.Tags{k}, ...

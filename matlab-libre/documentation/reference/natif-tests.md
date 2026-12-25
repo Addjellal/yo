@@ -127,18 +127,44 @@ FAIL  Faire échouer un test, avec un message.
     Voir aussi ASSERT, ERROR, TRY, MEXCEPTION.
 ```
 
+## `matlibre_arretTest`
+
+```
+MATLIBRE_ARRETTEST  Arrêt sur l'échec d'un test.
+    MATLIBRE_ARRETTEST('chez', NOM) rend la main à l'invite « K>> » dans
+    l'espace de travail de l'appelant de la fonction NOM.
+    AVANT = MATLIBRE_ARRETTEST('erreurs', true) fait de même, à sa source,
+    d'une erreur que rien n'attrape sous l'appel en cours ;
+    MATLIBRE_ARRETTEST('erreurs', AVANT) rend l'état d'avant. Interne à
+    matlab.unittest.plugins.StopOnFailuresPlugin.
+
+    Syntaxe
+       matlibre_arretTest('chez', nom)
+       avant = matlibre_arretTest('erreurs', etat)
+
+    Exemples
+       avant = matlibre_arretTest('erreurs', true);
+       matlibre_arretTest('erreurs', avant);
+
+    Voir aussi DBSTOP, KEYBOARD.
+```
+
 ## `matlibre_avertissements`
 
 ```
 MATLIBRE_AVERTISSEMENTS  Avertissements levés par une fonction.
     N = MATLIBRE_AVERTISSEMENTS('debut') commence à noter les
     avertissements ; [IDS, MESSAGES] = MATLIBRE_AVERTISSEMENTS('fin', N)
-    cesse, et rend dans l'ordre ceux qui sont venus entre-temps. Interne à
-    matlab.unittest (verifyWarning, IssuesWarnings).
+    cesse, et rend dans l'ordre ceux qui sont venus entre-temps.
+    [IDS, MESSAGES, PILES] = MATLIBRE_AVERTISSEMENTS('restants', N) cesse
+    de même, mais laisse de côté ceux qu'un autre relevé, ouvert entre-temps,
+    a déjà rendus, et ceux qui étaient éteints. Interne à matlab.unittest
+    (verifyWarning, IssuesWarnings, FailOnWarningsPlugin).
 
     Syntaxe
        n = matlibre_avertissements('debut')
        [ids, messages] = matlibre_avertissements('fin', n)
+       [ids, messages, piles] = matlibre_avertissements('restants', n)
 
     Exemples
        n = matlibre_avertissements('debut');
@@ -149,6 +175,27 @@ MATLIBRE_AVERTISSEMENTS  Avertissements levés par une fonction.
        ids{1}    % 'a:b'
 
     Voir aussi LASTWARN, WARNING.
+```
+
+## `matlibre_copieAffichage`
+
+```
+MATLIBRE_COPIEAFFICHAGE  Copie de ce qui s'affiche.
+    MATLIBRE_COPIEAFFICHAGE('debut') commence à copier ce qui s'écrit dans
+    la fenêtre de commande, sans l'empêcher de s'afficher ;
+    TEXTE = MATLIBRE_COPIEAFFICHAGE('fin') cesse et rend la copie. Les
+    copies s'emboîtent. Interne à matlab.unittest.plugins.TestReportPlugin.
+
+    Syntaxe
+       matlibre_copieAffichage('debut')
+       texte = matlibre_copieAffichage('fin')
+
+    Exemples
+       matlibre_copieAffichage('debut')
+       disp('un')
+       strtrim(matlibre_copieAffichage('fin'))    % 'un'
+
+    Voir aussi EVALC, DIARY.
 ```
 
 ## `matlibre_copierObjet`
@@ -168,6 +215,24 @@ MATLIBRE_COPIEROBJET  Copie superficielle d'un objet poignée.
        class(c)    % 'event.EventData'
 
     Voir aussi HANDLE, MATLAB.UNITTEST.TESTCASE.
+```
+
+## `matlibre_fixationsTest`
+
+```
+MATLIBRE_FIXATIONSTEST  Fixations partagées d'une classe de test.
+    F = MATLIBRE_FIXATIONSTEST(NOM) évalue l'attribut SharedTestFixtures
+    de la classe NOM et rend ses fixations dans une cellule, celles des
+    superclasses d'abord. Interne à matlab.unittest.
+
+    Syntaxe
+       f = matlibre_fixationsTest(nom)
+
+    Exemples
+       f = matlibre_fixationsTest('matlab.unittest.TestCase');
+       isempty(f)    % 1
+
+    Voir aussi TESTSUITE, MATLIBRE_METHODESTEST.
 ```
 
 ## `matlibre_lancerScript`

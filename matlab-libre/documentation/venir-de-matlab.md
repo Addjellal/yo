@@ -133,9 +133,10 @@ Et deux différences de fond :
   Python, C++.
 - **Dans le langage** : du cadre `matlab.unittest`, les classes de test,
   les tests en fonctions, les scripts à sections, les paramètres, les
-  qualifications, les contraintes (`verifyThat`), `runtests` et les
-  résultats sont là ; les fixations (`applyFixture`), `onFailure`, les
-  greffons et les rapports manquent. Une `MException` ne porte pas de
+  qualifications, les contraintes (`verifyThat`), les fixations
+  (`applyFixture`), les greffons, `runtests`, les résultats et les
+  rapports JUnit, TAP et HTML sont là ; les rapports PDF et Word, la
+  couverture et l'exécution parallèle manquent. Une `MException` ne porte pas de
   correction (`addCorrection`).
 - **Dans Simulink** : le Simulation Data Inspector, l'éditeur de masques
   à la souris (`Simulink.Mask` se programme, l'icône se dessine), les

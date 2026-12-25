@@ -419,7 +419,8 @@ function [ok, d] = finalement(c, f)
     d = {};
     if ~ok
         detail = c.Constraint.getDiagnosticFor(v);
-        lignes = strsplit(char(detail.DiagnosticText), newline, 'CollapseDelimiters', false);
+        lignes = matlab.unittest.internal.verifier('texteDiagnostic', {detail}, 0);
+        lignes = lignes{1};
         d = [{sprintf(['--> The constraint was not satisfied within the timeout of %g ' ...
                        'second(s).'], c.WithTimeoutOf)}, retrait(lignes)];
     end

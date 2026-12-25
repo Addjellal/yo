@@ -201,6 +201,16 @@ int main(int argc, char** argv) {
     verifier(console->toPlainText().contains(QLatin1String(">> disp(max(y))")),
              "la commande est repetee avec son invite");
 
+    // --- les avertissements et fprintf(2, ...) -----------------------------
+    // Ils partaient dans la sortie d'erreur du programme, que personne ne lit.
+    envoyer(fenetre, QStringLiteral("warning('avis du bureau'), fprintf(2, 'sur la voie 2\\n')"));
+    verifier(attendre([&] {
+                 const QString texte = console->toPlainText();
+                 return texte.contains(QLatin1String("Warning: avis du bureau")) &&
+                        texte.contains(QLatin1String("\nsur la voie 2"));
+             }),
+             "un avertissement arrive dans la fenetre de commandes");
+
     // --- une erreur est signalee, sans arreter le bureau ------------------
     envoyer(fenetre, QStringLiteral("undefinedThing(3)"));
     verifier(attendre([&] { return console->toPlainText().contains(QLatin1String("Error")); }),

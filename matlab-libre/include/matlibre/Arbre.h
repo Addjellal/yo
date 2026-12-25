@@ -317,6 +317,7 @@ struct DefinitionClasse {
     // signatures sans corps, hors de « methodes » — on ne les appelle pas.
     bool abstraite = false, scellee = false;
     std::vector<std::string> marques;   // TestTags de la classe
+    NoeudPtr fixationsPartagees;        // SharedTestFixtures = {...}, ou rien
     std::map<std::string, AttributsPropriete> attributsProprietes;
     std::map<std::string, std::shared_ptr<FonctionUtilisateur>> methodesAbstraites;
     // Les méthodes, dans l'ordre où le fichier les déclare.

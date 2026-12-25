@@ -25,6 +25,7 @@
 #include "matlibre/Arbre.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Deboguage.h"
+#include "matlibre/Journal.h"
 #include "matlibre/Valeur.h"
 
 namespace matlibre {
@@ -424,13 +425,23 @@ public:
 
     std::ostream& sortie();
     std::ostream& erreurSortie();
-    void definirSortie(std::ostream* s) { sortie_ = s; }
+    // Le flux de la fenêtre de commande ; un détournement passager se fait par
+    // DetournerAffichage.
+    void definirSortie(std::ostream* s) { sortie_ = principale_ = s; }
     // Les avertissements et fprintf(2, ...) : evalc les capture comme le
     // reste de l'affichage. Nul : la sortie d'erreur du processus.
-    void definirErreurSortie(std::ostream* s) { erreur_ = s; }
-    std::ostream* erreurSortieDefinie() const { return erreur_; }
-    void ouvrirJournal(const std::string& fichier);
-    void fermerJournal();
+    void definirErreurSortie(std::ostream* s) { erreur_ = erreurPrincipale_ = s; }
+    // Les copies de l'affichage : le journal de « diary » et les rapports de
+    // tests.
+    Affichage affichage;
+    // La fenêtre de commande elle-même, quoi que detourne evalc.
+    std::ostream& sortiePrincipale();
+    std::ostream& erreurPrincipale();
+    void ouvrirJournal();
+    // Copie l'affichage dans une chaîne jusqu'à finirCopie, qui la rend. Les
+    // copies s'emboîtent.
+    void commencerCopie();
+    std::string finirCopie();
 
     // --- état visible par l'utilisateur ---
     // L'affichage démarre en « format short », comme MATLAB : « pi »
@@ -446,15 +457,25 @@ public:
     // LASTWARN rend. Un avertissement éteint y est rangé aussi, comme dans
     // MATLAB — on le tait, on ne l'oublie pas.
     std::string dernierAvertissement, dernierAvertissementId;
-    // Les avertissements émis (identifiant, message) tant qu'une
-    // vérification de matlab.unittest les écoute : verifyWarning en veut
-    // la liste, non le dernier seul.
-    std::vector<std::pair<std::string, std::string>> avertissementsNotes;
+    // Les avertissements émis tant qu'une vérification de matlab.unittest
+    // les écoute : verifyWarning en veut la liste, non le dernier seul, et
+    // le greffon FailOnWarningsPlugin, ceux qu'aucune vérification n'a jugés
+    // et qui n'étaient pas éteints, avec le lieu d'où ils viennent.
+    struct AvertissementNote {
+        std::string identifiant, message;
+        std::vector<CadreErreur> pile;   // du plus haut au plus profond
+        bool eteint = false;
+        bool juge = false;
+    };
+    std::vector<AvertissementNote> avertissementsNotes;
     int ecoutesAvertissements = 0;
     void noterAvertissement(const std::string& message, const std::string& id) {
         dernierAvertissement = message;
         dernierAvertissementId = id;
-        if (ecoutesAvertissements > 0) avertissementsNotes.emplace_back(id, message);
+        if (ecoutesAvertissements > 0)
+            avertissementsNotes.push_back(
+                {id, message, cadres,
+                 !avertissementsActifs || avertissementsEteints.count(id) > 0, false});
     }
     Valeur derniereErreur;
     // La dernière erreur que rien n'a attrapée, pour « MException.last » ;
@@ -494,6 +515,11 @@ public:
     // Rend la main à l'utilisateur ici même, en pause, et repart à son
     // ordre. « dbquit » lève InterruptionUtilisateur.
     void arreterIci();
+    // De même, mais chez l'appelant de la fonction NOM, dont l'espace de
+    // travail devient celui de l'invite : une vérification qui échoue
+    // s'inspecte dans le test, non dans le cadre qui l'évalue. Sans appel de
+    // NOM en cours, l'arrêt se fait ici même.
+    void arreterChezAppelantDe(const std::string& nom);
     // Écrit l'avertissement, sauf s'il est éteint, et le note.
     void avertir(const std::string& message, const std::string& id);
     // Appelé avant chaque instruction quand le débogueur est armé. Rend la
@@ -683,7 +709,10 @@ private:
     std::vector<std::tuple<const Valeur*, int, int>> pileFin_;
     std::ostream* sortie_ = nullptr;
     std::ostream* erreur_ = nullptr;
-    std::shared_ptr<std::ostream> journal_;
+    std::ostream* principale_ = nullptr;
+    std::ostream* erreurPrincipale_ = nullptr;
+    std::vector<std::shared_ptr<std::ostringstream>> copies_;
+    friend class DetournerAffichage;
 
     Valeur evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Valeur>* multi);
     bool estDeClasse(const Valeur& v, const std::string& classe);
@@ -696,7 +725,7 @@ private:
                               std::vector<Valeur>& courant);
     void affecter(const NoeudPtr& cible, const Valeur& v);
     bool affecterEnPlace(const NoeudPtr& cible, const Valeur& v);
-    std::vector<std::size_t> ciblesCellule(const NoeudPtr& cible);
+    std::vector<std::size_t> ciblesCellule(const NoeudPtr& cible, bool* aucune = nullptr);
     friend struct GardePortee;
 };
 

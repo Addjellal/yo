@@ -65,6 +65,7 @@ function [ok, lignes] = evaluer(contrainte, valeur, nie)
         else
             diagnostic = contrainte.getDiagnosticFor(valeur);
         end
-        lignes = strsplit(char(diagnostic.DiagnosticText), newline, 'CollapseDelimiters', false);
+        lignes = matlab.unittest.internal.verifier('texteDiagnostic', {diagnostic}, 0);
+        lignes = lignes{1};
     end
 end
