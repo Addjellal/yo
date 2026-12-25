@@ -360,7 +360,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
     ne parle d'elle, et la règle du report n'est donnée que pour les
     nombres ;
   - un texte sans année est de l'année en cours ;
-  - un décalage lu sans `TimeZone` est une erreur ;
+  - un décalage lu sans `TimeZone` est une erreur ; `textscan`, qui n'a pas
+    cette option, le ramène au temps universel ;
+  - `textscan` donne `NaT` aux dates illisibles, même si toutes le sont ;
+  - `TimeZone` vaut `'local'` tel quel, et non le nom du fuseau ; ses heures
+    suivent l'horloge et les règles de la machine ;
   - sans `InputFormat`, un même format doit lire tous les textes ; sont
     reconnus `uuuu-MM-dd`, `dd-MMM-uuuu`, `MM/dd/uuuu`, `dd/MM/uuuu`,
     `dd.MM.uuuu` et `MMMM d, uuuu`, avec ou sans heure. Quand le mois et le

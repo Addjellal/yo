@@ -53,6 +53,7 @@ classdef datetime
                     k = k + 1;
                 end
             end
+            if isempty(positionnels), positionnels = {'now'}; end
             if ~isempty(options.ConvertFrom)
                 x = double(positionnels{1});
                 switch lower(options.ConvertFrom)
@@ -69,24 +70,15 @@ classdef datetime
                 if isa(a, 'datetime')
                     t.Serie = a.Serie; t.Format = a.Format; t.TimeZone = a.TimeZone;
                 elseif ischar(a) || isstring(a) || iscellstr(a)
-                    if isempty(options.InputFormat) && ~isempty(options.Format) && ...
-                            ~any(strcmpi(options.Format, ...
-                                         {'default', 'defaultdate', 'preserveinput'}))
-                        % « datetime tries to use the Format value to
-                        % interpret DateStrings »
-                        try
-                            t.Serie = datetime.analyser(a, options.Format, options.TimeZone);
-                        catch refus
-                            try
-                                t.Serie = datetime.analyser(a);
-                            catch
-                                rethrow(refus);
-                            end
-                        end
-                    else
-                        t.Serie = datetime.analyser(a, options.InputFormat, options.TimeZone);
-                    end
-                    if all(isnan(t.Serie(:)) | t.Serie(:) == fix(t.Serie(:)))
+                    format = options.InputFormat;
+                    essai = isempty(format) && ~any(strcmpi(options.Format, ...
+                                {'default', 'defaultdate', 'preserveinput'}));
+                    % « datetime tries to use the Format value to interpret
+                    % DateStrings »
+                    if essai, format = options.Format; end
+                    t.Serie = datetime.analyser(a, format, options.TimeZone, essai);
+                    lues = t.Serie(~isnan(t.Serie));
+                    if ~isempty(lues) && all(lues == fix(lues))
                         t.Format = 'dd-MMM-uuuu';
                     end
                 elseif isnumeric(a) && size(a, 2) >= 3 && size(a, 1) >= 1 && ~isvector(a)
@@ -703,8 +695,17 @@ classdef datetime
 %   Reconnaît les noms de la table, les décalages fixes écrits
 %   '+HH:MM' ou '-HH', et le fuseau vide, qui vaut le temps universel.
             zone = char(zone);
-            if isempty(zone) || strcmpi(zone, 'local')
+            if isempty(zone)
                 standard = 0; famille = 'none'; return
+            end
+            if strcmpi(zone, 'local')
+                % Le fuseau de la machine : son décalage d'hiver est le plus
+                % petit de l'année.
+                annee = matlibre_num2ymd(now());
+                standard = min(matlibre_decalage_local(matlibre_ymd2num(annee(1), 1, 1), false), ...
+                               matlibre_decalage_local(matlibre_ymd2num(annee(1), 7, 1), false));
+                famille = 'local';
+                return
             end
             if zone(1) == '+' || zone(1) == '-'
                 signe = 1;
@@ -749,6 +750,13 @@ classdef datetime
             [standard, famille] = datetime.infoZone(zone);
             h = standard;
             if strcmp(famille, 'none'), return, end
+            if strcmp(famille, 'local')
+                h = matlibre_decalage_local(serieLocale, false);
+                return
+            end
+            % Un dixième de milliseconde de marge : l'heure même de la bascule
+            % vient d'un calcul, à l'arrondi près.
+            serieLocale = serieLocale + 1e-9;
             composantes = matlibre_num2ymd(serieLocale);
             annee = composantes(1);
             % Les deux bornes sont exprimées en heure locale telle que
@@ -819,20 +827,22 @@ classdef datetime
             s = reshape(s, n, 1);
         end
 
-        function s = analyser(texte, format, zone)
+        function s = analyser(texte, format, zone, essai)
             %ANALYSER Les numéros de série de textes, lus selon FORMAT.
-            %   Sans format, le premier format courant qui les lit tous.
+            %   Sans format, ou si ESSAI est vrai et que FORMAT ne les lit pas
+            %   tous, le premier format courant qui les lit tous.
             if nargin < 2, format = ''; end
             if nargin < 3, zone = ''; end
+            if nargin < 4, essai = false; end
             mots = strtrim(cellstr(texte));
             s = NaN(size(mots));
             dates = true(size(mots));
             for k = 1:numel(mots)
                 switch lower(mots{k})
-                    case 'now',       s(k) = now();
-                    case 'today',     s(k) = floor(now());
-                    case 'yesterday', s(k) = floor(now()) - 1;
-                    case 'tomorrow',  s(k) = floor(now()) + 1;
+                    case 'now',       s(k) = datetime.maintenant(zone);
+                    case 'today',     s(k) = floor(datetime.maintenant(zone));
+                    case 'yesterday', s(k) = floor(datetime.maintenant(zone)) - 1;
+                    case 'tomorrow',  s(k) = floor(datetime.maintenant(zone)) + 1;
                     case {'nat', ''}, s(k) = NaN;
                     otherwise,        continue
                 end
@@ -844,15 +854,33 @@ classdef datetime
                 s(dates) = datetime.reconnaitre(aLire);
                 return
             end
-            [motif, champs] = datetime.motifDe(format);
-            s(dates) = datetime.lire(aLire, motif, champs, zone);
+            [motif, champs] = datetime.motifDe(strtrim(format));
+            lus = datetime.lire(aLire, motif, champs, zone);
+            if essai && any(isnan(lus))
+                try
+                    lus = datetime.reconnaitre(aLire);
+                catch
+                    % Aucun format courant non plus : FORMAT reste le bon.
+                end
+            end
+            s(dates) = lus;
             % Un texte qu'on ne sait pas lire donne NaT (page « nat ») ; seul,
             % ou si aucun ne se lit, le format est faux : une erreur.
-            if all(dates(:)) && all(isnan(s(:)))
+            if all(dates(:)) && all(isnan(lus))
                 quoi = 'the text';
                 if isscalar(mots), quoi = ['''' mots{1} '''']; end
                 error('MATLAB:datetime:ParseErr', ...
                       'Unable to convert %s to datetime using the format ''%s''.', quoi, format);
+            end
+        end
+
+        function s = maintenant(zone)
+            % L'instant présent, à l'heure de ZONE ; sans fuseau, à l'heure de
+            % la machine.
+            s = now();
+            if ~isempty(zone)
+                s = s - datetime.decalageZone('local', s) / 24;
+                s = s + datetime.decalageDepuisUTC(zone, s) / 24;
             end
         end
 
@@ -892,13 +920,18 @@ classdef datetime
             %   porte chacune de ses parenthèses.
             motif = '^';
             champs = {};
+            avant = false;               % le morceau d'avant est en chiffres
             k = 1;
             while k <= numel(format)
                 jeton = datetime.jetonSuivant(format, k);
                 n = numel(jeton);
                 lettre = jeton(1);
-                voisins = format([max(k - 1, 1), min(k + n, end)]);
                 k = k + n;
+                colle = avant;
+                if k <= numel(format)
+                    colle = colle || datetime.enChiffres(datetime.jetonSuivant(format, k));
+                end
+                avant = datetime.enChiffres(jeton);
                 champ = lettre;
                 if any(lettre == 'yu') && n == 2
                     champ = 'yy';
@@ -909,10 +942,14 @@ classdef datetime
                 elseif lettre == 'M' && any(n == [3 4])
                     champ = 'MMM';
                     lu = ['(' datetime.unDe(datetime.mois(), n) ')'];
-                elseif lettre == 'e' && any(n == [3 4])
+                elseif any(lettre == 'eE') && n <= 5
+                    % Le jour de la semaine se passe : la date suffit.
                     champ = '';
-                    lu = ['(?:' datetime.unDe({'Sunday', 'Monday', 'Tuesday', 'Wednesday', ...
-                                               'Thursday', 'Friday', 'Saturday'}, n) ')'];
+                    lu = '(?:0?[1-7]|[SMTWFsmtwf])';
+                    if any(n == [3 4])
+                        lu = ['(?:' datetime.unDe({'Sunday', 'Monday', 'Tuesday', 'Wednesday', ...
+                                                   'Thursday', 'Friday', 'Saturday'}, n) ')'];
+                    end
                 elseif strcmp(jeton, 'a')
                     lu = '([AaPp][Mm])';
                 elseif lettre == 'S'
@@ -923,9 +960,7 @@ classdef datetime
                     % champs collés prennent juste leur largeur : rien ne
                     % dirait où l'un finit.
                     lu = '0*(\d{1,2})';
-                    if any(voisins ~= lettre & ismember(voisins, 'yuMdHhmsS'))
-                        lu = sprintf('(\\d{%d})', n);
-                    end
+                    if colle, lu = sprintf('(\\d{%d})', n); end
                 elseif any(lettre == 'ZxX') && n <= 5
                     % Un décalage ISO 8601 ; X et ZZZZZ écrivent « Z » le nul.
                     champ = 'Z';
@@ -941,6 +976,12 @@ classdef datetime
                 if ~isempty(champ), champs{end + 1} = champ; end %#ok<AGROW>
             end
             motif = [motif '$'];
+        end
+
+        function r = enChiffres(jeton)
+            % Un morceau de format qui s'écrit en chiffres ; les noms de mois
+            % et de jour n'en sont pas.
+            r = any(jeton(1) == 'yudHhmsS') || (jeton(1) == 'M' && numel(jeton) <= 2);
         end
 
         function motif = unDe(noms, n)
@@ -965,7 +1006,8 @@ classdef datetime
             if ~any(suivent) || isempty(champs), return, end
             lus = vertcat(lus{suivent});
             n = size(lus, 1);
-            aujourdhui = matlibre_num2ymd(now());
+            ici = datetime.maintenant(zone);
+            aujourdhui = matlibre_num2ymd(ici);
             c = repmat([aujourdhui(1) 1 1 0 0 0], n, 1);
             fraction = 0;
             moitie = zeros(n, 1);          % 1 le matin, 2 l'après-midi
@@ -1011,7 +1053,7 @@ classdef datetime
             else
                 % « datetime assumes that the values in DateStrings occur
                 % during the current day ».
-                jours = floor(now());
+                jours = floor(ici);
             end
             instants = jours + (c(:, 4) * 3600 + c(:, 5) * 60 + c(:, 6) + fraction) / 86400;
             instants(~existe) = NaN;
@@ -1040,10 +1082,20 @@ classdef datetime
         end
 
         function h = decalageDepuisUTC(zone, instant)
-            % Le décalage de ZONE à un instant en temps universel. Un tour de
-            % plus : il se juge sur l'heure locale, pas sur l'instant nu.
-            h = datetime.decalageZone(zone, instant);
-            h = datetime.decalageZone(zone, instant + h / 24);
+            % Le décalage de ZONE à un instant en temps universel. C'est
+            % l'été si l'heure d'hiver a passé la bascule du printemps et si
+            % celle d'été n'a pas atteint celle de l'automne.
+            [standard, famille] = datetime.infoZone(zone);
+            h = standard;
+            if strcmp(famille, 'local')
+                h = matlibre_decalage_local(instant, true);
+            elseif ~strcmp(famille, 'none')
+                hiver = instant + standard / 24;
+                if datetime.decalageZone(zone, hiver) > standard && ...
+                        datetime.decalageZone(zone, hiver + 1 / 24) > standard
+                    h = standard + 1;
+                end
+            end
         end
 
         function f = formatNomme(nom)

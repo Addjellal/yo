@@ -38,6 +38,10 @@ refuse('Unable to convert', '2014/01/02', 'InputFormat', 'yyyy-MM-dd');
 refuse('Unable to convert', '2014-01-02 suite', 'InputFormat', 'yyyy-MM-dd');
 refuse('Unable to convert', '2014-01', 'InputFormat', 'yyyy-MM-dd');
 refuse('Unable to convert', '23max2023', 'InputFormat', 'ddMMMyyyy');
+assert(isequal(datetime({'15May2023', '5May2023'}, 'InputFormat', 'dMMMyyyy'), ...
+               datetime(2023, 5, [15 5])));
+assert(datetime('Mon, 05 Feb 2024', 'InputFormat', 'EEE, dd MMM yyyy') == datetime(2024, 2, 5));
+assert(datetime('2024-05-17 ', 'InputFormat', 'yyyy-MM-dd ') == datetime(2024, 5, 17));
 refuse('Unable to convert', '2024051', 'InputFormat', 'yyyyMMdd');
 assert(datetime('20240517T101112', 'InputFormat', 'yyyyMMdd''T''HHmmss') == ...
        datetime(2024, 5, 17, 10, 11, 12));
@@ -70,6 +74,26 @@ d = datetime('2014-05-26 13:30 -0430', 'InputFormat', 'uuuu-MM-dd HH:mm Z', 'Tim
 assert(d == datetime(2014, 5, 26, 18, 0, 0, 'TimeZone', 'UTC'));
 refuse('time zone', textes{1}, 'InputFormat', format_);
 
+% Autour des deux bascules de New York, en 2020 : 7 h et 6 h en temps universel.
+textes = {'2020-03-08T06:30Z', '2020-03-08T07:00Z', '2020-11-01T05:30Z', '2020-11-01T06:00Z'};
+d = datetime(textes, 'InputFormat', format_, 'TimeZone', 'America/New_York');
+assert(isequal(hour(d), [1 3 1 1]) && isequal(minute(d), [30 0 30 0]));
+textes = {'2020-03-29T00:30Z', '2020-03-29T01:00Z', '2020-10-25T00:30Z', '2020-10-25T01:00Z'};
+d = datetime(textes, 'InputFormat', format_, 'TimeZone', 'Europe/Paris');
+assert(isequal(hour(d), [1 3 2 2]) && isequal(minute(d), [30 0 30 0]));
+d = datetime({'2020-04-04T15:30Z', '2020-04-04T16:00Z', '2020-10-03T15:30Z', ...
+              '2020-10-03T16:00Z'}, 'InputFormat', format_, 'TimeZone', 'Australia/Sydney');
+assert(isequal(hour(d), [2 2 1 3]) && isequal(minute(d), [30 0 30 0]));
+% « local », le fuseau de la machine, et « now » a l'heure du fuseau demande.
+d = datetime('now', 'TimeZone', 'local');
+assert(abs(seconds(datetime('now') - datetime(d.Year, d.Month, d.Day, d.Hour, d.Minute, ...
+                                              d.Second))) < 5);
+d.TimeZone = 'UTC';
+assert(abs(seconds(d - datetime('now', 'TimeZone', 'UTC'))) < 5);
+d = datetime(textes{1}, 'InputFormat', format_, 'TimeZone', 'local');
+d.TimeZone = 'UTC';
+assert(d == datetime(2020, 3, 29, 0, 30, 0, 'TimeZone', 'UTC'));
+
 % --- sans InputFormat ----------------------------------------------------------------
 lus = {'2014-05-26', [2014 5 26 0 0 0]; '2018-06-25 11:23:37', [2018 6 25 11 23 37]
        '2021-09-15T09:12:34', [2021 9 15 9 12 34]; '2024-01-01 0012:30:00', [2024 1 1 12 30 0]
@@ -93,6 +117,8 @@ assert(isequal(size(datetime({'2014-01-01'; ''; '2014-03-02'})), [3 1]));
 d = datetime('31/12/2024', 'Format', 'dd/MM/yyyy');
 assert(d == datetime(2024, 12, 31) && strcmp(char(d), '31/12/2024'));
 assert(strcmp(char(datetime('2024-12-31', 'Format', 'dd/MM/yyyy')), '31/12/2024'));
+d = datetime({'2024-12-31'; ''}, 'Format', 'dd/MM/yyyy');
+assert(isequal(isnat(d), [false; true]) && strcmp(char(d(1)), '31/12/2024'));
 refuse('Unable to convert ''T.Dates'' to datetime using the format ''yyyyMMdd', ...
        'T.Dates', 'Format', 'yyyyMMdd');
 d = datetime('31-12-2024', 'InputFormat', 'dd-MM-yyyy', 'Format', 'preserveinput');
@@ -101,6 +127,17 @@ d.Format = 'default';
 assert(strcmp(char(d), '31-Dec-2024 00:00:00'));
 d.Format = 'defaultdate';
 assert(strcmp(char(d), '31-Dec-2024'));
+
+% Un tableau de NaT garde l'heure de ce qu'on y range.
+d = datetime({'', ''});
+d(1) = datetime(2024, 5, 17, 10, 30, 0);
+assert(strcmp(char(d(1)), '17-May-2024 10:30:00'));
+
+% --- textscan : une date illisible ne perd pas les autres colonnes ------------------------
+c = textscan('31/04/2014 5', '%{dd/MM/yyyy}D %f');
+assert(isnat(c{1}) && c{2} == 5);
+c = textscan('2014-05-26T13:30-05:00 5', '%{uuuu-MM-dd''T''HH:mmXXX}D %f');
+assert(c{1} == datetime(2014, 5, 26, 18, 30, 0, 'TimeZone', 'UTC') && c{2} == 5);
 
 disp('datetime, lecture de texte : toutes les verifications passent');
 
