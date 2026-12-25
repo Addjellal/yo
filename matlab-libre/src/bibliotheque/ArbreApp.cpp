@@ -225,6 +225,11 @@ void accueillirNoeud(Figure& f, int identifiant) {
     const Controle* parent = trouverControle(f, c->parent);
     if (parent && parent->genre == GenreControle::AppNoeud && parent->app.coche == COCHE)
         cocher(f, fratries(f), identifiant, true);
+    // Il arrive coché, d'un autre arbre peut-être : ses nouveaux parents
+    // comptent sa case.
+    const int arbre = arbreDe(f, identifiant);
+    if (c->app.coche != 0 && arbre && aCases(*trouverControle(f, arbre)))
+        recalculerCoches(f, fratries(f), arbre);
     signalerArbre(f, identifiant);
 }
 
@@ -437,7 +442,7 @@ Controle* designeArbre(Interpreteur& it, const Valeur& v, std::size_t k, const c
         const Valeur p = elementPoignee(v, k);
         if (estPoigneeControle(p)) {
             auto trouve = it.figures.find((int)p.champ("NumeroFigure").scal());
-            if (trouve != it.figures.end()) f = trouve->second;
+            f = trouve != it.figures.end() ? trouve->second : nullptr;
             Controle* c =
                 f ? trouverControle(*f, (int)p.champ("NumeroControle").scal()) : nullptr;
             if (!c) erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");

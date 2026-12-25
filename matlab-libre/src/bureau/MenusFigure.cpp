@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QToolTip>
 #include <algorithm>
+#include <set>
 
 using namespace matlibre;
 
@@ -83,30 +84,72 @@ void MenusFigure::dire(int identifiant, const char* action) {
     emit evenement(e);
 }
 
-// MENUS : le parent de chacun, puis ses frères, dans l'ordre.
-void MenusFigure::construire(const std::vector<const Controle*>& menus) {
-    for (auto& l : lignes_) {
-        // Le menu d'abord : son action est la sienne.
-        if (l.second.menu) l.second.menu->deleteLater();
-        else l.second.action->deleteLater();
-        if (l.second.trait) l.second.trait->deleteLater();
-        if (l.second.parent == 0) barre_->removeAction(l.second.action);
-        hote_->removeAction(l.second.action);
+void MenusFigure::retirer(Ligne& l) {
+    hote_->removeAction(l.action);
+    // L'action d'un menu est la sienne : elle part avec lui.
+    if (l.menu) l.menu->deleteLater();
+    else l.action->deleteLater();
+    if (l.trait) l.trait->deleteLater();
+}
+
+MenusFigure::Ligne MenusFigure::creerLigne(int id, int parent, QMenu* porteur, bool deplie) {
+    QWidget* hote = porteur ? static_cast<QWidget*>(porteur) : barre_;
+    Ligne l;
+    l.parent = parent;
+    if (porteur) {
+        l.trait = new QAction(porteur);
+        l.trait->setSeparator(true);
     }
+    if (deplie) {
+        l.menu = new MenuApp(hote);
+        l.action = l.menu->menuAction();
+        connect(l.menu, &QMenu::aboutToShow, this, [this, id] { dire(id, "select"); });
+    } else {
+        l.action = new QAction(hote);
+        connect(l.action, &QAction::triggered, this, [this, id, a = l.action] {
+            // C'est le programme qui coche, non le clic.
+            if (a->isCheckable()) a->setChecked(true);
+            dire(id, "select");
+        });
+        // Les raccourcis d'un menu contextuel marchent menu fermé.
+        if (porteur) hote_->addAction(l.action);
+    }
+    l.action->setObjectName(QStringLiteral("uimenu_%1").arg(id));
+    return l;
+}
+
+// Les actions de W deviennent VOULUES. Ce qui est en place n'est pas touché :
+// un menu ouvert le reste.
+static void aligner(QWidget* w, const QList<QAction*>& voulues) {
+    for (QAction* a : w->actions())
+        if (!voulues.contains(a)) w->removeAction(a);
+    for (int k = 0; k < voulues.size(); ++k) {
+        const QList<QAction*> la = w->actions();
+        if (k < la.size() && la[k] == voulues[k]) continue;
+        w->insertAction(k < la.size() ? la[k] : nullptr, voulues[k]);
+    }
+}
+
+// MENUS : le parent de chacun, puis ses frères, dans l'ordre. Un menu qui
+// reste garde son widget : son propre rappel refait souvent ses lignes
+// (« Fichiers récents ») alors qu'il est à l'écran.
+void MenusFigure::construire(const std::vector<const Controle*>& menus) {
+    std::map<int, Ligne> anciennes = std::move(lignes_);
     lignes_.clear();
+    QList<QAction*> barre = barre_->actions();
+    for (const auto& l : anciennes)
+        if (l.second.parent == 0) barre.removeAll(l.second.action);
     std::map<int, QMenu*> gardes;
     for (const Controle* c : menus) {
         if (c->genre != GenreControle::AppContexte) continue;
-        const auto ancien = contextes_.find(c->identifiant);
+        const int id = c->identifiant;
+        const auto ancien = contextes_.find(id);
         QMenu* m = ancien == contextes_.end() ? nullptr : ancien->second;
-        if (m) {
-            m->clear();
-        } else {
+        if (!m) {
             m = new MenuApp(hote_);
-            const int id = c->identifiant;
             connect(m, &QMenu::aboutToHide, this, [this, id] { dire(id, "close"); });
         }
-        gardes[c->identifiant] = m;
+        gardes[id] = m;
     }
     for (auto& m : contextes_)
         if (!gardes.count(m.first)) {
@@ -118,6 +161,7 @@ void MenusFigure::construire(const std::vector<const Controle*>& menus) {
 
     // De haut en bas : un menu existe avant ses lignes.
     std::vector<int> niveau = {0};
+    std::set<int> neufs;   // les menus dont le widget vient de naître
     for (const auto& m : contextes_) niveau.push_back(m.first);
     while (!niveau.empty()) {
         std::vector<int> suivant;
@@ -134,42 +178,40 @@ void MenusFigure::construire(const std::vector<const Controle*>& menus) {
             if (parent) {
                 const auto m = contextes_.find(parent);
                 porteur = m != contextes_.end() ? m->second : lignes_[parent].menu;
+                if (!porteur) continue;
             }
+            QList<QAction*> voulues = parent ? QList<QAction*>() : barre;
             for (const Controle* c : siens) {
                 const int id = c->identifiant;
-                Ligne l;
-                l.parent = parent;
                 const bool deplie = std::any_of(menus.begin(), menus.end(), [id](const auto* e) {
                     return e->parent == id;
                 });
-                if (porteur) l.trait = porteur->addSeparator();
-                if (deplie) {
-                    l.menu = new MenuApp(porteur ? static_cast<QWidget*>(porteur) : barre_);
-                    l.action = l.menu->menuAction();
-                    connect(l.menu, &QMenu::aboutToShow, this, [this, id] {
-                        dire(id, "select");
-                    });
-                    if (porteur) porteur->addMenu(l.menu);
-                    else barre_->addMenu(l.menu);
-                } else {
-                    l.action = new QAction(porteur ? static_cast<QObject*>(porteur) : barre_);
-                    connect(l.action, &QAction::triggered, this, [this, id, a = l.action] {
-                        // C'est le programme qui coche, non le clic.
-                        if (a->isCheckable()) a->setChecked(true);
-                        dire(id, "select");
-                    });
-                    if (porteur) porteur->addAction(l.action);
-                    else barre_->addAction(l.action);
-                    // Les raccourcis d'un menu contextuel marchent menu fermé.
-                    if (porteur) hote_->addAction(l.action);
+                const auto ancienne = anciennes.find(id);
+                bool garder = ancienne != anciennes.end() && ancienne->second.parent == parent &&
+                              !neufs.count(parent);
+                if (garder) {
+                    // Vidé pendant qu'il est ouvert, un menu attend ses
+                    // nouvelles lignes.
+                    const QMenu* m = ancienne->second.menu;
+                    garder = deplie ? m != nullptr : !m || m->isVisible();
                 }
-                l.action->setObjectName(QStringLiteral("uimenu_%1").arg(id));
-                lignes_[id] = l;
+                if (garder) {
+                    lignes_[id] = ancienne->second;
+                    anciennes.erase(ancienne);
+                } else {
+                    lignes_[id] = creerLigne(id, parent, porteur, deplie);
+                    neufs.insert(id);
+                }
+                const Ligne& l = lignes_[id];
+                if (l.trait) voulues << l.trait;
+                voulues << l.action;
                 suivant.push_back(id);
             }
+            aligner(porteur ? static_cast<QWidget*>(porteur) : barre_, voulues);
         }
         niveau = suivant;
     }
+    for (auto& l : anciennes) retirer(l.second);
 }
 
 void MenusFigure::regler(const Controle& c, QString& pris) {
@@ -208,7 +250,8 @@ void MenusFigure::regler(const Controle& c, QString& pris) {
     a->setProperty(BULLE, QString::fromStdString(c.infobulle));
 }
 
-// Le point se compte depuis le coin inférieur gauche de la figure ; hors
+// Le point se compte depuis le coin inférieur gauche de la figure, ou de ce
+// qui défile, comme le CurrentPoint de l'exemple de la page open ; hors
 // d'elle, « the context menu will not be visible » (page open).
 void MenusFigure::ouvrir(const Controle& c) {
     const QPointer<QMenu> menu = contextes_[c.identifiant];
@@ -216,8 +259,11 @@ void MenusFigure::ouvrir(const Controle& c) {
     // Après que la fenêtre s'est montrée, si elle vient de naître.
     QTimer::singleShot(0, this, [this, menu, x, y] {
         if (!menu || !hote_->isVisible() || menu->isEmpty()) return;
-        if (!(x >= 0) || !(y >= 0) || x > hote_->width() || y > hote_->height()) return;
-        menu->popup(hote_->mapToGlobal(QPoint((int)x, hote_->height() - (int)y)));
+        const QPointF ou = ou_ ? ou_(x, y) : QPointF(x, hote_->height() - y);
+        if (!(ou.x() >= 0) || !(ou.y() >= 0) || ou.x() > hote_->width() ||
+            ou.y() > hote_->height())
+            return;
+        menu->popup(hote_->mapToGlobal(QPoint((int)ou.x(), (int)ou.y())));
     });
 }
 

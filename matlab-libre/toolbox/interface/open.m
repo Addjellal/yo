@@ -43,21 +43,34 @@ function A = open(nom, varargin)
     end
     A = [];
     [~, ~, extension] = fileparts(nom);
-    if isempty(extension) && evalin('caller', ['exist(''' nom ''', ''var'')']) == 1
-        openvar(nom);
+    if isvarname(nom) && evalin('caller', ['exist(''' nom ''', ''var'')']) == 1
+        evalin('caller', ['openvar(''' nom ''')']);
         return
     end
-    chemin = nom;
-    if exist(nom, 'file') ~= 2
+    % Un nom sans extension est d'abord celui d'une fonction du chemin.
+    chemin = '';
+    if isempty(extension)
+        chemin = which(nom);
+        if ~isfile(chemin)
+            chemin = '';
+        end
+    end
+    if isempty(chemin)
+        chemin = nom;
+    end
+    if ~isfile(chemin)
         chemin = which(nom);
         if isempty(chemin)
             error('MATLAB:open:fileNotFound', 'File ''%s'' not found.', nom);
+        elseif ~isfile(chemin)
+            edit(nom);              % une native : EDIT dit qu'elle n'a pas de fichier
+            return
         end
     end
     [~, ~, extension] = fileparts(chemin);
     extension = lower(extension);
     outil = ['open' extension(2:end)];
-    if ~isempty(which(outil)) && ~strcmp(extension, '.fig')
+    if ~isempty(extension) && ~isempty(which(outil)) && ~strcmp(extension, '.fig')
         if nargout > 0
             A = feval(outil, chemin);
         else

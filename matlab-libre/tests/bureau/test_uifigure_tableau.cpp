@@ -105,6 +105,18 @@ int main(int argc, char** argv) {
                      Qt::NoModifier);
     QCoreApplication::sendEvent(t->viewport(), &haut);
     b.verifier(b.ecrit("\n<choix [1 1;1 2;2 1;2 2]>"), "un glisse choisit des cases");
+    // Finir un glisse sur une case a cocher ne la coche pas.
+    const int cochees = b.fois("<case 1 4>");
+    const auto tirer = [&](QEvent::Type type, int i, int j) {
+        Banc::souris(t->viewport(), type, centre(t, i, j));
+    };
+    tirer(QEvent::MouseButtonPress, 0, 0);
+    tirer(QEvent::MouseMove, 0, 1);
+    tirer(QEvent::MouseMove, 0, 3);
+    tirer(QEvent::MouseButtonRelease, 0, 3);
+    b.verifier(b.ecrit("\n<choix [1 1;1 2;1 3;1 4]>") && b.fois("<case 1 4>") == cochees &&
+                   t->sorte(0, 3) == 'x',
+               "finir un glisse sur une case a cocher ne la change pas");
     b.envoyer("t.Selection = [3 2];");
     b.verifier(Banc::attendre([&] {
                    const auto s = t->selectionModel()->selectedIndexes();
@@ -127,5 +139,12 @@ int main(int argc, char** argv) {
                    return !t->isEnabled() && !u->horizontalHeader()->isVisible() &&
                           u->verticalHeader()->isVisible();
                }), "Enable, ColumnName et RowName suivent");
+    b.envoyer("u.ColumnEditable = true; u.Data = {datetime(2024,1,2), 'a'; hours(2), "
+              "categorical({'Bleu'})};");
+    b.verifier(Banc::attendre([&] {
+                   return u->rowCount() == 2 && u->item(0, 0)->text() == "02-Jan-2024" &&
+                          u->item(1, 0)->text() == "2 hr" && u->item(1, 1)->text() == "Bleu";
+               }) && !u->modifiable(0, 0) && u->modifiable(0, 1),
+               "une date dans une cellule se montre par son texte");
     return b.conclure("uitable");
 }

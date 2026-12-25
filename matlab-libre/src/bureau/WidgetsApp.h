@@ -70,8 +70,11 @@ private:
     double valeurSous(const QPointF& p) const;
     // Le pouce K va en V, sans passer l'autre. Vrai s'il a bougé.
     bool mener(int k, double v);
+    // Le pouce tenu suit la souris jusqu'en V.
+    bool tirer(double v);
     std::vector<double> pouces_{0};
     int tenu_ = -1;      // le pouce sous la souris
+    bool hesite_ = false;   // deux pouces l'un sur l'autre : lequel ira ?
     int dernier_ = 0;    // celui que les flèches mènent
 };
 
@@ -107,9 +110,12 @@ private:
     QRectF corps() const;
     // L'angle de V, en degrés depuis la droite et vers le haut.
     double angle(double v) const;
+    // L'angle de la souris, de -90 (en bas) à 270 : le bas les sépare.
+    double angleSous(const QPointF& p) const;
     double valeurSous(const QPointF& p) const;
     void tourner(double v, bool enCours);
     double valeur_ = 0;
+    double tenuA_ = 0;   // l'angle de la main
     bool tenu_ = false;
 };
 

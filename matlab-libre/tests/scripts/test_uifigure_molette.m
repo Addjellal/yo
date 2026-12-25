@@ -39,6 +39,9 @@ e = traceApp{2};
 assert(k.Value == 3.25 && e.Value == 3.25 && e.PreviousValue == 5 && isequal(e.Source, k));
 geste(k, 3.25);
 assert(numel(traceApp) == 2);
+geste(k, 1, 'changing');
+geste(k, 3.25, 'changing');
+assert(numel(traceApp) == 4 && traceApp{4}.Value == 3.25, 'revenir au depart se dit aussi');
 geste(k, 9);
 assert(k.Value == 5, 'le bouton bute a sa limite');
 
@@ -98,6 +101,14 @@ geste(r, 40);
 assert(isequal(r.Value, [8 60]));
 r = uislider(f, 'range', 'Orientation', 'vertical', 'Value', [2 3], 'Limits', [0 5]);
 assert(isequal(r.Value, [2 3]) && isequal(r.Position, [100 100 3 150]));
+s = uispinner(f, 'Value', 4, 'ValueChangingFcn', @noter);
+traceApp = {};
+geste(s, 5, 'changing');
+geste(s, 4, 'changing');
+assert(numel(traceApp) == 2 && traceApp{2}.Value == 4 && s.Value == 4);
+s = uislider(f, 'Value', 20, 'ValueChangingFcn', @noter);
+geste(s, 20, 'changing');
+assert(numel(traceApp) == 3 && traceApp{3}.Value == 20);
 s = uislider(f, 'slider');
 assert(strcmp(s.Type, 'uislider') && isscalar(s.Value));
 

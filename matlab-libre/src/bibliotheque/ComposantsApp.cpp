@@ -2313,6 +2313,9 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
         } else if (c->genre == GenreControle::AppZoneTexte) {
             v = celluleTextes(e.texte, true);
         } else {
+            // Revenu à Value sans lâcher, c'est encore un changement : de NaN,
+            // toute valeur permise en est un.
+            essai.valeur = {std::nan("")};
             if (!appliquerGeste(it, *f, essai, e, editee)) return;
             v = valeurCourante(it, *f, essai);
         }

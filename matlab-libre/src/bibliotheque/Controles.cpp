@@ -1841,7 +1841,13 @@ bool lireInterface(Interpreteur& it, const Valeur& p, const std::string& nom,
             sortie = enfantsDuConteneur(*f->second, 0);
             return true;
         }
-        return lireFigureInterface(*f->second, nom, sortie);
+        if (!lireFigureInterface(*f->second, nom, sortie)) return false;
+        // L'objet courant a pu être supprimé depuis le clic.
+        if (memeNom(nom, "CurrentObject") && sortie.nelem() == 1) {
+            const auto la = it.appeler("isgraphics", {sortie}, 1);
+            if (la.empty() || !la[0].vrai()) sortie = poigneeVide();
+        }
+        return true;
     }
     return false;
 }

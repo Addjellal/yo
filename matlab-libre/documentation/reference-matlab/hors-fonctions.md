@@ -1271,7 +1271,10 @@ pas :
   - `scroll` vers un nœud dont un parent est replié ne le déplie pas ;
   - le contenu garde sa place en haut quand il grandit et qu'on y était.
 - **`open`** ouvre les `.m`, `.mat`, `.fig` et `.html`, et passe les autres
-  à `openxxx` ; les documents d'autres logiciels sont refusés.
+  à `openxxx` ; les documents d'autres logiciels sont refusés, un fichier
+  sans extension aussi (la page n'en dit rien). `open(cm,x,y)` compte ses
+  pixels comme le `CurrentPoint` de son exemple : depuis le bas de ce qui
+  défile, si la fenêtre défile.
 - **Absents** : `uicolorpicker`, `uihyperlink`, `uihtml`, `uiimage`,
   `uitoolbar`, `uiprogressdlg` ; `ClickedFcn` et `DoubleClickedFcn` (sauf
   d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels, les

@@ -9,7 +9,10 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QObject>
+#include <QPointF>
+#include <functional>
 #include <map>
+#include <utility>
 #include <vector>
 
 #include "matlibre/Controles.h"
@@ -44,6 +47,8 @@ public:
 
     // PRIS : les lettres que les menus d'office gardent pour eux.
     void appliquer(const matlibre::Figure& figure, const QString& pris);
+    // OU dit où se voit, dans HOTE, un point de la figure : elle défile.
+    void situer(std::function<QPointF(double, double)> ou) { ou_ = std::move(ou); }
     // Vrai si la barre montre au moins un menu du programme.
     bool dansLaBarre() const;
     // L'action d'un menu, et le menu contextuel (les tests les essaient).
@@ -61,12 +66,15 @@ private:
         int parent = 0;
     };
     void construire(const std::vector<const matlibre::Controle*>& menus);
+    Ligne creerLigne(int identifiant, int parent, QMenu* porteur, bool deplie);
+    void retirer(Ligne& ligne);
     void regler(const matlibre::Controle& c, QString& pris);
     void ouvrir(const matlibre::Controle& c);
     void dire(int identifiant, const char* action);
 
     QMenuBar* barre_;
     QWidget* hote_;
+    std::function<QPointF(double, double)> ou_;
     int figure_ = 0;
     std::vector<std::vector<int>> structure_;
     std::map<int, Ligne> lignes_;

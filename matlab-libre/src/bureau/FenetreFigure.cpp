@@ -41,6 +41,7 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
 
     setMenuBar(new BarreMenus);
     menus_ = new MenusFigure(menuBar(), vue_, this);
+    menus_->situer([this](double x, double y) { return couche_->pointVu(x, y); });
     connect(menus_, &MenusFigure::evenement, this, &FenetreFigure::evenementControle);
     QMenu* fichier = menuBar()->addMenu(QStringLiteral("&Fichier"));
     fichier_ = fichier;
