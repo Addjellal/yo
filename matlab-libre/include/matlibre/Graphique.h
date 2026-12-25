@@ -92,6 +92,15 @@ struct AspectTexte {
     std::string unites = "data";   // Units : l'unité de sa Position
 };
 
+// Une tuile d'une mosaïque (« ax.Layout ») : son numéro et combien de rangées
+// et de colonnes elle prend, ou le bord de la grille — « north », « south »,
+// « east », « west » —, où le numéro ne compte pas.
+struct Tuile {
+    int numero = 1;
+    int emprise[2] = {1, 1};
+    std::string bord;
+};
+
 // Le titre ou une étiquette d'un axe, en tant qu'objet.
 struct TexteAxe {
     AspectTexte aspect;
@@ -323,6 +332,10 @@ struct Axes {
     // Compteur des identifiants de courbes de cet axe.
     int prochaineSerie = 0;
     std::string titre, etiquetteX, etiquetteY, etiquetteZ;
+    std::string sousTitre;   // « subtitle », sous le titre
+    // TitleHorizontalAlignment : 'c', 'l' ou 'r', le long de la boîte, pour
+    // le titre et le sous-titre.
+    char alignementTitre = 'c';
     bool grille = false;
     // « NextPlot » : TENIR, c'est 'add' (« hold on ») ; sinon SUITETRACE dit
     // ce que fait le tracé suivant — 'replace', le défaut, 'replaceall' ou
@@ -340,6 +353,14 @@ struct Axes {
     int positionFin = 0;
     // Le panneau, le groupe ou l'onglet qui porte l'axe ; zéro, la figure.
     int conteneur = 0;
+    // La mosaïque (« tiledlayout ») qui le range, zéro s'il n'y en a pas, et
+    // la tuile qu'il y prend : c'est elle qui donne alors sa place. La barre
+    // de couleurs et la légende posées en 'layout' ont la leur.
+    int mosaique = 0;
+    Tuile tuile, tuileBarre, tuileLegende;
+    // Une mosaïque, ou le titre commun que pose « sgtitle » : un cadre qui a
+    // d'un axe la place et les textes, et rien d'autre.
+    bool cadre = false;
     // Position imposée, en fractions du conteneur, l'origine en bas à
     // gauche. Sans elle, la case du découpage donne la place. Elle est celle
     // de la boîte du tracé (« axes('Position',[g b l h]) »,
@@ -437,6 +458,24 @@ struct Axes {
     double couleurAmbiante[3] = {1, 1, 1};
 };
 
+// Une disposition en tuiles (« t = tiledlayout(...) »). Elle a la place et les
+// textes d'un axe ; les axes et les mosaïques qu'elle range la nomment par
+// MOSAIQUE.
+struct Mosaique : Axes {
+    // La grille donnée (« tiledlayout(m,n) »), qui ne vaut que pour
+    // l'arrangement 'fixed' : 'flow', 'vertical' et 'horizontal' la déduisent
+    // de ce qu'ils portent (grilleMosaique).
+    int lignes = 1, colonnes = 1;
+    std::string arrangement = "fixed";       // TileArrangement
+    std::string espacement = "loose";        // TileSpacing
+    std::string marge = "loose";             // Padding
+    bool parColonnes = false;                // TileIndexing 'columnmajor'
+    // L'ordre qu'on a donné à ses enfants (Children), le premier dessus.
+    std::vector<int> ordre;
+    // La grille que GridSizeChangedFcn a vue la dernière.
+    int grilleVue[2] = {1, 1};
+};
+
 struct Figure;
 // La place d'un axe (PlaceAxes.cpp) avant que ses textes ne la resserrent :
 // la boîte du tracé et le contour, chacun [gauche bas largeur hauteur] en
@@ -450,6 +489,44 @@ void placeDemandee(const Axes& a, double boite[4], double contour[4]);
 // haut ; faux s'il ne se voit pas.
 bool conteneurAxe(const Figure& f, const Axes& a, double largeur, double hauteur,
                   double zone[4]);
+
+// Les mosaïques (PlaceMosaiques.cpp). CADREDE : l'axe, la mosaïque ou le titre
+// commun de ce numéro, ou rien ; MOSAIQUEDE : la mosaïque seule ; TITRECOMMUN :
+// celui du conteneur.
+std::shared_ptr<Axes> cadreDe(const Figure& f, int identifiant);
+std::shared_ptr<Mosaique> mosaiqueDe(const Figure& f, int identifiant);
+std::shared_ptr<Axes> titreCommun(const Figure& f, int conteneur);
+// Les axes de la figure, ses mosaïques et ses titres communs.
+std::vector<std::shared_ptr<Axes>> tousLesCadres(const Figure& f);
+// Ne garde de la figure que l'axe, ou la mosaïque et ce qu'elle porte, à la
+// place qu'il avait ; faux s'il n'y est pas.
+bool isolerCadre(Figure& f, int identifiant);
+// Sort un axe de la sienne : sa barre de couleurs et sa légende, si elles y
+// avaient leur tuile, reviennent à leur place d'office.
+void quitterMosaique(Axes& a);
+// Ne garde des mosaïques et des titres communs que ceux du conteneur donné,
+// comptés depuis ses bords, et donne sa taille à la figure : pour la vue du
+// bureau qui ne montre que lui. À appeler avant d'ôter ses contrôles.
+void garderCadresDe(Figure& f, int conteneur);
+// Ce que ses tuiles portent : un axe, une mosaïque, ou la barre de couleurs
+// ou la légende d'un axe, dont IDENTIFIANT est alors le numéro.
+struct ElementMosaique {
+    enum class Sorte { Axe, Mosaique, Barre, Legende } sorte = Sorte::Axe;
+    int identifiant = 0;
+    Tuile tuile;
+};
+std::vector<ElementMosaique> elementsMosaique(const Figure& f, int mosaique);
+// Sa grille, [rangées, colonnes] : celle qu'on lui a donnée, ou celle que
+// demande ce qu'elle porte (GridSize).
+std::array<int, 2> grilleMosaique(const Figure& f, const Mosaique& m);
+// La première tuile vide où tiennent les rangées et les colonnes d'EMPRISE,
+// zéro s'il n'y en a pas ; un arrangement qui n'est pas fixe s'agrandit.
+int tuileLibre(const Figure& f, const Mosaique& m, const int emprise[2]);
+// Vrai si la tuile T tient dans la grille.
+bool tuileDansGrille(const Mosaique& m, const Tuile& t, const std::array<int, 2>& grille);
+// Vrai si les deux tuiles ont une case commune dans cette grille.
+bool tuilesSeTouchent(const Mosaique& m, const Tuile& a, const Tuile& b,
+                      const std::array<int, 2>& grille);
 
 // Les bornes d'un axe : celles qu'on a fixées, ou celles des données.
 // C'est ce que rend « xlim » sans argument, et ce que lit « get(gca,
@@ -502,8 +579,8 @@ void normalesPolygone(const Serie& s, const double e[3], std::vector<double>& fa
 // dessus. La vue de dessus est le tracé plan ordinaire.
 bool vueEspace(const Axes& a);
 
-// Vrai si les deux axes se recouvrent. MATLAB efface les axes qu'une
-// nouvelle case recouvre : c'est ce qui fait que « subplot(2,1,1) » après
+// Vrai si les deux axes, posés hors d'une mosaïque, se recouvrent. MATLAB
+// efface les axes qu'une nouvelle case recouvre : « subplot(2,1,1) » après
 // « subplot(2,2,1) » remplace bien les deux cases du haut.
 bool axesSeRecouvrent(const Axes& a, const Axes& b);
 // Vrai si leurs boîtes sont au même endroit du même conteneur.
@@ -691,6 +768,10 @@ struct Figure {
     int prochainIdentifiant = 1;
     std::vector<std::shared_ptr<Axes>> axes;
     int axeCourant = 0;
+    // Les mosaïques (« tiledlayout »), et les titres communs (« sgtitle »),
+    // un par conteneur au plus : leur chaîne est TITRE.
+    std::vector<std::shared_ptr<Mosaique>> mosaiques;
+    std::vector<std::shared_ptr<Axes>> titresCommuns;
     int largeur = 800, hauteur = 600;
     // Les deux premiers nombres de Position : le coin inférieur gauche dans
     // l'écran. Tant qu'un programme n'a rien dit (PLACEE), la fenêtre va où
@@ -765,6 +846,10 @@ int figureSuivante(const Interpreteur& it);
 // pour celui d'« uiaxes ».
 bool estClasseAxes(const std::string& nom);
 const char* classeAxes(const Figure& f, int identifiant);
+// Celle d'une mosaïque, « t = tiledlayout(...) », et celle du titre commun
+// d'un conteneur, « sgtitle(...) ».
+extern const char* const CLASSE_MOSAIQUE;
+extern const char* const CLASSE_TITRE_COMMUN;
 
 // La palette par défaut : viridis à 256 couleurs (van der Walt et Smith,
 // domaine public), choisie comme le fait GNU Octave.
@@ -997,7 +1082,8 @@ std::shared_ptr<Figure> figureCourante(Interpreteur& it);
 // La figure du parent donné à un axe — une figure, son numéro, un panneau, un
 // groupe ou un onglet — et, dans CONTENEUR, celui des trois derniers qui le
 // porte (zéro : la figure elle-même). Lève l'erreur de MATLAB sinon.
-std::shared_ptr<Figure> conteneurDonne(Interpreteur& it, const Valeur& parent, int& conteneur);
+std::shared_ptr<Figure> conteneurDonne(Interpreteur& it, const Valeur& parent, int& conteneur,
+                                       int* mosaique = nullptr);
 // La taille en pixels où se comptent les fractions de la place d'un axe : celle
 // de son conteneur, ou la dernière qu'il avait s'il est réduit à rien.
 void tailleConteneur(const Figure& f, const Axes& a, double taille[2]);

@@ -1565,6 +1565,49 @@ MESH  Maillage d'une surface, en perspective.
     Voir aussi SURF, MESHC, MESHZ, SHADING, VIEW, PLOT3.
 ```
 
+## `nexttile`
+
+```
+NEXTTILE  L'axe de la tuile suivante d'une disposition.
+    NEXTTILE crée un axe dans la première tuile vide de la disposition de
+    la figure courante, et le rend courant. Sans disposition, il en crée
+    une, en 'flow'.
+
+    NEXTTILE([R C]) prend un pavé de R lignes et C colonnes : le premier
+    où tout est vide.
+    NEXTTILE(K) va à la tuile K. Si un axe y a son coin, il devient
+    courant ; s'il la recouvre seulement, un axe neuf le remplace.
+    NEXTTILE(K,[R C]) va au pavé dont le coin est la tuile K.
+    NEXTTILE('north'), 'south', 'east' et 'west' vont au bord : une tuile
+    de plus autour de la grille, qui ne prend de la place qu'occupée.
+
+    NEXTTILE(T,...) avance dans la disposition T.
+    AX = NEXTTILE(...) rend l'axe.
+
+    Une grille pleine, ou une tuile qui n'y tient pas, est une erreur.
+
+    Syntaxe
+       nexttile
+       nexttile([r c])
+       nexttile(k)
+       nexttile(k,[r c])
+       nexttile(t,...)
+       ax = nexttile(...)
+
+    Exemples
+       figure
+       tiledlayout(3, 3);
+       grand = nexttile([2 2]); plot(1:10);
+       a = nexttile; plot(rand(5, 1));
+       b = nexttile; plot(rand(5, 1));
+       [grand.Layout.Tile a.Layout.Tile b.Layout.Tile]     % 1  3  6
+       nexttile(1);                        % revient au grand
+       isequal(gca, grand)                 % 1
+       close
+
+    Voir aussi TILEDLAYOUT, SUBPLOT, AXES, GCA.
+```
+
 ## `orderedcolors`
 
 ```
@@ -1868,6 +1911,40 @@ SET  Écrit une propriété d'un objet graphique.
     Voir aussi GET, GCA, GCF, AXIS.
 ```
 
+## `sgtitle`
+
+```
+SGTITLE  Titre commun à tous les axes d'une figure.
+    SGTITLE(TEXTE) écrit TEXTE en haut de la figure, au milieu : TITLE
+    nomme un axe, SGTITLE la figure entière. Les axes placés par SUBPLOT
+    ou d'office descendent pour lui laisser la place. Une cellule fait
+    plusieurs lignes, un nombre s'écrit comme avec '%g'.
+
+    SGTITLE(CIBLE,TEXTE) le met dans une figure, un panneau ou un onglet.
+    SGTITLE(...,'Nom',Valeur) règle l'aspect : 'Color', 'FontSize',
+    'FontWeight' ('normal' d'office), 'HorizontalAlignment'...
+    H = SGTITLE(...) rend l'objet ; DELETE(H) l'enlève.
+    Un second SGTITLE récrit le premier.
+
+    Une disposition en tuiles a son propre titre : TITLE(T,...).
+
+    Syntaxe
+       sgtitle(texte)
+       sgtitle(cible,texte)
+       sgtitle(...,'Nom',Valeur)
+       h = sgtitle(...)
+
+    Exemples
+       figure
+       subplot(1,2,1); plot(1:10);    title('montée');
+       subplot(1,2,2); plot(10:-1:1); title('descente');
+       h = sgtitle('Deux vues', 'Color', 'red');
+       h.String                            % Deux vues
+       close
+
+    Voir aussi TITLE, SUBTITLE, SUBPLOT, TILEDLAYOUT.
+```
+
 ## `shading`
 
 ```
@@ -1986,7 +2063,35 @@ SUBPLOT  Découpe la figure en une grille d'axes.
        large = subplot(2,2,[1 2]);      % toute la première ligne
        round(large.Position(3), 3)      % 0.775
 
-    Voir aussi PLOT, FIGURE, HOLD, GCA, AXES, UIPANEL.
+    Voir aussi TILEDLAYOUT, PLOT, FIGURE, HOLD, GCA, AXES, UIPANEL.
+```
+
+## `subtitle`
+
+```
+SUBTITLE  Sous-titre des axes, sous leur titre.
+    SUBTITLE(TEXTE) écrit TEXTE sous le titre des axes courants, sans gras.
+    SUBTITLE(CIBLE,TEXTE) le pose sur des axes ou sur une disposition
+    TILEDLAYOUT.
+    SUBTITLE(...,'Nom',Valeur) règle l'aspect, comme TITLE.
+    H = SUBTITLE(...) rend l'objet, qui est aussi « AX.Subtitle ».
+
+    Syntaxe
+       subtitle(texte)
+       subtitle(cible,texte)
+       subtitle(...,'Nom',Valeur)
+       h = subtitle(...)
+
+    Exemples
+       figure
+       plot(1:10);
+       title('Signal');
+       h = subtitle('mesure du 3 mars', 'Color', 'blue');
+       h.String                            % mesure du 3 mars
+       get(get(gca, 'Title'), 'String')    % Signal
+       close
+
+    Voir aussi TITLE, SGTITLE, XLABEL, TILEDLAYOUT.
 ```
 
 ## `surf`
@@ -2061,6 +2166,71 @@ TEXT  Écrit du texte dans les axes.
     Voir aussi TITLE, XLABEL, LEGEND.
 ```
 
+## `tiledlayout`
+
+```
+TILEDLAYOUT  Dispose plusieurs axes en tuiles, avec un titre commun.
+    TILEDLAYOUT(M,N) prépare dans la figure courante une grille de M
+    lignes et N colonnes. NEXTTILE y crée ensuite les axes, l'un après
+    l'autre. La figure se vide de ses axes : la disposition les remplace.
+
+    TILEDLAYOUT('flow') laisse la grille grandir à chaque axe, au plus
+    près de la proportion 4:3 ; c'est aussi ce que fait TILEDLAYOUT seul.
+    TILEDLAYOUT('vertical') empile les axes, TILEDLAYOUT('horizontal') les
+    met côte à côte.
+
+    T = TILEDLAYOUT(...) rend la disposition. TITLE(T,...), SUBTITLE(T,...),
+    XLABEL(T,...) et YLABEL(T,...) écrivent autour de l'ensemble.
+
+    TILEDLAYOUT(...,'Nom',Valeur) la règle :
+       'TileSpacing'   l'espace entre les tuiles : 'loose' (d'office),
+                       'compact', 'tight' ou 'none', qui colle les boîtes
+       'Padding'       la marge autour : 'loose' (d'office), 'compact' ou
+                       'tight'
+       'TileIndexing'  'rowmajor' (d'office), les tuiles se comptent de
+                       gauche à droite puis de haut en bas ;
+                       'columnmajor', de haut en bas puis de gauche à droite
+       'GridSize'      la grille ; ne se change que sans aucun axe
+       'GridSizeChangedFcn'  ce qui s'appelle quand la grille change
+
+    TILEDLAYOUT(PARENT,...) la met dans une figure, un panneau, un onglet
+    ou une autre disposition ; « T.Layout.Tile » dit alors quelle tuile de
+    sa mère elle occupe, « T.Layout.TileSpan » combien.
+
+    La disposition place elle-même ses axes : leur 'Position' se lit, mais
+    l'écrire est sans effet. « AX.Layout.Tile » et « AX.Layout.TileSpan »
+    les déplacent. Une légende ou une barre de couleurs peut prendre une
+    tuile à elle, ou un bord : « CB.Layout.Tile = 'east' ».
+
+    Syntaxe
+       tiledlayout(m,n)
+       tiledlayout('flow')
+       tiledlayout('vertical')
+       tiledlayout('horizontal')
+       tiledlayout(...,'Nom',Valeur)
+       tiledlayout(parent,...)
+       t = tiledlayout(...)
+
+    Exemples
+       figure
+       t = tiledlayout(2, 2, 'TileSpacing', 'compact');
+       nexttile; plot(1:10);
+       nexttile; bar([3 1 2]);
+       nexttile([1 2]); surf(peaks(20));
+       cb = colorbar; cb.Layout.Tile = 'east';
+       title(t, 'Trois vues'); xlabel(t, 'commun aux trois');
+       t.GridSize                          % 2  2
+       close
+
+       figure
+       t = tiledlayout('flow');
+       for k = 1:5, nexttile; plot(rand(5, 1)); end
+       t.GridSize                          % 3  2
+       close
+
+    Voir aussi NEXTTILE, SUBPLOT, SGTITLE, TITLE, COLORBAR, FIGURE.
+```
+
 ## `title`
 
 ```
@@ -2071,7 +2241,13 @@ TITLE  Titre des axes.
     TITLE(TEXTE,'Nom',Valeur) règle l'aspect : 'Color', 'FontSize',
     'FontName', 'FontWeight' ('bold' par défaut, 'normal'), 'FontAngle',
     'BackgroundColor', 'EdgeColor', 'Interpreter', 'Visible'...
-    H = TITLE(...) rend l'objet, pour le changer après coup.
+    TITLE(TEXTE,SOUSTITRE) écrit aussi le sous-titre, comme SUBTITLE ; les
+    paires valent alors pour les deux.
+    TITLE(T,...) donne son titre à une disposition TILEDLAYOUT.
+    H = TITLE(...) rend l'objet, pour le changer après coup ; [H,S] =
+    TITLE(...) rend aussi celui du sous-titre.
+    « AX.TitleHorizontalAlignment » met les deux à gauche ('left'), au
+    milieu ('center', d'office) ou à droite ('right').
     Comme dans MATLAB, le texte passe par l'interprète TeX : « x^2 » met
     le 2 en exposant, « Z_L » le L en indice, « x_{max} » tout un groupe,
     « \alpha », « \pi », « \leq », « \infty »... écrivent leur symbole,
@@ -2081,8 +2257,10 @@ TITLE  Titre des axes.
 
     Syntaxe
        title(texte)
-       title(ax,texte)
-       title(texte,'Nom',Valeur)
+       title(texte,soustitre)
+       title(cible,...)
+       title(...,'Nom',Valeur)
+       [h,s] = title(...)
 
     Exemples
        plot(1:10); title('Ma courbe');
@@ -2091,8 +2269,9 @@ TITLE  Titre des axes.
        title({'Première ligne', 'Seconde ligne'});
        title('Réponse en \omega, gain K_p^2');
        title('nom_de_fichier.m', 'Interpreter', 'none');
+       title('Tension', 'mesurée le 3 mars');
 
-    Voir aussi XLABEL, YLABEL, ZLABEL, LEGEND, TEXT.
+    Voir aussi SUBTITLE, SGTITLE, XLABEL, YLABEL, ZLABEL, LEGEND, TEXT.
 ```
 
 ## `view`

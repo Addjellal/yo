@@ -84,17 +84,26 @@ std::string couleur(const std::string& nom, const Valeur& v) {
 
 bool commence(const std::string& s, const char* debut) { return s.rfind(debut, 0) == 0; }
 
+}  // namespace
+
 // Les points d'une unité de FontUnits ; « normalized » : la hauteur de la
-// boîte de l'axe.
+// boîte de l'axe ou de la disposition, celle du conteneur pour « sgtitle ».
 double pointsParUnite(const std::string& unite, const Figure& f, const Axes& a) {
     if (unite == "inches") return 72;
     if (unite == "centimeters") return 72 / 2.54;
     if (unite == "pixels") return 0.75;
+    if (unite == "normalized" && a.cadre) {
+        const PlaceAxe place = placeAxe(f, a);
+        const double hauteur = place.hauteur * (place.boite[3] > 0 ? place.boite[3] : 1);
+        if (hauteur > 0) return 0.75 * hauteur;
+    }
     CadreAxe cadre;
     if (unite == "normalized" && cadreDeLAxe(f, a, cadre) && cadre.bas > cadre.haut)
         return 0.75 * (cadre.bas - cadre.haut);
     return 1;
 }
+
+namespace {
 
 bool lireAspect(const Figure& f, const Axes& axe, const AspectTexte& a, const OfficeTexte& o,
                 const std::string& n, Valeur& sortie) {
@@ -189,15 +198,17 @@ bool lireTexteAxe(const Figure& f, const Axes& a, const std::string& cible,
         if (n == "clipping" && !t.communes.autres.count(n)) sortie = Valeur::texte("off");
         return true;
     }
-    // Pages title et xlabel : 11 points, 1,1 fois la police de l'axe ; le
-    // titre est gras et noir.
+    // Pages title, subtitle et xlabel : 11 points, 1,1 fois la police de l'axe ;
+    // le titre d'un axe est gras et noir, son sous-titre ('normal') et le titre
+    // commun de « sgtitle » ne sont pas gras.
     OfficeTexte o;
-    const bool titre = cible == "title", debout = commence(cible, "ylabel");
+    const bool sousTitre = cible == "subtitle", titre = cible == "title" || sousTitre;
+    const bool debout = commence(cible, "ylabel");
     o.couleur = titre ? "#000000" : "#262626";
     o.taille = 1.1 * a.taillePolice;
-    o.gras = titre;
+    o.gras = titre && !sousTitre && !a.cadre;
     o.angle = debout ? 90 : 0;
-    o.horizontal = 'c';
+    o.horizontal = titre ? a.alignementTitre : 'c';
     o.vertical = titre || cible == "ylabel" ? 'b' : 't';
     return lireAspect(f, a, t.aspect, o, n, sortie);
 }

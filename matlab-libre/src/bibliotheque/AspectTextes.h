@@ -34,6 +34,9 @@ bool ecrireTextePose(const Figure& f, const Axes& a, Serie& s, const std::string
 bool lireConstante(const Axes& a, const Serie& s, const std::string& nom, Valeur& sortie);
 bool ecrireConstante(Serie& s, const std::string& nom, const Valeur& v);
 
+// Combien de points vaut l'unité de FontUnits, pour un texte de cet axe.
+double pointsParUnite(const std::string& unite, const Figure& f, const Axes& a);
+
 // Un interprète de texte : 'tex', 'latex' ou 'none'.
 std::string interpreteValide(const Valeur& v);
 

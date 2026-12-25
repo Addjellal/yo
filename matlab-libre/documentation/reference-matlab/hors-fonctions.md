@@ -1403,6 +1403,47 @@ qu'ils ne font pas encore comme MATLAB.
     écrit et s'y relit sans effet. `print` et `saveas` d'une figure
     ordinaire dessinent les axes d'un panneau, non le cadre du panneau ni
     ses contrôles.
+- **Dispositions en tuiles** (pages `tiledlayout`, `nexttile`,
+  TiledChartLayout Properties, `sgtitle`, Subplot Text Properties, `title`,
+  `subtitle`) : jusqu'au 25 décembre 2026, `tiledlayout` et `nexttile`
+  n'étaient que des noms de `subplot`, `sgtitle` prenait la place du titre
+  du premier axe et `subtitle` s'ajoutait au titre. Un programme qui lisait
+  le sous-titre dans `ax.Title.String` le trouve désormais dans
+  `ax.Subtitle.String`, comme dans MATLAB. Ce que les pages ne disent pas,
+  choisi ici :
+  - les espaces de `TileSpacing` : 30, 12 et 3 pixels entre ce que les
+    textes des axes occupent, zéro entre les boîtes pour `'none'` ; la
+    marge de `Padding` : la place d'office d'un axe pour `'loose'`, 10 et
+    3 pixels pour les autres ;
+  - la suite des grilles de `'flow'` : la plus petite où tout tient, au
+    plus près de 4:3 pour la fenêtre où elle est ; elle se recompte quand un
+    axe part ;
+  - une grille pleine et une tuile hors grille sont des erreurs ; leurs
+    messages, et celui de `GridSize`, viennent de deux fils de MATLAB
+    Answers (481340 et 849060), non des pages ;
+  - un tracé qui suit `tiledlayout` sans `nexttile` naît dans la figure,
+    par `gca`, et non dans une tuile ; `axes(t)` et `ax.Parent = t` mettent
+    l'axe dans la tuile 1, une disposition posée dans une autre aussi ;
+  - `subplot` après une disposition efface les axes qu'il recouvre et
+    laisse les autres, comme il le fait d'un axe quelconque ;
+  - `nexttile`, quand la figure a plusieurs dispositions, avance dans celle
+    de l'axe courant, sinon dans la dernière créée ;
+  - une propriété refusée par `tiledlayout(…)`, ou un `nexttile` mal
+    appelé, laisse la figure comme elle était ;
+  - `plotmatrix`, `stackedplot`, `bode` et `margin` partagent leur tuile
+    par une disposition posée dedans, que `t.Children` montre ; `nexttile`
+    continue dans celle de l'usager. Les pages ne disent pas comment
+    MATLAB s'y prend ;
+  - `FontUnits` `'normalized'` : une part de la hauteur de la disposition
+    pour ses textes, de celle du conteneur pour `sgtitle` ;
+  - le titre commun d'une disposition n'est pas gras (un exemple de la page
+    le met en gras exprès), et ses textes ont la taille de ceux d'un axe ;
+  - un second `sgtitle` récrit le premier, dont la poignée reste bonne ;
+    il fait descendre les axes placés d'office ou par `subplot`, non ceux
+    dont on a écrit la `Position` ; ses 13 points sont un choix, la page
+    disant que la taille dépend du système ;
+  - `exportgraphics(t, …)` et `exportgraphics(ax, …)` rendent la
+    disposition seule et l'axe seul.
 - **`rotate`** (page `rotate`) : l'axe passe d'office par « the center of the
   plot box », lu ici comme le milieu des bornes des axes ; jusqu'au
   25 décembre 2026 c'était celui de l'objet, et seule la part de la rotation

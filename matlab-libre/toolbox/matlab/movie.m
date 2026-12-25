@@ -76,6 +76,9 @@ function movie(varargin)
         parent = fig;
     else
         parent = get(objet, 'Parent');
+        while isa(parent, 'matlab.graphics.layout.TiledChartLayout')
+            parent = parent.Parent;
+        end
         avant = get(ancestor(objet, 'figure'), 'CurrentAxes');
         unites = get(objet, 'Units');
         set(objet, 'Units', 'pixels');

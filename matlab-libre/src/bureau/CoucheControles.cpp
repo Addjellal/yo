@@ -553,6 +553,9 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
         siens.push_back(std::make_shared<Axes>(*a));
         siens.back()->conteneur = 0;
     }
+    // Une disposition en tuiles ou un titre commun se montre, même sans axe.
+    for (const auto& c : matlibre::tousLesCadres(figure))
+        if (c->cadre && c->conteneur != 0) portes[c->conteneur];
     for (auto it = vuesConteneurs_.begin(); it != vuesConteneurs_.end();) {
         if (it->second && portes.count(it->first)) {
             ++it;
@@ -582,6 +585,7 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
         seule.numero = figure.numero;
         seule.contenu = true;
         seule.figure = figure;
+        matlibre::garderCadresDe(seule.figure, kv.first);
         seule.figure.controles.clear();
         seule.figure.axes = kv.second;
         seule.figure.axeCourant = kv.first == conteneurCourant ? courant : 0;

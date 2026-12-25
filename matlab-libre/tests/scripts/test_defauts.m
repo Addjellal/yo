@@ -323,17 +323,17 @@ close all;
 figure;
 subplot(1, 2, 1); plot(1:10);
 subplot(1, 2, 2); plot(10:-1:1);
-assert(strcmp(class(sgtitle('Deux vues')), 'matlab.graphics.primitive.Text'));
+assert(strcmp(class(sgtitle('Deux vues')), 'matlab.graphics.illustration.subplot.Text'));
 close all;
 figure;
 plot(1:10);
 title('Signal');
 subtitle('mesure');
-assert(~isempty(strfind(get(get(gca, 'Title'), 'String'), 'mesure')));
+assert(strcmp(get(get(gca, 'Subtitle'), 'String'), 'mesure'));
 % Poser un second sous-titre remplace le premier, il ne s'y ajoute pas.
 subtitle('autre');
-assert(isempty(strfind(get(get(gca, 'Title'), 'String'), 'mesure')));
-assert(~isempty(strfind(get(get(gca, 'Title'), 'String'), 'Signal')));
+assert(strcmp(get(get(gca, 'Subtitle'), 'String'), 'autre'));
+assert(strcmp(get(get(gca, 'Title'), 'String'), 'Signal'));
 close all;
 
 %% ------------------ SUMMARY d'une table se lit et se calcule

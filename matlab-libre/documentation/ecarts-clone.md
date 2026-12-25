@@ -11,7 +11,7 @@ l'interpréteur le 1er décembre 2026.
 Il se tient à jour à chaque session : un écart comblé est marqué
 **fait**, avec son commit.
 
-**État au 23 décembre 2026.** Faits depuis le 21 : E68 et E70 (PR 20) ;
+**État au 25 décembre 2026.** Faits depuis le 21 : E68 et E70 (PR 20) ;
 E35, E37, E39, E38 réduit et E65 (PR 21) ; le point 11 en entier — E11,
 E12, E13, E25, E26, E27, et E54 pour le JPEG (PR 23) ; le moteur
 Simulink — E44 (PR 24), E45 (PR 25), E43 (PR 26), E42 (PR 27) ; la
@@ -22,11 +22,13 @@ d'E69 (PR 31) ; la suite de `matlab.unittest`, E71 (PR 32) ; les petits
 défauts, et la quatrième étape de P43, E1 (PR 33) ; la fin d'E71 — les
 fixations, `onFailure`, les greffons et les rapports de
 `matlab.unittest` (PR 36) ; `uifigure` et ses composants, E23 (PR 34) ;
-le Simulation Data Inspector, le reste d'E38 (PR 35) ; un axe donné en
+le Simulation Data Inspector, le reste d'E38 (PR 35) ; l'éditeur de
+masque, E41 (PR 38) ; un axe donné en
 tête, un tracé qui remet l'axe à neuf et le modèle des objets graphiques,
 E73 à E75 (PR 37) ; `get`, `set` et les textes, E77, et la place d'un
-axe, E76. L'ordre de la dernière section est donc fait jusqu'au point 13,
-E60 compris. Ce qui vient ensuite est dans `reprise.md`, section 6.
+axe, E76 ; les dispositions en tuiles, E78. L'ordre de la dernière section
+est donc fait jusqu'au point 13, E60 compris. Ce qui vient ensuite est
+dans `reprise.md`, section 6.
 
 État au 21 décembre 2026. Fusionnée le 20 décembre (PR 19, `e4ec01a`), la
 PR de l'équipe graphiques : E17 (`shading interp` en vrai dégradé,
@@ -173,7 +175,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 | E38 | **Fait** (PR 21, `9ead305` ; le Simulation Data Inspector, PR 35 : `Simulink.sdi`, sa fenêtre, la comparaison de passages, l'export). Bouton Lecture / Pas à pas / Arrêt, temps courant de la simulation dans la barre d'état, valeurs affichées sur les fils (`Port Value Display`), Simulation Data Inspector | ●● | L | moyen | |
 | E39 | **Fait** (PR 21, `9ead305`). **Annotations** (texte libre sur le schéma), zones (`Area`) | ●● | S (éditeur) + S (moteur et `.slx`) | faible | |
 | E40 | Navigateur de modèle (arborescence des sous-systèmes), bibliothèques d'utilisateur, recherche de blocs par mot | ● | M | faible | |
-| E41 | Masques édités à la souris (éditeur de masque, icône du masque) — voir E44 | ● | L | moyen | |
+| E41 | **Fait** (PR 38). Masques édités à la souris : Ctrl+M ouvre l'éditeur de masque (paramètres, code, icône, documentation, essai du code, aperçu de la boîte). Restent la disposition des contrôles, les boutons, textes et tables de la palette, et les contraintes — voir E44 | ● | L | moyen | |
 
 ## 7. Simulink — le moteur
 
@@ -336,6 +338,7 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E75 | **Fait** (`test_objets_traces`). **Le modèle des objets graphiques** : chaque tracé rend l'objet de sa page — `Bar`, `Area`, `Stem`, `ErrorBar`, `Histogram`, `Histogram2`, `Quiver`, `Contour`, `Rectangle`, `FunctionLine`, `FunctionSurface`… —, avec sa classe, les propriétés communes (`Tag`, `Visible`, `DisplayName`, `HandleVisibility`, `DeleteFcn`…) et les siennes ; changer ses données, ses classes, ses niveaux ou sa fonction refait le dessin ; `xticks([])`, `xticklabels({})` et leurs modes ; `histcounts` et `histcounts2` selon leurs pages ; `accumarray`, qui ignorait en silence la moitié de ses arguments. Restes dans `hors-fonctions.md` | ●●● | L | moyen (tous les tests graphiques) | visible |
 | E76 | **Fait** (`test_place_axes`). **La place d'un axe** : `Position` est la boîte (`[0.13 0.11 0.775 0.815]`), `OuterPosition` ce qui l'entoure (`[0 0 1 1]`), `TightInset`, `PositionConstraint` ; `subplot` et toutes ses formes (`'replace'`, `'align'`, `ax`, `'Position'`, propriétés par paires) ; un axe dans un panneau, un groupe ou un onglet (`axes(p)`, `subplot(…,'Parent',p)`, `ax.Parent = p`), à l'écran aussi ; `InnerPosition` et `TightInset` d'un `uiaxes`. Choix et approximations dans `hors-fonctions.md` | ●● | M | moyen (toutes les images de référence) | visible |
 | E77 | **Fait** (`test_get_set`, `test_textes`). **`get`, `set` et les propriétés des textes** : `get(h)` rend toutes les propriétés, `set(h)` celles qui se règlent et leurs valeurs possibles, `get(h,{…})` et `set(h,{…},{…})` marchent sur plusieurs objets ; `Color`, `FontWeight`, `FontAngle`, `FontName`, `Rotation`, la boîte, `Units` et `Extent` d'un texte, l'aspect d'un titre ou d'une étiquette ; `Value`, `Label`, `Layer`… d'un `xline` ; chaque objet n'a que les propriétés de sa page. Restent les propriétés que MatLibre n'a pas (`hors-fonctions.md`) | ●●● | M | moyen | visible |
+| E78 | **Fait** (`test_mosaiques`). **Les dispositions en tuiles** : `tiledlayout`, `nexttile` et `sgtitle` n'étaient que des ébauches bâties sur `subplot`. `t = tiledlayout(…)` rend un vrai objet (grille fixe, `'flow'`, `'vertical'`, `'horizontal'`, imbriquée, dans un panneau ou un onglet), `TileSpacing`, `Padding`, `TileIndexing`, `nexttile(k,[r c])`, les bords, `ax.Layout`, `cb.Layout.Tile = 'east'`, titre, sous-titre et étiquettes communs ; `sgtitle` a sa place en haut de la figure et `subtitle` son objet (`ax.Subtitle`), avec `TitleHorizontalAlignment`. Choix dans `hors-fonctions.md` | ●●● | M | moyen (la place des axes) | visible |
 
 ## Ordre proposé
 

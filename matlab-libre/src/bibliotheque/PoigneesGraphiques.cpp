@@ -19,6 +19,7 @@
 #include "matlibre/Erreur.h"
 #include "ControlesInternes.h"
 #include "AspectTextes.h"
+#include "Mosaiques.h"
 #include "ObjetsTraces.h"
 #include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
@@ -223,10 +224,9 @@ std::shared_ptr<Figure> figureDe(Interpreteur& it, const Valeur& p) {
 }
 
 std::shared_ptr<Axes> axesDe(Interpreteur& it, const Valeur& p) {
-    auto f = figureDe(it, p);
-    int identifiant = (int)p.champ("NumeroAxe", 0).scal();
-    for (const auto& a : f->axes)
-        if (a && a->identifiant == identifiant) return a;
+    // Un axe, une mosaïque ou un titre commun : les textes des trois se
+    // règlent par la même voie.
+    if (auto a = cadreDe(*figureDe(it, p), (int)p.champ("NumeroAxe", 0).scal())) return a;
     erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
 }
 
@@ -506,7 +506,9 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         double enX, enY;
         parUnite(*a, *figureDe(it, p), enX, enY);
         const double place[4] = {b[0] / enX, b[1] / enY, b[2] / enX, b[3] / enY};
-        imposerPlace(*a, place, !contour);
+        // « Setting this property has no effect when the parent container is a
+        // TiledChartLayout object. »
+        if (!a->mosaique) imposerPlace(*a, place, !contour);
         return true;
     }
     if (memeNom(nom, "PositionConstraint")) {
@@ -517,6 +519,7 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
                    "Invalid value for 'PositionConstraint' property. Specify 'outerposition' "
                    "or 'innerposition'.");
         const bool boite = c == "innerposition";
+        if (a->mosaique) return true;   // sans effet, comme Position
         if (a->application) {
             a->boiteImposee = boite;   // retenue : sa Position reste le contour
             return true;
@@ -535,7 +538,7 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
             u != "centimeters")
             erreur("MATLAB:hg:InvalidProperty",
                    "Units must be 'normalized', 'pixels', 'points', 'inches' or 'centimeters'.");
-        if (u != "normalized" && !a->positionManuelle) {
+        if (u != "normalized" && !a->positionManuelle && !a->mosaique) {
             // La case du découpage suit la figure ; en pixels, l'axe garde
             // la place qu'il a.
             figerPlace(*a, *figureDe(it, p), false);
@@ -545,6 +548,25 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
     }
     if (memeNom(nom, "Title")) {
         a->titre = texteEnLignes(v, a->enLignes["title"]);
+        return true;
+    }
+    if (memeNom(nom, "Subtitle")) {
+        a->sousTitre = texteEnLignes(v, a->enLignes["subtitle"]);
+        return true;
+    }
+    if (memeNom(nom, "TitleHorizontalAlignment")) {
+        const std::string cote = enBas(v.versTexte());
+        if (cote != "center" && cote != "left" && cote != "right")
+            erreur("MATLAB:datatypes:InvalidEnumValueFor",
+                   "Error setting property 'TitleHorizontalAlignment'. Value must be one of: "
+                   "'center', 'left', 'right'.");
+        a->alignementTitre = cote[0];
+        return true;
+    }
+    if (memeNom(nom, "Layout")) {
+        const auto f = figureDe(it, p);
+        ecrireTuile(*f, a->mosaique, a->tuile, v, true);
+        annoncerGrilles(it, f->numero);
         return true;
     }
     if (memeNom(nom, "XLabel")) {
@@ -1407,6 +1429,14 @@ bool ecrireFigure(Interpreteur& it, const Valeur& p, const std::string& nom,
 
 // --- lecture -------------------------------------------------------------
 
+// Le parent d'un axe, qui est aussi celui de sa légende et de sa barre : une
+// disposition en tuiles, un panneau ou un onglet, sinon la figure.
+Valeur parentDeLAxe(const Figure& f, const Axes& a) {
+    if (a.mosaique) return poigneeMosaique(f.numero, a.mosaique);
+    const Controle* c = a.conteneur ? trouverControle(f, a.conteneur) : nullptr;
+    return c ? controles::poigneeControle(f.numero, *c) : poignee(CLASSE_FIGURE, f.numero, 0);
+}
+
 bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     auto a = axesDe(it, p);
     if (memeNom(nom, "CLim")) {
@@ -1567,13 +1597,24 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     // « get(gca,'Title') » rend la poignee du texte, comme MATLAB : c'est
     // sur elle qu'on ecrit ensuite la taille de police.
     if (memeNom(nom, "Title") || memeNom(nom, "XLabel") || memeNom(nom, "YLabel") ||
-        memeNom(nom, "ZLabel")) {
-        const char* cible = memeNom(nom, "XLabel")   ? "xlabel"
+        memeNom(nom, "ZLabel") || memeNom(nom, "Subtitle")) {
+        const char* cible = memeNom(nom, "Subtitle") ? "subtitle"
+                            : memeNom(nom, "XLabel") ? "xlabel"
                             : memeNom(nom, "YLabel") ? "ylabel"
                             : memeNom(nom, "ZLabel") ? "zlabel"
                                                      : "title";
         sortie = poigneeTexte((int)p.champ("NumeroFigure", 0).scal(),
                               (int)p.champ("NumeroAxe", 0).scal(), cible);
+        return true;
+    }
+    if (memeNom(nom, "TitleHorizontalAlignment")) {
+        sortie = Valeur::texte(a->alignementTitre == 'l'   ? "left"
+                               : a->alignementTitre == 'r' ? "right"
+                                                           : "center");
+        return true;
+    }
+    if (memeNom(nom, "Layout")) {
+        sortie = lireTuile(a->mosaique, a->tuile, true);
         return true;
     }
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("axes"); return true; }
@@ -1586,10 +1627,7 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     // rendre son numero obligeait a savoir de quel cote de l'arbre on se
     // trouvait pour lire la suite.
     if (memeNom(nom, "Parent")) {
-        const int numero = (int)p.champ("NumeroFigure", 0).scal();
-        const Controle* c =
-            a->conteneur ? trouverControle(*figureDe(it, p), a->conteneur) : nullptr;
-        sortie = c ? controles::poigneeControle(numero, *c) : poignee(CLASSE_FIGURE, numero, 0);
+        sortie = parentDeLAxe(*figureDe(it, p), *a);
         return true;
     }
     // « get(gca,'Children') » : les courbes de l'axe, la derniere tracee
@@ -1640,16 +1678,25 @@ bool lireFigure(Interpreteur& it, const Valeur& p, const std::string& nom, Valeu
     if (memeNom(nom, "Children")) {
         std::vector<int> identifiants;
         for (auto axe = f->axes.rbegin(); axe != f->axes.rend(); ++axe)
-            if (*axe) identifiants.push_back((*axe)->identifiant);
-        Valeur v = Valeur::structureVide();
-        v.dims = {(int)identifiants.size(), 1};
-        for (std::size_t k = 0; k < identifiants.size(); ++k) {
-            v.poserChamp("NumeroFigure", Valeur::scalaire(f->numero), k);
-            v.poserChamp("NumeroAxe", Valeur::scalaire(identifiants[k]), k);
+            if (*axe && !(*axe)->mosaique) identifiants.push_back((*axe)->identifiant);
+        // Une mosaïque et un titre commun, à leur rang de création.
+        std::vector<int> cadres;
+        for (const auto& c : tousLesCadres(*f))
+            if (c->cadre && !c->mosaique) cadres.push_back(c->identifiant);
+        std::sort(cadres.begin(), cadres.end());
+        for (int c : cadres)
+            identifiants.insert(std::find_if(identifiants.begin(), identifiants.end(),
+                                             [&](int autre) { return autre < c; }),
+                                c);
+        std::vector<Valeur> enfants;
+        for (int e : identifiants) enfants.push_back(poigneeAxe(it, f->numero, e));
+        sortie = controles::tableauPoignees(enfants);
+        if (enfants.empty()) {
+            sortie = Valeur::structureVide();
+            sortie.dims = {0, 1};
+            sortie.classe = Classe::Objet;
+            sortie.nomObjet = CLASSE_AXES;
         }
-        v.classe = Classe::Objet;
-        v.nomObjet = CLASSE_AXES;
-        sortie = v;
         return true;
     }
     return false;
@@ -1750,6 +1797,9 @@ bool ecrireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, co
 bool lireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie);
 bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v);
 bool ecrireParente(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v);
+bool estPoigneeCadre(const Valeur& p);
+bool lireCadre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie);
+bool ecrireCadre(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v);
 
 // L'élément E d'un tableau de poignées d'une même classe.
 Valeur unElement(const Valeur& p, std::size_t e) {
@@ -1794,7 +1844,8 @@ FONCTION(fnSetPoignee) {
     bool ligne = estPoigneeSerie(p);
     bool legende = estPoigneeLegende(p);
     bool barre = estPoigneeBarre(p);
-    if (!axes && !figure && !texte && !ligne && !legende && !barre) return {};
+    const bool cadre = estPoigneeCadre(p);
+    if (!axes && !figure && !texte && !ligne && !legende && !barre && !cadre) return {};
     // « set(h, ...) » sur un tableau de poignees ecrit sur chacune.
     std::size_t combien = ligne ? std::max<std::size_t>(1, p.nelem()) : 1;
     for (std::size_t e = 0; e < combien; ++e) {
@@ -1809,6 +1860,10 @@ FONCTION(fnSetPoignee) {
         }
         for (std::size_t k = 1; k + 1 < args.size(); k += 2) {
             std::string nom = args[k].versTexte();
+            if (cadre) {
+                ecrireCadre(it, cible, nom, args[k + 1]);
+                continue;
+            }
             if (ecrireParente(it, cible, nom, args[k + 1])) continue;
             if (axes) ecrireAxes(it, cible, nom, args[k + 1]);
             else if (texte) ecrireTexte(it, cible, nom, args[k + 1]);
@@ -1821,6 +1876,29 @@ FONCTION(fnSetPoignee) {
     return {};
 }
 
+// Une mosaïque a ses propriétés, et la place et les textes d'un axe ; un titre
+// commun, celles d'un texte.
+bool estPoigneeCadre(const Valeur& p) {
+    return p.nelem() == 1 && (estPoigneeMosaique(p) || estPoigneeTitreCommun(p));
+}
+
+bool lireCadre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
+    if (estPoigneeTitreCommun(p)) return lireTitreCommun(it, p, nom, sortie);
+    return lireMosaique(it, p, nom, sortie) ||
+           (proprieteDeCadre(nom) && lireAxes(it, p, nom, sortie));
+}
+
+bool ecrireCadre(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v) {
+    const bool titre = estPoigneeTitreCommun(p);
+    if (titre ? ecrireTitreCommun(it, p, nom, v)
+              : ecrireMosaique(it, p, nom, v) ||
+                    (proprieteDeCadre(nom) && ecrireAxes(it, p, nom, v)))
+        return true;
+    erreur("MATLAB:hg:InvalidProperty",
+           "Unrecognized property '" + nom + "' for class '" +
+               (titre ? "Text" : "TiledChartLayout") + "'.");
+}
+
 // La legende a ses propres proprietes : sa chaine est la liste de ses
 // entrees, non le titre de l'axe. « String » y rend une cellule quand il
 // y a plusieurs entrees, comme dans MATLAB.
@@ -1828,7 +1906,7 @@ bool lireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, Vale
     auto a = axesDe(it, p);
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("legend"); return true; }
     if (memeNom(nom, "Parent")) {
-        sortie = poignee(CLASSE_FIGURE, figureDe(it, p)->numero, 0);
+        sortie = parentDeLAxe(*figureDe(it, p), *a);
         return true;
     }
     if (memeNom(nom, "Children")) {
@@ -1855,6 +1933,10 @@ bool lireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, Vale
     }
     if (memeNom(nom, "Location")) {
         sortie = Valeur::texte(a->positionLegende);
+        return true;
+    }
+    if (memeNom(nom, "Layout")) {
+        sortie = lireTuile(a->mosaique, a->tuileLegende, false);
         return true;
     }
     if (memeNom(nom, "Orientation")) {
@@ -1897,7 +1979,15 @@ bool ecrireLegende(Interpreteur& it, const Valeur& p, const std::string& nom,
     if (memeNom(nom, "Location")) {
         std::string position = v.versTexte();
         for (auto& c : position) c = (char)std::tolower((unsigned char)c);
-        a->positionLegende = (position == "layout" || position == "none") ? "northeast" : position;
+        a->positionLegende = position == "none" || (position == "layout" && !a->mosaique)
+                                 ? "northeast" : position;
+        return true;
+    }
+    if (memeNom(nom, "Layout")) {
+        const auto f = figureDe(it, p);
+        ecrireTuile(*f, a->mosaique, a->tuileLegende, v, false);
+        if (a->mosaique) a->positionLegende = "layout";
+        annoncerGrilles(it, f->numero);
         return true;
     }
     if (memeNom(nom, "Orientation")) {
@@ -1930,7 +2020,7 @@ bool lireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     auto a = axesDe(it, p);
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("colorbar"); return true; }
     if (memeNom(nom, "Parent")) {
-        sortie = poignee(CLASSE_FIGURE, figureDe(it, p)->numero, 0);
+        sortie = parentDeLAxe(*figureDe(it, p), *a);
         return true;
     }
     if (memeNom(nom, "Children")) {
@@ -1943,6 +2033,10 @@ bool lireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     }
     if (memeNom(nom, "Location")) {
         sortie = Valeur::texte(a->positionBarre);
+        return true;
+    }
+    if (memeNom(nom, "Layout")) {
+        sortie = lireTuile(a->mosaique, a->tuileBarre, false);
         return true;
     }
     // L'etiquette est un texte, comme dans MATLAB : « cb.Label.String = 'T' »
@@ -1994,8 +2088,21 @@ bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom,
                 a->positionBarre = ou;
                 return true;
             }
+        if (ou == "layout" && a->mosaique) {
+            a->positionBarre = ou;
+            return true;
+        }
         erreur("MATLAB:colorbar:InvalidLocation",
                "Invalid location '" + v.versTexte() + "' for a colorbar.");
+    }
+    if (memeNom(nom, "Layout")) {
+        // « cb.Layout.Tile = 'east' » : la barre quitte son axe pour sa tuile,
+        // et Location dit « A tile in a tiled chart layout ».
+        const auto f = figureDe(it, p);
+        ecrireTuile(*f, a->mosaique, a->tuileBarre, v, false);
+        if (a->mosaique) a->positionBarre = "layout";
+        annoncerGrilles(it, f->numero);
+        return true;
     }
     if (memeNom(nom, "Label")) {
         // « cb.Label = 'T' », ou la poignee relue apres « cb.Label.String ».
@@ -2052,6 +2159,7 @@ FONCTION(fnGetPoignee) {
         return {c};
     }
     if (estPoignee(p, CLASSE_AXES) && lireAxes(it, p, nom, sortie)) return {sortie};
+    if (estPoigneeCadre(p) && lireCadre(it, p, nom, sortie)) return {sortie};
     if (estPoigneeEtiquette(p) && lireTexte(it, p, nom, sortie)) return {sortie};
     if (estPoigneeLegende(p) && lireLegende(it, p, nom, sortie)) return {sortie};
     if (estPoigneeBarre(p) && lireBarre(it, p, nom, sortie)) return {sortie};
@@ -2139,18 +2247,54 @@ FONCTION(fnCopier) {
         lancerCreation(it, figure, vers, neufs);
         return {poigneeTraces(figure, *vers, neufs)};
     }
-    if (estPoignee(source, CLASSE_AXES) &&
-        (estPoignee(parent, CLASSE_FIGURE) || parent.aChamp("NumeroControle"))) {
-        const auto de = axesDe(it, source);
+    const bool versConteneur = estPoignee(parent, CLASSE_FIGURE) ||
+                               parent.aChamp("NumeroControle") || estPoigneeMosaique(parent);
+    if (estPoigneeMosaique(source) && versConteneur) {
+        int conteneur = 0, mere = 0;
+        const auto f = conteneurDonne(it, parent, conteneur, &mere);
+        const auto de = mosaiqueDesignee(it, source);
+        for (const auto& a : figureDe(it, source)->axes)
+            if (a && a->application && a->mosaique == de->identifiant)
+                erreur("MATLAB:copyobj:Unsupported",
+                       "Copying a UIAxes object is not supported.");
+        if (question) return {};
+        const int numero =
+            copierMosaique(*figureDe(it, source), *de, *f, conteneur, mere, rappels);
+        return {poigneeMosaique(f->numero, numero)};
+    }
+    if (estPoigneeTitreCommun(source) && versConteneur && !estPoigneeMosaique(parent)) {
         int conteneur = 0;
         const auto f = conteneurDonne(it, parent, conteneur);
+        const auto de = axesDe(it, source);
+        if (question) return {};
+        auto copie = std::make_shared<Axes>(*de);
+        copie->identifiant = f->prochainIdentifiant++;
+        copie->conteneur = conteneur;
+        sansRappels(copie->communes);
+        // Un conteneur n'a qu'un titre commun.
+        if (const auto ancien = titreCommun(*f, conteneur))
+            f->titresCommuns.erase(
+                std::find(f->titresCommuns.begin(), f->titresCommuns.end(), ancien));
+        f->titresCommuns.push_back(copie);
+        return {poigneeTitreCommun(f->numero, copie->identifiant)};
+    }
+    if (estPoignee(source, CLASSE_AXES) && versConteneur) {
+        const auto de = axesDe(it, source);
+        int conteneur = 0, mere = 0;
+        const auto f = conteneurDonne(it, parent, conteneur, &mere);
         if (de->application)
             erreur("MATLAB:copyobj:Unsupported", "Copying a UIAxes object is not supported.");
         if (question) return {};
         auto copie = std::make_shared<Axes>(*de);
         copie->identifiant = f->prochainIdentifiant++;
         copie->conteneur = conteneur;
-        if (de->positionManuelle && de->unites != "normalized") {
+        // Deux figures donnent les mêmes numéros à leurs dispositions.
+        if (mere != de->mosaique || f != figureDe(it, source)) quitterMosaique(*copie);
+        copie->mosaique = mere;
+        // Hors de sa disposition en tuiles, l'axe garde la boîte qu'il y avait.
+        if (de->mosaique && !mere)
+            imposerPlace(*copie, placeAxe(*figureDe(it, source), *de).boite, true);
+        if (!mere && !de->mosaique && de->positionManuelle && de->unites != "normalized") {
             // Mesurée en pixels, sa place ne change pas avec celle du parent.
             double avant[2], apres[2];
             tailleConteneur(*figureDe(it, source), *de, avant);
@@ -2264,6 +2408,14 @@ bool vueGraphique(Interpreteur& it, const Valeur& p, Valeur& vue) {
         noms = {"String", "FontSize", "FontWeight", "FontName", "Color",
                 "HorizontalAlignment", "Position", "Units"};
         lire = lireTexte;
+    } else if (estPoigneeMosaique(p)) {
+        classe = "TiledChartLayout";
+        noms = {"TileArrangement", "GridSize", "Padding", "TileSpacing"};
+        lire = lireCadre;
+    } else if (estPoigneeTitreCommun(p)) {
+        classe = "Text";
+        noms = {"String", "FontSize", "FontWeight", "FontName", "Color", "Interpreter"};
+        lire = lireCadre;
     } else if (estPoigneeLegende(p)) {
         classe = "Legend";
         noms = {"String", "Location", "Orientation", "FontSize", "Position", "Units"};
@@ -2341,9 +2493,8 @@ Valeur poigneeTexteDe(Interpreteur& it, const Axes& a, const std::string& cible)
     // La figure qui porte l'axe : « title(ax1,...) » rend le titre de ax1,
     // même quand l'axe courant est ailleurs.
     for (const auto& kv : it.figures)
-        if (kv.second)
-            for (const auto& b : kv.second->axes)
-                if (b.get() == &a) return poigneeTexte(kv.first, a.identifiant, cible.c_str());
+        if (kv.second && cadreDe(*kv.second, a.identifiant).get() == &a)
+            return poigneeTexte(kv.first, a.identifiant, cible.c_str());
     return poigneeTexteCourant(it, cible);
 }
 
@@ -2365,8 +2516,15 @@ Valeur poigneeTraces(int figure, const Axes& axe, const std::vector<int>& series
     return poigneesDansAxe(figure, axe, series);
 }
 
-std::shared_ptr<Figure> conteneurDonne(Interpreteur& it, const Valeur& parent, int& conteneur) {
+std::shared_ptr<Figure> conteneurDonne(Interpreteur& it, const Valeur& parent, int& conteneur,
+                                       int* mosaique) {
     std::shared_ptr<Figure> f;
+    if (mosaique && estPoigneeMosaique(parent)) {
+        const auto m = mosaiqueDesignee(it, parent);
+        *mosaique = m->identifiant;
+        conteneur = m->conteneur;
+        return figureDe(it, parent);
+    }
     if (!controles::lireParent(it, parent, f, conteneur))
         erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
     return f;
@@ -2441,6 +2599,10 @@ bool supprimerGraphique(Interpreteur& moteur, const Valeur& p) {
             continue;
         }
         int identifiantAxe = (int)p.champ("NumeroAxe", e).scal();
+        if (const auto cadre = cadreDe(*f, identifiantAxe); cadre && cadre->cadre) {
+            if (!p.aChamp("Cible")) supprimerCadre(moteur, numeroFigure, identifiantAxe);
+            continue;
+        }
         std::shared_ptr<Axes> a;
         for (const auto& candidat : f->axes)
             if (candidat && candidat->identifiant == identifiantAxe) a = candidat;
@@ -2470,6 +2632,7 @@ bool supprimerGraphique(Interpreteur& moteur, const Valeur& p) {
                     f->axeCourant = f->axes.empty() ? 0 : (int)f->axes.size() - 1;
                 break;
             }
+        if (a->mosaique) annoncerGrilles(moteur, numeroFigure);
     }
     return true;
 }
@@ -2504,12 +2667,23 @@ bool ecrireParente(Interpreteur& it, const Valeur& p, const std::string& nom, co
     if (!enfants && axe && v.nelem() == 1) {
         // Une autre place dans la même figure : l'axe garde sa Position, qui se
         // compte dans son nouveau parent.
-        int conteneur = 0;
-        const auto f = conteneurDonne(it, v, conteneur);
+        int conteneur = 0, mere = 0;
+        const auto f = conteneurDonne(it, v, conteneur, &mere);
         if (f == figureDe(it, p)) {
+            const auto a = axesDe(it, p);
             const auto avantTailles = taillesConteneurs(*f);
-            axesDe(it, p)->conteneur = conteneur;
+            // « To add one: set the Parent property of the child graphics
+            // object to the TiledChartLayout object » : il y prend la première
+            // tuile ; et il quitte la mosaïque avec la boîte qu'il y avait.
+            if (a->mosaique && !mere) {
+                const PlaceAxe place = placeAxe(*f, *a);
+                imposerPlace(*a, place.boite, true);
+            }
+            if (mere != a->mosaique) quitterMosaique(*a);
+            a->conteneur = conteneur;
+            a->mosaique = mere;
             garderPlacesFixes(*f, avantTailles);
+            annoncerGrilles(it, f->numero);
             return true;
         }
     }
@@ -2562,6 +2736,7 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
     crochetEcrirePropriete = [](Interpreteur& moteur, const Valeur& objet,
                                 const std::string& nom, const Valeur& valeur) {
         const bool ecrite = [&] {
+            if (estPoigneeCadre(objet)) return ecrireCadre(moteur, objet, nom, valeur);
             if (ecrireParente(moteur, objet, nom, valeur)) return true;
             if (estPoigneePointage(objet)) return ecrirePointage(moteur, objet, nom, valeur);
             if (estPoignee(objet, CLASSE_AXES)) return ecrireAxes(moteur, objet, nom, valeur);
@@ -2580,6 +2755,7 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
                               const std::string& nom, Valeur& sortie) {
         if (estPoigneePointage(objet)) return lirePointage(moteur, objet, nom, sortie);
         if (estPoignee(objet, CLASSE_AXES)) return lireAxes(moteur, objet, nom, sortie);
+        if (estPoigneeCadre(objet)) return lireCadre(moteur, objet, nom, sortie);
         if (estPoigneeEtiquette(objet)) return lireTexte(moteur, objet, nom, sortie);
         if (estPoigneeLegende(objet)) return lireLegende(moteur, objet, nom, sortie);
         if (estPoigneeBarre(objet)) return lireBarre(moteur, objet, nom, sortie);

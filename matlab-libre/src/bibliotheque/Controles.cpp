@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "ControlesInternes.h"
+#include "Mosaiques.h"
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
@@ -995,12 +996,18 @@ bool ecrireFigureInterface(Figure& f, const std::string& nom, const Valeur& v) {
 // que les identifiants, tirés d'un même compteur, donnent tout seuls.
 //
 // Ceux du conteneur CONTENEUR, ou de la figure s'il est nul : l'identifiant
-// de chacun, et 0 pour un axe, 1 pour un contrôle.
+// de chacun, et 0 pour un axe, une mosaïque ou un titre commun, 1 pour un
+// contrôle.
 std::vector<std::pair<int, int>> rangerEnfants(const Figure& f, int conteneur) {
     std::vector<std::pair<int, int>> enfants;
     for (const auto& a : f.axes)
-        if (a && !a->application && a->conteneur == conteneur)
+        if (a && !a->application && !a->mosaique && a->conteneur == conteneur)
             enfants.push_back({a->identifiant, 0});
+    for (const auto& m : f.mosaiques)
+        if (m && !m->mosaique && m->conteneur == conteneur)
+            enfants.push_back({m->identifiant, 0});
+    for (const auto& t : f.titresCommuns)
+        if (t && t->conteneur == conteneur) enfants.push_back({t->identifiant, 0});
     for (const auto& c : f.controles)
         if (c.parent == conteneur && c.genre != GenreControle::AppDialogue)
             enfants.push_back({c.identifiant, 1});
@@ -1012,7 +1019,7 @@ std::vector<std::pair<int, int>> rangerEnfants(const Figure& f, int conteneur) {
 Valeur enfantsDuConteneur(const Figure& f, int conteneur, bool premierEnTete) {
     std::vector<Valeur> poignees;
     for (const auto& e : rangerEnfants(f, conteneur))
-        poignees.push_back(e.second == 0 ? poigneeAxe(f.numero, e.first)
+        poignees.push_back(e.second == 0 ? poigneeAxe(f.numero, e.first, classeAxes(f, e.first))
                                          : poigneeControle(f.numero, *trouverControle(f, e.first)));
     if (premierEnTete) std::reverse(poignees.begin(), poignees.end());
     return tableauPoignees(poignees);
@@ -1035,11 +1042,18 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
         if (e.parent == identifiant) enfants.push_back(e.identifiant);
     for (auto e = enfants.rbegin(); e != enfants.rend(); ++e)
         supprimerControle(it, numeroFigure, *e);
-    std::vector<int> axes;
+    std::vector<Valeur> axes;
     for (const auto& a : f->axes)
-        if (a && a->conteneur == identifiant) axes.push_back(a->identifiant);
+        if (a && !a->mosaique && a->conteneur == identifiant)
+            axes.push_back(poigneeAxe(numeroFigure, a->identifiant));
+    for (const auto& t : f->titresCommuns)
+        if (t && t->conteneur == identifiant)
+            axes.push_back(poigneeAxe(numeroFigure, t->identifiant, CLASSE_TITRE_COMMUN));
+    for (const auto& m : f->mosaiques)
+        if (m && !m->mosaique && m->conteneur == identifiant)
+            axes.push_back(poigneeAxe(numeroFigure, m->identifiant, CLASSE_MOSAIQUE));
     for (auto a = axes.rbegin(); a != axes.rend() && precedentSupprimer; ++a)
-        precedentSupprimer(it, poigneeAxe(numeroFigure, *a));
+        precedentSupprimer(it, *a);
     c = trouverControle(*f, identifiant);
     if (!c) return;
     if (f->valeursInterface) {
@@ -1283,9 +1297,7 @@ void supprimerFigure(Interpreteur& it, int numero) {
         supprimerControle(it, numero, *c);
     trouve = it.figures.find(numero);
     if (trouve != it.figures.end() && trouve->second) {
-        const auto axes = trouve->second->axes;
-        for (const auto& a : axes)
-            if (a) prevenirSuppression(it, numero, a);
+        for (const auto& a : tousLesCadres(*trouve->second)) prevenirSuppression(it, numero, a);
     }
     it.figures.erase(numero);
     if (!it.figures.count(it.figureCourante))
@@ -1492,16 +1504,31 @@ void descendantsAxe(const Figure& f, const Axes& a, std::vector<Valeur>& sortie)
     }
 }
 
+// Ceux d'un axe, d'une mosaïque ou d'un titre commun de la figure.
+void descendantsCadre(const Figure& f, int identifiant, int profondeur,
+                      std::vector<Valeur>& sortie) {
+    if (profondeur <= 0) return;
+    if (const auto m = mosaiqueDe(f, identifiant)) {
+        for (int e : enfantsMosaique(f, *m)) {
+            sortie.push_back(poigneeAxe(f.numero, e, classeAxes(f, e)));
+            descendantsCadre(f, e, profondeur - 1, sortie);
+        }
+        return;
+    }
+    for (const auto& a : f.axes)
+        if (a && a->identifiant == identifiant) descendantsAxe(f, *a, sortie);
+}
+
 // Ceux du conteneur CONTENEUR, ou de la figure s'il est nul.
 void descendantsConteneur(const Figure& f, int conteneur, int profondeur,
                           std::vector<Valeur>& sortie) {
     if (profondeur == 0) return;
     for (const auto& e : rangerEnfants(f, conteneur)) {
         const Controle* c = e.second ? trouverControle(f, e.first) : nullptr;
-        sortie.push_back(c ? poigneeControle(f.numero, *c) : poigneeAxe(f.numero, e.first));
-        if ((!c || c->genre == GenreControle::AppAxes) && profondeur > 1)
-            for (const auto& a : f.axes)
-                if (a && a->identifiant == e.first) descendantsAxe(f, *a, sortie);
+        sortie.push_back(c ? poigneeControle(f.numero, *c)
+                           : poigneeAxe(f.numero, e.first, classeAxes(f, e.first)));
+        if (!c || c->genre == GenreControle::AppAxes)
+            descendantsCadre(f, e.first, profondeur - 1, sortie);
         if (c && estConteneur(c->genre))
             descendantsConteneur(f, c->identifiant, profondeur - 1, sortie);
     }
@@ -1560,12 +1587,11 @@ FONCTION(fnDescendants) {
                                                 (int)p.champ("NumeroControle").scal());
             if (c && estConteneur(c->genre))
                 descendantsConteneur(*f->second, c->identifiant, profondeur, sortie);
-        } else if (estClasseAxes(p.nomObjet) && !p.aChamp("NumeroSerie") && profondeur > 0) {
+        } else if ((estClasseAxes(p.nomObjet) || estPoigneeMosaique(p)) &&
+                   !p.aChamp("NumeroSerie")) {
             auto f = it.figures.find((int)p.champ("NumeroFigure").scal());
             if (f == it.figures.end() || !f->second) continue;
-            const int axe = (int)p.champ("NumeroAxe").scal();
-            for (const auto& a : f->second->axes)
-                if (a && a->identifiant == axe) descendantsAxe(*f->second, *a, sortie);
+            descendantsCadre(*f->second, (int)p.champ("NumeroAxe").scal(), profondeur, sortie);
         }
     }
     return {tableauPoignees(sortie)};

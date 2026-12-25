@@ -44,10 +44,27 @@ function H = stackedplot(varargin)
         Y = Y(:);
     end
     n = size(Y, 2);
-    clf;
+    % Dans une tuile (TILEDLAYOUT), les courbes se partagent sa place, au
+    % lieu de celle de la figure.
+    tuile = get(gcf, 'CurrentAxes');
+    if isempty(tuile) || ~isa(tuile.Parent, 'matlab.graphics.layout.TiledChartLayout')
+        tuile = [];
+        clf;
+    else
+        if isstruct(tuile.UserData) && isfield(tuile.UserData, 'stackedplot')
+            delete(tuile.UserData.stackedplot);
+        end
+        cla(tuile, 'reset');
+        tuile.Visible = 'off';
+        pile = matlibre_tuile_partagee(tuile, n, 1);
+    end
     H = [];
     for k = 1:n
-        subplot(n, 1, k);
+        if isempty(tuile)
+            subplot(n, 1, k);
+        else
+            nexttile(pile);
+        end
         H(end + 1) = plot(x, Y(:, k));      %#ok<AGROW>
         if k <= numel(etiquettes)
             ylabel(char(etiquettes{k}));
@@ -57,6 +74,10 @@ function H = stackedplot(varargin)
         if k < n
             xticklabels({});
         end
+    end
+    if ~isempty(tuile)
+        tuile.UserData = struct('stackedplot', pile);
+        set(gcf, 'CurrentAxes', tuile);
     end
     if nargout == 0
         clear H;

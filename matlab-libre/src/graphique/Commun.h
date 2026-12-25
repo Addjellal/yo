@@ -2,7 +2,10 @@
 // l'espace (Espace.cpp) : traits, textes, marqueurs, couleurs des points.
 #pragma once
 
+#include <array>
 #include <functional>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,6 +54,9 @@ void pixelsParUnite(const std::string& unites, const double boite[4], double& en
 void placeEnUnites(const std::string& unites, double x, double y, const double boite[4],
                    double& px, double& py);
 extern const double INTERLIGNE;   // en fraction de la taille
+// La taille d'office du titre commun (« sgtitle »), que sa page laisse au
+// système.
+constexpr double TITRE_COMMUN = 17;
 // L'étiquette d'une graduation : 10 puissance n sur un axe logarithmique.
 std::vector<Morceau> etiquetteGraduation(double v, bool log);
 // L'étiquette de la graduation V, de rang RANG sur l'axe : imposée, ou V.
@@ -125,6 +131,24 @@ bool axeEclaire(const Axes& a);
 void dessinerBulles(Toile& toile, const Serie& s, const double cadre[4],
                     const std::function<bool(double, double, double, double&, double&)>& pixel);
 
+// Un rectangle de la figure, en pixels, l'origine en haut.
+struct Rectangle {
+    double gauche = 0, haut = 0, droite = 0, bas = 0;
+};
+// Où les mosaïques de la figure posent ce qu'elles portent
+// (PlaceMosaiques.cpp) : la boîte de chaque axe et de chaque mosaïque, sous
+// son numéro, et celles des barres de couleurs et des légendes qui ont leur
+// tuile, sous le numéro de leur axe. DEBORDS : ce qui déborde de la boîte d'une
+// mosaïque, ses textes compris ; CACHEES : celles dont le conteneur ne se voit
+// pas.
+struct PlacesMosaiques {
+    std::map<int, Rectangle> boites, barres, legendes;
+    std::map<int, std::array<double, 4>> debords;
+    std::set<int> cachees;
+};
+PlacesMosaiques placerMosaiques(const Figure& figure, const Toile& toile, double largeur,
+                                double hauteur);
+
 // Où un axe pose sa boîte et ce qui l'entoure (PlaceAxes.cpp), en pixels de
 // la figure, l'origine en haut.
 struct Disposition {
@@ -145,9 +169,30 @@ struct Disposition {
     double xLegende = 0, yLegende = 0, largeurLegende = 0, hauteurLegende = 0;
     BarreCouleurs barre;
     double largeurTextesBarre = 0;
+    // La barre et la légende posées dans une tuile à elles (Layout.Tile), ou
+    // sur un bord de la mosaïque : leur rectangle.
+    const Rectangle* tuileBarre = nullptr;
+    const Rectangle* tuileLegende = nullptr;
 };
 Disposition disposerAxe(const Figure& figure, const Axes& a, const Toile& toile, double largeur,
-                        double hauteur);
+                        double hauteur, const PlacesMosaiques& mosaiques);
+// Ce qui déborde de la boîte d'un axe — textes, légende et barre de couleurs
+// posées dehors — à gauche, en bas, à droite et en haut, et la taille de sa
+// barre (en travers) et de sa légende ; TUILE : la taille de la sienne.
+struct Debords {
+    double cotes[4] = {0, 0, 0, 0};
+    double barreDebout = 0, barreCouchee = 0;
+    double legende[2] = {0, 0};
+};
+Debords debordsAxe(const Figure& figure, const Axes& a, const Toile& toile,
+                   const double tuile[2]);
+// Ce que prend le titre commun d'un conteneur (« sgtitle »), en pixels.
+double hauteurTitreCommun(const Figure& figure, int conteneur);
+// La hauteur du sous-titre d'un axe, sous son titre.
+double hauteurSousTitre(const Axes& a);
+// Les textes des mosaïques et les titres communs.
+void dessinerTextesMosaiques(const Figure& figure, Toile& toile, const PlacesMosaiques& places,
+                             double largeur, double hauteur);
 
 // Le dessin d'un axe en perspective (Espace.cpp), dans le cadre donné.
 void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauche, int droite,
