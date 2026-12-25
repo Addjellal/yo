@@ -277,6 +277,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | PR 35 | **Le reste d'E38** : `Simulink.sdi` (passages, signaux, canaux, comparaison avec tolérances, archivage, export), et sa fenêtre (`src/bureau/FenetreInspecteur.cpp`) ; `mlock` et les variables persistantes, `inputname` dans une méthode. |
 | PR 37 | **E73, E74 et E75** : `f(ax, …)` et `'Parent'` pour tous les tracés ; un tracé sans `hold on` remet l'axe à neuf ; chaque tracé rend l'objet de sa page. Une série (`Serie`, dans `include/matlibre/Graphique.h`) porte sa `sorte`, ses propriétés communes et les siennes ; `src/bibliotheque/ObjetsTraces.cpp` tient les classes et les propriétés communes, `ProprietesTraces.cpp` ce que chaque sorte ajoute et refait, `GraduationsAxes.cpp` les graduations. Un objet fait de plusieurs séries (un contour) a une série maîtresse, les autres la nomment (`maitre`). `histcounts`, `histcounts2` et `accumarray` d'après leurs pages. |
 | la suivante | **E77** : `src/bibliotheque/ListeProprietes.cpp` tient la table des propriétés et de leurs valeurs, où `get(h)`, `set(h)` et `set(h,nom)` puisent : une propriété neuve s'y ajoute, et `test_get_set` l'éprouve (chaque valeur annoncée doit s'écrire et se relire). `AspectTextes.cpp` tient l'aspect des textes (`AspectTexte` et `TexteAxe` dans `Graphique.h`). Ce que la page d'un objet n'a pas se refuse : tables de `ProprietesTraces.cpp` (`proprieteAdmise`, `communeAbsente`). |
+| la même | **E76** : `src/graphique/PlaceAxes.cpp` tient toute la place d'un axe — `placeDemandee` (ce que l'axe demande, sans rien mesurer), `disposerAxe` (ce que ses textes, sa légende et sa barre lui laissent), `conteneurAxe` (la zone du panneau qui le porte) ; `dessinerAxe`, `Position`, `OuterPosition` et `TightInset` y puisent, l'écran et l'export donnent donc la même place. Un axe a un `conteneur` ; au bureau, chaque panneau qui en porte a sa `VueFigure`, sous ses contrôles (`poserAxesConteneurs`). |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -616,9 +617,10 @@ de la session suivante.
 
 **Puis, par intérêt :**
 
-0. **E76**, ce qui reste de la revue des tracés du 23 décembre (E73, E74,
-   E75 et E77, faits) : la `Position` d'un axe, qui est ici celle de sa
-   case, et l'axe posé dans un panneau.
+0. **`tiledlayout`, `nexttile` et `sgtitle`** : les deux premiers ne sont
+   que des noms de `subplot` (`t = tiledlayout(…)` ne rend rien, ni
+   `TileSpacing` ni `nexttile([1 2])`), et `sgtitle` prend la place du
+   titre du premier axe. La place d'un axe (E76) permet de les faire.
 1. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
    la couverture (`CodeCoveragePlugin`) et `runInParallel`.
 2. **L'éditeur de masques** à la souris (E41).
