@@ -130,6 +130,16 @@ std::uint64_t melangerTexte(std::uint64_t graine, const std::string& s) {
     return melanger(graine, std::hash<std::string>{}(s));
 }
 
+std::uint64_t melangerAspect(std::uint64_t h, const AspectTexte& t) {
+    for (const auto* e : {&t.couleur, &t.police, &t.graisse, &t.unitesPolice, &t.fond, &t.bord,
+                          &t.trait, &t.unites})
+        h = melangerTexte(h, *e);
+    h = melanger(h, (std::uint64_t)(t.italique + 2 * t.angleDonne));
+    h = melanger(h, (std::uint64_t)(unsigned char)t.horizontal);
+    h = melanger(h, (std::uint64_t)(unsigned char)t.vertical);
+    return melangerReels(h, {t.taille, t.angle, t.epaisseur, t.marge});
+}
+
 std::uint64_t empreinteFigure(const Figure& f) {
     std::uint64_t h = 1469598103934665603ULL;
     h = melanger(h, (std::uint64_t)f.lignes);
@@ -157,6 +167,13 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melangerTexte(h, a->etiquetteX);
         h = melangerTexte(h, a->etiquetteY);
         h = melangerTexte(h, a->etiquetteZ);
+        h = melangerTexte(h, a->fond);
+        for (const auto& e : a->textes) {
+            h = melangerTexte(h, e.first);
+            h = melanger(h, (std::uint64_t)e.second.visible);
+            h = melangerAspect(h, e.second.aspect);
+        }
+        for (const auto& e : a->interpretes) h = melangerTexte(melangerTexte(h, e.first), e.second);
         h = melanger(h, (std::uint64_t)a->grille);
         h = melanger(h, (std::uint64_t)a->tenir);
         h = melanger(h, (std::uint64_t)a->logX);
@@ -195,6 +212,16 @@ std::uint64_t empreinteFigure(const Figure& f) {
             h = melangerTexte(h, s.marqueur);
             h = melangerTexte(h, s.etiquette);
             h = melangerReels(h, {s.epaisseur});
+            // Un texte posé, l'étiquette d'une droite, la couche d'une bande.
+            h = melangerAspect(h, s.aspect);
+            h = melangerTexte(h, s.legendeConstante);
+            h = melanger(h, (std::uint64_t)(unsigned char)s.alignement);
+            h = melanger(h, (std::uint64_t)(unsigned char)s.alignementVertical);
+            h = melanger(h, (std::uint64_t)(s.etiquetteHorizontale + 2 * s.auDessus +
+                                            4 * s.imageDirecte));
+            const auto bord = s.propres.find("edgealpha");
+            if (bord != s.propres.end() && bord->second.estNumerique())
+                h = melangerReels(h, bord->second.re);
             h = melanger(h, (std::uint64_t)s.hauteurImage);
             h = melanger(h, (std::uint64_t)s.largeurImage);
             h = melangerReels(h, s.x);

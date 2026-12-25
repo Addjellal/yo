@@ -394,7 +394,7 @@ assert(~isempty(strfind(matlibre_svg(), 'ici')));
 figure
 plot(1:10);
 xline([2 4 6]);
-assert(numel(strfind(matlibre_svg(), 'stroke-width="1.5"')) >= 3);
+assert(numel(strfind(matlibre_svg(), 'stroke-width="0.5"')) >= 3);
 
 % Les graduations imposees, et leurs etiquettes.
 figure
@@ -583,7 +583,7 @@ end
 assert(all(diff(hauteurs) < 0), 'du haut du texte a son bas, la ligne de base remonte');
 refus = '';
 try, text(1, 1, 'x', 'VerticalAlignment', 'milieu'); catch err, refus = err.identifier; end
-assert(strcmp(refus, 'MATLAB:hg:InvalidProperty'));
+assert(strcmp(refus, 'MATLAB:datatypes:InvalidEnumValueFor'));
 refus = '';
 try, text([1 2], 1, 'x'); catch err, refus = err.message; end
 assert(strcmp(refus, 'Vectors must be the same length.'));
@@ -1276,8 +1276,9 @@ figure;
 poigneesNuage = wordcloud(["chat" "chien" "oiseau" "poisson"], [10 6 3 1]);
 assert(numel(poigneesNuage) == 4);
 assert(strcmp(class(poigneesNuage), 'matlab.graphics.primitive.Text'));
-abscisses = arrayfun(@(p) get(p, 'XData'), poigneesNuage);
-ordonnees = arrayfun(@(p) get(p, 'YData'), poigneesNuage);
+places = cell2mat(get(poigneesNuage, 'Position'));
+abscisses = places(:, 1);
+ordonnees = places(:, 2);
 % Le premier — le plus frequent — est au centre.
 assert(abs(abscisses(1)) < 1e-9 && abs(ordonnees(1)) < 1e-9);
 % Aucun mot n'est pose au meme endroit qu'un autre.

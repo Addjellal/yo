@@ -411,6 +411,7 @@ void facettes(const Figure& figure, const Axes& a, const Serie& s, const Repere&
                 Facette f;
                 f.profondeur = (sp[k00] + sp[k10] + sp[k11] + sp[k01]) / 4;
                 f.opacite = s.opacite;
+                f.opaciteBord = opaciteBord(s);
                 f.epaisseur = s.epaisseur;
                 f.motif = s.style == "none" ? "-" : s.style;
                 // Les termes de la face (lighting flat) : à la normale de la
@@ -569,6 +570,7 @@ void facettes(const Figure& figure, const Axes& a, const Serie& s, const Repere&
         if (fin - debut >= 3) {
             Facette f;
             f.opacite = s.opacite;
+            f.opaciteBord = opaciteBord(s);
             f.epaisseur = s.epaisseur;
             const std::size_t nb = fin - debut;
             std::vector<double> px(nb), py(nb);
@@ -775,6 +777,7 @@ void dessinerFacette(Toile& toile, const Facette& f) {
     const bool contour =
         !f.contourX.empty() && !f.couleurContour.empty() && f.couleurContour != "none";
     Trait bord = trait(f.couleurContour, f.epaisseur, f.motif);
+    bord.opacite = f.opaciteBord;
     // Une face unie et son contour, de même tracé, en un seul polygone :
     // c'est le cas ordinaire, et le fichier reste celui d'avant le dégradé.
     if (f.pieces.size() == 1 && !f.pieces[0].joint && contour &&
@@ -801,7 +804,9 @@ void dessinerFacette(Toile& toile, const Facette& f) {
             lx.push_back(f.segments[k].x1);
             ly.push_back(f.segments[k].y1);
         }
-        toile.polyligne(lx, ly, trait(f.segments[k].couleur, f.epaisseur, f.motif));
+        Trait t = trait(f.segments[k].couleur, f.epaisseur, f.motif);
+        t.opacite = f.opaciteBord;
+        toile.polyligne(lx, ly, t);
     }
 }
 

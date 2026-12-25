@@ -31,6 +31,7 @@ struct Trait {
     double epaisseur = 1;
     std::string motif = "-";
     std::string classe;
+    double opacite = 1;
 };
 
 // Un morceau de texte. L'interpréteur TeX coupe un texte en morceaux :
@@ -60,9 +61,16 @@ struct StyleTexte {
     // En degrés, dans le sens trigonométrique, autour du point d'ancrage :
     // 90 écrit de bas en haut, comme une étiquette d'ordonnées.
     double angle = 0;
-    bool gras = false;
+    bool gras = false, italique = false;
+    std::string police;   // vide : Helvetica
     // Une classe de la feuille de style du SVG (« titre »).
     std::string classe;
+    // La boîte du texte (dessin::ecrireTexte) : son fond, son bord et sa
+    // marge, en pixels.
+    std::string fond = "none";
+    bool borde = false;
+    Trait bord;
+    double marge = 0;
 };
 
 // Où le dessin a posé un axe, et ce qu'il y montre : la boîte en pixels,
@@ -153,6 +161,15 @@ public:
 ImageRVB tramer(int largeur, int hauteur, double echelle,
                 const std::function<void(Toile&)>& dessin);
 
+// Où le dessin pose chaque axe de la figure, sans rien peindre.
+std::vector<CadreAxe> cadresFigure(const Figure& figure);
+
+// Le rectangle [gauche bas largeur hauteur] d'un texte posé par TEXT, sans
+// sa marge, dans l'unité de sa Position ; faux si l'axe n'est pas dessiné.
+bool etendueTextePose(const Figure& figure, const Axes& a, const Serie& s, double sortie[4]);
+// Donne à un texte posé une autre unité (« Units ») : il reste où il est.
+void changerUniteTexte(const Figure& figure, const Axes& a, Serie& s, const std::string& unite);
+
 // Dessine la figure sur la toile, à la taille donnée en pixels.
 void dessinerFigure(const Figure& figure, Toile& toile, int largeur, int hauteur);
 
@@ -167,5 +184,6 @@ std::vector<Morceau> morceauxInterpretes(const std::string& texte,
 // La chasse d'un texte en Helvetica (Arial et Liberation Sans ont les
 // mêmes), d'après les métriques AFM : ce que mesure la toile SVG.
 double largeurHelvetica(const std::string& texte, double taille, bool gras = false);
+double largeurMorceaux(const std::vector<Morceau>& texte, double taille, bool gras);
 
 }  // namespace matlibre

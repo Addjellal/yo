@@ -48,11 +48,34 @@ std::string motif(const std::string& style) {
     return std::string();
 }
 
+std::string opaciteTrait(const Trait& t) {
+    return t.opacite < 1 ? " stroke-opacity=\"" + px(t.opacite) + "\"" : std::string();
+}
+
 std::string traitSVG(const Trait& t) {
     std::string r = " stroke=\"" + t.couleur + "\"";
     if (t.epaisseur != 1) r += " stroke-width=\"" + px(t.epaisseur) + "\"";
-    return r + motif(t.motif);
+    return r + motif(t.motif) + opaciteTrait(t);
 }
+
+// Celle qui ne peint rien : le dessin y dit seulement où il pose les axes.
+class ToileMuette : public Toile {
+public:
+    double largeur(const std::vector<Morceau>& texte, double taille, bool gras) const override {
+        return largeurMorceaux(texte, taille, gras);
+    }
+    void ligne(double, double, double, double, const Trait&) override {}
+    void polyligne(const std::vector<double>&, const std::vector<double>&,
+                   const Trait&) override {}
+    void polygone(const std::vector<double>&, const std::vector<double>&, const std::string&,
+                  double, const Trait*) override {}
+    void rectangle(double, double, double, double, const std::string&, double,
+                   const Trait*) override {}
+    void cercle(double, double, double, const std::string&, const Trait*) override {}
+    void texte(double, double, const std::vector<Morceau>&, const StyleTexte&) override {}
+    void decouper(double, double, double, double) override {}
+    void finDecoupe() override {}
+};
 
 class ToileSVG : public Toile {
 public:
@@ -79,10 +102,7 @@ public:
     }
 
     double largeur(const std::vector<Morceau>& texte, double taille, bool gras) const override {
-        double l = 0;
-        for (const auto& m : texte)
-            l += largeurHelvetica(m.texte, taille * m.echelle, gras || m.gras);
-        return l;
+        return largeurMorceaux(texte, taille, gras);
     }
 
     void ligne(double x1, double y1, double x2, double y2, const Trait& t) override {
@@ -92,7 +112,7 @@ public:
              << px(y2) << "\"";
         if (t.classe.empty())
             out_ << " stroke=\"" << t.couleur << "\" stroke-width=\"" << px(t.epaisseur) << "\""
-                 << motif(t.motif);
+                 << motif(t.motif) << opaciteTrait(t);
         out_ << "/>\n";
     }
 
@@ -111,7 +131,8 @@ public:
         if (chemin.empty()) return;
         chemin.pop_back();
         out_ << "<path d=\"" << chemin << "\" fill=\"none\" stroke=\"" << t.couleur
-             << "\" stroke-width=\"" << px(t.epaisseur) << "\"" << motif(t.motif) << "/>\n";
+             << "\" stroke-width=\"" << px(t.epaisseur) << "\"" << motif(t.motif)
+             << opaciteTrait(t) << "/>\n";
     }
 
     void polygone(const std::vector<double>& x, const std::vector<double>& y,
@@ -131,7 +152,7 @@ public:
         if (fond != "none") out_ << " fill-opacity=\"" << px(opacite) << "\"";
         if (bord)
             out_ << " stroke=\"" << bord->couleur << "\" stroke-width=\"" << px(bord->epaisseur)
-                 << "\"";
+                 << "\"" << motif(bord->motif) << opaciteTrait(*bord);
         else out_ << " stroke=\"none\"";
         out_ << "/>\n";
     }
@@ -167,6 +188,10 @@ public:
         else if (s.ancre == 'r') out_ << " text-anchor=\"end\"";
         if (s.tailleExplicite) out_ << " font-size=\"" << px(s.taille) << "px\"";
         if (s.gras) out_ << " font-weight=\"bold\"";
+        if (s.italique) out_ << " font-style=\"italic\"";
+        // En ligne : la feuille de style l'emporterait sur un attribut.
+        if (!s.police.empty())
+            out_ << " style=\"font-family:'" << echapperXml(s.police) << "',sans-serif\"";
         if (s.angle != 0)
             out_ << " transform=\"rotate(" << px(-s.angle) << " " << px(x) << " " << px(y)
                  << ")\"";
@@ -217,6 +242,21 @@ private:
 };
 
 }  // namespace
+
+double largeurMorceaux(const std::vector<Morceau>& texte, double taille, bool gras) {
+    double l = 0;
+    for (const auto& m : texte)
+        l += largeurHelvetica(m.texte, taille * m.echelle, gras || m.gras);
+    return l;
+}
+
+std::vector<CadreAxe> cadresFigure(const Figure& figure) {
+    std::vector<CadreAxe> cadres;
+    ToileMuette toile;
+    toile.cadres = &cadres;
+    dessinerFigure(figure, toile, figure.largeur, figure.hauteur);
+    return cadres;
+}
 
 std::string rendreSVG(const Figure& figure) {
     ToileSVG toile(figure.largeur, figure.hauteur);

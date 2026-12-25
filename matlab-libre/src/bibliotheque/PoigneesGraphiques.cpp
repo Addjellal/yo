@@ -8,6 +8,8 @@
 // champs cachés, et les crochets de l'interpréteur routent la lecture et
 // l'écriture vers la figure elle-même.
 #include <algorithm>
+#include <array>
+#include <map>
 #include <mutex>
 #include <cmath>
 #include <string>
@@ -16,6 +18,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "ControlesInternes.h"
+#include "AspectTextes.h"
 #include "ObjetsTraces.h"
 #include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
@@ -190,10 +193,14 @@ Valeur tripletDe(const std::string& hex) {
 // C'est ce que montrent les exemples des pages get et findobj de
 // MathWorks : plot(1:10,"Color","red") se relit 1 0 0, MarkerFaceColor
 // 'none'.
+}  // namespace
+
 Valeur couleurLue(const std::string& c) {
     if (!c.empty() && c[0] == '#') return tripletDe(c);
     return Valeur::texte(c);
 }
+
+namespace {
 
 // Un numéro tient lieu de poignée, comme dans MATLAB : 0 est la racine,
 // le numéro d'une figure ouverte, cette figure. Le reste passe tel quel.
@@ -261,6 +268,11 @@ bool vraiDe(const Valeur& v) {
     return v.scal() != 0;
 }
 
+std::string enBas(std::string s) {
+    for (auto& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+
 Valeur marche(bool actif) { return Valeur::texte(actif ? "on" : "off"); }
 
 // Le côté des ordonnées que vise une poignée d'axe : celui qu'elle porte
@@ -268,15 +280,6 @@ Valeur marche(bool actif) { return Valeur::texte(actif ? "on" : "off"); }
 int coteDe(const Axes& a, const Valeur& p) {
     if (p.aChamp("Cote")) return (int)p.champ("Cote", 0).scal();
     return a.deuxOrdonnees ? a.coteActif : 0;
-}
-
-// Un interprète de texte : 'tex', 'latex' ou 'none'.
-std::string interpreteValide(const Valeur& v) {
-    std::string mode = v.versTexte();
-    for (auto& c : mode) c = (char)std::tolower((unsigned char)c);
-    if (mode != "tex" && mode != "latex" && mode != "none")
-        erreur("MATLAB:hg:InvalidInterpreter", "Interpreter must be 'tex', 'latex', or 'none'.");
-    return mode;
 }
 
 void tripletCouleur(const Valeur& v, double sortie[3], const std::string& nom);
@@ -433,6 +436,14 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         return true;
     }
     if (memeNom(nom, "FontSize")) { a->taillePolice = v.scal(); return true; }
+    if (memeNom(nom, "Color")) {   // le fond de la boîte
+        const std::string c = couleurDepuisValeur(v);
+        if (c.empty())
+            erreur("MATLAB:hg:ColorSpec_InvalidSpec",
+                   "Invalid color specification for property 'Color'.");
+        a->fond = c;
+        return true;
+    }
     if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
         auto b = versVecteur(v);
         if (b.size() != 4)
@@ -479,46 +490,22 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         a->etiquetteY = texteEnLignes(v, a->enLignes["ylabel"]);
         return true;
     }
-    if (memeNom(nom, "TitleFontSize")) { a->taillePoliceTitre = v.scal(); return true; }
+    if (memeNom(nom, "TitleFontSize"))
+        return ecrireTexteAxe(*figureDe(it, p), *a, "title", "FontSize", v);
     if (memeNom(nom, "UserData")) { a->donneesUtilisateur = v; return true; }
     if (ecrireCommune(a->communes, nom, v)) return true;
     erreur("MATLAB:hg:InvalidProperty",
            "Unrecognized property '" + nom + "' for class 'Axes'.");
 }
 
-// Le titre, l'etiquette en x, celle en y : trois textes, dont on peut
-// changer la chaine et la taille — c'est ce qu'on fait de « z =
-// title(...) ; set(z,'FontSize',16) ».
+// Le titre et les étiquettes d'un axe : leurs propriétés sont celles d'un
+// texte (AspectTextes.cpp).
 bool ecrireTexte(Interpreteur& it, const Valeur& p, const std::string& nom,
                  const Valeur& v) {
-    auto a = axesDe(it, p);
-    std::string cible = p.champ("Cible", 0).versTexte();
-    if (memeNom(nom, "String")) {
-        std::string texte = texteEnLignes(v, a->enLignes[cible]);
-        if (cible == "xlabel") a->etiquetteX = texte;
-        else if (cible == "ylabel") a->etiquetteY = texte;
-        else if (cible == "colorbarlabel") a->etiquetteBarre = texte;
-        else if (cible == "zlabel") a->etiquetteZ = texte;
-        else if (cible == "ylabeldroite") a->etiquetteYDroite = texte;
-        else a->titre = texte;
-        return true;
-    }
-    if (memeNom(nom, "FontSize")) {
-        if (cible == "title") a->taillePoliceTitre = v.scal();
-        else a->taillePolice = v.scal();
-        return true;
-    }
-    if (memeNom(nom, "Interpreter")) {
-        a->interpretes[cible] = interpreteValide(v);
-        return true;
-    }
-    // Les autres proprietes d'un texte — couleur, police — sont acceptees
-    // sans effet : le rendu n'en a pas encore l'usage, et un script qui
-    // les pose ne doit pas s'arreter pour autant.
-    if (memeNom(nom, "Color") || memeNom(nom, "FontWeight") ||
-        memeNom(nom, "FontName") ||
-        memeNom(nom, "Rotation") || memeNom(nom, "HorizontalAlignment") ||
-        memeNom(nom, "VerticalAlignment") || memeNom(nom, "Position"))
+    if (memeNom(nom, "Type") || memeNom(nom, "Children"))
+        erreur("MATLAB:class:SetProhibited",
+               "Unable to set '" + nom + "', because it is read-only.");
+    if (ecrireTexteAxe(*figureDe(it, p), *axesDe(it, p), p.champ("Cible", 0).versTexte(), nom, v))
         return true;
     erreur("MATLAB:hg:InvalidProperty",
            "Unrecognized property '" + nom + "' for class 'Text'.");
@@ -526,43 +513,23 @@ bool ecrireTexte(Interpreteur& it, const Valeur& p, const std::string& nom,
 
 bool lireTexte(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     auto a = axesDe(it, p);
-    std::string cible = p.champ("Cible", 0).versTexte();
-    if (memeNom(nom, "Interpreter")) {
-        sortie = Valeur::texte(interpreteDe(*a, cible));
-        return true;
-    }
-    if (memeNom(nom, "String")) {
-        auto lignes = a->enLignes.find(cible);
-        sortie = lignesDuTexte(cible == "xlabel"          ? a->etiquetteX
-                               : cible == "ylabel"        ? a->etiquetteY
-                               : cible == "colorbarlabel" ? a->etiquetteBarre
-                               : cible == "zlabel"        ? a->etiquetteZ
-                               : cible == "ylabeldroite"  ? a->etiquetteYDroite
-                                                          : a->titre,
-                               lignes != a->enLignes.end() && lignes->second);
-        return true;
-    }
-    if (memeNom(nom, "FontSize")) {
-        double taille = cible == "title" && a->taillePoliceTitre > 0 ? a->taillePoliceTitre
-                                                                     : a->taillePolice;
-        sortie = Valeur::scalaire(taille);
-        return true;
-    }
+    const auto figure = figureDe(it, p);
+    const std::string cible = p.champ("Cible", 0).versTexte();
     if (memeNom(nom, "Type")) {
         sortie = Valeur::texte("text");
         return true;
     }
     if (memeNom(nom, "Parent")) {
-        const int figure = figureDe(it, p)->numero;
-        sortie = cible == "colorbarlabel" ? poigneeTexte(figure, a->identifiant, "colorbar")
-                                          : poigneeAxe(it, figure, a->identifiant);
+        sortie = cible == "colorbarlabel"
+                     ? poigneeTexte(figure->numero, a->identifiant, "colorbar")
+                     : poigneeAxe(it, figure->numero, a->identifiant);
         return true;
     }
     if (memeNom(nom, "Children")) {
         sortie = aucunObjet();
         return true;
     }
-    return false;
+    return lireTexteAxe(*figure, *a, cible, nom, sortie);
 }
 
 // Une courbe : ce que « set(h,'LineWidth',2) » et « h.Color = 'r' »
@@ -741,6 +708,12 @@ bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v,
         if (mot({"auto", "manual"}) == "auto") {
             s.normalesSommets.clear();
             s.normalesParSommet.clear();
+        } else if (s.normalesSommets.empty()) {
+            // Celles que MatLibre calculait restent, quoi que deviennent les
+            // données.
+            Valeur n;
+            if (lireEclairageSerie(s, "VertexNormals", n) && n.nelem() > 0)
+                return ecrireEclairageSerie(s, "VertexNormals", n, it);
         }
         return true;
     }
@@ -902,6 +875,9 @@ bool reglerFonction(Interpreteur& it, const Valeur& p, Serie& s, const std::stri
 bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
                  const Valeur& v) {
     Serie* s = serieDe(it, p);
+    if (communeAbsente(*s, nom))
+        erreur("MATLAB:hg:InvalidProperty",
+               "Unrecognized property '" + nom + "' for class '" + sorteTrace(*s).nom + "'.");
     if (memeNom(nom, "Visible")) {
         const bool vu = lireMarche(v, "Visible");
         for (auto& autre : axesDe(it, p)->series)
@@ -932,6 +908,10 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
         erreur("MATLAB:hg:InvalidProperty",
                "Unrecognized property '" + nom + "' for class '" + sorteTrace(*s).nom + "'.");
     if (s->genre == GenreTrace::Lumiere) return ecrireLumiere(*s, nom, v);
+    if (s->genre == GenreTrace::Texte &&
+        ecrireTextePose(*figureDe(it, p), *axesDe(it, p), *s, nom, v))
+        return true;
+    if (s->genre == GenreTrace::Constante && ecrireConstante(*s, nom, v)) return true;
     if (s->animee) {
         if (memeNom(nom, "MaximumNumPoints")) {
             const double n = v.estScalaire() ? v.scal() : 0;
@@ -979,17 +959,17 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
                 s->couleurBord = s->modeAretes;
             return true;
         }
-        if (memeNom(nom, "FaceAlpha")) { s->opacite = v.scal(); return true; }
-        if (memeNom(nom, "EdgeAlpha")) return true;
+        for (const char* opacite : {"FaceAlpha", "EdgeAlpha"})
+            if (memeNom(nom, opacite)) {
+                if (v.estTexte() || v.estChaine()) return true;   // 'flat', 'interp', 'texturemap'
+                if (!v.estScalaire() || !(v.scal() >= 0 && v.scal() <= 1))
+                    erreur("MATLAB:hg:InvalidProperty", nom + " must be a number from 0 to 1.");
+                if (opacite[0] == 'F') s->opacite = v.scal();
+                else s->propres["edgealpha"] = Valeur::scalaire(v.scal());
+                return true;
+            }
     }
     if (s->genre == GenreTrace::Constante && s->x.size() >= 2) {   // une bande
-        if (memeNom(nom, "Value")) {
-            const std::vector<double> b = versVecteur(v);
-            if (b.size() != 2)
-                erreur("MATLAB:hg:InvalidProperty", "Value must be a two-element vector.");
-            s->x = b;
-            return true;
-        }
         if (memeNom(nom, "FaceColor") || memeNom(nom, "EdgeColor")) {
             const std::string couleur = couleurDepuisValeur(v);
             if (couleur.empty())
@@ -997,12 +977,14 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
             (memeNom(nom, "FaceColor") ? s->couleur : s->couleurBord) = couleur;
             return true;
         }
-        if (memeNom(nom, "FaceAlpha")) {
-            if (!v.estScalaire() || !(v.scal() >= 0 && v.scal() <= 1))
-                erreur("MATLAB:hg:InvalidProperty", "FaceAlpha must be a number from 0 to 1.");
-            s->opacite = v.scal();
-            return true;
-        }
+        for (const char* opacite : {"FaceAlpha", "EdgeAlpha"})
+            if (memeNom(nom, opacite)) {
+                if (!v.estScalaire() || !(v.scal() >= 0 && v.scal() <= 1))
+                    erreur("MATLAB:hg:InvalidProperty", nom + " must be a number from 0 to 1.");
+                if (opacite[0] == 'F') s->opacite = v.scal();
+                else s->propres["edgealpha"] = Valeur::scalaire(v.scal());
+                return true;
+            }
     }
     if (s->genre == GenreTrace::Surface && (memeNom(nom, "ZData") || memeNom(nom, "CData"))) {
         std::vector<double> valeurs = versVecteur(v);
@@ -1057,6 +1039,15 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
             bords = bordsImage(places, n);
         return true;
     }
+    if (s->genre == GenreTrace::Image && memeNom(nom, "CDataMapping")) {
+        const std::string mode = v.estTexte() || v.estChaine() ? enBas(v.versTexte()) : "";
+        if (mode != "direct" && mode != "scaled")
+            erreur("MATLAB:datatypes:InvalidEnumValueFor",
+                   "Error setting property 'CDataMapping'. Value must be one of: 'direct', "
+                   "'scaled'.");
+        s->imageDirecte = mode == "direct";
+        return true;
+    }
     if (s->genre == GenreTrace::Image && memeNom(nom, "CData")) {
         const int largeur = s->largeurImage, hauteur = s->hauteurImage;
         poserCouleursImage(*s, v);
@@ -1104,22 +1095,7 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
         s->legendeConstante = texteEnLignes(v, s->texteEnLignes);
         return true;
     }
-    if (memeNom(nom, "VerticalAlignment")) {
-        s->alignementVertical = alignementVertical(v);
-        return true;
-    }
     if (memeNom(nom, "Interpreter")) { s->interprete = interpreteValide(v); return true; }
-    if (memeNom(nom, "FontSize")) { s->taillePoliceTexte = v.scal(); return true; }
-    if (memeNom(nom, "Position")) {
-        auto b = versVecteur(v);
-        if (b.size() >= 2) { s->x = {b[0]}; s->y = {b[1]}; }
-        return true;
-    }
-    if (memeNom(nom, "HorizontalAlignment")) {
-        std::string a = v.versTexte();
-        s->alignement = a.empty() ? 'l' : (a[0] == 'c' ? 'c' : (a[0] == 'r' ? 'r' : 'l'));
-        return true;
-    }
     if (memeNom(nom, "MarkerSize")) { s->tailleMarqueur = v.scal(); return true; }
     if (memeNom(nom, "MarkerFaceColor") || memeNom(nom, "MarkerEdgeColor")) {
         std::string couleur;
@@ -1138,6 +1114,7 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
 
 bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     Serie* s = serieDe(it, p);
+    if (communeAbsente(*s, nom)) return false;
     if (memeNom(nom, "Type")) { sortie = Valeur::texte(sorteTrace(*s).type); return true; }
     if (memeNom(nom, "Visible")) { sortie = marche(s->visible); return true; }
     if (memeNom(nom, "AffectAutoLimits")) { sortie = marche(s->compteLimites); return true; }
@@ -1160,6 +1137,9 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     if (lireCommune(s->communes, nom, sortie)) return true;
     if (lirePropre(*s, nom, sortie)) return true;
     if (!proprieteAdmise(*s, nom)) return false;
+    if (s->genre == GenreTrace::Texte &&
+        lireTextePose(*figureDe(it, p), *axesDe(it, p), *s, nom, sortie))
+        return true;
     if (s->genre == GenreTrace::Lumiere) return lireLumiere(it, p, *s, nom, sortie);
     if (s->animee) {
         if (memeNom(nom, "MaximumNumPoints")) {
@@ -1170,7 +1150,10 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             if (memeNom(nom, absente)) return false;
     }
     if (memeNom(nom, "SeriesIndex")) {
-        sortie = Valeur::scalaire(s->rangCouleur);
+        // Une droite, une bande et un texte n'ont pas de rang d'office.
+        const bool sansRang = s->rangCouleur == 0 && (s->genre == GenreTrace::Constante ||
+                                                      s->genre == GenreTrace::Texte);
+        sortie = sansRang ? Valeur::texte("none") : Valeur::scalaire(s->rangCouleur);
         return true;
     }
     // Les bulles de données posées sur la série sont ses enfants.
@@ -1201,6 +1184,7 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             return true;
         }
         if (memeNom(nom, "FaceAlpha")) { sortie = Valeur::scalaire(s->opacite); return true; }
+        if (memeNom(nom, "EdgeAlpha")) { sortie = Valeur::scalaire(opaciteBord(*s)); return true; }
     }
     if (s->genre == GenreTrace::Image) {
         if (memeNom(nom, "XData") || memeNom(nom, "YData")) {
@@ -1231,15 +1215,13 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             return true;
         }
     }
+    if (s->genre == GenreTrace::Constante && lireConstante(*axesDe(it, p), *s, nom, sortie))
+        return true;
     if (s->genre == GenreTrace::Constante && s->x.size() >= 2) {
-        if (memeNom(nom, "Value")) { sortie = Valeur::ligne(s->x); return true; }
         if (memeNom(nom, "FaceColor")) { sortie = couleurLue(s->couleur); return true; }
         if (memeNom(nom, "EdgeColor")) { sortie = couleurLue(s->couleurBord); return true; }
         if (memeNom(nom, "FaceAlpha")) { sortie = Valeur::scalaire(s->opacite); return true; }
-        if (memeNom(nom, "InterceptAxis")) {
-            sortie = Valeur::texte(std::string(1, s->axeConstante));
-            return true;
-        }
+        if (memeNom(nom, "EdgeAlpha")) { sortie = Valeur::scalaire(opaciteBord(*s)); return true; }
     }
     if (memeNom(nom, "MarkerSize")) { sortie = Valeur::scalaire(s->tailleMarqueur); return true; }
     if (memeNom(nom, "MarkerFaceColor")) {
@@ -1277,28 +1259,7 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         sortie = lignesDuTexte(s->legendeConstante, s->texteEnLignes);
         return true;
     }
-    if (memeNom(nom, "HorizontalAlignment")) {
-        sortie = Valeur::texte(s->alignement == 'c' ? "center" : s->alignement == 'r' ? "right"
-                                                                                      : "left");
-        return true;
-    }
-    if (memeNom(nom, "VerticalAlignment")) {
-        const char v = s->alignementVertical;
-        sortie = Valeur::texte(v == 't' ? "top" : v == 'c' ? "cap" : v == 'b' ? "bottom"
-                               : v == 'l' ? "baseline" : "middle");
-        return true;
-    }
     if (memeNom(nom, "Interpreter")) { sortie = Valeur::texte(s->interprete); return true; }
-    if (memeNom(nom, "FontSize")) {
-        sortie = Valeur::scalaire(s->taillePoliceTexte > 0 ? s->taillePoliceTexte : 11.0);
-        return true;
-    }
-    if (memeNom(nom, "Position")) {
-        double x = s->x.empty() ? 0 : s->x[0];
-        double y = s->y.empty() ? 0 : s->y[0];
-        sortie = Valeur::ligne({x, y, 0.0});
-        return true;
-    }
     if (memeNom(nom, "Parent")) {
         sortie = poigneeAxe(it, (int)p.champ("NumeroFigure", 0).scal(),
                             (int)p.champ("NumeroAxe", 0).scal());
@@ -1340,6 +1301,7 @@ bool ecrireFigure(Interpreteur& it, const Valeur& p, const std::string& nom,
     }
     // L'axe courant de la figure (page Figure Properties, CurrentAxes).
     if (memeNom(nom, "CurrentAxes")) {
+        if (v.nelem() == 0 && f->axes.empty()) return true;
         const bool axe = v.classe == Classe::Objet && v.nelem() == 1 &&
                          estClasseAxes(v.nomObjet) && !v.aChamp("NumeroSerie") &&
                          (int)v.champ("NumeroFigure").scal() == f->numero;
@@ -1427,12 +1389,7 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
         sortie = a->donneesUtilisateur;
         return true;
     }
-    // Le fond d'un axe est peint en blanc (Dessin.cpp) ; il ne se règle pas
-    // encore.
-    if (memeNom(nom, "Color")) {
-        sortie = Valeur::ligne({1.0, 1.0, 1.0});
-        return true;
-    }
+    if (memeNom(nom, "Color")) { sortie = couleurLue(a->fond); return true; }
     if (lireGraduations(*a, coteDe(*a, p) == 1 ? 'd' : 'y', nom, sortie)) return true;
     if (memeNom(nom, "XLimMode") || memeNom(nom, "YLimMode") || memeNom(nom, "ZLimMode")) {
         const bool manuel = memeNom(nom, "XLimMode")   ? a->limitesManuellesX
@@ -1692,6 +1649,11 @@ bool ecrireRacine(Interpreteur& it, const std::string& nom, const Valeur& v) {
         it.figureCourante = numero;
         return true;
     }
+    if (memeNom(nom, "Units")) {
+        if (enBas(v.versTexte()) == "pixels") return true;
+        erreur("MATLAB:hg:InvalidProperty", "The Units of the root object can only be 'pixels'.");
+    }
+    if (memeNom(nom, "Tag") && v.nelem() == 0) return true;
     // « set(groot, 'defaultLineLineWidth', 2) » : les valeurs par défaut ne
     // sont pas tenues. On le dit, sans arrêter un programme qui ne fait
     // qu'embellir ses tracés.
@@ -1712,6 +1674,7 @@ bool lireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, Vale
 bool ecrireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v);
 bool lireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie);
 bool ecrireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v);
+bool ecrireParente(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v);
 
 // L'élément E d'un tableau de poignées d'une même classe.
 Valeur unElement(const Valeur& p, std::size_t e) {
@@ -1743,7 +1706,8 @@ FONCTION(fnSetPoignee) {
     }
     if (estPoignee(p, CLASSE_RACINE)) {
         for (std::size_t k = 1; k + 1 < args.size(); k += 2)
-            ecrireRacine(it, args[k].versTexte(), args[k + 1]);
+            if (!ecrireParente(it, p, args[k].versTexte(), args[k + 1]))
+                ecrireRacine(it, args[k].versTexte(), args[k + 1]);
         return {};
     }
     bool axes = estPoignee(p, CLASSE_AXES);
@@ -1770,6 +1734,7 @@ FONCTION(fnSetPoignee) {
         }
         for (std::size_t k = 1; k + 1 < args.size(); k += 2) {
             std::string nom = args[k].versTexte();
+            if (ecrireParente(it, cible, nom, args[k + 1])) continue;
             if (axes) ecrireAxes(it, cible, nom, args[k + 1]);
             else if (texte) ecrireTexte(it, cible, nom, args[k + 1]);
             else if (legende) ecrireLegende(it, cible, nom, args[k + 1]);
@@ -1826,7 +1791,7 @@ bool lireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, Vale
         return true;
     }
     if (memeNom(nom, "Interpreter")) {
-        sortie = Valeur::texte("tex");
+        sortie = Valeur::texte(interpreteDe(*a, "legend"));
         return true;
     }
     return false;
@@ -2399,6 +2364,70 @@ bool supprimerGraphique(Interpreteur& moteur, const Valeur& p) {
     return true;
 }
 
+namespace {
+
+// Parent et Children. Un objet reste chez son parent ; l'ordre des tracés
+// d'un axe est celui de ses enfants, le dernier tracé en tête. Faux pour une
+// autre propriété, ou si l'objet la règle lui-même.
+bool ecrireParente(Interpreteur& it, const Valeur& p, const std::string& nom, const Valeur& v) {
+    const bool enfants = memeNom(nom, "Children");
+    if (!enfants && !memeNom(nom, "Parent")) return false;
+    Valeur actuelle;
+    if (!crochetLirePropriete(it, p, nom, actuelle)) return false;
+    // Des objets se comparent par leurs numéros, dans l'ordre ou non.
+    auto numeros = [](const Valeur& objets) {
+        std::vector<std::array<int, 3>> r;
+        for (std::size_t e = 0; e < objets.nelem(); ++e) {
+            std::array<int, 3> n{0, 0, 0};
+            const char* champs[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie"};
+            for (std::size_t q = 0; q < 3; ++q)
+                if (objets.aChamp(champs[q])) n[q] = (int)objets.champ(champs[q], e).scal();
+            r.push_back(n);
+        }
+        return r;
+    };
+    if (v.nelem() > 0 && v.classe != Classe::Objet) return false;
+    auto avant = numeros(actuelle), apres = numeros(v);
+    const bool axe = estPoignee(p, CLASSE_AXES);
+    if (avant == apres && (!enfants || axe || estPoignee(p, CLASSE_FIGURE))) return true;
+    if (!enfants)
+        erreur("MATLAB:hg:InvalidProperty",
+               "Changing the parent of an object is not supported. Use COPYOBJ, then DELETE.");
+    if (!axe) return false;
+    std::vector<std::array<int, 3>> triAvant = avant, triApres = apres;
+    std::sort(triAvant.begin(), triAvant.end());
+    std::sort(triApres.begin(), triApres.end());
+    if (triAvant != triApres)
+        erreur("MATLAB:hg:InvalidProperty",
+               "Children can only be set to a permutation of itself.");
+    // Les tracés nommés échangent leurs places, chacun avec ceux qui
+    // dépendent de lui ; les autres gardent la leur.
+    auto a = axesDe(it, p);
+    std::vector<std::vector<Serie>> groupes;
+    std::vector<std::size_t> places;
+    for (auto& s : a->series) {
+        if (s.maitre && !groupes.empty() && groupes.back()[0].identifiant == s.maitre) {
+            groupes.back().push_back(std::move(s));
+            continue;
+        }
+        groupes.push_back({std::move(s)});
+    }
+    std::map<int, std::size_t> ou;
+    for (std::size_t g = 0; g < groupes.size(); ++g) ou[groupes[g][0].identifiant] = g;
+    for (const auto& n : avant) places.push_back(ou.at(n[2]));
+    std::sort(places.begin(), places.end());
+    std::vector<std::size_t> ordre(groupes.size());
+    for (std::size_t g = 0; g < ordre.size(); ++g) ordre[g] = g;
+    for (std::size_t k = 0; k < places.size(); ++k)
+        ordre[places[k]] = ou.at(apres[apres.size() - 1 - k][2]);
+    a->series.clear();
+    for (std::size_t g : ordre)
+        for (auto& s : groupes[g]) a->series.push_back(std::move(s));
+    return true;
+}
+
+}  // namespace
+
 void enregistrerPoigneesGraphiques(Interpreteur& it) {
     // Les crochets sont communs au processus, et chaque interpréteur —
     // chaque travailleur d'un parfor — installe sa bibliothèque : ils
@@ -2410,6 +2439,7 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
     crochetEcrirePropriete = [](Interpreteur& moteur, const Valeur& objet,
                                 const std::string& nom, const Valeur& valeur) {
         const bool ecrite = [&] {
+            if (ecrireParente(moteur, objet, nom, valeur)) return true;
             if (estPoigneePointage(objet)) return ecrirePointage(moteur, objet, nom, valeur);
             if (estPoignee(objet, CLASSE_AXES)) return ecrireAxes(moteur, objet, nom, valeur);
             if (estPoigneeEtiquette(objet)) return ecrireTexte(moteur, objet, nom, valeur);

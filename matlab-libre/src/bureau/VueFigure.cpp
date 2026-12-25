@@ -34,12 +34,14 @@ QColor couleurQt(const std::string& texte) {
     return c.isValid() ? c : QColor(Qt::black);
 }
 
-QFont police(double taille, bool gras, bool italique) {
+QFont police(double taille, bool gras, bool italique, const std::string& nom = {}) {
     QFont f;
     // Les métriques d'Helvetica sont celles que le SVG suppose : Arial et
     // Liberation Sans les reprennent.
-    f.setFamilies({QStringLiteral("Helvetica"), QStringLiteral("Arial"),
-                   QStringLiteral("Liberation Sans"), QStringLiteral("DejaVu Sans")});
+    QStringList familles{QStringLiteral("Helvetica"), QStringLiteral("Arial"),
+                         QStringLiteral("Liberation Sans"), QStringLiteral("DejaVu Sans")};
+    if (!nom.empty()) familles.prepend(QString::fromStdString(nom));
+    f.setFamilies(familles);
     f.setPixelSize(std::max(1, (int)std::lround(taille)));
     f.setBold(gras);
     f.setItalic(italique);
@@ -134,7 +136,8 @@ public:
             s.couleur.empty() ? QColor(0x22, 0x22, 0x22) : couleurQt(s.couleur);
         double curseur = depart;
         for (const auto& m : morceaux) {
-            QFont f = police(s.taille * m.echelle, s.gras || m.gras, m.italique);
+            QFont f = police(s.taille * m.echelle, s.gras || m.gras, s.italique || m.italique,
+                             s.police);
             p_.setFont(f);
             p_.setPen(m.couleur.empty() ? couleurTexte : couleurQt(m.couleur));
             // Un exposant monte d'un tiers de la taille, un indice descend
@@ -160,7 +163,9 @@ private:
         // Un trait plus fin qu'un pixel en prend un à l'écran, comme dans
         // MATLAB : un bord de 0,5 peint en demi-teinte devenait gris pâle.
         double l = std::max(t.epaisseur, 1.0);
-        QPen crayon(couleurQt(t.couleur), l);
+        QColor c = couleurQt(t.couleur);
+        c.setAlphaF(std::min(std::max(t.opacite, 0.0), 1.0));
+        QPen crayon(c, l);
         // Les motifs du SVG, en largeurs de trait comme Qt les compte.
         if (t.motif == "--") crayon.setDashPattern({8 / l, 4 / l});
         else if (t.motif == ":") crayon.setDashPattern({2 / l, 3 / l});

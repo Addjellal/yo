@@ -27,9 +27,11 @@ function H = pie3(x, decoller, etiquettes)
     H = pie(x, decoller, etiquettes);
     % L'aplatissement : on ecrase les ordonnees de moitie.
     for k = 1:numel(H)
-        y = get(H(k), 'YData');
-        if ~isempty(y)
-            set(H(k), 'YData', y * 0.55);
+        if strcmp(get(H(k), 'Type'), 'text')
+            place = get(H(k), 'Position');
+            set(H(k), 'Position', [place(1), place(2) * 0.55, place(3)]);
+        else
+            set(H(k), 'YData', get(H(k), 'YData') * 0.55);
         end
     end
     ylim([-0.85 0.85]);

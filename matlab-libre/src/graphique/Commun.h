@@ -29,6 +29,27 @@ std::vector<Morceau> simple(const std::string& texte);
 void ecrireTexte(Toile& toile, double x, double y, const std::string& texte,
                  const std::string& interprete, const StyleTexte& style, char vertical);
 int nombreLignes(const std::string& texte);
+// Le rectangle qu'il occupe, tourné avec lui autour de (X, Y) : gauche,
+// droite, haut et bas comptés depuis ce point, sans la marge.
+using Mesure = std::function<double(const std::vector<Morceau>&, double taille, bool gras)>;
+void etendueTexte(const Mesure& largeur, const std::string& texte,
+                  const std::string& interprete, const StyleTexte& style, char vertical,
+                  double boite[4]);
+// Ce que l'aspect impose au style d'office, et à VERTICAL.
+void appliquerAspect(const AspectTexte& a, StyleTexte& style, char& vertical);
+// Le titre ou l'étiquette CIBLE de l'axe, s'il y en a : STYLE et VERTICAL
+// sont ceux d'office, que son aspect complète.
+void dessinerTexteAxe(Toile& toile, const Axes& a, const std::string& cible, double x, double y,
+                    StyleTexte style, char vertical);
+// Un texte posé par TEXT, ancré au pixel (X, Y), et son style.
+void ecrireTextePose(Toile& toile, const Serie& s, double x, double y);
+void styleTextePose(const Serie& s, StyleTexte& style, char& vertical);
+// Les pixels de l'unité UNITES d'un texte, autre que 'data', en largeur et
+// en hauteur ; et la position (X, Y) dans cette unité, en pixels de la
+// figure. BOITE : gauche, haut, droite et bas de l'axe.
+void pixelsParUnite(const std::string& unites, const double boite[4], double& enX, double& enY);
+void placeEnUnites(const std::string& unites, double x, double y, const double boite[4],
+                   double& px, double& py);
 extern const double INTERLIGNE;   // en fraction de la taille
 // L'étiquette d'une graduation : 10 puissance n sur un axe logarithmique.
 std::vector<Morceau> etiquetteGraduation(double v, bool log);
@@ -81,7 +102,7 @@ struct Facette {
         std::string couleur;
     };
     double profondeur = 0;
-    double opacite = 1;
+    double opacite = 1, opaciteBord = 1;
     std::vector<Piece> pieces;
     std::vector<double> contourX, contourY;
     std::string couleurContour;

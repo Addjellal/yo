@@ -74,33 +74,163 @@ int nombreLignes(const std::string& texte) {
     return 1 + (int)std::count(texte.begin(), texte.end(), '\n');
 }
 
+namespace {
+
+double tailleDe(const StyleTexte& style) {
+    return style.tailleExplicite ? style.taille : style.classe == "titre" ? 15 : 12;
+}
+// La capitale d'Helvetica fait 0,718 de la taille, le jambage 0,207.
+const double CAPITALE = 0.718, JAMBAGE = 0.207;
+
+// La première ligne de base, sous le point d'ancrage.
+double premiereLigne(int n, double taille, char vertical) {
+    const double capitale = CAPITALE * taille, jambage = JAMBAGE * taille;
+    const double reste = (n - 1) * INTERLIGNE * taille;
+    switch (vertical) {
+        case 'm': return (capitale - reste) / 2;
+        case 't': return capitale + jambage;
+        case 'c': return capitale;
+        case 'b': return -jambage - reste;
+        case 'l': return -reste;
+        default: return 0;
+    }
+}
+
+// Chaque ligne de TEXTE.
+template <class F>
+void parLigne(const std::string& texte, F&& faire) {
+    std::size_t debut = 0;
+    for (;;) {
+        const std::size_t fin = std::min(texte.find('\n', debut), texte.size());
+        faire(texte.substr(debut, fin - debut));
+        if (fin == texte.size()) return;
+        debut = fin + 1;
+    }
+}
+
+}  // namespace
+
+void etendueTexte(const Mesure& largeur, const std::string& texte,
+                  const std::string& interprete, const StyleTexte& style, char vertical,
+                  double boite[4]) {
+    const double taille = tailleDe(style);
+    const int n = nombreLignes(texte);
+    double large = 0;
+    parLigne(texte, [&](const std::string& ligne) {
+        large = std::max(large, largeur(morceauxInterpretes(ligne, interprete), taille,
+                                        style.gras));
+    });
+    const double v = premiereLigne(n, taille, vertical);
+    boite[0] = style.ancre == 'c' ? -large / 2 : style.ancre == 'r' ? -large : 0;
+    boite[1] = boite[0] + large;
+    boite[2] = v - (CAPITALE + JAMBAGE) * taille;
+    boite[3] = v + ((n - 1) * INTERLIGNE + JAMBAGE) * taille;
+}
+
+void appliquerAspect(const AspectTexte& a, StyleTexte& style, char& vertical) {
+    const double POINT = 96.0 / 72;
+    if (!a.couleur.empty()) style.couleur = a.couleur;
+    if (!a.police.empty()) style.police = a.police;
+    if (!a.graisse.empty()) style.gras = a.graisse == "bold";
+    if (a.italique) style.italique = true;
+    if (a.taille > 0) {
+        style.taille = a.taille;
+        style.tailleExplicite = true;
+    }
+    if (a.angleDonne) style.angle = a.angle;
+    if (a.horizontal) style.ancre = a.horizontal;
+    if (a.vertical) vertical = a.vertical;
+    style.fond = a.fond;
+    style.borde = a.bord != "none" && a.trait != "none";
+    style.bord = trait(a.bord, a.epaisseur * POINT, a.trait);
+    style.marge = a.marge * POINT;
+}
+
+void pixelsParUnite(const std::string& unites, const double boite[4], double& enX, double& enY) {
+    enX = enY = 1;
+    if (unites == "normalized") {
+        enX = boite[2] - boite[0];
+        enY = boite[3] - boite[1];
+    } else if (unites == "points") {
+        enX = enY = 96.0 / 72;
+    } else if (unites == "inches") {
+        enX = enY = 96;
+    } else if (unites == "centimeters") {
+        enX = enY = 96 / 2.54;
+    } else if (unites == "characters") {   // comme pour les contrôles
+        enX = 5;
+        enY = 13;
+    }
+}
+
+void placeEnUnites(const std::string& unites, double x, double y, const double boite[4],
+                   double& px, double& py) {
+    double enX, enY;
+    pixelsParUnite(unites, boite, enX, enY);
+    px = boite[0] + x * enX;
+    py = boite[3] - y * enY;
+}
+
+Mesure mesureDe(const Toile& toile) {
+    return [&toile](const std::vector<Morceau>& texte, double taille, bool gras) {
+        return toile.largeur(texte, taille, gras);
+    };
+}
+
 void ecrireTexte(Toile& toile, double x, double y, const std::string& texte,
                  const std::string& interprete, const StyleTexte& style, char vertical) {
-    const double taille = style.tailleExplicite ? style.taille
-                          : style.classe == "titre" ? 15 : 12;
+    if (texte.empty()) return;
+    const double taille = tailleDe(style);
     const double pas = INTERLIGNE * taille;
-    const int n = nombreLignes(texte);
-    // La capitale d'Helvetica fait 0,718 de la taille, le jambage 0,207.
-    const double capitale = 0.718 * taille, jambage = 0.207 * taille;
-    double v = 0;   // la première ligne de base, sous le point d'ancrage
-    switch (vertical) {
-        case 'm': v = (capitale - (n - 1) * pas) / 2; break;
-        case 't': v = capitale + jambage; break;
-        case 'c': v = capitale; break;
-        case 'b': v = -jambage - (n - 1) * pas; break;
-        case 'l': v = -(n - 1) * pas; break;
-        default: break;
-    }
+    double v = premiereLigne(nombreLignes(texte), taille, vertical);
     const double angle = style.angle * PI / 180;
-    std::size_t debut = 0;
-    for (int k = 0; k < n; ++k, v += pas) {
-        const std::size_t fin = std::min(texte.find('\n', debut), texte.size());
-        const std::string ligne = texte.substr(debut, fin - debut);
-        debut = fin + 1;
+    if (style.fond != "none" || style.borde) {
+        double b[4];
+        etendueTexte(mesureDe(toile), texte, interprete, style, vertical, b);
+        const double us[4] = {b[0] - style.marge, b[1] + style.marge, b[1] + style.marge,
+                              b[0] - style.marge};
+        const double vs[4] = {b[2] - style.marge, b[2] - style.marge, b[3] + style.marge,
+                              b[3] + style.marge};
+        std::vector<double> xs, ys;
+        for (int k = 0; k < 4; ++k) {
+            xs.push_back(x + us[k] * std::cos(angle) + vs[k] * std::sin(angle));
+            ys.push_back(y - us[k] * std::sin(angle) + vs[k] * std::cos(angle));
+        }
+        toile.polygone(xs, ys, style.fond, 1, style.borde ? &style.bord : nullptr);
+    }
+    if (style.couleur == "none") return;
+    parLigne(texte, [&](const std::string& ligne) {
         if (!ligne.empty())
             toile.texte(x + v * std::sin(angle), y + v * std::cos(angle),
                         morceauxInterpretes(ligne, interprete), style);
-    }
+        v += pas;
+    });
+}
+
+void dessinerTexteAxe(Toile& toile, const Axes& a, const std::string& cible, double x, double y,
+                    StyleTexte style, char vertical) {
+    const TexteAxe& t = texteAxeDe(a, cible);
+    if (!t.visible) return;
+    appliquerAspect(t.aspect, style, vertical);
+    ecrireTexte(toile, x, y, chaineTexteAxe(const_cast<Axes&>(a), cible), interpreteDe(a, cible),
+                style, vertical);
+}
+
+void styleTextePose(const Serie& s, StyleTexte& style, char& vertical) {
+    style.taille = 11;
+    style.tailleExplicite = true;
+    style.ancre = s.alignement;
+    style.couleur = s.couleur;
+    vertical = s.alignementVertical;
+    appliquerAspect(s.aspect, style, vertical);
+}
+
+void ecrireTextePose(Toile& toile, const Serie& s, double x, double y) {
+    if (!std::isfinite(x) || !std::isfinite(y)) return;
+    StyleTexte st;
+    char vertical;
+    styleTextePose(s, st, vertical);
+    ecrireTexte(toile, x, y, s.legendeConstante, s.interprete, st, vertical);
 }
 
 std::vector<Morceau> simple(const std::string& texte) {
@@ -234,6 +364,76 @@ namespace {
 // pixels du bord de la boîte. Ses graduations et leurs textes sont du côté
 // opposé à la boîte quand elle est dehors, du côté du centre quand elle
 // est dedans ; son étiquette au-delà.
+// Le bord d'une barre, d'une aire, d'un polygone.
+Trait traitBord(const Serie& s, const std::string& couleur) {
+    Trait t = trait(couleur, s.epaisseur, s.style);
+    t.opacite = opaciteBord(s);
+    return t;
+}
+
+// Une droite constante (xline, yline) à la place P, avec son étiquette
+// (page ConstantLine Properties). « Aligned », celle d'une verticale se lit
+// de bas en haut ; au milieu de la droite, elle la coupe. BOITE : gauche,
+// haut, droite et bas de l'axe.
+void dessinerDroite(Toile& toile, const Serie& s, double p, const double boite[4]) {
+    if (!std::isfinite(p)) return;
+    const bool verticale = s.axeConstante == 'x';
+    Trait t = trait(s.couleur, s.epaisseur, s.style);
+    t.opacite = s.opacite;
+    const double debut = verticale ? boite[1] : boite[0], fin = verticale ? boite[3] : boite[2];
+    auto segment = [&](double a, double b) {
+        if (!(b > a)) return;
+        if (verticale) toile.ligne(p, a, p, b, t);
+        else toile.ligne(a, p, b, p, t);
+    };
+    if (s.legendeConstante.empty() || s.style == "none") {
+        segment(debut, fin);
+        if (s.legendeConstante.empty()) return;
+    }
+    StyleTexte st;
+    char vertical = 'm';
+    st.couleur = s.couleur;
+    AspectTexte aspect = s.aspect;
+    const char h = aspect.horizontal ? aspect.horizontal : 'r';
+    const char v = aspect.vertical ? aspect.vertical : 't';
+    const double bord = 4;
+    double x, y;
+    if (verticale) {
+        const bool alignee = !s.etiquetteHorizontale;
+        x = h == 'c' ? p : h == 'r' ? p + bord : p - bord;
+        y = v == 'm' ? (boite[1] + boite[3]) / 2 : v == 't' ? boite[1] + bord : boite[3] - bord;
+        if (alignee) {
+            st.angle = 90;
+            aspect.horizontal = v == 'm' ? 'c' : v == 't' ? 'r' : 'l';
+            aspect.vertical = h == 'c' ? 'm' : h == 'r' ? 't' : 'b';
+        } else {
+            aspect.horizontal = h == 'c' ? 'c' : h == 'r' ? 'l' : 'r';
+            aspect.vertical = v;
+        }
+    } else {
+        x = h == 'c' ? (boite[0] + boite[2]) / 2 : h == 'r' ? boite[2] - bord : boite[0] + bord;
+        y = p;
+        aspect.horizontal = h;
+        aspect.vertical = v == 'm' ? 'm' : v == 't' ? 'b' : 't';
+    }
+    appliquerAspect(aspect, st, vertical);
+    if (s.style != "none") {
+        // La place de l'étiquette sur la droite, quand elle la coupe.
+        double b[4], a = fin, c = fin;
+        if (verticale ? h == 'c' : v == 'm') {
+            etendueTexte(mesureDe(toile), s.legendeConstante, s.interprete, st, vertical, b);
+            const bool debout = verticale && st.angle != 0;
+            a = verticale ? y + (debout ? -b[1] : b[2]) : x + b[0];
+            c = verticale ? y + (debout ? -b[0] : b[3]) : x + b[1];
+            a = std::min(std::max(a - bord, debut), fin);
+            c = std::min(std::max(c + bord, debut), fin);
+        }
+        segment(debut, a);
+        segment(c, fin);
+    }
+    ecrireTexte(toile, x, y, s.legendeConstante, s.interprete, st, vertical);
+}
+
 // Les barres d'erreur d'un « errorbar » : d'un bout à l'autre des écarts,
 // un trait en travers à chaque bout (CapSize, en points). Le style de trait
 // du tracé ne vaut que pour la ligne : elles sont pleines (page errorbar).
@@ -308,9 +508,7 @@ void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int 
             stEtiquette.angle = 90;
             double x = textesADroite ? x0 + bande + 7 + largeurTextes + 16
                                      : x0 - 7 - largeurTextes - 4;
-            toile.texte(x, (y0 + y1) / 2,
-                        morceauxInterpretes(a.etiquetteBarre, interpreteDe(a, "colorbarlabel")),
-                        stEtiquette);
+            dessinerTexteAxe(toile, a, "colorbarlabel", x, (y0 + y1) / 2, stEtiquette, 'p');
         }
     } else {
         const double xg = dehors ? gauche : gauche + 8, xd = dehors ? droite : droite - 8;
@@ -339,9 +537,8 @@ void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int 
             }
         }
         if (!a.etiquetteBarre.empty())
-            toile.texte((xg + xd) / 2, textesDessous ? y0 + bande + 34 : y0 - 25,
-                        morceauxInterpretes(a.etiquetteBarre, interpreteDe(a, "colorbarlabel")),
-                        stEtiquette);
+            dessinerTexteAxe(toile, a, "colorbarlabel", (xg + xd) / 2,
+                           textesDessous ? y0 + bande + 34 : y0 - 25, stEtiquette, 'p');
     }
     toile.finGroupe();
 }
@@ -388,15 +585,22 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         descenteX = std::max(0.0, plusLarge * std::sin(angle) + 12 * std::cos(angle) - 12);
         bas -= (int)std::ceil(descenteX);
     }
-    // Un titre ou une étiquette de plusieurs lignes prend leur place à la boîte.
-    auto enPlus = [](const std::string& texte, double taille) {
-        return (int)std::ceil((nombreLignes(texte) - 1) * INTERLIGNE * taille);
+    // Un titre ou une étiquette de plusieurs lignes, ou plus grand que
+    // d'office, prend leur place à la boîte.
+    auto grandi = [&a](const char* cible, double office) {
+        return std::max(0.0, texteAxeDe(a, cible).aspect.taille - office);
     };
-    haut += enPlus(a.titre, a.taillePoliceTitre > 0 ? a.taillePoliceTitre : 15);
+    auto enPlus = [&](const std::string& texte, const char* cible, double office) {
+        if (texte.empty()) return 0;
+        const double impose = texteAxeDe(a, cible).aspect.taille;
+        return (int)std::ceil((nombreLignes(texte) - 1) * INTERLIGNE *
+                                  (impose > 0 ? impose : office) + grandi(cible, office));
+    };
+    haut += enPlus(a.titre, "title", 15);
     if (a.axesVisibles && !vueEspace(a)) {
-        bas -= enPlus(a.etiquetteX, 12);
-        gauche += enPlus(a.etiquetteY, 12);
-        if (a.deuxOrdonnees) droite -= enPlus(a.etiquetteYDroite, 12);
+        bas -= enPlus(a.etiquetteX, "xlabel", 12);
+        gauche += enPlus(a.etiquetteY, "ylabel", 12);
+        if (a.deuxOrdonnees) droite -= enPlus(a.etiquetteYDroite, "ylabeldroite", 12);
     }
     if (droite <= gauche + 10 || bas <= haut + 10) return;
     int hautTitre = haut;
@@ -563,7 +767,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         // disparaissent ; les courbes, elles, restent.
         if (a.axesVisibles) {
             Trait cadre = trait("#222", 1);
-            toile.rectangle(gauche, haut, droite - gauche, bas - haut, "white", 1.0, &cadre);
+            toile.rectangle(gauche, haut, droite - gauche, bas - haut,
+                            a.fond == "#FFFFFF" ? "white" : a.fond, 1.0, &cadre);
         }
 
         // Les graduations imposées par « ax.XTick = [...] » l'emportent sur
@@ -627,7 +832,16 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         }
 
         toile.decouper(gauche, haut, droite - gauche, bas - haut);
-        for (const auto& serie : a.series) {
+        // Une droite ou une bande constante passe sous le reste, ou dessus
+        // (« Layer » 'bottom' et 'top').
+        std::vector<const Serie*> ordre;
+        for (int couche = 0; couche < 3; ++couche)
+            for (const auto& s : a.series)
+                if ((s.genre != GenreTrace::Constante ? 1 : s.auDessus ? 2 : 0) == couche)
+                    ordre.push_back(&s);
+        const double cadreBoite[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
+        for (const Serie* une : ordre) {
+            const Serie& serie = *une;
             // Une série indexée — un niveau de contour, un polygone de couleur
             // numérique — prend sa couleur dans la palette. Elle est courte : on
             // la copie pour lui poser cette couleur, et l'on ne copie pas les
@@ -656,7 +870,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                     p0 = std::max(p0, debut);
                     p1 = std::min(p1, fin);
                     if (p1 <= p0) continue;
-                    const Trait bord = trait(s.couleurBord, s.epaisseur, s.style);
+                    const Trait bord = traitBord(s, s.couleurBord);
                     const Trait* contour = s.couleurBord == "none" ? nullptr : &bord;
                     if (s.couleur == "none" && !contour) continue;
                     const double voile = s.couleur == "none" ? 0 : s.opacite;
@@ -665,30 +879,22 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                     else toile.rectangle(gauche, p0, droite - gauche, p1 - p0, fond, voile, contour);
                     continue;
                 }
-                double px = s.axeConstante == 'x' ? ex.versPixel(s.x[0]) : gauche;
-                double py = s.axeConstante == 'y' ? ey.versPixel(s.x[0]) : haut;
-                Trait t = trait(s.couleur, s.epaisseur, s.style);
-                if (s.axeConstante == 'x') toile.ligne(px, haut, px, bas, t);
-                else toile.ligne(gauche, py, droite, py, t);
-                if (!s.legendeConstante.empty()) {
-                    StyleTexte st;
-                    st.couleur = s.couleur;
-                    st.ancre = s.axeConstante == 'x' ? 'l' : 'r';
-                    toile.texte(s.axeConstante == 'x' ? px + 4 : droite - 4,
-                                s.axeConstante == 'x' ? haut + 14 : py - 4,
-                                morceauxInterpretes(s.legendeConstante, s.interprete), st);
-                }
+                dessinerDroite(toile, s, (s.axeConstante == 'x' ? ex : ey).versPixel(s.x[0]),
+                               cadreBoite);
                 continue;
             }
             if (s.genre == GenreTrace::Texte) {
                 if (s.x.empty() || s.y.empty()) continue;
-                StyleTexte st;
-                st.taille = s.taillePoliceTexte > 0 ? s.taillePoliceTexte : 11.0;
-                st.tailleExplicite = true;
-                st.ancre = s.alignement;
-                st.couleur = s.couleur;
-                ecrireTexte(toile, ex.versPixel(s.x[0]), ey.versPixel(s.y[0]),
-                            s.legendeConstante, s.interprete, st, s.alignementVertical);
+                double px = ex.versPixel(s.x[0]), py = ey.versPixel(s.y[0]);
+                if (s.aspect.unites != "data")
+                    placeEnUnites(s.aspect.unites, s.x[0], s.y[0], cadreBoite, px, py);
+                // Clipping, 'off' d'office : le texte déborde de la boîte.
+                const auto coupe = s.communes.autres.find("clipping");
+                const bool coupee =
+                    coupe != s.communes.autres.end() && coupe->second.versTexte() == "on";
+                if (!coupee) toile.finDecoupe();
+                ecrireTextePose(toile, s, px, py);
+                if (!coupee) toile.decouper(gauche, haut, droite - gauche, bas - haut);
                 continue;
             }
             if (s.genre == GenreTrace::Surface ||
@@ -746,7 +952,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                         auto mode = [&](const std::string& m2) {
                             return m2 == "flat" || m2 == "interp" ? couleurFace : m2;
                         };
-                        Trait bord = trait(mode(s.modeAretes), s.epaisseur, s.style);
+                        const Trait bord = traitBord(s, mode(s.modeAretes));
                         toile.polygone(px, py, mode(s.modeFaces), s.opacite, &bord);
                     }
                     ++rang;
@@ -780,8 +986,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 }
                 // Comme dans MATLAB, le bord d'un « fill » ou d'une « area » est
                 // noir tant qu'EdgeColor ne dit pas autre chose.
-                Trait bord = trait(s.couleurBord.empty() ? std::string("#000000") : s.couleurBord,
-                                   s.epaisseur, s.style);
+                const Trait bord =
+                    traitBord(s, s.couleurBord.empty() ? std::string("#000000") : s.couleurBord);
                 toile.polygone(px, py, s.couleur, s.opacite, &bord);
                 continue;
             }
@@ -832,9 +1038,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 // ligne de base, ramené dans le cadre. Des barres couchées
                 // échangent les deux axes.
                 const double demi = s.largeurBarre / 2 * ecartBarres(s.x);
-                const Trait bord = trait(
-                    s.couleurBord.empty() ? std::string("#000000") : s.couleurBord, s.epaisseur,
-                    s.style);
+                const Trait bord =
+                    traitBord(s, s.couleurBord.empty() ? std::string("#000000") : s.couleurBord);
                 const double basY = s.couchees ? xmin : ymin, hautY = s.couchees ? xmax : ymax;
                 auto pixelX = [&](double v) { return s.couchees ? ey.versPixel(v)
                                                                 : ex.versPixel(v); };
@@ -997,34 +1202,33 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         dessinerBarre(toile, a, barre, gauche, droite, haut, bas, fx * L, descenteX,
                       largeurTextesBarre);
 
-    if (!a.titre.empty()) {
+    {
         StyleTexte st;
         st.classe = "titre";
         st.ancre = 'c';
         // Gras, comme les titres de MATLAB.
         st.gras = true;
-        st.taille = a.taillePoliceTitre > 0 ? a.taillePoliceTitre : 15;
-        st.tailleExplicite = a.taillePoliceTitre > 0;
-        ecrireTexte(toile, (gauche + droite) / 2, hautTitre - 14, a.titre,
-                    interpreteDe(a, "title"), st, 'l');
+        st.taille = 15;
+        dessinerTexteAxe(toile, a, "title", (gauche + droite) / 2, hautTitre - 14, st, 'l');
     }
     // MATLAB garde le titre sous « axis off », mais pas les étiquettes des
     // axes : elles nomment ce qui n'est plus dessiné.
-    if (!a.etiquetteX.empty() && a.axesVisibles && !espace) {
+    if (a.axesVisibles && !espace) {
         StyleTexte st;
         st.ancre = 'c';
-        ecrireTexte(toile, (gauche + droite) / 2, bas + 36 + descenteX, a.etiquetteX,
-                    interpreteDe(a, "xlabel"), st, 'p');
+        dessinerTexteAxe(toile, a, "xlabel", (gauche + droite) / 2,
+                       bas + 36 + descenteX + 0.8 * grandi("xlabel", 12), st, 'p');
     }
-    if (deuxOrdonnees && !a.etiquetteYDroite.empty() && a.axesVisibles) {
+    if (deuxOrdonnees && a.axesVisibles) {
         StyleTexte st;
         st.ancre = 'c';
         st.angle = 90;
         st.couleur = couleurCote(a, 1);
-        ecrireTexte(toile, droite + 8 + largeurDroite + 20, (haut + bas) / 2,
-                    a.etiquetteYDroite, interpreteDe(a, "ylabeldroite"), st, 'p');
+        dessinerTexteAxe(toile, a, "ylabeldroite",
+                       droite + 8 + largeurDroite + 20 + 0.8 * grandi("ylabeldroite", 12),
+                       (haut + bas) / 2, st, 'p');
     }
-    if (!a.etiquetteY.empty() && a.axesVisibles && !espace) {
+    if (a.axesVisibles && !espace) {
         StyleTexte st;
         st.ancre = 'c';
         st.angle = 90;
@@ -1032,8 +1236,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         // légende ou une barre de couleurs à l'ouest l'ont décalée.
         const double xEtiquetteY = std::min(gauche - 46.0, gauche - largeurEtiquettesY - 20);
         if (deuxOrdonnees) st.couleur = couleurCote(a, 0);
-        ecrireTexte(toile, xEtiquetteY, (haut + bas) / 2, a.etiquetteY,
-                    interpreteDe(a, "ylabel"), st, 'l');
+        dessinerTexteAxe(toile, a, "ylabel", xEtiquetteY, (haut + bas) / 2, st, 'l');
     }
 
     if (entrees.empty()) return;
@@ -1138,6 +1341,86 @@ void dessinerFigure(const Figure& figure, Toile& toile, int largeur, int hauteur
         if (!axesPtr) continue;
         dessinerAxe(figure, *axesPtr, toile, largeur, hauteur, ++indiceAxe);
     }
+}
+
+namespace {
+
+// L'axe A tel que le dessin le pose, et l'ancre du texte S en pixels.
+bool ancrePosee(const Figure& figure, const Axes& a, const Serie& s, CadreAxe& cadre,
+                double boite[4], double& px, double& py) {
+    if (s.x.empty() || s.y.empty()) return false;
+    bool vu = false;
+    for (const CadreAxe& c : cadresFigure(figure))
+        if (c.identifiant == a.identifiant) {
+            cadre = c;
+            vu = true;
+        }
+    if (!vu) return false;
+    boite[0] = cadre.gauche;
+    boite[1] = cadre.haut;
+    boite[2] = cadre.droite;
+    boite[3] = cadre.bas;
+    if (s.aspect.unites != "data") {
+        placeEnUnites(s.aspect.unites, s.x[0], s.y[0], boite, px, py);
+        return true;
+    }
+    return pixelDuPoint(cadre, s.x[0], s.y[0], s.z.empty() ? 0 : s.z[0], px, py, s.cote == 1);
+}
+
+// Un point de la figure dans l'unité UNITES d'un texte.
+void versUnite(const std::string& unites, const CadreAxe& cadre, const double boite[4],
+               double px, double py, double sortie[3]) {
+    sortie[2] = 0;
+    if (unites == "data") {
+        pointDuPixel(cadre, px, py, sortie);
+        return;
+    }
+    double enX, enY;
+    pixelsParUnite(unites, boite, enX, enY);
+    sortie[0] = (px - boite[0]) / enX;
+    sortie[1] = (boite[3] - py) / enY;
+}
+
+}  // namespace
+
+bool etendueTextePose(const Figure& figure, const Axes& a, const Serie& s, double sortie[4]) {
+    CadreAxe cadre;
+    double boite[4], x, y;
+    if (!ancrePosee(figure, a, s, cadre, boite, x, y)) return false;
+    StyleTexte st;
+    char vertical;
+    styleTextePose(s, st, vertical);
+    double b[4];
+    etendueTexte(largeurMorceaux, s.legendeConstante, s.interprete, st, vertical, b);
+    const double angle = st.angle * PI / 180;
+    double bas[2] = {INFINITY, INFINITY}, haut[2] = {-INFINITY, -INFINITY};
+    for (int k = 0; k < 4; ++k) {
+        const double u = b[k % 2], v = b[2 + k / 2];
+        double p[3];
+        versUnite(s.aspect.unites, cadre, boite, x + u * std::cos(angle) + v * std::sin(angle),
+                  y - u * std::sin(angle) + v * std::cos(angle), p);
+        for (int q = 0; q < 2; ++q) {
+            bas[q] = std::min(bas[q], p[q]);
+            haut[q] = std::max(haut[q], p[q]);
+        }
+    }
+    sortie[0] = bas[0];
+    sortie[1] = bas[1];
+    sortie[2] = haut[0] - bas[0];
+    sortie[3] = haut[1] - bas[1];
+    return true;
+}
+
+void changerUniteTexte(const Figure& figure, const Axes& a, Serie& s, const std::string& unite) {
+    CadreAxe cadre;
+    double boite[4], x, y, p[3];
+    if (unite != s.aspect.unites && ancrePosee(figure, a, s, cadre, boite, x, y)) {
+        versUnite(unite, cadre, boite, x, y, p);
+        s.x = {p[0]};
+        s.y = {p[1]};
+        if (!s.z.empty()) s.z = {unite == "data" ? p[2] : 0.0};
+    }
+    s.aspect.unites = unite;
 }
 
 }  // namespace matlibre

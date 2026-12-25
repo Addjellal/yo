@@ -13,6 +13,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
+#include "AspectTextes.h"
 #include "ObjetsTraces.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -107,7 +108,15 @@ std::string texteEnLignes(const Valeur& v, bool& enLignes) {
         }
     else {
         enLignes = false;
-        return v.versTexte();
+        if (!v.estNumerique() || v.classe == Classe::Logique || v.estTexte()) return v.versTexte();
+        // Un nombre passe par sprintf('%g',valeur) (page Text Properties).
+        std::string nombres;
+        for (const double x : v.re) {
+            char tampon[32];
+            std::snprintf(tampon, sizeof tampon, "%g", x);
+            nombres += std::isnan(x) ? "NaN" : std::isinf(x) ? (x > 0 ? "Inf" : "-Inf") : tampon;
+        }
+        return nombres;
     }
     std::string t;
     for (std::size_t k = 0; k < lignes.size(); ++k) t += (k ? "\n" : "") + lignes[k];
@@ -1922,20 +1931,10 @@ FONCTION(fnAxes) {
     return nargout > 0 ? std::vector<Valeur>{poignee} : std::vector<Valeur>{};
 }
 
-// Un interprète de texte : 'tex', 'latex' ou 'none', comme MATLAB.
-std::string interpreteDepuis(const Valeur& v) {
-    std::string mode = enMinuscules(v.versTexte());
-    if (mode != "tex" && mode != "latex" && mode != "none")
-        erreur("MATLAB:hg:InvalidInterpreter",
-               "Interpreter must be 'tex', 'latex', or 'none'.");
-    return mode;
-}
-
 
 // title, xlabel, ylabel, zlabel : TITLE(TEXTE), TITLE(AX,TEXTE), et les
-// paires Interpreter et FontSize ; les autres (Color, FontWeight…) sont
-// acceptées sans effet. Rend la poignée du texte : « z = title(...) ;
-// set(z,...) ».
+// propriétés du texte par paires. Rend la poignée du texte : « z =
+// title(...) ; set(z,...) ».
 std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
                              const std::string& cible) {
     auto a = axeVise(it, args);
@@ -1953,14 +1952,12 @@ std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
     else if (cible == "ylabel") a->etiquetteY = texte;
     else a->etiquetteZ = texte;
     a->enLignes[droite ? "ylabeldroite" : cible] = enLignes;
-    for (; k + 1 < args.size(); k += 2) {
-        std::string nom = enMinuscules(args[k].versTexte());
-        if (nom == "interpreter")
-            a->interpretes[droite ? "ylabeldroite" : cible] = interpreteDepuis(args[k + 1]);
-        else if (nom == "fontsize" && cible == "title") a->taillePoliceTitre = args[k + 1].scal();
-    }
-    if (nargout > 0) return {poigneeTexteDe(it, *a, cible)};
-    return {};
+    if (nargout <= 0 && k + 1 >= args.size()) return {};
+    const Valeur p = poigneeTexteDe(it, *a, droite ? "ylabeldroite" : cible);
+    for (; k + 1 < args.size(); k += 2)
+        crochetEcrirePropriete(it, p, args[k].versTexte(), args[k + 1]);
+    if (nargout <= 0) return {};
+    return {p};
 }
 
 FONCTION(fnXlabel) { return texteAxe(it, args, nargout, "xlabel"); }
@@ -2077,7 +2074,7 @@ FONCTION(fnLegend) {
         } else if (nom == "visible") {
             a->legendeVisible = enMinuscules(valeur.versTexte()) != "off";
         } else if (nom == "interpreter") {
-            a->interpretes["legend"] = interpreteDepuis(valeur);
+            a->interpretes["legend"] = interpreteValide(valeur);
         } else if (nom == "string") {
             etiquettes.clear();
             if (valeur.classe == Classe::Cellule)
@@ -2298,6 +2295,8 @@ std::vector<Valeur> droiteConstante(Interpreteur& it, Arguments args, int nargou
                                        : std::min(identifiants.size(), etiquettes.size() - 1)];
         s.legendeConstante = etiquette;
         s.couleur = "#404040";
+        s.opacite = 0.7;   // Alpha et LineWidth, page ConstantLine Properties
+        s.epaisseur = 0.5;
         s.style = "-";
         decoderStyle(style, s);
         if (s.couleur.empty()) s.couleur = "#404040";
@@ -3495,29 +3494,14 @@ FONCTION(fnText) {
         ajouterContenu(source);
     if (textes.empty()) textes.push_back({});
 
-    std::string couleur = "#000000";
-    double taille = 0;
-    char alignement = 'l', vertical = 'm';
-    std::string interprete = "tex";
+    // X et Y sont dans l'unité que donne Units ; les autres propriétés se
+    // posent sur chaque texte.
+    std::string unites = "data";
     Paires paires;
-    for (std::size_t k = rangTexte + 1; k + 1 < args.size(); k += 2) {
-        std::string propriete = args[k].versTexte();
-        for (auto& c : propriete) c = (char)std::tolower((unsigned char)c);
-        if (propriete == "color") {
-            std::string trouvee = couleurDepuisValeur(args[k + 1]);
-            if (!trouvee.empty()) couleur = trouvee;
-        } else if (propriete == "fontsize") {
-            taille = args[k + 1].scal();
-        } else if (propriete == "horizontalalignment") {
-            std::string a = args[k + 1].versTexte();
-            alignement = a.empty() ? 'l' : (a[0] == 'c' ? 'c' : (a[0] == 'r' ? 'r' : 'l'));
-        } else if (propriete == "verticalalignment") {
-            vertical = alignementVertical(args[k + 1]);
-        } else if (propriete == "interpreter") {
-            interprete = interpreteDepuis(args[k + 1]);
-        } else if (estProprieteCommune(propriete)) {
-            prendrePaire(args, k, paires);
-        }
+    for (std::size_t k = rangTexte + 1; k < args.size(); k += 2) {
+        prendrePaire(args, k, paires);
+        if (enMinuscules(paires.back().first) != "units") continue;
+        unites = enMinuscules(paires.back().second.versTexte());
     }
 
     auto axes = axesCourants(it);
@@ -3531,11 +3515,9 @@ FONCTION(fnText) {
         const Contenu& contenu = textes[std::min(k, textes.size() - 1)];
         s.legendeConstante = contenu.texte;
         s.texteEnLignes = contenu.enLignes;
-        s.couleur = couleur;
-        s.taillePoliceTexte = taille;
-        s.alignement = alignement;
-        s.alignementVertical = vertical;
-        s.interprete = interprete;
+        s.couleur = "#000000";
+        s.aspect.unites = unites;
+        s.compteLimites = false;   // page Text Properties : AffectAutoLimits 'off'
         s.identifiant = ++axes->prochaineSerie;
         identifiants.push_back(s.identifiant);
         axes->series.push_back(s);

@@ -48,7 +48,9 @@ for k = 1:size(cas, 1)
     % Ce que tout objet a.
     h.Tag = 'marque';
     h.UserData = {k};
-    h.DisplayName = 'nom';
+    if ~any(strcmp(h.Type, {'text', 'rectangle', 'image', 'light'}))
+        h.DisplayName = 'nom';        % leurs pages ne l'ont pas
+    end
     h.Visible = 'off';
     assert(isequal(findobj(gca, 'Tag', 'marque'), h) && h.UserData{1} == k && ...
            strcmp(h.Visible, 'off'), cas{k, 1});
@@ -200,7 +202,7 @@ hold off;
 s = fsurf(@(x, y) x .* y, [0 1 0 2]);
 assert(isequal(size(s.ZData), [35 35]) && isequal(s.YRange, [0 2]));
 s.MeshDensity = 10;
-assert(isequal(size(s.ZData), [10 10]) && isequal(size(s.CData), [10 10]));
+assert(isequal(size(s.ZData), [10 10]) && refuse(@() get(s, 'CData')));
 c = fcontour(@(x, y) x.^2 + y.^2, 'MeshDensity', 3);
 assert(isequal(size(c.XData), [3 3]) && strcmp(c.Fill, 'off') && refuse(@() set(c, 'XData', 3)));
 i = fimplicit(@(x, y) x.^2 + y.^2 - 1);

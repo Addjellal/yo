@@ -73,6 +73,33 @@ struct Communes {
     std::map<std::string, Valeur> autres;
 };
 
+// Ce que la page « Text Properties » règle de l'apparence d'un texte — posé
+// par TEXT, titre, étiquette d'un axe, étiquette d'une droite constante —, en
+// plus de sa chaîne et de son interprète. Un champ vide ou nul laisse au
+// dessin son choix d'office.
+struct AspectTexte {
+    std::string couleur, police;   // Color, FontName
+    std::string graisse;           // FontWeight : 'normal', 'bold'
+    bool italique = false;         // FontAngle
+    double taille = 0;             // FontSize, en points
+    std::string unitesPolice = "points";
+    bool angleDonne = false;       // Rotation, en degrés
+    double angle = 0;
+    char horizontal = 0, vertical = 0;   // comme ALIGNEMENT d'une série
+    // Sa boîte : BackgroundColor, EdgeColor, LineStyle, LineWidth et Margin.
+    std::string fond = "none", bord = "none", trait = "-";
+    double epaisseur = 0.5, marge = 3;
+    std::string unites = "data";   // Units : l'unité de sa Position
+};
+
+// Le titre ou une étiquette d'un axe, en tant qu'objet.
+struct TexteAxe {
+    AspectTexte aspect;
+    Communes communes;
+    bool visible = true;
+    Valeur donneesUtilisateur = Valeur::vide();
+};
+
 struct Serie {
     Communes communes;
     // Visible : l'objet se dessine. AffectAutoLimits : ses données comptent
@@ -130,8 +157,12 @@ struct Serie {
     // Le texte pose le long de la droite, s'il y en a un ; pour une serie
     // « Texte », c'est le texte lui-meme.
     std::string legendeConstante;
-    // Taille de police d'un texte pose ; zero veut dire celle de l'axe.
-    double taillePoliceTexte = 0;
+    // L'aspect d'un texte posé, ou de l'étiquette d'une droite constante.
+    AspectTexte aspect;
+    // Une droite constante : la place de son étiquette (« aspect » en dit
+    // les alignements), son orientation, et si elle passe sur le reste.
+    bool etiquetteHorizontale = false;
+    bool auDessus = false;
     // Alignement horizontal d'un texte pose : 'l', 'c' ou 'r' ; vertical :
     // 'm' au milieu (le défaut de MATLAB), 't' en haut, 'c' au sommet des
     // capitales, 'b' en bas, 'l' sur la ligne de base.
@@ -317,10 +348,10 @@ struct Axes {
     double posGauche = 0, posBas = 0, posLargeur = 1, posHauteur = 1;
     Graduations graduationsX, graduationsY, graduationsZ;
     bool boite = true;
+    std::string fond = "#FFFFFF";   // Color, ou « none »
     double taillePolice = 10;
-    // La taille du titre, quand « set(z,'FontSize',16) » l'impose ; zéro
-    // laisse celle du rendu.
-    double taillePoliceTitre = 0;
+    // Le titre et les étiquettes, sous les noms de INTERPRETES.
+    std::map<std::string, TexteAxe> textes;
     // « axis equal » / « axis square » / « axis off ». MATLAB : equal
     // donne la meme echelle aux deux axes — un cercle est rond —, square
     // rend la boite carree, off cache le cadre, les graduations et les
@@ -419,6 +450,8 @@ void limitesAxeDroite(const Axes& a, double& ymin, double& ymax);
 // gauche, la deuxième à droite. Les courbes et l'axe de ce côté la
 // prennent.
 std::string couleurCote(const Axes& a, int cote);
+// L'opacité du bord d'un tracé (« EdgeAlpha »).
+double opaciteBord(const Serie& s);
 // L'ordre des couleurs (CouleursOrdre.cpp) : la palette par défaut, la
 // couleur d'un rang compté à partir de zéro — l'ordre reprend au début
 // quand il est épuisé —, et le rang de la prochaine série de l'axe.
@@ -438,6 +471,9 @@ Valeur ordreCouleursEnValeur(const std::vector<double>& ordre);
 void limitesAxeZ(const Axes& a, double& zmin, double& zmax);
 // L'interprète d'un texte de l'axe : 'tex', 'none' ou 'latex'.
 const std::string& interpreteDe(const Axes& a, const std::string& cible);
+// Le titre ou l'étiquette CIBLE d'un axe : sa chaîne, et le reste.
+std::string& chaineTexteAxe(Axes& a, const std::string& cible);
+const TexteAxe& texteAxeDe(const Axes& a, const std::string& cible);
 // Les normales d'une surface en chaque sommet (Facettes.cpp), unitaires,
 // rangées comme VertexNormals (m×n×3, par colonnes) : celles de la grille
 // dont chaque coordonnée est multipliée par E (1 : les données mêmes).

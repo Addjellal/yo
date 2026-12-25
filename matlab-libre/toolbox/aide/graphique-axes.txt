@@ -9,10 +9,19 @@ XLINE  Droite verticale sur toute la hauteur de l'axe.
 
     X peut être un vecteur : autant de droites.
 
+    XLINE(...,'Nom',Valeur) règle l'étiquette : 'LabelOrientation'
+    ('aligned' par défaut, de bas en haut le long de la droite, ou
+    'horizontal'), 'LabelHorizontalAlignment' ('right' par défaut, 'left',
+    ou 'center', qui coupe la droite), 'LabelVerticalAlignment' ('top',
+    'middle', 'bottom'), 'LabelColor', 'FontSize'... ; et la droite :
+    'Color', 'LineWidth' (0.5), 'Alpha' (0.7), 'Layer' ('bottom' sous les
+    courbes, 'top' par-dessus). 'Value' la déplace.
+
     Syntaxe
        xline(x)
        xline(x,style)
        xline(x,style,texte)
+       xline(...,'Nom',Valeur)
 
     Exemples
        figure
@@ -20,6 +29,8 @@ XLINE  Droite verticale sur toute la hauteur de l'axe.
        xline(5);                       % la mediane
        xline([2 8], ':k');             % deux reperes
        xline(3, '--r', 'seuil');       % avec son nom
+       d = xline(6, '-', 'ici', 'LabelOrientation', 'horizontal');
+       d.Value = 7;
        close
 
     Voir aussi YLINE, PLOT, GRID, XLIM, LINE.
@@ -30,7 +41,8 @@ YLINE  Droite horizontale sur toute la largeur de l'axe.
     elle suit les bornes de l'axe au lieu de les imposer : c'est ce qu'il
     faut pour marquer un seuil, une consigne, un zéro.
 
-    YLINE(Y,STYLE) et YLINE(Y,STYLE,TEXTE) comme pour XLINE.
+    YLINE(Y,STYLE), YLINE(Y,STYLE,TEXTE) et YLINE(...,'Nom',Valeur) comme
+    pour XLINE ; 'LabelVerticalAlignment','middle' coupe la droite.
 
     Syntaxe
        yline(y)

@@ -837,6 +837,26 @@ bool serieEspace(const Serie& s) {
            s.genre == GenreTrace::Polygone || s.genre == GenreTrace::Texte;
 }
 
+double opaciteBord(const Serie& s) {
+    const auto trouve = s.propres.find("edgealpha");
+    return trouve == s.propres.end() ? 1 : trouve->second.scal();
+}
+
+std::string& chaineTexteAxe(Axes& a, const std::string& cible) {
+    if (cible == "xlabel") return a.etiquetteX;
+    if (cible == "ylabel") return a.etiquetteY;
+    if (cible == "zlabel") return a.etiquetteZ;
+    if (cible == "ylabeldroite") return a.etiquetteYDroite;
+    if (cible == "colorbarlabel") return a.etiquetteBarre;
+    return a.titre;
+}
+
+const TexteAxe& texteAxeDe(const Axes& a, const std::string& cible) {
+    static const TexteAxe office;
+    const auto trouve = a.textes.find(cible);
+    return trouve == a.textes.end() ? office : trouve->second;
+}
+
 const std::string& interpreteDe(const Axes& a, const std::string& cible) {
     static const std::string tex = "tex";
     auto trouve = a.interpretes.find(cible);
