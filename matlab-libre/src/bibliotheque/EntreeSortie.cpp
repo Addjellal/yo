@@ -194,7 +194,6 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
     aplatir(args, debut, elements);
     std::string sortie;
     bool consomme = false;
-    int tours = 0;
     // « %2$s » nomme son argument. « All the operators in the format specifier
     // must include identifier fields », sinon « the output is truncated at the
     // first switch », et le format ne se répète pas.
@@ -217,7 +216,6 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
         return true;
     };
     do {
-        ++tours;
         consomme = false;
         std::size_t k = 0;
         while (k < format.size()) {
