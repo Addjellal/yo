@@ -2084,21 +2084,92 @@ FONCTION(fnDot) {
                     })};
 }
 
+// accumarray(IND,DONNEES,TAILLE,F,REMPLISSAGE,CREUX), d'après la page
+// accumarray : chaque ligne d'IND est un indice à autant de dimensions que
+// de colonnes, une cellule de vecteurs en donne les colonnes. La somme de
+// doubles se fait ici ; F, une autre classe ou un résultat creux passent par
+// matlibre_accumuler.
 FONCTION(fnAccumarray) {
     INUTILISE
-    exigerArguments(args, 2, 5, "accumarray");
-    const Valeur sujets = enDouble(args[0]);
-    const Valeur valeurs = enDouble(args[1]);
-    std::size_t n = sujets.nlignes();
-    int taille = 0;
-    for (std::size_t k = 0; k < n; ++k) taille = std::max(taille, (int)sujets.re[k]);
-    if (args.size() > 2 && !args[2].estVide()) taille = (int)args[2].re[0];
-    Valeur r = Valeur::matrice(taille, 1);
-    for (std::size_t k = 0; k < n; ++k) {
-        int i = (int)sujets.re[k] - 1;
-        if (i < 0 || i >= taille) continue;
-        r.re[(std::size_t)i] += valeurs.nelem() == 1 ? valeurs.re[0] : valeurs.re[k];
+    exigerArguments(args, 2, 6, "accumarray");
+    std::vector<Valeur> colonnes;
+    if (args[0].estCellule()) {
+        for (const auto& c : args[0].cellules) colonnes.push_back(enDouble(c));
+        for (const auto& c : colonnes)
+            if (c.nelem() != colonnes[0].nelem())
+                erreur("MATLAB:accumarray:sizeMismatch",
+                       "The vectors of the indices must have the same length.");
+    } else {
+        const Valeur ind = enDouble(args[0]);
+        // La page dit d'un vecteur qu'il a la longueur des données : une
+        // ligne de cette longueur se lit comme une colonne.
+        const bool ligne = ind.nlignes() == 1 && ind.ncolonnes() > 1 &&
+                           args[1].nelem() == ind.nelem();
+        const int l = ligne ? ind.ncolonnes() : ind.nlignes();
+        const int c = ligne ? 1 : (ind.nlignes() ? (int)(ind.nelem() / (std::size_t)l) : 1);
+        for (int k = 0; k < c; ++k) {
+            Valeur colonne = Valeur::matrice(l, 1);
+            for (int i = 0; i < l; ++i) colonne.re[(std::size_t)i] = ind.re[(std::size_t)(i + k * l)];
+            colonnes.push_back(colonne);
+        }
     }
+    if (colonnes.empty()) colonnes.push_back(Valeur::matrice(0, 1));
+    const std::size_t n = colonnes[0].nelem();
+    if (args[1].nelem() != 1 && args[1].nelem() != n)
+        erreur("MATLAB:accumarray:sizeMismatch",
+               "The data must be a scalar, or have one element per row of the indices.");
+    // La taille : le plus grand indice de chaque dimension, ou SZ.
+    Dims taille;
+    for (const auto& c : colonnes) {
+        double haut = 0;
+        for (double v : c.re) {
+            if (!(v >= 1) || v != std::floor(v) || v > 2147483647.0)
+                erreur("MATLAB:accumarray:nonPosIntIndValues",
+                       "The indices must be positive integers.");
+            haut = std::max(haut, v);
+        }
+        taille.push_back((int)haut);
+    }
+    const bool fournie = args.size() > 2 && !args[2].estVide();
+    if (fournie) {
+        const Valeur sz = enDouble(args[2]);
+        const std::size_t d = std::max(sz.nelem(), taille.size());
+        const bool assez = sz.nelem() == taille.size() ||
+                           (taille.size() == 1 && sz.nelem() == 2);
+        taille.resize(d, 1);
+        for (std::size_t k = 0; k < sz.nelem(); ++k)
+            if (!assez || !(sz.re[k] >= taille[k]) || sz.re[k] != std::floor(sz.re[k]))
+                erreur("MATLAB:accumarray:sizeTooSmall",
+                       "The output size must have one dimension per column of the indices, and "
+                       "match or exceed the largest index of each.");
+            else
+                taille[k] = (int)sz.re[k];
+    }
+    if (taille.size() == 1) taille.push_back(1);
+    Valeur rangs = Valeur::matrice((int)n, 1);
+    double pas = 1;
+    for (std::size_t c = 0; c < colonnes.size(); ++c) {
+        for (std::size_t k = 0; k < n; ++k) rangs.re[k] += (colonnes[c].re[k] - 1) * pas;
+        pas *= taille[c];
+    }
+    const Valeur& donnees = args[1];
+    const bool somme = args.size() < 4 || args[3].estVide();
+    const bool remplir = args.size() > 4 && !args[4].estVide();
+    const bool creux = args.size() > 5 && enDouble(args[5]).scal() != 0;
+    const bool simple = donnees.im.empty() && !donnees.estCreux() &&
+                        (donnees.classe == Classe::Double || donnees.classe == Classe::Logique);
+    if (!somme || remplir || creux || !simple) {
+        for (double& v : rangs.re) v += 1;
+        const std::vector<double> dims(taille.begin(), taille.end());
+        return it.appeler("matlibre_accumuler",
+                          {rangs, donnees, Valeur::ligne(dims),
+                           somme ? Valeur::vide() : args[3],
+                           remplir ? args[4] : Valeur::vide(), Valeur::booleen(creux)},
+                          1);
+    }
+    Valeur r = Valeur::matriceDims(taille);
+    for (std::size_t k = 0; k < n; ++k)
+        r.re[(std::size_t)rangs.re[k]] += donnees.re[donnees.nelem() == 1 ? 0 : k];
     return {r};
 }
 
