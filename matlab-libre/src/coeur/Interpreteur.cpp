@@ -1996,6 +1996,13 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
 
 std::vector<Valeur> Interpreteur::appelerUtilisateur(
     const std::shared_ptr<FonctionUtilisateur>& f, std::vector<Valeur>& args, int nargout) {
+    std::shared_ptr<void> axeVise;
+    if (crochetAxeVise && f->classeProprietaire.empty() &&
+        std::any_of(args.begin(), args.end(),
+                    [](const Valeur& v) { return v.classe == Classe::Objet; })) {
+        axeVise = crochetAxeVise(*this, *f, args);
+        if (axeVise) nomsArgumentsAppel_.clear();
+    }
     std::vector<Valeur> sorties = executerFonction(f, args, nargout);
     leverArretReporte();   // demandé pendant que ses objets se détruisaient
     return sorties;
@@ -2375,10 +2382,123 @@ static bool estSuppression(const NoeudPtr& valeur) {
     return valeur && valeur->type == TypeN::Matrice && valeur->rangees.empty();
 }
 
-// Positions désignées par une cible « c{...} » quand elle en désigne
-// plusieurs. Rend une liste vide si la cible ne consomme qu'une sortie —
-// c'est le cas ordinaire — ou, AUCUNE devenant vrai, si elle n'en désigne
-// aucune : « [varargout{1:nargout}] = f() » appelé sans sortie.
+// « [s(2:3).champ] = deal(...) » : une cible par élément désigné, chacune
+// avec ses indices en nombres, pour ne les évaluer qu'une fois. Au-delà de la
+// fin, l'écriture agrandit le tableau. Vide si la cible n'est pas de cette
+// forme, ou si la classe de l'objet décide elle-même (subsasgn).
+std::vector<NoeudPtr> Interpreteur::ciblesChamp(const NoeudPtr& cible) {
+    if (!cible || cible->type != TypeN::Acces || cible->acces.size() != 2 ||
+        cible->acces[0].genre != '(' || cible->acces[1].genre != '.' ||
+        cible->enfants[0]->type != TypeN::Ident)
+        return {};
+    const Valeur* p = trouverVariable(cible->enfants[0]->texte);
+    if (p && !champParElement(*p)) return {};
+    const auto& args = cible->acces[0].args;
+    const std::vector<Valeur> idx = evaluerIndices(args, p, 0, (int)args.size());
+    if (idx.empty()) return {};
+    for (const Valeur& i : idx) {
+        // Un indice qui n'en est pas un : l'écriture ordinaire le refuse.
+        if (!i.estNumerique() && !i.estTexte() && i.classe != Classe::Logique) return {};
+        // « s(:).champ » : autant que d'éléments, qu'il faut donc connaître.
+        if (!p && i.estTexte() && i.versTexte() == ":") return {};
+    }
+    std::vector<std::vector<double>> rangs(idx.size());
+    std::size_t total = 1;
+    for (std::size_t d = 0; d < idx.size(); ++d) {
+        const Valeur v = assurerDense(versDouble(idx[d]));
+        if (idx[d].estTexte() && idx[d].versTexte() == ":") {
+            // Le dernier indice parcourt les dimensions qui restent.
+            std::size_t n = 1;
+            for (std::size_t k = d; k < p->dims.size(); ++k) {
+                n *= (std::size_t)p->dims[k];
+                if (d + 1 < idx.size()) break;
+            }
+            for (std::size_t k = 1; k <= n; ++k) rangs[d].push_back((double)k);
+        } else if (idx[d].classe == Classe::Logique) {
+            for (std::size_t k = 0; k < v.nelem(); ++k)
+                if (v.re[k] != 0) rangs[d].push_back((double)k + 1);
+        } else {
+            for (std::size_t k = 0; k < v.nelem(); ++k) rangs[d].push_back(v.re[k]);
+        }
+        total *= rangs[d].size();
+    }
+    std::vector<NoeudPtr> cibles;
+    for (std::size_t k = 0; k < total; ++k) {
+        auto une = std::make_shared<Noeud>(*cible);
+        une->acces[0].args.clear();
+        std::size_t reste = k;
+        for (const auto& r : rangs) {
+            auto rang = Noeud::creer(TypeN::Nombre);
+            rang->nombre = r[reste % r.size()];
+            reste /= r.size();
+            une->acces[0].args.push_back(rang);
+        }
+        cibles.push_back(une);
+    }
+    return cibles;
+}
+
+// Vrai si tous les noms que N mentionne passent ADMIS.
+static bool tousLesNoms(const NoeudPtr& n, const std::function<bool(const std::string&)>& admis) {
+    if (!n) return true;
+    if (n->type == TypeN::Anonyme || n->type == TypeN::PoigneeNom) return false;
+    if (n->type == TypeN::Ident && !admis(n->texte)) return false;
+    auto tous = [&](const std::vector<NoeudPtr>& liste) {
+        return std::all_of(liste.begin(), liste.end(),
+                           [&](const NoeudPtr& e) { return tousLesNoms(e, admis); });
+    };
+    return tous(n->enfants) && std::all_of(n->rangees.begin(), n->rangees.end(), tous) &&
+           std::all_of(n->acces.begin(), n->acces.end(),
+                       [&](const ElementAcces& e) { return tous(e.args); });
+}
+
+// Vrai si « v... » dans un indice peut appeler du code : une poignée de
+// fonction, un objet, ou ce qui en contient.
+static bool peutAppeler(const Valeur& v) {
+    if (v.classe == Classe::Fonction || v.classe == Classe::Objet) return true;
+    if (v.classe == Classe::Cellule)
+        return std::any_of(v.cellules.begin(), v.cellules.end(), peutAppeler);
+    if (v.estStructure() && v.st)
+        for (const auto& champ : v.st->champs)
+            if (std::any_of(champ.second.begin(), champ.second.end(), peutAppeler)) return true;
+    return false;
+}
+
+// Les fonctions qu'un indice peut appeler deux fois sans que rien ne le voie.
+static bool sansEffet(const std::string& nom) {
+    static const std::set<std::string> PURES{
+        "numel", "length", "size",  "height", "width", "ndims", "min",   "max",    "sum",
+        "abs",   "floor",  "ceil",  "round",  "fix",   "mod",   "rem",   "double", "find",
+        "any",   "all",    "nnz",   "isempty", "true", "false", "colon", "int32",  "sub2ind",
+        "not",   "strcmp", "strcmpi"};
+    return PURES.count(nom) > 0;
+}
+
+// Écrit R, à partir de PRIS, dans CIBLES, les éléments d'une même variable :
+// elle n'est lue et rangée qu'une fois.
+void Interpreteur::affecterElements(const std::vector<NoeudPtr>& cibles,
+                                    const std::vector<Valeur>& r, std::size_t& pris) {
+    const std::string& nom = cibles.front()->enfants[0]->texte;
+    const Valeur* p = trouverVariable(nom);
+    Valeur courante = p ? *p : Valeur::vide();
+    for (const NoeudPtr& une : cibles)
+        courante = affecterIndex(std::move(courante), une->acces, 0, r[pris++], false);
+    ecrireVariable(nom, std::move(courante));
+}
+
+// Vrai si « p(k).champ = v » s'écrit élément par élément : une structure, un
+// objet graphique, ou un objet dont la classe n'a pas de subsasgn.
+bool Interpreteur::champParElement(const Valeur& p) {
+    if (!p.estStructure()) return false;
+    if (p.classe != Classe::Objet || estPoigneeGraphique(p)) return true;
+    auto def = classeDe(p);
+    return def && (!def->aMethode("subsasgn") || dansMethodeDe(p.nomObjet));
+}
+
+// Positions désignées par une cible « c{...} », ou « s.champ » quand S a
+// plusieurs éléments. Rend une liste vide si la cible ne consomme qu'une
+// sortie — c'est le cas ordinaire — ou, AUCUNE devenant vrai, si elle n'en
+// désigne aucune : « [varargout{1:nargout}] = f() » appelé sans sortie.
 std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible, bool* aucune) {
     std::vector<std::size_t> vide;
     if (!cible || cible->type != TypeN::Acces || cible->acces.size() != 1) return vide;
@@ -2389,13 +2509,7 @@ std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible, bool
         if (!p) return vide;
         // « [s.champ] = deal(...) » : autant de sorties que d'éléments du
         // tableau de structures.
-        if (!p->estStructure() || p->nelem() <= 1) return vide;
-        // La classe qui définit son subsasgn décide elle-même.
-        if (p->classe == Classe::Objet) {
-            auto def = const_cast<Interpreteur*>(this)->classeDe(*p);
-            if (!def || (def->aMethode("subsasgn") && !dansMethodeDe(p->nomObjet)))
-                return vide;
-        }
+        if (p->nelem() <= 1 || !champParElement(*p)) return vide;
         std::vector<std::size_t> toutes;
         for (std::size_t k = 1; k <= p->nelem(); ++k) toutes.push_back(k);
         return toutes;
@@ -2538,7 +2652,7 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
     else
         courante = Valeur::vide();
     // « m(3) = missing » crée un tableau de valeurs manquantes.
-    if (!p && estMissing(v) && !cible->acces.empty() && cible->acces[0].genre == '(') {
+    if (!p && estMissing(v) && cible->acces.size() == 1 && cible->acces[0].genre == '(') {
         courante = v;
         courante.dims = {0, 0};
     }
@@ -2759,9 +2873,48 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // « [c{:}] = deal(...) » n'a qu'une cible écrite, mais elle en
             // désigne plusieurs : ce cas passe par le chemin général.
             bool sansCible = false;
-            bool cibleEclatee = n->cibles.size() == 1 && !suppression &&
+            // Entre crochets, « [s(2:3).champ] = deal(...) » se développe en une
+            // cible par élément.
+            std::vector<std::vector<NoeudPtr>> parElement(n->cibles.size());
+            bool eclatees = false;
+            if (n->drapeau && !suppression) {
+                // « [n, s(n).a] = f() » : N n'existe qu'à son tour. « [p.n,
+                // s(p.n).a] = f() » : P existe peut-être, mais pas encore P.N ;
+                // la cible compte alors pour une et se lit à son tour.
+                std::set<std::string> aVenir, touchees;
+                for (std::size_t k = 0; k < n->cibles.size(); ++k) {
+                    const NoeudPtr& c = n->cibles[k];
+                    auto sans = [&](const std::set<std::string>& noms) {
+                        return std::all_of(c->acces[0].args.begin(), c->acces[0].args.end(),
+                                           [&](const NoeudPtr& a) {
+                                               return tousLesNoms(a, [&](const std::string& nom) {
+                                                   return !noms.count(nom);
+                                               });
+                                           });
+                    };
+                    if (c->type == TypeN::Acces && !c->acces.empty() && sans(aVenir)) {
+                        if (sans(touchees)) {
+                            parElement[k] = ciblesChamp(c);
+                        } else {
+                            try {
+                                parElement[k] = ciblesChamp(c);
+                            } catch (const ErreurMatlab&) {
+                                parElement[k].clear();
+                            }
+                        }
+                    }
+                    eclatees = eclatees || !parElement[k].empty();
+                    const NoeudPtr& base = c->type == TypeN::Ident     ? c
+                                           : c->type == TypeN::Acces ? c->enfants[0]
+                                                                       : c;
+                    if (base->type != TypeN::Ident) continue;
+                    touchees.insert(base->texte);
+                    if (!existeVariable(base->texte)) aVenir.insert(base->texte);
+                }
+            }
+            bool cibleEclatee = n->cibles.size() == 1 && !suppression && !eclatees &&
                                 (!ciblesCellule(n->cibles[0], &sansCible).empty() || sansCible);
-            if (n->cibles.size() == 1 && !cibleEclatee) {
+            if (n->cibles.size() == 1 && !cibleEclatee && !eclatees) {
                 Valeur v;
                 if (suppression && n->cibles[0]->type == TypeN::Acces) {
                     const NoeudPtr& cible = n->cibles[0];
@@ -2803,6 +2956,11 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             std::size_t total = 0;
             bool aMultiple = false;
             for (std::size_t k = 0; k < n->cibles.size(); ++k) {
+                if (!parElement[k].empty()) {
+                    total += parElement[k].size();
+                    aMultiple = true;
+                    continue;
+                }
                 bool aucune = false;
                 multiples[k] = ciblesCellule(n->cibles[k], &aucune);
                 if (aucune) {
@@ -2825,6 +2983,26 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             } else {
                 std::size_t pris = 0;
                 for (std::size_t k = 0; k < n->cibles.size(); ++k) {
+                    if (!parElement[k].empty()) {
+                        // Un indice relit ce que les cibles d'avant ont écrit,
+                        // comme « x(end + 1) » ou « x(numel(x) + 1) », s'il
+                        // n'appelle rien qui puisse avoir un effet : une
+                        // fonction n'est appelée qu'une fois.
+                        const auto& args = n->cibles[k]->acces[0].args;
+                        auto relisible = [&](const std::string& nom) {
+                            const Valeur* v = trouverVariable(nom);
+                            return v ? !peutAppeler(*v) : sansEffet(nom) && natif(nom);
+                        };
+                        if (k > 0 && std::all_of(args.begin(), args.end(), [&](const NoeudPtr& a) {
+                                return tousLesNoms(a, relisible);
+                            })) {
+                            auto relues = ciblesChamp(n->cibles[k]);
+                            if (relues.size() == parElement[k].size())
+                                parElement[k] = std::move(relues);
+                        }
+                        affecterElements(parElement[k], r, pris);
+                        continue;
+                    }
                     // Une variable seule, ou « ~ », n'a pas d'enfant.
                     if (multiples[k].empty() && !aucunes[k]) {
                         affecter(n->cibles[k], r[pris++]);
@@ -3850,6 +4028,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     // dans ses champs) se lit comme avant.
                     const std::size_t nb = base.nelem();
                     bool tableau = base.tableauPoignees() ||
+                                   (nb > 1 && estPoigneeGraphique(base)) ||
                                    (nb > 1 && !estCarte(base) && base.st &&
                                     base.st->champs.count(nom) &&
                                     base.st->champs.at(nom).size() == nb);

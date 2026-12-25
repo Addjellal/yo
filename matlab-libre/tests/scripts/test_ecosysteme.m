@@ -38,11 +38,13 @@ fprintf(f, '    y = 2 * x;\n');
 fprintf(f, 'end\n');
 fclose(f);
 
-avant = height(matlab.addons.installedAddons());
+% Par son nom, non au compte des toolboxes : test_aide, qui tourne en même
+% temps, joue l'exemple d'installToolbox et en pose une autre un instant.
+installee = @() any(strcmp(matlab.addons.installedAddons().Identifier, 'toolboxDEssai'));
+assert(~installee());
 identifiant = matlab.addons.toolbox.installToolbox(source);
 assert(strcmp(identifiant, 'toolboxDEssai'));
-apres = height(matlab.addons.installedAddons());
-assert(apres == avant + 1);
+assert(installee());
 assert(doubleDEssai(21) == 42);
 
 % Réinstaller la même toolbox est refusé, avec un message clair.
@@ -68,7 +70,7 @@ assert(essai);
 rmdir(sansContents, 's');
 
 matlab.addons.toolbox.uninstallToolbox(identifiant);
-assert(height(matlab.addons.installedAddons()) == avant);
+assert(~installee());
 assert(~isfolder(fullfile(racine, 'toolboxDEssai')));
 rmdir(source, 's');
 

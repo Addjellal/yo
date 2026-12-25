@@ -10,6 +10,8 @@ function H = ezcontour(fonction, intervalle)
 %
 %   Depuis R2016b, MATLAB recommande FCONTOUR ; MatLibre garde les deux.
 %
+%   EZCONTOUR(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      ezcontour('x^2 + y^2');
 %      ezcontour(@(x, y) sin(x) + cos(y), [-pi pi]);

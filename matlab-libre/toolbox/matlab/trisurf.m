@@ -5,7 +5,8 @@ function H = trisurf(triangles, x, y, z, varargin)
 %   indices des sommets d'une face. Chaque face prend la couleur de la
 %   moyenne des Z de ses sommets, par la palette ; les arêtes sont noires.
 %   TRISURF(T,X,Y,Z,C) colore les sommets par C.
-%   TRISURF(...,'FaceColor',C,'EdgeColor',C2,...) règle les couleurs.
+%   TRISURF(...,'FaceColor',C,'EdgeColor',C2,...) règle les couleurs ;
+%   'Parent',AXE choisit l'axe.
 %
 %   H = TRISURF(...) rend la poignée de la surface.
 %

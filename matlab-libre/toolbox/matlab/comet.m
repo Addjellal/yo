@@ -10,6 +10,8 @@ function comet(x, y, queue)
 %   dernière traînée en évidence et un point à la tête. Ce que l'on garde
 %   d'une animation quand on l'imprime, c'est exactement cela.
 %
+%   COMET(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      t = linspace(0, 10*pi, 500);
 %      comet(t .* cos(t), t .* sin(t));
@@ -28,7 +30,7 @@ function comet(x, y, queue)
     debutQueue = max(1, n - round(queue * n));
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     plot(x, y, 'Color', [0.6 0.6 0.85]);

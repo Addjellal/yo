@@ -85,7 +85,7 @@ function [H, T, ordre] = dendrogram(Z, p, varargin)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     H = gobjects(m, 1);

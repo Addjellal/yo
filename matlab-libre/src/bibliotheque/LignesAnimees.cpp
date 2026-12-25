@@ -5,6 +5,7 @@
 // est le même. S'en distinguent sa classe (AnimatedLine), ses défauts, et
 // la limite MaximumNumPoints au-delà de laquelle les plus vieux points
 // tombent.
+#include <cctype>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -16,6 +17,11 @@
 
 namespace matlibre {
 namespace {
+
+std::string minuscules(std::string t) {
+    for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+    return t;
+}
 
 std::vector<double> valeursDe(const Valeur& v, const char* fonction) {
     if (!v.estNumerique() && v.classe != Classe::Logique)
@@ -57,7 +63,18 @@ Serie& ligneDe(Interpreteur& it, const Valeur& p) {
     erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
 }
 
-std::vector<Valeur> fnAnimatedline(Interpreteur& it, Arguments args, int) {
+std::vector<Valeur> fnAnimatedline(Interpreteur& it, Arguments donnes, int) {
+    // « animatedline(..., 'Parent', ax) » vaut « animatedline(ax, ...) ».
+    std::vector<Valeur> args(donnes.begin(), donnes.end());
+    for (std::size_t j = 0; j + 1 < args.size(); ++j)
+        if ((args[j].estTexte() || args[j].estChaine()) && args[j].nelem() <= 6 &&
+            minuscules(args[j].versTexte()) == "parent" && args[j + 1].classe == Classe::Objet &&
+            estClasseAxes(args[j + 1].nomObjet)) {
+            const Valeur parent = args[j + 1];
+            args.erase(args.begin() + (std::ptrdiff_t)j, args.begin() + (std::ptrdiff_t)j + 2);
+            args.insert(args.begin(), parent);
+            break;
+        }
     std::size_t k = 0;
     std::shared_ptr<Axes> axe;
     int figure = 0;
@@ -93,7 +110,7 @@ std::vector<Valeur> fnAnimatedline(Interpreteur& it, Arguments args, int) {
                 "animatedline");
     const int identifiant = s.identifiant;
     axe->series.push_back(std::move(s));
-    const Valeur p = poigneeAnimee(figure, axe->identifiant, identifiant);
+    const Valeur p = poigneeTrace(figure, *axe, identifiant);
     try {
         for (; k + 1 < args.size(); k += 2)
             crochetEcrirePropriete(it, p, args[k].versTexte(), args[k + 1]);
@@ -134,12 +151,6 @@ std::vector<Valeur> fnGetpoints(Interpreteur& it, Arguments args, int nargout) {
 }
 
 }  // namespace
-
-Valeur poigneeAnimee(int figure, int axe, int serie) {
-    Valeur p = poigneeLigne(figure, axe, serie);
-    p.nomObjet = CLASSE_LIGNE_ANIMEE;
-    return p;
-}
 
 void bornerLigneAnimee(Serie& s) {
     if (!((double)s.x.size() > s.pointsMax)) return;

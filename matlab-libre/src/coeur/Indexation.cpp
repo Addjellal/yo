@@ -12,6 +12,7 @@
 #include "matlibre/Creux.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
 #include "matlibre/TexteNombres.h"
@@ -183,6 +184,16 @@ std::vector<Valeur> Interpreteur::indexerListeParDefaut(const Valeur& base,
     return indexerListe(base, idx, genre);
 }
 
+static void unirGraphiques(Valeur& r, std::size_t avant);
+
+// Ce qu'on tire d'un tableau de poignées de sortes différentes : quand tous
+// les éléments pris sont de la même sorte, ils en reprennent le nom.
+static void demelerGraphiques(Valeur& r) {
+    if (r.classe != Classe::Objet || !r.aChamp("ClasseElement")) return;
+    if (r.nelem() == 1) r = extraireElement(r, 0);
+    else unirGraphiques(r, r.nelem());
+}
+
 Valeur Interpreteur::indexer(const Valeur& base, std::vector<Valeur>& idx, char genre) {
     auto liste = indexerListe(base, idx, genre);
     if (liste.empty()) {
@@ -311,6 +322,7 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
         return liste;
     }
     r.simplifierPoignees();
+    demelerGraphiques(r);
     // Un extrait d'un tableau complexe dont les parties imaginaires sont
     // toutes nulles est réel, comme dans MATLAB : z = [1+2i 3] ; z(2) vaut 3.
     r.compacter();
@@ -1001,7 +1013,7 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
                        "Expected one output from a curly brace or dot indexing expression, "
                        "but there were " + std::to_string(base.nelem()) + " results.");
             if (k + 1 == chaine.size()) {
-                const bool poignee = base.poigneeObjet;
+                const bool poignee = base.poigneeObjet || estPoigneeGraphique(base);
                 Valeur r = ecrireProprieteObjet(std::move(base), nom, v);
                 affectationParPoignee_ = poignee;
                 return r;
@@ -1009,7 +1021,7 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
             Valeur ancienne = lireProprieteObjet(base, nom);
             Valeur nouvelle = affecterIndex(std::move(ancienne), chaine, k + 1, v, suppression);
             if (affectationParPoignee_) return base;
-            const bool poignee = base.poigneeObjet;
+            const bool poignee = base.poigneeObjet || estPoigneeGraphique(base);
             Valeur r = ecrireProprieteObjet(std::move(base), nom, nouvelle);
             affectationParPoignee_ = poignee;
             return r;
@@ -1075,6 +1087,32 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
     } catch (const ErreurMatlab&) {
         existe = false;
         sous = Valeur::vide();
+        // « s(2:3).a = 5 » au-delà de la fin : une valeur pour deux éléments,
+        // que l'on refuse comme en deçà.
+        const char suite = chaine[k + 1].genre;
+        if (e.genre == '(' && (suite == '.' || suite == '?')) {
+            std::size_t vises = 1;
+            for (std::size_t d = 0; d < idx.size(); ++d) {
+                const Valeur& i = idx[d];
+                std::size_t n = i.nelem();
+                if (i.classe == Classe::Logique) {
+                    n = (std::size_t)std::count_if(i.re.begin(), i.re.end(),
+                                                   [](double x) { return x != 0; });
+                } else if (i.estTexte() && i.versTexte() == ":") {
+                    // Toute la dimension ; le dernier indice, celles qui restent.
+                    n = 1;
+                    for (std::size_t q = d; q < base.dims.size(); ++q) {
+                        n *= (std::size_t)base.dims[q];
+                        if (d + 1 < idx.size()) break;
+                    }
+                }
+                vises *= n;
+            }
+            if (vises > 1)
+                erreur("MATLAB:index:expected_one_output_from_expression",
+                       "Expected one output from a curly brace or dot indexing expression, "
+                       "but there were multiple results.");
+        }
     }
     // « a(4).Prop = v » au-delà de la fin d'un tableau d'objets : la case
     // naît d'un objet bâti sans argument.

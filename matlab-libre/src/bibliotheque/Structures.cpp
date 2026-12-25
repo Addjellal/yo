@@ -5,6 +5,7 @@
 
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
 
@@ -309,6 +310,23 @@ FONCTION(fnIsprop) {
     INUTILISE
     exigerArguments(args, 2, 2, "isprop");
     std::string cherche = args[1].versTexte();
+    // Un objet graphique : ses propriétés se demandent à sa poignée, dont
+    // les champs n'en sont pas. Un tableau rend une réponse par objet.
+    if (estPoigneeGraphique(args[0]) && crochetLirePropriete) {
+        Valeur r;
+        r.classe = Classe::Logique;
+        r.dims = args[0].dims;
+        r.re.assign(args[0].nelem(), 0.0);
+        for (std::size_t k = 0; k < args[0].nelem(); ++k) {
+            Valeur lue;
+            try {
+                r.re[k] = crochetLirePropriete(it, extraireElement(args[0], k), cherche, lue);
+            } catch (const ErreurMatlab&) {
+                r.re[k] = 0;
+            }
+        }
+        return {r};
+    }
     // isprop dit si la propriété existe, qu'on puisse la lire ou non.
     for (const auto& nom : proprietesDe(it, args[0], false))
         if (nom == cherche) return {Valeur::booleen(true)};

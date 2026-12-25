@@ -6,6 +6,8 @@ function H = ribbon(varargin)
 %   couleur dans la palette. RIBBON(X,Y) place les points en X.
 %   RIBBON(X,Y,LARGEUR) donne aux bandes la largeur voulue.
 %
+%   RIBBON(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = RIBBON(...) rend la poignée de la première bande.
 %
 %   Exemples :

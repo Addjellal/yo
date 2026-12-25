@@ -63,7 +63,32 @@ struct BulleDonnees {
     Valeur donneesUtilisateur = Valeur::vide();
 };
 
+// Les propriétés que tous les objets d'un axe partagent, et l'axe aussi
+// (ObjetsTraces.cpp) : Tag, HandleVisibility, et celles qui se gardent et se
+// relisent sans rien changer au dessin (HitTest, ButtonDownFcn, DeleteFcn...),
+// rangées par leur nom en minuscules quand un programme les a posées.
+struct Communes {
+    std::string marque;                      // Tag
+    std::string visibilitePoignee = "on";    // HandleVisibility
+    std::map<std::string, Valeur> autres;
+};
+
 struct Serie {
+    Communes communes;
+    // Visible : l'objet se dessine. AffectAutoLimits : ses données comptent
+    // dans les bornes automatiques.
+    bool visible = true;
+    bool compteLimites = true;
+    // L'objet que rend la fonction de tracé, quand le genre ne le dit pas :
+    // une clé de la table de ObjetsTraces.cpp (« errorbar », « quiver »...).
+    std::string sorte;
+    // Un objet dessiné en plusieurs tracés (« contour », « stem3 ») : le
+    // premier porte la poignée, les autres son identifiant ici. Ils partent
+    // et se règlent avec lui.
+    int maitre = 0;
+    // Les propriétés qui n'existent que pour cette sorte d'objet (UData d'un
+    // Quiver, Curvature d'un Rectangle...), par leur nom en minuscules.
+    std::map<std::string, Valeur> propres;
     // « UserData » : ce que le programme range sur l'objet ([] par défaut).
     Valeur donneesUtilisateur = Valeur::vide();
     // Identifiant stable dans son axe : « h = plot(...) » rend une
@@ -153,6 +178,27 @@ struct Serie {
     // la précédente.
     double largeurBarre = 0.8;
     std::vector<double> basesBarres;
+    // Ce que l'appel à « bar » a donné : les barres tracées ensemble portent
+    // le même lot (l'identifiant de la première), et disposerBarres en tire
+    // x, y, largeurBarre et basesBarres. xVraies et yVraies gardent XData et
+    // YData. PIED : la ligne de base (BaseValue), des aires et des tiges
+    // aussi. COUCHEES : barres horizontales, x se lit sur l'axe des y.
+    int lotBarres = 0;
+    double largeurVoulue = 0.8;
+    // Un histogramme aux faces vides, un autre dont le bord a sa couleur.
+    bool facesVides = false, bordImpose = false;
+    double pied = 0;
+    bool empilees = false;
+    bool couchees = false;
+    // Un histogramme : les bords de ses classes, un de plus que de barres,
+    // et DisplayStyle 'stairs', le seul contour.
+    std::vector<double> bordsClasses;
+    bool contourSeul = false;
+    // Les barres d'erreur d'un « errorbar » : ce qui descend, monte, va à
+    // gauche et va à droite de chaque point (vide : rien), et la longueur
+    // de leur trait de bout, en points.
+    std::vector<double> ecarts[4];
+    double tailleCapuchon = 6;
     // Un nuage de points (« scatter ») : l'aire de chaque marqueur en
     // points carrés (vide : celle de tailleMarqueur), la couleur de chaque
     // point — une valeur que la palette met à l'échelle par CLim, ou une
@@ -207,10 +253,9 @@ struct Serie {
     // un dégradé.
     std::vector<double> valeursSommets;
     // Une lumière : sa couleur, son genre (« local » : un point ;
-    // sinon à l'infini, dans la direction de sa position) et Visible.
+    // sinon à l'infini, dans la direction de sa position).
     double couleurLumiere[3] = {1, 1, 1};
     bool lumiereLocale = false;
-    bool visible = true;
     // Les bulles de données (« datatip ») posées sur la série : ses
     // enfants dans MATLAB, qui disparaissent avec elle.
     std::vector<BulleDonnees> bulles;
@@ -223,7 +268,17 @@ struct Serie {
 // coordonnée.)
 bool serieEspace(const Serie& s);
 
+// Les graduations d'un axe et leurs étiquettes. Imposées (« XTickMode » ou
+// « XTickLabelMode » à 'manual'), ce sont PLACES et TEXTES, vides pour n'en
+// montrer aucune ; sinon l'axe les choisit.
+struct Graduations {
+    std::vector<double> places;
+    std::vector<std::string> textes;
+    bool placesImposees = false, textesImposes = false;
+};
+
 struct Axes {
+    Communes communes;
     // « UserData » : ce que le programme range sur l'objet ([] par défaut).
     Valeur donneesUtilisateur = Valeur::vide();
     // Identifiant stable dans sa figure : les poignees designent un axe par
@@ -238,7 +293,11 @@ struct Axes {
     int prochaineSerie = 0;
     std::string titre, etiquetteX, etiquetteY, etiquetteZ;
     bool grille = false;
+    // « NextPlot » : TENIR, c'est 'add' (« hold on ») ; sinon SUITETRACE dit
+    // ce que fait le tracé suivant — 'replace', le défaut, 'replaceall' ou
+    // 'replacechildren', le défaut d'un « uiaxes ».
     bool tenir = false;
+    std::string suiteTrace = "replace";
     bool logX = false, logY = false;
     bool limitesManuellesX = false, limitesManuellesY = false;
     double xmin = 0, xmax = 1, ymin = 0, ymax = 1;
@@ -256,10 +315,7 @@ struct Axes {
     std::string unites = "normalized";
     bool positionManuelle = false;
     double posGauche = 0, posBas = 0, posLargeur = 1, posHauteur = 1;
-    // Graduations imposées par l'utilisateur : « ax.XTick = [15 40 60] ».
-    // Vides, les graduations sont choisies automatiquement.
-    std::vector<double> ticksX, ticksY;
-    std::vector<std::string> etiquettesTicksX, etiquettesTicksY;
+    Graduations graduationsX, graduationsY, graduationsZ;
     bool boite = true;
     double taillePolice = 10;
     // La taille du titre, quand « set(z,'FontSize',16) » l'impose ; zéro
@@ -325,13 +381,10 @@ struct Axes {
     bool limitesManuellesYDroite = false;
     double yminDroite = 0, ymaxDroite = 1;
     bool logYDroite = false;
-    std::vector<double> ticksYDroite;
-    std::vector<std::string> etiquettesTicksYDroite;
+    Graduations graduationsYDroite;
     std::string etiquetteYDroite;
     bool limitesManuellesZ = false;
     double zmin = 0, zmax = 1;
-    std::vector<double> ticksZ;
-    std::vector<std::string> etiquettesTicksZ;
     // La légende : sa position (« Location » de MATLAB, en minuscules), son
     // orientation, son cadre, et les courbes qu'elle nomme quand
     // « legend(h, ...) » les désigne (vide : toutes).
@@ -419,14 +472,23 @@ void couleurCarte(double t, int& r, int& v, int& b);
 // pas de place. Rend faux si aucune donnée ne peut être portée.
 bool bornesLog(double& bas, double& haut);
 
-// Les graduations d'un axe (« x » ou « y ») telles que le tracé les
-// montre entre BAS et HAUT : celles qu'on a imposées ; sinon, sous des
+// Les graduations d'un axe (« x », « y », « z », ou « d » pour les ordonnées
+// de droite) telles que le tracé les montre entre BAS et HAUT : celles qu'on a imposées ; sinon, sous des
 // barres, une par barre tant qu'elles sont peu nombreuses — c'est ce que
 // fait MATLAB, et ce qui met « xticklabels » sous les bonnes barres — ;
 // sinon des graduations rondes. « xticks » et « get(ax,'XTick') » rendent
 // les mêmes.
 std::vector<double> graduationsEffectives(const Axes& a, char axe, double bas, double haut,
                                           bool log);
+// Les mêmes, entre les bornes et à l'échelle où l'axe est.
+std::vector<double> graduationsMontrees(const Axes& a, char axe);
+const Graduations& graduationsDe(const Axes& a, char axe);
+// L'étiquette imposée de la graduation de rang K : les textes se répètent
+// quand ils manquent.
+std::string texteImpose(const Graduations& g, std::size_t k);
+// Les étiquettes montrées, imposées ou non ; « 10^{3} » sous une échelle
+// logarithmique.
+std::vector<std::string> etiquettesMontrees(const Axes& a, char axe);
 
 // Applique « axis equal » et « axis square » : ajuste la boite en pixels
 // et les bornes pour tenir les proportions demandees. Les deux rendus —
@@ -605,6 +667,8 @@ struct Figure {
     // L'outil de la souris dans la fenêtre : « zoom », « pan »,
     // « rotate3d », ou vide — les gestes par défaut. « zoom on » le pose.
     std::string outilSouris;
+    // « NextPlot » : 'add' (le défaut), 'new', 'replace', 'replacechildren'.
+    std::string suiteTrace = "add";
     // Les contrôles et conteneurs de la figure (« uicontrol », « uipanel »,
     // « uibuttongroup »), dans l'ordre de création.
     std::vector<Controle> controles;
@@ -742,17 +806,28 @@ Valeur poigneeFigureCourante(Interpreteur& it);
 // la même règle que « f.Color = 'w' » ; un nom inconnu est refusé.
 void ecrireProprieteFigure(Interpreteur& it, int numero, const std::string& nom,
                            const Valeur& valeur);
-// La poignee d'une courbe : « h = plot(x,y) ; set(h,'LineWidth',2) ».
-Valeur poigneeLigne(int figure, int axe, int serie);
-// La poignee d'un texte pose dans un axe : il est range comme une serie,
-// mais MATLAB en nomme la classe autrement, et « class(h) » doit le dire.
-Valeur poigneeTexteTrace(int figure, int axe, int serie);
-// Une source de lumière : « h = light ».
-Valeur poigneeLumiere(int figure, int axe, int serie);
+// Ce qu'un tracé est pour un programme : sa propriété Type, la classe de sa
+// poignée et le nom court de cette classe.
+struct SorteTrace {
+    const char* type;
+    const char* classe;
+    const char* nom;
+};
+const SorteTrace& sorteTrace(const Serie& s);
+bool estSorteTrace(const std::string& cle);
+bool estClasseTrace(const std::string& classe);
+const char* nomCourtTrace(const std::string& classe);
+// Les propriétés communes ; faux si NOM n'en est pas une.
+bool lireCommune(const Communes& c, const std::string& nom, Valeur& sortie);
+bool ecrireCommune(Communes& c, const std::string& nom, const Valeur& v);
+// HandleVisibility : ce que Children, findobj, gca et cla voient.
+bool estDecouvrable(const Communes& c);
+// La poignée d'un tracé, sous la classe de l'objet qu'il est : « h =
+// plot(x,y) ; set(h,'LineWidth',2) ».
+Valeur poigneeTrace(int figure, const Axes& axe, int serie);
 // Une ligne animée (LignesAnimees.cpp) : la classe de sa poignée, et ses
 // points ramenés à MaximumNumPoints.
 inline const char* const CLASSE_LIGNE_ANIMEE = "matlab.graphics.animation.AnimatedLine";
-Valeur poigneeAnimee(int figure, int axe, int serie);
 void bornerLigneAnimee(Serie& s);
 // Les propriétés tenues égales par linkaxes et linkprop
 // (LiensGraphiques.cpp) : celle qui a changé donne sa valeur aux autres.
@@ -798,8 +873,12 @@ bool pointBulle(const Serie& s, std::size_t indice, double& x, double& y, double
 // Le point où une bulle se pose : le point qu'elle désigne, ou celui où
 // on l'a posée hors des sommets.
 bool pointBulle(const Serie& s, const BulleDonnees& b, double& x, double& y, double& z);
-// Plusieurs courbes d'un coup : « h = plot(x, Y) » rend une colonne.
-Valeur poigneeLignes(int figure, int axe, const std::vector<int>& series);
+// Plusieurs tracés d'un coup : « h = plot(x, Y) » rend une colonne.
+Valeur poigneeTraces(int figure, const Axes& axe, const std::vector<int>& series);
+// Lance les DeleteFcn de ce qui va partir de l'axe : tous ses tracés, ou les
+// seuls identifiants donnés.
+void prevenirSuppression(Interpreteur& it, int figure, const std::shared_ptr<Axes>& a,
+                         const std::vector<int>* seuls = nullptr);
 // Une couleur ecrite comme MATLAB l'accepte — 'r', 'red', '#D95319' ou
 // le triplet [0.85 0.55 0] — rendue sous forme hexadecimale.
 std::string couleurDepuisValeur(const Valeur& v);
@@ -864,5 +943,11 @@ ImageRVB tramerFigure(const Figure& figure, double echelle,
 std::string encoderPNG(const ImageRVB& image);
 std::shared_ptr<Figure> figureCourante(Interpreteur& it);
 std::shared_ptr<Axes> axesCourants(Interpreteur& it);
+// Ce que fait « cla » : les tracés partent (ceux du côté actif, sous
+// « yyaxis »), les réglages et les textes de l'axe restent.
+void effacerTraces(Axes& a);
+// Ce que fait « cla reset » : l'axe redevient neuf, sauf sa place, son unité
+// et son numéro.
+void remettreAxe(Axes& a, const Figure& f);
 
 }  // namespace matlibre

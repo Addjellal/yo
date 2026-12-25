@@ -67,7 +67,7 @@ function [proportion, H] = normspec(bornes, mu, sigma, region)
     densite = normpdf(t, mu, sigma);
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     H = plot(t, densite, 'b', 'LineWidth', 1.5);
     hold('on');

@@ -9,6 +9,8 @@ function pan(varargin)
 %   Les bornes qu'on obtient à la souris sont celles de l'axe : XLIM et
 %   YLIM les rendent ensuite.
 %
+%   PAN(AXE,...) vise l'axe donné, au lieu de l'axe courant.
+%
 %   Exemple :
 %      plot(1:100); pan('on');
 %

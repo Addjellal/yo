@@ -17,6 +17,8 @@ function H = ezplot(fonction, intervalle)
 %   une fonction d'une variable et FIMPLICIT pour une courbe implicite.
 %   MatLibre garde les trois.
 %
+%   EZPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      ezplot('sin(x)/x');
 %      ezplot(@(x) x.^2 - 2, [-3 3]);

@@ -8,6 +8,8 @@ function H = meshz(varargin)
 %
 %   MESHZ(Z) prend une grille entière.
 %
+%   MESHZ(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = MESHZ(...) rend la poignée.
 %
 %   Exemples :

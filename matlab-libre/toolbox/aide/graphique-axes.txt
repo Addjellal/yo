@@ -49,19 +49,21 @@ YLINE  Droite horizontale sur toute la largeur de l'axe.
 
 ### xticks
 XTICKS  Graduations de l'axe des abscisses.
-    XTICKS(V) place les graduations aux valeurs de V, au lieu de les
-    laisser choisir.
+    XTICKS(V) place les graduations aux valeurs de V, un vecteur croissant,
+    au lieu de les laisser choisir ; XTICKS([]) n'en montre aucune.
 
-    XTICKS sans argument rend les graduations en place ; il rend un
-    vecteur vide tant qu'on n'en a pas imposé, les graduations étant alors
-    calculées à chaque tracé.
+    XTICKS sans argument rend les graduations que montre le tracé, même
+    choisies d'office.
 
-    XTICKS('auto') rend le choix automatique.
+    XTICKS('auto') rend le choix automatique, XTICKS('manual') fige les
+    graduations montrées, XTICKS('mode') dit lequel des deux est en cours.
 
     Syntaxe
        xticks(v)
        v = xticks
        xticks('auto')
+       xticks('manual')
+       m = xticks('mode')
        xticks(ax,___)
 
     Exemples
@@ -69,6 +71,7 @@ XTICKS  Graduations de l'axe des abscisses.
        plot(1:10);
        xticks([1 5 10]);
        xticks                          % 1  5  10
+       xticks('mode')                  % 'manual'
        xticks('auto');
        close
 
@@ -76,13 +79,16 @@ XTICKS  Graduations de l'axe des abscisses.
 
 ### yticks
 YTICKS  Graduations de l'axe des ordonnées.
-    YTICKS(V) place les graduations aux valeurs de V. YTICKS sans
-    argument les rend, YTICKS('auto') rend le choix automatique.
+    YTICKS(V) place les graduations aux valeurs de V, YTICKS([]) n'en montre
+    aucune. YTICKS sans argument les rend, YTICKS('auto') rend le choix
+    automatique, YTICKS('manual') le fige, YTICKS('mode') dit lequel est en
+    cours.
 
     Syntaxe
        yticks(v)
        v = yticks
        yticks('auto')
+       m = yticks('mode')
 
     Exemples
        figure
@@ -95,19 +101,26 @@ YTICKS  Graduations de l'axe des ordonnées.
 
 ### xticklabels
 XTICKLABELS  Étiquettes des graduations en abscisse.
-    XTICKLABELS(C) écrit les textes de C sous les graduations, dans
-    l'ordre, au lieu des nombres. C est un tableau de cellules de chaînes.
+    XTICKLABELS(C) écrit les textes de C sous les graduations, dans l'ordre,
+    au lieu des nombres. C est une cellule de textes ou un tableau de
+    chaînes. Les graduations sont alors figées ; celles qui n'ont pas reçu
+    d'étiquette en ont une vide. XTICKLABELS({}) n'en montre aucune.
 
-    XTICKLABELS sans argument les rend. XTICKLABELS('auto') rend les
-    nombres.
+    XTICKLABELS sans argument rend les étiquettes montrées, une par ligne
+    d'une cellule. XTICKLABELS('auto') rend les nombres, XTICKLABELS('manual')
+    fige les étiquettes, XTICKLABELS('mode') dit lequel est en cours.
 
     Les étiquettes vont avec les graduations : poser les unes sans les
     autres donne un axe qui ment. On écrit donc XTICKS puis XTICKLABELS.
+
+    Par la propriété, AX.XTICKLABEL = C, les étiquettes se répètent s'il en
+    manque.
 
     Syntaxe
        xticklabels(c)
        c = xticklabels
        xticklabels('auto')
+       m = xticklabels('mode')
        xticklabels(ax,___)
 
     Exemples
@@ -116,20 +129,23 @@ XTICKLABELS  Étiquettes des graduations en abscisse.
        xticks([1 2 3]);
        xticklabels({'lundi', 'mardi', 'mercredi'});
        numel(xticklabels)              % 3
+       xticklabels('mode')             % 'manual'
        close
 
     Voir aussi XTICKS, YTICKLABELS, BAR, SET.
 
 ### yticklabels
 YTICKLABELS  Étiquettes des graduations en ordonnée.
-    YTICKLABELS(C) écrit les textes de C en regard des graduations.
-    YTICKLABELS sans argument les rend, YTICKLABELS('auto') rend les
-    nombres.
+    YTICKLABELS(C) écrit les textes de C en regard des graduations, et les
+    fige ; YTICKLABELS({}) n'en montre aucune. YTICKLABELS sans argument les
+    rend, YTICKLABELS('auto') rend les nombres, YTICKLABELS('manual') les
+    fige, YTICKLABELS('mode') dit lequel est en cours.
 
     Syntaxe
        yticklabels(c)
        c = yticklabels
        yticklabels('auto')
+       m = yticklabels('mode')
 
     Exemples
        figure
@@ -182,69 +198,91 @@ ZTICKLABELS  Textes des graduations de l'axe des z.
 
 ### cla
 CLA  Vide l'axe courant.
-    CLA efface les courbes, le titre, les étiquettes, la légende et les
-    graduations imposées de l'axe courant, sans toucher aux autres axes de
-    la figure ni à la figure elle-même. C'est ce qu'il faut pour redessiner
-    une case d'un SUBPLOT.
+    CLA efface les tracés de l'axe courant et garde le reste : son titre,
+    ses étiquettes, ses limites et ses autres réglages. Le tracé suivant
+    reprend la première couleur. Sous YYAXIS, seul le côté actif se vide.
+    CLA RESET efface les tracés et rend aussi à l'axe ses réglages par
+    défaut, sauf sa place et son unité.
+    CLA(AX) et CLA(AX,'reset') visent l'axe AX au lieu de l'axe courant.
 
     CLF, lui, vide toute la figure ; CLOSE la ferme.
 
     Syntaxe
        cla
+       cla reset
        cla(ax)
+       cla(ax,'reset')
 
     Exemples
        figure
-       subplot(1, 2, 1); plot(1:10); title('a effacer');
-       subplot(1, 2, 2); plot(10:-1:1); title('a garder');
-       subplot(1, 2, 1); cla;
+       plot(1:10); title('mesures');
+       cla                      % la courbe part, le titre reste
+       plot(10:-1:1);           % le titre part : hold est à off
+       cla reset
        close
 
-    Voir aussi CLF, CLOSE, HOLD, SUBPLOT.
+    Voir aussi CLF, CLOSE, HOLD, NEWPLOT, SUBPLOT.
 
 ### area
-AREA  Aire sous une courbe.
-    AREA(Y) trace Y et remplit la surface entre la courbe et l'axe des
-    zéros. AREA(X,Y) place les points en X.
-
-    AREA(...,STYLE) prend une chaîne de style, comme PLOT : la couleur
-    sert au trait et au remplissage, qui est translucide.
+AREA  Aires empilées sous des courbes.
+    AREA(Y) remplit la surface entre la courbe Y et la ligne de base. Pour
+    une matrice, une aire par colonne, chacune posée sur la précédente.
+    AREA(X,Y) place les points en X, un vecteur ou une matrice de la taille
+    de Y ; des abscisses en désordre sont triées.
+    AREA(...,BASE) met la ligne de base à la hauteur BASE (0 par défaut).
+    AREA(...,NOM,VALEUR) règle les objets : 'FaceColor', 'EdgeColor',
+    'FaceAlpha', 'LineStyle', 'LineWidth'...
+    A = AREA(...) rend un objet Area par colonne. A(k).YData est la colonne
+    telle qu'on l'a donnée, sans ce qui est dessous.
 
     Syntaxe
        area(y)
        area(x,y)
-       area(x,y,style)
+       area(___,base)
+       area(___,nom,valeur)
+       a = area(___)
 
     Exemples
        figure
        area(1:5, [1 3 2 4 3]);
        title('surface sous la courbe');
-       close
-       figure
-       area([1 3 2], 'r');
+       a = area([1 5 3; 3 2 7; 1 5 3; 2 6 1], -4);
+       numel(a)                        % 3
+       a(2).FaceColor = [0.2 0.6 0.5];
        close
 
     Voir aussi PLOT, BAR, FILL, STAIRS.
 
 ### fill
-FILL  Polygone rempli.
+FILL  Polygones remplis.
     FILL(X,Y,C) trace le polygone dont les sommets sont les points (X,Y),
-    le referme et le remplit de la couleur C — une lettre de couleur,
-    comme dans PLOT.
+    le referme et le remplit. Pour des matrices X et Y, un polygone par
+    colonne. C est une couleur pour tous — un nom, un triplet RVB —, une
+    valeur par polygone ou une valeur par sommet, que la palette traduit ;
+    un polygone aux sommets de valeurs différentes prend ici une seule
+    couleur, celle de leur moyenne.
+    FILL(X1,Y1,C1,X2,Y2,C2,...) en trace plusieurs.
+    FILL(...,NOM,VALEUR) règle les objets ; P = FILL(...) les rend, un Patch
+    par polygone.
 
     C'est ce qu'il faut pour marquer une zone, un domaine admissible, un
     intervalle de confiance.
 
     Syntaxe
-       fill(x,y,couleur)
+       fill(x,y,c)
+       fill(x1,y1,c1,___,xn,yn,cn)
+       fill(___,nom,valeur)
+       p = fill(___)
 
     Exemples
        figure
        fill([0 1 1 0], [0 0 1 1], 'b');       % un carre
+       p = fill([2 0; 2 0; 4 4], [0 2; 1 4; 0 2], [1; 0]);
+       numel(p)                               % 2
        close
        figure
        t = linspace(0, 2*pi, 60);
-       fill(cos(t), sin(t), 'r');             % un disque
+       fill(cos(t), sin(t), 'r', 'FaceAlpha', 0.3);   % un disque
        axis equal
        close
 
@@ -257,12 +295,20 @@ LINE  Ajoute une courbe sans effacer ce qui est tracé.
     tracé de bas niveau, celui qu'on emploie pour ajouter un repère à une
     figure déjà faite.
 
-    LINE(X,Y,'Nom',valeur) accepte 'Color', 'LineWidth', 'LineStyle' et
-    'Marker'.
+    LINE(X,Y,Z) la trace dans l'espace. Si X ou Y est une matrice, il
+    trace une courbe par colonne. LINE seul va de (0,0) à (1,1).
+    LINE(...,'Nom',valeur) règle les propriétés de la courbe : 'Color',
+    'LineWidth', 'LineStyle', 'Marker'... Les données peuvent venir ainsi :
+    LINE('XData',X,'YData',Y).
+    LINE(AX,...) trace dans l'axe AX. P = LINE(...) rend les courbes.
 
     Syntaxe
+       line
        line(x,y)
-       line(x,y,'Nom',valeur,...)
+       line(x,y,z)
+       line(___,'Nom',valeur,...)
+       line(ax,___)
+       p = line(___)
 
     Exemples
        figure

@@ -96,7 +96,7 @@ function [Vx, Vy] = voronoi(x, y, T)
     if nargout == 0
         aEffacer = ishold();
         if ~aEffacer
-            cla;
+            newplot;
         end
         hold('on');
         plot(x, y, 'r.');

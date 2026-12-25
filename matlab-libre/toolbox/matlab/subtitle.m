@@ -8,6 +8,9 @@ function h = subtitle(varargin)
 %   bien là, mais sur la même poignée que le titre : le modifier ensuite
 %   modifie les deux. C'est dit ici plutôt que laissé à découvrir.
 %
+%   SUBTITLE(AXE,...) pose le sous-titre de l'axe donné, au lieu de l'axe
+%   courant.
+%
 %   Exemple :
 %      figure; plot(1:10);
 %      title('Signal');

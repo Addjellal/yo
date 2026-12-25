@@ -144,6 +144,9 @@ int argTaille(double x, const char* nom);
 void exigerPermutation(const Valeur& ordre, const Valeur& v, const char* nom);
 Valeur reduire(const Valeur& v, int dimension, bool garderDim,
                const std::function<double(const std::vector<double>&)>& f);
+// Le plus petit pas dont les multiples restent distincts et exacts entre BAS
+// et HAUT : quatre fois l'écart des doubles à cette hauteur.
+double pasMinimal(double bas, double haut);
 void parcourirTranches(const Valeur& v, int dimension,
                        const std::function<void(std::vector<double>&, std::size_t)>& f);
 

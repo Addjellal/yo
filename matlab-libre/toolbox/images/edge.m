@@ -109,7 +109,11 @@ function [contours, seuils] = canny(x, seuil, sigma)
         % un quantile des amplitudes non nulles ne marche pas : le
         % lissage laisse partout une poussière numérique, et le seuil
         % tombait à zéro.
-        [compte, bords] = histcounts(amplitude(:), 64);
+        bords = linspace(min(amplitude(:)), max(amplitude(:)), 65);
+        if bords(1) == bords(end)
+            bords = bords(1) + linspace(-0.5, 0.5, 65);
+        end
+        compte = histcounts(amplitude(:), bords);
         cumul = cumsum(compte) / max(numel(amplitude), 1);
         indice = find(cumul > 0.7, 1);
         if isempty(indice)

@@ -22,6 +22,58 @@ std::shared_ptr<Axes> ajouterAxes(Figure& f) {
     return a;
 }
 
+void effacerTraces(Axes& a) {
+    // La légende suit les tracés (« automatically updates when you add or
+    // delete data series », page legend) : les noms donnés aux tracés qui
+    // restent les suivent.
+    std::vector<std::string> noms;
+    std::vector<int> restent;
+    std::vector<Serie> gardees;
+    // Ce qui reste : l'autre côté, et les objets cachés (« deletes all
+    // graphics objects that have visible handles », page cla).
+    auto reste = [&](const Serie& s) {
+        if (a.deuxOrdonnees && s.cote != a.coteActif) return true;
+        if (!s.maitre) return !estDecouvrable(s.communes);
+        for (const auto& m : a.series)
+            if (m.identifiant == s.maitre) return !estDecouvrable(m.communes);
+        return false;
+    };
+    for (const auto& e : entreesLegende(a))
+        if (reste(a.series[e.serie])) {
+            noms.push_back(e.texte);
+            restent.push_back(a.series[e.serie].identifiant);
+        }
+    std::vector<bool> gardes;
+    for (const auto& s : a.series) gardes.push_back(reste(s));
+    for (std::size_t k = 0; k < a.series.size(); ++k)
+        if (gardes[k]) gardees.push_back(std::move(a.series[k]));
+    if (!a.legende.empty()) a.legende = std::move(noms);
+    if (!a.seriesLegende.empty()) a.seriesLegende = std::move(restent);
+    a.series = std::move(gardees);
+    a.rangCouleurImpose = 0;
+}
+
+void remettreAxe(Axes& a, const Figure& f) {
+    Axes neuf;
+    neuf.identifiant = a.identifiant;
+    neuf.application = a.application;
+    // Les numéros des tracés ne resservent pas : une poignée d'avant ne
+    // désigne jamais un tracé d'après.
+    neuf.prochaineSerie = a.prochaineSerie;
+    neuf.ordreCouleurs = f.ordreCouleurs;
+    neuf.rangee = a.rangee;
+    neuf.colonne = a.colonne;
+    neuf.position = a.position;
+    neuf.positionFin = a.positionFin;
+    neuf.unites = a.unites;
+    neuf.positionManuelle = a.positionManuelle;
+    neuf.posGauche = a.posGauche;
+    neuf.posBas = a.posBas;
+    neuf.posLargeur = a.posLargeur;
+    neuf.posHauteur = a.posHauteur;
+    a = std::move(neuf);
+}
+
 std::shared_ptr<Figure> figureCourante(Interpreteur& it) {
     if (it.figureCourante == 0 || !it.figures.count(it.figureCourante)) {
         int numero = it.figureCourante ? it.figureCourante : 1;
@@ -234,13 +286,13 @@ std::vector<double> graduationsAxe(double bas, double haut, int cible, bool log)
 
 std::vector<double> graduationsEffectives(const Axes& a, char axe, double bas, double haut,
                                           bool log) {
-    const std::vector<double>& imposees = axe == 'x' ? a.ticksX : a.ticksY;
-    if (!imposees.empty()) return imposees;
-    if (axe == 'x' && !log) {
+    if (graduationsDe(a, axe).placesImposees) return graduationsDe(a, axe).places;
+    if ((axe == 'x' || axe == 'y') && !log) {
         std::vector<double> positions;
         bool barres = false;
         for (const auto& s : a.series) {
-            if (s.genre != GenreTrace::Barres || s.histogramme) continue;
+            if (s.genre != GenreTrace::Barres || s.histogramme || s.couchees != (axe == 'y'))
+                continue;
             barres = true;
             for (double v : s.xVraies.empty() ? s.x : s.xVraies)
                 if (std::isfinite(v)) positions.push_back(v);
@@ -256,6 +308,55 @@ std::vector<double> graduationsEffectives(const Axes& a, char axe, double bas, d
         }
     }
     return graduationsAxe(bas, haut, 6, log);
+}
+
+const Graduations& graduationsDe(const Axes& a, char axe) {
+    return axe == 'x' ? a.graduationsX : axe == 'y' ? a.graduationsY
+           : axe == 'z' ? a.graduationsZ : a.graduationsYDroite;
+}
+
+namespace {
+// Les bornes d'un axe, et s'il est logarithmique.
+bool bornesMontrees(const Axes& a, char axe, double& bas, double& haut) {
+    if (axe == 'z') {
+        limitesAxeZ(a, bas, haut);
+        return false;
+    }
+    if (axe == 'd') {
+        limitesAxeDroite(a, bas, haut);
+        return a.logYDroite;
+    }
+    double xmin, xmax, ymin, ymax;
+    limitesAxe(a, xmin, xmax, ymin, ymax);
+    bas = axe == 'x' ? xmin : ymin;
+    haut = axe == 'x' ? xmax : ymax;
+    return axe == 'x' ? a.logX : a.logY;
+}
+}  // namespace
+
+std::vector<double> graduationsMontrees(const Axes& a, char axe) {
+    double bas, haut;
+    const bool log = bornesMontrees(a, axe, bas, haut);
+    return graduationsEffectives(a, axe, bas, haut, log);
+}
+
+std::string texteImpose(const Graduations& g, std::size_t k) {
+    return g.textes.empty() ? std::string() : g.textes[k % g.textes.size()];
+}
+
+std::vector<std::string> etiquettesMontrees(const Axes& a, char axe) {
+    const Graduations& g = graduationsDe(a, axe);
+    if (g.textesImposes) return g.textes;
+    double bas, haut;
+    const bool log = bornesMontrees(a, axe, bas, haut);
+    std::vector<std::string> r;
+    for (double v : graduationsMontrees(a, axe)) {
+        const double e = log && v > 0 ? std::log10(v) : 0.5;
+        r.push_back(std::fabs(e - std::round(e)) < 1e-9
+                        ? "10^{" + nombreCourt(std::round(e)) + "}"
+                        : nombreCourt(v));
+    }
+    return r;
 }
 
 bool bornesLog(double& bas, double& haut) {
@@ -565,7 +666,7 @@ std::vector<EntreeLegende> entreesLegende(const Axes& a) {
         for (std::size_t k = 0; k < a.series.size(); ++k) {
             const Serie& s = a.series[k];
             if (s.genre == GenreTrace::Texte || s.genre == GenreTrace::Image || s.horsLegende ||
-                s.genre == GenreTrace::Lumiere)
+                s.maitre || s.genre == GenreTrace::Lumiere)
                 continue;
             candidates.push_back(k);
         }
@@ -696,16 +797,23 @@ void limitesAxeDroite(const Axes& a, double& ymin, double& ymax) {
     ymax = -INFINITY;
     for (const auto& s : a.series) {
         if (s.cote != 1 || s.genre == GenreTrace::Constante || s.genre == GenreTrace::Texte ||
-            s.genre == GenreTrace::Lumiere)
+            s.genre == GenreTrace::Lumiere || !s.compteLimites)
             continue;
-        if (s.genre == GenreTrace::Barres) {
-            ymin = std::min(ymin, 0.0);
-            ymax = std::max(ymax, 0.0);
+        if (s.genre == GenreTrace::Barres && !s.couchees) {
+            ymin = std::min(ymin, s.pied);
+            ymax = std::max(ymax, s.pied);
         }
-        for (double v : s.y) {
-            if (!std::isfinite(v) || (a.logYDroite && v <= 0)) continue;
+        const bool couchees = s.genre == GenreTrace::Barres && s.couchees;
+        const std::vector<double>& valeurs = couchees ? s.x : s.y;
+        auto prendre = [&](double v) {
+            if (!std::isfinite(v) || (a.logYDroite && v <= 0)) return;
             ymin = std::min(ymin, v);
             ymax = std::max(ymax, v);
+        };
+        for (std::size_t k = 0; k < valeurs.size(); ++k) {
+            prendre(valeurs[k]);
+            if (k < s.ecarts[0].size()) prendre(valeurs[k] - s.ecarts[0][k]);
+            if (k < s.ecarts[1].size()) prendre(valeurs[k] + s.ecarts[1][k]);
         }
     }
     if (!std::isfinite(ymin)) {
@@ -724,7 +832,8 @@ void limitesAxeDroite(const Axes& a, double& ymin, double& ymax) {
 bool serieEspace(const Serie& s) {
     if (s.genre == GenreTrace::Surface) return true;
     if (s.genre == GenreTrace::Image || s.z.empty()) return false;
-    return s.genre == GenreTrace::Ligne || s.genre == GenreTrace::Points ||
+    return s.genre == GenreTrace::Ligne || s.genre == GenreTrace::Tige ||
+           s.genre == GenreTrace::Points ||
            s.genre == GenreTrace::Polygone || s.genre == GenreTrace::Texte;
 }
 
@@ -753,6 +862,11 @@ void limitesAxeZ(const Axes& a, double& zmin, double& zmax) {
                 zmin = std::min(zmin, v);
                 zmax = std::max(zmax, v);
             }
+        // Le pied des tiges compte, comme celui des barres.
+        if (s.genre == GenreTrace::Tige) {
+            zmin = std::min(zmin, s.pied);
+            zmax = std::max(zmax, s.pied);
+        }
     }
     if (!std::isfinite(zmin)) {
         zmin = -1;
@@ -811,22 +925,42 @@ void etendueDonnees(const Axes& a, double& xmin, double& xmax, double& ymin, dou
         haut = -INFINITY;
         for (const auto& s : a.series) {
             if (s.genre == GenreTrace::Constante || s.genre == GenreTrace::Texte ||
-                s.genre == GenreTrace::Lumiere)
+                s.genre == GenreTrace::Lumiere || !s.compteLimites)
                 continue;
             // Les ordonnées de gauche ne comptent que les séries de gauche.
             if (!enX && a.deuxOrdonnees && s.cote != 0) continue;
-            const std::vector<double>& valeurs = enX ? s.x : s.y;
+            // Des barres couchées se lisent en y, leurs longueurs en x.
+            const bool abscisses = enX != (s.genre == GenreTrace::Barres && s.couchees);
+            const std::vector<double>& valeurs = abscisses ? s.x : s.y;
             double demi = 0;
+            // Un histogramme va du premier au dernier bord de ses classes.
+            if (abscisses && !s.bordsClasses.empty())
+                for (double v : {s.bordsClasses.front(), s.bordsClasses.back()}) {
+                    if (!std::isfinite(v) || (positives && v <= 0)) continue;
+                    bas = std::min(bas, v);
+                    haut = std::max(haut, v);
+                }
+            // Les barres d'erreur comptent.
+            const std::vector<double>& moins = s.ecarts[enX ? 2 : 0];
+            const std::vector<double>& plus = s.ecarts[enX ? 3 : 1];
+            for (std::size_t k = 0; k < valeurs.size(); ++k)
+                for (double v : {k < moins.size() ? valeurs[k] - moins[k] : NAN,
+                                 k < plus.size() ? valeurs[k] + plus[k] : NAN}) {
+                    if (!std::isfinite(v) || (positives && v <= 0)) continue;
+                    bas = std::min(bas, v);
+                    haut = std::max(haut, v);
+                }
             // Des barres débordent de leur abscisse d'une demi-largeur.
-            if (enX && s.genre == GenreTrace::Barres)
+            if (abscisses && s.genre == GenreTrace::Barres && s.bordsClasses.empty())
                 demi = s.largeurBarre / 2 * ecartBarres(s.x);
             // Une barre part de son pied — la base de la barre empilée,
             // zéro sinon — et le pied compte dans l'étendue, comme dans
             // MATLAB : sans lui, des barres de 200 à 1300 commençaient
             // l'axe à 200, et la plus petite disparaissait.
-            if (!enX && s.genre == GenreTrace::Barres)
+            // De même la ligne de base d'une aire.
+            if (!abscisses && (s.genre == GenreTrace::Barres || s.genre == GenreTrace::Aire))
                 for (std::size_t k = 0; k < s.y.size(); ++k) {
-                    double v = k < s.basesBarres.size() ? s.basesBarres[k] : 0.0;
+                    double v = k < s.basesBarres.size() ? s.basesBarres[k] : s.pied;
                     if (!std::isfinite(v) || (positives && v <= 0)) continue;
                     bas = std::min(bas, v);
                     haut = std::max(haut, v);

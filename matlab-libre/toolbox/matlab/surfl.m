@@ -14,6 +14,8 @@ function H = surfl(varargin)
 %   source est acceptée sans effet. Pour une surface éclairée, LIGHT ou
 %   CAMLIGHT, puis LIGHTING GOURAUD.
 %
+%   SURFL(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      surfl(peaks(40));
 %      surfl(peaks(40), [45 30]);

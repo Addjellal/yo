@@ -182,6 +182,24 @@ assert(isequal(cc, {0, 5}));
 cc{end+1} = 6;
 assert(numel(cc) == 3 && cc{3} == 6);
 
+% « [s(2:3).a] = ... » : une sortie par élément désigné, même au-delà de la
+% fin, et même quand le tableau n'existe pas encore.
+sListe = struct('a', {1, 2, 3});
+[sListe(1:2).a] = deal(0);
+assert(isequal([sListe.a], [0 0 3]));
+[sListe([3 1]).a] = deal(8, 9);
+assert(isequal([sListe.a], [9 0 8]));
+[sListe(end:end + 1).a] = deal(7, 6);
+assert(isequal([sListe.a], [9 0 7 6]));
+[sListe(logical([1 0 0 1])).a] = deal(-1, -2);
+assert(isequal([sListe.a], [-1 0 7 -2]));
+[sListe(:).b] = deal('x');
+assert(isequal({sListe.b}, {'x', 'x', 'x', 'x'}));
+[sNeuve(1:3).n] = deal(1, 2, 3);
+assert(isequal(size(sNeuve), [1 3]) && isequal([sNeuve.n], 1:3));
+[sListe(2).a, resteListe] = deal(10, 11);
+assert(sListe(2).a == 10 && resteListe == 11);
+
 %% --------------------------------------------- syntaxe commande
 % MATLAB accepte « f arg1 arg2 » pour n'importe quelle fonction, pas pour
 % une liste choisie : c'est ainsi que s'ecrivent « cvx_begin sdp » ou
@@ -1639,6 +1657,115 @@ assert(isequal(pleine, {1, 2, 3}));
 clear global sortiesVues
 disp('relais sans sortie : ok');
 
+
+%% ------------------- « s(k).champ = v » et « [s(k).champ] = deal(...) »
+s = struct('a', 1);
+s(1, 2).a = 5;
+s(end + 1, 1).a = 6;
+assert(isequal(size(s), [2 2]) && s(1, 2).a == 5 && s(2, 1).a == 6);
+s = struct('a', 1);
+s(int32(3)).a = 7;
+assert(isequal(size(s), [1 3]) && s(3).a == 7 && isempty(s(2).a));
+s = struct([]);
+s(1, 1).a = 5;
+assert(isequal(size(s), [1 1]) && s.a == 5);
+% L'indice n'est évalué qu'une fois, avec ou sans crochets.
+compteAppels(0);
+s = struct('a', {1, 2, 3});
+s(compteAppels()).a = 9;
+[s([compteAppels() 3]).a] = deal(5, 6);
+[s(compteAppels()).a, reste] = deal(7, 8);
+assert(compteAppels(-1) == 3 && isequal([s.a], [9 5 7]) && reste == 8);
+[s(1, 4:5).a] = deal(10, 11);
+assert(isequal([s.a], [9 5 7 10 11]));
+s = struct('a', {1, 2; 3, 4});
+[s(:, 2).a] = deal(0);
+assert(isequal([s.a], [1 3 0 0]));
+[s([true false true false]).a] = deal(-1, -2);
+assert(isequal([s.a], [-1 3 -2 0]));
+[s(:).a] = deal(4, 3, 2, 1);
+assert(isequal([s.a], [4 3 2 1]));
+
+% « s(2:3).a = 5 » : une valeur pour deux elements, refusee au-dela de la fin
+% comme en deca ; entre crochets, une valeur par element.
+s = struct('a', {1, 2});
+clear neuf pasEncore
+for instruction = {'s(1:2).a = 5;', 's(2:3).b = 5;', 'neuf(1:3).a = 5;', 's(3:4).b.c = 5;'}
+    refuse = false;
+    try
+        eval(instruction{1});
+    catch e
+        refuse = strcmp(e.identifier, 'MATLAB:index:expected_one_output_from_expression');
+    end
+    assert(refuse, instruction{1});
+end
+assert(isequal(s, struct('a', {1, 2})) && ~exist('neuf', 'var'));
+[pasEncore(':').a] = deal(1);
+assert(isequal(pasEncore, struct('a', 1)));
+s = struct('a', {1, 2, 3});
+refuse = false;
+try
+    [s(":").a] = deal(0);
+catch
+    refuse = true;
+end
+assert(refuse && isequal(s, struct('a', {1, 2, 3})));
+% Chaque cible lit ses indices a son tour ; une fonction n'y est appelee
+% qu'une fois.
+s = struct('a', 1);
+[s(end + 1).a, s(end + 1).a] = deal(5, 6);
+assert(isequal([s.a], [1 5 6]));
+[s(end + 1:end + 2).a, s(end + 1:end + 2).a] = deal(7, 8, 9, 10);
+assert(isequal([s.a], [1 5 6 7 8 9 10]));
+k = 1;
+[k, s(k).a] = deal(2, 50);
+assert(k == 2 && isequal([s.a], [1 50 6 7 8 9 10]));
+clear k
+[k, s(k).a] = deal(3, 60);
+assert(k == 3 && isequal([s.a], [1 50 60 7 8 9 10]));
+compteAppels(0);
+[k, s(compteAppels()).a] = deal(1, 70);
+assert(compteAppels() == 2 && s(1).a == 70);
+ops.suivant = @() compteAppels();
+c = {ops.suivant};
+s = struct('a', {1, 2, 3});
+compteAppels(0);
+[k, s(ops.suivant()).a] = deal(1, 70);
+[k, s(c{1}()).a] = deal(1, 71);
+assert(compteAppels(-1) == 2 && isequal([s.a], [70 71 3]));
+% Une fonction sans effet se relit aussi.
+s = struct('a', 1);
+[s(numel(s) + 1).a, s(numel(s) + 1).a] = deal(5, 6);
+assert(isequal([s.a], [1 5 6]));
+k = 1;
+[k, s(min(k, 3)).a] = deal(2, 50);
+assert(isequal([s.a], [1 50 6]));
+% Ce qu'une cible d'avant cree, un champ ou un element compris.
+clear p v
+[p.n, s(p.n).a] = deal(3, 60);
+[p.m, s(p.m).a] = deal(1, 61);
+[v(1), s(v(1)).a] = deal(2, 62);
+assert(isequal([s.a], [61 62 60]));
+% « : » compte toute sa dimension, au-dela de la fin aussi.
+s = struct('a', {1; 2; 3});
+refuse = false;
+try
+    s(:, 2).a = 5;
+catch e
+    refuse = strcmp(e.identifier, 'MATLAB:index:expected_one_output_from_expression');
+end
+assert(refuse && isequal(size(s), [3 1]));
+s = struct('a', 1);
+s(:, 2).a = 5;
+assert(isequal([s.a], [1 5]));
+% Le temps grandit comme le nombre d'elements, non comme son carre.
+s = struct('a', num2cell(1:20000), 'b', 'x');
+[s(:).a] = deal(0);
+assert(all([s.a] == 0));
+clear s
+s(2).a = missing;
+assert(isstruct(s) && ismissing(s(2).a));
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)
@@ -1809,4 +1936,14 @@ function varargout = noterSorties()
     for k = 1:nargout
         varargout{k} = k;
     end
+end
+
+function n = compteAppels(ordre)
+    persistent k
+    if nargin && ordre == 0
+        k = 0;
+    elseif ~nargin
+        k = k + 1;
+    end
+    n = k;
 end

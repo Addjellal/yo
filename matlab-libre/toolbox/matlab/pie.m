@@ -22,6 +22,8 @@ function H = pie(x, decoller, etiquettes)
 %   longueurs. Un BAR trié, ou un PARETO, dit souvent la même chose plus
 %   clairement.
 %
+%   PIE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      pie([3 1 1]);
 %      pie([30 20 50], [0 0 1], {'nord', 'sud', 'est'});
@@ -57,7 +59,7 @@ function H = pie(x, decoller, etiquettes)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     H = [];

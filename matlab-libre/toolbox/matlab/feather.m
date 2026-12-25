@@ -9,6 +9,8 @@ function H = feather(u, v, style)
 %
 %   FEATHER(...,STYLE) prend une chaîne de style.
 %
+%   FEATHER(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = FEATHER(...) rend les poignées.
 %
 %   Exemples :
@@ -32,7 +34,7 @@ function H = feather(u, v, style)
     n = numel(u);
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     H = plot([0.5, n + 0.5], [0 0], 'Color', [0.7 0.7 0.7]);

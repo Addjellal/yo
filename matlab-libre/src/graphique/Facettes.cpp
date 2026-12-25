@@ -569,7 +569,7 @@ void facettes(const Figure& figure, const Axes& a, const Serie& s, const Repere&
         if (fin - debut >= 3) {
             Facette f;
             f.opacite = s.opacite;
-            f.epaisseur = s.epaisseur == 1.5 ? 0.5 : s.epaisseur;
+            f.epaisseur = s.epaisseur;
             const std::size_t nb = fin - debut;
             std::vector<double> px(nb), py(nb);
             double somme = 0;

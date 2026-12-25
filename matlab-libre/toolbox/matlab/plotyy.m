@@ -15,6 +15,8 @@ function [axes_, H1, H2] = plotyy(x1, y1, x2, y2, fonction1, fonction2)
 %
 %   Depuis R2016a, MATLAB recommande YYAXIS plutôt que PLOTYY.
 %
+%   PLOTYY(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      x = 0:0.1:10;
 %      [ax, h1, h2] = plotyy(x, sin(x), x, 1000 * exp(-x));
@@ -28,7 +30,7 @@ function [axes_, H1, H2] = plotyy(x1, y1, x2, y2, fonction1, fonction2)
         fonction2 = fonction1;
     end
     if ~ishold()
-        cla;
+        newplot;
     end
     tracer1 = str2func(char(fonction1));
     tracer2 = str2func(char(fonction2));

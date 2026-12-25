@@ -899,11 +899,19 @@ Valeur extraireElement(const Valeur& v, std::size_t k) {
             r.nomObjet = v.nomObjet;
             r.dims = {1, 1};
             r.st = std::make_shared<ChampsStructure>();
+            // Une poignée tirée d'un tableau qui en mêle de sortes
+            // différentes redevient ce qu'elle était : sa classe, et les
+            // seuls champs qui la désignent. Sans quoi « plot(ax(1), ...) »
+            // prenait l'axe pour une donnée.
+            const bool melee = v.classe == Classe::Objet && v.aChamp("ClasseElement");
+            if (melee) r.nomObjet = classeElementGraphique(v, k);
             if (v.st) {
-                r.st->ordre = v.st->ordre;
                 for (const auto& nom : v.st->ordre) {
                     const auto& col = v.st->champs.at(nom);
-                    r.st->champs[nom] = {k < col.size() ? col[k] : Valeur::vide()};
+                    const Valeur e = k < col.size() ? col[k] : Valeur::vide();
+                    if (melee && (nom == "ClasseElement" || e.estVide())) continue;
+                    r.st->ordre.push_back(nom);
+                    r.st->champs[nom] = {e};
                 }
             }
             return r;

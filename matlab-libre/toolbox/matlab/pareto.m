@@ -12,6 +12,8 @@ function [H, indices] = pareto(y, noms, seuil)
 %   que le cumul atteigne SEUIL — une fraction entre 0 et 1. Le défaut
 %   est 0.95 : on s'arrête quand 95 pour cent est expliqué.
 %
+%   PARETO(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   [H,I] = PARETO(...) rend les poignées et l'ordre de tri.
 %
 %   Exemples :
@@ -47,7 +49,7 @@ function [H, indices] = pareto(y, noms, seuil)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     H = bar(1:garde, triees);
     hold('on');

@@ -10,6 +10,8 @@ function zoom(varargin)
 %   ZOOM OUT et ZOOM RESET reviennent aux bornes automatiques.
 %   ZOOM(FIG, ...) vise la figure FIG, qui devient la figure courante.
 %
+%   ZOOM(AXE,...) vise l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      plot(1:100); zoom(2);         % on voit deux fois moins large
 %      zoom('out');                  % retour a la vue d'ensemble

@@ -128,6 +128,13 @@ std::vector<Morceau> etiquetteGraduation(double v, bool log) {
     return simple(nombreCourt(v));
 }
 
+std::vector<Morceau> texteGraduation(const Axes& a, char axe, std::size_t rang, double v,
+                                     bool log) {
+    const Graduations& g = graduationsDe(a, axe);
+    return g.textesImposes ? morceauxInterpretes(texteImpose(g, rang), interpreteDe(a, "ticks"))
+                           : etiquetteGraduation(v, log);
+}
+
 // Un marqueur de MATLAB : BORD et FACE sont des couleurs, FACE pouvant
 // valoir « none ».
 void dessinerMarqueur(Toile& toile, const FormeMarqueur& f, double px, double py,
@@ -227,6 +234,31 @@ namespace {
 // pixels du bord de la boîte. Ses graduations et leurs textes sont du côté
 // opposé à la boîte quand elle est dehors, du côté du centre quand elle
 // est dedans ; son étiquette au-delà.
+// Les barres d'erreur d'un « errorbar » : d'un bout à l'autre des écarts,
+// un trait en travers à chaque bout (CapSize, en points). Le style de trait
+// du tracé ne vaut que pour la ligne : elles sont pleines (page errorbar).
+void dessinerErreurs(Toile& toile, const Serie& s, const Echelle& ex, const Echelle& ey) {
+    const std::size_t n = std::min(s.x.size(), s.y.size());
+    const double demi = s.tailleCapuchon * (96.0 / 72.0) / 2;
+    const Trait t = trait(s.couleur, s.epaisseur);
+    for (int sens = 0; sens < 4; ++sens) {
+        const std::vector<double>& e = s.ecarts[sens];
+        const bool vertical = sens < 2;
+        const double signe = sens % 2 ? 1 : -1;
+        for (std::size_t k = 0; k < n && k < e.size(); ++k) {
+            if (!std::isfinite(e[k])) continue;
+            const double x = ex.versPixel(s.x[k]), y = ey.versPixel(s.y[k]);
+            const double bx = vertical ? x : ex.versPixel(s.x[k] + signe * e[k]);
+            const double by = vertical ? ey.versPixel(s.y[k] + signe * e[k]) : y;
+            if (!std::isfinite(x + y + bx + by)) continue;
+            toile.ligne(x, y, bx, by, t);
+            if (demi <= 0) continue;
+            if (vertical) toile.ligne(bx - demi, by, bx + demi, by, t);
+            else toile.ligne(bx, by - demi, bx, by + demi, t);
+        }
+    }
+}
+
 void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int gauche,
                    int droite, int haut, int bas, double bordCase, double descenteX,
                    double largeurTextes) {
@@ -333,7 +365,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     // peuvent être longues : la marge s'élargit pour qu'elles tiennent,
     // comme MATLAB le fait, au lieu de les rogner au bord.
     double largeurEtiquettesY = 0;
-    for (const auto& e : a.etiquettesTicksY)
+    for (const auto& e : a.graduationsY.textes)
         largeurEtiquettesY =
             std::max(largeurEtiquettesY,
                      toile.largeur(morceauxInterpretes(e, interpreteDe(a, "ticks")), 12));
@@ -347,17 +379,11 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     // l'étiquette de l'axe descend avec elle.
     double descenteX = 0;
     if (a.axesVisibles && a.angleTicksX != 0) {
-        double x0, x1, y0, y1;
-        limitesAxe(a, x0, x1, y0, y1);
-        std::vector<double> t = graduationsEffectives(a, 'x', x0, x1, a.logX);
+        const std::vector<double> t = graduationsMontrees(a, 'x');
         double plusLarge = 0;
         for (std::size_t k = 0; k < t.size(); ++k)
-            plusLarge = std::max(
-                plusLarge, toile.largeur(morceauxInterpretes(k < a.etiquettesTicksX.size()
-                                                                 ? a.etiquettesTicksX[k]
-                                                                 : nombreCourt(t[k]),
-                                                             interpreteDe(a, "ticks")),
-                                         12));
+            plusLarge = std::max(plusLarge, toile.largeur(texteGraduation(a, 'x', k, t[k], a.logX),
+                                                          12));
         double angle = std::fabs(a.angleTicksX) * PI / 180;
         descenteX = std::max(0.0, plusLarge * std::sin(angle) + 12 * std::cos(angle) - 12);
         bas -= (int)std::ceil(descenteX);
@@ -465,17 +491,11 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     if (deuxOrdonnees) {
         limitesAxeDroite(a, yminDroite, ymaxDroite);
         if (a.axesVisibles) {
-            tyDroite = a.ticksYDroite.empty()
-                           ? graduationsAxe(yminDroite, ymaxDroite, 6, a.logYDroite)
-                           : a.ticksYDroite;
+            tyDroite = graduationsEffectives(a, 'd', yminDroite, ymaxDroite, a.logYDroite);
             for (std::size_t k = 0; k < tyDroite.size(); ++k)
                 largeurDroite = std::max(
                     largeurDroite,
-                    toile.largeur(k < a.etiquettesTicksYDroite.size()
-                                      ? morceauxInterpretes(a.etiquettesTicksYDroite[k],
-                                                            interpreteDe(a, "ticks"))
-                                      : etiquetteGraduation(tyDroite[k], a.logYDroite),
-                                  12));
+                    toile.largeur(texteGraduation(a, 'd', k, tyDroite[k], a.logYDroite), 12));
             droite -= (int)std::ceil(largeurDroite + (a.etiquetteYDroite.empty() ? 0 : 26.0));
         }
         if (droite <= gauche + 10) return;
@@ -561,18 +581,14 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         styleGraduationX.angle = a.angleTicksX;
         const double sinX = std::sin(a.angleTicksX * PI / 180);
         const double cosX = std::cos(a.angleTicksX * PI / 180);
-        std::size_t rangTick = 0;
-        for (double v : tx) {
+        for (std::size_t k = 0; k < tx.size(); ++k) {
+            const double v = tx[k];
             double px = ex.versPixel(v);
             if (px < gauche - 1 || px > droite + 1) continue;
             if (a.grille) toile.ligne(px, haut, px, bas, traitGrille());
             toile.ligne(px, bas, px, bas - 4, traitAxe());
             // « xticklabels({'a','b'}) » l'emporte sur les nombres.
-            std::vector<Morceau> texte = rangTick < a.etiquettesTicksX.size()
-                                             ? morceauxInterpretes(a.etiquettesTicksX[rangTick],
-                                                                   interpreteDe(a, "ticks"))
-                                             : etiquetteGraduation(v, logX);
-            ++rangTick;
+            std::vector<Morceau> texte = texteGraduation(a, 'x', k, v, logX);
             if (a.angleTicksX == 0) toile.texte(px, bas + 16, texte, styleGraduationX);
             else toile.texte(px + 4 * sinX, bas + 8 + 4 * cosX, texte, styleGraduationX);
         }
@@ -584,17 +600,13 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         if (deuxOrdonnees) styleGraduationY.couleur = couleurCote(a, 0);
         const double sinY = std::sin(a.angleTicksY * PI / 180);
         const double cosY = std::cos(a.angleTicksY * PI / 180);
-        rangTick = 0;
-        for (double v : ty) {
+        for (std::size_t k = 0; k < ty.size(); ++k) {
+            const double v = ty[k];
             double py = ey.versPixel(v);
             if (py < haut - 1 || py > bas + 1) continue;
             if (a.grille) toile.ligne(gauche, py, droite, py, traitGrille());
             toile.ligne(gauche, py, gauche + 4, py, traitAxe());
-            std::vector<Morceau> texte = rangTick < a.etiquettesTicksY.size()
-                                             ? morceauxInterpretes(a.etiquettesTicksY[rangTick],
-                                                                   interpreteDe(a, "ticks"))
-                                             : etiquetteGraduation(v, logY);
-            ++rangTick;
+            std::vector<Morceau> texte = texteGraduation(a, 'y', k, v, logY);
             toile.texte(gauche - 8 + 4 * sinY, py + 4 * cosY, texte, styleGraduationY);
         }
         if (deuxOrdonnees) {
@@ -606,11 +618,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 if (py < haut - 1 || py > bas + 1) continue;
                 toile.ligne(droite, py, droite - 4, py, traitDroite);
                 toile.texte(droite + 8, py + 4,
-                            k < a.etiquettesTicksYDroite.size()
-                                ? morceauxInterpretes(a.etiquettesTicksYDroite[k],
-                                                      interpreteDe(a, "ticks"))
-                                : etiquetteGraduation(tyDroite[k], a.logYDroite),
-                            styleDroite);
+                            texteGraduation(a, 'd', k, tyDroite[k], a.logYDroite), styleDroite);
             }
             if (a.axesVisibles) {
                 toile.ligne(gauche, haut, gauche, bas, trait(couleurCote(a, 0), 1));
@@ -635,7 +643,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             // Une série de droite se lit sur l'échelle de droite.
             const Echelle& ey = deuxOrdonnees && s.cote == 1 ? eyDroite : eyGauche;
             std::size_t n = std::min(s.x.size(), s.y.size());
-            if (s.genre == GenreTrace::Lumiere) continue;
+            if (s.genre == GenreTrace::Lumiere || !s.visible) continue;
             if (s.genre == GenreTrace::Constante) {
                 if (s.x.empty()) continue;
                 if (s.x.size() >= 2) {   // une bande : xregion, yregion
@@ -738,8 +746,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                         auto mode = [&](const std::string& m2) {
                             return m2 == "flat" || m2 == "interp" ? couleurFace : m2;
                         };
-                        Trait bord = trait(mode(s.modeAretes), s.epaisseur == 1.5 ? 0.5
-                                                                                   : s.epaisseur);
+                        Trait bord = trait(mode(s.modeAretes), s.epaisseur, s.style);
                         toile.polygone(px, py, mode(s.modeFaces), s.opacite, &bord);
                     }
                     ++rang;
@@ -757,16 +764,24 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 if (s.genre == GenreTrace::Aire) {
                     // On referme sur la ligne des zéros : c'est la surface sous
                     // la courbe.
-                    double zero = ey.versPixel(std::max(ymin, std::min(ymax, 0.0)));
-                    px.push_back(ex.versPixel(s.x[n - 1]));
-                    py.push_back(zero);
-                    px.push_back(ex.versPixel(s.x[0]));
-                    py.push_back(zero);
+                    double zero = ey.versPixel(std::max(ymin, std::min(ymax, s.pied)));
+                    if (s.basesBarres.size() >= n) {
+                        // Empilée : on referme sur l'aire du dessous.
+                        for (std::size_t k = n; k-- > 0;) {
+                            px.push_back(ex.versPixel(s.x[k]));
+                            py.push_back(ey.versPixel(s.basesBarres[k]));
+                        }
+                    } else {
+                        px.push_back(ex.versPixel(s.x[n - 1]));
+                        py.push_back(zero);
+                        px.push_back(ex.versPixel(s.x[0]));
+                        py.push_back(zero);
+                    }
                 }
                 // Comme dans MATLAB, le bord d'un « fill » ou d'une « area » est
                 // noir tant qu'EdgeColor ne dit pas autre chose.
                 Trait bord = trait(s.couleurBord.empty() ? std::string("#000000") : s.couleurBord,
-                                   s.epaisseur == 1.5 ? 0.5 : s.epaisseur);
+                                   s.epaisseur, s.style);
                 toile.polygone(px, py, s.couleur, s.opacite, &bord);
                 continue;
             }
@@ -812,20 +827,63 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             }
             if (s.genre == GenreTrace::Barres) {
                 // La largeur : BarWidth fois le plus petit écart entre deux
-                // abscisses, en unités de données ; le pied : la base de la barre
-                // empilée, sinon zéro, ramené dans le cadre.
-                double demi = s.largeurBarre / 2 * ecartBarres(s.x);
-                Trait bord = trait(s.couleurBord.empty() ? std::string("#000000") : s.couleurBord,
-                                   s.epaisseur);
+                // abscisses, en unités de données, ou les bords des classes d'un
+                // histogramme ; le pied : la base de la barre empilée, sinon la
+                // ligne de base, ramené dans le cadre. Des barres couchées
+                // échangent les deux axes.
+                const double demi = s.largeurBarre / 2 * ecartBarres(s.x);
+                const Trait bord = trait(
+                    s.couleurBord.empty() ? std::string("#000000") : s.couleurBord, s.epaisseur,
+                    s.style);
+                const double basY = s.couchees ? xmin : ymin, hautY = s.couchees ? xmax : ymax;
+                auto pixelX = [&](double v) { return s.couchees ? ey.versPixel(v)
+                                                                : ex.versPixel(v); };
+                auto pixelY = [&](double v) {
+                    const double w = std::min(std::max(v, basY), hautY);
+                    return s.couchees ? ex.versPixel(w) : ey.versPixel(w);
+                };
+                std::vector<double> cx, cy;   // DisplayStyle 'stairs' : le contour
                 for (std::size_t k = 0; k < n; ++k) {
-                    double pied = k < s.basesBarres.size() ? s.basesBarres[k] : 0.0;
-                    pied = std::min(std::max(pied, ymin), ymax);
-                    double g = ex.versPixel(s.x[k] - demi);
-                    double d = ex.versPixel(s.x[k] + demi);
-                    double py = ey.versPixel(std::min(std::max(s.y[k], ymin), ymax));
-                    double base = ey.versPixel(pied);
-                    toile.rectangle(std::min(g, d), std::min(py, base), std::fabs(d - g),
-                                    std::fabs(base - py), s.couleur, s.opacite, &bord);
+                    const bool classes = k + 1 < s.bordsClasses.size();
+                    const double g = pixelX(classes ? s.bordsClasses[k] : s.x[k] - demi);
+                    const double d = pixelX(classes ? s.bordsClasses[k + 1] : s.x[k] + demi);
+                    const double base =
+                        pixelY(k < s.basesBarres.size() ? s.basesBarres[k] : s.pied);
+                    const double py = pixelY(s.y[k]);
+                    if (!std::isfinite(g) || !std::isfinite(d) || !std::isfinite(py)) continue;
+                    if (s.contourSeul) {
+                        if (cx.empty()) {
+                            cx.push_back(g);
+                            cy.push_back(base);
+                        }
+                        cx.insert(cx.end(), {g, d});
+                        cy.insert(cy.end(), {py, py});
+                        if (k + 1 == n) {
+                            cx.push_back(d);
+                            cy.push_back(base);
+                        }
+                        continue;
+                    }
+                    std::string face = s.couleur;
+                    if (!s.couleursPoints.empty() || !s.valeursCouleurPoints.empty())
+                        face = couleurPoint(palette, cmin, cmax, s,
+                                            s.couleursPoints.size() == 1 ||
+                                                    s.valeursCouleurPoints.size() == 1
+                                                ? 0
+                                                : k);
+                    if (s.facesVides) face = "none";
+                    const double gauche2 = std::min(g, d), long2 = std::fabs(d - g);
+                    const double haut2 = std::min(py, base), epais2 = std::fabs(base - py);
+                    if (s.couchees)
+                        toile.rectangle(haut2, gauche2, epais2, long2, face, s.opacite, &bord);
+                    else
+                        toile.rectangle(gauche2, haut2, long2, epais2, face, s.opacite, &bord);
+                }
+                if (s.contourSeul) {
+                    const Trait contour = trait(s.bordImpose ? s.couleurBord : s.couleur,
+                                                s.epaisseur, s.style);
+                    if (s.couchees) toile.polyligne(cy, cx, contour);
+                    else toile.polyligne(cx, cy, contour);
                 }
                 continue;
             }
@@ -858,12 +916,18 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 continue;
             }
             if (s.genre == GenreTrace::Tige) {
-                double base = ey.versPixel(0);
-                Trait t = trait(s.couleur, 1);
+                // La hampe va de la ligne de base au point, qui porte le marqueur.
+                const double base = ey.versPixel(s.pied);
+                const Trait t = trait(s.couleur, s.epaisseur, s.style);
+                const FormeMarqueur forme =
+                    formeMarqueur(s.marqueur.empty() ? "o" : s.marqueur, s.tailleMarqueur);
+                std::string bord, face;
+                couleursMarqueur(s, s.couleur, bord, face);
                 for (std::size_t k = 0; k < n; ++k) {
-                    double px = ex.versPixel(s.x[k]), py = ey.versPixel(s.y[k]);
-                    toile.ligne(px, base, px, py, t);
-                    toile.cercle(px, py, 3, "none", &t);
+                    if (!std::isfinite(s.x[k]) || !std::isfinite(s.y[k])) continue;
+                    const double px = ex.versPixel(s.x[k]), py = ey.versPixel(s.y[k]);
+                    if (s.style != "none") toile.ligne(px, base, px, py, t);
+                    dessinerMarqueur(toile, forme, px, py, bord, face);
                 }
                 continue;
             }
@@ -897,12 +961,15 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             }
             if (s.style != "none" && !px.empty())
                 toile.polyligne(px, py, trait(s.couleur, s.epaisseur, s.style));
+            dessinerErreurs(toile, s, ex, ey);
             if (!s.marqueur.empty() && s.marqueur != "none") {
                 FormeMarqueur forme = formeMarqueur(s.marqueur, s.tailleMarqueur);
                 std::string bord, face;
                 couleursMarqueur(s, s.couleur, bord, face);
                 for (std::size_t k = 0; k < n; ++k) {
                     if (!std::isfinite(s.x[k]) || !std::isfinite(s.y[k])) continue;
+                    // Une flèche a sept points ; son marqueur est à sa queue.
+                    if (s.sorte == "quiver" && k % 7 != 0) continue;
                     dessinerMarqueur(toile, forme, ex.versPixel(s.x[k]), ey.versPixel(s.y[k]), bord,
                                      face);
                 }
@@ -912,7 +979,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         // Les bulles de données, par-dessus le tracé : elles peuvent
         // déborder de la boîte.
         for (const auto& s : a.series) {
-            if (s.bulles.empty()) continue;
+            if (s.bulles.empty() || !s.visible) continue;
             const Echelle& eyBulle = deuxOrdonnees && s.cote == 1 ? eyDroite : eyGauche;
             const double boite[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
             dessinerBulles(toile, s, boite,
@@ -1022,7 +1089,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     double xe = xLegende, ye = yLegende + 4;
     for (std::size_t k = 0; k < entrees.size(); ++k) {
         const Serie& s = a.series[entrees[k].serie];
-        std::string couleur = couleurDeSerie(figure, a, s);
+        // Un objet caché « appear as grayed out items in the legend ».
+        std::string couleur = s.visible ? couleurDeSerie(figure, a, s) : "#BFBFBF";
         double milieu = ye + ligneLegende / 2;
         if (s.genre == GenreTrace::Constante && s.x.size() >= 2) {
             toile.rectangle(xe + 8, milieu - 5, 20, 10, couleur, s.opacite, nullptr);
@@ -1042,7 +1110,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             if (s.style != "none")
                 toile.ligne(xe + 6, milieu, xe + 30, milieu,
                             trait(couleur, std::min(s.epaisseur, 3.0), s.style));
-            std::string marqueur = s.genre == GenreTrace::Tige ? "o" : s.marqueur;
+            std::string marqueur =
+                s.genre == GenreTrace::Tige && s.marqueur.empty() ? "o" : s.marqueur;
             if (!marqueur.empty() && marqueur != "none") {
                 std::string bord, face;
                 couleursMarqueur(s, couleur, bord, face);

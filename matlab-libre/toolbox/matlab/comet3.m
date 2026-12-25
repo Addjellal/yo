@@ -7,6 +7,8 @@ function comet3(x, y, z, queue)
 %   L'animation n'est pas jouée — voir COMET : la courbe est montrée dans
 %   son état final, en perspective, sa queue appuyée et sa tête marquée.
 %
+%   COMET3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      t = linspace(0, 10*pi, 500);
 %      comet3(cos(t), sin(t), t);

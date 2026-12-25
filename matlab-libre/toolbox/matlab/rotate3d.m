@@ -9,6 +9,8 @@ function rotate3d(varargin)
 %
 %   Le point de vue obtenu est celui de l'axe : VIEW le rend ensuite.
 %
+%   ROTATE3D(AXE,...) vise l'axe donné, au lieu de l'axe courant.
+%
 %   Exemple :
 %      surf(peaks(30)); rotate3d('on');
 %

@@ -845,6 +845,8 @@ std::function<bool(Interpreteur&, const Valeur&, const std::string&, Valeur&)>
     crochetLirePropriete;
 std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
 std::function<void(Interpreteur&, const Valeur&)> crochetDestruction;
+std::shared_ptr<void> (*crochetAxeVise)(Interpreteur&, const FonctionUtilisateur&,
+                                        std::vector<Valeur>&) = nullptr;
 std::function<bool(Interpreteur&, const Valeur&, Valeur&)> crochetVueGraphique;
 std::function<void(Interpreteur&, const Valeur&, const std::string&, const char*)>
     crochetEvenementPropriete;
