@@ -1471,8 +1471,14 @@ qu'ils ne font pas encore comme MATLAB.
     laisse les autres, comme il le fait d'un axe quelconque ;
   - `nexttile`, quand la figure a plusieurs dispositions, avance dans celle
     de l'axe courant, sinon dans la dernière créée ;
-  - une propriété refusée par `tiledlayout(…)` laisse la figure comme elle
-    était ;
+  - une propriété refusée par `tiledlayout(…)`, ou un `nexttile` mal
+    appelé, laisse la figure comme elle était ;
+  - `plotmatrix`, `stackedplot`, `bode` et `margin` partagent leur tuile
+    par une disposition posée dedans, que `t.Children` montre ; `nexttile`
+    continue dans celle de l'usager. Les pages ne disent pas comment
+    MATLAB s'y prend ;
+  - `FontUnits` `'normalized'` : une part de la hauteur de la disposition
+    pour ses textes, de celle du conteneur pour `sgtitle` ;
   - le titre commun d'une disposition n'est pas gras (un exemple de la page
     le met en gras exprès), et ses textes ont la taille de ceux d'un axe ;
   - un second `sgtitle` récrit le premier, dont la poignée reste bonne ;

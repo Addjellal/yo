@@ -113,6 +113,16 @@ greffons du lanceur, et écrit des rapports JUnit, TAP et HTML. `diary`
 tient vraiment son journal, et les avertissements s'affichent dans la
 fenêtre de commandes du bureau.
 
+Les 24 et 25 décembre : `uifigure` et ses composants, le Simulation Data
+Inspector et l'éditeur de masque de Simulink sont là. Côté tracés, un axe
+donné en tête est lu partout, un nouveau tracé remet l'axe à neuf comme
+dans MATLAB, chaque fonction rend l'objet que nomme sa page, `Position`
+est la boîte de l'axe et `OuterPosition` son contour, `subplot` prend
+toutes ses formes, `get(h)` et `set(h)` listent les propriétés, et un axe
+vit dans un panneau ou un onglet. `tiledlayout` et `nexttile` font de
+vraies dispositions en tuiles, avec titres communs, barre de couleurs et
+légende dans une tuile.
+
 ## 1. Ce que MatLibre est aujourd'hui
 
 Un interpréteur du langage MATLAB écrit en C++17, et une bibliothèque de
