@@ -356,6 +356,33 @@ assert(isequal(c.LevelList, 1:3) && refuse(@() get(imagesc(magic(3)), 'ZData')))
 [~, c] = contour([1e16 1e16 + 2; 1e16 + 4 1e16]);
 assert(isempty(c.LevelList));
 close all;
+% Le parent d'un texte est son axe ; ancestor, findobj et allchild s'en servent.
+figure; t = title('x'); l = xlabel('y');
+assert(isequal(t.Parent, gca) && isequal(l.Parent, gca) && isempty(t.Children));
+assert(isequal(ancestor(t, 'figure'), gcf) && isequal(findobj(t), t));
+hold on; plot(1:3); lgd = legend('a'); barre = colorbar;
+assert(isempty(allchild(lgd)) && isempty(allchild(barre)));
+assert(isequal(ancestor(barre.Label, 'figure'), gcf));
+% Un objet sans XData ne gene pas les droites ajustees.
+figure; histogram([1 2 2 3]); hold on; plot(1:10, 1:10, 'o'); droite = refline;
+assert(max(abs(droite.YData - droite.XData)) < 1e-10);
+% copyobj : une liste vide ; un refus ne laisse aucune copie ; un groupe copie
+% avec autre chose reste un groupe.
+assert(isempty(copyobj([], gca)) && isempty(copyobj(findobj(gca, 'Type', 'text'), gca)));
+figure; a1 = axes; plot(a1, 1:3);
+figure; a2 = axes; plot(a2, 1:3); lgd = legend(a2, 'q');
+cible = figure;
+for liste = {{a1, lgd}, {a1, a1}, {a1, a1.Children}}
+    objets = [liste{1}{:}];
+    assert(refuse(@() copyobj(objets, cible)) && isempty(cible.Children));
+end
+figure; a1 = axes; bar(a1, magic(3)); hold(a1, 'on'); plot(a1, 1:3);
+figure; a2 = axes; c = copyobj(a1.Children, a2);
+assert(numel(c) == 4 && numel(a2.Children) == 4);
+source = findobj(a1, 'Type', 'bar'); copie = findobj(a2, 'Type', 'bar');
+source(1).BarWidth = 0.5; copie(1).BarWidth = 0.5;
+assert(isequal([source.XEndPoints], [copie.XEndPoints]) && all([copie.BarWidth] == 0.5));
+close all
 
 function h = contourSeul()
     [~, h] = contour(magic(4));

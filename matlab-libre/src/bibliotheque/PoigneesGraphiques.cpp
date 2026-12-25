@@ -69,6 +69,15 @@ Valeur poignee(const char* classe, int figure, int axe) {
     return v;
 }
 
+// Aucun objet : « an empty GraphicsPlaceholder array ».
+Valeur aucunObjet() {
+    Valeur v = Valeur::structureVide();
+    v.classe = Classe::Objet;
+    v.nomObjet = "matlab.graphics.GraphicsPlaceholder";
+    v.dims = {0, 0};
+    return v;
+}
+
 Valeur poigneeTexte(int figure, int axe, const char* cible) {
     Valeur v = Valeur::structureVide();
     v.poserChamp("NumeroFigure", Valeur::scalaire(figure));
@@ -541,6 +550,16 @@ bool lireTexte(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     }
     if (memeNom(nom, "Type")) {
         sortie = Valeur::texte("text");
+        return true;
+    }
+    if (memeNom(nom, "Parent")) {
+        const int figure = figureDe(it, p)->numero;
+        sortie = cible == "colorbarlabel" ? poigneeTexte(figure, a->identifiant, "colorbar")
+                                          : poigneeAxe(it, figure, a->identifiant);
+        return true;
+    }
+    if (memeNom(nom, "Children")) {
+        sortie = aucunObjet();
         return true;
     }
     return false;
@@ -1130,10 +1149,7 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         return true;
     }
     if (memeNom(nom, "Children") && s->bulles.empty()) {
-        sortie = Valeur::structureVide();
-        sortie.classe = Classe::Objet;
-        sortie.nomObjet = "matlab.graphics.GraphicsPlaceholder";
-        sortie.dims = {0, 0};
+        sortie = aucunObjet();
         return true;
     }
     if (s->genre == GenreTrace::Texte && memeNom(nom, "Clipping") &&
@@ -1775,6 +1791,10 @@ bool lireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, Vale
         sortie = poignee(CLASSE_FIGURE, figureDe(it, p)->numero, 0);
         return true;
     }
+    if (memeNom(nom, "Children")) {
+        sortie = aucunObjet();
+        return true;
+    }
     if (memeNom(nom, "String")) {
         if (a->legende.size() == 1) {
             sortie = Valeur::texte(a->legende[0]);
@@ -1871,6 +1891,10 @@ bool lireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("colorbar"); return true; }
     if (memeNom(nom, "Parent")) {
         sortie = poignee(CLASSE_FIGURE, figureDe(it, p)->numero, 0);
+        return true;
+    }
+    if (memeNom(nom, "Children")) {
+        sortie = aucunObjet();
         return true;
     }
     if (memeNom(nom, "Visible")) {
@@ -2008,19 +2032,23 @@ FONCTION(fnGroot) {
     return {poigneeRacine()};
 }
 
-// matlibre_copier(OBJET, PARENT, RAPPELS) : des tracés dans un axe, un axe dans
-// une figure, la légende ou la barre de couleurs d'un axe sur sa copie. C'est
-// COPYOBJ pour un objet et un parent.
+// matlibre_copier(OBJET, PARENT, RAPPELS) : un axe dans une figure, la légende
+// ou la barre de couleurs d'un axe sur sa copie ; ou, en cellule, des tracés
+// dans un axe, d'un coup, pour que les barres d'un groupe le restent.
 // Avec 'axe' pour troisième argument, dit si la légende OBJET est celle de
-// l'axe PARENT.
+// l'axe PARENT ; avec 'permis', lève l'erreur que ferait la copie.
 FONCTION(fnCopier) {
     (void)nargout;
     exigerArguments(args, 3, 3, "matlibre_copier");
-    if (args[2].estTexte())
+    const bool question = args[2].estTexte();
+    if (question && args[2].versTexte() == "axe")
         return {Valeur::booleen(estPoignee(args[1], CLASSE_AXES) &&
                                 axesDe(it, args[0]) == axesDe(it, args[1]))};
-    const Valeur source = args[0], parent = poigneeDepuisNombre(it, args[1]);
-    const bool rappels = args[2].scal() != 0;
+    const std::vector<Valeur> traces = args[0].estCellule() ? args[0].cellules
+                                                            : std::vector<Valeur>{args[0]};
+    const Valeur source = traces.empty() ? Valeur::vide() : traces.front();
+    const Valeur parent = poigneeDepuisNombre(it, args[1]);
+    const bool rappels = !question && args[2].scal() != 0;
     auto sansRappels = [&](Communes& c) {
         if (!rappels)
             for (const char* nom : {"createfcn", "deletefcn", "buttondownfcn"})
@@ -2029,11 +2057,11 @@ FONCTION(fnCopier) {
     const bool versAxe = estPoignee(parent, CLASSE_AXES);
     if (estPoigneeSerie(source) && versAxe) {
         const auto vers = axesDe(it, parent);
+        if (question) return {};
         std::vector<int> neufs;
         // Les barres et les aires d'un même appel restent un même lot.
         std::map<std::pair<const Axes*, int>, int> lots;
-        for (std::size_t e = 0; e < source.nelem(); ++e) {
-            const Valeur un = unElement(source, e);
+        for (const Valeur& un : traces) {
             const auto de = axesDe(it, un);
             const int ancien = serieDe(it, un)->identifiant;
             std::vector<Serie> copies;
@@ -2061,6 +2089,7 @@ FONCTION(fnCopier) {
         const auto f = figureDe(it, parent);
         if (de->application)
             erreur("MATLAB:copyobj:Unsupported", "Copying a UIAxes object is not supported.");
+        if (question) return {};
         auto copie = std::make_shared<Axes>(*de);
         copie->identifiant = f->prochainIdentifiant++;
         // La légende et la barre de couleurs se copient avec leur axe quand on
@@ -2075,7 +2104,7 @@ FONCTION(fnCopier) {
         return {poigneeAxe(it, f->numero, copie->identifiant)};
     }
     const bool legende = estPoigneeLegende(source);
-    if ((legende || estPoigneeBarre(source)) && versAxe) {
+    if ((legende || estPoigneeBarre(source)) && versAxe && !question) {
         const auto de = axesDe(it, source), vers = axesDe(it, parent);
         if (legende) vers->legendeVisible = de->legendeVisible;
         else vers->barreCouleurs = de->barreCouleurs;

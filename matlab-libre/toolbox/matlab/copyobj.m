@@ -32,6 +32,10 @@ function nouvelles = copyobj(poignees, parents, mode)
         end
         rappels = true;
     end
+    if isempty(poignees)
+        nouvelles = gobjects(0, 0);
+        return
+    end
     n = max(numel(poignees), numel(parents));
     if ~isscalar(poignees) && ~isscalar(parents) && numel(poignees) ~= numel(parents)
         error('MATLAB:copyobj:SizeMismatch', ...
@@ -46,40 +50,52 @@ function nouvelles = copyobj(poignees, parents, mode)
             end
         end
     end
-    % Des tracés d'une même sorte, d'un coup : les barres d'un groupe le
-    % restent.
-    if isscalar(parents) && ~isscalar(poignees) && isprop(poignees(1), 'XData') && ...
-            ~strcmp(class(poignees), 'matlab.graphics.Graphics')
-        nouvelles = matlibre_copier(poignees, parents, rappels);
-        if nargout == 0
-            clear nouvelles;
-        end
-        return
-    end
     objet = @(k) poignees(min(k, numel(poignees)));
     parent = @(k) parents(min(k, numel(parents)));
-    nouvelles = gobjects(n, 1);
-    % Les légendes et les barres de couleurs vont sur la copie de leur axe,
-    % qu'il faut donc avoir faite.
-    attache = false(n, 1);
+    % Tout se vérifie avant la première copie : un refus n'en laisse aucune.
+    % AXE(k) est le rang de l'axe d'une légende ou d'une barre de couleurs.
+    axe = zeros(n, 1);
     for k = 1:n
-        attache(k) = any(strcmp(get(objet(k), 'Type'), {'legend', 'colorbar'}));
-        if ~attache(k)
-            nouvelles(k) = matlibre_copier(objet(k), parent(k), rappels);
+        if ~any(strcmp(get(objet(k), 'Type'), {'legend', 'colorbar'}))
+            matlibre_copier(objet(k), parent(k), 'permis');
+            continue
         end
-    end
-    for k = find(attache)'
-        axe = [];
-        for j = find(~attache)'
+        for j = 1:n
             if matlibre_copier(objet(k), objet(j), 'axe')
-                axe = nouvelles(j);
+                axe(k) = j;
             end
         end
-        if isempty(axe)
+        if axe(k) == 0
             error('MATLAB:copyobj:NoAxes', ...
                   'When copying a legend or a colorbar, you must also copy the associated axes.');
         end
-        nouvelles(k) = matlibre_copier(objet(k), axe, rappels);
+    end
+    nouvelles = gobjects(n, 1);
+    reste = axe' == 0;
+    while any(reste)
+        % Les tracés d'un même axe d'arrivée, d'un coup : les barres d'un
+        % groupe le restent.
+        k = find(reste, 1);
+        lot = k;
+        if strcmp(get(parent(k), 'Type'), 'axes')
+            lot = find(reste);
+            if ~isscalar(parents)
+                lot = lot(arrayfun(@(j) isequal(parent(j), parent(k)), lot));
+            end
+        end
+        copies = matlibre_copier(arrayfun(objet, lot, 'UniformOutput', false), parent(k), ...
+                                 rappels);
+        if numel(lot) == n
+            nouvelles = copies;
+        else
+            for j = 1:numel(lot)
+                nouvelles(lot(j)) = copies(j);
+            end
+        end
+        reste(lot) = false;
+    end
+    for k = find(axe)'
+        nouvelles(k) = matlibre_copier(objet(k), nouvelles(axe(k)), rappels);
     end
     if isscalar(nouvelles)
         nouvelles = nouvelles(1);

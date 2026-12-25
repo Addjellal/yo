@@ -11,6 +11,9 @@ function [x, y] = matlibre_points_traces()
         return;
     end
     for k = 1:numel(donnees)
+        if ~isprop(donnees(k), 'XData')
+            continue   % un histogramme, un rectangle, une lumière
+        end
         xk = get(donnees(k), 'XData');
         yk = get(donnees(k), 'YData');
         x = [x, xk(:)'];      %#ok<AGROW>
