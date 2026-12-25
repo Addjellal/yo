@@ -603,6 +603,7 @@ NoeudPtr Analyseur::affectationOuExpression() {
         if (gauche->type == TypeN::Matrice) {
             for (auto& rangee : gauche->rangees)
                 for (auto& e : rangee) n->cibles.push_back(e);
+            n->drapeau = true;   // des cibles entre crochets
         } else {
             n->cibles = {gauche};
         }

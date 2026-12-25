@@ -1657,6 +1657,35 @@ assert(isequal(pleine, {1, 2, 3}));
 clear global sortiesVues
 disp('relais sans sortie : ok');
 
+
+%% ------------------- « s(k).champ = v » et « [s(k).champ] = deal(...) »
+s = struct('a', 1);
+s(1, 2).a = 5;
+s(end + 1, 1).a = 6;
+assert(isequal(size(s), [2 2]) && s(1, 2).a == 5 && s(2, 1).a == 6);
+s = struct('a', 1);
+s(int32(3)).a = 7;
+assert(isequal(size(s), [1 3]) && s(3).a == 7 && isempty(s(2).a));
+s = struct([]);
+s(1, 1).a = 5;
+assert(isequal(size(s), [1 1]) && s.a == 5);
+% L'indice n'est évalué qu'une fois, avec ou sans crochets.
+compteAppels(0);
+s = struct('a', {1, 2, 3});
+s(compteAppels()).a = 9;
+[s([compteAppels() 3]).a] = deal(5, 6);
+[s(compteAppels()).a, reste] = deal(7, 8);
+assert(compteAppels(-1) == 3 && isequal([s.a], [9 5 7]) && reste == 8);
+[s(1, 4:5).a] = deal(10, 11);
+assert(isequal([s.a], [9 5 7 10 11]));
+s = struct('a', {1, 2; 3, 4});
+[s(:, 2).a] = deal(0);
+assert(isequal([s.a], [1 3 0 0]));
+[s([true false true false]).a] = deal(-1, -2);
+assert(isequal([s.a], [-1 3 -2 0]));
+[s(:).a] = deal(4, 3, 2, 1);
+assert(isequal([s.a], [4 3 2 1]));
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)
@@ -1827,4 +1856,14 @@ function varargout = noterSorties()
     for k = 1:nargout
         varargout{k} = k;
     end
+end
+
+function n = compteAppels(ordre)
+    persistent k
+    if nargin && ordre == 0
+        k = 0;
+    elseif ~nargin
+        k = k + 1;
+    end
+    n = k;
 end
