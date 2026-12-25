@@ -33,22 +33,6 @@ DET  Déterminant d'une matrice carrée.
 
     Voir aussi INV, RANK, COND, LU, TRACE.
 
-### rank
-RANK  Rang d'une matrice.
-    K = RANK(A) rend le nombre de valeurs singulières de A qui dépassent
-    une tolérance choisie d'après la précision machine et la taille.
-    K = RANK(A,TOL) impose la tolérance.
-
-    Syntaxe
-       k = rank(A)
-       k = rank(A,tol)
-
-    Exemples
-       rank([1 2; 2 4])           % 1 — les lignes sont proportionnelles
-       rank(eye(3))               % 3
-
-    Voir aussi SVD, DET, NULL, ORTH, COND.
-
 ### eig
 EIG  Valeurs et vecteurs propres.
     E = EIG(A) rend le vecteur des valeurs propres de A.

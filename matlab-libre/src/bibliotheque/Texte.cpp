@@ -1553,11 +1553,189 @@ FONCTION(fnStrvcat) {
     return {concatener(lignes, 0)};
 }
 
-FONCTION(fnSprintfChaine) {
+// Un morceau d'un format : du texte, ou un opérateur et le nombre de valeurs
+// qu'il prend, une par « * » en plus de la sienne.
+struct MorceauFormat {
+    std::string texte;
+    std::size_t valeurs = 0;
+};
+
+std::vector<MorceauFormat> decouperFormat(const std::string& format) {
+    std::vector<MorceauFormat> morceaux;
+    std::string litteral;
+    for (std::size_t k = 0; k < format.size();) {
+        if (format[k] != '%' || (k + 1 < format.size() && format[k + 1] == '%')) {
+            const std::size_t n = format[k] == '%' ? 2 : 1;
+            litteral += format.substr(k, n);
+            k += n;
+            continue;
+        }
+        std::size_t fin = k + 1;
+        MorceauFormat m;
+        m.valeurs = 1;
+        while (fin < format.size() && std::strchr("-+ #0123456789.*bt", format[fin])) {
+            if (format[fin] == '*') ++m.valeurs;
+            ++fin;
+        }
+        if (fin >= format.size() || !std::strchr("diuoxXfeEgGcs", format[fin])) {
+            litteral += '%';        // un pourcent qui n'ouvre aucun opérateur
+            ++k;
+            continue;
+        }
+        m.texte = format.substr(k, fin + 1 - k);
+        if (!litteral.empty()) morceaux.push_back({litteral, 0});
+        litteral.clear();
+        morceaux.push_back(m);
+        k = fin + 1;
+    }
+    if (!litteral.empty()) morceaux.push_back({litteral, 0});
+    return morceaux;
+}
+
+// Le texte d'un morceau sans opérateur, séquences traduites ; une séquence
+// inconnue reste écrite, là où sprintf coupe le texte. Avec TEL_QUEL,
+// « \\ » et « %% » restent doubles.
+std::string ecrireLitteral(const std::string& texte, bool telQuel = false) {
+    std::string s;
+    for (std::size_t k = 0; k < texte.size(); ++k) {
+        const char c = texte[k];
+        const bool paire = k + 1 < texte.size() && texte[k + 1] == c;
+        if ((c == '\\' || c == '%') && paire) {
+            s.append(telQuel ? 4 : 2, c);
+            ++k;
+        } else if (c == '%') {
+            s += "%%";
+        } else {
+            s += c;
+            if (c != '\\' || k + 1 >= texte.size()) continue;
+            const char suivant = texte[++k];
+            const bool connue =
+                suivant == 'x' ? k + 1 < texte.size() && std::isxdigit((unsigned char)texte[k + 1])
+                               : std::strchr("abfnrtv01234567'\"", suivant) != nullptr;
+            if (!connue) s += c;
+            s += suivant;
+        }
+    }
+    return formatMatlab(s, {}, 0);
+}
+
+// Les données d'un argument de compose : une valeur par case, et un texte par
+// ligne pour un tableau de caractères.
+struct DonneesCompose {
+    Valeur v;
+    std::size_t lignes = 0, colonnes = 0;
+};
+
+DonneesCompose donneesCompose(Interpreteur& it, const Valeur& v) {
+    DonneesCompose d;
+    d.v = v;
+    if (v.classe == Classe::Objet) d.v = it.appeler("string", {v}, 1).at(0);
+    d.lignes = (std::size_t)d.v.nlignes();
+    d.colonnes = d.lignes == 0 ? (std::size_t)d.v.ncolonnes() : d.v.nelem() / d.lignes;
+    if (d.v.classe == Classe::Caractere && d.v.nelem() > 0) d.colonnes = 1;
+    return d;
+}
+
+Valeur caseCompose(const DonneesCompose& d, std::size_t ligne, std::size_t colonne) {
+    if (d.v.classe != Classe::Caractere) return extraireElement(d.v, colonne * d.lignes + ligne);
+    std::string s;
+    for (std::size_t c = 0; c < d.v.nelem() / d.lignes; ++c)
+        s += (char)(unsigned char)d.v.re[c * d.lignes + ligne];
+    return Valeur::texte(s);
+}
+
+// compose(txt) : « translates all escape-character sequences except for \\ and
+// %% » quand le texte porte un opérateur, et toutes sinon.
+std::string traduireSequences(const std::string& texte) {
+    const std::vector<MorceauFormat> morceaux = decouperFormat(texte);
+    const bool operateurs = std::any_of(morceaux.begin(), morceaux.end(),
+                                        [](const MorceauFormat& m) { return m.valeurs > 0; });
+    std::string sortie;
+    for (const auto& m : morceaux)
+        sortie += m.valeurs > 0 ? m.texte : ecrireLitteral(m.texte, operateurs);
+    return sortie;
+}
+
+// compose(formatSpec,A1,...,AN) : « applies formatSpec to each row of A,
+// formatting values from A in column order ». Une ligne de données donne une
+// ligne de textes, et une colonne de plus chaque fois que le format se répète.
+FONCTION(fnCompose) {
     INUTILISE
     exigerArguments(args, 1, 0, "compose");
-    std::string s = formatMatlab(args[0].versTexte(), args, 1);
-    return {Valeur::chaine(s)};
+    const Valeur& format = args[0];
+    const bool enChaines = format.classe == Classe::Chaine;
+    if (!enChaines && format.classe != Classe::Caractere &&
+        !(format.classe == Classe::Cellule && args.size() == 1))
+        erreur("MATLAB:string:MustBeStringScalarOrCharacterVector",
+               "First argument must be text.");
+    auto rendre = [&](const Dims& dims, const std::vector<std::string>& textes) {
+        Valeur r;
+        if (enChaines) {
+            r.classe = Classe::Chaine;
+            r.dims = dims;
+            r.chaines.assign(textes.begin(), textes.end());
+            return r;
+        }
+        r = Valeur::celluleDims(dims);
+        for (std::size_t k = 0; k < textes.size(); ++k) r.cellules[k] = Valeur::texte(textes[k]);
+        return r;
+    };
+    if (args.size() == 1) {
+        std::vector<std::string> textes;
+        if (enChaines) {
+            for (const auto& s : format.chaines) textes.push_back(traduireSequences(s));
+            return {rendre(format.dims, textes)};
+        }
+        if (format.classe == Classe::Caractere)
+            return {rendre({1, 1}, {traduireSequences(format.versTexte())})};
+        for (const auto& c : format.cellules) textes.push_back(traduireSequences(c.versTexte()));
+        return {rendre(format.dims, textes)};
+    }
+    if (enChaines && format.nelem() != 1)
+        erreur("MATLAB:string:MustBeStringScalarOrCharacterVector",
+               "Format must be a string scalar or character vector.");
+    const std::vector<MorceauFormat> morceaux = decouperFormat(format.versTexte());
+    std::size_t parTour = 0;
+    for (const auto& m : morceaux) parTour += m.valeurs;
+    if (parTour == 0)
+        erreur("MATLAB:compose:NoFormatOperators",
+               "Format must contain at least one formatting operator.");
+    std::vector<DonneesCompose> donnees;
+    std::size_t colonnes = 0;
+    for (std::size_t k = 1; k < args.size(); ++k) {
+        donnees.push_back(donneesCompose(it, args[k]));
+        colonnes += donnees.back().colonnes;
+        if (donnees.back().lignes != donnees.front().lignes)
+            erreur("MATLAB:compose:RowMismatch",
+                   "Input data arrays must have the same number of rows.");
+    }
+    // « If A is an empty array with zero columns, then compose returns str
+    // with the same size as A ».
+    if (colonnes == 0) return {rendre(donnees.front().v.dims, {})};
+    const std::size_t lignes = donnees.front().lignes, tours = (colonnes + parTour - 1) / parTour;
+    std::vector<std::string> textes(lignes * tours);
+    for (std::size_t l = 0; l < lignes; ++l) {
+        std::vector<Valeur> valeurs;
+        for (const auto& d : donnees)
+            for (std::size_t c = 0; c < d.colonnes; ++c) valeurs.push_back(caseCompose(d, l, c));
+        std::size_t prises = 0;
+        for (std::size_t t = 0; t < tours; ++t) {
+            std::string& s = textes[t * lignes + l];
+            for (const auto& m : morceaux) {
+                if (m.valeurs == 0) {
+                    s += ecrireLitteral(m.texte);
+                } else if (prises + m.valeurs <= valeurs.size()) {
+                    s += formatMatlab(m.texte, {valeurs.begin() + (long)prises,
+                                                valeurs.begin() + (long)(prises + m.valeurs)}, 0);
+                    prises += m.valeurs;
+                } else {
+                    s += m.texte;   // « appear unchanged in str »
+                    prises = valeurs.size();
+                }
+            }
+        }
+    }
+    return {rendre({(int)lignes, (int)tours}, textes)};
 }
 
 // Tri « naturel » : les suites de chiffres se comparent comme des
@@ -1820,7 +1998,7 @@ void enregistrerTexte(Interpreteur& it) {
     it.enregistrer("isletter", fnIsletter, "texte", "isletter  Caracteres alphabetiques.");
     it.enregistrer("isdigit", fnIsdigitTexte, "texte", "isdigit  Caracteres numeriques.");
     it.enregistrer("strvcat", fnStrvcat, "texte", "strvcat  Empile des textes en lignes.");
-    it.enregistrer("compose", fnSprintfChaine, "texte", "compose  Formate vers une string.");
+    it.enregistrer("compose", fnCompose, "texte", "compose  Un texte par ligne de donnees.");
     it.enregistrer("natsort", fnNatsort, "texte", "natsort  Tri naturel (identite ici).");
     it.enregistrer("strip", fnStrip, "texte", "strip  Retire les blancs ou un caractere, d'un cote ou des deux.");
     it.enregistrer("matlab.lang.makeValidName", fnMakeValidName, "texte",

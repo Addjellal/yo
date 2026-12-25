@@ -89,6 +89,27 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   s'écrit en `%e`, comme avec `%d` (« MATLAB may override the specified
   conversion ») ; un négatif s'écrit en complément à deux sur 64 bits, ce
   que la page ne précise pas.
+- **`sprintf('%s', n)` et `%c`** d'un entier écrivent le caractère de ce
+  code (« MATLAB converts values that correspond to valid character codes
+  to characters ») : `sprintf('%s', 65)` vaut `A`, et non plus `65`. Un
+  nombre fractionnaire passe en `%e`. Ce que la page ne dit pas : un entier
+  négatif ou au-delà de 65535 garde ses chiffres.
+- **`sprintf('%2$s %1$s', …)`** : les identifiants numérotés, sans répéter
+  le format, et le texte coupé au premier mélange avec un opérateur sans
+  numéro. Un numéro sans argument coupe aussi, ce que la page ne dit pas.
+  `%bx`, `%bo`, `%bu`, `%tx`, `%to`, `%tu` écrivent les bits d'un double ou
+  d'un simple.
+- **Un opérateur ou une séquence inconnus** (`%z`, `\q`, `\x99999`) coupent
+  le texte. La page ne dit pas combien de chiffres lit `\xN` : tous ceux qui
+  suivent, et trois au plus pour l'octal. Un `%` seul, tout à la fin, reste
+  écrit ; la page n'en parle pas.
+- **`compose`** rend un texte par ligne de données, une colonne de plus
+  chaque fois que le format se répète, et laisse tel quel un opérateur sans
+  valeur ou une séquence inconnue ; une cellule quand le format est un
+  `char`. La page montre
+  `compose('\x5A')` donner `'Z'` : c'est ici `{'Z'}`, selon sa règle
+  générale. Des données de hauteurs différentes sont refusées, faute d'une
+  règle ; un format en tableau de `string` aussi.
 - **Un nombre écrit dans un texte** devient un caractère comme avec
   `char` : « Rounds nonintegers toward zero. », de 0 à 65535. La page de
   `char` ne parle que d'elle-même ; la même règle vaut ici pour

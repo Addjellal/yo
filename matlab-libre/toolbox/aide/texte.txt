@@ -5,10 +5,19 @@ SPRINTF  Écrit du texte formaté dans une chaîne.
     Conversions : %d entier, %f décimal, %e exponentiel, %g le plus court
     des deux, %s chaîne, %c caractère, %x hexadécimal, %% un pourcent.
     Largeur et précision s'écrivent %8.3f ; le tiret aligne à gauche.
-    Échappements : \n retour à la ligne, \t tabulation, \\ contre-oblique.
+    Une étoile prend la largeur ou la précision dans les valeurs : %*d,
+    %.*f. %2$s prend le deuxième argument, et tous les opérateurs doivent
+    alors porter un numéro. %bx et %tx écrivent les bits d'un double et
+    d'un simple, en hexadécimal.
+    Échappements : \n retour à la ligne, \t tabulation, \\ contre-oblique,
+    \x5A et \132 un caractère par son code hexadécimal ou octal.
 
     Le format est REPRIS autant de fois qu'il reste des valeurs : c'est ce
-    qui permet d'écrire un tableau entier en un appel.
+    qui permet d'écrire un tableau entier en un appel. Un opérateur ou un
+    échappement inconnu coupe le texte.
+
+    %s et %c écrivent un entier comme le caractère de ce code : pour ses
+    chiffres, employer %d ou NUM2STR.
 
     Syntaxe
        str = sprintf(format,A1,...,An)
@@ -18,6 +27,8 @@ SPRINTF  Écrit du texte formaté dans une chaîne.
        sprintf('%.3f', pi)                  % '3.142'
        sprintf('%-8s|', 'a')                % 'a       |'
        sprintf('%d %d\n', [1 2; 3 4])       % '1 3\n2 4\n' — par colonnes
+       sprintf('%2$s %1$s', 'b', 'a')       % 'a b'
+       sprintf('%s', [65 66 67])            % 'ABC'
 
     Voir aussi FPRINTF, NUM2STR, SSCANF, DISP.
 
@@ -528,24 +539,6 @@ REGEXPREP  Remplace par expression régulière.
 
     Voir aussi REGEXP, STRREP, REGEXPI.
 
-### sprintf
-SPRINTF  Écrit du texte formaté.
-    SPRINTF(FORMAT,...) rend le texte au lieu de l'afficher. Le format
-    reprend celui du C : %d entier, %f décimal, %g compact, %s texte,
-    %e exponentiel, %% un pour cent. Le format est réappliqué tant qu'il
-    reste des données.
-
-    Syntaxe
-       s = sprintf(format,...)
-
-    Exemples
-       sprintf('%d + %d = %d', 2, 3, 5)
-       sprintf('%.3f', pi)
-       sprintf('%5.1f|', [1.23 45.6])     % le format se répète
-       sprintf('%s a %d ans', 'Ada', 36)
-
-    Voir aussi FPRINTF, NUM2STR, DISP, SSCANF.
-
 ### sscanf
 SSCANF  Lit des nombres dans un texte.
     SSCANF(S,FORMAT) lit S selon le format et rend une colonne de valeurs.
@@ -715,15 +708,27 @@ REVERSE  Renverse un texte.
     Voir aussi FLIP, FLIPLR, STRTRIM.
 
 ### compose
-COMPOSE  Formate vers une string.
-    COMPOSE(FORMAT,...) est SPRINTF, mais rend une string.
+COMPOSE  Un texte par ligne de données.
+    COMPOSE(FORMAT,A) applique FORMAT à chaque ligne de A, et rend autant de
+    textes. Quand A a plus de colonnes que FORMAT n'a d'opérateurs, FORMAT
+    se répète et le résultat gagne une colonne. Un opérateur sans valeur
+    reste écrit tel quel.
+    COMPOSE(FORMAT,A1,...,AN) met bout à bout les colonnes de A1 à AN, qui
+    ont le même nombre de lignes.
+    COMPOSE(TEXTE) traduit les séquences comme \n et \t de TEXTE.
+    Le résultat est un tableau de string si FORMAT est une string, une
+    cellule de textes sinon.
 
     Syntaxe
-       s = compose(format,...)
+       s = compose(format,A)
+       s = compose(format,A1,...,AN)
+       s = compose(texte)
 
     Exemples
-       s = compose('%d points', 42);
-       isstring(s)
+       x = (1:3)';
+       compose("%d au carré : %d", x, x.^2)
+       compose("%d h %d", [8 15 9 30; 10 20 11 50])   % 2 x 2
+       c = compose('mot %d', x);  c{2}                % 'mot 2'
 
     Voir aussi SPRINTF, STRING, NUM2STR.
 
