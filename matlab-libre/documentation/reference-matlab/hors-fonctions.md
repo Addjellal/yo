@@ -1034,9 +1034,9 @@ diffère, ou que ces pages ne disent pas :
 `uispinner`, `uitextarea`, `uiswitch`, `uibuttongroup` avec `uiradiobutton`
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
 `uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
-`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uialert` et
-`uiconfirm` suivent les pages de MathWorks (R2026b). Ce qui diffère, ou
-que ces pages ne disent pas :
+`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
+`uialert` et `uiconfirm` suivent les pages de MathWorks (R2026b). Ce qui
+diffère, ou que ces pages ne disent pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1107,12 +1107,18 @@ que ces pages ne disent pas :
   - des nombres séparés se lisent dans l'ordre du format (« accepts
     delimited numeric values »), sans jour ni mois qui déborde ;
   - `DisabledDaysOfWeek` ne connaît que les noms anglais des jours.
-- **Absents** : le curseur `'range'`,
-  `uicolorpicker`, `uiknob`, `uihyperlink`, `uihtml`, `uiimage`,
+- **Boutons rotatifs** (`uiknob`) et curseur `'range'` :
+  - la page RangeSlider borne les deux nombres de `Value` à `Limits` sans
+    dire leur ordre : `[70 20]` s'écrit et se lit tel quel. À l'écran, les
+    pouces ne se croisent pas ;
+  - un `uiknob` continu n'a pas de `Step` : la souris et les flèches le
+    tournent au millième et au centième de l'étendue ; il bute aux deux
+    bouts.
+- **Absents** : `uicolorpicker`, `uihyperlink`, `uihtml`, `uiimage`,
   `uitoolbar`, `uimenu`, `uiprogressdlg`, `uistyle` ; `ClickedFcn` et
-  `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels,
-  les interprètes `'latex'` et `'tex'` ; le défilement (`Scrollable`
-  s'accepte, sans effet).
+  `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
+  données en pixels, les interprètes `'latex'` et `'tex'` ; le défilement
+  (`Scrollable` s'accepte, sans effet).
 
 ### Graphique
 

@@ -382,7 +382,7 @@ if(MATLIBRE_BUREAU)
       add_test(NAME bureau_uifigure COMMAND matlibre_tests_uifigure)
       # La suite, un programme par sujet : ils tournent cote a cote.
       set(MATLIBRE_TESTS_UIFIGURE)
-      foreach(sujet arbre date)
+      foreach(sujet arbre date molette)
         add_executable(matlibre_tests_uifigure_${sujet}
                        ${CMAKE_CURRENT_SOURCE_DIR}/tests/bureau/test_uifigure_${sujet}.cpp)
         target_link_libraries(matlibre_tests_uifigure_${sujet} PRIVATE matlibre_bureau)

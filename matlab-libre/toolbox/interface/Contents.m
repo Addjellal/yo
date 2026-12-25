@@ -27,7 +27,8 @@
 %   uiswitch       - Interrupteur
 %   uidropdown     - Liste déroulante
 %   uilistbox      - Zone de liste
-%   uislider       - Curseur
+%   uislider       - Curseur, à un ou deux pouces
+%   uiknob         - Bouton rotatif, gradué ou à positions
 %   uiaxes         - Axes
 %   uitable        - Tableau de données
 %   uitree         - Arbre, avec ou sans cases à cocher

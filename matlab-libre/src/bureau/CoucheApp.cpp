@@ -160,10 +160,19 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
         }
         case GenreControle::AppCurseur: {
             auto* s = new CurseurApp(parent);
-            connect(s, &CurseurApp::change, this, [this, id](double v, bool enCours) {
+            connect(s, &CurseurApp::change, this,
+                    [this, id](const std::vector<double>& v, bool enCours) {
+                        envoyerValeur(id, v, false, enCours);
+                    });
+            return s;
+        }
+        case GenreControle::AppMolette:
+        case GenreControle::AppSelecteur: {
+            auto* m = new MoletteApp(parent);
+            connect(m, &MoletteApp::change, this, [this, id](double v, bool enCours) {
                 envoyerValeur(id, {v}, false, enCours);
             });
-            return s;
+            return m;
         }
         case GenreControle::AppInterrupteur: {
             auto* i = new InterrupteurApp(parent);
@@ -489,7 +498,7 @@ void CoucheControles::disposerApp() {
         const int y0 = (int)std::lround(haut - r.y - r.hauteur), y1 = (int)std::lround(haut - r.y);
         QRect g(x0, y0, x1 - x0, y1 - y0);
         const bool tient = g.width() > 0 && g.height() > 0;
-        // Un curseur et un interrupteur débordent de leur Position, sauf
+        // Un curseur, un bouton rotatif, un interrupteur débordent de leur Position, sauf
         // dans une grille : là, la case les contient.
         const bool enGrille = parent != entrees_.end() &&
                               parent->second.modele.genre == GenreControle::AppGrille;
@@ -507,6 +516,9 @@ void CoucheControles::disposerApp() {
         }
         if (c.genre == GenreControle::AppInterrupteur && !enGrille)
             g = g.marginsAdded(InterrupteurApp::debord(c));
+        if ((c.genre == GenreControle::AppMolette || c.genre == GenreControle::AppSelecteur) &&
+            !enGrille)
+            g = g.marginsAdded(MoletteApp::debord(c));
         if (tient && e.widget->geometry() != g) e.widget->setGeometry(g);
         const bool montrer = c.visible && tient && choisi;
         if (e.widget->isHidden() == montrer) e.widget->setHidden(!montrer);

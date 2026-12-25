@@ -304,6 +304,7 @@ bool CoucheControles::manipule(const Entree& e) const {
     if (!e.widget) return false;
     if (auto* s = qobject_cast<QScrollBar*>(e.widget)) return s->isSliderDown();
     if (auto* s = qobject_cast<CurseurApp*>(e.widget)) return s->tenu();
+    if (auto* m = qobject_cast<MoletteApp*>(e.widget)) return m->tenu();
     if (auto* a = qobject_cast<ArbreApp*>(e.widget)) return a->enEdition();
     if (estComposantApp(e.modele.genre)) return e.modifie;
     if (estChamp(e.modele.genre) && e.modele.genre == GenreControle::Saisie)

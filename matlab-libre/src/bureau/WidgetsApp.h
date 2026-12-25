@@ -1,6 +1,7 @@
 // WidgetsApp.h — les widgets d'une fenêtre d'application que Qt n'a pas
-// tels que MATLAB les dessine : curseur gradué, interrupteur, cadran,
-// voyant, panneau, groupe d'onglets, champ à flèches, arbre, boîte de message.
+// tels que MATLAB les dessine : curseur gradué, bouton rotatif, interrupteur,
+// cadran, voyant, panneau, groupe d'onglets, champ à flèches, arbre, boîte de
+// message.
 //
 // Ils montrent un Controle (Graphique.h) et disent ce que fait
 // l'utilisateur ; CoucheApp.cpp les crée, les règle et les écoute.
@@ -36,7 +37,8 @@ protected:
     matlibre::Controle c_;
 };
 
-// uislider : la piste, le pouce, les graduations et leurs textes. Le widget
+// uislider : la piste, le pouce (deux pour 'range'), les graduations et leurs
+// textes. Le widget
 // déborde de la Position de MATLAB, qui est celle de la piste seule : MARGE
 // de chaque côté, GRADUATIONS sous elle (à droite, s'il est vertical).
 class CurseurApp : public WidgetPeint {
@@ -46,13 +48,14 @@ public:
     explicit CurseurApp(QWidget* parent) : WidgetPeint(parent) {
         setFocusPolicy(Qt::StrongFocus);
     }
-    bool tenu() const { return tenu_; }
-    double valeur() const { return valeur_; }
+    bool tenu() const { return tenu_ >= 0; }
+    double valeur() const { return pouces_[0]; }
+    const std::vector<double>& pouces() const { return pouces_; }
     // Le point de la piste où se tient la valeur V (pour les tests aussi).
     QPointF point(double v) const;
 
 signals:
-    void change(double valeur, bool enCours);
+    void change(const std::vector<double>& valeur, bool enCours);
 
 protected:
     void surChangement() override;
@@ -65,6 +68,47 @@ protected:
 private:
     bool vertical() const { return c_.app.orientation == "vertical"; }
     double valeurSous(const QPointF& p) const;
+    // Le pouce K va en V, sans passer l'autre. Vrai s'il a bougé.
+    bool mener(int k, double v);
+    std::vector<double> pouces_{0};
+    int tenu_ = -1;      // le pouce sous la souris
+    int dernier_ = 0;    // celui que les flèches mènent
+};
+
+// uiknob : un bouton rotatif, gradué ou à positions. Le corps rond est la
+// Position de MATLAB ; les textes sont autour.
+class MoletteApp : public WidgetPeint {
+    Q_OBJECT
+public:
+    explicit MoletteApp(QWidget* parent) : WidgetPeint(parent) {
+        setFocusPolicy(Qt::StrongFocus);
+    }
+    static QMargins debord(const matlibre::Controle& c);
+    bool tenu() const { return tenu_; }
+    double valeur() const { return valeur_; }
+    // Le point du bord où se lit la valeur, ou le rang, V.
+    QPointF point(double v) const;
+
+signals:
+    // Une valeur, ou le rang d'un élément d'Items.
+    void change(double valeur, bool enCours);
+
+protected:
+    void surChangement() override;
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
+
+private:
+    bool positions() const { return c_.genre == matlibre::GenreControle::AppSelecteur; }
+    std::size_t nombre() const;
+    QRectF corps() const;
+    // L'angle de V, en degrés depuis la droite et vers le haut.
+    double angle(double v) const;
+    double valeurSous(const QPointF& p) const;
+    void tourner(double v, bool enCours);
     double valeur_ = 0;
     bool tenu_ = false;
 };

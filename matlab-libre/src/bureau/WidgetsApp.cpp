@@ -72,7 +72,10 @@ QColor couleurApp(const std::string& hex, const QColor& defaut) {
 // --- le curseur ------------------------------------------------------------
 
 void CurseurApp::surChangement() {
-    if (!tenu_) valeur_ = c_.valeur.empty() ? c_.minimum : c_.valeur[0];
+    if (tenu()) return;
+    pouces_ = c_.valeur.empty() ? std::vector<double>{c_.minimum} : c_.valeur;
+    std::sort(pouces_.begin(), pouces_.end());
+    dernier_ = std::min(dernier_, (int)pouces_.size() - 1);
 }
 
 QPointF CurseurApp::point(double v) const {
@@ -97,11 +100,11 @@ void CurseurApp::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setFont(policeApp(c_));
-    const QPointF debut = point(c_.minimum), fin = point(c_.maximum), ici = point(valeur_);
+    const QPointF debut = point(c_.minimum), fin = point(c_.maximum);
     p.setPen(QPen(CLAIR, 3, Qt::SolidLine, Qt::RoundCap));
     p.drawLine(debut, fin);
     p.setPen(QPen(isEnabled() ? BLEU : GRIS, 3, Qt::SolidLine, Qt::RoundCap));
-    p.drawLine(debut, ici);
+    p.drawLine(pouces_.size() > 1 ? point(pouces_[0]) : debut, point(pouces_.back()));
     const QColor noir = encre(this, c_);
     auto trait = [&](double v, double longueur) {
         const QPointF q = point(v);
@@ -126,32 +129,42 @@ void CurseurApp::paintEvent(QPaintEvent*) {
     }
     p.setPen(QPen(hasFocus() ? BLEU : GRIS, 1));
     p.setBrush(isEnabled() ? Qt::white : CLAIR);
-    p.drawEllipse(ici, 7, 7);
+    for (double v : pouces_) p.drawEllipse(point(v), 7, 7);
+}
+
+bool CurseurApp::mener(int k, double v) {
+    if (k > 0) v = std::max(v, pouces_[(std::size_t)k - 1]);
+    if (k + 1 < (int)pouces_.size()) v = std::min(v, pouces_[(std::size_t)k + 1]);
+    if (pouces_[(std::size_t)k] == v) return false;
+    pouces_[(std::size_t)k] = v;
+    update();
+    return true;
 }
 
 void CurseurApp::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
-    tenu_ = true;
-    valeur_ = valeurSous(e->position());
-    update();
-    emit change(valeur_, true);
+    const double v = valeurSous(e->position());
+    // Le pouce le plus proche ; quand ils se touchent, celui qui peut y aller.
+    int k = 0;
+    for (int j = 1; j < (int)pouces_.size(); ++j) {
+        const double a = std::fabs(v - pouces_[(std::size_t)k]),
+                     b = std::fabs(v - pouces_[(std::size_t)j]);
+        if (b < a || (b == a && v > pouces_[(std::size_t)j])) k = j;
+    }
+    tenu_ = dernier_ = k;
+    mener(k, v);
+    emit change(pouces_, true);
 }
 
 void CurseurApp::mouseMoveEvent(QMouseEvent* e) {
-    if (!tenu_) return;
-    const double v = valeurSous(e->position());
-    if (v == valeur_) return;
-    valeur_ = v;
-    update();
-    emit change(valeur_, true);
+    if (tenu() && mener(tenu_, valeurSous(e->position()))) emit change(pouces_, true);
 }
 
 void CurseurApp::mouseReleaseEvent(QMouseEvent* e) {
-    if (!tenu_ || e->button() != Qt::LeftButton) return;
-    tenu_ = false;
-    valeur_ = valeurSous(e->position());
-    update();
-    emit change(valeur_, false);
+    if (!tenu() || e->button() != Qt::LeftButton) return;
+    mener(tenu_, valeurSous(e->position()));
+    tenu_ = -1;
+    emit change(pouces_, false);
 }
 
 void CurseurApp::keyPressEvent(QKeyEvent* e) {
@@ -165,11 +178,153 @@ void CurseurApp::keyPressEvent(QKeyEvent* e) {
     // Un pas de Step ; un centième de l'étendue quand il est automatique,
     // sinon une flèche ne se verrait pas.
     const double pas = c_.app.pasManuel ? c_.app.pas : (c_.maximum - c_.minimum) / 100;
-    const double v = accrocher(c_, valeur_ + sens * pas);
-    if (v == valeur_) return;
+    if (mener(dernier_, accrocher(c_, pouces_[(std::size_t)dernier_] + sens * pas)))
+        emit change(pouces_, false);
+}
+
+// --- le bouton rotatif -------------------------------------------------------
+
+namespace {
+
+const double DEPART = 225, ARRIVEE = -45;   // le bas à gauche, le bas à droite
+
+}  // namespace
+
+std::size_t MoletteApp::nombre() const {
+    return c_.app.presents < 0 ? c_.chaine.size()
+                               : std::min(c_.chaine.size(), (std::size_t)c_.app.presents);
+}
+
+QMargins MoletteApp::debord(const Controle& c) {
+    const QFontMetrics m(policeApp(c));
+    int large = 0;
+    for (const auto& t : c.genre == GenreControle::AppSelecteur ? c.chaine
+                                                                : c.app.etiquettesGraduations)
+        large = std::max(large, m.horizontalAdvance(QString::fromStdString(t)));
+    return QMargins(large + 14, m.height() + 10, large + 14, m.height() + 10);
+}
+
+QRectF MoletteApp::corps() const {
+    const QRectF zone = QRectF(rect()).marginsRemoved(QMarginsF(debord(c_)));
+    const double d = std::max(10.0, std::min(zone.width(), zone.height()));
+    return QRectF(zone.center().x() - d / 2, zone.center().y() - d / 2, d, d);
+}
+
+double MoletteApp::angle(double v) const {
+    const double t = positions() ? (nombre() < 2 ? 0 : (v - 1) / ((double)nombre() - 1))
+                                 : fraction(c_, v);
+    return DEPART + t * (ARRIVEE - DEPART);
+}
+
+QPointF MoletteApp::point(double v) const {
+    const double a = angle(v) * PI / 180, r = corps().width() / 2 - 6;
+    return corps().center() + QPointF(r * std::cos(a), -r * std::sin(a));
+}
+
+double MoletteApp::valeurSous(const QPointF& p) const {
+    const QPointF d = p - corps().center();
+    // De -90 (le bas, d'où l'on part vers la gauche) à 270 : le secteur vide,
+    // en bas, se partage entre les deux bouts.
+    double a = std::atan2(-d.y(), d.x()) * 180 / PI;
+    if (a < -90) a += 360;
+    const double t = std::min(1.0, std::max(0.0, (DEPART - a) / (DEPART - ARRIVEE)));
+    if (positions()) return 1 + std::floor(t * ((double)nombre() - 1) + 0.5);
+    return accrocher(c_, c_.minimum + t * (c_.maximum - c_.minimum));
+}
+
+void MoletteApp::surChangement() {
+    if (!tenu_) valeur_ = c_.valeur.empty() ? c_.minimum : c_.valeur[0];
+}
+
+void MoletteApp::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setFont(policeApp(c_));
+    const QFontMetricsF m(p.font());
+    const QRectF rond = corps();
+    const double rayon = rond.width() / 2;
+    const QColor noir = encre(this, c_);
+    auto sur = [&](double v, double r) {
+        const double a = angle(v) * PI / 180;
+        return rond.center() + QPointF(r * std::cos(a), -r * std::sin(a));
+    };
+    auto trait = [&](double v, double longueur) {
+        p.setPen(QPen(noir, 1));
+        p.drawLine(sur(v, rayon + 3), sur(v, rayon + 3 + longueur));
+    };
+    // Le texte s'appuie sur le bout de son trait, du côté où il s'éloigne.
+    auto ecrire = [&](double v, const QString& t) {
+        const double a = angle(v) * PI / 180, l = m.horizontalAdvance(t), h = m.height();
+        const QPointF q = sur(v, rayon + 11);
+        const QPointF centre(q.x() + std::cos(a) * l / 2, q.y() - std::sin(a) * h / 3);
+        p.drawText(QRectF(centre.x() - l / 2 - 1, centre.y() - h / 2, l + 2, h),
+                   Qt::AlignCenter, t);
+    };
+    if (positions()) {
+        for (std::size_t k = 0; k < nombre(); ++k) {
+            trait((double)k + 1, 6);
+            ecrire((double)k + 1, texteRang(c_.chaine, k));
+        }
+    } else {
+        auto dedans = [&](double v) { return v >= c_.minimum && v <= c_.maximum; };
+        for (double v : c_.app.petitesGraduations)
+            if (dedans(v)) trait(v, 3);
+        for (std::size_t k = 0; k < c_.app.graduations.size(); ++k) {
+            if (!dedans(c_.app.graduations[k])) continue;
+            trait(c_.app.graduations[k], 6);
+            ecrire(c_.app.graduations[k], texteRang(c_.app.etiquettesGraduations, k));
+        }
+    }
+    p.setPen(QPen(hasFocus() ? BLEU : GRIS, 1));
+    QRadialGradient fond(rond.center() - QPointF(rayon / 3, rayon / 3), 1.6 * rayon);
+    fond.setColorAt(0, Qt::white);
+    fond.setColorAt(1, CLAIR);
+    p.setBrush(isEnabled() ? QBrush(fond) : QBrush(QColor(230, 230, 230)));
+    p.drawEllipse(rond.adjusted(0.5, 0.5, -0.5, -0.5));
+    p.setPen(QPen(isEnabled() ? BLEU : GRIS, 3, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(sur(valeur_, rayon * 0.45), sur(valeur_, rayon - 5));
+}
+
+void MoletteApp::tourner(double v, bool enCours) {
     valeur_ = v;
     update();
-    emit change(valeur_, false);
+    // Les positions n'ont pas de ValueChangingFcn.
+    if (!enCours || !positions()) emit change(v, enCours);
+}
+
+void MoletteApp::mousePressEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton) return;
+    tenu_ = true;
+    tourner(valeurSous(e->position()), true);
+}
+
+void MoletteApp::mouseMoveEvent(QMouseEvent* e) {
+    if (!tenu_) return;
+    const double v = valeurSous(e->position());
+    // Le bouton bute à ses deux bouts : il ne saute pas de l'un à l'autre par
+    // le bas.
+    if (std::fabs(angle(v) - angle(valeur_)) > 180 || v == valeur_) return;
+    tourner(v, true);
+}
+
+void MoletteApp::mouseReleaseEvent(QMouseEvent* e) {
+    if (!tenu_ || e->button() != Qt::LeftButton) return;
+    tenu_ = false;
+    tourner(valeur_, false);
+}
+
+void MoletteApp::keyPressEvent(QKeyEvent* e) {
+    int sens = 0;
+    if (e->key() == Qt::Key_Right || e->key() == Qt::Key_Up) sens = 1;
+    if (e->key() == Qt::Key_Left || e->key() == Qt::Key_Down) sens = -1;
+    if (!sens) {
+        QWidget::keyPressEvent(e);
+        return;
+    }
+    const double v = positions()
+                         ? std::min(std::max(valeur_ + sens, 1.0), (double)nombre())
+                         : accrocher(c_, valeur_ + sens * (c_.maximum - c_.minimum) / 100);
+    if (v != valeur_) tourner(v, false);
 }
 
 // --- l'interrupteur --------------------------------------------------------

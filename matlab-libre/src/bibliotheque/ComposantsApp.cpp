@@ -103,10 +103,22 @@ const ModeleApp MODELES[] = {
      "BackgroundColor ClickedFcn DoubleClickedFcn Items ItemsData Label Multiselect"
      " StyleConfigurations Value ValueChangedFcn ValueIndex" PROPRIETES_TEXTE PROPRIETES_GESTE
          PROPRIETES_COMMUNES},
-    {GenreControle::AppCurseur, "", "uislider", "matlab.ui.control.Slider",
+    {GenreControle::AppCurseur, "slider", "uislider", "matlab.ui.control.Slider",
      {100, 100, 150, 3},
      "Orientation Step StepMode Value ValueChangedFcn ValueChangingFcn" PROPRIETES_ECHELLE
          PROPRIETES_TEXTE PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppCurseur, "range", "uirangeslider", "matlab.ui.control.RangeSlider",
+     {100, 100, 150, 3},
+     "Orientation Step StepMode Value ValueChangedFcn ValueChangingFcn" PROPRIETES_ECHELLE
+         PROPRIETES_TEXTE PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppMolette, "", "uiknob", "matlab.ui.control.Knob",
+     {100, 100, 60, 60},
+     "Label Value ValueChangedFcn ValueChangingFcn" PROPRIETES_ECHELLE PROPRIETES_TEXTE
+         PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppSelecteur, "", "uidiscreteknob", "matlab.ui.control.DiscreteKnob",
+     {100, 100, 60, 60},
+     "Items ItemsData Label Value ValueChangedFcn ValueIndex" PROPRIETES_TEXTE
+         PROPRIETES_GESTE PROPRIETES_COMMUNES},
     {GenreControle::AppToupie, "", "uispinner", "matlab.ui.control.Spinner",
      {100, 100, 100, 22},
      "AllowEmpty BackgroundColor Editable HorizontalAlignment Label Limits LowerLimitInclusive"
@@ -303,7 +315,7 @@ const Valeur* autreValeur(const Figure& f, int identifiant, const char* nom) {
 
 bool estListe(GenreControle g) {
     return g == GenreControle::AppDeroulante || g == GenreControle::AppListe ||
-           g == GenreControle::AppInterrupteur;
+           g == GenreControle::AppInterrupteur || g == GenreControle::AppSelecteur;
 }
 
 bool estNumerique(GenreControle g) {
@@ -475,17 +487,21 @@ std::vector<std::string> etiquettesDe(const std::vector<double>& graduations) {
 }
 
 void recalculerEchelle(Controle& c) {
+    // [0 10 20 ... 100] et [0 2.5 5 ... 100] autour d'un bouton rotatif (page
+    // Knob), [0 20 ... 100] et [0 4 8 ... 100] ailleurs.
+    const bool molette = c.genre == GenreControle::AppMolette;
+    const int combien = molette ? 10 : 5, parties = molette ? 4 : 5;
     if (c.app.graduations.empty() || !c.app.graduationsManuelles) {
         if (!c.app.graduationsManuelles)
-            c.app.graduations = graduationsAxe(c.minimum, c.maximum, 5, false);
+            c.app.graduations = graduationsAxe(c.minimum, c.maximum, combien, false);
     }
     if (!c.app.petitesManuelles) {
         // Cinq intervalles entre deux graduations : [0 4 8 ... 100] entre 0,
         // 20, ... 100 (page Slider, MinorTicks).
         c.app.petitesGraduations.clear();
-        const auto g = graduationsAxe(c.minimum, c.maximum, 5, false);
+        const auto g = graduationsAxe(c.minimum, c.maximum, combien, false);
         if (g.size() >= 2) {
-            const double pas = (g[1] - g[0]) / 5;
+            const double pas = (g[1] - g[0]) / parties;
             const double premier = std::ceil((c.minimum - g[0]) / pas - 1e-9);
             for (int k = 0; k < 1000; ++k) {
                 const double t = g[0] + (premier + k) * pas;
@@ -617,6 +633,15 @@ Taille tailleNaturelle(const Controle& c, const Enfants& enfants) {
         case GenreControle::AppToupie: return {100, hauteurLigne(police) + 7};
         case GenreControle::AppDeroulante:
             return {std::max(100.0, std::ceil(texte) + 30), hauteurLigne(police) + 7};
+        // Le bouton rotatif et ses étiquettes tout autour.
+        case GenreControle::AppMolette:
+        case GenreControle::AppSelecteur: {
+            double large = 0;
+            for (const auto& l : c.genre == GenreControle::AppMolette
+                                     ? c.app.etiquettesGraduations : c.chaine)
+                large = std::max(large, largeurTexte(l, police, gras));
+            return {60 + 2 * (std::ceil(large) + 14), 60 + 2 * (hauteurLigne(police) + 10)};
+        }
         // Le curseur et ses graduations, l'interrupteur et ses deux textes.
         case GenreControle::AppCurseur:
             return c.app.orientation == "vertical" ? Taille{45, 150} : Taille{150, 45};
@@ -835,12 +860,16 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
             return {"Value", "Text", "ValueChangedFcn", "Position"};
         case GenreControle::AppDeroulante:
         case GenreControle::AppInterrupteur:
+        case GenreControle::AppSelecteur:
             return {"Value", "Items", "ItemsData", "ValueChangedFcn", "Position"};
         case GenreControle::AppListe:
             return {"Value", "Items", "ItemsData", "Multiselect", "ValueChangedFcn", "Position"};
         case GenreControle::AppCurseur:
             return {"Value", "Limits", "MajorTicks", "Orientation", "ValueChangedFcn",
                     "ValueChangingFcn", "Position"};
+        case GenreControle::AppMolette:
+            return {"Value", "Limits", "MajorTicks", "ValueChangedFcn", "ValueChangingFcn",
+                    "Position"};
         case GenreControle::AppToupie:
             return {"Value", "Limits", "Step", "ValueDisplayFormat", "ValueChangedFcn",
                     "ValueChangingFcn", "Position"};
@@ -1291,6 +1320,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
         if (c.genre == GenreControle::AppBascule || c.genre == GenreControle::AppCase ||
             estBoutonApp(c.genre))
             return rendre(Valeur::booleen(c.valeur[0] != 0));
+        if (c.valeur.size() == 2) return rendre(Valeur::ligne(c.valeur));
         return rendre(Valeur::scalaire(c.valeur[0]));
     }
     if (nom == "Limits") return rendre(Valeur::ligne({c.minimum, c.maximum}));
@@ -1446,7 +1476,8 @@ void ecrireValeur(Interpreteur& it, Figure& f, Controle& c, const Valeur& v) {
     switch (c.genre) {
         case GenreControle::AppDeroulante:
         case GenreControle::AppListe:
-        case GenreControle::AppInterrupteur: ecrireValeurListe(it, f, c, v); return;
+        case GenreControle::AppInterrupteur:
+        case GenreControle::AppSelecteur: ecrireValeurListe(it, f, c, v); return;
         case GenreControle::AppBascule:
         case GenreControle::AppCase:
         case GenreControle::AppRadio:
@@ -1484,7 +1515,15 @@ void ecrireValeur(Interpreteur& it, Figure& f, Controle& c, const Valeur& v) {
             }
             formaterNombre(it, c);
             return;
+        case GenreControle::AppMolette:
         case GenreControle::AppCurseur: {
+            if (c.app.variante == "range") {
+                const auto deux = vecteur(v, "Value");
+                if (deux.size() != 2 || !dansLimites(c, deux[0]) || !dansLimites(c, deux[1]))
+                    refuser("Value", "specify a two-element numeric array within 'Limits'.");
+                c.valeur = deux;
+                return;
+            }
             const double x = scalaireOuErreur(v, "Value");
             if (!dansLimites(c, x)) refuser("Value", "it must be a scalar within 'Limits'.");
             c.valeur = {x};
@@ -1512,6 +1551,7 @@ void ramenerNombre(Interpreteur& it, Controle& c) {
 void ecrireLimites(Interpreteur& it, Controle& c, const Valeur& v) {
     const auto x = vecteur(v, "Limits");
     const bool echelle = c.genre == GenreControle::AppCurseur ||
+                         c.genre == GenreControle::AppMolette ||
                          c.genre == GenreControle::AppJauge;
     if (x.size() != 2 || std::isnan(x[0]) || std::isnan(x[1]) ||
         (echelle ? !(x[0] < x[1]) || !std::isfinite(x[0]) || !std::isfinite(x[1])
@@ -1522,7 +1562,8 @@ void ecrireLimites(Interpreteur& it, Controle& c, const Valeur& v) {
     if (echelle) recalculerEchelle(c);
     if (c.genre == GenreControle::AppJauge || c.valeur.empty()) return;
     if (!estNumerique(c.genre)) {
-        c.valeur[0] = std::min(std::max(c.valeur[0], c.minimum), c.maximum);
+        for (double& valeur : c.valeur)
+            valeur = std::min(std::max(valeur, c.minimum), c.maximum);
         return;
     }
     ramenerNombre(it, c);
@@ -1674,6 +1715,8 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
         const auto textes = textesDe(it, v, nom);
         if (c->genre == GenreControle::AppInterrupteur && textes.size() != 2)
             refuser(nom, "specify two elements.");
+        if (c->genre == GenreControle::AppSelecteur && textes.size() < 2)
+            refuser(nom, "specify at least two elements.");
         std::vector<std::string> choisis;
         for (double r : c->valeur)
             if (r >= 1 && r <= (double)c->chaine.size())
@@ -2021,24 +2064,38 @@ bool appliquerGeste(Interpreteur& it, Figure& f, Controle& c, const EvenementCon
             formaterNombre(it, c);
             return true;
         }
-        case GenreControle::AppCurseur: {
+        case GenreControle::AppMolette: {
             if (e.valeur.empty() || std::isnan(e.valeur[0])) return false;
-            // Le pouce s'arrête aux pas de Step, comptés depuis le minimum.
-            double x = c.minimum + std::floor((e.valeur[0] - c.minimum) / c.app.pas + 0.5) *
-                                       c.app.pas;
-            // 3 * 0.1 doit donner 0.3, non 0.30000000000000004. L'arrondi
-            // d'abord : après, il pourrait dépasser une borne comme pi.
-            char arrondi[40];
-            std::snprintf(arrondi, sizeof arrondi, "%.12g", x);
-            x = std::strtod(arrondi, nullptr);
-            x = std::min(std::max(x, c.minimum), c.maximum);
+            const double x = std::min(std::max(e.valeur[0], c.minimum), c.maximum);
             if (c.valeur.size() == 1 && c.valeur[0] == x) return false;
             c.valeur = {x};
             return true;
         }
+        case GenreControle::AppCurseur: {
+            const std::size_t pouces = c.app.variante == "range" ? 2 : 1;
+            if (e.valeur.size() < pouces) return false;
+            std::vector<double> neuve;
+            for (std::size_t k = 0; k < pouces; ++k) {
+                if (std::isnan(e.valeur[k])) return false;
+                // Le pouce s'arrête aux pas de Step, comptés depuis le minimum.
+                const double x = c.minimum + std::floor((e.valeur[k] - c.minimum) / c.app.pas +
+                                                        0.5) * c.app.pas;
+                // 3 * 0.1 doit donner 0.3, non 0.30000000000000004. L'arrondi
+                // d'abord : après, il pourrait dépasser une borne comme pi.
+                char arrondi[40];
+                std::snprintf(arrondi, sizeof arrondi, "%.12g", x);
+                neuve.push_back(std::min(std::max(std::strtod(arrondi, nullptr), c.minimum),
+                                         c.maximum));
+            }
+            std::sort(neuve.begin(), neuve.end());   // les pouces ne se croisent pas
+            if (c.valeur == neuve) return false;
+            c.valeur = neuve;
+            return true;
+        }
         case GenreControle::AppDeroulante:
         case GenreControle::AppListe:
-        case GenreControle::AppInterrupteur: {
+        case GenreControle::AppInterrupteur:
+        case GenreControle::AppSelecteur: {
             const std::size_t n = nombrePresentes(c);
             if (e.aTexte) {
                 if (c.genre != GenreControle::AppDeroulante || !c.app.editable) return false;
@@ -2239,7 +2296,7 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
         donnees.poserChamp("PreviousValue", avant);
         if (c->genre == GenreControle::AppDeroulante)
             donnees.poserChamp("Edited", Valeur::booleen(editee));
-        if (c->genre == GenreControle::AppDeroulante || c->genre == GenreControle::AppListe) {
+        if (estListe(c->genre)) {
             donnees.poserChamp("ValueIndex", rangsListe(*c));
             donnees.poserChamp("PreviousValueIndex", rangsAvant);
         }
@@ -2349,6 +2406,9 @@ const StyleApp STYLES[] = {
     {"uiswitch", "rocker", "uirockerswitch"},
     {"uiswitch", "toggle", "uitoggleswitch"},
     {"uislider", "slider", "uislider"},
+    {"uislider", "range", "uirangeslider"},
+    {"uiknob", "continuous", "uiknob"},
+    {"uiknob", "discrete", "uidiscreteknob"},
     {"uitree", "tree", "uitree"},
     {"uitree", "checkbox", "uicheckboxtree"},
     {"uigauge", "circular", "uigauge"},
@@ -2409,9 +2469,15 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             c.valeur = {1};
             if (c.app.variante != "slider") c.app.orientation = "vertical";
             break;
+        case GenreControle::AppSelecteur:
+            c.chaine = {"Off", "Low", "Medium", "High"};
+            c.valeur = {1};
+            break;
+        case GenreControle::AppMolette:
         case GenreControle::AppCurseur:
         case GenreControle::AppJauge:
             c.maximum = 100;
+            if (c.app.variante == "range") c.valeur = {0, 100};
             if (c.app.variante == "ninetydegree") c.app.orientation = "northwest";
             if (c.app.variante == "semicircular") c.app.orientation = "north";
             recalculerEchelle(c);
