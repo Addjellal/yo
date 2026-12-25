@@ -628,14 +628,21 @@ bool CoucheControles::rouler(QObject* objet, const QWheelEvent& e) {
         QObject* w = kv.first == 0 ? hote_
                      : entree == entrees_.end() ? nullptr : entree->second.widget.data();
         if (w != objet) continue;
-        const Glisse& g = kv.second;
+        Glisse& g = kv.second;
         const QPoint crans = e.angleDelta();
-        const bool cote = crans.x() != 0 || (e.modifiers() & Qt::ShiftModifier);
+        // Un pavé tactile tremble : le plus grand des deux sens l'emporte.
+        const bool travers = std::abs(crans.x()) > std::abs(crans.y());
+        const bool cote = travers || (e.modifiers() & Qt::ShiftModifier);
         QScrollBar* barre = cote ? g.horizontale : g.verticale;
         if (!barre || !barre->isVisible()) return false;
         const int avant = barre->value();
-        const int pas = crans.x() != 0 ? crans.x() : crans.y();
-        barre->setValue(avant - pas * 3 * barre->singleStep() / 120);
+        const int tourne = (travers ? crans.x() : crans.y()) * 3 * barre->singleStep() + g.reste;
+        const int pas = tourne / 120;
+        g.reste = tourne % 120;
+        // Moins d'un pixel : il attend le geste suivant, sauf au bout.
+        if (pas == 0)
+            return tourne != 0 && avant != (tourne > 0 ? barre->minimum() : barre->maximum());
+        barre->setValue(avant - pas);
         return barre->value() != avant;
     }
     return false;
@@ -734,6 +741,12 @@ void CoucheControles::detaillerClic(const Entree& e, const QPoint& ou,
         clic.valeur[8] = gauche && ligne >= 0 && !haut;
         clic.valeur[9] = haut && colonne >= 0 && !gauche;
     }
+}
+
+QPointF CoucheControles::pointVu(double x, double y) const {
+    const auto fenetre = glisses_.find(0);
+    const VueDefilement vue = fenetre == glisses_.end() ? VueDefilement() : fenetre->second.vue;
+    return QPointF(x - vue.x, hote_->height() - (y - vue.y + vue.bas));
 }
 
 bool CoucheControles::clicDroit(QWidget* w, const QPoint& ou) {

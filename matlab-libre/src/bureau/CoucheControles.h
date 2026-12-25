@@ -52,6 +52,9 @@ public:
     // Un clic droit au point OU de W : dit au moteur ce qu'il a touché. Vrai
     // si le menu de Qt ne doit pas s'ouvrir.
     bool clicDroit(QWidget* w, const QPoint& ou);
+    // Où se voit le point (X, Y) de la figure, compté comme CurrentPoint
+    // depuis le coin inférieur gauche de ce qui défile.
+    QPointF pointVu(double x, double y) const;
 
 signals:
     void evenement(const matlibre::EvenementControle& e);
@@ -79,6 +82,8 @@ private:
         matlibre::EtatDefilement etat;
         matlibre::VueDefilement vue;
         QPointer<QScrollBar> verticale, horizontale;
+        // Ce que la molette a tourné sans faire un pixel.
+        int reste = 0;
     };
 
     QWidget* creer(const matlibre::Controle& c, QWidget* parent);

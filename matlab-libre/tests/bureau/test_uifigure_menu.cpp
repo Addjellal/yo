@@ -6,6 +6,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPointer>
 #include <QTableWidget>
 #include <QTreeWidget>
 
@@ -186,6 +187,58 @@ int main(int argc, char** argv) {
     clicDroit(f->vue(), QPoint(5, 5));
     banc.verifier(!banc.attendre([] { return ouvert() != nullptr; }, 400),
                   "Visible a 'off' dans le rappel garde le menu ferme");
+
+    // Un menu qui refait ses lignes quand on le deplie reste ouvert.
+    banc.envoyer("mr = uimenu(f,'Text','Recents'); uimenu(mr,'Text','Vieux');"
+                 "mr.MenuSelectedFcn = ['delete(mr.Children); drawnow; for k = 1:3,' "
+                 "' uimenu(mr,''Text'',sprintf(''Fichier %d'',k)); end; disp(''REFAIT'')'];");
+    banc.attendre([&] {
+        QAction* r = dansBarre(f, "Recents");
+        return r && r->menu() && action(r->menu(), "Vieux");
+    });
+    QAction* recents = dansBarre(f, "Recents");
+    if (recents && recents->menu()) {
+        const QPointer<QMenu> deplie = recents->menu();
+        deplie->popup(f->mapToGlobal(QPoint(10, 25)));
+        banc.verifier(banc.ecrit("\nREFAIT") &&
+                          banc.attendre([&] { return deplie && action(deplie, "Fichier 3"); }) &&
+                          !action(deplie, "Vieux") && deplie->isVisible() &&
+                          dansBarre(f, "Recents") == recents,
+                      "un menu qui refait ses lignes a l'ouverture reste ouvert");
+        banc.capturer(deplie, "menu-recents");
+        if (deplie) deplie->hide();
+    }
+    // Changer de parent, puis perdre ses lignes.
+    banc.envoyer("ma = uimenu(f,'Text','Autre'); mb = uimenu(ma,'Text','Sous'); "
+                 "uimenu(mb,'Text','Fond'); mb.Parent = mr; delete(ma);");
+    banc.verifier(banc.attendre([&] {
+                      QAction* r = dansBarre(f, "Recents");
+                      QAction* sous = r ? action(r->menu(), "Sous") : nullptr;
+                      return sous && action(sous->menu(), "Fond") && !dansBarre(f, "Autre");
+                  }), "un sous-menu change de parent avec ses lignes");
+    banc.envoyer("delete(mr.Children);");
+    banc.verifier(banc.attendre([&] {
+                      QAction* r = dansBarre(f, "Recents");
+                      return r && !r->menu();
+                  }), "sans ligne, il redevient un simple bouton");
+    banc.envoyer("delete(mr);");
+
+    // Dans une fenetre qui defile, le menu s'ouvre sous la souris.
+    banc.envoyer("cm.ContextMenuOpeningFcn = ''; f.Scrollable = 'on'; "
+                 "loin = uibutton(f,'Position',[20 500 100 22],'Tag','loin');");
+    banc.attendre([&] { return Banc::widget(f, "loin") && Banc::widget(f, "loin")->y() == 0; });
+    clicDroit(f->vue(), QPoint(200, 60));
+    banc.verifier(banc.attendre([&] { return ouvert() == contexte && contexte; }) &&
+                      contexte->pos() == f->vue()->mapToGlobal(QPoint(200, 60)),
+                  "un clic droit dans une fenetre qui defile");
+    if (ouvert()) ouvert()->hide();
+    banc.envoyer("open(cm, 200, 512);");
+    banc.verifier(banc.attendre([&] { return ouvert() == contexte && contexte; }) &&
+                      contexte->pos() == f->vue()->mapToGlobal(QPoint(200, 10)),
+                  "open compte comme CurrentPoint, depuis le bas de ce qui defile");
+    if (ouvert()) ouvert()->hide();
+    banc.envoyer("variable = 3; open variable; disp('VARIABLE')");
+    banc.verifier(banc.ecrit("\nVARIABLE"), "open montre une variable");
 
     // --- une figure ordinaire --------------------------------------------------
     banc.envoyer(

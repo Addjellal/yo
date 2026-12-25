@@ -24,11 +24,12 @@ QScrollBar* barre(QWidget* w, Qt::Orientation sens) {
 // Tourne la molette au-dessus de W, comme la main : vers le bas si CRANS < 0.
 // Qt ne fait remonter vers les parents que les gestes venus de l'ecran : on
 // remonte ici comme lui, jusqu'a celui qui le prend.
-void molette(QWidget* w, int crans) {
+void molette(QWidget* w, int crans, QPoint tourne = QPoint()) {
+    if (tourne.isNull()) tourne = QPoint(0, 120 * crans);
     const QPoint milieu = w->rect().center();
     for (QWidget* p = w; p; p = p->parentWidget()) {
         QWheelEvent e(QPointF(w->mapTo(p, milieu)), w->mapToGlobal(QPointF(milieu)), QPoint(),
-                      QPoint(0, 120 * crans), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase,
+                      tourne, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase,
                       false);
         QApplication::sendEvent(p, &e);
         if (e.isAccepted() || p->isWindow()) return;
@@ -88,6 +89,10 @@ int main(int argc, char** argv) {
                "scroll la ramene en haut");
     molette(hote, -1);
     b.verifier(v->value() == 60, "la molette aussi la bouge");
+    molette(hote, 0, QPoint(-2, -40));
+    b.verifier(v->value() == 80, "un pave tactile qui tremble aussi");
+    for (int k = 0; k < 4; ++k) molette(hote, 0, QPoint(0, -1));
+    b.verifier(v->value() == 82, "et ses plus petits pas s'ajoutent");
     b.envoyer("scroll(f, 'top')");
     Banc::attendre([&] { return v->value() == 0; });
 

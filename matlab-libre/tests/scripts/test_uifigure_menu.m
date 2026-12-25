@@ -195,6 +195,16 @@ f.CurrentObject = [];
 assert(isempty(gco(f)));
 g = figure('Visible', 'off');
 refuse(@() set(g, 'CurrentObject', b));
+s = plot(axes(f), 1:3);
+f.CurrentObject = s;
+assert(isequal(gco(f), s));
+delete(s);
+assert(isempty(gco(f)) && isempty(f.CurrentObject), 'un objet supprime n''est plus courant');
+b.Callback = @(s, ~) supprimer(s);
+geste(b);
+global courant                      %#ok<GVMIS>
+assert(isequal(courant, {true, true}), 'delete(src) dans son rappel');
+assert(isempty(get(f).CurrentObject));
 close([f g]);
 %% --------------------------------------------------------- open d'un fichier
 fichier = [tempname '.mat'];
@@ -204,11 +214,46 @@ lu = open(string(fichier));
 assert(lu.valeur == 3);
 delete(fichier);
 refuse(@() open('pas_de_ce_nom.txt'));
+% Sans bureau, l'éditeur et l'éditeur de variables se refusent sous leur nom.
+assert(strcmp(refus('test_uifigure_bidon_absent'), 'MATLAB:open:fileNotFound'));
+locale = 3;
+try
+    open locale
+    assert(false);
+catch e
+    assert(strcmp(e.identifier, 'MatLibre:sansBureau') && startsWith(e.message, 'openvar'), ...
+           'open voit la variable de qui l''appelle');
+end
+assert(strcmp(refus('uifigure'), 'MatLibre:sansBureau'), 'une fonction du chemin');
+assert(strcmp(refus('uifigure.m'), 'MatLibre:sansBureau'));
+assert(strcmp(refus('sin'), 'MatLibre:sansBureau'));
+dossier = tempname;
+mkdir(dossier);
+fclose(fopen(fullfile(dossier, 'LICENSE'), 'w'));
+assert(strcmp(refus(fullfile(dossier, 'LICENSE')), 'MatLibre:open:UnsupportedFile'), ...
+       'un fichier sans extension');
+rmdir(dossier, 's');
 fprintf('Menus : tout est conforme.\n');
 
 function noter(~, evenement, varargin)
     global traceApp                 %#ok<GVMIS>
     traceApp{end+1} = evenement;
+end
+
+function supprimer(s)
+    global courant                  %#ok<GVMIS>
+    f = s.Parent;
+    delete(s);
+    courant = {isempty(gco(f)), isempty(f.CurrentObject)};
+end
+
+function identifiant = refus(nom)
+    identifiant = '';
+    try
+        open(nom);
+    catch e
+        identifiant = e.identifier;
+    end
 end
 
 function geste(varargin)
