@@ -126,6 +126,12 @@ ETIME  Temps écoulé entre deux vecteurs d'horloge, en secondes.
 matlibre_addmonths  Ajout de mois calendaires avec calage de fin de mois.
 ```
 
+## `matlibre_decalage_local`
+
+```
+matlibre_decalage_local  Decalage du fuseau de la machine, en heures.
+```
+
 ## `matlibre_num2ymd`
 
 ```
