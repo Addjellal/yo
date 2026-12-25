@@ -343,12 +343,29 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   argument.
 - **Formats de `datetime`** : les identifiants de la page, à la lecture
   (`InputFormat`) comme à l'écriture, et le texte entre apostrophes ;
-  manquent l'ère (`G`), `QQQQ`, la semaine du mois (`W`), les fuseaux
-  (`z`, `Z`, `x`, `X`) et `B`. Les décimales de la seconde s'arrêtent à
-  dix microsecondes, ce que tient le numéro de série. Un texte illisible
-  donne `NaT` (page « NaT » : « creates a `NaT` value automatically when it
-  cannot convert text to a `datetime` value ») ; quand aucun ne se lit avec
-  `InputFormat`, une erreur, ce dont les pages ne parlent pas.
+  manquent l'ère (`G`), `QQQQ`, la semaine du mois (`W`), `z` et `B`, et
+  à l'écriture les décalages (`Z`, `x`, `X`), à la lecture `D` et `Q`. Les
+  décimales de la seconde s'arrêtent à dix microsecondes, ce que tient le
+  numéro de série.
+- **Un texte lu par `datetime`** suit tout son format, séparateurs compris,
+  et rien ne reste après ; une date ou une heure qui n'existe pas (31 avril,
+  mois 13, 16 h avec `hh`) n'est plus reportée au mois suivant. Seul, un
+  texte qui ne se lit pas est une erreur, comme un tableau dont aucun ne se
+  lit ; ailleurs dans un tableau, il donne `NaT` (page « NaT », et MATLAB
+  Answers 1926905, 2149894, 2158715 et 771388, d'où viennent les messages).
+  Un texte sans date est du jour (« during the current day »), et `TimeZone`
+  ramène à son fuseau les heures qui portent un décalage. Ce que les pages
+  ne disent pas, et que MatLibre a choisi :
+  - une date impossible est traitée comme un texte illisible : aucune page
+    ne parle d'elle, et la règle du report n'est donnée que pour les
+    nombres ;
+  - un texte sans année est de l'année en cours ;
+  - un décalage lu sans `TimeZone` est une erreur ;
+  - sans `InputFormat`, un même format doit lire tous les textes ; sont
+    reconnus `uuuu-MM-dd`, `dd-MMM-uuuu`, `MM/dd/uuuu`, `dd/MM/uuuu`,
+    `dd.MM.uuuu` et `MMMM d, uuuu`, avec ou sans heure. Quand le mois et le
+    jour peuvent s'échanger, le mois vient d'abord, avec l'avertissement de
+    la réponse 2158715 ; son identifiant est de MatLibre.
 - **`dbstack`** : ce que montre l'exemple de sa page, et `dbstack(n)` ; le
   second résultat vaut toujours 1, faute de `dbup`.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
