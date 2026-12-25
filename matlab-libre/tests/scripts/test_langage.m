@@ -873,6 +873,15 @@ disp('ordre des categories : ok');
 %% ------------------------------------------------ les validateurs
 % Un validateur ne rend rien : il se tait quand tout va bien et leve une
 % erreur sinon. C'est ce contrat qu'on verifie des deux cotes.
+% La parenthèse des paramètres d'une fonction anonyme n'est pas une valeur :
+% l'apostrophe qui la suit ouvre un texte.
+f = @() 'abc';
+assert(isequal(f(), 'abc'));
+f = @(x) 'a':x;
+assert(isequal(f('c'), 'abc'));
+f = @(x) [x' 'b'];
+assert(isequal(f('a'), 'ab'));
+
 passants = {@() mustBeNumeric(3), @() mustBeNumericOrLogical(true), ...
             @() mustBeReal(3), @() mustBeFinite([1 2]), ...
             @() mustBeNonNan([1 Inf]), @() mustBeNonempty(1), ...
