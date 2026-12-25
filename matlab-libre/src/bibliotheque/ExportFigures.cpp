@@ -89,7 +89,7 @@ std::shared_ptr<Figure> figureDesignee(Interpreteur& it, const Valeur& v, const 
         numero = (int)v.re[0];
     } else if (v.classe == Classe::Objet && v.estScalaire() && v.aChamp("NumeroFigure")) {
         numero = (int)v.champ("NumeroFigure", 0).scal();
-        if (axe && v.nomObjet == "matlab.graphics.axis.Axes")
+        if (axe && estClasseAxes(v.nomObjet))
             *axe = (int)v.champ("NumeroAxe", 0).scal();
     }
     auto trouve = it.figures.find(numero);

@@ -4,7 +4,7 @@ function suite = testsuite(varargin)
 %   RUNTESTS(TESTS) : un dossier, un fichier, une classe de test,
 %   « Classe/methode », ou une cellule de ceux-là ; sans argument, le
 %   dossier courant. Les options Name=, ProcedureName=, Tag=, BaseFolder=,
-%   ParameterProperty=, ParameterName=, IncludeSubfolders= et
+%   ParameterProperty=, ParameterName=, Superclass=, IncludeSubfolders= et
 %   InvalidFileFoundAction= sont celles de RUNTESTS.
 %   RUN(SUITE) les lance.
 %

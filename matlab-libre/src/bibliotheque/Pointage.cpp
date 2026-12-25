@@ -27,7 +27,6 @@ namespace {
 const char* CLASSE_BULLE = "matlab.graphics.datatip.DataTip";
 const char* CLASSE_CURSEUR = "matlab.graphics.shape.internal.DataCursorManager";
 const char* CLASSE_FIGURE = "matlab.ui.Figure";
-const char* CLASSE_AXES = "matlab.graphics.axis.Axes";
 
 std::string minuscules(std::string t) {
     for (auto& c : t) c = (char)std::tolower((unsigned char)c);
@@ -498,7 +497,7 @@ bool ecrireCurseur(Interpreteur& it, const Valeur& p, const std::string& nom, co
 // Une poignée de figure ou d'axe en tête des arguments : la figure visée.
 bool figureVisee(Interpreteur& it, const Valeur& v, int& numero) {
     if (v.classe != Classe::Objet || v.nelem() != 1 || !v.aChamp("NumeroFigure")) return false;
-    if (v.nomObjet != CLASSE_FIGURE && v.nomObjet != CLASSE_AXES) return false;
+    if (v.nomObjet != CLASSE_FIGURE && !estClasseAxes(v.nomObjet)) return false;
     numero = (int)v.champ("NumeroFigure").scal();
     figureNumero(it, numero);
     return true;

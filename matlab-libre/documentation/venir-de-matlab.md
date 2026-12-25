@@ -119,9 +119,11 @@ Et deux différences de fond :
 
 - **Construire une interface** : `uicontrol`, `uipanel`,
   `uibuttongroup`, `uiwait` et les boîtes standard (`msgbox`,
-  `questdlg`, `inputdlg`, `uigetfile`…) sont là ; `uifigure` et ses
-  composants (`uibutton`, `uigridlayout`…), App Designer et GUIDE
-  manquent.
+  `questdlg`, `inputdlg`, `uigetfile`…) sont là, comme `uifigure` et une
+  vingtaine de composants (`uibutton`, `uislider`, `uigridlayout`,
+  `uitabgroup`, `uiaxes`…). Manquent `uitree`, `uidatepicker`, `uiknob`,
+  `uihtml`, les menus, la correction des cases d'`uitable`, App Designer
+  et GUIDE.
 - **Interagir avec une figure** : le zoom, le déplacement, la rotation
   3D, les bulles de données (`datatip`, `datacursormode`) et `ginput`
   marchent dans les fenêtres du bureau ; sans écran, `ginput` lève une
@@ -133,11 +135,12 @@ Et deux différences de fond :
   Python, C++.
 - **Dans le langage** : du cadre `matlab.unittest`, les classes de test,
   les tests en fonctions, les scripts à sections, les paramètres, les
-  qualifications, les contraintes (`verifyThat`), `runtests` et les
-  résultats sont là ; les fixations (`applyFixture`), `onFailure`, les
-  greffons et les rapports manquent. Une `MException` ne porte pas de
+  qualifications, les contraintes (`verifyThat`), les fixations
+  (`applyFixture`), les greffons, `runtests`, les résultats et les
+  rapports JUnit, TAP et HTML sont là ; les rapports PDF et Word, la
+  couverture et l'exécution parallèle manquent. Une `MException` ne porte pas de
   correction (`addCorrection`).
-- **Dans Simulink** : le Simulation Data Inspector, l'éditeur de masques
+- **Dans Simulink** : l'éditeur de masques
   à la souris (`Simulink.Mask` se programme, l'icône se dessine), les
   tableaux de modèles linéarisés. Dans Simscape, les composants au-delà
   des réseaux linéaires, de la diode, de l'interrupteur, du MOSFET canal

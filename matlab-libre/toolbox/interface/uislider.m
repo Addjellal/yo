@@ -1,34 +1,30 @@
-function h = uislider(parent, varargin)
+function h = uislider(varargin)
 %UISLIDER Curseur.
-%   H = UISLIDER(PARENT,'Limits',[MIN MAX],'Value',V) pose un curseur.
-%   H = UISLIDER(PARENT,LIMITES,VALEUR,POSITION) est la forme courte.
+%   H = UISLIDER(PARENT) pose un curseur dans PARENT (une fenêtre
+%   UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans parent,
+%   UISLIDER crée une fenêtre UIFIGURE.
+%   H = UISLIDER(...,Nom,Valeur,...) le règle : 'Limits' ([0 100] par
+%   défaut), 'Value', 'Orientation' ('horizontal' ou 'vertical'), 'Step'
+%   (le pas), 'MajorTicks', 'MajorTickLabels', 'MinorTicks'...
 %
-%   Un curseur borne sa valeur : lui en donner une hors des limites lève
-%   une erreur au lieu de l'accepter. C'est ce qui le distingue d'une
-%   simple variable, et ce qui rend inutile de vérifier après coup.
+%   Changer Limits ramène Value entre les nouvelles bornes. Une Value
+%   donnée hors des bornes est refusée.
 %
-%   Exemples :
+%   ValueChangingFcn est appelé pendant que l'utilisateur tire le
+%   curseur : event.Value porte la valeur de passage, Value ne bouge pas
+%   encore. ValueChangedFcn l'est quand il le lâche, avec Value et
+%   PreviousValue.
+%
+%   Le curseur à deux pouces (UISLIDER(PARENT,'range')) n'est pas encore
+%   fait.
+%
+%   Exemple :
 %      f = uifigure;
-%      s = uislider(f, 'Limits', [0 10], 'Value', 3);
-%      s.Value = 7;
+%      s = uislider(f, 'Limits', [0 10], 'Value', 8);
+%      s.Limits = [0 5];
+%      s.Value                         % 5
+%      close(f)
 %
-%   Voir aussi UIFIGURE, UIEDITFIELD, UICHECKBOX.
-    id = matlibre_ui_creer('slider', identifiantParent(parent));
-    matlibre_ui_poser(id, 'Limits', [0 1]);
-    matlibre_ui_poser(id, 'Value', 0);
-    matlibre_ui_poser(id, 'Position', [10 10 150 3]);
-    if matlibre_ui_nomme(varargin)
-        matlibre_ui_appliquer(id, varargin);
-    else
-        if numel(varargin) >= 1 && ~isempty(varargin{1})
-            matlibre_ui_poser(id, 'Limits', varargin{1});
-        end
-        if numel(varargin) >= 2 && ~isempty(varargin{2})
-            matlibre_ui_poser(id, 'Value', varargin{2});
-        end
-        if numel(varargin) >= 3 && ~isempty(varargin{3})
-            matlibre_ui_poser(id, 'Position', varargin{3});
-        end
-    end
-    h = UIComposant(id);
+%   Voir aussi UIFIGURE, UISPINNER, UIEDITFIELD, UIGAUGE, UIGRIDLAYOUT.
+    h = matlibre_uicomposant('uislider', varargin{:});
 end

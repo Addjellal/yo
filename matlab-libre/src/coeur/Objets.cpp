@@ -429,8 +429,22 @@ ErreurMatlab Interpreteur::erreurDe(const Valeur& objet) {
 Valeur Interpreteur::vueVisible(const Valeur& v) {
     if (v.classe != Classe::Objet || !v.st) return v;
     if (v.poigneeObjet && v.st->suppression == ChampsStructure::Suppression::Faite) return v;
-    auto def = classeDe(v);
+    // Un tableau hétérogène montre les propriétés de la classe commune, pas
+    // celles que seul un de ses éléments possède.
+    bool melange = false;
+    for (const auto& e : v.cellules) melange = melange || e.nomObjet != v.nomObjet;
+    auto def = melange ? classeDefinie(v.nomObjet) : classeDe(v);
     if (!def) return v;
+    if (melange) {
+        Valeur vue = v.enColonnes();
+        vue.st = std::make_shared<ChampsStructure>();
+        for (const auto& nom : def->ordreDeclaration) {
+            if (!def->proprieteVisible(nom)) continue;
+            vue.st->ordre.push_back(nom);
+            vue.st->champs[nom] = std::vector<Valeur>(v.nelem(), Valeur::vide());
+        }
+        return vue;
+    }
     // « When displaying an object, MATLAB calls any defined get methods for
     // the properties it displays » — les propriétés Dependent en sont —, et
     // « if a get method errors, MATLAB suppresses the error and omits that

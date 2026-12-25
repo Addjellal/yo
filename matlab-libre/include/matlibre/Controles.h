@@ -49,6 +49,13 @@ struct EvenementControle {
     std::vector<std::string> texte;
     // Un double-clic dans une liste : la figure prend SelectionType 'open'.
     bool doubleClic = false;
+    // Une valeur de passage (ValueChangingFcn) : le curseur qu'on tire, le
+    // champ qu'on remplit. Le modèle ne change pas.
+    bool enCours = false;
+    // La fenêtre d'application a changé de taille (controle vaut 0, valeur
+    // [largeur hauteur]), alors qu'elle montrait cette révision de Position.
+    bool taille = false;
+    unsigned revisionPlace = 0;
 };
 
 // Applique un geste puis lance le rappel du contrôle (ou celui de son
@@ -61,6 +68,11 @@ void supprimerFigure(Interpreteur& it, int numero);
 // figure est supprimée.
 void demanderFermetureFigure(Interpreteur& it, int numero);
 
+// Vrai si HandleVisibility vaut 'on' : les autres figures sont « not visible
+// in the lists returned by the graphics root Children or CurrentFigure
+// properties » (page Figure).
+bool poigneeVisible(const Figure& f);
+
 const Controle* trouverControle(const Figure& f, int identifiant);
 Controle* trouverControle(Figure& f, int identifiant);
 // Le rectangle d'un contrôle en pixels dans la zone intérieure de son
@@ -70,7 +82,26 @@ void positionPixels(const Controle& c, double largeurParent, double hauteurParen
 // 'pushbutton', 'slider'... ; 'uipanel' et 'uibuttongroup' pour les
 // conteneurs.
 const char* styleTexte(GenreControle g);
-// Vrai pour un uipanel ou un uibuttongroup.
+// Vrai pour ce qui porte d'autres objets : uipanel, uibuttongroup,
+// uigridlayout, uitabgroup, uitab.
 bool estConteneur(GenreControle g);
+// Vrai pour un composant créé par ComposantsApp.cpp.
+bool estComposantApp(GenreControle g);
+
+// Un rectangle en pixels, l'origine en bas à gauche.
+struct RectangleApp {
+    double x = 0, y = 0, largeur = 0, hauteur = 0;
+};
+// La place de chaque contrôle d'une fenêtre d'application de LARGEUR sur
+// HAUTEUR pixels, dans la zone intérieure de son parent : sa Position, la
+// case que lui donne sa grille, ou la page de son groupe d'onglets. Le
+// modèle (Position qu'on lit) et le bureau (le widget) passent tous deux
+// par ici : ils ne peuvent pas se contredire. Un rectangle vide ne se
+// montre pas.
+std::map<int, RectangleApp> disposerControles(const std::vector<Controle>& controles,
+                                              double largeur, double hauteur);
+// La zone où un conteneur de LARGEUR sur HAUTEUR pose ses enfants : sans son
+// bord, son titre, ou ses onglets.
+RectangleApp zoneConteneur(const Controle& c, double largeur, double hauteur);
 
 }  // namespace matlibre

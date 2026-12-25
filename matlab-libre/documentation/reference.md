@@ -35,7 +35,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Toolboxes
 
-3240 fonctions ecrites dans le langage, reparties en 54 toolboxes.
+3251 fonctions ecrites dans le langage, reparties en 54 toolboxes.
 
 | Toolbox | Fonctions |
 |---|---|
@@ -68,10 +68,10 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`images`](reference/toolbox-images.md) | 147 |
 | [`instruments`](reference/toolbox-instruments.md) | 11 |
 | [`instruments-financiers`](reference/toolbox-instruments-financiers.md) | 82 |
-| [`interface`](reference/toolbox-interface.md) | 17 |
+| [`interface`](reference/toolbox-interface.md) | 27 |
 | [`lidar`](reference/toolbox-lidar.md) | 4 |
 | [`maintenance-predictive`](reference/toolbox-maintenance-predictive.md) | 4 |
-| [`matlab`](reference/toolbox-matlab.md) | 506 |
+| [`matlab`](reference/toolbox-matlab.md) | 507 |
 | [`mpc`](reference/toolbox-mpc.md) | 3 |
 | [`navigation`](reference/toolbox-navigation.md) | 5 |
 | [`ondelettes`](reference/toolbox-ondelettes.md) | 134 |

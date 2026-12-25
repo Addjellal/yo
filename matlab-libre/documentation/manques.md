@@ -16,7 +16,7 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | identification | 40 | 0 | 100 % |
 | images | 74 | 0 | 100 % |
 | instruments-financiers | 55 | 0 | 100 % |
-| matlab-graphique | 185 | 12 | 94 % |
+| matlab-graphique | 206 | 12 | 94 % |
 | matlab-langage | 645 | 12 | 98 % |
 | ondelettes | 112 | 0 | 100 % |
 | optimisation-globale | 15 | 0 | 100 % |
@@ -29,7 +29,7 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | symbolique | 36 | 0 | 100 % |
 | types | 103 | 0 | 100 % |
 | vision | 59 | 0 | 100 % |
-| **ensemble** | **2484** | **24** | **99 %** |
+| **ensemble** | **2505** | **24** | **99 %** |
 
 ## matlab-graphique
 
@@ -238,7 +238,8 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `InferiorClasses` n'y est pas lu, et une cellule ou une structure, dont
   la page ne dit rien de précis, se joint comme avant. Un tableau
   hétérogène (`matlab.mixin.Heterogeneous`) existe pour les objets
-  poignées, sous le nom de leur superclasse commune ; pour des objets
+  poignées, sous le nom de leur superclasse commune, dont il montre les
+  propriétés visibles ; un tableau vide s'y joint ; pour des objets
   valeurs, il se réduit encore à une structure, et `convertObject` et
   `getDefaultScalarElement` ne sont pas appelés. Un fichier MAT rend un tableau d'objets poignées neufs ;
   une même poignée rangée deux fois en donne deux.
@@ -285,14 +286,64 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   rien ; une sous-classe d'`MException` levée par `throw` arrive avec sa classe
   et ses propriétés. Le lanceur fait du dossier d'un groupe de tests le dossier
   courant et l'ajoute au chemin le temps de le lancer ; une assertion
-  fatale laisse passer les rangements, écrit les diagnostics notés, puis
-  lève l'erreur ; un échec dans `TestClassTeardown` fait échouer le
-  dernier test de la classe. La table des échecs
-  (`Failure table`) s'affiche avec la mise en forme des tables de
-  MatLibre. Un test d'un dossier `+pkg` se nomme `pkg.Classe/methode`.
-  Manquent : les fixations (`applyFixture`, `SharedTestFixtures`),
-  `onFailure`, les greffons et les rapports, et
-  `TestParameterDefinition`.
+  fatale laisse passer les rangements, puis lève l'erreur ; un échec dans
+  `TestClassTeardown` fait échouer le dernier test de la classe. La table
+  des échecs (`Failure table`) s'affiche avec la mise en forme des tables
+  de MatLibre. Un test d'un dossier `+pkg` se nomme `pkg.Classe/methode`.
+  Un test filtré s'annonce comme sur la page « Assumable » (« X was
+  filtered. », « Test Diagnostic: … »), sans la pile, sauf au niveau de
+  détail `Verbose`. Manque `TestParameterDefinition`.
+- **Fixations de `matlab.unittest`** : `applyFixture`,
+  `createTemporaryFolder`, `getSharedTestFixtures`, l'attribut
+  `SharedTestFixtures` d'une classe et la propriété du même nom d'un
+  `Test`, `forInteractiveUse(…, ApplySharedTestFixtures=true)`,
+  `onFailure` (`IncludingAssumptionFailures`), `applyAndRun`, et dans
+  `matlab.unittest.fixtures` : `Fixture`, dont dérivent les siennes
+  (`setup`, `teardown`, `addTeardown`, `isCompatible`, `needsReset`,
+  `SetupDescription`, `TeardownDescription`), `TemporaryFolderFixture`
+  (`PreservingOnFailure`, `WithSuffix`), `WorkingFolderFixture`,
+  `CurrentFolderFixture`, `PathFixture` (`IncludingSubfolders`,
+  `Position`), `SuppressedWarningsFixture` et
+  `EnvironmentVariableFixture`. Les pages ne disent pas, et c'est un
+  choix d'ici : `teardown` passe avant ce qu'`addTeardown` a noté, et ne
+  passe que si `setup` est allé au bout ; deux fixations d'une même
+  classe se valent si `isCompatible` n'est pas surchargée ; d'une classe
+  à la suivante, dans un même dossier, le lanceur ne démonte que les
+  fixations partagées dont la suivante n'a pas besoin, et toutes en
+  changeant de dossier ; les tests d'une classe dont une fixation partagée
+  ne s'installe pas échouent sans tourner ; un échec dans son démontage
+  est celui du dernier test. Manquent `ProjectFixture` et
+  `UIFigureFixture`.
+- **Lanceur et greffons** : `testrunner` (`"textoutput"`, `"minimal"`),
+  `TestRunner.withTextOutput`, `withDefaultPlugins`,
+  `withNoPlugins`, `addPlugin`, `run`, `PrebuiltFixtures`, les options
+  `OutputDetail`, `LoggingLevel`, `Strict`, `Debug` et `Superclass` de
+  `runtests`, et dans `matlab.unittest.plugins` :
+  `TestRunProgressPlugin`, `DiagnosticsOutputPlugin`,
+  `DiagnosticsRecordingPlugin` (et les enregistrements de
+  `Details.DiagnosticRecord`), `LoggingPlugin`, `StopOnFailuresPlugin`,
+  `FailOnWarningsPlugin`, `XMLPlugin.producingJUnitFormat`,
+  `TAPPlugin.producingVersion13` et `producingOriginalFormat`,
+  `TestReportPlugin.producingHTML`, et `TestRunnerPlugin`, dont dérivent
+  les siens : ses étapes et leurs données (`plugindata`) sont celles des
+  pages, `ResultDetails.append` compris. `generateHTMLReport` écrit un
+  rapport depuis des résultats. Les flux sont ceux de
+  `matlab.automation.streams`, `ToStandardOutput`, `ToFile` et
+  `ToUniqueFile`, aussi sous leurs anciens noms. Les événements des
+  qualifications (`VerificationFailed`…), `ExceptionThrown` et
+  `DiagnosticLogged` s'écoutent, `event.hasListener` dit si quelqu'un le
+  fait, et les diagnostics (`Diagnostic`, `join`,
+  `FunctionHandleDiagnostic`, `DisplayDiagnostic`) sont là. Les pages ne
+  disent pas, et c'est un choix d'ici : le premier greffon ajouté entoure
+  les suivants ; la forme des éléments `error` et `skipped` de JUnit ; le
+  `# SKIP` d'un test sauté en TAP ; la mise en page du rapport HTML ; un
+  rapport JUnit ou HTML s'écrit aussi quand une assertion fatale arrête
+  l'exécution ; `dbquit` rend le dossier et le chemin d'avant, sans passer
+  par les rangements des tests ni démonter les fixations. Manquent les rapports PDF, Word et de couverture
+  (`producingPDF`, `producingDOCX`, `CodeCoveragePlugin`,
+  `ReportCoverageFor`), `runInParallel` et `UseParallel`, les tests d'une
+  dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
+  artefacts, `QualifyingPlugin` et `QualificationContext`.
 - **Tests en fonctions, scripts à sections, paramètres**
   (`matlab.unittest`) : `functiontests(localfunctions)`, avec `setupOnce`,
   `setup`, `teardown`, `teardownOnce` et `TestData` (page
@@ -329,7 +380,29 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   « the exception tree » sans en dire plus. Manquent l'option `Using` et
   les comparateurs d'`IsEqualTo`.
 - **`log` d'un test** : seul le niveau 1 (`Terse`) s'affiche, comme le
-  fait le lanceur par défaut ; il n'y a pas d'option pour en voir plus.
+  fait le lanceur par défaut ; `LoggingLevel` de `runtests` et
+  `LoggingPlugin` en montrent plus.
+- **`diary`** : le journal garde les commandes tapées, sans leur invite,
+  et ce qu'elles affichent, erreurs et avertissements compris ; il
+  s'ajoute à la fin du fichier (page « diary »). Les pages ne disent pas,
+  et c'est un choix d'ici : `diary(nom)` quand un journal est ouvert le
+  ferme et ouvre l'autre ; ce que capture `evalc` n'y va pas.
+- **`mkdir`, `rmdir`** : le statut, le message et l'identifiant des pages ;
+  sans sortie, `mkdir` d'un dossier qui existe avertit, et un échec lève
+  une erreur. Manque `ResolveSymbolicLinks`.
+- **`setenv`, `isenv`, `unsetenv`** : les formes à un nom, un tableau de
+  noms et `missing` ; manquent `setenv` d'un dictionnaire et `getenv` sans
+  argument.
+- **Formats de `datetime`** : les identifiants de la page, à la lecture
+  (`InputFormat`) comme à l'écriture, et le texte entre apostrophes ;
+  manquent l'ère (`G`), `QQQQ`, la semaine du mois (`W`), les fuseaux
+  (`z`, `Z`, `x`, `X`) et `B`. Les décimales de la seconde s'arrêtent à
+  dix microsecondes, ce que tient le numéro de série. Un texte illisible
+  donne `NaT` (page « NaT » : « creates a `NaT` value automatically when it
+  cannot convert text to a `datetime` value ») ; quand aucun ne se lit avec
+  `InputFormat`, une erreur, ce dont les pages ne parlent pas.
+- **`dbstack`** : ce que montre l'exemple de sa page, et `dbstack(n)` ; le
+  second résultat vaut toujours 1, faute de `dbup`.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
   paquet.Classe.statique`, `import` et `L = import`, dans l'ordre de
   préséance de la page « Function Precedence Order » ; une importation
@@ -692,8 +765,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 ### Bureau
 
 - **App Designer et GUIDE** : la construction d'interfaces à la souris.
-  `uicontrol`, `uipanel` et `uibuttongroup` sont là (section suivante) ;
-  `uifigure` et ses composants sont un registre à part, non dessiné (E23).
+  Les composants, eux, se posent par programme : `uicontrol` et ses
+  panneaux dans une figure, `uifigure` et les siens dans une fenêtre
+  d'application (deux sections plus bas).
 - **Éditeur de variables** (`openvar`, double-clic) : matrices, chaînes,
   cellules, structures, tables et tableaux de structures s'éditent, chaque
   geste devenant une ligne de MATLAB dans la fenêtre de commandes. Les
@@ -980,7 +1054,7 @@ diffère, ou que ces pages ne disent pas :
   'none' retire menu et barres (les boîtes standard). Une figure à
   contrôles garde sa barre d'outils (`ToolBar` 'auto' la retirait dans
   MATLAB d'après des témoignages anciens, non vérifiés).
-- **Absents** : `uimenu`, `uicontextmenu`, `uitab`, des axes dans un
+- **Absents** : `uimenu`, `uicontextmenu`, des axes dans un onglet ou un
   `uipanel`, `KeyPressFcn` et `ButtonDownFcn` (acceptés, jamais
   appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
   `msgbox` (acceptée, non dessinée), `WindowStyle` 'modal' d'une boîte
@@ -992,6 +1066,65 @@ diffère, ou que ces pages ne disent pas :
 - **`uigetfile` et `uiputfile`** rendent un dossier terminé par le
   séparateur ; la page le laisse entendre (`fullfile(location, file)`)
   sans le dire.
+
+### Applications : `uifigure` et ses composants
+
+`uifigure`, `uibutton` (et `'state'`), `uilabel`, `uieditfield` (texte et
+`'numeric'`), `uicheckbox`, `uidropdown`, `uilistbox`, `uislider`,
+`uispinner`, `uitextarea`, `uiswitch`, `uibuttongroup` avec `uiradiobutton`
+et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
+`uiaxes`, `uigauge`, `uilamp`, `uitable`, `uialert` et `uiconfirm` suivent
+les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne
+disent pas :
+
+- **Sans bureau**, les composants gardent leur état, une grille se range,
+  et `matlibre_declencher_controle(h, valeur)` simule le geste de
+  l'utilisateur (`'changing'` en troisième argument pour un geste en
+  cours ; sur la fenêtre, le rang du bouton pour répondre à une boîte).
+  `uialert` ne bloque pas ; `uiconfirm` qui devrait rendre une réponse
+  lève `MatLibre:dialog:NoDisplay`.
+- **Défauts que les pages ne donnent pas**, choisis : la `Position` d'un
+  groupe d'onglets, d'un tableau et d'un groupe de boutons (celle d'un
+  panneau, 260 × 221) ; les couleurs, celles du thème clair.
+- **`Items`** se rend en cellule ligne, quelle que soit la forme donnée.
+- **Grille** : un composant posé dans une grille pleine y ajoute une ligne
+  de hauteur `'1x'`. Un composant étalé sur plusieurs lignes ou colonnes
+  ne compte pas dans la taille d'une ligne ou colonne `'fit'`. Un texte y
+  est mesuré avec les largeurs d'Helvetica, non avec la police de l'écran.
+- **Un curseur dans une grille** : `Position` est la case entière. Hors
+  d'une grille, c'est la piste sans ses graduations, comme le dit la page ;
+  celle d'un interrupteur est son corps, sans ses textes.
+- **Toupie** : `ValueChangedFcn` se lance quand on valide par Entrée ou
+  quand on quitte le champ, flèches comprises, à la lettre de sa page
+  (« when the user changes focus or presses the Enter key »).
+- **Un seul bouton radio** dans son groupe reste choisi.
+- **`close all`** laisse les fenêtres d'`uifigure`, dont la poignée est
+  cachée ; `close all force` les ferme (« closes all figures »).
+- **`findobj`** ne trouve ni une `uifigure` ni ce qu'elle contient, même
+  quand on lui passe la fenêtre : la page dit, sans exception, que l'objet
+  dont `HandleVisibility` vaut `'off'` n'est pas rendu, ni ses descendants.
+  `findall` les rend.
+- **Taille de la fenêtre** : l'agrandir à la main change `Position`, la
+  grille et, si `AutoResizeChildren` vaut `'off'`, lance `SizeChangedFcn`.
+  La déplacer ne change pas `Position`. `AutoResizeChildren` `'on'` ne
+  redimensionne pas les composants posés sans grille (la page dit que
+  certains ne bougent pas, sans dire comment les autres suivent) ; le
+  `SizeChangedFcn` d'un panneau ou d'un onglet n'est pas appelé. Une
+  figure ordinaire garde sa `Position` quand on la redimensionne.
+- **Bornes exclues** : quand `Limits` change, « the lowest value within the
+  new range » est, borne exclue, le nombre flottant le plus proche d'elle.
+- **`uiconfirm`** rend la réponse d'annulation (`CancelOption`) quand on
+  ferme la fenêtre pendant la question ; la page ne le dit pas.
+- **Un rappel plus lent que la souris** : `ValueChangingFcn` reçoit alors la
+  dernière valeur du curseur, non toutes celles qu'il a traversées.
+- **`uitable`** montre ses données sans les laisser corriger :
+  `ColumnEditable`, `CellEditCallback` et la sélection n'ont pas d'effet.
+- **Absents** : le curseur `'range'`, `uitree`, `uidatepicker`,
+  `uicolorpicker`, `uiknob`, `uihyperlink`, `uihtml`, `uiimage`,
+  `uitoolbar`, `uimenu`, `uiprogressdlg`, `uistyle` ; `ClickedFcn`,
+  `DoubleClickedFcn`, `DropDownOpeningFcn` ; les icônes données en pixels,
+  les interprètes `'latex'` et `'tex'` ; le défilement (`Scrollable`
+  s'accepte, sans effet).
 
 ### Graphique
 
@@ -1144,8 +1277,7 @@ qu'ils ne font pas encore comme MATLAB.
 - **`axes`** pose l'axe par-dessus ceux qu'il recouvre et les laisse : seul
   `subplot` les supprime, comme le dit sa page. `axes(PARENT,...)`,
   `'Parent'` et `Units` (`'normalized'`, `'pixels'`, `'points'`,
-  `'inches'`, `'centimeters'`) sont pris en compte ; un axe demandé dans une
-  `uifigure` va dans la figure courante, comme ceux d'`uiaxes`. Les propriétés d'un axe
+  `'inches'`, `'centimeters'`) sont pris en compte. Les propriétés d'un axe
   que MatLibre n'a pas s'acceptent à la création sans effet ; un nom qui
   n'en est pas un est une erreur.
 - **Place des figures** : `Position` donne aussi le coin de la fenêtre, que

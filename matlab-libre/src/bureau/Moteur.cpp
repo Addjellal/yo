@@ -139,6 +139,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
     h = melanger(h, (std::uint64_t)f.gauche);
     h = melanger(h, (std::uint64_t)f.bas);
     h = melanger(h, (std::uint64_t)f.placee);
+    h = melanger(h, (std::uint64_t)f.revisionPlace);
     h = melangerTexte(h, f.nom);
     h = melangerTexte(h, f.outilSouris);
     h = melangerTexte(h, f.couleur);
@@ -233,6 +234,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
     }
     // Les contrôles : un clic, un « set » ou un rappel qui en crée un doivent
     // se voir dans la fenêtre.
+    h = melangerTexte(h, f.etatFenetre);
     h = melanger(h, (std::uint64_t)f.sansMenu);
     h = melanger(h, (std::uint64_t)f.sansOutils);
     h = melanger(h, (std::uint64_t)f.fermetureGeree);
@@ -285,6 +287,8 @@ void Moteur::demarrer() {
     // ses fiches. La console les charge de la meme facon.
     chargerToolboxes(*it_, racineToolboxes(cheminExecutable_.toStdString()));
     it_->definirSortie(flux_.get());
+    // Les avertissements et fprintf(2, ...) s'écrivent dans la même fenêtre.
+    it_->definirErreurSortie(flux_.get());
     it_->modeInteractif = true;
     publierNoms();
     // « clc » efface la fenetre au lieu d'y ecrire « [2J[H ».
@@ -333,18 +337,19 @@ void Moteur::demarrer() {
             // Pendant l'evaluation, le fil ne dort plus : la fenetre doit
             // passer par la file des gestes au lieu d'agir en direct.
             evaluationArret_ = true;
+            moteur.affichage.noterSaisie(expression.toStdString() + "\n");
             try {
                 moteur.executerTexte(expression.toStdString(), "<K>>");
             } catch (const InterruptionUtilisateur&) {
-                *flux_ << "Operation terminated by user.\n";
+                moteur.sortiePrincipale() << "Operation terminated by user.\n";
             } catch (const ErreurMatlab& e) {
-                *flux_ << rapportErreur(e);
+                moteur.sortiePrincipale() << rapportErreur(e);
             } catch (const std::exception& e) {
-                *flux_ << "Error: " << e.what() << "\n";
+                moteur.sortiePrincipale() << "Error: " << e.what() << "\n";
             } catch (...) {
                 // Rien ne doit remonter : ce fil finit dans une boucle
                 // d'evenements Qt, qui n'accepte aucune exception.
-                *flux_ << "Error: interrompu.\n";
+                moteur.sortiePrincipale() << "Error: interrompu.\n";
             }
             evaluationArret_ = false;
             viderSortie();
@@ -431,26 +436,27 @@ void Moteur::executer(const QString& texte) {
     if (!it_) return;
     occupe_ = true;
     it_->armerInterruption();
+    it_->affichage.noterSaisie(texte.toStdString() + "\n");
     try {
         it_->executerTexte(texte.toStdString(), "<bureau>");
     } catch (const InterruptionUtilisateur& e) {
         // Le message de MATLAB, mot pour mot ; « dbquit » n'en écrit pas.
-        if (!e.abandon) *flux_ << "Operation terminated by user.\n";
+        if (!e.abandon) it_->sortiePrincipale() << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
         it_->derniereException = it_->objetErreur(e);
-        *flux_ << rapportErreur(e);
+        it_->sortiePrincipale() << rapportErreur(e);
         // Une faute de frappe : la commande corrigée attend dans la
         // saisie, Entrée l'exécute — comme dans MATLAB.
         const std::string correction = it_->correctionCommande(e, texte.toStdString());
         if (!correction.empty()) {
-            *flux_ << "\nDid you mean:\n";
+            it_->sortiePrincipale() << "\nDid you mean:\n";
             emit correctionProposee(QString::fromStdString(correction));
         }
     } catch (const std::exception& e) {
-        *flux_ << "Error: " << e.what() << "\n";
+        it_->sortiePrincipale() << "Error: " << e.what() << "\n";
     } catch (...) {
         // Idem : une exception qui traverserait Qt abattrait le bureau.
-        *flux_ << "Error: interrompu.\n";
+        it_->sortiePrincipale() << "Error: interrompu.\n";
     }
     viderSortie();
     occupe_ = false;
@@ -468,19 +474,20 @@ void Moteur::executerEtChronometrer(const QString& texte) {
     it_->armerInterruption();
     it_->profil.effacer();
     it_->profil.demarrer();
+    it_->affichage.noterSaisie(texte.toStdString() + "\n");
     QElapsedTimer chrono;
     chrono.start();
     try {
         it_->executerTexte(texte.toStdString(), "<bureau>");
     } catch (const InterruptionUtilisateur& e) {
-        if (!e.abandon) *flux_ << "Operation terminated by user.\n";
+        if (!e.abandon) it_->sortiePrincipale() << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
         it_->derniereException = it_->objetErreur(e);
-        *flux_ << rapportErreur(e);
+        it_->sortiePrincipale() << rapportErreur(e);
     } catch (const std::exception& e) {
-        *flux_ << "Error: " << e.what() << "\n";
+        it_->sortiePrincipale() << "Error: " << e.what() << "\n";
     } catch (...) {
-        *flux_ << "Error: interrompu.\n";
+        it_->sortiePrincipale() << "Error: interrompu.\n";
     }
     double duree = chrono.nsecsElapsed() / 1e9;
     it_->profil.arreter();
@@ -1463,6 +1470,32 @@ void Moteur::deposerGeste(std::function<void()> action) {
     QMetaObject::invokeMethod(this, &Moteur::traiterGestes, Qt::QueuedConnection);
 }
 
+void Moteur::deposerEvenementControle(const EvenementControle& e) {
+    const std::pair<int, int> cle{e.figure, e.controle};
+    auto geste = std::make_shared<EvenementControle>(e);
+    {
+        std::lock_guard<std::mutex> garde(verrouGestes_);
+        auto attend = passages_.find(cle);
+        if (e.enCours && attend != passages_.end()) {
+            *attend->second = e;
+            return;
+        }
+        // Un geste achevé passe après ceux qui attendent, sans les changer.
+        if (e.enCours) passages_[cle] = geste;
+        else if (attend != passages_.end()) passages_.erase(attend);
+    }
+    deposerGeste([this, cle, geste] {
+        EvenementControle dernier;
+        {
+            std::lock_guard<std::mutex> garde(verrouGestes_);
+            dernier = *geste;
+            auto attend = passages_.find(cle);
+            if (attend != passages_.end() && attend->second == geste) passages_.erase(attend);
+        }
+        appliquerEvenementControle(dernier);
+    });
+}
+
 bool Moteur::viderGestes(const std::function<bool()>& arret) {
     bool traite = false;
     for (;;) {
@@ -1496,14 +1529,14 @@ void Moteur::traiterGestes() {
     try {
         viderGestes(nullptr);
     } catch (const InterruptionUtilisateur& e) {
-        if (!e.abandon) *flux_ << "Operation terminated by user.\n";
+        if (!e.abandon) it_->sortiePrincipale() << "Operation terminated by user.\n";
     } catch (const ErreurMatlab& e) {
         it_->derniereException = it_->objetErreur(e);
-        *flux_ << rapportErreur(e);
+        it_->sortiePrincipale() << rapportErreur(e);
     } catch (const std::exception& e) {
-        *flux_ << "Error: " << e.what() << "\n";
+        it_->sortiePrincipale() << "Error: " << e.what() << "\n";
     } catch (...) {
-        *flux_ << "Error: interrompu.\n";
+        it_->sortiePrincipale() << "Error: interrompu.\n";
     }
     viderSortie();
     occupe_ = false;
@@ -1527,9 +1560,9 @@ void Moteur::traiterLiaisonsAuRepos() {
     try {
         appele = traiterLiaisons(*it_);
     } catch (const InterruptionUtilisateur& e) {
-        if (!e.abandon) *flux_ << "Operation terminated by user.\n";
+        if (!e.abandon) it_->sortiePrincipale() << "Operation terminated by user.\n";
     } catch (const std::exception& e) {
-        *flux_ << "Error: " << e.what() << "\n";
+        it_->sortiePrincipale() << "Error: " << e.what() << "\n";
     }
     occupe_ = false;
     if (appele) {
@@ -1732,7 +1765,7 @@ void Moteur::fermerFigure(int numero) {
         supprimerFigure(*it_, numero);
     } catch (const ErreurMatlab& e) {
         it_->derniereException = it_->objetErreur(e);
-        *flux_ << rapportErreur(e);
+        it_->sortiePrincipale() << rapportErreur(e);
         it_->figures.erase(numero);
     }
     empreintesEnvoyees_.erase(numero);

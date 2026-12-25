@@ -1707,8 +1707,7 @@ void FenetrePrincipale::surFigures(const QVector<FigureCopiee>& figures, int cou
             // attend dans uiwait.
             connect(fenetre, &FenetreFigure::evenementControle, this,
                     [this](const matlibre::EvenementControle& e) {
-                        moteur_->deposerGeste(
-                            [m = moteur_, e] { m->appliquerEvenementControle(e); });
+                        moteur_->deposerEvenementControle(e);
                     });
             // Un clic pour ginput, une bulle de données : par la file des
             // gestes, que ginput dépile en attendant. La bulle n'agit jamais

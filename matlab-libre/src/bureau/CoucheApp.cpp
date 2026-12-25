@@ -1,0 +1,507 @@
+// CoucheApp.cpp — les composants d'une fenêtre « uifigure » en widgets : ce
+// que CoucheControles fait pour les genres App (Graphique.h).
+//
+// La place de chacun vient de disposerControles (Controles.h), la même
+// fonction qui répond à « b.Position » : une grille se range donc pareil à
+// l'écran et dans le modèle.
+#include <QCheckBox>
+#include <QComboBox>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSignalBlocker>
+#include <QTabBar>
+#include <QTableWidget>
+#include <algorithm>
+#include <cmath>
+
+#include "CoucheControles.h"
+#include "VueFigure.h"
+#include "WidgetsApp.h"
+
+using namespace matlibre;
+
+namespace {
+
+const QColor FOND_APP(245, 245, 245);
+
+QString lignesDe(const Controle& c) {
+    QStringList lignes;
+    for (const auto& l : c.chaine) lignes << QString::fromStdString(l);
+    return lignes.join(QLatin1Char('\n'));
+}
+
+// Un bouton de Qt lit « & » comme un raccourci ; MATLAB l'écrit.
+QString sansRaccourci(QString t) { return t.replace(QLatin1Char('&'), QStringLiteral("&&")); }
+
+Qt::Alignment alignement(const Controle& c) {
+    Qt::Alignment a = c.alignement == "left"    ? Qt::AlignLeft
+                      : c.alignement == "right" ? Qt::AlignRight
+                                                : Qt::AlignHCenter;
+    const std::string& v = c.app.alignementVertical;
+    return a | (v == "top" ? Qt::AlignTop : v == "bottom" ? Qt::AlignBottom : Qt::AlignVCenter);
+}
+
+// Le nombre tel qu'on le corrige : tous ses chiffres, sans le texte du
+// format (page NumericEditField : « 10 MS/s » devient « 10 » quand on
+// clique dans le champ).
+QString nombreNu(const Controle& c) {
+    return c.valeur.empty() ? QString() : QString::number(c.valeur[0], 'g', 15);
+}
+
+std::size_t presentes(const Controle& c) {
+    return c.app.presents < 0 ? c.chaine.size()
+                              : std::min(c.chaine.size(), (std::size_t)c.app.presents);
+}
+
+}  // namespace
+
+QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
+    const int id = c.identifiant;
+    auto ici = [this, id]() -> Entree* {
+        auto e = entrees_.find(id);
+        return e == entrees_.end() ? nullptr : &e->second;
+    };
+    auto modifie = [ici] {
+        if (Entree* e = ici()) e->modifie = true;
+    };
+    auto valider = [this, ici, id] {
+        Entree* e = ici();
+        if (e && e->modifie) envoyerTexte(id);
+    };
+    switch (c.genre) {
+        case GenreControle::AppBouton: {
+            auto* b = new QPushButton(parent);
+            connect(b, &QPushButton::clicked, this, [this, id] {
+                EvenementControle e;
+                e.figure = figure_;
+                e.controle = id;
+                emit evenement(e);
+            });
+            return b;
+        }
+        case GenreControle::AppBascule:
+        case GenreControle::AppBoutonBascule:
+        case GenreControle::AppCase:
+        case GenreControle::AppRadio: {
+            QAbstractButton* b;
+            if (c.genre == GenreControle::AppCase) b = new QCheckBox(parent);
+            else if (c.genre == GenreControle::AppRadio) b = new QRadioButton(parent);
+            else b = new QPushButton(parent);
+            b->setCheckable(true);
+            b->setAutoExclusive(false);   // le modèle tient le groupe
+            connect(b, &QAbstractButton::clicked, this,
+                    [this, id](bool etat) { envoyerValeur(id, {etat ? 1.0 : 0.0}); });
+            return b;
+        }
+        case GenreControle::AppEtiquette: return new QLabel(parent);
+        case GenreControle::AppSaisie:
+        case GenreControle::AppNombre: {
+            auto* l = new QLineEdit(parent);
+            const bool texte = c.genre == GenreControle::AppSaisie;
+            connect(l, &QLineEdit::textEdited, this, [this, id, modifie, texte](const QString& t) {
+                modifie();
+                if (texte) envoyerPassage(id, t);
+            });
+            connect(l, &QLineEdit::editingFinished, this, valider);
+            if (!texte) l->installEventFilter(this);
+            return l;
+        }
+        case GenreControle::AppToupie: {
+            auto* t = new ToupieApp(parent);
+            connect(t->champ(), &QLineEdit::textEdited, this, modifie);
+            connect(t, &ToupieApp::pas, this, [this, id, modifie](double v) {
+                modifie();
+                envoyerValeur(id, {v}, false, true);
+            });
+            // « when the user changes focus or presses the Enter key » (page
+            // Spinner, ValueChangedFcn), que la valeur soit tapée ou prise
+            // aux flèches.
+            connect(t, &ToupieApp::editingFinished, this, valider);
+            t->installEventFilter(this);
+            return t;
+        }
+        case GenreControle::AppZoneTexte: {
+            auto* z = new QPlainTextEdit(parent);
+            z->setTabChangesFocus(true);   // Tab valide (page TextArea)
+            connect(z, &QPlainTextEdit::textChanged, this, [this, id, modifie, z] {
+                modifie();
+                envoyerPassage(id, z->toPlainText());
+            });
+            z->installEventFilter(this);
+            return z;
+        }
+        case GenreControle::AppDeroulante: {
+            auto* m = new QComboBox(parent);
+            m->setInsertPolicy(QComboBox::NoInsert);
+            connect(m, qOverload<int>(&QComboBox::activated), this, [this, id, ici](int rang) {
+                if (Entree* e = ici()) e->modifie = false;
+                envoyerValeur(id, {(double)rang + 1});
+            });
+            return m;
+        }
+        case GenreControle::AppListe: {
+            auto* l = new QListWidget(parent);
+            connect(l, &QListWidget::itemSelectionChanged, this, [this, id, l] {
+                std::vector<double> v;
+                for (const QModelIndex& i : l->selectionModel()->selectedIndexes())
+                    v.push_back(i.row() + 1);
+                std::sort(v.begin(), v.end());
+                envoyerValeur(id, v);
+            });
+            return l;
+        }
+        case GenreControle::AppCurseur: {
+            auto* s = new CurseurApp(parent);
+            connect(s, &CurseurApp::change, this, [this, id](double v, bool enCours) {
+                envoyerValeur(id, {v}, false, enCours);
+            });
+            return s;
+        }
+        case GenreControle::AppInterrupteur: {
+            auto* i = new InterrupteurApp(parent);
+            connect(i, &InterrupteurApp::bascule, this,
+                    [this, id](int rang) { envoyerValeur(id, {(double)rang}); });
+            return i;
+        }
+        case GenreControle::AppOnglets: {
+            auto* o = new OngletsApp(parent);
+            connect(o, &OngletsApp::choisi, this,
+                    [this, id](int onglet) { envoyerValeur(id, {(double)onglet}); });
+            return o;
+        }
+        case GenreControle::AppAxes: {
+            auto* v = new VueFigure(parent);
+            v->setMinimumSize(0, 0);   // sa taille est celle de Position
+            emit vueCreee(v);
+            return v;
+        }
+        case GenreControle::AppJauge: return new CadranApp(parent);
+        case GenreControle::AppVoyant: return new VoyantApp(parent);
+        case GenreControle::AppTableau: {
+            auto* t = new QTableWidget(parent);
+            t->setEditTriggers(QAbstractItemView::NoEditTriggers);
+            t->setAlternatingRowColors(true);
+            return t;
+        }
+        case GenreControle::AppDialogue: {
+            auto* b = new BoiteApp(c, parent);
+            connect(b, &BoiteApp::repondu, this, [this, id, b](int rang) {
+                b->hide();   // une réponse, pas deux
+                envoyerValeur(id, {(double)rang});
+            });
+            return b;
+        }
+        default: return new QWidget(parent);   // une grille, une page d'onglet
+    }
+}
+
+void CoucheControles::poserValeursApp(Entree& e) {
+    const Controle& c = e.modele;
+    QWidget* w = e.widget;
+    switch (c.genre) {
+        case GenreControle::AppBouton:
+        case GenreControle::AppBascule:
+        case GenreControle::AppBoutonBascule:
+        case GenreControle::AppCase:
+        case GenreControle::AppRadio: {
+            auto* b = static_cast<QAbstractButton*>(w);
+            b->setText(sansRaccourci(lignesDe(c)));
+            if (b->isCheckable()) b->setChecked(!c.valeur.empty() && c.valeur[0] != 0);
+            const QPixmap image =
+                c.icone.empty() ? QPixmap() : QPixmap(QString::fromStdString(c.icone));
+            b->setIcon(image.isNull() ? QIcon() : QIcon(image));
+            break;
+        }
+        case GenreControle::AppEtiquette: {
+            auto* l = static_cast<QLabel*>(w);
+            const bool html = c.app.interprete == "html";
+            l->setTextFormat(html ? Qt::RichText : Qt::PlainText);
+            l->setText(lignesDe(c));
+            l->setWordWrap(c.app.retourLigne);
+            break;
+        }
+        case GenreControle::AppSaisie: {
+            auto* l = static_cast<QLineEdit*>(w);
+            const QString t = lignesDe(c);
+            if (l->text() != t) l->setText(t);
+            break;
+        }
+        case GenreControle::AppNombre:
+        case GenreControle::AppToupie: {
+            auto* toupie = qobject_cast<ToupieApp*>(w);
+            auto* l = toupie ? toupie->champ() : static_cast<QLineEdit*>(w);
+            const QSignalBlocker bloque(l);
+            if (toupie) toupie->regler(c);
+            l->setText(w->hasFocus() ? nombreNu(c) : lignesDe(c));
+            break;
+        }
+        case GenreControle::AppZoneTexte: {
+            auto* z = static_cast<QPlainTextEdit*>(w);
+            z->setLineWrapMode(c.app.retourLigne ? QPlainTextEdit::WidgetWidth
+                                                 : QPlainTextEdit::NoWrap);
+            if (z->toPlainText() != lignesDe(c)) z->setPlainText(lignesDe(c));
+            break;
+        }
+        case GenreControle::AppDeroulante: {
+            auto* m = static_cast<QComboBox*>(w);
+            if (m->isEditable() != c.app.editable) {
+                m->setEditable(c.app.editable);
+                // Le compléteur de Qt changerait ce qu'on tape (« app » en
+                // « apple », un élément de la liste).
+                if (c.app.editable) m->setCompleter(nullptr);
+                if (QLineEdit* l = m->lineEdit()) {
+                    const int id = c.identifiant;
+                    connect(l, &QLineEdit::textEdited, this, [this, id] {
+                        auto it = entrees_.find(id);
+                        if (it != entrees_.end()) it->second.modifie = true;
+                    });
+                    connect(l, &QLineEdit::editingFinished, this, [this, id] {
+                        auto it = entrees_.find(id);
+                        if (it != entrees_.end() && it->second.modifie) envoyerTexte(id);
+                    });
+                }
+            }
+            m->clear();
+            for (std::size_t k = 0; k < presentes(c); ++k)
+                m->addItem(QString::fromStdString(c.chaine[k]));
+            m->setPlaceholderText(QString::fromStdString(c.app.indication));
+            m->setCurrentIndex(c.valeur.empty() || c.app.saisieLibre ? -1
+                                                                     : (int)c.valeur[0] - 1);
+            if (c.app.editable && c.app.saisieLibre)
+                m->setEditText(QString::fromStdString(c.app.texteLibre));
+            break;
+        }
+        case GenreControle::AppListe: {
+            auto* l = static_cast<QListWidget*>(w);
+            const int defilement = l->currentRow();
+            // Les mêmes lignes ne se refont pas : l'utilisateur peut être en
+            // train d'en choisir plusieurs.
+            QStringList lignes, vues;
+            for (std::size_t k = 0; k < presentes(c); ++k)
+                lignes << QString::fromStdString(c.chaine[k]);
+            for (int k = 0; k < l->count(); ++k) vues << l->item(k)->text();
+            if (lignes != vues) {
+                l->clear();
+                l->addItems(lignes);
+            } else {
+                l->clearSelection();
+            }
+            l->setSelectionMode(c.app.multiple ? QAbstractItemView::ExtendedSelection
+                                               : QAbstractItemView::SingleSelection);
+            if (defilement >= 0 && defilement < l->count())
+                l->setCurrentRow(defilement, QItemSelectionModel::NoUpdate);
+            for (double v : c.valeur)
+                if (QListWidgetItem* i = l->item((int)v - 1)) i->setSelected(true);
+            break;
+        }
+        case GenreControle::AppTableau: {
+            auto* t = static_cast<QTableWidget*>(w);
+            t->setRowCount(c.app.lignesTableau);
+            t->setColumnCount(c.app.colonnesTableau);
+            QStringList colonnes, lignes;
+            for (int j = 0; j < c.app.colonnesTableau; ++j)
+                colonnes << (j < (int)c.app.nomsColonnes.size()
+                                 ? QString::fromStdString(c.app.nomsColonnes[(std::size_t)j])
+                                 : QString::number(j + 1));
+            for (int i = 0; i < c.app.lignesTableau; ++i)
+                lignes << (i < (int)c.app.nomsLignes.size()
+                               ? QString::fromStdString(c.app.nomsLignes[(std::size_t)i])
+                               : QString::number(i + 1));
+            t->setHorizontalHeaderLabels(colonnes);
+            t->setVerticalHeaderLabels(lignes);
+            for (int j = 0; j < c.app.colonnesTableau; ++j)
+                for (int i = 0; i < c.app.lignesTableau; ++i) {
+                    const std::size_t k = (std::size_t)j * (std::size_t)c.app.lignesTableau +
+                                          (std::size_t)i;
+                    t->setItem(i, j, new QTableWidgetItem(
+                                         k < c.chaine.size()
+                                             ? QString::fromStdString(c.chaine[k])
+                                             : QString()));
+                }
+            t->resizeColumnsToContents();
+            break;
+        }
+        default:
+            break;   // un widget qui se peint lit son Controle tout seul
+    }
+    e.modifie = false;
+}
+
+void CoucheControles::poserApparenceApp(Entree& e) {
+    const Controle& c = e.modele;
+    QWidget* w = e.widget;
+    if (auto* p = qobject_cast<WidgetPeint*>(w)) p->montrer(c);
+    if (c.genre != GenreControle::AppAxes) {
+        w->setFont(policeApp(c));
+        QPalette p = w->palette();
+        const QColor texte = couleurApp(c.couleurTexte, Qt::black);
+        const QColor fond = couleurApp(c.couleurFond, FOND_APP);
+        for (auto role : {QPalette::WindowText, QPalette::ButtonText, QPalette::Text})
+            p.setColor(QPalette::Active, role, texte), p.setColor(QPalette::Inactive, role, texte);
+        p.setColor(QPalette::Window, fond);
+        p.setColor(QPalette::Button, fond);
+        p.setColor(QPalette::Base, couleurApp(c.couleurFond, Qt::white));
+        w->setPalette(p);
+        // Une étiquette sans fond laisse voir ce qu'elle recouvre.
+        w->setAutoFillBackground(c.genre == GenreControle::AppGrille ||
+                                 c.genre == GenreControle::AppOnglet ||
+                                 (c.genre == GenreControle::AppEtiquette &&
+                                  !c.couleurFond.empty() && c.couleurFond != "none"));
+    }
+    if (auto* l = qobject_cast<QLabel*>(w)) l->setAlignment(alignement(c));
+    auto* toupie = qobject_cast<ToupieApp*>(w);
+    if (auto* l = toupie ? toupie->champ() : qobject_cast<QLineEdit*>(w)) {
+        l->setAlignment(alignement(c));
+        l->setPlaceholderText(QString::fromStdString(c.app.indication));
+        l->setReadOnly(!c.app.editable);
+    }
+    if (auto* z = qobject_cast<QPlainTextEdit*>(w)) {
+        z->setPlaceholderText(QString::fromStdString(c.app.indication));
+        z->setReadOnly(!c.app.editable);
+    }
+    w->setToolTip(QString::fromStdString(c.infobulle));
+    w->setProperty("etiquette", QString::fromStdString(c.etiquette));   // Tag, pour les tests
+    w->setEnabled(c.actif == "on");
+}
+
+// L'axe d'« uiaxes », dans une vue à lui : celle des figures, avec sa loupe,
+// son déplacement et ses bulles.
+void CoucheControles::poserAxesApp(const Figure& figure) {
+    for (auto& kv : entrees_) {
+        auto* vue = qobject_cast<VueFigure*>(kv.second.widget);
+        if (!vue) continue;
+        FigureCopiee seule;
+        seule.numero = figure.numero;
+        seule.contenu = true;
+        seule.figure = figure;
+        seule.figure.controles.clear();
+        seule.figure.axes.clear();
+        for (const auto& a : figure.axes)
+            if (a && a->identifiant == kv.first) {
+                auto copie = std::make_shared<Axes>(*a);
+                copie->positionManuelle = true;
+                copie->posGauche = copie->posBas = 0;
+                copie->posLargeur = copie->posHauteur = 1;
+                seule.figure.axes.push_back(copie);
+            }
+        seule.figure.axeCourant = 0;
+        // Le fond autour de l'axe : le sien, ou celui de ce qui le porte.
+        std::string fond = kv.second.modele.couleurFond;
+        for (int p = kv.second.modele.parent; p != 0 && (fond.empty() || fond == "none");) {
+            auto parent = entrees_.find(p);
+            if (parent == entrees_.end()) break;
+            fond = parent->second.modele.couleurFond;
+            if (fond.empty()) fond = "#F5F5F5";
+            p = parent->second.modele.parent;
+        }
+        seule.figure.couleur = fond.empty() || fond == "none" ? figure.couleur : fond;
+        vue->definirFigure(seule);
+    }
+}
+
+// La place et la visibilité de chacun, toutes ensemble : une grille répartit
+// ce que ses enfants lui laissent, un onglet ne montre que la page choisie.
+void CoucheControles::disposerApp() {
+    std::vector<Controle> modeles;
+    for (const auto& kv : entrees_) modeles.push_back(kv.second.modele);
+    const auto places = disposerControles(modeles, hote_->width(), hote_->height());
+    for (auto& kv : entrees_) {
+        Entree& e = kv.second;
+        if (!e.widget) continue;
+        const Controle& c = e.modele;
+        if (auto* b = qobject_cast<BoiteApp*>(e.widget)) {
+            b->placer();
+            b->raise();
+            continue;
+        }
+        const auto place = places.find(kv.first);
+        if (place == places.end()) continue;   // son parent n'est pas encore là
+        const RectangleApp r = place->second;
+        // La zone intérieure du parent, l'origine en haut à gauche.
+        double gauche = 0, haut = hote_->height();
+        bool choisi = true;
+        auto parent = entrees_.find(c.parent);
+        if (c.parent != 0 && parent != entrees_.end()) {
+            const auto placeParent = places.find(c.parent);
+            if (placeParent == places.end()) continue;
+            const RectangleApp rp = placeParent->second;
+            const RectangleApp z =
+                zoneConteneur(parent->second.modele, rp.largeur, rp.hauteur);
+            gauche = z.x;
+            haut = rp.hauteur - z.y;
+            if (c.genre == GenreControle::AppOnglet)
+                choisi = parent->second.modele.selection == c.identifiant;
+        }
+        const int x0 = (int)std::lround(gauche + r.x), x1 = (int)std::lround(gauche + r.x + r.largeur);
+        const int y0 = (int)std::lround(haut - r.y - r.hauteur), y1 = (int)std::lround(haut - r.y);
+        QRect g(x0, y0, x1 - x0, y1 - y0);
+        const bool tient = g.width() > 0 && g.height() > 0;
+        // Un curseur et un interrupteur débordent de leur Position, sauf
+        // dans une grille : là, la case les contient.
+        const bool enGrille = parent != entrees_.end() &&
+                              parent->second.modele.genre == GenreControle::AppGrille;
+        if (c.genre == GenreControle::AppCurseur) {
+            const int m = CurseurApp::MARGE, t = CurseurApp::GRADUATIONS;
+            if (c.app.orientation == "vertical") {
+                if (enGrille) g.setWidth(std::max(g.width(), m + t));
+                else g = QRect(g.center().x() - m, g.top() - m, m + t + 20, g.height() + 2 * m);
+            } else if (enGrille) {
+                const int h = std::min(g.height(), m + t);
+                g = QRect(g.left(), g.top() + (g.height() - h) / 2, g.width(), h);
+            } else {
+                g = QRect(g.left() - m, g.center().y() - m, g.width() + 2 * m, m + t);
+            }
+        }
+        if (c.genre == GenreControle::AppInterrupteur && !enGrille)
+            g = g.marginsAdded(InterrupteurApp::debord(c));
+        if (tient && e.widget->geometry() != g) e.widget->setGeometry(g);
+        const bool montrer = c.visible && tient && choisi;
+        if (e.widget->isHidden() == montrer) e.widget->setHidden(!montrer);
+        poserOngletsApp(e);
+    }
+}
+
+// Les titres d'un groupe d'onglets, et celui qu'on voit.
+void CoucheControles::poserOngletsApp(Entree& e) {
+    auto* o = qobject_cast<OngletsApp*>(e.widget);
+    if (!o) return;
+    std::vector<std::pair<int, std::string>> onglets;
+    for (const auto& f : entrees_)
+        if (f.second.modele.parent == e.modele.identifiant)
+            onglets.push_back({f.first, f.second.modele.titre});
+    o->poserOnglets(onglets, e.modele.selection);
+}
+
+// Entrer dans un champ de nombre y montre le nombre nu ; en sortir sans rien
+// changer y remet son format.
+void CoucheControles::foyerNombre(QObject* objet, bool entre) {
+    for (auto& kv : entrees_) {
+        Entree& e = kv.second;
+        if (e.widget != objet || e.modifie || (e.modele.genre != GenreControle::AppNombre &&
+                                               e.modele.genre != GenreControle::AppToupie))
+            continue;
+        auto* toupie = qobject_cast<ToupieApp*>(e.widget);
+        auto* l = toupie ? toupie->champ() : static_cast<QLineEdit*>(e.widget.data());
+        if (l->isReadOnly()) return;
+        const QSignalBlocker bloque(l);
+        l->setText(entre ? nombreNu(e.modele) : lignesDe(e.modele));
+        if (entre) l->selectAll();
+        return;
+    }
+}
+
+void CoucheControles::envoyerPassage(int identifiant, const QString& texte) {
+    EvenementControle e;
+    e.figure = figure_;
+    e.controle = identifiant;
+    e.aTexte = true;
+    e.enCours = true;
+    for (const QString& ligne : texte.split(QLatin1Char('\n')))
+        e.texte.push_back(ligne.toStdString());
+    emit evenement(e);
+}

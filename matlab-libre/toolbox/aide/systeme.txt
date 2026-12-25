@@ -280,12 +280,15 @@ REHASH  Reconstruit l'index des fonctions du chemin.
 
 ### mkdir
 MKDIR  Crée un dossier.
-    MKDIR(D) crée le dossier D, avec ses parents au besoin.
-    [OK,MESSAGE] = MKDIR(D) rend un compte rendu au lieu d'une erreur.
+    MKDIR(D) crée le dossier D, avec ses parents au besoin ; MKDIR(P, D) le
+    crée dans P. Un dossier qui existe vaut un avertissement, un échec une
+    erreur. [OK,MESSAGE,IDENTIFIANT] = MKDIR(...) en rend compte à la
+    place : OK est vrai si le dossier est créé ou existait déjà.
 
     Syntaxe
        mkdir(dossier)
-       [ok,message] = mkdir(dossier)
+       mkdir(parent,dossier)
+       [ok,message,identifiant] = mkdir(dossier)
 
     Exemples
        d = fullfile(tempdir, 'essaiMatLibre');
@@ -654,19 +657,54 @@ GETENV  Lit une variable d'environnement.
        getenv('MATLIBRE_ESSAI')
        isempty(getenv('VARIABLE_QUI_NEXISTE_PAS'))
 
-    Voir aussi SETENV, SYSTEM, COMPUTER.
+    Voir aussi SETENV, ISENV, UNSETENV, SYSTEM, COMPUTER.
 
 ### setenv
 SETENV  Écrit une variable d'environnement.
+    SETENV(NOM, VALEUR) la crée ou remplace sa valeur. SETENV(NOM) lui donne
+    une valeur vide ; sous Windows, cela l'efface. SETENV(NOM, missing)
+    l'efface partout, comme UNSETENV.
 
     Syntaxe
        setenv(nom,valeur)
+       setenv(nom)
 
     Exemples
        setenv('MATLIBRE_ESSAI', '42');
        str2double(getenv('MATLIBRE_ESSAI'))
 
-    Voir aussi GETENV, SYSTEM.
+    Voir aussi GETENV, ISENV, UNSETENV, SYSTEM.
+
+### isenv
+ISENV  Dit si une variable d'environnement existe.
+    ISENV(NOMS) rend vrai pour chaque élément de NOMS, un texte, un tableau
+    de chaînes ou une cellule de textes, qui nomme une variable
+    d'environnement ; le résultat a les dimensions de NOMS.
+
+    Syntaxe
+       tf = isenv(noms)
+
+    Exemples
+       setenv('MATLIBRE_ESSAI', '42');
+       isenv(["MATLIBRE_ESSAI" "VARIABLE_QUI_NEXISTE_PAS"])
+
+    Voir aussi UNSETENV, SETENV, GETENV.
+
+### unsetenv
+UNSETENV  Efface une variable d'environnement.
+    UNSETENV(NOMS) efface les variables que nomment les éléments de NOMS, un
+    texte, un tableau de chaînes ou une cellule de textes. Une variable qui
+    n'existe pas est ignorée.
+
+    Syntaxe
+       unsetenv(noms)
+
+    Exemples
+       setenv('MATLIBRE_ESSAI', '42');
+       unsetenv('MATLIBRE_ESSAI')
+       isenv('MATLIBRE_ESSAI')
+
+    Voir aussi ISENV, SETENV, GETENV.
 
 ### pause
 PAUSE  Suspend l'exécution.
@@ -1326,13 +1364,18 @@ DBQUIT  Abandonne le débogage et rend la main à l'invite.
 
 ### dbstack
 DBSTACK  Pile des appels.
-    DBSTACK affiche la pile ; S = DBSTACK la rend en structure, champs
-    file, name et line. Le champ file est le chemin entier du fichier,
-    avec ou sans l'option '-completenames'.
+    DBSTACK affiche les appels en cours, du plus profond au plus haut, un
+    par ligne : « In fichier>fonction (line 5) ». DBSTACK(N) laisse de côté
+    les N premiers. S = DBSTACK(...) les rend dans une structure M×1, champs
+    file, name et line ; [S,I] = DBSTACK(...) rend aussi le rang de l'espace
+    de travail courant, toujours 1 ici, faute de dbup. Le champ file est le
+    chemin entier du fichier, avec ou sans l'option '-completenames'.
 
     Syntaxe
        dbstack
-       s = dbstack
+       dbstack(n)
+       dbstack(..., '-completenames')
+       [s,i] = dbstack(...)
 
     Exemples
        s = dbstack;
@@ -1370,11 +1413,13 @@ QUIT  Quitte MatLibre.
 ### rmdir
 RMDIR  Supprime un dossier.
     RMDIR(D) supprime le dossier s'il est vide.
-    RMDIR(D,'s') le supprime avec son contenu.
+    RMDIR(D,'s') le supprime avec son contenu. Un échec lève une erreur ;
+    [OK,MESSAGE,IDENTIFIANT] = RMDIR(...) en rend compte à la place.
 
     Syntaxe
        rmdir(dossier)
        rmdir(dossier,'s')
+       [ok,message,identifiant] = rmdir(dossier)
 
     Exemples
        d = fullfile(tempdir,'aSupprimer');

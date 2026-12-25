@@ -1,36 +1,28 @@
-function h = uibutton(parent, varargin)
-%UIBUTTON Bouton qui déclenche une action.
-%   H = UIBUTTON(PARENT,'Text',TEXTE,'ButtonPushedFcn',F) pose un bouton
-%   et son rappel.
-%   H = UIBUTTON(PARENT,TEXTE,POSITION,RAPPEL) est la forme courte.
+function h = uibutton(varargin)
+%UIBUTTON Bouton à presser, ou bouton à deux états.
+%   H = UIBUTTON(PARENT) pose un bouton dans PARENT : une fenêtre
+%   UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT. Sans parent,
+%   UIBUTTON crée une fenêtre UIFIGURE.
+%   H = UIBUTTON(PARENT,'state') pose un bouton à deux états, qui reste
+%   enfoncé : Value vaut alors 1.
+%   H = UIBUTTON(...,Nom,Valeur,...) le règle : 'Text', 'Icon' (un
+%   fichier d'image), 'Position', 'BackgroundColor', 'FontSize',
+%   'Enable', 'Tooltip'...
 %
-%   Le rappel reçoit deux arguments, la source et l'événement, comme dans
-%   MATLAB : c'est ce qui permet à une même fonction de servir plusieurs
-%   boutons, en lisant la source pour savoir lequel a été pressé.
+%   ButtonPushedFcn est appelé quand l'utilisateur presse le bouton. Il
+%   reçoit le bouton et l'événement. Un bouton à deux états appelle
+%   ValueChangedFcn, dont l'événement porte Value et PreviousValue.
 %
-%   Exemples :
+%   Exemple :
 %      f = uifigure;
-%      b = uibutton(f, 'Text', 'Appliquer', 'Position', [20 20 100 30], ...
-%                   'ButtonPushedFcn', @(s, e) disp('clic'));
-%      declencher(b);
+%      b = uibutton(f, 'Text', 'Tracer', 'Position', [20 20 90 22]);
+%      b.ButtonPushedFcn = @(source, evenement) disp(source.Text);
+%      b.Text                          % 'Tracer'
+%      s = uibutton(f, 'state', 'Text', 'Grille', 'Value', true);
+%      s.Value                         % 1
+%      close(f)
 %
-%   Voir aussi UIFIGURE, UILABEL, UISLIDER, UICHECKBOX.
-    id = matlibre_ui_creer('button', identifiantParent(parent));
-    matlibre_ui_poser(id, 'Text', 'Bouton');
-    matlibre_ui_poser(id, 'Position', [10 10 100 30]);
-    matlibre_ui_poser(id, 'Callback', []);
-    if matlibre_ui_nomme(varargin)
-        matlibre_ui_appliquer(id, varargin);
-    else
-        if numel(varargin) >= 1 && ~isempty(varargin{1})
-            matlibre_ui_poser(id, 'Text', varargin{1});
-        end
-        if numel(varargin) >= 2 && ~isempty(varargin{2})
-            matlibre_ui_poser(id, 'Position', varargin{2});
-        end
-        if numel(varargin) >= 3 && ~isempty(varargin{3})
-            matlibre_ui_poser(id, 'Callback', varargin{3});
-        end
-    end
-    h = UIComposant(id);
+%   Voir aussi UIFIGURE, UIGRIDLAYOUT, UICHECKBOX, UITOGGLEBUTTON,
+%   UILABEL.
+    h = matlibre_uicomposant('uibutton', varargin{:});
 end

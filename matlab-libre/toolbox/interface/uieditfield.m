@@ -1,78 +1,33 @@
-function h = uieditfield(parent, varargin)
-%UIEDITFIELD Champ de saisie.
-%   H = UIEDITFIELD(PARENT,GENRE,'Value',V) où GENRE vaut 'text' ou
-%   'numeric'.
-%   H = UIEDITFIELD(PARENT,VALEUR,POSITION,GENRE) est la forme courte.
+function h = uieditfield(varargin)
+%UIEDITFIELD Champ où taper un texte ou un nombre.
+%   H = UIEDITFIELD(PARENT) pose un champ de texte dans PARENT (une
+%   fenêtre UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans
+%   parent, UIEDITFIELD crée une fenêtre UIFIGURE.
+%   H = UIEDITFIELD(PARENT,'numeric') pose un champ de nombre.
+%   H = UIEDITFIELD(...,Nom,Valeur,...) le règle : 'Value', 'Editable',
+%   'Placeholder', 'HorizontalAlignment'...
 %
-%   Un champ numérique n'accepte que des nombres : le genre décide, et
-%   un texte donné à un champ numérique est converti. Un texte qui ne
-%   désigne aucun nombre est refusé.
+%   Un champ de texte a CharacterLimits, les longueurs permises. Un champ
+%   de nombre a Limits, les valeurs permises ; ValueDisplayFormat, le
+%   format d'affichage ('%11.4g' par défaut) ; RoundFractionalValues, qui
+%   arrondit à l'entier ; AllowEmpty, qui permet Value = []. Un nombre
+%   refusé (hors de Limits, ou qui n'en est pas un) laisse la valeur
+%   d'avant.
 %
-%   Exemples :
+%   ValueChangedFcn est appelé quand l'utilisateur valide une valeur
+%   neuve, avec Value et PreviousValue ; ValueChangingFcn, pour un champ
+%   de texte, à chaque frappe.
+%
+%   Exemple :
 %      f = uifigure;
-%      e = uieditfield(f, 'numeric', 'Value', 1.5);
-%      e.Value
+%      n = uieditfield(f, 'numeric', 'Limits', [0 10], 'Value', 1.5);
+%      n.Value                         % 1.5
+%      n.Limits = [2 10];
+%      n.Value                         % 2
+%      e = uieditfield(f, 'Value', 'Marie', 'Position', [20 60 120 22]);
+%      e.Value                         % 'Marie'
+%      close(f)
 %
-%   Voir aussi UIFIGURE, UISLIDER, UILABEL.
-    id = matlibre_ui_creer('editfield', identifiantParent(parent));
-    matlibre_ui_poser(id, 'Position', [10 10 100 22]);
-    matlibre_ui_poser(id, 'Genre', 'text');
-    matlibre_ui_poser(id, 'Value', '');
-    reste = varargin;
-    % « uieditfield(f, 'numeric', ...) » : le genre peut precéder les
-    % couples nom-valeur, comme dans MATLAB.
-    if ~isempty(reste) && (ischar(reste{1}) || isstring(reste{1})) && ...
-            any(strcmpi(char(reste{1}), {'text', 'numeric'}))
-        matlibre_ui_poser(id, 'Genre', lower(char(reste{1})));
-        if strcmpi(char(reste{1}), 'numeric')
-            matlibre_ui_poser(id, 'Value', 0);
-        end
-        reste = reste(2:end);
-    end
-    valeur = [];
-    aValeur = false;
-    if matlibre_ui_nomme(reste)
-        matlibre_ui_appliquer(id, reste);
-    else
-        % Le genre arrive en quatrième position dans la forme courte : on
-        % le pose avant la valeur, sans quoi un champ numérique garderait
-        % le texte qu'on lui a donné au lieu du nombre qu'il désigne.
-        if numel(reste) >= 3 && ~isempty(reste{3})
-            matlibre_ui_poser(id, 'Genre', lower(char(reste{3})));
-        end
-        if numel(reste) >= 2 && ~isempty(reste{2})
-            matlibre_ui_poser(id, 'Position', reste{2});
-        end
-        if numel(reste) >= 1 && ~isempty(reste{1})
-            valeur = reste{1};
-            aValeur = true;
-        end
-    end
-    if ~aValeur
-        valeur = matlibre_ui_lire(id, 'Value');
-        aValeur = ~isempty(valeur);
-    end
-    if aValeur
-        matlibre_ui_poser(id, 'Value', ...
-                          convertir(valeur, matlibre_ui_lire(id, 'Genre')));
-    end
-    h = UIComposant(id);
-end
-
-function valeur = convertir(valeur, genre)
-%CONVERTIR La valeur, ramenée au genre du champ.
-    if strcmp(genre, 'numeric')
-        if ischar(valeur) || isstring(valeur)
-            nombre = str2double(char(valeur));
-            if isnan(nombre)
-                error('MATLAB:ui:NonNumerique', ...
-                      '''%s'' is not a number.', char(valeur));
-            end
-            valeur = nombre;
-        else
-            valeur = double(valeur);
-        end
-    elseif isnumeric(valeur)
-        valeur = num2str(valeur);
-    end
+%   Voir aussi UIFIGURE, UITEXTAREA, UISPINNER, UILABEL, UIGRIDLAYOUT.
+    h = matlibre_uicomposant('uieditfield', varargin{:});
 end

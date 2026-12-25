@@ -362,13 +362,38 @@ Interpreteur::~Interpreteur() {
     perdues.swap(nettoyages_->taches);
 }
 
-std::ostream& Interpreteur::sortie() { return sortie_ ? *sortie_ : std::cout; }
-std::ostream& Interpreteur::erreurSortie() { return erreur_ ? *erreur_ : std::cerr; }
-
-void Interpreteur::ouvrirJournal(const std::string& fichier) {
-    journal_ = std::make_shared<std::ofstream>(fichier, std::ios::app);
+std::ostream& Interpreteur::sortie() {
+    return affichage.avecCopies(sortie_ ? *sortie_ : std::cout);
 }
-void Interpreteur::fermerJournal() { journal_.reset(); }
+std::ostream& Interpreteur::erreurSortie() {
+    return affichage.avecCopies(erreur_ ? *erreur_ : std::cerr);
+}
+std::ostream& Interpreteur::sortiePrincipale() {
+    return affichage.avecCopies(principale_ ? *principale_ : std::cout);
+}
+std::ostream& Interpreteur::erreurPrincipale() {
+    return affichage.avecCopies(erreurPrincipale_ ? *erreurPrincipale_ : std::cerr);
+}
+
+// Le journal suit la fenêtre de commande : ce qu'evalc capture n'y va pas.
+void Interpreteur::ouvrirJournal() {
+    affichage.ouvrirJournal(principale_ ? *principale_ : std::cout,
+                            erreurPrincipale_ ? *erreurPrincipale_ : std::cerr);
+}
+
+void Interpreteur::commencerCopie() {
+    copies_.push_back(std::make_shared<std::ostringstream>());
+    affichage.copier(sortie_ ? *sortie_ : std::cout, copies_.back());
+    affichage.copier(erreur_ ? *erreur_ : std::cerr, copies_.back());
+}
+
+std::string Interpreteur::finirCopie() {
+    if (copies_.empty()) return std::string();
+    const std::shared_ptr<std::ostringstream> copie = copies_.back();
+    copies_.pop_back();
+    affichage.retirerCopie(copie);
+    return copie->str();
+}
 
 Portee& Interpreteur::porteeAppelante() {
     if (piles_.size() < 2) return *piles_.front();
@@ -1282,7 +1307,14 @@ Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& en
     // « The class of the heterogeneous array is the class of the most specific
     // superclass common to all objects in the array » (page « Designing
     // Heterogeneous Class Hierarchies »).
-    auto reunir = [&](const std::vector<Valeur>& liste, int dimension) {
+    auto reunir = [&](const std::vector<Valeur>& toutes, int dimension) {
+        // Un tableau vide d'une classe mère, « Fixture.empty(1, 0) » où l'on
+        // ajoute des objets un à un, n'a pas d'élément dont la classe
+        // compte : il s'efface devant les autres.
+        std::vector<Valeur> liste;
+        for (const Valeur& v : toutes)
+            if (v.classe != Classe::Objet || !v.poigneeObjet || v.nelem() > 0) liste.push_back(v);
+        if (liste.empty()) liste = toutes;
         std::vector<std::string> communs;
         std::map<const ChampsStructure*, std::string> classes;
         bool melange = false;
@@ -2345,9 +2377,8 @@ static bool estSuppression(const NoeudPtr& valeur) {
 
 // Positions désignées par une cible « c{...} » quand elle en désigne
 // plusieurs. Rend une liste vide si la cible ne consomme qu'une sortie —
-// c'est le cas ordinaire.
-// AUCUNE, s'il est donné, devient vrai pour « c{1:0} » : la cible n'en
-// désigne aucune.
+// c'est le cas ordinaire — ou, AUCUNE devenant vrai, si elle n'en désigne
+// aucune : « [varargout{1:nargout}] = f() » appelé sans sortie.
 std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible, bool* aucune) {
     std::vector<std::size_t> vide;
     if (!cible || cible->type != TypeN::Acces || cible->acces.size() != 1) return vide;
@@ -2398,7 +2429,7 @@ std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible, bool
                 positions.push_back((std::size_t)idx.re[k]);
         }
     }
-    if (aucune) *aucune = positions.empty();
+    if (positions.empty() && aucune) *aucune = true;
     if (positions.size() <= 1) return vide;
     return positions;
 }
@@ -2579,6 +2610,23 @@ void Interpreteur::arreterIci() {
     }
 }
 
+void Interpreteur::arreterChezAppelantDe(const std::string& nom) {
+    std::size_t p = piles_.size(), c = cadres.size();
+    while (p > 0 && piles_[p - 1]->nomFonction != nom) --p;
+    while (c > 0 && cadres[c - 1].nom != nom) --c;
+    if (p < 2 || c < 2) {
+        arreterIci();
+        return;
+    }
+    // La portée de l'appelant se rempile telle quelle, sans copie : ce que
+    // l'on change à l'invite reste changé quand le test reprend.
+    GardePortee portee(*this, piles_[p - 2]);
+    const CadreErreur appelant = cadres[c - 2];
+    GardeCadre cadre(*this, appelant.nom, appelant.fichier);
+    cadres.back() = appelant;
+    arreterIci();
+}
+
 bool Interpreteur::arretDemande(int ligne) {
     const int hauteur = (int)cadres.size();
     if (debogueur.finitPas(hauteur)) return true;
@@ -2621,10 +2669,16 @@ void Interpreteur::surveillerErreur(ErreurMatlab& e) {
     e.vue = true;
     if (cadres.empty()) return;   // tapée à l'invite : il n'y a rien à inspecter
     const ArretSi& si = essaisEnCours > 0 ? debogueur.erreursAttrapees : debogueur.erreurs;
-    if (!si.vise(e.identifiant)) return;
+    // Une assertion ou une hypothèse qui arrête le test n'est pas une erreur.
+    const bool duTest = debogueur.essaisTest >= 0 && essaisEnCours <= debogueur.essaisTest &&
+                        e.identifiant.rfind("MatLibre:unittest:", 0) != 0;
+    if (!duTest && !si.vise(e.identifiant)) return;
     ErreurMatlab ici = e;   // le message et la ligne, comme si rien ne l'attrapait
     ici.traverser(cadres.back());
     erreurSortie() << rapportErreur(ici);
+    if (duTest)
+        sortie() << "Test execution paused due to failure. To terminate the test run, use "
+                    "dbquit. To continue, use dbcont.\n";
     arreterIci();
 }
 
@@ -2704,22 +2758,9 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                n->cibles[0]->acces.back().genre == '(';
             // « [c{:}] = deal(...) » n'a qu'une cible écrite, mais elle en
             // désigne plusieurs : ce cas passe par le chemin général.
-            bool aucune = false;
+            bool sansCible = false;
             bool cibleEclatee = n->cibles.size() == 1 && !suppression &&
-                                !ciblesCellule(n->cibles[0], &aucune).empty();
-            // « [varargout{1:nargout}] = f(...) » appelé sans sortie : f est
-            // appelée sans sortie elle aussi (page nargout : « the number of
-            // function output arguments specified in the call »). Aucune
-            // case n'est désignée : la cellule reste comme elle est, et naît
-            // vide si elle n'existe pas.
-            if (aucune && (n->enfants[0]->type == TypeN::Acces ||
-                           n->enfants[0]->type == TypeN::Ident)) {
-                evaluerMulti(n->enfants[0], 0);
-                const std::string& nom = n->cibles[0]->enfants[0]->texte;
-                if (!existeVariable(nom)) ecrireVariable(nom, Valeur::celluleLigne({}));
-                if (n->afficher) afficherResultat(*this, nom, lireVariable(nom));
-                return Flux::Suite;
-            }
+                                (!ciblesCellule(n->cibles[0], &sansCible).empty() || sansCible);
             if (n->cibles.size() == 1 && !cibleEclatee) {
                 Valeur v;
                 if (suppression && n->cibles[0]->type == TypeN::Acces) {
@@ -2758,11 +2799,16 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // consomme alors autant de sorties, ce qui rend possible le
             // « [c{:}] = deal(...) » de MATLAB.
             std::vector<std::vector<std::size_t>> multiples(n->cibles.size());
+            std::vector<char> aucunes(n->cibles.size(), 0);
             std::size_t total = 0;
             bool aMultiple = false;
             for (std::size_t k = 0; k < n->cibles.size(); ++k) {
-                multiples[k] = ciblesCellule(n->cibles[k]);
-                if (multiples[k].empty()) {
+                bool aucune = false;
+                multiples[k] = ciblesCellule(n->cibles[k], &aucune);
+                if (aucune) {
+                    aucunes[k] = 1;
+                    aMultiple = true;
+                } else if (multiples[k].empty()) {
                     total += 1;
                 } else {
                     total += multiples[k].size();
@@ -2779,11 +2825,16 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             } else {
                 std::size_t pris = 0;
                 for (std::size_t k = 0; k < n->cibles.size(); ++k) {
-                    if (multiples[k].empty()) {
+                    // Une variable seule, ou « ~ », n'a pas d'enfant.
+                    if (multiples[k].empty() && !aucunes[k]) {
                         affecter(n->cibles[k], r[pris++]);
                         continue;
                     }
                     const std::string& nom = n->cibles[k]->enfants[0]->texte;
+                    if (aucunes[k]) {
+                        if (!existeVariable(nom)) ecrireVariable(nom, Valeur::celluleDims({0, 0}));
+                        continue;
+                    }
                     // « varargout » n'existe pas encore au moment ou on
                     // l'ecrit : la cellule se cree ici.
                     Valeur courante = existeVariable(nom) ? lireVariable(nom)

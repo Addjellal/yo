@@ -11,8 +11,9 @@ MATLAB, domaine par domaine).
 décembre a mené l'ordre de `ecarts-clone.md` jusqu'à E60 compris : les
 PR 20 à 31 (langage, éditeur et moteur Simulink, point 11, performance,
 Simscape, blocs `arguments`), la PR 32 (la suite de `matlab.unittest`),
-puis la PR 33 (les petits défauts, et ces documents). Ce qui vient
-ensuite est à la section 6, « Où l'on en est au 23 décembre ».
+puis la PR 33 (les petits défauts), la PR 36 (fixations, greffons et rapports de
+`matlab.unittest`), la PR 34 (`uifigure`) et la PR 35 (le Simulation
+Data Inspector). Ce qui vient ensuite est à la section 6, « Où l'on en est au 23 décembre ».
 
 Mise à jour précédente : 6 décembre 2026. Le but est désormais celui d'un
 clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
@@ -271,6 +272,9 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | PR 31 | **E69** et les blocs `arguments` (jusque-là lus sans être appliqués), validateurs, `import`, options de `max`, `min` et des cumuls. |
 | PR 32 | **E71** : tests en fonctions, sections d'un script, paramètres, contraintes de `verifyThat`, `log` ; `err.stack` porte toute la pile. |
 | PR 33 | **Les petits défauts** : causes, rapport et pile d'une `MException` ; destructeur `delete` d'un objet handle ; `unique` et `fieldnames` d'une table ; littéraux `0x…` et `0b…` entiers ; entiers de 64 bits exacts dans les arrondis, `find`, `repmat`, `median`, `sprintf('%x')`… ; le débogueur (conditions, `if error`, `dbstep n`, `dbquit`, un script lancé d'une fonction) ; gain matriciel d'une matrice, période de Signal Specification (`SigSpecEnsureSampleTimeMsg`). |
+| PR 36 | **La fin d'E71** : fixations (`Fixture`, `applyFixture`, `SharedTestFixtures`), `onFailure`, `TestRunner` et ses greffons (arrêt au premier échec, journal, avertissements, greffons à soi), rapports JUnit, TAP et HTML ; `diary`, qui n'écrivait rien, tient son journal ; les avertissements et `fprintf(2, …)` arrivent dans la fenêtre de commandes du bureau ; `mkdir`, `rmdir`, `setenv` et les formats de `datetime` suivent leurs pages. |
+| PR 34 | **E23** : `uifigure` et une vingtaine de composants (`src/bibliotheque/ComposantsApp.cpp` pour le modèle, `src/bureau/CoucheApp.cpp` et `WidgetsApp.cpp` pour la fenêtre), la grille, les onglets, `uiaxes`, `uialert` et `uiconfirm`. |
+| PR 35 | **Le reste d'E38** : `Simulink.sdi` (passages, signaux, canaux, comparaison avec tolérances, archivage, export), et sa fenêtre (`src/bureau/FenetreInspecteur.cpp`) ; `mlock` et les variables persistantes, `inputname` dans une méthode. |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -361,6 +365,14 @@ retient de plus :
   page ; quand la page se tait, `hors-fonctions.md` le dit.
 - `\b` n'est pas une borne de mot dans `regexp` : c'est un retour
   arrière, comme dans MATLAB (`\<` et `\>` bornent les mots).
+- **Windows refuse d'effacer le dossier courant**, et sous macOS le
+  dossier temporaire passe par un lien (`/var`, qui est `/private/var`) :
+  un test qui compare `pwd` à un nom tiré de `tempname` y échoue.
+  `TMPDIR` posé sur un lien reproduit le second cas sous Linux.
+- **Une branche confrontée à une autre se fusionne passage par passage** :
+  `git checkout --ours <fichier>` jette aussi les changements de l'autre
+  qui n'étaient pas en conflit ; `git merge-file --ours` ne tranche que
+  les conflits.
 - `long` n'a que 32 bits sous Windows : `std::int64_t` pour ce qui
   compte des éléments ou des octets.
 
@@ -404,8 +416,10 @@ retient de plus :
   classes et validateurs aux entrées d'une fonction et aux propriétés
   d'une classe.
 - **`matlab.unittest`** — `toolbox/matlab/+matlab/+unittest` :
-  `TestCase.m`, `+constraints` pour `verifyThat`, `+internal` pour la
-  découverte, le filtrage, les paramètres et l'exécution ;
+  `TestCase.m`, `TestRunner.m` (l'exécution, étape par étape, à travers
+  les greffons), `+fixtures`, `+plugins`, `+constraints` pour
+  `verifyThat`, `+internal` pour la découverte, le filtrage, les
+  paramètres et ce que les greffons partagent (`Session`, `retenir`) ;
   `src/bibliotheque/Tests.cpp` lit les fonctions et les sections d'un
   fichier de tests.
 - **Base de données** — `toolbox/base-de-donnees/` : des tables en
@@ -600,14 +614,15 @@ de la session suivante.
 
 **Puis, par intérêt :**
 
-1. **La suite d'E71** : les fixations (`applyFixture`,
-   `TemporaryFolderFixture`), `onFailure`, les greffons et les rapports.
-2. **Le Simulation Data Inspector** (reste d'E38) et l'éditeur de masques
-   à la souris (E41).
+1. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
+   la couverture (`CodeCoveragePlugin`) et `runInParallel`.
+2. **L'éditeur de masques** à la souris (E41).
 3. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
    `webread`), P38 pour les blocs encore interprétés, P12.
-4. **`uifigure` et ses composants** (E23), le plus gros manque qui reste
-   au bureau.
+4. **Ce qui manque à `uifigure`** : `uitree`, `uidatepicker`, `uiknob`,
+   `uimenu`, `uistyle`, le curseur `'range'`, l'édition des cases
+   d'`uitable`, le défilement ; puis `timer`, qui n'existe pas, et l'axe
+   en premier argument que `patch`, `errorbar` ou `quiver` refusent.
 
 ### Le détail, du 14 décembre
 
@@ -740,8 +755,7 @@ Les suites d'avant l'audit restent, avec ce qu'il en a appris :
      continu ;
    - pas d'interaction à la souris (zoom, rotation 3D, curseur), pas de
      format `.fig`.
-7. **Interface utilisateur** : `uicontrol`, `uifigure` et App Designer
-   absents ; pas de boucle d'événements modale (`uiwait` n'attend pas).
+7. **Interface utilisateur** : App Designer et GUIDE absents.
 
 ## 7. Pour démarrer un nouveau chat
 

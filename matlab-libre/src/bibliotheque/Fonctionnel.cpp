@@ -479,24 +479,10 @@ FONCTION(fnEvalc) {
     INUTILISE
     exigerArguments(args, 1, 1, "evalc");
     std::ostringstream tampon;
-    // On restaure la sortie PRECEDENTE, et non la sortie par defaut : un
-    // evalc dans un evalc laissait sinon echapper l'affichage du plus
-    // interne vers la console.
-    std::ostream* precedente = &it.sortie();
     // Les avertissements aussi : MATLAB capture tout ce qui s'écrirait dans
-    // la fenêtre de commande, hors les erreurs, qui remontent.
-    std::ostream* erreurPrecedente = it.erreurSortieDefinie();
-    it.definirSortie(&tampon);
-    it.definirErreurSortie(&tampon);
-    struct Restaurer {
-        Interpreteur& moteur;
-        std::ostream* valeur;
-        std::ostream* erreur;
-        ~Restaurer() {
-            moteur.definirSortie(valeur);
-            moteur.definirErreurSortie(erreur);
-        }
-    } restaurer{it, precedente, erreurPrecedente};
+    // la fenêtre de commande, hors les erreurs, qui remontent. Un evalc dans
+    // un evalc rend à la fin la main au premier.
+    const DetournerAffichage detour(it, tampon, &tampon);
     it.executerTexte(args[0].versTexte(), "<evalc>");
     return {Valeur::texte(tampon.str())};
 }
@@ -676,9 +662,11 @@ FONCTION(fnNarginchk) {
     INUTILISE
     exigerArguments(args, 2, 2, "narginchk");
     int n = it.portee().nargin;
-    if (n < (int)args[0].scal())
+    // En réels : « narginchk(3,Inf) » ne fixe pas de maximum, et l'entier
+    // tiré de Inf n'en est pas un.
+    if (n < args[0].scal())
         erreur("MATLAB:narginchk:notEnoughInputs", "Not enough input arguments.");
-    if (n > (int)args[1].scal())
+    if (n > args[1].scal())
         erreur("MATLAB:narginchk:tooManyInputs", "Too many input arguments.");
     return {};
 }

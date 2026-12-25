@@ -1,35 +1,31 @@
 function f = uifigure(varargin)
-%UIFIGURE Fenêtre d'application.
-%   F = UIFIGURE crée une fenêtre par défaut.
-%   F = UIFIGURE('Name',NOM,'Position',[X Y L H],...) la règle par
-%   couples nom-valeur, comme dans MATLAB.
-%   F = UIFIGURE(TITRE,[LARGEUR HAUTEUR]) est la forme courte de
-%   MatLibre : le titre puis la taille.
+%UIFIGURE Crée une fenêtre d'application.
+%   F = UIFIGURE crée une fenêtre faite pour une application et rend sa
+%   figure. UIFIGURE(Nom,Valeur,...) la règle : 'Name' (son titre),
+%   'Position' ([gauche bas largeur hauteur], en pixels), 'Color',
+%   'Visible', 'CloseRequestFcn'...
 %
-%   Les composants s'y posent ensuite avec UIBUTTON, UILABEL, UISLIDER…
-%   La fenêtre est leur parent, et la fermer les emporte.
+%   On y pose ses composants avec UIBUTTON, UILABEL, UIEDITFIELD,
+%   UIDROPDOWN, UISLIDER... ; UIGRIDLAYOUT les range tout seul. La
+%   fermer les emporte.
 %
-%   Exemples :
+%   C'est une figure, avec trois différences : elle mesure 560 sur 420
+%   pixels, elle n'a ni menu ni barre d'outils, et HandleVisibility y vaut
+%   'off'. GCF ne la rend donc pas, PLOT n'y trace pas de lui-même, et
+%   CLOSE ALL ne la ferme pas (CLOSE ALL FORCE, oui) : on la désigne par
+%   sa poignée. FINDALL trouve ses composants, FINDOBJ non.
+%
+%   Sans bureau, la fenêtre et ses composants gardent leur état et se
+%   manient par programme ; rien ne s'affiche.
+%
+%   Exemple :
 %      f = uifigure('Name', 'Convertisseur', 'Position', [100 100 320 200]);
-%      f = uifigure('Convertisseur', [320 200]);
+%      f.Name                          % 'Convertisseur'
+%      b = uibutton(f, 'Text', 'Convertir');
+%      isequal(b.Parent, f)            % true
+%      close(f)
 %
-%   Voir aussi UIBUTTON, UILABEL, UISLIDER, UIPANEL, CLOSEAPP.
-    id = matlibre_ui_creer('figure', 0);
-    matlibre_ui_poser(id, 'Text', 'Figure');
-    matlibre_ui_poser(id, 'Position', [0 0 560 420]);
-    if matlibre_ui_nomme(varargin)
-        matlibre_ui_appliquer(id, varargin);
-    else
-        if numel(varargin) >= 1 && ~isempty(varargin{1})
-            matlibre_ui_poser(id, 'Text', varargin{1});
-        end
-        if numel(varargin) >= 2 && ~isempty(varargin{2})
-            taille = double(varargin{2});
-            if numel(taille) == 2
-                taille = [0 0 taille(1) taille(2)];
-            end
-            matlibre_ui_poser(id, 'Position', taille);
-        end
-    end
-    f = UIComposant(id);
+%   Voir aussi UIGRIDLAYOUT, UIBUTTON, UILABEL, UIEDITFIELD, UIAXES,
+%   UIALERT, UIWAIT, FIGURE, CLOSE.
+    f = matlibre_uifigure(varargin{:});
 end

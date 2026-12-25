@@ -338,6 +338,8 @@ if(MATLIBRE_BUREAU)
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/VueVariable.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/VueFigure.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/CoucheControles.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/CoucheApp.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/WidgetsApp.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/BoitesDialogue.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/Moteur.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/ConsoleCommandes.cpp
@@ -371,6 +373,12 @@ if(MATLIBRE_BUREAU)
                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/bureau/test_bureau.cpp)
       target_link_libraries(matlibre_tests_bureau PRIVATE matlibre_bureau)
       add_test(NAME bureau COMMAND matlibre_tests_bureau)
+      # Les fenetres d'« uifigure » : un programme a part, qui dure
+      # quelques secondes.
+      add_executable(matlibre_tests_uifigure
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/bureau/test_uifigure.cpp)
+      target_link_libraries(matlibre_tests_uifigure PRIVATE matlibre_bureau)
+      add_test(NAME bureau_uifigure COMMAND matlibre_tests_uifigure)
       # La toolbox est donnee comme aux tests en langage : sans elle, un
       # arbre de construction range hors du depot (build-asan ailleurs)
       # ne la trouvait pas, et le test echouait pour une autre raison.
@@ -407,8 +415,8 @@ if(MATLIBRE_BUREAU)
       endif()
       # Une demi-minute ici ; quinze au plus, plutot que la demi-heure de
       # l'integration continue, si quelque chose le bloque encore.
-      set_tests_properties(bureau PROPERTIES ENVIRONMENT "${MATLIBRE_ENV_BUREAU}"
-                                             TIMEOUT 900)
+      set_tests_properties(bureau bureau_uifigure
+                           PROPERTIES ENVIRONMENT "${MATLIBRE_ENV_BUREAU}" TIMEOUT 900)
     endif()
 
     # Pas de console derriere la fenetre, sous Windows.
@@ -607,6 +615,18 @@ if(MATLIBRE_TESTS)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/debogueur)
     set_tests_properties(console_debogueur PROPERTIES
       ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
+    # De meme, l'arret sur l'echec d'un test (runtests, Debug=true).
+    add_test(NAME console_arret_test
+             COMMAND sh -c "'$<TARGET_FILE:matlibre>' < commandes.txt 2>/dev/null | grep -o '== .*' | diff - attendu.txt"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/arrettest)
+    set_tests_properties(console_arret_test PROPERTIES
+      ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
+    # « diary » : les commandes tapees, sans l'invite, leur affichage et
+    # leurs erreurs.
+    add_test(NAME console_journal
+             COMMAND sh -c "'$<TARGET_FILE:matlibre>' < journal.m 2>/dev/null"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console)
+    set_tests_properties(console_journal PROPERTIES PASS_REGULAR_EXPRESSION "journal 1")
     # L'edition de ligne, sous un vrai terminal (un pseudo-terminal) :
     # fleches, historique relu et ecrit, Tab, Ctrl-C, Ctrl-D.
     add_executable(matlibre_tests_terminal

@@ -1146,6 +1146,19 @@ std::vector<Analyseur::AttributLu> Analyseur::attributs() {
         a.nom = jeton().texte;
         avancer();
         if (accepterOp("=")) {
+            if (a.nom == "SharedTestFixtures") {
+                // Des objets à construire, non des textes : l'expression se
+                // garde, et matlab.unittest l'évalue avant les tests.
+                a.expression = expression();
+                a.autreValeur = true;
+                lus.push_back(a);
+                if (!accepterOp(",")) {
+                    while (jeton().genre == Genre::NouvelleLigne) avancer();
+                    if (!jeton().estOp(")"))
+                        erreurSyntaxe("Expected ',' or ')' in the attribute list.");
+                }
+                continue;
+            }
             const Jeton& v = jeton();
             const bool texte = v.genre == Genre::Litteral || v.genre == Genre::LitteralChaine;
             if ((v.genre == Genre::Ident || texte) && (v.texte == "public" ||
@@ -1198,6 +1211,7 @@ std::shared_ptr<DefinitionClasse> Analyseur::definitionClasse() {
         if (a.nom == "Abstract") c->abstraite = a.vrai;
         if (a.nom == "Sealed") c->scellee = a.vrai;
         if (a.nom == "TestTags") c->marques = a.textes;
+        if (a.nom == "SharedTestFixtures") c->fixationsPartagees = a.expression;
     }
     if (jeton().genre != Genre::Ident) erreurSyntaxe("Expected a class name.");
     c->nom = jeton().texte;

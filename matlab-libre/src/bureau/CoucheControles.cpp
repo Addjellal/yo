@@ -24,6 +24,8 @@
 #include <memory>
 #include <set>
 
+#include "WidgetsApp.h"
+
 using namespace matlibre;
 
 namespace {
@@ -81,6 +83,20 @@ QWidget* CoucheControles::parentDe(const Controle& c) const {
 
 QWidget* CoucheControles::creer(const Controle& c, QWidget* parent) {
     QWidget* w = nullptr;
+    // Un panneau d'application se peint lui-même : Position y compte
+    // autrement que dans le QGroupBox des figures.
+    if (application_ && (c.genre == GenreControle::Panneau ||
+                         c.genre == GenreControle::GroupeBoutons)) {
+        w = new PanneauApp(parent);
+        w->setObjectName(QStringLiteral("uicontrol_%1").arg(c.identifiant));
+        return w;
+    }
+    if (estComposantApp(c.genre)) {
+        w = creerApp(c, parent);
+        w->setObjectName(QStringLiteral("uicontrol_%1").arg(c.identifiant));
+        if (qobject_cast<QAbstractButton*>(w)) w->setFocusPolicy(Qt::StrongFocus);
+        return w;
+    }
     switch (c.genre) {
         case GenreControle::Bouton: w = new QPushButton(parent); break;
         case GenreControle::Bascule: {
@@ -137,6 +153,7 @@ QWidget* CoucheControles::creer(const Controle& c, QWidget* parent) {
             // Ses enfants se replacent quand il change de taille.
             w->installEventFilter(this);
             break;
+        default: w = new QWidget(parent); break;
     }
     w->setObjectName(QStringLiteral("uicontrol_%1").arg(c.identifiant));
     // Un bouton garde le regard qu'on lui donne en cliquant : le champ qu'on
@@ -147,13 +164,14 @@ QWidget* CoucheControles::creer(const Controle& c, QWidget* parent) {
 }
 
 void CoucheControles::envoyerValeur(int identifiant, const std::vector<double>& valeur,
-                                    bool doubleClic) {
+                                    bool doubleClic, bool enCours) {
     EvenementControle e;
     e.figure = figure_;
     e.controle = identifiant;
     e.aValeur = true;
     e.valeur = valeur;
     e.doubleClic = doubleClic;
+    e.enCours = enCours;
     emit evenement(e);
 }
 
@@ -168,12 +186,15 @@ void CoucheControles::envoyerTexte(int identifiant) {
     QString texte;
     if (auto* l = qobject_cast<QLineEdit*>(e.widget)) texte = l->text();
     else if (auto* p = qobject_cast<QPlainTextEdit*>(e.widget)) texte = p->toPlainText();
+    else if (auto* m = qobject_cast<QComboBox*>(e.widget)) texte = m->currentText();
+    else if (auto* t = qobject_cast<ToupieApp*>(e.widget)) texte = t->champ()->text();
     for (const QString& ligne : texte.split(QLatin1Char('\n')))
         ev.texte.push_back(ligne.toStdString());
     e.modifie = false;
     // Le texte validé est celui que le programme connaîtra : la vue est à
-    // jour de ce qu'elle montre.
-    e.modele.chaine = ev.texte;
+    // jour de ce qu'elle montre. (Celui d'un composant d'application peut
+    // être refusé, ou reformaté : le modèle répondra.)
+    if (!estComposantApp(e.modele.genre)) e.modele.chaine = ev.texte;
     emit evenement(ev);
 }
 
@@ -281,6 +302,8 @@ void CoucheControles::brancher(int id, QWidget* w, GenreControle genre) {
 bool CoucheControles::manipule(const Entree& e) const {
     if (!e.widget) return false;
     if (auto* s = qobject_cast<QScrollBar*>(e.widget)) return s->isSliderDown();
+    if (auto* s = qobject_cast<CurseurApp*>(e.widget)) return s->tenu();
+    if (estComposantApp(e.modele.genre)) return e.modifie;
     if (estChamp(e.modele.genre) && e.modele.genre == GenreControle::Saisie)
         return e.widget->hasFocus() && e.modifie;
     return false;
@@ -290,6 +313,11 @@ void CoucheControles::poserValeurs(Entree& e) {
     const Controle& c = e.modele;
     QWidget* w = e.widget;
     const QSignalBlocker bloque(w);
+    if (estComposantApp(c.genre) || qobject_cast<PanneauApp*>(w)) {
+        poserValeursApp(e);
+        e.revisionVue = c.revision;
+        return;
+    }
     const QString premier = c.chaine.empty() ? QString() : QString::fromStdString(c.chaine[0]);
     switch (c.genre) {
         case GenreControle::Bouton:
@@ -366,7 +394,7 @@ void CoucheControles::poserValeurs(Entree& e) {
         case GenreControle::GroupeBoutons:
             static_cast<QGroupBox*>(w)->setTitle(QString::fromStdString(c.titre));
             break;
-        case GenreControle::Cadre: break;
+        default: break;
     }
     e.revisionVue = c.revision;
 }
@@ -374,6 +402,10 @@ void CoucheControles::poserValeurs(Entree& e) {
 void CoucheControles::poserApparence(Entree& e) {
     const Controle& c = e.modele;
     QWidget* w = e.widget;
+    if (estComposantApp(c.genre) || qobject_cast<PanneauApp*>(w)) {
+        poserApparenceApp(e);
+        return;
+    }
     QFont police = w->font();
     police.setPointSizeF(c.taillePolice > 0 ? c.taillePolice : 8);
     police.setBold(c.graisse == "bold");
@@ -434,6 +466,10 @@ QRect CoucheControles::zoneInterieure(QWidget* conteneur) const {
 // Les géométries, des parents vers les enfants : la position d'un contrôle
 // se compte depuis le coin bas-gauche de la zone intérieure de son parent.
 void CoucheControles::disposer() {
+    if (application_) {
+        disposerApp();
+        return;
+    }
     std::vector<int> ordre;
     std::set<int> places;
     std::size_t avant = 0;
@@ -453,6 +489,17 @@ void CoucheControles::disposer() {
         if (!e.widget) continue;
         QWidget* parent = e.widget->parentWidget();
         if (!parent) continue;
+        auto p = entrees_.find(e.modele.parent);
+        if (e.modele.genre == GenreControle::AppOnglet && p != entrees_.end()) {
+            // La page d'un groupe d'onglets le remplit, sous sa barre.
+            const RectangleApp z =
+                zoneConteneur(p->second.modele, parent->width(), parent->height());
+            e.widget->setGeometry((int)std::lround(z.x),
+                                  (int)std::lround(parent->height() - z.y - z.hauteur),
+                                  (int)std::lround(z.largeur), (int)std::lround(z.hauteur));
+            e.widget->setHidden(p->second.modele.selection != id);
+            continue;
+        }
         const QRect zone = zoneInterieure(parent);
         double r[4];
         positionPixels(e.modele, zone.width(), zone.height(), r);
@@ -460,6 +507,10 @@ void CoucheControles::disposer() {
         const int hauteur = std::max(1, (int)std::lround(r[3]));
         const int y = zone.top() + zone.height() - (int)std::lround(r[1]) - hauteur;
         e.widget->setGeometry(x, y, std::max(1, (int)std::lround(r[2])), hauteur);
+        if (estComposantApp(e.modele.genre)) {
+            e.widget->setHidden(!e.modele.visible);
+            poserOngletsApp(e);
+        }
         if (auto* s = qobject_cast<QScrollBar*>(e.widget)) {
             // Plus haut que large : un curseur vertical, le minimum en bas.
             const bool vertical = r[3] > r[2];
@@ -472,6 +523,7 @@ void CoucheControles::disposer() {
 
 void CoucheControles::appliquer(const Figure& figure) {
     figure_ = figure.numero;
+    application_ = figure.application;
     std::set<int> presents;
     for (const auto& c : figure.controles) presents.insert(c.identifiant);
     // Ce que le programme a supprimé.
@@ -542,6 +594,13 @@ void CoucheControles::appliquer(const Figure& figure) {
                     // Sous les doigts de l'utilisateur : on garde ce qu'il
                     // montre, et la révision vue.
                     if (c.genre == GenreControle::Saisie) e.modele.chaine = texteVu;
+                    if (estComposantApp(c.genre)) {
+                        // Sa couleur, Enable... suivent ; sa valeur attend.
+                        poserApparence(e);
+                        faits.insert(c.identifiant);
+                        it->second.widget->raise();
+                        continue;
+                    }
                     e.revisionVue = vue;
                 } else if (c.revision != vue) {
                     poserValeurs(e);
@@ -553,6 +612,7 @@ void CoucheControles::appliquer(const Figure& figure) {
         }
     } while (faits.size() != avant && faits.size() < figure.controles.size());
     disposer();
+    poserAxesApp(figure);
 }
 
 // Un widget qui s'en va sort de la liste des inactifs, ses enfants avec
@@ -583,7 +643,9 @@ bool CoucheControles::eventFilter(QObject* objet, QEvent* evenement) {
                 break;
         }
     }
+    if (t == QEvent::FocusIn) foyerNombre(objet, true);
     if (t == QEvent::FocusOut) {
+        foyerNombre(objet, false);
         if (auto* p = qobject_cast<QPlainTextEdit*>(objet)) {
             for (auto& kv : entrees_)
                 if (kv.second.widget == p && kv.second.modifie) envoyerTexte(kv.first);

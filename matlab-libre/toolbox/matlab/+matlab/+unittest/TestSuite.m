@@ -40,7 +40,7 @@ classdef TestSuite
     end
     methods
         function resultats = run(suite)
-            resultats = matlab.unittest.TestCase.executerSuite(suite);
+            resultats = run(matlab.unittest.TestRunner.withDefaultPlugins, suite);
         end
         function suite = selectIf(suite, varargin)
             suite = matlab.unittest.internal.filtrer(suite, varargin);

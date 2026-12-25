@@ -3,8 +3,9 @@ function suite = filtrer(suite, options)
 %   SUITE = matlab.unittest.internal.filtrer(SUITE, {NOM, VALEUR, ...}) :
 %   Name et ProcedureName comparent le nom du test ou de sa méthode, Tag
 %   veut l'une de ses étiquettes, BaseFolder son dossier, ParameterProperty
-%   et ParameterName la propriété et le nom d'un de ses paramètres ; les
-%   jokers * et ? valent, comme dans MATLAB.
+%   et ParameterName la propriété et le nom d'un de ses paramètres,
+%   Superclass une classe dont dérive la sienne ; les jokers * et ?
+%   valent, comme dans MATLAB, sauf pour Superclass.
 %
 %   Exemple :
 %      s = matlab.unittest.Test.empty(1, 0);
@@ -36,6 +37,9 @@ function suite = filtrer(suite, options)
                 case 'parametername'
                     valeurs = arrayfun(@(p) p.Name, suite(k).Parameterization, ...
                                        'UniformOutput', false);
+                case 'superclass'
+                    garder(k) = garder(k) && derive(suite(k).TestClass, motifs);
+                    continue;
                 otherwise
                     error('MatLibre:unittest:optionNonPrise', ...
                           'MatLibre does not support the ''%s'' selector.', char(options{o}));
@@ -44,6 +48,14 @@ function suite = filtrer(suite, options)
         end
     end
     suite = suite(garder);
+end
+
+function oui = derive(classe, meres)
+% La classe de test CLASSE est l'une de MERES, ou en dérive.
+    oui = false;
+    if ~isempty(classe)
+        oui = any(ismember(meres, [{classe}; reshape(superclasses(classe), [], 1)]));
+    end
 end
 
 function oui = correspond(valeurs, motifs)

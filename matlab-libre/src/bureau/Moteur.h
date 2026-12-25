@@ -365,6 +365,10 @@ public:
     // fin de la commande. Jamais ailleurs : un rappel ne s'exécute pas au
     // milieu d'une boucle de calcul. Sûr depuis n'importe quel fil.
     void deposerGeste(std::function<void()> action);
+    // Un geste sur un contrôle. Un geste en cours (un curseur qu'on tire)
+    // remplace le précédent s'il attend encore : un rappel lent suit la
+    // souris au lieu de rejouer tout son chemin après coup.
+    void deposerEvenementControle(const matlibre::EvenementControle& e);
     // Dans le fil de calcul (appelées par les gestes déposés).
     void appliquerEvenementControle(const matlibre::EvenementControle& e);
     // La fenêtre a fermé la boîte demandée : sûre depuis le fil graphique,
@@ -512,6 +516,9 @@ private:
     // rapide ne recopie pas les figures à chaque tour.
     void publierFiguresBornee();
     std::mutex verrouGestes_;
+    // Le geste en cours de chaque contrôle qui attend dans la file (figure,
+    // contrôle) ; sous le même verrou.
+    std::map<std::pair<int, int>, std::shared_ptr<matlibre::EvenementControle>> passages_;
     std::condition_variable signalGestes_;
     std::deque<std::function<void()>> gestes_;
     std::chrono::steady_clock::time_point dernierePublication_;
