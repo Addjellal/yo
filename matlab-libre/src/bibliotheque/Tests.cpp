@@ -13,13 +13,12 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/TexteNombres.h"
 
 
 namespace matlibre {
 
 bool ressembleIdentifiant(const std::string& s);
-std::string formatMatlab(const std::string& format, const std::vector<Valeur>& args,
-                         std::size_t debut);
 
 namespace {
 
@@ -59,8 +58,8 @@ FONCTION(fnAssert) {
         if (args[0].vrai()) return {};
         if (args.size() > 2 && (args[2].estTexte() || args[2].estChaine()) &&
             ressembleIdentifiant(args[1].versTexte()))
-            erreur(args[1].versTexte(), formatMatlab(args[2].versTexte(), args, 3));
-        std::string message = args.size() > 1 ? formatMatlab(args[1].versTexte(), args, 2)
+            erreur(args[1].versTexte(), formatMessage(args[2].versTexte(), args, 3));
+        std::string message = args.size() > 1 ? formatMessage(args[1].versTexte(), args, 2)
                                               : "Assertion failed.";
         erreur("MATLAB:assertion:failed", message);
     }

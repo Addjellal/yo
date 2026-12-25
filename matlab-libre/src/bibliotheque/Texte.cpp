@@ -18,9 +18,6 @@
 
 namespace matlibre {
 
-std::string formatMatlab(const std::string& format, const std::vector<Valeur>& args,
-                         std::size_t debut);
-
 namespace {
 
 #define FONCTION(nom) \
@@ -1553,70 +1550,96 @@ FONCTION(fnStrvcat) {
     return {concatener(lignes, 0)};
 }
 
-// Un morceau d'un format : du texte, ou un opérateur et le nombre de valeurs
-// qu'il prend, une par « * » en plus de la sienne.
+// Un morceau d'un format : du texte, ou un opérateur et ce qu'il prend.
 struct MorceauFormat {
     std::string texte;
-    std::size_t valeurs = 0;
+    std::size_t valeurs = 0;   // la sienne, et une par « * »
+    std::size_t numero = 0;    // le plus grand N de ses « N$ », zéro sans numéro
 };
+
+// L'opérateur qui commence au « % » de FORMAT[K], comme sprintf le lit. Son
+// texte est vide si ce « % » n'en ouvre aucun.
+MorceauFormat operateurFormat(const std::string& format, std::size_t k) {
+    std::size_t fin = k + 1;
+    MorceauFormat m;
+    auto chiffres = [&] {
+        while (fin < format.size() && std::isdigit((unsigned char)format[fin])) ++fin;
+    };
+    auto un = [&](const char* parmi) {
+        return fin < format.size() && std::strchr(parmi, format[fin]) != nullptr;
+    };
+    auto numero = [&] {
+        const std::size_t debut = fin;
+        chiffres();
+        if (fin == debut || fin > debut + 6 || !un("$")) {
+            fin = debut;
+            return;
+        }
+        m.numero = std::max<std::size_t>(m.numero, std::stoul(format.substr(debut, fin - debut)));
+        ++fin;
+    };
+    auto taille = [&] {
+        while (un("*0123456789")) {
+            if (format[fin++] != '*') continue;
+            ++m.valeurs;
+            numero();
+        }
+    };
+    numero();
+    while (un("-+ #0")) ++fin;
+    taille();
+    if (un(".")) {
+        ++fin;
+        taille();
+    }
+    if (un("bt") && fin + 1 < format.size() && std::strchr("xXou", format[fin + 1])) ++fin;
+    while (un("hlLqjzt")) ++fin;
+    if (!un("diuoxXfeEgGcs")) return {};
+    ++m.valeurs;
+    m.texte = format.substr(k, fin + 1 - k);
+    return m;
+}
 
 std::vector<MorceauFormat> decouperFormat(const std::string& format) {
     std::vector<MorceauFormat> morceaux;
     std::string litteral;
     for (std::size_t k = 0; k < format.size();) {
-        if (format[k] != '%' || (k + 1 < format.size() && format[k + 1] == '%')) {
-            const std::size_t n = format[k] == '%' ? 2 : 1;
-            litteral += format.substr(k, n);
-            k += n;
+        const bool double_ = format[k] == '%' && k + 1 < format.size() && format[k + 1] == '%';
+        const MorceauFormat m =
+            format[k] == '%' && !double_ ? operateurFormat(format, k) : MorceauFormat();
+        if (m.texte.empty()) {
+            litteral += format.substr(k, double_ ? 2 : 1);
+            k += double_ ? 2 : 1;
             continue;
         }
-        std::size_t fin = k + 1;
-        MorceauFormat m;
-        m.valeurs = 1;
-        while (fin < format.size() && std::strchr("-+ #0123456789.*bt", format[fin])) {
-            if (format[fin] == '*') ++m.valeurs;
-            ++fin;
-        }
-        if (fin >= format.size() || !std::strchr("diuoxXfeEgGcs", format[fin])) {
-            litteral += '%';        // un pourcent qui n'ouvre aucun opérateur
-            ++k;
-            continue;
-        }
-        m.texte = format.substr(k, fin + 1 - k);
-        if (!litteral.empty()) morceaux.push_back({litteral, 0});
+        if (!litteral.empty()) morceaux.push_back({litteral, 0, 0});
         litteral.clear();
         morceaux.push_back(m);
-        k = fin + 1;
+        k += m.texte.size();
     }
-    if (!litteral.empty()) morceaux.push_back({litteral, 0});
+    if (!litteral.empty()) morceaux.push_back({litteral, 0, 0});
     return morceaux;
 }
 
 // Le texte d'un morceau sans opérateur, séquences traduites ; une séquence
 // inconnue reste écrite, là où sprintf coupe le texte. Avec TEL_QUEL,
 // « \\ » et « %% » restent doubles.
-std::string ecrireLitteral(const std::string& texte, bool telQuel = false) {
+std::string ecrireLitteral(const std::string& texte, bool& moities, bool telQuel = false) {
     std::string s;
     for (std::size_t k = 0; k < texte.size(); ++k) {
         const char c = texte[k];
-        const bool paire = k + 1 < texte.size() && texte[k + 1] == c;
-        if ((c == '\\' || c == '%') && paire) {
+        const bool dernier = k + 1 >= texte.size();
+        if ((c == '\\' || c == '%') && !dernier && texte[k + 1] == c) {
             s.append(telQuel ? 4 : 2, c);
             ++k;
         } else if (c == '%') {
             s += "%%";
         } else {
             s += c;
-            if (c != '\\' || k + 1 >= texte.size()) continue;
-            const char suivant = texte[++k];
-            const bool connue =
-                suivant == 'x' ? k + 1 < texte.size() && std::isxdigit((unsigned char)texte[k + 1])
-                               : std::strchr("abfnrtv01234567'\"", suivant) != nullptr;
-            if (!connue) s += c;
-            s += suivant;
+            if (c == '\\' && !dernier && texte[k + 1] != '%') s += texte[++k];
         }
     }
-    return formatMatlab(s, {}, 0);
+    return formatFragment(s, {}, 0, moities);
 }
 
 // Les données d'un argument de compose : une valeur par case, et un texte par
@@ -1626,10 +1649,12 @@ struct DonneesCompose {
     std::size_t lignes = 0, colonnes = 0;
 };
 
-DonneesCompose donneesCompose(Interpreteur& it, const Valeur& v) {
+DonneesCompose donneesCompose(Interpreteur& it, const Valeur& v, bool seul) {
     DonneesCompose d;
     d.v = v;
     if (v.classe == Classe::Objet) d.v = it.appeler("string", {v}, 1).at(0);
+    // Un texte vide parmi d'autres données vaut "" : une ligne, un texte vide.
+    if (d.v.classe == Classe::Caractere && d.v.nelem() == 0 && !seul) d.v = Valeur::chaine("");
     d.lignes = (std::size_t)d.v.nlignes();
     d.colonnes = d.lignes == 0 ? (std::size_t)d.v.ncolonnes() : d.v.nelem() / d.lignes;
     if (d.v.classe == Classe::Caractere && d.v.nelem() > 0) d.colonnes = 1;
@@ -1651,8 +1676,10 @@ std::string traduireSequences(const std::string& texte) {
     const bool operateurs = std::any_of(morceaux.begin(), morceaux.end(),
                                         [](const MorceauFormat& m) { return m.valeurs > 0; });
     std::string sortie;
+    bool moities = false;
     for (const auto& m : morceaux)
-        sortie += m.valeurs > 0 ? m.texte : ecrireLitteral(m.texte, operateurs);
+        sortie += m.valeurs > 0 ? m.texte : ecrireLitteral(m.texte, moities, operateurs);
+    if (moities) reunirMoities(sortie);
     return sortie;
 }
 
@@ -1696,14 +1723,18 @@ FONCTION(fnCompose) {
                "Format must be a string scalar or character vector.");
     const std::vector<MorceauFormat> morceaux = decouperFormat(format.versTexte());
     std::size_t parTour = 0;
-    for (const auto& m : morceaux) parTour += m.valeurs;
+    bool numerote = false;
+    for (const auto& m : morceaux) {
+        parTour += m.valeurs;
+        numerote = numerote || m.numero > 0;
+    }
     if (parTour == 0)
         erreur("MATLAB:compose:NoFormatOperators",
                "Format must contain at least one formatting operator.");
     std::vector<DonneesCompose> donnees;
     std::size_t colonnes = 0;
     for (std::size_t k = 1; k < args.size(); ++k) {
-        donnees.push_back(donneesCompose(it, args[k]));
+        donnees.push_back(donneesCompose(it, args[k], args.size() == 2));
         colonnes += donnees.back().colonnes;
         if (donnees.back().lignes != donnees.front().lignes)
             erreur("MATLAB:compose:RowMismatch",
@@ -1712,7 +1743,8 @@ FONCTION(fnCompose) {
     // « If A is an empty array with zero columns, then compose returns str
     // with the same size as A ».
     if (colonnes == 0) return {rendre(donnees.front().v.dims, {})};
-    const std::size_t lignes = donnees.front().lignes, tours = (colonnes + parTour - 1) / parTour;
+    const std::size_t lignes = donnees.front().lignes,
+                      tours = numerote ? 1 : (colonnes + parTour - 1) / parTour;
     std::vector<std::string> textes(lignes * tours);
     for (std::size_t l = 0; l < lignes; ++l) {
         std::vector<Valeur> valeurs;
@@ -1721,18 +1753,25 @@ FONCTION(fnCompose) {
         std::size_t prises = 0;
         for (std::size_t t = 0; t < tours; ++t) {
             std::string& s = textes[t * lignes + l];
+            bool moities = false;
             for (const auto& m : morceaux) {
                 if (m.valeurs == 0) {
-                    s += ecrireLitteral(m.texte);
-                } else if (prises + m.valeurs <= valeurs.size()) {
-                    s += formatMatlab(m.texte, {valeurs.begin() + (long)prises,
-                                                valeurs.begin() + (long)(prises + m.valeurs)}, 0);
-                    prises += m.valeurs;
+                    s += ecrireLitteral(m.texte, moities);
+                } else if (numerote ? m.numero > 0 && m.numero <= valeurs.size()
+                                    : prises + m.valeurs <= valeurs.size()) {
+                    // « %2$s » choisit dans toute la ligne de données.
+                    const auto debut = valeurs.begin() + (long)prises;
+                    s += formatFragment(
+                        m.texte, numerote ? valeurs
+                                          : std::vector<Valeur>(debut, debut + (long)m.valeurs),
+                        0, moities);
+                    if (!numerote) prises += m.valeurs;
                 } else {
                     s += m.texte;   // « appear unchanged in str »
                     prises = valeurs.size();
                 }
             }
+            if (moities) reunirMoities(s);
         }
     }
     return {rendre({(int)lignes, (int)tours}, textes)};

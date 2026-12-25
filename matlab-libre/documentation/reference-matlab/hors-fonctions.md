@@ -102,7 +102,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 - **Un opérateur ou une séquence inconnus** (`%z`, `\q`, `\x99999`) coupent
   le texte. La page ne dit pas combien de chiffres lit `\xN` : tous ceux qui
   suivent, et trois au plus pour l'octal. Un `%` seul, tout à la fin, reste
-  écrit ; la page n'en parle pas.
+  écrit ; la page n'en parle pas. Dans le message d'`error`, de `warning`,
+  d'`assert` ou d'une `MException`, une séquence inconnue reste écrite :
+  leurs pages ne parlent pas de coupure, et un chemin Windows y perdrait
+  sa fin. `warning(msg)` seul n'en traduit aucune, comme `error(msg)`.
 - **`compose`** rend un texte par ligne de données, une colonne de plus
   chaque fois que le format se répète, et laisse tel quel un opérateur sans
   valeur ou une séquence inconnue ; une cellule quand le format est un

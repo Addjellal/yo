@@ -78,8 +78,10 @@ unsigned long long bitsDe(double x) {
     return x < 18446744073709551616.0 ? (unsigned long long)x : ~0ULL;
 }
 
-// L'octet d'un caractère ASCII, ou les octets UTF-8 des autres.
-void ajouterCaractere(std::string& r, unsigned long code) {
+// L'octet d'un caractère ASCII, ou les octets UTF-8 des autres. Une moitié
+// d'un caractère au-delà de U+FFFF attend l'autre : voir reunirMoities.
+void ajouterCaractere(std::string& r, unsigned long code, bool& moities) {
+    if (code >= 0xD800 && code < 0xE000) moities = true;
     if (code < 0x80) {
         r += (char)code;
     } else if (code < 0x800) {
@@ -94,8 +96,8 @@ void ajouterCaractere(std::string& r, unsigned long code) {
 
 // Les séquences « \n », « \x5A », « \132 »… d'un format. « sprintf prints all
 // text up to the invalid operator or character and discards the rest » : une
-// séquence inconnue coupe le texte.
-std::string echapper(const std::string& s) {
+// séquence inconnue coupe le texte, et COUPE le dit ; avec GARDER, elle reste.
+std::string echapper(const std::string& s, bool garder, bool& coupe, bool& moities) {
     std::string r;
     for (std::size_t k = 0; k < s.size(); ++k) {
         if (s[k] != '\\' || k + 1 >= s.size()) {
@@ -111,13 +113,17 @@ std::string echapper(const std::string& s) {
             while (fin < s.size() && (hexa ? std::isxdigit((unsigned char)s[fin]) != 0
                                            : s[fin] >= '0' && s[fin] <= '7' && fin < debut + 3))
                 ++fin;
-            if (fin == debut || fin > debut + 8) return r;
             const unsigned long code =
-                std::stoul(s.substr(debut, fin - debut), nullptr, hexa ? 16 : 8);
-            if (code > 0xFFFF) return r;
-            ajouterCaractere(r, code);
-            k = fin - 1;
-            continue;
+                fin == debut || fin > debut + 8
+                    ? 0x10000
+                    : std::stoul(s.substr(debut, fin - debut), nullptr, hexa ? 16 : 8);
+            if (code <= 0xFFFF) {
+                // Un pourcent donné par son code n'ouvre pas d'opérateur.
+                if (code == '%') r += "%%";
+                else ajouterCaractere(r, code, moities);
+                k = fin - 1;
+                continue;
+            }
         }
         switch (c) {
             case 'n': r += '\n'; break;
@@ -130,7 +136,14 @@ std::string echapper(const std::string& s) {
             case '\\': r += '\\'; break;
             case '\'': r += '\''; break;
             case '"': r += '"'; break;
-            default: return r;
+            default:
+                if (!garder) {
+                    coupe = true;
+                    return r;
+                }
+                r += '\\';
+                r += c;
+                break;
         }
     }
     return r;
@@ -171,9 +184,12 @@ bool ressembleIdentifiant(const std::string& s) {
     return true;
 }
 
-std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur>& args,
-                         std::size_t debut) {
-    std::string format = echapper(formatBrut);
+namespace {
+
+std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur>& args,
+                         std::size_t debut, bool garder, bool& moities) {
+    bool coupe = false;
+    std::string format = echapper(formatBrut, garder, coupe, moities);
     std::deque<Element> elements;
     aplatir(args, debut, elements);
     std::string sortie;
@@ -293,7 +309,7 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                     e.texte = true;
                     e.chaine.clear();
                     if (e.nombre < 256) e.chaine += (char)(int)e.nombre;
-                    else ajouterCaractere(e.chaine, (unsigned long)e.nombre);
+                    else ajouterCaractere(e.chaine, (unsigned long)e.nombre, moities);
                     conversion = 's';
                 } else {
                     conversion = 'd';   // un entier négatif reste un entier
@@ -399,9 +415,65 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                 }
             }
         }
-        if (!consomme || ordre == numerote) break;
+        if (!consomme || coupe || ordre == numerote) break;
     } while (!elements.empty());
     return sortie;
+}
+
+}  // namespace
+
+// Deux moitiés qui se suivent font un caractère de quatre octets ; une moitié
+// seule n'en désigne aucun : U+FFFD.
+void reunirMoities(std::string& texte) {
+    auto moitie = [&](std::size_t k) -> unsigned long {
+        if (k + 2 >= texte.size() || (unsigned char)texte[k] != 0xED ||
+            ((unsigned char)texte[k + 1] & 0xE0) != 0xA0)
+            return 0;
+        return 0xD000 | (((unsigned char)texte[k + 1] & 0x3FUL) << 6) |
+               ((unsigned char)texte[k + 2] & 0x3FUL);
+    };
+    std::string r;
+    for (std::size_t k = 0; k < texte.size(); ++k) {
+        const unsigned long haut = moitie(k);
+        if (haut == 0) {
+            r += texte[k];
+            continue;
+        }
+        const unsigned long bas = haut < 0xDC00 ? moitie(k + 3) : 0;
+        if (bas < 0xDC00) {
+            r += "\xEF\xBF\xBD";
+            k += 2;
+            continue;
+        }
+        const unsigned long code = 0x10000 + ((haut - 0xD800) << 10) + (bas - 0xDC00);
+        r += (char)(0xF0 | (code >> 18));
+        r += (char)(0x80 | ((code >> 12) & 0x3F));
+        r += (char)(0x80 | ((code >> 6) & 0x3F));
+        r += (char)(0x80 | (code & 0x3F));
+        k += 5;
+    }
+    texte = std::move(r);
+}
+
+std::string formatFragment(const std::string& format, const std::vector<Valeur>& args,
+                           std::size_t debut, bool& moities) {
+    return ecrireFormat(format, args, debut, true, moities);
+}
+
+std::string formatMessage(const std::string& format, const std::vector<Valeur>& args,
+                          std::size_t debut) {
+    bool moities = false;
+    std::string s = formatFragment(format, args, debut, moities);
+    if (moities) reunirMoities(s);
+    return s;
+}
+
+std::string formatMatlab(const std::string& format, const std::vector<Valeur>& args,
+                         std::size_t debut) {
+    bool moities = false;
+    std::string s = ecrireFormat(format, args, debut, false, moities);
+    if (moities) reunirMoities(s);
+    return s;
 }
 
 namespace {
@@ -998,13 +1070,13 @@ FONCTION(fnError) {
     }
     std::string premier = args[0].versTexte();
     if (args.size() > 1 && ressembleIdentifiant(premier))
-        erreur(premier, formatMatlab(args[1].versTexte(), args, 2));
+        erreur(premier, formatMessage(args[1].versTexte(), args, 2));
     if (args.size() == 1 && ressembleIdentifiant(premier) && premier.find(' ') ==
                                                                  std::string::npos)
         erreur(premier, premier);
     // « If you only use one input argument with error, then MATLAB does not
     // convert "\n" to a line break. »
-    erreur("", args.size() == 1 ? premier : formatMatlab(premier, args, 1));
+    erreur("", args.size() == 1 ? premier : formatMessage(premier, args, 1));
 }
 
 // L'état d'un avertissement, sous la forme que « warning » rend et
@@ -1056,9 +1128,11 @@ FONCTION(fnWarning) {
     std::string id, message;
     if (args.size() > 1 && ressembleIdentifiant(premier)) {
         id = premier;
-        message = formatMatlab(args[1].versTexte(), args, 2);
+        message = formatMessage(args[1].versTexte(), args, 2);
     } else {
-        message = formatMatlab(premier, args, 1);
+        // « You must specify more than one input argument with warning if you
+        // want MATLAB to convert special characters ».
+        message = args.size() == 1 ? premier : formatMessage(premier, args, 1);
     }
     it.avertir(message, id);
     return {};
@@ -1091,7 +1165,7 @@ FONCTION(fnMException) {
     // « MATLAB generates the stack only when it throws the exception. »
     return {it.objetErreur([&] {
         ErreurMatlab e(args[0].versTexte(),
-                       args.size() > 1 ? formatMatlab(args[1].versTexte(), args, 2) : "");
+                       args.size() > 1 ? formatMessage(args[1].versTexte(), args, 2) : "");
         e.pileFigee = true;
         return e;
     }())};

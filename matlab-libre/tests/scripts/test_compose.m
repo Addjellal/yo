@@ -32,6 +32,12 @@ assert(isequal(compose("%d", intmax('int64')), "9223372036854775807"));
 assert(isequal(compose("%d %5.1f%%", [true; false], [12.34; 5]), ["1  12.3%"; "0   5.0%"]));
 assert(isequal(compose("%*d|", 5, 42), "   42|"));
 assert(isequal(compose("le %s", datetime(2024, 5, 17)), "le 17-May-2024"));
+assert(isequal(compose("%s=%s", "a", ''), "a=") && isequal(compose("%s", ''), strings(0, 0)));
+assert(isequal(compose("[%s] %s", char(zeros(1, 0)), "b"), "[] b"));
+% Les memes operateurs que sprintf : « %ld », « %2$s ».
+assert(isequal(compose("%ld %hd", [1 2; 3 4]), ["1 2"; "3 4"]));
+assert(isequal(compose("%2$s %1$s", ["a"; "b"], ["c"; "d"]), ["c a"; "d b"]));
+assert(isequal(compose("%2$s %1$d %3$s", 1, "x"), "x 1 %3$s"));
 refuse(@() compose("sans rien", 1), 'at least one formatting operator');
 refuse(@() compose("%d %d", (1:3)', (1:2)'), 'same number of rows');
 refuse(@() compose(["%d"; "%f"], 1), 'string scalar');
@@ -47,6 +53,10 @@ assert(isequal(compose({'a\tb'; 'c'}), {['a' char(9) 'b']; 'c'}));
 assert(isequal(compose("\\ %% %d\t"), "\\ %% %d" + char(9)));
 assert(isequal(compose("\\ %%\t"), "\ %" + char(9)));
 assert(isequal(compose("C:\query\xyz à 5 %"), "C:\query\xyz à 5 %"), 'sequence inconnue');
+assert(isequal(compose("C:\%PATH% : %d", 3), "C:\%PATH% : 3"));
+assert(isequal(compose("50\x25 atteint : %d", 3), "50% atteint : 3"));
+assert(isequal(compose("\x1F600 = %d", 1), "\x1F600 = 1"));
+assert(isequal(compose("%s%s", [55357 56832]), "😀"));
 
 disp('compose : toutes les verifications passent');
 
