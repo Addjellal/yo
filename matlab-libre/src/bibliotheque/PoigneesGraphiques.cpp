@@ -15,6 +15,7 @@
 
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
+#include "ControlesInternes.h"
 #include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
@@ -83,29 +84,40 @@ Valeur poigneeTexte(int figure, int axe, const char* cible) {
     return v;
 }
 
-Valeur poigneeLigneInterne(int figure, int axe, int serie, bool texte) {
-    Valeur v = Valeur::structureVide();
-    v.poserChamp("NumeroFigure", Valeur::scalaire(figure));
-    v.poserChamp("NumeroAxe", Valeur::scalaire(axe));
-    v.poserChamp("NumeroSerie", Valeur::scalaire(serie));
-    v.classe = Classe::Objet;
-    v.nomObjet = texte ? CLASSE_TEXTE : CLASSE_LIGNE;
-    return v;
+const char* CLASSE_MELEE = "matlab.graphics.Graphics";
+
+const SorteTrace* sorteDansAxe(const Axes& a, int serie) {
+    for (const auto& s : a.series)
+        if (s.identifiant == serie) return &sorteTrace(s);
+    return nullptr;
 }
 
 // Plusieurs courbes : « h = plot(x, Y) » rend un tableau de poignees en
 // colonne, comme MATLAB, et non une cellule — « h(2) » doit designer une
-// courbe, non une cellule qui en contient une.
-Valeur poigneeLignesInterne(int figure, int axe, const std::vector<int>& series) {
+// courbe, non une cellule qui en contient une. Des objets de sortes
+// différentes font un tableau mêlé, chaque élément sous sa classe.
+Valeur poigneesDansAxe(int figure, const Axes& a, const std::vector<int>& series) {
     Valeur v = Valeur::structureVide();
     v.dims = {(int)series.size(), 1};
-    for (std::size_t k = 0; k < series.size(); ++k) {
-        v.poserChamp("NumeroFigure", Valeur::scalaire(figure), k);
-        v.poserChamp("NumeroAxe", Valeur::scalaire(axe), k);
-        v.poserChamp("NumeroSerie", Valeur::scalaire(series[k]), k);
-    }
     v.classe = Classe::Objet;
     v.nomObjet = CLASSE_LIGNE;
+    bool melees = false;
+    std::vector<std::string> classes;
+    for (std::size_t k = 0; k < series.size(); ++k) {
+        v.poserChamp("NumeroFigure", Valeur::scalaire(figure), k);
+        v.poserChamp("NumeroAxe", Valeur::scalaire(a.identifiant), k);
+        v.poserChamp("NumeroSerie", Valeur::scalaire(series[k]), k);
+        const SorteTrace* sorte = sorteDansAxe(a, series[k]);
+        classes.push_back(sorte ? sorte->classe : CLASSE_LIGNE);
+        melees = melees || classes.back() != classes.front();
+    }
+    if (melees) {
+        v.nomObjet = CLASSE_MELEE;
+        for (std::size_t k = 0; k < classes.size(); ++k)
+            v.poserChamp("ClasseElement", Valeur::texte(classes[k]), k);
+    } else if (!classes.empty()) {
+        v.nomObjet = classes.front();
+    }
     return v;
 }
 
@@ -128,11 +140,7 @@ Valeur poigneeAxe(Interpreteur& it, int figure, int axe) {
 // porte donc un numero. C'est ce champ qui les distingue — le nom de
 // classe, lui, est le meme sous MATLAB, et doit l'etre ici aussi.
 bool estPoigneeSerie(const Valeur& v) {
-    if (v.classe != Classe::Objet) return false;
-    if (v.nomObjet != CLASSE_LIGNE && v.nomObjet != CLASSE_TEXTE &&
-        v.nomObjet != CLASSE_LUMIERE && v.nomObjet != CLASSE_LIGNE_ANIMEE)
-        return false;
-    return v.aChamp("NumeroSerie");
+    return v.classe == Classe::Objet && v.aChamp("NumeroSerie") && estClasseTrace(v.nomObjet);
 }
 
 bool estPoigneeEtiquette(const Valeur& v) {
@@ -454,6 +462,7 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
     }
     if (memeNom(nom, "TitleFontSize")) { a->taillePoliceTitre = v.scal(); return true; }
     if (memeNom(nom, "UserData")) { a->donneesUtilisateur = v; return true; }
+    if (ecrireCommune(a->communes, nom, v)) return true;
     erreur("MATLAB:hg:InvalidProperty",
            "Unrecognized property '" + nom + "' for class 'Axes'.");
 }
@@ -818,6 +827,30 @@ namespace {
 bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
                  const Valeur& v) {
     Serie* s = serieDe(it, p);
+    if (memeNom(nom, "Visible")) {
+        const bool vu = lireMarche(v, "Visible");
+        for (auto& autre : axesDe(it, p)->series)
+            if (autre.maitre == s->identifiant) autre.visible = vu;
+        s->visible = vu;
+        return true;
+    }
+    if (memeNom(nom, "AffectAutoLimits")) {
+        s->compteLimites = lireMarche(v, "AffectAutoLimits");
+        return true;
+    }
+    if (memeNom(nom, "Annotation")) {
+        // h.Annotation.LegendInformation.IconDisplayStyle = 'off'
+        if (v.aChamp("LegendInformation") &&
+            v.champ("LegendInformation").aChamp("IconDisplayStyle"))
+            s->horsLegende = !lireMarche(v.champ("LegendInformation").champ("IconDisplayStyle"),
+                                         "IconDisplayStyle");
+        return true;
+    }
+    if (memeNom(nom, "Type") || memeNom(nom, "Children"))
+        erreur("MATLAB:class:SetProhibited",
+               "Unable to set '" + nom + "', because it is read-only.");
+    if (memeNom(nom, "UserData")) { s->donneesUtilisateur = v; return true; }
+    if (ecrireCommune(s->communes, nom, v)) return true;
     if (s->genre == GenreTrace::Lumiere) return ecrireLumiere(*s, nom, v);
     if (s->animee) {
         if (memeNom(nom, "MaximumNumPoints")) {
@@ -981,23 +1014,41 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
         else s->couleurBordMarqueur = couleur;
         return true;
     }
-    // Ce que le rendu de MatLibre n'emploie pas encore, mais qu'un script
-    // pose couramment : accepte sans effet plutot que de s'arreter.
-    if (memeNom(nom, "UserData")) { s->donneesUtilisateur = v; return true; }
-    if (memeNom(nom, "Visible") || memeNom(nom, "Tag")) return true;
     erreur("MATLAB:hg:InvalidProperty",
-           "Unrecognized property '" + nom + "' for class 'Line'.");
+           "Unrecognized property '" + nom + "' for class '" + sorteTrace(*s).nom + "'.");
 }
 
 bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     Serie* s = serieDe(it, p);
+    if (memeNom(nom, "Type")) { sortie = Valeur::texte(sorteTrace(*s).type); return true; }
+    if (memeNom(nom, "Visible")) { sortie = marche(s->visible); return true; }
+    if (memeNom(nom, "AffectAutoLimits")) { sortie = marche(s->compteLimites); return true; }
+    if (memeNom(nom, "Annotation")) {
+        Valeur legende = Valeur::structureVide();
+        legende.poserChamp("IconDisplayStyle", marche(!s->horsLegende));
+        sortie = Valeur::structureVide();
+        sortie.poserChamp("LegendInformation", legende);
+        return true;
+    }
+    if (memeNom(nom, "Children") && s->bulles.empty()) {
+        sortie = Valeur::structureVide();
+        sortie.classe = Classe::Objet;
+        sortie.nomObjet = "matlab.graphics.GraphicsPlaceholder";
+        sortie.dims = {0, 0};
+        return true;
+    }
+    if (s->genre == GenreTrace::Texte && memeNom(nom, "Clipping") &&
+        !s->communes.autres.count("clipping")) {
+        sortie = Valeur::texte("off");   // page Text Properties
+        return true;
+    }
+    if (lireCommune(s->communes, nom, sortie)) return true;
     if (s->genre == GenreTrace::Lumiere) return lireLumiere(it, p, *s, nom, sortie);
     if (s->animee) {
         if (memeNom(nom, "MaximumNumPoints")) {
             sortie = Valeur::scalaire(s->pointsMax);
             return true;
         }
-        if (memeNom(nom, "Type")) { sortie = Valeur::texte("animatedline"); return true; }
         for (const char* absente : {"XData", "YData", "ZData", "String", "Position"})
             if (memeNom(nom, absente)) return false;
     }
@@ -1022,7 +1073,6 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             sortie = matriceGrille(*s, s->valeursCouleurPoints);
             return true;
         }
-        if (memeNom(nom, "Type")) { sortie = Valeur::texte("surface"); return true; }
     }
     if (s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) {
         if (memeNom(nom, "FaceColor")) {
@@ -1034,10 +1084,6 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             return true;
         }
         if (memeNom(nom, "FaceAlpha")) { sortie = Valeur::scalaire(s->opacite); return true; }
-        if (memeNom(nom, "Type") && s->genre == GenreTrace::Polygone) {
-            sortie = Valeur::texte("patch");
-            return true;
-        }
     }
     if (s->genre == GenreTrace::Image) {
         if (memeNom(nom, "XData") || memeNom(nom, "YData")) {
@@ -1067,7 +1113,6 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             sortie = Valeur::texte(s->imageDirecte ? "direct" : "scaled");
             return true;
         }
-        if (memeNom(nom, "Type")) { sortie = Valeur::texte("image"); return true; }
     }
     if (s->genre == GenreTrace::Constante && s->x.size() >= 2) {
         if (memeNom(nom, "Value")) { sortie = Valeur::ligne(s->x); return true; }
@@ -1078,7 +1123,6 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
             sortie = Valeur::texte(std::string(1, s->axeConstante));
             return true;
         }
-        if (memeNom(nom, "Type")) { sortie = Valeur::texte("constantregion"); return true; }
     }
     if (memeNom(nom, "MarkerSize")) { sortie = Valeur::scalaire(s->tailleMarqueur); return true; }
     if (memeNom(nom, "MarkerFaceColor")) {
@@ -1133,10 +1177,6 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         double x = s->x.empty() ? 0 : s->x[0];
         double y = s->y.empty() ? 0 : s->y[0];
         sortie = Valeur::ligne({x, y, 0.0});
-        return true;
-    }
-    if (memeNom(nom, "Type")) {
-        sortie = Valeur::texte(s->genre == GenreTrace::Texte ? "text" : "line");
         return true;
     }
     if (memeNom(nom, "Parent")) {
@@ -1399,6 +1439,11 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
         return true;
     }
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("axes"); return true; }
+    if (memeNom(nom, "PickableParts") && !a->communes.autres.count("pickableparts")) {
+        sortie = Valeur::texte("all");   // page Axes Properties
+        return true;
+    }
+    if (lireCommune(a->communes, nom, sortie)) return true;
     // Le parent d'un axe est sa figure, et une figure est une poignee :
     // rendre son numero obligeait a savoir de quel cote de l'arbre on se
     // trouvait pour lire la suite.
@@ -1410,27 +1455,10 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     // en tete, comme MATLAB les empile.
     if (memeNom(nom, "Children")) {
         std::vector<int> series;
-        bool melees = false;
-        auto classeDe = [](const Serie& s) {
-            return s.genre == GenreTrace::Lumiere ? CLASSE_LUMIERE
-                   : s.animee                     ? CLASSE_LIGNE_ANIMEE
-                                                  : CLASSE_LIGNE;
-        };
-        for (auto it2 = a->series.rbegin(); it2 != a->series.rend(); ++it2) {
-            series.push_back(it2->identifiant);
-            if (it2->genre == GenreTrace::Lumiere || it2->animee) melees = true;
-        }
-        sortie = poigneeLignesInterne((int)p.champ("NumeroFigure", 0).scal(),
-                                      (int)p.champ("NumeroAxe", 0).scal(), series);
-        // Des lumières ou des lignes animées parmi les courbes : un tableau
-        // mêlé, chaque élément sous sa classe.
-        if (melees) {
-            std::size_t k = 0;
-            for (auto it2 = a->series.rbegin(); it2 != a->series.rend(); ++it2, ++k)
-                sortie.poserChamp("ClasseElement",
-                                  Valeur::texte(classeDe(*it2)), k);
-            sortie.nomObjet = "matlab.graphics.Graphics";
-        }
+        for (auto s = a->series.rbegin(); s != a->series.rend(); ++s)
+            if (!s->maitre && estDecouvrable(s->communes))
+                series.push_back(s->identifiant);
+        sortie = poigneesDansAxe((int)p.champ("NumeroFigure", 0).scal(), *a, series);
         return true;
     }
     return false;
@@ -1900,7 +1928,7 @@ bool vueGraphique(Interpreteur& it, const Valeur& p, Valeur& vue) {
                 "MaximumNumPoints"};
         lire = lireLigne;
     } else if (estPoigneeSerie(p)) {
-        classe = p.nomObjet == CLASSE_TEXTE ? "Text" : "Line";
+        classe = nomCourtTrace(p.nomObjet);
         if (p.nomObjet == CLASSE_TEXTE)
             noms = {"String", "FontSize", "FontWeight", "FontName", "Color",
                     "HorizontalAlignment", "VerticalAlignment", "Position", "Units"};
@@ -2009,24 +2037,47 @@ void ecrireProprieteFigure(Interpreteur& it, int numero, const std::string& nom,
     ecrireFigure(it, poignee(CLASSE_FIGURE, numero, 0), nom, valeur);
 }
 
-Valeur poigneeLigne(int figure, int axe, int serie) {
-    return poigneeLigneInterne(figure, axe, serie, false);
+Valeur poigneeTrace(int figure, const Axes& axe, int serie) {
+    return poigneesDansAxe(figure, axe, {serie});
 }
 
-// Un texte pose dans un axe : meme poignee, mais MATLAB en nomme la
-// classe autrement, et « class(h) » doit le dire.
-Valeur poigneeTexteTrace(int figure, int axe, int serie) {
-    return poigneeLigneInterne(figure, axe, serie, true);
+Valeur poigneeTraces(int figure, const Axes& axe, const std::vector<int>& series) {
+    return poigneesDansAxe(figure, axe, series);
 }
 
-Valeur poigneeLumiere(int figure, int axe, int serie) {
-    Valeur v = poigneeLigneInterne(figure, axe, serie, false);
-    v.nomObjet = CLASSE_LUMIERE;
-    return v;
-}
-
-Valeur poigneeLignes(int figure, int axe, const std::vector<int>& series) {
-    return poigneeLignesInterne(figure, axe, series);
+void prevenirSuppression(Interpreteur& it, int figure, const std::shared_ptr<Axes>& a,
+                         const std::vector<int>* seuls) {
+    // Un rappel peut changer l'axe : les identifiants d'abord, puis chacun
+    // est relu. Le rappel ne sert qu'une fois.
+    auto prendre = [](Communes& c) {
+        const auto rappel = c.autres.find("deletefcn");
+        if (rappel == c.autres.end()) return Valeur::vide();
+        const Valeur r = rappel->second;
+        c.autres.erase(rappel);
+        c.autres["beingdeleted"] = Valeur::texte("on");
+        return r;
+    };
+    std::vector<int> series;
+    for (auto s = a->series.rbegin(); s != a->series.rend(); ++s)
+        if (s->communes.autres.count("deletefcn") &&
+            (!seuls || std::count(seuls->begin(), seuls->end(), s->identifiant)))
+            series.push_back(s->identifiant);
+    for (int identifiant : series)
+        for (std::size_t k = 0; k < a->series.size(); ++k) {
+            if (a->series[k].identifiant != identifiant) continue;
+            const Valeur rappel = prendre(a->series[k].communes);
+            if (!rappel.estVide())
+                controles::lancerRappel(it, rappel, poigneeTrace(figure, *a, identifiant),
+                                        Valeur::vide(), figure, "DeleteFcn");
+            break;
+        }
+    if (seuls || !a->communes.autres.count("deletefcn")) return;
+    const Valeur rappel = prendre(a->communes);
+    if (rappel.estVide()) return;
+    if (const auto f = it.figures.find(figure); f != it.figures.end() && f->second)
+        controles::lancerRappel(
+            it, rappel, poignee(classeAxes(*f->second, a->identifiant), figure, a->identifiant),
+            Valeur::vide(), figure, "Axes DeleteFcn");
 }
 
 // Supprimer une poignee, c'est retirer du trace ce qu'elle designe : une
@@ -2052,13 +2103,17 @@ bool supprimerGraphique(Interpreteur& moteur, const Valeur& p) {
         for (const auto& candidat : f->axes)
             if (candidat && candidat->identifiant == identifiantAxe) a = candidat;
         if (!a) continue;
+        if (!p.aChamp("NumeroSerie")) prevenirSuppression(moteur, numeroFigure, a);
         if (p.aChamp("NumeroSerie")) {
-            int serie = (int)p.champ("NumeroSerie", e).scal();
-            for (std::size_t k = 0; k < a->series.size(); ++k)
-                if (a->series[k].identifiant == serie) {
-                    a->series.erase(a->series.begin() + (long)k);
-                    break;
-                }
+            const int serie = (int)p.champ("NumeroSerie", e).scal();
+            const std::vector<int> seul{serie};
+            prevenirSuppression(moteur, numeroFigure, a, &seul);
+            a->series.erase(std::remove_if(a->series.begin(), a->series.end(),
+                                           [&](const Serie& s) {
+                                               return s.identifiant == serie ||
+                                                      s.maitre == serie;
+                                           }),
+                            a->series.end());
             continue;
         }
         for (std::size_t k = 0; k < f->axes.size(); ++k)

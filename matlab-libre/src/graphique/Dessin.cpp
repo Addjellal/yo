@@ -635,7 +635,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             // Une série de droite se lit sur l'échelle de droite.
             const Echelle& ey = deuxOrdonnees && s.cote == 1 ? eyDroite : eyGauche;
             std::size_t n = std::min(s.x.size(), s.y.size());
-            if (s.genre == GenreTrace::Lumiere) continue;
+            if (s.genre == GenreTrace::Lumiere || !s.visible) continue;
             if (s.genre == GenreTrace::Constante) {
                 if (s.x.empty()) continue;
                 if (s.x.size() >= 2) {   // une bande : xregion, yregion
@@ -912,7 +912,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         // Les bulles de données, par-dessus le tracé : elles peuvent
         // déborder de la boîte.
         for (const auto& s : a.series) {
-            if (s.bulles.empty()) continue;
+            if (s.bulles.empty() || !s.visible) continue;
             const Echelle& eyBulle = deuxOrdonnees && s.cote == 1 ? eyDroite : eyGauche;
             const double boite[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
             dessinerBulles(toile, s, boite,
@@ -1022,7 +1022,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     double xe = xLegende, ye = yLegende + 4;
     for (std::size_t k = 0; k < entrees.size(); ++k) {
         const Serie& s = a.series[entrees[k].serie];
-        std::string couleur = couleurDeSerie(figure, a, s);
+        // Un objet caché « appear as grayed out items in the legend ».
+        std::string couleur = s.visible ? couleurDeSerie(figure, a, s) : "#BFBFBF";
         double milieu = ye + ligneLegende / 2;
         if (s.genre == GenreTrace::Constante && s.x.size() >= 2) {
             toile.rectangle(xe + 8, milieu - 5, 20, 10, couleur, s.opacite, nullptr);

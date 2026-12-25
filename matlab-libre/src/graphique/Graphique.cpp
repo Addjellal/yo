@@ -29,15 +29,24 @@ void effacerTraces(Axes& a) {
     std::vector<std::string> noms;
     std::vector<int> restent;
     std::vector<Serie> gardees;
-    if (a.deuxOrdonnees) {
-        for (const auto& e : entreesLegende(a))
-            if (a.series[e.serie].cote != a.coteActif) {
-                noms.push_back(e.texte);
-                restent.push_back(a.series[e.serie].identifiant);
-            }
-        for (auto& s : a.series)
-            if (s.cote != a.coteActif) gardees.push_back(std::move(s));
-    }
+    // Ce qui reste : l'autre côté, et les objets cachés (« deletes all
+    // graphics objects that have visible handles », page cla).
+    auto reste = [&](const Serie& s) {
+        if (a.deuxOrdonnees && s.cote != a.coteActif) return true;
+        if (!s.maitre) return !estDecouvrable(s.communes);
+        for (const auto& m : a.series)
+            if (m.identifiant == s.maitre) return !estDecouvrable(m.communes);
+        return false;
+    };
+    for (const auto& e : entreesLegende(a))
+        if (reste(a.series[e.serie])) {
+            noms.push_back(e.texte);
+            restent.push_back(a.series[e.serie].identifiant);
+        }
+    std::vector<bool> gardes;
+    for (const auto& s : a.series) gardes.push_back(reste(s));
+    for (std::size_t k = 0; k < a.series.size(); ++k)
+        if (gardes[k]) gardees.push_back(std::move(a.series[k]));
     if (!a.legende.empty()) a.legende = std::move(noms);
     if (!a.seriesLegende.empty()) a.seriesLegende = std::move(restent);
     a.series = std::move(gardees);
@@ -607,7 +616,7 @@ std::vector<EntreeLegende> entreesLegende(const Axes& a) {
     } else {
         for (std::size_t k = 0; k < a.series.size(); ++k) {
             const Serie& s = a.series[k];
-            if (s.genre == GenreTrace::Texte || s.genre == GenreTrace::Image || s.horsLegende ||
+            if (s.genre == GenreTrace::Texte || s.genre == GenreTrace::Image || s.horsLegende || s.maitre ||
                 s.genre == GenreTrace::Lumiere)
                 continue;
             candidates.push_back(k);
@@ -739,7 +748,7 @@ void limitesAxeDroite(const Axes& a, double& ymin, double& ymax) {
     ymax = -INFINITY;
     for (const auto& s : a.series) {
         if (s.cote != 1 || s.genre == GenreTrace::Constante || s.genre == GenreTrace::Texte ||
-            s.genre == GenreTrace::Lumiere)
+            s.genre == GenreTrace::Lumiere || !s.compteLimites)
             continue;
         if (s.genre == GenreTrace::Barres) {
             ymin = std::min(ymin, 0.0);
@@ -854,7 +863,7 @@ void etendueDonnees(const Axes& a, double& xmin, double& xmax, double& ymin, dou
         haut = -INFINITY;
         for (const auto& s : a.series) {
             if (s.genre == GenreTrace::Constante || s.genre == GenreTrace::Texte ||
-                s.genre == GenreTrace::Lumiere)
+                s.genre == GenreTrace::Lumiere || !s.compteLimites)
                 continue;
             // Les ordonnées de gauche ne comptent que les séries de gauche.
             if (!enX && a.deuxOrdonnees && s.cote != 0) continue;

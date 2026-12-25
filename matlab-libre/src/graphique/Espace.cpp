@@ -223,7 +223,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
         const std::size_t n = std::min(s.x.size(), s.y.size());
         auto z = [&](std::size_t k) { return k < s.z.size() ? s.z[k] : 0.0; };
         const std::string couleurSerie = couleurDeSerie(figure, a, s);
-        if (s.genre == GenreTrace::Lumiere) continue;
+        if (s.genre == GenreTrace::Lumiere || !s.visible) continue;
         if (s.genre == GenreTrace::Surface || s.genre == GenreTrace::Polygone) {
             // Mailles et faces, fondues et éclairées (Facettes.cpp) : chacune
             // reste une primitive, triée avec les autres.
@@ -349,7 +349,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     auto bulles = [&] {
         const double boite[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
         for (const auto& s : a.series)
-            if (!s.bulles.empty())
+            if (!s.bulles.empty() && s.visible)
                 dessinerBulles(toile, s, boite,
                                [&p](double x, double y, double z, double& px, double& py) {
                                    double profondeur;

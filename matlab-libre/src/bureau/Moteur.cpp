@@ -207,7 +207,8 @@ std::uint64_t empreinteFigure(const Figure& f) {
             h = melangerTexte(h, s.eclairageAretes);
             h = melangerTexte(h, s.eclairageDos);
             h = melanger(h, (std::uint64_t)s.lumiereLocale);
-            h = melanger(h, (std::uint64_t)s.visible);
+            h = melanger(h, (std::uint64_t)(s.visible + 2 * s.compteLimites +
+                                            4 * s.horsLegende));
             h = melangerReels(h, {s.opacite, s.forceAmbiante, s.forceDiffuse,
                                   s.forceSpeculaire, s.exposantSpeculaire,
                                   s.reflexionSpeculaire, s.couleurLumiere[0],
@@ -1288,7 +1289,12 @@ void Moteur::publierFigures() {
                 }
                 auto copie = std::make_shared<Axes>(*a);
                 copie->donneesUtilisateur = Valeur::vide();
-                for (auto& s : copie->series) s.donneesUtilisateur = Valeur::vide();
+                copie->communes = Communes();
+                for (auto& s : copie->series) {
+                    s.donneesUtilisateur = Valeur::vide();
+                    s.communes = Communes();
+                    s.propres.clear();
+                }
                 f.figure.axes.push_back(copie);
             }
         }

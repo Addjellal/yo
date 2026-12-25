@@ -363,6 +363,17 @@ int ajouterSerie(Interpreteur& it, Serie s) {
 // cet axe n'a pas à être vidée ni remplacée d'après son NextPlot.
 int axesVises = 0;
 
+// Lance les DeleteFcn de ce que « cla », « cla reset » ou un nouveau tracé
+// vont effacer.
+void prevenirEffacement(Interpreteur& it, const Figure& f, const std::shared_ptr<Axes>& a,
+                        bool caches) {
+    std::vector<int> partent;
+    for (const auto& s : a->series)
+        if (s.communes.autres.count("deletefcn") && (!caches || estDecouvrable(s.communes)))
+            partent.push_back(s.identifiant);
+    if (!partent.empty()) prevenirSuppression(it, f.numero, a, &partent);
+}
+
 // Prépare la figure et l'axe courants à un nouveau tracé, comme le dit la
 // page newplot : NextPlot de la figure d'abord, celui de l'axe ensuite.
 void nouveauTrace(Interpreteur& it) {
@@ -376,6 +387,7 @@ void nouveauTrace(Interpreteur& it) {
     auto f = figureCourante(it);
     auto a = axesCourants(it);
     if (a->tenir) return;
+    prevenirEffacement(it, *f, a, a->suiteTrace == "replacechildren");
     if (a->suiteTrace == "replacechildren") {
         effacerTraces(*a);
     } else if (a->deuxOrdonnees && a->suiteTrace == "replace") {
@@ -517,8 +529,8 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
     if (nargout <= 0 || identifiants.empty()) return {};
     int numeroFigure = figureCourante(it)->numero;
     if (identifiants.size() == 1)
-        return {poigneeLigne(numeroFigure, axes->identifiant, identifiants[0])};
-    return {poigneeLignes(numeroFigure, axes->identifiant, identifiants)};
+        return {poigneeTrace(numeroFigure, *axes, identifiants[0])};
+    return {poigneeTraces(numeroFigure, *axes, identifiants)};
 }
 
 FONCTION(fnPlot) { INUTILISE return tracer(it, args, GenreTrace::Ligne, false, false, nargout); }
@@ -685,8 +697,8 @@ FONCTION(fnBar) {
     if (nargout <= 0 || identifiants.empty()) return {};
     int numeroFigure = figureCourante(it)->numero;
     if (identifiants.size() == 1)
-        return {poigneeLigne(numeroFigure, axes->identifiant, identifiants[0])};
-    return {poigneeLignes(numeroFigure, axes->identifiant, identifiants)};
+        return {poigneeTrace(numeroFigure, *axes, identifiants[0])};
+    return {poigneeTraces(numeroFigure, *axes, identifiants)};
 }
 FONCTION(fnStairs) { INUTILISE return tracer(it, args, GenreTrace::Escalier, false, false, nargout); }
 FONCTION(fnStem) { INUTILISE return tracer(it, args, GenreTrace::Tige, false, false, nargout); }
@@ -765,8 +777,8 @@ FONCTION(fnPlot3) {
     if (nargout <= 0) return {};
     int numeroFigure = figureCourante(it)->numero;
     if (identifiants.size() == 1)
-        return {poigneeLigne(numeroFigure, axes->identifiant, identifiants[0])};
-    return {poigneeLignes(numeroFigure, axes->identifiant, identifiants)};
+        return {poigneeTrace(numeroFigure, *axes, identifiants[0])};
+    return {poigneeTraces(numeroFigure, *axes, identifiants)};
 }
 
 FONCTION(fnHistogramme) {
@@ -913,7 +925,7 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
     if (!basNiveau) axesCourants(it)->yInverse = sensMatrice;
     int identifiant = ajouterSerie(it, s);
     if (nargout > 0)
-        return {poigneeLigne(figureCourante(it)->numero, axesCourants(it)->identifiant,
+        return {poigneeTrace(figureCourante(it)->numero, *axesCourants(it),
                              identifiant)};
     return {};
 }
@@ -1115,7 +1127,7 @@ std::vector<Valeur> surface(Interpreteur& it, Arguments args, int nargout, bool 
     int identifiant = ajouterSerie(it, s);
     passerEnEspace(it);
     if (nargout <= 0) return {};
-    return {poigneeLigne(figureCourante(it)->numero, axes->identifiant, identifiant)};
+    return {poigneeTrace(figureCourante(it)->numero, *axes, identifiant)};
 }
 
 FONCTION(fnSurf) { return surface(it, args, nargout, false); }
@@ -1429,9 +1441,9 @@ std::vector<Valeur> tracerContours(Interpreteur& it, std::vector<Valeur>& args,
     if (nargout == 1) return {C};
     if (identifiants.empty()) return {C, Valeur::vide()};
     if (identifiants.size() == 1)
-        return {C, poigneeLigne(figureCourante(it)->numero, axes->identifiant,
+        return {C, poigneeTrace(figureCourante(it)->numero, *axes,
                                 identifiants[0])};
-    return {C, poigneeLignes(figureCourante(it)->numero, axes->identifiant, identifiants)};
+    return {C, poigneeTraces(figureCourante(it)->numero, *axes, identifiants)};
 }
 
 FONCTION(fnContour) {
@@ -1546,6 +1558,9 @@ FONCTION(fnClf) {
     // clf retire tous les enfants de la figure, ses axes compris : la
     // figure reste sans axe jusqu'au tracé suivant (page clf de MathWorks).
     auto f = figureCourante(it);
+    const auto partent = f->axes;
+    for (const auto& a : partent)
+        if (a) prevenirSuppression(it, f->numero, a);
     f->axes.clear();
     f->axeCourant = 0;
     f->lignes = 1;
@@ -2145,8 +2160,8 @@ std::vector<Valeur> droiteConstante(Interpreteur& it, Arguments args, int nargou
     }
     if (nargout <= 0 || identifiants.empty()) return {};
     if (identifiants.size() == 1)
-        return {poigneeLigne(figureCourante(it)->numero, a->identifiant, identifiants[0])};
-    return {poigneeLignes(figureCourante(it)->numero, a->identifiant, identifiants)};
+        return {poigneeTrace(figureCourante(it)->numero, *a, identifiants[0])};
+    return {poigneeTraces(figureCourante(it)->numero, *a, identifiants)};
 }
 
 // « area(x,y) » : la courbe et la surface sous elle. « fill(x,y,c) » : un
@@ -2227,8 +2242,8 @@ std::vector<Valeur> surfaceRemplie(Interpreteur& it, Arguments args, GenreTrace 
     if (nargout <= 0 || identifiants.empty()) return {};
     int numeroFigure = figureCourante(it)->numero;
     if (identifiants.size() == 1)
-        return {poigneeLigne(numeroFigure, axes->identifiant, identifiants[0])};
-    return {poigneeLignes(numeroFigure, axes->identifiant, identifiants)};
+        return {poigneeTrace(numeroFigure, *axes, identifiants[0])};
+    return {poigneeTraces(numeroFigure, *axes, identifiants)};
 }
 
 FONCTION(fnArea) {
@@ -2306,11 +2321,12 @@ FONCTION(fnLine) {
     for (std::size_t c = 0; c < courbes.size(); ++c) {
         Serie s;
         s.genre = GenreTrace::Ligne;
+        s.sorte = "primitiveline";
         s.x = courbes[c].first;
         s.y = courbes[c].second;
         s.z = cotes[c];
         identifiants.push_back(ajouterSerie(it, s));
-        const Valeur p = poigneeLigne(figure, a->identifiant, identifiants.back());
+        const Valeur p = poigneeTrace(figure, *a, identifiants.back());
         for (std::size_t j = 0; j + 1 < paires.size(); j += 2) {
             try {
                 crochetEcrirePropriete(it, p, paires[j].versTexte(), paires[j + 1]);
@@ -2322,8 +2338,8 @@ FONCTION(fnLine) {
     }
     if (nargout <= 0) return {};
     if (identifiants.size() == 1)
-        return {poigneeLigne(figure, a->identifiant, identifiants[0])};
-    return {poigneeLignes(figure, a->identifiant, identifiants)};
+        return {poigneeTrace(figure, *a, identifiants[0])};
+    return {poigneeTraces(figure, *a, identifiants)};
 }
 
 // zlim([bas haut]), zlim('auto'), zlim() : les bornes de la troisième
@@ -2427,8 +2443,8 @@ FONCTION(fnRegion) {
         a->series.push_back(s);
     }
     if (identifiants.size() == 1)
-        return {poigneeLigne(figureCourante(it)->numero, a->identifiant, identifiants[0])};
-    return {poigneeLignes(figureCourante(it)->numero, a->identifiant, identifiants)};
+        return {poigneeTrace(figureCourante(it)->numero, *a, identifiants[0])};
+    return {poigneeTraces(figureCourante(it)->numero, *a, identifiants)};
 }
 
 FONCTION(fnXline) { return droiteConstante(it, args, nargout, 'x'); }
@@ -2519,6 +2535,7 @@ FONCTION(fnCla) {
     if (!args.empty() && enMinuscules(args[0].versTexte()) != "reset")
         erreur("MATLAB:cla:UnknownOption", "Unknown command option.");
     auto a = axesCourants(it);
+    prevenirEffacement(it, *figureCourante(it), a, args.empty());
     if (args.empty()) effacerTraces(*a);
     else remettreAxe(*a, *figureCourante(it));
     return {};
@@ -3038,7 +3055,7 @@ std::vector<Valeur> nuage(Interpreteur& it, Arguments args, int nargout, bool es
     int identifiant = ajouterSerie(it, s);
     if (espace) passerEnEspace(it);
     if (nargout <= 0) return {};
-    return {poigneeLigne(figureCourante(it)->numero, axes->identifiant, identifiant)};
+    return {poigneeTrace(figureCourante(it)->numero, *axes, identifiant)};
 }
 
 FONCTION(fnScatter) { return nuage(it, args, nargout, false); }
@@ -3239,7 +3256,7 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
     int identifiant = ajouterSerie(it, s);
     if (hautNiveau && avecZ) passerEnEspace(it);
     if (nargout <= 0) return {};
-    return {poigneeLigne(figureCourante(it)->numero, axes->identifiant, identifiant)};
+    return {poigneeTrace(figureCourante(it)->numero, *axes, identifiant)};
 }
 
 FONCTION(fnFill3) { return faces(it, args, nargout, true, "fill3"); }
@@ -3370,9 +3387,9 @@ FONCTION(fnText) {
     }
     if (nargout <= 0 || identifiants.empty()) return {};
     if (identifiants.size() == 1)
-        return {poigneeTexteTrace(figureCourante(it)->numero, axes->identifiant,
+        return {poigneeTrace(figureCourante(it)->numero, *axes,
                                   identifiants[0])};
-    return {poigneeLignes(figureCourante(it)->numero, axes->identifiant, identifiants)};
+    return {poigneeTraces(figureCourante(it)->numero, *axes, identifiants)};
 }
 
 FONCTION(fnFigureSVG) {

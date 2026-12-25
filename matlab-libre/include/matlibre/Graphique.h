@@ -63,7 +63,32 @@ struct BulleDonnees {
     Valeur donneesUtilisateur = Valeur::vide();
 };
 
+// Les propriétés que tous les objets d'un axe partagent, et l'axe aussi
+// (ObjetsTraces.cpp) : Tag, HandleVisibility, et celles qui se gardent et se
+// relisent sans rien changer au dessin (HitTest, ButtonDownFcn, DeleteFcn...),
+// rangées par leur nom en minuscules quand un programme les a posées.
+struct Communes {
+    std::string marque;                      // Tag
+    std::string visibilitePoignee = "on";    // HandleVisibility
+    std::map<std::string, Valeur> autres;
+};
+
 struct Serie {
+    Communes communes;
+    // Visible : l'objet se dessine. AffectAutoLimits : ses données comptent
+    // dans les bornes automatiques.
+    bool visible = true;
+    bool compteLimites = true;
+    // L'objet que rend la fonction de tracé, quand le genre ne le dit pas :
+    // une clé de la table de ObjetsTraces.cpp (« errorbar », « quiver »...).
+    std::string sorte;
+    // Un objet dessiné en plusieurs tracés (« contour », « stem3 ») : le
+    // premier porte la poignée, les autres son identifiant ici. Ils partent
+    // et se règlent avec lui.
+    int maitre = 0;
+    // Les propriétés qui n'existent que pour cette sorte d'objet (UData d'un
+    // Quiver, Curvature d'un Rectangle...), par leur nom en minuscules.
+    std::map<std::string, Valeur> propres;
     // « UserData » : ce que le programme range sur l'objet ([] par défaut).
     Valeur donneesUtilisateur = Valeur::vide();
     // Identifiant stable dans son axe : « h = plot(...) » rend une
@@ -207,10 +232,9 @@ struct Serie {
     // un dégradé.
     std::vector<double> valeursSommets;
     // Une lumière : sa couleur, son genre (« local » : un point ;
-    // sinon à l'infini, dans la direction de sa position) et Visible.
+    // sinon à l'infini, dans la direction de sa position).
     double couleurLumiere[3] = {1, 1, 1};
     bool lumiereLocale = false;
-    bool visible = true;
     // Les bulles de données (« datatip ») posées sur la série : ses
     // enfants dans MATLAB, qui disparaissent avec elle.
     std::vector<BulleDonnees> bulles;
@@ -224,6 +248,7 @@ struct Serie {
 bool serieEspace(const Serie& s);
 
 struct Axes {
+    Communes communes;
     // « UserData » : ce que le programme range sur l'objet ([] par défaut).
     Valeur donneesUtilisateur = Valeur::vide();
     // Identifiant stable dans sa figure : les poignees designent un axe par
@@ -748,17 +773,28 @@ Valeur poigneeFigureCourante(Interpreteur& it);
 // la même règle que « f.Color = 'w' » ; un nom inconnu est refusé.
 void ecrireProprieteFigure(Interpreteur& it, int numero, const std::string& nom,
                            const Valeur& valeur);
-// La poignee d'une courbe : « h = plot(x,y) ; set(h,'LineWidth',2) ».
-Valeur poigneeLigne(int figure, int axe, int serie);
-// La poignee d'un texte pose dans un axe : il est range comme une serie,
-// mais MATLAB en nomme la classe autrement, et « class(h) » doit le dire.
-Valeur poigneeTexteTrace(int figure, int axe, int serie);
-// Une source de lumière : « h = light ».
-Valeur poigneeLumiere(int figure, int axe, int serie);
+// Ce qu'un tracé est pour un programme : sa propriété Type, la classe de sa
+// poignée et le nom court de cette classe.
+struct SorteTrace {
+    const char* type;
+    const char* classe;
+    const char* nom;
+};
+const SorteTrace& sorteTrace(const Serie& s);
+bool estSorteTrace(const std::string& cle);
+bool estClasseTrace(const std::string& classe);
+const char* nomCourtTrace(const std::string& classe);
+// Les propriétés communes ; faux si NOM n'en est pas une.
+bool lireCommune(const Communes& c, const std::string& nom, Valeur& sortie);
+bool ecrireCommune(Communes& c, const std::string& nom, const Valeur& v);
+// HandleVisibility : ce que Children, findobj, gca et cla voient.
+bool estDecouvrable(const Communes& c);
+// La poignée d'un tracé, sous la classe de l'objet qu'il est : « h =
+// plot(x,y) ; set(h,'LineWidth',2) ».
+Valeur poigneeTrace(int figure, const Axes& axe, int serie);
 // Une ligne animée (LignesAnimees.cpp) : la classe de sa poignée, et ses
 // points ramenés à MaximumNumPoints.
 inline const char* const CLASSE_LIGNE_ANIMEE = "matlab.graphics.animation.AnimatedLine";
-Valeur poigneeAnimee(int figure, int axe, int serie);
 void bornerLigneAnimee(Serie& s);
 // Les propriétés tenues égales par linkaxes et linkprop
 // (LiensGraphiques.cpp) : celle qui a changé donne sa valeur aux autres.
@@ -804,8 +840,12 @@ bool pointBulle(const Serie& s, std::size_t indice, double& x, double& y, double
 // Le point où une bulle se pose : le point qu'elle désigne, ou celui où
 // on l'a posée hors des sommets.
 bool pointBulle(const Serie& s, const BulleDonnees& b, double& x, double& y, double& z);
-// Plusieurs courbes d'un coup : « h = plot(x, Y) » rend une colonne.
-Valeur poigneeLignes(int figure, int axe, const std::vector<int>& series);
+// Plusieurs tracés d'un coup : « h = plot(x, Y) » rend une colonne.
+Valeur poigneeTraces(int figure, const Axes& axe, const std::vector<int>& series);
+// Lance les DeleteFcn de ce qui va partir de l'axe : tous ses tracés, ou les
+// seuls identifiants donnés.
+void prevenirSuppression(Interpreteur& it, int figure, const std::shared_ptr<Axes>& a,
+                         const std::vector<int>* seuls = nullptr);
 // Une couleur ecrite comme MATLAB l'accepte — 'r', 'red', '#D95319' ou
 // le triplet [0.85 0.55 0] — rendue sous forme hexadecimale.
 std::string couleurDepuisValeur(const Valeur& v);
