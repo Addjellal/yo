@@ -213,6 +213,14 @@ const ModeleApp MODELES[] = {
      "BackgroundColor DisabledDates DisabledDaysOfWeek DisplayFormat Editable Label Limits"
      " Placeholder Value ValueChangedFcn" PROPRIETES_TEXTE PROPRIETES_GESTE
          PROPRIETES_COMMUNES},
+    {GenreControle::AppMenu, "", "uimenu", "matlab.ui.container.Menu", {0, 0, 0, 0},
+     "Accelerator BeingDeleted BusyAction Checked Children ContextMenu CreateFcn DeleteFcn"
+     " Enable ForegroundColor HandleVisibility Interruptible MenuSelectedFcn Parent Separator"
+     " Tag Text Tooltip Type UserData Visible"},
+    {GenreControle::AppContexte, "", "uicontextmenu", "matlab.ui.container.ContextMenu",
+     {0, 0, 0, 0},
+     "BeingDeleted BusyAction Children ContextMenuOpeningFcn CreateFcn DeleteFcn"
+     " HandleVisibility Interruptible Parent Tag Type UserData"},
     {GenreControle::AppDialogue, "", "uialert", "matlab.ui.dialog.Dialog", {0, 0, 0, 0}, ""},
 };
 
@@ -239,7 +247,7 @@ std::vector<std::string> motsDe(const char* texte) {
 std::string nomPropriete(const Controle& c, const std::string& nom) {
     for (const auto& mot : motsDe(modeleDe(c).proprietes))
         if (memeNom(nom, mot.c_str())) return mot;
-    return "";
+    return estMenu(c.genre) ? ancienNomMenu(c.genre, nom) : "";
 }
 
 [[noreturn]] void refuser(const std::string& nom, const std::string& attendu) {
@@ -892,6 +900,8 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
                 return {"CheckedNodes", "SelectedNodes", "CheckedNodesChangedFcn", "Position"};
             return {"SelectedNodes", "SelectionChangedFcn", "Position"};
         case GenreControle::AppNoeud: return {"Text", "Icon", "NodeData"};
+        case GenreControle::AppMenu: return {"Text", "MenuSelectedFcn", "Accelerator"};
+        case GenreControle::AppContexte: return {"ContextMenuOpeningFcn", "Children"};
         case GenreControle::AppDate:
             return {"Value", "DisplayFormat", "Limits", "ValueChangedFcn", "Position"};
         default: return {"Position"};
@@ -916,6 +926,13 @@ void exigerParentApp(GenreControle genre, const Controle* parent) {
                genre == GenreControle::AppNoeud
                    ? "The parent of a TreeNode must be a Tree or another TreeNode."
                    : "A Tree can only be the parent of a TreeNode.");
+    const bool menus = parent && estMenu(parent->genre);
+    if (genre == GenreControle::AppMenu ? parent && !menus : menus)
+        erreur("MATLAB:hg:InvalidParent",
+               menus ? "A Menu or a ContextMenu can only be the parent of a Menu."
+                     : "The parent of a Menu must be a Figure, a Menu, or a ContextMenu.");
+    if (genre == GenreControle::AppContexte && parent)
+        erreur("MATLAB:hg:InvalidParent", "The parent of a ContextMenu must be a Figure.");
     const bool groupe = parent && parent->genre == GenreControle::GroupeBoutons;
     if (genre == GenreControle::AppArbre && groupe)
         erreur("MATLAB:hg:InvalidParent",
@@ -932,6 +949,10 @@ void accueillirApp(Figure& f, int identifiant) {
     if (!c) return;
     if (c->genre == GenreControle::AppNoeud) {
         accueillirNoeud(f, identifiant);
+        return;
+    }
+    if (estMenu(c->genre)) {
+        accueillirMenu(f, identifiant);
         return;
     }
     c->app.rangee[0] = c->app.rangee[1] = c->app.colonne[0] = c->app.colonne[1] = 0;
@@ -1243,6 +1264,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     }
     if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
     if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
+    if (estMenu(c.genre) && lireMenu(f, c, nom, sortie)) return true;
     if (nom == "Children") {
         // Les onglets, dans l'ordre où ils se présentent.
         return rendre(
@@ -1391,6 +1413,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
         {"AutoResizeChildren", "on"}, {"Tooltip", ""},
         {"Icon", ""},                 {"ColumnWidth", "auto"},    {"RowStriping", "on"},
         {"ColumnName", "numbered"},   {"RowName", "numbered"}};
+    if (nom == "ContextMenu") return rendre(poigneeVide());
     auto d = defauts.find(nom);
     if (d != defauts.end()) return rendre(Valeur::texte(d->second));
     // Page CheckBox : « ValueChangedFcn — [] (default) » ; ailleurs, ''.
@@ -1592,14 +1615,20 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (nom.empty())
         erreur("MATLAB:hg:InvalidProperty", "Unrecognized property '" + demande +
                                                 "' for class '" + nomCourtApp(*c) + "'.");
-    if (nom == "Type" || nom == "Children" || nom == "BeingDeleted" || nom == "Group" ||
-        nom == "TightInset")
+    if (nom == "Type" || (nom == "Children" && !estMenu(c->genre)) || nom == "BeingDeleted" ||
+        nom == "Group" || nom == "TightInset")
         lectureSeule(nom);
     ValeursControle& vals = valeursDe(f, identifiant);
     ++c->revision;
     if (c->genre == GenreControle::AppNoeud) signalerArbre(f, identifiant);
     if (c->genre == GenreControle::AppArbre && ecrireArbre(f, identifiant, nom, v)) return;
     if (c->genre == GenreControle::AppDate && ecrireDate(it, f, *c, nom, v)) return;
+    if (estMenu(c->genre) && ecrireMenu(f, identifiant, nom, v)) return;
+    if (nom == "ContextMenu") {
+        vals.autres[nom] = menuContexteOuErreur(v);
+        c->app.menuContexte = !vals.autres[nom].estVide();
+        return;
+    }
     if (nom == "Position" || nom == "InnerPosition" || nom == "OuterPosition") {
         if (estEnfantDeGrille(f, *c))
             lectureSeule(nom, " The grid layout places the object: set its Layout property.");
@@ -2177,7 +2206,9 @@ void adieuApp(Interpreteur& it, int figure, int identifiant) {
     const std::shared_ptr<Figure> f = trouve->second;
     const Controle* c = trouverControle(*f, identifiant);
     if (!c) return;
-    if (c->genre == GenreControle::AppDialogue) {
+    if (c->genre == GenreControle::AppContexte) {
+        oublierMenu(it, figure, identifiant);
+    } else if (c->genre == GenreControle::AppDialogue) {
         conclureDialogue(it, figure, identifiant, 0, false);
     } else if (c->genre == GenreControle::AppAxes) {
         for (std::size_t k = 0; k < f->axes.size(); ++k)
@@ -2204,8 +2235,13 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
                          true);
         return;
     }
+    if (estMenu(c->genre)) {
+        executerEvenementMenu(it, f, e);
+        return;
+    }
     const int identifiant = c->identifiant;
     const Valeur source = poigneeControle(e.figure, *c);
+    valeursDe(*f).autres["CurrentObject"] = source;
     f->typeSelection = e.doubleClic ? "open" : "normal";
     if (c->genre == GenreControle::AppArbre) {
         executerEvenementArbre(it, f, e);
@@ -2493,6 +2529,8 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             break;
         case GenreControle::AppNoeud: c.chaine = {"Tree Node"}; break;
         case GenreControle::AppDate: preparerDate(c); break;
+        case GenreControle::AppMenu: c.chaine = {""}; break;
+        case GenreControle::AppContexte: c.visible = false; break;
         default: break;
     }
     return c;
@@ -2583,9 +2621,9 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
     int groupeNeuf = 0;
     const bool ordinaire = modele.genre == GenreControle::AppOnglets ||
                            modele.genre == GenreControle::AppOnglet ||
-                           modele.genre == GenreControle::AppTableau;
+                           modele.genre == GenreControle::AppTableau || estMenu(modele.genre);
     if (!f) {
-        // Sans parent, uitab, uitabgroup et uitable vont dans la figure
+        // Sans parent, uitab, uitabgroup, uitable et les menus vont dans la figure
         // courante ; les autres créent leur fenêtre.
         const std::size_t avant = it.figures.size();
         f = ordinaire ? figureCourante(it) : nouvelleFenetre(it);

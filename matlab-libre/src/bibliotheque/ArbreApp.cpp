@@ -188,7 +188,15 @@ void ranger(Figure& f, int identifiant, int frere, bool avant) {
 
 namespace controles {
 
-bool peutPorter(GenreControle g) { return estConteneur(g) || estDansArbre(g); }
+bool peutPorter(GenreControle g) { return estConteneur(g) || estDansArbre(g) || estMenu(g); }
+
+int niveauNoeud(const Figure& f, const Controle* noeud) {
+    int niveau = 0;
+    for (const Controle* p = noeud; p && p->genre == GenreControle::AppNoeud;
+         p = trouverControle(f, p->parent))
+        ++niveau;
+    return niveau;
+}
 
 bool estDansArbre(GenreControle g) {
     return g == GenreControle::AppArbre || g == GenreControle::AppNoeud;
@@ -264,15 +272,11 @@ void lancerClic(Interpreteur& it, const Figure& f, const Controle& arbre,
                 const Controle* noeud, const EvenementControle& e) {
     const bool deux = e.action == "doubleclick";
     const Valeur source = poigneeControle(f.numero, arbre);
-    int niveau = 0;
-    for (const Controle* p = noeud; p && p->genre == GenreControle::AppNoeud;
-         p = trouverControle(f, p->parent))
-        ++niveau;
     std::vector<double> lieu = e.valeur;
     lieu.resize(4, 0.0);
     Valeur ou = Valeur::structureVide();
     ou.poserChamp("Node", noeud ? poigneeControle(f.numero, *noeud) : Valeur::vide());
-    ou.poserChamp("Level", noeud ? Valeur::scalaire(niveau) : Valeur::vide());
+    ou.poserChamp("Level", noeud ? Valeur::scalaire(niveauNoeud(f, noeud)) : Valeur::vide());
     ou.poserChamp("ScreenLocation", Valeur::ligne({lieu[2], lieu[3]}));
     ou.poserChamp("Location", Valeur::ligne({lieu[0], lieu[1]}));
     ou.classe = Classe::Objet;

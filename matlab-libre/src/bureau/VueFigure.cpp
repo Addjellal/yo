@@ -494,6 +494,19 @@ void VueFigure::tenterBulle(const QPointF& point, bool ajouter) {
     }
 }
 
+void VueFigure::objetSous(const QPointF& point, int& axe, int& serie) const {
+    axe = serie = 0;
+    const int k = axeSous(point);
+    if (k < 0) return;
+    const matlibre::CadreAxe& c = cadres_[(std::size_t)k];
+    axe = c.identifiant;
+    std::size_t indice = 0;
+    for (const auto& a : figure_.figure.axes)
+        if (a && a->identifiant == axe &&
+            !matlibre::pointVise(*a, c, point.x(), point.y(), serie, indice))
+            serie = 0;
+}
+
 void VueFigure::keyPressEvent(QKeyEvent* evenement) {
     if (!saisie()) {
         QWidget::keyPressEvent(evenement);

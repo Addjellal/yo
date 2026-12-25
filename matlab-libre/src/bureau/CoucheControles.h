@@ -22,6 +22,21 @@
 
 class VueFigure;
 
+class CoucheControles;
+
+// Prend les clics droits des composants pour ContextMenu.
+class GuetteurClicDroit : public QObject {
+    Q_OBJECT
+public:
+    explicit GuetteurClicDroit(CoucheControles* couche);
+
+protected:
+    bool eventFilter(QObject* objet, QEvent* evenement) override;
+
+private:
+    CoucheControles* couche_;
+};
+
 class CoucheControles : public QObject {
     Q_OBJECT
 public:
@@ -32,6 +47,9 @@ public:
     // Le widget d'un contrôle (les tests le cliquent), nul s'il n'y en a pas.
     QWidget* widget(int identifiant) const;
     bool vide() const { return entrees_.empty(); }
+    // Un clic droit au point OU de W : dit au moteur ce qu'il a touché. Vrai
+    // si le menu de Qt ne doit pas s'ouvrir.
+    bool clicDroit(QWidget* w, const QPoint& ou);
 
 signals:
     void evenement(const matlibre::EvenementControle& e);
@@ -84,8 +102,13 @@ private:
     // Le point OU du widget d'un composant, en pixels : [x y] depuis le coin
     // inférieur gauche de son parent, puis de l'écran principal.
     std::vector<double> lieuClic(int identifiant, const QPoint& ou) const;
+    // La ligne, la case ou le nœud sous ce point, pour ce même événement.
+    void detaillerClic(const Entree& e, const QPoint& ou,
+                       matlibre::EvenementControle& clic) const;
+    void guetter(Entree& e);
 
     QWidget* hote_;
+    GuetteurClicDroit* guetteur_;
     int figure_ = 0;
     bool application_ = false;   // une fenêtre d'« uifigure »
     std::map<int, Entree> entrees_;

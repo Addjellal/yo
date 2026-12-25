@@ -639,7 +639,7 @@ enum class GenreControle {
     AppDeroulante, AppListe, AppCurseur, AppToupie, AppZoneTexte,
     AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
     AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppArbre, AppNoeud,
-    AppDate, AppMolette, AppSelecteur, AppDialogue
+    AppDate, AppMolette, AppSelecteur, AppMenu, AppContexte, AppDialogue
 };
 
 // Une ligne ou une colonne d'un « uigridlayout » : une part de la place
@@ -707,6 +707,14 @@ struct DonneesApp {
     bool deplie = false;
     int coche = 0;
     bool suppression = false;       // le nœud s'en va, avec les siens
+    // Un « uimenu » : son rang parmi ses frères est dans RANG, Checked dans
+    // COCHE. Un « uicontextmenu » : RANG compte ses ouvertures, VISIBLE dit
+    // s'il est ouvert, et POSITION où, dans la figure.
+    std::string raccourci;          // Accelerator
+    bool separateur = false;        // Separator
+    bool rappelPose = false;        // MenuSelectedFcn n'est pas vide
+    // Un contrôle quelconque : un clic droit ouvre son ContextMenu.
+    bool menuContexte = false;
     // Une boîte d'uialert ou d'uiconfirm : ses boutons sont dans « chaine »,
     // son titre dans « titre », son message ici.
     std::vector<std::string> message;
@@ -969,6 +977,10 @@ const char* nomCourtTrace(const std::string& classe);
 // Les propriétés communes ; faux si NOM n'en est pas une.
 bool lireCommune(const Communes& c, const std::string& nom, Valeur& sortie);
 bool ecrireCommune(Communes& c, const std::string& nom, const Valeur& v);
+// « empty GraphicsPlaceholder array », et ce qu'on peut écrire dans
+// ContextMenu : un menu contextuel, ou rien (MenusApp.cpp).
+Valeur poigneeVide();
+Valeur menuContexteOuErreur(const Valeur& v);
 // HandleVisibility : ce que Children, findobj, gca et cla voient.
 bool estDecouvrable(const Communes& c);
 // La poignée d'un tracé, sous la classe de l'objet qu'il est : « h =

@@ -156,6 +156,8 @@ const Defaut* defautDe(const std::string& nom) {
     return nullptr;
 }
 
+}  // namespace
+
 Valeur poigneeVide() {
     Valeur v = Valeur::structureVide();
     v.classe = Classe::Objet;
@@ -163,8 +165,6 @@ Valeur poigneeVide() {
     v.dims = {0, 0};
     return v;
 }
-
-}  // namespace
 
 const SorteTrace& sorteTrace(const Serie& s) {
     const auto& table = sortes();
@@ -218,7 +218,7 @@ bool ecrireCommune(Communes& c, const std::string& nom, const Valeur& v) {
         return true;
     }
     if (n == "contextmenu" || n == "uicontextmenu") {
-        c.autres["contextmenu"] = v;
+        c.autres["contextmenu"] = menuContexteOuErreur(v);
         return true;
     }
     const Defaut* d = defautDe(nom);

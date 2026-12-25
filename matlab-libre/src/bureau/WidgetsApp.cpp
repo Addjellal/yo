@@ -668,7 +668,6 @@ namespace {
 
 const int NOEUD = Qt::UserRole;
 
-int noeudDe(const QTreeWidgetItem* l) { return l ? l->data(0, NOEUD).toInt() : 0; }
 
 }  // namespace
 
@@ -762,6 +761,8 @@ void ArbreApp::montrer(const Controle& arbre, const std::vector<Controle>& noeud
     verticalScrollBar()->setValue(hauteur);
     horizontalScrollBar()->setValue(cote);
 }
+
+int ArbreApp::noeudDe(const QTreeWidgetItem* l) { return l ? l->data(0, NOEUD).toInt() : 0; }
 
 QTreeWidgetItem* ArbreApp::ligne(int noeud) const {
     for (QTreeWidgetItemIterator l(const_cast<ArbreApp*>(this)); *l; ++l)

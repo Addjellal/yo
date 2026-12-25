@@ -224,6 +224,8 @@ public:
                  const std::vector<matlibre::Controle>& noeuds);
     // La ligne d'un nœud, nulle s'il n'est pas de cet arbre.
     QTreeWidgetItem* ligne(int noeud) const;
+    // Le nœud d'une ligne ; 0 sans ligne.
+    static int noeudDe(const QTreeWidgetItem* l);
     // La case de cette ligne (les tests la cliquent).
     QRect caseDe(const QTreeWidgetItem* ligne) const;
     // Un texte est en cours de frappe.

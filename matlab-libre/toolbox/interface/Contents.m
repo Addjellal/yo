@@ -36,6 +36,9 @@
 %   expand         - Déplie un arbre ou un nœud
 %   collapse       - Replie un arbre ou un nœud
 %   move           - Déplace un nœud
+%   uimenu         - Menu en haut d'une figure, ou ligne d'un menu
+%   uicontextmenu  - Menu qui s'ouvre d'un clic droit
+%   open           - Ouvre un menu contextuel, ou un fichier
 %   uigauge        - Cadran
 %   uilamp         - Voyant
 %

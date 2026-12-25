@@ -5,7 +5,9 @@
 // fonction qui répond à « b.Position » : une grille se range donc pareil à
 // l'écran et dans le modèle.
 #include <QCheckBox>
+#include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
@@ -539,6 +541,104 @@ void CoucheControles::poserOngletsApp(Entree& e) {
 
 // Entrer dans un champ de nombre y montre le nombre nu ; en sortir sans rien
 // changer y remet son format.
+// --- le clic droit ------------------------------------------------------------
+
+GuetteurClicDroit::GuetteurClicDroit(CoucheControles* couche) : QObject(couche), couche_(couche) {}
+
+bool GuetteurClicDroit::eventFilter(QObject* objet, QEvent* evenement) {
+    if (evenement->type() != QEvent::ContextMenu) return false;
+    auto* w = qobject_cast<QWidget*>(objet);
+    if (!w || !couche_->clicDroit(w, static_cast<QContextMenuEvent*>(evenement)->pos()))
+        return false;
+    evenement->accept();
+    return true;
+}
+
+// Un composant qui a un menu contextuel le prend aussi à ses parties, dont
+// le champ de texte ouvrirait sinon le menu de Qt (Copier, Coller...).
+void CoucheControles::guetter(Entree& e) {
+    if (!e.widget) return;
+    e.widget->installEventFilter(guetteur_);
+    if (!e.modele.app.menuContexte) return;
+    for (QWidget* partie : e.widget->findChildren<QWidget*>())
+        if (!partie->objectName().startsWith(QLatin1String("uicontrol_")))
+            partie->installEventFilter(guetteur_);
+}
+
+void CoucheControles::detaillerClic(const Entree& e, const QPoint& ou,
+                                    EvenementControle& clic) const {
+    if (auto* a = qobject_cast<ArbreApp*>(e.widget)) {
+        clic.cible = ArbreApp::noeudDe(a->itemAt(a->viewport()->mapFrom(a, ou)));
+    } else if (auto* l = qobject_cast<QListWidget*>(e.widget)) {
+        const QModelIndex i = l->indexAt(l->viewport()->mapFrom(l, ou));
+        clic.valeur[6] = i.isValid() ? i.row() + 1 : 0;
+    } else if (auto* t = qobject_cast<QTableWidget*>(e.widget)) {
+        const QPoint p = t->viewport()->mapFrom(t, ou);
+        const QRect zone = t->viewport()->rect();
+        const int ligne = t->rowAt(p.y()), colonne = t->columnAt(p.x());
+        const bool haut = p.y() < 0, gauche = p.x() < 0;
+        if (!haut && zone.contains(QPoint(0, p.y()))) clic.valeur[6] = ligne + 1;
+        if (!gauche && zone.contains(QPoint(p.x(), 0))) clic.valeur[7] = colonne + 1;
+        clic.valeur[8] = gauche && ligne >= 0 && !haut;
+        clic.valeur[9] = haut && colonne >= 0 && !gauche;
+    }
+}
+
+bool CoucheControles::clicDroit(QWidget* w, const QPoint& ou) {
+    EvenementControle clic;
+    clic.figure = figure_;
+    clic.action = "context";
+    clic.aValeur = true;
+    clic.valeur.assign(10, 0.0);
+    // Le composant touché : le widget, ou celui dont il est une partie.
+    QWidget* p = w;
+    auto e = entrees_.end();
+    for (; p && p != hote_; p = p->parentWidget()) {
+        e = std::find_if(entrees_.begin(), entrees_.end(),
+                         [p](const auto& kv) { return kv.second.widget == p; });
+        if (e != entrees_.end()) break;
+    }
+    const QPoint dedans = p ? w->mapTo(p, ou) : ou;
+    const QPoint figure = w->mapTo(hote_, ou);
+    const double x = figure.x(), y = hote_->height() - figure.y();
+    if (e != entrees_.end()) {
+        clic.controle = e->first;
+        const std::vector<double> lieu = lieuClic(e->first, dedans);
+        std::copy(lieu.begin(), lieu.end(), clic.valeur.begin());
+    } else {
+        const QPoint ecran = w->mapToGlobal(ou);
+        const QScreen* principal = QGuiApplication::primaryScreen();
+        clic.valeur[0] = x;
+        clic.valeur[1] = y;
+        clic.valeur[2] = ecran.x();
+        clic.valeur[3] = (principal ? principal->geometry().height() : 0) - ecran.y();
+    }
+    clic.valeur[4] = x;
+    clic.valeur[5] = y;
+    bool menuDeQt = false;
+    if (auto* vue = qobject_cast<VueFigure*>(w)) {
+        if (vue->saisie()) return true;   // ginput prend tous les clics
+        int axe = 0, serie = 0;
+        vue->objetSous(ou, axe, serie);
+        // À côté de sa boîte, un « uiaxes » reste l'objet cliqué.
+        if (!axe && e != entrees_.end() && e->second.modele.genre == GenreControle::AppAxes)
+            axe = e->first;
+        if (axe) {
+            clic.controle = 0;
+            clic.cible = axe;
+            clic.valeur[6] = serie;
+        }
+    } else if (e != entrees_.end()) {
+        if (!e->second.widget->isEnabled() || inactifs_.contains(e->second.widget)) return true;
+        detaillerClic(e->second, dedans, clic);
+        menuDeQt = !e->second.modele.app.menuContexte &&
+                   (qobject_cast<QLineEdit*>(w) || qobject_cast<QPlainTextEdit*>(w) ||
+                    qobject_cast<QAbstractSpinBox*>(w));
+    }
+    emit evenement(clic);
+    return !menuDeQt;
+}
+
 void CoucheControles::foyerNombre(QObject* objet, bool entre) {
     for (auto& kv : entrees_) {
         Entree& e = kv.second;

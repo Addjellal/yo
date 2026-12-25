@@ -67,8 +67,9 @@ Qt::Alignment alignementDe(const Controle& c) {
 }  // namespace
 
 CoucheControles::CoucheControles(QWidget* hote, QObject* parent)
-    : QObject(parent), hote_(hote) {
+    : QObject(parent), hote_(hote), guetteur_(new GuetteurClicDroit(this)) {
     hote_->installEventFilter(this);
+    hote_->installEventFilter(guetteur_);
 }
 
 QWidget* CoucheControles::widget(int identifiant) const {
@@ -574,6 +575,7 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
             vue = new VueFigure(e->second.widget);
             vue->setMinimumSize(0, 0);
             vue->setObjectName(QStringLiteral("axes_%1").arg(kv.first));
+            vue->installEventFilter(guetteur_);
             emit vueCreee(vue);
             vue->show();
         } else if (vue->parentWidget() != e->second.widget) {
@@ -604,7 +606,9 @@ void CoucheControles::appliquer(const Figure& figure) {
     noeuds_.clear();
     for (const auto& c : figure.controles) {
         if (c.genre == GenreControle::AppNoeud) noeuds_.push_back(c);
-        else presents.insert(c.identifiant);
+        // Les menus sont dans la barre de la fenêtre (MenusFigure).
+        else if (c.genre != GenreControle::AppMenu && c.genre != GenreControle::AppContexte)
+            presents.insert(c.identifiant);
     }
     // Ce que le programme a supprimé.
     for (auto it = entrees_.begin(); it != entrees_.end();) {
@@ -677,6 +681,7 @@ void CoucheControles::appliquer(const Figure& figure) {
                     if (estComposantApp(c.genre)) {
                         // Sa couleur, Enable... suivent ; sa valeur attend.
                         poserApparence(e);
+                        guetter(e);
                         faits.insert(c.identifiant);
                         it->second.widget->raise();
                         continue;
@@ -687,6 +692,7 @@ void CoucheControles::appliquer(const Figure& figure) {
                 }
             }
             poserApparence(it->second);
+            guetter(it->second);
             it->second.widget->raise();
             faits.insert(c.identifiant);
         }

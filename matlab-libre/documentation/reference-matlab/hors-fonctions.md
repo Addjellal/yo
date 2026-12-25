@@ -1014,9 +1014,8 @@ diffère, ou que ces pages ne disent pas :
   'none' retire menu et barres (les boîtes standard). Une figure à
   contrôles garde sa barre d'outils (`ToolBar` 'auto' la retirait dans
   MATLAB d'après des témoignages anciens, non vérifiés).
-- **Absents** : `uimenu`, `uicontextmenu`, des axes dans un onglet ou un
-  `uipanel`, `KeyPressFcn` et `ButtonDownFcn` (acceptés, jamais
-  appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
+- **Absents** : `KeyPressFcn`, `ButtonDownFcn` et `WindowButtonDownFcn`
+  (acceptés, jamais appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
   `msgbox` (acceptée, non dessinée), `WindowStyle` 'modal' d'une boîte
   (non modale à l'écran). Le SVG et `print` ne dessinent pas les
   contrôles.
@@ -1035,8 +1034,9 @@ diffère, ou que ces pages ne disent pas :
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
 `uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
 `uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
-`uialert` et `uiconfirm` suivent les pages de MathWorks (R2026b). Ce qui
-diffère, ou que ces pages ne disent pas :
+`uimenu`, `uicontextmenu`, `open`, `uialert` et `uiconfirm` suivent les
+pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent
+pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1114,8 +1114,34 @@ diffère, ou que ces pages ne disent pas :
   - un `uiknob` continu n'a pas de `Step` : la souris et les flèches le
     tournent au millième et au centième de l'étendue ; il bute aux deux
     bouts.
+- **Menus** (`uimenu`, `uicontextmenu`), dans une `uifigure` et dans une
+  figure ordinaire :
+  - un clic droit n'ouvre que le menu de l'objet touché ; sans
+    `ContextMenu`, celui du parent ne s'ouvre pas à sa place (les pages ne
+    parlent que de l'objet cliqué) ;
+  - pour la fenêtre elle-même, `Location` se compte dans la fenêtre : elle
+    n'a pas de conteneur parent ;
+  - `Visible` d'un menu contextuel dit s'il est ouvert ; le mettre à
+    `'off'` dans `ContextMenuOpeningFcn` l'empêche de s'ouvrir cette
+    fois-là, comme le fait l'exemple « hideMenu » de la page ;
+  - `HitTest` à `'off'` passe le clic d'une courbe à son axe, celui d'un
+    axe à la figure ; `PickableParts` n'est pas lu ;
+  - hors d'un composant d'`uifigure`, le second argument des rappels ne
+    porte que `Source` et `EventName` (`'Action'`, à vérifier) ;
+  - une lettre d'`Accelerator` que le menu d'office de la fenêtre emploie
+    déjà (S, C, W) reste à lui (« not already assigned to a different
+    active menu item ») ; un `&` souligne sa lettre même si d'autres menus
+    n'en ont pas ;
+  - un menu ne change pas de fenêtre par `Parent`, ce que MATLAB
+    permet ;
+  - `CurrentObject` (et `gco`) suit les clics sur un contrôle et tous les
+    clics droits, non le clic gauche sur un axe ou une courbe ;
+  - les noms de classe d'`InteractionInformation` ne sont pas donnés
+    (`matlab.ui.eventdata.TableInteraction`... ici, à vérifier).
+- **`open`** ouvre les `.m`, `.mat`, `.fig` et `.html`, et passe les autres
+  à `openxxx` ; les documents d'autres logiciels sont refusés.
 - **Absents** : `uicolorpicker`, `uihyperlink`, `uihtml`, `uiimage`,
-  `uitoolbar`, `uimenu`, `uiprogressdlg`, `uistyle` ; `ClickedFcn` et
+  `uitoolbar`, `uiprogressdlg`, `uistyle` ; `ClickedFcn` et
   `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
   données en pixels, les interprètes `'latex'` et `'tex'` ; le défilement
   (`Scrollable` s'accepte, sans effet).

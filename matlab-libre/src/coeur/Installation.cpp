@@ -44,6 +44,7 @@ void Interpreteur::installerBibliotheque() {
     // Apres les poignees : les controles enveloppent set, get, figure, clf.
     enregistrerControles(*this);
     enregistrerComposantsApp(*this);
+    enregistrerMenusApp(*this);
     enregistrerArbreApp(*this);
     enregistrerListeProprietes(*this);
     enregistrerTests(*this);
