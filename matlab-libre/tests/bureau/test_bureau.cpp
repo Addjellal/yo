@@ -1604,7 +1604,7 @@ int main(int argc, char** argv) {
         verifier(editeur->pointsArret().contains(3),
                  "le point d'arret est pose sur la ligne 3");
 
-        fenetre.envoyerCommande(QStringLiteral("run('") + scriptDebug + QStringLiteral("')"));
+        envoyer(fenetre, QStringLiteral("run('") + scriptDebug + QStringLiteral("')"));
         verifier(attendre([&] { return editeur->ligneArret() == 3; }, 15000),
                  "l'execution s'arrete sur le point d'arret");
         verifier(fenetre.enPause(), "le bureau se sait en pause");
@@ -1653,7 +1653,7 @@ int main(int argc, char** argv) {
         // Retirer le point d'arret : le script ne s'arrete plus.
         QMetaObject::invokeMethod(&fenetre, "retirerTousPointsArret");
         verifier(editeur->pointsArret().isEmpty(), "les points d'arret sont retires");
-        fenetre.envoyerCommande(QStringLiteral("clear c d"));
+        envoyer(fenetre, QStringLiteral("clear c d"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
         fenetre.envoyerCommande(QStringLiteral("run('") + scriptDebug + QStringLiteral("')"));
         verifier(attendre([&] {
@@ -1668,7 +1668,7 @@ int main(int argc, char** argv) {
         if (lanceur.open(QIODevice::WriteOnly))
             lanceur.write("function essaiLanceur\nessaiDebug\nend\n");
         lanceur.close();
-        fenetre.envoyerCommande(QStringLiteral("rehash; dbstop in essaiDebug at 2"));
+        envoyer(fenetre, QStringLiteral("rehash; dbstop in essaiDebug at 2"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le point d'arret est tape");
         fenetre.envoyerCommande(QStringLiteral("essaiLanceur"));
         verifier(attendre([&] { return editeur->ligneArret() == 2; }, 15000),
@@ -1853,9 +1853,11 @@ int main(int argc, char** argv) {
         // Une sortie abondante ne doit pas noyer le fil graphique : elle
         // arrive groupee, pas un signal par ligne. Sans cela la fenetre
         // cessait de repondre, et Windows proposait de la tuer.
+        // La variable parait avant que la commande ne soit finie : sans
+        // attendre, le bureau, encore occupe, refusait celle-ci.
         int paquetsAvant = fenetre.paquetsSortie();
-        fenetre.envoyerCommande(
-            QStringLiteral("for k = 1:20000, fprintf('ligne %d\\n', k); end"));
+        envoyer(fenetre,
+                QStringLiteral("for k = 1:20000, fprintf('ligne %d\\n', k); end"));
         verifier(attendre([&] { return !fenetre.occupe(); }, 20000),
                  "la sortie abondante finit");
         int paquets = fenetre.paquetsSortie() - paquetsAvant;
