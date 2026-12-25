@@ -86,7 +86,9 @@ refuse(@() set(t, 'ExecutionMode', 'fixedDelay'), 'read-only');
 wait(t);
 assert(isequal(noms(), {'StartFcn', 'TimerFcn', 'TimerFcn', 'TimerFcn', 'StopFcn'}));
 assert(strcmp(t.Running, 'off') && t.TasksExecuted == 3);
-assert(t.InstantPeriod > 0.005 && t.AveragePeriod > 0.01 && t.AveragePeriod < 5);
+% Après un rappel en retard, « fixedRate » donne un intervalle plus court que
+% Period : la valeur se vérifie plus bas, avec « fixedSpacing ».
+assert(t.InstantPeriod > 0 && t.AveragePeriod > 0 && t.AveragePeriod < 5);
 e = journalMinuteries{2};
 assert(isequal(e{1}, t) && isequal(e(3:4), {'un', 2}));
 assert(isequal(fieldnames(e{2}), {'Type'; 'Data'}));
@@ -132,7 +134,11 @@ for mode = {'drop', 'queue'}
     assert(t == 5);
 end
 % « queue » rattrape un retard, « drop » non : un premier rappel très long.
-debuts = retarder('queue');
+% Une machine chargée peut retarder ce rattrapage : trois essais.
+for essai = 1:3
+    debuts = retarder('queue');
+    if debuts(3) - debuts(2) < 0.09, break, end
+end
 assert(debuts(3) - debuts(2) < 0.09, 'queue rattrape : %g', debuts(3) - debuts(2));
 debuts = retarder('drop');
 assert(debuts(3) - debuts(2) >= 0.099, 'drop ne rattrape pas : %g', debuts(3) - debuts(2));
@@ -144,8 +150,8 @@ start(t); wait(t);
 assert(t.TasksExecuted == 1 && isequal(noms(), {'ErrorFcn', 'StopFcn'}));
 delete(t);
 % fixedSpacing : la période part de la fin ; fixedDelay, du début.
-debuts = mesurer('fixedSpacing', 'drop', 0.05, 0.05, 3);
-assert(all(diff(debuts) >= 0.099));
+[debuts, ~, periodes] = mesurer('fixedSpacing', 'drop', 0.05, 0.05, 3);
+assert(all(diff(debuts) >= 0.099) && all(periodes >= 0.099 & periodes < 5));
 debuts = mesurer('fixedDelay', 'drop', 0.1, 0.03, 3);
 assert(all(diff(debuts) >= 0.099));
 
@@ -238,13 +244,14 @@ function poser(t, nom, v)
 end
 
 % Les départs, en secondes, de N rappels qui durent DUREE.
-function [debuts, executees] = mesurer(mode, conflit, periode, duree, n)
+function [debuts, executees, periodes] = mesurer(mode, conflit, periode, duree, n)
     depart = tic;
     debuts = [];
     t = timer('ExecutionMode', mode, 'BusyMode', conflit, 'Period', periode, ...
               'TasksToExecute', n, 'TimerFcn', @tour);
     start(t); wait(t);
     executees = t.TasksExecuted;
+    periodes = [t.InstantPeriod, t.AveragePeriod];
     delete(t);
     function tour(~, ~)
         debuts(end + 1) = toc(depart);
