@@ -585,9 +585,9 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
         seule.numero = figure.numero;
         seule.contenu = true;
         seule.figure = figure;
+        matlibre::garderCadresDe(seule.figure, kv.first);
         seule.figure.controles.clear();
         seule.figure.axes = kv.second;
-        matlibre::garderCadresDe(seule.figure, kv.first);
         seule.figure.axeCourant = kv.first == conteneurCourant ? courant : 0;
         seule.figure.couleur = fondDe(e->second.modele, figure.couleur);
         vue->definirFigure(seule);

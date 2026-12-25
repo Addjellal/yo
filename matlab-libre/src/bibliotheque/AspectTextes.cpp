@@ -84,17 +84,26 @@ std::string couleur(const std::string& nom, const Valeur& v) {
 
 bool commence(const std::string& s, const char* debut) { return s.rfind(debut, 0) == 0; }
 
+}  // namespace
+
 // Les points d'une unité de FontUnits ; « normalized » : la hauteur de la
-// boîte de l'axe.
+// boîte de l'axe ou de la disposition, celle du conteneur pour « sgtitle ».
 double pointsParUnite(const std::string& unite, const Figure& f, const Axes& a) {
     if (unite == "inches") return 72;
     if (unite == "centimeters") return 72 / 2.54;
     if (unite == "pixels") return 0.75;
+    if (unite == "normalized" && a.cadre) {
+        const PlaceAxe place = placeAxe(f, a);
+        const double hauteur = place.hauteur * (place.boite[3] > 0 ? place.boite[3] : 1);
+        if (hauteur > 0) return 0.75 * hauteur;
+    }
     CadreAxe cadre;
     if (unite == "normalized" && cadreDeLAxe(f, a, cadre) && cadre.bas > cadre.haut)
         return 0.75 * (cadre.bas - cadre.haut);
     return 1;
 }
+
+namespace {
 
 bool lireAspect(const Figure& f, const Axes& axe, const AspectTexte& a, const OfficeTexte& o,
                 const std::string& n, Valeur& sortie) {

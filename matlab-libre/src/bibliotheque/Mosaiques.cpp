@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Controles.h"
@@ -295,10 +296,12 @@ bool ecrireMosaique(Interpreteur& it, const Valeur& p, const std::string& nom, c
                    "Moving a layout to another figure is not supported. Use COPYOBJ, then DELETE.");
         if (mere && estDessous(*f, mere, m->identifiant))
             erreur("MATLAB:hg:InvalidProperty", "A layout cannot be its own parent.");
+        const TaillesConteneurs avant = taillesConteneurs(*f);
         if (mere != m->mosaique) m->tuile = Tuile();
         m->mosaique = mere;
         m->conteneur = conteneur;
         suivreConteneur(*f, m->identifiant, conteneur);
+        garderPlacesFixes(*f, avant);
         annoncerGrilles(it, f->numero);
     } else if (memeNom(nom, "Children")) {
         // « reorder the children by setting the property to a permutation of
@@ -328,7 +331,9 @@ bool lireTitreCommun(Interpreteur& it, const Valeur& p, const std::string& nom, 
     else if (memeNom(nom, "Parent")) sortie = parentDuCadre(*f, *t);
     else if (memeNom(nom, "Children")) sortie = aucunObjet();
     else if (memeNom(nom, "FontSizeMode")) sortie = Valeur::texte(impose > 0 ? "manual" : "auto");
-    else if (memeNom(nom, "FontSize") && !(impose > 0)) sortie = Valeur::scalaire(13);
+    else if (memeNom(nom, "FontSize") && !(impose > 0))
+        sortie = Valeur::scalaire(
+            13 / pointsParUnite(texteAxeDe(*t, "title").aspect.unitesPolice, *f, *t));
     else if (memeNom(nom, "VerticalAlignment") || memeNom(nom, "Rotation") ||
              memeNom(nom, "Position") || memeNom(nom, "Units") || memeNom(nom, "Clipping"))
         return false;
@@ -395,28 +400,38 @@ int copierMosaique(const Figure& de, const Mosaique& m, Figure& f, int conteneur
             for (const char* nom : {"createfcn", "deletefcn", "gridsizechangedfcn"})
                 c.autres.erase(nom);
     };
-    const std::vector<ElementMosaique> elements = elementsMosaique(de, m.identifiant);
-    auto copie = std::make_shared<Mosaique>(m);
-    const int numero = copie->identifiant = f.prochainIdentifiant++;
-    copie->conteneur = conteneur;
-    copie->mosaique = mosaique;
-    copie->ordre.clear();
-    sansRappels(copie->communes);
-    f.mosaiques.push_back(copie);
-    for (const ElementMosaique& e : elements) {
-        if (e.sorte == Sorte::Mosaique) {
-            if (const auto fille = mosaiqueDe(de, e.identifiant))
-                copierMosaique(de, *fille, f, conteneur, numero, rappels);
-        } else if (e.sorte == Sorte::Axe) {
-            auto axe = std::make_shared<Axes>(*cadreDe(de, e.identifiant));
-            axe->identifiant = f.prochainIdentifiant++;
-            axe->conteneur = conteneur;
-            axe->mosaique = numero;
-            sansRappels(axe->communes);
-            for (Serie& s : axe->series) sansRappels(s.communes);
-            f.axes.push_back(axe);
+    // Les copies n'entrent dans la figure qu'à la fin : posées dans une fille
+    // de la source, elles s'y copieraient elles-mêmes.
+    std::vector<std::shared_ptr<Mosaique>> mosaiques;
+    std::vector<std::shared_ptr<Axes>> axes;
+    std::function<int(const Mosaique&, int)> copier = [&](const Mosaique& source, int mere) {
+        auto copie = std::make_shared<Mosaique>(source);
+        const int numero = copie->identifiant = f.prochainIdentifiant++;
+        copie->conteneur = conteneur;
+        copie->mosaique = mere;
+        copie->ordre.clear();
+        sansRappels(copie->communes);
+        mosaiques.push_back(copie);
+        for (const ElementMosaique& e : elementsMosaique(de, source.identifiant)) {
+            if (e.sorte == Sorte::Mosaique) {
+                if (const auto fille = mosaiqueDe(de, e.identifiant)) copier(*fille, numero);
+            } else if (e.sorte == Sorte::Axe) {
+                auto axe = std::make_shared<Axes>(*cadreDe(de, e.identifiant));
+                axe->identifiant = f.prochainIdentifiant++;
+                axe->conteneur = conteneur;
+                axe->mosaique = numero;
+                sansRappels(axe->communes);
+                for (Serie& s : axe->series) sansRappels(s.communes);
+                axes.push_back(axe);
+            }
         }
-    }
+        return numero;
+    };
+    const int numero = copier(m, mosaique);
+    // Chez une autre mère, elle prend la première tuile, comme un axe.
+    if (&de != &f || mosaique != m.mosaique) mosaiques.front()->tuile = Tuile();
+    f.mosaiques.insert(f.mosaiques.end(), mosaiques.begin(), mosaiques.end());
+    f.axes.insert(f.axes.end(), axes.begin(), axes.end());
     return numero;
 }
 
@@ -454,12 +469,14 @@ namespace {
 FONCTION(fnTiledlayout) {
     std::size_t k = 0;
     Valeur parent;
+    bool parentDonne = false;
     if (!args.empty() && args[0].classe == Classe::Objet) {
         if (!estParent(args[0]))
             erreur("MATLAB:hg:InvalidParent",
                    "The parent of a layout must be a Figure, Panel, Tab, or TiledChartLayout "
                    "object.");
         parent = args[k++];
+        parentDonne = true;
     }
     // « creates a layout in the "flow" configuration » sans argument.
     std::string arrangement = "flow";
@@ -486,11 +503,14 @@ FONCTION(fnTiledlayout) {
     for (std::size_t q = k; q < args.size(); q += 2) {
         if (!estMot(args[q]))
             erreur("MATLAB:hg:InvalidProperty", "Invalid parameter/value pair arguments.");
-        if (enBas(args[q].versTexte()) == "parent") parent = args[q + 1];
+        if (enBas(args[q].versTexte()) == "parent") {
+            parent = args[q + 1];
+            parentDonne = true;
+        }
     }
     int conteneur = 0, mere = 0;
-    const auto f = parent.classe == Classe::Objet ? conteneurDonne(it, parent, conteneur, &mere)
-                                                  : figureCourante(it);
+    const auto f = parentDonne ? conteneurDonne(it, parent, conteneur, &mere)
+                               : figureCourante(it);
     it.figureCourante = f->numero;
     // « If the current figure contains an existing layout or axes, MATLAB
     // replaces it with a new layout. » Ce qu'elle remplace ne part qu'une
@@ -527,12 +547,18 @@ FONCTION(fnTiledlayout) {
 
 // La mosaïque où NEXTTILE avance sans qu'on la nomme : « the tiled chart
 // layout that is in the current figure ». S'il y en a plusieurs, celle de
-// l'axe courant, sinon la dernière créée.
+// l'axe courant, sinon la dernière créée. Celle que MATLIBRE_TUILE_PARTAGEE
+// pose dans une tuile (« bode », « plotmatrix ») n'est à personne : NEXTTILE
+// avance dans celle qui la porte.
 std::shared_ptr<Mosaique> mosaiqueCourante(const Figure& f) {
+    std::shared_ptr<Mosaique> m;
     if (f.axeCourant >= 0 && f.axeCourant < (int)f.axes.size())
         if (const auto& a = f.axes[(std::size_t)f.axeCourant]; a && a->mosaique)
-            if (auto m = mosaiqueDe(f, a->mosaique)) return m;
-    return f.mosaiques.empty() ? nullptr : f.mosaiques.back();
+            m = mosaiqueDe(f, a->mosaique);
+    if (!m && !f.mosaiques.empty()) m = f.mosaiques.back();
+    while (m && m->mosaique && m->communes.marque == "matlibre_tuile_partagee")
+        m = mosaiqueDe(f, m->mosaique);
+    return m;
 }
 
 void rendreCourant(Interpreteur& it, Figure& f, int axe) {
@@ -554,16 +580,6 @@ FONCTION(fnNexttile) {
         m = mosaiqueDesignee(it, args[0]);
         f = figureDe(it, args[0]);
         k = 1;
-    } else {
-        f = figureCourante(it);
-        m = mosaiqueCourante(*f);
-        if (!m) {
-            // « If there is no layout, creates a new layout and configures it
-            // using the 'flow' tile arrangement »
-            const Valeur neuve = it.appeler("tiledlayout", {Valeur::texte("flow")}, 1).at(0);
-            f = figureCourante(it);
-            m = mosaiqueDesignee(it, neuve);
-        }
     }
     Tuile tuile;
     bool donnee = false, etendue = false;
@@ -584,6 +600,17 @@ FONCTION(fnNexttile) {
         erreur("MatLibre:nexttile:InvalidSpan",
                "The span must be a two-element vector of positive integers.");
     if (k < args.size()) erreur("MATLAB:TooManyInputs", "Too many input arguments.");
+    if (!m) {
+        f = figureCourante(it);
+        m = mosaiqueCourante(*f);
+    }
+    if (!m) {
+        // « If there is no layout, creates a new layout and configures it
+        // using the 'flow' tile arrangement »
+        const Valeur neuve = it.appeler("tiledlayout", {Valeur::texte("flow")}, 1).at(0);
+        f = figureCourante(it);
+        m = mosaiqueDesignee(it, neuve);
+    }
 
     if (!donnee) {
         tuile.numero = tuileLibre(*f, *m, tuile.emprise);
@@ -593,9 +620,8 @@ FONCTION(fnNexttile) {
         if (m->arrangement == "fixed" && tuile.bord.empty() &&
             !tuileDansGrille(*m, tuile, {m->lignes, m->colonnes}))
             erreur("MatLibre:nexttile:TileOutOfGrid", "The tile does not fit in the layout.");
-        std::array<int, 2> grille = grilleMosaique(*f, *m);
-        if (m->arrangement == "vertical" || m->arrangement == "flow")
-            grille[0] = std::max(grille[0], tuile.numero);
+        // Une tuile hors de cette grille tombe après toutes les autres.
+        const std::array<int, 2> grille = grilleMosaique(*f, *m);
         std::vector<ElementMosaique> partent;
         for (const ElementMosaique& e : elementsMosaique(*f, m->identifiant)) {
             // « If the tile contains axes, makes them the current axes » : le

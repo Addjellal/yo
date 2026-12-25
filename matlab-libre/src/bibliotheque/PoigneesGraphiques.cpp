@@ -2288,8 +2288,9 @@ FONCTION(fnCopier) {
         auto copie = std::make_shared<Axes>(*de);
         copie->identifiant = f->prochainIdentifiant++;
         copie->conteneur = conteneur;
+        // Deux figures donnent les mêmes numéros à leurs dispositions.
+        if (mere != de->mosaique || f != figureDe(it, source)) quitterMosaique(*copie);
         copie->mosaique = mere;
-        if (mere != de->mosaique) copie->tuile = Tuile();
         // Hors de sa disposition en tuiles, l'axe garde la boîte qu'il y avait.
         if (de->mosaique && !mere)
             imposerPlace(*copie, placeAxe(*figureDe(it, source), *de).boite, true);
@@ -2678,12 +2679,7 @@ bool ecrireParente(Interpreteur& it, const Valeur& p, const std::string& nom, co
                 const PlaceAxe place = placeAxe(*f, *a);
                 imposerPlace(*a, place.boite, true);
             }
-            if (mere != a->mosaique) {
-                a->tuile = a->tuileBarre = a->tuileLegende = Tuile();
-                for (std::string* ou : {&a->positionBarre, &a->positionLegende})
-                    if (*ou == "layout")
-                        *ou = ou == &a->positionBarre ? "eastoutside" : "northeast";
-            }
+            if (mere != a->mosaique) quitterMosaique(*a);
             a->conteneur = conteneur;
             a->mosaique = mere;
             garderPlacesFixes(*f, avantTailles);

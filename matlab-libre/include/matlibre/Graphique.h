@@ -501,8 +501,12 @@ std::vector<std::shared_ptr<Axes>> tousLesCadres(const Figure& f);
 // Ne garde de la figure que l'axe, ou la mosaïque et ce qu'elle porte, à la
 // place qu'il avait ; faux s'il n'y est pas.
 bool isolerCadre(Figure& f, int identifiant);
+// Sort un axe de la sienne : sa barre de couleurs et sa légende, si elles y
+// avaient leur tuile, reviennent à leur place d'office.
+void quitterMosaique(Axes& a);
 // Ne garde des mosaïques et des titres communs que ceux du conteneur donné,
-// comptés depuis ses bords : pour la vue du bureau qui ne montre que lui.
+// comptés depuis ses bords, et donne sa taille à la figure : pour la vue du
+// bureau qui ne montre que lui. À appeler avant d'ôter ses contrôles.
 void garderCadresDe(Figure& f, int conteneur);
 // Ce que ses tuiles portent : un axe, une mosaïque, ou la barre de couleurs
 // ou la légende d'un axe, dont IDENTIFIANT est alors le numéro.

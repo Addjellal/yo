@@ -3,7 +3,6 @@
 // tuiles (pages tiledlayout, nexttile et TiledChartLayout Properties).
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <set>
 #include <type_traits>
 
@@ -33,45 +32,75 @@ void caseTuile(const Mosaique& m, int numero, const std::array<int, 2>& grille, 
     colonne = m.parColonnes ? n / grille[0] : n % grille[1];
 }
 
-// Les cases que prennent les éléments dans cette grille ; faux si l'un n'y
-// tient pas, ou si deux objets y partagent une case sans y être posés l'un
-// sur l'autre exprès (deux axes d'une même tuile).
-bool occuper(const Mosaique& m, const std::vector<Element>& elements,
-             const std::array<int, 2>& grille, bool chevauchement, std::vector<int>& cases) {
-    cases.assign((std::size_t)grille[0] * (std::size_t)grille[1], 0);
+// Ce que couvre un élément : sa première rangée et sa première colonne, puis
+// combien il en prend.
+struct Pave {
+    int debut[2], taille[2], numero;
+};
+
+bool seTouchent(const Pave& a, const Pave& b) {
+    for (int k = 0; k < 2; ++k)
+        if (a.debut[k] >= b.debut[k] + b.taille[k] || b.debut[k] >= a.debut[k] + a.taille[k])
+            return false;
+    return true;
+}
+
+// La dimension que suivent les numéros des tuiles : 1, le long d'une rangée,
+// ou 0, le long d'une colonne. Sa longueur dit seule où tombe une tuile.
+int dimensionSuivie(const Mosaique& m) { return m.parColonnes ? 0 : 1; }
+
+// Les pavés des éléments pour cette longueur-là ; faux si l'un en déborde, ou
+// si deux objets partagent une case sans y être posés l'un sur l'autre exprès
+// (deux axes d'une même tuile).
+bool paver(const Mosaique& m, const std::vector<Element>& elements, int longueur,
+           bool chevauchement, std::vector<Pave>& paves) {
+    const int suivie = dimensionSuivie(m), autre = 1 - suivie;
+    paves.clear();
     for (const Element& e : elements) {
         if (!e.tuile.bord.empty()) continue;
-        if (!tuileDansGrille(m, e.tuile, grille)) return false;
-        int r0, c0;
-        caseTuile(m, e.tuile.numero, grille, r0, c0);
-        for (int r = r0; r < r0 + e.tuile.emprise[0]; ++r)
-            for (int c = c0; c < c0 + e.tuile.emprise[1]; ++c) {
-                int& prise = cases[(std::size_t)r * (std::size_t)grille[1] + (std::size_t)c];
-                if (prise != 0 && prise != e.tuile.numero && !chevauchement) return false;
-                prise = e.tuile.numero;
-            }
+        const int n = std::max(1, e.tuile.numero) - 1;
+        Pave p{{0, 0}, {e.tuile.emprise[0], e.tuile.emprise[1]}, e.tuile.numero};
+        p.debut[suivie] = n % longueur;
+        p.debut[autre] = n / longueur;
+        if (p.debut[suivie] + p.taille[suivie] > longueur) return false;
+        paves.push_back(p);
+    }
+    if (chevauchement) return true;
+    // Deux tuiles d'une seule case et de numéros différents ne se touchent pas.
+    for (const Pave& a : paves) {
+        if (a.taille[0] == 1 && a.taille[1] == 1) continue;
+        for (const Pave& b : paves)
+            if (a.numero != b.numero && seTouchent(a, b)) return false;
     }
     return true;
 }
 
-// La première place vide de cette étendue dans la grille, zéro s'il n'y en a
-// pas : les tuiles se parcourent dans l'ordre de leurs numéros.
-int placeVide(const Mosaique& m, const std::vector<int>& cases, const std::array<int, 2>& grille,
-              const int emprise[2]) {
-    for (int n = 1; n <= grille[0] * grille[1]; ++n) {
-        Tuile t;
-        t.numero = n;
-        std::copy(emprise, emprise + 2, t.emprise);
-        if (!tuileDansGrille(m, t, grille)) continue;
-        int r0, c0;
-        caseTuile(m, n, grille, r0, c0);
-        bool vide = true;
-        for (int r = r0; r < r0 + emprise[0] && vide; ++r)
-            for (int c = c0; c < c0 + emprise[1] && vide; ++c)
-                vide = cases[(std::size_t)r * (std::size_t)grille[1] + (std::size_t)c] == 0;
-        if (vide) return n;
+// La première place vide de cette étendue, dans l'ordre des numéros ; faux
+// s'il n'y en a pas avant FIN rangées (ou colonnes, si on les suit).
+bool placeVide(const Mosaique& m, const std::vector<Pave>& paves, int longueur, int fin,
+               const int emprise[2], int debut[2]) {
+    const int suivie = dimensionSuivie(m), autre = 1 - suivie;
+    std::vector<const Pave*> genent;
+    for (int k = 0; k + emprise[autre] <= fin; ++k) {
+        genent.clear();
+        for (const Pave& p : paves)
+            if (p.debut[autre] < k + emprise[autre] && k < p.debut[autre] + p.taille[autre])
+                genent.push_back(&p);
+        for (int q = 0; q + emprise[suivie] <= longueur;) {
+            int apres = 0;   // la fin de ce qui occupe la place
+            for (const Pave* p : genent)
+                if (p->debut[suivie] < q + emprise[suivie] &&
+                    q < p->debut[suivie] + p->taille[suivie])
+                    apres = std::max(apres, p->debut[suivie] + p->taille[suivie]);
+            if (!apres) {
+                debut[suivie] = q;
+                debut[autre] = k;
+                return true;
+            }
+            q = apres;
+        }
     }
-    return 0;
+    return false;
 }
 
 // La taille de sa boîte en pixels, à peu près : ses textes n'y comptent pas.
@@ -100,55 +129,57 @@ void tailleBoite(const Figure& f, const Mosaique& m, double& largeur, double& ha
 std::array<int, 2> grilleLibre(const Figure& f, const Mosaique& m,
                                const std::vector<Element>& elements, const int* emprise,
                                int& numero) {
-    // Rien ne demande plus de cases que ceci, dans un sens comme dans l'autre.
-    int total = emprise ? emprise[0] * emprise[1] : 0, dernier = 0;
-    int plusLarge = emprise ? emprise[1] : 1, plusHaut = emprise ? emprise[0] : 1;
-    std::map<int, int> aires;   // deux axes d'une même tuile n'en prennent qu'une
+    const int suivie = dimensionSuivie(m), autre = 1 - suivie;
+    std::array<int, 2> moins{emprise ? emprise[0] : 1, emprise ? emprise[1] : 1};
+    // À partir de cette longueur, tout est sur une seule file : allonger
+    // encore n'ajoute que du vide.
+    int fin = 0;
     for (const Element& e : elements) {
         if (!e.tuile.bord.empty()) continue;
-        int& aire = aires[e.tuile.numero];
-        aire = std::max(aire, e.tuile.emprise[0] * e.tuile.emprise[1]);
-        total += e.tuile.emprise[0] * e.tuile.emprise[1];
-        dernier = std::max(dernier, e.tuile.numero);
-        plusLarge = std::max(plusLarge, e.tuile.emprise[1]);
-        plusHaut = std::max(plusHaut, e.tuile.emprise[0]);
+        for (std::size_t k = 0; k < 2; ++k) moins[k] = std::max(moins[k], e.tuile.emprise[k]);
+        fin = std::max(fin, e.tuile.numero - 1 + e.tuile.emprise[suivie]);
     }
-    const int borne = std::max(1, std::max(total, dernier) + std::max(plusLarge, plusHaut));
-    int pleines = emprise ? emprise[0] * emprise[1] : 0;
-    for (const auto& a : aires) pleines += a.second;
+    if (emprise) fin += emprise[suivie];
+    fin = std::max(fin, moins[(std::size_t)suivie]);
+    // « vertical » garde le moins de colonnes, « horizontal » de rangées.
+    const int courte = m.arrangement == "vertical" ? 1 : m.arrangement == "horizontal" ? 0 : -1;
     double largeur = 0, hauteur = 0;
-    tailleBoite(f, m, largeur, hauteur);
-    std::vector<int> cases;
+    if (courte < 0) tailleBoite(f, m, largeur, hauteur);
+    std::vector<Pave> paves;
     std::array<int, 2> meilleure{1, 1};
     double meilleur = INFINITY;
     numero = 0;
     // Une grille où deux objets se chevauchent ne sert que faute de mieux.
     for (const bool chevauchement : {false, true}) {
-        // En dessous de tant de cases, rien ne tient : on ne l'essaie pas.
-        const int moins = chevauchement ? dernier : std::max(dernier, pleines);
-        auto depuis = [&](int autre) { return (moins + autre - 1) / autre; };
-        auto essayer = [&](int rangees, int colonnes) {
-            const std::array<int, 2> grille{rangees, colonnes};
-            if (!occuper(m, elements, grille, chevauchement, cases)) return false;
-            const int place = emprise ? placeVide(m, cases, grille, emprise) : 0;
-            if (emprise && !place) return false;
-            const double aspect = (largeur / colonnes) / std::max(1e-9, hauteur / rangees);
-            const double ecart = std::fabs(std::log(std::max(1e-9, aspect) / ASPECT));
+        for (int longueur = moins[(std::size_t)suivie]; longueur <= fin; ++longueur) {
+            if (!paver(m, elements, longueur, chevauchement, paves)) continue;
+            std::array<int, 2> grille;
+            int& files = grille[(std::size_t)autre];
+            grille[(std::size_t)suivie] = longueur;
+            files = moins[(std::size_t)autre];
+            for (const Pave& p : paves) files = std::max(files, p.debut[autre] + p.taille[autre]);
+            int place = 0;
+            if (emprise) {
+                int debut[2] = {0, 0};
+                placeVide(m, paves, longueur, files + emprise[autre], emprise, debut);
+                files = std::max(files, debut[autre] + emprise[autre]);
+                place = debut[autre] * longueur + debut[suivie] + 1;
+            }
+            double ecart, aspect = ASPECT;
+            if (courte >= 0) {
+                ecart = grille[(std::size_t)courte];
+            } else {
+                aspect = (largeur / grille[1]) / std::max(1e-9, hauteur / grille[0]);
+                ecart = std::fabs(std::log(std::max(1e-9, aspect) / ASPECT));
+            }
             if (ecart < meilleur - 1e-9) {
                 meilleur = ecart;
                 meilleure = grille;
                 numero = place;
+            } else if (courte < 0 && (suivie == 1 ? aspect < ASPECT : aspect > ASPECT)) {
+                break;   // plus long encore, les tuiles s'en écarteraient davantage
             }
-            return true;
-        };
-        if (m.arrangement == "horizontal") {
-            for (int c = std::max(plusLarge, depuis(plusHaut)); c <= borne; ++c)
-                if (essayer(plusHaut, c)) break;
-        } else {
-            const int fin = m.arrangement == "vertical" ? plusLarge : borne;
-            for (int c = plusLarge; c <= fin; ++c)
-                for (int r = std::max(plusHaut, depuis(c)); r <= borne; ++r)
-                    if (essayer(r, c)) break;
+            if (courte == suivie || (courte >= 0 && ecart <= moins[(std::size_t)courte])) break;
         }
         if (std::isfinite(meilleur)) break;
     }
@@ -189,6 +220,13 @@ std::shared_ptr<Axes> titreCommun(const Figure& f, int conteneur) {
     return nullptr;
 }
 
+void quitterMosaique(Axes& a) {
+    a.mosaique = 0;
+    a.tuile = a.tuileBarre = a.tuileLegende = Tuile();
+    if (a.positionBarre == "layout") a.positionBarre = "eastoutside";
+    if (a.positionLegende == "layout") a.positionLegende = "northeast";
+}
+
 bool isolerCadre(Figure& f, int identifiant) {
     const auto cadre = cadreDe(f, identifiant);
     if (!cadre) return false;
@@ -196,7 +234,7 @@ bool isolerCadre(Figure& f, int identifiant) {
     // Il garde sa boîte, hors de la mosaïque qui la lui donnait.
     auto fixer = [&](Axes& a) {
         if (!a.mosaique && !a.cadre) return;
-        a.mosaique = 0;
+        quitterMosaique(a);
         a.positionManuelle = a.boiteImposee = true;
         a.posGauche = place.boite[0];
         a.posBas = place.boite[1];
@@ -235,6 +273,15 @@ bool isolerCadre(Figure& f, int identifiant) {
 }
 
 void garderCadresDe(Figure& f, int conteneur) {
+    if (conteneur) {
+        // La grille d'une disposition 'flow' suit la taille de son conteneur.
+        Axes dedans;
+        dedans.conteneur = conteneur;
+        double taille[2];
+        tailleConteneur(f, dedans, taille);
+        f.largeur = std::max(1, (int)std::lround(taille[0]));
+        f.hauteur = std::max(1, (int)std::lround(taille[1]));
+    }
     auto garder = [&](auto& liste) {
         auto gardes = liste;
         gardes.clear();
@@ -297,12 +344,16 @@ int tuileLibre(const Figure& f, const Mosaique& m, const int emprise[2]) {
         return numero;
     }
     const std::array<int, 2> grille{m.lignes, m.colonnes};
-    std::vector<int> cases;
+    std::vector<Pave> paves;
     std::vector<Element> dedans;   // un objet hors de la grille ne prend rien
     for (const Element& e : elements)
         if (e.tuile.bord.empty() && tuileDansGrille(m, e.tuile, grille)) dedans.push_back(e);
-    occuper(m, dedans, grille, true, cases);
-    return placeVide(m, cases, grille, emprise);
+    const int suivie = dimensionSuivie(m), longueur = grille[(std::size_t)suivie];
+    int debut[2];
+    paver(m, dedans, longueur, true, paves);
+    if (!placeVide(m, paves, longueur, grille[(std::size_t)(1 - suivie)], emprise, debut))
+        return 0;
+    return debut[1 - suivie] * longueur + debut[suivie] + 1;
 }
 
 namespace dessin {

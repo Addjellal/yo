@@ -1967,7 +1967,7 @@ FONCTION(fnSubplot) {
         pose->posBas = cible->posBas;
         pose->posLargeur = cible->posLargeur;
         pose->posHauteur = cible->posHauteur;
-        pose->mosaique = 0;   // il quitte sa disposition en tuiles
+        quitterMosaique(*pose);
         f->axes.push_back(pose);
         f->axeCourant = (int)f->axes.size() - 1;
         poserProprietesAxe(it, poigneeAxesCourants(it), args, k);
