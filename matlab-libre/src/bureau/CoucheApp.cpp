@@ -8,7 +8,6 @@
 #include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
-#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
@@ -23,13 +22,13 @@
 #include <QTabBar>
 #include <QTableWidget>
 #include <QTimer>
-#include <QUrl>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 
 #include "ChampDate.h"
 #include "CoucheControles.h"
+#include "ImagesApp.h"
 #include "PinceauStyle.h"
 #include "TableauApp.h"
 #include "VueFigure.h"
@@ -216,12 +215,8 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             connect(t, &TableauApp::choisies, this, [this, id](const std::vector<double>& s) {
                 envoyerAction(id, "cells", 0, s);
             });
-            // Une page du web, et rien d'autre : ni fichier ni programme.
-            connect(t, &TableauApp::lien, this, [](const QString& adresse) {
-                const QUrl url(adresse);
-                if (url.scheme() == "http" || url.scheme() == "https")
-                    QDesktopServices::openUrl(url);
-            });
+            connect(t, &TableauApp::lien, this,
+                    [](const QString& adresse) { ouvrirAdresse(adresse, false); });
             connect(t, &TableauApp::editionFinie, this, [this, ici] {
                 Entree* e = ici();
                 if (e && e->widget && e->revisionVue != e->modele.revision) poserValeurs(*e);
@@ -260,6 +255,21 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
                 envoyerValeur(id, {jour});
             });
             return d;
+        }
+        case GenreControle::AppImage:
+        case GenreControle::AppLien: {
+            CliquableApp* w;
+            if (c.genre == GenreControle::AppImage) w = new ImageApp(parent);
+            else w = new LienApp(parent);
+            // L'adresse s'ouvre, puis le rappel part (pages Image et Hyperlink).
+            connect(w, &CliquableApp::clique, this, [this, id](const QString& adresse) {
+                ouvrirAdresse(adresse, true);
+                EvenementControle e;
+                e.figure = figure_;
+                e.controle = id;
+                emit evenement(e);
+            });
+            return w;
         }
         case GenreControle::AppDialogue: {
             auto* b = new BoiteApp(c, parent);
@@ -420,7 +430,11 @@ void CoucheControles::poserApparenceApp(Entree& e) {
         z->setPlaceholderText(QString::fromStdString(c.app.indication));
         z->setReadOnly(!c.app.editable);
     }
-    w->setToolTip(QString::fromStdString(c.infobulle));
+    // « When Tooltip is set to '' [...] the component displays a message with
+    // the value of URL » (page Hyperlink).
+    w->setToolTip(QString::fromStdString(
+        c.genre == GenreControle::AppLien && c.infobulle.empty() ? c.app.adresse
+                                                                 : c.infobulle));
     w->setProperty("etiquette", QString::fromStdString(c.etiquette));   // Tag, pour les tests
     w->setEnabled(c.actif == "on");
 }

@@ -41,6 +41,9 @@ Valeur tableauPoignees(const std::vector<Valeur>& elements);
 ValeursInterface& valeursDe(Figure& f);
 ValeursControle& valeursDe(Figure& f, int identifiant);
 std::string texteOuErreur(const Valeur& v, const std::string& nom);
+// Celui des mots PERMIS que V donne à la propriété NOM, en minuscules.
+std::string choix(const Valeur& v, const std::string& nom,
+                  const std::vector<const char*>& permis);
 std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune = false);
 // La valeur gardée telle quelle d'une propriété, ou nul.
 const Valeur* autreValeur(const Figure& f, int identifiant, const char* nom);
@@ -146,6 +149,21 @@ bool ecrireDate(Interpreteur& it, Figure& f, Controle& c, const std::string& nom
 bool gesteDate(Interpreteur& it, Controle& c, const EvenementControle& e);
 // Les jours que porte V si c'est une date, pour simuler ce geste.
 std::vector<double> joursChoisis(Interpreteur& it, const Valeur& v);
+
+// --- de ImagesApp.cpp : « uiimage » et « uihyperlink » ---------------------
+
+// Les pixels d'un tableau d'image, en couleurs ou en gris.
+std::shared_ptr<const PixelsApp> pixelsOuErreur(const Valeur& v, const std::string& nom);
+// Le chemin entier d'un fichier d'image, cherché aussi sur le chemin de
+// recherche ; vide s'il n'existe pas.
+std::string fichierImage(Interpreteur& it, const std::string& nom);
+bool estImageOuLien(GenreControle g);
+bool lireImageLien(const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireImageLien(Interpreteur& it, Figure& f, Controle& c, const std::string& nom,
+                     const Valeur& v);
+// Un clic : le rappel part, et le lien est suivi.
+void executerEvenementImageLien(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                                const EvenementControle& e);
 
 // --- de MenusApp.cpp : « uimenu » et « uicontextmenu » ---------------------
 

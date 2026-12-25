@@ -1120,9 +1120,9 @@ diffère, ou que ces pages ne disent pas :
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
 `uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
 `uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
-`uimenu`, `uicontextmenu`, `open`, `uialert` et `uiconfirm` suivent les
-pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent
-pas :
+`uimenu`, `uicontextmenu`, `open`, `uiimage`, `uihyperlink`, `uialert` et
+`uiconfirm` suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que
+ces pages ne disent pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1260,6 +1260,22 @@ pas :
     clics droits, non le clic gauche sur un axe ou une courbe ;
   - les noms de classe d'`InteractionInformation` ne sont pas donnés
     (`matlab.ui.eventdata.TableInteraction`... ici, à vérifier).
+- **Image** (`uiimage`) et **lien** (`uihyperlink`) :
+  - un fichier introuvable donné à `ImageSource` se refuse ; la page ne dit
+    pas ce que MATLAB en fait. Un fichier SVG s'accepte, mais ne se montre que
+    si Qt a son greffon SVG : sinon l'image d'office le remplace ;
+  - l'image d'office (`ImageSource` vide) est un dessin à nous ;
+  - un nombre non entier d'un tableau se lit entre 0 et 1, un `uint8` entre 0
+    et 255 ; `NaN` laisse voir le fond ;
+  - `FontColor` d'un lien vaut le bleu de l'image de sa page, `[0 0.4 0.7961]` :
+    son texte annonce `[0.1294 0.1294 0.1294]`, un gris que ses images
+    démentent. `VisitedColor` vaut `[0.5020 0 0.5020]` (« The default color is
+    purple », sans chiffre) ;
+  - un lien suivi le reste, même si son `URL` change ;
+  - toute la place du composant se clique, non le seul dessin ou le seul
+    texte ;
+  - seules s'ouvrent les adresses `http:`, `https:`, `file:` et `mailto:`,
+    celles que montrent les pages ; le rappel part dans tous les cas.
 - **Défilement** (`Scrollable`, `scroll`, `isInScrollView`) :
   - une barre mesure 12 pixels, prise sur ce que montre le conteneur ; une
     piste `'1x'` d'une grille lui laisse sa place. Les pages n'en donnent
@@ -1278,8 +1294,7 @@ pas :
   sans extension aussi (la page n'en dit rien). `open(cm,x,y)` compte ses
   pixels comme le `CurrentPoint` de son exemple : depuis le bas de ce qui
   défile, si la fenêtre défile.
-- **Absents** : `uicolorpicker`, `uihyperlink`, `uihtml`, `uiimage`,
-  `uitoolbar`, `uiprogressdlg` ; `ClickedFcn` et `DoubleClickedFcn` (sauf
+- **Absents** : `uicolorpicker`, `uihtml`, `uitoolbar`, `uiprogressdlg` ; `ClickedFcn` et `DoubleClickedFcn` (sauf
   d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels, les
   interprètes `'latex'` et `'tex'` (sauf dans un style).
 

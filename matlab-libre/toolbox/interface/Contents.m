@@ -44,6 +44,8 @@
 %   uimenu         - Menu en haut d'une figure, ou ligne d'un menu
 %   uicontextmenu  - Menu qui s'ouvre d'un clic droit
 %   open           - Ouvre un menu contextuel, ou un fichier
+%   uiimage        - Image, à montrer ou à cliquer
+%   uihyperlink    - Lien vers une page
 %   uigauge        - Cadran
 %   uilamp         - Voyant
 %

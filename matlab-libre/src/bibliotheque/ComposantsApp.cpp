@@ -216,6 +216,14 @@ const ModeleApp MODELES[] = {
      "BackgroundColor DisabledDates DisabledDaysOfWeek DisplayFormat Editable Label Limits"
      " Placeholder Value ValueChangedFcn" PROPRIETES_TEXTE PROPRIETES_GESTE
          PROPRIETES_COMMUNES},
+    {GenreControle::AppImage, "", "uiimage", "matlab.ui.control.Image",
+     {100, 100, 100, 100},
+     "AltText BackgroundColor HorizontalAlignment ImageClickedFcn ImageSource Label ScaleMethod"
+     " URL VerticalAlignment" PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppLien, "", "uihyperlink", "matlab.ui.control.Hyperlink",
+     {100, 100, 70, 22},
+     "BackgroundColor HorizontalAlignment HyperlinkClickedFcn Label Text URL VerticalAlignment"
+     " VisitedColor WordWrap" PROPRIETES_TEXTE PROPRIETES_GESTE PROPRIETES_COMMUNES},
     {GenreControle::AppMenu, "", "uimenu", "matlab.ui.container.Menu", {0, 0, 0, 0},
      "Accelerator BeingDeleted BusyAction Checked Children ContextMenu CreateFcn DeleteFcn"
      " Enable ForegroundColor HandleVisibility Interruptible MenuSelectedFcn Parent Separator"
@@ -297,9 +305,8 @@ std::vector<std::string> textesDe(Interpreteur& it, const Valeur& v, const std::
 
 }  // namespace controles
 
-namespace {
+namespace controles {
 
-// Le premier de deux textes que NOM accepte, en minuscules.
 std::string choix(const Valeur& v, const std::string& nom,
                   const std::vector<const char*>& permis) {
     const std::string t = minuscules(texteOuErreur(v, nom));
@@ -310,10 +317,6 @@ std::string choix(const Valeur& v, const std::string& nom,
     }
     refuser(nom, "specify " + liste + ".");
 }
-
-}  // namespace
-
-namespace controles {
 
 std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune) {
     std::string couleur = couleurDepuisValeur(v);
@@ -649,6 +652,7 @@ Taille tailleNaturelle(const Controle& c, const Enfants& enfants) {
     const double* defaut = nullptr;
     if (estComposantApp(c.genre)) defaut = modeleDe(c).position;
     switch (c.genre) {
+        case GenreControle::AppLien:
         case GenreControle::AppEtiquette: return {std::ceil(texte) + 1, hauteur};
         case GenreControle::AppBouton:
         case GenreControle::AppBascule:
@@ -995,6 +999,9 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
         case GenreControle::AppContexte: return {"ContextMenuOpeningFcn", "Children"};
         case GenreControle::AppDate:
             return {"Value", "DisplayFormat", "Limits", "ValueChangedFcn", "Position"};
+        case GenreControle::AppImage: return {"ImageSource", "ImageClickedFcn", "Position"};
+        case GenreControle::AppLien:
+            return {"Text", "URL", "HyperlinkClickedFcn", "Position"};
         default: return {"Position"};
     }
 }
@@ -1313,6 +1320,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
     if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
     if (estMenu(c.genre) && lireMenu(f, c, nom, sortie)) return true;
+    if (estImageOuLien(c.genre) && lireImageLien(c, nom, sortie)) return true;
     if (nom == "StyleConfigurations") return rendre(lireStyles(it, f, c));
     if (c.genre == GenreControle::AppTableau && lireTableau(f, c, nom, sortie)) return true;
     if (nom == "Children") {
@@ -1465,7 +1473,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
         {"IconAlignment", "left"},    {"InputType", "text"},      {"Scrollable", "off"},
         {"AutoResizeChildren", "on"}, {"Tooltip", ""},
         {"Icon", ""},                 {"ColumnWidth", "auto"},    {"RowStriping", "on"},
-        {"ColumnName", "numbered"},   {"RowName", "numbered"}};
+        {"ColumnName", "numbered"},   {"RowName", "numbered"},    {"ImageSource", ""}};
     if (nom == "ContextMenu") return rendre(poigneeVide());
     auto d = defauts.find(nom);
     if (d != defauts.end()) return rendre(Valeur::texte(d->second));
@@ -1677,6 +1685,7 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (c->genre == GenreControle::AppArbre && ecrireArbre(f, identifiant, nom, v)) return;
     if (c->genre == GenreControle::AppDate && ecrireDate(it, f, *c, nom, v)) return;
     if (estMenu(c->genre) && ecrireMenu(f, identifiant, nom, v)) return;
+    if (estImageOuLien(c->genre) && ecrireImageLien(it, f, *c, nom, v)) return;
     if (c->genre == GenreControle::AppTableau && ecrireTableau(it, f, identifiant, nom, v))
         return;
     if (nom == "ContextMenu") {
@@ -2295,6 +2304,10 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
         executerEvenementTableau(it, f, e);
         return;
     }
+    if (estImageOuLien(c->genre)) {
+        executerEvenementImageLien(it, f, e);
+        return;
+    }
     if (c->genre == GenreControle::AppBouton) {
         lancerRappelApp(it, e.figure, identifiant, "ButtonPushedFcn", source,
                         donneesEvenement("matlab.ui.eventdata.ButtonPushedData", source,
@@ -2533,6 +2546,8 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             break;
         case GenreControle::AppRadio: c.chaine = {"Radio Button"}; break;
         case GenreControle::AppEtiquette: c.chaine = {"Label"}; break;
+        case GenreControle::AppImage: c.alignement = "center"; break;
+        case GenreControle::AppLien: c.chaine = {"Hyperlink"}; break;
         case GenreControle::AppCase: c.chaine = {"Check Box"}; break;
         case GenreControle::AppSaisie: c.chaine = {""}; break;
         case GenreControle::AppZoneTexte: c.chaine = {""}; c.app.retourLigne = true; break;
