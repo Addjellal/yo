@@ -240,6 +240,49 @@ assert(isfield(s, 'SelectedNodes') && isequal(s.Children, n(1)));
 close all force
 assert(~isvalid(n(1)) && ~isvalid(t));
 
+% Un nœud coché passe dans un autre arbre : ses nouveaux parents le comptent.
+f = uifigure;
+t = uitree(f, 'checkbox');
+u = uitree(f, 'checkbox');
+a = uitreenode(t, 'Text', 'a');
+b = uitreenode(t, 'Text', 'b');
+p = uitreenode(u, 'Text', 'p');
+c = uitreenode(p, 'Text', 'c');
+t.CheckedNodes = [a; b];
+v = uitreenode(u, 'Text', 'v');
+b.Parent = v;
+assert(isequal(u.CheckedNodes, [v; b]) || isequal(u.CheckedNodes, [b; v]), ...
+       'tous les enfants de v sont coches');
+b.Parent = t;
+delete(v);
+a.Parent = p;
+assert(isequal(u.CheckedNodes, a) && isequal(t.CheckedNodes, b), 'p ne l''est qu''en partie');
+delete(c);
+assert(numel(u.CheckedNodes) == 2, 'p l''est : son seul enfant est coche');
+q = uitreenode(u, 'Text', 'q');
+r = uitreenode(q, 'Text', 'r');
+move(b, r);
+delete(r);
+assert(numel(u.CheckedNodes) == 4);
+s = uitreenode(uitreenode(u, 'Text', 's'), 'Text', 'enfant').Parent;
+a.Parent = s;
+s.Children(1).Parent = p;
+assert(any(arrayfun(@(n) isequal(n, s), u.CheckedNodes)), 'il ne reste que le coche');
+
+% Un nœud d'une fenêtre fermée n'en désigne pas un autre de même numéro.
+g = uifigure;
+v = uitree(g);
+m = uitreenode(v);
+n = uitreenode(m);
+close(g);
+h = uifigure;
+w = uitree(h);
+x = uitreenode(w);
+y = uitreenode(x);
+refuse(@() expand([x m]));
+refuse(@() expand(m));
+close all force
+
 disp('uitree : toutes les verifications passent');
 
 function geste(h, varargin)
