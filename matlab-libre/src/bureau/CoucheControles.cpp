@@ -24,6 +24,7 @@
 #include <memory>
 #include <set>
 
+#include "VueFigure.h"
 #include "WidgetsApp.h"
 
 using namespace matlibre;
@@ -468,6 +469,7 @@ QRect CoucheControles::zoneInterieure(QWidget* conteneur) const {
 void CoucheControles::disposer() {
     if (application_) {
         disposerApp();
+        placerVuesConteneurs();
         return;
     }
     std::vector<int> ordre;
@@ -519,6 +521,69 @@ void CoucheControles::disposer() {
             s->setInvertedControls(vertical);
         }
     }
+    placerVuesConteneurs();
+}
+
+void CoucheControles::placerVuesConteneurs() {
+    for (auto& kv : vuesConteneurs_) {
+        auto e = entrees_.find(kv.first);
+        if (!kv.second || e == entrees_.end() || !e->second.widget) continue;
+        QWidget* w = e->second.widget;
+        QRect zone = zoneInterieure(w);
+        if (application_) {
+            const RectangleApp z = zoneConteneur(e->second.modele, w->width(), w->height());
+            zone = QRectF(z.x, w->height() - z.y - z.hauteur, z.largeur, z.hauteur).toRect();
+        }
+        kv.second->setGeometry(zone);
+    }
+}
+
+void CoucheControles::poserAxesConteneurs(const Figure& figure) {
+    std::map<int, std::vector<std::shared_ptr<Axes>>> portes;
+    int courant = -1, conteneurCourant = 0;
+    for (std::size_t k = 0; k < figure.axes.size(); ++k) {
+        const auto& a = figure.axes[k];
+        if (!a || a->application || a->conteneur == 0) continue;
+        auto& siens = portes[a->conteneur];
+        if ((int)k == figure.axeCourant) {
+            courant = (int)siens.size();
+            conteneurCourant = a->conteneur;
+        }
+        // Dans cette vue, l'axe se compte depuis ses bords.
+        siens.push_back(std::make_shared<Axes>(*a));
+        siens.back()->conteneur = 0;
+    }
+    for (auto it = vuesConteneurs_.begin(); it != vuesConteneurs_.end();) {
+        if (it->second && portes.count(it->first)) {
+            ++it;
+            continue;
+        }
+        if (it->second) it->second->deleteLater();
+        it = vuesConteneurs_.erase(it);
+    }
+    for (auto& kv : portes) {
+        auto e = entrees_.find(kv.first);
+        if (e == entrees_.end() || !e->second.widget) continue;
+        auto& vue = vuesConteneurs_[kv.first];
+        if (!vue) {
+            vue = new VueFigure(e->second.widget);
+            vue->setMinimumSize(0, 0);
+            vue->setObjectName(QStringLiteral("axes_%1").arg(kv.first));
+            emit vueCreee(vue);
+            vue->show();
+        }
+        vue->lower();
+        FigureCopiee seule;
+        seule.numero = figure.numero;
+        seule.contenu = true;
+        seule.figure = figure;
+        seule.figure.controles.clear();
+        seule.figure.axes = kv.second;
+        seule.figure.axeCourant = kv.first == conteneurCourant ? courant : 0;
+        seule.figure.couleur = fondDe(e->second.modele, figure.couleur);
+        vue->definirFigure(seule);
+    }
+    placerVuesConteneurs();
 }
 
 void CoucheControles::appliquer(const Figure& figure) {
@@ -613,6 +678,7 @@ void CoucheControles::appliquer(const Figure& figure) {
     } while (faits.size() != avant && faits.size() < figure.controles.size());
     disposer();
     poserAxesApp(figure);
+    poserAxesConteneurs(figure);
 }
 
 // Un widget qui s'en va sort de la liste des inactifs, ses enfants avec

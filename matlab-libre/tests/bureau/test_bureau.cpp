@@ -1284,7 +1284,67 @@ int main(int argc, char** argv) {
                      return !fenetre.occupe() && bouton(17, QStringLiteral("Dedans")) != nullptr;
                  }),
                  "un panneau deplace garde ses enfants, et le bureau ne plante pas");
-        envoyer(fenetre, QStringLiteral("close([11 12 13 14 15 17]); figure(1);"));
+
+        // Des axes dans un panneau (axes(p), subplot(...,'Parent',p)) : une
+        // vue dans le panneau, sous ses controles ; celle de la figure ne les
+        // peint pas. Les outils de la barre valent pour les deux.
+        envoyer(fenetre, QStringLiteral(
+            "fr = figure(18); pr = uipanel(fr, 'Position', [.5 0 .5 1]); "
+            "uicontrol(pr, 'String', 'Dessus'); ar = axes(pr); plot(ar, 1:3); "
+            "subplot(1, 2, 1); plot(1:5);"));
+        auto vueAxes = [&]() -> VueFigure* {
+            FenetreFigure* f = fenetreFigure(18);
+            if (!f) return nullptr;
+            for (VueFigure* v : f->vue()->findChildren<VueFigure*>())
+                if (v->objectName().startsWith(QLatin1String("axes_"))) return v;
+            return nullptr;
+        };
+        verifier(attendre([&] { return !fenetre.occupe() && vueAxes() != nullptr; }),
+                 "l'axe d'un panneau a sa vue");
+        if (VueFigure* v = vueAxes()) {
+            VueFigure* toute = fenetreFigure(18)->vue();
+            auto peindre = [](VueFigure* quoi) {
+                QImage image(quoi->size(), QImage::Format_ARGB32);
+                quoi->render(&image);
+            };
+            peindre(toute);
+            peindre(v);
+            verifier(toute->cadres().size() == 1 && v->cadres().size() == 1,
+                     "chaque vue peint ses axes, et ceux-la seulement");
+            verifier(v->mapTo(toute, QPoint(0, 0)).x() >= toute->width() / 2 - 2 &&
+                         v->width() <= toute->width() / 2,
+                     "la vue tient dans le panneau");
+            QPushButton* dessus = bouton(18, QStringLiteral("Dessus"));
+            verifier(dessus && dessus->parentWidget() == v->parentWidget() &&
+                         v->parentWidget()->childAt(dessus->geometry().center()) == dessus,
+                     "le controle du panneau reste devant l'axe");
+            if (QAction* loupe = fenetreFigure(18)->findChild<QAction*>(
+                    QStringLiteral("zoom-avant"))) {
+                loupe->setChecked(true);
+                verifier(v->cursor().shape() == Qt::CrossCursor &&
+                             toute->cursor().shape() == Qt::CrossCursor,
+                         "l'outil vaut pour les axes du panneau aussi");
+                loupe->setChecked(false);
+            }
+            if (const char* capture = std::getenv("MATLIBRE_CAPTURE_PANNEAU"))
+                fenetreFigure(18)->grab().save(QString::fromLocal8Bit(capture));
+            // Position changee : la vue se repeint.
+            if (!v->cadres().empty()) {
+                const double avant = v->cadres()[0].gauche;
+                envoyer(fenetre, QStringLiteral("ar.Position(1) = 0.4; ar.Position(3) = 0.5;"));
+                verifier(attendre([&] {
+                             if (fenetre.occupe() || !vueAxes()) return false;
+                             peindre(vueAxes());
+                             return vueAxes()->cadres().size() == 1 &&
+                                    vueAxes()->cadres()[0].gauche > avant + 20;
+                         }),
+                         "Position ecrite deplace l'axe a l'ecran");
+            }
+        }
+        envoyer(fenetre, QStringLiteral("delete(ar);"));
+        verifier(attendre([&] { return !fenetre.occupe() && vueAxes() == nullptr; }),
+                 "l'axe supprime, sa vue s'en va");
+        envoyer(fenetre, QStringLiteral("close([11 12 13 14 15 17 18]); figure(1);"));
         verifier(attendre([&] { return !fenetre.occupe(); }), "le bureau est libre");
     }
 

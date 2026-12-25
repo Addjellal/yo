@@ -369,6 +369,19 @@ void CoucheControles::poserApparenceApp(Entree& e) {
     w->setEnabled(c.actif == "on");
 }
 
+// Le fond autour des axes de C : le sien, ou celui de ce qui le porte.
+std::string CoucheControles::fondDe(const Controle& c, const std::string& figure) const {
+    std::string fond = c.couleurFond;
+    for (int p = c.parent; p != 0 && (fond.empty() || fond == "none");) {
+        const auto parent = entrees_.find(p);
+        if (parent == entrees_.end()) break;
+        fond = parent->second.modele.couleurFond;
+        if (fond.empty()) fond = "#F5F5F5";
+        p = parent->second.modele.parent;
+    }
+    return fond.empty() || fond == "none" ? figure : fond;
+}
+
 // L'axe d'« uiaxes », dans une vue à lui : celle des figures, avec sa loupe,
 // son déplacement et ses bulles.
 void CoucheControles::poserAxesApp(const Figure& figure) {
@@ -390,16 +403,7 @@ void CoucheControles::poserAxesApp(const Figure& figure) {
                 seule.figure.axes.push_back(copie);
             }
         seule.figure.axeCourant = 0;
-        // Le fond autour de l'axe : le sien, ou celui de ce qui le porte.
-        std::string fond = kv.second.modele.couleurFond;
-        for (int p = kv.second.modele.parent; p != 0 && (fond.empty() || fond == "none");) {
-            auto parent = entrees_.find(p);
-            if (parent == entrees_.end()) break;
-            fond = parent->second.modele.couleurFond;
-            if (fond.empty()) fond = "#F5F5F5";
-            p = parent->second.modele.parent;
-        }
-        seule.figure.couleur = fond.empty() || fond == "none" ? figure.couleur : fond;
+        seule.figure.couleur = fondDe(kv.second.modele, figure.couleur);
         vue->definirFigure(seule);
     }
 }
