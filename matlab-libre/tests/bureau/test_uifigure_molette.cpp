@@ -1,5 +1,7 @@
 // test_uifigure_molette.cpp — « uiknob » et le curseur a deux pouces au
 // bureau, sans ecran : les tourner, les tirer, et ce que les rappels recoivent.
+#include <cmath>
+
 #include "BancUifigure.h"
 #include "Theme.h"
 #include "WidgetsApp.h"
@@ -66,6 +68,19 @@ int main(int argc, char** argv) {
     b.verifier(d->valeur() == 4, "et s'arrete a la derniere");
     b.envoyer("d.Items = {'a', 'b'}; d.Value = 'b';");
     b.verifier(Banc::attendre([&] { return d->valeur() == 2; }), "d'autres Items se montrent");
+    // De l'une a l'autre par le haut ; par le bas, il bute.
+    const QPointF milieu = QRectF(d->rect()).center();
+    auto autour = [&](double degres) {
+        const double a = degres * 3.14159265358979 / 180;
+        return milieu + 30 * QPointF(std::cos(a), -std::sin(a));
+    };
+    Banc::souris(d, QEvent::MouseButtonPress, autour(-45));
+    for (int a : {-80, 260, 225}) Banc::souris(d, QEvent::MouseMove, autour(a));
+    b.verifier(d->valeur() == 2, "deux positions : par le bas, il bute");
+    for (int a : {-45, 0, 45, 85, 95, 150}) Banc::souris(d, QEvent::MouseMove, autour(a));
+    b.verifier(d->valeur() == 1, "deux positions : par le haut, il passe");
+    Banc::souris(d, QEvent::MouseButtonRelease, autour(150));
+    b.verifier(b.ecrit("<choix a>"), "et le dit");
 
     // --- deux pouces ----------------------------------------------------------------
     Banc::souris(r, QEvent::MouseButtonPress, r->point(24));
@@ -83,6 +98,28 @@ int main(int argc, char** argv) {
     b.verifier(Banc::attendre([&] {
                    return r->pouces() == std::vector<double>({10, 30});
                }), "r.Value les place");
+    // Deux pouces au meme endroit : le mouvement dit lequel part.
+    for (int bout : {0, 100}) {
+        b.envoyer(bout ? "r.Value = [100 100];" : "r.Value = [0 0];");
+        Banc::attendre([&] { return r->pouces() == std::vector<double>(2, bout); });
+        Banc::souris(r, QEvent::MouseButtonPress, r->point(bout));
+        Banc::souris(r, QEvent::MouseMove, r->point(50));
+        Banc::souris(r, QEvent::MouseButtonRelease, r->point(50));
+        b.verifier(r->pouces() == (bout ? std::vector<double>({50, 100})
+                                        : std::vector<double>({0, 50})),
+                   bout ? "confondus en haut, le premier descend"
+                        : "confondus en bas, le second monte");
+    }
+    // Revenir au depart sans lacher : ValueChangingFcn le dit.
+    b.ecrit("<plage 50-100>");
+    Banc::souris(r, QEvent::MouseButtonPress, r->point(50));
+    Banc::souris(r, QEvent::MouseMove, r->point(35));
+    b.verifier(b.ecrit("<tire 35-100>"), "le pouce s'ecarte");
+    const int retours = b.fois("<tire 50-100>");
+    Banc::souris(r, QEvent::MouseMove, r->point(50));
+    b.verifier(Banc::attendre([&] { return b.fois("<tire 50-100>") == retours + 1; }),
+               "revenir au depart se dit aussi");
+    Banc::souris(r, QEvent::MouseButtonRelease, r->point(50));
     b.envoyer("close(f);");
     b.verifier(Banc::attendre([&] { return b.fenetre("Molettes") == nullptr; }),
                "la fenetre se ferme");

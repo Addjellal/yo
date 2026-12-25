@@ -154,18 +154,28 @@ void CurseurApp::mousePressEvent(QMouseEvent* e) {
         if (b < a || (b == a && v > pouces_[(std::size_t)j])) k = j;
     }
     tenu_ = dernier_ = k;
-    mener(k, v);
-    emit change(pouces_, true);
+    if (mener(k, v)) emit change(pouces_, true);
+    // Sur deux pouces confondus, c'est le mouvement qui dira lequel part.
+    hesite_ = pouces_.size() > 1 && pouces_[0] == pouces_[1] && v == pouces_[0];
+}
+
+bool CurseurApp::tirer(double v) {
+    if (hesite_ && v != pouces_[0]) {
+        tenu_ = dernier_ = v > pouces_[0] ? 1 : 0;
+        hesite_ = false;
+    }
+    return mener(tenu_, v);
 }
 
 void CurseurApp::mouseMoveEvent(QMouseEvent* e) {
-    if (tenu() && mener(tenu_, valeurSous(e->position()))) emit change(pouces_, true);
+    if (tenu() && tirer(valeurSous(e->position()))) emit change(pouces_, true);
 }
 
 void CurseurApp::mouseReleaseEvent(QMouseEvent* e) {
     if (!tenu() || e->button() != Qt::LeftButton) return;
-    mener(tenu_, valeurSous(e->position()));
+    tirer(valeurSous(e->position()));
     tenu_ = -1;
+    hesite_ = false;
     emit change(pouces_, false);
 }
 
@@ -179,6 +189,7 @@ void CurseurApp::keyPressEvent(QKeyEvent* e) {
     }
     // Un pas de Step ; un centième de l'étendue quand il est automatique,
     // sinon une flèche ne se verrait pas.
+    if (pouces_.size() > 1 && pouces_[0] == pouces_[1]) dernier_ = sens > 0 ? 1 : 0;
     const double pas = c_.app.pasManuel ? c_.app.pas : (c_.maximum - c_.minimum) / 100;
     if (mener(dernier_, accrocher(c_, pouces_[(std::size_t)dernier_] + sens * pas)))
         emit change(pouces_, false);
@@ -223,12 +234,15 @@ QPointF MoletteApp::point(double v) const {
     return corps().center() + QPointF(r * std::cos(a), -r * std::sin(a));
 }
 
-double MoletteApp::valeurSous(const QPointF& p) const {
+double MoletteApp::angleSous(const QPointF& p) const {
     const QPointF d = p - corps().center();
-    // De -90 (le bas, d'où l'on part vers la gauche) à 270 : le secteur vide,
-    // en bas, se partage entre les deux bouts.
-    double a = std::atan2(-d.y(), d.x()) * 180 / PI;
-    if (a < -90) a += 360;
+    const double a = std::atan2(-d.y(), d.x()) * 180 / PI;
+    return a < -90 ? a + 360 : a;
+}
+
+double MoletteApp::valeurSous(const QPointF& p) const {
+    // Le secteur vide, en bas, se partage entre les deux bouts.
+    const double a = angleSous(p);
     const double t = std::min(1.0, std::max(0.0, (DEPART - a) / (DEPART - ARRIVEE)));
     if (positions()) return 1 + std::floor(t * ((double)nombre() - 1) + 0.5);
     return accrocher(c_, c_.minimum + t * (c_.maximum - c_.minimum));
@@ -297,16 +311,20 @@ void MoletteApp::tourner(double v, bool enCours) {
 void MoletteApp::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
     tenu_ = true;
-    tourner(valeurSous(e->position()), true);
+    tenuA_ = angleSous(e->position());
+    const double v = valeurSous(e->position());
+    if (v != valeur_) tourner(v, true);
 }
 
 void MoletteApp::mouseMoveEvent(QMouseEvent* e) {
     if (!tenu_) return;
-    const double v = valeurSous(e->position());
     // Le bouton bute à ses deux bouts : il ne saute pas de l'un à l'autre par
-    // le bas.
-    if (std::fabs(angle(v) - angle(valeur_)) > 180 || v == valeur_) return;
-    tourner(v, true);
+    // le bas. C'est la main qui compte : deux positions sont à 270 degrés.
+    const double a = angleSous(e->position());
+    if (std::fabs(a - tenuA_) > 180) return;
+    tenuA_ = a;
+    const double v = valeurSous(e->position());
+    if (v != valeur_) tourner(v, true);
 }
 
 void MoletteApp::mouseReleaseEvent(QMouseEvent* e) {
