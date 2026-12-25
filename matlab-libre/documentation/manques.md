@@ -1057,9 +1057,8 @@ diffère, ou que ces pages ne disent pas :
   'none' retire menu et barres (les boîtes standard). Une figure à
   contrôles garde sa barre d'outils (`ToolBar` 'auto' la retirait dans
   MATLAB d'après des témoignages anciens, non vérifiés).
-- **Absents** : `uimenu`, `uicontextmenu`, des axes dans un onglet ou un
-  `uipanel`, `KeyPressFcn` et `ButtonDownFcn` (acceptés, jamais
-  appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
+- **Absents** : `KeyPressFcn`, `ButtonDownFcn` et `WindowButtonDownFcn`
+  (acceptés, jamais appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
   `msgbox` (acceptée, non dessinée), `WindowStyle` 'modal' d'une boîte
   (non modale à l'écran). Le SVG et `print` ne dessinent pas les
   contrôles.
@@ -1076,9 +1075,11 @@ diffère, ou que ces pages ne disent pas :
 `'numeric'`), `uicheckbox`, `uidropdown`, `uilistbox`, `uislider`,
 `uispinner`, `uitextarea`, `uiswitch`, `uibuttongroup` avec `uiradiobutton`
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
-`uiaxes`, `uigauge`, `uilamp`, `uitable`, `uialert` et `uiconfirm` suivent
-les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne
-disent pas :
+`uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
+`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
+`uimenu`, `uicontextmenu`, `open`, `uialert` et `uiconfirm` suivent les
+pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent
+pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1120,14 +1121,118 @@ disent pas :
   ferme la fenêtre pendant la question ; la page ne le dit pas.
 - **Un rappel plus lent que la souris** : `ValueChangingFcn` reçoit alors la
   dernière valeur du curseur, non toutes celles qu'il a traversées.
-- **`uitable`** montre ses données sans les laisser corriger :
-  `ColumnEditable`, `CellEditCallback` et la sélection n'ont pas d'effet.
-- **Absents** : le curseur `'range'`, `uitree`, `uidatepicker`,
-  `uicolorpicker`, `uiknob`, `uihyperlink`, `uihtml`, `uiimage`,
-  `uitoolbar`, `uimenu`, `uiprogressdlg`, `uistyle` ; `ClickedFcn`,
-  `DoubleClickedFcn`, `DropDownOpeningFcn` ; les icônes données en pixels,
-  les interprètes `'latex'` et `'tex'` ; le défilement (`Scrollable`
-  s'accepte, sans effet).
+- **`uitable`** :
+  - `ColumnSortable` et `ColumnRearrangeable` se gardent sans effet : on ne
+    trie ni ne déplace une colonne à l'écran. `DisplayData` et
+    `DisplaySelection` valent donc `Data` et `Selection` ;
+  - `ColumnFormat` `'numeric'` sur un texte montre ce texte à droite ; la
+    page dit « NaN » à un endroit et « displays the value right-justified,
+    as if it is a number » à un autre ;
+  - dans une cellule, le format de la colonne dit le type qu'une correction
+    écrit (`'char'` : un texte, `'numeric'` : un nombre, un menu : le texte
+    de l'élément) ; sans format, c'est le type de la valeur remplacée ;
+  - un texte tapé dans une matrice d'entiers se refuse (`Error`, et la case
+    revient) : la page ne parle de `NaN` que pour les nombres en général ;
+  - une saisie qui ne change rien ne lance pas de rappel ;
+    `CellEditCallback` passe avant `DisplayDataChangedFcn`, et
+    `SelectionChangedFcn` avant `CellSelectionCallback` : la page ne donne
+    pas d'ordre ;
+  - les cases choisies se rendent ligne après ligne ; un glissé ne lance le
+    rappel qu'au relâché ;
+  - changer `SelectionType` vide `Selection`, dont la forme n'est plus la
+    bonne ;
+  - `ColumnWidth` `'auto'` prend la largeur du contenu, 60 pixels au moins ;
+    la page ne chiffre pas ses « several factors ».
+- **Styles** (`uistyle`, `addStyle`, `removeStyle`) :
+  - une image donnée en matrice à `Icon` se garde mais ne se montre pas ; un
+    nom d'icône et un fichier se montrent, en 16 pixels de côté ;
+  - un lien HTML ne se suit que dans un tableau, et seulement vers une
+    adresse `http` ou `https` ;
+  - le HTML est celui que Qt sait mettre en page, non tout celui d'un
+    navigateur ;
+  - un numéro de ligne, de colonne ou d'élément trop grand s'accepte et ne
+    colore rien : la page ne dit pas s'il est refusé ;
+  - un style posé sur un nœud supprimé ensuite reste dans
+    `StyleConfigurations` ;
+  - dans une liste, la ligne choisie garde la couleur de son style sous le
+    voile de la sélection.
+- **Arbre** (`uitree`), ce que ses pages ne disent pas :
+  - `move` vers un frère d'un autre parent donne ce parent au nœud (« moves
+    the target node after the specified sibling node ») ;
+  - `expand` d'un nœud sans enfant ne fait rien : l'enfant qu'on lui donne
+    ensuite reste caché ;
+  - un nœud ajouté sous un nœud coché naît coché, à la lettre de « if
+    CheckedNodes contains a parent node, all the children of the parent
+    node are automatically added » ;
+  - un nœud dont un seul descendant éloigné est coché compte parmi les
+    `IndeterminateCheckedNodes`, comme sa case le montre ;
+  - cliquer à côté de tout nœud garde le nœud choisi (« when the user
+    selects a different node ») ; un double-clic lance `ClickedFcn` une
+    fois, puis `DoubleClickedFcn` ;
+  - le nom de classe d'`InteractionInformation` n'est pas donné
+    (`matlab.ui.eventdata.TreeInteraction` ici, à vérifier).
+- **Date** (`uidatepicker`), ce que sa page ne dit pas :
+  - `DisplayFormat` vaut `'yyyy-MM-dd'` au départ (« The default format
+    depends on the locale of the system ») ;
+  - réduire `Limits` autour d'une date qui n'y tient plus remet `Value` à
+    `NaT` ; écrire une date hors de `Limits` est refusé ; une date de
+    `DisabledDates` s'écrit par programme, seul l'utilisateur ne peut pas
+    la prendre (« not available for selection in the running app ») ;
+  - ce qu'on tape et qui n'est pas une date permise est oublié, la date
+    d'avant revient ; vider le champ choisit `NaT` ;
+  - des nombres séparés se lisent dans l'ordre du format (« accepts
+    delimited numeric values »), sans jour ni mois qui déborde ;
+  - `DisabledDaysOfWeek` ne connaît que les noms anglais des jours.
+- **Boutons rotatifs** (`uiknob`) et curseur `'range'` :
+  - la page RangeSlider borne les deux nombres de `Value` à `Limits` sans
+    dire leur ordre : `[70 20]` s'écrit et se lit tel quel. À l'écran, les
+    pouces ne se croisent pas ;
+  - un `uiknob` continu n'a pas de `Step` : la souris et les flèches le
+    tournent au millième et au centième de l'étendue ; il bute aux deux
+    bouts.
+- **Menus** (`uimenu`, `uicontextmenu`), dans une `uifigure` et dans une
+  figure ordinaire :
+  - un clic droit n'ouvre que le menu de l'objet touché ; sans
+    `ContextMenu`, celui du parent ne s'ouvre pas à sa place (les pages ne
+    parlent que de l'objet cliqué) ;
+  - pour la fenêtre elle-même, `Location` se compte dans la fenêtre : elle
+    n'a pas de conteneur parent ;
+  - `Visible` d'un menu contextuel dit s'il est ouvert ; le mettre à
+    `'off'` dans `ContextMenuOpeningFcn` l'empêche de s'ouvrir cette
+    fois-là, comme le fait l'exemple « hideMenu » de la page ;
+  - `HitTest` à `'off'` passe le clic d'une courbe à son axe, celui d'un
+    axe à la figure ; `PickableParts` n'est pas lu ;
+  - hors d'un composant d'`uifigure`, le second argument des rappels ne
+    porte que `Source` et `EventName` (`'Action'`, à vérifier) ;
+  - une lettre d'`Accelerator` que le menu d'office de la fenêtre emploie
+    déjà (S, C, W) reste à lui (« not already assigned to a different
+    active menu item ») ; un `&` souligne sa lettre même si d'autres menus
+    n'en ont pas ;
+  - un menu ne change pas de fenêtre par `Parent`, ce que MATLAB
+    permet ;
+  - `CurrentObject` (et `gco`) suit les clics sur un contrôle et tous les
+    clics droits, non le clic gauche sur un axe ou une courbe ;
+  - les noms de classe d'`InteractionInformation` ne sont pas donnés
+    (`matlab.ui.eventdata.TableInteraction`... ici, à vérifier).
+- **Défilement** (`Scrollable`, `scroll`, `isInScrollView`) :
+  - une barre mesure 12 pixels, prise sur ce que montre le conteneur ; une
+    piste `'1x'` d'une grille lui laisse sa place. Les pages n'en donnent
+    pas l'épaisseur ;
+  - un enfant invisible ne compte pas dans ce que le conteneur porte ;
+  - `isInScrollView` ne regarde que la place : ni `Visible`, ni l'onglet
+    choisi, ni les conteneurs autour ; un composant porté par un autre
+    conteneur, lui-même dans celui-ci, s'accepte ;
+  - `scroll` vers un composant fait le plus petit déplacement qui le
+    montre en entier (« scrolls to bring the component into view ») ;
+  - sans `Scrollable`, `scroll` ne fait rien et ne se plaint pas ;
+  - `scroll` vers un nœud dont un parent est replié ne le déplie pas ;
+  - le contenu garde sa place en haut quand il grandit et qu'on y était.
+- **`open`** ouvre les `.m`, `.mat`, `.fig` et `.html`, et passe les autres
+  à `openxxx` ; les documents d'autres logiciels sont refusés.
+- **Absents** : `uicolorpicker`, `uihyperlink`, `uihtml`, `uiimage`,
+  `uitoolbar`, `uiprogressdlg` ; `ClickedFcn` et `DoubleClickedFcn` (sauf
+  d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels, les
+  interprètes `'latex'` et `'tex'` (sauf dans un style).
 
 ### Graphique
 
