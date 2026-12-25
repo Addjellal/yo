@@ -3,7 +3,13 @@ classdef datetime
 %   T = DATETIME(Y,M,D) construit une date à minuit.
 %   T = DATETIME(Y,M,D,H,MI,S) précise l'heure ; S peut être fractionnaire.
 %   T = DATETIME(V) accepte un vecteur de date [Y M D H MI S] par ligne.
-%   T = DATETIME(TEXTE) lit 'aaaa-mm-jj hh:mm:ss' ou 'jj-MMM-aaaa'.
+%   T = DATETIME(TEXTE) lit '2024-05-17 14:30:00', '17-May-2024',
+%   '05/17/2024', '17.05.2024' ou 'May 17, 2024', avec ou sans heure. Une
+%   date qui n'existe pas est refusée ; un texte vide donne NaT.
+%   T = DATETIME(TEXTE,'InputFormat',FORMAT) lit le texte selon FORMAT.
+%   Dans un tableau, un texte qui ne le suit pas donne NaT.
+%   T = DATETIME(TEXTE,'InputFormat',FORMAT,'TimeZone',FUSEAU) ramène à
+%   FUSEAU les heures dont le texte porte un décalage (Z, X ou x).
 %   T = DATETIME('now'), 'today', 'yesterday', 'tomorrow'.
 %   T = DATETIME(X,'ConvertFrom',SOURCE) avec SOURCE parmi 'datenum',
 %   'posixtime', 'excel', 'juliandate'.
@@ -16,6 +22,7 @@ classdef datetime
 %      t = datetime(2024, 2, 29, 13, 30, 0)
 %      t + caldays(1)
 %      t2 = datetime(2024, 3, 1);  t2 - t     % durée
+%      datetime('17.05.2024 à 14h30', 'InputFormat', 'dd.MM.uuuu ''à'' HH''h''mm')
 %
 %   Voir aussi DURATION, CALENDARDURATION, NAT, DATESHIFT, CALDIFF.
     properties
@@ -46,6 +53,7 @@ classdef datetime
                     k = k + 1;
                 end
             end
+            if isempty(positionnels), positionnels = {'now'}; end
             if ~isempty(options.ConvertFrom)
                 x = double(positionnels{1});
                 switch lower(options.ConvertFrom)
@@ -62,8 +70,17 @@ classdef datetime
                 if isa(a, 'datetime')
                     t.Serie = a.Serie; t.Format = a.Format; t.TimeZone = a.TimeZone;
                 elseif ischar(a) || isstring(a) || iscellstr(a)
-                    t.Serie = datetime.analyser(a, options.InputFormat);
-                    if all(t.Serie == fix(t.Serie)), t.Format = 'dd-MMM-uuuu'; end
+                    format = options.InputFormat;
+                    essai = isempty(format) && ~any(strcmpi(options.Format, ...
+                                {'default', 'defaultdate', 'preserveinput'}));
+                    % « datetime tries to use the Format value to interpret
+                    % DateStrings »
+                    if essai, format = options.Format; end
+                    t.Serie = datetime.analyser(a, format, options.TimeZone, essai);
+                    lues = t.Serie(~isnan(t.Serie));
+                    if ~isempty(lues) && all(lues == fix(lues))
+                        t.Format = 'dd-MMM-uuuu';
+                    end
                 elseif isnumeric(a) && size(a, 2) >= 3 && size(a, 1) >= 1 && ~isvector(a)
                     t.Serie = datetime.depuisVecteur(a);
                 elseif isnumeric(a) && isvector(a) && numel(a) >= 3 && numel(a) <= 6
@@ -79,7 +96,11 @@ classdef datetime
                                            double(v{4}), double(v{5}), double(v{6}));
                 if numel(positionnels) == 3, t.Format = 'dd-MMM-uuuu'; end
             end
-            if ~isempty(options.Format),   t.Format = options.Format; end
+            if strcmpi(options.Format, 'preserveinput')
+                if ~isempty(options.InputFormat), t.Format = options.InputFormat; end
+            elseif ~isempty(options.Format)
+                t.Format = datetime.formatNomme(options.Format);
+            end
             if ~isempty(options.TimeZone)
                 % Le fuseau est validé tout de suite : un nom inconnu doit
                 % être refusé à la construction, pas des heures plus tard
@@ -295,12 +316,7 @@ classdef datetime
                                 for k = 1:numel(serie)
                                     depart = datetime.decalageZone(t.TimeZone, serie(k));
                                     instant = serie(k) - depart / 24;
-                                    arrivee = datetime.decalageZone(nouveau, instant);
-                                    % Un tour de plus : le décalage
-                                    % d'arrivée se juge sur l'heure locale
-                                    % d'arrivée, pas sur l'instant nu.
-                                    arrivee = datetime.decalageZone(nouveau, ...
-                                                                    instant + arrivee / 24);
+                                    arrivee = datetime.decalageDepuisUTC(nouveau, instant);
                                     % Ajouter la différence d'un coup évite
                                     % la double erreur d'arrondi d'un
                                     % retrait suivi d'un ajout.
@@ -310,8 +326,10 @@ classdef datetime
                                 t.Serie = serie;
                             end
                             t.TimeZone = nouveau;
-                        case {'Serie', 'Format'}
-                            t.(nom) = valeur;
+                        case 'Serie'
+                            t.Serie = valeur;
+                        case 'Format'
+                            t.Format = datetime.formatNomme(char(valeur));
                         otherwise
                             c = matlibre_num2ymd(t.Serie(:));
                             colonne = find(strcmp(nom, ...
@@ -427,9 +445,18 @@ classdef datetime
             end
             v = reshape(c(:, 3), size(t.Serie));
         end
-        function v = hour(t),   c = matlibre_num2ymd(t.Serie(:)); v = reshape(c(:, 4), size(t.Serie)); end
-        function v = minute(t), c = matlibre_num2ymd(t.Serie(:)); v = reshape(c(:, 5), size(t.Serie)); end
-        function v = second(t), c = matlibre_num2ymd(t.Serie(:)); v = reshape(c(:, 6), size(t.Serie)); end
+        function v = hour(t)
+            c = matlibre_num2ymd(t.Serie(:));
+            v = reshape(c(:, 4), size(t.Serie));
+        end
+        function v = minute(t)
+            c = matlibre_num2ymd(t.Serie(:));
+            v = reshape(c(:, 5), size(t.Serie));
+        end
+        function v = second(t)
+            c = matlibre_num2ymd(t.Serie(:));
+            v = reshape(c(:, 6), size(t.Serie));
+        end
         function v = quarter(t), v = floor((month(t) - 1) / 3) + 1; end
         function v = week(t)
             % Semaine ISO 8601 : la semaine 1 contient le premier jeudi.
@@ -668,8 +695,17 @@ classdef datetime
 %   Reconnaît les noms de la table, les décalages fixes écrits
 %   '+HH:MM' ou '-HH', et le fuseau vide, qui vaut le temps universel.
             zone = char(zone);
-            if isempty(zone) || strcmpi(zone, 'local')
+            if isempty(zone)
                 standard = 0; famille = 'none'; return
+            end
+            if strcmpi(zone, 'local')
+                % Le fuseau de la machine : son décalage d'hiver est le plus
+                % petit de l'année.
+                annee = matlibre_num2ymd(now());
+                standard = min(matlibre_decalage_local(matlibre_ymd2num(annee(1), 1, 1), false), ...
+                               matlibre_decalage_local(matlibre_ymd2num(annee(1), 7, 1), false));
+                famille = 'local';
+                return
             end
             if zone(1) == '+' || zone(1) == '-'
                 signe = 1;
@@ -714,6 +750,13 @@ classdef datetime
             [standard, famille] = datetime.infoZone(zone);
             h = standard;
             if strcmp(famille, 'none'), return, end
+            if strcmp(famille, 'local')
+                h = matlibre_decalage_local(serieLocale, false);
+                return
+            end
+            % Un dixième de milliseconde de marge : l'heure même de la bascule
+            % vient d'un calcul, à l'arrondi près.
+            serieLocale = serieLocale + 1e-9;
             composantes = matlibre_num2ymd(serieLocale);
             annee = composantes(1);
             % Les deux bornes sont exprimées en heure locale telle que
@@ -784,122 +827,284 @@ classdef datetime
             s = reshape(s, n, 1);
         end
 
-        function s = analyser(texte, format)
+        function s = analyser(texte, format, zone, essai)
+            %ANALYSER Les numéros de série de textes, lus selon FORMAT.
+            %   Sans format, ou si ESSAI est vrai et que FORMAT ne les lit pas
+            %   tous, le premier format courant qui les lit tous.
             if nargin < 2, format = ''; end
-            if iscellstr(texte) || (isstring(texte) && numel(texte) > 1)
-                % Un texte qu'on ne sait pas lire donne NaT (page « nat ») ;
-                % si aucun ne se lit, le format est faux : une erreur.
-                c = cellstr(texte);
-                s = zeros(size(c));
-                lus = 0;
-                for k = 1:numel(c)
-                    try
-                        s(k) = datetime.analyser(c{k}, format);
-                        lus = lus + 1;
-                    catch refus
-                        if ~strcmp(refus.identifier, 'MATLAB:datetime:ParseErr') || ...
-                                (k == numel(c) && lus == 0)
-                            rethrow(refus);
-                        end
-                        s(k) = NaN;
-                    end
+            if nargin < 3, zone = ''; end
+            if nargin < 4, essai = false; end
+            mots = strtrim(cellstr(texte));
+            s = NaN(size(mots));
+            dates = true(size(mots));
+            for k = 1:numel(mots)
+                switch lower(mots{k})
+                    case 'now',       s(k) = datetime.maintenant(zone);
+                    case 'today',     s(k) = floor(datetime.maintenant(zone));
+                    case 'yesterday', s(k) = floor(datetime.maintenant(zone)) - 1;
+                    case 'tomorrow',  s(k) = floor(datetime.maintenant(zone)) + 1;
+                    case {'nat', ''}, s(k) = NaN;
+                    otherwise,        continue
+                end
+                dates(k) = false;
+            end
+            if ~any(dates(:)), return, end
+            aLire = reshape(mots(dates), [], 1);
+            if isempty(format)
+                s(dates) = datetime.reconnaitre(aLire);
+                return
+            end
+            [motif, champs] = datetime.motifDe(strtrim(format));
+            lus = datetime.lire(aLire, motif, champs, zone);
+            if essai && any(isnan(lus))
+                try
+                    lus = datetime.reconnaitre(aLire);
+                catch
+                    % Aucun format courant non plus : FORMAT reste le bon.
+                end
+            end
+            s(dates) = lus;
+            % Un texte qu'on ne sait pas lire donne NaT (page « nat ») ; seul,
+            % ou si aucun ne se lit, le format est faux : une erreur.
+            if all(dates(:)) && all(isnan(lus))
+                quoi = 'the text';
+                if isscalar(mots), quoi = ['''' mots{1} '''']; end
+                error('MATLAB:datetime:ParseErr', ...
+                      'Unable to convert %s to datetime using the format ''%s''.', quoi, format);
+            end
+        end
+
+        function s = maintenant(zone)
+            % L'instant présent, à l'heure de ZONE ; sans fuseau, à l'heure de
+            % la machine.
+            s = now();
+            if ~isempty(zone)
+                s = s - datetime.decalageZone('local', s) / 24;
+                s = s + datetime.decalageDepuisUTC(zone, s) / 24;
+            end
+        end
+
+        function s = reconnaitre(mots)
+            %RECONNAITRE Lit des dates sans qu'on en ait dit le format.
+            %   « The datetime function first attempts to match the format of
+            %   DateStrings to common formats » : un seul format vaut pour
+            %   tous les textes, et le premier qui les lit tous est pris.
+            heure = '(?:[ T]0*(\d{1,2}):(\d\d)(?::(\d\d(?:\.\d+)?))?(?: ([AaPp][Mm]))?)?$';
+            motifs = {'^(\d{4})-(\d{1,2})-(\d{1,2})',   {'y', 'M', 'd'},   'uuuu-MM-dd'
+                      '^(\d{1,2})-([A-Za-z]{3})-(\d{4})', {'d', 'MMM', 'y'}, 'dd-MMM-uuuu'
+                      '^(\d{1,2})/(\d{1,2})/(\d{4})',   {'M', 'd', 'y'},   'MM/dd/uuuu'
+                      '^(\d{1,2})/(\d{1,2})/(\d{4})',   {'d', 'M', 'y'},   'dd/MM/uuuu'
+                      '^(\d{1,2})\.(\d{1,2})\.(\d{4})', {'d', 'M', 'y'},   'dd.MM.uuuu'
+                      '^([A-Za-z]+) (\d{1,2}), (\d{4})', {'MMM', 'd', 'y'}, 'MMMM d, uuuu'};
+            lireSelon = @(k) datetime.lire(mots, [motifs{k, 1} heure], ...
+                                           [motifs{k, 2}, {'H', 'm', 's', 'a'}], '');
+            for k = 1:size(motifs, 1)
+                s = lireSelon(k);
+                if any(isnan(s)), continue, end
+                if k == 3 && ~any(isnan(lireSelon(4)))
+                    warning('MATLAB:datetime:AmbiguousDateString', ...
+                            ['Successfully converted the text to datetime using the format ' ...
+                             '''%s'', but the format is ambiguous and could also be ''%s''. ' ...
+                             'Specify the format with the ''InputFormat'' parameter.'], ...
+                            motifs{3:4, 3});
                 end
                 return
             end
-            mot = strtrim(char(texte));
-            switch lower(mot)
-                case 'now',       s = now(); return
-                case 'today',     s = floor(now()); return
-                case 'yesterday', s = floor(now()) - 1; return
-                case 'tomorrow',  s = floor(now()) + 1; return
-                case {'nat', ''}, s = NaN; return
-            end
-            if ~isempty(format)
-                s = datetime.analyserFormat(mot, format);
-                return
-            end
-            s = datenum(mot);
+            error('MATLAB:datetime:ParseErr', ...
+                  ['Could not recognize the format of the date/time text. You can specify ' ...
+                   'a format using the ''InputFormat'' parameter.']);
         end
 
-        function s = analyserFormat(texte, format)
-            %ANALYSERFORMAT Lit une date en suivant un format documenté.
-            c = struct('Year', 0, 'Month', 1, 'Day', 1, 'Hour', 0, 'Minute', 0, 'Second', 0);
-            i = 1; k = 1;
-            apresMidi = [];
-            fraction = 0;
-            noms = {'January', 'February', 'March', 'April', 'May', 'June', 'July', ...
-                    'August', 'September', 'October', 'November', 'December'};
+        function [motif, champs] = motifDe(format)
+            %MOTIFDE L'expression rationnelle d'un format, et le champ que
+            %   porte chacune de ses parenthèses.
+            motif = '^';
+            champs = {};
+            avant = false;               % le morceau d'avant est en chiffres
+            k = 1;
             while k <= numel(format)
                 jeton = datetime.jetonSuivant(format, k);
-                largeur = numel(jeton);
-                switch jeton
-                    case {'uu', 'yy'}
-                        [a, i] = datetime.lireNombre(texte, i, 2, 2, format);
-                        if a < 50, c.Year = 2000 + a; else, c.Year = 1900 + a; end
-                    case 'a'
-                        if i + 1 > numel(texte) || ~any(strcmpi(texte(i:i + 1), {'AM', 'PM'}))
-                            datetime.illisible(texte, format);
-                        end
-                        apresMidi = strcmpi(texte(i:i + 1), 'PM');
-                        i = i + 2;
-                    case 'MMMM'
-                        trouve = 0;
-                        for m = 1:12
-                            n = numel(noms{m});
-                            if i + n - 1 <= numel(texte) && strcmpi(texte(i:i + n - 1), noms{m})
-                                c.Month = m; i = i + n; trouve = 1; break
-                            end
-                        end
-                        if ~trouve, datetime.illisible(texte, format); end
-                    case 'MMM'
-                        m = 0;
-                        if i + 2 <= numel(texte)
-                            m = find(strcmpi(cellfun(@(nom) nom(1:3), noms, ...
-                                                     'UniformOutput', false), ...
-                                             texte(i:i + 2)), 1);
-                        end
-                        if isempty(m) || m == 0, datetime.illisible(texte, format); end
-                        c.Month = m;
-                        i = i + 3;
-                    case {'MM', 'M', 'dd', 'd', 'HH', 'H', 'hh', 'h', 'mm', 'm', 'ss', 's'}
-                        % Un ou deux chiffres pour « M », deux pour « MM ».
-                        [a, i] = datetime.lireNombre(texte, i, largeur, 2, format);
-                        champs = struct('M', 'Month', 'd', 'Day', 'H', 'Hour', 'h', 'Hour', ...
-                                        'm', 'Minute', 's', 'Second');
-                        c.(champs.(jeton(1))) = a;
-                    otherwise
-                        switch jeton(1)
-                            case {'u', 'y'}
-                                [c.Year, i] = datetime.lireNombre(texte, i, min(largeur, 4), ...
-                                                                  max(largeur, 4), format);
-                            case 'S'
-                                debut = i;
-                                [a, i] = datetime.lireNombre(texte, i, largeur, largeur, format);
-                                fraction = a / 10 ^ (i - debut);
-                            otherwise   % séparateur littéral
-                                i = i + numel(datetime.litteral(jeton));
-                        end
+                n = numel(jeton);
+                lettre = jeton(1);
+                k = k + n;
+                colle = avant;
+                if k <= numel(format)
+                    colle = colle || datetime.enChiffres(datetime.jetonSuivant(format, k));
                 end
-                k = k + largeur;
+                avant = datetime.enChiffres(jeton);
+                champ = lettre;
+                if any(lettre == 'yu') && n == 2
+                    champ = 'yy';
+                    lu = '(\d\d)';
+                elseif any(lettre == 'yu')
+                    champ = 'y';
+                    lu = sprintf('(\\d{%d,%d})', min(n, 4), max(n, 4));
+                elseif lettre == 'M' && any(n == [3 4])
+                    champ = 'MMM';
+                    lu = ['(' datetime.unDe(datetime.mois(), n) ')'];
+                elseif any(lettre == 'eE') && n <= 5
+                    % Le jour de la semaine se passe : la date suffit.
+                    champ = '';
+                    lu = '(?:0?[1-7]|[SMTWFsmtwf])';
+                    if any(n == [3 4])
+                        lu = ['(?:' datetime.unDe({'Sunday', 'Monday', 'Tuesday', 'Wednesday', ...
+                                                   'Thursday', 'Friday', 'Saturday'}, n) ')'];
+                    end
+                elseif strcmp(jeton, 'a')
+                    lu = '([AaPp][Mm])';
+                elseif lettre == 'S'
+                    lu = sprintf('(\\d{%d})', n);
+                elseif any(lettre == 'MdHhms') && n <= 2
+                    % Entre deux séparateurs, « 5 », « 05 » et « 005 » se
+                    % valent (« leading zeros are typically ignored »). Des
+                    % champs collés prennent juste leur largeur : rien ne
+                    % dirait où l'un finit.
+                    lu = '0*(\d{1,2})';
+                    if colle, lu = sprintf('(\\d{%d})', n); end
+                elseif any(lettre == 'ZxX') && n <= 5
+                    % Un décalage ISO 8601 ; X et ZZZZZ écrivent « Z » le nul.
+                    champ = 'Z';
+                    lu = '([+-]\d\d(?::?\d\d)?)';
+                    if lettre == 'X' || strcmp(jeton, 'ZZZZZ')
+                        lu = '(Z|[+-]\d\d(?::?\d\d)?)';
+                    end
+                else
+                    champ = '';
+                    lu = regexptranslate('escape', datetime.litteral(jeton));
+                end
+                motif = [motif lu]; %#ok<AGROW>
+                if ~isempty(champ), champs{end + 1} = champ; end %#ok<AGROW>
             end
-            if ~isempty(apresMidi), c.Hour = mod(c.Hour, 12) + 12 * apresMidi; end
-            s = matlibre_ymd2num(c.Year, c.Month, c.Day, c.Hour, c.Minute, c.Second + fraction);
+            motif = [motif '$'];
         end
 
-        function [a, i] = lireNombre(texte, i, mini, maxi, format)
-            % Un nombre de MINI à MAXI chiffres, et la place qui le suit.
-            fin = i;
-            while fin <= numel(texte) && fin - i < maxi && any(texte(fin) == '0':'9')
-                fin = fin + 1;
-            end
-            if fin - i < mini, datetime.illisible(texte, format); end
-            a = str2double(texte(i:fin - 1));
-            i = fin;
+        function r = enChiffres(jeton)
+            % Un morceau de format qui s'écrit en chiffres ; les noms de mois
+            % et de jour n'en sont pas.
+            r = any(jeton(1) == 'yudHhmsS') || (jeton(1) == 'M' && numel(jeton) <= 2);
         end
 
-        function illisible(texte, format)
-            error('MATLAB:datetime:ParseErr', ...
-                  'Unable to parse ''%s'' with format ''%s''.', texte, format);
+        function motif = unDe(noms, n)
+            % Un de ces noms, majuscules et minuscules confondues ; ses trois
+            % premières lettres seulement quand N vaut 3.
+            if n == 3, noms = cellfun(@(nom) nom(1:3), noms, 'UniformOutput', false); end
+            motif = regexprep(strjoin(noms, '|'), '([A-Za-z])', '[${upper($1)}${lower($1)}]');
+        end
+
+        function noms = mois()
+            noms = {'January', 'February', 'March', 'April', 'May', 'June', 'July', ...
+                    'August', 'September', 'October', 'November', 'December'};
+        end
+
+        function s = lire(mots, motif, champs, zone)
+            %LIRE Les numéros de série de textes qui suivent un motif. NaN
+            %   pour un texte qui ne le suit pas, et pour une date ou une
+            %   heure qui n'existe pas.
+            s = NaN(size(mots));
+            lus = regexp(mots, motif, 'tokens', 'once');
+            suivent = ~cellfun(@isempty, lus);
+            if ~any(suivent) || isempty(champs), return, end
+            lus = vertcat(lus{suivent});
+            n = size(lus, 1);
+            ici = datetime.maintenant(zone);
+            aujourdhui = matlibre_num2ymd(ici);
+            c = repmat([aujourdhui(1) 1 1 0 0 0], n, 1);
+            fraction = 0;
+            moitie = zeros(n, 1);          % 1 le matin, 2 l'après-midi
+            decalage = [];
+            existe = true(n, 1);
+            for k = 1:numel(champs)
+                valeurs = str2double(lus(:, k));
+                switch champs{k}
+                    case 'yy'
+                        % « PivotYear » vaut par défaut l'année en cours moins
+                        % cinquante : la première des cent années que deux
+                        % chiffres désignent.
+                        pivot = aujourdhui(1) - 50;
+                        c(:, 1) = pivot + mod(valeurs - pivot, 100);
+                    case 'MMM'
+                        noms = datetime.mois();
+                        c(:, 2) = 0;
+                        for m = 1:12
+                            c(strcmpi(lus(:, k), noms{m}) | ...
+                              strcmpi(lus(:, k), noms{m}(1:3)), 2) = m;
+                        end
+                    case 'S'
+                        fraction = valeurs / 10 ^ numel(lus{1, k});
+                    case 'a'
+                        moitie = strcmpi(lus(:, k), 'AM') + 2 * strcmpi(lus(:, k), 'PM');
+                    case 'Z'
+                        decalage = zeros(n, 1);
+                        for m = 1:n, decalage(m) = datetime.heuresDe(lus{m, k}); end
+                    otherwise
+                        valeurs(cellfun(@isempty, lus(:, k))) = 0;
+                        if champs{k} == 'h', existe = existe & valeurs <= 12; end
+                        c(:, 'yMdHms' == strrep(champs{k}, 'h', 'H')) = valeurs;
+                end
+            end
+            existe = existe & c(:, 2) >= 1 & c(:, 2) <= 12 & c(:, 4) <= 23 & ...
+                     ~(moitie == 1 & c(:, 4) > 12) & c(:, 5) <= 59 & c(:, 6) < 60;
+            c(moitie > 0, 4) = mod(c(moitie > 0, 4), 12) + 12 * (moitie(moitie > 0) - 1);
+            if any(ismember({'y', 'yy', 'M', 'MMM', 'd'}, champs))
+                c(~existe, 1:3) = 1;
+                jours = matlibre_ymd2num(c(:, 1), c(:, 2), c(:, 3));
+                retour = matlibre_num2ymd(jours);
+                existe = existe & retour(:, 3) == c(:, 3);     % 31 avril
+            else
+                % « datetime assumes that the values in DateStrings occur
+                % during the current day ».
+                jours = floor(ici);
+            end
+            instants = jours + (c(:, 4) * 3600 + c(:, 5) * 60 + c(:, 6) + fraction) / 86400;
+            instants(~existe) = NaN;
+            if ~isempty(decalage)
+                if isempty(zone)
+                    error('MATLAB:datetime:NoTimeZone', ...
+                          ['The date/time text contains a time zone offset. Specify the time ' ...
+                           'zone of the result with the ''TimeZone'' parameter.']);
+                end
+                % « converts all values to the specified time zone »
+                for m = find(existe).'
+                    utc = instants(m) - decalage(m) / 24;
+                    local = utc + datetime.decalageDepuisUTC(zone, utc) / 24;
+                    instants(m) = round(local * 86400e6) / 86400e6;
+                end
+            end
+            s(suivent) = instants;
+        end
+
+        function h = heuresDe(decalage)
+            % « -0430 », « +05:30 », « -04 » ou « Z », en heures.
+            chiffres = decalage(decalage >= '0' & decalage <= '9');
+            if isempty(chiffres), h = 0; return, end
+            h = str2double(chiffres(1:2)) + str2double(['0' chiffres(3:end)]) / 60;
+            if decalage(1) == '-', h = -h; end
+        end
+
+        function h = decalageDepuisUTC(zone, instant)
+            % Le décalage de ZONE à un instant en temps universel. C'est
+            % l'été si l'heure d'hiver a passé la bascule du printemps et si
+            % celle d'été n'a pas atteint celle de l'automne.
+            [standard, famille] = datetime.infoZone(zone);
+            h = standard;
+            if strcmp(famille, 'local')
+                h = matlibre_decalage_local(instant, true);
+            elseif ~strcmp(famille, 'none')
+                hiver = instant + standard / 24;
+                if datetime.decalageZone(zone, hiver) > standard && ...
+                        datetime.decalageZone(zone, hiver + 1 / 24) > standard
+                    h = standard + 1;
+                end
+            end
+        end
+
+        function f = formatNomme(nom)
+            % Les formats que « Format » désigne par un nom.
+            switch lower(nom)
+                case 'default',     f = 'dd-MMM-uuuu HH:mm:ss';
+                case 'defaultdate', f = 'dd-MMM-uuuu';
+                otherwise,          f = nom;
+            end
         end
 
         function j = jetonSuivant(format, k)

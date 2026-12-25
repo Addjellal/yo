@@ -559,7 +559,7 @@ void Moteur::executer(const QString& texte) {
     occupe_ = false;
     publierEtat();
     emit commandeFinie();
-    programmerLiaisons();
+    programmerRappels();
 }
 
 // « Exécuter et chronométrer » : profile on, la commande, profile off, et
@@ -609,7 +609,7 @@ void Moteur::executerEtChronometrer(const QString& texte) {
     publierEtat();
     emit profilPret(entrees, duree);
     emit commandeFinie();
-    programmerLiaisons();
+    programmerRappels();
 }
 
 void Moteur::changerDossier(const QString& chemin) {
@@ -1119,6 +1119,8 @@ private:
 
 void Moteur::publierEtat() {
     if (!it_) return;
+    etatDu_ = false;
+    dernierEtat_ = std::chrono::steady_clock::now();
     RelevePaisible releve(*it_, occupe_);
     // « cd » tape dans la console change le dossier courant du processus
     // sans que personne ne le dise a la fenetre : le panneau « Dossier
@@ -1659,34 +1661,65 @@ void Moteur::traiterGestes() {
     occupe_ = false;
     publierEtat();
     emit rappelsEnCours(false);
-    programmerLiaisons();
+    programmerRappels();
 }
 
-void Moteur::programmerLiaisons() {
-    if (liaisonsProgrammees_ || !it_ || !liaisonsASuivre(*it_)) return;
-    liaisonsProgrammees_ = true;
-    QTimer::singleShot(20, this, &Moteur::traiterLiaisonsAuRepos);
-}
-
-void Moteur::traiterLiaisonsAuRepos() {
-    liaisonsProgrammees_ = false;
+// Un seul réveil, réglé sur le prochain rappel : une commande qui lance une
+// minuterie plus pressée le ramène.
+void Moteur::programmerRappels() {
     if (!it_) return;
+    auto quand = prochainRappel(*it_, std::chrono::milliseconds(20));
+    if (etatDu_) quand = std::min(quand, dernierEtat_ + ENTRE_DEUX_ETATS);
+    if (quand == std::chrono::steady_clock::time_point::max()) {
+        if (reveilRappels_) reveilRappels_->stop();
+        return;
+    }
+    if (!reveilRappels_) {
+        reveilRappels_ = new QTimer(this);
+        reveilRappels_->setSingleShot(true);
+        reveilRappels_->setTimerType(Qt::PreciseTimer);
+        connect(reveilRappels_, &QTimer::timeout, this, &Moteur::traiterRappelsAuRepos);
+    }
+    const auto reste = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           quand - std::chrono::steady_clock::now()).count();
+    // Un jour au plus : QTimer compte ses millisecondes sur un int.
+    reveilRappels_->start((int)std::clamp<long long>(reste + 1, 0, 86400000));
+}
+
+void Moteur::traiterRappelsAuRepos() {
+    // Une commande, un geste ou un dialogue tient le moteur : il
+    // reprogrammera les rappels en finissant.
+    if (!it_ || occupe_) return;
     occupe_ = true;
     it_->armerInterruption();
-    bool appele = true;
+    bool appele = false;
     try {
-        appele = traiterLiaisons(*it_);
+        traiterRappels(*it_, std::chrono::steady_clock::time_point::max(), [&] {
+            appele = true;
+            emit rappelsEnCours(true);   // « Arrêter » et Ctrl-C l'interrompent
+        });
     } catch (const InterruptionUtilisateur& e) {
         if (!e.abandon) it_->sortiePrincipale() << "Operation terminated by user.\n";
     } catch (const std::exception& e) {
         it_->sortiePrincipale() << "Error: " << e.what() << "\n";
+    } catch (...) {
+        // « exit » dans un rappel : rien ne doit traverser la boucle de Qt.
+        it_->sortiePrincipale() << "Error: interrompu.\n";
     }
     occupe_ = false;
     if (appele) {
+        emit rappelsEnCours(false);
         viderSortie();
-        publierEtat();
+        etatDu_ = true;
     }
-    programmerLiaisons();
+    // Relire tout l'espace de travail coûte : une minuterie rapide ne le fait
+    // que dix fois par seconde. Ce qui reste dû se publie au réveil suivant,
+    // qu'un rappel y parte ou non.
+    if (etatDu_ && std::chrono::steady_clock::now() >= dernierEtat_ + ENTRE_DEUX_ETATS)
+        publierEtat();
+    else if (appele)
+        publierFigures();
+    programmerRappels();
 }
 
 void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) {
@@ -1712,10 +1745,9 @@ void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) 
             if (!sansFin && std::chrono::steady_clock::now() >= echeance) break;
             continue;
         }
-        // Une liaison TCP/IP ou serie a des rappels : on regarde souvent si
-        // des octets sont arrives.
-        const bool liaisons = it_ && liaisonsASuivre(*it_);
-        if (liaisons && traiterLiaisons(*it_, echeance)) {
+        // Les rappels des minuteries ; ceux d'une liaison TCP/IP ou serie,
+        // dont on regarde souvent si des octets sont arrives.
+        if (it_ && traiterRappels(*it_, echeance)) {
             viderSortie();
             publierFigures();
             if (!sansFin && std::chrono::steady_clock::now() >= echeance) break;
@@ -1725,8 +1757,10 @@ void Moteur::attendreInterface(const std::function<bool()>& fini, double delai) 
         auto reveil = [this] {
             return !gestes_.empty() || (it_ && it_->interruption.load()) || fermeture_.load();
         };
-        if (liaisons) {
-            const auto prochain = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+        const auto prochain =
+            it_ ? prochainRappel(*it_, std::chrono::milliseconds(10))
+                : std::chrono::steady_clock::time_point::max();
+        if (prochain != std::chrono::steady_clock::time_point::max()) {
             if (!signalGestes_.wait_until(verrou, std::min(prochain, echeance), reveil) &&
                 !sansFin && std::chrono::steady_clock::now() >= echeance)
                 break;

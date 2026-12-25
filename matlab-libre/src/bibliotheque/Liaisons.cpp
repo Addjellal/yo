@@ -1068,6 +1068,7 @@ void appelerRappel(Interpreteur& it, Liaison& l, const char* propriete, const ch
     evenement.nomObjet = "event.EventData";
     l.enRappel = true;
     try {
+        it.annoncerRappel();
         it.appelerValeur(rappel, {objet, evenement}, 0);
     } catch (const ErreurMatlab& e) {
         it.sortie() << rapportErreur(e) << "Error while evaluating " << l.classeObjet << " "

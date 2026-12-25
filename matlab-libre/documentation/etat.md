@@ -121,7 +121,9 @@ est la boîte de l'axe et `OuterPosition` son contour, `subplot` prend
 toutes ses formes, `get(h)` et `set(h)` listent les propriétés, et un axe
 vit dans un panneau ou un onglet. `tiledlayout` et `nexttile` font de
 vraies dispositions en tuiles, avec titres communs, barre de couleurs et
-légende dans une tuile.
+légende dans une tuile. `timer` programme des actions, qui partent aussi
+pendant qu'on tape une commande ou que le bureau est au repos, et `get` et
+`set` lisent et règlent les objets des classes `matlab.mixin.SetGet`.
 
 ## 1. Ce que MatLibre est aujourd'hui
 

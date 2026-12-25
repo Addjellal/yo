@@ -501,10 +501,10 @@ private slots:
     // Posé en file à chaque dépôt : traite les gestes quand le moteur est
     // libre.
     void traiterGestes();
-    // Le moteur est au repos : appelle les rappels dus de tcpclient,
-    // tcpserver et serialport, puis revient tant qu'il y a des liaisons
-    // qui en ont.
-    void traiterLiaisonsAuRepos();
+    // Le moteur est au repos : appelle les rappels dus des minuteries
+    // (timer), de tcpclient, tcpserver et serialport, puis revient à
+    // l'heure du prochain.
+    void traiterRappelsAuRepos();
 
 private:
     // Exécute les gestes en attente, dans l'ordre, et republie les figures
@@ -540,8 +540,13 @@ private:
     double versionInspecteur_ = -1;   // celle que la fenêtre montre
     QVector<SuiviVariable> suivies_;
     bool statistiques_ = false, ignorerNaN_ = false;
-    void programmerLiaisons();
-    bool liaisonsProgrammees_ = false;
+    void programmerRappels();
+    QTimer* reveilRappels_ = nullptr;
+    // L'espace de travail, après un rappel parti au repos : quand il a été
+    // publié, et s'il a changé depuis.
+    static constexpr std::chrono::milliseconds ENTRE_DEUX_ETATS{100};
+    std::chrono::steady_clock::time_point dernierEtat_;
+    bool etatDu_ = false;
     // Envoie a la fenetre la liste des noms qu'on peut ecrire.
     void publierNoms();
     // Purge complète de la sortie en attente vers le fil graphique.

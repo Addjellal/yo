@@ -279,6 +279,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | la suivante | **E77** : `src/bibliotheque/ListeProprietes.cpp` tient la table des propriétés et de leurs valeurs, où `get(h)`, `set(h)` et `set(h,nom)` puisent : une propriété neuve s'y ajoute, et `test_get_set` l'éprouve (chaque valeur annoncée doit s'écrire et se relire). `AspectTextes.cpp` tient l'aspect des textes (`AspectTexte` et `TexteAxe` dans `Graphique.h`). Ce que la page d'un objet n'a pas se refuse : tables de `ProprietesTraces.cpp` (`proprieteAdmise`, `communeAbsente`). |
 | la même | **E76** : `src/graphique/PlaceAxes.cpp` tient toute la place d'un axe — `placeDemandee` (ce que l'axe demande, sans rien mesurer), `disposerAxe` (ce que ses textes, sa légende et sa barre lui laissent), `conteneurAxe` (la zone du panneau qui le porte) ; `dessinerAxe`, `Position`, `OuterPosition` et `TightInset` y puisent, l'écran et l'export donnent donc la même place. Un axe a un `conteneur` ; au bureau, chaque panneau qui en porte a sa `VueFigure`, sous ses contrôles (`poserAxesConteneurs`). |
 | celle d'après | **E78** : une disposition (`Mosaique` dans `Graphique.h`) est un `Axes` d'une sorte à part (`cadre`), rangée dans `Figure::mosaiques` et non parmi les axes ; le titre de `sgtitle` aussi, dans `titresCommuns`. `src/graphique/PlaceMosaiques.cpp` calcule la grille et la boîte de chaque tuile (`placerMosaiques`), `src/bibliotheque/Mosaiques.cpp` tient `tiledlayout`, `nexttile`, `sgtitle` et leurs propriétés. Un axe, une barre ou une légende posés dans une disposition portent une `Tuile` ; `disposerAxe` prend alors la boîte que la disposition lui tient. |
+| celle de `timer` | **Les minuteries** : `toolbox/matlab/timer.m` tient les propriétés, `src/bibliotheque/Minuteries.cpp` l'heure et les rappels. Tout ce qui attend (`pause`, `uiwait`, `wait`, l'invite de la console par `LecteurLignes::definirRepos`, le bureau au repos par `Moteur::programmerRappels`) passe par `traiterRappels` et `prochainRappel`, qui réunissent les minuteries et les liaisons TCP/série : un rappel d'une nouvelle sorte s'ajoute là. **`get` et `set` des classes** `matlab.mixin.SetGet` : `src/bibliotheque/ProprietesObjets.cpp`. |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -624,7 +625,7 @@ de la session suivante.
    `webread`), P38 pour les blocs encore interprétés, P12.
 3. **Ce qui manque à `uifigure`** : `uitree`, `uidatepicker`, `uiknob`,
    `uimenu`, `uistyle`, le curseur `'range'`, l'édition des cases
-   d'`uitable`, le défilement ; puis `timer`, qui n'existe pas.
+   d'`uitable`, le défilement. `timer` est fait.
 4. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
    des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
    la palette (`Simulink.dialog`), le volet des contraintes.

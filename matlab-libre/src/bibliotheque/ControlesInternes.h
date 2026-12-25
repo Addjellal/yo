@@ -3,6 +3,7 @@
 // figures). Rien d'autre ne doit l'inclure.
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -33,6 +34,9 @@ Valeur poigneeFigure(int numero);
 bool estPoigneeControle(const Valeur& p);
 bool estPoigneeFigure(const Valeur& p);
 Valeur elementPoignee(const Valeur& p, std::size_t k);
+// Un somme d'une attente (« pause », « uiwait », « wait »), jusqu'au prochain
+// rappel ou presque ; faux passé FIN.
+bool sommeiller(Interpreteur& it, std::chrono::steady_clock::time_point fin);
 Valeur tableauPoignees(const std::vector<Valeur>& elements);
 ValeursInterface& valeursDe(Figure& f);
 ValeursControle& valeursDe(Figure& f, int identifiant);

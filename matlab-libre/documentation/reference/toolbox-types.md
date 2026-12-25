@@ -301,7 +301,13 @@ DATETIME Point dans le temps, avec date et heure.
   T = DATETIME(Y,M,D) construit une date à minuit.
   T = DATETIME(Y,M,D,H,MI,S) précise l'heure ; S peut être fractionnaire.
   T = DATETIME(V) accepte un vecteur de date [Y M D H MI S] par ligne.
-  T = DATETIME(TEXTE) lit 'aaaa-mm-jj hh:mm:ss' ou 'jj-MMM-aaaa'.
+  T = DATETIME(TEXTE) lit '2024-05-17 14:30:00', '17-May-2024',
+  '05/17/2024', '17.05.2024' ou 'May 17, 2024', avec ou sans heure. Une
+  date qui n'existe pas est refusée ; un texte vide donne NaT.
+  T = DATETIME(TEXTE,'InputFormat',FORMAT) lit le texte selon FORMAT.
+  Dans un tableau, un texte qui ne le suit pas donne NaT.
+  T = DATETIME(TEXTE,'InputFormat',FORMAT,'TimeZone',FUSEAU) ramène à
+  FUSEAU les heures dont le texte porte un décalage (Z, X ou x).
   T = DATETIME('now'), 'today', 'yesterday', 'tomorrow'.
   T = DATETIME(X,'ConvertFrom',SOURCE) avec SOURCE parmi 'datenum',
   'posixtime', 'excel', 'juliandate'.
@@ -314,6 +320,7 @@ DATETIME Point dans le temps, avec date et heure.
      t = datetime(2024, 2, 29, 13, 30, 0)
      t + caldays(1)
      t2 = datetime(2024, 3, 1);  t2 - t     % durée
+     datetime('17.05.2024 à 14h30', 'InputFormat', 'dd.MM.uuuu ''à'' HH''h''mm')
 
   Voir aussi DURATION, CALENDARDURATION, NAT, DATESHIFT, CALDIFF.
 ```

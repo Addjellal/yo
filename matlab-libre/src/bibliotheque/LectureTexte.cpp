@@ -601,6 +601,16 @@ private:
     }
 };
 
+// Un format de date qui lit un décalage : Z, x ou X hors des apostrophes.
+bool porteDecalage(const std::string& format) {
+    bool entre = false;
+    for (char ch : format) {
+        if (ch == '\'') entre = !entre;
+        else if (!entre && (ch == 'Z' || ch == 'x' || ch == 'X')) return true;
+    }
+    return false;
+}
+
 Valeur colonneDe(Interpreteur& it, const Champ& c, Colonne& col, const Options& o) {
     const Dims d{(int)col.n, 1};
     auto textes = [&](bool enChaines) {
@@ -620,6 +630,12 @@ Valeur colonneDe(Interpreteur& it, const Champ& c, Colonne& col, const Options& 
         if (!c.texte.empty()) {
             args.push_back(Valeur::texte("InputFormat"));
             args.push_back(Valeur::texte(c.texte));
+        }
+        if (c.genre == Champ::Genre::Date && porteDecalage(c.texte)) {
+            // textscan n'a pas d'option « TimeZone » : un décalage écrit dans
+            // le texte ramène au temps universel.
+            args.push_back(Valeur::texte("TimeZone"));
+            args.push_back(Valeur::texte("UTC"));
         }
         if (col.n == 0) args.resize(1);
         return it.appeler(fonction, args, 1).at(0);
@@ -647,7 +663,16 @@ Valeur colonneDe(Interpreteur& it, const Champ& c, Colonne& col, const Options& 
                     r.re[i + j * col.n] = (double)(unsigned char)col.textes[i][j];
             return r;
         }
-        case Champ::Genre::Date: return convertir("datetime");
+        case Champ::Genre::Date:
+            // Une date illisible donne NaT, même si toutes le sont : une
+            // erreur perdrait les autres colonnes.
+            try {
+                return convertir("datetime");
+            } catch (const ErreurMatlab& e) {
+                if (e.identifiant != "MATLAB:datetime:ParseErr") throw;
+                return it.appeler("NaT", {Valeur::scalaire((double)col.n), Valeur::scalaire(1.0)},
+                                  1).at(0);
+            }
         case Champ::Genre::Duree: return convertir("duration");
         case Champ::Genre::Categorie: return it.appeler("categorical", {textes(false)}, 1).at(0);
         default: return textes(o.enChaines);

@@ -1676,6 +1676,12 @@ GET  Lit une propriété d'un objet graphique.
     S = GET(H) rend toutes les propriétés en structure, une par objet ;
     sans sortie, GET(H) affiche celles d'un seul objet.
 
+    GET lit aussi les propriétés publiques des objets d'une classe qui dérive
+    de matlab.mixin.SetGet. Le nom y accepte une autre casse et son seul
+    début (« get(h,'Dia') » pour Diameter), s'il ne désigne qu'une propriété ;
+    entre plusieurs, l'attribut PartialMatchPriority le plus petit l'emporte.
+    matlab.mixin.SetGetExactNames veut le nom exact.
+
     Syntaxe
        v = get(h,'Nom')
        c = get(h,{'N1','N2'})
@@ -1705,6 +1711,9 @@ SET  Écrit une propriété d'un objet graphique.
     elles ne se comptent pas ; S = SET(H) les propriétés qui se règlent,
     chacune avec ses valeurs. Sans sortie, elles s'affichent.
 
+    SET règle aussi les propriétés des objets d'une classe qui dérive de
+    matlab.mixin.SetGet, par leurs méthodes set.Nom ; voir GET pour les noms.
+
     Syntaxe
        set(h,'Nom',valeur)
        set(h,'N1',v1,'N2',v2)
@@ -1724,6 +1733,37 @@ SET  Écrit une propriété d'un objet graphique.
        close all
 
     Voir aussi GET, GCA, GCF, AXIS.
+
+### getdisp
+GETDISP  Affiche les propriétés d'un objet, pour GET.
+    GET(H) sans sortie appelle GETDISP(H). Une classe qui dérive de
+    matlab.mixin.SetGet la redéfinit pour choisir ce que GET montre.
+
+    Syntaxe
+       getdisp(h)
+
+    Exemples
+       t = timer('Name', 'essai');
+       getdisp(t)
+       delete(t)
+
+    Voir aussi SETDISP, GET.
+
+### setdisp
+SETDISP  Affiche les propriétés réglables d'un objet, pour SET.
+    SET(H) sans autre argument ni sortie appelle SETDISP(H). Une classe qui
+    dérive de matlab.mixin.SetGet la redéfinit pour choisir ce que SET
+    montre.
+
+    Syntaxe
+       setdisp(h)
+
+    Exemples
+       t = timer('Name', 'essai');
+       setdisp(t)
+       delete(t)
+
+    Voir aussi GETDISP, SET.
 
 ### histc
 HISTC  Compte les valeurs par classe, forme historique.

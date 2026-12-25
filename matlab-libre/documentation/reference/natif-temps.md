@@ -126,6 +126,12 @@ ETIME  Temps écoulé entre deux vecteurs d'horloge, en secondes.
 matlibre_addmonths  Ajout de mois calendaires avec calage de fin de mois.
 ```
 
+## `matlibre_decalage_local`
+
+```
+matlibre_decalage_local  Decalage du fuseau de la machine, en heures.
+```
+
 ## `matlibre_num2ymd`
 
 ```
@@ -167,6 +173,9 @@ PAUSE  Suspend l'exécution.
     PAUSE(N) attend N secondes.
     PAUSE ON / PAUSE OFF autorise ou interdit les pauses.
 
+    Pendant l'attente, les rappels partent : ceux des boutons d'une figure,
+    des minuteries (TIMER) et des liaisons (TCPCLIENT).
+
     Syntaxe
        pause(n)
        pause on
@@ -176,7 +185,7 @@ PAUSE  Suspend l'exécution.
        tic; pause(0.05); ecoule = toc;
        ecoule >= 0.04
 
-    Voir aussi TIC, TOC, DRAWNOW.
+    Voir aussi TIC, TOC, DRAWNOW, TIMER.
 ```
 
 ## `tic`

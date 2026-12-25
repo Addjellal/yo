@@ -49,6 +49,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerDefilementApp(*this);
     enregistrerArbreApp(*this);
     enregistrerListeProprietes(*this);
+    enregistrerProprietesObjets(*this);
     enregistrerTests(*this);
     enregistrerCartes(*this);
     enregistrerJson(*this);
@@ -56,6 +57,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerReseauPhysique(*this);
     enregistrerLectureTexte(*this);
     enregistrerLiaisons(*this);
+    enregistrerMinuteries(*this);
     enregistrerCreuses(*this);
     enregistrerParallele(*this);
     enregistrerGenerationC(*this);

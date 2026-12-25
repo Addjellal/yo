@@ -621,6 +621,12 @@ matlibre_fonctions  Liste des fonctions natives et de leur groupe.
 matlibre_inspecteur  Ouvre ou ferme l'inspecteur de donnees du bureau.
 ```
 
+## `matlibre_minuterie`
+
+```
+matlibre_minuterie  Range, lance et arrete les minuteries de timer.
+```
+
 ## `matlibre_persistantes`
 
 ```

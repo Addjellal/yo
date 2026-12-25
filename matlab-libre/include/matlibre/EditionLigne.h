@@ -113,6 +113,16 @@ public:
     // Vrai quand l'écran doit être effacé (Ctrl-L) ; lire le remet à faux.
     bool prendreEffacement();
 
+    // La saisie en cours, le temps qu'une autre la remplace : le débogueur,
+    // dans un rappel parti pendant qu'on tapait, lit ses commandes ici même.
+    struct Saisie {
+        std::string invite, ligne, tape;
+        std::size_t curseur, debutVue, indexHistorique;
+        bool dansHistorique;
+    };
+    Saisie saisie() const;
+    void reprendre(const Saisie& s);
+
     // --- historique ---
     void ajouterHistorique(const std::string& ligne);
     const std::vector<std::string>& historique() const { return historique_; }
@@ -163,6 +173,13 @@ public:
                   const std::string& texteInitial = std::string());
 
     void definirCompleteur(EditeurLigne::Completeur c);
+    // Ce qu'il y a à faire pendant qu'on attend une touche : DELAI dit dans
+    // combien de millisecondes (négatif : rien), FAIRE le fait. Avant
+    // d'écrire, il appelle la fonction qu'on lui passe : elle efface
+    // l'invite, qui revient quand il a fini. Sans édition, on ne le fait
+    // qu'entre deux lignes, s'il est déjà temps.
+    using Repos = std::function<void(const std::function<void()>& effacerInvite)>;
+    void definirRepos(std::function<int()> delai, Repos faire);
     // L'historique se relit d'un fichier et s'y ajoute ligne à ligne ;
     // un chemin vide n'enregistre rien.
     void ouvrirHistorique(const std::string& chemin);
