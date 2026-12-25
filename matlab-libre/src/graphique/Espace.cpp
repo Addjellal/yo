@@ -280,11 +280,27 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             }
             continue;
         }
-        if (s.genre != GenreTrace::Ligne) continue;
+        if (s.genre != GenreTrace::Ligne && s.genre != GenreTrace::Tige) continue;
         // Une courbe : ses segments, et ses marqueurs.
         std::vector<double> sx(n), sy(n), sp(n);
         for (std::size_t k = 0; k < n; ++k) p.ecran(s.x[k], s.y[k], z(k), sx[k], sy[k], sp[k]);
-        if (s.style != "none")
+        if (s.genre == GenreTrace::Tige && s.style != "none")
+            for (std::size_t k = 0; k < n; ++k) {
+                // Une tige de STEM3 : du plan de base au point.
+                double bx, by, bp;
+                p.ecran(s.x[k], s.y[k], s.pied, bx, by, bp);
+                if (!std::isfinite(sx[k]) || !std::isfinite(sy[k]) || !std::isfinite(bx)) continue;
+                Primitive t;
+                t.genre = Primitive::Segment;
+                t.x = {bx, sx[k]};
+                t.y = {by, sy[k]};
+                t.profondeur = (bp + sp[k]) / 2;
+                t.bord = couleurSerie;
+                t.epaisseur = s.epaisseur;
+                t.motif = s.style;
+                primitives.push_back(std::move(t));
+            }
+        if (s.genre == GenreTrace::Ligne && s.style != "none")
             for (std::size_t k = 0; k + 1 < n; ++k) {
                 if (!std::isfinite(sx[k]) || !std::isfinite(sx[k + 1]) || !std::isfinite(sy[k]) ||
                     !std::isfinite(sy[k + 1]))
@@ -300,11 +316,12 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
                 primitives.push_back(std::move(t));
             }
         if (!s.marqueur.empty() && s.marqueur != "none") {
-            FormeMarqueur forme = formeMarqueur(s.marqueur, s.tailleMarqueur);
+            const FormeMarqueur forme = formeMarqueur(s.marqueur, s.tailleMarqueur);
             std::string bord, face;
             couleursMarqueur(s, couleurSerie, bord, face);
             for (std::size_t k = 0; k < n; ++k) {
                 if (!std::isfinite(sx[k]) || !std::isfinite(sy[k])) continue;
+                if (s.sorte == "quiver" && k % 7 != 0) continue;
                 Primitive m;
                 m.genre = Primitive::Marqueur;
                 m.x = {sx[k]};

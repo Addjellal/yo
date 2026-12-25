@@ -234,6 +234,31 @@ namespace {
 // pixels du bord de la boîte. Ses graduations et leurs textes sont du côté
 // opposé à la boîte quand elle est dehors, du côté du centre quand elle
 // est dedans ; son étiquette au-delà.
+// Les barres d'erreur d'un « errorbar » : d'un bout à l'autre des écarts,
+// un trait en travers à chaque bout (CapSize, en points). Le style de trait
+// du tracé ne vaut que pour la ligne : elles sont pleines (page errorbar).
+void dessinerErreurs(Toile& toile, const Serie& s, const Echelle& ex, const Echelle& ey) {
+    const std::size_t n = std::min(s.x.size(), s.y.size());
+    const double demi = s.tailleCapuchon * (96.0 / 72.0) / 2;
+    const Trait t = trait(s.couleur, s.epaisseur);
+    for (int sens = 0; sens < 4; ++sens) {
+        const std::vector<double>& e = s.ecarts[sens];
+        const bool vertical = sens < 2;
+        const double signe = sens % 2 ? 1 : -1;
+        for (std::size_t k = 0; k < n && k < e.size(); ++k) {
+            if (!std::isfinite(e[k])) continue;
+            const double x = ex.versPixel(s.x[k]), y = ey.versPixel(s.y[k]);
+            const double bx = vertical ? x : ex.versPixel(s.x[k] + signe * e[k]);
+            const double by = vertical ? ey.versPixel(s.y[k] + signe * e[k]) : y;
+            if (!std::isfinite(x + y + bx + by)) continue;
+            toile.ligne(x, y, bx, by, t);
+            if (demi <= 0) continue;
+            if (vertical) toile.ligne(bx - demi, by, bx + demi, by, t);
+            else toile.ligne(bx, by - demi, bx, by + demi, t);
+        }
+    }
+}
+
 void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int gauche,
                    int droite, int haut, int bas, double bordCase, double descenteX,
                    double largeurTextes) {
@@ -721,8 +746,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                         auto mode = [&](const std::string& m2) {
                             return m2 == "flat" || m2 == "interp" ? couleurFace : m2;
                         };
-                        Trait bord = trait(mode(s.modeAretes), s.epaisseur == 1.5 ? 0.5
-                                                                                   : s.epaisseur);
+                        Trait bord = trait(mode(s.modeAretes), s.epaisseur, s.style);
                         toile.polygone(px, py, mode(s.modeFaces), s.opacite, &bord);
                     }
                     ++rang;
@@ -740,16 +764,24 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 if (s.genre == GenreTrace::Aire) {
                     // On referme sur la ligne des zéros : c'est la surface sous
                     // la courbe.
-                    double zero = ey.versPixel(std::max(ymin, std::min(ymax, 0.0)));
-                    px.push_back(ex.versPixel(s.x[n - 1]));
-                    py.push_back(zero);
-                    px.push_back(ex.versPixel(s.x[0]));
-                    py.push_back(zero);
+                    double zero = ey.versPixel(std::max(ymin, std::min(ymax, s.pied)));
+                    if (s.basesBarres.size() >= n) {
+                        // Empilée : on referme sur l'aire du dessous.
+                        for (std::size_t k = n; k-- > 0;) {
+                            px.push_back(ex.versPixel(s.x[k]));
+                            py.push_back(ey.versPixel(s.basesBarres[k]));
+                        }
+                    } else {
+                        px.push_back(ex.versPixel(s.x[n - 1]));
+                        py.push_back(zero);
+                        px.push_back(ex.versPixel(s.x[0]));
+                        py.push_back(zero);
+                    }
                 }
                 // Comme dans MATLAB, le bord d'un « fill » ou d'une « area » est
                 // noir tant qu'EdgeColor ne dit pas autre chose.
                 Trait bord = trait(s.couleurBord.empty() ? std::string("#000000") : s.couleurBord,
-                                   s.epaisseur == 1.5 ? 0.5 : s.epaisseur);
+                                   s.epaisseur, s.style);
                 toile.polygone(px, py, s.couleur, s.opacite, &bord);
                 continue;
             }
@@ -795,20 +827,63 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             }
             if (s.genre == GenreTrace::Barres) {
                 // La largeur : BarWidth fois le plus petit écart entre deux
-                // abscisses, en unités de données ; le pied : la base de la barre
-                // empilée, sinon zéro, ramené dans le cadre.
-                double demi = s.largeurBarre / 2 * ecartBarres(s.x);
-                Trait bord = trait(s.couleurBord.empty() ? std::string("#000000") : s.couleurBord,
-                                   s.epaisseur);
+                // abscisses, en unités de données, ou les bords des classes d'un
+                // histogramme ; le pied : la base de la barre empilée, sinon la
+                // ligne de base, ramené dans le cadre. Des barres couchées
+                // échangent les deux axes.
+                const double demi = s.largeurBarre / 2 * ecartBarres(s.x);
+                const Trait bord = trait(
+                    s.couleurBord.empty() ? std::string("#000000") : s.couleurBord, s.epaisseur,
+                    s.style);
+                const double basY = s.couchees ? xmin : ymin, hautY = s.couchees ? xmax : ymax;
+                auto pixelX = [&](double v) { return s.couchees ? ey.versPixel(v)
+                                                                : ex.versPixel(v); };
+                auto pixelY = [&](double v) {
+                    const double w = std::min(std::max(v, basY), hautY);
+                    return s.couchees ? ex.versPixel(w) : ey.versPixel(w);
+                };
+                std::vector<double> cx, cy;   // DisplayStyle 'stairs' : le contour
                 for (std::size_t k = 0; k < n; ++k) {
-                    double pied = k < s.basesBarres.size() ? s.basesBarres[k] : 0.0;
-                    pied = std::min(std::max(pied, ymin), ymax);
-                    double g = ex.versPixel(s.x[k] - demi);
-                    double d = ex.versPixel(s.x[k] + demi);
-                    double py = ey.versPixel(std::min(std::max(s.y[k], ymin), ymax));
-                    double base = ey.versPixel(pied);
-                    toile.rectangle(std::min(g, d), std::min(py, base), std::fabs(d - g),
-                                    std::fabs(base - py), s.couleur, s.opacite, &bord);
+                    const bool classes = k + 1 < s.bordsClasses.size();
+                    const double g = pixelX(classes ? s.bordsClasses[k] : s.x[k] - demi);
+                    const double d = pixelX(classes ? s.bordsClasses[k + 1] : s.x[k] + demi);
+                    const double base =
+                        pixelY(k < s.basesBarres.size() ? s.basesBarres[k] : s.pied);
+                    const double py = pixelY(s.y[k]);
+                    if (!std::isfinite(g) || !std::isfinite(d) || !std::isfinite(py)) continue;
+                    if (s.contourSeul) {
+                        if (cx.empty()) {
+                            cx.push_back(g);
+                            cy.push_back(base);
+                        }
+                        cx.insert(cx.end(), {g, d});
+                        cy.insert(cy.end(), {py, py});
+                        if (k + 1 == n) {
+                            cx.push_back(d);
+                            cy.push_back(base);
+                        }
+                        continue;
+                    }
+                    std::string face = s.couleur;
+                    if (!s.couleursPoints.empty() || !s.valeursCouleurPoints.empty())
+                        face = couleurPoint(palette, cmin, cmax, s,
+                                            s.couleursPoints.size() == 1 ||
+                                                    s.valeursCouleurPoints.size() == 1
+                                                ? 0
+                                                : k);
+                    if (s.facesVides) face = "none";
+                    const double gauche2 = std::min(g, d), long2 = std::fabs(d - g);
+                    const double haut2 = std::min(py, base), epais2 = std::fabs(base - py);
+                    if (s.couchees)
+                        toile.rectangle(haut2, gauche2, epais2, long2, face, s.opacite, &bord);
+                    else
+                        toile.rectangle(gauche2, haut2, long2, epais2, face, s.opacite, &bord);
+                }
+                if (s.contourSeul) {
+                    const Trait contour = trait(s.bordImpose ? s.couleurBord : s.couleur,
+                                                s.epaisseur, s.style);
+                    if (s.couchees) toile.polyligne(cy, cx, contour);
+                    else toile.polyligne(cx, cy, contour);
                 }
                 continue;
             }
@@ -841,12 +916,18 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 continue;
             }
             if (s.genre == GenreTrace::Tige) {
-                double base = ey.versPixel(0);
-                Trait t = trait(s.couleur, 1);
+                // La hampe va de la ligne de base au point, qui porte le marqueur.
+                const double base = ey.versPixel(s.pied);
+                const Trait t = trait(s.couleur, s.epaisseur, s.style);
+                const FormeMarqueur forme =
+                    formeMarqueur(s.marqueur.empty() ? "o" : s.marqueur, s.tailleMarqueur);
+                std::string bord, face;
+                couleursMarqueur(s, s.couleur, bord, face);
                 for (std::size_t k = 0; k < n; ++k) {
-                    double px = ex.versPixel(s.x[k]), py = ey.versPixel(s.y[k]);
-                    toile.ligne(px, base, px, py, t);
-                    toile.cercle(px, py, 3, "none", &t);
+                    if (!std::isfinite(s.x[k]) || !std::isfinite(s.y[k])) continue;
+                    const double px = ex.versPixel(s.x[k]), py = ey.versPixel(s.y[k]);
+                    if (s.style != "none") toile.ligne(px, base, px, py, t);
+                    dessinerMarqueur(toile, forme, px, py, bord, face);
                 }
                 continue;
             }
@@ -880,12 +961,15 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             }
             if (s.style != "none" && !px.empty())
                 toile.polyligne(px, py, trait(s.couleur, s.epaisseur, s.style));
+            dessinerErreurs(toile, s, ex, ey);
             if (!s.marqueur.empty() && s.marqueur != "none") {
                 FormeMarqueur forme = formeMarqueur(s.marqueur, s.tailleMarqueur);
                 std::string bord, face;
                 couleursMarqueur(s, s.couleur, bord, face);
                 for (std::size_t k = 0; k < n; ++k) {
                     if (!std::isfinite(s.x[k]) || !std::isfinite(s.y[k])) continue;
+                    // Une flèche a sept points ; son marqueur est à sa queue.
+                    if (s.sorte == "quiver" && k % 7 != 0) continue;
                     dessinerMarqueur(toile, forme, ex.versPixel(s.x[k]), ey.versPixel(s.y[k]), bord,
                                      face);
                 }
@@ -1026,7 +1110,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             if (s.style != "none")
                 toile.ligne(xe + 6, milieu, xe + 30, milieu,
                             trait(couleur, std::min(s.epaisseur, 3.0), s.style));
-            std::string marqueur = s.genre == GenreTrace::Tige ? "o" : s.marqueur;
+            std::string marqueur =
+                s.genre == GenreTrace::Tige && s.marqueur.empty() ? "o" : s.marqueur;
             if (!marqueur.empty() && marqueur != "none") {
                 std::string bord, face;
                 couleursMarqueur(s, couleur, bord, face);

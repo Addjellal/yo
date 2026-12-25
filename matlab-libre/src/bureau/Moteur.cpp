@@ -215,6 +215,20 @@ std::uint64_t empreinteFigure(const Figure& f) {
                                   s.forceSpeculaire, s.exposantSpeculaire,
                                   s.reflexionSpeculaire, s.couleurLumiere[0],
                                   s.couleurLumiere[1], s.couleurLumiere[2]});
+            // Les objets composés : barres, histogrammes, barres d'erreur.
+            h = melanger(h, (std::uint64_t)(s.empilees + 2 * s.couchees + 4 * s.contourSeul +
+                                            8 * s.facesVides + 16 * s.bordImpose));
+            h = melangerReels(h, {s.pied, s.largeurBarre, s.tailleCapuchon, s.tailleMarqueur});
+            h = melangerReels(h, s.basesBarres);
+            h = melangerReels(h, s.bordsClasses);
+            for (const auto& e : s.ecarts) h = melangerReels(h, e);
+            h = melangerReels(h, s.valeursCouleurPoints);
+            const std::size_t pasCouleurs = 1 + s.couleursPoints.size() / 512;
+            for (std::size_t k = 0; k < s.couleursPoints.size(); k += pasCouleurs)
+                h = melangerTexte(h, s.couleursPoints[k]);
+            h = melangerReels(h, s.airesPoints);
+            h = melangerTexte(h, s.couleurFaceMarqueur);
+            h = melangerTexte(h, s.couleurBordMarqueur);
             h = melangerReels(h, s.normalesSommets);
             h = melangerReels(h, s.valeursSommets);
             // Les bulles de données : en poser une, la déplacer, la changer.

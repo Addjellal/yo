@@ -360,6 +360,54 @@ int ajouterSerie(Interpreteur& it, Serie s) {
     return identifiant;
 }
 
+// Des propriétés données à la création, qui s'écrivent sur l'objet fait.
+using Paires = std::vector<std::pair<std::string, Valeur>>;
+
+// Écrit PAIRES sur les tracés IDENTIFIANTS qu'on vient d'ajouter à l'axe
+// courant, puis rend leurs poignées. Un nom inconnu ou une valeur refusée
+// retire ces tracés. CreateFcn part en dernier, une fois l'objet réglé.
+std::vector<Valeur> finirTrace(Interpreteur& it, const std::vector<int>& identifiants,
+                               const Paires& paires, int nargout) {
+    auto axes = axesCourants(it);
+    const int figure = figureCourante(it)->numero;
+    if (!paires.empty()) {
+        try {
+            for (int identifiant : identifiants) {
+                const Valeur p = poigneeTrace(figure, *axes, identifiant);
+                for (const auto& paire : paires)
+                    if (!crochetEcrirePropriete(it, p, paire.first, paire.second))
+                        erreur("MATLAB:hg:InvalidProperty",
+                               "Unrecognized property '" + paire.first + "'.");
+            }
+        } catch (...) {
+            auto& series = axes->series;
+            series.erase(std::remove_if(series.begin(), series.end(),
+                                        [&](const Serie& s) {
+                                            return std::count(identifiants.begin(),
+                                                              identifiants.end(),
+                                                              s.maitre ? s.maitre
+                                                                       : s.identifiant) > 0;
+                                        }),
+                         series.end());
+            throw;
+        }
+        lancerCreation(it, figure, axes, identifiants);
+    }
+    if (nargout <= 0) return {};
+    if (identifiants.size() == 1) return {poigneeTrace(figure, *axes, identifiants[0])};
+    return {poigneeTraces(figure, *axes, identifiants)};
+}
+
+// Une paire de fin d'appel : ARGS[K] est son nom.
+void prendrePaire(const std::vector<Valeur>& args, std::size_t k, Paires& paires) {
+    if (!args[k].estTexte() && !args[k].estChaine())
+        erreur("MATLAB:hg:InvalidArgument", "Expected a property name.");
+    if (k + 1 >= args.size())
+        erreur("MATLAB:hg:InvalidArgument",
+               "Property '" + args[k].versTexte() + "' requires a value.");
+    paires.push_back({args[k].versTexte(), args[k + 1]});
+}
+
 // Vrai tant qu'un tracé vise un axe donné, « plot(ax, ...) » : la figure de
 // cet axe n'a pas à être vidée ni remplacée d'après son NextPlot.
 int axesVises = 0;
@@ -458,9 +506,11 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
     std::size_t k = 0;
     // « h = plot(x,y) » rend une poignee par courbe tracee.
     std::vector<int> identifiants;
+    Paires paires;
     while (k < args.size()) {
         Serie s;
         s.genre = genre;
+        if (genre == GenreTrace::Tige) s.marqueur = "o";
         // La couleur est prise dans la palette au moment d'ajouter la
         // serie, non ici : la branche « une courbe par colonne » abandonne
         // ce « s », et lui reserver une couleur decalait toutes les
@@ -491,7 +541,18 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
                 ++k;
             }
         }
-        // Paires nom/valeur.
+        // « stem(___,'filled') » : les cercles pleins, à la couleur des tiges.
+        if (genre == GenreTrace::Tige && k < args.size() &&
+            (args[k].estTexte() || args[k].estChaine()) &&
+            enMinuscules(args[k].versTexte()) == "filled") {
+            s.couleurFaceMarqueur = "auto";
+            ++k;
+            if (k < args.size() && (args[k].estTexte() || args[k].estChaine()) &&
+                estSpecificationStyle(args[k].versTexte()))
+                decoderStyle(args[k++].versTexte(), s);
+        }
+        // Paires nom/valeur ; celles que ce tri ne connaît pas s'écrivent
+        // sur la courbe faite, qui refuse un nom inconnu.
         while (k + 1 < args.size() && (args[k].estTexte() || args[k].estChaine())) {
             std::string nom = args[k].versTexte();
             for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
@@ -511,8 +572,8 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
                 s.couleurFaceMarqueur = couleurMarqueurDepuis(args[k + 1]);
             } else if (nom == "markeredgecolor") {
                 s.couleurBordMarqueur = couleurMarqueurDepuis(args[k + 1]);
-            } else if (nom == "userdata") {
-                s.donneesUtilisateur = args[k + 1];
+            } else {
+                prendrePaire(args, k, paires);
             }
             k += 2;
         }
@@ -525,11 +586,8 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
             identifiants.push_back(ajouterSerie(it, sc));
         }
     }
-    if (nargout <= 0 || identifiants.empty()) return {};
-    int numeroFigure = figureCourante(it)->numero;
-    if (identifiants.size() == 1)
-        return {poigneeTrace(numeroFigure, *axes, identifiants[0])};
-    return {poigneeTraces(numeroFigure, *axes, identifiants)};
+    if (identifiants.empty()) return {};
+    return finirTrace(it, identifiants, paires, nargout);
 }
 
 FONCTION(fnPlot) { INUTILISE return tracer(it, args, GenreTrace::Ligne, false, false, nargout); }
@@ -537,11 +595,10 @@ FONCTION(fnSemilogx) { INUTILISE return tracer(it, args, GenreTrace::Ligne, true
 FONCTION(fnSemilogy) { INUTILISE return tracer(it, args, GenreTrace::Ligne, false, true, nargout); }
 FONCTION(fnLoglog) { INUTILISE return tracer(it, args, GenreTrace::Ligne, true, true, nargout); }
 // bar(y), bar(x,y), bar(...,largeur), bar(...,'grouped'|'stacked'),
-// bar(...,couleur), et les paires FaceColor, EdgeColor, BarWidth,
-// LineWidth, DisplayName, FaceAlpha. Une matrice Y trace une série par
-// colonne : groupées côte à côte autour de chaque abscisse, ou empilées.
-// Le tracé générique de plot lisait la largeur comme une série de plus —
-// une barre parasite de hauteur 0,4 — et ignorait les couleurs de face.
+// bar(...,couleur), et les propriétés d'un Bar par paires. Une matrice Y
+// fait une série par colonne : groupées côte à côte autour de chaque
+// abscisse, ou empilées. Chaque série est un objet Bar, qui garde ce qu'on
+// lui a donné ; disposerBarres place les barres.
 FONCTION(fnBar) {
     INUTILISE
     exigerArguments(args, 1, 0, "bar");
@@ -572,14 +629,12 @@ FONCTION(fnBar) {
         xDonne = true;
     }
     bool empile = false;
-    std::string couleurFace, couleurBord = "#000000", etiquette;
-    double epaisseur = 0.5, opacite = 1.0;
+    std::string couleurFace;
+    Paires paires;
     while (k < args.size()) {
         if (!args[k].estTexte() && !args[k].estChaine())
             erreur("MATLAB:bar:InvalidArgument", "Argument de bar inattendu.");
-        std::string nom = args[k].versTexte();
-        std::string bas = nom;
-        for (auto& c : bas) c = (char)std::tolower((unsigned char)c);
+        const std::string nom = args[k].versTexte(), bas = enMinuscules(nom);
         if (bas == "grouped" || bas == "stacked") {
             empile = bas == "stacked";
             ++k;
@@ -589,10 +644,7 @@ FONCTION(fnBar) {
             erreur("MatLibre:bar:Hist",
                    "bar(...,'" + nom +
                        "') n'est pas fait : employez histogram, ou bar sans style.");
-        bool paire = bas == "facecolor" || bas == "edgecolor" || bas == "barwidth" ||
-                     bas == "linewidth" || bas == "displayname" || bas == "facealpha" ||
-                     bas == "basevalue";
-        if (!paire && estSpecificationStyle(nom)) {
+        if (estSpecificationStyle(nom)) {
             Serie temporaire;
             temporaire.couleur.clear();
             decoderStyle(nom, temporaire);
@@ -600,35 +652,12 @@ FONCTION(fnBar) {
             ++k;
             continue;
         }
-        if (k + 1 >= args.size())
-            erreur("MATLAB:bar:InvalidArgument", "Option " + nom + " requires a value.");
-        const Valeur& valeur = args[k + 1];
-        if (bas == "facecolor") {
-            std::string c = couleurDepuisValeur(valeur);
-            if (!c.empty() && c != "flat") couleurFace = c;
-        } else if (bas == "edgecolor") {
-            std::string c = couleurDepuisValeur(valeur);
-            if (!c.empty()) couleurBord = c;
-        } else if (bas == "barwidth") {
-            largeur = valeur.scal();
-        } else if (bas == "linewidth") {
-            epaisseur = valeur.scal();
-        } else if (bas == "displayname") {
-            etiquette = valeur.versTexte();
-        } else if (bas == "facealpha") {
-            opacite = valeur.scal();
-        } else if (bas == "basevalue") {
-            if (valeur.scal() != 0)
-                erreur("MatLibre:bar:BaseValue",
-                       "bar : une ligne de base non nulle n'est pas faite.");
-        } else {
-            erreur("MATLAB:bar:InvalidArgument", "Option de bar inconnue : " + nom + ".");
-        }
+        prendrePaire(args, k, paires);
         k += 2;
     }
     // Les séries : une par colonne d'une matrice, une seule pour un vecteur.
     int lignes = Y.nlignes(), colonnes = Y.ncolonnes();
-    bool matrice = lignes > 1 && colonnes > 1;
+    const bool matrice = lignes > 1 && colonnes > 1;
     if (!matrice) {
         lignes = (int)Y.nelem();
         colonnes = 1;
@@ -642,62 +671,27 @@ FONCTION(fnBar) {
     } else {
         for (int i = 0; i < lignes; ++i) positions.push_back((double)(i + 1));
     }
-    double ecart = 1.0;
-    if (positions.size() > 1) {
-        std::vector<double> tri = positions;
-        std::sort(tri.begin(), tri.end());
-        ecart = INFINITY;
-        for (std::size_t i = 1; i < tri.size(); ++i)
-            if (tri[i] > tri[i - 1]) ecart = std::min(ecart, tri[i] - tri[i - 1]);
-        if (!std::isfinite(ecart)) ecart = 1.0;
-    }
+    const std::vector<double> valeurs = valeursDe(Y);
     nouveauTrace(it);
     auto axes = axesCourants(it);
     std::vector<int> identifiants;
-    std::vector<double> hautPositif((std::size_t)lignes, 0.0);
-    std::vector<double> hautNegatif((std::size_t)lignes, 0.0);
-    // Groupées : le groupe occupe min(0,8, n/(n+1,5)) de l'écart, partagé
-    // entre ses n barres, comme le fait MATLAB.
-    double groupe = colonnes > 1 && !empile
-                        ? std::min(0.8, (double)colonnes / (colonnes + 1.5)) : 0.0;
     for (int c = 0; c < colonnes; ++c) {
         Serie s;
         s.genre = GenreTrace::Barres;
         s.couleur = couleurFace;
-        s.couleurBord = couleurBord;
-        s.epaisseur = epaisseur;
-        s.opacite = opacite;
-        s.etiquette = etiquette;
-        double decalage = 0.0;
-        if (groupe > 0) {
-            decalage = (-groupe / 2 + (c + 0.5) * groupe / colonnes) * ecart;
-            s.largeurBarre = groupe / colonnes * largeur / 0.8;
-        } else {
-            s.largeurBarre = largeur;
-        }
-        for (int i = 0; i < lignes; ++i) {
-            double y = matrice ? Y.re[(std::size_t)i + (std::size_t)c * Y.nlignes()]
-                               : Y.re[(std::size_t)i];
-            s.x.push_back(positions[(std::size_t)i] + decalage);
-            // La position du groupe, sans le décalage de la barre : c'est
-            // l'XData de MATLAB, et là que tombent les graduations.
-            s.xVraies.push_back(positions[(std::size_t)i]);
-            if (empile) {
-                double& haut = y >= 0 ? hautPositif[(std::size_t)i] : hautNegatif[(std::size_t)i];
-                s.basesBarres.push_back(haut);
-                haut += y;
-                s.y.push_back(haut);
-            } else {
-                s.y.push_back(y);
-            }
-        }
+        s.couleurBord = "#000000";
+        s.epaisseur = 0.5;
+        s.largeurVoulue = largeur;
+        s.empilees = empile;
+        s.xVraies = positions;
+        const auto debut = valeurs.begin() + (std::ptrdiff_t)c * lignes;
+        s.yVraies.assign(debut, debut + lignes);
+        s.lotBarres = c ? identifiants[0] : axes->prochaineSerie + 1;
         identifiants.push_back(ajouterSerie(it, s));
     }
-    if (nargout <= 0 || identifiants.empty()) return {};
-    int numeroFigure = figureCourante(it)->numero;
-    if (identifiants.size() == 1)
-        return {poigneeTrace(numeroFigure, *axes, identifiants[0])};
-    return {poigneeTraces(numeroFigure, *axes, identifiants)};
+    if (identifiants.empty()) return {};
+    disposerBarres(*axes, identifiants[0]);
+    return finirTrace(it, identifiants, paires, nargout);
 }
 FONCTION(fnStairs) { INUTILISE return tracer(it, args, GenreTrace::Escalier, false, false, nargout); }
 FONCTION(fnStem) { INUTILISE return tracer(it, args, GenreTrace::Tige, false, false, nargout); }
@@ -710,8 +704,8 @@ FONCTION(fnPlot3) {
     INUTILISE
     exigerArguments(args, 3, 0, "plot3");
     nouveauTrace(it);
-    auto axes = axesCourants(it);
     std::vector<int> identifiants;
+    Paires paires;
     std::size_t k = 0;
     while (k + 2 < args.size() && args[k].estNumerique() && args[k + 1].estNumerique() &&
            args[k + 2].estNumerique()) {
@@ -742,6 +736,8 @@ FONCTION(fnPlot3) {
                 modele.couleurFaceMarqueur = couleurMarqueurDepuis(v);
             else if (nom == "markeredgecolor")
                 modele.couleurBordMarqueur = couleurMarqueurDepuis(v);
+            else
+                prendrePaire(args, k, paires);
             k += 2;
         }
         // Une courbe par colonne quand les trois sont des matrices de même
@@ -773,79 +769,81 @@ FONCTION(fnPlot3) {
     if (identifiants.empty())
         erreur("MATLAB:plot3:Arguments", "PLOT3 requires at least X, Y and Z.");
     passerEnEspace(it);
-    if (nargout <= 0) return {};
-    int numeroFigure = figureCourante(it)->numero;
-    if (identifiants.size() == 1)
-        return {poigneeTrace(numeroFigure, *axes, identifiants[0])};
-    return {poigneeTraces(numeroFigure, *axes, identifiants)};
+    return finirTrace(it, identifiants, paires, nargout);
 }
 
+// histogram(X), histogram(X,nb), histogram(X,bords),
+// histogram('BinEdges',b,'BinCounts',n), et les propriétés d'un Histogram
+// par paires. L'objet garde ses données : changer NumBins, BinWidth ou
+// Normalization recompte (ProprietesTraces.cpp).
 FONCTION(fnHistogramme) {
     INUTILISE
     exigerArguments(args, 1, 0, "histogram");
-    exigerNumerique(args[0], "histogram");
-    // Les donnees, un nombre de classes ou des bords, puis des couples
-    // nom-valeur. Ceux du dessin restent ici — FaceColor colore les
-    // barres ; les aretes et la transparence, que ce trace n'a pas, sont
-    // acceptees sans effet —, les autres vont a histcounts, qui refuse en
-    // le nommant ce qu'il ne traite pas. Les trois arguments au plus d'hier
-    // prenaient « histogram(x,'BinWidth',1) » pour des bords : les codes des
-    // caracteres de 'BinWidth', et sept effectifs nuls.
-    static const std::set<std::string> dessin = {"facecolor", "edgecolor", "facealpha",
-                                                 "edgealpha", "linewidth"};
-    std::vector<Valeur> a = {args[0]};
-    std::string couleur;
-    for (std::size_t k = 1; k < args.size(); ++k) {
-        if ((args[k].estTexte() || args[k].estChaine()) && k + 1 < args.size()) {
-            std::string nom = args[k].versTexte();
-            for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
-            if (dessin.count(nom)) {
-                if (nom == "facecolor") couleur = couleurDepuisValeur(args[k + 1]);
-                ++k;
-                continue;
-            }
-            a.push_back(args[k]);
-            a.push_back(args[k + 1]);
-            ++k;
-            continue;
-        }
-        a.push_back(args[k]);
-    }
-    auto comptes = it.appeler("histcounts", a, 2);
-    if (comptes.size() < 2) return {};
-    std::vector<double> centres;
-    const Valeur& bords = comptes[1];
-    for (std::size_t k = 0; k + 1 < bords.nelem(); ++k)
-        centres.push_back(0.5 * (bords.re[k] + bords.re[k + 1]));
-    nouveauTrace(it);
+    std::size_t k = 0;
+    const bool donnees = !args[0].estTexte() && !args[0].estChaine();
     Serie s;
     s.genre = GenreTrace::Barres;
+    s.sorte = "histogram";
     s.histogramme = true;
-    s.x = centres;
-    s.y = valeursDe(comptes[0]);
-    s.couleur = couleur != "none" ? couleur : "";
-    ajouterSerie(it, s);
-    if (nargout > 0) return {comptes[0]};
-    return {};
-}
-
-// MATLAB : « hist(x) » trace ; « [n,c] = hist(x) » rend les effectifs et
-// les centres des classes, SANS tracer. C'est la forme historique,
-// remplacee par histogram et histcounts, mais encore tres ecrite.
-FONCTION(fnHist) {
-    INUTILISE
-    exigerArguments(args, 1, 3, "hist");
-    if (nargout == 0) return fnHistogramme(it, args, 0);
-    std::vector<Valeur> a = {args[0]};
-    if (args.size() > 1) a.push_back(args[1]);
-    auto comptes = it.appeler("histcounts", a, 2);
-    if (comptes.size() < 2) return {};
-    std::vector<double> centres;
-    const Valeur& bords = comptes[1];
-    for (std::size_t k = 0; k + 1 < bords.nelem(); ++k)
-        centres.push_back(0.5 * (bords.re[k] + bords.re[k + 1]));
-    if (nargout == 1) return {comptes[0]};
-    return {comptes[0], Valeur::ligne(centres)};
+    s.couleur.clear();
+    s.couleurBord = "#000000";
+    s.epaisseur = 0.5;
+    s.opacite = 0.6;
+    if (donnees) {
+        if (args[0].classe != Classe::Logique) exigerNumerique(args[0], "histogram");
+        ++k;
+        if (args.size() > 1 && !args[1].estTexte() && !args[1].estChaine()) {
+            exigerNumerique(args[1], "histogram");
+            const bool nombre = args[1].nelem() == 1;
+            s.propres["regle"] =
+                Valeur::celluleLigne({Valeur::texte(nombre ? "NumBins" : "BinEdges"), args[1]});
+            s.propres["binmethod"] = Valeur::texte("manual");
+            if (!nombre) s.propres["binlimitsmode"] = Valeur::texte("manual");
+            ++k;
+        }
+    }
+    // Les réglages des classes d'abord, d'une traite ; le reste s'écrit sur
+    // l'objet. De NumBins, BinWidth, BinMethod et BinEdges, le dernier compte.
+    Paires paires;
+    Valeur effectifs, bords;
+    for (; k < args.size(); k += 2) {
+        prendrePaire(args, k, paires);
+        const std::string nom = enMinuscules(paires.back().first);
+        const Valeur v = paires.back().second;
+        if (!donnees && (nom == "bincounts" || nom == "binedges")) {
+            (nom == "bincounts" ? effectifs : bords) = v;
+            paires.pop_back();
+        } else if (nom == "numbins" || nom == "binwidth" || nom == "binmethod" ||
+                   nom == "binedges") {
+            s.propres["regle"] = Valeur::celluleLigne({Valeur::texte(paires.back().first), v});
+            s.propres["binmethod"] = nom == "binmethod" ? Valeur::texte(enMinuscules(v.versTexte()))
+                                                        : Valeur::texte("manual");
+            if (nom == "binedges") {
+                s.propres.erase("binlimits");
+                s.propres["binlimitsmode"] = Valeur::texte("manual");
+            }
+            paires.pop_back();
+        } else if (nom == "binlimits") {
+            s.propres["binlimits"] = v;
+            s.propres["binlimitsmode"] = Valeur::texte("manual");
+            s.propres["binmethod"] = Valeur::texte("manual");
+            paires.pop_back();
+        }
+    }
+    if (donnees) {
+        remplirHistogramme(it, s, args[0]);
+    } else {
+        const std::vector<double> b = valeursDe(bords), n = valeursDe(effectifs);
+        if (b.size() < 2 || n.size() + 1 != b.size())
+            erreur("MATLAB:histogram:InvalidBinCounts",
+                   "Specify data, or BinEdges and BinCounts with one more edge than counts.");
+        s.bordsClasses = b;
+        paires.insert(paires.begin(), {"BinCounts", effectifs});
+        s.propres["binlimitsmode"] = Valeur::texte("manual");
+        s.propres["binmethod"] = Valeur::texte("manual");
+    }
+    nouveauTrace(it);
+    return finirTrace(it, {ajouterSerie(it, s)}, paires, nargout);
 }
 
 // Les couples nom-valeur qui terminent l'appel d'une surface ou d'une
@@ -854,16 +852,17 @@ FONCTION(fnHist) {
 // propriétés sont acceptées sans effet. Un nom inconnu est refusé. Sans
 // ce tri, « surf(Z,'EdgeColor','none') » prenait 'none' pour les données,
 // et en dessinait les codes de caractères.
-std::vector<Valeur> sansProprietes(Arguments args, const char* fonction) {
+// Celles que tout objet a (Tag, Visible, DeleteFcn...) vont dans PAIRES.
+std::vector<Valeur> sansProprietes(Arguments args, const char* fonction, Paires& paires) {
     static const std::set<std::string> connues = {
         "edgecolor", "facecolor", "facealpha", "edgealpha", "linestyle", "linewidth",
-        "displayname", "alphadata", "alphadatamapping", "cdatamapping", "facelighting",
-        "meshstyle", "marker", "tag", "userdata"};
+        "alphadata", "alphadatamapping", "cdatamapping", "facelighting", "meshstyle", "marker"};
     std::size_t fin = args.size();
     while (fin >= 3 && (args[fin - 2].estTexte() || args[fin - 2].estChaine())) {
         std::string nom = args[fin - 2].versTexte();
         for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
-        if (!connues.count(nom))
+        if (estProprieteCommune(nom)) paires.insert(paires.begin(), {nom, args[fin - 1]});
+        else if (!connues.count(nom))
             erreur("MATLAB:hg:InvalidProperty",
                    formater("%s: unrecognized property '%s'.", fonction,
                             args[fin - 2].versTexte().c_str()));
@@ -876,7 +875,8 @@ std::vector<Valeur> sansProprietes(Arguments args, const char* fonction) {
 // « sensMatrice » dit si la premiere ligne va en haut — c'est le cas
 // d'une image, ce ne l'est pas d'une surface, dont les ordonnees montent.
 std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargout,
-                               bool sensMatrice, bool direct, bool basNiveau = false) {
+                               bool sensMatrice, bool direct, const Paires& paires,
+                               bool basNiveau = false) {
     std::vector<Valeur> args(argsBruts.begin(), argsBruts.end());
     // « imagesc(C, clims) » et « imagesc(x, y, C, clims) » : les bornes de
     // couleur viennent en dernier, deux nombres.
@@ -922,11 +922,7 @@ std::vector<Valeur> traceImage(Interpreteur& it, Arguments argsBruts, int nargou
     // MATLAB : une image se lit comme une matrice, la premiere ligne en
     // haut. C'est l'axe qui est retourne, pas l'image.
     if (!basNiveau) axesCourants(it)->yInverse = sensMatrice;
-    int identifiant = ajouterSerie(it, s);
-    if (nargout > 0)
-        return {poigneeTrace(figureCourante(it)->numero, *axesCourants(it),
-                             identifiant)};
-    return {};
+    return finirTrace(it, {ajouterSerie(it, s)}, paires, nargout);
 }
 
 // « image(C) » : comme dans MATLAB, les valeurs de C sont des rangs dans la
@@ -954,7 +950,9 @@ std::vector<Valeur> image(Interpreteur& it, Arguments args, int nargout, bool di
         }
         restants.push_back(args[k]);
     }
-    std::vector<Valeur> donnees = sansProprietes(restants, direct ? "image" : "imagesc");
+    Paires paires;
+    std::vector<Valeur> donnees =
+        sansProprietes(restants, direct ? "image" : "imagesc", paires);
     // « imagesc(___,clims) » : les bornes suivent les données, où que celles-ci
     // se donnent.
     Valeur bornes;
@@ -975,7 +973,7 @@ std::vector<Valeur> image(Interpreteur& it, Arguments args, int nargout, bool di
         donnees = {xDonne ? x : Valeur::scalaire(1), yDonne ? y : Valeur::scalaire(1), c};
     }
     if (borne) donnees.push_back(bornes);
-    return traceImage(it, donnees, nargout, true, direct, basNiveau);
+    return traceImage(it, donnees, nargout, true, direct, paires, basNiveau);
 }
 
 FONCTION(fnImage) {
@@ -992,8 +990,9 @@ FONCTION(fnImagesc) {
 // surface vue de dessus, et non comme une image.
 FONCTION(fnPcolor) {
     INUTILISE
-    std::vector<Valeur> donnees = sansProprietes(args, "pcolor");
-    return traceImage(it, donnees, nargout, false, false);
+    Paires paires;
+    std::vector<Valeur> donnees = sansProprietes(args, "pcolor", paires);
+    return traceImage(it, donnees, nargout, false, false, paires);
 }
 
 // surf(Z), surf(Z,C), surf(X,Y,Z), surf(X,Y,Z,C), surf(ax,...) et les
@@ -1077,6 +1076,7 @@ std::vector<Valeur> surface(Interpreteur& it, Arguments args, int nargout, bool 
     } else {
         s.valeursCouleurPoints = s.z;
     }
+    Paires paires;
     while (k < args.size()) {
         if (!args[k].estTexte() && !args[k].estChaine())
             erreur("MATLAB:" + std::string(nom) + ":InvalidArgument",
@@ -1110,6 +1110,8 @@ std::vector<Valeur> surface(Interpreteur& it, Arguments args, int nargout, bool 
         } else if (propriete == "edgealpha" || propriete == "meshstyle" ||
                    propriete == "cdatamapping") {
             // Acceptés sans effet.
+        } else if (estProprieteCommune(propriete)) {
+            prendrePaire(args, k, paires);
         } else {
             erreur("MATLAB:hg:InvalidProperty",
                    "Unrecognized property '" + args[k].versTexte() + "' for class 'Surface'.");
@@ -1122,11 +1124,9 @@ std::vector<Valeur> surface(Interpreteur& it, Arguments args, int nargout, bool 
             if (f->axes[i] == cible) f->axeCourant = (int)i;
     }
     nouveauTrace(it);
-    auto axes = axesCourants(it);
-    int identifiant = ajouterSerie(it, s);
+    const int identifiant = ajouterSerie(it, s);
     passerEnEspace(it);
-    if (nargout <= 0) return {};
-    return {poigneeTrace(figureCourante(it)->numero, *axes, identifiant)};
+    return finirTrace(it, {identifiant}, paires, nargout);
 }
 
 FONCTION(fnSurf) { return surface(it, args, nargout, false); }
@@ -1274,24 +1274,55 @@ std::vector<double> niveauxAutomatiques(const Valeur& Z, int combien) {
     }
     if (!std::isfinite(bas) || haut <= bas) return {};
     std::vector<double> niveaux;
-    for (int k = 1; k <= combien; ++k)
-        niveaux.push_back(bas + (haut - bas) * k / (combien + 1.0));
+    if (combien > 0) {
+        for (int k = 1; k <= combien; ++k)
+            niveaux.push_back(bas + (haut - bas) * k / (combien + 1.0));
+        return niveaux;
+    }
+    // Sans nombre : les multiples du plus petit pas rond (1, 2 ou 5 fois une
+    // puissance de dix) qui fasse au moins le dixième de l'étendue. C'est
+    // une lecture des seuls exemples chiffrés : 5 est le premier niveau de
+    // hauteurs de 0 à 50 (page contourc), et 0,2:0,2:1,4 ceux de hauteurs de
+    // 0,004 à 1,43 (page fcontour).
+    const double dixieme = (haut - bas) / 10;
+    const double puissance = std::pow(10.0, std::floor(std::log10(dixieme) + 1e-9));
+    double pas = 10 * puissance;
+    for (double f : {5.0, 2.0, 1.0})
+        if (f * puissance >= dixieme * (1 - 1e-9)) pas = f * puissance;
+    // Diviser par l'inverse d'un pas décimal donne le décimal le plus
+    // proche : 0,6 et non 3 * 0,2.
+    const double inverse = std::round(1 / pas);
+    for (double k = std::floor(bas / pas); k <= std::ceil(haut / pas); ++k) {
+        const double n = pas < 1 ? k / inverse : k * pas;
+        if (n > bas && n < haut) niveaux.push_back(n);
+    }
     return niveaux;
 }
 
 // Les arguments communs a contour, contourf, contour3 et contourc.
 void lireArgumentsContour(Interpreteur& it, std::vector<Valeur>& args, const char* nom,
                           std::vector<double>& x, std::vector<double>& y, Valeur& Z,
-                          std::vector<double>& niveaux, std::string& style) {
+                          std::vector<double>& niveaux, std::string& style, Paires* paires) {
     (void)it;
     exigerArguments(args, 1, 0, nom);
+    // Les nombres, puis un style de trait, puis les paires. ARGS ne garde
+    // que les nombres : leur compte dit si les niveaux sont donnés.
     std::size_t k = 0;
-    // Style de trait eventuel, en dernier.
-    std::size_t fin = args.size();
-    while (fin > 0 && (args[fin - 1].estTexte() || args[fin - 1].estChaine())) {
-        style = args[fin - 1].versTexte();
-        --fin;
+    while (k < args.size() && !args[k].estTexte() && !args[k].estChaine()) ++k;
+    const std::vector<Valeur> suite(args.begin() + (std::ptrdiff_t)k, args.end());
+    args.resize(k);
+    exigerArguments(args, 1, 4, nom);
+    k = 0;
+    if (!suite.empty() && estSpecificationStyle(suite[0].versTexte()))
+        style = suite[k++].versTexte();
+    for (; k < suite.size(); k += 2) {
+        if (!paires)
+            erreur("MATLAB:contour:InvalidArgument", "Unexpected argument '" +
+                                                         suite[k].versTexte() + "'.");
+        prendrePaire(suite, k, *paires);
     }
+    k = 0;
+    const std::size_t fin = args.size();
     if (fin >= 3 && !args[2].estVide() && args[2].nlignes() > 1) {
         exigerNumerique(args[0], nom);
         exigerNumerique(args[1], nom);
@@ -1335,16 +1366,19 @@ void lireArgumentsContour(Interpreteur& it, std::vector<Valeur>& args, const cha
             for (double v : args[k].re) niveaux.push_back(v);
         }
     }
-    if (niveaux.empty()) niveaux = niveauxAutomatiques(Z, 9);
+    if (niveaux.empty()) niveaux = niveauxAutomatiques(Z, 0);
+    // [v v], c'est le seul niveau v.
     std::sort(niveaux.begin(), niveaux.end());
+    niveaux.erase(std::unique(niveaux.begin(), niveaux.end()), niveaux.end());
 }
 
 // La matrice de contours de MATLAB : pour chaque courbe, une colonne
 // [niveau ; nombre de points] puis les points, en x sur la premiere
 // ligne et en y sur la seconde.
-Valeur matriceContours(
-    const std::vector<std::pair<double,
-                                std::pair<std::vector<double>, std::vector<double>>>>& courbes) {
+using Courbes = std::vector<
+    std::pair<double, std::pair<std::vector<double>, std::vector<double>>>>;
+
+Valeur matriceContours(const Courbes& courbes) {
     std::vector<double> ligne1, ligne2;
     for (const auto& c : courbes) {
         ligne1.push_back(c.first);
@@ -1362,87 +1396,67 @@ Valeur matriceContours(
     return r;
 }
 
+// Les lignes de niveau de Z aux NIVEAUX, dans l'ordre des niveaux.
+Courbes courbesNiveau(const std::vector<double>& x, const std::vector<double>& y,
+                      const Valeur& Z, const std::vector<double>& niveaux) {
+    // La tolerance de chainage : bien plus petite qu'une maille.
+    const double pasX = x.size() > 1 ? std::fabs(x[1] - x[0]) : 1.0;
+    const double pasY = y.size() > 1 ? std::fabs(y[1] - y[0]) : 1.0;
+    const double tolerance = 1e-9 * std::max(1.0, std::max(pasX, pasY));
+    Courbes courbes;
+    for (double niveau : niveaux) {
+        auto segments = segmentsNiveau(x, y, Z, niveau);
+        if (segments.empty()) continue;
+        for (auto& courbe : chainer(segments, tolerance)) courbes.push_back({niveau, courbe});
+    }
+    return courbes;
+}
+
 std::vector<Valeur> tracerContours(Interpreteur& it, std::vector<Valeur>& args,
                                    const char* nom, bool remplir, int nargout) {
     std::vector<double> x, y, niveaux;
     Valeur Z;
     std::string style;
-    lireArgumentsContour(it, args, nom, x, y, Z, niveaux, style);
+    Paires paires;
+    lireArgumentsContour(it, args, nom, x, y, Z, niveaux, style, &paires);
     const bool espace = std::string(nom) == "contour3";
-    nouveauTrace(it);
-    auto axes = axesCourants(it);
-    if (remplir) {
-        // Le fond colore, puis les traits par-dessus : c'est ce que
-        // contourf montre. MatLibre ne decoupe pas de polygones par
-        // bande — le rendu est le meme a l'oeil, et rien n'est faux.
-        Serie fond;
-        fond.genre = GenreTrace::Image;
-        fond.hauteurImage = Z.nlignes();
-        fond.largeurImage = Z.ncolonnes();
-        fond.z = valeursDe(Z);
-        fond.x = {x.front(), x.back()};
-        fond.y = {y.front(), y.back()};
-        ajouterSerie(it, fond);
-    }
-    // La tolerance de chainage : bien plus petite qu'une maille.
-    double pasX = x.size() > 1 ? std::fabs(x[1] - x[0]) : 1.0;
-    double pasY = y.size() > 1 ? std::fabs(y[1] - y[0]) : 1.0;
-    double tolerance = 1e-9 * std::max(1.0, std::max(pasX, pasY));
-
-    std::vector<std::pair<double, std::pair<std::vector<double>, std::vector<double>>>>
-        courbes;
-    // Comme dans MATLAB, un appel à « contour » fait un seul objet : la
-    // légende n'en montre que la première ligne, et chaque niveau prend sa
-    // couleur dans la palette, par CLim — l'étendue de Z. Un style qui
-    // nomme une couleur (« 'k' ») l'impose à tous les niveaux ; contourf
-    // trace ses lignes en noir sur le fond coloré.
-    double zBas = INFINITY, zHaut = -INFINITY;
-    for (double v : Z.re)
-        if (std::isfinite(v)) {
-            zBas = std::min(zBas, v);
-            zHaut = std::max(zHaut, v);
-        }
     bool couleurImposee = remplir;
+    Serie tete;   // l'objet Contour ; ses autres lignes sont ses membres
+    tete.genre = GenreTrace::Ligne;
+    tete.sorte = "contour";
+    tete.couleur = "#000000";
+    tete.epaisseur = 0.5;
+    if (!style.empty()) decoderStyle(style, tete);
     for (char c : style)
         if (!couleurDeLettre(c).empty()) couleurImposee = true;
-    std::vector<int> identifiants;
-    bool premiere = true;
-    for (double niveau : niveaux) {
-        auto segments = segmentsNiveau(x, y, Z, niveau);
-        if (segments.empty()) continue;
-        auto polylignes = chainer(segments, tolerance);
-        for (const auto& courbe : polylignes) {
-            Serie s;
-            s.genre = GenreTrace::Ligne;
-            s.x = courbe.first;
-            s.y = courbe.second;
-            // contour3 pose chaque ligne à la hauteur de son niveau.
-            if (espace) s.z.assign(s.x.size(), niveau);
-            s.couleur = "#000000";
-            if (!style.empty()) decoderStyle(style, s);
-            if (!couleurImposee) {
-                s.couleurIndexee = true;
-                s.valeurCouleur = niveau;
-                if (premiere) {
-                    s.cBas = zBas;
-                    s.cHaut = zHaut;
-                }
-            }
-            s.horsLegende = !premiere;
-            premiere = false;
-            identifiants.push_back(ajouterSerie(it, s));
-            courbes.push_back({niveau, courbe});
-        }
-    }
+    tete.couleurIndexee = !couleurImposee;
+    // Un style qui nomme une couleur (« 'k' ») l'impose à tous les niveaux ;
+    // sinon chacun prend la sienne dans la palette ; contourf trace ses
+    // lignes en noir sur le fond coloré.
+    tete.propres["edgecolor"] = Valeur::texte(couleurImposee ? tete.couleur : "flat");
+    tete.propres["facecolor"] = Valeur::texte(remplir ? "flat" : "none");
+    tete.propres["xdata"] = Valeur::ligne(x);
+    tete.propres["ydata"] = Valeur::ligne(y);
+    tete.propres["zdata"] = Z;
+    tete.propres["levellist"] = Valeur::ligne(niveaux);
+    tete.propres["levellistmode"] = Valeur::texte(args.size() == 2 || args.size() == 4
+                                                      ? "manual" : "auto");
+    tete.propres["zlocation"] = Valeur::scalaire(0);
+    // contour3 pose chaque ligne à sa hauteur.
+    if (espace) tete.propres["matlibre_hauteurs"] = Valeur::booleen(true);
+    nouveauTrace(it);
+    auto axes = axesCourants(it);
+    const int identifiant = ajouterSerie(it, tete);
+    retracerContour(it, *axes, identifiant);
     if (espace) passerEnEspace(it);
+    // « M = contour(...) », « [M,c] = contour(...) ».
+    std::vector<Valeur> poignee = finirTrace(it, {identifiant}, paires, 2);
     if (nargout <= 0) return {};
-    Valeur C = matriceContours(courbes);
+    Valeur C = Valeur::matrice(2, 0);
+    for (const auto& s : axes->series)
+        if (s.identifiant == identifiant) C = s.propres.at("contourmatrix");
     if (nargout == 1) return {C};
-    if (identifiants.empty()) return {C, Valeur::vide()};
-    if (identifiants.size() == 1)
-        return {C, poigneeTrace(figureCourante(it)->numero, *axes,
-                                identifiants[0])};
-    return {C, poigneeTraces(figureCourante(it)->numero, *axes, identifiants)};
+    return {C, poignee[0]};
 }
 
 FONCTION(fnContour) {
@@ -1468,19 +1482,117 @@ FONCTION(fnContourc) {
     std::vector<double> x, y, niveaux;
     Valeur Z;
     std::string style;
-    lireArgumentsContour(it, args, "contourc", x, y, Z, niveaux, style);
-    double pasX = x.size() > 1 ? std::fabs(x[1] - x[0]) : 1.0;
-    double pasY = y.size() > 1 ? std::fabs(y[1] - y[0]) : 1.0;
-    double tolerance = 1e-9 * std::max(1.0, std::max(pasX, pasY));
-    std::vector<std::pair<double, std::pair<std::vector<double>, std::vector<double>>>>
-        courbes;
-    for (double niveau : niveaux) {
-        auto segments = segmentsNiveau(x, y, Z, niveau);
-        if (segments.empty()) continue;
-        for (const auto& courbe : chainer(segments, tolerance))
-            courbes.push_back({niveau, courbe});
+    lireArgumentsContour(it, args, "contourc", x, y, Z, niveaux, style, nullptr);
+    return {matriceContours(courbesNiveau(x, y, Z, niveaux))};
+}
+
+// matlibre_lire_trace(entrees) : ce que les tracés écrits en MATLAB
+// (errorbar, quiver, stem3...) lisent tous. Rend les données en tête, le
+// style de ligne ou '', si 'filled' est donné, et le reste, des paires.
+FONCTION(fnLireTrace) {
+    INUTILISE
+    exigerArguments(args, 1, 2, "matlibre_lire_trace");
+    const std::vector<Valeur> entrees(args[0].cellules.begin(), args[0].cellules.end());
+    auto texte = [&](std::size_t k) { return entrees[k].estTexte() || entrees[k].estChaine(); };
+    // Des mots que la fonction appelante lit elle-même, avec les données.
+    std::set<std::string> mots;
+    if (args.size() > 1)
+        for (const auto& m : args[1].cellules) mots.insert(m.versTexte());
+    std::vector<Valeur> donnees, paires;
+    std::string style;
+    bool rempli = false;
+    std::size_t k = 0;
+    for (; k < entrees.size(); ++k) {
+        if (!texte(k) || mots.count(enMinuscules(entrees[k].versTexte())))
+            donnees.push_back(entrees[k]);
+        else if (enMinuscules(entrees[k].versTexte()) == "filled")
+            rempli = true;
+        else if (estSpecificationStyle(entrees[k].versTexte()))
+            style = entrees[k].versTexte();
+        else
+            break;
     }
-    return {matriceContours(courbes)};
+    for (; k < entrees.size(); k += 2) {
+        if (!texte(k) || k + 1 >= entrees.size())
+            erreur("MATLAB:hg:InvalidArgument", "Expected property names followed by values.");
+        paires.push_back(entrees[k]);
+        paires.push_back(entrees[k + 1]);
+    }
+    return {Valeur::celluleLigne(donnees), Valeur::texte(style), Valeur::booleen(rempli),
+            Valeur::celluleLigne(paires)};
+}
+
+// matlibre_objet(sorte, style, rempli, paires) : crée dans l'axe courant un
+// ErrorBar, un Quiver, un Rectangle, un Histogram2 ou un Stem (de l'espace),
+// lui écrit ces propriétés et rend sa poignée.
+FONCTION(fnObjetTrace) {
+    INUTILISE
+    exigerArguments(args, 4, 4, "matlibre_objet");
+    Serie s;
+    s.sorte = args[0].versTexte();
+    if (!estSorteTrace(s.sorte)) erreur("MatLibre:objet:Sorte", "Unknown object '" + s.sorte + "'.");
+    s.genre = s.sorte == "rectangle" || s.sorte == "histogram2" ? GenreTrace::Polygone
+              : s.sorte == "stem"                               ? GenreTrace::Tige
+                                                                : GenreTrace::Ligne;
+    s.couleur.clear();
+    if (s.genre == GenreTrace::Tige) s.marqueur = "o";
+    if (s.sorte == "rectangle") {
+        s.couleur = s.modeFaces = "none";
+        s.couleurBord = "#000000";
+        s.epaisseur = 0.5;
+    } else if (s.sorte == "histogram2") {
+        // Le bord que la page histogram2 imprime : 0.1294 0.1294 0.1294.
+        s.modeFaces = "flat";
+        s.modeAretes = "#212121";
+        s.epaisseur = 0.5;
+    }
+    const std::string style = args[1].versTexte();
+    if (!style.empty()) decoderStyle(style, s);
+    // Une LineSpec avec un marqueur pose celui-ci au départ des flèches, et
+    // en retire les pointes (page quiver).
+    if (s.sorte == "quiver" && !s.marqueur.empty()) {
+        s.propres["showarrowhead"] = Valeur::texte("off");
+        if (s.style == "none") s.style = "-";
+    }
+    if (args[2].versTexte() == "true" || (args[2].nelem() == 1 && args[2].scal() != 0))
+        s.couleurFaceMarqueur = "auto";
+    Paires paires;
+    for (std::size_t k = 0; k + 1 < args[3].cellules.size(); k += 2) {
+        paires.push_back({args[3].cellules[k].versTexte(), args[3].cellules[k + 1]});
+        // Une couleur donnée ne prend pas de rang dans l'ordre des couleurs.
+        if (enMinuscules(paires.back().first) == "color" && s.couleur.empty())
+            s.couleur = "#000000";
+    }
+    // Rectangle : « adds the rectangle », l'axe garde le reste.
+    if (s.sorte != "rectangle") nouveauTrace(it);
+    else retracerObjet(s);
+    const int identifiant = ajouterSerie(it, s);
+    std::vector<Valeur> r = finirTrace(it, {identifiant}, paires, 1);
+    for (const auto& faite : axesCourants(it)->series)
+        if (faite.identifiant == identifiant && !faite.z.empty()) {
+            passerEnEspace(it);
+            break;
+        }
+    return r;
+}
+
+// matlibre_sorte(H, sorte, nom, valeur, ...) : un tracé fait par PLOT ou
+// PATCH devient l'objet de cette sorte, avec ces propriétés en lecture.
+FONCTION(fnSorteTrace) {
+    INUTILISE
+    exigerArguments(args, 2, 0, "matlibre_sorte");
+    auto a = axesDeLaPoignee(it, args[0]);
+    const std::string sorte = args[1].versTexte();
+    if (!estSorteTrace(sorte)) erreur("MatLibre:objet:Sorte", "Unknown object '" + sorte + "'.");
+    const int identifiant = (int)args[0].champ("NumeroSerie").scal();
+    for (auto& s : a->series) {
+        if (s.identifiant != identifiant) continue;
+        s.sorte = sorte;
+        for (std::size_t k = 2; k + 1 < args.size(); k += 2)
+            s.propres[enMinuscules(args[k].versTexte())] = args[k + 1];
+        return {poigneeTrace((int)args[0].champ("NumeroFigure").scal(), *a, identifiant)};
+    }
+    erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
 }
 
 FONCTION(fnFigure) {
@@ -2137,10 +2249,30 @@ FONCTION(fnAxis) {
 // d'un plot a deux points — et porte au besoin une etiquette.
 std::vector<Valeur> droiteConstante(Interpreteur& it, Arguments args, int nargout,
                                     char axe) {
-    exigerArguments(args, 1, 3, axe == 'x' ? "xline" : "yline");
+    exigerArguments(args, 1, 0, axe == 'x' ? "xline" : "yline");
     exigerNumerique(args[0], axe == 'x' ? "xline" : "yline");
-    std::string style = args.size() > 1 ? args[1].versTexte() : std::string("-");
-    std::string etiquette = args.size() > 2 ? args[2].versTexte() : std::string();
+    // xline(x), xline(x,LineSpec), xline(x,LineSpec,labels), puis les paires.
+    std::string style = "-", etiquette;
+    std::vector<std::string> etiquettes;
+    std::size_t k = 1;
+    Paires paires;
+    if (k < args.size() && (args[k].estTexte() || args[k].estChaine()) &&
+        (args[k].nelem() == 0 || args.size() % 2 == 1 ||
+         estSpecificationStyle(args[k].versTexte()))) {
+        if (args[k].nelem() == 0 || estSpecificationStyle(args[k].versTexte())) {
+            style = args[k++].versTexte();
+            if (k < args.size() && (args.size() - k) % 2 == 1) {
+                if (args[k].estCellule())
+                    for (const auto& c : args[k].cellules) etiquettes.push_back(c.versTexte());
+                else if (args[k].estChaine())
+                    etiquettes.assign(args[k].chaines.begin(), args[k].chaines.end());
+                else
+                    etiquettes.push_back(args[k].versTexte());
+                ++k;
+            }
+        }
+    }
+    for (; k < args.size(); k += 2) prendrePaire(args, k, paires);
     auto a = axesCourants(it);
     std::vector<int> identifiants;
     for (double v : args[0].re) {
@@ -2148,6 +2280,10 @@ std::vector<Valeur> droiteConstante(Interpreteur& it, Arguments args, int nargou
         s.genre = GenreTrace::Constante;
         s.axeConstante = axe;
         s.x = {v};
+        if (!etiquettes.empty())
+            etiquette = etiquettes[etiquettes.size() == 1
+                                       ? 0
+                                       : std::min(identifiants.size(), etiquettes.size() - 1)];
         s.legendeConstante = etiquette;
         s.couleur = "#404040";
         s.style = "-";
@@ -2157,101 +2293,154 @@ std::vector<Valeur> droiteConstante(Interpreteur& it, Arguments args, int nargou
         identifiants.push_back(s.identifiant);
         a->series.push_back(s);
     }
-    if (nargout <= 0 || identifiants.empty()) return {};
-    if (identifiants.size() == 1)
-        return {poigneeTrace(figureCourante(it)->numero, *a, identifiants[0])};
-    return {poigneeTraces(figureCourante(it)->numero, *a, identifiants)};
+    if (identifiants.empty()) return {};
+    return finirTrace(it, identifiants, paires, nargout);
 }
 
-// « area(x,y) » : la courbe et la surface sous elle. « fill(x,y,c) » : un
-// polygone ferme et rempli.
-std::vector<Valeur> surfaceRemplie(Interpreteur& it, Arguments args, GenreTrace genre,
-                                   const char* nom, int nargout) {
-    exigerArguments(args, 1, 0, nom);
-    nouveauTrace(it);
+// area(Y), area(X,Y), area(...,base) : une aire par colonne de Y, posée sur
+// la précédente ; la première part de la ligne de base. « If the values in X
+// are not increasing, then area sorts the values before plotting » (page
+// area).
+FONCTION(fnArea) {
+    INUTILISE
+    exigerArguments(args, 1, 0, "area");
     std::size_t k = 0;
+    std::vector<Valeur> donnees;
+    while (k < args.size() && !args[k].estTexte() && !args[k].estChaine()) {
+        exigerNumerique(args[k], "area");
+        donnees.push_back(args[k++]);
+    }
+    if (donnees.empty() || donnees.size() > 3)
+        erreur("MATLAB:area:InvalidArguments", "Invalid input arguments.");
+    double base = 0;
+    if (donnees.size() == 3 || (donnees.size() == 2 && donnees[1].nelem() == 1 &&
+                                donnees[0].nelem() != 1)) {
+        if (donnees.back().nelem() != 1)
+            erreur("MATLAB:area:InvalidBaseValue", "The base value must be a numeric scalar.");
+        base = donnees.back().scal();
+        donnees.pop_back();
+    }
+    Serie modele;
+    modele.genre = GenreTrace::Aire;
+    modele.couleur.clear();   // la suivante dans l'ordre des couleurs
+    modele.epaisseur = 0.5;
+    modele.pied = base;
+    if (k < args.size() && estSpecificationStyle(args[k].versTexte()))
+        decoderStyle(args[k++].versTexte(), modele);
+    Paires paires;
+    for (; k < args.size(); k += 2) prendrePaire(args, k, paires);
+    const Valeur* X = donnees.size() == 2 ? &donnees[0] : nullptr;
+    const auto courbes = courbesDe(X, donnees.back());
+    for (const auto& c : courbes)
+        if (c.first.size() != c.second.size())
+            erreur("MATLAB:area:XYSizeMismatch",
+                   "The length of X must match the number of rows of Y.");
+    nouveauTrace(it);
     auto axes = axesCourants(it);
     std::vector<int> identifiants;
-    while (k < args.size()) {
-        Serie s;
-        s.genre = genre;
-        exigerNumerique(args[k], nom);
-        std::vector<double> premier = valeursDe(args[k]);
-        ++k;
-        if (k < args.size() && !args[k].estTexte() && !args[k].estChaine() &&
-            args[k].nelem() == premier.size()) {
-            s.x = premier;
-            s.y = valeursDe(args[k]);
-            ++k;
-        } else {
-            s.y = premier;
-            s.x.resize(s.y.size());
-            for (std::size_t i = 0; i < s.x.size(); ++i) s.x[i] = (double)(i + 1);
+    for (const auto& c : courbes) {
+        Serie s = modele;
+        std::vector<std::size_t> ordre(c.first.size());
+        for (std::size_t p = 0; p < ordre.size(); ++p) ordre[p] = p;
+        std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
+            return c.first[a] < c.first[b];
+        });
+        for (std::size_t p : ordre) {
+            s.xVraies.push_back(c.first[p]);
+            s.yVraies.push_back(c.second[p]);
         }
-        if (k < args.size() && (args[k].estTexte() || args[k].estChaine()) &&
-            estSpecificationStyle(args[k].versTexte())) {
-            decoderStyle(args[k].versTexte(), s);
+        s.lotBarres = identifiants.empty() ? axes->prochaineSerie + 1 : identifiants[0];
+        identifiants.push_back(ajouterSerie(it, s));
+    }
+    if (identifiants.empty()) return {};
+    disposerAires(*axes, identifiants[0]);
+    return finirTrace(it, identifiants, paires, nargout);
+}
+
+// fill(X,Y,C), fill(X1,Y1,C1,...) : un polygone rempli par colonne. C est un
+// nom de couleur ou un triplet RVB pour tous, une valeur par polygone ou une
+// valeur par sommet, qui passent par la palette (page fill).
+FONCTION(fnFill) {
+    INUTILISE
+    exigerArguments(args, 2, 0, "fill");
+    nouveauTrace(it);
+    std::size_t k = 0;
+    std::vector<int> identifiants;
+    Paires paires;
+    while (k < args.size()) {
+        if (args[k].estTexte() || args[k].estChaine()) {
+            prendrePaire(args, k, paires);
+            k += 2;
+            continue;
+        }
+        if (k + 1 >= args.size())
+            erreur("MATLAB:fill:InvalidArguments", "Invalid input arguments.");
+        exigerNumerique(args[k], "fill");
+        exigerNumerique(args[k + 1], "fill");
+        const auto polygones = courbesDe(&args[k], args[k + 1]);
+        k += 2;
+        for (const auto& p : polygones)
+            if (p.first.size() != p.second.size())
+                erreur("MATLAB:fill:XYSizeMismatch", "Vectors must be the same length.");
+        Serie modele;
+        modele.genre = GenreTrace::Polygone;
+        modele.epaisseur = 0.5;
+        const Valeur* C = nullptr;
+        if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) {
+            const std::string texte = args[k].versTexte();
+            const std::string couleur = couleurDepuisValeur(args[k]);
+            if (estSpecificationStyle(texte)) {
+                decoderStyle(texte, modele);
+                ++k;
+            } else if (!couleur.empty()) {
+                modele.couleur = couleur;
+                ++k;
+            }
+        } else if (k < args.size() && args[k].estNumerique() && !args[k].estVide()) {
+            if (args[k].nelem() == 3 && args[k].nlignes() == 1)
+                modele.couleur = couleurDepuisValeur(args[k]);
+            else
+                C = &args[k];
             ++k;
-        } else if (genre == GenreTrace::Polygone && k < args.size() && args[k].estNumerique() &&
-                   !args[k].estVide()) {
-            // « fill(X,Y,C) » : C est la couleur, non un autre polygone. Un
-            // triplet est une couleur RVB ; un scalaire ou une valeur par
-            // sommet passent par la palette et CLim, comme dans MATLAB (le
-            // polygone prend ici une seule couleur, celle de la moyenne).
-            const Valeur& C = args[k];
-            if (C.nelem() == 3 && C.nlignes() == 1) {
-                s.couleur = couleurDepuisValeur(C);
-            } else {
+        }
+        std::size_t rang = 0;
+        for (const auto& p : polygones) {
+            Serie s = modele;
+            s.x = p.first;
+            s.y = p.second;
+            if (C) {
+                // Une couleur par sommet n'est pas fondue : le polygone prend
+                // celle de leur moyenne.
+                const std::vector<double> c = valeursDe(*C);
+                const std::size_t n = p.first.size();
+                std::size_t debut = 0, fin = c.size();
+                if (polygones.size() > 1 && c.size() == polygones.size()) {
+                    debut = rang;
+                    fin = rang + 1;
+                } else if (polygones.size() > 1 && c.size() == n * polygones.size()) {
+                    debut = rang * n;
+                    fin = debut + n;
+                } else if (c.size() != 1 && (polygones.size() > 1 || c.size() != n)) {
+                    erreur("MATLAB:fill:InvalidCData",
+                           "C must have one element per region or the size of X and Y.");
+                }
                 double somme = 0;
                 std::size_t compte = 0;
-                for (double c : valeursDe(C))
-                    if (std::isfinite(c)) {
-                        somme += c;
+                for (std::size_t q = debut; q < fin; ++q)
+                    if (std::isfinite(c[q])) {
+                        somme += c[q];
                         ++compte;
                     }
                 s.couleurIndexee = true;
                 s.valeurCouleur = compte ? somme / (double)compte : NAN;
                 s.couleur = "#000000";
             }
-            ++k;
+            ++rang;
+            identifiants.push_back(ajouterSerie(it, s));
         }
-        // Les paires « nom, valeur » : « fill(x,y,'FaceColor',[0 0 1]) ».
-        while (k + 1 < args.size() && (args[k].estTexte() || args[k].estChaine())) {
-            std::string nomPropriete = args[k].versTexte();
-            for (auto& c : nomPropriete) c = (char)std::tolower((unsigned char)c);
-            if (nomPropriete == "facecolor" || nomPropriete == "color") {
-                std::string couleur = couleurDepuisValeur(args[k + 1]);
-                if (!couleur.empty()) s.couleur = couleur;
-            } else if (nomPropriete == "edgecolor") {
-                std::string bord = couleurDepuisValeur(args[k + 1]);
-                if (!bord.empty()) s.couleurBord = bord;
-            } else if (nomPropriete == "facealpha") {
-                s.opacite = args[k + 1].scal();
-            } else if (nomPropriete == "linewidth") {
-                s.epaisseur = args[k + 1].scal();
-            } else if (nomPropriete == "displayname") {
-                s.etiquette = args[k + 1].versTexte();
-            } else if (nomPropriete == "linestyle") {
-                s.style = args[k + 1].versTexte();
-            }
-            k += 2;
-        }
-        identifiants.push_back(ajouterSerie(it, s));
     }
-    if (nargout <= 0 || identifiants.empty()) return {};
-    int numeroFigure = figureCourante(it)->numero;
-    if (identifiants.size() == 1)
-        return {poigneeTrace(numeroFigure, *axes, identifiants[0])};
-    return {poigneeTraces(numeroFigure, *axes, identifiants)};
-}
-
-FONCTION(fnArea) {
-    INUTILISE
-    return surfaceRemplie(it, args, GenreTrace::Aire, "area", nargout);
-}
-FONCTION(fnFill) {
-    INUTILISE
-    return surfaceRemplie(it, args, GenreTrace::Polygone, "fill", nargout);
+    if (identifiants.empty()) return {};
+    return finirTrace(it, identifiants, paires, nargout);
 }
 
 // « line(x,y) » ajoute une courbe sans effacer ce qui est déjà tracé et
@@ -2269,7 +2458,7 @@ FONCTION(fnLine) {
     }
     if (donnees.size() == 1 || donnees.size() > 3 || (args.size() - k) % 2 != 0)
         erreur("MATLAB:line:InvalidArguments", "Invalid input arguments.");
-    std::vector<Valeur> paires;
+    Paires paires;
     Valeur parPaire[3];
     bool donnee[3] = {false, false, false};
     for (; k + 1 < args.size(); k += 2) {
@@ -2281,8 +2470,7 @@ FONCTION(fnLine) {
             parPaire[nom[0] - 'x'] = args[k + 1];
             donnee[nom[0] - 'x'] = true;
         } else {
-            paires.push_back(args[k]);
-            paires.push_back(args[k + 1]);
+            prendrePaire(args, k, paires);
         }
     }
     if (donnees.empty()) {
@@ -2314,8 +2502,6 @@ FONCTION(fnLine) {
         if (courbes[c].first.size() != courbes[c].second.size() ||
             (donnees.size() == 3 && cotes[c].size() != courbes[c].first.size()))
             erreur("MATLAB:line:XYZLengthMismatch", "Vectors must be the same length.");
-    auto a = axesCourants(it);
-    const int figure = figureCourante(it)->numero;
     std::vector<int> identifiants;
     for (std::size_t c = 0; c < courbes.size(); ++c) {
         Serie s;
@@ -2325,20 +2511,8 @@ FONCTION(fnLine) {
         s.y = courbes[c].second;
         s.z = cotes[c];
         identifiants.push_back(ajouterSerie(it, s));
-        const Valeur p = poigneeTrace(figure, *a, identifiants.back());
-        for (std::size_t j = 0; j + 1 < paires.size(); j += 2) {
-            try {
-                crochetEcrirePropriete(it, p, paires[j].versTexte(), paires[j + 1]);
-            } catch (...) {
-                a->series.erase(a->series.end() - (std::ptrdiff_t)(c + 1), a->series.end());
-                throw;
-            }
-        }
     }
-    if (nargout <= 0) return {};
-    if (identifiants.size() == 1)
-        return {poigneeTrace(figure, *a, identifiants[0])};
-    return {poigneeTraces(figure, *a, identifiants)};
+    return finirTrace(it, identifiants, paires, nargout);
 }
 
 // zlim([bas haut]), zlim('auto'), zlim() : les bornes de la troisième
@@ -2913,6 +3087,7 @@ std::vector<Valeur> nuage(Interpreteur& it, Arguments args, int nargout, bool es
     s.couleur.clear();
     s.marqueur = "o";
     s.style = "none";
+    s.epaisseur = 0.5;
     s.x = valeursDe(*nombres[0]);
     s.y = valeursDe(*nombres[1]);
     if (espace) {
@@ -2975,6 +3150,7 @@ std::vector<Valeur> nuage(Interpreteur& it, Arguments args, int nargout, bool es
     };
     if (nombres.size() >= 3) lireAires(*nombres[2]);
     if (nombres.size() >= 4) lireCouleurs(*nombres[3]);
+    Paires paires;
     while (k < args.size()) {
         if (!args[k].estTexte() && !args[k].estChaine())
             erreur("MATLAB:scatter:InvalidArgument", "Argument de scatter inattendu.");
@@ -2987,7 +3163,7 @@ std::vector<Valeur> nuage(Interpreteur& it, Arguments args, int nargout, bool es
         }
         bool paire = bas == "markeredgecolor" || bas == "markerfacecolor" || bas == "linewidth" ||
                      bas == "displayname" || bas == "sizedata" || bas == "cdata" ||
-                     bas == "marker" || bas == "markerfacealpha" || bas == "markeredgealpha";
+                     bas == "marker";
         if (!paire && estSpecificationStyle(mot)) {
             Serie style;
             style.couleur.clear();
@@ -3007,10 +3183,8 @@ std::vector<Valeur> nuage(Interpreteur& it, Arguments args, int nargout, bool es
         else if (bas == "sizedata") lireAires(v);
         else if (bas == "cdata") lireCouleurs(v);
         else if (bas == "marker") s.marqueur = v.versTexte();
-        else if (bas == "markerfacealpha" || bas == "markeredgealpha") s.opacite = v.scal();
         else
-            erreur("MatLibre:scatter:Option",
-                   "MatLibre ne connaît pas l'option '" + mot + "' de scatter.");
+            prendrePaire(args, k, paires);
         k += 2;
     }
     // MarkerFaceColor 'flat' : la couleur du point, comme 'filled'.
@@ -3022,11 +3196,9 @@ std::vector<Valeur> nuage(Interpreteur& it, Arguments args, int nargout, bool es
             if (f->axes[i] == cible) f->axeCourant = (int)i;
     }
     nouveauTrace(it);
-    auto axes = axesCourants(it);
-    int identifiant = ajouterSerie(it, s);
+    const int identifiant = ajouterSerie(it, s);
     if (espace) passerEnEspace(it);
-    if (nargout <= 0) return {};
-    return {poigneeTrace(figureCourante(it)->numero, *axes, identifiant)};
+    return finirTrace(it, {identifiant}, paires, nargout);
 }
 
 FONCTION(fnScatter) { return nuage(it, args, nargout, false); }
@@ -3162,6 +3334,7 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
     const Valeur* normalesDonnees = nullptr;
     const Valeur* numerosDonnes = nullptr;
     std::size_t nombreSommetsDonne = 0;
+    Paires paires;
     while (k < args.size()) {
         if (!(args[k].estTexte() || args[k].estChaine()) || k + 1 >= args.size())
             erreur("MATLAB:" + std::string(nom) + ":InvalidArgument",
@@ -3194,11 +3367,8 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
             nombreSommetsDonne = (std::size_t)v.scal();
         } else if (ecrireEclairageSerie(s, args[k].versTexte(), v, &it)) {
             // FaceLighting, AmbientStrength… (Facettes.cpp).
-        } else if (propriete == "edgealpha") {
-            // Accepté sans effet.
-        } else {
-            erreur("MATLAB:hg:InvalidProperty",
-                   "Unrecognized property '" + args[k].versTexte() + "' for class 'Patch'.");
+        } else if (propriete != "edgealpha") {   // accepté sans effet
+            prendrePaire(args, k, paires);
         }
         k += 2;
     }
@@ -3224,10 +3394,9 @@ std::vector<Valeur> faces(Interpreteur& it, Arguments args, int nargout, bool ha
     if (s.couleur.empty() && s.valeursCouleurPoints.empty() && s.couleursPoints.empty())
         couleurAutomatique(*axes, s);
     if (s.couleur.empty()) s.couleur = "#000000";
-    int identifiant = ajouterSerie(it, s);
+    const int identifiant = ajouterSerie(it, s);
     if (hautNiveau && avecZ) passerEnEspace(it);
-    if (nargout <= 0) return {};
-    return {poigneeTrace(figureCourante(it)->numero, *axes, identifiant)};
+    return finirTrace(it, {identifiant}, paires, nargout);
 }
 
 FONCTION(fnFill3) { return faces(it, args, nargout, true, "fill3"); }
@@ -3318,6 +3487,7 @@ FONCTION(fnText) {
     double taille = 0;
     char alignement = 'l', vertical = 'm';
     std::string interprete = "tex";
+    Paires paires;
     for (std::size_t k = rangTexte + 1; k + 1 < args.size(); k += 2) {
         std::string propriete = args[k].versTexte();
         for (auto& c : propriete) c = (char)std::tolower((unsigned char)c);
@@ -3333,6 +3503,8 @@ FONCTION(fnText) {
             vertical = alignementVertical(args[k + 1]);
         } else if (propriete == "interpreter") {
             interprete = interpreteDepuis(args[k + 1]);
+        } else if (estProprieteCommune(propriete)) {
+            prendrePaire(args, k, paires);
         }
     }
 
@@ -3356,11 +3528,8 @@ FONCTION(fnText) {
         identifiants.push_back(s.identifiant);
         axes->series.push_back(s);
     }
-    if (nargout <= 0 || identifiants.empty()) return {};
-    if (identifiants.size() == 1)
-        return {poigneeTrace(figureCourante(it)->numero, *axes,
-                                  identifiants[0])};
-    return {poigneeTraces(figureCourante(it)->numero, *axes, identifiants)};
+    if (identifiants.empty()) return {};
+    return finirTrace(it, identifiants, paires, nargout);
 }
 
 FONCTION(fnFigureSVG) {
@@ -3446,7 +3615,7 @@ const std::set<std::string>& tracesAxeEnTete() {
     static const std::set<std::string> noms{
         "alpha", "bar3", "bar3h", "barh", "boxchart", "bubblechart", "comet", "comet3",
         "compass", "errorbar", "ezcontour", "ezmesh", "ezplot", "ezsurf", "fcontour", "feather",
-        "fimplicit", "fmesh", "fplot", "fplot3", "fsurf", "geoplot", "histogram2", "meshc",
+        "fimplicit", "fmesh", "fplot", "fplot3", "fsurf", "geoplot", "hist", "histogram2", "meshc",
         "meshz", "newplot", "pan", "pareto", "patch", "pie", "pie3", "plotmatrix", "plotyy",
         "polarplot", "quiver", "quiver3", "rectangle", "ribbon", "rose", "rotate3d", "slice",
         "stem3", "subtitle", "surfc", "surfl", "swarmchart", "waterfall", "zoom"};
@@ -3494,6 +3663,115 @@ std::shared_ptr<void> axeEnTete(Interpreteur& it, const FonctionUtilisateur& f,
 
 }  // namespace
 
+// Le tracé d'un objet Contour est en plusieurs séries : la première ligne
+// porte la poignée, les autres et le fond de couleurs sont ses membres. On
+// les retire et on les refait d'après ses propriétés.
+void retracerContour(Interpreteur& it, Axes& a, int identifiant) {
+    (void)it;
+    auto& series = a.series;
+    series.erase(std::remove_if(series.begin(), series.end(),
+                                [&](const Serie& s) { return s.maitre == identifiant; }),
+                 series.end());
+    std::size_t rang = 0;
+    while (rang < series.size() && series[rang].identifiant != identifiant) ++rang;
+    if (rang == series.size()) return;
+    Serie tete = series[rang];
+    const Valeur Z = versDouble(tete.propres["zdata"]);
+    // XData et YData : des vecteurs, ou la grille dont ils viennent.
+    auto axe = [&](const char* nom, int n, bool colonnes) {
+        const Valeur& v = tete.propres[nom];
+        std::vector<double> r;
+        if (v.nlignes() > 1 && v.ncolonnes() > 1)
+            for (int i = 0; i < (colonnes ? v.ncolonnes() : v.nlignes()); ++i)
+                r.push_back(v.re[(std::size_t)i * (colonnes ? (std::size_t)v.nlignes() : 1)]);
+        else
+            r = valeursDe(v);
+        if ((int)r.size() != n)
+            for (r.clear(); (int)r.size() < n;) r.push_back((double)r.size() + 1);
+        return r;
+    };
+    if (Z.nlignes() < 2 || Z.ncolonnes() < 2)
+        erreur("MATLAB:contour:ZMustBeAtLeast2x2", "Z must be at least a 2x2 matrix.");
+    const std::vector<double> x = axe("xdata", Z.ncolonnes(), true);
+    const std::vector<double> y = axe("ydata", Z.nlignes(), false);
+    if (!tete.propres.count("levellist"))
+        tete.propres["levellist"] = Valeur::ligne(niveauxAutomatiques(Z, 0));
+    const std::vector<double> niveaux = valeursDe(tete.propres["levellist"]);
+    const Courbes courbes = courbesNiveau(x, y, Z, niveaux);
+    tete.propres["contourmatrix"] = matriceContours(courbes);
+    const bool espace = tete.propres.count("matlibre_hauteurs") > 0;
+    // Chaque niveau prend sa couleur par CLim : l'étendue de Z.
+    tete.cBas = INFINITY;
+    tete.cHaut = -INFINITY;
+    for (double v : Z.re)
+        if (std::isfinite(v)) {
+            tete.cBas = std::min(tete.cBas, v);
+            tete.cHaut = std::max(tete.cHaut, v);
+        }
+    auto poser = [&](Serie& s, std::size_t k) {
+        s.x = courbes[k].second.first;
+        s.y = courbes[k].second.second;
+        s.z.clear();
+        if (espace) s.z.assign(s.x.size(), courbes[k].first);
+        s.valeurCouleur = courbes[k].first;
+    };
+    Serie membre = tete;
+    membre.propres.clear();
+    membre.communes = Communes();
+    membre.maitre = identifiant;
+    membre.horsLegende = true;
+    membre.cBas = membre.cHaut = NAN;
+    membre.bulles.clear();
+    tete.x.clear();
+    tete.y.clear();
+    tete.z.clear();
+    if (!courbes.empty()) poser(tete, 0);
+    series[rang] = tete;
+    std::vector<Serie> suite;
+    for (std::size_t k = 1; k < courbes.size(); ++k) {
+        poser(membre, k);
+        membre.identifiant = ++a.prochaineSerie;
+        suite.push_back(membre);
+    }
+    // « ShowText » : la hauteur de chaque ligne, écrite en son milieu.
+    const auto textes = tete.propres.find("showtext");
+    if (textes != tete.propres.end() && textes->second.versTexte() == "on")
+        for (const auto& courbe : courbes) {
+            Serie texte;
+            texte.genre = GenreTrace::Texte;
+            const std::size_t milieu = courbe.second.first.size() / 2;
+            texte.x = {courbe.second.first[milieu]};
+            texte.y = {courbe.second.second[milieu]};
+            if (espace) texte.z = {courbe.first};
+            texte.legendeConstante = nombreCourt(courbe.first);
+            texte.alignement = 'c';
+            texte.couleur = "#000000";
+            texte.maitre = identifiant;
+            texte.horsLegende = true;
+            texte.visible = tete.visible;
+            texte.cote = tete.cote;
+            texte.identifiant = ++a.prochaineSerie;
+            suite.push_back(texte);
+        }
+    series.insert(series.begin() + (std::ptrdiff_t)rang + 1, suite.begin(), suite.end());
+    if (tete.propres["facecolor"].versTexte() != "flat") return;
+    // Le fond coloré, sous les traits : c'est ce que contourf montre.
+    // MatLibre ne découpe pas de polygones par bande.
+    Serie fond;
+    fond.genre = GenreTrace::Image;
+    fond.hauteurImage = Z.nlignes();
+    fond.largeurImage = Z.ncolonnes();
+    fond.z = valeursDe(Z);
+    fond.x = {x.front(), x.back()};
+    fond.y = {y.front(), y.back()};
+    fond.maitre = identifiant;
+    fond.horsLegende = true;
+    fond.visible = tete.visible;
+    fond.cote = tete.cote;
+    fond.identifiant = ++a.prochaineSerie;
+    series.insert(series.begin() + (std::ptrdiff_t)rang, fond);
+}
+
 void enregistrerGraphique(Interpreteur& it) {
     crochetAxeVise = axeEnTete;
     it.enregistrer("plot", dansAxeVise<fnPlot>, "graphique", "plot  Trace des courbes 2-D.");
@@ -3516,7 +3794,12 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("stairs", dansAxeVise<fnStairs>, "graphique", "stairs  Trace en escalier.");
     it.enregistrer("stem", dansAxeVise<fnStem>, "graphique", "stem  Trace en tiges.");
     it.enregistrer("histogram", dansAxeVise<fnHistogramme>, "graphique", "histogram  Histogramme.");
-    it.enregistrer("hist", dansAxeVise<fnHist>, "graphique", "hist  Histogramme (ancienne forme).");
+    it.enregistrer("matlibre_lire_trace", fnLireTrace, "graphique",
+                   "matlibre_lire_trace  Donnees, style et paires d'un trace.");
+    it.enregistrer("matlibre_objet", fnObjetTrace, "graphique",
+                   "matlibre_objet  Cree un ErrorBar, un Quiver, un Rectangle ou un Stem.");
+    it.enregistrer("matlibre_sorte", fnSorteTrace, "graphique",
+                   "matlibre_sorte  Donne sa classe a un objet trace.");
     it.enregistrer("imagesc", dansAxeVise<fnImagesc>, "graphique",
                    "imagesc  Image en fausses couleurs.");
     it.enregistrer("image", dansAxeVise<fnImage>, "graphique",

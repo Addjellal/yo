@@ -1,86 +1,59 @@
 function H = quiver(varargin)
 %QUIVER Champ de vecteurs.
 %   QUIVER(X,Y,U,V) trace une flèche partant de chaque point (X,Y) et
-%   portant le vecteur (U,V). X, Y, U et V ont la même taille.
+%   portant le vecteur (U,V). X et Y ont la taille de U et V, ou sont les
+%   abscisses des colonnes et les ordonnées des lignes.
 %
 %   QUIVER(U,V) place les flèches aux nœuds d'une grille entière.
 %
-%   QUIVER(...,ECHELLE) multiplie la longueur des flèches par ECHELLE.
-%   Par défaut, elles sont mises à l'échelle de façon à ne pas se
-%   chevaucher. QUIVER(...,0) les trace à leur longueur vraie, sans
-%   aucune mise à l'échelle : c'est ce qu'il faut quand la longueur a un
-%   sens physique.
+%   Les flèches sont mises à l'échelle de façon à ne pas se chevaucher.
+%   QUIVER(...,ECHELLE) multiplie ensuite leur longueur par ECHELLE (0.9 par
+%   défaut). QUIVER(...,0) et QUIVER(...,'off') les tracent à leur longueur
+%   vraie : c'est ce qu'il faut quand la longueur a un sens physique.
 %
-%   QUIVER(...,STYLE) prend une chaîne de style, comme PLOT.
+%   QUIVER(...,STYLE) prend une chaîne de style, comme PLOT : un marqueur
+%   se pose au départ des flèches, et remplace leurs pointes ;
+%   QUIVER(...,STYLE,'filled') le remplit.
+%
+%   QUIVER(...,NOM,VALEUR) règle les propriétés : LineWidth, Color,
+%   MaxHeadSize (la longueur des pointes, 0.2 de la flèche), ShowArrowHead,
+%   Alignment ('tail', 'center' ou 'head'), AutoScale, AutoScaleFactor...
 %
 %   QUIVER(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 %
-%   H = QUIVER(...) rend les poignées.
+%   H = QUIVER(...) rend l'objet Quiver : XData, YData, UData et VData en
+%   sont les données, que l'on peut changer.
 %
 %   Exemples :
 %      [X, Y] = meshgrid(-2:0.4:2);
-%      quiver(X, Y, -Y, X);                  % un champ tournant
+%      q = quiver(X, Y, -Y, X);              % un champ tournant
+%      q.MaxHeadSize = 0.5;
 %
 %      Z = X .* exp(-X.^2 - Y.^2);
 %      [DX, DY] = gradient(Z, 0.4);
 %      contour(X, Y, Z); hold on; quiver(X, Y, DX, DY); hold off
 %
 %   Voir aussi QUIVER3, COMPASS, FEATHER, CONTOUR, GRADIENT, STREAMLINE.
-    style = '';
-    entrees = varargin;
-    if ~isempty(entrees) && (ischar(entrees{end}) || isstring(entrees{end}))
-        style = char(entrees{end});
-        entrees = entrees(1:end - 1);
+    [d, style, rempli, paires] = matlibre_lire_trace(varargin, {'off'});
+    [d, echelle] = matlibre_echelle_fleches(d, [3 5]);
+    switch numel(d)
+        case 2
+            [u, v] = d{:};
+            [x, y] = meshgrid(1:size(u, 2), 1:size(u, 1));
+        case 4
+            [x, y, u, v] = d{:};
+            if isvector(x) && isvector(y) && ~isvector(u) && ...
+               numel(x) == size(u, 2) && numel(y) == size(u, 1)
+                [x, y] = meshgrid(x, y);
+            end
+        otherwise
+            error('MATLAB:quiver:NotEnoughInputs', 'Not enough input arguments.');
     end
-    echelle = [];
-    if numel(entrees) == 3 || numel(entrees) == 5
-        echelle = entrees{end};
-        entrees = entrees(1:end - 1);
+    if numel(u) ~= numel(v) || numel(x) ~= numel(u) || numel(y) ~= numel(u)
+        error('MATLAB:quiver:InvalidSize', 'X, Y, U and V must have compatible sizes.');
     end
-    if numel(entrees) == 2
-        u = entrees{1};
-        v = entrees{2};
-        [x, y] = meshgrid(1:size(u, 2), 1:size(u, 1));
-    elseif numel(entrees) == 4
-        x = entrees{1};
-        y = entrees{2};
-        u = entrees{3};
-        v = entrees{4};
-    else
-        error('MATLAB:quiver:NotEnoughInputs', 'Not enough input arguments.');
-    end
-    x = x(:); y = y(:); u = u(:); v = v(:);
-    if isempty(echelle)
-        % L'echelle par defaut : la plus longue fleche fait la taille
-        % d'une maille, comme dans MATLAB.
-        longueurs = sqrt(u .^ 2 + v .^ 2);
-        maille = matlibre_pas_grille(x, y);
-        maximum = max(longueurs);
-        if maximum > 0
-            echelle = 0.9 * maille / maximum;
-        else
-            echelle = 1;
-        end
-    elseif echelle == 0
-        echelle = 1;
-    end
-    if isempty(style)
-        style = 'b';
-    end
-    aEffacer = ishold();
-    if ~aEffacer
-        newplot;
-    end
-    hold('on');
-    pointe = 0.3 * echelle * max(sqrt(u .^ 2 + v .^ 2));
-    H = [];
-    for k = 1:numel(x)
-        [tx, ty] = matlibre_fleche(x(k), y(k), echelle * u(k), echelle * v(k), pointe);
-        H(end + 1) = plot(tx, ty, style);      %#ok<AGROW>
-    end
-    if ~aEffacer
-        hold('off');
-    end
+    H = matlibre_objet('quiver', style, rempli, ...
+                       [{'XData', x, 'YData', y, 'UData', u, 'VData', v}, echelle, paires]);
     if nargout == 0
         clear H;
     end

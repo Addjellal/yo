@@ -834,6 +834,52 @@ bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie) 
 
 namespace {
 
+// XData ou YData d'une surface de L sur C : la matrice, ou le vecteur répété ;
+// vide si la taille n'est pas la bonne.
+std::vector<double> grilleSurface(const Valeur& v, int l, int c, bool x) {
+    if (v.nlignes() == l && v.ncolonnes() == c) return versVecteur(v);
+    std::vector<double> r;
+    if ((v.nlignes() != 1 && v.ncolonnes() != 1) || (int)v.nelem() != (x ? c : l)) return r;
+    for (int j = 0; j < c; ++j)
+        for (int i = 0; i < l; ++i) r.push_back(v.re[(std::size_t)(x ? j : i)]);
+    return r;
+}
+
+// La fonction, un intervalle ou la finesse d'un tracé de fonction : ses
+// données sont recalculées, par matlibre_refaire_fonction.
+bool reglerFonction(Interpreteur& it, const Valeur& p, Serie& s, const std::string& nom,
+                    const Valeur& v) {
+    if (!estTraceDeFonction(sorteTrace(s).type)) return false;
+    std::string n = nom;
+    for (auto& c : n) c = (char)std::tolower((unsigned char)c);
+    auto finit = [&](const std::string& fin) {
+        return n.size() >= fin.size() && n.compare(n.size() - fin.size(), fin.size(), fin) == 0;
+    };
+    const bool intervalle = finit("range"), mode = finit("rangemode");
+    if (!s.propres.count(n) ||
+        !(intervalle || mode || finit("function") || n == "meshdensity"))
+        return false;
+    const std::map<std::string, Valeur> avant = s.propres;
+    if (mode) {
+        const bool office = memeNom(v.versTexte(), "auto");
+        if (!office && !memeNom(v.versTexte(), "manual"))
+            erreur("MATLAB:datatypes:InvalidEnumValueFor",
+                   "Error setting property '" + nom + "'. Value must be one of: 'auto', 'manual'.");
+        s.propres[n] = Valeur::texte(office ? "auto" : "manual");
+        if (office) s.propres[n.substr(0, n.size() - 4)] = Valeur::ligne({-5, 5});
+    } else {
+        s.propres[n] = v;
+        if (intervalle) s.propres[n + "mode"] = Valeur::texte("manual");
+    }
+    try {
+        it.appeler("matlibre_refaire_fonction", {p}, 0);
+    } catch (...) {
+        serieDe(it, p)->propres = avant;
+        throw;
+    }
+    return true;
+}
+
 bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
                  const Valeur& v) {
     Serie* s = serieDe(it, p);
@@ -861,6 +907,11 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
                "Unable to set '" + nom + "', because it is read-only.");
     if (memeNom(nom, "UserData")) { s->donneesUtilisateur = v; return true; }
     if (ecrireCommune(s->communes, nom, v)) return true;
+    if (reglerFonction(it, p, *s, nom, v)) return true;
+    if (ecrirePropre(it, *axesDe(it, p), *s, nom, v)) return true;
+    if (!proprieteAdmise(*s, nom))
+        erreur("MATLAB:hg:InvalidProperty",
+               "Unrecognized property '" + nom + "' for class '" + sorteTrace(*s).nom + "'.");
     if (s->genre == GenreTrace::Lumiere) return ecrireLumiere(*s, nom, v);
     if (s->animee) {
         if (memeNom(nom, "MaximumNumPoints")) {
@@ -936,10 +987,44 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
     }
     if (s->genre == GenreTrace::Surface && (memeNom(nom, "ZData") || memeNom(nom, "CData"))) {
         std::vector<double> valeurs = versVecteur(v);
-        if (valeurs.size() != s->x.size())
-            erreur("MATLAB:hg:InvalidData", "Data must keep the size of the grid.");
-        if (memeNom(nom, "ZData")) s->z = valeurs;
-        else s->valeursCouleurPoints = valeurs;
+        const bool z = memeNom(nom, "ZData");
+        if (z && (v.nlignes() != s->lignesGrille || v.ncolonnes() != s->colonnesGrille)) {
+            if (v.nlignes() < 2 || v.ncolonnes() < 2)
+                erreur("MATLAB:hg:InvalidData", "ZData must be at least a 2x2 matrix.");
+            // Une autre grille. XData et YData sont les siens s'ils ont déjà
+            // été donnés à cette taille ; sinon, ses rangs.
+            const int l = v.nlignes(), c = v.ncolonnes();
+            s->lignesGrille = l;
+            s->colonnesGrille = c;
+            for (const bool x : {true, false}) {
+                std::vector<double> places;
+                const auto attente = s->propres.find(x ? "xdata" : "ydata");
+                if (attente != s->propres.end())
+                    places = grilleSurface(attente->second, l, c, x);
+                if (places.empty())
+                    for (int k = 0; k < l * c; ++k) places.push_back(x ? k / l + 1 : k % l + 1);
+                (x ? s->x : s->y) = places;
+            }
+            s->propres.erase("xdata");
+            s->propres.erase("ydata");
+            s->valeursCouleurPoints = valeurs;
+            s->normalesSommets.clear();
+        }
+        if (valeurs.size() != s->z.size() && !z)
+            erreur("MATLAB:hg:InvalidData", "CData must have the size of ZData.");
+        // Sans CData donnée, la couleur est la hauteur.
+        const bool hauteur = s->valeursCouleurPoints == s->z;
+        if (z) s->z = valeurs;
+        if (!z || hauteur) s->valeursCouleurPoints = valeurs;
+        return true;
+    }
+    if (s->genre == GenreTrace::Surface && (memeNom(nom, "XData") || memeNom(nom, "YData"))) {
+        const bool x = memeNom(nom, "XData");
+        const std::vector<double> places =
+            grilleSurface(v, s->lignesGrille, s->colonnesGrille, x);
+        // D'une autre taille, elle attend le ZData qui ira avec.
+        if (places.empty()) s->propres[x ? "xdata" : "ydata"] = v;
+        else (x ? s->x : s->y) = places;
         return true;
     }
     if (s->genre == GenreTrace::Image && (memeNom(nom, "XData") || memeNom(nom, "YData"))) {
@@ -1053,6 +1138,8 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         return true;
     }
     if (lireCommune(s->communes, nom, sortie)) return true;
+    if (lirePropre(*s, nom, sortie)) return true;
+    if (!proprieteAdmise(*s, nom)) return false;
     if (s->genre == GenreTrace::Lumiere) return lireLumiere(it, p, *s, nom, sortie);
     if (s->animee) {
         if (memeNom(nom, "MaximumNumPoints")) {
@@ -1901,6 +1988,41 @@ FONCTION(fnGroot) {
     return {poigneeRacine()};
 }
 
+// Les propriétés que montre l'affichage d'un tracé, selon sa sorte. Les
+// pages errorbar, histogram, surf et rectangle impriment les leurs ; pour les
+// autres, ce sont les premières de la page « ... Properties ».
+const std::map<std::string, std::vector<const char*>> NOMS_VUE{
+    {"errorbar", {"Color", "LineStyle", "LineWidth", "Marker", "XData", "YData",
+                  "XNegativeDelta", "XPositiveDelta", "YNegativeDelta", "YPositiveDelta"}},
+    {"histogram", {"Data", "Values", "NumBins", "BinEdges", "BinWidth", "BinLimits",
+                   "Normalization", "FaceColor", "EdgeColor"}},
+    {"histogram2", {"Data", "Values", "NumBins", "XBinEdges", "YBinEdges", "BinWidth",
+                    "Normalization", "FaceColor", "EdgeColor"}},
+    {"surface", {"EdgeColor", "LineStyle", "FaceColor", "FaceLighting", "FaceAlpha", "XData",
+                 "YData", "ZData", "CData"}},
+    {"rectangle", {"FaceColor", "EdgeColor", "LineWidth", "LineStyle", "Curvature", "Position"}},
+    {"bar", {"BarLayout", "BarWidth", "FaceColor", "EdgeColor", "BaseValue", "XData", "YData"}},
+    {"area", {"FaceColor", "EdgeColor", "LineStyle", "LineWidth", "BaseValue", "XData",
+              "YData"}},
+    {"scatter", {"Marker", "MarkerEdgeColor", "MarkerFaceColor", "SizeData", "LineWidth",
+                 "XData", "YData", "ZData", "CData"}},
+    {"contour", {"EdgeColor", "LineStyle", "LineWidth", "FaceColor", "LevelList", "XData",
+                 "YData", "ZData"}},
+    {"quiver", {"Color", "LineStyle", "LineWidth", "XData", "YData", "ZData", "UData", "VData",
+                "WData"}},
+    {"functionline", {"Function", "Color", "LineStyle", "LineWidth"}},
+    {"parameterizedfunctionline", {"XFunction", "YFunction", "ZFunction", "Color", "LineStyle",
+                                   "LineWidth"}},
+    {"implicitfunctionline", {"Function", "Color", "LineStyle", "LineWidth"}},
+    {"functioncontour", {"Function", "LineColor", "LineStyle", "LineWidth", "Fill",
+                         "LevelList"}},
+    {"functionsurface", {"Function", "EdgeColor", "LineStyle", "FaceColor"}},
+    {"parameterizedfunctionsurface", {"XFunction", "YFunction", "ZFunction", "EdgeColor",
+                                      "LineStyle", "FaceColor"}},
+    {"constantline", {"InterceptAxis", "Value", "Color", "LineStyle", "LineWidth", "Label",
+                      "DisplayName"}},
+    {"constantregion", {"InterceptAxis", "Value", "FaceColor", "FaceAlpha"}}};
+
 // Ce que MATLAB montre d'une poignée : ses propriétés principales, dans
 // son ordre, sous « Figure (1) with properties: ». Une propriété que la
 // poignée ne sait pas lire est sautée.
@@ -1934,7 +2056,10 @@ bool vueGraphique(Interpreteur& it, const Valeur& p, Valeur& vue) {
         else if (serieDe(it, p)->genre == GenreTrace::Image) {
             classe = "Image";
             noms = {"CData", "CDataMapping", "XData", "YData", "Type"};
-        } else
+        } else if (const auto propres = NOMS_VUE.find(sorteTrace(*serieDe(it, p)).type);
+                   propres != NOMS_VUE.end())
+            noms = propres->second;
+        else
             noms = {"Color", "LineStyle", "LineWidth", "Marker", "MarkerSize",
                     "MarkerFaceColor", "XData", "YData", "ZData"};
         lire = lireLigne;
@@ -2077,6 +2202,21 @@ void prevenirSuppression(Interpreteur& it, int figure, const std::shared_ptr<Axe
         controles::lancerRappel(
             it, rappel, poignee(classeAxes(*f->second, a->identifiant), figure, a->identifiant),
             Valeur::vide(), figure, "Axes DeleteFcn");
+}
+
+void lancerCreation(Interpreteur& it, int figure, const std::shared_ptr<Axes>& a,
+                    const std::vector<int>& identifiants) {
+    for (int identifiant : identifiants)
+        for (std::size_t k = 0; k < a->series.size(); ++k) {
+            if (a->series[k].identifiant != identifiant) continue;
+            const auto trouve = a->series[k].communes.autres.find("createfcn");
+            if (trouve != a->series[k].communes.autres.end() && !trouve->second.estVide()) {
+                const Valeur rappel = trouve->second;
+                controles::lancerRappel(it, rappel, poigneeTrace(figure, *a, identifiant),
+                                        Valeur::vide(), figure, "CreateFcn");
+            }
+            break;
+        }
 }
 
 // Supprimer une poignee, c'est retirer du trace ce qu'elle designe : une

@@ -178,6 +178,27 @@ struct Serie {
     // la précédente.
     double largeurBarre = 0.8;
     std::vector<double> basesBarres;
+    // Ce que l'appel à « bar » a donné : les barres tracées ensemble portent
+    // le même lot (l'identifiant de la première), et disposerBarres en tire
+    // x, y, largeurBarre et basesBarres. xVraies et yVraies gardent XData et
+    // YData. PIED : la ligne de base (BaseValue), des aires et des tiges
+    // aussi. COUCHEES : barres horizontales, x se lit sur l'axe des y.
+    int lotBarres = 0;
+    double largeurVoulue = 0.8;
+    // Un histogramme aux faces vides, un autre dont le bord a sa couleur.
+    bool facesVides = false, bordImpose = false;
+    double pied = 0;
+    bool empilees = false;
+    bool couchees = false;
+    // Un histogramme : les bords de ses classes, un de plus que de barres,
+    // et DisplayStyle 'stairs', le seul contour.
+    std::vector<double> bordsClasses;
+    bool contourSeul = false;
+    // Les barres d'erreur d'un « errorbar » : ce qui descend, monte, va à
+    // gauche et va à droite de chaque point (vide : rien), et la longueur
+    // de leur trait de bout, en points.
+    std::vector<double> ecarts[4];
+    double tailleCapuchon = 6;
     // Un nuage de points (« scatter ») : l'aire de chaque marqueur en
     // points carrés (vide : celle de tailleMarqueur), la couleur de chaque
     // point — une valeur que la palette met à l'échelle par CLim, ou une

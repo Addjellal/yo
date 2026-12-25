@@ -460,28 +460,45 @@ BOX  Cadre des axes.
 
 ### bar
 BAR  Diagramme en barres.
-    BAR(Y) trace une barre par élément de Y.
+    BAR(Y) trace une barre par élément de Y ; pour une matrice, un groupe
+    par ligne et une couleur par colonne.
     BAR(X,Y) place les barres aux abscisses X.
     BAR(...,LARGEUR) règle la largeur relative des barres (0.8 par défaut).
+    BAR(...,'stacked') empile les barres d'un groupe au lieu de les ranger
+    côte à côte.
+    BAR(...,NOM,VALEUR) règle les objets : 'FaceColor', 'EdgeColor',
+    'BarWidth', 'BaseValue', 'FaceAlpha'... Avec 'FaceColor','flat', chaque
+    ligne de CData colore une barre.
+    B = BAR(...) rend un objet Bar par colonne ; XEndPoints et YEndPoints
+    sont les bouts de ses barres.
 
     Syntaxe
        bar(y)
        bar(x,y)
        bar(___,largeur)
+       bar(___,'stacked')
+       b = bar(___)
 
     Exemples
 
        bar([3 7 2 9]);
        bar(2000:2004, [12 19 7 15 22]);
-       x = 1:5;  y = rand(1,5);
-       bar(x, y, 0.4);
+       b = bar([3 5; 1 4], 'stacked');
+       b(2).YEndPoints                 % [8 5]
+       b = bar(1:3, 'FaceColor', 'flat');
+       b.CData(2,:) = [1 0 0];         % la deuxième en rouge
 
-    Voir aussi HISTOGRAM, STEM, STAIRS, PLOT.
+    Voir aussi BARH, HISTOGRAM, STEM, STAIRS, PLOT.
 
 ### stem
 STEM  Trace un signal discret : une tige et un cercle par échantillon.
     STEM(Y) trace Y en fonction de son indice.
-    STEM(X,Y) trace Y en fonction de X.
+    STEM(X,Y) trace Y en fonction de X. Une matrice donne une suite par
+    colonne.
+    STEM(...,'filled') remplit les cercles.
+    STEM(...,STYLE) prend une chaîne de style ; STEM(...,NOM,VALEUR) règle
+    l'objet, dont 'BaseValue', la hauteur d'où partent les tiges.
+    H = STEM(...) rend un objet Stem par suite.
 
     C'est le tracé naturel d'une suite : on voit les échantillons, pas une
     courbe continue qui n'existe pas entre eux.
@@ -489,13 +506,16 @@ STEM  Trace un signal discret : une tige et un cercle par échantillon.
     Syntaxe
        stem(y)
        stem(x,y)
+       stem(___,'filled')
        stem(___,style)
+       h = stem(___)
 
     Exemples
        n = 0:20;
-       stem(n, 0.9.^n);
+       h = stem(n, 0.9.^n, 'filled');
+       h.BaseValue = 0.5;
 
-    Voir aussi PLOT, STAIRS, BAR.
+    Voir aussi STEM3, PLOT, STAIRS, BAR.
 
 ### stairs
 STAIRS  Trace en escalier.
@@ -747,7 +767,7 @@ SURF  Surface pleine, en perspective.
 
 ### contour
 CONTOUR  Lignes de niveau.
-    CONTOUR(Z) trace les lignes de niveau de Z, à neuf niveaux répartis
+    CONTOUR(Z) trace les lignes de niveau de Z, à des niveaux ronds choisis
     entre le minimum et le maximum.
     CONTOUR(X,Y,Z) les place aux coordonnées (X,Y). X et Y sont des
     vecteurs, ou les grilles que rend MESHGRID.
@@ -756,8 +776,11 @@ CONTOUR  Lignes de niveau.
     niveau s'écrit deux fois : CONTOUR(Z,[0 0]) trace la seule courbe
     Z = 0.
     CONTOUR(...,STYLE) prend une chaîne de style, comme PLOT.
+    CONTOUR(...,NOM,VALEUR) règle l'objet : 'LineWidth', 'LevelList',
+    'LevelStep', 'ShowText' ('on' écrit chaque niveau sur sa ligne)...
     C = CONTOUR(...) rend la matrice des contours ; [C,H] = CONTOUR(...)
-    rend en outre les poignées des courbes.
+    rend en outre l'objet Contour, un seul pour toutes les lignes. Changer
+    H.LevelList ou H.ZData refait les lignes.
 
     Les courbes sont extraites par « marching squares » : dans chaque
     maille, la ligne coupe les arêtes où Z passe de part et d'autre du
@@ -788,6 +811,9 @@ CONTOUR  Lignes de niveau.
 
        contour(X, Y, X.^2 + Y.^2, [1 4 9]);   % trois cercles
 
+       [~, h] = contour(peaks, 'ShowText', 'on');
+       h.LevelList                       % -6:2:8
+
     Voir aussi CONTOURF, CONTOUR3, CONTOURC, CLABEL, SURF, MESH, PCOLOR.
 
 ### contourf
@@ -797,7 +823,7 @@ CONTOURF  Lignes de niveau, sur fond coloré.
     CONTOURF(X,Y,Z), CONTOURF(...,N) et CONTOURF(...,NIVEAUX) suivent la
     même règle que CONTOUR.
     C = CONTOURF(...) rend la matrice des contours ;
-    [C,H] = CONTOURF(...) rend en outre les poignées.
+    [C,H] = CONTOURF(...) rend en outre l'objet Contour.
 
     MATLAB remplit chaque bande entre deux niveaux d'une couleur unie.
     MatLibre pose le champ coloré continu, puis les lignes par-dessus :
@@ -1420,16 +1446,29 @@ HISTOGRAM  Histogramme des données.
     HISTOGRAM(X) répartit X en classes choisies automatiquement.
     HISTOGRAM(X,N) demande N classes.
     HISTOGRAM(X,BORDS) impose les bords des classes.
+    HISTOGRAM('BinEdges',BORDS,'BinCounts',N) trace des effectifs comptés.
+    HISTOGRAM(...,NOM,VALEUR) règle l'objet : 'BinWidth', 'BinLimits',
+    'BinMethod', 'Normalization' (voir HISTCOUNTS), 'DisplayStyle' ('bar' ou
+    'stairs', le contour seul), 'Orientation', 'FaceColor', 'EdgeColor',
+    'FaceAlpha'...
+    H = HISTOGRAM(...) rend l'objet : H.Values, H.NumBins, H.BinEdges...
+    Changer ses classes recompte les données.
 
     Syntaxe
        histogram(x)
        histogram(x,n)
        histogram(x,bords)
+       histogram(___,nom,valeur)
+       h = histogram(___)
 
     Exemples
        histogram(randn(1,10000), 50);
+       h = histogram([2 3 5 7 11 13 17 19 23 29], 6);
+       h.Values                        % [2 2 2 2 1 1]
+       h.BinWidth = 10;
+       h.BinEdges                      % [0 10 20 30]
 
-    Voir aussi HISTCOUNTS, BAR, MEAN, STD.
+    Voir aussi HISTCOUNTS, HISTOGRAM2, MOREBINS, FEWERBINS, BAR, MEAN, STD.
 
 ### get
 GET  Lit une propriété d'un objet graphique.
@@ -1468,24 +1507,6 @@ SET  Écrit une propriété d'un objet graphique.
        close all
 
     Voir aussi GET, GCA, GCF, AXIS.
-
-### hist
-HIST  Histogramme, forme historique.
-    HIST(X) trace l'histogramme de X en dix classes.
-    [N,C] = HIST(X) rend les effectifs et les centres, sans tracer.
-    HISTOGRAM lui est préférée dans du code neuf.
-
-    Syntaxe
-       hist(x)
-       [n,c] = hist(x)
-       [n,c] = hist(x,nbClasses)
-
-    Exemples
-       [n, c] = hist([1 2 2 3 3 3], 3);
-       sum(n)                             % 6
-       numel(c)                           % 3
-
-    Voir aussi HISTOGRAM, HISTCOUNTS, HISTC, BAR.
 
 ### histc
 HISTC  Compte les valeurs par classe, forme historique.

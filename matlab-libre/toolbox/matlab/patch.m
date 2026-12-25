@@ -71,6 +71,12 @@ function H = patch(varargin)
                     reglages(end + 1:end + 2) = {char(entree), varargin{k + 1}};
             end
             k = k + 2;
+        elseif (ischar(entree) || isstring(entree)) && k + 1 <= numel(varargin) && ...
+               ~isempty(positionnels) + ~isempty(sommets) > 0 && ...
+               numel(positionnels) ~= 2 && isempty(sscanf(char(entree), '#%x'))
+            % Tag, Visible, DeleteFcn... : matlibre_patch les écrit sur l'objet.
+            reglages(end + 1:end + 2) = {char(entree), varargin{k + 1}};
+            k = k + 2;
         else
             positionnels{end + 1} = entree; %#ok<AGROW>
             k = k + 1;

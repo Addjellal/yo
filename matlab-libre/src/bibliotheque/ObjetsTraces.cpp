@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <map>
 
+#include "ObjetsTraces.h"
 #include "matlibre/Controles.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
@@ -53,8 +54,20 @@ const std::map<std::string, SorteTrace>& sortes() {
           "ConstantRegion"}},
         {"functionline",
          {"functionline", "matlab.graphics.function.FunctionLine", "FunctionLine"}},
+        {"parameterizedfunctionline",
+         {"parameterizedfunctionline", "matlab.graphics.function.ParameterizedFunctionLine",
+          "ParameterizedFunctionLine"}},
+        {"bubblechart", {"bubblechart", TRACE "BubbleChart", "BubbleChart"}},
+        {"implicitfunctionline",
+         {"implicitfunctionline", "matlab.graphics.function.ImplicitFunctionLine",
+          "ImplicitFunctionLine"}},
+        {"functioncontour",
+         {"functioncontour", "matlab.graphics.function.FunctionContour", "FunctionContour"}},
         {"functionsurface",
-         {"functionsurface", "matlab.graphics.function.FunctionSurface", "FunctionSurface"}}};
+         {"functionsurface", "matlab.graphics.function.FunctionSurface", "FunctionSurface"}},
+        {"parameterizedfunctionsurface",
+         {"parameterizedfunctionsurface", "matlab.graphics.function.ParameterizedFunctionSurface",
+          "ParameterizedFunctionSurface"}}};
 #undef PRIMITIVE
 #undef TRACE
     return table;
@@ -230,6 +243,15 @@ bool ecrireCommune(Communes& c, const std::string& nom, const Valeur& v) {
                    "Unable to set '" + std::string(d->ecrit) + "', because it is read-only.");
     }
     return true;
+}
+
+bool estProprieteCommune(const std::string& nom) {
+    const std::string n = enMinuscules(nom);
+    for (const char* autre : {"tag", "handlevisibility", "contextmenu", "uicontextmenu", "visible",
+                              "affectautolimits", "annotation", "userdata", "displayname",
+                              "seriesindex"})
+        if (n == autre) return true;
+    return defautDe(nom) != nullptr;
 }
 
 bool estDecouvrable(const Communes& c) {
