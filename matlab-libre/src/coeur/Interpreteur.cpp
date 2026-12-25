@@ -1482,6 +1482,9 @@ void Interpreteur::heriterParents(const std::shared_ptr<DefinitionClasse>& def) 
             "matlab.mixin.SetGetExactNames", "dynamicprops"};
         if (poignees.count(nomParent) && !classeDefinie(nomParent)) {
             def->ancetres.push_back(nomParent);
+            // SetGetExactNames « is a subclass of matlab.mixin.SetGet ».
+            if (nomParent == "matlab.mixin.SetGetExactNames")
+                def->ancetres.push_back("matlab.mixin.SetGet");
             if (nomParent != "handle") def->ancetres.push_back("handle");
             def->poignee = true;
             continue;

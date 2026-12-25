@@ -44,6 +44,7 @@ void enregistrerExportFigures(Interpreteur& it);
 void enregistrerControles(Interpreteur& it);
 void enregistrerComposantsApp(Interpreteur& it);
 void enregistrerListeProprietes(Interpreteur& it);
+void enregistrerProprietesObjets(Interpreteur& it);
 void enregistrerTests(Interpreteur& it);
 void enregistrerCartes(Interpreteur& it);
 void enregistrerCreuses(Interpreteur& it);

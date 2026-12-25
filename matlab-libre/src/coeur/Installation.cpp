@@ -45,6 +45,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerControles(*this);
     enregistrerComposantsApp(*this);
     enregistrerListeProprietes(*this);
+    enregistrerProprietesObjets(*this);
     enregistrerTests(*this);
     enregistrerCartes(*this);
     enregistrerJson(*this);

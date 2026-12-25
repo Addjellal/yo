@@ -495,6 +495,17 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   son propre fichier d'un dossier `@C` (la méthode, elle, a bien accès
   aux membres de `C`), et le constructeur désigné par une poignée
   (`@C`).
+- **`get` et `set` des objets** : les classes qui dérivent de
+  `matlab.mixin.SetGet` et de `matlab.mixin.SetGetExactNames` ont toutes
+  les formes de leurs pages, noms abrégés et `PartialMatchPriority`
+  compris. Les pages ne disent pas : l'ordre des champs (celui de la
+  classe), ce que deviennent les propriétés cachées (elles ne se listent
+  pas et ne s'atteignent que par leur nom entier), ni quelles propriétés
+  ont des valeurs « prédéfinies » : `set(h)` et `set(h,'Nom')` rendent
+  toujours une cellule vide. Le message d'un nom inconnu est celui que
+  montre la page de `SetGetExactNames` ; celui d'un nom ambigu est de
+  MatLibre. Sur un objet qui ne dérive que de `handle`, `get` et `set`
+  sont refusés : seul le mixin « provides set and get methods ».
 - **Propriétés privées redéclarées** : une sous-classe qui redéclare une
   propriété privée de son parent en partage la valeur avec lui, MatLibre
   rangeant les propriétés à plat ; MATLAB en garde deux (« methods that
