@@ -98,17 +98,33 @@ AXES  Créer un axe, ou en désigner un.
     AXES crée un axe neuf, qui occupe toute la figure et devient l'axe
     courant.
 
-    AXES('Position',[G B L H]) le place où l'on veut : gauche, bas,
-    largeur, hauteur, en fractions de la figure, l'origine en bas à
-    gauche. Les axes que le nouveau recouvre disparaissent, comme dans
-    MATLAB.
+    AXES('Position',[G B L H]) en place la boîte où l'on veut : gauche,
+    bas, largeur, hauteur, en fractions de ce qui le porte, l'origine en
+    bas à gauche. Les axes que le nouveau recouvre restent : c'est
+    SUBPLOT qui les supprime.
+
+    AXES(PARENT,...) le pose dans une figure, un panneau (UIPANEL), un
+    groupe de boutons ou un onglet ; 'Parent' fait de même.
 
     AXES(H) rend courant l'axe de la poignée H : le tracé suivant ira
     dedans.
 
+    La place d'un axe tient en quatre propriétés. Position, ou
+    InnerPosition, est la boîte où l'on trace, [0.13 0.11 0.775 0.815]
+    d'office. OuterPosition est la boîte avec ses textes et leurs
+    marges, [0 0 1 1] d'office : tout ce qui porte l'axe. TightInset dit
+    ce que les textes prennent autour de la boîte, et ne s'écrit pas.
+    PositionConstraint dit laquelle des deux se garde quand un titre ou
+    une barre de couleurs demande de la place : 'outerposition' (la
+    boîte se serre) ou 'innerposition' (les textes peuvent sortir) ;
+    écrire Position choisit la seconde, écrire OuterPosition la
+    première. Elles se comptent dans l'unité de Units.
+
     Syntaxe
        axes
        h = axes('Position',[g b l h])
+       h = axes('OuterPosition',[g b l h])
+       h = axes(parent,...)
        axes(h)
 
     Exemples
@@ -121,7 +137,14 @@ AXES  Créer un axe, ou en désigner un.
        title('celui du haut');
        close
 
-    Voir aussi SUBPLOT, GCA, FIGURE, CLA, SET.
+       f = figure;
+       p = uipanel(f, 'Title', 'Mesures', 'Position', [0.5 0 0.5 1]);
+       a = axes(p);           % dans le panneau
+       plot(a, 1:10);
+       isequal(a.Parent, p)   % vrai
+       close(f)
+
+    Voir aussi SUBPLOT, GCA, FIGURE, CLA, SET, UIPANEL.
 ```
 
 ## `axis`
@@ -1926,11 +1949,25 @@ SUBPLOT  Découpe la figure en une grille d'axes.
     SUBPLOT(M,N,P) découpe la figure en M lignes et N colonnes, et rend
     courant l'axe de rang P — numéroté ligne par ligne, de gauche à
     droite puis de haut en bas.
-    SUBPLOT(M,N,P) sur un rang déjà occupé le rend simplement courant.
+    SUBPLOT(M,N,P) sur un rang déjà occupé le rend simplement courant ;
+    les axes que la case neuve recouvre disparaissent. P peut donner
+    plusieurs rangs : l'axe va du premier au dernier.
+
+    SUBPLOT(M,N,P,'replace') y met un axe neuf, à la place de celui qui
+    s'y trouvait ; 'align' est le comportement d'office.
+    SUBPLOT(M,N,P,AX) y met l'axe existant AX.
+    SUBPLOT('Position',[G B L H]) met la boîte où l'on veut.
+    SUBPLOT(...,Nom,Valeur,...) règle l'axe ; 'Parent' le met dans un
+    panneau (UIPANEL) ou un onglet.
+    SUBPLOT(AX) rend courant l'axe AX.
 
     Syntaxe
        subplot(m,n,p)
        subplot(mnp)
+       subplot(m,n,p,'replace')
+       subplot(m,n,p,ax)
+       subplot('Position',[g b l h])
+       ax = subplot(...,nom,valeur,...)
 
     Exemples
 
@@ -1945,7 +1982,11 @@ SUBPLOT  Découpe la figure en une grille d'axes.
            subplot(2,2,k); plot(donnees(:,k));
        end
 
-    Voir aussi PLOT, FIGURE, HOLD, GCA.
+       figure
+       large = subplot(2,2,[1 2]);      % toute la première ligne
+       round(large.Position(3), 3)      % 0.775
+
+    Voir aussi PLOT, FIGURE, HOLD, GCA, AXES, UIPANEL.
 ```
 
 ## `surf`

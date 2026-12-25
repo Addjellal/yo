@@ -1320,8 +1320,8 @@ qu'ils ne font pas encore comme MATLAB.
   et `SeriesIndex` ne sont pas pris en compte, une bande se peint à son
   rang parmi les courbes.
 - **`axes`** pose l'axe par-dessus ceux qu'il recouvre et les laisse : seul
-  `subplot` les supprime, comme le dit sa page. `axes(PARENT,...)`,
-  `'Parent'` et `Units` (`'normalized'`, `'pixels'`, `'points'`,
+  `subplot` les supprime, comme le dit sa page. `axes(PARENT,...)` et
+  `'Parent'` (une figure, un panneau, un groupe, un onglet) et `Units` (`'normalized'`, `'pixels'`, `'points'`,
   `'inches'`, `'centimeters'`) sont pris en compte. Les propriétés d'un axe
   que MatLibre n'a pas s'acceptent à la création sans effet ; un nom qui
   n'en est pas un est une erreur.
@@ -1392,8 +1392,31 @@ qu'ils ne font pas encore comme MATLAB.
   autres vides ; la propriété et la fonction font chacune ce que dit la
   sienne. Leur valeur se lit en colonne de cellules, forme que les pages ne
   disent pas.
-- **Place d'un axe** : `OuterPosition` rend et règle `Position`, et un
-  axe créé dans un panneau (`axes(uipanel)`) se pose dans la figure.
+- **Place d'un axe** (pages Axes Properties, « Control Axes Layout »,
+  `subplot`, `axes`, Panel, UIAxes Properties) : `Position` est la boîte,
+  `OuterPosition` ce qui l'entoure, `TightInset` la place des textes, et
+  `PositionConstraint` dit laquelle des deux premières se garde. Jusqu'au
+  25 décembre 2026, `Position` était la case entière de l'axe : un
+  programme qui la réglait voit son axe changer de taille, comme dans
+  MATLAB. Ce que les pages ne disent pas, choisi ici :
+  - écrire `Position` ou `InnerPosition` met la contrainte à
+    `'innerposition'`, écrire `OuterPosition` à `'outerposition'` ;
+    changer la contrainte seule ne déplace rien ;
+  - les cases de `subplot` : la seule place publiée est celle de
+    `subplot(2,1,2)` (`[0.13 0.11 0.775 0.3412]`), que MatLibre rend ; les
+    largeurs suivent la même règle avec des marges choisies, et peuvent
+    différer de celles de MATLAB de quelques centièmes ; ses
+    `OuterPosition` aussi ;
+  - la taille des textes est celle de leur police ici : `TightInset`
+    diffère donc un peu de celui de MATLAB, et l'`InnerPosition` d'un
+    `uiaxes` neuf de trois pixels ;
+  - supprimer un panneau supprime ses axes ; un axe passe d'un parent à
+    un autre de la même figure, non d'une figure à l'autre (`copyobj` le
+    copie) ;
+  - un `uiaxes` garde toujours son contour : `PositionConstraint` s'y
+    écrit et s'y relit sans effet. `print` et `saveas` d'une figure
+    ordinaire dessinent les axes d'un panneau, non le cadre du panneau ni
+    ses contrôles.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.

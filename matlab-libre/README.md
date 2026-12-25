@@ -5,7 +5,7 @@ Un interpréteur libre du langage MATLAB, écrit de zéro en C++17, avec
 
 ```bash
 make            # compile — aucune dépendance obligatoire
-make test       # 126 verifications C++, le bureau, 80 suites en langage MATLAB
+make test       # 126 verifications C++, le bureau, 81 suites en langage MATLAB
 ./build/bin/matlibre
 ```
 
@@ -199,7 +199,7 @@ make test
 ```
 
 126 vérifications C++ sur le lexeur, l'analyseur, l'indexation, l'algèbre,
-les messages d'erreur et l'édition de la ligne de commande ; le bureau, éprouvé hors écran ; 80 suites en langage MATLAB dont une qui
+les messages d'erreur et l'édition de la ligne de commande ; le bureau, éprouvé hors écran ; 81 suites en langage MATLAB dont une qui
 contrôle **un résultat exact par toolbox** : `blsprice(100,100,0.05,1,0.2)`
 doit rendre 10,4506 ; `butter(2,0.2)` les coefficients de la référence ;
 `atmosisa(0)` 288,15 K et 101 325 Pa ; l'encodeur convolutif suivi du
