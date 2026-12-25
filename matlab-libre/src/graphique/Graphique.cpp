@@ -66,7 +66,10 @@ void remettreAxe(Axes& a, const Figure& f) {
     neuf.position = a.position;
     neuf.positionFin = a.positionFin;
     neuf.unites = a.unites;
+    neuf.conteneur = a.conteneur;
     neuf.positionManuelle = a.positionManuelle;
+    neuf.boiteImposee = a.boiteImposee;
+    std::copy(a.marges, a.marges + 4, neuf.marges);
     neuf.posGauche = a.posGauche;
     neuf.posBas = a.posBas;
     neuf.posLargeur = a.posLargeur;
@@ -130,22 +133,14 @@ void placerFigure(Figure& f, const double (&p)[4]) {
     auto pixels = [](double x) {
         return (int)std::max(-1e6, std::min(1e6, std::isnan(x) ? 0 : std::round(x)));
     };
-    const int largeur = f.largeur, hauteur = f.hauteur;
+    const TaillesConteneurs avant = taillesConteneurs(f);
     f.gauche = pixels(p[0]);
     f.bas = pixels(p[1]);
     f.placee = true;
     ++f.revisionPlace;
     f.largeur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[2]) ? 0 : p[2]));
     f.hauteur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[3]) ? 0 : p[3]));
-    if (f.largeur < 1 || f.hauteur < 1) return;
-    const double enX = (double)largeur / f.largeur, enY = (double)hauteur / f.hauteur;
-    for (const auto& a : f.axes)
-        if (a && a->positionManuelle && a->unites != "normalized") {
-            a->posGauche *= enX;
-            a->posLargeur *= enX;
-            a->posBas *= enY;
-            a->posHauteur *= enY;
-        }
+    garderPlacesFixes(f, avant);
 }
 
 std::shared_ptr<Axes> axesCourants(Interpreteur& it) {
@@ -837,6 +832,26 @@ bool serieEspace(const Serie& s) {
            s.genre == GenreTrace::Polygone || s.genre == GenreTrace::Texte;
 }
 
+double opaciteBord(const Serie& s) {
+    const auto trouve = s.propres.find("edgealpha");
+    return trouve == s.propres.end() ? 1 : trouve->second.scal();
+}
+
+std::string& chaineTexteAxe(Axes& a, const std::string& cible) {
+    if (cible == "xlabel") return a.etiquetteX;
+    if (cible == "ylabel") return a.etiquetteY;
+    if (cible == "zlabel") return a.etiquetteZ;
+    if (cible == "ylabeldroite") return a.etiquetteYDroite;
+    if (cible == "colorbarlabel") return a.etiquetteBarre;
+    return a.titre;
+}
+
+const TexteAxe& texteAxeDe(const Axes& a, const std::string& cible) {
+    static const TexteAxe office;
+    const auto trouve = a.textes.find(cible);
+    return trouve == a.textes.end() ? office : trouve->second;
+}
+
 const std::string& interpreteDe(const Axes& a, const std::string& cible) {
     static const std::string tex = "tex";
     auto trouve = a.interpretes.find(cible);
@@ -980,37 +995,6 @@ void etendueDonnees(const Axes& a, double& xmin, double& xmax, double& ymin, dou
     if (!std::isfinite(ymin)) { ymin = 0; ymax = 1; }
     if (!(xmax > xmin)) { xmin -= 0.5; xmax += 0.5; }
     if (!(ymax > ymin)) { ymin -= 0.5; ymax += 0.5; }
-}
-
-void cadreAxes(const Axes& a, double& x, double& y, double& largeur, double& hauteur) {
-    if (a.positionManuelle) {
-        x = a.posGauche;
-        largeur = a.posLargeur;
-        hauteur = a.posHauteur;
-        // MATLAB compte la hauteur depuis le bas ; les deux rendus dessinent
-        // depuis le haut.
-        y = 1.0 - a.posBas - a.posHauteur;
-        return;
-    }
-    int lignes = std::max(1, a.rangee), colonnes = std::max(1, a.colonne);
-    int premiere = std::max(1, a.position);
-    int derniere = a.positionFin > 0 ? std::max(premiere, a.positionFin) : premiere;
-    int li0 = (premiere - 1) / colonnes, co0 = (premiere - 1) % colonnes;
-    int li1 = (derniere - 1) / colonnes, co1 = (derniere - 1) % colonnes;
-    if (co1 < co0 && li1 > li0) { co0 = 0; co1 = colonnes - 1; }
-    x = (double)co0 / colonnes;
-    largeur = (double)(co1 - co0 + 1) / colonnes;
-    y = (double)li0 / lignes;
-    hauteur = (double)(li1 - li0 + 1) / lignes;
-}
-
-bool axesSeRecouvrent(const Axes& a, const Axes& b) {
-    double ax, ay, al, ah, bx, by, bl, bh;
-    cadreAxes(a, ax, ay, al, ah);
-    cadreAxes(b, bx, by, bl, bh);
-    const double marge = 1e-6;
-    return ax < bx + bl - marge && bx < ax + al - marge && ay < by + bh - marge &&
-           by < ay + ah - marge;
 }
 
 void appliquerProportions(const Axes& a, int& gauche, int& droite, int& haut, int& bas,

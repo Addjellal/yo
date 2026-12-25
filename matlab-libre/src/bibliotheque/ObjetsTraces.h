@@ -20,6 +20,7 @@ bool ecrirePropre(Interpreteur& it, Axes& a, Serie& s, const std::string& nom, c
 // Faux pour une propriété commune à d'autres séries que cette sorte n'a pas
 // (Color d'une barre, Marker d'un histogramme).
 bool proprieteAdmise(const Serie& s, const std::string& nom);
+bool communeAbsente(const Serie& s, const std::string& nom);
 
 // XTick, XTickMode, XTickLabel, XTickLabelMode et leurs sœurs de Y et de Z ;
 // faux pour un autre nom. COTE est 'y', ou 'd' quand Y est l'axe de droite.

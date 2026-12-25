@@ -63,7 +63,7 @@ function movie(varargin)
         M(k).cdata = enCouleurs(M(k));
     end
 
-    % L'objet, en pixels de la figure : [gauche bas largeur hauteur].
+    % L'objet, en pixels de ce qui le porte : [gauche bas largeur hauteur].
     if isempty(objet)
         objet = gca;
     end
@@ -73,17 +73,14 @@ function movie(varargin)
         avant = get(fig, 'CurrentAxes');
         taille = get(fig, 'Position');
         zone = [0 0 taille(3:4)];
+        parent = fig;
     else
-        fig = get(objet, 'Parent');
-        avant = get(fig, 'CurrentAxes');
-        taille = get(fig, 'Position');
+        parent = get(objet, 'Parent');
+        avant = get(ancestor(objet, 'figure'), 'CurrentAxes');
         unites = get(objet, 'Units');
-        set(objet, 'Units', 'normalized');
-        zone = get(objet, 'Position') .* taille([3 4 3 4]);
+        set(objet, 'Units', 'pixels');
+        zone = get(objet, 'Position');
         set(objet, 'Units', unites);
-        % la boîte de l'axe est à l'intérieur de sa case
-        [~, dedans] = caseAutour([0 0 0 0], zone(3:4));
-        zone = [zone(1:2) + dedans(1:2), dedans(3:4)];
     end
     [h, l, ~] = size(M(1).cdata);
     if isempty(coin)
@@ -91,7 +88,7 @@ function movie(varargin)
     else
         place = [zone(1:2) + reshape(double(coin(1:2)), 1, 2), l, h];
     end
-    ecran = axes('Parent', fig, 'Position', caseAutour(place) ./ taille([3 4 3 4]));
+    ecran = axes('Parent', parent, 'Units', 'pixels', 'Position', place);
     remise = onCleanup(@() ranger(ecran, avant));
     debut = tic;
     joues = 0;
@@ -124,27 +121,4 @@ function ranger(ecran, avant)
     if ~isempty(avant) && isgraphics(avant)
         axes(avant);
     end
-end
-
-% La case d'un axe, en pixels, dont la boîte est PLACE ; et la boîte d'une
-% case de taille TAILLE. Les marges sont celles de dessinerAxe (Dessin.cpp).
-function [case_, boite] = caseAutour(place, taille)
-    function b = interieur(t)
-        g = min(70, 0.22 * t(1));
-        d = min(30, 0.10 * t(1));
-        haut = min(40, 0.16 * t(2));
-        bas = min(50, 0.22 * t(2));
-        b = [g, bas, t(1) - g - d, t(2) - haut - bas];
-    end
-    if nargin > 1
-        boite = interieur(taille);
-    end
-    % la case croît avec sa boîte : quelques pas suffisent
-    t = place(3:4) + [100 90];
-    for k = 1:60
-        b = interieur(t);
-        t = max(1, t + place(3:4) - b(3:4));
-    end
-    b = interieur(t);
-    case_ = [place(1:2) - b(1:2), t];
 end

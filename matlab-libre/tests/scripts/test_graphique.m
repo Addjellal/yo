@@ -85,7 +85,7 @@ assert(numel(xs) < numel(xd) / 10);   % mais bien plus courte que l'original
 % ce qui garantit qu'aucune crete n'a ete perdue. On compare en pixels,
 % avec la meme transformation que le rendu.
 assert(max(ys) - min(ys) > 400);      % la sinusoide occupe la hauteur
-assert(max(xs) - min(xs) > 650);      % et toute la largeur
+assert(max(xs) - min(xs) > 610);      % et toute la largeur (0,775 fois 800)
 
 % Un trace court n'est pas touche : ses points sont tous rendus.
 close all;
@@ -394,7 +394,7 @@ assert(~isempty(strfind(matlibre_svg(), 'ici')));
 figure
 plot(1:10);
 xline([2 4 6]);
-assert(numel(strfind(matlibre_svg(), 'stroke-width="1.5"')) >= 3);
+assert(numel(strfind(matlibre_svg(), 'stroke-width="0.5"')) >= 3);
 
 % Les graduations imposees, et leurs etiquettes.
 figure
@@ -583,7 +583,7 @@ end
 assert(all(diff(hauteurs) < 0), 'du haut du texte a son bas, la ligne de base remonte');
 refus = '';
 try, text(1, 1, 'x', 'VerticalAlignment', 'milieu'); catch err, refus = err.identifier; end
-assert(strcmp(refus, 'MATLAB:hg:InvalidProperty'));
+assert(strcmp(refus, 'MATLAB:datatypes:InvalidEnumValueFor'));
 refus = '';
 try, text([1 2], 1, 'x'); catch err, refus = err.message; end
 assert(strcmp(refus, 'Vectors must be the same length.'));
@@ -892,6 +892,20 @@ segment = plot([0 1], [0 0], 'LineWidth', 2);
 rotate(segment, [0 0 1], 90);
 assert(max(abs(get(segment, 'XData') - [0.5 0.5])) < 1e-12);
 assert(max(abs(get(segment, 'YData') - [-0.5 0.5])) < 1e-12);
+% L'axe passe par le centre de la boîte (page rotate), non par celui de
+% l'objet ; hors du plan, ZData suit, et la Position d'un texte aussi.
+cla reset; axis([0 4 0 4]); hold on;
+segment = plot([0 1], [1 1]); texte = text(1, 1, 'ici');
+rotate([segment; texte], [0 0 1], 90);
+assert(max(abs([segment.XData, segment.YData] - [3 3 0 1])) < 1e-12 && isempty(segment.ZData));
+assert(max(abs(texte.Position - [3 1 0])) < 1e-12);
+rotate(segment, [0 0], 90, [0 0 0]);          % autour de l'axe des X
+assert(max(abs([segment.YData, segment.ZData] - [0 0 0 1])) < 1e-12);
+hold off; nappe = surf(1:3, 1:2, [1 2 3; 4 5 6]);
+rotate(nappe, [0 1 0], 90, [0 0 0]);          % x devient z, z devient -x
+assert(max(max(abs(nappe.XData - [1 2 3; 4 5 6]))) < 1e-12);
+assert(max(max(abs(nappe.ZData + [1 2 3; 1 2 3]))) < 1e-12);
+cla reset;
 % Sans bureau, personne ne peut cliquer : ginput le dit, au lieu d'inventer.
 erreurGinput = '';
 try
@@ -1276,8 +1290,9 @@ figure;
 poigneesNuage = wordcloud(["chat" "chien" "oiseau" "poisson"], [10 6 3 1]);
 assert(numel(poigneesNuage) == 4);
 assert(strcmp(class(poigneesNuage), 'matlab.graphics.primitive.Text'));
-abscisses = arrayfun(@(p) get(p, 'XData'), poigneesNuage);
-ordonnees = arrayfun(@(p) get(p, 'YData'), poigneesNuage);
+places = cell2mat(get(poigneesNuage, 'Position'));
+abscisses = places(:, 1);
+ordonnees = places(:, 2);
 % Le premier — le plus frequent — est au centre.
 assert(abs(abscisses(1)) < 1e-9 && abs(ordonnees(1)) < 1e-9);
 % Aucun mot n'est pose au meme endroit qu'un autre.

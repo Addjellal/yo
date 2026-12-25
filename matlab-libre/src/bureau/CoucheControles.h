@@ -35,8 +35,8 @@ public:
 
 signals:
     void evenement(const matlibre::EvenementControle& e);
-    // La vue d'un « uiaxes » vient de naître : ses gestes sont à brancher
-    // comme ceux de la vue de la figure.
+    // La vue d'un « uiaxes », ou des axes d'un panneau, vient de naître : ses
+    // gestes sont à brancher comme ceux de la vue de la figure.
     void vueCreee(VueFigure* vue);
 
 protected:
@@ -56,6 +56,10 @@ private:
     void poserValeurs(Entree& e);
     void poserApparence(Entree& e);
     void disposer();
+    // Les axes que portent un panneau, un groupe ou un onglet : une vue par
+    // conteneur, sous les contrôles qu'il porte aussi.
+    void poserAxesConteneurs(const matlibre::Figure& figure);
+    void placerVuesConteneurs();
     QWidget* parentDe(const matlibre::Controle& c) const;
     void oublier(QWidget* w);
     QRect zoneInterieure(QWidget* conteneur) const;
@@ -69,6 +73,7 @@ private:
     void poserValeursApp(Entree& e);
     void poserApparenceApp(Entree& e);
     void poserAxesApp(const matlibre::Figure& figure);
+    std::string fondDe(const matlibre::Controle& c, const std::string& figure) const;
     void disposerApp();
     void poserOngletsApp(Entree& e);
     void foyerNombre(QObject* objet, bool entre);
@@ -78,6 +83,7 @@ private:
     int figure_ = 0;
     bool application_ = false;   // une fenêtre d'« uifigure »
     std::map<int, Entree> entrees_;
+    std::map<int, QPointer<VueFigure>> vuesConteneurs_;
     // Les widgets « inactive » : visibles, mais qui avalent souris et
     // clavier sans rien faire.
     QSet<QObject*> inactifs_;

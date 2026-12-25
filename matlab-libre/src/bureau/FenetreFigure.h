@@ -11,9 +11,9 @@ class QToolBar;
 class QTimer;
 
 #include "Moteur.h"
+#include "VueFigure.h"
 
 class CoucheControles;
-class VueFigure;
 
 class FenetreFigure : public QMainWindow {
     Q_OBJECT
@@ -51,6 +51,7 @@ private:
     int numero_;
     VueFigure* vue_;
     CoucheControles* couche_;
+    VueFigure::Outil outil_ = VueFigure::Outil::Aucun;   // celui qui est coché
     QToolBar* barre_ = nullptr;
     QToolBar* outils_ = nullptr;
     bool fermetureGeree_ = false;
@@ -58,6 +59,7 @@ private:
     // fois, à la première copie qui porte des contrôles.
     bool tailleAjustee_ = false;
     void placer();
+    QList<VueFigure*> vues() const;
     void brancherVue(VueFigure* vue);
     bool application_ = false;   // une fenêtre d'« uifigure »
     std::string etatFenetre_ = "normal";

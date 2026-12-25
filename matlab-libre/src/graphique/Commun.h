@@ -29,6 +29,27 @@ std::vector<Morceau> simple(const std::string& texte);
 void ecrireTexte(Toile& toile, double x, double y, const std::string& texte,
                  const std::string& interprete, const StyleTexte& style, char vertical);
 int nombreLignes(const std::string& texte);
+// Le rectangle qu'il occupe, tourné avec lui autour de (X, Y) : gauche,
+// droite, haut et bas comptés depuis ce point, sans la marge.
+using Mesure = std::function<double(const std::vector<Morceau>&, double taille, bool gras)>;
+void etendueTexte(const Mesure& largeur, const std::string& texte,
+                  const std::string& interprete, const StyleTexte& style, char vertical,
+                  double boite[4]);
+// Ce que l'aspect impose au style d'office, et à VERTICAL.
+void appliquerAspect(const AspectTexte& a, StyleTexte& style, char& vertical);
+// Le titre ou l'étiquette CIBLE de l'axe, s'il y en a : STYLE et VERTICAL
+// sont ceux d'office, que son aspect complète.
+void dessinerTexteAxe(Toile& toile, const Axes& a, const std::string& cible, double x, double y,
+                    StyleTexte style, char vertical);
+// Un texte posé par TEXT, ancré au pixel (X, Y), et son style.
+void ecrireTextePose(Toile& toile, const Serie& s, double x, double y);
+void styleTextePose(const Serie& s, StyleTexte& style, char& vertical);
+// Les pixels de l'unité UNITES d'un texte, autre que 'data', en largeur et
+// en hauteur ; et la position (X, Y) dans cette unité, en pixels de la
+// figure. BOITE : gauche, haut, droite et bas de l'axe.
+void pixelsParUnite(const std::string& unites, const double boite[4], double& enX, double& enY);
+void placeEnUnites(const std::string& unites, double x, double y, const double boite[4],
+                   double& px, double& py);
 extern const double INTERLIGNE;   // en fraction de la taille
 // L'étiquette d'une graduation : 10 puissance n sur un axe logarithmique.
 std::vector<Morceau> etiquetteGraduation(double v, bool log);
@@ -81,7 +102,7 @@ struct Facette {
         std::string couleur;
     };
     double profondeur = 0;
-    double opacite = 1;
+    double opacite = 1, opaciteBord = 1;
     std::vector<Piece> pieces;
     std::vector<double> contourX, contourY;
     std::string couleurContour;
@@ -103,6 +124,30 @@ bool axeEclaire(const Axes& a);
 // sans Location imposée ne sort pas.
 void dessinerBulles(Toile& toile, const Serie& s, const double cadre[4],
                     const std::function<bool(double, double, double, double&, double&)>& pixel);
+
+// Où un axe pose sa boîte et ce qui l'entoure (PlaceAxes.cpp), en pixels de
+// la figure, l'origine en haut.
+struct Disposition {
+    bool visible = true;   // son conteneur se voit, et il a la place de se dessiner
+    PlaceAxe place;
+    double gauche = 0, haut = 0, droite = 0, bas = 0;   // la boîte
+    double textes[4] = {0, 0, 0, 0};   // ce que ses textes prennent : gauche, bas, droite, haut
+    double hautTitre = 0;              // le titre passe au-dessus
+    double largeurEtiquettesY = 0, descenteX = 0;
+    // Le second axe des ordonnées (« yyaxis ») : ses bornes et ses
+    // graduations. DEHORSDROITE : ce que ses textes, ou ceux de l'espace,
+    // prennent à droite de la boîte, avant la barre et la légende.
+    double yminDroite = 0, ymaxDroite = 1, largeurDroite = 0, dehorsDroite = 0;
+    std::vector<double> graduationsDroite;
+    std::vector<EntreeLegende> entrees;
+    std::vector<double> largeursEntrees;
+    bool legendeDehors = false;
+    double xLegende = 0, yLegende = 0, largeurLegende = 0, hauteurLegende = 0;
+    BarreCouleurs barre;
+    double largeurTextesBarre = 0;
+};
+Disposition disposerAxe(const Figure& figure, const Axes& a, const Toile& toile, double largeur,
+                        double hauteur);
 
 // Le dessin d'un axe en perspective (Espace.cpp), dans le cadre donné.
 void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauche, int droite,

@@ -928,6 +928,35 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   - le format des masques dans un `.slx` n'est pas décrit : MatLibre lit et
     écrit celui que portent les fichiers de Simulink, et passe ce qu'il n'y
     connaît pas. Le masque d'un `.mdl` récent (`MaskObject`) n'est pas lu.
+- **L'éditeur de masque** du bureau (Ctrl+M, ou le menu du bloc) suit la page
+  `mask-editor-overview` : la palette, la liste des paramètres, leurs
+  propriétés, le code, l'icône et ses options, la documentation, et les
+  boutons qui enregistrent, montrent la boîte et suppriment le masque. Il n'a
+  de la palette que les contrôles de paramètre : ni conteneurs, ni textes et
+  images, ni boutons et liens, ni table (`Simulink.dialog` manque). Manquent
+  aussi le volet des contraintes, l'ouverture sur plusieurs blocs à la fois
+  et la disposition (`Layout`). Ce que la page ne dit pas :
+  - un masque dont le code d'initialisation ou une valeur ne s'évalue pas
+    s'enregistre quand même, et l'éditeur montre l'erreur ; un nom de
+    paramètre invalide ou pris deux fois l'empêche ;
+  - un paramètre ne prend pas le nom d'un paramètre du bloc : les pages le
+    disent (« must not match the built-in parameter name »), sans donner
+    l'erreur ni parler de la casse. MatLibre compare le nom exact, aux noms
+    que rend `ObjectParameters` et à ceux des réglages `Mask…` ;
+  - un paramètre promu dont le bloc n'a pas la cible est refusé ; un
+    paramètre qu'on promeut, ou dont on change la cible, reprend la valeur
+    qu'a le bloc ;
+  - « Essayer le code » n'est pas dans l'éditeur de Simulink. Un code qui
+    peut changer le modèle n'y est pas exécuté : seules les valeurs le sont,
+    et l'éditeur le dit ;
+  - un bloc renommé garde son éditeur ouvert. MatLibre le reconnaît à son
+    rang, son type et sa place dans le schéma ;
+  - l'aperçu de l'icône montre celle du masque enregistré ;
+  - fermer l'éditeur, ou quitter, avec des changements non enregistrés
+    demande confirmation ;
+  - un seul éditeur de masque est ouvert à la fois ;
+  - un paramètre neuf s'appelle `Parameter1`, `Parameter2`…, comme avec
+    `addParameter`.
 
 ### Interfaces dans les figures
 
@@ -1126,9 +1155,8 @@ qu'ils ne font pas encore comme MATLAB.
   lignes ou ses faces, avec les propriétés de sa page « … Properties » ;
   changer ses données, ses classes, ses niveaux ou sa fonction refait le
   dessin. Restent à faire :
-  - `EdgeAlpha` se garde sans se dessiner ; `ShowContours` (`fsurf`),
-    `ShowPoles` (`fplot`), et `CData`, `Faces` et `Vertices` d'un `Patch`
-    n'existent pas ;
+  - `ShowContours` (`fsurf`), `ShowPoles` (`fplot`), et `CData`, `Faces` et
+    `Vertices` d'un `Patch` n'existent pas ;
   - `LineWidth` vaut 1,5 par défaut pour `stem`, `errorbar`, `quiver`,
     `stairs`, `plot` et `fplot`, là où les pages donnent 0,5 ;
   - `fill` et `patch` peignent d'une seule couleur, celle de la moyenne, un
@@ -1137,8 +1165,24 @@ qu'ils ne font pas encore comme MATLAB.
     pages ne disent pas toutes leur forme. `{p.Color}` et
     `[p.LineWidth] = deal(2)` y valent pour tous, comme pour un tableau
     d'objets d'une classe ; la page « Access Property Values » n'en dit rien
-    et passe par `set` et `get` ;
-  - `get(h)` et `set(h)` sans nom de propriété ne listent rien.
+    et passe par `set` et `get`.
+- **`get(h)` et `set(h)`** listent les propriétés que MatLibre connaît, un
+  sous-ensemble de celles de la page : une propriété absente de la liste
+  n'existe pas ici. `Parent` ne se change pas (`copyobj`, puis `delete`) ;
+  `Children` d'un axe se range, celui d'une figure non. `VertexNormalsMode`
+  à `'manual'` fige les normales du moment. `LevelStep` à 0 rend à MatLibre
+  le choix des niveaux.
+- **Textes** (`text`, `title`, `xlabel`…, étiquette de `xline`) : la page ne
+  dit pas ce que devient `Position` quand on change `Units`, ni `FontSize`
+  quand on change `FontUnits` ; ici le texte reste où il est et garde sa
+  taille. `Position` et `Units` d'un titre ou d'une étiquette d'axe se
+  gardent sans le déplacer. `Extent` mesure le texte avec les largeurs d'une
+  police courante : à un pixel ou deux près. `Editing` et `Interactions`
+  n'existent pas. Les tailles de police, en points, sont dessinées en
+  pixels, et `FontSize` d'un axe ne change pas ses graduations.
+- **Droites et bandes constantes** : `Layer` vaut `'bottom'` d'office, sous
+  les tracés, comme le dit la page. `LabelColorMode` revient à `'auto'` quand
+  on l'écrit, et l'étiquette suit alors `Color`.
 - **`copyobj`** copie les tracés, les textes et les lumières dans un axe, un
   axe avec son contenu dans une figure, et une légende ou une barre de
   couleurs avec leur axe ; ni une figure, ni les composants d'`uifigure`. Un
@@ -1262,8 +1306,8 @@ qu'ils ne font pas encore comme MATLAB.
   et `SeriesIndex` ne sont pas pris en compte, une bande se peint à son
   rang parmi les courbes.
 - **`axes`** pose l'axe par-dessus ceux qu'il recouvre et les laisse : seul
-  `subplot` les supprime, comme le dit sa page. `axes(PARENT,...)`,
-  `'Parent'` et `Units` (`'normalized'`, `'pixels'`, `'points'`,
+  `subplot` les supprime, comme le dit sa page. `axes(PARENT,...)` et
+  `'Parent'` (une figure, un panneau, un groupe, un onglet) et `Units` (`'normalized'`, `'pixels'`, `'points'`,
   `'inches'`, `'centimeters'`) sont pris en compte. Les propriétés d'un axe
   que MatLibre n'a pas s'acceptent à la création sans effet ; un nom qui
   n'en est pas un est une erreur.
@@ -1326,15 +1370,45 @@ qu'ils ne font pas encore comme MATLAB.
   sans exception.
 - **Barre de couleurs** : ses huit positions, son étiquette
   (`cb.Label.String`), ses graduations et leurs textes suivent MATLAB ;
-  `Direction`, `Limits` en écriture et la police (`FontSize`) ne sont pas
+  `Direction`, `Limits` en écriture (elle est refusée : `clim` règle les
+  bornes) et la police (`FontSize`) ne sont pas
   pris en compte.
 - **Étiquettes des graduations** : quand il en manque, la page Axes
   Properties les répète (`XTickLabel`), la page `xticklabels` laisse les
   autres vides ; la propriété et la fonction font chacune ce que dit la
   sienne. Leur valeur se lit en colonne de cellules, forme que les pages ne
   disent pas.
-- **Place d'un axe** : `OuterPosition` rend et règle `Position`, et un
-  axe créé dans un panneau (`axes(uipanel)`) se pose dans la figure.
+- **Place d'un axe** (pages Axes Properties, « Control Axes Layout »,
+  `subplot`, `axes`, Panel, UIAxes Properties) : `Position` est la boîte,
+  `OuterPosition` ce qui l'entoure, `TightInset` la place des textes, et
+  `PositionConstraint` dit laquelle des deux premières se garde. Jusqu'au
+  25 décembre 2026, `Position` était la case entière de l'axe : un
+  programme qui la réglait voit son axe changer de taille, comme dans
+  MATLAB. Ce que les pages ne disent pas, choisi ici :
+  - écrire `Position` ou `InnerPosition` met la contrainte à
+    `'innerposition'`, écrire `OuterPosition` à `'outerposition'` ;
+    changer la contrainte seule ne déplace rien ;
+  - les cases de `subplot` : la seule place publiée est celle de
+    `subplot(2,1,2)` (`[0.13 0.11 0.775 0.3412]`), que MatLibre rend ; les
+    largeurs suivent la même règle avec des marges choisies, et peuvent
+    différer de celles de MATLAB de quelques centièmes ; ses
+    `OuterPosition` aussi ;
+  - la taille des textes est celle de leur police ici : `TightInset`
+    diffère donc un peu de celui de MATLAB, et l'`InnerPosition` d'un
+    `uiaxes` neuf de trois pixels ;
+  - supprimer un panneau supprime ses axes ; un axe passe d'un parent à
+    un autre de la même figure, non d'une figure à l'autre (`copyobj` le
+    copie) ;
+  - un `uiaxes` garde toujours son contour : `PositionConstraint` s'y
+    écrit et s'y relit sans effet. `print` et `saveas` d'une figure
+    ordinaire dessinent les axes d'un panneau, non le cadre du panneau ni
+    ses contrôles.
+- **`rotate`** (page `rotate`) : l'axe passe d'office par « the center of the
+  plot box », lu ici comme le milieu des bornes des axes ; jusqu'au
+  25 décembre 2026 c'était celui de l'objet, et seule la part de la rotation
+  autour de Z comptait. La page dit la rotation « clockwise » sans dire d'où
+  on la regarde : MatLibre suit la main droite. Un texte change de `Position`,
+  ses lettres restent droites ; la page n'en dit rien.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.

@@ -41,6 +41,10 @@ function varargout = matlibre_sl_masque(action, varargin)
 %   et ce système, une fois exécutés les codes qui changent leur bloc ;
 %   'variablesDe' rend MaskWSVariables d'un bloc, évalué là où il est.
 %
+%   MATLIBRE_SL_MASQUE('verifierNom',BLOC,NOM) refuse le nom d'un paramètre
+%   de masque que le bloc porte déjà, et ('verifierPromu',BLOC,DESIGNATION) un
+%   paramètre à promouvoir qu'il n'a pas.
+%
 %   Une valeur qui contient « | » s'écrit « \| » dans MaskValueString.
 %
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
@@ -97,6 +101,10 @@ function varargout = matlibre_sl_masque(action, varargin)
             varargout{1} = copier(varargin{:});
         case 'commencer'
             varargout{1} = commencer(varargin{:});
+        case 'verifierNom'
+            verifierNom(varargin{:});
+        case 'verifierPromu'
+            verifierPromu(varargin{:});
         case 'variables'
             [varargout{1}, varargout{2}] = variables(varargin{1});
         case 'lire'
@@ -681,12 +689,51 @@ end
 
 function bloc = regler(bloc, designations, v)
     for j = 1:numel(designations)
-        [cible, parametre] = couper(designations{j});
+        [cible, parametre] = verifierPromu(bloc, designations{j});
         if isempty(cible)
             bloc.parametres.(parametre) = v;
-        elseif ~isempty(interieurDe(bloc))
+        else
             bloc.parametres.Model = set_param(bloc.parametres.Model, cible, parametre, v);
         end
+    end
+end
+
+% Le bloc du dedans, vide pour BLOC lui-même, et le paramètre que désigne un
+% paramètre promu. Un nom que le bloc n'a pas se refuse : rangé, il
+% arrêterait toutes les simulations, même une fois le masque retiré.
+function [cible, parametre] = verifierPromu(bloc, designation)
+    [cible, parametre] = couper(designation);
+    if isempty(cible)
+        nom = matlibre_sl_catalogue('parametre', matlibre_sl_catalogue('type', bloc.type), ...
+                                    parametre);
+        if isempty(nom)
+            error('Simulink:Masking:InvalidPromotion', ...
+                  'Block ''%s'' does not have a parameter named ''%s'' to promote.', ...
+                  bloc.nom, parametre);
+        end
+        parametre = nom;
+        return
+    end
+    S = interieurDe(bloc);
+    if isempty(S)
+        error('Simulink:Masking:InvalidPromotion', ...
+              'Block ''%s'' has no block named ''%s'' to promote a parameter from.', ...
+              bloc.nom, cible);
+    end
+    get_param(S, cible, parametre);
+end
+
+% « The mask parameter name must not match the built-in parameter name »
+% (page de Simulink.MaskParameter) : SET_PARAM ne saurait plus lequel régler,
+% et un masque qui aurait un Position ne se déplacerait plus. Model est le
+% rangement de MatLibre, non un paramètre de Simulink.
+function verifierNom(bloc, nom)
+    S = struct('nom', 'm', 'blocs', {{bloc}});
+    pris = [fieldnames(get_param(S, bloc.nom, 'ObjectParameters')); {'Type'}];
+    if any(strcmp(setdiff(pris, {'Model'}), nom)) || strcmp(canon(nom), nom)
+        error('Simulink:Masking:InvalidParameterName', ...
+              ['Mask parameter name ''%s'' is not valid: block ''%s'' already has a ' ...
+               'built-in parameter with this name.'], nom, bloc.nom);
     end
 end
 
@@ -736,6 +783,9 @@ function p = commencer(bloc, varargin)
     dits = cellfun(@char, varargin(1:2:end), 'UniformOutput', false);
     for k = 1:numel(dits)
         p = poserChamp(p, dits{k}, varargin{2 * k});
+    end
+    if ~isempty(p.Name)
+        verifierNom(bloc, p.Name);
     end
     if isempty(p.Name)
         rang = numel(P) + 1;

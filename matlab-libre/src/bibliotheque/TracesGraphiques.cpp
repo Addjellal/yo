@@ -13,6 +13,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
+#include "AspectTextes.h"
 #include "ObjetsTraces.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -107,7 +108,15 @@ std::string texteEnLignes(const Valeur& v, bool& enLignes) {
         }
     else {
         enLignes = false;
-        return v.versTexte();
+        if (!v.estNumerique() || v.classe == Classe::Logique || v.estTexte()) return v.versTexte();
+        // Un nombre passe par sprintf('%g',valeur) (page Text Properties).
+        std::string nombres;
+        for (const double x : v.re) {
+            char tampon[32];
+            std::snprintf(tampon, sizeof tampon, "%g", x);
+            nombres += std::isnan(x) ? "NaN" : std::isinf(x) ? (x > 0 ? "Inf" : "-Inf") : tampon;
+        }
+        return nombres;
     }
     std::string t;
     for (std::size_t k = 0; k < lignes.size(); ++k) t += (k ? "\n" : "") + lignes[k];
@@ -1686,8 +1695,6 @@ FONCTION(fnClf) {
         if (a) prevenirSuppression(it, f->numero, a);
     f->axes.clear();
     f->axeCourant = 0;
-    f->lignes = 1;
-    f->colonnes = 1;
     // « clf reset » rend aussi à la figure ses réglages par défaut, sauf sa
     // place et son unité.
     if (!args.empty() && enMinuscules(args.back().versTexte()) == "reset") {
@@ -1746,63 +1753,211 @@ int numeroDeFigure(const Valeur& v) {
     return (int)v.scal();
 }
 
-FONCTION(fnSubplot) {
-    exigerArguments(args, 1, 4, "subplot");
-    int lignes, colonnes;
-    std::vector<int> cases;
-    if (args.size() >= 3) {
-        lignes = (int)args[0].scal();
-        colonnes = (int)args[1].scal();
-        for (double v : args[2].re) cases.push_back((int)v);
-    } else {
-        int code = (int)args[0].scal();
-        lignes = code / 100;
-        colonnes = (code / 10) % 10;
-        cases.push_back(code % 10);
-    }
-    if (lignes < 1 || colonnes < 1)
-        erreur("MATLAB:subplot:InvalidGridSpec",
-               "The number of rows and columns must be positive integers.");
-    if (cases.empty()) erreur("MATLAB:minrhs", "Not enough input arguments.");
-    std::sort(cases.begin(), cases.end());
-    if (cases.front() < 1 || cases.back() > lignes * colonnes)
-        erreur("MATLAB:subplot:SubplotIndexTooLarge",
-               "Index exceeds number of subplots.");
+std::vector<Valeur> fnAxes(Interpreteur& it, Arguments args, int nargout);
 
-    auto f = figureCourante(it);
-    f->lignes = lignes;
-    f->colonnes = colonnes;
-    // Une case deja ouverte au meme endroit du meme decoupage est reprise :
-    // « subplot(2,2,1) » deux fois de suite revient au meme axe. Le
-    // decoupage compte : « subplot(2,1,1) » ne doit pas atterrir dans la
-    // premiere case d'un decoupage en quatre.
-    for (std::size_t k = 0; k < f->axes.size(); ++k) {
-        const Axes& a = *f->axes[k];
-        if (!a.positionManuelle && a.rangee == lignes && a.colonne == colonnes &&
-            a.position == cases.front() &&
-            (a.positionFin == 0 ? cases.front() : a.positionFin) == cases.back()) {
-            f->axeCourant = (int)k;
-            return nargout > 0 ? std::vector<Valeur>{poigneeAxesCourants(it)}
-                               : std::vector<Valeur>{};
+// Les propriétés données par paires à AXES ou SUBPLOT, à partir du rang K,
+// posées sur l'axe POIGNEE ; Parent, déjà lu, est sauté.
+void poserProprietesAxe(Interpreteur& it, const Valeur& poignee, Arguments args,
+                        std::size_t debut) {
+    for (std::size_t k = debut; k + 1 < args.size(); k += 2) {
+        const std::string nom = enMinuscules(args[k].versTexte());
+        if (nom == "parent") continue;
+        // Des propriétés d'un axe que MatLibre n'a pas : un programme
+        // qui les donne tourne, sans leur effet.
+        // La liste est celle de la page Axes Properties : une propriété gérée
+        // qui s'y trouve prend effet quand même.
+        static const std::set<std::string> sansEffet = {
+            "fontname", "fontweight", "fontsize", "fontsizemode", "fontangle",
+            "labelfontsizemultiplier", "titlefontsizemultiplier", "titlefontweight",
+            "subtitlefontweight", "fontunits", "xtick", "ytick", "ztick", "xtickmode",
+            "ytickmode", "ztickmode", "xticklabel", "yticklabel", "zticklabel",
+            "xticklabelmode", "yticklabelmode", "zticklabelmode", "ticklabelinterpreter",
+            "xticklabelrotation", "yticklabelrotation", "zticklabelrotation",
+            "xticklabelrotationmode", "yticklabelrotationmode", "zticklabelrotationmode",
+            "xminortick", "yminortick", "zminortick", "tickdir", "tickdirmode", "ticklength",
+            "xlimmode", "ylimmode", "zlimmode", "xlimitmethod", "ylimitmethod",
+            "zlimitmethod", "xaxislocation", "yaxislocation", "xcolor", "ycolor", "zcolor",
+            "xcolormode", "ycolormode", "zcolormode", "xdir", "ydir", "zdir", "xscale",
+            "yscale", "zscale", "xgrid", "ygrid", "zgrid", "layer", "gridlinestyle",
+            "gridlinewidth", "gridlinewidthmode", "gridcolor", "gridcolormode", "gridalpha",
+            "gridalphamode", "xminorgrid", "yminorgrid", "zminorgrid", "minorgridlinestyle",
+            "minorgridlinewidth", "minorgridlinewidthmode", "minorgridcolor",
+            "minorgridcolormode", "minorgridalpha", "minorgridalphamode",
+            "titlehorizontalalignment", "colororder", "linestyleorder",
+            "linestylecyclingmethod", "nextseriesindex", "sortmethod",
+            "colororderindex", "linestyleorderindex", "colorscale", "climmode", "alphamap",
+            "alphascale", "alim", "alimmode", "color", "linewidth", "box", "boxstyle",
+            "clipping", "clippingstyle", "ambientlightcolor", "innerposition",
+            "positionconstraint", "dataaspectratio", "dataaspectratiomode",
+            "plotboxaspectratio", "plotboxaspectratiomode", "layout", "projection",
+            "cameraposition", "camerapositionmode", "cameratarget", "cameratargetmode",
+            "cameraupvector", "cameraupvectormode", "cameraviewangle", "cameraviewanglemode",
+            "interactionoptions", "toolbar", "toolbarlocation", "toolbarlocationmode",
+            "interactions", "visible", "contextmenu", "selected", "selectionhighlight",
+            "buttondownfcn", "createfcn", "deletefcn", "interruptible", "busyaction",
+            "pickableparts", "hittest", "handlevisibility", "tag", "activepositionproperty",
+            "uicontextmenu", "fontsmoothing"};
+        try {
+            it.ecrireProprieteObjet(poignee, args[k].versTexte(), args[k + 1]);
+        } catch (const ErreurMatlab& e) {
+            if (e.identifiant != "MATLAB:hg:InvalidProperty" || !sansEffet.count(nom)) throw;
         }
     }
+}
 
-    auto a = std::make_shared<Axes>();
-    a->identifiant = f->prochainIdentifiant++;
-    a->ordreCouleurs = f->ordreCouleurs;
-    a->rangee = lignes;
-    a->colonne = colonnes;
-    a->position = cases.front();
-    a->positionFin = cases.back();
-    // MATLAB efface les axes que la nouvelle case recouvre : c'est ainsi
-    // qu'un decoupage en deux remplace celui en quatre qu'il chevauche.
-    auto fin = std::remove_if(f->axes.begin(), f->axes.end(),
-                              [&](const std::shared_ptr<Axes>& autre) {
-                                  return autre && axesSeRecouvrent(*autre, *a);
-                              });
-    f->axes.erase(fin, f->axes.end());
+// Pose l'axe A dans la figure, au-dessus des autres, avec les propriétés
+// données par paires ; un axe mal décrit n'existe pas.
+void poserAxe(Interpreteur& it, const std::shared_ptr<Figure>& f, const std::shared_ptr<Axes>& a,
+              Arguments args, std::size_t debut) {
+    const int courantAvant = f->axeCourant;
     f->axes.push_back(a);
     f->axeCourant = (int)f->axes.size() - 1;
+    try {
+        poserProprietesAxe(it, poigneeAxesCourants(it), args, debut);
+    } catch (...) {
+        f->axes.erase(std::remove(f->axes.begin(), f->axes.end(), a), f->axes.end());
+        f->axeCourant = courantAvant;
+        throw;
+    }
+}
+
+// Le parent donné par paires à partir du rang DEBUT devient courant ; rend
+// le conteneur, zéro pour la figure.
+int parentDemande(Interpreteur& it, Arguments args, std::size_t debut) {
+    int conteneur = 0;
+    for (std::size_t k = debut; k + 1 < args.size(); k += 2)
+        if (enMinuscules(args[k].versTexte()) == "parent") {
+            const Valeur& p = args[k + 1];
+            if (p.classe == Classe::Objet && !p.aChamp("NumeroFigure")) continue;
+            it.figureCourante = conteneurDonne(it, p, conteneur)->numero;
+        }
+    return conteneur;
+}
+
+// « subplot » : l'axe d'une case d'un découpage de la figure.
+//
+//   subplot(m,n,p), subplot(mnp)     la case P, ou celles de P à la fois
+//   subplot(m,n,p,'replace')         un axe neuf, même s'il y en a un là
+//   subplot(m,n,p,'align')           le comportement d'office
+//   subplot(m,n,p,ax)                y met l'axe AX
+//   subplot('Position',[g b l h])    un axe à l'endroit qu'on veut
+//   subplot(...,Nom,Valeur,...)      règle l'axe
+//   subplot(ax)                      rend courant l'axe AX
+FONCTION(fnSubplot) {
+    if (args.empty()) erreur("MATLAB:minrhs", "Not enough input arguments.");
+    if (args.size() == 1 && estPoigneeAxes(args[0])) return fnAxes(it, args, nargout);
+    auto cible = std::make_shared<Axes>();
+    std::size_t k = 0;
+    if (args[0].estTexte() || args[0].estChaine()) {
+        if (enMinuscules(args[0].versTexte()) != "position" || args.size() < 2)
+            erreur("MATLAB:subplot:InvalidSyntax",
+                   "Specify the grid and the position, or 'Position' and a four-element vector.");
+        const std::vector<double>& p = args[1].re;
+        if (!args[1].estNumerique() || p.size() != 4)
+            erreur("MATLAB:hg:shaped_arrays", "Position must have four elements.");
+        cible->positionManuelle = cible->boiteImposee = true;
+        cible->posGauche = p[0];
+        cible->posBas = p[1];
+        cible->posLargeur = p[2];
+        cible->posHauteur = p[3];
+        k = 2;
+    } else {
+        int lignes, colonnes;
+        std::vector<int> cases;
+        if (args.size() >= 3 && args[1].estNumerique()) {
+            lignes = (int)args[0].scal();
+            colonnes = (int)args[1].scal();
+            for (double v : args[2].re) cases.push_back((int)v);
+            k = 3;
+        } else {
+            const int code = (int)args[0].scal();
+            lignes = code / 100;
+            colonnes = (code / 10) % 10;
+            cases.push_back(code % 10);
+            k = 1;
+        }
+        if (lignes < 1 || colonnes < 1)
+            erreur("MATLAB:subplot:InvalidGridSpec",
+                   "The number of rows and columns must be positive integers.");
+        if (cases.empty()) erreur("MATLAB:minrhs", "Not enough input arguments.");
+        std::sort(cases.begin(), cases.end());
+        if (cases.front() < 1 || cases.back() > lignes * colonnes)
+            erreur("MATLAB:subplot:SubplotIndexTooLarge",
+                   "Index exceeds number of subplots.");
+        cible->rangee = lignes;
+        cible->colonne = colonnes;
+        cible->position = cases.front();
+        cible->positionFin = cases.back();
+    }
+    bool remplacer = false;
+    Valeur deplace;
+    if (k < args.size() && estPoigneeAxes(args[k])) {
+        deplace = args[k++];
+    } else if (k < args.size() && (args[k].estTexte() || args[k].estChaine())) {
+        const std::string mode = enMinuscules(args[k].versTexte());
+        remplacer = mode == "replace";
+        if (remplacer || mode == "align") ++k;
+    }
+    if ((args.size() - k) % 2)
+        erreur("MATLAB:subplot:InvalidSyntax",
+               "Name and value arguments must come in pairs.");
+    std::shared_ptr<Axes> pose;   // l'axe qu'on déplace
+    if (deplace.nelem() == 1 && deplace.classe == Classe::Objet) {
+        pose = axesDeLaPoignee(it, deplace);
+        if (pose->application)
+            erreur("MATLAB:subplot:InvalidAxes", "A UIAxes object cannot become a subplot.");
+        it.figureCourante = (int)deplace.champ("NumeroFigure").scal();
+        cible->conteneur = pose->conteneur;
+    } else {
+        cible->conteneur = parentDemande(it, args, k);
+    }
+
+    auto f = figureCourante(it);
+    // « If axes exist in the specified position, then this command makes the
+    // axes the current axes » (page subplot). Le découpage compte :
+    // « subplot(2,1,1) » n'atterrit pas dans la première case d'un découpage
+    // en quatre.
+    if (!remplacer && !pose)
+        for (std::size_t q = f->axes.size(); q-- > 0;)
+            if (f->axes[q] && !f->axes[q]->application && memePlace(*f->axes[q], *cible)) {
+                f->axeCourant = (int)q;
+                const Valeur poignee = poigneeAxesCourants(it);
+                poserProprietesAxe(it, poignee, args, k);
+                return nargout > 0 ? std::vector<Valeur>{poignee} : std::vector<Valeur>{};
+            }
+    // « The subplot function deletes existing axes that overlap new axes » :
+    // un découpage en deux remplace ainsi celui en quatre qu'il chevauche.
+    std::vector<std::shared_ptr<Axes>> partent;
+    for (const auto& autre : f->axes)
+        if (autre && autre != pose && !autre->application && axesSeRecouvrent(*autre, *cible))
+            partent.push_back(autre);
+    for (const auto& autre : partent) prevenirSuppression(it, f->numero, autre);
+    f->axes.erase(std::remove_if(f->axes.begin(), f->axes.end(),
+                                 [&](const std::shared_ptr<Axes>& a) {
+                                     return a == pose ||
+                                            std::count(partent.begin(), partent.end(), a);
+                                 }),
+                  f->axes.end());
+    f->axeCourant = 0;
+    if (pose) {
+        pose->rangee = cible->rangee;
+        pose->colonne = cible->colonne;
+        pose->position = cible->position;
+        pose->positionFin = cible->positionFin;
+        pose->positionManuelle = cible->positionManuelle;
+        pose->boiteImposee = cible->boiteImposee;
+        pose->posGauche = cible->posGauche;
+        pose->posBas = cible->posBas;
+        pose->posLargeur = cible->posLargeur;
+        pose->posHauteur = cible->posHauteur;
+        f->axes.push_back(pose);
+        f->axeCourant = (int)f->axes.size() - 1;
+        poserProprietesAxe(it, poigneeAxesCourants(it), args, k);
+    } else {
+        cible->identifiant = f->prochainIdentifiant++;
+        cible->ordreCouleurs = f->ordreCouleurs;
+        poserAxe(it, f, cible, args, k);
+    }
     return nargout > 0 ? std::vector<Valeur>{poigneeAxesCourants(it)}
                        : std::vector<Valeur>{};
 }
@@ -1810,15 +1965,13 @@ FONCTION(fnSubplot) {
 // « axes » : creer un axe, ou en designer un.
 //
 //   axes                         un axe neuf, occupant toute la figure
-//   axes('Position',[g b l h])   un axe a l'endroit qu'on veut
+//   axes('Position',[g b l h])   un axe dont la boite est a l'endroit donne
+//   axes(parent,...)             dans une figure, un panneau, un onglet
 //   axes(h)                      rend courant l'axe de la poignee h
 //
 // La position est celle de MATLAB : gauche, bas, largeur, hauteur, en
-// fractions de la figure, l'origine en bas a gauche.
-FONCTION(fnAxes) {
-    // Le parent : une figure, ou un panneau et ce qu'il contient, qui disent
-    // la leur. Les fenêtres d'UIFIGURE n'ont pas d'axes à elles : ceux qu'on
-    // y demande vont dans la figure courante, comme ceux d'UIAXES.
+// fractions du parent, l'origine en bas a gauche.
+std::vector<Valeur> fnAxes(Interpreteur& it, Arguments args, int nargout) {
     if (!args.empty() && args[0].classe == Classe::Objet &&
         (!args[0].aChamp("NumeroAxe") || args[0].champ("NumeroAxe", 0).scal() == 0)) {
         const Valeur parent = args[0];
@@ -1847,95 +2000,21 @@ FONCTION(fnAxes) {
             }
         erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
     }
-    // « axes(FIGURE,...) », « axes(...,'Parent',FIGURE) » : dans cette
-    // figure, qui devient courante.
-    for (std::size_t k = 0; k + 1 < args.size(); k += 2)
-        if (enMinuscules(args[k].versTexte()) == "parent") {
-            const Valeur& p = args[k + 1];
-            if (p.classe == Classe::Objet && !p.aChamp("NumeroFigure")) continue;
-            const int numero = numeroDeFigure(p);
-            auto trouve = it.figures.find(numero);
-            if (trouve == it.figures.end() || !trouve->second)
-                erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
-            it.figureCourante = numero;
-        }
+    const int conteneur = parentDemande(it, args, 0);
     auto f = figureCourante(it);
     auto a = std::make_shared<Axes>();
     a->identifiant = f->prochainIdentifiant++;
     a->ordreCouleurs = f->ordreCouleurs;
+    a->conteneur = conteneur;
     // L'axe se pose par-dessus ceux qu'il recouvre et les laisse : c'est
     // SUBPLOT qui les supprime, non AXES.
-    const int courantAvant = f->axeCourant;
-    f->axes.push_back(a);
-    f->axeCourant = (int)f->axes.size() - 1;
-    Valeur poignee = poigneeAxesCourants(it);
-    try {
-        for (std::size_t k = 0; k + 1 < args.size(); k += 2) {
-            const std::string nom = enMinuscules(args[k].versTexte());
-            if (nom == "parent") continue;
-            // Des propriétés d'un axe que MatLibre n'a pas : un programme
-            // qui les donne tourne, sans leur effet.
-            // La liste est celle de la page Axes Properties : une propriété gérée
-            // qui s'y trouve prend effet quand même.
-            static const std::set<std::string> sansEffet = {
-                "fontname", "fontweight", "fontsize", "fontsizemode", "fontangle",
-                "labelfontsizemultiplier", "titlefontsizemultiplier", "titlefontweight",
-                "subtitlefontweight", "fontunits", "xtick", "ytick", "ztick", "xtickmode",
-                "ytickmode", "ztickmode", "xticklabel", "yticklabel", "zticklabel",
-                "xticklabelmode", "yticklabelmode", "zticklabelmode", "ticklabelinterpreter",
-                "xticklabelrotation", "yticklabelrotation", "zticklabelrotation",
-                "xticklabelrotationmode", "yticklabelrotationmode", "zticklabelrotationmode",
-                "xminortick", "yminortick", "zminortick", "tickdir", "tickdirmode", "ticklength",
-                "xlimmode", "ylimmode", "zlimmode", "xlimitmethod", "ylimitmethod",
-                "zlimitmethod", "xaxislocation", "yaxislocation", "xcolor", "ycolor", "zcolor",
-                "xcolormode", "ycolormode", "zcolormode", "xdir", "ydir", "zdir", "xscale",
-                "yscale", "zscale", "xgrid", "ygrid", "zgrid", "layer", "gridlinestyle",
-                "gridlinewidth", "gridlinewidthmode", "gridcolor", "gridcolormode", "gridalpha",
-                "gridalphamode", "xminorgrid", "yminorgrid", "zminorgrid", "minorgridlinestyle",
-                "minorgridlinewidth", "minorgridlinewidthmode", "minorgridcolor",
-                "minorgridcolormode", "minorgridalpha", "minorgridalphamode",
-                "titlehorizontalalignment", "colororder", "linestyleorder",
-                "linestylecyclingmethod", "nextseriesindex", "sortmethod",
-                "colororderindex", "linestyleorderindex", "colorscale", "climmode", "alphamap",
-                "alphascale", "alim", "alimmode", "color", "linewidth", "box", "boxstyle",
-                "clipping", "clippingstyle", "ambientlightcolor", "innerposition",
-                "positionconstraint", "dataaspectratio", "dataaspectratiomode",
-                "plotboxaspectratio", "plotboxaspectratiomode", "layout", "projection",
-                "cameraposition", "camerapositionmode", "cameratarget", "cameratargetmode",
-                "cameraupvector", "cameraupvectormode", "cameraviewangle", "cameraviewanglemode",
-                "interactionoptions", "toolbar", "toolbarlocation", "toolbarlocationmode",
-                "interactions", "visible", "contextmenu", "selected", "selectionhighlight",
-                "buttondownfcn", "createfcn", "deletefcn", "interruptible", "busyaction",
-                "pickableparts", "hittest", "handlevisibility", "tag", "activepositionproperty",
-                "uicontextmenu", "fontsmoothing"};
-            try {
-                it.ecrireProprieteObjet(poignee, args[k].versTexte(), args[k + 1]);
-            } catch (const ErreurMatlab& e) {
-                if (e.identifiant != "MATLAB:hg:InvalidProperty" || !sansEffet.count(nom)) throw;
-            }
-        }
-    } catch (...) {   // un axe mal décrit n'existe pas
-        f->axes.erase(std::remove(f->axes.begin(), f->axes.end(), a), f->axes.end());
-        f->axeCourant = courantAvant;
-        throw;
-    }
-    return nargout > 0 ? std::vector<Valeur>{poignee} : std::vector<Valeur>{};
+    poserAxe(it, f, a, args, 0);
+    return nargout > 0 ? std::vector<Valeur>{poigneeAxesCourants(it)} : std::vector<Valeur>{};
 }
-
-// Un interprète de texte : 'tex', 'latex' ou 'none', comme MATLAB.
-std::string interpreteDepuis(const Valeur& v) {
-    std::string mode = enMinuscules(v.versTexte());
-    if (mode != "tex" && mode != "latex" && mode != "none")
-        erreur("MATLAB:hg:InvalidInterpreter",
-               "Interpreter must be 'tex', 'latex', or 'none'.");
-    return mode;
-}
-
 
 // title, xlabel, ylabel, zlabel : TITLE(TEXTE), TITLE(AX,TEXTE), et les
-// paires Interpreter et FontSize ; les autres (Color, FontWeight…) sont
-// acceptées sans effet. Rend la poignée du texte : « z = title(...) ;
-// set(z,...) ».
+// propriétés du texte par paires. Rend la poignée du texte : « z =
+// title(...) ; set(z,...) ».
 std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
                              const std::string& cible) {
     auto a = axeVise(it, args);
@@ -1953,14 +2032,12 @@ std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
     else if (cible == "ylabel") a->etiquetteY = texte;
     else a->etiquetteZ = texte;
     a->enLignes[droite ? "ylabeldroite" : cible] = enLignes;
-    for (; k + 1 < args.size(); k += 2) {
-        std::string nom = enMinuscules(args[k].versTexte());
-        if (nom == "interpreter")
-            a->interpretes[droite ? "ylabeldroite" : cible] = interpreteDepuis(args[k + 1]);
-        else if (nom == "fontsize" && cible == "title") a->taillePoliceTitre = args[k + 1].scal();
-    }
-    if (nargout > 0) return {poigneeTexteDe(it, *a, cible)};
-    return {};
+    if (nargout <= 0 && k + 1 >= args.size()) return {};
+    const Valeur p = poigneeTexteDe(it, *a, droite ? "ylabeldroite" : cible);
+    for (; k + 1 < args.size(); k += 2)
+        crochetEcrirePropriete(it, p, args[k].versTexte(), args[k + 1]);
+    if (nargout <= 0) return {};
+    return {p};
 }
 
 FONCTION(fnXlabel) { return texteAxe(it, args, nargout, "xlabel"); }
@@ -2077,7 +2154,7 @@ FONCTION(fnLegend) {
         } else if (nom == "visible") {
             a->legendeVisible = enMinuscules(valeur.versTexte()) != "off";
         } else if (nom == "interpreter") {
-            a->interpretes["legend"] = interpreteDepuis(valeur);
+            a->interpretes["legend"] = interpreteValide(valeur);
         } else if (nom == "string") {
             etiquettes.clear();
             if (valeur.classe == Classe::Cellule)
@@ -2298,6 +2375,8 @@ std::vector<Valeur> droiteConstante(Interpreteur& it, Arguments args, int nargou
                                        : std::min(identifiants.size(), etiquettes.size() - 1)];
         s.legendeConstante = etiquette;
         s.couleur = "#404040";
+        s.opacite = 0.7;   // Alpha et LineWidth, page ConstantLine Properties
+        s.epaisseur = 0.5;
         s.style = "-";
         decoderStyle(style, s);
         if (s.couleur.empty()) s.couleur = "#404040";
@@ -3495,29 +3574,14 @@ FONCTION(fnText) {
         ajouterContenu(source);
     if (textes.empty()) textes.push_back({});
 
-    std::string couleur = "#000000";
-    double taille = 0;
-    char alignement = 'l', vertical = 'm';
-    std::string interprete = "tex";
+    // X et Y sont dans l'unité que donne Units ; les autres propriétés se
+    // posent sur chaque texte.
+    std::string unites = "data";
     Paires paires;
-    for (std::size_t k = rangTexte + 1; k + 1 < args.size(); k += 2) {
-        std::string propriete = args[k].versTexte();
-        for (auto& c : propriete) c = (char)std::tolower((unsigned char)c);
-        if (propriete == "color") {
-            std::string trouvee = couleurDepuisValeur(args[k + 1]);
-            if (!trouvee.empty()) couleur = trouvee;
-        } else if (propriete == "fontsize") {
-            taille = args[k + 1].scal();
-        } else if (propriete == "horizontalalignment") {
-            std::string a = args[k + 1].versTexte();
-            alignement = a.empty() ? 'l' : (a[0] == 'c' ? 'c' : (a[0] == 'r' ? 'r' : 'l'));
-        } else if (propriete == "verticalalignment") {
-            vertical = alignementVertical(args[k + 1]);
-        } else if (propriete == "interpreter") {
-            interprete = interpreteDepuis(args[k + 1]);
-        } else if (estProprieteCommune(propriete)) {
-            prendrePaire(args, k, paires);
-        }
+    for (std::size_t k = rangTexte + 1; k < args.size(); k += 2) {
+        prendrePaire(args, k, paires);
+        if (enMinuscules(paires.back().first) != "units") continue;
+        unites = enMinuscules(paires.back().second.versTexte());
     }
 
     auto axes = axesCourants(it);
@@ -3531,11 +3595,9 @@ FONCTION(fnText) {
         const Contenu& contenu = textes[std::min(k, textes.size() - 1)];
         s.legendeConstante = contenu.texte;
         s.texteEnLignes = contenu.enLignes;
-        s.couleur = couleur;
-        s.taillePoliceTexte = taille;
-        s.alignement = alignement;
-        s.alignementVertical = vertical;
-        s.interprete = interprete;
+        s.couleur = "#000000";
+        s.aspect.unites = unites;
+        s.compteLimites = false;   // page Text Properties : AffectAutoLimits 'off'
         s.identifiant = ++axes->prochaineSerie;
         identifiants.push_back(s.identifiant);
         axes->series.push_back(s);

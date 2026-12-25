@@ -10,7 +10,9 @@ function h = uiaxes(varargin)
 %   XLABEL(H,TEXTE), CLA(H)...
 %
 %   Position compte en pixels : [10 10 400 300] par défaut. Elle englobe
-%   les graduations et les étiquettes.
+%   les graduations et les étiquettes, comme OuterPosition ; InnerPosition
+%   est la boîte où l'on trace, et TightInset ce que les textes prennent
+%   autour d'elle.
 %
 %   Exemple :
 %      f = uifigure;

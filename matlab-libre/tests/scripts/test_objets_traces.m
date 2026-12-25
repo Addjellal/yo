@@ -48,7 +48,9 @@ for k = 1:size(cas, 1)
     % Ce que tout objet a.
     h.Tag = 'marque';
     h.UserData = {k};
-    h.DisplayName = 'nom';
+    if ~any(strcmp(h.Type, {'text', 'rectangle', 'image', 'light'}))
+        h.DisplayName = 'nom';        % leurs pages ne l'ont pas
+    end
     h.Visible = 'off';
     assert(isequal(findobj(gca, 'Tag', 'marque'), h) && h.UserData{1} == k && ...
            strcmp(h.Visible, 'off'), cas{k, 1});
@@ -200,7 +202,7 @@ hold off;
 s = fsurf(@(x, y) x .* y, [0 1 0 2]);
 assert(isequal(size(s.ZData), [35 35]) && isequal(s.YRange, [0 2]));
 s.MeshDensity = 10;
-assert(isequal(size(s.ZData), [10 10]) && isequal(size(s.CData), [10 10]));
+assert(isequal(size(s.ZData), [10 10]) && refuse(@() get(s, 'CData')));
 c = fcontour(@(x, y) x.^2 + y.^2, 'MeshDensity', 3);
 assert(isequal(size(c.XData), [3 3]) && strcmp(c.Fill, 'off') && refuse(@() set(c, 'XData', 3)));
 i = fimplicit(@(x, y) x.^2 + y.^2 - 1);
@@ -405,6 +407,26 @@ assert(numel(c) == 4 && numel(a2.Children) == 4);
 source = findobj(a1, 'Type', 'bar'); copie = findobj(a2, 'Type', 'bar');
 source(1).BarWidth = 0.5; copie(1).BarWidth = 0.5;
 assert(isequal([source.XEndPoints], [copie.XEndPoints]) && all([copie.BarWidth] == 0.5));
+close all
+
+% Le fond d'un contour rempli suit ses traits quand Children change d'ordre, et
+% les hauteurs que ShowText écrit se coupent à la boîte comme eux.
+figure; axes; p = plot(1:4); hold on; [~, c] = contourf(magic(4));
+avant = matlibre_svg();
+set(gca, 'Children', [p; c]);
+droit = matlibre_svg();
+set(gca, 'Children', [c; p]);
+assert(~isequal(droit, avant) && isequal(matlibre_svg(), avant));
+% Dans les deux ordres, les cases du fond viennent avant les traits du contour ;
+% seule la droite passe devant ou derrière.
+for essai = {droit, 1; avant, 2}'
+    traits = strfind(essai{1}, '<path');
+    assert(sum(strfind(essai{1}, '<rect') < traits(essai{2})) >= 16);
+end
+figure; [~, c] = contour(peaks, 'ShowText', 'on'); xlim([10 20]);
+dessin = matlibre_svg();
+groupes = regexp(dessin, '<g clip-path.*?</g>', 'match');
+assert(isscalar(groupes) && contains(groupes{1}, '<text'));
 close all
 
 function h = contourSeul()

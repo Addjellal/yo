@@ -179,6 +179,24 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
         }
     }
 
+    // Le fond de la boîte (« Color ») : les trois plans derrière les données.
+    if (a.axesVisibles && a.fond != "#FFFFFF" && a.fond != "none") {
+        const double d[3] = {p.demi[0], p.demi[1], p.demi[2]};
+        for (int k = 0; k < 3; ++k) {
+            const int u = (k + 1) % 3, v = (k + 2) % 3;
+            const double su[4] = {-1, 1, 1, -1}, sv[4] = {-1, -1, 1, 1};
+            std::vector<double> x(4), y(4);
+            for (std::size_t q = 0; q < 4; ++q) {
+                double coin[3];
+                coin[k] = fond[k];
+                coin[u] = su[q] * d[u];
+                coin[v] = sv[q] * d[v];
+                point(coin[0], coin[1], coin[2], x[q], y[q]);
+            }
+            toile.polygone(x, y, a.fond, 1, nullptr);
+        }
+    }
+
     // La grille, sur les trois plans du fond.
     if (a.axesVisibles && a.grille) {
         const Trait g = traitGrille();
@@ -218,11 +236,10 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
                                      double& pr) { p.ecran(x, y, z, sx, sy, pr); };
     struct TextePose {
         double x, y;
-        std::string texte, interprete;
-        StyleTexte style;
-        char vertical;
+        const Serie* serie;
     };
     std::vector<TextePose> textes;
+    const double boiteTextes[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
     for (const auto& s : a.series) {
         const std::size_t n = std::min(s.x.size(), s.y.size());
         auto z = [&](std::size_t k) { return k < s.z.size() ? s.z[k] : 0.0; };
@@ -246,17 +263,11 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
         }
         if (s.genre == GenreTrace::Texte) {
             if (s.x.empty() || s.y.empty()) continue;
-            TextePose t;
+            TextePose t{0, 0, &s};
             double pr;
-            p.ecran(s.x[0], s.y[0], z(0), t.x, t.y, pr);
-            t.texte = s.legendeConstante;
-            t.interprete = s.interprete;
-            t.vertical = s.alignementVertical;
-            t.style.taille = s.taillePoliceTexte > 0 ? s.taillePoliceTexte : 11.0;
-            t.style.tailleExplicite = true;
-            t.style.ancre = s.alignement;
-            t.style.couleur = s.couleur;
-            textes.push_back(std::move(t));
+            if (s.aspect.unites == "data") p.ecran(s.x[0], s.y[0], z(0), t.x, t.y, pr);
+            else placeEnUnites(s.aspect.unites, s.x[0], s.y[0], boiteTextes, t.x, t.y);
+            textes.push_back(t);
             continue;
         }
         if (s.genre == GenreTrace::Points) {
@@ -363,8 +374,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             toile.polyligne(lx, ly, trait(q.bord, q.epaisseur, q.motif));
         }
     }
-    for (const auto& t : textes)
-        ecrireTexte(toile, t.x, t.y, t.texte, t.interprete, t.style, t.vertical);
+    for (const auto& t : textes) ecrireTextePose(toile, *t.serie, t.x, t.y);
 
     // Les bulles de données, posées en dernier, par-dessus tout.
     auto bulles = [&] {
@@ -454,8 +464,8 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             StyleTexte se;
             se.ancre = 'c';
             se.angle = angle;
-            ecrireTexte(toile, (x0 + x1) / 2 + recul * nx, (y0 + y1) / 2 + recul * ny + 4,
-                        *axe.etiquette, interpreteDe(a, axe.cible), se, 'p');
+            dessinerTexteAxe(toile, a, axe.cible, (x0 + x1) / 2 + recul * nx,
+                           (y0 + y1) / 2 + recul * ny + 4, se, 'p');
         }
     }
     bulles();

@@ -9231,18 +9231,25 @@ ROSE Histogramme angulaire.
 ROTATE Fait tourner des objets graphiques.
   ROTATE(H,DIRECTION,ANGLE) fait tourner les objets désignés par H de
   ANGLE degrés autour de l'axe DIRECTION, qui est donné soit par
-  [AZIMUT ELEVATION], soit par un vecteur [X Y Z].
+  [THETA PHI] en degrés — THETA se compte dans le plan XY depuis l'axe
+  des X, PHI est l'élévation —, soit par un vecteur [X Y Z]. L'axe passe
+  par le centre de la boîte du tracé : le milieu des bornes des axes.
 
-  ROTATE(H,DIRECTION,ANGLE,ORIGINE) fait passer l'axe par ORIGINE
-  plutôt que par le centre du tracé.
+  ROTATE(H,DIRECTION,ANGLE,ORIGINE) le fait passer par le point ORIGINE,
+  [X Y Z].
 
-  MatLibre applique la rotation dans le plan des X et des Y, la seule
-  que son rendu montre : une rotation autour de l'axe des Z tourne
-  comme dans MATLAB, les autres ne changent rien.
+  Ce sont les données qui changent, XData, YData et ZData, et la Position
+  d'un texte, dont les lettres restent droites. VIEW et ROTATE3D ne
+  changent, eux, que le point de vue.
 
   Exemples :
-     h = plot([0 1], [0 0], 'LineWidth', 2);
+     h = plot([0 1], [0.5 0.5], 'LineWidth', 2);
+     xlim([0 1]); ylim([0 1]);
      rotate(h, [0 0 1], 90);        % la ligne se dresse
+     round(h.XData, 4)              % 0.5  0.5
+
+     s = surf(peaks(20));
+     rotate(s, [1 0 0], 25);        % elle bascule autour de X
 
   Voir aussi ROTATE3D, VIEW, SET, GET.
 ```

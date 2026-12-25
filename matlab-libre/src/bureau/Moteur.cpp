@@ -130,10 +130,32 @@ std::uint64_t melangerTexte(std::uint64_t graine, const std::string& s) {
     return melanger(graine, std::hash<std::string>{}(s));
 }
 
+std::uint64_t melangerAspect(std::uint64_t h, const AspectTexte& t) {
+    for (const auto* e : {&t.couleur, &t.police, &t.graisse, &t.unitesPolice, &t.fond, &t.bord,
+                          &t.trait, &t.unites})
+        h = melangerTexte(h, *e);
+    h = melanger(h, (std::uint64_t)(t.italique + 2 * t.angleDonne));
+    h = melanger(h, (std::uint64_t)(unsigned char)t.horizontal);
+    h = melanger(h, (std::uint64_t)(unsigned char)t.vertical);
+    return melangerReels(h, {t.taille, t.angle, t.epaisseur, t.marge});
+}
+
+// Ce qui quitte ce fil d'une série : ses valeurs MATLAB restent, sauf les deux
+// que le dessin lit, refaites à neuf.
+void detacherValeurs(Serie& s) {
+    s.donneesUtilisateur = Valeur::vide();
+    const auto coupe = s.communes.autres.find("clipping");
+    const std::string decoupe =
+        coupe == s.communes.autres.end() ? std::string() : coupe->second.versTexte();
+    const double opacite = opaciteBord(s);
+    s.communes = Communes();
+    s.propres.clear();
+    if (!decoupe.empty()) s.communes.autres["clipping"] = Valeur::texte(decoupe);
+    if (opacite != 1) s.propres["edgealpha"] = Valeur::scalaire(opacite);
+}
+
 std::uint64_t empreinteFigure(const Figure& f) {
     std::uint64_t h = 1469598103934665603ULL;
-    h = melanger(h, (std::uint64_t)f.lignes);
-    h = melanger(h, (std::uint64_t)f.colonnes);
     h = melanger(h, (std::uint64_t)f.largeur);
     h = melanger(h, (std::uint64_t)f.hauteur);
     h = melanger(h, (std::uint64_t)f.gauche);
@@ -157,6 +179,13 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melangerTexte(h, a->etiquetteX);
         h = melangerTexte(h, a->etiquetteY);
         h = melangerTexte(h, a->etiquetteZ);
+        h = melangerTexte(h, a->fond);
+        for (const auto& e : a->textes) {
+            h = melangerTexte(h, e.first);
+            h = melanger(h, (std::uint64_t)e.second.visible);
+            h = melangerAspect(h, e.second.aspect);
+        }
+        for (const auto& e : a->interpretes) h = melangerTexte(melangerTexte(h, e.first), e.second);
         h = melanger(h, (std::uint64_t)a->grille);
         h = melanger(h, (std::uint64_t)a->tenir);
         h = melanger(h, (std::uint64_t)a->logX);
@@ -164,7 +193,12 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melanger(h, (std::uint64_t)a->boite);
         h = melanger(h, (std::uint64_t)a->axesVisibles);
         h = melanger(h, (std::uint64_t)a->proportions);
+        h = melanger(h, (std::uint64_t)(a->positionManuelle + 2 * a->boiteImposee));
+        h = melanger(h, (std::uint64_t)a->conteneur);
+        h = melangerReels(h, {a->posGauche, a->posBas, a->posLargeur, a->posHauteur});
+        h = melangerReels(h, std::vector<double>(a->marges, a->marges + 4));
         h = melanger(h, (std::uint64_t)a->position);
+        h = melanger(h, (std::uint64_t)a->positionFin);
         h = melanger(h, (std::uint64_t)a->rangee);
         h = melanger(h, (std::uint64_t)a->colonne);
         h = melanger(h, (std::uint64_t)a->limitesManuellesX);
@@ -195,6 +229,20 @@ std::uint64_t empreinteFigure(const Figure& f) {
             h = melangerTexte(h, s.marqueur);
             h = melangerTexte(h, s.etiquette);
             h = melangerReels(h, {s.epaisseur});
+            // Un texte posé, l'étiquette d'une droite, la couche d'une bande.
+            h = melangerAspect(h, s.aspect);
+            h = melangerTexte(h, s.legendeConstante);
+            h = melanger(h, (std::uint64_t)(unsigned char)s.axeConstante);
+            const auto coupe = s.communes.autres.find("clipping");
+            if (coupe != s.communes.autres.end())
+                h = melangerTexte(h, coupe->second.versTexte());
+            h = melanger(h, (std::uint64_t)(unsigned char)s.alignement);
+            h = melanger(h, (std::uint64_t)(unsigned char)s.alignementVertical);
+            h = melanger(h, (std::uint64_t)(s.etiquetteHorizontale + 2 * s.auDessus +
+                                            4 * s.imageDirecte));
+            const auto bord = s.propres.find("edgealpha");
+            if (bord != s.propres.end() && bord->second.estNumerique())
+                h = melangerReels(h, bord->second.re);
             h = melanger(h, (std::uint64_t)s.hauteurImage);
             h = melanger(h, (std::uint64_t)s.largeurImage);
             h = melangerReels(h, s.x);
@@ -1091,6 +1139,128 @@ void Moteur::publierEtat() {
     publierFigures();
 }
 
+// --- l'editeur de masque ----------------------------------------------------
+
+QStringList FicheMasque::reglagesDits() const {
+    QStringList dits;
+    for (auto it = reglages.begin(); it != reglages.end(); ++it)
+        if (it.value() != defauts.value(it.key())) dits << it.key() << it.value();
+    return dits;
+}
+
+// Le nom d'abord : c'est lui que cite une erreur sur la suite.
+QStringList FicheMasque::parametreDit(const QMap<QString, QString>& p) {
+    QStringList dits{QStringLiteral("Name"), p.value(QStringLiteral("Name"))};
+    for (auto it = p.begin(); it != p.end(); ++it) {
+        const QString& cle = it.key();
+        if (cle == QLatin1String("Name")) continue;
+        QString defaut;
+        if (cle == QLatin1String("Type")) defaut = QStringLiteral("edit");
+        else if (cle == QLatin1String("ReadOnly") || cle == QLatin1String("Hidden") ||
+                 cle == QLatin1String("NeverSave")) defaut = QStringLiteral("off");
+        else if (cle == QLatin1String("Evaluate") || cle == QLatin1String("Tunable") ||
+                 cle == QLatin1String("Enabled") || cle == QLatin1String("Visible") ||
+                 cle == QLatin1String("ShowTooltip")) defaut = QStringLiteral("on");
+        if (it.value() != defaut) dits << cle << it.value();
+    }
+    return dits;
+}
+
+namespace {
+
+Valeur celluleDeTextes(const QStringList& textes) {
+    std::vector<Valeur> v;
+    for (const QString& t : textes) v.push_back(Valeur::texte(t.toStdString()));
+    return Valeur::celluleLigne(v);
+}
+
+}  // namespace
+
+void Moteur::demanderMasque(const QString& ancre, const QString& bloc) {
+    FicheMasque fiche;
+    fiche.ancre = ancre;
+    fiche.bloc = bloc;
+    if (!it_) return;
+    {
+        RelevePaisible releve(*it_, occupe_);
+        try {
+            const int barre = ancre.indexOf(QLatin1Char('/'));
+            const Valeur* modele = variableDeBase(ancre.left(barre).toStdString());
+            if (!modele)
+                throw std::runtime_error("ce modele n'est plus dans l'espace de travail");
+            std::vector<Valeur> args = {
+                *modele, Valeur::texte(barre < 0 ? "" : ancre.mid(barre + 1).toStdString())};
+            auto systeme = it_->appeler("matlibre_sl_dedans", args, 1);
+            args = {Valeur::texte("lire"), systeme.at(0), Valeur::texte(bloc.toStdString())};
+            const auto sortie = it_->appeler("matlibre_sl_editeur_masque", args, 1);
+            const Valeur& f = sortie.at(0);
+            const auto texte = [](const Valeur& v) {
+                return QString::fromStdString(v.versTexte());
+            };
+            fiche.masque = f.champ("masque").scal() != 0.0;
+            const Valeur reglages = f.champ("reglages");
+            const std::size_t n = reglages.cellules.size() / 3;
+            for (std::size_t k = 0; k < n; ++k) {
+                const QString nom = texte(reglages.cellules[k]);
+                fiche.reglages[nom] = texte(reglages.cellules[k + n]);
+                fiche.defauts[nom] = texte(reglages.cellules[k + 2 * n]);
+            }
+            for (const Valeur& p : f.champ("parametres").cellules) {
+                QMap<QString, QString> parametre;
+                for (std::size_t k = 0; k + 1 < p.cellules.size(); k += 2)
+                    parametre[texte(p.cellules[k])] = texte(p.cellules[k + 1]);
+                fiche.parametres.push_back(parametre);
+            }
+        } catch (const std::exception& e) {
+            fiche.erreur = QString::fromStdString(e.what());
+        } catch (...) {
+            fiche.erreur = QStringLiteral("le masque n'a pas pu etre lu");
+        }
+    }
+    emit masquePret(fiche);
+}
+
+void Moteur::essayerMasque(const FicheMasque& fiche) {
+    if (!it_) return;
+    QString texte;
+    bool refus = true, joue = true;
+    {
+        RelevePaisible releve(*it_, occupe_);
+        // Le code du masque est celui de l'utilisateur : il peut ne pas finir,
+        // et le bouton d'arrêt l'interrompt.
+        poserDrapeauInterruption(&it_->interruption);
+        emit rappelsEnCours(true);
+        try {
+            const int barre = fiche.ancre.indexOf(QLatin1Char('/'));
+            const Valeur* modele = variableDeBase(fiche.ancre.left(barre).toStdString());
+            if (!modele)
+                throw std::runtime_error("ce modele n'est plus dans l'espace de travail");
+            std::vector<Valeur> parametres;
+            for (const auto& p : fiche.parametres)
+                parametres.push_back(celluleDeTextes(FicheMasque::parametreDit(p)));
+            const Valeur liste = Valeur::celluleLigne(parametres);
+            std::vector<Valeur> args = {
+                Valeur::texte("verifier"), *modele,
+                Valeur::texte(barre < 0 ? "" : fiche.ancre.mid(barre + 1).toStdString()),
+                Valeur::texte(fiche.bloc.toStdString()), celluleDeTextes(fiche.reglagesDits()),
+                liste};
+            const auto sortie = it_->appeler("matlibre_sl_editeur_masque", args, 3);
+            texte = QString::fromStdString(sortie.at(0).versTexte());
+            refus = sortie.at(1).scal() != 0.0;
+            joue = sortie.at(2).scal() != 0.0;
+        } catch (const InterruptionUtilisateur&) {
+            texte = QStringLiteral("Essai interrompu : rien n'est enregistré.");
+        } catch (const std::exception& e) {
+            texte = QString::fromStdString(e.what());
+        } catch (...) {
+            texte = QStringLiteral("le masque n'a pas pu etre essaye");
+        }
+    }
+    viderSortie();
+    emit rappelsEnCours(false);
+    emit masqueEssaye(fiche, texte, refus, joue);
+}
+
 // --- l'inspecteur de donnees ------------------------------------------------
 
 void Moteur::suivreInspecteur(bool suivre) {
@@ -1306,11 +1476,7 @@ void Moteur::publierFigures() {
                 auto copie = std::make_shared<Axes>(*a);
                 copie->donneesUtilisateur = Valeur::vide();
                 copie->communes = Communes();
-                for (auto& s : copie->series) {
-                    s.donneesUtilisateur = Valeur::vide();
-                    s.communes = Communes();
-                    s.propres.clear();
-                }
+                for (auto& s : copie->series) detacherValeurs(s);
                 f.figure.axes.push_back(copie);
             }
         }

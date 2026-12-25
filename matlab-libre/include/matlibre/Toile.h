@@ -31,6 +31,7 @@ struct Trait {
     double epaisseur = 1;
     std::string motif = "-";
     std::string classe;
+    double opacite = 1;
 };
 
 // Un morceau de texte. L'interpréteur TeX coupe un texte en morceaux :
@@ -60,9 +61,16 @@ struct StyleTexte {
     // En degrés, dans le sens trigonométrique, autour du point d'ancrage :
     // 90 écrit de bas en haut, comme une étiquette d'ordonnées.
     double angle = 0;
-    bool gras = false;
+    bool gras = false, italique = false;
+    std::string police;   // vide : Helvetica
     // Une classe de la feuille de style du SVG (« titre »).
     std::string classe;
+    // La boîte du texte (dessin::ecrireTexte) : son fond, son bord et sa
+    // marge, en pixels.
+    std::string fond = "none";
+    bool borde = false;
+    Trait bord;
+    double marge = 0;
 };
 
 // Où le dessin a posé un axe, et ce qu'il y montre : la boîte en pixels,
@@ -153,6 +161,29 @@ public:
 ImageRVB tramer(int largeur, int hauteur, double echelle,
                 const std::function<void(Toile&)>& dessin);
 
+// Où le dessin pose chaque axe de la figure, sans rien peindre.
+std::vector<CadreAxe> cadresFigure(const Figure& figure);
+// Le cadre d'un axe, même dans un panneau caché ou un onglet qu'on ne voit pas :
+// celui qu'il aura une fois montré. Faux si l'axe n'a pas la place d'un dessin.
+bool cadreDeLAxe(const Figure& figure, const Axes& a, CadreAxe& cadre);
+
+// La place d'un axe telle que ses textes, sa légende et sa barre de couleurs
+// la laissent (page Axes Properties), en fractions de son conteneur, dont la
+// taille est donnée en pixels.
+struct PlaceAxe {
+    double boite[4] = {0, 0, 1, 1};     // InnerPosition : gauche, bas, largeur, hauteur
+    double contour[4] = {0, 0, 1, 1};   // OuterPosition
+    double textes[4] = {0, 0, 0, 0};    // TightInset : gauche, bas, droite, haut
+    double largeur = 0, hauteur = 0;
+};
+PlaceAxe placeAxe(const Figure& figure, const Axes& a);
+
+// Le rectangle [gauche bas largeur hauteur] d'un texte posé par TEXT, sans
+// sa marge, dans l'unité de sa Position ; faux si l'axe n'a pas de place.
+bool etendueTextePose(const Figure& figure, const Axes& a, const Serie& s, double sortie[4]);
+// Donne à un texte posé une autre unité (« Units ») : il reste où il est.
+void changerUniteTexte(const Figure& figure, const Axes& a, Serie& s, const std::string& unite);
+
 // Dessine la figure sur la toile, à la taille donnée en pixels.
 void dessinerFigure(const Figure& figure, Toile& toile, int largeur, int hauteur);
 
@@ -167,5 +198,6 @@ std::vector<Morceau> morceauxInterpretes(const std::string& texte,
 // La chasse d'un texte en Helvetica (Arial et Liberation Sans ont les
 // mêmes), d'après les métriques AFM : ce que mesure la toile SVG.
 double largeurHelvetica(const std::string& texte, double taille, bool gras = false);
+double largeurMorceaux(const std::vector<Morceau>& texte, double taille, bool gras);
 
 }  // namespace matlibre

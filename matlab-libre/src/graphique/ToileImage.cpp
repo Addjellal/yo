@@ -538,7 +538,7 @@ public:
                     for (const Pt& g : trait) {
                         double u = milieu + g.x * unite;
                         double v = decalage + (g.y - 9) * unite;
-                        if (m.italique) u -= (g.y - 9) * unite * 0.2;
+                        if (s.italique || m.italique) u -= (g.y - 9) * unite * 0.2;
                         p.push_back({(x + u * ca + v * sa) * e_, (y - u * sa + v * ca) * e_});
                     }
                     contoursTrait(p, false, std::max(0.7, t * e_ * (gras ? 0.12 : 0.075)), true,
@@ -591,7 +591,7 @@ private:
             for (const auto& morceau : tirets(q, m, champ))
                 contoursTrait(morceau, false, l, false, contours);
         }
-        remplir(contours, c, 1.0);
+        remplir(contours, c, t.opacite);
     }
 
     void melanger(std::size_t k, const Couleur& c, float a) {

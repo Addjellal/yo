@@ -76,9 +76,9 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
         a->setObjectName(icone);
         groupe->addAction(a);
         connect(a, &QAction::toggled, this, [this, a, quoi](bool coche) {
-            if (coche) vue_->choisirOutil(quoi);
-            else if (!a->actionGroup()->checkedAction())
-                vue_->choisirOutil(VueFigure::Outil::Aucun);
+            if (coche) outil_ = quoi;
+            else if (!a->actionGroup()->checkedAction()) outil_ = VueFigure::Outil::Aucun;
+            for (VueFigure* vue : vues()) vue->choisirOutil(outil_);
         });
         return a;
     };
@@ -104,7 +104,9 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     aRestaurer->setToolTip(QStringLiteral("Rend aux axes la vue d'avant le zoom ou la "
                                           "rotation (double-clic sur un axe : le même pour "
                                           "lui seul)"));
-    connect(aRestaurer, &QAction::triggered, vue_, &VueFigure::restaurerVue);
+    connect(aRestaurer, &QAction::triggered, this, [this] {
+        for (VueFigure* vue : vues()) vue->restaurerVue();
+    });
 
     brancherVue(vue_);
     repos_ = new QTimer(this);
@@ -133,9 +135,15 @@ void FenetreFigure::direTaille() {
     emit evenementControle(e);
 }
 
-// Les gestes d'une vue, celle de la figure ou celle d'un « uiaxes », vont au
-// moteur par la même porte.
+// La vue de la figure et celles que portent ses panneaux.
+QList<VueFigure*> FenetreFigure::vues() const {
+    return QList<VueFigure*>{vue_} + vue_->findChildren<VueFigure*>();
+}
+
+// Les gestes d'une vue, celle de la figure, d'un panneau ou d'un « uiaxes »,
+// vont au moteur par la même porte.
 void FenetreFigure::brancherVue(VueFigure* vue) {
+    vue->choisirOutil(outil_);
     connect(vue, &VueFigure::vueReglee, this, &FenetreFigure::vueReglee);
     connect(vue, &VueFigure::pointSaisi, this, &FenetreFigure::pointSaisi);
     connect(vue, &VueFigure::bulleDemandee, this, &FenetreFigure::bulleDemandee);
@@ -174,16 +182,20 @@ void FenetreFigure::showEvent(QShowEvent* evenement) {
 void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     const matlibre::Figure& f = figure.figure;
     application_ = f.application;
-    if (application_) {
-        // Les « uiaxes » se dessinent chacun dans son widget, à sa place
-        // parmi les composants.
+    // Les « uiaxes » et les axes d'un panneau se dessinent dans la vue de ce
+    // qui les porte, à leur place parmi les composants.
+    const auto ailleurs = [](const std::shared_ptr<matlibre::Axes>& a) {
+        return a && (a->application || a->conteneur != 0);
+    };
+    if (std::any_of(f.axes.begin(), f.axes.end(), ailleurs)) {
         FigureCopiee fond = figure;
-        auto& axes = fond.figure.axes;
-        axes.erase(std::remove_if(axes.begin(), axes.end(),
-                                  [](const std::shared_ptr<matlibre::Axes>& a) {
-                                      return a && a->application;
-                                  }),
-                   axes.end());
+        fond.figure.axes.clear();
+        fond.figure.axeCourant = 0;
+        for (std::size_t k = 0; k < f.axes.size(); ++k) {
+            if (ailleurs(f.axes[k])) continue;
+            if ((int)k == f.axeCourant) fond.figure.axeCourant = (int)fond.figure.axes.size();
+            fond.figure.axes.push_back(f.axes[k]);
+        }
         vue_->definirFigure(fond);
     } else {
         vue_->definirFigure(figure);

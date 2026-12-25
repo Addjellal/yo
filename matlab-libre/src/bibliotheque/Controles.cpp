@@ -519,10 +519,7 @@ bool lireControle(Interpreteur& it, const Figure& f, const Controle& c,
         return true;
     }
     if (memeNom(nom, "Children")) {
-        std::vector<Valeur> enfants;
-        for (auto e = f.controles.rbegin(); e != f.controles.rend(); ++e)
-            if (e->parent == c.identifiant) enfants.push_back(poigneeControle(f.numero, *e));
-        sortie = tableauPoignees(enfants);
+        sortie = enfantsDuConteneur(f, c.identifiant);
         return true;
     }
     if (conteneur && memeNom(nom, "Layout")) { sortie = lireLayout(f, c); return true; }
@@ -996,20 +993,28 @@ bool ecrireFigureInterface(Figure& f, const std::string& nom, const Valeur& v) {
 // Les enfants d'une figure qui porte des contrôles : axes et contrôles de
 // premier niveau, le plus récent en tête — l'ordre d'empilement de MATLAB,
 // que les identifiants, tirés d'un même compteur, donnent tout seuls.
-Valeur enfantsFigure(const Figure& f) {
-    std::vector<std::pair<int, Valeur>> enfants;
+//
+// Ceux du conteneur CONTENEUR, ou de la figure s'il est nul : l'identifiant
+// de chacun, et 0 pour un axe, 1 pour un contrôle.
+std::vector<std::pair<int, int>> rangerEnfants(const Figure& f, int conteneur) {
+    std::vector<std::pair<int, int>> enfants;
     for (const auto& a : f.axes)
-        if (a && !a->application)
-            enfants.push_back({a->identifiant, poigneeAxe(f.numero, a->identifiant)});
+        if (a && !a->application && a->conteneur == conteneur)
+            enfants.push_back({a->identifiant, 0});
     for (const auto& c : f.controles)
-        if (c.parent == 0 && c.genre != GenreControle::AppDialogue)
-            enfants.push_back({c.identifiant, poigneeControle(f.numero, c)});
+        if (c.parent == conteneur && c.genre != GenreControle::AppDialogue)
+            enfants.push_back({c.identifiant, 1});
     std::sort(enfants.begin(), enfants.end(),
-              [](const std::pair<int, Valeur>& a, const std::pair<int, Valeur>& b) {
-                  return a.first > b.first;
-              });
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+    return enfants;
+}
+
+Valeur enfantsDuConteneur(const Figure& f, int conteneur, bool premierEnTete) {
     std::vector<Valeur> poignees;
-    for (auto& e : enfants) poignees.push_back(e.second);
+    for (const auto& e : rangerEnfants(f, conteneur))
+        poignees.push_back(e.second == 0 ? poigneeAxe(f.numero, e.first)
+                                         : poigneeControle(f.numero, *trouverControle(f, e.first)));
+    if (premierEnTete) std::reverse(poignees.begin(), poignees.end());
     return tableauPoignees(poignees);
 }
 
@@ -1030,6 +1035,11 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
         if (e.parent == identifiant) enfants.push_back(e.identifiant);
     for (auto e = enfants.rbegin(); e != enfants.rend(); ++e)
         supprimerControle(it, numeroFigure, *e);
+    std::vector<int> axes;
+    for (const auto& a : f->axes)
+        if (a && a->conteneur == identifiant) axes.push_back(a->identifiant);
+    for (auto a = axes.rbegin(); a != axes.rend() && precedentSupprimer; ++a)
+        precedentSupprimer(it, poigneeAxe(numeroFigure, *a));
     c = trouverControle(*f, identifiant);
     if (!c) return;
     if (f->valeursInterface) {
@@ -1473,9 +1483,6 @@ FONCTION(fnGuidata) {
 
 // --- findobj : le parcours de l'arbre -------------------------------------
 
-void descendantsFigure(Interpreteur& it, const Figure& f, int profondeur,
-                       std::vector<Valeur>& sortie);
-
 void descendantsAxe(const Figure& f, const Axes& a, std::vector<Valeur>& sortie) {
     for (auto s = a.series.rbegin(); s != a.series.rend(); ++s) {
         if (s->maitre) continue;
@@ -1485,45 +1492,18 @@ void descendantsAxe(const Figure& f, const Axes& a, std::vector<Valeur>& sortie)
     }
 }
 
-void enfantsControle(const Figure& f, int identifiant, int profondeur,
-                     std::vector<Valeur>& sortie) {
+// Ceux du conteneur CONTENEUR, ou de la figure s'il est nul.
+void descendantsConteneur(const Figure& f, int conteneur, int profondeur,
+                          std::vector<Valeur>& sortie) {
     if (profondeur == 0) return;
-    for (auto c = f.controles.rbegin(); c != f.controles.rend(); ++c) {
-        if (c->parent != identifiant) continue;
-        sortie.push_back(poigneeControle(f.numero, *c));
-        if (c->genre == GenreControle::AppAxes && profondeur > 1)
+    for (const auto& e : rangerEnfants(f, conteneur)) {
+        const Controle* c = e.second ? trouverControle(f, e.first) : nullptr;
+        sortie.push_back(c ? poigneeControle(f.numero, *c) : poigneeAxe(f.numero, e.first));
+        if ((!c || c->genre == GenreControle::AppAxes) && profondeur > 1)
             for (const auto& a : f.axes)
-                if (a && a->identifiant == c->identifiant) descendantsAxe(f, *a, sortie);
-        if (estConteneur(c->genre)) enfantsControle(f, c->identifiant, profondeur - 1, sortie);
-    }
-}
-
-void descendantsFigure(Interpreteur& it, const Figure& f, int profondeur,
-                       std::vector<Valeur>& sortie) {
-    (void)it;
-    if (profondeur == 0) return;
-    std::vector<std::pair<int, int>> enfants;   // identifiant, 0 axe / 1 contrôle
-    for (const auto& a : f.axes)
-        if (a && !a->application) enfants.push_back({a->identifiant, 0});
-    for (const auto& c : f.controles)
-        if (c.parent == 0 && c.genre != GenreControle::AppDialogue)
-            enfants.push_back({c.identifiant, c.genre == GenreControle::AppAxes ? 0 : 1});
-    std::sort(enfants.begin(), enfants.end(),
-              [](const std::pair<int, int>& a, const std::pair<int, int>& b) {
-                  return a.first > b.first;
-              });
-    for (const auto& e : enfants) {
-        if (e.second == 0) {
-            sortie.push_back(poigneeAxe(f.numero, e.first, classeAxes(f, e.first)));
-            if (profondeur > 1)
-                for (const auto& a : f.axes)
-                    if (a && a->identifiant == e.first) descendantsAxe(f, *a, sortie);
-        } else {
-            const Controle* c = trouverControle(f, e.first);
-            sortie.push_back(poigneeControle(f.numero, *c));
-            if (estConteneur(c->genre)) enfantsControle(f, c->identifiant, profondeur - 1,
-                                                        sortie);
-        }
+                if (a && a->identifiant == e.first) descendantsAxe(f, *a, sortie);
+        if (c && estConteneur(c->genre))
+            descendantsConteneur(f, c->identifiant, profondeur - 1, sortie);
     }
 }
 
@@ -1567,19 +1547,19 @@ FONCTION(fnDescendants) {
                 if (f->second && f->first != it.figureCourante) numeros.push_back(f->first);
             for (int numero : numeros) {
                 sortie.push_back(poigneeFigure(numero));
-                descendantsFigure(it, *it.figures[numero], profondeur - 1, sortie);
+                descendantsConteneur(*it.figures[numero], 0, profondeur - 1, sortie);
             }
         } else if (estPoigneeFigure(p)) {
             auto f = it.figures.find((int)p.champ("NumeroFigure").scal());
             if (f != it.figures.end() && f->second)
-                descendantsFigure(it, *f->second, profondeur, sortie);
+                descendantsConteneur(*f->second, 0, profondeur, sortie);
         } else if (estPoigneeControle(p)) {
             auto f = it.figures.find((int)p.champ("NumeroFigure").scal());
             if (f == it.figures.end() || !f->second) continue;
             const Controle* c = trouverControle(*f->second,
                                                 (int)p.champ("NumeroControle").scal());
             if (c && estConteneur(c->genre))
-                enfantsControle(*f->second, c->identifiant, profondeur, sortie);
+                descendantsConteneur(*f->second, c->identifiant, profondeur, sortie);
         } else if (estClasseAxes(p.nomObjet) && !p.aChamp("NumeroSerie") && profondeur > 0) {
             auto f = it.figures.find((int)p.champ("NumeroFigure").scal());
             if (f == it.figures.end() || !f->second) continue;
@@ -1719,7 +1699,7 @@ Controle* composantDeLAxe(Interpreteur& it, const Valeur& p, const std::string& 
     if (p.classe != Classe::Objet || p.nomObjet != CLASSE_UIAXES || p.nelem() != 1)
         return nullptr;
     static const char* noms[] = {"Position", "InnerPosition", "OuterPosition", "Units",
-                                 "Layout", "Parent", "Visible", "Tag", "Type",
+                                 "TightInset", "Layout", "Parent", "Visible", "Tag", "Type",
                                  "BackgroundColor", "DeleteFcn", "HandleVisibility",
                                  "BeingDeleted", "ContextMenu"};
     bool siennes = nom.empty();
@@ -1747,7 +1727,7 @@ bool lireInterface(Interpreteur& it, const Valeur& p, const std::string& nom,
             return true;
         }
         if (memeNom(nom, "Children") && !f->second->controles.empty()) {
-            sortie = enfantsFigure(*f->second);
+            sortie = enfantsDuConteneur(*f->second, 0);
             return true;
         }
         return lireFigureInterface(*f->second, nom, sortie);
@@ -1765,7 +1745,11 @@ bool ecrireInterface(Interpreteur& it, const Valeur& p, const std::string& nom,
     }
     if (estPoigneeControle(p)) {
         Designe d = designe(it, p);
+        // Un panneau qui change de taille laisse à leur place les axes qu'il
+        // porte et qui se mesurent en pixels.
+        const TaillesConteneurs avant = taillesConteneurs(*d.figure);
         ecrireControle(it, *d.figure, d.controle->identifiant, nom, v);
+        if (!avant.empty()) garderPlacesFixes(*d.figure, avant);
         if (d.figure->application) actualiserAxesApp(*d.figure);
         return true;
     }

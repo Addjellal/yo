@@ -1017,7 +1017,14 @@ bool ecrireContour(Interpreteur& it, Axes& a, Serie& s, const std::string& nom,
         retracerContour(it, a, s.identifiant);
     } else if (n == "levelstep") {
         const double pas = fini(nom, v);
-        if (!(pas > 0)) refuser(nom, "a positive scalar");
+        if (!(pas >= 0)) refuser(nom, "a nonnegative scalar");
+        if (pas == 0) {   // la valeur d'office : MatLibre choisit les niveaux
+            s.propres.erase("levelstep");
+            s.propres.erase("levellist");
+            s.propres["levellistmode"] = Valeur::texte("auto");
+            retracerContour(it, a, s.identifiant);
+            return true;
+        }
         // Les multiples du pas qui tombent entre le bas et le haut de ZData.
         double bas = INFINITY, haut = -INFINITY;
         for (double z : nombresDe(s, "zdata"))
@@ -1354,6 +1361,23 @@ bool ecrirePropre(Interpreteur& it, Axes& a, Serie& s, const std::string& nom,
     return false;
 }
 
+// Des propriétés communes à presque tous les objets, celles que la page de
+// certains n'a pas.
+bool communeAbsente(const Serie& s, const std::string& nom) {
+    static const std::map<std::string, std::string> absentes{
+        {"constantline", " clipping affectautolimits "},
+        {"constantregion", " clipping affectautolimits "},
+        {"functionsurface", " clipping "},
+        {"parameterizedfunctionsurface", " clipping "},
+        {"light", " clipping affectautolimits annotation displayname seriesindex "},
+        {"image", " annotation displayname seriesindex "},
+        {"text", " annotation displayname "},
+        {"rectangle", " annotation displayname "}};
+    const auto liste = absentes.find(sorteTrace(s).type);
+    return liste != absentes.end() &&
+           liste->second.find(" " + enMinuscules(nom) + " ") != std::string::npos;
+}
+
 bool proprieteAdmise(const Serie& s, const std::string& nom) {
     // Les propriétés que ecrireLigne et lireLigne connaissent pour toutes
     // les séries, et les sortes d'objets qui n'en ont pas certaines (listes
@@ -1373,22 +1397,77 @@ bool proprieteAdmise(const Serie& s, const std::string& nom) {
                     "horizontalalignment verticalalignment "},
         {"errorbar", " zdata string position interpreter fontsize horizontalalignment "
                      "verticalalignment "},
-        {"rectangle", " color marker markersize markerfacecolor markeredgecolor xdata ydata zdata "
-                      "string interpreter fontsize horizontalalignment verticalalignment "},
         {"contour", " color marker markersize markerfacecolor markeredgecolor string position "
                     "interpreter fontsize horizontalalignment verticalalignment "},
         {"functioncontour", " color marker markersize markerfacecolor markeredgecolor edgecolor "
                             "facecolor facealpha edgealpha string position interpreter fontsize "
                             "horizontalalignment verticalalignment "}};
-    const std::string type = sorteTrace(s).type;
+    // Pour d'autres sortes, ce qu'elles ont, d'après les mêmes pages.
+    static const std::map<std::string, std::string> presentes{
+        {"surface",
+         " facecolor facealpha facelighting backfacelighting edgecolor "
+         "edgealpha linestyle linewidth edgelighting marker markersize "
+         "markeredgecolor markerfacecolor xdata ydata zdata cdata "
+         "cdatamapping alphadata alphadatamapping vertexnormals "
+         "vertexnormalsmode facenormals facenormalsmode ambientstrength "
+         "diffusestrength specularstrength specularexponent "
+         "specularcolorreflectance displayname "},
+        {"image",
+         " cdata cdatamapping alphadata alphadatamapping interpolation xdata "
+         "ydata "},
+        {"patch",
+         " facecolor edgecolor cdata seriesindex facevertexcdata "
+         "cdatamapping facealpha edgealpha facevertexalphadata "
+         "alphadatamapping linestyle linewidth marker markersize "
+         "markeredgecolor markerfacecolor faces vertices xdata ydata zdata "
+         "vertexnormals vertexnormalsmode facenormals facenormalsmode "
+         "facelighting backfacelighting edgelighting ambientstrength "
+         "diffusestrength specularstrength specularexponent "
+         "specularcolorreflectance displayname "},
+        {"text",
+         " string color interpreter seriesindex fontname fontsize fontweight "
+         "fontangle fontunits rotation edgecolor backgroundcolor linestyle "
+         "linewidth margin position extent units horizontalalignment "
+         "verticalalignment "},
+        {"constantline",
+         " value interceptaxis layer label labelhorizontalalignment "
+         "labelverticalalignment labelorientation interpreter labelcolor "
+         "labelcolormode color linestyle linewidth alpha seriesindex "
+         "fontname fontsize fontweight fontangle displayname "},
+        {"constantregion",
+         " value interceptaxis layer facecolor edgecolor facealpha edgealpha "
+         "linestyle linewidth seriesindex displayname "},
+        {"functionsurface",
+         " facecolor facealpha linestyle linewidth edgecolor edgealpha "
+         "marker markersize markeredgecolor markerfacecolor xdata ydata "
+         "zdata ambientstrength diffusestrength specularcolorreflectance "
+         "specularexponent specularstrength displayname "},
+        {"parameterizedfunctionsurface",
+         " facecolor facealpha linestyle linewidth edgecolor edgealpha "
+         "marker markersize markeredgecolor markerfacecolor xdata ydata "
+         "zdata ambientstrength diffusestrength specularcolorreflectance "
+         "specularexponent specularstrength displayname "},
+        {"animatedline",
+         " color linestyle linewidth seriesindex maximumnumpoints marker "
+         "markersize markeredgecolor markerfacecolor displayname "},
+        {"rectangle",
+         " facecolor edgecolor facealpha linestyle linewidth seriesindex "
+         "curvature position "},
+        {"light",
+         " color style position "}};
+    const std::string type = sorteTrace(s).type, cherche = " " + enMinuscules(nom) + " ";
+    const auto propres = presentes.find(type);
+    if (propres != presentes.end())
+        return cherche == " userdata " || cherche == " parent " || cherche == " children " ||
+               propres->second.find(cherche) != std::string::npos;
     const auto liste = absentes.find(type);
     if (liste != absentes.end())
-        return liste->second.find(" " + enMinuscules(nom) + " ") == std::string::npos;
+        return liste->second.find(cherche) == std::string::npos;
     if (type == "line" || type == "stem" || type == "stair" || type == "quiver" ||
         (estTraceDeFonction(type) && s.genre == GenreTrace::Ligne)) {
         const std::string sans =
             " string position interpreter fontsize horizontalalignment verticalalignment ";
-        return sans.find(" " + enMinuscules(nom) + " ") == std::string::npos;
+        return sans.find(cherche) == std::string::npos;
     }
     return true;
 }
