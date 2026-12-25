@@ -1298,4 +1298,17 @@ assert(abs(resubLoss(fitcnb(meas, double(strcmp(species, 'virginica')))) - ...
            mean(resubPredict(fitcnb(meas, double(strcmp(species, 'virginica')))) ~= ...
                 strcmp(species, 'virginica'))) < 1e-12);
 
+%% --------------- histcounts la ou les doubles ne se separent plus de 1
+assert(histcounts([1e16 1e16 + 4]) == 2);
+[n, b] = histcounts(1e17, 'BinWidth', 1);
+assert(n == 1 && diff(b) > 0);
+for methode = {'auto', 'scott', 'fd', 'sturges', 'sqrt', 'integers'}
+    donnees = [1e16, 1e16 + 4, 1e16 + 100, 1e16 + 100];
+    [n, b] = histcounts(donnees, 'BinMethod', methode{1});
+    assert(sum(n) == 4 && all(diff(b) > 0), methode{1});
+    assert(b(1) <= min(donnees) && b(end) >= max(donnees), methode{1});
+end
+[n, b] = histcounts([1e16 1e16 + 4], 3);
+assert(sum(n) == 2 && numel(n) == 3 && all(diff(b) > 0));
+
 disp('statistiques : toutes les verifications passent');

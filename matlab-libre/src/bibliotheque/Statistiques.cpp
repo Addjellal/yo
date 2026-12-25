@@ -514,10 +514,25 @@ double surGrille(double rang, double chiffre, double puissance) {
     return v + 0.0;   // jamais -0
 }
 
+// Des bords K * PAS, K de PREMIER à DERNIER. Compter en entiers : un double
+// ne grandit plus quand on lui ajoute 1 au-delà de 2^53.
+template <class Bord>
+std::vector<double> multiples(double premier, double dernier, Bord bord) {
+    if (dernier <= premier) dernier = premier + 1;
+    std::vector<double> bords;
+    const auto n = (std::size_t)(dernier - premier);
+    for (std::size_t k = 0; k <= n; ++k) bords.push_back(bord(premier + (double)k));
+    return bords;
+}
+
 // Des classes de même largeur, sur les multiples du plus proche de 1, 2, 3,
 // 5 ou 10 fois une puissance de dix.
 std::vector<double> bordsParLargeur(double bas, double haut, double largeur) {
-    if (!(largeur > 0) || !std::isfinite(largeur)) return {bas - 0.5, bas + 0.5};
+    if (!(largeur > 0) || !std::isfinite(largeur)) {
+        const double demi = std::max(0.5, pasMinimal(bas, haut));
+        return {bas - demi, bas + demi};
+    }
+    largeur = std::max(largeur, 2 * pasMinimal(bas, haut));
     double puissance = std::floor(std::log10(largeur));
     const double relatif = largeur / std::pow(10.0, puissance);
     double chiffre = relatif < 1.5 ? 1 : relatif < 2.5 ? 2 : relatif < 4 ? 3 : relatif < 7.5 ? 5 : 10;
@@ -525,20 +540,19 @@ std::vector<double> bordsParLargeur(double bas, double haut, double largeur) {
     double premier = std::floor(bas / pas), dernier = std::ceil(haut / pas);
     if (surGrille(premier, chiffre, puissance) > bas) --premier;
     if (surGrille(dernier, chiffre, puissance) < haut) ++dernier;
-    if (dernier <= premier) dernier = premier + 1;
-    std::vector<double> bords;
-    for (double k = premier; k <= dernier; ++k) bords.push_back(surGrille(k, chiffre, puissance));
-    return bords;
+    return multiples(premier, dernier,
+                     [&](double k) { return surGrille(k, chiffre, puissance); });
 }
 
 // N classes : le premier bord sur un multiple arrondi, puis la plus petite
 // largeur arrondie qui garde le maximum dans la dernière classe.
 std::vector<double> bordsParNombre(double bas, double haut, int n) {
-    if (!(haut > bas)) {
-        bas -= 0.5;
-        haut += 0.5;
+    const double minimal = pasMinimal(bas, haut);
+    if (!(haut > bas) || (haut - bas) / n < minimal) {
+        const double largeur = haut > bas ? minimal : std::max(1.0 / n, minimal);
+        const double milieu = bas + (haut - bas) / 2;
         std::vector<double> bords;
-        for (int k = 0; k <= n; ++k) bords.push_back(bas + (double)k / n);
+        for (int k = 0; k <= n; ++k) bords.push_back(milieu + (k - n / 2.0) * largeur);
         return bords;
     }
     const double brute = (haut - bas) / n;
@@ -563,25 +577,22 @@ std::vector<double> bordsParNombre(double bas, double haut, int n) {
 // elle est agrandie.
 std::vector<double> bordsParPas(double bas, double haut, double pas) {
     if ((haut - bas) / pas > kClassesMax - 2) pas = (haut - bas) / (kClassesMax - 2);
+    pas = std::max(pas, pasMinimal(bas, haut));
     double premier = std::floor(bas / pas), dernier = std::ceil(haut / pas);
     if (premier * pas > bas) --premier;
     if (dernier * pas < haut) ++dernier;
-    if (dernier <= premier) dernier = premier + 1;
-    std::vector<double> bords;
-    for (double k = premier; k <= dernier; ++k) bords.push_back(k * pas + 0.0);
-    return bords;
+    return multiples(premier, dernier, [&](double k) { return k * pas + 0.0; });
 }
 
 // 'integers' : une classe par entier, les bords à mi-chemin ; plus larges
 // au-delà de 65 536 entiers.
 std::vector<double> bordsEntiers(double bas, double haut) {
     double pas = 1;
-    while ((haut - bas) / pas > kClassesMax) pas *= 10;
-    std::vector<double> bords;
-    for (double k = pas * std::floor(std::round(bas) / pas); ; k += pas) {
-        bords.push_back(k - 0.5);
-        if (k - 0.5 >= haut && bords.size() > 1) return bords;
-    }
+    while ((haut - bas) / pas > kClassesMax || pas < pasMinimal(bas, haut)) pas *= 10;
+    const double premier = std::floor(std::round(bas) / pas);
+    double dernier = premier + 1;
+    while (dernier * pas - 0.5 < haut) ++dernier;
+    return multiples(premier, dernier, [&](double k) { return k * pas - 0.5; });
 }
 
 // La largeur, ou le nombre de classes, de chaque règle. X est trié.
@@ -1159,6 +1170,11 @@ FONCTION(fnMovvar) {
 }
 
 }  // namespace
+
+double pasMinimal(double bas, double haut) {
+    const double m = std::max(std::fabs(bas), std::fabs(haut));
+    return 4 * (std::nextafter(m, INFINITY) - m);
+}
 
 void enregistrerStatistiques(Interpreteur& it) {
     it.enregistrer("mean", fnMean, "statistiques", "mean  Moyenne arithmetique.");
