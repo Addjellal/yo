@@ -19,6 +19,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string>
 #include <vector>
@@ -714,21 +715,63 @@ Taille tailleNaturelle(const Controle& c, const Enfants& enfants) {
     return defaut ? Taille{defaut[2], defaut[3]} : Taille{c.position[2], c.position[3]};
 }
 
+// Quelles barres faut-il à un contenu ? Une barre prend de la place, ce qui
+// peut demander l'autre. MESURE donne la taille du contenu, connaissant ce
+// qui reste à voir.
+template <class Mesure>
+VueDefilement poserBarres(double largeur, double hauteur, bool permis, Mesure mesure) {
+    VueDefilement v;
+    v.largeur = largeur;
+    v.hauteur = hauteur;
+    Taille contenu = mesure(largeur, hauteur);
+    if (!permis || largeur <= 2 * BARRE_DEFILEMENT || hauteur <= 2 * BARRE_DEFILEMENT) return v;
+    for (int tour = 0; tour < 2; ++tour) {
+        v.verticale = v.verticale || contenu.hauteur > v.hauteur + 0.5;
+        v.horizontale = v.horizontale || contenu.largeur > v.largeur + 0.5;
+        v.largeur = largeur - (v.verticale ? BARRE_DEFILEMENT : 0);
+        v.hauteur = hauteur - (v.horizontale ? BARRE_DEFILEMENT : 0);
+        contenu = mesure(v.largeur, v.hauteur);
+    }
+    v.bas = hauteur - v.hauteur;
+    v.xMax = std::max(0.0, contenu.largeur - v.largeur);
+    v.yMax = std::max(0.0, contenu.hauteur - v.hauteur);
+    return v;
+}
+
+void arreterVue(VueDefilement& v, const EtatDefilement& etat) {
+    v.x = std::min(std::max(etat.x, 0.0), v.xMax);
+    v.y = std::min(std::max(etat.y, v.yMin), v.yMax);
+}
+
 void poserEnfants(const Controle* parent, double largeur, double hauteur,
-                  const Enfants& enfants, std::map<int, RectangleApp>& places) {
+                  const Enfants& enfants, std::map<int, RectangleApp>& places,
+                  const EtatDefilement& etat, std::map<int, VueDefilement>* vues) {
     const auto& liste = enfantsDe(enfants, parent ? parent->identifiant : 0);
+    VueDefilement vue;
     if (parent && parent->genre == GenreControle::AppGrille) {
         const DonneesApp& g = parent->app;
         int m, n;
         nombreCases(*parent, liste, m, n);
         std::vector<double> contenuH, contenuL;
         contenuGrille(liste, enfants, m, n, contenuH, contenuL);
-        const auto hauteurs =
-            taillesPistes(g.lignes, m, std::max(0.0, hauteur - g.marges[1] - g.marges[3]),
-                          g.espaceLignes, contenuH);
-        const auto largeurs =
-            taillesPistes(g.colonnes, n, std::max(0.0, largeur - g.marges[0] - g.marges[2]),
-                          g.espaceColonnes, contenuL);
+        std::vector<double> hauteurs, largeurs;
+        const double margesL = g.marges[0] + g.marges[2], margesH = g.marges[1] + g.marges[3];
+        vue = poserBarres(largeur, hauteur, etat.permis && !liste.empty(),
+                          [&](double l, double h) {
+            hauteurs = taillesPistes(g.lignes, m, std::max(0.0, h - margesH), g.espaceLignes,
+                                     contenuH);
+            largeurs = taillesPistes(g.colonnes, n, std::max(0.0, l - margesL),
+                                     g.espaceColonnes, contenuL);
+            return Taille{std::accumulate(largeurs.begin(), largeurs.end(), margesL) +
+                              g.espaceColonnes * std::max(0, n - 1),
+                          std::accumulate(hauteurs.begin(), hauteurs.end(), margesH) +
+                              g.espaceLignes * std::max(0, m - 1)};
+        });
+        // Une grille se remplit depuis le haut : ses dernières rangées
+        // passent sous le bord du conteneur, où y est négatif (page scroll).
+        const double debord = vue.yMax;
+        vue.yMax = vue.bas;
+        vue.yMin = vue.bas - debord;
         auto etendue = [](const std::vector<double>& t, const int cases[2], double espace,
                           double& debut, double& longueur) {
             debut = longueur = 0;
@@ -764,12 +807,32 @@ void poserEnfants(const Controle* parent, double largeur, double hauteur,
             }
             places[e->identifiant] = r;
         }
+        // « The child components in the container must occupy a larger area
+        // than the container can display at one time » (page Panel). « If the
+        // container contains a grid layout manager, the Scrollable property
+        // of the container has no effect ».
+        bool grille = false;
+        Taille etendue;
+        for (const Controle* e : liste) {
+            grille = grille || e->genre == GenreControle::AppGrille;
+            if (!e->visible || e->genre == GenreControle::AppDialogue) continue;
+            const RectangleApp r = places[e->identifiant];
+            etendue.largeur = std::max(etendue.largeur, r.x + r.largeur);
+            etendue.hauteur = std::max(etendue.hauteur, r.y + r.hauteur);
+        }
+        vue = poserBarres(largeur, hauteur, etat.permis && !grille,
+                          [&](double, double) { return etendue; });
+    }
+    if (vues) {
+        arreterVue(vue, etat);
+        (*vues)[parent ? parent->identifiant : 0] = vue;
     }
     for (const Controle* e : liste)
         if (estConteneur(e->genre)) {
             const RectangleApp r = places[e->identifiant];
             const RectangleApp zone = zoneConteneur(*e, r.largeur, r.hauteur);
-            poserEnfants(e, zone.largeur, zone.hauteur, enfants, places);
+            poserEnfants(e, zone.largeur, zone.hauteur, enfants, places, e->app.defilement,
+                         vues);
         }
 }
 
@@ -802,11 +865,14 @@ RectangleApp zoneConteneur(const Controle& c, double largeur, double hauteur) {
 }
 
 std::map<int, RectangleApp> disposerControles(const std::vector<Controle>& controles,
-                                              double largeur, double hauteur) {
+                                              double largeur, double hauteur,
+                                              const EtatDefilement* fenetre,
+                                              std::map<int, VueDefilement>* vues) {
     Enfants enfants;
     for (const auto& c : controles) enfants[c.parent].push_back(&c);
     std::map<int, RectangleApp> places;
-    poserEnfants(nullptr, largeur, hauteur, enfants, places);
+    poserEnfants(nullptr, largeur, hauteur, enfants, places,
+                 fenetre ? *fenetre : EtatDefilement(), vues);
     return places;
 }
 
@@ -824,7 +890,9 @@ bool zoneInterieure(const Figure& f, int identifiant, double largeur, double hau
         id = c->parent;
     }
     std::map<int, RectangleApp> places;
-    if (f.application) places = disposerControles(f.controles, largeur, hauteur);
+    std::map<int, VueDefilement> vues;
+    if (f.application)
+        places = disposerControles(f.controles, largeur, hauteur, &f.defilement, &vues);
     bool visible = true;
     for (auto c = chaine.rbegin(); c != chaine.rend(); ++c) {
         RectangleApp r = zone;   // relatif au conteneur qui précède
@@ -839,6 +907,11 @@ bool zoneInterieure(const Figure& f, int identifiant, double largeur, double hau
             r = {p[0], p[1], p[2], p[3]};
         }
         const RectangleApp z = zoneConteneur(**c, r.largeur, r.hauteur);
+        if (f.application) {   // ce que montre celui qui le porte
+            const VueDefilement v = vues[(*c)->parent];
+            r.x -= v.x;
+            r.y -= v.y - v.bas;
+        }
         zone = {zone.x + r.x + z.x, zone.y + r.y + z.y, z.largeur, z.hauteur};
         visible = visible && (*c)->visible;
         if (parent && parent->genre == GenreControle::AppOnglets &&
@@ -1243,9 +1316,12 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     if (nom == "StyleConfigurations") return rendre(lireStyles(it, f, c));
     if (c.genre == GenreControle::AppTableau && lireTableau(f, c, nom, sortie)) return true;
     if (nom == "Children") {
-        // Les onglets, dans l'ordre où ils se présentent.
-        return rendre(
-            enfantsDuConteneur(f, c.identifiant, c.genre == GenreControle::AppOnglets));
+        // Les onglets, dans l'ordre où ils se présentent ; ce que porte une
+        // grille, du premier au dernier (l'exemple « Find All Visible UI
+        // Components » de la page isInScrollView).
+        return rendre(enfantsDuConteneur(f, c.identifiant,
+                                         c.genre == GenreControle::AppOnglets ||
+                                             c.genre == GenreControle::AppGrille));
     }
     if (nom == "Position" || nom == "InnerPosition" || nom == "OuterPosition")
         return rendre(positionApp(f, c, nom == "InnerPosition"));
@@ -1667,6 +1743,11 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (nom == "Visible") { c->visible = lireMarche(v, nom); return; }
     if (nom == "Enable") { c->actif = lireMarche(v, nom) ? "on" : "off"; return; }
     if (nom == "Tag") { c->etiquette = texteOuErreur(v, nom); return; }
+    if (nom == "Scrollable") {
+        c->app.defilement.permis = lireMarche(v, nom);
+        vals.autres[nom] = marche(c->app.defilement.permis);
+        return;
+    }
     if (nom == "UserData") { vals.donneesUtilisateur = v; return; }
     if (nom == "DeleteFcn") { vals.rappelSuppression = rappelOuErreur(v, nom); return; }
     if (nom == "BackgroundColor") {

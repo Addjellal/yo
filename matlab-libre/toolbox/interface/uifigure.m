@@ -15,6 +15,9 @@ function f = uifigure(varargin)
 %   CLOSE ALL ne la ferme pas (CLOSE ALL FORCE, oui) : on la désigne par
 %   sa poignée. FINDALL trouve ses composants, FINDOBJ non.
 %
+%   Scrollable à 'on' y met des barres quand ce qu'elle porte dépasse en
+%   haut ou à droite ; SCROLL la fait défiler.
+%
 %   Sans bureau, la fenêtre et ses composants gardent leur état et se
 %   manient par programme ; rien ne s'affiche.
 %
@@ -26,6 +29,6 @@ function f = uifigure(varargin)
 %      close(f)
 %
 %   Voir aussi UIGRIDLAYOUT, UIBUTTON, UILABEL, UIEDITFIELD, UIAXES,
-%   UIALERT, UIWAIT, FIGURE, CLOSE.
+%   UIALERT, UIWAIT, SCROLL, FIGURE, CLOSE.
     f = matlibre_uifigure(varargin{:});
 end

@@ -679,7 +679,26 @@ struct ColonneTableau {
     double taille = 0;
 };
 
+// Où en est un conteneur qui défile : « Scrollable » et le coin inférieur
+// gauche de ce qu'on voit, en pixels depuis le sien ; Y infini, le haut de ce
+// qu'il porte.
+struct EtatDefilement {
+    bool permis = false;
+    double x = 0, y = INFINITY;
+    // « scroll » l'augmente : le bureau obéit alors une fois.
+    unsigned commande = 0;
+    // Ce que les derniers « scroll » demandent à un texte, une liste, un
+    // arbre ou un tableau, le dernier portant le numéro COMMANDE : un bord
+    // ('t', 'b', 'l', 'r'), ou la ligne (le nœud) et la colonne à montrer.
+    struct Ordre {
+        char bord = 0;
+        int ligne = 0, colonne = 0;
+    };
+    std::vector<Ordre> ordres;
+};
+
 struct DonneesApp {
+    EtatDefilement defilement;
     std::string alignementVertical = "center";
     bool retourLigne = false;       // WordWrap
     bool editable = true;           // Editable
@@ -879,6 +898,7 @@ struct Figure {
     bool fermetureGeree = false;
     // Une fenêtre d'application, créée par « uifigure ».
     bool application = false;
+    EtatDefilement defilement;
     // « WindowState » : normal, maximized, minimized, fullscreen.
     std::string etatFenetre = "normal";
     // « SelectionType » : 'normal' pour un clic, 'open' pour un double-clic.

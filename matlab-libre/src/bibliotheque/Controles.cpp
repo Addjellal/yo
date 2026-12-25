@@ -796,6 +796,9 @@ void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::str
         else if (memeNom(simple, "ContextMenu")) {
             vals.autres[simple] = menuContexteOuErreur(v);
             c->app.menuContexte = !vals.autres[simple].estVide();
+        } else if (memeNom(simple, "Scrollable")) {
+            c->app.defilement.permis = lireMarche(v, simple);
+            vals.autres[simple] = marche(c->app.defilement.permis);
         } else
             vals.autres[simple] = v;
         return;
@@ -1015,6 +1018,11 @@ bool ecrireFigureInterface(Figure& f, const std::string& nom, const Valeur& v) {
                    "specify 'normal', 'maximized', 'minimized' or 'fullscreen'.");
         f.etatFenetre = t;
         vals.autres[n] = Valeur::texte(t);
+        return true;
+    }
+    if (n == "Scrollable") {
+        f.defilement.permis = lireMarche(v, n);
+        vals.autres[n] = marche(f.defilement.permis);
         return true;
     }
     vals.autres[n] = v;
@@ -1247,6 +1255,16 @@ void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
     }
     if (e.action == "context") {
         executerClicDroit(it, f, e);
+        return;
+    }
+    if (e.action == "scroll") {
+        // La barre d'un conteneur : aucun rappel, seule sa position change.
+        Controle* c = e.controle ? trouverControle(*f, e.controle) : nullptr;
+        if (e.valeur.size() == 2 && (c || !e.controle)) {
+            EtatDefilement& d = c ? c->app.defilement : f->defilement;
+            d.x = e.valeur[0];
+            d.y = e.valeur[1];
+        }
         return;
     }
     Controle* c = trouverControle(*f, e.controle);
@@ -1717,6 +1735,16 @@ FONCTION(fnDeclencherControle) {
         args[1].estTexte() && args[1].versTexte() == "context") {
         // Un clic droit : sur n'importe quel objet, figure et courbe comprises.
         executerEvenementControle(it, gesteClicDroit(it, p, {args.begin() + 2, args.end()}));
+        return {};
+    }
+    if (args.size() == 3 && args[1].estTexte() && args[1].versTexte() == "scroll") {
+        // La barre de défilement d'un conteneur, poussée jusqu'en [x y].
+        EvenementControle e;
+        e.figure = (int)p.champ("NumeroFigure").scal();
+        e.controle = p.aChamp("NumeroControle") ? (int)p.champ("NumeroControle").scal() : 0;
+        e.action = "scroll";
+        e.valeur = vecteur(args[2], "Value");
+        executerEvenementControle(it, e);
         return {};
     }
     if (estPoigneeFigure(p)) {

@@ -20,6 +20,8 @@
 
 #include "matlibre/Controles.h"
 
+class QScrollBar;
+class QWheelEvent;
 class VueFigure;
 
 class CoucheControles;
@@ -67,6 +69,16 @@ private:
         std::uint64_t revisionVue = ~0ULL;
         // Un champ dont l'utilisateur a changé le texte sans le valider.
         bool modifie = false;
+        // Le dernier « scroll » que ce composant a suivi.
+        unsigned defilementSuivi = 0;
+    };
+    // Un conteneur qui défile : où l'utilisateur l'a mis, ce qu'on en voit,
+    // et ses barres.
+    struct Glisse {
+        bool connue = false;
+        matlibre::EtatDefilement etat;
+        matlibre::VueDefilement vue;
+        QPointer<QScrollBar> verticale, horizontale;
     };
 
     QWidget* creer(const matlibre::Controle& c, QWidget* parent);
@@ -93,6 +105,12 @@ private:
     void poserAxesApp(const matlibre::Figure& figure);
     std::string fondDe(const matlibre::Controle& c, const std::string& figure) const;
     void disposerApp();
+    // Le défilement (Scrollable, scroll).
+    matlibre::EtatDefilement defilementVu(int conteneur, const matlibre::EtatDefilement& modele);
+    void poserBarres(int conteneur, QWidget* w, const QRect& zone);
+    void glisser(int conteneur);
+    bool rouler(QObject* objet, const QWheelEvent& e);
+    void suivreDefilement(Entree& e);
     void poserOngletsApp(Entree& e);
     void foyerNombre(QObject* objet, bool entre);
     void envoyerPassage(int identifiant, const QString& texte);
@@ -112,6 +130,8 @@ private:
     int figure_ = 0;
     bool application_ = false;   // une fenêtre d'« uifigure »
     std::map<int, Entree> entrees_;
+    std::map<int, Glisse> glisses_;   // la fenêtre porte le numéro 0
+    matlibre::EtatDefilement defilementFigure_;
     // Les nœuds des arbres : ils n'ont pas de widget, leur arbre les montre.
     std::vector<matlibre::Controle> noeuds_;
     std::map<int, QPointer<VueFigure>> vuesConteneurs_;

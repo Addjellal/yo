@@ -19,6 +19,7 @@
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QStyleOptionGroupBox>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -604,6 +605,7 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
 void CoucheControles::appliquer(const Figure& figure) {
     figure_ = figure.numero;
     application_ = figure.application;
+    defilementFigure_ = figure.defilement;
     std::set<int> presents;
     noeuds_.clear();
     for (const auto& c : figure.controles) {
@@ -617,6 +619,7 @@ void CoucheControles::appliquer(const Figure& figure) {
         if (!presents.count(it->first)) {
             oublier(it->second.widget);
             if (it->second.widget) it->second.widget->deleteLater();
+            glisses_.erase(it->first);
             it = entrees_.erase(it);
         } else {
             ++it;
@@ -649,6 +652,7 @@ void CoucheControles::appliquer(const Figure& figure) {
         if (it == entrees_.end()) continue;
         oublier(it->second.widget);
         if (it->second.widget) it->second.widget->deleteLater();
+        glisses_.erase(id);
         entrees_.erase(it);
     }
     // Création et mise à jour, dans l'ordre de création : le dernier créé
@@ -700,6 +704,8 @@ void CoucheControles::appliquer(const Figure& figure) {
         }
     } while (faits.size() != avant && faits.size() < figure.controles.size());
     disposer();
+    if (application_)
+        for (auto& kv : entrees_) suivreDefilement(kv.second);
     poserAxesApp(figure);
     poserAxesConteneurs(figure);
 }
@@ -731,6 +737,10 @@ bool CoucheControles::eventFilter(QObject* objet, QEvent* evenement) {
             default:
                 break;
         }
+    }
+    if (t == QEvent::Wheel && rouler(objet, *static_cast<QWheelEvent*>(evenement))) {
+        evenement->accept();   // sinon elle remonterait encore
+        return true;
     }
     if (t == QEvent::FocusIn) foyerNombre(objet, true);
     if (t == QEvent::FocusOut) {

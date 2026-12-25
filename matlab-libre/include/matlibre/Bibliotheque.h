@@ -45,6 +45,7 @@ void enregistrerControles(Interpreteur& it);
 void enregistrerComposantsApp(Interpreteur& it);
 void enregistrerMenusApp(Interpreteur& it);
 void enregistrerStylesApp(Interpreteur& it);
+void enregistrerDefilementApp(Interpreteur& it);
 void enregistrerArbreApp(Interpreteur& it);
 void enregistrerListeProprietes(Interpreteur& it);
 void enregistrerTests(Interpreteur& it);

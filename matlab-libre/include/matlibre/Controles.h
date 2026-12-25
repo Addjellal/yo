@@ -102,8 +102,23 @@ struct RectangleApp {
 // modèle (Position qu'on lit) et le bureau (le widget) passent tous deux
 // par ici : ils ne peuvent pas se contredire. Un rectangle vide ne se
 // montre pas.
+//
+// VUES reçoit ce que montre chaque conteneur, la fenêtre sous le numéro 0,
+// dont FENETRE dit le défilement.
+struct VueDefilement;
 std::map<int, RectangleApp> disposerControles(const std::vector<Controle>& controles,
-                                              double largeur, double hauteur);
+                                              double largeur, double hauteur,
+                                              const EtatDefilement* fenetre = nullptr,
+                                              std::map<int, VueDefilement>* vues = nullptr);
+// Ce qu'un conteneur montre de sa zone intérieure. Un enfant posé en (a, b)
+// se voit en (a - x, b - y + bas) dans cette zone.
+struct VueDefilement {
+    bool verticale = false, horizontale = false;   // ses barres
+    double x = 0, y = 0, largeur = 0, hauteur = 0;
+    double xMax = 0, yMin = 0, yMax = 0;           // jusqu'où x et y vont
+    double bas = 0;                                // la barre horizontale, dessous
+};
+const double BARRE_DEFILEMENT = 12;   // l'épaisseur d'une barre, en pixels
 // La zone où un conteneur de LARGEUR sur HAUTEUR pose ses enfants : sans son
 // bord, son titre, ou ses onglets.
 RectangleApp zoneConteneur(const Controle& c, double largeur, double hauteur);

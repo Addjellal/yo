@@ -18,10 +18,13 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScreen>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QTimer>
 #include <QUrl>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 
@@ -467,8 +470,17 @@ void CoucheControles::poserAxesApp(const Figure& figure) {
 // ce que ses enfants lui laissent, un onglet ne montre que la page choisie.
 void CoucheControles::disposerApp() {
     std::vector<Controle> modeles;
-    for (const auto& kv : entrees_) modeles.push_back(kv.second.modele);
-    const auto places = disposerControles(modeles, hote_->width(), hote_->height());
+    for (const auto& kv : entrees_) {
+        modeles.push_back(kv.second.modele);
+        EtatDefilement& d = modeles.back().app.defilement;
+        if (estConteneur(modeles.back().genre)) d = defilementVu(kv.first, d);
+    }
+    const EtatDefilement fenetre = defilementVu(0, defilementFigure_);
+    std::map<int, VueDefilement> vues;
+    const auto places =
+        disposerControles(modeles, hote_->width(), hote_->height(), &fenetre, &vues);
+    for (auto& g : glisses_) g.second.vue = vues[g.first];
+    poserBarres(0, hote_, hote_->rect());
     for (auto& kv : entrees_) {
         Entree& e = kv.second;
         if (!e.widget) continue;
@@ -482,7 +494,7 @@ void CoucheControles::disposerApp() {
         if (place == places.end()) continue;   // son parent n'est pas encore là
         const RectangleApp r = place->second;
         // La zone intérieure du parent, l'origine en haut à gauche.
-        double gauche = 0, haut = hote_->height();
+        QRectF zone(hote_->rect());
         bool choisi = true;
         auto parent = entrees_.find(c.parent);
         if (c.parent != 0 && parent != entrees_.end()) {
@@ -491,11 +503,13 @@ void CoucheControles::disposerApp() {
             const RectangleApp rp = placeParent->second;
             const RectangleApp z =
                 zoneConteneur(parent->second.modele, rp.largeur, rp.hauteur);
-            gauche = z.x;
-            haut = rp.hauteur - z.y;
+            zone = QRectF(z.x, rp.hauteur - z.y - z.hauteur, z.largeur, z.hauteur);
             if (c.genre == GenreControle::AppOnglet)
                 choisi = parent->second.modele.selection == c.identifiant;
         }
+        // Ce que montre ce parent : l'enfant glisse dessous.
+        const VueDefilement& vue = vues[c.parent];
+        const double gauche = zone.x() - vue.x, haut = zone.bottom() - vue.bas + vue.y;
         const int x0 = (int)std::lround(gauche + r.x), x1 = (int)std::lround(gauche + r.x + r.largeur);
         const int y0 = (int)std::lround(haut - r.y - r.hauteur), y1 = (int)std::lround(haut - r.y);
         QRect g(x0, y0, x1 - x0, y1 - y0);
@@ -524,8 +538,146 @@ void CoucheControles::disposerApp() {
         if (tient && e.widget->geometry() != g) e.widget->setGeometry(g);
         const bool montrer = c.visible && tient && choisi;
         if (e.widget->isHidden() == montrer) e.widget->setHidden(!montrer);
+        if (vue.verticale || vue.horizontale) {
+            // Ce qui dépasse ne couvre ni le bord, ni le titre, ni les barres.
+            const QRect vu = QRectF(zone.x(), zone.y(), vue.largeur, vue.hauteur).toRect();
+            const QRect reste = vu.intersected(g).translated(-g.topLeft());
+            e.widget->setMask(reste.isEmpty() ? QRegion(-2, -2, 1, 1) : QRegion(reste));
+        } else if (!e.widget->mask().isEmpty()) {
+            e.widget->clearMask();
+        }
+        if (estConteneur(c.genre) && glisses_.count(kv.first)) {
+            const RectangleApp z = zoneConteneur(c, r.largeur, r.hauteur);
+            poserBarres(kv.first, e.widget,
+                        QRectF(z.x, r.hauteur - z.y - z.hauteur, z.largeur, z.hauteur).toRect());
+        }
         poserOngletsApp(e);
     }
+}
+
+// --- le défilement -------------------------------------------------------------
+
+// Où en est un conteneur : là où l'utilisateur l'a mis, tant que « scroll »
+// ne demande pas autre chose.
+EtatDefilement CoucheControles::defilementVu(int conteneur, const EtatDefilement& modele) {
+    if (!modele.permis && !glisses_.count(conteneur)) return modele;
+    Glisse& g = glisses_[conteneur];
+    if (!g.connue || g.etat.commande != modele.commande) g.etat = modele;
+    g.connue = true;
+    g.etat.permis = modele.permis;
+    return g.etat;
+}
+
+// Les barres d'un conteneur dont la zone intérieure est ZONE, dans W.
+void CoucheControles::poserBarres(int conteneur, QWidget* w, const QRect& zone) {
+    const auto trouve = glisses_.find(conteneur);
+    if (trouve == glisses_.end() || !w) return;
+    Glisse& g = trouve->second;
+    const VueDefilement& v = g.vue;
+    auto poser = [&](QPointer<QScrollBar>& barre, Qt::Orientation sens, bool utile,
+                     const QRect& place, double etendue, double valeur, double page) {
+        if (!utile) {
+            if (barre) barre->hide();
+            return;
+        }
+        if (!barre) {
+            barre = new QScrollBar(sens, w);
+            barre->setObjectName(QStringLiteral("defilement_%1").arg(conteneur));
+            barre->setSingleStep(20);
+            connect(barre, &QScrollBar::valueChanged, this,
+                    [this, conteneur] { glisser(conteneur); });
+            w->installEventFilter(this);
+        }
+        const QSignalBlocker muet(barre);
+        barre->setRange(0, (int)std::lround(etendue));
+        barre->setPageStep((int)page);
+        barre->setValue((int)std::lround(valeur));
+        barre->setGeometry(place);
+        barre->show();
+        barre->raise();
+    };
+    const int epais = (int)BARRE_DEFILEMENT;
+    const int l = (int)std::lround(v.largeur), h = (int)std::lround(v.hauteur);
+    poser(g.verticale, Qt::Vertical, v.verticale, QRect(zone.x() + l, zone.y(), epais, h),
+          v.yMax - v.yMin, v.yMax - v.y, v.hauteur);
+    poser(g.horizontale, Qt::Horizontal, v.horizontale, QRect(zone.x(), zone.y() + h, l, epais),
+          v.xMax, v.x, v.largeur);
+}
+
+// L'utilisateur a bougé une barre : tout suit, et le modèle l'apprend.
+void CoucheControles::glisser(int conteneur) {
+    Glisse& g = glisses_[conteneur];
+    if (g.horizontale && g.vue.horizontale) g.etat.x = g.horizontale->value();
+    if (g.verticale && g.vue.verticale)
+        g.etat.y = g.verticale->value() == 0 ? INFINITY : g.vue.yMax - g.verticale->value();
+    EvenementControle e;
+    e.figure = figure_;
+    e.controle = conteneur;
+    e.action = "scroll";
+    e.enCours = true;   // la dernière place remplace celles qui attendent
+    e.valeur = {g.etat.x, g.etat.y};
+    disposer();
+    emit evenement(e);
+}
+
+// La molette fait défiler le conteneur qu'elle survole ; au bout, elle passe
+// à celui qui le porte.
+bool CoucheControles::rouler(QObject* objet, const QWheelEvent& e) {
+    for (auto& kv : glisses_) {
+        const auto entree = entrees_.find(kv.first);
+        QObject* w = kv.first == 0 ? hote_
+                     : entree == entrees_.end() ? nullptr : entree->second.widget.data();
+        if (w != objet) continue;
+        const Glisse& g = kv.second;
+        const QPoint crans = e.angleDelta();
+        const bool cote = crans.x() != 0 || (e.modifiers() & Qt::ShiftModifier);
+        QScrollBar* barre = cote ? g.horizontale : g.verticale;
+        if (!barre || !barre->isVisible()) return false;
+        const int avant = barre->value();
+        const int pas = crans.x() != 0 ? crans.x() : crans.y();
+        barre->setValue(avant - pas * 3 * barre->singleStep() / 120);
+        return barre->value() != avant;
+    }
+    return false;
+}
+
+// Un ordre de « scroll » à un texte, une liste, un arbre ou un tableau.
+static void obeir(QAbstractScrollArea* zone, const EtatDefilement::Ordre& o) {
+    QScrollBar *v = zone->verticalScrollBar(), *h = zone->horizontalScrollBar();
+    switch (o.bord) {
+        case 't': v->setValue(v->minimum()); return;
+        case 'b': v->setValue(v->maximum()); return;
+        case 'l': h->setValue(h->minimum()); return;
+        case 'r': h->setValue(h->maximum()); return;
+        default: break;
+    }
+    if (auto* a = qobject_cast<ArbreApp*>(zone)) {
+        // Sous un parent replié, un nœud ne se montre pas.
+        const QTreeWidgetItem* l = a->ligne(o.ligne);
+        for (auto* p = l ? l->parent() : nullptr; p; p = p->parent())
+            if (!p->isExpanded()) return;
+        if (l) a->scrollToItem(l);
+    } else if (auto* vue = qobject_cast<QAbstractItemView*>(zone)) {
+        const int gauche = h->value(), haut = v->value();
+        vue->scrollTo(vue->model()->index(std::max(0, o.ligne - 1), std::max(0, o.colonne - 1)));
+        if (!o.colonne) h->setValue(gauche);
+        if (!o.ligne) v->setValue(haut);
+    }
+}
+
+void CoucheControles::suivreDefilement(Entree& e) {
+    const EtatDefilement& d = e.modele.app.defilement;
+    if (!e.widget || estConteneur(e.modele.genre) || d.commande == e.defilementSuivi) return;
+    const std::size_t n = std::min<std::size_t>(d.commande - e.defilementSuivi, d.ordres.size());
+    e.defilementSuivi = d.commande;
+    // Un widget qui vient de naître n'a pas encore rangé ses lignes.
+    QTimer::singleShot(0, e.widget, [w = e.widget.data(),
+                                     ordres = std::vector<EtatDefilement::Ordre>(
+                                         d.ordres.end() - (std::ptrdiff_t)n, d.ordres.end())] {
+        if (auto* vue = qobject_cast<QAbstractItemView*>(w)) vue->doItemsLayout();
+        if (auto* zone = qobject_cast<QAbstractScrollArea*>(w))
+            for (const auto& o : ordres) obeir(zone, o);
+    });
 }
 
 // Les titres d'un groupe d'onglets, et celui qu'on voit.
@@ -600,7 +752,9 @@ bool CoucheControles::clicDroit(QWidget* w, const QPoint& ou) {
     }
     const QPoint dedans = p ? w->mapTo(p, ou) : ou;
     const QPoint figure = w->mapTo(hote_, ou);
-    const double x = figure.x(), y = hote_->height() - figure.y();
+    const auto fenetre = glisses_.find(0);
+    const VueDefilement vue = fenetre == glisses_.end() ? VueDefilement() : fenetre->second.vue;
+    const double x = figure.x() + vue.x, y = hote_->height() - figure.y() + vue.y - vue.bas;
     if (e != entrees_.end()) {
         clic.controle = e->first;
         const std::vector<double> lieu = lieuClic(e->first, dedans);
@@ -685,10 +839,17 @@ std::vector<double> CoucheControles::lieuClic(int identifiant, const QPoint& ou)
     const QPoint p = w->mapToParent(ou);
     const QWidget* pere = w->parentWidget();
     double gauche = 0, bas = pere ? pere->height() : 0;
+    // « If the figure is scrollable, the coordinates are measured from the
+    // lower-left corner of the scrollable area » (page Figure, CurrentPoint).
+    const auto glisse = glisses_.find(e->second.modele.parent);
+    if (glisse != glisses_.end()) {
+        gauche -= glisse->second.vue.x;
+        bas += glisse->second.vue.y - glisse->second.vue.bas;
+    }
     const auto parent = entrees_.find(e->second.modele.parent);
     if (pere && parent != entrees_.end()) {
         const RectangleApp z = zoneConteneur(parent->second.modele, pere->width(), pere->height());
-        gauche = z.x;
+        gauche += z.x;
         bas -= z.y;
     }
     const QPoint ecran = w->mapToGlobal(ou);

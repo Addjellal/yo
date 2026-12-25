@@ -22,6 +22,8 @@ struct Designe {
 };
 
 Designe designe(Interpreteur& it, const Valeur& p);
+// La figure de ce numéro ; une erreur si elle n'est plus là.
+std::shared_ptr<Figure> figureDuNumero(Interpreteur& it, int numero);
 std::string minuscules(std::string s);
 bool memeNom(const std::string& a, const char* b);
 extern const char* CLASSE_UIAXES;

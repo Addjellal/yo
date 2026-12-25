@@ -1171,13 +1171,25 @@ pas :
     clics droits, non le clic gauche sur un axe ou une courbe ;
   - les noms de classe d'`InteractionInformation` ne sont pas donnés
     (`matlab.ui.eventdata.TableInteraction`... ici, à vérifier).
+- **Défilement** (`Scrollable`, `scroll`, `isInScrollView`) :
+  - une barre mesure 12 pixels, prise sur ce que montre le conteneur ; une
+    piste `'1x'` d'une grille lui laisse sa place. Les pages n'en donnent
+    pas l'épaisseur ;
+  - un enfant invisible ne compte pas dans ce que le conteneur porte ;
+  - `isInScrollView` ne regarde que la place : ni `Visible`, ni l'onglet
+    choisi, ni les conteneurs autour ; un composant porté par un autre
+    conteneur, lui-même dans celui-ci, s'accepte ;
+  - `scroll` vers un composant fait le plus petit déplacement qui le
+    montre en entier (« scrolls to bring the component into view ») ;
+  - sans `Scrollable`, `scroll` ne fait rien et ne se plaint pas ;
+  - `scroll` vers un nœud dont un parent est replié ne le déplie pas ;
+  - le contenu garde sa place en haut quand il grandit et qu'on y était.
 - **`open`** ouvre les `.m`, `.mat`, `.fig` et `.html`, et passe les autres
   à `openxxx` ; les documents d'autres logiciels sont refusés.
 - **Absents** : `uicolorpicker`, `uihyperlink`, `uihtml`, `uiimage`,
-  `uitoolbar`, `uiprogressdlg`, `uistyle` ; `ClickedFcn` et
-  `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
-  données en pixels, les interprètes `'latex'` et `'tex'` ; le défilement
-  (`Scrollable` s'accepte, sans effet).
+  `uitoolbar`, `uiprogressdlg` ; `ClickedFcn` et `DoubleClickedFcn` (sauf
+  d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels, les
+  interprètes `'latex'` et `'tex'` (sauf dans un style).
 
 ### Graphique
 

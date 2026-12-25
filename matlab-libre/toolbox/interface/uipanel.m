@@ -28,6 +28,6 @@ function h = uipanel(varargin)
 %      numel(p.Children)               % 1
 %      close(f)
 %
-%   Voir aussi UICONTROL, UIBUTTONGROUP, UIFIGURE, UITABLE, UIAXES, AXES.
+%   Voir aussi UICONTROL, UIBUTTONGROUP, UIFIGURE, SCROLL, UIAXES, AXES.
     h = matlibre_uiconteneur('uipanel', varargin{:});
 end

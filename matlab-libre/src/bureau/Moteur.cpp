@@ -188,6 +188,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
     h = melanger(h, (std::uint64_t)f.bas);
     h = melanger(h, (std::uint64_t)f.placee);
     h = melanger(h, (std::uint64_t)f.revisionPlace);
+    h = melanger(h, (std::uint64_t)f.defilement.commande * 2 + f.defilement.permis);
     h = melangerTexte(h, f.nom);
     h = melangerTexte(h, f.outilSouris);
     h = melangerTexte(h, f.couleur);
@@ -338,6 +339,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melanger(h, (std::uint64_t)c.parent);
         h = melanger(h, (std::uint64_t)c.genre);
         h = melanger(h, c.revision);
+        h = melanger(h, (std::uint64_t)c.app.defilement.commande);
         h = melanger(h, (std::uint64_t)c.visible);
         h = melanger(h, (std::uint64_t)c.selection);
         h = melangerTexte(h, c.actif);
@@ -1584,7 +1586,9 @@ void Moteur::deposerGeste(std::function<void()> action) {
 }
 
 void Moteur::deposerEvenementControle(const EvenementControle& e) {
-    const std::pair<int, int> cle{e.figure, e.controle};
+    // Une barre de défilement et un changement de taille s'attendent à part.
+    const std::pair<int, int> cle{e.figure, e.action == "scroll" ? -1 - e.controle
+                                                                  : e.controle};
     auto geste = std::make_shared<EvenementControle>(e);
     {
         std::lock_guard<std::mutex> garde(verrouGestes_);
