@@ -159,6 +159,12 @@ std::size_t octetsPourUnites(const std::string& s, std::size_t n) {
     return k;
 }
 
+std::string debutUnites(const std::string& t, std::size_t i, std::size_t n) {
+    // Une unité tient au plus trois octets.
+    const std::string s = t.substr(i, 3 * std::min(n, t.size()) + 1);
+    return s.substr(0, octetsPourUnites(s, n));
+}
+
 Encodage encodageNomme(const std::string& nom) {
     std::string n;
     for (char c : nom)

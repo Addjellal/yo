@@ -195,7 +195,8 @@ std::string cadrer(const std::string& t, const std::string& drapeaux, const std:
                    const std::string& precision) {
     std::string r = t;
     if (!precision.empty())
-        r.resize(octetsPourUnites(r, (std::size_t)std::max(0, std::atoi(precision.c_str() + 1))));
+        r = versUtf8(versUnites(r).substr(
+            0, std::min(compterUnites(r), (std::size_t)std::max(0, std::atoi(precision.c_str() + 1)))));
     // Une étoile peut rendre une largeur négative : à gauche.
     const int l = std::atoi(largeur.c_str());
     const std::size_t n = compterUnites(r), voulue = (std::size_t)std::abs(l);
@@ -898,13 +899,6 @@ bool lireNombre(const std::string& s, std::size_t& i, char conversion,
     return true;
 }
 
-// Les N unités de T à partir de l'octet I, ou ce qu'il en reste.
-std::string debutDe(const std::string& t, std::size_t i, std::size_t n) {
-    // une unité tient au plus trois octets
-    const std::string s = t.substr(i, 3 * std::min(n, t.size()) + 1);
-    return s.substr(0, octetsPourUnites(s, n));
-}
-
 ResultatScan scannerTexte(const std::string& texte, const std::string& format,
                           std::size_t maximum) {
     ResultatScan r;
@@ -946,7 +940,7 @@ ResultatScan scannerTexte(const std::string& texte, const std::string& format,
             if (f >= format.size()) { echec = true; break; }
             char conversion = format[f++];
             if (conversion == 'c') {
-                const std::string pris = debutDe(texte, i, largeur == 0 ? 1 : largeur);
+                const std::string pris = debutUnites(texte, i, largeur == 0 ? 1 : largeur);
                 const std::size_t n = compterUnites(pris);
                 if (n < std::max<std::size_t>(largeur, 1)) { echec = true; break; }
                 if (!ignorer) {
@@ -961,7 +955,7 @@ ResultatScan scannerTexte(const std::string& texte, const std::string& format,
                 while (i < texte.size() && !std::isspace((unsigned char)texte[i])) ++i;
                 if (i == debut) { echec = true; break; }
                 std::string mot = texte.substr(debut, i - debut);
-                if (largeur != 0) mot = debutDe(mot, 0, largeur);
+                if (largeur != 0) mot = debutUnites(mot, 0, largeur);
                 i = debut + mot.size();
                 if (!ignorer) {
                     r.caracteres += mot;

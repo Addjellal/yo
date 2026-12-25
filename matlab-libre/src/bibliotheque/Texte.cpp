@@ -1801,10 +1801,7 @@ DonneesCompose donneesCompose(Interpreteur& it, const Valeur& v, bool seul) {
 
 Valeur caseCompose(const DonneesCompose& d, std::size_t ligne, std::size_t colonne) {
     if (d.v.classe != Classe::Caractere) return extraireElement(d.v, colonne * d.lignes + ligne);
-    std::string s;
-    for (std::size_t c = 0; c < d.v.nelem() / d.lignes; ++c)
-        s += (char)(unsigned char)d.v.re[c * d.lignes + ligne];
-    return Valeur::texte(s);
+    return Valeur::texte(ligneTexte(d.v, ligne));
 }
 
 // compose(txt) : « translates all escape-character sequences except for \\ and
@@ -1981,18 +1978,6 @@ std::string enMinuscules(std::string s) {
     return s;
 }
 
-// Combien d'octets tient le caractère UTF-8 qui commence en I ; un octet
-// qui n'en commence pas de valide compte seul.
-std::size_t longueurUtf8(const std::string& s, std::size_t i) {
-    const unsigned char c = (unsigned char)s[i];
-    const std::size_t l = c >= 0xF0 && c < 0xF8 ? 4 : c >= 0xE0 && c < 0xF0 ? 3
-                        : c >= 0xC0 && c < 0xE0 ? 2 : 1;
-    if (i + l > s.size()) return 1;
-    for (std::size_t k = 1; k < l; ++k)
-        if (((unsigned char)s[i + k] & 0xC0) != 0x80) return 1;
-    return l;
-}
-
 }  // namespace
 
 // matlab.lang.makeValidName : les blancs s'effacent et la minuscule qui les
@@ -2020,23 +2005,16 @@ std::string rendreNomValide(const std::string& entree, const std::string& rempla
     }
     if (s.empty() || !lettre(s[0])) s = prefixe + s;
     std::string r;
-    for (std::size_t i = 0; i < s.size();) {
-        const unsigned char c = (unsigned char)s[i];
-        if (lettre(s[i]) || (c >= '0' && c <= '9') || c == '_') {
-            r += s[i++];
+    for (const char16_t c : versUnites(s)) {
+        if (c < 128 && (lettre((char)c) || (c >= '0' && c <= '9') || c == '_')) {
+            r += (char)c;
             continue;
         }
-        // Un caractère hors ASCII tient sur plusieurs octets et n'est
-        // remplacé qu'une fois.
-        const std::size_t l = longueurUtf8(s, i);
-        unsigned code = l == 1 ? c : c & (0xFFu >> (l + 1));
-        for (std::size_t k = 1; k < l; ++k) code = (code << 6) | ((unsigned char)s[i + k] & 0x3Fu);
-        i += l;
         if (remplacement == "underscore") {
             r += '_';
         } else if (remplacement == "hex") {
             char tampon[16];
-            std::snprintf(tampon, sizeof tampon, "0x%02X", code);
+            std::snprintf(tampon, sizeof tampon, "0x%02X", (unsigned)c);
             r += tampon;
         }
     }

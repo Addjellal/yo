@@ -274,7 +274,7 @@ function t = sansMiseEnForme(t)
             n = str2double(c);
         end
         % protégée : &#38;lt; dit « &lt; », non « < »
-        lettre = strrep(utf8(n), '&', '&amp;');
+        lettre = strrep(caractere(n), '&', '&amp;');
         t = [t, lettre, morceaux{k + 1}]; %#ok<AGROW>
     end
     t = strrep(t, '&nbsp;', ' ');
@@ -308,19 +308,16 @@ function t = sansMorceaux(t, debut, fin)
     end
 end
 
-% Le caractère de numéro N, dans l'encodage des textes de la session.
-function t = utf8(n)
+% Le caractère de numéro N.
+function t = caractere(n)
     if ~(n >= 1 && n <= 1114111)
         t = '';
-    elseif n < 128
-        t = char(n);
-    elseif n < 2048
-        t = char([192 + floor(n / 64), 128 + mod(n, 64)]);
     elseif n < 65536
-        t = char([224 + floor(n / 4096), 128 + mod(floor(n / 64), 64), 128 + mod(n, 64)]);
+        t = char(n);
     else
-        t = char([240 + floor(n / 262144), 128 + mod(floor(n / 4096), 64), ...
-                  128 + mod(floor(n / 64), 64), 128 + mod(n, 64)]);
+        % Hors du plan de base : deux unités UTF-16.
+        n = n - 65536;
+        t = char([55296 + floor(n / 1024), 56320 + mod(n, 1024)]);
     end
 end
 

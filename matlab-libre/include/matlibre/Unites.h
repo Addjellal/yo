@@ -33,6 +33,8 @@ std::string versUtf8(const char16_t* u, std::size_t n);
 inline std::string versUtf8(const std::u16string& u) { return versUtf8(u.data(), u.size()); }
 // Combien d'octets tiennent les N premières unités de S.
 std::size_t octetsPourUnites(const std::string& s, std::size_t n);
+// Les N unités de T à partir de l'octet I, ou ce qu'il en reste.
+std::string debutUnites(const std::string& t, std::size_t i, std::size_t n);
 // Le texte T suivi du code (d'une unité, ou d'un caractère entier).
 void ajouterCode(std::string& t, unsigned long code);
 // Deux moitiés qui se suivent, écrites chacune sur trois octets, font un
