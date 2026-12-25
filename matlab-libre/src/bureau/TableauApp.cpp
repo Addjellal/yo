@@ -350,6 +350,7 @@ void TableauApp::resizeEvent(QResizeEvent* e) {
 
 void TableauApp::mousePressEvent(QMouseEvent* e) {
     enfonce_ = e->button() == Qt::LeftButton;
+    pressee_ = enfonce_ ? indexAt(e->position().toPoint()) : QModelIndex();
     // Un clic droit ouvre un menu, il ne choisit pas.
     if (e->button() != Qt::RightButton) QTableWidget::mousePressEvent(e);
 }
@@ -360,8 +361,10 @@ void TableauApp::mouseReleaseEvent(QMouseEvent* e) {
     enfonce_ = false;
     if (change_) direSelection();
     change_ = false;
-    const QModelIndex ou = indexAt(e->position().toPoint());
-    if (!ou.isValid() || ou != currentIndex()) return;
+    // Un glissé choisit des cases ; il n'actionne pas celle où il finit.
+    const QModelIndex ou = indexAt(e->position().toPoint()), debut = pressee_;
+    pressee_ = QModelIndex();
+    if (!ou.isValid() || ou != debut || ou != currentIndex()) return;
     if (styleCase(ou.row(), ou.column()).interprete == "html") {
         const auto* pinceau = static_cast<const PinceauCases*>(itemDelegate());
         QStyleOptionViewItem o;

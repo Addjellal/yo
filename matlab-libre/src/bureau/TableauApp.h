@@ -53,4 +53,5 @@ private:
     std::map<int, int> tirees_;   // les largeurs que l'utilisateur a prises
     bool place_ = false;          // les largeurs changent du fait du programme
     bool enfonce_ = false, change_ = false;
+    QPersistentModelIndex pressee_;   // la case où le bouton s'est enfoncé
 };

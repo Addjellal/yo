@@ -40,6 +40,13 @@ std::string classeDe(const Valeur& v) {
     return v.classe == Classe::Objet ? v.nomObjet : std::string(nomClasse(v.classe));
 }
 
+// Un objet qu'une cellule de Data montre par son texte.
+bool estDateOuCategorie(const Valeur& v) {
+    return v.classe == Classe::Objet &&
+           (v.nomObjet == "datetime" || v.nomObjet == "duration" ||
+            v.nomObjet == "calendarDuration" || v.nomObjet == "categorical");
+}
+
 bool estNombre(const Valeur& v) { return v.estNumerique() && v.estScalaire(); }
 
 // Un nombre comme la fenêtre de commande l'écrit seul.
@@ -211,6 +218,8 @@ void refaireCases(Interpreteur& it, Figure& f, int identifiant) {
                 const bool connue = e.estTexte() || e.estChaine() || e.estNumerique() ||
                                     e.classe == Classe::Logique || e.estVide();
                 if (table && k < genres.size() && genres[k] == 'f') vue.sorte = 'f';
+                else if (e.nelem() == 1 && estDateOuCategorie(e))
+                    vue = {it.appeler("char", {e}, 1).at(0).versTexte(), 'f'};
                 else if (!simple || !connue) {
                     // Une matrice, une structure... : sa taille et sa classe.
                     std::string t;
