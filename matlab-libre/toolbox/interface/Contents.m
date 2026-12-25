@@ -46,6 +46,9 @@
 %   open           - Ouvre un menu contextuel, ou un fichier
 %   uiimage        - Image, à montrer ou à cliquer
 %   uihyperlink    - Lien vers une page
+%   uitoolbar      - Barre d'outils en haut d'une figure
+%   uipushtool     - Bouton d'une barre d'outils
+%   uitoggletool   - Bouton à deux états d'une barre d'outils
 %   uigauge        - Cadran
 %   uilamp         - Voyant
 %

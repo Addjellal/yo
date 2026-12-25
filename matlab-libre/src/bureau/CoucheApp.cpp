@@ -295,8 +295,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
             auto* b = static_cast<QAbstractButton*>(w);
             b->setText(sansRaccourci(lignesDe(c)));
             if (b->isCheckable()) b->setChecked(!c.valeur.empty() && c.valeur[0] != 0);
-            const QPixmap image =
-                c.icone.empty() ? QPixmap() : QPixmap(QString::fromStdString(c.icone));
+            const QPixmap image = imageDe(c);
             b->setIcon(image.isNull() ? QIcon() : QIcon(image));
             break;
         }

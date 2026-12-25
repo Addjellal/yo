@@ -14,6 +14,7 @@ class QTimer;
 #include "VueFigure.h"
 
 class CoucheControles;
+class BarresFigure;
 class MenusFigure;
 class QMenu;
 
@@ -27,6 +28,7 @@ public:
     VueFigure* vue() const { return vue_; }
     CoucheControles* controles() const { return couche_; }
     MenusFigure* menus() const { return menus_; }
+    BarresFigure* barres() const { return barres_; }
 
 signals:
     void fermee(int numero);
@@ -58,6 +60,10 @@ private:
     MenusFigure* menus_;
     QMenu* fichier_;
     void poserMenus(const matlibre::Figure& f);
+    BarresFigure* barres_;   // les barres d'outils du programme
+    void poserBarres(const matlibre::Figure& f);
+    // La fenêtre grandit de PIXELS : une barre se prend hors de Position.
+    void grandir(int pixels);
     VueFigure::Outil outil_ = VueFigure::Outil::Aucun;   // celui qui est coché
     QToolBar* barre_ = nullptr;
     QToolBar* outils_ = nullptr;

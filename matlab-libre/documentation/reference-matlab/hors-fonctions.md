@@ -1120,9 +1120,9 @@ diffère, ou que ces pages ne disent pas :
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
 `uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
 `uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
-`uimenu`, `uicontextmenu`, `open`, `uiimage`, `uihyperlink`, `uialert` et
-`uiconfirm` suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que
-ces pages ne disent pas :
+`uimenu`, `uicontextmenu`, `open`, `uiimage`, `uihyperlink`, `uitoolbar`,
+`uipushtool`, `uitoggletool`, `uialert` et `uiconfirm` suivent les pages de
+MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1276,6 +1276,20 @@ ces pages ne disent pas :
     texte ;
   - seules s'ouvrent les adresses `http:`, `https:`, `file:` et `mailto:`,
     celles que montrent les pages ; le rappel part dans tous les cas.
+- **Barres d'outils** (`uitoolbar`, `uipushtool`, `uitoggletool`) :
+  - changer `State` par programme lance `OnCallback` ou `OffCallback`, à la
+    lettre de « Changing the state causes the appropriate OnCallback or
+    OffCallback function to execute » ; la même page dit ailleurs « when a
+    user turns the toggle tool on ». Un outil qui naît enfoncé ne lance rien ;
+  - un clic lance `OnCallback` ou `OffCallback`, puis `ClickedCallback` : la
+    page ne donne pas d'ordre, ni les données d'événement (`EventName` vaut
+    `'Action'`, à vérifier) ;
+  - sans parent, un outil va dans la première barre de la figure courante ;
+  - la bordure d'un outil sans image, et la couleur de la barre, sont à nous ;
+  - la barre se prend hors de `Position`, comme un menu ;
+  - le menu contextuel d'un outil s'ouvre au bord de la zone de dessin, sous
+    les barres ;
+  - `HitTest` se garde sans effet.
 - **Défilement** (`Scrollable`, `scroll`, `isInScrollView`) :
   - une barre mesure 12 pixels, prise sur ce que montre le conteneur ; une
     piste `'1x'` d'une grille lui laisse sa place. Les pages n'en donnent
@@ -1294,9 +1308,10 @@ ces pages ne disent pas :
   sans extension aussi (la page n'en dit rien). `open(cm,x,y)` compte ses
   pixels comme le `CurrentPoint` de son exemple : depuis le bas de ce qui
   défile, si la fenêtre défile.
-- **Absents** : `uicolorpicker`, `uihtml`, `uitoolbar`, `uiprogressdlg` ; `ClickedFcn` et `DoubleClickedFcn` (sauf
-  d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels, les
-  interprètes `'latex'` et `'tex'` (sauf dans un style).
+- **Absents** : `uicolorpicker`, `uihtml`, `uiprogressdlg` ; `ClickedFcn`
+  et `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
+  données en pixels à un nœud d'arbre ou à un style, les interprètes
+  `'latex'` et `'tex'` (sauf dans un style).
 
 ### Graphique
 

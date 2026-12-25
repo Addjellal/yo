@@ -72,6 +72,22 @@ std::shared_ptr<const PixelsApp> pixelsOuErreur(const Valeur& v, const std::stri
     return image;
 }
 
+void poserIcone(Interpreteur& it, Controle& c, const Valeur& v, const std::string& nom) {
+    if (v.estTexte() || v.estChaine()) {
+        const std::string source = v.versTexte(), fichier = fichierImage(it, source);
+        c.icone = fichier.empty() ? source : fichier;
+        c.app.pixels.reset();
+        return;
+    }
+    if (v.estVide() ? !v.estNumerique() : v.dims.size() != 3)
+        erreur("MATLAB:hg:InvalidProperty",
+               "Invalid value for '" + nom + "' property: specify " +
+                   (nom == "CData" ? "" : "an image file or ") +
+                   "an m-by-n-by-3 truecolor image array.");
+    c.app.pixels = v.estVide() ? nullptr : pixelsOuErreur(v, nom);
+    c.icone.clear();
+}
+
 std::string fichierImage(Interpreteur& it, const std::string& nom) {
     namespace fs = std::filesystem;
     const std::string trouve = fichierSurChemin(it, nom);

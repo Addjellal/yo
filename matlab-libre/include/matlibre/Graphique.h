@@ -640,7 +640,7 @@ enum class GenreControle {
     AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
     AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppArbre, AppNoeud,
     AppDate, AppMolette, AppSelecteur, AppMenu, AppContexte, AppImage, AppLien,
-    AppDialogue
+    AppBarre, AppOutil, AppOutilBascule, AppDialogue
 };
 
 // Une ligne ou une colonne d'un « uigridlayout » : une part de la place
@@ -781,8 +781,8 @@ struct DonneesApp {
     bool deplie = false;
     int coche = 0;
     bool suppression = false;       // le nœud s'en va, avec les siens
-    // Un « uimenu » : son rang parmi ses frères est dans RANG, Checked dans
-    // COCHE. Un « uicontextmenu » : RANG compte ses ouvertures, VISIBLE dit
+    // Un « uimenu », un outil d'« uitoolbar » : son rang parmi ses frères est
+    // dans RANG ; Checked d'un menu dans COCHE. Un « uicontextmenu » : RANG compte ses ouvertures, VISIBLE dit
     // s'il est ouvert, et POSITION où, dans la figure.
     std::string raccourci;          // Accelerator
     bool separateur = false;        // Separator

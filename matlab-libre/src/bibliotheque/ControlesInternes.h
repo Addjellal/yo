@@ -150,10 +150,23 @@ bool gesteDate(Interpreteur& it, Controle& c, const EvenementControle& e);
 // Les jours que porte V si c'est une date, pour simuler ce geste.
 std::vector<double> joursChoisis(Interpreteur& it, const Valeur& v);
 
+// --- de BarresApp.cpp : « uitoolbar » et ses outils ------------------------
+
+bool estOutil(GenreControle g);
+// Une barre d'outils ou un outil.
+bool estDeBarre(GenreControle g);
+bool lireBarre(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireBarre(Interpreteur& it, Figure& f, int identifiant, const std::string& nom,
+                 const Valeur& v);
+void executerEvenementBarre(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                            const EvenementControle& e);
+
 // --- de ImagesApp.cpp : « uiimage » et « uihyperlink » ---------------------
 
 // Les pixels d'un tableau d'image, en couleurs ou en gris.
 std::shared_ptr<const PixelsApp> pixelsOuErreur(const Valeur& v, const std::string& nom);
+// L'icône de C : un fichier, un nom d'icône, un tableau M×N×3, ou rien.
+void poserIcone(Interpreteur& it, Controle& c, const Valeur& v, const std::string& nom);
 // Le chemin entier d'un fichier d'image, cherché aussi sur le chemin de
 // recherche ; vide s'il n'existe pas.
 std::string fichierImage(Interpreteur& it, const std::string& nom);
@@ -174,6 +187,9 @@ void accueillirMenu(Figure& f, int identifiant);
 std::string ancienNomMenu(GenreControle g, const std::string& nom);
 bool lireMenu(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie);
 bool ecrireMenu(Figure& f, int identifiant, const std::string& nom, const Valeur& v);
+// Children d'un menu ou d'une barre d'outils : les mêmes enfants, rangés
+// autrement.
+void reordonnerEnfants(Figure& f, int parent, const Valeur& v);
 // Le menu contextuel IDENTIFIANT s'en va : aucun objet ne le désigne plus.
 void oublierMenu(Interpreteur& it, int figure, int identifiant);
 void executerEvenementMenu(Interpreteur& it, const std::shared_ptr<Figure>& f,

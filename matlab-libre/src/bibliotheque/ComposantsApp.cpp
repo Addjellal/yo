@@ -57,6 +57,11 @@ const double BLANC[3] = {1, 1, 1}, NOIR[3] = {0, 0, 0};
     " Limits MajorTickLabels MajorTickLabelsMode MajorTicks MajorTicksMode MinorTicks" \
     " MinorTicksMode"
 
+#define PROPRIETES_OUTIL \
+    "BeingDeleted BusyAction CData ClickedCallback ContextMenu CreateFcn DeleteFcn Enable" \
+    " HandleVisibility HitTest Icon Interruptible Parent Separator Tag Tooltip Type UserData" \
+    " Visible"
+
 struct ModeleApp {
     GenreControle genre;
     const char* variante;
@@ -224,6 +229,14 @@ const ModeleApp MODELES[] = {
      {100, 100, 70, 22},
      "BackgroundColor HorizontalAlignment HyperlinkClickedFcn Label Text URL VerticalAlignment"
      " VisitedColor WordWrap" PROPRIETES_TEXTE PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppBarre, "", "uitoolbar", "matlab.ui.container.Toolbar", {0, 0, 0, 0},
+     "BackgroundColor BeingDeleted BusyAction Children ContextMenu CreateFcn DeleteFcn"
+     " HandleVisibility HitTest Interruptible Parent Tag Type UserData Visible"},
+    {GenreControle::AppOutil, "", "uipushtool", "matlab.ui.container.toolbar.PushTool",
+     {0, 0, 0, 0}, PROPRIETES_OUTIL},
+    {GenreControle::AppOutilBascule, "", "uitoggletool",
+     "matlab.ui.container.toolbar.ToggleTool", {0, 0, 0, 0},
+     PROPRIETES_OUTIL " OffCallback OnCallback State"},
     {GenreControle::AppMenu, "", "uimenu", "matlab.ui.container.Menu", {0, 0, 0, 0},
      "Accelerator BeingDeleted BusyAction Checked Children ContextMenu CreateFcn DeleteFcn"
      " Enable ForegroundColor HandleVisibility Interruptible MenuSelectedFcn Parent Separator"
@@ -258,6 +271,8 @@ std::vector<std::string> motsDe(const char* texte) {
 std::string nomPropriete(const Controle& c, const std::string& nom) {
     for (const auto& mot : motsDe(modeleDe(c).proprietes))
         if (memeNom(nom, mot.c_str())) return mot;
+    // « TooltipString — Tooltip (not recommended) » (page PushTool).
+    if (estOutil(c.genre) && memeNom(nom, "TooltipString")) return "Tooltip";
     return estMenu(c.genre) ? ancienNomMenu(c.genre, nom) : "";
 }
 
@@ -997,6 +1012,10 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
         case GenreControle::AppNoeud: return {"Text", "Icon", "NodeData"};
         case GenreControle::AppMenu: return {"Text", "MenuSelectedFcn", "Accelerator"};
         case GenreControle::AppContexte: return {"ContextMenuOpeningFcn", "Children"};
+        case GenreControle::AppBarre: return {"Children", "Visible"};
+        case GenreControle::AppOutil: return {"Icon", "Tooltip", "ClickedCallback"};
+        case GenreControle::AppOutilBascule:
+            return {"State", "Icon", "Tooltip", "ClickedCallback", "OnCallback", "OffCallback"};
         case GenreControle::AppDate:
             return {"Value", "DisplayFormat", "Limits", "ValueChangedFcn", "Position"};
         case GenreControle::AppImage: return {"ImageSource", "ImageClickedFcn", "Position"};
@@ -1031,6 +1050,13 @@ void exigerParentApp(GenreControle genre, const Controle* parent) {
                      : "The parent of a Menu must be a Figure, a Menu, or a ContextMenu.");
     if (genre == GenreControle::AppContexte && parent)
         erreur("MATLAB:hg:InvalidParent", "The parent of a ContextMenu must be a Figure.");
+    const bool barre = parent && parent->genre == GenreControle::AppBarre;
+    if (estOutil(genre) != barre)
+        erreur("MATLAB:hg:InvalidParent",
+               barre ? "A Toolbar can only be the parent of a PushTool or a ToggleTool."
+                     : "The parent of a PushTool or a ToggleTool must be a Toolbar.");
+    if (genre == GenreControle::AppBarre && parent)
+        erreur("MATLAB:hg:InvalidParent", "The parent of a Toolbar must be a Figure.");
     const bool groupe = parent && parent->genre == GenreControle::GroupeBoutons;
     if (genre == GenreControle::AppArbre && groupe)
         erreur("MATLAB:hg:InvalidParent",
@@ -1049,7 +1075,7 @@ void accueillirApp(Figure& f, int identifiant) {
         accueillirNoeud(f, identifiant);
         return;
     }
-    if (estMenu(c->genre)) {
+    if (estMenu(c->genre) || estDeBarre(c->genre)) {
         accueillirMenu(f, identifiant);
         return;
     }
@@ -1320,6 +1346,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
     if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
     if (estMenu(c.genre) && lireMenu(f, c, nom, sortie)) return true;
+    if (estDeBarre(c.genre) && lireBarre(f, c, nom, sortie)) return true;
     if (estImageOuLien(c.genre) && lireImageLien(c, nom, sortie)) return true;
     if (nom == "StyleConfigurations") return rendre(lireStyles(it, f, c));
     if (c.genre == GenreControle::AppTableau && lireTableau(f, c, nom, sortie)) return true;
@@ -1676,7 +1703,8 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (nom.empty())
         erreur("MATLAB:hg:InvalidProperty", "Unrecognized property '" + demande +
                                                 "' for class '" + nomCourtApp(*c) + "'.");
-    if (nom == "Type" || (nom == "Children" && !estMenu(c->genre)) || nom == "BeingDeleted" ||
+    const bool rangeable = estMenu(c->genre) || c->genre == GenreControle::AppBarre;
+    if (nom == "Type" || (nom == "Children" && !rangeable) || nom == "BeingDeleted" ||
         nom == "Group" || nom == "TightInset" || nom == "StyleConfigurations")
         lectureSeule(nom);
     ValeursControle& vals = valeursDe(f, identifiant);
@@ -1685,6 +1713,7 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (c->genre == GenreControle::AppArbre && ecrireArbre(f, identifiant, nom, v)) return;
     if (c->genre == GenreControle::AppDate && ecrireDate(it, f, *c, nom, v)) return;
     if (estMenu(c->genre) && ecrireMenu(f, identifiant, nom, v)) return;
+    if (estDeBarre(c->genre) && ecrireBarre(it, f, identifiant, nom, v)) return;
     if (estImageOuLien(c->genre) && ecrireImageLien(it, f, *c, nom, v)) return;
     if (c->genre == GenreControle::AppTableau && ecrireTableau(it, f, identifiant, nom, v))
         return;
@@ -2045,9 +2074,7 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
         return;
     }
     if (nom == "Icon") {
-        // Un nom de fichier ou d'icône prédéfinie ; une image donnée par ses
-        // pixels se garde mais ne se montre pas encore.
-        c->icone = v.estTexte() || v.estChaine() ? v.versTexte() : std::string();
+        poserIcone(it, *c, v, nom);
         vals.autres[nom] = v;
         return;
     }
@@ -2304,6 +2331,10 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
         executerEvenementTableau(it, f, e);
         return;
     }
+    if (estDeBarre(c->genre)) {
+        executerEvenementBarre(it, f, e);
+        return;
+    }
     if (estImageOuLien(c->genre)) {
         executerEvenementImageLien(it, f, e);
         return;
@@ -2546,6 +2577,8 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             break;
         case GenreControle::AppRadio: c.chaine = {"Radio Button"}; break;
         case GenreControle::AppEtiquette: c.chaine = {"Label"}; break;
+        case GenreControle::AppOutil:
+        case GenreControle::AppOutilBascule:
         case GenreControle::AppImage: c.alignement = "center"; break;
         case GenreControle::AppLien: c.chaine = {"Hyperlink"}; break;
         case GenreControle::AppCase: c.chaine = {"Check Box"}; break;
@@ -2608,9 +2641,10 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
 // quelles valeurs sont permises d'abord, la valeur ensuite. MATLAB accepte
 // « uidropdown('Value','b','Items',{'a','b'}) » dans un ordre ou l'autre.
 int rangEcriture(const std::string& nom) {
-    static const char* premiers[] = {"Data", "SelectionType", "Orientation", "DisplayFormat",
-                                     "Editable", "Multiselect", "AllowEmpty", "Items",
-                                     "ItemsData", "CharacterLimits", "Limits",
+    // State d'abord : à la création, il n'y a pas encore de rappel à lancer.
+    static const char* premiers[] = {"State", "Data", "SelectionType", "Orientation",
+                                     "DisplayFormat", "Editable", "Multiselect", "AllowEmpty",
+                                     "Items", "ItemsData", "CharacterLimits", "Limits",
                                      "LowerLimitInclusive", "UpperLimitInclusive"};
     static const char* derniers[] = {"RoundFractionalValues", "Value", "ValueIndex",
                                      "Selection"};
@@ -2691,10 +2725,12 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
     int groupeNeuf = 0;
     const bool ordinaire = modele.genre == GenreControle::AppOnglets ||
                            modele.genre == GenreControle::AppOnglet ||
-                           modele.genre == GenreControle::AppTableau || estMenu(modele.genre);
+                           modele.genre == GenreControle::AppTableau || estMenu(modele.genre) ||
+                           estDeBarre(modele.genre);
     if (!f) {
-        // Sans parent, uitab, uitabgroup, uitable et les menus vont dans la figure
-        // courante ; les autres créent leur fenêtre.
+        // Sans parent, uitab, uitabgroup, uitable, les menus et les barres
+        // d'outils vont dans la figure courante ; les autres créent leur
+        // fenêtre.
         const std::size_t avant = it.figures.size();
         f = ordinaire ? figureCourante(it) : nouvelleFenetre(it);
         if (it.figures.size() > avant) defaire.figure = f->numero;
@@ -2705,6 +2741,15 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
                 {poigneeFigure(f->numero)});
             prendreParent(groupe);
             groupeNeuf = parent;
+        }
+        if (estOutil(modele.genre)) {
+            // La barre de la figure courante, ou une neuve (page uipushtool).
+            for (const auto& c : f->controles)
+                if (c.genre == GenreControle::AppBarre && !parent) parent = c.identifiant;
+            if (!parent) {
+                prendreParent(creerComposant(it, "uitoolbar", {poigneeFigure(f->numero)}));
+                groupeNeuf = parent;
+            }
         }
     }
     if (!f->application && !ordinaire)
