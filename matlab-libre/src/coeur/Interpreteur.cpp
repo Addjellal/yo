@@ -2394,12 +2394,14 @@ std::vector<NoeudPtr> Interpreteur::ciblesChamp(const NoeudPtr& cible) {
     const Valeur* p = trouverVariable(cible->enfants[0]->texte);
     if (p && !champParElement(*p)) return {};
     const auto& args = cible->acces[0].args;
-    // « s(:).champ » : autant que d'éléments, qu'il faut donc connaître.
-    if (!p)
-        for (const auto& a : args)
-            if (a && a->type == TypeN::DeuxPointsSeul) return {};
     const std::vector<Valeur> idx = evaluerIndices(args, p, 0, (int)args.size());
     if (idx.empty()) return {};
+    for (const Valeur& i : idx) {
+        // Un indice qui n'en est pas un : l'écriture ordinaire le refuse.
+        if (!i.estNumerique() && !i.estTexte() && i.classe != Classe::Logique) return {};
+        // « s(:).champ » : autant que d'éléments, qu'il faut donc connaître.
+        if (!p && i.estTexte() && i.versTexte() == ":") return {};
+    }
     std::vector<std::vector<double>> rangs(idx.size());
     std::size_t total = 1;
     for (std::size_t d = 0; d < idx.size(); ++d) {
@@ -2434,6 +2436,32 @@ std::vector<NoeudPtr> Interpreteur::ciblesChamp(const NoeudPtr& cible) {
         cibles.push_back(une);
     }
     return cibles;
+}
+
+// Vrai si tous les noms que N mentionne passent ADMIS.
+static bool tousLesNoms(const NoeudPtr& n, const std::function<bool(const std::string&)>& admis) {
+    if (!n) return true;
+    if (n->type == TypeN::Anonyme || n->type == TypeN::PoigneeNom) return false;
+    if (n->type == TypeN::Ident && !admis(n->texte)) return false;
+    auto tous = [&](const std::vector<NoeudPtr>& liste) {
+        return std::all_of(liste.begin(), liste.end(),
+                           [&](const NoeudPtr& e) { return tousLesNoms(e, admis); });
+    };
+    return tous(n->enfants) && std::all_of(n->rangees.begin(), n->rangees.end(), tous) &&
+           std::all_of(n->acces.begin(), n->acces.end(),
+                       [&](const ElementAcces& e) { return tous(e.args); });
+}
+
+// Écrit R, à partir de PRIS, dans CIBLES, les éléments d'une même variable :
+// elle n'est lue et rangée qu'une fois.
+void Interpreteur::affecterElements(const std::vector<NoeudPtr>& cibles,
+                                    const std::vector<Valeur>& r, std::size_t& pris) {
+    const std::string& nom = cibles.front()->enfants[0]->texte;
+    const Valeur* p = trouverVariable(nom);
+    Valeur courante = p ? *p : Valeur::vide();
+    for (const NoeudPtr& une : cibles)
+        courante = affecterIndex(std::move(courante), une->acces, 0, r[pris++], false);
+    ecrireVariable(nom, std::move(courante));
 }
 
 // Vrai si « p(k).champ = v » s'écrit élément par élément : une structure, un
@@ -2602,7 +2630,7 @@ void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
     else
         courante = Valeur::vide();
     // « m(3) = missing » crée un tableau de valeurs manquantes.
-    if (!p && estMissing(v) && !cible->acces.empty() && cible->acces[0].genre == '(') {
+    if (!p && estMissing(v) && cible->acces.size() == 1 && cible->acces[0].genre == '(') {
         courante = v;
         courante.dims = {0, 0};
     }
@@ -2827,11 +2855,25 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // cible par élément.
             std::vector<std::vector<NoeudPtr>> parElement(n->cibles.size());
             bool eclatees = false;
-            if (n->drapeau && !suppression)
+            if (n->drapeau && !suppression) {
+                // « [n, s(n).a] = f() » : N n'existe qu'à son tour.
+                std::set<std::string> aVenir;
                 for (std::size_t k = 0; k < n->cibles.size(); ++k) {
-                    parElement[k] = ciblesChamp(n->cibles[k]);
+                    const NoeudPtr& c = n->cibles[k];
+                    if (c->type == TypeN::Ident) {
+                        if (!existeVariable(c->texte)) aVenir.insert(c->texte);
+                    } else if (c->type != TypeN::Acces || c->acces.empty() ||
+                               std::all_of(c->acces[0].args.begin(), c->acces[0].args.end(),
+                                           [&](const NoeudPtr& a) {
+                                               return tousLesNoms(a, [&](const std::string& nom) {
+                                                   return !aVenir.count(nom);
+                                               });
+                                           })) {
+                        parElement[k] = ciblesChamp(c);
+                    }
                     eclatees = eclatees || !parElement[k].empty();
                 }
+            }
             bool cibleEclatee = n->cibles.size() == 1 && !suppression && !eclatees &&
                                 (!ciblesCellule(n->cibles[0], &sansCible).empty() || sansCible);
             if (n->cibles.size() == 1 && !cibleEclatee && !eclatees) {
@@ -2904,7 +2946,23 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 std::size_t pris = 0;
                 for (std::size_t k = 0; k < n->cibles.size(); ++k) {
                     if (!parElement[k].empty()) {
-                        for (const NoeudPtr& une : parElement[k]) affecter(une, r[pris++]);
+                        // Un indice relit ce que les cibles d'avant ont écrit,
+                        // comme « x(end + 1) », s'il n'appelle rien : une
+                        // fonction n'est appelée qu'une fois.
+                        const auto& args = n->cibles[k]->acces[0].args;
+                        auto variable = [&](const std::string& nom) {
+                            const Valeur* v = trouverVariable(nom);
+                            return v && v->classe != Classe::Fonction &&
+                                   v->classe != Classe::Objet;
+                        };
+                        if (k > 0 && std::all_of(args.begin(), args.end(), [&](const NoeudPtr& a) {
+                                return tousLesNoms(a, variable);
+                            })) {
+                            auto relues = ciblesChamp(n->cibles[k]);
+                            if (relues.size() == parElement[k].size())
+                                parElement[k] = std::move(relues);
+                        }
+                        affecterElements(parElement[k], r, pris);
                         continue;
                     }
                     // Une variable seule, ou « ~ », n'a pas d'enfant.

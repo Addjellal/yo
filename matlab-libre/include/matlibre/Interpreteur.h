@@ -735,6 +735,8 @@ private:
     bool affecterEnPlace(const NoeudPtr& cible, const Valeur& v);
     std::vector<NoeudPtr> ciblesChamp(const NoeudPtr& cible);
     bool champParElement(const Valeur& p);
+    void affecterElements(const std::vector<NoeudPtr>& cibles, const std::vector<Valeur>& r,
+                          std::size_t& pris);
     std::vector<std::size_t> ciblesCellule(const NoeudPtr& cible, bool* aucune = nullptr);
     friend struct GardePortee;
 };

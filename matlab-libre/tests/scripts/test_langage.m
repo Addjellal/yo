@@ -1686,6 +1686,54 @@ assert(isequal([s.a], [-1 3 -2 0]));
 [s(:).a] = deal(4, 3, 2, 1);
 assert(isequal([s.a], [4 3 2 1]));
 
+% « s(2:3).a = 5 » : une valeur pour deux elements, refusee au-dela de la fin
+% comme en deca ; entre crochets, une valeur par element.
+s = struct('a', {1, 2});
+clear neuf pasEncore
+for instruction = {'s(1:2).a = 5;', 's(2:3).b = 5;', 'neuf(1:3).a = 5;', 's(3:4).b.c = 5;'}
+    refuse = false;
+    try
+        eval(instruction{1});
+    catch e
+        refuse = strcmp(e.identifier, 'MATLAB:index:expected_one_output_from_expression');
+    end
+    assert(refuse, instruction{1});
+end
+assert(isequal(s, struct('a', {1, 2})) && ~exist('neuf', 'var'));
+[pasEncore(':').a] = deal(1);
+assert(isequal(pasEncore, struct('a', 1)));
+s = struct('a', {1, 2, 3});
+refuse = false;
+try
+    [s(":").a] = deal(0);
+catch
+    refuse = true;
+end
+assert(refuse && isequal(s, struct('a', {1, 2, 3})));
+% Chaque cible lit ses indices a son tour ; une fonction n'y est appelee
+% qu'une fois.
+s = struct('a', 1);
+[s(end + 1).a, s(end + 1).a] = deal(5, 6);
+assert(isequal([s.a], [1 5 6]));
+[s(end + 1:end + 2).a, s(end + 1:end + 2).a] = deal(7, 8, 9, 10);
+assert(isequal([s.a], [1 5 6 7 8 9 10]));
+k = 1;
+[k, s(k).a] = deal(2, 50);
+assert(k == 2 && isequal([s.a], [1 50 6 7 8 9 10]));
+clear k
+[k, s(k).a] = deal(3, 60);
+assert(k == 3 && isequal([s.a], [1 50 60 7 8 9 10]));
+compteAppels(0);
+[k, s(compteAppels()).a] = deal(1, 70);
+assert(compteAppels() == 2 && s(1).a == 70);
+% Le temps grandit comme le nombre d'elements, non comme son carre.
+s = struct('a', num2cell(1:20000), 'b', 'x');
+[s(:).a] = deal(0);
+assert(all([s.a] == 0));
+clear s
+s(2).a = missing;
+assert(isstruct(s) && ismissing(s(2).a));
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)

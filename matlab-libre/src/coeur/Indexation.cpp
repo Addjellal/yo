@@ -1087,6 +1087,21 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
     } catch (const ErreurMatlab&) {
         existe = false;
         sous = Valeur::vide();
+        // « s(2:3).a = 5 » au-delà de la fin : une valeur pour deux éléments,
+        // que l'on refuse comme en deçà.
+        const char suite = chaine[k + 1].genre;
+        if (e.genre == '(' && (suite == '.' || suite == '?')) {
+            std::size_t vises = 1;
+            for (const Valeur& i : idx)
+                vises *= i.classe == Classe::Logique
+                             ? (std::size_t)std::count_if(i.re.begin(), i.re.end(),
+                                                          [](double x) { return x != 0; })
+                             : i.nelem();
+            if (vises > 1)
+                erreur("MATLAB:index:expected_one_output_from_expression",
+                       "Expected one output from a curly brace or dot indexing expression, "
+                       "but there were multiple results.");
+        }
     }
     // « a(4).Prop = v » au-delà de la fin d'un tableau d'objets : la case
     // naît d'un objet bâti sans argument.
