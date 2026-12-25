@@ -2513,15 +2513,13 @@ bool ecrireParente(Interpreteur& it, const Valeur& p, const std::string& nom, co
     auto a = axesDe(it, p);
     std::vector<std::vector<Serie>> groupes;
     std::vector<std::size_t> places;
-    for (auto& s : a->series) {
-        if (s.maitre && !groupes.empty() && groupes.back()[0].identifiant == s.maitre) {
-            groupes.back().push_back(std::move(s));
-            continue;
-        }
-        groupes.push_back({std::move(s)});
-    }
+    // Un dépendant suit ou précède : le fond d'un contour est sous ses traits.
     std::map<int, std::size_t> ou;
-    for (std::size_t g = 0; g < groupes.size(); ++g) ou[groupes[g][0].identifiant] = g;
+    for (auto& s : a->series) {
+        const auto g = ou.emplace(s.maitre ? s.maitre : s.identifiant, groupes.size());
+        if (g.second) groupes.emplace_back();
+        groupes[g.first->second].push_back(std::move(s));
+    }
     for (const auto& n : avant) places.push_back(ou.at(n[2]));
     std::sort(places.begin(), places.end());
     std::vector<std::size_t> ordre(groupes.size());

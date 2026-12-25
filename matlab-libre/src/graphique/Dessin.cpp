@@ -750,10 +750,11 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 double px = ex.versPixel(s.x[0]), py = ey.versPixel(s.y[0]);
                 if (s.aspect.unites != "data")
                     placeEnUnites(s.aspect.unites, s.x[0], s.y[0], cadreBoite, px, py);
-                // Clipping, 'off' d'office : le texte déborde de la boîte.
+                // Clipping, 'off' d'office : le texte déborde de la boîte. Ceux
+                // qu'un tracé pose lui-même (ShowText) se coupent avec lui.
                 const auto coupe = s.communes.autres.find("clipping");
-                const bool coupee =
-                    coupe != s.communes.autres.end() && coupe->second.versTexte() == "on";
+                const bool coupee = s.maitre != 0 || (coupe != s.communes.autres.end() &&
+                                                      coupe->second.versTexte() == "on");
                 if (!coupee) toile.finDecoupe();
                 ecrireTextePose(toile, s, px, py);
                 if (!coupee) toile.decouper(gauche, haut, droite - gauche, bas - haut);

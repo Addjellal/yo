@@ -409,6 +409,26 @@ source(1).BarWidth = 0.5; copie(1).BarWidth = 0.5;
 assert(isequal([source.XEndPoints], [copie.XEndPoints]) && all([copie.BarWidth] == 0.5));
 close all
 
+% Le fond d'un contour rempli suit ses traits quand Children change d'ordre, et
+% les hauteurs que ShowText écrit se coupent à la boîte comme eux.
+figure; axes; p = plot(1:4); hold on; [~, c] = contourf(magic(4));
+avant = matlibre_svg();
+set(gca, 'Children', [p; c]);
+droit = matlibre_svg();
+set(gca, 'Children', [c; p]);
+assert(~isequal(droit, avant) && isequal(matlibre_svg(), avant));
+% Dans les deux ordres, les cases du fond viennent avant les traits du contour ;
+% seule la droite passe devant ou derrière.
+for essai = {droit, 1; avant, 2}'
+    traits = strfind(essai{1}, '<path');
+    assert(sum(strfind(essai{1}, '<rect') < traits(essai{2})) >= 16);
+end
+figure; [~, c] = contour(peaks, 'ShowText', 'on'); xlim([10 20]);
+dessin = matlibre_svg();
+groupes = regexp(dessin, '<g clip-path.*?</g>', 'match');
+assert(isscalar(groupes) && contains(groupes{1}, '<text'));
+close all
+
 function h = contourSeul()
     [~, h] = contour(magic(4));
 end
