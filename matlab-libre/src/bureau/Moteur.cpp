@@ -142,8 +142,6 @@ std::uint64_t melangerAspect(std::uint64_t h, const AspectTexte& t) {
 
 std::uint64_t empreinteFigure(const Figure& f) {
     std::uint64_t h = 1469598103934665603ULL;
-    h = melanger(h, (std::uint64_t)f.lignes);
-    h = melanger(h, (std::uint64_t)f.colonnes);
     h = melanger(h, (std::uint64_t)f.largeur);
     h = melanger(h, (std::uint64_t)f.hauteur);
     h = melanger(h, (std::uint64_t)f.gauche);
@@ -181,7 +179,12 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melanger(h, (std::uint64_t)a->boite);
         h = melanger(h, (std::uint64_t)a->axesVisibles);
         h = melanger(h, (std::uint64_t)a->proportions);
+        h = melanger(h, (std::uint64_t)(a->positionManuelle + 2 * a->boiteImposee));
+        h = melanger(h, (std::uint64_t)a->conteneur);
+        h = melangerReels(h, {a->posGauche, a->posBas, a->posLargeur, a->posHauteur});
+        h = melangerReels(h, std::vector<double>(a->marges, a->marges + 4));
         h = melanger(h, (std::uint64_t)a->position);
+        h = melanger(h, (std::uint64_t)a->positionFin);
         h = melanger(h, (std::uint64_t)a->rangee);
         h = melanger(h, (std::uint64_t)a->colonne);
         h = melanger(h, (std::uint64_t)a->limitesManuellesX);

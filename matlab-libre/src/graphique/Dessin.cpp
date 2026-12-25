@@ -459,9 +459,10 @@ void dessinerErreurs(Toile& toile, const Serie& s, const Echelle& ex, const Eche
     }
 }
 
-void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int gauche,
-                   int droite, int haut, int bas, double bordCase, double descenteX,
-                   double largeurTextes) {
+void dessinerBarre(Toile& toile, const Axes& a, const Disposition& d, int gauche, int droite,
+                   int haut, int bas) {
+    const BarreCouleurs& barre = d.barre;
+    const double largeurTextes = d.largeurTextesBarre;
     const std::string& ou = a.positionBarre;
     const bool verticale = ou.compare(0, 5, "north") != 0 && ou.compare(0, 5, "south") != 0;
     const bool dehors = ou.size() > 7 && ou.compare(ou.size() - 7, 7, "outside") == 0;
@@ -474,7 +475,6 @@ void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int 
         return formater("#%02X%02X%02X", barre.tranches[3 * k], barre.tranches[3 * k + 1],
                         barre.tranches[3 * k + 2]);
     };
-    const double etiquette = a.etiquetteBarre.empty() ? 0.0 : 22.0;
     toile.groupe("barreCouleurs");
     StyleTexte st;
     StyleTexte stEtiquette;
@@ -484,7 +484,7 @@ void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int 
         // Les textes à droite de la bande : dehors à l'est, dedans à l'ouest.
         const bool textesADroite = dehors ? !ouest : ouest;
         double x0;
-        if (dehors) x0 = ouest ? bordCase + 4 + etiquette + largeurTextes + 7 : droite + 14;
+        if (dehors) x0 = ouest ? gauche - d.textes[0] - 8 - bande : droite + d.dehorsDroite + 14;
         else x0 = ouest ? gauche + 8 : droite - 8 - bande;
         const double pas = (y1 - y0) / (double)tranches;
         for (std::size_t k = 0; k < tranches; ++k)
@@ -517,7 +517,7 @@ void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int 
         double y0;
         if (dehors)
             y0 = nord ? haut - 8 - bande
-                      : bas + 28 + descenteX + (a.etiquetteX.empty() ? 0.0 : 22.0);
+                      : bas + 28 + d.descenteX + (a.etiquetteX.empty() ? 0.0 : 22.0);
         else
             y0 = nord ? haut + 8 : bas - 8 - bande;
         const double pas = (xd - xg) / (double)tranches;
@@ -548,162 +548,24 @@ void dessinerBarre(Toile& toile, const Axes& a, const BarreCouleurs& barre, int 
 void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H,
                  int indiceAxe) {
     (void)indiceAxe;
-    double fx, fy, fl, fh;
-    cadreAxes(a, fx, fy, fl, fh);
-    // Les marges d'une case sont bornées par sa taille : une case haute de
-    // cent cinquante pixels — la moitié d'un Bode dans un quart de figure —
-    // ne peut pas en donner quatre-vingt-dix aux étiquettes.
-    double largeurCase = fl * L, hauteurCase = fh * H;
-    int gauche = (int)(fx * L + std::min(70.0, 0.22 * largeurCase));
-    int droite = (int)((fx + fl) * L - std::min(30.0, 0.10 * largeurCase));
-    int haut = (int)(fy * H + std::min(40.0, 0.16 * hauteurCase));
-    int bas = (int)((fy + fh) * H - std::min(50.0, 0.22 * hauteurCase));
-    // Des étiquettes de graduation écrites à la main (« yticklabels »)
-    // peuvent être longues : la marge s'élargit pour qu'elles tiennent,
-    // comme MATLAB le fait, au lieu de les rogner au bord.
-    double largeurEtiquettesY = 0;
-    for (const auto& e : a.graduationsY.textes)
-        largeurEtiquettesY =
-            std::max(largeurEtiquettesY,
-                     toile.largeur(morceauxInterpretes(e, interpreteDe(a, "ticks")), 12));
-    if (a.axesVisibles && largeurEtiquettesY > 0) {
-        int requis = (int)(fx * L + largeurEtiquettesY + 14 +
-                           (a.etiquetteY.empty() ? 0.0 : 24.0));
-        gauche = std::max(gauche, requis);
-    }
-    // Des étiquettes d'abscisses inclinées (« xtickangle ») descendent plus
-    // bas qu'une ligne de texte : la marge s'agrandit d'autant, et
-    // l'étiquette de l'axe descend avec elle.
-    double descenteX = 0;
-    if (a.axesVisibles && a.angleTicksX != 0) {
-        const std::vector<double> t = graduationsMontrees(a, 'x');
-        double plusLarge = 0;
-        for (std::size_t k = 0; k < t.size(); ++k)
-            plusLarge = std::max(plusLarge, toile.largeur(texteGraduation(a, 'x', k, t[k], a.logX),
-                                                          12));
-        double angle = std::fabs(a.angleTicksX) * PI / 180;
-        descenteX = std::max(0.0, plusLarge * std::sin(angle) + 12 * std::cos(angle) - 12);
-        bas -= (int)std::ceil(descenteX);
-    }
-    // Un titre ou une étiquette de plusieurs lignes, ou plus grand que
-    // d'office, prend leur place à la boîte.
+    Disposition d = disposerAxe(figure, a, toile, L, H);
+    if (!d.visible) return;
+    int gauche = (int)std::lround(d.gauche), droite = (int)std::lround(d.droite);
+    int haut = (int)std::lround(d.haut), bas = (int)std::lround(d.bas);
+    const double hautTitre = d.hautTitre, descenteX = d.descenteX;
+    // Un titre ou une étiquette plus grand que d'office.
     auto grandi = [&a](const char* cible, double office) {
         return std::max(0.0, texteAxeDe(a, cible).aspect.taille - office);
     };
-    auto enPlus = [&](const std::string& texte, const char* cible, double office) {
-        if (texte.empty()) return 0;
-        const double impose = texteAxeDe(a, cible).aspect.taille;
-        return (int)std::ceil((nombreLignes(texte) - 1) * INTERLIGNE *
-                                  (impose > 0 ? impose : office) + grandi(cible, office));
-    };
-    haut += enPlus(a.titre, "title", 15);
-    if (a.axesVisibles && !vueEspace(a)) {
-        bas -= enPlus(a.etiquetteX, "xlabel", 12);
-        gauche += enPlus(a.etiquetteY, "ylabel", 12);
-        if (a.deuxOrdonnees) droite -= enPlus(a.etiquetteYDroite, "ylabeldroite", 12);
-    }
-    if (droite <= gauche + 10 || bas <= haut + 10) return;
-    int hautTitre = haut;
-
-    // La légende se mesure avant les échelles : placée hors de l'axe, elle
-    // lui prend de la place, comme dans MATLAB.
-    std::vector<EntreeLegende> entrees;
-    if (a.legendeVisible) entrees = entreesLegende(a);
-    const double policeLegende = 12, ligneLegende = 18;
-    double largeurLegende = 0, hauteurLegende = 0;
-    std::vector<double> largeursEntrees;
-    for (const auto& e : entrees) {
-        double l = 36 +
-                   toile.largeur(morceauxInterpretes(e.texte, interpreteDe(a, "legend")),
-                                 policeLegende) +
-                   10;
-        largeursEntrees.push_back(l);
-        if (a.legendeHorizontale) largeurLegende += l;
-        else largeurLegende = std::max(largeurLegende, l);
-    }
-    if (!entrees.empty())
-        hauteurLegende = a.legendeHorizontale ? ligneLegende + 8
-                                              : ligneLegende * (double)entrees.size() + 8;
+    const std::vector<EntreeLegende>& entrees = d.entrees;
+    const std::vector<double>& largeursEntrees = d.largeursEntrees;
+    const double ligneLegende = 18;
+    const double largeurLegende = d.largeurLegende, hauteurLegende = d.hauteurLegende;
+    double xLegende = d.xLegende, yLegende = d.yLegende;
     const std::string& ou = a.positionLegende;
-    auto finitPar = [&](const std::string& fin) {
-        return ou.size() >= fin.size() &&
-               ou.compare(ou.size() - fin.size(), fin.size(), fin) == 0;
-    };
-    bool dehors = !entrees.empty() && finitPar("outside");
-    double xLegende = 0, yLegende = 0;
-    if (dehors) {
-        if (ou == "northoutside") {
-            yLegende = haut;
-            haut += (int)std::ceil(hauteurLegende + 8);
-            xLegende = (gauche + droite) / 2.0 - largeurLegende / 2;
-        } else if (ou == "southoutside") {
-            bas -= (int)std::ceil(hauteurLegende + 10);
-            yLegende = bas + 46 + descenteX;
-            xLegende = (gauche + droite) / 2.0 - largeurLegende / 2;
-        } else if (ou == "westoutside" || ou == "northwestoutside" ||
-                   ou == "southwestoutside") {
-            xLegende = fx * L + 6;
-            gauche += (int)std::ceil(largeurLegende + 12);
-            yLegende = ou == "northwestoutside"   ? haut
-                       : ou == "southwestoutside" ? bas - hauteurLegende
-                                                  : (haut + bas) / 2.0 - hauteurLegende / 2;
-        } else {
-            droite -= (int)std::ceil(largeurLegende + 12);
-            xLegende = droite + 12;
-            yLegende = ou == "northeastoutside" || ou == "bestoutside" ? haut
-                       : ou == "southeastoutside" ? bas - hauteurLegende
-                                                  : (haut + bas) / 2.0 - hauteurLegende / 2;
-        }
-        if (droite <= gauche + 10 || bas <= haut + 10) return;
-    }
-
-    // La barre de couleurs prend sa place hors de la boîte — à droite par
-    // défaut, ou du côté que dit sa position —, ou se pose dedans
-    // (« east », « south »…) sans rien lui prendre.
-    BarreCouleurs barre;
-    const std::string& ouBarre = a.positionBarre;
-    const bool barreVerticale = ouBarre.compare(0, 5, "north") != 0 &&
-                                ouBarre.compare(0, 5, "south") != 0;
-    const bool barreDehors = ouBarre.size() > 7 &&
-                             ouBarre.compare(ouBarre.size() - 7, 7, "outside") == 0;
-    const bool barreOuest = ouBarre.compare(0, 4, "west") == 0;
-    const bool barreNord = ouBarre.compare(0, 5, "north") == 0;
-    double largeurTextesBarre = 0;
-    const double placeEtiquetteBarre = a.etiquetteBarre.empty() ? 0.0 : 22.0;
-    if (a.barreCouleurs) {
-        barre = barreCouleurs(figure, a);
-        for (const auto& t : barre.textes)
-            largeurTextesBarre = std::max(largeurTextesBarre, toile.largeur(simple(t), 12));
-        if (barreDehors && barreVerticale) {
-            int place = (int)std::ceil(std::max((double)LARGEUR_BARRE_COULEURS,
-                                                35 + largeurTextesBarre + 8 + placeEtiquetteBarre));
-            if (barreOuest) gauche += place;
-            else droite -= place;
-        } else if (barreDehors) {
-            int place = (int)std::ceil(40 + placeEtiquetteBarre);
-            if (barreNord) haut += place;
-            else bas -= place;
-        }
-        if (droite <= gauche + 10 || bas <= haut + 10) return;
-    }
-
-    // « yyaxis » : le second axe des ordonnées prend sa place à droite —
-    // ses graduations, puis son étiquette.
-    double yminDroite = 0, ymaxDroite = 1, largeurDroite = 0;
-    std::vector<double> tyDroite;
     const bool deuxOrdonnees = a.deuxOrdonnees && !vueEspace(a);
-    if (deuxOrdonnees) {
-        limitesAxeDroite(a, yminDroite, ymaxDroite);
-        if (a.axesVisibles) {
-            tyDroite = graduationsEffectives(a, 'd', yminDroite, ymaxDroite, a.logYDroite);
-            for (std::size_t k = 0; k < tyDroite.size(); ++k)
-                largeurDroite = std::max(
-                    largeurDroite,
-                    toile.largeur(texteGraduation(a, 'd', k, tyDroite[k], a.logYDroite), 12));
-            droite -= (int)std::ceil(largeurDroite + (a.etiquetteYDroite.empty() ? 0 : 26.0));
-        }
-        if (droite <= gauche + 10) return;
-    }
+    const double yminDroite = d.yminDroite, ymaxDroite = d.ymaxDroite;
+    const std::vector<double>& tyDroite = d.graduationsDroite;
 
     // En perspective, l'espace a son propre dessin (Espace.cpp) ; la vue de
     // dessus est le tracé plan.
@@ -1199,8 +1061,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
     }
 
     if (a.barreCouleurs)
-        dessinerBarre(toile, a, barre, gauche, droite, haut, bas, fx * L, descenteX,
-                      largeurTextesBarre);
+        dessinerBarre(toile, a, d, gauche, droite, haut, bas);
 
     {
         StyleTexte st;
@@ -1225,7 +1086,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         st.angle = 90;
         st.couleur = couleurCote(a, 1);
         dessinerTexteAxe(toile, a, "ylabeldroite",
-                       droite + 8 + largeurDroite + 20 + 0.8 * grandi("ylabeldroite", 12),
+                       droite + 8 + d.largeurDroite + 20 + 0.8 * grandi("ylabeldroite", 12),
                        (haut + bas) / 2, st, 'p');
     }
     if (a.axesVisibles && !espace) {
@@ -1234,7 +1095,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         st.angle = 90;
         // À côté de la boîte telle qu'elle est finalement placée : une
         // légende ou une barre de couleurs à l'ouest l'ont décalée.
-        const double xEtiquetteY = std::min(gauche - 46.0, gauche - largeurEtiquettesY - 20);
+        const double xEtiquetteY = std::min(gauche - 46.0, gauche - d.largeurEtiquettesY - 20);
         if (deuxOrdonnees) st.couleur = couleurCote(a, 0);
         dessinerTexteAxe(toile, a, "ylabel", xEtiquetteY, (haut + bas) / 2, st, 'l');
     }
@@ -1253,7 +1114,7 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             : sud ? bas - hauteurLegende - 8
                   : (haut + bas) / 2.0 - hauteurLegende / 2;
     };
-    if (!dehors) {
+    if (!d.legendeDehors) {
         if (ou == "best" && !espace) {
             const char* choix[] = {"northeast", "northwest", "southeast", "southwest",
                                    "north",     "south",     "east",      "west"};

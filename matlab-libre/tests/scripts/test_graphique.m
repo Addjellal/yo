@@ -85,7 +85,7 @@ assert(numel(xs) < numel(xd) / 10);   % mais bien plus courte que l'original
 % ce qui garantit qu'aucune crete n'a ete perdue. On compare en pixels,
 % avec la meme transformation que le rendu.
 assert(max(ys) - min(ys) > 400);      % la sinusoide occupe la hauteur
-assert(max(xs) - min(xs) > 650);      % et toute la largeur
+assert(max(xs) - min(xs) > 610);      % et toute la largeur (0,775 fois 800)
 
 % Un trace court n'est pas touche : ses points sont tous rendus.
 close all;

@@ -338,14 +338,20 @@ struct Axes {
     // « subplot(2,2,[1 2]) » : la case va de « position » à « positionFin ».
     // Zéro veut dire une seule case.
     int positionFin = 0;
-    // Position imposée, à la façon de MATLAB : « axes('Position',[g b l h]) »
-    // ou « ax.Position = [...] », en fractions de la figure, l'origine en
-    // bas à gauche. Sans elle, la case du découpage donne le rectangle.
-    // L'unité où Position se lit et s'écrit (« Units ») ; les quatre nombres
-    // qui suivent restent des fractions de la figure.
+    // Le panneau, le groupe ou l'onglet qui porte l'axe ; zéro, la figure.
+    int conteneur = 0;
+    // Position imposée, en fractions du conteneur, l'origine en bas à
+    // gauche. Sans elle, la case du découpage donne la place. Elle est celle
+    // de la boîte du tracé (« axes('Position',[g b l h]) »,
+    // PositionConstraint 'innerposition') si BOITEIMPOSEE, sinon celle du
+    // contour, textes compris (« OuterPosition ») ; MARGES mènent de l'un à
+    // l'autre, en fractions du contour : gauche, bas, droite, haut.
+    // UNITES : celle où Position se lit et s'écrit (« Units »).
     std::string unites = "normalized";
     bool positionManuelle = false;
+    bool boiteImposee = false;
     double posGauche = 0, posBas = 0, posLargeur = 1, posHauteur = 1;
+    double marges[4] = {0.13, 0.11, 0.095, 0.075};
     Graduations graduationsX, graduationsY, graduationsZ;
     bool boite = true;
     std::string fond = "#FFFFFF";   // Color, ou « none »
@@ -428,13 +434,19 @@ struct Axes {
     double couleurAmbiante[3] = {1, 1, 1};
 };
 
-// Rectangle qu'occupe un axe dans sa figure, en fractions de la largeur et
-// de la hauteur, l'origine en HAUT à gauche — celle des deux rendus, le SVG
-// et la fenêtre. Sans position imposée, c'est la case du découpage subplot,
-// ce qui laisse coexister dans une même figure des découpages différents :
-// « subplot(2,2,1) » puis « subplot(2,1,2) » ne se déplacent pas l'un
-// l'autre, comme dans MATLAB.
-void cadreAxes(const Axes& a, double& x, double& y, double& largeur, double& hauteur);
+struct Figure;
+// La place d'un axe (PlaceAxes.cpp) avant que ses textes ne la resserrent :
+// la boîte du tracé et le contour, chacun [gauche bas largeur hauteur] en
+// fractions du conteneur. Sans position imposée, c'est la case du découpage
+// subplot, ce qui laisse coexister dans une même figure des découpages
+// différents : « subplot(2,2,1) » puis « subplot(2,1,2) » ne se déplacent
+// pas l'un l'autre, comme dans MATLAB.
+void placeDemandee(const Axes& a, double boite[4], double contour[4]);
+// Le rectangle [gauche haut largeur hauteur] où le conteneur d'un axe pose
+// ses enfants, en pixels d'une figure de LARGEUR sur HAUTEUR, l'origine en
+// haut ; faux s'il ne se voit pas.
+bool conteneurAxe(const Figure& f, const Axes& a, double largeur, double hauteur,
+                  double zone[4]);
 
 // Les bornes d'un axe : celles qu'on a fixées, ou celles des données.
 // C'est ce que rend « xlim » sans argument, et ce que lit « get(gca,
@@ -491,6 +503,8 @@ bool vueEspace(const Axes& a);
 // nouvelle case recouvre : c'est ce qui fait que « subplot(2,1,1) » après
 // « subplot(2,2,1) » remplace bien les deux cases du haut.
 bool axesSeRecouvrent(const Axes& a, const Axes& b);
+// Vrai si leurs boîtes sont au même endroit du même conteneur.
+bool memePlace(const Axes& a, const Axes& b);
 
 // Graduations d'un axe. En échelle linéaire, un pas de 1, 2 ou 5 fois une
 // puissance de dix ; en échelle logarithmique, les décades — 0,01, 0,1, 1,
@@ -674,7 +688,6 @@ struct Figure {
     int prochainIdentifiant = 1;
     std::vector<std::shared_ptr<Axes>> axes;
     int axeCourant = 0;
-    int lignes = 1, colonnes = 1;
     int largeur = 800, hauteur = 600;
     // Les deux premiers nombres de Position : le coin inférieur gauche dans
     // l'écran. Tant qu'un programme n'a rien dit (PLACEE), la fenêtre va où
@@ -978,6 +991,15 @@ ImageRVB tramerFigure(const Figure& figure, double echelle,
 // IMWRITE).
 std::string encoderPNG(const ImageRVB& image);
 std::shared_ptr<Figure> figureCourante(Interpreteur& it);
+// La figure du parent donné à un axe — une figure, son numéro, un panneau, un
+// groupe ou un onglet — et, dans CONTENEUR, celui des trois derniers qui le
+// porte (zéro : la figure elle-même). Lève l'erreur de MATLAB sinon.
+std::shared_ptr<Figure> conteneurDonne(Interpreteur& it, const Valeur& parent, int& conteneur);
+// La taille du conteneur de chaque axe mesuré dans une unité fixe ; quand elle
+// a changé, garderPlacesFixes leur rend la place qu'ils avaient en pixels.
+using TaillesConteneurs = std::vector<std::pair<std::shared_ptr<Axes>, std::array<double, 2>>>;
+TaillesConteneurs taillesConteneurs(const Figure& f);
+void garderPlacesFixes(const Figure& f, const TaillesConteneurs& avant);
 std::shared_ptr<Axes> axesCourants(Interpreteur& it);
 // Ce que fait « cla » : les tracés partent (ceux du côté actif, sous
 // « yyaxis »), les réglages et les textes de l'axe restent.

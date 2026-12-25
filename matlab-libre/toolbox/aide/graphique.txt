@@ -39,11 +39,25 @@ SUBPLOT  Découpe la figure en une grille d'axes.
     SUBPLOT(M,N,P) découpe la figure en M lignes et N colonnes, et rend
     courant l'axe de rang P — numéroté ligne par ligne, de gauche à
     droite puis de haut en bas.
-    SUBPLOT(M,N,P) sur un rang déjà occupé le rend simplement courant.
+    SUBPLOT(M,N,P) sur un rang déjà occupé le rend simplement courant ;
+    les axes que la case neuve recouvre disparaissent. P peut donner
+    plusieurs rangs : l'axe va du premier au dernier.
+
+    SUBPLOT(M,N,P,'replace') y met un axe neuf, à la place de celui qui
+    s'y trouvait ; 'align' est le comportement d'office.
+    SUBPLOT(M,N,P,AX) y met l'axe existant AX.
+    SUBPLOT('Position',[G B L H]) met la boîte où l'on veut.
+    SUBPLOT(...,Nom,Valeur,...) règle l'axe ; 'Parent' le met dans un
+    panneau (UIPANEL) ou un onglet.
+    SUBPLOT(AX) rend courant l'axe AX.
 
     Syntaxe
        subplot(m,n,p)
        subplot(mnp)
+       subplot(m,n,p,'replace')
+       subplot(m,n,p,ax)
+       subplot('Position',[g b l h])
+       ax = subplot(...,nom,valeur,...)
 
     Exemples
 
@@ -58,7 +72,11 @@ SUBPLOT  Découpe la figure en une grille d'axes.
            subplot(2,2,k); plot(donnees(:,k));
        end
 
-    Voir aussi PLOT, FIGURE, HOLD, GCA.
+       figure
+       large = subplot(2,2,[1 2]);      % toute la première ligne
+       round(large.Position(3), 3)      % 0.775
+
+    Voir aussi PLOT, FIGURE, HOLD, GCA, AXES, UIPANEL.
 
 ### gca
 GCA  Poignée des axes courants.

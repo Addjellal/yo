@@ -23,6 +23,7 @@
 #include "matlibre/Controles.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Toile.h"
 
 namespace matlibre {
 namespace {
@@ -294,8 +295,51 @@ void parUnite(const Axes& a, const Figure& f, double& enX, double& enY) {
     else if (a.unites == "points") pixels = 96.0 / 72;
     else if (a.unites == "inches") pixels = 96;
     else if (a.unites == "centimeters") pixels = 96 / 2.54;
-    enX = pixels > 0 ? f.largeur / pixels : 1;
-    enY = pixels > 0 ? f.hauteur / pixels : 1;
+    double zone[4];
+    conteneurAxe(f, a, f.largeur, f.hauteur, zone);
+    enX = pixels > 0 ? zone[2] / pixels : 1;
+    enY = pixels > 0 ? zone[3] / pixels : 1;
+}
+
+// Donne à l'axe la place P : celle de sa boîte, ou celle de son contour.
+void imposerPlace(Axes& a, const double p[4], bool boite) {
+    a.positionManuelle = true;
+    a.boiteImposee = boite;
+    a.posGauche = p[0];
+    a.posBas = p[1];
+    a.posLargeur = p[2];
+    a.posHauteur = p[3];
+}
+
+// Celle qu'il a, du côté BOITE : rien ne bouge, seul change ce qui se garde
+// quand les textes grandissent.
+void figerPlace(Axes& a, const Figure& f, bool boite) {
+    if (boite) {
+        imposerPlace(a, placeAxe(f, a).boite, true);
+        return;
+    }
+    double b[4], c[4];
+    const bool imposee = a.positionManuelle && a.boiteImposee;
+    placeDemandee(a, b, c);
+    if (imposee) {
+        const PlaceAxe p = placeAxe(f, a);
+        std::copy(p.contour, p.contour + 4, c);
+    }
+    for (int k = 0; k < 2; ++k)
+        if (c[k + 2] > 0) {
+            a.marges[k] = (b[k] - c[k]) / c[k + 2];
+            a.marges[k + 2] = (c[k] + c[k + 2] - b[k] - b[k + 2]) / c[k + 2];
+        }
+    imposerPlace(a, c, false);
+    if (!imposee) return;
+    // Une légende ou une barre posées dehors se prennent en plus des marges.
+    const PlaceAxe p = placeAxe(f, a);
+    for (int k = 0; k < 2; ++k)
+        if (c[k + 2] > 0) {
+            const double fin = b[k] + b[k + 2] - p.boite[k] - p.boite[k + 2];
+            a.marges[k] = std::max(0.0, a.marges[k] - (p.boite[k] - b[k]) / c[k + 2]);
+            a.marges[k + 2] = std::max(0.0, a.marges[k + 2] - fin / c[k + 2]);
+        }
 }
 
 bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
@@ -444,19 +488,39 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         a->fond = c;
         return true;
     }
-    if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
+    // Position est celle de la boîte du tracé, InnerPosition la même. La page
+    // ne dit pas si l'écrire règle PositionConstraint : ce qu'on a écrit se
+    // garde, sinon il se relirait autrement.
+    const bool contour = memeNom(nom, "OuterPosition");
+    if (contour || memeNom(nom, "Position") || memeNom(nom, "InnerPosition")) {
         auto b = versVecteur(v);
         if (b.size() != 4)
             erreur("MATLAB:hg:shaped_arrays", "Position must have four elements.");
         double enX, enY;
         parUnite(*a, *figureDe(it, p), enX, enY);
-        a->positionManuelle = true;
-        a->posGauche = b[0] / enX;
-        a->posBas = b[1] / enY;
-        a->posLargeur = b[2] / enX;
-        a->posHauteur = b[3] / enY;
+        const double place[4] = {b[0] / enX, b[1] / enY, b[2] / enX, b[3] / enY};
+        imposerPlace(*a, place, !contour);
         return true;
     }
+    if (memeNom(nom, "PositionConstraint")) {
+        std::string c = v.versTexte();
+        for (auto& x : c) x = (char)std::tolower((unsigned char)x);
+        if (c != "outerposition" && c != "innerposition")
+            erreur("MATLAB:datatypes:InvalidEnumValueFor",
+                   "Invalid value for 'PositionConstraint' property. Specify 'outerposition' "
+                   "or 'innerposition'.");
+        const bool boite = c == "innerposition";
+        if (a->application) {
+            a->boiteImposee = boite;   // retenue : sa Position reste le contour
+            return true;
+        }
+        if (boite != (a->positionManuelle && a->boiteImposee))
+            figerPlace(*a, *figureDe(it, p), boite);
+        return true;
+    }
+    if (memeNom(nom, "TightInset"))
+        erreur("MATLAB:hg:propswch:PropertyReadOnly",
+               "Unable to set the 'TightInset' property: it is read-only.");
     if (memeNom(nom, "Units")) {
         std::string u = v.versTexte();
         for (auto& c : u) c = (char)std::tolower((unsigned char)c);
@@ -467,13 +531,7 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         if (u != "normalized" && !a->positionManuelle) {
             // La case du découpage suit la figure ; en pixels, l'axe garde
             // la place qu'il a.
-            double x, y, largeur, hauteur;
-            cadreAxes(*a, x, y, largeur, hauteur);
-            a->positionManuelle = true;
-            a->posGauche = x;
-            a->posBas = 1.0 - y - hauteur;
-            a->posLargeur = largeur;
-            a->posHauteur = hauteur;
+            figerPlace(*a, *figureDe(it, p), false);
         }
         a->unites = u;
         return true;
@@ -1480,15 +1538,22 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
         return true;
     }
     if (memeNom(nom, "FontSize")) { sortie = Valeur::scalaire(a->taillePolice); return true; }
-    if (memeNom(nom, "Position") || memeNom(nom, "OuterPosition")) {
-        // La position est rendue a la façon de MATLAB : gauche, bas,
-        // largeur, hauteur, l'origine en bas a gauche de la figure.
-        double x, y, largeur, hauteur;
-        cadreAxes(*a, x, y, largeur, hauteur);
+    // Gauche, bas, largeur, hauteur, l'origine en bas a gauche du conteneur ;
+    // TightInset : ce que les textes prennent a gauche, en bas, a droite et
+    // en haut de la boite.
+    const bool contour = memeNom(nom, "OuterPosition"), textes = memeNom(nom, "TightInset");
+    if (contour || textes || memeNom(nom, "Position") || memeNom(nom, "InnerPosition")) {
+        const auto f = figureDe(it, p);
+        const PlaceAxe place = placeAxe(*f, *a);
+        const double* r = textes ? place.textes : contour ? place.contour : place.boite;
         double enX, enY;
-        parUnite(*a, *figureDe(it, p), enX, enY);
-        sortie = Valeur::ligne(
-            {x * enX, (1.0 - y - hauteur) * enY, largeur * enX, hauteur * enY});
+        parUnite(*a, *f, enX, enY);
+        sortie = Valeur::ligne({r[0] * enX, r[1] * enY, r[2] * enX, r[3] * enY});
+        return true;
+    }
+    if (memeNom(nom, "PositionConstraint")) {
+        sortie = Valeur::texte(a->positionManuelle && a->boiteImposee ? "innerposition"
+                                                                      : "outerposition");
         return true;
     }
     if (memeNom(nom, "Units")) { sortie = Valeur::texte(a->unites); return true; }
@@ -1514,7 +1579,10 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     // rendre son numero obligeait a savoir de quel cote de l'arbre on se
     // trouvait pour lire la suite.
     if (memeNom(nom, "Parent")) {
-        sortie = poignee(CLASSE_FIGURE, (int)p.champ("NumeroFigure", 0).scal(), 0);
+        const int numero = (int)p.champ("NumeroFigure", 0).scal();
+        const Controle* c =
+            a->conteneur ? trouverControle(*figureDe(it, p), a->conteneur) : nullptr;
+        sortie = c ? controles::poigneeControle(numero, *c) : poignee(CLASSE_FIGURE, numero, 0);
         return true;
     }
     // « get(gca,'Children') » : les courbes de l'axe, la derniere tracee
@@ -2064,14 +2132,17 @@ FONCTION(fnCopier) {
         lancerCreation(it, figure, vers, neufs);
         return {poigneeTraces(figure, *vers, neufs)};
     }
-    if (estPoignee(source, CLASSE_AXES) && estPoignee(parent, CLASSE_FIGURE)) {
+    if (estPoignee(source, CLASSE_AXES) &&
+        (estPoignee(parent, CLASSE_FIGURE) || parent.aChamp("NumeroControle"))) {
         const auto de = axesDe(it, source);
-        const auto f = figureDe(it, parent);
+        int conteneur = 0;
+        const auto f = conteneurDonne(it, parent, conteneur);
         if (de->application)
             erreur("MATLAB:copyobj:Unsupported", "Copying a UIAxes object is not supported.");
         if (question) return {};
         auto copie = std::make_shared<Axes>(*de);
         copie->identifiant = f->prochainIdentifiant++;
+        copie->conteneur = conteneur;
         // La légende et la barre de couleurs se copient avec leur axe quand on
         // les donne aussi (page copyobj).
         copie->legendeVisible = false;
@@ -2277,6 +2348,13 @@ Valeur poigneeTraces(int figure, const Axes& axe, const std::vector<int>& series
     return poigneesDansAxe(figure, axe, series);
 }
 
+std::shared_ptr<Figure> conteneurDonne(Interpreteur& it, const Valeur& parent, int& conteneur) {
+    std::shared_ptr<Figure> f;
+    if (!controles::lireParent(it, parent, f, conteneur))
+        erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
+    return f;
+}
+
 void prevenirSuppression(Interpreteur& it, int figure, const std::shared_ptr<Axes>& a,
                          const std::vector<int>* seuls) {
     // Un rappel peut changer l'axe : les identifiants d'abord, puis chacun
@@ -2391,11 +2469,12 @@ bool ecrireParente(Interpreteur& it, const Valeur& p, const std::string& nom, co
     if (!crochetLirePropriete(it, p, nom, actuelle)) return false;
     // Des objets se comparent par leurs numéros, dans l'ordre ou non.
     auto numeros = [](const Valeur& objets) {
-        std::vector<std::array<int, 3>> r;
+        std::vector<std::array<int, 4>> r;
         for (std::size_t e = 0; e < objets.nelem(); ++e) {
-            std::array<int, 3> n{0, 0, 0};
-            const char* champs[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie"};
-            for (std::size_t q = 0; q < 3; ++q)
+            std::array<int, 4> n{0, 0, 0, 0};
+            const char* champs[] = {"NumeroFigure", "NumeroAxe", "NumeroSerie",
+                                    "NumeroControle"};
+            for (std::size_t q = 0; q < 4; ++q)
                 if (objets.aChamp(champs[q])) n[q] = (int)objets.champ(champs[q], e).scal();
             r.push_back(n);
         }
@@ -2405,11 +2484,25 @@ bool ecrireParente(Interpreteur& it, const Valeur& p, const std::string& nom, co
     auto avant = numeros(actuelle), apres = numeros(v);
     const bool axe = estPoignee(p, CLASSE_AXES);
     if (avant == apres && (!enfants || axe || estPoignee(p, CLASSE_FIGURE))) return true;
+    if (!enfants && axe && v.nelem() == 1) {
+        // Une autre place dans la même figure : l'axe garde sa Position, qui se
+        // compte dans son nouveau parent.
+        int conteneur = 0;
+        const auto f = conteneurDonne(it, v, conteneur);
+        if (f == figureDe(it, p)) {
+            const auto avantTailles = taillesConteneurs(*f);
+            axesDe(it, p)->conteneur = conteneur;
+            garderPlacesFixes(*f, avantTailles);
+            return true;
+        }
+    }
     if (!enfants)
         erreur("MATLAB:hg:InvalidProperty",
-               "Changing the parent of an object is not supported. Use COPYOBJ, then DELETE.");
+               axe ? "Moving axes to another figure is not supported. Use COPYOBJ, then DELETE."
+                   : "Changing the parent of an object is not supported. Use COPYOBJ, then "
+                     "DELETE.");
     if (!axe) return false;
-    std::vector<std::array<int, 3>> triAvant = avant, triApres = apres;
+    std::vector<std::array<int, 4>> triAvant = avant, triApres = apres;
     std::sort(triAvant.begin(), triAvant.end());
     std::sort(triApres.begin(), triApres.end());
     if (triAvant != triApres)

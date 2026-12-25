@@ -8,6 +8,7 @@
 
 #include "matlibre/Erreur.h"
 #include "matlibre/Toile.h"
+#include "Commun.h"
 
 namespace matlibre {
 
@@ -256,6 +257,10 @@ std::vector<CadreAxe> cadresFigure(const Figure& figure) {
     toile.cadres = &cadres;
     dessinerFigure(figure, toile, figure.largeur, figure.hauteur);
     return cadres;
+}
+
+PlaceAxe placeAxe(const Figure& figure, const Axes& a) {
+    return dessin::disposerAxe(figure, a, ToileMuette(), figure.largeur, figure.hauteur).place;
 }
 
 std::string rendreSVG(const Figure& figure) {

@@ -125,6 +125,30 @@ bool axeEclaire(const Axes& a);
 void dessinerBulles(Toile& toile, const Serie& s, const double cadre[4],
                     const std::function<bool(double, double, double, double&, double&)>& pixel);
 
+// Où un axe pose sa boîte et ce qui l'entoure (PlaceAxes.cpp), en pixels de
+// la figure, l'origine en haut.
+struct Disposition {
+    bool visible = true;   // son conteneur se voit, et il a la place de se dessiner
+    PlaceAxe place;
+    double gauche = 0, haut = 0, droite = 0, bas = 0;   // la boîte
+    double textes[4] = {0, 0, 0, 0};   // ce que ses textes prennent : gauche, bas, droite, haut
+    double hautTitre = 0;              // le titre passe au-dessus
+    double largeurEtiquettesY = 0, descenteX = 0;
+    // Le second axe des ordonnées (« yyaxis ») : ses bornes et ses
+    // graduations. DEHORSDROITE : ce que ses textes, ou ceux de l'espace,
+    // prennent à droite de la boîte, avant la barre et la légende.
+    double yminDroite = 0, ymaxDroite = 1, largeurDroite = 0, dehorsDroite = 0;
+    std::vector<double> graduationsDroite;
+    std::vector<EntreeLegende> entrees;
+    std::vector<double> largeursEntrees;
+    bool legendeDehors = false;
+    double xLegende = 0, yLegende = 0, largeurLegende = 0, hauteurLegende = 0;
+    BarreCouleurs barre;
+    double largeurTextesBarre = 0;
+};
+Disposition disposerAxe(const Figure& figure, const Axes& a, const Toile& toile, double largeur,
+                        double hauteur);
+
 // Le dessin d'un axe en perspective (Espace.cpp), dans le cadre donné.
 void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauche, int droite,
                     int haut, int bas);

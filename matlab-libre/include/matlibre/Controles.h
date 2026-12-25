@@ -103,5 +103,10 @@ std::map<int, RectangleApp> disposerControles(const std::vector<Controle>& contr
 // La zone où un conteneur de LARGEUR sur HAUTEUR pose ses enfants : sans son
 // bord, son titre, ou ses onglets.
 RectangleApp zoneConteneur(const Controle& c, double largeur, double hauteur);
+// Celle du conteneur IDENTIFIANT dans une figure de LARGEUR sur HAUTEUR
+// pixels, comptée depuis le coin inférieur gauche de la figure. Faux si le
+// conteneur, ou l'un de ceux qui le portent, ne se voit pas.
+bool zoneInterieure(const Figure& f, int identifiant, double largeur, double hauteur,
+                    RectangleApp& zone);
 
 }  // namespace matlibre

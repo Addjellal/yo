@@ -10,9 +10,11 @@ function [haut, bas] = matlibre_cases_bode()
 %
 %   Voir aussi BODE, MARGIN, SUBPLOT, AXES.
     remplace = gca;
-    place = get(remplace, 'Position');
+    place = get(remplace, 'OuterPosition');
+    parent = get(remplace, 'Parent');
     delete(remplace);
-    haut = axes('Position', [place(1), place(2) + place(4) / 2, ...
-                             place(3), place(4) / 2]);
-    bas = axes('Position', [place(1), place(2), place(3), place(4) / 2]);
+    haut = axes('Parent', parent, 'OuterPosition', ...
+                [place(1), place(2) + place(4) / 2, place(3), place(4) / 2]);
+    bas = axes('Parent', parent, 'OuterPosition', ...
+               [place(1), place(2), place(3), place(4) / 2]);
 end

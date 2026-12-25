@@ -680,8 +680,6 @@ void FenetreInspecteur::remplirArbre() {
 
 void FenetreInspecteur::remplirTraces() {
     Figure f;
-    f.lignes = etat_.lignes;
-    f.colonnes = etat_.colonnes;
     // Deux passages tracés ensemble : la légende dit de qui est chaque
     // courbe.
     bool plusieurs = false;
@@ -804,7 +802,6 @@ void FenetreInspecteur::remplirComparaison() {
     }
 
     Figure f;
-    f.lignes = 2;
     auto haut = axe(identifiantCase(1, 1), 2, 1, 1);
     auto bas = axe(identifiantCase(2, 1), 2, 1, 2);
     bas->titre = "Écart";

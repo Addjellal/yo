@@ -27,6 +27,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Toile.h"
 
 namespace matlibre {
 
@@ -153,7 +154,7 @@ const ModeleApp MODELES[] = {
     {GenreControle::AppAxes, "", "axes", "matlab.ui.control.UIAxes",
      {10, 10, 400, 300},
      "BackgroundColor BeingDeleted ContextMenu DeleteFcn HandleVisibility InnerPosition Layout"
-     " OuterPosition Parent Position Tag Type Units Visible"},
+     " OuterPosition Parent Position Tag TightInset Type Units Visible"},
     {GenreControle::AppJauge, "circular", "uigauge", "matlab.ui.control.Gauge",
      {100, 100, 120, 120},
      "BackgroundColor ScaleColorLimits ScaleColors ScaleDirection Value" PROPRIETES_ECHELLE
@@ -738,6 +739,44 @@ std::map<int, RectangleApp> disposerControles(const std::vector<Controle>& contr
     return places;
 }
 
+bool zoneInterieure(const Figure& f, int identifiant, double largeur, double hauteur,
+                    RectangleApp& zone) {
+    zone = RectangleApp();
+    zone.largeur = largeur;
+    zone.hauteur = hauteur;
+    // Des parents vers le conteneur.
+    std::vector<const Controle*> chaine;
+    for (int id = identifiant; id != 0;) {
+        const Controle* c = trouverControle(f, id);
+        if (!c) return true;
+        chaine.push_back(c);
+        id = c->parent;
+    }
+    std::map<int, RectangleApp> places;
+    if (f.application) places = disposerControles(f.controles, largeur, hauteur);
+    bool visible = true;
+    for (auto c = chaine.rbegin(); c != chaine.rend(); ++c) {
+        RectangleApp r = zone;   // relatif au conteneur qui précède
+        r.x = r.y = 0;
+        const Controle* parent = c == chaine.rbegin() ? nullptr : *(c - 1);
+        if (f.application) {
+            const auto place = places.find((*c)->identifiant);
+            r = place == places.end() ? RectangleApp() : place->second;
+        } else if ((*c)->genre != GenreControle::AppOnglet) {   // une page remplit son groupe
+            double p[4];
+            positionPixels(**c, zone.largeur, zone.hauteur, p);
+            r = {p[0], p[1], p[2], p[3]};
+        }
+        const RectangleApp z = zoneConteneur(**c, r.largeur, r.hauteur);
+        zone = {zone.x + r.x + z.x, zone.y + r.y + z.y, z.largeur, z.hauteur};
+        visible = visible && (*c)->visible;
+        if (parent && parent->genre == GenreControle::AppOnglets &&
+            parent->selection != (*c)->identifiant)
+            visible = false;
+    }
+    return visible;
+}
+
 namespace controles {
 
 bool estBoutonApp(GenreControle g) {
@@ -912,7 +951,58 @@ void ecrireLayout(Figure& f, Controle& c, const Valeur& v) {
     ++p->revision;
 }
 
+// La place d'un « uiaxes » en pixels de son parent : R, le contour, BOITE et
+// TEXTES (TightInset). L'axe se mesure seul, dans une figure à sa taille :
+// une page cachée n'a pas de place dans la sienne.
+void placeUiaxes(const Figure& f, const Controle& c, RectangleApp& r, double boite[4],
+                 double textes[4]) {
+    if (estEnfantDeGrille(f, c)) {
+        const auto places = disposerControles(f.controles, f.largeur, f.hauteur);
+        const auto place = places.find(c.identifiant);
+        r = place == places.end() ? RectangleApp() : place->second;
+    } else {
+        double pl, ph, p[4];
+        tailleParent(f, c, pl, ph);
+        positionPixels(c, pl, ph, p);
+        r = {p[0], p[1], p[2], p[3]};
+    }
+    std::fill(textes, textes + 4, 0.0);
+    boite[0] = r.x;
+    boite[1] = r.y;
+    boite[2] = r.largeur;
+    boite[3] = r.hauteur;
+    for (const auto& a : f.axes) {
+        if (!a || a->identifiant != c.identifiant) continue;
+        Axes seul(*a);
+        seul.positionManuelle = true;
+        seul.posGauche = seul.posBas = 0;
+        seul.posLargeur = seul.posHauteur = 1;
+        Figure cadre;
+        cadre.largeur = std::max(1, (int)std::lround(r.largeur));
+        cadre.hauteur = std::max(1, (int)std::lround(r.hauteur));
+        const PlaceAxe p = placeAxe(cadre, seul);
+        // Les marges, non les fractions : le cadre est un entier de pixels.
+        for (int k = 0; k < 2; ++k) {
+            const double etendue = k ? cadre.hauteur : cadre.largeur;
+            boite[k] += p.boite[k] * etendue;
+            boite[k + 2] -= (1 - p.boite[k + 2]) * etendue;
+            textes[k] = p.textes[k] * etendue;
+            textes[k + 2] = p.textes[k + 2] * etendue;
+        }
+        return;
+    }
+}
+
 Valeur positionApp(const Figure& f, const Controle& c, bool interieure) {
+    if (interieure && c.genre == GenreControle::AppAxes) {
+        RectangleApp r;
+        double b[4], t[4], pl, ph, fx, fy;
+        placeUiaxes(f, c, r, b, t);
+        tailleParent(f, c, pl, ph);
+        facteursUnite(c.unites, pl, ph, fx, fy);
+        if (!(fx > 0) || !(fy > 0)) fx = fy = 1;
+        return Valeur::ligne({b[0] / fx, b[1] / fy, b[2] / fx, b[3] / fy});
+    }
     const bool conteneur = c.genre == GenreControle::Panneau ||
                            c.genre == GenreControle::GroupeBoutons ||
                            c.genre == GenreControle::AppOnglets;
@@ -949,27 +1039,13 @@ void actualiserAxesApp(Figure& f) {
         const Controle* c = trouverControle(f, a->identifiant);
         auto place = places.find(a->identifiant);
         if (!c || place == places.end()) continue;
-        RectangleApp r = place->second;
-        // Des parents vers la figure. Un axe caché, ou dans un onglet qu'on ne
-        // voit pas, n'a pas de place : l'export ne le dessine pas.
-        bool visible = c->visible;
-        for (const Controle* p = c->parent ? trouverControle(f, c->parent) : nullptr; p;
-             p = p->parent ? trouverControle(f, p->parent) : nullptr) {
-            const auto placeParent = places.find(p->identifiant);
-            if (placeParent == places.end()) break;
-            const RectangleApp rp = placeParent->second;
-            const RectangleApp z = zoneConteneur(*p, rp.largeur, rp.hauteur);
-            r.x += rp.x + z.x;
-            r.y += rp.y + z.y;
-            if (!p->visible) visible = false;
-            if (p->genre == GenreControle::AppOnglets) {
-                const Controle* page = c;
-                while (page && page->parent != p->identifiant)
-                    page = trouverControle(f, page->parent);
-                if (!page || page->identifiant != p->selection) visible = false;
-            }
-        }
-        if (!visible) r.largeur = r.hauteur = 0;
+        RectangleApp r = place->second, zone;
+        // Un axe caché, ou dans un onglet qu'on ne voit pas, n'a pas de place :
+        // l'export ne le dessine pas.
+        const bool visible = zoneInterieure(f, c->parent, f.largeur, f.hauteur, zone);
+        r.x += zone.x;
+        r.y += zone.y;
+        if (!visible || !c->visible) r.largeur = r.hauteur = 0;
         a->positionManuelle = true;
         a->posGauche = r.x / f.largeur;
         a->posBas = r.y / f.hauteur;
@@ -1097,15 +1173,21 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
         return rendre(p ? poigneeControle(f.numero, *p) : poigneeFigure(f.numero));
     }
     if (nom == "Children") {
-        std::vector<Valeur> enfants;
-        for (auto e = f.controles.rbegin(); e != f.controles.rend(); ++e)
-            if (e->parent == c.identifiant) enfants.push_back(poigneeControle(f.numero, *e));
         // Les onglets, dans l'ordre où ils se présentent.
-        if (c.genre == GenreControle::AppOnglets) std::reverse(enfants.begin(), enfants.end());
-        return rendre(tableauPoignees(enfants));
+        return rendre(
+            enfantsDuConteneur(f, c.identifiant, c.genre == GenreControle::AppOnglets));
     }
     if (nom == "Position" || nom == "InnerPosition" || nom == "OuterPosition")
         return rendre(positionApp(f, c, nom == "InnerPosition"));
+    if (nom == "TightInset") {
+        RectangleApp r;
+        double b[4], t[4], pl, ph, fx, fy;
+        placeUiaxes(f, c, r, b, t);
+        tailleParent(f, c, pl, ph);
+        facteursUnite(c.unites, pl, ph, fx, fy);
+        if (!(fx > 0) || !(fy > 0)) fx = fy = 1;
+        return rendre(Valeur::ligne({t[0] / fx, t[1] / fy, t[2] / fx, t[3] / fy}));
+    }
     if (nom == "Units") return rendre(Valeur::texte(c.unites));
     if (nom == "Layout") return rendre(lireLayout(f, c));
     if (nom == "Visible") return rendre(marche(c.visible));
@@ -1425,7 +1507,8 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (nom.empty())
         erreur("MATLAB:hg:InvalidProperty", "Unrecognized property '" + demande +
                                                 "' for class '" + nomCourtApp(*c) + "'.");
-    if (nom == "Type" || nom == "Children" || nom == "BeingDeleted" || nom == "Group")
+    if (nom == "Type" || nom == "Children" || nom == "BeingDeleted" || nom == "Group" ||
+        nom == "TightInset")
         lectureSeule(nom);
     ValeursControle& vals = valeursDe(f, identifiant);
     ++c->revision;
@@ -1438,6 +1521,19 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
         if (x.size() != 4)
             erreur("MATLAB:hg:shaped_arrays", "Position must have four elements.");
         for (int k = 0; k < 4; ++k) c->position[k] = x[(std::size_t)k];
+        if (nom == "InnerPosition" && c->genre == GenreControle::AppAxes) {
+            // Le contour qui donne cette boîte : ses marges varient peu avec
+            // sa taille, quelques pas suffisent.
+            for (int tour = 0; tour < 12; ++tour) {
+                const Valeur b = positionApp(f, *c, true);
+                double ecart = 0;
+                for (std::size_t k = 0; k < 4; ++k) {
+                    c->position[k] += x[k] - b.re[k];
+                    ecart = std::max(ecart, std::fabs(x[k] - b.re[k]));
+                }
+                if (ecart < 1e-9) break;
+            }
+        }
         if (nom == "InnerPosition" && c->genre == GenreControle::AppOnglets) {
             // La zone des pages, sans la barre ni le trait : Position est
             // plus grande d'autant.

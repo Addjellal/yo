@@ -83,7 +83,7 @@ function [S, AX, BigAx, H, HAx] = plotmatrix(X, Y, style)
         for j = 1:colonnes
             place = [cadre(1) + (j - 1) * largeur, cadre(2) + (lignes - i) * hauteur, ...
                      largeur * (1 - marge), hauteur * (1 - marge)];
-            AX(i, j) = axes('Parent', figureCadre, 'Position', place);
+            AX(i, j) = axes('Parent', BigAx.Parent, 'Position', place);
             poses{end + 1} = AX(i, j);                    %#ok<AGROW>
             diagonale = ~avecY && i == j;
             if diagonale
@@ -102,7 +102,7 @@ function [S, AX, BigAx, H, HAx] = plotmatrix(X, Y, style)
                 yticklabels(AX(i, j), {});
             end
             if diagonale
-                HAx(1, end + 1) = axes('Parent', figureCadre, 'Position', place); %#ok<AGROW>
+                HAx(1, end + 1) = axes('Parent', BigAx.Parent, 'Position', place); %#ok<AGROW>
                 poses{end + 1} = HAx(end);                %#ok<AGROW>
                 histogram(HAx(end), X(:, j));
                 enfants = HAx(end).Children;

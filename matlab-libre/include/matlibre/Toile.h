@@ -164,6 +164,17 @@ ImageRVB tramer(int largeur, int hauteur, double echelle,
 // Où le dessin pose chaque axe de la figure, sans rien peindre.
 std::vector<CadreAxe> cadresFigure(const Figure& figure);
 
+// La place d'un axe telle que ses textes, sa légende et sa barre de couleurs
+// la laissent (page Axes Properties), en fractions de son conteneur, dont la
+// taille est donnée en pixels.
+struct PlaceAxe {
+    double boite[4] = {0, 0, 1, 1};     // InnerPosition : gauche, bas, largeur, hauteur
+    double contour[4] = {0, 0, 1, 1};   // OuterPosition
+    double textes[4] = {0, 0, 0, 0};    // TightInset : gauche, bas, droite, haut
+    double largeur = 0, hauteur = 0;
+};
+PlaceAxe placeAxe(const Figure& figure, const Axes& a);
+
 // Le rectangle [gauche bas largeur hauteur] d'un texte posé par TEXT, sans
 // sa marge, dans l'unité de sa Position ; faux si l'axe n'est pas dessiné.
 bool etendueTextePose(const Figure& figure, const Axes& a, const Serie& s, double sortie[4]);

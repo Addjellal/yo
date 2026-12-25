@@ -46,6 +46,9 @@ void tailleParent(const Figure& f, const Controle& c, double& largeur, double& h
 void choisirDansGroupe(Figure& f, Controle& groupe, int choisi);
 bool ecrireFigureInterface(Figure& f, const std::string& nom, const Valeur& v);
 void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant);
+// Les axes et les contrôles du conteneur CONTENEUR (zéro : la figure), le
+// dernier créé en tête, ou le premier.
+Valeur enfantsDuConteneur(const Figure& f, int conteneur, bool premierEnTete = false);
 void lancerRappel(Interpreteur& it, const Valeur& rappel, const Valeur& source,
                   const Valeur& evenement, int figure, const std::string& libelle);
 Valeur donneesEvenement(const char* classe, const Valeur& source, const char* nom);
