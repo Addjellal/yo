@@ -20,6 +20,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Unites.h"
 
 namespace matlibre {
 
@@ -1246,15 +1247,7 @@ bool Interpreteur::fonctionEnumeration(const std::string& nom, const std::vector
             resultat = {Valeur::texte(noms[0])};
             return true;
         }
-        std::size_t largeur = 0;
-        for (const auto& n : noms) largeur = std::max(largeur, n.size());
-        Valeur r = Valeur::matriceDims({(int)noms.size(), (int)largeur});
-        r.classe = Classe::Caractere;
-        for (std::size_t i = 0; i < noms.size(); ++i)
-            for (std::size_t j = 0; j < largeur; ++j)
-                r.re[i + j * noms.size()] =
-                    j < noms[i].size() ? (double)(unsigned char)noms[i][j] : 32.0;
-        resultat = {r};
+        resultat = {matriceTexte(noms)};
         return true;
     }
     if (nom == "string") {

@@ -203,7 +203,8 @@ static std::string dimsFois(const Dims& d) {
     return s;
 }
 
-// La largeur d'un texte UTF-8 à l'écran : un caractère par point de code.
+// La largeur d'un texte UTF-8 à l'écran : un caractère par point de code, un
+// caractère à deux unités n'en prenant qu'un.
 static std::size_t largeurEcran(const std::string& s) {
     std::size_t n = 0;
     for (unsigned char c : s)
@@ -428,12 +429,11 @@ static void ecrireNumerique(std::ostream& os, const Valeur& v, Format format,
 }
 
 static void ecrireTexte(std::ostream& os, const Valeur& v) {
-    int l = v.nlignes(), c = v.ncolonnes();
+    int l = v.nlignes();
     for (int i = 0; i < l; ++i) {
         if ((i & 1023) == 0) verifierInterruption();
-        std::string ligne;
-        for (int j = 0; j < c; ++j)
-            ligne += (char)(int)v.re[(std::size_t)i + (std::size_t)j * l];
+        std::string ligne = ligneTexte(v, (std::size_t)i);
+        reunirMoities(ligne);
         os << "    '" << ligne << "'\n";
     }
 }

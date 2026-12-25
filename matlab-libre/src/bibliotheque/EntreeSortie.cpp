@@ -78,20 +78,11 @@ unsigned long long bitsDe(double x) {
     return x < 18446744073709551616.0 ? (unsigned long long)x : ~0ULL;
 }
 
-// L'octet d'un caractère ASCII, ou les octets UTF-8 des autres. Une moitié
-// d'un caractère au-delà de U+FFFF attend l'autre : voir reunirMoities.
+// Une moitié d'un caractère au-delà de U+FFFF attend l'autre : voir
+// reunirMoities.
 void ajouterCaractere(std::string& r, unsigned long code, bool& moities) {
     if (code >= 0xD800 && code < 0xE000) moities = true;
-    if (code < 0x80) {
-        r += (char)code;
-    } else if (code < 0x800) {
-        r += (char)(0xC0 | (code >> 6));
-        r += (char)(0x80 | (code & 0x3F));
-    } else {
-        r += (char)(0xE0 | (code >> 12));
-        r += (char)(0x80 | ((code >> 6) & 0x3F));
-        r += (char)(0x80 | (code & 0x3F));
-    }
+    ajouterCode(r, code);
 }
 
 // Les séquences « \n », « \x5A », « \132 »… d'un format. « sprintf prints all
@@ -420,39 +411,6 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
 
 }  // namespace
 
-// Deux moitiés qui se suivent font un caractère de quatre octets ; une moitié
-// seule n'en désigne aucun : U+FFFD.
-void reunirMoities(std::string& texte) {
-    auto moitie = [&](std::size_t k) -> unsigned long {
-        if (k + 2 >= texte.size() || (unsigned char)texte[k] != 0xED ||
-            ((unsigned char)texte[k + 1] & 0xE0) != 0xA0)
-            return 0;
-        return 0xD000 | (((unsigned char)texte[k + 1] & 0x3FUL) << 6) |
-               ((unsigned char)texte[k + 2] & 0x3FUL);
-    };
-    std::string r;
-    for (std::size_t k = 0; k < texte.size(); ++k) {
-        const unsigned long haut = moitie(k);
-        if (haut == 0) {
-            r += texte[k];
-            continue;
-        }
-        const unsigned long bas = haut < 0xDC00 ? moitie(k + 3) : 0;
-        if (bas < 0xDC00) {
-            r += "\xEF\xBF\xBD";
-            k += 2;
-            continue;
-        }
-        const unsigned long code = 0x10000 + ((haut - 0xD800) << 10) + (bas - 0xDC00);
-        r += (char)(0xF0 | (code >> 18));
-        r += (char)(0x80 | ((code >> 12) & 0x3F));
-        r += (char)(0x80 | ((code >> 6) & 0x3F));
-        r += (char)(0x80 | (code & 0x3F));
-        k += 5;
-    }
-    texte = std::move(r);
-}
-
 std::string formatFragment(const std::string& format, const std::vector<Valeur>& args,
                            std::size_t debut, bool& moities) {
     return ecrireFormat(format, args, debut, true, moities);
@@ -462,7 +420,7 @@ std::string formatMessage(const std::string& format, const std::vector<Valeur>& 
                           std::size_t debut) {
     bool moities = false;
     std::string s = formatFragment(format, args, debut, moities);
-    if (moities) reunirMoities(s);
+    if (moities) reunirMoities(s, false);
     return s;
 }
 
@@ -470,7 +428,7 @@ std::string formatMatlab(const std::string& format, const std::vector<Valeur>& a
                          std::size_t debut) {
     bool moities = false;
     std::string s = ecrireFormat(format, args, debut, false, moities);
-    if (moities) reunirMoities(s);
+    if (moities) reunirMoities(s, false);
     return s;
 }
 
@@ -510,11 +468,10 @@ FONCTION(fnDisp) {
     const Valeur& v = args[0];
     std::ostream& os = it.sortie();
     if (v.classe == Classe::Caractere) {
-        int l = v.nlignes(), c = v.ncolonnes();
+        const int l = v.nlignes();
         for (int i = 0; i < l; ++i) {
-            std::string ligne;
-            for (int j = 0; j < c; ++j)
-                ligne += (char)(int)v.re[(std::size_t)i + (std::size_t)j * l];
+            std::string ligne = ligneTexte(v, (std::size_t)i);
+            reunirMoities(ligne);
             os << ligne << "\n";
         }
         if (l == 0) os << "\n";

@@ -24,6 +24,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Unites.h"
 
 #ifdef _WIN32
 #include <io.h>
@@ -374,13 +375,8 @@ Valeur rappelOuErreur(const Valeur& v, const std::string& nom) {
 std::vector<std::string> lignesDe(const Valeur& v, GenreControle genre) {
     std::vector<std::string> lignes;
     if (v.estTexte()) {
-        const int rangees = v.dims.empty() ? 0 : v.dims[0];
-        const int colonnes = rangees ? (int)(v.nelem() / (std::size_t)rangees) : 0;
-        for (int r = 0; r < rangees; ++r) {
-            std::string s;
-            for (int c = 0; c < colonnes; ++c)
-                s += (char)v.re[(std::size_t)c * (std::size_t)rangees + (std::size_t)r];
-            if (rangees > 1)
+        for (std::string& s : lignesDeTexte(v)) {
+            if (v.nlignes() > 1)
                 while (!s.empty() && s.back() == ' ') s.pop_back();
             lignes.push_back(s);
         }

@@ -49,14 +49,8 @@ ListeTextes listeDe(const Valeur& v) {
         for (const auto& s : v.chaines) l.valeurs.push_back(s);
     } else if (v.classe == Classe::Caractere && v.nlignes() > 1) {
         l.multiple = true;
-        int nl = v.nlignes(), nc = v.ncolonnes();
-        for (int i = 0; i < nl; ++i) {
-            std::string s;
-            for (int j = 0; j < nc; ++j)
-                s += (char)(int)v.re[(std::size_t)i + (std::size_t)j * nl];
-            l.valeurs.push_back(s);
-        }
-        l.dims = {nl, 1};
+        l.valeurs = lignesDeTexte(v);
+        l.dims = {v.nlignes(), 1};
     } else {
         l.valeurs.push_back(v.versTexte());
     }
@@ -123,30 +117,59 @@ Valeur logiqueComme(const ListeTextes& l, const std::vector<bool>& valeurs) {
     return r;
 }
 
-std::string minuscules(std::string s) {
-    for (auto& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
+// Sans égard à la casse : celle d'Unicode.
+std::string minuscules(const std::string& s) { return matlibre::minuscules(s, false); }
+
+// N unités d'un texte à partir de la position DEBUT, comptée de zéro.
+std::string partie(const std::string& s, std::size_t debut, std::size_t n = std::string::npos) {
+    if (estAscii(s)) return debut >= s.size() ? std::string() : s.substr(debut, n);
+    const std::u16string u = versUnites(s);
+    return debut >= u.size() ? std::string() : versUtf8(u.substr(debut, n));
 }
-std::string majuscules(std::string s) {
-    for (auto& c : s) c = (char)std::toupper((unsigned char)c);
-    return s;
+
+// Le texte sans les caractères que RETIRER désigne à ses bouts.
+template <class Retirer>
+std::string rogner(const std::string& s, bool aGauche, bool aDroite, Retirer retirer) {
+    const std::u16string u = versUnites(s);
+    std::size_t a = 0, b = u.size();
+    while (aGauche && a < b && retirer(u[a])) ++a;
+    while (aDroite && b > a && retirer(u[b - 1])) --b;
+    return a == 0 && b == u.size() ? s : versUtf8(u.data() + a, b - a);
+}
+// « strtrim does not remove significant whitespace characters. »
+bool blancRetire(char16_t c) { return estBlanc(c) && !blancSignificatif(c); }
+
+// upper et lower : la forme de ce qu'on leur donne, matrice comprise.
+Valeur changerCasse(const Valeur& v, bool haut) {
+    if (v.classe == Classe::Caractere) {
+        Valeur r = v;
+        for (double& x : r.re) {
+            if (x < 128) {
+                if (haut ? x >= 'a' && x <= 'z' : x >= 'A' && x <= 'Z') x += haut ? -32 : 32;
+                continue;
+            }
+            const std::string t = versUtf8(std::u16string(1, (char16_t)(int)x));
+            x = versUnites(haut ? majuscules(t, true) : matlibre::minuscules(t, true))[0];
+        }
+        return r;
+    }
+    const bool latin1 = v.classe != Classe::Chaine;
+    ListeTextes l = listeDe(v);
+    std::vector<std::string> r;
+    for (const auto& s : l.valeurs)
+        r.push_back(haut ? majuscules(s, latin1) : matlibre::minuscules(s, latin1));
+    return reconstituer(l, r);
 }
 
 FONCTION(fnUpper) {
     INUTILISE
     exigerArguments(args, 1, 1, "upper");
-    ListeTextes l = listeDe(args[0]);
-    std::vector<std::string> r;
-    for (auto& s : l.valeurs) r.push_back(majuscules(s));
-    return {reconstituer(l, r)};
+    return {changerCasse(args[0], true)};
 }
 FONCTION(fnLower) {
     INUTILISE
     exigerArguments(args, 1, 1, "lower");
-    ListeTextes l = listeDe(args[0]);
-    std::vector<std::string> r;
-    for (auto& s : l.valeurs) r.push_back(minuscules(s));
-    return {reconstituer(l, r)};
+    return {changerCasse(args[0], false)};
 }
 
 FONCTION(fnStrtrim) {
@@ -154,11 +177,7 @@ FONCTION(fnStrtrim) {
     exigerArguments(args, 1, 1, "strtrim");
     ListeTextes l = listeDe(args[0]);
     std::vector<std::string> r;
-    for (auto s : l.valeurs) {
-        while (!s.empty() && std::isspace((unsigned char)s.front())) s.erase(s.begin());
-        while (!s.empty() && std::isspace((unsigned char)s.back())) s.pop_back();
-        r.push_back(s);
-    }
+    for (const auto& s : l.valeurs) r.push_back(rogner(s, true, true, blancRetire));
     return {reconstituer(l, r)};
 }
 
@@ -170,7 +189,7 @@ FONCTION(fnStrip) {
     exigerArguments(args, 1, 3, "strip");
     bool aGauche = true, aDroite = true;
     bool surBlancs = true;
-    char remplissage = ' ';
+    char16_t remplissage = ' ';
     std::size_t rang = 1;
     if (args.size() > rang && (args[rang].estTexte() || args[rang].estChaine())) {
         std::string mot = minuscules(args[rang].versTexte());
@@ -181,7 +200,7 @@ FONCTION(fnStrip) {
         }
     }
     if (args.size() > rang) {
-        std::string caractere = args[rang].versTexte();
+        const std::u16string caractere = unitesDe(args[rang]);
         if (caractere.size() != 1)
             throw ErreurMatlab("MATLAB:strip:InvalidPadCharacter",
                                "Pad character must be a single character.");
@@ -194,16 +213,10 @@ FONCTION(fnStrip) {
                            "strip : trop d'arguments ; attendus un cote puis un caractere.");
     ListeTextes l = listeDe(args[0]);
     std::vector<std::string> r;
-    for (auto s : l.valeurs) {
-        auto aRetirer = [&](char c) {
-            return surBlancs ? std::isspace((unsigned char)c) != 0 : c == remplissage;
-        };
-        if (aGauche)
-            while (!s.empty() && aRetirer(s.front())) s.erase(s.begin());
-        if (aDroite)
-            while (!s.empty() && aRetirer(s.back())) s.pop_back();
-        r.push_back(s);
-    }
+    for (const auto& s : l.valeurs)
+        r.push_back(rogner(s, aGauche, aDroite, [&](char16_t c) {
+            return surBlancs ? blancRetire(c) : c == remplissage;
+        }));
     return {reconstituer(l, r)};
 }
 
@@ -211,11 +224,8 @@ FONCTION(fnDeblank) {
     INUTILISE
     ListeTextes l = listeDe(args[0]);
     std::vector<std::string> r;
-    for (auto s : l.valeurs) {
-        while (!s.empty() && (std::isspace((unsigned char)s.back()) || s.back() == '\0'))
-            s.pop_back();
-        r.push_back(s);
-    }
+    for (const auto& s : l.valeurs)
+        r.push_back(rogner(s, false, true, [](char16_t c) { return c == 0 || blancRetire(c); }));
     return {reconstituer(l, r)};
 }
 
@@ -244,7 +254,7 @@ FONCTION(fnStrcat) {
             std::string t = a.versTexte();
             // strcat retire les blancs finaux des tableaux de caractères.
             while (!t.empty() && t.back() == ' ') t.pop_back();
-            s += t;
+            joindre(s, t);
         }
         return {Valeur::texte(s)};
     }
@@ -260,7 +270,7 @@ FONCTION(fnStrcat) {
                                   : k < l.valeurs.size() ? l.valeurs[k]
                                                          : std::string();
             manque[k] = manque[k] || chaineManquante(t);
-            sortie[k] += t;
+            joindre(sortie[k], t);
         }
     }
     if (chaine) {
@@ -313,6 +323,15 @@ FONCTION(fnStrcmpi) {
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
 
+// Les N premières unités de X et de Y sont-elles les mêmes ?
+bool memeDebut(const std::string& x, const std::string& y, std::size_t n) {
+    if (chaineManquante(x) || chaineManquante(y)) return false;
+    if (estAscii(x) && estAscii(y))
+        return x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0;
+    const std::u16string a = versUnites(x), b = versUnites(y);
+    return a.size() >= n && b.size() >= n && a.compare(0, n, b, 0, n) == 0;
+}
+
 FONCTION(fnStrncmp) {
     INUTILISE
     exigerArguments(args, 3, 3, "strncmp");
@@ -325,8 +344,7 @@ FONCTION(fnStrncmp) {
     for (std::size_t k = 0; k < m; ++k) {
         const std::string& x = la.valeurs[la.valeurs.size() == 1 ? 0 : k];
         const std::string& y = lb.valeurs[lb.valeurs.size() == 1 ? 0 : k];
-        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0 &&
-               !chaineManquante(x) && !chaineManquante(y);
+        r[k] = memeDebut(x, y, n);
     }
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
@@ -341,10 +359,10 @@ FONCTION(fnStrncmpi) {
     std::size_t m = std::max(la.valeurs.size(), lb.valeurs.size());
     std::vector<bool> r(m);
     for (std::size_t k = 0; k < m; ++k) {
-        std::string x = minuscules(la.valeurs[la.valeurs.size() == 1 ? 0 : k]);
-        std::string y = minuscules(lb.valeurs[lb.valeurs.size() == 1 ? 0 : k]);
-        r[k] = x.size() >= n && y.size() >= n && x.compare(0, n, y, 0, n) == 0 &&
-               !chaineManquante(x) && !chaineManquante(y);
+        const std::string& x = la.valeurs[la.valeurs.size() == 1 ? 0 : k];
+        const std::string& y = lb.valeurs[lb.valeurs.size() == 1 ? 0 : k];
+        r[k] = !chaineManquante(x) && !chaineManquante(y) &&
+               memeDebut(minuscules(x), minuscules(y), n);
     }
     return {logiqueComme(la.multiple ? la : lb, r)};
 }
@@ -352,12 +370,12 @@ FONCTION(fnStrncmpi) {
 FONCTION(fnStrfind) {
     INUTILISE
     exigerArguments(args, 2, 2, "strfind");
-    std::string texte = args[0].versTexte();
-    std::string motif = args[1].versTexte();
+    const std::u16string texte = unitesDe(args[0]);
+    const std::u16string motif = unitesDe(args[1]);
     std::vector<double> positions;
     if (!motif.empty()) {
         std::size_t p = texte.find(motif);
-        while (p != std::string::npos) {
+        while (p != std::u16string::npos) {
             positions.push_back((double)(p + 1));
             p = texte.find(motif, p + 1);
         }
@@ -458,10 +476,24 @@ FONCTION(fnReplace) {
 // non seulement a la premiere : c est la regle de MATLAB.
 Valeur inserer(const Arguments& args, bool apres, const char* nom) {
     ListeTextes l = listeDe(args[0]);
-    std::string motif = args[1].versTexte();
+    // « insertAfter(str,pos,newText) » : après le caractère POS.
+    const bool parPosition = args[1].estNumerique();
+    std::string motif = parPosition ? std::string() : args[1].versTexte();
     std::string ajout = args[2].versTexte();
     std::vector<std::string> r;
     for (const auto& s : l.valeurs) {
+        if (parPosition) {
+            const double p = args[1].scal();
+            if (p < 1 || p > (double)compterUnites(s) || p != std::floor(p))
+                throw ErreurMatlab(std::string("MATLAB:") + nom + ":InvalidPositions",
+                                   "Positions must lie within the text.");
+            const std::size_t n = (std::size_t)p - (apres ? 0 : 1);
+            std::string t = partie(s, 0, n);
+            joindre(t, ajout);
+            joindre(t, partie(s, n));
+            r.push_back(t);
+            continue;
+        }
         if (motif.empty()) {
             r.push_back(s);
             continue;
@@ -482,7 +514,6 @@ Valeur inserer(const Arguments& args, bool apres, const char* nom) {
         }
         r.push_back(sortie);
     }
-    (void)nom;
     return reconstituer(l, r);
 }
 
@@ -508,11 +539,8 @@ Valeur extraire(const Arguments& args, bool apres) {
     for (const auto& s : l.valeurs) {
         if (parPosition) {
             std::size_t n = (std::size_t)args[1].scal();
-            if (apres)
-                r.push_back(n >= s.size() ? std::string() : s.substr(n));
-            else
-                r.push_back(n == 0 ? std::string()
-                                   : s.substr(0, std::min(n - 1, s.size())));
+            if (apres) r.push_back(partie(s, n));
+            else r.push_back(n == 0 ? std::string() : partie(s, 0, n - 1));
             continue;
         }
         std::size_t q = s.find(motif);
@@ -555,12 +583,7 @@ FONCTION(fnExtractBetween) {
         if (parPosition) {
             std::size_t a = (std::size_t)args[1].scal();
             std::size_t b = (std::size_t)args[2].scal();
-            if (a < 1 || b < a || a > s.size()) {
-                r.push_back(std::string());
-            } else {
-                b = std::min(b, s.size());
-                r.push_back(s.substr(a - 1, b - a + 1));
-            }
+            r.push_back(a < 1 || b < a ? std::string() : partie(s, a - 1, b - a + 1));
             continue;
         }
         std::string debut = args[1].versTexte();
@@ -601,12 +624,14 @@ static std::vector<std::string> entreBornes(const ListeTextes& l, const Argument
         if (parPosition) {
             long a = (long)args[1].scal();
             long b = (long)args[2].scal();
-            if (a < 1 || b < a - 1 || (std::size_t)a > s.size() + 1)
+            if (a < 1 || b < a - 1 || (std::size_t)a > compterUnites(s) + 1)
                 throw ErreurMatlab(std::string("MATLAB:") + nom + ":InvalidPositions",
                                    "Positions must lie within the text.");
-            debutMorceau = (std::size_t)(a - 1);
-            finMorceau = std::min((std::size_t)b, s.size());
-            if (finMorceau < debutMorceau) finMorceau = debutMorceau;
+            std::string t = partie(s, 0, (std::size_t)(a - 1));
+            joindre(t, remplacement);
+            joindre(t, partie(s, (std::size_t)b));
+            r.push_back(t);
+            continue;
         } else {
             std::string ouvrant = args[1].versTexte();
             std::string fermant = args[2].versTexte();
@@ -842,25 +867,30 @@ FONCTION(fnStrjoin) {
 FONCTION(fnStrtok) {
     INUTILISE
     exigerArguments(args, 1, 2, "strtok");
-    std::string texte = args[0].versTexte();
-    std::string delim = args.size() > 1 ? args[1].versTexte() : " \t\n\r\f\v";
-    std::size_t debut = texte.find_first_not_of(delim);
-    if (debut == std::string::npos) return {Valeur::texte(""), Valeur::texte("")};
-    std::size_t fin = texte.find_first_of(delim, debut);
-    std::string jeton = texte.substr(debut, fin == std::string::npos ? std::string::npos
-                                                                     : fin - debut);
-    std::string reste = fin == std::string::npos ? "" : texte.substr(fin);
-    if (nargout >= 2) return {Valeur::texte(jeton), Valeur::texte(reste)};
-    return {Valeur::texte(jeton)};
+    const std::u16string texte = unitesDe(args[0]);
+    const std::u16string delim = args.size() > 1 ? unitesDe(args[1]) : u" \t\n\r\f\v";
+    const std::size_t debut = texte.find_first_not_of(delim);
+    if (debut == std::u16string::npos) return {Valeur::texte(""), Valeur::texte("")};
+    const std::size_t fin = std::min(texte.find_first_of(delim, debut), texte.size());
+    const Valeur jeton = texteUnites(texte.substr(debut, fin - debut));
+    if (nargout >= 2) return {jeton, texteUnites(texte.substr(fin))};
+    return {jeton};
 }
 
 FONCTION(fnFliplrTexte) {
     INUTILISE
     ListeTextes l = listeDe(args[0]);
     std::vector<std::string> r;
-    for (auto s : l.valeurs) {
-        std::reverse(s.begin(), s.end());
-        r.push_back(s);
+    for (const auto& s : l.valeurs) {
+        // Un caractère à deux unités reste entier.
+        std::u16string u = versUnites(s);
+        std::reverse(u.begin(), u.end());
+        for (std::size_t k = 0; k + 1 < u.size(); ++k)
+            if (u[k] >= 0xDC00 && u[k] < 0xE000 && u[k + 1] >= 0xD800 && u[k + 1] < 0xDC00) {
+                std::swap(u[k], u[k + 1]);
+                ++k;
+            }
+        r.push_back(versUtf8(u));
     }
     return {reconstituer(l, r)};
 }
@@ -878,9 +908,23 @@ FONCTION(fnNewline) {
     return {Valeur::texte(std::string(1, '\n'))};
 }
 
+// strjust(M,COTE) : chaque ligne contre le bord droit (d'office), gauche, ou
+// au milieu.
 FONCTION(fnStrjust) {
     INUTILISE
-    return {args[0]};
+    exigerArguments(args, 1, 2, "strjust");
+    if (!args[0].estTexte()) return {args[0]};
+    const std::string cote = args.size() > 1 ? minuscules(args[1].versTexte()) : "right";
+    std::vector<std::string> lignes;
+    for (const auto& s : lignesDeTexte(args[0])) {
+        const std::string t = rogner(s, true, true, [](char16_t c) { return c == ' ' || c == 0; });
+        const std::size_t reste = compterUnites(s) - compterUnites(t);
+        const std::size_t avant = cote == "left" ? 0 : cote == "center" ? reste / 2 : reste;
+        lignes.push_back(std::string(avant, ' ') + t + std::string(reste - avant, ' '));
+    }
+    Valeur r = matriceTexte(lignes);
+    r.dims = args[0].dims;
+    return {r};
 }
 
 FONCTION(fnContains) {
@@ -943,24 +987,45 @@ FONCTION(fnStrlength) {
     Valeur r = Valeur::matriceDims(l.multiple ? l.dims : Dims{1, 1});
     r.re.resize(l.valeurs.size());
     for (std::size_t k = 0; k < l.valeurs.size(); ++k)
-        r.re[k] = chaineManquante(l.valeurs[k]) ? NAN : (double)l.valeurs[k].size();
+        r.re[k] = chaineManquante(l.valeurs[k]) ? NAN : (double)compterUnites(l.valeurs[k]);
     return {r};
 }
 
+// pad(T), pad(T,N), puis le côté et le caractère, dans cet ordre.
 FONCTION(fnPad) {
     INUTILISE
-    exigerArguments(args, 1, 3, "pad");
+    exigerArguments(args, 1, 4, "pad");
     exigerSansObjet(args[0], "pad");
-    if (args.size() > 1) exigerNumerique(args[1], "pad");
     ListeTextes l = listeDe(args[0]);
-    std::size_t largeur = 0;
-    if (args.size() > 1) largeur = (std::size_t)argTaille(args[1].scal(), "pad");
-    else
-        for (auto& s : l.valeurs) largeur = std::max(largeur, s.size());
+    std::size_t largeur = 0, rang = 1;
+    if (rang < args.size() && !args[rang].estTexte() && !args[rang].estChaine()) {
+        exigerNumerique(args[rang], "pad");
+        largeur = (std::size_t)argTaille(args[rang++].scal(), "pad");
+    } else {
+        for (auto& s : l.valeurs) largeur = std::max(largeur, compterUnites(s));
+    }
+    std::string cote = "right", remplissage = " ";
+    if (rang < args.size()) {
+        const std::string mot = minuscules(args[rang].versTexte());
+        if (mot == "left" || mot == "right" || mot == "both") {
+            cote = mot;
+            ++rang;
+        }
+    }
+    if (rang < args.size()) remplissage = args[rang++].versTexte();
+    if (rang < args.size() || compterUnites(remplissage) != 1)
+        throw ErreurMatlab("MATLAB:pad:InvalidPadCharacter",
+                           "Pad character must be a single character.");
+    auto fois = [&](std::size_t n) {
+        std::string t;
+        while (n-- > 0) t += remplissage;
+        return t;
+    };
     std::vector<std::string> r;
-    for (auto s : l.valeurs) {
-        while (s.size() < largeur) s += ' ';
-        r.push_back(s);
+    for (const auto& s : l.valeurs) {
+        const std::size_t n = compterUnites(s), manque = largeur > n ? largeur - n : 0;
+        const std::size_t avant = cote == "left" ? manque : cote == "both" ? manque / 2 : 0;
+        r.push_back(fois(avant) + s + fois(manque - avant));
     }
     return {reconstituer(l, r)};
 }
@@ -980,7 +1045,7 @@ FONCTION(fnPad) {
 // recherche reprend à sa fin (« resumes parsing the character vector,
 // starting just after the end of the most recent match », page « Regular
 // Expressions »).
-std::vector<Correspondance> chercherTout(const std::string& texte, const ExpressionReguliere& re,
+std::vector<Correspondance> chercherTout(const std::u16string& texte, const ExpressionReguliere& re,
                                          bool vides, bool uneFois, const RappelsMotif& rappels) {
     std::vector<Correspondance> r;
     std::size_t position = 0;
@@ -1057,7 +1122,7 @@ std::string enLitteral(const std::string& s) {
 // d'où regexp ou regexprep est appelée (page « Dynamic Regular Expressions »).
 // « $1 », « $0 »... y deviennent des textes.
 std::string executerCommandeMotif(Interpreteur& it, const std::string& commande,
-                                  const std::string& texte, const Correspondance& c,
+                                  const std::u16string& texte, const Correspondance& c,
                                   const ExpressionReguliere& re, RappelsMotif::Usage usage) {
     const std::string code = remplacerJetons(commande, texte, c, re, enLitteral);
     if (usage == RappelsMotif::Usage::Executer) {
@@ -1072,7 +1137,7 @@ std::string executerCommandeMotif(Interpreteur& it, const std::string& commande,
     return r[0].versTexte();
 }
 
-RappelsMotif rappelsMotif(Interpreteur& it, const std::string& texte,
+RappelsMotif rappelsMotif(Interpreteur& it, const std::u16string& texte,
                           const ExpressionReguliere& re) {
     RappelsMotif r;
     r.interruption = [] { verifierInterruption(); };
@@ -1099,7 +1164,7 @@ Valeur sortieTextes(const std::vector<std::string>& v, bool chaines) {
 
 std::vector<Valeur> regexpUn(Interpreteur& it, std::vector<Valeur>& args, int nargout,
                              bool ignorerCasse) {
-    const std::string texte = args[0].versTexte();
+    const std::u16string texte = unitesDe(args[0]);
     const bool chaines = args[0].classe == Classe::Chaine;
     const ReglagesRecherche reglages = lireReglages(args, 2, ignorerCasse);
     const bool uneFois = reglages.uneFois;
@@ -1108,8 +1173,9 @@ std::vector<Valeur> regexpUn(Interpreteur& it, std::vector<Valeur>& args, int na
         chercherTout(texte, *re, reglages.vides, uneFois, rappelsMotif(it, texte, *re));
 
     auto part = [&](const std::pair<long, long>& g) {
-        return g.first < 0 ? std::string()
-                           : texte.substr((std::size_t)g.first, (std::size_t)(g.second - g.first));
+        return g.first < 0
+                   ? std::string()
+                   : versUtf8(texte.data() + g.first, (std::size_t)(g.second - g.first));
     };
     auto unTexte = [&](const std::string& s) {
         return chaines ? Valeur::chaine(s) : Valeur::texte(s);
@@ -1288,7 +1354,7 @@ FONCTION(fnRegexpi) {
 // « $0 », « $1 », « $` », « $' », « $<nom> », les commandes « ${cmd} », et les
 // caractères « \n », « \t », « \\ », « \$ » (page regexprep, Replacement Text).
 static std::string ecrireRemplacement(Interpreteur& it, const std::string& modele,
-                                      const std::string& texte, const Correspondance& m,
+                                      const std::u16string& texte, const Correspondance& m,
                                       const ExpressionReguliere& re) {
     std::string sortie, morceau;
     auto vider = [&] {
@@ -1332,15 +1398,15 @@ static std::string ecrireRemplacement(Interpreteur& it, const std::string& model
 // minuscules, tout en majuscules, fait de mots qui commencent tous par une
 // majuscule, ou dont le premier seul en porte une ; en minuscules sinon
 // (page regexprep, option 'preservecase').
-static std::string commeLaCasse(const std::string& original, const std::string& remplacement) {
-    auto lettre = [](char c) { return std::isalpha((unsigned char)c) != 0; };
-    auto haut = [](char c) { return std::isupper((unsigned char)c) != 0; };
+static std::u16string commeLaCasse(const std::u16string& original,
+                                   const std::u16string& remplacement) {
+    auto haut = [](char16_t c) { return familleDe(c) == Famille::Majuscule; };
     bool minuscule = true, majuscule = true, chaqueMot = true, premierMot = true;
     bool vue = false;
-    char avant = ' ';
-    for (char c : original) {
-        if (lettre(c)) {
-            const bool debutMot = !lettre(avant);
+    char16_t avant = ' ';
+    for (char16_t c : original) {
+        if (estLettre(c)) {
+            const bool debutMot = !estLettre(avant);
             (haut(c) ? minuscule : majuscule) = false;
             if (haut(c) != debutMot) chaqueMot = false;
             if (haut(c) != !vue) premierMot = false;
@@ -1348,15 +1414,16 @@ static std::string commeLaCasse(const std::string& original, const std::string& 
         }
         avant = c;
     }
-    std::string r = minuscules(remplacement);
+    std::u16string r = remplacement;
+    for (char16_t& c : r) c = enMinuscule(c);
     if (!vue || minuscule) return r;
     avant = ' ';
     vue = false;
-    for (char& c : r) {
-        const char lue = c;
-        if (lettre(c) && (majuscule || (chaqueMot && !lettre(avant)) || (premierMot && !vue)))
-            c = (char)std::toupper((unsigned char)c);
-        vue = vue || lettre(lue);
+    for (char16_t& c : r) {
+        const char16_t lue = c;
+        if (estLettre(c) && (majuscule || (chaqueMot && !estLettre(avant)) || (premierMot && !vue)))
+            c = enMajuscule(c);
+        vue = vue || estLettre(lue);
         avant = lue;
     }
     return r;
@@ -1412,9 +1479,9 @@ FONCTION(fnRegexprep) {
     for (const auto& m : motifs) re.push_back(ExpressionReguliere::compiler(m, reglages.motif));
     // Une correspondance vide n'est remplacée qu'avec 'emptymatch' :
     // regexprep('abc', 'x*', '-') rend 'abc'.
-    auto remplacer = [&](const std::string& s, const ExpressionReguliere& motif,
+    auto remplacer = [&](const std::u16string& s, const ExpressionReguliere& motif,
                          const std::string& remplacement) {
-        std::string sortie;
+        std::u16string sortie;
         std::size_t dernier = 0;
         long rang = 0;
         const bool une = reglages.uneFois && reglages.numero <= 0;
@@ -1422,22 +1489,24 @@ FONCTION(fnRegexprep) {
              chercherTout(s, motif, reglages.vides, une, rappelsMotif(it, s, motif))) {
             if (reglages.numero > 0 && ++rang != reglages.numero) continue;
             sortie.append(s, dernier, (std::size_t)m.debut - dernier);
-            const std::string mis = ecrireRemplacement(it, remplacement, s, m, motif);
+            const std::u16string mis =
+                versUnites(ecrireRemplacement(it, remplacement, s, m, motif));
             sortie += reglages.preserverCasse
                           ? commeLaCasse(s.substr((std::size_t)m.debut,
                                                   (std::size_t)(m.fin - m.debut)), mis)
                           : mis;
             dernier = (std::size_t)m.fin;
         }
-        sortie.append(s, dernier, std::string::npos);
+        sortie.append(s, dernier, std::u16string::npos);
         return sortie;
     };
     std::vector<std::string> r;
-    for (std::string s : l.valeurs) {
+    for (const std::string& brut : l.valeurs) {
+        std::u16string s = versUnites(brut);
         for (std::size_t k = 0; k < passes; ++k)
             s = remplacer(s, *re[motifsMultiples ? k : 0],
                           remplacements[remplacementsMultiples ? k : 0]);
-        r.push_back(s);
+        r.push_back(versUtf8(s));
     }
     return {reconstituer(l, r)};
 }
@@ -1492,62 +1561,38 @@ FONCTION(fnString) {
     return {enChaines(v)};
 }
 
-// « std::isspace » et ses voisines n'admettent qu'une valeur representable
-// en « unsigned char », ou EOF. « isletter(NaN) » leur passait INT_MIN, et
-// la table de la bibliotheque C etait lue hors de ses bornes.
-static int pointDeCode(double x) {
-    if (!(x >= 0.0 && x <= 255.0)) return 0;
-    return (int)x;
+// Un code hors de l'intervalle d'un caractère n'est d'aucune famille.
+static Valeur parFamille(const Valeur& v, const char* nom, bool (*dedans)(char16_t)) {
+    exigerNumerique(v, nom);
+    Valeur r = Valeur::matriceDims(v.dims);
+    r.classe = Classe::Logique;
+    for (std::size_t k = 0; k < v.nelem(); ++k) {
+        const double x = v.re[k];
+        r.re[k] = x >= 0.0 && x <= 65535.0 && dedans((char16_t)(int)x) ? 1 : 0;
+    }
+    return r;
 }
 
 FONCTION(fnIsspace) {
     INUTILISE
-    exigerNumerique(args[0], "isspace");
-    Valeur v = args[0];
-    Valeur r = Valeur::matriceDims(v.dims);
-    r.classe = Classe::Logique;
-    for (std::size_t k = 0; k < v.nelem(); ++k)
-        r.re[k] = std::isspace(pointDeCode(v.re[k])) ? 1 : 0;
-    return {r};
+    return {parFamille(args[0], "isspace", estBlanc)};
 }
 FONCTION(fnIsletter) {
     INUTILISE
-    exigerNumerique(args[0], "isletter");
-    Valeur v = args[0];
-    Valeur r = Valeur::matriceDims(v.dims);
-    r.classe = Classe::Logique;
-    for (std::size_t k = 0; k < v.nelem(); ++k)
-        r.re[k] = std::isalpha(pointDeCode(v.re[k])) ? 1 : 0;
-    return {r};
+    return {parFamille(args[0], "isletter", estLettre)};
 }
 FONCTION(fnIsdigitTexte) {
     INUTILISE
-    exigerNumerique(args[0], "isdigit");
-    Valeur v = args[0];
-    Valeur r = Valeur::matriceDims(v.dims);
-    r.classe = Classe::Logique;
-    for (std::size_t k = 0; k < v.nelem(); ++k)
-        r.re[k] = std::isdigit(pointDeCode(v.re[k])) ? 1 : 0;
-    return {r};
+    return {parFamille(args[0], "isdigit", [](char16_t c) { return c >= '0' && c <= '9'; })};
 }
 
 FONCTION(fnStrvcat) {
     INUTILISE
-    std::vector<Valeur> lignes;
-    std::size_t largeur = 0;
-    for (const auto& a : args) {
-        ListeTextes l = listeDe(a);
-        for (auto& s : l.valeurs) largeur = std::max(largeur, s.size());
-    }
-    for (const auto& a : args) {
-        ListeTextes l = listeDe(a);
-        for (auto s : l.valeurs) {
-            while (s.size() < largeur) s += ' ';
-            lignes.push_back(Valeur::texte(s));
-        }
-    }
+    std::vector<std::string> lignes;
+    for (const auto& a : args)
+        for (auto& s : listeDe(a).valeurs) lignes.push_back(std::move(s));
     if (lignes.empty()) return {Valeur::texte("")};
-    return {concatener(lignes, 0)};
+    return {matriceTexte(lignes)};
 }
 
 // Un morceau d'un format : du texte, ou un opérateur et ce qu'il prend.

@@ -8,6 +8,7 @@
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Unites.h"
 
 namespace matlibre {
 namespace {
@@ -307,17 +308,9 @@ FONCTION(fnDatestr) {
         if (args.size() > 1 && (args[1].estTexte() || args[1].estChaine()))
             format = args[1].versTexte();
         std::vector<std::string> lignes;
-        std::size_t largeur = 0;
-        for (std::size_t k = 0; k < args[0].nelem(); ++k) {
+        for (std::size_t k = 0; k < args[0].nelem(); ++k)
             lignes.push_back(ecrireDate(args[0].re[k], format));
-            largeur = std::max(largeur, lignes.back().size());
-        }
-        Valeur sortie = Valeur::matrice((int)lignes.size(), (int)largeur, (double)' ');
-        sortie.classe = Classe::Caractere;
-        for (std::size_t l = 0; l < lignes.size(); ++l)
-            for (std::size_t c = 0; c < lignes[l].size(); ++c)
-                sortie.re[c * lignes.size() + l] = (double)(unsigned char)lignes[l][c];
-        return {sortie};
+        return {matriceTexte(lignes)};
     }
     double n;
     if (args.empty()) {

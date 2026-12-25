@@ -638,9 +638,9 @@ private:
         const std::size_t lignes = (std::size_t)v.dims[0], colonnes = (std::size_t)v.dims[1];
         const std::size_t page = lignes * colonnes;
         auto ligne = [&](std::size_t base) {
-            std::string t;
-            for (std::size_t j = 0; j < colonnes; ++j) t += (char)(int)v.re[base + j * lignes];
-            chaine(t);
+            std::u16string t;
+            for (std::size_t j = 0; j < colonnes; ++j) t += (char16_t)(int)v.re[base + j * lignes];
+            chaine(versUtf8(t));
         };
         if (v.dims.size() == 2) {
             suite('[', ']', lignes, niveau, ligne);

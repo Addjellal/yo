@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "matlibre/Unites.h"
 #include "matlibre/Valeur.h"
 
 namespace matlibre {
@@ -29,10 +30,10 @@ std::string formatMatlab(const std::string& format, const std::vector<Valeur>& a
 std::string formatMessage(const std::string& format, const std::vector<Valeur>& args,
                           std::size_t debut);
 // formatMessage pour un morceau de texte : une moitié d'un caractère au-delà de
-// U+FFFF y reste seule, et MOITIES le dit ; reunirMoities assemble le tout.
+// U+FFFF y reste seule, et MOITIES le dit ; reunirMoities (Unites.h) assemble
+// le tout.
 std::string formatFragment(const std::string& format, const std::vector<Valeur>& args,
                            std::size_t debut, bool& moities);
-void reunirMoities(std::string& texte);
 
 // Le tableau de chaînes que string(V) rend pour des nombres, des booléens,
 // des caractères — une chaîne par ligne —, des chaînes, ou une cellule
