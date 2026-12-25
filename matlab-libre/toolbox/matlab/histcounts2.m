@@ -182,7 +182,11 @@ function b = choisirBords(v, r, k, limites)
             largeur = 0.2 * (max(v) - min(v)) * puissance;
         end
     else
-        largeur = 3.5 * std(v) * puissance;
+        ecart = std(v);
+        if isinf(ecart)      % les carrés débordent : la même chose, ramenée à 1
+            ecart = max(abs(v)) * std(v / max(abs(v)));
+        end
+        largeur = 3.5 * ecart * puissance;
     end
     if ~isempty(limites)
         nombre = 1;
