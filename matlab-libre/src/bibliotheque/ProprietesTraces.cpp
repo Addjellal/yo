@@ -997,6 +997,8 @@ bool ecrireContour(Interpreteur& it, Axes& a, Serie& s, const std::string& nom,
         retracerContour(it, a, s.identifiant);
     } else if (n == "xdata" || n == "ydata" || n == "zdata") {
         vecteurDe(nom, v);
+        if (n == "zdata" && (v.nlignes() < 2 || v.ncolonnes() < 2))
+            refuser(nom, "at least a 2x2 matrix");
         s.propres[n] = v;
         if (texteDe(s, "levellistmode", "auto") == "auto") s.propres.erase("levellist");
         retracerContour(it, a, s.identifiant);

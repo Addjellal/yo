@@ -507,6 +507,12 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
     // « h = plot(x,y) » rend une poignee par courbe tracee.
     std::vector<int> identifiants;
     Paires paires;
+    // Un marqueur seul ôte la ligne d'une courbe, non les tiges d'un STEM.
+    auto styler = [&](const std::string& spec, Serie& s) {
+        decoderStyle(spec, s);
+        if (genre == GenreTrace::Tige && spec.find_first_of("-:") == std::string::npos)
+            s.style = "-";
+    };
     while (k < args.size()) {
         Serie s;
         s.genre = genre;
@@ -537,7 +543,7 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
             // style rouge a marqueurs ronds, au lieu d'ouvrir la paire
             // « 'Color', [r g b] ».
             if (estSpecificationStyle(spec)) {
-                decoderStyle(spec, s);
+                styler(spec, s);
                 ++k;
             }
         }
@@ -549,7 +555,7 @@ std::vector<Valeur> tracer(Interpreteur& it, std::vector<Valeur>& args, GenreTra
             ++k;
             if (k < args.size() && (args[k].estTexte() || args[k].estChaine()) &&
                 estSpecificationStyle(args[k].versTexte()))
-                decoderStyle(args[k++].versTexte(), s);
+                styler(args[k++].versTexte(), s);
         }
         // Paires nom/valeur ; celles que ce tri ne connaît pas s'écrivent
         // sur la courbe faite, qui refuse un nom inconnu.
@@ -1289,10 +1295,15 @@ std::vector<double> niveauxAutomatiques(const Valeur& Z, int combien) {
     double pas = 10 * puissance;
     for (double f : {5.0, 2.0, 1.0})
         if (f * puissance >= dixieme * (1 - 1e-9)) pas = f * puissance;
+    // Des hauteurs que les doubles ne séparent pas en dix.
+    if (pas < pasMinimal(bas, haut)) return {};
     // Diviser par l'inverse d'un pas décimal donne le décimal le plus
     // proche : 0,6 et non 3 * 0,2.
     const double inverse = std::round(1 / pas);
-    for (double k = std::floor(bas / pas); k <= std::ceil(haut / pas); ++k) {
+    const double premier = std::floor(bas / pas);
+    const int combienDe = (int)(std::ceil(haut / pas) - premier);
+    for (int i = 0; i <= combienDe; ++i) {
+        const double k = premier + i;
         const double n = pas < 1 ? k / inverse : k * pas;
         if (n > bas && n < haut) niveaux.push_back(n);
     }
@@ -3669,14 +3680,18 @@ std::shared_ptr<void> axeEnTete(Interpreteur& it, const FonctionUtilisateur& f,
 void retracerContour(Interpreteur& it, Axes& a, int identifiant) {
     (void)it;
     auto& series = a.series;
-    series.erase(std::remove_if(series.begin(), series.end(),
-                                [&](const Serie& s) { return s.maitre == identifiant; }),
-                 series.end());
     std::size_t rang = 0;
     while (rang < series.size() && series[rang].identifiant != identifiant) ++rang;
     if (rang == series.size()) return;
     Serie tete = series[rang];
     const Valeur Z = versDouble(tete.propres["zdata"]);
+    // Avant de retirer les anciennes lignes : un refus ne change rien.
+    if (Z.nlignes() < 2 || Z.ncolonnes() < 2)
+        erreur("MATLAB:contour:ZMustBeAtLeast2x2", "Z must be at least a 2x2 matrix.");
+    series.erase(std::remove_if(series.begin(), series.end(),
+                                [&](const Serie& s) { return s.maitre == identifiant; }),
+                 series.end());
+    for (rang = 0; series[rang].identifiant != identifiant;) ++rang;
     // XData et YData : des vecteurs, ou la grille dont ils viennent.
     auto axe = [&](const char* nom, int n, bool colonnes) {
         const Valeur& v = tete.propres[nom];
@@ -3690,8 +3705,6 @@ void retracerContour(Interpreteur& it, Axes& a, int identifiant) {
             for (r.clear(); (int)r.size() < n;) r.push_back((double)r.size() + 1);
         return r;
     };
-    if (Z.nlignes() < 2 || Z.ncolonnes() < 2)
-        erreur("MATLAB:contour:ZMustBeAtLeast2x2", "Z must be at least a 2x2 matrix.");
     const std::vector<double> x = axe("xdata", Z.ncolonnes(), true);
     const std::vector<double> y = axe("ydata", Z.nlignes(), false);
     if (!tete.propres.count("levellist"))

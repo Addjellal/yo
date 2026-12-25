@@ -260,7 +260,117 @@ p = plot(magic(3));
 assert(isequal([p.LineWidth], [2 2 2]) && isequal(size({p.Color}), [1 3]));
 [p(2:3).LineWidth] = deal(4, 5);
 assert(isequal([p.LineWidth], [2 4 5]));
+% Une écriture à travers une poignée lue : la propriété qui la contient n'a
+% pas changé, et Children n'a pas à être réécrit.
+a = gca;
+plot(1:3);
+a.Children.LineWidth = 9;
+assert(a.Children.LineWidth == 9);
+
+%% ----------------------------------------------- stem : marqueur et tiges
+h = stem(1:3, [1 2 3], 'r');
+assert(strcmp(h.LineStyle, '-') && strcmp(h.Marker, 'o') && isequal(h.Color, [1 0 0]));
+h = stem(1:3, '*');
+assert(strcmp(h.LineStyle, '-') && strcmp(h.Marker, '*'));
+h = stem(1:3, 'filled', 'g');
+assert(strcmp(h.LineStyle, '-') && isequal(h.Color, [0 1 0]));
+h = stem(1:3, ':d');
+assert(strcmp(h.LineStyle, ':') && strcmp(h.Marker, 'd'));
+
+%% --------------------------------------------------------------- copyobj
+source = figure('Visible', 'off');
+cible = figure('Visible', 'off');
+la = axes(cible);
+copies = {@() scatter(1:3, 1:3), @() bar(1:3), @() histogram(1:9), @() area(1:3), ...
+          @() errorbar(1:3, 1:3), @() surf(magic(3)), @() patch([0 1 1], [0 0 1], 'r'), ...
+          @() text(1, 1, 'a'), @() imagesc(magic(3)), @() fplot(@sin), @() contourSeul()};
+for k = 1:numel(copies)
+    figure(source);
+    clf;
+    h = copies{k}();
+    c = copyobj(h, la);
+    assert(strcmp(class(c), class(h)) && isequal(c.Parent, la) && isvalid(h));
+    assert(numel(la.Children) == 1 && gcf().Number == source.Number);
+    delete(c);
+    assert(isempty(la.Children) && isvalid(h));
+end
+figure(source);
+clf;
+h = plot(magic(3), 'DeleteFcn', 'x = 1;');
+c = copyobj(h, la);
+assert(isequal(size(c), [3 1]) && isequal(c(2).YData, h(2).YData) && isempty(c(1).DeleteFcn));
+c(2).LineWidth = 7;
+assert(h(2).LineWidth ~= 7);
+assert(strcmp(copyobj(h(1), la, "legacy").DeleteFcn, 'x = 1;'));
+% Un objet et plusieurs parents : une copie dans chacun.
+deux = [subplot(2, 1, 1), subplot(2, 1, 2)];
+t = text(0, 0, 'm');
+c = copyobj(t, deux);
+assert(isequal(size(c), [2 1]) && isequal(c(1).Parent, deux(1)) && isequal(c(2).Parent, deux(2)));
+% Un axe emporte ses tracés ; sa légende vient avec lui si on la donne.
+clf;
+plot(1:3, 'DisplayName', 'un');
+a = gca;
+title('t');
+l = legend;
+c = copyobj([a l], cible);
+assert(isequal(c(1).Parent, cible) && strcmp(c(1).Title.String, 't'));
+assert(strcmp(c(2).Type, 'legend') && isequal(c(1).Children.YData, 1:3));
+c(1).Children.LineWidth = 4;
+assert(a.Children.LineWidth ~= 4);
+refus = {@() copyobj(a.Children, cible), @() copyobj(l, cible), @() copyobj([t t], la), ...
+         @() copyobj(h, deux), @() copyobj(a, cible, 'x')};
+for k = 1:numel(refus)
+    assert(refuse(refus{k}), sprintf('copyobj accepte le cas %d', k));
+end
+
+%% -------------------------------- un refus ne change ni l'objet ni le dessin
+objets = {@() contourSeul(), @() bar(1:3), @() histogram(1:9), @() surf(magic(3)), ...
+          @() imagesc(magic(3)), @() errorbar(1:3, 1:3), @() scatter(1:3, 1:3)};
+proprietes = {'XData', 'YData', 'ZData', 'CData', 'LevelList', 'BinEdges', 'BinWidth', ...
+              'NumBins', 'LineWidth', 'LineStyle', 'FaceColor', 'FaceAlpha', 'SizeData', ...
+              'YNegativeDelta', 'BarWidth', 'Visible'};
+mauvais = {5, 'x', [], {1}, NaN, -1, struct('a', 1), 1i, [3 2 1]};
+for k = 1:numel(objets)
+    clf;
+    h = objets{k}();
+    for n = 1:numel(proprietes)
+        for m = 1:numel(mauvais)
+            avant = etat(h, proprietes);
+            dessin = matlibre_svg();
+            if refuse(@() set(h, proprietes{n}, mauvais{m}))
+                assert(isequaln(etat(h, proprietes), avant) && strcmp(matlibre_svg(), dessin), ...
+                       sprintf('%s.%s : refus %d', class(h), proprietes{n}, m));
+            else
+                clf;
+                h = objets{k}();
+            end
+        end
+    end
+end
+[~, c] = contour(peaks);
+assert(refuse(@() set(c, 'ZData', 5)) && isequal(size(c.ZData), [49 49]));
+c.LevelList = 1:3;
+assert(isequal(c.LevelList, 1:3) && refuse(@() get(imagesc(magic(3)), 'ZData')));
+% Des hauteurs que les doubles ne séparent pas : aucun niveau, mais une fin.
+[~, c] = contour([1e16 1e16 + 2; 1e16 + 4 1e16]);
+assert(isempty(c.LevelList));
 close all;
+
+function h = contourSeul()
+    [~, h] = contour(magic(4));
+end
+
+function s = etat(h, noms)
+    s = cell(size(noms));
+    for k = 1:numel(noms)
+        try
+            s{k} = get(h, noms{k});
+        catch
+            s{k} = 'absente';
+        end
+    end
+end
 
 function r = refuse(f)
     r = false;

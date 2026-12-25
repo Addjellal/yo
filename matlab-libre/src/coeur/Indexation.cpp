@@ -12,6 +12,7 @@
 #include "matlibre/Creux.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
 #include "matlibre/TexteNombres.h"
@@ -1012,7 +1013,7 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
                        "Expected one output from a curly brace or dot indexing expression, "
                        "but there were " + std::to_string(base.nelem()) + " results.");
             if (k + 1 == chaine.size()) {
-                const bool poignee = base.poigneeObjet;
+                const bool poignee = base.poigneeObjet || estPoigneeGraphique(base);
                 Valeur r = ecrireProprieteObjet(std::move(base), nom, v);
                 affectationParPoignee_ = poignee;
                 return r;
@@ -1020,7 +1021,7 @@ Valeur Interpreteur::affecterIndex(Valeur base, const std::vector<ElementAcces>&
             Valeur ancienne = lireProprieteObjet(base, nom);
             Valeur nouvelle = affecterIndex(std::move(ancienne), chaine, k + 1, v, suppression);
             if (affectationParPoignee_) return base;
-            const bool poignee = base.poigneeObjet;
+            const bool poignee = base.poigneeObjet || estPoigneeGraphique(base);
             Valeur r = ecrireProprieteObjet(std::move(base), nom, nouvelle);
             affectationParPoignee_ = poignee;
             return r;

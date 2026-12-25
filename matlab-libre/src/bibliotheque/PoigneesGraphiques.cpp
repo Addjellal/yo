@@ -1062,7 +1062,11 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
         if (!s->yVraies.empty()) s->yVraies = s->y;
         return true;
     }
-    if (memeNom(nom, "ZData")) { s->z = versVecteur(v); return true; }
+    // Le Z d'une image, ce sont ses couleurs : CData.
+    if (memeNom(nom, "ZData") && s->genre != GenreTrace::Image) {
+        s->z = versVecteur(v);
+        return true;
+    }
     if (memeNom(nom, "Color")) {
         std::string couleur = couleurDepuisValeur(v);
         if (!couleur.empty()) {
@@ -1240,7 +1244,10 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
         sortie = depuisVecteur(s->yVraies.empty() ? s->y : s->yVraies);
         return true;
     }
-    if (memeNom(nom, "ZData")) { sortie = depuisVecteur(s->z); return true; }
+    if (memeNom(nom, "ZData") && s->genre != GenreTrace::Image) {
+        sortie = depuisVecteur(s->z);
+        return true;
+    }
     if (memeNom(nom, "Color")) { sortie = couleurLue(s->couleur); return true; }
     if (memeNom(nom, "LineWidth")) { sortie = Valeur::scalaire(s->epaisseur); return true; }
     if (memeNom(nom, "LineStyle")) { sortie = Valeur::texte(s->style); return true; }
@@ -1763,6 +1770,11 @@ FONCTION(fnSetPoignee) {
 // y a plusieurs entrees, comme dans MATLAB.
 bool lireLegende(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur& sortie) {
     auto a = axesDe(it, p);
+    if (memeNom(nom, "Type")) { sortie = Valeur::texte("legend"); return true; }
+    if (memeNom(nom, "Parent")) {
+        sortie = poignee(CLASSE_FIGURE, figureDe(it, p)->numero, 0);
+        return true;
+    }
     if (memeNom(nom, "String")) {
         if (a->legende.size() == 1) {
             sortie = Valeur::texte(a->legende[0]);
@@ -1856,6 +1868,11 @@ bool lireBarre(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     // La poignee designe bien un axe existant : le verifier ici fait que
     // lire une propriete d'une barre supprimee echoue comme il se doit.
     auto a = axesDe(it, p);
+    if (memeNom(nom, "Type")) { sortie = Valeur::texte("colorbar"); return true; }
+    if (memeNom(nom, "Parent")) {
+        sortie = poignee(CLASSE_FIGURE, figureDe(it, p)->numero, 0);
+        return true;
+    }
     if (memeNom(nom, "Visible")) {
         sortie = marche(a->barreCouleurs);
         return true;
@@ -1976,6 +1993,9 @@ FONCTION(fnGetPoignee) {
     if (estPoigneeBarre(p) && lireBarre(it, p, nom, sortie)) return {sortie};
     if (estPoigneeSerie(p) && lireLigne(it, p, nom, sortie)) return {sortie};
     if (estPoignee(p, CLASSE_FIGURE) && lireFigure(it, p, nom, sortie)) return {sortie};
+    if (estPoigneeGraphique(p) && p.nelem() == 1)
+        erreur("MATLAB:hg:InvalidProperty",
+               "Unrecognized property '" + nom + "' for class '" + p.nomObjet + "'.");
     return {Valeur::vide()};
 }
 
@@ -1986,6 +2006,85 @@ FONCTION(fnGroot) {
     (void)nargout;
     if (!args.empty()) erreur("MATLAB:TooManyInputs", "Too many input arguments.");
     return {poigneeRacine()};
+}
+
+// matlibre_copier(OBJET, PARENT, RAPPELS) : des tracés dans un axe, un axe dans
+// une figure, la légende ou la barre de couleurs d'un axe sur sa copie. C'est
+// COPYOBJ pour un objet et un parent.
+// Avec 'axe' pour troisième argument, dit si la légende OBJET est celle de
+// l'axe PARENT.
+FONCTION(fnCopier) {
+    (void)nargout;
+    exigerArguments(args, 3, 3, "matlibre_copier");
+    if (args[2].estTexte())
+        return {Valeur::booleen(estPoignee(args[1], CLASSE_AXES) &&
+                                axesDe(it, args[0]) == axesDe(it, args[1]))};
+    const Valeur source = args[0], parent = poigneeDepuisNombre(it, args[1]);
+    const bool rappels = args[2].scal() != 0;
+    auto sansRappels = [&](Communes& c) {
+        if (!rappels)
+            for (const char* nom : {"createfcn", "deletefcn", "buttondownfcn"})
+                c.autres.erase(nom);
+    };
+    const bool versAxe = estPoignee(parent, CLASSE_AXES);
+    if (estPoigneeSerie(source) && versAxe) {
+        const auto vers = axesDe(it, parent);
+        std::vector<int> neufs;
+        // Les barres et les aires d'un même appel restent un même lot.
+        std::map<std::pair<const Axes*, int>, int> lots;
+        for (std::size_t e = 0; e < source.nelem(); ++e) {
+            const Valeur un = unElement(source, e);
+            const auto de = axesDe(it, un);
+            const int ancien = serieDe(it, un)->identifiant;
+            std::vector<Serie> copies;
+            for (const Serie& s : de->series)
+                if (s.identifiant == ancien || s.maitre == ancien) copies.push_back(s);
+            const int neuf = ++vers->prochaineSerie;
+            for (Serie& s : copies) {
+                s.identifiant = s.maitre ? ++vers->prochaineSerie : neuf;
+                if (s.maitre) s.maitre = neuf;
+                if (s.lotBarres)
+                    s.lotBarres = lots.emplace(std::pair(de.get(), s.lotBarres), neuf)
+                                      .first->second;
+                s.cote = vers->deuxOrdonnees ? vers->coteActif : 0;
+                sansRappels(s.communes);
+                vers->series.push_back(std::move(s));
+            }
+            neufs.push_back(neuf);
+        }
+        const int figure = figureDe(it, parent)->numero;
+        lancerCreation(it, figure, vers, neufs);
+        return {poigneeTraces(figure, *vers, neufs)};
+    }
+    if (estPoignee(source, CLASSE_AXES) && estPoignee(parent, CLASSE_FIGURE)) {
+        const auto de = axesDe(it, source);
+        const auto f = figureDe(it, parent);
+        if (de->application)
+            erreur("MATLAB:copyobj:Unsupported", "Copying a UIAxes object is not supported.");
+        auto copie = std::make_shared<Axes>(*de);
+        copie->identifiant = f->prochainIdentifiant++;
+        // La légende et la barre de couleurs se copient avec leur axe quand on
+        // les donne aussi (page copyobj).
+        copie->legendeVisible = false;
+        copie->barreCouleurs = false;
+        sansRappels(copie->communes);
+        for (Serie& s : copie->series) sansRappels(s.communes);
+        // L'axe courant d'une figure qui en a un reste le sien.
+        if (f->axes.empty()) f->axeCourant = 0;
+        f->axes.push_back(copie);
+        return {poigneeAxe(it, f->numero, copie->identifiant)};
+    }
+    const bool legende = estPoigneeLegende(source);
+    if ((legende || estPoigneeBarre(source)) && versAxe) {
+        const auto de = axesDe(it, source), vers = axesDe(it, parent);
+        if (legende) vers->legendeVisible = de->legendeVisible;
+        else vers->barreCouleurs = de->barreCouleurs;
+        return {poigneeTexte(figureDe(it, parent)->numero, vers->identifiant,
+                             legende ? "legend" : "colorbar")};
+    }
+    erreur("MATLAB:copyobj:InvalidParent",
+           "The parent is not appropriate for the copied object, or copying this object is "
+           "not supported.");
 }
 
 // Les propriétés que montre l'affichage d'un tracé, selon sa sorte. Les
@@ -2320,6 +2419,8 @@ void enregistrerPoigneesGraphiques(Interpreteur& it) {
                    "set  Ecrit une propriete d'une poignee graphique.");
     it.enregistrer("get", fnGetPoignee, "graphique",
                    "get  Lit une propriete d'une poignee graphique.");
+    it.enregistrer("matlibre_copier", fnCopier, "graphique",
+                   "matlibre_copier  Copie un objet graphique dans un parent.");
     it.enregistrer("groot", fnGroot, "graphique",
                    "groot  La racine de l'arbre graphique.");
     it.enregistrer("gobjects", fnGobjects, "graphique",
