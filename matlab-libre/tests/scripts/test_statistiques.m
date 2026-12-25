@@ -1311,4 +1311,18 @@ end
 [n, b] = histcounts([1e16 1e16 + 4], 3);
 assert(sum(n) == 2 && numel(n) == 3 && all(diff(b) > 0));
 
+% Les doubles separent encore les entiers jusqu'a 2^53 : une classe chacun.
+assert(isequal(histcounts(3e15 + [0 1 2]), [1 1 1]));
+assert(isequal(histcounts(-3e15 - [0 1 2]), [1 1 1]));
+assert(isequal(histcounts(2^52 + (0:3), 'BinMethod', 'integers'), [1 1 1 1]));
+[n, bords] = histcounts(3e15 + [0 1 2 3], 'BinWidth', 1);
+assert(isequal(n, [1 1 2]) && isequal(bords, 3e15 + (0:3)));
+% Avec le plus grand double, tout se compte et les bords restent finis.
+for reglage = {{}, {3}, {'BinWidth', 1}, {'BinMethod', 'integers'}, {'BinMethod', 'sturges'}}
+    for x = {[1 2 realmax], [-realmax 0 realmax]}
+        [n, bords] = histcounts(x{1}, reglage{1}{:});
+        assert(sum(n) == 3 && all(isfinite(bords)) && all(diff(bords) > 0));
+    end
+end
+
 disp('statistiques : toutes les verifications passent');

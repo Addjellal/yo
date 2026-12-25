@@ -514,6 +514,19 @@ double surGrille(double rang, double chiffre, double puissance) {
     return v + 0.0;   // jamais -0
 }
 
+// L'écart entre deux doubles voisins, au plus grand des deux nombres.
+double ecartVoisins(double bas, double haut) {
+    const double m = std::max(std::fabs(bas), std::fabs(haut));
+    const double dessus = std::nextafter(m, INFINITY) - m;
+    return std::isfinite(dessus) ? dessus : m - std::nextafter(m, 0.0);
+}
+
+// Un bord au-delà du plus grand double s'arrête à lui.
+double bordFini(double b) {
+    const double m = std::numeric_limits<double>::max();
+    return std::min(std::max(b, -m), m);
+}
+
 // Des bords K * PAS, K de PREMIER à DERNIER. Compter en entiers : un double
 // ne grandit plus quand on lui ajoute 1 au-delà de 2^53.
 template <class Bord>
@@ -521,7 +534,7 @@ std::vector<double> multiples(double premier, double dernier, Bord bord) {
     if (dernier <= premier) dernier = premier + 1;
     std::vector<double> bords;
     const auto n = (std::size_t)(dernier - premier);
-    for (std::size_t k = 0; k <= n; ++k) bords.push_back(bord(premier + (double)k));
+    for (std::size_t k = 0; k <= n; ++k) bords.push_back(bordFini(bord(premier + (double)k)));
     return bords;
 }
 
@@ -552,7 +565,7 @@ std::vector<double> bordsParNombre(double bas, double haut, int n) {
         const double largeur = haut > bas ? minimal : std::max(1.0 / n, minimal);
         const double milieu = bas + (haut - bas) / 2;
         std::vector<double> bords;
-        for (int k = 0; k <= n; ++k) bords.push_back(milieu + (k - n / 2.0) * largeur);
+        for (int k = 0; k <= n; ++k) bords.push_back(bordFini(milieu + (k - n / 2.0) * largeur));
         return bords;
     }
     const double brute = (haut - bas) / n;
@@ -568,7 +581,8 @@ std::vector<double> bordsParNombre(double bas, double haut, int n) {
     const double grain = surGrille(1, 1, puissance);
     const double multiple = std::ceil(plancher / grain * (1 - 1e-14));
     std::vector<double> bords;
-    for (int k = 0; k <= n; ++k) bords.push_back(gauche + surGrille(k, multiple, puissance));
+    for (int k = 0; k <= n; ++k)
+        bords.push_back(bordFini(gauche + surGrille(k, multiple, puissance)));
     if (bords.back() < haut) bords.back() = haut;
     return bords;
 }
@@ -577,7 +591,8 @@ std::vector<double> bordsParNombre(double bas, double haut, int n) {
 // elle est agrandie.
 std::vector<double> bordsParPas(double bas, double haut, double pas) {
     if ((haut - bas) / pas > kClassesMax - 2) pas = (haut - bas) / (kClassesMax - 2);
-    pas = std::max(pas, pasMinimal(bas, haut));
+    // Des multiples d'au moins l'écart entre deux doubles restent distincts.
+    pas = std::max(pas, ecartVoisins(bas, haut));
     double premier = std::floor(bas / pas), dernier = std::ceil(haut / pas);
     if (premier * pas > bas) --premier;
     if (dernier * pas < haut) ++dernier;
@@ -588,11 +603,18 @@ std::vector<double> bordsParPas(double bas, double haut, double pas) {
 // au-delà de 65 536 entiers.
 std::vector<double> bordsEntiers(double bas, double haut) {
     double pas = 1;
-    while ((haut - bas) / pas > kClassesMax || pas < pasMinimal(bas, haut)) pas *= 10;
+    while ((haut - bas) / pas > kClassesMax || pas < ecartVoisins(bas, haut)) pas *= 10;
+    // Au-delà de 2^52, il n'y a plus de double à mi-chemin : le bord est
+    // l'entier lui-même, qui ouvre la même classe.
+    auto bord = [&](double k) {
+        const double entier = k * pas, moitie = entier - 0.5;
+        return moitie <= entier - 1 ? entier : moitie;
+    };
     const double premier = std::floor(std::round(bas) / pas);
     double dernier = premier + 1;
-    while (dernier * pas - 0.5 < haut) ++dernier;
-    return multiples(premier, dernier, [&](double k) { return k * pas - 0.5; });
+    while (bord(dernier) < haut || (bord(dernier) == haut && haut == std::floor(haut)))
+        ++dernier;
+    return multiples(premier, dernier, bord);
 }
 
 // La largeur, ou le nombre de classes, de chaque règle. X est trié.
@@ -605,7 +627,15 @@ struct Classement {
 };
 
 double ecartTypeDe(const std::vector<double>& x) {
-    return x.size() < 2 ? 0.0 : std::sqrt(varianceDe(x, 0));
+    if (x.size() < 2) return 0.0;
+    const double e = std::sqrt(varianceDe(x, 0));
+    double m = 0;
+    for (double v : x) m = std::max(m, std::fabs(v));
+    if (std::isfinite(e) || !std::isfinite(m)) return e;
+    // Les carrés débordent : la même chose, ramenée à 1.
+    std::vector<double> y;
+    for (double v : x) y.push_back(v / m);
+    return m * std::sqrt(varianceDe(y, 0));
 }
 
 std::vector<double> choisirBords(const Classement& c, const std::vector<double>& x) {
@@ -615,6 +645,17 @@ std::vector<double> choisirBords(const Classement& c, const std::vector<double>&
     if (limites) {
         bas = c.limites[0];
         haut = c.limites[1];
+    }
+    // De -realmax à realmax, l'étendue n'est plus un double : au quart.
+    if (!std::isfinite(haut - bas) && std::isfinite(bas) && std::isfinite(haut)) {
+        Classement quart = c;
+        quart.pas /= 4;
+        for (double& l : quart.limites) l /= 4;
+        std::vector<double> y;
+        for (double v : x) y.push_back(v / 4);
+        std::vector<double> bords = choisirBords(quart, y);
+        for (double& b : bords) b = bordFini(b * 4);
+        return bords;
     }
     // Des limites données sont le premier et le dernier bord ; N classes
     // égales entre elles.
@@ -672,6 +713,7 @@ std::vector<double> choisirBords(const Classement& c, const std::vector<double>&
         if (!(largeur > 0) || (x.back() - x.front()) / largeur > std::max(n, 100.0))
             largeur = rechange;
     }
+    if (std::isinf(largeur)) largeur = haut - bas;
     if (largeur > 0) largeur = std::max(largeur, (haut - bas) / (kClassesMax - 2));
     if (limites) return largeur > 0 ? egales((haut - bas) / largeur) : egales(1);
     return bordsParLargeur(bas, haut, x.empty() ? 1.0 : largeur);
@@ -1172,8 +1214,7 @@ FONCTION(fnMovvar) {
 }  // namespace
 
 double pasMinimal(double bas, double haut) {
-    const double m = std::max(std::fabs(bas), std::fabs(haut));
-    return 4 * (std::nextafter(m, INFINITY) - m);
+    return 4 * ecartVoisins(bas, haut);
 }
 
 void enregistrerStatistiques(Interpreteur& it) {
