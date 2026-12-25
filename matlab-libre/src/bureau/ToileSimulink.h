@@ -129,7 +129,7 @@ signals:
     void parametresDemandes(const QString& nom);
     // Ctrl+M : l'éditeur de masque ; Ctrl+U : sous le masque.
     void masqueDemande(const QString& nom);
-    void dessousDemande();
+    void dessousDemande(const QString& nom);
     // Quelque chose a été lâché sur la toile depuis la bibliothèque.
     void blocDepose(const QPointF& place);
     // Un double-clic sur le fond : l'insertion rapide de Simulink, où l'on

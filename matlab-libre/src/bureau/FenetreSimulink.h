@@ -115,8 +115,9 @@ public:
     // ce qu'il a trouvé en essayant le masque composé.
     EditeurMasque* editeurMasque() const { return editeurMasque_; }
     void definirMasque(const FicheMasque& fiche);
-    void surMasqueEssaye(const QString& ancre, const QString& bloc, const QString& texte,
-                         bool refus);
+    void surMasqueEssaye(const FicheMasque& fiche, const QString& texte, bool refus, bool joue);
+    // Les commandes demandées par cette fenêtre ont toutes fini.
+    void surCommandesFinies();
     // Remonter d'un cran dans les sous-systèmes ouverts.
     void remonter();
     // La ligne qu'insérerait « Insérer », pour le bloc choisi.
@@ -205,7 +206,7 @@ private slots:
     void ajusterVue();
     // Ctrl+E : les paramètres de configuration du modèle.
     void ouvrirConfiguration();
-    void regarderSousMasque();
+    void regarderSousMasque(const QString& nom);
     // Ctrl+M : l'éditeur de masque, sur le bloc choisi.
     void editerMasque(const QString& nom);
     // Le solveur choisi dans la barre se pose sur le modèle, comme dans
@@ -238,7 +239,9 @@ private:
     QString cibleModele() const;
     static QString cibleDe(const QString& ancre);
     void suivreMasque(const SchemaSimulink& schema);
-    void enregistrerMasque();
+    void suivreNomMasque(const SchemaSimulink& schema);
+    void enregistrerMasque(const FicheMasque& fiche);
+    void demanderRenommage(const QString& bloc);
     // Le fil d'Ariane, et le bouton qui remonte.
     void majChemin();
     void construireBarre();
@@ -265,8 +268,16 @@ private:
     QAction* aSousMasque_ = nullptr;
     EditeurMasque* editeurMasque_ = nullptr;   // nul dès qu'il se ferme
     QString ancreMasque_;          // le système du bloc qu'il édite
-    bool rangerMasque_ = false;    // l'essai en cours précède un enregistrement
-    bool apercuMasque_ = false;    // et la boîte du bloc doit s'ouvrir ensuite
+    int numeroMasque_ = 0;         // compte les éditeurs ouverts l'un après l'autre
+    // La boîte du bloc doit s'ouvrir : quand l'enregistrement aura fini, puis
+    // au schéma qui le suit.
+    enum class ApercuMasque { Aucun, AttendCommande, AttendSchema };
+    ApercuMasque apercuMasque_ = ApercuMasque::Aucun;
+    bool renommageParti_ = false;  // un bloc, ou un parent, va changer de nom
+    // Les blocs de chaque système tels qu'on les a vus : un bloc renommé s'y
+    // reconnaît à son rang, son type et sa place.
+    struct BlocVu { QString nom, type; QRectF place; };
+    QMap<QString, QVector<BlocVu>> vus_;
     QDockWidget* dockBibliotheque_;
     QPushButton* bInserer_;
     QAction* aOuvrir_ = nullptr;
@@ -290,9 +301,9 @@ private:
     void envoyerMorceau(const QString& duree, bool neuve);
     // Rend ce qu'il y a à dire de la simulation dans la barre d'état.
     QString suivreSimulation(const SimulationSchema& simulation);
-    // La commande qui arrête la simulation en cours, à mettre devant ce
-    // qui change le modèle ; vide s'il n'y en a pas.
-    QString arretAvantModification();
+    // La commande qui arrête la simulation de MODELE, à mettre devant ce
+    // qui le change ; vide si l'on sait qu'il n'y en a pas.
+    QString arretAvantModification(const QString& modele);
     // On regarde un autre modèle : la lecture de celui-ci se suspend.
     void quitterLecture();
     bool dureeValable();

@@ -46,6 +46,7 @@
 
 #include "ConsoleCommandes.h"
 #include "Editeur.h"
+#include "EditeurMasque.h"
 #include "EditeurVariables.h"
 #include "BoitesDialogue.h"
 #include "FenetreFigure.h"
@@ -727,6 +728,7 @@ void FenetrePrincipale::construireMenus() {
             &QToolButton::clicked, this, &FenetrePrincipale::executerEtChronometrer);
     bArreter_ = codeGroupe->ajouter(QStringLiteral("Arrêter"), QStringLiteral("arret"),
                                     QStringLiteral("Interrompre le calcul (Ctrl+C)"));
+    bArreter_->setObjectName(QStringLiteral("boutonArreter"));
     bArreter_->setEnabled(false);
     connect(bArreter_, &QToolButton::clicked, this, &FenetrePrincipale::interrompre);
     QToolButton* bEffacer = codeGroupe->ajouter(QStringLiteral("Effacer les\ncommandes"),
@@ -1378,12 +1380,14 @@ void FenetrePrincipale::poserOccupe(bool occupe) {
 }
 
 void FenetrePrincipale::surCommandeFinie() {
+    const bool aucuneAttente = attenteSimulink_.isEmpty();
     poserOccupe(false);
     console_->poserInvite();
     if (!correctionEnAttente_.isEmpty()) {
         console_->proposerSaisie(correctionEnAttente_);
         correctionEnAttente_.clear();
     }
+    if (aucuneAttente && simulink_) simulink_->surCommandesFinies();
     envoyerAttenteSimulink();
     envoyerAttenteVariables();
 }
@@ -2263,12 +2267,18 @@ void FenetrePrincipale::closeEvent(QCloseEvent* evenement) {
     QSettings reglages;
     reglages.setValue(QStringLiteral("fenetre/geometrie"), saveGeometry());
     reglages.setValue(QStringLiteral("fenetre/etat"), saveState());
+    EditeurMasque* masque = simulink_ ? simulink_->editeurMasque() : nullptr;
+    if (masque && !masque->peutFermer()) {
+        evenement->ignore();
+        return;
+    }
     for (int k = 0; k < onglets_->count(); ++k) {
         if (!peutFermerOnglet(k)) {
             evenement->ignore();
             return;
         }
     }
+    if (masque) masque->abandonner();   // sans redemander
     evenement->accept();
 }
 

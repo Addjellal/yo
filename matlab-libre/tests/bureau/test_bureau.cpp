@@ -442,7 +442,7 @@ static void verifierEditeurMasque(FenetrePrincipale& fenetre, ConsoleCommandes* 
     EditeurMasque* editeur = simulink->editeurMasque();
     verifier(editeur && editeur->bloc() == QLatin1String("ampli"), "et ouvre l'editeur");
     if (!editeur) return;
-    verifier(attendre([&] { return editeur->isEnabled(); }), "qui lit le masque du bloc");
+    verifier(attendre([&] { return editeur->pret(); }), "qui lit le masque du bloc");
     auto* palette = editeur->findChild<QListWidget*>(QStringLiteral("paletteMasque"));
     auto* liste = editeur->findChild<QTreeWidget*>(QStringLiteral("listeMasque"));
     auto* message = editeur->findChild<QLabel*>(QStringLiteral("messageMasque"));
@@ -486,6 +486,20 @@ static void verifierEditeurMasque(FenetrePrincipale& fenetre, ConsoleCommandes* 
     verifier(choix("masqueValue")->count() == 2 &&
                  choix("masqueValue")->currentText() == QLatin1String("lent"),
              "un menu prend son premier choix");
+    choix("masqueValue")->setCurrentIndex(1);
+    // Corriger un choix, frappe apres frappe, garde celui qui est pris.
+    for (const char* frappe : {"lente\nvite", "lent\nvite", "lent\nvit", "lent\nvi",
+                               "lent\nvif", "lent\nvi", "lent\nvit", "lent\nvite"})
+        texte("masqueTypeOptions")->setPlainText(QLatin1String(frappe));
+    verifier(choix("masqueValue")->currentText() == QLatin1String("vite"),
+             "corriger les choix d'un menu ne change pas celui qui est pris");
+    texte("masqueTypeOptions")->setPlainText(QStringLiteral("lent"));
+    const bool attend = choix("masqueValue")->currentText() == QLatin1String("vite");
+    QFocusEvent sortie(QEvent::FocusOut);
+    QCoreApplication::sendEvent(texte("masqueTypeOptions"), &sortie);
+    verifier(attend && choix("masqueValue")->currentText() == QLatin1String("lent"),
+             "un choix retire laisse sa place au premier, une fois le champ quitte");
+    texte("masqueTypeOptions")->setPlainText(QStringLiteral("lent\nvite"));
     choix("masqueValue")->setCurrentIndex(1);
     verifier(liste->topLevelItem(0)->text(1) == QLatin1String("Gain de l'ampli") &&
                  liste->topLevelItem(1)->text(2) == QLatin1String("mode"),
@@ -540,6 +554,25 @@ static void verifierEditeurMasque(FenetrePrincipale& fenetre, ConsoleCommandes* 
     appuyer("essayerMasque");
     verifier(attendre([&] { return message->text().contains(QLatin1String("sans erreur")); }),
              "un code juste passe l'essai");
+    // Un code qui change le modele n'est pas joue, et l'essai le dit.
+    texte("MaskInitialization")
+        ->setPlainText(QStringLiteral("set_param(gcb, 'Tag', 'essai');"));
+    appuyer("essayerMasque");
+    verifier(attendre([&] {
+                 return message->text().contains(QString::fromUtf8("n'a pas été exécuté"));
+             }),
+             "un code qui change le modele n'est pas joue, et l'essai le dit");
+    // Un code sans fin : le bouton d'arret rend la main.
+    texte("MaskInitialization")->setPlainText(QStringLiteral("while true, a = 1; end"));
+    appuyer("enregistrerMasque");
+    auto* arreter = fenetre.findChild<QToolButton*>(QStringLiteral("boutonArreter"));
+    verifier(attendre([&] { return arreter && arreter->isEnabled(); }),
+             "un essai qui dure laisse le bouton d'arret actif");
+    QMetaObject::invokeMethod(&fenetre, "interrompre");
+    verifier(attendre([&] { return message->text().contains(QLatin1String("interrompu")); }) &&
+                 !bloc("ampli")->masque,
+             "il coupe l'essai, et rien n'est enregistre");
+    texte("MaskInitialization")->setPlainText(QStringLiteral("a = 2*K; % l'essai"));
     ligne("masqueName")->setText(QStringLiteral("K"));
     appuyer("enregistrerMasque");
     verifier(attendre([&] { return message->text().contains(QLatin1String("already has")); }) &&
@@ -548,12 +581,18 @@ static void verifierEditeurMasque(FenetrePrincipale& fenetre, ConsoleCommandes* 
     ligne("masqueName")->setText(QStringLiteral("mode"));
     verifier(editeur->modifie(), "l'editeur sait qu'il porte des changements");
     appuyer("enregistrerMasque");
+    // Ce qu'on tape pendant l'essai n'en est pas : c'est le masque essaye qui
+    // s'enregistre, et la suite reste a enregistrer.
+    ligne("masqueName")->setText(QStringLiteral("1a"));
     verifier(attendre([&] {
                  const BlocSchema* b = bloc("ampli");
                  return b && b->masque && b->typeMasque == QLatin1String("Ampli") &&
                         !b->icone.elements.isEmpty();
              }),
              "le masque s'enregistre");
+    verifier(editeur->modifie() && ligne("masqueName")->text() == QLatin1String("1a"),
+             "tel qu'on l'a essaye ; ce qu'on tapait pendant ce temps reste a enregistrer");
+    ligne("masqueName")->setText(QStringLiteral("mode"));
     verifier(!editeur->modifie() && simulink->editeurMasque() == editeur && editeur->isVisible(),
              "et l'editeur reste ouvert");
     const BlocSchema* vu = bloc("ampli");
@@ -601,6 +640,98 @@ static void verifierEditeurMasque(FenetrePrincipale& fenetre, ConsoleCommandes* 
     verifier(attendre([&] { return ligne("MaskType")->text() == QLatin1String("Ampli"); }),
              "Ctrl+Z rend le masque d'avant, et l'editeur le suit");
 
+    // Un parametre qu'on promeut prend la valeur du bloc, et ne l'ecrase pas.
+    prendre("edit");
+    ligne("masqueName")->setText(QStringLiteral("promu"));
+    choix("masqueType")->setCurrentIndex(
+        choix("masqueType")->findData(QStringLiteral("promote")));
+    texte("masqueTypeOptions")->setPlainText(QStringLiteral("Gain"));
+    appuyer("enregistrerMasque");
+    verifier(attendre([&] {
+                 const BlocSchema* b = bloc("ampli");
+                 return b && b->parametresNoms.contains(QStringLiteral("promu")) &&
+                        b->parametresValeurs.value(b->parametresNoms.indexOf(
+                            QStringLiteral("promu"))) == QLatin1String("2*K");
+             }),
+             "un parametre promu prend la valeur du bloc");
+
+    // Renommer le bloc : l'editeur suit.
+    attendre([&] { return !fenetre.occupe(); });
+    executer(QStringLiteral("mMasque = set_param(mMasque, 'ampli', 'Name', 'neuf');"));
+    verifier(attendre([&] { return editeur->bloc() == QLatin1String("neuf"); }),
+             "un bloc renomme garde son editeur");
+    ligne("MaskType")->setText(QStringLiteral("Suivi"));
+    appuyer("enregistrerMasque");
+    verifier(attendre([&] {
+                 return bloc("neuf") && bloc("neuf")->typeMasque == QLatin1String("Suivi");
+             }),
+             "qui enregistre sous le nouveau nom");
+    attendre([&] { return !fenetre.occupe(); });
+    executer(QStringLiteral("mMasque = set_param(mMasque, 'neuf', 'Name', 'ampli');"));
+    attendre([&] { return editeur->bloc() == QLatin1String("ampli"); });
+
+    // Un autre modele affiche, qui simule : enregistrer ce masque-ci ne
+    // l'arrete pas, et la boite ne surgit pas devant lui.
+    executer(QStringLiteral(
+        "mVoisin = add_block(new_system('mVoisin'), 'sine wave', 'onde'); "
+        "mVoisin = add_block(mVoisin, 'scope', 'vue'); "
+        "mVoisin = add_line(mVoisin, 'onde', 'vue'); "
+        "mVoisin = set_param(mVoisin, 'StopTime', '1e9', 'MaxStep', '0.1');"));
+    attendre([&] {
+        const auto trouves =
+            simulink->listeModeles()->findItems(QStringLiteral("mVoisin"), Qt::MatchExactly);
+        if (trouves.isEmpty()) return false;
+        simulink->listeModeles()->setCurrentItem(trouves.first());
+        return true;
+    });
+    attendre([&] { return bloc("onde") != nullptr; });
+    QMetaObject::invokeMethod(simulink, "simuler");
+    verifier(attendre([&] { return simulink->schemaAffiche().simulation.active; }),
+             "un autre modele simule");
+    ligne("MaskType")->setText(QStringLiteral("Ampli 3"));
+    appuyer("apercuMasque");
+    verifier(attendre([&] {
+                 return message->text().contains(QString::fromUtf8("revenez au schéma"));
+             }),
+             "l'apercu d'un bloc qu'on ne voit pas dit ou aller");
+    // Le morceau deja parti finit de toute facon : c'est la suite qui compte.
+    attendre([] { return false; }, 1000);
+    const double instant = simulink->schemaAffiche().simulation.t;
+    verifier(attendre([&] {
+                 return simulink->schemaAffiche().simulation.active &&
+                        !simulink->schemaAffiche().simulation.terminee &&
+                        simulink->schemaAffiche().simulation.t > instant + 1;
+             }),
+             "et la simulation de l'autre modele continue");
+    simulink->actionArreter()->trigger();
+    attendre([&] { return !simulink->schemaAffiche().simulation.active && !fenetre.occupe(); });
+    simulink->listeModeles()->setCurrentItem(
+        simulink->listeModeles()->findItems(QStringLiteral("mMasque"), Qt::MatchExactly).first());
+    attendre([&] {
+        return bloc("ampli") && bloc("ampli")->typeMasque == QLatin1String("Ampli 3");
+    });
+    attendre([] { return false; }, 200);
+    verifier(bloc("ampli") && !simulink->findChild<DialogueBloc*>(QStringLiteral("dialogueBloc")),
+             "revenu devant le bloc, aucune boite ne surgit");
+
+    // Quitter demande avant de perdre un masque.
+    auto repondre = [](QMessageBox::StandardButton bouton, int* questions) {
+        QTimer::singleShot(0, [bouton, questions] {
+            auto* boite = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!boite) return;
+            ++*questions;
+            boite->button(bouton)->click();
+        });
+    };
+    int questions = 0;
+    ligne("MaskType")->setText(QStringLiteral("Perdu"));
+    repondre(QMessageBox::Cancel, &questions);
+    QCloseEvent fermeture;
+    QCoreApplication::sendEvent(&fenetre, &fermeture);
+    verifier(questions == 1 && !fermeture.isAccepted() && simulink->editeurMasque() == editeur,
+             "quitter demande avant de perdre un masque");
+    ligne("MaskType")->setText(QStringLiteral("Ampli 3"));
+
     // La suppression ferme l'editeur.
     appuyer("supprimerMasque");
     verifier(attendre([&] { return bloc("ampli") && !bloc("ampli")->masque; }) &&
@@ -610,13 +741,30 @@ static void verifierEditeurMasque(FenetrePrincipale& fenetre, ConsoleCommandes* 
                  QStringLiteral("gain 2*K")),
              "le bloc garde ses reglages");
 
+    // « Regarder sous le masque » ouvre le bloc du menu, non celui qui est choisi.
+    executer(QStringLiteral("mMasque = set_param(mMasque, 'boite', 'Mask', 'on', "
+                            "'MaskVariables', 'P=@1;', 'MaskValueString', '1');"));
+    attendre([&] { return bloc("boite") && bloc("boite")->masque; });
+    int rangBoite = 0;
+    while (simulink->schemaAffiche().blocs[rangBoite].nom != QLatin1String("boite")) ++rangBoite;
+    menu.reset(simulink->toile()->menuDuBloc(rangBoite, nullptr));
+    for (QAction* a : menu->actions())
+        if (a->text().startsWith(QStringLiteral("Regarder sous"))) a->trigger();
+    verifier(simulink->toile()->blocChoisi() != QLatin1String("boite") &&
+                 simulink->cheminOuvert() == QLatin1String("boite"),
+             "« Regarder sous le masque » ouvre le bloc du menu");
+    attendre([&] { return bloc("g") != nullptr; });
+    simulink->remonter();
+    executer(QStringLiteral("mMasque = set_param(mMasque, 'boite', 'Mask', 'off');"));
+    attendre([&] { return bloc("boite") && !bloc("boite")->masque; });
+
     // Dans un sous-systeme, le masque va au bloc du dedans.
     QMetaObject::invokeMethod(simulink, "surBlocOuvert",
                               Q_ARG(QString, QStringLiteral("boite")));
     verifier(attendre([&] { return bloc("g") != nullptr; }), "on descend dans un sous-systeme");
     QMetaObject::invokeMethod(simulink, "editerMasque", Q_ARG(QString, QStringLiteral("g")));
     editeur = simulink->editeurMasque();
-    verifier(editeur && attendre([&] { return editeur->isEnabled(); }),
+    verifier(editeur && attendre([&] { return editeur->pret(); }),
              "l'editeur s'ouvre sur un bloc du dedans");
     if (!editeur) return;
     editeur->ajouterParametre(QStringLiteral("edit"));
@@ -628,10 +776,37 @@ static void verifierEditeurMasque(FenetrePrincipale& fenetre, ConsoleCommandes* 
                                     "'boite'), 'g', 'Parameter1')])"),
                      QStringLiteral("vaut []")),
              "et y range le masque, meme remonte au-dessus");
+    // Renommer le sous-systeme qui le contient ne le perd pas non plus.
+    attendre([&] { return bloc("boite") != nullptr; });
+    executer(QStringLiteral("mMasque = set_param(mMasque, 'boite', 'Name', 'caisse');"));
+    attendre([&] { return bloc("caisse") != nullptr; });
+    editeur->findChild<QLineEdit*>(QStringLiteral("MaskType"))->setText(QStringLiteral("Loin"));
+    editeur->findChild<QPushButton*>(QStringLiteral("enregistrerMasque"))->click();
+    verifier(attendre([&] { return !editeur->modifie(); }) &&
+                 dit(QStringLiteral("disp(['type ', get_param(matlibre_sl_dedans(mMasque, "
+                                    "'caisse'), 'g', 'MaskType')])"),
+                     QStringLiteral("type Loin")),
+             "un sous-systeme renomme garde l'editeur ouvert sur son bloc");
     editeur->reject();
     QCoreApplication::processEvents();
     verifier(simulink->editeurMasque() == nullptr, "« Fermer » le ferme");
-    executer(QStringLiteral("clear mMasque mBoite"));
+
+    // Un masque que le moteur ne peut pas lire : l'editeur se ferme quand meme.
+    QMetaObject::invokeMethod(simulink, "editerMasque",
+                              Q_ARG(QString, QStringLiteral("absent")));
+    editeur = simulink->editeurMasque();
+    if (!editeur) return;
+    auto* fermer = editeur->findChild<QPushButton*>(QStringLiteral("fermerMasque"));
+    verifier(attendre([&] {
+                 return !editeur->findChild<QLabel*>(QStringLiteral("messageMasque"))
+                             ->text().isEmpty();
+             }) && !editeur->pret() && fermer->isEnabled() &&
+                 !editeur->findChild<QPushButton*>(QStringLiteral("enregistrerMasque"))
+                      ->isEnabled(),
+             "un masque illisible le dit, et laisse fermer");
+    fermer->click();
+    verifier(simulink->editeurMasque() == nullptr, "l'editeur se ferme alors");
+    executer(QStringLiteral("clear mMasque mBoite mVoisin"));
 }
 
 int main(int argc, char** argv) {

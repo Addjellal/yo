@@ -1067,7 +1067,7 @@ QMenu* ToileSimulink::menuDuBloc(int bloc, QWidget* parent) {
     connect(masquer, &QAction::triggered, this, [this, nom] { emit masqueDemande(nom); });
     if (masque && blocs_[bloc].type == QLatin1String("subsystem")) {
         QAction* dessous = menu->addAction(QStringLiteral("Regarder sous le masque\tCtrl+U"));
-        connect(dessous, &QAction::triggered, this, &ToileSimulink::dessousDemande);
+        connect(dessous, &QAction::triggered, this, [this, nom] { emit dessousDemande(nom); });
     }
     menu->addSeparator();
     QAction* renommer = menu->addAction(QStringLiteral("Renommer\tF2"));

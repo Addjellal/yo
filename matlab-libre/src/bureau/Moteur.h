@@ -256,6 +256,10 @@ struct FicheMasque {
     bool masque = false;
     QMap<QString, QString> reglages, defauts;       // MaskType, MaskDisplay...
     QVector<QMap<QString, QString>> parametres;     // Name, Prompt, Type...
+    // Pourquoi l'éditeur le fait essayer, et lequel : la réponse les rend.
+    enum class But { Essayer, Enregistrer, Apercu };
+    But but = But::Essayer;
+    int editeur = 0;
     // Les paires que reçoit la commande : ce qui n'est pas d'office.
     QStringList reglagesDits() const;
     static QStringList parametreDit(const QMap<QString, QString>& parametre);
@@ -476,9 +480,8 @@ signals:
     void inspecteurDemande(int volet);
     void masquePret(const FicheMasque& fiche);
     // Ce qui ne va pas dans un masque essayé, vide si tout va ; REFUS : il ne
-    // peut pas se poser.
-    void masqueEssaye(const QString& ancre, const QString& bloc, const QString& texte,
-                      bool refus);
+    // peut pas se poser ; JOUE : son code a tourné.
+    void masqueEssaye(const FicheMasque& fiche, const QString& texte, bool refus, bool joue);
     void inspecteurPret(const EtatInspecteur& etat);
     void inspecteurErreur(const QString& message);
     void figuresChangees(const QVector<FigureCopiee>& figures, int courante);

@@ -81,6 +81,23 @@ QMap<QString, QString> parametreNeuf(const QString& type) {
     return p;
 }
 
+// Les choix de TypeOptions, un par ligne.
+QStringList choixDe(const QString& texte) {
+    QStringList choix;
+    for (const QString& c : texte.split(QLatin1Char('\n')))
+        if (!c.trimmed().isEmpty()) choix << c.trimmed();
+    return choix;
+}
+
+// Une valeur que ce contrôle ne peut pas prendre laisse sa place à la première
+// qu'il admet.
+QString valeurAdmise(const QString& type, const QStringList& choix, const QString& valeur) {
+    if (type == QLatin1String("checkbox"))
+        return valeur == QLatin1String("off") ? valeur : QStringLiteral("on");
+    const bool ferme = type == QLatin1String("popup") || type == QLatin1String("radiobutton");
+    return !ferme || choix.contains(valeur) ? valeur : choix.value(0);
+}
+
 QMap<QString, QString> parametreDe(const QTreeWidgetItem* ligne) {
     QMap<QString, QString> p;
     const QVariantMap v = ligne->data(0, Qt::UserRole).toMap();
@@ -93,6 +110,9 @@ void poserParametre(QTreeWidgetItem* ligne, const QMap<QString, QString>& p) {
     for (auto it = p.begin(); it != p.end(); ++it) v[it.key()] = it.value();
     ligne->setData(0, Qt::UserRole, v);
 }
+
+// Les choix de cette ligne ont été réécrits : sa valeur est à revoir.
+const int kChoixChanges = Qt::UserRole + 1;
 
 // Ce qu'on tire porte son contenu : le type d'un contrôle de la palette, ou
 // le rang d'une ligne de la liste.
@@ -224,18 +244,20 @@ EditeurMasque::EditeurMasque(const QString& bloc, QWidget* parent)
         b->setToolTip(aide);
         b->setAutoDefault(false);
         boutons->addWidget(b);
+        ecriture_ << b;
         return b;
     };
     connect(ajouter(QStringLiteral("Enregistrer le masque"), "enregistrerMasque",
                     QStringLiteral("Poser ce masque sur le bloc ; l'éditeur reste ouvert")),
-            &QPushButton::clicked, this, [this] { emit enregistrementDemande(false); });
+            &QPushButton::clicked, this,
+            [this] { demanderEssai(FicheMasque::But::Enregistrer); });
     connect(ajouter(QStringLiteral("Aperçu de la boîte"), "apercuMasque",
                     QStringLiteral("Enregistrer, puis ouvrir la boîte de dialogue du bloc")),
-            &QPushButton::clicked, this, [this] { emit enregistrementDemande(true); });
+            &QPushButton::clicked, this, [this] { demanderEssai(FicheMasque::But::Apercu); });
     connect(ajouter(QStringLiteral("Essayer le code"), "essayerMasque",
                     QStringLiteral("Évaluer les valeurs et le code d'initialisation, sans "
                                    "rien enregistrer")),
-            &QPushButton::clicked, this, &EditeurMasque::essaiDemande);
+            &QPushButton::clicked, this, [this] { demanderEssai(FicheMasque::But::Essayer); });
     connect(ajouter(QStringLiteral("Supprimer le masque"), "supprimerMasque",
                     QStringLiteral("Démasquer le bloc et fermer l'éditeur")),
             &QPushButton::clicked, this, &EditeurMasque::suppressionDemandee);
@@ -243,13 +265,17 @@ EditeurMasque::EditeurMasque(const QString& bloc, QWidget* parent)
     connect(ajouter(QStringLiteral("Fermer"), "fermerMasque",
                     QStringLiteral("Fermer sans enregistrer ce qui a changé depuis")),
             &QPushButton::clicked, this, &QDialog::reject);
+    // Tant que le moteur n'a pas lu le masque, rien ne s'édite ; mais
+    // l'éditeur se ferme.
+    ecriture_.removeLast();
 
     auto* colonne = new QVBoxLayout(this);
     colonne->addWidget(volets_, 1);
     colonne->addWidget(message_);
     colonne->addLayout(boutons);
     montrerParametre();
-    setEnabled(false);   // jusqu'à ce que le moteur ait lu le masque
+    volets_->setEnabled(false);
+    for (QPushButton* b : ecriture_) b->setEnabled(false);
 }
 
 QWidget* EditeurMasque::construireParametres() {
@@ -353,6 +379,7 @@ QWidget* EditeurMasque::construireParametres() {
     champ(f, QStringLiteral("Type"), "Type", menu(types));
     auto* choix = new QPlainTextEdit;
     choix->setMaximumHeight(80);
+    choix->installEventFilter(this);
     champ(f, QStringLiteral("Choix"), "TypeOptions", choix,
           QStringLiteral("Un choix par ligne ; pour un paramètre promu, un « bloc/Paramètre » "
                          "par ligne"));
@@ -512,14 +539,59 @@ bool EditeurMasque::modifie() const {
     return f.reglages != origine_.reglages || f.parametres != origine_.parametres;
 }
 
+bool EditeurMasque::peutFermer() {
+    return !modifie() ||
+           QMessageBox::question(
+               this, windowTitle(),
+               QStringLiteral("Fermer sans enregistrer les changements du masque ?"),
+               QMessageBox::Discard | QMessageBox::Cancel,
+               QMessageBox::Cancel) == QMessageBox::Discard;
+}
+
 void EditeurMasque::reject() {
-    if (modifie() &&
-        QMessageBox::question(this, windowTitle(),
-                              QStringLiteral("Fermer sans enregistrer les changements du masque ?"),
-                              QMessageBox::Discard | QMessageBox::Cancel,
-                              QMessageBox::Cancel) != QMessageBox::Discard)
-        return;
-    QDialog::reject();
+    if (peutFermer()) QDialog::reject();
+}
+
+void EditeurMasque::renommer(const QString& bloc) {
+    bloc_ = bloc;
+    origine_.bloc = bloc;
+    setWindowTitle(QStringLiteral("Éditeur de masque : %1").arg(bloc));
+}
+
+void EditeurMasque::noterEnregistre(const FicheMasque& fiche) {
+    origine_.reglages = fiche.reglages;
+    origine_.parametres = fiche.parametres;
+}
+
+void EditeurMasque::demanderEssai(FicheMasque::But but) {
+    corrigerValeurs();
+    emit essaiDemande(but);
+}
+
+// Les choix d'un menu ont pu changer, et sa valeur ne plus en être un. On
+// attend pour le voir que l'utilisateur ait fini de les écrire.
+void EditeurMasque::corrigerValeurs() {
+    remplissage_ = true;
+    for (int k = 0; k < liste_->topLevelItemCount(); ++k) {
+        if (!liste_->topLevelItem(k)->data(0, kChoixChanges).toBool()) continue;
+        liste_->topLevelItem(k)->setData(0, kChoixChanges, false);
+        auto p = parametreDe(liste_->topLevelItem(k));
+        QString& v = p[QStringLiteral("Value")];
+        v = valeurAdmise(p.value(QStringLiteral("Type")),
+                         choixDe(p.value(QStringLiteral("TypeOptions"))), v);
+        poserParametre(liste_->topLevelItem(k), p);
+    }
+    remplissage_ = false;
+    if (const QTreeWidgetItem* ligne = liste_->currentItem())
+        ecrireControle(champs_[QStringLiteral("Value")],
+                       parametreDe(ligne).value(QStringLiteral("Value")));
+}
+
+bool EditeurMasque::eventFilter(QObject* objet, QEvent* evenement) {
+    if (evenement->type() == QEvent::FocusOut &&
+        objet == champs_.value(QStringLiteral("TypeOptions")))
+        corrigerValeurs();
+    return QDialog::eventFilter(objet, evenement);
 }
 
 void EditeurMasque::definirFiche(const FicheMasque& fiche) {
@@ -531,8 +603,10 @@ void EditeurMasque::definirFiche(const FicheMasque& fiche) {
                                  fiche.parametres == origine_.parametres)))
         return;
     const int choisi = qMax(0, liste_->indexOfTopLevelItem(liste_->currentItem()));
+    if (!recue_) dire(QString(), false);
     recue_ = true;
-    setEnabled(true);
+    volets_->setEnabled(true);
+    for (QPushButton* b : ecriture_) b->setEnabled(true);
     origine_ = fiche;
     remplissage_ = true;
     for (auto it = reglages_.begin(); it != reglages_.end(); ++it) {
@@ -672,8 +746,7 @@ void EditeurMasque::majChoix() {
     if (type == QLatin1String("checkbox"))
         valeur->addItems({QStringLiteral("on"), QStringLiteral("off")});
     else if (aDesChoix(type) && type != QLatin1String("promote"))
-        for (const QString& c : choix->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-            valeur->addItem(c.trimmed());
+        valeur->addItems(choixDe(choix->toPlainText()));
     valeur->setEditText(avant);
 }
 
@@ -682,25 +755,31 @@ void EditeurMasque::ecrireChamp(const QString& champ, const QString& valeur) {
     if (remplissage_ || !ligne) return;
     auto p = parametreDe(ligne);
     const QString typeAvant = p.value(QStringLiteral("Type"));
+    const QStringList choixAvant = choixDe(p.value(QStringLiteral("TypeOptions")));
     p[champ] = champ == QLatin1String("Name") ? valeur.trimmed() : valeur;
     if (champ == QLatin1String("Type") || champ == QLatin1String("TypeOptions")) {
         majChoix();
-        // Une valeur que ce contrôle ne peut pas prendre laisse sa place à
-        // la première qu'il admet.
         const QString type = p.value(QStringLiteral("Type"));
+        const QStringList choix = choixDe(p.value(QStringLiteral("TypeOptions")));
         QString& v = p[QStringLiteral("Value")];
-        auto* offerts = static_cast<QComboBox*>(champs_[QStringLiteral("Value")]);
-        const bool ferme = type == QLatin1String("popup") ||
-                           type == QLatin1String("radiobutton") ||
-                           type == QLatin1String("checkbox");
-        if (ferme && offerts->findText(v, Qt::MatchExactly) < 0)
-            v = offerts->count() > 0 ? offerts->itemText(0) : QString();
-        else if (type != typeAvant && !ferme && (v.isEmpty() || typeAvant ==
-                                                                   QLatin1String("checkbox")))
-            v = parametreNeuf(type).value(QStringLiteral("Value"));
-        ecrireControle(offerts, v);
+        if (type == QLatin1String("promote")) {
+            // Promu, ou promu d'ailleurs : il prend la valeur de ce qu'il
+            // promeut, au lieu de lui imposer la sienne.
+            if (type != typeAvant || choix != choixAvant) v.clear();
+        } else if (type != typeAvant) {
+            if (v.isEmpty() || typeAvant == QLatin1String("checkbox"))
+                v = parametreNeuf(type).value(QStringLiteral("Value"));
+            v = valeurAdmise(type, choix, v);
+        } else if (v.isEmpty()) {
+            v = valeurAdmise(type, choix, v);
+        } else if (const int rang = (int)choixAvant.indexOf(v);
+                   rang >= 0 && choix.size() == choixAvant.size() && !choix.contains(v)) {
+            v = choix[rang];   // on corrige le choix même qui est pris
+        }
+        ecrireControle(champs_[QStringLiteral("Value")], v);
     }
     remplissage_ = true;
+    if (champ == QLatin1String("TypeOptions")) ligne->setData(0, kChoixChanges, true);
     poserParametre(ligne, p);
     majLigne(ligne);
     remplissage_ = false;

@@ -1158,9 +1158,13 @@ void Moteur::demanderMasque(const QString& ancre, const QString& bloc) {
 void Moteur::essayerMasque(const FicheMasque& fiche) {
     if (!it_) return;
     QString texte;
-    bool refus = true;
+    bool refus = true, joue = true;
     {
         RelevePaisible releve(*it_, occupe_);
+        // Le code du masque est celui de l'utilisateur : il peut ne pas finir,
+        // et le bouton d'arrêt l'interrompt.
+        poserDrapeauInterruption(&it_->interruption);
+        emit rappelsEnCours(true);
         try {
             const int barre = fiche.ancre.indexOf(QLatin1Char('/'));
             const Valeur* modele = variableDeBase(fiche.ancre.left(barre).toStdString());
@@ -1175,9 +1179,12 @@ void Moteur::essayerMasque(const FicheMasque& fiche) {
                 Valeur::texte(barre < 0 ? "" : fiche.ancre.mid(barre + 1).toStdString()),
                 Valeur::texte(fiche.bloc.toStdString()), celluleDeTextes(fiche.reglagesDits()),
                 liste};
-            const auto sortie = it_->appeler("matlibre_sl_editeur_masque", args, 2);
+            const auto sortie = it_->appeler("matlibre_sl_editeur_masque", args, 3);
             texte = QString::fromStdString(sortie.at(0).versTexte());
             refus = sortie.at(1).scal() != 0.0;
+            joue = sortie.at(2).scal() != 0.0;
+        } catch (const InterruptionUtilisateur&) {
+            texte = QStringLiteral("Essai interrompu : rien n'est enregistré.");
         } catch (const std::exception& e) {
             texte = QString::fromStdString(e.what());
         } catch (...) {
@@ -1185,7 +1192,8 @@ void Moteur::essayerMasque(const FicheMasque& fiche) {
         }
     }
     viderSortie();
-    emit masqueEssaye(fiche.ancre, fiche.bloc, texte, refus);
+    emit rappelsEnCours(false);
+    emit masqueEssaye(fiche, texte, refus, joue);
 }
 
 // --- l'inspecteur de donnees ------------------------------------------------
