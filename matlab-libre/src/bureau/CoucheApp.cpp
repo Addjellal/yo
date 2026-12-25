@@ -394,6 +394,8 @@ void CoucheControles::poserAxesApp(const Figure& figure) {
         seule.figure = figure;
         seule.figure.controles.clear();
         seule.figure.axes.clear();
+        seule.figure.mosaiques.clear();
+        seule.figure.titresCommuns.clear();
         for (const auto& a : figure.axes)
             if (a && a->identifiant == kv.first) {
                 auto copie = std::make_shared<Axes>(*a);

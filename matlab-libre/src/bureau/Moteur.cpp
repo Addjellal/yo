@@ -140,6 +140,32 @@ std::uint64_t melangerAspect(std::uint64_t h, const AspectTexte& t) {
     return melangerReels(h, {t.taille, t.angle, t.epaisseur, t.marge});
 }
 
+std::uint64_t melangerTuile(std::uint64_t h, const Tuile& t) {
+    h = melanger(h, (std::uint64_t)t.numero);
+    h = melanger(h, (std::uint64_t)t.emprise[0]);
+    h = melanger(h, (std::uint64_t)t.emprise[1]);
+    return melangerTexte(h, t.bord);
+}
+
+// Les textes et la place d'un axe, d'une mosaïque ou d'un titre commun.
+std::uint64_t melangerCadre(std::uint64_t h, const Axes& a) {
+    for (const auto* e : {&a.titre, &a.sousTitre, &a.etiquetteX, &a.etiquetteY})
+        h = melangerTexte(h, *e);
+    for (const auto& e : a.textes) {
+        h = melangerTexte(h, e.first);
+        h = melanger(h, (std::uint64_t)e.second.visible);
+        h = melangerAspect(h, e.second.aspect);
+    }
+    for (const auto& e : a.interpretes) h = melangerTexte(melangerTexte(h, e.first), e.second);
+    h = melanger(h, (std::uint64_t)(unsigned char)a.alignementTitre);
+    h = melanger(h, (std::uint64_t)a.axesVisibles);
+    h = melanger(h, (std::uint64_t)(a.positionManuelle + 2 * a.boiteImposee));
+    h = melanger(h, (std::uint64_t)a.conteneur);
+    h = melanger(h, (std::uint64_t)a.mosaique);
+    h = melangerTuile(h, a.tuile);
+    return melangerReels(h, {a.posGauche, a.posBas, a.posLargeur, a.posHauteur});
+}
+
 // Ce qui quitte ce fil d'une série : ses valeurs MATLAB restent, sauf les deux
 // que le dessin lit, refaites à neuf.
 void detacherValeurs(Serie& s) {
@@ -175,27 +201,23 @@ std::uint64_t empreinteFigure(const Figure& f) {
             h = melanger(h, 0);
             continue;
         }
-        h = melangerTexte(h, a->titre);
-        h = melangerTexte(h, a->etiquetteX);
-        h = melangerTexte(h, a->etiquetteY);
+        h = melangerCadre(h, *a);
         h = melangerTexte(h, a->etiquetteZ);
         h = melangerTexte(h, a->fond);
-        for (const auto& e : a->textes) {
-            h = melangerTexte(h, e.first);
-            h = melanger(h, (std::uint64_t)e.second.visible);
-            h = melangerAspect(h, e.second.aspect);
-        }
-        for (const auto& e : a->interpretes) h = melangerTexte(melangerTexte(h, e.first), e.second);
+        for (const auto* t : {&a->tuileBarre, &a->tuileLegende}) h = melangerTuile(h, *t);
+        h = melangerTexte(h, a->positionBarre);
+        h = melangerTexte(h, a->positionLegende);
+        h = melangerTexte(h, a->etiquetteBarre);
+        for (const auto& e : a->etiquettesTicksBarre) h = melangerTexte(h, e);
+        h = melangerReels(h, a->ticksBarre);
+        h = melanger(h, (std::uint64_t)(a->barreCouleurs + 2 * a->legendeHorizontale +
+                                        4 * a->boiteLegende));
         h = melanger(h, (std::uint64_t)a->grille);
         h = melanger(h, (std::uint64_t)a->tenir);
         h = melanger(h, (std::uint64_t)a->logX);
         h = melanger(h, (std::uint64_t)a->logY);
         h = melanger(h, (std::uint64_t)a->boite);
-        h = melanger(h, (std::uint64_t)a->axesVisibles);
         h = melanger(h, (std::uint64_t)a->proportions);
-        h = melanger(h, (std::uint64_t)(a->positionManuelle + 2 * a->boiteImposee));
-        h = melanger(h, (std::uint64_t)a->conteneur);
-        h = melangerReels(h, {a->posGauche, a->posBas, a->posLargeur, a->posHauteur});
         h = melangerReels(h, std::vector<double>(a->marges, a->marges + 4));
         h = melanger(h, (std::uint64_t)a->position);
         h = melanger(h, (std::uint64_t)a->positionFin);
@@ -297,6 +319,14 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melangerReels(h, {a->couleurAmbiante[0], a->couleurAmbiante[1],
                               a->couleurAmbiante[2]});
     }
+    for (const auto& m : f.mosaiques) {
+        h = melangerCadre(h, *m);
+        for (const int n : {m->identifiant, m->lignes, m->colonnes, (int)m->parColonnes})
+            h = melanger(h, (std::uint64_t)n);
+        for (const auto* e : {&m->arrangement, &m->espacement, &m->marge})
+            h = melangerTexte(h, *e);
+    }
+    for (const auto& t : f.titresCommuns) h = melangerCadre(h, *t);
     // Les contrôles : un clic, un « set » ou un rappel qui en crée un doivent
     // se voir dans la fenêtre.
     h = melangerTexte(h, f.etatFenetre);
@@ -1479,6 +1509,15 @@ void Moteur::publierFigures() {
                 for (auto& s : copie->series) detacherValeurs(s);
                 f.figure.axes.push_back(copie);
             }
+            auto copier = [](auto& liste) {
+                for (auto& x : liste) {
+                    x = std::make_shared<std::decay_t<decltype(*x)>>(*x);
+                    x->donneesUtilisateur = Valeur::vide();
+                    x->communes = Communes();
+                }
+            };
+            copier(f.figure.mosaiques);
+            copier(f.figure.titresCommuns);
         }
         figures.push_back(f);
     }

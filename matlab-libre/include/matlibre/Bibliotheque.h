@@ -34,6 +34,7 @@ void enregistrerTemps(Interpreteur& it);
 void enregistrerSysteme(Interpreteur& it);
 void enregistrerGraphique(Interpreteur& it);
 void enregistrerPoigneesGraphiques(Interpreteur& it);
+void enregistrerMosaiques(Interpreteur& it);
 void enregistrerEclairage(Interpreteur& it);
 void enregistrerPointage(Interpreteur& it);
 void enregistrerCouleursOrdre(Interpreteur& it);

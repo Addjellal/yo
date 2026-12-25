@@ -189,15 +189,17 @@ bool lireTexteAxe(const Figure& f, const Axes& a, const std::string& cible,
         if (n == "clipping" && !t.communes.autres.count(n)) sortie = Valeur::texte("off");
         return true;
     }
-    // Pages title et xlabel : 11 points, 1,1 fois la police de l'axe ; le
-    // titre est gras et noir.
+    // Pages title, subtitle et xlabel : 11 points, 1,1 fois la police de l'axe ;
+    // le titre d'un axe est gras et noir, son sous-titre ('normal') et le titre
+    // commun de « sgtitle » ne sont pas gras.
     OfficeTexte o;
-    const bool titre = cible == "title", debout = commence(cible, "ylabel");
+    const bool sousTitre = cible == "subtitle", titre = cible == "title" || sousTitre;
+    const bool debout = commence(cible, "ylabel");
     o.couleur = titre ? "#000000" : "#262626";
     o.taille = 1.1 * a.taillePolice;
-    o.gras = titre;
+    o.gras = titre && !sousTitre && !a.cadre;
     o.angle = debout ? 90 : 0;
-    o.horizontal = 'c';
+    o.horizontal = titre ? a.alignementTitre : 'c';
     o.vertical = titre || cible == "ylabel" ? 'b' : 't';
     return lireAspect(f, a, t.aspect, o, n, sortie);
 }

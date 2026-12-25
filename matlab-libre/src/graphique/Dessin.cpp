@@ -463,7 +463,23 @@ void dessinerBarre(Toile& toile, const Axes& a, const Disposition& d, int gauche
                    int haut, int bas) {
     const BarreCouleurs& barre = d.barre;
     const double largeurTextes = d.largeurTextesBarre;
-    const std::string& ou = a.positionBarre;
+    // Dans une tuile à elle (« cb.Layout.Tile = 'east' »), elle est debout ou
+    // couchée selon la forme de la tuile, ses textes vers le dehors.
+    const Rectangle* tuile = d.tuileBarre;
+    std::string ou = a.positionBarre;
+    if (tuile) {
+        const std::string& bord = a.tuileBarre.bord;
+        const bool debout = bord == "east" || bord == "west" ||
+                            (bord.empty() && tuile->bas - tuile->haut >=
+                                                 tuile->droite - tuile->gauche);
+        ou = !bord.empty() ? bord + "outside" : debout ? "eastoutside" : "southoutside";
+        gauche = (int)std::lround(tuile->gauche);
+        droite = (int)std::lround(tuile->droite);
+        haut = (int)std::lround(tuile->haut);
+        bas = (int)std::lround(tuile->bas);
+    } else if (ou == "layout") {
+        ou = "eastoutside";
+    }
     const bool verticale = ou.compare(0, 5, "north") != 0 && ou.compare(0, 5, "south") != 0;
     const bool dehors = ou.size() > 7 && ou.compare(ou.size() - 7, 7, "outside") == 0;
     const bool ouest = ou.compare(0, 4, "west") == 0;
@@ -484,7 +500,9 @@ void dessinerBarre(Toile& toile, const Axes& a, const Disposition& d, int gauche
         // Les textes à droite de la bande : dehors à l'est, dedans à l'ouest.
         const bool textesADroite = dehors ? !ouest : ouest;
         double x0;
-        if (dehors) x0 = ouest ? gauche - d.textes[0] - 8 - bande : droite + d.dehorsDroite + 14;
+        if (tuile) x0 = ouest ? droite - bande : gauche;
+        else if (dehors)
+            x0 = ouest ? gauche - d.textes[0] - 8 - bande : droite + d.dehorsDroite + 14;
         else x0 = ouest ? gauche + 8 : droite - 8 - bande;
         const double pas = (y1 - y0) / (double)tranches;
         for (std::size_t k = 0; k < tranches; ++k)
@@ -515,7 +533,8 @@ void dessinerBarre(Toile& toile, const Axes& a, const Disposition& d, int gauche
         // Les textes sous la bande : dehors au sud, dedans au nord.
         const bool textesDessous = dehors ? !nord : nord;
         double y0;
-        if (dehors)
+        if (tuile) y0 = nord ? bas - bande : haut;
+        else if (dehors)
             y0 = nord ? haut - 8 - bande
                       : bas + 28 + d.descenteX + (a.etiquetteX.empty() ? 0.0 : 22.0);
         else
@@ -546,9 +565,8 @@ void dessinerBarre(Toile& toile, const Axes& a, const Disposition& d, int gauche
 // Le dessin d'un axe : ses graduations, ses séries, sa barre de couleurs,
 // ses titres et sa légende.
 void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H,
-                 int indiceAxe) {
-    (void)indiceAxe;
-    Disposition d = disposerAxe(figure, a, toile, L, H);
+                 const PlacesMosaiques& mosaiques) {
+    Disposition d = disposerAxe(figure, a, toile, L, H, mosaiques);
     if (!d.visible) return;
     int gauche = (int)std::lround(d.gauche), droite = (int)std::lround(d.droite);
     int haut = (int)std::lround(d.haut), bas = (int)std::lround(d.bas);
@@ -1065,13 +1083,22 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
         dessinerBarre(toile, a, d, gauche, droite, haut, bas);
 
     {
+        // « The title and subtitle are aligned with the left side of the plot
+        // box » pour 'left' (TitleHorizontalAlignment).
         StyleTexte st;
+        st.ancre = a.alignementTitre;
+        const double x = st.ancre == 'l' ? gauche : st.ancre == 'r' ? droite
+                                                                    : (gauche + droite) / 2;
+        st.taille = 15;
+        const double sousTitre = hauteurSousTitre(a);
+        st.tailleExplicite = true;
+        if (sousTitre > 0)
+            dessinerTexteAxe(toile, a, "subtitle", x, hautTitre - 11, st, 'l');
+        st.tailleExplicite = false;
         st.classe = "titre";
-        st.ancre = 'c';
         // Gras, comme les titres de MATLAB.
         st.gras = true;
-        st.taille = 15;
-        dessinerTexteAxe(toile, a, "title", (gauche + droite) / 2, hautTitre - 14, st, 'l');
+        dessinerTexteAxe(toile, a, "title", x, hautTitre - 14 - sousTitre, st, 'l');
     }
     // MATLAB garde le titre sous « axis off », mais pas les étiquettes des
     // axes : elles nomment ce qui n'est plus dessiné.
@@ -1115,7 +1142,12 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
             : sud ? bas - hauteurLegende - 8
                   : (haut + bas) / 2.0 - hauteurLegende / 2;
     };
-    if (!d.legendeDehors) {
+    if (d.tuileLegende) {
+        // La légende est au milieu de sa tuile.
+        const Rectangle& r = *d.tuileLegende;
+        xLegende = (r.gauche + r.droite - largeurLegende) / 2;
+        yLegende = (r.haut + r.bas - hauteurLegende) / 2;
+    } else if (!d.legendeDehors) {
         if (ou == "best" && !espace) {
             const char* choix[] = {"northeast", "northwest", "southeast", "southwest",
                                    "north",     "south",     "east",      "west"};
@@ -1144,7 +1176,8 @@ void dessinerAxe(const Figure& figure, const Axes& a, Toile& toile, int L, int H
                 }
             }
         } else {
-            placer(ou == "best" ? std::string("northeast") : ou, xLegende, yLegende);
+            placer(ou == "best" || ou == "layout" ? std::string("northeast") : ou, xLegende,
+                   yLegende);
         }
     }
     if (a.boiteLegende) {
@@ -1198,11 +1231,12 @@ void dessinerFigure(const Figure& figure, Toile& toile, int largeur, int hauteur
     // « figure('Color', ...) » : le fond, sous les axes, qui restent blancs.
     if (!figure.couleur.empty() && figure.couleur != "#FFFFFF")
         toile.rectangle(0, 0, largeur, hauteur, figure.couleur, 1.0, nullptr);
-    int indiceAxe = 0;
+    const PlacesMosaiques mosaiques = placerMosaiques(figure, toile, largeur, hauteur);
     for (const auto& axesPtr : figure.axes) {
         if (!axesPtr) continue;
-        dessinerAxe(figure, *axesPtr, toile, largeur, hauteur, ++indiceAxe);
+        dessinerAxe(figure, *axesPtr, toile, largeur, hauteur, mosaiques);
     }
+    dessinerTextesMosaiques(figure, toile, mosaiques, largeur, hauteur);
 }
 
 namespace {

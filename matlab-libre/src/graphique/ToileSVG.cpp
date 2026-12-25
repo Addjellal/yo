@@ -285,7 +285,39 @@ bool cadreDeLAxe(const Figure& figure, const Axes& a, CadreAxe& cadre) {
 }
 
 PlaceAxe placeAxe(const Figure& figure, const Axes& a) {
-    return dessin::disposerAxe(figure, a, ToileMuette(), figure.largeur, figure.hauteur).place;
+    const ToileMuette toile;
+    const dessin::PlacesMosaiques mosaiques =
+        a.mosaique || a.cadre
+            ? dessin::placerMosaiques(figure, toile, figure.largeur, figure.hauteur)
+            : dessin::PlacesMosaiques();
+    if (!a.cadre)
+        return dessin::disposerAxe(figure, a, toile, figure.largeur, figure.hauteur, mosaiques)
+            .place;
+    // Une mosaïque : sa grille, et ce qui en déborde.
+    PlaceAxe p;
+    double zone[4];
+    conteneurAxe(figure, a, figure.largeur, figure.hauteur, zone);
+    p.largeur = zone[2];
+    p.hauteur = zone[3];
+    const auto boite = mosaiques.boites.find(a.identifiant);
+    if (boite == mosaiques.boites.end() || !(zone[2] > 0) || !(zone[3] > 0)) return p;
+    const dessin::Rectangle& r = boite->second;
+    p.boite[0] = (r.gauche - zone[0]) / zone[2];
+    p.boite[1] = (zone[1] + zone[3] - r.bas) / zone[3];
+    p.boite[2] = (r.droite - r.gauche) / zone[2];
+    p.boite[3] = (r.bas - r.haut) / zone[3];
+    const std::array<double, 4>& d = mosaiques.debords.at(a.identifiant);
+    for (int k = 0; k < 4; ++k) p.textes[k] = d[(std::size_t)k] / zone[k % 2 ? 3 : 2];
+    // Le contour d'office, ou celui qu'on a donné ; sinon la boîte et ses
+    // textes.
+    double demandee[4];
+    placeDemandee(a, demandee, p.contour);
+    if (a.mosaique || (a.positionManuelle && a.boiteImposee))
+        for (int k = 0; k < 2; ++k) {
+            p.contour[k] = p.boite[k] - p.textes[k];
+            p.contour[k + 2] = p.boite[k + 2] + p.textes[k] + p.textes[k + 2];
+        }
+    return p;
 }
 
 std::string rendreSVG(const Figure& figure) {

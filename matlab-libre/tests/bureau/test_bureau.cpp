@@ -1711,6 +1711,32 @@ int main(int argc, char** argv) {
                  }),
                  "un panneau deplace garde ses enfants, et le bureau ne plante pas");
 
+        // Une disposition en tuiles se peint, ses textes communs aussi, et
+        // changer l'un ou l'autre redessine la figure sans nouveau tracé.
+        envoyer(fenetre, QStringLiteral(
+            "figure(19); tm = tiledlayout(1, 2); plot(nexttile, 1:3); plot(nexttile, 1:3);"));
+        verifier(attendre([&] { return !fenetre.occupe() && fenetreFigure(19) != nullptr; }),
+                 "une disposition en tuiles a sa fenetre");
+        if (FenetreFigure* fm = fenetreFigure(19)) {
+            auto image = [&] {
+                QImage i(fm->vue()->size(), QImage::Format_ARGB32);
+                i.fill(Qt::white);
+                fm->vue()->render(&i);
+                return i;
+            };
+            QImage avant = image();
+            auto change = [&](const char* commande, const char* quoi) {
+                envoyer(fenetre, QString::fromUtf8(commande));
+                verifier(attendre([&] { return !fenetre.occupe() && image() != avant; }), quoi);
+                avant = image();
+            };
+            change("tm.TileSpacing = 'none';", "TileSpacing redessine la figure");
+            change("title(tm, 'Ensemble');", "le titre d'une disposition se voit");
+            change("tm.Title.Color = 'red';", "sa couleur aussi");
+            change("sgtitle('Commun');", "le titre commun d'une figure se voit");
+        }
+        envoyer(fenetre, QStringLiteral("close(19);"));
+
         // Les axes d'un panneau le suivent quand il change de parent.
         envoyer(fenetre, QStringLiteral(
             "fs = figure(19); ps = uipanel(fs); qs = uipanel(fs, 'Position', [0 0 .5 1]); "

@@ -77,7 +77,7 @@ void placeDemandee(const Axes& a, double boite[4], double contour[4]) {
 }
 
 bool axesSeRecouvrent(const Axes& a, const Axes& b) {
-    if (a.conteneur != b.conteneur) return false;
+    if (a.conteneur != b.conteneur || a.mosaique || b.mosaique) return false;
     double pa[4], pb[4], c[4];
     placeDemandee(a, pa, c);
     placeDemandee(b, pb, c);
@@ -88,7 +88,7 @@ bool axesSeRecouvrent(const Axes& a, const Axes& b) {
 }
 
 bool memePlace(const Axes& a, const Axes& b) {
-    if (a.conteneur != b.conteneur) return false;
+    if (a.conteneur != b.conteneur || a.mosaique || b.mosaique) return false;
     double pa[4], pb[4], c[4];
     placeDemandee(a, pa, c);
     placeDemandee(b, pb, c);
@@ -123,12 +123,14 @@ void tailleConteneur(const Figure& f, const Axes& a, double taille[2]) {
 
 TaillesConteneurs taillesConteneurs(const Figure& f) {
     TaillesConteneurs tailles;
-    for (const auto& a : f.axes) {
-        if (!a || a->application || !a->positionManuelle || a->unites == "normalized") continue;
+    auto garder = [&](const std::shared_ptr<Axes>& a) {
+        if (!a || a->application || !a->positionManuelle || a->unites == "normalized") return;
         std::array<double, 2> taille;
         tailleConteneur(f, *a, taille.data());
         tailles.push_back({a, taille});
-    }
+    };
+    for (const auto& a : f.axes) garder(a);
+    for (const auto& m : f.mosaiques) garder(m);
     return tailles;
 }
 
@@ -219,6 +221,8 @@ void mesurerTextes(const Axes& a, const Toile& toile, const double contour[4], D
         }
     }
     if (!a.titre.empty()) t[3] = 28 + enPlus(a.titre, "title", 15);
+    if (!a.sousTitre.empty())
+        t[3] = std::max(a.titre.empty() ? 10.0 : 28.0, t[3]) + hauteurSousTitre(a);
 }
 
 // La légende et la barre de couleurs posées dehors prennent leur place à la
@@ -274,36 +278,8 @@ void placerDehors(const Figure& figure, const Axes& a, const Toile& toile, Dispo
                                                       : (d.haut + d.bas - d.hauteurLegende) / 2;
 }
 
-}  // namespace
-
-Disposition disposerAxe(const Figure& figure, const Axes& a, const Toile& toile, double largeur,
-                        double hauteur) {
-    Disposition d;
-    double demandee[4], autour[4], zone[4];
-    d.visible = conteneurAxe(figure, a, largeur, hauteur, zone);
-    placeDemandee(a, demandee, autour);
-    // Un rectangle [gauche, bas, largeur, hauteur] du conteneur, en pixels de
-    // la figure, l'origine en haut.
-    auto enPixels = [&](const double r[4], double& g, double& h, double& dr, double& b) {
-        g = zone[0] + r[0] * zone[2];
-        dr = zone[0] + (r[0] + r[2]) * zone[2];
-        h = zone[1] + (1 - r[1] - r[3]) * zone[3];
-        b = zone[1] + (1 - r[1]) * zone[3];
-    };
-    double g, h, dr, b, og, oh, od, ob;
-    enPixels(demandee, g, h, dr, b);
-    enPixels(autour, og, oh, od, ob);
-    // Un « uiaxes » garde toujours son contour : c'est sa Position.
-    const bool tenue = a.boiteImposee && !a.application;
-    if (a.application) {
-        g = og + APP_GAUCHE;
-        h = oh + APP_HAUT;
-        dr = od - APP_DROITE;
-        b = ob - APP_BAS;
-    }
-    const double contour[4] = {og, oh, od - og, ob - oh};
-    mesurerTextes(a, toile, contour, d);
-
+// Les entrées de la légende et sa taille.
+void mesurerLegende(const Axes& a, const Toile& toile, Disposition& d) {
     if (a.legendeVisible) d.entrees = entreesLegende(a);
     const double police = 12, ligne = 18;
     for (const auto& e : d.entrees) {
@@ -317,6 +293,90 @@ Disposition disposerAxe(const Figure& figure, const Axes& a, const Toile& toile,
         d.hauteurLegende =
             a.legendeHorizontale ? ligne + 8 : ligne * (double)d.entrees.size() + 8;
     d.legendeDehors = !d.entrees.empty() && finitPar(a.positionLegende, "outside");
+}
+
+}  // namespace
+
+Debords debordsAxe(const Figure& figure, const Axes& a, const Toile& toile,
+                   const double tuile[2]) {
+    Disposition d;
+    const double contour[4] = {0, 0, tuile[0], tuile[1]};
+    mesurerTextes(a, toile, contour, d);
+    mesurerLegende(a, toile, d);
+    // Autour d'une boîte nulle : ce dont elle s'écarte est ce qui déborde.
+    placerDehors(figure, a, toile, d);
+    Debords r;
+    r.cotes[0] = d.gauche + d.textes[0];
+    r.cotes[1] = d.textes[1] - d.bas;
+    r.cotes[2] = d.textes[2] - d.droite;
+    r.cotes[3] = d.haut + d.textes[3];
+    const double etiquette = a.etiquetteBarre.empty() ? 0 : 22;
+    r.barreDebout = 21 + d.largeurTextesBarre + etiquette;
+    r.barreCouchee = 32 + etiquette;
+    r.legende[0] = d.largeurLegende;
+    r.legende[1] = d.hauteurLegende;
+    return r;
+}
+
+Disposition disposerAxe(const Figure& figure, const Axes& a, const Toile& toile, double largeur,
+                        double hauteur, const PlacesMosaiques& mosaiques) {
+    Disposition d;
+    double demandee[4], autour[4], zone[4];
+    d.visible = conteneurAxe(figure, a, largeur, hauteur, zone);
+    placeDemandee(a, demandee, autour);
+    // Dans une mosaïque, la tuile donne la boîte.
+    const auto rangee = a.mosaique ? mosaiques.boites.find(a.identifiant) : mosaiques.boites.end();
+    const bool enMosaique = rangee != mosaiques.boites.end();
+    if (enMosaique) {
+        d.visible = d.visible && !mosaiques.cachees.count(a.identifiant);
+        if (const auto t = mosaiques.barres.find(a.identifiant); t != mosaiques.barres.end())
+            d.tuileBarre = &t->second;
+        if (const auto t = mosaiques.legendes.find(a.identifiant); t != mosaiques.legendes.end())
+            d.tuileLegende = &t->second;
+    } else if (!a.positionManuelle && !a.application && zone[3] > 0) {
+        // Le titre commun (« sgtitle ») prend sa place au-dessus des cases.
+        const double reste =
+            1 - std::min(0.5, hauteurTitreCommun(figure, a.conteneur) / zone[3]);
+        for (double* r : {demandee, autour}) {
+            r[1] *= reste;
+            r[3] *= reste;
+        }
+    }
+    // Un rectangle [gauche, bas, largeur, hauteur] du conteneur, en pixels de
+    // la figure, l'origine en haut.
+    auto enPixels = [&](const double r[4], double& g, double& h, double& dr, double& b) {
+        g = zone[0] + r[0] * zone[2];
+        dr = zone[0] + (r[0] + r[2]) * zone[2];
+        h = zone[1] + (1 - r[1] - r[3]) * zone[3];
+        b = zone[1] + (1 - r[1]) * zone[3];
+    };
+    double g, h, dr, b, og, oh, od, ob;
+    enPixels(demandee, g, h, dr, b);
+    enPixels(autour, og, oh, od, ob);
+    // Un « uiaxes » garde toujours son contour : c'est sa Position.
+    const bool tenue = enMosaique || (a.boiteImposee && !a.application);
+    if (enMosaique) {
+        const Rectangle& r = rangee->second;
+        og = g = r.gauche;
+        oh = h = r.haut;
+        od = dr = r.droite;
+        ob = b = r.bas;
+        const double boite[4] = {g - zone[0], zone[1] + zone[3] - b, dr - g, b - h};
+        for (int k = 0; k < 4; ++k) {
+            const double etendue = zone[k % 2 ? 3 : 2];
+            demandee[k] = autour[k] = etendue > 0 ? boite[k] / etendue : 0;
+        }
+    }
+    if (a.application) {
+        g = og + APP_GAUCHE;
+        h = oh + APP_HAUT;
+        dr = od - APP_DROITE;
+        b = ob - APP_BAS;
+    }
+    const double contour[4] = {og, oh, od - og, ob - oh};
+    mesurerTextes(a, toile, contour, d);
+
+    mesurerLegende(a, toile, d);
 
     d.gauche = g;
     d.haut = h;

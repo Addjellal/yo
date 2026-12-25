@@ -67,6 +67,8 @@ void remettreAxe(Axes& a, const Figure& f) {
     neuf.positionFin = a.positionFin;
     neuf.unites = a.unites;
     neuf.conteneur = a.conteneur;
+    neuf.mosaique = a.mosaique;
+    neuf.tuile = a.tuile;
     neuf.positionManuelle = a.positionManuelle;
     neuf.boiteImposee = a.boiteImposee;
     std::copy(a.marges, a.marges + 4, neuf.marges);
@@ -115,6 +117,9 @@ const char* classeAxes(const Figure& f, int identifiant) {
         for (const auto& a : f.axes)
             if (a && a->identifiant == identifiant && a->application)
                 return "matlab.ui.control.UIAxes";
+    if (mosaiqueDe(f, identifiant)) return CLASSE_MOSAIQUE;
+    for (const auto& t : f.titresCommuns)
+        if (t && t->identifiant == identifiant) return CLASSE_TITRE_COMMUN;
     return "matlab.graphics.axis.Axes";
 }
 
@@ -838,6 +843,7 @@ double opaciteBord(const Serie& s) {
 }
 
 std::string& chaineTexteAxe(Axes& a, const std::string& cible) {
+    if (cible == "subtitle") return a.sousTitre;
     if (cible == "xlabel") return a.etiquetteX;
     if (cible == "ylabel") return a.etiquetteY;
     if (cible == "zlabel") return a.etiquetteZ;

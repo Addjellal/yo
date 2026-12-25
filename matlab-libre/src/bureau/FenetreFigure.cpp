@@ -187,8 +187,10 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     const auto ailleurs = [](const std::shared_ptr<matlibre::Axes>& a) {
         return a && (a->application || a->conteneur != 0);
     };
-    if (std::any_of(f.axes.begin(), f.axes.end(), ailleurs)) {
+    const auto cadres = matlibre::tousLesCadres(f);
+    if (std::any_of(cadres.begin(), cadres.end(), ailleurs)) {
         FigureCopiee fond = figure;
+        matlibre::garderCadresDe(fond.figure, 0);
         fond.figure.axes.clear();
         fond.figure.axeCourant = 0;
         for (std::size_t k = 0; k < f.axes.size(); ++k) {

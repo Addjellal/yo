@@ -24,6 +24,7 @@
 #include <new>
 
 #include "matlibre/Bibliotheque.h"
+#include "Mosaiques.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
@@ -80,7 +81,7 @@ std::string formatGere(const std::string& format) {
 
 // La figure que désigne une poignée : son numéro, l'objet figure, ou
 // n'importe quel objet graphique (sa figure). AXE reçoit l'identifiant de
-// l'axe quand c'est un axe.
+// l'axe, ou de la disposition en tuiles, quand c'en est un.
 std::shared_ptr<Figure> figureDesignee(Interpreteur& it, const Valeur& v, const char* fonction,
                                        int* axe = nullptr) {
     int numero = -1;
@@ -89,7 +90,7 @@ std::shared_ptr<Figure> figureDesignee(Interpreteur& it, const Valeur& v, const 
         numero = (int)v.re[0];
     } else if (v.classe == Classe::Objet && v.estScalaire() && v.aChamp("NumeroFigure")) {
         numero = (int)v.champ("NumeroFigure", 0).scal();
-        if (axe && estClasseAxes(v.nomObjet))
+        if (axe && (estClasseAxes(v.nomObjet) || estPoigneeMosaique(v)))
             *axe = (int)v.champ("NumeroAxe", 0).scal();
     }
     auto trouve = it.figures.find(numero);
@@ -351,16 +352,11 @@ FONCTION(fnExportgraphics) {
                "The file name must include an extension, for example 'figure.png'.");
     if (formatGere(extension).empty()) refuserFormat(extension, "exportgraphics");
 
-    // Ce qui est exporté : la figure, ou l'axe seul — les autres axes
-    // retirés d'une copie de la figure.
+    // Ce qui est exporté : la figure, ou l'axe seul, ou une disposition en
+    // tuiles seule — le reste retiré d'une copie de la figure.
     Figure copie = *figure;
-    if (axe != 0) {
-        copie.axes.clear();
-        for (const auto& a : figure->axes)
-            if (a && a->identifiant == axe) copie.axes.push_back(a);
-        if (copie.axes.empty())
-            erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
-    }
+    if (axe != 0 && !isolerCadre(copie, axe))
+        erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
     copie.couleur = fond;
     if (extension == "svg") {
         ecrireFichier(fichier, rendreSVG(copie), "exportgraphics");
@@ -375,6 +371,8 @@ FONCTION(fnExportgraphics) {
         // tramée à un pixel sur son petit côté.
         Figure vide = copie;
         vide.axes.clear();
+        vide.mosaiques.clear();
+        vide.titresCommuns.clear();
         const ImageRVB pixel =
             tramerFigure(vide, 1.0 / std::max(1, std::min(vide.largeur, vide.hauteur)));
         const unsigned char rvb[3] = {pixel.pixels[0], pixel.pixels[1], pixel.pixels[2]};

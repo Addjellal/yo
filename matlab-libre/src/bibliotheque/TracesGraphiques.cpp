@@ -14,9 +14,11 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
 #include "AspectTextes.h"
+#include "Mosaiques.h"
 #include "ObjetsTraces.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Toile.h"
 
 namespace matlibre {
 namespace {
@@ -1690,10 +1692,10 @@ FONCTION(fnClf) {
     // clf retire tous les enfants de la figure, ses axes compris : la
     // figure reste sans axe jusqu'au tracé suivant (page clf de MathWorks).
     auto f = figureCourante(it);
-    const auto partent = f->axes;
-    for (const auto& a : partent)
-        if (a) prevenirSuppression(it, f->numero, a);
+    for (const auto& a : tousLesCadres(*f)) prevenirSuppression(it, f->numero, a);
     f->axes.clear();
+    f->mosaiques.clear();
+    f->titresCommuns.clear();
     f->axeCourant = 0;
     // « clf reset » rend aussi à la figure ses réglages par défaut, sauf sa
     // place et son unité.
@@ -1822,16 +1824,29 @@ void poserAxe(Interpreteur& it, const std::shared_ptr<Figure>& f, const std::sha
 }
 
 // Le parent donné par paires à partir du rang DEBUT devient courant ; rend
-// le conteneur, zéro pour la figure.
-int parentDemande(Interpreteur& it, Arguments args, std::size_t debut) {
+// le conteneur, zéro pour la figure. MOSAIQUE reçoit la disposition en tuiles,
+// quand c'est elle.
+int parentDemande(Interpreteur& it, Arguments args, std::size_t debut,
+                  int* mosaique = nullptr) {
     int conteneur = 0;
     for (std::size_t k = debut; k + 1 < args.size(); k += 2)
         if (enMinuscules(args[k].versTexte()) == "parent") {
             const Valeur& p = args[k + 1];
             if (p.classe == Classe::Objet && !p.aChamp("NumeroFigure")) continue;
-            it.figureCourante = conteneurDonne(it, p, conteneur)->numero;
+            it.figureCourante = conteneurDonne(it, p, conteneur, mosaique)->numero;
         }
     return conteneur;
+}
+
+// Vrai si la case NEUF recouvre l'axe A, que sa disposition en tuiles place.
+bool couvreTuile(const Figure& f, const Axes& a, const Axes& neuf) {
+    if (a.conteneur != neuf.conteneur) return false;
+    double b[4], contour[4];
+    placeDemandee(neuf, b, contour);
+    const PlaceAxe place = placeAxe(f, a);
+    const double *p = place.boite, marge = 1e-6;
+    return p[0] < b[0] + b[2] - marge && b[0] < p[0] + p[2] - marge &&
+           p[1] < b[1] + b[3] - marge && b[1] < p[1] + p[3] - marge;
 }
 
 // « subplot » : l'axe d'une case d'un découpage de la figure.
@@ -1928,9 +1943,11 @@ FONCTION(fnSubplot) {
     // « The subplot function deletes existing axes that overlap new axes » :
     // un découpage en deux remplace ainsi celui en quatre qu'il chevauche.
     std::vector<std::shared_ptr<Axes>> partent;
-    for (const auto& autre : f->axes)
-        if (autre && autre != pose && !autre->application && axesSeRecouvrent(*autre, *cible))
+    for (const auto& autre : f->axes) {
+        if (!autre || autre == pose || autre->application) continue;
+        if (autre->mosaique ? couvreTuile(*f, *autre, *cible) : axesSeRecouvrent(*autre, *cible))
             partent.push_back(autre);
+    }
     for (const auto& autre : partent) prevenirSuppression(it, f->numero, autre);
     f->axes.erase(std::remove_if(f->axes.begin(), f->axes.end(),
                                  [&](const std::shared_ptr<Axes>& a) {
@@ -1950,6 +1967,7 @@ FONCTION(fnSubplot) {
         pose->posBas = cible->posBas;
         pose->posLargeur = cible->posLargeur;
         pose->posHauteur = cible->posHauteur;
+        pose->mosaique = 0;   // il quitte sa disposition en tuiles
         f->axes.push_back(pose);
         f->axeCourant = (int)f->axes.size() - 1;
         poserProprietesAxe(it, poigneeAxesCourants(it), args, k);
@@ -1966,14 +1984,16 @@ FONCTION(fnSubplot) {
 //
 //   axes                         un axe neuf, occupant toute la figure
 //   axes('Position',[g b l h])   un axe dont la boite est a l'endroit donne
-//   axes(parent,...)             dans une figure, un panneau, un onglet
+//   axes(parent,...)             dans une figure, un panneau, un onglet, ou
+//                                la première tuile d'une disposition
 //   axes(h)                      rend courant l'axe de la poignee h
 //
 // La position est celle de MATLAB : gauche, bas, largeur, hauteur, en
 // fractions du parent, l'origine en bas a gauche.
 std::vector<Valeur> fnAxes(Interpreteur& it, Arguments args, int nargout) {
     if (!args.empty() && args[0].classe == Classe::Objet &&
-        (!args[0].aChamp("NumeroAxe") || args[0].champ("NumeroAxe", 0).scal() == 0)) {
+        (!args[0].aChamp("NumeroAxe") || args[0].champ("NumeroAxe", 0).scal() == 0 ||
+         estPoigneeMosaique(args[0]))) {
         const Valeur parent = args[0];
         std::vector<Valeur> suite(args.begin() + 1, args.end());
         suite.push_back(Valeur::texte("Parent"));
@@ -2000,50 +2020,71 @@ std::vector<Valeur> fnAxes(Interpreteur& it, Arguments args, int nargout) {
             }
         erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
     }
-    const int conteneur = parentDemande(it, args, 0);
+    int mosaique = 0;
+    const int conteneur = parentDemande(it, args, 0, &mosaique);
     auto f = figureCourante(it);
     auto a = std::make_shared<Axes>();
+    a->mosaique = mosaique;
     a->identifiant = f->prochainIdentifiant++;
     a->ordreCouleurs = f->ordreCouleurs;
     a->conteneur = conteneur;
     // L'axe se pose par-dessus ceux qu'il recouvre et les laisse : c'est
     // SUBPLOT qui les supprime, non AXES.
     poserAxe(it, f, a, args, 0);
-    return nargout > 0 ? std::vector<Valeur>{poigneeAxesCourants(it)} : std::vector<Valeur>{};
+    const Valeur p = poigneeAxesCourants(it);
+    if (mosaique) annoncerGrilles(it, f->numero);
+    return nargout > 0 ? std::vector<Valeur>{p} : std::vector<Valeur>{};
 }
 
-// title, xlabel, ylabel, zlabel : TITLE(TEXTE), TITLE(AX,TEXTE), et les
-// propriétés du texte par paires. Rend la poignée du texte : « z =
-// title(...) ; set(z,...) ».
+// title, subtitle, xlabel, ylabel, zlabel : TITLE(TEXTE), TITLE(CIBLE,TEXTE),
+// TITLE(TEXTE,SOUS-TITRE), et les propriétés du texte par paires, qui valent
+// aussi pour le sous-titre. La cible est un axe ou une disposition en tuiles.
+// Rend la poignée du texte : « z = title(...) ; set(z,...) », et celle du
+// sous-titre.
 std::vector<Valeur> texteAxe(Interpreteur& it, Arguments args, int nargout,
                              const std::string& cible) {
-    auto a = axeVise(it, args);
     std::size_t k = 0;
-    if (!args.empty() && estPoigneeAxes(args[0])) {
-        a = axesDeLaPoignee(it, args[0]);
+    std::shared_ptr<Axes> a;
+    if (!args.empty() && cible != "zlabel" && estPoigneeMosaique(args[0])) {
+        a = mosaiqueDesignee(it, args[0]);
         k = 1;
+    } else {
+        a = axeVise(it, args);
+        if (!args.empty() && estPoigneeAxes(args[0])) k = 1;
     }
-    bool enLignes = false;
-    std::string texte = k < args.size() ? texteEnLignes(args[k++], enLignes) : std::string();
+    if (k >= args.size())
+        erreur("MATLAB:narginchk:notEnoughInputs", "Not enough input arguments.");
     const bool droite = cible == "ylabel" && coteVise(*a, k == 1 ? &args[0] : nullptr) == 1;
-    if (cible == "title") a->titre = texte;
-    else if (cible == "xlabel") a->etiquetteX = texte;
-    else if (droite) a->etiquetteYDroite = texte;
-    else if (cible == "ylabel") a->etiquetteY = texte;
-    else a->etiquetteZ = texte;
-    a->enLignes[droite ? "ylabeldroite" : cible] = enLignes;
+    std::vector<std::string> textes{droite ? "ylabeldroite" : cible};
+    auto poser = [&](const std::string& ou, const Valeur& v) {
+        bool enLignes = false;
+        const std::string texte = texteEnLignes(v, enLignes);
+        chaineTexteAxe(*a, ou) = texte;
+        a->enLignes[ou] = enLignes;
+    };
+    poser(textes[0], args[k++]);
+    // « title(titletext,subtitletext) » : un texte de trop pour des paires.
+    if (cible == "title" && k < args.size() && (args.size() - k) % 2) {
+        textes.push_back("subtitle");
+        poser("subtitle", args[k++]);
+    } else if (cible == "title" && nargout > 1) {
+        textes.push_back("subtitle");
+    }
     if (nargout <= 0 && k + 1 >= args.size()) return {};
-    const Valeur p = poigneeTexteDe(it, *a, droite ? "ylabeldroite" : cible);
+    std::vector<Valeur> poignees;
+    for (const std::string& ou : textes) poignees.push_back(poigneeTexteDe(it, *a, ou));
     for (; k + 1 < args.size(); k += 2)
-        crochetEcrirePropriete(it, p, args[k].versTexte(), args[k + 1]);
+        for (const Valeur& p : poignees)
+            crochetEcrirePropriete(it, p, args[k].versTexte(), args[k + 1]);
     if (nargout <= 0) return {};
-    return {p};
+    return poignees;
 }
 
 FONCTION(fnXlabel) { return texteAxe(it, args, nargout, "xlabel"); }
 FONCTION(fnYlabel) { return texteAxe(it, args, nargout, "ylabel"); }
 FONCTION(fnZlabel) { return texteAxe(it, args, nargout, "zlabel"); }
 FONCTION(fnTitle) { return texteAxe(it, args, nargout, "title"); }
+FONCTION(fnSubtitle) { return texteAxe(it, args, nargout, "subtitle"); }
 
 // Les axes que désigne une poignée graphique : celle d'un axe, ou d'une
 // courbe (son axe). Nul si la valeur n'est pas une poignée graphique.
@@ -2145,8 +2186,8 @@ FONCTION(fnLegend) {
             if (!positionLegendeConnue(position))
                 erreur("MATLAB:legend:InvalidLocation",
                        "'" + valeur.versTexte() + "' is not a valid legend location.");
-            a->positionLegende =
-                (position == "layout" || position == "none") ? "northeast" : position;
+            a->positionLegende = position == "none" || (position == "layout" && !a->mosaique)
+                                     ? "northeast" : position;
         } else if (nom == "orientation") {
             a->legendeHorizontale = enMinuscules(valeur.versTexte()) == "horizontal";
         } else if (nom == "box") {
@@ -3108,6 +3149,10 @@ FONCTION(fnColorbar) {
                 a->positionBarre = mot;
                 return;
             }
+        if (mot == "layout" && a->mosaique) {
+            a->positionBarre = mot;
+            return;
+        }
         erreur("MATLAB:colorbar:InvalidLocation",
                "Invalid location '" + mot + "' for a colorbar.");
     };
@@ -3692,7 +3737,7 @@ const std::set<std::string>& tracesAxeEnTete() {
         "fimplicit", "fmesh", "fplot", "fplot3", "fsurf", "geoplot", "hist", "histogram2", "meshc",
         "meshz", "newplot", "pan", "pareto", "patch", "pie", "pie3", "plotmatrix", "plotyy",
         "polarplot", "quiver", "quiver3", "rectangle", "ribbon", "rose", "rotate3d", "slice",
-        "stem3", "subtitle", "surfc", "surfl", "swarmchart", "waterfall", "zoom"};
+        "stem3", "surfc", "surfl", "swarmchart", "waterfall", "zoom"};
     return noms;
 }
 
@@ -3928,6 +3973,7 @@ void enregistrerGraphique(Interpreteur& it) {
     it.enregistrer("ylabel", fnYlabel, "graphique", "ylabel  Etiquette de l'axe des y.");
     it.enregistrer("zlabel", fnZlabel, "graphique", "zlabel  Etiquette de l'axe des z.");
     it.enregistrer("title", fnTitle, "graphique", "title  Titre des axes.");
+    it.enregistrer("subtitle", fnSubtitle, "graphique", "subtitle  Sous-titre des axes.");
     it.enregistrer("legend", fnLegend, "graphique", "legend  Legende des courbes.");
     it.enregistrer("grid", dansAxeVise<fnGrid>, "graphique", "grid  Affiche la grille.");
     it.enregistrer("hold", dansAxeVise<fnHold>, "graphique",
