@@ -542,7 +542,11 @@ private:
     bool statistiques_ = false, ignorerNaN_ = false;
     void programmerRappels();
     QTimer* reveilRappels_ = nullptr;
+    // L'espace de travail, après un rappel parti au repos : quand il a été
+    // publié, et s'il a changé depuis.
+    static constexpr std::chrono::milliseconds ENTRE_DEUX_ETATS{100};
     std::chrono::steady_clock::time_point dernierEtat_;
+    bool etatDu_ = false;
     // Envoie a la fenetre la liste des noms qu'on peut ecrire.
     void publierNoms();
     // Purge complète de la sortie en attente vers le fil graphique.

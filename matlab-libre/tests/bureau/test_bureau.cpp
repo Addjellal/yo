@@ -1649,7 +1649,21 @@ int main(int argc, char** argv) {
                      variables->item(ligneDe(QStringLiteral("vuPendant")), 1)->text() ==
                          QLatin1String("1"),
                  "et pendant une pause");
-        envoyer(fenetre, QStringLiteral("clear liaison; echotcpip('off');"));
+        // Deux rappels à moins d'un dixième de seconde : l'espace de travail
+        // montre aussi ce qu'a fait le second, la liaison restant ouverte.
+        envoyer(fenetre, QStringLiteral(
+            "recus = 0; configureCallback(liaison, 'terminator', "
+            "@(s, e) assignin('base', 'recus', evalin('base', 'recus') + numel(readline(s)))); "
+            "emet = timer('TimerFcn', @(t, ~) writeline(liaison, 'a'), 'Period', 0.05, "
+            "'ExecutionMode', 'fixedRate', 'TasksToExecute', 3);"));
+        envoyer(fenetre, QStringLiteral("start(emet)"));
+        verifier(attendre([&] {
+                     return ligneDe(QStringLiteral("recus")) >= 0 &&
+                            variables->item(ligneDe(QStringLiteral("recus")), 1)->text() ==
+                                QLatin1String("3");
+                 }),
+                 "l'espace de travail montre le dernier rappel, une liaison restant ouverte");
+        envoyer(fenetre, QStringLiteral("delete(emet); clear liaison emet; echotcpip('off');"));
 
         // Une minuterie (timer) part de même ; l'espace de travail la suit.
         envoyer(fenetre, QStringLiteral(
@@ -1664,6 +1678,14 @@ int main(int argc, char** argv) {
                                 QLatin1String("5");
                  }),
                  "une minuterie part quand le bureau est au repos, une autre plus lente en marche");
+        // « exit » dans un rappel n'abat pas le bureau.
+        envoyer(fenetre, QStringLiteral(
+            "sortie = timer('TimerFcn', 'exit', 'StopFcn', '', 'StartDelay', 0.05); "
+            "start(sortie)"));
+        attendre([] { return false; }, 300);
+        envoyer(fenetre, QStringLiteral("apresExit = 1; delete(sortie); clear sortie"));
+        verifier(attendre([&] { return ligneDe(QStringLiteral("apresExit")) >= 0; }),
+                 "exit dans un rappel laisse le bureau ouvert");
         // « wait » attend au bureau, une figure ouverte par le rappel paraît.
         envoyer(fenetre, QStringLiteral(
             "vive.TasksToExecute = 1; vive.TimerFcn = 'ft = figure(16); "

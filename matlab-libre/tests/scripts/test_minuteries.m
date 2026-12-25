@@ -24,6 +24,8 @@ refuse(@() set(t, 'ExecutionMode', 'vite'), '''fixedRate''');
 refuse(@() set(t, 'TimerFcn', 3), 'function handle');
 refuse(@() poser(t, 'Running', 'on'), 'Running');
 refuse(@() poser(t, 'TasksExecuted', 1), 'TasksExecuted');
+refuse(@() set(t, 'Running', 'on'), 'Running');
+refuse(@() timer('TasksExecuted', 5), 'TasksExecuted');
 assert(isequal(set(t, 'ExecutionMode'), ...
                {'singleShot'; 'fixedSpacing'; 'fixedDelay'; 'fixedRate'}));
 assert(isequal(size(set(t, 'BusyMode')), [3 1]) && isequal(set(t, 'Tag'), {}));
@@ -193,6 +195,32 @@ refuse(@() startat(t(1), 2020, 1, 1), 'within 25 days');
 startat(t(1), datestr(now + 1, 1)); stop(t(1));
 start(t); assert(isequal({t.Running}, {'on', 'on'})); stop(t);
 delete(t);
+
+%% ---------------------------------------- une classe dérivée de timer
+m = MinuterieEssai;
+set(m, 'TimerFcn', @(t, ~) set(t, 'Suivis', t.Suivis + 1), 'Period', 0.02, ...
+    'ExecutionMode', 'fixedRate');
+start(m); pause(0.1);
+assert(m.Suivis >= 2 && numel(timerfindall) == 1);
+avant = warning('off', 'MATLAB:timer:deleterunning');
+delete(m);
+warning(avant);
+assert(~isvalid(m) && isempty(timerfindall), 'delete arrête aussi la classe dérivée');
+
+%% ---------------------- un rappel en texte qui attend, un autre qui écrit
+% Les deux travaillent dans l'espace de base : le premier n'en garde pas de
+% copie, qui effacerait à sa fin ce que le second y a mis.
+assignin('base', 'toursEssai', 0);
+b = timer('TimerFcn', 'toursEssai = toursEssai + 1; neuveEssai = 7;', 'Period', 0.02, ...
+          'ExecutionMode', 'fixedRate');
+a = timer('TimerFcn', 'pause(0.2), finEssai = toursEssai;');
+start(b); start(a); wait(a); stop(b);
+assert(evalin('base', 'finEssai') >= 3, 'le rappel qui attend voit les tours');
+assert(evalin('base', 'toursEssai') >= evalin('base', 'finEssai'));
+assert(evalin('base', 'neuveEssai') == 7);
+delete([a b]);
+evalin('base', 'clear toursEssai neuveEssai finEssai');
+assert(evalin('base', 'exist(''toursEssai'', ''var'')') == 0);
 clear global journalMinuteries
 
 function noter(varargin)

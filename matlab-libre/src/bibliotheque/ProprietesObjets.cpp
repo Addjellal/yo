@@ -101,13 +101,23 @@ std::string proprieteDesignee(const DefinitionClasse& def, const std::string& no
                def.nom + "'.");
 }
 
+// get et set voient l'objet du dehors, même appelés par une méthode de sa
+// classe — celle qui redéfinit set et passe la main à
+// set@matlab.mixin.SetGet(...) ne doit pas ouvrir les propriétés privées à
+// tout le monde. Une portée vide n'est celle d'aucune classe.
+struct DuDehors : GardePortee {
+    explicit DuDehors(Interpreteur& it) : GardePortee(it, std::make_shared<Portee>()) {}
+};
+
 Valeur lire(Interpreteur& it, const DefinitionClasse& def, const Valeur& objet,
             const std::string& nom) {
+    const DuDehors dehors(it);
     return it.lireProprieteObjet(objet, proprieteDesignee(def, nom, false));
 }
 
 void ecrire(Interpreteur& it, const DefinitionClasse& def, const Valeur& objet,
             const std::string& nom, const Valeur& v) {
+    const DuDehors dehors(it);
     it.ecrireProprieteObjet(objet, proprieteDesignee(def, nom, true), v);
 }
 

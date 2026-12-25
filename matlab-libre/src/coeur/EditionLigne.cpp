@@ -3,6 +3,7 @@
 #include "matlibre/EditionLigne.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -255,6 +256,22 @@ void EditeurLigne::commencer(const std::string& invite, const std::string& texte
     tape_.clear();
     choix_.clear();
     effacerEcran_ = false;
+}
+
+EditeurLigne::Saisie EditeurLigne::saisie() const {
+    return {invite_, ligne_, tape_, curseur_, debutVue_, indexHistorique_, dansHistorique_};
+}
+
+void EditeurLigne::reprendre(const Saisie& s) {
+    commencer(s.invite, s.ligne);
+    curseur_ = s.curseur;
+    debutVue_ = s.debutVue;
+    // Hors de l'historique, sa position est le bas de la liste, qui a pu
+    // s'allonger entre-temps : « commencer » l'y a mise.
+    if (!s.dansHistorique) return;
+    dansHistorique_ = true;
+    indexHistorique_ = std::min(s.indexHistorique, historique_.size());
+    tape_ = s.tape;
 }
 
 void EditeurLigne::inserer(const std::string& texte) {
@@ -546,13 +563,36 @@ void LecteurLignes::Etat::revenir() {
     brut = false;
 }
 
+namespace {
+// Un événement de la console que ReadConsoleW rendra : une touche enfoncée
+// qui donne un caractère, ou Alt relâché après un code tapé au pavé.
+bool donneUnCaractere(const INPUT_RECORD& e) {
+    return e.EventType == KEY_EVENT && e.Event.KeyEvent.uChar.UnicodeChar != 0 &&
+           (e.Event.KeyEvent.bKeyDown || e.Event.KeyEvent.wVirtualKeyCode == VK_MENU);
+}
+}  // namespace
+
 int LecteurLignes::Etat::lireOctet(unsigned char& c, int delai) {
     if (!octetsEnAttente.empty()) {
         c = (unsigned char)octetsEnAttente.front();
         octetsEnAttente.erase(0, 1);
         return 1;
     }
-    if (delai >= 0 && WaitForSingleObject(entree, (DWORD)delai) != WAIT_OBJECT_0) return -1;
+    // La console signale aussi une touche relâchée ou un changement de
+    // fenêtre, que ReadConsoleW saute en attendant la suite : on les retire
+    // avant, sans quoi le délai serait perdu.
+    const auto fin = std::chrono::steady_clock::now() + std::chrono::milliseconds(delai);
+    while (delai >= 0) {
+        const auto reste = std::chrono::duration_cast<std::chrono::milliseconds>(
+            fin - std::chrono::steady_clock::now());
+        const DWORD attente = (DWORD)std::max<long long>(0, reste.count());
+        if (WaitForSingleObject(entree, attente) != WAIT_OBJECT_0) return -1;
+        INPUT_RECORD evenement;
+        DWORD lus = 0;
+        if (!PeekConsoleInputW(entree, &evenement, 1, &lus)) break;
+        if (lus == 1 && donneUnCaractere(evenement)) break;
+        if (lus == 1) ReadConsoleInputW(entree, &evenement, 1, &lus);
+    }
     for (;;) {
         wchar_t w = 0;
         DWORD lus = 0;
@@ -702,6 +742,7 @@ LecteurLignes::Resultat LecteurLignes::lire(const std::string& invite, std::stri
         const int r = e.lireOctet(c, echappe ? 50 : e.delaiRepos ? e.delaiRepos() : -1);
         if (r < 0 && !echappe) {
             bool effacee = false;
+            const EditeurLigne::Saisie saisie = ed.saisie();
             e.faireRepos([&] {
                 if (effacee) return;
                 effacee = true;
@@ -709,6 +750,7 @@ LecteurLignes::Resultat LecteurLignes::lire(const std::string& invite, std::stri
                 e.revenir();
             });
             if (effacee) {
+                ed.reprendre(saisie);
                 if (!e.passerEnBrut()) return Resultat::FinFichier;
                 ecrire(ed.rendu(e.largeur()));
             }

@@ -113,6 +113,16 @@ public:
     // Vrai quand l'écran doit être effacé (Ctrl-L) ; lire le remet à faux.
     bool prendreEffacement();
 
+    // La saisie en cours, le temps qu'une autre la remplace : le débogueur,
+    // dans un rappel parti pendant qu'on tapait, lit ses commandes ici même.
+    struct Saisie {
+        std::string invite, ligne, tape;
+        std::size_t curseur, debutVue, indexHistorique;
+        bool dansHistorique;
+    };
+    Saisie saisie() const;
+    void reprendre(const Saisie& s);
+
     // --- historique ---
     void ajouterHistorique(const std::string& ligne);
     const std::vector<std::string>& historique() const { return historique_; }

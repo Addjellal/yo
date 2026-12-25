@@ -47,6 +47,12 @@ namespace {
 
 using Acces = std::shared_ptr<Minuterie>;
 
+// Une classe dérivée de timer qui a sa méthode delete supprime l'objet sans
+// passer par supprimerMinuteries : la minuterie ne part plus.
+bool enMarche(const Minuterie& m) {
+    return m.marche && m.objet.st->suppression == ChampsStructure::Suppression::Non;
+}
+
 Minuteries& registre(Interpreteur& it) {
     if (!it.minuteries) it.minuteries = std::make_shared<Minuteries>();
     return *it.minuteries;
@@ -205,10 +211,17 @@ void executer(Interpreteur& it, Minuterie& m) {
 // programme.
 bool traiterMinuteries(Interpreteur& it, Horloge::time_point echeance) {
     if (!it.minuteries) return false;
+    auto& liste = it.minuteries->liste;
+    liste.erase(std::remove_if(liste.begin(), liste.end(),
+                               [](const Acces& m) {
+                                   return m->objet.st->suppression ==
+                                          ChampsStructure::Suppression::Faite;
+                               }),
+                liste.end());
     std::vector<Acces> dues;
     const Horloge::time_point maintenant = Horloge::now();
-    for (const auto& m : it.minuteries->liste)
-        if (m->marche && !m->enRappel && m->du <= maintenant) dues.push_back(m);
+    for (const auto& m : liste)
+        if (enMarche(*m) && !m->enRappel && m->du <= maintenant) dues.push_back(m);
     std::stable_sort(dues.begin(), dues.end(),
                      [](const Acces& a, const Acces& b) { return a->du < b->du; });
     bool appele = false;
@@ -216,7 +229,7 @@ bool traiterMinuteries(Interpreteur& it, Horloge::time_point echeance) {
         if (appele && Horloge::now() >= echeance) break;
         verifierInterruption();
         // Un rappel d'avant l'a peut-être arrêtée, ou relancée pour plus tard.
-        if (!m->marche || m->enRappel || m->du > Horloge::now()) continue;
+        if (!enMarche(*m) || m->enRappel || m->du > Horloge::now()) continue;
         GardeRappel garde(*m);
         executer(it, *m);
         garde.fini = appele = true;
@@ -265,7 +278,7 @@ void attendre(Interpreteur& it, const Valeur& objets) {
         attendues.push_back(minuterieDe(it, objets.poigneeA(k)));
     auto fini = [&attendues] {
         return std::none_of(attendues.begin(), attendues.end(),
-                            [](const Acces& m) { return m->marche; });
+                            [](const Acces& m) { return enMarche(*m); });
     };
     if (it.crochetAttenteInterface) {
         it.crochetAttenteInterface(it, fini, -1);
@@ -288,7 +301,9 @@ std::vector<Valeur> fnMinuterie(Interpreteur& it, Arguments args, int) {
     Minuteries& r = registre(it);
     if (action == "liste") {
         std::vector<Valeur> objets;
-        for (const auto& m : r.liste) objets.push_back(m->objet);
+        for (const auto& m : r.liste)
+            if (m->objet.st->suppression == ChampsStructure::Suppression::Non)
+                objets.push_back(m->objet);
         return {Valeur::celluleLigne(objets)};
     }
     exigerArguments(args, 2, 3, "matlibre_minuterie");
@@ -317,25 +332,29 @@ std::vector<Valeur> fnMinuterie(Interpreteur& it, Arguments args, int) {
 // de son StopFcn : « it supplies an empty timer », et non la minuterie
 // (MATLAB Answers 1850663, qui montre aussi l'avertissement).
 bool supprimerMinuteries(Interpreteur& it, const Valeur& objets) {
-    if (objets.classe != Classe::Objet || objets.nomObjet != "timer") return false;
-    bool enMarche = false;
+    if (objets.classe != Classe::Objet || !it.minuteries) return false;
+    bool aucune = objets.nomObjet != "timer";   // une classe dérivée de timer ?
+    for (std::size_t k = 0; aucune && k < objets.nelem(); ++k)
+        aucune = !chercher(it, objets.poigneeA(k));
+    if (aucune) return false;
+    bool arretees = false;
     for (std::size_t k = 0; k < objets.nelem(); ++k) {
         const Valeur objet = objets.poigneeA(k);
         const Acces m = chercher(it, objet);
         if (!m) continue;   // déjà supprimée
         if (m->marche) {
-            enMarche = true;
-            Valeur aucune = objet;
-            aucune.st = std::make_shared<ChampsStructure>();
-            aucune.dims = {0, 0};
-            arreter(it, *m, aucune);
+            arretees = true;
+            Valeur vide = objet;
+            vide.st = std::make_shared<ChampsStructure>();
+            vide.dims = {0, 0};
+            arreter(it, *m, vide);
         }
         if (objet.st->suppression != ChampsStructure::Suppression::Non) continue;
         if (crochetDestruction) crochetDestruction(it, objet);
         oublier(it, m);
         objet.st->suppression = ChampsStructure::Suppression::Faite;
     }
-    if (enMarche)
+    if (arretees)
         it.avertir("You are deleting one or more running timer objects. MATLAB has "
                    "automatically stopped them before deletion.",
                    "MATLAB:timer:deleterunning");
@@ -367,7 +386,7 @@ Horloge::time_point prochainRappel(const Interpreteur& it, Horloge::duration pas
     Horloge::time_point quand = Horloge::time_point::max();
     if (it.minuteries)
         for (const auto& m : it.minuteries->liste)
-            if (m->marche && !m->enRappel) quand = std::min(quand, m->du);
+            if (enMarche(*m) && !m->enRappel) quand = std::min(quand, m->du);
     if (liaisonsASuivre(it)) quand = std::min(quand, Horloge::now() + pasLiaisons);
     return quand;
 }

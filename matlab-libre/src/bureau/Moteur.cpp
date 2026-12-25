@@ -1117,6 +1117,8 @@ private:
 
 void Moteur::publierEtat() {
     if (!it_) return;
+    etatDu_ = false;
+    dernierEtat_ = std::chrono::steady_clock::now();
     RelevePaisible releve(*it_, occupe_);
     // « cd » tape dans la console change le dossier courant du processus
     // sans que personne ne le dise a la fenetre : le panneau « Dossier
@@ -1662,7 +1664,8 @@ void Moteur::traiterGestes() {
 // minuterie plus pressée le ramène.
 void Moteur::programmerRappels() {
     if (!it_) return;
-    const auto quand = prochainRappel(*it_, std::chrono::milliseconds(20));
+    auto quand = prochainRappel(*it_, std::chrono::milliseconds(20));
+    if (etatDu_) quand = std::min(quand, dernierEtat_ + ENTRE_DEUX_ETATS);
     if (quand == std::chrono::steady_clock::time_point::max()) {
         if (reveilRappels_) reveilRappels_->stop();
         return;
@@ -1695,23 +1698,23 @@ void Moteur::traiterRappelsAuRepos() {
         if (!e.abandon) it_->sortiePrincipale() << "Operation terminated by user.\n";
     } catch (const std::exception& e) {
         it_->sortiePrincipale() << "Error: " << e.what() << "\n";
+    } catch (...) {
+        // « exit » dans un rappel : rien ne doit traverser la boucle de Qt.
+        it_->sortiePrincipale() << "Error: interrompu.\n";
     }
     occupe_ = false;
     if (appele) {
         emit rappelsEnCours(false);
         viderSortie();
-        // Relire tout l'espace de travail coûte : une minuterie rapide ne le
-        // fait que dix fois par seconde, et une fois la dernière passée.
-        const auto maintenant = std::chrono::steady_clock::now();
-        const auto dixieme = std::chrono::milliseconds(100);
-        const auto prochain = prochainRappel(*it_, std::chrono::milliseconds(20));
-        if (maintenant - dernierEtat_ >= dixieme || prochain - maintenant >= dixieme) {
-            publierEtat();
-            dernierEtat_ = maintenant;
-        } else {
-            publierFigures();
-        }
+        etatDu_ = true;
     }
+    // Relire tout l'espace de travail coûte : une minuterie rapide ne le fait
+    // que dix fois par seconde. Ce qui reste dû se publie au réveil suivant,
+    // qu'un rappel y parte ou non.
+    if (etatDu_ && std::chrono::steady_clock::now() >= dernierEtat_ + ENTRE_DEUX_ETATS)
+        publierEtat();
+    else if (appele)
+        publierFigures();
     programmerRappels();
 }
 

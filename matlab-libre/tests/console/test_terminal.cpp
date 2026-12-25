@@ -171,6 +171,18 @@ int main(int argc, char** argv) {
     d = sortie.size();
     taper("7\r");
     verifier(attendre("\nz = 67", d), "la commande entamée se finit et s'exécute");
+    // Le débogueur s'arrête dans un rappel et lit ses commandes au même
+    // clavier : la commande entamée l'attend, avec son invite.
+    d = sortie.size();
+    taper("t = timer('TimerFcn', 'keyboard', 'StartDelay', 0.5); start(t)\r");
+    taper("w = 8");
+    verifier(attendre("K>> ", d), "le débogueur s'ouvre dans le rappel");
+    d = sortie.size();
+    taper("dbcont\r");
+    verifier(attendre("\r>> w = 8", d), "la commande entamée revient, sous son invite");
+    d = sortie.size();
+    taper("9\r");
+    verifier(attendre("\nw = 89", d), "et se finit");
     // Ctrl-C interrompt un rappel, et la minuterie ne repart pas.
     d = sortie.size();
     taper("t = timer('TimerFcn', 'disp(1e3), pause(60)', 'ExecutionMode', 'fixedRate');\r");

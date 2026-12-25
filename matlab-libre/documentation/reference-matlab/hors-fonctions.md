@@ -504,7 +504,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   ont des valeurs « prédéfinies » : `set(h)` et `set(h,'Nom')` rendent
   toujours une cellule vide. Le message d'un nom inconnu est celui que
   montre la page de `SetGetExactNames` ; celui d'un nom ambigu est de
-  MatLibre. Sur un objet qui ne dérive que de `handle`, `get` et `set`
+  MatLibre. `get` et `set` n'atteignent que les propriétés d'accès public,
+  même appelés par une méthode de la classe ; les pages n'en parlent pas.
+  Sur un objet qui ne dérive que de `handle`, `get` et `set`
   sont refusés : seul le mixin « provides set and get methods ».
 - **`timer`** : les propriétés, les rappels, les quatre `ExecutionMode` et
   les trois `BusyMode` suivent les pages. Un rappel part à l'invite, au
