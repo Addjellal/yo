@@ -892,6 +892,20 @@ segment = plot([0 1], [0 0], 'LineWidth', 2);
 rotate(segment, [0 0 1], 90);
 assert(max(abs(get(segment, 'XData') - [0.5 0.5])) < 1e-12);
 assert(max(abs(get(segment, 'YData') - [-0.5 0.5])) < 1e-12);
+% L'axe passe par le centre de la boîte (page rotate), non par celui de
+% l'objet ; hors du plan, ZData suit, et la Position d'un texte aussi.
+cla reset; axis([0 4 0 4]); hold on;
+segment = plot([0 1], [1 1]); texte = text(1, 1, 'ici');
+rotate([segment; texte], [0 0 1], 90);
+assert(max(abs([segment.XData, segment.YData] - [3 3 0 1])) < 1e-12 && isempty(segment.ZData));
+assert(max(abs(texte.Position - [3 1 0])) < 1e-12);
+rotate(segment, [0 0], 90, [0 0 0]);          % autour de l'axe des X
+assert(max(abs([segment.YData, segment.ZData] - [0 0 0 1])) < 1e-12);
+hold off; nappe = surf(1:3, 1:2, [1 2 3; 4 5 6]);
+rotate(nappe, [0 1 0], 90, [0 0 0]);          % x devient z, z devient -x
+assert(max(max(abs(nappe.XData - [1 2 3; 4 5 6]))) < 1e-12);
+assert(max(max(abs(nappe.ZData + [1 2 3; 1 2 3]))) < 1e-12);
+cla reset;
 % Sans bureau, personne ne peut cliquer : ginput le dit, au lieu d'inventer.
 erreurGinput = '';
 try

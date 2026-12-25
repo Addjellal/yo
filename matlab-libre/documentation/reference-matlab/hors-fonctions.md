@@ -1374,6 +1374,12 @@ qu'ils ne font pas encore comme MATLAB.
     écrit et s'y relit sans effet. `print` et `saveas` d'une figure
     ordinaire dessinent les axes d'un panneau, non le cadre du panneau ni
     ses contrôles.
+- **`rotate`** (page `rotate`) : l'axe passe d'office par « the center of the
+  plot box », lu ici comme le milieu des bornes des axes ; jusqu'au
+  25 décembre 2026 c'était celui de l'objet, et seule la part de la rotation
+  autour de Z comptait. La page dit la rotation « clockwise » sans dire d'où
+  on la regarde : MatLibre suit la main droite. Un texte change de `Position`,
+  ses lettres restent droites ; la page n'en dit rien.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.
