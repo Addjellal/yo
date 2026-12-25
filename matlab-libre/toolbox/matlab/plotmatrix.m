@@ -64,12 +64,10 @@ function [S, AX, BigAx, H, HAx] = plotmatrix(X, Y, style)
     cla(BigAx, 'reset');
     BigAx.Visible = 'off';
     figureCadre = ancestor(BigAx, 'figure');
-    % Dans une disposition en tuiles, les nuages se posent sur la tuile du
-    % grand axe : leur parent est ce qui porte la disposition.
+    % Dans une disposition en tuiles, les nuages se partagent la tuile du
+    % grand axe.
     porteur = BigAx.Parent;
-    while isa(porteur, 'matlab.graphics.layout.TiledChartLayout')
-        porteur = porteur.Parent;
-    end
+    tuile = matlibre_tuile_partagee(BigAx, lignes, colonnes);
     cadre = BigAx.Position;
     largeur = cadre(3) / colonnes;
     hauteur = cadre(4) / lignes;
@@ -80,6 +78,9 @@ function [S, AX, BigAx, H, HAx] = plotmatrix(X, Y, style)
     H = gobjects(1, 0);
     HAx = gobjects(1, 0);
     poses = {};
+    if ~isempty(tuile)
+        poses = {tuile};
+    end
     bornesX = zeros(colonnes, 2);
     for j = 1:colonnes
         bornesX(j, :) = bornesDe(X(:, j));
@@ -87,10 +88,14 @@ function [S, AX, BigAx, H, HAx] = plotmatrix(X, Y, style)
     for i = 1:lignes
         bornesY = bornesDe(Y(:, i));
         for j = 1:colonnes
-            place = [cadre(1) + (j - 1) * largeur, cadre(2) + (lignes - i) * hauteur, ...
-                     largeur * (1 - marge), hauteur * (1 - marge)];
-            AX(i, j) = axes('Parent', porteur, 'Position', place);
-            poses{end + 1} = AX(i, j);                    %#ok<AGROW>
+            if isempty(tuile)
+                place = [cadre(1) + (j - 1) * largeur, cadre(2) + (lignes - i) * hauteur, ...
+                         largeur * (1 - marge), hauteur * (1 - marge)];
+                AX(i, j) = axes('Parent', porteur, 'Position', place);
+                poses{end + 1} = AX(i, j);                %#ok<AGROW>
+            else
+                AX(i, j) = nexttile(tuile, (i - 1) * colonnes + j);
+            end
             diagonale = ~avecY && i == j;
             if diagonale
                 S(i, j) = plot(AX(i, j), NaN, NaN, char(style));
@@ -108,8 +113,13 @@ function [S, AX, BigAx, H, HAx] = plotmatrix(X, Y, style)
                 yticklabels(AX(i, j), {});
             end
             if diagonale
-                HAx(1, end + 1) = axes('Parent', porteur, 'Position', place); %#ok<AGROW>
-                poses{end + 1} = HAx(end);                %#ok<AGROW>
+                if isempty(tuile)
+                    HAx(1, end + 1) = axes('Parent', porteur, 'Position', place); %#ok<AGROW>
+                    poses{end + 1} = HAx(end);            %#ok<AGROW>
+                else
+                    HAx(1, end + 1) = axes('Parent', tuile); %#ok<AGROW>
+                    HAx(end).Layout.Tile = (i - 1) * colonnes + j;
+                end
                 histogram(HAx(end), X(:, j));
                 enfants = HAx(end).Children;
                 H(1, end + 1) = enfants(1);               %#ok<AGROW>

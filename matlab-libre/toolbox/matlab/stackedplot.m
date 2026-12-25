@@ -52,25 +52,18 @@ function H = stackedplot(varargin)
         clf;
     else
         if isstruct(tuile.UserData) && isfield(tuile.UserData, 'stackedplot')
-            delete(tuile.UserData.stackedplot(isvalid(tuile.UserData.stackedplot)));
+            delete(tuile.UserData.stackedplot);
         end
         cla(tuile, 'reset');
         tuile.Visible = 'off';
-        porteur = tuile.Parent;
-        while isa(porteur, 'matlab.graphics.layout.TiledChartLayout')
-            porteur = porteur.Parent;
-        end
-        cadre = tuile.Position;
-        hauteur = cadre(4) / (n - 0.15);
-        poses = gobjects(1, n);
+        pile = matlibre_tuile_partagee(tuile, n, 1);
     end
     H = [];
     for k = 1:n
         if isempty(tuile)
             subplot(n, 1, k);
         else
-            poses(k) = axes('Parent', porteur, 'Position', ...
-                [cadre(1), cadre(2) + (n - k) * hauteur, cadre(3), 0.85 * hauteur]);
+            nexttile(pile);
         end
         H(end + 1) = plot(x, Y(:, k));      %#ok<AGROW>
         if k <= numel(etiquettes)
@@ -83,7 +76,7 @@ function H = stackedplot(varargin)
         end
     end
     if ~isempty(tuile)
-        tuile.UserData = struct('stackedplot', {poses});
+        tuile.UserData = struct('stackedplot', pile);
         set(gcf, 'CurrentAxes', tuile);
     end
     if nargout == 0

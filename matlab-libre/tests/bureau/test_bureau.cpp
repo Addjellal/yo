@@ -1755,6 +1755,25 @@ int main(int argc, char** argv) {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         verifier(vuesPanneau().size() == 1 && !vuesPanneau().front()->isHidden(),
                  "la vue des axes suit son panneau chez un autre parent");
+        // En 'flow', la vue d'un panneau étroit a la grille que rend GridSize.
+        auto grillePanneau = [&](const char* disposition) {
+            envoyer(fenetre, QStringLiteral("figure(19); clf; ps = uipanel('Position', "
+                                            "[0 0 .25 1]); tf = %1; for k = 1:3, "
+                                            "plot(nexttile(tf), 1:3); end, gf = tf.GridSize;")
+                                 .arg(QLatin1String(disposition)));
+            QImage i;
+            if (!attendre([&] { return !fenetre.occupe() && vuesPanneau().size() == 1; }))
+                return i;
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            VueFigure* vue = vuesPanneau().front();
+            i = QImage(vue->size(), QImage::Format_ARGB32);
+            i.fill(Qt::white);
+            vue->render(&i);
+            return i;
+        };
+        const QImage enFlow = grillePanneau("tiledlayout(ps, 'flow')");
+        verifier(!enFlow.isNull() && enFlow == grillePanneau("tiledlayout(ps, 3, 1)"),
+                 "une disposition 'flow' d'un panneau etroit empile ses tuiles");
         // Clipping d'un texte et InterceptAxis d'une droite redessinent.
         envoyer(fenetre, QStringLiteral(
             "figure(19); clf; plot(1:10); ts = text(9, 5, 'un texte qui deborde'); "

@@ -282,18 +282,101 @@ for k = 1:60, nexttile(t); end
 assert(prod(t.GridSize) >= 60 && toc(debut) < 20);
 close(f);
 
-% PLOTMATRIX et STACKEDPLOT restent dans leur tuile.
-f = figure; t = tiledlayout(f, 1, 2); nexttile(t); plot(1:3);
-b = nexttile(t); plotmatrix(rand(8, 2)); place = b.Position;
-petits = findobj(f, 'Type', 'axes', 'Parent', f);
-assert(numel(t.Children) == 2 && numel(petits) >= 4);
-for k = 1:numel(petits)
-    p = petits(k).Position;
-    assert(p(1) > place(1) - 1e-9 && p(1) + p(3) < place(1) + place(3) + 1e-9);
-end
-delete(petits);
+% Un grand pavé en 'flow' ne coûte pas plus cher qu'un petit.
+f = figure; t = tiledlayout(f, 'flow'); debut = tic;
+nexttile(t, [10000 10000]); assert(isequal(t.GridSize, [10000 10000]));
+nexttile(t); assert(isequal(t.GridSize, [10001 10000]) && toc(debut) < 5);
+close(f);
+
+% PLOTMATRIX, STACKEDPLOT et BODE se partagent leur tuile, et la suivent.
+f = figure; t = tiledlayout(f, 'flow'); b = nexttile(t);
+[~, ax] = plotmatrix(rand(8, 2));
+assert(isequal(gca, b) && isa(ax(1).Parent, 'matlab.graphics.layout.TiledChartLayout'));
+assert(isequal(ax(1).Parent.Parent, t));
+c = nexttile; plot(1:3);          % la grille passe de une à deux tuiles
+assert(isequal(c.Parent, t) && prod(t.GridSize) == 2);
+dans = @(petit, grand) all(petit(1:2) > grand(1:2) - 1e-9) && ...
+    all(petit(1:2) + petit(3:4) < grand(1:2) + grand(3:4) + 1e-9);
+for k = 1:4, assert(dans(ax(k).Position, b.Position)); end
+f2 = figure; copyobj(t, f2);
+assert(numel(findobj(f2, 'Type', 'axes')) == numel(findobj(f, 'Type', 'axes')));
+close(f2); figure(f); axes(b);
+plotmatrix(rand(8, 3)); assert(~any(isvalid(ax(:))) && numel(t.Children) == 3);
+delete(t); assert(isempty(findobj(f, 'Type', 'axes')));
+t = tiledlayout(f, 1, 2); b = nexttile(t);
 stackedplot(rand(8, 3)); stackedplot(rand(8, 2));
-assert(numel(t.Children) == 2 && numel(findobj(f, 'Type', 'axes', 'Parent', f)) == 2);
+assert(isequal(gca, b) && numel(findobj(f, 'Type', 'axes')) == 3);
+b = nexttile; place = b.Position; bode(tf(1, [1 1]));
+petits = findobj(f, 'Type', 'axes', 'XScale', 'log');
+assert(numel(petits) == 2 && ~isvalid(b));
+assert(dans(petits(1).Position, place) && dans(petits(2).Position, place));
+refuse(@() nexttile, 'sufficient space');   % la disposition de l'usager, pleine
+close(f);
+
+% MOVIE joue sur un axe rangé dans une tuile.
+f = figure; t = tiledlayout(f, 1, 2); a = nexttile(t);
+movie(a, struct('cdata', zeros(4, 4, 3, 'uint8'), 'colormap', []));
+assert(isvalid(a) && isequal(t.Children, a) && numel(findobj(f, 'Type', 'axes')) == 1);
+close(f);
+
+% Une copie dans la disposition d'une autre figure y prend la première tuile.
+f1 = figure; tiledlayout(f1, 1, 2); nexttile; b = nexttile; plot(1:3);
+f2 = figure; t2 = tiledlayout(f2, 1, 1); c = copyobj(b, t2);
+assert(c.Layout.Tile == 1 && c.Position(3) > 0.5);
+% Une disposition se copie dans l'une des siennes.
+f = figure; t = tiledlayout(f, 1, 2); fille = tiledlayout(t, 1, 1); fille.Layout.Tile = 2;
+nexttile(fille);
+c = copyobj(t, fille);
+assert(isequal(c.Parent, fille) && numel(fille.Children) == 2 && numel(c.Children) == 1);
+assert(numel(findobj(f, 'Type', 'axes')) == 2);
+c = copyobj(fille, c); assert(c.Layout.Tile == 1);
+close(f); close(f1); close(f2);
+
+% 'Parent' : un numéro de figure vaut sa poignée, autre chose se refuse.
+f1 = figure; f2 = figure; plot(1:10);
+t = tiledlayout(1, 2, 'Parent', f1.Number);
+assert(isequal(t.Parent, f1) && numel(findobj(f2, 'Type', 'line')) == 1);
+figure(f2);
+refuse(@() tiledlayout(1, 2, 'Parent', 'x'), 'Invalid');
+refuse(@() tiledlayout(1, 2, 'Parent', []), 'Invalid');
+% Un NEXTTILE refusé n'efface rien.
+refuse(@() nexttile(0), 'positive integer');
+refuse(@() nexttile('bidon'), 'Value must be');
+refuse(@() nexttile([1 1.5]), 'positive integers');
+refuse(@() nexttile(1, [1 1], 2), 'Too many');
+assert(numel(findobj(f2, 'Type', 'line')) == 1 && ...
+       isempty(findobj(f2, 'Type', 'tiledlayout')));
+close(f1); close(f2);
+
+% FontUnits 'normalized' : une part de la hauteur, relue dans les deux unités.
+f = figure('Position', [50 50 800 600]);
+h = sgtitle('Titre', 'FontUnits', 'normalized', 'FontSize', 0.05);
+assert(abs(h.FontSize - 0.05) < 1e-12); h.FontUnits = 'points';
+assert(abs(h.FontSize - 0.05 * 600 * 0.75) < 1e-9);
+clf(f); t = tiledlayout(f, 1, 1); nexttile(t);
+title(t, 'Titre', 'FontUnits', 'normalized', 'FontSize', 0.05);
+t.Title.FontUnits = 'points';
+assert(t.Title.FontSize > 10 && t.Title.FontSize < 0.05 * 600 * 0.75);
+close(f);
+
+% 'columnmajor' : l'axe qui couvre la tuile demandée s'en va.
+f = figure; t = tiledlayout(f, 'flow', 'TileIndexing', 'columnmajor');
+a = nexttile([1 2]); nexttile;
+assert(isequal(t.GridSize, [2 2])); nexttile(3);
+assert(~isvalid(a) && isequal(t.GridSize, [2 2]));
+close(f);
+
+% En pixels, la disposition garde sa Position chez un autre parent.
+f = figure; t = tiledlayout(f, 1, 2); t.Units = 'pixels'; t.Position = [40 40 400 300];
+t.Parent = uipanel(f, 'Position', [0 0 .5 1]);
+assert(max(abs(t.Position - [40 40 400 300])) < 1e-6);
+close(f);
+
+% Un axe qui quitte sa disposition reprend sa barre de couleurs et sa légende.
+f = figure; t = tiledlayout(f, 1, 2); a = nexttile(t); imagesc(magic(4));
+cb = colorbar; cb.Layout.Tile = 'east';
+subplot(1, 2, 1, a); d = subplot(1, 2, 2);
+assert(strcmp(cb.Location, 'eastoutside') && a.Position(3) < d.Position(3));
 close(f);
 
 disp('test_mosaiques : ok');
