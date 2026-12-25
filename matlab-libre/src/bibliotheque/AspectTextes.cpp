@@ -218,7 +218,8 @@ bool ecrireTexteAxe(const Figure& f, Axes& a, const std::string& cible, const st
     TexteAxe& t = a.textes[cible];
     if (n == "visible") {
         const bool nombre = v.classe == Classe::Logique || v.estNumerique();
-        t.visible = nombre && v.nelem() == 1 ? v.scal() != 0 : motParmi(nom, v, {"on", "off"}) == "on";
+        t.visible = nombre && v.nelem() == 1 ? v.scal() != 0
+                                             : motParmi(nom, v, {"on", "off"}) == "on";
         return true;
     }
     if (n == "userdata") { t.donneesUtilisateur = v; return true; }

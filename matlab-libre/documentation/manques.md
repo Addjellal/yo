@@ -1169,9 +1169,8 @@ qu'ils ne font pas encore comme MATLAB.
   lignes ou ses faces, avec les propriétés de sa page « … Properties » ;
   changer ses données, ses classes, ses niveaux ou sa fonction refait le
   dessin. Restent à faire :
-  - `EdgeAlpha` se garde sans se dessiner ; `ShowContours` (`fsurf`),
-    `ShowPoles` (`fplot`), et `CData`, `Faces` et `Vertices` d'un `Patch`
-    n'existent pas ;
+  - `ShowContours` (`fsurf`), `ShowPoles` (`fplot`), et `CData`, `Faces` et
+    `Vertices` d'un `Patch` n'existent pas ;
   - `LineWidth` vaut 1,5 par défaut pour `stem`, `errorbar`, `quiver`,
     `stairs`, `plot` et `fplot`, là où les pages donnent 0,5 ;
   - `fill` et `patch` peignent d'une seule couleur, celle de la moyenne, un
@@ -1180,8 +1179,24 @@ qu'ils ne font pas encore comme MATLAB.
     pages ne disent pas toutes leur forme. `{p.Color}` et
     `[p.LineWidth] = deal(2)` y valent pour tous, comme pour un tableau
     d'objets d'une classe ; la page « Access Property Values » n'en dit rien
-    et passe par `set` et `get` ;
-  - `get(h)` et `set(h)` sans nom de propriété ne listent rien.
+    et passe par `set` et `get`.
+- **`get(h)` et `set(h)`** listent les propriétés que MatLibre connaît, un
+  sous-ensemble de celles de la page : une propriété absente de la liste
+  n'existe pas ici. `Parent` ne se change pas (`copyobj`, puis `delete`) ;
+  `Children` d'un axe se range, celui d'une figure non. `VertexNormalsMode`
+  à `'manual'` fige les normales du moment. `LevelStep` à 0 rend à MatLibre
+  le choix des niveaux.
+- **Textes** (`text`, `title`, `xlabel`…, étiquette de `xline`) : la page ne
+  dit pas ce que devient `Position` quand on change `Units`, ni `FontSize`
+  quand on change `FontUnits` ; ici le texte reste où il est et garde sa
+  taille. `Position` et `Units` d'un titre ou d'une étiquette d'axe se
+  gardent sans le déplacer. `Extent` mesure le texte avec les largeurs d'une
+  police courante : à un pixel ou deux près. `Editing` et `Interactions`
+  n'existent pas. Les tailles de police, en points, sont dessinées en
+  pixels, et `FontSize` d'un axe ne change pas ses graduations.
+- **Droites et bandes constantes** : `Layer` vaut `'bottom'` d'office, sous
+  les tracés, comme le dit la page. `LabelColorMode` revient à `'auto'` quand
+  on l'écrit, et l'étiquette suit alors `Color`.
 - **`copyobj`** copie les tracés, les textes et les lumières dans un axe, un
   axe avec son contenu dans une figure, et une légende ou une barre de
   couleurs avec leur axe ; ni une figure, ni les composants d'`uifigure`. Un
@@ -1369,7 +1384,8 @@ qu'ils ne font pas encore comme MATLAB.
   sans exception.
 - **Barre de couleurs** : ses huit positions, son étiquette
   (`cb.Label.String`), ses graduations et leurs textes suivent MATLAB ;
-  `Direction`, `Limits` en écriture et la police (`FontSize`) ne sont pas
+  `Direction`, `Limits` en écriture (elle est refusée : `clim` règle les
+  bornes) et la police (`FontSize`) ne sont pas
   pris en compte.
 - **Étiquettes des graduations** : quand il en manque, la page Axes
   Properties les répète (`XTickLabel`), la page `xticklabels` laisse les

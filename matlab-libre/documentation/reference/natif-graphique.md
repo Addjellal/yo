@@ -909,12 +909,18 @@ GCF  Poignée de la figure courante.
 
 ```
 GET  Lit une propriété d'un objet graphique.
-    GET(H,'Nom') rend la valeur de la propriété.
-    GET(H) rend toutes les propriétés en structure.
+    GET(H,'Nom') rend la valeur de la propriété. Pour M objets, une cellule
+    M sur 1.
+    GET(H,{'N1','N2',...}) rend une cellule : une ligne par objet, une
+    colonne par nom.
+    S = GET(H) rend toutes les propriétés en structure, une par objet ;
+    sans sortie, GET(H) affiche celles d'un seul objet.
 
     Syntaxe
        v = get(h,'Nom')
+       c = get(h,{'N1','N2'})
        s = get(h)
+       get(h)
 
     Exemples
        plot(1:10);
@@ -922,6 +928,8 @@ GET  Lit une propriété d'un objet graphique.
        get(ax, 'XLim')
        s = get(ax);
        isstruct(s)
+       h = plot(1:3, [1 2; 3 4; 5 6]);
+       get(h, {'Type', 'LineWidth'})   % une ligne par courbe
        close all
 
     Voir aussi SET, GCA, GCF, FIGURE.
@@ -1807,12 +1815,21 @@ SEMILOGY  Trace avec l'axe des ordonnées en échelle logarithmique.
 
 ```
 SET  Écrit une propriété d'un objet graphique.
-    SET(H,'Nom',VALEUR) pose la propriété.
-    SET(H,'N1',V1,'N2',V2) en pose plusieurs.
+    SET(H,'Nom',VALEUR) pose la propriété, sur chaque objet de H.
+    SET(H,'N1',V1,'N2',V2) en pose plusieurs ; SET(H,S) celles que nomment
+    les champs de la structure S.
+    SET(H,NOMS,VALEURS) prend deux cellules : une ligne de VALEURS par
+    objet, une colonne par nom.
+    V = SET(H,'Nom') rend les valeurs possibles, une cellule vide quand
+    elles ne se comptent pas ; S = SET(H) les propriétés qui se règlent,
+    chacune avec ses valeurs. Sans sortie, elles s'affichent.
 
     Syntaxe
        set(h,'Nom',valeur)
        set(h,'N1',v1,'N2',v2)
+       set(h,noms,valeurs)
+       v = set(h,'Nom')
+       s = set(h)
 
     Exemples
        plot(1:10);
@@ -1820,6 +1837,9 @@ SET  Écrit une propriété d'un objet graphique.
        set(ax, 'XLim', [2 8]);
        get(ax, 'XLim')
        set(ax, 'XTick', [2 5 8], 'YGrid', 'on');
+       h = plot(1:3, [1 2; 3 4; 5 6]);
+       set(h, {'Tag'}, {'premiere'; 'seconde'});
+       set(h(1), 'LineStyle')          % '-', '--', ':', '-.' et 'none'
        close all
 
     Voir aussi GET, GCA, GCF, AXIS.
@@ -1970,11 +1990,18 @@ TEXT  Écrit du texte dans les axes.
     char donne les lignes du texte ; sprintf('\n') coupe aussi. Pour
     plusieurs points — X et Y des vecteurs —, une cellule donne le texte de
     chacun ; une cellule imbriquée, plusieurs lignes.
-    TEXT(...,'Nom',Valeur) règle 'FontSize', 'Color',
-    'HorizontalAlignment' ('left' par défaut, 'center', 'right'),
-    'VerticalAlignment' ('middle' par défaut, 'top', 'cap', 'baseline',
-    'bottom') et 'Interpreter'. Le texte passe par l'interprète TeX, comme
-    TITLE l'explique.
+    TEXT(...,'Nom',Valeur) règle 'HorizontalAlignment' ('left' par défaut,
+    'center', 'right'), 'VerticalAlignment' ('middle' par défaut, 'top',
+    'cap', 'baseline', 'bottom'), 'Rotation' (en degrés, dans le sens
+    trigonométrique), 'Color', 'FontSize', 'FontName', 'FontWeight'
+    ('normal', 'bold'), 'FontAngle' ('normal', 'italic'), et la boîte du
+    texte : 'BackgroundColor', 'EdgeColor', 'LineStyle', 'LineWidth',
+    'Margin'. 'Interpreter' vaut 'tex' par défaut, comme TITLE l'explique.
+    'Units' dit l'unité de 'Position' : 'data' par défaut ; 'normalized',
+    'inches', 'centimeters', 'points', 'pixels' ou 'characters' se
+    comptent depuis le coin bas gauche de l'axe. Donner 'Units' avant
+    'Position'. 'Extent' rend la place que prend le texte, [gauche bas
+    largeur hauteur] ; elle ne s'écrit pas.
 
     Syntaxe
        text(x,y,texte)
@@ -1987,6 +2014,8 @@ TEXT  Écrit du texte dans les axes.
        text(2, 8, '\leftarrow y = x^2 au voisinage');
        text(7, 3, {'deux', 'lignes'}, 'HorizontalAlignment', 'center');
        text([1 2], [9 9], {'un', 'deux'});
+       t = text(0.5, 0.9, 'en haut', 'Units', 'normalized', 'EdgeColor', 'k');
+       t.Extent
 
     Voir aussi TITLE, XLABEL, LEGEND.
 ```
@@ -1998,8 +2027,10 @@ TITLE  Titre des axes.
     TITLE(TEXTE) écrit un titre au-dessus des axes courants, en gras ;
     une cellule ou un tableau de string, une ligne par élément.
     TITLE(AX,TEXTE) le pose sur les axes AX.
-    TITLE(TEXTE,'Nom',Valeur) règle 'FontSize' et 'Interpreter' ; 'Color'
-    et 'FontWeight' sont acceptés sans effet.
+    TITLE(TEXTE,'Nom',Valeur) règle l'aspect : 'Color', 'FontSize',
+    'FontName', 'FontWeight' ('bold' par défaut, 'normal'), 'FontAngle',
+    'BackgroundColor', 'EdgeColor', 'Interpreter', 'Visible'...
+    H = TITLE(...) rend l'objet, pour le changer après coup.
     Comme dans MATLAB, le texte passe par l'interprète TeX : « x^2 » met
     le 2 en exposant, « Z_L » le L en indice, « x_{max} » tout un groupe,
     « \alpha », « \pi », « \leq », « \infty »... écrivent leur symbole,
@@ -2015,7 +2046,7 @@ TITLE  Titre des axes.
     Exemples
        plot(1:10); title('Ma courbe');
        title(sprintf('n = %d', 10));
-       title('Grand', 'FontSize', 16);
+       title('Grand', 'FontSize', 16, 'Color', 'b', 'FontWeight', 'normal');
        title({'Première ligne', 'Seconde ligne'});
        title('Réponse en \omega, gain K_p^2');
        title('nom_de_fichier.m', 'Interpreter', 'none');
@@ -2059,7 +2090,8 @@ VIEW  Point de vue d'un tracé tridimensionnel.
 XLABEL  Étiquette de l'axe des abscisses.
     XLABEL(TEXTE) nomme l'axe des x des axes courants ; XLABEL(AX,TEXTE)
     celui des axes AX. Le texte passe par l'interprète TeX, comme TITLE
-    l'explique ; 'Interpreter','none' l'écrit tel quel.
+    l'explique ; 'Interpreter','none' l'écrit tel quel. 'Color',
+    'FontSize', 'FontWeight', 'FontAngle'... en règlent l'aspect.
 
     Syntaxe
        xlabel(texte)
@@ -2070,7 +2102,7 @@ XLABEL  Étiquette de l'axe des abscisses.
        t = 0:0.01:1;
        y = sin(2*pi*5*t);
        plot(t, y); xlabel('temps (s)'); ylabel('amplitude');
-       xlabel('\omega (rad/s)');
+       xlabel('\omega (rad/s)', 'FontWeight', 'bold');
 
     Voir aussi YLABEL, ZLABEL, TITLE, LEGEND.
 ```
@@ -2114,10 +2146,19 @@ XLINE  Droite verticale sur toute la hauteur de l'axe.
 
     X peut être un vecteur : autant de droites.
 
+    XLINE(...,'Nom',Valeur) règle l'étiquette : 'LabelOrientation'
+    ('aligned' par défaut, de bas en haut le long de la droite, ou
+    'horizontal'), 'LabelHorizontalAlignment' ('right' par défaut, 'left',
+    ou 'center', qui coupe la droite), 'LabelVerticalAlignment' ('top',
+    'middle', 'bottom'), 'LabelColor', 'FontSize'... ; et la droite :
+    'Color', 'LineWidth' (0.5), 'Alpha' (0.7), 'Layer' ('bottom' sous les
+    courbes, 'top' par-dessus). 'Value' la déplace.
+
     Syntaxe
        xline(x)
        xline(x,style)
        xline(x,style,texte)
+       xline(...,'Nom',Valeur)
 
     Exemples
        figure
@@ -2125,6 +2166,8 @@ XLINE  Droite verticale sur toute la hauteur de l'axe.
        xline(5);                       % la mediane
        xline([2 8], ':k');             % deux reperes
        xline(3, '--r', 'seuil');       % avec son nom
+       d = xline(6, '-', 'ici', 'LabelOrientation', 'horizontal');
+       d.Value = 7;
        close
 
     Voir aussi YLINE, PLOT, GRID, XLIM, LINE.
@@ -2249,7 +2292,8 @@ YLINE  Droite horizontale sur toute la largeur de l'axe.
     elle suit les bornes de l'axe au lieu de les imposer : c'est ce qu'il
     faut pour marquer un seuil, une consigne, un zéro.
 
-    YLINE(Y,STYLE) et YLINE(Y,STYLE,TEXTE) comme pour XLINE.
+    YLINE(Y,STYLE), YLINE(Y,STYLE,TEXTE) et YLINE(...,'Nom',Valeur) comme
+    pour XLINE ; 'LabelVerticalAlignment','middle' coupe la droite.
 
     Syntaxe
        yline(y)
