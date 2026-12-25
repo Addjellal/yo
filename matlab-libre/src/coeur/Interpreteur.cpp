@@ -2382,27 +2382,51 @@ static bool estSuppression(const NoeudPtr& valeur) {
     return valeur && valeur->type == TypeN::Matrice && valeur->rangees.empty();
 }
 
-// Positions désignées par une cible « c{...} » quand elle en désigne
-// plusieurs. Rend une liste vide si la cible ne consomme qu'une sortie —
+// Positions désignées par une cible « c{...} », « s.champ » ou
+// « s(...).champ » quand elle en désigne plusieurs. Rend une liste vide si la cible ne consomme qu'une sortie —
 // c'est le cas ordinaire — ou, AUCUNE devenant vrai, si elle n'en désigne
 // aucune : « [varargout{1:nargout}] = f() » appelé sans sortie.
 std::vector<std::size_t> Interpreteur::ciblesCellule(const NoeudPtr& cible, bool* aucune) {
     std::vector<std::size_t> vide;
-    if (!cible || cible->type != TypeN::Acces || cible->acces.size() != 1) return vide;
+    if (!cible || cible->type != TypeN::Acces || cible->acces.empty()) return vide;
     const NoeudPtr& base = cible->enfants[0];
     if (base->type != TypeN::Ident) return vide;
     const Valeur* p = trouverVariable(base->texte);
+    // La classe qui définit son subsasgn décide elle-même.
+    auto parElement = [&] {
+        if (!p->estStructure()) return false;
+        if (p->classe != Classe::Objet || estPoigneeGraphique(*p)) return true;
+        auto def = const_cast<Interpreteur*>(this)->classeDe(*p);
+        return def && (!def->aMethode("subsasgn") || dansMethodeDe(p->nomObjet));
+    };
+    if (cible->acces.size() == 2 && cible->acces[0].genre == '(' &&
+        cible->acces[1].genre == '.') {
+        // « [s(2:3).champ] = deal(...) » : une sortie par élément désigné.
+        if (p && !parElement()) return vide;
+        const auto& args = cible->acces[0].args;
+        std::vector<Valeur> idx = evaluerIndices(args, p, 0, (int)args.size());
+        std::vector<std::size_t> positions;
+        const bool direct = idx.size() == 1 && idx[0].classe == Classe::Double &&
+                            idx[0].creux == nullptr;
+        if (direct) {
+            // Au-delà de la fin, l'écriture agrandit le tableau.
+            for (double v : idx[0].re) {
+                if (!(v >= 1) || v != std::floor(v)) return vide;
+                positions.push_back((std::size_t)v);
+            }
+        } else if (p) {
+            Valeur rangs = Valeur::matriceDims(p->dims);
+            for (std::size_t k = 0; k < rangs.nelem(); ++k) rangs.re[k] = (double)(k + 1);
+            for (double v : indexer(rangs, idx, '(').re) positions.push_back((std::size_t)v);
+        }
+        return positions.size() > 1 ? positions : vide;
+    }
+    if (cible->acces.size() != 1) return vide;
     if (cible->acces[0].genre == '.') {
         if (!p) return vide;
         // « [s.champ] = deal(...) » : autant de sorties que d'éléments du
         // tableau de structures.
-        if (!p->estStructure() || p->nelem() <= 1) return vide;
-        // La classe qui définit son subsasgn décide elle-même.
-        if (p->classe == Classe::Objet) {
-            auto def = const_cast<Interpreteur*>(this)->classeDe(*p);
-            if (!def || (def->aMethode("subsasgn") && !dansMethodeDe(p->nomObjet)))
-                return vide;
-        }
+        if (p->nelem() <= 1 || !parElement()) return vide;
         std::vector<std::size_t> toutes;
         for (std::size_t k = 1; k <= p->nelem(); ++k) toutes.push_back(k);
         return toutes;
@@ -2846,8 +2870,19 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     // l'ecrit : la cellule se cree ici.
                     Valeur courante = existeVariable(nom) ? lireVariable(nom)
                                                           : Valeur::celluleLigne({});
-                    if (n->cibles[k]->acces[0].genre == '.' &&
-                        courante.classe == Classe::Objet) {
+                    if (n->cibles[k]->acces.size() == 2) {
+                        if (!existeVariable(nom)) courante = Valeur::vide();
+                        std::vector<ElementAcces> chaine = n->cibles[k]->acces;
+                        for (std::size_t position : multiples[k]) {
+                            auto rang = std::make_shared<Noeud>();
+                            rang->type = TypeN::Nombre;
+                            rang->nombre = (double)position;
+                            chaine[0].args = {rang};
+                            courante = affecterIndex(std::move(courante), chaine, 0, r[pris++],
+                                                     false);
+                        }
+                    } else if (n->cibles[k]->acces[0].genre == '.' &&
+                               courante.classe == Classe::Objet) {
                         const std::string& champ = n->cibles[k]->acces[0].nom;
                         for (std::size_t position : multiples[k]) {
                             std::vector<Valeur> un{Valeur::scalaire((double)position)};
@@ -3857,6 +3892,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     // dans ses champs) se lit comme avant.
                     const std::size_t nb = base.nelem();
                     bool tableau = base.tableauPoignees() ||
+                                   (nb > 1 && estPoigneeGraphique(base)) ||
                                    (nb > 1 && !estCarte(base) && base.st &&
                                     base.st->champs.count(nom) &&
                                     base.st->champs.at(nom).size() == nb);

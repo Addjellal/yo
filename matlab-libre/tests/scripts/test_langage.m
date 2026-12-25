@@ -182,6 +182,24 @@ assert(isequal(cc, {0, 5}));
 cc{end+1} = 6;
 assert(numel(cc) == 3 && cc{3} == 6);
 
+% « [s(2:3).a] = ... » : une sortie par élément désigné, même au-delà de la
+% fin, et même quand le tableau n'existe pas encore.
+sListe = struct('a', {1, 2, 3});
+[sListe(1:2).a] = deal(0);
+assert(isequal([sListe.a], [0 0 3]));
+[sListe([3 1]).a] = deal(8, 9);
+assert(isequal([sListe.a], [9 0 8]));
+[sListe(end:end + 1).a] = deal(7, 6);
+assert(isequal([sListe.a], [9 0 7 6]));
+[sListe(logical([1 0 0 1])).a] = deal(-1, -2);
+assert(isequal([sListe.a], [-1 0 7 -2]));
+[sListe(:).b] = deal('x');
+assert(isequal({sListe.b}, {'x', 'x', 'x', 'x'}));
+[sNeuve(1:3).n] = deal(1, 2, 3);
+assert(isequal(size(sNeuve), [1 3]) && isequal([sNeuve.n], 1:3));
+[sListe(2).a, resteListe] = deal(10, 11);
+assert(sListe(2).a == 10 && resteListe == 11);
+
 %% --------------------------------------------- syntaxe commande
 % MATLAB accepte « f arg1 arg2 » pour n'importe quelle fonction, pas pour
 % une liste choisie : c'est ainsi que s'ecrivent « cvx_begin sdp » ou
