@@ -99,6 +99,9 @@ struct Portee {
 };
 
 enum class Format { Court, Long, CourtE, LongE, CourtG, LongG, Hex, Rationnel, Plus, Banque };
+// Le format de nom NOM (« long g », « bank »...), sans casse ni blancs. Faux
+// si « format » ne le connaît pas.
+bool formatNomme(const std::string& nom, Format& format);
 
 struct Figure;  // Graphique.h
 

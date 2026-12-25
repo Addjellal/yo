@@ -190,8 +190,10 @@ const ModeleApp MODELES[] = {
      {20, 20, 300, 300},
      "BackgroundColor ButtonDownFcn CellEditCallback CellSelectionCallback ClickedFcn"
      " ColumnEditable ColumnFormat ColumnName ColumnRearrangeable ColumnSortable ColumnWidth"
-     " Data DoubleClickedFcn FontAngle FontName FontSize FontUnits FontWeight ForegroundColor"
-     " KeyPressFcn KeyReleaseFcn RowName RowStriping SelectionChangedFcn Units"
+     " Data DisplayData DisplayDataChangedFcn DisplaySelection DoubleClickedFcn"
+     " FontAngle FontName FontSize FontUnits FontWeight ForegroundColor"
+     " KeyPressFcn KeyReleaseFcn Multiselect RowName RowStriping Selection"
+     " SelectionChangedFcn SelectionType Units"
      PROPRIETES_GESTE PROPRIETES_COMMUNES},
     {GenreControle::AppArbre, "tree", "uitree", "matlab.ui.container.Tree",
      {20, 20, 100, 300},
@@ -270,6 +272,10 @@ Valeur celluleTextes(const std::vector<std::string>& textes, bool colonne) {
     return v;
 }
 
+}  // namespace
+
+namespace controles {
+
 // Les textes d'un tableau : une chaîne, une cellule de textes, un tableau
 // de chaînes, un tableau catégoriel (par ses valeurs).
 std::vector<std::string> textesDe(Interpreteur& it, const Valeur& v, const std::string& nom) {
@@ -288,6 +294,10 @@ std::vector<std::string> textesDe(Interpreteur& it, const Valeur& v, const std::
     return lignesDe(v, GenreControle::Saisie);
 }
 
+}  // namespace controles
+
+namespace {
+
 // Le premier de deux textes que NOM accepte, en minuscules.
 std::string choix(const Valeur& v, const std::string& nom,
                   const std::vector<const char*>& permis) {
@@ -300,7 +310,11 @@ std::string choix(const Valeur& v, const std::string& nom,
     refuser(nom, "specify " + liste + ".");
 }
 
-std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune = false) {
+}  // namespace
+
+namespace controles {
+
+std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune) {
     std::string couleur = couleurDepuisValeur(v);
     if (couleur.empty() || (couleur == "none" && !aucune))
         erreur("MATLAB:hg:ColorSpec_InvalidSpec",
@@ -311,8 +325,6 @@ std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune
     return couleur;
 }
 
-// --- les éléments d'une liste -----------------------------------------------
-
 const Valeur* autreValeur(const Figure& f, int identifiant, const char* nom) {
     if (!f.valeursInterface) return nullptr;
     auto v = f.valeursInterface->controles.find(identifiant);
@@ -320,6 +332,12 @@ const Valeur* autreValeur(const Figure& f, int identifiant, const char* nom) {
     auto a = v->second.autres.find(nom);
     return a == v->second.autres.end() ? nullptr : &a->second;
 }
+
+}  // namespace controles
+
+namespace {
+
+// --- les éléments d'une liste -----------------------------------------------
 
 bool estListe(GenreControle g) {
     return g == GenreControle::AppDeroulante || g == GenreControle::AppListe ||
@@ -1193,49 +1211,6 @@ Valeur valeurPistes(const std::vector<PisteGrille>& pistes) {
     return v.empty() ? Valeur::celluleDims({0, 0}) : Valeur::celluleLigne(v);
 }
 
-// --- un tableau --------------------------------------------------------------
-
-std::string texteCase(const Valeur& v) {
-    if (v.estTexte() || (v.estChaine() && v.nelem() == 1)) return v.versTexte();
-    if (v.classe == Classe::Logique && v.estScalaire()) return v.vrai() ? "true" : "false";
-    if (v.estNumerique() && v.estScalaire() && !v.estComplexe()) {
-        char tampon[40];
-        const double x = v.scal();
-        if (x == std::floor(x) && std::fabs(x) < 1e15) std::snprintf(tampon, sizeof tampon,
-                                                                     "%.0f", x);
-        else std::snprintf(tampon, sizeof tampon, "%.4f", x);
-        return tampon;
-    }
-    return "";
-}
-
-// Les cases de Data, en textes que le bureau montre.
-void lireDonneesTableau(Interpreteur& it, Controle& c, const Valeur& donnees) {
-    Valeur v = donnees;
-    c.app.nomsColonnes.clear();
-    if (v.classe == Classe::Objet && v.nomObjet == "table") {
-        if (v.aChamp("NomsVariables"))
-            c.app.nomsColonnes = lignesDe(v.champ("NomsVariables"), GenreControle::Saisie);
-        auto r = it.appeler("table2cell", {v}, 1);
-        if (!r.empty()) v = r[0];
-    } else if (!v.estCellule() && !v.estVide()) {
-        auto r = it.appeler("num2cell", {v}, 1);
-        if (!r.empty()) v = r[0];
-    }
-    c.chaine.clear();
-    c.app.lignesTableau = v.estVide() ? 0 : v.nlignes();
-    c.app.colonnesTableau = v.estVide() ? 0 : v.ncolonnes();
-    if (v.estCellule())
-        for (const auto& e : v.cellules) {
-            std::string t = texteCase(e);
-            if (t.empty() && e.classe == Classe::Objet) {
-                auto r = it.appeler("string", {e}, 1);
-                if (!r.empty() && r[0].nelem() == 1) t = r[0].versTexte();
-            }
-            c.chaine.push_back(t);
-        }
-}
-
 }  // namespace
 
 namespace controles {
@@ -1265,6 +1240,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
     if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
     if (estMenu(c.genre) && lireMenu(f, c, nom, sortie)) return true;
+    if (c.genre == GenreControle::AppTableau && lireTableau(f, c, nom, sortie)) return true;
     if (nom == "Children") {
         // Les onglets, dans l'ordre où ils se présentent.
         return rendre(
@@ -1624,6 +1600,8 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (c->genre == GenreControle::AppArbre && ecrireArbre(f, identifiant, nom, v)) return;
     if (c->genre == GenreControle::AppDate && ecrireDate(it, f, *c, nom, v)) return;
     if (estMenu(c->genre) && ecrireMenu(f, identifiant, nom, v)) return;
+    if (c->genre == GenreControle::AppTableau && ecrireTableau(it, f, identifiant, nom, v))
+        return;
     if (nom == "ContextMenu") {
         vals.autres[nom] = menuContexteOuErreur(v);
         c->app.menuContexte = !vals.autres[nom].estVide();
@@ -1982,22 +1960,6 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
         vals.autres[nom] = v;
         return;
     }
-    if (nom == "Data") {
-        lireDonneesTableau(it, *c, v);
-        vals.autres[nom] = v;
-        const Valeur* noms = autreValeur(f, identifiant, "ColumnName");
-        if (noms && !(noms->estTexte() && noms->versTexte() == "numbered"))
-            c->app.nomsColonnes = lignesDe(*noms, GenreControle::Saisie);
-        return;
-    }
-    if (nom == "ColumnName" || nom == "RowName") {
-        auto textes = textesDe(it, v, nom);
-        const bool numerotees = v.estTexte() && minuscules(v.versTexte()) == "numbered";
-        if (numerotees) textes.clear();
-        (nom == "ColumnName" ? c->app.nomsColonnes : c->app.nomsLignes) = textes;
-        vals.autres[nom] = v;
-        return;
-    }
     if (nom.size() > 3 && (nom.compare(nom.size() - 3, 3, "Fcn") == 0 ||
                            nom.find("Callback") != std::string::npos)) {
         vals.autres[nom] = rappelOuErreur(v, nom);
@@ -2247,6 +2209,10 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
         executerEvenementArbre(it, f, e);
         return;
     }
+    if (c->genre == GenreControle::AppTableau) {
+        executerEvenementTableau(it, f, e);
+        return;
+    }
     if (c->genre == GenreControle::AppBouton) {
         lancerRappelApp(it, e.figure, identifiant, "ButtonPushedFcn", source,
                         donneesEvenement("matlab.ui.eventdata.ButtonPushedData", source,
@@ -2343,6 +2309,7 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
 EvenementControle gesteApp(Interpreteur& it, const Figure& f, const Controle& c,
                            const std::vector<Valeur>& args) {
     if (estDansArbre(c.genre)) return gesteArbre(f, c, args);
+    if (c.genre == GenreControle::AppTableau) return gesteTableau(f, c, args);
     EvenementControle e;
     e.figure = f.numero;
     e.controle = c.identifiant;
@@ -2529,6 +2496,7 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             break;
         case GenreControle::AppNoeud: c.chaine = {"Tree Node"}; break;
         case GenreControle::AppDate: preparerDate(c); break;
+        case GenreControle::AppTableau: preparerTableau(c); break;
         case GenreControle::AppMenu: c.chaine = {""}; break;
         case GenreControle::AppContexte: c.visible = false; break;
         default: break;
@@ -2540,20 +2508,22 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
 // quelles valeurs sont permises d'abord, la valeur ensuite. MATLAB accepte
 // « uidropdown('Value','b','Items',{'a','b'}) » dans un ordre ou l'autre.
 int rangEcriture(const std::string& nom) {
-    static const char* premiers[] = {"Orientation", "DisplayFormat", "Editable", "Multiselect",
-                                     "AllowEmpty", "Items", "ItemsData", "CharacterLimits",
-                                     "Limits", "LowerLimitInclusive", "UpperLimitInclusive"};
-    static const char* derniers[] = {"RoundFractionalValues", "Value", "ValueIndex"};
+    static const char* premiers[] = {"Data", "SelectionType", "Orientation", "DisplayFormat",
+                                     "Editable", "Multiselect", "AllowEmpty", "Items",
+                                     "ItemsData", "CharacterLimits", "Limits",
+                                     "LowerLimitInclusive", "UpperLimitInclusive"};
+    static const char* derniers[] = {"RoundFractionalValues", "Value", "ValueIndex",
+                                     "Selection"};
     int rang = 0;
     for (const char* p : premiers) {
         if (memeNom(nom, p)) return rang;
         ++rang;
     }
-    for (const char* p : derniers) {
-        ++rang;
-        if (memeNom(nom, p)) return rang + 1;
-    }
-    return 12;
+    const int autres = rang;
+    for (const char* p : derniers)
+        if (memeNom(nom, p)) return ++rang;
+        else ++rang;
+    return autres;
 }
 
 Valeur creerComposant(Interpreteur& it, const std::string& fonction,

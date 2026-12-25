@@ -93,7 +93,7 @@ grille = uitable(f, 'Data', donnees, ...
 fprintf('\nTableau : %d lignes, %d colonnes\n', ...
         size(grille.Data, 1), size(grille.Data, 2));
 assert(isequal(grille.Data, donnees));
-assert(isequal(grille.ColumnName, {'indice', 'mesure'}));
+assert(isequal(grille.ColumnName, {'indice'; 'mesure'}));   % toujours en colonne
 % Les donnees se remplacent d'un bloc.
 grille.Data = [donnees; 4 5.9];
 assert(size(grille.Data, 1) == 4);

@@ -1711,7 +1711,7 @@ FONCTION(fnProprieteEgale) {
 
 FONCTION(fnDeclencherControle) {
     (void)nargout;
-    exigerArguments(args, 1, 3, "matlibre_declencher_controle");
+    exigerArguments(args, 1, 4, "matlibre_declencher_controle");
     Valeur p = args[0].classe == Classe::Objet ? elementPoignee(args[0], 0) : args[0];
     if (args.size() > 1 && p.classe == Classe::Objet && p.aChamp("NumeroFigure") &&
         args[1].estTexte() && args[1].versTexte() == "context") {

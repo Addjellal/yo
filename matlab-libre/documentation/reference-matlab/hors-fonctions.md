@@ -1078,8 +1078,28 @@ pas :
   ferme la fenêtre pendant la question ; la page ne le dit pas.
 - **Un rappel plus lent que la souris** : `ValueChangingFcn` reçoit alors la
   dernière valeur du curseur, non toutes celles qu'il a traversées.
-- **`uitable`** montre ses données sans les laisser corriger :
-  `ColumnEditable`, `CellEditCallback` et la sélection n'ont pas d'effet.
+- **`uitable`** :
+  - `ColumnSortable` et `ColumnRearrangeable` se gardent sans effet : on ne
+    trie ni ne déplace une colonne à l'écran. `DisplayData` et
+    `DisplaySelection` valent donc `Data` et `Selection` ;
+  - `ColumnFormat` `'numeric'` sur un texte montre ce texte à droite ; la
+    page dit « NaN » à un endroit et « displays the value right-justified,
+    as if it is a number » à un autre ;
+  - dans une cellule, le format de la colonne dit le type qu'une correction
+    écrit (`'char'` : un texte, `'numeric'` : un nombre, un menu : le texte
+    de l'élément) ; sans format, c'est le type de la valeur remplacée ;
+  - un texte tapé dans une matrice d'entiers se refuse (`Error`, et la case
+    revient) : la page ne parle de `NaN` que pour les nombres en général ;
+  - une saisie qui ne change rien ne lance pas de rappel ;
+    `CellEditCallback` passe avant `DisplayDataChangedFcn`, et
+    `SelectionChangedFcn` avant `CellSelectionCallback` : la page ne donne
+    pas d'ordre ;
+  - les cases choisies se rendent ligne après ligne ; un glissé ne lance le
+    rappel qu'au relâché ;
+  - changer `SelectionType` vide `Selection`, dont la forme n'est plus la
+    bonne ;
+  - `ColumnWidth` `'auto'` prend la largeur du contenu, 60 pixels au moins ;
+    la page ne chiffre pas ses « several factors ».
 - **Arbre** (`uitree`), ce que ses pages ne disent pas :
   - `move` vers un frère d'un autre parent donne ce parent au nœud (« moves
     the target node after the specified sibling node ») ;

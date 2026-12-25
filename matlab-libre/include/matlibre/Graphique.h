@@ -651,6 +651,19 @@ struct PisteGrille {
 
 // Ce que les composants d'une application ajoutent à un contrôle. Rien que
 // des données simples, comme Controle.
+// Une colonne d'« uitable » : ce que ColumnFormat, ColumnEditable et
+// ColumnWidth en disent.
+struct ColonneTableau {
+    // '' (selon la donnée), char, logical, numeric, popup, ou un nom que
+    // « format » accepte.
+    std::string format;
+    std::vector<std::string> choix;   // les éléments d'un menu
+    bool modifiable = false;
+    // 'a' (auto), 'f' (fit), 'x' (une part de la place libre), 'p' (pixels).
+    char largeur = 'a';
+    double taille = 0;
+};
+
 struct DonneesApp {
     std::string alignementVertical = "center";
     bool retourLigne = false;       // WordWrap
@@ -696,6 +709,17 @@ struct DonneesApp {
     // Un « uitable » : ses cases, colonne après colonne, dans « chaine ».
     int lignesTableau = 0, colonnesTableau = 0;
     std::vector<std::string> nomsColonnes, nomsLignes;
+    // L'aspect de chaque case, dans le même ordre : 't' un texte à gauche,
+    // 'n' un nombre à droite, 'o' une case à cocher vide et 'x' pleine, 'f'
+    // un texte que l'utilisateur ne peut pas corriger.
+    std::string sortesCases;
+    std::vector<ColonneTableau> colonnesTableur;
+    bool sansNomsColonnes = false, sansNomsLignes = false;
+    // SelectionType : cell, row, column. Le choix est dans « valeur » : des
+    // numéros, ou la ligne et la colonne de chaque case.
+    std::string typeSelection = "cell";
+    bool rayures = true;                 // RowStriping
+    std::vector<std::string> fondsLignes;   // BackgroundColor, en '#RRGGBB'
     // Un « uidatepicker » : les dates (en jours de datenum) et les jours de la
     // semaine (1 : dimanche) qu'on ne peut pas choisir.
     std::vector<double> datesExclues;

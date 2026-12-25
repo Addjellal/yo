@@ -35,6 +35,10 @@ Valeur tableauPoignees(const std::vector<Valeur>& elements);
 ValeursInterface& valeursDe(Figure& f);
 ValeursControle& valeursDe(Figure& f, int identifiant);
 std::string texteOuErreur(const Valeur& v, const std::string& nom);
+std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune = false);
+// La valeur gardée telle quelle d'une propriété, ou nul.
+const Valeur* autreValeur(const Figure& f, int identifiant, const char* nom);
+std::vector<std::string> textesDe(Interpreteur& it, const Valeur& v, const std::string& nom);
 bool lireMarche(const Valeur& v, const std::string& nom);
 Valeur marche(bool b);
 std::vector<double> vecteur(const Valeur& v, const std::string& nom);
@@ -160,6 +164,19 @@ void executerClicDroit(Interpreteur& it, const std::shared_ptr<Figure>& f,
 // Le même geste, pour les tests sans fenêtre.
 EvenementControle gesteClicDroit(Interpreteur& it, const Valeur& objet,
                                  const std::vector<Valeur>& args);
+
+// --- de TableauApp.cpp : « uitable » ---------------------------------------
+
+void preparerTableau(Controle& c);
+bool lireTableau(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireTableau(Interpreteur& it, Figure& f, int identifiant, const std::string& nom,
+                   const Valeur& v);
+// Le geste ACTION : « edit » (VALEUR : la ligne et la colonne, puis l'état
+// d'une case à cocher ; sinon le texte tapé) ou « cells » (la sélection).
+void executerEvenementTableau(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                              const EvenementControle& e);
+EvenementControle gesteTableau(const Figure& f, const Controle& c,
+                               const std::vector<Valeur>& args);
 
 }  // namespace controles
 

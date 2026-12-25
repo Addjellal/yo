@@ -151,10 +151,10 @@ int main(int argc, char** argv) {
     banc.ecrit("\nPRET 1");
     auto* table = qobject_cast<QTableWidget*>(Banc::widget(f, "table"));
     if (table) {
-        clicDroit(table->viewport(), table->visualItemRect(table->item(1, 2)).center());
+        clicDroit(table->viewport(), table->visualItemRect(table->item(1, 1)).center());
         banc.attendre([] { return ouvert() != nullptr; });
         if (ouvert()) ouvert()->hide();
-        banc.verifier(banc.ecrit("\nCASE 2 3 0"), "un clic droit dit la case d'un tableau");
+        banc.verifier(banc.ecrit("\nCASE 2 2 0"), "un clic droit dit la case d'un tableau");
         clicDroit(table->horizontalHeader()->viewport(), QPoint(5, 5));
         banc.verifier(banc.ecrit("\nCASE [] 1 1"), "et son en-tete");
         banc.attendre([] { return ouvert() != nullptr; });

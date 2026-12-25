@@ -1618,6 +1618,31 @@ FONCTION(fnInput) {
     return fnStr2num(it, a, 1);
 }
 
+}  // namespace
+
+bool formatNomme(const std::string& nom, Format& format) {
+    static const std::map<std::string, Format> formats = {
+        {"short", Format::Court},
+        {"long", Format::Long},
+        {"shorte", Format::CourtE},
+        {"longe", Format::LongE},
+        {"shortg", Format::CourtG},
+        {"longg", Format::LongG},
+        {"hex", Format::Hex},
+        {"rat", Format::Rationnel},
+        {"bank", Format::Banque},
+        {"+", Format::Plus}};
+    std::string mode;
+    for (char c : nom)
+        if (c != ' ') mode += (char)std::tolower((unsigned char)c);
+    const auto f = formats.find(mode);
+    if (f == formats.end()) return false;
+    format = f->second;
+    return true;
+}
+
+namespace {
+
 FONCTION(fnFormat) {
     INUTILISE
     if (args.empty()) {
@@ -1634,16 +1659,7 @@ FONCTION(fnFormat) {
     for (const Valeur& a : args)
         for (char c : a.versTexte())
             if (c != ' ') mode += (char)std::tolower((unsigned char)c);
-    if (mode == "short") it.format = Format::Court;
-    else if (mode == "long") it.format = Format::Long;
-    else if (mode == "shorte") it.format = Format::CourtE;
-    else if (mode == "longe") it.format = Format::LongE;
-    else if (mode == "shortg") it.format = Format::CourtG;
-    else if (mode == "longg") it.format = Format::LongG;
-    else if (mode == "hex") it.format = Format::Hex;
-    else if (mode == "rat") it.format = Format::Rationnel;
-    else if (mode == "bank") it.format = Format::Banque;
-    else if (mode == "+") it.format = Format::Plus;
+    if (formatNomme(mode, it.format)) {}
     else if (mode == "compact") it.formatCompact = true;
     else if (mode == "loose") it.formatCompact = false;
     return {};

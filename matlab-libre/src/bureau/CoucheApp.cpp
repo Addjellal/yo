@@ -25,6 +25,7 @@
 
 #include "ChampDate.h"
 #include "CoucheControles.h"
+#include "TableauApp.h"
 #include "VueFigure.h"
 #include "WidgetsApp.h"
 
@@ -197,9 +198,20 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
         case GenreControle::AppJauge: return new CadranApp(parent);
         case GenreControle::AppVoyant: return new VoyantApp(parent);
         case GenreControle::AppTableau: {
-            auto* t = new QTableWidget(parent);
-            t->setEditTriggers(QAbstractItemView::NoEditTriggers);
-            t->setAlternatingRowColors(true);
+            auto* t = new TableauApp(parent);
+            connect(t, &TableauApp::tape, this, [this, id](int i, int j, const QString& texte) {
+                envoyerAction(id, "edit", 0, {(double)i, (double)j}, texte);
+            });
+            connect(t, &TableauApp::coche, this, [this, id](int i, int j, bool etat) {
+                envoyerAction(id, "edit", 0, {(double)i, (double)j, etat ? 1.0 : 0.0});
+            });
+            connect(t, &TableauApp::choisies, this, [this, id](const std::vector<double>& s) {
+                envoyerAction(id, "cells", 0, s);
+            });
+            connect(t, &TableauApp::editionFinie, this, [this, ici] {
+                Entree* e = ici();
+                if (e && e->widget && e->revisionVue != e->modele.revision) poserValeurs(*e);
+            }, Qt::QueuedConnection);
             return t;
         }
         case GenreControle::AppArbre: {
@@ -346,33 +358,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
                 if (QListWidgetItem* i = l->item((int)v - 1)) i->setSelected(true);
             break;
         }
-        case GenreControle::AppTableau: {
-            auto* t = static_cast<QTableWidget*>(w);
-            t->setRowCount(c.app.lignesTableau);
-            t->setColumnCount(c.app.colonnesTableau);
-            QStringList colonnes, lignes;
-            for (int j = 0; j < c.app.colonnesTableau; ++j)
-                colonnes << (j < (int)c.app.nomsColonnes.size()
-                                 ? QString::fromStdString(c.app.nomsColonnes[(std::size_t)j])
-                                 : QString::number(j + 1));
-            for (int i = 0; i < c.app.lignesTableau; ++i)
-                lignes << (i < (int)c.app.nomsLignes.size()
-                               ? QString::fromStdString(c.app.nomsLignes[(std::size_t)i])
-                               : QString::number(i + 1));
-            t->setHorizontalHeaderLabels(colonnes);
-            t->setVerticalHeaderLabels(lignes);
-            for (int j = 0; j < c.app.colonnesTableau; ++j)
-                for (int i = 0; i < c.app.lignesTableau; ++i) {
-                    const std::size_t k = (std::size_t)j * (std::size_t)c.app.lignesTableau +
-                                          (std::size_t)i;
-                    t->setItem(i, j, new QTableWidgetItem(
-                                         k < c.chaine.size()
-                                             ? QString::fromStdString(c.chaine[k])
-                                             : QString()));
-                }
-            t->resizeColumnsToContents();
-            break;
-        }
+        case GenreControle::AppTableau: static_cast<TableauApp*>(w)->montrer(c); break;
         case GenreControle::AppArbre: static_cast<ArbreApp*>(w)->montrer(c, noeuds_); break;
         case GenreControle::AppDate: static_cast<ChampDate*>(w)->montrer(c); break;
         default:

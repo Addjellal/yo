@@ -25,6 +25,7 @@
 #include <set>
 
 #include "VueFigure.h"
+#include "TableauApp.h"
 #include "WidgetsApp.h"
 
 using namespace matlibre;
@@ -307,6 +308,7 @@ bool CoucheControles::manipule(const Entree& e) const {
     if (auto* s = qobject_cast<CurseurApp*>(e.widget)) return s->tenu();
     if (auto* m = qobject_cast<MoletteApp*>(e.widget)) return m->tenu();
     if (auto* a = qobject_cast<ArbreApp*>(e.widget)) return a->enEdition();
+    if (auto* t = qobject_cast<TableauApp*>(e.widget)) return t->enEdition();
     if (estComposantApp(e.modele.genre)) return e.modifie;
     if (estChamp(e.modele.genre) && e.modele.genre == GenreControle::Saisie)
         return e.widget->hasFocus() && e.modifie;

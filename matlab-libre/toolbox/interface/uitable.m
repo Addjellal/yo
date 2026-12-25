@@ -6,19 +6,29 @@ function h = uitable(varargin)
 %   H = UITABLE(...,Nom,Valeur,...) le règle : 'Data' (une matrice, une
 %   cellule ou une table), 'ColumnName', 'RowName', 'Position'...
 %
-%   ColumnName et RowName valent 'numbered' par défaut. Écrire Data
-%   remplace tout le tableau.
+%   ColumnName et RowName valent 'numbered' par défaut ; {} retire
+%   l'en-tête. ColumnWidth vaut 'auto', 'fit', '1x', ou une cellule de ces
+%   mots et de largeurs en pixels. Une table ne va que dans une UIFIGURE.
 %
-%   L'utilisateur ne peut pas encore changer une case à l'écran :
-%   ColumnEditable et CellEditCallback se gardent sans effet.
+%   ColumnEditable, un logique ou un par colonne, laisse l'utilisateur
+%   corriger les cases : Data suit, puis CellEditCallback reçoit Indices,
+%   PreviousData, EditData, NewData et Error. ColumnFormat donne l'aspect
+%   d'une colonne : 'char', 'logical' (des cases à cocher), 'numeric', un nom
+%   de FORMAT, ou une cellule de textes (un menu).
+%
+%   Selection est le choix de l'utilisateur : des cases [ligne colonne], ou
+%   des lignes ou des colonnes selon SelectionType ('cell', 'row',
+%   'column') ; Multiselect 'off' n'en laisse qu'une. SelectionChangedFcn et
+%   CellSelectionCallback le suivent.
 %
 %   Exemple :
 %      f = uifigure;
 %      t = uitable(f, 'Data', magic(3), 'ColumnName', {'a', 'b', 'c'});
 %      t.Data(1, 1)                    % 8
-%      size(t.Data)                    % [3 3]
+%      t.ColumnEditable = [true false false];
+%      t.CellEditCallback = @(s, e) disp(e.NewData);
 %      close(f)
 %
-%   Voir aussi UIFIGURE, UILISTBOX, TABLE, UIGRIDLAYOUT.
+%   Voir aussi UIFIGURE, UILISTBOX, TABLE, FORMAT, UIGRIDLAYOUT.
     h = matlibre_uicomposant('uitable', varargin{:});
 end
