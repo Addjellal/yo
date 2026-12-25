@@ -24,7 +24,7 @@ fixations, `onFailure`, les greffons et les rapports de
 `matlab.unittest` (PR 36) ; `uifigure` et ses composants, E23 (PR 34) ;
 le Simulation Data Inspector, le reste d'E38 (PR 35) ; un axe donné en
 tête, un tracé qui remet l'axe à neuf et le modèle des objets graphiques,
-E73 à E75. L'ordre de la dernière section est donc fait jusqu'au point
+E73 à E75 (PR 37) ; `get`, `set` et les textes, E77. L'ordre de la dernière section est donc fait jusqu'au point
 13, E60 compris. Ce qui vient ensuite est dans `reprise.md`, section 6.
 
 État au 21 décembre 2026. Fusionnée le 20 décembre (PR 19, `e4ec01a`), la
@@ -334,7 +334,7 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E74 | **Fait** (`test_nouveau_trace`). **Un nouveau tracé remet l'axe à neuf** : après `title`, `xlabel`, `xlim`, `grid on`, `xticks` ou `axis off`, un `plot` sans `hold on` gardait ces réglages ; MATLAB les rend tous à leur défaut, sauf `Position` et `Units` (pages `hold`, `newplot`). `cla` garde le titre et les réglages, `cla reset` et `clf reset` les rendent ; `NextPlot` de l'axe et de la figure ; `newplot(ax)` | ●●● | M | moyen (tous les tests graphiques) | visible |
 | E75 | **Fait** (`test_objets_traces`). **Le modèle des objets graphiques** : chaque tracé rend l'objet de sa page — `Bar`, `Area`, `Stem`, `ErrorBar`, `Histogram`, `Histogram2`, `Quiver`, `Contour`, `Rectangle`, `FunctionLine`, `FunctionSurface`… —, avec sa classe, les propriétés communes (`Tag`, `Visible`, `DisplayName`, `HandleVisibility`, `DeleteFcn`…) et les siennes ; changer ses données, ses classes, ses niveaux ou sa fonction refait le dessin ; `xticks([])`, `xticklabels({})` et leurs modes ; `histcounts` et `histcounts2` selon leurs pages ; `accumarray`, qui ignorait en silence la moitié de ses arguments. Restes dans `hors-fonctions.md` | ●●● | L | moyen (tous les tests graphiques) | visible |
 | E76 | **La place d'un axe** : `Position` est celle de sa case (`[0 0 1 1]`), non celle de la boîte (`[0.13 0.11 0.775 0.815]`), `OuterPosition` n'en est qu'un autre nom ; un axe ne se pose pas dans un panneau (`axes(uipanel)`), et `subplot(…,'Parent',p)` est refusé | ●● | M | moyen (toutes les images de référence) | visible |
-| E77 | **`get`, `set` et les propriétés des textes** : `get(h)` et `set(h)` sans nom rendent une matrice vide au lieu des propriétés et de leurs valeurs possibles, `get(h,{…})` et `set(h,{…},{…})` échouent ; `Color`, `FontWeight`, `FontName` et `Rotation` d'un titre ou d'une étiquette s'écrivent sans effet ; `Value`, `InterceptAxis` et `Label` d'un `xline` ne se lisent pas ; une surface ou une image accepte `String` ou `FontSize`, que leurs pages n'ont pas | ●●● | M | moyen | visible |
+| E77 | **Fait** (`test_get_set`, `test_textes`). **`get`, `set` et les propriétés des textes** : `get(h)` rend toutes les propriétés, `set(h)` celles qui se règlent et leurs valeurs possibles, `get(h,{…})` et `set(h,{…},{…})` marchent sur plusieurs objets ; `Color`, `FontWeight`, `FontAngle`, `FontName`, `Rotation`, la boîte, `Units` et `Extent` d'un texte, l'aspect d'un titre ou d'une étiquette ; `Value`, `Label`, `Layer`… d'un `xline` ; chaque objet n'a que les propriétés de sa page. Restent les propriétés que MatLibre n'a pas (`hors-fonctions.md`) | ●●● | M | moyen | visible |
 
 ## Ordre proposé
 
