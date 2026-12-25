@@ -1362,9 +1362,21 @@ qu'ils ne font pas encore comme MATLAB.
   visent l'axe courant que `gca` crée (aucune page ne le dit
   explicitement pour eux) ; `ishold` sur une figure existante sans axe
   rend faux sans en créer (sa page ne dit que le cas sans figure : faux,
-  et une figure créée). La propriété `NextPlot` de la figure (`'new'`,
-  `'replace'`, `'replacechildren'`) n'est pas lue : la figure courante
-  est toujours réutilisée, comme avec `'add'`, la valeur par défaut.
+  et une figure créée).
+- **Un nouveau tracé remet l'axe à neuf** (pages `hold`, `newplot`, `cla`,
+  `yyaxis`, `uiaxes`, R2026b) : sans `hold on`, « new plots added to the
+  axes clear existing plots and reset all axes properties », sauf
+  `Position` et `Units`. MatLibre gardait le titre, les étiquettes, les
+  limites, la grille… d'avant ; `cla`, à l'inverse, effaçait le titre, que
+  MATLAB garde (« deletes all graphics objects that have visible handles
+  from the current axes » ; `cla reset` rend tout au défaut). `NextPlot`
+  se lit et s'écrit, sur l'axe et sur la figure. Trois points que les pages
+  ne tranchent pas : `cla` garde la légende, qui suit les tracés (page
+  `legend` : « automatically updates when you add or delete data
+  series ») ; avec deux ordonnées, `'replace'` rend au côté actif son
+  étiquette, ses limites, ses graduations et son échelle, et laisse le
+  titre et les abscisses ; `NextPlot` de la figure n'est pas lu quand le
+  tracé nomme son axe. `clf reset` ne rend pas les rappels de la figure.
 - **`delete` de l'axe courant** : la page Figure (propriété
   `CurrentAxes`) dit qu'une figure qui a des axes en a toujours un
   courant, sans dire lequel ; MatLibre prend le dernier créé, celui du

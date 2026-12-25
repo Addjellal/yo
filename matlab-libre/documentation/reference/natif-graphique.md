@@ -245,25 +245,30 @@ CAXIS  Bornes de la palette des couleurs (nom ancien de CLIM).
 
 ```
 CLA  Vide l'axe courant.
-    CLA efface les courbes, le titre, les étiquettes, la légende et les
-    graduations imposées de l'axe courant, sans toucher aux autres axes de
-    la figure ni à la figure elle-même. C'est ce qu'il faut pour redessiner
-    une case d'un SUBPLOT.
+    CLA efface les tracés de l'axe courant et garde le reste : son titre,
+    ses étiquettes, ses limites et ses autres réglages. Le tracé suivant
+    reprend la première couleur. Sous YYAXIS, seul le côté actif se vide.
+    CLA RESET efface les tracés et rend aussi à l'axe ses réglages par
+    défaut, sauf sa place et son unité.
+    CLA(AX) et CLA(AX,'reset') visent l'axe AX au lieu de l'axe courant.
 
     CLF, lui, vide toute la figure ; CLOSE la ferme.
 
     Syntaxe
        cla
+       cla reset
        cla(ax)
+       cla(ax,'reset')
 
     Exemples
        figure
-       subplot(1, 2, 1); plot(1:10); title('a effacer');
-       subplot(1, 2, 2); plot(10:-1:1); title('a garder');
-       subplot(1, 2, 1); cla;
+       plot(1:10); title('mesures');
+       cla                      % la courbe part, le titre reste
+       plot(10:-1:1);           % le titre part : hold est à off
+       cla reset
        close
 
-    Voir aussi CLF, CLOSE, HOLD, SUBPLOT.
+    Voir aussi CLF, CLOSE, HOLD, NEWPLOT, SUBPLOT.
 ```
 
 ## `clearpoints`
@@ -291,9 +296,14 @@ CLEARPOINTS  Vide une ligne animée.
 CLF  Efface la figure courante.
     CLF vide la figure courante de ses axes et de ses courbes, sans la
     fermer : elle reste sans axe jusqu'au tracé suivant.
+    CLF RESET rend aussi à la figure ses réglages par défaut (son nom, sa
+    couleur, sa palette...), sauf sa place et sa taille.
+    CLF(F) vide la figure F.
 
     Syntaxe
        clf
+       clf reset
+       clf(f)
 
     Exemples
        plot(1:10);
@@ -1085,8 +1095,12 @@ HISTOGRAM  Histogramme des données.
 ```
 HOLD  Conserve ou efface le tracé précédent.
     HOLD ON conserve le tracé courant : les tracés suivants s'y ajoutent.
-    HOLD OFF efface avant chaque nouveau tracé — c'est l'état par défaut.
+    HOLD OFF, l'état par défaut : chaque nouveau tracé efface le précédent
+    et rend à l'axe ses réglages par défaut. Le titre, les étiquettes, les
+    limites, la grille se donnent donc après le tracé, ou sous HOLD ON.
     HOLD bascule d'un état à l'autre.
+    La propriété NextPlot de l'axe dit la même chose : 'add' ou 'replace' ;
+    'replacechildren' n'efface que les tracés et garde les réglages.
     Si la figure n'a pas d'axe, HOLD en crée un.
 
     Syntaxe
@@ -1101,7 +1115,7 @@ HOLD  Conserve ou efface le tracé précédent.
        y1 = sin(x);  y2 = cos(x);
        plot(x, y1); hold on; plot(x, y2); hold off
 
-    Voir aussi PLOT, FIGURE, CLA.
+    Voir aussi PLOT, FIGURE, CLA, NEWPLOT.
 ```
 
 ## `image`
@@ -1381,6 +1395,12 @@ matlibre_getframe  Les pixels d'une figure ou d'un axe (interne a GETFRAME).
 
 ```
 matlibre_lien  Enregistre un lien de linkprop.
+```
+
+## `matlibre_nouveau_trace`
+
+```
+matlibre_nouveau_trace  Prepare l'axe courant a un trace.
 ```
 
 ## `matlibre_outil_souris`
