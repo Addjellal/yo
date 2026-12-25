@@ -275,6 +275,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | PR 36 | **La fin d'E71** : fixations (`Fixture`, `applyFixture`, `SharedTestFixtures`), `onFailure`, `TestRunner` et ses greffons (arrêt au premier échec, journal, avertissements, greffons à soi), rapports JUnit, TAP et HTML ; `diary`, qui n'écrivait rien, tient son journal ; les avertissements et `fprintf(2, …)` arrivent dans la fenêtre de commandes du bureau ; `mkdir`, `rmdir`, `setenv` et les formats de `datetime` suivent leurs pages. |
 | PR 34 | **E23** : `uifigure` et une vingtaine de composants (`src/bibliotheque/ComposantsApp.cpp` pour le modèle, `src/bureau/CoucheApp.cpp` et `WidgetsApp.cpp` pour la fenêtre), la grille, les onglets, `uiaxes`, `uialert` et `uiconfirm`. |
 | PR 35 | **Le reste d'E38** : `Simulink.sdi` (passages, signaux, canaux, comparaison avec tolérances, archivage, export), et sa fenêtre (`src/bureau/FenetreInspecteur.cpp`) ; `mlock` et les variables persistantes, `inputname` dans une méthode. |
+| la suivante | **E73, E74 et E75** : `f(ax, …)` et `'Parent'` pour tous les tracés ; un tracé sans `hold on` remet l'axe à neuf ; chaque tracé rend l'objet de sa page. Une série (`Serie`, dans `include/matlibre/Graphique.h`) porte sa `sorte`, ses propriétés communes et les siennes ; `src/bibliotheque/ObjetsTraces.cpp` tient les classes et les propriétés communes, `ProprietesTraces.cpp` ce que chaque sorte ajoute et refait, `GraduationsAxes.cpp` les graduations. Un objet fait de plusieurs séries (un contour) a une série maîtresse, les autres la nomment (`maitre`). `histcounts`, `histcounts2` et `accumarray` d'après leurs pages. |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -614,11 +615,9 @@ de la session suivante.
 
 **Puis, par intérêt :**
 
-0. **E75**, trouvé le 23 décembre en passant en revue tous les tracés
-   (E73 et E74, faits) : le modèle des objets graphiques (classes,
-   `Visible`, `Tag`, `XTickLabel` vide, `Position` d'un axe, l'objet que
-   rendent `histogram` et `errorbar`). C'est ce qu'un script de MATLAB
-   rencontre le plus tôt.
+0. **E76**, ce qui reste de la revue des tracés du 23 décembre (E73, E74
+   et E75, faits) : la `Position` d'un axe, qui est ici celle de sa case,
+   et l'axe posé dans un panneau ; puis **E77**, `get`, `set` et les textes.
 1. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
    la couverture (`CodeCoveragePlugin`) et `runInParallel`.
 2. **L'éditeur de masques** à la souris (E41).

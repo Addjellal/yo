@@ -65,6 +65,9 @@
 %   discretize    - Range des valeurs dans des classes
 %   histcounts2   - Comptage sur un quadrillage à deux dimensions
 %   histogram2    - Histogramme à deux dimensions
+%   hist          - Histogramme d'avant HISTOGRAM : effectifs et centres
+%   morebins      - Augmente le nombre de classes d'un histogramme
+%   fewerbins     - Le diminue
 %   ismissing     - Repère les valeurs manquantes
 %   rmmissing     - Retire les valeurs manquantes
 %   fillmissing   - Comble les valeurs manquantes
@@ -362,15 +365,18 @@ BAR3H Diagramme en barres horizontales à trois dimensions.
 ```
 BARH Diagramme en barres horizontales.
   BARH(Y) trace une barre horizontale par élément de Y, la première en
-  bas. BARH(X,Y) place les barres aux ordonnées X.
+  bas. BARH(X,Y) place les barres aux ordonnées X. Une matrice Y fait une
+  série par colonne.
 
   BARH(...,LARGEUR) donne aux barres une largeur relative, 0.8 par
   défaut. Une largeur de 1 les fait se toucher.
 
-  BARH(...,STYLE) accepte une chaîne de style comme PLOT, dont seule la
-  couleur est employée.
+  BARH(...,'stacked') empile les séries au lieu de les grouper.
 
-  H = BARH(...) rend les poignées des barres.
+  BARH(...,COULEUR) et BARH(...,NOM,VALEUR) prennent ce que prend BAR.
+
+  H = BARH(...) rend un objet Bar par série, comme BAR, sa propriété
+  Horizontal à 'on'.
 
   Une barre horizontale se lit mieux qu'une verticale quand les
   étiquettes sont longues : c'est le seul motif de préférer BARH à BAR.
@@ -381,7 +387,8 @@ BARH Diagramme en barres horizontales.
      barh([3 5 2 7]);
      yticklabels({'nord', 'sud', 'est', 'ouest'});
 
-     barh([10 20 30], 0.5);
+     b = barh([10 20 30], 0.5);
+     text(b.YEndPoints + 0.3, b.XEndPoints, string(b.YData));
 
   Voir aussi BAR, BAR3, PARETO, STAIRS, FILL, YTICKLABELS.
 ```
@@ -1079,19 +1086,29 @@ COPPER Carte de couleurs noir - cuivre.
 ## `copyobj`
 
 ```
-COPYOBJ Recopie des objets graphiques dans un autre axe.
-  H = COPYOBJ(POIGNEES,AX) recopie dans l'axe AX les objets désignés
-  par POIGNEES, et rend les poignées des copies. C'est ainsi qu'on
-  reprend une courbe déjà tracée dans une autre figure sans en
-  recalculer les données.
+COPYOBJ Copie des objets graphiques dans un autre parent.
+  H = COPYOBJ(OBJETS,PARENT) copie les tracés, les textes et les lumières
+  OBJETS dans l'axe PARENT, ou des axes, avec ce qu'ils contiennent, dans
+  la figure PARENT, et rend les copies. Une copie a la classe et les
+  propriétés de son modèle ; changer l'une ne change pas l'autre.
 
-  MatLibre recopie les courbes et les textes, avec leurs données et
-  leur apparence.
+  OBJETS et PARENT peuvent être deux vecteurs de même longueur : chaque
+  objet va dans le parent de même rang. Un seul objet va dans chacun des
+  parents, et plusieurs objets dans un seul parent.
+
+  Une légende et une barre de couleurs se copient avec leur axe, quand on
+  donne les deux : COPYOBJ([AX,LGD],F).
+
+  Les fonctions de rappel (CreateFcn, DeleteFcn, ButtonDownFcn) ne sont
+  pas copiées, sauf avec COPYOBJ(...,"legacy").
 
   Exemples :
      figure(1); h = plot(1:10, (1:10).^2, 'r', 'LineWidth', 2);
      figure(2); ax = gca;
-     copyobj(h, ax);
+     c = copyobj(h, ax);
+     isequal(c.YData, h.YData)      % 1
+     c = copyobj(ax, figure(1));    % l'axe et sa courbe
+     close all
 
   Voir aussi FINDOBJ, GET, SET, GCA, SUBPLOT.
 ```
@@ -1549,21 +1566,35 @@ EOMDAY Dernier jour du mois.
 ```
 ERRORBAR Courbe avec barres d'erreur.
   ERRORBAR(Y,E) trace Y et, sur chaque point, une barre verticale allant
-  de Y-E à Y+E.
-
-  ERRORBAR(X,Y,E) place les points en X.
+  de Y-E à Y+E. ERRORBAR(X,Y,E) place les points en X.
 
   ERRORBAR(X,Y,BAS,HAUT) donne des écarts différents vers le bas et vers
-  le haut.
+  le haut. ERRORBAR(X,Y,BAS,HAUT,GAUCHE,DROITE) trace aussi des barres
+  horizontales. Un écart vide n'en trace pas ; un NaN, pas en ce point.
 
-  ERRORBAR(...,STYLE) prend une chaîne de style, comme PLOT.
+  ERRORBAR(...,SENS) choisit 'vertical' (par défaut), 'horizontal' ou
+  'both' pour les formes à un ou deux écarts.
+
+  ERRORBAR(...,STYLE) prend une chaîne de style, comme PLOT : son trait
+  vaut pour la ligne, non pour les barres. Un marqueur sans trait ('o')
+  ne relie pas les points.
+
+  ERRORBAR(...,NOM,VALEUR) règle les propriétés : CapSize (la longueur
+  du trait de bout, 6 points), LineWidth, Color, Marker...
+
+  Des matrices font une courbe par colonne.
 
   ERRORBAR(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
+  H = ERRORBAR(...) rend un objet ErrorBar par courbe ; YNegativeDelta,
+  YPositiveDelta, XNegativeDelta et XPositiveDelta en sont les écarts.
 
   Exemple :
      x = 1:5;
      y = [2 4 3 5 4];
-     errorbar(x, y, 0.4 * ones(size(y)), 'o-');
+     h = errorbar(x, y, 0.4 * ones(size(y)), 'o-');
+     h.CapSize = 12;
+     errorbar(x, y, 0.3 * ones(size(y)), 'horizontal');
 
   Voir aussi PLOT, BAR, STAIRS, STD.
 ```
@@ -1697,17 +1728,21 @@ FCONTOUR Lignes de niveau d'une fonction donnée par une poignée.
   FCONTOUR(F,[A B]) emploie le carré [A B] x [A B].
   FCONTOUR(F,[A B C D]) emploie le rectangle donné.
 
-  FCONTOUR(...,'LevelList',L) impose les niveaux.
-  FCONTOUR(...,'MeshDensity',N) change la finesse de la grille, 80 par
-  défaut. Une grille trop grossière donne des lignes anguleuses.
+  FCONTOUR(...,STYLE) règle le trait et la couleur des lignes.
+  FCONTOUR(...,NOM,VALEUR) règle les propriétés : 'LevelList' impose les
+  niveaux, 'LevelStep' leur écart, 'Fill' à 'on' colore entre les lignes ;
+  'MeshDensity' est le nombre de points par direction, 71 par défaut. Une
+  grille trop grossière donne des lignes anguleuses.
 
   FCONTOUR(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
-  H = FCONTOUR(...) rend la poignée.
+  H = FCONTOUR(...) rend un objet FunctionContour. Changer sa Function, ses
+  intervalles XRange et YRange ou sa MeshDensity retrace les lignes.
 
   Exemples :
      fcontour(@(x, y) x.^2 + y.^2, [-2 2]);
-     fcontour(@(x, y) sin(x) + cos(y), [-pi pi], 'LevelList', -1:0.5:1);
+     h = fcontour(@(x, y) sin(x) + cos(y), [-pi pi], 'LevelList', -1:0.5:1);
+     h.Fill = 'on';
 
   Voir aussi CONTOUR, FSURF, FMESH, FPLOT, EZCONTOUR.
 ```
@@ -1735,6 +1770,24 @@ FEATHER Flèches réparties le long de l'axe des abscisses.
      feather(exp(1i * t) .* (1:numel(t)) / 10);
 
   Voir aussi COMPASS, QUIVER, POLARPLOT, PLOT.
+```
+
+## `fewerbins`
+
+```
+FEWERBINS Diminue le nombre de classes d'un histogramme.
+  N = FEWERBINS(H) diminue de dix pour cent, arrondis au-dessous, le nombre
+  de classes de H, un objet que rend HISTOGRAM ou HISTOGRAM2, et rend le
+  nouveau nombre : 23 classes, puis 20, puis 18.
+
+  FEWERBINS(H,DIRECTION), pour un HISTOGRAM2, ne change que 'x', que 'y',
+  ou les deux ('both', le défaut).
+
+  Exemple :
+     h = histogram(randn(1, 1000), 23);
+     fewerbins(h)                       % 20
+
+  Voir aussi MOREBINS, HISTOGRAM, HISTOGRAM2, HISTCOUNTS.
 ```
 
 ## `fileattrib`
@@ -1854,7 +1907,13 @@ FIMPLICIT Courbe implicite F(x,y) = 0.
   FIMPLICIT(F,[A B]) emploie le carré [A B] x [A B].
   FIMPLICIT(F,[A B C D]) emploie le rectangle donné.
 
-  H = FIMPLICIT(...) rend la poignée.
+  FIMPLICIT(...,STYLE) et FIMPLICIT(...,NOM,VALEUR) règlent la ligne, comme
+  PLOT ; 'MeshDensity' est le nombre de points par direction, 151 par
+  défaut.
+
+  H = FIMPLICIT(...) rend un objet ImplicitFunctionLine. Changer sa
+  Function, ses intervalles XRange et YRange ou sa MeshDensity retrace la
+  courbe ; XData et YData en sont les points, un NaN entre deux morceaux.
 
   La courbe est obtenue comme la ligne de niveau zéro de F, par la même
   méthode que CONTOUR : c'est exactement ce qu'est une courbe
@@ -1995,12 +2054,15 @@ FMESH Trace le maillage d'une surface donnée par une poignée.
   FMESH(F) fait ce que fait FSURF, en dessinant le maillage — faces
   blanches, arêtes colorées, comme MESH — plutôt que la surface pleine.
 
-  FMESH(F,[A B]) et FMESH(F,[A B C D]) fixent le domaine, comme FSURF.
-  FMESH(...,'MeshDensity',N) change la finesse de la grille.
+  FMESH(F,[A B]) et FMESH(F,[A B C D]) fixent le domaine, FMESH(FX,FY,FZ)
+  trace une surface paramétrée, comme FSURF.
+  FMESH(...,STYLE) règle le trait, la couleur et le marqueur du maillage ;
+  FMESH(...,NOM,VALEUR), les propriétés, dont 'MeshDensity'.
 
   FMESH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
-  H = FMESH(...) rend la poignée.
+  H = FMESH(...) rend un objet FunctionSurface, ou
+  ParameterizedFunctionSurface.
 
   Exemples :
      fmesh(@(x, y) x.^2 - y.^2, [-2 2]);
@@ -2012,8 +2074,9 @@ FMESH Trace le maillage d'une surface donnée par une poignée.
 
 ```
 FPLOT Trace une fonction donnée par une poignée.
-  FPLOT(F) trace F sur l'intervalle [-5 5]. F est une poignée qui
-  accepte un vecteur et rend un vecteur de même taille.
+  FPLOT(F) trace F sur l'intervalle [-5 5], ou entre les limites de l'axe
+  si elles sont fixées et qu'il garde ses tracés (HOLD). F est une poignée
+  d'une variable.
 
   FPLOT(F,[A B]) trace sur l'intervalle donné.
 
@@ -2022,22 +2085,24 @@ FPLOT Trace une fonction donnée par une poignée.
   FPLOT(FX,FY,[A B]) fixe l'intervalle du paramètre.
 
   FPLOT(...,STYLE) prend une chaîne de style, comme PLOT.
-  FPLOT(...,'MeshDensity',N) change le nombre de points, 400 par
-  défaut.
+  FPLOT(...,NOM,VALEUR) règle les propriétés : LineWidth, Color, Marker,
+  DisplayName... 'MeshDensity' est le nombre de points, 23 par défaut.
+  MATLAB en ajoute là où la courbe tourne vite ; MatLibre emploie un pas
+  constant et au moins 400 points.
 
-  H = FPLOT(...) rend la poignée de la courbe.
+  H = FPLOT(...) rend un objet FunctionLine, ou ParameterizedFunctionLine.
+  Changer sa Function, son XRange (TRange) ou sa MeshDensity retrace la
+  courbe ; XData et YData en sont les points.
 
-  MATLAB affine le pas là où la courbe tourne vite ; MatLibre emploie
-  un pas constant, assez fin pour que la différence ne se voie pas sur
-  les fonctions usuelles. Une fonction à variation très rapide demande
-  d'augmenter 'MeshDensity'.
+  [X,Y] = FPLOT(...) rend les points sans tracer.
 
   FPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      fplot(@(x) sin(x) ./ x, [-20 20]);
-     fplot(@sin, [0 2*pi], 'r--');
      fplot(@(t) cos(3*t), @(t) sin(2*t), [0 2*pi]);   % une Lissajous
+     h = fplot(@sin, [0 2*pi], 'r--');
+     h.Function = @cos;
 
   Voir aussi PLOT, FSURF, FCONTOUR, EZPLOT, FIMPLICIT.
 ```
@@ -2049,9 +2114,11 @@ FPLOT3 Courbe paramétrée de l'espace.
   FPLOT3(FX,FY,FZ) trace la courbe (FX(t),FY(t),FZ(t)) pour t allant de
   -5 à 5. Les trois arguments sont des poignées d'une variable.
   FPLOT3(FX,FY,FZ,[A B]) emploie l'intervalle donné.
-  FPLOT3(...,OPTIONS) passe les options de tracé à PLOT3.
+  FPLOT3(...,STYLE) et FPLOT3(...,NOM,VALEUR) prennent ce que prend PLOT3 ;
+  'MeshDensity' est le nombre de points.
 
-  H = FPLOT3(...) rend la poignée.
+  H = FPLOT3(...) rend un objet ParameterizedFunctionLine : XFunction,
+  YFunction, ZFunction et TRange se changent.
 
   L'échantillonnage est régulier en paramètre, non en longueur d'arc :
   une courbe qui accélère est donc moins finement décrite là où elle va
@@ -2091,19 +2158,27 @@ FSURF Trace une surface donnée par une poignée.
   FSURF(F,[A B]) emploie le carré [A B] x [A B].
   FSURF(F,[A B C D]) emploie le rectangle [A B] x [C D].
 
-  FSURF(...,'MeshDensity',N) change la finesse de la grille, 40 par
-  défaut.
+  FSURF(FX,FY,FZ) trace la surface paramétrée (FX(u,v),FY(u,v),FZ(u,v)),
+  u et v parcourant [-5 5] ; FSURF(FX,FY,FZ,[A B C D]) fixe leurs
+  intervalles.
 
-  H = FSURF(...) rend la poignée.
+  FSURF(...,STYLE) règle le trait, la couleur et le marqueur des arêtes.
+  FSURF(...,NOM,VALEUR) règle les propriétés : EdgeColor, FaceAlpha,
+  LineWidth... 'MeshDensity' est le nombre de points par direction, 35 par
+  défaut. MATLAB en ajoute où il faut, MatLibre non.
 
-  La surface est tracée par SURF, en perspective ; FCONTOUR en donne les
-  lignes de niveau.
+  H = FSURF(...) rend un objet FunctionSurface, ou
+  ParameterizedFunctionSurface. Changer sa Function, ses intervalles ou sa
+  MeshDensity retrace la surface.
 
   FSURF(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
      fsurf(@(x, y) x .* exp(-x.^2 - y.^2), [-2 2]);
-     fsurf(@(x, y) sin(x) .* cos(y), [-pi pi -pi pi]);
+     fsurf(@(x, y) sin(x) .* cos(y), [-pi pi -pi pi], 'EdgeColor', 'none');
+     r = @(u) 2 + cos(u);
+     fsurf(@(u, v) r(u) .* cos(v), @(u, v) r(u) .* sin(v), ...
+           @(u, v) sin(u), [0 2*pi]);                  % un tore
 
   Voir aussi SURF, FCONTOUR, FMESH, FPLOT, EZSURF, MESHGRID.
 ```
@@ -2712,22 +2787,63 @@ HIDDEN Élimination des parties cachées d'un maillage.
   Voir aussi MESH, SURF, SHADING, LIGHTING.
 ```
 
+## `hist`
+
+```
+HIST Histogramme, forme historique.
+  HIST(X) trace l'histogramme de X en dix classes de même largeur, de son
+  minimum à son maximum. HIST(X,NB) en demande NB.
+
+  HIST(X,CENTRES) donne le centre de chaque classe : régulièrement
+  espacés, ils sont au milieu ; sinon les bords tombent à mi-chemin de
+  deux centres. La première et la dernière classe s'étendent pour prendre
+  toutes les données.
+
+  Une matrice X compte et trace une série par colonne.
+
+  HIST(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+
+  [N,CENTRES] = HIST(...) rend les effectifs et les centres, sans tracer.
+  Les barres tracées sont des objets Patch : FINDOBJ(GCA,'Type','patch').
+
+  HISTOGRAM lui est préférée dans du code neuf.
+
+  Exemples :
+     [n, c] = hist([1 2 2 3 3 3], 3)       % n = [1 2 3]
+     hist(randn(1, 1000), 20);
+
+  Voir aussi HISTOGRAM, HISTCOUNTS, BAR.
+```
+
 ## `histcounts2`
 
 ```
 HISTCOUNTS2 Comptage sur un quadrillage à deux dimensions.
-  N = HISTCOUNTS2(X,Y) compte les couples (X,Y) tombant dans chaque
-  case d'un quadrillage automatique. N(i,j) compte la case de la
-  i-ième classe en X et de la j-ième en Y.
+  N = HISTCOUNTS2(X,Y) compte les couples (X,Y) tombant dans chaque case
+  d'un quadrillage choisi d'office. N(i,j) compte la case de la i-ième
+  classe en X et de la j-ième en Y. Une classe comprend son premier bord ;
+  la dernière, les deux.
 
   N = HISTCOUNTS2(X,Y,NBINS) impose le nombre de classes : un scalaire
-  pour les deux axes, ou [NX NY].
+  pour les deux dimensions, ou [NX NY].
   N = HISTCOUNTS2(X,Y,BORDSX,BORDSY) impose les bords.
 
-  [N,BORDSX,BORDSY] = HISTCOUNTS2(...) rend aussi les bords employés.
+  HISTCOUNTS2(...,NOM,VALEUR) :
+     'BinWidth'       [LX LY], la largeur des classes
+     'BinMethod'      'auto', 'scott', 'fd' ou 'integers'
+     'XBinLimits'     [BAS HAUT] : les couples du dehors ne comptent pas
+     'YBinLimits'     de même
+     'Normalization'  'count', 'probability', 'percentage', 'countdensity',
+                      'cumcount', 'pdf' ou 'cdf'
+  De NBINS, 'BinWidth' et 'BinMethod', le dernier donné compte.
+
+  [N,BORDSX,BORDSY,RANGX,RANGY] = HISTCOUNTS2(...) rend aussi les bords, et
+  la classe de chaque élément de X et de Y (0 hors des classes, ou NaN).
 
   Exemple :
-     [n, bx, by] = histcounts2([1 2 3], [1 1 2], [0 2 4], [0 1.5 3]);
+     x = [1 1 2 3 2 2 1 1 2 3];
+     y = [5 6 3 8 9 1 2 7 5 1];
+     [n, bx, by] = histcounts2(x, y, [3 4])   % bx = [0.6 1.4 2.2 3]
 
   Voir aussi HISTCOUNTS, HISTOGRAM2, ACCUMARRAY.
 ```
@@ -2736,24 +2852,29 @@ HISTCOUNTS2 Comptage sur un quadrillage à deux dimensions.
 
 ```
 HISTOGRAM2 Histogramme à deux dimensions.
-  HISTOGRAM2(X,Y) compte les couples (X,Y) par case d'un quadrillage
-  et trace le résultat.
+  HISTOGRAM2(X,Y) compte les couples (X,Y) par case d'un quadrillage choisi
+  d'office et dresse une barre par case occupée.
 
-  HISTOGRAM2(X,Y,NBINS) impose le nombre de classes, HISTOGRAM2(X,Y,
-  BORDSX,BORDSY) les bords.
+  HISTOGRAM2(X,Y,NBINS) impose le nombre de classes, un scalaire ou
+  [NX NY] ; HISTOGRAM2(X,Y,BORDSX,BORDSY), les bords.
+  HISTOGRAM2('XBinEdges',BX,'YBinEdges',BY,'BinCounts',N) trace des
+  effectifs déjà comptés.
 
-  [N,BORDSX,BORDSY] = HISTOGRAM2(...) rend les effectifs et les bords.
-
-  Le rendu de MatLibre est le quadrillage en couleurs — le
-  'DisplayStyle','tile' de MATLAB — plutôt que les barres en
-  perspective : sur une densité, les barres du fond se cachent entre
-  elles.
+  HISTOGRAM2(...,NOM,VALEUR) règle l'objet : 'DisplayStyle' ('bar3' ou
+  'tile', des tuiles à plat dont la couleur dit l'effectif), 'BinWidth',
+  'BinMethod', 'XBinLimits', 'YBinLimits', 'Normalization',
+  'ShowEmptyBins', 'FaceColor' ('auto', 'flat', 'none' ou une couleur),
+  'EdgeColor', 'FaceAlpha'...
 
   HISTOGRAM2(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
+  H = HISTOGRAM2(...) rend l'objet : H.Values, H.NumBins, H.XBinEdges,
+  H.YBinEdges... Changer ses classes recompte.
+
   Exemple :
      x = randn(1, 500);  y = x + 0.5 * randn(1, 500);
-     histogram2(x, y, [12 12]);
+     h = histogram2(x, y, [12 12], 'DisplayStyle', 'tile');
+     sum(h.Values(:))                 % 500
 
   Voir aussi HISTCOUNTS2, HISTOGRAM, IMAGESC, HEATMAP.
 ```
@@ -3926,13 +4047,19 @@ MATLABROOT Racine de l'installation de MatLibre.
 
 _Pas de bloc d'aide._
 
-## `matlibre_arguments_barres`
+## `matlibre_accumuler`
 
 ```
-MATLIBRE_ARGUMENTS_BARRES Décode les arguments de BARH et de PARETO.
-  Fonction interne : elle n'existe pas dans MATLAB. Elle applique la
-  règle de BAR — Y seul, ou X et Y, puis une largeur, puis un style —
-  pour que les diagrammes en barres de MatLibre s'accordent tous.
+MATLIBRE_ACCUMULER Le travail d'ACCUMARRAY quand ce n'est pas une somme de doubles.
+  B = MATLIBRE_ACCUMULER(RANGS,DONNEES,TAILLE,F,REMPLISSAGE,CREUX) applique F
+  (la somme si F est vide) aux données de même rang, une colonne dans leur
+  ordre, et range chaque résultat à ce rang dans un tableau de cette TAILLE.
+  Les rangs sans donnée valent REMPLISSAGE (0 s'il est vide).
+
+  Exemple :
+     matlibre_accumuler([1; 3; 1], [5; 6; 7], [3 1], @max, NaN, false)   % [7; NaN; 6]
+
+  Voir aussi ACCUMARRAY.
 ```
 
 ## `matlibre_aspect_geographique`
@@ -4311,6 +4438,34 @@ MATLIBRE_DISTANCE_INVERSE Moyenne pondérée par l'inverse du carré de la dista
   Voir aussi GRIDDATA.
 ```
 
+## `matlibre_echantillon`
+
+```
+MATLIBRE_ECHANTILLON Les points d'un tracé de fonction.
+  Fonction interne : elle n'existe pas dans MATLAB. [X,Y,Z] =
+  MATLIBRE_ECHANTILLON(R,IMPLICITE) évalue la fonction, ou les trois
+  fonctions, de la structure R sur ses intervalles. Une courbe a au moins
+  400 points : FPLOT « uses adaptive evaluation », ici le pas est constant.
+  IMPLICITE demande la courbe où la fonction s'annule.
+
+  Exemple :
+     r = struct('Function', @(x) 2 * x, 'XRange', [0 1], 'MeshDensity', 23);
+     [x, y] = matlibre_echantillon(r, false);
+     y(end)                          % 2
+
+  Voir aussi FPLOT, FSURF, FCONTOUR, FIMPLICIT.
+```
+
+## `matlibre_echelle_fleches`
+
+```
+MATLIBRE_ECHELLE_FLECHES L'argument d'échelle de QUIVER et de QUIVER3.
+  Fonction interne : elle n'existe pas dans MATLAB. [D,REGLAGE] =
+  MATLIBRE_ECHELLE_FLECHES(D,COMPTES) retire de D l'échelle qui le
+  termine — un nombre, quand D a l'un des COMPTES d'éléments, ou 'off' — et
+  rend les propriétés qu'elle règle : AutoScaleFactor, ou AutoScale.
+```
+
 ## `matlibre_element_poignee`
 
 ```
@@ -4410,24 +4565,6 @@ MATLIBRE_EST_NOM_OPTION Une valeur peut-elle être le nom d'une option ?
      matlibre_est_nom_option(['a'; 'b'])         % 0 : deux lignes
 
   Voir aussi TABLE, TIMETABLE, DATETIME.
-```
-
-## `matlibre_evaluer_courbe`
-
-```
-MATLIBRE_EVALUER_COURBE Évalue une poignée sur un vecteur de paramètres.
-  Une poignée vectorisée est appelée une fois ; une poignée qui ne l'est
-  pas est appelée point par point. On essaie la première façon et l'on
-  se rabat sur la seconde si le résultat n'a pas la bonne taille — c'est
-  plus sûr que d'exiger de l'appelant qu'il vectorise.
-
-  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
-
-  Exemple :
-     v = matlibre_evaluer_courbe(@(t) t.^2, [1 2 3]);
-     isequal(v, [1 4 9])
-
-  Voir aussi FPLOT3, FPLOT, ARRAYFUN.
 ```
 
 ## `matlibre_evaluer_grille`
@@ -5433,6 +5570,21 @@ MATLIBRE_NOMBRE_LU Le nombre d'une case de fichier, NaN si elle n'en est pas un.
   Voir aussi STR2DOUBLE, READTABLE, READMATRIX, READCELL.
 ```
 
+## `matlibre_normaliser2`
+
+```
+MATLIBRE_NORMALISER2 Les hauteurs d'un histogramme à deux dimensions.
+  V = MATLIBRE_NORMALISER2(N,BORDSX,BORDSY,TOTAL,MODE) rend, d'après les
+  effectifs N de TOTAL couples, ce que dit MODE : 'count', 'probability',
+  'percentage', 'countdensity', 'cumcount', 'pdf' ou 'cdf'. Les cumuls
+  comptent la case et toutes celles d'avant, en X et en Y.
+
+  Exemple :
+     matlibre_normaliser2([1 0; 1 2], 0:2, 0:2, 4, 'cdf')   % [0.25 0.25; 0.5 1]
+
+  Voir aussi HISTCOUNTS2, HISTOGRAM2.
+```
+
 ## `matlibre_noyau_plaque`
 
 ```
@@ -5664,15 +5816,6 @@ MATLIBRE_PARQUET_TYPES Correspondance entre classes MATLAB et types Parquet.
      p == 1 && c == 15               % INT32, converti en INT_8
 
   Voir aussi PARQUETWRITE, PARQUETREAD.
-```
-
-## `matlibre_pas_grille`
-
-```
-MATLIBRE_PAS_GRILLE La distance typique entre deux points voisins.
-  Fonction interne : elle n'existe pas dans MATLAB. QUIVER s'en sert
-  pour mettre les flèches à l'échelle, de sorte que la plus longue
-  tienne dans une maille sans empiéter sur la voisine.
 ```
 
 ## `matlibre_pdepe_derivee`
@@ -5945,6 +6088,20 @@ MATLIBRE_RAYON_CIRCONSCRIT Rayon du cercle circonscrit d'un triangle.
      abs(r - sqrt(2)/2) < 1e-12      % le cercle passe par les trois
 
   Voir aussi BOUNDARY, ALPHASHAPE, CIRCUMCENTER.
+```
+
+## `matlibre_refaire_fonction`
+
+```
+MATLIBRE_REFAIRE_FONCTION Recalcule un tracé de fonction.
+  Fonction interne : elle n'existe pas dans MATLAB. Les poignées l'appellent
+  quand la fonction, un intervalle ou la finesse de H vient de changer.
+
+  Exemple :
+     h = fplot(@sin);
+     h.Function = @cos;              % passe par ici
+
+  Voir aussi FPLOT, FSURF, FCONTOUR, FIMPLICIT.
 ```
 
 ## `matlibre_seuil_alpha`
@@ -6225,6 +6382,23 @@ MATLIBRE_TRACE_ETENDU Le tracé d'un axe qui couvre le plus de terrain.
      max(matlibre_trace_etendu(gca))            % 10
 
   Voir aussi FINDOBJ, GET, LINE.
+```
+
+## `matlibre_trace_fonction`
+
+```
+MATLIBRE_TRACE_FONCTION Ce que FPLOT, FSURF, FCONTOUR et leurs voisines ont
+  en commun. Fonction interne : elle n'existe pas dans MATLAB.
+  H = MATLIBRE_TRACE_FONCTION(GENRE,ENTREES) lit les fonctions, puis
+  l'intervalle, le style et les paires de la cellule ENTREES, trace, et rend
+  l'objet. GENRE est 'fplot', 'fplot3', 'fsurf', 'fmesh', 'fcontour' ou
+  'fimplicit'. GENRE 'points' rend les réglages d'un FPLOT, sans tracer.
+
+  Exemple :
+     h = matlibre_trace_fonction('fplot', {@sin, [0 pi]});
+     h.XRange                        % [0 pi]
+
+  Voir aussi FPLOT, FPLOT3, FSURF, FMESH, FCONTOUR, FIMPLICIT.
 ```
 
 ## `matlibre_tri_aretes`
@@ -6734,6 +6908,24 @@ MONTHS Nombre de mois entre deux dates.
      months('31-mar-2024', '30-apr-2024')     % 1
 
   Voir aussi CALMONTHS, BETWEEN, DAYSACT, DATENUM.
+```
+
+## `morebins`
+
+```
+MOREBINS Augmente le nombre de classes d'un histogramme.
+  N = MOREBINS(H) augmente de dix pour cent, arrondis au-dessus, le nombre
+  de classes de H, un objet que rend HISTOGRAM ou HISTOGRAM2, et rend le
+  nouveau nombre : 23 classes, puis 26, puis 29.
+
+  MOREBINS(H,DIRECTION), pour un HISTOGRAM2, ne change que 'x', que 'y',
+  ou les deux ('both', le défaut).
+
+  Exemple :
+     h = histogram(randn(1, 1000), 23);
+     morebins(h)                       % 26
+
+  Voir aussi FEWERBINS, HISTOGRAM, HISTOGRAM2, HISTCOUNTS.
 ```
 
 ## `movegui`
@@ -8600,25 +8792,33 @@ QUESTDLG Boîte de question à boutons.
 ```
 QUIVER Champ de vecteurs.
   QUIVER(X,Y,U,V) trace une flèche partant de chaque point (X,Y) et
-  portant le vecteur (U,V). X, Y, U et V ont la même taille.
+  portant le vecteur (U,V). X et Y ont la taille de U et V, ou sont les
+  abscisses des colonnes et les ordonnées des lignes.
 
   QUIVER(U,V) place les flèches aux nœuds d'une grille entière.
 
-  QUIVER(...,ECHELLE) multiplie la longueur des flèches par ECHELLE.
-  Par défaut, elles sont mises à l'échelle de façon à ne pas se
-  chevaucher. QUIVER(...,0) les trace à leur longueur vraie, sans
-  aucune mise à l'échelle : c'est ce qu'il faut quand la longueur a un
-  sens physique.
+  Les flèches sont mises à l'échelle de façon à ne pas se chevaucher.
+  QUIVER(...,ECHELLE) multiplie ensuite leur longueur par ECHELLE (0.9 par
+  défaut). QUIVER(...,0) et QUIVER(...,'off') les tracent à leur longueur
+  vraie : c'est ce qu'il faut quand la longueur a un sens physique.
 
-  QUIVER(...,STYLE) prend une chaîne de style, comme PLOT.
+  QUIVER(...,STYLE) prend une chaîne de style, comme PLOT : un marqueur
+  se pose au départ des flèches, et remplace leurs pointes ;
+  QUIVER(...,STYLE,'filled') le remplit.
+
+  QUIVER(...,NOM,VALEUR) règle les propriétés : LineWidth, Color,
+  MaxHeadSize (la longueur des pointes, 0.2 de la flèche), ShowArrowHead,
+  Alignment ('tail', 'center' ou 'head'), AutoScale, AutoScaleFactor...
 
   QUIVER(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
-  H = QUIVER(...) rend les poignées.
+  H = QUIVER(...) rend l'objet Quiver : XData, YData, UData et VData en
+  sont les données, que l'on peut changer.
 
   Exemples :
      [X, Y] = meshgrid(-2:0.4:2);
-     quiver(X, Y, -Y, X);                  % un champ tournant
+     q = quiver(X, Y, -Y, X);              % un champ tournant
+     q.MaxHeadSize = 0.5;
 
      Z = X .* exp(-X.^2 - Y.^2);
      [DX, DY] = gradient(Z, 0.4);
@@ -8638,13 +8838,15 @@ QUIVER3 Champ de vecteurs en trois dimensions.
   QUIVER3(Z,U,V,W) place les flèches sur la surface Z, aux nœuds d'une
   grille entière.
 
-  QUIVER3(...,ECHELLE) multiplie la mise à l'échelle automatique ;
-  ECHELLE = 0 garde les longueurs telles quelles. QUIVER3(...,STYLE)
-  prend une chaîne de style.
+  QUIVER3(...,ECHELLE) multiplie ensuite leur longueur par ECHELLE (0.9
+  par défaut) ; 0 ou 'off' garde les longueurs telles quelles.
+  QUIVER3(...,STYLE) prend une chaîne de style, et QUIVER3(...,NOM,VALEUR)
+  les propriétés de QUIVER.
 
   QUIVER3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
-  H = QUIVER3(...) rend la poignée des flèches.
+  H = QUIVER3(...) rend l'objet Quiver : XData, YData, ZData, UData,
+  VData et WData en sont les données.
 
   Exemples :
      [X, Y] = meshgrid(-2:0.5:2);
@@ -8808,17 +9010,19 @@ RECTANGLE Rectangle, éventuellement arrondi ou elliptique.
   RECTANGLE('Position',[X Y L H]) trace un rectangle dont le coin
   inférieur gauche est en (X,Y), de largeur L et de hauteur H.
 
-  RECTANGLE(...,'Curvature',C) arrondit les coins. C va de 0 — des
-  coins droits — à 1 — l'ellipse inscrite. C peut être un couple
-  [horizontal, vertical] pour arrondir différemment les deux
-  directions.
+  RECTANGLE(...,'Curvature',C) arrondit les coins. Un couple
+  [HORIZONTAL VERTICAL] donne la part courbe de la largeur et de la
+  hauteur, de 0 — des coins droits — à 1 — l'ellipse inscrite. Un seul
+  nombre courbe la même longueur sur tous les côtés, cette part de la plus
+  petite dimension.
 
   RECTANGLE(...,'FaceColor',C) remplit ; sans elle, seul le contour est
-  tracé. 'EdgeColor' et 'LineWidth' règlent le contour.
+  tracé. 'EdgeColor', 'LineWidth' et 'LineStyle' règlent le contour.
 
   RECTANGLE sans argument trace le carré unité.
 
-  H = RECTANGLE(...) rend la poignée.
+  H = RECTANGLE(...) rend l'objet Rectangle, dont Position et Curvature se
+  changent.
 
   C'est ainsi qu'on dessine un cercle dans MATLAB : un rectangle carré
   de courbure un.
@@ -8826,7 +9030,8 @@ RECTANGLE Rectangle, éventuellement arrondi ou elliptique.
   RECTANGLE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
   Exemples :
-     rectangle('Position', [0 0 2 1]);
+     r = rectangle('Position', [0 0 2 1]);
+     r.Curvature = [0.5 1];
      rectangle('Position', [0 0 2 2], 'Curvature', 1);    % un cercle
      rectangle('Position', [1 1 3 2], 'Curvature', 0.3, ...
                'FaceColor', [0.9 0.9 0.5]);
@@ -9463,11 +9668,11 @@ STEM3 Tiges dans l'espace.
   STEM3(Z) place les tiges aux nœuds d'une grille entière : la colonne
   J et la ligne I de Z en (J, I).
   STEM3(...,'filled') remplit les cercles ; STEM3(...,STYLE) prend une
-  chaîne de style (« 'r--d' »).
+  chaîne de style (« 'r--d' »), STEM3(...,NOM,VALEUR) des propriétés.
 
   STEM3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
 
-  H = STEM3(...) rend la poignée des tiges.
+  H = STEM3(...) rend l'objet Stem, un seul même pour une matrice.
 
   Exemples :
      t = linspace(0, 2*pi, 20);

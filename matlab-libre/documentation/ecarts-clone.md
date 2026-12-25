@@ -22,9 +22,10 @@ d'E69 (PR 31) ; la suite de `matlab.unittest`, E71 (PR 32) ; les petits
 défauts, et la quatrième étape de P43, E1 (PR 33) ; la fin d'E71 — les
 fixations, `onFailure`, les greffons et les rapports de
 `matlab.unittest` (PR 36) ; `uifigure` et ses composants, E23 (PR 34) ;
-le Simulation Data Inspector, le reste d'E38 (PR 35). L'ordre de la
-dernière section est donc fait jusqu'au point 13, E60 compris. Ce qui
-vient ensuite est dans `reprise.md`, section 6.
+le Simulation Data Inspector, le reste d'E38 (PR 35) ; un axe donné en
+tête, un tracé qui remet l'axe à neuf et le modèle des objets graphiques,
+E73 à E75. L'ordre de la dernière section est donc fait jusqu'au point
+13, E60 compris. Ce qui vient ensuite est dans `reprise.md`, section 6.
 
 État au 21 décembre 2026. Fusionnée le 20 décembre (PR 19, `e4ec01a`), la
 PR de l'équipe graphiques : E17 (`shading interp` en vrai dégradé,
@@ -331,7 +332,9 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E72 | **Fait** (PR 19, `3883e50`). **Un axe donné en tête ignoré** (trouvé par la relecture de la PR 17) : `surf(ax,…)`, `mesh(ax,…)`, `scatter(ax,…)` tracent dans la figure courante quand `ax` est dans une autre ; `plot(ax,…)`, `hold(ax,…)`, `grid(ax,…)`, `axis(ax,…)`, `cla(ax)`, `xticks(ax,…)`, `xticklabels(ax,…)` agissent sur l'axe courant ; `ishold(ax)` ne lit pas son argument. Défaut antérieur à E67 ; `title`, `xlim`, `legend`, `colorbar`, `view`… lisent déjà leur axe (PR 17) | ●● | S | faible | |
 | E73 | **Fait** (`test_axe_vise`). **La suite d'E72** : `f(ax,…)` pour les tracés écrits en langage MATLAB (`errorbar`, `quiver`, `patch`, `barh`, `pie`, `fplot`, `surfc`… : une quarantaine le refusaient, ou traçaient dans l'axe courant) ; la paire `'Parent',ax`, que `plot` et `surf` ignoraient sans le dire et que les autres refusaient ; `heatmap(f,…)`, `wordcloud(f,…)`, `stackedplot(f,…)` ; `plotmatrix` et ses cinq sorties ; `line` d'après sa page (`line('XData',x,…)` traçait les lettres du mot) ; `alpha` qui règle l'opacité ; `Visible` d'un axe, `axis(0)`, `CurrentAxes` qui s'écrit ; une poignée tirée d'un tableau qui en mêle de sortes différentes, que `plot(ax(1),…)` prenait pour une donnée | ●●● | M | faible | visible |
 | E74 | **Fait** (`test_nouveau_trace`). **Un nouveau tracé remet l'axe à neuf** : après `title`, `xlabel`, `xlim`, `grid on`, `xticks` ou `axis off`, un `plot` sans `hold on` gardait ces réglages ; MATLAB les rend tous à leur défaut, sauf `Position` et `Units` (pages `hold`, `newplot`). `cla` garde le titre et les réglages, `cla reset` et `clf reset` les rendent ; `NextPlot` de l'axe et de la figure ; `newplot(ax)` | ●●● | M | moyen (tous les tests graphiques) | visible |
-| E75 | **Le modèle des objets graphiques est incomplet** : la poignée d'une courbe, d'une surface ou d'une image est toujours de classe `Line` ; `Visible` et `Tag` s'écrivent sans effet et ne se relisent pas ; `HandleVisibility`, `HitTest`, `ButtonDownFcn`, `DeleteFcn`… manquent ; `histogram` rend un nombre et `errorbar` rien, là où MATLAB rend un objet ; `ax.XTickLabel` ne se lit pas, et `xticklabels({})` ou `xticks([])` ne cachent rien ; `Position` d'un axe est celle de sa case (`[0 0 1 1]`), non celle de la boîte (`[0.13 0.11 0.775 0.815]`), et un axe ne se pose pas dans un panneau ; `subplot(…,'Parent',p)` est refusé | ●●● | L | moyen (tous les tests graphiques) | visible |
+| E75 | **Fait** (`test_objets_traces`). **Le modèle des objets graphiques** : chaque tracé rend l'objet de sa page — `Bar`, `Area`, `Stem`, `ErrorBar`, `Histogram`, `Histogram2`, `Quiver`, `Contour`, `Rectangle`, `FunctionLine`, `FunctionSurface`… —, avec sa classe, les propriétés communes (`Tag`, `Visible`, `DisplayName`, `HandleVisibility`, `DeleteFcn`…) et les siennes ; changer ses données, ses classes, ses niveaux ou sa fonction refait le dessin ; `xticks([])`, `xticklabels({})` et leurs modes ; `histcounts` et `histcounts2` selon leurs pages ; `accumarray`, qui ignorait en silence la moitié de ses arguments. Restes dans `hors-fonctions.md` | ●●● | L | moyen (tous les tests graphiques) | visible |
+| E76 | **La place d'un axe** : `Position` est celle de sa case (`[0 0 1 1]`), non celle de la boîte (`[0.13 0.11 0.775 0.815]`), `OuterPosition` n'en est qu'un autre nom ; un axe ne se pose pas dans un panneau (`axes(uipanel)`), et `subplot(…,'Parent',p)` est refusé | ●● | M | moyen (toutes les images de référence) | visible |
+| E77 | **`get`, `set` et les propriétés des textes** : `get(h)` et `set(h)` sans nom rendent une matrice vide au lieu des propriétés et de leurs valeurs possibles, `get(h,{…})` et `set(h,{…},{…})` échouent ; `Color`, `FontWeight`, `FontName` et `Rotation` d'un titre ou d'une étiquette s'écrivent sans effet ; `Value`, `InterceptAxis` et `Label` d'un `xline` ne se lisent pas ; une surface ou une image accepte `String` ou `FontSize`, que leurs pages n'ont pas | ●●● | M | moyen | visible |
 
 ## Ordre proposé
 
