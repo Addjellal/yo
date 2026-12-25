@@ -991,9 +991,21 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   - un masque dont le code d'initialisation ou une valeur ne s'évalue pas
     s'enregistre quand même, et l'éditeur montre l'erreur ; un nom de
     paramètre invalide ou pris deux fois l'empêche ;
-  - « Essayer le code » n'est pas dans l'éditeur de Simulink ;
+  - un paramètre ne prend pas le nom d'un paramètre du bloc : les pages le
+    disent (« must not match the built-in parameter name »), sans donner
+    l'erreur ni parler de la casse. MatLibre compare le nom exact, aux noms
+    que rend `ObjectParameters` et à ceux des réglages `Mask…` ;
+  - un paramètre promu dont le bloc n'a pas la cible est refusé ; un
+    paramètre qu'on promeut, ou dont on change la cible, reprend la valeur
+    qu'a le bloc ;
+  - « Essayer le code » n'est pas dans l'éditeur de Simulink. Un code qui
+    peut changer le modèle n'y est pas exécuté : seules les valeurs le sont,
+    et l'éditeur le dit ;
+  - un bloc renommé garde son éditeur ouvert. MatLibre le reconnaît à son
+    rang, son type et sa place dans le schéma ;
   - l'aperçu de l'icône montre celle du masque enregistré ;
-  - fermer avec des changements non enregistrés demande confirmation ;
+  - fermer l'éditeur, ou quitter, avec des changements non enregistrés
+    demande confirmation ;
   - un seul éditeur de masque est ouvert à la fois ;
   - un paramètre neuf s'appelle `Parameter1`, `Parameter2`…, comme avec
     `addParameter`.
