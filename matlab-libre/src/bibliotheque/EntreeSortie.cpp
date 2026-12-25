@@ -1,6 +1,7 @@
 // EntreeSortie.cpp — affichage, formatage à la printf, fichiers.
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cctype>
 #include <cstdlib>
@@ -77,6 +78,23 @@ unsigned long long bitsDe(double x) {
     return x < 18446744073709551616.0 ? (unsigned long long)x : ~0ULL;
 }
 
+// L'octet d'un caractère ASCII, ou les octets UTF-8 des autres.
+void ajouterCaractere(std::string& r, unsigned long code) {
+    if (code < 0x80) {
+        r += (char)code;
+    } else if (code < 0x800) {
+        r += (char)(0xC0 | (code >> 6));
+        r += (char)(0x80 | (code & 0x3F));
+    } else {
+        r += (char)(0xE0 | (code >> 12));
+        r += (char)(0x80 | ((code >> 6) & 0x3F));
+        r += (char)(0x80 | (code & 0x3F));
+    }
+}
+
+// Les séquences « \n », « \x5A », « \132 »… d'un format. « sprintf prints all
+// text up to the invalid operator or character and discards the rest » : une
+// séquence inconnue coupe le texte.
 std::string echapper(const std::string& s) {
     std::string r;
     for (std::size_t k = 0; k < s.size(); ++k) {
@@ -84,12 +102,27 @@ std::string echapper(const std::string& s) {
             r += s[k];
             continue;
         }
-        char c = s[++k];
+        const char c = s[++k];
+        // « \xN » lit tous les chiffres hexadécimaux, « \N » trois octaux.
+        if (c == 'x' || (c >= '0' && c <= '7')) {
+            const bool hexa = c == 'x';
+            std::size_t fin = hexa ? k + 1 : k;
+            const std::size_t debut = fin;
+            while (fin < s.size() && (hexa ? std::isxdigit((unsigned char)s[fin]) != 0
+                                           : s[fin] >= '0' && s[fin] <= '7' && fin < debut + 3))
+                ++fin;
+            if (fin == debut || fin > debut + 8) return r;
+            const unsigned long code =
+                std::stoul(s.substr(debut, fin - debut), nullptr, hexa ? 16 : 8);
+            if (code > 0xFFFF) return r;
+            ajouterCaractere(r, code);
+            k = fin - 1;
+            continue;
+        }
         switch (c) {
             case 'n': r += '\n'; break;
             case 't': r += '\t'; break;
             case 'r': r += '\r'; break;
-            case '0': r += '\0'; break;
             case 'a': r += '\a'; break;
             case 'b': r += '\b'; break;
             case 'f': r += '\f'; break;
@@ -97,13 +130,33 @@ std::string echapper(const std::string& s) {
             case '\\': r += '\\'; break;
             case '\'': r += '\''; break;
             case '"': r += '"'; break;
-            default:
-                r += '\\';
-                r += c;
-                break;
+            default: return r;
         }
     }
     return r;
+}
+
+// Le nombre N de « N$ » en K, que la lecture saute, ou zéro.
+std::size_t numeroIdentifiant(const std::string& format, std::size_t& k) {
+    std::size_t fin = k;
+    while (fin < format.size() && std::isdigit((unsigned char)format[fin])) ++fin;
+    if (fin == k || fin > k + 6 || fin >= format.size() || format[fin] != '$') return 0;
+    const std::size_t n = std::stoul(format.substr(k, fin - k));
+    k = fin + 1;
+    return n;
+}
+
+// Le bit à bit d'un nombre, double ou simple : « %bx », « %tu »…
+unsigned long long motifBinaire(double x, bool simple) {
+    if (simple) {
+        const float f = (float)x;
+        std::uint32_t m;
+        std::memcpy(&m, &f, sizeof m);
+        return m;
+    }
+    std::uint64_t m;
+    std::memcpy(&m, &x, sizeof m);
+    return m;
 }
 
 }  // namespace
@@ -126,6 +179,27 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
     std::string sortie;
     bool consomme = false;
     int tours = 0;
+    // « %2$s » nomme son argument. « All the operators in the format specifier
+    // must include identifier fields », sinon « the output is truncated at the
+    // first switch », et le format ne se répète pas.
+    enum { inconnu, suite, numerote } ordre = inconnu;
+    // La valeur d'un opérateur ou d'une étoile : la suivante, ou celle de
+    // l'argument N. Rend faux s'il n'y en a pas : un tableau n'a pas de numéro.
+    auto prendre = [&](std::size_t n, Element& e) {
+        if (n == 0) {
+            if (elements.empty()) return false;
+            e = elements.front();
+            elements.pop_front();
+            consomme = true;
+            return true;
+        }
+        if (n > args.size() - debut) return false;
+        std::deque<Element> seuls;
+        aplatir({args[debut + n - 1]}, 0, seuls);
+        if (seuls.size() != 1) return false;
+        e = seuls.front();
+        return true;
+    };
     do {
         ++tours;
         consomme = false;
@@ -144,18 +218,19 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
             }
             std::size_t debutSpec = k;
             ++k;
+            const std::size_t numero = numeroIdentifiant(format, k);
+            if (ordre == inconnu) ordre = numero > 0 ? numerote : suite;
+            if ((numero > 0) != (ordre == numerote)) return sortie;
             std::string drapeaux;
             while (k < format.size() && std::strchr("-+ #0", format[k])) drapeaux += format[k++];
             std::string largeur;
             while (k < format.size() && (std::isdigit((unsigned char)format[k]) ||
                                          format[k] == '*')) {
                 if (format[k] == '*') {
-                    if (!elements.empty()) {
-                        largeur = formater("%d", (int)elements.front().nombre);
-                        elements.pop_front();
-                        consomme = true;
-                    }
                     ++k;
+                    Element e;
+                    if (prendre(numeroIdentifiant(format, k), e))
+                        largeur = formater("%d", (int)e.nombre);
                 } else {
                     largeur += format[k++];
                 }
@@ -166,36 +241,33 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                 while (k < format.size() && (std::isdigit((unsigned char)format[k]) ||
                                              format[k] == '*')) {
                     if (format[k] == '*') {
-                        if (!elements.empty()) {
-                            precision += formater("%d", (int)elements.front().nombre);
-                            elements.pop_front();
-                            consomme = true;
-                        }
                         ++k;
+                        Element e;
+                        if (prendre(numeroIdentifiant(format, k), e))
+                            precision += formater("%d", (int)e.nombre);
                     } else {
                         precision += format[k++];
                     }
                 }
             }
+            // « %bx », « %tu »… : le motif binaire du nombre.
+            char sousType = 0;
+            if (k + 1 < format.size() && (format[k] == 'b' || format[k] == 't') &&
+                std::strchr("xXou", format[k + 1]))
+                sousType = format[k++];
             while (k < format.size() && std::strchr("hlLqjzt", format[k])) ++k;
-            if (k >= format.size()) {
-                sortie += format.substr(debutSpec);
+            if (k >= format.size() && k == debutSpec + 1) {
+                sortie += '%';      // un pourcent seul, tout à la fin
                 break;
             }
+            // Un opérateur inconnu coupe le texte, comme une séquence inconnue.
+            if (k >= format.size() || !std::strchr("diuoxXfeEgGcs", format[k])) return sortie;
             char conversion = format[k++];
             std::string spec = "%" + drapeaux + largeur + precision;
 
-            if (elements.empty()) {
-                // Plus d'arguments : MATLAB s'arrête au premier spécificateur.
-                if (tours > 1 || !args.empty() || debut < args.size()) {
-                    return sortie;
-                }
-                if (conversion == 's') continue;
-                return sortie;
-            }
-            Element e = elements.front();
-            elements.pop_front();
-            consomme = true;
+            // Plus d'arguments : MATLAB s'arrête au premier opérateur.
+            Element e;
+            if (!prendre(numero, e)) return sortie;
             if (e.texte && std::strchr("diuxXo", conversion)) {
                 // Une chaîne se déroule en codes de caractères.
                 if (e.chaine.empty()) continue;
@@ -207,6 +279,25 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                 }
                 e.nombre = (double)(unsigned char)e.chaine[0];
                 e.texte = false;
+            }
+            if (sousType != 0) {
+                sortie += formater((spec + "ll" + conversion).c_str(),
+                                   motifBinaire(e.nombre, sousType == 't'));
+                continue;
+            }
+            // Un nombre lu en texte : « MATLAB converts values that correspond
+            // to valid character codes to characters », et « %s » écrit pi en
+            // « 3.141593e+00 ».
+            if (!e.texte && (conversion == 's' || conversion == 'c')) {
+                if (e.nombre >= 0 && e.nombre <= 0xFFFF && e.nombre == std::floor(e.nombre)) {
+                    e.texte = true;
+                    e.chaine.clear();
+                    if (e.nombre < 256) e.chaine += (char)(int)e.nombre;
+                    else ajouterCaractere(e.chaine, (unsigned long)e.nombre);
+                    conversion = 's';
+                } else {
+                    conversion = 'd';   // un entier négatif reste un entier
+                }
             }
             // « If you specify a value that does not fit the conversion […]
             // MATLAB may override the specified conversion » : un nombre
@@ -287,7 +378,7 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                 case 'c': {
                     if (e.texte) {
                         if (!e.chaine.empty()) {
-                            sortie += e.chaine[0];
+                            sortie += formater((spec + "c").c_str(), e.chaine[0]);
                             if (e.chaine.size() > 1) {
                                 Element suite;
                                 suite.texte = true;
@@ -295,29 +386,20 @@ std::string formatMatlab(const std::string& formatBrut, const std::vector<Valeur
                                 elements.push_front(suite);
                             }
                         }
-                    } else {
-                        sortie += (char)(int)e.nombre;
                     }
                     break;
                 }
                 case 's':
                 default: {
-                    std::string t;
-                    if (e.texte) {
-                        t = e.chaine;
-                    } else if (e.entier64) {
-                        t = texteEntier(e.exact);
-                    } else if (e.nombre == std::floor(e.nombre) && std::isfinite(e.nombre)) {
-                        t = formater("%lld", (long long)e.nombre);
-                    } else {
-                        t = formater("%g", e.nombre);
-                    }
-                    sortie += formater((spec + "s").c_str(), t.c_str());
+                    // Écrit d'un trait : « \0 » n'y met pas fin.
+                    std::string t = e.chaine;
+                    if (spec != "%") t = formater((spec + "s").c_str(), t.c_str());
+                    sortie += t;
                     break;
                 }
             }
         }
-        if (!consomme) break;
+        if (!consomme || ordre == numerote) break;
     } while (!elements.empty());
     return sortie;
 }
