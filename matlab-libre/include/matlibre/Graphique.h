@@ -352,6 +352,9 @@ struct Axes {
     bool boiteImposee = false;
     double posGauche = 0, posBas = 0, posLargeur = 1, posHauteur = 1;
     double marges[4] = {0.13, 0.11, 0.095, 0.075};
+    // La taille du conteneur où ses fractions se comptent, gardée tant que ce
+    // conteneur est réduit à rien ; zéro sinon.
+    double tailleRetenue[2] = {0, 0};
     Graduations graduationsX, graduationsY, graduationsZ;
     bool boite = true;
     std::string fond = "#FFFFFF";   // Color, ou « none »
@@ -995,6 +998,9 @@ std::shared_ptr<Figure> figureCourante(Interpreteur& it);
 // groupe ou un onglet — et, dans CONTENEUR, celui des trois derniers qui le
 // porte (zéro : la figure elle-même). Lève l'erreur de MATLAB sinon.
 std::shared_ptr<Figure> conteneurDonne(Interpreteur& it, const Valeur& parent, int& conteneur);
+// La taille en pixels où se comptent les fractions de la place d'un axe : celle
+// de son conteneur, ou la dernière qu'il avait s'il est réduit à rien.
+void tailleConteneur(const Figure& f, const Axes& a, double taille[2]);
 // La taille du conteneur de chaque axe mesuré dans une unité fixe ; quand elle
 // a changé, garderPlacesFixes leur rend la place qu'ils avaient en pixels.
 using TaillesConteneurs = std::vector<std::pair<std::shared_ptr<Axes>, std::array<double, 2>>>;

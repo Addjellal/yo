@@ -112,13 +112,22 @@ bool conteneurAxe(const Figure& f, const Axes& a, double largeur, double hauteur
     return visible;
 }
 
+void tailleConteneur(const Figure& f, const Axes& a, double taille[2]) {
+    double zone[4];
+    conteneurAxe(f, a, f.largeur, f.hauteur, zone);
+    for (int k = 0; k < 2; ++k)
+        taille[k] = zone[k + 2] > 0         ? zone[k + 2]
+                    : a.tailleRetenue[k] > 0 ? a.tailleRetenue[k]
+                                             : 1;
+}
+
 TaillesConteneurs taillesConteneurs(const Figure& f) {
     TaillesConteneurs tailles;
     for (const auto& a : f.axes) {
         if (!a || a->application || !a->positionManuelle || a->unites == "normalized") continue;
-        double zone[4];
-        conteneurAxe(f, *a, f.largeur, f.hauteur, zone);
-        tailles.push_back({a, {zone[2], zone[3]}});
+        std::array<double, 2> taille;
+        tailleConteneur(f, *a, taille.data());
+        tailles.push_back({a, taille});
     }
     return tailles;
 }
@@ -127,12 +136,14 @@ void garderPlacesFixes(const Figure& f, const TaillesConteneurs& avant) {
     for (const auto& [a, taille] : avant) {
         double zone[4];
         conteneurAxe(f, *a, f.largeur, f.hauteur, zone);
-        if (!(zone[2] > 0) || !(zone[3] > 0)) continue;
-        const double enX = taille[0] / zone[2], enY = taille[1] / zone[3];
-        a->posGauche *= enX;
-        a->posLargeur *= enX;
-        a->posBas *= enY;
-        a->posHauteur *= enY;
+        double* place[2][2] = {{&a->posGauche, &a->posLargeur}, {&a->posBas, &a->posHauteur}};
+        for (int k = 0; k < 2; ++k) {
+            // Un conteneur réduit à rien se rouvrira : la place attend.
+            const bool ouvert = zone[k + 2] > 0;
+            a->tailleRetenue[k] = ouvert ? 0 : taille[k];
+            if (!ouvert) continue;
+            for (double* p : place[k]) *p *= taille[k] / zone[k + 2];
+        }
     }
 }
 

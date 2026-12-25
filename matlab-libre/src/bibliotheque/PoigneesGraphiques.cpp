@@ -295,10 +295,10 @@ void parUnite(const Axes& a, const Figure& f, double& enX, double& enY) {
     else if (a.unites == "points") pixels = 96.0 / 72;
     else if (a.unites == "inches") pixels = 96;
     else if (a.unites == "centimeters") pixels = 96 / 2.54;
-    double zone[4];
-    conteneurAxe(f, a, f.largeur, f.hauteur, zone);
-    enX = pixels > 0 ? zone[2] / pixels : 1;
-    enY = pixels > 0 ? zone[3] / pixels : 1;
+    double taille[2];
+    tailleConteneur(f, a, taille);
+    enX = pixels > 0 ? taille[0] / pixels : 1;
+    enY = pixels > 0 ? taille[1] / pixels : 1;
 }
 
 // Donne à l'axe la place P : celle de sa boîte, ou celle de son contour.
@@ -311,11 +311,22 @@ void imposerPlace(Axes& a, const double p[4], bool boite) {
     a.posHauteur = p[3];
 }
 
+// Ce qui sépare la boîte B du contour C, en parts de ce dernier.
+void poserMarges(Axes& a, const double b[4], const double c[4]) {
+    for (int k = 0; k < 2; ++k)
+        if (c[k + 2] > 0) {
+            a.marges[k] = (b[k] - c[k]) / c[k + 2];
+            a.marges[k + 2] = (c[k] + c[k + 2] - b[k] - b[k + 2]) / c[k + 2];
+        }
+}
+
 // Celle qu'il a, du côté BOITE : rien ne bouge, seul change ce qui se garde
 // quand les textes grandissent.
 void figerPlace(Axes& a, const Figure& f, bool boite) {
     if (boite) {
-        imposerPlace(a, placeAxe(f, a).boite, true);
+        const PlaceAxe p = placeAxe(f, a);
+        poserMarges(a, p.boite, p.contour);
+        imposerPlace(a, p.boite, true);
         return;
     }
     double b[4], c[4];
@@ -325,11 +336,7 @@ void figerPlace(Axes& a, const Figure& f, bool boite) {
         const PlaceAxe p = placeAxe(f, a);
         std::copy(p.contour, p.contour + 4, c);
     }
-    for (int k = 0; k < 2; ++k)
-        if (c[k + 2] > 0) {
-            a.marges[k] = (b[k] - c[k]) / c[k + 2];
-            a.marges[k + 2] = (c[k] + c[k + 2] - b[k] - b[k + 2]) / c[k + 2];
-        }
+    poserMarges(a, b, c);
     imposerPlace(a, c, false);
     if (!imposee) return;
     // Une légende ou une barre posées dehors se prennent en plus des marges.
@@ -2143,6 +2150,16 @@ FONCTION(fnCopier) {
         auto copie = std::make_shared<Axes>(*de);
         copie->identifiant = f->prochainIdentifiant++;
         copie->conteneur = conteneur;
+        if (de->positionManuelle && de->unites != "normalized") {
+            // Mesurée en pixels, sa place ne change pas avec celle du parent.
+            double avant[2], apres[2];
+            tailleConteneur(*figureDe(it, source), *de, avant);
+            tailleConteneur(*f, *copie, apres);
+            copie->posGauche *= avant[0] / apres[0];
+            copie->posLargeur *= avant[0] / apres[0];
+            copie->posBas *= avant[1] / apres[1];
+            copie->posHauteur *= avant[1] / apres[1];
+        }
         // La légende et la barre de couleurs se copient avec leur axe quand on
         // les donne aussi (page copyobj).
         copie->legendeVisible = false;

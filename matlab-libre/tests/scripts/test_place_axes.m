@@ -208,6 +208,39 @@ ax = axes; plot(ax, 1:3);
 p = uipanel(f);
 c = copyobj(ax, p);
 assert(isequal(c.Parent, p) && numel(c.Children) == 1 && isvalid(ax));
+% Mesurée en pixels, la copie garde sa place, comme un axe qui change de parent.
+clf;
+ax = axes('Units', 'pixels', 'Position', [100 100 200 150]);
+p = uipanel(f, 'Position', [0 0 .5 .5]);
+c = copyobj(ax, p);
+assert(max(abs(c.Position - [100 100 200 150])) < 1e-6);
+assert(max(abs(ax.Position - [100 100 200 150])) < 1e-6);
+
+% Un panneau réduit à rien puis rouvert rend à l'axe sa place en pixels, même
+% écrite entre-temps.
+clf;
+p = uipanel(f, 'Title', 'T', 'Units', 'pixels', 'Position', [10 10 200 200]);
+a = axes(p, 'Units', 'pixels', 'Position', [30 30 100 100]);
+p.Position(4) = 10;
+assert(max(abs(a.Position - [30 30 100 100])) < 1e-6);
+p.Position(4) = 200;
+assert(max(abs(a.Position - [30 30 100 100])) < 1e-6);
+p.Position(4) = 10;
+a.Position = [20 25 50 60];
+p.Position(4) = 200;
+assert(max(abs(a.Position - [20 25 50 60])) < 1e-6);
+
+% Changer la contrainte seule ne déplace rien, ni la boîte ni le contour.
+for dehors = [false true]
+    clf;
+    s = subplot(1, 2, 1); plot(1:3);
+    if dehors, legend('a', 'Location', 'eastoutside'); end
+    boite = s.Position; contour_ = s.OuterPosition;
+    s.PositionConstraint = 'innerposition';
+    assert(max(abs(s.OuterPosition - contour_)) < 1e-9 && max(abs(s.Position - boite)) < 1e-9);
+    s.PositionConstraint = 'outerposition';
+    assert(max(abs(s.OuterPosition - contour_)) < 1e-9 && max(abs(s.Position - boite)) < 1e-9);
+end
 
 % ------------------------------------------------- uiaxes
 % Position et OuterPosition sont le contour, [10 10 400 300] d'office ; la
