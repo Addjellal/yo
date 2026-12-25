@@ -196,6 +196,11 @@ const ModeleApp MODELES[] = {
      {0, 0, 0, 0},
      "BeingDeleted BusyAction Children ContextMenu CreateFcn DeleteFcn HandleVisibility Icon"
      " Interruptible NodeData Parent Tag Text Type UserData"},
+    {GenreControle::AppDate, "", "uidatepicker", "matlab.ui.control.DatePicker",
+     {100, 100, 150, 22},
+     "BackgroundColor DisabledDates DisabledDaysOfWeek DisplayFormat Editable Label Limits"
+     " Placeholder Value ValueChangedFcn" PROPRIETES_TEXTE PROPRIETES_GESTE
+         PROPRIETES_COMMUNES},
     {GenreControle::AppDialogue, "", "uialert", "matlab.ui.dialog.Dialog", {0, 0, 0, 0}, ""},
 };
 
@@ -858,6 +863,8 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
                 return {"CheckedNodes", "SelectedNodes", "CheckedNodesChangedFcn", "Position"};
             return {"SelectedNodes", "SelectionChangedFcn", "Position"};
         case GenreControle::AppNoeud: return {"Text", "Icon", "NodeData"};
+        case GenreControle::AppDate:
+            return {"Value", "DisplayFormat", "Limits", "ValueChangedFcn", "Position"};
         default: return {"Position"};
     }
 }
@@ -1206,6 +1213,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
         return rendre(p ? poigneeControle(f.numero, *p) : poigneeFigure(f.numero));
     }
     if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
+    if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
     if (nom == "Children") {
         // Les onglets, dans l'ordre où ils se présentent.
         return rendre(
@@ -1241,7 +1249,8 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
                            c.genre == GenreControle::AppZoneTexte ||
                            c.genre == GenreControle::AppJauge ||
                            c.genre == GenreControle::AppTableau ||
-                           c.genre == GenreControle::AppArbre;
+                           c.genre == GenreControle::AppArbre ||
+                           c.genre == GenreControle::AppDate;
         return rendre(tripletDe(c.couleurFond, champ ? BLANC : FOND_APP));
     }
     if (nom == "FontColor" || nom == "ForegroundColor")
@@ -1549,6 +1558,7 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     ++c->revision;
     if (c->genre == GenreControle::AppNoeud) signalerArbre(f, identifiant);
     if (c->genre == GenreControle::AppArbre && ecrireArbre(f, identifiant, nom, v)) return;
+    if (c->genre == GenreControle::AppDate && ecrireDate(it, f, *c, nom, v)) return;
     if (nom == "Position" || nom == "InnerPosition" || nom == "OuterPosition") {
         if (estEnfantDeGrille(f, *c))
             lectureSeule(nom, " The grid layout places the object: set its Layout property.");
@@ -2058,6 +2068,7 @@ bool appliquerGeste(Interpreteur& it, Figure& f, Controle& c, const EvenementCon
             c.app.saisieLibre = false;
             return true;
         }
+        case GenreControle::AppDate: return gesteDate(it, c, e);
         default: return false;
     }
 }
@@ -2238,7 +2249,6 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
 
 EvenementControle gesteApp(Interpreteur& it, const Figure& f, const Controle& c,
                            const std::vector<Valeur>& args) {
-    (void)it;
     if (estDansArbre(c.genre)) return gesteArbre(f, c, args);
     EvenementControle e;
     e.figure = f.numero;
@@ -2251,6 +2261,11 @@ EvenementControle gesteApp(Interpreteur& it, const Figure& f, const Controle& c,
         return e;
     }
     const Valeur& v = args[0];
+    if (c.genre == GenreControle::AppDate && v.classe == Classe::Objet) {
+        e.aValeur = true;
+        e.valeur = joursChoisis(it, v);
+        return e;
+    }
     if (c.genre == GenreControle::AppOnglets && estPoigneeControle(v)) {
         e.aValeur = true;
         e.valeur = {v.champ("NumeroControle").scal()};
@@ -2411,6 +2426,7 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             c.app.editable = false;
             break;
         case GenreControle::AppNoeud: c.chaine = {"Tree Node"}; break;
+        case GenreControle::AppDate: preparerDate(c); break;
         default: break;
     }
     return c;
@@ -2420,9 +2436,9 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
 // quelles valeurs sont permises d'abord, la valeur ensuite. MATLAB accepte
 // « uidropdown('Value','b','Items',{'a','b'}) » dans un ordre ou l'autre.
 int rangEcriture(const std::string& nom) {
-    static const char* premiers[] = {"Orientation", "Editable", "Multiselect", "AllowEmpty",
-                                     "Items", "ItemsData", "CharacterLimits", "Limits",
-                                     "LowerLimitInclusive", "UpperLimitInclusive"};
+    static const char* premiers[] = {"Orientation", "DisplayFormat", "Editable", "Multiselect",
+                                     "AllowEmpty", "Items", "ItemsData", "CharacterLimits",
+                                     "Limits", "LowerLimitInclusive", "UpperLimitInclusive"};
     static const char* derniers[] = {"RoundFractionalValues", "Value", "ValueIndex"};
     int rang = 0;
     for (const char* p : premiers) {
@@ -2433,7 +2449,7 @@ int rangEcriture(const std::string& nom) {
         ++rang;
         if (memeNom(nom, p)) return rang + 1;
     }
-    return 11;
+    return 12;
 }
 
 Valeur creerComposant(Interpreteur& it, const std::string& fonction,

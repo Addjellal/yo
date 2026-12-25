@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ChampDate.h"
 #include "CoucheControles.h"
 #include "VueFigure.h"
 #include "WidgetsApp.h"
@@ -213,6 +214,16 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             }, Qt::QueuedConnection);
             return a;
         }
+        case GenreControle::AppDate: {
+            auto* d = new ChampDate(parent);
+            connect(d, &QLineEdit::textEdited, this, modifie);
+            connect(d, &QLineEdit::editingFinished, this, valider);
+            connect(d, &ChampDate::choisi, this, [this, id, ici](double jour) {
+                if (Entree* e = ici()) e->modifie = false;
+                envoyerValeur(id, {jour});
+            });
+            return d;
+        }
         case GenreControle::AppDialogue: {
             auto* b = new BoiteApp(c, parent);
             connect(b, &BoiteApp::repondu, this, [this, id, b](int rang) {
@@ -352,6 +363,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
             break;
         }
         case GenreControle::AppArbre: static_cast<ArbreApp*>(w)->montrer(c, noeuds_); break;
+        case GenreControle::AppDate: static_cast<ChampDate*>(w)->montrer(c); break;
         default:
             break;   // un widget qui se peint lit son Controle tout seul
     }
@@ -382,8 +394,12 @@ void CoucheControles::poserApparenceApp(Entree& e) {
     if (auto* l = qobject_cast<QLabel*>(w)) l->setAlignment(alignement(c));
     auto* toupie = qobject_cast<ToupieApp*>(w);
     if (auto* l = toupie ? toupie->champ() : qobject_cast<QLineEdit*>(w)) {
-        l->setAlignment(alignement(c));
-        l->setPlaceholderText(QString::fromStdString(c.app.indication));
+        // Un champ de date vide rappelle son format : « The watermark in the
+        // running app displays the new format » (page uidatepicker).
+        const bool date = c.genre == GenreControle::AppDate;
+        l->setAlignment(date ? Qt::AlignLeft | Qt::AlignVCenter : alignement(c));
+        l->setPlaceholderText(QString::fromStdString(
+            date && c.app.indication.empty() ? c.app.format : c.app.indication));
         l->setReadOnly(!c.app.editable);
     }
     if (auto* z = qobject_cast<QPlainTextEdit*>(w)) {

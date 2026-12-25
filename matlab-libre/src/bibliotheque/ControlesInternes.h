@@ -120,6 +120,18 @@ int noeudFrere(const Figure& f, int parent, const Valeur& v);
 bool placeAvant(const Valeur& v);
 void rangerNoeud(Figure& f, int identifiant, int frere, bool avant);
 
+
+// --- de DateApp.cpp : « uidatepicker » -------------------------------------
+
+void preparerDate(Controle& c);
+bool lireDate(Interpreteur& it, const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireDate(Interpreteur& it, Figure& f, Controle& c, const std::string& nom,
+                const Valeur& v);
+// Une date tapée ou choisie. Faux si elle ne change rien ou se refuse.
+bool gesteDate(Interpreteur& it, Controle& c, const EvenementControle& e);
+// Les jours que porte V si c'est une date, pour simuler ce geste.
+std::vector<double> joursChoisis(Interpreteur& it, const Valeur& v);
+
 }  // namespace controles
 
 }  // namespace matlibre

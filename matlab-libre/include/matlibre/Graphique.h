@@ -639,7 +639,7 @@ enum class GenreControle {
     AppDeroulante, AppListe, AppCurseur, AppToupie, AppZoneTexte,
     AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
     AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppArbre, AppNoeud,
-    AppDialogue
+    AppDate, AppDialogue
 };
 
 // Une ligne ou une colonne d'un « uigridlayout » : une part de la place
@@ -696,6 +696,10 @@ struct DonneesApp {
     // Un « uitable » : ses cases, colonne après colonne, dans « chaine ».
     int lignesTableau = 0, colonnesTableau = 0;
     std::vector<std::string> nomsColonnes, nomsLignes;
+    // Un « uidatepicker » : les dates (en jours de datenum) et les jours de la
+    // semaine (1 : dimanche) qu'on ne peut pas choisir.
+    std::vector<double> datesExclues;
+    std::vector<int> joursExclus;
     // Un nœud d'« uitree » : son rang parmi ses frères, s'il montre les siens,
     // et sa case (0, 1 quand une partie de ses enfants est cochée, 2). Les
     // nœuds choisis sont dans « valeur » de l'arbre, par leur identifiant.

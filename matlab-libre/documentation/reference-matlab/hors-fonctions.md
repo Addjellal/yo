@@ -1034,7 +1034,7 @@ diffère, ou que ces pages ne disent pas :
 `uispinner`, `uitextarea`, `uiswitch`, `uibuttongroup` avec `uiradiobutton`
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
 `uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
-`uitreenode`, `expand`, `collapse`, `move`, `uialert` et
+`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uialert` et
 `uiconfirm` suivent les pages de MathWorks (R2026b). Ce qui diffère, ou
 que ces pages ne disent pas :
 
@@ -1095,7 +1095,19 @@ que ces pages ne disent pas :
     fois, puis `DoubleClickedFcn` ;
   - le nom de classe d'`InteractionInformation` n'est pas donné
     (`matlab.ui.eventdata.TreeInteraction` ici, à vérifier).
-- **Absents** : le curseur `'range'`, `uidatepicker`,
+- **Date** (`uidatepicker`), ce que sa page ne dit pas :
+  - `DisplayFormat` vaut `'yyyy-MM-dd'` au départ (« The default format
+    depends on the locale of the system ») ;
+  - réduire `Limits` autour d'une date qui n'y tient plus remet `Value` à
+    `NaT` ; écrire une date hors de `Limits` est refusé ; une date de
+    `DisabledDates` s'écrit par programme, seul l'utilisateur ne peut pas
+    la prendre (« not available for selection in the running app ») ;
+  - ce qu'on tape et qui n'est pas une date permise est oublié, la date
+    d'avant revient ; vider le champ choisit `NaT` ;
+  - des nombres séparés se lisent dans l'ordre du format (« accepts
+    delimited numeric values »), sans jour ni mois qui déborde ;
+  - `DisabledDaysOfWeek` ne connaît que les noms anglais des jours.
+- **Absents** : le curseur `'range'`,
   `uicolorpicker`, `uiknob`, `uihyperlink`, `uihtml`, `uiimage`,
   `uitoolbar`, `uimenu`, `uiprogressdlg`, `uistyle` ; `ClickedFcn` et
   `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels,

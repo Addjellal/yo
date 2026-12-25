@@ -339,6 +339,7 @@ if(MATLIBRE_BUREAU)
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/VueFigure.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/CoucheControles.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/CoucheApp.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/ChampDate.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/WidgetsApp.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/BoitesDialogue.cpp
       ${CMAKE_CURRENT_SOURCE_DIR}/src/bureau/Moteur.cpp
@@ -381,7 +382,7 @@ if(MATLIBRE_BUREAU)
       add_test(NAME bureau_uifigure COMMAND matlibre_tests_uifigure)
       # La suite, un programme par sujet : ils tournent cote a cote.
       set(MATLIBRE_TESTS_UIFIGURE)
-      foreach(sujet arbre)
+      foreach(sujet arbre date)
         add_executable(matlibre_tests_uifigure_${sujet}
                        ${CMAKE_CURRENT_SOURCE_DIR}/tests/bureau/test_uifigure_${sujet}.cpp)
         target_link_libraries(matlibre_tests_uifigure_${sujet} PRIVATE matlibre_bureau)

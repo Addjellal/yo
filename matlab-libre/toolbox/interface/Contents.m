@@ -20,6 +20,7 @@
 %   uieditfield    - Champ de texte ou de nombre
 %   uitextarea     - Zone de texte à plusieurs lignes
 %   uispinner      - Champ de nombre à deux flèches
+%   uidatepicker   - Champ de date, et son calendrier
 %   uicheckbox     - Case à cocher
 %   uiradiobutton  - Bouton radio
 %   uitogglebutton - Bouton bascule
