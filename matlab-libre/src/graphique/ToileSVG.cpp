@@ -259,6 +259,31 @@ std::vector<CadreAxe> cadresFigure(const Figure& figure) {
     return cadres;
 }
 
+bool cadreDeLAxe(const Figure& figure, const Axes& a, CadreAxe& cadre) {
+    auto chercher = [&](const Figure& f) {
+        for (const CadreAxe& c : cadresFigure(f))
+            if (c.identifiant == a.identifiant) {
+                cadre = c;
+                return true;
+            }
+        return false;
+    };
+    if (chercher(figure)) return true;
+    if (!a.conteneur) return false;
+    Figure montree = figure;
+    auto controle = [&](int id) {
+        return std::find_if(montree.controles.begin(), montree.controles.end(),
+                            [&](const Controle& c) { return c.identifiant == id; });
+    };
+    for (auto c = controle(a.conteneur); c != montree.controles.end(); c = controle(c->parent)) {
+        c->visible = true;
+        const auto mere = controle(c->parent);
+        if (mere != montree.controles.end() && mere->genre == GenreControle::AppOnglets)
+            mere->selection = c->identifiant;
+    }
+    return chercher(montree);
+}
+
 PlaceAxe placeAxe(const Figure& figure, const Axes& a) {
     return dessin::disposerAxe(figure, a, ToileMuette(), figure.largeur, figure.hauteur).place;
 }

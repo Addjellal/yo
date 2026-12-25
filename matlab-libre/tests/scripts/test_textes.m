@@ -101,6 +101,30 @@ refus = false;
 try, yline(2, 'Layer', 'milieu'); catch, refus = true; end
 assert(refus);
 
+% --- Dans un panneau caché, un texte se mesure comme une fois montré ---------------------
+f = figure; p = uipanel(f); a = axes(p); xlim(a, [0 10]);
+essais = cell(1, 2);
+for vu = [true false]
+    p.Visible = vu;
+    t = text(a, 5, 0.5, 'x');
+    e = t.Extent;
+    t.Units = 'normalized';
+    u = text(a, .5, .5, 'x', 'FontUnits', 'normalized', 'FontSize', 0.1);
+    u.FontUnits = 'points';
+    essais{2 - vu} = [e, t.Position, u.FontSize];
+end
+assert(max(abs(essais{1} - essais{2})) < 1e-9 && essais{1}(3) > 0);
+assert(abs(essais{1}(5) - 0.5) < 1e-9 && essais{1}(end) > 5);
+close(f);
+
+% --- La couleur posée l'emporte sur SeriesIndex (page Text Properties) --------------------
+figure; axes;
+t = text(1, 1, 'a', 'Color', 'r'); t.SeriesIndex = 2;
+assert(isequal(t.Color, [1 0 0]) && t.SeriesIndex == 2);
+u = text(1, 1, 'b'); u.SeriesIndex = 2;
+assert(max(abs(u.Color - [0.8510 0.3255 0.0980])) < 1e-3);
+close
+
 % --- Une copie garde l'aspect -------------------------------------------------------------
 t = text(5, 5, 'copie', 'FontAngle', 'italic', 'Rotation', 45, 'Margin', 7);
 figure; autre = axes; u = copyobj(t, autre);

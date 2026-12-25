@@ -90,9 +90,9 @@ double pointsParUnite(const std::string& unite, const Figure& f, const Axes& a) 
     if (unite == "inches") return 72;
     if (unite == "centimeters") return 72 / 2.54;
     if (unite == "pixels") return 0.75;
-    if (unite == "normalized")
-        for (const CadreAxe& c : cadresFigure(f))
-            if (c.identifiant == a.identifiant && c.bas > c.haut) return 0.75 * (c.bas - c.haut);
+    CadreAxe cadre;
+    if (unite == "normalized" && cadreDeLAxe(f, a, cadre) && cadre.bas > cadre.haut)
+        return 0.75 * (cadre.bas - cadre.haut);
     return 1;
 }
 
@@ -237,7 +237,7 @@ bool lireTextePose(const Figure& f, const Axes& a, const Serie& s, const std::st
     if (n == "units") { sortie = Valeur::texte(s.aspect.unites); return true; }
     if (n == "extent") {
         double e[4];
-        if (!etendueTextePose(f, a, s, e)) return false;
+        if (!etendueTextePose(f, a, s, e)) std::fill(e, e + 4, 0.0);
         sortie = Valeur::ligne({e[0], e[1], e[2], e[3]});
         return true;
     }

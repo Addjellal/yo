@@ -1210,14 +1210,7 @@ namespace {
 // L'axe A tel que le dessin le pose, et l'ancre du texte S en pixels.
 bool ancrePosee(const Figure& figure, const Axes& a, const Serie& s, CadreAxe& cadre,
                 double boite[4], double& px, double& py) {
-    if (s.x.empty() || s.y.empty()) return false;
-    bool vu = false;
-    for (const CadreAxe& c : cadresFigure(figure))
-        if (c.identifiant == a.identifiant) {
-            cadre = c;
-            vu = true;
-        }
-    if (!vu) return false;
+    if (s.x.empty() || s.y.empty() || !cadreDeLAxe(figure, a, cadre)) return false;
     boite[0] = cadre.gauche;
     boite[1] = cadre.haut;
     boite[2] = cadre.droite;
