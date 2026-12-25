@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
               "'cell', [1 2; 3 3]);"
               "addStyle(t, uistyle('Interpreter', 'tex'), 'cell', [1 1; 2 1]);"
               "addStyle(t, uistyle('Interpreter', 'html'), 'row', 4);"
-              "addStyle(t, uistyle('Icon', 'warning', 'IconAlignment', 'rightmargin'), "
+              "addStyle(t, uistyle('Icon', 'info', 'IconAlignment', 'rightmargin'), "
               "'cell', [2 2]);"
               "a = uitree(f, 'Tag', 'a', 'Position', [10 10 200 180]);"
               "n1 = uitreenode(a, 'Text', 'Fruits'); n2 = uitreenode(n1, 'Text', 'Banane');"
@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
     auto* l = qobject_cast<QListWidget*>(Banc::widget(f, "l"));
     auto* d = qobject_cast<QComboBox*>(Banc::widget(f, "d"));
     if (!t || !a || !l || !d) return 1;
-    Banc::attendre([&] { return t->styleCase(1, 1).icone == "warning"; });
+    Banc::attendre([&] { return t->styleCase(1, 1).icone == "info"; });
 
     b.verifier(fond(t, zone(t, 0, 0), Qt::cyan) && fond(t, zone(t, 1, 0), Qt::yellow) &&
                    fond(t, zone(t, 1, 2), Qt::yellow) && !fond(t, zone(t, 0, 1), Qt::cyan),
@@ -100,7 +100,9 @@ int main(int argc, char** argv) {
     b.verifier(points(t->viewport(), bord, Qt::red) == 0, "HorizontalAlignment 'center'");
     QRect marge = zone(t, 1, 1);
     marge.setLeft(marge.right() - 24);
-    b.verifier(points(t->viewport(), marge, Qt::yellow) < marge.width() * marge.height() * 9 / 10,
+    // « info » et non « warning » : le triangle de Qt 6.12 est tout jaune, et
+    // ne se verrait pas sur cette ligne jaune.
+    b.verifier(marge.width() * marge.height() - points(t->viewport(), marge, Qt::yellow) > 50,
                "une icone se range a droite");
 
     // Le TeX et le HTML ne montrent pas leurs signes : leur largeur le dit.
