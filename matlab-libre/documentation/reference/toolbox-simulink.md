@@ -3056,12 +3056,13 @@ MATLIBRE_SL_EDITEUR_MASQUE Ce que l'éditeur de masque lit et range.
   paramètres dans cet ordre, et les réglages, en paires. Ce qu'on ne dit
   pas prend son défaut. MODELE = ...('demasquer',MODELE,BLOC) retire tout.
 
-  [T,REFUS] = MATLIBRE_SL_EDITEUR_MASQUE('verifier',MODELE,SYSTEME,BLOC,
-  REGLAGES,PARAMETRES) essaie sans rien ranger, sur un bloc du SYSTEME,
+  [T,REFUS,JOUE] = MATLIBRE_SL_EDITEUR_MASQUE('verifier',MODELE,SYSTEME,
+  BLOC,REGLAGES,PARAMETRES) essaie sans rien ranger, sur un bloc du SYSTEME,
   chemin dans le MODELE. T dit ce qui ne va pas, et il est vide quand tout
   va ; REFUS est vrai si ce masque ne peut pas se poser, et faux si seule
   une valeur ou le code d'initialisation ne s'évalue pas. Un code qui
-  changerait le modèle n'est pas exécuté.
+  changerait le modèle n'est pas exécuté : JOUE est alors faux, et seules
+  les valeurs sont évaluées.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
@@ -3759,6 +3760,10 @@ MATLIBRE_SL_MASQUE Les masques des sous-systèmes : leurs paramètres, leur espa
   lequel les blocs du SYSTEME, chemin dans le MODELE, évaluent leurs masques,
   et ce système, une fois exécutés les codes qui changent leur bloc ;
   'variablesDe' rend MaskWSVariables d'un bloc, évalué là où il est.
+
+  MATLIBRE_SL_MASQUE('verifierNom',BLOC,NOM) refuse le nom d'un paramètre
+  de masque que le bloc porte déjà, et ('verifierPromu',BLOC,DESIGNATION) un
+  paramètre à promouvoir qu'il n'a pas.
 
   Une valeur qui contient « | » s'écrit « \| » dans MaskValueString.
 

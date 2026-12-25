@@ -12,12 +12,13 @@ function varargout = matlibre_sl_editeur_masque(action, modele, varargin)
 %   paramètres dans cet ordre, et les réglages, en paires. Ce qu'on ne dit
 %   pas prend son défaut. MODELE = ...('demasquer',MODELE,BLOC) retire tout.
 %
-%   [T,REFUS] = MATLIBRE_SL_EDITEUR_MASQUE('verifier',MODELE,SYSTEME,BLOC,
-%   REGLAGES,PARAMETRES) essaie sans rien ranger, sur un bloc du SYSTEME,
+%   [T,REFUS,JOUE] = MATLIBRE_SL_EDITEUR_MASQUE('verifier',MODELE,SYSTEME,
+%   BLOC,REGLAGES,PARAMETRES) essaie sans rien ranger, sur un bloc du SYSTEME,
 %   chemin dans le MODELE. T dit ce qui ne va pas, et il est vide quand tout
 %   va ; REFUS est vrai si ce masque ne peut pas se poser, et faux si seule
 %   une valeur ou le code d'initialisation ne s'évalue pas. Un code qui
-%   changerait le modèle n'est pas exécuté.
+%   changerait le modèle n'est pas exécuté : JOUE est alors faux, et seules
+%   les valeurs sont évaluées.
 %
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 %
@@ -31,7 +32,7 @@ function varargout = matlibre_sl_editeur_masque(action, modele, varargin)
 %
 %   Voir aussi SIMULINK.MASK, SIMULINK.MASKPARAMETER, MATLIBRE_SL_MASQUE.
     if strcmp(action, 'verifier')
-        [varargout{1:2}] = verifier(modele, varargin{:});
+        [varargout{1:3}] = verifier(modele, varargin{:});
         return
     end
     k = matlibre_sl_indice(modele, varargin{1});
@@ -85,6 +86,10 @@ function bloc = poser(bloc, reglages, parametres)
     P = repmat(matlibre_sl_masque('parametreVide'), 1, numel(parametres));
     for k = 1:numel(parametres)
         P(k) = parametre(bloc, parametres{k}, k);
+        matlibre_sl_masque('verifierNom', bloc, P(k).Name);
+        if strcmp(P(k).Type, 'promote')
+            cellfun(@(c) matlibre_sl_masque('verifierPromu', bloc, c), P(k).TypeOptions);
+        end
         if any(strcmp({P(1:k - 1).Name}, P(k).Name))
             error('Simulink:Masking:DuplicateParameterName', ...
                   'The mask already has a parameter named ''%s''.', P(k).Name);
@@ -141,18 +146,22 @@ function p = parametre(bloc, paires, rang)
     end
 end
 
-function [t, refus] = verifier(modele, systeme, nom, reglages, parametres)
+function [t, refus, joue] = verifier(modele, systeme, nom, reglages, parametres)
     t = '';
     refus = true;
+    joue = true;
     try
         [W, S] = matlibre_sl_masque('contexte', modele, systeme);
         bloc = poser(S.blocs{matlibre_sl_indice(S, nom)}, reglages, parametres);
         refus = false;
-        code = char(matlibre_sl_masque('reglage', bloc, 'MaskInitialization'));
-        if ~matlibre_sl_masque('modifie', code)
-            bloc = rmfield(bloc, intersect(fieldnames(bloc), {'espaceInit'}));
-            matlibre_sl_masque('espace', bloc, W, strjoin({char(modele.nom), nom}, '/'));
+        if matlibre_sl_masque('modifie', ...
+                              char(matlibre_sl_masque('reglage', bloc, 'MaskInitialization')))
+            joue = false;
+            bloc.parametres = rmfield(bloc.parametres, 'MaskInitialization');
         end
+        bloc = rmfield(bloc, intersect(fieldnames(bloc), {'espaceInit'}));
+        etapes = {char(modele.nom), systeme, nom};
+        matlibre_sl_masque('espace', bloc, W, strjoin(etapes(~cellfun(@isempty, etapes)), '/'));
     catch erreur
         t = erreur.message;
     end

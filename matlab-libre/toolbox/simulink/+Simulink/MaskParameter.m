@@ -137,6 +137,9 @@ classdef MaskParameter < handle
                     error('Simulink:Masking:DuplicateParameterName', ...
                           'The mask already has a parameter named ''%s''.', char(v));
                 end
+                if strcmp(nom, 'Name')
+                    matlibre_sl_masque('verifierNom', b, char(v));
+                end
                 P(k) = matlibre_sl_masque('champ', P(k), nom, v);
                 b = matlibre_sl_masque('poserListe', b, P);
             end
