@@ -38,7 +38,7 @@ function H = fimplicit3(fonction, intervalle)
         if min(Z(:)) > 0 || max(Z(:)) < 0
             continue     % la tranche ne rencontre pas la surface
         end
-        [lignes, ~] = contour(X, Y, Z, [0 0]);
+        lignes = contourc(xs, ys, Z, [0 0]);
         segments = matlibre_contour_segments(lignes);
         for s = 1:numel(segments)
             H = plot3(segments{s}(1, :), segments{s}(2, :), ...
