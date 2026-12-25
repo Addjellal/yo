@@ -96,7 +96,7 @@ FONCTION(fnLight) {
     s.identifiant = ++cible.second->prochaineSerie;
     const int identifiant = s.identifiant;
     cible.second->series.push_back(s);
-    Valeur h = poigneeLumiere(cible.first, cible.second->identifiant, identifiant);
+    Valeur h = poigneeTrace(cible.first, *cible.second, identifiant);
     try {
         for (std::size_t i = k; i + 1 < args.size(); i += 2) {
             if (!estTexte(args[i]))
@@ -300,7 +300,7 @@ FONCTION(fnCamlight) {
     s->z = {p[2]};
     s->lumiereLocale = locale;
     if (nargout <= 0) return {};
-    return {poigneeLumiere(cible.first, cible.second->identifiant, lumiere)};
+    return {poigneeTrace(cible.first, *cible.second, lumiere)};
 }
 
 }  // namespace

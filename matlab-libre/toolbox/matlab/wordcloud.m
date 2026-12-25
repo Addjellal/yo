@@ -3,6 +3,7 @@ function h = wordcloud(varargin)
 %   WORDCLOUD(MOTS,TAILLES) place chaque mot, écrit d'autant plus grand
 %   que sa taille est élevée.
 %   WORDCLOUD(TEXTE) compte les mots d'un texte et les place.
+%   WORDCLOUD(FIGURE,...) place les mots dans la figure donnée.
 %   H = WORDCLOUD(...) rend les poignées des textes posés.
 %
 %   Le placement est en spirale : le mot le plus fréquent au centre, les
@@ -39,6 +40,7 @@ function h = wordcloud(varargin)
         polices = repmat((minimale + maximale) / 2, 1, numel(tailles));
     end
 
+    newplot;
     tenu = ishold;
     poignees = [];
     places = zeros(0, 4);          % x, y, demi-largeur, demi-hauteur

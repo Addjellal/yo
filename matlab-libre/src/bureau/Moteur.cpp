@@ -180,12 +180,14 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melanger(h, (std::uint64_t)a->yInverse);
         h = melangerReels(h, {a->azimut, a->elevation, a->zmin, a->zmax, a->yminDroite,
                               a->ymaxDroite});
-        h = melangerReels(h, a->ticksX);
-        h = melangerReels(h, a->ticksY);
+        for (const char axe : {'x', 'y', 'z', 'd'}) {
+            const Graduations& g = graduationsDe(*a, axe);
+            h = melanger(h, (std::uint64_t)(g.placesImposees + 2 * g.textesImposes));
+            h = melangerReels(h, g.places);
+            for (const auto& e : g.textes) h = melangerTexte(h, e);
+        }
         h = melanger(h, (std::uint64_t)a->legendeVisible);
         for (const auto& e : a->legende) h = melangerTexte(h, e);
-        for (const auto& e : a->etiquettesTicksX) h = melangerTexte(h, e);
-        for (const auto& e : a->etiquettesTicksY) h = melangerTexte(h, e);
         for (const auto& s : a->series) {
             h = melanger(h, (std::uint64_t)s.genre);
             h = melangerTexte(h, s.couleur);
@@ -207,11 +209,26 @@ std::uint64_t empreinteFigure(const Figure& f) {
             h = melangerTexte(h, s.eclairageAretes);
             h = melangerTexte(h, s.eclairageDos);
             h = melanger(h, (std::uint64_t)s.lumiereLocale);
-            h = melanger(h, (std::uint64_t)s.visible);
+            h = melanger(h, (std::uint64_t)(s.visible + 2 * s.compteLimites +
+                                            4 * s.horsLegende));
             h = melangerReels(h, {s.opacite, s.forceAmbiante, s.forceDiffuse,
                                   s.forceSpeculaire, s.exposantSpeculaire,
                                   s.reflexionSpeculaire, s.couleurLumiere[0],
                                   s.couleurLumiere[1], s.couleurLumiere[2]});
+            // Les objets composés : barres, histogrammes, barres d'erreur.
+            h = melanger(h, (std::uint64_t)(s.empilees + 2 * s.couchees + 4 * s.contourSeul +
+                                            8 * s.facesVides + 16 * s.bordImpose));
+            h = melangerReels(h, {s.pied, s.largeurBarre, s.tailleCapuchon, s.tailleMarqueur});
+            h = melangerReels(h, s.basesBarres);
+            h = melangerReels(h, s.bordsClasses);
+            for (const auto& e : s.ecarts) h = melangerReels(h, e);
+            h = melangerReels(h, s.valeursCouleurPoints);
+            const std::size_t pasCouleurs = 1 + s.couleursPoints.size() / 512;
+            for (std::size_t k = 0; k < s.couleursPoints.size(); k += pasCouleurs)
+                h = melangerTexte(h, s.couleursPoints[k]);
+            h = melangerReels(h, s.airesPoints);
+            h = melangerTexte(h, s.couleurFaceMarqueur);
+            h = melangerTexte(h, s.couleurBordMarqueur);
             h = melangerReels(h, s.normalesSommets);
             h = melangerReels(h, s.valeursSommets);
             // Les bulles de données : en poser une, la déplacer, la changer.
@@ -1410,7 +1427,12 @@ void Moteur::publierFigures() {
                 }
                 auto copie = std::make_shared<Axes>(*a);
                 copie->donneesUtilisateur = Valeur::vide();
-                for (auto& s : copie->series) s.donneesUtilisateur = Valeur::vide();
+                copie->communes = Communes();
+                for (auto& s : copie->series) {
+                    s.donneesUtilisateur = Valeur::vide();
+                    s.communes = Communes();
+                    s.propres.clear();
+                }
                 f.figure.axes.push_back(copie);
             }
         }

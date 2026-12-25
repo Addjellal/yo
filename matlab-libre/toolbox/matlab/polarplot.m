@@ -15,6 +15,8 @@ function H = polarplot(theta, rho, varargin)
 %   servent de graduations. La lecture est la même ; ce qui manque est
 %   la graduation angulaire en degrés autour du cadre.
 %
+%   POLARPLOT(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      theta = linspace(0, 2*pi, 400);
 %      polarplot(theta, 1 + cos(theta));       % la cardioide
@@ -25,7 +27,7 @@ function H = polarplot(theta, rho, varargin)
     rho = rho(:);
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
         matlibre_grille_polaire(max(abs(rho)));
     end
     hold('on');

@@ -96,7 +96,7 @@ function H = boxplot(y, groupe, varargin)
     horizontal = strncmp(orientation, 'horiz', 5);
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
     end
     hold('on');
     largeur = 0.35;

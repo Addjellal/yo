@@ -260,7 +260,9 @@ void appliquerMiseAJour(Interpreteur& it, Figure& f, int axe, Serie& s, BulleDon
     auto rappel = f.valeursInterface->autres.find("DataCursorUpdateFcn");
     if (rappel == f.valeursInterface->autres.end() || rappel->second.estVide()) return;
     Valeur info = Valeur::structureVide();
-    info.poserChamp("Target", poigneeLigne(f.numero, axe, s.identifiant));
+    for (const auto& a : f.axes)
+        if (a && a->identifiant == axe)
+            info.poserChamp("Target", poigneeTrace(f.numero, *a, s.identifiant));
     info.poserChamp("Position", positionBulle(s, b));
     const int identifiantSerie = s.identifiant, identifiantBulle = b.identifiant;
     const int numero = f.numero;
@@ -317,7 +319,7 @@ bool lireBulle(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     else if (memeNom(nom, "Type")) sortie = Valeur::texte("datatip");
     else if (memeNom(nom, "Tag")) sortie = Valeur::texte(b.etiquette);
     else if (memeNom(nom, "UserData")) sortie = b.donneesUtilisateur;
-    else if (memeNom(nom, "Parent")) sortie = poigneeLigne(d.figure, d.axe->identifiant,
+    else if (memeNom(nom, "Parent")) sortie = poigneeTrace(d.figure, *d.axe,
                                                            s.identifiant);
     else if (memeNom(nom, "Children")) sortie = Valeur::vide();
     else if (memeNom(nom, "Content")) {
@@ -712,7 +714,7 @@ FONCTION(fnGetCursorInfo) {
         if (a)
             for (const auto& s : a->series)
                 for (const auto& b : s.bulles)
-                    elements.push_back({poigneeLigne(f->numero, a->identifiant, s.identifiant),
+                    elements.push_back({poigneeTrace(f->numero, *a, s.identifiant),
                                         positionBulle(s, b), (double)b.indice + 1});
     Valeur info = Valeur::structureVide();
     if (elements.empty()) {

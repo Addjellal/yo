@@ -61,25 +61,31 @@ ANIMATEDLINE  Courbe qui grandit point par point.
 ## `area`
 
 ```
-AREA  Aire sous une courbe.
-    AREA(Y) trace Y et remplit la surface entre la courbe et l'axe des
-    zéros. AREA(X,Y) place les points en X.
-
-    AREA(...,STYLE) prend une chaîne de style, comme PLOT : la couleur
-    sert au trait et au remplissage, qui est translucide.
+AREA  Aires empilées sous des courbes.
+    AREA(Y) remplit la surface entre la courbe Y et la ligne de base. Pour
+    une matrice, une aire par colonne, chacune posée sur la précédente.
+    AREA(X,Y) place les points en X, un vecteur ou une matrice de la taille
+    de Y ; des abscisses en désordre sont triées.
+    AREA(...,BASE) met la ligne de base à la hauteur BASE (0 par défaut).
+    AREA(...,NOM,VALEUR) règle les objets : 'FaceColor', 'EdgeColor',
+    'FaceAlpha', 'LineStyle', 'LineWidth'...
+    A = AREA(...) rend un objet Area par colonne. A(k).YData est la colonne
+    telle qu'on l'a donnée, sans ce qui est dessous.
 
     Syntaxe
        area(y)
        area(x,y)
-       area(x,y,style)
+       area(___,base)
+       area(___,nom,valeur)
+       a = area(___)
 
     Exemples
        figure
        area(1:5, [1 3 2 4 3]);
        title('surface sous la courbe');
-       close
-       figure
-       area([1 3 2], 'r');
+       a = area([1 5 3; 3 2 7; 1 5 3; 2 6 1], -4);
+       numel(a)                        % 3
+       a(2).FaceColor = [0.2 0.6 0.5];
        close
 
     Voir aussi PLOT, BAR, FILL, STAIRS.
@@ -131,7 +137,8 @@ AXIS  Bornes et proportions des axes.
     AXIS IMAGE fait de même, la boîte serrée sur les données.
     AXIS SQUARE rend la boîte des axes carrée.
     AXIS TIGHT serre les bornes sur les données.
-    AXIS OFF / AXIS ON cache ou montre les axes.
+    AXIS OFF / AXIS ON cache ou montre les axes, comme AXIS(FALSE) et
+    AXIS(TRUE) ; c'est la propriété Visible de l'axe.
     V = AXIS rend les bornes courantes.
 
     Syntaxe
@@ -154,23 +161,35 @@ AXIS  Bornes et proportions des axes.
 
 ```
 BAR  Diagramme en barres.
-    BAR(Y) trace une barre par élément de Y.
+    BAR(Y) trace une barre par élément de Y ; pour une matrice, un groupe
+    par ligne et une couleur par colonne.
     BAR(X,Y) place les barres aux abscisses X.
     BAR(...,LARGEUR) règle la largeur relative des barres (0.8 par défaut).
+    BAR(...,'stacked') empile les barres d'un groupe au lieu de les ranger
+    côte à côte.
+    BAR(...,NOM,VALEUR) règle les objets : 'FaceColor', 'EdgeColor',
+    'BarWidth', 'BaseValue', 'FaceAlpha'... Avec 'FaceColor','flat', chaque
+    ligne de CData colore une barre.
+    B = BAR(...) rend un objet Bar par colonne ; XEndPoints et YEndPoints
+    sont les bouts de ses barres.
 
     Syntaxe
        bar(y)
        bar(x,y)
        bar(___,largeur)
+       bar(___,'stacked')
+       b = bar(___)
 
     Exemples
 
        bar([3 7 2 9]);
        bar(2000:2004, [12 19 7 15 22]);
-       x = 1:5;  y = rand(1,5);
-       bar(x, y, 0.4);
+       b = bar([3 5; 1 4], 'stacked');
+       b(2).YEndPoints                 % [8 5]
+       b = bar(1:3, 'FaceColor', 'flat');
+       b.CData(2,:) = [1 0 0];         % la deuxième en rouge
 
-    Voir aussi HISTOGRAM, STEM, STAIRS, PLOT.
+    Voir aussi BARH, HISTOGRAM, STEM, STAIRS, PLOT.
 ```
 
 ## `box`
@@ -244,25 +263,30 @@ CAXIS  Bornes de la palette des couleurs (nom ancien de CLIM).
 
 ```
 CLA  Vide l'axe courant.
-    CLA efface les courbes, le titre, les étiquettes, la légende et les
-    graduations imposées de l'axe courant, sans toucher aux autres axes de
-    la figure ni à la figure elle-même. C'est ce qu'il faut pour redessiner
-    une case d'un SUBPLOT.
+    CLA efface les tracés de l'axe courant et garde le reste : son titre,
+    ses étiquettes, ses limites et ses autres réglages. Le tracé suivant
+    reprend la première couleur. Sous YYAXIS, seul le côté actif se vide.
+    CLA RESET efface les tracés et rend aussi à l'axe ses réglages par
+    défaut, sauf sa place et son unité.
+    CLA(AX) et CLA(AX,'reset') visent l'axe AX au lieu de l'axe courant.
 
     CLF, lui, vide toute la figure ; CLOSE la ferme.
 
     Syntaxe
        cla
+       cla reset
        cla(ax)
+       cla(ax,'reset')
 
     Exemples
        figure
-       subplot(1, 2, 1); plot(1:10); title('a effacer');
-       subplot(1, 2, 2); plot(10:-1:1); title('a garder');
-       subplot(1, 2, 1); cla;
+       plot(1:10); title('mesures');
+       cla                      % la courbe part, le titre reste
+       plot(10:-1:1);           % le titre part : hold est à off
+       cla reset
        close
 
-    Voir aussi CLF, CLOSE, HOLD, SUBPLOT.
+    Voir aussi CLF, CLOSE, HOLD, NEWPLOT, SUBPLOT.
 ```
 
 ## `clearpoints`
@@ -290,9 +314,14 @@ CLEARPOINTS  Vide une ligne animée.
 CLF  Efface la figure courante.
     CLF vide la figure courante de ses axes et de ses courbes, sans la
     fermer : elle reste sans axe jusqu'au tracé suivant.
+    CLF RESET rend aussi à la figure ses réglages par défaut (son nom, sa
+    couleur, sa palette...), sauf sa place et sa taille.
+    CLF(F) vide la figure F.
 
     Syntaxe
        clf
+       clf reset
+       clf(f)
 
     Exemples
        plot(1:10);
@@ -446,7 +475,7 @@ COLORORDER  Ordre des couleurs des courbes.
 
 ```
 CONTOUR  Lignes de niveau.
-    CONTOUR(Z) trace les lignes de niveau de Z, à neuf niveaux répartis
+    CONTOUR(Z) trace les lignes de niveau de Z, à des niveaux ronds choisis
     entre le minimum et le maximum.
     CONTOUR(X,Y,Z) les place aux coordonnées (X,Y). X et Y sont des
     vecteurs, ou les grilles que rend MESHGRID.
@@ -455,8 +484,11 @@ CONTOUR  Lignes de niveau.
     niveau s'écrit deux fois : CONTOUR(Z,[0 0]) trace la seule courbe
     Z = 0.
     CONTOUR(...,STYLE) prend une chaîne de style, comme PLOT.
+    CONTOUR(...,NOM,VALEUR) règle l'objet : 'LineWidth', 'LevelList',
+    'LevelStep', 'ShowText' ('on' écrit chaque niveau sur sa ligne)...
     C = CONTOUR(...) rend la matrice des contours ; [C,H] = CONTOUR(...)
-    rend en outre les poignées des courbes.
+    rend en outre l'objet Contour, un seul pour toutes les lignes. Changer
+    H.LevelList ou H.ZData refait les lignes.
 
     Les courbes sont extraites par « marching squares » : dans chaque
     maille, la ligne coupe les arêtes où Z passe de part et d'autre du
@@ -486,6 +518,9 @@ CONTOUR  Lignes de niveau.
        clabel(C);                        % les niveaux ecrits sur les courbes
 
        contour(X, Y, X.^2 + Y.^2, [1 4 9]);   % trois cercles
+
+       [~, h] = contour(peaks, 'ShowText', 'on');
+       h.LevelList                       % -6:2:8
 
     Voir aussi CONTOURF, CONTOUR3, CONTOURC, CLABEL, SURF, MESH, PCOLOR.
 ```
@@ -563,7 +598,7 @@ CONTOURF  Lignes de niveau, sur fond coloré.
     CONTOURF(X,Y,Z), CONTOURF(...,N) et CONTOURF(...,NIVEAUX) suivent la
     même règle que CONTOUR.
     C = CONTOURF(...) rend la matrice des contours ;
-    [C,H] = CONTOURF(...) rend en outre les poignées.
+    [C,H] = CONTOURF(...) rend en outre l'objet Contour.
 
     MATLAB remplit chaque bande entre deux niveaux d'une couleur unie.
     MatLibre pose le champ coloré continu, puis les lignes par-dessus :
@@ -762,24 +797,35 @@ FIGURE  Crée une fenêtre de figure, ou en active une.
 ## `fill`
 
 ```
-FILL  Polygone rempli.
+FILL  Polygones remplis.
     FILL(X,Y,C) trace le polygone dont les sommets sont les points (X,Y),
-    le referme et le remplit de la couleur C — une lettre de couleur,
-    comme dans PLOT.
+    le referme et le remplit. Pour des matrices X et Y, un polygone par
+    colonne. C est une couleur pour tous — un nom, un triplet RVB —, une
+    valeur par polygone ou une valeur par sommet, que la palette traduit ;
+    un polygone aux sommets de valeurs différentes prend ici une seule
+    couleur, celle de leur moyenne.
+    FILL(X1,Y1,C1,X2,Y2,C2,...) en trace plusieurs.
+    FILL(...,NOM,VALEUR) règle les objets ; P = FILL(...) les rend, un Patch
+    par polygone.
 
     C'est ce qu'il faut pour marquer une zone, un domaine admissible, un
     intervalle de confiance.
 
     Syntaxe
-       fill(x,y,couleur)
+       fill(x,y,c)
+       fill(x1,y1,c1,___,xn,yn,cn)
+       fill(___,nom,valeur)
+       p = fill(___)
 
     Exemples
        figure
        fill([0 1 1 0], [0 0 1 1], 'b');       % un carre
+       p = fill([2 0; 2 0; 4 4], [0 2; 1 4; 0 2], [1; 0]);
+       numel(p)                               % 2
        close
        figure
        t = linspace(0, 2*pi, 60);
-       fill(cos(t), sin(t), 'r');             % un disque
+       fill(cos(t), sin(t), 'r', 'FaceAlpha', 0.3);   % un disque
        axis equal
        close
 
@@ -821,8 +867,8 @@ GCA  Poignée des axes courants.
     l'axe courant sans en créer, GET(GCF,'CurrentAxes'), vide sans axe.
 
     Propriétés réglables : XTick, YTick, XTickLabel, YTickLabel, XLim,
-    YLim, XScale, YScale, XGrid, YGrid, Box, FontSize, Title, XLabel,
-    YLabel.
+    YLim, XScale, YScale, XGrid, YGrid, Box, Visible, FontSize, Title,
+    XLabel, YLabel.
 
     Une poignée n'est pas une copie : deux poignées du même axe le
     modifient toutes deux.
@@ -1039,27 +1085,6 @@ GROOT  La racine de l'arbre graphique.
     Voir aussi FIGURE, GCF, GET, SET.
 ```
 
-## `hist`
-
-```
-HIST  Histogramme, forme historique.
-    HIST(X) trace l'histogramme de X en dix classes.
-    [N,C] = HIST(X) rend les effectifs et les centres, sans tracer.
-    HISTOGRAM lui est préférée dans du code neuf.
-
-    Syntaxe
-       hist(x)
-       [n,c] = hist(x)
-       [n,c] = hist(x,nbClasses)
-
-    Exemples
-       [n, c] = hist([1 2 2 3 3 3], 3);
-       sum(n)                             % 6
-       numel(c)                           % 3
-
-    Voir aussi HISTOGRAM, HISTCOUNTS, HISTC, BAR.
-```
-
 ## `histogram`
 
 ```
@@ -1067,16 +1092,29 @@ HISTOGRAM  Histogramme des données.
     HISTOGRAM(X) répartit X en classes choisies automatiquement.
     HISTOGRAM(X,N) demande N classes.
     HISTOGRAM(X,BORDS) impose les bords des classes.
+    HISTOGRAM('BinEdges',BORDS,'BinCounts',N) trace des effectifs comptés.
+    HISTOGRAM(...,NOM,VALEUR) règle l'objet : 'BinWidth', 'BinLimits',
+    'BinMethod', 'Normalization' (voir HISTCOUNTS), 'DisplayStyle' ('bar' ou
+    'stairs', le contour seul), 'Orientation', 'FaceColor', 'EdgeColor',
+    'FaceAlpha'...
+    H = HISTOGRAM(...) rend l'objet : H.Values, H.NumBins, H.BinEdges...
+    Changer ses classes recompte les données.
 
     Syntaxe
        histogram(x)
        histogram(x,n)
        histogram(x,bords)
+       histogram(___,nom,valeur)
+       h = histogram(___)
 
     Exemples
        histogram(randn(1,10000), 50);
+       h = histogram([2 3 5 7 11 13 17 19 23 29], 6);
+       h.Values                        % [2 2 2 2 1 1]
+       h.BinWidth = 10;
+       h.BinEdges                      % [0 10 20 30]
 
-    Voir aussi HISTCOUNTS, BAR, MEAN, STD.
+    Voir aussi HISTCOUNTS, HISTOGRAM2, MOREBINS, FEWERBINS, BAR, MEAN, STD.
 ```
 
 ## `hold`
@@ -1084,8 +1122,12 @@ HISTOGRAM  Histogramme des données.
 ```
 HOLD  Conserve ou efface le tracé précédent.
     HOLD ON conserve le tracé courant : les tracés suivants s'y ajoutent.
-    HOLD OFF efface avant chaque nouveau tracé — c'est l'état par défaut.
+    HOLD OFF, l'état par défaut : chaque nouveau tracé efface le précédent
+    et rend à l'axe ses réglages par défaut. Le titre, les étiquettes, les
+    limites, la grille se donnent donc après le tracé, ou sous HOLD ON.
     HOLD bascule d'un état à l'autre.
+    La propriété NextPlot de l'axe dit la même chose : 'add' ou 'replace' ;
+    'replacechildren' n'efface que les tracés et garde les réglages.
     Si la figure n'a pas d'axe, HOLD en crée un.
 
     Syntaxe
@@ -1100,7 +1142,7 @@ HOLD  Conserve ou efface le tracé précédent.
        y1 = sin(x);  y2 = cos(x);
        plot(x, y1); hold on; plot(x, y2); hold off
 
-    Voir aussi PLOT, FIGURE, CLA.
+    Voir aussi PLOT, FIGURE, CLA, NEWPLOT.
 ```
 
 ## `image`
@@ -1260,12 +1302,20 @@ LINE  Ajoute une courbe sans effacer ce qui est tracé.
     tracé de bas niveau, celui qu'on emploie pour ajouter un repère à une
     figure déjà faite.
 
-    LINE(X,Y,'Nom',valeur) accepte 'Color', 'LineWidth', 'LineStyle' et
-    'Marker'.
+    LINE(X,Y,Z) la trace dans l'espace. Si X ou Y est une matrice, il
+    trace une courbe par colonne. LINE seul va de (0,0) à (1,1).
+    LINE(...,'Nom',valeur) règle les propriétés de la courbe : 'Color',
+    'LineWidth', 'LineStyle', 'Marker'... Les données peuvent venir ainsi :
+    LINE('XData',X,'YData',Y).
+    LINE(AX,...) trace dans l'axe AX. P = LINE(...) rend les courbes.
 
     Syntaxe
+       line
        line(x,y)
-       line(x,y,'Nom',valeur,...)
+       line(x,y,z)
+       line(___,'Nom',valeur,...)
+       line(ax,___)
+       p = line(___)
 
     Exemples
        figure
@@ -1350,6 +1400,12 @@ MATERIAL  Façon dont les surfaces renvoient la lumière.
     Voir aussi LIGHT, LIGHTING, CAMLIGHT.
 ```
 
+## `matlibre_copier`
+
+```
+matlibre_copier  Copie un objet graphique dans un parent.
+```
+
 ## `matlibre_cote_axe`
 
 ```
@@ -1372,6 +1428,24 @@ matlibre_getframe  Les pixels d'une figure ou d'un axe (interne a GETFRAME).
 
 ```
 matlibre_lien  Enregistre un lien de linkprop.
+```
+
+## `matlibre_lire_trace`
+
+```
+matlibre_lire_trace  Donnees, style et paires d'un trace.
+```
+
+## `matlibre_nouveau_trace`
+
+```
+matlibre_nouveau_trace  Prepare l'axe courant a un trace.
+```
+
+## `matlibre_objet`
+
+```
+matlibre_objet  Cree un ErrorBar, un Quiver, un Rectangle ou un Stem.
 ```
 
 ## `matlibre_outil_souris`
@@ -1419,6 +1493,12 @@ MATLIBRE_PATCH  Faces d'un patch, sans effacer le tracé.
 
 ```
 matlibre_region  Une bande a travers l'axe (interne a XREGION et YREGION).
+```
+
+## `matlibre_sorte`
+
+```
+matlibre_sorte  Donne sa classe a un objet trace.
 ```
 
 ## `matlibre_svg`
@@ -1500,7 +1580,8 @@ PLOT  Trace des courbes en deux dimensions.
     PLOT(...,'Nom',Valeur) règle 'LineWidth', 'Color', 'DisplayName'.
     PLOT(AX,...) trace dans l'axe AX au lieu de l'axe courant ; AX ne
     devient pas l'axe courant. Même règle pour SURF, MESH, SCATTER, HOLD,
-    GRID, AXIS, CLA, XTICKS, XTICKLABELS et les autres tracés.
+    GRID, AXIS, CLA, XTICKS, XTICKLABELS et les autres tracés. La paire
+    PLOT(...,'Parent',AX) fait de même.
 
     Le style est une chaîne : une couleur (b r g c m y k w), un style de
     trait (- -- : -.) et un marqueur (o + * . x s d), dans n'importe quel
@@ -1793,7 +1874,12 @@ STAIRS  Trace en escalier.
 ```
 STEM  Trace un signal discret : une tige et un cercle par échantillon.
     STEM(Y) trace Y en fonction de son indice.
-    STEM(X,Y) trace Y en fonction de X.
+    STEM(X,Y) trace Y en fonction de X. Une matrice donne une suite par
+    colonne.
+    STEM(...,'filled') remplit les cercles.
+    STEM(...,STYLE) prend une chaîne de style ; STEM(...,NOM,VALEUR) règle
+    l'objet, dont 'BaseValue', la hauteur d'où partent les tiges.
+    H = STEM(...) rend un objet Stem par suite.
 
     C'est le tracé naturel d'une suite : on voit les échantillons, pas une
     courbe continue qui n'existe pas entre eux.
@@ -1801,13 +1887,16 @@ STEM  Trace un signal discret : une tige et un cercle par échantillon.
     Syntaxe
        stem(y)
        stem(x,y)
+       stem(___,'filled')
        stem(___,style)
+       h = stem(___)
 
     Exemples
        n = 0:20;
-       stem(n, 0.9.^n);
+       h = stem(n, 0.9.^n, 'filled');
+       h.BaseValue = 0.5;
 
-    Voir aussi PLOT, STAIRS, BAR.
+    Voir aussi STEM3, PLOT, STAIRS, BAR.
 ```
 
 ## `subplot`
@@ -2045,19 +2134,26 @@ XLINE  Droite verticale sur toute la hauteur de l'axe.
 
 ```
 XTICKLABELS  Étiquettes des graduations en abscisse.
-    XTICKLABELS(C) écrit les textes de C sous les graduations, dans
-    l'ordre, au lieu des nombres. C est un tableau de cellules de chaînes.
+    XTICKLABELS(C) écrit les textes de C sous les graduations, dans l'ordre,
+    au lieu des nombres. C est une cellule de textes ou un tableau de
+    chaînes. Les graduations sont alors figées ; celles qui n'ont pas reçu
+    d'étiquette en ont une vide. XTICKLABELS({}) n'en montre aucune.
 
-    XTICKLABELS sans argument les rend. XTICKLABELS('auto') rend les
-    nombres.
+    XTICKLABELS sans argument rend les étiquettes montrées, une par ligne
+    d'une cellule. XTICKLABELS('auto') rend les nombres, XTICKLABELS('manual')
+    fige les étiquettes, XTICKLABELS('mode') dit lequel est en cours.
 
     Les étiquettes vont avec les graduations : poser les unes sans les
     autres donne un axe qui ment. On écrit donc XTICKS puis XTICKLABELS.
+
+    Par la propriété, AX.XTICKLABEL = C, les étiquettes se répètent s'il en
+    manque.
 
     Syntaxe
        xticklabels(c)
        c = xticklabels
        xticklabels('auto')
+       m = xticklabels('mode')
        xticklabels(ax,___)
 
     Exemples
@@ -2066,6 +2162,7 @@ XTICKLABELS  Étiquettes des graduations en abscisse.
        xticks([1 2 3]);
        xticklabels({'lundi', 'mardi', 'mercredi'});
        numel(xticklabels)              % 3
+       xticklabels('mode')             % 'manual'
        close
 
     Voir aussi XTICKS, YTICKLABELS, BAR, SET.
@@ -2075,19 +2172,21 @@ XTICKLABELS  Étiquettes des graduations en abscisse.
 
 ```
 XTICKS  Graduations de l'axe des abscisses.
-    XTICKS(V) place les graduations aux valeurs de V, au lieu de les
-    laisser choisir.
+    XTICKS(V) place les graduations aux valeurs de V, un vecteur croissant,
+    au lieu de les laisser choisir ; XTICKS([]) n'en montre aucune.
 
-    XTICKS sans argument rend les graduations en place ; il rend un
-    vecteur vide tant qu'on n'en a pas imposé, les graduations étant alors
-    calculées à chaque tracé.
+    XTICKS sans argument rend les graduations que montre le tracé, même
+    choisies d'office.
 
-    XTICKS('auto') rend le choix automatique.
+    XTICKS('auto') rend le choix automatique, XTICKS('manual') fige les
+    graduations montrées, XTICKS('mode') dit lequel des deux est en cours.
 
     Syntaxe
        xticks(v)
        v = xticks
        xticks('auto')
+       xticks('manual')
+       m = xticks('mode')
        xticks(ax,___)
 
     Exemples
@@ -2095,6 +2194,7 @@ XTICKS  Graduations de l'axe des abscisses.
        plot(1:10);
        xticks([1 5 10]);
        xticks                          % 1  5  10
+       xticks('mode')                  % 'manual'
        xticks('auto');
        close
 
@@ -2171,14 +2271,16 @@ YLINE  Droite horizontale sur toute la largeur de l'axe.
 
 ```
 YTICKLABELS  Étiquettes des graduations en ordonnée.
-    YTICKLABELS(C) écrit les textes de C en regard des graduations.
-    YTICKLABELS sans argument les rend, YTICKLABELS('auto') rend les
-    nombres.
+    YTICKLABELS(C) écrit les textes de C en regard des graduations, et les
+    fige ; YTICKLABELS({}) n'en montre aucune. YTICKLABELS sans argument les
+    rend, YTICKLABELS('auto') rend les nombres, YTICKLABELS('manual') les
+    fige, YTICKLABELS('mode') dit lequel est en cours.
 
     Syntaxe
        yticklabels(c)
        c = yticklabels
        yticklabels('auto')
+       m = yticklabels('mode')
 
     Exemples
        figure
@@ -2195,13 +2297,16 @@ YTICKLABELS  Étiquettes des graduations en ordonnée.
 
 ```
 YTICKS  Graduations de l'axe des ordonnées.
-    YTICKS(V) place les graduations aux valeurs de V. YTICKS sans
-    argument les rend, YTICKS('auto') rend le choix automatique.
+    YTICKS(V) place les graduations aux valeurs de V, YTICKS([]) n'en montre
+    aucune. YTICKS sans argument les rend, YTICKS('auto') rend le choix
+    automatique, YTICKS('manual') le fige, YTICKS('mode') dit lequel est en
+    cours.
 
     Syntaxe
        yticks(v)
        v = yticks
        yticks('auto')
+       m = yticks('mode')
 
     Exemples
        figure

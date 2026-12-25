@@ -335,6 +335,49 @@ assert(isequal(swapbytes(swapbytes(int16([-2 300]))), int16([-2 300])));
 assert(isequal(swapbytes(swapbytes(double(pi))), double(pi)));
 assert(isequal(swapbytes(uint8([1 2])), uint8([1 2])));
 
+%% ----------------------------------------------------------- accumarray
+% Les exemples imprimés de la page accumarray.
+assert(isequal(accumarray([1 3 4 2 4 1]', (1:6)'), [7; 4; 2; 8]));
+assert(isequal(accumarray([1 1 4 2 4 3]', 1), [2; 1; 1; 2]));
+indAccu = [1 1; 2 2; 3 2; 1 1; 2 2; 4 1];
+assert(isequal(accumarray(indAccu, 1:6), [5 0; 0 7; 0 3; 6 0]));
+assert(isequal(accumarray(indAccu, 1:6, [4 4]), [5 0 0 0; 0 7 0 0; 0 3 0 0; 6 0 0 0]));
+indAccu = [1 1; 1 1; 2 2; 3 2; 2 2; 3 2];
+donneesAccu = [100.1 101.2 103.4 102.8 100.9 101.5]';
+assert(max(max(abs(accumarray(indAccu, donneesAccu, [], @var) - ...
+                   [0.605 0; 0 3.125; 0 0.845]))) < 1e-10);
+assert(max(max(abs(accumarray(indAccu, donneesAccu, [], @(x) var(x, 1)) - ...
+                   [0.3025 0; 0 1.5625; 0 0.4225]))) < 1e-10);
+indAccu = [1 1 1; 1 1 1; 1 1 2; 1 1 2; 2 3 1; 2 3 2];
+B = accumarray(indAccu, int8(10:15), [], @(x) sum(x, 'native'));
+assert(isa(B, 'int8') && isequal(B(:, :, 1), [21 0 0; 0 0 14]) && ...
+       isequal(B(:, :, 2), [25 0 0; 0 0 15]));
+indAccu = [1 1; 1 1; 1 1; 1 1; 2 1; 2 1; 2 1; 2 1; 2 1; 2 2];
+B = accumarray(indAccu, 1:10, [], @(x) {x});
+assert(isequal(B, {(1:4)', []; (5:9)', 10}));
+indAccu = [1 1; 2 2; 3 3; 1 1; 2 2; 4 4];
+B = accumarray(indAccu, (101:106)', [], [], NaN);
+assert(isequaln(B, [205 NaN NaN NaN; NaN 207 NaN NaN; NaN NaN 103 NaN; NaN NaN NaN 106]));
+indAccu = [1 1; 400 400; 80 80; 1 1; 400 400; 400 400; 80 80; 1 1];
+B = accumarray(indAccu, [34 22 19 85 53 77 99 6], [], [], [], true);
+assert(issparse(B) && nnz(B) == 3 && isequal(size(B), [400 400]) && ...
+       isequal(full([B(1, 1), B(80, 80), B(400, 400)]), [125 118 152]));
+% « If ind is a cell array of index vectors [...] they are treated as columns. »
+assert(isequal(accumarray({[1; 2], [1; 3]}, 1, [2 3]), [1 0 0; 0 0 1]));
+% L'ordre des données est gardé dans chaque groupe.
+B = accumarray([2; 1; 2; 2], [5; 6; 1; 3], [], @(x) {x'});
+assert(isequal(B, {6; [5 1 3]}));
+for essaiAccu = {{[0; 1], 1}, {[1 5], 1, [2 2]}, {[1; 2], 1:3}, {1.5, 1}, ...
+                 {[1; 2], 1:2, [], @(x) [x x]}}
+    refusAccu = false;
+    try
+        accumarray(essaiAccu{1}{:});
+    catch
+        refusAccu = true;
+    end
+    assert(refusAccu, 'accumarray doit refuser ces arguments');
+end
+
 %% ----------------------------------------------------------- discretize
 assert(isequal(discretize([1 2 3 4 5], [1 3 5]), [1 1 2 2 2]));
 assert(all(isnan(discretize([0 6], [1 3 5]))));

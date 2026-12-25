@@ -7,6 +7,7 @@
 #include <map>
 #include <numeric>
 #include <random>
+#include <set>
 
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Entiers64.h"
@@ -493,134 +494,388 @@ FONCTION(fnCorr) {
     return {r};
 }
 
+// --- histcounts -----------------------------------------------------------
+//
+// La page histcounts de MathWorks donne les règles (scott, fd, integers,
+// sturges, sqrt), et dit que « histcounts adjusts the number of bins
+// slightly so that the bin edges fall on "nice" numbers », sans dire
+// comment. Les deux arrondis ci-dessous rendent les classes de ses exemples
+// imprimés, et de ceux de histcounts2 : [2 3 5 ... 29] en 6 classes va de 0
+// à 29,4 par 4,9, primes(100) de 0 à 120 par 30, des valeurs de 1 à 3 en 3
+// classes de 0,6 à 3 par 0,8.
+
+const int kClassesMax = 65536;
+
+// Le bord k0 + k d'une grille de pas CHIFFRE * 10^PUISSANCE. Une puissance
+// négative divise : 3 / 10 est le 0,3 qu'on écrit, 3 * 0,1 ne l'est pas.
+double surGrille(double rang, double chiffre, double puissance) {
+    const double v = puissance >= 0 ? rang * chiffre * std::pow(10.0, puissance)
+                                    : rang * chiffre / std::pow(10.0, -puissance);
+    return v + 0.0;   // jamais -0
+}
+
+// L'écart entre deux doubles voisins, au plus grand des deux nombres.
+double ecartVoisins(double bas, double haut) {
+    const double m = std::max(std::fabs(bas), std::fabs(haut));
+    const double dessus = std::nextafter(m, INFINITY) - m;
+    return std::isfinite(dessus) ? dessus : m - std::nextafter(m, 0.0);
+}
+
+// Un bord au-delà du plus grand double s'arrête à lui.
+double bordFini(double b) {
+    const double m = std::numeric_limits<double>::max();
+    return std::min(std::max(b, -m), m);
+}
+
+// Des bords K * PAS, K de PREMIER à DERNIER. Compter en entiers : un double
+// ne grandit plus quand on lui ajoute 1 au-delà de 2^53.
+template <class Bord>
+std::vector<double> multiples(double premier, double dernier, Bord bord) {
+    if (dernier <= premier) dernier = premier + 1;
+    // Près du plus grand double, un seul bord peut le dépasser : la grille
+    // recule jusque-là.
+    const double m = std::numeric_limits<double>::max();
+    for (; bord(dernier - 1) >= m; --premier) --dernier;
+    for (; bord(premier + 1) <= -m; ++dernier) ++premier;
+    std::vector<double> bords;
+    const auto n = (std::size_t)(dernier - premier);
+    for (std::size_t k = 0; k <= n; ++k) bords.push_back(bordFini(bord(premier + (double)k)));
+    return bords;
+}
+
+// Des classes de même largeur, sur les multiples du plus proche de 1, 2, 3,
+// 5 ou 10 fois une puissance de dix.
+std::vector<double> bordsParLargeur(double bas, double haut, double largeur) {
+    // De -realmax à realmax, l'étendue n'est plus un double : au quart.
+    if (!std::isfinite(haut - bas) && std::isfinite(bas) && std::isfinite(haut)) {
+        std::vector<double> bords = bordsParLargeur(bas / 4, haut / 4, largeur / 4);
+        for (double& b : bords) b = bordFini(b * 4);
+        return bords;
+    }
+    if (std::isinf(largeur)) largeur = haut - bas;
+    if (!(largeur > 0) || !std::isfinite(largeur)) {
+        const double demi = std::max(0.5, pasMinimal(bas, haut));
+        return {bordFini(bas - demi), bordFini(bas + demi)};
+    }
+    largeur = std::max(largeur, 2 * pasMinimal(bas, haut));
+    double puissance = std::floor(std::log10(largeur));
+    const double relatif = largeur / std::pow(10.0, puissance);
+    double chiffre = relatif < 1.5 ? 1 : relatif < 2.5 ? 2 : relatif < 4 ? 3 : relatif < 7.5 ? 5 : 10;
+    const double pas = surGrille(1, chiffre, puissance);
+    double premier = std::floor(bas / pas), dernier = std::ceil(haut / pas);
+    if (surGrille(premier, chiffre, puissance) > bas) --premier;
+    if (surGrille(dernier, chiffre, puissance) < haut) ++dernier;
+    return multiples(premier, dernier,
+                     [&](double k) { return surGrille(k, chiffre, puissance); });
+}
+
+// N classes : le premier bord sur un multiple arrondi, puis la plus petite
+// largeur arrondie qui garde le maximum dans la dernière classe.
+std::vector<double> bordsParNombre(double bas, double haut, int n) {
+    const double minimal = pasMinimal(bas, haut);
+    if (!(haut > bas) || (haut - bas) / n < minimal) {
+        const double largeur = haut > bas ? minimal : std::max(1.0 / n, minimal);
+        // Près du plus grand double, les classes s'arrêtent à lui.
+        const double m = std::numeric_limits<double>::max(), demi = n / 2.0 * largeur;
+        const double milieu = std::min(std::max(bas + (haut - bas) / 2, demi - m), m - demi);
+        std::vector<double> bords;
+        for (int k = 0; k <= n; ++k) bords.push_back(bordFini(milieu + (k - n / 2.0) * largeur));
+        return bords;
+    }
+    const double brute = (haut - bas) / n;
+    double puissance = std::floor(std::log10(brute));
+    const double chiffre = std::floor(brute / std::pow(10.0, puissance) * (1 + 1e-14));
+    const double pas = surGrille(1, chiffre, puissance);
+    double rang = std::floor(bas / pas);
+    if (surGrille(rang, chiffre, puissance) > bas) --rang;
+    const double gauche = surGrille(rang, chiffre, puissance);
+    const double plancher = (haut - gauche) / n;
+    const double plafond = n > 1 ? (haut - gauche) / (n - 1) : plancher * 1.5;
+    puissance = std::floor(std::log10(plafond - plancher));
+    const double grain = surGrille(1, 1, puissance);
+    const double multiple = std::ceil(plancher / grain * (1 - 1e-14));
+    std::vector<double> bords;
+    for (int k = 0; k <= n; ++k)
+        bords.push_back(bordFini(gauche + surGrille(k, multiple, puissance)));
+    if (bords.back() < haut) bords.back() = haut;
+    return bords;
+}
+
+// BinWidth : des multiples de la largeur donnée ; plus de 65 536 classes,
+// elle est agrandie.
+std::vector<double> bordsParPas(double bas, double haut, double pas) {
+    if ((haut - bas) / pas > kClassesMax - 2) pas = (haut - bas) / (kClassesMax - 2);
+    // Des multiples d'au moins l'écart entre deux doubles restent distincts.
+    pas = std::max(pas, ecartVoisins(bas, haut));
+    double premier = std::floor(bas / pas), dernier = std::ceil(haut / pas);
+    if (premier * pas > bas) --premier;
+    if (dernier * pas < haut) ++dernier;
+    return multiples(premier, dernier, [&](double k) { return k * pas + 0.0; });
+}
+
+// 'integers' : une classe par entier, les bords à mi-chemin ; plus larges
+// au-delà de 65 536 entiers.
+std::vector<double> bordsEntiers(double bas, double haut) {
+    double pas = 1;
+    while ((haut - bas) / pas > kClassesMax || pas < ecartVoisins(bas, haut)) pas *= 10;
+    // Au-delà de 2^52, il n'y a plus de double à mi-chemin : le bord est
+    // l'entier lui-même, qui ouvre la même classe.
+    auto bord = [&](double k) {
+        const double entier = k * pas, moitie = entier - 0.5;
+        return moitie <= entier - 1 ? entier : moitie;
+    };
+    const double premier = std::floor(std::round(bas) / pas);
+    double dernier = premier + 1;
+    while (bord(dernier) < haut || (bord(dernier) == haut && haut == std::floor(haut)))
+        ++dernier;
+    return multiples(premier, dernier, bord);
+}
+
+// La largeur, ou le nombre de classes, de chaque règle. X est trié.
+struct Classement {
+    std::string methode = "auto";
+    int nombre = 0;               // NumBins
+    double pas = 0;               // BinWidth
+    std::vector<double> bords;    // BinEdges
+    std::vector<double> limites;  // BinLimits
+};
+
+double ecartTypeDe(const std::vector<double>& x) {
+    if (x.size() < 2) return 0.0;
+    const double e = std::sqrt(varianceDe(x, 0));
+    double m = 0;
+    for (double v : x) m = std::max(m, std::fabs(v));
+    if (std::isfinite(e) || !std::isfinite(m)) return e;
+    // Les carrés débordent : la même chose, ramenée à 1.
+    std::vector<double> y;
+    for (double v : x) y.push_back(v / m);
+    return m * std::sqrt(varianceDe(y, 0));
+}
+
+std::vector<double> choisirBords(const Classement& c, const std::vector<double>& x) {
+    if (!c.bords.empty()) return c.bords;
+    const bool limites = c.limites.size() == 2;
+    double bas = x.empty() ? 0.0 : x.front(), haut = x.empty() ? 1.0 : x.back();
+    if (limites) {
+        bas = c.limites[0];
+        haut = c.limites[1];
+    }
+    // De -realmax à realmax, l'étendue n'est plus un double : au quart.
+    if (!std::isfinite(haut - bas) && std::isfinite(bas) && std::isfinite(haut)) {
+        Classement quart = c;
+        quart.pas /= 4;
+        for (double& l : quart.limites) l /= 4;
+        std::vector<double> y;
+        for (double v : x) y.push_back(v / 4);
+        std::vector<double> bords = choisirBords(quart, y);
+        for (double& b : bords) b = bordFini(b * 4);
+        return bords;
+    }
+    // Des limites données sont le premier et le dernier bord ; N classes
+    // égales entre elles.
+    auto egales = [&](double n) {
+        const int m = (int)std::min(std::max(std::ceil(n), 1.0), (double)kClassesMax);
+        std::vector<double> bords;
+        for (int k = 0; k < m; ++k) bords.push_back(bas + (haut - bas) * k / m);
+        bords.push_back(haut);
+        return bords;
+    };
+    // Les bords choisis qui tombent entre les limites, et elles.
+    auto rogner = [&](const std::vector<double>& bords) {
+        if (!limites) return bords;
+        std::vector<double> r{bas};
+        for (double b : bords)
+            if (b > bas && b < haut) r.push_back(b);
+        r.push_back(haut);
+        return r;
+    };
+    if (c.nombre > 0) return limites ? egales(c.nombre) : bordsParNombre(bas, haut, c.nombre);
+    if (c.pas > 0) {
+        if (!limites) return bordsParPas(bas, haut, c.pas);
+        const double pas = std::max(c.pas, (haut - bas) / kClassesMax);
+        std::vector<double> bords{bas};
+        for (double k = 1; bas + k * pas < haut; ++k) bords.push_back(bas + k * pas);
+        bords.push_back(haut);
+        return bords;
+    }
+    const double n = (double)x.size();
+    std::string methode = c.methode;
+    if (methode == "auto") {
+        // La page ne donne pas la règle d'« auto ». Des entiers peu étalés
+        // ont une classe chacun ; sinon Scott, qui rend ses exemples.
+        const bool entiers = !x.empty() && haut - bas <= 50 &&
+                             std::all_of(x.begin(), x.end(),
+                                         [](double v) { return v == std::floor(v); });
+        methode = entiers ? "integers" : "scott";
+    }
+    if (methode == "integers") return rogner(bordsEntiers(bas, haut));
+    if (methode == "sturges" || methode == "sqrt") {
+        const double m = x.empty() ? 1.0
+                         : std::max(1.0, std::ceil(methode == "sqrt" ? std::sqrt(n)
+                                                                     : 1 + std::log2(n)));
+        return limites ? egales(m) : bordsParNombre(bas, haut, (int)m);
+    }
+    double largeur = 0;
+    if (methode == "scott") {
+        largeur = 3.5 * ecartTypeDe(x) / std::cbrt(n);
+    } else if (!x.empty()) {   // fd
+        largeur = 2 * (quantileDe(x, 0.75) - quantileDe(x, 0.25)) / std::cbrt(n);
+        // « When X contains extreme outliers » : la page donne la largeur
+        // de rechange, non le critère. Ici, un écart interquartile nul, ou
+        // qui demanderait plus de classes que de données.
+        const double rechange = 0.2 * (x.back() - x.front()) / std::cbrt(n);
+        if (!(largeur > 0) || (x.back() - x.front()) / largeur > std::max(n, 100.0))
+            largeur = rechange;
+    }
+    if (std::isinf(largeur)) largeur = haut - bas;
+    if (largeur > 0) largeur = std::max(largeur, (haut - bas) / (kClassesMax - 2));
+    if (limites) return largeur > 0 ? egales((haut - bas) / largeur) : egales(1);
+    return bordsParLargeur(bas, haut, x.empty() ? 1.0 : largeur);
+}
+
+// matlibre_bords_classes(BAS, HAUT, LARGEUR) : les bords ronds de histcounts
+// pour cette largeur, que histcounts2 calcule à sa façon.
+FONCTION(fnBordsClasses) {
+    INUTILISE
+    exigerArguments(args, 3, 3, "matlibre_bords_classes");
+    return {Valeur::ligne(bordsParLargeur(args[0].scal(), args[1].scal(), args[2].scal()))};
+}
+
+// [N,BORDS,CLASSE] = HISTCOUNTS(X,...). « Only honors the last parameter » :
+// de NumBins, BinWidth, BinMethod et BinEdges, le dernier donné compte.
 FONCTION(fnHistcounts) {
     INUTILISE
     exigerArguments(args, 1, 0, "histcounts");
-    exigerNumerique(args[0], "histcounts");
-    Valeur v = versDouble(args[0]);
-    int nbClasses = 10;
-    std::vector<double> bords;
-    // Les couples nom-valeur se lisent d'abord : « Normalization » decide
-    // de ce que porte chaque classe. Une option inconnue etait ignoree en
-    // silence, si bien que « histcounts(x,'Normalization','pdf') » rendait
-    // des effectifs bruts sans que rien ne le dise.
+    if (args[0].classe != Classe::Logique) exigerNumerique(args[0], "histcounts");
+    const Valeur v = versDouble(args[0]);
+    Classement c;
     std::string normalisation = "count";
-    std::size_t finPositionnels = args.size();
-    bool classesNommees = false;
-    for (std::size_t k = 1; k + 1 < args.size(); ++k) {
-        if (!(args[k].estTexte() || args[k].estChaine())) continue;
-        std::string nom = args[k].versTexte();
-        for (auto& c : nom) c = (char)std::tolower((unsigned char)c);
-        finPositionnels = std::min(finPositionnels, k);
+    auto minuscules = [](std::string s) {
+        for (auto& l : s) l = (char)std::tolower((unsigned char)l);
+        return s;
+    };
+    auto oublier = [&] {
+        c.nombre = 0;
+        c.pas = 0;
+        c.bords.clear();
+        c.methode = "auto";
+    };
+    auto nombre = [&](const Valeur& n) {
+        const double x = n.estNumerique() && n.nelem() == 1 ? n.scal() : 0;
+        if (!(x >= 1) || x != std::floor(x) || x > 1e8)
+            erreur("MATLAB:histcounts:InvalidNumBins", "NumBins must be a positive integer.");
+        oublier();
+        c.nombre = (int)x;
+    };
+    auto bords = [&](const Valeur& b) {
+        exigerNumerique(b, "histcounts");
+        if (b.nelem() < 2)
+            erreur("MATLAB:histcounts:InvalidBinEdges",
+                   "BinEdges must contain at least two edges.");
+        const Valeur d = versDouble(b);
+        for (std::size_t k = 0; k < d.nelem(); ++k)
+            if (std::isnan(d.re[k]) || (k && d.re[k] < d.re[k - 1]))
+                erreur("MATLAB:histcounts:InvalidBinEdges",
+                       "BinEdges must be a vector of nondecreasing values.");
+        oublier();
+        c.bords.assign(d.re.begin(), d.re.end());
+    };
+    std::size_t k = 1;
+    if (args.size() > 1 && !args[1].estTexte() && !args[1].estChaine()) {
+        exigerNumerique(args[1], "histcounts");
+        if (args[1].nelem() == 1) nombre(args[1]);
+        else bords(args[1]);
+        k = 2;
+    }
+    for (; k < args.size(); k += 2) {
+        if (!args[k].estTexte() && !args[k].estChaine())
+            erreur("MATLAB:histcounts:InvalidName", "Expected an option name.");
+        const std::string ecrit = args[k].versTexte(), nom = minuscules(ecrit);
+        if (k + 1 >= args.size())
+            erreur("MATLAB:histcounts:MissingValue", "Option '" + ecrit + "' requires a value.");
         const Valeur& valeur = args[k + 1];
         if (nom == "normalization") {
-            normalisation = valeur.versTexte();
-            for (auto& c : normalisation) c = (char)std::tolower((unsigned char)c);
+            normalisation = valeur.estTexte() || valeur.estChaine()
+                                ? minuscules(valeur.versTexte()) : std::string();
+            static const std::set<std::string> connues{
+                "count", "probability", "percentage", "countdensity", "cumcount", "pdf", "cdf"};
+            if (!connues.count(normalisation))
+                erreur("MATLAB:histcounts:InvalidNormalization",
+                       "Normalization must be 'count', 'probability', 'percentage', "
+                       "'countdensity', 'cumcount', 'pdf', or 'cdf'.");
         } else if (nom == "numbins") {
-            // la forme nommee de « histcounts(x,n) »
-            exigerNumerique(valeur, "histcounts");
-            if (valeur.nelem() != 1 || !(valeur.scal() >= 1) ||
-                valeur.scal() != std::floor(valeur.scal()))
-                erreur("MATLAB:histcounts:InvalidNumBins",
-                       "NumBins must be a positive integer.");
-            nbClasses = (int)valeur.scal();
-            classesNommees = true;
+            nombre(valeur);
         } else if (nom == "binedges") {
-            // la forme nommee de « histcounts(x,bords) »
-            exigerNumerique(valeur, "histcounts");
-            if (valeur.nelem() < 2)
-                erreur("MATLAB:histcounts:InvalidBinEdges",
-                       "BinEdges must contain at least two edges.");
-            bords.assign(valeur.re.begin(), valeur.re.end());
-            classesNommees = true;
-        } else if (nom == "binlimits" || nom == "binwidth" || nom == "binmethod") {
-            erreur("MATLAB:histcounts:NotSupported",
-                   "Option '" + args[k].versTexte() + "' is not supported yet.");
+            bords(valeur);
+        } else if (nom == "binwidth") {
+            const double pas = valeur.estNumerique() && valeur.nelem() == 1 ? valeur.scal() : 0;
+            if (!(pas > 0) || !std::isfinite(pas))
+                erreur("MATLAB:histcounts:InvalidBinWidth",
+                       "BinWidth must be a positive scalar.");
+            oublier();
+            c.pas = pas;
+        } else if (nom == "binlimits") {
+            const bool bon = valeur.estNumerique() && valeur.nelem() == 2;
+            const Valeur l = bon ? versDouble(valeur) : Valeur();
+            if (!bon || !std::isfinite(l.re[0]) || !std::isfinite(l.re[1]) || l.re[1] < l.re[0])
+                erreur("MATLAB:histcounts:InvalidBinLimits",
+                       "BinLimits must be a two-element vector of nondecreasing finite values.");
+            c.limites.assign(l.re.begin(), l.re.end());
+        } else if (nom == "binmethod") {
+            const std::string m = valeur.estTexte() || valeur.estChaine()
+                                      ? minuscules(valeur.versTexte()) : std::string();
+            static const std::set<std::string> connues{"auto",     "scott",   "fd",
+                                                       "integers", "sturges", "sqrt"};
+            if (!connues.count(m))
+                erreur("MATLAB:histcounts:InvalidBinMethod",
+                       "BinMethod must be 'auto', 'scott', 'fd', 'integers', 'sturges', or "
+                       "'sqrt'.");
+            oublier();
+            c.methode = m;
         } else {
-            erreur("MATLAB:histcounts:InvalidName",
-                   "Option inconnue : '" + args[k].versTexte() + "'.");
-        }
-        // la valeur du couple n'est pas un nom : on la saute
-        ++k;
-    }
-    if (classesNommees && finPositionnels > 1 && args.size() > 1)
-        erreur("MATLAB:histcounts:BinsTwice",
-               "Specify the bins only once: by position, or with NumBins or BinEdges.");
-    static const char* normalisationsConnues[] = {"count",      "probability", "pdf",
-                                                  "countdensity", "cumcount",  "cdf"};
-    bool normalisationConnue = false;
-    for (const char* n : normalisationsConnues)
-        normalisationConnue = normalisationConnue || normalisation == n;
-    if (!normalisationConnue)
-        erreur("MATLAB:histcounts:InvalidNormalization",
-               "Normalization inconnue : '" + normalisation + "'.");
-    if (finPositionnels > 1 && args.size() > 1) {
-        exigerNumerique(args[1], "histcounts");
-        if (args[1].nelem() == 1) nbClasses = (int)args[1].scal();
-        else
-            for (std::size_t k = 0; k < args[1].nelem(); ++k) bords.push_back(args[1].re[k]);
-    }
-    if (bords.empty()) {
-        double mn = INFINITY, mx = -INFINITY;
-        for (double x : v.re) {
-            mn = std::min(mn, x);
-            mx = std::max(mx, x);
-        }
-        if (!std::isfinite(mn)) {
-            mn = 0;
-            mx = 1;
-        }
-        if (mn == mx) {
-            mn -= 0.5;
-            mx += 0.5;
-        }
-        for (int k = 0; k <= nbClasses; ++k)
-            bords.push_back(mn + (mx - mn) * k / nbClasses);
-        // mn + (mx - mn) ne redonne pas toujours mx en virgule flottante :
-        // il lui manquait parfois un ulp, et le maximum tombait hors de la
-        // dernière classe — histcounts(randn(1,1000)) comptait 999 valeurs
-        // une fois sur deux. Le dernier bord est le maximum, exactement.
-        bords.back() = mx;
-    }
-    std::vector<double> compte(bords.size() - 1, 0.0);
-    for (double x : v.re) {
-        for (std::size_t k = 0; k + 1 < bords.size(); ++k) {
-            bool dernier = (k + 2 == bords.size());
-            if (x >= bords[k] && (dernier ? x <= bords[k + 1] : x < bords[k + 1])) {
-                compte[k] += 1;
-                break;
-            }
+            erreur("MATLAB:histcounts:InvalidName", "Unknown option '" + ecrit + "'.");
         }
     }
-    // La normalisation dit ce que porte chaque classe. « probability »
-    // divise par l'effectif total, « pdf » divise en plus par la largeur
-    // de la classe — ce qui rend une densite dont l'integrale vaut un,
-    // quelle que soit la largeur choisie.
-    double total = 0;
-    for (double c : compte) total += c;
-    if (normalisation == "probability") {
-        for (double& c : compte) c = total > 0 ? c / total : 0.0;
-    } else if (normalisation == "pdf") {
-        for (std::size_t k = 0; k < compte.size(); ++k) {
-            double largeur = bords[k + 1] - bords[k];
-            compte[k] = (total > 0 && largeur > 0) ? compte[k] / (total * largeur) : 0.0;
-        }
-    } else if (normalisation == "countdensity") {
-        for (std::size_t k = 0; k < compte.size(); ++k) {
-            double largeur = bords[k + 1] - bords[k];
-            compte[k] = largeur > 0 ? compte[k] / largeur : 0.0;
-        }
-    } else if (normalisation == "cumcount" || normalisation == "cdf") {
-        double cumul = 0;
-        for (std::size_t k = 0; k < compte.size(); ++k) {
-            cumul += compte[k];
-            compte[k] = cumul;
-        }
-        if (normalisation == "cdf" && total > 0)
-            for (double& c : compte) c /= total;
+    // Les classes se choisissent sur les données finies, et dans les limites.
+    std::vector<double> classees;
+    if (c.bords.empty()) {
+        for (double x : v.re)
+            if (std::isfinite(x) &&
+                (c.limites.empty() || (x >= c.limites[0] && x <= c.limites[1])))
+                classees.push_back(x);
+        std::sort(classees.begin(), classees.end());
     }
-    if (nargout >= 2) return {Valeur::ligne(compte), Valeur::ligne(bords)};
-    return {Valeur::ligne(compte)};
+    const std::vector<double> b = choisirBords(c, classees);
+    const std::size_t n = b.size() - 1;
+    std::vector<double> compte(n, 0.0);
+    Valeur classe = Valeur::matriceDims(v.dims);
+    for (std::size_t i = 0; i < v.nelem(); ++i) {
+        const double x = v.re[i];
+        if (!(x >= b.front() && x <= b.back())) continue;   // NaN compris
+        // La classe comprend son bord gauche ; la dernière, les deux.
+        std::size_t rang = (std::size_t)(std::upper_bound(b.begin(), b.end(), x) - b.begin());
+        rang = std::min(rang, n);
+        compte[rang - 1] += 1;
+        classe.re[i] = (double)rang;
+    }
+    // N est le nombre de données, celles qu'aucune classe ne prend et les
+    // NaN compris : « N(end) is at most 1 » pour 'cdf'.
+    const double total = (double)v.nelem();
+    double cumul = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const double largeur = b[i + 1] - b[i];
+        cumul += compte[i];
+        double& r = compte[i];
+        if (normalisation == "probability") r = r / total;
+        else if (normalisation == "percentage") r = 100 * r / total;
+        else if (normalisation == "countdensity") r = r / largeur;
+        else if (normalisation == "pdf") r = r / (total * largeur);
+        else if (normalisation == "cumcount") r = cumul;
+        else if (normalisation == "cdf") r = cumul / total;
+    }
+    std::vector<Valeur> sorties{Valeur::ligne(compte), Valeur::ligne(b), classe};
+    sorties.resize((std::size_t)std::min(std::max(nargout, 1), 3));
+    return sorties;
 }
 
 // ------------------------------------------------------------------ lois
@@ -972,6 +1227,10 @@ FONCTION(fnMovvar) {
 
 }  // namespace
 
+double pasMinimal(double bas, double haut) {
+    return 4 * ecartVoisins(bas, haut);
+}
+
 void enregistrerStatistiques(Interpreteur& it) {
     it.enregistrer("mean", fnMean, "statistiques", "mean  Moyenne arithmetique.");
     it.enregistrer("median", fnMedian, "statistiques", "median  Mediane.");
@@ -983,6 +1242,8 @@ void enregistrerStatistiques(Interpreteur& it) {
     it.enregistrer("prctile", fnPrctile, "statistiques", "prctile  Centiles empiriques.");
     it.enregistrer("cov", fnCov, "statistiques", "cov  Covariance.");
     it.enregistrer("corrcoef", fnCorr, "statistiques", "corrcoef  Coefficients de correlation.");
+    it.enregistrer("matlibre_bords_classes", fnBordsClasses, "statistiques",
+                   "matlibre_bords_classes  Les bords ronds des classes d'une largeur.");
     it.enregistrer("histcounts", fnHistcounts, "statistiques", "histcounts  Comptage par classes.");
     it.enregistrer("normpdf", fnNormpdf, "statistiques", "normpdf  Densite normale.");
     it.enregistrer("normcdf", fnNormcdf, "statistiques", "normcdf  Repartition normale.");

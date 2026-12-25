@@ -112,31 +112,54 @@ EXPPDF  Densité de la loi exponentielle.
 
 ```
 HISTCOUNTS  Compte les valeurs par classe.
-    [N,BORDS] = HISTCOUNTS(X) répartit X en classes choisies
-    automatiquement.
-    N = HISTCOUNTS(X,BORDS) compte selon les bords donnés : une valeur
-    tombe dans la classe k si BORDS(k) <= x < BORDS(k+1).
-    N = HISTCOUNTS(...,'Normalization',MODE) dit ce que porte chaque
-    classe : 'count' (l'effectif, par défaut), 'probability' (la part du
-    total, dont la somme vaut un), 'pdf' (une densité, dont l'intégrale
-    vaut un quelle que soit la largeur des classes), 'countdensity',
-    'cumcount' (l'effectif cumulé) et 'cdf' (la fonction de répartition,
-    qui finit à un).
+    [N,BORDS] = HISTCOUNTS(X) répartit X en classes de même largeur, dont
+    les bords tombent sur des nombres ronds.
+    HISTCOUNTS(X,NB) demande NB classes, HISTCOUNTS(X,BORDS) donne leurs
+    bords : une valeur tombe dans la classe k si BORDS(k) <= x < BORDS(k+1),
+    et la dernière classe comprend ses deux bords.
+    [N,BORDS,CLASSE] = HISTCOUNTS(...) rend aussi, pour chaque élément de X,
+    le rang de sa classe ; zéro s'il n'est dans aucune (un NaN).
+
+    Les options, par paires :
+       'BinWidth', L     la largeur des classes, posées sur ses multiples
+       'BinLimits', [A B]  le premier et le dernier bord ; le reste de X ne
+                         compte pas
+       'BinMethod', M    'auto', 'scott', 'fd', 'integers' (une classe par
+                         entier), 'sturges' ou 'sqrt'
+       'NumBins', NB et 'BinEdges', BORDS : les formes nommées
+       'Normalization', MODE : 'count' (l'effectif), 'probability',
+                         'percentage', 'countdensity' (l'effectif divisé par
+                         la largeur), 'cumcount', 'pdf' (une densité) ou
+                         'cdf'
+    De NumBins, BinWidth, BinMethod et BinEdges, le dernier donné compte.
+    Les parts se rapportent au nombre d'éléments de X, NaN et valeurs hors
+    des classes compris.
 
     Syntaxe
        n = histcounts(x)
        [n,bords] = histcounts(x)
+       n = histcounts(x,nb)
        n = histcounts(x,bords)
-       n = histcounts(x,bords,'Normalization','pdf')
+       [n,bords,classe] = histcounts(___)
+       ___ = histcounts(___,nom,valeur)
 
     Exemples
        histcounts([1 2 2 3], [1 2 3 4])       % [1 2 1]
-       [n, bords] = histcounts(randn(1,1000));
+       [n, bords] = histcounts([2 3 5 7 11 13 17 19 23 29], 6);
+       n                                      % [2 2 2 2 1 1]
+       bords(2)                               % 4.9000
        d = histcounts([1 1 2 2 2 3], [0.5 1.5 2.5 3.5], 'Normalization', 'pdf');
-       abs(sum(d .* diff([0.5 1.5 2.5 3.5])) - 1) < 1e-12   % une densite
-       sum(n)                                 % 1000
+       abs(sum(d .* diff([0.5 1.5 2.5 3.5])) - 1) < 1e-12   % 1
+       [~, ~, classe] = histcounts([1 NaN 4], 'BinWidth', 2);
+       classe                                 % [1 0 2]
 
     Voir aussi HISTOGRAM, ACCUMARRAY, MODE, BAR.
+```
+
+## `matlibre_bords_classes`
+
+```
+matlibre_bords_classes  Les bords ronds des classes d'une largeur.
 ```
 
 ## `mean`

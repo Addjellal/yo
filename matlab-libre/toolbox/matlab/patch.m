@@ -27,6 +27,8 @@ function H = patch(varargin)
 %   sans effacer le tracé ni changer la vue. H = PATCH(...) rend la
 %   poignée de l'objet, un seul pour toutes ses faces.
 %
+%   PATCH(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      patch([0 1 1 0], [0 0 1 1], 'r');            % un carre rouge
 %
@@ -68,6 +70,12 @@ function H = patch(varargin)
                 otherwise
                     reglages(end + 1:end + 2) = {char(entree), varargin{k + 1}};
             end
+            k = k + 2;
+        elseif (ischar(entree) || isstring(entree)) && k + 1 <= numel(varargin) && ...
+               ~isempty(positionnels) + ~isempty(sommets) > 0 && ...
+               numel(positionnels) ~= 2 && isempty(sscanf(char(entree), '#%x'))
+            % Tag, Visible, DeleteFcn... : matlibre_patch les écrit sur l'objet.
+            reglages(end + 1:end + 2) = {char(entree), varargin{k + 1}};
             k = k + 2;
         else
             positionnels{end + 1} = entree; %#ok<AGROW>

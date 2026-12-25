@@ -8,6 +8,8 @@ function [H, effectifs, centres] = rose(theta, classes)
 %   ROSE(THETA,N) emploie N secteurs.
 %   ROSE(THETA,BORDS) emploie les bords donnés.
 %
+%   ROSE(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   [H,N,C] = ROSE(THETA,...) rend les poignées, les effectifs et les
 %   centres des secteurs.
 %
@@ -39,7 +41,7 @@ function [H, effectifs, centres] = rose(theta, classes)
 
     aEffacer = ishold();
     if ~aEffacer
-        cla;
+        newplot;
         matlibre_grille_polaire(max(effectifs));
     end
     hold('on');

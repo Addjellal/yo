@@ -70,15 +70,6 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
 - **Scripts vivants `.mlx`**. Le format est une archive OPC ; l'éditeur
   ne les ouvre pas.
 
-### Graphique
-
-- **La classe d'une poignée de tracé**. Un `patch`, une image, une
-  surface disent leur `Type`, et `findobj(gca,'Type','patch')` les trouve,
-  mais `class` les déclare tous de classe `Line`. La classe est fixée à la
-  création de la poignée, avant que le genre du tracé ne soit connu ; la
-  corriger demande de la faire suivre, et de reprendre ce qui distingue une
-  poignée de série des autres.
-
 ### Langage
 - **Affectation indexée** : le tableau garde sa classe et ce qu'on y écrit
   s'y convertit, comme le dit la page « Indexed Assignment » : après
@@ -1186,10 +1177,66 @@ qu'ils ne font pas encore comme MATLAB.
 - **Axes polaires** : `polarplot`, `compass` et `rose` convertissent en
   coordonnées cartésiennes et dessinent eux-mêmes cercles et rayons ; la
   graduation angulaire du cadre manque.
-- **Transparence** (`alpha`) et **bandes de `contourf`** : le fond est
-  posé en champ continu, non découpé par niveau.
-- **`histogram2`** dessine le quadrillage en couleurs — le
-  `'DisplayStyle','tile'` de MATLAB — et non les barres en perspective.
+- **Bandes de `contourf`** : le fond est posé en champ continu, non
+  découpé par niveau.
+- **`alpha`** règle `FaceAlpha`, une opacité par objet ; les formes qui la
+  font varier d'un point à l'autre (`'flat'`, `'interp'`, `'x'`,
+  `'color'`, une matrice…) sont acceptées sans effet.
+- **L'axe nommé** : `f(ax,…)` et `f(…,'Parent',ax)` tracent dans `ax`
+  sans en faire l'axe courant, pour les fonctions dont la page donne ces
+  formes ; `spy`, `trisurf`, `trimesh` et `voronoi` n'ont pas la
+  première. `heatmap`, `wordcloud` et `stackedplot` prennent en tête leur
+  conteneur : une figure ici, là où MATLAB accepte aussi un panneau, un
+  onglet ou une grille. `polarplot` et `geoplot` prennent un axe
+  ordinaire, MatLibre n'ayant ni `PolarAxes` ni `GeographicAxes`.
+- **`plotmatrix`** : la page montre `S` en matrice sans dire ce qu'y vaut
+  la diagonale quand un histogramme la remplace ; c'est ici une courbe
+  vide (`NaN`).
+- **Un tracé, un objet** : chaque fonction rend l'objet que nomme sa page
+  (`Bar`, `Area`, `Stem`, `ErrorBar`, `Histogram`, `Histogram2`, `Quiver`,
+  `Contour`, `FunctionLine`, `FunctionSurface`…), un seul pour toutes ses
+  lignes ou ses faces, avec les propriétés de sa page « … Properties » ;
+  changer ses données, ses classes, ses niveaux ou sa fonction refait le
+  dessin. Restent à faire :
+  - `EdgeAlpha` se garde sans se dessiner ; `ShowContours` (`fsurf`),
+    `ShowPoles` (`fplot`), et `CData`, `Faces` et `Vertices` d'un `Patch`
+    n'existent pas ;
+  - `LineWidth` vaut 1,5 par défaut pour `stem`, `errorbar`, `quiver`,
+    `stairs`, `plot` et `fplot`, là où les pages donnent 0,5 ;
+  - `fill` et `patch` peignent d'une seule couleur, celle de la moyenne, un
+    polygone dont les sommets ont des valeurs différentes ;
+  - un tableau d'objets est une colonne, quelle que soit la fonction : les
+    pages ne disent pas toutes leur forme. `{p.Color}` et
+    `[p.LineWidth] = deal(2)` y valent pour tous, comme pour un tableau
+    d'objets d'une classe ; la page « Access Property Values » n'en dit rien
+    et passe par `set` et `get` ;
+  - `get(h)` et `set(h)` sans nom de propriété ne listent rien.
+- **`copyobj`** copie les tracés, les textes et les lumières dans un axe, un
+  axe avec son contenu dans une figure, et une légende ou une barre de
+  couleurs avec leur axe ; ni une figure, ni les composants d'`uifigure`. Un
+  axe copié ne devient l'axe courant que d'une figure qui n'en avait pas :
+  la page n'en dit rien.
+- **`histogram`, `histcounts` et leurs sœurs à deux dimensions** : les
+  règles `'scott'`, `'fd'`, `'sturges'` et `'sqrt'` sont celles des pages.
+  La page `histcounts` dit que le nombre de classes est ajusté « so that
+  the bin edges fall on "nice" numbers », sans dire comment : MatLibre
+  arrondit la largeur de la règle à 1, 2, 3 ou 5 fois une puissance de
+  dix, et, pour un nombre de classes donné, prend un premier bord et une
+  largeur arrondis qui rendent les bords des exemples imprimés
+  (`0:4.9:29.4` et `[0.6 1.4 2.2 3]`), sans certitude ailleurs. `histogram2` dessine ses
+  barres en perspective avec l'éclairage simple des autres solides ;
+  `FaceLighting` s'y garde sans effet.
+- **Niveaux automatiques des contours** : la page ne donne pas leur règle.
+  MatLibre prend les multiples du plus petit pas de 1, 2 ou 5 fois une
+  puissance de dix qui fasse au moins le dixième de l'étendue, d'après les
+  exemples chiffrés de `contourc` et de `fcontour` ; N demandé en place N,
+  à écart égal, entre les extrêmes, ces deux-ci exclus.
+- **`fplot`** échantillonne à pas constant, plus serré que `MeshDensity`,
+  et ne resserre pas ses points là où la courbe tourne. Dans `fsurf`, la
+  couleur d'une chaîne de style est celle des arêtes.
+- **`accumarray`** : la page donne `ind` en colonne ou en matrice d'une
+  ligne par donnée ; un vecteur ligne aussi long que les données est lu ici
+  comme une colonne.
 - **Interaction à la souris** : dans la fenêtre d'une figure du bureau,
   la molette zoome autour du pointeur, glisser déplace un axe plan et
   tourne un axe en perspective, le double-clic rend la vue de départ ; la
@@ -1353,6 +1400,13 @@ qu'ils ne font pas encore comme MATLAB.
   (`cb.Label.String`), ses graduations et leurs textes suivent MATLAB ;
   `Direction`, `Limits` en écriture et la police (`FontSize`) ne sont pas
   pris en compte.
+- **Étiquettes des graduations** : quand il en manque, la page Axes
+  Properties les répète (`XTickLabel`), la page `xticklabels` laisse les
+  autres vides ; la propriété et la fonction font chacune ce que dit la
+  sienne. Leur valeur se lit en colonne de cellules, forme que les pages ne
+  disent pas.
+- **Place d'un axe** : `OuterPosition` rend et règle `Position`, et un
+  axe créé dans un panneau (`axes(uipanel)`) se pose dans la figure.
 - **Graduations inclinées** : `xtickangle`, `ytickangle` et
   `XTickLabelRotation` inclinent les étiquettes ; MATLAB les incline aussi
   de lui-même quand elles se chevauchent, ce que MatLibre ne fait pas.
@@ -1378,18 +1432,30 @@ qu'ils ne font pas encore comme MATLAB.
   visent l'axe courant que `gca` crée (aucune page ne le dit
   explicitement pour eux) ; `ishold` sur une figure existante sans axe
   rend faux sans en créer (sa page ne dit que le cas sans figure : faux,
-  et une figure créée). La propriété `NextPlot` de la figure (`'new'`,
-  `'replace'`, `'replacechildren'`) n'est pas lue : la figure courante
-  est toujours réutilisée, comme avec `'add'`, la valeur par défaut.
+  et une figure créée).
+- **Un nouveau tracé remet l'axe à neuf** (pages `hold`, `newplot`, `cla`,
+  `yyaxis`, `uiaxes`, R2026b) : sans `hold on`, « new plots added to the
+  axes clear existing plots and reset all axes properties », sauf
+  `Position` et `Units`. MatLibre gardait le titre, les étiquettes, les
+  limites, la grille… d'avant ; `cla`, à l'inverse, effaçait le titre, que
+  MATLAB garde (« deletes all graphics objects that have visible handles
+  from the current axes » ; `cla reset` rend tout au défaut). `NextPlot`
+  se lit et s'écrit, sur l'axe et sur la figure. Trois points que les pages
+  ne tranchent pas : `cla` garde la légende, qui suit les tracés (page
+  `legend` : « automatically updates when you add or delete data
+  series ») ; avec deux ordonnées, `'replace'` rend au côté actif son
+  étiquette, ses limites, ses graduations et son échelle, et laisse le
+  titre et les abscisses ; `NextPlot` de la figure n'est pas lu quand le
+  tracé nomme son axe. `clf reset` ne rend pas les rappels de la figure.
 - **`delete` de l'axe courant** : la page Figure (propriété
   `CurrentAxes`) dit qu'une figure qui a des axes en a toujours un
   courant, sans dire lequel ; MatLibre prend le dernier créé, celui du
   dessus.
 
 - **`bar`** lit les données, la largeur, `'grouped'` et `'stacked'`,
-  `FaceColor`, `EdgeColor`, `BarWidth`, `FaceAlpha` et `DisplayName` ;
-  les styles `'hist'` et `'histc'` et une ligne de base non nulle
-  (`BaseValue`) sont refusés en le disant. La disposition des barres
+  et les propriétés de l'objet `Bar`, `BaseValue` et `CData` compris ;
+  les styles `'hist'` et `'histc'` sont refusés en le disant. La
+  disposition des barres
   groupées suit celle de MATLAB — le groupe occupe min(0,8, n/(n+1,5)) de
   l'écart —, sans en garantir chaque pixel.
 

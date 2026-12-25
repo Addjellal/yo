@@ -160,17 +160,21 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     };
 
     std::vector<double> graduations[3];
+    std::vector<std::size_t> rangs[3];   // avant d'écarter celles du dehors
     if (a.axesVisibles) {
         graduations[0] = graduationsEffectives(a, 'x', p.bornes[0][0], p.bornes[0][1], false);
         graduations[1] = graduationsEffectives(a, 'y', p.bornes[1][0], p.bornes[1][1], false);
-        graduations[2] = a.ticksZ.empty() ? graduationsAxe(p.bornes[2][0], p.bornes[2][1], 6, false)
-                                          : a.ticksZ;
+        graduations[2] = graduationsEffectives(a, 'z', p.bornes[2][0], p.bornes[2][1], false);
         for (int k = 0; k < 3; ++k) {
             std::vector<double> dedans;
-            for (double v : graduations[k])
-                if (v >= p.bornes[k][0] - 1e-9 * (std::fabs(v) + 1) &&
-                    v <= p.bornes[k][1] + 1e-9 * (std::fabs(v) + 1))
-                    dedans.push_back(v);
+            for (std::size_t r = 0; r < graduations[k].size(); ++r) {
+                const double v = graduations[k][r];
+                if (v < p.bornes[k][0] - 1e-9 * (std::fabs(v) + 1) ||
+                    v > p.bornes[k][1] + 1e-9 * (std::fabs(v) + 1))
+                    continue;
+                dedans.push_back(v);
+                rangs[k].push_back(r);
+            }
             graduations[k] = dedans;
         }
     }
@@ -223,7 +227,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
         const std::size_t n = std::min(s.x.size(), s.y.size());
         auto z = [&](std::size_t k) { return k < s.z.size() ? s.z[k] : 0.0; };
         const std::string couleurSerie = couleurDeSerie(figure, a, s);
-        if (s.genre == GenreTrace::Lumiere) continue;
+        if (s.genre == GenreTrace::Lumiere || !s.visible) continue;
         if (s.genre == GenreTrace::Surface || s.genre == GenreTrace::Polygone) {
             // Mailles et faces, fondues et éclairées (Facettes.cpp) : chacune
             // reste une primitive, triée avec les autres.
@@ -276,11 +280,27 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             }
             continue;
         }
-        if (s.genre != GenreTrace::Ligne) continue;
+        if (s.genre != GenreTrace::Ligne && s.genre != GenreTrace::Tige) continue;
         // Une courbe : ses segments, et ses marqueurs.
         std::vector<double> sx(n), sy(n), sp(n);
         for (std::size_t k = 0; k < n; ++k) p.ecran(s.x[k], s.y[k], z(k), sx[k], sy[k], sp[k]);
-        if (s.style != "none")
+        if (s.genre == GenreTrace::Tige && s.style != "none")
+            for (std::size_t k = 0; k < n; ++k) {
+                // Une tige de STEM3 : du plan de base au point.
+                double bx, by, bp;
+                p.ecran(s.x[k], s.y[k], s.pied, bx, by, bp);
+                if (!std::isfinite(sx[k]) || !std::isfinite(sy[k]) || !std::isfinite(bx)) continue;
+                Primitive t;
+                t.genre = Primitive::Segment;
+                t.x = {bx, sx[k]};
+                t.y = {by, sy[k]};
+                t.profondeur = (bp + sp[k]) / 2;
+                t.bord = couleurSerie;
+                t.epaisseur = s.epaisseur;
+                t.motif = s.style;
+                primitives.push_back(std::move(t));
+            }
+        if (s.genre == GenreTrace::Ligne && s.style != "none")
             for (std::size_t k = 0; k + 1 < n; ++k) {
                 if (!std::isfinite(sx[k]) || !std::isfinite(sx[k + 1]) || !std::isfinite(sy[k]) ||
                     !std::isfinite(sy[k + 1]))
@@ -296,11 +316,12 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
                 primitives.push_back(std::move(t));
             }
         if (!s.marqueur.empty() && s.marqueur != "none") {
-            FormeMarqueur forme = formeMarqueur(s.marqueur, s.tailleMarqueur);
+            const FormeMarqueur forme = formeMarqueur(s.marqueur, s.tailleMarqueur);
             std::string bord, face;
             couleursMarqueur(s, couleurSerie, bord, face);
             for (std::size_t k = 0; k < n; ++k) {
                 if (!std::isfinite(sx[k]) || !std::isfinite(sy[k])) continue;
+                if (s.sorte == "quiver" && k % 7 != 0) continue;
                 Primitive m;
                 m.genre = Primitive::Marqueur;
                 m.x = {sx[k]};
@@ -349,7 +370,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     auto bulles = [&] {
         const double boite[4] = {(double)gauche, (double)haut, (double)droite, (double)bas};
         for (const auto& s : a.series)
-            if (!s.bulles.empty())
+            if (!s.bulles.empty() && s.visible)
                 dessinerBulles(toile, s, boite,
                                [&p](double x, double y, double z, double& px, double& py) {
                                    double profondeur;
@@ -381,12 +402,11 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     struct Axe {
         int indice;
         const std::string* etiquette;
-        const std::vector<std::string>* textes;
         const char* cible;
     };
-    const Axe axes[3] = {{0, &a.etiquetteX, &a.etiquettesTicksX, "xlabel"},
-                         {1, &a.etiquetteY, &a.etiquettesTicksY, "ylabel"},
-                         {2, &a.etiquetteZ, &a.etiquettesTicksZ, "zlabel"}};
+    const Axe axes[3] = {{0, &a.etiquetteX, "xlabel"},
+                         {1, &a.etiquetteY, "ylabel"},
+                         {2, &a.etiquetteZ, "zlabel"}};
     for (const Axe& axe : axes) {
         // L'arête de l'axe, d'un bout à l'autre.
         auto lieu = [&](double u, double& sx, double& sy) {
@@ -419,10 +439,8 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
             double sx, sy;
             lieu(p.normale(axe.indice, t[k]), sx, sy);
             toile.ligne(sx, sy, sx - 5 * nx, sy - 5 * ny, traitAxe());
-            std::vector<Morceau> texte =
-                k < axe.textes->size()
-                    ? morceauxInterpretes((*axe.textes)[k], interpreteDe(a, "ticks"))
-                    : etiquetteGraduation(t[k], false);
+            std::vector<Morceau> texte = texteGraduation(
+                a, "xyz"[axe.indice], rangs[axe.indice][k], t[k], false);
             double l = toile.largeur(texte, 12);
             plusLarge = std::max(plusLarge, l);
             toile.texte(sx + nx * (12 + l / 2), sy + ny * (10 + 7) + 4, texte, st);

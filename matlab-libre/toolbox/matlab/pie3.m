@@ -11,6 +11,8 @@ function H = pie3(x, decoller, etiquettes)
 %   secteurs du devant paraissent plus grands que ceux du fond, à surface
 %   égale. PIE existe pour cette raison, et vaut mieux.
 %
+%   PIE3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   Exemples :
 %      pie3([3 1 1]);
 %      pie3([30 20 50], [0 0 1], {'nord', 'sud', 'est'});

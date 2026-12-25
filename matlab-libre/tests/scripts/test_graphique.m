@@ -432,11 +432,13 @@ assert(strcmp(ylim('mode'), 'auto') && isequal(ylim(), [1 3]));
 xlim(gca, [1 4]);
 assert(isequal(xlim(gca), [1 4]));
 
-% « cla » vide l'axe courant, et lui seul.
+% « cla reset » vide l'axe courant, et lui seul ; « cla » garde le titre.
 figure
 subplot(1, 2, 1); plot(1:10); title('a effacer');
 subplot(1, 2, 2); plot(10:-1:1); title('a garder');
 subplot(1, 2, 1); cla;
+assert(~isempty(strfind(matlibre_svg(), 'a effacer')));
+cla reset;
 svgApresCla = matlibre_svg();
 assert(isempty(strfind(svgApresCla, 'a effacer')));
 assert(~isempty(strfind(svgApresCla, 'a garder')));
@@ -471,7 +473,8 @@ assert(numel(strfind(matlibre_svg(), 'fill="white" stroke="#222"')) == 1);
 % « errorbar » trace la courbe et ses barres.
 figure
 errorbar(1:5, [2 4 3 5 4], 0.4 * ones(1, 5));
-assert(numel(strfind(matlibre_svg(), '<path')) >= 2);
+% cinq points, deux barres et deux traits de bout chacun
+assert(numel(strfind(matlibre_svg(), '<line')) >= 20 && contains(matlibre_svg(), '<path'));
 close all
 
 % ----------------------------------------------------------- contours
@@ -502,7 +505,8 @@ assert(suivant + C(2, suivant) == size(C, 2));
 
 figure('Visible', 'off');
 [~, poigneesContour] = contour(Xn, Yn, Zn, 5);
-assert(numel(poigneesContour) >= 5);
+assert(isa(poigneesContour, 'matlab.graphics.chart.primitive.Contour'));
+assert(isscalar(poigneesContour) && numel(poigneesContour.LevelList) == 5);
 contourf(Xn, Yn, Zn, 5);
 contour3(Xn, Yn, Zn);
 etiquettesNiveau = clabel(contourc(Xn, Yn, Zn, [1 2]));
@@ -545,7 +549,7 @@ assert(strcmp(class(melange), 'matlab.graphics.Graphics'));
 assert(strcmp(class(poigneeTexte), 'matlab.graphics.primitive.Text'));
 assert(strcmp(class(poigneeUne), 'matlab.graphics.chart.primitive.Line'));
 % xline, fill et area rendent aussi une poignee.
-assert(strcmp(get(xline(2), 'Type'), 'line'));
+assert(strcmp(get(xline(2), 'Type'), 'constantline'));
 assert(~isempty(fill([0 1 1], [0 0 1], 'r')));
 assert(~isempty(area([1 2 3], [1 4 2])));
 assert(strcmp(get(imagesc(magic(4)), 'Type'), 'image'));
@@ -627,7 +631,7 @@ close('all');
 
 % --------------------------------------------------- diagrammes nouveaux
 figure('Visible', 'off');
-assert(numel(barh([3 5 2 7])) == 4);
+assert(isscalar(barh([3 5 2 7])));   % un objet Bar par serie
 [~, ordrePareto] = pareto([12 3 45 7 22], {'a', 'b', 'c', 'd', 'e'});
 assert(ordrePareto(1) == 3);        % « c » est la plus grande
 cla;
@@ -1005,13 +1009,16 @@ catch err
 end
 assert(strcmp(vuOpt, 'MATLAB:hg:InvalidProperty'), 'une propriete inconnue est refusee');
 xOpt = [1 2 2 3 3 3 4 4 4 4];
-cla; nOpt = histogram(xOpt, BinEdges=[0.5 1.5 2.5 3.5 4.5], FaceColor="r");
-assert(isequal(nOpt, [1 2 3 4]), 'histogram : BinEdges, et FaceColor pour le dessin');
-assert(isequal(histogram(xOpt, [0.5 2.5 4.5]), [3 7]), 'histogram : des bords par position');
+cla; hOpt = histogram(xOpt, BinEdges=[0.5 1.5 2.5 3.5 4.5], FaceColor="r");
+assert(isequal(hOpt.Values, [1 2 3 4]) && isequal(hOpt.FaceColor, [1 0 0]), ...
+       'histogram : BinEdges, et FaceColor pour le dessin');
+hOpt = histogram(xOpt, [0.5 2.5 4.5]);
+assert(isequal(hOpt.Values, [3 7]), 'histogram : des bords par position');
 assert(max(abs(histcounts(xOpt, 'Normalization', 'probability', 'NumBins', 4) - ...
                [0.1 0.2 0.3 0.4])) < 1e-15, 'histcounts : deux couples de suite');
-refusOpt = {@() histogram(xOpt, 'BinWidth', 1), 'MATLAB:histcounts:NotSupported'; ...
-            @() histcounts(xOpt, 4, 'NumBins', 4), 'MATLAB:histcounts:BinsTwice'; ...
+% « only honors the last parameter » (page histcounts)
+assert(isequal(histcounts(xOpt, 4, 'BinWidth', 1), histcounts(xOpt, 'BinWidth', 1)));
+refusOpt = {@() histogram(xOpt, 'BinWidth', -1), 'MATLAB:histcounts:InvalidBinWidth'; ...
             @() histcounts(xOpt, 'BinEdges', 3), 'MATLAB:histcounts:InvalidBinEdges'};
 for q = 1:size(refusOpt, 1)
     vuOpt = '';
@@ -1028,8 +1035,8 @@ close all;
 [comptes, bordsX, bordsY] = histcounts2([1 2 3], [1 1 2], [0 2 4], [0 1.5 3]);
 assert(isequal(comptes, [1 0; 1 1]));
 assert(isequal(bordsX, [0 2 4]) && isequal(bordsY, [0 1.5 3]));
-[comptesAuto, ~, ~] = histcounts2(randn(1, 100), randn(1, 100));
-assert(isequal(size(comptesAuto), [10 10]));
+[comptesAuto, bordsX, bordsY] = histcounts2(randn(1, 100), randn(1, 100));
+assert(isequal(size(comptesAuto), [numel(bordsX), numel(bordsY)] - 1));
 assert(sum(comptesAuto(:)) == 100);
 cla; histogram2(randn(1, 200), randn(1, 200), [8 8]);
 
@@ -1814,7 +1821,7 @@ figure;
 scatter3([1 2 3], [3 1 2], [2 3 1], 'filled');
 assert(numel(strfind(matlibre_svg(), '<circle')) == 3 && isequal(view, [-37.5 30]));
 stem3([1 2 3]);
-assert(numel(get(gca, 'Children')) == 2, 'les tiges et leurs tetes');
+assert(isscalar(get(gca, 'Children')), 'un seul objet Stem, tiges et tetes');
 h = bar3([1 2; 3 4]);
 assert(numel(h) == 2 && isequal(xticks, 1:2));
 cla;

@@ -1271,6 +1271,12 @@ void supprimerFigure(Interpreteur& it, int numero) {
         if (c.parent == 0) premiers.push_back(c.identifiant);
     for (auto c = premiers.rbegin(); c != premiers.rend(); ++c)
         supprimerControle(it, numero, *c);
+    trouve = it.figures.find(numero);
+    if (trouve != it.figures.end() && trouve->second) {
+        const auto axes = trouve->second->axes;
+        for (const auto& a : axes)
+            if (a) prevenirSuppression(it, numero, a);
+    }
     it.figures.erase(numero);
     if (!it.figures.count(it.figureCourante))
         it.figureCourante = figureSuivante(it);
@@ -1472,13 +1478,8 @@ void descendantsFigure(Interpreteur& it, const Figure& f, int profondeur,
 
 void descendantsAxe(const Figure& f, const Axes& a, std::vector<Valeur>& sortie) {
     for (auto s = a.series.rbegin(); s != a.series.rend(); ++s) {
-        sortie.push_back(s->genre == GenreTrace::Texte
-                             ? poigneeTexteTrace(f.numero, a.identifiant, s->identifiant)
-                         : s->genre == GenreTrace::Lumiere
-                             ? poigneeLumiere(f.numero, a.identifiant, s->identifiant)
-                         : s->animee
-                             ? poigneeAnimee(f.numero, a.identifiant, s->identifiant)
-                             : poigneeLigne(f.numero, a.identifiant, s->identifiant));
+        if (s->maitre) continue;
+        sortie.push_back(poigneeTrace(f.numero, a, s->identifiant));
         // Les bulles de données, enfants de leur série.
         enfantsBulles(f, a, *s, sortie);
     }

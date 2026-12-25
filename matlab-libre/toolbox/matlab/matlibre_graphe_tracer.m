@@ -21,6 +21,7 @@ function h = matlibre_graphe_tracer(g, options)
     angles = (0:n - 1)' * 2 * pi / n;
     x = cos(angles);
     y = sin(angles);
+    newplot;
     tenu = ishold();
     hold on;
     for k = 1:size(g.Arcs, 1)

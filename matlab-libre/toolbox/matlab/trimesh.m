@@ -5,7 +5,7 @@ function H = trimesh(triangles, x, y, z, varargin)
 %   moyenne des Z de leur face, sur des faces blanches, comme MESH.
 %   TRIMESH(T,X,Y) trace la triangulation à plat.
 %   TRIMESH(...,'EdgeColor',C,...) ou TRIMESH(...,'Color',C) règle la
-%   couleur des arêtes.
+%   couleur des arêtes ; 'Parent',AXE choisit l'axe.
 %
 %   H = TRIMESH(...) rend la poignée du maillage.
 %

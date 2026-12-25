@@ -10,6 +10,8 @@ function H = stackedplot(varargin)
 %   STACKEDPLOT(...,'DisplayLabels',L) nomme les cadres avec les chaînes
 %   de L.
 %
+%   STACKEDPLOT(FIGURE,...) trace dans la figure donnée.
+%
 %   H = STACKEDPLOT(...) rend les poignées des courbes.
 %
 %   Exemples :

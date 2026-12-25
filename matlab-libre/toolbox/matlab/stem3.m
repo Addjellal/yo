@@ -5,9 +5,11 @@ function H = stem3(varargin)
 %   STEM3(Z) place les tiges aux nœuds d'une grille entière : la colonne
 %   J et la ligne I de Z en (J, I).
 %   STEM3(...,'filled') remplit les cercles ; STEM3(...,STYLE) prend une
-%   chaîne de style (« 'r--d' »).
+%   chaîne de style (« 'r--d' »), STEM3(...,NOM,VALEUR) des propriétés.
 %
-%   H = STEM3(...) rend la poignée des tiges.
+%   STEM3(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
+%   H = STEM3(...) rend l'objet Stem, un seul même pour une matrice.
 %
 %   Exemples :
 %      t = linspace(0, 2*pi, 20);
@@ -15,69 +17,33 @@ function H = stem3(varargin)
 %      stem3(rand(4, 4), 'filled');
 %
 %   Voir aussi STEM, PLOT3, SCATTER3, BAR3.
-    entrees = varargin;
-    rempli = false;
-    style = '';
-    while ~isempty(entrees) && (ischar(entrees{end}) || isstring(entrees{end}))
-        if strcmpi(char(entrees{end}), 'filled')
-            rempli = true;
-        else
-            style = char(entrees{end});
-        end
-        entrees = entrees(1:end - 1);
-    end
-    if numel(entrees) == 1
-        Z = entrees{1};
+    [d, style, rempli, paires] = matlibre_lire_trace(varargin);
+    if numel(d) == 1
+        Z = d{1};
         if isvector(Z)
             X = 1:numel(Z);
             Y = ones(size(X));
         else
             [X, Y] = meshgrid(1:size(Z, 2), 1:size(Z, 1));
         end
-    elseif numel(entrees) == 3
-        [X, Y, Z] = entrees{:};
+    elseif numel(d) == 3
+        [X, Y, Z] = d{:};
+        if isvector(X) && isvector(Y) && ~isvector(Z) && numel(X) == size(Z, 2) && ...
+           numel(Y) == size(Z, 1)
+            [X, Y] = meshgrid(X, Y);
+        end
     else
         error('MATLAB:stem3:NotEnoughInputs', 'Not enough input arguments.');
     end
-    x = X(:)';
-    y = Y(:)';
-    z = Z(:)';
-    if numel(x) ~= numel(z) || numel(y) ~= numel(z)
+    if numel(X) ~= numel(Z) || numel(Y) ~= numel(Z)
         error('MATLAB:stem3:InvalidData', 'X, Y and Z must have the same number of elements.');
     end
-    % Le style : la couleur et le trait des tiges, le marqueur des têtes.
-    trait = '-';
-    marqueur = 'o';
-    couleur = '';
-    for c = style
-        if any(c == 'rgbcmykw')
-            couleur = c;
-        elseif any(c == 'o+*xsd^v<>ph.')
-            marqueur = c;
-        end
+    % Sans trait dans le style, les tiges sont pleines.
+    if ~isempty(style) && ~any(ismember('-:', style))
+        paires = [{'LineStyle', '-'}, paires];
     end
-    for motif = {'--', '-.', ':'}
-        if contains(style, motif{1})
-            trait = motif{1};
-        end
-    end
-    n = numel(z);
-    % Les tiges, séparées par des NaN : une seule courbe.
-    xs = [x; x; nan(1, n)];
-    ys = [y; y; nan(1, n)];
-    zs = [zeros(1, n); z; nan(1, n)];
-    tenu = ishold();
-    H = plot3(xs(:), ys(:), zs(:), [trait couleur]);
-    hold('on');
-    teinte = get(H, 'Color');
-    if rempli
-        plot3(x, y, z, marqueur, 'Color', teinte, 'MarkerFaceColor', teinte);
-    else
-        plot3(x, y, z, marqueur, 'Color', teinte);
-    end
-    if ~tenu
-        hold('off');
-    end
+    H = matlibre_objet('stem', style, rempli, ...
+                       [{'XData', X(:)', 'YData', Y(:)', 'ZData', Z(:)'}, paires]);
     if nargout == 0
         clear H;
     end

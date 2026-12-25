@@ -2384,6 +2384,7 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
         auto a = std::make_shared<Axes>();
         a->identifiant = identifiant;
         a->application = true;
+        a->suiteTrace = "replacechildren";   // page uiaxes, NextPlot
         a->ordreCouleurs = f->ordreCouleurs;
         a->unites = "pixels";
         f->axes.push_back(a);

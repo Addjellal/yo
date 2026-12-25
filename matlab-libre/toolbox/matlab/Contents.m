@@ -62,6 +62,9 @@
 %   discretize    - Range des valeurs dans des classes
 %   histcounts2   - Comptage sur un quadrillage à deux dimensions
 %   histogram2    - Histogramme à deux dimensions
+%   hist          - Histogramme d'avant HISTOGRAM : effectifs et centres
+%   morebins      - Augmente le nombre de classes d'un histogramme
+%   fewerbins     - Le diminue
 %   ismissing     - Repère les valeurs manquantes
 %   rmmissing     - Retire les valeurs manquantes
 %   fillmissing   - Comble les valeurs manquantes

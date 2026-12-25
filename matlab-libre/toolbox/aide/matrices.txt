@@ -600,22 +600,33 @@ IND2SUB  Indices par dimension à partir de l'indice linéaire.
 
 ### accumarray
 ACCUMARRAY  Agrège des valeurs par groupe.
-    ACCUMARRAY(INDICES,VALEURS) additionne les valeurs partageant le même
-    indice : c'est le « group by » de MATLAB.
-    ACCUMARRAY(INDICES,VALEURS,TAILLE,FONCTION) applique une autre
-    fonction que la somme.
+    B = ACCUMARRAY(IND,DONNEES) additionne les données de même indice :
+    B(k) est la somme des DONNEES(IND == k). Quand IND a plusieurs colonnes,
+    chaque ligne est un indice à autant de dimensions, et B un tableau de
+    taille max(IND,[],1). IND peut être une cellule de vecteurs, ses
+    colonnes. Une donnée scalaire vaut pour tous : c'est un comptage.
+    B = ACCUMARRAY(IND,DONNEES,TAILLE) donne sa taille à B.
+    B = ACCUMARRAY(IND,DONNEES,TAILLE,F) applique F, au lieu de la somme, à
+    la colonne des données de chaque groupe ; F rend un scalaire, ou une
+    cellule 1x1. [] pour TAILLE ou pour F prend le défaut.
+    B = ACCUMARRAY(IND,DONNEES,TAILLE,F,REMPLISSAGE) donne cette valeur aux
+    éléments sans donnée, au lieu de 0.
+    B = ACCUMARRAY(IND,DONNEES,TAILLE,F,REMPLISSAGE,true) rend une matrice
+    creuse.
 
     Syntaxe
-       s = accumarray(indices,valeurs)
-       s = accumarray(indices,valeurs,taille,fonction)
+       B = accumarray(ind,donnees)
+       B = accumarray(ind,donnees,taille,f,remplissage,creux)
 
     Exemples
        accumarray([1;2;1;3], [10;20;30;40])       % [40;20;40]
+       accumarray([1 1; 2 2; 3 2; 1 1], 1)        % [2 0; 0 1; 0 1]
        groupes = [1;1;2;2;2];
        valeurs = [3;5;2;4;6];
-       accumarray(groupes, valeurs, [], @mean)    % moyenne par groupe
+       accumarray(groupes, valeurs, [], @mean)    % [4;4]
+       accumarray(groupes, valeurs, [], @(x) {x}) % les valeurs de chaque groupe
 
-    Voir aussi UNIQUE, HISTCOUNTS, SUM, ARRAYFUN.
+    Voir aussi UNIQUE, HISTCOUNTS, HISTCOUNTS2, SUM, ARRAYFUN.
 
 ### cross
 CROSS  Produit vectoriel.

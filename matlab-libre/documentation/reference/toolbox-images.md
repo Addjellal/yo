@@ -1913,8 +1913,9 @@ vraies, binaire ou indexée.
   IMSHOW(X,MAP) affiche l'image indexée X avec la palette MAP.
   IMSHOW(NOMFICHIER) lit l'image avec IMREAD puis l'affiche.
   IMSHOW(...,'DisplayRange',[BAS HAUT]) et 'Colormap',MAP comme
-  ci-dessus ; 'InitialMagnification', 'Border', 'Interpolation',
-  'Parent', 'XData', 'YData' et 'Reduce' sont acceptés.
+  ci-dessus. IMSHOW(...,'Parent',AXE) affiche dans l'axe donné.
+  'InitialMagnification', 'Border', 'Interpolation', 'XData', 'YData'
+  et 'Reduce' sont acceptés sans effet.
   H = IMSHOW(...) rend la poignée de l'image.
 
   Comme MATLAB, IMSHOW donne à l'axe une palette grise (sauf pour une

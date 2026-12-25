@@ -958,7 +958,8 @@ PROPERTIES  Propriétés d'un objet ou d'une classe.
 ISPROP  L'objet a-t-il cette propriété.
     ISPROP(X,NOM) rend vrai si NOM est l'une des propriétés de X, au sens
     de PROPERTIES : propriété déclarée pour un objet d'une classe
-    définie par l'utilisateur, champ pour une structure.
+    définie par l'utilisateur, champ pour une structure. D'un tableau
+    d'objets graphiques, il rend une réponse par objet.
 
     Syntaxe
        tf = isprop(x,nom)

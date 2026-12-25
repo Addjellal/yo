@@ -733,6 +733,10 @@ private:
                               std::vector<Valeur>& courant);
     void affecter(const NoeudPtr& cible, const Valeur& v);
     bool affecterEnPlace(const NoeudPtr& cible, const Valeur& v);
+    std::vector<NoeudPtr> ciblesChamp(const NoeudPtr& cible);
+    bool champParElement(const Valeur& p);
+    void affecterElements(const std::vector<NoeudPtr>& cibles, const std::vector<Valeur>& r,
+                          std::size_t& pris);
     std::vector<std::size_t> ciblesCellule(const NoeudPtr& cible, bool* aucune = nullptr);
     friend struct GardePortee;
 };
@@ -782,6 +786,11 @@ extern std::function<bool(Interpreteur&, const Valeur&, const std::string&, Vale
 extern std::function<bool(Interpreteur&, const Valeur&)> crochetSupprimerGraphique;
 // Un objet « handle » va être supprimé : l'événement ObjectBeingDestroyed.
 extern std::function<void(Interpreteur&, const Valeur&)> crochetDestruction;
+// « f(ax, ...) » ou « f(..., 'Parent', ax) » d'un tracé de toolbox/ : rend
+// AX courant et le retire des arguments ; ce qui est rendu remet l'axe
+// d'avant en disparaissant. Nul si la fonction n'est pas de celles-là.
+extern std::shared_ptr<void> (*crochetAxeVise)(Interpreteur&, const FonctionUtilisateur&,
+                                               std::vector<Valeur>&);
 // Et celui qui montre une poignée comme MATLAB : « Figure (1) with
 // properties: Number, Name, Color… » au lieu de ses champs internes. Rend
 // vrai et remplit VUE (un objet dont les champs sont les propriétés

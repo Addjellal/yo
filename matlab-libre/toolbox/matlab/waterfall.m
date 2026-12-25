@@ -9,6 +9,8 @@ function H = waterfall(varargin)
 %
 %   WATERFALL(Z) prend une grille entière.
 %
+%   WATERFALL(AXE,...) trace dans l'axe donné, au lieu de l'axe courant.
+%
 %   H = WATERFALL(...) rend la poignée.
 %
 %   Exemples :

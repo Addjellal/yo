@@ -49,7 +49,7 @@ struct Noeud {
     std::shared_ptr<const Valeur> constante;
     bool imaginaire = false;
     bool afficher = false;          // instruction sans point-virgule
-    bool drapeau = false;           // « else » présent, « otherwise » présent…
+    bool drapeau = false;           // « else », « otherwise », « [cibles] = »…
     // Une expression qui peut se calculer sur des doubles, sans fabriquer de
     // valeurs (Interpreteur::reelDirect) : sa hauteur, nulle si elle ne le
     // peut pas ; et l'opérateur, en un caractère. L'analyseur les pose.
