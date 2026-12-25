@@ -4115,10 +4115,6 @@ MATLIBRE_BARYCENTRIQUES Coordonnées barycentriques dans un triangle.
   Voir aussi MATLIBRE_GRILLE_LINEAIRE, GRIDDATA.
 ```
 
-## `matlibre_cases`
-
-_Pas de bloc d'aide._
-
 ## `matlibre_chainer_aretes`
 
 ```
@@ -7706,25 +7702,6 @@ NEXTPOW2 Exposant de la puissance de deux immédiatement supérieure.
   Voir aussi POW2.
 ```
 
-## `nexttile`
-
-```
-NEXTTILE Passe à la case suivante d'un TILEDLAYOUT.
-  NEXTTILE rend courante la case suivante du découpage préparé par
-  TILEDLAYOUT, et rend sa poignée.
-
-  NEXTTILE(K) va directement à la case K.
-
-  Sans TILEDLAYOUT préalable, la figure est découpée en une seule case.
-
-  Exemple :
-     tiledlayout(1, 2);
-     nexttile; plot(1:10); title('a gauche');
-     nexttile; plot(10:-1:1); title('a droite');
-
-  Voir aussi TILEDLAYOUT, SUBPLOT, AXES, GCA.
-```
-
 ## `normalize`
 
 ```
@@ -9392,33 +9369,6 @@ SETXOR Différence symétrique de deux ensembles.
   Voir aussi UNION, INTERSECT, SETDIFF, ISMEMBER.
 ```
 
-## `sgtitle`
-
-```
-SGTITLE Titre commun à tous les sous-graphes d'une figure.
-  SGTITLE(TXT) pose TXT au-dessus de l'ensemble des sous-graphes.
-  H = SGTITLE(...) rend la poignée du texte.
-
-  La différence avec TITLE tient à la portée : TITLE nomme un axe,
-  SGTITLE nomme la figure entière. C'est ce qu'il faut quand plusieurs
-  sous-graphes racontent une même chose sous des angles différents.
-
-  Le rendu étant plan et sans zone réservée au-dessus des axes, le titre
-  est posé sur le premier sous-graphe : il est lisible et se retrouve à
-  l'impression, mais il n'est pas centré sur la figure comme dans
-  MATLAB. C'est la seule différence, et elle est dite ici plutôt que
-  laissée à découvrir.
-
-  Exemple :
-     figure;
-     subplot(1, 2, 1); plot(1:10);
-     subplot(1, 2, 2); plot(10:-1:1);
-     sgtitle('Deux vues du meme signal');
-     close all;
-
-  Voir aussi TITLE, SUBPLOT, SUBTITLE, XLABEL.
-```
-
 ## `shiftdim`
 
 ```
@@ -9712,30 +9662,6 @@ STRINGS Tableau de chaînes vides.
      s(2) = "milieu";
 
   Voir aussi STRING, BLANKS, CELL, ZEROS, ISMISSING.
-```
-
-## `subtitle`
-
-```
-SUBTITLE Sous-titre d'un axe, sous son titre.
-  SUBTITLE(TXT) pose TXT sous le titre de l'axe courant.
-  H = SUBTITLE(...) rend la poignée du texte.
-
-  Le rendu n'ayant qu'une ligne de titre par axe, le sous-titre est
-  joint au titre, séparé par un retour à la ligne. Le texte est donc
-  bien là, mais sur la même poignée que le titre : le modifier ensuite
-  modifie les deux. C'est dit ici plutôt que laissé à découvrir.
-
-  SUBTITLE(AXE,...) pose le sous-titre de l'axe donné, au lieu de l'axe
-  courant.
-
-  Exemple :
-     figure; plot(1:10);
-     title('Signal');
-     subtitle('mesure du 3 mars');
-     close all;
-
-  Voir aussi TITLE, SGTITLE, XLABEL.
 ```
 
 ## `summer`
@@ -10132,30 +10058,6 @@ TESTSUITE Suite de tests, sans les lancer.
      isempty(s)    % 1
 
   Voir aussi RUNTESTS, MATLAB.UNITTEST.TESTSUITE.
-```
-
-## `tiledlayout`
-
-```
-TILEDLAYOUT Découpe la figure en cases, comme SUBPLOT.
-  TILEDLAYOUT(M,N) prépare un découpage en M lignes et N colonnes. Les
-  cases se remplissent ensuite une à une par NEXTTILE, dans l'ordre de
-  lecture — c'est ce qui distingue cette disposition de SUBPLOT, où l'on
-  nomme la case à chaque fois.
-
-  TILEDLAYOUT('flow') laisse le nombre de cases se décider à mesure :
-  MatLibre prend alors trois colonnes.
-
-  Les options de MATLAB — 'TileSpacing', 'Padding' — sont acceptées et
-  sans effet : l'espacement des cases n'est pas réglable ici.
-
-  Exemple :
-     tiledlayout(2, 2);
-     nexttile; plot(1:10);
-     nexttile; plot(sin(1:10));
-     nexttile; bar([3 1 2]);
-
-  Voir aussi NEXTTILE, SUBPLOT, FIGURE, AXES.
 ```
 
 ## `timeit`
