@@ -148,7 +148,7 @@ std::vector<Valeur> fnLinkaxes(Interpreteur& it, Arguments args, int) {
     exigerArguments(args, 1, 2, "linkaxes");
     const std::vector<Valeur> axes = elements(args[0]);
     for (const auto& a : axes) {
-        if (a.nomObjet != "matlab.graphics.axis.Axes")
+        if (!estClasseAxes(a.nomObjet))
             erreur("MATLAB:linkaxes:InvalidAxes", "First input must be a vector of axes.");
         if (!existe(it, a)) erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
     }

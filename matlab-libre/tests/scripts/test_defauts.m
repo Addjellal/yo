@@ -730,13 +730,25 @@ ignore = @(x, ~) x;
 assert(ignore(1, 2) == 1, 'un ~ compte pour un argument');
 clear identite constante compte ignore
 
+%% ------- narginchk(n,Inf) : un minimum, pas de maximum
+% Le maximum se comparait en entiers, et tout appel etait refuse.
+sansMaximum(1, 2);
+sansMaximum(1, 2, 3, 4);
+messageNombre = '';
+try
+    sansMaximum(1);
+catch e
+    messageNombre = e.identifier;
+end
+assert(strcmp(messageNombre, 'MATLAB:narginchk:notEnoughInputs'));
+
 %% ------- un argument non fourni : « Not enough input arguments. »
 % Lire un parametre que l'appel n'a pas donne accusait un nom inconnu, ou
 % appelait la fonction du meme nom ; MATLAB dit que l'argument manque.
 % Les natives disent la meme chose, sans leur nom : « Error using sin »
 % le porte deja.
 manquants = {@() sommeDeDeux(1), @() sommeDeDeux(), @() homonyme(), @() sin(), ...
-             @() readtable(), @() uitable(), @() feval(@(a, b) a + b, 1), ...
+             @() readtable(), @() feval(@(a, b) a + b, 1), ...
              @() indexeManquant(1)};
 for iManquant = 1:numel(manquants)
     messageManquant = '';
@@ -1130,4 +1142,8 @@ end
 function r = argumentPresent(valeur)
     r = nargin;
     if exist('valeur', 'var') ~= r, r = -1; end
+end
+
+function sansMaximum(varargin)
+    narginchk(2, Inf);
 end

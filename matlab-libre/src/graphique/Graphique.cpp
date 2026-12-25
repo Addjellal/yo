@@ -1,6 +1,7 @@
 #include "matlibre/Graphique.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <climits>
 #include <cstdlib>
@@ -35,6 +36,33 @@ std::shared_ptr<Figure> figureCourante(Interpreteur& it) {
     return it.figures[it.figureCourante];
 }
 
+int numeroCacheLibre(Interpreteur& it) {
+    // Un compteur à part, qui ne resservira pas : une poignée de fenêtre
+    // fermée ne désigne jamais la suivante.
+    static std::atomic<int> compteur{PREMIER_NUMERO_CACHE};
+    int numero = ++compteur;
+    while (it.figures.count(numero)) numero = ++compteur;
+    return numero;
+}
+
+int figureSuivante(const Interpreteur& it) {
+    for (const auto& f : it.figures)
+        if (f.second && f.first <= PREMIER_NUMERO_CACHE) return f.first;
+    return 0;
+}
+
+bool estClasseAxes(const std::string& nom) {
+    return nom == "matlab.graphics.axis.Axes" || nom == "matlab.ui.control.UIAxes";
+}
+
+const char* classeAxes(const Figure& f, int identifiant) {
+    if (f.application)
+        for (const auto& a : f.axes)
+            if (a && a->identifiant == identifiant && a->application)
+                return "matlab.ui.control.UIAxes";
+    return "matlab.graphics.axis.Axes";
+}
+
 std::array<double, 4> positionFigure(const Figure& f) {
     double gauche = f.gauche, bas = f.bas;
     if (!f.placee) {
@@ -54,6 +82,7 @@ void placerFigure(Figure& f, const double (&p)[4]) {
     f.gauche = pixels(p[0]);
     f.bas = pixels(p[1]);
     f.placee = true;
+    ++f.revisionPlace;
     f.largeur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[2]) ? 0 : p[2]));
     f.hauteur = (int)std::max(-1e6, std::min(1e6, std::isnan(p[3]) ? 0 : p[3]));
     if (f.largeur < 1 || f.hauteur < 1) return;

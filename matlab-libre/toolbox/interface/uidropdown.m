@@ -1,39 +1,29 @@
-function h = uidropdown(parent, varargin)
+function h = uidropdown(varargin)
 %UIDROPDOWN Liste déroulante.
-%   H = UIDROPDOWN(PARENT,'Items',LISTE,'Value',V) pose une liste.
-%   H = UIDROPDOWN(PARENT,ITEMS,POSITION,VALEUR) est la forme courte.
+%   H = UIDROPDOWN(PARENT) pose une liste déroulante dans PARENT (une
+%   fenêtre UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans
+%   parent, UIDROPDOWN crée une fenêtre UIFIGURE.
+%   H = UIDROPDOWN(...,Nom,Valeur,...) la règle : 'Items' (les textes),
+%   'Value' (celui qui est choisi, le premier par défaut), 'Editable',
+%   'Placeholder'...
 %
-%   La valeur d'une liste est l'un de ses éléments : lui en donner un
-%   autre lève une erreur. C'est ce qui garantit qu'une application ne se
-%   retrouve jamais devant un choix qu'elle n'a pas prévu.
+%   ItemsData associe une donnée à chaque texte : Value est alors cette
+%   donnée. ValueIndex est le rang de l'élément choisi. Une liste
+%   Editable accepte un texte qui n'est pas dans Items ; ValueIndex vaut
+%   alors [].
 %
-%   Exemples :
+%   ValueChangedFcn est appelé quand l'utilisateur choisit un autre
+%   élément. L'événement porte Value, PreviousValue, ValueIndex,
+%   PreviousValueIndex et Edited.
+%
+%   Exemple :
 %      f = uifigure;
-%      d = uidropdown(f, 'Items', {'sinus', 'carre'}, 'Value', 'carre');
-%      d.Value
+%      d = uidropdown(f, 'Items', {'Rouge', 'Vert', 'Bleu'}, 'Value', 'Vert');
+%      d.ValueIndex                    % 2
+%      d.ItemsData = [10 20 30];
+%      d.Value                         % 20
+%      close(f)
 %
-%   Voir aussi UIFIGURE, UICHECKBOX, UISLIDER.
-    id = matlibre_ui_creer('dropdown', identifiantParent(parent));
-    matlibre_ui_poser(id, 'Items', {});
-    matlibre_ui_poser(id, 'Position', [10 10 120 22]);
-    if matlibre_ui_nomme(varargin)
-        matlibre_ui_appliquer(id, varargin);
-    else
-        if numel(varargin) >= 1 && ~isempty(varargin{1})
-            matlibre_ui_poser(id, 'Items', varargin{1});
-        end
-        if numel(varargin) >= 2 && ~isempty(varargin{2})
-            matlibre_ui_poser(id, 'Position', varargin{2});
-        end
-        if numel(varargin) >= 3 && ~isempty(varargin{3})
-            matlibre_ui_poser(id, 'Value', varargin{3});
-        end
-    end
-    % Sans choix explicite, c'est le premier element qui vaut.
-    items = matlibre_ui_lire(id, 'Items');
-    valeur = matlibre_ui_lire(id, 'Value');
-    if isempty(valeur) && ~isempty(items)
-        matlibre_ui_poser(id, 'Value', items{1});
-    end
-    h = UIComposant(id);
+%   Voir aussi UIFIGURE, UILISTBOX, UISWITCH, UIEDITFIELD, UIGRIDLAYOUT.
+    h = matlibre_uicomposant('uidropdown', varargin{:});
 end

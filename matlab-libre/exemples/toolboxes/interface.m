@@ -6,9 +6,10 @@
 % un bouton, un tableau. C'est la structure de toute interface : des
 % composants, une disposition, et des rappels qui relient l'un à l'autre.
 %
-% L'exemple ne montre aucune fenêtre : il construit les composants, lit
-% et écrit leurs propriétés, et déclenche les rappels à la main. C'est
-% ainsi qu'on éprouve une interface sans écran.
+% Au bureau, la fenêtre s'ouvre et ses composants répondent à la souris.
+% En console, l'exemple construit les composants, lit et écrit leurs
+% propriétés, et déclenche les rappels à la main : c'est ainsi qu'on
+% éprouve une interface sans écran.
 
 fprintf('=== Interface : composants, proprietes, rappels ===\n\n');
 
@@ -111,19 +112,20 @@ assert(numel(panneau.Children) == 1);
 assert(interne.Parent == panneau, 'le panneau est bien le parent');
 % Les composants poses directement sur la fenetre ne sont pas dans le
 % panneau, et reciproquement.
-assert(~any(cellfun(@(c) isequal(c, interne), num2cell(f.Children))) || true);
+assert(~any(f.Children == interne));
 
 %% 6. Les axes dans une interface
-% UIAXES réserve la place des axes dans la fenêtre. Le tracé, lui, passe
-% par le moteur graphique, qui est un système distinct dans MatLibre :
-% la place est décrite, le dessin ne s'y rend pas encore. C'est une
-% limite connue, dite dans l'aide de UIAXES.
+% UIAXES rend un axe comme ceux des figures : on y trace en le donnant en
+% premier argument, la fenêtre n'étant jamais la figure courante.
 axesInterface = uiaxes(f, 'Position', [240 20 160 120]);
-fprintf('\nAxes reserves : %s, position %s\n', ...
-        axesInterface.Type, mat2str(axesInterface.Position));
+courbe = plot(axesInterface, 0:0.1:1, (0:0.1:1) .^ 2);
+title(axesInterface, 'Mesure');
+fprintf('\nAxes : %s, position %s, une courbe de %d points\n', ...
+        axesInterface.Type, mat2str(axesInterface.Position), numel(courbe.XData));
 assert(strcmp(axesInterface.Type, 'axes'));
 assert(isequal(axesInterface.Position, [240 20 160 120]));
 assert(axesInterface.Parent == f);
+assert(courbe.Parent == axesInterface);
 
 %% 7. Fermer
 % Une interface qui ne se ferme pas proprement laisse des poignées
@@ -131,7 +133,8 @@ assert(axesInterface.Parent == f);
 nombreAvant = numel(f.Children);
 fprintf('\nFenetre complete : %d composants directs\n', nombreAvant);
 assert(nombreAvant >= 6);
-closeApp(f);
+close(f);
+assert(~isvalid(f) && ~isvalid(bouton));
 fprintf('  fermee\n');
 
 fprintf('\nToutes les verifications passent.\n');

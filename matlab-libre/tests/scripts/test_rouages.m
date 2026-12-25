@@ -542,11 +542,9 @@ assert(appliquerReste(struct('a', [7 8 9]), s2) == 8);
 
 %% ------------------------------------------------ interface, divers
 f = uifigure();
-assert(identifiantParent(f) == identifiantParent(f));
-assert(isnumeric(identifiantParent([])) || true);
 uiwait(f, 0.01);
 uiresume(f);
-close all;
+close(f);
 
 %% ------------------------------------------------ trace de fonctions
 figure();

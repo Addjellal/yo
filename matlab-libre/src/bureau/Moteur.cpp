@@ -139,6 +139,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
     h = melanger(h, (std::uint64_t)f.gauche);
     h = melanger(h, (std::uint64_t)f.bas);
     h = melanger(h, (std::uint64_t)f.placee);
+    h = melanger(h, (std::uint64_t)f.revisionPlace);
     h = melangerTexte(h, f.nom);
     h = melangerTexte(h, f.outilSouris);
     h = melangerTexte(h, f.couleur);
@@ -233,6 +234,7 @@ std::uint64_t empreinteFigure(const Figure& f) {
     }
     // Les contrôles : un clic, un « set » ou un rappel qui en crée un doivent
     // se voir dans la fenêtre.
+    h = melangerTexte(h, f.etatFenetre);
     h = melanger(h, (std::uint64_t)f.sansMenu);
     h = melanger(h, (std::uint64_t)f.sansOutils);
     h = melanger(h, (std::uint64_t)f.fermetureGeree);
@@ -1183,6 +1185,32 @@ void Moteur::deposerGeste(std::function<void()> action) {
     // Reveille un uiwait ; et si le moteur est libre, le slot les traitera.
     signalGestes_.notify_all();
     QMetaObject::invokeMethod(this, &Moteur::traiterGestes, Qt::QueuedConnection);
+}
+
+void Moteur::deposerEvenementControle(const EvenementControle& e) {
+    const std::pair<int, int> cle{e.figure, e.controle};
+    auto geste = std::make_shared<EvenementControle>(e);
+    {
+        std::lock_guard<std::mutex> garde(verrouGestes_);
+        auto attend = passages_.find(cle);
+        if (e.enCours && attend != passages_.end()) {
+            *attend->second = e;
+            return;
+        }
+        // Un geste achevé passe après ceux qui attendent, sans les changer.
+        if (e.enCours) passages_[cle] = geste;
+        else if (attend != passages_.end()) passages_.erase(attend);
+    }
+    deposerGeste([this, cle, geste] {
+        EvenementControle dernier;
+        {
+            std::lock_guard<std::mutex> garde(verrouGestes_);
+            dernier = *geste;
+            auto attend = passages_.find(cle);
+            if (attend != passages_.end() && attend->second == geste) passages_.erase(attend);
+        }
+        appliquerEvenementControle(dernier);
+    });
 }
 
 bool Moteur::viderGestes(const std::function<bool()>& arret) {

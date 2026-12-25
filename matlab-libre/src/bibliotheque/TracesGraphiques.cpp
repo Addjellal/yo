@@ -305,7 +305,7 @@ std::shared_ptr<Axes> axesDeLaPoignee(Interpreteur& it, const Valeur& p, std::si
 }
 
 bool estPoigneeAxes(const Valeur& p) {
-    return p.classe == Classe::Objet && p.nomObjet == "matlab.graphics.axis.Axes";
+    return p.classe == Classe::Objet && estClasseAxes(p.nomObjet);
 }
 
 // L'axe que vise « f(ax, ...) » : celui de la poignée en tête, sinon
@@ -1565,7 +1565,7 @@ FONCTION(fnClose) {
     INUTILISE
     if (args.empty()) {
         it.figures.erase(it.figureCourante);
-        it.figureCourante = it.figures.empty() ? 0 : it.figures.begin()->first;
+        it.figureCourante = figureSuivante(it);
         return {};
     }
     if ((args[0].estTexte() || args[0].estChaine()) && args[0].versTexte() == "all") {
@@ -1575,7 +1575,7 @@ FONCTION(fnClose) {
     }
     it.figures.erase(numeroDeFigure(args[0]));
     if (!it.figures.count(it.figureCourante))
-        it.figureCourante = it.figures.empty() ? 0 : it.figures.begin()->first;
+        it.figureCourante = figureSuivante(it);
     return {};
 }
 
@@ -2686,7 +2686,7 @@ Valeur paletteEnValeur(const std::vector<double>& palette) {
 // sa propre palette, comme « imshow » le fait.
 FONCTION(fnColormap) {
     INUTILISE
-    auto figure = figureCourante(it);
+    std::shared_ptr<Figure> figure;
     std::shared_ptr<Axes> axe;
     std::size_t k = 0;
     if (!args.empty() && args[0].classe == Classe::Objet && args[0].aChamp("NumeroFigure")) {
@@ -2703,6 +2703,9 @@ FONCTION(fnColormap) {
         }
         k = 1;
     }
+    // La figure courante seulement si l'on n'a rien désigné : la demander
+    // en crée une quand il n'y en a pas.
+    if (!figure) figure = figureCourante(it);
     if (k < args.size()) {
         std::vector<double> palette = paletteDepuis(it, args[k]);
         if (axe) axe->palette = palette;
@@ -3330,7 +3333,9 @@ struct AxeCourantGarde {
     std::shared_ptr<Figure> figureCible;
     std::shared_ptr<Axes> axeCibleAvant;
     ~AxeCourantGarde() {
-        if (figureAvant != 0 && it.figures.count(figureAvant)) it.figureCourante = figureAvant;
+        // Zéro : aucune figure courante, comme quand il n'y a que des
+        // fenêtres d'UIFIGURE. Tracer dans leurs axes n'en crée pas une.
+        if (figureAvant == 0 || it.figures.count(figureAvant)) it.figureCourante = figureAvant;
         if (!figureCible || !axeCibleAvant) return;
         for (std::size_t i = 0; i < figureCible->axes.size(); ++i)
             if (figureCible->axes[i] == axeCibleAvant) figureCible->axeCourant = (int)i;

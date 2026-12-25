@@ -1,29 +1,24 @@
-function h = uitable(parent, varargin)
+function h = uitable(varargin)
 %UITABLE Tableau de données.
-%   H = UITABLE(PARENT,'Data',D,'ColumnName',N) pose un tableau.
-%   H = UITABLE(PARENT,DONNEES,POSITION) est la forme courte.
+%   H = UITABLE(PARENT) pose un tableau dans PARENT (une figure, une
+%   fenêtre UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans
+%   parent, il va dans la figure courante.
+%   H = UITABLE(...,Nom,Valeur,...) le règle : 'Data' (une matrice, une
+%   cellule ou une table), 'ColumnName', 'RowName', 'Position'...
 %
-%   Les données se remplacent d'un bloc : écrire dans H.Data change tout
-%   le tableau, ce qui évite d'avoir à suivre chaque case.
+%   ColumnName et RowName valent 'numbered' par défaut. Écrire Data
+%   remplace tout le tableau.
 %
-%   Exemples :
+%   L'utilisateur ne peut pas encore changer une case à l'écran :
+%   ColumnEditable et CellEditCallback se gardent sans effet.
+%
+%   Exemple :
 %      f = uifigure;
-%      t = uitable(f, 'Data', magic(4), 'ColumnName', {'a','b','c','d'});
-%      t.Data(1, 1)
+%      t = uitable(f, 'Data', magic(3), 'ColumnName', {'a', 'b', 'c'});
+%      t.Data(1, 1)                    % 8
+%      size(t.Data)                    % [3 3]
+%      close(f)
 %
-%   Voir aussi UIFIGURE, UIPANEL, UIAXES.
-    id = matlibre_ui_creer('table', identifiantParent(parent));
-    matlibre_ui_poser(id, 'Data', []);
-    matlibre_ui_poser(id, 'Position', [10 10 300 120]);
-    if matlibre_ui_nomme(varargin)
-        matlibre_ui_appliquer(id, varargin);
-    else
-        if numel(varargin) >= 1 && ~isempty(varargin{1})
-            matlibre_ui_poser(id, 'Data', varargin{1});
-        end
-        if numel(varargin) >= 2 && ~isempty(varargin{2})
-            matlibre_ui_poser(id, 'Position', varargin{2});
-        end
-    end
-    h = UIComposant(id);
+%   Voir aussi UIFIGURE, UILISTBOX, TABLE, UIGRIDLAYOUT.
+    h = matlibre_uicomposant('uitable', varargin{:});
 end

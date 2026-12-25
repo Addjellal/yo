@@ -20,6 +20,8 @@
 
 #include "matlibre/Controles.h"
 
+class VueFigure;
+
 class CoucheControles : public QObject {
     Q_OBJECT
 public:
@@ -33,6 +35,9 @@ public:
 
 signals:
     void evenement(const matlibre::EvenementControle& e);
+    // La vue d'un « uiaxes » vient de naître : ses gestes sont à brancher
+    // comme ceux de la vue de la figure.
+    void vueCreee(VueFigure* vue);
 
 protected:
     bool eventFilter(QObject* objet, QEvent* evenement) override;
@@ -57,10 +62,21 @@ private:
     bool manipule(const Entree& e) const;
     void envoyerTexte(int identifiant);
     void envoyerValeur(int identifiant, const std::vector<double>& valeur,
-                       bool doubleClic = false);
+                       bool doubleClic = false, bool enCours = false);
+
+    // Les composants d'« uifigure » (CoucheApp.cpp).
+    QWidget* creerApp(const matlibre::Controle& c, QWidget* parent);
+    void poserValeursApp(Entree& e);
+    void poserApparenceApp(Entree& e);
+    void poserAxesApp(const matlibre::Figure& figure);
+    void disposerApp();
+    void poserOngletsApp(Entree& e);
+    void foyerNombre(QObject* objet, bool entre);
+    void envoyerPassage(int identifiant, const QString& texte);
 
     QWidget* hote_;
     int figure_ = 0;
+    bool application_ = false;   // une fenêtre d'« uifigure »
     std::map<int, Entree> entrees_;
     // Les widgets « inactive » : visibles, mais qui avalent souris et
     // clavier sans rien faire.

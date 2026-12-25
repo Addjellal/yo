@@ -21,7 +21,6 @@ namespace {
 #define FONCTION(nom) \
     std::vector<Valeur> nom(Interpreteur& it, Arguments args, int nargout)
 
-const char* CLASSE_AXES = "matlab.graphics.axis.Axes";
 const char* CLASSE_LUMIERE = "matlab.graphics.primitive.Light";
 
 std::string minuscules(std::string t) {
@@ -32,7 +31,7 @@ std::string minuscules(std::string t) {
 bool estTexte(const Valeur& v) { return v.estTexte() || v.estChaine(); }
 
 bool estAxe(const Valeur& v) {
-    return v.classe == Classe::Objet && v.nomObjet == CLASSE_AXES && v.nelem() == 1 &&
+    return v.classe == Classe::Objet && estClasseAxes(v.nomObjet) && v.nelem() == 1 &&
            v.aChamp("NumeroFigure") && v.aChamp("NumeroAxe");
 }
 

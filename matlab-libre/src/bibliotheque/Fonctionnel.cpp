@@ -676,9 +676,11 @@ FONCTION(fnNarginchk) {
     INUTILISE
     exigerArguments(args, 2, 2, "narginchk");
     int n = it.portee().nargin;
-    if (n < (int)args[0].scal())
+    // En réels : « narginchk(3,Inf) » ne fixe pas de maximum, et l'entier
+    // tiré de Inf n'en est pas un.
+    if (n < args[0].scal())
         erreur("MATLAB:narginchk:notEnoughInputs", "Not enough input arguments.");
-    if (n > (int)args[1].scal())
+    if (n > args[1].scal())
         erreur("MATLAB:narginchk:tooManyInputs", "Too many input arguments.");
     return {};
 }
