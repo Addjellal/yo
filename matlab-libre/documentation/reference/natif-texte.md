@@ -40,15 +40,27 @@ CELLSTR  Convertit un tableau de caractères en cellule de textes.
 ## `compose`
 
 ```
-COMPOSE  Formate vers une string.
-    COMPOSE(FORMAT,...) est SPRINTF, mais rend une string.
+COMPOSE  Un texte par ligne de données.
+    COMPOSE(FORMAT,A) applique FORMAT à chaque ligne de A, et rend autant de
+    textes. Quand A a plus de colonnes que FORMAT n'a d'opérateurs, FORMAT
+    se répète et le résultat gagne une colonne. Un opérateur sans valeur
+    reste écrit tel quel.
+    COMPOSE(FORMAT,A1,...,AN) met bout à bout les colonnes de A1 à AN, qui
+    ont le même nombre de lignes.
+    COMPOSE(TEXTE) traduit les séquences comme \n et \t de TEXTE.
+    Le résultat est un tableau de string si FORMAT est une string, une
+    cellule de textes sinon.
 
     Syntaxe
-       s = compose(format,...)
+       s = compose(format,A)
+       s = compose(format,A1,...,AN)
+       s = compose(texte)
 
     Exemples
-       s = compose('%d points', 42);
-       isstring(s)
+       x = (1:3)';
+       compose("%d au carré : %d", x, x.^2)
+       compose("%d h %d", [8 15 9 30; 10 20 11 50])   % 2 x 2
+       c = compose('mot %d', x);  c{2}                % 'mot 2'
 
     Voir aussi SPRINTF, STRING, NUM2STR.
 ```

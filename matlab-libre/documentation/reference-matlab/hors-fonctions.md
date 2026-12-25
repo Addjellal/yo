@@ -1162,6 +1162,9 @@ pas :
   new range » est, borne exclue, le nombre flottant le plus proche d'elle.
 - **`uiconfirm`** rend la réponse d'annulation (`CancelOption`) quand on
   ferme la fenêtre pendant la question ; la page ne le dit pas.
+- **Appuyer sans rien changer** sur un curseur ou un bouton rotatif ne
+  lance pas `ValueChangingFcn` ; revenir à la valeur de départ sans lâcher
+  le lance. Leurs pages ne parlent pas de ces deux cas.
 - **Un rappel plus lent que la souris** : `ValueChangingFcn` reçoit alors la
   dernière valeur du curseur, non toutes celles qu'il a traversées.
 - **`uitable`** :

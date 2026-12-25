@@ -1057,22 +1057,38 @@ SAVE  Écrit des variables dans un fichier MAT.
 ## `sprintf`
 
 ```
-SPRINTF  Écrit du texte formaté.
-    SPRINTF(FORMAT,...) rend le texte au lieu de l'afficher. Le format
-    reprend celui du C : %d entier, %f décimal, %g compact, %s texte,
-    %e exponentiel, %% un pour cent. Le format est réappliqué tant qu'il
-    reste des données.
+SPRINTF  Écrit du texte formaté dans une chaîne.
+    S = SPRINTF(FORMAT,A,...) met en forme les valeurs selon FORMAT.
+
+    Conversions : %d entier, %f décimal, %e exponentiel, %g le plus court
+    des deux, %s chaîne, %c caractère, %x hexadécimal, %% un pourcent.
+    Largeur et précision s'écrivent %8.3f ; le tiret aligne à gauche.
+    Une étoile prend la largeur ou la précision dans les valeurs : %*d,
+    %.*f. %2$s prend le deuxième argument, et tous les opérateurs doivent
+    alors porter un numéro. %bx et %tx écrivent les bits d'un double et
+    d'un simple, en hexadécimal.
+    Échappements : \n retour à la ligne, \t tabulation, \\ contre-oblique,
+    \x5A et \132 un caractère par son code hexadécimal ou octal.
+
+    Le format est REPRIS autant de fois qu'il reste des valeurs : c'est ce
+    qui permet d'écrire un tableau entier en un appel. Un opérateur ou un
+    échappement inconnu coupe le texte.
+
+    %s et %c écrivent un entier comme le caractère de ce code : pour ses
+    chiffres, employer %d ou NUM2STR.
 
     Syntaxe
-       s = sprintf(format,...)
+       str = sprintf(format,A1,...,An)
 
     Exemples
-       sprintf('%d + %d = %d', 2, 3, 5)
-       sprintf('%.3f', pi)
-       sprintf('%5.1f|', [1.23 45.6])     % le format se répète
-       sprintf('%s a %d ans', 'Ada', 36)
+       sprintf('%d pommes', 3)              % '3 pommes'
+       sprintf('%.3f', pi)                  % '3.142'
+       sprintf('%-8s|', 'a')                % 'a       |'
+       sprintf('%d %d\n', [1 2; 3 4])       % '1 3\n2 4\n' — par colonnes
+       sprintf('%2$s %1$s', 'b', 'a')       % 'a b'
+       sprintf('%s', [65 66 67])            % 'ABC'
 
-    Voir aussi FPRINTF, NUM2STR, DISP, SSCANF.
+    Voir aussi FPRINTF, NUM2STR, SSCANF, DISP.
 ```
 
 ## `sscanf`

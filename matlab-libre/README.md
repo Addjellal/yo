@@ -5,7 +5,7 @@ Un interpréteur libre du langage MATLAB, écrit de zéro en C++17, avec
 
 ```bash
 make            # compile — aucune dépendance obligatoire
-make test       # 126 verifications C++, le bureau, 92 suites en langage MATLAB
+make test       # 126 verifications C++, le bureau, 94 suites en langage MATLAB
 ./build/bin/matlibre
 ```
 
@@ -63,7 +63,7 @@ MATLAB, `global` et `persistent`, listes séparées par des virgules.
 - **Un bureau natif** (`matlibre-bureau`) : une fenêtre Qt, l'éditeur, la
   fenêtre de commandes, l'espace de travail, les figures, le débogueur pas
   à pas et le profileur dans un seul exécutable.
-- **Une aide qui ne ment pas** : 733 fonctions ont leur fiche — syntaxe,
+- **Une aide qui ne ment pas** : 730 fonctions ont leur fiche — syntaxe,
   exemples, fonctions voisines —, et chaque exemple qu'elle montre est
   exécuté à chaque passage des tests.
 - **Un générateur de code C** : `codegen` traduit scalaires et matrices de
@@ -199,7 +199,7 @@ make test
 ```
 
 126 vérifications C++ sur le lexeur, l'analyseur, l'indexation, l'algèbre,
-les messages d'erreur et l'édition de la ligne de commande ; le bureau, éprouvé hors écran ; 92 suites en langage MATLAB dont une qui
+les messages d'erreur et l'édition de la ligne de commande ; le bureau, éprouvé hors écran ; 94 suites en langage MATLAB dont une qui
 contrôle **un résultat exact par toolbox** : `blsprice(100,100,0.05,1,0.2)`
 doit rendre 10,4506 ; `butter(2,0.2)` les coefficients de la référence ;
 `atmosisa(0)` 288,15 K et 101 325 Pa ; l'encodeur convolutif suivi du

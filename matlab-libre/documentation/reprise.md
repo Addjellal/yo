@@ -609,6 +609,16 @@ petits défauts que cette fiche listait le sont aussi (PR 33). Aucun écart
 accordé n'attend. Ce qui suit est une proposition, à confirmer au début
 de la session suivante.
 
+**Les quatre dernières PR, 41 à 44, forment une pile** : 42 (`timer`),
+43 (`datetime`), 41 (la suite d'`uifigure`), 44 (`compose`, `sprintf` et
+cette fiche), chacune contenant les précédentes. Fusionner la 44 fusionne
+les quatre. Si elles sont encore ouvertes, tout y est fini et relu, les
+constats de relecture corrigés : il ne reste que la nuit de la branche de
+la 44 (`claude/compose-1798229000`) à voir verte. Deux rouges connus n'y
+sont pas des défauts : macOS « cancelled », quand GitHub n'a pas de
+machine libre (relancer ce travail seul), et `test_minuteries` sur macOS,
+trop strict dans les PR 42 et 43, corrigé dans la 41 et la 44.
+
 **Ce que les petits défauts ont laissé :**
 
 - un écouteur dont le rappel capture sa source, ou une poignée de fonction
