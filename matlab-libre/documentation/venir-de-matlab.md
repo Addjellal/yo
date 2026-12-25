@@ -140,9 +140,9 @@ Et deux différences de fond :
   rapports JUnit, TAP et HTML sont là ; les rapports PDF et Word, la
   couverture et l'exécution parallèle manquent. Une `MException` ne porte pas de
   correction (`addCorrection`).
-- **Dans Simulink** : l'éditeur de masques
-  à la souris (`Simulink.Mask` se programme, l'icône se dessine), les
-  tableaux de modèles linéarisés. Dans Simscape, les composants au-delà
+- **Dans Simulink** : l'éditeur de masque (Ctrl+M) n'a ni la disposition
+  des contrôles, ni les boutons, textes et tables de la palette, ni les
+  contraintes ; les tableaux de modèles linéarisés manquent aussi. Dans Simscape, les composants au-delà
   des réseaux linéaires, de la diode, de l'interrupteur, du MOSFET canal
   N, du transistor NPN, des butées et des frottements.
 - **Dans les toolboxes** : cinquante-quatre modules répondent aux

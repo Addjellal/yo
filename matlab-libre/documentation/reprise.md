@@ -13,7 +13,7 @@ PR 20 à 31 (langage, éditeur et moteur Simulink, point 11, performance,
 Simscape, blocs `arguments`), la PR 32 (la suite de `matlab.unittest`),
 puis la PR 33 (les petits défauts), la PR 36 (fixations, greffons et rapports de
 `matlab.unittest`), la PR 34 (`uifigure`) et la PR 35 (le Simulation
-Data Inspector). Ce qui vient ensuite est à la section 6, « Où l'on en est au 23 décembre ».
+Data Inspector). Ce qui vient ensuite est à la section 6, « Où l'on en est au 25 décembre ».
 
 Mise à jour précédente : 6 décembre 2026. Le but est désormais celui d'un
 clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
@@ -278,6 +278,7 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | PR 37 | **E73, E74 et E75** : `f(ax, …)` et `'Parent'` pour tous les tracés ; un tracé sans `hold on` remet l'axe à neuf ; chaque tracé rend l'objet de sa page. Une série (`Serie`, dans `include/matlibre/Graphique.h`) porte sa `sorte`, ses propriétés communes et les siennes ; `src/bibliotheque/ObjetsTraces.cpp` tient les classes et les propriétés communes, `ProprietesTraces.cpp` ce que chaque sorte ajoute et refait, `GraduationsAxes.cpp` les graduations. Un objet fait de plusieurs séries (un contour) a une série maîtresse, les autres la nomment (`maitre`). `histcounts`, `histcounts2` et `accumarray` d'après leurs pages. |
 | la suivante | **E77** : `src/bibliotheque/ListeProprietes.cpp` tient la table des propriétés et de leurs valeurs, où `get(h)`, `set(h)` et `set(h,nom)` puisent : une propriété neuve s'y ajoute, et `test_get_set` l'éprouve (chaque valeur annoncée doit s'écrire et se relire). `AspectTextes.cpp` tient l'aspect des textes (`AspectTexte` et `TexteAxe` dans `Graphique.h`). Ce que la page d'un objet n'a pas se refuse : tables de `ProprietesTraces.cpp` (`proprieteAdmise`, `communeAbsente`). |
 | la même | **E76** : `src/graphique/PlaceAxes.cpp` tient toute la place d'un axe — `placeDemandee` (ce que l'axe demande, sans rien mesurer), `disposerAxe` (ce que ses textes, sa légende et sa barre lui laissent), `conteneurAxe` (la zone du panneau qui le porte) ; `dessinerAxe`, `Position`, `OuterPosition` et `TightInset` y puisent, l'écran et l'export donnent donc la même place. Un axe a un `conteneur` ; au bureau, chaque panneau qui en porte a sa `VueFigure`, sous ses contrôles (`poserAxesConteneurs`). |
+| celle d'après | **E78** : une disposition (`Mosaique` dans `Graphique.h`) est un `Axes` d'une sorte à part (`cadre`), rangée dans `Figure::mosaiques` et non parmi les axes ; le titre de `sgtitle` aussi, dans `titresCommuns`. `src/graphique/PlaceMosaiques.cpp` calcule la grille et la boîte de chaque tuile (`placerMosaiques`), `src/bibliotheque/Mosaiques.cpp` tient `tiledlayout`, `nexttile`, `sgtitle` et leurs propriétés. Un axe, une barre ou une légende posés dans une disposition portent une `Tuile` ; `disposerAxe` prend alors la boîte que la disposition lui tient. |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -595,7 +596,7 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 ## 6. Ce qui reste, par ordre d'intérêt
 
-### Où l'on en est au 23 décembre
+### Où l'on en est au 25 décembre
 
 L'ordre de `ecarts-clone.md` est fait jusqu'à E60 (point 13), et les
 petits défauts que cette fiche listait le sont aussi (PR 33). Aucun écart
@@ -617,18 +618,16 @@ de la session suivante.
 
 **Puis, par intérêt :**
 
-0. **`tiledlayout`, `nexttile` et `sgtitle`** : les deux premiers ne sont
-   que des noms de `subplot` (`t = tiledlayout(…)` ne rend rien, ni
-   `TileSpacing` ni `nexttile([1 2])`), et `sgtitle` prend la place du
-   titre du premier axe. La place d'un axe (E76) permet de les faire.
 1. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
    la couverture (`CodeCoveragePlugin`) et `runInParallel`.
-2. **L'éditeur de masques** à la souris (E41).
-3. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
+2. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
    `webread`), P38 pour les blocs encore interprétés, P12.
-4. **Ce qui manque à `uifigure`** : `uitree`, `uidatepicker`, `uiknob`,
+3. **Ce qui manque à `uifigure`** : `uitree`, `uidatepicker`, `uiknob`,
    `uimenu`, `uistyle`, le curseur `'range'`, l'édition des cases
    d'`uitable`, le défilement ; puis `timer`, qui n'existe pas.
+4. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
+   des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
+   la palette (`Simulink.dialog`), le volet des contraintes.
 
 ### Le détail, du 14 décembre
 
@@ -777,7 +776,7 @@ Pour **la suite du clone**, coller ce message :
 > Regarde d'abord les PR ouvertes et les derniers résultats de
 > l'intégration continue (rapide et nuit : Linux, macOS, Windows, ASan,
 > TSan, couverture) ; finis ce qui est ouvert, corrige ce qui est rouge.
-> Ensuite, suis la section 6 (« Où l'on en est au 23 décembre »), la
+> Ensuite, suis la section 6 (« Où l'on en est au 25 décembre »), la
 > liste par intérêt. Pose-moi en une seule fois,
 > au début, les questions qui demandent mon accord, chacune avec ta
 > recommandation.
