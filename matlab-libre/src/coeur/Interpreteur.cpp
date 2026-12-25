@@ -492,6 +492,20 @@ Valeur Interpreteur::lireVariable(const std::string& nom) const {
     return *v;
 }
 
+void Interpreteur::viderPersistantes() {
+    if (verrouillees.empty()) {
+        persistantes.clear();
+        return;
+    }
+    // La clé commence par le fichier : « f::v », ou « f>sous::v ».
+    for (auto p = persistantes.begin(); p != persistantes.end();) {
+        if (verrouillees.count(p->first.substr(0, p->first.find_first_of(":>"))))
+            ++p;
+        else
+            p = persistantes.erase(p);
+    }
+}
+
 void Interpreteur::ecrireVariable(const std::string& nom, Valeur v) {
     Portee& p = *piles_.back();
     // Une variable déjà présente dans une portée englobante s'écrit là-bas :
@@ -2348,6 +2362,15 @@ bool Interpreteur::finitBoucle(const NoeudPtr& corps, Flux& flux) {
     return sortir;
 }
 
+// Les noms des arguments qui sont de simples variables, vides pour une
+// expression : « inputname » les rend, « display » s'en sert.
+static std::vector<std::string> nomsDesVariables(const std::vector<NoeudPtr>& args) {
+    std::vector<std::string> noms;
+    for (const NoeudPtr& a : args)
+        noms.push_back(a && a->type == TypeN::Ident ? a->texte : std::string());
+    return noms;
+}
+
 static bool estSuppression(const NoeudPtr& valeur) {
     return valeur && valeur->type == TypeN::Matrice && valeur->rangees.empty();
 }
@@ -3570,6 +3593,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     debut = segments + 1;
                     if (n->acces.size() > debut && n->acces[debut].genre == '(') {
                         args = evaluerListe(n->acces[debut].args);
+                        poserNomsArguments(nomsDesVariables(n->acces[debut].args));
                         debut += 1;
                     }
                     courant = appelerUtilisateur(
@@ -3593,6 +3617,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 debut = segments;
                 if (n->acces.size() > segments && n->acces[segments].genre == '(') {
                     args = evaluerListe(n->acces[segments].args);
+                    poserNomsArguments(nomsDesVariables(n->acces[segments].args));
                     debut = segments + 1;
                 }
                 courant = appeler(compose, args,
@@ -3637,6 +3662,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 debut = 1;
                 if (n->acces.size() > 1 && n->acces[1].genre == '(') {
                     args = evaluerListe(n->acces[1].args);
+                    poserNomsArguments(nomsDesVariables(n->acces[1].args));
                     debut = 2;
                 }
                 courant = appelerUtilisateur(def->methodes[membre], args,
@@ -3658,10 +3684,7 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 auto args = evaluerListe(n->acces[0].args);
                 // Les noms des arguments qui sont de simples variables :
                 // « inputname » les rend, « display » s'en sert.
-                std::vector<std::string> noms;
-                for (const NoeudPtr& a : n->acces[0].args)
-                    noms.push_back(a && a->type == TypeN::Ident ? a->texte : std::string());
-                poserNomsArguments(std::move(noms));
+                poserNomsArguments(nomsDesVariables(n->acces[0].args));
                 courant = appeler(nom, args, n->acces.size() > 1 ? 1 : demandees);
                 debut = 1;
             } else {
@@ -3784,6 +3807,11 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                         }
                         auto extra = evaluerListe(n->acces[k + 1].args);
                         for (auto& x : extra) args.push_back(x);
+                        auto noms = nomsDesVariables(n->acces[k + 1].args);
+                        noms.insert(noms.begin(), k == 0 && baseNoeud->type == TypeN::Ident
+                                                      ? baseNoeud->texte
+                                                      : std::string());
+                        poserNomsArguments(std::move(noms));
                         auto r = appelerUtilisateur(
                             def->methodes[nom], args,
                             (k + 2 == n->acces.size()) ? (nargout < 0 ? 1 : nargout) : 1);

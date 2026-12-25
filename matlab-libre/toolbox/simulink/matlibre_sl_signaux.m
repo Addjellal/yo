@@ -45,6 +45,10 @@ function varargout = matlibre_sl_signaux(action, varargin)
             varargout{1} = lire(varargin{:});
         case 'journal'
             varargout{1} = journal(varargin{:});
+        case 'serie'
+            % TS = MATLIBRE_SL_SIGNAUX('serie',J,R,INSTANTS,RANGS,TYPE,NOM) :
+            % ce que porte le relevé R, en timeseries.
+            varargout{1} = serieDe(varargin{:});
         case 'defauts'
             varargout{1} = defauts();
         case 'numero'
@@ -437,7 +441,6 @@ function ds = journal(c, T, J, instants)
                 continue
             end
             R = T.releves(q);
-            donnees = J.releve(R.lignes, :);
             rangs = 1:N;
             if strcmp(reglage.DataLoggingDecimateData, 'on')
                 rangs = rangs(1:str2double(reglage.DataLoggingDecimation):end);
@@ -446,13 +449,6 @@ function ds = journal(c, T, J, instants)
                 rangs = rangs(max(1, end - str2double(reglage.DataLoggingMaxPoints) + 1):end);
             end
             type = c.typePort(c.portDebut(k) + reglage.Port - 1);
-            if isempty(R.tailles)
-                valeurs = mettreEnForme(donnees(:, rangs), R.dims, numel(rangs));
-            end
-            if type > 200 && isempty(R.tailles)
-                % un signal énuméré se journalise en membres de son type
-                valeurs = matlibre_sl_types('convertir', type, valeurs);
-            end
             nom = reglage.Name;
             if strcmp(reglage.DataLoggingNameMode, 'Custom')
                 nom = reglage.DataLoggingName;
@@ -463,16 +459,25 @@ function ds = journal(c, T, J, instants)
             element.BlockPath = c.chemins{k};
             element.PortType = 'outport';
             element.PortIndex = reglage.Port;
-            if isempty(R.tailles)
-                serie = timeseries(valeurs, instants(rangs), 'Name', nom);
-            else
-                serie = matlibre_sl_taille('serie', J.releve, R, rangs, instants(rangs), ...
-                                           type, nom);
-            end
-            element.Values = serie;
+            element.Values = serieDe(J, R, instants, rangs, type, nom);
             ds = ds.addElement(element, nom);
         end
     end
+end
+
+% Ce que porte le relevé R aux instants de rang RANGS : une timeseries, dans
+% le type du signal — un signal énuméré se journalise en membres de son type
+% — ; un signal de taille variable rend ce que Simulink lui donne.
+function serie = serieDe(J, R, instants, rangs, type, nom)
+    if ~isempty(R.tailles)
+        serie = matlibre_sl_taille('serie', J.releve, R, rangs, instants(rangs), type, nom);
+        return
+    end
+    valeurs = mettreEnForme(J.releve(R.lignes, rangs), R.dims, numel(rangs));
+    if type > 2
+        valeurs = matlibre_sl_types('convertir', type, valeurs);
+    end
+    serie = timeseries(valeurs, instants(rangs), 'Name', nom);
 end
 
 % Les valeurs dans la forme d'une timeseries : une ligne par instant pour

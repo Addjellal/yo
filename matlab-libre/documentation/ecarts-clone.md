@@ -21,7 +21,8 @@ d'expressions régulières propre et des défauts divers (PR 30) ; les blocs
 d'E69 (PR 31) ; la suite de `matlab.unittest`, E71 (PR 32) ; les petits
 défauts, et la quatrième étape de P43, E1 (PR 33) ; la fin d'E71 — les
 fixations, `onFailure`, les greffons et les rapports de
-`matlab.unittest` (PR 36). L'ordre de la
+`matlab.unittest` (PR 36) ; `uifigure` et ses composants, E23 (PR 34) ;
+le Simulation Data Inspector, le reste d'E38 (PR 35). L'ordre de la
 dernière section est donc fait jusqu'au point 13, E60 compris. Ce qui
 vient ensuite est dans `reprise.md`, section 6.
 
@@ -133,7 +134,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 |---|---|---|---|---|---|
 | E21 | **Fait** (`5557ae6`, `8527b60`, `7b13fa3`, `188d6c6` ; corrections `f77e6aa`, `6e4d802`, `a052428`, `7050dab`, `d7020d6`). **`uicontrol`** (dix styles), `uipanel`, `uibuttongroup`, dans une `figure`, en vrais widgets dans le bureau ; les rappels (`Callback`) tournent dans le fil de calcul, jamais au milieu d'une boucle ; `gcbo`, `gcbf`, `guidata`, `guihandles` ; `findobj` sur tout l'arbre ; `uiwait`/`uiresume`/`waitfor`, qui sans écran préviennent et rendent la main (accordé le 11 décembre). Restent, notés dans `hors-fonctions.md` : `Interruptible`, `BusyAction`, `KeyPressFcn`, `ButtonDownFcn`, `CreateFcn`, `uimenu`, `uicontextmenu`, des axes dans un `uipanel`, les contrôles dans l'export | ●●● | L | moyen (fil de calcul ↔ fil de l'interface) | |
 | E22 | **Fait** (`41fdf87`, corrections `c8bb841`). Boîtes standard : `msgbox`, `errordlg`, `warndlg`, `helpdlg` et `waitbar`, figures faites de contrôles ; `questdlg`, `inputdlg`, `listdlg`, `uigetfile`, `uiputfile`, `uigetdir`, boîtes modales du bureau. Sans écran, les premières écrivent dans le terminal, les secondes posent la question au clavier ou lèvent `MatLibre:dialog:NoDisplay` (accordé le 11 décembre). `msgbox(…,'modal')` n'est pas modale | ●● | M | faible | |
-| E23 | **`uifigure`** et ses composants (`uibutton`, `uislider`, `uieditfield`, `uiaxes`, `uigridlayout`) — aujourd'hui `uifigure` rend une figure ordinaire | ●● | L | moyen | |
+| E23 | **Fait** (PR 34). **`uifigure`** et une vingtaine de composants — boutons, champs, listes, curseur, toupie, interrupteur, groupes, onglets, grille, `uiaxes`, jauge, voyant, tableau, `uialert`, `uiconfirm` —, dans une vraie fenêtre du bureau. Ce qui manque (`uitree`, `uidatepicker`, `uiknob`, `uihtml`, `uistyle`, l'édition d'`uitable`, le curseur `'range'`…) est dans `hors-fonctions.md` | ●● | L | moyen | |
 | E24 | App Designer (`.mlapp`, format non public) et GUIDE : un concepteur graphique d'interfaces | ● | XL | élevé | |
 
 ## 5. Éditeur et bureau
@@ -167,7 +168,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 | E35 | **Fait** (PR 21, `9ead305`). **Brancher un fil** depuis un fil existant (clic droit-glisser ou Ctrl), relier deux blocs en choisissant l'un puis Ctrl+clic sur l'autre | ●●● | M | moyen (toile) | |
 | E36 | **Fait** (`66054c5`). **Insertion rapide** : double-clic sur le fond, taper « gain », Entrée — le geste le plus employé des habitués | ●● | S | faible | |
 | E37 | **Fait** (PR 21, `9ead305`). **Créer un sous-système à partir de la sélection** (Ctrl+G), renommer un bloc en cliquant son nom, nom affiché sous le bloc | ●● | M | moyen | |
-| E38 | **Fait, réduit** (PR 21, `9ead305` ; sans le Simulation Data Inspector, accordé le 19 décembre). Bouton Lecture / Pas à pas / Arrêt, temps courant de la simulation dans la barre d'état, valeurs affichées sur les fils (`Port Value Display`), Simulation Data Inspector | ●● | L | moyen | |
+| E38 | **Fait** (PR 21, `9ead305` ; le Simulation Data Inspector, PR 35 : `Simulink.sdi`, sa fenêtre, la comparaison de passages, l'export). Bouton Lecture / Pas à pas / Arrêt, temps courant de la simulation dans la barre d'état, valeurs affichées sur les fils (`Port Value Display`), Simulation Data Inspector | ●● | L | moyen | |
 | E39 | **Fait** (PR 21, `9ead305`). **Annotations** (texte libre sur le schéma), zones (`Area`) | ●● | S (éditeur) + S (moteur et `.slx`) | faible | |
 | E40 | Navigateur de modèle (arborescence des sous-systèmes), bibliothèques d'utilisateur, recherche de blocs par mot | ● | M | faible | |
 | E41 | Masques édités à la souris (éditeur de masque, icône du masque) — voir E44 | ● | L | moyen | |

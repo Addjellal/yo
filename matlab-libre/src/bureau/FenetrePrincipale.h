@@ -24,6 +24,7 @@ class Ruban;
 class ConsoleCommandes;
 class VueFigure;
 class FenetreFigure;
+class FenetreInspecteur;
 class FenetreProfileur;
 class FenetreSimulink;
 class FenetreAide;
@@ -178,6 +179,7 @@ private:
     void surveillerFichiers();
     Editeur* editeurCourant() const;
     FenetreProfileur* profileur();
+    void montrerInspecteur(int volet);
     FenetreSimulink* fenetreSimulink();
     FenetreAide* fenetreAide();
     void poserOccupe(bool occupe);
@@ -212,6 +214,7 @@ private:
     QSet<int> fermeturesEnAttente_;
     int figureCouranteVue_ = 0;
     FenetreProfileur* profileur_ = nullptr;
+    FenetreInspecteur* inspecteur_ = nullptr;
     FenetreSimulink* simulink_ = nullptr;
     // Les derniers modeles annonces par le moteur : la fenetre
     // Simulink les recoit meme si elle est construite apres coup.

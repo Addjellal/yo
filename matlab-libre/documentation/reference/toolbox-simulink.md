@@ -154,6 +154,27 @@
 %   SET_PARAM(M,H,'Name','vitesse','DataLogging','on') nomme le signal qui
 %   part du port H et le journalise : SIM le range dans logsout.
 %
+% Inspecteur de données
+%   Chaque simulation range ses signaux journalisés et ses sorties dans un
+%   passage (« run ») du Simulation Data Inspector.
+%   Simulink.sdi.view, close       - Ouvre ou ferme la fenêtre du bureau
+%   Simulink.sdi.createRun, addToRun, Run.create - Importe des variables ou
+%                               un fichier .mat
+%   Simulink.sdi.getRunCount, getRunIDByIndex, getAllRunIDs,
+%   getCurrentSimulationRun   - Trouve un passage
+%   Simulink.sdi.getRun, getSignal - Un passage (Simulink.sdi.Run), un
+%                               signal (Simulink.sdi.Signal)
+%   Simulink.sdi.copyRun, exportRun, deleteRun, deleteSignal, clear
+%   Simulink.sdi.compareRuns, compareSignals, getCurrentComparison -
+%                               Compare, sous des tolérances ; le résultat
+%                               est un DiffRunResult ou un DiffSignalResult
+%   Simulink.sdi.setSubPlotLayout, clearSubPlot, clearAllSubPlots,
+%   setNumCursors, setCursorPositions, getCursorPositions - Les tracés et
+%                               les curseurs de la fenêtre
+%   Simulink.sdi.setRunNamingRule, setAutoArchiveMode, setArchiveRunLimit,
+%   clearPreferences          - Les réglages, et leurs fonctions get et reset
+%   Simulink.sdi.markSignalForStreaming - Journalise un signal
+%
 % Linéarisation
 %   linmod        - Linéarise autour d'un point de fonctionnement
 %   dlinmod       - Linéarise et échantillonne
@@ -1846,6 +1867,413 @@ MATLIBRE_MEME_VALEUR Compare deux valeurs de paramètre, texte ou nombre.
   Voir aussi FIND_SYSTEM, GET_PARAM.
 ```
 
+## `matlibre_sdi_arbre`
+
+```
+MATLIBRE_SDI_ARBRE Les signaux d'un passage, enfants compris.
+  T = MATLIBRE_SDI_ARBRE(SIGNAUX) met à plat la cellule SIGNAUX : chaque
+  signal, suivi de ses enfants — les éléments d'un bus, les canaux d'un
+  vecteur, les parties réelle et imaginaire d'un complexe.
+  T = MATLIBRE_SDI_ARBRE(SIGNAUX,true) ne garde que ceux qui portent des
+  données à eux seuls, dans l'ordre : ce sont les signaux que compte et
+  numérote un SIMULINK.SDI.RUN. Un signal complexe en est un ; ses deux
+  parties n'en sont pas.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     numel(matlibre_sdi_arbre({}))              % 0
+
+  Voir aussi SIMULINK.SDI.RUN, SIMULINK.SDI.SIGNAL.
+```
+
+## `matlibre_sdi_archiver`
+
+```
+MATLIBRE_SDI_ARCHIVER L'archive du Simulation Data Inspector.
+  MATLIBRE_SDI_ARCHIVER('remplacer',PASSAGE) met dans l'archive les
+  passages des simulations qui précèdent PASSAGE, et trace ses signaux à
+  la place des leurs : même case, même couleur, même trait. Un signal en
+  remplace un autre s'il sort du même bloc, du même port, du même canal,
+  et porte le même nom. MATLIBRE_SDI_ARCHIVER('limiter') efface les plus
+  anciens passages de l'archive, au-delà de sa limite.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     n = Simulink.sdi.getRunCount;
+     matlibre_sdi_archiver('limiter');
+     Simulink.sdi.getRunCount == n            % true
+
+  Voir aussi SIMULINK.SDI.SETAUTOARCHIVEMODE,
+  SIMULINK.SDI.SETARCHIVERUNLIMIT.
+```
+
+## `matlibre_sdi_canaux`
+
+```
+MATLIBRE_SDI_CANAUX Éclate ou recompose un signal à plusieurs canaux.
+  MATLIBRE_SDI_CANAUX('eclater',S) remplace, dans son passage, le signal
+  S par un groupe dont les enfants sont ses canaux, « S(1) », « S(2) »... :
+  S lui-même devient le premier canal, comme l'écrit la page expand de
+  MathWorks. MATLIBRE_SDI_CANAUX('recomposer',S), S un canal ou le
+  groupe, fait l'inverse : le premier canal reprend les données de tous,
+  et les identifiants des autres ne valent plus rien.
+  G = MATLIBRE_SDI_CANAUX('grouper',S) éclate un signal qui n'est encore
+  dans aucun passage, et rend le groupe.
+  C = MATLIBRE_SDI_CANAUX('series',S) rend les canaux de S sans rien
+  changer : une structure à champs Name, Channel et Serie ;
+  C = MATLIBRE_SDI_CANAUX('decouper',TS,DIMS,NOM) fait de même de la
+  timeseries TS, dont un échantillon a les dimensions DIMS ;
+  D = MATLIBRE_SDI_CANAUX('dimensions',TS) rend ces dimensions : 1, [1 w]
+  ou [m n].
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     ts = timeseries(ones(3, 5), 0:2, 'Name', 'v');
+     r = Simulink.sdi.Run.create('Essai', 'vars', ts);
+     c = matlibre_sdi_canaux('series', getSignalByIndex(r, 1));
+     c(5).Name                     % 'v(5)'
+     Simulink.sdi.deleteRun(r.ID);
+
+  Voir aussi SIMULINK.SDI.SIGNAL.
+```
+
+## `matlibre_sdi_case`
+
+```
+MATLIBRE_SDI_CASE Une case de la grille des tracés de l'inspecteur.
+  P = MATLIBRE_SDI_CASE(R,C) vérifie que la ligne R et la colonne C sont
+  des entiers de 1 à 8 et rend [R C].
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_sdi_case(2, 1)       % [2 1]
+
+  Voir aussi SIMULINK.SDI.SETSUBPLOTLAYOUT.
+```
+
+## `matlibre_sdi_comparer`
+
+```
+MATLIBRE_SDI_COMPARER Compare des paires de signaux de l'inspecteur.
+  [R,ARRET] = MATLIBRE_SDI_COMPARER(PAIRES,OPTIONS,GLOBALES) compare chaque
+  paire de la structure PAIRES (champs Un, Deux et Par), sous les options
+  de SIMULINK.SDI.COMPARERUNS. GLOBALES porte les tolérances globales, []
+  pour s'en tenir à celles des signaux. R est une cellule de
+  SIMULINK.SDI.DIFFSIGNALRESULT ; ARRET est celui qui a arrêté la
+  comparaison, [] si elle est allée au bout.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     ts = timeseries([1; 2], [0 1], 'Name', 'a');
+     r = Simulink.sdi.Run.create('Essai', 'vars', ts);
+     s = getSignalByIndex(r, 1);
+     o = struct('DataType', '', 'Time', '', 'StartStop', '', 'Units', '', ...
+                'StopOnFirstMismatch', '', 'ExpandChannels', true);
+     d = matlibre_sdi_comparer(struct('Un', s, 'Deux', s, 'Par', ''), o, []);
+     char(d{1}.Status)             % 'WithinTolerance'
+     Simulink.sdi.deleteRun(r.ID);
+
+  Voir aussi SIMULINK.SDI.COMPARERUNS, SIMULINK.SDI.COMPARESIGNALS.
+```
+
+## `matlibre_sdi_couleur`
+
+```
+MATLIBRE_SDI_COULEUR La couleur du Ne signal d'un passage.
+  C = MATLIBRE_SDI_COULEUR(RANG) rend la couleur [r v b] du signal de
+  rang RANG, compté de 0 : les sept couleurs des courbes de MATLAB, tour
+  à tour.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     isequal(matlibre_sdi_couleur(0), matlibre_sdi_couleur(7))   % true
+
+  Voir aussi SIMULINK.SDI.SIGNAL.
+```
+
+## `matlibre_sdi_creer`
+
+```
+MATLIBRE_SDI_CREER Ajoute un signal à un passage de l'inspecteur.
+  S = MATLIBRE_SDI_CREER(PASSAGE,NOM,VALEURS,INFOS) range dans le
+  SIMULINK.SDI.RUN PASSAGE un signal de nom NOM. VALEURS est une
+  timeseries, ou une structure de timeseries — un bus, qui peut en porter
+  d'autres. INFOS donne, par leur nom, les propriétés qui se savent :
+  Domain, Model, BlockPath, PortIndex, SampleTime, InterpMethod,
+  DataSource... S est le signal, un SIMULINK.SDI.SIGNAL.
+
+  Un bus porte ses éléments dans Children, nommés « bus.élément » ; un
+  signal complexe, ses parties réelle et imaginaire. Un signal de moins
+  de quatre canaux s'éclate aussitôt, « because it contains fewer than
+  four channels » (page expand de MathWorks).
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     r = Simulink.sdi.Run.create('Essai');
+     ts = timeseries([1 2; 3 4], [0 1]);
+     s = matlibre_sdi_creer(r, 'v', ts, struct());
+     s.Children(2).Name            % 'v(2)'
+     Simulink.sdi.deleteRun(r.ID);
+
+  Voir aussi SIMULINK.SDI.CREATERUN, SIMULINK.SDI.SIGNAL.
+```
+
+## `matlibre_sdi_curseurs`
+
+```
+MATLIBRE_SDI_CURSEURS Les curseurs d'un volet de l'inspecteur.
+  P = MATLIBRE_SDI_CURSEURS(VOLET) rend les instants des curseurs du volet
+  'inspect' ou 'compare', croissants : aucun, un ou deux.
+  MATLIBRE_SDI_CURSEURS(VOLET,P) les pose.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_sdi_curseurs('inspect', [1 2]);
+     matlibre_sdi_curseurs('inspect')         % [1 2]
+     matlibre_sdi_curseurs('inspect', []);
+
+  Voir aussi SIMULINK.SDI.SETCURSORPOSITIONS.
+```
+
+## `matlibre_sdi_depot`
+
+```
+MATLIBRE_SDI_DEPOT Les passages que garde le Simulation Data Inspector.
+  Le dépôt porte, pour toute la session, les passages (« runs ») et leurs
+  signaux, les préférences de l'inspecteur, ses curseurs, la grille de
+  ses tracés et la dernière comparaison. Il survit à CLEAR ALL (MLOCK),
+  comme celui de Simulink, et les fonctions SIMULINK.SDI.* passent par
+  lui.
+
+  N = MATLIBRE_SDI_DEPOT('numero') rend un identifiant neuf, un int32 ;
+  les passages et les signaux ne partagent jamais le leur.
+  [RANG,N] = MATLIBRE_SDI_DEPOT('ajouter',RUN) range un passage à la suite
+  des autres et rend son rang, puis le nombre de passages créés depuis le
+  début ou depuis 'recompter', effacés compris ; 'passages' les rend tous, dans une
+  cellule ; 'passage',ID rend celui de cet identifiant et 'signal',ID un
+  signal, [] s'il n'y en a pas ; 'inscrire',SIGNAL et 'rayer',ID tiennent
+  la table des signaux ; 'retirer',ID efface un passage et ses signaux.
+  'lire',NOM et 'poser',NOM,VALEUR lisent et posent un réglage ;
+  'defauts' les remet tous. 'simulation',MODELE rend l'identifiant du
+  passage de sa dernière simulation, 0 s'il n'y en a pas ;
+  'simulation',MODELE,ID le pose. 'version' rend un compteur que 'toucher'
+  avance : la fenêtre du bureau y voit que quelque chose a changé.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     regle = matlibre_sdi_depot('lire', 'regle');
+     matlibre_sdi_depot('poser', 'regle', 'essai');
+     matlibre_sdi_depot('lire', 'regle')        % 'essai'
+     matlibre_sdi_depot('poser', 'regle', regle);
+
+  Voir aussi SIMULINK.SDI.VIEW, SIMULINK.SDI.CREATERUN, SIM.
+```
+
+## `matlibre_sdi_enregistrer`
+
+```
+MATLIBRE_SDI_ENREGISTRER Range une simulation dans l'inspecteur de données.
+  MATLIBRE_SDI_ENREGISTRER(S,T,J,INSTANTS,JOURNAL,META) crée le passage de
+  la simulation S que SIM vient de faire, et y met :
+    - les signaux journalisés (DataLogging sur leur port), que JOURNAL
+      porte comme SIM les rend dans logsout ;
+    - les sorties du modèle, si SaveOutput vaut 'on' et si leur format
+      est Dataset, ou n'est pas réglé. Un autre format n'y va que si
+      InspectSignalLogs vaut 'on', et depuis l'éditeur ;
+    - les blocs To Workspace, et les Scope qui journalisent.
+  META porte les métadonnées de la simulation. Une simulation qui ne
+  journalise rien ne crée pas de passage. Les signaux de taille variable
+  n'y vont pas. À la pause d'une simulation suspendue, puis à sa fin,
+  c'est le même passage qui se remplit : S.jeton le désigne.
+
+  MATLIBRE_SDI_ENREGISTRER('taire',TF) suspend l'enregistrement, ou le
+  reprend, pour une simulation qui n'est qu'un calcul : celles de FINDOP.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     m = add_block(new_system('enr'), 'constant', 'c');
+     m = add_line(add_block(m, 'outport', 's'), 'c/1', 's/1');
+     sim(m);
+     r = Simulink.sdi.getCurrentSimulationRun('enr');
+     r.SignalCount                 % 1
+     Simulink.sdi.deleteRun(r.ID);
+
+  Voir aussi SIM, SIMULINK.SDI.GETCURRENTSIMULATIONRUN.
+```
+
+## `matlibre_sdi_exporter`
+
+```
+MATLIBRE_SDI_EXPORTER Rend des signaux de l'inspecteur, ou les écrit.
+  C = MATLIBRE_SDI_EXPORTER(SIGNAUX,false) range les signaux de la
+  cellule SIGNAUX dans un Simulink.SimulationData.Dataset — des passages
+  y font chacun un élément —, que porte la cellule C ;
+  C = MATLIBRE_SDI_EXPORTER({S},true) y met les valeurs du seul S.
+  MATLIBRE_SDI_EXPORTER(...,DEBUT,FIN) ne garde que cet intervalle, et
+  MATLIBRE_SDI_EXPORTER(...,'To','file','Filename',F) écrit le résultat
+  dans un fichier .mat, sous le nom data ; C est alors vide. C est ainsi
+  le varargout de l'appelant.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     ts = timeseries([1; 2], [0 1], 'Name', 'a');
+     r = Simulink.sdi.Run.create('Essai', 'vars', ts);
+     d = matlibre_sdi_exporter(r.matlibre_signaux, false);
+     d{1}{1}.Name                  % 'a'
+     Simulink.sdi.deleteRun(r.ID);
+
+  Voir aussi SIMULINK.SDI.EXPORTRUN, SIMULINK.SDI.RUN.
+```
+
+## `matlibre_sdi_geste`
+
+```
+MATLIBRE_SDI_GESTE Un geste fait dans la fenêtre de l'inspecteur.
+  La fenêtre du bureau ne change rien elle-même : elle demande, et montre
+  ensuite ce que rend MATLIBRE_SDI_VUE.
+     'cocher',ID,TF           trace un signal dans la case active, ou l'efface
+     'effacerTraces'          efface tous les tracés
+     'case',L,C               rend active une case de la grille
+     'grille',L,C             règle la grille
+     'curseurs',VOLET,N       montre N curseurs
+     'placer',VOLET,T         les place aux instants T
+     'style',ID,COULEUR,TRAIT,EPAISSEUR
+     'nommer',ID,NOM          renomme un passage ou un signal
+     'supprimer',ID           efface un passage ou un signal
+     'vider'                  efface toutes les données
+     'archiver',TF            règle l'archivage
+     'importer',FICHIER       un fichier .mat, dans un passage neuf
+     'exporter',ID,FICHIER    un passage, dans un fichier .mat
+     'comparer',ID1,ID2,TOL   compare deux passages, sous les tolérances
+                              globales [AbsTol RelTol TimeTol]
+     'resultat',K             choisit le résultat dont on voit les courbes
+     'tolerance',ID,NOM,V     règle une tolérance d'un signal de référence,
+                              et refait la comparaison
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     ts = timeseries([1; 2], [0 1], 'Name', 'a');
+     [idPassage, ~, id] = Simulink.sdi.createRun('Essai', 'vars', ts);
+     matlibre_sdi_geste('cocher', id, true);
+     Simulink.sdi.getSignal(id).Checked       % true
+     Simulink.sdi.deleteRun(idPassage);
+
+  Voir aussi MATLIBRE_SDI_VUE, SIMULINK.SDI.VIEW.
+```
+
+## `matlibre_sdi_importer`
+
+```
+MATLIBRE_SDI_IMPORTER Range des variables dans un passage de l'inspecteur.
+  IDS = MATLIBRE_SDI_IMPORTER(PASSAGE,'vars',V1,V2,...) ajoute au
+  SIMULINK.SDI.RUN PASSAGE les signaux des variables V1, V2... ;
+  IDS = MATLIBRE_SDI_IMPORTER(PASSAGE,'namevalue',NOMS,VALEURS) ceux des
+  variables de la cellule VALEURS, dont NOMS donne la source ;
+  IDS = MATLIBRE_SDI_IMPORTER(PASSAGE,'file',FICHIER) ceux des variables
+  d'un fichier .mat ; IDS = MATLIBRE_SDI_IMPORTER(PASSAGE,V) ceux de V.
+  IDS porte les identifiants des signaux ajoutés.
+  C = MATLIBRE_SDI_IMPORTER('lire',FICHIER) rend les variables du fichier,
+  dans une structure, sans rien ranger.
+
+  Une variable est une timeseries, une structure de timeseries (un bus),
+  un Simulink.SimulationData.Dataset ou Signal, une structure à champs
+  time et signals, ou un Simulink.SimulationOutput.
+  MATLIBRE_SDI_IMPORTER(PASSAGE,'-noms',NOMS,...) prend les formes
+  précédentes à la suite de NOMS, le nom de la variable de chacun de ces
+  arguments, '' pour une expression.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     r = Simulink.sdi.Run.create('Essai');
+     ts = timeseries([1; 2], [0 1], 'Name', 'a');
+     ids = matlibre_sdi_importer(r, 'vars', ts);
+     numel(ids)                    % 1
+     Simulink.sdi.deleteRun(r.ID);
+
+  Voir aussi SIMULINK.SDI.CREATERUN, SIMULINK.SDI.ADDTORUN.
+```
+
+## `matlibre_sdi_nouveau`
+
+```
+MATLIBRE_SDI_NOUVEAU Crée un passage, de ce que l'appelant a reçu.
+  [ID,RANG,IDS] = MATLIBRE_SDI_NOUVEAU(NOMS,...) prend les arguments de
+  SIMULINK.SDI.CREATERUN ; NOMS porte le nom de la variable de chacun, ''
+  pour une expression. Un fichier de plusieurs passages en crée autant :
+  ID et RANG sont alors des colonnes, « a vector when a file contains
+  several runs » (page createRun de MathWorks). Si l'import échoue, il ne
+  reste pas de passage.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     id = matlibre_sdi_nouveau({''}, 'Essai');
+     Simulink.sdi.getRun(id).Name             % 'Essai'
+     Simulink.sdi.deleteRun(id);
+
+  Voir aussi SIMULINK.SDI.CREATERUN, SIMULINK.SDI.RUN.
+```
+
+## `matlibre_sdi_options`
+
+```
+MATLIBRE_SDI_OPTIONS Lit les options nommées d'une fonction de l'inspecteur.
+  O = MATLIBRE_SDI_OPTIONS(ARGS,DEFAUTS) range les paires nom, valeur de
+  la cellule ARGS dans une structure, aux champs de DEFAUTS. Le nom d'une
+  option ne regarde pas la casse ; une option inconnue est une erreur.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     o = matlibre_sdi_options({'abstol', 2}, struct('AbsTol', 0, 'RelTol', 0));
+     o.AbsTol                      % 2
+
+  Voir aussi SIMULINK.SDI.COMPARERUNS.
+```
+
+## `matlibre_sdi_vue`
+
+```
+MATLIBRE_SDI_VUE Ce que montre la fenêtre du Simulation Data Inspector.
+  V = MATLIBRE_SDI_VUE rend une structure :
+    version      le compteur du dépôt
+    passages     une structure par passage : id, nom, archive, infos (un
+                 texte), debut (le rang de son premier signal) et nombre
+    signaux      une structure par signal, enfants compris : id, nom,
+                 niveau, groupe, coche (tracé dans la case active),
+                 traces (n sur 2, les cases), couleur, trait, epaisseur,
+                 infos, tolerances
+    traces       une structure par courbe : signal, nom, ligne, colonne,
+                 couleur, trait, epaisseur, mode ('linear', 'zoh' ou
+                 'none'), t et y, mis à l'échelle du tracé
+    grille, actif, curseurs, curseursComparer, archiver
+    comparaison  structure vide, ou id1, id2, nom1, nom2, tolerances,
+                 resume, resultats (rang, nom, statut, ecart, id1,
+                 tolerances, par) et choisi : le rang du résultat dont T,
+                 Y1, Y2, DIFF, BAS et HAUT portent les courbes
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     v = matlibre_sdi_vue();
+     isfield(v, 'passages')        % true
+
+  Voir aussi MATLIBRE_SDI_GESTE, SIMULINK.SDI.VIEW.
+```
+
 ## `matlibre_sl_allure`
 
 ```
@@ -2324,6 +2752,10 @@ MATLIBRE_SL_CONFIG Les réglages d'un modèle : solveur, instants, diagnostics.
     LoggingFileName      'out.mat'  Dataset — logsout, yout, xout — vont
                                     aussi dans ce fichier MAT
     SignalLoggingSaveFormat 'Dataset'  la forme du journal des signaux
+    InspectSignalLogs    'off'      'on' : l'inspecteur de données reçoit
+                                    aussi, d'une simulation lancée dans
+                                    l'éditeur, les sorties d'un format
+                                    autre que Dataset
     Description          ''         un texte qui décrit le modèle
     FastRestart          'off'      'on' est accepté : chaque simulation
                                     recompile le modèle, et donne ce

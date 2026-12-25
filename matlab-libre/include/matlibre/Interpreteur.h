@@ -422,6 +422,9 @@ public:
     // crochet, ces deux commandes disent qu'elles ont besoin du bureau.
     std::function<void(const std::string& nom)> crochetOuvrirVariable;
     std::function<void(const std::string& fichier)> crochetEditer;
+    // « Simulink.sdi.view » ouvre la fenêtre de l'inspecteur de données sur
+    // son volet ONGLET (1 : Inspecter, 2 : Comparer) ; zéro la ferme.
+    std::function<void(int onglet)> crochetInspecteur;
 
     std::ostream& sortie();
     std::ostream& erreurSortie();
@@ -495,6 +498,11 @@ public:
     // que rien n'a été lié.
     std::shared_ptr<struct LiensGraphiques> liensGraphiques;
     std::map<std::string, Valeur> persistantes;
+    // Les fichiers que MLOCK garde en mémoire, par leur nom sans extension :
+    // CLEAR laisse leurs variables persistantes.
+    std::set<std::string> verrouillees;
+    // Efface les variables persistantes, sauf celles des fichiers verrouillés.
+    void viderPersistantes();
     std::unordered_map<std::string, Valeur> globales;
     long long compteurAppels = 0;
     bool modeInteractif = false;
@@ -537,7 +545,7 @@ public:
     // variable, est un argument que l'appel en cours n'a pas fourni : ce
     // n'est alors ni un nom inconnu, ni la fonction du même nom.
     void exigerFourni(const std::string& nom) const;
-    bool dansAccesseur(const std::string& accesseur) const;
+    bool dansAccesseur(const std::string& accesseur, const Valeur& objet) const;
     std::vector<Valeur> appelerMethode(const Valeur& objet, const std::string& methode,
                                        std::vector<Valeur> args, int nargout);
     Valeur concatenerObjets(const std::vector<std::vector<Valeur>>& rangees);

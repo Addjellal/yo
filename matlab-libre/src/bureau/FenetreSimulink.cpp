@@ -1334,6 +1334,12 @@ void FenetreSimulink::construireBarre() {
         "import et export des données, diagnostics"));
     connect(aConfiguration_, &QAction::triggered, this,
             &FenetreSimulink::ouvrirConfiguration);
+    QAction* aInspecteur = barre->addAction(iconeDessinee(QStringLiteral("trace"), 20),
+                                            QStringLiteral("Inspecteur de données"));
+    aInspecteur->setToolTip(QStringLiteral(
+        "Les signaux enregistrés par les simulations : les tracer, les superposer, "
+        "comparer deux passages (Simulink.sdi.view)"));
+    connect(aInspecteur, &QAction::triggered, this, &FenetreSimulink::inspecteurDemande);
     // Ctrl+U : sous le masque d'un sous-système, comme dans Simulink — le
     // double-clic, lui, en règle les paramètres.
     aSousMasque_ = new QAction(QStringLiteral("Regarder sous le masque"), this);

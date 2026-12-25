@@ -1589,6 +1589,56 @@ for k = 1:3
 end
 disp('recursion : ok');
 
+% mlock : « mlock locks the currently running function in memory », ce qui
+% empeche clear de remettre a zero ses variables persistantes (pages mlock,
+% munlock et mislocked). Une fonction de paquet s'y nomme en entier.
+dossierVerrou = tempname;
+mkdir(fullfile(dossierVerrou, '+paqVerrou'));
+idVerrou = fopen(fullfile(dossierVerrou, '+paqVerrou', 'compteVerrou.m'), 'w');
+fprintf(idVerrou, '%s\n', 'function n = compteVerrou(garder)', 'persistent k', ...
+        'if isempty(k), k = 0; end', 'if garder, mlock; end', 'n = suivant(k); k = n;', 'end', ...
+        'function n = suivant(k)', 'persistent appels', 'appels = [appels k]; n = numel(appels);', ...
+        'end');
+fclose(idVerrou);
+addpath(dossierVerrou);
+paqVerrou.compteVerrou(false);
+clear functions
+assert(paqVerrou.compteVerrou(true) == 1 && mislocked('paqVerrou.compteVerrou'));
+clear functions
+clear compteVerrou
+assert(paqVerrou.compteVerrou(true) == 2, 'mlock garde aussi les sous-fonctions');
+munlock('paqVerrou.compteVerrou');
+clear compteVerrou
+assert(~mislocked('compteVerrou') && paqVerrou.compteVerrou(false) == 1);
+rmpath(dossierVerrou);
+rmdir(dossierVerrou, 's');
+refusVerrou = '';
+try
+    munlock(3);
+catch errVerrou
+    refusVerrou = errVerrou.message;
+end
+assert(~isempty(refusVerrou));
+
+% --- « [varargout{1:nargout}] = f(...) » appelé sans sortie ---------------
+% nargout est « the number of function output arguments specified in the
+% call » : zéro, que le relais transmet
+global sortiesVues
+relayerSorties();
+assert(sortiesVues == 0);
+[~, ~] = relayerSorties();
+assert(sortiesVues == 2);
+[vide{1:0}] = noterSorties();
+assert(sortiesVues == 0 && iscell(vide) && isempty(vide));
+% aucune case désignée : la cellule garde ce qu'elle a
+pleine = {1, 2, 3};
+pleine{find([0 0 0])} = numel(5); %#ok<FNDSB>
+assert(isequal(pleine, {1, 2, 3}));
+[pleine{1:0}] = numel(5);
+assert(isequal(pleine, {1, 2, 3}));
+clear global sortiesVues
+disp('relais sans sortie : ok');
+
 disp('langage : toutes les verifications passent');
 
 function nom = nomRecu(~)
@@ -1747,4 +1797,16 @@ end
 % S'appelle jusqu'a la limite de recursion.
 function r = recursionSansFin(n)
     r = recursionSansFin(n + 1);
+end
+
+function varargout = relayerSorties()
+    [varargout{1:nargout}] = noterSorties();
+end
+
+function varargout = noterSorties()
+    global sortiesVues
+    sortiesVues = nargout;
+    for k = 1:nargout
+        varargout{k} = k;
+    end
 end

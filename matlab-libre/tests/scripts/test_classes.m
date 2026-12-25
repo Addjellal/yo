@@ -1434,4 +1434,20 @@ creer = @opcond.InputPoint;
 assert(isa(creer(), 'opcond.InputPoint'));
 disp('poignees de constructeurs : ok');
 
+% === un accesseur qui lit la même propriété d'un autre objet =============
+troisieme = ChaineEssai;
+deuxieme = ChaineEssai;
+deuxieme.Suivant = troisieme;
+premier = ChaineEssai;
+premier.Suivant = deuxieme;
+assert(premier.Total == 3 && deuxieme.Total == 2 && troisieme.Total == 1);
+% inputname (page de MathWorks : « the workspace variable name ») vaut aussi
+% pour une fonction de paquet, une méthode et une méthode statique
+tension = 5;
+assert(isequal(nomsRecus(premier, tension, 3), {'premier', 'tension', ''}));
+assert(isequal(premier.nomsRecus(tension), {'premier', 'tension'}));
+assert(strcmp(essaipk.nomDe(1, tension), 'tension'));
+assert(strcmp(ChaineEssai.nomDe(1, tension), 'tension') && isempty(essaipk.nomDe(2 + 1)));
+disp('accesseurs enchaines et inputname : ok');
+
 disp('classes : toutes les verifications passent');
