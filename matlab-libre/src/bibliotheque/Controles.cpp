@@ -1051,9 +1051,10 @@ std::vector<std::pair<int, int>> rangerEnfants(const Figure& f, int conteneur) {
             enfants.push_back({c.identifiant, 1});
     std::sort(enfants.begin(), enfants.end(),
               [](const auto& a, const auto& b) { return a.first > b.first; });
-    // Les menus d'un menu ont l'ordre qu'on leur donne (page Menu, Children).
+    // Les menus d'un menu ont l'ordre qu'on leur donne (page Menu, Children),
+    // les outils d'une barre aussi, le plus à droite en tête (page uitoolbar).
     const Controle* porteur = conteneur ? trouverControle(f, conteneur) : nullptr;
-    if (porteur && estMenu(porteur->genre))
+    if (porteur && (estMenu(porteur->genre) || porteur->genre == GenreControle::AppBarre))
         std::stable_sort(enfants.begin(), enfants.end(), [&](const auto& a, const auto& b) {
             return trouverControle(f, a.first)->app.rang > trouverControle(f, b.first)->app.rang;
         });

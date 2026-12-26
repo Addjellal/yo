@@ -188,7 +188,9 @@ void ranger(Figure& f, int identifiant, int frere, bool avant) {
 
 namespace controles {
 
-bool peutPorter(GenreControle g) { return estConteneur(g) || estDansArbre(g) || estMenu(g); }
+bool peutPorter(GenreControle g) {
+    return estConteneur(g) || estDansArbre(g) || estMenu(g) || g == GenreControle::AppBarre;
+}
 
 int niveauNoeud(const Figure& f, const Controle* noeud) {
     int niveau = 0;

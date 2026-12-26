@@ -639,7 +639,8 @@ enum class GenreControle {
     AppDeroulante, AppListe, AppCurseur, AppToupie, AppZoneTexte,
     AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
     AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppArbre, AppNoeud,
-    AppDate, AppMolette, AppSelecteur, AppMenu, AppContexte, AppDialogue
+    AppDate, AppMolette, AppSelecteur, AppMenu, AppContexte, AppImage, AppLien,
+    AppBarre, AppOutil, AppOutilBascule, AppDialogue
 };
 
 // Une ligne ou une colonne d'un « uigridlayout » : une part de la place
@@ -697,6 +698,13 @@ struct EtatDefilement {
     std::vector<Ordre> ordres;
 };
 
+// Les pixels d'une image donnée par un tableau, ligne après ligne du haut
+// vers le bas : rouge, vert, bleu, opacité.
+struct PixelsApp {
+    int largeur = 0, hauteur = 0;
+    std::vector<unsigned char> rvba;
+};
+
 struct DonneesApp {
     EtatDefilement defilement;
     std::string alignementVertical = "center";
@@ -732,7 +740,12 @@ struct DonneesApp {
     // par bande.
     std::vector<std::string> couleursEchelle;
     std::vector<double> bornesCouleurs;
-    std::string couleur;            // Color d'un voyant
+    std::string couleur;            // Color d'un voyant, VisitedColor d'un lien
+    // « uiimage », « uihyperlink » : URL, AltText, ScaleMethod, et si le lien
+    // a été suivi. Le fichier de l'image est dans ICONE, ou ses pixels ici.
+    std::string adresse, description, miseEchelle = "fit";
+    bool suivi = false;
+    std::shared_ptr<const PixelsApp> pixels;
     // Un « uigridlayout ».
     std::vector<PisteGrille> lignes, colonnes;
     double espaceLignes = 10, espaceColonnes = 10;
@@ -768,8 +781,8 @@ struct DonneesApp {
     bool deplie = false;
     int coche = 0;
     bool suppression = false;       // le nœud s'en va, avec les siens
-    // Un « uimenu » : son rang parmi ses frères est dans RANG, Checked dans
-    // COCHE. Un « uicontextmenu » : RANG compte ses ouvertures, VISIBLE dit
+    // Un « uimenu », un outil d'« uitoolbar » : son rang parmi ses frères est
+    // dans RANG ; Checked d'un menu dans COCHE. Un « uicontextmenu » : RANG compte ses ouvertures, VISIBLE dit
     // s'il est ouvert, et POSITION où, dans la figure.
     std::string raccourci;          // Accelerator
     bool separateur = false;        // Separator

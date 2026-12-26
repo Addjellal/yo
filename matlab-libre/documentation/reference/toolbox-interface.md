@@ -47,6 +47,11 @@
 %   uimenu         - Menu en haut d'une figure, ou ligne d'un menu
 %   uicontextmenu  - Menu qui s'ouvre d'un clic droit
 %   open           - Ouvre un menu contextuel, ou un fichier
+%   uiimage        - Image, à montrer ou à cliquer
+%   uihyperlink    - Lien vers une page
+%   uitoolbar      - Barre d'outils en haut d'une figure
+%   uipushtool     - Bouton d'une barre d'outils
+%   uitoggletool   - Bouton à deux états d'une barre d'outils
 %   uigauge        - Cadran
 %   uilamp         - Voyant
 %
@@ -719,6 +724,69 @@ UIGRIDLAYOUT Grille qui range les composants.
   Voir aussi UIFIGURE, UIPANEL, UITABGROUP, SCROLL, UIBUTTON, UILABEL.
 ```
 
+## `uihyperlink`
+
+```
+UIHYPERLINK Lien vers une page.
+  H = UIHYPERLINK(PARENT) pose un lien dans PARENT (une fenêtre UIFIGURE,
+  un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans parent, UIHYPERLINK crée
+  une fenêtre UIFIGURE.
+  H = UIHYPERLINK(...,Nom,Valeur,...) le règle : 'Text', 'URL',
+  'FontColor', 'VisitedColor' (sa couleur une fois suivi), 'WordWrap',
+  'Position', 'Tooltip' (vide, il montre l'adresse)...
+
+  Un clic ouvre l'adresse 'URL', une page du web ('https://...'), un
+  fichier ('file:///...') ou un courrier ('mailto:...'), puis lance
+  'HyperlinkClickedFcn', dont le second argument porte Source et EventName
+  ('HyperlinkClicked').
+
+  Exemple :
+     f = uifigure;
+     h = uihyperlink(f, 'Text', 'MathWorks');
+     h.URL = 'https://www.mathworks.com/';
+     h.Position                      % [100 100 70 22]
+     close(f)
+
+  Voir aussi UIFIGURE, UIIMAGE, UILABEL, UIBUTTON.
+```
+
+## `uiimage`
+
+```
+UIIMAGE Image, à montrer ou à cliquer.
+  H = UIIMAGE(PARENT) pose une image dans PARENT (une fenêtre UIFIGURE, un
+  UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans parent, UIIMAGE crée une
+  fenêtre UIFIGURE.
+  H = UIIMAGE(...,Nom,Valeur,...) la règle :
+
+  'ImageSource' : un fichier (PNG, JPEG, GIF, animé ou non), nommé par son
+  chemin ou trouvé sur le chemin de recherche ; ou un tableau M×N×3 en
+  couleurs ou M×N en gris, de réels entre 0 et 1 ou d'entiers uint8.
+  'ScaleMethod' dit comment elle remplit sa place :
+     'fit'       agrandie ou réduite, en entier, sans la déformer
+     'fill'      agrandie ou réduite pour tout couvrir, et coupée
+     'none'      à sa taille, coupée si elle dépasse
+     'scaledown' comme 'fit' si elle est trop grande, sinon à sa taille
+     'scaleup'   comme 'fit' si elle est plus petite, sinon à sa taille
+     'stretch'   étirée sur toute la place
+  'HorizontalAlignment' et 'VerticalAlignment' la rangent d'un côté ;
+  'BackgroundColor' colore ce qu'elle laisse libre ; 'AltText' la décrit
+  aux lecteurs d'écran.
+
+  Un clic ouvre l'adresse 'URL', puis lance 'ImageClickedFcn', dont le
+  second argument porte Source et EventName ('ImageClicked').
+
+  Exemple :
+     f = uifigure;
+     damier = kron([0 1; 1 0], ones(20));
+     h = uiimage(f, 'ImageSource', damier, 'ScaleMethod', 'stretch');
+     h.ImageClickedFcn = @(src, evt) disp(evt.EventName);
+     h.Position                      % [100 100 100 100]
+     close(f)
+
+  Voir aussi UIFIGURE, UIHYPERLINK, UIBUTTON, UIGRIDLAYOUT, IMSHOW.
+```
+
 ## `uiknob`
 
 ```
@@ -889,6 +957,34 @@ UIPANEL Panneau qui groupe des composants.
      close(f)
 
   Voir aussi UICONTROL, UIBUTTONGROUP, UIFIGURE, SCROLL, UIAXES, AXES.
+```
+
+## `uipushtool`
+
+```
+UIPUSHTOOL Bouton d'une barre d'outils.
+  H = UIPUSHTOOL(B) ajoute un bouton à la barre d'outils B (UITOOLBAR), à
+  droite des autres. Sans B, il va dans la barre de la figure courante,
+  créée s'il le faut.
+  H = UIPUSHTOOL(...,Nom,Valeur,...) le règle :
+
+  'Icon' : un fichier d'image, nommé par son chemin ou trouvé sur le chemin
+  de recherche, ou un tableau M×N×3 en couleurs. Plus grande que 16 pixels
+  de côté, l'image se réduit. 'CData', plus ancien, ne prend qu'un tableau,
+  dont il ne garde que les 16×16 pixels du centre.
+  'ClickedCallback' est lancé par un clic ; 'Tooltip' s'affiche au survol ;
+  'Separator' à 'on' trace un trait à sa gauche.
+
+  Exemple :
+     f = uifigure;
+     b = uitoolbar(f);
+     bleu = cat(3, zeros(16), zeros(16), ones(16));
+     h = uipushtool(b, 'Icon', bleu, 'Tooltip', 'Bleu');
+     h.ClickedCallback = @(src, evt) disp(src.Tooltip);
+     h.Enable                        % 'on'
+     close(f)
+
+  Voir aussi UITOOLBAR, UITOGGLETOOL, UIBUTTON, UIIMAGE.
 ```
 
 ## `uiradiobutton`
@@ -1186,6 +1282,56 @@ UITOGGLEBUTTON Bouton bascule d'un groupe.
 
   Voir aussi UIBUTTONGROUP, UIRADIOBUTTON, UICHECKBOX, UIFIGURE,
   UICONTROL.
+```
+
+## `uitoggletool`
+
+```
+UITOGGLETOOL Bouton à deux états d'une barre d'outils.
+  H = UITOGGLETOOL(B) ajoute un bouton bascule à la barre d'outils B
+  (UITOOLBAR), à droite des autres. Sans B, il va dans la barre de la
+  figure courante, créée s'il le faut.
+  H = UITOGGLETOOL(...,Nom,Valeur,...) le règle comme UIPUSHTOOL : 'Icon',
+  'CData', 'Tooltip', 'Separator'...
+
+  'State' dit s'il est enfoncé ('on') ou non ('off'). Un clic le change,
+  lance 'OnCallback' ou 'OffCallback', puis 'ClickedCallback'. Changer State
+  par programme lance aussi l'un des deux premiers.
+
+  Exemple :
+     f = uifigure;
+     b = uitoolbar(f);
+     h = uitoggletool(b, 'State', 'on');
+     h.OffCallback = @(src, evt) disp('relevé');
+     h.State = 'off';
+     close(f)
+
+  Voir aussi UITOOLBAR, UIPUSHTOOL, UITOGGLEBUTTON, UISWITCH.
+```
+
+## `uitoolbar`
+
+```
+UITOOLBAR Barre d'outils en haut d'une figure.
+  H = UITOOLBAR(F) ajoute une barre d'outils à la figure F, ordinaire
+  (FIGURE) ou d'application (UIFIGURE), sous celles qu'elle a déjà. Sans F,
+  la barre va dans la figure courante.
+  H = UITOOLBAR(...,Nom,Valeur,...) la règle : 'BackgroundColor',
+  'Visible', 'ContextMenu'...
+
+  UIPUSHTOOL et UITOGGLETOOL y posent des outils, de gauche à droite.
+  H.Children les rend du plus à droite au plus à gauche ; y ranger les
+  mêmes dans un autre ordre les déplace.
+
+  Exemple :
+     f = uifigure;
+     h = uitoolbar(f);
+     a = uipushtool(h, 'Tooltip', 'Ouvrir');
+     b = uitoggletool(h, 'Tooltip', 'Grille');
+     h.Children = flipud(h.Children);   % b passe à gauche de a
+     close(f)
+
+  Voir aussi UIPUSHTOOL, UITOGGLETOOL, UIMENU, UIFIGURE, FIGURE.
 ```
 
 ## `uitree`
