@@ -118,6 +118,7 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     // Sous les autres : « It appears below the default figure toolbar » (page
     // uipushtool).
     barres_ = new BarresFigure(this, vue_);
+    barres_->situer([this](const QPointF& vu) { return couche_->pointFigure(vu); });
     connect(barres_, &BarresFigure::evenement, this, &FenetreFigure::evenementControle);
 
     brancherVue(vue_);

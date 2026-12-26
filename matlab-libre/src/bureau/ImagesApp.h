@@ -52,7 +52,10 @@ protected:
     void paintEvent(QPaintEvent*) override;
 
 private:
-    // Ce que l'on montre déjà : un fichier ne se relit pas s'il ne change pas.
+    // Ce que l'on montre déjà. Un fichier de même nom ne se relit pas : « If you
+    // need to update the contents of an image while the app is running, specify
+    // the ImageSource property as a truecolor image array instead of a file
+    // name » (page uiimage, Tips).
     std::string fichier_;
     std::shared_ptr<const matlibre::PixelsApp> pixels_;
     QPixmap image_;

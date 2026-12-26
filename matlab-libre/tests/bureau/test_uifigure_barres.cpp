@@ -2,8 +2,10 @@
 // ecran : leur place, leurs images, leurs clics.
 #include <QAction>
 #include <QContextMenuEvent>
+#include <QFile>
 #include <QImage>
 #include <QMenu>
+#include <QScrollBar>
 #include <QToolBar>
 #include <QToolButton>
 
@@ -96,6 +98,25 @@ int main(int argc, char** argv) {
     Banc::cliquer(t, QPointF(8, 8));
     b.verifier(b.ecrit("<releve>") && !t->isChecked(), "un autre releve, et lance OffCallback");
 
+    // Un clic en route pendant qu'un rappel ecrit dans l'outil : la fenetre et
+    // State finissent d'accord.
+    b.envoyer("p.ClickedCallback = @(s, e) evalin('base', ['fprintf(''<attend>\\n''); ' "
+              "'while ~isfile(''clic.txt''), end; t.Tooltip = ''Neuf'';']);"
+              "t.ClickedCallback = @(s, e) fprintf('<etat %s>\\n', char(s.State));");
+    Banc::attendre([&] { return b.libre(); });
+    Banc::cliquer(p, QPointF(8, 8));
+    b.verifier(b.ecrit("<attend>"), "un rappel est en cours");
+    Banc::cliquer(t, QPointF(8, 8));
+    QFile signal("clic.txt");
+    b.verifier(signal.open(QIODevice::WriteOnly), "le clic est en route");
+    signal.close();
+    b.verifier(b.ecrit("<etat on>") &&
+                   Banc::attendre([&] { return b.libre() && t->toolTip() == "Neuf" &&
+                                               t->isChecked(); }),
+               "un clic en route se garde, et se voit");
+    b.envoyer("t.State = 'off'; p.ClickedCallback = ''; t.ClickedCallback = '';");
+    b.verifier(Banc::attendre([&] { return !t->isChecked(); }), "State 'off' le releve");
+
     // --- le programme -------------------------------------------------------------
     b.envoyer("t.State = 'on'; u.Children = flipud(u.Children);");
     b.verifier(Banc::attendre([&] {
@@ -119,6 +140,33 @@ int main(int argc, char** argv) {
     b.verifier(Banc::attendre([&] { return ouvert() != nullptr; }),
                "un clic droit sur un outil ouvre son ContextMenu");
     if (QMenu* m = ouvert()) m->close();
+    // La figure defile : le menu s'ouvre toujours sous la barre.
+    b.envoyer("f.Scrollable = 'on'; "
+              "uilabel(f, 'Tag', 'loin', 'Text', 'Loin', 'Position', [20 700 100 22]);");
+    const auto glisse = [&]() -> QScrollBar* {
+        for (auto* s : f->vue()->findChildren<QScrollBar*>())
+            if (s->orientation() == Qt::Vertical && !s->isHidden()) return s;
+        return nullptr;
+    };
+    b.verifier(Banc::attendre([&] { return glisse() && glisse()->maximum() > 300; }),
+               "la figure defile");
+    for (const bool fond : {false, true}) {
+        if (QScrollBar* s = glisse()) s->setValue(fond ? s->maximum() : 0);
+        p = outil(f, "p");
+        const QPoint ici = p->mapToGlobal(QPoint(8, 8));
+        QContextMenuEvent encore(QContextMenuEvent::Mouse, QPoint(8, 8), ici);
+        QCoreApplication::sendEvent(p, &encore);
+        const bool vu = Banc::attendre([&] { return ouvert() != nullptr; });
+        const QPoint haut = f->vue()->mapToGlobal(QPoint(0, 0));
+        b.verifier(vu && std::abs(ouvert()->y() - haut.y()) <= 2 &&
+                       std::abs(ouvert()->x() - ici.x()) <= 2,
+                   fond ? "le menu d'un outil s'ouvre sous lui, la figure en bas"
+                        : "le menu d'un outil s'ouvre sous lui, la figure en haut");
+        if (QMenu* m = ouvert()) m->close();
+        Banc::attendre([&] { return !ouvert(); });
+    }
+    b.envoyer("f.Scrollable = 'off'; delete(findobj(f, 'Tag', 'loin'));");
+    b.verifier(Banc::attendre([&] { return !glisse(); }), "elle ne defile plus");
     b.envoyer("v = uitoolbar(f, 'BackgroundColor', 'red'); q = uipushtool(v, 'Tag', 'q');");
     b.verifier(Banc::attendre([&] {
                    QToolButton* q = outil(f, "q");

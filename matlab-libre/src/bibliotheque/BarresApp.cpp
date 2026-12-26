@@ -101,6 +101,9 @@ void executerEvenementBarre(Interpreteur& it, const std::shared_ptr<Figure>& f,
     if (!c || !estOutil(c->genre)) return;
     const int identifiant = c->identifiant;
     if (c->genre == GenreControle::AppOutilBascule) {
+        // Le geste est la dernière écriture : la fenêtre se remet d'accord,
+        // même si un rappel a écrit dans l'outil pendant qu'on cliquait.
+        ++c->revision;
         const double etat = !e.valeur.empty() && e.valeur[0] != 0 ? 1 : 0;
         if (c->valeur.empty() || c->valeur[0] != etat) {
             c->valeur = {etat};

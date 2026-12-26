@@ -762,6 +762,12 @@ QPointF CoucheControles::pointVu(double x, double y) const {
     return QPointF(x - vue.x, hote_->height() - (y - vue.y + vue.bas));
 }
 
+QPointF CoucheControles::pointFigure(const QPointF& vu) const {
+    const auto fenetre = glisses_.find(0);
+    const VueDefilement vue = fenetre == glisses_.end() ? VueDefilement() : fenetre->second.vue;
+    return QPointF(vu.x() + vue.x, hote_->height() - vu.y() + vue.y - vue.bas);
+}
+
 bool CoucheControles::clicDroit(QWidget* w, const QPoint& ou) {
     EvenementControle clic;
     clic.figure = figure_;
@@ -777,10 +783,8 @@ bool CoucheControles::clicDroit(QWidget* w, const QPoint& ou) {
         if (e != entrees_.end()) break;
     }
     const QPoint dedans = p ? w->mapTo(p, ou) : ou;
-    const QPoint figure = w->mapTo(hote_, ou);
-    const auto fenetre = glisses_.find(0);
-    const VueDefilement vue = fenetre == glisses_.end() ? VueDefilement() : fenetre->second.vue;
-    const double x = figure.x() + vue.x, y = hote_->height() - figure.y() + vue.y - vue.bas;
+    const QPointF figure = pointFigure(w->mapTo(hote_, ou));
+    const double x = figure.x(), y = figure.y();
     if (e != entrees_.end()) {
         clic.controle = e->first;
         const std::vector<double> lieu = lieuClic(e->first, dedans);

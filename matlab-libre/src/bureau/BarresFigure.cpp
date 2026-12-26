@@ -189,8 +189,10 @@ bool BarresFigure::eventFilter(QObject* objet, QEvent* evenement) {
     e.aValeur = true;
     e.valeur.assign(10, 0.0);
     const QPoint dedans = hote_->mapFromGlobal(ecran);
-    e.valeur[0] = e.valeur[4] = std::min(std::max(0, dedans.x()), hote_->width());
-    e.valeur[1] = e.valeur[5] = hote_->height();
+    const QPointF bord(std::min(std::max(0, dedans.x()), hote_->width()), 0);
+    const QPointF point = ou_ ? ou_(bord) : QPointF(bord.x(), hote_->height());
+    e.valeur[0] = e.valeur[4] = point.x();
+    e.valeur[1] = e.valeur[5] = point.y();
     e.valeur[2] = ecran.x();
     e.valeur[3] = (principal ? principal->geometry().height() : 0) - ecran.y();
     if (w->isEnabled() && e.controle) emit this->evenement(e);

@@ -7,6 +7,8 @@
 
 #include <QObject>
 #include <QPixmap>
+#include <QPointF>
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -24,6 +26,8 @@ public:
     BarresFigure(QMainWindow* fenetre, QWidget* hote);
 
     void appliquer(const matlibre::Figure& figure);
+    // OU dit quel point de la figure se voit en un point de HOTE : elle défile.
+    void situer(std::function<QPointF(const QPointF&)> ou) { ou_ = std::move(ou); }
     // Ce que toutes prennent en haut de la fenêtre, en pixels.
     int hauteur() const;
     // La barre et l'action d'un outil (les tests les essaient).
@@ -50,6 +54,7 @@ private:
 
     QMainWindow* fenetre_;
     QWidget* hote_;
+    std::function<QPointF(const QPointF&)> ou_;
     int figure_ = 0;
     std::vector<std::vector<int>> structure_;
     std::map<int, QToolBar*> barres_;

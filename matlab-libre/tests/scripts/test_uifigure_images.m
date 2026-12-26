@@ -43,6 +43,9 @@ h.ImageSource = [true false];
 refuse(@() set(h, 'ImageSource', rand(4, 6, 2)));
 refuse(@() set(h, 'ImageSource', {1}));
 assert(isequal(h.ImageSource, [true false]), 'un refus ne change rien');
+h.ImageSource = speye(20);                   % un creux est un m-par-n aussi
+assert(isequal(h.ImageSource, eye(20)));
+h.ImageSource = sparse([true false]);
 dossier = tempname;
 mkdir(dossier);
 imwrite(couleurs, fullfile(dossier, 'rue_uiimage.png'));

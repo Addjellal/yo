@@ -1264,6 +1264,12 @@ MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
   - un fichier introuvable donné à `ImageSource` se refuse ; la page ne dit
     pas ce que MATLAB en fait. Un fichier SVG s'accepte, mais ne se montre que
     si Qt a son greffon SVG : sinon l'image d'office le remplace ;
+  - un fichier réécrit sous le même nom ne se relit pas, même redonné à
+    `ImageSource` : la page conseille alors un tableau (« specify the
+    ImageSource property as a truecolor image array instead of a file name »),
+    sans dire ce que fait MATLAB quand on redonne le même nom ;
+  - un tableau creux s'accepte comme le plein de mêmes valeurs ; la page n'en
+    dit rien ;
   - l'image d'office (`ImageSource` vide) est un dessin à nous ;
   - un nombre non entier d'un tableau se lit entre 0 et 1, un `uint8` entre 0
     et 255 ; `NaN` laisse voir le fond ;

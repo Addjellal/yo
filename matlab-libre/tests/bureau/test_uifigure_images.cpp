@@ -122,6 +122,11 @@ int main(int argc, char** argv) {
                "il prend VisitedColor");
     Banc::touche(l, Qt::Key_Return);
     b.verifier(navigateur.adresses.size() == 3, "Entree le suit aussi");
+    for (const int cle : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+        QKeyEvent tenue(QEvent::KeyPress, cle, Qt::NoModifier, QString(), true);
+        QCoreApplication::sendEvent(l, &tenue);
+    }
+    b.verifier(navigateur.adresses.size() == 3, "la tenir ne l'ouvre pas en boucle");
     Banc::cliquer(m, QPointF(10, 30));
     b.verifier(navigateur.adresses.size() == 3, "une adresse d'une autre sorte ne s'ouvre pas");
     b.verifier(!n->isEnabled(), "Enable 'off' le grise");

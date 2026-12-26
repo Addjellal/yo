@@ -15,6 +15,7 @@
 
 #include "ControlesInternes.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 
@@ -41,7 +42,8 @@ double blancDe(Classe c) {
 
 namespace controles {
 
-std::shared_ptr<const PixelsApp> pixelsOuErreur(const Valeur& v, const std::string& nom) {
+std::shared_ptr<const PixelsApp> pixelsOuErreur(const Valeur& donnee, const std::string& nom) {
+    const Valeur v = assurerDense(donnee);
     const bool classe = v.classe == Classe::Double || v.classe == Classe::Simple ||
                         v.classe == Classe::Logique || v.classe == Classe::UInt8 ||
                         v.classe == Classe::UInt16;

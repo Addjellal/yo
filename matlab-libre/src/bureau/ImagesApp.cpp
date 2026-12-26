@@ -162,8 +162,9 @@ void LienApp::paintEvent(QPaintEvent*) {
 }
 
 void LienApp::keyPressEvent(QKeyEvent* e) {
-    if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter || e->key() == Qt::Key_Space)
-        cliquer();
-    else
+    const int cle = e->key();
+    if (cle != Qt::Key_Return && cle != Qt::Key_Enter && cle != Qt::Key_Space)
         QWidget::keyPressEvent(e);
+    else if (!e->isAutoRepeat())   // tenue, la touche n'ouvre qu'une fois
+        cliquer();
 }
