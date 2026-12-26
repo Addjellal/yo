@@ -55,6 +55,8 @@ public:
     // Où se voit le point (X, Y) de la figure, compté comme CurrentPoint
     // depuis le coin inférieur gauche de ce qui défile.
     QPointF pointVu(double x, double y) const;
+    // L'inverse : le point de la figure qui se voit en VU.
+    QPointF pointFigure(const QPointF& vu) const;
 
 signals:
     void evenement(const matlibre::EvenementControle& e);

@@ -51,6 +51,9 @@ public:
         return condition();
     }
 
+    // Vrai si aucun programme ne tourne.
+    bool libre() const { return !principale_.occupe(); }
+
     void envoyer(const char* commande) {
         const bool libre = attendre([&] { return !principale_.occupe(); }, 30000);
         if (!libre) verifier(false, "le bureau est libre");

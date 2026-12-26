@@ -33,11 +33,14 @@ const char* const CLASSE_MENU_CONTEXTE = "matlab.ui.container.ContextMenu";
            "Invalid value for '" + nom + "' property: " + attendu);
 }
 
-// Les menus que PARENT porte, dans l'ordre où ils se montrent.
+// Un menu, un outil d'une barre : ce que son parent garde dans un ordre.
+bool seRange(GenreControle g) { return g == GenreControle::AppMenu || estOutil(g); }
+
+// Les menus que PARENT porte, ou ses outils, dans l'ordre où ils se montrent.
 std::vector<int> freres(const Figure& f, int parent) {
     std::vector<const Controle*> menus;
     for (const auto& c : f.controles)
-        if (c.genre == GenreControle::AppMenu && c.parent == parent) menus.push_back(&c);
+        if (seRange(c.genre) && c.parent == parent) menus.push_back(&c);
     std::stable_sort(menus.begin(), menus.end(), [](const Controle* a, const Controle* b) {
         return a->app.rang < b->app.rang;
     });
@@ -52,24 +55,6 @@ void ranger(Figure& f, const std::vector<int>& ordre) {
             c->app.rang = (int)k + 1;
             ++c->revision;
         }
-}
-
-// « Use this property [...] to reorder the child menu items » (page Menu,
-// Children) : les mêmes enfants dans un autre ordre, le dernier en tête.
-void reordonner(Figure& f, int parent, const Valeur& v) {
-    std::vector<int> neufs;
-    for (std::size_t k = 0; v.classe == Classe::Objet && k < v.nelem(); ++k) {
-        const Valeur p = elementPoignee(v, k);
-        if (estPoigneeControle(p) && (int)p.champ("NumeroFigure").scal() == f.numero)
-            neufs.push_back((int)p.champ("NumeroControle").scal());
-    }
-    std::reverse(neufs.begin(), neufs.end());
-    std::vector<int> a = neufs, b = freres(f, parent);
-    std::sort(a.begin(), a.end());
-    std::sort(b.begin(), b.end());
-    if (a != b)
-        refuserMenu("Children", "it can only be set to a permutation of itself.");
-    ranger(f, neufs);
 }
 
 // Le menu, ou le menu contextuel, tout en haut de celui-ci.
@@ -208,12 +193,30 @@ bool estMenu(GenreControle g) {
     return g == GenreControle::AppMenu || g == GenreControle::AppContexte;
 }
 
+// « Use this property [...] to reorder the child menu items » (page Menu,
+// Children) : les mêmes enfants dans un autre ordre, le dernier en tête.
+void reordonnerEnfants(Figure& f, int parent, const Valeur& v) {
+    std::vector<int> neufs;
+    for (std::size_t k = 0; v.classe == Classe::Objet && k < v.nelem(); ++k) {
+        const Valeur p = elementPoignee(v, k);
+        if (estPoigneeControle(p) && (int)p.champ("NumeroFigure").scal() == f.numero)
+            neufs.push_back((int)p.champ("NumeroControle").scal());
+    }
+    std::reverse(neufs.begin(), neufs.end());
+    std::vector<int> a = neufs, b = freres(f, parent);
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    if (a != b)
+        refuserMenu("Children", "it can only be set to a permutation of itself.");
+    ranger(f, neufs);
+}
+
 void accueillirMenu(Figure& f, int identifiant) {
     Controle* c = trouverControle(f, identifiant);
-    if (!c || c->genre != GenreControle::AppMenu) return;
+    if (!c || !seRange(c->genre)) return;
     int dernier = 0;
     for (const auto& m : f.controles)
-        if (m.genre == GenreControle::AppMenu && m.parent == c->parent &&
+        if (seRange(m.genre) && m.parent == c->parent &&
             m.identifiant != identifiant)
             dernier = std::max(dernier, m.app.rang);
     c->app.rang = dernier + 1;
@@ -250,7 +253,7 @@ bool lireMenu(const Figure& f, const Controle& c, const std::string& nom, Valeur
 bool ecrireMenu(Figure& f, int identifiant, const std::string& nom, const Valeur& v) {
     Controle* c = trouverControle(f, identifiant);
     if (nom == "Children") {
-        reordonner(f, identifiant, v);
+        reordonnerEnfants(f, identifiant, v);
         return true;
     }
     if (c->genre == GenreControle::AppContexte) {

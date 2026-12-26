@@ -8,7 +8,6 @@
 #include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
-#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
@@ -23,13 +22,13 @@
 #include <QTabBar>
 #include <QTableWidget>
 #include <QTimer>
-#include <QUrl>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 
 #include "ChampDate.h"
 #include "CoucheControles.h"
+#include "ImagesApp.h"
 #include "PinceauStyle.h"
 #include "TableauApp.h"
 #include "VueFigure.h"
@@ -216,12 +215,8 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             connect(t, &TableauApp::choisies, this, [this, id](const std::vector<double>& s) {
                 envoyerAction(id, "cells", 0, s);
             });
-            // Une page du web, et rien d'autre : ni fichier ni programme.
-            connect(t, &TableauApp::lien, this, [](const QString& adresse) {
-                const QUrl url(adresse);
-                if (url.scheme() == "http" || url.scheme() == "https")
-                    QDesktopServices::openUrl(url);
-            });
+            connect(t, &TableauApp::lien, this,
+                    [](const QString& adresse) { ouvrirAdresse(adresse, false); });
             connect(t, &TableauApp::editionFinie, this, [this, ici] {
                 Entree* e = ici();
                 if (e && e->widget && e->revisionVue != e->modele.revision) poserValeurs(*e);
@@ -261,6 +256,21 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             });
             return d;
         }
+        case GenreControle::AppImage:
+        case GenreControle::AppLien: {
+            CliquableApp* w;
+            if (c.genre == GenreControle::AppImage) w = new ImageApp(parent);
+            else w = new LienApp(parent);
+            // L'adresse s'ouvre, puis le rappel part (pages Image et Hyperlink).
+            connect(w, &CliquableApp::clique, this, [this, id](const QString& adresse) {
+                ouvrirAdresse(adresse, true);
+                EvenementControle e;
+                e.figure = figure_;
+                e.controle = id;
+                emit evenement(e);
+            });
+            return w;
+        }
         case GenreControle::AppDialogue: {
             auto* b = new BoiteApp(c, parent);
             connect(b, &BoiteApp::repondu, this, [this, id, b](int rang) {
@@ -285,8 +295,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
             auto* b = static_cast<QAbstractButton*>(w);
             b->setText(sansRaccourci(lignesDe(c)));
             if (b->isCheckable()) b->setChecked(!c.valeur.empty() && c.valeur[0] != 0);
-            const QPixmap image =
-                c.icone.empty() ? QPixmap() : QPixmap(QString::fromStdString(c.icone));
+            const QPixmap image = imageDe(c);
             b->setIcon(image.isNull() ? QIcon() : QIcon(image));
             break;
         }
@@ -420,7 +429,11 @@ void CoucheControles::poserApparenceApp(Entree& e) {
         z->setPlaceholderText(QString::fromStdString(c.app.indication));
         z->setReadOnly(!c.app.editable);
     }
-    w->setToolTip(QString::fromStdString(c.infobulle));
+    // « When Tooltip is set to '' [...] the component displays a message with
+    // the value of URL » (page Hyperlink).
+    w->setToolTip(QString::fromStdString(
+        c.genre == GenreControle::AppLien && c.infobulle.empty() ? c.app.adresse
+                                                                 : c.infobulle));
     w->setProperty("etiquette", QString::fromStdString(c.etiquette));   // Tag, pour les tests
     w->setEnabled(c.actif == "on");
 }
@@ -749,6 +762,12 @@ QPointF CoucheControles::pointVu(double x, double y) const {
     return QPointF(x - vue.x, hote_->height() - (y - vue.y + vue.bas));
 }
 
+QPointF CoucheControles::pointFigure(const QPointF& vu) const {
+    const auto fenetre = glisses_.find(0);
+    const VueDefilement vue = fenetre == glisses_.end() ? VueDefilement() : fenetre->second.vue;
+    return QPointF(vu.x() + vue.x, hote_->height() - vu.y() + vue.y - vue.bas);
+}
+
 bool CoucheControles::clicDroit(QWidget* w, const QPoint& ou) {
     EvenementControle clic;
     clic.figure = figure_;
@@ -764,10 +783,8 @@ bool CoucheControles::clicDroit(QWidget* w, const QPoint& ou) {
         if (e != entrees_.end()) break;
     }
     const QPoint dedans = p ? w->mapTo(p, ou) : ou;
-    const QPoint figure = w->mapTo(hote_, ou);
-    const auto fenetre = glisses_.find(0);
-    const VueDefilement vue = fenetre == glisses_.end() ? VueDefilement() : fenetre->second.vue;
-    const double x = figure.x() + vue.x, y = hote_->height() - figure.y() + vue.y - vue.bas;
+    const QPointF figure = pointFigure(w->mapTo(hote_, ou));
+    const double x = figure.x(), y = figure.y();
     if (e != entrees_.end()) {
         clic.controle = e->first;
         const std::vector<double> lieu = lieuClic(e->first, dedans);

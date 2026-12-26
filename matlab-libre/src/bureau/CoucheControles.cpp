@@ -602,6 +602,14 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
     placerVuesConteneurs();
 }
 
+// Les menus et les barres d'outils sont dans la fenêtre, autour de la zone de
+// dessin (MenusFigure, BarresFigure).
+static bool horsDeLaZone(GenreControle g) {
+    return g == GenreControle::AppMenu || g == GenreControle::AppContexte ||
+           g == GenreControle::AppBarre || g == GenreControle::AppOutil ||
+           g == GenreControle::AppOutilBascule;
+}
+
 void CoucheControles::appliquer(const Figure& figure) {
     figure_ = figure.numero;
     application_ = figure.application;
@@ -610,8 +618,7 @@ void CoucheControles::appliquer(const Figure& figure) {
     noeuds_.clear();
     for (const auto& c : figure.controles) {
         if (c.genre == GenreControle::AppNoeud) noeuds_.push_back(c);
-        // Les menus sont dans la barre de la fenêtre (MenusFigure).
-        else if (c.genre != GenreControle::AppMenu && c.genre != GenreControle::AppContexte)
+        else if (!horsDeLaZone(c.genre))
             presents.insert(c.identifiant);
     }
     // Ce que le programme a supprimé.

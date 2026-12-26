@@ -22,6 +22,7 @@
 
 #include "CoucheControles.h"
 #include "Icone.h"
+#include "BarresFigure.h"
 #include "MenusFigure.h"
 #include "Ruban.h"
 #include "Theme.h"
@@ -113,6 +114,12 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     connect(aRestaurer, &QAction::triggered, this, [this] {
         for (VueFigure* vue : vues()) vue->restaurerVue();
     });
+
+    // Sous les autres : « It appears below the default figure toolbar » (page
+    // uipushtool).
+    barres_ = new BarresFigure(this, vue_);
+    barres_->situer([this](const QPointF& vu) { return couche_->pointFigure(vu); });
+    connect(barres_, &BarresFigure::evenement, this, &FenetreFigure::evenementControle);
 
     brancherVue(vue_);
     repos_ = new QTimer(this);
@@ -223,6 +230,7 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     poserMenus(f);
     if (barre_) barre_->setVisible(!f.sansOutils);
     if (outils_) outils_->setVisible(!f.sansOutils);
+    poserBarres(f);
     // Une figure qui porte des contrôles prend la taille que demande sa
     // Position : c'est la zone où ils se placent, au pixel près.
     // Position donnée par un programme (« set(f,'Position',...) »,
@@ -282,8 +290,18 @@ void FenetreFigure::poserMenus(const matlibre::Figure& f) {
     if (montree == !menuBar()->isHidden()) return;
     const int avant = menuBar()->isHidden() ? 0 : menuBar()->height();
     menuBar()->setVisible(montree);
+    grandir((montree ? menuBar()->sizeHint().height() : 0) - avant);
+}
+
+void FenetreFigure::poserBarres(const matlibre::Figure& f) {
+    const int avant = barres_->hauteur();
+    barres_->appliquer(f);
+    if (barres_->hauteur() != avant) grandir(barres_->hauteur() - avant);
+}
+
+void FenetreFigure::grandir(int pixels) {
     if (!isVisible() || (windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))) return;
-    resize(width(), height() - avant + (montree ? menuBar()->sizeHint().height() : 0));
+    resize(width(), height() + pixels);
 }
 
 void FenetreFigure::closeEvent(QCloseEvent* evenement) {
