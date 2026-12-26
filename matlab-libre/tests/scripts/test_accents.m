@@ -430,7 +430,8 @@ function moities()
     vaut('moitie recollee', @() char(string(h) + char(56832)), char([55357 56832]));
     c = char([55357 56832]);
     vaut('strjoin de moities', @() strjoin([string(c(1)) string(c(2))], ''), string(c));
-    vaut('replace en moities', @() replace("ab", ["a" "b"], [string(c(1)) string(c(2))]), string(c));
+    vaut('replace en moities', ...
+         @() replace("ab", ["a" "b"], [string(c(1)) string(c(2))]), string(c));
     vaut('sprintf de moities', @() string(sprintf('%s%s', c(1), c(2))), string(c));
     vaut('compose de moities', @() compose("%s%s", string(c(1)), string(c(2))), string(c));
     vaut('moitie a l''ecran', @() evalc('disp(char(55357))'), [remplace newline]);
