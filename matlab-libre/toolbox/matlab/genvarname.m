@@ -36,22 +36,23 @@ function noms = genvarname(candidats, exclus)
 end
 
 function n = nettoyer(n)
-% Un nom valide : lettres, chiffres et soulignés, une lettre en tête, et
-% pas un mot réservé du langage.
+% Un nom valide : lettres sans accent, chiffres et soulignés, une lettre en
+% tête, et pas un mot réservé du langage.
+    lettre = @(c) (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
     if isempty(n)
         n = 'x';
     end
     sortie = '';
     for k = 1:numel(n)
         c = n(k);
-        if isletter(c) || c == '_' || (c >= '0' && c <= '9')
+        if lettre(c) || c == '_' || (c >= '0' && c <= '9')
             sortie(end+1) = c;   %#ok<AGROW>
         else
             sortie = [sortie, sprintf('_0x%X_', double(c))];   %#ok<AGROW>
         end
     end
     n = sortie;
-    if isempty(n) || ~isletter(n(1))
+    if isempty(n) || ~lettre(n(1))
         n = ['x' n];
     end
     if numel(n) > namelengthmax()
