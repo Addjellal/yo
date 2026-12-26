@@ -254,9 +254,12 @@ EXTRACTBETWEEN  Ce qui sépare deux motifs.
 INSERTAFTER  Insère du texte après un motif.
     S = INSERTAFTER(TEXTE,MOTIF,AJOUT) pose AJOUT après chaque occurrence
     du motif, non seulement après la première.
+    S = INSERTAFTER(TEXTE,POSITION,AJOUT) le pose après le caractère de ce
+    rang.
 
     Syntaxe
        newStr = insertAfter(str,motif,ajout)
+       newStr = insertAfter(str,position,ajout)
 
     Exemples
        insertAfter('abc', 'b', 'X')        % 'abXc'
@@ -272,9 +275,12 @@ INSERTAFTER  Insère du texte après un motif.
 INSERTBEFORE  Insère du texte avant un motif.
     S = INSERTBEFORE(TEXTE,MOTIF,AJOUT) pose AJOUT avant chaque occurrence
     du motif.
+    S = INSERTBEFORE(TEXTE,POSITION,AJOUT) le pose avant le caractère de ce
+    rang.
 
     Syntaxe
        newStr = insertBefore(str,motif,ajout)
+       newStr = insertBefore(str,position,ajout)
 
     Exemples
        insertBefore('abc', 'b', 'X')       % 'aXbc'
@@ -321,6 +327,8 @@ ISDIGIT  Quels caractères sont des chiffres.
 
 ```
 ISLETTER  Quels caractères sont des lettres.
+    ISLETTER(S) rend un booléen par caractère : vrai pour toute lettre,
+    accentuée ou d'un autre alphabet.
 
     Syntaxe
        tf = isletter(s)
@@ -337,7 +345,8 @@ ISLETTER  Quels caractères sont des lettres.
 
 ```
 ISSPACE  Quels caractères sont des blancs.
-    ISSPACE(S) rend un booléen par caractère.
+    ISSPACE(S) rend un booléen par caractère : vrai pour l'espace, la
+    tabulation, les fins de ligne et tous les autres blancs d'Unicode.
 
     Syntaxe
        tf = isspace(s)
@@ -348,6 +357,30 @@ ISSPACE  Quels caractères sont des blancs.
        s(~isspace(s))                 % retirer tous les blancs
 
     Voir aussi ISLETTER, ISDIGIT, STRTRIM, REGEXPREP.
+```
+
+## `isstrprop`
+
+```
+ISSTRPROP  Nature de chaque caractère d'un texte.
+    M = ISSTRPROP(TEXTE,CATEGORIE) rend un tableau logique de la taille du
+    texte, vrai là où le caractère est de la catégorie demandée. Pour un
+    tableau de cellules, ou plusieurs chaînes, M est une cellule de masques.
+    Un tableau de nombres se lit comme des codes de caractères.
+
+    Les catégories suivent Unicode : 'alpha' (toute lettre, accentuée ou
+    non), 'alphanum', 'digit', 'xdigit', 'lower', 'upper', 'punct',
+    'wspace', 'cntrl', 'graphic' (ce qui se dessine) et 'print' ('graphic'
+    et l'espace).
+
+    Syntaxe
+       m = isstrprop(texte,categorie)
+
+    Exemples
+       isstrprop('a1 ', 'digit')            % 0 1 0
+       isstrprop('été', 'alpha')            % 1 1 1
+
+    Voir aussi ISLETTER, ISSPACE, REGEXP.
 ```
 
 ## `jsondecode`
@@ -420,7 +453,8 @@ JSONENCODE  Écrit une valeur MATLAB en JSON.
 
 ```
 LOWER  Met le texte en minuscules.
-    LOWER(S) rend S en minuscules.
+    LOWER(S) rend S en minuscules. Les lettres d'un tableau de caractères
+    s'arrêtent au Latin-1 ; celles d'une chaîne suivent tout Unicode.
 
     Syntaxe
        t = lower(s)
@@ -510,6 +544,26 @@ MATLAB.LANG.MAKEVALIDNAME  Rendre un texte utilisable comme nom de variable.
     Voir aussi ISVARNAME, MATLAB.LANG.MAKEUNIQUESTRINGS, GENVARNAME.
 ```
 
+## `native2unicode`
+
+```
+NATIVE2UNICODE  Convertit des octets en texte.
+    T = NATIVE2UNICODE(B) lit les octets B comme de l'UTF-8.
+    T = NATIVE2UNICODE(B,ENCODAGE) choisit l'encodage : 'UTF-8', 'US-ASCII'
+    ou 'ISO-8859-1' (ou 'latin1'). Un octet qui n'est pas de l'UTF-8 vaut
+    le caractère de ce code. Un texte est rendu tel quel.
+
+    Syntaxe
+       t = native2unicode(b)
+       t = native2unicode(b,encodage)
+
+    Exemples
+       native2unicode(uint8([195 169]))     % 'é'
+       native2unicode(uint8(233), 'latin1') % 'é'
+
+    Voir aussi UNICODE2NATIVE, CHAR, FREAD, FOPEN.
+```
+
 ## `natsort`
 
 ```
@@ -563,16 +617,20 @@ NEWLINE  Le caractère de fin de ligne.
 PAD  Complète des textes à la même longueur.
     PAD(C) complète d'espaces jusqu'à la plus longue chaîne.
     PAD(C,N) complète jusqu'à N caractères.
-    PAD(C,N,'left') complète à gauche.
+    PAD(C,N,'left') complète à gauche, 'both' des deux côtés et 'right',
+    le défaut, à droite.
+    PAD(___,CARACTERE) complète avec ce caractère plutôt qu'avec l'espace.
 
     Syntaxe
        t = pad(c)
        t = pad(c,n)
        t = pad(c,n,cote)
+       t = pad(___,caractere)
 
     Exemples
        pad({'a','bbb'})
        numel(pad('ab', 5))                % 5
+       pad('7', 3, 'left', '0')           % '007'
 
     Voir aussi STRJUST, BLANKS, STRTRIM, CHAR.
 ```
@@ -963,13 +1021,15 @@ STRJUST  Justifie les lignes d'un tableau de caractères.
 STRLENGTH  Longueur du texte, caractère par caractère.
     STRLENGTH(S) rend le nombre de caractères ; sur une cellule ou un
     tableau de chaînes, un nombre par élément, NaN pour une chaîne
-    manquante.
+    manquante. Une lettre accentuée compte pour un ; un caractère au-delà
+    de U+FFFF, un émoji par exemple, pour deux, comme il s'y range.
 
     Syntaxe
        n = strlength(s)
 
     Exemples
        strlength('abc')               % 3
+       strlength('été')               % 3
        strlength({'a','bb','ccc'})    % [1 2 3]
 
     Voir aussi LENGTH, NUMEL, SIZE.
@@ -1131,12 +1191,33 @@ TOUPPER  Synonyme de UPPER, hérité du C.
     Voir aussi UPPER, LOWER, TOLOWER.
 ```
 
+## `unicode2native`
+
+```
+UNICODE2NATIVE  Convertit du texte en octets.
+    B = UNICODE2NATIVE(T) rend, en uint8, les octets du texte T en UTF-8.
+    B = UNICODE2NATIVE(T,ENCODAGE) choisit l'encodage : 'UTF-8',
+    'US-ASCII' ou 'ISO-8859-1' (ou 'latin1'). Un caractère que l'encodage
+    n'a pas devient un point d'interrogation.
+
+    Syntaxe
+       b = unicode2native(t)
+       b = unicode2native(t,encodage)
+
+    Exemples
+       unicode2native('é')                  % 195 169 : deux octets en UTF-8
+       unicode2native('é', 'latin1')        % 233 : un seul
+
+    Voir aussi NATIVE2UNICODE, CHAR, DOUBLE, FWRITE, FOPEN.
+```
+
 ## `upper`
 
 ```
 UPPER  Met le texte en majuscules.
     UPPER(S) rend S en majuscules ; ce qui n'est pas une lettre ne bouge
-    pas.
+    pas. Les lettres d'un tableau de caractères s'arrêtent au Latin-1
+    (« é » mais non « ā ») ; celles d'une chaîne suivent tout Unicode.
 
     Syntaxe
        t = upper(s)
@@ -1145,6 +1226,7 @@ UPPER  Met le texte en majuscules.
        upper('bonjour')               % 'BONJOUR'
        upper({'un','deux'})
        strcmp(upper('Oui'), 'OUI')
+       upper('été')                   % 'ÉTÉ'
 
     Voir aussi LOWER, STRCMPI, STRTRIM.
 ```

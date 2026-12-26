@@ -642,8 +642,10 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   highest level parentheses are used »).
   Les pages se taisent, et MatLibre choisit : sans groupe dans le motif,
   `'tokens'` rend des cellules vides ; le mot de `\<` et `\>` est fait des
-  caractères de `\w`, `[a-zA-Z_0-9]` (un octet : une lettre accentuée n'en
-  est pas une) ; l'assertion arrière peut avoir une longueur variable ;
+  caractères de `\w`, « any alphabetic, numeric, or underscore character »
+  — toute lettre d'Unicode, donc `é`, la page ne réduisant `\w` à
+  `[a-zA-Z_0-9]` que « for English character sets » ; `.` et les ensembles
+  `[…]` prennent une unité UTF-16, soit la moitié d'un émoji ; l'assertion arrière peut avoir une longueur variable ;
   `(?i)` au milieu d'un motif vaut jusqu'à la fin de son groupe ; un groupe
   nommé dans un autre garde sa valeur pour `'names'` et `\k<nom>` ; un
   groupe d'une branche `|` non prise n'est pas un jeton (`ted` donne `t`
@@ -790,8 +792,29 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `readcell` et `importdata` laissent en texte une case à virgule.
 - **`fread`** complète par des zéros la dernière colonne d'une taille
   `[m n]` que le fichier ne remplit pas ; la page n'en parle pas. Les
-  précisions en bits (`'ubit4'`) manquent, ainsi que l'encodage donné à
-  `fopen` : le texte se lit en UTF-8.
+  précisions en bits (`'ubit4'`) manquent.
+- **Texte et Unicode** : un `char` range des unités UTF-16, comme le dit la
+  page `char` (« MATLAB stores all characters as Unicode characters using
+  the UTF-16 encoding »), et tout compte ou toute position compte ces
+  unités (« counts the number of code units in text », `strlength`) :
+  `numel('été')` vaut 3, un émoji 2. Une moitié d'émoji isolée se garde et
+  s'écrit `�` à l'écran et dans un fichier. `upper` et `lower` d'un `char`
+  s'arrêtent au Latin-1, celui de Windows (« Š », « Œ », « Ž » et « Ÿ » en
+  plus d'ISO 8859-1) sur toutes les machines ; d'une `string`, ils suivent
+  Unicode. Ces pages ont été lues par extraits, et se taisent sur ce qui
+  suit, où MatLibre choisit : `reverse` garde entier un caractère de deux
+  unités ; `isstrprop(…, 'punct')` compte les signes ASCII (`+`, `<`, `$`)
+  et la ponctuation d'Unicode, non ses autres symboles ; les chaînes se
+  trient par point de code, l'ordre UTF-16 n'en différant qu'au-delà de
+  U+FFFF ; `writeline` et `write(…, 'char')` d'une liaison envoient le code
+  de chaque caractère sur un octet (« the data type is converted to uint8 »),
+  sans passer par UTF-8 : `unicode2native` donne ces octets-là.
+- **Encodages** : `fopen`, `fileread`, `unicode2native` et `native2unicode`
+  connaissent UTF-8, ISO-8859-1 et US-ASCII ; un autre (`'Shift_JIS'`,
+  `'windows-1252'`) est refusé par son nom. La page de `fopen` dit que la
+  lecture devine l'encodage quand on ne le donne pas : MatLibre lit de
+  l'UTF-8, et un octet qui n'en est pas vaut le caractère de ce code, ce
+  qui rend juste un fichier Latin-1.
 - **`matlab.lang.makeValidName`** efface les blancs et met en capitale la
   minuscule qui suit (`'mon nom'` devient `monNom`), remplace chaque
   caractère interdit selon `ReplacementStyle`, et rend l'indicateur des

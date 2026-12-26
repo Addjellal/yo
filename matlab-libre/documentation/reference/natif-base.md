@@ -91,7 +91,8 @@ CAT  Concatène des tableaux.
 
 ```
 CHAR  Convertit en tableau de caractères.
-    CHAR(X) sur des nombres rend les caractères de ces codes.
+    CHAR(X) sur des nombres rend les caractères de ces codes, de 0 à 65535.
+    Un caractère au-delà en prend deux : CHAR([55357 56832]) est un émoji.
     CHAR(S1,S2,...) empile les textes en lignes, complétées d'espaces.
 
     Syntaxe
@@ -101,6 +102,7 @@ CHAR  Convertit en tableau de caractères.
     Exemples
        char(72)                   % 'H'
        char([72 101 108 108 111]) % 'Hello'
+       char(233)                  % 'é'
        char('un','deux')          % deux lignes, complétées d'espaces
        double('a':'e')
 
