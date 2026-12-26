@@ -7,11 +7,14 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -65,6 +68,33 @@ bool lireCommande(const std::string& invite, std::string& commande) {
     }
     std::cout << invite << std::flush;
     return static_cast<bool>(std::getline(std::cin, commande));
+}
+
+// Les rappels dus. L'invite s'efface quand le premier part, et revient sur sa
+// propre ligne : ce qu'un rappel écrit sans finir sa ligne serait effacé.
+void rappelsAuRepos(Interpreteur& it, const std::function<void()>& effacerInvite) {
+    it.armerInterruption();
+    bool parti = false;
+    std::exception_ptr sortie;
+    try {
+        traiterRappels(it, std::chrono::steady_clock::time_point::max(), [&] {
+            effacerInvite();
+            it.commencerCopie();
+            parti = true;
+        });
+    } catch (const InterruptionUtilisateur& e) {
+        if (!e.abandon) it.sortiePrincipale() << "\nOperation terminated by user.\n";
+    } catch (const ErreurMatlab& e) {
+        it.erreurPrincipale() << rapportErreur(e);
+    } catch (...) {
+        sortie = std::current_exception();
+    }
+    if (parti) {
+        const std::string ecrit = it.finirCopie();
+        if (!ecrit.empty() && ecrit.back() != '\n') it.sortiePrincipale() << "\n";
+        it.sortiePrincipale() << std::flush;
+    }
+    if (sortie) std::rethrow_exception(sortie);
 }
 
 // --- complétion de la ligne de commande (Tab) ---
@@ -306,6 +336,17 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
             });
         lecteurConsole = &lecteur;
     }
+    // Pendant qu'on attend une commande, les rappels des minuteries (timer)
+    // et des liaisons partent à leur heure.
+    lecteur.definirRepos(
+        [&it] {
+            const auto quand = prochainRappel(it, std::chrono::milliseconds(20));
+            if (quand == std::chrono::steady_clock::time_point::max()) return -1;
+            const auto reste = std::chrono::duration_cast<std::chrono::milliseconds>(
+                quand - std::chrono::steady_clock::now() + std::chrono::microseconds(999));
+            return (int)std::clamp<long long>(reste.count(), 0, 60000);
+        },
+        [&it](const std::function<void()>& effacer) { rappelsAuRepos(it, effacer); });
     // Le débogueur ne doit plus le voir une fois la session finie, par
     // quelque chemin qu'elle finisse (« exit » sort de la boucle par un
     // retour).
@@ -317,7 +358,12 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
     std::string proposition;
     for (;;) {
         const std::string invite = terminal ? (tampon.empty() ? ">> " : "... ") : "";
-        const LecteurLignes::Resultat lu = lecteur.lire(invite, ligne, proposition);
+        LecteurLignes::Resultat lu;
+        try {
+            lu = lecteur.lire(invite, ligne, proposition);
+        } catch (const DemandeSortie& s) {   // « exit » dans un rappel
+            return s.code;
+        }
         proposition.clear();
         if (lu == LecteurLignes::Resultat::FinFichier) break;
         if (lu == LecteurLignes::Resultat::Abandon) {

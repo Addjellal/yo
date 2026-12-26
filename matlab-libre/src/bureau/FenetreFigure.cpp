@@ -22,6 +22,7 @@
 
 #include "CoucheControles.h"
 #include "Icone.h"
+#include "MenusFigure.h"
 #include "Ruban.h"
 #include "Theme.h"
 #include "VueFigure.h"
@@ -38,7 +39,12 @@ FenetreFigure::FenetreFigure(int numero, QWidget* parent)
     connect(couche_, &CoucheControles::vueCreee, this, &FenetreFigure::brancherVue);
     resize(700, 520);
 
+    setMenuBar(new BarreMenus);
+    menus_ = new MenusFigure(menuBar(), vue_, this);
+    menus_->situer([this](double x, double y) { return couche_->pointVu(x, y); });
+    connect(menus_, &MenusFigure::evenement, this, &FenetreFigure::evenementControle);
     QMenu* fichier = menuBar()->addMenu(QStringLiteral("&Fichier"));
+    fichier_ = fichier;
     QAction* aEnregistrer =
         fichier->addAction(iconeDessinee("enregistrer", 16),
                            QStringLiteral("&Enregistrer l'image…"), this,
@@ -214,7 +220,7 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     }
     // MenuBar et ToolBar à 'none' : une fenêtre de dialogue, sans menu ni
     // barre d'outils.
-    menuBar()->setVisible(!f.sansMenu);
+    poserMenus(f);
     if (barre_) barre_->setVisible(!f.sansOutils);
     if (outils_) outils_->setVisible(!f.sansOutils);
     // Une figure qui porte des contrôles prend la taille que demande sa
@@ -259,6 +265,25 @@ void FenetreFigure::definirFigure(const FigureCopiee& figure) {
     if (!figure.figure.titreNumero) setWindowTitle(nom);
     else if (nom.isEmpty()) setWindowTitle(QStringLiteral("Figure %1").arg(numero_));
     else setWindowTitle(QStringLiteral("Figure %1: %2").arg(numero_).arg(nom));
+}
+
+// « MenuBar » ne règle que le menu d'office : « If you are using uimenu to
+// add menus, the menus you add do appear » (page Figure). La barre se prend
+// hors de Position : la fenêtre grandit d'autant.
+void FenetreFigure::poserMenus(const matlibre::Figure& f) {
+    fichier_->menuAction()->setVisible(!f.sansMenu);
+    QString pris;
+    if (!f.sansMenu)
+        for (const QAction* a : fichier_->actions())
+            if (!a->shortcut().isEmpty())
+                pris += a->shortcut().toString().section(QLatin1Char('+'), -1);
+    menus_->appliquer(f, pris);
+    const bool montree = !f.sansMenu || menus_->dansLaBarre();
+    if (montree == !menuBar()->isHidden()) return;
+    const int avant = menuBar()->isHidden() ? 0 : menuBar()->height();
+    menuBar()->setVisible(montree);
+    if (!isVisible() || (windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))) return;
+    resize(width(), height() - avant + (montree ? menuBar()->sizeHint().height() : 0));
 }
 
 void FenetreFigure::closeEvent(QCloseEvent* evenement) {

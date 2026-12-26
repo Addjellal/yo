@@ -3,6 +3,7 @@
 // figures). Rien d'autre ne doit l'inclure.
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,17 +22,29 @@ struct Designe {
     Controle* controle = nullptr;
 };
 
+Designe designe(Interpreteur& it, const Valeur& p);
+// La figure de ce numéro ; une erreur si elle n'est plus là.
+std::shared_ptr<Figure> figureDuNumero(Interpreteur& it, int numero);
 std::string minuscules(std::string s);
 bool memeNom(const std::string& a, const char* b);
+extern const char* CLASSE_UIAXES;
+Valeur poigneeAxe(int figure, int axe, const char* classe);
 Valeur poigneeControle(int figure, const Controle& c);
 Valeur poigneeFigure(int numero);
 bool estPoigneeControle(const Valeur& p);
 bool estPoigneeFigure(const Valeur& p);
 Valeur elementPoignee(const Valeur& p, std::size_t k);
+// Un somme d'une attente (« pause », « uiwait », « wait »), jusqu'au prochain
+// rappel ou presque ; faux passé FIN.
+bool sommeiller(Interpreteur& it, std::chrono::steady_clock::time_point fin);
 Valeur tableauPoignees(const std::vector<Valeur>& elements);
 ValeursInterface& valeursDe(Figure& f);
 ValeursControle& valeursDe(Figure& f, int identifiant);
 std::string texteOuErreur(const Valeur& v, const std::string& nom);
+std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune = false);
+// La valeur gardée telle quelle d'une propriété, ou nul.
+const Valeur* autreValeur(const Figure& f, int identifiant, const char* nom);
+std::vector<std::string> textesDe(Interpreteur& it, const Valeur& v, const std::string& nom);
 bool lireMarche(const Valeur& v, const std::string& nom);
 Valeur marche(bool b);
 std::vector<double> vecteur(const Valeur& v, const std::string& nom);
@@ -44,6 +57,7 @@ void facteursUnite(const std::string& unite, double largeurParent, double hauteu
 bool uniteConnue(const std::string& unite);
 void tailleParent(const Figure& f, const Controle& c, double& largeur, double& hauteur);
 void choisirDansGroupe(Figure& f, Controle& groupe, int choisi);
+bool lireFigureInterface(Figure& f, const std::string& nom, Valeur& sortie);
 bool ecrireFigureInterface(Figure& f, const std::string& nom, const Valeur& v);
 void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant);
 // Les axes et les contrôles du conteneur CONTENEUR (zéro : la figure), le
@@ -91,6 +105,93 @@ Valeur positionApp(const Figure& f, const Controle& c, bool interieure);
 void actualiserAxesApp(Figure& f);
 // Ce qui reste à faire quand un composant s'en va.
 void adieuApp(Interpreteur& it, int figure, int identifiant);
+// Lance le rappel RAPPEL du composant IDENTIFIANT, s'il en a un.
+void lancerRappelApp(Interpreteur& it, int figure, int identifiant, const char* rappel,
+                     const Valeur& source, const Valeur& donnees);
+
+// --- de ArbreApp.cpp : « uitree » et « uitreenode » ------------------------
+
+bool estDansArbre(GenreControle g);
+// Ce qui peut être le Parent d'un autre objet : un conteneur, un arbre, un
+// nœud, un menu.
+bool peutPorter(GenreControle g);
+// Les nœuds sous IDENTIFIANT, niveau après niveau, sur PROFONDEUR niveaux.
+std::vector<int> descendantsArbre(const Figure& f, int identifiant, int profondeur);
+// 1 pour un nœud posé dans l'arbre, 2 pour un enfant de celui-ci...
+int niveauNoeud(const Figure& f, const Controle* noeud);
+// L'arbre qui porte IDENTIFIANT est à redessiner.
+void signalerArbre(Figure& f, int identifiant);
+// Un nœud vient de prendre son parent : il s'y range en dernier.
+void accueillirNoeud(Figure& f, int identifiant);
+// Un nœud vient de quitter ANCIENPARENT.
+void departNoeud(Figure& f, int ancienParent);
+bool lireArbre(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireArbre(Figure& f, int identifiant, const std::string& nom, const Valeur& v);
+void executerEvenementArbre(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                            const EvenementControle& e);
+EvenementControle gesteArbre(const Figure& f, const Controle& c,
+                             const std::vector<Valeur>& args);
+// Le nœud que V désigne, enfant de PARENT ; et 'after' ou 'before'.
+int noeudFrere(const Figure& f, int parent, const Valeur& v);
+bool placeAvant(const Valeur& v);
+void rangerNoeud(Figure& f, int identifiant, int frere, bool avant);
+
+// --- de DateApp.cpp : « uidatepicker » -------------------------------------
+
+void preparerDate(Controle& c);
+bool lireDate(Interpreteur& it, const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireDate(Interpreteur& it, Figure& f, Controle& c, const std::string& nom,
+                const Valeur& v);
+// Une date tapée ou choisie. Faux si elle ne change rien ou se refuse.
+bool gesteDate(Interpreteur& it, Controle& c, const EvenementControle& e);
+// Les jours que porte V si c'est une date, pour simuler ce geste.
+std::vector<double> joursChoisis(Interpreteur& it, const Valeur& v);
+
+// --- de MenusApp.cpp : « uimenu » et « uicontextmenu » ---------------------
+
+bool estMenu(GenreControle g);
+// Un menu neuf, ou qui change de parent, se range en dernier.
+void accueillirMenu(Figure& f, int identifiant);
+// Le nom d'aujourd'hui d'une propriété ancienne (Label, Callback...), ou vide.
+std::string ancienNomMenu(GenreControle g, const std::string& nom);
+bool lireMenu(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireMenu(Figure& f, int identifiant, const std::string& nom, const Valeur& v);
+// Le menu contextuel IDENTIFIANT s'en va : aucun objet ne le désigne plus.
+void oublierMenu(Interpreteur& it, int figure, int identifiant);
+void executerEvenementMenu(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                           const EvenementControle& e);
+// Un clic droit (action « context ») : sur le composant CONTROLE et son nœud
+// CIBLE, ou, s'il est nul, sur l'axe CIBLE et sa courbe valeur[6], ou sur la
+// figure. VALEUR : la place dans le parent, dans l'écran et dans la figure,
+// deux nombres chacune ; puis l'élément d'une liste, ou la ligne et la colonne
+// d'un tableau et si ce sont ses en-têtes.
+void executerClicDroit(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                       const EvenementControle& e);
+// Le même geste, pour les tests sans fenêtre.
+EvenementControle gesteClicDroit(Interpreteur& it, const Valeur& objet,
+                                 const std::vector<Valeur>& args);
+
+// --- de StylesApp.cpp : « uistyle » et « addStyle » ------------------------
+
+// Vrai pour un composant qui prend des styles.
+bool porteStyles(GenreControle g);
+// La table de StyleConfigurations.
+Valeur lireStyles(Interpreteur& it, const Figure& f, const Controle& c);
+// Relit les styles gardés : les noms de colonne suivent Data.
+void refaireStyles(Figure& f, int identifiant);
+
+// --- de TableauApp.cpp : « uitable » ---------------------------------------
+
+void preparerTableau(Controle& c);
+bool lireTableau(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireTableau(Interpreteur& it, Figure& f, int identifiant, const std::string& nom,
+                   const Valeur& v);
+// Le geste ACTION : « edit » (VALEUR : la ligne et la colonne, puis l'état
+// d'une case à cocher ; sinon le texte tapé) ou « cells » (la sélection).
+void executerEvenementTableau(Interpreteur& it, const std::shared_ptr<Figure>& f,
+                              const EvenementControle& e);
+EvenementControle gesteTableau(const Figure& f, const Controle& c,
+                               const std::vector<Valeur>& args);
 
 }  // namespace controles
 

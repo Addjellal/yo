@@ -2,6 +2,12 @@
 
 Fonctions natives du groupe `interface`.
 
+## `matlibre_arbre`
+
+```
+matlibre_arbre  (interne) Le travail de EXPAND, COLLAPSE et MOVE.
+```
+
 ## `matlibre_attendre_objet`
 
 ```
@@ -20,10 +26,22 @@ matlibre_avec_bureau  (interne) Vrai dans le bureau.
 matlibre_boite  (interne) La figure de MSGBOX, ERRORDLG, WARNDLG, HELPDLG.
 ```
 
+## `matlibre_couleur`
+
+```
+matlibre_couleur  (interne) Le triplet RVB d'une couleur.
+```
+
 ## `matlibre_declencher_controle`
 
 ```
 matlibre_declencher_controle  (interne) Le geste d'un utilisateur sur un controle, sans fenetre.
+```
+
+## `matlibre_defiler`
+
+```
+matlibre_defiler  (interne) Fait defiler un conteneur ou un composant.
 ```
 
 ## `matlibre_descendants`
@@ -68,6 +86,18 @@ matlibre_jauge  (interne) La figure de WAITBAR.
 matlibre_jauge_courante  (interne) La barre d'attente la plus recente.
 ```
 
+## `matlibre_numero_noeud`
+
+```
+matlibre_numero_noeud  (interne) Le numero d'un noeud dans son arbre.
+```
+
+## `matlibre_ouvrir_menu`
+
+```
+matlibre_ouvrir_menu  (interne) Ouvre un menu contextuel ; voir OPEN.
+```
+
 ## `matlibre_propriete_egale`
 
 ```
@@ -78,6 +108,12 @@ matlibre_propriete_egale  (interne) Comparaison de FINDOBJ.
 
 ```
 matlibre_rappel_courant  (interne) L'objet et la figure du rappel.
+```
+
+## `matlibre_styles`
+
+```
+matlibre_styles  (interne) Les styles poses sur un composant.
 ```
 
 ## `matlibre_terminal`
@@ -120,5 +156,11 @@ matlibre_uicontrol  (interne) Cree un uicontrol ; voir UICONTROL.
 
 ```
 matlibre_uifigure  (interne) La fenetre d'application ; voir UIFIGURE.
+```
+
+## `matlibre_vue_defilement`
+
+```
+matlibre_vue_defilement  (interne) Ce que montre un conteneur qui defile.
 ```
 

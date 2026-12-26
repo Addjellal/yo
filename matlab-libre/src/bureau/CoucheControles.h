@@ -20,7 +20,24 @@
 
 #include "matlibre/Controles.h"
 
+class QScrollBar;
+class QWheelEvent;
 class VueFigure;
+
+class CoucheControles;
+
+// Prend les clics droits des composants pour ContextMenu.
+class GuetteurClicDroit : public QObject {
+    Q_OBJECT
+public:
+    explicit GuetteurClicDroit(CoucheControles* couche);
+
+protected:
+    bool eventFilter(QObject* objet, QEvent* evenement) override;
+
+private:
+    CoucheControles* couche_;
+};
 
 class CoucheControles : public QObject {
     Q_OBJECT
@@ -32,6 +49,12 @@ public:
     // Le widget d'un contrôle (les tests le cliquent), nul s'il n'y en a pas.
     QWidget* widget(int identifiant) const;
     bool vide() const { return entrees_.empty(); }
+    // Un clic droit au point OU de W : dit au moteur ce qu'il a touché. Vrai
+    // si le menu de Qt ne doit pas s'ouvrir.
+    bool clicDroit(QWidget* w, const QPoint& ou);
+    // Où se voit le point (X, Y) de la figure, compté comme CurrentPoint
+    // depuis le coin inférieur gauche de ce qui défile.
+    QPointF pointVu(double x, double y) const;
 
 signals:
     void evenement(const matlibre::EvenementControle& e);
@@ -49,6 +72,18 @@ private:
         std::uint64_t revisionVue = ~0ULL;
         // Un champ dont l'utilisateur a changé le texte sans le valider.
         bool modifie = false;
+        // Le dernier « scroll » que ce composant a suivi.
+        unsigned defilementSuivi = 0;
+    };
+    // Un conteneur qui défile : où l'utilisateur l'a mis, ce qu'on en voit,
+    // et ses barres.
+    struct Glisse {
+        bool connue = false;
+        matlibre::EtatDefilement etat;
+        matlibre::VueDefilement vue;
+        QPointer<QScrollBar> verticale, horizontale;
+        // Ce que la molette a tourné sans faire un pixel.
+        int reste = 0;
     };
 
     QWidget* creer(const matlibre::Controle& c, QWidget* parent);
@@ -75,14 +110,35 @@ private:
     void poserAxesApp(const matlibre::Figure& figure);
     std::string fondDe(const matlibre::Controle& c, const std::string& figure) const;
     void disposerApp();
+    // Le défilement (Scrollable, scroll).
+    matlibre::EtatDefilement defilementVu(int conteneur, const matlibre::EtatDefilement& modele);
+    void poserBarres(int conteneur, QWidget* w, const QRect& zone);
+    void glisser(int conteneur);
+    bool rouler(QObject* objet, const QWheelEvent& e);
+    void suivreDefilement(Entree& e);
     void poserOngletsApp(Entree& e);
     void foyerNombre(QObject* objet, bool entre);
     void envoyerPassage(int identifiant, const QString& texte);
+    // Un geste sur la partie CIBLE d'un composant : un nœud d'arbre.
+    void envoyerAction(int identifiant, const char* action, int cible,
+                       const std::vector<double>& valeur = {}, const QString& texte = QString());
+    // Le point OU du widget d'un composant, en pixels : [x y] depuis le coin
+    // inférieur gauche de son parent, puis de l'écran principal.
+    std::vector<double> lieuClic(int identifiant, const QPoint& ou) const;
+    // La ligne, la case ou le nœud sous ce point, pour ce même événement.
+    void detaillerClic(const Entree& e, const QPoint& ou,
+                       matlibre::EvenementControle& clic) const;
+    void guetter(Entree& e);
 
     QWidget* hote_;
+    GuetteurClicDroit* guetteur_;
     int figure_ = 0;
     bool application_ = false;   // une fenêtre d'« uifigure »
     std::map<int, Entree> entrees_;
+    std::map<int, Glisse> glisses_;   // la fenêtre porte le numéro 0
+    matlibre::EtatDefilement defilementFigure_;
+    // Les nœuds des arbres : ils n'ont pas de widget, leur arbre les montre.
+    std::vector<matlibre::Controle> noeuds_;
     std::map<int, QPointer<VueFigure>> vuesConteneurs_;
     // Les widgets « inactive » : visibles, mais qui avalent souris et
     // clavier sans rien faire.

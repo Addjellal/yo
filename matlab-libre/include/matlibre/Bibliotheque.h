@@ -43,7 +43,12 @@ void enregistrerLiensGraphiques(Interpreteur& it);
 void enregistrerExportFigures(Interpreteur& it);
 void enregistrerControles(Interpreteur& it);
 void enregistrerComposantsApp(Interpreteur& it);
+void enregistrerMenusApp(Interpreteur& it);
+void enregistrerStylesApp(Interpreteur& it);
+void enregistrerDefilementApp(Interpreteur& it);
+void enregistrerArbreApp(Interpreteur& it);
 void enregistrerListeProprietes(Interpreteur& it);
+void enregistrerProprietesObjets(Interpreteur& it);
 void enregistrerTests(Interpreteur& it);
 void enregistrerCartes(Interpreteur& it);
 void enregistrerCreuses(Interpreteur& it);
@@ -60,12 +65,32 @@ void enregistrerLectureTexte(Interpreteur& it);
 void enregistrerLiaisons(Interpreteur& it);
 // Les rappels de tcpclient, tcpserver et serialport (BytesAvailableFcn,
 // ConnectionChangedFcn) : y a-t-il des liaisons qui en ont, et appeler ceux
-// qui sont dus. « pause », « drawnow », « uiwait » et le bureau au repos le
-// font ; rend vrai si un rappel a été appelé. Passé ECHEANCE, plus aucun
-// nouveau rappel ne part. Chaque interpréteur n'appelle que les siens.
+// qui sont dus ; rend vrai si un rappel a été appelé. Passé ECHEANCE, plus
+// aucun nouveau rappel ne part. Chaque interpréteur n'appelle que les siens.
 bool liaisonsASuivre(const Interpreteur& it);
 bool traiterLiaisons(Interpreteur& it, std::chrono::steady_clock::time_point echeance =
                                            std::chrono::steady_clock::time_point::max());
+
+void enregistrerMinuteries(Interpreteur& it);
+// Tous les rappels que le programme n'appelle pas lui-même (Minuteries.cpp) :
+// ceux des liaisons, et ceux des objets « timer ». « pause », « drawnow »,
+// « uiwait », « wait », l'invite de la console et le bureau au repos les
+// traitent. prochainRappel dit quand regarder de nouveau : l'heure de la
+// prochaine minuterie, dans PASLIAISONS si une liaison est suivie, jamais
+// (time_point::max()) quand il n'y a rien à attendre. AVANT s'exécute juste
+// avant le premier rappel, et pas du tout si aucun n'est dû : une liaison se
+// regarde cinquante fois par seconde.
+bool rappelsASuivre(const Interpreteur& it);
+bool traiterRappels(Interpreteur& it,
+                    std::chrono::steady_clock::time_point echeance =
+                        std::chrono::steady_clock::time_point::max(),
+                    const std::function<void()>& avant = nullptr);
+std::chrono::steady_clock::time_point prochainRappel(
+    const Interpreteur& it, std::chrono::steady_clock::duration pasLiaisons);
+// « delete(t) » sur des minuteries ; faux si l'objet n'en est pas une.
+bool supprimerMinuteries(Interpreteur& it, const Valeur& objets);
+// « clear classes » : le nom de la prochaine minuterie repart de timer-1.
+void recompterMinuteries(Interpreteur& it);
 
 // --- utilitaires communs ---
 // Le nom de variable que matlab.lang.makeValidName tire d'un texte.

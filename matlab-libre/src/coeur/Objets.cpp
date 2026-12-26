@@ -321,6 +321,10 @@ std::vector<Valeur> Interpreteur::appelerMethodeParente(const std::string& metho
         ecrireValeur(sortie(), vueVisible(args[0]), (int)format, formatCompact);
         return {};
     }
+    // Le « get » et le « set » de matlab.mixin.SetGet, qu'une classe redéfinit.
+    if (parent.rfind("matlab.mixin.SetGet", 0) == 0 &&
+        (methode == "get" || methode == "set" || methode == "getdisp" || methode == "setdisp"))
+        if (const EntreeNative* e = natif(methode)) return e->fonction(*this, args, nargout);
     erreur("MatLibre:classe:appelParent",
            "The class '" + parent + "' has no method '" + methode + "'.");
 }

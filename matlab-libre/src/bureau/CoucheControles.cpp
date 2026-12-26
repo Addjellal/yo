@@ -19,12 +19,14 @@
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QStyleOptionGroupBox>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <set>
 
 #include "VueFigure.h"
+#include "TableauApp.h"
 #include "WidgetsApp.h"
 
 using namespace matlibre;
@@ -67,8 +69,9 @@ Qt::Alignment alignementDe(const Controle& c) {
 }  // namespace
 
 CoucheControles::CoucheControles(QWidget* hote, QObject* parent)
-    : QObject(parent), hote_(hote) {
+    : QObject(parent), hote_(hote), guetteur_(new GuetteurClicDroit(this)) {
     hote_->installEventFilter(this);
+    hote_->installEventFilter(guetteur_);
 }
 
 QWidget* CoucheControles::widget(int identifiant) const {
@@ -304,6 +307,9 @@ bool CoucheControles::manipule(const Entree& e) const {
     if (!e.widget) return false;
     if (auto* s = qobject_cast<QScrollBar*>(e.widget)) return s->isSliderDown();
     if (auto* s = qobject_cast<CurseurApp*>(e.widget)) return s->tenu();
+    if (auto* m = qobject_cast<MoletteApp*>(e.widget)) return m->tenu();
+    if (auto* a = qobject_cast<ArbreApp*>(e.widget)) return a->enEdition();
+    if (auto* t = qobject_cast<TableauApp*>(e.widget)) return t->enEdition();
     if (estComposantApp(e.modele.genre)) return e.modifie;
     if (estChamp(e.modele.genre) && e.modele.genre == GenreControle::Saisie)
         return e.widget->hasFocus() && e.modifie;
@@ -572,6 +578,7 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
             vue = new VueFigure(e->second.widget);
             vue->setMinimumSize(0, 0);
             vue->setObjectName(QStringLiteral("axes_%1").arg(kv.first));
+            vue->installEventFilter(guetteur_);
             emit vueCreee(vue);
             vue->show();
         } else if (vue->parentWidget() != e->second.widget) {
@@ -598,13 +605,21 @@ void CoucheControles::poserAxesConteneurs(const Figure& figure) {
 void CoucheControles::appliquer(const Figure& figure) {
     figure_ = figure.numero;
     application_ = figure.application;
+    defilementFigure_ = figure.defilement;
     std::set<int> presents;
-    for (const auto& c : figure.controles) presents.insert(c.identifiant);
+    noeuds_.clear();
+    for (const auto& c : figure.controles) {
+        if (c.genre == GenreControle::AppNoeud) noeuds_.push_back(c);
+        // Les menus sont dans la barre de la fenêtre (MenusFigure).
+        else if (c.genre != GenreControle::AppMenu && c.genre != GenreControle::AppContexte)
+            presents.insert(c.identifiant);
+    }
     // Ce que le programme a supprimé.
     for (auto it = entrees_.begin(); it != entrees_.end();) {
         if (!presents.count(it->first)) {
             oublier(it->second.widget);
             if (it->second.widget) it->second.widget->deleteLater();
+            glisses_.erase(it->first);
             it = entrees_.erase(it);
         } else {
             ++it;
@@ -637,6 +652,7 @@ void CoucheControles::appliquer(const Figure& figure) {
         if (it == entrees_.end()) continue;
         oublier(it->second.widget);
         if (it->second.widget) it->second.widget->deleteLater();
+        glisses_.erase(id);
         entrees_.erase(it);
     }
     // Création et mise à jour, dans l'ordre de création : le dernier créé
@@ -647,7 +663,7 @@ void CoucheControles::appliquer(const Figure& figure) {
     do {
         avant = faits.size();
         for (const auto& c : figure.controles) {
-            if (faits.count(c.identifiant)) continue;
+            if (faits.count(c.identifiant) || !presents.count(c.identifiant)) continue;
             QWidget* parent = parentDe(c);
             if (!parent) continue;
             auto it = entrees_.find(c.identifiant);
@@ -671,6 +687,7 @@ void CoucheControles::appliquer(const Figure& figure) {
                     if (estComposantApp(c.genre)) {
                         // Sa couleur, Enable... suivent ; sa valeur attend.
                         poserApparence(e);
+                        guetter(e);
                         faits.insert(c.identifiant);
                         it->second.widget->raise();
                         continue;
@@ -681,11 +698,14 @@ void CoucheControles::appliquer(const Figure& figure) {
                 }
             }
             poserApparence(it->second);
+            guetter(it->second);
             it->second.widget->raise();
             faits.insert(c.identifiant);
         }
     } while (faits.size() != avant && faits.size() < figure.controles.size());
     disposer();
+    if (application_)
+        for (auto& kv : entrees_) suivreDefilement(kv.second);
     poserAxesApp(figure);
     poserAxesConteneurs(figure);
 }
@@ -717,6 +737,10 @@ bool CoucheControles::eventFilter(QObject* objet, QEvent* evenement) {
             default:
                 break;
         }
+    }
+    if (t == QEvent::Wheel && rouler(objet, *static_cast<QWheelEvent*>(evenement))) {
+        evenement->accept();   // sinon elle remonterait encore
+        return true;
     }
     if (t == QEvent::FocusIn) foyerNombre(objet, true);
     if (t == QEvent::FocusOut) {

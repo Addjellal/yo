@@ -5,7 +5,11 @@
 // fonction qui répond à « b.Position » : une grille se range donc pareil à
 // l'écran et dans le modèle.
 #include <QCheckBox>
+#include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
+#include <QDesktopServices>
+#include <QGuiApplication>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -13,13 +17,21 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QTimer>
+#include <QUrl>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 
+#include "ChampDate.h"
 #include "CoucheControles.h"
+#include "PinceauStyle.h"
+#include "TableauApp.h"
 #include "VueFigure.h"
 #include "WidgetsApp.h"
 
@@ -138,6 +150,7 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
         case GenreControle::AppDeroulante: {
             auto* m = new QComboBox(parent);
             m->setInsertPolicy(QComboBox::NoInsert);
+            m->setItemDelegate(new PinceauStyle(m, false));
             connect(m, qOverload<int>(&QComboBox::activated), this, [this, id, ici](int rang) {
                 if (Entree* e = ici()) e->modifie = false;
                 envoyerValeur(id, {(double)rang + 1});
@@ -146,6 +159,7 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
         }
         case GenreControle::AppListe: {
             auto* l = new QListWidget(parent);
+            l->setItemDelegate(new PinceauStyle(l, false));
             connect(l, &QListWidget::itemSelectionChanged, this, [this, id, l] {
                 std::vector<double> v;
                 for (const QModelIndex& i : l->selectionModel()->selectedIndexes())
@@ -157,10 +171,19 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
         }
         case GenreControle::AppCurseur: {
             auto* s = new CurseurApp(parent);
-            connect(s, &CurseurApp::change, this, [this, id](double v, bool enCours) {
+            connect(s, &CurseurApp::change, this,
+                    [this, id](const std::vector<double>& v, bool enCours) {
+                        envoyerValeur(id, v, false, enCours);
+                    });
+            return s;
+        }
+        case GenreControle::AppMolette:
+        case GenreControle::AppSelecteur: {
+            auto* m = new MoletteApp(parent);
+            connect(m, &MoletteApp::change, this, [this, id](double v, bool enCours) {
                 envoyerValeur(id, {v}, false, enCours);
             });
-            return s;
+            return m;
         }
         case GenreControle::AppInterrupteur: {
             auto* i = new InterrupteurApp(parent);
@@ -183,10 +206,60 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
         case GenreControle::AppJauge: return new CadranApp(parent);
         case GenreControle::AppVoyant: return new VoyantApp(parent);
         case GenreControle::AppTableau: {
-            auto* t = new QTableWidget(parent);
-            t->setEditTriggers(QAbstractItemView::NoEditTriggers);
-            t->setAlternatingRowColors(true);
+            auto* t = new TableauApp(parent);
+            connect(t, &TableauApp::tape, this, [this, id](int i, int j, const QString& texte) {
+                envoyerAction(id, "edit", 0, {(double)i, (double)j}, texte);
+            });
+            connect(t, &TableauApp::coche, this, [this, id](int i, int j, bool etat) {
+                envoyerAction(id, "edit", 0, {(double)i, (double)j, etat ? 1.0 : 0.0});
+            });
+            connect(t, &TableauApp::choisies, this, [this, id](const std::vector<double>& s) {
+                envoyerAction(id, "cells", 0, s);
+            });
+            // Une page du web, et rien d'autre : ni fichier ni programme.
+            connect(t, &TableauApp::lien, this, [](const QString& adresse) {
+                const QUrl url(adresse);
+                if (url.scheme() == "http" || url.scheme() == "https")
+                    QDesktopServices::openUrl(url);
+            });
+            connect(t, &TableauApp::editionFinie, this, [this, ici] {
+                Entree* e = ici();
+                if (e && e->widget && e->revisionVue != e->modele.revision) poserValeurs(*e);
+            }, Qt::QueuedConnection);
             return t;
+        }
+        case GenreControle::AppArbre: {
+            auto* a = new ArbreApp(parent);
+            connect(a, &ArbreApp::choisis, this, [this, id](const std::vector<double>& noeuds) {
+                envoyerAction(id, "select", 0, noeuds);
+            });
+            connect(a, &ArbreApp::geste, this, [this, id](const char* action, int noeud) {
+                envoyerAction(id, action, noeud);
+            });
+            connect(a, &ArbreApp::texteTape, this, [this, id](int noeud, const QString& t) {
+                envoyerAction(id, "text", noeud, {}, t);
+            });
+            connect(a, &ArbreApp::clique, this,
+                    [this, id](int noeud, bool deux, const QPoint& ou) {
+                        envoyerAction(id, deux ? "doubleclick" : "click", noeud,
+                                      lieuClic(id, ou));
+                    });
+            // Ce que le programme a changé pendant la frappe se montre après.
+            connect(a, &ArbreApp::editionFinie, this, [this, ici] {
+                Entree* e = ici();
+                if (e && e->widget && e->revisionVue != e->modele.revision) poserValeurs(*e);
+            }, Qt::QueuedConnection);
+            return a;
+        }
+        case GenreControle::AppDate: {
+            auto* d = new ChampDate(parent);
+            connect(d, &QLineEdit::textEdited, this, modifie);
+            connect(d, &QLineEdit::editingFinished, this, valider);
+            connect(d, &ChampDate::choisi, this, [this, id, ici](double jour) {
+                if (Entree* e = ici()) e->modifie = false;
+                envoyerValeur(id, {jour});
+            });
+            return d;
         }
         case GenreControle::AppDialogue: {
             auto* b = new BoiteApp(c, parent);
@@ -269,6 +342,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
             m->clear();
             for (std::size_t k = 0; k < presentes(c); ++k)
                 m->addItem(QString::fromStdString(c.chaine[k]));
+            static_cast<PinceauStyle*>(m->itemDelegate())->poser(stylesElements(c));
             m->setPlaceholderText(QString::fromStdString(c.app.indication));
             m->setCurrentIndex(c.valeur.empty() || c.app.saisieLibre ? -1
                                                                      : (int)c.valeur[0] - 1);
@@ -295,37 +369,15 @@ void CoucheControles::poserValeursApp(Entree& e) {
                                                : QAbstractItemView::SingleSelection);
             if (defilement >= 0 && defilement < l->count())
                 l->setCurrentRow(defilement, QItemSelectionModel::NoUpdate);
+            if (static_cast<PinceauStyle*>(l->itemDelegate())->poser(stylesElements(c)))
+                l->doItemsLayout();
             for (double v : c.valeur)
                 if (QListWidgetItem* i = l->item((int)v - 1)) i->setSelected(true);
             break;
         }
-        case GenreControle::AppTableau: {
-            auto* t = static_cast<QTableWidget*>(w);
-            t->setRowCount(c.app.lignesTableau);
-            t->setColumnCount(c.app.colonnesTableau);
-            QStringList colonnes, lignes;
-            for (int j = 0; j < c.app.colonnesTableau; ++j)
-                colonnes << (j < (int)c.app.nomsColonnes.size()
-                                 ? QString::fromStdString(c.app.nomsColonnes[(std::size_t)j])
-                                 : QString::number(j + 1));
-            for (int i = 0; i < c.app.lignesTableau; ++i)
-                lignes << (i < (int)c.app.nomsLignes.size()
-                               ? QString::fromStdString(c.app.nomsLignes[(std::size_t)i])
-                               : QString::number(i + 1));
-            t->setHorizontalHeaderLabels(colonnes);
-            t->setVerticalHeaderLabels(lignes);
-            for (int j = 0; j < c.app.colonnesTableau; ++j)
-                for (int i = 0; i < c.app.lignesTableau; ++i) {
-                    const std::size_t k = (std::size_t)j * (std::size_t)c.app.lignesTableau +
-                                          (std::size_t)i;
-                    t->setItem(i, j, new QTableWidgetItem(
-                                         k < c.chaine.size()
-                                             ? QString::fromStdString(c.chaine[k])
-                                             : QString()));
-                }
-            t->resizeColumnsToContents();
-            break;
-        }
+        case GenreControle::AppTableau: static_cast<TableauApp*>(w)->montrer(c); break;
+        case GenreControle::AppArbre: static_cast<ArbreApp*>(w)->montrer(c, noeuds_); break;
+        case GenreControle::AppDate: static_cast<ChampDate*>(w)->montrer(c); break;
         default:
             break;   // un widget qui se peint lit son Controle tout seul
     }
@@ -356,8 +408,12 @@ void CoucheControles::poserApparenceApp(Entree& e) {
     if (auto* l = qobject_cast<QLabel*>(w)) l->setAlignment(alignement(c));
     auto* toupie = qobject_cast<ToupieApp*>(w);
     if (auto* l = toupie ? toupie->champ() : qobject_cast<QLineEdit*>(w)) {
-        l->setAlignment(alignement(c));
-        l->setPlaceholderText(QString::fromStdString(c.app.indication));
+        // Un champ de date vide rappelle son format : « The watermark in the
+        // running app displays the new format » (page uidatepicker).
+        const bool date = c.genre == GenreControle::AppDate;
+        l->setAlignment(date ? Qt::AlignLeft | Qt::AlignVCenter : alignement(c));
+        l->setPlaceholderText(QString::fromStdString(
+            date && c.app.indication.empty() ? c.app.format : c.app.indication));
         l->setReadOnly(!c.app.editable);
     }
     if (auto* z = qobject_cast<QPlainTextEdit*>(w)) {
@@ -414,8 +470,17 @@ void CoucheControles::poserAxesApp(const Figure& figure) {
 // ce que ses enfants lui laissent, un onglet ne montre que la page choisie.
 void CoucheControles::disposerApp() {
     std::vector<Controle> modeles;
-    for (const auto& kv : entrees_) modeles.push_back(kv.second.modele);
-    const auto places = disposerControles(modeles, hote_->width(), hote_->height());
+    for (const auto& kv : entrees_) {
+        modeles.push_back(kv.second.modele);
+        EtatDefilement& d = modeles.back().app.defilement;
+        if (estConteneur(modeles.back().genre)) d = defilementVu(kv.first, d);
+    }
+    const EtatDefilement fenetre = defilementVu(0, defilementFigure_);
+    std::map<int, VueDefilement> vues;
+    const auto places =
+        disposerControles(modeles, hote_->width(), hote_->height(), &fenetre, &vues);
+    for (auto& g : glisses_) g.second.vue = vues[g.first];
+    poserBarres(0, hote_, hote_->rect());
     for (auto& kv : entrees_) {
         Entree& e = kv.second;
         if (!e.widget) continue;
@@ -429,7 +494,7 @@ void CoucheControles::disposerApp() {
         if (place == places.end()) continue;   // son parent n'est pas encore là
         const RectangleApp r = place->second;
         // La zone intérieure du parent, l'origine en haut à gauche.
-        double gauche = 0, haut = hote_->height();
+        QRectF zone(hote_->rect());
         bool choisi = true;
         auto parent = entrees_.find(c.parent);
         if (c.parent != 0 && parent != entrees_.end()) {
@@ -438,16 +503,18 @@ void CoucheControles::disposerApp() {
             const RectangleApp rp = placeParent->second;
             const RectangleApp z =
                 zoneConteneur(parent->second.modele, rp.largeur, rp.hauteur);
-            gauche = z.x;
-            haut = rp.hauteur - z.y;
+            zone = QRectF(z.x, rp.hauteur - z.y - z.hauteur, z.largeur, z.hauteur);
             if (c.genre == GenreControle::AppOnglet)
                 choisi = parent->second.modele.selection == c.identifiant;
         }
+        // Ce que montre ce parent : l'enfant glisse dessous.
+        const VueDefilement& vue = vues[c.parent];
+        const double gauche = zone.x() - vue.x, haut = zone.bottom() - vue.bas + vue.y;
         const int x0 = (int)std::lround(gauche + r.x), x1 = (int)std::lround(gauche + r.x + r.largeur);
         const int y0 = (int)std::lround(haut - r.y - r.hauteur), y1 = (int)std::lround(haut - r.y);
         QRect g(x0, y0, x1 - x0, y1 - y0);
         const bool tient = g.width() > 0 && g.height() > 0;
-        // Un curseur et un interrupteur débordent de leur Position, sauf
+        // Un curseur, un bouton rotatif, un interrupteur débordent de leur Position, sauf
         // dans une grille : là, la case les contient.
         const bool enGrille = parent != entrees_.end() &&
                               parent->second.modele.genre == GenreControle::AppGrille;
@@ -465,11 +532,159 @@ void CoucheControles::disposerApp() {
         }
         if (c.genre == GenreControle::AppInterrupteur && !enGrille)
             g = g.marginsAdded(InterrupteurApp::debord(c));
+        if ((c.genre == GenreControle::AppMolette || c.genre == GenreControle::AppSelecteur) &&
+            !enGrille)
+            g = g.marginsAdded(MoletteApp::debord(c));
         if (tient && e.widget->geometry() != g) e.widget->setGeometry(g);
         const bool montrer = c.visible && tient && choisi;
         if (e.widget->isHidden() == montrer) e.widget->setHidden(!montrer);
+        if (vue.verticale || vue.horizontale) {
+            // Ce qui dépasse ne couvre ni le bord, ni le titre, ni les barres.
+            const QRect vu = QRectF(zone.x(), zone.y(), vue.largeur, vue.hauteur).toRect();
+            const QRect reste = vu.intersected(g).translated(-g.topLeft());
+            e.widget->setMask(reste.isEmpty() ? QRegion(-2, -2, 1, 1) : QRegion(reste));
+        } else if (!e.widget->mask().isEmpty()) {
+            e.widget->clearMask();
+        }
+        if (estConteneur(c.genre) && glisses_.count(kv.first)) {
+            const RectangleApp z = zoneConteneur(c, r.largeur, r.hauteur);
+            poserBarres(kv.first, e.widget,
+                        QRectF(z.x, r.hauteur - z.y - z.hauteur, z.largeur, z.hauteur).toRect());
+        }
         poserOngletsApp(e);
     }
+}
+
+// --- le défilement -------------------------------------------------------------
+
+// Où en est un conteneur : là où l'utilisateur l'a mis, tant que « scroll »
+// ne demande pas autre chose.
+EtatDefilement CoucheControles::defilementVu(int conteneur, const EtatDefilement& modele) {
+    if (!modele.permis && !glisses_.count(conteneur)) return modele;
+    Glisse& g = glisses_[conteneur];
+    if (!g.connue || g.etat.commande != modele.commande) g.etat = modele;
+    g.connue = true;
+    g.etat.permis = modele.permis;
+    return g.etat;
+}
+
+// Les barres d'un conteneur dont la zone intérieure est ZONE, dans W.
+void CoucheControles::poserBarres(int conteneur, QWidget* w, const QRect& zone) {
+    const auto trouve = glisses_.find(conteneur);
+    if (trouve == glisses_.end() || !w) return;
+    Glisse& g = trouve->second;
+    const VueDefilement& v = g.vue;
+    auto poser = [&](QPointer<QScrollBar>& barre, Qt::Orientation sens, bool utile,
+                     const QRect& place, double etendue, double valeur, double page) {
+        if (!utile) {
+            if (barre) barre->hide();
+            return;
+        }
+        if (!barre) {
+            barre = new QScrollBar(sens, w);
+            barre->setObjectName(QStringLiteral("defilement_%1").arg(conteneur));
+            barre->setSingleStep(20);
+            connect(barre, &QScrollBar::valueChanged, this,
+                    [this, conteneur] { glisser(conteneur); });
+            w->installEventFilter(this);
+        }
+        const QSignalBlocker muet(barre);
+        barre->setRange(0, (int)std::lround(etendue));
+        barre->setPageStep((int)page);
+        barre->setValue((int)std::lround(valeur));
+        barre->setGeometry(place);
+        barre->show();
+        barre->raise();
+    };
+    const int epais = (int)BARRE_DEFILEMENT;
+    const int l = (int)std::lround(v.largeur), h = (int)std::lround(v.hauteur);
+    poser(g.verticale, Qt::Vertical, v.verticale, QRect(zone.x() + l, zone.y(), epais, h),
+          v.yMax - v.yMin, v.yMax - v.y, v.hauteur);
+    poser(g.horizontale, Qt::Horizontal, v.horizontale, QRect(zone.x(), zone.y() + h, l, epais),
+          v.xMax, v.x, v.largeur);
+}
+
+// L'utilisateur a bougé une barre : tout suit, et le modèle l'apprend.
+void CoucheControles::glisser(int conteneur) {
+    Glisse& g = glisses_[conteneur];
+    if (g.horizontale && g.vue.horizontale) g.etat.x = g.horizontale->value();
+    if (g.verticale && g.vue.verticale)
+        g.etat.y = g.verticale->value() == 0 ? INFINITY : g.vue.yMax - g.verticale->value();
+    EvenementControle e;
+    e.figure = figure_;
+    e.controle = conteneur;
+    e.action = "scroll";
+    e.enCours = true;   // la dernière place remplace celles qui attendent
+    e.valeur = {g.etat.x, g.etat.y};
+    disposer();
+    emit evenement(e);
+}
+
+// La molette fait défiler le conteneur qu'elle survole ; au bout, elle passe
+// à celui qui le porte.
+bool CoucheControles::rouler(QObject* objet, const QWheelEvent& e) {
+    for (auto& kv : glisses_) {
+        const auto entree = entrees_.find(kv.first);
+        QObject* w = kv.first == 0 ? hote_
+                     : entree == entrees_.end() ? nullptr : entree->second.widget.data();
+        if (w != objet) continue;
+        Glisse& g = kv.second;
+        const QPoint crans = e.angleDelta();
+        // Un pavé tactile tremble : le plus grand des deux sens l'emporte.
+        const bool travers = std::abs(crans.x()) > std::abs(crans.y());
+        const bool cote = travers || (e.modifiers() & Qt::ShiftModifier);
+        QScrollBar* barre = cote ? g.horizontale : g.verticale;
+        if (!barre || !barre->isVisible()) return false;
+        const int avant = barre->value();
+        const int tourne = (travers ? crans.x() : crans.y()) * 3 * barre->singleStep() + g.reste;
+        const int pas = tourne / 120;
+        g.reste = tourne % 120;
+        // Moins d'un pixel : il attend le geste suivant, sauf au bout.
+        if (pas == 0)
+            return tourne != 0 && avant != (tourne > 0 ? barre->minimum() : barre->maximum());
+        barre->setValue(avant - pas);
+        return barre->value() != avant;
+    }
+    return false;
+}
+
+// Un ordre de « scroll » à un texte, une liste, un arbre ou un tableau.
+static void obeir(QAbstractScrollArea* zone, const EtatDefilement::Ordre& o) {
+    QScrollBar *v = zone->verticalScrollBar(), *h = zone->horizontalScrollBar();
+    switch (o.bord) {
+        case 't': v->setValue(v->minimum()); return;
+        case 'b': v->setValue(v->maximum()); return;
+        case 'l': h->setValue(h->minimum()); return;
+        case 'r': h->setValue(h->maximum()); return;
+        default: break;
+    }
+    if (auto* a = qobject_cast<ArbreApp*>(zone)) {
+        // Sous un parent replié, un nœud ne se montre pas.
+        const QTreeWidgetItem* l = a->ligne(o.ligne);
+        for (auto* p = l ? l->parent() : nullptr; p; p = p->parent())
+            if (!p->isExpanded()) return;
+        if (l) a->scrollToItem(l);
+    } else if (auto* vue = qobject_cast<QAbstractItemView*>(zone)) {
+        const int gauche = h->value(), haut = v->value();
+        vue->scrollTo(vue->model()->index(std::max(0, o.ligne - 1), std::max(0, o.colonne - 1)));
+        if (!o.colonne) h->setValue(gauche);
+        if (!o.ligne) v->setValue(haut);
+    }
+}
+
+void CoucheControles::suivreDefilement(Entree& e) {
+    const EtatDefilement& d = e.modele.app.defilement;
+    if (!e.widget || estConteneur(e.modele.genre) || d.commande == e.defilementSuivi) return;
+    const std::size_t n = std::min<std::size_t>(d.commande - e.defilementSuivi, d.ordres.size());
+    e.defilementSuivi = d.commande;
+    // Un widget qui vient de naître n'a pas encore rangé ses lignes.
+    QTimer::singleShot(0, e.widget, [w = e.widget.data(),
+                                     ordres = std::vector<EtatDefilement::Ordre>(
+                                         d.ordres.end() - (std::ptrdiff_t)n, d.ordres.end())] {
+        if (auto* vue = qobject_cast<QAbstractItemView*>(w)) vue->doItemsLayout();
+        if (auto* zone = qobject_cast<QAbstractScrollArea*>(w))
+            for (const auto& o : ordres) obeir(zone, o);
+    });
 }
 
 // Les titres d'un groupe d'onglets, et celui qu'on voit.
@@ -485,6 +700,112 @@ void CoucheControles::poserOngletsApp(Entree& e) {
 
 // Entrer dans un champ de nombre y montre le nombre nu ; en sortir sans rien
 // changer y remet son format.
+// --- le clic droit ------------------------------------------------------------
+
+GuetteurClicDroit::GuetteurClicDroit(CoucheControles* couche) : QObject(couche), couche_(couche) {}
+
+bool GuetteurClicDroit::eventFilter(QObject* objet, QEvent* evenement) {
+    if (evenement->type() != QEvent::ContextMenu) return false;
+    auto* w = qobject_cast<QWidget*>(objet);
+    if (!w || !couche_->clicDroit(w, static_cast<QContextMenuEvent*>(evenement)->pos()))
+        return false;
+    evenement->accept();
+    return true;
+}
+
+// Un composant qui a un menu contextuel le prend aussi à ses parties, dont
+// le champ de texte ouvrirait sinon le menu de Qt (Copier, Coller...).
+void CoucheControles::guetter(Entree& e) {
+    if (!e.widget) return;
+    e.widget->installEventFilter(guetteur_);
+    if (!e.modele.app.menuContexte) return;
+    for (QWidget* partie : e.widget->findChildren<QWidget*>())
+        if (!partie->objectName().startsWith(QLatin1String("uicontrol_")))
+            partie->installEventFilter(guetteur_);
+}
+
+void CoucheControles::detaillerClic(const Entree& e, const QPoint& ou,
+                                    EvenementControle& clic) const {
+    if (auto* a = qobject_cast<ArbreApp*>(e.widget)) {
+        clic.cible = ArbreApp::noeudDe(a->itemAt(a->viewport()->mapFrom(a, ou)));
+    } else if (auto* l = qobject_cast<QListWidget*>(e.widget)) {
+        const QModelIndex i = l->indexAt(l->viewport()->mapFrom(l, ou));
+        clic.valeur[6] = i.isValid() ? i.row() + 1 : 0;
+    } else if (auto* t = qobject_cast<QTableWidget*>(e.widget)) {
+        const QPoint p = t->viewport()->mapFrom(t, ou);
+        const QRect zone = t->viewport()->rect();
+        const int ligne = t->rowAt(p.y()), colonne = t->columnAt(p.x());
+        const bool haut = p.y() < 0, gauche = p.x() < 0;
+        if (!haut && zone.contains(QPoint(0, p.y()))) clic.valeur[6] = ligne + 1;
+        if (!gauche && zone.contains(QPoint(p.x(), 0))) clic.valeur[7] = colonne + 1;
+        clic.valeur[8] = gauche && ligne >= 0 && !haut;
+        clic.valeur[9] = haut && colonne >= 0 && !gauche;
+    }
+}
+
+QPointF CoucheControles::pointVu(double x, double y) const {
+    const auto fenetre = glisses_.find(0);
+    const VueDefilement vue = fenetre == glisses_.end() ? VueDefilement() : fenetre->second.vue;
+    return QPointF(x - vue.x, hote_->height() - (y - vue.y + vue.bas));
+}
+
+bool CoucheControles::clicDroit(QWidget* w, const QPoint& ou) {
+    EvenementControle clic;
+    clic.figure = figure_;
+    clic.action = "context";
+    clic.aValeur = true;
+    clic.valeur.assign(10, 0.0);
+    // Le composant touché : le widget, ou celui dont il est une partie.
+    QWidget* p = w;
+    auto e = entrees_.end();
+    for (; p && p != hote_; p = p->parentWidget()) {
+        e = std::find_if(entrees_.begin(), entrees_.end(),
+                         [p](const auto& kv) { return kv.second.widget == p; });
+        if (e != entrees_.end()) break;
+    }
+    const QPoint dedans = p ? w->mapTo(p, ou) : ou;
+    const QPoint figure = w->mapTo(hote_, ou);
+    const auto fenetre = glisses_.find(0);
+    const VueDefilement vue = fenetre == glisses_.end() ? VueDefilement() : fenetre->second.vue;
+    const double x = figure.x() + vue.x, y = hote_->height() - figure.y() + vue.y - vue.bas;
+    if (e != entrees_.end()) {
+        clic.controle = e->first;
+        const std::vector<double> lieu = lieuClic(e->first, dedans);
+        std::copy(lieu.begin(), lieu.end(), clic.valeur.begin());
+    } else {
+        const QPoint ecran = w->mapToGlobal(ou);
+        const QScreen* principal = QGuiApplication::primaryScreen();
+        clic.valeur[0] = x;
+        clic.valeur[1] = y;
+        clic.valeur[2] = ecran.x();
+        clic.valeur[3] = (principal ? principal->geometry().height() : 0) - ecran.y();
+    }
+    clic.valeur[4] = x;
+    clic.valeur[5] = y;
+    bool menuDeQt = false;
+    if (auto* vue = qobject_cast<VueFigure*>(w)) {
+        if (vue->saisie()) return true;   // ginput prend tous les clics
+        int axe = 0, serie = 0;
+        vue->objetSous(ou, axe, serie);
+        // À côté de sa boîte, un « uiaxes » reste l'objet cliqué.
+        if (!axe && e != entrees_.end() && e->second.modele.genre == GenreControle::AppAxes)
+            axe = e->first;
+        if (axe) {
+            clic.controle = 0;
+            clic.cible = axe;
+            clic.valeur[6] = serie;
+        }
+    } else if (e != entrees_.end()) {
+        if (!e->second.widget->isEnabled() || inactifs_.contains(e->second.widget)) return true;
+        detaillerClic(e->second, dedans, clic);
+        menuDeQt = !e->second.modele.app.menuContexte &&
+                   (qobject_cast<QLineEdit*>(w) || qobject_cast<QPlainTextEdit*>(w) ||
+                    qobject_cast<QAbstractSpinBox*>(w));
+    }
+    emit evenement(clic);
+    return !menuDeQt;
+}
+
 void CoucheControles::foyerNombre(QObject* objet, bool entre) {
     for (auto& kv : entrees_) {
         Entree& e = kv.second;
@@ -510,4 +831,42 @@ void CoucheControles::envoyerPassage(int identifiant, const QString& texte) {
     for (const QString& ligne : texte.split(QLatin1Char('\n')))
         e.texte.push_back(ligne.toStdString());
     emit evenement(e);
+}
+
+void CoucheControles::envoyerAction(int identifiant, const char* action, int cible,
+                                    const std::vector<double>& valeur, const QString& texte) {
+    EvenementControle e;
+    e.figure = figure_;
+    e.controle = identifiant;
+    e.action = action;
+    e.cible = cible;
+    e.valeur = valeur;
+    e.texte = {texte.toStdString()};
+    emit evenement(e);
+}
+
+std::vector<double> CoucheControles::lieuClic(int identifiant, const QPoint& ou) const {
+    const auto e = entrees_.find(identifiant);
+    if (e == entrees_.end() || !e->second.widget) return {0, 0, 0, 0};
+    const QWidget* w = e->second.widget;
+    const QPoint p = w->mapToParent(ou);
+    const QWidget* pere = w->parentWidget();
+    double gauche = 0, bas = pere ? pere->height() : 0;
+    // « If the figure is scrollable, the coordinates are measured from the
+    // lower-left corner of the scrollable area » (page Figure, CurrentPoint).
+    const auto glisse = glisses_.find(e->second.modele.parent);
+    if (glisse != glisses_.end()) {
+        gauche -= glisse->second.vue.x;
+        bas += glisse->second.vue.y - glisse->second.vue.bas;
+    }
+    const auto parent = entrees_.find(e->second.modele.parent);
+    if (pere && parent != entrees_.end()) {
+        const RectangleApp z = zoneConteneur(parent->second.modele, pere->width(), pere->height());
+        gauche += z.x;
+        bas -= z.y;
+    }
+    const QPoint ecran = w->mapToGlobal(ou);
+    const QScreen* principal = QGuiApplication::primaryScreen();
+    const int hauteur = principal ? principal->geometry().height() : 0;
+    return {p.x() - gauche, bas - p.y(), (double)ecran.x(), (double)(hauteur - ecran.y())};
 }

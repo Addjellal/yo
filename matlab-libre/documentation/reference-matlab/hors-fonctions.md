@@ -89,6 +89,30 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   s'écrit en `%e`, comme avec `%d` (« MATLAB may override the specified
   conversion ») ; un négatif s'écrit en complément à deux sur 64 bits, ce
   que la page ne précise pas.
+- **`sprintf('%s', n)` et `%c`** d'un entier écrivent le caractère de ce
+  code (« MATLAB converts values that correspond to valid character codes
+  to characters ») : `sprintf('%s', 65)` vaut `A`, et non plus `65`. Un
+  nombre fractionnaire passe en `%e`. Ce que la page ne dit pas : un entier
+  négatif ou au-delà de 65535 garde ses chiffres.
+- **`sprintf('%2$s %1$s', …)`** : les identifiants numérotés, sans répéter
+  le format, et le texte coupé au premier mélange avec un opérateur sans
+  numéro. Un numéro sans argument coupe aussi, ce que la page ne dit pas.
+  `%bx`, `%bo`, `%bu`, `%tx`, `%to`, `%tu` écrivent les bits d'un double ou
+  d'un simple.
+- **Un opérateur ou une séquence inconnus** (`%z`, `\q`, `\x99999`) coupent
+  le texte. La page ne dit pas combien de chiffres lit `\xN` : tous ceux qui
+  suivent, et trois au plus pour l'octal. Un `%` seul, tout à la fin, reste
+  écrit ; la page n'en parle pas. Dans le message d'`error`, de `warning`,
+  d'`assert` ou d'une `MException`, une séquence inconnue reste écrite :
+  leurs pages ne parlent pas de coupure, et un chemin Windows y perdrait
+  sa fin. `warning(msg)` seul n'en traduit aucune, comme `error(msg)`.
+- **`compose`** rend un texte par ligne de données, une colonne de plus
+  chaque fois que le format se répète, et laisse tel quel un opérateur sans
+  valeur ou une séquence inconnue ; une cellule quand le format est un
+  `char`. La page montre
+  `compose('\x5A')` donner `'Z'` : c'est ici `{'Z'}`, selon sa règle
+  générale. Des données de hauteurs différentes sont refusées, faute d'une
+  règle ; un format en tableau de `string` aussi.
 - **Un nombre écrit dans un texte** devient un caractère comme avec
   `char` : « Rounds nonintegers toward zero. », de 0 à 65535. La page de
   `char` ne parle que d'elle-même ; la même règle vaut ici pour
@@ -343,12 +367,33 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   argument.
 - **Formats de `datetime`** : les identifiants de la page, à la lecture
   (`InputFormat`) comme à l'écriture, et le texte entre apostrophes ;
-  manquent l'ère (`G`), `QQQQ`, la semaine du mois (`W`), les fuseaux
-  (`z`, `Z`, `x`, `X`) et `B`. Les décimales de la seconde s'arrêtent à
-  dix microsecondes, ce que tient le numéro de série. Un texte illisible
-  donne `NaT` (page « NaT » : « creates a `NaT` value automatically when it
-  cannot convert text to a `datetime` value ») ; quand aucun ne se lit avec
-  `InputFormat`, une erreur, ce dont les pages ne parlent pas.
+  manquent l'ère (`G`), `QQQQ`, la semaine du mois (`W`), `z` et `B`, et
+  à l'écriture les décalages (`Z`, `x`, `X`), à la lecture `D` et `Q`. Les
+  décimales de la seconde s'arrêtent à dix microsecondes, ce que tient le
+  numéro de série.
+- **Un texte lu par `datetime`** suit tout son format, séparateurs compris,
+  et rien ne reste après ; une date ou une heure qui n'existe pas (31 avril,
+  mois 13, 16 h avec `hh`) n'est plus reportée au mois suivant. Seul, un
+  texte qui ne se lit pas est une erreur, comme un tableau dont aucun ne se
+  lit ; ailleurs dans un tableau, il donne `NaT` (page « NaT », et MATLAB
+  Answers 1926905, 2149894, 2158715 et 771388, d'où viennent les messages).
+  Un texte sans date est du jour (« during the current day »), et `TimeZone`
+  ramène à son fuseau les heures qui portent un décalage. Ce que les pages
+  ne disent pas, et que MatLibre a choisi :
+  - une date impossible est traitée comme un texte illisible : aucune page
+    ne parle d'elle, et la règle du report n'est donnée que pour les
+    nombres ;
+  - un texte sans année est de l'année en cours ;
+  - un décalage lu sans `TimeZone` est une erreur ; `textscan`, qui n'a pas
+    cette option, le ramène au temps universel ;
+  - `textscan` donne `NaT` aux dates illisibles, même si toutes le sont ;
+  - `TimeZone` vaut `'local'` tel quel, et non le nom du fuseau ; ses heures
+    suivent l'horloge et les règles de la machine ;
+  - sans `InputFormat`, un même format doit lire tous les textes ; sont
+    reconnus `uuuu-MM-dd`, `dd-MMM-uuuu`, `MM/dd/uuuu`, `dd/MM/uuuu`,
+    `dd.MM.uuuu` et `MMMM d, uuuu`, avec ou sans heure. Quand le mois et le
+    jour peuvent s'échanger, le mois vient d'abord, avec l'avertissement de
+    la réponse 2158715 ; son identifiant est de MatLibre.
 - **`dbstack`** : ce que montre l'exemple de sa page, et `dbstack(n)` ; le
   second résultat vaut toujours 1, faute de `dbup`.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
@@ -495,6 +540,47 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   son propre fichier d'un dossier `@C` (la méthode, elle, a bien accès
   aux membres de `C`), et le constructeur désigné par une poignée
   (`@C`).
+- **`get` et `set` des objets** : les classes qui dérivent de
+  `matlab.mixin.SetGet` et de `matlab.mixin.SetGetExactNames` ont toutes
+  les formes de leurs pages, noms abrégés et `PartialMatchPriority`
+  compris. Les pages ne disent pas : l'ordre des champs (celui de la
+  classe), ce que deviennent les propriétés cachées (elles ne se listent
+  pas et ne s'atteignent que par leur nom entier), ni quelles propriétés
+  ont des valeurs « prédéfinies » : `set(h)` et `set(h,'Nom')` rendent
+  toujours une cellule vide. Le message d'un nom inconnu est celui que
+  montre la page de `SetGetExactNames` ; celui d'un nom ambigu est de
+  MatLibre. `get` et `set` n'atteignent que les propriétés d'accès public,
+  même appelés par une méthode de la classe ; les pages n'en parlent pas.
+  Sur un objet qui ne dérive que de `handle`, `get` et `set`
+  sont refusés : seul le mixin « provides set and get methods ».
+- **`timer`** : les propriétés, les rappels, les quatre `ExecutionMode` et
+  les trois `BusyMode` suivent les pages. Un rappel part à l'invite, au
+  repos du bureau, et pendant `pause`, `drawnow`, `uiwait` et `wait` ; il
+  ne coupe jamais un calcul entre deux instructions (aucune page ne dit
+  s'il le peut dans MATLAB), et `input` ne les laisse pas partir. À la
+  console, quand l'entrée n'est pas un terminal, ils partent entre deux
+  lignes lues. Ce que les pages ne disent pas, et que MatLibre a choisi :
+  - `TasksToExecute` vaut `Inf` par défaut, et `TasksExecuted` repart de
+    zéro à chaque `start` : sinon une minuterie arrivée à sa limite ne
+    repartirait plus. Il compte le rappel en cours ;
+  - `Period` accepte 0,001 (« a number greater than 0.001 ») et n'est pas
+    arrondi à la milliseconde ;
+  - `event.Data.time` est un vecteur de date : les exemples le passent à
+    `datestr` et à `datetime` ;
+  - `startat` accepte une heure passée de moins de 25 jours (« within 25
+    days of the current time ») : le premier rappel part aussitôt ;
+  - quand un rappel échoue, `ErrorFcn` part pendant que `Running` vaut
+    encore `'on'`, puis la minuterie s'arrête et appelle `StopFcn` ; une
+    erreur de `StartFcn` fait de même ;
+  - Ctrl-C dans un rappel arrête sa minuterie, sans `ErrorFcn` ni
+    `StopFcn` ;
+  - `drawnow` et chaque tour de `pause` appellent au plus une fois chaque
+    minuterie échue ;
+  - les textes « Cannot start timer because it is already running. »,
+    « Error while evaluating TimerFcn for timer 'timer-1' » et celui de la
+    suppression d'une minuterie en marche viennent de MATLAB Answers (89108,
+    270597, 1850663), qui dit aussi que `StopFcn` reçoit alors une minuterie
+    vide ; les autres messages et tous les identifiants sont de MatLibre.
 - **Propriétés privées redéclarées** : une sous-classe qui redéclare une
   propriété privée de son parent en partage la valeur avec lui, MatLibre
   rangeant les propriétés à plat ; MATLAB en garde deux (« methods that
@@ -1014,9 +1100,8 @@ diffère, ou que ces pages ne disent pas :
   'none' retire menu et barres (les boîtes standard). Une figure à
   contrôles garde sa barre d'outils (`ToolBar` 'auto' la retirait dans
   MATLAB d'après des témoignages anciens, non vérifiés).
-- **Absents** : `uimenu`, `uicontextmenu`, des axes dans un onglet ou un
-  `uipanel`, `KeyPressFcn` et `ButtonDownFcn` (acceptés, jamais
-  appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
+- **Absents** : `KeyPressFcn`, `ButtonDownFcn` et `WindowButtonDownFcn`
+  (acceptés, jamais appelés), `CreateFcn` (accepté, non lancé), l'icône `'custom'` de
   `msgbox` (acceptée, non dessinée), `WindowStyle` 'modal' d'une boîte
   (non modale à l'écran). Le SVG et `print` ne dessinent pas les
   contrôles.
@@ -1033,9 +1118,11 @@ diffère, ou que ces pages ne disent pas :
 `'numeric'`), `uicheckbox`, `uidropdown`, `uilistbox`, `uislider`,
 `uispinner`, `uitextarea`, `uiswitch`, `uibuttongroup` avec `uiradiobutton`
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
-`uiaxes`, `uigauge`, `uilamp`, `uitable`, `uialert` et `uiconfirm` suivent
-les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne
-disent pas :
+`uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
+`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
+`uimenu`, `uicontextmenu`, `open`, `uialert` et `uiconfirm` suivent les
+pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent
+pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1075,16 +1162,126 @@ disent pas :
   new range » est, borne exclue, le nombre flottant le plus proche d'elle.
 - **`uiconfirm`** rend la réponse d'annulation (`CancelOption`) quand on
   ferme la fenêtre pendant la question ; la page ne le dit pas.
+- **Appuyer sans rien changer** sur un curseur ou un bouton rotatif ne
+  lance pas `ValueChangingFcn` ; revenir à la valeur de départ sans lâcher
+  le lance. Leurs pages ne parlent pas de ces deux cas.
 - **Un rappel plus lent que la souris** : `ValueChangingFcn` reçoit alors la
   dernière valeur du curseur, non toutes celles qu'il a traversées.
-- **`uitable`** montre ses données sans les laisser corriger :
-  `ColumnEditable`, `CellEditCallback` et la sélection n'ont pas d'effet.
-- **Absents** : le curseur `'range'`, `uitree`, `uidatepicker`,
-  `uicolorpicker`, `uiknob`, `uihyperlink`, `uihtml`, `uiimage`,
-  `uitoolbar`, `uimenu`, `uiprogressdlg`, `uistyle` ; `ClickedFcn`,
-  `DoubleClickedFcn`, `DropDownOpeningFcn` ; les icônes données en pixels,
-  les interprètes `'latex'` et `'tex'` ; le défilement (`Scrollable`
-  s'accepte, sans effet).
+- **`uitable`** :
+  - `ColumnSortable` et `ColumnRearrangeable` se gardent sans effet : on ne
+    trie ni ne déplace une colonne à l'écran. `DisplayData` et
+    `DisplaySelection` valent donc `Data` et `Selection` ;
+  - `ColumnFormat` `'numeric'` sur un texte montre ce texte à droite ; la
+    page dit « NaN » à un endroit et « displays the value right-justified,
+    as if it is a number » à un autre ;
+  - dans une cellule, le format de la colonne dit le type qu'une correction
+    écrit (`'char'` : un texte, `'numeric'` : un nombre, un menu : le texte
+    de l'élément) ; sans format, c'est le type de la valeur remplacée ;
+  - un texte tapé dans une matrice d'entiers se refuse (`Error`, et la case
+    revient) : la page ne parle de `NaN` que pour les nombres en général ;
+  - une saisie qui ne change rien ne lance pas de rappel ;
+    `CellEditCallback` passe avant `DisplayDataChangedFcn`, et
+    `SelectionChangedFcn` avant `CellSelectionCallback` : la page ne donne
+    pas d'ordre ;
+  - les cases choisies se rendent ligne après ligne ; un glissé ne lance le
+    rappel qu'au relâché ;
+  - changer `SelectionType` vide `Selection`, dont la forme n'est plus la
+    bonne ;
+  - `ColumnWidth` `'auto'` prend la largeur du contenu, 60 pixels au moins ;
+    la page ne chiffre pas ses « several factors ».
+- **Styles** (`uistyle`, `addStyle`, `removeStyle`) :
+  - une image donnée en matrice à `Icon` se garde mais ne se montre pas ; un
+    nom d'icône et un fichier se montrent, en 16 pixels de côté ;
+  - un lien HTML ne se suit que dans un tableau, et seulement vers une
+    adresse `http` ou `https` ;
+  - le HTML est celui que Qt sait mettre en page, non tout celui d'un
+    navigateur ;
+  - un numéro de ligne, de colonne ou d'élément trop grand s'accepte et ne
+    colore rien : la page ne dit pas s'il est refusé ;
+  - un style posé sur un nœud supprimé ensuite reste dans
+    `StyleConfigurations` ;
+  - dans une liste, la ligne choisie garde la couleur de son style sous le
+    voile de la sélection.
+- **Arbre** (`uitree`), ce que ses pages ne disent pas :
+  - `move` vers un frère d'un autre parent donne ce parent au nœud (« moves
+    the target node after the specified sibling node ») ;
+  - `expand` d'un nœud sans enfant ne fait rien : l'enfant qu'on lui donne
+    ensuite reste caché ;
+  - un nœud ajouté sous un nœud coché naît coché, à la lettre de « if
+    CheckedNodes contains a parent node, all the children of the parent
+    node are automatically added » ;
+  - un nœud dont un seul descendant éloigné est coché compte parmi les
+    `IndeterminateCheckedNodes`, comme sa case le montre ;
+  - cliquer à côté de tout nœud garde le nœud choisi (« when the user
+    selects a different node ») ; un double-clic lance `ClickedFcn` une
+    fois, puis `DoubleClickedFcn` ;
+  - le nom de classe d'`InteractionInformation` n'est pas donné
+    (`matlab.ui.eventdata.TreeInteraction` ici, à vérifier).
+- **Date** (`uidatepicker`), ce que sa page ne dit pas :
+  - `DisplayFormat` vaut `'yyyy-MM-dd'` au départ (« The default format
+    depends on the locale of the system ») ;
+  - réduire `Limits` autour d'une date qui n'y tient plus remet `Value` à
+    `NaT` ; écrire une date hors de `Limits` est refusé ; une date de
+    `DisabledDates` s'écrit par programme, seul l'utilisateur ne peut pas
+    la prendre (« not available for selection in the running app ») ;
+  - ce qu'on tape et qui n'est pas une date permise est oublié, la date
+    d'avant revient ; vider le champ choisit `NaT` ;
+  - des nombres séparés se lisent dans l'ordre du format (« accepts
+    delimited numeric values »), sans jour ni mois qui déborde ;
+  - `DisabledDaysOfWeek` ne connaît que les noms anglais des jours.
+- **Boutons rotatifs** (`uiknob`) et curseur `'range'` :
+  - la page RangeSlider borne les deux nombres de `Value` à `Limits` sans
+    dire leur ordre : `[70 20]` s'écrit et se lit tel quel. À l'écran, les
+    pouces ne se croisent pas ;
+  - un `uiknob` continu n'a pas de `Step` : la souris et les flèches le
+    tournent au millième et au centième de l'étendue ; il bute aux deux
+    bouts.
+- **Menus** (`uimenu`, `uicontextmenu`), dans une `uifigure` et dans une
+  figure ordinaire :
+  - un clic droit n'ouvre que le menu de l'objet touché ; sans
+    `ContextMenu`, celui du parent ne s'ouvre pas à sa place (les pages ne
+    parlent que de l'objet cliqué) ;
+  - pour la fenêtre elle-même, `Location` se compte dans la fenêtre : elle
+    n'a pas de conteneur parent ;
+  - `Visible` d'un menu contextuel dit s'il est ouvert ; le mettre à
+    `'off'` dans `ContextMenuOpeningFcn` l'empêche de s'ouvrir cette
+    fois-là, comme le fait l'exemple « hideMenu » de la page ;
+  - `HitTest` à `'off'` passe le clic d'une courbe à son axe, celui d'un
+    axe à la figure ; `PickableParts` n'est pas lu ;
+  - hors d'un composant d'`uifigure`, le second argument des rappels ne
+    porte que `Source` et `EventName` (`'Action'`, à vérifier) ;
+  - une lettre d'`Accelerator` que le menu d'office de la fenêtre emploie
+    déjà (S, C, W) reste à lui (« not already assigned to a different
+    active menu item ») ; un `&` souligne sa lettre même si d'autres menus
+    n'en ont pas ;
+  - un menu ne change pas de fenêtre par `Parent`, ce que MATLAB
+    permet ;
+  - `CurrentObject` (et `gco`) suit les clics sur un contrôle et tous les
+    clics droits, non le clic gauche sur un axe ou une courbe ;
+  - les noms de classe d'`InteractionInformation` ne sont pas donnés
+    (`matlab.ui.eventdata.TableInteraction`... ici, à vérifier).
+- **Défilement** (`Scrollable`, `scroll`, `isInScrollView`) :
+  - une barre mesure 12 pixels, prise sur ce que montre le conteneur ; une
+    piste `'1x'` d'une grille lui laisse sa place. Les pages n'en donnent
+    pas l'épaisseur ;
+  - un enfant invisible ne compte pas dans ce que le conteneur porte ;
+  - `isInScrollView` ne regarde que la place : ni `Visible`, ni l'onglet
+    choisi, ni les conteneurs autour ; un composant porté par un autre
+    conteneur, lui-même dans celui-ci, s'accepte ;
+  - `scroll` vers un composant fait le plus petit déplacement qui le
+    montre en entier (« scrolls to bring the component into view ») ;
+  - sans `Scrollable`, `scroll` ne fait rien et ne se plaint pas ;
+  - `scroll` vers un nœud dont un parent est replié ne le déplie pas ;
+  - le contenu garde sa place en haut quand il grandit et qu'on y était.
+- **`open`** ouvre les `.m`, `.mat`, `.fig` et `.html`, et passe les autres
+  à `openxxx` ; les documents d'autres logiciels sont refusés, un fichier
+  sans extension aussi (la page n'en dit rien). `open(cm,x,y)` compte ses
+  pixels comme le `CurrentPoint` de son exemple : depuis le bas de ce qui
+  défile, si la fenêtre défile.
+- **Absents** : `uicolorpicker`, `uihyperlink`, `uihtml`, `uiimage`,
+  `uitoolbar`, `uiprogressdlg` ; `ClickedFcn` et `DoubleClickedFcn` (sauf
+  d'un arbre), `DropDownOpeningFcn` ; les icônes données en pixels, les
+  interprètes `'latex'` et `'tex'` (sauf dans un style).
 
 ### Graphique
 
@@ -2316,9 +2513,9 @@ de MatLibre ne fait pas comme celle de MathWorks.
   réels, `udpport`, `tcpclientfind`, `tcpserverfind`, `serialportfind`,
   `readbinblock` et `writebinblock`.
   - Les rappels (`BytesAvailableFcn`, `ConnectionChangedFcn`) partent
-    pendant `pause`, `drawnow`, `uiwait` et au repos dans le bureau, mais
-    pas entre deux instructions ni pendant que la console attend une
-    commande ; `ErrorOccurredFcn` se garde sans être appelée ;
+    pendant `pause`, `drawnow`, `uiwait`, à l'invite de la console et au
+    repos dans le bureau, mais pas entre deux instructions ;
+    `ErrorOccurredFcn` se garde sans être appelée ;
   - au bout du délai, `read` rend ce qui est arrivé, avec l'avertissement
     « 'tcpclient' unable to read all requested data. » : la page dit
     seulement que l'attente s'arrête ;

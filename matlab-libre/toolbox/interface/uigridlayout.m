@@ -18,6 +18,9 @@ function h = uigridlayout(varargin)
 %   H.Layout.Row = 2 ; H.Layout.Column = [1 3] l'étale sur trois colonnes.
 %   Sa Position se lit, mais ne s'écrit pas.
 %
+%   Scrollable à 'on' lui donne des barres quand ses rangées ou ses colonnes
+%   de taille fixe dépassent.
+%
 %   Exemple :
 %      f = uifigure('Position', [100 100 320 120]);
 %      g = uigridlayout(f, [2 2]);
@@ -31,6 +34,6 @@ function h = uigridlayout(varargin)
 %      e.Position(3)                   % 190
 %      close(f)
 %
-%   Voir aussi UIFIGURE, UIPANEL, UITABGROUP, UIBUTTON, UILABEL.
+%   Voir aussi UIFIGURE, UIPANEL, UITABGROUP, SCROLL, UIBUTTON, UILABEL.
     h = matlibre_uicomposant('uigridlayout', varargin{:});
 end

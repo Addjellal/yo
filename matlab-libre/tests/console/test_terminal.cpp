@@ -161,6 +161,39 @@ int main(int argc, char** argv) {
     taper("disp(6*7)\r");
     verifier(attendre("42", d), "Ctrl-C abandonne la ligne, la suivante s'exécute");
 
+    // Une minuterie (timer) part pendant qu'on tape : ce qu'elle écrit prend
+    // sa propre ligne, et la commande entamée revient dessous, entière.
+    d = sortie.size();
+    taper("t = timer('TimerFcn', 'fprintf(''tic %d'', 5)', 'StartDelay', 0.5); start(t)\r");
+    taper("z = 6");
+    verifier(attendre("\x1b[Ktic 5\r\n\r>> z = 6", d),
+             "le rappel d'une minuterie part à l'invite, la saisie revient");
+    d = sortie.size();
+    taper("7\r");
+    verifier(attendre("\nz = 67", d), "la commande entamée se finit et s'exécute");
+    // Le débogueur s'arrête dans un rappel et lit ses commandes au même
+    // clavier : la commande entamée l'attend, avec son invite.
+    d = sortie.size();
+    taper("t = timer('TimerFcn', 'keyboard', 'StartDelay', 0.5); start(t)\r");
+    taper("w = 8");
+    verifier(attendre("K>> ", d), "le débogueur s'ouvre dans le rappel");
+    d = sortie.size();
+    taper("dbcont\r");
+    verifier(attendre("\r>> w = 8", d), "la commande entamée revient, sous son invite");
+    d = sortie.size();
+    taper("9\r");
+    verifier(attendre("\nw = 89", d), "et se finit");
+    // Ctrl-C interrompt un rappel, et la minuterie ne repart pas.
+    d = sortie.size();
+    taper("t = timer('TimerFcn', 'disp(1e3), pause(60)', 'ExecutionMode', 'fixedRate');\r");
+    taper("start(t)\r");
+    verifier(attendre("\x1b[K     1000", d), "le rappel tourne");
+    taper("\x03");
+    verifier(attendre("Operation terminated by user.", d), "Ctrl-C l'interrompt");
+    d = sortie.size();
+    taper("t.Running\r");
+    verifier(attendre("off", d), "la minuterie interrompue est arrêtée");
+
     // Ctrl-D sur une ligne vide finit la session, code 0.
     taper("\x04");
     int statut = -1;

@@ -165,9 +165,13 @@ struct AttributsPropriete {
     // TestParameter, MethodSetupParameter ou ClassSetupParameter : un
     // paramètre des tests de matlab.unittest. Vide pour toute autre.
     std::string parametreTest;
+    // PartialMatchPriority : entre deux propriétés qu'un nom abrégé désigne,
+    // « get » et « set » prennent celle dont le nombre est le plus petit.
+    int prioritePartielle = 1;
     bool parDefaut() const {
         return lecture.publique() && ecriture.publique() && !constante && !cachee &&
-               !abstraite && !observable && !observableLecture && parametreTest.empty();
+               !abstraite && !observable && !observableLecture && parametreTest.empty() &&
+               prioritePartielle == 1;
     }
 };
 

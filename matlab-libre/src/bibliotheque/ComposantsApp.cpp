@@ -19,6 +19,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string>
 #include <vector>
@@ -103,10 +104,22 @@ const ModeleApp MODELES[] = {
      "BackgroundColor ClickedFcn DoubleClickedFcn Items ItemsData Label Multiselect"
      " StyleConfigurations Value ValueChangedFcn ValueIndex" PROPRIETES_TEXTE PROPRIETES_GESTE
          PROPRIETES_COMMUNES},
-    {GenreControle::AppCurseur, "", "uislider", "matlab.ui.control.Slider",
+    {GenreControle::AppCurseur, "slider", "uislider", "matlab.ui.control.Slider",
      {100, 100, 150, 3},
      "Orientation Step StepMode Value ValueChangedFcn ValueChangingFcn" PROPRIETES_ECHELLE
          PROPRIETES_TEXTE PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppCurseur, "range", "uirangeslider", "matlab.ui.control.RangeSlider",
+     {100, 100, 150, 3},
+     "Orientation Step StepMode Value ValueChangedFcn ValueChangingFcn" PROPRIETES_ECHELLE
+         PROPRIETES_TEXTE PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppMolette, "", "uiknob", "matlab.ui.control.Knob",
+     {100, 100, 60, 60},
+     "Label Value ValueChangedFcn ValueChangingFcn" PROPRIETES_ECHELLE PROPRIETES_TEXTE
+         PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppSelecteur, "", "uidiscreteknob", "matlab.ui.control.DiscreteKnob",
+     {100, 100, 60, 60},
+     "Items ItemsData Label Value ValueChangedFcn ValueIndex" PROPRIETES_TEXTE
+         PROPRIETES_GESTE PROPRIETES_COMMUNES},
     {GenreControle::AppToupie, "", "uispinner", "matlab.ui.control.Spinner",
      {100, 100, 100, 22},
      "AllowEmpty BackgroundColor Editable HorizontalAlignment Label Limits LowerLimitInclusive"
@@ -178,9 +191,39 @@ const ModeleApp MODELES[] = {
      {20, 20, 300, 300},
      "BackgroundColor ButtonDownFcn CellEditCallback CellSelectionCallback ClickedFcn"
      " ColumnEditable ColumnFormat ColumnName ColumnRearrangeable ColumnSortable ColumnWidth"
-     " Data DoubleClickedFcn FontAngle FontName FontSize FontUnits FontWeight ForegroundColor"
-     " KeyPressFcn KeyReleaseFcn RowName RowStriping SelectionChangedFcn Units"
+     " Data DisplayData DisplayDataChangedFcn DisplaySelection DoubleClickedFcn"
+     " FontAngle FontName FontSize FontUnits FontWeight ForegroundColor"
+     " KeyPressFcn KeyReleaseFcn Multiselect RowName RowStriping Selection"
+     " SelectionChangedFcn SelectionType StyleConfigurations Units"
      PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppArbre, "tree", "uitree", "matlab.ui.container.Tree",
+     {20, 20, 100, 300},
+     "BackgroundColor Children ClickedFcn DoubleClickedFcn Editable Multiselect"
+     " NodeCollapsedFcn NodeExpandedFcn NodeTextChangedFcn SelectedNodes SelectionChangedFcn"
+     " StyleConfigurations" PROPRIETES_TEXTE PROPRIETES_GESTE PROPRIETES_COMMUNES},
+    {GenreControle::AppArbre, "checkbox", "uicheckboxtree", "matlab.ui.container.CheckBoxTree",
+     {20, 20, 150, 300},
+     "BackgroundColor CheckedNodes CheckedNodesChangedFcn Children ClickedFcn DoubleClickedFcn"
+     " Editable NodeCollapsedFcn NodeExpandedFcn NodeTextChangedFcn SelectedNodes"
+     " SelectionChangedFcn StyleConfigurations" PROPRIETES_TEXTE PROPRIETES_GESTE
+         PROPRIETES_COMMUNES},
+    {GenreControle::AppNoeud, "", "uitreenode", "matlab.ui.container.TreeNode",
+     {0, 0, 0, 0},
+     "BeingDeleted BusyAction Children ContextMenu CreateFcn DeleteFcn HandleVisibility Icon"
+     " Interruptible NodeData Parent Tag Text Type UserData"},
+    {GenreControle::AppDate, "", "uidatepicker", "matlab.ui.control.DatePicker",
+     {100, 100, 150, 22},
+     "BackgroundColor DisabledDates DisabledDaysOfWeek DisplayFormat Editable Label Limits"
+     " Placeholder Value ValueChangedFcn" PROPRIETES_TEXTE PROPRIETES_GESTE
+         PROPRIETES_COMMUNES},
+    {GenreControle::AppMenu, "", "uimenu", "matlab.ui.container.Menu", {0, 0, 0, 0},
+     "Accelerator BeingDeleted BusyAction Checked Children ContextMenu CreateFcn DeleteFcn"
+     " Enable ForegroundColor HandleVisibility Interruptible MenuSelectedFcn Parent Separator"
+     " Tag Text Tooltip Type UserData Visible"},
+    {GenreControle::AppContexte, "", "uicontextmenu", "matlab.ui.container.ContextMenu",
+     {0, 0, 0, 0},
+     "BeingDeleted BusyAction Children ContextMenuOpeningFcn CreateFcn DeleteFcn"
+     " HandleVisibility Interruptible Parent Tag Type UserData"},
     {GenreControle::AppDialogue, "", "uialert", "matlab.ui.dialog.Dialog", {0, 0, 0, 0}, ""},
 };
 
@@ -207,7 +250,7 @@ std::vector<std::string> motsDe(const char* texte) {
 std::string nomPropriete(const Controle& c, const std::string& nom) {
     for (const auto& mot : motsDe(modeleDe(c).proprietes))
         if (memeNom(nom, mot.c_str())) return mot;
-    return "";
+    return estMenu(c.genre) ? ancienNomMenu(c.genre, nom) : "";
 }
 
 [[noreturn]] void refuser(const std::string& nom, const std::string& attendu) {
@@ -230,6 +273,10 @@ Valeur celluleTextes(const std::vector<std::string>& textes, bool colonne) {
     return v;
 }
 
+}  // namespace
+
+namespace controles {
+
 // Les textes d'un tableau : une chaîne, une cellule de textes, un tableau
 // de chaînes, un tableau catégoriel (par ses valeurs).
 std::vector<std::string> textesDe(Interpreteur& it, const Valeur& v, const std::string& nom) {
@@ -248,6 +295,10 @@ std::vector<std::string> textesDe(Interpreteur& it, const Valeur& v, const std::
     return lignesDe(v, GenreControle::Saisie);
 }
 
+}  // namespace controles
+
+namespace {
+
 // Le premier de deux textes que NOM accepte, en minuscules.
 std::string choix(const Valeur& v, const std::string& nom,
                   const std::vector<const char*>& permis) {
@@ -260,7 +311,11 @@ std::string choix(const Valeur& v, const std::string& nom,
     refuser(nom, "specify " + liste + ".");
 }
 
-std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune = false) {
+}  // namespace
+
+namespace controles {
+
+std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune) {
     std::string couleur = couleurDepuisValeur(v);
     if (couleur.empty() || (couleur == "none" && !aucune))
         erreur("MATLAB:hg:ColorSpec_InvalidSpec",
@@ -271,8 +326,6 @@ std::string couleurOuErreur(const Valeur& v, const std::string& nom, bool aucune
     return couleur;
 }
 
-// --- les éléments d'une liste -----------------------------------------------
-
 const Valeur* autreValeur(const Figure& f, int identifiant, const char* nom) {
     if (!f.valeursInterface) return nullptr;
     auto v = f.valeursInterface->controles.find(identifiant);
@@ -281,9 +334,15 @@ const Valeur* autreValeur(const Figure& f, int identifiant, const char* nom) {
     return a == v->second.autres.end() ? nullptr : &a->second;
 }
 
+}  // namespace controles
+
+namespace {
+
+// --- les éléments d'une liste -----------------------------------------------
+
 bool estListe(GenreControle g) {
     return g == GenreControle::AppDeroulante || g == GenreControle::AppListe ||
-           g == GenreControle::AppInterrupteur;
+           g == GenreControle::AppInterrupteur || g == GenreControle::AppSelecteur;
 }
 
 bool estNumerique(GenreControle g) {
@@ -455,17 +514,21 @@ std::vector<std::string> etiquettesDe(const std::vector<double>& graduations) {
 }
 
 void recalculerEchelle(Controle& c) {
+    // [0 10 20 ... 100] et [0 2.5 5 ... 100] autour d'un bouton rotatif (page
+    // Knob), [0 20 ... 100] et [0 4 8 ... 100] ailleurs.
+    const bool molette = c.genre == GenreControle::AppMolette;
+    const int combien = molette ? 10 : 5, parties = molette ? 4 : 5;
     if (c.app.graduations.empty() || !c.app.graduationsManuelles) {
         if (!c.app.graduationsManuelles)
-            c.app.graduations = graduationsAxe(c.minimum, c.maximum, 5, false);
+            c.app.graduations = graduationsAxe(c.minimum, c.maximum, combien, false);
     }
     if (!c.app.petitesManuelles) {
         // Cinq intervalles entre deux graduations : [0 4 8 ... 100] entre 0,
         // 20, ... 100 (page Slider, MinorTicks).
         c.app.petitesGraduations.clear();
-        const auto g = graduationsAxe(c.minimum, c.maximum, 5, false);
+        const auto g = graduationsAxe(c.minimum, c.maximum, combien, false);
         if (g.size() >= 2) {
-            const double pas = (g[1] - g[0]) / 5;
+            const double pas = (g[1] - g[0]) / parties;
             const double premier = std::ceil((c.minimum - g[0]) / pas - 1e-9);
             for (int k = 0; k < 1000; ++k) {
                 const double t = g[0] + (premier + k) * pas;
@@ -597,6 +660,15 @@ Taille tailleNaturelle(const Controle& c, const Enfants& enfants) {
         case GenreControle::AppToupie: return {100, hauteurLigne(police) + 7};
         case GenreControle::AppDeroulante:
             return {std::max(100.0, std::ceil(texte) + 30), hauteurLigne(police) + 7};
+        // Le bouton rotatif et ses étiquettes tout autour.
+        case GenreControle::AppMolette:
+        case GenreControle::AppSelecteur: {
+            double large = 0;
+            for (const auto& l : c.genre == GenreControle::AppMolette
+                                     ? c.app.etiquettesGraduations : c.chaine)
+                large = std::max(large, largeurTexte(l, police, gras));
+            return {60 + 2 * (std::ceil(large) + 14), 60 + 2 * (hauteurLigne(police) + 10)};
+        }
         // Le curseur et ses graduations, l'interrupteur et ses deux textes.
         case GenreControle::AppCurseur:
             return c.app.orientation == "vertical" ? Taille{45, 150} : Taille{150, 45};
@@ -643,21 +715,63 @@ Taille tailleNaturelle(const Controle& c, const Enfants& enfants) {
     return defaut ? Taille{defaut[2], defaut[3]} : Taille{c.position[2], c.position[3]};
 }
 
+// Quelles barres faut-il à un contenu ? Une barre prend de la place, ce qui
+// peut demander l'autre. MESURE donne la taille du contenu, connaissant ce
+// qui reste à voir.
+template <class Mesure>
+VueDefilement poserBarres(double largeur, double hauteur, bool permis, Mesure mesure) {
+    VueDefilement v;
+    v.largeur = largeur;
+    v.hauteur = hauteur;
+    Taille contenu = mesure(largeur, hauteur);
+    if (!permis || largeur <= 2 * BARRE_DEFILEMENT || hauteur <= 2 * BARRE_DEFILEMENT) return v;
+    for (int tour = 0; tour < 2; ++tour) {
+        v.verticale = v.verticale || contenu.hauteur > v.hauteur + 0.5;
+        v.horizontale = v.horizontale || contenu.largeur > v.largeur + 0.5;
+        v.largeur = largeur - (v.verticale ? BARRE_DEFILEMENT : 0);
+        v.hauteur = hauteur - (v.horizontale ? BARRE_DEFILEMENT : 0);
+        contenu = mesure(v.largeur, v.hauteur);
+    }
+    v.bas = hauteur - v.hauteur;
+    v.xMax = std::max(0.0, contenu.largeur - v.largeur);
+    v.yMax = std::max(0.0, contenu.hauteur - v.hauteur);
+    return v;
+}
+
+void arreterVue(VueDefilement& v, const EtatDefilement& etat) {
+    v.x = std::min(std::max(etat.x, 0.0), v.xMax);
+    v.y = std::min(std::max(etat.y, v.yMin), v.yMax);
+}
+
 void poserEnfants(const Controle* parent, double largeur, double hauteur,
-                  const Enfants& enfants, std::map<int, RectangleApp>& places) {
+                  const Enfants& enfants, std::map<int, RectangleApp>& places,
+                  const EtatDefilement& etat, std::map<int, VueDefilement>* vues) {
     const auto& liste = enfantsDe(enfants, parent ? parent->identifiant : 0);
+    VueDefilement vue;
     if (parent && parent->genre == GenreControle::AppGrille) {
         const DonneesApp& g = parent->app;
         int m, n;
         nombreCases(*parent, liste, m, n);
         std::vector<double> contenuH, contenuL;
         contenuGrille(liste, enfants, m, n, contenuH, contenuL);
-        const auto hauteurs =
-            taillesPistes(g.lignes, m, std::max(0.0, hauteur - g.marges[1] - g.marges[3]),
-                          g.espaceLignes, contenuH);
-        const auto largeurs =
-            taillesPistes(g.colonnes, n, std::max(0.0, largeur - g.marges[0] - g.marges[2]),
-                          g.espaceColonnes, contenuL);
+        std::vector<double> hauteurs, largeurs;
+        const double margesL = g.marges[0] + g.marges[2], margesH = g.marges[1] + g.marges[3];
+        vue = poserBarres(largeur, hauteur, etat.permis && !liste.empty(),
+                          [&](double l, double h) {
+            hauteurs = taillesPistes(g.lignes, m, std::max(0.0, h - margesH), g.espaceLignes,
+                                     contenuH);
+            largeurs = taillesPistes(g.colonnes, n, std::max(0.0, l - margesL),
+                                     g.espaceColonnes, contenuL);
+            return Taille{std::accumulate(largeurs.begin(), largeurs.end(), margesL) +
+                              g.espaceColonnes * std::max(0, n - 1),
+                          std::accumulate(hauteurs.begin(), hauteurs.end(), margesH) +
+                              g.espaceLignes * std::max(0, m - 1)};
+        });
+        // Une grille se remplit depuis le haut : ses dernières rangées
+        // passent sous le bord du conteneur, où y est négatif (page scroll).
+        const double debord = vue.yMax;
+        vue.yMax = vue.bas;
+        vue.yMin = vue.bas - debord;
         auto etendue = [](const std::vector<double>& t, const int cases[2], double espace,
                           double& debut, double& longueur) {
             debut = longueur = 0;
@@ -693,12 +807,32 @@ void poserEnfants(const Controle* parent, double largeur, double hauteur,
             }
             places[e->identifiant] = r;
         }
+        // « The child components in the container must occupy a larger area
+        // than the container can display at one time » (page Panel). « If the
+        // container contains a grid layout manager, the Scrollable property
+        // of the container has no effect ».
+        bool grille = false;
+        Taille etendue;
+        for (const Controle* e : liste) {
+            grille = grille || e->genre == GenreControle::AppGrille;
+            if (!e->visible || e->genre == GenreControle::AppDialogue) continue;
+            const RectangleApp r = places[e->identifiant];
+            etendue.largeur = std::max(etendue.largeur, r.x + r.largeur);
+            etendue.hauteur = std::max(etendue.hauteur, r.y + r.hauteur);
+        }
+        vue = poserBarres(largeur, hauteur, etat.permis && !grille,
+                          [&](double, double) { return etendue; });
+    }
+    if (vues) {
+        arreterVue(vue, etat);
+        (*vues)[parent ? parent->identifiant : 0] = vue;
     }
     for (const Controle* e : liste)
         if (estConteneur(e->genre)) {
             const RectangleApp r = places[e->identifiant];
             const RectangleApp zone = zoneConteneur(*e, r.largeur, r.hauteur);
-            poserEnfants(e, zone.largeur, zone.hauteur, enfants, places);
+            poserEnfants(e, zone.largeur, zone.hauteur, enfants, places, e->app.defilement,
+                         vues);
         }
 }
 
@@ -731,11 +865,14 @@ RectangleApp zoneConteneur(const Controle& c, double largeur, double hauteur) {
 }
 
 std::map<int, RectangleApp> disposerControles(const std::vector<Controle>& controles,
-                                              double largeur, double hauteur) {
+                                              double largeur, double hauteur,
+                                              const EtatDefilement* fenetre,
+                                              std::map<int, VueDefilement>* vues) {
     Enfants enfants;
     for (const auto& c : controles) enfants[c.parent].push_back(&c);
     std::map<int, RectangleApp> places;
-    poserEnfants(nullptr, largeur, hauteur, enfants, places);
+    poserEnfants(nullptr, largeur, hauteur, enfants, places,
+                 fenetre ? *fenetre : EtatDefilement(), vues);
     return places;
 }
 
@@ -753,7 +890,9 @@ bool zoneInterieure(const Figure& f, int identifiant, double largeur, double hau
         id = c->parent;
     }
     std::map<int, RectangleApp> places;
-    if (f.application) places = disposerControles(f.controles, largeur, hauteur);
+    std::map<int, VueDefilement> vues;
+    if (f.application)
+        places = disposerControles(f.controles, largeur, hauteur, &f.defilement, &vues);
     bool visible = true;
     for (auto c = chaine.rbegin(); c != chaine.rend(); ++c) {
         RectangleApp r = zone;   // relatif au conteneur qui précède
@@ -768,6 +907,11 @@ bool zoneInterieure(const Figure& f, int identifiant, double largeur, double hau
             r = {p[0], p[1], p[2], p[3]};
         }
         const RectangleApp z = zoneConteneur(**c, r.largeur, r.hauteur);
+        if (f.application) {   // ce que montre celui qui le porte
+            const VueDefilement v = vues[(*c)->parent];
+            r.x -= v.x;
+            r.y -= v.y - v.bas;
+        }
         zone = {zone.x + r.x + z.x, zone.y + r.y + z.y, z.largeur, z.hauteur};
         visible = visible && (*c)->visible;
         if (parent && parent->genre == GenreControle::AppOnglets &&
@@ -815,12 +959,16 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
             return {"Value", "Text", "ValueChangedFcn", "Position"};
         case GenreControle::AppDeroulante:
         case GenreControle::AppInterrupteur:
+        case GenreControle::AppSelecteur:
             return {"Value", "Items", "ItemsData", "ValueChangedFcn", "Position"};
         case GenreControle::AppListe:
             return {"Value", "Items", "ItemsData", "Multiselect", "ValueChangedFcn", "Position"};
         case GenreControle::AppCurseur:
             return {"Value", "Limits", "MajorTicks", "Orientation", "ValueChangedFcn",
                     "ValueChangingFcn", "Position"};
+        case GenreControle::AppMolette:
+            return {"Value", "Limits", "MajorTicks", "ValueChangedFcn", "ValueChangingFcn",
+                    "Position"};
         case GenreControle::AppToupie:
             return {"Value", "Limits", "Step", "ValueDisplayFormat", "ValueChangedFcn",
                     "ValueChangingFcn", "Position"};
@@ -838,6 +986,15 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
         case GenreControle::AppVoyant: return {"Color", "Position"};
         case GenreControle::AppTableau:
             return {"ColumnName", "ColumnEditable", "CellEditCallback", "Position", "Units"};
+        case GenreControle::AppArbre:
+            if (c.app.variante == "checkbox")
+                return {"CheckedNodes", "SelectedNodes", "CheckedNodesChangedFcn", "Position"};
+            return {"SelectedNodes", "SelectionChangedFcn", "Position"};
+        case GenreControle::AppNoeud: return {"Text", "Icon", "NodeData"};
+        case GenreControle::AppMenu: return {"Text", "MenuSelectedFcn", "Accelerator"};
+        case GenreControle::AppContexte: return {"ContextMenuOpeningFcn", "Children"};
+        case GenreControle::AppDate:
+            return {"Value", "DisplayFormat", "Limits", "ValueChangedFcn", "Position"};
         default: return {"Position"};
     }
 }
@@ -855,7 +1012,23 @@ void exigerParentApp(GenreControle genre, const Controle* parent) {
         erreur("MATLAB:hg:InvalidParent",
                onglets ? "A TabGroup can only be the parent of a Tab."
                        : "The parent of a Tab must be a TabGroup.");
+    if ((genre == GenreControle::AppNoeud) != (parent && estDansArbre(parent->genre)))
+        erreur("MATLAB:hg:InvalidParent",
+               genre == GenreControle::AppNoeud
+                   ? "The parent of a TreeNode must be a Tree or another TreeNode."
+                   : "A Tree can only be the parent of a TreeNode.");
+    const bool menus = parent && estMenu(parent->genre);
+    if (genre == GenreControle::AppMenu ? parent && !menus : menus)
+        erreur("MATLAB:hg:InvalidParent",
+               menus ? "A Menu or a ContextMenu can only be the parent of a Menu."
+                     : "The parent of a Menu must be a Figure, a Menu, or a ContextMenu.");
+    if (genre == GenreControle::AppContexte && parent)
+        erreur("MATLAB:hg:InvalidParent", "The parent of a ContextMenu must be a Figure.");
     const bool groupe = parent && parent->genre == GenreControle::GroupeBoutons;
+    if (genre == GenreControle::AppArbre && groupe)
+        erreur("MATLAB:hg:InvalidParent",
+               "The parent of a Tree must be a Figure created with uifigure, a Tab, a Panel, "
+               "or a GridLayout.");
     if (genre == GenreControle::AppGrille && groupe)
         erreur("MATLAB:hg:InvalidParent",
                "The parent of a GridLayout must be a Figure created with uifigure, a Tab, a "
@@ -865,6 +1038,14 @@ void exigerParentApp(GenreControle genre, const Controle* parent) {
 void accueillirApp(Figure& f, int identifiant) {
     Controle* c = trouverControle(f, identifiant);
     if (!c) return;
+    if (c->genre == GenreControle::AppNoeud) {
+        accueillirNoeud(f, identifiant);
+        return;
+    }
+    if (estMenu(c->genre)) {
+        accueillirMenu(f, identifiant);
+        return;
+    }
     c->app.rangee[0] = c->app.rangee[1] = c->app.colonne[0] = c->app.colonne[1] = 0;
     Controle* p = c->parent ? trouverControle(f, c->parent) : nullptr;
     if (!p) return;
@@ -1103,49 +1284,6 @@ Valeur valeurPistes(const std::vector<PisteGrille>& pistes) {
     return v.empty() ? Valeur::celluleDims({0, 0}) : Valeur::celluleLigne(v);
 }
 
-// --- un tableau --------------------------------------------------------------
-
-std::string texteCase(const Valeur& v) {
-    if (v.estTexte() || (v.estChaine() && v.nelem() == 1)) return v.versTexte();
-    if (v.classe == Classe::Logique && v.estScalaire()) return v.vrai() ? "true" : "false";
-    if (v.estNumerique() && v.estScalaire() && !v.estComplexe()) {
-        char tampon[40];
-        const double x = v.scal();
-        if (x == std::floor(x) && std::fabs(x) < 1e15) std::snprintf(tampon, sizeof tampon,
-                                                                     "%.0f", x);
-        else std::snprintf(tampon, sizeof tampon, "%.4f", x);
-        return tampon;
-    }
-    return "";
-}
-
-// Les cases de Data, en textes que le bureau montre.
-void lireDonneesTableau(Interpreteur& it, Controle& c, const Valeur& donnees) {
-    Valeur v = donnees;
-    c.app.nomsColonnes.clear();
-    if (v.classe == Classe::Objet && v.nomObjet == "table") {
-        if (v.aChamp("NomsVariables"))
-            c.app.nomsColonnes = lignesDe(v.champ("NomsVariables"), GenreControle::Saisie);
-        auto r = it.appeler("table2cell", {v}, 1);
-        if (!r.empty()) v = r[0];
-    } else if (!v.estCellule() && !v.estVide()) {
-        auto r = it.appeler("num2cell", {v}, 1);
-        if (!r.empty()) v = r[0];
-    }
-    c.chaine.clear();
-    c.app.lignesTableau = v.estVide() ? 0 : v.nlignes();
-    c.app.colonnesTableau = v.estVide() ? 0 : v.ncolonnes();
-    if (v.estCellule())
-        for (const auto& e : v.cellules) {
-            std::string t = texteCase(e);
-            if (t.empty() && e.classe == Classe::Objet) {
-                auto r = it.appeler("string", {e}, 1);
-                if (!r.empty() && r[0].nelem() == 1) t = r[0].versTexte();
-            }
-            c.chaine.push_back(t);
-        }
-}
-
 }  // namespace
 
 namespace controles {
@@ -1172,10 +1310,18 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
         const Controle* p = c.parent ? trouverControle(f, c.parent) : nullptr;
         return rendre(p ? poigneeControle(f.numero, *p) : poigneeFigure(f.numero));
     }
+    if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
+    if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
+    if (estMenu(c.genre) && lireMenu(f, c, nom, sortie)) return true;
+    if (nom == "StyleConfigurations") return rendre(lireStyles(it, f, c));
+    if (c.genre == GenreControle::AppTableau && lireTableau(f, c, nom, sortie)) return true;
     if (nom == "Children") {
-        // Les onglets, dans l'ordre où ils se présentent.
-        return rendre(
-            enfantsDuConteneur(f, c.identifiant, c.genre == GenreControle::AppOnglets));
+        // Les onglets, dans l'ordre où ils se présentent ; ce que porte une
+        // grille, du premier au dernier (l'exemple « Find All Visible UI
+        // Components » de la page isInScrollView).
+        return rendre(enfantsDuConteneur(f, c.identifiant,
+                                         c.genre == GenreControle::AppOnglets ||
+                                             c.genre == GenreControle::AppGrille));
     }
     if (nom == "Position" || nom == "InnerPosition" || nom == "OuterPosition")
         return rendre(positionApp(f, c, nom == "InnerPosition"));
@@ -1206,7 +1352,9 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
                            c.genre == GenreControle::AppListe ||
                            c.genre == GenreControle::AppZoneTexte ||
                            c.genre == GenreControle::AppJauge ||
-                           c.genre == GenreControle::AppTableau;
+                           c.genre == GenreControle::AppTableau ||
+                           c.genre == GenreControle::AppArbre ||
+                           c.genre == GenreControle::AppDate;
         return rendre(tripletDe(c.couleurFond, champ ? BLANC : FOND_APP));
     }
     if (nom == "FontColor" || nom == "ForegroundColor")
@@ -1247,6 +1395,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
         if (c.genre == GenreControle::AppBascule || c.genre == GenreControle::AppCase ||
             estBoutonApp(c.genre))
             return rendre(Valeur::booleen(c.valeur[0] != 0));
+        if (c.valeur.size() == 2) return rendre(Valeur::ligne(c.valeur));
         return rendre(Valeur::scalaire(c.valeur[0]));
     }
     if (nom == "Limits") return rendre(Valeur::ligne({c.minimum, c.maximum}));
@@ -1317,6 +1466,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
         {"AutoResizeChildren", "on"}, {"Tooltip", ""},
         {"Icon", ""},                 {"ColumnWidth", "auto"},    {"RowStriping", "on"},
         {"ColumnName", "numbered"},   {"RowName", "numbered"}};
+    if (nom == "ContextMenu") return rendre(poigneeVide());
     auto d = defauts.find(nom);
     if (d != defauts.end()) return rendre(Valeur::texte(d->second));
     // Page CheckBox : « ValueChangedFcn — [] (default) » ; ailleurs, ''.
@@ -1402,7 +1552,8 @@ void ecrireValeur(Interpreteur& it, Figure& f, Controle& c, const Valeur& v) {
     switch (c.genre) {
         case GenreControle::AppDeroulante:
         case GenreControle::AppListe:
-        case GenreControle::AppInterrupteur: ecrireValeurListe(it, f, c, v); return;
+        case GenreControle::AppInterrupteur:
+        case GenreControle::AppSelecteur: ecrireValeurListe(it, f, c, v); return;
         case GenreControle::AppBascule:
         case GenreControle::AppCase:
         case GenreControle::AppRadio:
@@ -1440,7 +1591,15 @@ void ecrireValeur(Interpreteur& it, Figure& f, Controle& c, const Valeur& v) {
             }
             formaterNombre(it, c);
             return;
+        case GenreControle::AppMolette:
         case GenreControle::AppCurseur: {
+            if (c.app.variante == "range") {
+                const auto deux = vecteur(v, "Value");
+                if (deux.size() != 2 || !dansLimites(c, deux[0]) || !dansLimites(c, deux[1]))
+                    refuser("Value", "specify a two-element numeric array within 'Limits'.");
+                c.valeur = deux;
+                return;
+            }
             const double x = scalaireOuErreur(v, "Value");
             if (!dansLimites(c, x)) refuser("Value", "it must be a scalar within 'Limits'.");
             c.valeur = {x};
@@ -1468,6 +1627,7 @@ void ramenerNombre(Interpreteur& it, Controle& c) {
 void ecrireLimites(Interpreteur& it, Controle& c, const Valeur& v) {
     const auto x = vecteur(v, "Limits");
     const bool echelle = c.genre == GenreControle::AppCurseur ||
+                         c.genre == GenreControle::AppMolette ||
                          c.genre == GenreControle::AppJauge;
     if (x.size() != 2 || std::isnan(x[0]) || std::isnan(x[1]) ||
         (echelle ? !(x[0] < x[1]) || !std::isfinite(x[0]) || !std::isfinite(x[1])
@@ -1478,7 +1638,8 @@ void ecrireLimites(Interpreteur& it, Controle& c, const Valeur& v) {
     if (echelle) recalculerEchelle(c);
     if (c.genre == GenreControle::AppJauge || c.valeur.empty()) return;
     if (!estNumerique(c.genre)) {
-        c.valeur[0] = std::min(std::max(c.valeur[0], c.minimum), c.maximum);
+        for (double& valeur : c.valeur)
+            valeur = std::min(std::max(valeur, c.minimum), c.maximum);
         return;
     }
     ramenerNombre(it, c);
@@ -1507,11 +1668,22 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (nom.empty())
         erreur("MATLAB:hg:InvalidProperty", "Unrecognized property '" + demande +
                                                 "' for class '" + nomCourtApp(*c) + "'.");
-    if (nom == "Type" || nom == "Children" || nom == "BeingDeleted" || nom == "Group" ||
-        nom == "TightInset")
+    if (nom == "Type" || (nom == "Children" && !estMenu(c->genre)) || nom == "BeingDeleted" ||
+        nom == "Group" || nom == "TightInset" || nom == "StyleConfigurations")
         lectureSeule(nom);
     ValeursControle& vals = valeursDe(f, identifiant);
     ++c->revision;
+    if (c->genre == GenreControle::AppNoeud) signalerArbre(f, identifiant);
+    if (c->genre == GenreControle::AppArbre && ecrireArbre(f, identifiant, nom, v)) return;
+    if (c->genre == GenreControle::AppDate && ecrireDate(it, f, *c, nom, v)) return;
+    if (estMenu(c->genre) && ecrireMenu(f, identifiant, nom, v)) return;
+    if (c->genre == GenreControle::AppTableau && ecrireTableau(it, f, identifiant, nom, v))
+        return;
+    if (nom == "ContextMenu") {
+        vals.autres[nom] = menuContexteOuErreur(v);
+        c->app.menuContexte = !vals.autres[nom].estVide();
+        return;
+    }
     if (nom == "Position" || nom == "InnerPosition" || nom == "OuterPosition") {
         if (estEnfantDeGrille(f, *c))
             lectureSeule(nom, " The grid layout places the object: set its Layout property.");
@@ -1571,6 +1743,11 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (nom == "Visible") { c->visible = lireMarche(v, nom); return; }
     if (nom == "Enable") { c->actif = lireMarche(v, nom) ? "on" : "off"; return; }
     if (nom == "Tag") { c->etiquette = texteOuErreur(v, nom); return; }
+    if (nom == "Scrollable") {
+        c->app.defilement.permis = lireMarche(v, nom);
+        vals.autres[nom] = marche(c->app.defilement.permis);
+        return;
+    }
     if (nom == "UserData") { vals.donneesUtilisateur = v; return; }
     if (nom == "DeleteFcn") { vals.rappelSuppression = rappelOuErreur(v, nom); return; }
     if (nom == "BackgroundColor") {
@@ -1627,6 +1804,8 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
         const auto textes = textesDe(it, v, nom);
         if (c->genre == GenreControle::AppInterrupteur && textes.size() != 2)
             refuser(nom, "specify two elements.");
+        if (c->genre == GenreControle::AppSelecteur && textes.size() < 2)
+            refuser(nom, "specify at least two elements.");
         std::vector<std::string> choisis;
         for (double r : c->valeur)
             if (r >= 1 && r <= (double)c->chaine.size())
@@ -1863,22 +2042,6 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
         vals.autres[nom] = v;
         return;
     }
-    if (nom == "Data") {
-        lireDonneesTableau(it, *c, v);
-        vals.autres[nom] = v;
-        const Valeur* noms = autreValeur(f, identifiant, "ColumnName");
-        if (noms && !(noms->estTexte() && noms->versTexte() == "numbered"))
-            c->app.nomsColonnes = lignesDe(*noms, GenreControle::Saisie);
-        return;
-    }
-    if (nom == "ColumnName" || nom == "RowName") {
-        auto textes = textesDe(it, v, nom);
-        const bool numerotees = v.estTexte() && minuscules(v.versTexte()) == "numbered";
-        if (numerotees) textes.clear();
-        (nom == "ColumnName" ? c->app.nomsColonnes : c->app.nomsLignes) = textes;
-        vals.autres[nom] = v;
-        return;
-    }
     if (nom.size() > 3 && (nom.compare(nom.size() - 3, 3, "Fcn") == 0 ||
                            nom.find("Callback") != std::string::npos)) {
         vals.autres[nom] = rappelOuErreur(v, nom);
@@ -1889,19 +2052,21 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
 
 // --- les gestes --------------------------------------------------------------
 
-}  // namespace controles
-
-namespace {
-
 void lancerRappelApp(Interpreteur& it, int figure, int identifiant, const char* rappel,
-                     const Valeur& source, const Valeur& donnees, const char* classe) {
+                     const Valeur& source, const Valeur& donnees) {
     auto f = it.figures.find(figure);
     if (f == it.figures.end() || !f->second) return;
     const Valeur* r = autreValeur(*f->second, identifiant, rappel);
     if (!r || r->estVide()) return;
     const Valeur copie = *r;
-    lancerRappel(it, copie, source, donnees, figure, std::string(classe) + " " + rappel);
+    const Controle* c = trouverControle(*f->second, identifiant);
+    lancerRappel(it, copie, source, donnees, figure,
+                 std::string(c ? nomCourtApp(*c) : "") + " " + rappel);
 }
+
+}  // namespace controles
+
+namespace {
 
 // Un nombre tapé dans un champ : un seul nombre réel, sinon NaN. Une
 // expression comme « 1 + 2 » est refusée (page NumericEditField).
@@ -1972,24 +2137,38 @@ bool appliquerGeste(Interpreteur& it, Figure& f, Controle& c, const EvenementCon
             formaterNombre(it, c);
             return true;
         }
-        case GenreControle::AppCurseur: {
+        case GenreControle::AppMolette: {
             if (e.valeur.empty() || std::isnan(e.valeur[0])) return false;
-            // Le pouce s'arrête aux pas de Step, comptés depuis le minimum.
-            double x = c.minimum + std::floor((e.valeur[0] - c.minimum) / c.app.pas + 0.5) *
-                                       c.app.pas;
-            // 3 * 0.1 doit donner 0.3, non 0.30000000000000004. L'arrondi
-            // d'abord : après, il pourrait dépasser une borne comme pi.
-            char arrondi[40];
-            std::snprintf(arrondi, sizeof arrondi, "%.12g", x);
-            x = std::strtod(arrondi, nullptr);
-            x = std::min(std::max(x, c.minimum), c.maximum);
+            const double x = std::min(std::max(e.valeur[0], c.minimum), c.maximum);
             if (c.valeur.size() == 1 && c.valeur[0] == x) return false;
             c.valeur = {x};
             return true;
         }
+        case GenreControle::AppCurseur: {
+            const std::size_t pouces = c.app.variante == "range" ? 2 : 1;
+            if (e.valeur.size() < pouces) return false;
+            std::vector<double> neuve;
+            for (std::size_t k = 0; k < pouces; ++k) {
+                if (std::isnan(e.valeur[k])) return false;
+                // Le pouce s'arrête aux pas de Step, comptés depuis le minimum.
+                const double x = c.minimum + std::floor((e.valeur[k] - c.minimum) / c.app.pas +
+                                                        0.5) * c.app.pas;
+                // 3 * 0.1 doit donner 0.3, non 0.30000000000000004. L'arrondi
+                // d'abord : après, il pourrait dépasser une borne comme pi.
+                char arrondi[40];
+                std::snprintf(arrondi, sizeof arrondi, "%.12g", x);
+                neuve.push_back(std::min(std::max(std::strtod(arrondi, nullptr), c.minimum),
+                                         c.maximum));
+            }
+            std::sort(neuve.begin(), neuve.end());   // les pouces ne se croisent pas
+            if (c.valeur == neuve) return false;
+            c.valeur = neuve;
+            return true;
+        }
         case GenreControle::AppDeroulante:
         case GenreControle::AppListe:
-        case GenreControle::AppInterrupteur: {
+        case GenreControle::AppInterrupteur:
+        case GenreControle::AppSelecteur: {
             const std::size_t n = nombrePresentes(c);
             if (e.aTexte) {
                 if (c.genre != GenreControle::AppDeroulante || !c.app.editable) return false;
@@ -2019,6 +2198,7 @@ bool appliquerGeste(Interpreteur& it, Figure& f, Controle& c, const EvenementCon
             c.app.saisieLibre = false;
             return true;
         }
+        case GenreControle::AppDate: return gesteDate(it, c, e);
         default: return false;
     }
 }
@@ -2070,7 +2250,9 @@ void adieuApp(Interpreteur& it, int figure, int identifiant) {
     const std::shared_ptr<Figure> f = trouve->second;
     const Controle* c = trouverControle(*f, identifiant);
     if (!c) return;
-    if (c->genre == GenreControle::AppDialogue) {
+    if (c->genre == GenreControle::AppContexte) {
+        oublierMenu(it, figure, identifiant);
+    } else if (c->genre == GenreControle::AppDialogue) {
         conclureDialogue(it, figure, identifiant, 0, false);
     } else if (c->genre == GenreControle::AppAxes) {
         for (std::size_t k = 0; k < f->axes.size(); ++k)
@@ -2097,14 +2279,26 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
                          true);
         return;
     }
+    if (estMenu(c->genre)) {
+        executerEvenementMenu(it, f, e);
+        return;
+    }
     const int identifiant = c->identifiant;
     const Valeur source = poigneeControle(e.figure, *c);
-    const char* classe = nomCourtApp(*c);
+    valeursDe(*f).autres["CurrentObject"] = source;
     f->typeSelection = e.doubleClic ? "open" : "normal";
+    if (c->genre == GenreControle::AppArbre) {
+        executerEvenementArbre(it, f, e);
+        return;
+    }
+    if (c->genre == GenreControle::AppTableau) {
+        executerEvenementTableau(it, f, e);
+        return;
+    }
     if (c->genre == GenreControle::AppBouton) {
         lancerRappelApp(it, e.figure, identifiant, "ButtonPushedFcn", source,
                         donneesEvenement("matlab.ui.eventdata.ButtonPushedData", source,
-                                         "ButtonPushed"), classe);
+                                         "ButtonPushed"));
         return;
     }
     if (e.enCours) {
@@ -2119,13 +2313,16 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
         } else if (c->genre == GenreControle::AppZoneTexte) {
             v = celluleTextes(e.texte, true);
         } else {
+            // Revenu à Value sans lâcher, c'est encore un changement : de NaN,
+            // toute valeur permise en est un.
+            essai.valeur = {std::nan("")};
             if (!appliquerGeste(it, *f, essai, e, editee)) return;
             v = valeurCourante(it, *f, essai);
         }
         Valeur donnees = donneesEvenement("matlab.ui.eventdata.ValueChangingData", source,
                                           "ValueChanging");
         donnees.poserChamp("Value", v);
-        lancerRappelApp(it, e.figure, identifiant, "ValueChangingFcn", source, donnees, classe);
+        lancerRappelApp(it, e.figure, identifiant, "ValueChangingFcn", source, donnees);
         return;
     }
     if (estBoutonApp(c->genre) || c->genre == GenreControle::AppOnglets) {
@@ -2186,17 +2383,18 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
         donnees.poserChamp("PreviousValue", avant);
         if (c->genre == GenreControle::AppDeroulante)
             donnees.poserChamp("Edited", Valeur::booleen(editee));
-        if (c->genre == GenreControle::AppDeroulante || c->genre == GenreControle::AppListe) {
+        if (estListe(c->genre)) {
             donnees.poserChamp("ValueIndex", rangsListe(*c));
             donnees.poserChamp("PreviousValueIndex", rangsAvant);
         }
-        lancerRappelApp(it, e.figure, identifiant, "ValueChangedFcn", source, donnees, classe);
+        lancerRappelApp(it, e.figure, identifiant, "ValueChangedFcn", source, donnees);
     }
 }
 
 EvenementControle gesteApp(Interpreteur& it, const Figure& f, const Controle& c,
                            const std::vector<Valeur>& args) {
-    (void)it;
+    if (estDansArbre(c.genre)) return gesteArbre(f, c, args);
+    if (c.genre == GenreControle::AppTableau) return gesteTableau(f, c, args);
     EvenementControle e;
     e.figure = f.numero;
     e.controle = c.identifiant;
@@ -2208,6 +2406,11 @@ EvenementControle gesteApp(Interpreteur& it, const Figure& f, const Controle& c,
         return e;
     }
     const Valeur& v = args[0];
+    if (c.genre == GenreControle::AppDate && v.classe == Classe::Objet) {
+        e.aValeur = true;
+        e.valeur = joursChoisis(it, v);
+        return e;
+    }
     if (c.genre == GenreControle::AppOnglets && estPoigneeControle(v)) {
         e.aValeur = true;
         e.valeur = {v.champ("NumeroControle").scal()};
@@ -2291,6 +2494,11 @@ const StyleApp STYLES[] = {
     {"uiswitch", "rocker", "uirockerswitch"},
     {"uiswitch", "toggle", "uitoggleswitch"},
     {"uislider", "slider", "uislider"},
+    {"uislider", "range", "uirangeslider"},
+    {"uiknob", "continuous", "uiknob"},
+    {"uiknob", "discrete", "uidiscreteknob"},
+    {"uitree", "tree", "uitree"},
+    {"uitree", "checkbox", "uicheckboxtree"},
     {"uigauge", "circular", "uigauge"},
     {"uigauge", "linear", "uilineargauge"},
     {"uigauge", "ninetydegree", "uininetydegreegauge"},
@@ -2349,9 +2557,15 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             c.valeur = {1};
             if (c.app.variante != "slider") c.app.orientation = "vertical";
             break;
+        case GenreControle::AppSelecteur:
+            c.chaine = {"Off", "Low", "Medium", "High"};
+            c.valeur = {1};
+            break;
+        case GenreControle::AppMolette:
         case GenreControle::AppCurseur:
         case GenreControle::AppJauge:
             c.maximum = 100;
+            if (c.app.variante == "range") c.valeur = {0, 100};
             if (c.app.variante == "ninetydegree") c.app.orientation = "northwest";
             if (c.app.variante == "semicircular") c.app.orientation = "north";
             recalculerEchelle(c);
@@ -2361,6 +2575,15 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             c.app.colonnes.assign(2, {});
             break;
         case GenreControle::AppOnglet: c.titre = "Tab"; break;
+        case GenreControle::AppArbre:
+            c.valeur.clear();
+            c.app.editable = false;
+            break;
+        case GenreControle::AppNoeud: c.chaine = {"Tree Node"}; break;
+        case GenreControle::AppDate: preparerDate(c); break;
+        case GenreControle::AppTableau: preparerTableau(c); break;
+        case GenreControle::AppMenu: c.chaine = {""}; break;
+        case GenreControle::AppContexte: c.visible = false; break;
         default: break;
     }
     return c;
@@ -2370,20 +2593,22 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
 // quelles valeurs sont permises d'abord, la valeur ensuite. MATLAB accepte
 // « uidropdown('Value','b','Items',{'a','b'}) » dans un ordre ou l'autre.
 int rangEcriture(const std::string& nom) {
-    static const char* premiers[] = {"Orientation", "Editable", "Multiselect", "AllowEmpty",
-                                     "Items", "ItemsData", "CharacterLimits", "Limits",
+    static const char* premiers[] = {"Data", "SelectionType", "Orientation", "DisplayFormat",
+                                     "Editable", "Multiselect", "AllowEmpty", "Items",
+                                     "ItemsData", "CharacterLimits", "Limits",
                                      "LowerLimitInclusive", "UpperLimitInclusive"};
-    static const char* derniers[] = {"RoundFractionalValues", "Value", "ValueIndex"};
+    static const char* derniers[] = {"RoundFractionalValues", "Value", "ValueIndex",
+                                     "Selection"};
     int rang = 0;
     for (const char* p : premiers) {
         if (memeNom(nom, p)) return rang;
         ++rang;
     }
-    for (const char* p : derniers) {
-        ++rang;
-        if (memeNom(nom, p)) return rang + 1;
-    }
-    return 11;
+    const int autres = rang;
+    for (const char* p : derniers)
+        if (memeNom(nom, p)) return ++rang;
+        else ++rang;
+    return autres;
 }
 
 Valeur creerComposant(Interpreteur& it, const std::string& fonction,
@@ -2410,6 +2635,16 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
     if (!args.empty() && !(args[0].estTexte() || args[0].estChaine())) {
         prendreParent(args[0]);
         debut = 1;
+    }
+    // uitreenode(PARENT,FRERE,PLACE).
+    int frere = 0;
+    bool avant = false;
+    if (fonction == "uitreenode" && f && debut < args.size() &&
+        !(args[debut].estTexte() || args[debut].estChaine())) {
+        exigerParentApp(GenreControle::AppNoeud,
+                        parent ? trouverControle(*f, parent) : nullptr);
+        frere = noeudFrere(*f, parent, args[debut++]);
+        if ((args.size() - debut) % 2 != 0) avant = placeAvant(args[debut++]);
     }
     std::string type = fonction;
     // Un argument de trop : le style, avant les couples nom-valeur. Pour la
@@ -2441,15 +2676,18 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
     int groupeNeuf = 0;
     const bool ordinaire = modele.genre == GenreControle::AppOnglets ||
                            modele.genre == GenreControle::AppOnglet ||
-                           modele.genre == GenreControle::AppTableau;
+                           modele.genre == GenreControle::AppTableau || estMenu(modele.genre);
     if (!f) {
-        // Sans parent, uitab, uitabgroup et uitable vont dans la figure
+        // Sans parent, uitab, uitabgroup, uitable et les menus vont dans la figure
         // courante ; les autres créent leur fenêtre.
         const std::size_t avant = it.figures.size();
         f = ordinaire ? figureCourante(it) : nouvelleFenetre(it);
         if (it.figures.size() > avant) defaire.figure = f->numero;
-        if (modele.genre == GenreControle::AppOnglet) {
-            const Valeur groupe = creerComposant(it, "uitabgroup", {poigneeFigure(f->numero)});
+        if (modele.genre == GenreControle::AppOnglet ||
+            modele.genre == GenreControle::AppNoeud) {
+            const Valeur groupe = creerComposant(
+                it, modele.genre == GenreControle::AppNoeud ? "uitree" : "uitabgroup",
+                {poigneeFigure(f->numero)});
             prendreParent(groupe);
             groupeNeuf = parent;
         }
@@ -2487,6 +2725,7 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
         f->axeCourant = (int)f->axes.size() - 1;
     }
     accueillirApp(*f, identifiant);
+    if (frere) rangerNoeud(*f, identifiant, frere, avant);
     const Valeur poignee = poigneeControle(numero, neuf);
     std::vector<std::size_t> ordre;
     for (std::size_t k = debut; k + 1 < args.size(); k += 2)

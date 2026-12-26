@@ -15,6 +15,8 @@
 %   uipanel        - Panneau
 %   uitabgroup     - Groupe d'onglets
 %   uitab          - Onglet
+%   scroll         - Fait défiler un conteneur, une liste, un arbre, un tableau
+%   isInScrollView - Un composant se voit-il dans son conteneur ?
 %   closeApp       - Supprime une fenêtre et ses composants
 %
 % Composants
@@ -23,15 +25,28 @@
 %   uieditfield    - Champ de texte ou de nombre
 %   uitextarea     - Zone de texte à plusieurs lignes
 %   uispinner      - Champ de nombre à deux flèches
+%   uidatepicker   - Champ de date, et son calendrier
 %   uicheckbox     - Case à cocher
 %   uiradiobutton  - Bouton radio
 %   uitogglebutton - Bouton bascule
 %   uiswitch       - Interrupteur
 %   uidropdown     - Liste déroulante
 %   uilistbox      - Zone de liste
-%   uislider       - Curseur
+%   uislider       - Curseur, à un ou deux pouces
+%   uiknob         - Bouton rotatif, gradué ou à positions
 %   uiaxes         - Axes
 %   uitable        - Tableau de données
+%   uistyle        - Style pour une partie d'un tableau, d'un arbre, d'une liste
+%   addStyle       - Pose un style sur un composant
+%   removeStyle    - Retire des styles
+%   uitree         - Arbre, avec ou sans cases à cocher
+%   uitreenode     - Nœud d'un arbre
+%   expand         - Déplie un arbre ou un nœud
+%   collapse       - Replie un arbre ou un nœud
+%   move           - Déplace un nœud
+%   uimenu         - Menu en haut d'une figure, ou ligne d'un menu
+%   uicontextmenu  - Menu qui s'ouvre d'un clic droit
+%   open           - Ouvre un menu contextuel, ou un fichier
 %   uigauge        - Cadran
 %   uilamp         - Voyant
 %
@@ -40,6 +55,33 @@
 %   uiconfirm      - Pose une question dans la fenêtre
 %   uiwait         - Attend uiresume ou la fermeture d'une figure
 %   uiresume       - Reprend ce qu'uiwait suspend
+```
+
+## `addStyle`
+
+```
+ADDSTYLE Pose un style sur un composant, ou sur une de ses parties.
+  ADDSTYLE(COMP,S) pose sur tout le composant COMP, un UITABLE, un UITREE,
+  un UILISTBOX ou un UIDROPDOWN d'une fenêtre UIFIGURE, le style S que
+  UISTYLE a créé.
+  ADDSTYLE(COMP,S,CIBLE,INDICE) le pose sur une partie :
+     un tableau : 'row' ou 'column' et des numéros, 'cell' et une matrice
+        [ligne colonne ; ...] ; pour une table, 'column' et des noms ;
+     un arbre : 'node' ou 'subtree' et des nœuds, 'level' et des niveaux ;
+     une liste : 'item' et des numéros.
+
+  Le dernier style posé l'emporte là où plusieurs disent la même chose.
+  COMP.StyleConfigurations les énumère dans l'ordre. Changer S ensuite ne
+  change pas le composant.
+
+  Exemple :
+     f = uifigure;
+     t = uitable(f, 'Data', magic(4));
+     addStyle(t, uistyle('BackgroundColor', 'cyan'), 'row', [1 3])
+     t.StyleConfigurations
+     close(f)
+
+  Voir aussi UISTYLE, REMOVESTYLE, UITABLE, UITREE.
 ```
 
 ## `closeApp`
@@ -61,6 +103,69 @@ CLOSEAPP Supprime une fenêtre d'application et ses composants.
   Voir aussi UIFIGURE, CLOSE, DELETE.
 ```
 
+## `collapse`
+
+```
+COLLAPSE Replie un arbre ou un nœud.
+  COLLAPSE(T) replie les nœuds de premier niveau de T, un UITREE. Ceux
+  qu'ils cachent gardent leur état.
+  COLLAPSE(N) replie le nœud N, un UITREENODE.
+  COLLAPSE(...,'all') replie aussi tout ce qu'ils portent.
+
+  Le rappel NodeCollapsedFcn n'est pas lancé : il répond à l'utilisateur.
+
+  Exemple :
+     f = uifigure;
+     t = uitree(f);
+     n = uitreenode(t, 'Text', 'Sports');
+     uitreenode(n, 'Text', 'Course');
+     expand(t)
+     collapse(t)
+     close(f)
+
+  Voir aussi EXPAND, MOVE, UITREE, UITREENODE.
+```
+
+## `expand`
+
+```
+EXPAND Déplie un arbre ou un nœud.
+  EXPAND(T) déplie les nœuds de premier niveau de T, un UITREE.
+  EXPAND(N) déplie le nœud N, un UITREENODE.
+  EXPAND(...,'all') déplie aussi tout ce qu'ils portent.
+
+  Le rappel NodeExpandedFcn n'est pas lancé : il répond à l'utilisateur.
+
+  Exemple :
+     f = uifigure;
+     t = uitree(f);
+     n = uitreenode(t, 'Text', 'Sports');
+     uitreenode(n, 'Text', 'Course');
+     expand(t, 'all')
+     close(f)
+
+  Voir aussi COLLAPSE, MOVE, UITREE, UITREENODE.
+```
+
+## `isInScrollView`
+
+```
+ISINSCROLLVIEW Dit si un composant se voit dans un conteneur qui défile.
+  TF = ISINSCROLLVIEW(C,COMP) vaut true si une partie au moins du composant
+  COMP se voit dans le conteneur C, à sa taille et à sa place du moment.
+  Pour un vecteur de composants, TF en a la taille.
+
+  Exemple :
+     f = uifigure('Position', [680 558 300 300], 'Scrollable', 'on');
+     s = uispinner(f, 'Position', [400 150 100 22]);
+     isInScrollView(f, s)            % 0
+     scroll(f, 'right')
+     isInScrollView(f, s)            % 1
+     close(f)
+
+  Voir aussi SCROLL, UIFIGURE, UIGRIDLAYOUT, UIPANEL.
+```
+
 ## `matlibre_options_dialogue`
 
 ```
@@ -77,6 +182,168 @@ MATLIBRE_OPTIONS_DIALOGUE Lit les couples nom-valeur d'UIALERT et d'UICONFIRM.
      o.Icon                          % 'info'
 
   Voir aussi UIALERT, UICONFIRM.
+```
+
+## `matlibre_table_styles`
+
+```
+MATLIBRE_TABLE_STYLES La table que rend StyleConfigurations.
+  T = MATLIBRE_TABLE_STYLES(POSES) fait des styles POSES, une cellule de
+  lignes {cible, indice, style}, une table de variables Target,
+  TargetIndex et Style.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     T = matlibre_table_styles({'row', 3, uistyle('FontColor', 'r')});
+     T.TargetIndex{1}                % 3
+
+  Voir aussi ADDSTYLE, REMOVESTYLE.
+```
+
+## `matlibre_tableau_cases`
+
+```
+MATLIBRE_TABLEAU_CASES Ce qu'un UITABLE montre d'une table.
+  [CASES,GENRES,NOMS,LIGNES,CHOIX] = MATLIBRE_TABLEAU_CASES(T) rend les
+  cases de la table T, une colonne par variable : un nombre ou un logique
+  tel quel, le texte du reste. GENRES a une lettre par case : 'v' pour une
+  valeur, 't' pour un texte qui se corrige, 'f' pour un texte figé (une
+  durée, une variable à plusieurs colonnes). NOMS et LIGNES sont les noms
+  des variables et des lignes ; CHOIX{K} les catégories de la variable K,
+  ou {} si elle n'est pas catégorielle.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     T = table([1; 2], {'a'; 'b'}, 'VariableNames', {'N', 'Nom'});
+     [c, g] = matlibre_tableau_cases(T);
+     c{2, 2}                         % 'b'
+     g                               % ['vt'; 'vt']
+
+  Voir aussi UITABLE, TABLE.
+```
+
+## `matlibre_tableau_editer`
+
+```
+MATLIBRE_TABLEAU_EDITER Écrit dans les données d'un UITABLE ce qu'on y tape.
+  [D,NEUVE,AVANT,MESSAGE] = MATLIBRE_TABLEAU_EDITER(D,I,J,SAISIE,FORMAT)
+  met SAISIE, un texte ou l'état logique d'une case à cocher, dans la case
+  (I,J) de D, une matrice, une cellule ou une table, dans le type que D et
+  le FORMAT de la colonne demandent. NEUVE est la valeur écrite, AVANT
+  celle qu'elle remplace. Si la saisie ne convient pas, D ne change pas,
+  NEUVE est vide et MESSAGE dit pourquoi.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     d = matlibre_tableau_editer([1 2; 3 4], 2, 1, '7.5', '');
+     d(2, 1)                         % 7.5
+     [d, v] = matlibre_tableau_editer({1, 'a'}, 1, 2, 'b', '');
+     v                               % 'b'
+
+  Voir aussi UITABLE, STR2DOUBLE.
+```
+
+## `move`
+
+```
+MOVE Déplace un nœud d'arbre.
+  MOVE(N,FRERE) place le nœud N juste après le nœud FRERE.
+  MOVE(N,FRERE,'before') le place juste avant ; 'after' est la place par
+  défaut. N emporte les nœuds qu'il porte.
+
+  Si FRERE a un autre parent, N change de parent.
+
+  Exemple :
+     f = uifigure;
+     t = uitree(f);
+     a = uitreenode(t, 'Text', 'Coureurs');
+     b = uitreenode(t, 'Text', 'Cyclistes');
+     move(b, a, 'before')
+     t.Children(1).Text              % 'Cyclistes'
+     close(f)
+
+  Voir aussi UITREENODE, UITREE, EXPAND, COLLAPSE.
+```
+
+## `open`
+
+```
+OPEN Ouvre un menu contextuel, un fichier ou une variable.
+  OPEN(CM,X,Y) ouvre le menu contextuel CM au point (X,Y) de sa fenêtre
+  UIFIGURE, en pixels depuis le coin inférieur gauche ; OPEN(CM,[X Y])
+  aussi. Son ContextMenuOpeningFcn ne se lance pas : seul un clic droit le
+  fait. Un point hors de la fenêtre ne montre rien.
+
+  OPEN NOM ouvre un fichier selon son extension : .m dans l'éditeur, .fig
+  dans une fenêtre de figure, .htm ou .html dans le navigateur. Une
+  fonction OPENXXX que vous écrivez reçoit les fichiers .xxx. Sans
+  extension, NOM est une variable, montrée dans l'éditeur de variables, ou
+  un fichier .m.
+  A = OPEN(NOM) rend les variables d'un fichier .mat dans une structure, la
+  poignée de la figure d'un .fig, et [] pour le reste.
+
+  Exemple :
+     x = 3;
+     save('essai_open.mat', 'x');
+     s = open('essai_open.mat');
+     s.x                             % 3
+     delete('essai_open.mat')
+
+  Voir aussi UICONTEXTMENU, EDIT, LOAD, OPENFIG, WHICH.
+```
+
+## `removeStyle`
+
+```
+REMOVESTYLE Retire les styles d'un composant.
+  REMOVESTYLE(COMP) retire tous les styles qu'ADDSTYLE a posés sur COMP.
+  REMOVESTYLE(COMP,N) retire le style de rang N, ou ceux du vecteur N, dans
+  l'ordre de COMP.StyleConfigurations. Les suivants remontent d'autant.
+
+  Exemple :
+     f = uifigure;
+     t = uitable(f, 'Data', magic(4));
+     addStyle(t, uistyle('FontColor', 'red'), 'column', 1)
+     addStyle(t, uistyle('FontColor', 'blue'), 'column', 2)
+     removeStyle(t, 1)
+     height(t.StyleConfigurations)   % 1
+     close(f)
+
+  Voir aussi ADDSTYLE, UISTYLE.
+```
+
+## `scroll`
+
+```
+SCROLL Fait défiler un conteneur, une liste, un arbre, un texte, un tableau.
+  SCROLL(C,LIEU) va au bord LIEU d'un conteneur C : 'top', 'bottom',
+  'left' ou 'right'. SCROLL(C,'right','bottom') va dans un coin.
+  SCROLL(C,COMP) montre le composant COMP.
+  SCROLL(C,X,Y), ou SCROLL(C,[X Y]), met le point (X,Y), en pixels depuis
+  le coin inférieur gauche de C, dans le coin inférieur gauche de ce qu'on
+  voit. Dans une grille plus haute que son conteneur, Y est négatif.
+  C est une UIFIGURE, une UIGRIDLAYOUT, un UIPANEL, un UIBUTTONGROUP ou un
+  UITAB. Il ne défile que si Scrollable y vaut 'on' et si ce qu'il porte
+  dépasse, en haut ou à droite.
+
+  SCROLL(T,'top') et SCROLL(T,'bottom') déplacent un UITEXTAREA, un UITREE,
+  un UILISTBOX ou un UITABLE.
+  SCROLL(ARBRE,NOEUD) montre un nœud ; SCROLL(LISTE,ELEMENT), un élément
+  d'Items ou d'ItemsData.
+  SCROLL(TABLE,'left'), SCROLL(TABLE,'right'), SCROLL(TABLE,'row',I),
+  SCROLL(TABLE,'column',J), SCROLL(TABLE,'cell',[I J]) déplacent un tableau.
+
+  Exemple :
+     f = uifigure('Position', [100 100 300 300], 'Scrollable', 'on');
+     b = uibutton(f, 'Position', [400 150 100 22]);
+     scroll(f, 'right')
+     isInScrollView(f, b)            % 1
+     close(f)
+
+  Voir aussi ISINSCROLLVIEW, UIFIGURE, UIGRIDLAYOUT, UIPANEL, UITABLE.
 ```
 
 ## `uialert`
@@ -216,6 +483,73 @@ UICONFIRM Pose une question dans une fenêtre d'application.
   Voir aussi UIALERT, UIFIGURE, QUESTDLG.
 ```
 
+## `uicontextmenu`
+
+```
+UICONTEXTMENU Menu qui s'ouvre d'un clic droit.
+  CM = UICONTEXTMENU(F) crée un menu contextuel dans la figure F (FIGURE
+  ou UIFIGURE) ; sans F, dans la figure courante, créée s'il le faut. Ses
+  lignes se créent par UIMENU(CM,...). Il s'ouvre quand on clique du bouton
+  droit l'objet dont la propriété ContextMenu le désigne : un composant,
+  une figure, un axe, une courbe de la même figure.
+  CM = UICONTEXTMENU(...,Nom,Valeur,...) le règle. 'ContextMenuOpeningFcn'
+  se lance avant qu'il ne s'ouvre ; dans une UIFIGURE, sur un composant,
+  son second argument porte :
+     ContextObject           l'objet cliqué
+     InteractionInformation  Location et ScreenLocation, le point en
+                             pixels dans le parent et dans l'écran ; pour un
+                             UITABLE, Row, Column, DisplayRow,
+                             DisplayColumn, RowHeader et ColumnHeader ;
+                             pour un UITREE, Node et Level ; pour un
+                             UILISTBOX, Item
+
+  OPEN(CM,X,Y) l'ouvre par programme.
+
+  Exemple :
+     f = uifigure;
+     b = uibutton(f);
+     cm = uicontextmenu(f);
+     uimenu(cm, 'Text', 'Renommer');
+     uimenu(cm, 'Text', 'Effacer');
+     b.ContextMenu = cm;
+     get(cm.Children(1), 'Text')     % 'Effacer' : le dernier en tête
+     close(f)
+
+  Voir aussi UIMENU, OPEN, UIFIGURE, UITREE.
+```
+
+## `uidatepicker`
+
+```
+UIDATEPICKER Champ de date, et son calendrier.
+  H = UIDATEPICKER(PARENT) pose un champ de date dans PARENT (une
+  fenêtre UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans
+  parent, UIDATEPICKER crée une fenêtre UIFIGURE.
+  H = UIDATEPICKER(...,Nom,Valeur,...) le règle :
+     'Value'               la date choisie, un datetime ; NaT (par défaut)
+                           si aucune ne l'est. Son heure est oubliée.
+     'Limits'              [PREMIERE DERNIERE], les dates permises
+     'DisplayFormat'       l'écriture de la date, 'dd/MM/yyyy' par exemple
+     'DisabledDates'       des dates qu'on ne peut pas choisir, en ordre
+                           croissant ; NaT(0) les rend toutes
+     'DisabledDaysOfWeek'  des jours de la semaine, de 1 (dimanche) à 7,
+                           ou leurs noms anglais, {'F','Sa'} par exemple
+     'Placeholder'         le texte montré quand Value vaut NaT
+     'Editable'            'off' : le champ ne se tape plus
+
+  ValueChangedFcn est appelé quand l'utilisateur tape une autre date ou
+  la prend dans le calendrier : event.Value et event.PreviousValue.
+
+  Exemple :
+     f = uifigure;
+     d = uidatepicker(f, 'DisplayFormat', 'dd/MM/yyyy');
+     d.Value = datetime(2014, 4, 9);
+     char(d.Value)                   % '09/04/2014'
+     close(f)
+
+  Voir aussi UIFIGURE, UIEDITFIELD, UIDROPDOWN, DATETIME, NAT.
+```
+
 ## `uidropdown`
 
 ```
@@ -301,6 +635,9 @@ UIFIGURE Crée une fenêtre d'application.
   CLOSE ALL ne la ferme pas (CLOSE ALL FORCE, oui) : on la désigne par
   sa poignée. FINDALL trouve ses composants, FINDOBJ non.
 
+  Scrollable à 'on' y met des barres quand ce qu'elle porte dépasse en
+  haut ou à droite ; SCROLL la fait défiler.
+
   Sans bureau, la fenêtre et ses composants gardent leur état et se
   manient par programme ; rien ne s'affiche.
 
@@ -312,7 +649,7 @@ UIFIGURE Crée une fenêtre d'application.
      close(f)
 
   Voir aussi UIGRIDLAYOUT, UIBUTTON, UILABEL, UIEDITFIELD, UIAXES,
-  UIALERT, UIWAIT, FIGURE, CLOSE.
+  UIALERT, UIWAIT, SCROLL, FIGURE, CLOSE.
 ```
 
 ## `uigauge`
@@ -363,6 +700,9 @@ UIGRIDLAYOUT Grille qui range les composants.
   H.Layout.Row = 2 ; H.Layout.Column = [1 3] l'étale sur trois colonnes.
   Sa Position se lit, mais ne s'écrit pas.
 
+  Scrollable à 'on' lui donne des barres quand ses rangées ou ses colonnes
+  de taille fixe dépassent.
+
   Exemple :
      f = uifigure('Position', [100 100 320 120]);
      g = uigridlayout(f, [2 2]);
@@ -376,7 +716,37 @@ UIGRIDLAYOUT Grille qui range les composants.
      e.Position(3)                   % 190
      close(f)
 
-  Voir aussi UIFIGURE, UIPANEL, UITABGROUP, UIBUTTON, UILABEL.
+  Voir aussi UIFIGURE, UIPANEL, UITABGROUP, SCROLL, UIBUTTON, UILABEL.
+```
+
+## `uiknob`
+
+```
+UIKNOB Bouton rotatif.
+  H = UIKNOB(PARENT) pose un bouton rotatif gradué dans PARENT (une
+  fenêtre UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans
+  parent, UIKNOB crée une fenêtre UIFIGURE.
+  H = UIKNOB(PARENT,STYLE) en choisit la sorte : 'continuous' (par
+  défaut), ou 'discrete' pour un bouton à positions.
+  H = UIKNOB(...,Nom,Valeur,...) le règle :
+     gradué        'Value', 'Limits' ([0 100] par défaut), 'MajorTicks',
+                   'MajorTickLabels', 'MinorTicks'...
+     à positions   'Items' ({'Off','Low','Medium','High'} par défaut, deux
+                   au moins), 'ItemsData', 'Value', 'ValueIndex'
+
+  ValueChangedFcn est appelé quand l'utilisateur lâche le bouton, avec
+  Value et PreviousValue. ValueChangingFcn, du seul bouton gradué, l'est
+  pendant qu'il le tourne : event.Value porte la valeur de passage.
+
+  Exemple :
+     f = uifigure;
+     b = uiknob(f, 'Limits', [-10 10], 'Value', 5);
+     p = uiknob(f, 'discrete', 'Items', {'Froid', 'Tiède', 'Chaud'}, ...
+                'ItemsData', [32 80 212]);
+     p.Value                         % 32
+     close(f)
+
+  Voir aussi UIFIGURE, UISLIDER, UISWITCH, UIGAUGE, UISPINNER.
 ```
 
 ## `uilabel`
@@ -445,7 +815,45 @@ UILISTBOX Zone de liste.
      l.ValueIndex                    % [1 3]
      close(f)
 
-  Voir aussi UIFIGURE, UIDROPDOWN, UITABLE, UIGRIDLAYOUT.
+  Voir aussi UIFIGURE, UIDROPDOWN, UITABLE, ADDSTYLE, UIGRIDLAYOUT.
+```
+
+## `uimenu`
+
+```
+UIMENU Menu en haut d'une figure, ou ligne d'un menu.
+  M = UIMENU(PARENT) crée un menu. PARENT est une figure (FIGURE ou
+  UIFIGURE) : le menu va dans la barre en haut de sa fenêtre ; ou un autre
+  menu, ou un UICONTEXTMENU : c'est une de ses lignes. Sans parent, le
+  menu va dans la figure courante, créée s'il le faut.
+  M = UIMENU(...,Nom,Valeur,...) le règle :
+     'Text'             son texte ; « & » souligne la lettre qui suit, que
+                        l'on tape avec Alt, et « && » écrit un « & »
+     'MenuSelectedFcn'  ce qui se lance quand on le choisit ou le déplie
+     'Accelerator'      une lettre : Ctrl et elle choisissent la ligne ;
+                        sans effet en haut de la figure, ni sur un menu
+                        qui en porte d'autres
+     'Separator'        'on' : un trait au-dessus de la ligne
+     'Checked'          'on' : la ligne est cochée
+     'Enable', 'Visible', 'ForegroundColor', 'Tooltip'...
+
+  Children rend ses lignes, la dernière en tête ; l'écrire dans un autre
+  ordre les range autrement.
+
+  Le second argument de MenuSelectedFcn porte ContextObject et
+  InteractionInformation quand le menu contextuel s'est ouvert sur un
+  composant d'UIFIGURE : ce sont ceux d'UICONTEXTMENU.
+
+  Exemple :
+     f = uifigure;
+     fichier = uimenu(f, 'Text', '&Fichier');
+     ouvrir = uimenu(fichier, 'Text', '&Ouvrir', 'Accelerator', 'O');
+     fermer = uimenu(fichier, 'Text', '&Fermer', 'Separator', 'on', ...
+                     'MenuSelectedFcn', @(src, evt) close(f));
+     numel(fichier.Children)         % 2
+     close(f)
+
+  Voir aussi UICONTEXTMENU, UIFIGURE, FIGURE, UITREE.
 ```
 
 ## `uipanel`
@@ -480,7 +888,7 @@ UIPANEL Panneau qui groupe des composants.
      numel(p.Children)               % 1
      close(f)
 
-  Voir aussi UICONTROL, UIBUTTONGROUP, UIFIGURE, UITABLE, UIAXES, AXES.
+  Voir aussi UICONTROL, UIBUTTONGROUP, UIFIGURE, SCROLL, UIAXES, AXES.
 ```
 
 ## `uiradiobutton`
@@ -537,6 +945,8 @@ UISLIDER Curseur.
   H = UISLIDER(PARENT) pose un curseur dans PARENT (une fenêtre
   UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans parent,
   UISLIDER crée une fenêtre UIFIGURE.
+  H = UISLIDER(PARENT,'range') pose un curseur à deux pouces : Value est
+  alors un vecteur de deux nombres.
   H = UISLIDER(...,Nom,Valeur,...) le règle : 'Limits' ([0 100] par
   défaut), 'Value', 'Orientation' ('horizontal' ou 'vertical'), 'Step'
   (le pas), 'MajorTicks', 'MajorTickLabels', 'MinorTicks'...
@@ -549,17 +959,17 @@ UISLIDER Curseur.
   encore. ValueChangedFcn l'est quand il le lâche, avec Value et
   PreviousValue.
 
-  Le curseur à deux pouces (UISLIDER(PARENT,'range')) n'est pas encore
-  fait.
-
   Exemple :
      f = uifigure;
      s = uislider(f, 'Limits', [0 10], 'Value', 8);
      s.Limits = [0 5];
      s.Value                         % 5
+     r = uislider(f, 'range', 'Value', [20 70]);
+     r.Limits = [50 100];
+     r.Value                         % [50 70]
      close(f)
 
-  Voir aussi UIFIGURE, UISPINNER, UIEDITFIELD, UIGAUGE, UIGRIDLAYOUT.
+  Voir aussi UIFIGURE, UISPINNER, UIEDITFIELD, UIKNOB, UIGAUGE.
 ```
 
 ## `uispinner`
@@ -584,6 +994,29 @@ UISPINNER Champ de nombre à deux flèches.
      close(f)
 
   Voir aussi UIFIGURE, UIEDITFIELD, UISLIDER, UIGRIDLAYOUT.
+```
+
+## `uistyle`
+
+```
+UISTYLE Style pour une partie d'un tableau, d'un arbre ou d'une liste.
+  S = UISTYLE crée un style vide.
+  S = UISTYLE(Nom,Valeur,...) règle ses propriétés : 'BackgroundColor',
+  'FontColor', 'FontName', 'FontWeight' ('bold'), 'FontAngle' ('italic'),
+  'HorizontalAlignment', 'HorizontalClipping', 'Interpreter' ('tex',
+  'latex', 'html'), 'Icon' et 'IconAlignment'. ADDSTYLE pose ensuite S sur
+  un UITABLE, un UITREE, un UILISTBOX ou un UIDROPDOWN.
+
+  Un style posé passe devant les couleurs et la police du composant.
+
+  Exemple :
+     f = uifigure;
+     t = uitable(f, 'Data', magic(4));
+     s = uistyle('BackgroundColor', 'yellow', 'FontWeight', 'bold');
+     addStyle(t, s, 'column', 2)
+     close(f)
+
+  Voir aussi ADDSTYLE, REMOVESTYLE, UITABLE, UITREE, UILISTBOX.
 ```
 
 ## `uiswitch`
@@ -674,20 +1107,30 @@ UITABLE Tableau de données.
   H = UITABLE(...,Nom,Valeur,...) le règle : 'Data' (une matrice, une
   cellule ou une table), 'ColumnName', 'RowName', 'Position'...
 
-  ColumnName et RowName valent 'numbered' par défaut. Écrire Data
-  remplace tout le tableau.
+  ColumnName et RowName valent 'numbered' par défaut ; {} retire
+  l'en-tête. ColumnWidth vaut 'auto', 'fit', '1x', ou une cellule de ces
+  mots et de largeurs en pixels. Une table ne va que dans une UIFIGURE.
 
-  L'utilisateur ne peut pas encore changer une case à l'écran :
-  ColumnEditable et CellEditCallback se gardent sans effet.
+  ColumnEditable, un logique ou un par colonne, laisse l'utilisateur
+  corriger les cases : Data suit, puis CellEditCallback reçoit Indices,
+  PreviousData, EditData, NewData et Error. ColumnFormat donne l'aspect
+  d'une colonne : 'char', 'logical' (des cases à cocher), 'numeric', un nom
+  de FORMAT, ou une cellule de textes (un menu).
+
+  Selection est le choix de l'utilisateur : des cases [ligne colonne], ou
+  des lignes ou des colonnes selon SelectionType ('cell', 'row',
+  'column') ; Multiselect 'off' n'en laisse qu'une. SelectionChangedFcn et
+  CellSelectionCallback le suivent.
 
   Exemple :
      f = uifigure;
      t = uitable(f, 'Data', magic(3), 'ColumnName', {'a', 'b', 'c'});
      t.Data(1, 1)                    % 8
-     size(t.Data)                    % [3 3]
+     t.ColumnEditable = [true false false];
+     t.CellEditCallback = @(s, e) disp(e.NewData);
      close(f)
 
-  Voir aussi UIFIGURE, UILISTBOX, TABLE, UIGRIDLAYOUT.
+  Voir aussi UIFIGURE, UISTYLE, ADDSTYLE, UILISTBOX, TABLE, FORMAT.
 ```
 
 ## `uitextarea`
@@ -712,7 +1155,7 @@ UITEXTAREA Zone de texte à plusieurs lignes.
      numel(t.Value)                  % 2
      close(f)
 
-  Voir aussi UIFIGURE, UIEDITFIELD, UILABEL, UIGRIDLAYOUT.
+  Voir aussi UIFIGURE, UIEDITFIELD, SCROLL, UIGRIDLAYOUT.
 ```
 
 ## `uitogglebutton`
@@ -743,6 +1186,75 @@ UITOGGLEBUTTON Bouton bascule d'un groupe.
 
   Voir aussi UIBUTTONGROUP, UIRADIOBUTTON, UICHECKBOX, UIFIGURE,
   UICONTROL.
+```
+
+## `uitree`
+
+```
+UITREE Arbre, ou arbre à cases à cocher.
+  H = UITREE(PARENT) pose un arbre dans PARENT (une fenêtre UIFIGURE, un
+  UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans parent, UITREE crée une
+  fenêtre UIFIGURE. Ses nœuds se créent par UITREENODE.
+  H = UITREE(PARENT,'checkbox') pose un arbre dont chaque nœud a une case.
+  H = UITREE(...,Nom,Valeur,...) le règle : 'Position', 'Editable' (le
+  texte des nœuds se corrige sur place), 'Multiselect' (choisir plusieurs
+  nœuds, sauf dans un arbre à cases)...
+
+  SelectedNodes rend et règle les nœuds choisis ; CheckedNodes, les nœuds
+  cochés d'un arbre à cases. Cocher un nœud coche tout ce qu'il porte ; un
+  nœud dont tous les enfants sont cochés l'est aussi.
+
+  Les rappels, et ce que porte leur second argument :
+     SelectionChangedFcn     SelectedNodes, PreviousSelectedNodes
+     NodeExpandedFcn         Node, le nœud déplié
+     NodeCollapsedFcn        Node, le nœud replié
+     NodeTextChangedFcn      Node, Text, PreviousText
+     CheckedNodesChangedFcn  CheckedNodes, LeafCheckedNodes,
+                             ParentCheckedNodes, IndeterminateCheckedNodes,
+                             et les mêmes précédés de Previous
+     ClickedFcn, DoubleClickedFcn   InteractionInformation : Node, Level,
+                             Location, ScreenLocation
+
+  Exemple :
+     f = uifigure;
+     t = uitree(f, 'checkbox');
+     fruits = uitreenode(t, 'Text', 'Fruits');
+     pomme = uitreenode(fruits, 'Text', 'Pomme');
+     poire = uitreenode(fruits, 'Text', 'Poire');
+     expand(t)
+     t.CheckedNodes = [pomme poire];
+     numel(t.CheckedNodes)           % 3 : Fruits l'est aussi
+     close(f)
+
+  Voir aussi UITREENODE, EXPAND, COLLAPSE, MOVE, ADDSTYLE, UIFIGURE.
+```
+
+## `uitreenode`
+
+```
+UITREENODE Nœud d'un arbre.
+  H = UITREENODE(PARENT) ajoute un nœud à PARENT, un UITREE ou un autre
+  nœud, après ceux qu'il porte déjà. Sans parent, UITREENODE crée une
+  fenêtre et son arbre.
+  H = UITREENODE(PARENT,FRERE) le place juste après le nœud FRERE, et
+  H = UITREENODE(PARENT,FRERE,'before') juste avant.
+  H = UITREENODE(...,Nom,Valeur,...) le règle : 'Text', 'Icon' (un
+  fichier d'image), 'NodeData' (des données à soi, de toute sorte)...
+
+  Un nœud naît replié : EXPAND le déplie. Children rend ses nœuds dans
+  l'ordre où ils se présentent ; MOVE change cet ordre, et écrire Parent
+  change le nœud de place dans l'arbre.
+
+  Exemple :
+     f = uifigure;
+     t = uitree(f);
+     p = uitreenode(t, 'Text', 'Mesures');
+     a = uitreenode(p, 'Text', 'Essai 2', 'NodeData', [3 5]);
+     b = uitreenode(p, a, 'before', 'Text', 'Essai 1');
+     p.Children(1).Text              % 'Essai 1'
+     close(f)
+
+  Voir aussi UITREE, EXPAND, COLLAPSE, MOVE.
 ```
 
 ## `uiwait`

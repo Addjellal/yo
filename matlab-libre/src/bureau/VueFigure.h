@@ -39,6 +39,12 @@ public:
     // Les axes tels que le dernier dessin les a posés (pour les tests).
     const std::vector<matlibre::CadreAxe>& cadres() const { return cadres_; }
 
+    // L'axe sous le point, et la courbe à quelques pixels de lui ; nuls s'il
+    // n'y en a pas.
+    void objetSous(const QPointF& point, int& axe, int& serie) const;
+    // La figure attend des points (« ginput »).
+    bool saisie() const { return aFigure_ && figure_.figure.saisiePoints; }
+
 signals:
     void vueReglee(const ReglageVue& reglage);
     // Un mot pour la barre d'état : l'azimut et l'élévation pendant une
@@ -73,8 +79,6 @@ private:
     ReglageVue rectangle(const matlibre::CadreAxe& cadre, const QPointF& a,
                          const QPointF& b) const;
     void mettreCurseur();
-    // La figure attend des points (« ginput »).
-    bool saisie() const { return aFigure_ && figure_.figure.saisiePoints; }
     // Le point de « ginput » sous ce pixel, avec ce bouton.
     void saisir(const QPointF& point, int bouton);
     // Une bulle sur le point de courbe le plus proche du clic, s'il y en a.

@@ -19,6 +19,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "matlibre/Aleatoire.h"
@@ -37,6 +38,7 @@ struct EntreeNative {
 };
 
 struct Portee;
+struct Minuteries;
 
 // Les tâches d'ONCLEANUP. Un objet onCleanup porte un veilleur, que partagent
 // ses copies ; quand la dernière disparaît — la fonction se termine, la
@@ -99,6 +101,9 @@ struct Portee {
 };
 
 enum class Format { Court, Long, CourtE, LongE, CourtG, LongG, Hex, Rationnel, Plus, Banque };
+// Le format de nom NOM (« long g », « bank »...), sans casse ni blancs. Faux
+// si « format » ne le connaît pas.
+bool formatNomme(const std::string& nom, Format& format);
 
 struct Figure;  // Graphique.h
 
@@ -202,6 +207,11 @@ public:
     Portee& porteeBase() { return *piles_.front(); }
     const Portee& porteeNumero(int k) const { return *piles_[(std::size_t)k]; }
     Portee& porteeAppelante();
+    // Les mêmes, à rempiler telles quelles (GardePortee) : ce qui s'y
+    // exécute lit et écrit la vraie table.
+    std::shared_ptr<Portee> porteePartagee(bool base) {
+        return base || piles_.size() < 2 ? piles_.front() : piles_[piles_.size() - 2];
+    }
     bool existeVariable(const std::string& nom) const;
     const Valeur* trouverVariable(const std::string& nom) const;
     Valeur lireVariable(const std::string& nom) const;
@@ -594,6 +604,14 @@ public:
         bool levee = false;
     };
     std::vector<AttenteInterface> attentesInterface;
+    // Les objets « timer » qui n'ont pas été supprimés (Minuteries.cpp).
+    std::shared_ptr<Minuteries> minuteries;
+    // À faire une fois, juste avant le premier rappel que traiterRappels
+    // appelle ; rien si aucun n'est dû.
+    std::function<void()> avantRappel;
+    void annoncerRappel() {
+        if (const auto avant = std::exchange(avantRappel, nullptr)) avant();
+    }
     // Posés par le bureau, nuls dans la console. Le premier traite les
     // gestes en attente (« drawnow », « pause(0) ») ; le second attend en
     // les traitant, jusqu'à ce que FINI tienne ou que DELAI secondes

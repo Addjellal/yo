@@ -115,7 +115,7 @@ const char* classeDuGenre(GenreControle g) {
     return CLASSE_CONTROLE;
 }
 
-Valeur poigneeAxe(int figure, int axe, const char* classe = CLASSE_AXES) {
+Valeur poigneeAxe(int figure, int axe, const char* classe) {
     Valeur v = Valeur::structureVide();
     v.poserChamp("NumeroFigure", Valeur::scalaire(figure));
     v.poserChamp("NumeroAxe", Valeur::scalaire(axe));
@@ -438,8 +438,8 @@ const std::pair<const char*, const char*>* proprietesSimples(std::size_t& n) {
         {"KeyPressFcn", ""},     {"KeyReleaseFcn", ""},   {"ButtonDownFcn", ""},
         {"CreateFcn", ""},       {"FontAngle", "normal"}, {"FontUnits", "points"},
         {"HitTest", "on"},       {"FontName", ""},        {"ContextMenu", ""},
-        {"UIContextMenu", ""},   {"CData", ""},           {"BorderType", "line"},
-        {"BorderWidth", ""},     {"TitlePosition", "lefttop"}, {"HighlightColor", ""},
+        {"CData", ""},           {"BorderType", "line"},  {"BorderWidth", ""},
+        {"TitlePosition", "lefttop"}, {"HighlightColor", ""},
         {"ShadowColor", ""},     {"Clipping", "on"},      {"ListboxTop", ""},
         {"BorderColor", ""},     {"Scrollable", "off"},   {"AutoResizeChildren", "on"},
         {"SizeChangedFcn", ""}};
@@ -452,6 +452,8 @@ const char* nomSimple(const std::string& nom) {
     auto table = proprietesSimples(n);
     for (std::size_t k = 0; k < n; ++k)
         if (memeNom(nom, table[k].first)) return table[k].first;
+    // Le nom d'avant R2020a.
+    if (memeNom(nom, "UIContextMenu")) return "ContextMenu";
     return nullptr;
 }
 
@@ -574,6 +576,7 @@ bool lireControle(Interpreteur& it, const Figure& f, const Controle& c,
             auto a = vals->autres.find(simple);
             if (a != vals->autres.end()) { sortie = a->second; return true; }
         }
+        if (std::string(simple) == "ContextMenu") { sortie = poigneeVide(); return true; }
         if (std::string(simple) == "ListboxTop") { sortie = Valeur::scalaire(1); return true; }
         if (std::string(simple) == "FontUnits" && f.application) {
             sortie = Valeur::texte("pixels");
@@ -647,7 +650,7 @@ void changerParent(Figure& f, Controle& c, const Valeur& v) {
         nouveau = 0;
     else if (estPoigneeControle(p) && (int)p.champ("NumeroFigure").scal() == f.numero) {
         const Controle* cible = trouverControle(f, (int)p.champ("NumeroControle").scal());
-        if (cible && estConteneur(cible->genre)) nouveau = cible->identifiant;
+        if (cible && peutPorter(cible->genre)) nouveau = cible->identifiant;
     }
     if (nouveau < 0)
         erreur("MATLAB:hg:InvalidProperty",
@@ -679,6 +682,7 @@ void changerParent(Figure& f, Controle& c, const Valeur& v) {
                         break;
                     }
         }
+    const int quitte = c.parent;
     c.parent = nouveau;
     if (Controle* groupe = trouverControle(f, nouveau))
         if (groupe->genre == GenreControle::GroupeBoutons && estBouton(c.genre)) {
@@ -688,6 +692,7 @@ void changerParent(Figure& f, Controle& c, const Valeur& v) {
             else c.valeur = {c.minimum};
         }
     accueillirApp(f, c.identifiant);
+    if (c.genre == GenreControle::AppNoeud) departNoeud(f, quitte);
 }
 
 void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::string& nom,
@@ -788,7 +793,13 @@ void ecrireControle(Interpreteur& it, Figure& f, int identifiant, const std::str
     if (const char* simple = nomSimple(nom)) {
         if (std::string(simple).find("Fcn") != std::string::npos)
             vals.autres[simple] = rappelOuErreur(v, simple);
-        else
+        else if (memeNom(simple, "ContextMenu")) {
+            vals.autres[simple] = menuContexteOuErreur(v);
+            c->app.menuContexte = !vals.autres[simple].estVide();
+        } else if (memeNom(simple, "Scrollable")) {
+            c->app.defilement.permis = lireMarche(v, simple);
+            vals.autres[simple] = marche(c->app.defilement.permis);
+        } else
             vals.autres[simple] = v;
         return;
     }
@@ -903,7 +914,9 @@ const char* proprieteFigureInterface(const std::string& nom) {
         "WindowScrollWheelFcn", "DeleteFcn", "CreateFcn", "HandleVisibility",
         "IntegerHandle", "Resize", "ResizeFcn", "SizeChangedFcn", "MenuBar", "ToolBar",
         "Pointer", "DockControls", "ButtonDownFcn", "Interruptible", "BusyAction",
-        "Scrollable", "AutoResizeChildren", "Icon", "ContextMenu", "WindowState"};
+        "Scrollable", "AutoResizeChildren", "Icon", "ContextMenu", "WindowState",
+        "CurrentObject"};
+    if (memeNom(nom, "UIContextMenu")) return "ContextMenu";
     for (const char* n : noms)
         if (memeNom(nom, n)) return n;
     return nullptr;
@@ -944,6 +957,10 @@ bool lireFigureInterface(Figure& f, const std::string& nom, Valeur& sortie) {
             return true;
         }
     }
+    if (n == "ContextMenu" || n == "CurrentObject") {
+        sortie = poigneeVide();
+        return true;
+    }
     // « 'on' [...] is the default for figures created using the uifigure
     // function », 'off' pour celles de figure (page Figure).
     if (n == "AutoResizeChildren") sortie = Valeur::texte(f.application ? "on" : "off");
@@ -958,7 +975,23 @@ bool ecrireFigureInterface(Figure& f, const std::string& nom, const Valeur& v) {
     ValeursInterface& vals = valeursDe(f);
     if (n == "SelectionType")
         erreur("MATLAB:hg:propswch:PropertyReadOnly",
-               "Unable to set the 'SelectionType' property: it is read-only.");
+               "Unable to set the '" + n + "' property: it is read-only.");
+    if (n == "CurrentObject") {
+        // « Current object, specified as a child object of the figure ».
+        const bool objet = v.classe == Classe::Objet && v.nelem() == 1 &&
+                           v.aChamp("NumeroFigure") &&
+                           (int)v.champ("NumeroFigure").scal() == f.numero;
+        if (!objet && v.nelem() != 0)
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Invalid value for 'CurrentObject' property: specify a child object of the "
+                   "figure.");
+        vals.autres[n] = objet ? v : poigneeVide();
+        return true;
+    }
+    if (n == "ContextMenu") {
+        vals.autres[n] = menuContexteOuErreur(v);
+        return true;
+    }
     if (n == "CloseRequestFcn") {
         vals.rappelFermeture = rappelOuErreur(v, n);
         f.fermetureGeree = !(v.estTexte() && v.versTexte() == "closereq");
@@ -987,6 +1020,11 @@ bool ecrireFigureInterface(Figure& f, const std::string& nom, const Valeur& v) {
         vals.autres[n] = Valeur::texte(t);
         return true;
     }
+    if (n == "Scrollable") {
+        f.defilement.permis = lireMarche(v, n);
+        vals.autres[n] = marche(f.defilement.permis);
+        return true;
+    }
     vals.autres[n] = v;
     return true;
 }
@@ -1013,6 +1051,12 @@ std::vector<std::pair<int, int>> rangerEnfants(const Figure& f, int conteneur) {
             enfants.push_back({c.identifiant, 1});
     std::sort(enfants.begin(), enfants.end(),
               [](const auto& a, const auto& b) { return a.first > b.first; });
+    // Les menus d'un menu ont l'ordre qu'on leur donne (page Menu, Children).
+    const Controle* porteur = conteneur ? trouverControle(f, conteneur) : nullptr;
+    if (porteur && estMenu(porteur->genre))
+        std::stable_sort(enfants.begin(), enfants.end(), [&](const auto& a, const auto& b) {
+            return trouverControle(f, a.first)->app.rang > trouverControle(f, b.first)->app.rang;
+        });
     return enfants;
 }
 
@@ -1036,6 +1080,7 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
     std::shared_ptr<Figure> f = trouve->second;
     const Controle* c = trouverControle(*f, identifiant);
     if (!c) return;
+    trouverControle(*f, identifiant)->app.suppression = true;
     // Les enfants d'abord, du plus récent au plus ancien.
     std::vector<int> enfants;
     for (const auto& e : f->controles)
@@ -1045,7 +1090,7 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
     std::vector<Valeur> axes;
     for (const auto& a : f->axes)
         if (a && !a->mosaique && a->conteneur == identifiant)
-            axes.push_back(poigneeAxe(numeroFigure, a->identifiant));
+            axes.push_back(poigneeAxe(numeroFigure, a->identifiant, CLASSE_AXES));
     for (const auto& t : f->titresCommuns)
         if (t && t->conteneur == identifiant)
             axes.push_back(poigneeAxe(numeroFigure, t->identifiant, CLASSE_TITRE_COMMUN));
@@ -1079,6 +1124,7 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
             liste.erase(liste.begin() + (long)k);
             if (Controle* p = parent ? trouverControle(*encore->second, parent) : nullptr) {
                 ++p->revision;
+                if (estDansArbre(p->genre)) departNoeud(*encore->second, parent);
                 if (p->selection == identifiant) p->selection = 0;
                 if (p->genre == GenreControle::AppOnglets && p->selection == 0)
                     for (const auto& c2 : liste)
@@ -1207,6 +1253,20 @@ void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
         prendreTaille(it, f, e);
         return;
     }
+    if (e.action == "context") {
+        executerClicDroit(it, f, e);
+        return;
+    }
+    if (e.action == "scroll") {
+        // La barre d'un conteneur : aucun rappel, seule sa position change.
+        Controle* c = e.controle ? trouverControle(*f, e.controle) : nullptr;
+        if (e.valeur.size() == 2 && (c || !e.controle)) {
+            EtatDefilement& d = c ? c->app.defilement : f->defilement;
+            d.x = e.valeur[0];
+            d.y = e.valeur[1];
+        }
+        return;
+    }
     Controle* c = trouverControle(*f, e.controle);
     // Un contrôle effacé entre le geste et son traitement, ou rendu
     // inopérant : le geste se perd, comme dans MATLAB.
@@ -1216,6 +1276,7 @@ void executerEvenementControle(Interpreteur& it, const EvenementControle& e) {
         return;
     }
     f->typeSelection = e.doubleClic ? "open" : "normal";
+    valeursDe(*f).autres["CurrentObject"] = poigneeControle(e.figure, *c);
     if (e.aTexte) {
         // Le texte d'un champ : une ligne est une chaîne, plusieurs une
         // cellule en colonne.
@@ -1333,7 +1394,7 @@ bool lireParent(Interpreteur& it, const Valeur& v, std::shared_ptr<Figure>& f, i
     }
     if (estPoigneeControle(v)) {
         Designe d = designe(it, v);
-        if (!estConteneur(d.controle->genre))
+        if (!peutPorter(d.controle->genre))
             erreur("MATLAB:hg:InvalidParent",
                    "A UIControl cannot be the parent of another component.");
         f = d.figure;
@@ -1522,14 +1583,22 @@ void descendantsCadre(const Figure& f, int identifiant, int profondeur,
 // Ceux du conteneur CONTENEUR, ou de la figure s'il est nul.
 void descendantsConteneur(const Figure& f, int conteneur, int profondeur,
                           std::vector<Valeur>& sortie) {
-    if (profondeur == 0) return;
+    if (profondeur <= 0) return;
+    const Controle* porteur = conteneur ? trouverControle(f, conteneur) : nullptr;
+    if (porteur && estDansArbre(porteur->genre)) {
+        // Les nœuds d'un arbre viennent niveau après niveau, comme les rend
+        // findall (page CheckBoxTree, CheckedNodesChangedData).
+        for (int id : descendantsArbre(f, conteneur, profondeur))
+            sortie.push_back(poigneeControle(f.numero, *trouverControle(f, id)));
+        return;
+    }
     for (const auto& e : rangerEnfants(f, conteneur)) {
         const Controle* c = e.second ? trouverControle(f, e.first) : nullptr;
         sortie.push_back(c ? poigneeControle(f.numero, *c)
                            : poigneeAxe(f.numero, e.first, classeAxes(f, e.first)));
         if (!c || c->genre == GenreControle::AppAxes)
             descendantsCadre(f, e.first, profondeur - 1, sortie);
-        if (c && estConteneur(c->genre))
+        if (c && peutPorter(c->genre))
             descendantsConteneur(f, c->identifiant, profondeur - 1, sortie);
     }
 }
@@ -1585,7 +1654,7 @@ FONCTION(fnDescendants) {
             if (f == it.figures.end() || !f->second) continue;
             const Controle* c = trouverControle(*f->second,
                                                 (int)p.champ("NumeroControle").scal());
-            if (c && estConteneur(c->genre))
+            if (c && peutPorter(c->genre))
                 descendantsConteneur(*f->second, c->identifiant, profondeur, sortie);
         } else if ((estClasseAxes(p.nomObjet) || estPoigneeMosaique(p)) &&
                    !p.aChamp("NumeroSerie")) {
@@ -1660,8 +1729,24 @@ FONCTION(fnProprieteEgale) {
 
 FONCTION(fnDeclencherControle) {
     (void)nargout;
-    exigerArguments(args, 1, 3, "matlibre_declencher_controle");
+    exigerArguments(args, 1, 4, "matlibre_declencher_controle");
     Valeur p = args[0].classe == Classe::Objet ? elementPoignee(args[0], 0) : args[0];
+    if (args.size() > 1 && p.classe == Classe::Objet && p.aChamp("NumeroFigure") &&
+        args[1].estTexte() && args[1].versTexte() == "context") {
+        // Un clic droit : sur n'importe quel objet, figure et courbe comprises.
+        executerEvenementControle(it, gesteClicDroit(it, p, {args.begin() + 2, args.end()}));
+        return {};
+    }
+    if (args.size() == 3 && args[1].estTexte() && args[1].versTexte() == "scroll") {
+        // La barre de défilement d'un conteneur, poussée jusqu'en [x y].
+        EvenementControle e;
+        e.figure = (int)p.champ("NumeroFigure").scal();
+        e.controle = p.aChamp("NumeroControle") ? (int)p.champ("NumeroControle").scal() : 0;
+        e.action = "scroll";
+        e.valeur = vecteur(args[2], "Value");
+        executerEvenementControle(it, e);
+        return {};
+    }
     if (estPoigneeFigure(p)) {
         // La réponse à la boîte d'uialert ou d'uiconfirm que la figure montre.
         const auto f = figureDuNumero(it, (int)p.champ("NumeroFigure").scal());
@@ -1756,7 +1841,13 @@ bool lireInterface(Interpreteur& it, const Valeur& p, const std::string& nom,
             sortie = enfantsDuConteneur(*f->second, 0);
             return true;
         }
-        return lireFigureInterface(*f->second, nom, sortie);
+        if (!lireFigureInterface(*f->second, nom, sortie)) return false;
+        // L'objet courant a pu être supprimé depuis le clic.
+        if (memeNom(nom, "CurrentObject") && sortie.nelem() == 1) {
+            const auto la = it.appeler("isgraphics", {sortie}, 1);
+            if (la.empty() || !la[0].vrai()) sortie = poigneeVide();
+        }
+        return true;
     }
     return false;
 }
@@ -1970,7 +2061,7 @@ FONCTION(fnDrawnow) {
     const bool sansRappels = !args.empty() && (args[0].estTexte() || args[0].estChaine()) &&
                              minuscules(args[0].versTexte()).find("nocallbacks") !=
                                  std::string::npos;
-    if (!sansRappels) traiterLiaisons(it);
+    if (!sansRappels) traiterRappels(it);
     if (!sansRappels && it.crochetTraiterEvenements) it.crochetTraiterEvenements(it);
     return r;
 }
@@ -1983,6 +2074,20 @@ std::chrono::steady_clock::time_point apres(std::chrono::steady_clock::time_poin
                        std::chrono::duration<double>(std::min(delai, 3.2e7)));
 }
 
+// Dort jusqu'au prochain rappel, 50 ms au plus — un Ctrl-C se voit entre
+// deux sommes. Rend faux passé FIN. Ce que le programme a écrit paraît
+// d'abord : la console garde sa sortie dans un tampon, et « disp(k), pause(1) »
+// dans une boucle ne montrait rien avant la fin.
+bool sommeiller(Interpreteur& it, std::chrono::steady_clock::time_point fin) {
+    const auto maintenant = std::chrono::steady_clock::now();
+    if (maintenant >= fin) return false;
+    it.sortiePrincipale().flush();
+    const auto reveil = std::min({fin, maintenant + std::chrono::milliseconds(50),
+                                  prochainRappel(it, std::chrono::milliseconds(5))});
+    if (reveil > maintenant) std::this_thread::sleep_for(reveil - maintenant);
+    return true;
+}
+
 // pause : au bureau, l'attente traite les gestes, comme dans MATLAB ; en
 // console, elle dort par tranches, pour qu'un Ctrl-C l'interrompe.
 FONCTION(fnPause) {
@@ -1993,25 +2098,19 @@ FONCTION(fnPause) {
     const auto debut = std::chrono::steady_clock::now();
     if (it.crochetAttenteInterface) {
         if (s == 0) {
-            traiterLiaisons(it);
+            traiterRappels(it);
             if (it.crochetTraiterEvenements) it.crochetTraiterEvenements(it);
         } else {
             it.crochetAttenteInterface(it, [] { return false; }, s);
         }
         return {};
     }
-    if (s >= 3600 && !liaisonsASuivre(it)) return precedentPause(it, args, nargout);
+    if (s >= 3600 && !rappelsASuivre(it)) return precedentPause(it, args, nargout);
     const auto fin = apres(debut, s);
-    for (;;) {
+    do {
         verifierInterruption();
-        const bool liaisons = liaisonsASuivre(it);
-        if (liaisons) traiterLiaisons(it, fin);
-        const auto reste = fin - std::chrono::steady_clock::now();
-        if (reste <= std::chrono::steady_clock::duration::zero()) break;
-        const std::chrono::steady_clock::duration tranche =
-            std::chrono::milliseconds(liaisons ? 5 : 50);
-        std::this_thread::sleep_for(reste < tranche ? reste : tranche);
-    }
+        traiterRappels(it, fin);
+    } while (sommeiller(it, fin));
     return {};
 }
 
@@ -2103,11 +2202,8 @@ void dormir(Interpreteur& it, double delai, const std::function<bool()>& fini) {
     const auto fin = apres(std::chrono::steady_clock::now(), delai);
     while (!fini()) {
         verifierInterruption();
-        if (traiterLiaisons(it, fin) && fini()) break;
-        const auto reste = fin - std::chrono::steady_clock::now();
-        if (reste <= std::chrono::steady_clock::duration::zero()) break;
-        const std::chrono::steady_clock::duration tranche = std::chrono::milliseconds(50);
-        std::this_thread::sleep_for(reste < tranche ? reste : tranche);
+        if (traiterRappels(it, fin) && fini()) break;
+        if (!sommeiller(it, fin)) break;
     }
 }
 
@@ -2501,7 +2597,10 @@ bool vueControle(Interpreteur& it, const Valeur& objet, Valeur& vue) {
         if (objet.nomObjet == CLASSE_GRAPHIQUE) return false;
         vue = Valeur::structureVide();
         vue.classe = Classe::Objet;
-        vue.nomObjet = "UIControl";
+        // Des composants d'application se nomment par leur classe.
+        const std::size_t point = objet.nomObjet.rfind('.');
+        vue.nomObjet = objet.nomObjet == CLASSE_CONTROLE || point == std::string::npos
+                           ? "UIControl" : objet.nomObjet.substr(point + 1);
         vue.dims = objet.dims;
         return true;
     }

@@ -18,6 +18,6 @@ function h = uitextarea(varargin)
 %      numel(t.Value)                  % 2
 %      close(f)
 %
-%   Voir aussi UIFIGURE, UIEDITFIELD, UILABEL, UIGRIDLAYOUT.
+%   Voir aussi UIFIGURE, UIEDITFIELD, SCROLL, UIGRIDLAYOUT.
     h = matlibre_uicomposant('uitextarea', varargin{:});
 end

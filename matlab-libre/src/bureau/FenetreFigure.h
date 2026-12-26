@@ -14,6 +14,8 @@ class QTimer;
 #include "VueFigure.h"
 
 class CoucheControles;
+class MenusFigure;
+class QMenu;
 
 class FenetreFigure : public QMainWindow {
     Q_OBJECT
@@ -24,6 +26,7 @@ public:
     int numero() const { return numero_; }
     VueFigure* vue() const { return vue_; }
     CoucheControles* controles() const { return couche_; }
+    MenusFigure* menus() const { return menus_; }
 
 signals:
     void fermee(int numero);
@@ -51,6 +54,10 @@ private:
     int numero_;
     VueFigure* vue_;
     CoucheControles* couche_;
+    // Les menus du programme, et celui d'office, que MenuBar montre.
+    MenusFigure* menus_;
+    QMenu* fichier_;
+    void poserMenus(const matlibre::Figure& f);
     VueFigure::Outil outil_ = VueFigure::Outil::Aucun;   // celui qui est coché
     QToolBar* barre_ = nullptr;
     QToolBar* outils_ = nullptr;

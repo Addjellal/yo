@@ -1,6 +1,8 @@
 // WidgetsApp.cpp — les widgets propres aux fenêtres d'application.
 #include "WidgetsApp.h"
 
+#include "PinceauStyle.h"
+
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -9,13 +11,18 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QStyle>
 #include <QSignalBlocker>
+#include <QStyleOptionViewItem>
 #include <QTabBar>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
+#include <set>
 
 #include "matlibre/Controles.h"
 
@@ -67,7 +74,10 @@ QColor couleurApp(const std::string& hex, const QColor& defaut) {
 // --- le curseur ------------------------------------------------------------
 
 void CurseurApp::surChangement() {
-    if (!tenu_) valeur_ = c_.valeur.empty() ? c_.minimum : c_.valeur[0];
+    if (tenu()) return;
+    pouces_ = c_.valeur.empty() ? std::vector<double>{c_.minimum} : c_.valeur;
+    std::sort(pouces_.begin(), pouces_.end());
+    dernier_ = std::min(dernier_, (int)pouces_.size() - 1);
 }
 
 QPointF CurseurApp::point(double v) const {
@@ -92,11 +102,11 @@ void CurseurApp::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setFont(policeApp(c_));
-    const QPointF debut = point(c_.minimum), fin = point(c_.maximum), ici = point(valeur_);
+    const QPointF debut = point(c_.minimum), fin = point(c_.maximum);
     p.setPen(QPen(CLAIR, 3, Qt::SolidLine, Qt::RoundCap));
     p.drawLine(debut, fin);
     p.setPen(QPen(isEnabled() ? BLEU : GRIS, 3, Qt::SolidLine, Qt::RoundCap));
-    p.drawLine(debut, ici);
+    p.drawLine(pouces_.size() > 1 ? point(pouces_[0]) : debut, point(pouces_.back()));
     const QColor noir = encre(this, c_);
     auto trait = [&](double v, double longueur) {
         const QPointF q = point(v);
@@ -121,32 +131,52 @@ void CurseurApp::paintEvent(QPaintEvent*) {
     }
     p.setPen(QPen(hasFocus() ? BLEU : GRIS, 1));
     p.setBrush(isEnabled() ? Qt::white : CLAIR);
-    p.drawEllipse(ici, 7, 7);
+    for (double v : pouces_) p.drawEllipse(point(v), 7, 7);
+}
+
+bool CurseurApp::mener(int k, double v) {
+    if (k > 0) v = std::max(v, pouces_[(std::size_t)k - 1]);
+    if (k + 1 < (int)pouces_.size()) v = std::min(v, pouces_[(std::size_t)k + 1]);
+    if (pouces_[(std::size_t)k] == v) return false;
+    pouces_[(std::size_t)k] = v;
+    update();
+    return true;
 }
 
 void CurseurApp::mousePressEvent(QMouseEvent* e) {
     if (e->button() != Qt::LeftButton) return;
-    tenu_ = true;
-    valeur_ = valeurSous(e->position());
-    update();
-    emit change(valeur_, true);
+    const double v = valeurSous(e->position());
+    // Le pouce le plus proche ; quand ils se touchent, celui qui peut y aller.
+    int k = 0;
+    for (int j = 1; j < (int)pouces_.size(); ++j) {
+        const double a = std::fabs(v - pouces_[(std::size_t)k]),
+                     b = std::fabs(v - pouces_[(std::size_t)j]);
+        if (b < a || (b == a && v > pouces_[(std::size_t)j])) k = j;
+    }
+    tenu_ = dernier_ = k;
+    if (mener(k, v)) emit change(pouces_, true);
+    // Sur deux pouces confondus, c'est le mouvement qui dira lequel part.
+    hesite_ = pouces_.size() > 1 && pouces_[0] == pouces_[1] && v == pouces_[0];
+}
+
+bool CurseurApp::tirer(double v) {
+    if (hesite_ && v != pouces_[0]) {
+        tenu_ = dernier_ = v > pouces_[0] ? 1 : 0;
+        hesite_ = false;
+    }
+    return mener(tenu_, v);
 }
 
 void CurseurApp::mouseMoveEvent(QMouseEvent* e) {
-    if (!tenu_) return;
-    const double v = valeurSous(e->position());
-    if (v == valeur_) return;
-    valeur_ = v;
-    update();
-    emit change(valeur_, true);
+    if (tenu() && tirer(valeurSous(e->position()))) emit change(pouces_, true);
 }
 
 void CurseurApp::mouseReleaseEvent(QMouseEvent* e) {
-    if (!tenu_ || e->button() != Qt::LeftButton) return;
-    tenu_ = false;
-    valeur_ = valeurSous(e->position());
-    update();
-    emit change(valeur_, false);
+    if (!tenu() || e->button() != Qt::LeftButton) return;
+    tirer(valeurSous(e->position()));
+    tenu_ = -1;
+    hesite_ = false;
+    emit change(pouces_, false);
 }
 
 void CurseurApp::keyPressEvent(QKeyEvent* e) {
@@ -159,12 +189,162 @@ void CurseurApp::keyPressEvent(QKeyEvent* e) {
     }
     // Un pas de Step ; un centième de l'étendue quand il est automatique,
     // sinon une flèche ne se verrait pas.
+    if (pouces_.size() > 1 && pouces_[0] == pouces_[1]) dernier_ = sens > 0 ? 1 : 0;
     const double pas = c_.app.pasManuel ? c_.app.pas : (c_.maximum - c_.minimum) / 100;
-    const double v = accrocher(c_, valeur_ + sens * pas);
-    if (v == valeur_) return;
+    if (mener(dernier_, accrocher(c_, pouces_[(std::size_t)dernier_] + sens * pas)))
+        emit change(pouces_, false);
+}
+
+// --- le bouton rotatif -------------------------------------------------------
+
+namespace {
+
+const double DEPART = 225, ARRIVEE = -45;   // le bas à gauche, le bas à droite
+
+}  // namespace
+
+std::size_t MoletteApp::nombre() const {
+    return c_.app.presents < 0 ? c_.chaine.size()
+                               : std::min(c_.chaine.size(), (std::size_t)c_.app.presents);
+}
+
+QMargins MoletteApp::debord(const Controle& c) {
+    const QFontMetrics m(policeApp(c));
+    int large = 0;
+    for (const auto& t : c.genre == GenreControle::AppSelecteur ? c.chaine
+                                                                : c.app.etiquettesGraduations)
+        large = std::max(large, m.horizontalAdvance(QString::fromStdString(t)));
+    return QMargins(large + 14, m.height() + 10, large + 14, m.height() + 10);
+}
+
+QRectF MoletteApp::corps() const {
+    const QRectF zone = QRectF(rect()).marginsRemoved(QMarginsF(debord(c_)));
+    const double d = std::max(10.0, std::min(zone.width(), zone.height()));
+    return QRectF(zone.center().x() - d / 2, zone.center().y() - d / 2, d, d);
+}
+
+double MoletteApp::angle(double v) const {
+    const double t = positions() ? (nombre() < 2 ? 0 : (v - 1) / ((double)nombre() - 1))
+                                 : fraction(c_, v);
+    return DEPART + t * (ARRIVEE - DEPART);
+}
+
+QPointF MoletteApp::point(double v) const {
+    const double a = angle(v) * PI / 180, r = corps().width() / 2 - 6;
+    return corps().center() + QPointF(r * std::cos(a), -r * std::sin(a));
+}
+
+double MoletteApp::angleSous(const QPointF& p) const {
+    const QPointF d = p - corps().center();
+    const double a = std::atan2(-d.y(), d.x()) * 180 / PI;
+    return a < -90 ? a + 360 : a;
+}
+
+double MoletteApp::valeurSous(const QPointF& p) const {
+    // Le secteur vide, en bas, se partage entre les deux bouts.
+    const double a = angleSous(p);
+    const double t = std::min(1.0, std::max(0.0, (DEPART - a) / (DEPART - ARRIVEE)));
+    if (positions()) return 1 + std::floor(t * ((double)nombre() - 1) + 0.5);
+    return accrocher(c_, c_.minimum + t * (c_.maximum - c_.minimum));
+}
+
+void MoletteApp::surChangement() {
+    if (!tenu_) valeur_ = c_.valeur.empty() ? c_.minimum : c_.valeur[0];
+}
+
+void MoletteApp::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setFont(policeApp(c_));
+    const QFontMetricsF m(p.font());
+    const QRectF rond = corps();
+    const double rayon = rond.width() / 2;
+    const QColor noir = encre(this, c_);
+    auto sur = [&](double v, double r) {
+        const double a = angle(v) * PI / 180;
+        return rond.center() + QPointF(r * std::cos(a), -r * std::sin(a));
+    };
+    auto trait = [&](double v, double longueur) {
+        p.setPen(QPen(noir, 1));
+        p.drawLine(sur(v, rayon + 3), sur(v, rayon + 3 + longueur));
+    };
+    // Le texte s'appuie sur le bout de son trait, du côté où il s'éloigne.
+    auto ecrire = [&](double v, const QString& t) {
+        const double a = angle(v) * PI / 180, l = m.horizontalAdvance(t), h = m.height();
+        const QPointF q = sur(v, rayon + 11);
+        const QPointF centre(q.x() + std::cos(a) * l / 2, q.y() - std::sin(a) * h / 3);
+        p.drawText(QRectF(centre.x() - l / 2 - 1, centre.y() - h / 2, l + 2, h),
+                   Qt::AlignCenter, t);
+    };
+    if (positions()) {
+        for (std::size_t k = 0; k < nombre(); ++k) {
+            trait((double)k + 1, 6);
+            ecrire((double)k + 1, texteRang(c_.chaine, k));
+        }
+    } else {
+        auto dedans = [&](double v) { return v >= c_.minimum && v <= c_.maximum; };
+        for (double v : c_.app.petitesGraduations)
+            if (dedans(v)) trait(v, 3);
+        for (std::size_t k = 0; k < c_.app.graduations.size(); ++k) {
+            if (!dedans(c_.app.graduations[k])) continue;
+            trait(c_.app.graduations[k], 6);
+            ecrire(c_.app.graduations[k], texteRang(c_.app.etiquettesGraduations, k));
+        }
+    }
+    p.setPen(QPen(hasFocus() ? BLEU : GRIS, 1));
+    QRadialGradient fond(rond.center() - QPointF(rayon / 3, rayon / 3), 1.6 * rayon);
+    fond.setColorAt(0, Qt::white);
+    fond.setColorAt(1, CLAIR);
+    p.setBrush(isEnabled() ? QBrush(fond) : QBrush(QColor(230, 230, 230)));
+    p.drawEllipse(rond.adjusted(0.5, 0.5, -0.5, -0.5));
+    p.setPen(QPen(isEnabled() ? BLEU : GRIS, 3, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(sur(valeur_, rayon * 0.45), sur(valeur_, rayon - 5));
+}
+
+void MoletteApp::tourner(double v, bool enCours) {
     valeur_ = v;
     update();
-    emit change(valeur_, false);
+    // Les positions n'ont pas de ValueChangingFcn.
+    if (!enCours || !positions()) emit change(v, enCours);
+}
+
+void MoletteApp::mousePressEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton) return;
+    tenu_ = true;
+    tenuA_ = angleSous(e->position());
+    const double v = valeurSous(e->position());
+    if (v != valeur_) tourner(v, true);
+}
+
+void MoletteApp::mouseMoveEvent(QMouseEvent* e) {
+    if (!tenu_) return;
+    // Le bouton bute à ses deux bouts : il ne saute pas de l'un à l'autre par
+    // le bas. C'est la main qui compte : deux positions sont à 270 degrés.
+    const double a = angleSous(e->position());
+    if (std::fabs(a - tenuA_) > 180) return;
+    tenuA_ = a;
+    const double v = valeurSous(e->position());
+    if (v != valeur_) tourner(v, true);
+}
+
+void MoletteApp::mouseReleaseEvent(QMouseEvent* e) {
+    if (!tenu_ || e->button() != Qt::LeftButton) return;
+    tenu_ = false;
+    tourner(valeur_, false);
+}
+
+void MoletteApp::keyPressEvent(QKeyEvent* e) {
+    int sens = 0;
+    if (e->key() == Qt::Key_Right || e->key() == Qt::Key_Up) sens = 1;
+    if (e->key() == Qt::Key_Left || e->key() == Qt::Key_Down) sens = -1;
+    if (!sens) {
+        QWidget::keyPressEvent(e);
+        return;
+    }
+    const double v = positions()
+                         ? std::min(std::max(valeur_ + sens, 1.0), (double)nombre())
+                         : accrocher(c_, valeur_ + sens * (c_.maximum - c_.minimum) / 100);
+    if (v != valeur_) tourner(v, false);
 }
 
 // --- l'interrupteur --------------------------------------------------------
@@ -500,6 +680,197 @@ QAbstractSpinBox::StepEnabled ToupieApp::stepEnabled() const {
     if (v < c_.maximum) e |= StepUpEnabled;
     if (v > c_.minimum) e |= StepDownEnabled;
     return e;
+}
+
+// --- uitree -------------------------------------------------------------------
+
+namespace {
+
+const int NOEUD = Qt::UserRole;
+
+// Les styles de chaque nœud. ORDRE donne un parent avant ses enfants.
+std::map<int, StyleApp> stylesNoeuds(const Controle& arbre,
+                                     const std::vector<const Controle*>& ordre) {
+    std::map<int, StyleApp> sortie;
+    std::map<int, int> niveaux = {{arbre.identifiant, 0}};
+    for (const Controle* n : ordre) niveaux[n->identifiant] = niveaux[n->parent] + 1;
+    for (const StylePose& p : arbre.app.styles) {
+        std::set<int> vises(p.indices.begin(), p.indices.end());
+        StyleApp s = p.style;
+        if (p.cible != "tree") s.coupe.clear();   // sans effet sur une partie
+        for (const Controle* n : ordre) {
+            if (p.cible == "subtree" && vises.count(n->parent)) vises.insert(n->identifiant);
+            if (p.cible == "tree" ||
+                vises.count(p.cible == "level" ? niveaux[n->identifiant] : n->identifiant))
+                poserDessus(sortie[n->identifiant], s);
+        }
+    }
+    return sortie;
+}
+
+
+}  // namespace
+
+ArbreApp::ArbreApp(QWidget* parent) : QTreeWidget(parent) {
+    setColumnCount(1);
+    setHeaderHidden(true);
+    setUniformRowHeights(false);
+    pinceau_ = new PinceauStyle(this, true);
+    setItemDelegate(pinceau_);
+    connect(this, &QTreeWidget::itemSelectionChanged, this, [this] {
+        // Dans l'ordre où l'arbre les montre.
+        std::vector<double> ids;
+        for (QTreeWidgetItemIterator l(this, QTreeWidgetItemIterator::Selected); *l; ++l)
+            ids.push_back(noeudDe(*l));
+        emit choisis(ids);
+    });
+    connect(this, &QTreeWidget::itemExpanded, this,
+            [this](QTreeWidgetItem* l) { emit geste("expand", noeudDe(l)); });
+    connect(this, &QTreeWidget::itemCollapsed, this,
+            [this](QTreeWidgetItem* l) { emit geste("collapse", noeudDe(l)); });
+    connect(this, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* l) {
+        if (enEdition()) emit texteTape(noeudDe(l), l->text(0));
+    });
+}
+
+void ArbreApp::montrer(const Controle& arbre, const std::vector<Controle>& noeuds) {
+    cases_ = arbre.app.variante == "checkbox";
+    std::map<int, std::vector<const Controle*>> enfants;
+    for (const auto& n : noeuds) enfants[n.parent].push_back(&n);
+    for (auto& e : enfants)
+        std::stable_sort(e.second.begin(), e.second.end(),
+                         [](const Controle* a, const Controle* b) {
+                             return a->app.rang < b->app.rang;
+                         });
+    // Les nœuds de cet arbre, chacun après son parent.
+    std::vector<const Controle*> ordre;
+    std::vector<int> pile = {arbre.identifiant};
+    while (!pile.empty()) {
+        const int id = pile.back();
+        pile.pop_back();
+        const auto siens = enfants.find(id);
+        if (siens == enfants.end()) continue;
+        for (const Controle* n : siens->second) ordre.push_back(n);
+        for (const Controle* n : siens->second) pile.push_back(n->identifiant);
+    }
+    std::vector<std::pair<int, int>> structure;
+    for (const Controle* n : ordre) structure.push_back({n->identifiant, n->parent});
+    const int hauteur = verticalScrollBar()->value(), cote = horizontalScrollBar()->value();
+    const int courant = noeudDe(currentItem());
+    std::map<int, QTreeWidgetItem*> lignes;
+    const bool refaire = structure != structure_;
+    if (refaire) {
+        clear();
+        for (const Controle* n : ordre) {
+            const auto parent = lignes.find(n->parent);
+            auto* l = parent == lignes.end() ? new QTreeWidgetItem(this)
+                                             : new QTreeWidgetItem(parent->second);
+            l->setData(0, NOEUD, n->identifiant);
+            lignes[n->identifiant] = l;
+        }
+        structure_ = structure;
+    } else {
+        for (QTreeWidgetItemIterator l(this); *l; ++l) lignes[noeudDe(*l)] = *l;
+    }
+    setSelectionMode(arbre.app.multiple ? QAbstractItemView::ExtendedSelection
+                                        : QAbstractItemView::SingleSelection);
+    setEditTriggers(arbre.app.editable ? QAbstractItemView::DoubleClicked |
+                                             QAbstractItemView::EditKeyPressed
+                                       : QAbstractItemView::NoEditTriggers);
+    // Un double-clic corrige le texte, ou déplie : pas les deux.
+    setExpandsOnDoubleClick(!arbre.app.editable);
+    const std::set<int> choix(arbre.valeur.begin(), arbre.valeur.end());
+    if (pinceau_->poser(stylesNoeuds(arbre, ordre))) {
+        scheduleDelayedItemsLayout();
+        viewport()->update();
+    }
+    for (const Controle* n : ordre) {
+        QTreeWidgetItem* l = lignes[n->identifiant];
+        const QString texte =
+            n->chaine.empty() ? QString() : QString::fromStdString(n->chaine[0]);
+        if (l->text(0) != texte) l->setText(0, texte);
+        const QPixmap image =
+            n->icone.empty() ? QPixmap() : QPixmap(QString::fromStdString(n->icone));
+        l->setIcon(0, image.isNull() ? QIcon() : QIcon(image));
+        l->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable |
+                    (arbre.app.editable ? Qt::ItemIsEditable : Qt::NoItemFlags));
+        if (cases_)
+            l->setCheckState(0, n->app.coche == 2   ? Qt::Checked
+                                : n->app.coche == 1 ? Qt::PartiallyChecked
+                                                    : Qt::Unchecked);
+        l->setExpanded(n->app.deplie);
+        l->setSelected(choix.count(n->identifiant) > 0);
+    }
+    if (!refaire) return;
+    const auto encore = lignes.find(courant);
+    if (encore != lignes.end()) setCurrentItem(encore->second, 0, QItemSelectionModel::NoUpdate);
+    verticalScrollBar()->setValue(hauteur);
+    horizontalScrollBar()->setValue(cote);
+}
+
+int ArbreApp::noeudDe(const QTreeWidgetItem* l) { return l ? l->data(0, NOEUD).toInt() : 0; }
+
+QTreeWidgetItem* ArbreApp::ligne(int noeud) const {
+    for (QTreeWidgetItemIterator l(const_cast<ArbreApp*>(this)); *l; ++l)
+        if (noeudDe(*l) == noeud) return *l;
+    return nullptr;
+}
+
+QRect ArbreApp::caseDe(const QTreeWidgetItem* l) const {
+    if (!cases_ || !l) return QRect();
+    QStyleOptionViewItem option;
+    initViewItemOption(&option);
+    option.rect = visualItemRect(l);
+    option.features |= QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDisplay;
+    return style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, this);
+}
+
+void ArbreApp::basculer(QTreeWidgetItem* l) {
+    emit geste(l->checkState(0) == Qt::Checked ? "uncheck" : "check", noeudDe(l));
+}
+
+// La case se coche sans choisir la ligne ; cliquer la ligne la choisit sans
+// la cocher (page uitree, 'checkbox').
+void ArbreApp::mousePressEvent(QMouseEvent* e) {
+    double_ = false;
+    QTreeWidgetItem* l = itemAt(e->position().toPoint());
+    surCase_ = l && caseDe(l).contains(e->position().toPoint());
+    if (surCase_ && e->button() == Qt::LeftButton) basculer(l);
+    else QTreeWidget::mousePressEvent(e);
+}
+
+void ArbreApp::mouseReleaseEvent(QMouseEvent* e) {
+    if (!surCase_) QTreeWidget::mouseReleaseEvent(e);
+    surCase_ = false;
+    if (e->button() != Qt::LeftButton || double_) return;
+    const QPoint ou = e->position().toPoint();
+    emit clique(noeudDe(itemAt(ou)), false, viewport()->mapTo(this, ou));
+}
+
+void ArbreApp::mouseDoubleClickEvent(QMouseEvent* e) {
+    QTreeWidgetItem* l = itemAt(e->position().toPoint());
+    surCase_ = l && caseDe(l).contains(e->position().toPoint());
+    if (surCase_ && e->button() == Qt::LeftButton) basculer(l);
+    else QTreeWidget::mouseDoubleClickEvent(e);
+    if (e->button() != Qt::LeftButton) return;
+    double_ = true;
+    emit clique(noeudDe(l), true, viewport()->mapTo(this, e->position().toPoint()));
+}
+
+void ArbreApp::keyPressEvent(QKeyEvent* e) {
+    if (cases_ && e->key() == Qt::Key_Space && currentItem()) basculer(currentItem());
+    else QTreeWidget::keyPressEvent(e);
+}
+
+// Cliquer à côté de tout nœud n'en choisit pas un autre : le choix reste.
+QItemSelectionModel::SelectionFlags ArbreApp::selectionCommand(const QModelIndex& ou,
+                                                               const QEvent* e) const {
+    return ou.isValid() ? QTreeWidget::selectionCommand(ou, e) : QItemSelectionModel::NoUpdate;
+}
+
+void ArbreApp::closeEditor(QWidget* editeur, QAbstractItemDelegate::EndEditHint suite) {
+    QTreeWidget::closeEditor(editeur, suite);
+    emit editionFinie();
 }
 
 // --- la boîte ------------------------------------------------------------------

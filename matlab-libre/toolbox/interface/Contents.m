@@ -12,6 +12,8 @@
 %   uipanel        - Panneau
 %   uitabgroup     - Groupe d'onglets
 %   uitab          - Onglet
+%   scroll         - Fait défiler un conteneur, une liste, un arbre, un tableau
+%   isInScrollView - Un composant se voit-il dans son conteneur ?
 %   closeApp       - Supprime une fenêtre et ses composants
 %
 % Composants
@@ -20,15 +22,28 @@
 %   uieditfield    - Champ de texte ou de nombre
 %   uitextarea     - Zone de texte à plusieurs lignes
 %   uispinner      - Champ de nombre à deux flèches
+%   uidatepicker   - Champ de date, et son calendrier
 %   uicheckbox     - Case à cocher
 %   uiradiobutton  - Bouton radio
 %   uitogglebutton - Bouton bascule
 %   uiswitch       - Interrupteur
 %   uidropdown     - Liste déroulante
 %   uilistbox      - Zone de liste
-%   uislider       - Curseur
+%   uislider       - Curseur, à un ou deux pouces
+%   uiknob         - Bouton rotatif, gradué ou à positions
 %   uiaxes         - Axes
 %   uitable        - Tableau de données
+%   uistyle        - Style pour une partie d'un tableau, d'un arbre, d'une liste
+%   addStyle       - Pose un style sur un composant
+%   removeStyle    - Retire des styles
+%   uitree         - Arbre, avec ou sans cases à cocher
+%   uitreenode     - Nœud d'un arbre
+%   expand         - Déplie un arbre ou un nœud
+%   collapse       - Replie un arbre ou un nœud
+%   move           - Déplace un nœud
+%   uimenu         - Menu en haut d'une figure, ou ligne d'un menu
+%   uicontextmenu  - Menu qui s'ouvre d'un clic droit
+%   open           - Ouvre un menu contextuel, ou un fichier
 %   uigauge        - Cadran
 %   uilamp         - Voyant
 %

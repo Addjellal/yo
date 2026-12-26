@@ -2246,20 +2246,18 @@ GCBO Objet dont le rappel s'exécute.
 
 ```
 GCO Poignée de l'objet courant.
-  H = GCO() rend la poignée de l'objet sur lequel on a cliqué en
-  dernier dans la figure courante ; H = GCO(F) interroge la figure F.
+  H = GCO rend la poignée de l'objet sur lequel on a cliqué en dernier
+  dans la figure courante ; H = GCO(F) interroge la figure F. C'est la
+  propriété CurrentObject de la figure. Sans clic, H est vide.
 
-  MatLibre n'a pas d'interaction à la souris : aucun objet n'a jamais
-  été désigné, et GCO rend donc un tableau vide. C'est la réponse
-  exacte — MATLAB rend lui aussi un tableau vide tant qu'on n'a rien
-  cliqué — et non une approximation : rendre « le dernier objet tracé »
-  ferait marcher un programme pour de mauvaises raisons.
+  Comptent un clic sur un contrôle ou un composant, et un clic droit sur
+  n'importe quel objet de la figure.
 
   Exemple :
      figure; plot(1:3);
-     isempty(gco())                  % 1 : rien n'a ete designe
+     isempty(gco)                    % 1 : rien n'a ete designe
 
-  Voir aussi GCA, GCF, GCBO, FINDOBJ.
+  Voir aussi GCA, GCF, GCBO, FINDOBJ, UICONTEXTMENU.
 ```
 
 ## `genpath`
@@ -5514,6 +5512,22 @@ MATLIBRE_MEMOIRE_GLOBALE Registre des fonctions mémoïsées vivantes.
      matlibre_memoire_globale('compter') > avant
 
   Voir aussi MEMOIZE, CLEARALLMEMOIZEDCACHES, MEMOIZEDFUNCTION.
+```
+
+## `matlibre_minuteries_trouvees`
+
+```
+MATLIBRE_MINUTERIES_TROUVEES Le corps de TIMERFIND et de TIMERFINDALL.
+  T = MATLIBRE_MINUTERIES_TROUVEES(VISIBLES,...) cherche parmi toutes les
+  minuteries, ou les seules visibles si VISIBLES est vrai ; la suite est
+  celle de TIMERFIND.
+
+  Exemple :
+     t = timer('Tag', 'essai');
+     isequal(matlibre_minuteries_trouvees(true, 'Tag', 'essai'), t)   % 1
+     delete(t)
+
+  Voir aussi TIMERFIND, TIMERFINDALL.
 ```
 
 ## `matlibre_mode_boite`
@@ -10115,6 +10129,96 @@ TIMEIT Mesure le temps d'exécution d'une fonction.
      timeit(@() sort(x)) > 0
 
   Voir aussi TIC, TOC, PROFILE, CPUTIME.
+```
+
+## `timer`
+
+```
+TIMER Minuterie : exécuter des commandes plus tard, ou à intervalles.
+  T = TIMER crée une minuterie. T = TIMER('Nom',VALEUR,...) règle ses
+  propriétés, qui se lisent et s'écrivent ensuite par T.Nom, GET et SET.
+  Il faut donner TimerFcn avant de la démarrer par START(T).
+
+  Ce qu'elle appelle — une fonction F(T,EVENEMENT), une cellule
+  {F,ARG,...} qui ajoute des arguments, ou un texte évalué dans l'espace
+  de base. EVENEMENT.Type est le nom du rappel, EVENEMENT.Data.time le
+  vecteur de date de son départ :
+     TimerFcn    à chaque échéance
+     StartFcn    au démarrage, avant le premier TimerFcn
+     StopFcn     à l'arrêt : STOP, la dernière exécution, une erreur
+     ErrorFcn    quand un rappel échoue, avant StopFcn
+
+  Quand elle l'appelle :
+     StartDelay     secondes entre START et le premier TimerFcn (0)
+     Period         secondes entre deux TimerFcn (1)
+     TasksToExecute nombre de TimerFcn (Inf)
+     ExecutionMode  'singleShot' (un seul), 'fixedRate' (Period compte
+                    de l'entrée dans la file), 'fixedDelay' (du début du
+                    rappel) ou 'fixedSpacing' (de sa fin)
+     BusyMode       en 'fixedRate', quand un rappel dure plus que Period :
+                    'drop' saute les tours manqués, 'queue' les rattrape,
+                    'error' appelle ErrorFcn et arrête
+  StartDelay, ExecutionMode et BusyMode ne changent pas en marche.
+
+  Ce qu'elle dit : Running ('on' ou 'off'), TasksExecuted, InstantPeriod
+  (secondes entre les deux derniers TimerFcn), AveragePeriod, Type. Et
+  Name, Tag, UserData, ObjectVisibility ('off' la cache à TIMERFIND).
+
+  Un rappel ne coupe pas une commande en cours : il part à l'invite, ou
+  dans PAUSE, DRAWNOW, UIWAIT et WAIT. Effacer la variable n'arrête pas la
+  minuterie : TIMERFIND la retrouve, DELETE(T) la supprime.
+
+  Méthodes : START, STARTAT, STOP, WAIT, DELETE, GET, SET, ISVALID.
+
+  Exemple :
+     t = timer('TimerFcn', @(t, e) fprintf('tour %d\n', t.TasksExecuted), ...
+               'ExecutionMode', 'fixedRate', 'Period', 0.05, 'TasksToExecute', 3);
+     start(t)
+     wait(t)                         % tour 1, tour 2, tour 3
+     t.TasksExecuted                 % 3
+     delete(t)
+
+  Voir aussi TIMERFIND, TIMERFINDALL, PAUSE, DRAWNOW, TIC.
+```
+
+## `timerfind`
+
+```
+TIMERFIND Retrouve les minuteries visibles.
+  T = TIMERFIND rend toutes les minuteries en mémoire dont ObjectVisibility
+  vaut 'on', en tableau, ou [] s'il n'y en a pas. Effacer la variable
+  d'une minuterie ne la supprime pas : TIMERFIND la rend.
+  T = TIMERFIND('Nom',VALEUR,...) ne garde que celles dont les propriétés
+  ont ces valeurs ; une VALEUR vide, celles dont la propriété est vide.
+  T = TIMERFIND(S) lit les noms et les valeurs dans une structure.
+  T = TIMERFIND(TABLEAU,'Nom',VALEUR,...) cherche parmi celles-là.
+
+  Exemple :
+     t = timer('Tag', 'essai', 'TimerFcn', 'disp(1)');
+     clear t
+     t = timerfind('Tag', 'essai');
+     t.TimerFcn                      % 'disp(1)'
+     delete(t)
+
+  Voir aussi TIMERFINDALL, TIMER.
+```
+
+## `timerfindall`
+
+```
+TIMERFINDALL Retrouve toutes les minuteries, même cachées.
+  T = TIMERFINDALL, et les formes de TIMERFIND : les minuteries dont
+  ObjectVisibility vaut 'off' y sont aussi.
+
+  « delete(timerfindall) » supprime toutes les minuteries.
+
+  Exemple :
+     t = timer('Tag', 'cachee', 'ObjectVisibility', 'off');
+     isempty(timerfind('Tag', 'cachee'))        % 1
+     isequal(timerfindall('Tag', 'cachee'), t)  % 1
+     delete(t)
+
+  Voir aussi TIMERFIND, TIMER.
 ```
 
 ## `topkrows`

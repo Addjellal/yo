@@ -638,7 +638,8 @@ enum class GenreControle {
     AppBouton, AppBascule, AppEtiquette, AppSaisie, AppNombre, AppCase,
     AppDeroulante, AppListe, AppCurseur, AppToupie, AppZoneTexte,
     AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
-    AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppDialogue
+    AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppArbre, AppNoeud,
+    AppDate, AppMolette, AppSelecteur, AppMenu, AppContexte, AppDialogue
 };
 
 // Une ligne ou une colonne d'un « uigridlayout » : une part de la place
@@ -650,7 +651,54 @@ struct PisteGrille {
 
 // Ce que les composants d'une application ajoutent à un contrôle. Rien que
 // des données simples, comme Controle.
+// Un style d'« uistyle » : une propriété vide laisse l'aspect du composant.
+struct StyleApp {
+    std::string fond, texte;          // '#RRGGBB'
+    std::string police, graisse, angle, alignement, coupe, interprete, icone, placeIcone;
+};
+
+// Un style posé par « addStyle » sur une partie d'un composant : table, row,
+// column, cell (la ligne et la colonne de chaque case), tree, node, subtree
+// (les identifiants des nœuds), level, listbox, dropdown, item.
+struct StylePose {
+    std::string cible;
+    std::vector<int> indices;
+    StyleApp style;
+};
+
+// Une colonne d'« uitable » : ce que ColumnFormat, ColumnEditable et
+// ColumnWidth en disent.
+struct ColonneTableau {
+    // '' (selon la donnée), char, logical, numeric, popup, ou un nom que
+    // « format » accepte.
+    std::string format;
+    std::vector<std::string> choix;   // les éléments d'un menu
+    bool modifiable = false;
+    // 'a' (auto), 'f' (fit), 'x' (une part de la place libre), 'p' (pixels).
+    char largeur = 'a';
+    double taille = 0;
+};
+
+// Où en est un conteneur qui défile : « Scrollable » et le coin inférieur
+// gauche de ce qu'on voit, en pixels depuis le sien ; Y infini, le haut de ce
+// qu'il porte.
+struct EtatDefilement {
+    bool permis = false;
+    double x = 0, y = INFINITY;
+    // « scroll » l'augmente : le bureau obéit alors une fois.
+    unsigned commande = 0;
+    // Ce que les derniers « scroll » demandent à un texte, une liste, un
+    // arbre ou un tableau, le dernier portant le numéro COMMANDE : un bord
+    // ('t', 'b', 'l', 'r'), ou la ligne (le nœud) et la colonne à montrer.
+    struct Ordre {
+        char bord = 0;
+        int ligne = 0, colonne = 0;
+    };
+    std::vector<Ordre> ordres;
+};
+
 struct DonneesApp {
+    EtatDefilement defilement;
     std::string alignementVertical = "center";
     bool retourLigne = false;       // WordWrap
     bool editable = true;           // Editable
@@ -695,6 +743,39 @@ struct DonneesApp {
     // Un « uitable » : ses cases, colonne après colonne, dans « chaine ».
     int lignesTableau = 0, colonnesTableau = 0;
     std::vector<std::string> nomsColonnes, nomsLignes;
+    // L'aspect de chaque case, dans le même ordre : 't' un texte à gauche,
+    // 'n' un nombre à droite, 'o' une case à cocher vide et 'x' pleine, 'f'
+    // un texte que l'utilisateur ne peut pas corriger.
+    std::string sortesCases;
+    std::vector<ColonneTableau> colonnesTableur;
+    bool sansNomsColonnes = false, sansNomsLignes = false;
+    // SelectionType : cell, row, column. Le choix est dans « valeur » : des
+    // numéros, ou la ligne et la colonne de chaque case.
+    std::string typeSelection = "cell";
+    bool rayures = true;                 // RowStriping
+    std::vector<std::string> fondsLignes;   // BackgroundColor, en '#RRGGBB'
+    // Les styles d'un tableau, d'un arbre ou d'une liste, dans l'ordre où ils
+    // ont été posés : le dernier l'emporte.
+    std::vector<StylePose> styles;
+    // Un « uidatepicker » : les dates (en jours de datenum) et les jours de la
+    // semaine (1 : dimanche) qu'on ne peut pas choisir.
+    std::vector<double> datesExclues;
+    std::vector<int> joursExclus;
+    // Un nœud d'« uitree » : son rang parmi ses frères, s'il montre les siens,
+    // et sa case (0, 1 quand une partie de ses enfants est cochée, 2). Les
+    // nœuds choisis sont dans « valeur » de l'arbre, par leur identifiant.
+    int rang = 0;
+    bool deplie = false;
+    int coche = 0;
+    bool suppression = false;       // le nœud s'en va, avec les siens
+    // Un « uimenu » : son rang parmi ses frères est dans RANG, Checked dans
+    // COCHE. Un « uicontextmenu » : RANG compte ses ouvertures, VISIBLE dit
+    // s'il est ouvert, et POSITION où, dans la figure.
+    std::string raccourci;          // Accelerator
+    bool separateur = false;        // Separator
+    bool rappelPose = false;        // MenuSelectedFcn n'est pas vide
+    // Un contrôle quelconque : un clic droit ouvre son ContextMenu.
+    bool menuContexte = false;
     // Une boîte d'uialert ou d'uiconfirm : ses boutons sont dans « chaine »,
     // son titre dans « titre », son message ici.
     std::vector<std::string> message;
@@ -817,6 +898,7 @@ struct Figure {
     bool fermetureGeree = false;
     // Une fenêtre d'application, créée par « uifigure ».
     bool application = false;
+    EtatDefilement defilement;
     // « WindowState » : normal, maximized, minimized, fullscreen.
     std::string etatFenetre = "normal";
     // « SelectionType » : 'normal' pour un clic, 'open' pour un double-clic.
@@ -957,6 +1039,10 @@ const char* nomCourtTrace(const std::string& classe);
 // Les propriétés communes ; faux si NOM n'en est pas une.
 bool lireCommune(const Communes& c, const std::string& nom, Valeur& sortie);
 bool ecrireCommune(Communes& c, const std::string& nom, const Valeur& v);
+// « empty GraphicsPlaceholder array », et ce qu'on peut écrire dans
+// ContextMenu : un menu contextuel, ou rien (MenusApp.cpp).
+Valeur poigneeVide();
+Valeur menuContexteOuErreur(const Valeur& v);
 // HandleVisibility : ce que Children, findobj, gca et cla voient.
 bool estDecouvrable(const Communes& c);
 // La poignée d'un tracé, sous la classe de l'objet qu'il est : « h =

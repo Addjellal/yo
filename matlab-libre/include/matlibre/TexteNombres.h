@@ -21,6 +21,19 @@ inline std::string texteVisible(const std::string& t) {
     return chaineManquante(t) ? "<missing>" : t;
 }
 
+// Le texte de sprintf(FORMAT, ARGS{DEBUT:end}). Une séquence inconnue le
+// coupe ; dans le message d'une erreur ou d'un avertissement, formatMessage la
+// laisse écrite : les pages ne parlent de coupure que pour sprintf.
+std::string formatMatlab(const std::string& format, const std::vector<Valeur>& args,
+                         std::size_t debut);
+std::string formatMessage(const std::string& format, const std::vector<Valeur>& args,
+                          std::size_t debut);
+// formatMessage pour un morceau de texte : une moitié d'un caractère au-delà de
+// U+FFFF y reste seule, et MOITIES le dit ; reunirMoities assemble le tout.
+std::string formatFragment(const std::string& format, const std::vector<Valeur>& args,
+                           std::size_t debut, bool& moities);
+void reunirMoities(std::string& texte);
+
 // Le tableau de chaînes que string(V) rend pour des nombres, des booléens,
 // des caractères — une chaîne par ligne —, des chaînes, ou une cellule
 // dont chaque case en porte une.
