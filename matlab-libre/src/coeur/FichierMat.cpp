@@ -310,10 +310,30 @@ void ecrireMatrice(Ecrivain& sortie, const std::string& nom, const Valeur& v, bo
 // ------------------------------------------------------------- lecture
 
 // Un curseur sur un bloc d'octets, qui refuse de sortir de ses bornes.
+// L'en-tête d'un MatLibre qui rangeait les textes en octets UTF-8.
+const char* const plateformeAncienne = "Platform: MATLIBRE,";
+
+// Le texte d'un tel fichier : ses codes sont les octets de chaque ligne.
+Valeur texteAncien(const Valeur& v) {
+    const bool octets =
+        std::all_of(v.re.begin(), v.re.end(), [](double x) { return x < 256; }) &&
+        std::any_of(v.re.begin(), v.re.end(), [](double x) { return x >= 128; });
+    if (!octets || v.dims.size() != 2) return v;
+    const std::size_t l = (std::size_t)v.dims[0];
+    std::vector<std::string> lignes(l);
+    for (std::size_t k = 0; k < v.re.size(); ++k) lignes[k % l] += (char)(unsigned char)v.re[k];
+    for (std::string& t : lignes) t = decoder(t, Encodage::Utf8);
+    return matriceTexte(lignes);
+}
+
 class Lecteur {
 public:
-    Lecteur(const unsigned char* d, std::size_t n, bool inverser)
-        : d_(d), n_(n), inverser_(inverser) {}
+    Lecteur(const unsigned char* d, std::size_t n, bool inverser, bool textesUtf8 = false)
+        : d_(d), n_(n), inverser_(inverser), textesUtf8_(textesUtf8) {}
+
+    // Un fichier d'un MatLibre d'avant E79 : ses textes y sont des octets
+    // UTF-8, un par élément.
+    bool textesUtf8() const { return textesUtf8_; }
 
     bool fini() const { return position_ >= n_; }
     std::size_t reste() const { return n_ - position_; }
@@ -360,6 +380,7 @@ private:
     std::size_t n_;
     std::size_t position_ = 0;
     bool inverser_;
+    bool textesUtf8_ = false;
 };
 
 struct Element {
@@ -596,6 +617,7 @@ Valeur lireCorpsMatrice(Lecteur& l, std::string* nom, bool* globale,
     remplir(v.re, pr, l.inverse());
     std::size_t attendus = nombreElements(d, l);
     v.re.resize(attendus, 0.0);
+    if (l.textesUtf8() && v.classe == Classe::Caractere) return texteAncien(v);
     if (complexe) {
         Element pi = lireElement(l);
         remplir(v.im, pi, l.inverse());
@@ -630,7 +652,7 @@ Valeur lireMatrice(Lecteur& l, std::string* nom, bool* globale,
         if (nom) nom->clear();
         return Valeur::vide();
     }
-    Lecteur interne(e.donnees, e.octets, l.inverse());
+    Lecteur interne(e.donnees, e.octets, l.inverse(), l.textesUtf8());
     return lireCorpsMatrice(interne, nom, globale, avertissement);
 }
 
@@ -739,7 +761,8 @@ std::vector<VariableMat> lireContenu(const std::string& brut, bool inventaireSeu
         abime("the endian indicator is neither 'IM' nor 'MI'");
 
     std::vector<VariableMat> sortie;
-    Lecteur l((const unsigned char*)brut.data() + 128, brut.size() - 128, inverser);
+    const bool ancien = brut.substr(0, 116).find(plateformeAncienne) != std::string::npos;
+    Lecteur l((const unsigned char*)brut.data() + 128, brut.size() - 128, inverser, ancien);
     std::vector<std::string> decompresses;
     while (!l.fini() && l.reste() >= 8) {
         std::size_t depart = l.position();
@@ -747,7 +770,7 @@ std::vector<VariableMat> lireContenu(const std::string& brut, bool inventaireSeu
         if (e.type == miCOMPRESSED) {
             decompresses.push_back(inflaterZlib(e.donnees, e.octets));
             const std::string& clair = decompresses.back();
-            Lecteur interne((const unsigned char*)clair.data(), clair.size(), inverser);
+            Lecteur interne((const unsigned char*)clair.data(), clair.size(), inverser, ancien);
             while (!interne.fini() && interne.reste() >= 8) {
                 VariableMat variable;
                 variable.valeur = lireMatrice(interne, &variable.nom, &variable.globale,
@@ -761,7 +784,7 @@ std::vector<VariableMat> lireContenu(const std::string& brut, bool inventaireSeu
             if (l.position() == depart) break;   // rien consommé : on s'arrête
             continue;
         }
-        Lecteur interne(e.donnees, e.octets, inverser);
+        Lecteur interne(e.donnees, e.octets, inverser, ancien);
         VariableMat variable;
         variable.valeur = lireCorpsMatrice(interne, &variable.nom, &variable.globale,
                                            &variable.avertissement);
@@ -786,7 +809,9 @@ void ecrireMat(const std::string& chemin, const std::vector<VariableMat>& variab
     std::time_t maintenant = std::time(nullptr);
     char date[64] = {0};
     std::strftime(date, sizeof date, "%a %b %d %H:%M:%S %Y", std::localtime(&maintenant));
-    std::string texte = std::string("MATLAB 5.0 MAT-file, Platform: MATLIBRE, Created by: "
+    // « -UTF16 » dit que les textes sont des unités UTF-16, comme ceux de
+    // MATLAB ; voir plateformeAncienne.
+    std::string texte = std::string("MATLAB 5.0 MAT-file, Platform: MATLIBRE-UTF16, Created by: "
                                     "MatLibre ") +
                         MATLIBRE_VERSION + ", Created on: " + date;
     if (texte.size() > 116) texte.resize(116);
