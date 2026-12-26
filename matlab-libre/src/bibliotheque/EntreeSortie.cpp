@@ -195,8 +195,8 @@ std::string cadrer(const std::string& t, const std::string& drapeaux, const std:
                    const std::string& precision) {
     std::string r = t;
     if (!precision.empty())
-        r = versUtf8(versUnites(r).substr(
-            0, std::min(compterUnites(r), (std::size_t)std::max(0, std::atoi(precision.c_str() + 1)))));
+        r = versUtf8(versUnites(r).substr(0, (std::size_t)std::max(
+                                                 0, std::atoi(precision.c_str() + 1))));
     // Une étoile peut rendre une largeur négative : à gauche.
     const int l = std::atoi(largeur.c_str());
     const std::size_t n = compterUnites(r), voulue = (std::size_t)std::abs(l);
@@ -509,7 +509,7 @@ FONCTION(fnDisp) {
         return {};
     }
     if (v.classe == Classe::Chaine && v.estScalaire()) {
-        os << (v.chaines.empty() ? std::string() : texteVisible(v.chaines[0])) << "\n";
+        os << (v.chaines.empty() ? std::string() : pourEcran(texteVisible(v.chaines[0]))) << "\n";
         return {};
     }
     if (it.estCarte(v)) {
@@ -1294,7 +1294,8 @@ FONCTION(fnFopen) {
         const bool ouvert = chercherFlux(fid) != nullptr;
         const FicheFichier d = ficheDe(fid);
         std::vector<Valeur> r;
-        for (const std::string& t : {d.nom, d.mode, d.machine, std::string(nomEncodage(d.encodage))})
+        for (const std::string& t :
+             {d.nom, d.mode, d.machine, std::string(nomEncodage(d.encodage))})
             r.push_back(Valeur::texte(ouvert ? t : std::string()));
         r.resize((std::size_t)std::clamp(nargout, 1, 4));
         return r;

@@ -10,7 +10,8 @@ suites où majuscules et minuscules alternent (« Ā ā Ă ă ») n'en font qu'u
 import sys
 import unicodedata
 
-AUTRE, MAJUSCULE, MINUSCULE, LETTRE, CHIFFRE, PONCTUATION, BLANC, COMMANDE, SIGNE, ALTERNE = range(10)
+(AUTRE, MAJUSCULE, MINUSCULE, LETTRE, CHIFFRE,
+ PONCTUATION, BLANC, COMMANDE, SIGNE, ALTERNE) = range(10)
 # La propriété White_Space d'Unicode, que Python ne donne pas telle quelle.
 BLANCS = {9, 10, 11, 12, 13, 32, 133, 160, 0x1680, *range(0x2000, 0x200B), 0x2028, 0x2029, 0x202F,
           0x205F, 0x3000}

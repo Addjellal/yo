@@ -305,7 +305,7 @@ struct CaseCellule {
 // Une chaîne entre guillemets ; une chaîne manquante, <missing>, sans.
 static std::string chaineMontree(const Valeur& v, std::size_t k) {
     if (k >= v.chaines.size()) return "\"\"";
-    return chaineManquante(v.chaines[k]) ? "<missing>" : "\"" + v.chaines[k] + "\"";
+    return chaineManquante(v.chaines[k]) ? "<missing>" : "\"" + pourEcran(v.chaines[k]) + "\"";
 }
 
 static CaseCellule caseDeCellule(const Valeur& e, int format) {
@@ -317,7 +317,7 @@ static CaseCellule caseDeCellule(const Valeur& e, int format) {
         c.texte = texteLigne(e, format);
         c.nombre = true;
     } else if (e.estTexte() && e.dims.size() == 2 && e.nlignes() == 1 && e.ncolonnes() > 0) {
-        c.texte = "'" + e.versTexte() + "'";
+        c.texte = "'" + pourEcran(e.versTexte()) + "'";
     } else if (e.estChaine() && e.estScalaire()) {
         c.texte = "[" + chaineMontree(e, 0) + "]";
     } else if (e.estFonction()) {
@@ -339,7 +339,7 @@ static std::string resumeChamp(const Valeur& e, int format) {
     switch (e.classe) {
         case Classe::Caractere:
             if (e.dims.size() == 2 && e.nlignes() == 1 && e.ncolonnes() > 0)
-                return "'" + e.versTexte() + "'";
+                return "'" + pourEcran(e.versTexte()) + "'";
             if (estZeroParZero(e)) return "''";
             break;
         case Classe::Chaine:
@@ -786,7 +786,7 @@ void afficherResultat(Interpreteur& it, const std::string& nom, const Valeur& v)
         valeurCourte = v.fn ? v.fn->texte : "@()";
     } else if (v.estTexte() && v.dims.size() == 2 && v.nlignes() == 1 && v.ncolonnes() > 0) {
         court = true;
-        valeurCourte = "'" + v.versTexte() + "'";
+        valeurCourte = "'" + pourEcran(v.versTexte()) + "'";
     } else if (v.estChaine() && v.estScalaire()) {
         court = true;
         valeurCourte = chaineMontree(v, 0);

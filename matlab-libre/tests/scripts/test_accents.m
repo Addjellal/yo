@@ -20,7 +20,8 @@ function test_accents
     ACCENTS_ECARTS = {};
     nettoyer = onCleanup(@() clear('-global', 'ACCENTS_ECARTS'));
     parties = {@codes, @casse, @renverser, @positions, @motifs, @decouper, @largeurs, ...
-               @comparer, @tables, @caracteres, @matrices, @fichiers, @encodages};
+               @comparer, @tables, @caracteres, @matrices, @fichiers, @encodages, ...
+               @accolades, @moities};
     for k = 1:numel(parties)
         try
             parties{k}();
@@ -400,4 +401,40 @@ function encodages()
     vaut('native2unicode emoji', ...
          @() double(native2unicode(uint8([240 159 152 128]), 'UTF-8')), [55357 56832]);
     vaut('base64encode', @() char(matlab.net.base64encode(unicode2native('é'))), 'w6k=');
+end
+
+% « Curly braces are used to access and modify characters within a string
+% element » (page Create String Arrays).
+function accolades()
+    t = ["été" "ab"; "cé" missing];
+    vaut('s{k}', @() t{1}, 'été');
+    vaut('s{i,j}(n)', @() t{2, 1}(2), 'é');
+    t{1, 2}(1) = 'É';
+    vaut('s{k}(n) = c', @() t(1, 2), "Éb");
+    t{1}(end) = [];
+    vaut('s{k}(n) = []', @() t(1), "ét");
+    id = '';
+    try
+        t{4};
+    catch e
+        id = e.identifier;
+    end
+    vaut('s{k} manquante', @() id, 'MATLAB:string:CannotConvertMissingElementToChar');
+end
+
+% Une moitie seule d'un caractere se garde, et ne s'ecrit que par U+FFFD.
+function moities()
+    h = char(55357);
+    remplace = char(65533);
+    vaut('moitie gardee', @() double(sprintf('a%s', h)), [97 55357]);
+    vaut('moitie recollee', @() char(string(h) + char(56832)), char([55357 56832]));
+    vaut('moitie a l''ecran', @() evalc('disp(char(55357))'), [remplace newline]);
+    vaut('moitie dans une valeur', @() contains(evalc('c = {char(55357)}'), ...
+                                                ['''' remplace '''']), true);
+    nom = tempname;
+    menage = onCleanup(@() delete(nom));
+    fid = fopen(nom, 'w');
+    n = fprintf(fid, '%s', h);
+    fclose(fid);
+    vaut('moitie dans un fichier', @() {n, fileread(nom)}, {3, remplace});
 end

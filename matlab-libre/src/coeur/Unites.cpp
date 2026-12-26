@@ -46,7 +46,8 @@ unsigned long lireCode(const std::string& s, std::size_t& k) {
 
 // La moitié d'un caractère écrite sur trois octets en K, ou 0.
 unsigned long moitieEn(const std::string& t, std::size_t k) {
-    if (k + 2 >= t.size() || (unsigned char)t[k] != 0xED || ((unsigned char)t[k + 1] & 0xE0) != 0xA0)
+    if (k + 2 >= t.size() || (unsigned char)t[k] != 0xED ||
+        ((unsigned char)t[k + 1] & 0xE0) != 0xA0)
         return 0;
     return 0xD000 | (((unsigned char)t[k + 1] & 0x3FUL) << 6) | ((unsigned char)t[k + 2] & 0x3FUL);
 }

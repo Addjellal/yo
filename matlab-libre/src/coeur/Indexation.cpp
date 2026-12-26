@@ -213,11 +213,14 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
     // « curly braces are used to access and modify characters within a string
     // element » (page Create String Arrays) : « s{k} » rend un char.
     if (genre == '{' && base.classe == Classe::Chaine) {
-        Valeur textes = Valeur::celluleDims(base.dims);
-        for (std::size_t k = 0; k < base.chaines.size(); ++k)
-            textes.cellules[k] = Valeur::texte(chaineManquante(base.chaines[k]) ? std::string()
-                                                                              : base.chaines[k]);
-        return indexerListe(textes, idx, genre);
+        std::vector<Valeur> textes;
+        for (const std::string& t : indexer(base, idx, '(').chaines) {
+            if (chaineManquante(t))
+                erreur("MATLAB:string:CannotConvertMissingElementToChar",
+                       "Conversion from <missing> to character vector is not supported.");
+            textes.push_back(Valeur::texte(t));
+        }
+        return textes;
     }
     if (genre == '{' && base.classe != Classe::Cellule)
         erreur("MATLAB:cellRefFromNonCell",

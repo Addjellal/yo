@@ -40,6 +40,11 @@ void ajouterCode(std::string& t, unsigned long code);
 // Deux moitiés qui se suivent, écrites chacune sur trois octets, font un
 // caractère. Une moitié seule reste, ou devient U+FFFD si SEULES le demande.
 void reunirMoities(std::string& t, bool seules = true);
+// Le même texte, tel qu'un écran ou un fichier peut le recevoir.
+inline std::string pourEcran(std::string t) {
+    reunirMoities(t);
+    return t;
+}
 // A suivi de B, dont la dernière et la première moitié se rejoignent.
 void joindre(std::string& a, const std::string& b);
 
