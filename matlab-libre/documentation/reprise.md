@@ -15,7 +15,9 @@ puis la PR 33 (les petits défauts), la PR 36 (fixations, greffons et rapports d
 `matlab.unittest`), la PR 34 (`uifigure`) et la PR 35 (le Simulation
 Data Inspector). Celle des 24 et 25 décembre a mené les PR 37 à 44 : les
 tracés (E73 à E78), l'éditeur de masque (E41), `timer`, les dates écrites
-de `datetime`, la suite d'`uifigure`, `compose` et `sprintf`. Ce qui
+de `datetime`, la suite d'`uifigure`, `compose` et `sprintf`, puis les
+PR 45 (E79 : un texte compte des caractères et non des octets) et 46
+(`uiimage`, `uihyperlink`, barres d'outils d'une figure). Ce qui
 vient ensuite est à la section 6, « Où l'on en est au 25 décembre ».
 
 Mise à jour précédente : 6 décembre 2026. Le but est désormais celui d'un
@@ -285,6 +287,8 @@ cd build && ctest -R bureau                          # l'application de bureau, 
 | celle de `timer` | **Les minuteries** : `toolbox/matlab/timer.m` tient les propriétés, `src/bibliotheque/Minuteries.cpp` l'heure et les rappels. Tout ce qui attend (`pause`, `uiwait`, `wait`, l'invite de la console par `LecteurLignes::definirRepos`, le bureau au repos par `Moteur::programmerRappels`) passe par `traiterRappels` et `prochainRappel`, qui réunissent les minuteries et les liaisons TCP/série : un rappel d'une nouvelle sorte s'ajoute là. **`get` et `set` des classes** `matlab.mixin.SetGet` : `src/bibliotheque/ProprietesObjets.cpp`. |
 | PR 41 | **La suite d'E23** : un fichier par famille dans `src/bibliotheque` (`ArbreApp.cpp`, `DateApp.cpp`, `MenusApp.cpp`, `StylesApp.cpp`, `TableauApp.cpp`, `DefilementApp.cpp`) pour le modèle ; dans `src/bureau`, `CoucheApp.cpp` pose les composants, `WidgetsApp.cpp`, `TableauApp.cpp`, `MenusFigure.cpp` et `PinceauStyle.cpp` les dessinent. Les gestes de souris s'éprouvent par `tests/bureau/test_uifigure_*.cpp`, sur `BancUifigure.h`. |
 | PR 43 et 44 | **Les dates écrites** : `toolbox/types/datetime.m` lit un tableau de textes colonne par colonne (`motifDe`, `lire`) ; une date impossible y est un texte illisible. **Les formats** : `formatMatlab` (`EntreeSortie.cpp`) sert `sprintf`, `fprintf`, `error`, `warning` et `compose` ; un opérateur neuf s'ajoute là. |
+| PR 46 | **Images, liens et barres d'outils** : `ImagesApp.cpp` (`uiimage`, `uihyperlink`) et `BarresApp.cpp` (`uitoolbar`, `uipushtool`, `uitoggletool`) dans `src/bibliotheque` pour le modèle, `ImagesApp.cpp` et `BarresFigure.cpp` dans `src/bureau` pour la fenêtre. Un événement qui change l'état d'un composant incrémente sa `revision`, sans quoi la fenêtre garde l'ancien dessin. |
+| PR 45 | **E79** : un `char` range des unités UTF-16, une par élément ; `Valeur::texte` les lit d'un UTF-8, `versTexte` les rend en UTF-8, et une `string` reste en UTF-8. Le code commun est dans `include/matlibre/Unites.h`. Une fonction qui compte ou rend une position compte des unités (`versUnites`), jamais `texte.size()` ; `isletter` et `isstrprop` prennent toute lettre : pour un nom ou une adresse, écrire `[A-Za-z0-9_]`. Un `.mat` d'avant se reconnaît à son en-tête (`MATLIBRE,` contre `MATLIBRE-UTF16,`). |
 
 **La session du 7 au 12 décembre** a travaillé en équipes : un
 coordinateur (Opus, effort high) et trois sous-sessions dans le nuage,
@@ -609,15 +613,14 @@ petits défauts que cette fiche listait le sont aussi (PR 33). Aucun écart
 accordé n'attend. Ce qui suit est une proposition, à confirmer au début
 de la session suivante.
 
-**Les quatre dernières PR, 41 à 44, forment une pile** : 42 (`timer`),
-43 (`datetime`), 41 (la suite d'`uifigure`), 44 (`compose`, `sprintf` et
-cette fiche), chacune contenant les précédentes. Fusionner la 44 fusionne
-les quatre. Si elles sont encore ouvertes, tout y est fini et relu, les
-constats de relecture corrigés : il ne reste que la nuit de la branche de
-la 44 (`claude/compose-1798229000`) à voir verte. Deux rouges connus n'y
-sont pas des défauts : macOS « cancelled », quand GitHub n'a pas de
-machine libre (relancer ce travail seul), et `test_minuteries` sur macOS,
-trop strict dans les PR 42 et 43, corrigé dans la 41 et la 44.
+Les PR 41 à 44, puis 46 (images, liens et barres d'outils d'`uifigure`)
+et 45 (E79, les lettres accentuées, et cette fiche) forment une pile : la
+45 contient toutes les autres, la fusionner les fusionne. Si elle est
+encore ouverte, tout y est fini et relu ; il reste à voir verte la nuit
+de sa branche, `claude/accents-1798239600`. macOS « cancelled » n'y est
+pas un défaut : GitHub n'avait pas de machine libre, relancer ce travail.
+
+Aucun chantier n'est ouvert à côté.
 
 **Ce que les petits défauts ont laissé :**
 
@@ -634,18 +637,13 @@ trop strict dans les PR 42 et 43, corrigé dans la 41 et la 44.
 
 **Puis, par intérêt :**
 
-1. **E79, les lettres accentuées** : un texte se range en octets UTF-8 et
-   non en caractères, `numel('été')` vaut 5. Le plus visible des écarts
-   qui restent, pour qui écrit en français ; il touche au cœur : à faire
-   seul, sur sa branche, à l'effort `xhigh`.
+1. **Ce qui manque à `uifigure`** : `uiprogressdlg`, `uicolorpicker`,
+   `uihtml` ; les colonnes triées et déplacées à la souris d'`uitable`.
 2. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
    la couverture (`CodeCoveragePlugin`) et `runInParallel`.
 3. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
    `webread`), P38 pour les blocs encore interprétés, P12.
-4. **Ce qui manque à `uifigure`** : `uihtml`, `uiimage`, `uihyperlink`,
-   `uitoolbar`, `uiprogressdlg` ; les colonnes triées et déplacées à la
-   souris d'`uitable`.
-5. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
+4. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
    des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
    la palette (`Simulink.dialog`), le volet des contraintes.
 
@@ -809,9 +807,17 @@ Pour **la suite du clone**, coller ce message :
 > à changer un comportement visible quand la page de MathWorks citée le
 > montre (à noter dans `hors-fonctions.md`).
 >
-> Tu peux coordonner une ou deux sous-sessions, chacune sur sa branche et
-> sa PR, en donnant toujours le modèle explicitement (`opus`, jamais
-> Fable) ; ce qu'on en a appris est à la section 3. Un commit par sujet,
+> Répartis les tâches dans de nouvelles conversations, deux à la fois au
+> plus, chacune sur sa branche et sa PR, en donnant toujours le modèle
+> explicitement (`opus`, jamais Fable), à l'effort `high`, ou `xhigh` pour
+> le cœur du langage ; surveille-les, relance celle que la limite de cinq
+> heures arrête ; ce qu'on en a appris est à la section 3. Quand ta propre
+> conversation devient longue (vers 200 000 jetons), ouvres-en une qui te
+> remplace et t'archive, au lieu de compacter. À 60 % d'utilisation de la
+> semaine, arrête le projet, sauf indication contraire : arrête les
+> équipes dès 57 %, et publie d'abord les fiches de reprise, qui passent
+> avant le reste. Dis-moi de temps en temps, en quelques mots, ce que tu
+> fais. Un commit par sujet,
 > en français sans accents. Un défaut d'algèbre se vérifie avec et sans
 > LAPACK. Ne dis jamais un comportement de MATLAB de mémoire : lis la page
 > de MathWorks et cite-la dans le commit ; un résultat numérique se

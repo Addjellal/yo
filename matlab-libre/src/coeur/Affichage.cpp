@@ -203,7 +203,8 @@ static std::string dimsFois(const Dims& d) {
     return s;
 }
 
-// La largeur d'un texte UTF-8 à l'écran : un caractère par point de code.
+// La largeur d'un texte UTF-8 à l'écran : un caractère par point de code, un
+// caractère à deux unités n'en prenant qu'un.
 static std::size_t largeurEcran(const std::string& s) {
     std::size_t n = 0;
     for (unsigned char c : s)
@@ -304,7 +305,7 @@ struct CaseCellule {
 // Une chaîne entre guillemets ; une chaîne manquante, <missing>, sans.
 static std::string chaineMontree(const Valeur& v, std::size_t k) {
     if (k >= v.chaines.size()) return "\"\"";
-    return chaineManquante(v.chaines[k]) ? "<missing>" : "\"" + v.chaines[k] + "\"";
+    return chaineManquante(v.chaines[k]) ? "<missing>" : "\"" + pourEcran(v.chaines[k]) + "\"";
 }
 
 static CaseCellule caseDeCellule(const Valeur& e, int format) {
@@ -316,7 +317,7 @@ static CaseCellule caseDeCellule(const Valeur& e, int format) {
         c.texte = texteLigne(e, format);
         c.nombre = true;
     } else if (e.estTexte() && e.dims.size() == 2 && e.nlignes() == 1 && e.ncolonnes() > 0) {
-        c.texte = "'" + e.versTexte() + "'";
+        c.texte = "'" + pourEcran(e.versTexte()) + "'";
     } else if (e.estChaine() && e.estScalaire()) {
         c.texte = "[" + chaineMontree(e, 0) + "]";
     } else if (e.estFonction()) {
@@ -338,7 +339,7 @@ static std::string resumeChamp(const Valeur& e, int format) {
     switch (e.classe) {
         case Classe::Caractere:
             if (e.dims.size() == 2 && e.nlignes() == 1 && e.ncolonnes() > 0)
-                return "'" + e.versTexte() + "'";
+                return "'" + pourEcran(e.versTexte()) + "'";
             if (estZeroParZero(e)) return "''";
             break;
         case Classe::Chaine:
@@ -428,12 +429,11 @@ static void ecrireNumerique(std::ostream& os, const Valeur& v, Format format,
 }
 
 static void ecrireTexte(std::ostream& os, const Valeur& v) {
-    int l = v.nlignes(), c = v.ncolonnes();
+    int l = v.nlignes();
     for (int i = 0; i < l; ++i) {
         if ((i & 1023) == 0) verifierInterruption();
-        std::string ligne;
-        for (int j = 0; j < c; ++j)
-            ligne += (char)(int)v.re[(std::size_t)i + (std::size_t)j * l];
+        std::string ligne = ligneTexte(v, (std::size_t)i);
+        reunirMoities(ligne);
         os << "    '" << ligne << "'\n";
     }
 }
@@ -786,7 +786,7 @@ void afficherResultat(Interpreteur& it, const std::string& nom, const Valeur& v)
         valeurCourte = v.fn ? v.fn->texte : "@()";
     } else if (v.estTexte() && v.dims.size() == 2 && v.nlignes() == 1 && v.ncolonnes() > 0) {
         court = true;
-        valeurCourte = "'" + v.versTexte() + "'";
+        valeurCourte = "'" + pourEcran(v.versTexte()) + "'";
     } else if (v.estChaine() && v.estScalaire()) {
         court = true;
         valeurCourte = chaineMontree(v, 0);

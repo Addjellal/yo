@@ -10,6 +10,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Unites.h"
 
 namespace matlibre {
 namespace {
@@ -1066,13 +1067,9 @@ std::vector<Valeur> lireBases(Interpreteur& it, std::vector<Valeur>& args, const
     std::vector<std::string> textes;
     Dims dims{1, 1};
     if (v.estTexte()) {
-        const int l = v.nlignes(), c = v.ncolonnes();
-        dims = {std::max(l, 1), 1};
+        textes = lignesDeTexte(v);
+        dims = {std::max(v.nlignes(), 1), 1};
         textes.resize((std::size_t)dims[0]);
-        for (int i = 0; i < l; ++i)
-            for (int j = 0; j < c; ++j)
-                textes[(std::size_t)i] +=
-                    (char)(int)v.re[(std::size_t)i + (std::size_t)j * (std::size_t)l];
     } else if (v.estChaine()) {
         dims = v.dims;
         textes = v.chaines;

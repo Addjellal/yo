@@ -8,7 +8,7 @@ assert(isequal(sprintf('\x1b[1mgras'), [char(27) '[1mgras']));
 assert(isequal(double(sprintf('a\0b')), [97 0 98]));
 assert(strcmp(sprintf('\xe9'), 'é') && strcmp(sprintf('%d\x25 atteint', 50), '50% atteint'));
 assert(strcmp(sprintf('\xD83D\xDE00'), '😀') && strcmp(sprintf('%s', [55357 56832]), '😀'));
-assert(strcmp(sprintf('a\xD83D!'), 'a�!'), 'une moitie seule ne designe rien');
+assert(isequal(double(sprintf('a\xD83D!')), [97 55357 33]), 'une moitie seule se garde');
 % « prints all text up to the invalid operator or character »
 assert(strcmp(strtrim(sprintf('character \x99999 = %s', 'a')), 'character'));
 assert(strcmp(strtrim(sprintf('value = %z', 3)), 'value ='));

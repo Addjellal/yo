@@ -47,11 +47,8 @@ Valeur enChaines(const Valeur& v) {
     if (v.classe == Classe::Caractere) {
         // Une ligne de caractères, une chaîne ; '' est la chaîne vide.
         if (v.estVide() || v.estLigne()) return Valeur::chaine(v.versTexte());
-        const std::size_t l = (std::size_t)v.dims[0], c = v.nelem() / l;
-        r.dims = {(int)l, 1};
-        r.chaines.assign(l, std::string(c, ' '));
-        for (std::size_t j = 0; j < c; ++j)
-            for (std::size_t i = 0; i < l; ++i) r.chaines[i][j] = (char)(int)v.re[i + j * l];
+        r.chaines = lignesDeTexte(v);
+        r.dims = {(int)r.chaines.size(), 1};
         return r;
     }
     r.dims = v.dims;

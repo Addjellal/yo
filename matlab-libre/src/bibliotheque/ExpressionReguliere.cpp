@@ -11,25 +11,94 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <list>
 #include <map>
 #include <mutex>
+#include <type_traits>
 
 #include "matlibre/Erreur.h"
 
 namespace matlibre {
 namespace {
 
-using Classe256 = std::bitset<256>;
+// Un ensemble de caractères, unité par unité. Les 256 premières sont à part ;
+// au-delà, la plupart des ensembles les prennent toutes ou aucune, et TABLE ne
+// sert qu'aux autres. Des copies la partagent jusqu'à l'écriture.
+class Ensemble {
+public:
+    using Table = std::bitset<65536>;
+    bool operator[](char16_t c) const {
+        return c < 256 ? bas_[c] : table_ ? (*table_)[c] : reste_;
+    }
+    void set() {
+        bas_.set();
+        table_.reset();
+        reste_ = true;
+    }
+    void set(char16_t c) {
+        if (c < 256) bas_.set(c);
+        else if (table_ || !reste_) table().set(c);
+    }
+    void set(char16_t a, char16_t b) {
+        for (int c = a; c <= b; ++c) set((char16_t)c);
+    }
+    void reset(char16_t c) { bas_.reset(c); }   // en deçà de 256
+    Ensemble& operator|=(const Ensemble& o) {
+        bas_ |= o.bas_;
+        if (o.table_) {
+            if (table_ || !reste_) table() |= *o.table_;
+        } else if (o.reste_) {
+            table_.reset();
+            reste_ = true;
+        }
+        return *this;
+    }
+    Ensemble operator~() const {
+        Ensemble e;
+        e.bas_ = ~bas_;
+        e.reste_ = !reste_;
+        if (table_) e.table_ = std::make_shared<Table>(~*table_);
+        return e;
+    }
+    bool operator==(const Ensemble& o) const {
+        return bas_ == o.bas_ && !table_ == !o.table_ &&
+               (table_ ? table_ == o.table_ || *table_ == *o.table_ : reste_ == o.reste_);
+    }
+    bool tout() const { return bas_.all() && !table_ && reste_; }
+    // Une unité qu'il faut regarder une à une est-elle au-delà de 255 ?
+    int fin() const { return table_ ? 65536 : 256; }
 
-bool estMot(unsigned char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+private:
+    Table& table() {
+        if (!table_) table_ = std::make_shared<Table>();
+        else if (table_.use_count() > 1) table_ = std::make_shared<Table>(*table_);
+        return *table_;
+    }
+    std::bitset<256> bas_;
+    bool reste_ = false;
+    std::shared_ptr<Table> table_;
+};
+
+// « \w : Any alphabetic, numeric, or underscore character. For English character
+// sets, \w is equivalent to [a-zA-Z_0-9] » (page regexp) : une lettre accentuée,
+// grecque, cyrillique en est une.
+bool estMot(char16_t c) {
+    if (c < 128)
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+               c == '_';
+    return estLettre(c) || familleDe(c) == Famille::Chiffre;
 }
-unsigned char autreCasse(unsigned char c) {
-    if (c >= 'a' && c <= 'z') return (unsigned char)(c - 32);
-    if (c >= 'A' && c <= 'Z') return (unsigned char)(c + 32);
-    return c;
+char16_t autreCasse(char16_t c) {
+    const char16_t bas = enMinuscule(c);
+    return bas != c ? bas : enMajuscule(c);
 }
+bool estChiffre(char16_t c) { return c >= '0' && c <= '9'; }
+bool parmi(char16_t c, const char* lettres) {
+    return c != 0 && c < 128 && std::strchr(lettres, (char)c) != nullptr;
+}
+bool moitieHaute(char16_t c) { return c >= 0xD800 && c < 0xDC00; }
+bool moitieBasse(char16_t c) { return c >= 0xDC00 && c < 0xE000; }
 
 [[noreturn]] void motifFautif(const std::string& quoi) {
     erreur("MATLAB:regexp:badPattern", "Invalid regular expression: " + quoi);
@@ -68,7 +137,7 @@ struct Instruction {
 struct ExpressionReguliere::Programme {
     OptionsMotif options;
     std::vector<Instruction> code;
-    std::vector<Classe256> classes;
+    std::vector<Ensemble> classes;
     std::vector<std::vector<int>> listes;   // les groupes d'une référence
     std::vector<std::string> textes;
     std::vector<std::pair<std::string, int>> noms;
@@ -76,7 +145,7 @@ struct ExpressionReguliere::Programme {
     std::vector<std::vector<std::pair<int, int>>> branches;
     int groupes = 0, jetons = 0, registres = 0;   // les jetons sont les premiers groupes
     bool filtre = false;     // PREMIER dit tous les caractères qui peuvent commencer
-    Classe256 premier;
+    Ensemble premier;
     bool debutSeul = false;  // le motif commence par « ^ »
 };
 
@@ -87,17 +156,18 @@ const std::vector<std::pair<std::string, int>>& ExpressionReguliere::noms() cons
     return programme->noms;
 }
 
-bool lireCaractereEchappe(const std::string& m, std::size_t& k, std::string& rendu) {
+template <class Motif>
+static bool lireEchappe(const Motif& m, std::size_t& k, unsigned long& code) {
     if (k >= m.size()) return false;
-    const char c = m[k];
+    const unsigned long c = (typename std::make_unsigned<typename Motif::value_type>::type)m[k];
     switch (c) {
-        case 'a': rendu = "\a"; break;
-        case 'b': rendu = "\b"; break;
-        case 'f': rendu = "\f"; break;
-        case 'n': rendu = "\n"; break;
-        case 'r': rendu = "\r"; break;
-        case 't': rendu = "\t"; break;
-        case 'v': rendu = "\v"; break;
+        case 'a': code = '\a'; break;
+        case 'b': code = '\b'; break;
+        case 'f': code = '\f'; break;
+        case 'n': code = '\n'; break;
+        case 'r': code = '\r'; break;
+        case 't': code = '\t'; break;
+        case 'v': code = '\v'; break;
         case 'o':
         case 'x': {
             const int base = c == 'o' ? 8 : 16;
@@ -107,21 +177,11 @@ bool lireCaractereEchappe(const std::string& m, std::size_t& k, std::string& ren
             std::string chiffres;
             const std::size_t maximum = accolade ? 8 : (base == 8 ? 3 : 2);
             while (j < m.size() && chiffres.size() < maximum &&
-                   (base == 8 ? (m[j] >= '0' && m[j] <= '7')
-                              : std::isxdigit((unsigned char)m[j]) != 0))
-                chiffres += m[j++];
+                   parmi((char16_t)m[j], base == 8 ? "01234567" : "0123456789abcdefABCDEF"))
+                chiffres += (char)m[j++];
             if (chiffres.empty() || (accolade && (j >= m.size() || m[j] != '}'))) return false;
-            const long code = std::strtol(chiffres.c_str(), nullptr, base);
-            rendu.clear();
-            if (code < 256) rendu += (char)code;
-            else if (code < 0x800) {
-                rendu += (char)(0xC0 | (code >> 6));
-                rendu += (char)(0x80 | (code & 63));
-            } else {
-                rendu += (char)(0xE0 | ((code >> 12) & 15));
-                rendu += (char)(0x80 | ((code >> 6) & 63));
-                rendu += (char)(0x80 | (code & 63));
-            }
+            code = std::strtoul(chiffres.c_str(), nullptr, base);
+            if (code > 0x10FFFF) return false;
             k = accolade ? j + 1 : j;
             return true;
         }
@@ -130,11 +190,18 @@ bool lireCaractereEchappe(const std::string& m, std::size_t& k, std::string& ren
     ++k;
     return true;
 }
+bool lireCaractereEchappe(const std::string& m, std::size_t& k, std::string& rendu) {
+    unsigned long code = 0;
+    if (!lireEchappe(m, k, code)) return false;
+    rendu.clear();
+    ajouterCode(rendu, code);
+    return true;
+}
 
 // --- l'analyse --------------------------------------------------------------
 
 struct AnalyseurMotif {
-    const std::string& m;
+    const std::u16string m;
     ExpressionReguliere::Programme& p;
     std::size_t k = 0;
     OptionsMotif opt;
@@ -143,26 +210,26 @@ struct AnalyseurMotif {
     int profondeur = 0;
 
     AnalyseurMotif(const std::string& motif, ExpressionReguliere::Programme& prog)
-        : m(motif), p(prog), opt(prog.options) {}
+        : m(versUnites(motif)), p(prog), opt(prog.options) {}
 
     int ajouter(Noeud n) {
         noeuds.push_back(std::move(n));
         return (int)noeuds.size() - 1;
     }
-    int classe(const Classe256& c) {
+    int classe(const Ensemble& c) {
         for (std::size_t i = 0; i < p.classes.size(); ++i)
             if (p.classes[i] == c) return (int)i;
         p.classes.push_back(c);
         return (int)p.classes.size() - 1;
     }
-    int noeudClasse(Classe256 c) {
+    int noeudClasse(const Ensemble& c) {
         Noeud n;
         n.genre = Genre::Classe;
         n.a = classe(c);
         return ajouter(std::move(n));
     }
-    int litteral(unsigned char c) {
-        Classe256 s;
+    int litteral(char16_t c) {
+        Ensemble s;
         s.set(c);
         if (opt.ignorerCasse) s.set(autreCasse(c));
         return noeudClasse(s);
@@ -174,66 +241,79 @@ struct AnalyseurMotif {
         return ajouter(std::move(n));
     }
     bool fini() const { return k >= m.size(); }
-    bool voit(const char* s) const { return m.compare(k, std::char_traits<char>::length(s), s) == 0; }
-
-    static Classe256 famille(char c) {
-        Classe256 s;
-        for (int i = 0; i < 256; ++i) {
-            const unsigned char u = (unsigned char)i;
-            const char bas = (char)(c | 32);
-            bool dedans = bas == 'w'   ? estMot(u)
-                          : bas == 'd' ? (u >= '0' && u <= '9')
-                                       : (u == ' ' || (u >= 9 && u <= 13));
-            if (dedans == (c == bas)) s.set((std::size_t)i);
-        }
-        return s;
+    bool voit(const char* s) const {
+        std::size_t j = k;
+        for (; *s != '\0'; ++s, ++j)
+            if (j >= m.size() || m[j] != (char16_t)*s) return false;
+        return true;
+    }
+    std::string extrait(std::size_t a, std::size_t b) const {
+        return versUtf8(m.data() + a, b - a);
     }
 
-    bool caractereEchappe(std::string& rendu) { return lireCaractereEchappe(m, k, rendu); }
+    // \d vaut [0-9] et \s vaut [ \f\n\r\t\v] ; \w s'étend à toute lettre.
+    static Ensemble famille(char16_t c) {
+        static const Ensemble mots = [] {
+            Ensemble e;
+            for (int i = 0; i < 65536; ++i)
+                if (estMot((char16_t)i)) e.set((char16_t)i);
+            return e;
+        }();
+        Ensemble s;
+        if ((c | 32) == 'w') {
+            s = mots;
+        } else if ((c | 32) == 'd') {
+            s.set('0', '9');
+        } else {
+            s.set(' ');
+            s.set(9, 13);
+        }
+        return (c & 32) != 0 ? s : ~s;
+    }
 
     int crochets() {
         // k est après « [ »
-        Classe256 s;
+        Ensemble s;
         bool nie = false, premier = true;
         if (!fini() && m[k] == '^') {
             nie = true;
             ++k;
         }
-        auto element = [&](Classe256& ensemble) -> int {
+        auto element = [&](Ensemble& ensemble) -> int {
             // rend le caractère, ou -1 si c'est une famille, versée dans ENSEMBLE
             if (voit("[:")) {
-                const std::size_t f = m.find(":]", k + 2);
-                if (f != std::string::npos) {
+                const std::size_t f = m.find(u":]", k + 2);
+                if (f != std::u16string::npos) {
                     static const std::map<std::string, int (*)(int)> table = {
                         {"alpha", std::isalpha}, {"digit", std::isdigit}, {"alnum", std::isalnum},
                         {"upper", std::isupper}, {"lower", std::islower}, {"space", std::isspace},
                         {"punct", std::ispunct}, {"print", std::isprint}, {"graph", std::isgraph},
                         {"cntrl", std::iscntrl}, {"xdigit", std::isxdigit}, {"blank", std::isblank}};
-                    const auto it = table.find(m.substr(k + 2, f - k - 2));
+                    const auto it = table.find(extrait(k + 2, f));
                     if (it == table.end()) motifFautif("unknown character class name");
                     for (int i = 0; i < 128; ++i)
-                        if (it->second(i)) ensemble.set((std::size_t)i);
+                        if (it->second(i)) ensemble.set((char16_t)i);
                     k = f + 2;
                     return -1;
                 }
             }
-            char c = m[k++];
-            if (c != '\\' || fini()) return (unsigned char)c;
+            char16_t c = m[k++];
+            if (c != '\\' || fini()) return c;
             c = m[k];
-            if (std::string("wWsSdD").find(c) != std::string::npos) {
+            if (parmi(c, "wWsSdD")) {
                 ensemble |= famille(c);
                 ++k;
                 return -1;
             }
-            std::string rendu;
-            if (caractereEchappe(rendu)) {
-                // au-delà d'un octet, chacun compte seul
-                for (std::size_t i = 0; i + 1 < rendu.size(); ++i)
-                    ensemble.set((unsigned char)rendu[i]);
-                return (unsigned char)rendu.back();
+            unsigned long code = 0;
+            if (lireEchappe(m, k, code)) {
+                if (code <= 0xFFFF) return (int)code;
+                // au-delà d'une unité, chacune compte seule
+                ensemble.set((char16_t)(0xD800 + ((code - 0x10000) >> 10)));
+                return (int)(0xDC00 + ((code - 0x10000) & 0x3FF));
             }
             ++k;
-            return (unsigned char)c;
+            return c;
         };
         for (;; premier = false) {
             if (fini()) motifFautif("a '[' has no matching ']'");
@@ -246,44 +326,42 @@ struct AnalyseurMotif {
             if (k + 1 < m.size() && m[k] == '-' && m[k + 1] != ']') {
                 const std::size_t avant = k;
                 ++k;
-                Classe256 autre;
+                Ensemble autre;
                 const int haut = element(autre);
                 if (haut < 0) {   // « [a-\d] » : le tiret compte pour lui-même
                     k = avant + 1;
-                    s.set((std::size_t)bas);
+                    s.set((char16_t)bas);
                     s.set('-');
                     continue;
                 }
                 if (haut < bas) motifFautif("the range of a character class is out of order");
-                for (int i = bas; i <= haut; ++i) s.set((std::size_t)i);
+                s.set((char16_t)bas, (char16_t)haut);
             } else {
-                s.set((std::size_t)bas);
+                s.set((char16_t)bas);
             }
         }
-        if (opt.ignorerCasse)
-            for (int i = 0; i < 128; ++i)
-                if (s[(std::size_t)i]) s.set(autreCasse((unsigned char)i));
+        if (opt.ignorerCasse) {
+            const Ensemble lu = s;
+            for (int i = 0; i < lu.fin(); ++i)
+                if (lu[(char16_t)i]) s.set(autreCasse((char16_t)i));
+        }
         return noeudClasse(nie ? ~s : s);
     }
 
     // Le texte jusqu'à la parenthèse qui ferme, celles d'une chaîne '...'
     // mises à part. K passe après elle.
     std::string jusquaParenthese() {
-        std::string t;
+        const std::size_t debut = k;
         int ouvertes = 0;
         bool chaine = false;
         for (; !fini(); ++k) {
-            const char c = m[k];
+            const char16_t c = m[k];
             if (c == '\'') chaine = !chaine;
             if (!chaine && c == '(') ++ouvertes;
             if (!chaine && c == ')') {
-                if (ouvertes == 0) {
-                    ++k;
-                    return t;
-                }
+                if (ouvertes == 0) return extrait(debut, k++);
                 --ouvertes;
             }
-            t += c;
         }
         motifFautif("a '(' has no matching ')'");
     }
@@ -301,12 +379,13 @@ struct AnalyseurMotif {
         return ajouter(std::move(n));
     }
 
-    std::string nomJusqua(char fin) {
+    std::string nomJusqua(char16_t fin) {
         const std::size_t f = m.find(fin, k);
-        if (f == std::string::npos || f == k) motifFautif("a token name is not complete");
-        std::string nom = m.substr(k, f - k);
+        if (f == std::u16string::npos || f == k) motifFautif("a token name is not complete");
+        std::string nom = extrait(k, f);
         for (char c : nom)
-            if (!estMot((unsigned char)c)) motifFautif("'" + nom + "' is not a valid token name");
+            if ((unsigned char)c >= 128 || !estMot((char16_t)c))
+                motifFautif("'" + nom + "' is not a valid token name");
         k = f + 1;
         return nom;
     }
@@ -362,8 +441,8 @@ struct AnalyseurMotif {
             const std::string nom = nomJusqua('>');
             r = capturer(nom);
         } else if (voit("?#")) {
-            const std::size_t f = m.find(')', k);
-            if (f == std::string::npos) motifFautif("a comment has no closing ')'");
+            const std::size_t f = m.find(u')', k);
+            if (f == std::u16string::npos) motifFautif("a comment has no closing ')'");
             k = f + 1;
             return -1;
         } else if (voit("??@") || voit("??") || voit("?@")) {
@@ -384,14 +463,14 @@ struct AnalyseurMotif {
             OptionsMotif o = opt;
             for (;; ++k) {
                 if (fini()) motifFautif("a '(' has no matching ')'");
-                const char c = m[k];
+                const char16_t c = m[k];
                 if (c == ')' || c == ':') break;
                 if (c == '-') met = false;
                 else if (c == 'i') o.ignorerCasse = met;
                 else if (c == 's') o.pointToutPrend = met;
                 else if (c == 'm') o.ancresDeLigne = met;
                 else if (c == 'x') o.espacesLibres = met;
-                else motifFautif(std::string("'(?") + c + "' is not a known operator");
+                else motifFautif("'(?" + extrait(k, k + 1) + "' is not a known operator");
             }
             opt = o;
             if (m[k++] == ')') return -1;   // jusqu'à la fin du groupe où il est écrit
@@ -418,9 +497,9 @@ struct AnalyseurMotif {
         } else if (voit("?=") || voit("?!") || voit("?<=") || voit("?<!")) {
             test = groupe();
         } else {
-            std::size_t f = m.find(')', k);
-            if (f == std::string::npos) motifFautif("a '(' has no matching ')'");
-            n.texte = m.substr(k, f - k);
+            std::size_t f = m.find(u')', k);
+            if (f == std::u16string::npos) motifFautif("a '(' has no matching ')'");
+            n.texte = extrait(k, f);
             k = f + 1;
         }
         std::vector<int> branches = morceaux();
@@ -453,7 +532,7 @@ struct AnalyseurMotif {
 
     void sauterEspaces() {
         while (opt.espacesLibres && !fini()) {
-            if (std::isspace((unsigned char)m[k])) ++k;
+            if (m[k] == ' ' || (m[k] >= 9 && m[k] <= 13)) ++k;
             else if (m[k] == '#')
                 while (!fini() && m[k] != '\n') ++k;
             else break;
@@ -476,12 +555,12 @@ struct AnalyseurMotif {
     }
 
     int lireAtome(std::vector<int>& avant) {
-        const char c = m[k++];
+        const char16_t c = m[k++];
         switch (c) {
             case '(': return groupe();
             case '[': return crochets();
             case '.': {
-                Classe256 s;
+                Ensemble s;
                 s.set();
                 if (!opt.pointToutPrend) s.reset('\n');
                 return noeudClasse(s);
@@ -490,13 +569,20 @@ struct AnalyseurMotif {
             case '$': return noeudAncre(opt.ancresDeLigne ? kFinLigne : kFin);
             case '*':
             case '+':
-            case '?': motifFautif(std::string("'") + c + "' has nothing to repeat");
+            case '?': motifFautif("'" + extrait(k - 1, k) + "' has nothing to repeat");
             case '\\': break;
-            default: return litteral((unsigned char)c);
+            default: {
+                if (!moitieHaute(c) || fini() || !moitieBasse(m[k])) return litteral(c);
+                // Un caractère à deux unités se répète entier.
+                Noeud paire;
+                paire.genre = Genre::Suite;
+                paire.enfants = {litteral(c), litteral(m[k++])};
+                return ajouter(std::move(paire));
+            }
         }
         if (fini()) motifFautif("it ends with a single '\\'");
-        const char e = m[k];
-        if (std::string("wWsSdD").find(e) != std::string::npos) {
+        const char16_t e = m[k];
+        if (parmi(e, "wWsSdD")) {
             ++k;
             return noeudClasse(famille(e));
         }
@@ -512,7 +598,7 @@ struct AnalyseurMotif {
             // tant qu'il n'y a pas dix groupes
             int numero = e - '0';
             ++k;
-            while (!fini() && std::isdigit((unsigned char)m[k]) &&
+            while (!fini() && estChiffre(m[k]) &&
                    numero * 10 + (m[k] - '0') <= p.groupes)
                 numero = numero * 10 + (m[k++] - '0');
             n.a = numero;
@@ -526,14 +612,14 @@ struct AnalyseurMotif {
             n.texte = nomJusqua('>');
             return ajouter(std::move(n));
         }
-        std::string rendu;
-        if (caractereEchappe(rendu)) {
-            for (std::size_t i = 0; i + 1 < rendu.size(); ++i)
-                avant.push_back(litteral((unsigned char)rendu[i]));
-            return litteral((unsigned char)rendu.back());
+        unsigned long code = 0;
+        if (lireEchappe(m, k, code)) {
+            if (code <= 0xFFFF) return litteral((char16_t)code);
+            avant.push_back(litteral((char16_t)(0xD800 + ((code - 0x10000) >> 10))));
+            return litteral((char16_t)(0xDC00 + ((code - 0x10000) & 0x3FF)));
         }
         ++k;
-        return litteral((unsigned char)e);
+        return litteral(e);
     }
 
     // {m}, {m,}, {m,n} ; faux si l'accolade n'est qu'un caractère.
@@ -542,7 +628,7 @@ struct AnalyseurMotif {
         auto nombre = [&](int& v) {
             const std::size_t depart = j;
             std::int64_t n = 0;
-            while (j < m.size() && std::isdigit((unsigned char)m[j]))
+            while (j < m.size() && estChiffre(m[j]))
                 n = std::min<std::int64_t>(1000000000, n * 10 + (m[j++] - '0'));
             v = (int)n;
             return j > depart;
@@ -565,7 +651,7 @@ struct AnalyseurMotif {
             sauterEspaces();
             if (fini()) return atome;
             int mini = 0, maxi = -1;
-            const char c = m[k];
+            const char16_t c = m[k];
             if (c == '*') ++k;
             else if (c == '+') {
                 mini = 1;
@@ -637,7 +723,7 @@ struct AnalyseurMotif {
 
     // Verse dans S les caractères par quoi I peut commencer ; rend vrai s'il
     // peut ne rien prendre.
-    bool commence(int i, Classe256& s) const {
+    bool commence(int i, Ensemble& s) const {
         const Noeud& n = noeuds[(std::size_t)i];
         switch (n.genre) {
             case Genre::Classe: s |= p.classes[(std::size_t)n.a]; return false;
@@ -839,7 +925,7 @@ struct AnalyseurMotif {
         p.jetons = jetons;
         produire(racine);
         emettre(Op::Succes);
-        p.filtre = !commence(racine, p.premier) && !p.premier.all();
+        p.filtre = !commence(racine, p.premier) && !p.premier.tout();
         p.debutSeul = p.code[0].op == Op::Debut;
     }
 };
@@ -849,7 +935,7 @@ struct AnalyseurMotif {
 struct Execution {
     const ExpressionReguliere& re;
     const ExpressionReguliere::Programme& p;
-    const std::string& t;
+    const std::u16string& t;
     const RappelsMotif* rappels;
     const long n;
 
@@ -866,7 +952,7 @@ struct Execution {
     long origine = 0;
     unsigned pasFaits = 0;
 
-    Execution(const ExpressionReguliere& r, const std::string& texte, const RappelsMotif* rap)
+    Execution(const ExpressionReguliere& r, const std::u16string& texte, const RappelsMotif* rap)
         : re(r), p(*r.programme), t(texte), rappels(rap), n((long)texte.size()),
           reg((std::size_t)r.programme->registres, -1) {}
 
@@ -876,7 +962,7 @@ struct Execution {
         reg[(std::size_t)r] = v;
     }
     bool prend(int classe, long pos) const {
-        return p.classes[(std::size_t)classe][(unsigned char)t[(std::size_t)pos]];
+        return p.classes[(std::size_t)classe][t[(std::size_t)pos]];
     }
 
     // Défait jusqu'à BASE tout ce que la pile a noté.
@@ -1020,8 +1106,8 @@ struct Execution {
                 case Op::FinLigne: va = pos == n || t[(std::size_t)pos] == '\n'; ++pc; break;
                 case Op::DebutMot:
                 case Op::FinMot: {
-                    const bool avant = pos > 0 && estMot((unsigned char)t[(std::size_t)pos - 1]);
-                    const bool apres = pos < n && estMot((unsigned char)t[(std::size_t)pos]);
+                    const bool avant = pos > 0 && estMot(t[(std::size_t)pos - 1]);
+                    const bool apres = pos < n && estMot(t[(std::size_t)pos]);
                     va = i.op == Op::DebutMot ? !avant && apres : avant && !apres;
                     ++pc;
                     break;
@@ -1101,8 +1187,8 @@ struct Execution {
                     const long d = reg[(std::size_t)(2 * g)], l = reg[(std::size_t)(2 * g) + 1] - d;
                     va = l <= n - pos;
                     for (long j = 0; va && j < l; ++j) {
-                        const unsigned char x = (unsigned char)t[(std::size_t)(d + j)];
-                        const unsigned char y = (unsigned char)t[(std::size_t)(pos + j)];
+                        const char16_t x = t[(std::size_t)(d + j)];
+                        const char16_t y = t[(std::size_t)(pos + j)];
                         va = x == y || (i.b && autreCasse(x) == y);
                     }
                     pos += l;
@@ -1173,14 +1259,14 @@ struct Execution {
     }
 };
 
-bool ExpressionReguliere::chercher(const std::string& texte, std::size_t depart,
+bool ExpressionReguliere::chercher(const std::u16string& texte, std::size_t depart,
                                    Correspondance& trouvee, const RappelsMotif* rappels) const {
     Execution x(*this, texte, rappels);
     const long n = (long)texte.size();
     for (long d = (long)depart; d <= n; ++d) {
         if (programme->debutSeul && d > 0) return false;
         if (programme->filtre) {
-            while (d < n && !programme->premier[(unsigned char)texte[(std::size_t)d]]) ++d;
+            while (d < n && !programme->premier[texte[(std::size_t)d]]) ++d;
             if (d >= n) return false;
         }
         std::fill(x.reg.begin(), x.reg.end(), -1);
@@ -1226,12 +1312,12 @@ std::shared_ptr<const ExpressionReguliere> ExpressionReguliere::compiler(
     return re;
 }
 
-std::string remplacerJetons(const std::string& modele, const std::string& texte,
+std::string remplacerJetons(const std::string& modele, const std::u16string& texte,
                             const Correspondance& c, const ExpressionReguliere& re,
                             const std::function<std::string(const std::string&)>& rendre) {
     std::string r;
     auto part = [&](long d, long f) {
-        return d < 0 ? std::string() : texte.substr((std::size_t)d, (std::size_t)(f - d));
+        return d < 0 ? std::string() : versUtf8(texte.data() + d, (std::size_t)(f - d));
     };
     for (std::size_t k = 0; k < modele.size(); ++k) {
         const char suivant = k + 1 < modele.size() ? modele[k + 1] : '\0';
@@ -1243,10 +1329,10 @@ std::string remplacerJetons(const std::string& modele, const std::string& texte,
             r += rendre(part(c.debut, c.fin));
             ++k;
         } else if (suivant == '`') {
-            r += rendre(texte.substr(0, (std::size_t)c.debut));
+            r += rendre(part(0, c.debut));
             ++k;
         } else if (suivant == '\'') {
-            r += rendre(texte.substr((std::size_t)c.fin));
+            r += rendre(part(c.fin, (long)texte.size()));
             ++k;
         } else if (suivant >= '1' && suivant <= '9') {
             // « $118$3 » avec trois jetons : « $1 » puis « 18 » (page

@@ -78,26 +78,10 @@ unsigned long long bitsDe(double x) {
     return x < 18446744073709551616.0 ? (unsigned long long)x : ~0ULL;
 }
 
-// L'octet d'un caractère ASCII, ou les octets UTF-8 des autres. Une moitié
-// d'un caractère au-delà de U+FFFF attend l'autre : voir reunirMoities.
-void ajouterCaractere(std::string& r, unsigned long code, bool& moities) {
-    if (code >= 0xD800 && code < 0xE000) moities = true;
-    if (code < 0x80) {
-        r += (char)code;
-    } else if (code < 0x800) {
-        r += (char)(0xC0 | (code >> 6));
-        r += (char)(0x80 | (code & 0x3F));
-    } else {
-        r += (char)(0xE0 | (code >> 12));
-        r += (char)(0x80 | ((code >> 6) & 0x3F));
-        r += (char)(0x80 | (code & 0x3F));
-    }
-}
-
 // Les séquences « \n », « \x5A », « \132 »… d'un format. « sprintf prints all
 // text up to the invalid operator or character and discards the rest » : une
 // séquence inconnue coupe le texte, et COUPE le dit ; avec GARDER, elle reste.
-std::string echapper(const std::string& s, bool garder, bool& coupe, bool& moities) {
+std::string echapper(const std::string& s, bool garder, bool& coupe) {
     std::string r;
     for (std::size_t k = 0; k < s.size(); ++k) {
         if (s[k] != '\\' || k + 1 >= s.size()) {
@@ -120,7 +104,7 @@ std::string echapper(const std::string& s, bool garder, bool& coupe, bool& moiti
             if (code <= 0xFFFF) {
                 // Un pourcent donné par son code n'ouvre pas d'opérateur.
                 if (code == '%') r += "%%";
-                else ajouterCaractere(r, code, moities);
+                else ajouterCode(r, code);
                 k = fin - 1;
                 continue;
             }
@@ -186,10 +170,38 @@ bool ressembleIdentifiant(const std::string& s) {
 
 namespace {
 
+// La première unité de T, qui la perd.
+double premiereUnite(std::string& t) {
+    if ((unsigned char)t[0] < 0x80) {
+        const double c = (double)t[0];
+        t.erase(0, 1);
+        return c;
+    }
+    const std::u16string u = versUnites(t);
+    t = versUtf8(u.data() + 1, u.size() - 1);
+    return (double)u[0];
+}
+
+// « Minimum number of characters to print » : la largeur et la précision
+// comptent des caractères, là où la bibliothèque C compterait des octets.
+std::string cadrer(const std::string& t, const std::string& drapeaux, const std::string& largeur,
+                   const std::string& precision) {
+    std::string r = t;
+    if (!precision.empty())
+        r = versUtf8(versUnites(r).substr(0, (std::size_t)std::max(
+                                                 0, std::atoi(precision.c_str() + 1))));
+    // Une étoile peut rendre une largeur négative : à gauche.
+    const int l = std::atoi(largeur.c_str());
+    const std::size_t n = compterUnites(r), voulue = (std::size_t)std::abs(l);
+    if (voulue <= n) return r;
+    const std::string blancs(voulue - n, ' ');
+    return l < 0 || drapeaux.find('-') != std::string::npos ? r + blancs : blancs + r;
+}
+
 std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur>& args,
-                         std::size_t debut, bool garder, bool& moities) {
+                         std::size_t debut, bool garder) {
     bool coupe = false;
-    std::string format = echapper(formatBrut, garder, coupe, moities);
+    std::string format = echapper(formatBrut, garder, coupe);
     std::deque<Element> elements;
     aplatir(args, debut, elements);
     std::string sortie;
@@ -285,13 +297,8 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
             if (e.texte && std::strchr("diuxXo", conversion)) {
                 // Une chaîne se déroule en codes de caractères.
                 if (e.chaine.empty()) continue;
-                if (e.chaine.size() > 1) {
-                    Element suite;
-                    suite.texte = true;
-                    suite.chaine = e.chaine.substr(1);
-                    elements.push_front(suite);
-                }
-                e.nombre = (double)(unsigned char)e.chaine[0];
+                e.nombre = premiereUnite(e.chaine);
+                if (!e.chaine.empty()) elements.push_front(e);
                 e.texte = false;
             }
             if (sousType != 0) {
@@ -306,8 +313,7 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
                 if (e.nombre >= 0 && e.nombre <= 0xFFFF && e.nombre == std::floor(e.nombre)) {
                     e.texte = true;
                     e.chaine.clear();
-                    if (e.nombre < 256) e.chaine += (char)(int)e.nombre;
-                    else ajouterCaractere(e.chaine, (unsigned long)e.nombre, moities);
+                    ajouterCode(e.chaine, (unsigned long)e.nombre);
                     conversion = 's';
                 } else {
                     conversion = 'd';   // un entier négatif reste un entier
@@ -364,9 +370,9 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
                 case 'E':
                 case 'g':
                 case 'G': {
-                    double x = e.texte ? (e.chaine.empty() ? 0.0 : (double)(unsigned char)
-                                                                        e.chaine[0])
-                                       : e.nombre;
+                    const double x = !e.texte           ? e.nombre
+                                     : e.chaine.empty() ? 0.0
+                                                        : premiereUnite(e.chaine);
                     if (std::isnan(x) || std::isinf(x)) {
                         // « %.1f » ne doit pas tronquer « Inf » a « I » : la
                         // precision ne s'applique pas au texte de secours.
@@ -390,16 +396,11 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
                     break;
                 }
                 case 'c': {
-                    if (e.texte) {
-                        if (!e.chaine.empty()) {
-                            sortie += formater((spec + "c").c_str(), e.chaine[0]);
-                            if (e.chaine.size() > 1) {
-                                Element suite;
-                                suite.texte = true;
-                                suite.chaine = e.chaine.substr(1);
-                                elements.push_front(suite);
-                            }
-                        }
+                    if (e.texte && !e.chaine.empty()) {
+                        std::string un;
+                        ajouterCode(un, (unsigned long)premiereUnite(e.chaine));
+                        sortie += cadrer(un, drapeaux, largeur, "");
+                        if (!e.chaine.empty()) elements.push_front(e);
                     }
                     break;
                 }
@@ -407,7 +408,9 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
                 default: {
                     // Écrit d'un trait : « \0 » n'y met pas fin.
                     std::string t = e.chaine;
-                    if (spec != "%") t = formater((spec + "s").c_str(), t.c_str());
+                    if (spec != "%")
+                        t = estAscii(t) ? formater((spec + "s").c_str(), t.c_str())
+                                        : cadrer(t, drapeaux, largeur, precision);
                     sortie += t;
                     break;
                 }
@@ -420,57 +423,22 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
 
 }  // namespace
 
-// Deux moitiés qui se suivent font un caractère de quatre octets ; une moitié
-// seule n'en désigne aucun : U+FFFD.
-void reunirMoities(std::string& texte) {
-    auto moitie = [&](std::size_t k) -> unsigned long {
-        if (k + 2 >= texte.size() || (unsigned char)texte[k] != 0xED ||
-            ((unsigned char)texte[k + 1] & 0xE0) != 0xA0)
-            return 0;
-        return 0xD000 | (((unsigned char)texte[k + 1] & 0x3FUL) << 6) |
-               ((unsigned char)texte[k + 2] & 0x3FUL);
-    };
-    std::string r;
-    for (std::size_t k = 0; k < texte.size(); ++k) {
-        const unsigned long haut = moitie(k);
-        if (haut == 0) {
-            r += texte[k];
-            continue;
-        }
-        const unsigned long bas = haut < 0xDC00 ? moitie(k + 3) : 0;
-        if (bas < 0xDC00) {
-            r += "\xEF\xBF\xBD";
-            k += 2;
-            continue;
-        }
-        const unsigned long code = 0x10000 + ((haut - 0xD800) << 10) + (bas - 0xDC00);
-        r += (char)(0xF0 | (code >> 18));
-        r += (char)(0x80 | ((code >> 12) & 0x3F));
-        r += (char)(0x80 | ((code >> 6) & 0x3F));
-        r += (char)(0x80 | (code & 0x3F));
-        k += 5;
-    }
-    texte = std::move(r);
-}
-
 std::string formatFragment(const std::string& format, const std::vector<Valeur>& args,
-                           std::size_t debut, bool& moities) {
-    return ecrireFormat(format, args, debut, true, moities);
+                           std::size_t debut) {
+    return ecrireFormat(format, args, debut, true);
 }
 
 std::string formatMessage(const std::string& format, const std::vector<Valeur>& args,
                           std::size_t debut) {
-    bool moities = false;
-    std::string s = formatFragment(format, args, debut, moities);
-    if (moities) reunirMoities(s);
+    std::string s = formatFragment(format, args, debut);
+    reunirMoities(s, false);
     return s;
 }
 
 std::string formatMatlab(const std::string& format, const std::vector<Valeur>& args,
                          std::size_t debut) {
-    bool moities = false;
-    std::string s = ecrireFormat(format, args, debut, false, moities);
-    if (moities) reunirMoities(s);
+    std::string s = ecrireFormat(format, args, debut, false);
+    reunirMoities(s, false);
     return s;
 }
 
@@ -494,10 +462,25 @@ std::map<int, std::shared_ptr<std::fstream>>& fichiers() {
     static std::map<int, std::shared_ptr<std::fstream>> table;
     return table;
 }
-std::map<int, std::string>& nomsFichiers() {
-    static std::map<int, std::string> table;
+// Ce que fopen(fid) redit d'un fichier ouvert.
+struct FicheFichier {
+    std::string nom, mode = "rb", machine = "ieee-le";
+    Encodage encodage = Encodage::Utf8;
+    // La seconde moitié d'un caractère que fread(…, 'char') a dû couper, pour
+    // la lecture suivante si elle reprend à cet octet.
+    char16_t moitie = 0;
+    std::streamoff apres = -1;
+};
+std::map<int, FicheFichier>& fichesFichiers() {
+    static std::map<int, FicheFichier> table;
     return table;
 }
+FicheFichier ficheDe(int fid) {
+    std::lock_guard<std::mutex> garde(verrouFichiers());
+    auto f = fichesFichiers().find(fid);
+    return f == fichesFichiers().end() ? FicheFichier() : f->second;
+}
+Encodage encodageDe(int fid) { return ficheDe(fid).encodage; }
 std::shared_ptr<std::fstream> chercherFlux(int fid) {
     std::lock_guard<std::mutex> garde(verrouFichiers());
     auto f = fichiers().find(fid);
@@ -510,11 +493,10 @@ FONCTION(fnDisp) {
     const Valeur& v = args[0];
     std::ostream& os = it.sortie();
     if (v.classe == Classe::Caractere) {
-        int l = v.nlignes(), c = v.ncolonnes();
+        const int l = v.nlignes();
         for (int i = 0; i < l; ++i) {
-            std::string ligne;
-            for (int j = 0; j < c; ++j)
-                ligne += (char)(int)v.re[(std::size_t)i + (std::size_t)j * l];
+            std::string ligne = ligneTexte(v, (std::size_t)i);
+            reunirMoities(ligne);
             os << ligne << "\n";
         }
         if (l == 0) os << "\n";
@@ -522,7 +504,7 @@ FONCTION(fnDisp) {
         return {};
     }
     if (v.classe == Classe::Chaine && v.estScalaire()) {
-        os << (v.chaines.empty() ? std::string() : texteVisible(v.chaines[0])) << "\n";
+        os << (v.chaines.empty() ? std::string() : pourEcran(texteVisible(v.chaines[0]))) << "\n";
         return {};
     }
     if (it.estCarte(v)) {
@@ -591,14 +573,20 @@ FONCTION(fnFprintf) {
     if (debut >= args.size()) return {};
     std::string texte = formatMatlab(args[debut].versTexte(), args, debut + 1);
     // On vide le tampon : un script long doit montrer sa progression.
-    if (fid == 1) it.sortie() << texte << std::flush;
-    else if (fid == 2) it.erreurSortie() << texte << std::flush;
-    else {
+    // « When printing to the screen, nbytes is the number of characters » ;
+    // dans un fichier, ce que son encodage écrit.
+    double ecrits = nargout > 0 ? (double)compterUnites(texte) : 0;
+    if (fid == 1 || fid == 2) {
+        reunirMoities(texte);
+        (fid == 1 ? it.sortie() : it.erreurSortie()) << texte << std::flush;
+    } else {
         auto f = chercherFlux(fid);
         if (!f) erreur("MATLAB:badfid", formater("Invalid file identifier %d.", fid));
+        texte = encoder(std::move(texte), encodageDe(fid));
+        ecrits = (double)texte.size();
         *f << texte;
     }
-    if (nargout > 0) return {Valeur::scalaire((double)texte.size())};
+    if (nargout > 0) return {Valeur::scalaire(ecrits)};
     return {};
 }
 
@@ -947,24 +935,30 @@ ResultatScan scannerTexte(const std::string& texte, const std::string& format,
             if (f >= format.size()) { echec = true; break; }
             char conversion = format[f++];
             if (conversion == 'c') {
-                std::size_t n = largeur == 0 ? 1 : largeur;
-                if (i + n > texte.size()) { echec = true; break; }
+                const std::string pris = debutUnites(texte, i, largeur == 0 ? 1 : largeur);
+                const std::size_t n = compterUnites(pris);
+                if (n < std::max<std::size_t>(largeur, 1)) { echec = true; break; }
                 if (!ignorer) {
-                    r.caracteres += texte.substr(i, n);
+                    r.caracteres += pris;
                     r.compte += n;
                 }
-                i += n;
+                i += pris.size();
                 progresse = true;
             } else if (conversion == 's') {
                 sauterBlancs(texte, i);
                 std::size_t debut = i;
+                std::size_t unites = 0;
                 while (i < texte.size() && !std::isspace((unsigned char)texte[i]) &&
-                       (largeur == 0 || i - debut < largeur))
-                    ++i;
+                       (largeur == 0 || unites < largeur)) {
+                    const bool ascii = (unsigned char)texte[i] < 0x80;
+                    const std::string un = ascii ? std::string() : debutUnites(texte, i, 1);
+                    unites += ascii ? 1 : compterUnites(un);
+                    i += ascii ? 1 : un.size();
+                }
                 if (i == debut) { echec = true; break; }
                 if (!ignorer) {
                     r.caracteres += texte.substr(debut, i - debut);
-                    r.compte += i - debut;
+                    r.compte += unites;
                 }
                 progresse = true;
             } else {
@@ -983,7 +977,7 @@ ResultatScan scannerTexte(const std::string& texte, const std::string& format,
         if (maximum != 0 && r.compte >= maximum) break;
         if (echec) continue;
     }
-    r.position = i + 1;
+    r.position = compterUnites(texte.substr(0, i)) + 1;
     return r;
 }
 
@@ -1016,7 +1010,7 @@ FONCTION(fnSscanf) {
         sortie = Valeur::texte(r.caracteres);
     } else {
         std::vector<double> v = r.nombres;
-        for (char c : r.caracteres) v.push_back((double)(unsigned char)c);
+        for (char16_t c : versUnites(r.caracteres)) v.push_back((double)c);
         sortie = Valeur::matrice((int)v.size(), v.empty() ? 0 : 1);
         for (std::size_t k = 0; k < v.size(); ++k) sortie.re[k] = v[k];
         if (lignes > 0 && !v.empty()) {
@@ -1278,11 +1272,40 @@ FONCTION(fnDerniereException) {
 
 // -------------------------------------------------------------- fichiers
 
+// L'ordre des octets : « 'ieee-be' », « 'b' » disent le poids fort en tête.
+static bool grosBoutiste(const Valeur& v, const char* fonction) {
+    std::string m = v.versTexte();
+    for (auto& c : m) c = (char)std::tolower((unsigned char)c);
+    if (m == "b" || m == "ieee-be" || m == "s" || m == "ieee-be.l64") return true;
+    if (m == "n" || m == "native" || m == "l" || m == "ieee-le" || m == "a" ||
+        m == "ieee-le.l64")
+        return false;
+    throw ErreurMatlab(std::string("MATLAB:") + fonction + ":InvalidMachineFormat",
+                       "Invalid machine format.");
+}
+
 FONCTION(fnFopen) {
     INUTILISE
-    exigerArguments(args, 1, 3, "fopen");
+    exigerArguments(args, 1, 4, "fopen");
+    // « [filename,permission,machinefmt,encodingOut] = fopen(fileID) ».
+    if (args.size() == 1 && args[0].estNumerique() && args[0].nelem() == 1) {
+        const int fid = (int)args[0].scal();
+        const bool ouvert = chercherFlux(fid) != nullptr;
+        const FicheFichier d = ficheDe(fid);
+        std::vector<Valeur> r;
+        for (const std::string& t :
+             {d.nom, d.mode, d.machine, std::string(nomEncodage(d.encodage))})
+            r.push_back(Valeur::texte(ouvert ? t : std::string()));
+        r.resize((std::size_t)std::clamp(nargout, 1, 4));
+        return r;
+    }
     std::string nom = args[0].versTexte();
     std::string mode = args.size() > 1 ? args[1].versTexte() : "r";
+    FicheFichier fiche;
+    fiche.nom = nom;
+    fiche.mode = mode;
+    if (args.size() > 2 && grosBoutiste(args[2], "fopen")) fiche.machine = "ieee-be";
+    if (args.size() > 3) fiche.encodage = encodageNomme(args[3].versTexte());
     // « + » ajoute la lecture à l'écriture, ou l'inverse.
     const bool deuxSens = mode.find('+') != std::string::npos;
     std::ios::openmode drapeaux = std::ios::in;
@@ -1306,7 +1329,7 @@ FONCTION(fnFopen) {
         static int prochain = 3;
         fid = prochain++;
         fichiers()[fid] = f;
-        nomsFichiers()[fid] = nom;
+        fichesFichiers()[fid] = fiche;
     }
     if (nargout >= 2) return {Valeur::scalaire(fid), Valeur::texte("")};
     return {Valeur::scalaire(fid)};
@@ -1330,9 +1353,9 @@ FONCTION(fnFclose) {
     // d'avant (le dossier courant est gardé en mémoire). Les autres
     // fichiers n'y changent rien : une boucle qui écrit des CSV ne fait pas
     // relire le dossier.
-    auto nomFerme = nomsFichiers().find(fid);
-    if (nomFerme != nomsFichiers().end()) {
-        const std::string& n = nomFerme->second;
+    auto nomFerme = fichesFichiers().find(fid);
+    if (nomFerme != fichesFichiers().end()) {
+        const std::string& n = nomFerme->second.nom;
         if (n.size() >= 2 && n[n.size() - 2] == '.' && (n.back() == 'm' || n.back() == 'M'))
             Interpreteur::signalerFichiersChanges();
     }
@@ -1349,17 +1372,19 @@ FONCTION(fnFgetl) {
     INUTILISE
     exigerArguments(args, 1, 1, "fgetl");
     std::string ligne;
-    if (!std::getline(*fluxDe((int)args[0].scal()), ligne)) return {Valeur::scalaire(-1)};
+    const int fid = (int)args[0].scal();
+    if (!std::getline(*fluxDe(fid), ligne)) return {Valeur::scalaire(-1)};
     if (!ligne.empty() && ligne.back() == '\r') ligne.pop_back();
-    return {Valeur::texte(ligne)};
+    return {Valeur::texte(decoder(ligne, encodageDe(fid)))};
 }
 
 FONCTION(fnFgets) {
     INUTILISE
     exigerArguments(args, 1, 2, "fgets");
     std::string ligne;
-    if (!std::getline(*fluxDe((int)args[0].scal()), ligne)) return {Valeur::scalaire(-1)};
-    return {Valeur::texte(ligne + "\n")};
+    const int fid = (int)args[0].scal();
+    if (!std::getline(*fluxDe(fid), ligne)) return {Valeur::scalaire(-1)};
+    return {Valeur::texte(decoder(ligne + "\n", encodageDe(fid)))};
 }
 
 FONCTION(fnFeof) {
@@ -1470,6 +1495,9 @@ struct PrecisionES {
     int octets = 1;
     bool flottant = false;
     bool signe = false;
+    // « The MATLAB char type is not a fixed size, and the number of bytes
+    // depends on the encoding scheme associated with the file » (page fread).
+    bool caracteres = false;
     Classe classe = Classe::Double;
 };
 
@@ -1481,6 +1509,7 @@ static bool typeDePrecision(const std::string& nom, int& octets, bool& flottant,
         {"uchar", 1, false, false, Classe::UInt8},
         {"unsigned char", 1, false, false, Classe::UInt8},
         {"char", 1, false, false, Classe::Caractere},
+        {"char*1", 1, false, false, Classe::Caractere},
         {"int8", 1, false, true, Classe::Int8},
         {"schar", 1, false, true, Classe::Int8},
         {"signed char", 1, false, true, Classe::Int8},
@@ -1534,6 +1563,7 @@ static PrecisionES lirePrecision(std::string nom, const char* fonction) {
     if (!typeDePrecision(source, p.octets, p.flottant, p.signe, classeSource))
         throw ErreurMatlab(std::string("MATLAB:") + fonction + ":unsupportedPrecision",
                            "Unsupported precision '" + nom + "'.");
+    p.caracteres = source == "char";
     p.classe = Classe::Double;
     if (garder) {
         int o; bool fl, si; Classe classeCible;
@@ -1574,23 +1604,13 @@ static void encoderElement(std::ostream& f, double x, const PrecisionES& p) {
     f.write(tampon, p.octets);
 }
 
-// L'ordre des octets : « 'ieee-be' », « 'b' » disent le poids fort en tête.
-static bool grosBoutiste(const Valeur& v, const char* fonction) {
-    std::string m = v.versTexte();
-    for (auto& c : m) c = (char)std::tolower((unsigned char)c);
-    if (m == "b" || m == "ieee-be" || m == "s" || m == "ieee-be.l64") return true;
-    if (m == "n" || m == "native" || m == "l" || m == "ieee-le" || m == "a" ||
-        m == "ieee-le.l64")
-        return false;
-    throw ErreurMatlab(std::string("MATLAB:") + fonction + ":InvalidMachineFormat",
-                       "Invalid machine format.");
-}
-
 FONCTION(fnFread) {
     INUTILISE
     exigerArguments(args, 1, 5, "fread");
-    auto flux = fluxDe((int)args[0].scal());
+    const int fid = (int)args[0].scal();
+    auto flux = fluxDe(fid);
     auto& f = *flux;
+    const FicheFichier fiche = ficheDe(fid);
     // Combien d'éléments, et sur combien de lignes : « Inf », « n »,
     // « [m n] », « [m Inf] ».
     std::size_t combien = (std::size_t)-1, lignes = 0, rang = 1;
@@ -1626,13 +1646,48 @@ FONCTION(fnFread) {
     std::streamoff saut = 0;
     if (rang < args.size() && !args[rang].estTexte() && !args[rang].estChaine())
         saut = (std::streamoff)args[rang++].scal();
-    const bool renverse = rang < args.size() && grosBoutiste(args[rang], "fread");
+    const bool renverse = rang < args.size() ? grosBoutiste(args[rang], "fread")
+                                             : fiche.machine == "ieee-be";
     const bool exact = classe64(p.classe) && !p.flottant;
     std::vector<double> valeurs;
     std::vector<Int128> exacts;
     std::vector<char> tampon((std::size_t)p.octets);
     std::size_t lus = 0;
-    while (lus < combien && f.read(tampon.data(), p.octets)) {
+    const bool enUtf8 = p.caracteres && saut == 0 && fiche.encodage == Encodage::Utf8;
+    if (enUtf8 && fiche.moitie != 0 && lus < combien &&
+        fiche.apres == (std::streamoff)f.tellg()) {
+        valeurs.push_back((double)fiche.moitie);
+        ++lus;
+    }
+    char16_t moitie = 0;
+    while (enUtf8 && lus < combien) {
+        const int tete = f.get();
+        if (tete == std::char_traits<char>::eof()) break;
+        std::string s(1, (char)tete);
+        // Les octets de suite, tant qu'ils en sont.
+        for (int reste = tete >= 0xF0 ? 3 : tete >= 0xE0 ? 2 : tete >= 0xC2 ? 1 : 0;
+             reste > 0 && f.peek() != std::char_traits<char>::eof() && (f.peek() & 0xC0) == 0x80;
+             --reste)
+            s += (char)f.get();
+        for (char16_t c : versUnites(s)) {
+            if (lus >= combien) {
+                moitie = c;
+                break;
+            }
+            valeurs.push_back((double)c);
+            ++lus;
+        }
+    }
+    if (moitie != 0 || fiche.moitie != 0) {
+        const std::streamoff apres = moitie != 0 ? (std::streamoff)f.tellg() : -1;
+        std::lock_guard<std::mutex> garde(verrouFichiers());
+        auto ouverte = fichesFichiers().find(fid);
+        if (ouverte != fichesFichiers().end()) {
+            ouverte->second.moitie = moitie;
+            ouverte->second.apres = apres;
+        }
+    }
+    while (!enUtf8 && lus < combien && f.read(tampon.data(), p.octets)) {
         if (renverse) std::reverse(tampon.begin(), tampon.end());
         if (exact) {
             unsigned long long brut = 0;
@@ -1674,12 +1729,14 @@ FONCTION(fnFread) {
 // second appel poursuit la lecture.
 FONCTION(fnFscanf) {
     exigerArguments(args, 2, 3, "fscanf");
-    auto flux = fluxDe((int)args[0].scal());
+    const int fid = (int)args[0].scal();
+    auto flux = fluxDe(fid);
     auto& f = *flux;
     std::string reste((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     f.clear();
+    const Encodage encodage = encodageDe(fid);
     std::vector<Valeur> passees;
-    passees.push_back(Valeur::texte(reste));
+    passees.push_back(Valeur::texte(decoder(reste, encodage)));
     passees.push_back(args[1]);
     if (args.size() > 2) passees.push_back(args[2]);
     Arguments sousArgs(passees);
@@ -1691,8 +1748,10 @@ FONCTION(fnFscanf) {
     std::size_t consomme = reste.size();
     if (sorties.size() >= 4) {
         double position = sorties[3].scal();
-        if (position >= 1 && position <= (double)reste.size() + 1)
-            consomme = (std::size_t)position - 1;
+        if (position >= 1 && position <= (double)reste.size() + 1) {
+            const std::size_t n = (std::size_t)position - 1;
+            consomme = encodage == Encodage::Utf8 ? octetsPourUnites(reste, n) : n;
+        }
     }
     f.clear();
     f.seekg(-(std::streamoff)(reste.size() - consomme), std::ios::cur);
@@ -1703,20 +1762,25 @@ FONCTION(fnFscanf) {
 FONCTION(fnFwrite) {
     INUTILISE
     exigerArguments(args, 2, 5, "fwrite");
-    auto flux = fluxDe((int)args[0].scal());
+    const int fid = (int)args[0].scal();
+    auto flux = fluxDe(fid);
     auto& f = *flux;
-    const Valeur& v = args[1];
+    const FicheFichier fiche = ficheDe(fid);
+    const Valeur v = args[1].estChaine() ? Valeur::texte(args[1].versTexte()) : args[1];
     PrecisionES p;
     std::size_t rang = 2;
     if (args.size() > 2) p = lirePrecision(args[rang++].versTexte(), "fwrite");
     std::streamoff saut = 0;
     if (rang < args.size() && !args[rang].estTexte() && !args[rang].estChaine())
         saut = (std::streamoff)args[rang++].scal();
-    const bool renverse = rang < args.size() && grosBoutiste(args[rang], "fwrite");
-    if ((v.estTexte() || v.estChaine()) && p.octets == 1 && saut == 0) {
-        std::string s = v.versTexte();
+    const bool renverse = rang < args.size() ? grosBoutiste(args[rang], "fwrite")
+                                             : fiche.machine == "ieee-be";
+    // 'char' écrit des caractères, dans l'encodage du fichier ; 'uint8', le
+    // défaut, le code de chacun.
+    if (v.estTexte() && p.caracteres && saut == 0) {
+        const std::string s = encoder(v.versTexte(), fiche.encodage);
         f.write(s.data(), (std::streamsize)s.size());
-        return {Valeur::scalaire((double)s.size())};
+        return {Valeur::scalaire((double)v.nelem())};
     }
     const bool exact = aEntiers64(v) && !p.flottant;
     for (std::size_t k = 0; k < v.re.size(); ++k) {
@@ -1738,13 +1802,22 @@ FONCTION(fnFwrite) {
 
 FONCTION(fnFileread) {
     INUTILISE
-    exigerArguments(args, 1, 1, "fileread");
+    // « text = fileread(filename,Encoding=encoding) »
+    exigerArguments(args, 1, 3, "fileread");
+    Encodage encodage = Encodage::Utf8;
+    if (args.size() > 1) {
+        std::string option = args[1].versTexte();
+        for (char& c : option) c = (char)std::tolower((unsigned char)c);
+        if (args.size() < 3 || option != "encoding")
+            erreur("MATLAB:fileread:InvalidOption", "The only option of fileread is Encoding.");
+        encodage = encodageNomme(args[2].versTexte());
+    }
     std::ifstream f(args[0].versTexte(), std::ios::binary);
     if (!f) erreur("MATLAB:fileread:cannotOpenFile",
                    "Could not open file " + args[0].versTexte() + ".");
     std::ostringstream ss;
     ss << f.rdbuf();
-    return {Valeur::texte(ss.str())};
+    return {Valeur::texte(decoder(ss.str(), encodage))};
 }
 
 FONCTION(fnFilewrite) {
@@ -1752,7 +1825,7 @@ FONCTION(fnFilewrite) {
     exigerArguments(args, 2, 2, "filewrite");
     {
         std::ofstream f(args[0].versTexte(), std::ios::binary);
-        f << args[1].versTexte();
+        f << encoder(args[1].versTexte(), Encodage::Utf8);
     }
     Interpreteur::signalerFichiersChanges();
     return {};

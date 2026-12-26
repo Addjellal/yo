@@ -19,6 +19,7 @@
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
 #include "matlibre/Toile.h"
+#include "matlibre/Unites.h"
 
 namespace matlibre {
 namespace {
@@ -102,12 +103,7 @@ std::string texteEnLignes(const Valeur& v, bool& enLignes) {
     else if (v.estChaine() && v.nelem() > 1)
         lignes.assign(v.chaines.begin(), v.chaines.end());
     else if (v.estTexte() && v.nlignes() > 1)
-        for (int i = 0; i < v.nlignes(); ++i) {
-            std::string ligne;
-            for (int j = 0; j < v.ncolonnes(); ++j)
-                ligne += (char)v.re[(std::size_t)i + (std::size_t)j * (std::size_t)v.nlignes()];
-            lignes.push_back(ligne);
-        }
+        lignes = lignesDeTexte(v);
     else {
         enLignes = false;
         if (!v.estNumerique() || v.classe == Classe::Logique || v.estTexte()) return v.versTexte();
@@ -2160,11 +2156,7 @@ FONCTION(fnLegend) {
         } else if (arg.estTexte()) {
             // Un tableau de caractères à plusieurs lignes : une étiquette par ligne.
             if (arg.nlignes() > 1) {
-                int l = arg.nlignes(), c = arg.ncolonnes();
-                for (int i = 0; i < l; ++i) {
-                    std::string ligne;
-                    for (int j = 0; j < c; ++j)
-                        ligne += (char)(int)arg.re[(std::size_t)i + (std::size_t)j * l];
+                for (std::string& ligne : lignesDeTexte(arg)) {
                     while (!ligne.empty() && ligne.back() == ' ') ligne.pop_back();
                     etiquettes.push_back(ligne);
                 }

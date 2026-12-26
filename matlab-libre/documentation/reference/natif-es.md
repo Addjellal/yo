@@ -378,9 +378,12 @@ FGETS  Lit une ligne d'un fichier, saut de ligne compris.
 FILEREAD  Lit un fichier entier dans une chaîne.
     S = FILEREAD(NOM) rend le contenu du fichier, retours à la ligne
     compris. Plus court que FOPEN, FREAD, FCLOSE quand on veut tout.
+    S = FILEREAD(NOM,Encoding=E) lit le texte dans l'encodage E, comme
+    FOPEN ; sans lui, en UTF-8.
 
     Syntaxe
        s = fileread(nom)
+       s = fileread(nom,Encoding=encodage)
 
     Exemples
 
@@ -423,14 +426,20 @@ FOPEN  Ouvre un fichier.
     FID = FOPEN(NOM,MODE) ouvre selon le mode : 'r' lecture, 'w' écriture
     (le fichier est vidé), 'a' ajout, 'r+' lecture et écriture, 'w+' et
     'a+' lecture et écriture d'un fichier vidé ou complété.
+    FID = FOPEN(NOM,MODE,ORDRE,ENCODAGE) donne en plus l'ordre des octets
+    ('n' celui de la machine, 'l' ou 'b') et l'encodage du texte : 'UTF-8',
+    le défaut, 'ISO-8859-1' (ou 'latin1') ou 'US-ASCII'.
     [FID,MSG] = FOPEN(...) rend en plus le message d'erreur.
+    [NOM,MODE,ORDRE,ENCODAGE] = FOPEN(FID) redit comment FID fut ouvert.
 
     FID vaut -1 quand l'ouverture échoue : il faut le vérifier.
 
     Syntaxe
        fid = fopen(nom)
        fid = fopen(nom,mode)
+       fid = fopen(nom,mode,ordre,encodage)
        [fid,msg] = fopen(___)
+       [nom,mode,ordre,encodage] = fopen(fid)
 
     Exemples
 
@@ -481,7 +490,8 @@ FORMAT  Choisit l'affichage des nombres.
 FPRINTF  Écrit du texte formaté à l'écran ou dans un fichier.
     FPRINTF(FORMAT,A,...) écrit à l'écran.
     FPRINTF(FID,FORMAT,A,...) écrit dans le fichier ouvert par FOPEN.
-    N = FPRINTF(...) rend le nombre d'octets écrits.
+    N = FPRINTF(...) rend le nombre d'octets écrits dans le fichier, ou de
+    caractères à l'écran.
 
     Le format suit les mêmes règles que SPRINTF.
 
@@ -516,6 +526,8 @@ FREAD  Lit des octets ou des nombres dans un fichier.
        'uint8=>uint8'     des octets, rendus en uint8
        '*int16'           comme 'int16=>int16'
        '3*single'         des groupes de trois, pour SAUT
+       '*char'            des caractères, dans l'encodage donné à FOPEN :
+                          « é » tient deux octets en UTF-8
 
     A = FREAD(FID,TAILLE,PRECISION,SAUT) saute SAUT octets après chaque
     valeur, ou après chaque groupe si PRECISION en donne la taille.
@@ -668,7 +680,8 @@ FTELL  Position courante dans le fichier.
 FWRITE  Écrit des octets dans un fichier.
     FWRITE(FID,A) écrit A en octets, colonne par colonne.
     FWRITE(FID,A,PRECISION) écrit dans le type donné : 'uint8', 'int16',
-    'int64', 'single', 'double', 'char'...
+    'int64', 'single', 'double', 'char'... Avec 'char', un texte s'écrit
+    dans l'encodage donné à FOPEN ; sans précision, un octet par caractère.
     FWRITE(FID,A,PRECISION,SAUT) saute SAUT octets avant chaque valeur.
     FWRITE(FID,A,PRECISION,SAUT,ORDRE) écrit les octets de poids fort
     d'abord ('b') ou de poids faible d'abord ('l').

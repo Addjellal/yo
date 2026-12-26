@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "matlibre/Valeur.h"
+#include "matlibre/Unites.h"
 
 namespace matlibre {
 
@@ -94,7 +95,7 @@ static std::string rapporter(const ErreurMatlab& e, const char* sansPile) {
     } else {
         rapport += sansPile;
     }
-    rapport += e.message + "\n";
+    rapport += pourEcran(e.message) + "\n";
     std::size_t premier = e.fonctionNative.empty() ? 1 : 0;
     for (std::size_t k = premier; k < cadres.size(); ++k) {
         rapport += formater("\nError in %s (line %d)\n", cadres[k]->nom.c_str(),

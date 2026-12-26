@@ -13,6 +13,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Unites.h"
 
 namespace matlibre {
 namespace {
@@ -28,7 +29,8 @@ struct Champ {
     int precision = -1;       // chiffres lus après la virgule
     bool saute = false;       // « %* »
     bool exclu = false;       // « %[^…] »
-    std::string texte;        // le littéral, l'ensemble, le format d'une date
+    std::string texte;        // le littéral, le format d'une date
+    std::u16string ensemble;
 };
 
 // Les valeurs lues d'un champ, une par ligne.
@@ -53,11 +55,12 @@ struct Options {
 }
 
 // « %[a-z] » : les caractères de l'ensemble, plages déroulées.
-std::string ensembleDe(const std::string& t) {
-    std::string r;
+std::u16string ensembleDe(const std::string& texte) {
+    const std::u16string t = versUnites(texte);
+    std::u16string r;
     for (std::size_t k = 0; k < t.size(); ++k) {
         if (k + 2 < t.size() && t[k + 1] == '-') {
-            for (int c = (unsigned char)t[k]; c <= (unsigned char)t[k + 2]; ++c) r += (char)c;
+            for (int c = t[k]; c <= t[k + 2]; ++c) r += (char16_t)c;
             k += 2;
         } else {
             r += t[k];
@@ -172,7 +175,7 @@ std::vector<Champ> lireFormat(const std::string& f) {
                 // Un « ] » en tête fait partie de l'ensemble.
                 const std::size_t q = f.find(']', p + 1);
                 if (q == std::string::npos) formatInvalide(f);
-                c.texte = ensembleDe(f.substr(p, q - p));
+                c.ensemble = ensembleDe(f.substr(p, q - p));
                 p = q + 1;
                 break;
             }
@@ -424,23 +427,20 @@ private:
         ligneFinie_ = false;
         if (c.genre == Champ::Genre::Caracteres) {
             const std::size_t n = (std::size_t)std::max(c.largeur, 1);
-            if (p_ + n > t_.size()) return false;
-            if (!c.saute) {
-                ++col.n;
-                col.textes.push_back(t_.substr(p_, n));
-            }
-            p_ += n;
+            const std::string pris = debutUnites(t_, p_, n);
+            if (compterUnites(pris) < n) return false;
+            p_ += pris.size();
+            deposer(c, col, pris);
             separer();
             return true;
         }
         // Avec un délimiteur, une fin de ligne juste après lui ferme un
         // champ vide ; sans, elle n'est qu'un blanc.
         const bool ensembleBlanc =
-            c.genre == Champ::Genre::Ensemble && blanc(p_) &&
-            (c.texte.find(t_[p_]) != std::string::npos) != c.exclu;
+            c.genre == Champ::Genre::Ensemble && blanc(p_) && dansEnsemble(c, p_) > 0;
         // « %*[^\n] », le reste de la ligne, ne passe pas à la suivante.
         const bool resteDeLigne = c.genre == Champ::Genre::Ensemble && c.exclu &&
-                                  c.texte.find('\n') != std::string::npos;
+                                  c.ensemble.find(u'\n') != std::u16string::npos;
         if (!ensembleBlanc) sauterVides(!separateur && !resteDeLigne);
         if (resteDeLigne && !separateur && (p_ >= t_.size() || finDeLigne(p_))) {
             videDans(c, col);
@@ -458,7 +458,7 @@ private:
             return true;
         }
         const std::size_t borne = c.largeur > 0
-                                      ? std::min(t_.size(), p_ + (std::size_t)c.largeur)
+                                      ? p_ + debutUnites(t_, p_, (std::size_t)c.largeur).size()
                                       : t_.size();
         switch (c.genre) {
             case Champ::Genre::Nombre: {
@@ -538,9 +538,11 @@ private:
             }
             case Champ::Genre::Ensemble: {
                 std::size_t q = p_;
-                while (q < borne && !finDeLigne(q) &&
-                       (c.texte.find(t_[q]) != std::string::npos) != c.exclu)
-                    ++q;
+                while (q < borne && !finDeLigne(q)) {
+                    const std::size_t pas = dansEnsemble(c, q);
+                    if (pas == 0) break;
+                    q += pas;
+                }
                 if (q == p_) return false;
                 deposer(c, col, t_.substr(p_, q - p_));
                 p_ = q;
@@ -557,7 +559,7 @@ private:
                         }
                         s += t_[q];
                     }
-                    if (c.largeur > 0) s.resize(std::min(s.size(), (std::size_t)c.largeur));
+                    if (c.largeur > 0) s = debutUnites(s, 0, (std::size_t)c.largeur);
                     deposer(c, col, s);
                     p_ = std::min(q + 1, t_.size());
                     break;
@@ -580,6 +582,15 @@ private:
         }
         separer();
         return true;
+    }
+
+    // Combien d'octets tient le caractère en Q, ou zéro s'il n'est pas de ceux
+    // que « %[…] » prend.
+    std::size_t dansEnsemble(const Champ& c, std::size_t q) const {
+        const std::string un = debutUnites(t_, q, 1);
+        for (char16_t u : versUnites(un))
+            if ((c.ensemble.find(u) != std::u16string::npos) == c.exclu) return 0;
+        return un.size();
     }
 
     static void deposer(const Champ& c, Colonne& col, const std::string& s) {
@@ -658,9 +669,11 @@ Valeur colonneDe(Interpreteur& it, const Champ& c, Colonne& col, const Options& 
             const std::size_t n = (std::size_t)std::max(c.largeur, 1);
             Valeur r = Valeur::matriceDims({(int)col.n, (int)n});
             r.classe = Classe::Caractere;
-            for (std::size_t i = 0; i < col.n; ++i)
-                for (std::size_t j = 0; j < n; ++j)
-                    r.re[i + j * col.n] = (double)(unsigned char)col.textes[i][j];
+            for (std::size_t i = 0; i < col.n; ++i) {
+                const std::u16string u = versUnites(col.textes[i]);
+                for (std::size_t j = 0; j < n && j < u.size(); ++j)
+                    r.re[i + j * col.n] = (double)u[j];
+            }
             return r;
         }
         case Champ::Genre::Date:
@@ -771,21 +784,25 @@ std::vector<Valeur> fnTextscan(Interpreteur& it, Arguments args, int nargout) {
     std::string contenu;
     double depart = 0;
     bool entier = true;   // CONTENU va jusqu'à la fin du fichier
+    Encodage encodage = Encodage::Utf8;
     // Le fichier se lit par blocs : ses octets y passent par un tableau de
     // nombres, huit fois plus gros qu'eux.
     auto completer = [&](std::size_t voulu) {
         const std::size_t bloc = 1 << 20;
         while (!entier && contenu.size() < voulu) {
             const std::size_t demande = std::min(bloc, voulu - contenu.size());
-            const std::string lu =
-                it.appeler("fread", {args[0], Valeur::ligne({1, (double)demande}),
-                                     Valeur::texte("*char")}, 1).at(0).versTexte();
-            contenu += lu;
+            const Valeur v = it.appeler("fread", {args[0], Valeur::ligne({1, (double)demande}),
+                                                  Valeur::texte("uint8")}, 1).at(0);
+            std::string lu(v.nelem(), '\0');
+            for (std::size_t k = 0; k < lu.size(); ++k) lu[k] = (char)(unsigned char)v.re[k];
+            // Hors UTF-8, un octet est un caractère.
+            contenu += encodage == Encodage::Utf8 ? lu : decoder(lu, encodage);
             entier = lu.size() < demande;
         }
     };
     if (fichier) {
         depart = it.appeler("ftell", {args[0]}, 1).at(0).scal();
+        encodage = encodageNomme(it.appeler("fopen", {args[0]}, 4).at(3).versTexte());
         entier = false;
         completer(std::isfinite(n) ? (std::size_t)1 << 16 : std::string::npos);
     } else {
@@ -806,11 +823,15 @@ std::vector<Valeur> fnTextscan(Interpreteur& it, Arguments args, int nargout) {
         if (entier || (lecteur.rangees() >= n && atteinte + 256 < contenu.size())) break;
         completer(2 * contenu.size());
     }
+    const bool toutLu = atteinte == contenu.size();
+    // Dans le texte, des caractères ; dans le fichier, ses octets.
+    if (!fichier || encodage != Encodage::Utf8)
+        atteinte = compterUnites(contenu.substr(0, atteinte));
     if (fichier)
         it.appeler("fseek", {args[0], Valeur::scalaire(depart + (double)atteinte),
                              Valeur::texte("bof")}, 1);
     // Tout est lu : « feof » doit le dire, ce que fseek vient d'effacer.
-    if (fichier && entier && atteinte == contenu.size())
+    if (fichier && entier && toutLu)
         it.appeler("fread", {args[0], Valeur::scalaire(1)}, 1);
     std::vector<Valeur> sorties;
     for (std::size_t c = 0; c < champs.size(); ++c) {

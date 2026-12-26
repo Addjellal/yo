@@ -1071,17 +1071,7 @@ Valeur convertirVers(const Valeur& v, Classe c) {
         // chaines devient une matrice de caracteres completee par des
         // blancs, comme dans MATLAB.
         if (v.nelem() == 1) return Valeur::texte(v.chaines.empty() ? "" : v.chaines[0]);
-        std::size_t largeur = 0;
-        for (const auto& t : v.chaines) largeur = std::max(largeur, t.size());
-        int lignes = (int)v.nelem();
-        Valeur r = Valeur::matrice(lignes, (int)largeur, (double)' ');
-        r.classe = Classe::Caractere;
-        for (int i = 0; i < lignes; ++i) {
-            const std::string& t = v.chaines[(std::size_t)i];
-            for (std::size_t j = 0; j < t.size(); ++j)
-                r.re[(std::size_t)i + j * (std::size_t)lignes] = (double)(unsigned char)t[j];
-        }
-        return r;
+        return matriceTexte(v.chaines);
     }
     Valeur base = v;
     if (v.classe == Classe::Chaine) {
@@ -1254,13 +1244,7 @@ static void lignesTexte(const Valeur& v, std::vector<std::string>& sortie) {
         return;
     }
     if (v.classe == Classe::Caractere && v.nlignes() > 1) {
-        int nl = v.nlignes(), nc = v.ncolonnes();
-        for (int i = 0; i < nl; ++i) {
-            std::string s;
-            for (int j = 0; j < nc; ++j)
-                s += (char)(int)v.re[(std::size_t)i + (std::size_t)j * nl];
-            sortie.push_back(s);
-        }
+        for (auto& s : lignesDeTexte(v)) sortie.push_back(std::move(s));
         return;
     }
     // Des nombres : ce sont les codes des caracteres.
@@ -1289,13 +1273,7 @@ FONCTION(fnChar) {
         v.classe = Classe::Caractere;
         return {v};
     }
-    std::vector<Valeur> rangs;
-    rangs.reserve(lignes.size());
-    for (auto l : lignes) {
-        l.resize(largeur, ' ');
-        rangs.push_back(Valeur::texte(l));
-    }
-    return {concatener(rangs, 0)};
+    return {matriceTexte(lignes)};
 }
 
 template <Classe C>

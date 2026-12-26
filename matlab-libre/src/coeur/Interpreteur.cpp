@@ -25,6 +25,7 @@
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Operations.h"
+#include "matlibre/Unites.h"
 #include "matlibre/Pile.h"
 
 namespace fs = std::filesystem;
@@ -2802,7 +2803,7 @@ void Interpreteur::surveillerErreur(ErreurMatlab& e) {
 void Interpreteur::avertir(const std::string& message, const std::string& id) {
     noterAvertissement(message, id);
     if (!avertissementsActifs || avertissementsEteints.count(id)) return;
-    erreurSortie() << "Warning: " << message << "\n";
+    erreurSortie() << "Warning: " << pourEcran(message) << "\n";
     if (debogueur.avertissements.vise(id) && !cadres.empty()) arreterIci();
 }
 

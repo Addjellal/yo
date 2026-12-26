@@ -367,12 +367,12 @@ assert(refusePrecision);
 delete(binaire);
 
 %% ------------------------------------------ UNICODE2NATIVE, NATIVE2UNICODE
-% Un tableau de caracteres de MatLibre porte deja des octets UTF-8 : la
-% conversion vers UTF-8 est un changement de type, et rien d'autre.
+% Un tableau de caracteres range des unites UTF-16 ; ces fonctions en font
+% des octets, et retour.
 assert(isequal(double(unicode2native('abc')), [97 98 99]));
 assert(numel(unicode2native('é')) == 2);
 assert(strcmp(native2unicode(uint8([97 98 99])), 'abc'));
-assert(isequal(double(native2unicode(uint8([195 169]))), [195 169]));
+assert(isequal(double(native2unicode(uint8([195 169]))), 233));
 
 % Vers un encodage plus etroit, un caractere qui y tient passe sur un
 % octet, et un caractere qui n'y tient pas devient un point
@@ -380,35 +380,38 @@ assert(isequal(double(native2unicode(uint8([195 169]))), [195 169]));
 assert(isequal(double(unicode2native('é', 'ISO-8859-1')), 233));
 assert(isequal(double(unicode2native('€', 'US-ASCII')), double('?')));
 assert(isequal(double(unicode2native('abc', 'US-ASCII')), [97 98 99]));
-assert(isequal(double(native2unicode(uint8(233), 'ISO-8859-1')), [195 169]));
+assert(isequal(double(native2unicode(uint8(233), 'ISO-8859-1')), 233));
 
-% L'aller-retour par les points de code conserve tout, jusqu'aux
-% caracteres a quatre octets.
-points = [65 233 8364 128512];
-assert(isequal(matlibre_utf8_points(matlibre_points_utf8(points)), points));
-assert(isequal(double(matlibre_points_utf8(233)), [195 169]));
-assert(matlibre_utf8_points(uint8([195 169])) == 233);
+% L'aller-retour conserve tout, jusqu'aux caracteres a quatre octets, qui
+% sont deux unites ; une colonne reste une colonne.
+unites = char([65 233 8364 55357 56832]);
+assert(isequal(double(unicode2native(unites)), ...
+               [65 195 169 226 130 172 240 159 152 128]));
+assert(isequal(native2unicode(unicode2native(unites)), unites));
+assert(isequal(size(unicode2native(unites')), [10 1]));
+assert(isequal(size(native2unicode(uint8([195; 169; 65]))), [2 1]));
 
 % Les noms d'encodage se reconnaissent sous leurs orthographes usuelles,
 % et un encodage inconnu est refuse par son nom.
-assert(strcmp(matlibre_encodage_nom('utf8'), 'UTF-8'));
-assert(strcmp(matlibre_encodage_nom('UTF-8'), 'UTF-8'));
-assert(strcmp(matlibre_encodage_nom('latin1'), 'ISO-8859-1'));
-assert(strcmp(matlibre_encodage_nom('ascii'), 'US-ASCII'));
+assert(isequal(unicode2native('é', 'utf8'), unicode2native('é', 'UTF-8')));
+assert(isequal(double(unicode2native('é', 'latin1')), 233));
+assert(isequal(double(unicode2native('é', 'ascii')), double('?')));
 refuseEncodage = false;
 try
-    matlibre_encodage_nom('koi8-r');
+    unicode2native('a', 'koi8-r');
 catch err
     refuseEncodage = strcmp(err.identifier, 'MATLAB:unicode:EncodageInconnu');
 end
 assert(refuseEncodage);
 
-% Une suite UTF-8 mal formee est refusee plutot que devinee.
+% Un octet qui n'est pas de l'UTF-8 garde son code ; au-dela de 127, il n'est
+% pas de l'ASCII.
+assert(isequal(double(native2unicode(uint8([65 195]))), [65 195]));
 refuseSuite = false;
 try
-    matlibre_utf8_points(uint8([195]));
+    native2unicode(uint8(195), 'US-ASCII');
 catch err
-    refuseSuite = strcmp(err.identifier, 'MATLAB:unicode:SuiteTronquee');
+    refuseSuite = strcmp(err.identifier, 'MATLAB:unicode:HorsAscii');
 end
 assert(refuseSuite);
 

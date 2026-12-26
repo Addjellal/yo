@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "matlibre/Unites.h"
+
 namespace matlibre {
 
 // Les réglages d'une recherche ; ceux d'office sont ceux de MATLAB.
@@ -56,11 +58,12 @@ public:
     static std::shared_ptr<const ExpressionReguliere> compiler(const std::string& motif,
                                                                const OptionsMotif& options = {});
     // La première correspondance qui commence en DEPART ou après.
-    bool chercher(const std::string& texte, std::size_t depart, Correspondance& trouvee,
+    // Le texte et les positions sont en unités UTF-16 (Unites.h).
+    bool chercher(const std::u16string& texte, std::size_t depart, Correspondance& trouvee,
                   const RappelsMotif* rappels = nullptr) const;
     bool chercher(const std::string& texte) const {
         Correspondance c;
-        return chercher(texte, 0, c);
+        return chercher(versUnites(texte), 0, c);
     }
     int nombreJetons() const;
     // Les groupes nommés ; un même nom peut en désigner plusieurs, dans des
@@ -82,7 +85,7 @@ bool lireCaractereEchappe(const std::string& m, std::size_t& k, std::string& ren
 
 // Le texte MODELE où « $1 », « $0 », « $& », « $` », « $' » et « $<nom> »
 // désignent des parts de la recherche : RENDRE écrit chacune.
-std::string remplacerJetons(const std::string& modele, const std::string& texte,
+std::string remplacerJetons(const std::string& modele, const std::u16string& texte,
                             const Correspondance& c, const ExpressionReguliere& re,
                             const std::function<std::string(const std::string&)>& rendre);
 

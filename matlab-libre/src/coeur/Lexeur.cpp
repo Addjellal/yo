@@ -107,6 +107,7 @@ void Lexeur::lireEntierLitteral(Jeton& j) {
 
 std::vector<Jeton> Lexeur::analyser() {
     std::vector<Jeton> jetons;
+    std::size_t finParametres = 0;   // combien de jetons quand « @(x) » s'est refermé
     bool blocCommentaire = false;
 
     auto precedentTermineValeur = [&]() -> bool {
@@ -190,7 +191,7 @@ std::vector<Jeton> Lexeur::analyser() {
 
         if (c == '\n') {
             avancer();
-            bool dansParenthese = !pile_.empty() && pile_.back() == '(';
+            bool dansParenthese = !pile_.empty() && (pile_.back() == '(' || pile_.back() == '@');
             if (dansParenthese) continue;  // les parenthèses avalent les retours
             j.genre = Genre::NouvelleLigne;
             j.texte = "\n";
@@ -261,7 +262,11 @@ std::vector<Jeton> Lexeur::analyser() {
         // crochets ou d'accolades, une apostrophe précédée d'un blanc ouvre
         // une chaîne au lieu de transposer.
         bool dansTableau = !pile_.empty() && (pile_.back() == '[' || pile_.back() == '{');
-        if (c == '\'' && !(precedentTermineValeur() && !(dansTableau && blanc))) {
+        // Et la parenthèse qui ferme les paramètres de « @(x) » n'est pas une
+        // valeur : « @() 'abc' » rend un texte.
+        const bool apresParametres = !jetons.empty() && jetons.size() == finParametres;
+        if (c == '\'' &&
+            (apresParametres || !(precedentTermineValeur() && !(dansTableau && blanc)))) {
             avancer();
             std::string s;
             for (;;) {
@@ -315,9 +320,15 @@ std::vector<Jeton> Lexeur::analyser() {
         avancer((int)op.size());
         if (op == "!") op = "~";
         if (op == "!=") op = "~=";
-        if (op == "(" || op == "[" || op == "{") pile_.push_back(op[0]);
+        if (op == "(" || op == "[" || op == "{") {
+            const bool parametres = op == "(" && !jetons.empty() && jetons.back().estOp("@");
+            pile_.push_back(parametres ? '@' : op[0]);
+        }
         if (op == ")" || op == "]" || op == "}") {
-            if (!pile_.empty()) pile_.pop_back();
+            if (!pile_.empty()) {
+                if (pile_.back() == '@') finParametres = jetons.size() + 1;
+                pile_.pop_back();
+            }
         }
         j.genre = Genre::Operateur;
         j.texte = op;

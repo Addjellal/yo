@@ -368,10 +368,10 @@ valeurJson = jsondecode(['[0.1,-2.5e-3,1E5,1.7976931348623157e308,5e-324,' ...
 assert(isequal(valeurJson, [0.1; -0.0025; 100000; realmax; 5e-324; ...
                             123456789012345678901234567890; 9007199254740992; 0]));
 assert(1 / valeurJson(end) == -Inf, 'le zero garde son signe');
-% Les echappements ; une paire de substitution fait un caractere UTF-8.
+% Les echappements ; une paire de substitution garde ses deux unites.
 assert(strcmp(jsondecode('"a\"\\\/\b\f\n\r\t\u0041"'), ...
               ['a"\/' char([8 12 10 13 9]) 'A']));
-assert(isequal(double(jsondecode('"\u00e9\ud83d\ude00"')), [195 169 240 159 152 128]));
+assert(isequal(double(jsondecode('"\u00e9\ud83d\ude00"')), [233 55357 56832]));
 assert(isequal(jsondecode(sprintf(' \t\r\n[ 1 ,\n2 ] ')), [1; 2]));
 assert(isequal(jsondecode("[1,2]"), [1; 2]), 'une chaine vaut un texte');
 % Ce qui n'est pas du JSON est refuse, avec la ligne et la colonne.

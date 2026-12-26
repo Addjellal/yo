@@ -134,7 +134,6 @@
 %
 % Interpolation et texte
 %   griddata            - Interpolation de donnees dispersees
-%   isstrprop           - Nature de chaque caractere d'un texte
 %   vectorize           - Rend une expression applicable terme a terme
 %   empty               - Tableau vide d'une classe donnee
 ```
@@ -3609,26 +3608,6 @@ ISSORTEDROWS Vrai si les lignes sont triées.
   Voir aussi SORTROWS, ISSORTED.
 ```
 
-## `isstrprop`
-
-```
-ISSTRPROP Nature de chaque caractère d'un texte.
-  M = ISSTRPROP(TEXTE,PROPRIETE) rend un tableau logique de la taille du
-  texte, vrai là où le caractère a la propriété demandée.
-
-  Propriétés reconnues : 'alpha', 'alphanum', 'digit', 'xdigit',
-  'lower', 'upper', 'punct', 'wspace', 'cntrl', 'graphic', 'print'.
-
-  TEXTE peut être un tableau de caractères, un tableau de cellules de
-  chaînes — le résultat est alors une cellule de masques — ou un
-  tableau de nombres, lus comme des codes de caractères.
-
-  Exemple :
-     isstrprop('a1 ', 'digit')      % 0 1 0
-
-  Voir aussi ISLETTER, ISSPACE, REGEXP.
-```
-
 ## `istall`
 
 ```
@@ -4473,25 +4452,6 @@ MATLIBRE_ELEMENT_POIGNEE Un élément d'un tableau de poignées.
      matlibre_element_poignee([10 20], 2)   % 20
 
   Voir aussi ISHANDLE, ISGRAPHICS.
-```
-
-## `matlibre_encodage_nom`
-
-```
-MATLIBRE_ENCODAGE_NOM Nom canonique d'un encodage de caractères.
-  NOM = MATLIBRE_ENCODAGE_NOM(E) rend 'UTF-8', 'US-ASCII' ou
-  'ISO-8859-1', en acceptant les orthographes usuelles. Un encodage
-  non pris en charge est refusé par son nom : convertir en silence vers
-  un encodage voisin donnerait un texte presque juste, ce qui est la
-  pire des issues.
-
-  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
-
-  Exemple :
-     matlibre_encodage_nom('utf8')        % 'UTF-8'
-     matlibre_encodage_nom('latin1')      % 'ISO-8859-1'
-
-  Voir aussi UNICODE2NATIVE, NATIVE2UNICODE.
 ```
 
 ## `matlibre_enveloppe3d`
@@ -5549,9 +5509,10 @@ MATLIBRE_MODE_BOITE Le mode d'une boîte standard (interne).
 
 ```
 MATLIBRE_NOM_VALIDE Fait d'un texte un nom de champ acceptable.
-  Les caractères qui ne peuvent pas figurer dans un nom deviennent des
-  soulignés, et un nom qui commence par un chiffre reçoit un « x » en
-  tête : un champ de structure ne peut pas commencer par un chiffre.
+  Les caractères qui ne peuvent pas figurer dans un nom, les lettres
+  accentuées comprises, deviennent des soulignés, et un nom qui commence
+  par un chiffre reçoit un « x » en tête : un champ de structure ne peut
+  pas commencer par un chiffre.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB —
   c'est MATLAB.LANG.MAKEVALIDNAME qui y répond.
@@ -5887,21 +5848,6 @@ MATLIBRE_POIGNEE_VALIDE Une poignée désigne-t-elle un objet vivant ?
      matlibre_poignee_valide(gca)    % 1
 
   Voir aussi ISHANDLE, ISGRAPHICS.
-```
-
-## `matlibre_points_utf8`
-
-```
-MATLIBRE_POINTS_UTF8 Écriture UTF-8 d'une suite de points de code.
-  OCTETS = MATLIBRE_POINTS_UTF8(POINTS) rend la suite d'octets. C'est
-  l'inverse exact de MATLIBRE_UTF8_POINTS.
-
-  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
-
-  Exemple :
-     double(matlibre_points_utf8(233))   % [195 169]
-
-  Voir aussi UNICODE2NATIVE, NATIVE2UNICODE, MATLIBRE_UTF8_POINTS.
 ```
 
 ## `matlibre_poly_aire_signee`
@@ -6494,8 +6440,9 @@ MATLIBRE_TUILE_PARTAGEE Partage la tuile d'un axe en plusieurs.
 
 ```
 MATLIBRE_URL_ENCODER Encodage d'une valeur pour une adresse.
-  T = MATLIBRE_URL_ENCODER(TEXTE) remplace par %XX tout ce qui n'est ni
-  lettre, ni chiffre, ni l'un des caractères sûrs « -_.~ ».
+  T = MATLIBRE_URL_ENCODER(TEXTE) remplace par %XX chaque octet UTF-8 qui
+  n'est ni une lettre sans accent, ni un chiffre, ni l'un des caractères
+  sûrs « -_.~ ».
 
   Sans cela, un espace ou une esperluette dans une valeur couperait la
   requête en deux : l'encodage n'est pas une politesse, c'est ce qui
@@ -6505,29 +6452,9 @@ MATLIBRE_URL_ENCODER Encodage d'une valeur pour une adresse.
 
   Exemple :
      matlibre_url_encoder('un chat&')   % 'un%20chat%26'
+     matlibre_url_encoder('été')        % '%C3%A9t%C3%A9'
 
   Voir aussi WEBSAVE, WEBREAD, WEBWRITE.
-```
-
-## `matlibre_utf8_points`
-
-```
-MATLIBRE_UTF8_POINTS Points de code d'une suite d'octets UTF-8.
-  POINTS = MATLIBRE_UTF8_POINTS(OCTETS) rend les points de code que la
-  suite représente. Un octet de tête dit combien d'octets suivent :
-  moins de 128 pour un caractère seul, 110xxxxx pour deux, 1110xxxx
-  pour trois, 11110xxx pour quatre.
-
-  Une suite mal formée est refusée plutôt que devinée : un octet de
-  continuation orphelin ne désigne aucun caractère, et lui en prêter un
-  ferait passer une donnée corrompue pour du texte.
-
-  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
-
-  Exemple :
-     matlibre_utf8_points(uint8([195 169]))   % 233, la lettre e accentuee
-
-  Voir aussi UNICODE2NATIVE, NATIVE2UNICODE, MATLIBRE_POINTS_UTF8.
 ```
 
 ## `matlibre_valider`
@@ -7677,24 +7604,6 @@ NARGCHK Vérifie un nombre d'arguments (ancienne forme de NARGINCHK).
      isempty(nargchk(1, 2, 2))       % 1
 
   Voir aussi NARGINCHK, NARGOUTCHK, NARGIN, ERROR.
-```
-
-## `native2unicode`
-
-```
-NATIVE2UNICODE Convertit des octets en texte.
-  T = NATIVE2UNICODE(B) interprète les octets B dans l'encodage par
-  défaut, qui est ici UTF-8. T = NATIVE2UNICODE(B,ENCODAGE) choisit
-  l'encodage : 'UTF-8', 'US-ASCII' ou 'ISO-8859-1'.
-
-  C'est l'inverse d'UNICODE2NATIVE : lire un fichier avec FREAD donne
-  des octets, et c'est ici qu'ils redeviennent du texte.
-
-  Exemple :
-     native2unicode(uint8([97 98 99]))                 % 'abc'
-     double(native2unicode(uint8(233), 'ISO-8859-1'))  % [195 169] : e accentue
-
-  Voir aussi UNICODE2NATIVE, CHAR, FREAD.
 ```
 
 ## `newplot`
@@ -10502,28 +10411,6 @@ UIPUTFILE Boîte de choix d'un fichier à enregistrer.
      end
 
   Voir aussi UIGETFILE, UIGETDIR, FULLFILE.
-```
-
-## `unicode2native`
-
-```
-UNICODE2NATIVE Convertit du texte en octets.
-  B = UNICODE2NATIVE(T) rend les octets du texte T dans l'encodage par
-  défaut, qui est ici UTF-8. B = UNICODE2NATIVE(T,ENCODAGE) choisit
-  l'encodage : 'UTF-8', 'US-ASCII' ou 'ISO-8859-1'.
-
-  Dans MatLibre, un tableau de caractères contient déjà les octets
-  UTF-8 du texte : la conversion vers UTF-8 est donc un changement de
-  type et rien d'autre. Vers un encodage plus étroit, un caractère qui
-  n'y tient pas devient un point d'interrogation, comme dans MATLAB —
-  perdre un accent vaut mieux qu'échouer sur un fichier entier.
-
-  Exemple :
-     double(unicode2native('abc'))                 % [97 98 99]
-     numel(unicode2native('é'))                    % 2 : deux octets en UTF-8
-     double(unicode2native('é', 'ISO-8859-1'))     % 233 : un seul octet
-
-  Voir aussi NATIVE2UNICODE, CHAR, DOUBLE, FWRITE.
 ```
 
 ## `uniquetol`

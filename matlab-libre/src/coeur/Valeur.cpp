@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "matlibre/Erreur.h"
+#include "matlibre/Unites.h"
 
 namespace matlibre {
 
@@ -162,6 +163,7 @@ Valeur Valeur::videClasse(Classe c) {
 Valeur Valeur::texte(const std::string& s) {
     Valeur x;
     x.classe = Classe::Caractere;
+    if (!estAscii(s)) return texteUnites(versUnites(s));
     x.dims = {s.empty() ? 0 : 1, (int)s.size()};
     x.re.reserve(s.size());
     for (unsigned char c : s) x.re.push_back((double)c);
@@ -300,7 +302,10 @@ std::string Valeur::versTexte() const {
     if (classe == Classe::Chaine) return chaines.empty() ? std::string() : chaines[0];
     std::string s;
     s.reserve(re.size());
-    for (double d : re) s.push_back((char)(int)d);
+    for (double d : re) {
+        if (d >= 128) return versUtf8(unitesDe(*this));
+        s.push_back((char)(int)d);
+    }
     return s;
 }
 
