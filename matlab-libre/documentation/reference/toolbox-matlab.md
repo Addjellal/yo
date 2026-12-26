@@ -5509,8 +5509,8 @@ MATLIBRE_MODE_BOITE Le mode d'une boîte standard (interne).
 
 ```
 MATLIBRE_NOM_VALIDE Fait d'un texte un nom de champ acceptable.
-  Les caractères qui ne peuvent pas figurer dans un nom deviennent des
-  soulignés, et un nom qui commence par un chiffre reçoit un « x » en
+  Les caractères qui ne peuvent pas figurer dans un nom, les lettres
+  accentuées comprises, deviennent des soulignés, et un nom qui commence par un chiffre reçoit un « x » en
   tête : un champ de structure ne peut pas commencer par un chiffre.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB —
@@ -6439,8 +6439,9 @@ MATLIBRE_TUILE_PARTAGEE Partage la tuile d'un axe en plusieurs.
 
 ```
 MATLIBRE_URL_ENCODER Encodage d'une valeur pour une adresse.
-  T = MATLIBRE_URL_ENCODER(TEXTE) remplace par %XX tout ce qui n'est ni
-  lettre, ni chiffre, ni l'un des caractères sûrs « -_.~ ».
+  T = MATLIBRE_URL_ENCODER(TEXTE) remplace par %XX chaque octet UTF-8 qui
+  n'est ni une lettre sans accent, ni un chiffre, ni l'un des caractères
+  sûrs « -_.~ ».
 
   Sans cela, un espace ou une esperluette dans une valeur couperait la
   requête en deux : l'encodage n'est pas une politesse, c'est ce qui
@@ -6450,6 +6451,7 @@ MATLIBRE_URL_ENCODER Encodage d'une valeur pour une adresse.
 
   Exemple :
      matlibre_url_encoder('un chat&')   % 'un%20chat%26'
+     matlibre_url_encoder('été')        % '%C3%A9t%C3%A9'
 
   Voir aussi WEBSAVE, WEBREAD, WEBWRITE.
 ```
