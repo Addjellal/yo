@@ -97,7 +97,6 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
 | `histogram(x)` | ses bords « ronds » | des bords ronds aussi, parfois d'autres | MathWorks ne publie pas sa règle d'arrondi : les exemples imprimés de ses pages donnent les mêmes bords, d'autres données peuvent différer ; donner `BinEdges` pour comparer. |
 | `fclose('all')` dans un `parfor` | ses fichiers seuls | ceux de tous les travailleurs | Les travailleurs sont des fils d'un même processus, non des processus : la table des fichiers ouverts est commune. |
 | `f = @sin; save('a.mat', 'f')` | la poignée est rangée | la variable n'est pas écrite, avec un avertissement | MatLibre ne sait pas écrire une poignée de fonction dans un `.mat` (MATLAB la range dans une partie du fichier dont le format n'est pas public). Les chaînes `"..."` reviennent en cellules de caractères ; un objet qu'a écrit MATLAB (MCOS) revient en structure témoin, avec un avertissement ; un `.mat` v7.3 (HDF5) ne se lit pas. |
-| `numel('été')`, `s(1)`, `fliplr(s)` | 3 caractères | 5, les octets de l'UTF-8 | Une lettre accentuée compte pour deux, un `€` pour trois : `s(1)` en rend une moitié, `upper` ne la change pas, `fliplr` et `reverse` la cassent. Afficher, comparer, chercher et remplacer un texte entier marchent (E79, `ecarts-clone.md`). |
 | Ctrl-C pendant un `svd` de grande taille | interrompt | attend la fin | Ctrl-C coupe entre deux instructions, pas au milieu d'une fonction native longue. |
 
 Et deux différences de fond :
@@ -123,8 +122,9 @@ Et deux différences de fond :
   `questdlg`, `inputdlg`, `uigetfile`…) sont là, comme `uifigure` et une
   trentaine de composants (`uibutton`, `uislider`, `uigridlayout`,
   `uitabgroup`, `uiaxes`, `uitree`, `uidatepicker`, `uiknob`, `uimenu`,
-  `uitable` et ses styles…). Manquent `uihtml`, `uiimage`, `uihyperlink`,
-  `uitoolbar`, `uiprogressdlg`, App Designer et GUIDE.
+  `uitable` et ses styles, `uiimage`, `uihyperlink`, `uitoolbar`…).
+  Manquent `uihtml`, `uiprogressdlg`, `uicolorpicker`, App Designer et
+  GUIDE.
 - **Interagir avec une figure** : le zoom, le déplacement, la rotation
   3D, les bulles de données (`datatip`, `datacursormode`) et `ginput`
   marchent dans les fenêtres du bureau ; sans écran, `ginput` lève une
