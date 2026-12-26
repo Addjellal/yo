@@ -78,17 +78,10 @@ unsigned long long bitsDe(double x) {
     return x < 18446744073709551616.0 ? (unsigned long long)x : ~0ULL;
 }
 
-// Une moitié d'un caractère au-delà de U+FFFF attend l'autre : voir
-// reunirMoities.
-void ajouterCaractere(std::string& r, unsigned long code, bool& moities) {
-    if (code >= 0xD800 && code < 0xE000) moities = true;
-    ajouterCode(r, code);
-}
-
 // Les séquences « \n », « \x5A », « \132 »… d'un format. « sprintf prints all
 // text up to the invalid operator or character and discards the rest » : une
 // séquence inconnue coupe le texte, et COUPE le dit ; avec GARDER, elle reste.
-std::string echapper(const std::string& s, bool garder, bool& coupe, bool& moities) {
+std::string echapper(const std::string& s, bool garder, bool& coupe) {
     std::string r;
     for (std::size_t k = 0; k < s.size(); ++k) {
         if (s[k] != '\\' || k + 1 >= s.size()) {
@@ -111,7 +104,7 @@ std::string echapper(const std::string& s, bool garder, bool& coupe, bool& moiti
             if (code <= 0xFFFF) {
                 // Un pourcent donné par son code n'ouvre pas d'opérateur.
                 if (code == '%') r += "%%";
-                else ajouterCaractere(r, code, moities);
+                else ajouterCode(r, code);
                 k = fin - 1;
                 continue;
             }
@@ -206,9 +199,9 @@ std::string cadrer(const std::string& t, const std::string& drapeaux, const std:
 }
 
 std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur>& args,
-                         std::size_t debut, bool garder, bool& moities) {
+                         std::size_t debut, bool garder) {
     bool coupe = false;
-    std::string format = echapper(formatBrut, garder, coupe, moities);
+    std::string format = echapper(formatBrut, garder, coupe);
     std::deque<Element> elements;
     aplatir(args, debut, elements);
     std::string sortie;
@@ -320,7 +313,7 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
                 if (e.nombre >= 0 && e.nombre <= 0xFFFF && e.nombre == std::floor(e.nombre)) {
                     e.texte = true;
                     e.chaine.clear();
-                    ajouterCaractere(e.chaine, (unsigned long)e.nombre, moities);
+                    ajouterCode(e.chaine, (unsigned long)e.nombre);
                     conversion = 's';
                 } else {
                     conversion = 'd';   // un entier négatif reste un entier
@@ -405,7 +398,7 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
                 case 'c': {
                     if (e.texte && !e.chaine.empty()) {
                         std::string un;
-                        ajouterCaractere(un, (unsigned long)premiereUnite(e.chaine), moities);
+                        ajouterCode(un, (unsigned long)premiereUnite(e.chaine));
                         sortie += cadrer(un, drapeaux, largeur, "");
                         if (!e.chaine.empty()) elements.push_front(e);
                     }
@@ -431,23 +424,21 @@ std::string ecrireFormat(const std::string& formatBrut, const std::vector<Valeur
 }  // namespace
 
 std::string formatFragment(const std::string& format, const std::vector<Valeur>& args,
-                           std::size_t debut, bool& moities) {
-    return ecrireFormat(format, args, debut, true, moities);
+                           std::size_t debut) {
+    return ecrireFormat(format, args, debut, true);
 }
 
 std::string formatMessage(const std::string& format, const std::vector<Valeur>& args,
                           std::size_t debut) {
-    bool moities = false;
-    std::string s = formatFragment(format, args, debut, moities);
-    if (moities) reunirMoities(s, false);
+    std::string s = formatFragment(format, args, debut);
+    reunirMoities(s, false);
     return s;
 }
 
 std::string formatMatlab(const std::string& format, const std::vector<Valeur>& args,
                          std::size_t debut) {
-    bool moities = false;
-    std::string s = ecrireFormat(format, args, debut, false, moities);
-    if (moities) reunirMoities(s, false);
+    std::string s = ecrireFormat(format, args, debut, false);
+    reunirMoities(s, false);
     return s;
 }
 
@@ -475,6 +466,10 @@ std::map<int, std::shared_ptr<std::fstream>>& fichiers() {
 struct FicheFichier {
     std::string nom, mode = "rb", machine = "ieee-le";
     Encodage encodage = Encodage::Utf8;
+    // La seconde moitié d'un caractère que fread(…, 'char') a dû couper, pour
+    // la lecture suivante si elle reprend à cet octet.
+    char16_t moitie = 0;
+    std::streamoff apres = -1;
 };
 std::map<int, FicheFichier>& fichesFichiers() {
     static std::map<int, FicheFichier> table;
@@ -952,14 +947,18 @@ ResultatScan scannerTexte(const std::string& texte, const std::string& format,
             } else if (conversion == 's') {
                 sauterBlancs(texte, i);
                 std::size_t debut = i;
-                while (i < texte.size() && !std::isspace((unsigned char)texte[i])) ++i;
+                std::size_t unites = 0;
+                while (i < texte.size() && !std::isspace((unsigned char)texte[i]) &&
+                       (largeur == 0 || unites < largeur)) {
+                    const bool ascii = (unsigned char)texte[i] < 0x80;
+                    const std::string un = ascii ? std::string() : debutUnites(texte, i, 1);
+                    unites += ascii ? 1 : compterUnites(un);
+                    i += ascii ? 1 : un.size();
+                }
                 if (i == debut) { echec = true; break; }
-                std::string mot = texte.substr(debut, i - debut);
-                if (largeur != 0) mot = debutUnites(mot, 0, largeur);
-                i = debut + mot.size();
                 if (!ignorer) {
-                    r.caracteres += mot;
-                    r.compte += compterUnites(mot);
+                    r.caracteres += texte.substr(debut, i - debut);
+                    r.compte += unites;
                 }
                 progresse = true;
             } else {
@@ -1655,6 +1654,12 @@ FONCTION(fnFread) {
     std::vector<char> tampon((std::size_t)p.octets);
     std::size_t lus = 0;
     const bool enUtf8 = p.caracteres && saut == 0 && fiche.encodage == Encodage::Utf8;
+    if (enUtf8 && fiche.moitie != 0 && lus < combien &&
+        fiche.apres == (std::streamoff)f.tellg()) {
+        valeurs.push_back((double)fiche.moitie);
+        ++lus;
+    }
+    char16_t moitie = 0;
     while (enUtf8 && lus < combien) {
         const int tete = f.get();
         if (tete == std::char_traits<char>::eof()) break;
@@ -1665,8 +1670,21 @@ FONCTION(fnFread) {
              --reste)
             s += (char)f.get();
         for (char16_t c : versUnites(s)) {
+            if (lus >= combien) {
+                moitie = c;
+                break;
+            }
             valeurs.push_back((double)c);
             ++lus;
+        }
+    }
+    if (moitie != 0 || fiche.moitie != 0) {
+        const std::streamoff apres = moitie != 0 ? (std::streamoff)f.tellg() : -1;
+        std::lock_guard<std::mutex> garde(verrouFichiers());
+        auto ouverte = fichesFichiers().find(fid);
+        if (ouverte != fichesFichiers().end()) {
+            ouverte->second.moitie = moitie;
+            ouverte->second.apres = apres;
         }
     }
     while (!enUtf8 && lus < combien && f.read(tampon.data(), p.octets)) {

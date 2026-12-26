@@ -21,7 +21,7 @@ function test_accents
     nettoyer = onCleanup(@() clear('-global', 'ACCENTS_ECARTS'));
     parties = {@codes, @casse, @renverser, @positions, @motifs, @decouper, @largeurs, ...
                @comparer, @tables, @caracteres, @matrices, @fichiers, @encodages, ...
-               @accolades, @moities};
+               @accolades, @moities, @noms, @anciens};
     for k = 1:numel(parties)
         try
             parties{k}();
@@ -428,13 +428,72 @@ function moities()
     remplace = char(65533);
     vaut('moitie gardee', @() double(sprintf('a%s', h)), [97 55357]);
     vaut('moitie recollee', @() char(string(h) + char(56832)), char([55357 56832]));
+    c = char([55357 56832]);
+    vaut('strjoin de moities', @() strjoin([string(c(1)) string(c(2))], ''), string(c));
+    vaut('replace en moities', @() replace("ab", ["a" "b"], [string(c(1)) string(c(2))]), string(c));
+    vaut('sprintf de moities', @() string(sprintf('%s%s', c(1), c(2))), string(c));
+    vaut('compose de moities', @() compose("%s%s", string(c(1)), string(c(2))), string(c));
     vaut('moitie a l''ecran', @() evalc('disp(char(55357))'), [remplace newline]);
     vaut('moitie dans une valeur', @() contains(evalc('c = {char(55357)}'), ...
                                                 ['''' remplace '''']), true);
     nom = tempname;
     menage = onCleanup(@() delete(nom));
     fid = fopen(nom, 'w');
+    fprintf(fid, '%s', ['a' c 'é' c]);
+    fclose(fid);
+    fid = fopen(nom);
+    lus = {};
+    while ~feof(fid) && numel(lus) < 20
+        lus{end + 1} = fread(fid, 1, '*char'); %#ok<AGROW>
+    end
+    frewind(fid);
+    deux = fread(fid, [1 2], '*char');
+    suite = fread(fid, [1 Inf], '*char');
+    fclose(fid);
+    vaut('fread un par un', @() [lus{:}], ['a' c 'é' c]);
+    vaut('fread jamais plus', @() max(cellfun(@numel, lus)), 1);
+    vaut('fread coupe et reprend', @() {deux, suite}, {['a' c(1)], [c(2) 'é' c]});
+    vaut('sscanf largeur', @() sscanf('étéé ab', '%2s'), 'étééab');
+    fid = fopen(nom, 'w');
     n = fprintf(fid, '%s', h);
     fclose(fid);
     vaut('moitie dans un fichier', @() {n, fileread(nom)}, {3, remplace});
+end
+
+% Une adresse porte les octets UTF-8 ; un nom n'a que des lettres sans accent.
+function noms()
+    vaut('adresse accentuee', @() matlibre_url_encoder('été'), '%C3%A9t%C3%A9');
+    vaut('adresse euro', @() matlibre_url_encoder('5 €'), '5%20%E2%82%AC');
+    vaut('adresse vide', @() matlibre_url_encoder(''), '');
+    vaut('genvarname', @() isvarname(genvarname('été')), true);
+    vaut('genvarname du milieu', @() genvarname('aé'), 'a_0xE9_');
+    vaut('nom valide', @() matlibre_nom_valide('été'), 'x_t_');
+    vaut('nom valide du milieu', @() matlibre_nom_valide('aéb'), 'a_b');
+end
+
+% Un .mat d'un MatLibre d'avant rangeait les octets UTF-8 des textes : son
+% en-tete dit « Platform: MATLIBRE, » la ou le nouveau dit « MATLIBRE-UTF16, ».
+function anciens()
+    nom = [tempname '.mat'];
+    menage = onCleanup(@() delete(nom));
+    a = char([195 169 116 195 169]);
+    b = {char([226 130 172])};
+    m = char([195 169 32; 97 98 99]);
+    n = 'abc';
+    save(nom, 'a', 'b', 'm', 'n');
+    r = load(nom);
+    vaut('mat nouveau', @() double(r.a), [195 169 116 195 169]);
+    fid = fopen(nom);
+    octets = fread(fid, '*uint8')';
+    fclose(fid);
+    entete = strrep(char(octets(1:116)), 'MATLIBRE-UTF16', 'MATLIBRE');
+    octets(1:116) = uint8([entete blanks(116 - numel(entete))]);
+    fid = fopen(nom, 'w');
+    fwrite(fid, octets);
+    fclose(fid);
+    r = load(nom);
+    vaut('mat ancien', @() r.a, 'été');
+    vaut('mat ancien, cellule', @() r.b, {'€'});
+    vaut('mat ancien, matrice', @() r.m, ['é  '; 'abc']);
+    vaut('mat ancien, ascii', @() r.n, 'abc');
 end

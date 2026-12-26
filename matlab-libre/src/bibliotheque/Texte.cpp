@@ -58,6 +58,8 @@ ListeTextes listeDe(const Valeur& v) {
 }
 
 Valeur reconstituer(const ListeTextes& l, std::vector<std::string> valeurs) {
+    // Deux moitiés d'un caractère que l'opération a mises côte à côte.
+    for (std::string& t : valeurs) reunirMoities(t, false);
     // Une chaîne manquante le reste, quoi qu'on en fasse.
     if (l.origine == Classe::Chaine && l.valeurs.size() == valeurs.size())
         for (std::size_t k = 0; k < valeurs.size(); ++k)
@@ -860,6 +862,7 @@ FONCTION(fnStrjoin) {
         r += l.valeurs[k];
         manque = manque || chaineManquante(l.valeurs[k]);
     }
+    reunirMoities(r, false);
     if (manque) r = texteManquant;
     return {args[0].classe == Classe::Chaine ? Valeur::chaine(r) : Valeur::texte(r)};
 }
@@ -1762,7 +1765,7 @@ std::vector<MorceauFormat> decouperFormat(const std::string& format) {
 // Le texte d'un morceau sans opérateur, séquences traduites ; une séquence
 // inconnue reste écrite, là où sprintf coupe le texte. Avec TEL_QUEL,
 // « \\ » et « %% » restent doubles.
-std::string ecrireLitteral(const std::string& texte, bool& moities, bool telQuel = false) {
+std::string ecrireLitteral(const std::string& texte, bool telQuel = false) {
     std::string s;
     for (std::size_t k = 0; k < texte.size(); ++k) {
         const char c = texte[k];
@@ -1777,7 +1780,7 @@ std::string ecrireLitteral(const std::string& texte, bool& moities, bool telQuel
             if (c == '\\' && !dernier && texte[k + 1] != '%') s += texte[++k];
         }
     }
-    return formatFragment(s, {}, 0, moities);
+    return formatFragment(s, {}, 0);
 }
 
 // Les données d'un argument de compose : une valeur par case, et un texte par
@@ -1811,10 +1814,9 @@ std::string traduireSequences(const std::string& texte) {
     const bool operateurs = std::any_of(morceaux.begin(), morceaux.end(),
                                         [](const MorceauFormat& m) { return m.valeurs > 0; });
     std::string sortie;
-    bool moities = false;
     for (const auto& m : morceaux)
-        sortie += m.valeurs > 0 ? m.texte : ecrireLitteral(m.texte, moities, operateurs);
-    if (moities) reunirMoities(sortie);
+        sortie += m.valeurs > 0 ? m.texte : ecrireLitteral(m.texte, operateurs);
+    reunirMoities(sortie, false);
     return sortie;
 }
 
@@ -1888,10 +1890,9 @@ FONCTION(fnCompose) {
         std::size_t prises = 0;
         for (std::size_t t = 0; t < tours; ++t) {
             std::string& s = textes[t * lignes + l];
-            bool moities = false;
             for (const auto& m : morceaux) {
                 if (m.valeurs == 0) {
-                    s += ecrireLitteral(m.texte, moities);
+                    s += ecrireLitteral(m.texte);
                 } else if (numerote ? m.numero > 0 && m.numero <= valeurs.size()
                                     : prises + m.valeurs <= valeurs.size()) {
                     // « %2$s » choisit dans toute la ligne de données.
@@ -1899,14 +1900,14 @@ FONCTION(fnCompose) {
                     s += formatFragment(
                         m.texte, numerote ? valeurs
                                           : std::vector<Valeur>(debut, debut + (long)m.valeurs),
-                        0, moities);
+                        0);
                     if (!numerote) prises += m.valeurs;
                 } else {
                     s += m.texte;   // « appear unchanged in str »
                     prises = valeurs.size();
                 }
             }
-            if (moities) reunirMoities(s);
+            reunirMoities(s, false);
         }
     }
     return {rendre({(int)lignes, (int)tours}, textes)};

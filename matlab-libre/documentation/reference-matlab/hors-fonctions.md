@@ -755,7 +755,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   the UTF-16 encoding »), et tout compte ou toute position compte ces
   unités (« counts the number of code units in text », `strlength`) :
   `numel('été')` vaut 3, un émoji 2. Une moitié d'émoji isolée se garde et
-  s'écrit `�` à l'écran et dans un fichier. `upper` et `lower` d'un `char`
+  s'écrit `�` à l'écran et dans un fichier. `fread(fid, n, 'char')` rend au
+  plus `n` unités : l'autre moitié d'un émoji coupé ouvre la lecture
+  suivante. `upper` et `lower` d'un `char`
   s'arrêtent au Latin-1, celui de Windows (« Š », « Œ », « Ž » et « Ÿ » en
   plus d'ISO 8859-1) sur toutes les machines ; d'une `string`, ils suivent
   Unicode. Ces pages ont été lues par extraits, et se taisent sur ce qui
@@ -765,7 +767,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   trient par point de code, l'ordre UTF-16 n'en différant qu'au-delà de
   U+FFFF ; `writeline` et `write(…, 'char')` d'une liaison envoient le code
   de chaque caractère sur un octet (« the data type is converted to uint8 »),
-  sans passer par UTF-8 : `unicode2native` donne ces octets-là.
+  sans passer par UTF-8 : `unicode2native` donne ces octets-là. `codegen`
+  refuse un littéral accentué : « The code generator represents characters
+  in an 8-bit codeset that the locale setting determines ».
+- **Anciens `.mat`** : MatLibre y rangeait les octets UTF-8 des textes, un
+  par élément. Un fichier dont l'en-tête dit `Platform: MATLIBRE,` se relit
+  ainsi ; un fichier d'aujourd'hui dit `MATLIBRE-UTF16` et range, comme
+  MATLAB, des unités UTF-16. Un ancien MatLibre lit mal les accents du
+  nouveau.
 - **Encodages** : `fopen`, `fileread`, `unicode2native` et `native2unicode`
   connaissent UTF-8, ISO-8859-1 et US-ASCII ; un autre (`'Shift_JIS'`,
   `'windows-1252'`) est refusé par son nom. La page de `fopen` dit que la
