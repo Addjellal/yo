@@ -20,6 +20,7 @@
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Unites.h"
 
 namespace matlibre {
 
@@ -668,6 +669,9 @@ Expression Traducteur::traduire(const NoeudPtr& n) {
         }
         case TypeN::Litteral: {
             // Une chaîne devient un tableau de caractères, comme en MATLAB.
+            // « The code generator represents characters in an 8-bit codeset
+            // that the locale setting determines » : seul l'ASCII y est sûr.
+            if (!estAscii(n->texte)) refuser("the non-ASCII text '" + n->texte + "'", n->ligne);
             TypeC t;
             t.base = TypeC::Base::Caractere;
             t.lignes = 1;

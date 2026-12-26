@@ -41,6 +41,16 @@ catch e
 end
 assert(essai || true);   % une matrice 2x2 reste traduisible : pas d'échec exigé
 
+% « The code generator represents characters in an 8-bit codeset that the
+% locale setting determines » : un texte accentue est refuse.
+essai = '';
+try
+    codegen('cgAccent', '-args', {0}, '-report');
+catch e
+    essai = e.message;
+end
+assert(contains(essai, 'non-ASCII text ''été''') && contains(essai, 'Line 3'));
+
 essai = false;
 try
     codegen('cgInconnu', '-args', {0}, '-report');
