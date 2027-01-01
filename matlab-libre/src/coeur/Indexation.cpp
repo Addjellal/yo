@@ -709,6 +709,95 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
     return base;
 }
 
+// Les rangs que visent des indices, dans l'ordre de l'écriture. Faux si l'un
+// d'eux sort des bornes, ou si un deux-points parcourt une dimension vide :
+// c'est alors au chemin général de redimensionner.
+static bool casesVisees(const Valeur& base, const std::vector<Valeur>& idx,
+                        std::vector<std::size_t>& places) {
+    const Dims& bd = base.dims;
+    if (idx.empty() || idx.size() > bd.size()) return false;
+    std::vector<std::vector<std::size_t>> pos;
+    std::vector<std::size_t> pas(idx.size(), 1);
+    std::size_t n = 1;
+    for (std::size_t k = 0; k < idx.size(); ++k) {
+        // Le dernier indice parcourt les dimensions qui restent.
+        std::size_t taille = (std::size_t)bd[k];
+        if (k + 1 == idx.size())
+            for (std::size_t d = k + 1; d < bd.size(); ++d) taille *= (std::size_t)bd[d];
+        if (taille == 0) return false;
+        std::size_t bmax;
+        pos.push_back(positions(idx[k], taille, true, bmax));
+        if (bmax > taille) return false;
+        if (k > 0) pas[k] = pas[k - 1] * (std::size_t)bd[k - 1];
+        n *= pos.back().size();
+    }
+    places.resize(n);
+    std::vector<std::size_t> compteur(pos.size(), 0);
+    for (std::size_t k = 0; k < n; ++k) {
+        std::size_t rang = 0;
+        for (std::size_t d = 0; d < pos.size(); ++d) rang += pos[d][compteur[d]] * pas[d];
+        places[k] = rang;
+        for (std::size_t d = 0; d < pos.size(); ++d) {
+            if (++compteur[d] < pos[d].size()) break;
+            compteur[d] = 0;
+        }
+    }
+    return true;
+}
+
+// Le rang de la seule case que visent des indices.
+static bool uneCase(const Valeur& base, const std::vector<Valeur>& idx, std::size_t& place) {
+    std::vector<std::size_t> places;
+    if (!casesVisees(base, idx, places) || places.size() != 1) return false;
+    place = places[0];
+    return true;
+}
+
+// Écriture sur place au bout d'une suite d'accès : « s(i).a = v »,
+// « c{i}.b = v », « s.t(i).x(j) = v ». Le chemin général lit l'élément, le
+// modifie et réécrit ce qui le contient, à chaque étage : une boucle sur un
+// tableau de n structures coûtait n copies de n éléments. On descend ici
+// jusqu'à l'élément, en détachant les champs partagés au passage. Faux, sans
+// avoir rien changé de visible, dès qu'un étage n'est pas de ceux-là : un
+// objet, un champ à créer, une case à ajouter, une erreur à signaler.
+bool Interpreteur::affecterAuFond(Valeur& racine, const std::vector<ElementAcces>& acces,
+                                  const Valeur& v) {
+    Valeur* lieu = &racine;
+    try {
+        for (std::size_t k = 0; k < acces.size(); ++k) {
+            if (lieu->classe == Classe::Objet || lieu->classe == Classe::Fonction ||
+                lieu->poigneeObjet || lieu->estCreux())
+                return false;
+            const ElementAcces& e = acces[k];
+            const bool dernier = k + 1 == acces.size();
+            std::vector<Valeur> idx;
+            if (e.genre != '.') idx = evaluerIndices(e.args, lieu, 0, (int)e.args.size());
+            if (dernier && e.genre != '.') return ecrireIndexEnPlace(*lieu, idx, v, e.genre);
+            std::size_t place = 0;
+            if (e.genre == '{') {
+                if (lieu->classe != Classe::Cellule || !uneCase(*lieu, idx, place)) return false;
+                lieu = &lieu->cellules[place];
+                continue;
+            }
+            if (lieu->classe != Classe::Structure || !lieu->st) return false;
+            const std::size_t n = lieu->nelem();
+            if (e.genre == '(') {
+                if (!uneCase(*lieu, idx, place) || acces[++k].genre != '.') return false;
+            } else if (n != 1) {
+                return false;
+            }
+            const auto champ = lieu->st->champs.find(acces[k].nom);
+            if (champ == lieu->st->champs.end() || champ->second.size() != n) return false;
+            lieu->detacherStructure();
+            lieu = &lieu->st->champs[acces[k].nom][place];
+        }
+    } catch (const ErreurMatlab&) {
+        return false;   // le chemin général la lèvera, avec son contexte
+    }
+    *lieu = v;
+    return true;
+}
+
 // Écriture sur place. « ecrire » reçoit la valeur par copie et la rend :
 // c'est juste, mais chaque « x(i) = v » recopiait alors x en entier, et
 // une boucle qui remplit un tableau coûtait le carré de sa longueur. Ici
@@ -721,9 +810,9 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
 bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, const Valeur& v,
                                       char genre) {
     if (base.estCreux() || base.poigneeObjet || idx.empty()) return false;
-    if (base.dims.size() != 2) return false;
     auto croissanceVecteur = [&](std::size_t bmax, Dims& nd) {
-        if (base.estVide() || !(base.estVecteur() || base.estScalaire())) return false;
+        if (base.dims.size() != 2 || base.estVide()) return false;
+        if (!base.estVecteur() && !base.estScalaire()) return false;
         nd = base.estColonne() && base.dims[1] == 1 && base.dims[0] > 1
                  ? Dims{(int)bmax, 1}
                  : Dims{1, (int)bmax};
@@ -731,7 +820,13 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
         return true;
     };
     if (genre == '{') {
-        if (base.classe != Classe::Cellule || idx.size() != 1) return false;
+        if (base.classe != Classe::Cellule) return false;
+        if (idx.size() > 1) {
+            std::size_t place;
+            if (!uneCase(base, idx, place)) return false;
+            base.cellules[place] = v;
+            return true;
+        }
         std::size_t bmax;
         auto p = positions(idx[0], base.nelem(), true, bmax);
         if (p.size() != 1) return false;
@@ -745,6 +840,17 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
         return true;
     }
     if (genre != '(') return false;
+    // Des cases de cellule ou des chaînes, sans croissance ni conversion.
+    if (base.classe == v.classe &&
+        (base.classe == Classe::Cellule || base.classe == Classe::Chaine)) {
+        std::vector<std::size_t> places;
+        const std::size_t nv = v.nelem();
+        if (nv == 0 || !casesVisees(base, idx, places)) return false;
+        if (nv != 1 && nv != places.size()) return false;
+        for (std::size_t k = 0; k < places.size(); ++k)
+            copierCase(base, places[k], v, nv == 1 ? 0 : k);
+        return true;
+    }
     // Des entiers exacts à déplacer : au chemin général, qui sait les suivre.
     if (sourceEntiers64({&base, &v})) return false;
     if (!classeSimple(base.classe) || !classeSimple(v.classe) || v.estCreux() || base.estVide())
@@ -799,36 +905,10 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
 
     // Plusieurs indices : aucune croissance ici, c'est au chemin général de
     // redimensionner une matrice.
-    const Dims& bd = base.dims;
-    if (idx.size() > bd.size()) return false;
-    std::vector<std::vector<std::size_t>> pos;
-    std::vector<std::size_t> pas(idx.size(), 1);
-    for (std::size_t k = 0; k < idx.size(); ++k) {
-        std::size_t taille = (std::size_t)bd[k];
-        if (k + 1 == idx.size() && idx.size() < bd.size()) {
-            taille = 1;
-            for (std::size_t d = k; d < bd.size(); ++d) taille *= (std::size_t)bd[d];
-        }
-        if (estColonMagique(idx[k]) && taille == 0) return false;
-        std::size_t bmax;
-        auto p = positions(idx[k], taille, true, bmax);
-        if (bmax > taille) return false;
-        pos.push_back(std::move(p));
-        if (k > 0) pas[k] = pas[k - 1] * (std::size_t)std::max(1, bd[k - 1]);
-    }
-    std::size_t n = 1;
-    for (auto& p : pos) n *= p.size();
-    if (nv != 1 && nv != n) return false;
-    std::vector<std::size_t> compteur(pos.size(), 0);
-    for (std::size_t k = 0; k < n; ++k) {
-        std::size_t dst = 0;
-        for (std::size_t d = 0; d < pos.size(); ++d) dst += pos[d][compteur[d]] * pas[d];
-        poser(dst, k);
-        for (std::size_t d = 0; d < pos.size(); ++d) {
-            if (++compteur[d] < pos[d].size()) break;
-            compteur[d] = 0;
-        }
-    }
+    std::vector<std::size_t> places;
+    if (!casesVisees(base, idx, places)) return false;
+    if (nv != 1 && nv != places.size()) return false;
+    for (std::size_t k = 0; k < places.size(); ++k) poser(places[k], k);
     return true;
 }
 

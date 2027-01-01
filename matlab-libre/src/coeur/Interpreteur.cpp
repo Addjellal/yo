@@ -2703,7 +2703,41 @@ bool Interpreteur::affecterEnPlace(const NoeudPtr& cible, const Valeur& v) {
         place->poserChamp(champ, ecrireIndex(std::move(copie), idx, v, '('), 0);
         return true;
     }
-    return false;
+    if (acces.size() < 2) return false;
+    // Les indices seront évalués une seconde fois si l'écriture sur place
+    // renonce : seulement ceux dont l'évaluation ne fait rien d'autre.
+    for (const ElementAcces& e : acces) {
+        if (e.genre == '?' || e.nomValeur) return false;
+        if (e.genre != '.' && e.args.empty()) return false;
+        for (const NoeudPtr& a : e.args)
+            if (!indiceSansEffet(a)) return false;
+    }
+    Valeur* place = const_cast<Valeur*>(trouverVariable(nom));
+    return place && affecterAuFond(*place, acces, v);
+}
+
+// Une expression d'indice faite de nombres, de variables ordinaires, de
+// « end », de « : » et d'opérateurs : l'évaluer deux fois ne se voit pas.
+bool Interpreteur::indiceSansEffet(const NoeudPtr& n) {
+    if (!n) return false;
+    switch (n->type) {
+        case TypeN::Nombre:
+        case TypeN::FinIndice:
+        case TypeN::DeuxPointsSeul:
+            return true;
+        case TypeN::Ident: {
+            const Valeur* p = trouverVariable(n->texte);
+            return p && p->classe != Classe::Objet && p->classe != Classe::Fonction;
+        }
+        case TypeN::OpBinaire:
+        case TypeN::OpUnaire:
+        case TypeN::Plage:
+            for (const NoeudPtr& e : n->enfants)
+                if (!indiceSansEffet(e)) return false;
+            return true;
+        default:
+            return false;
+    }
 }
 
 void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {

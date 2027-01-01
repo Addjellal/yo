@@ -56,6 +56,7 @@ void enregistrerParallele(Interpreteur& it);
 void enregistrerGenerationC(Interpreteur& it);
 void enregistrerDeboguage(Interpreteur& it);
 void enregistrerArchives(Interpreteur& it);
+void enregistrerClasseurs(Interpreteur& it);
 void enregistrerImages(Interpreteur& it);
 void enregistrerVideo(Interpreteur& it);
 void enregistrerJson(Interpreteur& it);

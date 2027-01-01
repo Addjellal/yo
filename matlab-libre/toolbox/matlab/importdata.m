@@ -3,6 +3,7 @@ function [donnees, separateur, enTete] = importdata(nomFichier, separateur, enTe
 %   A = IMPORTDATA(FICHIER) reconnaît le fichier à son extension :
 %      .mat            rend une structure des variables enregistrées ;
 %      image           rend la matrice des pixels ;
+%      .xlsx, .xlsm    rend une structure des feuilles (voir plus bas) ;
 %      texte délimité  rend les nombres, ou une structure quand le
 %                      fichier porte aussi du texte.
 %
@@ -14,6 +15,12 @@ function [donnees, separateur, enTete] = importdata(nomFichier, separateur, enTe
 %
 %   Quand le fichier porte un en-tête, A est une structure de champs
 %   « data », « textdata » et « colheaders », comme dans MATLAB.
+%
+%   D'un classeur, A porte les champs « data » et, s'il y a lieu,
+%   « textdata », « colheaders » et « rowheaders ». Chacun est une structure
+%   qui a un champ par feuille : A.data.Feuil1. Une feuille n'a
+%   « colheaders » que si ses nombres n'ont de texte qu'au-dessus, et
+%   « rowheaders » que s'ils n'en ont qu'à gauche, sur une seule colonne.
 %
 %   Exemple :
 %      f = fullfile(tempdir, 'essai.csv');
@@ -42,6 +49,12 @@ function [donnees, separateur, enTete] = importdata(nomFichier, separateur, enTe
     end
     if any(strcmp(ext, {'.png', '.jpg', '.jpeg', '.bmp', '.gif', '.tif', '.tiff', '.pgm', '.ppm'}))
         donnees = imread(nomFichier);
+        separateur = '';
+        enTete = 0;
+        return;
+    end
+    if matlibre_est_classeur(nomFichier, '')
+        donnees = lireClasseur(nomFichier);
         separateur = '';
         enTete = 0;
         return;
@@ -95,6 +108,29 @@ function [donnees, separateur, enTete] = importdata(nomFichier, separateur, enTe
     if ~isempty(entetes)
         donnees.colheaders = entetes;
     end
+end
+
+function a = lireClasseur(nomFichier)
+    a = struct('data', struct());
+    for feuille = reshape(sheetnames(nomFichier), 1, [])
+        champ = matlab.lang.makeValidName(char(feuille));
+        [nombres, textes, tout] = xlsread(nomFichier, char(feuille));
+        a.data.(champ) = nombres;
+        if isempty(textes), continue, end
+        a.textdata.(champ) = textes;
+        pleins = cellfun(@(v) isnumeric(v) && ~isnan(v), tout);
+        haut = find(any(pleins, 2), 1);
+        gauche = find(any(pleins, 1), 1);
+        if isequal(gauche, 1) && haut > 1
+            a.colheaders.(champ) = enTextes(tout(haut-1, :));
+        elseif isequal(haut, 1) && isequal(gauche, 2)
+            a.rowheaders.(champ) = enTextes(tout(:, 1));
+        end
+    end
+end
+
+function c = enTextes(c)
+    c(~cellfun(@ischar, c)) = {''};
 end
 
 function d = devinerSeparateur(lignes)

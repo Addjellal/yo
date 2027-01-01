@@ -1,6 +1,7 @@
 // FenetrePrincipale.cpp — la disposition du bureau et ce qui l'anime.
 #include "FenetrePrincipale.h"
 
+#include <clocale>
 #include <functional>
 
 #include <QAction>
@@ -156,6 +157,13 @@ private:
 }  // namespace
 
 FenetrePrincipale::FenetrePrincipale() {
+    // QApplication adopte les réglages régionaux du système : en français,
+    // printf écrirait « 1,5 » et strtod lirait « 2.5 » comme 2. MATLAB met
+    // toujours un point. L'interface, elle, passe par QLocale, qui ne lit
+    // pas ce réglage.
+    std::setlocale(LC_NUMERIC, "C");
+    std::setlocale(LC_TIME, "C");
+
     setWindowTitle(QStringLiteral("MatLibre %1").arg(QLatin1String(MATLIBRE_VERSION)));
     resize(1280, 820);
 
