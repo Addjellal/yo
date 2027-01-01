@@ -6501,6 +6501,8 @@ MATLIBRE_WEB_CONFIG Le fichier de configuration que curl lit pour une requête.
   Voir aussi MATLIBRE_WEB_CURL, WEBOPTIONS, MATLIBRE_EXECUTER_ENTREE.
 globoff : des crochets ou des accolades dans une adresse sont les
 siens, non une liste d'adresses a demander l'une apres l'autre.
+max-redirs : curl ne suit aucune redirection, il dit ou elle mene, et
+MATLIBRE_WEB_CURL decide de ce qui part vers cette adresse.
 ```
 
 ## `matlibre_web_contenu`
@@ -6569,13 +6571,44 @@ MATLIBRE_WEB_CURL Une requête web, menée par curl.
   par sa ligne de commande : ps montre celle-ci à tout utilisateur de
   la machine. N'y restent que les noms de fichiers.
 
+  Une redirection se suit ici, et non dans curl. Celui-ci ne retire que
+  le mot de passe quand elle mène à un autre hôte : la clé et les
+  en-têtes de REGLAGES y partiraient aussi. Ils restent au protocole, à
+  l'hôte et au port de l'adresse demandée ; au-delà, la requête
+  n'emporte que les en-têtes qui décrivent le contenu ou ce qu'on
+  accepte, et ne les reprend pas si une autre redirection la ramène.
+  Après un 303, ou un 301 ou un 302 en réponse à un POST, la requête
+  suivante est un GET sans corps (RFC 9110, section 15.4).
+
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Exemple :
      o = weboptions('Timeout', 30, 'UserAgent', 'MatLibre');
      o.Timeout                       % 30 : le delai passe a curl
 
-  Voir aussi WEBSAVE, WEBREAD, WEBWRITE, WEBOPTIONS, MATLIBRE_WEB_CONFIG.
+  Voir aussi WEBSAVE, WEBREAD, WEBWRITE, WEBOPTIONS, MATLIBRE_WEB_CONFIG,
+  MATLIBRE_WEB_MEME_ORIGINE.
+```
+
+## `matlibre_web_meme_origine`
+
+```
+MATLIBRE_WEB_MEME_ORIGINE Deux adresses vont-elles au même serveur ?
+  TF = MATLIBRE_WEB_MEME_ORIGINE(A,B) est vrai si A et B ont le même
+  protocole, le même hôte et le même port, le port par défaut du
+  protocole valant celui qu'on écrit. Une requête redirigée ailleurs
+  n'emporte ni mot de passe, ni clé.
+
+  Dans le doute, c'est non : une adresse sans protocole, ou dont l'hôte
+  porte un caractère inattendu, n'a la même origine qu'aucune autre.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_web_meme_origine('http://x/a', 'http://X:80/b')     % 1
+     matlibre_web_meme_origine('http://x/a', 'https://x/a')       % 0
+
+  Voir aussi MATLIBRE_WEB_CURL, WEBOPTIONS.
 ```
 
 ## `matlibre_web_reglages`
@@ -10709,7 +10742,9 @@ WEBOPTIONS Réglages d'une requête web.
   supprime l'en-tête) et 'CertificateFilename'.
 
   Les identifiants, la clé et les en-têtes ne paraissent pas dans la
-  liste des processus de la machine pendant la requête.
+  liste des processus de la machine pendant la requête. Si le serveur
+  redirige vers un autre hôte, un autre port ou un autre protocole, même
+  de http vers https, ils ne suivent pas : donner l'adresse finale.
 
   Exemples :
      o = weboptions('Timeout', 30, 'ContentType', 'json');

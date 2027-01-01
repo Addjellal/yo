@@ -78,6 +78,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `BasicAuthenticationMethod` manquent. Un en-tête qui contient une fin de
   ligne ou un caractère nul est refusé (`MatLibre:web:EnteteInvalide`) : la
   page n'en dit rien, et la ligne suivante serait un en-tête de plus.
+  Une redirection se suit, mais le mot de passe, la clé et `HeaderFields`
+  restent au protocole, à l'hôte et au port de l'adresse demandée : les
+  pages de MATLAB n'en disent rien, et `curl` seul n'y retiendrait que le
+  mot de passe. Un passage de `http` à `https` change de port et les retire
+  aussi ; donner l'adresse finale. Ne suivent que les en-têtes `Accept`,
+  `Accept-Language`, `Content-Language`, `Content-Type` et `User-Agent`. Le
+  corps d'un `webwrite`, lui, suit un 307 ou un 308, comme le veut la RFC
+  9110 ; après un 303, ou un 301 ou un 302, la requête suivante est un GET.
 
 ### Langage
 - **Affectation indexée** : le tableau garde sa classe et ce qu'on y écrit
@@ -965,6 +973,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   formes sans parenthèses ; MatLibre les accepte. Une transposition après
   une telle suite (`a^-b^c'`) n'est décrite nulle part : elle porte ici
   sur la dernière puissance, donc sur toute la suite.
+- **L'indexation enchaînée** : la page « Indexing into Function Call
+  Results » dit que `foo(arg)(2)` et `foo(arg){2}` ne sont pas acceptés,
+  seul `foo(arg).prop` l'étant ; MatLibre accepte les trois, et de même
+  `a'(1)`, dont la page ne parle pas. Un programme écrit ainsi ne
+  tournerait pas dans MATLAB.
 - **`run`** exécute aussi un fichier de fonction, sans argument, et ne
   figure pas dans la pile (`dbstack`, `MException.stack`), où le script,
   lui, a son cadre : la page n'en dit rien. Si le script change de dossier,
@@ -2805,6 +2818,9 @@ de MatLibre ne fait pas comme celle de MathWorks.
   puis s'arrondit et sature comme MATLAB ; pour `int64` et `uint64`,
   au-delà de 2^53, le dernier chiffre peut se perdre là où MATLAB est
   exact.
+  La puissance d'une matrice (`A^2`, que MATLAB Coder traduit) et les
+  divisions de matrices ne se traduisent pas : `codegen` les refuse, avec
+  la ligne.
 - **Compiler** : `mcc -m` fabrique un lanceur qui appelle l'interpréteur
   MatLibre — l'équivalent du MATLAB Runtime, qu'il faut installer — et
   non un binaire autonome. Options reconnues : `-m`, `-o`, `-d`, `-a`,
@@ -2816,6 +2832,13 @@ de MatLibre ne fait pas comme celle de MathWorks.
 - **Décomposition de Schur** : `schur` (formes réelle et complexe), `hess`
   et `sylvester` sont là, écrits à la main ; `ordschur` (réordonner la
   forme) et `qz` (la forme généralisée) manquent encore.
+- **Puissances de matrices** (`^`) : la page « mpower » dit que `s^A`
+  passe par les valeurs propres, sans parler d'une matrice défective, qui
+  n'a pas de base de vecteurs propres ; MatLibre calcule alors
+  `expm(log(s)*A)`, qui en est la définition. Choix d'ici, que la page ne
+  décrit pas : une matrice à la fois singulière et défective, élevée à une
+  puissance non entière, rend `NaN`, comme une matrice qui contient `NaN`
+  ou `Inf` ; et une matrice d'entiers rend un `double`.
 - **Matrices creuses** : elles existent, mais les factorisations creuses
   (`chol`, `lu`, `qr` creux) travaillent en dense, et `A\b` creux, au-delà
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,
