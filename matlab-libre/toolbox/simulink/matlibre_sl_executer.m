@@ -48,7 +48,8 @@ function varargout = matlibre_sl_executer(action, varargin)
 %   et sans OUI le lit seulement. Les deux calculs rendent les mêmes nombres,
 %   au bit près : c'est ce que vérifient test_simulink_natif et
 %   test_simulink_pas, et le seul usage de ce réglage. J.natifs est le nombre
-%   des pas que la boucle en C++ a faits.
+%   des pas que la boucle en C++ a faits. La variable d'environnement
+%   MATLIBRE_SL_BOUCLE, à 0, coupe cette boucle seule, et laisse les blocs.
 %
 %   Chaque pas se fait comme dans Simulink. Une passe de sortie d'abord,
 %   où chaque bloc calcule sa sortie dans l'ordre que la compilation a
@@ -1020,10 +1021,12 @@ end
 
 % La boucle du solveur peut-elle se faire en C++, pas entier après pas entier
 % (SimulinkPas.cpp) ? Un état qu'une remise change, une plage à surveiller
-% demandent celle d'ici.
+% demandent celle d'ici. La variable d'environnement MATLIBRE_SL_BOUCLE, à 0,
+% coupe la boucle en C++ et laisse les blocs natifs : pour comparer les deux.
 function oui = boucleNative(T)
     plages = isfield(T, 'niveaux') && T.niveaux.plage > 0 && ~isempty(T.plages);
-    oui = T.natif && ~T.diagnostic && ~T.aRemettre && ~plages;
+    oui = T.natif && ~T.diagnostic && ~T.aRemettre && ~plages && ...
+          ~strcmp(getenv('MATLIBRE_SL_BOUCLE'), '0');
 end
 
 % Combien de pas faire ici avant d'essayer de nouveau la boucle en C++. Elle a

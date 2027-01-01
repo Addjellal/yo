@@ -16,6 +16,7 @@
 // se simplifie pas ; les deux chemins rendent les mêmes nombres, au bit près
 // (tests/scripts/test_simulink_natif.m). Chaque méthode porte le nom de la
 // fonction du simulateur qu'elle recopie.
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <memory>

@@ -639,6 +639,14 @@ if(MATLIBRE_TESTS)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/arrettest)
     set_tests_properties(console_arret_test PROPERTIES
       ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
+    # Ctrl+C rend la main pendant la boucle du solveur de Simulink, en C++, et
+    # la session continue.
+    add_test(NAME console_interruption
+             COMMAND sh -c "'$<TARGET_FILE:matlibre>' < interruption.m 2>/dev/null"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console)
+    set_tests_properties(console_interruption PROPERTIES
+      ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox"
+      PASS_REGULAR_EXPRESSION "interrompue : avant, puis 1" TIMEOUT 300)
     # « diary » : les commandes tapees, sans l'invite, leur affichage et
     # leurs erreurs.
     add_test(NAME console_journal

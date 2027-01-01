@@ -3212,7 +3212,8 @@ MATLIBRE_SL_EXECUTER Fait tourner un modèle compilé.
   et sans OUI le lit seulement. Les deux calculs rendent les mêmes nombres,
   au bit près : c'est ce que vérifient test_simulink_natif et
   test_simulink_pas, et le seul usage de ce réglage. J.natifs est le nombre
-  des pas que la boucle en C++ a faits.
+  des pas que la boucle en C++ a faits. La variable d'environnement
+  MATLIBRE_SL_BOUCLE, à 0, coupe cette boucle seule, et laisse les blocs.
 
   Chaque pas se fait comme dans Simulink. Une passe de sortie d'abord,
   où chaque bloc calcule sa sortie dans l'ordre que la compilation a

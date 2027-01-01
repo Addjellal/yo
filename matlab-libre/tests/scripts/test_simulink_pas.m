@@ -227,6 +227,105 @@ for solveur = {'ode4', 'ode45'}
     memes(vu.tout, attendu.tout, ['suspendue, tout, ' solveur{1}]);
     memes(vu.yout, attendu.yout, ['suspendue, yout, ' solveur{1}]);
 end
+% --- le pas que le C++ ne finit pas : tout revient au début de ce pas. Des
+% mémoires de toutes sortes changent à chaque pas ; trois façons de buter
+m = new_system('rendu');
+m = add_block(m, 'sine', 's', 'Frequency', 9);
+m = add_block(m, 'randomnumber', 'bruit', 'Seed', 5, 'SampleTime', 0.05);
+m = add_block(m, 'uniformrandomnumber', 'bruit2', 'Seed', 8, 'SampleTime', 0.05);
+m = add_block(m, 'sum', 'e', 'Signs', '+++');
+m = add_block(m, 'outport', 'ye');
+m = brancher(m, {'s', 'e/1'; 'bruit', 'e/2'; 'bruit2', 'e/3'; 'e', 'ye'});
+memoires = {'delay', {'SampleTime', 0.05, 'DelayLength', 3}; 'zoh', {'SampleTime', 0.05}; ...
+            'discreteintegrator', {'SampleTime', 0.05}; 'memory', {}; 'relay', {}; ...
+            'discretetransferfcn', {'Numerator', [1 0.5], 'Denominator', [1 -0.4 0.1], ...
+                                    'SampleTime', 0.05}; ...
+            'backlash', {'BacklashWidth', 0.1}; 'ratelimiter', {}; 'integrator', {}};
+for q = 1:size(memoires, 1)
+    bloc = sprintf('m%d', q);
+    m = add_block(m, memoires{q, 1}, bloc, memoires{q, 2}{:});
+    m = add_block(m, 'outport', ['y' bloc]);
+    m = brancher(m, {'e', bloc; bloc, ['y' bloc]});
+end
+% z = x + exp(z)/2 n'a plus de solution quand x passe ln(2) - 1, au milieu d'un pas
+plie = set_param(m, 'AlgebraicLoopMsg', 'none');
+plie = add_block(plie, 'constant', 'un', 'Value', 1);
+plie = add_block(plie, 'integrator', 'x', 'InitialCondition', log(2) - 2.01);
+plie = add_block(plie, 'sum', 'z', 'Signs', '++');
+plie = add_block(plie, 'math', 'exp', 'Operator', 'exp');
+plie = add_block(plie, 'gain', 'demi', 'Gain', 0.5);
+plie = add_block(plie, 'outport', 'yz');
+plie = brancher(plie, {'un', 'x'; 'x', 'z/1'; 'z', 'exp'; 'exp', 'demi'; ...
+                       'demi', 'z/2'; 'z', 'yz'});
+for solveur = [fixes variables]
+    assert(retourAuDebut(plie, solveur{1}, struct(), 1.5) > 0, solveur{1});
+end
+% un sous-système dont le bloc MATLAB Function ne s'éveille qu'à t = 1
+d = new_system('dedans');
+d = add_block(d, 'inport', 'u');
+d = add_block(d, 'enableport', 'Enable');
+d = add_block(d, 'matlabfunction', 'f', 'Script', sprintf('function y = f(u)\ny = 2 * u;\n'));
+d = add_block(d, 'outport', 'y');
+d = brancher(d, {'u', 'f'; 'f', 'y'});
+eveil = add_block(m, 'step', 'u', 'Time', 1);
+eveil = add_block(eveil, 'subsystem', 'd', 'Model', d);
+eveil = add_block(eveil, 'outport', 'yd');
+eveil = brancher(eveil, {'s', 'd/1'; 'u', 'd/Enable'; 'd', 'yd'});
+for solveur = [fixes variables]
+    assert(retourAuDebut(eveil, solveur{1}, struct(), 1.5) > 0, solveur{1});
+end
+comparer(eveil, [fixes variables], 1.5, struct(), 0);
+% un bloc qui arrête, et le pas que MinStep retient : l'erreur s'estime à la
+% fin des étages, quand tout a déjà bougé
+fin = add_block(add_block(m, 'step', 'u', 'Time', 1), 'stopsimulation', 'stop');
+fin = brancher(fin, {'u', 'stop'});
+for solveur = [fixes variables]
+    assert(retourAuDebut(fin, solveur{1}, struct(), 1.5) > 0, solveur{1});
+end
+avant = warning('off', 'Simulink:Engine:SolverMinStepViolation');
+for solveur = variables
+    retourAuDebut(m, solveur{1}, struct('MinStep', 0.04, 'RelTol', 1e-10), 1.5);
+end
+comparer(m, variables, 1.5, struct('MinStep', 0.04, 'RelTol', 1e-10), 0);
+warning(avant);
+
+% --- l'éditeur avance par morceaux, et montre l'instant atteint entre deux :
+% les mêmes morceaux par les deux chemins, StopTime changé en route
+for solveur = {'ode4', 'ode45'}
+    chemins = cell(1, 2);
+    for q = 1:2
+        m = set_param(m, 'Solver', solveur{1}, 'FixedStep', 0.05, 'StopTime', 2);
+        matlibre_sl_executer('natif', q == 1);
+        s = sim(struct('suspendue', []), 'ouvrir', m, {});
+        vus = [];
+        while ~s.finie
+            s = sim(s, 'avancer', s.t + 0.1, 1000);
+            vus(end + 1) = s.t;
+            if numel(vus) == 5
+                s = sim(s, 'fin', 3);
+            end
+        end
+        matlibre_sl_executer('natif', true);
+        r = sim(s, 'achever');
+        chemins{q} = {vus, r.tout, r.yout};
+    end
+    assert(numel(vus) >= 15 && all(diff(vus) > 0), 'l''instant montré avance');
+    assert(abs(vus(end) - 3) < 1e-9, 'StopTime changé en route');
+    for q = 1:3
+        memes(chemins{1}{q}, chemins{2}{q}, ['par morceaux, ' solveur{1}]);
+    end
+end
+
+% --- MATLIBRE_SL_BOUCLE, à 0, coupe la boucle en C++ : les mêmes nombres
+avant = getenv('MATLIBRE_SL_BOUCLE');
+setenv('MATLIBRE_SL_BOUCLE', '');
+assert(pasNatifs(m, 'ode4', 1) > 0, 'sans la variable, la boucle se fait en C++');
+avec = sim(m, 'StopTime', 1);
+setenv('MATLIBRE_SL_BOUCLE', '0');
+assert(pasNatifs(m, 'ode4', 1) == 0, 'MATLIBRE_SL_BOUCLE=0 coupe la boucle');
+sans = sim(m, 'StopTime', 1);
+setenv('MATLIBRE_SL_BOUCLE', avant);
+memes(avec.yout, sans.yout, 'MATLIBRE_SL_BOUCLE');
 disp('Simulink, boucle du solveur en C++ : ok');
 
 % Le modèle M par les deux chemins, sous chaque solveur, jusqu'à FIN : les
@@ -278,6 +377,73 @@ function [r, erreur] = simuler(m, options)
         r = sim(m, paires{:});
     catch e
         erreur = {e.identifier, e.message};
+    end
+end
+
+% La boucle en C++, lancée après quelques instants, jusqu'au pas où elle bute :
+% ce qu'elle rend est, au bit près, ce qu'elle rend quand on lui demande de
+% s'arrêter juste avant — V, Z, x, et ce que le solveur porte d'un pas à
+% l'autre. Rend le nombre des pas faits.
+function faits = retourAuDebut(m, solveur, reglages, fin)
+    variable = any(strcmp(solveur, {'ode45', 'ode23'}));
+    c = matlibre_sl_compiler(m, struct('pas', 0.05 * ~variable, 'silencieux', true, ...
+                                       'variable', variable));
+    T = matlibre_sl_executer('preparer', c);
+    ou = sprintf('%s, %s : le pas rendu', m.nom, solveur);
+    if ~variable
+        t = 0:0.05:fin;
+        J = matlibre_sl_executer('simuler', T, t(1:3), solveur);
+        [A, b, c] = matlibre_sl_executer('tableau', solveur);
+        lancer = @(n) matlibre_sl_natif('pasfixes', T.tables, T.P, J.V, J.Z, J.x, t, 4, 3, ...
+                                        A, b, c, [0.05, 0, n]);
+        r = cell(1, 7);
+        [r{:}] = lancer(numel(t));
+        faits = r{4};
+        assert(r{5} && faits < numel(t) - 3, [ou ', elle devait buter']);
+        q = cell(1, 7);
+        [q{:}] = lancer(faits);
+        assert(q{4} == faits && ~q{5}, ou);
+        if faits == 0
+            q(1:3) = {J.V, J.Z, J.x};
+        end
+        garder = [1 2 3 6 7];
+    else
+        defaut = struct('RelTol', 1e-3, 'AbsTol', 'auto', 'MaxStep', 'auto', ...
+                        'MinStep', 'auto', 'InitialStep', 'auto');
+        for champ = fieldnames(reglages).'
+            defaut.(champ{1}) = reglages.(champ{1});
+        end
+        sortie = struct('imposes', [], 'tous', true, 'affiner', 1, 'suspension', ...
+                        struct('cible', Inf, 'pas', 2, 'etat', []));
+        J = matlibre_sl_executer('simulerVariable', T, 0, fin, solveur, defaut, sortie);
+        E = J.suspendu;
+        pasMin = 0;
+        if isnumeric(defaut.MinStep)
+            pasMin = defaut.MinStep;
+        end
+        lancer = @(n) matlibre_sl_natif('pasvariables', T.tables, T.P, E.V, E.Z, E.x, ...
+            [fin, E.pasMax, pasMin, defaut.RelTol, true, E.M.ordre, false, 1, true, ...
+             false, false, 0, 0, 1000, 1e5, n, Inf, 0], ...
+            [E.t, E.hPropose, NaN(1, isempty(E.hPropose)), E.hForce, ...
+             NaN(1, isempty(E.hForce)), E.consecutifs, E.sansZC, E.desactive, E.iImpose], ...
+            E.touche, E.rangs, E.prochain, E.avant, E.maxAbs, E.atol, E.T.satures, [], ...
+            E.M.A, E.M.b, E.M.bE, E.M.c);
+        r = cell(1, 14);
+        [r{:}] = lancer(Inf);
+        faits = r{4}(8);
+        assert(r{4}(9) == 1 && r{4}(1) < fin, [ou ', elle devait buter']);
+        q = cell(1, 14);
+        [q{:}] = lancer(faits);
+        assert(q{4}(8) == faits && q{4}(9) == 0, ou);
+        if faits == 0
+            q([1 2 3 5 6 7 8 9 10 11]) = {E.V, E.Z, E.x, E.touche, E.rangs, E.prochain, ...
+                                          E.avant, E.maxAbs, E.atol, E.T.satures};
+        end
+        r{4}(9) = 0;
+        garder = 1:14;
+    end
+    for k = garder
+        memes(r{k}, q{k}, sprintf('%s, sortie %d', ou, k));
     end
 end
 

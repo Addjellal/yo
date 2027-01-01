@@ -76,7 +76,10 @@ demandé, et `V`, `Z` et `x` reviennent au début du pas, que
 `matlibre_sl_executer.m` refait avec ses messages. Les solveurs implicites
 et à pas multiples, les réseaux physiques, les intégrateurs à remise
 externe passent toujours par lui. Changer la boucle d'un côté demande de la
-changer de l'autre : `test_simulink_pas` compare les deux.
+changer de l'autre : `test_simulink_pas` compare les deux. La variable
+d'environnement `MATLIBRE_SL_BOUCLE`, à `0`, coupe cette boucle et laisse
+les blocs natifs : si un résultat change avec elle, la faute est dans
+`SimulinkPas.cpp`.
 
 ## Les deux ambiguïtés du langage
 
