@@ -32,6 +32,15 @@ assert(max(max(abs(A * Vp - Vp * D))) < 1e-9);
 % Exponentielle de matrice.
 E = expm([0 1; 0 0]);
 assert(max(max(abs(E - [1 1; 0 1]))) < 1e-12);
+% Une matrice complexe : la mise à l'échelle compte aussi la partie
+% imaginaire. expm(1i*t*S) = cos(t)*I + 1i*sin(t)*S quand S^2 = I, et une
+% valeur de mpmath, à 40 chiffres.
+E = expm(10i * [0 1; 1 0]);
+assert(norm(E - [cos(10) 1i*sin(10); 1i*sin(10) cos(10)]) < 1e-13);
+E = expm([1+2i 3; -1i 2-5i]);
+R = [-1.2109937953090673+2.0385075805183054i, -2.9694939307802567+2.7989347456291399i; ...
+     0.93297824854304662+0.98983131026008557i, 4.3300226342321735+9.9003050008819511i];
+assert(norm(E - R) < 1e-13);
 
 % Normes.
 assert(abs(norm([3 4]) - 5) < 1e-12);

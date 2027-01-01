@@ -1819,7 +1819,10 @@ Valeur exponentielleMatrice(const Valeur& a) {
     double normeMax = 0;
     for (int i = 0; i < n; ++i) {
         double s = 0;
-        for (int j = 0; j < n; ++j) s += std::fabs(a.re[(std::size_t)i + (std::size_t)j * n]);
+        for (int j = 0; j < n; ++j) {
+            const std::size_t k = (std::size_t)i + (std::size_t)j * n;
+            s += a.im.empty() ? std::fabs(a.re[k]) : std::hypot(a.re[k], a.im[k]);
+        }
         normeMax = std::max(normeMax, s);
     }
     int j = std::max(0, (int)std::ceil(std::log2(std::max(normeMax, 1e-300))) + 1);
