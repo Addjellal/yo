@@ -14,27 +14,14 @@ function rapportHTML(resultats, groupes, diagnostics, o)
     fprintf('Generating test report. Please wait.\n');
     [page, dossier] = destination(o);
     fprintf('    Preparing content for the test report.\n');
-    etats = repmat({'Not run'}, 1, numel(resultats));
-    durees = zeros(1, numel(resultats));
-    for i = 1:numel(resultats)
-        r = resultats(i);
-        durees(i) = r.Duration;
-        if r.Failed
-            etats{i} = 'Failed';
-        elseif r.Incomplete
-            etats{i} = 'Incomplete';
-        elseif r.Passed
-            etats{i} = 'Passed';
-        end
-    end
+    c = matlab.unittest.internal.contenuRapport(resultats, groupes, diagnostics, o);
     fprintf('    Adding content to the test report.\n');
-    corps = [entete(o.Title, etats, durees), sommaire(groupes, etats, durees)];
-    for groupe = unique(groupes, 'stable')
-        rangs = find(strcmp(groupes, groupe{1}));
-        corps = [corps, {sprintf('<section>\n<h2 id="%s">%s</h2>', ancre(groupe{1}, groupes), ...
-                                 matlab.unittest.internal.echapper(groupe{1}))}]; %#ok<AGROW>
-        for i = rangs
-            corps = [corps, unTest(resultats(i), etats{i}, diagnostics{i})]; %#ok<AGROW>
+    corps = [entete(c), sommaire(c)];
+    for g = 1:numel(c.Groupes)
+        corps = [corps, {sprintf('<section>\n<h2 id="file%d">%s</h2>', g, ...
+                                 matlab.unittest.internal.echapper(c.Groupes(g).Nom))}]; %#ok<AGROW>
+        for t = 1:numel(c.Groupes(g).Tests)
+            corps = [corps, unTest(c.Groupes(g).Tests(t))]; %#ok<AGROW>
         end
         corps{end + 1} = '</section>'; %#ok<AGROW>
     end
@@ -77,63 +64,44 @@ function [page, dossier] = destination(o)
     page = fullfile(dossier, char(o.MainFile));
 end
 
-function lignes = entete(titre, etats, durees)
-    lignes = {'<header>', ['<h1>' matlab.unittest.internal.echapper(char(titre)) '</h1>'], ...
-              sprintf(['<p class="when">%s &middot; %d test%s &middot; ' ...
-                       '%.5g seconds testing time'], char(datetime('now')), numel(etats), ...
-                      pluriel(numel(etats)), sum(durees)), ...
-              sprintf(' &middot; MatLibre %s, %s</p>', strtok(version), computer), ...
-              '</header>', '<ul class="totals">'};
-    for etat = {'Passed', 'Failed', 'Incomplete', 'Not run'}
-        lignes{end + 1} = sprintf('<li class="%s"><b>%d</b> %s</li>', classe(etat{1}), ...
-                                  sum(strcmp(etats, etat{1})), etat{1}); %#ok<AGROW>
+function lignes = entete(c)
+    lignes = {'<header>', ['<h1>' matlab.unittest.internal.echapper(c.Titre) '</h1>'], ...
+              ['<p class="when">' c.Date ' &middot; ' c.Nombre ' &middot; ' c.Duree], ...
+              [' &middot; ' c.Machine '</p>'], '</header>', '<ul class="totals">'};
+    for k = 1:4
+        lignes{end + 1} = sprintf('<li class="%s"><b>%d</b> %s</li>', classe(c.Etats{k}), ...
+                                  c.Comptes(k), c.Etats{k}); %#ok<AGROW>
     end
     lignes{end + 1} = '</ul>';
 end
 
-function lignes = sommaire(groupes, etats, durees)
+function lignes = sommaire(c)
 % Une ligne par classe ou par fichier.
     lignes = {'<div class="wide">', '<table>', ...
               ['<thead><tr><th>Test file</th><th>Passed</th><th>Failed</th>' ...
                '<th>Incomplete</th><th>Not run</th><th>Duration (s)</th></tr></thead>'], ...
               '<tbody>'};
-    for groupe = unique(groupes, 'stable')
-        siens = strcmp(groupes, groupe{1});
-        n = cellfun(@(e) sum(siens & strcmp(etats, e)), ...
-                    {'Passed', 'Failed', 'Incomplete', 'Not run'});
-        lignes{end + 1} = sprintf(['<tr><td><a href="#%s">%s</a></td>%s' ...
-                                   '<td>%.5g</td></tr>'], ancre(groupe{1}, groupes), ...
-                                  matlab.unittest.internal.echapper(groupe{1}), ...
-                                  sprintf('<td>%d</td>', n), sum(durees(siens))); %#ok<AGROW>
+    for g = 1:numel(c.Groupes)
+        lignes{end + 1} = sprintf(['<tr><td><a href="#file%d">%s</a></td>%s' ...
+                                   '<td>%.5g</td></tr>'], g, ...
+                                  matlab.unittest.internal.echapper(c.Groupes(g).Nom), ...
+                                  sprintf('<td>%d</td>', c.Groupes(g).Comptes), ...
+                                  c.Groupes(g).Duree); %#ok<AGROW>
     end
     lignes = [lignes, {'</tbody>', '</table>', '</div>'}];
 end
 
-function lignes = unTest(r, etat, diagnostics)
+function lignes = unTest(t)
     lignes = {'<article>', ...
               sprintf(['<h3><span class="state %s">%s</span> %s ' ...
-                       '<span class="time">%.5g s</span></h3>'], classe(etat), etat, ...
-                      matlab.unittest.internal.echapper(r.Name), r.Duration)};
-    for d = diagnostics
-        % Le cadre du rapport remplace les barres « ==== » de l'écran.
-        texte = strjoin(regexp(d{1}, '^(?!={40,}$).*$', 'match', 'lineanchors', ...
-                               'dotexceptnewline'), newline);
-        lignes{end + 1} = ['<pre>' matlab.unittest.internal.echapper(texte) '</pre>']; %#ok<AGROW>
+                       '<span class="time">%.5g s</span></h3>'], classe(t.Etat), t.Etat, ...
+                      matlab.unittest.internal.echapper(t.Nom), t.Duree)};
+    for d = t.Diagnostics
+        lignes{end + 1} = ['<pre>' matlab.unittest.internal.echapper(d{1}) '</pre>']; %#ok<AGROW>
     end
     lignes{end + 1} = '</article>';
 end
 
-function s = pluriel(n)
-    s = '';
-    if n ~= 1
-        s = 's';
-    end
-end
-
 function c = classe(etat)
     c = lower(strrep(etat, ' ', ''));
-end
-
-function a = ancre(groupe, groupes)
-    a = sprintf('file%d', find(strcmp(unique(groupes, 'stable'), groupe), 1));
 end

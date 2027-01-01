@@ -355,9 +355,24 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   rapport JUnit ou HTML s'écrit aussi quand une assertion fatale arrête
   l'exécution ; `dbquit` rend le dossier et le chemin d'avant, sans passer
   par les rangements des tests ni démonter les fixations. Manquent les
-  rapports PDF et Word (`producingPDF`, `producingDOCX`), les tests d'une
-  dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
-  artefacts, `QualifyingPlugin` et `QualificationContext`.
+  tests d'une dépendance (`DependsOn`), les exigences
+  (`IncludingRequirements`), les artefacts, `QualifyingPlugin` et
+  `QualificationContext`.
+- **Rapports de tests PDF et Word** :
+  `matlab.unittest.plugins.TestReportPlugin.producingPDF` et
+  `producingDOCX`, `generatePDFReport` et `generateDOCXReport` de
+  `matlab.unittest.TestResult`, avec `Title`, `PageOrientation` et, pour
+  les greffons, `IncludingCommandWindowText`, `IncludingPassingDiagnostics`
+  et `LoggingLevel`. Sans nom, le fichier va dans le dossier temporaire ;
+  donné, le nom finit par `.pdf` ou `.docx`. Les deux s'écrivent sans
+  bibliothèque. Le PDF emploie les polices que tout lecteur connaît
+  (Helvetica, Courier, Symbol) sans les embarquer : il sait écrire
+  l'alphabet latin d'Europe de l'Ouest, le grec et les signes de
+  mathématiques courants ; un autre caractère y paraît par son code,
+  « U+65E5 ». Le fichier Word n'a pas cette limite. Les pages ne montrent
+  pas la mise en page, et c'est un choix d'ici : du A4, un sommaire par
+  classe ou par fichier qui mène aux tests, le texte de la fenêtre de
+  commande à la fin ; les identifiants des erreurs aussi.
 - **Tests en parallèle** : `runInParallel` de `matlab.unittest.TestRunner`,
   `UseParallel` de `runtests` (`"on"`, `"auto"`, `"off"`, ou un booléen comme
   avant R2026b ; `Debug=true` l'emporte), et pour un greffon à soi
