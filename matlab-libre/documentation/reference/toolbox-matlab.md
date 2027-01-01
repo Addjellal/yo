@@ -71,6 +71,7 @@
 %   ismissing     - Repère les valeurs manquantes
 %   rmmissing     - Retire les valeurs manquantes
 %   fillmissing   - Comble les valeurs manquantes
+%   smoothdata    - Lisse des données bruitées
 %   isoutlier     - Repere les valeurs aberrantes
 %   filloutliers  - Les remplace
 %   rmoutliers    - Les retire
@@ -79,11 +80,66 @@
 %   splitapply    - Applique une fonction groupe par groupe
 %   pivot         - Tableau croisé d'une table
 %
+% Motifs de texte
+%   pattern       - Motif de texte ; +, | et ~ les composent
+%   digitsPattern, lettersPattern, alphanumericsPattern, whitespacePattern,
+%   characterListPattern, wildcardPattern - Genres de caractères
+%   asManyOfPattern, asFewOfPattern, optionalPattern, possessivePattern,
+%   caseInsensitivePattern, caseSensitivePattern - Règles de recherche
+%   digitBoundary, letterBoundary, alphanumericBoundary, whitespaceBoundary,
+%   textBoundary, lineBoundary, lookAheadBoundary, lookBehindBoundary - Bornes
+%   regexpPattern, namedPattern, maskedPattern - Expression régulière, noms
+%   extract       - Parties d'un texte qui répondent à un motif
+%   isStringScalar, convertCharsToStrings, convertStringsToChars - Textes
+%
+% Axes et histogrammes
+%   daspect, pbaspect - Longueurs relatives des unités et des axes
+%   polarhistogram - Histogramme d'angles, en secteurs
+%
+% Équations différentielles à retards
+%   dde23         - Retards constants
+%   ddesd         - Retards qui dépendent du temps ou de la solution
+%   ddeset, ddeget - Leurs réglages
+%
+% Volumes et champs de vecteurs
+%   isosurface    - Surface où une grandeur prend une valeur donnée
+%   isocaps       - Ses bouchons, sur les bords du volume
+%   isonormals    - Ses normales, d'après les données
+%   streamline    - Lignes de courant d'un champ
+%   stream2, stream3 - Leurs points, dans le plan et dans l'espace
+%
+% Hasard
+%   RandStream    - Flux de nombres aléatoires, à part du flux global
+%
+% Versions
+%   verLessThan, isMATLABReleaseOlderThan, matlabRelease - Version suivie
+%
+% Fonctions mathématiques
+%   cart2pol, pol2cart, cart2sph, sph2cart - Changements de coordonnées
+%   sinpi, cospi  - Sinus et cosinus d'un multiple de pi
+%   asec, acsc, acot, asecd, acscd, acotd, asech, acsch, acoth - Réciproques
+%   reallog, realsqrt, realpow - Refusent un résultat complexe
+%   legendre      - Fonctions de Legendre associées
+%   fftn, ifftn   - Transformée de Fourier sur toutes les dimensions
+%   hankel, rosser - Matrices particulières
+%   cplxpair      - Range des complexes par paires conjuguées
+%   bsxfun        - Opération entre tableaux de tailles compatibles
+%   clip          - Ramène des valeurs dans un intervalle
+%   allfinite, anynan, flipdim - Contrôles et retournement
+%   rmse, mape    - Erreur d'une prévision
+%
 % Texte
 %   split, splitlines - Découpe du texte
 %
 % Fichiers et web
-%   readcell, writecell - Fichier délimité et tableau de cellules
+%   readmatrix, writematrix - Fichier délimité ou classeur et matrice
+%   readcell, writecell - Fichier délimité ou classeur et tableau de cellules
+%   detectImportOptions - Ce qu'un fichier contient et comment le lire
+%   delimitedTextImportOptions, spreadsheetImportOptions - Options d'import neuves
+%   setvartype, setvaropts, getvaropts - Options d'import, variable par variable
+%   preview       - Les premières lignes d'un fichier, selon des options d'import
+%   sheetnames    - Les feuilles d'un classeur
+%   xlsread, xlswrite, xlsfinfo - Classeurs, à l'ancienne
 %   readvars      - Les colonnes d'un fichier, une par sortie
 %   importdata    - Charge un fichier sans dire de quel genre il est
 %   matfile       - Accès à un fichier .mat variable par variable
@@ -153,6 +209,113 @@ MEMOIZEDFUNCTION Fonction qui retient ses résultats.
   Voir aussi MEMOIZE, CLEARCACHE, STATS.
 ```
 
+## `RandStream`
+
+```
+RANDSTREAM Flux de nombres aléatoires, à part du flux global.
+  S = RANDSTREAM('mt19937ar') crée un flux, et (...,'Seed',GRAINE) choisit
+  sa graine : un entier de 0 à 2^32-1, ou 'shuffle'. Le flux donne les mêmes
+  nombres que RNG(GRAINE) suivi de RAND.
+  RAND(S,...), RANDN(S,...), RANDI(S,...) et RANDPERM(S,...) tirent de ce
+  flux, sans toucher à celui dont RAND se sert d'ordinaire.
+
+  RANDSTREAM(...,'NormalTransform','Inversion') tire les nombres de RANDN
+  par l'inverse de la loi normale ; 'Ziggurat' est le choix par défaut.
+
+  S.State se lit et s'écrit pour rejouer une suite. RESET(S) revient au
+  début, RESET(S,GRAINE) avec une autre graine.
+  RANDSTREAM.GETGLOBALSTREAM rend le flux global, et
+  RANDSTREAM.SETGLOBALSTREAM(S) fait de S ce flux.
+
+  MatLibre n'a que le générateur 'mt19937ar', aussi nommé 'twister', celui
+  que MATLAB emploie par défaut ; les autres, et avec eux les sous-flux,
+  sont refusés.
+
+  Exemple :
+     s = RandStream('mt19937ar', 'Seed', 1);
+     rand(s)      % 0.4170
+
+  Voir aussi RNG, RAND, RANDN, RANDI, RANDPERM.
+```
+
+## `acot`
+
+```
+ACOT Arc cotangente en radians, élément par élément.
+  Y = ACOT(X) est ATAN(1./X). X peut être réel ou complexe.
+  Le résultat d'un réel est entre -pi/2 et pi/2 ; il saute donc en zéro.
+
+  Exemple :
+     acot(2.6)      % 0.3672
+
+  Voir aussi COT, ACOTD, ASEC, ACSC, ATAN.
+```
+
+## `acotd`
+
+```
+ACOTD Arc cotangente en degrés, élément par élément.
+  Y = ACOTD(X) est ATAN(1./X), converti en degrés. X peut être réel ou complexe.
+  Le résultat d'un réel est entre -90 et 90.
+
+  Exemple :
+     acotd([0 20 Inf])      % [90 2.8624 0]
+
+  Voir aussi COTD, ACOT, ASECD, ACSCD.
+```
+
+## `acoth`
+
+```
+ACOTH Arc cotangente hyperbolique, élément par élément.
+  Y = ACOTH(X) est ATANH(1./X). X peut être réel ou complexe.
+  Entre -1 et 1, le résultat est complexe.
+
+  Exemple :
+     acoth(2)      % 0.5493
+
+  Voir aussi COTH, ASECH, ACSCH, ATANH.
+```
+
+## `acsc`
+
+```
+ACSC Arc cosécante en radians, élément par élément.
+  Y = ACSC(X) est ASIN(1./X). X peut être réel ou complexe.
+  Entre -1 et 1, le résultat est complexe ; ailleurs entre -pi/2 et pi/2.
+
+  Exemple :
+     acsc(2)      % 0.5236
+
+  Voir aussi CSC, ACSCD, ASEC, ACOT, ASIN.
+```
+
+## `acscd`
+
+```
+ACSCD Arc cosécante en degrés, élément par élément.
+  Y = ACSCD(X) est ASIN(1./X), converti en degrés. X peut être réel ou complexe.
+  Entre -1 et 1, le résultat est complexe ; ailleurs entre -90 et 90.
+
+  Exemple :
+     acscd(2)      % 30
+
+  Voir aussi CSCD, ACSC, ASECD, ACOTD.
+```
+
+## `acsch`
+
+```
+ACSCH Arc cosécante hyperbolique, élément par élément.
+  Y = ACSCH(X) est ASINH(1./X). X peut être réel ou complexe.
+  En zéro, le résultat est Inf.
+
+  Exemple :
+     acsch(2)      % 0.4812
+
+  Voir aussi CSCH, ASECH, ACOTH, ASINH.
+```
+
 ## `allchild`
 
 ```
@@ -169,6 +332,19 @@ ALLCHILD Enfants d'un objet graphique, y compris les cachés.
      numel(allchild(gca))     % 1
 
   Voir aussi FINDOBJ, GET, GCA, GCF, FINDALL.
+```
+
+## `allfinite`
+
+```
+ALLFINITE Vrai si aucun élément n'est infini ni NaN.
+  TF = ALLFINITE(A) rend un seul logique, quelle que soit la taille de A.
+  Un complexe compte comme fini si ses deux parties le sont.
+
+  Exemple :
+     allfinite([1 2 Inf])      % false
+
+  Voir aussi ISFINITE, ANYNAN, ALL.
 ```
 
 ## `alpha`
@@ -220,6 +396,35 @@ ALPHASHAPE Forme alpha d'un nuage de points du plan.
      inShape(shp, 0, 0)              % 1 : le centre est dedans
 
   Voir aussi BOUNDARY, CONVHULL, DELAUNAY, POLYAREA.
+```
+
+## `alphanumericBoundary`
+
+```
+ALPHANUMERICBOUNDARY Motif : le bord d'une suite de lettres et de chiffres.
+  P = ALPHANUMERICBOUNDARY désigne le début ou la fin d'une telle suite, sans
+  prendre de caractère. P = ALPHANUMERICBOUNDARY("start") ou ("end") n'en
+  garde qu'un des deux. ~P désigne tous les autres endroits.
+
+  Exemple :
+     replace("un 2", alphanumericBoundary("end"), "|")      % "un| 2|"
+
+  Voir aussi PATTERN, ALPHANUMERICSPATTERN, WHITESPACEBOUNDARY.
+```
+
+## `alphanumericsPattern`
+
+```
+ALPHANUMERICSPATTERN Motif : une suite de lettres et de chiffres.
+  P = ALPHANUMERICSPATTERN en prend une ou plus, autant que possible.
+  P = ALPHANUMERICSPATTERN(N) en prend exactement N.
+  P = ALPHANUMERICSPATTERN(MINI,MAXI) en prend entre MINI et MAXI, le plus
+  possible ; MAXI peut être Inf.
+
+  Exemple :
+     extract("R2020b !", alphanumericsPattern)      % "R2020b"
+
+  Voir aussi PATTERN, DIGITSPATTERN, LETTERSPATTERN.
 ```
 
 ## `ancestor`
@@ -276,6 +481,18 @@ ANNOTATION Flèche, trait, rectangle ou texte posé sur la figure.
   Voir aussi TEXT, LINE, RECTANGLE, GTEXT, TITLE.
 ```
 
+## `anynan`
+
+```
+ANYNAN Vrai si un élément au moins est NaN.
+  TF = ANYNAN(A) rend un seul logique, quelle que soit la taille de A.
+
+  Exemple :
+     anynan([1 NaN 3])      % true
+
+  Voir aussi ISNAN, ALLFINITE, ANY.
+```
+
 ## `arrayDatastore`
 
 ```
@@ -295,6 +512,73 @@ ARRAYDATASTORE Magasin de données bâti sur un tableau déjà en mémoire.
      hasdata(ds)                     % 1 : il en reste une
 
   Voir aussi DATASTORE, TABULARTEXTDATASTORE, READ, READALL.
+```
+
+## `asFewOfPattern`
+
+```
+ASFEWOFPATTERN Motif répété, le moins possible.
+  P = ASFEWOFPATTERN(MOTIF) répète MOTIF, même aucune fois.
+  P = ASFEWOFPATTERN(MOTIF,MINI) le répète au moins MINI fois, et
+  (MOTIF,MINI,MAXI) pas plus de MAXI fois ; MAXI peut être Inf.
+
+  Exemple :
+     replace("bb babab", "b" + asFewOfPattern("a" | "b") + "b", "*")      % "* *ab"
+
+  Voir aussi PATTERN, ASMANYOFPATTERN, WILDCARDPATTERN.
+```
+
+## `asManyOfPattern`
+
+```
+ASMANYOFPATTERN Motif répété, le plus possible.
+  P = ASMANYOFPATTERN(MOTIF) répète MOTIF, même aucune fois.
+  P = ASMANYOFPATTERN(MOTIF,MINI) le répète au moins MINI fois, et
+  (MOTIF,MINI,MAXI) pas plus de MAXI fois ; MAXI peut être Inf.
+
+  Exemple :
+     replace("bb babab", "b" + asManyOfPattern("a" | "b") + "b", "*")      % "* *"
+
+  Voir aussi PATTERN, ASFEWOFPATTERN, OPTIONALPATTERN.
+```
+
+## `asec`
+
+```
+ASEC Arc sécante en radians, élément par élément.
+  Y = ASEC(X) est ACOS(1./X). X peut être réel ou complexe.
+  Entre -1 et 1, le résultat est complexe ; ailleurs il est entre 0 et pi.
+
+  Exemple :
+     asec(-2.8)      % 1.9360
+
+  Voir aussi SEC, ASECD, ACSC, ACOT, ACOS.
+```
+
+## `asecd`
+
+```
+ASECD Arc sécante en degrés, élément par élément.
+  Y = ASECD(X) est ACOS(1./X), converti en degrés. X peut être réel ou complexe.
+  Entre -1 et 1, le résultat est complexe ; ailleurs il est entre 0 et 180.
+
+  Exemple :
+     asecd(2)      % 60
+
+  Voir aussi SECD, ASEC, ACSCD, ACOTD.
+```
+
+## `asech`
+
+```
+ASECH Arc sécante hyperbolique, élément par élément.
+  Y = ASECH(X) est ACOSH(1./X). X peut être réel ou complexe.
+  Hors de 0 à 1, le résultat est complexe.
+
+  Exemple :
+     asech(0.5)      % 1.3170
+
+  Voir aussi SECH, ACSCH, ACOTH, ACOSH.
 ```
 
 ## `autumn`
@@ -548,6 +832,20 @@ BRUSH Sélection de points à la souris (acceptée, sans effet).
   Voir aussi DATACURSORMODE, ZOOM, PAN, FINDOBJ.
 ```
 
+## `bsxfun`
+
+```
+BSXFUN Applique une opération à deux tableaux de tailles compatibles.
+  C = BSXFUN(FONCTION,A,B) étend A et B l'un à l'autre, puis appelle
+  FONCTION(A,B), qui doit opérer élément par élément. Depuis R2016b les
+  opérateurs font cette extension eux-mêmes : A - MEAN(A) suffit.
+
+  Exemple :
+     bsxfun(@minus, [1 2; 3 6], [2 4])      % [-1 -2; 1 2]
+
+  Voir aussi ARRAYFUN, REPMAT, PLUS.
+```
+
 ## `bubblechart`
 
 ```
@@ -675,6 +973,63 @@ CALENDAR Calendrier d'un mois.
   Voir aussi EOMDAY, WEEKDAY, DATENUM, DATESTR.
 ```
 
+## `cart2pol`
+
+```
+CART2POL Coordonnées cartésiennes vers polaires ou cylindriques.
+  [THETA,RHO] = CART2POL(X,Y) rend l'angle, en radians entre -pi et pi,
+  et la distance à l'origine.
+  [THETA,RHO,Z] = CART2POL(X,Y,Z) fait de même en coordonnées
+  cylindriques, où Z ne change pas.
+  Les tailles de X, Y et Z doivent être égales ou compatibles.
+
+  Exemple :
+     [theta, rho] = cart2pol(1, 1)      % pi/4 et sqrt(2)
+
+  Voir aussi POL2CART, CART2SPH, SPH2CART.
+```
+
+## `cart2sph`
+
+```
+CART2SPH Coordonnées cartésiennes vers sphériques.
+  [AZIMUT,ELEVATION,R] = CART2SPH(X,Y,Z). AZIMUT est l'angle dans le
+  plan xy, compté depuis l'axe des x ; ELEVATION l'angle au-dessus de ce
+  plan, et non depuis l'axe des z ; R la distance à l'origine. Les angles
+  sont en radians.
+  Les tailles de X, Y et Z doivent être égales ou compatibles.
+
+  Exemple :
+     [a, e, r] = cart2sph(1, 1, sqrt(2))      % pi/4, pi/4 et 2
+
+  Voir aussi SPH2CART, CART2POL, POL2CART.
+```
+
+## `caseInsensitivePattern`
+
+```
+CASEINSENSITIVEPATTERN Motif qui ne distingue pas les majuscules.
+  P = CASEINSENSITIVEPATTERN(MOTIF) cherche MOTIF sans tenir compte de la casse.
+
+  Exemple :
+     extract("abc ABC", caseInsensitivePattern("abc"))      % ["abc"; "ABC"]
+
+  Voir aussi PATTERN, CASESENSITIVEPATTERN, STRCMPI.
+```
+
+## `caseSensitivePattern`
+
+```
+CASESENSITIVEPATTERN Motif qui distingue les majuscules.
+  P = CASESENSITIVEPATTERN(MOTIF) cherche MOTIF à la casse près, même dans
+  un motif ou un appel qui l'ignorerait.
+
+  Exemple :
+     contains("ABC", caseSensitivePattern("abc"), 'IgnoreCase', true)      % false
+
+  Voir aussi PATTERN, CASEINSENSITIVEPATTERN.
+```
+
 ## `celldisp`
 
 ```
@@ -713,6 +1068,20 @@ CGS Résolution itérative par méthode de Krylov.
      norm(A * x - b) / norm(b) < 1e-9
 
   Voir aussi PCG, GMRES, MINRES, BICG, MLDIVIDE.
+```
+
+## `characterListPattern`
+
+```
+CHARACTERLISTPATTERN Motif : un caractère parmi ceux d'une liste.
+  P = CHARACTERLISTPATTERN(CARACTERES) prend un caractère de ce texte.
+  P = CHARACTERLISTPATTERN(PREMIER,DERNIER) prend un caractère de
+  l'intervalle, bornes comprises.
+
+  Exemple :
+     extract("bonjour", characterListPattern("aeiou"))      % ["o"; "o"; "u"]
+
+  Voir aussi PATTERN, LETTERSPATTERN, WILDCARDPATTERN.
 ```
 
 ## `clabel`
@@ -768,6 +1137,26 @@ CLEARALLMEMOIZEDCACHES Vide les caches de toutes les fonctions mémoïsées.
      s.CacheOccupancyPercent         % le cache s'est rempli a nouveau
 
   Voir aussi MEMOIZE, CLEARCACHE, STATS.
+```
+
+## `clip`
+
+```
+CLIP Ramène des valeurs dans un intervalle.
+  C = CLIP(X,BAS,HAUT) remplace par BAS ce qui est plus petit et par HAUT
+  ce qui est plus grand. C a la taille et la classe de X ; BAS et HAUT
+  sont des scalaires ou des tableaux de taille compatible.
+
+  Si X est une table, BAS et HAUT peuvent être des tables d'une ligne, ou
+  d'autant de lignes que X, qui donnent une borne par variable.
+  C = CLIP(...,'DataVariables',V) ne touche qu'aux variables V, et
+  'ReplaceValues' à false ajoute les résultats en nouvelles variables,
+  dont le nom finit par « _clipped ».
+
+  Exemple :
+     clip(1:7, 3, 6)      % [3 3 3 4 5 6 6]
+
+  Voir aussi MIN, MAX, BOUNDS, RESCALE.
 ```
 
 ## `clipboard`
@@ -971,6 +1360,35 @@ CONDEST Estime le conditionnement en norme 1.
   Voir aussi COND, NORMEST1, NORM, RCOND.
 ```
 
+## `convertCharsToStrings`
+
+```
+CONVERTCHARSTOSTRINGS Passe les textes en string, et laisse le reste.
+  B = CONVERTCHARSTOSTRINGS(A) rend une string si A est un tableau de
+  caractères ou une cellule de textes, et A inchangé sinon.
+  [B1,...,Bn] = CONVERTCHARSTOSTRINGS(A1,...,An) traite plusieurs arguments :
+  c'est commode en tête d'une fonction.
+
+  Exemple :
+     [a, b] = convertCharsToStrings('volts', 3)      % "volts" et 3
+
+  Voir aussi CONVERTSTRINGSTOCHARS, STRING, CELLSTR.
+```
+
+## `convertStringsToChars`
+
+```
+CONVERTSTRINGSTOCHARS Passe les string en caractères, et laisse le reste.
+  B = CONVERTSTRINGSTOCHARS(A) rend un texte ordinaire si A est une string,
+  une cellule de textes si A en compte plusieurs, et A inchangé sinon.
+  [B1,...,Bn] = CONVERTSTRINGSTOCHARS(A1,...,An) traite plusieurs arguments.
+
+  Exemple :
+     convertStringsToChars(["Venus" "Terre"])      % {'Venus', 'Terre'}
+
+  Voir aussi CONVERTCHARSTOSTRINGS, CHAR, CELLSTR.
+```
+
 ## `convhull`
 
 ```
@@ -1112,6 +1530,39 @@ COPYOBJ Copie des objets graphiques dans un autre parent.
   Voir aussi FINDOBJ, GET, SET, GCA, SUBPLOT.
 ```
 
+## `cospi`
+
+```
+COSPI Cosinus de X*pi, calculé sans former ce produit.
+  Y = COSPI(X) est plus juste que COS(X*pi), car le pi des nombres
+  flottants n'est qu'approché : COSPI(N/2) est exactement zéro pour N
+  impair, et COSPI(N) exactement 1 ou -1 pour N entier.
+
+  Exemple :
+     cospi([0 1/2 1 3/2 2])      % [1 0 -1 0 1]
+
+  Voir aussi SINPI, COS, COSD.
+```
+
+## `cplxpair`
+
+```
+CPLXPAIR Range des complexes par paires conjuguées.
+  B = CPLXPAIR(A) trie A : les paires d'abord, par partie réelle
+  croissante, celui de partie imaginaire négative en tête de chacune,
+  puis les réels. Les paires rendues sont exactement conjuguées.
+  B = CPLXPAIR(A,TOL) change la tolérance, 100*eps par défaut,
+  relative au module de chaque élément.
+  B = CPLXPAIR(A,[],DIM) ou (A,TOL,DIM) travaille le long de DIM ; sinon
+  c'est la première dimension qui ne vaut pas 1.
+  Un complexe sans conjugué est une erreur.
+
+  Exemple :
+     cplxpair([1+2i 3 1-2i])      % [1-2i 1+2i 3]
+
+  Voir aussi SORT, ROOTS, CONJ, EIG.
+```
+
 ## `curl`
 
 ```
@@ -1158,6 +1609,25 @@ CYLINDER Coordonnées d'un cylindre, ou d'un solide de révolution.
      size(X)                          % 2 par 11
 
   Voir aussi SPHERE, ELLIPSOID, SURF, MESH.
+```
+
+## `daspect`
+
+```
+DASPECT Longueur relative d'une unité sur chaque axe.
+  DASPECT([DX DY DZ]) rend DX unités de x aussi longues que DY unités de y
+  et DZ unités de z : [1 1 1] donne la même échelle partout.
+  D = DASPECT rend le rapport de l'axe courant.
+  DASPECT AUTO laisse l'axe choisir et remplir la place, DASPECT MANUAL
+  garde le rapport montré ; M = DASPECT('mode') dit lequel des deux vaut.
+  DASPECT(AXE,...) agit sur cet axe.
+
+  Exemple :
+     plot(1:10);
+     daspect([1 2 1]);
+     daspect('mode')      % 'manual'
+
+  Voir aussi PBASPECT, AXIS, XLIM, YLIM, ZLIM.
 ```
 
 ## `datastore`
@@ -1212,6 +1682,100 @@ DATETICK Gradue un axe en dates.
      datetick('x', 'dd/mm');
 
   Voir aussi DATENUM, DATESTR, XTICKS, XTICKLABELS, DATETIME.
+```
+
+## `dde23`
+
+```
+DDE23 Équations différentielles à retards constants.
+  SOL = DDE23(F,RETARDS,PASSE,[T0 TF]) résout y'(t) = F(t,y,Z), où Z(:,j) est
+  y(t - RETARDS(j)). PASSE donne y avant T0 : une fonction de t, un vecteur
+  constant, ou la solution SOL d'un calcul précédent, qui se prolonge.
+  SOL = DDE23(...,OPTIONS) prend les réglages de DDESET.
+
+  SOL porte x, les instants ; y, une colonne par instant ; yp, les
+  dérivées ; solver ; et, si OPTIONS.Events en a trouvé, xe, ye et ie.
+  DEVAL(SOL,T) donne la solution à tout instant. Sans sortie, la solution
+  se trace.
+
+  La méthode est celle de ODE23, le couple de Bogacki et Shampine d'ordre
+  2 et 3. Les instants où une dérivée saute — le départ et ses reports par
+  les retards — sont des points du calcul ; un pas plus long que le plus
+  petit retard se résout par itération.
+
+  Exemple :
+     sol = dde23(@(t, y, Z) -Z, 1, 1, [0 2]);
+     deval(sol, 1)      % 0, à la tolérance près
+
+  Voir aussi DDESD, DDESET, DDEGET, DEVAL, ODE23.
+```
+
+## `ddeget`
+
+```
+DDEGET Lit un réglage créé par DDESET.
+  V = DDEGET(OPTIONS,NOM) rend la valeur du réglage NOM, ou [] s'il n'a pas
+  été choisi. Les premières lettres du nom suffisent si elles ne conviennent
+  qu'à un seul.
+  V = DDEGET(OPTIONS,NOM,DEFAUT) rend DEFAUT au lieu de [].
+
+  Exemple :
+     ddeget(ddeset('RelTol', 1e-4), 'AbsTol', 1e-6)      % 1e-6
+
+  Voir aussi DDESET, DDE23, DDESD.
+```
+
+## `ddesd`
+
+```
+DDESD Équations différentielles à retards variables.
+  SOL = DDESD(F,RETARDS,PASSE,[T0 TF]) résout y'(t) = F(t,y,Z), où Z(:,j) est
+  y(D(j)) et D = RETARDS(t,y) : RETARDS rend des instants, non des durées,
+  et peut dépendre de la solution. Un instant futur est ramené à t. Un
+  vecteur de RETARDS constants s'emploie comme dans DDE23.
+  PASSE donne y avant T0 : une fonction de t, un vecteur constant, ou la
+  solution d'un calcul précédent, qui se prolonge.
+  SOL = DDESD(...,OPTIONS) prend les réglages de DDESET.
+
+  SOL porte x, les instants ; y, une colonne par instant ; yp, les
+  dérivées ; solver ; et, si OPTIONS.Events en a trouvé, xe, ye et ie.
+  DEVAL(SOL,T) donne la solution à tout instant. Sans sortie, la solution
+  se trace.
+
+  MatLibre emploie le couple d'ordre 2 et 3 de DDE23 et en contrôle
+  l'erreur de chaque pas ; MATLAB contrôle un résidu, d'où des pas
+  différents pour la même tolérance.
+
+  Exemple :
+     sol = ddesd(@(t, y, Z) Z, @(t, y) t / 2, 1, [0 1]);
+     deval(sol, 1)      % 2.2715, à la tolérance près
+
+  Voir aussi DDE23, DDESET, DDEGET, DEVAL.
+```
+
+## `ddeset`
+
+```
+DDESET Réglages des solveurs d'équations différentielles à retards.
+  O = DDESET(Nom,Valeur,...) crée une structure de réglages pour DDE23 et
+  DDESD ; ceux qu'on ne nomme pas restent vides, donc à leur défaut. Les
+  premières lettres d'un nom suffisent si elles ne conviennent qu'à un seul.
+  O = DDESET(ANCIENS,Nom,Valeur,...) change des réglages existants, et
+  O = DDESET(ANCIENS,NOUVEAUX) complète les uns par les autres.
+  DDESET seul affiche les noms et leurs défauts :
+     RelTol 1e-3, AbsTol 1e-6, NormControl 'off'
+     InitialStep, MaxStep      premier pas, et le plus grand
+     Events                    [V,ARRET,SENS] = f(t,y,Z), zéros à trouver
+     InitialY                  valeur de départ, si elle diffère du passé
+     Jumps                     instants où le passé ou l'équation sautent
+     OutputFcn, OutputSel      appelée après chaque pas ; composantes
+     Stats 'off'               affiche le nombre de pas et d'appels
+
+  Exemple :
+     o = ddeset('RelTol', 1e-5);
+     ddeget(o, 'RelTol')      % 1e-5
+
+  Voir aussi DDEGET, DDE23, DDESD, ODESET, DEVAL.
 ```
 
 ## `decomposition`
@@ -1347,6 +1911,88 @@ DELAUNAYTRIANGULATION Triangulation de Delaunay, avec ses requêtes.
      pointLocation(dt, [0.6 0.4])    % le triangle qui contient ce point
 
   Voir aussi TRIANGULATION, DELAUNAY, CONVHULL, VORONOI.
+```
+
+## `delimitedTextImportOptions`
+
+```
+DELIMITEDTEXTIMPORTOPTIONS Options d'import d'un texte, sans fichier.
+  OPTS = DELIMITEDTEXTIMPORTOPTIONS rend un objet
+  DelimitedTextImportOptions à remplir, d'une seule variable.
+  OPTS = DELIMITEDTEXTIMPORTOPTIONS('NumVariables',N) en prévoit N, et
+  DELIMITEDTEXTIMPORTOPTIONS(...,NOM,VALEUR,...) règle aussi ses
+  propriétés : 'Delimiter', 'DataLines', 'VariableNames',
+  'VariableTypes'...
+
+  Exemple :
+     f = [tempname '.txt'];
+     writelines(["x;y"; "1;2"; "3;4"], f);
+     opts = delimitedTextImportOptions('NumVariables', 2, 'Delimiter', ';', ...
+                    'DataLines', 2, 'VariableTypes', {'double', 'double'});
+     readmatrix(f, opts)       % [1 2; 3 4]
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, SPREADSHEETIMPORTOPTIONS, SETVARTYPE.
+```
+
+## `detectImportOptions`
+
+```
+DETECTIMPORTOPTIONS Devine comment importer un fichier, et le rend à régler.
+  OPTS = DETECTIMPORTOPTIONS(FICHIER) trouve le tableau d'un fichier et
+  rend ses options d'import : un objet SpreadsheetImportOptions pour un
+  classeur (.xlsx, .xlsm, .xltx, .xltm), DelimitedTextImportOptions pour un
+  texte (.csv, .txt, .dat). On les change, puis READTABLE, READMATRIX,
+  READCELL ou READVARS les suivent.
+
+  OPTS = DETECTIMPORTOPTIONS(FICHIER,NOM,VALEUR,...) accepte les couples
+  de READTABLE : 'Sheet', 'Range', 'NumHeaderLines', 'Delimiter',
+  'ReadVariableNames', 'TextType', 'TreatAsMissing'...
+
+  Les variables se choisissent par OPTS.SelectedVariableNames, leurs types
+  se changent par SETVARTYPE, et le reste par SETVAROPTS.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     writecell({'nom', 'age'; 'Ada', 36; 'Alan', 41}, f);
+     opts = detectImportOptions(f);
+     opts.VariableTypes                 % {'char', 'double'}
+     opts.SelectedVariableNames = 'age';
+     t = readtable(f, opts);
+     t.age'                             % [36 41]
+     delete(f);
+
+  Voir aussi READTABLE, READMATRIX, SETVARTYPE, SETVAROPTS, GETVAROPTS,
+  PREVIEW, SPREADSHEETIMPORTOPTIONS, DELIMITEDTEXTIMPORTOPTIONS.
+```
+
+## `digitBoundary`
+
+```
+DIGITBOUNDARY Motif : le bord d'une suite de chiffres.
+  P = DIGITBOUNDARY désigne le début ou la fin d'une telle suite, sans
+  prendre de caractère. P = DIGITBOUNDARY("start") ou ("end") n'en
+  garde qu'un des deux. ~P désigne tous les autres endroits.
+
+  Exemple :
+     replace("a12b", digitBoundary, "|")      % "a|12|b"
+
+  Voir aussi PATTERN, DIGITSPATTERN, LETTERBOUNDARY.
+```
+
+## `digitsPattern`
+
+```
+DIGITSPATTERN Motif : une suite de chiffres.
+  P = DIGITSPATTERN en prend une ou plus, autant que possible.
+  P = DIGITSPATTERN(N) en prend exactement N.
+  P = DIGITSPATTERN(MINI,MAXI) en prend entre MINI et MAXI, le plus
+  possible ; MAXI peut être Inf.
+
+  Exemple :
+     extract("12 rue, 75011", digitsPattern)      % ["12"; "75011"]
+
+  Voir aussi PATTERN, LETTERSPATTERN, ALPHANUMERICSPATTERN, EXTRACT.
 ```
 
 ## `digraph`
@@ -1622,6 +2268,23 @@ ERRORDLG Boîte d'erreur.
   Voir aussi MSGBOX, ERRORDLG, WARNDLG, HELPDLG, UIWAIT.
 ```
 
+## `extract`
+
+```
+EXTRACT Les parties d'un texte qui répondent à un motif.
+  R = EXTRACT(TEXTE,MOTIF) rend tous les passages que MOTIF décrit. MOTIF
+  est un texte, une liste de textes ou un motif, comme DIGITSPATTERN.
+  Une liste N sur 1 de textes donne N lignes, une colonne par passage ;
+  tous ses éléments doivent alors en avoir autant.
+  R = EXTRACT(TEXTE,POSITION) rend le caractère à cette position.
+  R est une liste de string si TEXTE en est une, une cellule sinon.
+
+  Exemple :
+     extract("12 rue, 75011", digitsPattern)      % ["12"; "75011"]
+
+  Voir aussi PATTERN, EXTRACTBETWEEN, EXTRACTAFTER, REGEXP.
+```
+
 ## `ezcontour`
 
 ```
@@ -1787,6 +2450,21 @@ FEWERBINS Diminue le nombre de classes d'un histogramme.
      fewerbins(h)                       % 20
 
   Voir aussi MOREBINS, HISTOGRAM, HISTOGRAM2, HISTCOUNTS.
+```
+
+## `fftn`
+
+```
+FFTN Transformée de Fourier sur toutes les dimensions.
+  Y = FFTN(X) applique FFT le long de chaque dimension de X.
+  Y = FFTN(X,TAILLE) coupe X, ou le complète de zéros, pour que chaque
+  dimension ait la longueur que donne TAILLE, un vecteur d'au moins
+  NDIMS(X) éléments.
+
+  Exemple :
+     y = fftn(ones(2, 2, 2)); y(1)      % 8
+
+  Voir aussi IFFTN, FFT, FFT2, FFTSHIFT.
 ```
 
 ## `fileattrib`
@@ -2044,6 +2722,19 @@ FLAG Carte de couleurs alternant rouge, blanc, bleu et noir.
      size(carte)                 % 8 3
 
   Voir aussi PRISM.
+```
+
+## `flipdim`
+
+```
+FLIPDIM Retourne un tableau le long d'une dimension.
+  B = FLIPDIM(A,DIM) : DIM 1 renverse les lignes, DIM 2 les colonnes.
+  MATLAB conseille FLIP, qui fait la même chose.
+
+  Exemple :
+     flipdim([1 4; 2 5; 3 6], 1)      % [3 6; 2 5; 1 4]
+
+  Voir aussi FLIP, FLIPUD, FLIPLR.
 ```
 
 ## `fmesh`
@@ -2370,6 +3061,25 @@ GETFRAME Les pixels d'un axe ou d'une figure, pour une animation.
   Voir aussi MOVIE, FRAME2IM, IM2FRAME, VIDEOWRITER, PRINT.
 ```
 
+## `getvaropts`
+
+```
+GETVAROPTS Les réglages de variables dans des options d'import.
+  V = GETVAROPTS(OPTS) rend un objet VariableImportOptions par variable ;
+  V = GETVAROPTS(OPTS,VARIABLES) ceux des variables désignées par leurs
+  noms ou leurs rangs. Ses propriétés — Name, Type, FillValue,
+  TreatAsMissing... — se changent par SETVAROPTS.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writelines(["x,y"; "1,a"], f);
+     v = getvaropts(detectImportOptions(f), 'y');
+     v.Type               % 'char'
+     delete(f);
+
+  Voir aussi SETVAROPTS, SETVARTYPE, DETECTIMPORTOPTIONS.
+```
+
 ## `gmres`
 
 _Pas de bloc d'aide._
@@ -2414,6 +3124,9 @@ GRADIENT Gradient numérique.
   [FX,FY] = GRADIENT(F) où F est une matrice rend les deux dérivées
   partielles. FX est la dérivée dans le sens des colonnes — l'axe des
   abscisses —, FY dans le sens des lignes.
+
+  [FX,FY,FZ,...] = GRADIENT(F) où F a N dimensions rend les N dérivées
+  partielles ; la troisième suit la troisième dimension.
 
   [...] = GRADIENT(F,H) prend un pas H entre les points.
   [...] = GRADIENT(F,HX,HY) prend un pas par direction. HX et HY
@@ -2714,6 +3427,22 @@ HADAMARD Matrice de Hadamard.
   Voir aussi FWHT, IFWHT, MAGIC, TOEPLITZ.
 ```
 
+## `hankel`
+
+```
+HANKEL Matrice de Hankel : constante le long de ses antidiagonales.
+  H = HANKEL(C) est carrée, de première colonne C, et nulle sous
+  l'antidiagonale principale.
+  H = HANKEL(C,R) a C pour première colonne et R pour dernière ligne. Si
+  la fin de C et le début de R diffèrent, C l'emporte, avec un
+  avertissement.
+
+  Exemple :
+     hankel([2 4 6], [6 5 4 3 2 1])      % [2 4 6 5 4 3; 4 6 5 4 3 2; 6 5 4 3 2 1]
+
+  Voir aussi TOEPLITZ, VANDER, HADAMARD, HILB.
+```
+
 ## `heatmap`
 
 ```
@@ -2955,6 +3684,23 @@ ICHOL Factorisation de Cholesky incomplète.
   Voir aussi ILU, CHOL, PCG, MLDIVIDE.
 ```
 
+## `ifftn`
+
+```
+IFFTN Transformée de Fourier inverse sur toutes les dimensions.
+  Y = IFFTN(X) applique IFFT le long de chaque dimension de X.
+  Y = IFFTN(X,TAILLE) coupe X, ou le complète de zéros, pour que chaque
+  dimension ait la longueur que donne TAILLE, un vecteur d'au moins
+  NDIMS(X) éléments.
+  Y = IFFTN(...,'symmetric') traite X comme conjugué symétrique et rend un
+  résultat réel ; 'nonsymmetric' est le défaut.
+
+  Exemple :
+     x = rand(3, 4, 2); max(abs(ifftn(fftn(x)) - x), [], "all") < 1e-14      % true
+
+  Voir aussi FFTN, IFFT, IFFT2, FFTSHIFT.
+```
+
 ## `ilu`
 
 ```
@@ -3041,6 +3787,7 @@ IMPORTDATA Charge un fichier sans dire de quel genre il est.
   A = IMPORTDATA(FICHIER) reconnaît le fichier à son extension :
      .mat            rend une structure des variables enregistrées ;
      image           rend la matrice des pixels ;
+     .xlsx, .xlsm    rend une structure des feuilles (voir plus bas) ;
      texte délimité  rend les nombres, ou une structure quand le
                      fichier porte aussi du texte.
 
@@ -3052,6 +3799,12 @@ IMPORTDATA Charge un fichier sans dire de quel genre il est.
 
   Quand le fichier porte un en-tête, A est une structure de champs
   « data », « textdata » et « colheaders », comme dans MATLAB.
+
+  D'un classeur, A porte les champs « data » et, s'il y a lieu,
+  « textdata », « colheaders » et « rowheaders ». Chacun est une structure
+  qui a un champ par feuille : A.data.Feuil1. Une feuille n'a
+  « colheaders » que si ses nombres n'ont de texte qu'au-dessus, et
+  « rowheaders » que s'ils n'en ont qu'à gauche, sur une seule colonne.
 
   Exemple :
      f = fullfile(tempdir, 'essai.csv');
@@ -3296,6 +4049,34 @@ ISILLCONDITIONED La factorisation a-t-elle rencontré un pivot minuscule.
   Voir aussi DECOMPOSITION, COND, CONDEST, RCOND.
 ```
 
+## `isMATLABReleaseOlderThan`
+
+```
+ISMATLABRELEASEOLDERTHAN La version suivie est-elle plus ancienne ?
+  TF = ISMATLABRELEASEOLDERTHAN(VERSION) compare la version que rend
+  MATLABRELEASE à VERSION, écrite en entier, comme "R2023a".
+  TF = ISMATLABRELEASEOLDERTHAN(VERSION,ETAPE) précise "release" ou
+  "prerelease", et (VERSION,ETAPE,N) le numéro de mise à jour.
+
+  Exemple :
+     isMATLABReleaseOlderThan("R2014b")      % false
+
+  Voir aussi MATLABRELEASE, VERLESSTHAN, VER.
+```
+
+## `isStringScalar`
+
+```
+ISSTRINGSCALAR Vrai pour un texte de classe string, et un seul.
+  TF = ISSTRINGSCALAR(A) est faux pour un texte entre apostrophes, qui est
+  un tableau de caractères, et pour une liste de plusieurs string.
+
+  Exemple :
+     isStringScalar("Mercure")      % true
+
+  Voir aussi ISSTRING, ISCHAR, ISSCALAR, CONVERTCHARSTOSTRINGS.
+```
+
 ## `ischange`
 
 ```
@@ -3536,6 +4317,72 @@ ISMISSING Repère les valeurs manquantes.
      ismissing(["a" "Unset" missing], ["Unset" missing])   % [false true true]
 
   Voir aussi MISSING, RMMISSING, STANDARDIZEMISSING, FILLMISSING, ISNAN, ISNAT.
+```
+
+## `isocaps`
+
+```
+ISOCAPS Bouchons d'une surface de niveau, sur les bords du volume.
+  ISOCAPS(X,Y,Z,V,VALEUR) dessine, sur les six faces du volume, la région où
+  V dépasse VALEUR : elle ferme la surface que dessine ISOSURFACE.
+  ISOCAPS(V,VALEUR) prend les indices pour coordonnées.
+  ISOCAPS(...,'below') ferme la région où V reste sous VALEUR.
+  ISOCAPS(...,PLAN) se limite à une face : 'xmin', 'xmax', 'ymin', 'ymax',
+  'zmin' ou 'zmax' ; 'all' les prend toutes.
+  S = ISOCAPS(...) rend une structure — faces, vertices, facevertexcdata —
+  à passer à PATCH ; [F,SOMMETS,COULEURS] = ISOCAPS(...) les sépare.
+
+  Exemple :
+     [x, y, z] = meshgrid(0:1);
+     s = isocaps(x, y, z, x, 0.5, 'xmax');
+     size(s.faces)      % 2  3
+
+  Voir aussi ISOSURFACE, ISONORMALS, PATCH.
+```
+
+## `isonormals`
+
+```
+ISONORMALS Normales d'une surface de niveau, d'après les données.
+  N = ISONORMALS(X,Y,Z,V,SOMMETS) rend, pour chaque sommet, le gradient de V
+  à cet endroit : il est perpendiculaire à la surface, et l'éclairage est
+  plus lisse qu'avec les normales des triangles.
+  N = ISONORMALS(V,SOMMETS) prend les indices pour coordonnées.
+  ISONORMALS(...,P), où P est un PATCH, prend ses sommets ; sans sortie, il
+  pose aussi ses normales (VertexNormals).
+  ISONORMALS(...,'negate') retourne les normales.
+
+  Exemple :
+     [x, y, z] = meshgrid(-1:0.5:1);
+     isonormals(x, y, z, 3 * x, [0 0 0.2])      % 3  0  0
+
+  Voir aussi ISOSURFACE, ISOCAPS, GRADIENT, PATCH, LIGHTING.
+```
+
+## `isosurface`
+
+```
+ISOSURFACE Surface où une grandeur de l'espace prend une valeur donnée.
+  ISOSURFACE(X,Y,Z,V,VALEUR) dessine la surface où V vaut VALEUR. X, Y et Z
+  sont les coordonnées de V, comme MESHGRID les donne.
+  ISOSURFACE(V,VALEUR) prend les indices pour coordonnées.
+  Sans VALEUR, elle se déduit de l'histogramme de V : le milieu des données
+  qui restent quand on a ôté la classe la plus fournie, celle du fond. La
+  page de MATLAB n'en dit pas plus que « l'histogramme ».
+  S = ISOSURFACE(...) rend une structure, faces et vertices, à passer à
+  PATCH ; [F,SOMMETS] = ISOSURFACE(...) rend les deux tableaux.
+  ISOSURFACE(...,COULEURS) interpole ce tableau, de la taille de V, sur la
+  surface : S.facevertexcdata, ou troisième sortie.
+  ISOSURFACE(...,'noshare') ne partage pas les sommets entre triangles, et
+  'verbose' dit où en est le calcul.
+
+  Exemple :
+     [x, y, z] = meshgrid(-3:0.25:3);
+     v = x .* exp(-x.^2 - y.^2 - z.^2);
+     [f, s] = isosurface(x, y, z, v, 1e-4);
+     size(f)      % 3348  3
+
+  Voir aussi ISOCAPS, ISONORMALS, PATCH, CONTOUR, SLICE, MESHGRID.
 ```
 
 ## `isoutlier`
@@ -3798,6 +4645,68 @@ JOIN Réunit des éléments de texte en une seule chaîne.
   Voir aussi SPLIT, STRJOIN, STRSPLIT, PLUS.
 ```
 
+## `legendre`
+
+```
+LEGENDRE Fonctions de Legendre associées, de degré N et d'ordre 0 à N.
+  P = LEGENDRE(N,X) : la ligne M+1 porte l'ordre M, et les dimensions
+  suivantes celles de X, ou une colonne par élément si X est un vecteur.
+  X est réel, entre -1 et 1, et N un entier positif ou nul. Le signe
+  (-1)^M est compris.
+  P = LEGENDRE(N,X,'sch') rend les fonctions à demi normalisées de
+  Schmidt, et 'norm' les fonctions normalisées, dont le carré a pour
+  intégrale 1 de -1 à 1. 'unnorm' est le défaut.
+
+  Exemple :
+     legendre(2, [0 0.1 0.2])      % [-0.5 -0.485 -0.44; 0 -0.2985 -0.5879; 3 2.97 2.88]
+
+  Voir aussi POLYVAL, GAMMA, BESSELJ.
+```
+
+## `letterBoundary`
+
+```
+LETTERBOUNDARY Motif : le bord d'une suite de lettres.
+  P = LETTERBOUNDARY désigne le début ou la fin d'une telle suite, sans
+  prendre de caractère. P = LETTERBOUNDARY("start") ou ("end") n'en
+  garde qu'un des deux. ~P désigne tous les autres endroits.
+
+  Exemple :
+     replace("1ab2", letterBoundary("start"), "|")      % "1|ab2"
+
+  Voir aussi PATTERN, LETTERSPATTERN, DIGITBOUNDARY.
+```
+
+## `lettersPattern`
+
+```
+LETTERSPATTERN Motif : une suite de lettres.
+  P = LETTERSPATTERN en prend une ou plus, autant que possible.
+  P = LETTERSPATTERN(N) en prend exactement N.
+  P = LETTERSPATTERN(MINI,MAXI) en prend entre MINI et MAXI, le plus
+  possible ; MAXI peut être Inf.
+  Les lettres accentuées en sont.
+
+  Exemple :
+     extract("été 2020", lettersPattern)      % "été"
+
+  Voir aussi PATTERN, DIGITSPATTERN, ALPHANUMERICSPATTERN, EXTRACT.
+```
+
+## `lineBoundary`
+
+```
+LINEBOUNDARY Motif : le début ou la fin d'une ligne.
+  P = LINEBOUNDARY désigne les deux, sans prendre de caractère.
+  P = LINEBOUNDARY("start") ou ("end") n'en garde qu'un. ~P désigne tous
+  les autres endroits.
+
+  Exemple :
+     extract("un." + newline + "deux.", lineBoundary + lettersPattern)      % ["un"; "deux"]
+
+  Voir aussi PATTERN, TEXTBOUNDARY, SPLITLINES.
+```
+
 ## `lines`
 
 ```
@@ -3873,6 +4782,34 @@ LISTDLG Boîte de choix dans une liste.
   Voir aussi QUESTDLG, INPUTDLG, UICONTROL.
 ```
 
+## `lookAheadBoundary`
+
+```
+LOOKAHEADBOUNDARY Motif : l'endroit qui précède MOTIF.
+  P = LOOKAHEADBOUNDARY(MOTIF) ne prend aucun caractère : ce que MOTIF décrit
+  n'est pas dans le résultat. ~P désigne tous les autres endroits.
+
+  Exemple :
+     % rend "a|bc 1|23"
+     replace("abc 123", lookAheadBoundary("b" | "2"), "|")
+
+  Voir aussi LOOKBEHINDBOUNDARY, PATTERN, DIGITBOUNDARY.
+```
+
+## `lookBehindBoundary`
+
+```
+LOOKBEHINDBOUNDARY Motif : l'endroit qui suit MOTIF.
+  P = LOOKBEHINDBOUNDARY(MOTIF) ne prend aucun caractère : ce que MOTIF décrit
+  n'est pas dans le résultat. ~P désigne tous les autres endroits.
+
+  Exemple :
+     % rend "ab|c 12|3"
+     replace("abc 123", lookBehindBoundary("b" | "2"), "|")
+
+  Voir aussi LOOKAHEADBOUNDARY, PATTERN, DIGITBOUNDARY.
+```
+
 ## `lsqminnorm`
 
 ```
@@ -3905,6 +4842,40 @@ LSQMINNORM Solution de moindre norme au sens des moindres carrés.
      norm(x) <= norm(A \ b) + 1e-12     % jamais plus grande
 
   Voir aussi PINV, MLDIVIDE, RANK, SVD.
+```
+
+## `mape`
+
+```
+MAPE Erreur absolue moyenne, en pour cent de la mesure.
+  E = MAPE(F,A) compare la prévision F à la mesure A, le long de la
+  première dimension qui ne vaut pas 1. F et A ont la même taille, ou des
+  tailles compatibles.
+  E = MAPE(F,A,DIM), (F,A,VECDIM) ou (F,A,"all") choisissent sur quoi
+  la moyenne se fait.
+  E = MAPE(...,"omitnan") ignore les NaN.
+  E = MAPE(...,'Weights',W) pondère la moyenne ; W a autant d'éléments
+  que la dimension traitée, ou la taille de F-A.
+
+  Exemple :
+     mape([90 110], [100 100])      % 10
+
+  Voir aussi RMSE, MEAN, RMS.
+```
+
+## `maskedPattern`
+
+```
+MASKEDPATTERN Motif dont l'affichage cache le détail.
+  P = MASKEDPATTERN(MOTIF) cherche la même chose que MOTIF, mais s'affiche
+  sous le nom de la variable. P = MASKEDPATTERN(MOTIF,MASQUE) choisit ce qui
+  s'affiche.
+
+  Exemple :
+     an = maskedPattern(digitsPattern(4), "an");
+     extract("le 3 mai 1968", an)      % "1968"
+
+  Voir aussi NAMEDPATTERN, PATTERN.
 ```
 
 ## `matfile`
@@ -4008,6 +4979,24 @@ MATLAB.ADDONS.TOOLBOX.UNINSTALLTOOLBOX Retire une toolbox installée.
   Voir aussi MATLAB.ADDONS.TOOLBOX.INSTALLTOOLBOX.
 ```
 
+## `matlabRelease`
+
+```
+MATLABRELEASE La version de MATLAB dont MatLibre suit le comportement.
+  R = MATLABRELEASE rend une structure : Release, par exemple "R2024b",
+  Stage, "release" ou "prerelease", Update, le numéro de mise à jour, et
+  Date. C'est la version à laquelle un programme écrit pour MATLAB doit se
+  comparer ; celle de MatLibre se lit avec VERSION.
+
+  Dans MATLAB, R est un objet ; la structure a les mêmes champs.
+
+  Exemple :
+     r = matlabRelease;
+     r.Release      % "R2024b"
+
+  Voir aussi ISMATLABRELEASEOLDERTHAN, VERLESSTHAN, VER, VERSION.
+```
+
 ## `matlabroot`
 
 ```
@@ -4092,6 +5081,24 @@ MATLIBRE_BARYCENTRIQUES Coordonnées barycentriques dans un triangle.
   Voir aussi MATLIBRE_GRILLE_LINEAIRE, GRIDDATA.
 ```
 
+## `matlibre_case_texte`
+
+```
+MATLIBRE_CASE_TEXTE Le texte de cases d'une grille, quel que soit leur genre.
+  T = MATLIBRE_CASE_TEXTE(G,LIGNES,COLONNES) rend une cellule de textes :
+  un nombre y a quinze chiffres au plus, un logique s'écrit true ou false,
+  une date et une durée comme elles s'affichent. Une case vide ou en
+  erreur donne ''.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     g = struct('Genre', [1 2], 'Nombre', [3.5 1], 'Textes', {{'x'}});
+     matlibre_case_texte(g, 1, 1:2)      % {'3.5', 'x'}
+
+  Voir aussi MATLIBRE_IMPORTER, READCELL.
+```
+
 ## `matlibre_chainer_aretes`
 
 ```
@@ -4117,6 +5124,21 @@ MATLIBRE_CHAINER_ARETES Chaîne les arêtes de bord en un contour fermé.
      numel(k)                        % 4 : trois sommets et le retour
 
   Voir aussi BOUNDARY, ALPHASHAPE, FREEBOUNDARY.
+```
+
+## `matlibre_champ_courant`
+
+```
+MATLIBRE_CHAMP_COURANT Lit les arguments de STREAM2, STREAM3 et STREAMLINE.
+  [GRILLES,VITESSES,DEPARTS,RESTE] = MATLIBRE_CHAMP_COURANT(ND,ARGS) sépare
+  les coordonnées, les ND composantes du champ et les points de départ, un
+  par ligne. Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     [g, v, d] = matlibre_champ_courant(2, {ones(3, 4), ones(3, 4), 1, 2});
+     d      % 1  2
+
+  Voir aussi STREAM2, STREAM3, STREAMLINE.
 ```
 
 ## `matlibre_chercher_objets`
@@ -4322,6 +5344,21 @@ MATLIBRE_DATASTORE_TYPESEUL Repère le couple 'Type',VALEUR dans des options.
   Voir aussi DATASTORE.
 ```
 
+## `matlibre_dde`
+
+```
+MATLIBRE_DDE Le calcul de DDE23 et de DDESD.
+  SOL = MATLIBRE_DDE(SOLVEUR,F,RETARDS,PASSE,TSPAN,OPTIONS) avance par le
+  couple de Bogacki et Shampine, d'ordre 2 et 3, et garde entre deux points
+  la cubique d'Hermite. Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     sol = matlibre_dde('dde23', @(t, y, Z) -Z, 1, 1, [0 1], []);
+     sol.solver      % 'dde23'
+
+  Voir aussi DDE23, DDESD, DDESET.
+```
+
 ## `matlibre_decomp_choisir`
 
 ```
@@ -4379,6 +5416,22 @@ MATLIBRE_DECOMP_RESOUDRE Substitution dans une factorisation gardée.
   Voir aussi DECOMPOSITION, MLDIVIDE.
 ```
 
+## `matlibre_decouper`
+
+```
+MATLIBRE_DECOUPER Découpe une ligne d'un fichier délimité.
+  M = MATLIBRE_DECOUPER(LIGNE,SEPARATEURS) rend les champs de LIGNE. Un
+  champ entre guillemets garde les séparateurs qu'il contient, et deux
+  guillemets de suite y valent un guillemet.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_decouper('"a,b",1', {','})      % {'a,b', '1'}
+
+  Voir aussi MATLIBRE_GRILLE_TEXTE, STRSPLIT.
+```
+
 ## `matlibre_degre_minimal`
 
 ```
@@ -4394,6 +5447,50 @@ MATLIBRE_DEGRE_MINIMAL Ordre d'élimination par degré minimal exact.
      isequal(sort(p), 1:3)          % 1
 
   Voir aussi SYMAMD, COLAMD, SYMRCM.
+```
+
+## `matlibre_depuis_excel`
+
+```
+MATLIBRE_DEPUIS_EXCEL Les dates de numéros de série d'Excel.
+  T = MATLIBRE_DEPUIS_EXCEL(V) rend les dates que montre un classeur du
+  calendrier 1900 ; NaN donne NaT. Les jours s'affichent sans heure
+  quand aucun n'en a.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_depuis_excel(45292)      % 01-Jan-2024
+
+  Voir aussi MATLIBRE_VERS_EXCEL, DATETIME.
+```
+
+## `matlibre_detecter`
+
+```
+MATLIBRE_DETECTER Lit un fichier et devine comment l'importer.
+  [O,G,S] = MATLIBRE_DETECTER(FONCTION,FICHIER,ARGUMENTS) rend les options
+  d'import O que les couples nom-valeur et le fichier décident, la grille
+  G de ses cases, et S, ce que les options ne portent pas : Classeur,
+  OutputType, TextType, DatetimeType, DurationType, ReadRowNames.
+
+  La détection, dont les pages de MATLAB ne donnent pas les règles :
+  les premières lignes vides, ou qui n'ont qu'une case quand le tableau en
+  a plusieurs, sont un titre ; la suivante porte les noms si elle n'a que
+  du texte et que les données n'en ont pas partout, ou que ces textes sont
+  tous distincts. Une variable a le type que toutes ses cases pleines ont
+  en commun, et du texte sinon.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writecell({'x', 'y'; 1, 'a'}, f);
+     o = matlibre_detecter('readtable', f, {});
+     o.VariableTypes       % {'double', 'char'}
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, MATLIBRE_IMPORTER.
 ```
 
 ## `matlibre_distance_inverse`
@@ -4439,6 +5536,74 @@ MATLIBRE_ECHELLE_FLECHES L'argument d'échelle de QUIVER et de QUIVER3.
   rend les propriétés qu'elle règle : AutoScaleFactor, ou AutoScale.
 ```
 
+## `matlibre_ecrire_classeur`
+
+```
+MATLIBRE_ECRIRE_CLASSEUR Écrit une matrice ou des cellules dans un .xlsx.
+  MATLIBRE_ECRIRE_CLASSEUR(CONTENU,O) écrit CONTENU — nombres, logiques,
+  chaînes, dates, durées, catégories ou cellules de ceux-ci — selon les
+  options O de MATLIBRE_ECRIRE_OPTIONS. Un troisième argument vrai
+  complète par #N/A une plage plus grande que les données (XLSWRITE). Un
+  quatrième dit le format de chaque case d'une cellule dont les dates sont
+  déjà des numéros de série (voir MATLIBRE_VERS_EXCEL).
+
+  Les dates s'écrivent en dates d'Excel, sauf celles d'avant 1900, que
+  son calendrier ne connaît pas : elles s'écrivent en texte. Une durée
+  s'écrit en fraction de jour, au format [h]:mm:ss.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     o = matlibre_ecrire_options('writematrix', f, {});
+     matlibre_ecrire_classeur([1 2; 3 4], o);
+     readmatrix(f)      % [1 2; 3 4]
+     delete(f);
+
+  Voir aussi WRITEMATRIX, WRITECELL, WRITETABLE, XLSWRITE.
+```
+
+## `matlibre_ecrire_options`
+
+```
+MATLIBRE_ECRIRE_OPTIONS Les options de WRITEMATRIX, WRITECELL et WRITETABLE.
+  O = MATLIBRE_ECRIRE_OPTIONS(FONCTION,FICHIER,ARGUMENTS) lit les couples
+  nom-valeur. O porte en plus Fichier, le nom complet, et Classeur, vrai
+  s'il faut écrire un classeur .xlsx. Une option inconnue, ou qui ne vaut
+  pas pour ce genre de fichier, est une erreur : l'ignorer écrirait autre
+  chose que ce qui est demandé.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     o = matlibre_ecrire_options('writematrix', 'a.csv', {'Delimiter', 'semi'});
+     o.Delimiter      % ';'
+
+  Voir aussi WRITEMATRIX, WRITECELL, WRITETABLE, XLSWRITE.
+```
+
+## `matlibre_ecrire_texte`
+
+```
+MATLIBRE_ECRIRE_TEXTE Écrit une grille de textes dans un fichier délimité.
+  MATLIBRE_ECRIRE_TEXTE(FONCTION,TEXTES,SONTTEXTES,O) écrit la cellule
+  TEXTES, une rangée par ligne, selon les options O. SONTTEXTES dit
+  quelles cases sont du texte, que l'option 'QuoteStrings' peut mettre
+  entre guillemets : 'minimal' le fait quand une case contient le
+  séparateur, une fin de ligne ou un guillemet.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     o = matlibre_ecrire_options('writecell', f, {});
+     matlibre_ecrire_texte('writecell', {'a,b', '1'}, [true false], o);
+     strtrim(fileread(f))      % '"a,b",1'
+     delete(f);
+
+  Voir aussi WRITEMATRIX, WRITECELL, WRITETABLE.
+```
+
 ## `matlibre_element_poignee`
 
 ```
@@ -4452,6 +5617,23 @@ MATLIBRE_ELEMENT_POIGNEE Un élément d'un tableau de poignées.
      matlibre_element_poignee([10 20], 2)   % 20
 
   Voir aussi ISHANDLE, ISGRAPHICS.
+```
+
+## `matlibre_en_textes`
+
+```
+MATLIBRE_EN_TEXTES Ce qu'un tableau devient dans un fichier délimité.
+  [T,S] = MATLIBRE_EN_TEXTES(V) rend une cellule de textes de la taille de
+  V, et où sont les cases qui étaient du texte, une date, une durée ou une
+  catégorie. Un nombre s'écrit avec quinze chiffres, un entier sans
+  décimales, un logique 1 ou 0.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_en_textes([1 2.5])       % {'1', '2.5'}
+
+  Voir aussi MATLIBRE_ECRIRE_TEXTE, WRITETABLE.
 ```
 
 ## `matlibre_enveloppe3d`
@@ -4497,6 +5679,27 @@ MATLIBRE_ESSAIMER Écarte latéralement les points de même abscisse.
      numel(unique(xs))               % 3 : ils ne se recouvrent plus
 
   Voir aussi SWARMCHART, SCATTER.
+```
+
+## `matlibre_est_classeur`
+
+```
+MATLIBRE_EST_CLASSEUR Vrai si un fichier est un classeur qu'on sait traiter.
+  OUI = MATLIBRE_EST_CLASSEUR(FICHIER,GENRE) en décide d'après
+  l'extension, comme READMATRIX et WRITEMATRIX, ou d'après GENRE, la
+  valeur de leur option 'FileType' ('text' ou 'spreadsheet'), quand elle
+  n'est pas vide. Un format de tableur que MatLibre ne lit ni n'écrit —
+  .xls, .xlsb, .ods — est une erreur : le traiter en texte rendrait
+  n'importe quoi.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_est_classeur('a.xlsx', '')               % true
+     matlibre_est_classeur('a.dat', 'spreadsheet')     % true
+     matlibre_est_classeur('a.csv', '')                % false
+
+  Voir aussi SHEETNAMES, READMATRIX, WRITEMATRIX.
 ```
 
 ## `matlibre_est_nom_option`
@@ -4670,6 +5873,27 @@ MATLIBRE_FORME_ALPHA Contour fermé de la forme alpha d'un nuage.
      numel(k)                        % 5 : quatre coins et le retour
 
   Voir aussi BOUNDARY, ALPHASHAPE, DELAUNAY.
+```
+
+## `matlibre_fusions`
+
+```
+MATLIBRE_FUSIONS Applique les règles des cases fusionnées à une grille.
+  [G,L,V] = MATLIBRE_FUSIONS(G,RC,RL) déplace, recopie ou refuse la valeur
+  des cases fusionnées sur plusieurs colonnes (RC : 'placeleft',
+  'placeright', 'duplicate', 'omitrow', 'error') et sur plusieurs lignes
+  (RL : 'placetop', 'placebottom', 'duplicate', 'omitvar', 'error'). L et V
+  sont les rangées et les variables à omettre.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     g = struct('Genre', [1 0], 'Nombre', [5 0], 'Ligne', 1, 'Colonne', 1, ...
+                'Lignes', 1, 'Fusions', [1 1 1 2]);
+     g = matlibre_fusions(g, 'duplicate', 'placetop');
+     g.Nombre          % [5 5]
+
+  Voir aussi READTABLE, READMATRIX, READCELL.
 ```
 
 ## `matlibre_gbs_pas`
@@ -5272,6 +6496,49 @@ MATLIBRE_GRILLE_LINEAIRE Interpolation linéaire sur une triangulation.
   Voir aussi GRIDDATA, DELAUNAY.
 ```
 
+## `matlibre_grille_options`
+
+```
+MATLIBRE_GRILLE_OPTIONS Les cases d'un fichier, lu avec des options d'import.
+  G = MATLIBRE_GRILLE_OPTIONS(FICHIER,O,ARGUMENTS) lit FICHIER comme les
+  options O le disent. Avec des options, seuls 'Sheet' et 'UseExcel' pour
+  un classeur, 'Encoding' et 'DateLocale' pour un texte, peuvent encore
+  se donner en couples nom-valeur.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writematrix([1 2], f);
+     g = matlibre_grille_options(f, detectImportOptions(f), {});
+     g.Nombre       % [1 2]
+     delete(f);
+
+  Voir aussi MATLIBRE_IMPORTER, READTABLE, READMATRIX.
+```
+
+## `matlibre_grille_part`
+
+```
+MATLIBRE_GRILLE_PART Une part d'une grille, donnée en lignes et colonnes de feuille.
+  P = MATLIBRE_GRILLE_PART(G,PLAGE) rend la part de la grille G que PLAGE
+  désigne : 'B2' et 2 vont jusqu'à la fin des données, 'B2:C9' est exact,
+  '2:9' et 'B:C' prennent les lignes ou les colonnes, [2 5; 8 Inf] des
+  suites de lignes. LARGEUR, s'il est donné, fixe le nombre de colonnes
+  d'une plage qui ne les dit pas. Ce qui dépasse les données est vide.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writematrix(magic(3), f);
+     p = matlibre_grille_part(matlibre_grille_texte(f, {}, '', {}), 'B2:C3');
+     p.Nombre          % [5 7; 9 2]
+     delete(f);
+
+  Voir aussi MATLIBRE_IMPORTER, MATLIBRE_GRILLE_TEXTE.
+```
+
 ## `matlibre_grille_plus_proche`
 
 ```
@@ -5292,6 +6559,46 @@ MATLIBRE_GRILLE_POLAIRE Les cercles et les rayons d'un tracé polaire.
   Fonction interne : elle n'existe pas dans MATLAB, qui a de vrais axes
   polaires. POLARPLOT, COMPASS et ROSE la posent sous leur courbe pour
   que les rayons se lisent.
+```
+
+## `matlibre_grille_texte`
+
+```
+MATLIBRE_GRILLE_TEXTE Les cases d'un fichier délimité, comme d'une feuille.
+  G = MATLIBRE_GRILLE_TEXTE(FICHIER,SEPARATEURS,ENCODAGE,COMMENTAIRE) lit
+  un fichier texte et rend la structure que MATLIBRE_CLASSEUR_LIRE rend
+  d'une feuille : Genre (0 vide, 1 nombre, 2 texte), Nombre, Textes, et
+  Ligne = Colonne = 1. Une rangée y est une ligne du fichier, vide
+  comprise. Séparateurs vides, ils sont devinés, et rendus dans
+  G.Separateurs. Un champ entre guillemets peut contenir le séparateur.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writecell({'a,b', 1}, f);
+     g = matlibre_grille_texte(f, {}, '', {});
+     g.Genre         % [2 1]
+     delete(f);
+
+  Voir aussi MATLIBRE_DETECTER, MATLIBRE_IMPORTER, READTABLE.
+```
+
+## `matlibre_grille_volume`
+
+```
+MATLIBRE_GRILLE_VOLUME Les coordonnées et les données d'un volume.
+  [X,Y,Z,V,RESTE] = MATLIBRE_GRILLE_VOLUME(ARGS,APRES) lit en tête de la
+  cellule ARGS soit X, Y, Z et V, soit V seul ; APRES est le nombre
+  d'arguments numériques qui peuvent suivre V. X, Y et Z, vecteurs ou
+  tableaux, sont rendus à la taille de V. Fonction interne : elle n'existe
+  pas dans MATLAB.
+
+  Exemple :
+     [x, y, z, v] = matlibre_grille_volume({ones(2, 3, 4)}, 1);
+     size(x)      % 2  3  4
+
+  Voir aussi ISOSURFACE, ISOCAPS, ISONORMALS, MESHGRID.
 ```
 
 ## `matlibre_groupe_fonction`
@@ -5319,6 +6626,40 @@ MATLIBRE_HADAMARD_NOYAU Noyaux de la construction de Hadamard.
   les résidus quadratiques modulo un nombre premier.
 
   Fonction interne : elle n'existe pas dans MATLAB.
+```
+
+## `matlibre_histogramme_polaire`
+
+```
+MATLIBRE_HISTOGRAMME_POLAIRE Ce que rend POLARHISTOGRAM.
+  Fonction interne : elle n'existe pas dans MATLAB, où POLARHISTOGRAM rend
+  un objet Histogram. Changer une propriété d'aspect redessine les
+  secteurs.
+
+  Voir aussi POLARHISTOGRAM.
+```
+
+## `matlibre_importer`
+
+```
+MATLIBRE_IMPORTER Fait une table d'une grille, selon des options d'import.
+  T = MATLIBRE_IMPORTER(G,O) convertit chaque variable choisie de la
+  grille G au type que les options O lui donnent, puis applique les règles
+  des valeurs manquantes et illisibles. SORTIE, une structure facultative,
+  dit ce que les options ne portent pas : EstTexte pour un fichier texte,
+  dont les lignes vides ne comptent pas.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writecell({'x'; 1; 2}, f);
+     o = detectImportOptions(f);
+     t = matlibre_importer(matlibre_grille_texte(f, {','}, '', {}), o);
+     t.x'          % [1 2]
+     delete(f);
+
+  Voir aussi MATLIBRE_DETECTER, READTABLE, READMATRIX.
 ```
 
 ## `matlibre_interp_arguments`
@@ -5505,6 +6846,36 @@ MATLIBRE_MODE_BOITE Le mode d'une boîte standard (interne).
   Voir aussi MSGBOX, ERRORDLG.
 ```
 
+## `matlibre_moyenne_ponderee`
+
+```
+MATLIBRE_MOYENNE_PONDEREE La moyenne que calculent RMSE et MAPE.
+  M = MATLIBRE_MOYENNE_PONDEREE(E,ARGUMENTS) lit dans la cellule ARGUMENTS
+  une dimension, plusieurs, ou 'all', puis 'omitnan' ou 'includenan', et
+  'Weights' suivi des poids.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_moyenne_ponderee([1 3], {'Weights', [3 1]})      % 1.5
+
+  Voir aussi RMSE, MAPE, MEAN.
+```
+
+## `matlibre_nom_abrege`
+
+```
+MATLIBRE_NOM_ABREGE Le nom complet que ses premières lettres désignent.
+  NOM = MATLIBRE_NOM_ABREGE(DONNE,NOMS,FONCTION) cherche DONNE dans NOMS
+  sans tenir compte de la casse ; FONCTION sert aux messages d'erreur.
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_nom_abrege('rel', {'AbsTol', 'RelTol'}, 'ddeset')      % 'RelTol'
+
+  Voir aussi DDESET, DDEGET, VALIDATESTRING.
+```
+
 ## `matlibre_nom_valide`
 
 ```
@@ -5624,6 +6995,23 @@ MATLIBRE_ODE_OPTION Lit une option d'ODESET, ou rend la valeur par défaut.
      matlibre_ode_option(struct('RelTol', 1e-8), 'RelTol', 1e-6)
 
   Voir aussi ODESET, ODEGET, ODE89.
+```
+
+## `matlibre_options_neuves`
+
+```
+MATLIBRE_OPTIONS_NEUVES Remplit des options d'import faites sans fichier.
+  OPTS = MATLIBRE_OPTIONS_NEUVES(OPTS,ARGUMENTS) prévoit 'NumVariables'
+  variables de type 'char', puis règle les propriétés nommées.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     o = matlibre_options_neuves(matlab.io.text.DelimitedTextImportOptions, ...
+                                 {'NumVariables', 2});
+     o.VariableNames        % {'Var1', 'Var2'}
+
+  Voir aussi SPREADSHEETIMPORTOPTIONS, DELIMITEDTEXTIMPORTOPTIONS.
 ```
 
 ## `matlibre_parent_graphique`
@@ -6060,6 +7448,21 @@ MATLIBRE_REFAIRE_FONCTION Recalcule un tracé de fonction.
   Voir aussi FPLOT, FSURF, FCONTOUR, FIMPLICIT.
 ```
 
+## `matlibre_separateur`
+
+```
+MATLIBRE_SEPARATEUR Un séparateur, par son caractère ou par son nom.
+  D = MATLIBRE_SEPARATEUR(D) rend le caractère que nomment 'comma',
+  'semi', 'tab', 'space' et 'bar', et laisse les autres tels quels.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_separateur('semi')      % ';'
+
+  Voir aussi READMATRIX, READCELL, READTABLE.
+```
+
 ## `matlibre_seuil_alpha`
 
 ```
@@ -6471,6 +7874,27 @@ MATLIBRE_VALIDER Lève l'erreur d'un validateur quand la condition échoue.
      matlibre_valider(true, 'MATLAB:essai', 'jamais vu');
 
   Voir aussi MUSTBENUMERIC, MUSTBEPOSITIVE, VALIDATEATTRIBUTES.
+```
+
+## `matlibre_vers_excel`
+
+```
+MATLIBRE_VERS_EXCEL Les numéros de série d'Excel de dates ou de durées.
+  [V,F] = MATLIBRE_VERS_EXCEL(T) rend les numéros de série du calendrier
+  1900, et par case le format qui les montre : 1 pour un jour sans heure,
+  2 pour un jour et une heure, 3 pour une durée. NaT donne NaN. S'il y a
+  des dates d'avant 1900, V est une cellule où elles sont en texte.
+
+  Excel tient 1900 pour bissextile : ses numéros valent un de moins que le
+  compte des jours depuis le 30 décembre 1899, avant le 1er mars 1900.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_vers_excel(datetime(2024, 1, 1))     % 45292
+     matlibre_vers_excel(datetime(1900, 1, 1))     % 1
+
+  Voir aussi EXCELTIME, MATLIBRE_DEPUIS_EXCEL.
 ```
 
 ## `matlibre_web_config`
@@ -7643,6 +9067,23 @@ MUSTBEVECTOROREMPTY Exige un vecteur, ou un tableau vide.
   Voir aussi MUSTBEVECTOR, MUSTBESCALAROREMPTY, ISVECTOR.
 ```
 
+## `namedPattern`
+
+```
+NAMEDPATTERN Motif désigné par un nom à l'affichage.
+  P = NAMEDPATTERN(MOTIF) cherche la même chose que MOTIF, mais s'affiche
+  sous le nom de la variable ; un grand motif qui l'emploie se lit alors
+  mieux, et le détail suit en dessous.
+  P = NAMEDPATTERN(MOTIF,NOM) choisit ce nom, et (MOTIF,NOM,DESCRIPTION) ce
+  que le détail dit.
+
+  Exemple :
+     an = namedPattern(digitsPattern(4), "an");
+     extract("le 3 mai 1968", an)      % "1968"
+
+  Voir aussi MASKEDPATTERN, PATTERN.
+```
+
 ## `namelengthmax`
 
 ```
@@ -7917,6 +9358,18 @@ OPENFIG Rouvre une figure enregistrée (indisponible).
      end
 
   Voir aussi SAVEFIG, SAVEAS, OPEN, FIGURE.
+```
+
+## `optionalPattern`
+
+```
+OPTIONALPATTERN Motif facultatif.
+  P = OPTIONALPATTERN(MOTIF) prend MOTIF s'il est là, et s'en passe sinon.
+
+  Exemple :
+     extract("foo foobar", "foo" + optionalPattern("bar"))      % ["foo"; "foobar"]
+
+  Voir aussi PATTERN, ASMANYOFPATTERN, ASFEWOFPATTERN.
 ```
 
 ## `pagectranspose`
@@ -8230,6 +9683,9 @@ PATCH Polygones remplis, dans le plan ou dans l'espace.
   maillages. 'FaceVertexCData' donne la couleur : une valeur ou un
   triplet par face, ou une valeur par sommet.
 
+  PATCH(S) prend une structure dont les champs portent ces noms, celle que
+  rendent ISOSURFACE et ISOCAPS : S.faces, S.vertices, S.facevertexcdata.
+
   PATCH(...,'FaceColor',C) et PATCH(...,'EdgeColor',C) nomment les
   couleurs séparément ; 'none' laisse la face ou le bord vide, 'flat'
   prend la couleur de la face. 'FaceAlpha', 'LineWidth', 'LineStyle' et
@@ -8256,6 +9712,52 @@ PATCH Polygones remplis, dans le plan ou dans l'espace.
                 'FaceColor', 'flat'); view(3);
 
   Voir aussi FILL, FILL3, RECTANGLE, TRIMESH, TRISURF, LINE, AREA.
+```
+
+## `pattern`
+
+```
+PATTERN Motif de texte, pour chercher sans écrire d'expression régulière.
+  P = PATTERN(TEXTE) cherche ce texte tel quel ; une liste de textes
+  cherche l'un ou l'autre. Le plus souvent, un motif naît d'une fonction
+  comme DIGITSPATTERN ou LETTERSPATTERN, et se compose :
+     P + Q      P suivi de Q ; l'un des deux peut être un texte
+     P | Q      P ou, à défaut, Q ; "a" | "b" convient aussi
+     ~B         partout où la borne B n'est pas
+
+  Un motif remplace le texte cherché dans CONTAINS, MATCHES, COUNT,
+  STARTSWITH, ENDSWITH, EXTRACT, REPLACE, REPLACEBETWEEN, SPLIT, ERASE,
+  ERASEBETWEEN, EXTRACTAFTER, EXTRACTBEFORE, EXTRACTBETWEEN, INSERTAFTER,
+  INSERTBEFORE et STRFIND.
+
+  Dans MatLibre, une liste de motifs n'existe pas : [P Q] est une erreur,
+  et P | Q la remplace dans une recherche.
+
+  Exemple :
+     p = "R" + digitsPattern(4) + ("a" | "b");
+     extract("Né en R2016b.", p)      % "R2016b"
+
+  Voir aussi DIGITSPATTERN, LETTERSPATTERN, WILDCARDPATTERN, EXTRACT, REGEXP.
+```
+
+## `pbaspect`
+
+```
+PBASPECT Longueur relative des trois axes.
+  PBASPECT([PX PY PZ]) donne à la boîte du tracé ces proportions : [2 1 1]
+  la fait deux fois plus large que haute.
+  P = PBASPECT rend celles de l'axe courant. Si les bornes des axes et
+  DASPECT sont fixées, ce sont elles qui l'emportent.
+  PBASPECT AUTO laisse l'axe choisir et remplir la place, PBASPECT MANUAL
+  garde le rapport montré ; M = PBASPECT('mode') dit lequel des deux vaut.
+  PBASPECT(AXE,...) agit sur cet axe.
+
+  Exemple :
+     plot(1:10);
+     pbaspect([2 1 1]);
+     pbaspect('mode')      % 'manual'
+
+  Voir aussi DASPECT, AXIS, XLIM, YLIM, ZLIM.
 ```
 
 ## `pcg`
@@ -8591,6 +10093,21 @@ PLOTYY Deux courbes, deux échelles d'ordonnées.
   Voir aussi PLOT, YYAXIS, SUBPLOT, LEGEND, TILEDLAYOUT.
 ```
 
+## `pol2cart`
+
+```
+POL2CART Coordonnées polaires ou cylindriques vers cartésiennes.
+  [X,Y] = POL2CART(THETA,RHO) ; THETA est en radians.
+  [X,Y,Z] = POL2CART(THETA,RHO,Z) part de coordonnées cylindriques, où Z
+  ne change pas.
+  Les tailles de THETA, RHO et Z doivent être égales ou compatibles.
+
+  Exemple :
+     [x, y] = pol2cart(pi/4, sqrt(2))      % 1 et 1
+
+  Voir aussi CART2POL, SPH2CART, CART2SPH.
+```
+
 ## `polar`
 
 ```
@@ -8606,6 +10123,34 @@ POLAR Courbe en coordonnées polaires (nom historique).
      polar(theta, sin(2 * theta));
 
   Voir aussi POLARPLOT, COMPASS, ROSE, PLOT.
+```
+
+## `polarhistogram`
+
+```
+POLARHISTOGRAM Histogramme d'angles, en secteurs autour d'un centre.
+  POLARHISTOGRAM(THETA) range les angles THETA, en radians, dans des
+  classes dont le nombre se déduit des valeurs. Deux angles qui diffèrent
+  d'un tour comptent pour le même ; NaN et Inf ne comptent pas.
+  POLARHISTOGRAM(THETA,N) impose N classes, et (THETA,BORDS) leurs bords.
+  POLARHISTOGRAM('BinEdges',BORDS,'BinCounts',EFFECTIFS) dessine des
+  effectifs déjà comptés.
+  POLARHISTOGRAM(...,Nom,Valeur) accepte 'BinLimits', 'BinWidth',
+  'Normalization' ('count', 'probability', 'countdensity', 'pdf',
+  'cumcount' ou 'cdf'), 'DisplayStyle' ('bar' ou 'stairs'), 'FaceColor',
+  'EdgeColor', 'FaceAlpha' et 'LineWidth'.
+  H = POLARHISTOGRAM(...) rend l'histogramme : H.Values, H.BinEdges,
+  H.FaceColor = 'red'...
+
+  MatLibre n'a pas d'axes polaires : les secteurs et les cercles gradués se
+  dessinent sur un axe ordinaire, comme le fait POLARPLOT.
+
+  Exemple :
+     theta = [0.1 1.1 5.4 3.4 2.3 4.5 3.2 3.4 5.6 2.3 2.1 3.5 0.6 6.1];
+     h = polarhistogram(theta, 6);
+     h.Values      % 2  1  3  4  1  3
+
+  Voir aussi HISTOGRAM, HISTCOUNTS, POLARPLOT, ROSE, DEG2RAD.
 ```
 
 ## `polarplot`
@@ -8711,6 +10256,20 @@ POLYSHAPE Région du plan délimitée par des polygones.
   Voir aussi POLYAREA, INPOLYGON, CONVHULL, BOUNDARY, ALPHASHAPE.
 ```
 
+## `possessivePattern`
+
+```
+POSSESSIVEPATTERN Motif qui ne rend rien de ce qu'il a pris.
+  P = POSSESSIVEPATTERN(MOTIF) prend MOTIF sans jamais en rendre
+  une partie au reste. La recherche est plus rapide, mais peut échouer là
+  où le motif ordinaire aurait réussi.
+
+  Exemple :
+     contains("abc123", possessivePattern(alphanumericsPattern) + digitsPattern)      % false
+
+  Voir aussi PATTERN, ASMANYOFPATTERN, OPTIONALPATTERN.
+```
+
 ## `pow2`
 
 ```
@@ -8723,6 +10282,23 @@ POW2 Puissance de deux, ou mantisse mise à l'échelle.
      pow2(0.5, 4)                % 8 : mantisse et exposant
 
   Voir aussi NEXTPOW2.
+```
+
+## `preview`
+
+```
+PREVIEW Les huit premières lignes d'un fichier, lu avec des options.
+  T = PREVIEW(FICHIER,OPTS) rend une table des huit premières rangées que
+  READTABLE lirait avec les options OPTS de DETECTIMPORTOPTIONS, toutes
+  variables comprises.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writematrix(rand(20, 2), f);
+     height(preview(f, detectImportOptions(f)))      % 8
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, READTABLE, HEAD.
 ```
 
 ## `prism`
@@ -8883,21 +10459,40 @@ RAT Approximation rationnelle par fractions continues.
 ## `readcell`
 
 ```
-READCELL Lit un fichier délimité dans un tableau de cellules.
-  C = READCELL(FICHIER) lit un fichier texte délimité — .csv, .txt —
-  et rend un tableau de cellules : une case numérique donne un nombre,
-  les autres donnent du texte. Rien n'est sauté : la ligne d'en-tête
-  est la première ligne de C.
+READCELL Lit un fichier texte ou un classeur dans un tableau de cellules.
+  C = READCELL(FICHIER) choisit le format d'après l'extension : .txt,
+  .dat ou .csv pour du texte délimité ; .xlsx, .xlsm, .xltx ou .xltm pour
+  un classeur Office Open XML. Une case numérique donne un nombre, les
+  autres donnent du texte. Rien n'est sauté : la ligne d'en-tête est la
+  première ligne de C.
 
-  C = READCELL(FICHIER,'Delimiter',D) impose le séparateur, par son
-  caractère ou par l'un des noms 'comma', 'semi', 'tab', 'space'.
+  D'un classeur, un logique donne un logique, une date un DATETIME, une
+  heure seule ou une durée une DURATION, et une case vide ou en erreur
+  donne MISSING.
+
+  C = READCELL(FICHIER,OPTS) suit les options de DETECTIMPORTOPTIONS.
+  C = READCELL(FICHIER,NOM,VALEUR,...) précise :
+    'NumHeaderLines'   combien de lignes sauter en tête
+    'FileType'         'text' ou 'spreadsheet'
+    'Delimiter'        texte : le séparateur, par son caractère ou par
+                       l'un des noms 'comma', 'semi', 'tab', 'space', 'bar'
+    'Sheet'            classeur : la feuille, par son nom ou son numéro
+    'Range'            classeur : 'B2', 'B2:D9', '2:9', 'B:D' ou un nom
+                       défini dans le classeur
+    'TextType'         classeur : 'char' (d'office) ou 'string'
+    'DatetimeType'     classeur : 'datetime' (d'office), 'text' ou
+                       'exceldatenum'
+    'DurationType'     classeur : 'duration' (d'office) ou 'text'
+    'TreatAsMissing'   classeur : les textes à tenir pour manquants
+    'MergedCellColumnRule', 'MergedCellRowRule'   voir READTABLE
 
   Exemple :
      f = fullfile(tempdir, 'essai.csv');
      writecell({'nom', 'valeur'; 'a', 1}, f);
      readcell(f)
 
-  Voir aussi WRITECELL, READMATRIX, READTABLE, READVARS.
+  Voir aussi WRITECELL, READMATRIX, READTABLE, READVARS, SHEETNAMES,
+  DETECTIMPORTOPTIONS.
 ```
 
 ## `readlines`
@@ -8931,28 +10526,42 @@ READLINES Lit un fichier texte, une ligne par élément.
 ## `readmatrix`
 
 ```
-READMATRIX Lit un fichier texte délimité et rend une matrice.
-  M = READMATRIX(FICHIER) lit les nombres d'un fichier délimité — .csv,
-  .txt, .dat — et les rend dans une matrice. Le séparateur est deviné
-  parmi la virgule, le point-virgule, la tabulation et l'espace ; les
-  lignes d'en-tête, celles qui ne portent aucun nombre, sont sautées ;
-  une case vide ou non numérique devient NaN.
+READMATRIX Lit un fichier texte ou un classeur et rend une matrice.
+  M = READMATRIX(FICHIER) choisit le format d'après l'extension : .txt,
+  .dat ou .csv pour du texte délimité ; .xlsx, .xlsm, .xltx ou .xltm pour
+  un classeur Office Open XML. Les lignes d'en-tête, celles qui ne portent
+  aucun nombre, sont sautées ; une case vide ou non numérique devient NaN.
+  Dans un classeur, une date vaut son numéro de série d'Excel, et une
+  formule sa dernière valeur calculée.
 
-  M = READMATRIX(FICHIER,'Delimiter',D) impose le séparateur. D peut
-  être un caractère, ou l'un des noms 'comma', 'semi', 'tab', 'space'.
-
-  M = READMATRIX(FICHIER,'NumHeaderLines',N) saute N lignes en tête, au
-  lieu de les reconnaître.
-
-  M = READMATRIX(FICHIER,'Range','A2') commence à la ligne et à la
-  colonne indiquées, dans la notation des tableurs.
+  M = READMATRIX(FICHIER,OPTS) suit les options de DETECTIMPORTOPTIONS.
+  M = READMATRIX(FICHIER,NOM,VALEUR,...) précise :
+    'NumHeaderLines'   combien de lignes sauter, au lieu de les deviner
+    'Range'            'B2' commence là ; dans un classeur, aussi 'B2:D9',
+                       exact, '2:9', 'B:D', [l1 c1 l2 c2] ou un nom défini
+    'OutputType'       'double' (d'office), un autre type numérique,
+                       'char', 'string', 'datetime', 'duration',
+                       'categorical'
+    'TreatAsMissing'   les textes à tenir pour manquants
+    'FileType'         'text' ou 'spreadsheet'
+    'Delimiter'        texte : un caractère, ou 'comma', 'semi', 'tab',
+                       'space', 'bar' ; deviné d'office
+    'Sheet'            classeur : la feuille, par son nom ou son numéro
+    'MergedCellColumnRule', 'MergedCellRowRule'
+                       classeur : 'duplicate' recopie la valeur dans
+                       toutes les cases fusionnées
 
   Exemple :
      f = fullfile(tempdir, 'essai.csv');
      writematrix([1 2; 3 4], f);
      readmatrix(f)      % [1 2; 3 4]
+     g = [tempname '.xlsx'];
+     writecell({'x', 'y'; 1, 2; 3, []}, g);
+     readmatrix(g)      % [1 2; 3 NaN]
+     delete(g);
 
-  Voir aussi WRITEMATRIX, READTABLE, DLMREAD, LOAD.
+  Voir aussi WRITEMATRIX, READTABLE, READCELL, DETECTIMPORTOPTIONS,
+  SHEETNAMES, DLMREAD, LOAD.
 ```
 
 ## `readstruct`
@@ -8993,6 +10602,45 @@ READVARS Lit les colonnes d'un fichier, une par sortie.
      [x, y] = readvars(f);
 
   Voir aussi READTABLE, READMATRIX, READCELL.
+```
+
+## `reallog`
+
+```
+REALLOG Logarithme naturel, qui refuse un résultat complexe.
+  Y = REALLOG(X) est LOG(X) ; X doit être réel, positif ou nul. Une
+  valeur négative est une erreur, là où LOG passerait aux complexes.
+
+  Exemple :
+     reallog([1 exp(2)])      % [0 2]
+
+  Voir aussi LOG, REALSQRT, REALPOW.
+```
+
+## `realpow`
+
+```
+REALPOW Puissance élément par élément, qui refuse un résultat complexe.
+  Z = REALPOW(X,Y) est X.^Y. X et Y sont réels et de tailles
+  compatibles ; un résultat complexe, comme (-1)^0.5, est une erreur.
+
+  Exemple :
+     realpow(-2, [1 2 3])      % [-2 4 -8]
+
+  Voir aussi POWER, REALLOG, REALSQRT.
+```
+
+## `realsqrt`
+
+```
+REALSQRT Racine carrée, qui refuse un résultat complexe.
+  Y = REALSQRT(X) est SQRT(X) ; X doit être réel, positif ou nul. Une
+  valeur négative est une erreur, là où SQRT passerait aux complexes.
+
+  Exemple :
+     realsqrt([4 9])      % [2 3]
+
+  Voir aussi SQRT, REALLOG, REALPOW.
 ```
 
 ## `rectangle`
@@ -9067,6 +10715,21 @@ REFRESH Redessine une figure.
      plot(1:10); refresh;
 
   Voir aussi DRAWNOW, FIGURE, CLF, SHG.
+```
+
+## `regexpPattern`
+
+```
+REGEXPPATTERN Motif écrit comme une expression régulière.
+  P = REGEXPPATTERN(EXPRESSION) se compose ensuite avec d'autres motifs.
+  P = REGEXPPATTERN(EXPRESSION,Nom,Valeur) accepte 'DotExceptNewline',
+  'FreeSpacing', 'IgnoreCase' et 'LineAnchors', à true ou false ; tous
+  valent false par défaut.
+
+  Exemple :
+     extract("bat cat coat", regexpPattern('c[aeiou]+t'))      % ["cat"; "coat"]
+
+  Voir aussi PATTERN, REGEXP, REGEXPREP.
 ```
 
 ## `repelem`
@@ -9192,6 +10855,25 @@ RMOUTLIERS Retire les valeurs aberrantes.
   Voir aussi ISOUTLIER, FILLOUTLIERS, RMMISSING.
 ```
 
+## `rmse`
+
+```
+RMSE Racine de l'erreur quadratique moyenne.
+  E = RMSE(F,A) compare la prévision F à la mesure A, le long de la
+  première dimension qui ne vaut pas 1. F et A ont la même taille, ou des
+  tailles compatibles.
+  E = RMSE(F,A,DIM), (F,A,VECDIM) ou (F,A,"all") choisissent sur quoi
+  la moyenne se fait.
+  E = RMSE(...,"omitnan") ignore les NaN.
+  E = RMSE(...,'Weights',W) pondère la moyenne ; W a autant d'éléments
+  que la dimension traitée, ou la taille de F-A.
+
+  Exemple :
+     rmse([1; 10; 9], [1; 9; 10])      % 0.8165
+
+  Voir aussi MAPE, MEAN, RMS.
+```
+
 ## `rose`
 
 ```
@@ -9215,6 +10897,21 @@ ROSE Histogramme angulaire.
      [~, n, c] = rose([0 0 0 pi pi], 4);
 
   Voir aussi POLARPLOT, COMPASS, HISTOGRAM, HISTCOUNTS.
+```
+
+## `rosser`
+
+```
+ROSSER Une matrice symétrique d'essai pour le calcul des valeurs propres.
+  A = ROSSER est une matrice de 8 sur 8, à éléments entiers. Elle a une
+  valeur propre double, 1000, trois autres presque égales, une nulle, une
+  petite et deux opposées : tout ce qui gêne un algorithme.
+  A = ROSSER('single') la rend en simple précision.
+
+  Exemple :
+     round(eig(rosser))'      % [-1020 0 0 1000 1000 1020 1020 1020]
+
+  Voir aussi WILKINSON, HILB, EIG.
 ```
 
 ## `rotate`
@@ -9378,6 +11075,53 @@ SCATTEREDINTERPOLANT Interpolation de données dispersées.
   Voir aussi GRIDDEDINTERPOLANT, GRIDDATA, DELAUNAYTRIANGULATION, INTERP2.
 ```
 
+## `setvaropts`
+
+```
+SETVAROPTS Change les réglages de variables dans des options d'import.
+  OPTS = SETVAROPTS(OPTS,NOM,VALEUR,...) règle toutes les variables.
+  OPTS = SETVAROPTS(OPTS,VARIABLES,NOM,VALEUR,...) règle celles que
+  VARIABLES désigne, par leurs noms ou leurs rangs.
+
+  Les réglages sont les propriétés que rend GETVAROPTS : 'FillValue', ce
+  qui remplace une valeur manquante ou illisible ; 'TreatAsMissing', les
+  textes à tenir pour manquants ; 'InputFormat' et 'DatetimeFormat', les
+  formats de lecture et d'affichage d'une date ; 'Type' ; 'Name'.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writelines(["x,y"; "1,2"; ",4"], f);
+     opts = setvaropts(detectImportOptions(f), 'x', 'FillValue', -1);
+     t = readtable(f, opts);
+     t.x'                 % [1 -1]
+     delete(f);
+
+  Voir aussi GETVAROPTS, SETVARTYPE, DETECTIMPORTOPTIONS, READTABLE.
+```
+
+## `setvartype`
+
+```
+SETVARTYPE Change le type de variables dans des options d'import.
+  OPTS = SETVARTYPE(OPTS,TYPE) donne le même type à toutes les variables.
+  OPTS = SETVARTYPE(OPTS,VARIABLES,TYPE) le donne à celles que VARIABLES
+  désigne, par leurs noms ou leurs rangs ; TYPE peut alors être une cellule
+  d'un type par variable.
+
+  Les types : 'double', 'single', les entiers, 'char', 'string',
+  'logical', 'datetime', 'duration', 'categorical'.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writecell({'x', 'y'; 1, 2}, f);
+     opts = setvartype(detectImportOptions(f), 'x', 'int8');
+     t = readtable(f, opts);
+     class(t.x)           % 'int8'
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, SETVAROPTS, GETVAROPTS, READTABLE.
+```
+
 ## `setxor`
 
 ```
@@ -9395,6 +11139,24 @@ SETXOR Différence symétrique de deux ensembles.
      setxor([1 2 3 4], [3 4 5])   % [1 2 5]
 
   Voir aussi UNION, INTERSECT, SETDIFF, ISMEMBER.
+```
+
+## `sheetnames`
+
+```
+SHEETNAMES Les noms des feuilles d'un classeur.
+  NOMS = SHEETNAMES(FICHIER) rend un tableau de chaînes, en colonne, dans
+  l'ordre du classeur. Les feuilles de graphique, qui n'ont pas de cases,
+  n'y sont pas. Les formats lus sont .xlsx, .xlsm, .xltx et .xltm.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     writematrix(1, f, 'Sheet', 'Hiver');
+     writematrix(2, f, 'Sheet', 'Été');
+     sheetnames(f)'         % ["Hiver" "Été"]
+     delete(f);
+
+  Voir aussi READTABLE, READMATRIX, READCELL, READVARS, WRITEMATRIX.
 ```
 
 ## `shiftdim`
@@ -9445,6 +11207,20 @@ SHORTESTPATH Plus court chemin entre deux nœuds d'un graphe.
   Voir aussi GRAPH, DIGRAPH, DISTANCES, CONNCOMP, MINSPANTREE.
 ```
 
+## `sinpi`
+
+```
+SINPI Sinus de X*pi, calculé sans former ce produit.
+  Y = SINPI(X) est plus juste que SIN(X*pi), car le pi des nombres
+  flottants n'est qu'approché : SINPI(N) est exactement zéro pour N
+  entier, et SINPI(N/2) exactement 1 ou -1 pour N impair.
+
+  Exemple :
+     sinpi([0 1/2 1 3/2 2])      % [0 1 0 -1 0]
+
+  Voir aussi COSPI, SIN, SIND.
+```
+
 ## `slice`
 
 ```
@@ -9472,6 +11248,57 @@ SLICE Coupes d'un volume, dans l'espace.
      slice(V, [], [], [5 11 17]);      % trois coupes en z
 
   Voir aussi SURF, CONTOURSLICE, ISOSURFACE, MESHGRID, VIEW.
+```
+
+## `smoothdata`
+
+```
+SMOOTHDATA Lisse des données bruitées.
+  B = SMOOTHDATA(A) lisse par moyenne glissante, colonne par colonne ; la
+  largeur de la fenêtre se déduit des données.
+  B = SMOOTHDATA(A,DIM) lisse selon la dimension DIM.
+  B = SMOOTHDATA(...,METHODE) choisit la méthode :
+     'movmean'    moyenne de la fenêtre (par défaut)
+     'movmedian'  médiane de la fenêtre
+     'gaussian'   moyenne pondérée par une gaussienne
+     'lowess'     régression linéaire locale ; 'rlowess', robuste
+     'loess'      régression quadratique locale ; 'rloess', robuste
+     'sgolay'     filtre de Savitzky et Golay
+  B = SMOOTHDATA(...,METHODE,FENETRE) impose la largeur, ou [AVANT APRES].
+  B = SMOOTHDATA(...,'includenan') rend NaN dès que la fenêtre en contient
+  un ; par défaut, 'omitnan', les NaN sont ignorés.
+  B = SMOOTHDATA(...,Nom,Valeur) accepte :
+     'SamplePoints'     abscisses des données, éventuellement irrégulières
+     'SmoothingFactor'  de 0 à 1, 0.25 par défaut, règle la fenêtre déduite
+     'Degree'           degré de 'sgolay', 2 par défaut
+     'DataVariables', 'ReplaceValues'  pour une table
+  [B,FENETRE] = SMOOTHDATA(...) rend aussi la largeur employée.
+
+  La page de MATLAB ne dit pas comment la fenêtre se déduit, seulement
+  qu'elle retire environ 100*SmoothingFactor pour cent de l'énergie. Ici,
+  la moyenne glissante coupe à la fréquence au-delà de laquelle se trouve
+  cette part du spectre. La gaussienne a pour écart type un cinquième de la
+  fenêtre, ce que la page ne précise pas non plus.
+
+  Exemple :
+     smoothdata([1 2 9 4 5], 'movmedian', 3)      % 1.5  2  4  5  4.5
+
+  Voir aussi MOVMEAN, MOVMEDIAN, SMOOTH, SGOLAYFILT, FILLMISSING.
+```
+
+## `sph2cart`
+
+```
+SPH2CART Coordonnées sphériques vers cartésiennes.
+  [X,Y,Z] = SPH2CART(AZIMUT,ELEVATION,R). AZIMUT est l'angle dans le plan
+  xy, compté depuis l'axe des x, ELEVATION l'angle au-dessus de ce plan,
+  tous deux en radians, et R la distance à l'origine.
+  Les tailles des trois doivent être égales ou compatibles.
+
+  Exemple :
+     [x, y, z] = sph2cart(pi/4, pi/4, 2)      % 1, 1 et sqrt(2)
+
+  Voir aussi CART2SPH, POL2CART, CART2POL.
 ```
 
 ## `sphere`
@@ -9551,6 +11378,28 @@ SPLITLINES Découpe du texte à chaque saut de ligne.
      splitlines(sprintf('un\ndeux'))
 
   Voir aussi SPLIT, STRSPLIT, JOIN.
+```
+
+## `spreadsheetImportOptions`
+
+```
+SPREADSHEETIMPORTOPTIONS Options d'import d'un classeur, sans fichier.
+  OPTS = SPREADSHEETIMPORTOPTIONS rend un objet SpreadsheetImportOptions à
+  remplir, d'une seule variable.
+  OPTS = SPREADSHEETIMPORTOPTIONS('NumVariables',N) en prévoit N, et
+  SPREADSHEETIMPORTOPTIONS(...,NOM,VALEUR,...) règle aussi ses propriétés :
+  'VariableNames', 'VariableTypes', 'Sheet', 'DataRange',
+  'VariableNamesRange'...
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     writecell({'x', 'y'; 1, 2; 3, 4}, f);
+     opts = spreadsheetImportOptions('NumVariables', 2, 'DataRange', 'A2', ...
+                         'VariableTypes', {'double', 'double'});
+     readmatrix(f, opts)       % [1 2; 3 4]
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, DELIMITEDTEXTIMPORTOPTIONS, SETVARTYPE.
 ```
 
 ## `spring`
@@ -9665,6 +11514,81 @@ STEM3 Tiges dans l'espace.
      stem3(rand(4, 4), 'filled');
 
   Voir aussi STEM, PLOT3, SCATTER3, BAR3.
+```
+
+## `stream2`
+
+```
+STREAM2 Points des lignes de courant d'un champ plan.
+  L = STREAM2(X,Y,U,V,DEPARTX,DEPARTY) suit le
+  champ (U,V), donné aux points (X,Y), depuis chaque point de départ. L
+  est une cellule, une matrice de 2 colonnes par ligne, à passer à
+  STREAMLINE.
+  L = STREAM2(U,V,DEPARTX,DEPARTY) prend les indices pour
+  coordonnées.
+  L = STREAM2(...,[PAS MAXIMUM]) choisit le pas, 0.1 par défaut, et le
+  nombre de points d'une ligne, 10000 au plus par défaut.
+
+  Le pas se compte en mailles. La ligne s'arrête au bord de la grille, ou là
+  où le champ est nul ou NaN. Le champ s'interpole linéairement, et chaque
+  pas suit la méthode du point milieu : la page de MATLAB ne dit pas la
+  sienne.
+
+  Exemple :
+     [x, y] = meshgrid(0:4);
+     l = stream2(x, y, ones(5), ones(5), 0, 1);
+     l{1}(end, :)      % 3  4
+
+  Voir aussi STREAMLINE, STREAM3, QUIVER, MESHGRID, INTERP2.
+```
+
+## `stream3`
+
+```
+STREAM3 Points des lignes de courant d'un champ de l'espace.
+  L = STREAM3(X,Y,Z,U,V,W,DEPARTX,DEPARTY,DEPARTZ) suit le
+  champ (U,V,W), donné aux points (X,Y,Z), depuis chaque point de départ. L
+  est une cellule, une matrice de 3 colonnes par ligne, à passer à
+  STREAMLINE.
+  L = STREAM3(U,V,W,DEPARTX,DEPARTY,DEPARTZ) prend les indices pour
+  coordonnées.
+  L = STREAM3(...,[PAS MAXIMUM]) choisit le pas, 0.1 par défaut, et le
+  nombre de points d'une ligne, 10000 au plus par défaut.
+
+  Le pas se compte en mailles. La ligne s'arrête au bord de la grille, ou là
+  où le champ est nul ou NaN. Le champ s'interpole linéairement, et chaque
+  pas suit la méthode du point milieu : la page de MATLAB ne dit pas la
+  sienne.
+
+  Exemple :
+     u = ones(3, 3, 3);
+     l = stream3(u, 0 * u, 0 * u, 1, 2, 2);
+     l{1}(end, :)      % 3  2  2
+
+  Voir aussi STREAMLINE, STREAM2, QUIVER, MESHGRID, INTERP3.
+```
+
+## `streamline`
+
+```
+STREAMLINE Lignes de courant d'un champ de vecteurs.
+  STREAMLINE(X,Y,U,V,DEPARTX,DEPARTY) trace, dans le plan, le chemin que
+  suivrait une particule posée à chaque point de départ.
+  STREAMLINE(X,Y,Z,U,V,W,DEPARTX,DEPARTY,DEPARTZ) fait de même dans l'espace.
+  Sans les coordonnées, les indices en tiennent lieu.
+  STREAMLINE(L) trace les lignes que STREAM2 ou STREAM3 ont calculées.
+  STREAMLINE(...,[PAS MAXIMUM]) choisit le pas, 0.1 maille par défaut, et le
+  nombre de points d'une ligne.
+  STREAMLINE(...,Nom,Valeur) règle l'aspect des lignes, et
+  STREAMLINE(AXE,...) trace dans cet axe.
+  H = STREAMLINE(...) rend une ligne par point de départ.
+
+  Exemple :
+     [x, y] = meshgrid(-2:0.2:2);
+     h = streamline(x, y, -y, x, [0.5 1 1.5], [0 0 0]);
+     numel(h)      % 3
+
+  Voir aussi STREAM2, STREAM3, QUIVER, CONTOUR, LINE.
 ```
 
 ## `strings`
@@ -10086,6 +12010,20 @@ TESTSUITE Suite de tests, sans les lancer.
      isempty(s)    % 1
 
   Voir aussi RUNTESTS, MATLAB.UNITTEST.TESTSUITE.
+```
+
+## `textBoundary`
+
+```
+TEXTBOUNDARY Motif : le début ou la fin du texte.
+  P = TEXTBOUNDARY désigne les deux, sans prendre de caractère.
+  P = TEXTBOUNDARY("start") ou ("end") n'en garde qu'un. ~P désigne tous
+  les autres endroits.
+
+  Exemple :
+     extract("un deux", lettersPattern + textBoundary("end"))      % "deux"
+
+  Voir aussi PATTERN, LINEBOUNDARY, STARTSWITH, ENDSWITH.
 ```
 
 ## `timeit`
@@ -10591,6 +12529,23 @@ VECTORIZE Rend une expression applicable terme à terme.
   Voir aussi STR2FUNC, FUNC2STR, INLINE.
 ```
 
+## `verLessThan`
+
+```
+VERLESSTHAN La boîte à outils est-elle plus ancienne que cette version ?
+  TF = VERLESSTHAN(BOITE,VERSION) compare la version de BOITE, désignée par
+  le nom de son dossier dans MATLAB, à VERSION, écrite 'majeur.mineur'.
+  Pour MATLAB lui-même, ISMATLABRELEASEOLDERTHAN est plus lisible.
+
+  MatLibre suit MATLAB R2024b : toutes ses boîtes répondent 24.2, la
+  version que 'matlab' porte dans cette édition.
+
+  Exemple :
+     verLessThan('matlab', '9.2')      % false
+
+  Voir aussi ISMATLABRELEASEOLDERTHAN, MATLABRELEASE, VER.
+```
+
 ## `voronoi`
 
 ```
@@ -10865,6 +12820,52 @@ WHAT Inventaire des fichiers MATLAB d'un dossier.
   Voir aussi DIR, WHICH, EXIST, LS.
 ```
 
+## `whitespaceBoundary`
+
+```
+WHITESPACEBOUNDARY Motif : le bord d'une suite de blancs.
+  P = WHITESPACEBOUNDARY désigne le début ou la fin d'une telle suite, sans
+  prendre de caractère. P = WHITESPACEBOUNDARY("start") ou ("end") n'en
+  garde qu'un des deux. ~P désigne tous les autres endroits.
+
+  Exemple :
+     replace("un deux", whitespaceBoundary, "|")      % "un| |deux"
+
+  Voir aussi PATTERN, WHITESPACEPATTERN, ALPHANUMERICBOUNDARY.
+```
+
+## `whitespacePattern`
+
+```
+WHITESPACEPATTERN Motif : une suite de blancs.
+  P = WHITESPACEPATTERN en prend une ou plus, autant que possible.
+  P = WHITESPACEPATTERN(N) en prend exactement N.
+  P = WHITESPACEPATTERN(MINI,MAXI) en prend entre MINI et MAXI, le plus
+  possible ; MAXI peut être Inf.
+  Espaces, tabulations, fins de ligne et espaces insécables en sont.
+
+  Exemple :
+     replace("trop   large", whitespacePattern, " ")      % "trop large"
+
+  Voir aussi PATTERN, WILDCARDPATTERN, WHITESPACEBOUNDARY, STRTRIM.
+```
+
+## `wildcardPattern`
+
+```
+WILDCARDPATTERN Motif : des caractères quelconques, le moins possible.
+  P = WILDCARDPATTERN en prend aussi peu que le reste du motif le permet,
+  même aucun.
+  P = WILDCARDPATTERN(N) en prend exactement N, et (MINI,MAXI) entre MINI et
+  MAXI, le moins possible ; MAXI peut être Inf.
+  P = WILDCARDPATTERN(...,'Except',Q) s'arrête devant ce que Q décrit.
+
+  Exemple :
+     extract("aa aba a123a", "a" + wildcardPattern + "a")      % ["aa"; "aba"; "a123a"]
+
+  Voir aussi PATTERN, ASFEWOFPATTERN, CHARACTERLISTPATTERN.
+```
+
 ## `wilkinson`
 
 ```
@@ -10940,18 +12941,27 @@ WORDCLOUD Nuage de mots, dont la taille suit la fréquence.
 ## `writecell`
 
 ```
-WRITECELL Écrit un tableau de cellules dans un fichier délimité.
-  WRITECELL(C,FICHIER) écrit une ligne par rangée de C, les cases
-  séparées par des virgules. Un nombre s'écrit en clair, une chaîne
-  telle quelle.
+WRITECELL Écrit un tableau de cellules dans un fichier texte ou un classeur.
+  WRITECELL(C) écrit C dans un fichier texte séparé par des virgules, qui
+  porte le nom de la variable suivi de .txt, ou cell.txt.
 
-  WRITECELL(C,FICHIER,'Delimiter',D) impose le séparateur.
+  WRITECELL(C,FICHIER) choisit le format d'après l'extension : .txt, .dat
+  ou .csv pour du texte délimité ; .xlsx ou .xlsm pour un classeur Office
+  Open XML. Chaque case tient un nombre, un logique, un texte, une date,
+  une durée ou une catégorie ; une case vide reste vide.
+
+  WRITECELL(C,FICHIER,NOM,VALEUR,...) accepte les options de
+  WRITEMATRIX : 'FileType', 'WriteMode', 'Delimiter', 'QuoteStrings',
+  'Sheet', 'Range', 'AutoFitWidth', 'PreserveFormat'.
 
   Exemple :
-     f = fullfile(tempdir, 'essai.csv');
+     f = [tempname '.xlsx'];
      writecell({'nom', 'valeur'; 'a', 1}, f);
+     C = readcell(f);
+     C{2, 2}            % 1
+     delete(f);
 
-  Voir aussi READCELL, WRITEMATRIX, WRITETABLE.
+  Voir aussi READCELL, WRITEMATRIX, WRITETABLE, SHEETNAMES.
 ```
 
 ## `writelines`
@@ -10978,24 +12988,49 @@ WRITELINES Écrit un texte dans un fichier, une ligne par élément.
 ## `writematrix`
 
 ```
-WRITEMATRIX Écrit une matrice dans un fichier texte délimité.
-  WRITEMATRIX(M,FICHIER) écrit la matrice, une ligne par ligne, les
-  valeurs séparées par des virgules. C'est le format .csv, que tout
-  tableur relit.
+WRITEMATRIX Écrit une matrice dans un fichier texte ou un classeur.
+  WRITEMATRIX(A) écrit A dans un fichier texte séparé par des virgules,
+  qui porte le nom de la variable suivi de .txt, ou matrix.txt.
 
-  WRITEMATRIX(M,FICHIER,'Delimiter',D) impose le séparateur : un
-  caractère, ou l'un des noms 'comma', 'semi', 'tab', 'space'.
+  WRITEMATRIX(A,FICHIER) choisit le format d'après l'extension : .txt,
+  .dat ou .csv pour du texte délimité ; .xlsx ou .xlsm pour un classeur
+  Office Open XML. A est numérique, logique, ou un tableau de chaînes, de
+  dates, de durées ou de catégories ; au-delà de deux dimensions, les
+  suivantes se replient sur les colonnes.
 
-  Les nombres sont écrits avec quinze chiffres significatifs, de quoi
-  les relire à l'identique. Un entier s'écrit sans décimales, un NaN
-  « NaN », un infini « Inf ».
+  WRITEMATRIX(A,FICHIER,NOM,VALEUR,...) précise :
+    'FileType'        'text' ou 'spreadsheet', quelle que soit l'extension
+    'WriteMode'       texte : 'overwrite' (d'office) ou 'append' ;
+                      classeur : 'inplace' (d'office) ne touche que les
+                      cases écrites, 'overwritesheet' vide la feuille,
+                      'append' écrit à la suite, 'replacefile' ne garde
+                      aucune autre feuille
+    'Delimiter'       texte : un caractère, ou 'comma', 'semi', 'tab',
+                      'space', 'bar'
+    'QuoteStrings'    texte : 'minimal', 'all' ou 'none'
+    'Sheet'           classeur : le nom ou le numéro de la feuille ;
+                      ajoutée si elle manque
+    'Range'           classeur : 'B2', ou 'B2:D5', qui n'écrit que ce qui
+                      y tient
+    'AutoFitWidth'    classeur : élargir les colonnes (d'office), quand la
+                      feuille n'a pas déjà ses largeurs
+    'PreserveFormat'  classeur : garder le format des cases (d'office)
+
+  Dans un texte, les nombres ont quinze chiffres significatifs, un NaN
+  s'écrit « NaN », un infini « Inf ». Dans un classeur, NaN, NaT et les
+  manquants font des cases vides, et un infini devient 65535 (-65535 s'il
+  est négatif), faute d'infini dans Excel.
 
   Exemple :
      f = fullfile(tempdir, 'essai.csv');
      writematrix(magic(4), f);
-     isequal(readmatrix(f), magic(4))   % vrai
+     isequal(readmatrix(f), magic(4))   % true
+     g = [tempname '.xlsx'];
+     writematrix([1 2; 3 4], g, 'Sheet', 'Mesures', 'Range', 'B2');
+     readmatrix(g, 'Sheet', 'Mesures')  % [1 2; 3 4]
+     delete(g);
 
-  Voir aussi READMATRIX, WRITETABLE, DLMWRITE, SAVE.
+  Voir aussi READMATRIX, WRITETABLE, WRITECELL, SHEETNAMES, DLMWRITE, SAVE.
 ```
 
 ## `writestruct`
@@ -11020,6 +13055,90 @@ WRITESTRUCT Écrit une structure en XML ou en JSON.
      delete(f);
 
   Voir aussi READSTRUCT, XMLWRITE, JSONENCODE, WRITETABLE.
+```
+
+## `xlsfinfo`
+
+```
+XLSFINFO Dit si un fichier est un classeur qu'on sait lire.
+  GENRE = XLSFINFO(FICHIER) rend 'Microsoft Excel Spreadsheet' si XLSREAD
+  sait lire le fichier, '' sinon.
+  [GENRE,FEUILLES] = XLSFINFO(FICHIER) rend aussi les noms des feuilles,
+  ou le message d'erreur d'un fichier illisible.
+  [GENRE,FEUILLES,FORMAT] = XLSFINFO(FICHIER) rend '' pour FORMAT, comme
+  MATLAB hors de Windows.
+
+  SHEETNAMES est recommandée à sa place.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     xlswrite(f, magic(3));
+     xlsfinfo(f)            % 'Microsoft Excel Spreadsheet'
+     delete(f);
+
+  Voir aussi SHEETNAMES, XLSREAD, XLSWRITE.
+```
+
+## `xlsread`
+
+```
+XLSREAD Lit une feuille d'un classeur.
+  NUM = XLSREAD(FICHIER) rend les nombres de la première feuille. Les
+  lignes et les colonnes du bord qui n'ont aucun nombre sont enlevées ;
+  un texte au milieu des nombres devient NaN.
+  NUM = XLSREAD(FICHIER,FEUILLE) choisit la feuille, par son nom ou son
+  numéro ; NUM = XLSREAD(FICHIER,PLAGE) une plage de la première feuille,
+  qui s'écrit alors avec deux-points, comme 'B2:C9' ou 'B:B' ;
+  NUM = XLSREAD(FICHIER,FEUILLE,PLAGE) les deux. Un quatrième argument
+  'basic' est accepté : c'est toujours ainsi que MatLibre lit.
+
+  [NUM,TXT,RAW] = XLSREAD(...) rend aussi les textes, '' ailleurs, et
+  toutes les cases telles quelles, NaN pour une case vide. Une erreur
+  comme #N/A est un texte. Les dates sont des numéros de série d'Excel.
+
+  Un fichier sans extension est cherché avec .xlsx, .xlsm, .xltx, .xltm.
+  Une fonction de traitement en cinquième argument demande Excel sous
+  Windows : elle est refusée. READMATRIX, READTABLE et READCELL sont
+  recommandées à la place de XLSREAD.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     xlswrite(f, {'a', 'b'; 1, 2; 4, 'x'});
+     xlsread(f)               % [1 2; 4 NaN]
+     xlsread(f, 1, 'B2')      % 2
+     delete(f);
+
+  Voir aussi READMATRIX, READTABLE, READCELL, XLSWRITE, SHEETNAMES.
+```
+
+## `xlswrite`
+
+```
+XLSWRITE Écrit une matrice ou des cellules dans un classeur.
+  XLSWRITE(FICHIER,A) écrit A dans la première feuille, à partir de A1. Le
+  classeur est fait s'il manque ; sinon, ses autres cases et ses autres
+  feuilles restent. Sans extension, c'est .xlsx.
+  XLSWRITE(FICHIER,A,FEUILLE) choisit la feuille, par son nom ou son
+  numéro, et l'ajoute si elle manque, avec un avertissement ;
+  XLSWRITE(FICHIER,A,PLAGE) une plage de la première feuille, écrite avec
+  deux-points ; XLSWRITE(FICHIER,A,FEUILLE,PLAGE) les deux. Une plage plus
+  petite que A n'en reçoit que ce qui y tient ; plus grande, elle est
+  complétée par #N/A.
+
+  ETAT = XLSWRITE(...) rend vrai si l'écriture a réussi, et [ETAT,MESSAGE]
+  l'erreur ou l'avertissement, dans une structure.
+
+  Là où MATLAB sans Excel n'écrit qu'un fichier de texte, MatLibre écrit
+  un classeur. WRITEMATRIX, WRITECELL et WRITETABLE sont recommandées à la
+  place de XLSWRITE.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     xlswrite(f, [12.7 5.02; 1 2]);
+     xlsread(f)          % [12.7 5.02; 1 2]
+     delete(f);
+
+  Voir aussi WRITEMATRIX, WRITECELL, WRITETABLE, XLSREAD, SHEETNAMES.
 ```
 
 ## `xmlread`

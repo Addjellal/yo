@@ -24,6 +24,7 @@ function [U, S, V] = svds(A, k, choix)
 %      abs(norm(A - U * S * V') - s(2)) < 1e-10   % Eckart-Young
 %
 %   Voir aussi SVD, EIGS, PCA, RANK, NORMEST.
+    simple = isa(A, 'single');      % calcul en double, réponse en single
     A = double(A);
     if nargin < 2 || isempty(k), k = min(6, min(size(A))); end
     [Utout, Stout, Vtout] = svd(A, 'econ');
@@ -42,5 +43,10 @@ function [U, S, V] = svds(A, k, choix)
         U = Utout(:, indices);
         S = diag(s(indices));
         V = Vtout(:, indices);
+        if simple
+            S = single(S);
+            V = single(V);
+        end
     end
+    if simple, U = single(U); end
 end

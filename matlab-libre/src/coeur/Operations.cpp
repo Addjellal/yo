@@ -5,9 +5,11 @@
 #include <cmath>
 #include <complex>
 #include <functional>
+#include <set>
 #include <memory>
 
 #include "matlibre/AlgebreLineaire.h"
+#include "matlibre/Bibliotheque.h"
 #include "matlibre/Creux.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
@@ -233,7 +235,7 @@ Valeur transposer(const Valeur& a, bool conjuguee) {
 }
 
 static Valeur transposerBrut(const Valeur& a, bool conjuguee) {
-    if (a.estCreux()) return transposeeCreuse(a);
+    if (a.estCreux()) return transposeeCreuse(a, conjuguee);
     if (a.dims.size() > 2)
         erreur("MATLAB:transpose:NDArray", "Transpose on ND array is not defined.");
     Valeur r = a;
@@ -308,13 +310,13 @@ Valeur operationUnaire(const std::string& op, const Valeur& v) {
         if (op == "+") return v;
         if (op == "-") {
             Valeur r = v;
+            r.classe = Classe::Double;
             r.creux = std::make_shared<DonneesCreuses>(*v.creux);
             for (auto& x : r.creux->valeur) x = -x;
             for (auto& x : r.creux->imaginaire) x = -x;
             return r;
         }
-        // « ~ » : un logique plein, comme le rend déjà une comparaison sur un
-        // creux — MatLibre ne range pas de logique en creux.
+        if (op == "~") return negationCreuse(v);
         return operationUnaire(op, assurerDense(v));
     }
     if (op == "+") return v;
@@ -591,70 +593,49 @@ static bool operationEntiere64(const std::string& op, const Valeur& a, const Val
     return true;
 }
 
-// Retire d'une matrice creuse les zéros qu'elle range.
-static void oublierZeros(DonneesCreuses& c) {
-    std::size_t garde = 0;
-    int p = 0;
-    for (std::size_t j = 0; j + 1 < c.debutColonne.size(); ++j) {
-        for (const int fin = c.debutColonne[j + 1]; p < fin; ++p) {
-            const std::size_t k = (std::size_t)p;
-            if (c.valeur[k] == 0 && (c.imaginaire.empty() || c.imaginaire[k] == 0)) continue;
-            c.ligne[garde] = c.ligne[k];
-            c.valeur[garde] = c.valeur[k];
-            if (!c.imaginaire.empty()) c.imaginaire[garde] = c.imaginaire[k];
-            ++garde;
-        }
-        c.debutColonne[j + 1] = (int)garde;
+// Une opération dont un opérande au moins est creux (page Sparse Matrix
+// Operations) ; ce qui n'a pas de forme creuse passe par le plein.
+static Valeur operationCreuse(const std::string& op, const Valeur& ga, const Valeur& gb) {
+    const auto pleine = [&op](const Valeur& x, const Valeur& y) {
+        return operationBinaire(op, x, y);
+    };
+    const auto matrice = [](const Valeur& v) {
+        return v.dims.size() == 2 && (v.classe == Classe::Double || v.classe == Classe::Logique);
+    };
+    const bool scalaire = ga.estScalaire() || gb.estScalaire();
+    if (!matrice(ga) || !matrice(gb)) return pleine(assurerDense(ga), assurerDense(gb));
+    if (!scalaire && op == "*") {
+        if (ga.estCreux()) return produitCreux(ga, gb);
+        return transposer(produitCreux(transposer(gb, false), transposer(ga, false)), false);
     }
-    c.ligne.resize(garde);
-    c.valeur.resize(garde);
-    if (!c.imaginaire.empty()) c.imaginaire.resize(garde);
+    if (op == "\\" && ga.estCreux()) return resoudreCreux(ga, assurerDense(gb));
+    // S^p, p entier positif : des produits creux
+    if (op == "^" && ga.estCreux() && ga.estCarree() && !ga.estScalaire() && gb.estScalaire() &&
+        gb.scalIm() == 0 && gb.scal() >= 1 && gb.scal() <= 1024 &&
+        gb.scal() == std::floor(gb.scal())) {
+        Valeur base = ga, r;
+        for (int p = (int)gb.scal();;) {
+            if (p % 2) r = r.estCreux() ? produitCreux(r, base) : base;
+            if ((p /= 2) == 0) break;
+            base = produitCreux(base, base);
+        }
+        r.classe = Classe::Double;
+        return r;
+    }
+    static const std::set<std::string> termeATerme = {"+", "-",  ".*", "./", ".\\", ".^", "==",
+                                                      "~=", "<", "<=", ">",  ">=",   "&",  "|"};
+    if (!termeATerme.count(op) && !(scalaire && (op == "*" || op == "/" || op == "^")))
+        return pleine(assurerDense(ga), assurerDense(gb));
+    // « S*c » et « S/c » d'un scalaire gardent S creuse, même quand 0*Inf ou
+    // 0/0 y met des NaN ; « S*F » d'un scalaire creux et de F pleine est plein.
+    const bool echelle =
+        scalaire && ((op == "*" && (ga.estScalaire() ? gb : ga).estCreux()) ||
+                     ((op == "/" || op == "./") && ga.estCreux() && gb.estScalaire()));
+    return termeATermeCreux(ga, gb, pleine, op == ".*" || op == "&" || echelle);
 }
 
 Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& gb) {
-    // Matrices creuses : les opérations qui gardent la structure creuse
-    // sont traitées telles quelles ; les autres passent par le dense, ce
-    // qui garantit un résultat identique quel que soit le stockage.
-    if (ga.estCreux() || gb.estCreux()) {
-        bool deuxCreuses = ga.estCreux() && gb.estCreux();
-        if (deuxCreuses && (op == "+" || op == "-"))
-            return sommeCreuse(ga, gb, op == "+" ? 1.0 : -1.0);
-        if (deuxCreuses && op == ".*") return produitElementCreux(ga, gb);
-        if (op == "*" && !ga.estScalaire() && !gb.estScalaire() && ga.estCreux())
-            return produitCreux(ga, gb);
-        if (op == "*" && !ga.estScalaire() && !gb.estScalaire() && gb.estCreux())
-            return transposeeCreuse(produitCreux(transposeeCreuse(gb), transposer(assurerDense(ga), false)));
-        if (op == "\\" && ga.estCreux()) return resoudreCreux(ga, assurerDense(gb));
-        if ((op == "*" || op == ".*" || op == "/" || op == "./") &&
-            (ga.estScalaire() || gb.estScalaire())) {
-            // Un scalaire creux et une matrice pleine : « S*F » est plein,
-            // « S.*F » creux (sparse-matrix-operations).
-            const bool gaFacteur = ga.estScalaire() && !(gb.estScalaire() && ga.estCreux());
-            const Valeur& creuse = gaFacteur ? gb : ga;
-            if (!creuse.estCreux() || ga.estComplexe() || gb.estComplexe()) {
-                Valeur r = operationBinaire(op, assurerDense(ga), assurerDense(gb));
-                return op == ".*" ? creuxDepuisDense(r) : r;
-            }
-            const double facteur = gaFacteur ? ga.scal() : gb.scal();
-            const bool diviser = op == "/" || op == "./";
-            if (diviser && gaFacteur)
-                return operationBinaire(op, assurerDense(ga), assurerDense(gb));
-            // 0*Inf et 0/0 valent NaN là où le creux ne range rien
-            if (diviser ? std::isnan(facteur) || facteur == 0 : !std::isfinite(facteur))
-                return creuxDepuisDense(operationBinaire(diviser ? "./" : ".*",
-                                                         denseDepuisCreux(creuse),
-                                                         Valeur::scalaire(facteur)));
-            Valeur r = creuse;
-            r.creux = std::make_shared<DonneesCreuses>(*creuse.creux);
-            // diviser, et non multiplier par l'inverse : 49 * (1 / 49) n'est pas 1
-            for (auto* part : {&r.creux->valeur, &r.creux->imaginaire})
-                for (auto& v : *part) v = diviser ? v / facteur : v * facteur;
-            // « S*0 » ne range plus rien, sauf où S portait Inf ou NaN
-            if (facteur == 0 || std::isinf(facteur)) oublierZeros(*r.creux);
-            return r;
-        }
-        return operationBinaire(op, assurerDense(ga), assurerDense(gb));
-    }
+    if (ga.estCreux() || gb.estCreux()) return operationCreuse(op, ga, gb);
     if (scalaireSimple(ga) && scalaireSimple(gb) && op.size() <= 2) {
         double x = ga.re[0], y = gb.re[0];
         switch (op[0]) {
@@ -835,8 +816,14 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
         return puissanceMatrice(a, b);
     }
     if (op == "*") return produitMatrice(a, b);
-    if (op == "/") return divisionDroite(a, b);
-    if (op == "\\") return divisionGauche(a, b);
+    if (op == "/" || op == "\\") {
+        // « Basic arithmetic operations with single and any of the following
+        // data types. The result is of type single » (page Floating-Point
+        // Numbers) : le calcul se fait en double, puis s'arrondit.
+        Valeur r = op == "/" ? divisionDroite(a, b) : divisionGauche(a, b);
+        return ga.classe == Classe::Simple || gb.classe == Classe::Simple
+                   ? arrondirEnSimple(std::move(r)) : r;
+    }
 
     if (op == "==" || op == "~=" || op == "<" || op == "<=" || op == ">" || op == ">=") {
         if ((a.estComplexe() || b.estComplexe()) && (op == "==" || op == "~=")) {
@@ -1079,6 +1066,26 @@ static Valeur convertirPour(const Valeur& v, Classe c) {
 static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimension);
 static Valeur concatenerPleins(const std::vector<Valeur>& elementsBruts, int dimension);
 
+// [A B] et [A; B] de matrices dont une est creuse, sans passer par le plein.
+// Les vides s'omettent comme dans « concatenerBrut » ; faux quand il ne reste
+// qu'eux, ou pour une autre dimension.
+static bool collerMatrices(const std::vector<Valeur>& bruts, int dimension, Valeur& r) {
+    std::vector<Valeur> classes, elements;
+    for (const auto& e : bruts) {
+        if (e.dims.size() > 2) return false;
+        if (e.nelem() > 0) elements.push_back(e);
+        if (e.nlignes() > 0 || e.ncolonnes() > 0) classes.push_back(e);
+    }
+    if (dimension > 1 || elements.empty()) return false;
+    const int autre = 1 - dimension;
+    for (const auto& e : elements)
+        if (e.dims[(std::size_t)autre] != elements[0].dims[(std::size_t)autre])
+            erreur("MATLAB:catenate:dimensionMismatch",
+                   "Dimensions of arrays being concatenated are not consistent.");
+    r = collerCreux(elements, dimension, classeConcat(elements.size() == 1 ? classes : elements));
+    return true;
+}
+
 // La concaténation, et les entiers exacts qu'elle déplace : [intmax('int64')
 // x] garde ses dix-neuf chiffres (Entiers64.h).
 Valeur concatener(const std::vector<Valeur>& elementsBruts, int dimension) {
@@ -1089,6 +1096,8 @@ Valeur concatener(const std::vector<Valeur>& elementsBruts, int dimension) {
         unCreux = unCreux || e.estCreux();
         nombres = nombres && (e.classe == Classe::Double || e.classe == Classe::Logique);
     }
+    Valeur colle;
+    if (unCreux && nombres && collerMatrices(elementsBruts, dimension, colle)) return colle;
     if (unCreux) {
         std::vector<Valeur> pleins;
         for (const auto& e : elementsBruts)
@@ -1102,7 +1111,7 @@ Valeur concatener(const std::vector<Valeur>& elementsBruts, int dimension) {
                            : concatenerPleins(pleins, dimension);
         }
         Valeur r = concatenerPleins(pleins, dimension);
-        return r.classe == Classe::Double && r.dims.size() == 2 ? creuxDepuisDense(r) : r;
+        return r.dims.size() == 2 ? creuxDepuisDense(r) : r;
     }
     return concatenerPleins(elementsBruts, dimension);
 }

@@ -167,7 +167,7 @@ static double memoirePhysique() {
 // défaut) : un tableau plus grand que la mémoire de la machine est refusé
 // avant d'être alloué. Sous Linux, une telle demande pouvait être
 // acceptée à crédit, puis la session tuée en le remplissant.
-static void exigerTailleRaisonnable(const Dims& d) {
+void exigerTailleRaisonnable(const Dims& d) {
     double elements = 1;
     for (int n : d) elements *= (double)n;
     double octets = elements * 8.0;
@@ -257,6 +257,14 @@ std::vector<double> sansNaN(const std::vector<double>& t) {
     for (double x : t)
         if (!std::isnan(x)) r.push_back(x);
     return r;
+}
+
+Valeur arrondirEnSimple(Valeur v) {
+    if (v.classe != Classe::Double || v.estCreux()) return v;
+    for (auto* partie : {&v.re, &v.im})
+        for (double& x : *partie) x = (double)(float)x;
+    v.classe = Classe::Simple;
+    return v;
 }
 
 Valeur aplatirColonne(const Valeur& v) {

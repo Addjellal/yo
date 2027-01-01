@@ -79,6 +79,29 @@ ACOSH  Arc cosinus hyperbolique.
     Voir aussi COSH, ASINH, ATANH, ACOS.
 ```
 
+## `airy`
+
+```
+AIRY  Fonctions d'Airy.
+    AIRY(Z) rend Ai(Z), la solution de w'' = Z*w qui tend vers zéro à
+    droite. AIRY(K,Z) rend Ai pour K=0, sa dérivée pour K=1, Bi pour K=2 et
+    la dérivée de Bi pour K=3. AIRY(K,Z,1) multiplie Ai et sa dérivée par
+    exp(2/3*Z*sqrt(Z)), Bi et la sienne par exp(-abs(real(2/3*Z*sqrt(Z)))).
+    Z est réel ou complexe.
+
+    Syntaxe
+       W = airy(Z)
+       W = airy(k,Z)
+       W = airy(k,Z,1)
+
+    Exemples
+       airy(0)                % 0.3550
+       airy(2, 0)             % 0.6149, Bi en zero
+       airy(0, 10, 1)         % 0.1581
+
+    Voir aussi BESSELJ, BESSELK, BESSELI, BESSELH.
+```
+
 ## `and`
 
 ```
@@ -291,6 +314,52 @@ ATANH  Arc tangente hyperbolique.
     Voir aussi TANH, ASINH, ACOSH, ATAN.
 ```
 
+## `besselh`
+
+```
+BESSELH  Fonctions de Hankel, ou Bessel de troisième espèce.
+    BESSELH(NU,Z) rend H1 = J_nu(Z) + i*Y_nu(Z), l'onde qui s'éloigne ou
+    qui arrive selon la convention du temps. BESSELH(NU,K,Z) rend celle de
+    première (K=1) ou de seconde espèce (K=2), J - i*Y.
+    NU est un ordre réel, Z un argument réel ou complexe ; leurs tailles sont
+    égales ou compatibles. BESSELH(NU,K,Z,1) multiplie H1 par exp(-i*Z) et
+    H2 par exp(i*Z).
+
+    Syntaxe
+       H = besselh(nu,Z)
+       H = besselh(nu,K,Z)
+       H = besselh(nu,K,Z,1)
+
+    Exemples
+       besselh(0, 1)          % 0.7652 + 0.0883i
+       besselh(0, 2, 1)       % 0.7652 - 0.0883i
+       abs(besselh(1, 1, 50, 1))   % 0.1128
+
+    Voir aussi BESSELJ, BESSELY, BESSELI, BESSELK.
+```
+
+## `besseli`
+
+```
+BESSELI  Fonction de Bessel modifiée de première espèce.
+    BESSELI(NU,Z) rend I_nu(Z), la solution bornée en zéro de l'équation de
+    Bessel modifiée ; elle croît comme exp(Z)/sqrt(2*pi*Z).
+    NU est un ordre réel, Z un argument réel ou complexe ; leurs tailles sont
+    égales ou compatibles. BESSELI(NU,Z,1) multiplie le résultat par
+    exp(-abs(real(Z))), ce qui évite le débordement.
+
+    Syntaxe
+       I = besseli(nu,Z)
+       I = besseli(nu,Z,1)
+
+    Exemples
+       besseli(0, 1)          % 1.2661
+       besseli(1, [0 1 2])    % 0  0.5652  1.5906
+       besseli(0, 1000, 1)    % 0.0126, la ou besseli(0, 1000) vaut Inf
+
+    Voir aussi BESSELK, BESSELJ, BESSELY, BESSELH, AIRY.
+```
+
 ## `besselj`
 
 ```
@@ -298,17 +367,44 @@ BESSELJ  Fonction de Bessel de première espèce.
     BESSELJ(NU,Z) rend J_nu(Z), solution bornée en zéro de l'équation de
     Bessel. Elle décrit les modes d'une membrane circulaire, la
     diffraction par une ouverture ronde, les modes d'un guide d'ondes.
+    NU est un ordre réel, Z un argument réel ou complexe ; leurs tailles sont
+    égales ou compatibles. BESSELJ(NU,Z,1) multiplie le résultat par
+    exp(-abs(imag(Z))), ce qui évite le débordement.
 
     Syntaxe
        J = besselj(nu,Z)
+       J = besselj(nu,Z,1)
 
     Exemples
        besselj(0, 0)          % 1
        besselj(1, 0)          % 0
        abs(besselj(0, 2.404825557)) < 1e-6   % le premier zero de J0
        besselj(0, [0 1 2])    % 1  0.7652  0.2239
+       besselj(0, 50)         % 0.0558
 
-    Voir aussi BESSELY, BESSELI, BESSELK.
+    Voir aussi BESSELY, BESSELI, BESSELK, BESSELH, AIRY.
+```
+
+## `besselk`
+
+```
+BESSELK  Fonction de Bessel modifiée de seconde espèce.
+    BESSELK(NU,Z) rend K_nu(Z), la solution de l'équation de Bessel
+    modifiée qui tend vers zéro à l'infini et diverge en zéro.
+    NU est un ordre réel, Z un argument réel ou complexe ; leurs tailles sont
+    égales ou compatibles. BESSELK(NU,Z,1) multiplie le résultat par exp(Z).
+    Pour Z négatif, le résultat est complexe.
+
+    Syntaxe
+       K = besselk(nu,Z)
+       K = besselk(nu,Z,1)
+
+    Exemples
+       besselk(0, 1)          % 0.4210
+       besselk(0, 0)          % Inf
+       besselk(1, 1000, 1)    % 0.0396, la ou besselk(1, 1000) vaut 0
+
+    Voir aussi BESSELI, BESSELJ, BESSELY, BESSELH, AIRY.
 ```
 
 ## `bessely`
@@ -318,16 +414,20 @@ BESSELY  Fonction de Bessel de seconde espèce.
     BESSELY(NU,Z) rend Y_nu(Z), la seconde solution de l'équation de
     Bessel. Elle diverge en zéro : c'est ce qui l'écarte des problèmes
     posés sur un disque plein, et ce qui la rend nécessaire sur un anneau.
+    NU est un ordre réel, Z un argument réel ou complexe ; leurs tailles sont
+    égales ou compatibles. BESSELY(NU,Z,1) multiplie le résultat par
+    exp(-abs(imag(Z))). Pour Z négatif, le résultat est complexe.
 
     Syntaxe
        Y = bessely(nu,Z)
+       Y = bessely(nu,Z,1)
 
     Exemples
        bessely(0, 1)          % 0.0883
        bessely(0, 0)          % -Inf
        bessely(0, [1 2 3])    % 0.0883  0.5104  0.3769
 
-    Voir aussi BESSELJ, BESSELI, BESSELK.
+    Voir aussi BESSELJ, BESSELI, BESSELK, BESSELH.
 ```
 
 ## `beta`
@@ -368,6 +468,26 @@ BETAINC  Fonction bêta incomplète, normalisée.
        betainc(0.5, 2, 2)     % 0.5, par symetrie
 
     Voir aussi BETA, BETALN, GAMMAINC.
+```
+
+## `betaincinv`
+
+```
+BETAINCINV  Réciproque de la fonction bêta incomplète.
+    BETAINCINV(Y,Z,W) rend le X entre 0 et 1 tel que BETAINC(X,Z,W) = Y.
+    BETAINCINV(Y,Z,W,'upper') fait de même avec la part qui reste, de X à 1,
+    ce qui garde la précision quand Y est près de zéro.
+
+    Syntaxe
+       X = betaincinv(Y,Z,W)
+       X = betaincinv(Y,Z,W,'upper')
+
+    Exemples
+       betaincinv(0.5, 2, 2)  % 0.5
+       betaincinv(0.2, 1, 2)  % 0.1056
+       betainc(betaincinv(0.3, 4, 5), 4, 5)   % 0.3
+
+    Voir aussi BETAINC, BETA, GAMMAINCINV, BETAINV.
 ```
 
 ## `betaln`
@@ -922,6 +1042,24 @@ ERFCINV  Réciproque de la fonction d'erreur complémentaire.
     Voir aussi ERFC, ERF, ERFINV.
 ```
 
+## `erfcx`
+
+```
+ERFCX  Fonction d'erreur complémentaire, sans l'exponentielle.
+    ERFCX(X) rend exp(X^2)*erfc(X). Écrit ainsi, le produit déborde ou
+    s'annule dès que X dépasse 26 ; ERFCX garde tous ses chiffres.
+
+    Syntaxe
+       Y = erfcx(X)
+
+    Exemples
+       erfcx(5)               % 0.1107
+       erfcx(35)              % 0.0161, la ou exp(35^2)*erfc(35) vaut NaN
+       erfcx([-Inf 0 Inf])    % Inf  1  0
+
+    Voir aussi ERFC, ERF, ERFCINV, NORMCDF.
+```
+
 ## `erfinv`
 
 ```
@@ -959,6 +1097,27 @@ EXP  Exponentielle.
        y = exp(-t/tau);           % décroissance
 
     Voir aussi LOG, EXPM1, POWER, EXPM.
+```
+
+## `expint`
+
+```
+EXPINT  Exponentielle intégrale.
+    EXPINT(X) rend E1(X), l'intégrale de exp(-t)/t de X à l'infini. X est
+    réel ou complexe. La fonction est coupée le long des réels négatifs :
+    pour X > 0, EXPINT(-X) vaut -Ei(X) - i*pi, où Ei est l'autre fonction
+    que l'on nomme parfois ainsi.
+
+    Syntaxe
+       Y = expint(X)
+
+    Exemples
+       expint(1)              % 0.2194
+       expint(1+2i)           % -0.1268 - 0.0351i
+       -real(expint(-1))      % 1.8951, soit Ei(1)
+       expint(0)              % Inf
+
+    Voir aussi GAMMAINC, EXP, LOG, ERFC.
 ```
 
 ## `expm1`
@@ -1093,7 +1252,27 @@ GAMMAINC  Fonction gamma incomplète, normalisée.
        abs(gammainc(1, 1) - (1 - exp(-1))) < 1e-12   % la loi exponentielle
        abs(gammainc(2, 3) + gammainc(2, 3, 'upper') - 1) < 1e-12
 
-    Voir aussi GAMMA, GAMMALN, BETAINC, ERF.
+    Voir aussi GAMMAINCINV, GAMMA, GAMMALN, BETAINC, ERF.
+```
+
+## `gammaincinv`
+
+```
+GAMMAINCINV  Réciproque de la fonction gamma incomplète.
+    GAMMAINCINV(Y,A) rend le X tel que GAMMAINC(X,A) = Y, pour Y entre 0 et
+    1. GAMMAINCINV(Y,A,'upper') fait de même avec la part qui reste : c'est
+    ce qu'il faut pour une probabilité très petite, que 1-Y perdrait.
+
+    Syntaxe
+       X = gammaincinv(Y,A)
+       X = gammaincinv(Y,A,'upper')
+
+    Exemples
+       gammaincinv(0.5, 1)    % 0.6931, soit log(2)
+       gammaincinv(1, 2)      % Inf
+       gammaincinv(1e-20, 2, 'upper')   % 49.9832
+
+    Voir aussi GAMMAINC, GAMMA, BETAINCINV, CHI2INV.
 ```
 
 ## `gammaln`

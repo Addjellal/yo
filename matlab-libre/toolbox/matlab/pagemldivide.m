@@ -17,6 +17,10 @@ function x = pagemldivide(a, b)
 %      max(max(abs(pagemtimes(A, X) - B))) < 1e-12
 %
 %   Voir aussi PAGEMTIMES, PAGEINV, MLDIVIDE, PAGETRANSPOSE.
+    if isa(a, 'single') || isa(b, 'single')   % calcul en double, réponse en single
+        x = single(pagemldivide(double(a), double(b)));
+        return
+    end
     a = double(a);
     b = double(b);
     formesA = size(a);

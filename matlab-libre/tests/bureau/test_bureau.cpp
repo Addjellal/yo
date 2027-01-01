@@ -59,6 +59,7 @@
 #include <QTimer>
 
 #include <cmath>
+#include <clocale>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -830,6 +831,13 @@ int main(int argc, char** argv) {
     QTemporaryDir travail;
     if (travail.isValid()) QDir::setCurrent(travail.path());
     const QString dossierTravail = QDir::currentPath();
+    // Un systeme regle en francais ou en allemand, ou le separateur decimal
+    // est la virgule : QApplication l'adopte pour tout le programme.
+    for (const char* nom : {"fr_FR.UTF-8", "de_DE.UTF-8", "fr_FR", "de_DE", "French_France.1252"})
+        if (std::setlocale(LC_NUMERIC, nom)) {
+            std::printf("    separateur decimal de %s\n", nom);
+            break;
+        }
     FenetrePrincipale fenetre;
     fenetre.resize(1280, 820);
     fenetre.show();
@@ -886,6 +894,12 @@ int main(int argc, char** argv) {
              "la sortie de disp arrive dans la fenetre de commandes");
     verifier(console->toPlainText().contains(QLatin1String(">> disp(max(y))")),
              "la commande est repetee avec son invite");
+
+    // --- le point decimal, quel que soit le reglage du systeme -------------
+    envoyer(fenetre, QStringLiteral("disp([sprintf('%g', 2.5 + 0.25) '|' "
+                                    "num2str(2 * str2double('3.5')) '|'])"));
+    verifier(attendre([&] { return console->toPlainText().contains(QLatin1String("2.75|7|")); }),
+             "les nombres gardent le point decimal sur un systeme a virgule");
 
     // --- les avertissements et fprintf(2, ...) -----------------------------
     // Ils partaient dans la sortie d'erreur du programme, que personne ne lit.

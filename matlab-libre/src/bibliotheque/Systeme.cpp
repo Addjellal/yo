@@ -762,6 +762,20 @@ bool executerEtLire(const std::string& commande, std::string& texte, int& code) 
     return true;
 }
 #else
+// Lance COMMANDE avec un tube, comme popen, sans qu'une autre commande lancée
+// au même instant reçoive ce tube. La norme ne demande à popen que de fermer,
+// dans la commande, les tubes des popen précédents : sous macOS, celui qu'un
+// autre fil est en train d'ouvrir, ou de fermer, passe. Il y va des mots de
+// passe, et il ne se ferme plus tant que cette autre commande vit. Un seul
+// lancement à la fois, donc, et un tube qui ne se transmet pas ensuite.
+FILE* ouvrirTube(const std::string& commande, const char* sens) {
+    static std::mutex unALaFois;
+    const std::lock_guard<std::mutex> garde(unALaFois);
+    FILE* tube = ::popen(commande.c_str(), sens);
+    if (tube) fcntl(fileno(tube), F_SETFD, FD_CLOEXEC);
+    return tube;
+}
+
 // Ferme le tube d'une commande et rend le code de celle-ci, comme dans
 // MATLAB — non le statut brut de wait, qui vaut 256 fois le code.
 int fermerTube(FILE* tube) {
@@ -773,7 +787,7 @@ int fermerTube(FILE* tube) {
 }
 
 bool executerEtLire(const std::string& commande, std::string& texte, int& code) {
-    FILE* tube = ::popen(commande.c_str(), "r");
+    FILE* tube = ouvrirTube(commande, "r");
     if (!tube) return false;
     char morceau[4096];
     std::size_t lus;
@@ -863,7 +877,7 @@ FONCTION(fnExecuterEntree) {
 #ifdef _WIN32
     const bool lancee = executerAvecEntree(commande, texte, code);
 #else
-    FILE* tube = ::popen(commande.c_str(), "w");
+    FILE* tube = ouvrirTube(commande, "w");
     const bool lancee = tube != nullptr;
     if (lancee) {
         // Après popen : la commande hériterait sinon du masque.

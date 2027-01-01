@@ -5,8 +5,8 @@
             [--mutants 30] [--graine 1]
 
 DOSSIER contient des fichiers valides, un par format (.mat, .csv, .json,
-.slx, .pgm, .ppm, .wav, .xml, .parquet), écrits par exemple par MatLibre
-lui-même. Chacun est tronqué, ses octets changés, des plages mises à
+.slx, .pgm, .ppm, .wav, .xml, .parquet, .xlsx), écrits par exemple par
+MatLibre lui-même. Chacun est tronqué, ses octets changés, des plages mises à
 zéro ou à 0xFF — ce qui fausse les longueurs annoncées dans les en-têtes
 — puis relu par la fonction de MATLAB qui le lit, dans son propre
 processus. Une erreur est la bonne réponse ; sont signalés un plantage,
@@ -31,6 +31,7 @@ LECTEURS = {
     '.wav': "[y, fs] = audioread('{f}');",
     '.xml': "d = xmlread('{f}');",
     '.parquet': "t = parquetread('{f}');",
+    '.xlsx': "a = readcell('{f}'); writematrix(1, '{f}', 'Sheet', 'Neuve');",
 }
 
 

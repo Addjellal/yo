@@ -373,6 +373,12 @@ function [nEntrees, nSorties] = matlibre_sl_ports(bloc, type)
                                                              'none') + (lire(p, 'Action', 0) ~= 0) + ...
                        ~strcmpi(char(lire(p, 'ResetPort', 'none')), 'none');
         case 'chart'
+            diagramme = lire(p, 'Diagramme', '');
+            if ~isempty(diagramme)
+                % l'API de Stateflow : ses données et ses événements
+                [nEntrees, nSorties] = matlibre_sf_api('ports', diagramme);
+                return
+            end
             nEntrees = entier(lire(p, 'Inputs', 1));
             sorties = lire(p, 'Outputs', {'etat'});
             if ischar(sorties) || isstring(sorties)

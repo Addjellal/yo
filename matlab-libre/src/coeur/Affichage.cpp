@@ -334,7 +334,7 @@ static CaseCellule caseDeCellule(const Valeur& e, int format) {
 // dimensions et sa classe — entre accolades pour une cellule.
 static std::string resumeChamp(const Valeur& e, int format) {
     if (estMembre(e) && e.nelem() == 1) return e.champ(Interpreteur::champMembre).versTexte();
-    if (e.estCreux()) return "[" + dimsFois(e.dims) + " double]";
+    if (e.estCreux()) return "[" + dimsFois(e.dims) + " " + e.classeNom() + "]";
     if (estLigneCourte(e, 12)) return e.nelem() == 1 ? texteElement(e, 0, format) : texteLigne(e, format);
     switch (e.classe) {
         case Classe::Caractere:

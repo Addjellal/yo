@@ -108,10 +108,11 @@ physiques de MatLibre ont les leurs, non comparés ici).
 
 Le plus grave de cette mesure, car rien ne prévient :
 
-- **`.xlsx`** : `writematrix` et `writetable` écrivent du **texte CSV** sous ce
-  nom. Et un vrai classeur, lu par `readmatrix`, rend `[]`, sans erreur ;
-  `readtable` en rend une table faite des octets de l'archive.
-- **`audiowrite('a.flac', …)`** écrit un fichier WAV.
+- **`.xlsx`** : *corrigé depuis*. `writematrix` et `writetable` écrivaient du
+  **texte CSV** sous ce nom, et `readmatrix` rendait `[]` d'un vrai classeur.
+  Les classeurs sont maintenant lus et écrits.
+- **`audiowrite('a.flac', …)`** : *refusé depuis* par une erreur. Il écrivait un
+  fichier WAV ; le format FLAC lui-même reste à faire.
 - **`save('a.mat', 'x', '-v7.3')`** écrit un fichier de niveau 5, que MATLAB lit,
   mais qui n'est pas ce qui était demandé.
 

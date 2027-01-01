@@ -48,4 +48,7 @@ function X = sylvester(A, B, C)
     if reel
         X = real(X);
     end
+    if isa(A, 'single') || isa(B, 'single') || isa(C, 'single')
+        X = single(X);
+    end
 end

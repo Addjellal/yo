@@ -4194,6 +4194,12 @@ function V = pasGraphe(T, k, V, p, e, t)
         if isempty(etat.contexte)
             etat.contexte = struct();
         end
+        if isfield(G, 'api') && ~isempty(G.api) && G.api.depart
+            % ExecuteAtInitialization : il entre dans ses états avant le
+            % premier pas, qui peut alors franchir une transition
+            etat.contexte.sf_t = t;
+            [etat.courant, etat.contexte] = sfstep(G.machine, '', etat.contexte, []);
+        end
     end
     if t > etat.t
         nIn = T.P(p);
@@ -4213,6 +4219,21 @@ function V = pasGraphe(T, k, V, p, e, t)
         if isstruct(etat.contexte)
             etat.contexte.sf_t = t;   % pour la logique temporelle en secondes
         end
+        api = [];
+        if isfield(G, 'api')
+            api = G.api;
+        end
+        if ~isempty(api)
+            % les données d'entrée, par leur nom
+            lues = u;
+            if nIn == 1
+                lues = {u};
+            end
+            for j = 1:nIn
+                etat.contexte.(api.entrees{j}) = lues{j};
+            end
+            u = [];
+        end
         % Les événements d'entrée qui surviennent à cet instant : sans
         % événement d'entrée, le diagramme calcule à chaque pas.
         reveils = {''};
@@ -4229,7 +4250,19 @@ function V = pasGraphe(T, k, V, p, e, t)
                     etat.contexte.sf_evenement = reveils{r};
                 end
             end
+            if ~isempty(api) && api.reinitialiser
+                for nom = api.sorties
+                    etat.contexte.(nom{1}) = G.initial.(nom{1});
+                end
+            end
             [etat.courant, etat.contexte] = sfstep(G.machine, etat.courant, etat.contexte, u);
+            if ~isempty(api)
+                % une donnée garde son type
+                for nom = fieldnames(api.types).'
+                    etat.contexte.(nom{1}) = matlibre_sf_typer(etat.contexte.(nom{1}), ...
+                                                               api.types.(nom{1}));
+                end
+            end
             if isstruct(etat.contexte)
                 if isfield(etat.contexte, 'sf_emis')
                     emis = [emis, etat.contexte.sf_emis]; %#ok<AGROW>

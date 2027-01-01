@@ -2292,7 +2292,7 @@ void enregistrerOptimisation(Interpreteur& it) {
     it.enregistrer("deval", fnDeval, "optimisation", "deval  Evalue une solution d'EDO.");
     it.enregistrer("optimset", fnOptimset, "optimisation", "optimset  Options d'optimisation.");
     it.enregistrer("optimget", fnOptimget, "optimisation", "optimget  Lit une option.");
-    it.enregistrer("lsqnonneg", fnLsqnonneg, "optimisation",
+    it.enregistrer("lsqnonneg", suitSimple<fnLsqnonneg, 2, 24>, "optimisation",
                    "lsqnonneg  Moindres carres a coefficients positifs.");
 }
 

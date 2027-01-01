@@ -28,6 +28,7 @@ function [V, D] = eigs(A, k, choix)
 %      norm(A * V - V * D) < 1e-12
 %
 %   Voir aussi EIG, SVDS, NORMEST, CONDEST.
+    simple = isa(A, 'single');      % calcul en double, réponse en single
     A = double(A);
     n = size(A, 1);
     if nargin < 2 || isempty(k), k = min(6, n); end
@@ -49,5 +50,7 @@ function [V, D] = eigs(A, k, choix)
     else
         V = vecteurs(:, ordre);
         D = diag(lambda(ordre));
+        if simple, D = single(D); end
     end
+    if simple, V = single(V); end
 end
