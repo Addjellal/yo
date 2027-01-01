@@ -627,6 +627,16 @@ assert(isequal(cell2mat(fetchOutputs(tous)), [51 51 51 51]), 'parfevalOnAll');
 assert(temoin.n == 0, 'la mort d''une copie n''atteint pas l''appelant');
 rmpath(dossierObjets);
 
+%% -------------------------------------------- ce que l'appelant retrouve
+% Une variable persistante le reste, que la boucle ou le bloc la lise,
+% l'ecrive ou s'en serve comme temporaire.
+delete(gcp('nocreate'));
+parpool(1);
+for mode = 1:5
+    souvenir(mode);
+    assert(isequal(souvenir(mode), [2 2]), 'persistante, mode %d', mode);
+end
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
 
@@ -636,6 +646,42 @@ end
 
 function r = recursionParallele(n)
     r = recursionParallele(n + 1);
+end
+
+function r = souvenir(mode)
+    persistent cache n
+    if isempty(cache) || ~isKey(cache, sprintf('mode%d', mode))
+        cache = containers.Map({sprintf('mode%d', mode)}, {0});
+        n = 0;
+    end
+    switch mode
+        case 1
+            parfor k = 1:1
+                v = cache.Count;
+            end
+        case 2
+            spmd
+                v = cache.Count;
+            end
+        case 3
+            parfor k = 1:1
+                n = 7;
+            end
+        case 4
+            parfor k = 1:1
+                cache = containers.Map;
+            end
+        case 5
+            avant = n;
+            parfor k = 1:2
+                n = n + k;
+            end
+            assert(n == avant + 3, 'une persistante en reduction');
+            n = avant;
+    end
+    n = n + 1;
+    cache(sprintf('mode%d', mode)) = cache(sprintf('mode%d', mode)) + 1;
+    r = [n, cache(sprintf('mode%d', mode))];
 end
 
 function r = oublierVoisin(o)

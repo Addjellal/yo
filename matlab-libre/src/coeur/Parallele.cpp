@@ -705,7 +705,10 @@ void OuvrierSurPlace::retenir(const std::string& nom) {
     Avant avant;
     avant.existe = it_.existeVariable(nom);
     if (avant.existe) avant.valeur = it_.lireVariable(nom);
-    avant.globale = it_.portee().globales.count(nom) > 0;
+    const Portee& p = it_.portee();
+    avant.globale = p.globales.count(nom) > 0;
+    const auto lien = p.liensPersistants.find(nom);
+    if (lien != p.liensPersistants.end()) avant.persistante = lien->second;
     avant_.emplace(nom, std::move(avant));
 }
 
@@ -747,7 +750,10 @@ void OuvrierSurPlace::reussir(const std::vector<Valeur>& iterations) {
 OuvrierSurPlace::~OuvrierSurPlace() {
     for (auto& a : avant_) {
         it_.effacerVariable(a.first);
+        // effacerVariable a coupé ces liens, sans toucher à ce qu'ils désignent.
         if (a.second.globale) it_.portee().globales.insert(a.first);
+        if (!a.second.persistante.empty())
+            it_.portee().liensPersistants[a.first] = a.second.persistante;
         if (a.second.existe) it_.ecrireVariable(a.first, std::move(a.second.valeur));
     }
     // Ce que le corps a créé se détruit pendant que les copies qu'il désigne

@@ -77,6 +77,7 @@ public:
 private:
     struct Avant {
         bool existe = false, globale = false;
+        std::string persistante;   // ce que la variable désigne, si elle l'est
         Valeur valeur;
     };
     void retenir(const std::string& nom);
