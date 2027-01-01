@@ -127,6 +127,16 @@ A = [-2 1 0; 0 -2 5; 0 0 3];
 assert(pres(expm(logm(A)), A));
 assert(pres(logm([-1 0; 0 2]), diag([1i*pi log(2)])));
 
+% Les vecteurs propres d'une matrice défective en sont quand même, et deux
+% valeurs propres voisines d'une matrice normale gardent leur écart (le code
+% d'algèbre écrit à la main, sans LAPACK, perdait l'un et l'autre).
+A = [-11+19i -9-40i; -8+6i 3-19i];
+[V, D] = eig(A);
+assert(norm(A*V - V*D) < 1e-6 * norm(A));
+M = [1 0 2; 1 1 2; 0 1 1];
+l = eig(M * blkdiag([-5 2^-20; -2^-20 -5], 3) / M);
+assert(abs(max(imag(l)) - 2^-20) < 1e-3 * 2^-20);
+
 % « The result is of type single » quand un opérande l'est (page
 % « Floating-Point Numbers ») : un complexe aussi, et le produit de matrices.
 x = single(0.1+2i);

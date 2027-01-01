@@ -13,6 +13,8 @@ namespace matlibre {
 
 using cplx = std::complex<double>;
 
+static const double PRECISION = 2.220446049250313e-16;
+
 // --------------------------------------------------------------- matrices
 
 template <class T>
@@ -1287,8 +1289,10 @@ static bool qrValeursPropres(Mat<double> H, std::vector<cplx>& valeurs) {
         if (bas == haut - 1) {
             double a = H(haut - 1, haut - 1), b = H(haut - 1, haut);
             double c = H(haut, haut - 1), d = H(haut, haut);
-            double tr = a + d, det = a * d - b * c;
-            double disc = tr * tr / 4 - det;
+            // Non tr^2/4 - det, qui perd la moitié des chiffres de l'écart
+            // entre deux valeurs propres voisines.
+            double tr = a + d, ecart = (a - d) / 2;
+            double disc = ecart * ecart + b * c;
             if (disc >= 0) {
                 double r = std::sqrt(disc);
                 valeurs[(std::size_t)(haut - 1)] = cplx(tr / 2 + r, 0);
@@ -1590,14 +1594,25 @@ void valeursPropres(const Valeur& a, Valeur& valeurs, Valeur* vecteurs) {
         int signe;
         Mat<cplx> lu = M;
         luInterne(lu, perm, signe);
+        // Un pivot nul dit que MU est une valeur propre à l'arrondi près : il
+        // prend la taille d'un arrondi, et la direction cherchée domine aussitôt.
+        double taille = 0;
+        for (const cplx& e : M.a) taille = std::max(taille, std::abs(e));
+        for (int i = 0; i < n; ++i)
+            if (std::abs(lu(i, i)) < PRECISION * taille) lu(i, i) = PRECISION * taille;
         Mat<cplx> x(n, 1);
         for (int i = 0; i < n; ++i) x(i, 0) = cplx(1.0 / std::sqrt((double)n), 0);
+        double croissance = 0;
         for (int it = 0; it < 12; ++it) {
             Mat<cplx> y = resoudreLU(lu, perm, x);
             double norme = 0;
             for (int i = 0; i < n; ++i) norme += std::norm(y(i, 0));
             norme = std::sqrt(norme);
             if (!std::isfinite(norme) || norme == 0) break;
+            // Le résidu d'un vecteur est l'inverse de sa croissance. D'une
+            // matrice défective, les tours suivants peuvent la faire tomber.
+            if (norme < croissance / 10) break;
+            croissance = std::max(croissance, norme);
             for (int i = 0; i < n; ++i) y(i, 0) /= norme;
             x = y;
         }
