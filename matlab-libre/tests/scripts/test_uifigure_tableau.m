@@ -216,6 +216,17 @@ assert(isequal(r.DisplayData(:, 2), {'a'; 'b'; 'c'}));
 geste(r, 'sort', 1);
 assert(isequal(r.DisplayData(:, 1), {1; 3; []}));
 
+% Triée puis corrigée en deux sortes, une colonne rend encore l'ordre de Data.
+r.ColumnEditable = true;
+r.Data = {3; []; 1};
+geste(r, 'sort', 1);
+geste(r, 'edit', [2 1], 'cinq');
+assert(ischar(r.Data{2}) && isequal(r.DisplayData, r.Data([3 1 2])));
+geste(r, 'sort', 1);
+assert(isequal(r.DisplayData, r.Data));
+geste(r, 'sort', 1);                               % et ne se trie plus
+assert(isequal(r.DisplayData, r.Data));
+
 % Une table : ses lignes nommées, ses dates, ses catégories, ses logiques.
 T = table([2; 1; 3], datetime(2024, [3; 1; 2], 1), categorical({'b'; 'c'; 'a'}), ...
           [true; false; true], [1 2; 3 4; 5 6], ["x"; "w"; "v"], ...
@@ -262,6 +273,17 @@ geste(d, 'rearrange', [9 1]);
 assert(vu.DisplayIndices(1) == 1);                 % rien ne part
 geste(d, 'rearrange', [2 1]);
 assert(isequal(d.DisplayData(1, :), [3 5 7]));
+% Une colonne ou une ligne sans nom garde sa place parmi les noms.
+d = uitable(f, 'Data', magic(3), 'ColumnName', {'A', 'B'}, 'RowName', {'u'; 'v'}, ...
+            'ColumnRearrangeable', 'on', 'ColumnSortable', true, ...
+            'DisplayDataChangedFcn', @retenir);
+geste(d, 'rearrange', [3 1]);
+assert(isequal(vu.DisplayColumnName, {''; 'A'; 'B'}));
+geste(d, 'sort', 3);                               % [6; 7; 2]
+assert(isequal(vu.DisplayRowName, {''; 'u'; 'v'}));
+d.RowName = {'u', 'v', 'w', 'x'};
+geste(d, 'sort', 3);
+assert(isequal(vu.DisplayRowName, {'v'; 'u'; 'w'; 'x'}));
 
 % --- ce qui se refuse ---------------------------------------------------------------
 assert(refuse(@() set(v, 'ColumnFormat', {'nimporte'})));

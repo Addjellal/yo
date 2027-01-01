@@ -676,6 +676,9 @@ struct ColonneTableau {
     std::vector<std::string> choix;   // les éléments d'un menu
     bool modifiable = false;
     bool triable = false;   // ColumnSortable, et des données d'une seule sorte
+    // Triée, puis corrigée en données de deux sortes : ses flèches restent,
+    // et ne font plus que rendre l'ordre de Data.
+    bool melangee = false;
     // 'a' (auto), 'f' (fit), 'x' (une part de la place libre), 'p' (pixels).
     char largeur = 'a';
     double taille = 0;

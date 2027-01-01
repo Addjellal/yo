@@ -221,6 +221,13 @@ void EntetesApp::mousePressEvent(QMouseEvent* e) {
     if (pressee_ < 0) QHeaderView::mousePressEvent(e);
 }
 
+// Deux clics vite sur les flèches trient deux fois.
+void EntetesApp::mouseDoubleClickEvent(QMouseEvent* e) {
+    const QPoint ou = e->position().toPoint();
+    if (fleches(logicalIndexAt(ou)).contains(ou)) mousePressEvent(e);
+    else QHeaderView::mouseDoubleClickEvent(e);
+}
+
 void EntetesApp::mouseReleaseEvent(QMouseEvent* e) {
     const int j = pressee_;
     pressee_ = -1;

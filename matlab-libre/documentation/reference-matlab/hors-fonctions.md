@@ -1219,7 +1219,9 @@ suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne di
     une cellule se trie si elle n'a que des nombres, ou que des textes, et
     `[]` y compte pour `NaN`. Une variable de table à plusieurs colonnes ne
     se trie pas ;
-  - une correction dans la colonne triée laisse la ligne où elle est, et
+  - une correction dans la colonne triée laisse la ligne où elle est (si la
+    colonne n'est plus d'une seule sorte, ses flèches rendent l'ordre de
+    `Data`, puis s'en vont), et
     écrire `Data` par programme défait le tri et les déplacements : la page
     ne parle d'aucun des deux ;
   - un nom suit sa ligne ou sa colonne ; avec `'numbered'`, les numéros

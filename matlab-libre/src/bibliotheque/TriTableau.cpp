@@ -46,10 +46,13 @@ Valeur nomsVus(Interpreteur& it, const Figure& f, const Controle& c, const char*
     lireTableau(it, f, c, nom, noms);
     if (ordre.empty() || noms.estTexte() || noms.estVide()) return noms;
     const auto textes = textesDe(it, noms, nom);
+    // Sans nom, une colonne en a un vide ; les noms de trop restent à la fin.
     std::vector<Valeur> vus;
     for (int r : ordre)
-        if ((std::size_t)r <= textes.size())
-            vus.push_back(Valeur::texte(textes[(std::size_t)r - 1]));
+        vus.push_back(Valeur::texte((std::size_t)r <= textes.size()
+                                        ? textes[(std::size_t)r - 1] : std::string()));
+    for (std::size_t k = ordre.size(); k < textes.size(); ++k)
+        vus.push_back(Valeur::texte(textes[k]));
     Valeur v = Valeur::celluleDims({(int)vus.size(), 1});
     for (std::size_t k = 0; k < vus.size(); ++k) v.cellules[k] = vus[k];
     return v;
@@ -117,12 +120,18 @@ void reglerTri(Interpreteur& it, Figure& f, int identifiant) {
         c = trouverControle(f, identifiant);
         if (!c) return;
         if (!r.empty()) possibles.assign(r[0].re.begin(), r[0].re.end());
-        for (std::size_t j = 0; j < possibles.size(); ++j)
-            if (d.nelem() != 1 && (j >= d.re.size() || d.re[j] == 0)) possibles[j] = 0;
+        for (std::size_t j = 0; j < possibles.size() && j < c->app.colonnesTableur.size(); ++j) {
+            ColonneTableau& col = c->app.colonnesTableur[j];
+            const bool permise = d.nelem() == 1 || (j < d.re.size() && d.re[j] != 0);
+            col.melangee = permise && possibles[j] == 0 && c->app.colonneTriee == (int)j + 1;
+            possibles[j] = permise && (possibles[j] != 0 || col.melangee);
+        }
     }
     auto& colonnes = c->app.colonnesTableur;
-    for (std::size_t j = 0; j < colonnes.size(); ++j)
+    for (std::size_t j = 0; j < colonnes.size(); ++j) {
         colonnes[j].triable = j < possibles.size() && possibles[j] != 0;
+        colonnes[j].melangee = colonnes[j].triable && colonnes[j].melangee;
+    }
 }
 
 void direVueChangee(Interpreteur& it, const std::shared_ptr<Figure>& f, int identifiant,
@@ -164,8 +173,10 @@ void trierTableau(Interpreteur& it, const std::shared_ptr<Figure>& f, int identi
     lireTableau(it, *f, *c, "DisplaySelection", avant);
     // Croissant, décroissant, puis comme dans Data.
     const bool meme = c->app.colonneTriee == (int)j;
+    const int triee = c->app.colonneTriee;
+    const bool melangee = triee >= 1 && c->app.colonnesTableur[(std::size_t)triee - 1].melangee;
     std::vector<int> ordre;
-    if (meme && c->app.triDescendant) {
+    if (meme && (c->app.triDescendant || melangee)) {
         c->app.colonneTriee = 0;
     } else {
         auto r = it.appeler("matlibre_tableau_ordre",
@@ -177,6 +188,7 @@ void trierTableau(Interpreteur& it, const std::shared_ptr<Figure>& f, int identi
         c->app.triDescendant = meme;
     }
     c->app.ordreLignes = naturel(ordre) ? std::vector<int>{} : ordre;
+    if (melangee) reglerTri(it, *f, identifiant);   // elle ne se trie plus
     direVueChangee(it, f, identifiant, "sort", j, avant);
 }
 

@@ -210,6 +210,12 @@ int main(int argc, char** argv) {
     b.verifier(b.ecrit("\n<sort 2 1>") && Banc::attendre([&] {
                    return r->item(0, 0)->text() == "Carl";
                }), "un second clic trie en decroissant");
+    // Deux clics vite : Qt donne le second comme un double-clic.
+    const QPointF fleches(h->fleches(0).center());
+    Banc::doubleCliquer(h->viewport(), fleches);
+    b.verifier(Banc::attendre([&] { return b.fois("<sort 1 2>") == 2; }) &&
+                   Banc::attendre([&] { return r->item(0, 0)->text() == "Dora"; }),
+               "deux clics vite trient deux fois");
     b.envoyer("r.Data = r.Data([4 3], :);");
     b.verifier(Banc::attendre([&] {
                    return r->rowCount() == 2 && r->item(0, 0)->text() == "Dora" &&
