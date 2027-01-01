@@ -351,6 +351,56 @@ refus(@() RandStream('inconnu'), 'MATLAB:RandStream:UnknownRNGType');
 refus(@() RandStream.create('mt19937ar', 'NumStreams', 3), ...
       'MATLAB:RandStream:create:MultipleStreamsNotSupported');
 
+%% daspect, pbaspect
+f = figure('Visible', 'off');
+[x, y] = meshgrid(-2:0.2:2);
+surf(x, y, x .* exp(-x .^ 2 - y .^ 2));
+zlim([-0.5 0.5]);
+assert(pres(daspect, [4 4 1], 1e-14) && strcmp(daspect('mode'), 'auto'));
+daspect([1 2 2]);
+assert(isequal(get(gca, 'DataAspectRatio'), [1 2 2]) && strcmp(daspect('mode'), 'manual'));
+% Les longueurs des axes suivent : 4/1, 4/2 et 1/2.
+assert(pres(pbaspect, [1 0.5 0.125], 1e-14) && strcmp(pbaspect('mode'), 'auto'));
+daspect auto
+pbaspect([2 1 1]);
+assert(isequal(pbaspect, [2 1 1]) && pres(daspect, [2 4 1], 1e-14));
+plot(1:10);
+axis equal
+assert(isequal(daspect, [1 1 1]) && strcmp(get(gca, 'DataAspectRatioMode'), 'manual'));
+axis square
+assert(strcmp(daspect('mode'), 'auto') && strcmp(pbaspect('mode'), 'manual'));
+axis normal
+assert(strcmp(pbaspect('mode'), 'auto'));
+pbaspect(gca, 'manual');
+assert(strcmp(get(gca, 'PlotBoxAspectRatioMode'), 'manual') && isequal(pbaspect, [1 1 1]));
+refus(@() daspect([1 0 1]), 'MATLAB:daspect:InvalidAspectRatio');
+refus(@() pbaspect('large'), 'MATLAB:pbaspect:InvalidMode');
+close(f);
+
+%% polarhistogram
+f = figure('Visible', 'off');
+theta = [0.1 1.1 5.4 3.4 2.3 4.5 3.2 3.4 5.6 2.3 2.1 3.5 0.6 6.1];
+h = polarhistogram([theta NaN Inf], 6);
+assert(isequal(h.Values, [2 1 3 4 1 3]) && pres(h.BinEdges, (0:6) * pi / 3, 1e-14));
+assert(numel(findobj(gca, 'Type', 'patch')) == 6);
+h.Normalization = 'pdf';
+assert(abs(sum(h.Values .* diff(h.BinEdges)) - 1) < 1e-14);
+h.DisplayStyle = 'stairs';
+assert(isempty(findobj(gca, 'Type', 'patch')));
+% L'exemple de la page : memes tirages, memes effectifs.
+rng(0);
+theta = atan2(rand(100000, 1) - 0.5, 2 * (rand(100000, 1) - 0.5));
+h = polarhistogram(theta, 25, 'FaceColor', 'red', 'FaceAlpha', 0.3);
+assert(isequal(h.Values([1:5 25]), [6232 7236 4699 2717 1908 6363]));
+assert(isequal(h.BinLimits, [-pi pi]) && abs(h.BinWidth - 2 * pi / 25) < 1e-14);
+assert(isequal(get(findobj(gca, 'Type', 'patch', 'Tag', ''), 'FaceAlpha'), repmat({0.3}, 24, 1)));
+h = polarhistogram([-0.1 0.2 7], [0 0.5 1 1.5 2] * pi);
+assert(isequal(h.Values, [2 0 0 1]));
+h = polarhistogram('BinEdges', [0 pi/3 pi 3*pi/2 2*pi], 'BinCounts', [5 3 4 6]);
+assert(isequal(h.Values, [5 3 4 6]) && strcmp(h.BinWidth, 'nonuniform'));
+refus(@() polarhistogram(1, [0 7]), 'MATLAB:polarhistogram:InvalidEdges');
+close(f);
+
 disp('fonctions courantes : toutes les verifications passent');
 
 function refus(action, identifiant)

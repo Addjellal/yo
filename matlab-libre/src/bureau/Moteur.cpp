@@ -218,7 +218,11 @@ std::uint64_t empreinteFigure(const Figure& f) {
         h = melanger(h, (std::uint64_t)a->logX);
         h = melanger(h, (std::uint64_t)a->logY);
         h = melanger(h, (std::uint64_t)a->boite);
-        h = melanger(h, (std::uint64_t)a->proportions);
+        h = melanger(h, (std::uint64_t)a->donneesManuelles * 2 + (std::uint64_t)a->boiteManuelle);
+        for (int k = 0; k < 3; ++k) {
+            h = melanger(h, std::hash<double>{}(a->rapportDonnees[k]));
+            h = melanger(h, std::hash<double>{}(a->rapportBoite[k]));
+        }
         h = melangerReels(h, std::vector<double>(a->marges, a->marges + 4));
         h = melanger(h, (std::uint64_t)a->position);
         h = melanger(h, (std::uint64_t)a->positionFin);

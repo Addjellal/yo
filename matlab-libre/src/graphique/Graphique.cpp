@@ -1003,42 +1003,58 @@ void etendueDonnees(const Axes& a, double& xmin, double& xmax, double& ymin, dou
     if (!(ymax > ymin)) { ymin -= 0.5; ymax += 0.5; }
 }
 
+void demiBoite(const Axes& a, const double etendues[3], double demi[3]) {
+    for (int k = 0; k < 3; ++k) demi[k] = 0.5;
+    if (!a.donneesManuelles && !a.boiteManuelle) return;
+    // Les deux fixés, c'est la longueur des unités qui l'emporte.
+    double longueur[3], plusGrande = 0;
+    for (int k = 0; k < 3; ++k) {
+        longueur[k] = a.donneesManuelles ? etendues[k] / a.rapportDonnees[k] : a.rapportBoite[k];
+        plusGrande = std::max(plusGrande, longueur[k]);
+    }
+    for (int k = 0; k < 3; ++k)
+        demi[k] = plusGrande > 0 ? 0.5 * longueur[k] / plusGrande : 0.5;
+}
+
 void appliquerProportions(const Axes& a, int& gauche, int& droite, int& haut, int& bas,
                           double& xmin, double& xmax, double& ymin, double& ymax) {
-    if (a.proportions == Axes::Proportions::Auto) return;
-    if (a.proportions == Axes::Proportions::Carre) {
-        int cote = std::min(droite - gauche, bas - haut);
+    if (a.boiteManuelle) {
+        const double bx = a.rapportBoite[0], by = a.rapportBoite[1];
+        const double unite = std::min((droite - gauche) / bx, (bas - haut) / by);
+        const int l = (int)std::lround(unite * bx), h = (int)std::lround(unite * by);
         int centreX = (gauche + droite) / 2, centreY = (haut + bas) / 2;
-        gauche = centreX - cote / 2;
-        droite = gauche + cote;
-        haut = centreY - cote / 2;
-        bas = haut + cote;
-        return;
+        gauche = centreX - l / 2;
+        droite = gauche + l;
+        haut = centreY - h / 2;
+        bas = haut + h;
     }
+    if (!a.donneesManuelles) return;
     double largeur = droite - gauche, hauteur = bas - haut;
     if (largeur <= 0 || hauteur <= 0) return;
-    double echelle = std::max((xmax - xmin) / largeur, (ymax - ymin) / hauteur);
+    // [1 2 3] : une unité de x est aussi longue que deux unités de y.
+    const double dx = a.rapportDonnees[0], dy = a.rapportDonnees[1];
+    double echelle = std::max((xmax - xmin) / (dx * largeur), (ymax - ymin) / (dy * hauteur));
     if (!(echelle > 0)) return;
     // L'axe qui a de la place, comme dans MATLAB : ses bornes s'élargissent
     // si elles sont automatiques ; si on les a fixées (« axis image »,
     // xlim, ylim), elles restent, et c'est la boîte qui se resserre.
     if (a.limitesManuellesX) {
-        int utile = (int)std::lround((xmax - xmin) / echelle);
+        int utile = (int)std::lround((xmax - xmin) / (echelle * dx));
         int centre = (gauche + droite) / 2;
         gauche = centre - utile / 2;
         droite = gauche + utile;
     } else {
-        double cx = (xmin + xmax) / 2, demiX = echelle * largeur / 2;
+        double cx = (xmin + xmax) / 2, demiX = echelle * dx * largeur / 2;
         xmin = cx - demiX;
         xmax = cx + demiX;
     }
     if (a.limitesManuellesY) {
-        int utile = (int)std::lround((ymax - ymin) / echelle);
+        int utile = (int)std::lround((ymax - ymin) / (echelle * dy));
         int centre = (haut + bas) / 2;
         haut = centre - utile / 2;
         bas = haut + utile;
     } else {
-        double cy = (ymin + ymax) / 2, demiY = echelle * hauteur / 2;
+        double cy = (ymin + ymax) / 2, demiY = echelle * dy * hauteur / 2;
         ymin = cy - demiY;
         ymax = cy + demiY;
     }

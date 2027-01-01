@@ -89,6 +89,10 @@
 %   extract       - Parties d'un texte qui répondent à un motif
 %   isStringScalar, convertCharsToStrings, convertStringsToChars - Textes
 %
+% Axes et histogrammes
+%   daspect, pbaspect - Longueurs relatives des unités et des axes
+%   polarhistogram - Histogramme d'angles, en secteurs
+%
 % Hasard
 %   RandStream    - Flux de nombres aléatoires, à part du flux global
 %

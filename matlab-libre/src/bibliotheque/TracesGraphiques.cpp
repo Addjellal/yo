@@ -2321,13 +2321,13 @@ FONCTION(fnAxis) {
             a->ymax = ymax;
             a->limitesManuellesX = true;
             a->limitesManuellesY = true;
-            if (s == "image") a->proportions = Axes::Proportions::Egales;
+            if (s == "image") a->proportionner(true, false);
         } else if (s == "equal") {
-            a->proportions = Axes::Proportions::Egales;
+            a->proportionner(true, false);
         } else if (s == "square") {
-            a->proportions = Axes::Proportions::Carre;
+            a->proportionner(false, true);
         } else if (s == "normal") {
-            a->proportions = Axes::Proportions::Auto;
+            a->proportionner(false, false);
         } else if (s == "xy") {
             a->yInverse = false;
         } else if (s == "ij") {

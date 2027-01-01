@@ -349,6 +349,29 @@ void figerPlace(Axes& a, const Figure& f, bool boite) {
         }
 }
 
+// DataAspectRatio et PlotBoxAspectRatio : le rapport fixé, sinon celui que
+// donnent les bornes et l'autre rapport. « surf » de x et y entre -2 et 2 et
+// de z entre -0.5 et 0.5 rend [4 4 1] (page daspect).
+static void rapportsAffiches(const Axes& a, bool donnees, double r[3]) {
+    if (donnees ? a.donneesManuelles : a.boiteManuelle) {
+        std::copy(donnees ? a.rapportDonnees : a.rapportBoite,
+                  (donnees ? a.rapportDonnees : a.rapportBoite) + 3, r);
+        return;
+    }
+    double b[3][2];
+    limitesAxe(a, b[0][0], b[0][1], b[1][0], b[1][1]);
+    limitesAxeZ(a, b[2][0], b[2][1]);
+    double petit = INFINITY, grand = 0;
+    for (int k = 0; k < 3; ++k) {
+        const double e = b[k][1] - b[k][0];
+        r[k] = donnees ? e / a.rapportBoite[k] : (a.donneesManuelles ? e / a.rapportDonnees[k] : 1);
+        petit = std::min(petit, r[k]);
+        grand = std::max(grand, r[k]);
+    }
+    const double unite = donnees ? petit : grand;
+    for (int k = 0; k < 3; ++k) r[k] = unite > 0 ? r[k] / unite : 1;
+}
+
 bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
                 const Valeur& v) {
     {
@@ -428,6 +451,36 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         a->zmin = b[0];
         a->zmax = b[1];
         a->limitesManuellesZ = true;
+        return true;
+    }
+    if (memeNom(nom, "DataAspectRatio") || memeNom(nom, "PlotBoxAspectRatio")) {
+        auto r = versVecteur(v);
+        bool bon = r.size() == 3;
+        for (double x : r) bon = bon && x > 0 && std::isfinite(x);
+        if (!bon)
+            erreur("MATLAB:hg:shaped_arrays",
+                   "Error setting property '" + nom +
+                       "' of class 'Axes'. Value must be a 1x3 vector of positive values.");
+        const bool donnees = memeNom(nom, "DataAspectRatio");
+        for (std::size_t k = 0; k < 3; ++k)
+            (donnees ? a->rapportDonnees : a->rapportBoite)[k] = r[k];
+        (donnees ? a->donneesManuelles : a->boiteManuelle) = true;
+        return true;
+    }
+    if (memeNom(nom, "DataAspectRatioMode") || memeNom(nom, "PlotBoxAspectRatioMode")) {
+        std::string mode = v.versTexte();
+        for (auto& c : mode) c = (char)std::tolower((unsigned char)c);
+        if (mode != "auto" && mode != "manual")
+            erreur("MATLAB:datatypes:InvalidEnumValueFor",
+                   "Error setting property '" + nom + "'. Value must be one of: 'auto', 'manual'.");
+        // 'manual' garde le rapport montré.
+        const bool donnees = memeNom(nom, "DataAspectRatioMode");
+        if (mode == "manual") {
+            double r[3];
+            rapportsAffiches(*a, donnees, r);
+            std::copy(r, r + 3, donnees ? a->rapportDonnees : a->rapportBoite);
+        }
+        (donnees ? a->donneesManuelles : a->boiteManuelle) = mode == "manual";
         return true;
     }
     if (memeNom(nom, "XLimMode") || memeNom(nom, "YLimMode") || memeNom(nom, "ZLimMode")) {
@@ -1486,6 +1539,18 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     }
     if (memeNom(nom, "Color")) { sortie = couleurLue(a->fond); return true; }
     if (lireGraduations(*a, coteDe(*a, p) == 1 ? 'd' : 'y', nom, sortie)) return true;
+    if (memeNom(nom, "DataAspectRatio") || memeNom(nom, "PlotBoxAspectRatio")) {
+        double r[3];
+        rapportsAffiches(*a, memeNom(nom, "DataAspectRatio"), r);
+        sortie = Valeur::ligne({r[0], r[1], r[2]});
+        return true;
+    }
+    if (memeNom(nom, "DataAspectRatioMode") || memeNom(nom, "PlotBoxAspectRatioMode")) {
+        const bool manuel =
+            memeNom(nom, "DataAspectRatioMode") ? a->donneesManuelles : a->boiteManuelle;
+        sortie = Valeur::texte(manuel ? "manual" : "auto");
+        return true;
+    }
     if (memeNom(nom, "XLimMode") || memeNom(nom, "YLimMode") || memeNom(nom, "ZLimMode")) {
         const bool manuel = memeNom(nom, "XLimMode")   ? a->limitesManuellesX
                             : memeNom(nom, "ZLimMode") ? a->limitesManuellesZ
