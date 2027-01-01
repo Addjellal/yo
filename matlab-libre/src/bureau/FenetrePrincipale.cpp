@@ -190,6 +190,15 @@ FenetrePrincipale::FenetrePrincipale() {
             if (FenetreFigure* f = fenetresFigures_.value(boite.first, nullptr))
                 f->controles()->suivreProgres(boite.second);
     });
+    connect(moteur_, &Moteur::focusDemande, this, [this](int figure, int controle) {
+        FenetreFigure* f = fenetresFigures_.value(figure, nullptr);
+        if (!f) return;
+        // « The figure containing the component is displayed on top of all other
+        // figures » (page focus).
+        f->raise();
+        f->activateWindow();
+        f->controles()->donnerFocus(controle);
+    });
     connect(moteur_, &Moteur::dossierChange, this, &FenetrePrincipale::surDossier);
     connect(moteur_, &Moteur::nomsConnus, this,
             [this](const QStringList& noms) { nomsConnus_ = noms; });

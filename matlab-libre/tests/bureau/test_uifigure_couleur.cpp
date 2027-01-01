@@ -1,4 +1,4 @@
-// test_uifigure_couleur.cpp — « uicolorpicker » au bureau, sans
+// test_uifigure_couleur.cpp — « uicolorpicker » et « focus » au bureau, sans
 // ecran : le bouton, son nuancier, les couleurs toutes faites, le degrade, le
 // clavier.
 #include <cmath>
@@ -98,7 +98,12 @@ int main(int argc, char** argv) {
     auto* eteint = qobject_cast<CouleurApp*>(Banc::widget(f, "eteint"));
     if (eteint) Banc::cliquer(eteint, {10, 10});
     b.verifier(eteint && !eteint->nuancier()->isVisible(), "inactif, il ne se deplie pas");
-    b.envoyer("c.Value = [0.5 0.5 0.5]; c.Enable = 'off';");
+    b.envoyer("c.Value = [0.5 0.5 0.5]; c.Enable = 'off'; focus(champ)");
     b.verifier(attend(QColor(128, 128, 128)), "la couleur que donne le programme se montre");
+    // Sans ecran, la fenetre active est celle que Qt dit telle.
+    b.verifier(Banc::attendre([&] {
+                   return f->focusWidget() == Banc::widget(f, "champ");
+               }),
+               "focus donne le clavier au champ");
     return b.conclure("uicolorpicker au bureau");
 }

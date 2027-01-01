@@ -733,6 +733,12 @@ void CoucheControles::suivreProgres(const Controle& c) {
     static_cast<BoiteApp*>(e->second.widget.data())->placer();
 }
 
+void CoucheControles::donnerFocus(int controle) {
+    const auto e = entrees_.find(controle);
+    if (e != entrees_.end() && e->second.widget)
+        e->second.widget->setFocus(Qt::OtherFocusReason);
+}
+
 // Un widget qui s'en va sort de la liste des inactifs, ses enfants avec
 // lui : une adresse rendue au tas ne doit pas avaler les gestes d'un autre.
 void CoucheControles::oublier(QWidget* w) {

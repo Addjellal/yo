@@ -62,6 +62,12 @@ matlibre_dialogue  (interne) Une boite modale du bureau.
 matlibre_dialogue_app  (interne) La boite de UIALERT et de UICONFIRM.
 ```
 
+## `matlibre_focus`
+
+```
+matlibre_focus  Donne le clavier a un composant.
+```
+
 ## `matlibre_guidata`
 
 ```

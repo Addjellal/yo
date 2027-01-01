@@ -1151,7 +1151,8 @@ diffère, ou que ces pages ne disent pas :
 `uispinner`, `uitextarea`, `uiswitch`, `uibuttongroup` avec `uiradiobutton`
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
 `uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
-`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
+`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uicolorpicker`,
+`focus`, `uiknob`,
 `uimenu`, `uicontextmenu`, `open`, `uiimage`, `uihyperlink`, `uitoolbar`,
 `uipushtool`, `uitoggletool`, `uialert`, `uiconfirm` et `uiprogressdlg`
 suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
@@ -1356,7 +1357,17 @@ suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne di
   sans extension aussi (la page n'en dit rien). `open(cm,x,y)` compte ses
   pixels comme le `CurrentPoint` de son exemple : depuis le bas de ce qui
   défile, si la fenêtre défile.
-- **Absents** : `uicolorpicker`, `uihtml` ; `ClickedFcn` et
+- **`uicolorpicker`** : la page parle de couleurs toutes faites et d'un
+  dégradé, sans dire lesquelles ni comment. Ici : les huit noms de MATLAB, la
+  palette « gem » et un gris, leurs tons clairs et sombres ; un clic sur l'une
+  la choisit et replie le nuancier, le dégradé et la bande des teintes
+  choisissent quand on lâche la souris. « The currently selected color » se
+  compare à un 255e près, la finesse de l'écran. Un fichier d'icône
+  introuvable est refusé.
+- **`focus`** lève une erreur pour un conteneur, un texte, un cadran ; un
+  composant invisible ou inactif laisse le clavier où il est. La page dit
+  qu'ils ne le reçoivent pas, non ce qui se passe.
+- **Absents** : `uihtml` ; `ClickedFcn` et
   `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
   données en pixels à un nœud d'arbre ou à un style, les interprètes
   `'latex'` et `'tex'` (sauf dans un style et dans une boîte, où ils ne

@@ -1,5 +1,6 @@
-% test_uifigure_couleur.m — « uicolorpicker », sans fenêtre à l'écran. Les
-% valeurs attendues viennent des pages uicolorpicker et ColorPicker.
+% test_uifigure_couleur.m — « uicolorpicker » et « focus », sans fenêtre à
+% l'écran. Les valeurs attendues viennent des pages uicolorpicker,
+% ColorPicker et focus de MathWorks.
 disp('--- uicolorpicker ---');
 close all force
 
@@ -85,6 +86,16 @@ assert(isequal(round(c.Position(3:4)), [38 22]), 'fit : sa taille repliee');
 matlibre_declencher_controle(c, 'magenta');
 assert(isequal(p.Color, [1 0 1]));
 
+%% --------------------------------------------------------------------- focus
+focus(c)
+focus(uibutton(fig))
+c.Enable = 'off';
+focus(c)
+refuse(@() focus(lbl));
+refuse(@() focus(g));
+refuse(@() focus(fig));
+refuse(@() focus(3));
+refuse(@() focus([c c]));
 close(fig)
 disp('uicolorpicker : ok');
 

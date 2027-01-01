@@ -12,6 +12,7 @@
 %   uipanel        - Panneau
 %   uitabgroup     - Groupe d'onglets
 %   uitab          - Onglet
+%   focus          - Donne le clavier à un composant
 %   scroll         - Fait défiler un conteneur, une liste, un arbre, un tableau
 %   isInScrollView - Un composant se voit-il dans son conteneur ?
 %   closeApp       - Supprime une fenêtre et ses composants

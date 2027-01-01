@@ -632,6 +632,8 @@ public:
     std::function<void(Interpreteur&)> crochetMontrerFigures;
     std::function<bool(Interpreteur&, int figure, int controle, const Controle* boite)>
         crochetProgres;
+    // « focus(c) » : le composant reçoit le clavier, sa fenêtre passe devant.
+    std::function<void(Interpreteur&, int figure, int controle)> crochetFocus;
 
     // --- indexation (Indexation.cpp) ---
     Valeur indexer(const Valeur& base, std::vector<Valeur>& idx, char genre);

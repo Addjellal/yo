@@ -15,6 +15,7 @@
 %   uipanel        - Panneau
 %   uitabgroup     - Groupe d'onglets
 %   uitab          - Onglet
+%   focus          - Donne le clavier à un composant
 %   scroll         - Fait défiler un conteneur, une liste, un arbre, un tableau
 %   isInScrollView - Un composant se voit-il dans son conteneur ?
 %   closeApp       - Supprime une fenêtre et ses composants
@@ -26,6 +27,7 @@
 %   uitextarea     - Zone de texte à plusieurs lignes
 %   uispinner      - Champ de nombre à deux flèches
 %   uidatepicker   - Champ de date, et son calendrier
+%   uicolorpicker  - Choix de couleur
 %   uicheckbox     - Case à cocher
 %   uiradiobutton  - Bouton radio
 %   uitogglebutton - Bouton bascule
@@ -151,6 +153,26 @@ EXPAND Déplie un arbre ou un nœud.
      close(f)
 
   Voir aussi COLLAPSE, MOVE, UITREE, UITREENODE.
+```
+
+## `focus`
+
+```
+FOCUS Donne le clavier à un composant d'une fenêtre d'application.
+  FOCUS(C) met la fenêtre du composant C devant les autres et lui donne le
+  clavier : un bouton se presse alors par la barre d'espace, un champ se
+  remplit sans qu'on le clique.
+
+  Un conteneur, un UILABEL, un UIGAUGE ne le reçoivent pas : FOCUS lève une
+  erreur. Un composant invisible ou inactif le laisse où il est.
+
+  Exemple :
+     f = uifigure;
+     champ = uieditfield(f);
+     focus(champ)
+     close(f)
+
+  Voir aussi UIFIGURE, UIBUTTON, UITEXTAREA, SCROLL.
 ```
 
 ## `isInScrollView`
@@ -456,6 +478,35 @@ UICHECKBOX Case à cocher.
      close(f)
 
   Voir aussi UIFIGURE, UIBUTTON, UISWITCH, UIRADIOBUTTON, UIGRIDLAYOUT.
+```
+
+## `uicolorpicker`
+
+```
+UICOLORPICKER Choix de couleur : un bouton, et le nuancier qu'il déplie.
+  H = UICOLORPICKER(PARENT) pose un choix de couleur dans PARENT (une
+  fenêtre UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans
+  parent, UICOLORPICKER crée une fenêtre UIFIGURE.
+  H = UICOLORPICKER(...,Nom,Valeur,...) le règle :
+     'Value'  la couleur, [1 0 0] par défaut : un triplet de 0 à 1, un nom
+              ('blue', 'b') ou un code ('#FF8800'). Elle se relit toujours
+              en triplet.
+     'Icon'   'fill', 'line' ou 'text', un fichier d'image ou un tableau de
+              pixels : il se dessine au-dessus de la couleur
+
+  L'utilisateur prend une couleur toute faite, ou en compose une dans le
+  dégradé. ValueChangedFcn est alors appelé : event.Value et
+  event.PreviousValue. Reprendre la même couleur ne l'appelle pas.
+
+  Exemple :
+     f = uifigure;
+     c = uicolorpicker(f, 'Value', 'blue', 'Icon', 'line');
+     c.Value                         % [0 0 1]
+     c.Value = '#FF8000';
+     round(255 * c.Value)            % [255 128 0]
+     close(f)
+
+  Voir aussi UIFIGURE, UIGRIDLAYOUT, UIBUTTON, FOCUS, RGB2HEX.
 ```
 
 ## `uiconfirm`

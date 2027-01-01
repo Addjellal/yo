@@ -48,6 +48,8 @@ public:
     void appliquer(const matlibre::Figure& figure);
     // La boîte d'« uiprogressdlg » a avancé, sans que la figure soit renvoyée.
     void suivreProgres(const matlibre::Controle& c);
+    // « focus(c) ».
+    void donnerFocus(int controle);
     // Le widget d'un contrôle (les tests le cliquent), nul s'il n'y en a pas.
     QWidget* widget(int identifiant) const;
     bool vide() const { return entrees_.empty(); }

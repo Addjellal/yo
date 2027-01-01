@@ -489,6 +489,8 @@ signals:
     void inspecteurPret(const EtatInspecteur& etat);
     void inspecteurErreur(const QString& message);
     void figuresChangees(const QVector<FigureCopiee>& figures, int courante);
+    // « focus(c) » : ce composant reçoit le clavier.
+    void focusDemande(int figure, int controle);
     void dossierChange(const QString& chemin);
     // Tous les noms qu'on peut ecrire : fonctions natives, fichiers .m du
     // chemin, classes et mots-cles. La console s'en sert pour completer a

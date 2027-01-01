@@ -474,6 +474,10 @@ void Moteur::demarrer() {
         publierFiguresBornee();
     };
     it_->crochetMontrerFigures = [this](Interpreteur&) { publierFigures(); };
+    it_->crochetFocus = [this](Interpreteur&, int figure, int controle) {
+        publierFigures();   // la fenêtre connaît alors le composant
+        emit focusDemande(figure, controle);
+    };
     it_->crochetProgres = [this](Interpreteur&, int figure, int controle, const Controle* c) {
         return suivreProgres(figure, controle, c);
     };

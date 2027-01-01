@@ -22,6 +22,6 @@ function h = uicolorpicker(varargin)
 %      round(255 * c.Value)            % [255 128 0]
 %      close(f)
 %
-%   Voir aussi UIFIGURE, UIGRIDLAYOUT, UIBUTTON, RGB2HEX.
+%   Voir aussi UIFIGURE, UIGRIDLAYOUT, UIBUTTON, FOCUS, RGB2HEX.
     h = matlibre_uicomposant('uicolorpicker', varargin{:});
 end

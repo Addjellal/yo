@@ -2874,6 +2874,36 @@ FONCTION(fnUicomposant) {
     return {creerComposant(it, args[0].versTexte(), reste)};
 }
 
+// matlibre_focus(C) : le composant C reçoit le clavier (page focus). Un
+// conteneur, un texte, un cadran n'ont rien à en faire.
+FONCTION(fnFocus) {
+    (void)nargout;
+    exigerArguments(args, 1, 1, "focus");
+    const Valeur& p = args[0];
+    if (p.nelem() != 1 || !estPoigneeControle(p))
+        erreur("MatLibre:focus:InvalidComponent", "Specify a single UI component.");
+    const Designe d = designe(it, p);
+    const Controle& c = *d.controle;
+    switch (c.genre) {
+        case GenreControle::AppBouton: case GenreControle::AppBascule:
+        case GenreControle::AppSaisie: case GenreControle::AppNombre:
+        case GenreControle::AppCase: case GenreControle::AppDeroulante:
+        case GenreControle::AppListe: case GenreControle::AppCurseur:
+        case GenreControle::AppToupie: case GenreControle::AppZoneTexte:
+        case GenreControle::AppInterrupteur: case GenreControle::AppRadio:
+        case GenreControle::AppBoutonBascule: case GenreControle::AppTableau:
+        case GenreControle::AppArbre: case GenreControle::AppDate:
+        case GenreControle::AppMolette: case GenreControle::AppSelecteur:
+        case GenreControle::AppLien: case GenreControle::AppCouleur: break;
+        default:
+            erreur("MatLibre:focus:NotFocusable", std::string("The component of class '") +
+                                                      nomCourtApp(c) + "' is not focusable.");
+    }
+    if (it.crochetFocus && c.visible && c.actif == "on")
+        it.crochetFocus(it, d.figure->numero, c.identifiant);
+    return {};
+}
+
 // --- uialert, uiconfirm --------------------------------------------------------
 
 // matlibre_dialogue_app(GENRE, F, MESSAGE, TITRE, OPTIONS, DEFAUT, ANNULER,
@@ -2930,6 +2960,8 @@ FONCTION(fnDialogueApp) {
 void enregistrerComposantsApp(Interpreteur& it) {
     it.enregistrer("matlibre_uifigure", fnUifigure, "interface",
                    "matlibre_uifigure  (interne) La fenetre d'application ; voir UIFIGURE.");
+    it.enregistrer("matlibre_focus", fnFocus, "interface",
+                   "matlibre_focus  Donne le clavier a un composant.");
     it.enregistrer("matlibre_uicomposant", fnUicomposant, "interface",
                    "matlibre_uicomposant  (interne) Un composant d'application, par le nom de "
                    "sa fonction.");
