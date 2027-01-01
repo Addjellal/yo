@@ -4047,7 +4047,12 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 if (base.classe == Classe::Objet) {
                     auto def = classeDefinie(base.nomObjet);
                     if (def && !base.aChamp(nom) && def->methodes.count(nom)) {
-                        std::vector<Valeur> args = {base};
+                        // « You can also invoke static methods using an instance
+                        // of the class » (page « Static Methods ») : l'objet
+                        // dit la classe, il n'est pas un argument.
+                        const bool statique = def->estStatique(nom);
+                        std::vector<Valeur> args;
+                        if (!statique) args.push_back(base);
                         if (dernier || n->acces[k + 1].genre != '(') {
                             auto r = appelerUtilisateur(def->methodes[nom], args,
                                                         dernier ? (nargout < 0 ? 1 : nargout) : 1);
@@ -4057,9 +4062,10 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                         auto extra = evaluerListe(n->acces[k + 1].args);
                         for (auto& x : extra) args.push_back(x);
                         auto noms = nomsDesVariables(n->acces[k + 1].args);
-                        noms.insert(noms.begin(), k == 0 && baseNoeud->type == TypeN::Ident
-                                                      ? baseNoeud->texte
-                                                      : std::string());
+                        if (!statique)
+                            noms.insert(noms.begin(), k == 0 && baseNoeud->type == TypeN::Ident
+                                                          ? baseNoeud->texte
+                                                          : std::string());
                         poserNomsArguments(std::move(noms));
                         auto r = appelerUtilisateur(
                             def->methodes[nom], args,

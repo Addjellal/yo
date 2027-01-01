@@ -48,6 +48,12 @@ classdef PoigneeMethodeEssai < handle
         function r = doublerStatiqueEssai(x)
             r = 2 * x;
         end
+        function r = recusStatiqueEssai(varargin)
+            r = varargin;
+        end
+        function r = nomStatiqueEssai(~)
+            r = inputname(1);
+        end
     end
 end
 

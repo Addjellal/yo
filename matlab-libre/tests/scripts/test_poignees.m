@@ -93,6 +93,22 @@ f = @PoigneeMethodeEssai;
 v = f(9);
 assert(v.Valeur == 9, 'le constructeur');
 
+% --- la meme methode par un objet, qu'elle ne recoit pas ------------------
+% « You can also invoke static methods using an instance of the class, like
+% any method: obj = MyClass; value = obj.pi(.001); » (page « Static Methods »)
+porteur = PoigneeMethodeEssai(3);
+assert(porteur.doublerStatiqueEssai(4) == 8);
+assert(isequal(porteur.recusStatiqueEssai(), {}) && isequal(porteur.recusStatiqueEssai, {}));
+assert(isequal(porteur.recusStatiqueEssai(1, 'a'), {1, 'a'}));
+f = @porteur.doublerStatiqueEssai;
+assert(f(6) == 12);
+boite.objet = porteur;
+assert(boite.objet.doublerStatiqueEssai(5) == 10);
+nom = 'doublerStatiqueEssai';
+assert(porteur.(nom)(7) == 14);
+valeur = 1;
+assert(strcmp(porteur.nomStatiqueEssai(valeur), 'valeur'), 'inputname compte sans l''objet');
+
 %% ------------------------------------------- ACCES ET PORTEE DE LA POIGNEE
 % Créée dans la classe, la poignée d'une méthode privée s'appelle partout ;
 % créée dehors, nulle part.
