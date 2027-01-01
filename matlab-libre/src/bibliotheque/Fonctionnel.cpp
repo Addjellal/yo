@@ -603,16 +603,50 @@ static double entreesDeclarees(const FonctionUtilisateur& f) {
     return (double)f.entrees.size() * (f.variadiqueEntree() ? -1 : 1);
 }
 
+// La méthode que désigne « @obj.methode », une anonyme de texte
+// « @(varargin)obj.methode(varargin{:}) » ; nul pour une autre poignée.
+static std::shared_ptr<FonctionUtilisateur> methodeLiee(Interpreteur& it, const Valeur& v,
+                                                        bool& statique) {
+    if (v.classe != Classe::Fonction || !v.fn) return nullptr;
+    const Fonction& f = *v.fn;
+    if (f.genre != Fonction::Anonyme || f.parametres != std::vector<std::string>{"varargin"} ||
+        !f.corps || f.corps->type != TypeN::Acces || !f.capture)
+        return nullptr;
+    const Noeud& appel = *f.corps;
+    if (appel.enfants.empty() || appel.enfants[0]->type != TypeN::Ident ||
+        appel.acces.size() != 2 || appel.acces[0].genre != '.' || appel.acces[1].genre != '(' ||
+        appel.acces[1].args.size() != 1)
+        return nullptr;
+    const Noeud& tous = *appel.acces[1].args[0];
+    if (tous.type != TypeN::Acces || tous.enfants.empty() ||
+        tous.enfants[0]->texte != "varargin" || tous.acces.size() != 1 ||
+        tous.acces[0].genre != '{' || tous.acces[0].args.size() != 1 ||
+        tous.acces[0].args[0]->type != TypeN::DeuxPointsSeul)
+        return nullptr;
+    const auto objet = f.capture->find(appel.enfants[0]->texte);
+    if (objet == f.capture->end() || objet->second.classe != Classe::Objet) return nullptr;
+    const auto def = it.classeDe(objet->second);
+    if (!def) return nullptr;
+    const auto methode = def->methodes.find(appel.acces[0].nom);
+    if (methode == def->methodes.end()) return nullptr;
+    statique = def->estStatique(appel.acces[0].nom);
+    return methode->second;
+}
+
 FONCTION(fnNarginFn) {
     INUTILISE
     if (args.empty()) return {Valeur::scalaire(it.portee().nargin)};
     // « nargin(f) » sur une poignee : ce que la fonction designee
-    // declare. Une anonyme compte ses parametres — MatLibre rendait -1,
-    // et l'on ne pouvait pas distinguer @(x) de @(x,y).
+    // declare. Une anonyme compte ses parametres, en negatif si le dernier
+    // est varargin. « @obj.methode » en est une : -1, comme sous MATLAB
+    // (« regardless of the number of inputs/outputs specified in the method
+    // signature », MATLAB Answers 96617).
     if (args[0].classe == Classe::Fonction && args[0].fn) {
         const Fonction& f = *args[0].fn;
-        if (f.genre == Fonction::Anonyme)
-            return {Valeur::scalaire((double)f.parametres.size())};
+        if (f.genre == Fonction::Anonyme) {
+            const bool suite = !f.parametres.empty() && f.parametres.back() == "varargin";
+            return {Valeur::scalaire((double)f.parametres.size() * (suite ? -1 : 1))};
+        }
         if (f.genre == Fonction::Utilisateur && f.utilisateur)
             return {Valeur::scalaire(entreesDeclarees(*f.utilisateur))};
         auto declaree = it.fonctionFichier(f.nom);
@@ -626,13 +660,29 @@ FONCTION(fnNarginFn) {
     return {Valeur::scalaire(entreesDeclarees(*f))};
 }
 
+// « matlibre_entrees(f) » : nargin(f), mais « @obj.methode » y compte ce que
+// la méthode déclare, l'objet à part. Celles de la boîte à outils qui
+// choisissent leur appel d'après le nombre d'entrées en ont besoin.
+FONCTION(fnEntrees) {
+    exigerArguments(args, 1, 1, "matlibre_entrees");
+    bool statique = false;
+    const auto methode = methodeLiee(it, args[0], statique);
+    if (!methode) return fnNarginFn(it, args, nargout);
+    double n = entreesDeclarees(*methode);
+    if (!statique && n > 0) n -= 1;
+    else if (!statique && n < -1) n += 1;   // m(varargin) reçoit l'objet dedans
+    return {Valeur::scalaire(n)};
+}
+
 FONCTION(fnNargoutFn) {
     INUTILISE
     if (args.empty()) return {Valeur::scalaire(it.portee().nargout)};
     if (args[0].classe == Classe::Fonction && args[0].fn) {
         const Fonction& f = *args[0].fn;
-        // Une anonyme rend toujours une valeur.
-        if (f.genre == Fonction::Anonyme) return {Valeur::scalaire(1)};
+        // Une anonyme rend toujours une valeur ; une méthode, on ne sait pas.
+        bool statique = false;
+        if (f.genre == Fonction::Anonyme)
+            return {Valeur::scalaire(methodeLiee(it, args[0], statique) ? -1 : 1)};
         if (f.genre == Fonction::Utilisateur && f.utilisateur)
             return {Valeur::scalaire((double)f.utilisateur->sorties.size() *
                                      (f.utilisateur->variadiqueSortie() ? -1 : 1))};
@@ -744,6 +794,8 @@ void enregistrerFonctionnel(Interpreteur& it) {
     it.enregistrer("exist", fnExist, "fonctionnel", "exist  Le nom existe-t-il, et comme quoi.");
     it.enregistrer("isvarname", fnIsvarname, "fonctionnel", "isvarname  Nom de variable valide.");
     it.enregistrer("nargin", fnNarginFn, "fonctionnel", "nargin  Nombre d'arguments recus.");
+    it.enregistrer("matlibre_entrees", fnEntrees, "fonctionnel",
+                   "matlibre_entrees  Entrees que declare une poignee ou sa methode.");
     it.enregistrer("nargout", fnNargoutFn, "fonctionnel", "nargout  Nombre de sorties demandees.");
     it.enregistrer("narginchk", fnNarginchk, "fonctionnel", "narginchk  Verifie le nombre d'entrees.");
     it.enregistrer("nargoutchk", fnNargoutchk, "fonctionnel",

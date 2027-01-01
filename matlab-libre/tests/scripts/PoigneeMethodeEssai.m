@@ -16,6 +16,24 @@ classdef PoigneeMethodeEssai < handle
             r = o.Valeur + sum([varargin{:}]);
             n = numel(varargin);
         end
+        function r = cercle(o, x, y)
+            r = x.^2 + y.^2 - o.Valeur;
+        end
+        function r = carre(~, x)
+            r = x.^2;
+        end
+        function c = entrer(~, c)
+            c.trace = [c.trace 'e'];
+        end
+        function c = sejourner(~, c, u)
+            c.trace = [c.trace sprintf('%d', u)];
+        end
+        function r = avecSuite(~, x, varargin)
+            r = x + numel(varargin);
+        end
+        function r = toutEnsemble(varargin)
+            r = nargin;
+        end
         function noter(o, ~, ~)
             o.Journal{end+1} = 'noter';
         end

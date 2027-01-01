@@ -143,6 +143,35 @@ f = @s.objet.ajouter;
 erreurAttendue(@() f(1), 'MATLAB:UndefinedFunction');
 clear nettoyage
 
+%% ------------------------------------- CE QUE DECLARE UNE POIGNEE
+% « If the function includes varargin in its definition, then nargin returns
+% the negative of the number of inputs » (page « nargin »), anonyme ou non.
+assert(nargin(@(x) x) == 1 && nargin(@(x, y) x) == 2 && nargin(@() 1) == 0);
+assert(nargin(@(varargin) 1) == -1 && nargin(@(x, varargin) 1) == -2);
+% « @obj.methode » : -1, quoi que la méthode déclare (MATLAB Answers 96617).
+p = PoigneeMethodeEssai(1);
+assert(nargin(@p.cercle) == -1 && nargin(@p.carre) == -1 && nargout(@p.carre) == -1);
+% Celles qui choisissent leur appel d'après ce nombre voient la méthode.
+entrees = cellfun(@matlibre_entrees, {@p.cercle, @p.carre, @p.avecSuite, @p.toutEnsemble, ...
+                                      @p.doublerStatiqueEssai, @p.recusStatiqueEssai, ...
+                                      @(x, y) x, @(x, varargin) x, @(varargin) p.Valeur});
+assert(isequal(entrees, [2 1 -2 -1 1 -1 2 -2 -1]));
+figure('Visible', 'off');
+h = ezplot(@p.cercle, [-2 2]);
+hold on
+attendue = fimplicit(@(x, y) x.^2 + y.^2 - 1, [-2 2]);
+assert(strcmp(class(h), class(attendue)) && isequal(h.XData, attendue.XData), ...
+       'ezplot : une methode de deux variables est une courbe implicite');
+hold off
+h = ezplot(@p.carre, [0 2]);
+assert(max(abs(h.YData - h.XData.^2)) < 1e-12);
+close all
+% Une action de Stateflow reçoit l'entrée si sa méthode la déclare.
+m = sfchart('poignees');
+m = sfstate(m, 'A', @p.entrer, @p.sejourner);
+[~, c] = sfrun(m, [4 7], struct('trace', ''));
+assert(strcmp(c.trace, 'e47'), 'actions : %s', c.trace);
+
 disp('ok');
 
 function [h1, h2] = deuxPoignees(a)
