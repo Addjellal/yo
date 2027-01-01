@@ -767,6 +767,10 @@ function valeur = lire(objet, parametre)
     parametre = char(parametre);
     [racine, chemin, genre, port] = designer(objet);
     modele = modeleNomme(racine);
+    if strcmpi(parametre, 'Object') && ~strcmp(genre, 'annotation')
+        valeur = vueDe(genre, lire(objet, 'Handle'));
+        return
+    end
     switch genre
         case 'modele'
             valeur = lireModele(modele, racine, parametre);
@@ -779,6 +783,21 @@ function valeur = lire(objet, parametre)
         otherwise
             valeur = lirePort(modele, racine, chemin, genre, port, parametre, ...
                               double(objet));
+    end
+end
+
+% L'objet d'un modèle, d'un bloc, d'une ligne ou d'un port : sa poignée,
+% avec les manières d'un objet.
+function vue = vueDe(genre, h)
+    switch genre
+        case 'modele'
+            vue = Simulink.BlockDiagram(h);
+        case 'bloc'
+            vue = Simulink.Block(h);
+        case 'ligne'
+            vue = Simulink.Line(h);
+        otherwise
+            vue = Simulink.Port(h);
     end
 end
 
@@ -912,7 +931,9 @@ function h = ligneDuPort(systeme, racine, parent, feuille, genre, port)
     end
 end
 
-% PortConnectivity : un élément par port, les entrées puis les sorties.
+% PortConnectivity : un élément par port, les entrées — ports de contrôle
+% compris, sous leur nom —, puis les sorties. La place d'un port est sur le
+% bord du bloc, en pixels, du côté que dit son orientation.
 function c = connectivite(systeme, racine, parent, feuille)
     c = struct('Type', {}, 'Position', {}, 'SrcBlock', {}, 'SrcPort', {}, ...
                'DstBlock', {}, 'DstPort', {});
@@ -925,10 +946,20 @@ function c = connectivite(systeme, racine, parent, feuille)
         liens = zeros(0, 4);
     end
     de = @(i) poignee(racine, joindre(parent, char(systeme.blocs{i}.nom)), 'bloc', 0);
+    chemin = joindre(parent, feuille);
+    modele = modeleNomme(racine);
+    cadre = lireBloc(modele, racine, chemin, 'Position');
+    sens = lireBloc(modele, racine, chemin, 'Orientation');
+    [types, commande] = typesDesPorts(modele, chemin, systeme.blocs{k}, ne, ns);
+    nDonnees = ne - sum(commande);
     for p = 1:ne
         i = find(liens(:, 2) == k & liens(:, 3) == p, 1);
-        c(end + 1).Type = sprintf('%d', p); %#ok<AGROW>
-        c(end).Position = [0 0];
+        c(end + 1).Type = types{p}; %#ok<AGROW>
+        if commande(p)
+            c(end).Position = placeDuPort(cadre, sens, 'commande', p - nDonnees, ne - nDonnees);
+        else
+            c(end).Position = placeDuPort(cadre, sens, 'entree', p, nDonnees);
+        end
         c(end).SrcBlock = -1;
         c(end).SrcPort = zeros(1, 0);
         if ~isempty(i)
@@ -939,14 +970,66 @@ function c = connectivite(systeme, racine, parent, feuille)
         c(end).DstPort = zeros(1, 0);
     end
     for p = 1:ns
-        vers = find(liens(:, 1) == k & liens(:, 4) == p).';
-        c(end + 1).Type = sprintf('%d', p); %#ok<AGROW>
-        c(end).Position = [0 0];
+        vers = reshape(find(liens(:, 1) == k & liens(:, 4) == p), 1, []);
+        c(end + 1).Type = types{ne + p}; %#ok<AGROW>
+        c(end).Position = placeDuPort(cadre, sens, 'sortie', p, ns);
         c(end).SrcBlock = zeros(1, 0);
         c(end).SrcPort = zeros(1, 0);
-        c(end).DstBlock = arrayfun(@(i) de(liens(i, 2)), vers);
-        c(end).DstPort = liens(vers, 3).' - 1;
+        c(end).DstBlock = reshape(arrayfun(@(i) de(liens(i, 2)), vers), 1, []);
+        c(end).DstPort = reshape(liens(vers, 3), 1, []) - 1;
     end
+end
+
+% Le nom de chaque port, entrées puis sorties, et ceux des entrées qui
+% commandent le sous-système au lieu de lui porter une donnée. (La page de
+% MathWorks ne dit pas le nom du port de remise à zéro : c'est ici celui
+% que prend ADD_LINE.)
+function [types, commande] = typesDesPorts(modele, chemin, bloc, ne, ns)
+    types = arrayfun(@(p) sprintf('%d', p), [1:ne, 1:ns], 'UniformOutput', false);
+    commande = false(1, ne);
+    entree = matlibre_sl_catalogue('type', bloc.type);
+    if strcmp(entree.type, 'integrator')
+        if ns > 0 && strcmpi(char(lireChamp(bloc, 'ShowStatePort')), 'on')
+            types{ne + ns} = 'state';
+        end
+        return
+    elseif ~strcmp(entree.type, 'subsystem')
+        return
+    end
+    [~, dedans] = systemeDe(modele, chemin);
+    genres = cellfun(@(b) getfield(matlibre_sl_catalogue('type', b.type), 'type'), ...
+                     dedans.blocs, 'UniformOutput', false);
+    noms = {'enableport', 'enable'; 'triggerport', 'trigger'; 'actionport', 'ifaction'; ...
+            'resetport', 'Reset'};
+    presents = find(ismember(noms(:, 1), genres)).';
+    premier = ne - numel(presents);
+    for q = 1:numel(presents)
+        if premier + q >= 1
+            types{premier + q} = noms{presents(q), 2};
+            commande(premier + q) = true;
+        end
+    end
+end
+
+% Le point [x y] d'un port : les entrées à gauche, les sorties à droite, les
+% commandes en haut d'un bloc tourné vers la droite, également réparties.
+function xy = placeDuPort(cadre, sens, genre, rang, nombre)
+    part = (rang - 0.5) / nombre;
+    enX = cadre(1) + part * (cadre(3) - cadre(1));
+    enY = cadre(2) + part * (cadre(4) - cadre(2));
+    bords = struct('gauche', [cadre(1) enY], 'droite', [cadre(3) enY], ...
+                   'haut', [enX cadre(2)], 'bas', [enX cadre(4)]);
+    switch lower(char(sens))
+        case 'left'
+            cotes = struct('entree', 'droite', 'sortie', 'gauche', 'commande', 'haut');
+        case 'down'
+            cotes = struct('entree', 'haut', 'sortie', 'bas', 'commande', 'gauche');
+        case 'up'
+            cotes = struct('entree', 'bas', 'sortie', 'haut', 'commande', 'gauche');
+        otherwise
+            cotes = struct('entree', 'gauche', 'sortie', 'droite', 'commande', 'haut');
+    end
+    xy = round(bords.(cotes.(genre)));
 end
 
 % Les lignes d'un système : une par port de sortie d'où part un lien.

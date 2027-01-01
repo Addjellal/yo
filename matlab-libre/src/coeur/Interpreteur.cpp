@@ -3931,6 +3931,12 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     }
                 }
             }
+            // Le nom le plus long est celui de la classe : ce qui suit n'est ni
+            // une fonction du paquet, ni un membre statique.
+            if (defPaquet && !statique)
+                erreur("MATLAB:noSuchMethodOrField",
+                       "Unrecognized method or property '" + n->acces[segments].nom +
+                           "' for class '" + compose + "'.");
             if (!statique) {
                 // En instruction (nargout nul), aucune sortie n'est exigée,
                 // comme pour toute fonction : « pkg.f(x); » n'échoue pas si f

@@ -160,6 +160,9 @@ function c = compiler(modele, options)
     % La fonction d'événement où calcule chaque bloc : '' pour aucune,
     % 'Initialize', 'Terminate' ou 'Reset'.
     c.evenement = repmat({''}, 1, n);
+    % Les passe-plats des sous-systèmes virtuels, que la lecture traverse.
+    c.virtuel = false(1, n);
+    c.portsLus = [];   % les ports lus avant qu'on les traverse
 
     % --- 1. types et paramètres ---------------------------------------------
     enCours('modele', modele.blocs, cellfun(@(b) [nomModele '/' char(b.nom)], ...
@@ -192,6 +195,9 @@ function c = compiler(modele, options)
         end
         if isfield(bloc, 'evenement')
             c.evenement{k} = bloc.evenement;
+        end
+        if isfield(bloc, 'virtuel')
+            c.virtuel(k) = bloc.virtuel;
         end
         c.p{k} = lireParametres(entree, bloc, c.chemins{k});
         c.plage{k} = plageDeSortie(c.types{k}, c.p{k}, c.chemins{k});
@@ -333,6 +339,8 @@ function c = compiler(modele, options)
     c = resoudreMemoires(c);
     c = resoudreProprietaires(c);
     verifierAppels(c);
+    c.portsLus = false(1, c.nPorts);
+    c = traverserVirtuels(c);
 
     % --- 5. transmission directe -------------------------------------------
     c.direct = true(1, n);
@@ -5865,6 +5873,39 @@ function c = abaisser(c, pas, tDebut, liste)
     c = accesEtats(c);
 end
 
+% Ce qui lit la sortie d'un sous-système virtuel lit le port de l'Outport
+% du dedans, qui la nourrit : le passe-plat n'est plus qu'une copie que
+% personne n'attend, et l'ordre de calcul suit les blocs du dedans, port
+% par port — un sous-système dont une sortie dépend d'une entrée et
+% l'autre d'un retard ne fait pas de boucle algébrique.
+function c = traverserVirtuels(c)
+    if ~any(c.virtuel)
+        return
+    end
+    for k = 1:c.n
+        e = c.entrees{k};
+        c.portsLus(e(e > 0)) = true;
+    end
+    source = 1:c.nPorts;
+    for gp = find(c.virtuel(c.proprio(1:c.nPorts)))
+        vu = gp;
+        while c.virtuel(c.proprio(vu))
+            a = c.proprio(vu);
+            dessous = c.entrees{a}(vu - c.portDebut(a) + 1);
+            if dessous == 0
+                break
+            end
+            vu = dessous;
+        end
+        source(gp) = vu;
+    end
+    for k = 1:c.n
+        e = c.entrees{k};
+        e(e > 0) = source(e(e > 0));
+        c.entrees{k} = e;
+    end
+end
+
 % State Reader et State Writer : l'état de leur bloc propriétaire, une fois
 % tous les états rangés. Genre 1 : une tranche du vecteur Z ; 2 : le tampon
 % d'un retard, rendu dans l'ordre où il sortira ; 3 : les états continus.
@@ -7538,6 +7579,7 @@ function diagnostiquer(c)
             e = c.entrees{k};
             lus(e(e > 0)) = true;
         end
+        lus = lus | c.portsLus;   % à travers un sous-système virtuel aussi
         for gp = find(~lus)
             k = c.proprio(gp);
             signaler(niveau, 'Simulink:Engine:OutputNotConnected', ...

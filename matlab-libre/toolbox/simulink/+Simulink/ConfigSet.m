@@ -116,6 +116,17 @@ classdef ConfigSet < handle
             double = Simulink.ConfigSet(obj.structure());
         end
 
+        % GETACTIVECONFIGSET rend un objet neuf à chaque appel : deux objets
+        % sur le même jeu du même modèle sont le même jeu.
+        function oui = eq(a, b)
+            oui = isa(a, 'Simulink.ConfigSet') && isa(b, 'Simulink.ConfigSet') && ...
+                  (builtin('eq', a, b) || (~isempty(a.Modele) && strcmp(a.Modele, b.Modele) && ...
+                                       strcmp(a.Nom, b.Nom) && a.lie()));
+        end
+        function oui = ne(a, b)
+            oui = ~(a == b);
+        end
+
         function oui = isActive(obj)
             oui = obj.lie() && strcmp(matlibre_sl_jeux('actif', ...
                                       matlibre_sl_ouverts('lire', obj.Modele)), obj.Nom);
