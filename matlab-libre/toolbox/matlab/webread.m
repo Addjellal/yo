@@ -18,20 +18,11 @@ function contenu = webread(url, varargin)
 %
 %   Voir aussi WEBSAVE, WEBWRITE, WEBOPTIONS, JSONDECODE, URLREAD.
     [reglages, paires] = matlibre_web_reglages(varargin);
-    fichier = [tempname() '.telechargement'];
-    try
-        websave(fichier, url, paires{:}, reglages);
-        texte = fileread(fichier);
-    catch erreurLecture
-        effacer(fichier);
-        rethrow(erreurLecture);
-    end
-    effacer(fichier);
+    % La réponse à une requête authentifiée ne se lit que de son auteur.
+    dossier = matlibre_dossier_prive();
+    menage = onCleanup(@() rmdir(dossier, 's'));
+    fichier = fullfile(dossier, 'reponse');
+    websave(fichier, url, paires{:}, reglages);
+    texte = fileread(fichier);
     contenu = matlibre_web_contenu(texte, char(url), reglages.ContentType);
-end
-
-function effacer(f)
-    if isfile(f)
-        delete(f);
-    end
 end

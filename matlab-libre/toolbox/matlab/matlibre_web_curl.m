@@ -10,13 +10,18 @@ function matlibre_web_curl(url, fichierSortie, reglages, methode, fichierCorps, 
 %   et WEBWRITE obéissent aux mêmes réglages : un délai, un agent, une
 %   authentification ou un en-tête posés une fois valent pour les deux.
 %
+%   Ce que l'utilisateur a donné — adresse, identifiant, mot de passe,
+%   en-têtes, clé — passe par l'entrée standard de curl, « -K - », et non
+%   par sa ligne de commande : ps montre celle-ci à tout utilisateur de
+%   la machine. N'y restent que les noms de fichiers.
+%
 %   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 %
 %   Exemple :
 %      o = weboptions('Timeout', 30, 'UserAgent', 'MatLibre');
 %      o.Timeout                       % 30 : le delai passe a curl
 %
-%   Voir aussi WEBSAVE, WEBREAD, WEBWRITE, WEBOPTIONS.
+%   Voir aussi WEBSAVE, WEBREAD, WEBWRITE, WEBOPTIONS, MATLIBRE_WEB_CONFIG.
     if nargin < 3 || isempty(reglages)
         reglages = weboptions();
     end
@@ -24,58 +29,39 @@ function matlibre_web_curl(url, fichierSortie, reglages, methode, fichierCorps, 
     if nargin < 5, fichierCorps = ''; end
     if nargin < 6, typeMedia = ''; end
 
-    morceaux = {'curl', '-sS', '-L', '-f', '-o', citer(fichierSortie)};
+    dossier = matlibre_dossier_prive();
+    menage = onCleanup(@() rmdir(dossier, 's'));
+    journal = fullfile(dossier, 'erreurs');
 
-    if isfield(reglages, 'Timeout') && ~isempty(reglages.Timeout) && ...
-       isfinite(reglages.Timeout) && reglages.Timeout > 0
-        morceaux{end+1} = sprintf('--max-time %g', reglages.Timeout);
-    end
-    if isfield(reglages, 'UserAgent') && ~isempty(reglages.UserAgent)
-        morceaux{end+1} = ['-A ' citer(char(reglages.UserAgent))];
-    end
-    if isfield(reglages, 'Username') && ~isempty(reglages.Username)
-        motDePasse = '';
-        if isfield(reglages, 'Password'), motDePasse = char(reglages.Password); end
-        morceaux{end+1} = ['-u ' citer([char(reglages.Username) ':' motDePasse])];
-    end
+    morceaux = {'curl', '-K -', '-o', citer(fichierSortie)};
     if isfield(reglages, 'CertificateFilename') && ~isempty(reglages.CertificateFilename)
-        morceaux{end+1} = ['--cacert ' citer(char(reglages.CertificateFilename))];
-    end
-    if isfield(reglages, 'HeaderFields') && ~isempty(reglages.HeaderFields)
-        entetes = reglages.HeaderFields;
-        for k = 1:size(entetes, 1)
-            morceaux{end+1} = ['-H ' citer(sprintf('%s: %s', ...
-                char(entetes{k, 1}), char(entetes{k, 2})))];   %#ok<AGROW>
-        end
-    end
-    if ~isempty(typeMedia)
-        morceaux{end+1} = ['-H ' citer(['Content-Type: ' char(typeMedia)])];
-    end
-    if ~isempty(methode)
-        morceaux{end+1} = ['-X ' citer(upper(char(methode)))];
+        morceaux{end+1} = ['--cacert ' citer(reglages.CertificateFilename)];
     end
     if ~isempty(fichierCorps)
         morceaux{end+1} = ['--data-binary @' citer(fichierCorps)];
     end
-    morceaux{end+1} = citer(char(url));
+    morceaux{end+1} = ['2>' citer(journal)];
 
-    [etat, sortie] = system(strjoin(morceaux, ' '));
-    if etat ~= 0
+    config = matlibre_web_config(url, reglages, methode, typeMedia);
+    if matlibre_executer_entree(strjoin(morceaux, ' '), config) ~= 0
+        raison = '';
+        if isfile(journal), raison = strtrim(fileread(journal)); end
         error('MATLAB:webservices:CopyContentToDataStreamError', ...
-              'The request to %s failed: %s', char(url), strtrim(sortie));
+              'The request to %s failed: %s', char(url), raison);
     end
 end
 
 function t = citer(t)
-% Un argument de la commande, pour le shell. Sous POSIX, entre
-% apostrophes : rien n'y est interprété, ni « $ », ni « ` », ni « \ » —
-% entre guillemets doubles, « webread('http://h/$(commande)') » lançait
-% la commande, et un mot de passe contenant « $ » était amputé. Une
-% apostrophe s'y écrit '\''. Sous Windows, cmd.exe ne connaît que les
-% guillemets doubles.
+% Un nom de fichier sur la ligne de commande, pour le shell. Sous POSIX,
+% entre apostrophes : rien n'y est interprété, ni « $ », ni « ` », ni
+% « \ ». Une apostrophe s'y écrit '\''. Sous Windows, cmd.exe ne connaît
+% que les guillemets doubles, qu'un nom de fichier ne peut pas contenir.
     t = char(t);
     if ispc
-        t = ['"' strrep(t, '"', '\"') '"'];
+        if any(t == '"')
+            error('MATLAB:webservices:CannotOpenFile', 'Invalid file name: %s', t);
+        end
+        t = ['"' t '"'];
     else
         t = ['''' strrep(t, '''', '''\''''') ''''];
     end

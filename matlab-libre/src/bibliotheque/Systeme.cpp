@@ -12,6 +12,11 @@
 #include <mutex>
 #include <cstdio>
 #ifndef _WIN32
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
@@ -429,9 +434,7 @@ FONCTION(fnTempdir) {
 // Le compteur, un int statique, était de plus incrémenté sans verrou par
 // les fils d'un parfor, et deux travailleurs pouvaient recevoir le même
 // nom. TEMPNAME(DOSSIER) place le nom dans DOSSIER, qui était ignoré.
-FONCTION(fnTempname) {
-    INUTILISE
-    exigerArguments(args, 0, 1, "tempname");
+std::string nomAuHasard() {
     static std::mutex verrou;
     static std::mt19937_64 alea = [] {
         std::random_device source;
@@ -446,13 +449,40 @@ FONCTION(fnTempname) {
         a = alea();
         b = alea();
     }
-    std::string nom = formater("tp%08llx_%04llx_%04llx_%04llx_%012llx", a >> 32,
-                               (a >> 16) & 0xFFFFull, a & 0xFFFFull, b >> 48,
-                               b & 0xFFFFFFFFFFFFull);
+    return formater("tp%08llx_%04llx_%04llx_%04llx_%012llx", a >> 32, (a >> 16) & 0xFFFFull,
+                    a & 0xFFFFull, b >> 48, b & 0xFFFFFFFFFFFFull);
+}
+
+FONCTION(fnTempname) {
+    INUTILISE
+    exigerArguments(args, 0, 1, "tempname");
     std::error_code ec;
     fs::path dossier = args.empty() ? fs::temp_directory_path(ec)
                                     : fs::path(args[0].versTexte());
-    return {Valeur::texte((dossier / nom).string())};
+    return {Valeur::texte((dossier / nomAuHasard()).string())};
+}
+
+// Un dossier temporaire neuf que seul l'utilisateur peut ouvrir (0700) :
+// ce qu'on y pose — le corps d'un envoi, la réponse à une requête
+// authentifiée — n'est lisible d'aucun autre, quels que soient les droits
+// que umask donne au fichier. Les droits viennent à la création et non
+// après, et un nom déjà pris est refusé. Sous Windows, le dossier
+// temporaire est déjà celui de l'utilisateur.
+FONCTION(fnDossierPrive) {
+    INUTILISE
+    exigerArguments(args, 0, 0, "matlibre_dossier_prive");
+    std::error_code ec;
+    const fs::path parent = fs::temp_directory_path(ec);
+    for (int essai = 0; essai < 8 && !ec; ++essai) {
+        const fs::path chemin = parent / nomAuHasard();
+#ifdef _WIN32
+        if (fs::create_directory(chemin, ec)) return {Valeur::texte(chemin.string())};
+#else
+        if (::mkdir(chemin.c_str(), 0700) == 0) return {Valeur::texte(chemin.string())};
+        if (errno != EEXIST) ec.assign(errno, std::generic_category());
+#endif
+    }
+    erreur("MATLAB:MKDIR:OSError", "Unable to create a temporary folder: " + ec.message());
 }
 
 FONCTION(fnGetenv) {
@@ -537,6 +567,20 @@ FONCTION(fnUnsetenv) {
     return {};
 }
 
+// Ferme le tube d'une commande et rend le code de celle-ci, comme dans
+// MATLAB — non le statut brut de wait, qui vaut 256 fois le code sous POSIX.
+int fermerTube(FILE* tube) {
+#ifdef _WIN32
+    return _pclose(tube);
+#else
+    const int statut = ::pclose(tube);
+    if (statut == -1) return -1;
+    if (WIFEXITED(statut)) return WEXITSTATUS(statut);
+    if (WIFSIGNALED(statut)) return 128 + WTERMSIG(statut);
+    return statut;
+#endif
+}
+
 // La sortie de la commande se lit par un tube, sans fichier intermédiaire :
 // un nom fixe dans le dossier temporaire mêlait les sorties de deux appels
 // simultanés (deux sessions, deux travailleurs d'un parfor), et un lien
@@ -544,8 +588,6 @@ FONCTION(fnUnsetenv) {
 // fichier qu'il désigne. La commande est mise entre parenthèses : sans
 // elles, la redirection ne valait que pour sa dernière partie, et
 // « system('echo a; exit 1') » laissait « a » partir sur le terminal.
-// Le code rendu est celui de la commande, comme dans MATLAB — non le
-// statut brut de wait, qui vaut 256 fois le code sous POSIX.
 FONCTION(fnSystem) {
     INUTILISE
     exigerArguments(args, 1, 2, "system");
@@ -564,20 +606,85 @@ FONCTION(fnSystem) {
     char morceau[4096];
     std::size_t lus;
     while ((lus = std::fread(morceau, 1, sizeof morceau, tube)) > 0) sortie.append(morceau, lus);
-#ifdef _WIN32
-    int code = _pclose(tube);
-#else
-    int statut = ::pclose(tube);
-    int code = statut;
-    if (statut != -1) {
-        if (WIFEXITED(statut)) code = WEXITSTATUS(statut);
-        else if (WIFSIGNALED(statut)) code = 128 + WTERMSIG(statut);
-    }
-#endif
+    const int code = fermerTube(tube);
     // La commande a pu écrire, déplacer ou effacer des .m du dossier courant.
     Interpreteur::signalerFichiersChanges();
     if (nargout >= 2) return {Valeur::scalaire(code), Valeur::texte(sortie)};
     it.sortie() << sortie;
+    return {Valeur::scalaire(code)};
+}
+
+#ifndef _WIN32
+// Tant qu'il vit, écrire dans un tube que plus personne ne lit échoue au
+// lieu de tuer le programme : le signal SIGPIPE, adressé au fil qui écrit,
+// est retenu puis retiré s'il est venu. Sa disposition, commune à tout le
+// programme, ne change pas.
+class SansSigpipe {
+public:
+    SansSigpipe() {
+        sigemptyset(&tube_);
+        sigaddset(&tube_, SIGPIPE);
+        dejaLa_ = enAttente();
+        pthread_sigmask(SIG_BLOCK, &tube_, &avant_);
+    }
+    ~SansSigpipe() {
+        int recu = 0;
+        if (!dejaLa_ && enAttente()) sigwait(&tube_, &recu);
+        pthread_sigmask(SIG_SETMASK, &avant_, nullptr);
+    }
+    SansSigpipe(const SansSigpipe&) = delete;
+    SansSigpipe& operator=(const SansSigpipe&) = delete;
+
+private:
+    static bool enAttente() {
+        sigset_t attente;
+        sigemptyset(&attente);
+        sigpending(&attente);
+        return sigismember(&attente, SIGPIPE) == 1;
+    }
+    sigset_t tube_, avant_;
+    bool dejaLa_ = false;
+};
+#endif
+
+// CODE = MATLIBRE_EXECUTER_ENTREE(COMMANDE,TEXTE) lance COMMANDE et lui
+// donne TEXTE sur son entrée standard. Une ligne de commande se lit par ps,
+// de tout utilisateur de la machine — celle du shell comprise — ; un tube,
+// non : c'est par là que passe un mot de passe.
+FONCTION(fnExecuterEntree) {
+    INUTILISE
+    exigerArguments(args, 2, 2, "matlibre_executer_entree");
+    const std::string commande = args[0].versTexte();
+    const std::string texte = args[1].versTexte();
+    // La seule sortie standard : fflush(nullptr) attendrait le verrou du
+    // tube qu'un autre fil est en train de lire.
+    std::cout.flush();
+    std::fflush(stdout);
+#ifdef _WIN32
+    FILE* tube = _popen(commande.c_str(), "wb");
+#else
+    FILE* tube = ::popen(commande.c_str(), "w");
+#endif
+    // Le texte de la commande ne va pas dans le message : il serait copié
+    // dans un journal.
+    if (!tube) erreur("MATLAB:system:CannotRun", "Unable to run the command.");
+    int code = 0;
+    {
+#ifndef _WIN32
+        // Après popen : la commande hériterait sinon du masque.
+        SansSigpipe garde;
+#ifdef __APPLE__
+        // macOS adresse SIGPIPE au programme et non au fil : on le refuse
+        // à la source, sur ce tube.
+        fcntl(fileno(tube), F_SETNOSIGPIPE, 1);
+#endif
+#endif
+        // Une commande introuvable ou qui ne lit rien ferme le tube : son
+        // code le dit, l'écriture manquée n'a rien à ajouter.
+        std::fwrite(texte.data(), 1, texte.size(), tube);
+        code = fermerTube(tube);
+    }
+    Interpreteur::signalerFichiersChanges();
     return {Valeur::scalaire(code)};
 }
 
@@ -1906,12 +2013,16 @@ void enregistrerSysteme(Interpreteur& it) {
     it.enregistrer("pathsep", fnPathsep, "systeme", "pathsep  Separateur de liste de chemins.");
     it.enregistrer("tempdir", fnTempdir, "systeme", "tempdir  Dossier temporaire.");
     it.enregistrer("tempname", fnTempname, "systeme", "tempname  Nom de fichier temporaire.");
+    it.enregistrer("matlibre_dossier_prive", fnDossierPrive, "systeme",
+                   "matlibre_dossier_prive  Dossier temporaire reserve a l'utilisateur.");
     it.enregistrer("getenv", fnGetenv, "systeme", "getenv  Variable d'environnement.");
     it.enregistrer("setenv", fnSetenv, "systeme", "setenv  Pose une variable d'environnement.");
     it.enregistrer("isenv", fnIsenv, "systeme",
                    "isenv  Dit si une variable d'environnement existe.");
     it.enregistrer("unsetenv", fnUnsetenv, "systeme",
                    "unsetenv  Efface une variable d'environnement.");
+    it.enregistrer("matlibre_executer_entree", fnExecuterEntree, "systeme",
+                   "matlibre_executer_entree  Commande qui lit un texte sur son entree.");
     it.enregistrer("system", fnSystem, "systeme", "system  Execute une commande du systeme.");
     it.enregistrer("unix", fnSystem, "systeme", "unix  Execute une commande du systeme.");
     it.enregistrer("dos", fnSystem, "systeme", "dos  Execute une commande du systeme.");

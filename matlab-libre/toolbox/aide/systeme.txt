@@ -428,6 +428,23 @@ TEMPNAME  Nom de fichier temporaire, unique.
 
     Voir aussi TEMPDIR, FULLFILE, FOPEN.
 
+### matlibre_dossier_prive
+MATLIBRE_DOSSIER_PRIVE  Dossier temporaire réservé à l'utilisateur.
+    D = MATLIBRE_DOSSIER_PRIVE() crée, sous un nom neuf, un dossier que
+    seul l'utilisateur peut ouvrir (droits 0700), et en rend le chemin.
+    WEBREAD et WEBWRITE y posent le corps d'un envoi et la réponse ; à
+    l'appelant de l'effacer. Interne à la boîte à outils.
+
+    Syntaxe
+       d = matlibre_dossier_prive()
+
+    Exemples
+       d = matlibre_dossier_prive();
+       isfolder(d)    % 1
+       rmdir(d)
+
+    Voir aussi TEMPNAME, MKDIR, MATLIBRE_EXECUTER_ENTREE.
+
 ### clc
 CLC  Efface la fenêtre de commandes.
     CLC vide l'affichage ; les variables, elles, ne bougent pas — c'est
@@ -1210,6 +1227,23 @@ CPUTIME  Temps processeur consommé depuis le démarrage, en secondes.
        cputime - t0 >= 0
 
     Voir aussi TIC, TOC, ETIME, PROFILE.
+
+### matlibre_executer_entree
+MATLIBRE_EXECUTER_ENTREE  Commande qui lit un texte sur son entrée.
+    CODE = MATLIBRE_EXECUTER_ENTREE(COMMANDE,TEXTE) lance COMMANDE, lui
+    donne TEXTE sur son entrée standard et rend son code de retour. Une
+    ligne de commande se lit par ps, de tout utilisateur de la machine ;
+    son entrée, non : c'est par là que WEBREAD passe un mot de passe à
+    curl. Interne à la boîte à outils.
+
+    Syntaxe
+       code = matlibre_executer_entree(commande, texte)
+
+    Exemples
+       code = matlibre_executer_entree('exit 3', 'un texte que nul ne lit');
+       code    % 3
+
+    Voir aussi SYSTEM, WEBREAD, MATLIBRE_DOSSIER_PRIVE.
 
 ### system
 SYSTEM  Exécute une commande du système.

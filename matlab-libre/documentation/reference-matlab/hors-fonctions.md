@@ -26,6 +26,15 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   sont pas.
 - **Scripts vivants `.mlx`**. Le format est une archive OPC ; l'éditeur
   ne les ouvre pas.
+- **Requêtes web** (`webread`, `webwrite`, `websave`) : `curl` les mène, et
+  doit être installé. Il lit l'adresse, les identifiants, la clé et les
+  en-têtes sur son entrée standard (`-K -`) : sa ligne de commande, que `ps`
+  montre à tout utilisateur de la machine, ne porte que des noms de
+  fichiers. `weboptions` rend une structure et non un objet : elle affiche
+  donc `Password` en clair, où MATLAB met des « * » ; `secretID` et
+  `BasicAuthenticationMethod` manquent. Un en-tête qui contient une fin de
+  ligne ou un caractère nul est refusé (`MatLibre:web:EnteteInvalide`) : la
+  page n'en dit rien, et la ligne suivante serait un en-tête de plus.
 
 ### Langage
 - **Affectation indexée** : le tableau garde sa classe et ce qu'on y écrit

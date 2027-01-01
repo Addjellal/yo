@@ -6473,6 +6473,36 @@ MATLIBRE_VALIDER Lève l'erreur d'un validateur quand la condition échoue.
   Voir aussi MUSTBENUMERIC, MUSTBEPOSITIVE, VALIDATEATTRIBUTES.
 ```
 
+## `matlibre_web_config`
+
+```
+MATLIBRE_WEB_CONFIG Le fichier de configuration que curl lit pour une requête.
+  C = MATLIBRE_WEB_CONFIG(URL,REGLAGES,METHODE,TYPE) rend le texte que
+  « curl -K - » lit sur son entrée : l'adresse, le délai, l'agent,
+  l'authentification et les en-têtes que demande REGLAGES, ce que rend
+  WEBOPTIONS. METHODE et TYPE, le type déclaré du corps, peuvent être
+  vides.
+
+  Chaque option tient sur une ligne, sa valeur entre guillemets. La
+  page de curl en donne les échappements : \\, \", \t, \n, \r et \v ;
+  toute autre valeur y passe telle quelle.
+
+  Un en-tête ne peut contenir ni fin de ligne ni caractère nul : ce qui
+  suivrait serait un en-tête de plus, que personne n'a demandé (RFC
+  9110, section 5.5). La requête est alors refusée.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     o = weboptions('KeyName', 'X-Cle', 'KeyValue', 7);
+     c = matlibre_web_config('http://x', o, '', '');
+     contains(c, 'header = "X-Cle: 7"')    % 1
+
+  Voir aussi MATLIBRE_WEB_CURL, WEBOPTIONS, MATLIBRE_EXECUTER_ENTREE.
+globoff : des crochets ou des accolades dans une adresse sont les
+siens, non une liste d'adresses a demander l'une apres l'autre.
+```
+
 ## `matlibre_web_contenu`
 
 ```
@@ -6534,13 +6564,18 @@ MATLIBRE_WEB_CURL Une requête web, menée par curl.
   et WEBWRITE obéissent aux mêmes réglages : un délai, un agent, une
   authentification ou un en-tête posés une fois valent pour les deux.
 
+  Ce que l'utilisateur a donné — adresse, identifiant, mot de passe,
+  en-têtes, clé — passe par l'entrée standard de curl, « -K - », et non
+  par sa ligne de commande : ps montre celle-ci à tout utilisateur de
+  la machine. N'y restent que les noms de fichiers.
+
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
   Exemple :
      o = weboptions('Timeout', 30, 'UserAgent', 'MatLibre');
      o.Timeout                       % 30 : le delai passe a curl
 
-  Voir aussi WEBSAVE, WEBREAD, WEBWRITE, WEBOPTIONS.
+  Voir aussi WEBSAVE, WEBREAD, WEBWRITE, WEBOPTIONS, MATLIBRE_WEB_CONFIG.
 ```
 
 ## `matlibre_web_reglages`
@@ -10655,13 +10690,20 @@ WEBOPTIONS Réglages d'une requête web.
   ('auto', 'text', 'json', 'raw'), 'MediaType' (le type envoyé),
   'RequestMethod' ('auto', 'get', 'post', 'put', 'delete'),
   'CharacterEncoding', 'UserAgent', 'Username', 'Password',
-  'HeaderFields' (une matrice de cellules à deux colonnes) et
-  'CertificateFilename'.
+  'KeyName' et 'KeyValue' (un en-tête de plus, pour la clé qu'un
+  service demande ; la valeur peut être un nombre), 'HeaderFields' (une
+  matrice de cellules ou de chaînes à deux colonnes ; une valeur vide
+  supprime l'en-tête) et 'CertificateFilename'.
 
-  Exemple :
+  Les identifiants, la clé et les en-têtes ne paraissent pas dans la
+  liste des processus de la machine pendant la requête.
+
+  Exemples :
      o = weboptions('Timeout', 30, 'ContentType', 'json');
      o.Timeout                       % 30
      o.ContentType                   % 'json'
+     o = weboptions('KeyName', 'duration', 'KeyValue', 7);
+     o.KeyValue                      % 7
 
   Voir aussi WEBREAD, WEBWRITE, WEBSAVE, URLREAD.
 ```
