@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
 #include "ControlesInternes.h"
 #include "AspectTextes.h"
@@ -897,6 +898,11 @@ bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v,
 static bool lireFacesEtSommets(const Serie& s, const std::string& nom, Valeur& sortie) {
     const bool faces = memeNom(nom, "Faces");
     if (!faces && !memeNom(nom, "Vertices")) return false;
+    const auto ecrite = s.propres.find(faces ? "facesdonnees" : "sommetsdonnes");
+    if (ecrite != s.propres.end()) {
+        sortie = ecrite->second;
+        return true;
+    }
     const std::size_t m = std::min(s.x.size(), s.y.size());
     const bool donnes = patchParSommets(s);
     std::vector<double> numeros(m, NAN);
@@ -931,6 +937,78 @@ static bool lireFacesEtSommets(const Serie& s, const std::string& nom, Valeur& s
         for (std::size_t c = 0; c < cotes; ++c)
             sortie.re[f + c * lignes.size()] = c < lignes[f].size() ? lignes[f][c] : NAN;
     return true;
+}
+
+// set(p,'Faces',F) et set(p,'Vertices',V) : l'autre propriété reste. Tant que F
+// nomme un sommet que V n'a pas encore, comme entre les deux écritures de
+// « set(p,'Faces',F,'Vertices',V) », le tracé garde ses points.
+static void ecrireFacesOuSommets(Serie& s, const std::string& nom, const Valeur& v) {
+    const bool enFaces = memeNom(nom, "Faces");
+    const Valeur neuve = convertirValeurVers(assurerDense(v), Classe::Double);
+    bool bon = v.dims.size() == 2 && neuve.im.empty();
+    for (double x : neuve.re)
+        bon = bon && (!enFaces || std::isnan(x) || (x >= 1 && x == std::floor(x)));
+    if (!bon || (!enFaces && v.nelem() > 0 && v.ncolonnes() != 2 && v.ncolonnes() != 3))
+        erreur("MATLAB:hg:InvalidData",
+               enFaces ? "Faces must be a matrix of vertex numbers, one row per face."
+                       : "Vertices must be a matrix with two or three columns.");
+    Valeur faces, sommets;
+    lireFacesEtSommets(s, "Faces", faces);
+    lireFacesEtSommets(s, "Vertices", sommets);
+    (enFaces ? faces : sommets) = neuve;
+    s.propres["facesdonnees"] = faces;
+    s.propres["sommetsdonnes"] = sommets;
+    const std::size_t nf = (std::size_t)faces.nlignes(), nc = (std::size_t)faces.ncolonnes();
+    const std::size_t nv = (std::size_t)sommets.nlignes();
+    for (double x : faces.re)
+        if (x > (double)nv) return;
+    // La couleur de chaque sommet le suit sous son numéro.
+    std::vector<double> couleurs;
+    if (!s.valeursSommets.empty()) {
+        couleurs.assign(nv, NAN);
+        std::size_t rang = 0;
+        for (std::size_t k = 0; k < s.x.size() && k < s.valeursSommets.size(); ++k) {
+            if (!std::isfinite(s.x[k]) || !std::isfinite(s.y[k])) continue;
+            const std::size_t i =
+                patchParSommets(s) ? (std::size_t)s.numerosSommets[k] : ++rang;
+            if (i >= 1 && i <= nv) couleurs[i - 1] = s.valeursSommets[k];
+        }
+    }
+    const bool espace = sommets.ncolonnes() == 3;
+    const std::vector<double> avant = s.numerosSommets;
+    for (auto* liste : {&s.x, &s.y, &s.z, &s.numerosSommets, &s.valeursSommets}) liste->clear();
+    std::vector<double> moyennes;
+    for (std::size_t f = 0; f < nf; ++f) {
+        if (f) {
+            for (auto* liste : {&s.x, &s.y, &s.numerosSommets}) liste->push_back(NAN);
+            if (espace) s.z.push_back(NAN);
+            if (!couleurs.empty()) s.valeursSommets.push_back(NAN);
+        }
+        double somme = 0;
+        std::size_t compte = 0;
+        for (std::size_t c = 0; c < nc; ++c) {
+            const double numero = faces.re[f + c * nf];
+            if (std::isnan(numero)) continue;
+            const std::size_t i = (std::size_t)numero - 1;
+            if (!std::isfinite(sommets.re[i]) || !std::isfinite(sommets.re[i + nv])) continue;
+            s.x.push_back(sommets.re[i]);
+            s.y.push_back(sommets.re[i + nv]);
+            if (espace) s.z.push_back(sommets.re[i + 2 * nv]);
+            s.numerosSommets.push_back(numero);
+            if (couleurs.empty()) continue;
+            s.valeursSommets.push_back(couleurs[i]);
+            if (std::isfinite(couleurs[i])) somme += couleurs[i], ++compte;
+        }
+        moyennes.push_back(compte ? somme / (double)compte : NAN);
+    }
+    s.nombreSommets = nv;
+    if (!couleurs.empty()) s.valeursCouleurPoints = moyennes;
+    // Une couleur par face : les faces ajoutées prennent la dernière.
+    else if (!s.valeursCouleurPoints.empty())
+        s.valeursCouleurPoints.resize(nf, s.valeursCouleurPoints.back());
+    if (!s.couleursPoints.empty())
+        s.couleursPoints.resize(nf, std::string(s.couleursPoints.back()));
+    if (s.numerosSommets.size() != avant.size()) s.normalesSommets.clear();
 }
 
 bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie) {
@@ -1243,6 +1321,16 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
         suivre(s->y, hauteur, s->hauteurImage);
         return true;
     }
+    if (sorteTrace(*s).nom == std::string("Patch")) {
+        if (memeNom(nom, "Faces") || memeNom(nom, "Vertices")) {
+            ecrireFacesOuSommets(*s, nom, v);
+            return true;
+        }
+        if (memeNom(nom, "XData") || memeNom(nom, "YData") || memeNom(nom, "ZData")) {
+            s->propres.erase("facesdonnees");
+            s->propres.erase("sommetsdonnes");
+        }
+    }
     if (memeNom(nom, "XData")) {
         s->x = versVecteur(v);
         if (!s->xVraies.empty()) s->xVraies = s->x;
@@ -1346,7 +1434,8 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     if ((s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) &&
         lireEclairageSerie(*s, nom, sortie))
         return true;
-    if (s->genre == GenreTrace::Polygone && lireFacesEtSommets(*s, nom, sortie)) return true;
+    if (sorteTrace(*s).nom == std::string("Patch") && lireFacesEtSommets(*s, nom, sortie))
+        return true;
     if (s->genre == GenreTrace::Surface) {
         if (memeNom(nom, "XData")) { sortie = matriceGrille(*s, s->x); return true; }
         if (memeNom(nom, "YData")) { sortie = matriceGrille(*s, s->y); return true; }

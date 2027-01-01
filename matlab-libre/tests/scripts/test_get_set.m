@@ -114,6 +114,25 @@ assert(~isempty(strfind(matlibre_svg(), '#FF0000')));
 set(gca, 'Color', 'none');
 assert(strcmp(get(gca, 'Color'), 'none'));
 
+% --- Faces et Vertices d'un patch s'ecrivent, dans n'importe quel ordre --------
+V = [0 0; 1 0; 1 1; 0 1]; F = [1 2 3; 1 3 4];
+for ordre = 1:2
+    p = patch([0 1 1], [0 0 1], 'r');
+    if ordre == 1, set(p, 'Faces', F, 'Vertices', V); else, set(p, 'Vertices', V, 'Faces', F); end
+    assert(isequal(p.Faces, F) && isequal(p.Vertices, V));
+    assert(isequaln(p.XData(:)', [0 1 1 NaN 0 1 0]) || isequal(p.XData, [0 0; 1 1; 1 0]));
+end
+p.Vertices = 2 * V;
+assert(isequal(p.Faces, F) && isequal(p.Vertices, 2 * V) && max(p.YData(:)) == 2);
+p.Faces = [1 2 3 4];
+assert(isequal(p.Faces, 1:4) && isequal(p.Vertices, 2 * V));
+p = patch('Faces', F, 'Vertices', V, 'FaceVertexCData', [1; 2; 3; 4], 'FaceColor', 'interp');
+p.Faces = [1 2 3; 1 3 4; 2 3 4];
+assert(size(p.Faces, 1) == 3 && ~isempty(matlibre_svg()));
+refusEcrit(p, 'Vertices', ones(3, 5));
+refusEcrit(p, 'Faces', [0 1 2]);
+refuse(histogram2(randn(20, 1), randn(20, 1)), 'Faces');
+
 % --- Ce que la page d'un objet n'a pas se refuse -----------------------------
 refuse(xline(1), 'Clipping');
 refuse(text(1, 1, 'x'), 'DisplayName');
@@ -124,6 +143,12 @@ disp('get et set : ok');
 function refuse(h, nom)
     refus = false;
     try, get(h, nom); catch, refus = true; end
+    assert(refus, nom);
+end
+
+function refusEcrit(h, nom, valeur)
+    refus = false;
+    try, set(h, nom, valeur); catch, refus = true; end
     assert(refus, nom);
 end
 
