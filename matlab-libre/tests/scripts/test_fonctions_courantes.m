@@ -401,6 +401,86 @@ assert(isequal(h.Values, [5 3 4 6]) && strcmp(h.BinWidth, 'nonuniform'));
 refus(@() polarhistogram(1, [0 7]), 'MATLAB:polarhistogram:InvalidEdges');
 close(f);
 
+%% gradient a trois dimensions
+[x, y, z] = meshgrid(0:0.5:2, 0:3, [0 1 3 4]);
+[gx, gy, gz] = gradient(2 * x + 3 * y .* z, 0:0.5:2, 0:3, [0 1 3 4]);
+assert(pres(gx, 2 * ones(4, 5, 4), 1e-13) && pres(gy, 3 * z, 1e-13) && pres(gz, 3 * y, 1e-13));
+assert(isequal(size(gradient(rand(3, 4, 5))), [3 4 5]));
+[gx, gy] = gradient([1 2 4; 3 6 12], 2);
+assert(isequal(gx, [0.5 0.75 1; 1.5 2.25 3]) && isequal(gy, [1 2 4; 1 2 4]));
+
+%% isosurface, isocaps, isonormals
+% L'exemple de la page : 1693 sommets, 3348 faces, et ses premiers sommets.
+[x, y, z] = meshgrid(-3:0.25:3);
+V = x .* exp(-x .^ 2 - y .^ 2 - z .^ 2);
+[F, S] = isosurface(x, y, z, V, 1e-4);
+assert(isequal(size(S), [1693 3]) && isequal(size(F), [3348 3]));
+page = [0.25 -0.25 -2.7918; 0.2181 -0.25 -2.75; 0.25 -0.4366 -2.75; 0.5 -0.5 -2.8698];
+for k = 1:size(page, 1)
+    assert(min(max(abs(S - page(k, :)), [], 2)) < 6e-5);
+end
+% Ses faces tournent comme celles de la page, et le gradient leur est normal.
+n = cross(S(F(:, 2), :) - S(F(:, 1), :), S(F(:, 3), :) - S(F(:, 1), :), 2);
+assert(all(sum(n .* isonormals(x, y, z, V, S(F(:, 1), :)), 2) > 0));
+% Une sphere : l'aire et le volume.
+[x, y, z] = meshgrid(-1.2:0.1:1.2);
+[F, S, C] = isosurface(x, y, z, -(x .^ 2 + y .^ 2 + z .^ 2), -1, z);
+n = cross(S(F(:, 2), :) - S(F(:, 1), :), S(F(:, 3), :) - S(F(:, 1), :), 2);
+assert(abs(sum(vecnorm(n, 2, 2)) / 2 - 4 * pi) < 0.01 * 4 * pi && pres(C, S(:, 3), 1e-14));
+assert(abs(abs(sum(sum(n .* S(F(:, 1), :), 2))) / 6 - 4 * pi / 3) < 0.01 * 4 * pi / 3);
+% Du bruit, plein de faces ambigues : la surface et ses bouchons se referment.
+rng(1);
+R = rand(9, 10, 11);
+S = isosurface(R, 0.5);
+for cote = ["above" "below"]
+    T = isocaps(R, 0.5, cote);
+    points = [S.vertices; T.vertices];
+    faces = [S.faces; T.faces + size(S.vertices, 1)];
+    [~, ~, memes] = unique(round(points * 1e9), 'rows');
+    faces = reshape(memes(faces), [], 3);
+    aretes = sort([faces(:, [1 2]); faces(:, [2 3]); faces(:, [3 1])], 2);
+    [~, ~, rang] = unique(aretes, 'rows');
+    assert(~any(mod(accumarray(rang, 1), 2)));
+end
+assert(all(T.facevertexcdata <= 0.5 + 1e-12));
+T = isosurface(R, 0.5, 'noshare');
+assert(size(T.vertices, 1) == 3 * size(S.faces, 1));
+T = isocaps(1:2, 1:2, 1:2, cat(3, [0 1; 0 1], [0 1; 0 1]), 0.5, 'xmax');
+assert(isequal(size(T.faces), [2 3]) && all(T.vertices(:, 1) == 2));
+assert(pres(isonormals(2 * x + y, [3 3 3; 4 5 6], 'negate'), -[0.2 0.1 0; 0.2 0.1 0], 1e-13));
+f = figure('Visible', 'off');
+p = patch(S, 'FaceColor', 'red');
+assert(isequal(get(p, 'Faces'), S.faces) && pres(get(p, 'Vertices'), S.vertices, 0));
+isonormals(R, p);
+assert(pres(get(p, 'VertexNormals'), isonormals(R, S.vertices), 1e-14));
+p = patch([0 1 1], [0 0 1], 'r');
+assert(isequal(p.Faces, 1:3) && isequal(p.Vertices, [0 0; 1 0; 1 1]));
+refus(@() isosurface(rand(3, 3), 0.5), 'MATLAB:isosurface:VolumeTooSmall');
+close(f);
+
+%% stream2, stream3, streamline
+[x, y] = meshgrid(-2:0.2:2);
+L = stream2(x, y, -y, x, [1 1.5], [0 0], [0.1 100]);
+assert(isequal(size(L), [1 2]) && isequal(size(L{1}), [100 2]));
+assert(isequal(L{1}(1, :), [1 0]) && all(abs(hypot(L{2}(:, 1), L{2}(:, 2)) - 1.5) < 1e-3));
+L = stream2(ones(4, 6), zeros(4, 6), 1, 2, 0.5);
+assert(pres(L{1}, [1:0.5:6; 2 * ones(1, 11)]', 1e-14));
+L = stream2(ones(4, 6), zeros(4, 6), 9, 2);
+assert(isempty(L{1}));
+% Dans l'espace, sur une grille irreguliere : une droite.
+[x, y, z] = meshgrid([0 1 3 4], 0:2, [0 2 3]);
+L = stream3(x, y, z, x * 0 + 2, x * 0 + 1, x * 0 + 1, 0, 0, 0);
+assert(size(L{1}, 2) == 3 && pres(L{1}(:, 1), 2 * L{1}(:, 2), 1e-13));
+assert(pres(L{1}(:, 2), L{1}(:, 3), 1e-13) && L{1}(end, 1) > 3.8);
+f = figure('Visible', 'off');
+h = streamline(L);
+assert(isscalar(h) && pres(get(h, 'ZData'), L{1}(:, 3)', 0));
+[x, y] = meshgrid(-2:0.2:2);
+h = streamline(gca, x, y, -y, x, [0.5 1 1.5], 0, 'Color', 'r', 'LineWidth', 2);
+assert(numel(h) == 3 && isequal(get(h(2), 'Color'), [1 0 0]) && get(h(3), 'LineWidth') == 2);
+refus(@() stream2(ones(3), ones(4), 1, 1), 'MATLAB:stream:SizeMismatch');
+close(f);
+
 disp('fonctions courantes : toutes les verifications passent');
 
 function refus(action, identifiant)

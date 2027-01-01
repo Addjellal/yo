@@ -18,6 +18,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerBase(*this);
     enregistrerMath(*this);
     enregistrerFonctionsSpeciales(*this);
+    enregistrerVolumes(*this);
     enregistrerTableaux(*this);
     enregistrerTexte(*this);
     enregistrerStructures(*this);

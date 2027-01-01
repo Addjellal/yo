@@ -19,6 +19,7 @@ class Interpreteur;
 void enregistrerBase(Interpreteur& it);
 void enregistrerMath(Interpreteur& it);
 void enregistrerFonctionsSpeciales(Interpreteur& it);
+void enregistrerVolumes(Interpreteur& it);
 void enregistrerTableaux(Interpreteur& it);
 void enregistrerTexte(Interpreteur& it);
 void enregistrerStructures(Interpreteur& it);

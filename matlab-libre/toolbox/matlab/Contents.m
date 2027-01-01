@@ -93,6 +93,13 @@
 %   daspect, pbaspect - Longueurs relatives des unités et des axes
 %   polarhistogram - Histogramme d'angles, en secteurs
 %
+% Volumes et champs de vecteurs
+%   isosurface    - Surface où une grandeur prend une valeur donnée
+%   isocaps       - Ses bouchons, sur les bords du volume
+%   isonormals    - Ses normales, d'après les données
+%   streamline    - Lignes de courant d'un champ
+%   stream2, stream3 - Leurs points, dans le plan et dans l'espace
+%
 % Hasard
 %   RandStream    - Flux de nombres aléatoires, à part du flux global
 %

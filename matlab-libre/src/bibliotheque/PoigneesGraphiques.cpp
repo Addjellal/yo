@@ -892,6 +892,47 @@ bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v,
     return false;
 }
 
+// Faces et Vertices d'un patch. Donné par X et Y, chaque point est un sommet.
+// Un sommet qu'aucune face n'emploie n'a pas été gardé : il se lit NaN.
+static bool lireFacesEtSommets(const Serie& s, const std::string& nom, Valeur& sortie) {
+    const bool faces = memeNom(nom, "Faces");
+    if (!faces && !memeNom(nom, "Vertices")) return false;
+    const std::size_t m = std::min(s.x.size(), s.y.size());
+    const bool donnes = patchParSommets(s);
+    std::vector<double> numeros(m, NAN);
+    std::size_t nombre = 0;
+    for (std::size_t k = 0; k < m; ++k)
+        if (donnes) numeros[k] = s.numerosSommets[k];
+        else if (std::isfinite(s.x[k]) && std::isfinite(s.y[k])) numeros[k] = (double)++nombre;
+    if (donnes) nombre = s.nombreSommets;
+    if (!faces) {
+        const int colonnes = serieEspace(s) && s.z.size() >= m ? 3 : 2;
+        sortie = Valeur::matrice((int)nombre, colonnes);
+        std::fill(sortie.re.begin(), sortie.re.end(), NAN);
+        for (std::size_t k = 0; k < m; ++k) {
+            if (!(numeros[k] >= 1 && numeros[k] <= (double)nombre)) continue;
+            const std::size_t i = (std::size_t)numeros[k] - 1;
+            sortie.re[i] = s.x[k];
+            sortie.re[i + nombre] = s.y[k];
+            if (colonnes == 3) sortie.re[i + 2 * nombre] = s.z[k];
+        }
+        return true;
+    }
+    std::vector<std::vector<double>> lignes(1);
+    for (double numero : numeros) {
+        if (std::isfinite(numero)) lignes.back().push_back(numero);
+        else if (!lignes.back().empty()) lignes.emplace_back();
+    }
+    if (lignes.back().empty()) lignes.pop_back();
+    std::size_t cotes = 0;
+    for (const auto& l : lignes) cotes = std::max(cotes, l.size());
+    sortie = Valeur::matrice((int)lignes.size(), (int)cotes);
+    for (std::size_t f = 0; f < lignes.size(); ++f)
+        for (std::size_t c = 0; c < cotes; ++c)
+            sortie.re[f + c * lignes.size()] = c < lignes[f].size() ? lignes[f][c] : NAN;
+    return true;
+}
+
 bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie) {
     if (memeNom(nom, "FaceLighting")) { sortie = Valeur::texte(s.eclairageFaces); return true; }
     if (memeNom(nom, "EdgeLighting")) { sortie = Valeur::texte(s.eclairageAretes); return true; }
@@ -1305,6 +1346,7 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     if ((s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) &&
         lireEclairageSerie(*s, nom, sortie))
         return true;
+    if (s->genre == GenreTrace::Polygone && lireFacesEtSommets(*s, nom, sortie)) return true;
     if (s->genre == GenreTrace::Surface) {
         if (memeNom(nom, "XData")) { sortie = matriceGrille(*s, s->x); return true; }
         if (memeNom(nom, "YData")) { sortie = matriceGrille(*s, s->y); return true; }
