@@ -124,6 +124,67 @@ attendu = magic(4);
 assert(isequal(E, 1:4) && isequal(F, attendu(:, 1:3)), 'un element efface : %s', mat2str(E));
 assert(isequal(G, {[], [], []}), 'une case videe');
 
+%% ------------------------------------ une temporaire repart de rien
+% « MATLAB clears any temporary variables before each iteration of a
+% parfor-loop » (Temporary Variables). La variable d'une boucle interne, celle
+% d'un « catch » et « ans », quand l'appelant les avait deja, gardaient la
+% valeur du tour qu'avait fait avant lui le meme ouvrier. Un seul ouvrier,
+% deux ou quatre : le resultat est le meme.
+for ouvriers = [1 2 4]
+    delete(gcp('nocreate'));
+    parpool(ouvriers);
+    j = 0;
+    err = 'avant';
+    ans = 7; %#ok<NOANS>
+    tours = [3 0 2 0];
+    derniers = zeros(1, 4);
+    attrapees = cell(1, 4);
+    reponses = zeros(1, 4);
+    parfor i = 1:4
+        for j = 1:tours(i)
+        end
+        derniers(i) = numel(j) * sum(j);
+        try
+            if i == 1
+                error('essai:tour', 'tour %d', i);
+            end
+        catch err
+        end
+        try
+            attrapees{i} = err.identifier;
+        catch
+            attrapees{i} = 'rien';
+        end
+        if i == 1
+            40 + 2;
+        end
+        try
+            reponses(i) = ans;
+        catch
+            reponses(i) = -1;
+        end
+    end
+    assert(isequal(derniers, [3 0 2 0]), '%d : une boucle vide : %s', ouvriers, mat2str(derniers));
+    assert(isequal(attrapees, {'essai:tour', 'rien', 'rien', 'rien'}), '%d : catch', ouvriers);
+    assert(isequal(reponses, [42 -1 -1 -1]), '%d : ans : %s', ouvriers, mat2str(reponses));
+    assert(isequal(j, 0) && strcmp(err, 'avant') && ans == 7, '%d : l''appelant', ouvriers);
+end
+% Un seul tour, et un corps qui echoue : rien ne sort de la boucle.
+temporaire = 5;
+partielle = zeros(1, 2);
+cumul = 1;
+try
+    parfor i = 1:1
+        temporaire = i;
+        partielle(i) = temporaire;
+        cumul = cumul + i;
+        error('essai:arret', 'arret');
+    end
+catch err
+    assert(strcmp(err.identifier, 'essai:arret'));
+end
+assert(temporaire == 5 && isequal(partielle, [0 0]) && cumul == 1, 'un corps qui echoue');
+
 %% ------------------------------------------------------ parfor réductions
 total = 0;
 parfor i = 1:100

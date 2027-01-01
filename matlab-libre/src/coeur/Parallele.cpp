@@ -210,6 +210,14 @@ bool efface(const Noeud& n, const NoeudPtr& cible) {
            (valeur.type == TypeN::Litteral && valeur.texte.empty());
 }
 
+// X reçoit une valeur neuve, sans « X = » : la variable d'une boucle « for »,
+// celle d'un « catch ». C'est une temporaire, que chaque tour retrouve effacée.
+void naitre(Analyse& a, const std::string& nom) {
+    Usage& u = a.acceder(nom);
+    if (!u.vue) u.vue = u.premierEstEcriture = u.neeDansLeCorps = true;
+    u.ecritEntier = u.ecritAutre = true;
+}
+
 // L'affectation « X = X op expr » ou « X = expr op X » : réduction.
 std::string operateurReductionDe(const Noeud& n, const std::string& nom) {
     if (n.cibles.size() != 1 || n.cibles[0]->type != TypeN::Ident) return {};
@@ -348,11 +356,23 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
                 char genre;
                 std::string nom = cibleDe(c, genre);
                 if (nom.empty()) continue;
+                if (genre == 0) {
+                    naitre(a, nom);
+                    continue;
+                }
+                // « for s.k = ... » n'écrit qu'une partie de la variable.
                 Usage& u = a.acceder(nom);
-                if (!u.vue) { u.vue = true; u.premierEstEcriture = true; }
-                u.ecritAutre = true;
+                u.vue = u.luAvantEcrit = u.ecritAutre = u.ecritIndexe = true;
+                (genre == '.' ? u.ecritChamp : u.ecritIndices) = true;
             }
             if (n->enfants.size() > 1) parcourir(n->enfants[1], a, variableBoucle);
+            return;
+        }
+        case TypeN::Essayer: {
+            for (std::size_t k = 0; k < n->enfants.size(); ++k) {
+                if (k == 1 && !n->drapeau && !n->texte.empty()) naitre(a, n->texte);
+                parcourir(n->enfants[k], a, variableBoucle);
+            }
             return;
         }
         case TypeN::Global:
@@ -390,6 +410,11 @@ int coeursDisponibles() {
     return n == 0 ? 1 : (int)n;
 }
 
+// « Inside the body of a parfor-loop, the ans variable is classified as a
+// temporary variable » (Temporary Variables) : toute expression sans cible
+// l'écrit.
+static const std::string nomReponse = "ans";
+
 // Une variable que le corps ne remplace jamais : l'ouvrier en reçoit une
 // copie et n'en rend rien. Changer une propriété d'un objet « handle », ou une
 // entrée d'une containers.Map, change l'objet de l'ouvrier, pas la variable.
@@ -416,16 +441,23 @@ PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBou
     boucleVar.ecritAutre = true;   // la variable de boucle est donnée
     parcourir(corps, a, variableBoucle);
     for (const auto& nom : a.ordre) {
-        if (nom == variableBoucle || !diffusee(it, nom, a.usages.at(nom))) continue;
-        plan.diffusees.push_back(nom);
+        if (nom == variableBoucle || nom == nomReponse) continue;
+        if (diffusee(it, nom, a.usages.at(nom))) plan.diffusees.push_back(nom);
     }
     if (a.inconnu) {
         plan.raison = "variable globale, persistante ou cible d'affectation non classable";
         return plan;
     }
+    // Les temporaires se disent toutes, même quand une autre variable empêche
+    // de répartir la boucle : elle tourne alors sur place, et les efface aussi.
+    plan.temporaires.push_back(nomReponse);
+    auto refuser = [&plan](std::string raison) {
+        if (plan.raison.empty()) plan.raison = std::move(raison);
+    };
     for (const auto& nom : a.ordre) {
-        if (nom == variableBoucle || diffusee(it, nom, a.usages.at(nom))) continue;
+        if (nom == variableBoucle || nom == nomReponse) continue;
         const Usage& u = a.usages.at(nom);
+        if (diffusee(it, nom, u)) continue;
         // Lue seulement, et ce n'est pas une variable : un nom de fonction,
         // que le travailleur résoudra tout seul.
         if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) continue;
@@ -436,23 +468,19 @@ PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBou
             continue;
         }
         if (u.ecritIndexe) {
-            plan.raison = "la variable « " + nom + "  » est écrite à un indice qui n'est "
-                          "pas la variable de boucle";
-            return plan;
+            refuser("la variable « " + nom + " » est écrite à un indice qui n'est pas la "
+                    "variable de boucle, ou perd des éléments");
+            continue;
         }
         if (u.ecritTranche && !u.ecritReduction && !u.ecritAutre) {
             for (const auto& lus : u.lectures)
-                if (!dansLaTranche(lus, u.tranche)) {
-                    plan.raison = "la variable « " + nom + " » est lue hors de sa tranche";
-                    return plan;
-                }
+                if (!dansLaTranche(lus, u.tranche))
+                    refuser("la variable « " + nom + " » est lue hors de sa tranche");
             // Une classe qui redéfinit ses indices, table par exemple.
             if (it.existeVariable(nom)) {
                 const Valeur v = it.lireVariable(nom);
-                if (v.classe == Classe::Objet && !v.poigneeObjet) {
-                    plan.raison = "la variable « " + nom + " » est un objet de classe valeur";
-                    return plan;
-                }
+                if (v.classe == Classe::Objet && !v.poigneeObjet)
+                    refuser("la variable « " + nom + " » est un objet de classe valeur");
             }
             plan.tranches.push_back({nom, u.tranche});
             continue;
@@ -468,10 +496,9 @@ PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBou
             plan.operateurReduction[nom] = u.operateur;
             continue;
         }
-        plan.raison = "la variable « " + nom + " » n'est ni en tranches ni réduite";
-        return plan;
+        refuser("la variable « " + nom + " » n'est ni en tranches ni réduite");
     }
-    plan.utilisable = true;
+    plan.utilisable = plan.raison.empty();
     return plan;
 }
 
