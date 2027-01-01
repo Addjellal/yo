@@ -12,6 +12,7 @@
 %   uipanel        - Panneau
 %   uitabgroup     - Groupe d'onglets
 %   uitab          - Onglet
+%   focus          - Donne le clavier à un composant
 %   scroll         - Fait défiler un conteneur, une liste, un arbre, un tableau
 %   isInScrollView - Un composant se voit-il dans son conteneur ?
 %   closeApp       - Supprime une fenêtre et ses composants
@@ -23,6 +24,7 @@
 %   uitextarea     - Zone de texte à plusieurs lignes
 %   uispinner      - Champ de nombre à deux flèches
 %   uidatepicker   - Champ de date, et son calendrier
+%   uicolorpicker  - Choix de couleur
 %   uicheckbox     - Case à cocher
 %   uiradiobutton  - Bouton radio
 %   uitogglebutton - Bouton bascule
@@ -55,5 +57,6 @@
 % Dialogue et attente
 %   uialert        - Montre un message dans la fenêtre
 %   uiconfirm      - Pose une question dans la fenêtre
+%   uiprogressdlg  - Montre où en est un calcul
 %   uiwait         - Attend uiresume ou la fermeture d'une figure
 %   uiresume       - Reprend ce qu'uiwait suspend

@@ -28,8 +28,10 @@
 
 #include "ChampDate.h"
 #include "CoucheControles.h"
+#include "CouleurApp.h"
 #include "ImagesApp.h"
 #include "PinceauStyle.h"
+#include "ProgresApp.h"
 #include "TableauApp.h"
 #include "VueFigure.h"
 #include "WidgetsApp.h"
@@ -215,6 +217,11 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             connect(t, &TableauApp::choisies, this, [this, id](const std::vector<double>& s) {
                 envoyerAction(id, "cells", 0, s);
             });
+            connect(t, &TableauApp::triee, this,
+                    [this, id](int j) { envoyerAction(id, "sort", 0, {(double)j}); });
+            connect(t, &TableauApp::deplacee, this, [this, id](int de, int vers) {
+                envoyerAction(id, "rearrange", 0, {(double)de, (double)vers});
+            });
             connect(t, &TableauApp::lien, this,
                     [](const QString& adresse) { ouvrirAdresse(adresse, false); });
             connect(t, &TableauApp::editionFinie, this, [this, ici] {
@@ -256,6 +263,12 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             });
             return d;
         }
+        case GenreControle::AppCouleur: {
+            auto* p = new CouleurApp(parent);
+            connect(p, &CouleurApp::choisie, this,
+                    [this, id](const std::vector<double>& t) { envoyerValeur(id, t); });
+            return p;
+        }
         case GenreControle::AppImage:
         case GenreControle::AppLien: {
             CliquableApp* w;
@@ -272,9 +285,21 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             return w;
         }
         case GenreControle::AppDialogue: {
+            if (estProgres(c)) {
+                auto* p = new ProgresApp(c, parent);
+                connect(p, &ProgresApp::annule, this,
+                        [this, id] { envoyerAction(id, "cancel", 0); });
+                connect(p, &ProgresApp::ferme, this, [this, id, p] {
+                    p->hide();
+                    rendreFocus();
+                    envoyerAction(id, "close", 0);
+                });
+                return p;
+            }
             auto* b = new BoiteApp(c, parent);
             connect(b, &BoiteApp::repondu, this, [this, id, b](int rang) {
                 b->hide();   // une réponse, pas deux
+                rendreFocus();
                 envoyerValeur(id, {(double)rang});
             });
             return b;
@@ -387,6 +412,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
         case GenreControle::AppTableau: static_cast<TableauApp*>(w)->montrer(c); break;
         case GenreControle::AppArbre: static_cast<ArbreApp*>(w)->montrer(c, noeuds_); break;
         case GenreControle::AppDate: static_cast<ChampDate*>(w)->montrer(c); break;
+        case GenreControle::AppDialogue: static_cast<BoiteApp*>(w)->montrer(c); break;
         default:
             break;   // un widget qui se peint lit son Controle tout seul
     }
@@ -679,7 +705,10 @@ static void obeir(QAbstractScrollArea* zone, const EtatDefilement::Ordre& o) {
         if (l) a->scrollToItem(l);
     } else if (auto* vue = qobject_cast<QAbstractItemView*>(zone)) {
         const int gauche = h->value(), haut = v->value();
-        vue->scrollTo(vue->model()->index(std::max(0, o.ligne - 1), std::max(0, o.colonne - 1)));
+        int colonne = std::max(0, o.colonne - 1);
+        if (auto* t = qobject_cast<TableauApp*>(vue))
+            colonne = std::max(0, t->horizontalHeader()->logicalIndex(colonne));
+        vue->scrollTo(vue->model()->index(std::max(0, o.ligne - 1), colonne));
         if (!o.colonne) h->setValue(gauche);
         if (!o.ligne) v->setValue(haut);
     }
@@ -750,7 +779,8 @@ void CoucheControles::detaillerClic(const Entree& e, const QPoint& ou,
         const int ligne = t->rowAt(p.y()), colonne = t->columnAt(p.x());
         const bool haut = p.y() < 0, gauche = p.x() < 0;
         if (!haut && zone.contains(QPoint(0, p.y()))) clic.valeur[6] = ligne + 1;
-        if (!gauche && zone.contains(QPoint(p.x(), 0))) clic.valeur[7] = colonne + 1;
+        if (!gauche && zone.contains(QPoint(p.x(), 0))) clic.valeur[7] =
+            t->horizontalHeader()->visualIndex(colonne) + 1;
         clic.valeur[8] = gauche && ligne >= 0 && !haut;
         clic.valeur[9] = haut && colonne >= 0 && !gauche;
     }

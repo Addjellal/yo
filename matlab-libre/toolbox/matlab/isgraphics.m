@@ -23,16 +23,18 @@ function t = isgraphics(h, genre)
         if ~matlibre_poignee_valide(element)
             continue;
         end
+        if nargin < 2
+            t(k) = true;
+            continue;
+        end
         if isnumeric(element)
             % Un numéro désigne une figure : c'est ainsi que FIGURE la rend.
             typeElement = 'figure';
-        else
+        elseif isprop(element, 'Type')
             typeElement = get(element, 'Type');
-        end
-        if nargin < 2
-            t(k) = true;
         else
-            t(k) = strcmpi(typeElement, char(genre));
+            typeElement = '';
         end
+        t(k) = strcmpi(typeElement, char(genre));
     end
 end

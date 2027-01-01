@@ -85,6 +85,12 @@ matlibre_attendreTravail  Rang du premier travail fini d'une cellule.
 matlibre_cederDossier  Laisse passer les ouvriers qui attendent un autre dossier.
 ```
 
+## `matlibre_dansDossier`
+
+```
+matlibre_dansDossier  Appelle une fonction dans un dossier, a son tour.
+```
+
 ## `matlibre_fermerpool`
 
 ```

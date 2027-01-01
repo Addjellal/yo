@@ -1226,10 +1226,11 @@ diffère, ou que ces pages ne disent pas :
 `uispinner`, `uitextarea`, `uiswitch`, `uibuttongroup` avec `uiradiobutton`
 et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
 `uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
-`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
+`uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uicolorpicker`,
+`focus`, `uiknob`,
 `uimenu`, `uicontextmenu`, `open`, `uiimage`, `uihyperlink`, `uitoolbar`,
-`uipushtool`, `uitoggletool`, `uialert` et `uiconfirm` suivent les pages de
-MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
+`uipushtool`, `uitoggletool`, `uialert`, `uiconfirm` et `uiprogressdlg`
+suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1269,15 +1270,39 @@ MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
   new range » est, borne exclue, le nombre flottant le plus proche d'elle.
 - **`uiconfirm`** rend la réponse d'annulation (`CancelOption`) quand on
   ferme la fenêtre pendant la question ; la page ne le dit pas.
+- **`uiprogressdlg`** — sa page se tait sur ce qui suit :
+  - ce qu'on écrit dans la boîte se voit sans `drawnow`, et
+    `CancelRequested` voit le clic, comme dans ses exemples, qui n'appellent
+    pas `drawnow` dans leur boucle ; aucun rappel ne s'exécute pour autant ;
+  - sans bureau, le titre et le message du départ s'écrivent une fois dans
+    la console, et personne ne peut annuler ;
+  - Échap et Entrée pressent le bouton d'annulation, qui se grise ensuite ;
+  - le pourcentage est tronqué (« 100% » seulement quand tout est fait), et
+    caché quand la barre est indéterminée ;
+  - un fichier d'icône introuvable est refusé.
 - **Appuyer sans rien changer** sur un curseur ou un bouton rotatif ne
   lance pas `ValueChangingFcn` ; revenir à la valeur de départ sans lâcher
   le lance. Leurs pages ne parlent pas de ces deux cas.
 - **Un rappel plus lent que la souris** : `ValueChangingFcn` reçoit alors la
   dernière valeur du curseur, non toutes celles qu'il a traversées.
 - **`uitable`** :
-  - `ColumnSortable` et `ColumnRearrangeable` se gardent sans effet : on ne
-    trie ni ne déplace une colonne à l'écran. `DisplayData` et
-    `DisplaySelection` valent donc `Data` et `Selection` ;
+  - les flèches d'un en-tête trient en croissant, puis en décroissant, puis
+    rendent l'ordre de `Data` ; une autre colonne repart en croissant. Un clic
+    à côté des flèches choisit la colonne. La page dit que les flèches
+    paraissent sous la souris, non ce que fait chaque clic ;
+  - le tri est celui de `sort` : à égalité, les lignes gardent leur ordre ;
+    une cellule se trie si elle n'a que des nombres, ou que des textes, et
+    `[]` y compte pour `NaN`. Une variable de table à plusieurs colonnes ne
+    se trie pas ;
+  - une correction dans la colonne triée laisse la ligne où elle est (si la
+    colonne n'est plus d'une seule sorte, ses flèches rendent l'ordre de
+    `Data`, puis s'en vont), et
+    écrire `Data` par programme défait le tri et les déplacements : la page
+    ne parle d'aucun des deux ;
+  - un nom suit sa ligne ou sa colonne ; avec `'numbered'`, les numéros
+    disent la place à l'écran, et `DisplayRowName` et `DisplayColumnName`
+    valent `'numbered'` ;
+  - tirer un en-tête ne change pas la sélection ;
   - `ColumnFormat` `'numeric'` sur un texte montre ce texte à droite ; la
     page dit « NaN » à un endroit et « displays the value right-justified,
     as if it is a number » à un autre ;
@@ -1421,10 +1446,22 @@ MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
   sans extension aussi (la page n'en dit rien). `open(cm,x,y)` compte ses
   pixels comme le `CurrentPoint` de son exemple : depuis le bas de ce qui
   défile, si la fenêtre défile.
-- **Absents** : `uicolorpicker`, `uihtml`, `uiprogressdlg` ; `ClickedFcn`
-  et `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
+- **`uicolorpicker`** : la page parle de couleurs toutes faites et d'un
+  dégradé, sans dire lesquelles ni comment. Ici : les huit noms de MATLAB, la
+  palette « gem » et un gris, leurs tons clairs et sombres ; un clic sur l'une
+  la choisit et replie le nuancier, le dégradé et la bande des teintes
+  choisissent quand on lâche la souris. « The currently selected color » se
+  compare à un 255e près, la finesse de l'écran. Un fichier d'icône
+  introuvable est refusé.
+- **`focus`** lève une erreur pour un conteneur, un texte, un cadran ; un
+  composant invisible ou inactif laisse le clavier où il est. La page dit
+  qu'ils ne le reçoivent pas, non ce qui se passe. Devant une boîte modale
+  ouverte (`uialert`), le clavier attend qu'elle se ferme.
+- **Absents** : `uihtml` ; `ClickedFcn` et
+  `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
   données en pixels à un nœud d'arbre ou à un style, les interprètes
-  `'latex'` et `'tex'` (sauf dans un style).
+  `'latex'` et `'tex'` (sauf dans un style et dans une boîte, où ils ne
+  savent que ce que savent les titres d'un tracé).
 
 ### Graphique
 

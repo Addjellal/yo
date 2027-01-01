@@ -17,7 +17,7 @@ function uialert(f, message, titre, varargin)
 %      uialert(f, 'Fichier introuvable.', 'Ouverture', 'Icon', 'warning');
 %      close(f)
 %
-%   Voir aussi UICONFIRM, UIFIGURE, ERRORDLG, WARNDLG, MSGBOX.
+%   Voir aussi UICONFIRM, UIPROGRESSDLG, UIFIGURE, ERRORDLG, WARNDLG, MSGBOX.
     narginchk(3, inf);
     o = matlibre_options_dialogue('uialert', varargin, ...
         struct('Icon', 'error', 'Modal', true, 'CloseFcn', '', ...
