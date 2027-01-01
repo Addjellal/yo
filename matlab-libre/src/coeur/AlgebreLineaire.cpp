@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 #include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
@@ -342,6 +343,15 @@ static Mat<T> multiplier(const Mat<T>& a, const Mat<T>& b) {
     return r;
 }
 
+// Le résultat en simple précision dès qu'un des opérandes l'est.
+static Valeur classeCommune(Valeur r, const Valeur& a, const Valeur& b) {
+    if (a.classe != Classe::Simple && b.classe != Classe::Simple) return r;
+    for (double& x : r.re) x = saturer(x, Classe::Simple);
+    for (double& x : r.im) x = saturer(x, Classe::Simple);
+    r.classe = Classe::Simple;
+    return r;
+}
+
 Valeur produitMatrice(const Valeur& a, const Valeur& b) {
     verifierMatrice2D(a, "A");
     verifierMatrice2D(b, "B");
@@ -355,18 +365,17 @@ Valeur produitMatrice(const Valeur& a, const Valeur& b) {
     if (a.estComplexe() || b.estComplexe()) {
         Mat<cplx> r;
         lapackProduit(versComplexe(a), versComplexe(b), r);
-        return depuis(r);
+        return classeCommune(depuis(r), a, b);
     }
     Mat<double> produit;
     lapackProduit(versReel(a), versReel(b), produit);
     Valeur r = depuis(produit);
 #else
     if (a.estComplexe() || b.estComplexe())
-        return depuis(multiplier(versComplexe(a), versComplexe(b)));
+        return classeCommune(depuis(multiplier(versComplexe(a), versComplexe(b))), a, b);
     Valeur r = depuis(multiplier(versReel(a), versReel(b)));
 #endif
-    if (a.classe == Classe::Simple || b.classe == Classe::Simple) r.classe = Classe::Simple;
-    return r;
+    return classeCommune(std::move(r), a, b);
 }
 
 // ------------------------------------------------------------------- LU
@@ -1778,15 +1787,6 @@ Valeur traceMatrice(const Valeur& a) {
 static double ecartMaximal(const Valeur& a);
 static Valeur identiteCarree(int n);
 
-// Le résultat en simple précision dès qu'un des opérandes l'est.
-static Valeur classePuissance(Valeur r, const Valeur& a, const Valeur& b) {
-    if (a.classe != Classe::Simple && b.classe != Classe::Simple) return r;
-    for (double& x : r.re) x = (double)(float)x;
-    for (double& x : r.im) x = (double)(float)x;
-    r.classe = Classe::Simple;
-    return r;
-}
-
 static bool estFinie(const Valeur& v) {
     const auto fini = [](double x) { return std::isfinite(x); };
     return std::all_of(v.re.begin(), v.re.end(), fini) &&
@@ -1962,14 +1962,14 @@ Valeur puissanceMatrice(const Valeur& a, const Valeur& p) {
                "'.^'.");
     if (baseScalaire) {
         if (p.estVide()) return Valeur::matrice(0, 0);
-        return classePuissance(scalairePuissanceMatrice(a, p), a, p);
+        return classeCommune(scalairePuissanceMatrice(a, p), a, p);
     }
     const cplx e = scalaireComplexe(p);
     if (e.imag() == 0 && e.real() == std::floor(e.real()) && std::fabs(e.real()) < 1e15)
-        return classePuissance(matriceEntiere(a, e.real()), a, p);
+        return classeCommune(matriceEntiere(a, e.real()), a, p);
     const std::size_t n = (std::size_t)a.nlignes();
     if (n == 0) return Valeur::matrice(0, 0);
-    if (!estFinie(a)) return classePuissance(matriceNaN((int)n), a, p);
+    if (!estFinie(a)) return classeCommune(matriceNaN((int)n), a, p);
     Valeur v, d, r;
     valeursPropres(a, d, &v);
     std::vector<cplx> z(n);
@@ -1989,7 +1989,7 @@ Valeur puissanceMatrice(const Valeur& a, const Valeur& p) {
     }
     if (reelle) r.im.clear();
     r.compacter();
-    return classePuissance(r, a, p);
+    return classeCommune(r, a, p);
 }
 
 Valeur exponentielleMatrice(const Valeur& a) {

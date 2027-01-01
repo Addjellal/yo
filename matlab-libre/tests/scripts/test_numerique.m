@@ -127,6 +127,17 @@ A = [-2 1 0; 0 -2 5; 0 0 3];
 assert(pres(expm(logm(A)), A));
 assert(pres(logm([-1 0; 0 2]), diag([1i*pi log(2)])));
 
+% « The result is of type single » quand un opérande l'est (page
+% « Floating-Point Numbers ») : un complexe aussi, et le produit de matrices.
+x = single(0.1+2i);
+assert(isa(x+1, 'single') && isa(x*2, 'single') && isa(x/3, 'single') && isa(3\x, 'single'));
+assert(isa(x-(2-1i), 'single') && isa(x.^2, 'single') && isa(single(-2)^0.5, 'single'));
+assert(isa([x x]*[x; x], 'single') && isa([x 1; 1 x]^2, 'single') && isa(x == x, 'logical'));
+assert(isequal(real(x/3), real(x)/3) && isequal(imag(x/3), imag(x)/3), 'arrondi en single');
+assert(isa(abs(x), 'single') && isa(imag(x), 'single') && isa(angle(x), 'single'));
+p = single([0.1 0.2; 0.3 0.4]) * single([0.1; 0.2]);
+assert(isequal(double(p), double(single(double(p)))), 'un single n''a pas plus de chiffres');
+
 % Normes.
 assert(abs(norm([3 4]) - 5) < 1e-12);
 assert(abs(norm([1 2; 3 4], 'fro') - sqrt(30)) < 1e-12);

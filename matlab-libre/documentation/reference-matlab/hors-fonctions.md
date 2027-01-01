@@ -2799,6 +2799,9 @@ de MatLibre ne fait pas comme celle de MathWorks.
   même règle, et `logm` d'une matrice singulière contient des `NaN` : les
   pages disent seulement que le résultat peut ne pas exister. Elles disent
   aussi qu'un avertissement s'affiche, ce que MatLibre ne fait pas.
+- **La classe `single`** : les opérateurs la gardent, complexes compris,
+  mais `inv`, `\`, `det`, `eig`, `svd`, `norm`, `expm`, `fft`, `kron` et
+  quelques autres rendent un `double` quand leur argument est `single`.
 - **Matrices creuses** : elles existent, mais les factorisations creuses
   (`chol`, `lu`, `qr` creux) travaillent en dense, et `A\b` creux, au-delà
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,
