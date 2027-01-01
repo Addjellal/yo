@@ -828,6 +828,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   aux points d'arrêt. `dbquit`, Ctrl-C et `exit` pendant qu'une méthode
   `delete` s'exécute d'elle-même laissent les autres objets se détruire,
   puis arrêtent le programme.
+- **La syntaxe de commande** : la page « Choose Command Syntax or Function
+  Syntax » dit qu'un blanc sépare deux arguments et que l'apostrophe les
+  groupe ; les exemples de MATLAB Coder montrent qu'une virgule entre
+  accolades ne finit pas la commande (`codegen foo2 -args {0, ones(3,5)}`,
+  `codegen f -args {0,coder.typeof('a')}`). MatLibre en fait une règle,
+  que les pages ne disent pas : un groupe fermé entre parenthèses,
+  crochets ou accolades est un seul argument, tel qu'il est écrit,
+  virgules, blancs et apostrophes compris.
 - **Les puissances à exposant signé** (`^-`, `^+`, `^~`) viennent, sur la
   page « Operator Precedence », un rang sous la puissance et la
   transposition : `a^-b'` est donc `a^-(b')`, quand `a^b'` est `(a^b)'`.

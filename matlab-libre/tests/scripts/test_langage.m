@@ -255,6 +255,30 @@ for motCmd = {'./d', '../a/b.m', '..', '.', '*.m', '*x', '==d', '<d', '.^2', '--
     sortieCmd = evalc(['commandeDEssai ' motCmd{1}]);
     assert(~isempty(strfind(sortieCmd, motCmd{1})), motCmd{1});
 end
+% Deux mots de suite sont une commande, quoi qu'il vienne apres : la page
+% « Choose Command Syntax or Function Syntax » donne « strcmp class(A) int8 »
+% pour strcmp('class(A)','int8').
+casCmd = {'deux -args {0}', 'deux|-args|{0}'; 'class(A) int8', 'class(A)|int8'
+          'deux - trois', 'deux|-|trois'};
+% Un groupe entre parentheses, crochets ou accolades passe tel qu'il est
+% ecrit : « codegen foo2 -args {0, ones(3,5)} » est un exemple de MATLAB Coder.
+casCmd = [casCmd; {'f -args {0, ones(3,5)} -c', 'f|-args|{0, ones(3,5)}|-c'
+                   'f {0,coder.typeof(''a'')} "b"', 'f|{0,coder.typeof(''a'')}|"b"'
+                   'f {"A",[1 2;3 4]}', 'f|{"A",[1 2;3 4]}'
+                   'f(a,b{1}) c', 'f(a,b{1})|c'}];
+for k = 1:size(casCmd, 1)
+    sortieCmd = evalc(['commandeDEssai ' casCmd{k, 1}]);
+    assert(contains(sortieCmd, ['''' strrep(casCmd{k, 2}, '''', '''''') '''']) || ...
+           contains(sortieCmd, casCmd{k, 2}), '%s : %s', casCmd{k, 1}, sortieCmd);
+end
+% Hors d'un groupe, la virgule et le point-virgule finissent la commande ; un
+% crochet que rien ne ferme n'ouvre pas de groupe.
+eval('commandeDEssai un {2; suiteCmd = 1;');
+assert(suiteCmd == 1);
+eval('commandeDEssai un; suiteCmd = [2, 3];');
+assert(isequal(suiteCmd, [2 3]));
+clear casCmd suiteCmd
+
 % L'espace de travail compte : a l'invite, « a -b » soustrait.
 dixCmd = 10; deuxCmd = 2;
 assert(eval('dixCmd -deuxCmd') == 8);

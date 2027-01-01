@@ -127,6 +127,26 @@ catch e
 end
 assert(essai);
 
+%% ------------------------------------------------- en syntaxe de commande
+% « codegen options fun -args inputs -nargout numOut » : tout arrive en texte,
+% et les exemples s'evaluent chez l'appelant.
+sortie = evalc('codegen cgDeuxSorties -args {zeros(1, 4)} -nargout 2 -report');
+assert(contains(sortie, 'double *s, double *m'), sortie);
+exempleCommande = {zeros(2, 2), zeros(2, 2)};
+codegen -config:lib -lang:c++ cgMatrice -args exempleCommande -report
+assert(contains(ans.source, 'const double A[4]') && contains(ans.entete, 'extern "C"')); %#ok<NOANS>
+codegen -function cgScalaire -args {int8(0)} -report
+assert(contains(ans.source, 'cgScalaire(int8_t x)'), ans.source); %#ok<NOANS>
+r = codegen('-config:exe', 'cgScalaire', '-args', {0}, '-report');
+assert(contains(r.source, 'int main('), r.source);
+essai = '';
+try
+    codegen -config:lib
+catch e
+    essai = e.identifier;
+end
+assert(strcmp(essai, 'coder:codegen:noFunction'));
+
 %% ------------------------------------------- compilation et exécution du C
 % Cette partie ne tourne que si un compilateur C est disponible. Le nom
 % n'est pas toujours « cc » : sous Windows, MinGW n'installe que gcc.

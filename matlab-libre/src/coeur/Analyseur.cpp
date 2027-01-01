@@ -262,19 +262,11 @@ bool Analyseur::ressembleCommande() const {
     // « for ». Le premier jeton, lui, ne peut pas etre un mot-cle : il a
     // deja fallu que ce soit un identifiant.
     if (s.genre == Genre::Ident || s.genre == Genre::Nombre || s.genre == Genre::MotCle) {
-        const Jeton& u = jeton(2);
-        // « format = 3 » est une affectation ; « x == 3 » une comparaison,
-        // mais elle ne commence pas par un identifiant suivi d'un mot.
-        if (u.estOp("=")) return false;
-        // « f (x) » reste un appel : la parenthèse fait l'argument.
-        if (u.estOp("(")) return false;
-        // « a b + c » n'a pas de sens en commande ; « a b, c » ni « a b; »
-        // en ont un, ce sont des séparateurs d'instruction. Un opérateur
-        // collé au mot — « clear -all » — reste dans le mot.
-        if (u.genre == Genre::Operateur && u.texte != "," && u.texte != ";" &&
-            !(u.espaceAvant == false))
-            return false;
-        return true;
+        // Deux mots de suite ne se lisent pas autrement, quoi qu'il vienne
+        // après : « strcmp class(A) int8 », « codegen f -args {0} ». La page
+        // « Choose Command Syntax or Function Syntax » ne regarde que ce qui
+        // suit le premier. « a b = 3 » reste une affectation mal écrite.
+        return !jeton(2).estOp("=");
     }
     // « commande 'texte' » : le lexeur a pris l'apostrophe pour une
     // transposition, faute de savoir que « commande » n'est pas une
@@ -353,19 +345,51 @@ NoeudPtr Analyseur::instructionCommande() {
     // découpe soi-même — c'est ce que fait MATLAB, et c'est la seule façon
     // d'accepter « f 'un texte' », que le lexeur découpe en apostrophe de
     // transposition suivie de deux identifiants.
+    //
+    // Un groupe entre parenthèses, crochets ou accolades passe tel qu'il est
+    // écrit : les virgules, les blancs et les apostrophes en font partie.
+    // « codegen foo2 -args {0, ones(3,5)} » et « codegen f -args
+    // {0,coder.typeof('a')} » sont des exemples des pages de MATLAB Coder.
+    std::vector<std::size_t> ouverts;
+    std::set<std::size_t> fermants, ouvrants;   // ceux qui ont leur pendant
+    for (std::size_t k = i_; k < j_.size() && j_[k].genre != Genre::NouvelleLigne; ++k) {
+        if (j_[k].genre != Genre::Operateur) continue;
+        const std::string& s = j_[k].texte;
+        if (s == "(" || s == "[" || s == "{") {
+            ouverts.push_back(k);
+        } else if ((s == ")" || s == "]" || s == "}") && !ouverts.empty()) {
+            ouvrants.insert(ouverts.back());
+            fermants.insert(k);
+            ouverts.pop_back();
+        }
+    }
     std::string ligne;
+    std::string brut;   // « x » sous chaque caractère d'un groupe
+    int groupes = 0;
     bool premier = true;
-    while (!fini() && jeton().genre != Genre::NouvelleLigne && !jeton().estOp(";") &&
-           !jeton().estOp(",")) {
+    for (; !fini() && jeton().genre != Genre::NouvelleLigne; avancer()) {
         const Jeton& t = jeton();
+        if (!groupes && (t.estOp(";") || t.estOp(","))) break;
         if (!premier && t.espaceAvant) ligne += ' ';
         premier = false;
+        brut.resize(ligne.size(), groupes ? 'x' : ' ');
+        if (ouvrants.count(i_)) ++groupes;
+        const bool dansGroupe = groupes > 0;
+        if (fermants.count(i_)) --groupes;
         // Un littéral que le lexeur a su reconnaître a perdu ses
         // apostrophes : on les lui rend, pour que le découpage qui suit le
         // traite comme les autres.
         // Les guillemets, eux, restent : « disp "string" » vaut
         // disp('"string"') (page « Choose Command Syntax or Function Syntax »).
-        if (t.genre == Genre::Litteral || t.genre == Genre::LitteralChaine) {
+        if (dansGroupe && (t.genre == Genre::Litteral || t.genre == Genre::LitteralChaine)) {
+            const char guillemet = t.genre == Genre::LitteralChaine ? '"' : '\'';
+            ligne += guillemet;
+            for (char c : t.texte) {
+                ligne += c;
+                if (c == guillemet) ligne += c;
+            }
+            ligne += guillemet;
+        } else if (t.genre == Genre::Litteral || t.genre == Genre::LitteralChaine) {
             const char* guillemet = t.genre == Genre::LitteralChaine ? "\"" : "";
             ligne += '\'';
             ligne += guillemet;
@@ -378,13 +402,18 @@ NoeudPtr Analyseur::instructionCommande() {
         } else {
             ligne += t.texte;
         }
-        avancer();
+        brut.resize(ligne.size(), dansGroupe ? 'x' : ' ');
     }
 
     std::string mot;
     bool dansMot = false;
     for (std::size_t k = 0; k < ligne.size(); ++k) {
         char c = ligne[k];
+        if (brut[k] == 'x') {
+            dansMot = true;
+            mot += c;
+            continue;
+        }
         if (c == ' ' || c == '\t') {
             if (dansMot) { n->noms.push_back(mot); mot.clear(); dansMot = false; }
             continue;

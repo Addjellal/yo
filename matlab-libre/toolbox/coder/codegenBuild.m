@@ -34,6 +34,14 @@ function [ok, message, sortie] = codegenBuild(nomFonction, varargin)
             case '-d'
                 dossier = char(varargin{k + 1});
                 k = k + 2;
+            case '-args'
+                % en syntaxe de commande, un texte qui s'évalue chez l'appelant
+                exemples = varargin{k + 1};
+                if ischar(exemples) || isstring(exemples)
+                    exemples = evalin('caller', char(exemples));
+                end
+                options = [options, {option, exemples}];      %#ok<AGROW>
+                k = k + 2;
             case '-exe'
                 executable = true;
                 k = k + 1;
