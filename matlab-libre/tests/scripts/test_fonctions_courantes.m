@@ -260,6 +260,53 @@ assert(isequal(convertCharsToStrings(['ab'; 'cd']), "acbd"));
 [a, b] = convertStringsToChars(["Venus" "Terre"], "Mars");
 assert(isequal(a, {'Venus', 'Terre'}) && strcmp(b, 'Mars') && ischar(b));
 
+%% smoothdata
+% La page rend une fenetre de 4 pour ce signal.
+rng(0, "twister");
+x = 1:100;
+A = cos(2*pi*0.05*x + 2*pi*rand) + 0.5*randn(1, 100);
+[B, fenetre] = smoothdata(A, "gaussian");
+assert(fenetre == 4 && pres(B, smoothdata(A, "gaussian", 4), 0));
+[B, fenetre] = smoothdata(A);
+assert(pres(B, movmean(A, fenetre), 1e-14) && ~isequal(B, A));
+N = A;
+N([1 50 51 52 100]) = NaN;
+assert(pres(smoothdata(N, 'movmedian', [2 3]), movmedian(N, [2 3], 'omitnan'), 1e-14));
+B = smoothdata(N, 'movmean', 3);
+assert(isnan(B(51)) && ~any(isnan(B([1:50 52:100]))));
+assert(isequal(find(isnan(smoothdata(N, 'movmean', 3, 'includenan'))), [1 2 49:53 99 100]));
+assert(pres(smoothdata(A, 'sgolay', 9, 'Degree', 3), sgolayfilt(A, 3, 9), 1e-13));
+t = datetime(2017, 1, 1) + hours(0:99);
+[B, fenetre] = smoothdata(A, 'loess', hours(7), 'SamplePoints', t);
+assert(pres(B, smoothdata(A, 'loess', 7), 1e-12) && fenetre == hours(7));
+% Regressions locales : references numpy, selon les formules de la page
+% « Filtering and Smoothing Data » (tricube, puis cinq tours bicarres).
+t = 1:20;
+y = cos(t .^ 1.5) + 8 * (t == 9);
+k = [1 5 10 19];
+B = smoothdata(y, 'lowess', 7);
+assert(pres(B(k), [0.0430744646167775 0.020520374062481 2.1910634038543266 ...
+                   0.3380546174913042], 1e-13));
+B = smoothdata(y, 'loess', 7);
+assert(pres(B(k), [0.1890553092909799 -0.2199928252995338 3.1364680108609098 ...
+                   0.4153230754845647], 1e-13));
+B = smoothdata(y, 'rlowess', 7);
+C = [0.5687190996235527 0.2959182907461183 1.008313910891704 0.3400777929307952];
+assert(pres(B(k), C, 1e-12) && ~any(isnan(smoothdata(y, 'rloess', 7))));
+B = smooth(y, 7, 'rlowess');
+assert(pres(B(k)', C, 1e-12));
+assert(pres(smoothdata(magic(4), 2, 'movmean', 2), ...
+            [16 9 2.5 8; 5 8 10.5 9; 9 8 6.5 9; 4 9 14.5 8], 1e-14));
+% Abscisses irregulieres : la fenetre se compte en abscisse.
+assert(pres(smoothdata([1 2 6], 'movmean', 2, 'SamplePoints', [0 1 5]), [1 1.5 6], 0));
+T = table((1:5)', [1; 2; 9; 4; 5], 'VariableNames', {'t', 'y'});
+U = smoothdata(T, 'movmedian', 3, 'DataVariables', 'y', 'ReplaceValues', false);
+assert(isequal(U.y, T.y) && isequal(U.y_smoothed, [1.5; 2; 4; 5; 4.5]));
+assert(isa(smoothdata(single(A)), 'single') && isequal(size(smoothdata(ones(2, 3, 4))), [2 3 4]));
+refus(@() smoothdata(A, 'sgolay', 3, 'Degree', 3), 'MATLAB:smoothdata:DegreeTooLarge');
+refus(@() smoothdata(A, 'movmean', 3, 'SmoothingFactor', 0.5), ...
+      'MATLAB:smoothdata:SmoothingFactorWithWindow');
+
 %% sgolayfilt
 x = cos((1:20)' .^ 1.5);
 y = sgolayfilt(x, 3, 7);

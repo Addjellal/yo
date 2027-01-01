@@ -68,6 +68,7 @@
 %   ismissing     - Repère les valeurs manquantes
 %   rmmissing     - Retire les valeurs manquantes
 %   fillmissing   - Comble les valeurs manquantes
+%   smoothdata    - Lisse des données bruitées
 %   isoutlier     - Repere les valeurs aberrantes
 %   filloutliers  - Les remplace
 %   rmoutliers    - Les retire
