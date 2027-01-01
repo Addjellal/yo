@@ -722,6 +722,98 @@ private:
 };
 #endif
 
+#ifdef _WIN32
+// Une poignée de Windows, fermée au plus tard à la sortie.
+class PoigneeWindows {
+public:
+    PoigneeWindows() = default;
+    ~PoigneeWindows() { fermer(); }
+    PoigneeWindows(const PoigneeWindows&) = delete;
+    PoigneeWindows& operator=(const PoigneeWindows&) = delete;
+    HANDLE valeur() const { return poignee_; }
+    HANDLE* adresse() { return &poignee_; }
+    void fermer() {
+        if (poignee_) CloseHandle(poignee_);
+        poignee_ = nullptr;
+    }
+    // Une copie que la commande peut recevoir ; rien si le programme n'a pas
+    // cette sortie, comme le bureau lancé sans console.
+    void copier(HANDLE source) {
+        if (!source || source == INVALID_HANDLE_VALUE ||
+            !DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &poignee_, 0,
+                             TRUE, DUPLICATE_SAME_ACCESS))
+            poignee_ = nullptr;
+    }
+
+private:
+    HANDLE poignee_ = nullptr;
+};
+
+// Lance COMMANDE par cmd.exe, comme _popen, lui donne TEXTE et attend son
+// code ; faux si elle ne se lance pas. _popen ne convient pas : _pclose
+// garde, pendant toute l'attente, le verrou que _popen prend aussi
+// (popen.cpp du runtime C de Microsoft), et « system » attendait ainsi la
+// fin d'une requête web menée par un autre fil.
+bool executerAvecEntree(const std::string& commande, const std::string& texte, int& code) {
+    PoigneeWindows lecture, ecriture, sortie, erreurs;
+    if (!CreatePipe(lecture.adresse(), ecriture.adresse(), nullptr, 0)) return false;
+    SetHandleInformation(lecture.valeur(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    sortie.copier(GetStdHandle(STD_OUTPUT_HANDLE));
+    erreurs.copier(GetStdHandle(STD_ERROR_HANDLE));
+
+    // La commande ne reçoit que ces trois poignées : avec toutes les autres,
+    // elle tiendrait ouvert le tube d'un « system » lancé au même instant.
+    std::vector<HANDLE> transmises;
+    for (HANDLE p : {lecture.valeur(), sortie.valeur(), erreurs.valeur()})
+        if (p) transmises.push_back(p);
+    SIZE_T taille = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &taille);
+    std::vector<char> place(taille);
+    auto* attributs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(place.data());
+    if (!InitializeProcThreadAttributeList(attributs, 1, 0, &taille)) return false;
+
+    STARTUPINFOEXA depart = {};
+    depart.StartupInfo.cb = sizeof depart;
+    depart.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    depart.StartupInfo.hStdInput = lecture.valeur();
+    depart.StartupInfo.hStdOutput = sortie.valeur();
+    depart.StartupInfo.hStdError = erreurs.valeur();
+    depart.lpAttributeList = attributs;
+
+    const char* interprete = std::getenv("COMSPEC");
+    std::string ligne = std::string(interprete ? interprete : "cmd.exe") + " /c " + commande;
+    PROCESS_INFORMATION processus = {};
+    const bool lance =
+        UpdateProcThreadAttribute(attributs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                  transmises.data(), transmises.size() * sizeof(HANDLE), nullptr,
+                                  nullptr) &&
+        CreateProcessA(interprete, ligne.data(), nullptr, nullptr, TRUE,
+                       EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &depart.StartupInfo,
+                       &processus);
+    DeleteProcThreadAttributeList(attributs);
+    if (!lance) return false;
+    CloseHandle(processus.hThread);
+
+    // Notre côté de la lecture se ferme d'abord : si la commande s'en va
+    // sans tout lire, l'écriture échoue au lieu d'attendre.
+    lecture.fermer();
+    for (std::size_t fait = 0; fait < texte.size();) {
+        const DWORD part = (DWORD)std::min<std::size_t>(texte.size() - fait, 65536);
+        DWORD ecrits = 0;
+        if (!WriteFile(ecriture.valeur(), texte.data() + fait, part, &ecrits, nullptr)) break;
+        fait += ecrits;
+    }
+    ecriture.fermer();
+
+    DWORD rendu = 0;
+    WaitForSingleObject(processus.hProcess, INFINITE);
+    GetExitCodeProcess(processus.hProcess, &rendu);
+    CloseHandle(processus.hProcess);
+    code = (int)rendu;
+    return true;
+}
+#endif
+
 // CODE = MATLIBRE_EXECUTER_ENTREE(COMMANDE,TEXTE) lance COMMANDE et lui
 // donne TEXTE sur son entrée standard. Une ligne de commande se lit par ps,
 // de tout utilisateur de la machine — celle du shell comprise — ; un tube,
@@ -732,17 +824,13 @@ FONCTION(fnExecuterEntree) {
     const std::string commande = args[0].versTexte();
     const std::string texte = args[1].versTexte();
     viderSorties();
+    int code = 0;
 #ifdef _WIN32
-    FILE* tube = _popen(commande.c_str(), "wb");
+    const bool lancee = executerAvecEntree(commande, texte, code);
 #else
     FILE* tube = ::popen(commande.c_str(), "w");
-#endif
-    // Le texte de la commande ne va pas dans le message : il serait copié
-    // dans un journal.
-    if (!tube) erreur("MATLAB:system:CannotRun", "Unable to run the command.");
-    int code = 0;
-    {
-#ifndef _WIN32
+    const bool lancee = tube != nullptr;
+    if (lancee) {
         // Après popen : la commande hériterait sinon du masque.
         SansSigpipe garde;
 #ifdef __APPLE__
@@ -750,12 +838,15 @@ FONCTION(fnExecuterEntree) {
         // à la source, sur ce tube.
         fcntl(fileno(tube), F_SETNOSIGPIPE, 1);
 #endif
-#endif
         // Une commande introuvable ou qui ne lit rien ferme le tube : son
         // code le dit, l'écriture manquée n'a rien à ajouter.
         std::fwrite(texte.data(), 1, texte.size(), tube);
         code = fermerTube(tube);
     }
+#endif
+    // Le texte de la commande ne va pas dans le message : il serait copié
+    // dans un journal.
+    if (!lancee) erreur("MATLAB:system:CannotRun", "Unable to run the command.");
     Interpreteur::signalerFichiersChanges();
     return {Valeur::scalaire(code)};
 }

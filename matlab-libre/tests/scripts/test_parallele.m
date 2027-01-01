@@ -223,24 +223,34 @@ catch err
 end
 assert(~isempty(identifiant), 'parfeval : la limite de recursion remonte en erreur');
 
-% « system » n'attend pas la commande d'un autre fil : la premiere commande
-% attend un fichier que la seconde cree. Si la seconde attendait la premiere,
+% « system » n'attend pas la commande d'un autre fil, lancée par « system »
+% ou par matlibre_executer_entree (une requête web) : la première commande
+% attend un fichier que la seconde crée. Si la seconde attendait la première,
 % celle-ci renoncerait au bout d'une minute et rendrait 1.
-if isunix
+lanceurs = {@codeDe, @(commande) matlibre_executer_entree(commande, '')};
+for k = 1:numel(lanceurs)
     dossierAttente = tempname;
     mkdir(dossierAttente);
     partie = fullfile(dossierAttente, 'partie');
     venue = fullfile(dossierAttente, 'venue');
-    attente = sprintf(['touch ''%s''; n=0; while [ ! -f ''%s'' ] && [ $n -lt 600 ]; ' ...
-                       'do sleep 0.1; n=$((n+1)); done; [ -f ''%s'' ]'], partie, venue, venue);
-    travail = parfeval(@codeDe, 1, attente);
+    if ispc
+        creer = @(nom) ['type nul > "' nom '"'];
+        attente = [creer(partie) ' & (for /l %i in (1,1,60) do @if not exist "' venue ...
+                   '" ping -n 2 127.0.0.1 >nul) & if exist "' venue '" (exit 0) else (exit 1)'];
+    else
+        creer = @(nom) ['touch ''' nom ''''];
+        attente = sprintf(['%s; n=0; while [ ! -f ''%s'' ] && [ $n -lt 600 ]; ' ...
+                           'do sleep 0.1; n=$((n+1)); done; [ -f ''%s'' ]'], ...
+                          creer(partie), venue, venue);
+    end
+    travail = parfeval(lanceurs{k}, 1, attente);
     depart = tic;
     while ~isfile(partie) && toc(depart) < 60
         pause(0.01);
     end
     assert(isfile(partie), 'la premiere commande est partie');
-    assert(codeDe(sprintf('touch ''%s''', venue)) == 0);
-    assert(fetchOutputs(travail) == 0, 'la seconde commande a attendu la premiere');
+    assert(codeDe(creer(venue)) == 0);
+    assert(fetchOutputs(travail) == 0, 'la seconde commande a attendu la premiere (%d)', k);
     rmdir(dossierAttente, 's');
 end
 

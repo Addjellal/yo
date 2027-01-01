@@ -231,9 +231,11 @@ end
 function texte = verifierProcessus(secret)
 % Les lignes de commande où curl paraît ; aucune ligne, de curl ou du
 % shell qui le lance, ne porte le secret.
+% [Console]::WriteLine, car PowerShell peut couper une longue ligne, et le
+% secret avec elle.
     if ispc
         commande = ['powershell -NoProfile -Command "Get-CimInstance Win32_Process | ' ...
-                    'ForEach-Object { $_.CommandLine }"'];
+                    'ForEach-Object { [Console]::WriteLine($_.CommandLine) }"'];
     else
         commande = 'ps -axww -o args';
     end
