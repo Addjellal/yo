@@ -3,6 +3,8 @@
 // clavier.
 #include <cmath>
 
+#include <QPushButton>
+
 #include "BancUifigure.h"
 #include "CouleurApp.h"
 #include "Theme.h"
@@ -94,6 +96,28 @@ int main(int argc, char** argv) {
     Banc::touche(n, Qt::Key_Escape);
     b.verifier(!n->isVisible() && attend(Qt::green), "Echap laisse la couleur");
 
+    // Une autre propriete qui change ne defait pas la couleur qu'on compose.
+    Banc::touche(c, Qt::Key_Space);
+    QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+    QCoreApplication::sendEvent(n, &tab);
+    for (int k = 0; k < 5; ++k) Banc::touche(n, Qt::Key_Down);
+    const QRgb composee = n->couleur().rgb();
+    b.verifier(composee != QColor(Qt::green).rgb(), "le clavier compose une couleur");
+    b.envoyer("c.Tooltip = 'neuf';");
+    b.verifier(Banc::attendre([&] { return b.libre() && c->toolTip().contains("neuf"); }) &&
+                   n->couleur().rgb() == composee,
+               "une autre propriete qui change la laisse");
+
+    // Replie pendant un glisse, le nuancier oublie la souris.
+    Banc::souris(n, QEvent::MouseButtonPress, d.center());
+    Banc::touche(n, Qt::Key_Escape);
+    Banc::cliquer(c, {10, 10});
+    const int bleus = b.fois("<c 0 0 255>");
+    Banc::cliquer(n, QPointF(NuancierApp::caseDe(bleu).center()));
+    b.verifier(!n->isVisible() && Banc::attendre([&] {
+                   return b.fois("<c 0 0 255>") == bleus + 1;
+               }), "apres un glisse interrompu, une couleur toute faite se prend");
+
     // --- inactif, et les autres ---------------------------------------------------
     auto* eteint = qobject_cast<CouleurApp*>(Banc::widget(f, "eteint"));
     if (eteint) Banc::cliquer(eteint, {10, 10});
@@ -105,5 +129,18 @@ int main(int argc, char** argv) {
                    return f->focusWidget() == Banc::widget(f, "champ");
                }),
                "focus donne le clavier au champ");
+
+    // Une boite modale garde le clavier, et le rend au composant demande.
+    b.envoyer("uialert(f, 'Attention', 'Titre'); focus(champ); disp('<boite>')");
+    auto boite = [&] { return f->findChild<BoiteApp*>(); };
+    b.verifier(b.ecrit("<boite>") && Banc::attendre([&] { return boite() && b.libre(); }) &&
+                   boite()->isAncestorOf(f->focusWidget()),
+               "devant une boite modale, focus attend");
+    if (auto* ok = boite() ? boite()->findChild<QPushButton*>() : nullptr) ok->click();
+    b.verifier(Banc::attendre([&] { return f->focusWidget() == Banc::widget(f, "champ"); }),
+               "la boite fermee, le champ a le clavier");
+    b.envoyer("d = uiprogressdlg(f); focus(c); c.Enable = 'on'; focus(c); close(d);");
+    b.verifier(Banc::attendre([&] { return b.libre() && f->focusWidget() == c; }),
+               "de meme quand le programme ferme la boite");
     return b.conclure("uicolorpicker au bureau");
 }

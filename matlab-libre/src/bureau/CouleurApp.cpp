@@ -166,6 +166,7 @@ void NuancierApp::mousePressEvent(QMouseEvent* e) {
         return;
     }
     if (e->button() != Qt::LeftButton) return;
+    tenue_ = Aucune;
     if (degrade().contains(ou)) tenue_ = zone_ = Degrade;
     else if (teintes().contains(ou)) tenue_ = zone_ = Teintes;
     suivre(ou);
@@ -236,7 +237,7 @@ CouleurApp::CouleurApp(QWidget* parent) : WidgetPeint(parent), nuancier_(new Nua
         if (fini) nuancier_->hide();
         // Le programme répondra ; d'ici là le bouton montre déjà le choix.
         const std::vector<double> t = {c.red() / 255.0, c.green() / 255.0, c.blue() / 255.0};
-        c_.valeur = t;
+        c_.valeur = recue_ = t;
         update();
         emit choisie(t);
     });
@@ -251,7 +252,8 @@ QColor CouleurApp::couleur() const {
 void CouleurApp::surChangement() {
     const bool dessin = c_.icone == "fill" || c_.icone == "line" || c_.icone == "text";
     icone_ = dessin ? QPixmap() : imageDe(c_);
-    nuancier_->poser(couleur());
+    if (c_.valeur != recue_) nuancier_->poser(couleur());
+    recue_ = c_.valeur;
     if (c_.actif != "on") nuancier_->hide();
 }
 

@@ -24,6 +24,7 @@
 #include <cmath>
 #include <memory>
 #include <set>
+#include <utility>
 
 #include "VueFigure.h"
 #include "TableauApp.h"
@@ -721,6 +722,7 @@ void CoucheControles::appliquer(const Figure& figure) {
         for (auto& kv : entrees_) suivreDefilement(kv.second);
     poserAxesApp(figure);
     poserAxesConteneurs(figure);
+    rendreFocus();
 }
 
 void CoucheControles::suivreProgres(const Controle& c) {
@@ -733,7 +735,24 @@ void CoucheControles::suivreProgres(const Controle& c) {
     static_cast<BoiteApp*>(e->second.widget.data())->placer();
 }
 
+bool CoucheControles::boiteOuverte() const {
+    return std::any_of(entrees_.begin(), entrees_.end(), [](const auto& kv) {
+        const Entree& e = kv.second;
+        return e.modele.genre == GenreControle::AppDialogue && e.modele.app.modale &&
+               e.widget && !e.widget->isHidden();
+    });
+}
+
+void CoucheControles::rendreFocus() {
+    if (!focusAttendu_ || boiteOuverte()) return;
+    donnerFocus(std::exchange(focusAttendu_, 0));
+}
+
 void CoucheControles::donnerFocus(int controle) {
+    if (boiteOuverte()) {
+        focusAttendu_ = controle;
+        return;
+    }
     const auto e = entrees_.find(controle);
     if (e != entrees_.end() && e->second.widget)
         e->second.widget->setFocus(Qt::OtherFocusReason);

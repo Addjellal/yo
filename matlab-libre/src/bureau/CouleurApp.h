@@ -37,6 +37,8 @@ protected:
     void keyPressEvent(QKeyEvent* e) override;
     // Tab va des couleurs au dégradé, puis aux teintes.
     bool focusNextPrevChild(bool suivant) override;
+    // Replié pendant un glissé, il ne tient plus rien.
+    void hideEvent(QHideEvent*) override { tenue_ = Aucune; }
 
 private:
     enum Zone { Cases, Degrade, Teintes, Aucune };
@@ -68,5 +70,8 @@ protected:
 private:
     void deplier();
     NuancierApp* nuancier_;
+    // La dernière Value reçue : une autre propriété qui change ne défait pas la
+    // couleur qu'on compose.
+    std::vector<double> recue_;
     QPixmap icone_;   // une image donnée par le programme
 };

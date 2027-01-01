@@ -291,6 +291,7 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
                         [this, id] { envoyerAction(id, "cancel", 0); });
                 connect(p, &ProgresApp::ferme, this, [this, id, p] {
                     p->hide();
+                    rendreFocus();
                     envoyerAction(id, "close", 0);
                 });
                 return p;
@@ -298,6 +299,7 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             auto* b = new BoiteApp(c, parent);
             connect(b, &BoiteApp::repondu, this, [this, id, b](int rang) {
                 b->hide();   // une réponse, pas deux
+                rendreFocus();
                 envoyerValeur(id, {(double)rang});
             });
             return b;

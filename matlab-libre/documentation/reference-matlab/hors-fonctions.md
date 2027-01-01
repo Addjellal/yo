@@ -1378,7 +1378,8 @@ suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne di
   introuvable est refusé.
 - **`focus`** lève une erreur pour un conteneur, un texte, un cadran ; un
   composant invisible ou inactif laisse le clavier où il est. La page dit
-  qu'ils ne le reçoivent pas, non ce qui se passe.
+  qu'ils ne le reçoivent pas, non ce qui se passe. Devant une boîte modale
+  ouverte (`uialert`), le clavier attend qu'elle se ferme.
 - **Absents** : `uihtml` ; `ClickedFcn` et
   `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
   données en pixels à un nœud d'arbre ou à un style, les interprètes

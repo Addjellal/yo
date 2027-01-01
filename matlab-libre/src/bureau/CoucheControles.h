@@ -48,7 +48,8 @@ public:
     void appliquer(const matlibre::Figure& figure);
     // La boîte d'« uiprogressdlg » a avancé, sans que la figure soit renvoyée.
     void suivreProgres(const matlibre::Controle& c);
-    // « focus(c) ».
+    // « focus(c) ». Une boîte modale garde le clavier ; il va au composant
+    // quand elle s'en va.
     void donnerFocus(int controle);
     // Le widget d'un contrôle (les tests le cliquent), nul s'il n'y en a pas.
     QWidget* widget(int identifiant) const;
@@ -136,8 +137,12 @@ private:
                        matlibre::EvenementControle& clic) const;
     void guetter(Entree& e);
 
+    bool boiteOuverte() const;
+    void rendreFocus();
+
     QWidget* hote_;
     GuetteurClicDroit* guetteur_;
+    int focusAttendu_ = 0;   // le composant à qui le clavier est promis
     int figure_ = 0;
     bool application_ = false;   // une fenêtre d'« uifigure »
     std::map<int, Entree> entrees_;
