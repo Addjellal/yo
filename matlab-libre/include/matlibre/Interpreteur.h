@@ -67,6 +67,8 @@ struct Destructeur {
     std::shared_ptr<ChampsStructure> fond;
     std::string classe;
     unsigned long rang;
+    // Tant qu'il dit vrai, l'objet meurt sans son delete (Transport.h).
+    std::shared_ptr<const std::atomic<bool>> muet;
     void operator()(ChampsStructure*);
 };
 
@@ -276,7 +278,8 @@ public:
     std::shared_ptr<void> veillerNettoyage(const Valeur& tache);
     // La méthode delete d'OBJET, un objet « handle », s'appellera quand sa
     // dernière référence tombera. Ne fait rien si sa classe n'en a pas.
-    void veillerDestruction(Valeur& objet);
+    void veillerDestruction(Valeur& objet,
+                            std::shared_ptr<const std::atomic<bool>> muet = nullptr);
     // Exécute les tâches dont l'objet a disparu, de la dernière créée à la
     // première.
     void executerNettoyages() {

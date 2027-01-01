@@ -9,6 +9,7 @@
 // deux variables qui désignaient le même en désignent encore un seul.
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -29,7 +30,11 @@ struct Colis {
 Colis emballer(const std::vector<Valeur>& valeurs);
 
 // Dans le fil du destinataire : les valeurs, comme si elles y étaient nées.
-std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis);
+// Ce qu'un ouvrier reçoit n'est que la copie d'un objet de l'appelant, dont
+// les ressources — un fichier, une minuterie — ne sont pas à lui : il passe
+// MUETS, et tant que ce drapeau est vrai, ces copies meurent sans leur delete.
+std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis,
+                             std::shared_ptr<const std::atomic<bool>> muets = nullptr);
 
 // Vrai si une copie de V peut changer ce que V désigne : V est un objet
 // « handle », ou en contient un, dans une cellule, un champ ou une fonction.

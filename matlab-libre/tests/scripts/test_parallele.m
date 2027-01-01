@@ -449,6 +449,86 @@ spmd
     avant(2) = labindex;                % le reste vient de l'appelant
 end
 assert(isequal(avant{4}, [7 4 9]), 'spmd : une case ecrite');
+% Un seul ouvrier : le Composite de l'objet ecrit se perdait, l'objet de
+% l'appelant revenait par-dessus ; labindex et numlabs restaient chez lui.
+delete(gcp('nocreate'));
+parpool(1);
+ecrit = CompteurOuvrier;
+spmd
+    ecrit.n = labindex;
+    rang = numlabs;
+end
+assert(iscell(ecrit) && isequal(size(ecrit), [1 1]) && ecrit{1}.n == 1 && rang{1} == 1, ...
+       'spmd a un ouvrier : un objet ecrit');
+assert(~exist('labindex', 'var') && ~exist('numlabs', 'var'), 'spmd : ses variables a lui');
+garde = 3;
+try
+    spmd
+        garde = 4;
+        error('essai:spmd', 'arret');
+    end
+catch
+end
+assert(isequal(garde, 3), 'spmd : un corps qui echoue ne rend rien');
+
+% L'exemple « maps » de la page « Use Objects and Handles in parfor-Loops » :
+% « false - maps{1} is no longer the same handle as m1 ». Sur place aussi, et
+% une case que la boucle ne visite pas garde son objet.
+m1 = containers.Map;
+m2 = containers.Map;
+maps = {m1, m2};
+parfor k = 1:1
+    macarte = maps{k};
+    macarte('neuf') = k;
+    maps{k} = macarte;
+end
+assert(maps{1}.Count == 1 && m1.Count == 0 && ~(maps{1} == m1) && maps{2} == m2, ...
+       'une tranche d''objets, sur place');
+delete(gcp('nocreate'));
+parpool(4);
+
+% La copie que recoit un ouvrier n'a pas les ressources de l'original : sa
+% mort fermait le fichier de l'appelant. Ce que le corps cree se detruit.
+fichierTenu = tempname();
+tenu = FichierOuvrier(fichierTenu);
+tenu.voisin = FichierOuvrier([fichierTenu 'b']);
+numeros = [tenu.fid, tenu.voisin.fid];
+parfor k = 1:1
+    assert(tenu.fid > 0);
+    fabrique = FichierOuvrier([fichierTenu 'c'], tenu);
+end
+parfor k = 1:4
+    tenu.voisin = [];                   % la copie du voisin meurt pendant le tour
+    1 + k;
+end
+try
+    parfor k = 1:1
+        tenu.voisin = [];
+        error('essai:arret', 'arret');
+    end
+catch
+end
+spmd
+    lu = oublierVoisin(tenu);
+end
+assert(isequal([fopen(numeros(1)), '|', fopen(numeros(2))], ...
+               [fichierTenu, '|', fichierTenu, 'b']), ...
+       'les fichiers de l''appelant restent ouverts');
+tenu = FichierOuvrier(fichierTenu);
+tenu.voisin = FichierOuvrier([fichierTenu 'b']);
+numeros = [tenu.fid, tenu.voisin.fid];
+f = parfeval(@oublierVoisin, 1, tenu);
+assert(fetchOutputs(f) == 1 && ~isempty(fopen(numeros(2))), 'parfeval : de meme');
+gardes = cell(1, 1);
+parfor k = 1:1
+    FichierOuvrier([fichierTenu 'c']);
+    gardes{k} = ans.fid;
+end
+assert(isempty(fopen(gardes{1})), 'sur place, un objet cree par le corps se detruit');
+clear tenu f
+assert(isempty(fopen(numeros(1))) && isempty(fopen(numeros(2))), 'et ceux de l''appelant aussi');
+delete(fichierTenu, [fichierTenu 'b'], [fichierTenu 'c']);
+
 % Une containers.Map s'en va avec sa derniere reference, et ses valeurs avec
 % elle ; celle que la boucle rend reste lisible.
 morts = CompteurOuvrier;
@@ -495,6 +575,11 @@ end
 
 function r = recursionParallele(n)
     r = recursionParallele(n + 1);
+end
+
+function r = oublierVoisin(o)
+    o.voisin = [];
+    r = 1;
 end
 
 function [o, meme] = incrementerRendre(o)

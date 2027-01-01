@@ -6,6 +6,7 @@
 // l'exécution sûre sans verrou dans l'interpréteur lui-même.
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <string>
@@ -53,20 +54,41 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
                              const std::vector<Valeur>& iterations, const PlanParfor& plan);
 
 // Une boucle parfor qui tourne sur place — corps non classable, un seul
-// ouvrier, une seule itération — travaille sur des copies des objets, comme
-// sur un ouvrier : son résultat ne dépend pas du nombre de cœurs. Les
-// variables NOMS reprennent leurs objets à la fin.
-class CopiesSurPlace {
+// ouvrier, une seule itération — ou un bloc spmd à un seul ouvrier. Son
+// résultat ne dépend pas du nombre de cœurs : le corps travaille sur des
+// copies des objets, comme sur un ouvrier, ses temporaires ne touchent pas aux
+// variables de l'appelant, et un corps qui lève une erreur ne rend rien.
+class OuvrierSurPlace {
 public:
-    CopiesSurPlace(Interpreteur& it, const std::vector<std::string>& noms);
-    ~CopiesSurPlace();
-    CopiesSurPlace(const CopiesSurPlace&) = delete;
-    CopiesSurPlace& operator=(const CopiesSurPlace&) = delete;
+    OuvrierSurPlace(Interpreteur& it, const PlanParfor& plan);
+    OuvrierSurPlace(Interpreteur& it, const std::vector<std::string>& recues,
+                    std::vector<std::string> temporaires);
+    // L'appelant retrouve ses variables, sauf celles que REUSSIR a rendues.
+    ~OuvrierSurPlace();
+    OuvrierSurPlace(const OuvrierSurPlace&) = delete;
+    OuvrierSurPlace& operator=(const OuvrierSurPlace&) = delete;
+
+    // « MATLAB clears any temporary variables before each iteration of a
+    // parfor-loop » (Temporary Variables).
+    void commencerTour();
+    // La boucle est finie : ses tranches et ses réductions restent écrites.
+    void reussir(const std::vector<Valeur>& iterations);
 
 private:
+    struct Avant {
+        bool existe = false, globale = false;
+        Valeur valeur;
+    };
+    void retenir(const std::string& nom);
+    void recevoirCopies(const std::vector<std::string>& noms);
+
     Interpreteur& it_;
-    std::vector<std::string> noms_;
-    std::vector<Valeur> originales_;
+    std::map<std::string, Avant> avant_;
+    std::vector<std::string> temporaires_, copiees_, rendues_;
+    std::vector<PlanParfor::Tranche> tranches_;
+    // Vrai tant que la boucle tourne : ses copies meurent sans leur delete, qui
+    // fermerait un fichier de l'appelant.
+    std::shared_ptr<std::atomic<bool>> muets_;
 };
 
 // Exécute un bloc spmd sur tous les travailleurs. Les variables écrites

@@ -624,10 +624,21 @@ std::vector<Valeur> valeursDe(const Interpreteur& it, const std::vector<std::str
     return valeurs;
 }
 
-void recevoir(Interpreteur& ouvrier, const std::vector<std::string>& noms, Colis colis) {
-    std::vector<Valeur> valeurs = deballer(ouvrier, std::move(colis));
+using Drapeau = std::shared_ptr<std::atomic<bool>>;
+Drapeau drapeauLeve() { return std::make_shared<std::atomic<bool>>(true); }
+
+void recevoir(Interpreteur& ouvrier, const std::vector<std::string>& noms, Colis colis,
+              const Drapeau& muets = drapeauLeve()) {
+    std::vector<Valeur> valeurs = deballer(ouvrier, std::move(colis), muets);
     for (std::size_t k = 0; k < noms.size(); ++k)
         ouvrier.ecrireVariable(noms[k], std::move(valeurs[k]));
+}
+
+// La tranche d'une variable CIBLE de l'appelant, pour une itération.
+void poserCase(Interpreteur& it, Valeur& cible, const PlanParfor::Tranche& t,
+               const Valeur& iteration, const Valeur& valeur) {
+    std::vector<Valeur> indices = indicesTranche(t, iteration);
+    cible = it.ecrireIndex(std::move(cible), indices, valeur, '(');
 }
 
 struct ResultatTravailleur {
@@ -640,20 +651,83 @@ struct ResultatTravailleur {
 
 }  // namespace
 
-CopiesSurPlace::CopiesSurPlace(Interpreteur& it, const std::vector<std::string>& noms)
-    : it_(it) {
-    for (const auto& nom : noms) {
-        Valeur v = it.lireVariable(nom);
-        if (!designeUnObjet(v)) continue;
-        noms_.push_back(nom);
-        originales_.push_back(std::move(v));
-    }
-    if (!noms_.empty()) recevoir(it, noms_, emballer(originales_));
+OuvrierSurPlace::OuvrierSurPlace(Interpreteur& it, const std::vector<std::string>& recues,
+                                 std::vector<std::string> temporaires)
+    : it_(it), temporaires_(std::move(temporaires)), muets_(drapeauLeve()) {
+    for (const auto& nom : temporaires_) retenir(nom);
+    recevoirCopies(recues);
 }
 
-CopiesSurPlace::~CopiesSurPlace() {
-    for (std::size_t k = 0; k < noms_.size(); ++k)
-        it_.ecrireVariable(noms_[k], std::move(originales_[k]));
+OuvrierSurPlace::OuvrierSurPlace(Interpreteur& it, const PlanParfor& plan)
+    : it_(it), temporaires_(plan.temporaires), muets_(drapeauLeve()) {
+    for (const auto& nom : temporaires_) retenir(nom);
+    std::vector<std::string> recues = plan.diffusees;
+    if (plan.utilisable) {
+        tranches_ = plan.tranches;
+        rendues_ = plan.reductions;
+        for (const auto& t : tranches_) {
+            rendues_.push_back(t.nom);
+            if (it.existeVariable(t.nom)) recues.push_back(t.nom);
+        }
+        for (const auto& nom : rendues_) retenir(nom);
+    }
+    recevoirCopies(recues);
+}
+
+void OuvrierSurPlace::retenir(const std::string& nom) {
+    Avant avant;
+    avant.existe = it_.existeVariable(nom);
+    if (avant.existe) avant.valeur = it_.lireVariable(nom);
+    avant.globale = it_.portee().globales.count(nom) > 0;
+    avant_.emplace(nom, std::move(avant));
+}
+
+// Seul un objet a besoin d'une copie : le reste se copie à l'écriture.
+void OuvrierSurPlace::recevoirCopies(const std::vector<std::string>& noms) {
+    std::vector<Valeur> valeurs;
+    for (const auto& nom : noms) {
+        Valeur v = it_.lireVariable(nom);
+        if (!designeUnObjet(v)) continue;
+        retenir(nom);
+        copiees_.push_back(nom);
+        valeurs.push_back(std::move(v));
+    }
+    if (!copiees_.empty()) recevoir(it_, copiees_, emballer(valeurs), muets_);
+}
+
+void OuvrierSurPlace::commencerTour() {
+    for (const auto& nom : temporaires_) it_.effacerVariable(nom);
+    it_.executerNettoyages();
+}
+
+void OuvrierSurPlace::reussir(const std::vector<Valeur>& iterations) {
+    for (const auto& t : tranches_) {
+        // Les cases des itérations sont celles de l'ouvrier ; les autres
+        // désignent toujours les objets de l'appelant.
+        if (std::find(copiees_.begin(), copiees_.end(), t.nom) == copiees_.end()) continue;
+        const Valeur rendue = it_.lireVariable(t.nom);
+        Valeur cible = avant_.at(t.nom).valeur;
+        for (const auto& i : iterations) {
+            if (!aLaCase(rendue, t, i)) continue;
+            std::vector<Valeur> indices = indicesTranche(t, i);
+            poserCase(it_, cible, t, i, it_.indexer(rendue, indices, '('));
+        }
+        it_.ecrireVariable(t.nom, std::move(cible));
+    }
+    for (const auto& nom : rendues_) avant_.erase(nom);
+}
+
+OuvrierSurPlace::~OuvrierSurPlace() {
+    for (auto& a : avant_) {
+        it_.effacerVariable(a.first);
+        if (a.second.globale) it_.portee().globales.insert(a.first);
+        if (a.second.existe) it_.ecrireVariable(a.first, std::move(a.second.valeur));
+    }
+    // Ce que le corps a créé se détruit pendant que les copies qu'il désigne
+    // sont encore muettes ; celles que l'appelant a reçues sont ensuite des
+    // objets comme les autres.
+    it_.executerNettoyages();
+    *muets_ = false;
 }
 
 bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
@@ -761,10 +835,8 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     }
     for (const auto& t : plan.tranches) {
         Valeur cible = it.existeVariable(t.nom) ? it.lireVariable(t.nom) : Valeur::vide();
-        for (const auto& c : rendus[t.nom]) {
-            std::vector<Valeur> idx = indicesTranche(t, iterations[c.first]);
-            cible = it.ecrireIndex(std::move(cible), idx, c.second, '(');
-        }
+        for (const auto& c : rendus[t.nom])
+            poserCase(it, cible, t, iterations[c.first], c.second);
         it.ecrireVariable(t.nom, std::move(cible));
     }
     for (const auto& nom : ordonnees) {
@@ -845,16 +917,27 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
         // Un seul travailleur : le bloc s'exécute sur place, et les
         // variables écrites deviennent des Composite à une case. Il y
         // travaille sur des copies des objets, comme les autres.
-        const CopiesSurPlace copies(it, diffusees);
-        it.ecrireVariable("labindex", Valeur::scalaire(1.0));
-        it.ecrireVariable("numlabs", Valeur::scalaire(1.0));
-        it.executerBloc(bloc);
-        for (const auto& nom : ecrites) {
-            if (!it.existeVariable(nom)) continue;
-            Valeur c = Valeur::celluleDims({1, 1});
-            c.cellules[0] = it.lireVariable(nom);
-            it.ecrireVariable(nom, std::move(c));
+        std::vector<Valeur> composites;
+        {
+            std::vector<std::string> siennes = ecrites;
+            siennes.insert(siennes.end(), {"labindex", "numlabs"});
+            const OuvrierSurPlace surPlace(it, diffusees, siennes);
+            for (const auto& nom : siennes)
+                if (std::find(diffusees.begin(), diffusees.end(), nom) == diffusees.end())
+                    it.effacerVariable(nom);
+            it.ecrireVariable("labindex", Valeur::scalaire(1.0));
+            it.ecrireVariable("numlabs", Valeur::scalaire(1.0));
+            it.executerBloc(bloc);
+            for (const auto& nom : ecrites) {
+                composites.push_back(Valeur::celluleDims({1, 1}));
+                if (it.existeVariable(nom))
+                    composites.back().cellules[0] = it.lireVariable(nom);
+            }
         }
+        // L'appelant a retrouvé ses variables : les Composite prennent la
+        // place de celles que le bloc a écrites.
+        for (std::size_t k = 0; k < ecrites.size(); ++k)
+            it.ecrireVariable(ecrites[k], std::move(composites[k]));
         return true;
     }
     const std::vector<Valeur> valeursDiffusees = valeursDe(it, diffusees);
@@ -1052,7 +1135,7 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
             travail->colis = appelerEmballe(
-                ouvrier, deballer(ouvrier, std::move(travail->colis)), nargout);
+                ouvrier, deballer(ouvrier, std::move(travail->colis), drapeauLeve()), nargout);
         } catch (...) {
             travail->colis = {};
             promesse->set_exception(std::current_exception());
@@ -1104,7 +1187,8 @@ long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const
         std::ostringstream muet, muetErreurs;
         ouvrier.definirSortie(&muet);
         ouvrier.definirErreurSortie(&muetErreurs);
-        std::vector<Valeur> arguments = deballer(ouvrier, std::move(travail->colis));
+        std::vector<Valeur> arguments =
+            deballer(ouvrier, std::move(travail->colis), drapeauLeve());
         // Les classes reçues sont chargées. Le dossier de l'appelant passe
         // alors derrière tout le reste, pour ne rien masquer aux tests.
         if (!auChemin) {

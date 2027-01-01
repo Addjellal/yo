@@ -86,7 +86,8 @@ private:
 // une méthode delete de quoi l'appeler chez lui.
 class Deballeur {
 public:
-    explicit Deballeur(Interpreteur& it) : it_(it) {}
+    Deballeur(Interpreteur& it, std::shared_ptr<const std::atomic<bool>> muets)
+        : it_(it), muets_(std::move(muets)) {}
 
     void installer(Valeur& v) {
         for (auto& c : v.cellules) installer(c);
@@ -96,7 +97,7 @@ public:
             if (deja != etats_.end()) {
                 v.st = deja->second;
             } else {
-                it_.veillerDestruction(v);
+                it_.veillerDestruction(v, muets_);
                 etats_[avant] = v.st;
                 if (v.st->carte) {
                     v.st->champs["__id"] = {it_.numeroDeCarte()};
@@ -126,6 +127,7 @@ private:
     }
 
     Interpreteur& it_;
+    std::shared_ptr<const std::atomic<bool>> muets_;
     std::unordered_map<const ChampsStructure*, std::shared_ptr<ChampsStructure>> etats_;
     std::unordered_set<const void*> vus_;
 };
@@ -157,8 +159,9 @@ Colis emballer(const std::vector<Valeur>& valeurs) {
     return colis;
 }
 
-std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis) {
-    Deballeur d(destinataire);
+std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis,
+                             std::shared_ptr<const std::atomic<bool>> muets) {
+    Deballeur d(destinataire, std::move(muets));
     for (auto& v : colis.valeurs) d.installer(v);
     return std::move(colis.valeurs);
 }

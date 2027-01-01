@@ -228,9 +228,11 @@ std::shared_ptr<void> Interpreteur::veillerNettoyage(const Valeur& tache) {
 
 void Destructeur::operator()(ChampsStructure*) {
     file->vivants.fetch_sub(1);
-    // Déjà supprimé par un « delete » explicite, ou plus personne pour
-    // l'appeler : l'état s'en va simplement, hors du verrou.
-    if (fond->suppression != ChampsStructure::Suppression::Non || file->fermee.load()) {
+    // Déjà supprimé par un « delete » explicite, plus personne pour
+    // l'appeler, ou une copie prêtée : l'état s'en va simplement, hors du
+    // verrou.
+    if (fond->suppression != ChampsStructure::Suppression::Non || file->fermee.load() ||
+        (muet && muet->load())) {
         fond.reset();
         return;
     }
@@ -245,7 +247,8 @@ void Destructeur::operator()(ChampsStructure*) {
     file->enAttente.store(true);
 }
 
-void Interpreteur::veillerDestruction(Valeur& objet) {
+void Interpreteur::veillerDestruction(Valeur& objet,
+                                      std::shared_ptr<const std::atomic<bool>> muet) {
     if (objet.classe != Classe::Objet || !objet.poigneeObjet || !objet.st) return;
     if (std::get_deleter<Destructeur>(objet.st)) return;
     auto def = classeDefinie(objet.nomObjet);
@@ -253,7 +256,8 @@ void Interpreteur::veillerDestruction(Valeur& objet) {
     ChampsStructure* etat = objet.st.get();
     nettoyages_->vivants.fetch_add(1);
     objet.st = std::shared_ptr<ChampsStructure>(
-        etat, Destructeur{nettoyages_, objet.st, objet.nomObjet, nettoyages_->rang.fetch_add(1)});
+        etat, Destructeur{nettoyages_, objet.st, objet.nomObjet, nettoyages_->rang.fetch_add(1),
+                          std::move(muet)});
 }
 
 // Une erreur dans un nettoyage n'empeche pas les autres — sinon le
@@ -3215,26 +3219,25 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // pas classable (variables ni en tranches ni réduites), on
             // retombe sur la boucle séquentielle, dont le résultat est le
             // même.
-            if (n->drapeau && lignes == 1 && n->cibles[0]->type == TypeN::Ident &&
-                plage.classe != Classe::Cellule && !plage.estStructure()) {
-                std::vector<Valeur> iterations;
-                iterations.reserve(colonnes);
-                for (std::size_t j = 0; j < colonnes; ++j)
-                    iterations.push_back(extraireElement(plage, j));
-                PlanParfor plan = analyserParfor(n, n->cibles[0]->texte, *this);
-                if (plan.utilisable &&
-                    executerParforParallele(*this, n, iterations, plan)) {
-                    // La variable de boucle garde sa dernière valeur, comme
-                    // après une boucle ordinaire.
-                    if (!iterations.empty())
+            std::optional<OuvrierSurPlace> surPlace;
+            std::vector<Valeur> iterations;
+            if (n->drapeau && n->cibles[0]->type == TypeN::Ident) {
+                const PlanParfor plan = analyserParfor(n, n->cibles[0]->texte, *this);
+                if (lignes == 1 && plage.classe != Classe::Cellule && !plage.estStructure()) {
+                    iterations.reserve(colonnes);
+                    for (std::size_t j = 0; j < colonnes; ++j)
+                        iterations.push_back(extraireElement(plage, j));
+                    if (executerParforParallele(*this, n, iterations, plan)) {
+                        // La variable de boucle garde sa dernière valeur,
+                        // comme après une boucle ordinaire.
                         ecrireVariable(n->cibles[0]->texte, iterations.back());
-                    return Flux::Suite;
+                        return Flux::Suite;
+                    }
                 }
+                surPlace.emplace(*this, plan);
             }
-            std::optional<CopiesSurPlace> copies;
-            if (n->drapeau && n->cibles[0]->type == TypeN::Ident)
-                copies.emplace(*this, analyserParfor(n, n->cibles[0]->texte, *this).diffusees);
             for (std::size_t j = 0; j < colonnes; ++j) {
+                if (surPlace) surPlace->commencerTour();
                 Valeur iteration;
                 if (lignes == 1) {
                     iteration = extraireElement(plage, j);
@@ -3249,9 +3252,10 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     iteration = indexer(plage, idx, '(');
                 }
                 affecter(n->cibles[0], iteration);
-                if (finitBoucle(n->enfants[1], flux)) return flux;
+                if (finitBoucle(n->enfants[1], flux)) break;
             }
-            return Flux::Suite;
+            if (surPlace) surPlace->reussir(iterations);
+            return flux;
         }
         case TypeN::Choix: {
             Valeur sujet = evaluer(n->enfants[0]);

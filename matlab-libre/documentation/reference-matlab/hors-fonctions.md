@@ -2681,8 +2681,14 @@ de MatLibre ne fait pas comme celle de MathWorks.
   `afterEach` et `afterAll` ; `distributed` est l'identité. Les pages ne
   disent pas, et c'est un choix d'ici :
   - un `parfor` qui tourne sur place (un seul tour, un seul ouvrier, un
-    corps que MATLAB refuserait de classer) travaille aussi sur des copies
-    des objets, pour que le résultat ne dépende pas du nombre de cœurs ;
+    corps que MATLAB refuserait de classer, comme celui qui efface un
+    élément, `A(i) = []`) travaille aussi sur des copies des objets, part à
+    chaque tour de temporaires effacées et ne rend rien s'il échoue, pour
+    que le résultat ne dépende pas du nombre de cœurs ;
+  - la copie d'un objet qu'un ouvrier reçoit meurt sans sa méthode `delete`.
+    Les ouvriers de MATLAB sont d'autres processus ; ceux d'ici partagent les
+    fichiers ouverts de l'appelant, que ce `delete` fermerait. Un `fclose` ou
+    un `delete` que le corps écrit lui-même agit, lui, sur ces fichiers ;
   - un tour rend l'état de ses objets à la fin de ce tour, même si le même
     ouvrier les change au suivant ;
   - écrire une entrée d'une `containers.Map`, `m(k) = v`, change la copie de
