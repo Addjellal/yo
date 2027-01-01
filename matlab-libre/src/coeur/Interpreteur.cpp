@@ -1300,6 +1300,13 @@ Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& en
                 if (estMissing(v)) v = manquantComme(v, *modele);
     }
     const auto& rangees = converties.empty() ? entrees : converties;
+    // Sans objet, la concaténation ordinaire, à qui les textes vides donnent
+    // leur classe.
+    const bool unObjet = std::any_of(rangees.begin(), rangees.end(), [](const auto& r) {
+        return std::any_of(r.begin(), r.end(),
+                           [](const Valeur& v) { return v.classe == Classe::Objet; });
+    });
+    if (!unObjet) return concatenerRangees(rangees);
     auto methodeUtile = [&](const std::vector<Valeur>& liste,
                             const std::string& methode) -> std::shared_ptr<DefinitionClasse> {
         for (const auto& v : liste) {

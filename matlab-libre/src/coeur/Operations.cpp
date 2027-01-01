@@ -1116,6 +1116,7 @@ static Valeur concatenerPleins(const std::vector<Valeur>& elementsBruts, int dim
 
 static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimension) {
     std::vector<Valeur> elements;
+    bool texteEcarte = false;
     for (const auto& e : elementsBruts) {
         // MATLAB n'ignore dans une concatenation que le vide « [] », celui
         // dont toutes les dimensions sont nulles. Un 1x0 garde sa ligne :
@@ -1129,15 +1130,30 @@ static Valeur concatenerBrut(const std::vector<Valeur>& elementsBruts, int dimen
             bool toutesNulles = true;
             for (int d : e.dims)
                 if (d != 0) toutesNulles = false;
-            if (toutesNulles) continue;
+            if (toutesNulles) {
+                texteEcarte = texteEcarte || e.classe == Classe::Caractere;
+                continue;
+            }
         }
         elements.push_back(e);
     }
+    // Un vide écarté ne donne pas d'élément, mais un texte vide donne sa
+    // classe : « character » avec un texte ou un nombre rend « character »,
+    // un logique ne se convertit pas (page « Valid Combinations of Text and
+    // Numeric Datatypes »). ['' ''] et ['' 65] sont des textes.
+    auto nombre = [](Classe c) {
+        return c == Classe::Double || c == Classe::Simple || classeEntiere(c);
+    };
     if (elements.empty()) {
         for (const auto& e : elementsBruts)
             if (e.classe == Classe::Cellule) return Valeur::celluleDims({0, 0});
-        return Valeur::vide();
+        Valeur r = Valeur::vide();
+        const Classe commune = classeConcat(elementsBruts);
+        if (commune == Classe::Caractere || nombre(commune)) r.classe = commune;
+        return r;
     }
+    if (texteEcarte && nombre(classeConcat(elements)))
+        for (auto& e : elements) e = convertirPour(e, Classe::Caractere);
     // Dès qu'un opérande a des éléments, MATLAB omet les vides, quelles
     // que soient leurs dimensions : [ones(2,1); zeros(1,0)] est la
     // colonne. Les 1x0 ne comptent que quand tout est vide.

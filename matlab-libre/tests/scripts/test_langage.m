@@ -1472,6 +1472,17 @@ assert(isequal(size([zeros(1, 0), zeros(1, 0)]), [1 0]));
 assert(isequal(size([zeros(1, 0); zeros(2, 0)]), [3 0]));
 assert(isequal(size([zeros(1, 0); zeros(0, 3)]), [0 0]));
 assert(isequal(class([int8(5), zeros(1, 0)]), 'int8'));
+% Un texte vide donne sa classe : « character » avec un texte ou un nombre rend
+% « character » (page « Valid Combinations of Text and Numeric Datatypes »).
+% ['' ''] rendait un double.
+vides = {['' ''], [''; ''], [[] ''], ['' []], ['' zeros(1, 0)], horzcat('', ''), ...
+         vertcat('', ''), ['' int8([])], ['' single([])]};
+assert(all(cellfun(@ischar, vides)), 'un texte vide reste un texte');
+assert(isequal(size(['' '']), [0 0]));
+assert(isequal(['' 65 66], 'AB') && ischar(['' 65 66]), 'le nombre devient un caractere');
+assert(isequal([''; 'ab'], 'ab') && isequal(['' {}], {}));
+assert(isa([single([]) single([])], 'single') && isa([int8([]) int8([])], 'int8'));
+assert(isa([[] []], 'double') && isa([[] 5], 'double') && islogical([[] true]));
 % « [] or '' […] these operators attempt to delete elements » (page « Sliced
 % Variables ») ; « myStr(10) = '' […] works just fine in Matlab » (MATLAB
 % Answers 1650625). L'ecriture levait une erreur.
