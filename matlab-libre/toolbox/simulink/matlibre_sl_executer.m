@@ -44,9 +44,12 @@ function varargout = matlibre_sl_executer(action, varargin)
 %   perturbent.
 %
 %   AVANT = MATLIBRE_SL_EXECUTER('natif',OUI) met en marche ou coupe la passe
-%   en C++, et rend ce qui valait avant ; sans OUI, il le lit seulement. Les
-%   deux calculs rendent les mêmes nombres, au bit près : c'est ce que
-%   vérifie test_simulink_natif, et le seul usage de ce réglage.
+%   en C++, et la boucle du solveur avec elle ; il rend ce qui valait avant,
+%   et sans OUI le lit seulement. Les deux calculs rendent les mêmes nombres,
+%   au bit près : c'est ce que vérifient test_simulink_natif et
+%   test_simulink_pas, et le seul usage de ce réglage. J.natifs est le nombre
+%   des pas que la boucle en C++ a faits. La variable d'environnement
+%   MATLIBRE_SL_BOUCLE, à 0, coupe cette boucle seule, et laisse les blocs.
 %
 %   Chaque pas se fait comme dans Simulink. Une passe de sortie d'abord,
 %   où chaque bloc calcule sa sortie dans l'ordre que la compilation a
@@ -667,25 +670,44 @@ end
 
 % Les tables que lit MATLIBRE_SL_NATIF, la passe en C++, dans l'ordre de son
 % énumération « Table » : la longueur de chacune, puis toutes bout à bout. Et
-% s'il peut servir. Un bloc de taille variable, une
-% sortie de sous-système qui se tient ou revient à sa valeur, une garde qui
+% s'il peut servir. Un bloc de taille variable, une garde qui
 % propage des tailles restent au simulateur ; un signal complexe, ou les
 % diagnostics d'accès aux mémoires partagées, lui laissent tout le modèle.
 function [natif, tables] = tablesNatives(T)
     natif = interrupteurNatif() && ~any(T.complexePort) && ~T.accesMemoire;
-    enroule = ~cellfun(@isempty, T.enroulement);
-    ici = ~(T.tv | T.revient | T.zTenue > 0 | T.propage > 0);
+    ici = ~(T.tv | T.propage > 0);
+    [enroule, enroulements] = boutABout(T.enroulement);   % [bas, haut] par élément
+    [revient, initiales] = boutABout(T.initiale, T.revient);
+    boucles = arrayfun(@(B) [numel(B.ordre); numel(B.z); B.jA; B.ordre(:); B.z(:); B.zBloc(:)], ...
+                       T.boucles, 'UniformOutput', false);
     tables = {double(T.code), double(T.sub), T.mode, T.grp, T.garde, double(ici), ...
               double(T.gele), T.zmA, double(T.castK), T.oA, T.oB, T.eD, T.eA, T.eB, T.pA, ...
               T.zA, T.xA, T.xB, T.nIn, T.nOut, T.pd, T.poA, T.poB, double(T.direct), ...
-              double(T.retardAvance), double(enroule), double(T.typePort), ...
+              double(T.retardAvance), enroule, double(T.typePort), ...
               double(T.arrondiK), double(T.saturerK), T.fixes, ...
-              [T.h, T.tDebut, double(T.fixe)], T.continus, T.aMettreAJour};
+              [T.h, T.tDebut, double(T.fixe)], T.zTenue, revient, ...
+              initiales, T.continus, T.aMettreAJour, enroulements, ...
+              vertcat(zeros(0, 1), boucles{:}), ...
+              T.listeMajeure, T.listeMineure, T.journal, T.groupes(:, 1), T.groupes(:, 2), ...
+              T.bornes, T.zc, T.cassures, T.impulsions};
     longueurs = cellfun(@numel, tables);
     for q = 1:numel(tables)
         tables{q} = tables{q}(:);
     end
     tables = [longueurs(:); vertcat(tables{:})];
+end
+
+% Les contenus de la cellule C, une par bloc, dans un seul vecteur, et où
+% commence chacun — 0 : il n'y en a pas, ou LESQUELS n'en veut pas.
+function [debuts, tous] = boutABout(C, lesquels)
+    if nargin < 2
+        lesquels = ~cellfun(@isempty, C);
+    end
+    debuts = zeros(1, numel(C));
+    morceaux = cellfun(@(v) v(:), C(lesquels), 'UniformOutput', false);
+    fins = cumsum([1, cellfun(@numel, morceaux)]);
+    debuts(lesquels) = fins(1:end - 1);
+    tous = vertcat(zeros(0, 1), morceaux{:});
 end
 
 function T = releve(T, k, port, entree, dims, indices, gp, c)
@@ -904,7 +926,32 @@ function J = simuler(T, instants, solveur, reprise)
     touche = false(1, G);
     dernier = N;
     bornes = ~isempty(T.bornes);
-    for r = 1:N
+    rapide = boucleNative(T) && nEtages > 0;
+    attente = 0;   % les pas à faire ici avant de rendre la main au C++
+    recul = 0;
+    natifs = 0;
+    plafond = 1 + floor(2 ^ 20 / (numel(journal) + nx + 1));
+    r = 0;
+    while r < N
+        r = r + 1;
+        if rapide && r > 1 && r < N
+            if attente == 0
+                [V, Z, x, faits, bute, colonnes, colonnesX] = ...
+                    matlibre_sl_natif('pasfixes', T.tables, T.P, V, Z, x, instants, r, ...
+                                      i0 + r - 1, Aq, bq, cq, ...
+                                      [h, infini, min(N - r, plafond)]);
+                if faits > 0   % celui où il bute est le suivant : R
+                    releveV(:, r:r + faits - 1) = colonnes;
+                    etats(:, r:r + faits - 1) = colonnesX;
+                    r = r + faits;
+                    natifs = natifs + faits;
+                end
+                [attente, recul] = reculer(recul, faits, bute);
+                attente = attente - (attente > 0 && faits > 0);
+            else
+                attente = attente - 1;
+            end
+        end
         t = instants(r);
         i = i0 + r - 1;
         for g = 1:G
@@ -968,8 +1015,32 @@ function J = simuler(T, instants, solveur, reprise)
     end
     J = struct('releve', releveV(:, 1 + calcule:dernier), ...
                'etats', etats(:, 1 + calcule:dernier), 'dernier', dernier - calcule, ...
-               'arret', Z(1) ~= 0, 'V', V, 'Z', Z, 'x', x);
+               'arret', Z(1) ~= 0, 'V', V, 'Z', Z, 'x', x, 'natifs', natifs);
     J.tampons = T.tampons;
+end
+
+% La boucle du solveur peut-elle se faire en C++, pas entier après pas entier
+% (SimulinkPas.cpp) ? Un état qu'une remise change, une plage à surveiller
+% demandent celle d'ici. La variable d'environnement MATLIBRE_SL_BOUCLE, à 0,
+% coupe la boucle en C++ et laisse les blocs natifs : pour comparer les deux.
+function oui = boucleNative(T)
+    plages = isfield(T, 'niveaux') && T.niveaux.plage > 0 && ~isempty(T.plages);
+    oui = T.natif && ~T.diagnostic && ~T.aRemettre && ~plages && ...
+          ~strcmp(getenv('MATLIBRE_SL_BOUCLE'), '0');
+end
+
+% Combien de pas faire ici avant d'essayer de nouveau la boucle en C++. Elle a
+% buté sur un pas : celui-là se fait ici. Elle bute toujours sur le même bloc :
+% on l'essaie de moins en moins, pour ne pas payer l'essai à chaque pas.
+function [attente, recul] = reculer(recul, faits, bute)
+    attente = 0;
+    if faits > 0
+        recul = 0;
+        attente = double(bute);
+    elseif bute
+        attente = recul;
+        recul = min(2 * recul + 1, 63);
+    end
 end
 
 % Les tampons des retards, hors de Z parce qu'ils grandissent : celui du
@@ -1388,10 +1459,56 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
         end
     end
     pasFaits = 0;
+    % La boucle en C++ fait autant de pas qu'elle peut ; celui où elle bute
+    % se fait ici.
+    rapide = boucleNative(T) && (discret || strcmp(M.methode, 'rk'));
+    attente = 0;
+    recul = 0;
+    natifs = 0;
+    pasPermis = Inf;
+    cibleSuspension = Inf;
+    if ~isempty(suspension)
+        pasPermis = suspension.pas;
+        cibleSuspension = suspension.cible;
+    end
     while ~arret && (isinf(tFinal) || t < tFinal - toleranceTemps(tFinal))
         if ~isempty(suspension) && (pasFaits >= suspension.pas || ...
                                     (pasFaits > 0 && t >= suspension.cible - toleranceTemps(t)))
             break
+        end
+        if rapide && attente > 0
+            attente = attente - 1;
+        elseif rapide && (discret || ~isempty(hPropose))
+            reglagesC = [tFinal, pasMax, pasMin, rtol, absoluAuto && echelleAuto, M.ordre, ...
+                         discret, affiner, tous, infini, adaptatif, seuilZC, toleranceZC, ...
+                         maxZC, 1 + floor(2 ^ 20 / (numel(T.journal) + nx + 1)), ...
+                         pasPermis - pasFaits, cibleSuspension, pasFaits];
+            etatC = [t, [hPropose, NaN(1, isempty(hPropose))], ...
+                     [hForce, NaN(1, isempty(hForce))], consecutifs, sansZC, desactive, iImpose];
+            [V, Z, x, etatC, touche, rangs, prochain, avant, maxAbs, atol, T.satures, ...
+             instants, colonnes, colonnesX] = ...
+                matlibre_sl_natif('pasvariables', T.tables, T.P, V, Z, x, reglagesC, etatC, ...
+                                  touche, rangs, prochain, avant, maxAbs, atol, T.satures, ...
+                                  imposes, M.A, M.b, M.bE, M.c);
+            t = etatC(1);
+            hPropose = etatC(2);
+            hPropose(isnan(hPropose)) = [];
+            hForce = etatC(3);
+            hForce(isnan(hForce)) = [];
+            consecutifs = etatC(4);
+            sansZC = etatC(5) ~= 0;
+            desactive = etatC(6) ~= 0;
+            iImpose = etatC(7);
+            faits = etatC(8);
+            [attente, recul] = reculer(recul, faits, etatC(9) ~= 0);
+            if faits > 0
+                auMinimum = 0;
+                pasFaits = pasFaits + faits;
+                natifs = natifs + faits;
+                [temps, releveV, etats, n] = noterTranche(temps, releveV, etats, n, ...
+                                                          instants, colonnes, colonnesX);
+                continue
+            end
         end
         pasFaits = pasFaits + 1;
         % Les états discrets avancent aux instants qui viennent de tomber.
@@ -1671,7 +1788,7 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
         end
     end
     J = struct('temps', temps(1:n), 'releve', releveV(:, 1:n), 'etats', etats(:, 1:n), ...
-               'dernier', n, 'arret', arret, 'V', V, 'Z', Z, 'x', x);
+               'dernier', n, 'arret', arret, 'V', V, 'Z', Z, 'x', x, 'natifs', natifs);
     J.tampons = T.tampons;
     J.t = t;
     if ~isempty(suspension)
@@ -1707,6 +1824,23 @@ function [temps, releveV, etats, n, iImpose] = noter(temps, releveV, etats, n, t
     temps(n) = t;
     releveV(:, n) = valeurs;
     etats(:, n) = x;
+end
+
+% Une tranche d'instants que la boucle en C++ a relevés.
+function [temps, releveV, etats, n] = noterTranche(temps, releveV, etats, n, instants, ...
+                                                   colonnes, colonnesX)
+    place = n + (1:numel(instants));
+    manque = n + numel(instants) - numel(temps);
+    if manque > 0
+        manque = max(manque, numel(temps));
+        temps = [temps, zeros(1, manque)];
+        releveV = [releveV, zeros(size(releveV, 1), manque)];
+        etats = [etats, zeros(size(etats, 1), manque)];
+    end
+    temps(place) = instants;
+    releveV(:, place) = colonnes;
+    etats(:, place) = colonnesX;
+    n = n + numel(instants);
 end
 
 % Le Refine de Simulink : entre deux pas majeurs, AFFINER - 1 instants de

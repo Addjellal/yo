@@ -235,10 +235,7 @@ void diffuser(Interpreteur& it, const Valeur& source, const std::string& cle,
         }
     }
     if (ecouteurs.empty()) return;
-    if (profondeurDiffusion >= 400)
-        erreur("MATLAB:recursionLimit",
-               "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
-               "change the limit.");
+    if (profondeurDiffusion >= it.limiteRecursion) it.refuserRecursion();
     struct Profondeur {
         Profondeur() { ++profondeurDiffusion; }
         ~Profondeur() { --profondeurDiffusion; }

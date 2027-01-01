@@ -192,6 +192,9 @@ EXIST  Ce que désigne un nom.
 FEVAL  Appelle une fonction désignée par son nom ou sa poignée.
     FEVAL(F,X1,...) appelle F avec les arguments donnés ; F est une
     poignée « @sin » ou un nom 'sin'.
+    La méthode d'une classe se désigne par « @methode », qu'on appelle avec
+    l'objet en premier, par « @objet.methode », qui l'y attache, et, si elle
+    est statique, par « @Classe.methode ».
 
     Syntaxe
        y = feval(f,x1,...)
@@ -323,22 +326,46 @@ LOCALFUNCTIONS  Poignées des fonctions locales du fichier.
     Voir aussi FUNCTIONTESTS, FUNCTIONS, FUNC2STR.
 ```
 
+## `matlibre_entrees`
+
+```
+MATLIBRE_ENTREES  Nombre d'entrées que déclare une poignée ou sa méthode.
+    N = MATLIBRE_ENTREES(F) rend NARGIN(F), sauf pour une poignée de
+    méthode, @obj.methode, où NARGIN rend -1 : N est alors ce que la méthode
+    déclare, sans compter l'objet. EZPLOT s'en sert pour savoir si une
+    fonction prend une ou deux variables. Interne à la boîte à outils.
+
+    Syntaxe
+       n = matlibre_entrees(f)
+
+    Exemples
+       matlibre_entrees(@(x, y) x + y)   % 2
+       matlibre_entrees(@(varargin) 0)   % -1
+
+    Voir aussi NARGIN, EZPLOT.
+```
+
 ## `nargin`
 
 ```
 NARGIN  Nombre d'arguments réellement passés à la fonction courante.
     NARGIN, dans le corps d'une fonction, rend le nombre d'entrées reçues :
     c'est ainsi qu'on donne des valeurs par défaut.
-    NARGIN('nom') rend le nombre d'entrées déclarées par la fonction.
+    NARGIN('nom') et NARGIN(F), où F est une poignée, rendent le nombre
+    d'entrées que la fonction déclare, en négatif quand la dernière est
+    VARARGIN. Pour une méthode, NARGIN(@obj.methode) rend -1 : la poignée
+    est @(varargin)obj.methode(varargin{:}).
 
     Syntaxe
        n = nargin
        n = nargin('nom')
+       n = nargin(f)
 
     Exemples
        f = @(varargin) numel(varargin);
        f(1,2,3)                       % 3
-       nargin('size')
+       nargin(@(x, y) x + y)          % 2
+       nargin(@(x, varargin) x)       % -2
 
     Voir aussi NARGOUT, NARGINCHK, VARARGIN, EXIST.
 ```
@@ -368,7 +395,8 @@ NARGINCHK  Vérifie le nombre d'arguments d'entrée.
 NARGOUT  Nombre de sorties demandées à la fonction courante.
     NARGOUT permet de ne calculer que ce qu'on demande : « [~,i] = max(x) »
     n'a pas le même coût que « m = max(x) ».
-    NARGOUT('nom') rend le nombre de sorties déclarées.
+    NARGOUT('nom') rend le nombre de sorties déclarées, et
+    NARGOUT(@obj.methode), toujours -1.
 
     Syntaxe
        n = nargout
@@ -459,6 +487,8 @@ RUN  Exécute un script désigné par son chemin.
 STR2FUNC  Fabrique une poignée à partir d'un texte.
     STR2FUNC('sin') rend @sin.
     STR2FUNC('@(x) x.^2') rend la fonction anonyme écrite dans le texte.
+    Le nom d'une fonction introuvable donne une poignée ; c'est l'appel qui
+    échoue.
 
     Syntaxe
        f = str2func(texte)

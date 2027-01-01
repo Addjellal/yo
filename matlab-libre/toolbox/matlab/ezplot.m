@@ -31,7 +31,7 @@ function H = ezplot(fonction, intervalle)
     if ischar(fonction) || isstring(fonction)
         fonction = matlibre_poignee_depuis_texte(char(fonction));
     end
-    if nargin(fonction) == 2
+    if matlibre_entrees(fonction) == 2
         H = fimplicit(fonction, intervalle);
     else
         H = fplot(fonction, intervalle);

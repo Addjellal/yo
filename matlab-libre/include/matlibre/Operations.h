@@ -24,9 +24,11 @@ std::size_t indexDiffuse(std::size_t k, const Dims& rd, const Dims& d);
 Valeur diffuser(const Valeur& a, const Valeur& b,
                 const std::function<double(double, double)>& f, Classe forcee,
                 bool logique = false);
+// Le résultat est un double, ou un single si CLASSE le dit.
 Valeur diffuserComplexe(
     const Valeur& a, const Valeur& b,
-    const std::function<void(double, double, double, double, double&, double&)>& f);
+    const std::function<void(double, double, double, double, double&, double&)>& f,
+    Classe classe = Classe::Double);
 Valeur appliquerReel(const Valeur& a, const std::function<double(double)>& f);
 Classe classeResultat(const Valeur& a, const Valeur& b, const std::string& op);
 Valeur concatener(const std::vector<Valeur>& elements, int dimension);

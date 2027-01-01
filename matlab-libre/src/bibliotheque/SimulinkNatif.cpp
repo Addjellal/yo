@@ -22,6 +22,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
+#include "SimulinkNatif.h"
 
 namespace matlibre {
 namespace {
@@ -29,15 +30,7 @@ namespace {
 #define FONCTION(nom) \
     std::vector<Valeur> nom(Interpreteur& it, Arguments args, int nargout)
 
-// Les tables du simulateur, dans l'ordre où TABLESNATIVES les met bout à bout
-// dans un seul vecteur (matlibre_sl_executer.m) : l'interpréteur recopie ses
-// arguments, et un vecteur se recopie d'une traite. Les rangs y comptent à partir de 1.
-enum Table {
-    kCode, kSub, kMode, kGrp, kGarde, kOk, kGele, kZmA, kCast,
-    kOA, kOB, kED, kEA, kEB, kPA, kZA, kXA, kXB, kNIn, kNOut, kPd, kPoA, kPoB,
-    kDirect, kRetardAvance, kEnroule, kType, kArrondi, kSaturer, kFixes, kDivers,
-    kContinus, kAMettreAJour, kNombre
-};
+using namespace simulink;
 
 // Une entrée ou un paramètre : un scalaire vaut pour toute la largeur.
 struct Operande {
@@ -46,32 +39,8 @@ struct Operande {
     double operator[](std::size_t i) const { return n == 1 ? p[0] : p[i]; }
 };
 
-double plusPetit(double x, double y) {
-    if (std::isnan(x)) return y;
-    if (std::isnan(y)) return x;
-    return std::min(x, y);
-}
-double plusGrand(double x, double y) {
-    if (std::isnan(x)) return y;
-    if (std::isnan(y)) return x;
-    return std::max(x, y);
-}
 double arrondir(double x) { return x < 0 ? -std::floor(-x + 0.5) : std::floor(x + 0.5); }
 double tronquer(double x) { return x < 0 ? std::ceil(x) : std::floor(x); }
-double signe(double x) { return (double)((x > 0) - (x < 0)); }
-// Un exposant que le compilateur ne voit pas : d'un « pow(x, 2.0) » écrit en
-// clair il fait x*x, et de « pow(2.0, x) » un exp2, qui n'ont pas toujours le
-// dernier bit de pow.
-double puissance(double x, double y) {
-    volatile double base = x, exposant = y;
-    return std::pow(base, exposant);
-}
-double modulo(double x, double y) {
-    if (y == 0) return x;
-    double r = std::fmod(x, y);
-    if (r != 0 && ((r < 0) != (y < 0))) r += y;
-    return r == 0 ? 0.0 : r;
-}
 double reste(double x, double y) {
     if (y == 0) return std::nan("");
     const double r = std::fmod(x, y);
@@ -94,10 +63,12 @@ bool estInstant(double t, double periode, double decalage) {
            std::fabs(t - decalage - rang * periode) <= 1e-10 * plusGrand(1, std::fabs(t));
 }
 
-class Moteur {
+class Moteur final : public Passe {
 public:
     Moteur(Interpreteur& it, const Valeur& tables, const Valeur& parametres)
-        : it_(it), nP_(parametres.re.size()), P_(parametres.re.data()) {
+        : it_(it) {
+        P_ = parametres.re.data();
+        nP_ = parametres.re.size();
         // la longueur de chaque table, puis les tables bout à bout
         const std::size_t total = tables.re.size();
         std::size_t debut = (std::size_t)kNombre;
@@ -110,8 +81,9 @@ public:
         // une ligne par bloc, sauf celles des ports, des types et des listes
         bool justes = debut == total && n_[kDivers] >= 3 && n_[kEB] == n_[kEA] &&
                       n_[kPoB] == n_[kPoA];
-        for (int k = kSub; k <= kSaturer && justes; ++k)
-            if (k != kEA && k != kEB && k != kPoA && k != kPoB && k != kType)
+        for (int k = kSub; k <= kRevient && justes; ++k)
+            if (k != kEA && k != kEB && k != kPoA && k != kPoB && k != kType &&
+                k != kFixes && k != kDivers)
                 justes = n_[k] == n_[kCode];
         if (!justes)
             erreur("Simulink:natif:Tables", "matlibre_sl_natif: the run tables are not valid.");
@@ -123,7 +95,7 @@ public:
     // Calcule les blocs de LISTE à partir du rang ICI ; rend le rang du
     // premier qui n'est pas d'ici, ou un de plus que la liste.
     std::size_t passe(const Valeur& liste, std::size_t ici, Valeur& V, Valeur& Z,
-                      const Valeur& x, double t, bool majeur, const Valeur& touche) {
+                      const Valeur& x, double t, bool majeur, const Valeur& touche) override {
         if (!brancher(V, Z, x)) return ici;
         aEcrire_ = &Z;
         bool detache = false;
@@ -131,7 +103,13 @@ public:
         majeur_ = majeur;
         for (; ici <= liste.re.size(); ++ici) {
             const double rang = liste.re[ici - 1];
-            if (rang < 1 || rang > (double)n_[kCode]) return ici;   // une boucle algébrique
+            if (rang < 0) {
+                if (!resoudreBoucle((std::size_t)-rang, V, Z, x, t, majeur, touche)) return ici;
+                v_ = V.re.data();
+                detache = true;
+                continue;
+            }
+            if (rang < 1 || rang > (double)n_[kCode]) return ici;
             const std::size_t k = (std::size_t)rang - 1;
             const int mode = entier(kMode, k);
             if (mode != 0) {
@@ -155,7 +133,7 @@ public:
     // Les dérivées des états continus. SATURES est vide, ou dit quels états
     // sont tenus à leur borne.
     std::size_t derivees(std::size_t ici, Valeur& dx, const Valeur& V, const Valeur& x,
-                         const Valeur& satures) {
+                         const Valeur& satures) override {
         Valeur Z;
         if (!brancher(V, Z, x) || dx.re.size() != nx_) return ici;
         double* d = nx_ ? dx.re.data() : nullptr;
@@ -169,7 +147,8 @@ public:
     }
 
     // L'avance des états discrets, à un pas majeur.
-    std::size_t majs(std::size_t ici, const Valeur& V, Valeur& Z, double t, const Valeur& touche) {
+    std::size_t majs(std::size_t ici, const Valeur& V, Valeur& Z, double t,
+                     const Valeur& touche) override {
         if (!brancher(V, Z, Valeur())) return ici;
         aEcrire_ = &Z;
         t_t = t;
@@ -189,10 +168,155 @@ public:
 
 private:
     Interpreteur& it_;
-    const double* t_[kNombre] = {};
-    std::size_t n_[kNombre] = {};
-    std::size_t nP_ = 0, nV_ = 0, nZ_ = 0, nx_ = 0;
-    const double* P_ = nullptr;
+
+    // Une boucle algébrique : l'ordre de calcul de ses blocs, les signaux
+    // inconnus, le bloc qui porte chacun, et la place du jacobien dans Z.
+    struct BoucleAlgebrique {
+        Valeur ordre;
+        std::vector<std::size_t> z, bloc;
+        std::size_t jA = 0;
+    };
+    std::vector<BoucleAlgebrique> boucles_;
+
+    // kBoucles porte, pour chacune, trois longueurs puis ces trois listes.
+    bool lireBoucles() {
+        const double* d = t_[kBoucles];
+        std::size_t q = 0;
+        while (q + 3 <= n_[kBoucles]) {
+            const std::size_t no = (std::size_t)d[q], nz = (std::size_t)d[q + 1];
+            BoucleAlgebrique B;
+            B.jA = (std::size_t)d[q + 2];
+            q += 3;
+            if (q + no + 2 * nz > n_[kBoucles]) return false;
+            B.ordre = Valeur::matrice((int)no, 1);
+            std::copy_n(d + q, no, B.ordre.re.begin());
+            for (std::size_t i = 0; i < nz; ++i) {
+                B.z.push_back((std::size_t)d[q + no + i]);
+                B.bloc.push_back((std::size_t)d[q + no + nz + i]);
+            }
+            q += no + 2 * nz;
+            boucles_.push_back(std::move(B));
+        }
+        return true;
+    }
+
+    // La boucle B, par la méthode de Newton (RESOUDREBOUCLE du simulateur).
+    // Faux, et V et Z reviennent à ce qu'ils étaient : un bloc qui n'est pas
+    // d'ici, une boucle singulière ou qui ne converge pas.
+    bool resoudreBoucle(std::size_t b, Valeur& V, Valeur& Z, const Valeur& x, double t,
+                        bool majeur, const Valeur& touche) {
+        if (boucles_.empty() && !lireBoucles()) return false;
+        if (b > boucles_.size()) return false;
+        const std::vector<double> vAvant(V.re.begin(), V.re.end());
+        const std::size_t debut = marque();
+        const bool ouvert = ouvrirCarnet(true);
+        const bool faite = newton(boucles_[b - 1], V, Z, x, t, majeur, touche);
+        if (faite) {
+            if (!ouvert) oublier(debut);
+        } else {
+            std::copy(vAvant.begin(), vAvant.end(), V.re.begin());
+            revenir(Z, debut);
+        }
+        ouvrirCarnet(ouvert);
+        return faite;
+    }
+
+    bool newton(const BoucleAlgebrique& B, Valeur& V, Valeur& Z, const Valeur& x, double t,
+                bool majeur, const Valeur& touche) {
+        std::vector<std::size_t> indices;
+        for (std::size_t q = 0; q < B.z.size(); ++q) {
+            if (B.bloc[q] < 1 || B.bloc[q] > n_[kCode] || B.z[q] < 1 || B.z[q] > V.re.size())
+                return false;
+            const std::size_t k = B.bloc[q] - 1;
+            bool actif = true;
+            if (entier(kMode, k) != 0) {
+                const std::size_t g = rang(kGrp, k);
+                if (entier(kMode, k) == 2 && (g < 1 || g > touche.re.size())) return false;
+                actif = majeur && (entier(kMode, k) != 2 || touche.re[g - 1] != 0);
+            }
+            if (actif) indices.push_back(B.z[q] - 1);
+        }
+        const auto calculer = [&] {
+            return passe(B.ordre, 1, V, Z, x, t, majeur, touche) > B.ordre.re.size();
+        };
+        if (indices.empty()) return calculer();
+        const std::size_t nz = indices.size();
+        const bool complet = nz == B.z.size();
+        std::vector<double> z(nz), g(nz), d(nz);
+        Valeur F = Valeur::matrice((int)nz, 1), J = Valeur::matrice((int)nz, (int)nz);
+        const auto lire = [&](std::vector<double>& ou) {
+            for (std::size_t i = 0; i < nz; ++i) ou[i] = V.re[indices[i]];
+        };
+        const auto ecrireEn = [&](const std::vector<double>& quoi) {
+            double* v = V.re.data();
+            for (std::size_t i = 0; i < nz; ++i) v[indices[i]] = quoi[i];
+        };
+        const auto norme = [&](const double* q) {
+            double n = std::nan("");
+            for (std::size_t i = 0; i < nz; ++i) n = plusGrand(n, std::fabs(q[i]));
+            return n;
+        };
+        const auto finis = [](const Valeur& v) {
+            return std::all_of(v.re.begin(), v.re.end(), [](double e) { return std::isfinite(e); });
+        };
+        const auto residu = [&] {
+            lire(g);
+            for (std::size_t i = 0; i < nz; ++i) F.re[i] = g[i] - z[i];
+        };
+        lire(z);
+        if (!calculer()) return false;
+        residu();
+        if (B.jA < 1 || B.jA + nz * nz > Z.re.size()) return false;
+        bool valide = complet && Z.re[B.jA - 1] != 0, neuf = false, converge = false;
+        if (valide)
+            for (std::size_t i = 0; i < nz * nz; ++i) J.re[i] = Z.re[B.jA + i];
+        for (int iteration = 1; iteration <= 50; ++iteration) {
+            if (norme(F.re.data()) <= 1e-10 * plusGrand(1, norme(g.data()))) {
+                converge = true;
+                break;
+            }
+            if (!finis(F)) break;
+            if (!valide) {
+                for (std::size_t j = 0; j < nz; ++j) {
+                    std::vector<double> zp = z;
+                    const double pas = std::sqrt(2.220446049250313e-16) *
+                                       plusGrand(1, std::fabs(z[j]));
+                    zp[j] = zp[j] + pas;
+                    ecrireEn(zp);
+                    if (!calculer()) return false;
+                    lire(d);
+                    for (std::size_t i = 0; i < nz; ++i)
+                        J.re[i + j * nz] = ((d[i] - zp[i]) - F.re[i]) / pas;
+                }
+                valide = true;
+                neuf = true;
+                if (!finis(J)) return false;
+                const std::vector<Valeur> r = it_.appeler("rcond", {J}, 1);
+                if (r.empty() || r[0].scal() < 1e-14) return false;
+            }
+            const double avant = norme(F.re.data());
+            const Valeur correction = operationBinaire("\\", J, F);
+            if (correction.re.size() != nz || correction.estComplexe()) return false;
+            for (std::size_t i = 0; i < nz; ++i) z[i] = z[i] - correction.re[i];
+            ecrireEn(z);
+            if (!calculer()) return false;
+            residu();
+            if (!neuf && norme(F.re.data()) > 0.5 * avant) valide = false;
+            neuf = false;
+        }
+        if (!converge) return false;
+        if (complet && valide) {
+            aEcrire_ = &Z;
+            nZ_ = Z.re.size();
+            double* s = etatsAEcrire(B.jA, 1 + nz * nz);
+            if (!s) return false;
+            s[0] = 1;
+            std::copy(J.re.begin(), J.re.end(), s + 1);
+        }
+        return true;
+    }
+
+    std::size_t nV_ = 0, nZ_ = 0, nx_ = 0;
     double* v_ = nullptr;
     const double* z_ = nullptr;
     Valeur* aEcrire_ = nullptr;   // Z, pour qui y écrit
@@ -239,15 +363,13 @@ private:
         return u;
     }
     static bool convient(const Operande& u, std::size_t w) { return u.p && (u.n == 1 || u.n == w); }
-    const double* parametres(std::size_t p, std::size_t n) const {
-        return p >= 1 && p + n - 1 <= nP_ ? P_ + p - 1 : nullptr;
-    }
     // Les états d'un bloc, pour les lire ; pour y écrire, le tampon se
     // détache d'abord, à la première écriture de l'appel.
     double* etatsAEcrire(std::size_t z, std::size_t n) {
         if (!(z >= 1 && z + n - 1 <= nZ_)) return nullptr;
         double* debut = aEcrire_->re.data();
         z_ = debut;
+        noterAncien(debut, z - 1, n);
         return debut + z - 1;
     }
     const double* etats(std::size_t z, std::size_t n) const {
@@ -527,8 +649,19 @@ private:
         const std::size_t a = rang(kOA, k), b = rang(kOB, k);
         const int code = entier(kCode, k);
         if (dort(k)) {
-            // les sorties qui reviennent ou se tiennent ne sont pas d'ici
-            if (code == 113) v_[a - 1] = 0;
+            // la sortie d'un sous-système à l'arrêt revient à sa valeur
+            // initiale, ou tient celle du dernier pas majeur où il a calculé
+            const std::size_t initiale = rang(kRevient, k), tenue = rang(kTenue, k);
+            if (code == 113) {
+                v_[a - 1] = 0;
+            } else if (initiale > 0) {
+                if (initiale + b - a > n_[kInitiales]) return false;
+                std::copy_n(t_[kInitiales] + initiale - 1, b - a + 1, v_ + a - 1);
+            } else if (tenue > 0) {
+                const double* s = etats(tenue, b - a + 1);
+                if (!s) return false;
+                std::copy_n(s, b - a + 1, v_ + a - 1);
+            }
             return true;
         }
         const bool sortie = a >= 1 && b >= a && b <= nV_;
@@ -963,7 +1096,11 @@ private:
             case 70: {
                 PARAMETRES(c, 1);
                 const double* s = etatsContinus(k, w);
-                if (!s || entier(kNOut, k) > 1 || t_[kEnroule][k] != 0) return false;
+                if (!s || entier(kNOut, k) > 1) return false;
+                if (t_[kEnroule][k] != 0) {
+                    POUR y[i] = s[i];
+                    return enrouler(k, y, w);
+                }
                 if (c[0] == 0) {
                     POUR y[i] = s[i];
                     return true;
@@ -1293,6 +1430,11 @@ private:
                     const double seul = e.p[0];
                     for (std::size_t i = 0; i <= ob - oa; ++i)
                         v_[oa - 1 + i] = e.n == 1 ? seul : e.p[i];
+                }
+                if (majeur_ && rang(kTenue, k) > 0) {
+                    double* s = etatsAEcrire(rang(kTenue, k), w);
+                    if (!s) return 0;
+                    std::copy_n(v_ + a - 1, w, s);
                 }
                 return 2;
             }
@@ -1746,11 +1888,12 @@ private:
             }
             case 113: {
                 const double* c = parametres(p, 5);
-                double* s = etatsAEcrire(z, 2);
-                if (!c || !s) return false;
+                if (!c) return false;
                 const std::size_t largeur = c[4] > 0 ? (std::size_t)c[4] : 0;
+                double* s = etatsAEcrire(z, 2 + largeur);
+                if (!s) return false;
                 const Operande front = entree(k, 1 + (std::size_t)(c[0] != 0));
-                if (largeur && (front.n != largeur || !etats(z, 2 + largeur))) return false;
+                if (largeur && front.n != largeur) return false;
                 const double* f = parametres(p + 5, 1);
                 if (!f) return false;
                 if (*f != 0) {
@@ -1942,8 +2085,10 @@ std::size_t rangDe(const Valeur& v) {
 
 FONCTION(fnNatif) {
     (void)nargout;
-    exigerArguments(args, 6, 11, "matlibre_sl_natif");
+    exigerArguments(args, 6, 40, "matlibre_sl_natif");
     const std::string action = args[0].versTexte();
+    if (action == "pasfixes") return pasFixes(it, args);
+    if (action == "pasvariables") return pasVariables(it, args);
     Moteur moteur(it, args[1], args[2]);
     if (action == "passe") {
         exigerArguments(args, 11, 11, "matlibre_sl_natif");
@@ -1968,6 +2113,11 @@ FONCTION(fnNatif) {
 }
 
 }  // namespace
+
+std::unique_ptr<simulink::Passe> simulink::nouvellePasse(Interpreteur& it, const Valeur& tables,
+                                                         const Valeur& parametres) {
+    return std::make_unique<Moteur>(it, tables, parametres);
+}
 
 void enregistrerSimulinkNatif(Interpreteur& it) {
     it.enregistrer("matlibre_sl_natif", fnNatif, "math",

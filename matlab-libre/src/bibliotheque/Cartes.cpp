@@ -1,8 +1,9 @@
 // Cartes.cpp — containers.Map.
 //
-// La table vit dans l'interpréteur ; l'objet n'en porte que l'identifiant.
-// C'est ce qui donne à containers.Map sa sémantique de poignée : « n = m »
-// ne copie pas la table, et « n('a') = 1 » se voit depuis m.
+// L'état de l'objet tient la table, et ses copies partagent cet état : c'est
+// ce qui donne à containers.Map sa sémantique de poignée. « n = m » ne copie
+// pas la table, et « n('a') = 1 » se voit depuis m. La table s'en va avec le
+// dernier objet qui la désigne.
 #include <algorithm>
 #include <cmath>
 #include <memory>

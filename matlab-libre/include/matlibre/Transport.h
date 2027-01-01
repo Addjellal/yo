@@ -9,7 +9,7 @@
 // deux variables qui désignaient le même en désignent encore un seul.
 #pragma once
 
-#include <map>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -18,19 +18,26 @@
 namespace matlibre {
 
 class Interpreteur;
-struct CarteAssociative;
 
 struct Colis {
     std::vector<Valeur> valeurs;
-    // Les containers.Map du colis : leur numéro chez l'expéditeur, leur table.
-    std::map<long long, std::shared_ptr<CarteAssociative>> cartes;
 };
 
-// Dans le fil de l'expéditeur : une copie de VALEURS qui ne partage plus
-// rien de modifiable. Un onCleanup n'agit que chez l'expéditeur.
-Colis emballer(Interpreteur& expediteur, const std::vector<Valeur>& valeurs);
+// Une copie de VALEURS qui ne partage plus rien de modifiable. Dans le fil
+// de l'expéditeur, ou pendant que celui-ci attend : plusieurs ouvriers d'un
+// parfor emballent en même temps, chacun pour soi, ce qu'il leur diffuse.
+// Un onCleanup n'agit que chez l'expéditeur.
+Colis emballer(const std::vector<Valeur>& valeurs);
 
 // Dans le fil du destinataire : les valeurs, comme si elles y étaient nées.
-std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis);
+// Ce qu'un ouvrier reçoit n'est que la copie d'un objet de l'appelant, dont
+// les ressources — un fichier, une minuterie — ne sont pas à lui : il passe
+// MUETS, et tant que ce drapeau est vrai, ces copies meurent sans leur delete.
+std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis,
+                             std::shared_ptr<const std::atomic<bool>> muets = nullptr);
+
+// Vrai si une copie de V peut changer ce que V désigne : V est un objet
+// « handle », ou en contient un, dans une cellule, un champ ou une fonction.
+bool designeUnObjet(const Valeur& v);
 
 }  // namespace matlibre

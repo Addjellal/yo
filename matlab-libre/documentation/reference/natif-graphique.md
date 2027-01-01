@@ -1121,6 +1121,10 @@ GROOT  La racine de l'arbre graphique.
     peut régler), Children (les figures ouvertes, la courante en tête),
     ScreenSize, MonitorPositions, ScreenPixelsPerInch, Units. Le numéro
     0 tient lieu de racine : GET(0,'ScreenSize').
+    RecursionLimit est le nombre d'appels imbriqués permis : 500 au
+    départ, comme MATLAB. SET(0,'RecursionLimit',N) le change, pour la
+    session ; un ouvrier de PARFOR ou de PARFEVAL a le sien, qui se règle
+    dans l'ouvrier. Au-delà, l'erreur est MATLAB:recursionLimit.
     MatLibre ne lit pas l'écran : ScreenSize vaut [1 1 1920 1080] et
     ScreenPixelsPerInch 96. Les valeurs par défaut
     (SET(GROOT,'defaultLineLineWidth',2)) ne sont pas tenues : un
@@ -1130,8 +1134,10 @@ GROOT  La racine de l'arbre graphique.
        r = groot
        get(groot, 'Nom')
        set(groot, 'CurrentFigure', f)
+       set(groot, 'RecursionLimit', n)
 
     Exemples
+       get(0, 'RecursionLimit')   % 500
        figure; plot(1:3);
        r = groot;
        r.CurrentFigure.Number     % le numéro de la figure courante
