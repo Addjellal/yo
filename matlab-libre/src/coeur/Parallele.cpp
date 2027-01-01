@@ -132,6 +132,7 @@ struct Usage {
     bool vue = false;            // déjà rencontrée dans le parcours
     bool premierEstEcriture = false;  // premier événement : une écriture
     bool neeDansLeCorps = false;      // et celle de la variable entière
+    bool neeSousCondition = false;    // cette première écriture peut ne pas se faire
     bool luAvantEcrit = false;   // lue avant toute écriture : entrée
     bool ecritTranche = false;   // X(i) = ..., X(i, :) = ..., X(:, i) = ...
     std::string tranche;         // les indices de cette écriture, « i: » par exemple
@@ -149,6 +150,9 @@ struct Analyse {
     std::vector<std::string> ordre;              // ordre de première rencontre
     std::map<std::string, Usage> usages;
     bool inconnu = false;                        // construction non classable
+    // Plus de zéro dans ce qui ne s'exécute pas à coup sûr : un « if », un
+    // « try », une boucle.
+    int conditions = 0;
     Usage& acceder(const std::string& nom) {
         if (usages.find(nom) == usages.end()) ordre.push_back(nom);
         return usages[nom];
@@ -214,7 +218,10 @@ bool efface(const Noeud& n, const NoeudPtr& cible) {
 // celle d'un « catch ». C'est une temporaire, que chaque tour retrouve effacée.
 void naitre(Analyse& a, const std::string& nom) {
     Usage& u = a.acceder(nom);
-    if (!u.vue) u.vue = u.premierEstEcriture = u.neeDansLeCorps = true;
+    if (!u.vue) {
+        u.vue = u.premierEstEcriture = u.neeDansLeCorps = true;
+        u.neeSousCondition = a.conditions > 0;
+    }
     u.ecritEntier = u.ecritAutre = true;
 }
 
@@ -271,6 +278,7 @@ std::string operateurReductionDe(const Noeud& n, const std::string& nom) {
 }
 
 void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle);
+void parcourirNoeud(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle);
 
 void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     if (!n) return;
@@ -298,6 +306,15 @@ void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
 // variable temporaire (écrite d'abord) d'une réduction (lue d'abord).
 void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     if (!n) return;
+    const bool condition = n->type == TypeN::Si || n->type == TypeN::Choix ||
+                           n->type == TypeN::Pour || n->type == TypeN::TantQue ||
+                           n->type == TypeN::FaireJusqua || n->type == TypeN::Essayer;
+    a.conditions += condition;
+    parcourirNoeud(n, a, variableBoucle);
+    a.conditions -= condition;
+}
+
+void parcourirNoeud(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     switch (n->type) {
         case TypeN::Affectation: {
             for (const auto& e : n->enfants) lire(e, a, variableBoucle);
@@ -322,6 +339,7 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
                     u.vue = true;
                     u.premierEstEcriture = neuve;
                     u.neeDansLeCorps = genre == 0;
+                    u.neeSousCondition = a.conditions > 0;
                 }
                 if (genre != 0) {
                     if (!tranche.empty() && (u.tranche.empty() || u.tranche == tranche)) {
@@ -944,7 +962,10 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
         const Usage& u = a.usages.at(nom);
         bool ecrite = u.ecritTranche || u.ecritReduction || u.ecritAutre;
         if (ecrite) ecrites.push_back(nom);
-        if (!u.premierEstEcriture && it.existeVariable(nom)) diffusees.push_back(nom);
+        // « if labindex > 1, x = ...; end » : l'ouvrier qui n'écrit pas x
+        // garde la valeur de l'appelant.
+        if ((!u.premierEstEcriture || u.neeSousCondition) && it.existeVariable(nom))
+            diffusees.push_back(nom);
     }
     if (travailleurs < 2) {
         // Un seul travailleur : le bloc s'exécute sur place, et les

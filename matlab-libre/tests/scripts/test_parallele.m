@@ -637,6 +637,22 @@ for mode = 1:5
     assert(isequal(souvenir(mode), [2 2]), 'persistante, mode %d', mode);
 end
 
+% L'ouvrier qui n'ecrit pas une variable garde la valeur de l'appelant.
+for ouvriers = [1 3]
+    delete(gcp('nocreate'));
+    parpool(ouvriers);
+    x = 5;
+    y = 0;
+    spmd
+        if labindex > 1
+            x = labindex;
+        end
+        y = x;
+    end
+    attendu = [{5}, num2cell(2:ouvriers)];
+    assert(isequal(y, attendu) && isequal(x, attendu), 'spmd : ecrite sous condition');
+end
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
 
