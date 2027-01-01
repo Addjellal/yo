@@ -127,6 +127,64 @@ A = [-2 1 0; 0 -2 5; 0 0 3];
 assert(pres(expm(logm(A)), A));
 assert(pres(logm([-1 0; 0 2]), diag([1i*pi log(2)])));
 
+% Une valeur propre négative multiple sort de part et d'autre de la coupure de
+% la racine et du logarithme, l'axe réel négatif : -3, double, en -3 +- 3e-8i.
+% Ses deux moitiés prenaient des racines opposées ; le résultat était presque
+% nul, faux à 1e-8 près, ou de l'ordre de 1e10. Les valeurs attendues sont
+% celles d'un bloc de Jordan, f(l)*I + f'(l)*N + f''(l)/2*N^2, N = A - l*I.
+A = [-5 4; -1 -1];
+N = A + 3*eye(2);
+R = 1i*sqrt(3) * (eye(2) - N/6);
+assert(pres(A^0.5, R) && pres(sqrtm(A), R) && pres(logm(A), (log(3)+1i*pi)*eye(2) - N/3));
+A = [0 -1 0; 1 -1 -1; 1 0 -2];
+N = A + eye(3);
+R = 1i * (eye(3) - N/2 - N^2/8);
+L = 1i*pi*eye(3) - N - N^2/2;
+assert(pres(A^0.5, R) && pres(sqrtm(A), R) && pres(logm(A), L));
+assert(pres(A^-2.5, -1i * (eye(3) + 5/2*N + 35/8*N^2)) && pres(A^(1+2i), A*expm(2i*L)));
+R = blkdiag(1i*sqrt(3) * (eye(2) - [-2 4; -1 2]/6), 0);
+assert(pres(sqrtm(blkdiag([-5 4; -1 -1], 0)), R), 'singuliere aussi');
+% Un bloc d'ordre 4, dans une matrice d'entiers, réelle puis complexe.
+bloc = @(f) f(1)*eye(4) + f(2)*diag([1 1 1], 1) + f(3)*diag([1 1], 2) + f(4)*diag(1, 3);
+p = 1/3;
+c = (-2)^p * [1, -p/2, p*(p-1)/8, -p*(p-1)*(p-2)/48];
+l = [log(-2), -1/2, -1/8, -1/24];
+M = {[1 2 0 1; 0 1 1 0; 1 2 1 1; 0 0 1 1], [1 2i 0 1; 0 1 1i 0; 1i -2 1 1i; 0 0 1 1]};
+for k = 1:2
+    A = M{k} * bloc([-2 1 0 0]) * inv(M{k});
+    A = complex(round(real(A)), round(imag(A)));
+    if k == 1, A = real(A); end
+    assert(pres(A^p, M{k}*bloc(c)*inv(M{k})) && pres(logm(A), M{k}*bloc(l)*inv(M{k})));
+end
+% Une triple parmi d'autres, dont la racine coupée en deux sortait à 1e10 : une
+% estimation trop rapide de l'effet de l'arrondi la croyait bonne.
+A = [-1 4 2 -1 0 -8; 0 -1 0 0 1 0; 0 -4 -3 1 0 8; 0 9 0 -3 5 -18; 0 -2 0 0 -4 4; 0 0 0 0 0 -1];
+R = sqrtm(A);
+assert(norm(R) < 10 && norm(R*R - A) < 1e-9 && norm(A^0.5 - R) < 1e-9);
+assert(norm(expm(logm(A)) - A) < 1e-9);
+% Une partie imaginaire négative est une donnée, aussi petite soit-elle : le
+% scalaire et la matrice sont du même côté.
+z = -1-1e-8i;
+r = z^0.5;
+assert(imag(r) < 0 && pres([z 1; 0 z]^0.5, [r 1/(2*r); 0 r]));
+assert(pres(sqrtm([z 1; 0 z]), [r 1/(2*r); 0 r]) && pres(logm([z 1; 0 z]), [log(z) 1/z; 0 log(z)]));
+M = [1 0; 2 1];
+assert(pres([z-2 1; -4 z+2]^0.5, M * [r 1/(2*r); 0 r] / M), 'pas encore triangulaire');
+% Une paire conjuguée proche de l'axe reste une paire : sa racine est réelle,
+% même à côté d'un bloc défectif.
+r = sqrt(complex(-5, 2^-20));
+paire = [-5 2^-20; -2^-20 -5];
+attendue = [real(r) imag(r); -imag(r) real(r)];
+proche = @(X, R) norm(X - R) < 1e-6 * norm(R);
+assert(isreal(sqrtm(paire)) && proche(sqrtm(paire), attendue) && proche(paire^0.5, attendue));
+T = [0 -1 0; 1 -1 -1; 1 0 -2];
+M = [1 0 2 0 1; 0 1 0 0 1; 0 0 1 1 0; 1 0 2 1 1; 0 1 0 0 2];
+R = M * blkdiag(attendue, sqrtm(T)) / M;
+assert(proche(sqrtm(M * blkdiag(paire, T) / M), R) && isreal(logm([-1 5; -5 -1])));
+% Un exposant à grande partie imaginaire, sur une matrice défective.
+p = 0.5+300i;
+assert(norm([4 1; 0 4]^p - 4^p * [1 p/4; 0 1]) < 1e-10 * norm(4^p * [1 p/4; 0 1]));
+
 % Les vecteurs propres d'une matrice défective en sont quand même, et deux
 % valeurs propres voisines d'une matrice normale gardent leur écart (le code
 % d'algèbre écrit à la main, sans LAPACK, perdait l'un et l'autre).

@@ -2799,6 +2799,11 @@ de MatLibre ne fait pas comme celle de MathWorks.
   même règle, et `logm` d'une matrice singulière contient des `NaN` : les
   pages disent seulement que le résultat peut ne pas exister. Elles disent
   aussi qu'un avertissement s'affiche, ce que MatLibre ne fait pas.
+  Autre choix : une valeur propre négative multiple, que l'arrondi sépare de
+  part et d'autre de l'axe réel négatif, se prend d'un seul côté de cet axe,
+  au-dessus pour une matrice réelle (la racine de -1 est `1i`). Une paire
+  conjuguée si proche de l'axe qu'il ne reste pas trois chiffres justes à sa
+  racine est prise pour une telle valeur.
 - **La classe `single`** : les opérateurs la gardent, complexes compris,
   mais `inv`, `\`, `det`, `eig`, `svd`, `norm`, `expm`, `fft`, `kron` et
   quelques autres rendent un `double` quand leur argument est `single`.
