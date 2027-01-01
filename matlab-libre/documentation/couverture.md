@@ -15,10 +15,10 @@ fichier est produit par mesure, non écrit à la main.
   capture, `classdef` en sémantique de valeur avec surcharge d'opérateurs,
   le contrôle de flux, `try/catch` avec identifiants d'erreur, `global` et
   `persistent`, les listes séparées par des virgules.
-- **820 fonctions natives** couvrant le MATLAB de base, **toutes**
+- **824 fonctions natives** couvrant le MATLAB de base, **toutes**
   documentées : résumé, description, syntaxes, exemples exécutés par la
   suite de tests et fonctions voisines, dans `toolbox/aide/`.
-- **3284 fonctions de toolbox** réparties en 54 modules, écrites dans le
+- **3312 fonctions de toolbox** réparties en 54 modules, écrites dans le
   langage.
 - **Les types de données de MATLAB moderne** : `duration`,
   `calendarDuration`, `datetime`, `categorical`, `table`, `timetable`,
@@ -56,7 +56,7 @@ fichier est produit par mesure, non écrit à la main.
   exécute le C produit pour le comparer à l'interpréteur, une qui exécute
   les 736 exemples de l'aide — et 874 vérifications du bureau natif,
   pilotées sans ouvrir de fenêtre. `outils/eprouverNatives.sh` appelle en
-  plus chacune des 820 fonctions natives avec des arguments qu'elle
+  plus chacune des 824 fonctions natives avec des arguments qu'elle
   n'attend pas — une cellule, une structure, une poignée, une taille
   absurde, une dimension négative — et vérifie qu'elle rend une erreur au
   lieu de tomber.
@@ -392,8 +392,7 @@ totalité.
    MATLAB. Ce n'est pas la base IANA complète : soixante-quatre fuseaux,
    les règles en vigueur depuis 2007, aucun changement historique — mais
    n'importe quel décalage fixe écrit `+05:30` est accepté. Manquent :
-   la lecture de feuilles Excel, et les tableaux creux logiques ou
-   complexes creux au-delà du stockage.
+   les tableaux creux logiques ou complexes creux au-delà du stockage.
 8. **Le calcul parallèle est réel, mais limité à une machine.** `parfor`,
    `spmd`, `parfeval`, `pararrayfun` et `parcellfun` répartissent le
    travail sur un pool de fils, chacun portant un interpréteur complet et

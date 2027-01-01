@@ -52,7 +52,7 @@
 % Tables
 %   array2table, cell2table, struct2table - construction
 %   table2array, table2cell, table2struct - conversion
-%   readtable, writetable                 - fichiers délimités
+%   readtable, writetable                 - fichiers délimités et classeurs
 %   istable, height, width                - inspection
 %   head, tail, sortrows, summary         - exploration
 %   addvars, removevars, movevars, renamevars, convertvars - variables
@@ -654,21 +654,47 @@ ORDINAL Tableau de catégories ordonnées.
 ## `readtable`
 
 ```
-READTABLE Lit un fichier texte délimité et rend une table.
-  T = READTABLE(FICHIER) devine le séparateur parmi la virgule, le
-  point-virgule et la tabulation, et prend la première ligne comme
-  noms de variables.
-  READTABLE(...,'Delimiter',D) impose le séparateur.
-  READTABLE(...,'ReadVariableNames',false) numérote les colonnes.
+READTABLE Lit un fichier texte ou un classeur et rend une table.
+  T = READTABLE(FICHIER) choisit le format d'après l'extension : .txt,
+  .dat ou .csv pour du texte délimité ; .xlsx, .xlsm, .xltx ou .xltm pour
+  un classeur Office Open XML. Le séparateur, les lignes de titre, les
+  noms des variables et leurs types sont devinés.
+
+  T = READTABLE(FICHIER,OPTS) suit les options que DETECTIMPORTOPTIONS a
+  faites. T = READTABLE(FICHIER,NOM,VALEUR,...) précise :
+    'ReadVariableNames'   vrai si la première ligne porte les noms
+    'ReadRowNames'        vrai si la première colonne nomme les lignes
+    'VariableNamingRule'  'modify' fait des noms valides (d'office),
+                          'preserve' les garde tels quels
+    'NumHeaderLines'      combien de lignes sauter en tête
+    'ExpectedNumVariables' combien de variables lire
+    'Range'               'B2', 'B2:D9', '2:9', 'B:D' ou un nom défini
+                          dans le classeur
+    'TextType'            'char' (d'office) ou 'string'
+    'DatetimeType'        'datetime' (d'office), 'text', ou pour un
+                          classeur 'exceldatenum'
+    'TreatAsMissing'      les textes à tenir pour manquants
+    'MissingRule', 'ImportErrorRule'   'fill', 'error', 'omitrow',
+                          'omitvar' : que faire d'une case vide, illisible
+    'FileType'            'text' ou 'spreadsheet'
+  Pour un texte : 'Delimiter', 'Encoding', 'CommentStyle',
+  'VariableNamesLine'. Pour un classeur : 'Sheet', 'VariableNamesRange',
+  'DataRange', 'RowNamesRange', 'VariableUnitsRange',
+  'VariableDescriptionsRange', 'MergedCellColumnRule' et
+  'MergedCellRowRule'.
+
+  Une case d'un classeur qui porte une formule vaut sa dernière valeur
+  calculée ; une erreur, comme #N/A, se lit comme une valeur illisible.
 
   Exemple :
-     f = fopen('essai.csv', 'w');
-     fprintf(f, 'a,b\n1,2\n3,4\n');
-     fclose(f);
-     t = readtable('essai.csv');
+     f = [tempname '.csv'];
+     writelines(["a,b"; "1,2"; "3,4"], f);
+     t = readtable(f);
      height(t)                   % 2
+     delete(f);
 
-  Voir aussi WRITETABLE, TABLE, ARRAY2TABLE.
+  Voir aussi WRITETABLE, READMATRIX, READCELL, DETECTIMPORTOPTIONS, TABLE,
+  ARRAY2TABLE.
 ```
 
 ## `seconds`
@@ -905,17 +931,34 @@ WITHTOL Sélecteur de lignes d'une table temporelle, à tolérance près.
 ## `writetable`
 
 ```
-WRITETABLE Écrit une table dans un fichier texte délimité.
-  WRITETABLE(T,FICHIER) écrit un fichier CSV avec une ligne d'en-tête.
-  WRITETABLE(...,'Delimiter',D) choisit le séparateur,
-  WRITETABLE(...,'WriteVariableNames',false) supprime l'en-tête.
+WRITETABLE Écrit une table dans un fichier texte ou un classeur.
+  WRITETABLE(T) écrit T dans un fichier texte séparé par des virgules, qui
+  porte le nom de la variable suivi de .txt, ou table.txt.
+
+  WRITETABLE(T,FICHIER) choisit le format d'après l'extension : .txt, .dat
+  ou .csv pour du texte délimité ; .xlsx ou .xlsm pour un classeur Office
+  Open XML. Les noms des variables font la première ligne ; une variable
+  de plusieurs colonnes en fait autant, numérotées : X_1, X_2.
+
+  WRITETABLE(T,FICHIER,NOM,VALEUR,...) accepte, en plus des options de
+  WRITEMATRIX ('Delimiter', 'Sheet', 'Range', 'WriteMode'...) :
+    'WriteVariableNames'  faux pour ne pas écrire les noms ; d'office
+                          faux quand 'WriteMode' est 'append'
+    'WriteRowNames'       vrai pour écrire les noms des lignes dans la
+                          première colonne
+
+  Dans un classeur, les dates s'écrivent en dates d'Excel, et les valeurs
+  manquantes font des cases vides.
 
   Exemple :
      t = array2table([1 2; 3 4], 'VariableNames', {'a', 'b'});
-     writetable(t, 'sortie.csv');
-     height(readtable('sortie.csv'))     % 2 : l'aller-retour
+     f = [tempname '.xlsx'];
+     writetable(t, f, 'Sheet', 'Essai');
+     u = readtable(f);
+     u.b'                 % [2 4]
+     delete(f);
 
-  Voir aussi READTABLE, TABLE.
+  Voir aussi READTABLE, WRITEMATRIX, WRITECELL, SHEETNAMES, TABLE.
 ```
 
 ## `years`
