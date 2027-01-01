@@ -2402,8 +2402,12 @@ static std::vector<std::string> nomsDesVariables(const std::vector<NoeudPtr>& ar
     return noms;
 }
 
+// « [] or '' […] these operators attempt to delete elements » (page « Sliced
+// Variables ») : « s(10) = '' » retire un caractère comme « s(10) = [] ».
 static bool estSuppression(const NoeudPtr& valeur) {
-    return valeur && valeur->type == TypeN::Matrice && valeur->rangees.empty();
+    if (!valeur) return false;
+    return (valeur->type == TypeN::Matrice && valeur->rangees.empty()) ||
+           (valeur->type == TypeN::Litteral && valeur->texte.empty());
 }
 
 // « [s(2:3).champ] = deal(...) » : une cible par élément désigné, chacune

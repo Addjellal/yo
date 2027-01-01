@@ -1472,6 +1472,23 @@ assert(isequal(size([zeros(1, 0), zeros(1, 0)]), [1 0]));
 assert(isequal(size([zeros(1, 0); zeros(2, 0)]), [3 0]));
 assert(isequal(size([zeros(1, 0); zeros(0, 3)]), [0 0]));
 assert(isequal(class([int8(5), zeros(1, 0)]), 'int8'));
+% « [] or '' […] these operators attempt to delete elements » (page « Sliced
+% Variables ») ; « myStr(10) = '' […] works just fine in Matlab » (MATLAB
+% Answers 1650625). L'ecriture levait une erreur.
+efface = 'This is a fun problem!';
+efface(10) = '';
+assert(isequal(efface, 'This is afun problem!'), 'le dixieme caractere s''en va');
+efface = 1:4;
+efface([1 2]) = '';
+assert(isequal(efface, [3 4]));
+efface = {1, 2, 3};
+efface(2) = '';
+assert(isequal(efface, {1, 3}), 'les cases s''effacent');
+efface{1} = '';
+assert(isequal(efface, {'', 3}), 'entre accolades, le vide se range');
+efface = magic(3);
+efface(:, 2) = '';
+assert(isequal(efface, [8 6; 3 7; 4 2]));
 
 %% ------------------------------------------- affichage des zeros exacts
 % Un zéro exact s'écrit 0 parmi des décimaux, et -0 s'écrit 0.
