@@ -187,10 +187,21 @@ assert(isequal(noms(), {'StopFcn'}) && isempty(journalMinuteries{1}{1}));
 assert(isa(journalMinuteries{1}{1}, 'timer') && ~isvalid(t));
 journalMinuteries = {};
 t = [timer('TimerFcn', @noter, 'Name', 'a') timer('TimerFcn', @noter, 'Name', 'b')];
-startat(t, datetime('now') + seconds([0.15 0.05]));
+startat(t, datetime('now') + seconds([1 0.3]));
 assert(isempty(journalMinuteries));
 wait(t);
 assert(strcmp(journalMinuteries{1}{1}.Name, 'b') && numel(journalMinuteries) == 2);
+% Le StartFcn d'une minuterie ne retarde pas l'heure des suivantes : sans
+% cela, 'b' partirait à 2,2 s, après le témoin.
+journalMinuteries = {};
+temoin = timer('TimerFcn', @noter, 'Name', 'temoin', 'StartDelay', 2);
+lente = timer('TimerFcn', @(~, ~) [], 'StartFcn', @(~, ~) pause(1));
+start(temoin);
+startat([lente t(2)], datetime('now') + seconds([0 1.2]));
+wait([temoin lente t(2)]);
+assert(strcmp(journalMinuteries{1}{1}.Name, 'b') && numel(journalMinuteries) == 2);
+delete([temoin lente]);
+journalMinuteries = cell(1, 2);
 startat(t(1), now); wait(t(1));
 v = clock;
 startat(t(1), v); wait(t(1));

@@ -115,31 +115,37 @@ void depuisDatenum(double n, int& annee, int& mois, int& jour, int& heure, int& 
     seconde = std::round(seconde * 1e9) / 1e9;
 }
 
-FONCTION(fnNow) {
-    INUTILISE
-    std::time_t t = std::time(nullptr);
+// L'heure locale, avec les fractions de seconde : la page clock montre des
+// secondes decimales, et un delai entre deux lectures n'a de sens qu'avec elles.
+static std::tm heureLocale(double& secondes) {
+    const auto maintenant = std::chrono::system_clock::now();
+    const auto entiere = std::chrono::floor<std::chrono::seconds>(maintenant);
+    std::time_t t = std::chrono::system_clock::to_time_t(entiere);
     std::tm local{};
 #ifdef _WIN32
     localtime_s(&local, &t);
 #else
     localtime_r(&t, &local);
 #endif
+    secondes = local.tm_sec + std::chrono::duration<double>(maintenant - entiere).count();
+    return local;
+}
+
+FONCTION(fnNow) {
+    INUTILISE
+    double secondes;
+    const std::tm local = heureLocale(secondes);
     return {Valeur::scalaire(versDatenum(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
-                                         local.tm_hour, local.tm_min, local.tm_sec))};
+                                         local.tm_hour, local.tm_min, secondes))};
 }
 
 FONCTION(fnClock) {
     INUTILISE
-    std::time_t t = std::time(nullptr);
-    std::tm local{};
-#ifdef _WIN32
-    localtime_s(&local, &t);
-#else
-    localtime_r(&t, &local);
-#endif
+    double secondes;
+    const std::tm local = heureLocale(secondes);
     std::vector<double> v = {(double)(local.tm_year + 1900), (double)(local.tm_mon + 1),
                              (double)local.tm_mday, (double)local.tm_hour,
-                             (double)local.tm_min, (double)local.tm_sec};
+                             (double)local.tm_min, secondes};
     return {Valeur::ligne(v)};
 }
 

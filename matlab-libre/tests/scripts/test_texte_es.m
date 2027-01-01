@@ -569,6 +569,17 @@ assert(weeknum(datenum(2024, 1, 8)) == 2);
 assert(yyyymmdd(datetime(2024, 2, 3)) == 20240203);
 assert(months('31-mar-2024', '30-apr-2024') == 1);
 assert(months(datenum(2024, 1, 15), datenum(2024, 3, 14)) == 1);
+% L'horloge a des fractions de seconde : la page datestr (R2024a) montre
+% « datestr(now, ...FFF...) » rendre 33.228 s, et la page clock des secondes
+% decimales. Avant, l'ecart valait 0 ou 1.
+for lire = {@() datetime(clock), @() datetime('now'), ...
+            @() datetime(now, 'ConvertFrom', 'datenum')}
+    avant = lire{1}();
+    pause(0.05);
+    ecart = seconds(lire{1}() - avant);
+    assert(ecart > 0.04 && abs(ecart - round(ecart)) > 1e-5, func2str(lire{1}));
+end
+
 % datestr ecrit « 31-Mar-2024 » : datenum doit savoir le relire.
 assert(datenum('31-Mar-2024') == datenum(2024, 3, 31));
 assert(strcmp(datestr(datenum('31-Mar-2024 13:45:00')), '31-Mar-2024 13:45:00'));
