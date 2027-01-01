@@ -651,7 +651,8 @@ static bool ecrireUneCase(Valeur& s, std::size_t i, std::size_t j, double re, do
     if (s.creux.use_count() > 1) s.creux = std::make_shared<DonneesCreuses>(*s.creux);
     DonneesCreuses& c = *s.creux;
     if (im != 0 && c.imaginaire.empty()) c.imaginaire.assign(c.valeur.size(), 0.0);
-    const bool complexe = !c.imaginaire.empty(), nul = re == 0 && im == 0;
+    // Sans aucun non-nul, « imaginaire » reste vide même pour un complexe.
+    const bool complexe = im != 0 || !c.imaginaire.empty(), nul = re == 0 && im == 0;
     int p = placeCreuse(c, i, j);
     const bool present = p >= 0;
     if (!present && nul) return true;

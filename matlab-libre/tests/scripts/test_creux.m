@@ -47,6 +47,13 @@ assert(isequal(any([1i 0; 0 0]), [true false]) && isequal(all([1i 1; 1 1]), [tru
 %% Le produit d'une pleine et d'une creuse
 F = magic(3);
 assert(isequal(F * sparse([0 1 0; 2 0 0; 0 0 3]), F * [0 1 0; 2 0 0; 0 0 3]));
+% Un complexe ecrit dans un creux sans aucun non-nul garde sa partie imaginaire.
+Z = sparse(3, 3);
+Z(2, 2) = 2 + 3i;
+assert(Z(2, 2) == 2 + 3i && nnz(Z) == 1);
+Z = sparse(3, 3);
+Z(5) = 4i;
+assert(Z(5) == 4i);
 Z = sparse([1i 0; 2 3]);
 assert(isequal(Z * Z, full(Z) * full(Z)) && isequal(Z * [1; 1i], full(Z) * [1; 1i]));
 assert(isequal(Z', full(Z)') && isequal(Z.', full(Z).') && isequal(Z ^ 3, full(Z) ^ 3));
