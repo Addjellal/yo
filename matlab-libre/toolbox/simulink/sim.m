@@ -240,6 +240,7 @@ function varargout = sim(modele, varargin)
     s = ouvrirSimulation(modele, varargin);
     try
         [T, J, instants] = derouler(s.deroulement{:}, false);
+        J = terminerSimulation(T, J, instants);
         [resultat, journalSignaux] = relever(s.c, s.config, T, J, instants(:));
     catch err
         interrompre(s, err);
@@ -443,6 +444,15 @@ function interrompre(s, err)
     throw(localiser(err, s.deroulement));
 end
 
+% Les fonctions Terminate du modèle, une fois le dernier pas fait.
+function J = terminerSimulation(T, J, instants)
+    fin = instants(end);
+    if isfield(J, 't')
+        fin = J.t;   % à pas variable, le dernier instant n'est pas toujours relevé
+    end
+    J = matlibre_sl_executer('terminer', T, J, fin);
+end
+
 % Ce que la simulation a relevé, sous toutes ses formes : le résultat, les
 % blocs To Workspace et To File, les Scopes, le journal des signaux.
 function [resultat, journalSignaux] = relever(c, config, T, J, instants)
@@ -554,6 +564,9 @@ function r = suspendre(s, action, varargin)
             [J, instants] = toutLeReleve(s);
             journalSignaux = [];
             try
+                if strcmp(action, 'achever')
+                    J = terminerSimulation(s.T, J, instants);
+                end
                 [resultat, journalSignaux] = relever(s.c, s.config, s.T, J, instants);
             catch err
                 if strcmp(action, 'relever')
@@ -581,6 +594,7 @@ function s = amorcerSuspendue(s)
     s.releves = {};
     s.etats = {};
     s.memoires = {};
+    s.Vinit = [];
     s.J = [];
     s.arret = false;
     s.finie = false;
@@ -666,6 +680,9 @@ function s = avancerSuspendue(s, cible, nPas)
     s.releves{end + 1} = J.releve;
     s.etats{end + 1} = J.etats;
     s.memoires{end + 1} = J.memoires;
+    if ~isempty(J.Vinit)
+        s.Vinit = J.Vinit;
+    end
     s.arret = J.arret;
     s.finie = s.finie || J.arret;
     J.releve = [];
@@ -681,6 +698,7 @@ function [J, instants] = toutLeReleve(s)
     J.releve = [s.releves{:}];
     J.etats = [s.etats{:}];
     J.memoires = [s.memoires{:}];
+    J.Vinit = s.Vinit;
     instants = [s.temps{:}].';
     J.temps = instants;
     J.dernier = numel(instants);
@@ -1454,6 +1472,7 @@ function [instants, J] = sansFin(T, tDebut, pas, solveur, depart)
     releve = zeros(numel(T.journal), 0);
     etats = zeros(numel(T.x0), 0);
     memoires = zeros(1 + numel(T.journalZ), 0);
+    vinit = [];
     reprise = [];
     fait = 0;
     if nargin >= 5 && ~isempty(depart)
@@ -1470,6 +1489,9 @@ function [instants, J] = sansFin(T, tDebut, pas, solveur, depart)
             reprise.premier = true;
         end
         J = matlibre_sl_executer('simuler', T, morceau, solveur, reprise);
+        if ~isempty(J.Vinit)
+            vinit = J.Vinit;
+        end
         releve = [releve, J.releve]; %#ok<AGROW>
         etats = [etats, J.etats]; %#ok<AGROW>
         memoires = [memoires, J.memoires]; %#ok<AGROW>
@@ -1484,6 +1506,7 @@ function [instants, J] = sansFin(T, tDebut, pas, solveur, depart)
     J.releve = releve;
     J.etats = etats;
     J.memoires = memoires;
+    J.Vinit = vinit;
     J.dernier = size(releve, 2);
 end
 
@@ -1695,12 +1718,11 @@ end
 % reste du programme la lira. C'est fait en dernier, pour qu'une
 % simulation interrompue par une erreur ne laisse pas une variable à
 % moitié remplie.
-function resultat = deposer(c, T, J, instants, resultat)
-    N = numel(instants);
+function resultat = deposer(c, T, J, instantsTout, resultat)
     for q = 1:numel(T.releves)
         R = T.releves(q);
         if strcmp(c.types{R.bloc}, 'tofile') && R.port == 1
-            ecrireFichier(c.p{R.bloc}, c.chemins{R.bloc}, instants, J.releve(R.lignes, :));
+            ecrireFichier(c.p{R.bloc}, c.chemins{R.bloc}, instantsTout, J.releve(R.lignes, :));
             continue
         end
         if ~strcmp(c.types{R.bloc}, 'toworkspace') || R.port ~= 1
@@ -1708,13 +1730,33 @@ function resultat = deposer(c, T, J, instants, resultat)
         end
         p = c.p{R.bloc};
         tailles = [];
+        brut = J.releve(R.lignes, :);
+        instants = instantsTout;
+        if isfield(c, 'evenement') && ~isempty(c.evenement{R.bloc})
+            % un To Workspace d'une fonction d'événement : la valeur de sa
+            % passe, à son instant — le premier ou le dernier
+            V = [];
+            if strcmp(c.evenement{R.bloc}, 'Initialize') && isfield(J, 'Vinit')
+                V = J.Vinit;
+                instants = instantsTout(1);
+            elseif strcmp(c.evenement{R.bloc}, 'Terminate') && isfield(J, 'Vterm')
+                V = J.Vterm;
+                instants = instantsTout(end);
+            end
+            if isempty(V)
+                brut = zeros(numel(R.lignes), 0);
+                instants = instantsTout(1:0);
+            else
+                brut = V(T.journal(R.lignes));
+            end
+        end
         if isempty(R.tailles)
-            donnees = forme(J.releve(R.lignes, :), R.dims, N);
+            donnees = forme(brut, R.dims, numel(instants));
         elseif strcmp(p.SaveFormat, 'Array')
             refuserTableau(c, R.bloc, 'its SaveFormat');
         else
-            [donnees, tailles] = matlibre_sl_taille('journal', J.releve, R, 1:N, ...
-                                                    typeReleve(c, R));
+            [donnees, tailles] = matlibre_sl_taille('journal', J.releve, R, ...
+                                                    1:numel(instantsTout), typeReleve(c, R));
         end
         % la variable a la classe du signal : int8, single, logical...
         source = c.entrees{R.bloc}(1);

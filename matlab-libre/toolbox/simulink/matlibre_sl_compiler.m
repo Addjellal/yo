@@ -153,6 +153,9 @@ function c = compiler(modele, options)
     % travail de base, et celles dont les écritures se journalisent.
     c.globale = false(1, n);
     c.journalMemoire = false(1, n);
+    % La fonction d'événement où calcule chaque bloc : '' pour aucune,
+    % 'Initialize', 'Terminate' ou 'Reset'.
+    c.evenement = repmat({''}, 1, n);
 
     % --- 1. types et paramètres ---------------------------------------------
     enCours('modele', modele.blocs, cellfun(@(b) [nomModele '/' char(b.nom)], ...
@@ -182,6 +185,9 @@ function c = compiler(modele, options)
         end
         if isfield(bloc, 'globale')
             c.globale(k) = bloc.globale;
+        end
+        if isfield(bloc, 'evenement')
+            c.evenement{k} = bloc.evenement;
         end
         c.p{k} = lireParametres(entree, bloc, c.chemins{k});
         c.plage{k} = plageDeSortie(c.types{k}, c.p{k}, c.chemins{k});
@@ -321,6 +327,7 @@ function c = compiler(modele, options)
     % --- 4. Goto et From, mémoires partagées, appels de fonction -------------
     c = resoudreGoto(c);
     c = resoudreMemoires(c);
+    c = resoudreProprietaires(c);
     verifierAppels(c);
 
     % --- 5. transmission directe -------------------------------------------
@@ -433,6 +440,13 @@ function c = compiler(modele, options)
     [c, enTort] = periodesAnnoncees(c, config, silencieux);
     if enTort
         c = periodes(c, pas);
+    end
+    % Une fonction d'événement calcule une fois, quand vient son événement :
+    % ses blocs n'ont pas de période.
+    for k = find(~cellfun(@isempty, c.evenement))
+        c.cadence(k) = Inf;
+        c.decalage(k) = 0;
+        c.majeurSeul(k) = false;
     end
     if ~champ(options, 'itere', false)
         % un sous-système itéré ne calcule qu'aux pas majeurs : rien n'y est
@@ -710,7 +724,8 @@ function [type, p] = normaliser(type, p, chemin)
             if strcmp(p.IntervalClosedLeft, 'off')
                 gauche = '>';
             end
-            p = struct('Script', sprintf('function y = fcn(up, u, lo)\ny = (u %s up) & (u %s lo);\n', ...
+            p = struct('Script', ...
+                sprintf('function y = fcn(up, u, lo)\ny = (u %s up) & (u %s lo);\n', ...
                                          droite, gauche), 'SampleTime', -1);
             type = 'matlabfunction';
         case {'bitwiseoperator', 'bitset', 'bitclear', 'shiftarithmetic'}
@@ -723,7 +738,8 @@ function [type, p] = normaliser(type, p, chemin)
                       ['Block ''%s'' is set to ''Sample based'': MatLibre computes the ' ...
                        'sine of its input in ''Time based'' mode, A sin(F u + P) + B.'], chemin);
             end
-            p = struct('Script', sprintf('function y = fcn(u)\ny = %s .* sin(%s .* u + %s) + %s;\n', ...
+            p = struct('Script', ...
+                sprintf('function y = fcn(u)\ny = %s .* sin(%s .* u + %s) + %s;\n', ...
                                          texteValeur(p.Amplitude), texteValeur(p.Frequency), ...
                                          texteValeur(p.Phase), texteValeur(p.Bias)), ...
                        'SampleTime', p.SampleTime);
@@ -739,7 +755,8 @@ function [type, p] = normaliser(type, p, chemin)
                                          mat2str(ordre)), 'SampleTime', -1);
             type = 'matlabfunction';
         case 'squeeze'
-            p = struct('Script', sprintf('function y = fcn(u)\ny = squeeze(u);\n'), 'SampleTime', -1);
+            p = struct('Script', sprintf('function y = fcn(u)\ny = squeeze(u);\n'), ...
+                'SampleTime', -1);
             type = 'matlabfunction';
         case {'transpose', 'hermitiantranspose', 'creatediagonalmatrix', 'extractdiagonal', ...
               'matrixsquare', 'crossproduct', 'ishermitian', 'issymmetric', 'istriangular', ...
@@ -795,7 +812,8 @@ function [type, p] = normaliser(type, p, chemin)
             corps = sprintf('y%d = u;\n', 1:n);
             % calculé à chaque passe : l'appel ne vaut qu'à son instant, il ne se
             % tient pas jusqu'au suivant
-            p = struct('Script', sprintf('function [%s] = fcn(u)\n%s', sorties(1:end - 2), corps), ...
+            p = struct('Script', sprintf('function [%s] = fcn(u)\n%s', sorties(1:end - 2), ...
+                corps), ...
                        'SampleTime', 0);
             type = 'matlabfunction';
         case 'descriptorstatespace'
@@ -1171,7 +1189,8 @@ function script = scriptSelecteur(p, chemin)
                                 'IndexOutOfRange'', [''The indices of dimension %d of ' ...
                                 '''''%%s'''' (%%s) exceed its input, which has %%d ' ...
                                 '(IndexMode %s).''], %s, mat2str(%s - %d), %s);\nend\n'], ...
-                               nom, nom, taille, d, char(p.IndexMode), ch, nom, zero, taille)]; %#ok<AGROW>
+                               nom, nom, taille, d, char(p.IndexMode), ch, nom, zero, ...
+                                   taille)]; %#ok<AGROW>
     end
     if n == 1
         corps = [corps 'y = u(i1);\nif ~isrow(u)\n    y = y(:);\nend\n'];
@@ -2491,7 +2510,8 @@ function script = scriptSinusCosinus(p, chemin)
         case 'cos(2*pi*u)'
             script = sprintf('function y = fcn(u)\n%sy = %s;\n', table, cosinus);
         otherwise
-            script = sprintf('function [s, c] = fcn(u)\n%ss = %s;\nc = %s;\n', table, sinus, cosinus);
+            script = sprintf('function [s, c] = fcn(u)\n%ss = %s;\nc = %s;\n', table, sinus, ...
+                cosinus);
     end
     script = [script, sprintf(['\nfunction y = quartOnde(v, q, tab)\n' ...
                                '%% le sinus sur une période, par symétrie du premier quart\n' ...
@@ -2528,7 +2548,8 @@ function script = scriptPremierOrdre(type, p)
             script = sprintf(['function y = fcn(u)\npersistent yAvant\nif isempty(yAvant)\n' ...
                               '    yAvant = %s + zeros(size(u));\nend\n' ...
                               'y = %s .* yAvant + (1 - %s) .* double(u);\nyAvant = y;\n'], ...
-                             texteValeur(p.ICPrevOutput), texteValeur(p.PoleZ), texteValeur(p.PoleZ));
+                             texteValeur(p.ICPrevOutput), texteValeur(p.PoleZ), ...
+                                 texteValeur(p.PoleZ));
         case 'transferfcnleadorlag'    % K (z - zéro) / (z - pôle)
             script = sprintf(['function y = fcn(u)\npersistent yAvant uAvant\nif isempty(yAvant)\n' ...
                               '    yAvant = %s + zeros(size(u));\n    uAvant = %s + zeros(size(u));\nend\n' ...
@@ -2661,7 +2682,8 @@ function x = codeDe(type)
                 'datastorememory', 117; 'ratetransition', 118; ...
                 'iterateur', 105; 'foriterator', 106; 'whileiterator', 107; ...
                 'functioncallgenerator', 108; 'directlookup', 120; ...
-                'reseauphysique', 123};
+                'reseauphysique', 123; ...
+                'statereader', 119; 'statewriter', 124; 'eventlistener', 114};
         table = containers.Map(noms(:, 1)', noms(:, 2)');
     end
     x = table(type);
@@ -3262,8 +3284,10 @@ function dims = propagerDimensions(c, blocs, dims, connu)
                 continue
             end
             [dimsE, complet] = dimsEntrees(c, k, dims, connu);
-            if strcmp(c.types{k}, 'busselector')
-                c.dimsCourants = dims;   % il lit la forme du bus en amont
+            if any(strcmp(c.types{k}, {'busselector', 'statereader'}))
+                % il lit la forme du bus en amont, ou la sortie du bloc dont
+                % il lit l'état
+                c.dimsCourants = dims;
             end
             sortie = regleDims(c, k, dimsE, complet, forcer);
             if isempty(sortie) || any(cellfun(@isempty, sortie))
@@ -3499,6 +3523,11 @@ function s = regleDims(c, k, dE, complet, forcer)
                           {'Amplitude', 'Frequency'})};
         case 'datastoreread'
             s = {dimsDe(c.p{c.memoire(k)}.InitialValue)};
+        case 'statereader'
+            s = {dimsEtat(c, c.proprietaire(k), forcer)};
+            if isempty(s{1})
+                s = {};
+            end
         case {'foriterator', 'whileiterator', 'functioncallgenerator'}
             s = repmat({[1 1]}, 1, c.nOut(k));
         case 'iterateur'
@@ -4158,11 +4187,13 @@ function c = periodes(c, pas, verifier)
                 else
                     [c.cadence(k), c.decalage(k)] = lirePeriode(p.tsamp);
                 end
-            case 'datastoreread'
+            case {'datastoreread', 'statereader'}
                 c.cadence(k) = 0;
                 if p.SampleTime(1) > 0
                     [c.cadence(k), c.decalage(k)] = lirePeriode(p.SampleTime);
                 end
+            case 'statewriter'
+                c.majeurSeul(k) = true;
             case 'datastorewrite'
                 % L'écriture se fait aux pas majeurs, ou aux instants de sa
                 % période : un pas mineur ne touche pas à la mémoire.
@@ -5330,6 +5361,12 @@ function c = abaisser(c, pas, tDebut, liste)
                     end
                 end
                 seg = [m; largeur; rang];
+            case {'statereader', 'statewriter'}   % [propriétaire; genre; taille; début dans x]
+                % posé après coup (ACCES_ETATS), quand tous les états sont rangés
+                seg = c.proprietaire(k);
+                if strcmp(c.types{k}, 'statewriter')
+                    z0 = 0;   % [écrit ; valeurs] pour un état continu, voir plus bas
+                end
             case 'datastorememory'        % Z : [valeur; écrivain; écritures] si journalisée
                 z0 = double(p.InitialValue(:));
                 if memoireJournalisee(c, k)
@@ -5815,6 +5852,169 @@ function c = abaisser(c, pas, tDebut, liste)
         c.seg{k} = double(seg(:));
         c.sub(k) = sub;
         c.z0{k} = double(z0(:));
+    end
+    c = accesEtats(c);
+end
+
+% State Reader et State Writer : l'état de leur bloc propriétaire, une fois
+% tous les états rangés. Genre 1 : une tranche du vecteur Z ; 2 : le tampon
+% d'un retard, rendu dans l'ordre où il sortira ; 3 : les états continus.
+function c = accesEtats(c)
+    for k = find(~cellfun(@isempty, c.evenement) & c.xA > 0)
+        error('Simulink:blocks:EventFunctionContinuousStates', ...
+              ['Block ''%s'' has continuous states but is inside an event function, which ' ...
+               'executes only once. Use a discrete block instead.'], ...
+              c.chemins{k});
+    end
+    for k = find(ismember(c.types, {'statereader', 'statewriter'}))
+        enCours('bloc', k);
+        o = c.proprietaire(k);
+        w = sortieLargeur(c, o);
+        debutX = 0;
+        switch c.types{o}
+            case 'integrator'
+                genre = 3;
+                n = w;
+                debutX = c.xA(o);
+            case 'delay'
+                L = c.seg{o}(1);
+                if L == 0
+                    error('Simulink:blocks:StateAccessorOwnerNoState', ...
+                          ['The Delay block ''%s'' named by ''%s'' has a delay length of zero: ' ...
+                           'it has no state.'], c.chemins{o}, c.chemins{k});
+                end
+                genre = 2;
+                n = w * L;
+            case 'discreteintegrator'
+                genre = 1;
+                n = w;
+            otherwise   % filtres et représentations d'état discrets
+                genre = 1;
+                n = numel(c.z0{o});
+                if n == 0
+                    error('Simulink:blocks:StateAccessorOwnerNoState', ...
+                          'Block ''%s'', named by ''%s'', has no state.', c.chemins{o}, ...
+                          c.chemins{k});
+                end
+        end
+        if strcmp(c.types{k}, 'statereader')
+            largeur = sortieLargeur(c, k);
+        else
+            largeur = largeurEntree(c, k, 1);
+        end
+        if ~(largeur == n || (strcmp(c.types{k}, 'statewriter') && largeur == 1))
+            error('Simulink:blocks:StateAccessorWidthMismatch', ...
+                  ['The signal of ''%s'' has %d element(s), but the state of ''%s'' has %d: a ' ...
+                   'State Reader or State Writer block has the width of the state that it ' ...
+                   'reads or writes.'], ...
+                  c.chemins{k}, largeur, c.chemins{o}, n);
+        end
+        c.seg{k} = [o; genre; n; debutX];
+        if strcmp(c.types{k}, 'statewriter') && genre == 3
+            c.z0{k} = zeros(1 + n, 1);   % [écrit; valeurs], que la fin de la passe pose dans x
+        else
+            c.z0{k} = zeros(0, 1);
+        end
+    end
+end
+
+% Le bloc dont un State Reader ou un State Writer lit ou écrit l'état :
+% StateOwnerBlock, son chemin — complet, ou depuis le modèle.
+function c = resoudreProprietaires(c)
+    c.proprietaire = zeros(1, c.n);
+    admis = {'integrator', 'delay', 'discreteintegrator', 'discretetransferfcn', ...
+             'discretefilter', 'discretestatespace'};
+    for k = find(ismember(c.types, {'statereader', 'statewriter'}))
+        p = c.p{k};
+        chemin = strtrim(char(p.StateOwnerBlock));
+        if isempty(chemin)
+            error('Simulink:blocks:StateAccessorOwnerUnspecified', ...
+                  ['Block ''%s'' has no state owner block: set its StateOwnerBlock parameter ' ...
+                   'to the path of the block whose state it accesses.'], c.chemins{k});
+        end
+        o = find(strcmp(c.chemins, chemin) | strcmp(c.chemins, [c.nom '/' chemin]), 1);
+        if isempty(o)
+            error('Simulink:blocks:StateAccessorOwnerNotFound', ...
+                  'The state owner block ''%s'' of block ''%s'' does not exist.', ...
+                  chemin, c.chemins{k});
+        end
+        if ~any(strcmp(c.types{o}, admis))
+            error('Simulink:blocks:StateAccessorOwnerNoState', ...
+                  ['Block ''%s'' (%s), named by ''%s'', is not a supported state owner block: ' ...
+                   'use an Integrator, Delay, Unit Delay, Discrete-Time Integrator, Discrete ' ...
+                   'State-Space, Discrete Transfer Fcn, Discrete Filter or Discrete FIR ' ...
+                   'Filter block.'], c.chemins{o}, c.types{o}, c.chemins{k});
+        end
+        if ~isempty(c.evenement{o})
+            error('Simulink:blocks:StateAccessorOwnerInEvent', ...
+                  ['Block ''%s'' is inside an event function: a State Reader or State Writer ' ...
+                   'block accesses the state of a block outside event functions.'], c.chemins{o});
+        end
+        if strcmp(c.types{k}, 'statewriter') && isempty(c.evenement{k})
+            error('Simulink:blocks:StateWriterOutsideEvent', ...
+                  ['The State Writer block ''%s'' is not inside an event function: place it in ' ...
+                   'an Initialize Function, Terminate Function or Reset Function block.'], ...
+                       c.chemins{k});
+        end
+        % « A State Reader or State Writer block cannot remain in the same
+        % system as its state owner block » (page State Reader)
+        if strcmp(systemeDe(c.chemins{o}), systemeDe(c.chemins{k}))
+            error('Simulink:blocks:StateAccessorSameSystem', ...
+                  ['Block ''%s'' is in the same system as its state owner block ''%s'': move ' ...
+                   'it to another system.'], c.chemins{k}, c.chemins{o});
+        end
+        c.proprietaire(k) = o;
+    end
+end
+
+% Le système où se trouve un bloc : son chemin, sans son nom. Un nom de
+% bloc peut contenir une barre, doublée dans le chemin.
+function s = systemeDe(chemin)
+    barres = find(chemin == '/');
+    simples = barres(~ismember(barres - 1, barres) & ~ismember(barres + 1, barres));
+    s = '';
+    if ~isempty(simples)
+        s = chemin(1:simples(end) - 1);
+    end
+end
+
+% Les dimensions de l'état d'un bloc, d'après sa sortie : vide tant
+% qu'elle n'est pas connue.
+function d = dimsEtat(c, o, forcer)
+    d = [];
+    po = c.portDebut(o);
+    sortie = [];
+    if c.nOut(o) >= 1 && numel(c.dimsCourants) >= po
+        sortie = c.dimsCourants{po};
+    end
+    if isempty(sortie)
+        if forcer
+            sortie = [1 1];
+        else
+            return
+        end
+    end
+    w = prod(sortie);
+    p = c.p{o};
+    switch c.types{o}
+        case {'integrator', 'discreteintegrator'}
+            d = sortie;
+        case 'delay'
+            L = double(p.DelayLength);
+            if strcmp(p.DelayLengthSource, 'Input port')
+                L = double(p.DelayLengthUpperLimit);
+            end
+            if L <= 1
+                d = sortie;
+            else
+                d = [w * L, 1];
+            end
+        case 'discretestatespace'
+            d = [size(p.A, 1), 1];
+        otherwise   % fonctions de transfert, filtres
+            [~, a] = filtreDiscret(p.Numerator, p.Denominator, ...
+                                   strcmp(c.types{o}, 'discretetransferfcn'), c.chemins{o});
+            d = [max(numel(a) - 1, 1) * w, 1];
     end
 end
 
