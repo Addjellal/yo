@@ -46,8 +46,8 @@ minutes, avec et sans LAPACK. La suite est le point 7, P43 (section 6).
   verte. Le 21 décembre, l'utilisateur a donné cet accord d'avance pour
   les PR de la session qui remplissaient quatre conditions : relecture
   faite, batterie verte sur la fusion avec `main`, nuit verte, CI rapide
-  verte. Il vaut pour cette session ; la suivante le redemande, ou le lit
-  dans le message qui l'ouvre (section 7).
+  verte. Le 1er janvier, il l'a donné pour de bon, avec la gestion du
+  projet (section 6).
 - **Tout commiter et pousser avant de rendre la main** : un hook d'arrêt
   le vérifie et relance la session tant qu'il reste des modifications.
 - **Messages de commit** : en français **sans accents**, un titre
@@ -639,6 +639,11 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 1er janvier (« arrête tout à 40 % jusqu'à ce que je dise de reprendre »).
 Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
 
+**L'utilisateur confie la gestion du projet au coordinateur**, le 1er janvier
+(« je te fais entièrement confiance pour tout gérer à partir de maintenant
+concernant ce projet ») : une PR qui remplit les quatre conditions de la
+section 7 se fusionne sans redemander. Le plafond de la semaine reste.
+
 Les PR 47 à 50 sont dans `main` (`fdf72784`) : batterie 137 sur 137 et nuit
 53137399999 entièrement verte sur cet arbre. Aucune PR de code n'est ouverte.
 
@@ -874,8 +879,8 @@ Pour **la suite du clone**, coller ce message :
 > corriger ; la batterie complète (`ctest -j4 --timeout 7000`, dans un
 > git worktree, en Release), sans avertissement, sur sa fusion avec
 > `main` ; la nuit lancée sur la branche, et verte ; la CI rapide verte.
-> Une PR qui remplit ces quatre conditions est prête : demande-moi alors
-> de la fusionner, en la nommant. Je t'autorise à changer un comportement
+> Une PR qui remplit ces quatre conditions est prête : fusionne-la, et
+> dis-le-moi en la nommant. Je t'autorise à changer un comportement
 > visible quand la page de MathWorks citée le montre (à noter dans
 > `hors-fonctions.md`).
 >
