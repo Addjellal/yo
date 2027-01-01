@@ -198,6 +198,18 @@ bool dansLaTranche(const std::string& lus, const std::string& ecrite) {
     return lus.size() == ecrite.size() && lus[ecrite.find('i')] == 'i';
 }
 
+// « A(i) = [] » efface la case : « In assigning to a sliced variable, the right
+// side of the assignment cannot be [] or '', because these operators attempt to
+// delete elements » (Sliced Variables). « C{i} = [] » n'efface rien.
+bool efface(const Noeud& n, const NoeudPtr& cible) {
+    if (!cible || cible->type != TypeN::Acces || cible->acces.empty() ||
+        cible->acces.back().genre != '(' || n.enfants.empty() || !n.enfants[0])
+        return false;
+    const Noeud& valeur = *n.enfants[0];
+    return (valeur.type == TypeN::Matrice && valeur.rangees.empty()) ||
+           (valeur.type == TypeN::Litteral && valeur.texte.empty());
+}
+
 // L'affectation « X = X op expr » ou « X = expr op X » : réduction.
 std::string operateurReductionDe(const Noeud& n, const std::string& nom) {
     if (n.cibles.size() != 1 || n.cibles[0]->type != TypeN::Ident) return {};
@@ -295,7 +307,8 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
                 (genre == 0 ? u.ecritEntier : genre == '.' ? u.ecritChamp : u.ecritIndices) = true;
                 // Écrire une partie de X demande le X d'avant ; sauf en
                 // tranches, où chaque itération n'écrit que sa case.
-                const std::string tranche = trancheDe(c, variableBoucle);
+                const std::string tranche =
+                    efface(*n, c) ? std::string() : trancheDe(c, variableBoucle);
                 const bool neuve = genre == 0 || !tranche.empty();
                 if (!u.vue) {
                     u.vue = true;

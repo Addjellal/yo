@@ -100,6 +100,30 @@ parfor i = 1:5
 end
 assert(isequal(D, 6 * (1:5)) && strcmp(tampon, 'avant'), 'une temporaire indexee');
 
+% « A is not sliced because changing the shape of a sliced array would violate
+% assumptions governing communication between the client and workers » (Sliced
+% Variables). MATLAB refuse la boucle ; ici elle tourne sur place, et rend ce
+% que rend « for ». L'effacement se perdait sans rien dire.
+E = 1:5;
+F = magic(4);
+G = {1, 2, 3};
+parfor i = 1:5
+    if i == 5
+        E(i) = [];
+    end
+end
+parfor i = 1:4
+    if i == 4
+        F(:, i) = [];
+    end
+end
+parfor i = 1:3
+    G{i} = [];                          % n'efface rien : la case reste
+end
+attendu = magic(4);
+assert(isequal(E, 1:4) && isequal(F, attendu(:, 1:3)), 'un element efface : %s', mat2str(E));
+assert(isequal(G, {[], [], []}), 'une case videe');
+
 %% ------------------------------------------------------ parfor réductions
 total = 0;
 parfor i = 1:100
