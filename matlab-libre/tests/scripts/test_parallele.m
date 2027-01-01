@@ -254,8 +254,30 @@ for k = 1:numel(lanceurs)
     rmdir(dossierAttente, 's');
 end
 
+%% ------------------------------------------------------ save simultanés
+% Chaque ouvrier écrit son fichier : la date de l'en-tête et le contenu sont
+% les siens.
+dossierSave = tempname;
+mkdir(dossierSave);
+ecrits = false(1, 24);
+parfor k = 1:24
+    ecrits(k) = enregistrer(fullfile(dossierSave, sprintf('f%d.mat', k)), k);
+end
+assert(all(ecrits), 'save depuis plusieurs ouvriers');
+rmdir(dossierSave, 's');
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
+
+function juste = enregistrer(fichier, valeur)
+    save(fichier, 'valeur');
+    relu = load(fichier);
+    f = fopen(fichier);
+    entete = fread(f, 116, 'uint8=>char')';
+    fclose(f);
+    date = regexp(entete, 'Created on: \w+ \w+ +\d+ \d\d:\d\d:\d\d \d{4}', 'once');
+    juste = isequal(relu.valeur, valeur) && ~isempty(date);
+end
 
 function code = codeDe(commande)
     [code, ~] = system(commande);
