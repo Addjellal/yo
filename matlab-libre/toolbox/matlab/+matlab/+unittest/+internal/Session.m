@@ -167,6 +167,17 @@ classdef Session < handle
                                             'Coeur', coeur));
             [varargout{1:nargout}] = cadreEtape(greffons{1}, nom, donnees);
         end
+        function oui = exigeSonDossier(s)
+            % Si finir un groupe appelle du code de l'utilisateur, qui peut
+            % nommer un fichier depuis son dossier courant : un greffon ou un
+            % flux à lui. Ceux d'ici retiennent des chemins entiers.
+            oui = any(cellfun(@(g) ~startsWith(class(g), 'matlab.'), ...
+                              chaine(s, 'reportFinalizedSuite')));
+            for g = s.Greffons
+                flux = cadreFlux(g{1});
+                oui = oui || ~(isempty(flux) || startsWith(class(flux), 'matlab.'));
+            end
+        end
         % ------------------------------------------------ l'écran
         function imprimer(s, flux, varargin)
             % Ce qui va dans un fichier depuis un ouvrier attend la fin du

@@ -736,9 +736,13 @@ struct Travail {
 // détachés et la file n'est jamais détruite : elle vit jusqu'à la fin du
 // processus, sans ordre de destruction à craindre.
 struct FileTravaux {
+    struct Tache {
+        std::shared_ptr<Travail> travail;
+        std::function<void()> faire;
+    };
     std::mutex verrou;
     std::condition_variable signal;
-    std::deque<std::function<void()>> taches;
+    std::deque<Tache> taches;
     int ouvriers = 0;
 };
 
@@ -752,11 +756,11 @@ FileTravaux& fileTravaux() {
 // file ne finiraient jamais.
 thread_local bool dansOuvrier = false;
 
-void soumettre(std::function<void()> tache) {
+void soumettre(const std::shared_ptr<Travail>& travail, std::function<void()> tache) {
     FileTravaux& file = fileTravaux();
     int voulus = ouvriersVoulus();
     std::lock_guard<std::mutex> garde(file.verrou);
-    file.taches.push_back(std::move(tache));
+    file.taches.push_back({travail, std::move(tache)});
     while (file.ouvriers < voulus) {
         // L'ouvrier ne compte qu'une fois son fil parti : un échec ne
         // laisse pas d'ouvrier fantôme, qui ferait attendre fetchOutputs
@@ -771,7 +775,7 @@ void soumettre(std::function<void()> tache) {
                     {
                         std::unique_lock<std::mutex> attente(file.verrou);
                         file.signal.wait(attente, [&file]() { return !file.taches.empty(); });
-                        suivante = std::move(file.taches.front());
+                        suivante = std::move(file.taches.front().faire);
                         file.taches.pop_front();
                     }
                     suivante();
@@ -799,6 +803,22 @@ std::mutex& verrouTravaux() {
 }
 long long prochainTravail = 1;
 
+// Le temps d'un travail, son fil s'arrête au drapeau D, s'il y en a un, et
+// retrouve ensuite celui qu'il suivait.
+struct SuivreArret {
+    std::atomic<bool>* avant = drapeauInterruption();
+    explicit SuivreArret(std::atomic<bool>* d) {
+        if (d) poserDrapeauInterruption(d);
+    }
+    ~SuivreArret() { poserDrapeauInterruption(avant); }
+    SuivreArret(const SuivreArret&) = delete;
+    SuivreArret& operator=(const SuivreArret&) = delete;
+};
+
+// Un travail lancé d'un ouvrier s'exécute sur place : ce qui arrête celui
+// qui l'attend l'arrête aussi.
+std::atomic<bool>* drapeauDuLanceur() { return dansOuvrier ? drapeauInterruption() : nullptr; }
+
 }  // namespace
 
 long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
@@ -810,13 +830,17 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
     auto travail = std::make_shared<Travail>();
     auto promesse = std::make_shared<std::promise<std::vector<Valeur>>>();
     travail->resultat = promesse->get_future();
-    auto tache = [racine, chemins, hote, couverture, fonction, nargout, args, promesse, travail]() {
+    std::atomic<bool>* lanceur = drapeauDuLanceur();
+    auto tache = [racine, chemins, hote, couverture, fonction, nargout, args, promesse, travail,
+                  lanceur]() {
         if (travail->annule) {
             promesse->set_value({});
             return;
         }
+        const SuivreArret suivi(lanceur);
         try {
             Interpreteur ouvrier;
+            if (lanceur) ouvrier.suivreDrapeau(lanceur);
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
             installerHote(ouvrier, hote);
@@ -831,7 +855,7 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
         }
     };
     if (dansOuvrier) tache();
-    else soumettre(std::move(tache));
+    else soumettre(travail, std::move(tache));
     std::lock_guard<std::mutex> garde(verrouTravaux());
     long long id = prochainTravail++;
     tableTravaux()[id] = travail;
@@ -843,50 +867,65 @@ long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
     const auto couverture = it.profil.couverture;
+    // L'appelant voit les classes de son dossier courant, un greffon à lui
+    // par exemple : l'ouvrier, qui travaille ailleurs, les cherche là aussi.
+    const std::string sien = Interpreteur::cheminAbsolu(dossierDuFil().string());
+    const bool auChemin = std::find(chemins.begin(), chemins.end(), sien) != chemins.end();
     auto travail = std::make_shared<Travail>();
     auto promesse = std::make_shared<std::promise<std::vector<Valeur>>>();
     travail->resultat = promesse->get_future();
     travail->isole = true;
     args.insert(args.begin(), fonction);
     travail->colis = emballer(it, args);
-    auto tache = [racine, chemins, couverture, dossier, nargout, promesse, travail]() {
-        const bool avant = dansIsole;
+    std::atomic<bool>* lanceur = drapeauDuLanceur();
+    auto faire = [racine, chemins, couverture, sien, auChemin, nargout, travail, lanceur]() {
+        struct Isole {
+            bool avant = dansIsole;
+            Isole() { dansIsole = true; }
+            ~Isole() { dansIsole = avant; }
+        } isole;
+        Interpreteur ouvrier;
+        ouvrier.installerBibliotheque();
+        ouvrier.definirRacineToolbox(racine);
+        ouvrier.suivreDrapeau(lanceur ? lanceur : &travail->arret);
+        ouvrier.profil.couvrir(couverture);
+        std::vector<std::string> dossiers = chemins;
+        if (!auChemin) dossiers.insert(dossiers.begin(), sien);
+        ouvrier.ajouterChemins(dossiers, true);   // une seule indexation
+        // Ses avertissements aussi : sur la sortie d'erreur du processus,
+        // ils iraient dans ce que copie un autre ouvrier.
+        std::ostringstream muet, muetErreurs;
+        ouvrier.definirSortie(&muet);
+        ouvrier.definirErreurSortie(&muetErreurs);
+        std::vector<Valeur> arguments = deballer(ouvrier, std::move(travail->colis));
+        // Les classes reçues sont chargées. Le dossier de l'appelant passe
+        // alors derrière tout le reste, pour ne rien masquer aux tests.
+        if (!auChemin) {
+            dossiers = ouvrier.chemin();
+            dossiers.erase(std::find(dossiers.begin(), dossiers.end(), sien));
+            dossiers.push_back(sien);
+            ouvrier.remplacerChemin(dossiers);
+        }
+        const Valeur f = arguments.front();
+        arguments.erase(arguments.begin());
+        travail->colis = emballer(
+            ouvrier, ouvrier.appelerValeur(f, std::move(arguments), std::max(1, nargout)));
+    };
+    auto tache = [faire, dossier, promesse, travail, lanceur]() {
+        const SuivreArret suivi(lanceur ? lanceur : &travail->arret);
         try {
             if (travail->annule) throw InterruptionUtilisateur{};
-            const SejourDossier sejour{dossier};
-            dansIsole = true;
-            Interpreteur ouvrier;
-            ouvrier.installerBibliotheque();
-            ouvrier.definirRacineToolbox(racine);
-            ouvrier.profil.couvrir(couverture);
-            ouvrier.ajouterChemins(chemins, true);   // une seule indexation
-            // Ses avertissements aussi : sur la sortie d'erreur du processus,
-            // ils iraient dans ce que copie un autre ouvrier.
-            std::ostringstream muet, muetErreurs;
-            ouvrier.definirSortie(&muet);
-            ouvrier.definirErreurSortie(&muetErreurs);
-            struct Drapeau {
-                std::atomic<bool>* avant = drapeauInterruption();
-                ~Drapeau() { poserDrapeauInterruption(avant); }
-            } drapeau;
-            poserDrapeauInterruption(&travail->arret);
-            std::vector<Valeur> arguments = deballer(ouvrier, std::move(travail->colis));
-            const Valeur f = arguments.front();
-            arguments.erase(arguments.begin());
-            travail->colis = emballer(
-                ouvrier, ouvrier.appelerValeur(f, std::move(arguments), std::max(1, nargout)));
+            sejourner(dossier, Sejour::Ouvrier, faire);
         } catch (...) {
-            dansIsole = avant;
             travail->colis = {};
             promesse->set_exception(std::current_exception());
             return;
         }
         // Une fois l'interpréteur détruit et le dossier rendu.
-        dansIsole = avant;
         promesse->set_value({});
     };
     if (dansOuvrier) tache();
-    else soumettre(std::move(tache));
+    else soumettre(travail, std::move(tache));
     std::lock_guard<std::mutex> garde(verrouTravaux());
     long long id = prochainTravail++;
     tableTravaux()[id] = travail;
@@ -894,12 +933,21 @@ long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const
 }
 
 std::size_t attendreUnTravail(const std::vector<long long>& ids) {
-    for (;;) {
-        for (std::size_t k = 0; k < ids.size(); ++k)
-            if (travailFini(ids[k])) return k;
-        verifierInterruption();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    auto fini = [&ids] {
+        std::size_t k = 0;
+        while (k < ids.size() && !travailFini(ids[k])) ++k;
+        return k;
+    };
+    std::size_t k = fini();
+    if (k < ids.size()) return k;
+    // L'un d'eux attend peut-être le dossier où l'on est.
+    horsDuDossier([&] {
+        while ((k = fini()) == ids.size()) {
+            verifierInterruption();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    return k;
 }
 
 void arreterTravaux(const std::vector<long long>& ids) {
@@ -915,8 +963,28 @@ void arreterTravaux(const std::vector<long long>& ids) {
             tableTravaux().erase(p);
         }
     }
-    for (auto& t : travaux)
-        if (!t->recupere) t->resultat.wait();
+    // Ce qui n'a pas commencé quitte la file : derrière des parfeval qui
+    // occupent le pool, il ferait attendre aussi longtemps qu'eux.
+    std::deque<FileTravaux::Tache> retirees;
+    {
+        FileTravaux& file = fileTravaux();
+        std::lock_guard<std::mutex> garde(file.verrou);
+        auto reste = std::stable_partition(
+            file.taches.begin(), file.taches.end(), [&](const FileTravaux::Tache& tache) {
+                return std::find(travaux.begin(), travaux.end(), tache.travail) == travaux.end();
+            });
+        retirees.assign(std::make_move_iterator(reste),
+                        std::make_move_iterator(file.taches.end()));
+        file.taches.erase(reste, file.taches.end());
+    }
+    horsDuDossier([&] {
+        for (auto& t : travaux) {
+            const bool partie = std::none_of(
+                retirees.begin(), retirees.end(),
+                [&](const FileTravaux::Tache& tache) { return tache.travail == t; });
+            if (partie && !t->recupere) t->resultat.wait();
+        }
+    });
 }
 
 bool travailFini(long long id) {
@@ -939,6 +1007,8 @@ std::vector<Valeur> recupererTravail(Interpreteur& it, long long id) {
     if (travail->recupere)
         erreur("MATLAB:parallel:AlreadyFetched", "Outputs have already been fetched.");
     std::vector<Valeur> r;
+    if (travail->isole && !travailFini(id))
+        horsDuDossier([&] { travail->resultat.wait(); });
     try {
         r = travail->resultat.get();
         if (travail->isole) r = deballer(it, std::move(travail->colis));

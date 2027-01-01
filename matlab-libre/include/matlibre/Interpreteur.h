@@ -406,6 +406,7 @@ public:
     // console, leve ce drapeau ; l'interprete s'arrete au prochain point
     // de controle. Il est atomique parce que deux fils y touchent.
     std::atomic<bool> interruption{false};
+    std::atomic<bool>* drapeauSuivi_ = &interruption;
     // A appeler dans le fil qui execute, au debut de chaque commande de
     // l'utilisateur : le drapeau devient celui de ce fil, et il est remis
     // a zero. Sans cette remise a zero, un Ctrl-C arrive juste apres la
@@ -421,7 +422,10 @@ public:
     // Pose le drapeau sans l'effacer : pour les entrees imbriquees — un
     // script qui en lance un autre — qui ne doivent pas annuler un Ctrl-C
     // deja demande.
-    void suivreInterruption() { poserDrapeauInterruption(&interruption); }
+    void suivreInterruption() { poserDrapeauInterruption(drapeauSuivi_); }
+    // Un ouvrier s'arrete au drapeau de son travail : celui-ci, et non le
+    // sien, reste pose quand il execute un texte ou un fichier.
+    void suivreDrapeau(std::atomic<bool>* drapeau) { drapeauSuivi_ = drapeau; }
     void demanderArret() { interruption.store(true, std::memory_order_relaxed); }
 
     std::function<void()> effacerEcran;

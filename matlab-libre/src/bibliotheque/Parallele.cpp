@@ -194,6 +194,14 @@ FONCTION(fnArreterTravaux) {
     return {};
 }
 
+// matlibre_dansDossier(DOSSIER, @F) appelle F dans DOSSIER, quand les
+// ouvriers le laissent.
+FONCTION(fnDansDossier) {
+    exigerArguments(args, 2, 2, "matlibre_dansDossier");
+    sejourner(args[0].versTexte(), Sejour::Hote, [&] { it.appelerValeur(args[1], {}, 0); });
+    return {};
+}
+
 FONCTION(fnCederDossier) {
     INUTILISE
     cederDossier();
@@ -237,6 +245,8 @@ void enregistrerParallele(Interpreteur& it) {
     it.enregistrer("matlibre_cederDossier", fnCederDossier, "parallele",
                    "matlibre_cederDossier  Laisse passer les ouvriers qui attendent un autre "
                    "dossier.");
+    it.enregistrer("matlibre_dansDossier", fnDansDossier, "parallele",
+                   "matlibre_dansDossier  Appelle une fonction dans un dossier, a son tour.");
     it.enregistrer("ticBytes", fnTicBytes, "parallele",
                    "ticBytes  Compteur d'octets echanges (nul ici).");
     it.enregistrer("tocBytes", fnTicBytes, "parallele",

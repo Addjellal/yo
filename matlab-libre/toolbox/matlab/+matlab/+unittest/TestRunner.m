@@ -198,12 +198,15 @@ function lancerGroupes(s, lanceur, ouvriers)
     suivant = 1;
     numeros = [];
     fatale = [];
+    % Pendant que des groupes tournent, le dossier courant est le leur.
+    depart = pwd;
+    chezSoi = exigeSonDossier(s);
     while suivant <= nombre || ~isempty(s.Travaux)
         while suivant <= nombre && numel(s.Travaux) < ouvriers
             rangs = bornes(suivant) + 1:bornes(suivant + 1);
             dossier = s.Suite(rangs(1)).BaseFolder;
             if isempty(dossier) || ~isfolder(dossier)
-                dossier = pwd;
+                dossier = depart;
             end
             s.Travaux{end + 1} = matlibre_lancerIsole( ...
                 dossier, @matlab.unittest.TestRunner.cadreGroupe, 1, lanceur, ...
@@ -218,18 +221,26 @@ function lancerGroupes(s, lanceur, ouvriers)
         numeros(k) = [];
         rangs = bornes(s.Groupe) + 1:bornes(s.Groupe + 1);
         fprintf('----------------\nFinished Group %d\n----------------\n%s', s.Groupe, r.Texte);
-        recevoir(s, rangs, r);
         if ~isempty(r.Fatale) && isempty(fatale)
             % Une assertion fatale arrête tout : les groupes partis
             % finissent, pour que leurs rangements passent.
             fatale = r.Fatale;
             suivant = nombre + 1;
         end
-        etape(s, 'reportFinalizedSuite', '', rangs, @() []);
+        if chezSoi
+            matlibre_dansDossier(depart, @() finirGroupe(s, rangs, r));
+        else
+            finirGroupe(s, rangs, r);
+        end
     end
     if ~isempty(fatale)
         rethrow(fatale);
     end
+end
+
+function finirGroupe(s, rangs, r)
+    recevoir(s, rangs, r);
+    etape(s, 'reportFinalizedSuite', '', rangs, @() []);
 end
 
 function bornes = partager(suite, voulus)

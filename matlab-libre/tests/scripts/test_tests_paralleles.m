@@ -209,6 +209,81 @@ f = {matlibre_lancerIsole(pwd, @sansFin, 1)};
 matlibre_arreterTravaux(f);
 assertError(@() fetchOutputs(f{1}), 'MATLAB:parallel:UnknownFuture');
 
+% Il s'arrête aussi après un EVAL, et du fond d'un travail lancé de là.
+for auFond = [false true]
+    temoin = fullfile(bac, sprintf('parti%d', auFond));
+    f = {matlibre_lancerIsole(pwd, @evalPuisSansFin, 1, temoin, auFond)};
+    assert(attendreFichier(temoin), 'le travail est parti');
+    matlibre_arreterTravaux(f);
+end
+% Ce qui attend derrière des parfeval s'annule sans les attendre.
+feu = fullfile(bac, 'feu');
+occupes = cell(1, 16);
+for k = 1:numel(occupes)
+    occupes{k} = parfeval(@attendreFichier, 1, feu);
+end
+matlibre_arreterTravaux({matlibre_lancerIsole(pwd, @sansFin, 1)});
+assert(~isfile(feu) && ~strcmp(occupes{end}.State, 'finished'), 'sans les attendre');
+fclose(fopen(feu, 'w'));
+assert(all(cellfun(@(f) fetchOutputs(f), occupes)), 'qui finissent ensuite');
+
+%% ------------------- des tests en parallèle dans des tests en parallèle
+evalc('r = runInParallel(testrunner("minimal"), testsuite(fullfile(essais, ''imbriques'')));');
+assert(numel(r) == 4 && all([r.Passed]), 'une suite dans une suite');
+assert(strcmp(pwd, depart), 'le dossier courant');
+
+%% ------------------- le dossier de l'appelant
+% Un greffon connu de ce seul dossier, qui y écrit sans en donner le nom.
+chez = fullfile(bac, 'chez');
+mkdir(chez)
+ecrire(fullfile(chez, 'GreffonChezEssai.m'), {
+    'classdef GreffonChezEssai < matlab.unittest.plugins.TestRunnerPlugin & ...'
+    '        matlab.unittest.plugins.Parallelizable'
+    '    properties'
+    '        Lieux = {}'
+    '    end'
+    '    methods (Access = protected)'
+    '        function runTestSuite(plugin, pluginData)'
+    '            runTestSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin, pluginData);'
+    '            plugin.storeIn(pluginData.CommunicationBuffer, aideChezEssai);'
+    '        end'
+    '        function reportFinalizedSuite(plugin, pluginData)'
+    '            plugin.Lieux{end + 1} = pwd;'
+    '            n = plugin.retrieveFrom(pluginData.CommunicationBuffer);'
+    '            f = fopen(''groupes.txt'', ''a'');'
+    '            fprintf(f, ''%d\n'', n);'
+    '            fclose(f);'
+    '        end'
+    '    end'
+    'end'});
+ecrire(fullfile(chez, 'aideChezEssai.m'), {'function n = aideChezEssai()', 'n = 7;', 'end'});
+partout = [suite, testsuite('ExempleGreffonEssai'), testsuite(fullfile(essais, 'enfonctions'))];
+cd(chez)
+ici = pwd;
+p = GreffonChezEssai;
+l = testrunner("minimal");
+addPlugin(l, p)
+evalc('r = runInParallel(l, partout);');
+apres = pwd;
+cd(depart)
+assert(numel(r) == numel(partout) && strcmp(apres, ici), 'les tests ont tourné');
+assert(~isempty(p.Lieux) && all(strcmp(p.Lieux, ici)), 'chaque groupe finit chez l''appelant');
+lignes = strsplit(strtrim(fileread(fullfile(chez, 'groupes.txt'))), newline);
+assert(numel(lignes) == numel(p.Lieux) && all(strcmp(strtrim(lignes), '7')), ...
+       'un nom de fichier relatif');
+
+%% ------------------- une mesure dans une mesure
+source = fullfile(essais, 'couverture', 'source');
+addpath(source)
+solveur = fullfile(source, 'quadraticSolver.m');
+m = matlibre_couverture('debut', {solveur});
+dedans = fetchOutputs(matlibre_lancerIsole(pwd, @mesurerDedans, 1, solveur));
+dehors = matlibre_couverture('fin', m);
+assert(dedans == 2 && dehors{1}.Functions(1, 5) == 4, ...
+       'la mesure d''un ouvrier s''ajoute à celle qu''il a reçue : %d et %d', dedans, ...
+       dehors{1}.Functions(1, 5));
+rmpath(source)
+
 warning(avertit)
 delete(gcp)
 rmpath(ajoutes{:});
@@ -218,6 +293,46 @@ disp('test_tests_paralleles : tout est bon');
 function s = changer(s)
     s.c.N = s.c.N + 1;
     s.m('neuf') = 1;
+end
+
+function ecrire(fichier, lignes)
+    f = fopen(fichier, 'w');
+    fprintf(f, '%s\n', lignes{:});
+    fclose(f);
+end
+
+function n = mesurerDedans(fichier)
+% Quatre appels, dont deux sous la mesure d'ici.
+    quadraticSolver(1, -3, 2);
+    m = matlibre_couverture('debut', {fichier});
+    quadraticSolver(1, -3, 2);
+    quadraticSolver(1, -3, 2);
+    lu = matlibre_couverture('fin', m);
+    quadraticSolver(1, -3, 2);
+    n = lu{1}.Functions(1, 5);
+end
+
+function vu = attendreFichier(nom)
+% Une minute au plus : largement ce qu'il faut à qui l'écrit.
+    for k = 1:6000
+        vu = isfile(nom);
+        if vu
+            return;
+        end
+        pause(0.01)
+    end
+end
+
+function n = evalPuisSansFin(temoin, auFond)
+    if auFond
+        n = fetchOutputs(matlibre_lancerIsole(pwd, @evalPuisSansFin, 1, temoin, false));
+        return;
+    end
+    eval('n = 1;');
+    evalc('n = 2;');
+    fetchOutputs(parfeval(@() eval('3;'), 0));
+    fclose(fopen(temoin, 'w'));
+    n = sansFin;
 end
 
 function n = sansFin()

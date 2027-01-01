@@ -346,8 +346,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   tests qui veulent le même, et ceux d'un autre dossier, ou un test qui en
   change, attendent leur tour. Une suite éparpillée en beaucoup de petits
   dossiers y gagne donc peu. Les variables d'environnement (`setenv`) restent
-  communes. Un `parfor` ou un `parfeval` dans un test tourne sur place. Les
-  pages ne disent pas, et c'est un choix d'ici : où passent les limites des
+  communes. Un `parfor`, un `parfeval` ou un `runInParallel` dans un test
+  tourne sur place. Un ouvrier trouve les classes du dossier courant de
+  l'appelant, et le `reportFinalizedSuite` d'un greffon à soi s'exécute dans
+  ce dossier : il attend alors que les tests d'un autre dossier le laissent.
+  Les pages ne disent pas, et c'est un choix d'ici : où passent les limites des
   groupes ; l'identifiant et le texte de l'erreur quand un greffon ne marche
   pas en parallèle (`StopOnFailuresPlugin` seul, parmi ceux d'ici) ; que TAP
   s'écrit à la fin, dans l'ordre de la suite, et que ce qu'un greffon écrit
