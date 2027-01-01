@@ -53,8 +53,8 @@ existant appellera.
 | `robuste` | Robust Control Toolbox — analyse de robustesse. | 93 |
 | `signal` | Signal Processing Toolbox — traitement du signal. | 208 |
 | `simscape` | Simscape — réseaux physiques. | 9 |
-| `simulink` | Simulink — simulation de schémas-blocs. | 140 |
-| `stateflow` | Stateflow — machines à états finis. | 20 |
+| `simulink` | Simulink — simulation de schémas-blocs. | 147 |
+| `stateflow` | Stateflow — machines à états finis. | 26 |
 | `statistiques` | Statistics and Machine Learning Toolbox — statistiques et apprentissage. | 298 |
 | `symbolique` | Symbolic Math Toolbox — calcul formel. | 70 |
 | `vehicule` | Vehicle Dynamics / Powertrain — dynamique du véhicule. | 4 |

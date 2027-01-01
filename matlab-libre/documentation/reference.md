@@ -35,7 +35,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Toolboxes
 
-3284 fonctions ecrites dans le langage, reparties en 54 toolboxes.
+3297 fonctions ecrites dans le langage, reparties en 54 toolboxes.
 
 | Toolbox | Fonctions |
 |---|---|
@@ -85,8 +85,8 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`robuste`](reference/toolbox-robuste.md) | 93 |
 | [`signal`](reference/toolbox-signal.md) | 208 |
 | [`simscape`](reference/toolbox-simscape.md) | 9 |
-| [`simulink`](reference/toolbox-simulink.md) | 140 |
-| [`stateflow`](reference/toolbox-stateflow.md) | 20 |
+| [`simulink`](reference/toolbox-simulink.md) | 147 |
+| [`stateflow`](reference/toolbox-stateflow.md) | 26 |
 | [`statistiques`](reference/toolbox-statistiques.md) | 298 |
 | [`symbolique`](reference/toolbox-symbolique.md) | 70 |
 | [`types`](reference/toolbox-types.md) | 44 |
