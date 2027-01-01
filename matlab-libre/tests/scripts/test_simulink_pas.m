@@ -247,6 +247,18 @@ for q = 1:size(memoires, 1)
     m = add_block(m, 'outport', ['y' bloc]);
     m = brancher(m, {'e', bloc; bloc, ['y' bloc]});
 end
+% des sous-systèmes déclenchés, dont la garde retient le front d'avant
+for type = {'rising', 'falling', 'either'}
+    d = new_system('dedans');
+    d = add_block(d, 'inport', 'u');
+    d = add_block(d, 'triggerport', 'Trigger', 'TriggerType', type{1});
+    d = add_block(d, 'delay', 'd', 'DelayLength', 1, 'SampleTime', -1);
+    d = add_block(d, 'outport', 'y');
+    d = brancher(d, {'u', 'd'; 'd', 'y'});
+    m = add_block(m, 'subsystem', type{1}, 'Model', d);
+    m = add_block(m, 'outport', ['y' type{1}]);
+    m = brancher(m, {'e', [type{1} '/1']; 'e', [type{1} '/Trigger']; type{1}, ['y' type{1}]});
+end
 % z = x + exp(z)/2 n'a plus de solution quand x passe ln(2) - 1, au milieu d'un pas
 plie = set_param(m, 'AlgebraicLoopMsg', 'none');
 plie = add_block(plie, 'constant', 'un', 'Value', 1);

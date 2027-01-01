@@ -1888,11 +1888,12 @@ private:
             }
             case 113: {
                 const double* c = parametres(p, 5);
-                double* s = etatsAEcrire(z, 2);
-                if (!c || !s) return false;
+                if (!c) return false;
                 const std::size_t largeur = c[4] > 0 ? (std::size_t)c[4] : 0;
+                double* s = etatsAEcrire(z, 2 + largeur);
+                if (!s) return false;
                 const Operande front = entree(k, 1 + (std::size_t)(c[0] != 0));
-                if (largeur && (front.n != largeur || !etats(z, 2 + largeur))) return false;
+                if (largeur && front.n != largeur) return false;
                 const double* f = parametres(p + 5, 1);
                 if (!f) return false;
                 if (*f != 0) {
