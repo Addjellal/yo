@@ -45,6 +45,7 @@ classdef Result
         Statements = zeros(0, 5)
         Functions = zeros(0, 5)
         Names = {}
+        Ends = zeros(0, 1)
     end
     methods (Hidden)
         function r = Result(mesure)
@@ -56,6 +57,7 @@ classdef Result
             r.Statements = mesure.Statements;
             r.Functions = mesure.Functions;
             r.Names = mesure.Names;
+            r.Ends = mesure.Ends;
         end
     end
     methods
@@ -71,15 +73,15 @@ classdef Result
                 end
                 resume(k, :) = [sum(table(:, 5) > 0), size(table, 1)];
                 if nargout > 1
-                    unites = struct('StartLine', num2cell(table(:, 1)'), ...
-                                    'StartColumn', num2cell(table(:, 2)'), ...
-                                    'EndLine', num2cell(table(:, 3)'), ...
-                                    'EndColumn', num2cell(table(:, 4)'), ...
-                                    'ExecutionCount', num2cell(table(:, 5)'));
+                    champs = {'StartLine', num2cell(table(:, 1)'), ...
+                              'StartColumn', num2cell(table(:, 2)'), ...
+                              'EndLine', num2cell(table(:, 3)'), ...
+                              'EndColumn', num2cell(table(:, 4)'), ...
+                              'ExecutionCount', num2cell(table(:, 5)')};
                     if strcmp(type, 'function')
-                        [unites.Name] = r(k).Names{:};
+                        champs = [champs, {'Name', reshape(r(k).Names, 1, [])}]; %#ok<AGROW>
                     end
-                    description(k).(type) = unites;
+                    description(k).(type) = struct(champs{:});
                 end
             end
         end

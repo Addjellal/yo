@@ -29,6 +29,7 @@ struct UniteCouverte {
     int ligne = 0, colonne = 0;
     int ligneFin = 0, colonneFin = 0;
     std::string fonction;               // son nom, pour une fonction
+    int ligneCorps = 0;                 // et la dernière ligne de son corps
 
     static unsigned cleDe(int ligne, int colonne) {
         return (unsigned)ligne * 4096u + (unsigned)(colonne < 4095 ? colonne : 4095);

@@ -50,7 +50,8 @@ unsigned Analyseur::relever(std::size_t debut, const std::string& fonction) {
         --fin;
     // Au bout du texte, « avancer » reste sur le dernier jeton.
     const Jeton& dernier = j_[fin > debut ? fin - 1 : debut];
-    releve_->push_back({cle, t.ligne, t.colonne, dernier.ligneFin, dernier.colonneFin, fonction});
+    releve_->push_back({cle, t.ligne, t.colonne, dernier.ligneFin, dernier.colonneFin, fonction,
+                        dernier.ligneFin});
     return cle;
 }
 
@@ -1063,6 +1064,7 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     avancer();  // « function »
     enteteFonction(*f);
     f->unite = relever(debut, f->nom);
+    const std::size_t releve = releve_ ? releve_->size() - 1 : 0;
     std::string fonctionEnglobante = f->nom;
     nomFonction_.swap(fonctionEnglobante);
     // MATLAB analyse chaque fonction pour elle-meme : ses parametres sont
@@ -1130,6 +1132,11 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
         for (const auto& o : sous.validation->options) nomsCites(o.defaut, noms);
     }
     if (motFin()) avancer();
+    if (releve_) {
+        std::size_t fin = std::max(i_, debut + 1);
+        while (fin > debut + 1 && j_[fin - 1].genre == Genre::NouvelleLigne) --fin;
+        (*releve_)[releve].ligneCorps = j_[fin - 1].ligneFin;
+    }
     variablesVues_.swap(variablesEnglobantes);
     nomFonction_.swap(fonctionEnglobante);
     return f;

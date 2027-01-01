@@ -181,6 +181,31 @@ assert(contains(x, ['<class name="quadraticSolver" filename="quadraticSolver.m" 
        contains(x, '<line number="5" hits="3" branch="false"/>') && ...
        contains(x, '<method name="get.Double" signature="()" line-rate="0"'), 'les passages');
 
+% Une ligne va à la fonction la plus intérieure qui la contient : celles qui
+% suivent une imbriquée sont à son hôte.
+milieu = fullfile(bac, 'milieuEssai.m');
+f = fopen(milieu, 'w');
+fprintf(f, '%s\n', 'function r = milieuEssai()', 'r = 1;', '    function dedans()', ...
+        '        r = 2;', '    end', 'r = 3;', 'end', '', 'function autre()', 'disp(1)', 'end');
+fclose(f);
+m = matlibre_couverture('debut', {milieu, fullfile(bac, '..', depuis(bac), 'milieuEssai.m')});
+lu = matlibre_couverture('fin', m);
+assert(isscalar(lu), 'un fichier sous deux noms ne compte qu''une fois');
+x = matlab.unittest.internal.cobertura(matlab.coverage.Result(lu{1}));
+methodes = regexp(x, '<method name="(\w+)".*?</method>', 'match');
+numeros = cellfun(@(t) strjoin(regexp(t, '(?<=number=")\d+', 'match'), ' '), methodes, ...
+                  'UniformOutput', false);
+assert(isequal(numeros, {'2 6', '4', '10'}), 'à sa fonction : %s', strjoin(numeros, ', '));
+
+%% ------------------- un fichier sans fonction
+script = fullfile(bac, 'scriptEssai.m');
+f = fopen(script, 'w');
+fprintf(f, 'x = 1;\n');
+fclose(f);
+lu = matlibre_couverture('fin', matlibre_couverture('debut', {script}));
+[t, d] = coverageSummary(matlab.coverage.Result(lu{1}), "function");
+assert(isequal(t, [0 0]) && isempty(d.function) && isfield(d.function, 'Name'), 'rien à décrire');
+
 %% ------------------- le rapport HTML, et plusieurs formats
 dossier = fullfile(bac, 'rapport');
 format = CoverageResult;
@@ -272,3 +297,8 @@ end
 rmdir(bac, 's')
 rmpath(ici, source)
 disp('test_couverture_tests : tout est bon');
+
+function nom = depuis(dossier)
+    [~, nom, suite] = fileparts(dossier);
+    nom = [nom, suite];
+end

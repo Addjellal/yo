@@ -62,8 +62,9 @@ struct Profil {
     Mesure fermerMesure(int numero);
 
     // Couvre les fichiers de C, ou plus rien. Un travailleur reçoit ainsi la
-    // mesure de celui qui le lance ; CORPS est le fichier du corps de boucle
-    // qu'il exécute hors de toute fonction.
+    // mesure de celui qui le lance, et la garde quand il en ouvre une à lui ;
+    // CORPS est le fichier du corps de boucle qu'il exécute hors de toute
+    // fonction.
     void couvrir(std::shared_ptr<Couverture> c, const std::string& corps = std::string());
     std::string fichierDuCorps;
     void compterInstruction(const std::string& fichier, unsigned unite);
@@ -73,6 +74,9 @@ private:
     // Le fichier couvert de ce chemin, ou nul ; ceux qu'on a déjà cherchés.
     Couverture::Fichier* fichierCouvert(const std::string& fichier);
     void couvrirMesures();
+    void activer(std::shared_ptr<Couverture> c);
+    void rendreAHeritee(const Couverture::Fichier& f);
+    std::shared_ptr<Couverture> heritee_;   // celle reçue par COUVRIR
     std::map<int, Mesure> mesures_;
     int prochaineMesure_ = 1;
     std::unordered_map<std::string, Couverture::Fichier*> connus_;

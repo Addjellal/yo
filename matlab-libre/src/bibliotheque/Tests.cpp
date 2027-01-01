@@ -542,8 +542,8 @@ FONCTION(fnArretTest) {
 // cellule de fichiers .m ; MESURES = matlibre_couverture('fin', N) rend, pour
 // chacun, une structure : Fichier, son chemin, Statements et Functions, une
 // ligne par unité (première ligne, première colonne, dernière ligne, dernière
-// colonne, passages), les colonnes en unités UTF-16, et Names, les noms des
-// fonctions. Interne à CodeCoveragePlugin.
+// colonne, passages), les colonnes en unités UTF-16, Names, les noms des
+// fonctions, et Ends, la dernière ligne de leurs corps. Interne à CodeCoveragePlugin.
 FONCTION(fnCouverture) {
     INUTILISE
     exigerArguments(args, 2, 2, "matlibre_couverture");
@@ -563,6 +563,7 @@ FONCTION(fnCouverture) {
             rangs[unites[k].fonction.empty() ? 0 : 1].push_back(k);
         Valeur tables[2];
         std::vector<Valeur> noms;
+        std::vector<double> fins;
         for (int t = 0; t < 2; ++t) {
             const std::size_t n = rangs[t].size();
             tables[t] = Valeur::matrice((int)n, 5);
@@ -572,7 +573,9 @@ FONCTION(fnCouverture) {
                 const double ligne[] = {(double)u.ligne, (double)u.colonne, (double)u.ligneFin,
                                         (double)u.colonneFin, (double)m.avant[f][k]};
                 for (std::size_t c = 0; c < 5; ++c) tables[t].re[c * n + j] = ligne[c];
-                if (t == 1) noms.push_back(Valeur::texte(u.fonction));
+                if (t == 0) continue;
+                noms.push_back(Valeur::texte(u.fonction));
+                fins.push_back((double)u.ligneCorps);
             }
         }
         Valeur s = Valeur::structureVide();
@@ -580,6 +583,7 @@ FONCTION(fnCouverture) {
         s.poserChamp("Statements", tables[0]);
         s.poserChamp("Functions", tables[1]);
         s.poserChamp("Names", Valeur::celluleLigne(noms));
+        s.poserChamp("Ends", Valeur::colonne(fins));
         mesures.push_back(std::move(s));
     }
     return {Valeur::celluleLigne(mesures)};

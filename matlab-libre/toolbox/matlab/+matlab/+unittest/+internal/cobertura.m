@@ -54,11 +54,14 @@ function s = classe(r, fichier, lignes, compte)
     s = {sprintf(['        <class name="%s" filename="%s" line-rate="%s" branch-rate="0" ' ...
                   'complexity="0">'], ech(nom), ech(fichier), part(compte)), ...
          '          <methods>'};
-    bornes = [r.Functions(:, 1); Inf];
+    % Chaque ligne va à la fonction la plus intérieure qui la contient : une
+    % imbriquée commence après celle qui l'entoure, et l'emporte.
+    de = zeros(size(lignes, 1), 1);
     for f = 1:size(r.Functions, 1)
-        % Une fonction imbriquée coupe celle qui l'entoure : chaque ligne va
-        % à la dernière fonction commencée.
-        siennes = lignes(lignes(:, 1) >= bornes(f) & lignes(:, 1) < bornes(f + 1), :);
+        de(lignes(:, 1) >= r.Functions(f, 1) & lignes(:, 1) <= r.Ends(f)) = f;
+    end
+    for f = 1:size(r.Functions, 1)
+        siennes = lignes(de == f, :);
         s{end + 1} = sprintf(['            <method name="%s" signature="()" line-rate="%s" ' ...
                               'branch-rate="0" complexity="0">'], ech(r.Names{f}), ...
                              part([sum(siennes(:, 2) > 0), size(siennes, 1)])); %#ok<AGROW>
