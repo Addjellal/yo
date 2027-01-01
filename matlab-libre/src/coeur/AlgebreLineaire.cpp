@@ -2309,17 +2309,15 @@ Mat<T> hessenbergAccumule(Mat<T>& A) {
             somme *= 2.0 / vn;
             for (int i = k; i < n; ++i) A(i, j) -= v[(std::size_t)(i - k)] * somme;
         }
-        for (int i = 0; i < n; ++i) {
-            T somme = T(0), sq = T(0);
+        for (Mat<T>* M : {&A, &Q}) {
+            std::vector<T> somme((std::size_t)n, T(0));
+            for (int j = k; j < n; ++j)
+                for (int i = 0; i < n; ++i)
+                    somme[(std::size_t)i] += (*M)(i, j) * v[(std::size_t)(j - k)];
+            for (T& x : somme) x *= 2.0 / vn;
             for (int j = k; j < n; ++j) {
-                somme += A(i, j) * v[(std::size_t)(j - k)];
-                sq += Q(i, j) * v[(std::size_t)(j - k)];
-            }
-            somme *= 2.0 / vn;
-            sq *= 2.0 / vn;
-            for (int j = k; j < n; ++j) {
-                A(i, j) -= somme * conjuger(v[(std::size_t)(j - k)]);
-                Q(i, j) -= sq * conjuger(v[(std::size_t)(j - k)]);
+                const T f = conjuger(v[(std::size_t)(j - k)]);
+                for (int i = 0; i < n; ++i) (*M)(i, j) -= somme[(std::size_t)i] * f;
             }
         }
         A(k, k - 1) = alpha;
@@ -2539,8 +2537,18 @@ bool schurComplexe(Mat<cplx>& H, Mat<cplx>& U) {
         for (int i = bas; i <= haut; ++i) H(i, i) -= mu;
         std::vector<double> cs;
         std::vector<cplx> sn;
-        for (int k = bas; k < haut; ++k) {
-            const cplx x = H(k, k), y = H(k + 1, k);
+        const auto tourner = [&](int k, int j) {
+            const double co = cs[(std::size_t)(k - bas)];
+            const cplx si = sn[(std::size_t)(k - bas)], h1 = H(k, j), h2 = H(k + 1, j);
+            H(k, j) = co * h1 + si * h2;
+            H(k + 1, j) = -std::conj(si) * h1 + co * h2;
+        };
+        // Colonne par colonne, dans l'ordre de la mémoire : chacune reçoit les
+        // rotations des précédentes, puis donne la sienne.
+        for (int j = bas; j < n; ++j) {
+            for (int k = bas; k < std::min(j, haut); ++k) tourner(k, j);
+            if (j >= haut) continue;
+            const cplx x = H(j, j), y = H(j + 1, j);
             const double nx = std::abs(x), ny = std::abs(y);
             const double r = std::hypot(nx, ny);
             double co;
@@ -2557,11 +2565,7 @@ bool schurComplexe(Mat<cplx>& H, Mat<cplx>& U) {
             }
             cs.push_back(co);
             sn.push_back(si);
-            for (int j = k; j < n; ++j) {
-                const cplx h1 = H(k, j), h2 = H(k + 1, j);
-                H(k, j) = co * h1 + si * h2;
-                H(k + 1, j) = -std::conj(si) * h1 + co * h2;
-            }
+            tourner(j, j);
         }
         for (int k = bas; k < haut; ++k) {
             const double co = cs[(std::size_t)(k - bas)];
