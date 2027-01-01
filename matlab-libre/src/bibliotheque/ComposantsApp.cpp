@@ -221,6 +221,9 @@ const ModeleApp MODELES[] = {
      "BackgroundColor DisabledDates DisabledDaysOfWeek DisplayFormat Editable Label Limits"
      " Placeholder Value ValueChangedFcn" PROPRIETES_TEXTE PROPRIETES_GESTE
          PROPRIETES_COMMUNES},
+    {GenreControle::AppCouleur, "", "uicolorpicker", "matlab.ui.control.ColorPicker",
+     {100, 100, 38, 22},
+     "BackgroundColor Icon Label Value ValueChangedFcn" PROPRIETES_GESTE PROPRIETES_COMMUNES},
     {GenreControle::AppImage, "", "uiimage", "matlab.ui.control.Image",
      {100, 100, 100, 100},
      "AltText BackgroundColor HorizontalAlignment ImageClickedFcn ImageSource Label ScaleMethod"
@@ -1022,6 +1025,8 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
             return {"State", "Icon", "Tooltip", "ClickedCallback", "OnCallback", "OffCallback"};
         case GenreControle::AppDate:
             return {"Value", "DisplayFormat", "Limits", "ValueChangedFcn", "Position"};
+        case GenreControle::AppCouleur:
+            return {"Value", "Icon", "ValueChangedFcn", "Position"};
         case GenreControle::AppImage: return {"ImageSource", "ImageClickedFcn", "Position"};
         case GenreControle::AppLien:
             return {"Text", "URL", "HyperlinkClickedFcn", "Position"};
@@ -1351,6 +1356,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     }
     if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
     if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
+    if (c.genre == GenreControle::AppCouleur && lireCouleur(c, nom, sortie)) return true;
     if (estMenu(c.genre) && lireMenu(f, c, nom, sortie)) return true;
     if (estDeBarre(c.genre) && lireBarre(f, c, nom, sortie)) return true;
     if (estImageOuLien(c.genre) && lireImageLien(c, nom, sortie)) return true;
@@ -1720,6 +1726,7 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     if (estProgres(*c)) { ecrireProgres(it, f, *c, nom, v); return; }
     if (c->genre == GenreControle::AppArbre && ecrireArbre(f, identifiant, nom, v)) return;
     if (c->genre == GenreControle::AppDate && ecrireDate(it, f, *c, nom, v)) return;
+    if (c->genre == GenreControle::AppCouleur && ecrireCouleur(it, f, *c, nom, v)) return;
     if (estMenu(c->genre) && ecrireMenu(f, identifiant, nom, v)) return;
     if (estDeBarre(c->genre) && ecrireBarre(it, f, identifiant, nom, v)) return;
     if (estImageOuLien(c->genre) && ecrireImageLien(it, f, *c, nom, v)) return;
@@ -2243,6 +2250,7 @@ bool appliquerGeste(Interpreteur& it, Figure& f, Controle& c, const EvenementCon
             return true;
         }
         case GenreControle::AppDate: return gesteDate(it, c, e);
+        case GenreControle::AppCouleur: return gesteCouleur(c, e);
         default: return false;
     }
 }
@@ -2475,6 +2483,11 @@ EvenementControle gesteApp(Interpreteur& it, const Figure& f, const Controle& c,
         e.valeur = joursChoisis(it, v);
         return e;
     }
+    if (c.genre == GenreControle::AppCouleur) {
+        e.aValeur = true;
+        e.valeur = tripletApp(v, "Value");
+        return e;
+    }
     if (c.genre == GenreControle::AppOnglets && estPoigneeControle(v)) {
         e.aValeur = true;
         e.valeur = {v.champ("NumeroControle").scal()};
@@ -2649,6 +2662,7 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             break;
         case GenreControle::AppNoeud: c.chaine = {"Tree Node"}; break;
         case GenreControle::AppDate: preparerDate(c); break;
+        case GenreControle::AppCouleur: preparerCouleur(c); break;
         case GenreControle::AppTableau: preparerTableau(c); break;
         case GenreControle::AppMenu: c.chaine = {""}; break;
         case GenreControle::AppContexte: c.visible = false; break;

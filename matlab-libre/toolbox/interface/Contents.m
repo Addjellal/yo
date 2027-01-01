@@ -23,6 +23,7 @@
 %   uitextarea     - Zone de texte à plusieurs lignes
 %   uispinner      - Champ de nombre à deux flèches
 %   uidatepicker   - Champ de date, et son calendrier
+%   uicolorpicker  - Choix de couleur
 %   uicheckbox     - Case à cocher
 %   uiradiobutton  - Bouton radio
 %   uitogglebutton - Bouton bascule

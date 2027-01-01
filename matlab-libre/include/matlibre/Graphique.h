@@ -640,7 +640,7 @@ enum class GenreControle {
     AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
     AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppArbre, AppNoeud,
     AppDate, AppMolette, AppSelecteur, AppMenu, AppContexte, AppImage, AppLien,
-    AppBarre, AppOutil, AppOutilBascule, AppDialogue
+    AppBarre, AppOutil, AppOutilBascule, AppDialogue, AppCouleur
 };
 
 // Une ligne ou une colonne d'un « uigridlayout » : une part de la place

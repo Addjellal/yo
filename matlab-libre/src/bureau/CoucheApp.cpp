@@ -28,6 +28,7 @@
 
 #include "ChampDate.h"
 #include "CoucheControles.h"
+#include "CouleurApp.h"
 #include "ImagesApp.h"
 #include "PinceauStyle.h"
 #include "ProgresApp.h"
@@ -256,6 +257,12 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
                 envoyerValeur(id, {jour});
             });
             return d;
+        }
+        case GenreControle::AppCouleur: {
+            auto* p = new CouleurApp(parent);
+            connect(p, &CouleurApp::choisie, this,
+                    [this, id](const std::vector<double>& t) { envoyerValeur(id, t); });
+            return p;
         }
         case GenreControle::AppImage:
         case GenreControle::AppLien: {

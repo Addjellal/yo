@@ -152,6 +152,17 @@ bool gesteDate(Interpreteur& it, Controle& c, const EvenementControle& e);
 // Les jours que porte V si c'est une date, pour simuler ce geste.
 std::vector<double> joursChoisis(Interpreteur& it, const Valeur& v);
 
+// --- de CouleurApp.cpp : « uicolorpicker » ---------------------------------
+
+void preparerCouleur(Controle& c);
+bool lireCouleur(const Controle& c, const std::string& nom, Valeur& sortie);
+bool ecrireCouleur(Interpreteur& it, Figure& f, Controle& c, const std::string& nom,
+                   const Valeur& v);
+// Une couleur choisie. Faux si elle est déjà celle-là.
+bool gesteCouleur(Controle& c, const EvenementControle& e);
+// Le triplet d'une couleur, sous n'importe laquelle de ses écritures.
+std::vector<double> tripletApp(const Valeur& v, const std::string& nom);
+
 // --- de BarresApp.cpp : « uitoolbar » et ses outils ------------------------
 
 bool estOutil(GenreControle g);
