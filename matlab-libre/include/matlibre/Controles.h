@@ -91,6 +91,8 @@ const char* styleTexte(GenreControle g);
 bool estConteneur(GenreControle g);
 // Vrai pour un composant créé par ComposantsApp.cpp.
 bool estComposantApp(GenreControle g);
+// La boîte d'« uiprogressdlg », non celle d'« uialert » ou d'« uiconfirm ».
+bool estProgres(const Controle& c);
 
 // Un rectangle en pixels, l'origine en bas à gauche.
 struct RectangleApp {

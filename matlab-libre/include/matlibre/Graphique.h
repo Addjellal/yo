@@ -794,6 +794,9 @@ struct DonneesApp {
     std::vector<std::string> message;
     int boutonDefaut = 1, boutonAnnuler = 1;
     bool modale = true;
+    // Celle d'uiprogressdlg : sa fraction est dans « valeur », CancelText dans
+    // « chaine ». Cancelable, CancelRequested, Indeterminate, ShowPercentage.
+    bool annulable = false, annulation = false, indetermine = false, pourcentage = false;
 };
 
 // Un uicontrol, un uipanel ou un uibuttongroup. Rien que des données

@@ -1196,8 +1196,8 @@ et `uitogglebutton`, `uigridlayout`, `uipanel`, `uitabgroup`, `uitab`,
 `uiaxes`, `uigauge`, `uilamp`, `uitable`, `uitree` (et `'checkbox'`),
 `uitreenode`, `expand`, `collapse`, `move`, `uidatepicker`, `uiknob`,
 `uimenu`, `uicontextmenu`, `open`, `uiimage`, `uihyperlink`, `uitoolbar`,
-`uipushtool`, `uitoggletool`, `uialert` et `uiconfirm` suivent les pages de
-MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
+`uipushtool`, `uitoggletool`, `uialert`, `uiconfirm` et `uiprogressdlg`
+suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
 
 - **Sans bureau**, les composants gardent leur état, une grille se range,
   et `matlibre_declencher_controle(h, valeur)` simule le geste de
@@ -1237,6 +1237,16 @@ MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
   new range » est, borne exclue, le nombre flottant le plus proche d'elle.
 - **`uiconfirm`** rend la réponse d'annulation (`CancelOption`) quand on
   ferme la fenêtre pendant la question ; la page ne le dit pas.
+- **`uiprogressdlg`** — sa page se tait sur ce qui suit :
+  - ce qu'on écrit dans la boîte se voit sans `drawnow`, et
+    `CancelRequested` voit le clic, comme dans ses exemples, qui n'appellent
+    pas `drawnow` dans leur boucle ; aucun rappel ne s'exécute pour autant ;
+  - sans bureau, le titre et le message du départ s'écrivent une fois dans
+    la console, et personne ne peut annuler ;
+  - Échap et Entrée pressent le bouton d'annulation, qui se grise ensuite ;
+  - le pourcentage est tronqué (« 100% » seulement quand tout est fait), et
+    caché quand la barre est indéterminée ;
+  - un fichier d'icône introuvable est refusé.
 - **Appuyer sans rien changer** sur un curseur ou un bouton rotatif ne
   lance pas `ValueChangingFcn` ; revenir à la valeur de départ sans lâcher
   le lance. Leurs pages ne parlent pas de ces deux cas.
@@ -1389,10 +1399,11 @@ MathWorks (R2026b). Ce qui diffère, ou que ces pages ne disent pas :
   sans extension aussi (la page n'en dit rien). `open(cm,x,y)` compte ses
   pixels comme le `CurrentPoint` de son exemple : depuis le bas de ce qui
   défile, si la fenêtre défile.
-- **Absents** : `uicolorpicker`, `uihtml`, `uiprogressdlg` ; `ClickedFcn`
-  et `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
+- **Absents** : `uicolorpicker`, `uihtml` ; `ClickedFcn` et
+  `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
   données en pixels à un nœud d'arbre ou à un style, les interprètes
-  `'latex'` et `'tex'` (sauf dans un style).
+  `'latex'` et `'tex'` (sauf dans un style et dans une boîte, où ils ne
+  savent que ce que savent les titres d'un tracé).
 
 ### Graphique
 

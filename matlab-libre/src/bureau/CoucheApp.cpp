@@ -30,6 +30,7 @@
 #include "CoucheControles.h"
 #include "ImagesApp.h"
 #include "PinceauStyle.h"
+#include "ProgresApp.h"
 #include "TableauApp.h"
 #include "VueFigure.h"
 #include "WidgetsApp.h"
@@ -272,6 +273,16 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             return w;
         }
         case GenreControle::AppDialogue: {
+            if (estProgres(c)) {
+                auto* p = new ProgresApp(c, parent);
+                connect(p, &ProgresApp::annule, this,
+                        [this, id] { envoyerAction(id, "cancel", 0); });
+                connect(p, &ProgresApp::ferme, this, [this, id, p] {
+                    p->hide();
+                    envoyerAction(id, "close", 0);
+                });
+                return p;
+            }
             auto* b = new BoiteApp(c, parent);
             connect(b, &BoiteApp::repondu, this, [this, id, b](int rang) {
                 b->hide();   // une réponse, pas deux
@@ -387,6 +398,7 @@ void CoucheControles::poserValeursApp(Entree& e) {
         case GenreControle::AppTableau: static_cast<TableauApp*>(w)->montrer(c); break;
         case GenreControle::AppArbre: static_cast<ArbreApp*>(w)->montrer(c, noeuds_); break;
         case GenreControle::AppDate: static_cast<ChampDate*>(w)->montrer(c); break;
+        case GenreControle::AppDialogue: static_cast<BoiteApp*>(w)->montrer(c); break;
         default:
             break;   // un widget qui se peint lit son Controle tout seul
     }

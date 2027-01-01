@@ -23,6 +23,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <memory>
 
 #include "VueVariable.h"
@@ -380,6 +381,9 @@ public:
     void repondreDialogue(const ReponseDialogue& reponse);
     void demanderFermeture(int numero);
     // Un point pour « ginput », une bulle de données posée à la souris.
+    // Les boîtes d'« uiprogressdlg » qui ont changé depuis la dernière fois, et
+    // leur figure. Depuis le fil graphique, à chaque « progresChange ».
+    std::vector<std::pair<int, matlibre::Controle>> prendreProgres();
     void saisirPoint(const PointSaisi& point);
     void poserBulle(const DemandeBulle& demande);
     // Appelé par le tampon de sortie, dans le fil de calcul, avant chaque
@@ -496,6 +500,9 @@ signals:
     void rappelsEnCours(bool enCours);
     // Le fil de calcul attend la réponse : la fenêtre ouvre la boîte.
     void dialogueDemande(const DemandeDialogue& demande);
+    // Une boîte d'« uiprogressdlg » a avancé : prendreProgres() dit où elle en
+    // est. Un seul signal attend à la fois, le dernier état l'emporte.
+    void progresChange();
 
 private slots:
     // Posé en file à chaque dépôt : traite les gestes quand le moteur est
@@ -523,6 +530,12 @@ private:
     // contrôle) ; sous le même verrou.
     std::map<std::pair<int, int>, std::shared_ptr<matlibre::EvenementControle>> passages_;
     std::condition_variable signalGestes_;
+    // Les boîtes d'« uiprogressdlg » à montrer, et celles dont l'annulation est
+    // demandée sans que le geste soit encore traité (figure, contrôle).
+    bool suivreProgres(int figure, int controle, const matlibre::Controle* boite);
+    std::mutex verrouProgres_;
+    std::map<std::pair<int, int>, matlibre::Controle> progres_;
+    std::set<std::pair<int, int>> annulations_;
     std::deque<std::function<void()>> gestes_;
     std::chrono::steady_clock::time_point dernierePublication_;
     std::mutex verrouDialogue_;

@@ -55,5 +55,6 @@
 % Dialogue et attente
 %   uialert        - Montre un message dans la fenêtre
 %   uiconfirm      - Pose une question dans la fenêtre
+%   uiprogressdlg  - Montre où en est un calcul
 %   uiwait         - Attend uiresume ou la fermeture d'une figure
 %   uiresume       - Reprend ce qu'uiwait suspend

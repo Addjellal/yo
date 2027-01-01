@@ -26,7 +26,8 @@ function t = matlibre_poignee_valide(h)
     try
         genre = get(h, 'Type');
         t = ~isempty(genre);
-    catch
-        t = false;
+    catch err
+        % Une boîte d'uiprogressdlg vit, mais n'a pas de propriété Type.
+        t = strcmp(err.identifier, 'MATLAB:hg:InvalidProperty');
     end
 end

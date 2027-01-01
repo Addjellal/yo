@@ -111,6 +111,8 @@ void adieuApp(Interpreteur& it, int figure, int identifiant);
 // Lance le rappel RAPPEL du composant IDENTIFIANT, s'il en a un.
 void lancerRappelApp(Interpreteur& it, int figure, int identifiant, const char* rappel,
                      const Valeur& source, const Valeur& donnees);
+// Sans bureau, le titre et le message d'une boîte s'écrivent.
+void ecrireDialogueConsole(Interpreteur& it, const Controle& c);
 
 // --- de ArbreApp.cpp : « uitree » et « uitreenode » ------------------------
 
@@ -177,6 +179,18 @@ bool ecrireImageLien(Interpreteur& it, Figure& f, Controle& c, const std::string
 // Un clic : le rappel part, et le lien est suivi.
 void executerEvenementImageLien(Interpreteur& it, const std::shared_ptr<Figure>& f,
                                 const EvenementControle& e);
+
+// --- de ProgresApp.cpp : « uiprogressdlg » ---------------------------------
+
+void preparerProgres(Controle& c);
+bool lireProgres(Interpreteur& it, const Figure& f, const Controle& c, const std::string& nom,
+                 Valeur& sortie);
+void ecrireProgres(Interpreteur& it, Figure& f, Controle& c, const std::string& nom,
+                   const Valeur& v);
+// La boîte est réglée : elle paraît.
+void ouvrirProgres(Interpreteur& it, Figure& f, const Controle& c);
+// « close » la ferme ; tout autre geste demande l'annulation.
+void executerEvenementProgres(Interpreteur& it, Figure& f, const EvenementControle& e);
 
 // --- de MenusApp.cpp : « uimenu » et « uicontextmenu » ---------------------
 

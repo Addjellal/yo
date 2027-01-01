@@ -13,6 +13,9 @@ void poserDessus(matlibre::StyleApp& dessous, const matlibre::StyleApp& dessus);
 // Les styles d'une liste, par le rang (dès 0) de ses éléments.
 std::map<int, matlibre::StyleApp> stylesElements(const matlibre::Controle& c);
 
+// Un message mis en forme par INTERPRETE ('tex', 'latex', 'html'), en HTML de
+// Qt. Ses lignes se coupent aux espaces.
+QString enHtml(const QStringList& lignes, const std::string& interprete);
 QFont policeStyle(QFont police, const matlibre::StyleApp& s);
 // L'icône d'un nom de MATLAB ('warning'...) ou d'un fichier ; nulle sinon.
 QPixmap imageStyle(const std::string& nom, const QWidget* w);

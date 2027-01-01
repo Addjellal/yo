@@ -683,6 +683,12 @@ void CoucheControles::appliquer(const Figure& figure) {
                 it->second.widget->show();
             } else {
                 Entree& e = it->second;
+                // Une figure partie avant ce que suivreProgres a déjà montré.
+                if (estProgres(c) && c.revision < e.modele.revision) {
+                    faits.insert(c.identifiant);
+                    it->second.widget->raise();
+                    continue;
+                }
                 const std::uint64_t vue = e.revisionVue;
                 const bool enMain = manipule(e);
                 const std::vector<std::string> texteVu = e.modele.chaine;
@@ -715,6 +721,16 @@ void CoucheControles::appliquer(const Figure& figure) {
         for (auto& kv : entrees_) suivreDefilement(kv.second);
     poserAxesApp(figure);
     poserAxesConteneurs(figure);
+}
+
+void CoucheControles::suivreProgres(const Controle& c) {
+    const auto e = entrees_.find(c.identifiant);
+    if (e == entrees_.end() || !e->second.widget || !estProgres(e->second.modele) ||
+        c.revision <= e->second.modele.revision)
+        return;
+    e->second.modele = c;
+    poserValeurs(e->second);
+    static_cast<BoiteApp*>(e->second.widget.data())->placer();
 }
 
 // Un widget qui s'en va sort de la liste des inactifs, ses enfants avec

@@ -49,6 +49,7 @@
 #include "EditeurMasque.h"
 #include "EditeurVariables.h"
 #include "BoitesDialogue.h"
+#include "CoucheControles.h"
 #include "FenetreFigure.h"
 #include "FenetreAide.h"
 #include "FenetreInspecteur.h"
@@ -184,6 +185,11 @@ FenetrePrincipale::FenetrePrincipale() {
     connect(moteur_, &Moteur::schemaSimulinkPret, this,
             &FenetrePrincipale::surSchemaSimulink);
     connect(moteur_, &Moteur::figuresChangees, this, &FenetrePrincipale::surFigures);
+    connect(moteur_, &Moteur::progresChange, this, [this] {
+        for (const auto& boite : moteur_->prendreProgres())
+            if (FenetreFigure* f = fenetresFigures_.value(boite.first, nullptr))
+                f->controles()->suivreProgres(boite.second);
+    });
     connect(moteur_, &Moteur::dossierChange, this, &FenetrePrincipale::surDossier);
     connect(moteur_, &Moteur::nomsConnus, this,
             [this](const QStringList& noms) { nomsConnus_ = noms; });
