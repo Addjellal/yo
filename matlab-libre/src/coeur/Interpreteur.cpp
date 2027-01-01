@@ -3436,6 +3436,13 @@ static Valeur premiereSortie(std::vector<Valeur> r) {
     return std::move(r[0]);
 }
 
+// « "a" | "b" » n'est pas un calcul logique : c'est le motif qui trouve l'un
+// ou l'autre. Il suffit que l'un des deux soit une string.
+static bool motifDeTextes(const std::string& op, const Valeur& a, const Valeur& b) {
+    return op == "|" && (a.estChaine() || b.estChaine()) && (a.estChaine() || a.estTexte()) &&
+           (b.estChaine() || b.estTexte());
+}
+
 Valeur Interpreteur::evaluer(const NoeudPtr& n) {
     // Chemin court pour les nœuds les plus fréquents : on évite d'allouer
     // le vecteur de sorties que réclame « evaluerMulti ». Dans une boucle
@@ -3468,7 +3475,7 @@ Valeur Interpreteur::evaluer(const NoeudPtr& n) {
             if (n->chaine > CHAINE_LONGUE) return evaluerChaine(n);
             Valeur a = evaluer(n->enfants[0]);
             Valeur b = evaluer(n->enfants[1]);
-            if (a.classe != Classe::Objet && b.classe != Classe::Objet)
+            if (a.classe != Classe::Objet && b.classe != Classe::Objet && !motifDeTextes(op, a, b))
                 return operationBinaire(op, a, b);
             return premiereSortie(appliquerBinaire(op, a, b));
         }
@@ -3507,7 +3514,7 @@ Valeur Interpreteur::evaluerChaine(const NoeudPtr& n) {
             continue;
         }
         const Valeur b = evaluer(m.enfants[1]);
-        a = a.classe != Classe::Objet && b.classe != Classe::Objet
+        a = a.classe != Classe::Objet && b.classe != Classe::Objet && !motifDeTextes(m.texte, a, b)
                 ? operationBinaire(m.texte, a, b)
                 : premiereSortie(appliquerBinaire(m.texte, a, b));
     }
@@ -3544,6 +3551,10 @@ std::vector<Valeur> Interpreteur::appliquerBinaire(const std::string& op, const 
             return appelerUtilisateur(def->methodes[methode], args, 1);
         }
         if (estEnumeration(a) || estEnumeration(b)) return {operationEnumeration(op, a, b)};
+    }
+    if (motifDeTextes(op, a, b)) {
+        std::vector<Valeur> motif = appelerVisible("pattern", {a}, 1);
+        if (!motif.empty()) return appliquerBinaire(op, motif[0], b);
     }
     return {operationBinaire(op, a, b)};
 }

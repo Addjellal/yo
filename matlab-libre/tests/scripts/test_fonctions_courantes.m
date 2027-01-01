@@ -153,6 +153,113 @@ assert(isequal(cplxpair([3 1+2i -1i 1-2i 1i]), [-1i 1i 1-2i 1+2i 3]));
 assert(isequal(size(cplxpair([1+1i 2; 1-1i 1])), [2 2]));
 refus(@() cplxpair([1+1i 2]), 'MATLAB:cplxpair:ComplexNumbersPaired');
 
+%% motifs de texte
+% Les exemples des pages de MathWorks.
+txt = ["String was introduced in R2016b."; "Pattern was added in R2020b."];
+assert(isequal(extract(txt, "R" + digitsPattern(4) + ("a" | "b")), ["R2016b"; "R2020b"]));
+txt = ["This" "is a" "1x6" "string" "array" "."];
+assert(isequal(contains(txt, lettersPattern), logical([1 1 1 1 1 0])));
+assert(isequal(startsWith(txt, lettersPattern), logical([1 1 0 1 1 0])));
+assert(isequal(matches(txt, lettersPattern), logical([1 0 0 1 1 0])));
+assert(isequal(count(txt, lettersPattern), [1 2 1 1 1 0]));
+assert(isequal(endsWith(["a1" "1a"], digitsPattern), [true false]));
+txt = ["1 fish" "[1,0,0] fish"];
+assert(isequal(replace(txt, digitsPattern, "#"), ["# fish" "[#,#,#] fish"]));
+assert(isequal(insertAfter(txt, digitsPattern, "!"), ["1! fish" "[1!,0!,0!] fish"]));
+assert(isequal(insertBefore(txt(1), lettersPattern, "a "), "1 a fish"));
+assert(isequal(erase(txt, "," | "]" | "["), ["1 fish" "100 fish"]));
+assert(isequal(extract("lazy", wildcardPattern), repmat("", 5, 1)));
+assert(isequal(extract("aa aba abaa a a123a a!?.a", "a" + wildcardPattern + "a"), ...
+               ["aa"; "aba"; "aba"; "a a"; "a123a"; "a!?.a"]));
+assert(isequal(extract("a,b;c", wildcardPattern(1, Inf, 'Except', "," | ";") + ...
+                       ("," | ";" | textBoundary("end"))), ["a,"; "b;"; "c"]));
+txt = "bb bab babab babaaabab";
+ab = "a" | "b";
+assert(replace(txt, "b" + asFewOfPattern(ab) + "b", "*") == "* * *ab *aaa*");
+assert(replace(txt, "b" + asFewOfPattern(ab, 3) + "b", "*") == "bb bab * *ab");
+assert(replace(txt, "b" + asFewOfPattern(ab, 3, 4) + "b", "*") == "bb bab * ba*ab");
+assert(replace(txt, "b" + asManyOfPattern(ab) + "b", "*") == "* * * *");
+assert(replace(txt, "b" + asManyOfPattern(ab, 3) + "b", "*") == "bb bab * *");
+assert(replace(txt, "b" + asManyOfPattern(ab, 3, 4) + "b", "*") == "bb bab * ba*ab");
+assert(contains("abc123", alphanumericsPattern + digitsPattern));
+assert(~contains("abc123", possessivePattern(alphanumericsPattern) + digitsPattern));
+assert(contains("abc", caseInsensitivePattern("ABC"), 'IgnoreCase', false));
+assert(~contains("ABC", caseSensitivePattern("abc"), 'IgnoreCase', true));
+assert(isequal(extract("foo foobar", "foo" + optionalPattern("bar")), ["foo"; "foobar"]));
+
+%% bornes des motifs
+txt = "123 abc .?! def 456";
+assert(replace(txt, digitBoundary, "|") == "|123| abc .?! def |456|");
+assert(isequal(extract(txt, digitBoundary("start") + wildcardPattern(1, inf) + ...
+                       digitBoundary("end")), ["123"; "456"]));
+assert(replace("123 abc .?!", ~digitBoundary, "|") == "1|2|3 |a|b|c| |.|?|!|");
+txt = "This is line one" + newline + "Here is line two";
+assert(isequal(extract(txt, lineBoundary + lettersPattern), ["This"; "Here"]));
+assert(isequal(extract(txt, ~lineBoundary + lettersPattern + ~lineBoundary), ...
+               ["his"; "is"; "line"; "on"; "ere"; "is"; "line"; "tw"]));
+txt = ["This text is first"; "Here is the second"];
+assert(isequal(extract(txt, ~textBoundary + lettersPattern + ~textBoundary), ...
+               ["his" "text" "is" "firs"; "ere" "is" "the" "secon"]));
+assert(replace("abc 123", lookAheadBoundary("b" | "2"), "|") == "a|bc 1|23");
+assert(replace("abc 123", ~lookAheadBoundary("b" | "2"), "|") == "|ab|c| |12|3|");
+assert(replace("abc 123", lookBehindBoundary("b" | "2"), "|") == "ab|c 12|3");
+assert(replace("un deux", whitespaceBoundary, "|") == "un| |deux");
+assert(replace("un 2", alphanumericBoundary("end"), "|") == "un| 2|");
+assert(isequal(strfind('Find the letters.', lettersPattern), [1:4 6:8 10:16]));
+assert(isequal(strfind('Find the letters.', letterBoundary + lettersPattern), [1 6 10]));
+
+%% motifs : expressions, noms, decoupage
+txt = "bat cat can car coat court CUT ct CAT-scan";
+e = 'c[aeiou]+t';
+assert(isequal(extract(txt, regexpPattern(e)), ["cat"; "coat"]));
+assert(isequal(extract(txt, regexpPattern(e) + whitespacePattern + lettersPattern), ...
+               ["cat can"; "coat court"]));
+assert(isequal(extract(txt, regexpPattern(e, 'IgnoreCase', true)), ["cat"; "coat"; "CUT"; "CAT"]));
+txt = "First Line" + newline + "Second Line";
+assert(count(txt, regexpPattern('.+')) == 1);
+assert(count(txt, regexpPattern('.+', DotExceptNewline=true)) == 2);
+assert(isequal(extract("Hello World", regexpPattern('. *', FreeSpacing=true)), "Hello World"));
+calcul = asManyOfPattern(digitsPattern | characterListPattern("+-*/="), 1);
+calcul = namedPattern(calcul);
+long = asManyOfPattern(calcul + whitespacePattern) + calcul;
+assert(isequal(extract("What is the answer to 1 + 1? Oh, I know! 1 + 1 = 2!", long), ...
+               ["1 + 1"; "1 + 1 = 2"]));
+vu = evalc('disp(long)');
+assert(contains(vu, 'asManyOfPattern(calcul + whitespacePattern) + calcul') && ...
+       contains(vu, 'calcul: asManyOfPattern(digitsPattern | characterListPattern("+-*/="),1)'));
+assert(contains(evalc('disp(maskedPattern(digitsPattern, "an") + "-")'), 'an + "-"'));
+assert(isequal(extract("a-b]c^", characterListPattern("-]^")), ["-"; "]"; "^"]));
+assert(isequal(extract("été 12" + char([1633 1634]), digitsPattern), "12" + char([1633 1634])));
+[morceaux, entre] = split("a1b22c", digitsPattern);
+assert(isequal(morceaux, ["a"; "b"; "c"]) && isequal(entre, ["1"; "22"]));
+assert(extractBefore("ab12c", digitsPattern) == "ab" && ...
+       strcmp(extractAfter('ab12c', digitsPattern), 'c'));
+assert(ismissing(extractBefore("ab", digitsPattern)));
+assert(isequal(extractBetween("a[1]b[22]", "[", characterListPattern("]")), ["1"; "22"]));
+assert(strcmp(eraseBetween('a<b>c', "<", pattern(">"), 'Boundaries', 'inclusive'), 'ac'));
+assert(replaceBetween("a<b>c", pattern("<"), ">", "x") == "a<x>c");
+assert(extract("All's well", 1) == "A");
+assert(isequal(extract({'a1'; 'b2'}, digitsPattern), {'1'; '2'}));
+assert(contains("a.c", pattern(".")) && ~contains("abc", pattern(["." "*"])));
+refus(@() ~digitsPattern, 'MATLAB:pattern:NegateNonBoundary');
+refus(@() digitsPattern(3, 2), 'MATLAB:pattern:InvalidRange');
+refus(@() extract(["a1"; "b"], digitsPattern), 'MATLAB:string:MustHaveSameNumberOfMatches');
+refus(@() [digitsPattern, "a"], 'MATLAB:pattern:Concatenation');
+
+%% versions et conversions de texte
+assert(~verLessThan('matlab', '8.4') && verLessThan('matlab', '99.1'));
+refus(@() verLessThan('inconnue', '1.0'), 'MATLAB:verLessThan:missingToolbox');
+ici = matlabRelease;
+assert(~isMATLABReleaseOlderThan("R2020a") && ~isMATLABReleaseOlderThan(ici.Release));
+assert(isMATLABReleaseOlderThan(ici.Release, "release", 1) && isMATLABReleaseOlderThan("R2099a"));
+refus(@() isMATLABReleaseOlderThan("20b"), 'MATLAB:isMATLABReleaseOlderThan:InvalidReleaseInput');
+assert(isStringScalar("Mercure") && ~isStringScalar('Mercure') && ~isStringScalar(["a" "b"]));
+[a, b, c] = convertCharsToStrings('volts', 3, {'x' 'y'});
+assert(isequal(a, "volts") && b == 3 && isequal(c, ["x" "y"]) && isstring(c));
+assert(isequal(convertCharsToStrings(['ab'; 'cd']), "acbd"));
+[a, b] = convertStringsToChars(["Venus" "Terre"], "Mars");
+assert(isequal(a, {'Venus', 'Terre'}) && strcmp(b, 'Mars') && ischar(b));
+
 disp('fonctions courantes : toutes les verifications passent');
 
 function refus(action, identifiant)

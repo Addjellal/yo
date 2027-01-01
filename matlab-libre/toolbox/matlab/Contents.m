@@ -76,6 +76,21 @@
 %   splitapply    - Applique une fonction groupe par groupe
 %   pivot         - Tableau croisé d'une table
 %
+% Motifs de texte
+%   pattern       - Motif de texte ; +, | et ~ les composent
+%   digitsPattern, lettersPattern, alphanumericsPattern, whitespacePattern,
+%   characterListPattern, wildcardPattern - Genres de caractères
+%   asManyOfPattern, asFewOfPattern, optionalPattern, possessivePattern,
+%   caseInsensitivePattern, caseSensitivePattern - Règles de recherche
+%   digitBoundary, letterBoundary, alphanumericBoundary, whitespaceBoundary,
+%   textBoundary, lineBoundary, lookAheadBoundary, lookBehindBoundary - Bornes
+%   regexpPattern, namedPattern, maskedPattern - Expression régulière, noms
+%   extract       - Parties d'un texte qui répondent à un motif
+%   isStringScalar, convertCharsToStrings, convertStringsToChars - Textes
+%
+% Versions
+%   verLessThan, isMATLABReleaseOlderThan, matlabRelease - Version suivie
+%
 % Fonctions mathématiques
 %   cart2pol, pol2cart, cart2sph, sph2cart - Changements de coordonnées
 %   sinpi, cospi  - Sinus et cosinus d'un multiple de pi
