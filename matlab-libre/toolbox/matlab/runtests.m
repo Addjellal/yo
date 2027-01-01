@@ -1,4 +1,4 @@
-function resultats = runtests(varargin)
+function [resultats, couverture] = runtests(varargin)
 %RUNTESTS Lance des tests et rend leurs résultats.
 %   RESULTATS = RUNTESTS lance les tests du dossier courant ;
 %   RUNTESTS(TESTS) ceux qu'on nomme : un dossier, un fichier, une classe
@@ -23,8 +23,21 @@ function resultats = runtests(varargin)
 %   niveau des messages de LOG à écrire (1). Strict=true fait échouer un
 %   test qui émet un avertissement ; Debug=true s'arrête à chaque échec,
 %   dans l'espace de travail du test, à l'invite « K>> » (DBCONT continue,
-%   DBQUIT abandonne). TESTRUNNER fait un lanceur à soi, avec d'autres
-%   greffons : rapports JUnit, TAP ou HTML.
+%   DBQUIT abandonne).
+%
+%   RUNTESTS(..., ReportCoverageFor=SOURCES) compte aussi ce que les tests
+%   font tourner de ces fichiers .m, ou de ceux de ces dossiers, et l'écrit
+%   dans un rapport HTML. [RESULTATS, COUVERTURE] = RUNTESTS(...) rend en
+%   outre cette mesure, un tableau de matlab.coverage.Result.
+%
+%   RUNTESTS(..., UseParallel="on") partage les tests entre les ouvriers du
+%   pool parallèle, que GCP ouvre au besoin ; "auto" fait de même, "off" les
+%   lance en série, ce que fait aussi Debug=true dans tous les cas. true et
+%   false valent "auto" et "off". Les résultats gardent l'ordre de la
+%   suite ; voir runInParallel de MATLAB.UNITTEST.TESTRUNNER.
+%
+%   TESTRUNNER fait un lanceur à soi, avec d'autres greffons : rapports
+%   JUnit, TAP ou HTML, couverture.
 %
 %   L'exécution s'écrit comme dans MATLAB (« Running Classe », un point par
 %   test, « Done Classe »), avec le diagnostic de chaque échec et le
@@ -37,7 +50,7 @@ function resultats = runtests(varargin)
 %
 %   Voir aussi TESTSUITE, TESTRUNNER, MATLAB.UNITTEST.TESTCASE, MATLAB.UNITTEST.TESTRESULT.
     [cibles, options] = separerArguments(varargin);
-    [options, affichage, strict, pauses] = separerOptions(options);
+    [options, affichage, strict, pauses, sources, parallele] = separerOptions(options);
     suite = matlab.unittest.internal.decouvrir('auto', cibles, options{:});
     lanceur = matlab.unittest.TestRunner.withDefaultPlugins(affichage{:});
     if strict
@@ -46,15 +59,30 @@ function resultats = runtests(varargin)
     if pauses
         addPlugin(lanceur, matlab.unittest.plugins.StopOnFailuresPlugin);
     end
-    resultats = run(lanceur, suite);
+    couverture = matlab.coverage.Result.empty(1, 0);
+    if ~isempty(sources)
+        mesure = matlab.unittest.plugins.codecoverage.CoverageResult;
+        formats = {matlab.unittest.plugins.codecoverage.CoverageReport, mesure};
+        addPlugin(lanceur, matlab.unittest.plugins.CodeCoveragePlugin.cadrePour(sources, formats));
+    end
+    if parallele && ~pauses
+        resultats = runInParallel(lanceur, suite);
+    else
+        resultats = run(lanceur, suite);
+    end
+    if ~isempty(sources)
+        couverture = mesure.Result;
+    end
 end
 
-function [suite, affichage, strict, pauses] = separerOptions(options)
+function [suite, affichage, strict, pauses, sources, parallele] = separerOptions(options)
 % Les options du lanceur ; les autres sont celles de la suite.
     suite = {};
     affichage = {};
     strict = false;
     pauses = false;
+    sources = [];
+    parallele = false;
     if mod(numel(options), 2) ~= 0
         error('MATLAB:InputParser:ParamMissingValue', 'Name-value arguments must come in pairs.');
     end
@@ -66,9 +94,25 @@ function [suite, affichage, strict, pauses] = separerOptions(options)
                 strict = logical(options{k + 1});
             case 'debug'
                 pauses = logical(options{k + 1});
+            case 'reportcoveragefor'
+                sources = options{k + 1};
+            case 'useparallel'
+                parallele = lireParallele(options{k + 1});
             otherwise
                 suite = [suite, options(k:k + 1)]; %#ok<AGROW>
         end
+    end
+end
+
+function oui = lireParallele(valeur)
+% "on", "auto", "off", ou, avant R2026b, un booléen.
+    if (islogical(valeur) || isnumeric(valeur)) && isscalar(valeur)
+        oui = logical(valeur);
+    elseif (ischar(valeur) || (isstring(valeur) && isscalar(valeur))) && ...
+            any(strcmpi(valeur, {'on', 'auto', 'off'}))
+        oui = ~strcmpi(valeur, 'off');
+    else
+        error('MatLibre:unittest:parallele', 'UseParallel must be "on", "off" or "auto".');
     end
 end
 

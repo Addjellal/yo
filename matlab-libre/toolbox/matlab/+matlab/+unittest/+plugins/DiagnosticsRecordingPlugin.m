@@ -1,4 +1,5 @@
-classdef DiagnosticsRecordingPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef DiagnosticsRecordingPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %DIAGNOSTICSRECORDINGPLUGIN Garde les diagnostics dans les résultats.
 %   P = matlab.unittest.plugins.DiagnosticsRecordingPlugin, que RUNTESTS
 %   ajoute de lui-même, range dans RESULTATS(k).Details.DiagnosticRecord un

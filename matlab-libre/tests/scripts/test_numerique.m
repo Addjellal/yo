@@ -267,6 +267,12 @@ assert(max(abs(ySansMotif(end, :) - yAvecMotif(end, :))) < 1e-12);
 solutionExacte = expm(matriceTridiagonale) * etatInitialTridiagonal;
 assert(max(abs(yAvecMotif(end, :)' - solutionExacte)) < 1e-7);
 
+%% ------------------------------------------- racine d'un nombre negatif
+% Exacte partout : la libc++ de macOS donnait à sqrt(-36) une partie réelle de
+% 3.7e-16, et verifyEqual de l'exemple SolverTest des pages y échouait.
+assert(isequal(sqrt(-36), 6i) && isequal(sqrt([-4 9 -1]), [2i 3 1i]), 'sqrt, négatif');
+assert(isequal(sqrt(-5 + 12i), 2 + 3i) && isequal(sqrt(-5 - 12i), 2 - 3i), 'sqrt, complexe');
+
 %% ------------------------------------------------- operations binaires
 % Un decalage perd les bits qui sortent de la largeur du type, et le
 % complement se prend dans cette meme largeur : sans cela, la saturation

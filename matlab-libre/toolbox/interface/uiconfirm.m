@@ -24,7 +24,7 @@ function choix = uiconfirm(f, message, titre, varargin)
 %                'CloseFcn', @(source, e) disp(e.SelectedOption));
 %      close(f)
 %
-%   Voir aussi UIALERT, UIFIGURE, QUESTDLG.
+%   Voir aussi UIALERT, UIPROGRESSDLG, UIFIGURE, QUESTDLG.
     narginchk(3, inf);
     o = matlibre_options_dialogue('uiconfirm', varargin, ...
         struct('Options', {{'OK', 'Cancel'}}, 'DefaultOption', [], ...

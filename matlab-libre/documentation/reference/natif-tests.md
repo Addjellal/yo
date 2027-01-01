@@ -217,6 +217,12 @@ MATLIBRE_COPIEROBJET  Copie superficielle d'un objet poignée.
     Voir aussi HANDLE, MATLAB.UNITTEST.TESTCASE.
 ```
 
+## `matlibre_couverture`
+
+```
+matlibre_couverture  Passages dans les lignes de fichiers .m (interne).
+```
+
 ## `matlibre_fixationsTest`
 
 ```

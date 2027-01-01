@@ -1,4 +1,5 @@
-classdef StopOnFailuresPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef StopOnFailuresPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %STOPONFAILURESPLUGIN Met en pause au premier échec d'un test.
 %   P = matlab.unittest.plugins.StopOnFailuresPlugin rend la main à
 %   l'invite « K>> », dans l'espace de travail du test, à chaque
@@ -6,7 +7,7 @@ classdef StopOnFailuresPlugin < matlab.unittest.plugins.TestRunnerPlugin
 %   n'attrape pas : on y lit et change ses variables. DBCONT continue,
 %   DBQUIT abandonne l'exécution. IncludingAssumptionFailures=true s'arrête
 %   aussi quand une hypothèse filtre un test. RUNTESTS(..., Debug=true)
-%   l'ajoute.
+%   l'ajoute. Il ne marche pas en parallèle.
 %
 %   Exemple :
 %      p = matlab.unittest.plugins.StopOnFailuresPlugin;
@@ -21,6 +22,13 @@ classdef StopOnFailuresPlugin < matlab.unittest.plugins.TestRunnerPlugin
             o = matlab.unittest.internal.optionsNommees(varargin, ...
                     {'IncludingAssumptionFailures', false});
             plugin.IncludeAssumptionFailures = logical(o.IncludingAssumptionFailures);
+        end
+    end
+    methods
+        function oui = supportsParallel(plugin) %#ok<MANU>
+            % « some plugins, such as StopOnFailuresPlugin, are not well
+            % suited for parallelization » : l'invite est chez l'appelant.
+            oui = false;
         end
     end
     methods (Hidden)

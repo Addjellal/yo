@@ -11,7 +11,15 @@ classdef (Sealed) TestRunner < handle
 %
 %   addPlugin(LANCEUR, GREFFON) ajoute un greffon de
 %   matlab.unittest.plugins ; RESULTATS = run(LANCEUR, SUITE) lance la
-%   suite. ArtifactsRootFolder est le dossier des fichiers qu'un greffon
+%   suite. RESULTATS = runInParallel(LANCEUR, SUITE) la partage en groupes
+%   qu'il donne aux ouvriers du pool que rend GCP, et rend les résultats
+%   dans l'ordre de la suite. Une classe peut se trouver dans plusieurs
+%   groupes, et sa mise en place se refaire dans chacun ; les tests ne
+%   doivent donc pas dépendre les uns des autres, ni écrire au même endroit.
+%   Les greffons doivent dériver de matlab.unittest.plugins.Parallelizable :
+%   tous ceux de MatLibre, sauf StopOnFailuresPlugin, le font.
+%
+%   ArtifactsRootFolder est le dossier des fichiers qu'un greffon
 %   écrit sans qu'on lui dise où ; PrebuiltFixtures, les fixations que le
 %   lanceur tient pour déjà installées : il ne les installe ni ne les
 %   démonte pour les classes qui les demandent par SharedTestFixtures.
@@ -68,29 +76,77 @@ classdef (Sealed) TestRunner < handle
             lanceur.Greffons{end + 1} = greffon;
         end
         function resultats = run(lanceur, suite)
-            suite = reshape(suite, 1, []);
-            s = matlab.unittest.internal.Session(suite, lanceur.Greffons);
-            for k = 1:numel(lanceur.PrebuiltFixtures)
-                s.Prefabriquees{k} = lanceur.PrebuiltFixtures(k);
-            end
+            resultats = lancerTout(lanceur, reshape(suite, 1, []), 0);
+        end
+        function resultats = runInParallel(lanceur, suite)
             for g = lanceur.Greffons
-                cadrePreparer(g{1}, s, lanceur);
+                if ~isa(g{1}, 'matlab.unittest.plugins.Parallelizable') || ...
+                        ~supportsParallel(g{1})
+                    error('MatLibre:unittest:paralleleNonPris', ...
+                          'The plugin ''%s'' does not support running tests in parallel.', ...
+                          class(g{1}));
+                end
             end
-            tous = 1:numel(suite);
-            % Même si la session s'interrompt (« dbquit », Ctrl-C).
-            menage = onCleanup(@() degager(s)); %#ok<NASGU>
-            if s.ArretErreurs
-                desarmer = onCleanup(@() matlibre_arretTest('erreurs', -1)); %#ok<NASGU>
-            end
-            try
-                etape(s, 'runSession', '', tous, @() lancerSession(s, tous));
-            catch err
-                finirTout(s);
-                rethrow(err);
-            end
-            resultats = s.resultats(tous);
+            pool = gcp;
+            resultats = lancerTout(lanceur, reshape(suite, 1, []), pool.NumWorkers);
         end
     end
+    methods (Static, Hidden)
+        function r = cadreGroupe(lanceur, suite, rangs, groupe, nombre)
+            % Sur un ouvrier : le groupe de tests SUITE, et ce que l'appelant
+            % doit en savoir.
+            s = matlab.unittest.internal.Session(suite, lanceur.Greffons);
+            s.Ouvrier = true;
+            s.Rangs = rangs;
+            s.Groupe = groupe;
+            s.NombreGroupes = nombre;
+            preparer(s, lanceur);
+            menage = onCleanup(@() degager(s)); %#ok<NASGU>
+            matlibre_copieAffichage('debut');
+            fatale = [];
+            try
+                etape(s, 'runTestSuite', '', 1:numel(suite), @() lancerSuite(s));
+            catch fatale
+            end
+            finirTout(s);
+            r = rapporter(s);
+            r.Texte = matlibre_copieAffichage('fin');
+            r.Fatale = fatale;
+        end
+    end
+end
+
+function preparer(s, lanceur)
+    for k = 1:numel(lanceur.PrebuiltFixtures)
+        s.Prefabriquees{k} = lanceur.PrebuiltFixtures(k);
+    end
+    for g = lanceur.Greffons
+        cadrePreparer(g{1}, s, lanceur);
+    end
+end
+
+function resultats = lancerTout(lanceur, suite, ouvriers)
+% La suite, en série si OUVRIERS est nul.
+    s = matlab.unittest.internal.Session(suite, lanceur.Greffons);
+    s.Parallele = ouvriers > 0 && ~isempty(suite);
+    preparer(s, lanceur);
+    tous = 1:numel(suite);
+    % Même si la session s'interrompt (« dbquit », Ctrl-C).
+    menage = onCleanup(@() degager(s)); %#ok<NASGU>
+    if s.ArretErreurs
+        desarmer = onCleanup(@() matlibre_arretTest('erreurs', -1)); %#ok<NASGU>
+    end
+    coeur = @() lancerSession(s, tous);
+    if s.Parallele
+        coeur = @() lancerGroupes(s, lanceur, ouvriers);
+    end
+    try
+        etape(s, 'runSession', '', tous, coeur);
+    catch err
+        finirTout(s);
+        rethrow(err);
+    end
+    resultats = s.resultats(tous);
 end
 
 function journal = ajouterAffichage(lanceur, arguments)
@@ -129,6 +185,81 @@ end
 function lancerSession(s, tous)
     etape(s, 'runTestSuite', '', tous, @() lancerSuite(s));
     etape(s, 'reportFinalizedSuite', '', tous, @() []);
+end
+
+function lancerGroupes(s, lanceur, ouvriers)
+% La suite partagée entre les ouvriers du pool. Chaque groupe s'affiche
+% d'un bloc quand il finit, sous l'en-tête que montre la page de
+% runInParallel.
+    bornes = partager(s.Suite, 3 * ouvriers);
+    nombre = numel(bornes) - 1;
+    s.NombreGroupes = nombre;
+    fprintf('Split tests into %d groups and running them on %d workers.\n', nombre, ouvriers);
+    suivant = 1;
+    numeros = [];
+    fatale = [];
+    % Pendant que des groupes tournent, le dossier courant est le leur.
+    depart = pwd;
+    chezSoi = exigeSonDossier(s);
+    while suivant <= nombre || ~isempty(s.Travaux)
+        while suivant <= nombre && numel(s.Travaux) < ouvriers
+            rangs = bornes(suivant) + 1:bornes(suivant + 1);
+            dossier = s.Suite(rangs(1)).BaseFolder;
+            if isempty(dossier) || ~isfolder(dossier)
+                dossier = depart;
+            end
+            s.Travaux{end + 1} = matlibre_lancerIsole( ...
+                dossier, @matlab.unittest.TestRunner.cadreGroupe, 1, lanceur, ...
+                s.Suite(rangs), rangs, suivant, nombre);
+            numeros(end + 1) = suivant; %#ok<AGROW>
+            suivant = suivant + 1;
+        end
+        k = matlibre_attendreTravail(s.Travaux);
+        r = fetchOutputs(s.Travaux{k});
+        s.Groupe = numeros(k);
+        s.Travaux(k) = [];
+        numeros(k) = [];
+        rangs = bornes(s.Groupe) + 1:bornes(s.Groupe + 1);
+        fprintf('----------------\nFinished Group %d\n----------------\n%s', s.Groupe, r.Texte);
+        if ~isempty(r.Fatale) && isempty(fatale)
+            % Une assertion fatale arrête tout : les groupes partis
+            % finissent, pour que leurs rangements passent.
+            fatale = r.Fatale;
+            suivant = nombre + 1;
+        end
+        if chezSoi
+            matlibre_dansDossier(depart, @() finirGroupe(s, rangs, r));
+        else
+            finirGroupe(s, rangs, r);
+        end
+    end
+    if ~isempty(fatale)
+        rethrow(fatale);
+    end
+end
+
+function finirGroupe(s, rangs, r)
+    recevoir(s, rangs, r);
+    etape(s, 'reportFinalizedSuite', '', rangs, @() []);
+end
+
+function bornes = partager(suite, voulus)
+% Des groupes de tests qui se suivent, à peu près égaux, le K-ième allant de
+% BORNES(K) + 1 à BORNES(K + 1). Une limite qui tombe près d'un changement
+% de classe s'y cale, pour ne pas refaire une mise en place.
+    n = numel(suite);
+    nombre = min(n, voulus);
+    taille = n / nombre;
+    bornes = round((0:nombre) * taille);
+    cles = arrayfun(@(t) [cleDeGroupe(t) ' ' t.CleClasse], suite, 'UniformOutput', false);
+    changements = find(~strcmp(cles(1:end - 1), cles(2:end)));
+    for k = 2:nombre
+        [ecart, ou] = min(abs(changements - bornes(k)));
+        if ~isempty(ecart) && ecart <= taille / 3
+            bornes(k) = changements(ou);
+        end
+    end
+    bornes = unique(bornes);
 end
 
 function lancerSuite(s)
@@ -381,7 +512,7 @@ function lancerInstance(s, indices, nomClasse, nomInstance)
 % rangements.
     info = matlibre_methodesTest(nomClasse);
     entrees = matlibre_parametresTest(nomClasse).Entrees;
-    classe = preparer(s.Suite(indices(1)), info, entrees);
+    classe = etapesDe(s.Suite(indices(1)), info, entrees);
     fatale = [];
     s.Arret = false;
     s.ErreurObjet = [];
@@ -423,6 +554,9 @@ function lancerInstance(s, indices, nomClasse, nomInstance)
                         (isempty(classe.TestClassTeardown) && ...
                          isempty(s.Modele.CadreDemontages)))
                     finaliser(s, i);
+                end
+                if s.Ouvrier
+                    matlibre_cederDossier;
                 end
             end
         catch err
@@ -477,7 +611,7 @@ function modele = creerModele(s, nomClasse, nomInstance)
     end
 end
 
-function etapes = preparer(t, info, entrees)
+function etapes = etapesDe(t, info, entrees)
 % Ce que le lanceur appelle autour du test T, dans l'ordre : pour chaque
 % étape, une cellule de {cible, arguments} ; la cible est le nom d'une
 % méthode, ou une poignée pour un test écrit en fonctions, ou un script.
@@ -543,7 +677,7 @@ function lancerTest(s, i, info, entrees, debut)
     else
         tc = etape(s, 'createTestMethodInstance', t.Name, i, @() creerInstance(s, t));
         s.Courant = tc;
-        etapes = preparer(t, info, entrees);
+        etapes = etapesDe(t, info, entrees);
         s.Continuer = true;
         try
             etape(s, 'setupTestMethod', t.Name, i, ...
@@ -610,7 +744,7 @@ function ranger(s, tc, genre, actions)
 end
 
 function executer(s, tc, genre, actions, toutes)
-% Appelle les ACTIONS d'une étape sur TC (voir preparer) ; la première qui
+% Appelle les ACTIONS d'une étape sur TC (voir etapesDe) ; la première qui
 % s'arrête (assertion, hypothèse, erreur) arrête les suivantes, sauf si
 % TOUTES (les rangements).
     fatale = [];

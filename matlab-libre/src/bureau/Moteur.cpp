@@ -473,6 +473,14 @@ void Moteur::demarrer() {
         viderGestes(nullptr);
         publierFiguresBornee();
     };
+    it_->crochetMontrerFigures = [this](Interpreteur&) { publierFigures(); };
+    it_->crochetFocus = [this](Interpreteur&, int figure, int controle) {
+        publierFigures();   // la fenêtre connaît alors le composant
+        emit focusDemande(figure, controle);
+    };
+    it_->crochetProgres = [this](Interpreteur&, int figure, int controle, const Controle* c) {
+        return suivreProgres(figure, controle, c);
+    };
     it_->crochetAttenteInterface = [this](Interpreteur&, const std::function<bool()>& fini,
                                           double delai) { attendreInterface(fini, delai); };
     // Une boite modale : la fenetre l'ouvre, ce fil attend sa reponse.
@@ -1592,6 +1600,11 @@ void Moteur::deposerEvenementControle(const EvenementControle& e) {
     const std::pair<int, int> cle{e.figure, e.action == "scroll" ? -1 - e.controle
                                                                   : e.controle};
     auto geste = std::make_shared<EvenementControle>(e);
+    const bool annule = e.action == "cancel";
+    if (annule) {
+        std::lock_guard<std::mutex> garde(verrouProgres_);
+        annulations_.insert({e.figure, e.controle});
+    }
     {
         std::lock_guard<std::mutex> garde(verrouGestes_);
         auto attend = passages_.find(cle);
@@ -1603,7 +1616,7 @@ void Moteur::deposerEvenementControle(const EvenementControle& e) {
         if (e.enCours) passages_[cle] = geste;
         else if (attend != passages_.end()) passages_.erase(attend);
     }
-    deposerGeste([this, cle, geste] {
+    deposerGeste([this, cle, geste, annule] {
         EvenementControle dernier;
         {
             std::lock_guard<std::mutex> garde(verrouGestes_);
@@ -1612,7 +1625,36 @@ void Moteur::deposerEvenementControle(const EvenementControle& e) {
             if (attend != passages_.end() && attend->second == geste) passages_.erase(attend);
         }
         appliquerEvenementControle(dernier);
+        if (annule) {
+            std::lock_guard<std::mutex> garde(verrouProgres_);
+            annulations_.erase(cle);
+        }
     });
+}
+
+bool Moteur::suivreProgres(int figure, int controle, const Controle* boite) {
+    bool prevenir = false, annule = false;
+    {
+        std::lock_guard<std::mutex> garde(verrouProgres_);
+        if (boite) {
+            prevenir = progres_.empty();
+            progres_[{figure, controle}] = *boite;
+        }
+        annule = annulations_.count({figure, controle}) > 0;
+    }
+    if (prevenir) emit progresChange();
+    return annule;
+}
+
+std::vector<std::pair<int, Controle>> Moteur::prendreProgres() {
+    std::map<std::pair<int, int>, Controle> changees;
+    {
+        std::lock_guard<std::mutex> garde(verrouProgres_);
+        changees.swap(progres_);
+    }
+    std::vector<std::pair<int, Controle>> sortie;
+    for (auto& kv : changees) sortie.push_back({kv.first.first, std::move(kv.second)});
+    return sortie;
 }
 
 bool Moteur::viderGestes(const std::function<bool()>& arret) {

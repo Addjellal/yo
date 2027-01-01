@@ -640,7 +640,7 @@ enum class GenreControle {
     AppInterrupteur, AppRadio, AppBoutonBascule, AppGrille, AppOnglets,
     AppOnglet, AppAxes, AppJauge, AppVoyant, AppTableau, AppArbre, AppNoeud,
     AppDate, AppMolette, AppSelecteur, AppMenu, AppContexte, AppImage, AppLien,
-    AppBarre, AppOutil, AppOutilBascule, AppDialogue
+    AppBarre, AppOutil, AppOutilBascule, AppDialogue, AppCouleur
 };
 
 // Une ligne ou une colonne d'un « uigridlayout » : une part de la place
@@ -675,6 +675,10 @@ struct ColonneTableau {
     std::string format;
     std::vector<std::string> choix;   // les éléments d'un menu
     bool modifiable = false;
+    bool triable = false;   // ColumnSortable, et des données d'une seule sorte
+    // Triée, puis corrigée en données de deux sortes : ses flèches restent,
+    // et ne font plus que rendre l'ordre de Data.
+    bool melangee = false;
     // 'a' (auto), 'f' (fit), 'x' (une part de la place libre), 'p' (pixels).
     char largeur = 'a';
     double taille = 0;
@@ -766,6 +770,12 @@ struct DonneesApp {
     // numéros, ou la ligne et la colonne de chaque case.
     std::string typeSelection = "cell";
     bool rayures = true;                 // RowStriping
+    // Ce que l'utilisateur a trié et déplacé : pour chaque ligne et chaque
+    // colonne de l'écran, son rang dans Data ; vides, l'ordre de Data.
+    std::vector<int> ordreLignes, ordreColonnes;
+    int colonneTriee = 0;                // son rang dans Data, 0 sans tri
+    bool triDescendant = false;
+    bool deplacable = false;             // ColumnRearrangeable
     std::vector<std::string> fondsLignes;   // BackgroundColor, en '#RRGGBB'
     // Les styles d'un tableau, d'un arbre ou d'une liste, dans l'ordre où ils
     // ont été posés : le dernier l'emporte.
@@ -794,6 +804,9 @@ struct DonneesApp {
     std::vector<std::string> message;
     int boutonDefaut = 1, boutonAnnuler = 1;
     bool modale = true;
+    // Celle d'uiprogressdlg : sa fraction est dans « valeur », CancelText dans
+    // « chaine ». Cancelable, CancelRequested, Indeterminate, ShowPercentage.
+    bool annulable = false, annulation = false, indetermine = false, pourcentage = false;
 };
 
 // Un uicontrol, un uipanel ou un uibuttongroup. Rien que des données

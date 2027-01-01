@@ -111,11 +111,22 @@ FONCTION(fnSign) {
                           [](double x) { return (double)((x > 0) - (x < 0)); })};
 }
 
+// La racine de la bibliothèque C, exacte sur les carrés parfaits. « std::sqrt »
+// de la libc++ (macOS) passe par la forme polaire : sqrt(-36) y gagne une
+// partie réelle de 3.7e-16.
+static cplx racineComplexe(const cplx& z) {
+    __extension__ _Complex double w;
+    __real__ w = z.real();
+    __imag__ w = z.imag();
+    w = __builtin_csqrt(w);
+    return {__real__ w, __imag__ w};
+}
+
 FONCTION(fnSqrt) {
     INUTILISE
     exigerArguments(args, 1, 1, "sqrt");
     return {elementaire(args[0], [](double x) { return std::sqrt(x); },
-                        [](const cplx& z) { return std::sqrt(z); }, negatif)};
+                        racineComplexe, negatif)};
 }
 FONCTION(fnExp) {
     INUTILISE

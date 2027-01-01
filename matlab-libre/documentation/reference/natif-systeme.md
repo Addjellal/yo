@@ -356,7 +356,9 @@ FILESEP  Séparateur de chemin du système : « / » ou « \ ».
 ```
 FULLFILE  Assemble un chemin avec le bon séparateur.
     FULLFILE(A,B,...) colle les morceaux avec « / » ou « \ » selon le
-    système, sans jamais en doubler un.
+    système, sans jamais en doubler un, sauf au début. Un « . » au milieu
+    s'efface, « .. » reste. Une cellule ou un tableau de chaînes donne un
+    chemin par élément ; ceux qui ont plusieurs éléments ont la même taille.
 
     Syntaxe
        chemin = fullfile(a,b,...)
@@ -365,6 +367,7 @@ FULLFILE  Assemble un chemin avec le bon séparateur.
        fullfile('dossier', 'fichier.txt')
        fullfile(tempdir, 'essai.mat')
        fullfile('a', 'b', 'c.m')
+       fullfile('a', {'b.m', 'c.m'})
 
     Voir aussi FILEPARTS, FILESEP, PATHSEP, EXIST.
 ```

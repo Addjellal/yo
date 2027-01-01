@@ -1,4 +1,5 @@
-classdef TAPPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef TAPPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %TAPPLUGIN Écrit les résultats des tests au format TAP.
 %   P = matlab.unittest.plugins.TAPPlugin.producingVersion13 écrit une
 %   ligne « ok » ou « not ok » par test, au format Test Anything Protocol
@@ -48,11 +49,32 @@ classdef TAPPlugin < matlab.unittest.plugins.TestRunnerPlugin
                 ecrire(s, plugin.Flux, 'TAP version 13\n');
             end
             ecrire(s, plugin.Flux, '1..%d\n', numel(s.Suite));
-            runSession@matlab.unittest.plugins.TestRunnerPlugin(plugin, pluginData);
+            arret = [];
+            try
+                runSession@matlab.unittest.plugins.TestRunnerPlugin(plugin, pluginData);
+            catch arret
+                % Une assertion fatale : le fichier dit ce qui a tourné.
+            end
+            if s.Parallele
+                % Les groupes finissent dans le désordre, TAP se lit dans
+                % l'ordre de la suite.
+                for i = find(s.Fini)
+                    dire(plugin, s, i);
+                end
+            end
+            if ~isempty(arret)
+                rethrow(arret);
+            end
         end
         function reportFinalizedResult(plugin, pluginData)
-            s = pluginData.CadreSession;
-            i = pluginData.Index;
+            if ~pluginData.CadreSession.Ouvrier
+                dire(plugin, pluginData.CadreSession, pluginData.Index);
+            end
+            reportFinalizedResult@matlab.unittest.plugins.TestRunnerPlugin(plugin, pluginData);
+        end
+    end
+    methods (Access = private)
+        function dire(plugin, s, i)
             etat = 'ok';
             fin = '';
             if s.Echoue(i)
@@ -79,10 +101,15 @@ classdef TAPPlugin < matlab.unittest.plugins.TestRunnerPlugin
                 print(plugin.Flux, '%s', sprintf('%s\n', lignes{:}));
             end
             plugin.Entrees{i} = {};
-            reportFinalizedResult@matlab.unittest.plugins.TestRunnerPlugin(plugin, pluginData);
         end
     end
     methods (Hidden)
+        function donnees = cadreRapporter(plugin)
+            donnees = plugin.Entrees;
+        end
+        function cadreReprendre(plugin, rangs, donnees)
+            plugin.Entrees(rangs) = donnees;
+        end
         function cadrePreparer(plugin, session, ~)
             session.VeutReussites = session.VeutReussites || plugin.IncludePassingDiagnostics;
             session.NiveauJournal = max(session.NiveauJournal, double(plugin.LoggingLevel));

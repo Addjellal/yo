@@ -587,7 +587,8 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
     // Le constructeur est un cadre d'execution comme un autre : sans cela,
     // ses instructions ecrasaient la ligne courante de l'appelant, et le
     // message d'erreur nommait la mauvaise.
-    GardeCadre cadre(it, f->nom, f->fichier);
+    GardeCadre cadre(it, nomDansLaPile(*f), f->fichier);
+    if (it.profil.actif) it.profil.compterFonction(f->fichier, f->unite);
     try {
         if (declarees) it.lierArguments(*f, args);
         it.executerBloc(f->corps);

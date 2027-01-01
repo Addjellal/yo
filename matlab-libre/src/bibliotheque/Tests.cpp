@@ -538,6 +538,57 @@ FONCTION(fnArretTest) {
     return {Valeur::scalaire(avant)};
 }
 
+// N = matlibre_couverture('debut', FICHIERS) compte les passages dans une
+// cellule de fichiers .m ; MESURES = matlibre_couverture('fin', N) rend, pour
+// chacun, une structure : Fichier, son chemin, Statements et Functions, une
+// ligne par unité (première ligne, première colonne, dernière ligne, dernière
+// colonne, passages), les colonnes en unités UTF-16, Names, les noms des
+// fonctions, et Ends, la dernière ligne de leurs corps. Interne à CodeCoveragePlugin.
+FONCTION(fnCouverture) {
+    INUTILISE
+    exigerArguments(args, 2, 2, "matlibre_couverture");
+    if (args[0].versTexte() == "debut") {
+        if (args[1].classe != Classe::Cellule)
+            erreur("MatLibre:matlibre_couverture:fichiers", "Expected a cell array of files.");
+        std::vector<std::string> chemins;
+        for (const Valeur& c : args[1].cellules) chemins.push_back(c.versTexte());
+        return {Valeur::scalaire((double)it.profil.ouvrirMesure(chemins))};
+    }
+    const Profil::Mesure m = it.profil.fermerMesure((int)args[1].scal());
+    std::vector<Valeur> mesures;
+    for (std::size_t f = 0; f < m.fichiers.size(); ++f) {
+        const auto& unites = m.fichiers[f]->unites;
+        std::vector<std::size_t> rangs[2];   // les instructions, les fonctions
+        for (std::size_t k = 0; k < unites.size(); ++k)
+            rangs[unites[k].fonction.empty() ? 0 : 1].push_back(k);
+        Valeur tables[2];
+        std::vector<Valeur> noms;
+        std::vector<double> fins;
+        for (int t = 0; t < 2; ++t) {
+            const std::size_t n = rangs[t].size();
+            tables[t] = Valeur::matrice((int)n, 5);
+            for (std::size_t j = 0; j < n; ++j) {
+                const std::size_t k = rangs[t][j];
+                const UniteCouverte& u = unites[k];
+                const double ligne[] = {(double)u.ligne, (double)u.colonne, (double)u.ligneFin,
+                                        (double)u.colonneFin, (double)m.avant[f][k]};
+                for (std::size_t c = 0; c < 5; ++c) tables[t].re[c * n + j] = ligne[c];
+                if (t == 0) continue;
+                noms.push_back(Valeur::texte(u.fonction));
+                fins.push_back((double)u.ligneCorps);
+            }
+        }
+        Valeur s = Valeur::structureVide();
+        s.poserChamp("Fichier", Valeur::texte(m.fichiers[f]->chemin));
+        s.poserChamp("Statements", tables[0]);
+        s.poserChamp("Functions", tables[1]);
+        s.poserChamp("Names", Valeur::celluleLigne(noms));
+        s.poserChamp("Ends", Valeur::colonne(fins));
+        mesures.push_back(std::move(s));
+    }
+    return {Valeur::celluleLigne(mesures)};
+}
+
 // matlibre_lieuMethode(classe, nom) : où vit la fonction NOM vue depuis la
 // classe de test CLASSE — {fichier, nom affiché}. Une méthode de la classe
 // ou d'une superclasse se nomme « Classe.methode » et vit dans le fichier
@@ -623,6 +674,8 @@ void enregistrerTests(Interpreteur& it) {
                    "matlibre_copieAffichage  Copie de ce qui s'affiche.");
     it.enregistrer("matlibre_avertissements", fnAvertissements, "tests",
                    "matlibre_avertissements  Avertissements emis pendant une verification.");
+    it.enregistrer("matlibre_couverture", fnCouverture, "tests",
+                   "matlibre_couverture  Passages dans les lignes de fichiers .m (interne).");
     it.enregistrer("matlibre_lieuMethode", fnLieuMethode, "tests",
                    "matlibre_lieuMethode  Fichier et nom d'une methode, vue d'une classe.");
     it.enregistrer("matlibre_copierObjet", fnCopierObjet, "tests",
