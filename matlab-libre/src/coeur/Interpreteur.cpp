@@ -1325,6 +1325,13 @@ Valeur Interpreteur::concatenerObjets(const std::vector<std::vector<Valeur>>& en
                 if (estMissing(v)) v = manquantComme(v, *modele);
     }
     const auto& rangees = converties.empty() ? entrees : converties;
+    // Sans objet, la concaténation ordinaire, à qui les textes vides donnent
+    // leur classe.
+    const bool unObjet = std::any_of(rangees.begin(), rangees.end(), [](const auto& r) {
+        return std::any_of(r.begin(), r.end(),
+                           [](const Valeur& v) { return v.classe == Classe::Objet; });
+    });
+    if (!unObjet) return concatenerRangees(rangees);
     auto methodeUtile = [&](const std::vector<Valeur>& liste,
                             const std::string& methode) -> std::shared_ptr<DefinitionClasse> {
         for (const auto& v : liste) {
@@ -2438,8 +2445,12 @@ static std::vector<std::string> nomsDesVariables(const std::vector<NoeudPtr>& ar
     return noms;
 }
 
+// « [] or '' […] these operators attempt to delete elements » (page « Sliced
+// Variables ») : « s(10) = '' » retire un caractère comme « s(10) = [] ».
 static bool estSuppression(const NoeudPtr& valeur) {
-    return valeur && valeur->type == TypeN::Matrice && valeur->rangees.empty();
+    if (!valeur) return false;
+    return (valeur->type == TypeN::Matrice && valeur->rangees.empty()) ||
+           (valeur->type == TypeN::Litteral && valeur->texte.empty());
 }
 
 // « [s(2:3).champ] = deal(...) » : une cible par élément désigné, chacune
