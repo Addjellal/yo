@@ -1819,6 +1819,12 @@ static cplx scalaireComplexe(const Valeur& v) {
     return cplx(v.scal(), v.im.empty() ? 0.0 : v.im[0] + 0.0);
 }
 
+// Une valeur propre nulle sort du calcul à +-1e-16. Le signe moins n'y est que
+// de l'arrondi, et rendrait complexe la racine d'une covariance singulière.
+static bool nulleNegative(const cplx& l, double arrondi) {
+    return l.imag() == 0 && l.real() < 0 && -l.real() <= arrondi;
+}
+
 // b^e pour une valeur propre : réel tant que le résultat l'est.
 static cplx puissancePropre(cplx b, cplx e) {
     if (b == cplx(0, 0)) {
@@ -2202,7 +2208,9 @@ static bool schurCoupe(const Valeur& a, SchurCoupe& s) {
     for (int i = 0; i < n; ++i) {
         cplx& l = s.t(i, i);
         if (l.imag() == 0) l = l.real();   // sans le signe d'un zéro
-        s.singuliere = s.singuliere || std::abs(l) <= (exacte ? 0.0 : n * PRECISION * norme);
+        const double arrondi = exacte ? 0.0 : n * PRECISION * norme;
+        if (conjuguees && nulleNegative(l, arrondi)) l = -l.real();
+        s.singuliere = s.singuliere || std::abs(l) <= arrondi;
     }
     s.tour = exacte ? std::vector<int>((std::size_t)n, 0) : choisirCotes(s.t, conjuguees);
     s.reelle = reelle;
@@ -2316,15 +2324,16 @@ Valeur puissanceMatrice(const Valeur& base, const Valeur& p) {
         if (!(condition < 1e12)) return classeCommune(matriceNaN((int)n), base, p);
         // L'arrondi déplace une valeur propre de CONDITION fois sa taille au
         // plus (Bauer et Fike) : si près de l'axe réel négatif, elle y est.
-        const double pres = hermitienne || estTriangulaire(a)
-                                ? 0.0
-                                : (double)n * PRECISION * condition * ecartMaximal(a) * (double)n;
+        const double norme = hermitienne ? ecartMaximal(d) : ecartMaximal(a) * (double)n;
+        const double pres =
+            estTriangulaire(a) ? 0.0 : (double)n * PRECISION * condition * norme;
         // Une matrice réelle sans valeur propre négative a une puissance réelle.
         bool reelle = !a.estComplexe() && e.imag() == 0;
         std::vector<cplx> z(n);
         for (std::size_t k = 0; k < n; ++k) {
             const std::size_t i = k + k * n;
-            const cplx l(d.re[i], d.im.empty() ? 0.0 : d.im[i] + 0.0);
+            cplx l(d.re[i], d.im.empty() ? 0.0 : d.im[i] + 0.0);
+            if (nulleNegative(l, pres)) l = -l.real();
             z[k] = puissancePropre(l, e);
             if (l.real() >= 0 || std::fabs(l.imag()) > pres) continue;
             reelle = reelle && !std::isfinite(e.real());
@@ -2392,7 +2401,11 @@ static Valeur fonctionHermitienne(const Valeur& a, cplx (*f)(const cplx&)) {
     valeursPropres(a, d, &v);
     const std::size_t n = (std::size_t)a.nlignes();
     std::vector<cplx> z(n);
-    for (std::size_t k = 0; k < n; ++k) z[k] = f(d.re[k + k * n]);
+    const double arrondi = estTriangulaire(a) ? 0.0 : (double)n * PRECISION * ecartMaximal(d);
+    for (std::size_t k = 0; k < n; ++k) {
+        const double l = d.re[k + k * n];
+        z[k] = f(nulleNegative(l, arrondi) ? -l : l);
+    }
     return recomposer(v, z, true);
 }
 

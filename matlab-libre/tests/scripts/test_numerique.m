@@ -117,7 +117,13 @@ assert(all(all(isnan([0 1; 0 0] ^ 0.5))), 'singuliere et defective');
 assert(isequal(sqrtm(zeros(2)), zeros(2)) && isequal(sqrtm([1 0; 0 0]), [1 0; 0 0]));
 assert(pres(sqrtm([1 1; 0 0]), [1 1; 0 0]));
 covariance = [4 2; 2 1];
-assert(norm(real(sqrtm(covariance)) - covariance / sqrt(5)) < 1e-7);
+assert(isreal(sqrtm(covariance)) && norm(sqrtm(covariance) - covariance / sqrt(5)) < 1e-7);
+% Ses valeurs propres nulles sortent à +-1e-16 : le signe moins, qui n'est que
+% de l'arrondi, la rendait complexe. D'une matrice diagonale, c'est une donnée.
+covariance = [1 2 3 4; 2 1 0 1]' * [1 2 3 4; 2 1 0 1];
+R = sqrtm(covariance);
+assert(isreal(R) && isreal(covariance^0.5) && norm(R*R - covariance) < 1e-12 * norm(covariance));
+assert(pres(sqrtm(diag([4 -1e-20])), diag([2 1e-10i])));
 assert(all(all(isnan(sqrtm([0 1; 0 0])))), 'cette matrice n''a pas de racine');
 assert(pres(sqrtm([4 1; 0 4]), [2 0.25; 0 2]) && pres(sqrtm([-1 1; 0 -1]), [1i -0.5i; 0 1i]));
 assert(pres(logm([-1 1; 0 -1]), [1i*pi -1; 0 1i*pi]), 'logm, defective et negative');
