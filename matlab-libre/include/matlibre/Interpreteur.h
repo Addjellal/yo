@@ -794,6 +794,9 @@ struct GardeCadre {
 // ou celui du fichier pour un script.
 std::string nomCourt(const std::string& nom, const std::string& fichier);
 
+// Le nom d'une fonction avec celles qui la contiennent : « hote/imbriquee ».
+std::string nomDansLaPile(const FonctionUtilisateur& f);
+
 // Crochets posés par la bibliothèque graphique : ils donnent aux poignées
 // de figure et d'axes leurs propriétés — « ax.XTick », « f.Name ». Rendent
 // vrai quand la propriété leur appartient.

@@ -223,6 +223,9 @@ struct FonctionUtilisateur {
     std::vector<std::string> sorties;
     NoeudPtr corps;
     std::string fichier;
+    // Pour une fonction imbriquée, celle qui la contient, avec les siennes :
+    // « hote », ou « hote/milieu ».
+    std::string englobante;
     std::string aide;  // bloc de commentaires d'en-tête
     // Nom de la classe propriétaire quand la fonction est une méthode : à
     // l'intérieur d'une méthode, l'indexation d'un objet de cette classe

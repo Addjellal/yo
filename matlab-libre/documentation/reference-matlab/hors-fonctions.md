@@ -502,6 +502,13 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   ensemble (« explicitly referenced by the nested function ») : un nom lu
   par `eval` seulement n'en est pas. Si l'une de ces variables tient la
   poignée elle-même, le tout reste en mémoire (pas de ramasse-cycles).
+  Dans la pile et les messages, une imbriquée de la fonction principale se
+  nomme `principale/imbriquee` : c'est ce qu'affiche MATLAB dans un message
+  d'erreur recopié sur MATLAB Answers (« Error in nesty/nestmini (line 5) »,
+  question 367901) ; les pages de référence n'en montrent pas. Celle d'une
+  fonction locale, `fichier>locale/imbriquee`, et une imbriquée dans une
+  autre, `principale/milieu/fond`, prolongent cette forme : c'est un choix
+  d'ici.
 - **`findobj` sur des objets poignées** rend une colonne, comme l'exemple
   de la page ; `-and` lie plus fort que `-or`, et `-xor` compte ici comme
   `-or`.

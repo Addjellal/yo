@@ -130,6 +130,26 @@ assert(strcmp(m, 'reste 3') && strcmp(id, 'a:b'));
 [m, id] = messageDe(@() assert(false, 'Product is type %s, not double.', 'single'));
 assert(strcmp(m, 'Product is type single, not double.') && ~strcmp(id, 'a:b'));
 
+% Le nom d'une fonction imbriquée dans la pile : MATLAB affiche « Error in
+% nesty/nestmini (line 5) » (MATLAB Answers 367901).
+dossierImbriquees = fullfile(fileparts(mfilename('fullpath')), 'imbriquees');
+addpath(dossierImbriquees);
+try
+    pileImbriquee('principale')
+catch e
+end
+assert(isequal({e.stack(1:2).name}, {'pileImbriquee/dedans', 'pileImbriquee'}), ...
+       'une imbriquée de la fonction principale');
+assert(contains(getReport(e), 'Error using pileImbriquee/dedans (line 10)'), 'et son rapport');
+try
+    pileImbriquee('locale')
+catch e
+end
+assert(isequal({e.stack(1:4).name}, {'pileImbriquee>locale/milieu/fond', ...
+       'pileImbriquee>locale/milieu', 'pileImbriquee>locale', 'pileImbriquee'}), ...
+       'une imbriquée d''une fonction locale');
+rmpath(dossierImbriquees);
+
 disp('exceptions : tout est bon');
 
 function [noms, lignes, rapport] = pileDe(relance)

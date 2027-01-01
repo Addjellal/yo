@@ -51,6 +51,7 @@ static void propagerVoisines(
         // Une imbriquée appelée d'ailleurs, par sa poignée, doit dire de quel
         // fichier elle vient : MFILENAME y répondait par celui de l'appelant.
         if (kv.second->fichier.empty()) kv.second->fichier = f->fichier;
+        kv.second->englobante = nomDansLaPile(*f);
         propagerVoisines(kv.second, voisines);
     }
 }
@@ -135,9 +136,14 @@ std::string nomCourt(const std::string& nom, const std::string& fichier) {
     }
     // Un script, ou l'enveloppe posee autour : c'est le fichier qui nomme.
     if (nom.empty() || nom[0] == '<') return base;
-    // Une sous-fonction se nomme « fichier>fonction », comme sous MATLAB.
-    if (!base.empty() && base != nom) return base + ">" + nom;
+    // Une sous-fonction se nomme « fichier>fonction », comme sous MATLAB ; une
+    // imbriquée de la fonction principale, « principale/imbriquee ».
+    if (!base.empty() && base != nom.substr(0, nom.find('/'))) return base + ">" + nom;
     return nom;
+}
+
+std::string nomDansLaPile(const FonctionUtilisateur& f) {
+    return f.englobante.empty() ? f.nom : f.englobante + "/" + f.nom;
 }
 
 // Les méthodes de MException, qui n'a pas de classdef où les lire :
@@ -2147,7 +2153,8 @@ std::vector<Valeur> Interpreteur::executerFonction(
     nomsArgumentsAppel_.clear();
     GardePortee garde(*this, std::move(portee));   // seule à la tenir
     // Une méthode se nomme sans son fichier, celui de la classe.
-    GardeCadre cadre(*this, f->nom, f->classeProprietaire.empty() ? f->fichier : std::string());
+    GardeCadre cadre(*this, nomDansLaPile(*f),
+                     f->classeProprietaire.empty() ? f->fichier : std::string());
     if (profil.actif) {
         profil.entrerAppel(f->nom);
         profil.compterFonction(f->fichier, f->unite);
