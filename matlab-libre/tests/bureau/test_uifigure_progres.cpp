@@ -119,7 +119,16 @@ int main(int argc, char** argv) {
     b.verifier(b.ecrit("<valide 0>"), "et le programme le sait");
 
     // --- le clavier ----------------------------------------------------------------
-    b.envoyer("d = uiprogressdlg(f, 'Cancelable', 'on');");
+    b.envoyer("d = uiprogressdlg(f);");
+    b.verifier(Banc::attendre([&] { return boite() && b.libre(); }), "une boite sans bouton");
+    if (!boite()) return 1;
+    Banc::touche(boite(), Qt::Key_Escape);
+    Banc::touche(boite(), Qt::Key_Return);
+    b.envoyer("d.Cancelable = 'on'; fprintf('<libre %d>\\n', d.CancelRequested);");
+    b.verifier(b.ecrit("<libre 0>") && Banc::attendre([&] {
+                   return !annuler()->isHidden() && annuler()->isEnabled();
+               }), "sans Cancelable, le clavier ne demande rien, et le bouton reste neuf");
+    b.envoyer("close(d); d = uiprogressdlg(f, 'Cancelable', 'on');");
     b.verifier(Banc::attendre([&] { return boite() && b.libre(); }), "une derniere boite");
     if (boite()) Banc::touche(boite(), Qt::Key_Escape);
     b.envoyer("fprintf('<demande %d>\\n', d.CancelRequested);");

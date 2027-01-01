@@ -99,8 +99,9 @@ void ProgresApp::montrer(const Controle& c) {
     pourcentage_->setHidden(!c.app.pourcentage || c.app.indetermine);
     annuler_->setFont(policeApp(c));
     annuler_->setText(c.chaine.empty() ? QString() : QString::fromStdString(c.chaine[0]));
-    if (c.app.annulation) annuler_->setEnabled(false);
     const bool avait = !annuler_->isHidden();
+    if (c.app.annulation) annuler_->setEnabled(false);
+    else if (c.app.annulable && !avait) annuler_->setEnabled(true);
     annuler_->setHidden(!c.app.annulable);
     if (c.app.annulable && !avait && hasFocus()) annuler_->setFocus();
 }
@@ -120,7 +121,8 @@ bool ProgresApp::event(QEvent* e) {
 void ProgresApp::keyPressEvent(QKeyEvent* e) {
     const int cle = e->key();
     if (e->matches(QKeySequence::Copy)) croix_->show();
-    else if (cle == Qt::Key_Escape || cle == Qt::Key_Return || cle == Qt::Key_Enter)
-        annuler_->click();   // sans effet quand il est caché ou déjà pressé
-    else QWidget::keyPressEvent(e);
+    else if (cle == Qt::Key_Escape || cle == Qt::Key_Return || cle == Qt::Key_Enter) {
+        // Un bouton caché se laisse presser par « click ».
+        if (!annuler_->isHidden()) annuler_->click();
+    } else QWidget::keyPressEvent(e);
 }

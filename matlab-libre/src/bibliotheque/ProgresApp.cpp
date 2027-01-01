@@ -74,7 +74,8 @@ bool lireProgres(Interpreteur& it, const Figure& f, const Controle& c, const std
     else if (nom == "CancelRequested")
         sortie = Valeur::booleen(
             c.app.annulation ||
-            (it.crochetProgres && it.crochetProgres(it, f.numero, c.identifiant, nullptr)));
+            (c.app.annulable && it.crochetProgres &&
+             it.crochetProgres(it, f.numero, c.identifiant, nullptr)));
     else if (nom == "Message" && !autreValeur(f, c.identifiant, "Message"))
         sortie = Valeur::texte("");
     else return false;
