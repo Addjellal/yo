@@ -53,6 +53,12 @@ classdef matlibre_sl_vue < handle
             end
         end
 
+        % FIND cherche dans un modèle, ses diagrammes Stateflow compris :
+        % voir STATEFLOW.CHART.
+        function trouves = find(o, varargin)
+            trouves = matlibre_sf_api('trouver', o, varargin);
+        end
+
         function v = get(o, nom)
             if nargin < 2
                 nom = 'ObjectParameters';
@@ -94,7 +100,7 @@ classdef matlibre_sl_vue < handle
                               'Index the array of Simulink objects first: O(k).%s.', s(1).subs);
                     end
                     nom = s(1).subs;
-                    methodes = {'getFullName', 'getParent', 'getChildren', 'get', 'set'};
+                    methodes = {'getFullName', 'getParent', 'getChildren', 'find', 'get', 'set'};
                     if any(strcmp(methodes, nom))
                         arguments = {};
                         if ~isempty(reste) && strcmp(reste(1).type, '()')

@@ -4428,9 +4428,11 @@ function c = periodes(c, pas, verifier)
     % Un IC ne se calcule pas une fois pour toutes : il rend sa valeur au
     % premier instant, puis son entrée, fût-elle constante. Un sous-système
     % itéré non plus : ses états avancent à chaque pas ; ni une fonction qui
-    % garde un état — une détection de front, une transmittance discrète.
+    % garde un état — une détection de front, une transmittance discrète. Un
+    % Chart sans donnée d'entrée se réveille aussi souvent que ce qui le
+    % contient (page du bloc Chart, « Update method »).
     for k = find(isinf(c.cadence))
-        if any(strcmp(c.types{k}, {'ic', 'iterateur'})) || ...
+        if any(strcmp(c.types{k}, {'ic', 'iterateur', 'chart'})) || ...
            (strcmp(c.types{k}, 'matlabfunction') && c.fonctions{k}.persistante)
             c.cadence(k) = 0;
             c.majeurSeul(k) = true;
@@ -6662,6 +6664,16 @@ end
 % contexte qu'il rend — « etat », le rang de l'état actif —, et leurs
 % dimensions, lues au démarrage de la machine.
 function code = preparerGraphe(p, chemin)
+    api = [];
+    if isfield(p, 'Diagramme') && ~isempty(p.Diagramme)
+        % le diagramme des objets Stateflow.* : sa machine, ses entrées et
+        % ses sorties par leur nom, ses valeurs de départ
+        api = matlibre_sf_api('machine', p.Diagramme, chemin);
+        p.Chart = api.machine;
+        p.InitialContext = api.contexte;
+        p.Outputs = api.sorties;
+        p.Inputs = numel(api.entrees);
+    end
     machine = p.Chart;
     if ~isstruct(machine) || ~isfield(machine, 'etats') || ~isfield(machine, 'transitions')
         error('Simulink:blocks:ChartMachineMissing', ...
@@ -6689,7 +6701,7 @@ function code = preparerGraphe(p, chemin)
               chemin, err.message);
     end
     code = struct('machine', machine, 'sorties', {sorties}, 'contexte', contexte, ...
-                  'initial', p.InitialContext);
+                  'initial', p.InitialContext, 'api', {api});
     code.noms = cellfun(@(e) e.nom, machine.etats, 'UniformOutput', false);
     % Les événements : ceux d'entrée arrivent par un port de déclenchement,
     % après les entrées de données ; ceux de sortie ont chacun leur port,

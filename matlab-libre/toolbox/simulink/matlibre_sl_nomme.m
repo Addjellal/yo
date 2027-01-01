@@ -371,6 +371,13 @@ function h = ajouterBloc(source, destination, varargin)
     systeme = add_block(systeme, source, feuille, varargin{:});
     if deLaBibliotheque
         systeme.blocs{end} = defautsDeSimulink(systeme.blocs{end});
+        % le Chart de la bibliothèque, « sflib/Chart », arrive vide, comme
+        % dans Simulink : ses objets Stateflow.* le garnissent.
+        % « built-in/Chart » attend la machine de SFCHART
+        if any(strcmpi(source, {'sflib/Chart', 'simulink/Stateflow/Chart'})) && ...
+           ~any(ismember(lower(varargin(1:2:end)), {'chart', 'diagramme', 'outputs', 'inputs'}))
+            systeme.blocs{end}.parametres.Diagramme = matlibre_sf_api('vide');
+        end
     end
     % Un Inport ou un Outport neuf prend le rang suivant, comme dans
     % Simulink : les ports d'un système vont de 1 à N. Un rang donné
@@ -991,6 +998,15 @@ function [types, commande] = typesDesPorts(modele, chemin, bloc, ne, ns)
     if strcmp(entree.type, 'integrator')
         if ns > 0 && strcmpi(char(lireChamp(bloc, 'ShowStatePort')), 'on')
             types{ne + ns} = 'state';
+        end
+        return
+    elseif strcmp(entree.type, 'chart')
+        % le port de déclenchement ferme la marche des entrées
+        diagramme = char(lireChamp(bloc, 'Diagramme'));
+        [~, ~, declencheur] = matlibre_sf_api('ports', diagramme);
+        if declencheur && ne > 0
+            types{ne} = 'trigger';
+            commande(ne) = true;
         end
         return
     elseif ~strcmp(entree.type, 'subsystem')

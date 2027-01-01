@@ -15,6 +15,17 @@
 %                  de déclenchement d'un bloc Chart — ou de sortie, émis
 %                  par send(nom)
 %
+% Diagrammes des blocs Chart, par l'API de Stateflow
+%   sfnew        - Un modèle neuf qui contient un diagramme vide
+%   sfroot       - La racine : FIND y cherche un diagramme ou un état
+%   sfsave       - Enregistre un modèle dans le dossier courant
+%   Stateflow.Chart      - Un diagramme
+%   Stateflow.State      - Un état
+%   Stateflow.Transition - Une transition
+%   Stateflow.Junction   - Une jonction
+%   Stateflow.Data       - Une donnée
+%   Stateflow.Event      - Un événement
+%
 % Logique temporelle, dans les gardes et les actions
 %   sfafter      - Après N réveils, ou N secondes, dans l'état
 %   sfbefore     - Avant N réveils, ou N secondes
