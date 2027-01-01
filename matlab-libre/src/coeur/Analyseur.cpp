@@ -355,6 +355,7 @@ NoeudPtr Analyseur::instructionCommande() {
     for (std::size_t k = i_; k < j_.size() && j_[k].genre != Genre::NouvelleLigne; ++k) {
         if (j_[k].genre != Genre::Operateur) continue;
         const std::string& s = j_[k].texte;
+        if (ouverts.empty() && (s == "," || s == ";")) break;   // la commande finit là
         if (s == "(" || s == "[" || s == "{") {
             ouverts.push_back(k);
         } else if ((s == ")" || s == "]" || s == "}") && !ouverts.empty()) {
