@@ -1718,6 +1718,39 @@ NoeudPtr Analyseur::litteralTableau(bool cellule) {
     return n;
 }
 
+// « @obj.methode » : si « obj » est une variable au moment où la poignée se
+// crée, c'est « @(varargin)obj.methode(varargin{:}) », ce que MATLAB en
+// affiche ; rien pour un nom d'un seul mot, ni pour « @s.obj.methode », que
+// MATLAB ne sait pas appeler.
+static std::vector<NoeudPtr> appelDeMethode(const std::string& nom, int ligne) {
+    const std::size_t point = nom.find('.');
+    if (point == std::string::npos || nom.find('.', point + 1) != std::string::npos) return {};
+    auto creer = [ligne](TypeN type, const std::string& texte = {}) {
+        auto n = Noeud::creer(type);
+        n->texte = texte;
+        n->ligne = ligne;
+        return n;
+    };
+    auto arguments = creer(TypeN::Acces);
+    arguments->enfants = {creer(TypeN::Ident, "varargin")};
+    ElementAcces tous;
+    tous.genre = '{';
+    tous.args = {creer(TypeN::DeuxPointsSeul)};
+    arguments->acces.push_back(std::move(tous));
+    auto appel = creer(TypeN::Acces);
+    appel->enfants = {creer(TypeN::Ident, nom.substr(0, point))};
+    ElementAcces methode, parentheses;
+    methode.genre = '.';
+    methode.nom = nom.substr(point + 1);
+    parentheses.args = {arguments};
+    appel->acces.push_back(std::move(methode));
+    appel->acces.push_back(std::move(parentheses));
+    auto anonyme = creer(TypeN::Anonyme);
+    anonyme->noms = {"varargin"};
+    anonyme->enfants = {appel};
+    return {anonyme};
+}
+
 NoeudPtr Analyseur::primaire() {
     const Jeton& t = jeton();
     switch (t.genre) {
@@ -1869,6 +1902,7 @@ NoeudPtr Analyseur::primaire() {
                         n->texte += "." + jeton().texte;
                         avancer();
                     }
+                    n->enfants = appelDeMethode(n->texte, n->ligne);
                     return n;
                 }
                 erreurSyntaxe("Invalid function handle.");

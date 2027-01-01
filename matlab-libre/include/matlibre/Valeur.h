@@ -61,8 +61,13 @@ struct Fonction {
     // appelée par un rappel y retrouve les variables de son parent.
     std::shared_ptr<struct Portee> porteeEnglobante;
     // Fonction où la poignée a été créée : ses sous-fonctions restent
-    // visibles depuis le corps, comme dans MATLAB.
+    // visibles depuis le corps, comme dans MATLAB ; et la classe dont elle
+    // est une méthode peut appeler ses méthodes privées.
     std::shared_ptr<FonctionUtilisateur> contexte;
+    // Un nom que tous voient (un fichier, une native, une méthode) : la
+    // méthode d'un objet reçu en argument l'emporte. Faux pour une fonction
+    // locale, imbriquée ou privée, qui passe avant les méthodes.
+    bool surchargeable = false;
     // Les importations en vigueur là où une fonction anonyme est écrite.
     std::shared_ptr<const std::vector<std::string>> importations;
     std::string texte;  // pour func2str

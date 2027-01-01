@@ -800,6 +800,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   cellule qui n'a pas un seul élément, et deux de dimensions différentes
   sont refusées ; la page ne donne ni le texte de ce refus, ni le sort
   d'une cellule vide autre que `{}` (`cell(0,3)` donne ici `0×3`).
+- **Poignées de méthodes.** `@obj.methode` est
+  `@(varargin)obj.methode(varargin{:})`, `@methode` un nom qui attend son
+  objet, et la poignée d'un nom introuvable se crée, l'erreur venant à
+  l'appel. Les pages donnent ces formes sans en dire le détail, et « Create
+  Function Handle » écrit même que la fonction doit exister à la création ;
+  ce que fait MATLAB vient de deux fils de MATLAB Answers (2179402 et
+  2172407), exécution à l'appui. Comme lui, `@s.obj.methode`, à deux
+  niveaux, se crée et échoue à l'appel. Une poignée écrite dans une classe
+  garde le droit d'en appeler les méthodes privées, même par leur seul nom
+  (`@secret`) : aucune page n'en parle.
 - **`functions(f)`** ne rend pas le champ `workspace` d'une fonction
   anonyme. La capture elle-même suit MATLAB : seules les variables que le
   corps cite sont retenues, à leur valeur du moment, et lues sans copie

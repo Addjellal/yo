@@ -182,6 +182,10 @@ public:
 
     // --- appels ---
     std::vector<Valeur> appeler(const std::string& nom, std::vector<Valeur> args, int nargout);
+    // Sans les fonctions propres au fichier de l'appelant : ce que désigne
+    // le nom d'une poignée.
+    std::vector<Valeur> appelerVisible(const std::string& nom, std::vector<Valeur> args,
+                                       int nargout);
     // « methode@Parent(obj, args) », dans une méthode de même nom.
     std::vector<Valeur> appelerMethodeParente(const std::string& methode,
                                               const std::string& parent,

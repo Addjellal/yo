@@ -1694,9 +1694,17 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
             }
         }
     }
-    auto uf = fonctionPrivee(nom);
-    if (!uf) uf = fonctionFichier(nom);
-    if (uf) {
+    if (auto privee = fonctionPrivee(nom)) {
+        f->genre = Fonction::Utilisateur;
+        f->utilisateur = privee;
+        return f;
+    }
+    // Un nom que tous voient : l'objet reçu en argument peut le surcharger.
+    // La poignée garde la classe où elle est écrite, qui peut appeler ses
+    // propres méthodes privées.
+    f->surchargeable = true;
+    if (p.fonction && classeAccesDe(*p.fonction)) f->contexte = p.fonction;
+    if (auto uf = fonctionFichier(nom)) {
         f->genre = Fonction::Utilisateur;
         f->utilisateur = uf;
         return f;
@@ -1707,21 +1715,17 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
         f->native = it->second.fonction;
         return f;
     }
-    // « @Classe », « @paquet.Classe », « @Classe.methodeStatique » : la
-    // poignée d'un constructeur ou d'une méthode statique. Sans fonction
-    // native, l'appel passe par le nom.
-    const std::size_t point = nom.rfind('.');
-    if (classeDefinie(nom) ||
-        (point != std::string::npos && point > 0 && classeDefinie(nom.substr(0, point)) &&
-         classeDefinie(nom.substr(0, point))->estStatique(nom.substr(point + 1)))) {
-        f->genre = Fonction::Native;
-        return f;
-    }
     // Un fichier écrit sans que rien ne l'ait signalé : on relit le
     // dossier courant avant de conclure que le nom est inconnu.
     if (!courant_.fichiers.count(nom) && !fichierDossierCourant(nom, true).empty())
         return resoudrePoignee(nom);
-    erreurNomInconnu(nom);
+    // « @Classe », « @paquet.Classe », « @Classe.methodeStatique », mais
+    // aussi « @methode », que rien ne désigne avant qu'on lui donne un objet,
+    // et « @inconnue » : sans fonction native, l'appel passe par le nom.
+    // MATLAB crée la poignée d'un nom introuvable, et ne se plaint qu'à
+    // l'appel.
+    f->genre = Fonction::Native;
+    return f;
 }
 
 // Une native peut rendre toutes ses sorties sans regarder combien on en
@@ -1781,6 +1785,13 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
                 return appelerUtilisateur(voisine, args, nargout);
     }
     if (auto privee = fonctionPrivee(nom)) return appelerUtilisateur(privee, args, nargout);
+    return appelerVisible(nom, std::move(args), nargout);
+}
+
+// Ce qu'un nom désigne pour tous : ni les fonctions imbriquées, locales ou
+// privées de l'appelant, qu'une poignée écrite ailleurs ne voit pas.
+std::vector<Valeur> Interpreteur::appelerVisible(const std::string& nom,
+                                                 std::vector<Valeur> args, int nargout) {
     // Méthode d'un objet : dispatch sur la classe de l'argument dominant.
     // MATLAB retient le premier argument qui est un objet et dont la classe
     // définit la méthode ; « varfun(@sum, T) » atteint ainsi table.varfun.
@@ -1923,7 +1934,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
     // programme, par une fonction qui ne prévient pas — : on relit le
     // dossier courant avant de conclure que le nom est inconnu.
     if (!courant_.fichiers.count(nom) && !fichierDossierCourant(nom, true).empty())
-        return appeler(nom, std::move(args), nargout);
+        return appelerVisible(nom, std::move(args), nargout);
     erreurNomInconnu(nom);
 }
 
@@ -1935,22 +1946,28 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
         erreur("MATLAB:UndefinedFunction", "Value is not a function handle.");
     }
     const Fonction& f = *poignee.fn;
-    if (f.genre == Fonction::Native) {
-        if (!f.native) return appeler(f.nom, std::move(args), nargout);
-        // « cellfun(@double, ...) » doit atteindre la méthode double de la
-        // classe, comme « double(x) » l'atteint. Une poignée native saute
-        // sinon l'aiguillage : elle appelle directement le natif, qui ne
-        // sait pas convertir un objet. On repasse donc par appeler() dès
-        // qu'un argument est un objet dont la classe porte ce nom.
-        if (!f.nom.empty()) {
-            for (const auto& a : args) {
-                if (a.classe != Classe::Objet) continue;
-                auto def = classeDefinie(a.nomObjet);
-                if (def && def->methodes.count(f.nom))
-                    return appeler(f.nom, args, nargout);
-                break;  // le premier objet décide, comme dans appeler()
+    // « When a function handle is invoked with one or more arguments, MATLAB
+    // determines the dominant argument. If the dominant argument is an
+    // object, MATLAB determines if the object's class has a method which
+    // overloads the same name as the function handle's associated function »
+    // (page « Create Function Handle ») : « cellfun(@double, ...) » atteint
+    // la méthode double de la classe, et @f celle qui porte le nom de f.m.
+    if (f.surchargeable) {
+        for (const auto& a : args) {
+            if (a.classe != Classe::Objet) continue;
+            auto def = classeDefinie(a.nomObjet);
+            auto m = def ? def->methodes.find(f.nom) : decltype(def->methodes.end()){};
+            if (!def || m == def->methodes.end()) break;   // le premier objet décide
+            const FonctionUtilisateur& methode = *m->second;
+            if (f.contexte && methode.acces.genre != Visibilite::Publique) {
+                verifierAppel(methode, classeAccesDe(*f.contexte));
+                appelImplicite_ = true;
             }
+            return appelerVisible(f.nom, std::move(args), nargout);
         }
+    }
+    if (f.genre == Fonction::Native) {
+        if (!f.native) return appelerVisible(f.nom, std::move(args), nargout);
         rendreDensesPour(f.nom, args);
         auto r = f.native(*this, args, nargout);
         garderDemandees(r, nargout);
@@ -4221,6 +4238,10 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
             return {Valeur::poignee(f)};
         }
         case TypeN::PoigneeNom: {
+            // Une variable passe avant une classe ou un paquet de même nom.
+            if (!n->enfants.empty() &&
+                trouverVariable(n->texte.substr(0, n->texte.find('.'))))
+                return evaluerMulti(n->enfants[0], nargout);
             auto f = resoudrePoignee(n->texte);
             f->texte = "@" + n->texte;
             if (portee().fonction &&

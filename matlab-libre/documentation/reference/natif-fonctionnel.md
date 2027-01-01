@@ -192,6 +192,9 @@ EXIST  Ce que désigne un nom.
 FEVAL  Appelle une fonction désignée par son nom ou sa poignée.
     FEVAL(F,X1,...) appelle F avec les arguments donnés ; F est une
     poignée « @sin » ou un nom 'sin'.
+    La méthode d'une classe se désigne par « @methode », qu'on appelle avec
+    l'objet en premier, par « @objet.methode », qui l'y attache, et, si elle
+    est statique, par « @Classe.methode ».
 
     Syntaxe
        y = feval(f,x1,...)
@@ -459,6 +462,8 @@ RUN  Exécute un script désigné par son chemin.
 STR2FUNC  Fabrique une poignée à partir d'un texte.
     STR2FUNC('sin') rend @sin.
     STR2FUNC('@(x) x.^2') rend la fonction anonyme écrite dans le texte.
+    Le nom d'une fonction introuvable donne une poignée ; c'est l'appel qui
+    échoue.
 
     Syntaxe
        f = str2func(texte)
