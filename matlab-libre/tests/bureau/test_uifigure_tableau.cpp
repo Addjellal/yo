@@ -146,5 +146,74 @@ int main(int argc, char** argv) {
                           u->item(1, 0)->text() == "2 hr" && u->item(1, 1)->text() == "Bleu";
                }) && !u->modifiable(0, 0) && u->modifiable(0, 1),
                "une date dans une cellule se montre par son texte");
+
+    // Trier et deplacer les colonnes.
+    b.envoyer("g = uifigure('Name', 'Tri', 'Position', [100 100 480 220]);"
+              "r = uitable(g, 'Tag', 'r', 'Position', [10 10 460 200], 'Data', "
+              "table({'Anne'; 'Bob'; 'Carl'; 'Dora'}, [35; 12; 58; 20], [true; false; true; "
+              "false], 'VariableNames', {'Nom', 'Age', 'Actif'}), 'RowName', 'numbered', "
+              "'ColumnEditable', true, 'ColumnSortable', true, 'ColumnRearrangeable', 'on', "
+              "'CellEditCallback', @(s, e) fprintf('<corrige %s %s>\\n', mat2str(e.Indices), "
+              "mat2str(e.DisplayIndices)), 'SelectionChangedFcn', @(s, e) fprintf("
+              "'<vise %s %s>\\n', mat2str(e.Selection), mat2str(e.DisplaySelection)), "
+              "'DisplayDataChangedFcn', @(s, e) fprintf('<%s %d %d>\\n', e.Interaction, "
+              "e.InteractionColumn, e.InteractionDisplayColumn));"
+              "addStyle(r, uistyle('BackgroundColor', [1 0.8 0.6]), 'cell', [2 2]);");
+    b.verifier(Banc::attendre([&] { return Banc::widget(b.fenetre("Tri"), "r"); }),
+               "le tableau a trier s'ouvre");
+    FenetreFigure* g = b.fenetre("Tri");
+    auto* r = qobject_cast<TableauApp*>(Banc::widget(g, "r"));
+    if (!r) return 1;
+    EntetesApp* h = r->entetes();
+    const auto trier = [&](int j) {
+        Banc::cliquer(h->viewport(), QPointF(h->fleches(j).center()));
+    };
+    b.verifier(!h->fleches(1).isEmpty() && t->entetes()->fleches(0).isEmpty(),
+               "une colonne triable a ses fleches");
+    trier(1);
+    b.verifier(b.ecrit("\n<sort 2 2>") && Banc::attendre([&] {
+                   return r->item(0, 0)->text() == "Bob" && r->item(3, 0)->text() == "Carl";
+               }), "un clic sur les fleches trie les lignes");
+    b.verifier(!b.ecrit("\n<vise", 400), "sans choisir la colonne");
+    b.verifier(r->styleCase(0, 1).fond != r->styleCase(1, 1).fond &&
+                   r->styleCase(1, 1).fond.empty() && r->sorte(0, 2) == 'o',
+               "le style et la case a cocher suivent leur ligne");
+    b.verifier(taper<QLineEdit>(r, 0, 1, "13") && b.ecrit("\n<corrige [2 2] [1 2]>") &&
+                   b.ecrit("\n<edit 2 2>") &&
+                   Banc::attendre([&] { return r->item(0, 1)->text() == "13"; }),
+               "corriger une case triee ecrit dans sa ligne de Data");
+    Banc::cliquer(r->viewport(), centre(r, 3, 0));
+    b.verifier(b.ecrit("\n<vise [3 1] [4 1]>"), "la selection dit les deux places");
+
+    // Tirer l'en-tete de la colonne 1 a droite de la 2.
+    const auto milieu = [&](int j) {
+        return QPointF(h->sectionViewportPosition(j) + 12, h->height() / 2.0);
+    };
+    const QPointF depart = milieu(0), arrivee = milieu(1) + QPointF(h->sectionSize(1) - 16, 0);
+    Banc::souris(h->viewport(), QEvent::MouseButtonPress, depart);
+    Banc::souris(h->viewport(), QEvent::MouseMove, depart + QPointF(30, 0));
+    Banc::souris(h->viewport(), QEvent::MouseMove, arrivee);
+    Banc::souris(h->viewport(), QEvent::MouseButtonRelease, arrivee);
+    b.verifier(b.ecrit("\n<rearrange 1 2>") && Banc::attendre([&] {
+                   return r->modele().app.ordreColonnes == std::vector<int>{2, 1, 3} &&
+                          h->visualIndex(0) == 1;
+               }), "tirer un en-tete deplace la colonne");
+    b.verifier(!b.ecrit("\n<vise [1 1;", 400) && r->currentRow() == 3 &&
+                   r->currentColumn() == 0,
+               "sans la choisir");
+    b.envoyer("fprintf('<vu %s %d>\\n', r.DisplayData.Properties.VariableNames{1}, "
+              "r.DisplayData{1, 1});");
+    b.verifier(b.ecrit("\n<vu Age 13>"), "DisplayData suit");
+    Banc::souris(h->viewport(), QEvent::MouseMove, milieu(2));
+    b.capturer(g, "tableau_trie");
+    trier(1);
+    b.verifier(b.ecrit("\n<sort 2 1>") && Banc::attendre([&] {
+                   return r->item(0, 0)->text() == "Carl";
+               }), "un second clic trie en decroissant");
+    b.envoyer("r.Data = r.Data([4 3], :);");
+    b.verifier(Banc::attendre([&] {
+                   return r->rowCount() == 2 && r->item(0, 0)->text() == "Dora" &&
+                          h->visualIndex(0) == 0;
+               }), "ecrire Data rend son ordre");
     return b.conclure("uitable");
 }

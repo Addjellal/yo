@@ -242,15 +242,41 @@ void refaireStyles(Figure& f, int identifiant);
 // --- de TableauApp.cpp : « uitable » ---------------------------------------
 
 void preparerTableau(Controle& c);
-bool lireTableau(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie);
+bool lireTableau(Interpreteur& it, const Figure& f, const Controle& c, const std::string& nom,
+                 Valeur& sortie);
 bool ecrireTableau(Interpreteur& it, Figure& f, int identifiant, const std::string& nom,
                    const Valeur& v);
 // Le geste ACTION : « edit » (VALEUR : la ligne et la colonne, puis l'état
-// d'une case à cocher ; sinon le texte tapé) ou « cells » (la sélection).
+// d'une case à cocher ; sinon le texte tapé), « cells » (la sélection),
+// « sort » (la colonne de Data) ou « rearrange » (d'une place de l'écran à une
+// autre).
 void executerEvenementTableau(Interpreteur& it, const std::shared_ptr<Figure>& f,
                               const EvenementControle& e);
 EvenementControle gesteTableau(const Figure& f, const Controle& c,
                                const std::vector<Valeur>& args);
+
+// --- de TriTableau.cpp : ce qu'on voit d'« uitable », trié et déplacé ------
+
+// La place à l'écran d'une ligne ou d'une colonne de Data.
+double ligneVue(const Controle& c, double ligne);
+double colonneVue(const Controle& c, double colonne);
+// L'inverse : le rang dans Data de ce qui est à la place VU.
+double rangDonnee(const std::vector<int>& ordre, double vu);
+// Une sélection de Data, telle qu'on la voit.
+std::vector<double> selectionVue(const Controle& c, const std::vector<double>& s,
+                                 const std::string& type);
+Valeur donneesVues(Interpreteur& it, const Controle& c, const Valeur& data);
+// Quelles colonnes se trient.
+void reglerTri(Interpreteur& it, Figure& f, int identifiant);
+// L'ordre de Data, sans tri ni déplacement.
+void oublierTri(Controle& c);
+// DisplayDataChangedFcn : GESTE est 'sort', 'edit' ou 'rearrange'.
+void direVueChangee(Interpreteur& it, const std::shared_ptr<Figure>& f, int identifiant,
+                    const char* geste, double colonne, const Valeur& choixAvant);
+void trierTableau(Interpreteur& it, const std::shared_ptr<Figure>& f, int identifiant,
+                  const EvenementControle& e);
+void deplacerColonne(Interpreteur& it, const std::shared_ptr<Figure>& f, int identifiant,
+                     const EvenementControle& e);
 
 }  // namespace controles
 

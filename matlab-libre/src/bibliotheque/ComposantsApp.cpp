@@ -1362,7 +1362,7 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     if (estImageOuLien(c.genre) && lireImageLien(c, nom, sortie)) return true;
     if (estProgres(c) && lireProgres(it, f, c, nom, sortie)) return true;
     if (nom == "StyleConfigurations") return rendre(lireStyles(it, f, c));
-    if (c.genre == GenreControle::AppTableau && lireTableau(f, c, nom, sortie)) return true;
+    if (c.genre == GenreControle::AppTableau && lireTableau(it, f, c, nom, sortie)) return true;
     if (nom == "Children") {
         // Les onglets, dans l'ordre où ils se présentent ; ce que porte une
         // grille, du premier au dernier (l'exemple « Find All Visible UI

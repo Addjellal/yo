@@ -153,6 +153,116 @@ v.SelectionType = 'cell';
 v.Selection = [3 2];
 assert(refuse(@() set(v, 'Selection', [1 2; 3 4])));
 
+% --- les colonnes triées ------------------------------------------------------------
+% Les exemples de la page Table : DisplayData change, Data non, et la ligne
+% triée qu'on choisit se dit [3 1; 3 2] dans Selection.
+r = uitable(f, 'Data', [4 9; 7 1; 2 3], 'ColumnSortable', true, ...
+            'DisplayDataChangedFcn', @retenir);
+geste(r, 'sort', 1);
+assert(isequal(r.DisplayData, [2 3; 4 9; 7 1]) && isequal(r.Data, [4 9; 7 1; 2 3]));
+assert(strcmp(vu.Interaction, 'sort') && vu.InteractionColumn == 1);
+assert(vu.InteractionDisplayColumn == 1 && isequal(vu.InteractionVariable, ''));
+r.SelectionChangedFcn = @retenir;
+geste(r, 'cells', [3 1; 3 2]);
+assert(isequal(r.Selection, [3 1; 3 2]) && isequal(r.DisplaySelection, [1 1; 1 2]));
+assert(isequal(vu.Selection, [3 1; 3 2]) && isequal(vu.DisplaySelection, [1 1; 1 2]));
+assert(isempty(vu.PreviousDisplaySelection));
+geste(r, 'sort', 1);                               % décroissant
+assert(isequal(r.DisplayData, [7 1; 4 9; 2 3]));
+assert(isequal(vu.DisplaySelection, [3 1; 3 2]));
+assert(isequal(vu.PreviousDisplaySelection, [1 1; 1 2]));
+geste(r, 'sort', 1);                               % comme dans Data
+assert(isequal(r.DisplayData, r.Data));
+geste(r, 'sort', 2);
+geste(r, 'sort', 1);                               % une autre colonne repart en croissant
+assert(isequal(r.DisplayData, [2 3; 4 9; 7 1]));
+r.SelectionType = 'row';
+r.Selection = [1 2];
+assert(isequal(r.Selection, [1 2]) && isequal(r.DisplaySelection, [2 3]));
+
+% Une correction : Indices compte dans Data, DisplayIndices à l'écran, et la
+% ligne reste où elle est.
+r.ColumnEditable = true;
+r.CellEditCallback = @retenir;
+r.DisplayDataChangedFcn = '';
+geste(r, 'edit', [3 2], '50');
+assert(isequal(vu.Indices, [3 2]) && isequal(vu.DisplayIndices, [1 2]));
+assert(isequal(r.Data, [4 9; 7 1; 2 50]) && isequal(r.DisplayData, [2 50; 4 9; 7 1]));
+geste(r, 'edit', [3 1], '100');
+assert(isequal(r.DisplayData, [100 50; 4 9; 7 1]));
+r.Data = [3; 1];                                   % ce que le programme écrit
+assert(isequal(r.DisplayData, [3; 1]));
+
+% ColumnSortable colonne par colonne.
+r.Data = [2 2 2; 1 1 1];
+r.ColumnSortable = [false true];
+geste(r, 'sort', 1);
+geste(r, 'sort', 3);
+geste(r, 'sort', 9);
+assert(isequal(r.DisplayData, r.Data));
+geste(r, 'sort', 2);
+assert(isequal(r.DisplayData, [1 1 1; 2 2 2]));
+r.ColumnSortable = [];
+geste(r, 'sort', 2);
+assert(isequal(r.DisplayData, [1 1 1; 2 2 2]));
+
+% « only columns with uniform data types are sortable ».
+r.ColumnSortable = true;
+r.Data = {3, 'b', 1; [], 'a', 'x'; 1, 'c', 2};
+geste(r, 'sort', 3);
+assert(isequal(r.DisplayData, r.Data));
+geste(r, 'sort', 2);
+assert(isequal(r.DisplayData(:, 2), {'a'; 'b'; 'c'}));
+geste(r, 'sort', 1);
+assert(isequal(r.DisplayData(:, 1), {1; 3; []}));
+
+% Une table : ses lignes nommées, ses dates, ses catégories, ses logiques.
+T = table([2; 1; 3], datetime(2024, [3; 1; 2], 1), categorical({'b'; 'c'; 'a'}), ...
+          [true; false; true], [1 2; 3 4; 5 6], ["x"; "w"; "v"], ...
+          'VariableNames', {'N', 'D', 'C', 'L', 'M', 'S'}, 'RowNames', {'r1', 'r2', 'r3'});
+r.Data = T;
+r.DisplayDataChangedFcn = @retenir;
+geste(r, 'sort', 2);
+assert(istable(r.DisplayData) && isequal(r.DisplayData, T([2 3 1], :)));
+assert(isequal(vu.DisplayRowName, {'r2'; 'r3'; 'r1'}));
+assert(strcmp(vu.InteractionVariable, 'D'));
+geste(r, 'sort', 3);
+assert(isequal(r.DisplayData, T([3 1 2], :)));
+geste(r, 'sort', 4);
+assert(isequal(r.DisplayData, T([2 1 3], :)));
+geste(r, 'sort', 6);
+assert(isequal(r.DisplayData, T([3 2 1], :)));
+geste(r, 'sort', 5);                               % plusieurs colonnes : ne se trie pas
+assert(isequal(r.DisplayData, T([3 2 1], :)));
+
+% --- les colonnes déplacées ------------------------------------------------------------
+d = uitable(f, 'Data', magic(3), 'ColumnName', {'A', 'B', 'C'}, ...
+            'DisplayDataChangedFcn', @retenir);
+geste(d, 'rearrange', [1 2]);                      % 'off'
+assert(isequal(d.DisplayData, magic(3)));
+d.ColumnRearrangeable = true;
+geste(d, 'rearrange', [1 2]);
+assert(isequal(d.DisplayData, [1 8 6; 5 3 7; 9 4 2]) && isequal(d.Data, magic(3)));
+assert(strcmp(vu.Interaction, 'rearrange') && vu.InteractionColumn == 1);
+assert(vu.InteractionDisplayColumn == 2);
+assert(isequal(vu.DisplayColumnName, {'B'; 'A'; 'C'}));
+assert(isequal(d.ColumnName, {'A'; 'B'; 'C'}));
+d.ColumnSortable = true;
+geste(d, 'sort', 1);                               % la colonne 1 de Data
+assert(isequal(d.DisplayData, [5 3 7; 9 4 2; 1 8 6]));
+assert(vu.InteractionColumn == 1 && vu.InteractionDisplayColumn == 2);
+d.SelectionType = 'column';
+d.Selection = 1;
+assert(d.DisplaySelection == 2);
+d.CellSelectionCallback = @retenir;
+d.SelectionType = 'cell';
+geste(d, 'cells', [2 1]);
+assert(isequal(vu.Indices, [2 1]) && isequal(vu.DisplayIndices, [1 2]));
+geste(d, 'rearrange', [9 1]);
+assert(vu.DisplayIndices(1) == 1);                 % rien ne part
+geste(d, 'rearrange', [2 1]);
+assert(isequal(d.DisplayData(1, :), [3 5 7]));
+
 % --- ce qui se refuse ---------------------------------------------------------------
 assert(refuse(@() set(v, 'ColumnFormat', {'nimporte'})));
 assert(refuse(@() set(v, 'ColumnWidth', 'large')));

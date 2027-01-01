@@ -274,6 +274,55 @@ MATLIBRE_TABLEAU_EDITER Écrit dans les données d'un UITABLE ce qu'on y tape.
   Voir aussi UITABLE, STR2DOUBLE.
 ```
 
+## `matlibre_tableau_ordre`
+
+```
+MATLIBRE_TABLEAU_ORDRE L'ordre des lignes d'un UITABLE trié par une colonne.
+  ORDRE = MATLIBRE_TABLEAU_ORDRE(D,J,DESCENDANT) range les lignes de D selon
+  sa colonne J, comme SORT ; à égalité, elles gardent leur ordre.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_tableau_ordre([4 9; 7 1; 2 3], 1, false)    % [3 1 2]
+
+  Voir aussi UITABLE, SORT, MATLIBRE_TABLEAU_VUE.
+```
+
+## `matlibre_tableau_triables`
+
+```
+MATLIBRE_TABLEAU_TRIABLES Les colonnes d'un UITABLE qui peuvent se trier.
+  T = MATLIBRE_TABLEAU_TRIABLES(D) a un logique par colonne de D, une
+  matrice, une cellule ou une table. Une colonne en cellule ne se trie que
+  si elle n'a que des nombres, ou que des textes ; une variable de table à
+  plusieurs colonnes ne se trie pas.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_tableau_triables({1, 'a', 2; 3, 'b', 'c'})   % [1 1 0]
+
+  Voir aussi UITABLE, MATLIBRE_TABLEAU_ORDRE.
+```
+
+## `matlibre_tableau_vue`
+
+```
+MATLIBRE_TABLEAU_VUE Les données d'un UITABLE, dans l'ordre de l'écran.
+  V = MATLIBRE_TABLEAU_VUE(D,LIGNES,COLONNES) rend D, une matrice, une
+  cellule ou une table, ses lignes et ses colonnes rangées dans cet ordre.
+  Un ordre vide laisse celui de D ; une colonne qui n'a qu'un nom, et pas
+  de données, n'y est pas.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_tableau_vue([4 9; 7 1; 2 3], [3 1 2], [])   % [2 3; 4 9; 7 1]
+
+  Voir aussi UITABLE, MATLIBRE_TABLEAU_ORDRE.
+```
+
 ## `move`
 
 ```
@@ -1315,15 +1364,24 @@ UITABLE Tableau de données.
   'column') ; Multiselect 'off' n'en laisse qu'une. SelectionChangedFcn et
   CellSelectionCallback le suivent.
 
+  ColumnSortable, un logique ou un par colonne, laisse l'utilisateur trier
+  les lignes par les flèches d'un en-tête ; ColumnRearrangeable 'on', tirer
+  les colonnes. Data n'en change pas : DisplayData est ce qu'on voit, et
+  DisplaySelection la sélection à l'écran. Selection et Indices comptent
+  toujours dans Data, DisplayIndices à l'écran. DisplayDataChangedFcn suit
+  un tri, un déplacement ou une correction (Interaction).
+
   Exemple :
      f = uifigure;
      t = uitable(f, 'Data', magic(3), 'ColumnName', {'a', 'b', 'c'});
      t.Data(1, 1)                    % 8
      t.ColumnEditable = [true false false];
      t.CellEditCallback = @(s, e) disp(e.NewData);
+     t.ColumnSortable = true;
+     t.DisplayDataChangedFcn = @(s, e) disp(s.DisplayData);
      close(f)
 
-  Voir aussi UIFIGURE, UISTYLE, ADDSTYLE, UILISTBOX, TABLE, FORMAT.
+  Voir aussi UIFIGURE, UISTYLE, ADDSTYLE, UILISTBOX, TABLE, SORTROWS, FORMAT.
 ```
 
 ## `uitextarea`

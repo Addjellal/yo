@@ -217,6 +217,11 @@ QWidget* CoucheControles::creerApp(const Controle& c, QWidget* parent) {
             connect(t, &TableauApp::choisies, this, [this, id](const std::vector<double>& s) {
                 envoyerAction(id, "cells", 0, s);
             });
+            connect(t, &TableauApp::triee, this,
+                    [this, id](int j) { envoyerAction(id, "sort", 0, {(double)j}); });
+            connect(t, &TableauApp::deplacee, this, [this, id](int de, int vers) {
+                envoyerAction(id, "rearrange", 0, {(double)de, (double)vers});
+            });
             connect(t, &TableauApp::lien, this,
                     [](const QString& adresse) { ouvrirAdresse(adresse, false); });
             connect(t, &TableauApp::editionFinie, this, [this, ici] {
@@ -698,7 +703,10 @@ static void obeir(QAbstractScrollArea* zone, const EtatDefilement::Ordre& o) {
         if (l) a->scrollToItem(l);
     } else if (auto* vue = qobject_cast<QAbstractItemView*>(zone)) {
         const int gauche = h->value(), haut = v->value();
-        vue->scrollTo(vue->model()->index(std::max(0, o.ligne - 1), std::max(0, o.colonne - 1)));
+        int colonne = std::max(0, o.colonne - 1);
+        if (auto* t = qobject_cast<TableauApp*>(vue))
+            colonne = std::max(0, t->horizontalHeader()->logicalIndex(colonne));
+        vue->scrollTo(vue->model()->index(std::max(0, o.ligne - 1), colonne));
         if (!o.colonne) h->setValue(gauche);
         if (!o.ligne) v->setValue(haut);
     }
@@ -769,7 +777,8 @@ void CoucheControles::detaillerClic(const Entree& e, const QPoint& ou,
         const int ligne = t->rowAt(p.y()), colonne = t->columnAt(p.x());
         const bool haut = p.y() < 0, gauche = p.x() < 0;
         if (!haut && zone.contains(QPoint(0, p.y()))) clic.valeur[6] = ligne + 1;
-        if (!gauche && zone.contains(QPoint(p.x(), 0))) clic.valeur[7] = colonne + 1;
+        if (!gauche && zone.contains(QPoint(p.x(), 0))) clic.valeur[7] =
+            t->horizontalHeader()->visualIndex(colonne) + 1;
         clic.valeur[8] = gauche && ligne >= 0 && !haut;
         clic.valeur[9] = haut && colonne >= 0 && !gauche;
     }

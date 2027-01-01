@@ -1254,9 +1254,21 @@ suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne di
 - **Un rappel plus lent que la souris** : `ValueChangingFcn` reçoit alors la
   dernière valeur du curseur, non toutes celles qu'il a traversées.
 - **`uitable`** :
-  - `ColumnSortable` et `ColumnRearrangeable` se gardent sans effet : on ne
-    trie ni ne déplace une colonne à l'écran. `DisplayData` et
-    `DisplaySelection` valent donc `Data` et `Selection` ;
+  - les flèches d'un en-tête trient en croissant, puis en décroissant, puis
+    rendent l'ordre de `Data` ; une autre colonne repart en croissant. Un clic
+    à côté des flèches choisit la colonne. La page dit que les flèches
+    paraissent sous la souris, non ce que fait chaque clic ;
+  - le tri est celui de `sort` : à égalité, les lignes gardent leur ordre ;
+    une cellule se trie si elle n'a que des nombres, ou que des textes, et
+    `[]` y compte pour `NaN`. Une variable de table à plusieurs colonnes ne
+    se trie pas ;
+  - une correction dans la colonne triée laisse la ligne où elle est, et
+    écrire `Data` par programme défait le tri et les déplacements : la page
+    ne parle d'aucun des deux ;
+  - un nom suit sa ligne ou sa colonne ; avec `'numbered'`, les numéros
+    disent la place à l'écran, et `DisplayRowName` et `DisplayColumnName`
+    valent `'numbered'` ;
+  - tirer un en-tête ne change pas la sélection ;
   - `ColumnFormat` `'numeric'` sur un texte montre ce texte à droite ; la
     page dit « NaN » à un endroit et « displays the value right-justified,
     as if it is a number » à un autre ;
