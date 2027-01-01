@@ -871,6 +871,25 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   aux points d'arrêt. `dbquit`, Ctrl-C et `exit` pendant qu'une méthode
   `delete` s'exécute d'elle-même laissent les autres objets se détruire,
   puis arrêtent le programme.
+- **La syntaxe de commande** : la page « Choose Command Syntax or Function
+  Syntax » dit qu'un blanc sépare deux arguments et que l'apostrophe les
+  groupe ; les exemples de MATLAB Coder montrent qu'une virgule entre
+  accolades ne finit pas la commande (`codegen foo2 -args {0, ones(3,5)}`,
+  `codegen f -args {0,coder.typeof('a')}`). MatLibre en fait une règle,
+  que les pages ne disent pas : un groupe fermé entre parenthèses,
+  crochets ou accolades est un seul argument, tel qu'il est écrit,
+  virgules, blancs et apostrophes compris.
+- **Les puissances à exposant signé** (`^-`, `^+`, `^~`) viennent, sur la
+  page « Operator Precedence », un rang sous la puissance et la
+  transposition : `a^-b'` est donc `a^-(b')`, quand `a^b'` est `(a^b)'`.
+  Mêlées à d'autres puissances, elles suivent ce que les développeurs de
+  MathWorks répondent à la question 2130776 de MATLAB Answers et les
+  valeurs qu'elle montre : le dernier opérateur s'applique en dernier, et
+  avant lui les `^-` s'emboîtent vers la droite. `2^-1^-2` vaut 4, et
+  `2^-1^-2^3` vaut 0,125. La page annonce que MATLAB refusera un jour ces
+  formes sans parenthèses ; MatLibre les accepte. Une transposition après
+  une telle suite (`a^-b^c'`) n'est décrite nulle part : elle porte ici
+  sur la dernière puissance, donc sur toute la suite.
 - **`run`** exécute aussi un fichier de fonction, sans argument, et ne
   figure pas dans la pile (`dbstack`, `MException.stack`), où le script,
   lui, a son cadre : la page n'en dit rien. Si le script change de dossier,
