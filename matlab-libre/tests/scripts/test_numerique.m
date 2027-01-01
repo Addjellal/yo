@@ -110,6 +110,23 @@ assert(pres(Def ^ (0.5+1i), ...
 assert(pres([2 1; 1 2] ^ 1i, [1+3^1i, 3^1i-1; 3^1i-1, 1+3^1i] / 2), 'symetrique, exposant 1i');
 assert(all(all(isnan([0 1; 0 0] ^ 0.5))), 'singuliere et defective');
 
+% sqrtm et logm. Une matrice singulière n'a pas d'inverse, dont l'itération a
+% besoin : sqrtm(zeros(2)) rendait eye(2). Et une matrice défective à valeur
+% propre négative perdait dans logm ce qui n'est pas sur la diagonale. Les
+% valeurs sont de scipy et de mpmath.
+assert(isequal(sqrtm(zeros(2)), zeros(2)) && isequal(sqrtm([1 0; 0 0]), [1 0; 0 0]));
+assert(pres(sqrtm([1 1; 0 0]), [1 1; 0 0]));
+covariance = [4 2; 2 1];
+assert(norm(real(sqrtm(covariance)) - covariance / sqrt(5)) < 1e-7);
+assert(all(all(isnan(sqrtm([0 1; 0 0])))), 'cette matrice n''a pas de racine');
+assert(pres(sqrtm([4 1; 0 4]), [2 0.25; 0 2]) && pres(sqrtm([-1 1; 0 -1]), [1i -0.5i; 0 1i]));
+assert(pres(logm([-1 1; 0 -1]), [1i*pi -1; 0 1i*pi]), 'logm, defective et negative');
+L = [log(2)-0.5 0.5 0.5; -0.5 log(2)+0.5 0.5; 0 0 log(2)];
+assert(pres(logm(-Def), L + 1i*pi*eye(3)) && pres(logm(Def), L));
+A = [-2 1 0; 0 -2 5; 0 0 3];
+assert(pres(expm(logm(A)), A));
+assert(pres(logm([-1 0; 0 2]), diag([1i*pi log(2)])));
+
 % Normes.
 assert(abs(norm([3 4]) - 5) < 1e-12);
 assert(abs(norm([1 2; 3 4], 'fro') - sqrt(30)) < 1e-12);

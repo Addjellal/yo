@@ -1893,16 +1893,14 @@ static void racineTriangulaire(Mat<cplx>& t) {
     }
 }
 
-// A^p par la forme de Schur, pour une matrice défective et un exposant qui
-// n'est pas entier (page « mpower », et Higham et Lin, qu'elle cite) : des
-// racines carrées mènent T près de l'identité, où la série de (I - X)^p
-// converge vite, et autant de carrés en reviennent. Faux si A est
-// singulière ou si Schur n'a pas convergé.
-static bool puissanceSchur(const Valeur& a, cplx p, Valeur& r) {
-    Valeur u, ts;
-    if (!(std::fabs(p.real()) < 1e15)) return false;
+// La forme de Schur A = U*T*U', dont T est menée près de l'identité par des
+// racines carrées, RACINES en tout. C'est la voie des matrices défectives,
+// pour A^p comme pour logm (Higham et Lin ; Al-Mohy et Higham). Faux si A
+// est singulière ou si Schur n'a pas convergé.
+static bool racinesDeSchur(const Valeur& a, Valeur& u, Mat<cplx>& t, int& racines) {
+    Valeur ts;
     if (!formeSchur(a, true, u, ts)) return false;
-    Mat<cplx> t = versComplexe(ts);
+    t = versComplexe(ts);
     const int n = t.l;
     double norme = 0;
     for (int j = 0; j < n; ++j)
@@ -1914,15 +1912,25 @@ static bool puissanceSchur(const Valeur& a, cplx p, Valeur& r) {
         // de la coupure ; ses racines doivent rester du même côté.
         if (l.real() < 0 && std::fabs(l.imag()) < 1e-7 * std::abs(l)) l = l.real();
     }
-    int racines = 0;
-    for (;; ++racines) {
+    for (racines = 0; racines <= 100; ++racines) {
         double ecart = 0;
         for (int j = 0; j < n; ++j)
             for (int i = 0; i <= j; ++i) ecart += std::norm(t(i, j) - (i == j ? 1.0 : 0.0));
-        if (std::sqrt(ecart) <= 0.25) break;
-        if (racines == 100) return false;
+        if (std::sqrt(ecart) <= 0.25) return true;
         racineTriangulaire(t);
     }
+    return false;
+}
+
+// A^p pour une matrice défective et un exposant qui n'est pas entier (page
+// « mpower ») : la série de (I - X)^p près de l'identité, puis autant de
+// carrés qu'il a fallu de racines.
+static bool puissanceSchur(const Valeur& a, cplx p, Valeur& r) {
+    Valeur u;
+    Mat<cplx> t;
+    int racines = 0;
+    if (!(std::fabs(p.real()) < 1e15) || !racinesDeSchur(a, u, t, racines)) return false;
+    const int n = t.l;
     const double entier = std::floor(p.real());
     const cplx reste = p - entier;
     Mat<cplx> x(n, n);
@@ -2025,9 +2033,9 @@ static Valeur identiteCarree(int n) {
 static double ecartMaximal(const Valeur& a) {
     double e = 0;
     for (std::size_t i = 0; i < a.re.size(); ++i) {
-        double re = a.re[i];
-        double im = a.im.empty() ? 0.0 : a.im[i];
-        e = std::max(e, std::hypot(re, im));
+        const double x = a.im.empty() ? std::fabs(a.re[i]) : std::hypot(a.re[i], a.im[i]);
+        if (std::isnan(x)) return x;   // std::max l'oublierait
+        e = std::max(e, x);
     }
     return e;
 }
@@ -2053,6 +2061,12 @@ static Valeur racinePrincipale(const Valeur& a, bool& ok) {
         // Le critère d'arrêt : Y Z doit tendre vers l'identité.
         Valeur ecart = operationBinaire("-", produitMatrice(Y, Z), identiteCarree(n));
         if (ecartMaximal(ecart) < 1e-14) { ok = true; break; }
+    }
+    // D'une matrice singulière, qui n'a pas d'inverse, l'itération arrive à
+    // une limite qui n'est pas une racine : la limite de zeros(2) est eye(2).
+    if (ok) {
+        const Valeur reste = operationBinaire("-", produitMatrice(Y, Y), a);
+        ok = ecartMaximal(reste) <= 1e-10 * ecartMaximal(a);
     }
     return Y;
 }
@@ -2099,12 +2113,20 @@ Valeur logarithmeMatrice(const Valeur& a) {
         if (!ok) { utilisable = false; break; }
         X = suivant;
     }
+    Valeur U;
+    bool schur = false;
     if (!utilisable || racines >= 40) {
-        // Voie spectrale de secours, pour ce que l'itération ne sait pas
-        // traiter : une valeur propre réelle négative, par exemple.
+        // L'itération ne sait pas traiter une valeur propre réelle négative,
+        // par exemple : les valeurs propres, alors, ou la forme de Schur si
+        // leurs vecteurs ne font pas une base.
         Valeur V, D;
+        Mat<cplx> t;
         valeursPropres(a, D, &V);
-        int m = D.nlignes();
+        schur = estFinie(a) && !estHermitienne(a) &&
+                !(conditionnement(V).scal() <= CONDITION_SPECTRALE) &&
+                racinesDeSchur(a, U, t, racines);
+        if (schur) X = depuis(t);
+        int m = schur ? 0 : D.nlignes();
         Valeur Dl = D;
         Dl.assurerImaginaire();
         for (int i = 0; i < m; ++i) {
@@ -2113,9 +2135,11 @@ Valeur logarithmeMatrice(const Valeur& a) {
             Dl.re[k] = z.real();
             Dl.im[k] = z.imag();
         }
-        Valeur r = produitMatrice(produitMatrice(V, Dl), inverseMatrice(V));
-        r.compacter();
-        return r;
+        if (!schur) {
+            Valeur r = produitMatrice(produitMatrice(V, Dl), inverseMatrice(V));
+            r.compacter();
+            return r;
+        }
     }
     // log(X) = 2 atanh((X-I)(X+I)^-1), développé en série impaire : elle
     // converge d'autant plus vite que X est proche de l'identité, ce que
@@ -2136,6 +2160,7 @@ Valeur logarithmeMatrice(const Valeur& a) {
     }
     Valeur r = operationBinaire(".*", somme,
                                 Valeur::scalaire(2.0 * std::pow(2.0, (double)racines)));
+    if (schur) r = produitMatrice(produitMatrice(U, r), transposer(U, true));
     r.compacter();
     return r;
 }

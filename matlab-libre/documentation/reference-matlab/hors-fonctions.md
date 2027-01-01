@@ -2795,7 +2795,10 @@ de MatLibre ne fait pas comme celle de MathWorks.
   `expm(log(s)*A)`, qui en est la définition. Choix d'ici, que la page ne
   décrit pas : une matrice à la fois singulière et défective, élevée à une
   puissance non entière, rend `NaN`, comme une matrice qui contient `NaN`
-  ou `Inf` ; et une matrice d'entiers rend un `double`.
+  ou `Inf` ; et une matrice d'entiers rend un `double`. `sqrtm` suit la
+  même règle, et `logm` d'une matrice singulière contient des `NaN` : les
+  pages disent seulement que le résultat peut ne pas exister. Elles disent
+  aussi qu'un avertissement s'affiche, ce que MatLibre ne fait pas.
 - **Matrices creuses** : elles existent, mais les factorisations creuses
   (`chol`, `lu`, `qr` creux) travaillent en dense, et `A\b` creux, au-delà
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,
