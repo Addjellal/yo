@@ -4,7 +4,11 @@
 // même bibliothèque, mais d'un espace de travail à lui. On lui envoie une
 // copie des variables diffusées, il exécute ses itérations, puis il rend ce
 // qu'il a écrit : les cases des variables en tranches et la valeur des
-// réductions. Rien n'est partagé pendant l'exécution, donc rien à verrouiller.
+// réductions. Rien n'est partagé pendant l'exécution, donc rien à verrouiller :
+// ce qui entre et ce qui sort passe par un colis (Transport.h), objets
+// « handle » et containers.Map compris : « changes that you make to handle
+// objects on the workers during loop iterations are not automatically
+// propagated back to the client » (Use Objects and Handles in parfor-Loops).
 #include "matlibre/Parallele.h"
 #include "matlibre/DossierCourant.h"
 #include "matlibre/Pile.h"
@@ -74,6 +78,9 @@ struct Usage {
     bool ecritReduction = false; // X = X op ...
     bool ecritAutre = false;     // toute autre écriture
     bool ecritIndexe = false;    // X(autre chose que i) = ... : non classable
+    bool ecritChamp = false;     // X.nom = ... : une propriété, si X est un objet
+    bool ecritIndices = false;   // X(...) = ... ou X{...} = ..., tranche comprise
+    bool ecritEntier = false;    // X = ...
     std::string operateur;
 };
 
@@ -208,7 +215,11 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
                     for (const auto& acc : c->acces)
                         for (const auto& e : acc.args) lire(e, a, variableBoucle);
                 Usage& u = a.acceder(nom);
-                if (!u.vue) { u.vue = true; u.premierEstEcriture = true; }
+                (genre == 0 ? u.ecritEntier : genre == '.' ? u.ecritChamp : u.ecritIndices) = true;
+                // Écrire une partie de X demande le X d'avant ; sauf en
+                // tranches, où chaque itération n'écrit que sa case.
+                const bool neuve = genre == 0 || estTrancheDe(c, variableBoucle);
+                if (!u.vue) { u.vue = true; u.premierEstEcriture = neuve; }
                 if (genre != 0) {
                     if (estTrancheDe(c, variableBoucle)) {
                         u.ecritTranche = true;
@@ -283,6 +294,16 @@ int coeursDisponibles() {
     return n == 0 ? 1 : (int)n;
 }
 
+// Une variable que le corps ne remplace jamais : l'ouvrier en reçoit une
+// copie et n'en rend rien. Changer une propriété d'un objet « handle », ou une
+// entrée d'une containers.Map, change l'objet de l'ouvrier, pas la variable.
+static bool diffusee(const Interpreteur& it, const std::string& nom, const Usage& u) {
+    if (!it.existeVariable(nom) || u.ecritEntier) return false;
+    if (!u.ecritChamp && !u.ecritIndices) return true;
+    const Valeur v = it.lireVariable(nom);
+    return v.poigneeObjet && !v.tableauPoignees() && (it.estCarte(v) || !u.ecritIndices);
+}
+
 PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBoucle,
                           const Interpreteur& it) {
     PlanParfor plan;
@@ -298,20 +319,20 @@ PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBou
     boucleVar.premierEstEcriture = true;
     boucleVar.ecritAutre = true;   // la variable de boucle est donnée
     parcourir(corps, a, variableBoucle);
+    for (const auto& nom : a.ordre) {
+        if (nom == variableBoucle || !diffusee(it, nom, a.usages.at(nom))) continue;
+        plan.diffusees.push_back(nom);
+    }
     if (a.inconnu) {
         plan.raison = "variable globale, persistante ou cible d'affectation non classable";
         return plan;
     }
     for (const auto& nom : a.ordre) {
-        if (nom == variableBoucle) continue;
+        if (nom == variableBoucle || diffusee(it, nom, a.usages.at(nom))) continue;
         const Usage& u = a.usages.at(nom);
-        bool ecrite = u.ecritTranche || u.ecritReduction || u.ecritAutre;
-        if (!ecrite) {
-            // Lue seulement : diffusée si c'est une variable, sinon c'est un
-            // nom de fonction, que le travailleur résoudra tout seul.
-            if (it.existeVariable(nom)) plan.diffusees.push_back(nom);
-            continue;
-        }
+        // Lue seulement, et ce n'est pas une variable : un nom de fonction,
+        // que le travailleur résoudra tout seul.
+        if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) continue;
         if (u.ecritIndexe) {
             plan.raison = "la variable « " + nom + "  » est écrite à un indice qui n'est "
                           "pas la variable de boucle";
@@ -414,16 +435,66 @@ void installerHote(Interpreteur& ouvrier, const std::shared_ptr<FonctionUtilisat
     if (!hote->voisines.empty()) ouvrier.porteeBase().fonction = hote;
 }
 
+// Ce qu'un ouvrier rend, emballé chez lui : NOMS dit à qui vont les valeurs.
+struct Envoi {
+    std::size_t iteration = 0;
+    std::vector<std::string> noms;
+    Colis colis;
+};
+
+// Les variables NOMS de l'ouvrier, dans l'état où elles sont maintenant :
+// ce que l'itération suivante fait d'un objet ne change pas ce qui est rendu.
+Envoi envoyer(Interpreteur& ouvrier, const std::vector<std::string>& noms) {
+    Envoi envoi;
+    std::vector<Valeur> valeurs;
+    for (const auto& nom : noms) {
+        if (!ouvrier.existeVariable(nom)) continue;
+        envoi.noms.push_back(nom);
+        valeurs.push_back(ouvrier.lireVariable(nom));
+    }
+    envoi.colis = emballer(ouvrier, valeurs);
+    return envoi;
+}
+
+// Les variables de l'appelant que le corps lit, dans leur ordre.
+std::vector<Valeur> valeursDe(const Interpreteur& it, const std::vector<std::string>& noms) {
+    std::vector<Valeur> valeurs;
+    valeurs.reserve(noms.size());
+    for (const auto& nom : noms) valeurs.push_back(it.lireVariable(nom));
+    return valeurs;
+}
+
+void recevoir(Interpreteur& ouvrier, const std::vector<std::string>& noms, Colis colis) {
+    std::vector<Valeur> valeurs = deballer(ouvrier, std::move(colis));
+    for (std::size_t k = 0; k < noms.size(); ++k)
+        ouvrier.ecrireVariable(noms[k], std::move(valeurs[k]));
+}
+
 struct ResultatTravailleur {
-    std::map<std::string, std::vector<std::pair<std::size_t, Valeur>>> tranches;
-    std::map<std::string, Valeur> reductions;
-    // Les réductions ordonnées : la contribution de chaque itération.
-    std::map<std::string, std::vector<std::pair<std::size_t, Valeur>>> contributions;
+    // Une itération : les cases des tranches, puis les réductions ordonnées.
+    std::vector<Envoi> iterations;
+    Envoi reductions;
     std::string erreur;
     std::string identifiant;
 };
 
 }  // namespace
+
+CopiesSurPlace::CopiesSurPlace(Interpreteur& it, const std::vector<std::string>& noms)
+    : it_(it) {
+    for (const auto& nom : noms) {
+        Valeur v = it.lireVariable(nom);
+        if (!designeUnObjet(v)) continue;
+        noms_.push_back(nom);
+        originales_.push_back(std::move(v));
+    }
+    if (!noms_.empty()) recevoir(it, noms_, emballer(it, originales_));
+}
+
+CopiesSurPlace::~CopiesSurPlace() {
+    for (std::size_t k = 0; k < noms_.size(); ++k)
+        it_.ecrireVariable(noms_[k], std::move(originales_[k]));
+}
 
 bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
                              const std::vector<Valeur>& iterations, const PlanParfor& plan) {
@@ -433,10 +504,9 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     int travailleurs = (int)std::min<std::size_t>((std::size_t)ouvriersVoulus(), n);
     if (travailleurs < 2 || n < 2) return false;
 
-    // Les valeurs diffusées sont copiées une fois ; les travailleurs les
-    // partagent en lecture seule, la copie sur écriture les protège.
-    std::vector<std::pair<std::string, Valeur>> diffusees;
-    for (const auto& nom : plan.diffusees) diffusees.emplace_back(nom, it.lireVariable(nom));
+    // Chaque travailleur reçoit les siennes, d'un seul colis : deux variables
+    // qui désignaient le même objet en désignent encore un seul chez lui.
+    const std::vector<Valeur> diffusees = valeursDe(it, plan.diffusees);
 
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
@@ -454,6 +524,9 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
         (reductionOrdonnee(plan.operateurReduction.at(nom)) ? ordonnees : commutatives)
             .push_back(nom);
 
+    std::vector<std::string> rendues = plan.tranches;
+    rendues.insert(rendues.end(), ordonnees.begin(), ordonnees.end());
+
     std::vector<ResultatTravailleur> resultats((std::size_t)travailleurs);
     std::atomic<std::size_t> prochaine{0};
 
@@ -468,7 +541,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
-            for (const auto& kv : diffusees) ouvrier.ecrireVariable(kv.first, kv.second);
+            recevoir(ouvrier, plan.diffusees, emballer(it, diffusees));
             // Chaque réduction démarre à son élément neutre : la valeur qui
             // précédait la boucle est réintégrée une seule fois, à la fin.
             for (const auto& nom : plan.reductions)
@@ -484,22 +557,17 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
                     ouvrier.ecrireVariable(nom, elementNeutre(plan.operateurReduction.at(nom)));
                 ouvrier.ecrireVariable(plan.variableBoucle, iterations[k]);
                 ouvrier.executerBloc(corps);
-                for (const auto& nom : ordonnees)
-                    if (ouvrier.existeVariable(nom))
-                        sortie.contributions[nom].emplace_back(k, ouvrier.lireVariable(nom));
                 for (const auto& nom : plan.tranches) {
                     if (!ouvrier.existeVariable(nom)) continue;
-                    Valeur v = ouvrier.lireVariable(nom);
                     // La tranche écrite est à l'indice de l'itération.
                     std::vector<Valeur> idx = {iterations[k]};
-                    Valeur element = ouvrier.indexer(v, idx, '(');
-                    sortie.tranches[nom].emplace_back(k, element);
+                    ouvrier.ecrireVariable(
+                        nom, ouvrier.indexer(ouvrier.lireVariable(nom), idx, '('));
                 }
+                sortie.iterations.push_back(envoyer(ouvrier, rendues));
+                sortie.iterations.back().iteration = k;
             }
-            if (aTravaille)
-                for (const auto& nom : commutatives)
-                    if (ouvrier.existeVariable(nom))
-                        sortie.reductions[nom] = ouvrier.lireVariable(nom);
+            if (aTravaille) sortie.reductions = envoyer(ouvrier, commutatives);
         } catch (const ErreurMatlab& e) {
             sortie.erreur = e.message;
             sortie.identifiant = e.identifiant;
@@ -519,15 +587,20 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
 
     // Les écritures reviennent dans l'ordre des itérations : le résultat est
     // celui de la boucle séquentielle, quel que soit l'ordre d'exécution.
+    std::vector<Envoi> envois;
+    for (auto& r : resultats)
+        envois.insert(envois.end(), std::make_move_iterator(r.iterations.begin()),
+                      std::make_move_iterator(r.iterations.end()));
+    std::sort(envois.begin(), envois.end(),
+              [](const Envoi& a, const Envoi& b) { return a.iteration < b.iteration; });
+    std::map<std::string, std::vector<std::pair<std::size_t, Valeur>>> rendus;
+    for (auto& e : envois) {
+        std::vector<Valeur> valeurs = deballer(it, std::move(e.colis));
+        for (std::size_t j = 0; j < valeurs.size(); ++j)
+            rendus[e.noms[j]].emplace_back(e.iteration, std::move(valeurs[j]));
+    }
     for (const auto& nom : plan.tranches) {
-        std::vector<std::pair<std::size_t, Valeur>> cases;
-        for (const auto& r : resultats) {
-            auto p = r.tranches.find(nom);
-            if (p != r.tranches.end())
-                cases.insert(cases.end(), p->second.begin(), p->second.end());
-        }
-        std::sort(cases.begin(), cases.end(),
-                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        const auto& cases = rendus[nom];
         Valeur cible = it.existeVariable(nom) ? it.lireVariable(nom) : Valeur::vide();
         for (const auto& c : cases) {
             std::vector<Valeur> idx = {iterations[c.first]};
@@ -537,14 +610,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     }
     for (const auto& nom : ordonnees) {
         const std::string& op = plan.operateurReduction.at(nom);
-        std::vector<std::pair<std::size_t, Valeur>> parts;
-        for (const auto& r : resultats) {
-            auto p = r.contributions.find(nom);
-            if (p != r.contributions.end())
-                parts.insert(parts.end(), p->second.begin(), p->second.end());
-        }
-        std::sort(parts.begin(), parts.end(),
-                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        const auto& parts = rendus[nom];
         // La suite des opérandes, comme la boucle séquentielle les aurait
         // combinés : la valeur d'avant puis les itérations dans l'ordre, ou,
         // quand la contribution passe devant, les itérations à rebours puis
@@ -570,6 +636,14 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
         }
         it.ecrireVariable(nom, std::move(resultat));
     }
+    std::vector<std::map<std::string, Valeur>> partielles;
+    for (auto& r : resultats) {
+        std::vector<Valeur> valeurs = deballer(it, std::move(r.reductions.colis));
+        std::map<std::string, Valeur> parNom;
+        for (std::size_t j = 0; j < valeurs.size(); ++j)
+            parNom[r.reductions.noms[j]] = std::move(valeurs[j]);
+        partielles.push_back(std::move(parNom));
+    }
     for (const auto& nom : commutatives) {
         Valeur accumulateur;
         bool premier = true;
@@ -577,9 +651,9 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             accumulateur = it.lireVariable(nom);
             premier = false;
         }
-        for (const auto& r : resultats) {
-            auto p = r.reductions.find(nom);
-            if (p == r.reductions.end()) continue;
+        for (const auto& r : partielles) {
+            auto p = r.find(nom);
+            if (p == r.end()) continue;
             if (premier) {
                 accumulateur = p->second;
                 premier = false;
@@ -592,50 +666,6 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     }
     return true;
 }
-
-std::vector<std::vector<Valeur>> appliquerEnParallele(
-    Interpreteur& it, const std::string& fonction,
-    const std::vector<std::vector<Valeur>>& lots, int nargout) {
-    std::size_t n = lots.size();
-    std::vector<std::vector<Valeur>> sorties(n);
-    int travailleurs = (int)std::min<std::size_t>((std::size_t)ouvriersVoulus(), n);
-    if (travailleurs < 2) {
-        for (std::size_t k = 0; k < n; ++k) sorties[k] = it.appeler(fonction, lots[k], nargout);
-        return sorties;
-    }
-    std::string racine = it.racineToolbox();
-    std::vector<std::string> chemins = it.chemin();
-    auto hote = fonctionsDeLAppelant(it);
-    const auto couverture = it.profil.couverture;
-    std::atomic<std::size_t> prochaine{0};
-    std::vector<std::string> erreurs((std::size_t)travailleurs);
-    auto tache = [&](int rang) {
-        try {
-            Interpreteur ouvrier;
-            ouvrier.installerBibliotheque();
-            ouvrier.definirRacineToolbox(racine);
-            installerHote(ouvrier, hote);
-            ouvrier.profil.couvrir(couverture);
-            ouvrier.ajouterChemins(chemins, true);   // une seule indexation
-            std::ostringstream muet;
-            ouvrier.definirSortie(&muet);
-            for (;;) {
-                std::size_t k = prochaine.fetch_add(1);
-                if (k >= n) break;
-                sorties[k] = ouvrier.appeler(fonction, lots[k], nargout);
-            }
-        } catch (const ErreurMatlab& e) {
-            erreurs[(std::size_t)rang] = e.message;
-        } catch (const std::exception& e) {
-            erreurs[(std::size_t)rang] = e.what();
-        }
-    };
-    lancerTravailleurs(travailleurs, tache);
-    for (const auto& e : erreurs)
-        if (!e.empty()) erreur("MATLAB:parallel:workerError", e);
-    return sorties;
-}
-
 
 // --- spmd -----------------------------------------------------------------
 
@@ -654,7 +684,9 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
     }
     if (travailleurs < 2) {
         // Un seul travailleur : le bloc s'exécute sur place, et les
-        // variables écrites deviennent des Composite à une case.
+        // variables écrites deviennent des Composite à une case. Il y
+        // travaille sur des copies des objets, comme les autres.
+        const CopiesSurPlace copies(it, diffusees);
         it.ecrireVariable("labindex", Valeur::scalaire(1.0));
         it.ecrireVariable("numlabs", Valeur::scalaire(1.0));
         it.executerBloc(bloc);
@@ -666,14 +698,13 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
         }
         return true;
     }
-    std::vector<std::pair<std::string, Valeur>> valeursDiffusees;
-    for (const auto& nom : diffusees) valeursDiffusees.emplace_back(nom, it.lireVariable(nom));
+    const std::vector<Valeur> valeursDiffusees = valeursDe(it, diffusees);
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
     auto hote = fonctionsDeLAppelant(it);
     const auto couverture = it.profil.couverture;
     const std::string fichier = couverture ? it.fichierDuCode() : std::string();
-    std::vector<std::map<std::string, Valeur>> sorties((std::size_t)travailleurs);
+    std::vector<Envoi> sorties((std::size_t)travailleurs);
     std::vector<std::string> erreurs((std::size_t)travailleurs);
     auto tache = [&](int rang) {
         try {
@@ -685,13 +716,11 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
-            for (const auto& kv : valeursDiffusees) ouvrier.ecrireVariable(kv.first, kv.second);
+            recevoir(ouvrier, diffusees, emballer(it, valeursDiffusees));
             ouvrier.ecrireVariable("labindex", Valeur::scalaire((double)rang + 1));
             ouvrier.ecrireVariable("numlabs", Valeur::scalaire((double)travailleurs));
             ouvrier.executerBloc(bloc);
-            for (const auto& nom : ecrites)
-                if (ouvrier.existeVariable(nom))
-                    sorties[(std::size_t)rang][nom] = ouvrier.lireVariable(nom);
+            sorties[(std::size_t)rang] = envoyer(ouvrier, ecrites);
         } catch (const ErreurMatlab& e) {
             erreurs[(std::size_t)rang] = e.message;
         } catch (const std::exception& e) {
@@ -701,15 +730,15 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
     lancerTravailleurs(travailleurs, tache);
     for (const auto& e : erreurs)
         if (!e.empty()) erreur("MATLAB:spmd:workerError", e);
-    for (const auto& nom : ecrites) {
-        Valeur c = Valeur::celluleDims({1, travailleurs});
-        for (int r = 0; r < travailleurs; ++r) {
-            auto p = sorties[(std::size_t)r].find(nom);
-            c.cellules[(std::size_t)r] = p == sorties[(std::size_t)r].end() ? Valeur::vide()
-                                                                            : p->second;
-        }
-        it.ecrireVariable(nom, std::move(c));
+    std::map<std::string, Valeur> composites;
+    for (const auto& nom : ecrites)
+        composites[nom] = Valeur::celluleDims({1, travailleurs});
+    for (std::size_t r = 0; r < sorties.size(); ++r) {
+        std::vector<Valeur> valeurs = deballer(it, std::move(sorties[r].colis));
+        for (std::size_t j = 0; j < valeurs.size(); ++j)
+            composites[sorties[r].noms[j]].cellules[r] = std::move(valeurs[j]);
     }
+    for (auto& kv : composites) it.ecrireVariable(kv.first, std::move(kv.second));
     return true;
 }
 
@@ -718,10 +747,10 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
 namespace {
 
 struct Travail {
-    std::future<std::vector<Valeur>> resultat;
-    // Un travail isolé : ce qu'il reçoit, ce qu'il rend, et le drapeau qui
-    // l'interrompt au milieu d'une instruction.
-    Colis colis;
+    std::future<void> resultat;
+    Colis colis;   // ce que l'ouvrier reçoit, puis ce qu'il rend
+    // Un travail isolé, et le drapeau qui l'interrompt au milieu d'une
+    // instruction.
     bool isole = false;
     std::atomic<bool> arret{false};
     std::string erreur;
@@ -821,6 +850,15 @@ std::atomic<bool>* drapeauDuLanceur() { return dansOuvrier ? drapeauInterruption
 
 }  // namespace
 
+// Appelle la fonction en tête d'ARGUMENTS avec ce qui la suit, et emballe ce
+// qu'elle rend.
+static Colis appelerEmballe(Interpreteur& ouvrier, std::vector<Valeur> arguments, int nargout) {
+    const Valeur f = arguments.front();
+    arguments.erase(arguments.begin());
+    return emballer(ouvrier,
+                    ouvrier.appelerValeur(f, std::move(arguments), std::max(1, nargout)));
+}
+
 long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
                         std::vector<Valeur> args) {
     std::string racine = it.racineToolbox();
@@ -828,13 +866,15 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
     auto hote = fonctionsDeLAppelant(it);
     const auto couverture = it.profil.couverture;
     auto travail = std::make_shared<Travail>();
-    auto promesse = std::make_shared<std::promise<std::vector<Valeur>>>();
+    auto promesse = std::make_shared<std::promise<void>>();
     travail->resultat = promesse->get_future();
+    args.insert(args.begin(), fonction);
+    travail->colis = emballer(it, args);
     std::atomic<bool>* lanceur = drapeauDuLanceur();
-    auto tache = [racine, chemins, hote, couverture, fonction, nargout, args, promesse, travail,
-                  lanceur]() {
+    auto tache = [racine, chemins, hote, couverture, nargout, promesse, travail, lanceur]() {
         if (travail->annule) {
-            promesse->set_value({});
+            travail->colis = {};
+            promesse->set_value();
             return;
         }
         const SuivreArret suivi(lanceur);
@@ -848,11 +888,15 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
-            std::vector<Valeur> arguments = args;
-            promesse->set_value(ouvrier.appelerValeur(fonction, arguments, std::max(1, nargout)));
+            travail->colis = appelerEmballe(
+                ouvrier, deballer(ouvrier, std::move(travail->colis)), nargout);
         } catch (...) {
+            travail->colis = {};
             promesse->set_exception(std::current_exception());
+            return;
         }
+        // Une fois l'interpréteur détruit, et les objets de l'ouvrier avec lui.
+        promesse->set_value();
     };
     if (dansOuvrier) tache();
     else soumettre(travail, std::move(tache));
@@ -872,7 +916,7 @@ long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const
     const std::string sien = Interpreteur::cheminAbsolu(dossierDuFil().string());
     const bool auChemin = std::find(chemins.begin(), chemins.end(), sien) != chemins.end();
     auto travail = std::make_shared<Travail>();
-    auto promesse = std::make_shared<std::promise<std::vector<Valeur>>>();
+    auto promesse = std::make_shared<std::promise<void>>();
     travail->resultat = promesse->get_future();
     travail->isole = true;
     args.insert(args.begin(), fonction);
@@ -906,10 +950,7 @@ long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const
             dossiers.push_back(sien);
             ouvrier.remplacerChemin(dossiers);
         }
-        const Valeur f = arguments.front();
-        arguments.erase(arguments.begin());
-        travail->colis = emballer(
-            ouvrier, ouvrier.appelerValeur(f, std::move(arguments), std::max(1, nargout)));
+        travail->colis = appelerEmballe(ouvrier, std::move(arguments), nargout);
     };
     auto tache = [faire, dossier, promesse, travail, lanceur]() {
         const SuivreArret suivi(lanceur ? lanceur : &travail->arret);
@@ -922,7 +963,7 @@ long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const
             return;
         }
         // Une fois l'interpréteur détruit et le dossier rendu.
-        promesse->set_value({});
+        promesse->set_value();
     };
     if (dansOuvrier) tache();
     else soumettre(travail, std::move(tache));
@@ -1010,8 +1051,8 @@ std::vector<Valeur> recupererTravail(Interpreteur& it, long long id) {
     if (travail->isole && !travailFini(id))
         horsDuDossier([&] { travail->resultat.wait(); });
     try {
-        r = travail->resultat.get();
-        if (travail->isole) r = deballer(it, std::move(travail->colis));
+        travail->resultat.get();
+        r = deballer(it, std::move(travail->colis));
     } catch (const ErreurMatlab& e) {
         travail->recupere = true;
         erreur(e.identifiant.empty() ? "MATLAB:parallel:workerError" : e.identifiant,

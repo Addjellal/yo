@@ -16,7 +16,10 @@ public:
 
     Valeur copier(const Valeur& v) {
         Valeur r = v;
-        for (auto& c : r.cellules) c = copier(c);
+        // Un nombre ou un texte de la cellule est déjà copié, son tampon
+        // partagé jusqu'à la première écriture.
+        for (auto& c : r.cellules)
+            if (c.st || c.fn || !c.cellules.empty()) c = copier(c);
         if (v.st) {
             r.st = etat(v.st);
             if (it_.estCarte(v)) carte((long long)v.champ("__id", 0).scal());
@@ -146,6 +149,23 @@ private:
 };
 
 }  // namespace
+
+bool designeUnObjet(const Valeur& v) {
+    if (v.poigneeObjet) return true;
+    for (const auto& c : v.cellules)
+        if (designeUnObjet(c)) return true;
+    if (v.st)
+        for (const auto& kv : v.st->champs)
+            for (const auto& x : kv.second)
+                if (designeUnObjet(x)) return true;
+    if (!v.fn) return false;
+    // Une fonction imbriquée écrit dans les variables de son parent.
+    if (v.fn->porteeEnglobante) return true;
+    if (v.fn->capture)
+        for (const auto& kv : *v.fn->capture)
+            if (designeUnObjet(kv.second)) return true;
+    return false;
+}
 
 Colis emballer(Interpreteur& expediteur, const std::vector<Valeur>& valeurs) {
     Colis colis;

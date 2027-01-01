@@ -223,6 +223,124 @@ catch err
 end
 assert(~isempty(identifiant), 'parfeval : la limite de recursion remonte en erreur');
 
+%% ----------------------------------- objets « handle » et containers.Map
+% « changes that you make to handle objects on the workers during loop
+% iterations are not automatically propagated back to the client » (Use
+% Objects and Handles in parfor-Loops) : l'ouvrier a des objets à lui. Ils
+% étaient ceux de l'appelant ; les ouvriers y écrivaient ensemble, et un
+% parfor de quarante tours faisait tomber le programme.
+dossierObjets = fullfile(fileparts(mfilename('fullpath')), 'parallele');
+addpath(dossierObjets);
+temoin = CompteurOuvrier;
+objet = CompteurOuvrier;
+ami = CompteurOuvrier;
+objet.voisin = ami;
+ami.voisin = objet;                     % un objet qui se contient
+objet.temoin = temoin;
+table = containers.Map({'a', 'objet'}, {1, objet});
+lus = zeros(1, 40);
+liens = false(1, 40);
+tablesLues = zeros(1, 40);
+parfor k = 1:40
+    avantTour = objet.n;
+    objet.incrementer();
+    lus(k) = objet.n - avantTour;
+    % Ce qui désignait le même objet en désigne encore un seul.
+    liens(k) = ami.voisin == objet && table('objet') == objet;
+    tablesLues(k) = table('a');
+end
+assert(all(lus == 1) && all(liens) && all(tablesLues == 1), 'parfor : les objets recus');
+assert(objet.n == 0 && isvalid(objet) && temoin.n == 0, 'parfor : l''objet de l''appelant');
+
+% Ce que la boucle rend, on l'affecte à une variable de sortie, dit la même
+% page : une tranche, une réduction.
+rendus = cell(1, 6);
+cartes = cell(1, 6);
+listeCartes = {};
+parfor k = 1:6
+    local = CompteurOuvrier;
+    local.n = k;
+    rendus{k} = local;
+    cartes{k} = containers.Map({'rang', 'objet'}, {k, local});
+    listeCartes = [listeCartes, {containers.Map({'rang'}, {10 * k})}];
+end
+for k = 1:6
+    c = cartes{k};
+    d = listeCartes{k};
+    assert(rendus{k}.n == k && c('rang') == k && d('rang') == 10 * k, 'parfor : rendus');
+    assert(c('objet') == rendus{k}, 'une iteration rend un objet et la table qui le contient');
+end
+
+% Changer une propriété ou une entrée change la copie ; et un parfor qui
+% tourne sur place — un seul tour, un corps non classable — rend la même chose.
+parfor k = 1:4
+    objet.n = objet.n + k;
+    table(sprintf('k%d', k)) = k;
+end
+assert(objet.n == 0 && table.Count == 2, 'parfor : une propriete et une entree');
+parfor k = 1:1
+    objet.incrementer();
+end
+inverse = zeros(1, 3);
+parfor k = 1:3
+    objet.incrementer();
+    table('a') = 5;
+    inverse(4 - k) = objet.n;
+end
+assert(isequal(inverse, [3 2 1]) && objet.n == 0 && table('a') == 1, 'parfor sur place');
+assert(table('objet') == objet, 'l''appelant retrouve ses objets');
+try
+    parfor k = 1:1
+        objet.incrementer();
+        error('essai:arret', 'arret');
+    end
+catch err
+    assert(strcmp(err.identifier, 'essai:arret'));
+end
+assert(objet.n == 0 && ami.voisin == objet, 'parfor sur place, apres une erreur');
+
+% Dans une structure, une cellule ou une fonction anonyme aussi.
+boite = {struct('dedans', objet)};
+agir = @() objet.incrementer();
+parfor k = 1:4
+    boite{1}.dedans.incrementer();
+    agir();
+end
+assert(objet.n == 0, 'parfor : un objet dans une cellule ou une fonction');
+
+spmd
+    objet.incrementer();
+    valeurN = objet.n;
+    lue = table('a');
+    rendue = containers.Map({'rang'}, {labindex});
+end
+assert(objet.n == 0 && isequal(valeurN, {1, 1, 1, 1}) && isequal(lue, {1, 1, 1, 1}));
+carte = rendue{3};
+assert(carte('rang') == 3, 'spmd : une containers.Map rendue');
+avant = [7 8 9];
+spmd
+    avant(2) = labindex;                % le reste vient de l'appelant
+end
+assert(isequal(avant{4}, [7 4 9]), 'spmd : une case ecrite');
+
+f = parfeval(@(o) incrementerRendre(o), 2, objet);
+[rendu, meme] = fetchOutputs(f);
+assert(objet.n == 0 && rendu.n == 1 && ~(rendu == objet), 'parfeval : une copie');
+assert(meme && rendu.voisin.voisin == rendu, 'parfeval : les liens restent');
+% L'objet part tel qu'il est à l'appel, et sa table avec lui. La table
+% rendue était celle de l'appelant qui portait le même numéro.
+f = parfeval(@(t) t('a') + t.Count, 1, table);
+objet.n = 50;
+table('a') = 100;
+assert(fetchOutputs(f) == 3, 'parfeval : une containers.Map recue');
+f = parfeval(@() containers.Map({'z'}, {26}), 1);
+carte = fetchOutputs(f);
+assert(carte('z') == 26 && carte.Count == 1, 'parfeval : une containers.Map rendue');
+tous = parfevalOnAll(@(o) o.n + numel(o.voisin), 1, objet);
+assert(isequal(cell2mat(fetchOutputs(tous)), [51 51 51 51]), 'parfevalOnAll');
+assert(temoin.n == 0, 'la mort d''une copie n''atteint pas l''appelant');
+rmpath(dossierObjets);
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
 
@@ -232,4 +350,10 @@ end
 
 function r = recursionParallele(n)
     r = recursionParallele(n + 1);
+end
+
+function [o, meme] = incrementerRendre(o)
+    table = containers.Map({'o'}, {o});
+    o.incrementer();
+    meme = table('o') == o && o.n == 1;
 end

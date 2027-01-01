@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <unordered_set>
 
@@ -3221,6 +3222,9 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                     return Flux::Suite;
                 }
             }
+            std::optional<CopiesSurPlace> copies;
+            if (n->drapeau && n->cibles[0]->type == TypeN::Ident)
+                copies.emplace(*this, analyserParfor(n, n->cibles[0]->texte, *this).diffusees);
             for (std::size_t j = 0; j < colonnes; ++j) {
                 Valeur iteration;
                 if (lignes == 1) {

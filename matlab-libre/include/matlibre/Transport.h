@@ -26,11 +26,17 @@ struct Colis {
     std::map<long long, std::shared_ptr<CarteAssociative>> cartes;
 };
 
-// Dans le fil de l'expéditeur : une copie de VALEURS qui ne partage plus
-// rien de modifiable. Un onCleanup n'agit que chez l'expéditeur.
+// Une copie de VALEURS qui ne partage plus rien de modifiable. Dans le fil
+// de l'expéditeur, ou pendant que celui-ci attend : plusieurs ouvriers d'un
+// parfor emballent en même temps, chacun pour soi, ce qu'il leur diffuse.
+// Un onCleanup n'agit que chez l'expéditeur.
 Colis emballer(Interpreteur& expediteur, const std::vector<Valeur>& valeurs);
 
 // Dans le fil du destinataire : les valeurs, comme si elles y étaient nées.
 std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis);
+
+// Vrai si une copie de V peut changer ce que V désigne : V est un objet
+// « handle », ou en contient un, dans une cellule, un champ ou une fonction.
+bool designeUnObjet(const Valeur& v);
 
 }  // namespace matlibre
