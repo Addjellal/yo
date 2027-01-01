@@ -1795,7 +1795,8 @@ static void rendreDensesPour(const std::string& nom, std::vector<Valeur>& args) 
         "length", "ndims", "isempty", "class", "isa", "isnumeric", "isreal",
         "spalloc", "spones", "nzmax", "isequal", "disp", "display", "transpose",
         "ctranspose", "spdiags", "speye", "sprand", "sprandn", "mtimes", "mldivide",
-        "plus", "minus", "times", "jsonencode", "cat", "horzcat", "vertcat"};
+        "plus", "minus", "times", "jsonencode", "cat", "horzcat", "vertcat",
+        "zeros", "eye"};
     if (saventLireCreux.count(nom)) return;
     for (auto& a : args)
         if (a.estCreux()) a = denseDepuisCreux(a);

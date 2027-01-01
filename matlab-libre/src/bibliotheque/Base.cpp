@@ -12,6 +12,7 @@
 #include "matlibre/Entiers64.h"
 #include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
+#include "matlibre/Unites.h"
 #include "matlibre/Graphique.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -24,14 +25,32 @@ namespace {
     std::vector<Valeur> nom(Interpreteur& it, Arguments args, int nargout)
 #define INUTILISE (void)it; (void)args; (void)nargout;
 
-// Sépare une éventuelle classe finale : zeros(3,'int32').
-Classe extraireClasse(std::vector<Valeur>& args, Classe defaut) {
+// Sépare une éventuelle classe finale : zeros(3,'int32'), ou un modèle dont
+// prendre la classe : zeros(3,'like',P). COMPLEXE et CREUX disent, si on les
+// demande, que le modèle l'est : le résultat doit l'être aussi.
+Classe extraireClasse(std::vector<Valeur>& args, Classe defaut, bool* complexe = nullptr,
+                      bool* creux = nullptr) {
     if (args.empty()) return defaut;
+    if (args.size() >= 2) {
+        const Valeur& mot = args[args.size() - 2];
+        if ((mot.estTexte() || mot.estChaine()) && minuscules(mot.versTexte(), false) == "like") {
+            const Valeur modele = args.back();
+            const Classe c = modele.classe;
+            if (c != Classe::Double && c != Classe::Simple && c != Classe::Logique &&
+                !classeEntiere(c))
+                erreur("MATLAB:like:UnsupportedClass",
+                       "The prototype given after 'like' must be a numeric or logical array.");
+            args.resize(args.size() - 2);
+            for (Valeur& a : args) a = assurerDense(a);
+            if (complexe) *complexe = !modele.im.empty();
+            if (creux) *creux = modele.estCreux();
+            return c;
+        }
+    }
     const Valeur& dernier = args.back();
     if (dernier.estTexte() || dernier.estChaine()) {
         bool trouve = false;
         std::string nom = dernier.versTexte();
-        if (nom == "like") return defaut;
         Classe c = classeDepuisNom(nom, &trouve);
         if (trouve) {
             args.pop_back();
@@ -126,10 +145,13 @@ FONCTION(fnIsmatrix) {
 }
 
 Valeur remplir(std::vector<Valeur>& args, double valeur, Classe defaut) {
-    Classe c = extraireClasse(args, defaut);
+    bool complexe = false, creux = false;
+    Classe c = extraireClasse(args, defaut, &complexe, &creux);
     Dims d = dimsDepuisArguments(args, 0, args.size());
+    if (creux && valeur == 0 && d.size() == 2) return creuxVide(d[0], d[1]);
     Valeur v = Valeur::matriceDims(d, valeur);
     v.classe = c;
+    if (complexe) v.im.assign(v.re.size(), 0.0);
     return v;
 }
 
@@ -142,13 +164,16 @@ FONCTION(fnInf) { INUTILISE return {remplir(args, INFINITY, Classe::Double)}; }
 
 FONCTION(fnEye) {
     INUTILISE
-    Classe c = extraireClasse(args, Classe::Double);
+    bool complexe = false, creux = false;
+    Classe c = extraireClasse(args, Classe::Double, &complexe, &creux);
     Dims d = dimsDepuisArguments(args, 0, args.size());
     if (args.empty()) d = Dims{1, 1};
     Valeur v = Valeur::matrice(d[0], d[1]);
     v.classe = c;
     for (int k = 0; k < std::min(d[0], d[1]); ++k)
         v.re[(std::size_t)k + (std::size_t)k * d[0]] = 1.0;
+    if (creux) return {creuxDepuisDense(v)};
+    if (complexe) v.im.assign(v.re.size(), 0.0);
     return {v};
 }
 
