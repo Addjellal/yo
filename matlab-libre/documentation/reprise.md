@@ -677,6 +677,28 @@ faite sur les listes de MathWorks, et non sur les nôtres) :
 3. l'indexation, `find`, `sum` et la concaténation des grandes matrices creuses,
    qui passent par une matrice pleine.
 
+**Une branche oubliée, à reprendre** : `claude/matlab-open-source-clone-b1vz9m`
+(`88a73c38`), dix-huit commits du 27 octobre au 13 novembre, jamais venus dans
+`main` : la PR 3 était déjà fusionnée, et la suite est repartie de `main`. Ne pas
+l'effacer. Ses essais (sections 105 à 116 de son `test_simulink.m`, 2 900
+lignes), rejoués sur `main` le 1er janvier, échouent presque tous. Elle apporte :
+
+- le journal des mémoires partagées, les fonctions d'événement (Initialize,
+  Reset, Terminate Function), State Reader et State Writer ;
+- les poignées de blocs, `gcbh`, les rappels (`OpenFcn`, `InitFcn`…), la fiche du
+  modèle (`Created`, `ModelVersion`…), les objets de bloc ;
+- les dictionnaires de données (`Simulink.data.dictionary`), les objets de table
+  (`Simulink.LookupTable`, `Simulink.Breakpoint`) ;
+- l'API de Stateflow (`sfroot`, `sfnew`, `Stateflow.State`…) ; `datestr` en entier.
+
+`main` a refait depuis, autrement, les masques (PR 24), l'inspecteur de données
+(PR 35) et une partie des jeux de configuration. Une fusion se heurte dans 69
+fichiers : reprendre **lot par lot**, chaque section d'essais avec le sien. Son
+propre `reprise.md` dit ses défauts connus (lots 103 et 104).
+
+Vérifié le même jour : les PR 4 à 51 sont toutes dans `main`, sauf la 11, que la
+15 remplace ; les 73 fusions rejouées n'ont rien perdu d'autre.
+
 **Puis, par intérêt :**
 
 1. **Ce qui manque au calcul parallèle** : `parallel.pool.DataQueue`,
