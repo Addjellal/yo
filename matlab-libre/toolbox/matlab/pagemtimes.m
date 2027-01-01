@@ -44,6 +44,9 @@ function c = pagemtimes(a, ta, b, tb)
         forme = tb;
     end
     c = reshape(c, [ta(1), tb(2), forme(3:end)]);
+    if isa(a, 'single') || isa(b, 'single')
+        c = single(c);
+    end
 end
 
 function x = transposerPages(x, mode)

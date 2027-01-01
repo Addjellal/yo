@@ -167,6 +167,22 @@ double quantileNormal(double p);
 double octetsValeur(const Valeur& v);
 // Une taille : finie, positive, representable.
 int argTaille(double x, const char* nom);
+// Un double arrondi en single ; toute autre classe telle quelle.
+Valeur arrondirEnSimple(Valeur v);
+// La fonction F, dont les sorties sont en single quand l'un des DONNEES
+// premiers arguments l'est ; le calcul se fait en double. Le bit K de DOUBLES
+// laisse la sortie K en double : « if S is single, the output arguments are
+// also single except those that are related to indexing » (pages lu, chol, qr).
+template <Builtin F, std::size_t DONNEES = 1, unsigned DOUBLES = 0>
+std::vector<Valeur> suitSimple(Interpreteur& it, Arguments args, int nargout) {
+    bool simple = false;
+    for (std::size_t k = 0; k < DONNEES && k < args.size(); ++k)
+        simple = simple || args[k].classe == Classe::Simple;
+    std::vector<Valeur> r = F(it, args, nargout);
+    for (std::size_t k = 0; simple && k < r.size(); ++k)
+        if (!(DOUBLES >> k & 1u)) r[k] = arrondirEnSimple(std::move(r[k]));
+    return r;
+}
 // Refuse, avant de l'allouer, un tableau plus grand que la mémoire.
 void exigerTailleRaisonnable(const Dims& d);
 // L'ordre de PERMUTE doit etre une permutation de 1..N.

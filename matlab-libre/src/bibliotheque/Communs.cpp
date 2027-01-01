@@ -259,6 +259,14 @@ std::vector<double> sansNaN(const std::vector<double>& t) {
     return r;
 }
 
+Valeur arrondirEnSimple(Valeur v) {
+    if (v.classe != Classe::Double || v.estCreux()) return v;
+    for (auto* partie : {&v.re, &v.im})
+        for (double& x : *partie) x = (double)(float)x;
+    v.classe = Classe::Simple;
+    return v;
+}
+
 Valeur aplatirColonne(const Valeur& v) {
     Valeur r = v;
     r.dims = {(int)v.nelem(), 1};

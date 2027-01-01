@@ -20,6 +20,10 @@ function b = pageinv(a)
 %      max(max(abs(pagemtimes(A, B) - cat(3, eye(2), eye(2))))) < 1e-12
 %
 %   Voir aussi PAGEMLDIVIDE, PAGEMTIMES, PAGETRANSPOSE, INV.
+    if isa(a, 'single')     % calcul en double, réponse en single
+        b = single(pageinv(double(a)));
+        return
+    end
     a = double(a);
     formes = size(a);
     if numel(formes) < 3

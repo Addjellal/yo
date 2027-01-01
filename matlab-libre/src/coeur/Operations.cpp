@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "matlibre/AlgebreLineaire.h"
+#include "matlibre/Bibliotheque.h"
 #include "matlibre/Creux.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
@@ -815,8 +816,14 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
         return puissanceMatrice(a, b);
     }
     if (op == "*") return produitMatrice(a, b);
-    if (op == "/") return divisionDroite(a, b);
-    if (op == "\\") return divisionGauche(a, b);
+    if (op == "/" || op == "\\") {
+        // « Basic arithmetic operations with single and any of the following
+        // data types. The result is of type single » (page Floating-Point
+        // Numbers) : le calcul se fait en double, puis s'arrondit.
+        Valeur r = op == "/" ? divisionDroite(a, b) : divisionGauche(a, b);
+        return ga.classe == Classe::Simple || gb.classe == Classe::Simple
+                   ? arrondirEnSimple(std::move(r)) : r;
+    }
 
     if (op == "==" || op == "~=" || op == "<" || op == "<=" || op == ">" || op == ">=") {
         if ((a.estComplexe() || b.estComplexe()) && (op == "==" || op == "~=")) {

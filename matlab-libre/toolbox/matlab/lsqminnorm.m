@@ -28,6 +28,7 @@ function x = lsqminnorm(A, B, tolerance)
 %      norm(x) <= norm(A \ b) + 1e-12     % jamais plus grande
 %
 %   Voir aussi PINV, MLDIVIDE, RANK, SVD.
+    simple = isa(A, 'single') || isa(B, 'single');   % calcul en double, réponse en single
     A = double(A);
     B = double(B);
     [U, S, V] = svd(A, 'econ');
@@ -37,14 +38,17 @@ function x = lsqminnorm(A, B, tolerance)
             tolerance = 0;
         else
             tolerance = max(size(A)) * eps(max(s));
+            if simple, tolerance = max(size(A)) * double(eps(single(max(s)))); end
         end
     end
     garde = s > tolerance;
     if ~any(garde)
         x = zeros(size(A, 2), size(B, 2));
+        if simple, x = single(x); end
         return
     end
     % La solution de moindre norme s'écrit dans la base des vecteurs
     % singuliers : on annule ce que les valeurs nulles ne déterminent pas.
     x = V(:, garde) * ((U(:, garde)' * B) ./ s(garde));
+    if simple, x = single(x); end
 end

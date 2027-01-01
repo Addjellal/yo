@@ -1240,8 +1240,8 @@ void enregistrerStatistiques(Interpreteur& it) {
     it.enregistrer("range", fnRange, "statistiques", "range  Etendue.");
     it.enregistrer("quantile", fnQuantile, "statistiques", "quantile  Quantiles empiriques.");
     it.enregistrer("prctile", fnPrctile, "statistiques", "prctile  Centiles empiriques.");
-    it.enregistrer("cov", fnCov, "statistiques", "cov  Covariance.");
-    it.enregistrer("corrcoef", fnCorr, "statistiques", "corrcoef  Coefficients de correlation.");
+    it.enregistrer("cov", suitSimple<fnCov, 2>, "statistiques", "cov  Covariance.");
+    it.enregistrer("corrcoef", suitSimple<fnCorr, 2>, "statistiques", "corrcoef  Coefficients de correlation.");
     it.enregistrer("matlibre_bords_classes", fnBordsClasses, "statistiques",
                    "matlibre_bords_classes  Les bords ronds des classes d'une largeur.");
     it.enregistrer("histcounts", fnHistcounts, "statistiques", "histcounts  Comptage par classes.");

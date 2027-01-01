@@ -2453,7 +2453,7 @@ void enregistrerTableaux(Interpreteur& it) {
     it.enregistrer("tril", fnTril, "tableaux", "tril  Partie triangulaire inferieure.");
     it.enregistrer("kron", fnKron, "tableaux", "kron  Produit de Kronecker.");
     it.enregistrer("cross", fnCross, "tableaux", "cross  Produit vectoriel.");
-    it.enregistrer("dot", fnDot, "tableaux", "dot  Produit scalaire.");
+    it.enregistrer("dot", suitSimple<fnDot, 2>, "tableaux", "dot  Produit scalaire.");
     it.enregistrer("accumarray", fnAccumarray, "tableaux", "accumarray  Accumulation par indice.");
     it.enregistrer("histc", fnHistc, "tableaux", "histc  Comptage par intervalles.");
     it.enregistrer("trapz", fnTrapz, "tableaux", "trapz  Integration par trapezes.");
