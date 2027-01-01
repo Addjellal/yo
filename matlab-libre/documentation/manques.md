@@ -2716,10 +2716,25 @@ de MatLibre ne fait pas comme celle de MathWorks.
 - **Calcul parallèle** : un pool de fils sur une machine ; le corps d'un
   `parfor` voit les fonctions locales du fichier qui le contient. Les
   travailleurs ne survivent pas d'une boucle à l'autre : chaque `parfor`
-  en démarre de neufs, environ une demi-seconde de coût fixe, qu'une
-  boucle courte ne rembourse pas (quatre cœurs : 3,07 fois plus vite sur
-  quatre secondes de calcul). Pas de `gpuArray`, et `distributed` est
-  l'identité.
+  en démarre de neufs, une dizaine de millisecondes de coût fixe. Comme
+  sous MATLAB, les objets « handle » et les `containers.Map` y entrent et en
+  sortent par copie, chaque ouvrier tire ses propres nombres aléatoires, et
+  ce qu'il affiche paraît chez l'appelant. Manquent : `gpuArray`,
+  `parallel.pool.DataQueue`, `PollableDataQueue` et `parallel.pool.Constant`,
+  `afterEach` et `afterAll` ; `distributed` est l'identité. Les pages ne
+  disent pas, et c'est un choix d'ici :
+  - un `parfor` qui tourne sur place (un seul tour, un seul ouvrier, un
+    corps que MATLAB refuserait de classer) travaille aussi sur des copies
+    des objets, pour que le résultat ne dépende pas du nombre de cœurs ;
+  - un tour rend l'état de ses objets à la fin de ce tour, même si le même
+    ouvrier les change au suivant ;
+  - écrire une entrée d'une `containers.Map`, `m(k) = v`, change la copie de
+    l'ouvrier et ne revient pas ;
+  - le texte qu'affiche un tour paraît entier, sans en-tête, quand ce tour
+    finit ; celui d'un ouvrier de `spmd`, sous « Worker 1: », à la fin du
+    bloc ;
+  - `saveobj`, `loadobj` et les propriétés `Transient` n'interviennent pas :
+    la copie est entière.
 - **Base de données** : `dbTable`, `dbSelect`, `dbGroupSum`... sont des
   tables en mémoire propres à MatLibre, sauvées en CSV (RFC 4180, nombres
   à dix-sept chiffres). L'interface SQL de la Database Toolbox
