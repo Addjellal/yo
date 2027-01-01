@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <memory>
 #include <set>
 
@@ -1525,29 +1526,90 @@ NoeudPtr Analyseur::unaire() {
     return puissance();
 }
 
+static NoeudPtr transposee(const std::string& op, NoeudPtr a) {
+    auto n = Noeud::creer(TypeN::OpPostfixe);
+    n->texte = op;
+    n->enfants = {std::move(a)};
+    n->marquerDirect();
+    return n;
+}
+
+// « a^b' », « a^b^c », « 2^-1 » : la puissance et la transposition ont le même
+// rang, de gauche à droite — « a^b' » est (a^b)' ; la puissance dont
+// l'exposant porte un signe (« ^- », « ^+ », « ^~ ») vient juste après, et
+// « a^-b' » est a^-(b').
+//
+// Mêlées, ces puissances suivent l'ordre que les développeurs de MathWorks
+// donnent sur MATLAB Answers (2130776) : a^-b^-c^-d se lit (a^-(b^-c))^-d, et
+// 2^+3^2 vaut (2^+3)^2. Le dernier opérateur s'applique en dernier ; avant lui,
+// les « ^- » s'emboîtent vers la droite et les autres vont d'abord. La page
+// « Operator Precedence » conseille d'y mettre des parenthèses, et annonce que
+// MATLAB finira par les exiger.
 NoeudPtr Analyseur::puissance() {
-    auto a = postfixe();
-    for (;;) {
-        if (!(jeton().estOp("^") || jeton().estOp(".^"))) break;
-        if (dansTableau_ && nouvelElement()) break;
-        std::string op = jeton().texte;
+    struct Maillon {
+        std::string op;
+        std::vector<std::string> signes;
+        NoeudPtr operande;
+        std::vector<std::string> transpositions;
+    };
+    auto premier = postfixe();
+    std::vector<Maillon> chaine;
+    std::deque<Descente> niveaux;   // chaque signe emboîte ce qui le suit
+    while ((jeton().estOp("^") || jeton().estOp(".^")) && !(dansTableau_ && nouvelElement())) {
+        Maillon m;
+        m.op = jeton().texte;
         avancer();
-        // Un signe unaire est permis juste après : 2^-1
-        NoeudPtr b;
-        if (jeton().estOp("-") || jeton().estOp("+") || jeton().estOp("~")) {
-            std::string u = jeton().texte;
-            avancer();
-            auto nu = Noeud::creer(TypeN::OpUnaire);
-            nu->texte = u;
-            nu->enfants = {postfixe()};
-            nu->marquerDirect();
-            b = nu;
-        } else {
-            b = postfixe();
+        for (; jeton().estOp("-") || jeton().estOp("+") || jeton().estOp("~") ||
+               jeton().estOp("--") || jeton().estOp("++");
+             avancer()) {
+            // « 2^--2 » : deux signes, que le lexeur lit d'un trait
+            for (char signe : jeton().texte) {
+                m.signes.push_back(std::string(1, signe));
+                niveaux.emplace_back(*this);
+            }
         }
-        a = binaire(op, a, b);
+        m.operande = postfixe(false);
+        for (; jeton().estOp("'") || jeton().estOp(".'"); avancer())
+            m.transpositions.push_back(jeton().texte);
+        chaine.push_back(std::move(m));
     }
-    return a;
+    if (chaine.empty()) return premier;
+
+    auto transposer = [](NoeudPtr a, const Maillon& m) {
+        for (const std::string& op : m.transpositions) a = transposee(op, std::move(a));
+        return a;
+    };
+    auto signer = [](NoeudPtr a, const Maillon& m) {
+        for (std::size_t k = m.signes.size(); k-- > 0;) {
+            auto n = Noeud::creer(TypeN::OpUnaire);
+            n->texte = m.signes[k];
+            n->enfants = {std::move(a)};
+            n->marquerDirect();
+            a = std::move(n);
+        }
+        return a;
+    };
+    // les « ^- » dont l'exposant n'est pas encore entier
+    std::vector<std::pair<NoeudPtr, const Maillon*>> attente;
+    auto refermer = [&](NoeudPtr a) {
+        for (; !attente.empty(); attente.pop_back()) {
+            const Maillon& m = *attente.back().second;
+            a = binaire(m.op, attente.back().first, signer(std::move(a), m));
+        }
+        return a;
+    };
+    NoeudPtr a = premier;
+    for (std::size_t k = 0; k < chaine.size(); ++k) {
+        const Maillon& m = chaine[k];
+        if (k + 1 == chaine.size()) a = refermer(std::move(a));
+        if (m.signes.empty()) {
+            a = transposer(binaire(m.op, a, m.operande), m);
+        } else {
+            attente.emplace_back(a, &m);
+            a = transposer(m.operande, m);
+        }
+    }
+    return refermer(std::move(a));
 }
 
 std::vector<NoeudPtr> Analyseur::listeArguments(const char* fermeture, bool* nomValeur) {
@@ -1602,7 +1664,7 @@ std::vector<NoeudPtr> Analyseur::listeArguments(const char* fermeture, bool* nom
     return args;
 }
 
-NoeudPtr Analyseur::postfixe() {
+NoeudPtr Analyseur::postfixe(bool transpositions) {
     groupeParenthese_ = false;
     auto base = primaire();
     // « (a)(b) » : une parenthèse qui en suit une autre est presque
@@ -1652,14 +1714,10 @@ NoeudPtr Analyseur::postfixe() {
             e.genre = '?';
             e.args = listeArguments(")");
             ajouter(std::move(e));
-        } else if (t.estOp("'") || t.estOp(".'")) {
-            avancer();
-            auto n = Noeud::creer(TypeN::OpPostfixe);
-            n->texte = t.texte;
-            n->enfants = {acces ? acces : base};
-            n->marquerDirect();
-            base = n;
+        } else if (transpositions && (t.estOp("'") || t.estOp(".'"))) {
+            base = transposee(t.texte, acces ? acces : base);
             acces = nullptr;
+            avancer();
         } else {
             break;
         }

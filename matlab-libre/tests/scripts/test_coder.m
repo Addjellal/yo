@@ -155,6 +155,7 @@ if ~isempty(compilateur)
                      '-nargout', 2, '-d', dossier);
     ignore = codegen('cgDivisionEntiere', '-args', {int16(0), int16(0), int32(0), int32(0)}, ...
                      '-nargout', 2, '-d', dossier);
+    ignore = codegen('cgPuissanceTransposee', '-args', {zeros(2, 2)}, '-d', dossier);
 
     lignesC = {
         '#include <stdio.h>'
@@ -175,6 +176,7 @@ if ~isempty(compilateur)
         '#include "cgUniteImaginaire.h"'
         '#include "cgMinMax.h"'
         '#include "cgDivisionEntiere.h"'
+        '#include "cgPuissanceTransposee.h"'
         'int main(void) {'
         '    double A[4] = {1, 3, 2, 4};'
         '    double B[4] = {5, 7, 6, 8};'
@@ -236,6 +238,8 @@ if ~isempty(compilateur)
         '        cgDivisionEntiere(7, 2, 100000, 100000, dy, &dz);'
         '        printf("%d %d %d %ld\n", dy[0], dy[1], dy[2], (long)dz);'
         '    }'
+        '    cgPuissanceTransposee(A, C);'
+        '    printf("%.10g %.10g %.10g %.10g\n", C[0], C[1], C[2], C[3]);'
         '    return 0;'
         '}'
         };
@@ -256,7 +260,7 @@ if ~isempty(compilateur)
                  'cgTableauSortie', 'cgSwitch', 'cgCollision', 'cgComplexe', ...
                  'cgComplexeParties', 'cgComplexeVecteur', 'cgComplexeConstruit', ...
                  'cgComplexeMatrice', 'cgComplexeRacine', 'cgUniteImaginaire', 'cgMinMax', ...
-                 'cgDivisionEntiere'};
+                 'cgDivisionEntiere', 'cgPuissanceTransposee'};
     sources = fichierPrincipal;
     for k = 1:numel(aCompiler)
         sources = [sources ' ' fullfile(dossier, [aCompiler{k} '.c'])];  %#ok<AGROW>
@@ -313,6 +317,8 @@ if ~isempty(compilateur)
     attendu{end + 1} = sprintf('%d %d %d %d %d %d %d %d', ey, ez);
     [dy, dz] = cgDivisionEntiere(int16(7), int16(2), int32(100000), int32(100000));
     attendu{end + 1} = sprintf('%d %d %d %d', dy, dz);
+    assert(isequal(cgPuissanceTransposee(A), [1 9; 4 16]));
+    attendu{end + 1} = sprintf('%.10g %.10g %.10g %.10g', cgPuissanceTransposee(A));
     for k = 1:numel(attendu)
         if ~strcmp(strtrim(lignes{k}), strtrim(attendu{k}))
             fprintf('ligne %d : C = « %s », MATLAB = « %s »\n', k, lignes{k}, attendu{k});

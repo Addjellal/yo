@@ -418,7 +418,13 @@ static int rangOperateur(const std::string& op) {
     if (op == "^" || op == ".^") return 9;
     return 10;
 }
-static constexpr int RANG_POSTFIXE = 10;   // « ' » et « .' »
+static constexpr int RANG_POSTFIXE = 9;   // « ' » et « .' », le rang de « ^ »
+
+// Le rang attendu de ce qu'une transposition porte. « a^b' » et « (a^b)' » sont
+// la même expression : des deux, c'est la seconde qui s'écrit d'ordinaire.
+static int rangTranspose(const Noeud& n) {
+    return n.enfants[0]->type == TypeN::OpPostfixe ? RANG_POSTFIXE : RANG_POSTFIXE + 1;
+}
 
 std::string texteExpression(const NoeudPtr& n) { return texteExpression(n, 0); }
 
@@ -434,8 +440,8 @@ static std::string texteChaine(const NoeudPtr& n, int priorite) {
     for (const Noeud* m : maillons) {
         const int rang =
             m->type == TypeN::OpBinaire ? rangOperateur(m->texte) : RANG_POSTFIXE;
-        parentheses.push_back(m->type == TypeN::OpBinaire && rang < attendue);
-        attendue = rang;
+        parentheses.push_back(rang < attendue);
+        attendue = m->type == TypeN::OpBinaire ? rang : rangTranspose(*m);
     }
     std::string texte(
         (std::size_t)std::count(parentheses.begin(), parentheses.end(), true), '(');
@@ -488,10 +494,12 @@ std::string texteExpression(const NoeudPtr& n, int priorite) {
             std::string texte = n->texte + texteExpression(n->enfants[0], 9);
             return 8 < priorite ? "(" + texte + ")" : texte;
         }
-        // Une transposition lie plus fort que tout : « (a+b)' » n'est pas
-        // « a+b' ».
-        case TypeN::OpPostfixe:
-            return texteExpression(n->enfants[0], RANG_POSTFIXE) + n->texte;
+        // « (a+b)' » n'est pas « a+b' », et « a^(b') » n'est pas « a^b' ».
+        case TypeN::OpPostfixe: {
+            const std::string texte =
+                texteExpression(n->enfants[0], rangTranspose(*n)) + n->texte;
+            return RANG_POSTFIXE < priorite ? "(" + texte + ")" : texte;
+        }
         case TypeN::Plage: {
             // « (1:3)+1 » n'est pas « 1:3+1 »
             const int rang = rangOperateur(":");
