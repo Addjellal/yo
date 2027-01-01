@@ -223,8 +223,33 @@ catch err
 end
 assert(~isempty(identifiant), 'parfeval : la limite de recursion remonte en erreur');
 
+% « system » n'attend pas la commande d'un autre fil : la premiere commande
+% attend un fichier que la seconde cree. Si la seconde attendait la premiere,
+% celle-ci renoncerait au bout d'une minute et rendrait 1.
+if isunix
+    dossierAttente = tempname;
+    mkdir(dossierAttente);
+    partie = fullfile(dossierAttente, 'partie');
+    venue = fullfile(dossierAttente, 'venue');
+    attente = sprintf(['touch ''%s''; n=0; while [ ! -f ''%s'' ] && [ $n -lt 600 ]; ' ...
+                       'do sleep 0.1; n=$((n+1)); done; [ -f ''%s'' ]'], partie, venue, venue);
+    travail = parfeval(@codeDe, 1, attente);
+    depart = tic;
+    while ~isfile(partie) && toc(depart) < 60
+        pause(0.01);
+    end
+    assert(isfile(partie), 'la premiere commande est partie');
+    assert(codeDe(sprintf('touch ''%s''', venue)) == 0);
+    assert(fetchOutputs(travail) == 0, 'la seconde commande a attendu la premiere');
+    rmdir(dossierAttente, 's');
+end
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
+
+function code = codeDe(commande)
+    [code, ~] = system(commande);
+end
 
 function y = carreLocal(x)
     y = x ^ 2;

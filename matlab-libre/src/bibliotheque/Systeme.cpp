@@ -581,6 +581,15 @@ int fermerTube(FILE* tube) {
 #endif
 }
 
+// Ce que le programme a écrit sort avant ce qu'écrira la commande. Les deux
+// sorties seulement : fflush(nullptr) attendrait le verrou du tube qu'un autre
+// fil est en train de lire, donc la fin de sa commande.
+void viderSorties() {
+    std::cout.flush();
+    std::fflush(stdout);
+    std::fflush(stderr);
+}
+
 // La sortie de la commande se lit par un tube, sans fichier intermédiaire :
 // un nom fixe dans le dossier temporaire mêlait les sorties de deux appels
 // simultanés (deux sessions, deux travailleurs d'un parfor), et un lien
@@ -592,8 +601,7 @@ FONCTION(fnSystem) {
     INUTILISE
     exigerArguments(args, 1, 2, "system");
     std::string commande = "(" + args[0].versTexte() + ") 2>&1";
-    std::cout.flush();
-    std::fflush(nullptr);
+    viderSorties();
 #ifdef _WIN32
     FILE* tube = _popen(commande.c_str(), "r");
 #else
@@ -656,10 +664,7 @@ FONCTION(fnExecuterEntree) {
     exigerArguments(args, 2, 2, "matlibre_executer_entree");
     const std::string commande = args[0].versTexte();
     const std::string texte = args[1].versTexte();
-    // La seule sortie standard : fflush(nullptr) attendrait le verrou du
-    // tube qu'un autre fil est en train de lire.
-    std::cout.flush();
-    std::fflush(stdout);
+    viderSorties();
 #ifdef _WIN32
     FILE* tube = _popen(commande.c_str(), "wb");
 #else
