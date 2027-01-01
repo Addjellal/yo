@@ -4,7 +4,8 @@
 // plus forte à la plus faible :
 //   ' .' ^ .^   |  + - ~ (unaires)  |  * / \ .* ./ .\  |  + -  |  :
 //   < <= > >= == ~=  |  &  |  |  |  &&  |  ||
-// La puissance est associative à gauche : 2^3^2 vaut 64, comme dans MATLAB.
+// La transposition et la puissance ont le même rang, de gauche à droite :
+// 2^3^2 vaut 64, et a^b' est (a^b)'.
 #pragma once
 
 #include <set>
@@ -130,7 +131,9 @@ private:
     NoeudPtr multiplicatif();
     NoeudPtr unaire();
     NoeudPtr puissance();
-    NoeudPtr postfixe();
+    // TRANSPOSITIONS faux : s'arrête avant « ' » et « .' », que l'exposant
+    // d'une puissance laisse à la puissance entière.
+    NoeudPtr postfixe(bool transpositions = true);
     NoeudPtr primaire();
     NoeudPtr litteralTableau(bool cellule);
     std::vector<NoeudPtr> listeArguments(const char* fermeture, bool* nomValeur = nullptr);

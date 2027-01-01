@@ -69,6 +69,23 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   sont pas.
 - **Scripts vivants `.mlx`**. Le format est une archive OPC ; l'éditeur
   ne les ouvre pas.
+- **Requêtes web** (`webread`, `webwrite`, `websave`) : `curl` les mène, et
+  doit être installé. Il lit l'adresse, les identifiants, la clé et les
+  en-têtes sur son entrée standard (`-K -`) : sa ligne de commande, que `ps`
+  montre à tout utilisateur de la machine, ne porte que des noms de
+  fichiers. `weboptions` rend une structure et non un objet : elle affiche
+  donc `Password` en clair, où MATLAB met des « * » ; `secretID` et
+  `BasicAuthenticationMethod` manquent. Un en-tête qui contient une fin de
+  ligne ou un caractère nul est refusé (`MatLibre:web:EnteteInvalide`) : la
+  page n'en dit rien, et la ligne suivante serait un en-tête de plus.
+  Une redirection se suit, mais le mot de passe, la clé et `HeaderFields`
+  restent au protocole, à l'hôte et au port de l'adresse demandée : les
+  pages de MATLAB n'en disent rien, et `curl` seul n'y retiendrait que le
+  mot de passe. Un passage de `http` à `https` change de port et les retire
+  aussi ; donner l'adresse finale. Ne suivent que les en-têtes `Accept`,
+  `Accept-Language`, `Content-Language`, `Content-Type` et `User-Agent`. Le
+  corps d'un `webwrite`, lui, suit un 307 ou un 308, comme le veut la RFC
+  9110 ; après un 303, ou un 301 ou un 302, la requête suivante est un GET.
 
 ### Langage
 - **Affectation indexée** : le tableau garde sa classe et ce qu'on y écrit
@@ -909,6 +926,16 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   cellule qui n'a pas un seul élément, et deux de dimensions différentes
   sont refusées ; la page ne donne ni le texte de ce refus, ni le sort
   d'une cellule vide autre que `{}` (`cell(0,3)` donne ici `0×3`).
+- **Poignées de méthodes.** `@obj.methode` est
+  `@(varargin)obj.methode(varargin{:})`, `@methode` un nom qui attend son
+  objet, et la poignée d'un nom introuvable se crée, l'erreur venant à
+  l'appel. Les pages donnent ces formes sans en dire le détail, et « Create
+  Function Handle » écrit même que la fonction doit exister à la création ;
+  ce que fait MATLAB vient de deux fils de MATLAB Answers (2179402 et
+  2172407), exécution à l'appui. Comme lui, `@s.obj.methode`, à deux
+  niveaux, se crée et échoue à l'appel. Une poignée écrite dans une classe
+  garde le droit d'en appeler les méthodes privées, même par leur seul nom
+  (`@secret`) : aucune page n'en parle.
 - **`functions(f)`** ne rend pas le champ `workspace` d'une fonction
   anonyme. La capture elle-même suit MATLAB : seules les variables que le
   corps cite sont retenues, à leur valeur du moment, et lues sans copie
@@ -927,17 +954,49 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   aux points d'arrêt. `dbquit`, Ctrl-C et `exit` pendant qu'une méthode
   `delete` s'exécute d'elle-même laissent les autres objets se détruire,
   puis arrêtent le programme.
+- **La syntaxe de commande** : la page « Choose Command Syntax or Function
+  Syntax » dit qu'un blanc sépare deux arguments et que l'apostrophe les
+  groupe ; les exemples de MATLAB Coder montrent qu'une virgule entre
+  accolades ne finit pas la commande (`codegen foo2 -args {0, ones(3,5)}`,
+  `codegen f -args {0,coder.typeof('a')}`). MatLibre en fait une règle,
+  que les pages ne disent pas : un groupe fermé entre parenthèses,
+  crochets ou accolades est un seul argument, tel qu'il est écrit,
+  virgules, blancs et apostrophes compris.
+- **Les puissances à exposant signé** (`^-`, `^+`, `^~`) viennent, sur la
+  page « Operator Precedence », un rang sous la puissance et la
+  transposition : `a^-b'` est donc `a^-(b')`, quand `a^b'` est `(a^b)'`.
+  Mêlées à d'autres puissances, elles suivent ce que les développeurs de
+  MathWorks répondent à la question 2130776 de MATLAB Answers et les
+  valeurs qu'elle montre : le dernier opérateur s'applique en dernier, et
+  avant lui les `^-` s'emboîtent vers la droite. `2^-1^-2` vaut 4, et
+  `2^-1^-2^3` vaut 0,125. La page annonce que MATLAB refusera un jour ces
+  formes sans parenthèses ; MatLibre les accepte. Une transposition après
+  une telle suite (`a^-b^c'`) n'est décrite nulle part : elle porte ici
+  sur la dernière puissance, donc sur toute la suite.
+- **L'indexation enchaînée** : la page « Indexing into Function Call
+  Results » dit que `foo(arg)(2)` et `foo(arg){2}` ne sont pas acceptés,
+  seul `foo(arg).prop` l'étant ; MatLibre accepte les trois, et de même
+  `a'(1)`, dont la page ne parle pas. Un programme écrit ainsi ne
+  tournerait pas dans MATLAB.
 - **`run`** exécute aussi un fichier de fonction, sans argument, et ne
   figure pas dans la pile (`dbstack`, `MException.stack`), où le script,
   lui, a son cadre : la page n'en dit rien. Si le script change de dossier,
   on y reste après lui, comme le dit la page.
-- **La limite de récursion** vaut 400 appels ; `set(0,
-  'RecursionLimit', N)`, que cite son message, est refusé (propriété
-  inconnue de la racine). Toute portée empilée compte :
-  fonction, fonction anonyme, constructeur, valeur par défaut, `evalin`.
-  Quand la pile du programme manque avant (une petite pile, un cadre
-  grossi par un assainisseur, des `eval` imbriqués, que la limite ne
-  compte pas), MatLibre lève la même erreur, `MATLAB:recursionLimit`,
+- **La limite de récursion** vaut 500 appels au départ, et
+  `set(0,'RecursionLimit',N)` la change. La page actuelle des propriétés
+  de la racine ne cite plus `RecursionLimit` : celle de MATLAB 6, lue
+  dans une copie universitaire, la décrit (« Number of nested M-file
+  calls »), et la valeur de départ, le message et la limite propre à
+  chaque ouvrier viennent de réponses de MATLAB Answers (137810, 1953419,
+  120826). Du message, MatLibre ne
+  reprend pas la dernière phrase, qui prévient que dépasser la pile peut
+  faire tomber le programme : il ne tombe pas. Une valeur qui n'est pas
+  un entier positif est refusée, et `get(0)` ne montre pas la propriété :
+  deux choix d'ici. Tout appel compte : fonction, fonction anonyme,
+  script, constructeur, valeur par défaut, `evalin`. Quand la pile du
+  programme manque avant (une limite relevée au-delà de quelques milliers
+  d'appels, des `eval` imbriqués, que la limite ne compte pas), MatLibre
+  lève la même erreur, `MATLAB:recursionLimit`,
   avec son propre texte (« Out of program stack at recursion depth N:
   the recursion stops here instead of crashing MatLibre. ») au lieu de
   tomber ; ce que fait MATLAB dans ce cas n'est pas documenté.
@@ -2785,6 +2844,9 @@ de MatLibre ne fait pas comme celle de MathWorks.
   puis s'arrondit et sature comme MATLAB ; pour `int64` et `uint64`,
   au-delà de 2^53, le dernier chiffre peut se perdre là où MATLAB est
   exact.
+  La puissance d'une matrice (`A^2`, que MATLAB Coder traduit) et les
+  divisions de matrices ne se traduisent pas : `codegen` les refuse, avec
+  la ligne.
 - **Compiler** : `mcc -m` fabrique un lanceur qui appelle l'interpréteur
   MatLibre — l'équivalent du MATLAB Runtime, qu'il faut installer — et
   non un binaire autonome. Options reconnues : `-m`, `-o`, `-d`, `-a`,
@@ -2796,6 +2858,26 @@ de MatLibre ne fait pas comme celle de MathWorks.
 - **Décomposition de Schur** : `schur` (formes réelle et complexe), `hess`
   et `sylvester` sont là, écrits à la main ; `ordschur` (réordonner la
   forme) et `qz` (la forme généralisée) manquent encore.
+- **Puissances de matrices** (`^`) : la page « mpower » dit que `s^A`
+  passe par les valeurs propres, sans parler d'une matrice défective, qui
+  n'a pas de base de vecteurs propres ; MatLibre calcule alors
+  `expm(log(s)*A)`, qui en est la définition. Choix d'ici, que la page ne
+  décrit pas : une matrice à la fois singulière et défective, élevée à une
+  puissance non entière, rend `NaN`, comme une matrice qui contient `NaN`
+  ou `Inf` ; et une matrice d'entiers rend un `double`. `sqrtm` suit la
+  même règle, et `logm` d'une matrice singulière contient des `NaN` : les
+  pages disent seulement que le résultat peut ne pas exister. Elles disent
+  aussi qu'un avertissement s'affiche, ce que MatLibre ne fait pas.
+  Autre choix : une valeur propre négative multiple, que l'arrondi sépare de
+  part et d'autre de l'axe réel négatif, se prend d'un seul côté de cet axe,
+  au-dessus pour une matrice réelle (la racine de -1 est `1i`). Une paire
+  conjuguée si proche de l'axe qu'il ne reste pas trois chiffres justes à sa
+  racine est prise pour une telle valeur.
+  Et une valeur propre de -1e-16, zéro à l'arrondi près, se prend positive :
+  la racine d'une covariance singulière est réelle.
+- **La classe `single`** : les opérateurs la gardent, complexes compris,
+  mais `inv`, `\`, `det`, `eig`, `svd`, `norm`, `expm`, `fft`, `kron` et
+  quelques autres rendent un `double` quand leur argument est `single`.
 - **Matrices creuses** : elles existent, mais les factorisations creuses
   (`chol`, `lu`, `qr` creux) travaillent en dense, et `A\b` creux, au-delà
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,

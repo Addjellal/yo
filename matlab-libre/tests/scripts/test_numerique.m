@@ -32,6 +32,202 @@ assert(max(max(abs(A * Vp - Vp * D))) < 1e-9);
 % Exponentielle de matrice.
 E = expm([0 1; 0 0]);
 assert(max(max(abs(E - [1 1; 0 1]))) < 1e-12);
+% Une matrice complexe : la mise à l'échelle compte aussi la partie
+% imaginaire. expm(1i*t*S) = cos(t)*I + 1i*sin(t)*S quand S^2 = I, et une
+% valeur de mpmath, à 40 chiffres.
+E = expm(10i * [0 1; 1 0]);
+assert(norm(E - [cos(10) 1i*sin(10); 1i*sin(10) cos(10)]) < 1e-13);
+E = expm([1+2i 3; -1i 2-5i]);
+R = [-1.2109937953090673+2.0385075805183054i, -2.9694939307802567+2.7989347456291399i; ...
+     0.93297824854304662+0.98983131026008557i, 4.3300226342321735+9.9003050008819511i];
+assert(norm(E - R) < 1e-13);
+
+% s^A : « Base A is a scalar and exponent B is a square matrix » (page
+% « mpower »). L'exemple de la page, puis des valeurs de mpmath (40 chiffres),
+% que scipy.linalg.expm(log(2)*A) rend aussi.
+pres = @(X, R) norm(X - R, 'fro') <= 1e-12 * norm(R, 'fro');
+C = 2 ^ [0 1; 1 0];
+assert(pres(C, [1.25 0.75; 0.75 1.25]) && isreal(C), 'l''exemple de la page');
+assert(pres(mpower(2, [0 1; 1 0]), C));
+S = [2 -1 0; -1 3 1; 0 1 1];
+assert(pres(2 ^ S, [5.3269561050112887 -4.6184296360685464 -1.0877301094002803; ...
+                    -4.6184296360685464 11.033115850480115 3.5306995266682661; ...
+                    -1.0877301094002803 3.5306995266682661 2.8839866877433029]), 'symetrique');
+N = [1 2 0; 0 3 1; 1 0 -2];
+C = 2 ^ N;
+assert(isreal(C) && pres(C, ...
+    [2.2168041791786282 6.1002911829401851 0.97642048001015315; ...
+     0.48821024000507658 8.3170953621188133 1.5855148714548628; ...
+     0.60909439144470968 0.97642048001015315 0.38952100484449912]), 'non symetrique');
+[V, D] = eig(N);
+assert(pres(C, V * diag(2 .^ diag(D)) / V) && pres(C, expm(log(2) * N)));
+% Des valeurs propres complexes : exp(log(2)*[0 -1; 1 0]) est une rotation.
+C = 2 ^ [0 -1; 1 0];
+assert(isreal(C) && pres(C, [cos(log(2)) -sin(log(2)); sin(log(2)) cos(log(2))]));
+% Défectives : pas de base de vecteurs propres, V*2^D/V ne vaut rien.
+assert(pres(2 ^ [3 1; 0 3], 8 * [1 log(2); 0 1]), 'un bloc de Jordan');
+Def = [1 1 1; -1 3 1; 0 0 2];
+C = 2 ^ Def;
+assert(isreal(C) && pres(C, [1.2274112777602188 2.7725887222397812 2.7725887222397812; ...
+                             -2.7725887222397812 6.7725887222397812 2.7725887222397812; 0 0 4]));
+% Une base négative ou complexe, et les bases 0 et 1.
+R = [-1.409428248722003+0.97494835336427026i, -5.5955061928131855-5.0832585279987432i, ...
+     -0.91323588309548082-1.1700191999179993i; ...
+     -0.45661794154774041-0.58500959995899965i, -7.0049344415351885-4.108310174634473i, ...
+     -1.4278992717633715-0.78660046412237268i; ...
+     -0.51466338866789069+0.38341873579562662i, -0.91323588309548082-1.1700191999179993i, ...
+     0.13456191728166907-0.17530785402260959i];
+assert(pres((-2) ^ N, R), 'base negative');
+assert(pres((1+2i) ^ Def, expm(log(1+2i) * Def)), 'base complexe');
+assert(pres(2 ^ [1 1i; -1i 1], [2.5 1.5i; -1.5i 2.5]), 'hermitienne');
+assert(isequal(1 ^ N, eye(3)) && isequal(0 ^ [2 0; 0 0], [0 0; 0 1]));
+assert(isequal(size(2 ^ zeros(0, 0)), [0 0]) && all(all(isnan(2 ^ [NaN 1; 1 2]))));
+assert(isa(single(2) ^ [1 2; 3 4], 'single') && isa(single(-2) ^ [1 2; 3 4], 'single'));
+% Ni une matrice non carrée, ni deux matrices.
+mauvais = {@() 2 ^ [1 2 3], @() [1 2 3] ^ 2, @() [1 2; 3 4] ^ [1 2; 3 4]};
+for k = 1:numel(mauvais)
+    message = '';
+    try
+        mauvais{k}();
+    catch e
+        message = e.message;
+    end
+    assert(startsWith(message, 'Incorrect dimensions for raising a matrix to a power.'));
+end
+
+% A^p : un exposant complexe garde sa partie imaginaire, et une matrice
+% défective passe par la forme de Schur, comme le dit la page.
+assert(pres(Def ^ 0.5, [1.0606601717798213 0.35355339059327376 0.35355339059327376; ...
+                        -0.35355339059327376 1.7677669529663688 0.35355339059327376; ...
+                        0 0 1.414213562373095]) && isreal(Def ^ 0.5));
+assert(pres([4 1; 0 4] ^ 0.5, [2 0.25; 0 2]) && pres([-1 1; 0 -1] ^ 0.5, [1i -0.5i; 0 1i]));
+assert(pres([1 1; 0 1] ^ -2.5, [1 -2.5; 0 1]) && isequal([1 1; 0 1] ^ 1e7, [1 1e7; 0 1]));
+assert(pres(Def ^ (0.5+1i), ...
+    [1.2677149166574142+0.13378673358851929i, -0.17984682964350527+0.7698409692054457i, ...
+     -0.17984682964350527+0.7698409692054457i; ...
+     0.17984682964350527-0.7698409692054457i, 0.90802125737040364+1.6734686719994107i, ...
+     -0.17984682964350527+0.7698409692054457i; 0, 0, 1.0878680870139089+0.90362770279396499i]));
+assert(pres([2 1; 1 2] ^ 1i, [1+3^1i, 3^1i-1; 3^1i-1, 1+3^1i] / 2), 'symetrique, exposant 1i');
+assert(all(all(isnan([0 1; 0 0] ^ 0.5))), 'singuliere et defective');
+
+% sqrtm et logm. Une matrice singulière n'a pas d'inverse, dont l'itération a
+% besoin : sqrtm(zeros(2)) rendait eye(2). Et une matrice défective à valeur
+% propre négative perdait dans logm ce qui n'est pas sur la diagonale. Les
+% valeurs sont de scipy et de mpmath.
+assert(isequal(sqrtm(zeros(2)), zeros(2)) && isequal(sqrtm([1 0; 0 0]), [1 0; 0 0]));
+assert(pres(sqrtm([1 1; 0 0]), [1 1; 0 0]));
+covariance = [4 2; 2 1];
+assert(isreal(sqrtm(covariance)) && norm(sqrtm(covariance) - covariance / sqrt(5)) < 1e-7);
+% Ses valeurs propres nulles sortent à +-1e-16 : le signe moins, qui n'est que
+% de l'arrondi, la rendait complexe. D'une matrice diagonale, c'est une donnée.
+covariance = [1 2 3 4; 2 1 0 1]' * [1 2 3 4; 2 1 0 1];
+R = sqrtm(covariance);
+assert(isreal(R) && isreal(covariance^0.5) && norm(R*R - covariance) < 1e-12 * norm(covariance));
+assert(pres(sqrtm(diag([4 -1e-20])), diag([2 1e-10i])));
+assert(all(all(isnan(sqrtm([0 1; 0 0])))), 'cette matrice n''a pas de racine');
+assert(pres(sqrtm([4 1; 0 4]), [2 0.25; 0 2]) && pres(sqrtm([-1 1; 0 -1]), [1i -0.5i; 0 1i]));
+assert(pres(logm([-1 1; 0 -1]), [1i*pi -1; 0 1i*pi]), 'logm, defective et negative');
+L = [log(2)-0.5 0.5 0.5; -0.5 log(2)+0.5 0.5; 0 0 log(2)];
+assert(pres(logm(-Def), L + 1i*pi*eye(3)) && pres(logm(Def), L));
+A = [-2 1 0; 0 -2 5; 0 0 3];
+assert(pres(expm(logm(A)), A));
+assert(pres(logm([-1 0; 0 2]), diag([1i*pi log(2)])));
+
+% Une valeur propre négative multiple sort de part et d'autre de la coupure de
+% la racine et du logarithme, l'axe réel négatif : -3, double, en -3 +- 3e-8i.
+% Ses deux moitiés prenaient des racines opposées ; le résultat était presque
+% nul, faux à 1e-8 près, ou de l'ordre de 1e10. Les valeurs attendues sont
+% celles d'un bloc de Jordan, f(l)*I + f'(l)*N + f''(l)/2*N^2, N = A - l*I.
+A = [-5 4; -1 -1];
+N = A + 3*eye(2);
+R = 1i*sqrt(3) * (eye(2) - N/6);
+assert(pres(A^0.5, R) && pres(sqrtm(A), R) && pres(logm(A), (log(3)+1i*pi)*eye(2) - N/3));
+A = [0 -1 0; 1 -1 -1; 1 0 -2];
+N = A + eye(3);
+R = 1i * (eye(3) - N/2 - N^2/8);
+L = 1i*pi*eye(3) - N - N^2/2;
+assert(pres(A^0.5, R) && pres(sqrtm(A), R) && pres(logm(A), L));
+assert(pres(A^-2.5, -1i * (eye(3) + 5/2*N + 35/8*N^2)) && pres(A^(1+2i), A*expm(2i*L)));
+R = blkdiag(1i*sqrt(3) * (eye(2) - [-2 4; -1 2]/6), 0);
+assert(pres(sqrtm(blkdiag([-5 4; -1 -1], 0)), R), 'singuliere aussi');
+% Un bloc d'ordre 4, dans une matrice d'entiers, réelle puis complexe.
+bloc = @(f) f(1)*eye(4) + f(2)*diag([1 1 1], 1) + f(3)*diag([1 1], 2) + f(4)*diag(1, 3);
+p = 1/3;
+c = (-2)^p * [1, -p/2, p*(p-1)/8, -p*(p-1)*(p-2)/48];
+l = [log(-2), -1/2, -1/8, -1/24];
+M = {[1 2 0 1; 0 1 1 0; 1 2 1 1; 0 0 1 1], [1 2i 0 1; 0 1 1i 0; 1i -2 1 1i; 0 0 1 1]};
+for k = 1:2
+    A = M{k} * bloc([-2 1 0 0]) * inv(M{k});
+    A = complex(round(real(A)), round(imag(A)));
+    if k == 1, A = real(A); end
+    assert(pres(A^p, M{k}*bloc(c)*inv(M{k})) && pres(logm(A), M{k}*bloc(l)*inv(M{k})));
+end
+% Une triple parmi d'autres, dont la racine coupée en deux sortait à 1e10 : une
+% estimation trop rapide de l'effet de l'arrondi la croyait bonne.
+A = [-1 4 2 -1 0 -8; 0 -1 0 0 1 0; 0 -4 -3 1 0 8; 0 9 0 -3 5 -18; 0 -2 0 0 -4 4; 0 0 0 0 0 -1];
+R = sqrtm(A);
+assert(norm(R) < 10 && norm(R*R - A) < 1e-9 && norm(A^0.5 - R) < 1e-9);
+assert(norm(expm(logm(A)) - A) < 1e-9);
+% Une partie imaginaire négative est une donnée, aussi petite soit-elle : le
+% scalaire et la matrice sont du même côté.
+z = -1-1e-8i;
+r = z^0.5;
+assert(imag(r) < 0 && pres([z 1; 0 z]^0.5, [r 1/(2*r); 0 r]));
+assert(pres(sqrtm([z 1; 0 z]), [r 1/(2*r); 0 r]) && pres(logm([z 1; 0 z]), [log(z) 1/z; 0 log(z)]));
+M = [1 0; 2 1];
+assert(pres([z-2 1; -4 z+2]^0.5, M * [r 1/(2*r); 0 r] / M), 'pas encore triangulaire');
+% Une paire conjuguée proche de l'axe reste une paire : sa racine est réelle,
+% même à côté d'un bloc défectif.
+r = sqrt(complex(-5, 2^-20));
+paire = [-5 2^-20; -2^-20 -5];
+attendue = [real(r) imag(r); -imag(r) real(r)];
+proche = @(X, R) norm(X - R) < 1e-6 * norm(R);
+assert(isreal(sqrtm(paire)) && proche(sqrtm(paire), attendue) && proche(paire^0.5, attendue));
+T = [0 -1 0; 1 -1 -1; 1 0 -2];
+M = [1 0 2 0 1; 0 1 0 0 1; 0 0 1 1 0; 1 0 2 1 1; 0 1 0 0 2];
+R = M * blkdiag(attendue, sqrtm(T)) / M;
+assert(proche(sqrtm(M * blkdiag(paire, T) / M), R) && isreal(logm([-1 5; -5 -1])));
+% La même, défective : son logarithme gardait une partie imaginaire de 1e-5.
+M = [1 0 2 0; 0 1 0 1; 0 1 1 0; 1 0 2 1];
+paire = [-1 2^-12; -2^-12 -1];
+A = M * [paire eye(2); zeros(2) paire] / M;
+assert(isreal(logm(A)) && norm(expm(logm(A)) - A) < 1e-9);
+% Un exposant à grande partie imaginaire, sur une matrice défective.
+p = 0.5+300i;
+assert(norm([4 1; 0 4]^p - 4^p * [1 p/4; 0 1]) < 1e-10 * norm(4^p * [1 p/4; 0 1]));
+% La page « mpower » admet les entiers ; leur classe arrondissait log(2)*B.
+C = 2 ^ int32([3 1; 0 3]);
+assert(pres(C, [8 8*log(2); 0 8]) && isa(C, 'double') && pres(2^int8([3 1; 1 3]), [10 6; 6 10]));
+assert(pres(expm(int32([3 1; 0 3])), exp(3) * [1 1; 0 1]));
+
+% D'une matrice single, le calcul se fait en double et s'arrondit une fois, à
+% la fin : arrondir chaque produit ôtait tout chiffre juste à l'inverse d'un cube.
+A = single([1 1; 1 1.01]);
+R = double(A)^-3;
+assert(isa(A^-3, 'single') && norm(double(A^-3) - R) < 1e-6 * norm(R));
+A = single(10i * [0 1; 1 0]);
+assert(norm(double(expm(A)) - expm(double(A))) < 3e-7);
+
+% Les vecteurs propres d'une matrice défective en sont quand même, et deux
+% valeurs propres voisines d'une matrice normale gardent leur écart (le code
+% d'algèbre écrit à la main, sans LAPACK, perdait l'un et l'autre).
+A = [-11+19i -9-40i; -8+6i 3-19i];
+[V, D] = eig(A);
+assert(norm(A*V - V*D) < 1e-6 * norm(A));
+M = [1 0 2; 1 1 2; 0 1 1];
+l = eig(M * blkdiag([-5 2^-20; -2^-20 -5], 3) / M);
+assert(abs(max(imag(l)) - 2^-20) < 1e-3 * 2^-20);
+
+% « The result is of type single » quand un opérande l'est (page
+% « Floating-Point Numbers ») : un complexe aussi, et le produit de matrices.
+x = single(0.1+2i);
+assert(isa(x+1, 'single') && isa(x*2, 'single') && isa(x/3, 'single') && isa(3\x, 'single'));
+assert(isa(x-(2-1i), 'single') && isa(x.^2, 'single') && isa(single(-2)^0.5, 'single'));
+assert(isa([x x]*[x; x], 'single') && isa([x 1; 1 x]^2, 'single') && isa(x == x, 'logical'));
+assert(isequal(real(x/3), real(x)/3) && isequal(imag(x/3), imag(x)/3), 'arrondi en single');
+assert(isa(abs(x), 'single') && isa(imag(x), 'single') && isa(angle(x), 'single'));
+p = single([0.1 0.2; 0.3 0.4]) * single([0.1; 0.2]);
+assert(isequal(double(p), double(single(double(p)))), 'un single n''a pas plus de chiffres');
 
 % Normes.
 assert(abs(norm([3 4]) - 5) < 1e-12);

@@ -275,7 +275,9 @@ LINSOLVE  Résout A*X = B.
 
 ```
 LOGM  Logarithme de matrice.
-    LOGM(A) rend X tel que EXPM(X) = A.
+    LOGM(A) rend X tel que EXPM(X) = A. Une valeur propre négative donne un
+    résultat complexe ; une matrice singulière n'a pas de logarithme, et le
+    résultat contient des NaN.
 
     Syntaxe
        X = logm(A)
@@ -502,7 +504,8 @@ SCHUR  Forme de Schur.
 ```
 SQRTM  Racine carrée de matrice.
     SQRTM(A) rend X tel que X*X = A — à ne pas confondre avec SQRT(A),
-    qui travaille élément par élément.
+    qui travaille élément par élément. Une matrice singulière peut ne pas
+    avoir de racine, comme [0 1; 0 0] : le résultat est alors NaN.
 
     Syntaxe
        X = sqrtm(A)

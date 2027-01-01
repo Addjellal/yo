@@ -255,6 +255,30 @@ for motCmd = {'./d', '../a/b.m', '..', '.', '*.m', '*x', '==d', '<d', '.^2', '--
     sortieCmd = evalc(['commandeDEssai ' motCmd{1}]);
     assert(~isempty(strfind(sortieCmd, motCmd{1})), motCmd{1});
 end
+% Deux mots de suite sont une commande, quoi qu'il vienne apres : la page
+% « Choose Command Syntax or Function Syntax » donne « strcmp class(A) int8 »
+% pour strcmp('class(A)','int8').
+casCmd = {'deux -args {0}', 'deux|-args|{0}'; 'class(A) int8', 'class(A)|int8'
+          'deux - trois', 'deux|-|trois'};
+% Un groupe entre parentheses, crochets ou accolades passe tel qu'il est
+% ecrit : « codegen foo2 -args {0, ones(3,5)} » est un exemple de MATLAB Coder.
+casCmd = [casCmd; {'f -args {0, ones(3,5)} -c', 'f|-args|{0, ones(3,5)}|-c'
+                   'f {0,coder.typeof(''a'')} "b"', 'f|{0,coder.typeof(''a'')}|"b"'
+                   'f {"A",[1 2;3 4]}', 'f|{"A",[1 2;3 4]}'
+                   'f(a,b{1}) c', 'f(a,b{1})|c'}];
+for k = 1:size(casCmd, 1)
+    sortieCmd = evalc(['commandeDEssai ' casCmd{k, 1}]);
+    assert(contains(sortieCmd, ['''' strrep(casCmd{k, 2}, '''', '''''') '''']) || ...
+           contains(sortieCmd, casCmd{k, 2}), '%s : %s', casCmd{k, 1}, sortieCmd);
+end
+% Hors d'un groupe, la virgule et le point-virgule finissent la commande ; un
+% crochet que rien ne ferme n'ouvre pas de groupe.
+eval('commandeDEssai un {2; suiteCmd = 1;');
+assert(suiteCmd == 1);
+eval('commandeDEssai un; suiteCmd = [2, 3];');
+assert(isequal(suiteCmd, [2 3]));
+clear casCmd suiteCmd
+
 % L'espace de travail compte : a l'invite, « a -b » soustrait.
 dixCmd = 10; deuxCmd = 2;
 assert(eval('dixCmd -deuxCmd') == 8);
@@ -1677,6 +1701,48 @@ assert(isequal(pleine, {1, 2, 3}));
 clear global sortiesVues
 disp('relais sans sortie : ok');
 
+
+%% ------------------------- la puissance, la transposition et les signes
+% La transposition et la puissance ont le meme rang, de gauche a droite
+% (page « Operator Precedence ») : « a^b' » est (a^b)'.
+A = [1 2; 3 4];
+assert((1 + 1i)^2' == -2i && (1 + 1i).^2' == -2i && (1 + 1i).^2.' == 2i);
+assert(isequal(A^2', [7 15; 10 22]) && isequal(A.^2', [1 9; 4 16]));
+assert(isequal(A.^2.', [1 9; 4 16]) && isequal(A^(2'), [7 10; 15 22]));
+assert(isequal([1 2].^[1 2]', [1; 4]) && isequal(A'^2, [7 15; 10 22]));
+assert(isequal(A'.^2', [1 4; 9 16]) && isequal(-[1 2]', [-1; -2]));
+assert(isequal([A^2' A], [7 15 1 2; 10 22 3 4]), 'dans des crochets');
+assert(isequal({A^2', 'x'}, {[7 15; 10 22], 'x'}), 'dans des accolades');
+assert(2^3^2 == 64 && -2^2 == -4 && isequal([1 -2^2'], [1 -4]));
+% « .^- » vient un rang plus bas : l'exposant garde sa transposition.
+assert(2^-1' == 0.5 && isequal([1 2].^-[1 2]', [1 0.5; 1 0.25]));
+% Des puissances a exposant signe qui se suivent : les valeurs que MATLAB
+% rend dans la question 2130776 de MATLAB Answers.
+assert(2^-1^-2 == 4 && 2^-1^-2^3 == 0.125 && 2^-1^-2^3^-4 == 16);
+assert(2^+3^2 == 64 && 2^--2 == 4 && 2^-+2 == 0.25);
+% ... et la lecture que MathWorks y donne d'une longue chaine.
+a = 1.1; b = 1.2; c = 1.3; d = 1.4; e = 1.5; f = 1.6;
+assert(a^-b^-c^-d^-e^-f == (a^(-(b^(-(c^(-(d^(-e))))))))^(-f));
+assert(a^+b^c^d^e^f == (a^(((b^c)^d)^e))^f);
+% func2str garde le sens de chacune.
+poignees = {@(x) x.^2', @(x) x.^(2'), @(x) (x^2).', @(x) x'.', @(x) x'^2, ...
+            @(x) 2.^-x', @(x) 2.^-x.^-2, @(x) 2.^-x.^-2.^3, @(x) (x')^2'};
+for k = 1:numel(poignees)
+    relue = str2func(func2str(poignees{k}));
+    assert(isequal(relue(A), poignees{k}(A)), func2str(poignees{k}));
+end
+assert(strcmp(func2str(@(x) (x.^2)'), '@(x)(x.^2)'''));
+assert(strcmp(func2str(@(x) x'.^2), '@(x)x''.^2'));
+assert(strcmp(func2str(@(x) x.^(2')), '@(x)x.^(2'')'));
+% L'emboitement des signes a une limite, comme celui des parentheses.
+refus = '';
+try
+    eval(['2' repmat('^-1', 1, 400)]);
+catch err
+    refus = err.message;
+end
+assert(contains(refus, 'Nesting is too deep'), refus);
+disp('puissance et transposition : ok');
 
 %% ------------------- « s(k).champ = v » et « [s(k).champ] = deal(...) »
 s = struct('a', 1);

@@ -29,7 +29,11 @@ function reponse = webwrite(url, varargin)
         methode = upper(char(reglages.RequestMethod));
     end
 
-    fichierCorps = [tempname() '.corps'];
+    % Le corps (un formulaire de connexion, un jeton) et la réponse ne se
+    % lisent que de l'utilisateur, et s'effacent même sur une erreur.
+    dossier = matlibre_dossier_prive();
+    menage = onCleanup(@() rmdir(dossier, 's'));
+    fichierCorps = fullfile(dossier, 'corps');
     identifiant = fopen(fichierCorps, 'w');
     if identifiant < 0
         error('MATLAB:webservices:CannotWriteBody', ...
@@ -38,23 +42,9 @@ function reponse = webwrite(url, varargin)
     fwrite(identifiant, corps, 'char');
     fclose(identifiant);
 
-    fichierReponse = [tempname() '.reponse'];
-    try
-        matlibre_web_curl(char(url), fichierReponse, reglages, methode, ...
-                          fichierCorps, typeMedia);
-        texte = fileread(fichierReponse);
-    catch erreurEnvoi
-        effacer(fichierCorps);
-        effacer(fichierReponse);
-        rethrow(erreurEnvoi);
-    end
-    effacer(fichierCorps);
-    effacer(fichierReponse);
+    fichierReponse = fullfile(dossier, 'reponse');
+    matlibre_web_curl(char(url), fichierReponse, reglages, methode, ...
+                      fichierCorps, typeMedia);
+    texte = fileread(fichierReponse);
     reponse = matlibre_web_contenu(texte, char(url), reglages.ContentType);
-end
-
-function effacer(f)
-    if isfile(f)
-        delete(f);
-    end
 end

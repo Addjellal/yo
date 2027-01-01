@@ -33,7 +33,7 @@ function y = matlibre_evaluer_modele(modele, arguments)
               'An interpolant can only be evaluated after it is fitted.');
     end
     coefficients = double(coefficients);
-    if nargin(modele.Evaluer) == 2
+    if matlibre_entrees(modele.Evaluer) == 2
         y = modele.Evaluer(coefficients, x);
     else
         y = modele.Evaluer(coefficients, probleme, x);

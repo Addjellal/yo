@@ -12,6 +12,11 @@
 #include <mutex>
 #include <cstdio>
 #ifndef _WIN32
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
@@ -496,9 +501,7 @@ FONCTION(fnTempdir) {
 // Le compteur, un int statique, était de plus incrémenté sans verrou par
 // les fils d'un parfor, et deux travailleurs pouvaient recevoir le même
 // nom. TEMPNAME(DOSSIER) place le nom dans DOSSIER, qui était ignoré.
-FONCTION(fnTempname) {
-    INUTILISE
-    exigerArguments(args, 0, 1, "tempname");
+std::string nomAuHasard() {
     static std::mutex verrou;
     static std::mt19937_64 alea = [] {
         std::random_device source;
@@ -513,13 +516,40 @@ FONCTION(fnTempname) {
         a = alea();
         b = alea();
     }
-    std::string nom = formater("tp%08llx_%04llx_%04llx_%04llx_%012llx", a >> 32,
-                               (a >> 16) & 0xFFFFull, a & 0xFFFFull, b >> 48,
-                               b & 0xFFFFFFFFFFFFull);
+    return formater("tp%08llx_%04llx_%04llx_%04llx_%012llx", a >> 32, (a >> 16) & 0xFFFFull,
+                    a & 0xFFFFull, b >> 48, b & 0xFFFFFFFFFFFFull);
+}
+
+FONCTION(fnTempname) {
+    INUTILISE
+    exigerArguments(args, 0, 1, "tempname");
     std::error_code ec;
     fs::path dossier = args.empty() ? fs::temp_directory_path(ec)
                                     : fs::path(args[0].versTexte());
-    return {Valeur::texte((dossier / nom).string())};
+    return {Valeur::texte((dossier / nomAuHasard()).string())};
+}
+
+// Un dossier temporaire neuf que seul l'utilisateur peut ouvrir (0700) :
+// ce qu'on y pose — le corps d'un envoi, la réponse à une requête
+// authentifiée — n'est lisible d'aucun autre, quels que soient les droits
+// que umask donne au fichier. Les droits viennent à la création et non
+// après, et un nom déjà pris est refusé. Sous Windows, le dossier
+// temporaire est déjà celui de l'utilisateur.
+FONCTION(fnDossierPrive) {
+    INUTILISE
+    exigerArguments(args, 0, 0, "matlibre_dossier_prive");
+    std::error_code ec;
+    const fs::path parent = fs::temp_directory_path(ec);
+    for (int essai = 0; essai < 8 && !ec; ++essai) {
+        const fs::path chemin = parent / nomAuHasard();
+#ifdef _WIN32
+        if (fs::create_directory(chemin, ec)) return {Valeur::texte(chemin.string())};
+#else
+        if (::mkdir(chemin.c_str(), 0700) == 0) return {Valeur::texte(chemin.string())};
+        if (errno != EEXIST) ec.assign(errno, std::generic_category());
+#endif
+    }
+    erreur("MATLAB:MKDIR:OSError", "Unable to create a temporary folder: " + ec.message());
 }
 
 FONCTION(fnGetenv) {
@@ -604,6 +634,164 @@ FONCTION(fnUnsetenv) {
     return {};
 }
 
+#ifdef _WIN32
+// Une poignée de Windows, fermée au plus tard à la sortie.
+class PoigneeWindows {
+public:
+    PoigneeWindows() = default;
+    ~PoigneeWindows() { fermer(); }
+    PoigneeWindows(const PoigneeWindows&) = delete;
+    PoigneeWindows& operator=(const PoigneeWindows&) = delete;
+    HANDLE valeur() const { return poignee_; }
+    HANDLE* adresse() { return &poignee_; }
+    void fermer() {
+        if (poignee_) CloseHandle(poignee_);
+        poignee_ = nullptr;
+    }
+    // Une copie que la commande peut recevoir ; rien si le programme n'a pas
+    // cette entrée ou cette sortie, comme le bureau lancé sans console.
+    void copier(DWORD laquelle) {
+        const HANDLE source = GetStdHandle(laquelle);
+        if (!source || source == INVALID_HANDLE_VALUE ||
+            !DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &poignee_, 0,
+                             TRUE, DUPLICATE_SAME_ACCESS))
+            poignee_ = nullptr;
+    }
+
+private:
+    HANDLE poignee_ = nullptr;
+};
+
+// Lance COMMANDE par cmd.exe, comme _popen ; faux si elle ne se lance pas.
+// _popen ne convient pas, pour deux raisons. _pclose garde, pendant toute
+// l'attente, le verrou que _popen prend aussi (popen.cpp du runtime C de
+// Microsoft) : « system » attendait ainsi la fin d'une requête web menée par
+// un autre fil. Et sa commande reçoit toutes les poignées transmissibles du
+// programme, dont le tube qu'un autre fil prépare pour la sienne : il y passe
+// des mots de passe, et il ne se ferme plus tant qu'elle vit. Ici, elle ne
+// reçoit que ses trois poignées.
+bool lancerCommande(const std::string& commande, HANDLE entree, HANDLE sortie, HANDLE erreurs,
+                    PoigneeWindows& processus) {
+    std::vector<HANDLE> transmises;
+    for (HANDLE p : {entree, sortie, erreurs})
+        if (p) transmises.push_back(p);
+    SIZE_T taille = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &taille);
+    std::vector<char> place(taille);
+    auto* attributs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(place.data());
+    if (!InitializeProcThreadAttributeList(attributs, 1, 0, &taille)) return false;
+
+    STARTUPINFOEXA depart = {};
+    depart.StartupInfo.cb = sizeof depart;
+    depart.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    depart.StartupInfo.hStdInput = entree;
+    depart.StartupInfo.hStdOutput = sortie;
+    depart.StartupInfo.hStdError = erreurs;
+    depart.lpAttributeList = attributs;
+
+    const char* interprete = std::getenv("COMSPEC");
+    std::string ligne = std::string(interprete ? interprete : "cmd.exe") + " /c " + commande;
+    PROCESS_INFORMATION lance = {};
+    const bool fait =
+        UpdateProcThreadAttribute(attributs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                  transmises.data(), transmises.size() * sizeof(HANDLE), nullptr,
+                                  nullptr) &&
+        CreateProcessA(interprete, ligne.data(), nullptr, nullptr, TRUE,
+                       EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &depart.StartupInfo,
+                       &lance);
+    DeleteProcThreadAttributeList(attributs);
+    if (!fait) return false;
+    CloseHandle(lance.hThread);
+    *processus.adresse() = lance.hProcess;
+    return true;
+}
+
+int attendreCommande(const PoigneeWindows& processus) {
+    DWORD rendu = 0;
+    WaitForSingleObject(processus.valeur(), INFINITE);
+    GetExitCodeProcess(processus.valeur(), &rendu);
+    return (int)rendu;
+}
+
+// Lance COMMANDE, lui donne TEXTE et attend son code.
+bool executerAvecEntree(const std::string& commande, const std::string& texte, int& code) {
+    PoigneeWindows lecture, ecriture, sortie, erreurs, processus;
+    if (!CreatePipe(lecture.adresse(), ecriture.adresse(), nullptr, 0)) return false;
+    SetHandleInformation(lecture.valeur(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    sortie.copier(STD_OUTPUT_HANDLE);
+    erreurs.copier(STD_ERROR_HANDLE);
+    if (!lancerCommande(commande, lecture.valeur(), sortie.valeur(), erreurs.valeur(), processus))
+        return false;
+    // Notre côté de la lecture se ferme d'abord : si la commande s'en va
+    // sans tout lire, l'écriture échoue au lieu d'attendre.
+    lecture.fermer();
+    for (std::size_t fait = 0; fait < texte.size();) {
+        const DWORD part = (DWORD)std::min<std::size_t>(texte.size() - fait, 65536);
+        DWORD ecrits = 0;
+        if (!WriteFile(ecriture.valeur(), texte.data() + fait, part, &ecrits, nullptr)) break;
+        fait += ecrits;
+    }
+    ecriture.fermer();
+    code = attendreCommande(processus);
+    return true;
+}
+
+// Lance COMMANDE, lit ce qu'elle écrit, et attend son code.
+bool executerEtLire(const std::string& commande, std::string& texte, int& code) {
+    PoigneeWindows entree, lecture, ecriture, erreurs, processus;
+    if (!CreatePipe(lecture.adresse(), ecriture.adresse(), nullptr, 0)) return false;
+    SetHandleInformation(ecriture.valeur(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    entree.copier(STD_INPUT_HANDLE);
+    erreurs.copier(STD_ERROR_HANDLE);
+    if (!lancerCommande(commande, entree.valeur(), ecriture.valeur(), erreurs.valeur(), processus))
+        return false;
+    // Notre côté de l'écriture, ouvert, cacherait la fin du tube.
+    ecriture.fermer();
+    char morceau[4096];
+    DWORD lus = 0;
+    while (ReadFile(lecture.valeur(), morceau, sizeof morceau, &lus, nullptr))
+        texte.append(morceau, lus);
+    // Les fins de ligne de Windows deviennent celles de MatLibre, comme dans
+    // un tube de _popen ouvert par "r".
+    std::size_t garde = 0;
+    for (std::size_t k = 0; k < texte.size(); ++k)
+        if (texte[k] != '\r' || k + 1 == texte.size() || texte[k + 1] != '\n')
+            texte[garde++] = texte[k];
+    texte.resize(garde);
+    code = attendreCommande(processus);
+    return true;
+}
+#else
+// Ferme le tube d'une commande et rend le code de celle-ci, comme dans
+// MATLAB — non le statut brut de wait, qui vaut 256 fois le code.
+int fermerTube(FILE* tube) {
+    const int statut = ::pclose(tube);
+    if (statut == -1) return -1;
+    if (WIFEXITED(statut)) return WEXITSTATUS(statut);
+    if (WIFSIGNALED(statut)) return 128 + WTERMSIG(statut);
+    return statut;
+}
+
+bool executerEtLire(const std::string& commande, std::string& texte, int& code) {
+    FILE* tube = ::popen(commande.c_str(), "r");
+    if (!tube) return false;
+    char morceau[4096];
+    std::size_t lus;
+    while ((lus = std::fread(morceau, 1, sizeof morceau, tube)) > 0) texte.append(morceau, lus);
+    code = fermerTube(tube);
+    return true;
+}
+#endif
+
+// Ce que le programme a écrit sort avant ce qu'écrira la commande. Les deux
+// sorties seulement : fflush(nullptr) attendrait le verrou du tube qu'un autre
+// fil est en train de lire, donc la fin de sa commande.
+void viderSorties() {
+    std::cout.flush();
+    std::fflush(stdout);
+    std::fflush(stderr);
+}
+
 // La sortie de la commande se lit par un tube, sans fichier intermédiaire :
 // un nom fixe dans le dossier temporaire mêlait les sorties de deux appels
 // simultanés (deux sessions, deux travailleurs d'un parfor), et un lien
@@ -611,40 +799,90 @@ FONCTION(fnUnsetenv) {
 // fichier qu'il désigne. La commande est mise entre parenthèses : sans
 // elles, la redirection ne valait que pour sa dernière partie, et
 // « system('echo a; exit 1') » laissait « a » partir sur le terminal.
-// Le code rendu est celui de la commande, comme dans MATLAB — non le
-// statut brut de wait, qui vaut 256 fois le code sous POSIX.
 FONCTION(fnSystem) {
     INUTILISE
     exigerArguments(args, 1, 2, "system");
     std::string commande = "(" + args[0].versTexte() + ") 2>&1";
-    std::cout.flush();
-    std::fflush(nullptr);
-#ifdef _WIN32
-    FILE* tube = _popen(commande.c_str(), "r");
-#else
-    FILE* tube = ::popen(commande.c_str(), "r");
-#endif
-    if (!tube)
+    viderSorties();
+    std::string sortie;
+    int code = 0;
+    if (!executerEtLire(commande, sortie, code))
         erreur("MATLAB:system:CannotRun",
                "Unable to run the command: " + args[0].versTexte());
-    std::string sortie;
-    char morceau[4096];
-    std::size_t lus;
-    while ((lus = std::fread(morceau, 1, sizeof morceau, tube)) > 0) sortie.append(morceau, lus);
-#ifdef _WIN32
-    int code = _pclose(tube);
-#else
-    int statut = ::pclose(tube);
-    int code = statut;
-    if (statut != -1) {
-        if (WIFEXITED(statut)) code = WEXITSTATUS(statut);
-        else if (WIFSIGNALED(statut)) code = 128 + WTERMSIG(statut);
-    }
-#endif
     // La commande a pu écrire, déplacer ou effacer des .m du dossier courant.
     Interpreteur::signalerFichiersChanges();
     if (nargout >= 2) return {Valeur::scalaire(code), Valeur::texte(sortie)};
     it.sortie() << sortie;
+    return {Valeur::scalaire(code)};
+}
+
+#ifndef _WIN32
+// Tant qu'il vit, écrire dans un tube que plus personne ne lit échoue au
+// lieu de tuer le programme : le signal SIGPIPE, adressé au fil qui écrit,
+// est retenu puis retiré s'il est venu. Sa disposition, commune à tout le
+// programme, ne change pas.
+class SansSigpipe {
+public:
+    SansSigpipe() {
+        sigemptyset(&tube_);
+        sigaddset(&tube_, SIGPIPE);
+        dejaLa_ = enAttente();
+        pthread_sigmask(SIG_BLOCK, &tube_, &avant_);
+    }
+    ~SansSigpipe() {
+        int recu = 0;
+        if (!dejaLa_ && enAttente()) sigwait(&tube_, &recu);
+        pthread_sigmask(SIG_SETMASK, &avant_, nullptr);
+    }
+    SansSigpipe(const SansSigpipe&) = delete;
+    SansSigpipe& operator=(const SansSigpipe&) = delete;
+
+private:
+    static bool enAttente() {
+        sigset_t attente;
+        sigemptyset(&attente);
+        sigpending(&attente);
+        return sigismember(&attente, SIGPIPE) == 1;
+    }
+    sigset_t tube_, avant_;
+    bool dejaLa_ = false;
+};
+#endif
+
+// CODE = MATLIBRE_EXECUTER_ENTREE(COMMANDE,TEXTE) lance COMMANDE et lui
+// donne TEXTE sur son entrée standard. Une ligne de commande se lit par ps,
+// de tout utilisateur de la machine — celle du shell comprise — ; un tube,
+// non : c'est par là que passe un mot de passe.
+FONCTION(fnExecuterEntree) {
+    INUTILISE
+    exigerArguments(args, 2, 2, "matlibre_executer_entree");
+    const std::string commande = args[0].versTexte();
+    const std::string texte = args[1].versTexte();
+    viderSorties();
+    int code = 0;
+#ifdef _WIN32
+    const bool lancee = executerAvecEntree(commande, texte, code);
+#else
+    FILE* tube = ::popen(commande.c_str(), "w");
+    const bool lancee = tube != nullptr;
+    if (lancee) {
+        // Après popen : la commande hériterait sinon du masque.
+        SansSigpipe garde;
+#ifdef __APPLE__
+        // macOS adresse SIGPIPE au programme et non au fil : on le refuse
+        // à la source, sur ce tube.
+        fcntl(fileno(tube), F_SETNOSIGPIPE, 1);
+#endif
+        // Une commande introuvable ou qui ne lit rien ferme le tube : son
+        // code le dit, l'écriture manquée n'a rien à ajouter.
+        std::fwrite(texte.data(), 1, texte.size(), tube);
+        code = fermerTube(tube);
+    }
+#endif
+    // Le texte de la commande ne va pas dans le message : il serait copié
+    // dans un journal.
+    if (!lancee) erreur("MATLAB:system:CannotRun", "Unable to run the command.");
+    Interpreteur::signalerFichiersChanges();
     return {Valeur::scalaire(code)};
 }
 
@@ -1973,12 +2211,16 @@ void enregistrerSysteme(Interpreteur& it) {
     it.enregistrer("pathsep", fnPathsep, "systeme", "pathsep  Separateur de liste de chemins.");
     it.enregistrer("tempdir", fnTempdir, "systeme", "tempdir  Dossier temporaire.");
     it.enregistrer("tempname", fnTempname, "systeme", "tempname  Nom de fichier temporaire.");
+    it.enregistrer("matlibre_dossier_prive", fnDossierPrive, "systeme",
+                   "matlibre_dossier_prive  Dossier temporaire reserve a l'utilisateur.");
     it.enregistrer("getenv", fnGetenv, "systeme", "getenv  Variable d'environnement.");
     it.enregistrer("setenv", fnSetenv, "systeme", "setenv  Pose une variable d'environnement.");
     it.enregistrer("isenv", fnIsenv, "systeme",
                    "isenv  Dit si une variable d'environnement existe.");
     it.enregistrer("unsetenv", fnUnsetenv, "systeme",
                    "unsetenv  Efface une variable d'environnement.");
+    it.enregistrer("matlibre_executer_entree", fnExecuterEntree, "systeme",
+                   "matlibre_executer_entree  Commande qui lit un texte sur son entree.");
     it.enregistrer("system", fnSystem, "systeme", "system  Execute une commande du systeme.");
     it.enregistrer("unix", fnSystem, "systeme", "unix  Execute une commande du systeme.");
     it.enregistrer("dos", fnSystem, "systeme", "dos  Execute une commande du systeme.");
