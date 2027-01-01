@@ -481,7 +481,54 @@ assert(numel(h) == 3 && isequal(get(h(2), 'Color'), [1 0 0]) && get(h(3), 'LineW
 refus(@() stream2(ones(3), ones(4), 1, 1), 'MATLAB:stream:SizeMismatch');
 close(f);
 
+%% dde23, ddesd, ddeset, ddeget
+% y' = -y(t-1), y = 1 avant 0 : un polynome sur chaque intervalle.
+o = ddeset('RelTol', 1e-9, 'AbsTol', 1e-11);
+s = dde23(@(t, y, Z) -Z, 1, 1, [0 3], o);
+q = 0:0.05:3;
+exact = 1 - q + max(q - 1, 0) .^ 2 / 2 - max(q - 2, 0) .^ 3 / 6;
+assert(pres(deval(s, q), exact, 1e-12) && strcmp(s.solver, 'dde23'));
+assert(all(ismember([0 1 2 3], s.x)) && pres(s.yp, -deval_passe(s, s.x - 1), 1e-12));
+% Les deux exemples de la page, contre une integration par etapes (scipy).
+f = @(t, y, Z) [-2 * Z(1, 1) + y(2); y(1) - 2 * Z(2, 2)];
+s = dde23(f, [2; 1], [0.1; 0.5], [0 10], ddeset('RelTol', 1e-7, 'AbsTol', 1e-9));
+assert(pres(s.y(:, end), [-8.4210504674; -7.8150955597], 1e-4));
+s = dde23(f, [2; 1], [0.1; 0.5], [0 10]);
+assert(pres(s.y(:, end), [-8.42105; -7.81510], 0.5) && numel(s.x) < 100);
+o = ddeset('Events', @(t, y, Z) deal(y(1), 0, 0), 'RelTol', 1e-7, 'AbsTol', 1e-9);
+s = dde23(@(t, y, Z) -2 * Z * (1 + y), 1, @(t) t, [0 10], o);
+assert(pres(s.xe, [1.67376799 4.27590090 5.98725916 8.66869537], 1e-5));
+assert(isequal(s.ie, [1 1 1 1]) && all(abs(s.ye) < 1e-9));
+% Valeur de depart imposee, arret sur evenement, reprise, retard minuscule.
+s = dde23(@(t, y, Z) -Z, 1, 0, [0 2], ddeset('InitialY', 1));
+assert(pres(deval(s, [0.5 1 1.5 2]), [1 1 0.5 0], 1e-12));
+g = @(t, y, Z) -Z;
+s = dde23(g, 1, 1, [0 3], ddeset('Events', @(t, y, Z) deal(y, 1, -1)));
+assert(pres(s.x(end), 1, 1e-12) && isequal(s.x(end), s.xe));
+a = dde23(g, 1, 1, [0 1.3]);
+b = dde23(g, 1, a, [1.3 3]);
+assert(b.x(1) == 0 && b.x(end) == 3 && pres(deval(b, 0:0.5:3), exact(1:10:end), 1e-12));
+s = dde23(g, 1e-3, 1, [0 1]);
+assert(pres(s.y(end), exp(-1.0010015), 1e-4) && numel(s.x) < 40);
+% Un retard qui depend de la solution : y1 = log(t), y2 = 1/t.
+s = ddesd(@(t, y, Z) [y(2); -Z(2) * y(2) ^ 2 * exp(1 - y(2))], @(t, y) exp(1 - y(2)), ...
+          @(t) [log(t); 1 / t], [0.1 5], ddeset('RelTol', 1e-6, 'AbsTol', 1e-6));
+assert(pres(s.y, [log(s.x); 1 ./ s.x], 2e-5) && strcmp(s.solver, 'ddesd'));
+s = ddesd(g, 1, 1, [0 2]);
+assert(pres(s.y(end), -0.5, 1e-10));
+o = ddeset(ddeset('RelTol', 1e-4, 'max', 2), ddeset('RelTol', 1e-5));
+assert(ddeget(o, 'RelTol') == 1e-5 && o.MaxStep == 2 && isempty(ddeget(o, 'AbsTol')));
+assert(ddeget(o, 'AbsTol', 1e-6) == 1e-6 && numel(fieldnames(o)) == 11);
+refus(@() ddeset('In', 1), 'MATLAB:ddeset:AmbiguousPropName');
+refus(@() ddeset('Rien', 1), 'MATLAB:ddeset:InvalidPropName');
+refus(@() dde23(g, -1, 1, [0 1]), 'MATLAB:dde23:NotPosLags');
+
 disp('fonctions courantes : toutes les verifications passent');
+
+function v = deval_passe(s, t)
+    v = ones(size(t));
+    v(t > 0) = deval(s, t(t > 0));
+end
 
 function refus(action, identifiant)
 % L'action doit échouer, avec cet identifiant.

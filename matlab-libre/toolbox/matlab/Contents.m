@@ -93,6 +93,11 @@
 %   daspect, pbaspect - Longueurs relatives des unités et des axes
 %   polarhistogram - Histogramme d'angles, en secteurs
 %
+% Équations différentielles à retards
+%   dde23         - Retards constants
+%   ddesd         - Retards qui dépendent du temps ou de la solution
+%   ddeset, ddeget - Leurs réglages
+%
 % Volumes et champs de vecteurs
 %   isosurface    - Surface où une grandeur prend une valeur donnée
 %   isocaps       - Ses bouchons, sur les bords du volume
