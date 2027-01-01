@@ -1524,6 +1524,13 @@ assert(isequal(efface, {'', 3}), 'entre accolades, le vide se range');
 efface = magic(3);
 efface(:, 2) = '';
 assert(isequal(efface, [8 6; 3 7; 4 2]));
+% Une chaine vide, elle, est un element ; et un champ recoit le vide.
+efface = ["a" "b" "c"];
+efface(2) = "";
+assert(isequal(efface, ["a" "" "c"]), 'une chaine vide se range');
+efface = struct('nom', {'x', 'y'});
+efface(2).nom = '';
+assert(numel(efface) == 2 && isempty(efface(2).nom), 'un champ recoit le vide');
 
 %% ------------------------------------------- affichage des zeros exacts
 % Un zéro exact s'écrit 0 parmi des décimaux, et -0 s'écrit 0.
