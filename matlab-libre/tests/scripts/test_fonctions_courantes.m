@@ -260,6 +260,15 @@ assert(isequal(convertCharsToStrings(['ab'; 'cd']), "acbd"));
 [a, b] = convertStringsToChars(["Venus" "Terre"], "Mars");
 assert(isequal(a, {'Venus', 'Terre'}) && strcmp(b, 'Mars') && ischar(b));
 
+%% sgolayfilt
+x = cos((1:20)' .^ 1.5);
+y = sgolayfilt(x, 3, 7);
+% scipy.signal.savgol_filter.
+assert(pres(y([1 3 10 19])', [0.19880082 -0.16319476 0.12257039 0.41193693], 1e-8));
+assert(isequal(size(y), [20 1]) && pres(sgolayfilt([x 2*x]', 3, 7, [], 2), [y 2*y]', 1e-14));
+assert(pres(sgolayfilt(x, 3, 7, 5 * ones(7, 1)), y, 1e-14));
+refus(@() sgolayfilt(x, 3, 6), 'signal:sgolayfilt:MustBeOdd');
+
 disp('fonctions courantes : toutes les verifications passent');
 
 function refus(action, identifiant)

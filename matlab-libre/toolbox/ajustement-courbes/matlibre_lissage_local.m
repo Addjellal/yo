@@ -20,13 +20,14 @@ function lisse = matlibre_lissage_local(x, y, fraction, ordre, robuste)
         return
     end
     for tour = 1:5
-        residus = y - lisse;
-        echelle = median(abs(residus - median(residus))) / 0.6745;
-        if echelle < eps
+        % « MAD = median(|r|) », et un résidu de 6 MAD ou plus ne compte pas
+        % (page « Filtering and Smoothing Data »).
+        residus = abs(y - lisse);
+        echelle = median(residus);
+        if ~(echelle > 0)
             break
         end
-        u = residus / (6 * echelle);
-        poids = (1 - min(abs(u), 1) .^ 2) .^ 2;
+        poids = (1 - min(residus / (6 * echelle), 1) .^ 2) .^ 2;
         lisse = matlibre_regression_locale_ponderee(x, y, x, fraction, ordre, poids);
     end
 end
