@@ -73,6 +73,11 @@ function modele = lire(fichier)
                'give wrong results.'], D.nom, numel(refuses), strjoin(refuses, ', '));
     end
     modele = poserConfiguration(modele, D.config);
+    for nom = matlibre_sl_fiche('noms')
+        if isfield(D.config, nom{1})
+            modele.parametres.(nom{1}) = char(D.config.(nom{1}));   % la fiche du modèle
+        end
+    end
     if isfield(D, 'genre') && ~isempty(D.genre)
         modele.parametres.BlockDiagramType = D.genre;
     end
@@ -1154,6 +1159,12 @@ function ecrire(modele, fichier)
         end
         lignes{end + 1} = sprintf('    <P Name="%s">%s</P>', nom{1}, ...
                                   matlibre_xml_echapper(texte)); %#ok<AGROW>
+    end
+    for nom = matlibre_sl_fiche('noms')
+        if isfield(modele, 'parametres') && isfield(modele.parametres, nom{1})
+            texte = matlibre_xml_echapper(modele.parametres.(nom{1}));
+            lignes{end + 1} = sprintf('    <P Name="%s">%s</P>', nom{1}, texte); %#ok<AGROW>
+        end
     end
     compteur = 0;
     [lignes, ~] = ecrireSysteme(modele, lignes, '    ', compteur);

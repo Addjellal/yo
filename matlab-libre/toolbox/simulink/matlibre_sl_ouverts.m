@@ -42,7 +42,8 @@ function sortie = matlibre_sl_ouverts(action, nom, modele, numeroFigure)
             end
             nom = char(nom);
             k = trouver(noms, nom);
-            info = struct('Dirty', 'off', 'FileName', '');
+            info = struct('Dirty', 'off', 'FileName', '', 'PreviousFileName', '', ...
+                          'SavedSinceLoaded', 'off');
             if k > 0
                 % Réinscrire remet le modèle au bout : le dernier ouvert
                 % est celui que GCS doit rendre. Ce que la session en

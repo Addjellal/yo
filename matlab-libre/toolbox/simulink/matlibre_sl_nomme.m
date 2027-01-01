@@ -90,7 +90,8 @@ function varargout = matlibre_sl_nomme(action, varargin)
             % MATLIBRE_SL_NOMME('fichier',NOM,FICHIER) : le modèle vient
             % d'être lu de ce fichier, ou d'y être écrit.
             matlibre_sl_ouverts('noter', char(varargin{1}), ...
-                                struct('Dirty', 'off', 'FileName', cheminAbsolu(varargin{2})));
+                                struct('Dirty', 'off', 'FileName', cheminAbsolu(varargin{2}), ...
+                                       'SavedSinceLoaded', 'off'));
         case 'chemin'
             varargout{1} = cheminAbsolu(varargin{1});
         case 'modele'
@@ -653,7 +654,11 @@ function regler(objet, varargin)
             % Dirty et FileName sont à la session, non au modèle
             k = 1;
             while k <= numel(varargin)
-                if strcmpi(char(varargin{k}), 'FileName')
+                if any(strcmpi(char(varargin{k}), {'PreviousFileName', 'SavedSinceLoaded'}))
+                    error('Simulink:Commands:SetParamReadOnly', ...
+                          'The %s parameter of model ''%s'' is read-only.', ...
+                          char(varargin{k}), racine);
+                elseif strcmpi(char(varargin{k}), 'FileName')
                     error('Simulink:Commands:SetParamReadOnly', ...
                           ['The FileName parameter of model ''%s'' is read-only: ' ...
                            'SAVE_SYSTEM(MODEL,FILE) saves it elsewhere.'], racine);
@@ -797,7 +802,18 @@ function valeur = lireModele(modele, racine, parametre)
         case 'filename'
             info = matlibre_sl_ouverts('info', racine);
             valeur = info.FileName;
+        case 'previousfilename'
+            info = matlibre_sl_ouverts('info', racine);
+            valeur = info.PreviousFileName;
+        case 'savedsinceloaded'
+            info = matlibre_sl_ouverts('info', racine);
+            valeur = info.SavedSinceLoaded;
         otherwise
+            canon = matlibre_sl_fiche('nom', parametre);
+            if ~isempty(canon)
+                valeur = matlibre_sl_fiche('lire', modele, canon);
+                return
+            end
             valeur = reglageEnTexte(parametre, get_param(modele, parametre));
     end
 end
@@ -1285,8 +1301,13 @@ end
 function fichier = enregistrer(nom, fichier, varargin)
     racine = designer(nom);
     modele = modeleNomme(racine);
+    info = matlibre_sl_ouverts('info', racine);
     if nargin < 2 || isempty(fichier)
-        fichier = [racine '.slx'];
+        % le fichier d'où vient le modèle, ou celui où il a été écrit
+        fichier = info.FileName;
+        if isempty(fichier)
+            fichier = [racine '.slx'];
+        end
     end
     fichier = char(fichier);
     [dossier, base, extension] = fileparts(fichier);
@@ -1306,11 +1327,28 @@ function fichier = enregistrer(nom, fichier, varargin)
         matlibre_sl_signaux('deplacer', [racine '|'], [base '|']);
         matlibre_sl_ouverts('inscrire', base, modele, figureDuModele);
     end
-    fichier = save_system(modele, fichier);
+    % La fiche avance, et pendant les rappels de l'enregistrement FileName dit
+    % déjà le fichier où l'on écrit, PreviousFileName celui d'avant. Une
+    % écriture qui échoue remet tout.
+    avant = modele;
     racine = char(modele.nom);
+    modele = matlibre_sl_fiche('enregistrer', modele);
+    matlibre_sl_ouverts('inscrire', racine, modele, matlibre_sl_ouverts('figure', racine));
+    matlibre_sl_ouverts('noter', racine, struct('FileName', cheminAbsolu(fichier), ...
+                                                'PreviousFileName', info.FileName));
+    try
+        fichier = save_system(modele, fichier);
+    catch err
+        if matlibre_sl_ouverts('connu', racine)
+            matlibre_sl_ouverts('inscrire', racine, avant, matlibre_sl_ouverts('figure', racine));
+            matlibre_sl_ouverts('noter', racine, info);
+        end
+        rethrow(err);
+    end
     if matlibre_sl_ouverts('connu', racine)
         matlibre_sl_ouverts('noter', racine, ...
-                            struct('Dirty', 'off', 'FileName', cheminAbsolu(fichier)));
+                            struct('Dirty', 'off', 'FileName', cheminAbsolu(fichier), ...
+                                   'PreviousFileName', '', 'SavedSinceLoaded', 'on'));
     end
 end
 

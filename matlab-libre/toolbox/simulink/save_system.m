@@ -20,9 +20,12 @@ function fichier = save_system(modele, fichier)
 %   bâtit d'abord, dans sa propre variable, puis le donne au bloc qui
 %   l'abrège : un schéma emboîté se relit donc comme un schéma plat.
 %
-%   La forme de MATLAB : SAVE_SYSTEM(NOM) écrit NOM.slx depuis le modèle de
-%   la session ; SAVE_SYSTEM(NOM,FICHIER) sous un autre nom de fichier, que
-%   le modèle ouvert prend alors, comme dans Simulink.
+%   La forme de MATLAB : SAVE_SYSTEM(NOM) — SAVE_SYSTEM seul, pour
+%   le modèle courant — écrit le modèle de la session dans
+%   le fichier d'où il vient, ou dans NOM.slx ; SAVE_SYSTEM(NOM,FICHIER) sous
+%   un autre nom de fichier, que le modèle ouvert prend alors, comme dans
+%   Simulink. Le modèle de la session avance d'une version : ModelVersion,
+%   LastModifiedDate et LastModifiedBy se posent, et Dirty vaut 'off'.
 %
 %   Exemple :
 %      m = new_system('boucle');
@@ -35,6 +38,9 @@ function fichier = save_system(modele, fichier)
 %      delete(chemin);
 %
 %   Voir aussi LOAD_SYSTEM, NEW_SYSTEM, ADD_BLOCK, ADD_LINE, CLOSE_SYSTEM.
+    if nargin < 1
+        modele = bdroot();   % « saves the current top-level model »
+    end
     % La forme de MATLAB : le modèle désigné par son nom ou sa poignée.
     if ischar(modele) || isstring(modele) || isnumeric(modele)
         if nargin < 2

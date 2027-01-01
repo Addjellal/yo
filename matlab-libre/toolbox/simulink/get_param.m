@@ -62,8 +62,11 @@ function valeur = get_param(modele, nom, parametre)
 %   Lines et, pour un port ou une ligne, Line, SrcBlockHandle,
 %   SrcPortHandle, DstBlockHandle, DstPortHandle. Position y est en
 %   pixels. Du modèle se lisent aussi Dirty — 'on' s'il a changé depuis
-%   son fichier — et FileName, le fichier d'où il vient ou vers lequel
-%   on l'a enregistré.
+%   son fichier —, FileName, le fichier d'où il vient ou vers lequel on
+%   l'a enregistré, SavedSinceLoaded, PreviousFileName pendant un rappel
+%   de l'enregistrement, et sa fiche : Created, Creator, ModelVersion,
+%   ModelVersionFormat, LastModifiedBy, LastModifiedDate, ModifiedByFormat
+%   et ModifiedDateFormat.
 %
 %   Exemple :
 %      m = new_system('essai');
@@ -138,6 +141,10 @@ function valeur = get_param(modele, nom, parametre)
             i = k;
             break
         end
+    end
+    if i == 0 && nargin == 2 && ~isempty(matlibre_sl_fiche('nom', nom))
+        valeur = matlibre_sl_fiche('lire', modele, matlibre_sl_fiche('nom', nom));
+        return
     end
     if i == 0
         error('Simulink:Commands:InvSimulinkObjectName', ['Invalid Simulink object name: ' ...

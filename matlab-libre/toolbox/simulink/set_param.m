@@ -180,6 +180,11 @@ function modele = reglerModele(modele, couples)
             commander(modele, valeur);
             continue
         end
+        canon = matlibre_sl_fiche('nom', nom);
+        if ~isempty(canon)
+            modele = matlibre_sl_fiche('poser', modele, canon, valeur);
+            continue
+        end
         canon = matlibre_sl_config('nom', nom);
         if ~isempty(canon)
             modele.parametres.(canon) = matlibre_sl_config('valider', canon, valeur);

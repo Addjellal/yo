@@ -90,6 +90,7 @@ function modele = new_system(nom, genre)
         % fichier .slx qui ne dit rien : le solveur automatique à pas
         % variable, et les sorties rangées en Dataset.
         modele = set_param(modele, 'Solver', 'VariableStepAuto', 'SaveFormat', 'Dataset');
+        modele = matlibre_sl_fiche('nouvelle', modele);
         matlibre_sl_ouverts('inscrire', char(nom), modele, 0);
         clear modele
     end

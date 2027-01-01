@@ -506,6 +506,157 @@ end
 evalin('base', 'clear journal109');
 fprintf('rappels des blocs : %d cas croises\n', nCas109);
 
+% --- la fiche du modèle -----------------------------------------------------------
+% Created, Creator, LastModifiedDate, LastModifiedBy, ModelVersion,
+% FileName, Dirty... : la fiche d'un modèle se lit et se règle, avance à
+% chaque enregistrement, et voyage dans les .slx et les .m.
+bdclose('all');
+new_system('fiche110');
+cree110 = get_param('fiche110', 'Created');
+assert(numel(regexp(cree110, '^[A-Z][a-z]{2} [A-Z][a-z]{2} \d\d \d\d:\d\d:\d\d \d{4}$')) == 1 && ...
+       strcmp(get_param('fiche110', 'ModelVersion'), '1.0') && ...
+       strcmp(get_param('fiche110', 'SavedSinceLoaded'), 'off') && ...
+       isempty(get_param('fiche110', 'LastModifiedDate')) && ...
+       isempty(get_param('fiche110', 'FileName')) && strcmp(get_param('fiche110', 'Dirty'), ...
+           'off'), ...
+       'NEW_SYSTEM : la fiche neuve, un modele qui n''a pas change');
+add_block('built-in/Gain', 'fiche110/g');
+assert(strcmp(get_param('fiche110', 'Dirty'), 'on'), 'un bloc pose, le modele a change');
+dossier110 = tempname();
+mkdir(dossier110);
+fichier110 = fullfile(dossier110, 'fiche110.slx');
+save_system('fiche110', fichier110);
+assert(strcmp(get_param('fiche110', 'Dirty'), 'off') && ...
+       strcmp(get_param('fiche110', 'ModelVersion'), '1.1') && ...
+       strcmp(get_param('fiche110', 'FileName'), fichier110) && ...
+       strcmp(get_param('fiche110', 'ModelVersionFormat'), '%<AutoIncrement:1.1>'), ...
+       'SAVE_SYSTEM : la version avance, le fichier est celui du modele');
+assert(strcmp(get_param('fiche110', 'SavedSinceLoaded'), 'on') && ...
+       isequal(numel(get_param('fiche110', 'LastModifiedDate')), 24), 'et la date se pose');
+set_param('fiche110/g', 'Gain', '3');
+set_param('fiche110', 'Creator', 'Ada');
+save_system('fiche110');
+assert(strcmp(get_param('fiche110', 'ModelVersion'), '1.2'), ...
+       'SAVE_SYSTEM(NOM) ecrit dans le fichier du modele');
+bdclose('fiche110');
+relu110 = load_system(fichier110);
+assert(strcmp(get_param('fiche110', 'ModelVersion'), '1.2') && ...
+       strcmp(get_param('fiche110', 'Creator'), 'Ada') && strcmp(get_param('fiche110', ...
+           'Created'), cree110) && ...
+       strcmp(get_param('fiche110', 'Dirty'), 'off') && strcmp(get_param('fiche110', ...
+           'FileName'), fichier110) && ...
+       strcmp(get_param(relu110, 'ModelVersion'), '1.2'), ...
+       'la fiche se relit du .slx ; FileName est le fichier lu');
+set_param('fiche110', 'Dirty', 'on');
+assert(strcmp(get_param('fiche110', 'Dirty'), 'on'), 'Dirty se pose a on');
+set_param('fiche110', 'Dirty', 'off');
+assert(strcmp(get_param('fiche110', 'Dirty'), 'off'), 'et a off');
+programme110 = fullfile(dossier110, 'fiche110prog.m');
+save_system('fiche110', programme110);
+bdclose('fiche110');
+relu110 = load_system(programme110);
+assert(strcmp(get_param(relu110, 'ModelVersion'), '1.3') && ...
+       strcmp(get_param(relu110, 'Creator'), 'Ada') && ...
+       strcmp(get_param('fiche110', 'FileName'), programme110), 'la fiche se relit du .m');
+bdclose('all');
+rmdir(dossier110, 's');
+
+% Les refus.
+new_system('refus110');
+refus110 = {
+    @() set_param('refus110', 'FileName', 'x.slx'), 'Simulink:Commands:SetParamReadOnly'
+    @() set_param('refus110', 'Dirty', 'parfois'), 'Simulink:Data:InvalidValue'
+    @() set_param('refus110', 'ModelVersion', 3), 'Simulink:Commands:SetParamInvalidArgumentType'
+    @() set_param('refus110', 'Created'), 'Simulink:Commands:SetParamArguments'
+    @() set_param('refus110', 'SavedSinceLoaded', 'on'), 'Simulink:Commands:SetParamReadOnly'
+    };
+for k = 1:size(refus110, 1)
+    vu110 = '';
+    try
+        refus110{k, 1}();
+    catch err
+        vu110 = err.identifier;
+    end
+    assert(strcmp(vu110, refus110{k, 2}), sprintf('refus %d : %s attendu, %s rendu', k, ...
+                                                  refus110{k, 2}, vu110));
+end
+bdclose('all');
+
+% Batterie : chaque réglage de la fiche qui se règle, posé, écrit dans un
+% .slx et dans un .m, puis relu ; et dix enregistrements de suite, la
+% version avançant d'un cran à chacun.
+reglables110 = matlibre_sl_fiche('noms');
+dossier110 = tempname();
+mkdir(dossier110);
+nCas110 = 0;
+for k = 1:numel(reglables110)
+    for extension110 = {'.slx', '.m'}
+        new_system('bat110');
+        valeur110 = sprintf('valeur %d de %s', k, reglables110{k});
+        set_param('bat110', reglables110{k}, valeur110);
+        fichier110 = fullfile(dossier110, ['bat110' extension110{1}]);
+        save_system('bat110', fichier110);
+        bdclose('bat110');
+        relu110 = load_system(fichier110);
+        lu110 = get_param(relu110, reglables110{k});
+        if any(strcmp(reglables110{k}, {'ModelVersion', 'ModelVersionFormat'}))
+            attendu110 = lu110;   % l'enregistrement l'avance : voir plus bas
+        elseif any(strcmp(reglables110{k}, {'LastModifiedDate', 'LastModifiedBy'}))
+            attendu110 = lu110;   % l'enregistrement les pose, l'auteur s'il le connaît
+            assert(~strcmp(lu110, valeur110) || strcmp(reglables110{k}, 'LastModifiedBy'));
+        else
+            attendu110 = valeur110;
+        end
+        assert(strcmp(lu110, attendu110), sprintf('%s, %s : relu', reglables110{k}, ...
+            extension110{1}));
+        bdclose('all');
+        nCas110 = nCas110 + 1;
+    end
+end
+new_system('suite110');
+fichier110 = fullfile(dossier110, 'suite110.slx');
+for k = 1:10
+    set_param('suite110', 'Description', sprintf('tour %d', k));
+    assert(strcmp(get_param('suite110', 'Dirty'), 'on'), 'le modele a change');
+    save_system('suite110', fichier110);
+    assert(strcmp(get_param('suite110', 'ModelVersion'), sprintf('1.%d', k)) && ...
+           strcmp(get_param('suite110', 'Dirty'), 'off'), sprintf('enregistrement %d', k));
+end
+% La version se règle, et son format ; sans étiquette, elle ne bouge plus.
+versions110 = {'ModelVersion', '3.7', '3.8'; 'ModelVersionFormat', '1.%<AutoIncrement:5>', ...
+    '1.6'; ...
+               'ModelVersionFormat', '%<AutoIncrement:2.9>', '2.10'; ...
+               'ModelVersionFormat', 'figee', 'figee'; 'ModelVersion', 'rc', 'rc'};
+for k = 1:size(versions110, 1)
+    set_param('suite110', versions110{k, 1}, versions110{k, 2});
+    save_system('suite110');
+    assert(strcmp(get_param('suite110', 'ModelVersion'), versions110{k, 3}), versions110{k, 2});
+end
+set_param('suite110', 'ModifiedByFormat', 'equipe', 'ModifiedDateFormat', 'le %<Auto>');
+% Pendant les rappels de l'enregistrement, FileName est le nouveau fichier,
+% PreviousFileName l'ancien ; un modèle enregistré ailleurs y retourne.
+set_param('suite110', 'PostSaveFcn', ['vu110 = {get_param(gcs, ''PreviousFileName''), ' ...
+                                      'get_param(gcs, ''FileName'')};']);
+autre110 = fullfile(dossier110, 'suite110b.slx');
+save_system('suite110', autre110);
+assert(isequal(evalin('base', 'vu110'), {fichier110, autre110}) && ...
+       isempty(get_param('suite110b', 'PreviousFileName')) && ...
+       strncmp(get_param('suite110b', 'LastModifiedDate'), 'le ', 3), 'PreviousFileName');
+set_param('suite110b', 'ModelVersion', '5.1');
+vu110 = '';
+try
+    save_system('suite110b', fullfile(dossier110, 'absent', 'suite110b.m'));
+catch err
+    vu110 = err.identifier;
+end
+assert(~isempty(vu110) && strcmp(get_param('suite110b', 'ModelVersion'), '5.1') && ...
+       strcmp(get_param('suite110b', 'FileName'), autre110) && ...
+       strcmp(get_param('suite110b', 'Dirty'), 'on'), 'une ecriture qui echoue ne change rien');
+bdclose('all');
+evalin('base', 'clear vu110');
+rmdir(dossier110, 's');
+fprintf('fiche du modele : %d reglages relus, 10 enregistrements de suite\n', nCas110);
+
 disp('API de Simulink : toutes les verifications passent');
 
 % Le bloc entre des constantes et des sorties ; OK est faux si ses ports ne se
