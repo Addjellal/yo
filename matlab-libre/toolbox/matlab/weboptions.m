@@ -14,7 +14,9 @@ function options = weboptions(varargin)
 %   supprime l'en-tête) et 'CertificateFilename'.
 %
 %   Les identifiants, la clé et les en-têtes ne paraissent pas dans la
-%   liste des processus de la machine pendant la requête.
+%   liste des processus de la machine pendant la requête. Si le serveur
+%   redirige vers un autre hôte, un autre port ou un autre protocole, même
+%   de http vers https, ils ne suivent pas : donner l'adresse finale.
 %
 %   Exemples :
 %      o = weboptions('Timeout', 30, 'ContentType', 'json');

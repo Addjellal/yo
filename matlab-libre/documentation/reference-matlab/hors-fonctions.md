@@ -35,6 +35,14 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `BasicAuthenticationMethod` manquent. Un en-tête qui contient une fin de
   ligne ou un caractère nul est refusé (`MatLibre:web:EnteteInvalide`) : la
   page n'en dit rien, et la ligne suivante serait un en-tête de plus.
+  Une redirection se suit, mais le mot de passe, la clé et `HeaderFields`
+  restent au protocole, à l'hôte et au port de l'adresse demandée : les
+  pages de MATLAB n'en disent rien, et `curl` seul n'y retiendrait que le
+  mot de passe. Un passage de `http` à `https` change de port et les retire
+  aussi ; donner l'adresse finale. Ne suivent que les en-têtes `Accept`,
+  `Accept-Language`, `Content-Language`, `Content-Type` et `User-Agent`. Le
+  corps d'un `webwrite`, lui, suit un 307 ou un 308, comme le veut la RFC
+  9110 ; après un 303, ou un 301 ou un 302, la requête suivante est un GET.
 
 ### Langage
 - **Affectation indexée** : le tableau garde sa classe et ce qu'on y écrit

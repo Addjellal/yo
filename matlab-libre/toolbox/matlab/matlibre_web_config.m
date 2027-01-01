@@ -24,7 +24,11 @@ function config = matlibre_web_config(url, reglages, methode, typeMedia)
 %   Voir aussi MATLIBRE_WEB_CURL, WEBOPTIONS, MATLIBRE_EXECUTER_ENTREE.
     % globoff : des crochets ou des accolades dans une adresse sont les
     % siens, non une liste d'adresses a demander l'une apres l'autre.
-    lignes = {'silent', 'show-error', 'location', 'fail', 'globoff', ligne('url', url)};
+    % max-redirs : curl ne suit aucune redirection, il dit ou elle mene, et
+    % MATLIBRE_WEB_CURL decide de ce qui part vers cette adresse.
+    lignes = {'silent', 'show-error', 'location', 'max-redirs = 0', ...
+              'write-out = "%{http_code}\n%{url_effective}\n%{redirect_url}"', ...
+              'fail', 'globoff', ligne('url', url)};
 
     delai = champ(reglages, 'Timeout');
     if ~isempty(delai) && isfinite(delai) && delai > 0
