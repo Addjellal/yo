@@ -187,6 +187,11 @@ T = [0 -1 0; 1 -1 -1; 1 0 -2];
 M = [1 0 2 0 1; 0 1 0 0 1; 0 0 1 1 0; 1 0 2 1 1; 0 1 0 0 2];
 R = M * blkdiag(attendue, sqrtm(T)) / M;
 assert(proche(sqrtm(M * blkdiag(paire, T) / M), R) && isreal(logm([-1 5; -5 -1])));
+% La même, défective : son logarithme gardait une partie imaginaire de 1e-5.
+M = [1 0 2 0; 0 1 0 1; 0 1 1 0; 1 0 2 1];
+paire = [-1 2^-12; -2^-12 -1];
+A = M * [paire eye(2); zeros(2) paire] / M;
+assert(isreal(logm(A)) && norm(expm(logm(A)) - A) < 1e-9);
 % Un exposant à grande partie imaginaire, sur une matrice défective.
 p = 0.5+300i;
 assert(norm([4 1; 0 4]^p - 4^p * [1 p/4; 0 1]) < 1e-10 * norm(4^p * [1 p/4; 0 1]));
@@ -194,6 +199,14 @@ assert(norm([4 1; 0 4]^p - 4^p * [1 p/4; 0 1]) < 1e-10 * norm(4^p * [1 p/4; 0 1]
 C = 2 ^ int32([3 1; 0 3]);
 assert(pres(C, [8 8*log(2); 0 8]) && isa(C, 'double') && pres(2^int8([3 1; 1 3]), [10 6; 6 10]));
 assert(pres(expm(int32([3 1; 0 3])), exp(3) * [1 1; 0 1]));
+
+% D'une matrice single, le calcul se fait en double et s'arrondit une fois, à
+% la fin : arrondir chaque produit ôtait tout chiffre juste à l'inverse d'un cube.
+A = single([1 1; 1 1.01]);
+R = double(A)^-3;
+assert(isa(A^-3, 'single') && norm(double(A^-3) - R) < 1e-6 * norm(R));
+A = single(10i * [0 1; 1 0]);
+assert(norm(double(expm(A)) - expm(double(A))) < 3e-7);
 
 % Les vecteurs propres d'une matrice défective en sont quand même, et deux
 % valeurs propres voisines d'une matrice normale gardent leur écart (le code
