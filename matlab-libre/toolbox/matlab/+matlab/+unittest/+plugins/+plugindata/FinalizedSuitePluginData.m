@@ -1,8 +1,11 @@
 classdef FinalizedSuitePluginData < matlab.unittest.plugins.plugindata.PluginData
 %FINALIZEDSUITEPLUGINDATA Ce que reçoit reportFinalizedSuite.
 %   TestSuite et TestResult sont les tests qui ont tourné et leurs
-%   résultats, SuiteIndices leurs rangs dans la suite ; NumGroups et Group
-%   valent 1, MatLibre lançant les tests en série.
+%   résultats, SuiteIndices leurs rangs dans la suite. En parallèle, l'étape
+%   a lieu une fois par groupe de tests : Group est le rang du groupe,
+%   NumGroups leur nombre, tous deux 1 en série, et CommunicationBuffer le
+%   tampon où un greffon reprend ce qu'il y a mis sur l'ouvrier (voir
+%   MATLAB.UNITTEST.PLUGINS.PARALLELIZABLE).
 %
 %   Exemple :
 %      d = matlab.unittest.plugins.plugindata.FinalizedSuitePluginData;
@@ -15,16 +18,20 @@ classdef FinalizedSuitePluginData < matlab.unittest.plugins.plugindata.PluginDat
         SuiteIndices
         TestSuite
         TestResult
+        CommunicationBuffer
     end
     methods
         function d = FinalizedSuitePluginData(varargin)
             d@matlab.unittest.plugins.plugindata.PluginData(varargin{:});
         end
         function v = get.NumGroups(d)
-            v = 1;
+            v = d.CadreSession.NombreGroupes;
         end
         function v = get.Group(d)
-            v = 1;
+            v = d.CadreSession.Groupe;
+        end
+        function v = get.CommunicationBuffer(d)
+            v = d.CadreSession.Tampon;
         end
         function v = get.SuiteIndices(d)
             v = d.CadreIndices;

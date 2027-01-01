@@ -73,11 +73,11 @@ FONCTION(fnProfile) {
     if (action == "status") {
         if (nargout > 0) {
             Valeur s = Valeur::structureVide();
-            s.poserChamp("ProfilerStatus", Valeur::texte(it.profil.actif ? "on" : "off"));
+            s.poserChamp("ProfilerStatus", Valeur::texte(it.profil.chronometre ? "on" : "off"));
             s.poserChamp("DetailLevel", Valeur::texte("mmex"));
             return {s};
         }
-        it.sortie() << "Profiler status: " << (it.profil.actif ? "on" : "off") << "\n";
+        it.sortie() << "Profiler status: " << (it.profil.chronometre ? "on" : "off") << "\n";
         return {};
     }
     if (action == "viewer" || action == "report") {

@@ -12,6 +12,10 @@ classdef TestResult
 %   dossier temporaire ; generateHTMLReport(R, DOSSIER) l'écrit dans
 %   DOSSIER, generateHTMLReport(R, "rapport.html") en un seul fichier ;
 %   MainFile= et Title= en règlent la page principale et le titre.
+%   generatePDFReport(R, "rapport.pdf") et generateDOCXReport(R,
+%   "rapport.docx") l'écrivent en PDF ou pour Word, ou dans un fichier
+%   temporaire sans nom donné ; options Title= et PageOrientation=
+%   ("portrait" ou "landscape").
 %
 %   Exemple :
 %      r = matlab.unittest.TestResult('Essai/test', false, false, 0.5);
@@ -88,31 +92,18 @@ classdef TestResult
                       {'Name', 'Passed', 'Failed', 'Incomplete', 'Duration', 'Details'});
         end
         function generateHTMLReport(r, varargin)
-            destination = '';
-            if mod(numel(varargin), 2) == 1
-                destination = varargin{1};
-                varargin(1) = [];
-                if ~ischar(destination) && ~(isstring(destination) && isscalar(destination))
-                    error('MatLibre:unittest:fichier', 'The file or folder name must be text.');
-                end
-            end
-            o = matlab.unittest.internal.optionsNommees(varargin, ...
-                    {'MainFile', 'index.html', 'Title', 'MATLAB® Test Report'});
-            o.Destination = destination;
-            o.Commandes = '';
-            n = numel(r);
-            groupes = cell(1, n);
-            textes = repmat({{}}, 1, n);
-            for i = 1:n
-                groupes{i} = regexprep(r(i).Name, '[/\[].*$', '');
-                if isfield(r(i).Details, 'DiagnosticRecord')
-                    entrees = r(i).Details.DiagnosticRecord;
-                    for k = 1:numel(entrees)
-                        textes{i}{end + 1} = entrees(k).Report;
-                    end
-                end
-            end
+            [o, groupes, textes] = preparerRapport(r, varargin, {'MainFile', 'index.html'});
             matlab.unittest.internal.rapportHTML(r, groupes, textes, o);
+        end
+        function generatePDFReport(r, varargin)
+            [o, groupes, textes] = preparerRapport(r, varargin, {'PageOrientation', 'portrait'});
+            o.PageOrientation = matlab.unittest.internal.orientation(o.PageOrientation);
+            matlab.unittest.internal.rapportPDF(r, groupes, textes, o);
+        end
+        function generateDOCXReport(r, varargin)
+            [o, groupes, textes] = preparerRapport(r, varargin, {'PageOrientation', 'portrait'});
+            o.PageOrientation = matlab.unittest.internal.orientation(o.PageOrientation);
+            matlab.unittest.internal.rapportDOCX(r, groupes, textes, o);
         end
         function r = assertSuccess(r)
             for k = 1:numel(r)
@@ -120,6 +111,34 @@ classdef TestResult
                     error('MatLibre:unittest:echec', ...
                           'At least one test failed in the test session.');
                 end
+            end
+        end
+    end
+end
+
+function [o, groupes, textes] = preparerRapport(r, arguments, propres)
+% Les options d'un rapport, le fichier de chaque test et ses diagnostics.
+    destination = '';
+    if mod(numel(arguments), 2) == 1
+        destination = arguments{1};
+        arguments(1) = [];
+        if ~ischar(destination) && ~(isstring(destination) && isscalar(destination))
+            error('MatLibre:unittest:fichier', 'The file or folder name must be text.');
+        end
+    end
+    o = matlab.unittest.internal.optionsNommees(arguments, ...
+                                                [propres, {'Title', 'MATLAB® Test Report'}]);
+    o.Destination = destination;
+    o.Commandes = '';
+    n = numel(r);
+    groupes = cell(1, n);
+    textes = repmat({{}}, 1, n);
+    for i = 1:n
+        groupes{i} = regexprep(r(i).Name, '[/\[].*$', '');
+        if isfield(r(i).Details, 'DiagnosticRecord')
+            entrees = r(i).Details.DiagnosticRecord;
+            for k = 1:numel(entrees)
+                textes{i}{end + 1} = entrees(k).Report;
             end
         end
     end

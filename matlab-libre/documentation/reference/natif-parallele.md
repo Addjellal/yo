@@ -67,6 +67,30 @@ LABINDEX  Numéro du travailleur courant, dans un bloc SPMD.
     Voir aussi NUMLABS, SPMD, PARFOR.
 ```
 
+## `matlibre_arreterTravaux`
+
+```
+matlibre_arreterTravaux  Interrompt des travaux et attend leur arret.
+```
+
+## `matlibre_attendreTravail`
+
+```
+matlibre_attendreTravail  Rang du premier travail fini d'une cellule.
+```
+
+## `matlibre_cederDossier`
+
+```
+matlibre_cederDossier  Laisse passer les ouvriers qui attendent un autre dossier.
+```
+
+## `matlibre_dansDossier`
+
+```
+matlibre_dansDossier  Appelle une fonction dans un dossier, a son tour.
+```
+
 ## `matlibre_fermerpool`
 
 ```
@@ -77,6 +101,12 @@ matlibre_fermerpool  Ferme le pool courant.
 
 ```
 matlibre_futurepret  Vrai si le travail est termine.
+```
+
+## `matlibre_lancerIsole`
+
+```
+matlibre_lancerIsole  Lance une fonction sur un ouvrier qui ne partage rien avec l'appelant.
 ```
 
 ## `numlabs`

@@ -1,4 +1,5 @@
-classdef TestRunProgressPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef TestRunProgressPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %TESTRUNPROGRESSPLUGIN Écrit l'avancement d'une exécution de tests.
 %   P = matlab.unittest.plugins.TestRunProgressPlugin.withVerbosity(NIVEAU)
 %   écrit, au niveau 1 ("Terse"), un point par test ; au niveau 2
@@ -81,6 +82,9 @@ classdef TestRunProgressPlugin < matlab.unittest.plugins.TestRunnerPlugin
         end
     end
     methods (Hidden)
+        function flux = cadreFlux(plugin)
+            flux = plugin.Flux;
+        end
         function cadrePreparer(plugin, session, ~)
             session.VeutEvaluations = session.VeutEvaluations || plugin.Niveau > 3;
         end

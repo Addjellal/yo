@@ -2,7 +2,10 @@ classdef TestSuiteRunPluginData < matlab.unittest.plugins.plugindata.RunPluginDa
 %TESTSUITERUNPLUGINDATA Ce que reçoit runTestSuite.
 %   Les propriétés de RunPluginData, plus NumGroups, le nombre de groupes
 %   entre lesquels la suite est partagée, et Group, le rang de celui-ci :
-%   MatLibre lance les tests en série, tous deux valent 1.
+%   tous deux valent 1 quand les tests tournent en série.
+%   CommunicationBuffer est le tampon par où un greffon fait passer ses
+%   données à reportFinalizedSuite (voir
+%   MATLAB.UNITTEST.PLUGINS.PARALLELIZABLE).
 %
 %   Exemple :
 %      d = matlab.unittest.plugins.plugindata.TestSuiteRunPluginData;
@@ -12,16 +15,20 @@ classdef TestSuiteRunPluginData < matlab.unittest.plugins.plugindata.RunPluginDa
     properties (Dependent, SetAccess = private)
         NumGroups
         Group
+        CommunicationBuffer
     end
     methods
         function d = TestSuiteRunPluginData(varargin)
             d@matlab.unittest.plugins.plugindata.RunPluginData(varargin{:});
         end
         function v = get.NumGroups(d)
-            v = 1;
+            v = d.CadreSession.NombreGroupes;
         end
         function v = get.Group(d)
-            v = 1;
+            v = d.CadreSession.Groupe;
+        end
+        function v = get.CommunicationBuffer(d)
+            v = d.CadreSession.Tampon;
         end
     end
 end

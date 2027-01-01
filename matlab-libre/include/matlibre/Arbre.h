@@ -56,6 +56,9 @@ struct Noeud {
     unsigned char direct = 0;
     char op = 0;
     int ligne = 0;
+    // Où commence, dans son fichier, ce que compte la couverture
+    // (Couverture.h) ; 0 pour ce qu'elle ne compte pas.
+    unsigned unite = 0;
     std::vector<NoeudPtr> enfants;
     std::vector<NoeudPtr> cibles;   // membres de gauche d'une affectation
     std::vector<std::vector<NoeudPtr>> rangees;  // littéraux [ ] et { }
@@ -220,6 +223,9 @@ struct FonctionUtilisateur {
     std::vector<std::string> sorties;
     NoeudPtr corps;
     std::string fichier;
+    // Pour une fonction imbriquée, celle qui la contient, avec les siennes :
+    // « hote », ou « hote/milieu ».
+    std::string englobante;
     std::string aide;  // bloc de commentaires d'en-tête
     // Nom de la classe propriétaire quand la fonction est une méthode : à
     // l'intérieur d'une méthode, l'indexation d'un objet de cette classe
@@ -268,6 +274,7 @@ struct FonctionUtilisateur {
     std::vector<std::string> marques;   // TestTags = {...}
     std::string combinaison;            // ParameterCombination = '...'
     int ligne = 0;                      // celle du mot « function »
+    unsigned unite = 0;                 // sa place pour la couverture
     // La première fonction d'un fichier de fonctions : localfunctions ne la
     // compte pas parmi les fonctions locales.
     bool principale = false;

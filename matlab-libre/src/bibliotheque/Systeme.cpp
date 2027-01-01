@@ -32,6 +32,7 @@
 
 #include "matlibre/Affichage.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/DossierCourant.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Parallele.h"
@@ -69,10 +70,9 @@ FONCTION(fnCd) {
     std::error_code ec;
     std::string avant = fs::current_path(ec).string();
     if (args.empty()) return {Valeur::texte(avant)};
-    fs::current_path(args[0].versTexte(), ec);
+    changerDossierCourant(args[0].versTexte(), ec);
     if (ec) erreur("MATLAB:cd:NonExistentDirectory",
                    "Unable to change to directory '" + args[0].versTexte() + "'.");
-    Interpreteur::signalerFichiersChanges();
     // Avec une sortie, cd rend le dossier d'où l'on vient : c'est ce qui
     // permet d'y revenir sans l'avoir noté d'avance.
     if (nargout >= 1) return {Valeur::texte(avant)};
@@ -366,16 +366,83 @@ FONCTION(fnMovefile) {
     return {Valeur::booleen(!ec)};
 }
 
+// Un chemin de ses morceaux. « fullfile inserts platform-dependent file
+// separators where necessary », « collapses inner repeated file separators
+// unless they appear at the beginning » et les dossiers « . », « unless they
+// appear at the end » ; « .. » reste, et les séparateurs des bouts aussi.
+// Sous Windows, « / » devient « \ » (page « fullfile »).
+static std::string assemblerChemin(const std::vector<std::string>& morceaux) {
+#ifdef _WIN32
+    const char barre = '\\';
+#else
+    const char barre = '/';
+#endif
+    std::string chemin;
+    for (std::string m : morceaux) {
+        if (m.empty()) continue;
+        if (barre == '\\') std::replace(m.begin(), m.end(), '/', barre);
+        if (!chemin.empty() && chemin.back() != barre && m.front() != barre) chemin += barre;
+        chemin += m;
+    }
+    std::size_t tete = 0;
+    while (tete < chemin.size() && chemin[tete] == barre) ++tete;
+    std::string net = chemin.substr(0, tete);
+    for (std::size_t k = tete; k < chemin.size(); ++k) {
+        const bool coupe = !net.empty() && net.back() == barre;
+        if (coupe && chemin[k] == barre) continue;
+        if (coupe && chemin[k] == '.' && k + 1 < chemin.size() && chemin[k + 1] == barre) {
+            ++k;
+            continue;
+        }
+        net += chemin[k];
+    }
+    return net;
+}
+
+// « If any input argument is a string array, f is a string array. Otherwise,
+// if any input argument is a cell array of character vectors, f is a cell
+// array » ; « any nonscalar cell arrays and nonscalar strings must be of the
+// same size », et donnent la leur au résultat.
 FONCTION(fnFullfile) {
     INUTILISE
-    fs::path p;
-    for (const auto& a : args) {
-        std::string s = a.versTexte();
-        if (s.empty()) continue;
-        if (p.empty()) p = s;
-        else p /= s;
+    if (args.empty()) erreur("MATLAB:minrhs", "Not enough input arguments.");
+    bool chaines = false, cellules = false;
+    const Valeur* modele = nullptr;
+    for (const Valeur& a : args) {
+        const bool cellule = a.classe == Classe::Cellule;
+        chaines = chaines || a.estChaine();
+        cellules = cellules || cellule;
+        if (cellule)
+            for (const Valeur& c : a.cellules) chaines = chaines || c.estChaine();
+        if (!(cellule || a.estChaine()) || a.estScalaire()) continue;
+        if (modele && modele->dims != a.dims)
+            erreur("MatLibre:fullfile:taille",
+                   "Nonscalar cell arrays and nonscalar strings must be the same size.");
+        modele = &a;
     }
-    return {Valeur::texte(p.string())};
+    const std::size_t n = modele ? modele->nelem() : 1;
+    std::vector<std::string> chemins(n), morceaux(args.size());
+    for (std::size_t k = 0; k < n; ++k) {
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const Valeur& a = args[i];
+            const std::size_t rang = a.estScalaire() ? 0 : k;
+            morceaux[i] = a.classe == Classe::Cellule ? a.cellules[rang].versTexte()
+                          : a.estChaine()             ? a.chaines[rang]
+                                                      : a.versTexte();
+        }
+        chemins[k] = assemblerChemin(morceaux);
+    }
+    const Dims dims = modele ? modele->dims : Dims{1, 1};
+    if (chaines) {
+        Valeur r = Valeur::chaine("");
+        r.dims = dims;
+        r.chaines.assign(chemins.begin(), chemins.end());
+        return {r};
+    }
+    if (!cellules) return {Valeur::texte(chemins[0])};
+    Valeur r = Valeur::celluleDims(dims);
+    for (std::size_t k = 0; k < n; ++k) r.cellules[k] = Valeur::texte(chemins[k]);
+    return {r};
 }
 
 FONCTION(fnFileparts) {

@@ -311,11 +311,76 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `# SKIP` d'un test sauté en TAP ; la mise en page du rapport HTML ; un
   rapport JUnit ou HTML s'écrit aussi quand une assertion fatale arrête
   l'exécution ; `dbquit` rend le dossier et le chemin d'avant, sans passer
-  par les rangements des tests ni démonter les fixations. Manquent les rapports PDF, Word et de couverture
-  (`producingPDF`, `producingDOCX`, `CodeCoveragePlugin`,
-  `ReportCoverageFor`), `runInParallel` et `UseParallel`, les tests d'une
-  dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
-  artefacts, `QualifyingPlugin` et `QualificationContext`.
+  par les rangements des tests ni démonter les fixations. Manquent les
+  tests d'une dépendance (`DependsOn`), les exigences
+  (`IncludingRequirements`), les artefacts, `QualifyingPlugin` et
+  `QualificationContext`.
+- **Rapports de tests PDF et Word** :
+  `matlab.unittest.plugins.TestReportPlugin.producingPDF` et
+  `producingDOCX`, `generatePDFReport` et `generateDOCXReport` de
+  `matlab.unittest.TestResult`, avec `Title`, `PageOrientation` et, pour
+  les greffons, `IncludingCommandWindowText`, `IncludingPassingDiagnostics`
+  et `LoggingLevel`. Sans nom, le fichier va dans le dossier temporaire ;
+  donné, le nom finit par `.pdf` ou `.docx`. Les deux s'écrivent sans
+  bibliothèque. Le PDF emploie les polices que tout lecteur connaît
+  (Helvetica, Courier, Symbol) sans les embarquer : il sait écrire
+  l'alphabet latin d'Europe de l'Ouest, le grec et les signes de
+  mathématiques courants ; un autre caractère y paraît par son code,
+  « U+65E5 ». Le fichier Word n'a pas cette limite. Les pages ne montrent
+  pas la mise en page, et c'est un choix d'ici : du A4, un sommaire par
+  classe ou par fichier qui mène aux tests, le texte de la fenêtre de
+  commande à la fin ; les identifiants des erreurs aussi.
+- **Tests en parallèle** : `runInParallel` de `matlab.unittest.TestRunner`,
+  `UseParallel` de `runtests` (`"on"`, `"auto"`, `"off"`, ou un booléen comme
+  avant R2026b ; `Debug=true` l'emporte), et pour un greffon à soi
+  `matlab.unittest.plugins.Parallelizable` (`supportsParallel`, `storeIn`,
+  `retrieveFrom`, `DefaultData`) avec `CommunicationBuffer`, `Group` et
+  `NumGroups`. La suite se partage en groupes de tests qui se suivent, trois
+  par ouvrier comme dans l'exemple de la page (12 groupes, 4 ouvriers) ;
+  chaque groupe s'affiche d'un bloc quand il finit, et les résultats gardent
+  l'ordre de la suite. Une classe peut se trouver dans deux groupes : sa mise
+  en place se refait alors. Un ouvrier est un interpréteur neuf, dans un fil :
+  il reçoit une copie des objets, `containers.Map` comprises, et n'a ni les
+  variables globales, ni les `warning off`, ni la graine de l'appelant. Le
+  dossier courant, lui, est celui du processus : ne tournent ensemble que les
+  tests qui veulent le même, et ceux d'un autre dossier, ou un test qui en
+  change, attendent leur tour. Une suite éparpillée en beaucoup de petits
+  dossiers y gagne donc peu. Les variables d'environnement (`setenv`) restent
+  communes. Un `parfor`, un `parfeval` ou un `runInParallel` dans un test
+  tourne sur place. Un ouvrier trouve les classes du dossier courant de
+  l'appelant, et le `reportFinalizedSuite` d'un greffon à soi s'exécute dans
+  ce dossier : il attend alors que les tests d'un autre dossier le laissent.
+  Les pages ne disent pas, et c'est un choix d'ici : où passent les limites des
+  groupes ; l'identifiant et le texte de l'erreur quand un greffon ne marche
+  pas en parallèle (`StopOnFailuresPlugin` seul, parmi ceux d'ici) ; que TAP
+  s'écrit à la fin, dans l'ordre de la suite, et que ce qu'un greffon écrit
+  dans un fichier y va groupe par groupe ; qu'après une assertion fatale, les
+  groupes déjà partis finissent et qu'aucun autre ne part.
+- **Couverture du code** : `matlab.unittest.plugins.CodeCoveragePlugin`
+  (`forFile`, `forFolder`, `forNamespace`, `forPackage`, `Producing`), ses
+  formats (`matlab.unittest.plugins.codecoverage` : `CoverageReport`,
+  `CoberturaFormat`, `CoverageResult`), `matlab.coverage.Result`
+  (`coverageSummary`, `generateHTMLReport`, `generateCoberturaReport`, `+`)
+  et `ReportCoverageFor` de `runtests`, avec son second résultat. Une
+  instruction et une fonction comptent comme le dit la page « Types of Code
+  Coverage for MATLAB Source Code » : une instruction finie par une virgule,
+  un point-virgule ou un retour à la ligne, un mot clé et son expression,
+  `break`, `catch`, `continue`, `return` et `try`, mais ni `else`, `end`,
+  `otherwise`, ni les en-têtes de fonctions et de classes. Les niveaux
+  `decision`, `condition` et `mcdc`, que MATLAB réserve à MATLAB Test, ne se
+  mesurent pas, et sont refusés ; la propriété `Filter` n'est donc pas là.
+  Les pages ne disent pas, et c'est un choix d'ici : `global` et `persistent`
+  comptent, un bloc `arguments`, les valeurs par défaut des propriétés et le
+  corps d'une fonction anonyme non ; un `for` compte une fois par arrivée,
+  non par tour ; le texte d'un `eval` ne compte pas ; un script n'a pas de
+  fonction ; les noms des champs qui donnent la place d'une instruction
+  (`StartLine`, `StartColumn`, `EndLine`, `EndColumn`, `Name`), à côté
+  d'`ExecutionCount` ; un fichier qui ne s'analyse pas est laissé de côté
+  avec un avertissement ; `ReportCoverageFor` ne descend pas dans les
+  sous-dossiers, comme `forFolder` ; la mise en page du rapport HTML ; le
+  détail du fichier Cobertura, écrit selon sa DTD « coverage-04 », où une
+  ligne de plusieurs instructions porte les passages de la plus parcourue.
+  Seuls les fichiers `.m` se mesurent, ni `.mlx` ni `.mlapp`.
 - **Tests en fonctions, scripts à sections, paramètres**
   (`matlab.unittest`) : `functiontests(localfunctions)`, avec `setupOnce`,
   `setup`, `teardown`, `teardownOnce` et `TestData` (page
@@ -394,6 +459,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
     `dd.MM.uuuu` et `MMMM d, uuuu`, avec ou sans heure. Quand le mois et le
     jour peuvent s'échanger, le mois vient d'abord, avec l'avertissement de
     la réponse 2158715 ; son identifiant est de MatLibre.
+- **`fullfile`** : des cellules et des tableaux de chaînes, comme le dit sa
+  page. Elle ne dit ni l'identifiant ni le texte de l'erreur quand deux
+  tailles diffèrent, ni si un « . » en tête s'efface : il reste ici.
 - **`dbstack`** : ce que montre l'exemple de sa page, et `dbstack(n)` ; le
   second résultat vaut toujours 1, faute de `dbup`.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
@@ -440,6 +508,13 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   ensemble (« explicitly referenced by the nested function ») : un nom lu
   par `eval` seulement n'en est pas. Si l'une de ces variables tient la
   poignée elle-même, le tout reste en mémoire (pas de ramasse-cycles).
+  Dans la pile et les messages, une imbriquée de la fonction principale se
+  nomme `principale/imbriquee` : c'est ce qu'affiche MATLAB dans un message
+  d'erreur recopié sur MATLAB Answers (« Error in nesty/nestmini (line 5) »,
+  question 367901) ; les pages de référence n'en montrent pas. Celle d'une
+  fonction locale, `fichier>locale/imbriquee`, et une imbriquée dans une
+  autre, `principale/milieu/fond`, prolongent cette forme : c'est un choix
+  d'ici.
 - **`findobj` sur des objets poignées** rend une colonne, comme l'exemple
   de la page ; `-and` lie plus fort que `-or`, et `-xor` compte ici comme
   `-or`.

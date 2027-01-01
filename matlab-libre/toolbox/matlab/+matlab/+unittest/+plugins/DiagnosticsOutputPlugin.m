@@ -1,4 +1,5 @@
-classdef DiagnosticsOutputPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef DiagnosticsOutputPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %DIAGNOSTICSOUTPUTPLUGIN Écrit les diagnostics d'une exécution de tests.
 %   P = matlab.unittest.plugins.DiagnosticsOutputPlugin écrit, comme
 %   RUNTESTS, le diagnostic de chaque échec et des messages de LOG de
@@ -52,6 +53,9 @@ classdef DiagnosticsOutputPlugin < matlab.unittest.plugins.TestRunnerPlugin
         end
     end
     methods (Hidden)
+        function flux = cadreFlux(plugin)
+            flux = plugin.Flux;
+        end
         function cadrePreparer(plugin, session, ~)
             session.VeutReussites = session.VeutReussites || plugin.IncludePassingDiagnostics;
             session.NiveauJournal = max(session.NiveauJournal, double(plugin.LoggingLevel));
