@@ -2804,6 +2804,8 @@ de MatLibre ne fait pas comme celle de MathWorks.
   au-dessus pour une matrice réelle (la racine de -1 est `1i`). Une paire
   conjuguée si proche de l'axe qu'il ne reste pas trois chiffres justes à sa
   racine est prise pour une telle valeur.
+  Et une valeur propre de -1e-16, zéro à l'arrondi près, se prend positive :
+  la racine d'une covariance singulière est réelle.
 - **La classe `single`** : les opérateurs la gardent, complexes compris,
   mais `inv`, `\`, `det`, `eig`, `svd`, `norm`, `expm`, `fft`, `kron` et
   quelques autres rendent un `double` quand leur argument est `single`.
