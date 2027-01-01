@@ -374,9 +374,19 @@ Interpreteur::~Interpreteur() {
     // d'interpréteur pour l'exécuter, et une file qui les retiendrait les
     // retiendrait pour toujours, puisqu'ils la tiennent.
     std::vector<std::pair<unsigned long, Valeur>> perdues;
-    const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
-    nettoyages_->fermee.store(true);
-    perdues.swap(nettoyages_->taches);
+    {
+        const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
+        nettoyages_->fermee.store(true);
+        perdues.swap(nettoyages_->taches);
+    }
+    // Une carte qui se contient, ou un objet qui y revient, se tient en vie
+    // lui-même : vider les tables défait ces boucles.
+    for (const auto& faible : cartes_)
+        if (const auto carte = faible.lock()) {
+            const auto valeurs = std::move(carte->valeurs);
+            carte->valeurs.clear();
+            carte->ordre.clear();
+        }
 }
 
 std::ostream& Interpreteur::sortie() {

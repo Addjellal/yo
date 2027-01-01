@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -925,6 +926,31 @@ void testReserve() {
              "la réserve ne garde pas un tampon devenu grand");
 }
 
+// Une containers.Map qui se contient, ou un objet qui y revient, s'en va avec
+// son interpréteur ; une carte ordinaire, avec sa dernière référence.
+void testCartes() {
+    std::vector<std::weak_ptr<CarteAssociative>> tables;
+    {
+        Interpreteur it;
+        it.installerBibliotheque();
+        std::ostringstream flux;
+        it.definirSortie(&flux);
+        it.executerTexte("soi = containers.Map; soi('soi') = soi;"
+                         "a = containers.Map; b = containers.Map;"
+                         "a('b') = {b}; b('a') = struct('a', a); seule = containers.Map;",
+                         "<test>");
+        for (const char* nom : {"soi", "a", "b", "seule"})
+            tables.push_back(it.carteDe(it.lireVariable(nom)));
+        it.executerTexte("clear seule", "<test>");
+        verifier(tables[3].expired(), "une carte sans reference s'en va");
+        // Assez de cartes mortes pour que la liste fasse son menage.
+        it.executerTexte("for k = 1:500, m = containers.Map; end; assert(isvalid(soi))",
+                         "<test>");
+    }
+    for (std::size_t k = 0; k < 3; ++k)
+        verifier(tables[k].expired(), "une carte qui se contient s'en va avec l'interpreteur");
+}
+
 int main() {
     matlibre::ConsoleUtf8 console;
     struct Cas {
@@ -941,7 +967,7 @@ int main() {
         {"tramage", testTramage},       {"pile", testPile},
         {"pointage", testPointage},     {"port serie", testPortSerie},
         {"interruption", testInterruption}, {"dimensions", testDimensions},
-        {"reserve", testReserve},
+        {"reserve", testReserve},       {"cartes", testCartes},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";

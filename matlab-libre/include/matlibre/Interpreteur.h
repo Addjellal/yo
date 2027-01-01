@@ -598,9 +598,9 @@ public:
     Valeur lireCarte(const Valeur& carte, const Valeur& cle);
     void ecrireCarte(const Valeur& carte, const Valeur& cle, const Valeur& valeur);
     std::string cleCanonique(const Valeur& cle);
-    // Le numéro d'une carte neuve : c'est lui qui distingue deux cartes
-    // quand on compare leurs objets.
-    Valeur numeroDeCarte() { return Valeur::scalaire((double)prochaineCarte_++); }
+    // OBJET, une containers.Map, naît dans cet interpréteur : il reçoit un
+    // numéro neuf, qui distingue deux cartes quand on compare leurs objets.
+    void inscrireCarte(Valeur& objet);
     std::map<std::string, std::vector<Valeur>> auditeurs;  // événements
 
     // --- interfaces dans les figures (Controles.cpp) ---
@@ -663,6 +663,11 @@ public:
 
 private:
     long long prochaineCarte_ = 1;
+    // Les tables des cartes vivantes, que ~Interpreteur vide : une carte qui se
+    // contient ne mourrait jamais. Les mortes s'enlèvent quand la liste atteint
+    // menageCartes_.
+    std::vector<std::weak_ptr<CarteAssociative>> cartes_;
+    std::size_t menageCartes_ = 64;
     std::shared_ptr<FileNettoyages> nettoyages_ = std::make_shared<FileNettoyages>();
     void viderNettoyages();
     std::exception_ptr arretReporte_;

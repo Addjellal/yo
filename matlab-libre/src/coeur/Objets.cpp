@@ -986,9 +986,21 @@ Valeur Interpreteur::creerCarte(std::shared_ptr<CarteAssociative> carte) {
     v.classe = Classe::Objet;
     v.nomObjet = "containers.Map";
     v.poigneeObjet = true;
-    v.poserChamp("__id", numeroDeCarte());
     v.st->carte = std::move(carte);
+    inscrireCarte(v);
     return v;
+}
+
+void Interpreteur::inscrireCarte(Valeur& objet) {
+    objet.st->ordre = {"__id"};
+    objet.st->champs["__id"] = {Valeur::scalaire((double)prochaineCarte_++)};
+    if (cartes_.size() >= menageCartes_) {
+        cartes_.erase(std::remove_if(cartes_.begin(), cartes_.end(),
+                                     [](const auto& c) { return c.expired(); }),
+                      cartes_.end());
+        menageCartes_ = std::max<std::size_t>(64, 2 * cartes_.size());
+    }
+    cartes_.push_back(objet.st->carte);
 }
 
 
