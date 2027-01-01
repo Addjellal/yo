@@ -444,6 +444,11 @@ public:
 
     std::ostream& sortie();
     std::ostream& erreurSortie();
+    // Vrai quand la sortie est un terminal, où quelqu'un regarde : ce que
+    // « disp(x) » et « x = 3 » affichent doit s'y voir avant le calcul qui
+    // suit. Vers un tube ou un fichier, le tampon attend d'être plein.
+    bool sortieRegardee = false;
+    void montrerAffichage() { if (sortieRegardee) sortie().flush(); }
     // Le flux de la fenêtre de commande ; un détournement passager se fait par
     // DetournerAffichage.
     void definirSortie(std::ostream* s) { sortie_ = principale_ = s; }

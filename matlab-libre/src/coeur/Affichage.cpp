@@ -744,12 +744,12 @@ void ecrireCarte(std::ostream& os, Interpreteur& it, const Valeur& v, bool compa
     os << "    ValueType: " << it.lireProprieteObjet(v, "ValueType").versTexte() << "\n";
 }
 
-void afficherResultat(Interpreteur& it, const std::string& nom, const Valeur& v) {
+static void ecrireResultat(Interpreteur& it, const std::string& nom, const Valeur& v) {
     std::ostream& os = it.sortie();
     if (v.classe == Classe::Objet && crochetVueGraphique) {
         Valeur vue;
         if (crochetVueGraphique(it, v, vue)) {
-            afficherResultat(it, nom, vue);
+            ecrireResultat(it, nom, vue);
             return;
         }
     }
@@ -812,6 +812,11 @@ void afficherResultat(Interpreteur& it, const std::string& nom, const Valeur& v)
     if (it.estCarte(v)) ecrireCarte(os, it, v, compact);
     else ecrireValeur(os, it.vueVisible(v), format, compact, 80, nom);
     if (!compact) os << "\n";
+}
+
+void afficherResultat(Interpreteur& it, const std::string& nom, const Valeur& v) {
+    ecrireResultat(it, nom, v);
+    it.montrerAffichage();
 }
 
 }  // namespace matlibre

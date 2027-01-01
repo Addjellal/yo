@@ -326,6 +326,14 @@ bool entreeEstUnTerminal() {
 #endif
 }
 
+bool sortieEstUnTerminal() {
+#ifdef _WIN32
+    return _isatty(_fileno(stdout)) != 0;
+#else
+    return isatty(fileno(stdout)) != 0;
+#endif
+}
+
 int executerFluxInteractif(Interpreteur& it, bool silencieux) {
     it.modeInteractif = true;
     std::string tampon;
@@ -445,8 +453,8 @@ int programme(int argc, char** argv) {
     // Un tampon franc sur la sortie. Sans lui, la console de Windows fait
     // un appel systeme par ligne : afficher un vecteur de dix millions
     // d'elements demandait des minutes de plus, passees dans le pilote de
-    // la console et non dans le calcul. L'invite, elle, se purge
-    // explicitement — « std::flush » est deja la ou il faut.
+    // la console et non dans le calcul. L'invite, disp et l'affichage d'un
+    // resultat se purgent explicitement, une fois leur texte entier ecrit.
     static char tamponSortie[1 << 16];
     std::setvbuf(stdout, tamponSortie, _IOFBF, sizeof tamponSortie);
     std::vector<std::string> arguments(argv + 1, argv + argc);
@@ -481,6 +489,7 @@ int programme(int argc, char** argv) {
     chargerToolboxes(it, racineToolboxes(argv[0]));
     it.ajouterChemin(fs::current_path().string(), true);
     it.crochetArret = consoleDebogueur;
+    it.sortieRegardee = sortieEstUnTerminal();
     // Ctrl-C arrete aussi un script lance depuis la ligne de commande, pas
     // seulement la session interactive.
     armerCtrlC(it);
