@@ -1440,12 +1440,20 @@ private:
             }
             case 69: {
                 if (!majeur_) return 2;
-                const double* c = parametres(p, 2);
+                const double* c = parametres(p, 3);
                 if (!c || c[0] < 1 || c[0] > (double)n_[kZA] || c[1] < 1) return 0;
                 const std::size_t largeur = (std::size_t)c[1];
-                double* s = etatsAEcrire(rang(kZA, (std::size_t)c[0] - 1), largeur);
+                // c[2] : le rang de l'ecrivain quand la memoire se journalise,
+                // qui garde alors son dernier ecrivain et le compte des ecritures
+                const bool journal = c[2] > 0;
+                double* s = etatsAEcrire(rang(kZA, (std::size_t)c[0] - 1),
+                                         largeur + (journal ? 2 : 0));
                 if (!s || !convient(u, largeur)) return 0;
                 for (std::size_t i = 0; i < largeur; ++i) s[i] = u[i] + 0.0;
+                if (journal) {
+                    s[largeur] = c[2];
+                    s[largeur + 1] += 1;
+                }
                 return 2;
             }
             case 71: {

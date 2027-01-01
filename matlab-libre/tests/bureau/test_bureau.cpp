@@ -5526,6 +5526,31 @@ end
                          "daessc choisi, son ordre maximal se regle, la methode d'odeN non");
             }
             {
+                // Le journal des memoires partagees, comme celui des
+                // signaux : son nom ne se regle que DSMLogging a « on ».
+                QMap<QString, QString> valeurs;
+                valeurs.insert(QStringLiteral("SolverType"), QStringLiteral("Fixed-step"));
+                valeurs.insert(QStringLiteral("Solver"), QStringLiteral("ode4"));
+                valeurs.insert(QStringLiteral("DSMLogging"), QStringLiteral("off"));
+                valeurs.insert(QStringLiteral("DSMLoggingName"), QStringLiteral("dsmout"));
+                DialogueConfiguration boite(QStringLiteral("m"), valeurs,
+                                            {QStringLiteral("ode4")}, {QStringLiteral("ode45")});
+                verifier(boite.liste(QStringLiteral("DSMLogging")) &&
+                             !boite.champ(QStringLiteral("DSMLoggingName"))->isEnabled(),
+                         "le journal des memoires eteint, son nom ne se regle pas");
+                QComboBox* memoires = boite.liste(QStringLiteral("DSMLogging"));
+                memoires->setCurrentIndex(memoires->findText(QStringLiteral("on")));
+                verifier(boite.champ(QStringLiteral("DSMLoggingName"))->isEnabled(),
+                         "le journal des memoires allume, son nom se regle");
+                boite.champ(QStringLiteral("DSMLoggingName"))->setText(QStringLiteral("ecrits"));
+                QStringList noms;
+                for (const auto& c : boite.changements())
+                    noms << c.first + QLatin1Char('=') + c.second;
+                verifier(noms == QStringList({QStringLiteral("DSMLogging=on"),
+                                              QStringLiteral("DSMLoggingName=ecrits")}),
+                         "le journal des memoires ressort en deux reglages");
+            }
+            {
                 // Le volet des donnees : un nom ne se regle que son
                 // interrupteur a « on » ; les options de sortie ne valent
                 // qu'a pas variable, le facteur d'affinage pour

@@ -601,6 +601,22 @@ function T = preparer(c)
         T.niveauxMemoire(m, :) = niveauxAcces(c, m);
     end
     T.accesMemoire = any(T.niveauxMemoire(:) > 0);
+    % Les mémoires journalisées (DataLogging) : leur valeur, le rang de
+    % leur dernier écrivain et le compte de leurs écritures, relevés dans Z
+    % à chaque pas majeur où elles ont été écrites.
+    T.journalZ = zeros(0, 1);
+    T.compteursJ = zeros(0, 1);
+    T.memoiresJournal = struct('bloc', {}, 'lignes', {}, 'largeur', {});
+    if isfield(c, 'journalMemoire')
+        for m = find(c.journalMemoire)
+            largeur = numel(c.z0{m}) - 2;
+            debut = numel(T.journalZ);
+            T.journalZ = [T.journalZ; (T.zA(m):T.zA(m) + largeur + 1).'];
+            T.compteursJ = [T.compteursJ; debut + largeur + 2];
+            T.memoiresJournal(end + 1) = struct('bloc', m, 'lignes', debut + (1:largeur + 2), ...
+                                                'largeur', largeur);
+        end
+    end
     T.bornes = [];
     for k = find(strcmp(c.types, 'integrator'))
         if c.seg{k}(1) ~= 0
@@ -926,6 +942,12 @@ function J = simuler(T, instants, solveur, reprise)
     touche = false(1, G);
     dernier = N;
     bornes = ~isempty(T.bornes);
+    % le relevé des mémoires journalisées part d'une colonne de base, sans
+    % instant : les comptes d'écritures d'où l'on part
+    memoires = ~isempty(T.journalZ);
+    releveM = [NaN; Z(T.journalZ)];
+    nM = 1;
+    vus = Z(T.journalZ(T.compteursJ));
     rapide = boucleNative(T) && nEtages > 0;
     attente = 0;   % les pas à faire ici avant de rendre la main au C++
     recul = 0;
@@ -972,6 +994,9 @@ function J = simuler(T, instants, solveur, reprise)
             if infini
                 verifierFinitude(T, V, t);
             end
+            if memoires
+                [releveM, nM, vus] = noterMemoires(T, Z, t, releveM, nM, vus);
+            end
             releveV(:, r) = V(journal);
             etats(:, r) = x;
             if Z(1) ~= 0
@@ -1017,6 +1042,23 @@ function J = simuler(T, instants, solveur, reprise)
                'etats', etats(:, 1 + calcule:dernier), 'dernier', dernier - calcule, ...
                'arret', Z(1) ~= 0, 'V', V, 'Z', Z, 'x', x, 'natifs', natifs);
     J.tampons = T.tampons;
+    J.memoires = releveM(:, 1:nM);
+end
+
+% Un pas majeur où une mémoire journalisée a été écrite : l'instant, puis
+% ce que Z porte de chacune — valeur, écrivain, écritures. Une colonne
+% sans instant (NaN) donne les comptes d'où une tranche part.
+function [M, nM, vus] = noterMemoires(T, Z, t, M, nM, vus)
+    comptes = Z(T.journalZ(T.compteursJ));
+    if all(comptes == vus)
+        return
+    end
+    vus = comptes;
+    if nM >= size(M, 2)
+        M = [M, zeros(size(M, 1), size(M, 2) + 16)];
+    end
+    nM = nM + 1;
+    M(:, nM) = [t; Z(T.journalZ)];
 end
 
 % La boucle du solveur peut-elle se faire en C++, pas entier après pas entier
@@ -1026,6 +1068,7 @@ end
 function oui = boucleNative(T)
     plages = isfield(T, 'niveaux') && T.niveaux.plage > 0 && ~isempty(T.plages);
     oui = T.natif && ~T.diagnostic && ~T.aRemettre && ~plages && ...
+          isempty(T.journalZ) && ...
           ~strcmp(getenv('MATLIBRE_SL_BOUCLE'), '0');
 end
 
@@ -1386,13 +1429,19 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
     t = tDebut;
     x = T.xDepart;
     Z = T.Z0;
+    if ~isempty(reprise)
+        Z = reprise.Z;
+    end
+    memoires = ~isempty(T.journalZ);
+    releveM = [NaN; Z(T.journalZ)];
+    nM = 1;
+    vus = Z(T.journalZ(T.compteursJ));
     if ~enCoursDeRoute
         touche = (abs(prochain - t) <= toleranceTemps(t)).';
         if isempty(reprise)
             [V, Z] = passe(T, T.listeTout, T.V0, Z, x, t, 0, true, touche);
         else
             x = reprise.x;
-            Z = reprise.Z;
             [V, Z] = passe(T, T.listeMajeure, reprise.V, Z, x, t, 0, true, touche);
         end
         if T.aRemettre
@@ -1403,6 +1452,9 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
         end
         if infini
             verifierFinitude(T, V, t);
+        end
+        if memoires
+            [releveM, nM, vus] = noterMemoires(T, Z, t, releveM, nM, vus);
         end
         [temps, releveV, etats, n, iImpose] = noter(temps, releveV, etats, n, t, V(T.journal), ...
                                                     x, imposes, iImpose, tous);
@@ -1448,6 +1500,8 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
     if enCoursDeRoute
         E = suspension.etat;
         T = E.T; M = E.M; V = E.V; Z = E.Z; x = E.x; t = E.t;
+        vus = E.vus;
+        releveM = [NaN; Z(T.journalZ)];
         touche = E.touche; rangs = E.rangs; prochain = E.prochain; avant = E.avant;
         hPropose = E.hPropose; hForce = E.hForce; pasMax = E.pasMax;
         consecutifs = E.consecutifs; auMinimum = E.auMinimum; averti = E.averti;
@@ -1756,6 +1810,9 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
         if infini
             verifierFinitude(T, V, t);
         end
+        if memoires
+            [releveM, nM, vus] = noterMemoires(T, Z, t, releveM, nM, vus);
+        end
         if affiner > 1
             [temps, releveV, etats, n] = affinerPas(T, affinage, t, x, V, affiner, temps, ...
                                                     releveV, etats, n);
@@ -1791,6 +1848,7 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
                'dernier', n, 'arret', arret, 'V', V, 'Z', Z, 'x', x, 'natifs', natifs);
     J.tampons = T.tampons;
     J.t = t;
+    J.memoires = releveM(:, 1:nM);
     if ~isempty(suspension)
         J.acheve = arret || (isfinite(tFinal) && t >= tFinal - toleranceTemps(tFinal));
         J.suspendu = struct('T', T, 'M', M, 'V', V, 'Z', Z, 'x', x, 't', t, ...
@@ -1799,7 +1857,7 @@ function J = simulerVariable(T, tDebut, tFinal, solveur, reglages, imposes)
                             'pasMax', pasMax, 'consecutifs', consecutifs, ...
                             'auMinimum', auMinimum, 'averti', averti, ...
                             'avertiZC', avertiZC, 'sansZC', sansZC, 'desactive', desactive, ...
-                            'maxAbs', maxAbs, 'atol', atol, 'iImpose', iImpose);
+                            'maxAbs', maxAbs, 'atol', atol, 'iImpose', iImpose, 'vus', vus);
     end
 end
 
@@ -3209,6 +3267,12 @@ function [V, Z] = passe(T, liste, V, Z, x, t, i, majeur, touche)
                             z = zA(T.P(p));
                             largeur = T.P(p + 1);
                             Z(z:z + largeur - 1) = V(eA(e + 1):eB(e + 1)) + zeros(largeur, 1);
+                            if T.P(p + 2) > 0
+                                % la mémoire se journalise : qui l'écrit, et
+                                % combien de fois
+                                Z(z + largeur) = T.P(p + 2);
+                                Z(z + largeur + 1) = Z(z + largeur + 1) + 1;
+                            end
                             if acces
                                 [ecrit, lu] = accesMemoire(T, k, T.P(p), true, ecrit, lu, t);
                             end
