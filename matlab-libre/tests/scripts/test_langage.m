@@ -317,6 +317,17 @@ assert(abs(sommeFractionnaire - 2.5) < 1e-12);
 toursVides = 0;
 for k = 1:0, toursVides = toursVides + 1; end
 assert(toursVides == 0);
+% « Loop indices are initialized to empty double even when the loop is not
+% entered » (MATLAB Answers 337980, avec son « whos » : 0x0 double). La variable
+% gardait sa valeur d'avant ou, neuve, n'existait pas : « j » y valait 1i.
+for k = 1:0, end
+assert(isequal(size(k), [0 0]) && isa(k, 'double'), 'une boucle vide laisse []');
+k = 3;
+for k = int8(5):int8(2), end
+assert(isequal(size(k), [0 0]) && isa(k, 'double'), 'une boucle vide laisse [] : int8');
+k = 3;
+for k = [], end
+assert(isequal(size(k), [0 0]), 'une boucle sur []');
 sommeContinue = 0;
 for k = 1:10
     if mod(k, 2) == 0

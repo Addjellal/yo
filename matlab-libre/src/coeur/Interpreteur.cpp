@@ -3123,6 +3123,9 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // vecteur demanderait ici seize gigaoctets — et le programme
             // se faisait tuer par le systeme avant meme d'entrer dans la
             // boucle.
+            // Sans aucun tour, la variable vaut [] : elle ne garde pas sa
+            // valeur d'avant (« loop indices are initialized to empty double
+            // even when the loop is not entered », MATLAB Answers 337980).
             // La plage parcourue ; ses opérandes, déjà évalués pour la voie
             // rapide, ne le sont pas une seconde fois.
             Valeur plage;
@@ -3145,6 +3148,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 PlageEntiere entiere;
                 if (scalairesReels && plageEntiere(d, p, f, entiere)) {
                     const std::string& nomBoucle = n->cibles[0]->texte;
+                    if (entiere.nombre <= 0) ecrireVariable(nomBoucle, Valeur::vide());
                     for (Int128 j = 0; j < entiere.nombre; ++j) {
                         verifierInterruption();
                         ecrireVariable(nomBoucle,
@@ -3169,6 +3173,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                         tours = (long long)std::floor((b - a) / pas + 1e-10) + 1;
                     if (tours < 0) tours = 0;
                     const std::string& nomBoucle = n->cibles[0]->texte;
+                    if (tours == 0) ecrireVariable(nomBoucle, Valeur::vide());
                     for (long long j = 0; j < tours; ++j) {
                         verifierInterruption();
                         if (!simple) {
@@ -3201,7 +3206,11 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 lignes = plage.nlignes();
                 colonnes = (std::size_t)plage.ncolonnes();
             }
-            if (plage.nelem() == 0) return Flux::Suite;
+            if (plage.nelem() == 0) {
+                if (!n->drapeau && plage.estNumerique())
+                    affecter(n->cibles[0], Valeur::vide());
+                return Flux::Suite;
+            }
             // parfor : on tente le pool de travailleurs. Si le corps n'est
             // pas classable (variables ni en tranches ni réduites), on
             // retombe sur la boucle séquentielle, dont le résultat est le
