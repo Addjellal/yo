@@ -148,6 +148,10 @@ documentation publique et vérifiée sur la propriété qui la définit.
 
 (Lignes comptées le 27 novembre 2026, commentaires compris.)
 
+Le 1er janvier, la PR 54 a repris la moitié d'une branche d'octobre et novembre
+jamais fusionnée : rappels et fiche des modèles Simulink, `dsmout`, fonctions
+d'événement, `datestr` en entier (E80 ; ce qui reste est dans `reprise.md`).
+
 **La couverture réelle est dans `couverture-reelle.md`** : 46 % des noms que
 MathWorks publie pour MATLAB, 66 % sans le matériel, les formats scientifiques
 et les liens avec d'autres langages. Les 99 % d'`outils/manques.m` ne valent
