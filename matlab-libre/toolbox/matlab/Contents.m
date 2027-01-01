@@ -89,6 +89,9 @@
 %   extract       - Parties d'un texte qui répondent à un motif
 %   isStringScalar, convertCharsToStrings, convertStringsToChars - Textes
 %
+% Hasard
+%   RandStream    - Flux de nombres aléatoires, à part du flux global
+%
 % Versions
 %   verLessThan, isMATLABReleaseOlderThan, matlabRelease - Version suivie
 %

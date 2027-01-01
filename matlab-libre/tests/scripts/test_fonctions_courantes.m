@@ -316,6 +316,41 @@ assert(isequal(size(y), [20 1]) && pres(sgolayfilt([x 2*x]', 3, 7, [], 2), [y 2*
 assert(pres(sgolayfilt(x, 3, 7, 5 * ones(7, 1)), y, 1e-14));
 refus(@() sgolayfilt(x, 3, 6), 'signal:sgolayfilt:MustBeOdd');
 
+%% RandStream
+rng(1, 'twister');
+attendu = [rand(1, 3), randn(1, 2), randi(10, 1, 2), randperm(5)];
+rng(7);
+apres = rand(1, 4);
+rng(7);
+s = RandStream('mt19937ar', 'Seed', 1);
+assert(rand == apres(1) && s.Seed == 1);
+obtenu = [rand(s, 1, 3), randn(s, 1, 2), randi(s, 10, 1, 2), randperm(s, 5)];
+assert(isequal(obtenu, attendu) && rand == apres(2));
+etat = s.State;
+a = rand(s, 2);
+s.State = etat;
+assert(isequal(rand(s, 2), a) && isequal(size(etat), [625 1]));
+c = RandStream(s);
+assert(rand(c) == rand(s) && c ~= s);
+reset(s);
+assert(isequal(rand(s, 1, 3), attendu(1:3)));
+reset(s, 7);
+assert(isequal(rand(s, 1, 4), apres) && s.Seed == 7);
+% Le flux global : rand en tire, et l'ancien reprend ou il en etait.
+ancien = RandStream.setGlobalStream(s);
+reset(s, 7);
+assert(isequal([rand, rand(s)], apres(1:2)) && RandStream.getGlobalStream == s);
+RandStream.setGlobalStream(ancien);
+assert(rand == apres(3) && rand(s) == apres(3));
+assert(contains(evalc('disp(ancien)'), '(current global stream)'));
+s = RandStream('twister', 'Seed', 7, 'NormalTransform', 'Inversion');
+assert(pres(randn(s, 1, 4), -sqrt(2) * erfcinv(2 * apres), 1e-15));
+assert(strcmp(s.Type, 'mt19937ar') && isa(rand(s, 2, 'single'), 'single'));
+refus(@() RandStream('mrg32k3a'), 'MatLibre:RandStream:Generateur');
+refus(@() RandStream('inconnu'), 'MATLAB:RandStream:UnknownRNGType');
+refus(@() RandStream.create('mt19937ar', 'NumStreams', 3), ...
+      'MATLAB:RandStream:create:MultipleStreamsNotSupported');
+
 disp('fonctions courantes : toutes les verifications passent');
 
 function refus(action, identifiant)
