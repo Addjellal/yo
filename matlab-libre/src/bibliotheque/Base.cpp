@@ -1350,6 +1350,21 @@ static bool creusesEgales(const DonneesCreuses& a, const DonneesCreuses& b, bool
     return true;
 }
 
+// « MATLAB considers function handles that you construct from the same named
+// function to be equal » (page « Compare Function Handles »). Deux fonctions
+// anonymes ne sont égales que si l'une est la copie de l'autre, deux
+// poignées d'une imbriquée que si le même appel les a faites.
+static bool memeFonction(const Fonction& a, const Fonction& b) {
+    if (&a == &b) return true;
+    if (a.genre != b.genre || a.genre == Fonction::Anonyme || a.nom != b.nom) return false;
+    if (a.genre == Fonction::Native) return a.native == b.native;
+    if (!a.utilisateur || !b.utilisateur) return false;
+    if (a.utilisateur->imbriquee || b.utilisateur->imbriquee)
+        return a.utilisateur == b.utilisateur && a.porteeEnglobante == b.porteeEnglobante;
+    // Par le fichier : la fonction relue après une modification est la même.
+    return a.utilisateur->fichier == b.utilisateur->fichier;
+}
+
 bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
     if (a.classe == Classe::Cellule || b.classe == Classe::Cellule) {
         if (a.classe != b.classe) return false;
@@ -1409,7 +1424,7 @@ bool egales(const Valeur& a, const Valeur& b, bool nanEgaux) {
         return a.versTexte() == b.versTexte();
     }
     if (a.classe == Classe::Fonction || b.classe == Classe::Fonction)
-        return a.fn && b.fn && a.fn.get() == b.fn.get();
+        return a.fn && b.fn && memeFonction(*a.fn, *b.fn);
     // Des tailles différentes ne sont jamais égales, scalaire compris :
     // isequal(ones(2), 1) et isequal([], 16) sont faux dans MATLAB. Ils
     // rendaient vrai, le scalaire étant comparé à chaque élément.

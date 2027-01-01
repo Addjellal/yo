@@ -921,11 +921,16 @@ int main(int argc, char** argv) {
                                     "catch e, idRecursion = e.identifier; end"));
     verifier(attendre([&] { return ligneDe(QStringLiteral("idRecursion")) >= 0; }, 60000),
              "une recursion sans fin s'arrete par une erreur dans le bureau");
-    envoyer(fenetre, QStringLiteral("disp(idRecursion)"));
+    envoyer(fenetre, QStringLiteral("disp(idRecursion), disp(e.message)"));
     verifier(attendre([&] {
                  return console->toPlainText().contains(QLatin1String("MATLAB:recursionLimit"));
              }),
              "l'erreur est MATLAB:recursionLimit");
+    verifier(attendre([&] {
+                 return console->toPlainText().contains(
+                     QLatin1String("Maximum recursion limit of 500 reached"));
+             }),
+             "la limite arrive avant la fin de la pile, comme en ligne de commande");
 
     envoyer(fenetre, QStringLiteral("petit = [1 2 3];"));
     verifier(attendre([&] {

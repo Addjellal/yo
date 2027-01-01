@@ -176,6 +176,8 @@ public:
     Flux suivreInstructionNue(const NoeudPtr& n);
     // Un opérateur sur des opérandes déjà évalués, objets compris.
     std::vector<Valeur> appliquerBinaire(const std::string& op, const Valeur& a, const Valeur& b);
+    Valeur appliquerPostfixe(const std::string& op, const Valeur& a);
+    Valeur evaluerChaine(const NoeudPtr& n);
     std::vector<Valeur> appliquerUnaire(const std::string& op, const Valeur& a);
 
     // --- évaluation ---
@@ -185,6 +187,10 @@ public:
 
     // --- appels ---
     std::vector<Valeur> appeler(const std::string& nom, std::vector<Valeur> args, int nargout);
+    // Sans les fonctions propres au fichier de l'appelant : ce que désigne
+    // le nom d'une poignée.
+    std::vector<Valeur> appelerVisible(const std::string& nom, std::vector<Valeur> args,
+                                       int nargout);
     // « methode@Parent(obj, args) », dans une méthode de même nom.
     std::vector<Valeur> appelerMethodeParente(const std::string& methode,
                                               const std::string& parent,
@@ -446,6 +452,11 @@ public:
 
     std::ostream& sortie();
     std::ostream& erreurSortie();
+    // Vrai quand la sortie est un terminal, où quelqu'un regarde : ce que
+    // « disp(x) » et « x = 3 » affichent doit s'y voir avant le calcul qui
+    // suit. Vers un tube ou un fichier, le tampon attend d'être plein.
+    bool sortieRegardee = false;
+    void montrerAffichage() { if (sortieRegardee) sortie().flush(); }
     // Le flux de la fenêtre de commande ; un détournement passager se fait par
     // DetournerAffichage.
     void definirSortie(std::ostream* s) { sortie_ = principale_ = s; }
@@ -463,6 +474,14 @@ public:
     // copies s'emboîtent.
     void commencerCopie();
     std::string finirCopie();
+
+    // --- récursion ---
+    // Le nombre d'appels imbriqués permis : « get(0,'RecursionLimit') », que
+    // « set » change. Chaque interpréteur a la sienne : celle d'un ouvrier de
+    // parfor se règle dans l'ouvrier, comme sous MATLAB.
+    int limiteRecursion = 500;
+    void exigerProfondeur(std::size_t profondeur) const;
+    [[noreturn]] void refuserRecursion() const;
 
     // --- état visible par l'utilisateur ---
     // L'affichage démarre en « format short », comme MATLAB : « pi »
@@ -598,9 +617,9 @@ public:
     Valeur lireCarte(const Valeur& carte, const Valeur& cle);
     void ecrireCarte(const Valeur& carte, const Valeur& cle, const Valeur& valeur);
     std::string cleCanonique(const Valeur& cle);
-    // Le numéro d'une carte neuve : c'est lui qui distingue deux cartes
-    // quand on compare leurs objets.
-    Valeur numeroDeCarte() { return Valeur::scalaire((double)prochaineCarte_++); }
+    // OBJET, une containers.Map, naît dans cet interpréteur : il reçoit un
+    // numéro neuf, qui distingue deux cartes quand on compare leurs objets.
+    void inscrireCarte(Valeur& objet);
     std::map<std::string, std::vector<Valeur>> auditeurs;  // événements
 
     // --- interfaces dans les figures (Controles.cpp) ---
@@ -663,6 +682,11 @@ public:
 
 private:
     long long prochaineCarte_ = 1;
+    // Les tables des cartes vivantes, que ~Interpreteur vide : une carte qui se
+    // contient ne mourrait jamais. Les mortes s'enlèvent quand la liste atteint
+    // menageCartes_.
+    std::vector<std::weak_ptr<CarteAssociative>> cartes_;
+    std::size_t menageCartes_ = 64;
     std::shared_ptr<FileNettoyages> nettoyages_ = std::make_shared<FileNettoyages>();
     void viderNettoyages();
     std::exception_ptr arretReporte_;

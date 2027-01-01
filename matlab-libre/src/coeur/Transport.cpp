@@ -100,7 +100,7 @@ public:
                 it_.veillerDestruction(v, muets_);
                 etats_[avant] = v.st;
                 if (v.st->carte) {
-                    v.st->champs["__id"] = {it_.numeroDeCarte()};
+                    it_.inscrireCarte(v);
                     for (auto& kv : v.st->carte->valeurs) installer(kv.second);
                 }
                 for (auto& kv : v.st->champs)

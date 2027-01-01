@@ -627,8 +627,167 @@ assert(isequal(cell2mat(fetchOutputs(tous)), [51 51 51 51]), 'parfevalOnAll');
 assert(temoin.n == 0, 'la mort d''une copie n''atteint pas l''appelant');
 rmpath(dossierObjets);
 
+%% -------------------------------------------- ce que l'appelant retrouve
+% Une variable persistante le reste, que la boucle ou le bloc la lise,
+% l'ecrive ou s'en serve comme temporaire.
+delete(gcp('nocreate'));
+parpool(1);
+for mode = 1:5
+    souvenir(mode);
+    assert(isequal(souvenir(mode), [2 2]), 'persistante, mode %d', mode);
+end
+
+% L'ouvrier qui n'ecrit pas une variable garde la valeur de l'appelant.
+for ouvriers = [1 3]
+    delete(gcp('nocreate'));
+    parpool(ouvriers);
+    x = 5;
+    y = 0;
+    spmd
+        if labindex > 1
+            x = labindex;
+        end
+        y = x;
+    end
+    attendu = [{5}, num2cell(2:ouvriers)];
+    assert(isequal(y, attendu) && isequal(x, attendu), 'spmd : ecrite sous condition');
+end
+
+% Une plage en colonne ne fait qu'un tour, comme pour « for » : la tranche
+% que ce tour ecrit revient, objets compris.
+delete(gcp('nocreate'));
+parpool(1);
+C = {containers.Map; containers.Map; containers.Map; containers.Map};
+quatrieme = C{4};
+parfor k = (1:3)'
+    C(k) = {1; 2; 3};
+end
+assert(isequal(C(1:3), {1; 2; 3}) && C{4} == quatrieme, 'parfor sur une colonne');
+
+% Le parametre d'une fonction anonyme n'est pas la variable du corps : e est
+% une temporaire, et @(i) A(i) lit tout A.
+clear e
+v = zeros(1, 4);
+parfor k = 1:4
+    v(k) = sum(cellfun(@(e) e * 2, {1, 2}));
+    try
+        error('essai:arret', 'arret');
+    catch e
+        v(k) = v(k) + numel(e.message);
+    end
+end
+assert(isequal(v, 11 * ones(1, 4)) && ~exist('e', 'var'), 'parfor : un parametre anonyme');
+delete(gcp('nocreate'));
+parpool(4);
+A = 1:4;
+parfor i = 1:4
+    pause(0.01);
+    A(i) = 10 * A(i) + sum(arrayfun(@(i) A(i), 1:4));
+end
+assert(isequal(A, [20 49 106 219]), 'parfor : @(i) A(i) lit hors de la tranche');
+
+% Une boucle que MATLAB refuserait de classer ne rend rien non plus si elle
+% echoue au milieu.
+E = 1:5;
+s = 0;
+i = 42;
+try
+    parfor i = 1:5
+        s = s + i;
+        if i == 2
+            E(i) = [];
+        end
+        if i == 3
+            error('essai:arret', 'arret');
+        end
+    end
+catch err
+    assert(strcmp(err.identifier, 'essai:arret'));
+end
+assert(isequal(E, 1:5) && s == 0 && i == 42, 'non classable, et qui echoue');
+
+% « system » n'attend pas la commande d'un autre fil, lancée par « system »
+% ou par matlibre_executer_entree (une requête web) : la première commande
+% attend un fichier que la seconde crée. Si la seconde attendait la première,
+% celle-ci renoncerait au bout d'une minute et rendrait 1.
+if ispc
+    creer = @(nom) ['type nul > "' nom '"'];
+    attendre = @(nom) ['(for /l %i in (1,1,60) do @if not exist "' nom '" ping -n 2 ' ...
+                       '127.0.0.1 >nul) & if exist "' nom '" (exit 0) else (exit 1)'];
+    puis = ' & ';
+else
+    creer = @(nom) ['touch ''' nom ''''];
+    attendre = @(nom) sprintf(['n=0; while [ ! -f ''%s'' ] && [ $n -lt 600 ]; ' ...
+                               'do sleep 0.1; n=$((n+1)); done; [ -f ''%s'' ]'], nom, nom);
+    puis = '; ';
+end
+lanceurs = {@codeDe, @(commande) matlibre_executer_entree(commande, '')};
+for k = 1:numel(lanceurs)
+    dossierAttente = tempname;
+    mkdir(dossierAttente);
+    partie = fullfile(dossierAttente, 'partie');
+    venue = fullfile(dossierAttente, 'venue');
+    travail = parfeval(lanceurs{k}, 1, [creer(partie) puis attendre(venue)]);
+    depart = tic;
+    while ~isfile(partie) && toc(depart) < 60
+        pause(0.01);
+    end
+    assert(isfile(partie), 'la premiere commande est partie');
+    assert(codeDe(creer(venue)) == 0);
+    assert(fetchOutputs(travail) == 0, 'la seconde commande a attendu la premiere (%d)', k);
+    rmdir(dossierAttente, 's');
+end
+
+% Le tube par où passe un mot de passe ne va qu'à sa commande. Sous Windows,
+% une commande de « system » lancée au même instant le recevait aussi, et le
+% tenait ouvert : l'écriture à une commande qui ne lit rien ne finissait plus.
+% Ici, celles de « system » attendent un fichier qui ne vient qu'après.
+for k = 1:3
+    dossierAttente = tempname;
+    mkdir(dossierAttente);
+    venue = fullfile(dossierAttente, 'venue');
+    travaux = cell(1, 4);
+    for m = 1:4
+        travaux{m} = parfeval(@codeDe, 1, attendre(venue));
+    end
+    for m = 1:10
+        assert(matlibre_executer_entree('exit 3', repmat('x', 1, 200000)) == 3);
+    end
+    assert(codeDe(creer(venue)) == 0);
+    for m = 1:4
+        assert(fetchOutputs(travaux{m}) == 0, 'le tube est alle a une autre commande');
+    end
+    rmdir(dossierAttente, 's');
+end
+
+%% ------------------------------------------------------ save simultanés
+% Chaque ouvrier écrit son fichier : la date de l'en-tête et le contenu sont
+% les siens.
+dossierSave = tempname;
+mkdir(dossierSave);
+ecrits = false(1, 24);
+parfor k = 1:24
+    ecrits(k) = enregistrer(fullfile(dossierSave, sprintf('f%d.mat', k)), k);
+end
+assert(all(ecrits), 'save depuis plusieurs ouvriers');
+rmdir(dossierSave, 's');
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
+
+function juste = enregistrer(fichier, valeur)
+    save(fichier, 'valeur');
+    relu = load(fichier);
+    f = fopen(fichier);
+    entete = fread(f, 116, 'uint8=>char')';
+    fclose(f);
+    date = regexp(entete, 'Created on: \w+ \w+ +\d+ \d\d:\d\d:\d\d \d{4}', 'once');
+    juste = isequal(relu.valeur, valeur) && ~isempty(date);
+end
+
+function code = codeDe(commande)
+    [code, ~] = system(commande);
+end
 
 function y = carreLocal(x)
     y = x ^ 2;
@@ -636,6 +795,42 @@ end
 
 function r = recursionParallele(n)
     r = recursionParallele(n + 1);
+end
+
+function r = souvenir(mode)
+    persistent cache n
+    if isempty(cache) || ~isKey(cache, sprintf('mode%d', mode))
+        cache = containers.Map({sprintf('mode%d', mode)}, {0});
+        n = 0;
+    end
+    switch mode
+        case 1
+            parfor k = 1:1
+                v = cache.Count;
+            end
+        case 2
+            spmd
+                v = cache.Count;
+            end
+        case 3
+            parfor k = 1:1
+                n = 7;
+            end
+        case 4
+            parfor k = 1:1
+                cache = containers.Map;
+            end
+        case 5
+            avant = n;
+            parfor k = 1:2
+                n = n + k;
+            end
+            assert(n == avant + 3, 'une persistante en reduction');
+            n = avant;
+    end
+    n = n + 1;
+    cache(sprintf('mode%d', mode)) = cache(sprintf('mode%d', mode)) + 1;
+    r = [n, cache(sprintf('mode%d', mode))];
 end
 
 function r = oublierVoisin(o)

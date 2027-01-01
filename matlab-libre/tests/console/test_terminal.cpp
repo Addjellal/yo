@@ -59,6 +59,13 @@ bool attendre(const std::string& motif, std::size_t depuis, int secondes = 20) {
     return true;
 }
 
+// Attend MOTIF, puis l'invite qui le suit. Ce que l'on tape avant elle trouve
+// le terminal encore réglé pour le calcul : Ctrl-D s'y perdrait.
+bool attendreResultat(const std::string& motif, std::size_t depuis) {
+    return attendre(motif, depuis) &&
+           attendre("\r>> \x1b[K", sortie.find(motif, depuis) + motif.size());
+}
+
 // Lit ce qui est déjà là, sans attendre : un terminal qu'on ne lit pas
 // finit par bloquer le programme qui écrit dedans.
 void vider() {
@@ -134,12 +141,12 @@ int main(int argc, char** argv) {
     // ligne redessinée, elle, commence par l'invite.
     std::size_t d = sortie.size();
     taper("x = 41\r");
-    verifier(attendre("\nx = 41", d), "la commande tapée s'exécute");
+    verifier(attendreResultat("\nx = 41", d), "la commande tapée s'exécute");
     d = sortie.size();
     taper("\x1b[A");
     verifier(attendre(">> x = 41", d), "↑ rappelle la commande");
     taper("\x7f" "2\r");
-    verifier(attendre("\nx = 42", d), "rappelée, corrigée, exécutée : x = 42");
+    verifier(attendreResultat("\nx = 42", d), "rappelée, corrigée, exécutée : x = 42");
 
     // ↑ filtré par ce qu'on a tapé : « pl » rappelle la session d'avant,
     // relue dans le fichier d'historique. Échap efface la ligne.
@@ -153,13 +160,13 @@ int main(int argc, char** argv) {
     taper("y = linspa\t");
     verifier(attendre(">> y = linspace", d), "Tab complète linspa en linspace");
     taper("(0, 1, 3)\r");
-    verifier(attendre("0.5000", d), "la ligne complétée s'exécute");
+    verifier(attendreResultat("0.5000", d), "la ligne complétée s'exécute");
 
     // Ctrl-C abandonne la ligne ; la session continue.
     d = sortie.size();
     taper("ceci n'est pas exécuté\x03");
     taper("disp(6*7)\r");
-    verifier(attendre("42", d), "Ctrl-C abandonne la ligne, la suivante s'exécute");
+    verifier(attendreResultat("42", d), "Ctrl-C abandonne la ligne, la suivante s'exécute");
 
     // Une minuterie (timer) part pendant qu'on tape : ce qu'elle écrit prend
     // sa propre ligne, et la commande entamée revient dessous, entière.
@@ -170,7 +177,7 @@ int main(int argc, char** argv) {
              "le rappel d'une minuterie part à l'invite, la saisie revient");
     d = sortie.size();
     taper("7\r");
-    verifier(attendre("\nz = 67", d), "la commande entamée se finit et s'exécute");
+    verifier(attendreResultat("\nz = 67", d), "la commande entamée se finit et s'exécute");
     // Le débogueur s'arrête dans un rappel et lit ses commandes au même
     // clavier : la commande entamée l'attend, avec son invite.
     d = sortie.size();
@@ -182,17 +189,38 @@ int main(int argc, char** argv) {
     verifier(attendre("\r>> w = 8", d), "la commande entamée revient, sous son invite");
     d = sortie.size();
     taper("9\r");
-    verifier(attendre("\nw = 89", d), "et se finit");
+    verifier(attendreResultat("\nw = 89", d), "et se finit");
     // Ctrl-C interrompt un rappel, et la minuterie ne repart pas.
     d = sortie.size();
     taper("t = timer('TimerFcn', 'disp(1e3), pause(60)', 'ExecutionMode', 'fixedRate');\r");
     taper("start(t)\r");
     verifier(attendre("\x1b[K     1000", d), "le rappel tourne");
     taper("\x03");
-    verifier(attendre("Operation terminated by user.", d), "Ctrl-C l'interrompt");
+    verifier(attendreResultat("Operation terminated by user.", d), "Ctrl-C l'interrompt");
     d = sortie.size();
     taper("t.Running\r");
-    verifier(attendre("off", d), "la minuterie interrompue est arrêtée");
+    verifier(attendreResultat("off", d), "la minuterie interrompue est arrêtée");
+
+    // Ctrl-C interrompt un calcul, même une boucle dont le corps est vide, et
+    // autant de fois qu'il le faut : le signal arrive au fil principal, quand
+    // l'interpréteur tourne sur le sien.
+    for (int k = 0; k < 2; ++k) {
+        d = sortie.size();
+        // Ce qui s'affiche se voit avant la fin du calcul qui suit.
+        taper(k ? "vu = 5e3, while true, end\r" : "disp(5e3), while true, end\r");
+        verifier(attendre(k ? "vu = 5000" : "     5000", d),
+                 "l'affichage precede le calcul qui suit");
+        taper("\x03");
+        verifier(attendreResultat("Operation terminated by user.", d), "Ctrl-C l'interrompt");
+    }
+    // Une récursion sans fin s'arrête par une erreur ; la session continue.
+    d = sortie.size();
+    taper("r = @(r, n) r(r, n + 1); r(r, 0)\r");
+    verifier(attendreResultat("Maximum recursion limit of 500 reached", d),
+             "la récursion s'arrête");
+    d = sortie.size();
+    taper("disp(6*9)\r");
+    verifier(attendreResultat("54", d), "la session continue");
 
     // Ctrl-D sur une ligne vide finit la session, code 0.
     taper("\x04");

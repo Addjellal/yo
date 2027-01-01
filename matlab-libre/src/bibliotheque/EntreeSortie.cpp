@@ -487,10 +487,7 @@ std::shared_ptr<std::fstream> chercherFlux(int fid) {
     return f == fichiers().end() ? nullptr : f->second;
 }
 
-FONCTION(fnDisp) {
-    INUTILISE
-    exigerArguments(args, 1, 1, "disp");
-    const Valeur& v = args[0];
+static void ecrireDisp(Interpreteur& it, const Valeur& v) {
     std::ostream& os = it.sortie();
     if (v.classe == Classe::Caractere) {
         const int l = v.nlignes();
@@ -501,21 +498,21 @@ FONCTION(fnDisp) {
         }
         if (l == 0) os << "\n";
         os << std::flush;
-        return {};
+        return;
     }
     if (v.classe == Classe::Chaine && v.estScalaire()) {
         os << (v.chaines.empty() ? std::string() : pourEcran(texteVisible(v.chaines[0]))) << "\n";
-        return {};
+        return;
     }
     if (it.estCarte(v)) {
         ecrireCarte(os, it, v, it.formatCompact);
-        return {};
+        return;
     }
     if (v.classe == Classe::Objet && crochetVueGraphique) {
         Valeur vue;
         if (crochetVueGraphique(it, v, vue)) {
             ecrireValeur(os, vue, (int)it.format, it.formatCompact, 80);
-            return {};
+            return;
         }
     }
     if (v.estScalaire() && (v.estNumerique() || v.classe == Classe::Logique) &&
@@ -528,12 +525,19 @@ FONCTION(fnDisp) {
                    ? texteEntier(entierExact(v, 0))   // exact : disp(intmax('int64'))
                    : rendreScalaire(v.re[0], (int)it.format, v.classe == Classe::Simple))
            << "\n";
-        return {};
+        return;
     }
     // « disp prints nothing for built-in types [...] when the value is
     // empty » ; un tableau d'objets vide montre ses propriétés.
-    if (v.estVide() && v.classe != Classe::Objet) return {};
+    if (v.estVide() && v.classe != Classe::Objet) return;
     ecrireValeur(os, it.vueVisible(v), (int)it.format, it.formatCompact, 80);
+}
+
+FONCTION(fnDisp) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "disp");
+    ecrireDisp(it, args[0]);
+    it.montrerAffichage();
     return {};
 }
 

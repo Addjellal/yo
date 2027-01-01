@@ -82,6 +82,13 @@ std::string nomMatlab(const char* nomFn) {
                               [](double x) { return (double)(expr); })}; \
     }
 
+// La classe d'une partie ou d'un module : « single » le reste, le reste est
+// en double. Les valeurs de R y sont arrondies.
+static void classeDePartie(Valeur& r, Classe origine) {
+    r.classe = origine == Classe::Simple ? Classe::Simple : Classe::Double;
+    for (auto& x : r.re) x = saturer(x, r.classe);
+}
+
 FONCTION(fnAbs) {
     INUTILISE
     exigerArguments(args, 1, 1, "abs");
@@ -90,7 +97,7 @@ FONCTION(fnAbs) {
         Valeur r = v;
         r.im.clear();
         for (std::size_t k = 0; k < r.re.size(); ++k) r.re[k] = std::hypot(v.re[k], v.im[k]);
-        r.classe = Classe::Double;
+        classeDePartie(r, v.classe);
         return {r};
     }
     // abs(intmin('int64')) sature à intmax, exactement.
@@ -456,7 +463,7 @@ FONCTION(fnImag) {
     if (v.im.empty()) std::fill(r.re.begin(), r.re.end(), 0.0);
     else r.re = v.im;
     r.im.clear();
-    r.classe = Classe::Double;
+    classeDePartie(r, v.classe);
     return {r};
 }
 FONCTION(fnConj) {
@@ -469,10 +476,10 @@ FONCTION(fnAngle) {
     INUTILISE
     Valeur v = numerique(args[0]);
     Valeur r = v;
-    r.classe = Classe::Double;
     for (std::size_t k = 0; k < r.re.size(); ++k)
         r.re[k] = std::atan2(v.im.empty() ? 0.0 : v.im[k], v.re[k]);
     r.im.clear();
+    classeDePartie(r, v.classe);
     return {r};
 }
 

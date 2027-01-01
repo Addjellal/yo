@@ -132,6 +132,7 @@ struct Usage {
     bool vue = false;            // déjà rencontrée dans le parcours
     bool premierEstEcriture = false;  // premier événement : une écriture
     bool neeDansLeCorps = false;      // et celle de la variable entière
+    bool neeSousCondition = false;    // cette première écriture peut ne pas se faire
     bool luAvantEcrit = false;   // lue avant toute écriture : entrée
     bool ecritTranche = false;   // X(i) = ..., X(i, :) = ..., X(:, i) = ...
     std::string tranche;         // les indices de cette écriture, « i: » par exemple
@@ -149,6 +150,15 @@ struct Analyse {
     std::vector<std::string> ordre;              // ordre de première rencontre
     std::map<std::string, Usage> usages;
     bool inconnu = false;                        // construction non classable
+    // Les paramètres des fonctions anonymes qu'on traverse : ce nom n'y
+    // désigne plus la variable du corps.
+    std::vector<std::string> parametres;
+    bool estParametre(const std::string& nom) const {
+        return std::find(parametres.begin(), parametres.end(), nom) != parametres.end();
+    }
+    // Plus de zéro dans ce qui ne s'exécute pas à coup sûr : un « if », un
+    // « try », une boucle.
+    int conditions = 0;
     Usage& acceder(const std::string& nom) {
         if (usages.find(nom) == usages.end()) ordre.push_back(nom);
         return usages[nom];
@@ -214,7 +224,10 @@ bool efface(const Noeud& n, const NoeudPtr& cible) {
 // celle d'un « catch ». C'est une temporaire, que chaque tour retrouve effacée.
 void naitre(Analyse& a, const std::string& nom) {
     Usage& u = a.acceder(nom);
-    if (!u.vue) u.vue = u.premierEstEcriture = u.neeDansLeCorps = true;
+    if (!u.vue) {
+        u.vue = u.premierEstEcriture = u.neeDansLeCorps = true;
+        u.neeSousCondition = a.conditions > 0;
+    }
     u.ecritEntier = u.ecritAutre = true;
 }
 
@@ -271,10 +284,12 @@ std::string operateurReductionDe(const Noeud& n, const std::string& nom) {
 }
 
 void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle);
+void parcourirNoeud(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle);
 
 void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     if (!n) return;
     if (n->type == TypeN::Ident) {
+        if (a.estParametre(n->texte)) return;
         Usage& u = a.acceder(n->texte);
         u.lectures.emplace_back();
         if (!u.vue) { u.vue = true; u.premierEstEcriture = false; }
@@ -283,10 +298,12 @@ void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     }
     if (n->type == TypeN::Acces && !n->enfants.empty() &&
         n->enfants[0]->type == TypeN::Ident) {
-        Usage& u = a.acceder(n->enfants[0]->texte);
-        u.lectures.push_back(indicesDe(n, variableBoucle));
-        if (!u.vue) { u.vue = true; u.premierEstEcriture = false; }
-        if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) u.luAvantEcrit = true;
+        if (!a.estParametre(n->enfants[0]->texte)) {
+            Usage& u = a.acceder(n->enfants[0]->texte);
+            u.lectures.push_back(indicesDe(n, variableBoucle));
+            if (!u.vue) { u.vue = true; u.premierEstEcriture = false; }
+            if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) u.luAvantEcrit = true;
+        }
         for (const auto& acc : n->acces)
             for (const auto& e : acc.args) lire(e, a, variableBoucle);
         return;
@@ -298,7 +315,26 @@ void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
 // variable temporaire (écrite d'abord) d'une réduction (lue d'abord).
 void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     if (!n) return;
+    const bool condition = n->type == TypeN::Si || n->type == TypeN::Choix ||
+                           n->type == TypeN::Pour || n->type == TypeN::TantQue ||
+                           n->type == TypeN::FaireJusqua || n->type == TypeN::Essayer;
+    a.conditions += condition;
+    parcourirNoeud(n, a, variableBoucle);
+    a.conditions -= condition;
+}
+
+void parcourirNoeud(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     switch (n->type) {
+        case TypeN::Anonyme: {
+            const std::size_t avant = a.parametres.size();
+            a.parametres.insert(a.parametres.end(), n->noms.begin(), n->noms.end());
+            // « @(i) A(i) » ne lit pas la case de l'itération i.
+            const std::string boucle =
+                a.estParametre(variableBoucle) ? std::string() : variableBoucle;
+            for (const auto& e : n->enfants) lire(e, a, boucle);
+            a.parametres.resize(avant);
+            return;
+        }
         case TypeN::Affectation: {
             for (const auto& e : n->enfants) lire(e, a, variableBoucle);
             for (const auto& c : n->cibles) {
@@ -322,6 +358,7 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
                     u.vue = true;
                     u.premierEstEcriture = neuve;
                     u.neeDansLeCorps = genre == 0;
+                    u.neeSousCondition = a.conditions > 0;
                 }
                 if (genre != 0) {
                     if (!tranche.empty() && (u.tranche.empty() || u.tranche == tranche)) {
@@ -384,6 +421,14 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
             lire(n, a, variableBoucle);
             return;
         default:
+            if (n->chaine > CHAINE_LONGUE) {
+                std::vector<const Noeud*> maillons;
+                parcourir(descendreChaine(n, maillons), a, variableBoucle);
+                for (std::size_t k = maillons.size(); k-- > 0;)
+                    if (maillons[k]->enfants.size() > 1)
+                        parcourir(maillons[k]->enfants[1], a, variableBoucle);
+                return;
+            }
             for (const auto& c : n->cibles) lire(c, a, variableBoucle);
             for (const auto& e : n->enfants) parcourir(e, a, variableBoucle);
             for (const auto& r : n->rangees)
@@ -442,8 +487,11 @@ PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBou
     parcourir(corps, a, variableBoucle);
     for (const auto& nom : a.ordre) {
         if (nom == variableBoucle || nom == nomReponse) continue;
-        if (diffusee(it, nom, a.usages.at(nom))) plan.diffusees.push_back(nom);
+        const Usage& u = a.usages.at(nom);
+        if (diffusee(it, nom, u)) plan.diffusees.push_back(nom);
+        else if (u.ecritTranche || u.ecritReduction || u.ecritAutre) plan.ecrites.push_back(nom);
     }
+    plan.ecrites.push_back(variableBoucle);
     if (a.inconnu) {
         plan.raison = "variable globale, persistante ou cible d'affectation non classable";
         return plan;
@@ -607,14 +655,17 @@ std::vector<Valeur> indicesTranche(const PlanParfor::Tranche& t, const Valeur& i
 }
 
 // Vrai si V a cette case. L'ouvrier qui n'a rien écrit au-delà de ce que
-// l'appelant lui a envoyé n'y a rien à rendre.
+// l'appelant lui a envoyé n'y a rien à rendre. Une itération est un nombre, ou
+// toute une colonne : « parfor k = (1:3)' » n'en fait qu'une, comme « for ».
 bool aLaCase(const Valeur& v, const PlanParfor::Tranche& t, const Valeur& iteration) {
     const std::size_t place = t.indices.find('i');
     double etendue = place < v.dims.size() ? v.dims[place] : 1;
     // Le dernier indice parcourt ce qui reste de dimensions.
     if (place + 1 == t.indices.size())
         for (std::size_t d = place + 1; d < v.dims.size(); ++d) etendue *= v.dims[d];
-    return iteration.scal() >= 1 && iteration.scal() <= etendue;
+    return !iteration.re.empty() &&
+           std::all_of(iteration.re.begin(), iteration.re.end(),
+                       [etendue](double i) { return i >= 1 && i <= etendue; });
 }
 
 // Les TRANCHES d'une itération et les variables NOMS de l'ouvrier, dans
@@ -688,15 +739,18 @@ OuvrierSurPlace::OuvrierSurPlace(Interpreteur& it, const std::vector<std::string
 OuvrierSurPlace::OuvrierSurPlace(Interpreteur& it, const PlanParfor& plan)
     : it_(it), temporaires_(plan.temporaires), muets_(drapeauLeve()) {
     for (const auto& nom : temporaires_) retenir(nom);
+    // Ce que le corps écrit sans que ce soit une temporaire reste écrit s'il
+    // va au bout, que la boucle soit classable ou non.
+    for (const auto& nom : plan.ecrites)
+        if (avant_.count(nom) == 0) {
+            retenir(nom);
+            rendues_.push_back(nom);
+        }
     std::vector<std::string> recues = plan.diffusees;
     if (plan.utilisable) {
         tranches_ = plan.tranches;
-        rendues_ = plan.reductions;
-        for (const auto& t : tranches_) {
-            rendues_.push_back(t.nom);
+        for (const auto& t : tranches_)
             if (it.existeVariable(t.nom)) recues.push_back(t.nom);
-        }
-        for (const auto& nom : rendues_) retenir(nom);
     }
     recevoirCopies(recues);
 }
@@ -705,7 +759,10 @@ void OuvrierSurPlace::retenir(const std::string& nom) {
     Avant avant;
     avant.existe = it_.existeVariable(nom);
     if (avant.existe) avant.valeur = it_.lireVariable(nom);
-    avant.globale = it_.portee().globales.count(nom) > 0;
+    const Portee& p = it_.portee();
+    avant.globale = p.globales.count(nom) > 0;
+    const auto lien = p.liensPersistants.find(nom);
+    if (lien != p.liensPersistants.end()) avant.persistante = lien->second;
     avant_.emplace(nom, std::move(avant));
 }
 
@@ -747,7 +804,10 @@ void OuvrierSurPlace::reussir(const std::vector<Valeur>& iterations) {
 OuvrierSurPlace::~OuvrierSurPlace() {
     for (auto& a : avant_) {
         it_.effacerVariable(a.first);
+        // effacerVariable a coupé ces liens, sans toucher à ce qu'ils désignent.
         if (a.second.globale) it_.portee().globales.insert(a.first);
+        if (!a.second.persistante.empty())
+            it_.portee().liensPersistants[a.first] = a.second.persistante;
         if (a.second.existe) it_.ecrireVariable(a.first, std::move(a.second.valeur));
     }
     // Ce que le corps a créé se détruit pendant que les copies qu'il désigne
@@ -938,7 +998,10 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
         const Usage& u = a.usages.at(nom);
         bool ecrite = u.ecritTranche || u.ecritReduction || u.ecritAutre;
         if (ecrite) ecrites.push_back(nom);
-        if (!u.premierEstEcriture && it.existeVariable(nom)) diffusees.push_back(nom);
+        // « if labindex > 1, x = ...; end » : l'ouvrier qui n'écrit pas x
+        // garde la valeur de l'appelant.
+        if ((!u.premierEstEcriture || u.neeSousCondition) && it.existeVariable(nom))
+            diffusees.push_back(nom);
     }
     if (travailleurs < 2) {
         // Un seul travailleur : le bloc s'exécute sur place, et les

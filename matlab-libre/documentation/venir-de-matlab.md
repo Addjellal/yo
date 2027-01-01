@@ -122,9 +122,9 @@ Et deux différences de fond :
   `questdlg`, `inputdlg`, `uigetfile`…) sont là, comme `uifigure` et une
   trentaine de composants (`uibutton`, `uislider`, `uigridlayout`,
   `uitabgroup`, `uiaxes`, `uitree`, `uidatepicker`, `uiknob`, `uimenu`,
-  `uitable` et ses styles, `uiimage`, `uihyperlink`, `uitoolbar`…).
-  Manquent `uihtml`, `uiprogressdlg`, `uicolorpicker`, App Designer et
-  GUIDE.
+  `uitable`, ses styles et le tri de ses colonnes, `uiimage`,
+  `uihyperlink`, `uitoolbar`, `uicolorpicker`, `uiprogressdlg`…).
+  Manquent `uihtml`, App Designer et GUIDE.
 - **Interagir avec une figure** : le zoom, le déplacement, la rotation
   3D, les bulles de données (`datatip`, `datacursormode`) et `ginput`
   marchent dans les fenêtres du bureau ; sans écran, `ginput` lève une
