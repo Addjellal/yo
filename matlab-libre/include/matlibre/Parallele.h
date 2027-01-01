@@ -27,7 +27,12 @@ struct PlanParfor {
     // Lues seulement, ou objets dont une propriété change : broadcast.
     // Dit aussi quand le plan n'est pas utilisable.
     std::vector<std::string> diffusees;
-    std::vector<std::string> tranches;     // écrites en X(i) = ...
+    // Écrite en X(i) = ..., X(i, :) = ..., X(:, i) = ...
+    struct Tranche {
+        std::string nom;
+        std::string indices;   // « i » pour la variable de boucle, « : »
+    };
+    std::vector<Tranche> tranches;
     std::vector<std::string> reductions;   // X = X op ...
     std::map<std::string, std::string> operateurReduction;  // nom -> "+", "*", "[]"…
     std::vector<std::string> temporaires;  // écrites puis relues dans l'itération

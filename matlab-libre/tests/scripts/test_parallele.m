@@ -43,6 +43,63 @@ parfor i = 1:10
 end
 assert(isequal(s, 15 * (1:10)));        % somme(1..5) = 15
 
+%% ------------------------------------- une ligne, une colonne par tour
+% « M(i, :) = ligne » ne rapportait que la première colonne, sans rien dire :
+% le seul essai de cette forme avait un corps que parfor rend sur place.
+lignes = -ones(4, 3);
+colonnes = [];
+volume = zeros(2, 4, 2);
+parfor i = 1:4
+    lignes(i, :) = [i, 2 * i, 3 * i];
+    colonnes(:, i) = [i; -i];
+    volume(:, i, :) = i * ones(2, 1, 2);
+end
+assert(isequal(lignes, (1:4)' * (1:3)), 'une ligne par tour : %s', mat2str(lignes));
+assert(isequal(colonnes, [1:4; -(1:4)]), 'une colonne par tour');
+assert(isequal(volume, repmat(1:4, 2, 1, 2)), 'une tranche a trois dimensions');
+
+% L'exemple « A(ii) = A(ii) + 1 » de la page « Sliced Variables » : la case
+% part de la valeur de l'appelant, et un tour qui ne l'écrit pas la rend
+% telle quelle.
+A = 10 * (1:8);
+parfor i = 1:8
+    A(i) = A(i) + 1;
+end
+assert(isequal(A, 10 * (1:8) + 1), 'une tranche lue puis ecrite');
+B = magic(6);
+C = {1, 'deux', [3 3 3], []};
+parfor i = 1:6
+    if mod(i, 2) == 0
+        B(i, :) = B(i, :) * B(i, 1);
+    end
+end
+parfor i = 1:4
+    if i > 2
+        C{i} = [C{i}, i];
+    end
+end
+attendu = magic(6);
+attendu(2:2:6, :) = attendu(2:2:6, :) .* attendu(2:2:6, 1);
+assert(isequal(B, attendu) && isequal(C, {1, 'deux', [3 3 3 3], 4}), 'un tour sur deux');
+% Lue hors de sa tranche, MATLAB la refuse ; ici la boucle tourne sur place.
+D = zeros(1, 5);
+parfor i = 1:5
+    D(i) = numel(D) + i;
+end
+assert(isequal(D, 6:10), 'une tranche lue en entier');
+
+% Une temporaire remplie case par case ; elle ne touche pas à la variable de
+% même nom de l'appelant.
+tampon = 'avant';
+parfor i = 1:5
+    tampon = zeros(1, 3);
+    for j = 1:3
+        tampon(j) = i * j;
+    end
+    D(i) = sum(tampon);
+end
+assert(isequal(D, 6 * (1:5)) && strcmp(tampon, 'avant'), 'une temporaire indexee');
+
 %% ------------------------------------------------------ parfor réductions
 total = 0;
 parfor i = 1:100

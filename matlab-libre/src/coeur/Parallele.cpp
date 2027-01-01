@@ -73,8 +73,11 @@ thread_local bool dansIsole = false;
 struct Usage {
     bool vue = false;            // déjà rencontrée dans le parcours
     bool premierEstEcriture = false;  // premier événement : une écriture
+    bool neeDansLeCorps = false;      // et celle de la variable entière
     bool luAvantEcrit = false;   // lue avant toute écriture : entrée
-    bool ecritTranche = false;   // X(i) = ...
+    bool ecritTranche = false;   // X(i) = ..., X(i, :) = ..., X(:, i) = ...
+    std::string tranche;         // les indices de cette écriture, « i: » par exemple
+    std::vector<std::string> lectures;  // ceux des lectures ; vide : X entier
     bool ecritReduction = false; // X = X op ...
     bool ecritAutre = false;     // toute autre écriture
     bool ecritIndexe = false;    // X(autre chose que i) = ... : non classable
@@ -107,20 +110,34 @@ std::string cibleDe(const NoeudPtr& cible, char& genre) {
     return {};
 }
 
-// L'affectation « X(i) = ... » où i est la variable de boucle : tranche.
-bool estTrancheDe(const NoeudPtr& cible, const std::string& variableBoucle) {
-    if (!cible || cible->type != TypeN::Acces) return false;
-    if (cible->acces.size() != 1) return false;
-    const ElementAcces& a = cible->acces[0];
-    if (a.genre != '(' && a.genre != '{') return false;
-    if (a.args.empty()) return false;
-    // Le premier indice doit être exactement la variable de boucle, les
-    // autres des « : ». C'est la forme que MATLAB accepte sans réserve.
-    if (!a.args[0] || a.args[0]->type != TypeN::Ident || a.args[0]->texte != variableBoucle)
-        return false;
-    for (std::size_t k = 1; k < a.args.size(); ++k)
-        if (!a.args[k] || a.args[k]->type != TypeN::DeuxPointsSeul) return false;
-    return true;
+// Les indices d'un premier niveau « X(...) » ou « X{...} », une lettre
+// chacun : « i » la variable de boucle, « : » tout, « x » autre chose.
+std::string indicesDe(const NoeudPtr& n, const std::string& variableBoucle) {
+    if (!n || n->type != TypeN::Acces || n->acces.empty()) return {};
+    const ElementAcces& a = n->acces[0];
+    if (a.genre != '(' && a.genre != '{') return {};
+    std::string indices;
+    for (const auto& e : a.args) {
+        const bool boucle = e && e->type == TypeN::Ident && e->texte == variableBoucle;
+        indices += boucle ? 'i' : e && e->type == TypeN::DeuxPointsSeul ? ':' : 'x';
+    }
+    return indices;
+}
+
+// L'affectation « X(i) = ... » où i est la variable de boucle : tranche. Un
+// indice est exactement la variable de boucle, les autres des « : » ; c'est
+// la forme que MATLAB accepte sans réserve. Rend ces indices, ou rien.
+std::string trancheDe(const NoeudPtr& cible, const std::string& variableBoucle) {
+    if (!cible || cible->type != TypeN::Acces || cible->acces.size() != 1) return {};
+    const std::string indices = indicesDe(cible, variableBoucle);
+    const bool une = std::count(indices.begin(), indices.end(), 'i') == 1;
+    return une && indices.find('x') == std::string::npos ? indices : std::string();
+}
+
+// Vrai si lire X aux indices LUS ne touche que la tranche ECRITE de la même
+// itération : la variable de boucle est à la même place.
+bool dansLaTranche(const std::string& lus, const std::string& ecrite) {
+    return lus.size() == ecrite.size() && lus[ecrite.find('i')] == 'i';
 }
 
 // L'affectation « X = X op expr » ou « X = expr op X » : réduction.
@@ -181,6 +198,7 @@ void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     if (!n) return;
     if (n->type == TypeN::Ident) {
         Usage& u = a.acceder(n->texte);
+        u.lectures.emplace_back();
         if (!u.vue) { u.vue = true; u.premierEstEcriture = false; }
         if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) u.luAvantEcrit = true;
         return;
@@ -188,6 +206,7 @@ void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     if (n->type == TypeN::Acces && !n->enfants.empty() &&
         n->enfants[0]->type == TypeN::Ident) {
         Usage& u = a.acceder(n->enfants[0]->texte);
+        u.lectures.push_back(indicesDe(n, variableBoucle));
         if (!u.vue) { u.vue = true; u.premierEstEcriture = false; }
         if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) u.luAvantEcrit = true;
         for (const auto& acc : n->acces)
@@ -218,11 +237,17 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
                 (genre == 0 ? u.ecritEntier : genre == '.' ? u.ecritChamp : u.ecritIndices) = true;
                 // Écrire une partie de X demande le X d'avant ; sauf en
                 // tranches, où chaque itération n'écrit que sa case.
-                const bool neuve = genre == 0 || estTrancheDe(c, variableBoucle);
-                if (!u.vue) { u.vue = true; u.premierEstEcriture = neuve; }
+                const std::string tranche = trancheDe(c, variableBoucle);
+                const bool neuve = genre == 0 || !tranche.empty();
+                if (!u.vue) {
+                    u.vue = true;
+                    u.premierEstEcriture = neuve;
+                    u.neeDansLeCorps = genre == 0;
+                }
                 if (genre != 0) {
-                    if (estTrancheDe(c, variableBoucle)) {
+                    if (!tranche.empty() && (u.tranche.empty() || u.tranche == tranche)) {
                         u.ecritTranche = true;
+                        u.tranche = tranche;
                     } else {
                         // Indexation par autre chose : la variable est lue
                         // puis réécrite, donc partagée entre itérations.
@@ -333,13 +358,32 @@ PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBou
         // Lue seulement, et ce n'est pas une variable : un nom de fonction,
         // que le travailleur résoudra tout seul.
         if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) continue;
+        if (u.neeDansLeCorps) {
+            // « t = zeros(1, 3); t(j) = ... » : la variable naît et meurt
+            // dans l'itération, c'est une temporaire, quoi qu'il advienne.
+            plan.temporaires.push_back(nom);
+            continue;
+        }
         if (u.ecritIndexe) {
             plan.raison = "la variable « " + nom + "  » est écrite à un indice qui n'est "
                           "pas la variable de boucle";
             return plan;
         }
         if (u.ecritTranche && !u.ecritReduction && !u.ecritAutre) {
-            plan.tranches.push_back(nom);
+            for (const auto& lus : u.lectures)
+                if (!dansLaTranche(lus, u.tranche)) {
+                    plan.raison = "la variable « " + nom + " » est lue hors de sa tranche";
+                    return plan;
+                }
+            // Une classe qui redéfinit ses indices, table par exemple.
+            if (it.existeVariable(nom)) {
+                const Valeur v = it.lireVariable(nom);
+                if (v.classe == Classe::Objet && !v.poigneeObjet) {
+                    plan.raison = "la variable « " + nom + " » est un objet de classe valeur";
+                    return plan;
+                }
+            }
+            plan.tranches.push_back({nom, u.tranche});
             continue;
         }
         if (u.premierEstEcriture) {
@@ -442,11 +486,41 @@ struct Envoi {
     Colis colis;
 };
 
-// Les variables NOMS de l'ouvrier, dans l'état où elles sont maintenant :
-// ce que l'itération suivante fait d'un objet ne change pas ce qui est rendu.
-Envoi envoyer(Interpreteur& ouvrier, const std::vector<std::string>& noms) {
+// Les indices de la case d'une itération : X(i), X(i, :), X(:, i)...
+std::vector<Valeur> indicesTranche(const PlanParfor::Tranche& t, const Valeur& iteration) {
+    std::vector<Valeur> indices;
+    for (char c : t.indices) indices.push_back(c == 'i' ? iteration : Valeur::texte(":"));
+    return indices;
+}
+
+// Vrai si V a cette case. L'ouvrier qui n'a rien écrit au-delà de ce que
+// l'appelant lui a envoyé n'y a rien à rendre.
+bool aLaCase(const Valeur& v, const PlanParfor::Tranche& t, const Valeur& iteration) {
+    const std::size_t place = t.indices.find('i');
+    double etendue = place < v.dims.size() ? v.dims[place] : 1;
+    // Le dernier indice parcourt ce qui reste de dimensions.
+    if (place + 1 == t.indices.size())
+        for (std::size_t d = place + 1; d < v.dims.size(); ++d) etendue *= v.dims[d];
+    return iteration.scal() >= 1 && iteration.scal() <= etendue;
+}
+
+// Les TRANCHES d'une itération et les variables NOMS de l'ouvrier, dans
+// l'état où elles sont maintenant : ce que l'itération suivante fait d'un
+// objet ne change pas ce qui est rendu.
+Envoi envoyer(Interpreteur& ouvrier, const std::vector<std::string>& noms,
+              const std::vector<PlanParfor::Tranche>& tranches = {}, std::size_t rang = 0,
+              const Valeur& iteration = {}) {
     Envoi envoi;
+    envoi.iteration = rang;
     std::vector<Valeur> valeurs;
+    for (const auto& t : tranches) {
+        if (!ouvrier.existeVariable(t.nom)) continue;
+        const Valeur v = ouvrier.lireVariable(t.nom);
+        if (!aLaCase(v, t, iteration)) continue;
+        std::vector<Valeur> indices = indicesTranche(t, iteration);
+        envoi.noms.push_back(t.nom);
+        valeurs.push_back(ouvrier.indexer(v, indices, '('));
+    }
     for (const auto& nom : noms) {
         if (!ouvrier.existeVariable(nom)) continue;
         envoi.noms.push_back(nom);
@@ -505,8 +579,14 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     if (travailleurs < 2 || n < 2) return false;
 
     // Chaque travailleur reçoit les siennes, d'un seul colis : deux variables
-    // qui désignaient le même objet en désignent encore un seul chez lui.
-    const std::vector<Valeur> diffusees = valeursDe(it, plan.diffusees);
+    // qui désignaient le même objet en désignent encore un seul chez lui. Les
+    // variables en tranches partent aussi : « A(i) = A(i) + 1 » lit la case
+    // de l'appelant, et une itération qui n'écrit pas la sienne la rend telle
+    // quelle (« Sliced Variables »).
+    std::vector<std::string> recues = plan.diffusees;
+    for (const auto& t : plan.tranches)
+        if (it.existeVariable(t.nom)) recues.push_back(t.nom);
+    const std::vector<Valeur> envoyees = valeursDe(it, recues);
 
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
@@ -524,9 +604,6 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
         (reductionOrdonnee(plan.operateurReduction.at(nom)) ? ordonnees : commutatives)
             .push_back(nom);
 
-    std::vector<std::string> rendues = plan.tranches;
-    rendues.insert(rendues.end(), ordonnees.begin(), ordonnees.end());
-
     std::vector<ResultatTravailleur> resultats((std::size_t)travailleurs);
     std::atomic<std::size_t> prochaine{0};
 
@@ -541,7 +618,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
-            recevoir(ouvrier, plan.diffusees, emballer(it, diffusees));
+            recevoir(ouvrier, recues, emballer(it, envoyees));
             // Chaque réduction démarre à son élément neutre : la valeur qui
             // précédait la boucle est réintégrée une seule fois, à la fin.
             for (const auto& nom : plan.reductions)
@@ -552,20 +629,12 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
                 if (k >= n) break;
                 aTravaille = true;
                 for (const auto& nom : plan.temporaires) ouvrier.effacerVariable(nom);
-                for (const auto& nom : plan.tranches) ouvrier.effacerVariable(nom);
                 for (const auto& nom : ordonnees)
                     ouvrier.ecrireVariable(nom, elementNeutre(plan.operateurReduction.at(nom)));
                 ouvrier.ecrireVariable(plan.variableBoucle, iterations[k]);
                 ouvrier.executerBloc(corps);
-                for (const auto& nom : plan.tranches) {
-                    if (!ouvrier.existeVariable(nom)) continue;
-                    // La tranche écrite est à l'indice de l'itération.
-                    std::vector<Valeur> idx = {iterations[k]};
-                    ouvrier.ecrireVariable(
-                        nom, ouvrier.indexer(ouvrier.lireVariable(nom), idx, '('));
-                }
-                sortie.iterations.push_back(envoyer(ouvrier, rendues));
-                sortie.iterations.back().iteration = k;
+                sortie.iterations.push_back(
+                    envoyer(ouvrier, ordonnees, plan.tranches, k, iterations[k]));
             }
             if (aTravaille) sortie.reductions = envoyer(ouvrier, commutatives);
         } catch (const ErreurMatlab& e) {
@@ -599,14 +668,13 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
         for (std::size_t j = 0; j < valeurs.size(); ++j)
             rendus[e.noms[j]].emplace_back(e.iteration, std::move(valeurs[j]));
     }
-    for (const auto& nom : plan.tranches) {
-        const auto& cases = rendus[nom];
-        Valeur cible = it.existeVariable(nom) ? it.lireVariable(nom) : Valeur::vide();
-        for (const auto& c : cases) {
-            std::vector<Valeur> idx = {iterations[c.first]};
+    for (const auto& t : plan.tranches) {
+        Valeur cible = it.existeVariable(t.nom) ? it.lireVariable(t.nom) : Valeur::vide();
+        for (const auto& c : rendus[t.nom]) {
+            std::vector<Valeur> idx = indicesTranche(t, iterations[c.first]);
             cible = it.ecrireIndex(std::move(cible), idx, c.second, '(');
         }
-        it.ecrireVariable(nom, std::move(cible));
+        it.ecrireVariable(t.nom, std::move(cible));
     }
     for (const auto& nom : ordonnees) {
         const std::string& op = plan.operateurReduction.at(nom);
