@@ -744,9 +744,24 @@ function modele = deplier(modele, k)
     % période à ses blocs, emboîtés compris.
     periode = periodeImposee(bloc, chemin);
     types = cellfun(@(b) b.type, interne.blocs, 'UniformOutput', false);
+    % Une fonction d'événement — un Event Listener dedans — calcule une
+    % fois, au début (Initialize) ou à la fin (Terminate) : ses blocs le
+    % portent, emboîtés compris.
+    evenement = '';
+    if isfield(bloc, 'evenement')
+        evenement = bloc.evenement;
+    end
+    ecouteurs = find(strcmp(types, 'eventlistener'));
+    if ~isempty(ecouteurs)
+        evenement = evenementDe(interne, ecouteurs, entrees, sorties, controles, chemin, ...
+                                evenement, gardeParent);
+    end
     iterateurs = find(ismember(types, {'foriterator', 'whileiterator', 'foreach'}));
     if ~isempty(iterateurs)
         modele.blocs{k} = sousSystemeItere(bloc, interne, iterateurs, g, chemin);
+        if ~isempty(evenement)
+            modele.blocs{k}.evenement = evenement;
+        end
         return
     end
 
@@ -781,6 +796,9 @@ function modele = deplier(modele, k)
         % Un bloc intérieur calcule sous la garde du sous-système, s'il est
         % conditionnel, sinon sous celle qui gardait le sous-système.
         enfant.garde = gardeParent;
+        if ~isempty(evenement)
+            enfant.evenement = evenement;
+        end
         if ~isempty(periode)
             enfant = imposerPeriode(enfant, periode, chemin);
         end
@@ -1470,4 +1488,43 @@ function indices = parRang(modele, type)
     end
     [~, ordre] = sort(rangs);
     indices = indices(ordre);
+end
+
+% L'événement d'une fonction d'événement : l'EventType de son seul Event
+% Listener. Elle n'a ni entrée ni sortie, et ne se pose ni dans une autre
+% fonction d'événement ni dans un sous-système conditionnel.
+function evenement = evenementDe(interne, ecouteurs, entrees, sorties, controles, chemin, ...
+                                 parent, gardeParent)
+    if numel(ecouteurs) > 1
+        error('Simulink:blocks:EventListenerMultiple', ...
+              ['Subsystem ''%s'' contains %d Event Listener blocks: an event function has ' ...
+               'only one.'], chemin, numel(ecouteurs));
+    end
+    if ~isempty(entrees) || ~isempty(sorties) || ~isempty(controles.ordre)
+        error('Simulink:blocks:EventFunctionPorts', ...
+              ['The event function ''%s'' has ports, which is not supported. Inside it, use ' ...
+               'State Reader and Data Store Read blocks to read, State Writer and Data ' ...
+               'Store Write blocks to write.'], chemin);
+    end
+    if ~isempty(parent) || gardeParent > 0
+        error('Simulink:blocks:EventFunctionNested', ...
+              ['The event function ''%s'' is inside another event function or a conditionally ' ...
+               'executed subsystem, which is not supported: place it in the model or in a ' ...
+               'subsystem that always executes.'], chemin);
+    end
+    p = interne.blocs{ecouteurs}.parametres;
+    evenement = 'Initialize';
+    for nom = fieldnames(p).'
+        if strcmpi(nom{1}, 'EventType')
+            evenement = char(p.(nom{1}));
+        end
+    end
+    choix = {'Initialize', 'Reinitialize', 'Reset', 'Terminate'};
+    j = find(strcmpi(evenement, choix), 1);
+    if isempty(j)
+        error('Simulink:Parameters:InvalidValue', ...
+              ['The EventType parameter of the Event Listener block in ''%s'' must be ' ...
+               'Initialize, Reinitialize, Reset or Terminate.'], chemin);
+    end
+    evenement = choix{j};
 end

@@ -60,6 +60,12 @@ function varargout = matlibre_sl_signaux(action, varargin)
             % CLE = MATLIBRE_SL_SIGNAUX('cle',H) : la clé d'une poignée,
             % '' si le nombre n'en est pas une.
             varargout{1} = registre('cle', varargin{1});
+        case 'deplacer'
+            % MATLIBRE_SL_SIGNAUX('deplacer',AVANT,APRES) : un bloc renommé, ou
+            % un modèle, garde ses poignées et celles de ce qu'il contient.
+            % AVANT et APRES valent 'modele|chemin' ou 'modele|' ; APRES vide
+            % les oublie : le bloc n'existe plus.
+            registre('deplacer', varargin{1}, varargin{2});
         case 'nom'
             % NOM = MATLIBRE_SL_SIGNAUX('nom',BLOC,PORT) : le nom du signal
             % qui part du port de sortie PORT, '' s'il n'en a pas.
@@ -96,7 +102,7 @@ end
 % Le registre des poignées : un numéro par port, le même tant que dure
 % la session. La clé dit le modèle, le chemin du bloc, le genre de port
 % et son rang.
-function sortie = registre(action, argument)
+function sortie = registre(action, argument, apres)
     persistent parCle parNumero compteur
     if isempty(parCle)
         parCle = containers.Map('KeyType', 'char', 'ValueType', 'double');
@@ -117,6 +123,27 @@ function sortie = registre(action, argument)
             sortie = '';
             if isKey(parNumero, argument)
                 sortie = parNumero(argument);
+            end
+        case 'deplacer'
+            modeleEntier = argument(end) == '|';
+            for cle = keys(parCle)
+                c = cle{1};
+                if ~strncmp(c, argument, numel(argument)) || ...
+                   ~(modeleEntier || any(c(numel(argument) + 1) == '/|'))
+                    continue
+                end
+                h = parCle(c);
+                remove(parCle, c);
+                if isempty(apres)
+                    remove(parNumero, h);
+                else
+                    nouvelle = [apres c(numel(argument) + 1:end)];
+                    if isKey(parCle, nouvelle)
+                        remove(parNumero, parCle(nouvelle));
+                    end
+                    parCle(nouvelle) = h;
+                    parNumero(h) = nouvelle;
+                end
             end
     end
 end

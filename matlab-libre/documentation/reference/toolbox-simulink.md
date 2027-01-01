@@ -34,6 +34,8 @@
 %   bdclose       - Ferme un modèle, ou tous
 %   bdroot        - Le nom du modèle
 %   bdIsLoaded    - Dit si un modèle est ouvert
+%   gcb           - Le bloc courant, pendant un rappel ou un masque
+%   gcbh          - Sa poignée
 %   gcs           - Le nom du dernier modèle ouvert
 %   getfullname   - Le chemin « modele/bloc » d'un bloc
 %   save_system   - Écrit un .m qui rebâtit le modèle
@@ -449,6 +451,12 @@ ADD_BLOCK Ajoute un bloc au modèle.
                  WriteAfterReadMsg, WriteAfterWriteMsg ; datastoreread et
                  datastorewrite DataStoreName — une mémoire partagée,
                  lue avant d'être écrite à chaque pas
+    statereader  StateOwnerBlock (le chemin d'un bloc), SampleTime —
+                 l'état d'un intégrateur, d'un retard (son tampon, depuis
+                 la prochaine sortie), d'un intégrateur
+                 discret, d'un filtre ou d'une représentation d'état
+    statewriter  StateOwnerBlock — écrit son entrée dans cet état ; il se
+                 pose dans une fonction d'événement
     ratetransition OutPortSampleTime, X0, Deterministic — tenue vers une
                  période plus lente, retard d'une période lente vers une
                  plus rapide
@@ -737,6 +745,13 @@ ADD_BLOCK Ajoute un bloc au modèle.
     switchcase   CaseConditions ('{1, [2 3]}', ou des membres pour une
                  entrée énumérée : '{Couleur.Rouge, Couleur.Vert}'),
                  ShowDefaultCase
+    eventlistener EventType (Initialize, Terminate, Reset, Reinitialize) — posé dans un
+                 sous-système sans port, il en fait une fonction
+                 d'événement, qui calcule une fois avant le premier pas
+                 (Initialize) ou après le dernier (Terminate) ; une Reset
+                 Function ne calcule pas, faute d'événement qui la
+                 déclenche. 'Initialize Function', 'Terminate Function'
+                 et 'Reset Function' de la bibliothèque en posent une
     modelreference ModelName             un autre modèle — variable,
                  fichier .m, .slx ou .mdl —, relu à chaque simulation,
                  dont les blocs ne voient que son espace de travail ;
@@ -1004,6 +1019,7 @@ BDCLOSE Ferme un modèle, ou tous.
   Fermer ne détruit pas la valeur : la variable qui porte le modèle
   reste, et un nouvel OPEN_SYSTEM le rouvre. C'est le registre de la
   session qui se vide, celui que lisent GCS et BDISLOADED.
+  Les rappels de fermeture du modèle et de ses blocs s'exécutent.
 
   Exemple :
      m = new_system('essai');
@@ -1052,6 +1068,9 @@ CLOSE_SYSTEM Ferme un modèle, en l'enregistrant au besoin.
 
   CLOSE_SYSTEM(NOM,0) ferme sans enregistrer et CLOSE_SYSTEM(NOM,1)
   enregistre d'abord, sous le nom du modèle : les drapeaux de MATLAB.
+
+  Les rappels de fermeture s'exécutent : ModelCloseFcn et DeleteFcn des
+  blocs, CloseFcn du modèle, puis DestroyFcn des blocs.
 
   Exemple :
      m = new_system('essai');
@@ -1335,20 +1354,44 @@ FINDOPOPTIONS Les réglages de la recherche d'un point de fonctionnement.
 
 ```
 GCB Le bloc courant.
-  GCB rend le chemin du bloc courant — celui qu'on a choisi dans
-  l'éditeur de Simulink. Hors de l'éditeur, aucun bloc ne l'est : GCB
-  rend un texte vide, comme Simulink quand rien n'est choisi.
-  GCB(SYSTEME) est accepté de même. Pendant que s'exécute le code
-  d'initialisation d'un masque, c'est le bloc masqué.
+  GCB rend le chemin du bloc courant. Pendant que s'exécute un rappel
+  d'un bloc — InitFcn, CopyFcn, OpenFcn... — c'est ce bloc ; pendant le
+  code d'initialisation d'un masque, le bloc masqué. Hors de là et de
+  l'éditeur, aucun bloc n'est choisi : GCB rend un texte vide.
+  GCB(SYSTEME) rend le bloc courant dans SYSTEME : le bloc lui-même s'il
+  y est, ou celui des blocs de SYSTEME qui le contient.
 
   Exemple :
      bdclose('all');
-     m = new_system('regulateur');
-     add_block(m, 'gain', 'g', 'Gain', 2);
-     isempty(gcb())                   % vrai : aucun bloc n'est choisi
+     new_system('regulateur');
+     add_block('built-in/Gain', 'regulateur/g', 'OpenFcn', 'ouvert = gcb;');
+     open_system('regulateur/g');
+     evalin('base', 'ouvert')         % 'regulateur/g'
+     isempty(gcb())                   % vrai : plus aucun rappel
      bdclose('all');
 
-  Voir aussi GCS, BDROOT, GETFULLNAME.
+  Voir aussi GCBH, GCS, BDROOT, GETFULLNAME.
+```
+
+## `gcbh`
+
+```
+GCBH La poignée du bloc courant.
+  H = GCBH rend la poignée du bloc dont GCB donne le chemin : celui dont
+  s'exécute un rappel, ou le code d'initialisation du masque. Elle vaut
+  -1 quand aucun bloc n'est courant.
+
+  Exemple :
+     bdclose('all');
+     new_system('regulateur');
+     add_block('built-in/Gain', 'regulateur/g', ...
+               'OpenFcn', 'vu = get_param(gcbh, ''Name'');');
+     open_system('regulateur/g');
+     evalin('base', 'vu')             % 'g'
+     gcbh()                           % -1 : plus aucun rappel
+     bdclose('all');
+
+  Voir aussi GCB, GCS, GETSIMULINKBLOCKHANDLE, GET_PARAM.
 ```
 
 ## `gcs`
@@ -1357,6 +1400,8 @@ GCB Le bloc courant.
 GCS Le nom du dernier modèle ouvert.
   NOM = GCS() rend le nom du modèle ouvert le plus récemment par
   OPEN_SYSTEM ou LOAD_SYSTEM, et une chaîne vide si aucun ne l'est.
+  Pendant un rappel, c'est le système qui l'exécute : le modèle dont
+  tourne l'InitFcn, ou le système qui contient le bloc (voir GCB).
 
   Dans MATLAB, GCS rend le système courant, celui dont la fenêtre a le
   focus. Il n'y a pas de fenêtre ici, et la notion la plus proche est
@@ -1369,7 +1414,7 @@ GCS Le nom du dernier modèle ouvert.
      gcs()                            % 'regulateur'
      bdclose('all');
 
-  Voir aussi OPEN_SYSTEM, CLOSE_SYSTEM, BDROOT, BDISLOADED.
+  Voir aussi GCB, GCBH, OPEN_SYSTEM, CLOSE_SYSTEM, BDROOT, BDISLOADED.
 ```
 
 ## `getActiveConfigSet`
@@ -1516,8 +1561,11 @@ GET_PARAM Lit un paramètre d'un bloc, ou un réglage du modèle.
   Lines et, pour un port ou une ligne, Line, SrcBlockHandle,
   SrcPortHandle, DstBlockHandle, DstPortHandle. Position y est en
   pixels. Du modèle se lisent aussi Dirty — 'on' s'il a changé depuis
-  son fichier — et FileName, le fichier d'où il vient ou vers lequel
-  on l'a enregistré.
+  son fichier —, FileName, le fichier d'où il vient ou vers lequel on
+  l'a enregistré, SavedSinceLoaded, PreviousFileName pendant un rappel
+  de l'enregistrement, et sa fiche : Created, Creator, ModelVersion,
+  ModelVersionFormat, LastModifiedBy, LastModifiedDate, ModifiedByFormat
+  et ModifiedDateFormat.
 
   Exemple :
      m = new_system('essai');
@@ -1834,7 +1882,7 @@ LOAD_SYSTEM Relit un modèle enregistré, et l'ouvre dans la session.
   ceux qu'enregistre Simulink, se lit aussi : ses blocs, ses liens, ses
   sous-systèmes et sa configuration deviennent un modèle de MatLibre
   (voir MATLIBRE_SL_SLX). Les rappels PreLoadFcn et PostLoadFcn du
-  modèle s'exécutent au chargement.
+  modèle s'exécutent au chargement, et LoadFcn de ses blocs entre eux.
 
   Exemple :
      m = new_system('petit');
@@ -2897,6 +2945,11 @@ MATLIBRE_SL_CONFIG Les réglages d'un modèle : solveur, instants, diagnostics.
     SignalLogging        'on'       les signaux dont le port a
     SignalLoggingName    'logsout'  DataLogging à 'on' vont dans ce
                                     champ du résultat, un Dataset
+    DSMLogging           'on'       les écritures des mémoires
+    DSMLoggingName       'dsmout'   partagées dont DataLogging est à
+                                    'on' vont dans ce champ, un Dataset
+                                    de Simulink.SimulationData.
+                                    DataStoreMemory
     SaveTime             'on'       les instants relevés, dans le champ
     TimeSaveName         'tout'     TimeSaveName du résultat
     SaveState            'off'      'on' : les états continus, une
@@ -3201,6 +3254,11 @@ MATLIBRE_SL_EXECUTER Fait tourner un modèle compilé.
   qui la reprend là, le solveur compris — les pas sont ceux d'une
   simulation d'une traite. J.acheve dit que TFINAL est atteint.
 
+  J = MATLIBRE_SL_EXECUTER('terminer',T,J,FIN) calcule les fonctions
+  Terminate après le dernier pas, à l'instant FIN. J.Vinit porte les
+  sorties des blocs au sortir des fonctions Initialize, avant le premier
+  pas, et J.Vterm celles au sortir des fonctions Terminate.
+
   [Y,DX] = MATLIBRE_SL_EXECUTER('point',T,X,U) évalue le modèle en un
   point : états continus X, entrées U des blocs INPORT dans l'ordre de
   leur paramètre Port. Y rend les sorties — ce qui arrive aux blocs
@@ -3307,6 +3365,40 @@ MATLIBRE_SL_FAUTIF L'erreur de Simulink qui nomme un bloc et son paramètre faut
      ex.identifier                 % 'Simulink:Parameters:InvParamSetting'
 
   Voir aussi SIM, MATLIBRE_SL_COMPILER, MATLIBRE_SL_CATALOGUE.
+```
+
+## `matlibre_sl_fiche`
+
+```
+MATLIBRE_SL_FICHE La fiche d'un modèle : ses dates, ses auteurs, sa version.
+  Un modèle de la session porte, comme dans Simulink, sa fiche (page
+  « Manage Model Versions and Specify Model Properties ») : Created et
+  Creator, posés par NEW_SYSTEM ; LastModifiedDate, LastModifiedBy et
+  ModelVersion, que chaque SAVE_SYSTEM pose ; ModelVersionFormat,
+  ModifiedDateFormat et ModifiedByFormat, qui disent comment. GET_PARAM
+  et SET_PARAM la lisent et la règlent, et elle voyage avec les réglages
+  du modèle dans les fichiers .slx et .m.
+
+  L'auteur est celui que dit la variable d'environnement USER, USERNAME,
+  LOGIN ou LOGNAME ; sans elles, il reste vide.
+
+  NOM = MATLIBRE_SL_FICHE('nom',TEXTE) rend l'écriture canonique d'un
+  réglage de la fiche, '' s'il n'en est pas un ; NOMS =
+  MATLIBRE_SL_FICHE('noms') les nomme tous. MODELE =
+  MATLIBRE_SL_FICHE('nouvelle',MODELE) pose une fiche neuve, MODELE =
+  MATLIBRE_SL_FICHE('enregistrer',MODELE) la met à jour pour un
+  enregistrement, MODELE = MATLIBRE_SL_FICHE('poser',MODELE,NOM,VALEUR) en
+  règle un, V = MATLIBRE_SL_FICHE('lire',MODELE,NOM) en lit un.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     m = matlibre_sl_fiche('nouvelle', new_system('boucle'));
+     matlibre_sl_fiche('lire', m, 'ModelVersion')       % '1.0'
+     m = matlibre_sl_fiche('enregistrer', m);
+     matlibre_sl_fiche('lire', m, 'ModelVersion')       % '1.1'
+
+  Voir aussi GET_PARAM, SET_PARAM, SAVE_SYSTEM, LOAD_SYSTEM, NEW_SYSTEM.
 ```
 
 ## `matlibre_sl_fil`
@@ -3757,8 +3849,11 @@ MATLIBRE_SL_MASQUE Les masques des sous-systèmes : leurs paramètres, leur espa
   'promouvoir' donne aux blocs du dedans la valeur des paramètres promus.
   'initialiser' exécute, sur un modèle qu'on va simuler, les codes
   d'initialisation qui changent le contenu de leur bloc ; 'appliquer' le
-  fait pour un bloc de la session qu'on vient de régler. 'courant' rend
-  le bloc dont le code s'exécute, celui que GCB désigne alors.
+  fait pour un bloc de la session qu'on vient de régler. 'courant' dit
+  quel code s'exécute — celui d'un masque ou d'un rappel — : le champ
+  bloc est ce que GCB désigne alors, systeme ce que GCS désigne.
+  MATLIBRE_SL_MASQUE('courant',BLOC,SYSTEME) entre dans un rappel et rend
+  l'état d'avant, que MATLIBRE_SL_MASQUE('courant',AVANT) rétablit.
   [W,S] = MATLIBRE_SL_MASQUE('contexte',MODELE,SYSTEME) rend l'espace dans
   lequel les blocs du SYSTEME, chemin dans le MODELE, évaluent leurs masques,
   et ce système, une fois exécutés les codes qui changent leur bloc ;
@@ -4489,7 +4584,7 @@ MATLIBRE_SL_RANGS Range les blocs en couches, de la source vers la sortie.
 ## `matlibre_sl_rappel`
 
 ```
-MATLIBRE_SL_RAPPEL Exécute un rappel du modèle : InitFcn, StopFcn...
+MATLIBRE_SL_RAPPEL Exécute les rappels d'un modèle et de ses blocs.
   MATLIBRE_SL_RAPPEL(MODELE,NOM) évalue dans l'espace de travail de base
   le code que le modèle porte dans son réglage NOM, s'il en porte un.
   Ce sont les rappels de Simulink : PreLoadFcn et PostLoadFcn quand le
@@ -4498,7 +4593,24 @@ MATLIBRE_SL_RAPPEL Exécute un rappel du modèle : InitFcn, StopFcn...
   commence, StopFcn quand elle s'achève, PreSaveFcn et PostSaveFcn
   autour d'un enregistrement, CloseFcn à la fermeture.
 
-  Une erreur dans le rappel est rendue en le nommant, avec le modèle.
+  Les blocs portent aussi les leurs (page « Block Callbacks » de
+  Simulink) ; pendant l'un d'eux, GCB rend le bloc, GCBH sa poignée et
+  GCS le système qui le contient :
+  MODELE = MATLIBRE_SL_RAPPEL('tous',MODELE,NOM) exécute le rappel NOM
+  du modèle et de ses blocs, sous-systèmes compris, et rend le modèle
+  tel que ces codes l'ont laissé s'il est ouvert dans la session ;
+  MATLIBRE_SL_RAPPEL('blocs',MODELE,NOM) celui des blocs seuls ;
+  MATLIBRE_SL_RAPPEL('bloc',CHEMIN,BLOC,NOM) celui d'un bloc seul, et
+  MATLIBRE_SL_RAPPEL('branche',CHEMIN,BLOC,NOM) celui d'un bloc et de ce
+  qu'il contient. MATLIBRE_SL_RAPPEL('fermer',MODELE) et
+  MATLIBRE_SL_RAPPEL('detruire',MODELE) exécutent ceux qui précèdent et
+  qui suivent la fermeture du modèle.
+
+  Un bloc en commentaire et une variante inactive n'exécutent pas les
+  rappels du chargement, de la simulation et de l'enregistrement.
+
+  Une erreur dans le rappel est rendue en le nommant, avec le modèle ou
+  le bloc.
 
   Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
 
@@ -4507,7 +4619,7 @@ MATLIBRE_SL_RAPPEL Exécute un rappel du modèle : InitFcn, StopFcn...
      matlibre_sl_rappel(m, 'InitFcn');
      evalin('base', 'gainDuRappel')            % 3
 
-  Voir aussi SIM, LOAD_SYSTEM, SAVE_SYSTEM, SET_PARAM.
+  Voir aussi SIM, LOAD_SYSTEM, SAVE_SYSTEM, SET_PARAM, GCB.
 ```
 
 ## `matlibre_sl_remplacer`
@@ -5112,7 +5224,8 @@ OPEN_SYSTEM Ouvre un modèle et en dessine le schéma-bloc.
   Le modèle est inscrit au registre de la session : GCS le nomme,
   BDISLOADED répond vrai, et CLOSE_SYSTEM le ferme avec sa figure.
   OPEN_SYSTEM(NOM) rouvre un modèle déjà inscrit, ou exécute le
-  fichier NOM.m qui le rend.
+  fichier NOM.m qui le rend. OPEN_SYSTEM('modele/bloc') exécute le rappel
+  OpenFcn du bloc, comme un double-clic dans Simulink.
 
   Exemple :
      m = new_system('boucle');
@@ -5298,9 +5411,12 @@ SAVE_SYSTEM Enregistre un modèle dans un fichier .m qui le rebâtit.
   bâtit d'abord, dans sa propre variable, puis le donne au bloc qui
   l'abrège : un schéma emboîté se relit donc comme un schéma plat.
 
-  La forme de MATLAB : SAVE_SYSTEM(NOM) écrit NOM.slx depuis le modèle de
-  la session ; SAVE_SYSTEM(NOM,FICHIER) sous un autre nom de fichier, que
-  le modèle ouvert prend alors, comme dans Simulink.
+  La forme de MATLAB : SAVE_SYSTEM(NOM) — SAVE_SYSTEM seul, pour
+  le modèle courant — écrit le modèle de la session dans
+  le fichier d'où il vient, ou dans NOM.slx ; SAVE_SYSTEM(NOM,FICHIER) sous
+  un autre nom de fichier, que le modèle ouvert prend alors, comme dans
+  Simulink. Le modèle de la session avance d'une version : ModelVersion,
+  LastModifiedDate et LastModifiedBy se posent, et Dirty vaut 'off'.
 
   Exemple :
      m = new_system('boucle');
@@ -5313,7 +5429,6 @@ SAVE_SYSTEM Enregistre un modèle dans un fichier .m qui le rebâtit.
      delete(chemin);
 
   Voir aussi LOAD_SYSTEM, NEW_SYSTEM, ADD_BLOCK, ADD_LINE, CLOSE_SYSTEM.
-La forme de MATLAB : le modèle désigné par son nom ou sa poignée.
 ```
 
 ## `setActiveConfigSet`
@@ -5560,6 +5675,15 @@ SIM Simule un modèle.
   un élément par signal, avec son nom, le chemin de son bloc, son port
   et ses valeurs en timeseries. SignalLogging ('off') l'éteint, et
   SignalLoggingName renomme le champ.
+
+  Une mémoire partagée dont le Data Store Memory a DataLogging à 'on' —
+  ou dont le Simulink.Signal, pour une mémoire globale, a
+  LoggingInfo.DataLogging à true — journalise ses écritures :
+  RESULTAT.dsmout est un Dataset de Simulink.SimulationData.
+  DataStoreMemory, un élément par mémoire, avec chaque écriture — son
+  instant, sa valeur dans le type de la mémoire, son écrivain
+  (DSMWriters, DSMWriterBlockPaths). DSMLogging ('off') l'éteint, et
+  DSMLoggingName renomme le champ.
 
   LoadInitialState ('on') et InitialState (un vecteur, ou l'expression
   qui le donne) posent l'état continu de départ, dans l'ordre des

@@ -123,7 +123,10 @@ classdef timer < matlab.mixin.SetGet
                       'firingTime must be within 25 days of the current time.');
             end
             for k = 1:numel(t)
-                matlibre_minuterie('lancer', t(k), max(0, delais(min(k, end))));
+                % le délai se compte au lancement : le StartFcn d'une minuterie
+                % ne retarde pas l'heure des suivantes
+                delai = seconds(heures(min(k, end)) - datetime('now'));
+                matlibre_minuterie('lancer', t(k), max(0, delai));
             end
         end
 

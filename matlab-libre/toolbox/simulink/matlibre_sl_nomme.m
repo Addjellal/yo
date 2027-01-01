@@ -80,13 +80,18 @@ function varargout = matlibre_sl_nomme(action, varargin)
             ranger(varargin{2}, delete_param(modeleNomme(varargin{2}), varargin{3:end}));
         case 'getfullname'
             varargout{1} = nomComplet(varargin{2});
+        case 'bloc'
+            % le bloc que désigne un chemin ou une poignée
+            [racine, chemin] = designer(varargin{1});
+            varargout{1} = blocDe(modeleNomme(racine), chemin);
         case 'bdroot'
             varargout{1} = designer(varargin{2});
         case 'fichier'
             % MATLIBRE_SL_NOMME('fichier',NOM,FICHIER) : le modèle vient
             % d'être lu de ce fichier, ou d'y être écrit.
             matlibre_sl_ouverts('noter', char(varargin{1}), ...
-                                struct('Dirty', 'off', 'FileName', cheminAbsolu(varargin{2})));
+                                struct('Dirty', 'off', 'FileName', cheminAbsolu(varargin{2}), ...
+                                       'SavedSinceLoaded', 'off'));
         case 'chemin'
             varargout{1} = cheminAbsolu(varargin{1});
         case 'modele'
@@ -308,6 +313,10 @@ function h = ajouterBloc(source, destination, varargin)
     source = char(source);
     if strncmpi(source, 'built-in/', 9)
         source = source(10:end);
+        if strcmpi(source, 'Subsystem') && ~any(strcmpi(varargin(1:2:end), 'Model'))
+            % vide, mais un sous-système : il se simule
+            varargin(end + 1:end + 2) = {'Model', systemeVide(feuille)};
+        end
     end
     % Une zone : ADD_BLOCK('built-in/Area','modele/Texte de la zone',...),
     % comme la page « Create and Edit Annotations Programmatically » de
@@ -348,6 +357,17 @@ function h = ajouterBloc(source, destination, varargin)
         deLaBibliotheque = false;
     end
     varargin = positionsDuModele(varargin);
+    original = [];
+    if ~deLaBibliotheque
+        original = blocCopie(source);
+    end
+    if ~isempty(original)
+        % « The CopyFcn block callback is called after all PreCopyFcn callbacks
+        % are executed » : avant de copier, puis une fois la copie en place
+        matlibre_sl_rappel('branche', source, original, 'PreCopyFcn');
+        modele = modeleNomme(racine);
+        [modele, systeme] = systemeDe(modele, parent);
+    end
     systeme = add_block(systeme, source, feuille, varargin{:});
     if deLaBibliotheque
         systeme.blocs{end} = defautsDeSimulink(systeme.blocs{end});
@@ -370,11 +390,34 @@ function h = ajouterBloc(source, destination, varargin)
     ranger(racine, reposer(modele, parent, systeme));
     matlibre_sl_masque('appliquer', joindre(racine, parent, pose));
     h = poignee(racine, joindre(parent, pose), 'bloc', 0);
+    if ~isempty(original)
+        executerRappel('branche', racine, joindre(parent, pose), 'CopyFcn');
+    end
+end
+
+% Le bloc d'un modèle ouvert qu'ADD_BLOCK recopie, [] si la source n'en est
+% pas un.
+function bloc = blocCopie(source)
+    bloc = [];
+    try
+        [racine, chemin] = designer(source);
+        bloc = blocDe(modeleNomme(racine), chemin);
+    catch
+    end
+end
+
+% Un rappel d'un bloc de la session, tel qu'il y est ; QUOI vaut 'bloc', ou
+% 'branche' pour ce qu'il contient aussi.
+function executerRappel(quoi, racine, chemin, nom)
+    bloc = blocCopie(joindre(racine, chemin));
+    if ~isempty(bloc)
+        matlibre_sl_rappel(quoi, joindre(racine, chemin), bloc, nom);
+    end
 end
 
 % Un bout de ligne — 'bloc/1', 'bloc', ou une poignée de port — rendu
 % comme ADD_LINE par valeur l'attend, relatif au système.
-function texte = bout(extremite, racine, parent)
+function texte = bout(extremite, racine, parent, attendu)
     if isnumeric(extremite)
         [r, chemin, genre, port] = designer(extremite);
         [p, feuille] = couper(chemin);
@@ -383,6 +426,12 @@ function texte = bout(extremite, racine, parent)
             error('Simulink:Commands:InvalidPortHandle', ...
                   ['Handle %s is not the handle of a port of a block of system ' ...
                    '''%s''.'], num2str(double(extremite), 10), joindre(racine, parent));
+        end
+        if ~strcmp(genre, attendu)
+            error('Simulink:Commands:InvalidPortHandle', ...
+                  ['Handle %s is the handle of an %s of block ''%s'': a line goes from an ' ...
+                   'outport to an inport.'], ...
+                  num2str(double(extremite), 10), genre, joindre(racine, chemin));
         end
         texte = sprintf('%s/%d', feuille, port);
     else
@@ -408,6 +457,10 @@ function h = ajouterLigne(systemeNomme, sources, destinations, varargin)
     while k <= numel(varargin)
         if (ischar(varargin{k}) || isstring(varargin{k})) && ...
            strcmpi(char(varargin{k}), 'autorouting')
+            if k < numel(varargin)
+                matlibre_sl_parametre('choix', varargin{k + 1}, 'autorouting', ...
+                                      {'off', 'on', 'smart'});
+            end
             varargin(k:min(k + 1, end)) = [];
         else
             k = k + 1;
@@ -429,8 +482,8 @@ function h = ajouterLigne(systemeNomme, sources, destinations, varargin)
     [modele, systeme] = systemeDe(modele, parent);
     h = zeros(numel(sources), 1);
     for k = 1:numel(sources)
-        source = bout(sources{k}, racine, parent);
-        systeme = add_line(systeme, source, bout(destinations{k}, racine, parent), ...
+        source = bout(sources{k}, racine, parent, 'outport');
+        systeme = add_line(systeme, source, bout(destinations{k}, racine, parent, 'inport'), ...
                            varargin{:});
         [bloc, port] = blocEtPort(source);
         h(k) = poignee(racine, joindre(parent, bloc), 'ligne', port);
@@ -451,9 +504,16 @@ function retirerBloc(objets)
         end
         modele = modeleNomme(racine);
         [parent, feuille] = couper(chemin);
+        [~, systeme] = systemeDe(modele, parent);
+        matlibre_sl_indice(systeme, feuille);   % refuse un bloc absent
+        % les rappels voient encore le bloc : sa poignée vaut toujours
+        executerRappel('bloc', racine, chemin, 'PreDeleteFcn');
+        executerRappel('branche', racine, chemin, 'DeleteFcn');
+        modele = modeleNomme(racine);
         [modele, systeme] = systemeDe(modele, parent);
         i = matlibre_sl_indice(systeme, feuille);
-        genre = genreDePort(systeme.blocs{i});
+        retire = systeme.blocs{i};
+        genre = genreDePort(retire);
         if ~isempty(genre)
             % les ports qui le suivent reculent d'un rang, comme dans Simulink
             rang = rangDe(systeme.blocs{i});
@@ -463,6 +523,11 @@ function retirerBloc(objets)
             end
         end
         ranger(racine, reposer(modele, parent, delete_block(systeme, feuille)));
+        matlibre_sl_signaux('deplacer', [racine '|' chemin], '');
+        matlibre_sl_rappel('branche', joindre(racine, chemin), retire, 'DestroyFcn');
+        if ~isempty(parent)
+            executerRappel('bloc', racine, parent, 'DeleteChildFcn');
+        end
     end
 end
 
@@ -549,15 +614,21 @@ function retirerLigne(objet, source, destination)
             depart = matlibre_sl_indice(systeme, feuille);
             systeme.liens = liens(~(liens(:, 1) == depart & liens(:, 4) == port), :);
             ranger(racine, reposer(modele, parent, systeme));
+            if ~isempty(parent)
+                executerRappel('bloc', racine, parent, 'DeleteChildFcn');
+            end
         end
         return
     end
     [racine, parent] = designer(objet);
     modele = modeleNomme(racine);
     [modele, systeme] = systemeDe(modele, parent);
-    systeme = delete_line(systeme, bout(source, racine, parent), ...
-                          bout(destination, racine, parent));
+    systeme = delete_line(systeme, bout(source, racine, parent, 'outport'), ...
+                          bout(destination, racine, parent, 'inport'));
     ranger(racine, reposer(modele, parent, systeme));
+    if ~isempty(parent)
+        executerRappel('bloc', racine, parent, 'DeleteChildFcn');
+    end
 end
 
 % --- régler et lire -------------------------------------------------------------
@@ -575,6 +646,7 @@ function regler(objet, varargin)
     end
     [racine, chemin, genre, port] = designer(objet);
     objetRegle = genre;
+    rappels = {};
     modele = modeleNomme(racine);
     info = matlibre_sl_ouverts('info', racine);
     switch genre
@@ -582,7 +654,11 @@ function regler(objet, varargin)
             % Dirty et FileName sont à la session, non au modèle
             k = 1;
             while k <= numel(varargin)
-                if strcmpi(char(varargin{k}), 'FileName')
+                if any(strcmpi(char(varargin{k}), {'PreviousFileName', 'SavedSinceLoaded'}))
+                    error('Simulink:Commands:SetParamReadOnly', ...
+                          'The %s parameter of model ''%s'' is read-only.', ...
+                          char(varargin{k}), racine);
+                elseif strcmpi(char(varargin{k}), 'FileName')
                     error('Simulink:Commands:SetParamReadOnly', ...
                           ['The FileName parameter of model ''%s'' is read-only: ' ...
                            'SAVE_SYSTEM(MODEL,FILE) saves it elsewhere.'], racine);
@@ -600,6 +676,7 @@ function regler(objet, varargin)
             end
             if ~strcmp(char(modele.nom), racine)
                 matlibre_sl_ouverts('retirer', racine);
+                matlibre_sl_signaux('deplacer', [racine '|'], [char(modele.nom) '|']);
                 racine = char(modele.nom);
                 matlibre_sl_ouverts('inscrire', racine, modele, 0);
                 matlibre_sl_ouverts('noter', racine, struct('FileName', info.FileName));
@@ -613,6 +690,18 @@ function regler(objet, varargin)
             i = matlibre_sl_indice(systeme, feuille);
             avant = rangDe(systeme.blocs{i});
             modele = set_param(modele, chemin, varargin{:});
+            [~, regle] = systemeDe(modele, parent);
+            place = lireChamp(regle.blocs{i}, 'Position');
+            if ~isequal(place, lireChamp(systeme.blocs{i}, 'Position'))
+                rappels{end + 1} = 'MoveFcn';
+            end
+            if ~strcmp(char(regle.blocs{i}.nom), feuille)
+                % renommé : ses poignées le suivent, et celles de son contenu
+                chemin = joindre(parent, char(regle.blocs{i}.nom));
+                matlibre_sl_signaux('deplacer', [racine '|' joindre(parent, feuille)], ...
+                                    [racine '|' chemin]);
+                rappels{end + 1} = 'NameChangeFcn';
+            end
             genre = genreDePort(systeme.blocs{i});
             if ~isempty(genre) && any(strcmpi(varargin(1:2:end), 'Port'))
                 % le rang change : les autres ports se décalent
@@ -638,9 +727,25 @@ function regler(objet, varargin)
     if strcmp(objetRegle, 'bloc')
         matlibre_sl_masque('appliquer', joindre(racine, chemin));
     end
+    for rappel = fliplr(rappels)
+        % NameChangeFcn vaut aussi pour les blocs du dedans, dont le chemin change
+        quoi = 'bloc';
+        if strcmp(rappel{1}, 'NameChangeFcn')
+            quoi = 'branche';
+        end
+        executerRappel(quoi, racine, chemin, rappel{1});
+    end
     if isfield(info, 'DirtyDit')
         % Dirty réglé à la main l'emporte sur ce que le réglage a changé
         matlibre_sl_ouverts('noter', racine, struct('Dirty', info.Dirty));
+    end
+end
+
+% Un paramètre posé d'un bloc, [] s'il ne l'est pas.
+function valeur = lireChamp(bloc, nom)
+    valeur = [];
+    if isfield(bloc.parametres, nom)
+        valeur = bloc.parametres.(nom);
     end
 end
 
@@ -697,7 +802,18 @@ function valeur = lireModele(modele, racine, parametre)
         case 'filename'
             info = matlibre_sl_ouverts('info', racine);
             valeur = info.FileName;
+        case 'previousfilename'
+            info = matlibre_sl_ouverts('info', racine);
+            valeur = info.PreviousFileName;
+        case 'savedsinceloaded'
+            info = matlibre_sl_ouverts('info', racine);
+            valeur = info.SavedSinceLoaded;
         otherwise
+            canon = matlibre_sl_fiche('nom', parametre);
+            if ~isempty(canon)
+                valeur = matlibre_sl_fiche('lire', modele, canon);
+                return
+            end
             valeur = reglageEnTexte(parametre, get_param(modele, parametre));
     end
 end
@@ -1023,8 +1139,15 @@ function trouves = chercher(varargin)
     if ischar(profondeur) || isstring(profondeur)
         profondeur = str2double(profondeur);
     end
+    if ~(isnumeric(profondeur) && isscalar(profondeur) && profondeur >= 0 && ...
+         (isinf(profondeur) || profondeur == fix(profondeur)))
+        error('Simulink:Commands:FindSystemInvalidOption', ...
+              ['SearchDepth must be a nonnegative integer: 0 for the loaded models only, 1 for ' ...
+               'the blocks of the top level, and so on.']);
+    end
     sousMasques = options.LookUnderMasks;
-    if ~(ischar(sousMasques) || isstring(sousMasques))
+    if ~((ischar(sousMasques) || isstring(sousMasques)) && ...
+         any(strcmpi(char(sousMasques), {'graphical', 'none', 'functional', 'all', 'on', 'off'})))
         error('Simulink:Commands:FindSystemInvalidOption', ...
               ['LookUnderMasks must be ''graphical'', ''none'', ''functional'', ''all'', ' ...
                '''on'', or ''off''.']);
@@ -1178,8 +1301,13 @@ end
 function fichier = enregistrer(nom, fichier, varargin)
     racine = designer(nom);
     modele = modeleNomme(racine);
+    info = matlibre_sl_ouverts('info', racine);
     if nargin < 2 || isempty(fichier)
-        fichier = [racine '.slx'];
+        % le fichier d'où vient le modèle, ou celui où il a été écrit
+        fichier = info.FileName;
+        if isempty(fichier)
+            fichier = [racine '.slx'];
+        end
     end
     fichier = char(fichier);
     [dossier, base, extension] = fileparts(fichier);
@@ -1196,13 +1324,31 @@ function fichier = enregistrer(nom, fichier, varargin)
         figureDuModele = matlibre_sl_ouverts('figure', racine);
         matlibre_sl_ouverts('retirer', racine);
         modele.nom = base;
+        matlibre_sl_signaux('deplacer', [racine '|'], [base '|']);
         matlibre_sl_ouverts('inscrire', base, modele, figureDuModele);
     end
-    fichier = save_system(modele, fichier);
+    % La fiche avance, et pendant les rappels de l'enregistrement FileName dit
+    % déjà le fichier où l'on écrit, PreviousFileName celui d'avant. Une
+    % écriture qui échoue remet tout.
+    avant = modele;
     racine = char(modele.nom);
+    modele = matlibre_sl_fiche('enregistrer', modele);
+    matlibre_sl_ouverts('inscrire', racine, modele, matlibre_sl_ouverts('figure', racine));
+    matlibre_sl_ouverts('noter', racine, struct('FileName', cheminAbsolu(fichier), ...
+                                                'PreviousFileName', info.FileName));
+    try
+        fichier = save_system(modele, fichier);
+    catch err
+        if matlibre_sl_ouverts('connu', racine)
+            matlibre_sl_ouverts('inscrire', racine, avant, matlibre_sl_ouverts('figure', racine));
+            matlibre_sl_ouverts('noter', racine, info);
+        end
+        rethrow(err);
+    end
     if matlibre_sl_ouverts('connu', racine)
         matlibre_sl_ouverts('noter', racine, ...
-                            struct('Dirty', 'off', 'FileName', cheminAbsolu(fichier)));
+                            struct('Dirty', 'off', 'FileName', cheminAbsolu(fichier), ...
+                                   'PreviousFileName', '', 'SavedSinceLoaded', 'on'));
     end
 end
 

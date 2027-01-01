@@ -9,7 +9,7 @@ function modele = load_system(nom)
 %   ceux qu'enregistre Simulink, se lit aussi : ses blocs, ses liens, ses
 %   sous-systèmes et sa configuration deviennent un modèle de MatLibre
 %   (voir MATLIBRE_SL_SLX). Les rappels PreLoadFcn et PostLoadFcn du
-%   modèle s'exécutent au chargement.
+%   modèle s'exécutent au chargement, et LoadFcn de ses blocs entre eux.
 %
 %   Exemple :
 %      m = new_system('petit');
@@ -38,7 +38,7 @@ function modele = load_system(nom)
     end
     if strcmpi(extension, '.slx') || strcmpi(extension, '.mdl')
         modele = matlibre_sl_slx('lire', nom);
-        charge(modele, nom);
+        modele = charge(modele, nom);
         return
     end
     chemin = fullfile(dossier, [base '.m']);
@@ -46,7 +46,7 @@ function modele = load_system(nom)
         for autre = {'.slx', '.mdl'}
             if exist(fullfile(dossier, [base autre{1}]), 'file') == 2
                 modele = matlibre_sl_slx('lire', fullfile(dossier, [base autre{1}]));
-                charge(modele, fullfile(dossier, [base autre{1}]));
+                modele = charge(modele, fullfile(dossier, [base autre{1}]));
                 return
             end
         end
@@ -67,14 +67,21 @@ function modele = load_system(nom)
         error('Simulink:Commands:InvalidModel', ...
               'File ''%s'' does not return a model.', chemin);
     end
-    charge(modele, fichier);
+    modele = charge(modele, fichier);
 end
 
 % Le modèle est chargé : ses rappels PreLoadFcn puis PostLoadFcn, et le
 % registre de la session.
-function charge(modele, fichier)
+function modele = charge(modele, fichier)
     matlibre_sl_rappel(modele, 'PreLoadFcn');
     matlibre_sl_ouverts('inscrire', modele.nom, modele, 0);
     matlibre_sl_nomme('fichier', modele.nom, fichier);
+    nom = char(modele.nom);
+    matlibre_sl_rappel('blocs', modele, 'LoadFcn');
     matlibre_sl_rappel(modele, 'PostLoadFcn');
+    % ce que ces rappels changent n'est pas à enregistrer : Dirty reste 'off'
+    if matlibre_sl_ouverts('connu', nom)
+        modele = matlibre_sl_ouverts('lire', nom);
+        matlibre_sl_ouverts('noter', nom, struct('Dirty', 'off'));
+    end
 end

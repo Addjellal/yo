@@ -6,6 +6,7 @@ function bdclose(nom)
 %   Fermer ne détruit pas la valeur : la variable qui porte le modèle
 %   reste, et un nouvel OPEN_SYSTEM le rouvre. C'est le registre de la
 %   session qui se vide, celui que lisent GCS et BDISLOADED.
+%   Les rappels de fermeture du modèle et de ses blocs s'exécutent.
 %
 %   Exemple :
 %      m = new_system('essai');
@@ -22,9 +23,34 @@ function bdclose(nom)
     end
     nom = char(nom);
     if strcmpi(nom, 'all')
+        for ouvert = matlibre_sl_ouverts('noms')
+            fermer(ouvert{1});
+        end
         matlibre_sl_ouverts('vider');
         return
     end
+    fermer(nom);
+end
+
+% Les rappels d'un modèle, autour de sa fermeture ; celui qui échoue
+% n'empêche pas de fermer.
+function fermer(nom)
+    modele = [];
+    if matlibre_sl_ouverts('connu', nom)
+        modele = matlibre_sl_ouverts('lire', nom);
+        executer('fermer', modele);
+    end
     matlibre_sl_ouverts('retirer', nom);
     matlibre_sl_espace('oublier', nom);
+    if ~isempty(modele)
+        executer('detruire', modele);
+    end
+end
+
+function executer(action, modele)
+    try
+        matlibre_sl_rappel(action, modele);
+    catch err
+        warning(err.identifier, '%s', err.message);
+    end
 end

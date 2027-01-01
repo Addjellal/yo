@@ -17,7 +17,7 @@ function nom = bdroot(modele)
 %
 %   Voir aussi NEW_SYSTEM, GCS, OPEN_SYSTEM, FIND_SYSTEM.
     if nargin < 1
-        nom = gcs();
+        nom = strtok(gcs(), '/');
         return
     end
     if ischar(modele) || isstring(modele) || isnumeric(modele)
