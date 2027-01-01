@@ -479,8 +479,11 @@ PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBou
     parcourir(corps, a, variableBoucle);
     for (const auto& nom : a.ordre) {
         if (nom == variableBoucle || nom == nomReponse) continue;
-        if (diffusee(it, nom, a.usages.at(nom))) plan.diffusees.push_back(nom);
+        const Usage& u = a.usages.at(nom);
+        if (diffusee(it, nom, u)) plan.diffusees.push_back(nom);
+        else if (u.ecritTranche || u.ecritReduction || u.ecritAutre) plan.ecrites.push_back(nom);
     }
+    plan.ecrites.push_back(variableBoucle);
     if (a.inconnu) {
         plan.raison = "variable globale, persistante ou cible d'affectation non classable";
         return plan;
@@ -728,15 +731,18 @@ OuvrierSurPlace::OuvrierSurPlace(Interpreteur& it, const std::vector<std::string
 OuvrierSurPlace::OuvrierSurPlace(Interpreteur& it, const PlanParfor& plan)
     : it_(it), temporaires_(plan.temporaires), muets_(drapeauLeve()) {
     for (const auto& nom : temporaires_) retenir(nom);
+    // Ce que le corps écrit sans que ce soit une temporaire reste écrit s'il
+    // va au bout, que la boucle soit classable ou non.
+    for (const auto& nom : plan.ecrites)
+        if (avant_.count(nom) == 0) {
+            retenir(nom);
+            rendues_.push_back(nom);
+        }
     std::vector<std::string> recues = plan.diffusees;
     if (plan.utilisable) {
         tranches_ = plan.tranches;
-        rendues_ = plan.reductions;
-        for (const auto& t : tranches_) {
-            rendues_.push_back(t.nom);
+        for (const auto& t : tranches_)
             if (it.existeVariable(t.nom)) recues.push_back(t.nom);
-        }
-        for (const auto& nom : rendues_) retenir(nom);
     }
     recevoirCopies(recues);
 }

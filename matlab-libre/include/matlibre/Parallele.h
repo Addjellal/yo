@@ -37,6 +37,9 @@ struct PlanParfor {
     std::vector<std::string> reductions;   // X = X op ...
     std::map<std::string, std::string> operateurReduction;  // nom -> "+", "*", "[]"…
     std::vector<std::string> temporaires;  // écrites puis relues dans l'itération
+    // Tout ce que le corps écrit, variable de boucle comprise, sauf les
+    // diffusées. Dit aussi quand le plan n'est pas utilisable.
+    std::vector<std::string> ecrites;
 };
 
 PlanParfor analyserParfor(const NoeudPtr& boucle, const std::string& variableBoucle,
@@ -57,7 +60,9 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
 // ouvrier, une seule itération — ou un bloc spmd à un seul ouvrier. Son
 // résultat ne dépend pas du nombre de cœurs : le corps travaille sur des
 // copies des objets, comme sur un ouvrier, ses temporaires ne touchent pas aux
-// variables de l'appelant, et un corps qui lève une erreur ne rend rien.
+// variables de l'appelant, et un corps qui lève une erreur ne rend rien. Seuls
+// restent partagés les objets que contient une variable que le corps écrit sans
+// qu'elle soit classable, « c{4 - k}.n = 1 » par exemple.
 class OuvrierSurPlace {
 public:
     OuvrierSurPlace(Interpreteur& it, const PlanParfor& plan);
@@ -71,7 +76,8 @@ public:
     // « MATLAB clears any temporary variables before each iteration of a
     // parfor-loop » (Temporary Variables).
     void commencerTour();
-    // La boucle est finie : ses tranches et ses réductions restent écrites.
+    // La boucle est finie : ce qu'elle a écrit reste écrit, sauf ses
+    // temporaires.
     void reussir(const std::vector<Valeur>& iterations);
 
 private:

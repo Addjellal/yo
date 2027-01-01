@@ -686,6 +686,26 @@ parfor i = 1:4
 end
 assert(isequal(A, [20 49 106 219]), 'parfor : @(i) A(i) lit hors de la tranche');
 
+% Une boucle que MATLAB refuserait de classer ne rend rien non plus si elle
+% echoue au milieu.
+E = 1:5;
+s = 0;
+i = 42;
+try
+    parfor i = 1:5
+        s = s + i;
+        if i == 2
+            E(i) = [];
+        end
+        if i == 3
+            error('essai:arret', 'arret');
+        end
+    end
+catch err
+    assert(strcmp(err.identifier, 'essai:arret'));
+end
+assert(isequal(E, 1:5) && s == 0 && i == 42, 'non classable, et qui echoue');
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
 

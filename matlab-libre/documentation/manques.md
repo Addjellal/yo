@@ -2727,7 +2727,12 @@ de MatLibre ne fait pas comme celle de MathWorks.
     corps que MATLAB refuserait de classer, comme celui qui efface un
     élément, `A(i) = []`) travaille aussi sur des copies des objets, part à
     chaque tour de temporaires effacées et ne rend rien s'il échoue, pour
-    que le résultat ne dépende pas du nombre de cœurs ;
+    que le résultat ne dépende pas du nombre de cœurs.
+    Restent partagés, dans une boucle non classable, les objets que contient
+    une variable que le corps écrit : `c{4 - k}.n = 1` change celui de
+    l'appelant ;
+  - un `parfor` sur une colonne, `(1:3)'`, n'a qu'un tour, celui de `for` ;
+    la page demande des entiers un à un ;
   - la copie d'un objet qu'un ouvrier reçoit meurt sans sa méthode `delete`.
     Les ouvriers de MATLAB sont d'autres processus ; ceux d'ici partagent les
     fichiers ouverts de l'appelant, que ce `delete` fermerait. Un `fclose` ou
