@@ -76,6 +76,20 @@
 %   splitapply    - Applique une fonction groupe par groupe
 %   pivot         - Tableau croisé d'une table
 %
+% Fonctions mathématiques
+%   cart2pol, pol2cart, cart2sph, sph2cart - Changements de coordonnées
+%   sinpi, cospi  - Sinus et cosinus d'un multiple de pi
+%   asec, acsc, acot, asecd, acscd, acotd, asech, acsch, acoth - Réciproques
+%   reallog, realsqrt, realpow - Refusent un résultat complexe
+%   legendre      - Fonctions de Legendre associées
+%   fftn, ifftn   - Transformée de Fourier sur toutes les dimensions
+%   hankel, rosser - Matrices particulières
+%   cplxpair      - Range des complexes par paires conjuguées
+%   bsxfun        - Opération entre tableaux de tailles compatibles
+%   clip          - Ramène des valeurs dans un intervalle
+%   allfinite, anynan, flipdim - Contrôles et retournement
+%   rmse, mape    - Erreur d'une prévision
+%
 % Texte
 %   split, splitlines - Découpe du texte
 %

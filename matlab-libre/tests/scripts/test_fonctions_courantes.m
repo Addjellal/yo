@@ -4,6 +4,74 @@
 disp('--- fonctions courantes ---');
 pres = @(a, b, t) isequal(size(a), size(b)) && all(abs(a(:) - b(:)) <= t);
 
+%% Coordonnées
+[t, r] = cart2pol([5 3.5355 0 -10], [0 3.5355 10 0]);
+assert(pres(t, [0 pi/4 pi/2 pi], 1e-12) && pres(r, [5 5 10 10], 1e-4));
+[t, r, z] = cart2pol([1; -5], [0; 0], [7; 10]);
+assert(isequal(t, [0; pi]) && isequal(r, [1; 5]) && isequal(z, [7; 10]));
+[x, y, z] = pol2cart([0 pi/2], [3; 2], 1);
+assert(pres(x, [3 0; 2 0], 1e-15) && pres(y, [0 3; 0 2], 1e-15) && z == 1);
+[a, e, r] = cart2sph([1 1 -1 -1], [1 -1 1 -1], [1 1 -1 -1]);
+assert(pres(a, [1 -1 3 -3] * pi / 4, 1e-15));
+assert(pres(e, [1 1 -1 -1] * atan(1 / sqrt(2)), 1e-15) && pres(r, sqrt(3) * ones(1, 4), 1e-15));
+[x, y, z] = sph2cart(a, e, r);
+assert(pres([x; y; z], [1 1 -1 -1; 1 -1 1 -1; 1 1 -1 -1], 1e-14));
+
+%% Trigonométrie
+assert(isequal(sinpi([0 1/2 1 3/2 2 -1/2 -1 1e15]), [0 1 0 -1 0 -1 0 0]));
+assert(isequal(cospi([0 1/2 1 3/2 2 -1/2 -1 1e15]), [1 0 -1 0 1 0 -1 1]));
+% mpmath : sinpi(0.3+0.2i), cospi(0.3+0.2i), cospi(0.49999).
+assert(abs(sinpi(0.3+0.2i) - (0.974033881027733 + 0.394100606067748i)) < 1e-14);
+assert(abs(cospi(0.3+0.2i) - (0.707677038284762 - 0.542432949038381i)) < 1e-14);
+assert(abs(cospi(0.49999) - 3.14159265307616e-05) < 1e-17);
+assert(isnan(sinpi(Inf)) && isnan(cospi(-Inf)));
+assert(pres(asec([0.5i 1+3i -2.2+1i]), [1.5708+1.4436i 1.4749+0.2970i 1.9503+0.1833i], 1e-4));
+assert(pres(acot([0.5i 1+3i -2.2+1i]), [1.5708-0.5493i 0.1093-0.3059i -0.3689-0.1506i], 1e-4));
+assert(pres(acotd([0 20 Inf]), [90 2.8624 0], 1e-4));
+assert(pres(acotd(1+1i), 31.7175-23.0535i, 1e-4));
+assert(pres([asecd(2) acscd(2)], [60 30], 1e-12) && pres(acsc(2), pi / 6, 1e-15));
+assert(pres([asech(0.5) acsch(2) acoth(2)], [acosh(2) asinh(0.5) atanh(0.5)], 1e-15));
+assert(acsch(0) == Inf);
+
+%% Résultats réels seulement
+assert(isequal(realpow(-2 * ones(3), pascal(3)), [-2 -2 -2; -2 4 -8; -2 -8 64]));
+assert(isequal(realsqrt([4 0]), [2 0]) && isequal(reallog([1 0]), [0 -Inf]));
+refus(@() realpow(-1, 0.5), 'MATLAB:realpow:complexResult');
+refus(@() realsqrt(-1), 'MATLAB:realsqrt:complexResult');
+refus(@() reallog([1 -1]), 'MATLAB:reallog:complexResult');
+
+%% bsxfun, flipdim, clip, allfinite, anynan
+A = [1 2 10; 3 4 20; 9 6 15];
+D = bsxfun(@rdivide, bsxfun(@minus, A, mean(A)), std(A));
+assert(pres(D, [-0.8006 -1 -1; -0.3203 0 1; 1.1209 1 0], 1e-4));
+assert(isequal(bsxfun(@gt, [8; 17; 20; 24], [0 10 21]), logical([1 0 0; 1 1 0; 1 1 0; 1 1 1])));
+assert(isequal(size(bsxfun(@plus, ones(2, 1, 3), ones(1, 4))), [2 4 3]));
+refus(@() bsxfun(@plus, [1 2], [1 2 3]), 'MATLAB:bsxfun:arrayDimensionsMustMatch');
+assert(isequal(flipdim([1 4; 2 5; 3 6], 1), [3 6; 2 5; 1 4]));
+assert(isequal(clip(1:7, 3, 6), [3 3 3 4 5 6 6]));
+assert(isequal(clip(repmat((1:7)', 1, 4), 1:4, 6), ...
+               [1 2 3 4; 2 2 3 4; 3 3 3 4; 4 4 4 4; 5 5 5 5; 6 6 6 6; 6 6 6 6]));
+assert(isequaln(clip([NaN -5 5], 0, 1), [NaN 0 1]) && isa(clip(int8(5), 0, 3), 'int8'));
+T = table([0.1; 0.95], datetime([2016; 2021], 1, 1), 'VariableNames', {'num', 'dt'});
+bas = table(0.2, datetime(2018, 1, 1), 'VariableNames', {'num', 'dt'});
+haut = table(0.9, datetime(2020, 1, 1), 'VariableNames', {'num', 'dt'});
+C = clip(T, bas, haut, 'DataVariables', {'num', 'dt'}, 'ReplaceValues', false);
+assert(isequal(C.Properties.VariableNames, {'num', 'dt', 'num_clipped', 'dt_clipped'}));
+assert(isequal(C.num_clipped, [0.2; 0.9]) && isequal(C.dt_clipped, datetime([2018; 2020], 1, 1)));
+assert(allfinite([1 2]) && ~allfinite([1 2+Inf * 1i]) && allfinite([]));
+assert(anynan([1 NaN]) && ~anynan([1 Inf]) && ~anynan([]));
+
+%% rmse et mape
+F = [1 2; 10 5; 9 10];
+A = [1; 9; 10];
+assert(pres(rmse(F, A), [0.8165 2.3805], 1e-4) && pres(rmse(F(:, 1), A), 0.8165, 1e-4));
+assert(pres(rmse(F, A, 'all'), sqrt(mean((F - A) .^ 2, 'all')), 1e-15));
+assert(pres(rmse(F, A, [1 2]), rmse(F, A, 'all'), 1e-15));
+assert(pres(rmse([1 NaN 3], [1 1 1], 'omitnan'), sqrt(2), 1e-15));
+assert(isnan(rmse([1 NaN 3], [1 1 1])));
+assert(pres(rmse(F, A, 'Weights', [2 1 1]), [sqrt(2 / 4) sqrt(18 / 4)], 1e-15));
+assert(pres(mape([90 120], [100 100]), 15, 1e-12));
+
 %% zeros, ones, eye, rand d'apres un modele : 'like'
 assert(isequal(size(zeros(2, 3, 'like', 0.3)), [2 3]) && isa(ones(2, 'like', single(1)), 'single'));
 assert(isa(zeros('like', int8([1 2])), 'int8') && isscalar(zeros('like', int8([1 2]))));
