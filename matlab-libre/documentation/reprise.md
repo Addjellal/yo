@@ -652,8 +652,9 @@ décrit comme faites :
   les réunir (elles ne se heurtent que dans `README.md` et
   `test_parallele.m`), passer la batterie et la nuit une seule fois,
   demander l'accord, fusionner.
-- `claude/parallele-file-1798802000`, si elle existe, est le début du
-  point 1 ci-dessous.
+- `claude/parallele-file-1798802000` (sans PR, partie de la PR 50) :
+  `A(i) = ''` efface, `['' '']` reste un texte ; 21 tests ciblés verts,
+  batterie entière à passer.
 
 L'ordre de `ecarts-clone.md` est fait, sauf E61 et ce qui suit ; `uihtml`
 est laissé de côté, décision de l'utilisateur du 1er janvier (il
@@ -676,9 +677,11 @@ demanderait Qt WebEngine) : ne plus reposer la question.
 
 1. **Ce qui manque au calcul parallèle** : `parallel.pool.DataQueue`,
    `afterEach`, `parallel.pool.Constant`, une table de fichiers ouverts
-   par ouvrier. Et de petits défauts : `class(['' ''])` rend double au
-   lieu de char, `A(2) = ''` lève une erreur, `for x = zeros(0,3)` ne
-   fait aucun tour, `inv`, `eig`, `svd`… d'un `single` rendent un double.
+   par ouvrier. Et de petits défauts : `for x = zeros(0,3)` ne fait
+   aucun tour au lieu de trois (le corriger dans `TypeN::Pour` casse
+   deux boucles de la toolbox qui reçoivent un vide 0x1,
+   `matlibre_sl_compiler.m` vers 2845 et `TestRunner.m` vers 369 : voir
+   la taille du vide que rendent `unique` et `setdiff`) ; `inv`, `eig`, `svd`… d'un `single` rendent un double.
 2. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
    des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
    la palette (`Simulink.dialog`), le volet des contraintes.
