@@ -646,7 +646,9 @@ section 7 se fusionne sans redemander. Le plafond de la semaine reste.
 
 Les PR 47 à 54 sont dans `main`. La dernière, la 54, reprend la première
 moitié de la branche oubliée (plus bas) : batterie 138 sur 138 sur cet arbre,
-nuit 53167674403. Aucune PR de code n'est ouverte, aucune équipe ne tourne.
+nuit 53185674695. La
+nuit d'avant avait montré un défaut ancien : `now`, `clock` et `datetime('now')`
+perdaient les fractions de seconde ; corrigé dans la même PR. Aucune PR de code n'est ouverte, aucune équipe ne tourne.
 
 L'ordre de `ecarts-clone.md` est fait, sauf E61 et ce qui suit ; `uihtml`
 est laissé de côté, décision de l'utilisateur du 1er janvier (il
@@ -654,6 +656,9 @@ demanderait Qt WebEngine) : ne plus reposer la question.
 
 **Ce que les petits défauts ont laissé :**
 
+- `startat` retarde encore la minuterie dont le propre `StartFcn` est lent : son
+  délai part de la fin du `StartFcn` ; et aucune page lue ne dit si `datestr`
+  arrondit la seconde (notre choix) ou la tronque ;
 - un écouteur dont le rappel capture sa source, ou une poignée de fonction
   imbriquée rangée dans une variable qu'elle cite, reste en mémoire : il
   faudrait un ramasse-miettes des cycles ;
