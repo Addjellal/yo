@@ -150,6 +150,12 @@ struct Analyse {
     std::vector<std::string> ordre;              // ordre de première rencontre
     std::map<std::string, Usage> usages;
     bool inconnu = false;                        // construction non classable
+    // Les paramètres des fonctions anonymes qu'on traverse : ce nom n'y
+    // désigne plus la variable du corps.
+    std::vector<std::string> parametres;
+    bool estParametre(const std::string& nom) const {
+        return std::find(parametres.begin(), parametres.end(), nom) != parametres.end();
+    }
     // Plus de zéro dans ce qui ne s'exécute pas à coup sûr : un « if », un
     // « try », une boucle.
     int conditions = 0;
@@ -283,6 +289,7 @@ void parcourirNoeud(const NoeudPtr& n, Analyse& a, const std::string& variableBo
 void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     if (!n) return;
     if (n->type == TypeN::Ident) {
+        if (a.estParametre(n->texte)) return;
         Usage& u = a.acceder(n->texte);
         u.lectures.emplace_back();
         if (!u.vue) { u.vue = true; u.premierEstEcriture = false; }
@@ -291,10 +298,12 @@ void lire(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     }
     if (n->type == TypeN::Acces && !n->enfants.empty() &&
         n->enfants[0]->type == TypeN::Ident) {
-        Usage& u = a.acceder(n->enfants[0]->texte);
-        u.lectures.push_back(indicesDe(n, variableBoucle));
-        if (!u.vue) { u.vue = true; u.premierEstEcriture = false; }
-        if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) u.luAvantEcrit = true;
+        if (!a.estParametre(n->enfants[0]->texte)) {
+            Usage& u = a.acceder(n->enfants[0]->texte);
+            u.lectures.push_back(indicesDe(n, variableBoucle));
+            if (!u.vue) { u.vue = true; u.premierEstEcriture = false; }
+            if (!u.ecritTranche && !u.ecritReduction && !u.ecritAutre) u.luAvantEcrit = true;
+        }
         for (const auto& acc : n->acces)
             for (const auto& e : acc.args) lire(e, a, variableBoucle);
         return;
@@ -316,6 +325,16 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
 
 void parcourirNoeud(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle) {
     switch (n->type) {
+        case TypeN::Anonyme: {
+            const std::size_t avant = a.parametres.size();
+            a.parametres.insert(a.parametres.end(), n->noms.begin(), n->noms.end());
+            // « @(i) A(i) » ne lit pas la case de l'itération i.
+            const std::string boucle =
+                a.estParametre(variableBoucle) ? std::string() : variableBoucle;
+            for (const auto& e : n->enfants) lire(e, a, boucle);
+            a.parametres.resize(avant);
+            return;
+        }
         case TypeN::Affectation: {
             for (const auto& e : n->enfants) lire(e, a, variableBoucle);
             for (const auto& c : n->cibles) {

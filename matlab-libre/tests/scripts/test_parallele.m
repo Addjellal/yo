@@ -653,6 +653,28 @@ for ouvriers = [1 3]
     assert(isequal(y, attendu) && isequal(x, attendu), 'spmd : ecrite sous condition');
 end
 
+% Le parametre d'une fonction anonyme n'est pas la variable du corps : e est
+% une temporaire, et @(i) A(i) lit tout A.
+clear e
+v = zeros(1, 4);
+parfor k = 1:4
+    v(k) = sum(cellfun(@(e) e * 2, {1, 2}));
+    try
+        error('essai:arret', 'arret');
+    catch e
+        v(k) = v(k) + numel(e.message);
+    end
+end
+assert(isequal(v, 11 * ones(1, 4)) && ~exist('e', 'var'), 'parfor : un parametre anonyme');
+delete(gcp('nocreate'));
+parpool(4);
+A = 1:4;
+parfor i = 1:4
+    pause(0.01);
+    A(i) = 10 * A(i) + sum(arrayfun(@(i) A(i), 1:4));
+end
+assert(isequal(A, [20 49 106 219]), 'parfor : @(i) A(i) lit hors de la tranche');
+
 delete(gcp('nocreate'));
 disp('parallele : toutes les verifications passent');
 
