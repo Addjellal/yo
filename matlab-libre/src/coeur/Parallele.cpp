@@ -251,6 +251,14 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
             lire(n, a, variableBoucle);
             return;
         default:
+            if (n->chaine > CHAINE_LONGUE) {
+                std::vector<const Noeud*> maillons;
+                parcourir(descendreChaine(n, maillons), a, variableBoucle);
+                for (std::size_t k = maillons.size(); k-- > 0;)
+                    if (maillons[k]->enfants.size() > 1)
+                        parcourir(maillons[k]->enfants[1], a, variableBoucle);
+                return;
+            }
             for (const auto& c : n->cibles) lire(c, a, variableBoucle);
             for (const auto& e : n->enfants) parcourir(e, a, variableBoucle);
             for (const auto& r : n->rangees)

@@ -194,6 +194,24 @@ int main(int argc, char** argv) {
     taper("t.Running\r");
     verifier(attendre("off", d), "la minuterie interrompue est arrêtée");
 
+    // Ctrl-C interrompt un calcul, même une boucle dont le corps est vide, et
+    // autant de fois qu'il le faut : le signal arrive au fil principal, quand
+    // l'interpréteur tourne sur le sien.
+    for (int k = 0; k < 2; ++k) {
+        d = sortie.size();
+        taper("disp(5e3), pause(0.01), while true, end\r");   // pause vide le tampon
+        verifier(attendre("5000", d), "la boucle sans fin tourne");
+        taper("\x03");
+        verifier(attendre("Operation terminated by user.", d), "Ctrl-C l'interrompt");
+    }
+    // Une récursion sans fin s'arrête par une erreur ; la session continue.
+    d = sortie.size();
+    taper("r = @(r, n) r(r, n + 1); r(r, 0)\r");
+    verifier(attendre("Maximum recursion limit of 500 reached", d), "la récursion s'arrête");
+    d = sortie.size();
+    taper("disp(6*9)\r");
+    verifier(attendre("54", d), "la session continue");
+
     // Ctrl-D sur une ligne vide finit la session, code 0.
     taper("\x04");
     int statut = -1;

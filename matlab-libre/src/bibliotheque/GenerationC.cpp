@@ -354,6 +354,7 @@ struct Traducteur {
     // --- expressions ----------------------------------------------------------
 
     Expression traduire(const NoeudPtr& n);
+    Expression traduireOperateur(const Noeud& m, const Expression& a);
 
     Expression scalaire(const std::string& code, TypeC t) {
         Expression e;
@@ -639,8 +640,31 @@ struct Traducteur {
     }
 };
 
+// L'opérateur binaire ou postfixe M, dont A est le premier opérande.
+Expression Traducteur::traduireOperateur(const Noeud& m, const Expression& a) {
+    const std::string& op = m.texte;
+    if (m.type == TypeN::OpPostfixe) return transposer(a, op == "'");
+    Expression b = traduire(m.enfants[1]);
+    if (op == "*") return produitMatriciel(a, b, m.ligne);
+    bool comparaison = (op == "==" || op == "~=" || op == "<" || op == ">" ||
+                        op == "<=" || op == ">=" || op == "&" || op == "|" ||
+                        op == "&&" || op == "||");
+    if (op == "\\" || op == ".\\")
+        refuser("left division", m.ligne);
+    if (op == "/" && b.tableau && !b.type.estScalaire())
+        refuser("matrix right division", m.ligne);
+    return operationElementaire(op, a, b, m.ligne, comparaison);
+}
+
 Expression Traducteur::traduire(const NoeudPtr& n) {
     if (!n) refuser("an empty expression", 0);
+    if (n->chaine > 0) {
+        // « a + b + c + … » en boucle, comme l'évaluation
+        std::vector<const Noeud*> maillons;
+        Expression a = traduire(descendreChaine(n, maillons, 0));
+        for (std::size_t k = maillons.size(); k-- > 0;) a = traduireOperateur(*maillons[k], a);
+        return a;
+    }
     switch (n->type) {
         case TypeN::Nombre: {
             if (n->constante) {  // « 0x2A » : un entier de sa classe
@@ -720,24 +744,6 @@ Expression Traducteur::traduire(const NoeudPtr& n) {
             e.tableau = !p->second.estScalaire();
             return e;
         }
-        case TypeN::OpBinaire: {
-            const std::string& op = n->texte;
-            if (op == "*") {
-                Expression a = traduire(n->enfants[0]);
-                Expression b = traduire(n->enfants[1]);
-                return produitMatriciel(a, b, n->ligne);
-            }
-            Expression a = traduire(n->enfants[0]);
-            Expression b = traduire(n->enfants[1]);
-            bool comparaison = (op == "==" || op == "~=" || op == "<" || op == ">" ||
-                                op == "<=" || op == ">=" || op == "&" || op == "|" ||
-                                op == "&&" || op == "||");
-            if (op == "\\" || op == ".\\")
-                refuser("left division", n->ligne);
-            if (op == "/" && b.tableau && !b.type.estScalaire())
-                refuser("matrix right division", n->ligne);
-            return operationElementaire(op, a, b, n->ligne, comparaison);
-        }
         case TypeN::OpUnaire: {
             Expression a = traduire(n->enfants[0]);
             if (n->texte == "+") return a;
@@ -773,10 +779,6 @@ Expression Traducteur::traduire(const NoeudPtr& n) {
             e.type = t;
             e.tableau = true;
             return e;
-        }
-        case TypeN::OpPostfixe: {
-            Expression a = traduire(n->enfants[0]);
-            return transposer(a, n->texte == "'");
         }
         case TypeN::Plage: {
             // Une plage sert dans les boucles ; hors boucle, elle donne un

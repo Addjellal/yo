@@ -55,6 +55,11 @@ struct Noeud {
     // peut pas ; et l'opérateur, en un caractère. L'analyseur les pose.
     unsigned char direct = 0;
     char op = 0;
+    // « a + b + c + … » penche tout entier à gauche : le nombre d'opérateurs
+    // de la même famille — les deux logiques à court-circuit, ou tous les
+    // autres — qui s'enchaînent par leur premier opérande, celui-ci compris,
+    // borné à 65535. Au-delà de CHAINE_LONGUE, l'arbre se suit en boucle.
+    unsigned short chaine = 0;
     int ligne = 0;
     std::vector<NoeudPtr> enfants;
     std::vector<NoeudPtr> cibles;   // membres de gauche d'une affectation
@@ -68,11 +73,17 @@ struct Noeud {
         return n;
     }
 
-    // Pose « direct » et « op », une fois les enfants connus.
+    bool estOperateur() const {
+        return type == TypeN::OpBinaire || type == TypeN::OpPostfixe;
+    }
+    bool estLogiqueCourt() const { return op == '&' || op == '|'; }
+
+    // Pose « direct », « op » et « chaine », une fois les enfants connus.
     void marquerDirect() {
         static constexpr unsigned char kHauteurMax = 12;
         direct = 0;
         op = 0;
+        chaine = 0;
         unsigned char h = 0;
         auto ajouter = [&h](const NoeudPtr& e) {
             const unsigned char d =
@@ -89,6 +100,15 @@ struct Noeud {
                 {"==", '='}, {"~=", '!'}, {"&&", '&'}, {"||", '|'}};
             for (const auto& c : connus)
                 if (texte == c.texte) op = c.op;
+        }
+        if (estOperateur() && !enfants.empty() && enfants[0]) {
+            const Noeud& gauche = *enfants[0];
+            const bool suite = gauche.estOperateur() &&
+                               gauche.estLogiqueCourt() == estLogiqueCourt();
+            chaine = !suite ? 1
+                            : (unsigned short)std::min<unsigned>(gauche.chaine + 1u, 65535u);
+        }
+        if (type == TypeN::OpBinaire) {
             if (!op || op == '&' || op == '|' || enfants.size() != 2) return;
         } else if (type == TypeN::OpUnaire) {
             op = texte == "-" ? 'm' : texte == "~" ? '~' : 0;
@@ -140,6 +160,25 @@ struct Noeud {
         }
     }
 };
+
+// Une somme de cent mille termes est un arbre de cent mille niveaux, que la
+// récursion ne descend pas : environ 800 octets de pile par terme à
+// l'évaluation. Une chaîne plus longue que CHAINE_LONGUE se suit en boucle ;
+// en deçà, la récursion reste, et ne coûte rien de plus qu'avant.
+constexpr unsigned CHAINE_LONGUE = 32;
+
+// Empile les opérateurs de la chaîne qui commence en N, du dernier calculé au
+// premier, tant qu'elle compte plus de COURTE opérateurs ; rend ce qui reste à
+// gauche du plus profond.
+inline const NoeudPtr& descendreChaine(const NoeudPtr& n, std::vector<const Noeud*>& maillons,
+                                       unsigned courte = CHAINE_LONGUE) {
+    const NoeudPtr* p = &n;
+    while ((*p)->chaine > courte) {
+        maillons.push_back(p->get());
+        p = &(*p)->enfants[0];
+    }
+    return *p;
+}
 
 // Le niveau d'accès d'un membre de classe, tel que le fixent les attributs
 // Access, GetAccess et SetAccess : public ; protected (la classe et ses

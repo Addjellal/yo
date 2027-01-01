@@ -173,6 +173,8 @@ public:
     Flux suivreInstructionNue(const NoeudPtr& n);
     // Un opérateur sur des opérandes déjà évalués, objets compris.
     std::vector<Valeur> appliquerBinaire(const std::string& op, const Valeur& a, const Valeur& b);
+    Valeur appliquerPostfixe(const std::string& op, const Valeur& a);
+    Valeur evaluerChaine(const NoeudPtr& n);
     std::vector<Valeur> appliquerUnaire(const std::string& op, const Valeur& a);
 
     // --- évaluation ---
@@ -459,6 +461,14 @@ public:
     // copies s'emboîtent.
     void commencerCopie();
     std::string finirCopie();
+
+    // --- récursion ---
+    // Le nombre d'appels imbriqués permis : « get(0,'RecursionLimit') », que
+    // « set » change. Chaque interpréteur a la sienne : celle d'un ouvrier de
+    // parfor se règle dans l'ouvrier, comme sous MATLAB.
+    int limiteRecursion = 500;
+    void exigerProfondeur(std::size_t profondeur) const;
+    [[noreturn]] void refuserRecursion() const;
 
     // --- état visible par l'utilisateur ---
     // L'affichage démarre en « format short », comme MATLAB : « pi »

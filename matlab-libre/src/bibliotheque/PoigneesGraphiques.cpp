@@ -1748,6 +1748,10 @@ bool lireRacine(Interpreteur& it, const std::string& nom, Valeur& sortie) {
     if (memeNom(nom, "Type")) { sortie = Valeur::texte("root"); return true; }
     if (memeNom(nom, "Tag")) { sortie = Valeur::texte(""); return true; }
     if (memeNom(nom, "Parent")) { sortie = Valeur::vide(); return true; }
+    if (memeNom(nom, "RecursionLimit")) {
+        sortie = Valeur::scalaire(it.limiteRecursion);
+        return true;
+    }
     // La page de « diary » : get(0,'Diary') rend 'on' ou 'off', et
     // get(0,'DiaryFile') le nom du journal.
     if (memeNom(nom, "Diary")) {
@@ -1776,6 +1780,14 @@ bool ecrireRacine(Interpreteur& it, const std::string& nom, const Valeur& v) {
         erreur("MATLAB:hg:InvalidProperty", "The Units of the root object can only be 'pixels'.");
     }
     if (memeNom(nom, "Tag") && v.nelem() == 0) return true;
+    if (memeNom(nom, "RecursionLimit")) {
+        const double n = v.estNumerique() && v.nelem() == 1 && v.im.empty() ? v.scal() : 0;
+        if (!(n >= 1 && n <= 2147483647.0 && n == std::floor(n)))
+            erreur("MATLAB:hg:InvalidProperty",
+                   "Error setting property 'RecursionLimit'. Value must be a positive integer.");
+        it.limiteRecursion = (int)n;
+        return true;
+    }
     // « set(groot, 'defaultLineLineWidth', 2) » : les valeurs par défaut ne
     // sont pas tenues. On le dit, sans arrêter un programme qui ne fait
     // qu'embellir ses tracés.

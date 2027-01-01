@@ -42,6 +42,7 @@
 #include "matlibre/Erreur.h"
 #include "matlibre/Installation.h"
 #include "matlibre/Interpreteur.h"
+#include "matlibre/Pile.h"
 #include "matlibre/Version.h"
 
 namespace fs = std::filesystem;
@@ -264,10 +265,16 @@ void consoleDebogueur(Interpreteur& it, const std::string& fichier, int ligne) {
 // d'allocation, pas d'affichage. Il lève le drapeau de l'interprète, qui
 // s'arrête à son prochain point de contrôle. Le pointeur est global parce
 // qu'un gestionnaire de signal ne reçoit rien d'autre.
-std::atomic<bool>* drapeauConsole = nullptr;
+// Atomique : le gestionnaire tourne sur le fil principal, l'interpréteur sur
+// le sien.
+std::atomic<std::atomic<bool>*> drapeauConsole{nullptr};
+
+void leverDrapeauConsole() {
+    if (std::atomic<bool>* d = drapeauConsole.load()) d->store(true, std::memory_order_relaxed);
+}
 
 extern "C" void surSignalInterruption(int) {
-    if (drapeauConsole) drapeauConsole->store(true, std::memory_order_relaxed);
+    leverDrapeauConsole();
 #ifndef _WIN32
     // POSIX remet le comportement par defaut sur certains systemes : on
     // reinstalle, sinon le deuxieme Ctrl-C tuerait le programme.
@@ -284,13 +291,15 @@ extern "C" void surSignalInterruption(int) {
 // n'est pas tue.
 BOOL WINAPI surEvenementConsole(DWORD type) {
     if (type != CTRL_C_EVENT && type != CTRL_BREAK_EVENT) return FALSE;
-    if (drapeauConsole) drapeauConsole->store(true, std::memory_order_relaxed);
+    leverDrapeauConsole();
     return TRUE;
 }
 #endif
 
 // A appeler dans le fil qui execute : Ctrl-C coupe le calcul et rend
-// l'invite, au lieu de tuer le programme. C'est ce que fait MATLAB.
+// l'invite, au lieu de tuer le programme. C'est ce que fait MATLAB. Le
+// signal arrive d'ordinaire au fil principal, qui attend celui-ci : le
+// gestionnaire ne fait que lever un drapeau atomique, peu importe le fil.
 void armerCtrlC(Interpreteur& it) {
     drapeauConsole = &it.interruption;
     std::signal(SIGINT, surSignalInterruption);
@@ -298,6 +307,12 @@ void armerCtrlC(Interpreteur& it) {
     SetConsoleCtrlHandler(surEvenementConsole, TRUE);
 #endif
 }
+
+// L'interpréteur finit avant le programme, et sa pile avec lui : un Ctrl-C
+// tardif ne doit plus rien y écrire.
+struct DesarmerCtrlC {
+    ~DesarmerCtrlC() { drapeauConsole = nullptr; }
+};
 
 // Vrai si l'entrée standard est un terminal, où quelqu'un tape. Lue dans
 // un tube ou un fichier (« echo 'disp(1)' | matlibre »), elle n'appelle
@@ -425,11 +440,8 @@ int executerFluxInteractif(Interpreteur& it, bool silencieux) {
     return 0;
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-    // Avant tout affichage : la console de Windows doit lire de l'UTF-8.
-    ConsoleUtf8 console;
+// Le programme, sur le fil à grande pile que MAIN lui donne.
+int programme(int argc, char** argv) {
     // Un tampon franc sur la sortie. Sans lui, la console de Windows fait
     // un appel systeme par ligne : afficher un vecteur de dix millions
     // d'elements demandait des minutes de plus, passees dans le pilote de
@@ -472,6 +484,7 @@ int main(int argc, char** argv) {
     // Ctrl-C arrete aussi un script lance depuis la ligne de commande, pas
     // seulement la session interactive.
     armerCtrlC(it);
+    DesarmerCtrlC desarmer;
     it.armerInterruption();
 
     try {
@@ -559,4 +572,16 @@ int main(int argc, char** argv) {
         std::cerr << "Erreur interne : " << e.what() << "\n";
         return 3;
     }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    // Avant tout affichage : la console de Windows doit lire de l'UTF-8.
+    ConsoleUtf8 console;
+    // L'interpréteur ne tourne pas ici : la pile du fil principal est celle
+    // que donne le système, et la profondeur de récursion en dépendrait.
+    int code = 3;
+    executerSurGrandePile([&]() { code = programme(argc, argv); });
+    return code;
 }

@@ -1657,6 +1657,7 @@ NoeudPtr Analyseur::postfixe() {
             auto n = Noeud::creer(TypeN::OpPostfixe);
             n->texte = t.texte;
             n->enfants = {acces ? acces : base};
+            n->marquerDirect();
             base = n;
             acces = nullptr;
         } else {

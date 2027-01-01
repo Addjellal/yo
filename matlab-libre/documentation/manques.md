@@ -875,13 +875,21 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   figure pas dans la pile (`dbstack`, `MException.stack`), où le script,
   lui, a son cadre : la page n'en dit rien. Si le script change de dossier,
   on y reste après lui, comme le dit la page.
-- **La limite de récursion** vaut 400 appels ; `set(0,
-  'RecursionLimit', N)`, que cite son message, est refusé (propriété
-  inconnue de la racine). Toute portée empilée compte :
-  fonction, fonction anonyme, constructeur, valeur par défaut, `evalin`.
-  Quand la pile du programme manque avant (une petite pile, un cadre
-  grossi par un assainisseur, des `eval` imbriqués, que la limite ne
-  compte pas), MatLibre lève la même erreur, `MATLAB:recursionLimit`,
+- **La limite de récursion** vaut 500 appels au départ, et
+  `set(0,'RecursionLimit',N)` la change. La page actuelle des propriétés
+  de la racine ne cite plus `RecursionLimit` : celle de MATLAB 6, lue
+  dans une copie universitaire, la décrit (« Number of nested M-file
+  calls »), et la valeur de départ, le message et la limite propre à
+  chaque ouvrier viennent de réponses de MATLAB Answers (137810, 1953419,
+  120826). Du message, MatLibre ne
+  reprend pas la dernière phrase, qui prévient que dépasser la pile peut
+  faire tomber le programme : il ne tombe pas. Une valeur qui n'est pas
+  un entier positif est refusée, et `get(0)` ne montre pas la propriété :
+  deux choix d'ici. Tout appel compte : fonction, fonction anonyme,
+  script, constructeur, valeur par défaut, `evalin`. Quand la pile du
+  programme manque avant (une limite relevée au-delà de quelques milliers
+  d'appels, des `eval` imbriqués, que la limite ne compte pas), MatLibre
+  lève la même erreur, `MATLAB:recursionLimit`,
   avec son propre texte (« Out of program stack at recursion depth N:
   the recursion stops here instead of crashing MatLibre. ») au lieu de
   tomber ; ce que fait MATLAB dans ce cas n'est pas documenté.

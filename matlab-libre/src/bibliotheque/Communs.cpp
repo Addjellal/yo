@@ -418,8 +418,37 @@ static int rangOperateur(const std::string& op) {
     if (op == "^" || op == ".^") return 9;
     return 10;
 }
+static constexpr int RANG_POSTFIXE = 10;   // « ' » et « .' »
 
 std::string texteExpression(const NoeudPtr& n) { return texteExpression(n, 0); }
+
+// Une longue chaîne (« a + b + c + … ») s'écrit en boucle, du premier opérande
+// au dernier, comme elle s'évalue : chaque opérateur ajoute au texte sans le
+// recopier. Un opérateur entouré de parenthèses les ouvre en tête : leur
+// nombre se compte en descendant.
+static std::string texteChaine(const NoeudPtr& n, int priorite) {
+    std::vector<const Noeud*> maillons;
+    const NoeudPtr& premier = descendreChaine(n, maillons);
+    std::vector<bool> parentheses;
+    int attendue = priorite;
+    for (const Noeud* m : maillons) {
+        const int rang =
+            m->type == TypeN::OpBinaire ? rangOperateur(m->texte) : RANG_POSTFIXE;
+        parentheses.push_back(m->type == TypeN::OpBinaire && rang < attendue);
+        attendue = rang;
+    }
+    std::string texte(
+        (std::size_t)std::count(parentheses.begin(), parentheses.end(), true), '(');
+    texte += texteExpression(premier, attendue);
+    for (std::size_t k = maillons.size(); k-- > 0;) {
+        const Noeud& m = *maillons[k];
+        texte += m.texte;
+        if (m.type == TypeN::OpBinaire)
+            texte += texteExpression(m.enfants[1], rangOperateur(m.texte) + 1);
+        if (parentheses[k]) texte += ')';
+    }
+    return texte;
+}
 
 // PRIORITE est celle du contexte : on n'entoure de parentheses que ce qui
 // lierait moins fort que lui. Sans cela « @(y)y+1 » revenait de
@@ -432,6 +461,7 @@ std::string texteExpression(const NoeudPtr& n) { return texteExpression(n, 0); }
 // c'est le seul usage ou l'espacement se voie.
 std::string texteExpression(const NoeudPtr& n, int priorite) {
     if (!n) return "";
+    if (n->chaine > CHAINE_LONGUE) return texteChaine(n, priorite);
     switch (n->type) {
         case TypeN::Nombre: {
             if (n->constante) return n->texte;
@@ -458,11 +488,17 @@ std::string texteExpression(const NoeudPtr& n, int priorite) {
             std::string texte = n->texte + texteExpression(n->enfants[0], 9);
             return 8 < priorite ? "(" + texte + ")" : texte;
         }
-        case TypeN::OpPostfixe: return texteExpression(n->enfants[0]) + n->texte;
+        // Une transposition lie plus fort que tout : « (a+b)' » n'est pas
+        // « a+b' ».
+        case TypeN::OpPostfixe:
+            return texteExpression(n->enfants[0], RANG_POSTFIXE) + n->texte;
         case TypeN::Plage: {
-            std::string s = texteExpression(n->enfants[0]) + ":";
-            if (n->enfants[1]) s += texteExpression(n->enfants[1]) + ":";
-            return s + texteExpression(n->enfants[2]);
+            // « (1:3)+1 » n'est pas « 1:3+1 »
+            const int rang = rangOperateur(":");
+            std::string s = texteExpression(n->enfants[0], rang + 1) + ":";
+            if (n->enfants[1]) s += texteExpression(n->enfants[1], rang + 1) + ":";
+            s += texteExpression(n->enfants[2], rang + 1);
+            return rang < priorite ? "(" + s + ")" : s;
         }
         case TypeN::Matrice:
         case TypeN::Cellule: {
@@ -587,23 +623,26 @@ static Valeur constructeurImplicite(Interpreteur& it, const DefinitionClasse& de
 
 // Vrai si le corps d'un constructeur appelle « obj@Parent(...) » pour ce
 // parent, que l'analyseur écrit matlibre_heriter(obj, 'Parent', ...).
-static bool appelleParent(const NoeudPtr& n, const std::string& parent) {
-    if (!n) return false;
-    if (n->type == TypeN::Acces && !n->enfants.empty() && n->enfants[0] &&
-        n->enfants[0]->type == TypeN::Ident && n->enfants[0]->texte == "matlibre_heriter" &&
-        !n->acces.empty() && n->acces[0].args.size() >= 2 && n->acces[0].args[1] &&
-        n->acces[0].args[1]->texte == parent)
-        return true;
-    for (const auto& e : n->enfants)
-        if (appelleParent(e, parent)) return true;
-    for (const auto& c : n->cibles)
-        if (appelleParent(c, parent)) return true;
-    for (const auto& rangee : n->rangees)
-        for (const auto& e : rangee)
-            if (appelleParent(e, parent)) return true;
-    for (const auto& a : n->acces)
-        for (const auto& e : a.args)
-            if (appelleParent(e, parent)) return true;
+static bool appelleParent(const NoeudPtr& racine, const std::string& parent) {
+    // le premier enfant en boucle : une longue somme penche toute de ce côté
+    for (const Noeud* n = racine.get(); n;
+         n = n->enfants.empty() ? nullptr : n->enfants[0].get()) {
+        if (n->type == TypeN::Acces && !n->enfants.empty() && n->enfants[0] &&
+            n->enfants[0]->type == TypeN::Ident && n->enfants[0]->texte == "matlibre_heriter" &&
+            !n->acces.empty() && n->acces[0].args.size() >= 2 && n->acces[0].args[1] &&
+            n->acces[0].args[1]->texte == parent)
+            return true;
+        for (std::size_t k = 1; k < n->enfants.size(); ++k)
+            if (appelleParent(n->enfants[k], parent)) return true;
+        for (const auto& c : n->cibles)
+            if (appelleParent(c, parent)) return true;
+        for (const auto& rangee : n->rangees)
+            for (const auto& e : rangee)
+                if (appelleParent(e, parent)) return true;
+        for (const auto& a : n->acces)
+            for (const auto& e : a.args)
+                if (appelleParent(e, parent)) return true;
+    }
     return false;
 }
 
