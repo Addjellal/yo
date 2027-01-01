@@ -1382,7 +1382,7 @@ suivent les pages de MathWorks (R2026b). Ce qui diffère, ou que ces pages ne di
   composant invisible ou inactif laisse le clavier où il est. La page dit
   qu'ils ne le reçoivent pas, non ce qui se passe. Devant une boîte modale
   ouverte (`uialert`), le clavier attend qu'elle se ferme.
-- **Absents** : `uihtml` ; `ClickedFcn` et
+- **Absents** : `uihtml` (laissé de côté : il demanderait Qt WebEngine) ; `ClickedFcn` et
   `DoubleClickedFcn` (sauf d'un arbre), `DropDownOpeningFcn` ; les icônes
   données en pixels à un nœud d'arbre ou à un style, les interprètes
   `'latex'` et `'tex'` (sauf dans un style et dans une boîte, où ils ne
