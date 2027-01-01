@@ -31,6 +31,8 @@
 %   bdclose       - Ferme un modèle, ou tous
 %   bdroot        - Le nom du modèle
 %   bdIsLoaded    - Dit si un modèle est ouvert
+%   gcb           - Le bloc courant, pendant un rappel ou un masque
+%   gcbh          - Sa poignée
 %   gcs           - Le nom du dernier modèle ouvert
 %   getfullname   - Le chemin « modele/bloc » d'un bloc
 %   save_system   - Écrit un .m qui rebâtit le modèle

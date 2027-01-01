@@ -46,7 +46,9 @@ function varargout = matlibre_sl_catalogue(action, varargin)
         case 'parametre'
             varargout{1} = resoudreParametre(varargin{1}, varargin{2});
         case 'communs'
-            varargout{1} = parametresCommuns();
+            varargout{1} = [parametresCommuns(), rappelsDeBloc()];
+        case 'rappels'
+            varargout{1} = rappelsDeBloc();
         otherwise
             error('Simulink:Catalogue:Action', 'Action inconnue : %s.', char(action));
     end
@@ -1760,6 +1762,14 @@ function noms = parametresCommuns()
             'UserData', 'Commented'};
 end
 
+% Les rappels que tout bloc porte, page « Block Callbacks » de Simulink.
+function noms = rappelsDeBloc()
+    noms = {'OpenFcn', 'LoadFcn', 'MoveFcn', 'NameChangeFcn', 'PreCopyFcn', 'CopyFcn', ...
+            'ClipboardFcn', 'PreDeleteFcn', 'DeleteFcn', 'DestroyFcn', 'UndoDeleteFcn', ...
+            'InitFcn', 'StartFcn', 'ContinueFcn', 'PauseFcn', 'StopFcn', 'PreSaveFcn', ...
+            'PostSaveFcn', 'CloseFcn', 'ModelCloseFcn', 'DeleteChildFcn', 'ParentCloseFcn'};
+end
+
 % --- les recherches ---------------------------------------------------------
 
 function index = indexer(cat)
@@ -1825,7 +1835,7 @@ function nom = resoudreParametre(x, demande)
             return
         end
     end
-    communs = parametresCommuns();
+    communs = [parametresCommuns(), rappelsDeBloc()];
     for k = 1:numel(communs)
         if strcmpi(communs{k}, demande)
             nom = communs{k};

@@ -17,7 +17,8 @@ function h = open_system(modele)
 %   Le modèle est inscrit au registre de la session : GCS le nomme,
 %   BDISLOADED répond vrai, et CLOSE_SYSTEM le ferme avec sa figure.
 %   OPEN_SYSTEM(NOM) rouvre un modèle déjà inscrit, ou exécute le
-%   fichier NOM.m qui le rend.
+%   fichier NOM.m qui le rend. OPEN_SYSTEM('modele/bloc') exécute le rappel
+%   OpenFcn du bloc, comme un double-clic dans Simulink.
 %
 %   Exemple :
 %      m = new_system('boucle');
@@ -43,8 +44,12 @@ function h = open_system(modele)
     end
     if (ischar(modele) || isstring(modele)) && any(char(modele) == '/') && ...
        matlibre_sl_ouverts('connu', bdroot(modele))
-        % Un bloc ou un sous-système d'un modèle ouvert : dans Simulink,
-        % sa fenêtre ou son dialogue. Il n'y en a pas ici, et rien à faire.
+        % Un bloc ou un sous-système d'un modèle ouvert : son OpenFcn. Sinon,
+        % dans Simulink, sa fenêtre ou son dialogue ; il n'y en a pas ici.
+        chemin = char(modele);
+        if getSimulinkBlockHandle(chemin) > 0
+            matlibre_sl_rappel('bloc', chemin, matlibre_sl_nomme('bloc', chemin), 'OpenFcn');
+        end
         if nargout > 0
             h = [];
         end

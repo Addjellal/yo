@@ -77,6 +77,15 @@ function modele = new_system(nom, genre)
                   ['A block diagram named ''%s'' already exists. BDCLOSE(''%s'') ' ...
                    'closes it.'], char(nom), char(nom));
         end
+        % « Model file names must start with a letter and can contain letters,
+        % numbers, and underscores. The total number of characters in the model
+        % name must not exceed 150 » (page « Save Models »)
+        if isempty(regexp(char(nom), '^[A-Za-z]\w{0,149}$', 'once'))
+            error('Simulink:LoadSave:InvalidBlockDiagramName', ...
+                  ['''%s'' is not a valid model name: it must start with a letter, contain ' ...
+                   'only letters, numbers, and underscores, and have at most 150 ' ...
+                   'characters.'], char(nom));
+        end
         % Il y part des réglages d'un modèle neuf de Simulink, comme un
         % fichier .slx qui ne dit rien : le solveur automatique à pas
         % variable, et les sorties rangées en Dataset.

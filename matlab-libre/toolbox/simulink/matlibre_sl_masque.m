@@ -34,8 +34,11 @@ function varargout = matlibre_sl_masque(action, varargin)
 %   'promouvoir' donne aux blocs du dedans la valeur des paramètres promus.
 %   'initialiser' exécute, sur un modèle qu'on va simuler, les codes
 %   d'initialisation qui changent le contenu de leur bloc ; 'appliquer' le
-%   fait pour un bloc de la session qu'on vient de régler. 'courant' rend
-%   le bloc dont le code s'exécute, celui que GCB désigne alors.
+%   fait pour un bloc de la session qu'on vient de régler. 'courant' dit
+%   quel code s'exécute — celui d'un masque ou d'un rappel — : le champ
+%   bloc est ce que GCB désigne alors, systeme ce que GCS désigne.
+%   MATLIBRE_SL_MASQUE('courant',BLOC,SYSTEME) entre dans un rappel et rend
+%   l'état d'avant, que MATLIBRE_SL_MASQUE('courant',AVANT) rétablit.
 %   [W,S] = MATLIBRE_SL_MASQUE('contexte',MODELE,SYSTEME) rend l'espace dans
 %   lequel les blocs du SYSTEME, chemin dans le MODELE, évaluent leurs masques,
 %   et ce système, une fois exécutés les codes qui changent leur bloc ;
@@ -361,7 +364,8 @@ end
 % workspace » : le code ne voit que les variables du masque, et celles qu'il
 % pose y restent. Pendant qu'il tourne, GCB est ce bloc.
 function W = executerInitialisation(code, W, chemin)
-    avant = courant(chemin);
+    avant = courant();
+    courant(struct('bloc', chemin, 'systeme', systemeDuBloc(chemin), 'masque', chemin));
     try
         W = executerCode(code, W);
     catch erreur
@@ -388,15 +392,26 @@ function matlibre__W = executerCode(matlibre__code, matlibre__W)
     end
 end
 
-function avant = courant(chemin)
+% Le code en cours : le bloc et le système que GCB et GCS désignent, et le
+% bloc masqué dont l'initialisation tourne.
+function avant = courant(etat, systeme)
     persistent actuel
     if isempty(actuel)
-        actuel = '';
+        actuel = struct('bloc', '', 'systeme', '', 'masque', '');
     end
     avant = actuel;
-    if nargin > 0
-        actuel = chemin;
+    if nargin == 1
+        actuel = etat;
+    elseif nargin == 2
+        if isempty(systeme)
+            systeme = systemeDuBloc(etat);
+        end
+        actuel = struct('bloc', etat, 'systeme', systeme, 'masque', avant.masque);
     end
+end
+
+function systeme = systemeDuBloc(chemin)
+    systeme = chemin(1:max(0, find(chemin == '/', 1, 'last') - 1));
 end
 
 % Le code change-t-il le modèle, ou ne calcule-t-il que des variables ? Une
@@ -638,7 +653,8 @@ function appliquer(cheminComplet)
     end
     racine = cheminComplet(1:barre - 1);
     chemin = cheminComplet(barre + 1:end);
-    if startsWith([cheminComplet '/'], [courant() '/']) && ~isempty(courant())
+    etat = courant();
+    if startsWith([cheminComplet '/'], [etat.masque '/']) && ~isempty(etat.masque)
         return   % c'est ce code-là qui règle le bloc
     end
     [systeme, feuille] = couper(chemin);

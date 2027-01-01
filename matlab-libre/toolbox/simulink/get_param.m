@@ -261,8 +261,9 @@ function [connu, valeur] = defautCommun(modele, bloc, nom)
         case 'UserData'
             valeur = [];
         otherwise
-            connu = false;
-            valeur = [];
+            % un rappel que le bloc ne porte pas est vide
+            connu = any(strcmp(nom, matlibre_sl_catalogue('rappels')));
+            valeur = '';
     end
 end
 

@@ -13,6 +13,9 @@ function close_system(modele, fichier)
 %   CLOSE_SYSTEM(NOM,0) ferme sans enregistrer et CLOSE_SYSTEM(NOM,1)
 %   enregistre d'abord, sous le nom du modèle : les drapeaux de MATLAB.
 %
+%   Les rappels de fermeture s'exécutent : ModelCloseFcn et DeleteFcn des
+%   blocs, CloseFcn du modèle, puis DestroyFcn des blocs.
+%
 %   Exemple :
 %      m = new_system('essai');
 %      open_system(m);
@@ -32,7 +35,12 @@ function close_system(modele, fichier)
         modele = matlibre_sl_nomme('getfullname', 1, modele);
     end
     if (ischar(modele) || isstring(modele)) && any(char(modele) == '/')
-        % un sous-système : sa fenêtre se ferme, le modèle reste ouvert
+        % un sous-système : sa fenêtre se ferme, le modèle reste ouvert ; c'est
+        % là que Simulink exécute le CloseFcn d'un bloc
+        chemin = char(modele);
+        if matlibre_sl_ouverts('connu', bdroot(chemin)) && getSimulinkBlockHandle(chemin) > 0
+            matlibre_sl_rappel('bloc', chemin, matlibre_sl_nomme('bloc', chemin), 'CloseFcn');
+        end
         return
     end
     % CLOSE_SYSTEM(NOM,0) ferme sans enregistrer, CLOSE_SYSTEM(NOM,1)
@@ -69,9 +77,12 @@ function close_system(modele, fichier)
         save_system(modele, fichier);
     end
     if ~isempty(modele)
-        matlibre_sl_rappel(modele, 'CloseFcn');
+        if connu
+            modele = matlibre_sl_ouverts('lire', nom);   % l'enregistrement a pu le changer
+        end
+        matlibre_sl_rappel('fermer', modele);
     end
-    if connu
+    if connu && matlibre_sl_ouverts('connu', nom)
         poignee = matlibre_sl_ouverts('figure', nom);
         if ~isempty(poignee) && ishandle(poignee)
             close(poignee);
@@ -79,4 +90,7 @@ function close_system(modele, fichier)
     end
     matlibre_sl_ouverts('retirer', nom);
     matlibre_sl_espace('oublier', nom);
+    if ~isempty(modele)
+        matlibre_sl_rappel('detruire', modele);
+    end
 end

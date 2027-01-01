@@ -201,6 +201,9 @@ function varargout = sim(modele, varargin)
         nom = char(modele);
         if isvarname(nom) && evalin('caller', sprintf('exist(''%s'', ''var'')', nom)) == 1
             modele = evalin('caller', nom);
+            if ~(isstruct(modele) && isfield(modele, 'blocs')) && matlibre_sl_ouverts('connu', nom)
+                modele = chargerModele(nom);   % la variable n'est pas un modèle
+            end
         else
             modele = chargerModele(nom);
         end
@@ -275,7 +278,7 @@ end
 function s = ouvrirSimulation(modele, arguments)
     % InitFcn d'abord : les variables qu'il pose servent aux réglages et
     % aux blocs, comme dans Simulink.
-    matlibre_sl_rappel(modele, 'InitFcn');
+    modele = matlibre_sl_rappel('tous', modele, 'InitFcn');
     [config, imposes, externe, tousLesPas] = lireArguments(matlibre_sl_config('lire', modele), ...
                                                            arguments);
     formatDonne = isfield(config, 'formatDonne') || ...
@@ -377,7 +380,7 @@ function s = ouvrirSimulation(modele, arguments)
     end
     % StartFcn quand la simulation commence, StopFcn quand elle s'achève —
     % sur une erreur aussi.
-    matlibre_sl_rappel(modele, 'StartFcn');
+    matlibre_sl_rappel('tous', modele, 'StartFcn');
     s = struct('modele', modele, 'c', c, 'config', config, 'variable', variable, ...
                'solveur', solveur, 'tDebut', tDebut, 'tFinal', tFinal, 'pas', pas, ...
                'sortie', sortie, 'nomModele', nomModele, 'horloge', debutSimulation, 'jeton', 0);
@@ -419,7 +422,7 @@ end
 
 % Une simulation qui échoue : StopFcn, puis l'erreur, qui nomme le bloc.
 function interrompre(s, err)
-    matlibre_sl_rappel(s.modele, 'StopFcn');
+    matlibre_sl_rappel('tous', s.modele, 'StopFcn');
     if strncmp(err.identifier, 'Simulink:', 9) || strncmp(err.identifier, 'Stateflow:', 10) || ...
        strncmp(err.identifier, 'Simscape:', 9)
         rethrow(err);
@@ -451,7 +454,7 @@ end
 function [resultat, journalSignaux, xFinal] = achever(s, T, J, instants, resultat, ...
                                                       journalSignaux)
     config = s.config;
-    matlibre_sl_rappel(s.modele, 'StopFcn');
+    matlibre_sl_rappel('tous', s.modele, 'StopFcn');
     % L'état final, pour reprendre plus tard là où l'on s'arrête : les
     % états continus au dernier instant, dans l'ordre des colonnes de xout
     % — ou, avec SaveOperatingPoint, l'état de fonctionnement complet.

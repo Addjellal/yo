@@ -68,7 +68,7 @@ function icone = matlibre_sl_icone(bloc, W, chemin, taille, ports)
     icone.cadre = ~icone.opaque || ...
                   strcmp(matlibre_sl_masque('reglage', bloc, 'MaskIconFrame'), 'on');
     icone.tourne = strcmp(matlibre_sl_masque('reglage', bloc, 'MaskIconRotate'), 'port');
-    avant = matlibre_sl_masque('courant', chemin);
+    avant = matlibre_sl_masque('courant', chemin, '');
     dessus = carnet('ouvrir', struct('couleur', [0 0 0], 'taille', taille, 'unites', unites, ...
                                      'bloc', bloc, 'ports', ports));
     try

@@ -1,0 +1,531 @@
+% L'API de Simulink par les noms et les poignées, comme l'emploient les
+% scripts : bâtir, régler, lire et simuler un modèle de la session, les
+% rappels de ses blocs, la fiche du modèle.
+%
+% Sources (mathworks.com, R2026b) : add_block, add_line, find_system,
+% getfullname, gcb, gcbh, gcs, « Block Callbacks », « Model Callbacks »,
+% « Save Models », « Manage Model Versions and Specify Model Properties ».
+
+% --- les noms et les poignées ---------------------------------------------------
+% Un modèle chargé — NEW_SYSTEM sans sortie, LOAD_SYSTEM, OPEN_SYSTEM — se
+% bâtit, se règle, se lit et se simule par les chemins de ses blocs et par
+% leurs poignées, comme dans Simulink.
+bdclose('all');
+new_system('api106');
+hc106 = add_block('built-in/Constant', 'api106/c', 'Value', '3');
+add_block('simulink/Math Operations/Gain', 'api106/g', 'Gain', '2');
+add_block('built-in/Outport', 'api106/y');
+hl106 = add_line('api106', 'c/1', 'g/1');
+add_line('api106', 'g/1', 'y/1', 'autorouting', 'on');
+set_param('api106', 'SaveFormat', 'Array', 'Solver', 'ode4', 'FixedStep', '0.5', 'StopTime', '1');
+assert(isnumeric(hc106) && isscalar(hc106) && strcmp(get_param(hc106, 'Name'), 'c') && ...
+       strcmp(getfullname(hc106), 'api106/c'), 'ADD_BLOCK rend la poignee du bloc pose');
+assert(strcmp(get_param('api106/g', 'Gain'), '2') && strcmp(get_param('api106/g', 'BlockType'), ...
+    'Gain') && ...
+       strcmp(get_param('api106/g', 'Type'), 'block') && strcmp(get_param('api106', 'Type'), ...
+           'block_diagram') && ...
+       strcmp(get_param('api106/g', 'Parent'), 'api106') && isempty(get_param('api106', ...
+           'Parent')) && ...
+       strcmp(get_param('api106', 'Solver'), 'ode4'), 'GET_PARAM par le chemin');
+r106 = sim('api106');
+assert(r106.yout(end) == 6, 'SIM(''nom'') simule le modele charge');
+assert(isequal(find_system('api106'), {'api106'; 'api106/c'; 'api106/g'; 'api106/y'}) && ...
+       isequal(find_system('api106', 'BlockType', 'Gain'), {'api106/g'}) && ...
+       isequal(find_system('api106', 'Type', 'block_diagram'), {'api106'}), ...
+       'FIND_SYSTEM : le systeme, puis ses blocs, en chemins complets');
+assert(isequal(get_param({'api106/c', 'api106/g'}, 'Name'), {'c', 'g'}) && ...
+       isequal(getSimulinkBlockHandle({'api106/c', 'api106/absent'}), [hc106 -1]), ...
+       'plusieurs objets a la fois ; -1 pour un chemin qui ne mene a rien');
+assert(strcmp(bdroot('api106/g'), 'api106') && strcmp(bdroot(hc106), 'api106'), ...
+       'BDROOT remonte au modele');
+% La poignée suit le bloc renommé, ses ports aussi.
+hg106 = getSimulinkBlockHandle('api106/g');
+ph106 = get_param(hg106, 'PortHandles');
+set_param(hg106, 'Name', 'k');
+assert(strcmp(getfullname(hg106), 'api106/k') && strcmp(get_param(hg106, 'Gain'), '2'), ...
+       'un bloc renomme garde sa poignee');
+ph106b = get_param('api106/k', 'PortHandles');
+assert(isequal(ph106b.Inport, ph106.Inport) && isequal(ph106b.Outport, ph106.Outport), ...
+       'et ses ports gardent les leurs');
+% Le signal : par la poignée de port, ou par celle de la ligne.
+set_param(ph106.Outport(1), 'Name', 'sortie', 'DataLogging', 'on');
+set_param(hl106, 'Name', 'consigne');
+assert(strcmp(get_param(ph106.Outport(1), 'Name'), 'sortie') && ...
+       strcmp(get_param(hl106, 'Name'), 'consigne') && ...
+       get_param(hl106, 'SrcBlockHandle') == hc106 && get_param(hl106, ...
+           'DstBlockHandle') == hg106 && ...
+       get_param(hl106, 'DstPortHandle') == ph106.Inport(1) && strcmp(get_param(hl106, 'Type'), ...
+           'line'), ...
+       'la ligne : ses deux bouts, ses ports, son signal');
+r106 = sim('api106');
+journal106 = r106.logsout;
+signal106 = journal106{1};
+donnees106 = signal106.Values.Data;
+assert(strcmp(signal106.Name, 'sortie') && donnees106(end) == 6, ...
+       'le signal nomme par sa poignee se journalise');
+lh106 = get_param('api106/k', 'LineHandles');
+assert(lh106.Inport == hl106 && lh106.Outport > 0, 'LINEHANDLES : les lignes du bloc');
+delete_line(hl106);
+lh106 = get_param('api106/k', 'LineHandles');
+assert(lh106.Inport == -1, 'DELETE_LINE(H) retire la ligne');
+phc106 = get_param('api106/c', 'PortHandles');
+add_line('api106', phc106.Outport(1), ph106.Inport(1));
+lh106 = get_param('api106/k', 'LineHandles');
+assert(lh106.Inport > 0, 'ADD_LINE par les poignees de ports');
+% Nom unique, recopie.
+h1 = add_block('built-in/Gain', 'api106/k', 'MakeNameUnique', 'on');
+assert(strcmp(getfullname(h1), 'api106/k1'), 'MAKENAMEUNIQUE choisit un nom libre');
+add_block('api106/k', 'api106/copie');
+assert(strcmp(get_param('api106/copie', 'Gain'), '2'), 'un bloc d''un modele charge se recopie');
+delete_block({'api106/k1'});
+delete_block(getSimulinkBlockHandle('api106/copie'));
+assert(numel(find_system('api106')) == 4, 'DELETE_BLOCK d''une cellule, d''une poignee');
+% Sous-systèmes : le Subsystem de la bibliothèque garni, built-in/Subsystem vide.
+add_block('simulink/Ports & Subsystems/Subsystem', 'api106/s');
+assert(isequal(find_system('api106/s'), {'api106/s'; 'api106/s/In1'; 'api106/s/Out1'}), ...
+       'le Subsystem de la bibliotheque : une entree reliee a une sortie');
+add_block('built-in/Subsystem', 'api106/vide');
+assert(isequal(find_system('api106/vide'), {'api106/vide'}), 'built-in/Subsystem est vide');
+delete_line('api106/s', 'In1/1', 'Out1/1');
+add_block('built-in/Gain', 'api106/s/g', 'Gain', '10');
+add_line('api106/s', 'In1/1', 'g/1');
+add_line('api106/s', 'g/1', 'Out1/1');
+add_block('built-in/Outport', 'api106/z');
+add_line('api106', 'c/1', 's/1');
+add_line('api106', 's/1', 'z/1');
+r106 = sim('api106');
+assert(r106.yout(end, 2) == 30 && strcmp(get_param('api106/s/g', 'Parent'), 'api106/s'), ...
+       'un sous-systeme se garnit par ses chemins');
+assert(isequal(find_system('api106', 'SearchDepth', 1, 'BlockType', 'Gain'), {'api106/k'}) && ...
+       isequal(find_system('api106', 'BlockType', 'Gain'), {'api106/k'; 'api106/s/g'}) && ...
+       isequal(find_system('api106', 'RegExp', 'on', 'Name', '^[gk]$'), ...
+           {'api106/k'; 'api106/s/g'}) && ...
+       isequal(find_system('api106', 'CaseSensitive', 'off', 'BlockType', 'gain'), ...
+               {'api106/k'; 'api106/s/g'}) && ...
+       isequal(find_system('api106', 'Gain', '10'), {'api106/s/g'}), ...
+       'FIND_SYSTEM : profondeur, expressions, casse, parametres');
+h106 = find_system('api106', 'FindAll', 'on', 'Name', 'g');
+assert(isnumeric(h106) && numel(h106) == 1 && strcmp(getfullname(h106), 'api106/s/g'), ...
+       'FINDALL rend les poignees');
+% Un sous-système masqué de paramètres ne s'ouvre qu'avec LookUnderMasks.
+add_block('built-in/Subsystem', 'api106/m', 'Mask', 'on', 'MaskVariables', 'K=@1;', ...
+          'MaskValueString', '2');
+add_block('built-in/Gain', 'api106/m/cache');
+assert(~any(strcmp(find_system('api106'), 'api106/m/cache')) && ...
+       any(strcmp(find_system('api106', 'LookUnderMasks', 'all'), 'api106/m/cache')), ...
+       'LOOKUNDERMASKS ouvre les masques');
+remplaces106 = replace_block('api106', 'Gain', 'built-in/Abs', 'noprompt');
+assert(isequal(sort(remplaces106), sort({'api106/k'; 'api106/m/cache'; 'api106/s/g'})) && ...
+       strcmp(get_param('api106/s/g', 'BlockType'), 'Abs'), ...
+       'REPLACE_BLOCK remplace dans tout le modele, et rend les chemins');
+% Le modèle chargé s'écrit et se relit, et SIM le préfère à une variable
+% qui n'est pas un modèle.
+fichier106 = [tempname() '.m'];
+save_system('api106', fichier106);
+api106 = 5; %#ok<NASGU>
+r106 = sim('api106');
+assert(r106.yout(end, 1) == 3, ...
+    'une variable qui n''est pas un modele ne masque pas le modele charge');
+clear api106
+relu106 = load_system(fichier106);
+delete(fichier106);
+assert(numel(relu106.blocs) == 7, 'SAVE_SYSTEM(''nom'') ecrit le modele charge');
+bdclose('api106');
+assert(getSimulinkBlockHandle('api106/c') == -1, 'un modele decharge n''a plus de blocs');
+
+% Les refus, nommés.
+new_system('refus106');
+add_block('built-in/Constant', 'refus106/c');
+add_block('built-in/Gain', 'refus106/g');
+add_line('refus106', 'c/1', 'g/1');
+add_block('built-in/Subsystem', 'refus106/s');
+add_block('built-in/Gain', 'refus106/s/k');
+phk106 = get_param('refus106/s/k', 'PortHandles');
+phg106 = get_param('refus106/g', 'PortHandles');
+refus106 = {
+    @() add_block('built-in/Gain', 'absent106/g'), 'Simulink:Commands:InvSimulinkObjectName'
+    @() add_block('built-in/Gain', 'refus106'), 'Simulink:Commands:AddBlockInvalidDest'
+    @() add_block('built-in/Gain', 'refus106/g'), 'Simulink:Commands:AddBlockCantAdd'
+    @() add_block('built-in/Gain', 'refus106/g/x'), 'Simulink:Commands:PasUnSousSysteme'
+    @() add_block('built-in/Introuvable', 'refus106/x'), 'Simulink:Commands:InvalidBlockType'
+    @() new_system('refus106'), 'Simulink:Commands:NewSysAlreadyExists'
+    @() new_system('1abc'), 'Simulink:LoadSave:InvalidBlockDiagramName'
+    @() get_param('refus106/absent', 'Gain'), 'Simulink:Commands:InvSimulinkObjectName'
+    @() get_param('refus106/g', 'Absent'), 'Simulink:Commands:ParamUnknown'
+    @() get_param('refus106/g'), 'Simulink:Commands:GetParamArguments'
+    @() set_param('refus106/g', 'Absent', 1), 'Simulink:Commands:ParamUnknown'
+    @() set_param('refus106/g', 'Gain'), 'Simulink:Commands:SetParamArguments'
+    @() set_param('refus106/g', 'Name', 'c'), 'Simulink:Commands:SetParamNameExists'
+    @() set_param(phg106.Inport(1), 'Name', 'x'), 'Simulink:Commands:ParamReadOnly'
+    @() delete_block('refus106'), 'Simulink:Commands:InvSimulinkObjectName'
+    @() delete_block('refus106/absent'), 'Simulink:Commands:InvSimulinkObjectName'
+    @() add_line('refus106', 'c/1', 'g/1'), 'Simulink:Commands:AddLineDestConnected'
+    @() add_line('refus106', 'c/1', 'g/1', 'autorouting', 'peutetre'), 'Simulink:Data:InvalidValue'
+    @() add_line('refus106', phk106.Outport(1), phg106.Inport(1)), ...
+        'Simulink:Commands:InvalidPortHandle'
+    @() add_line('refus106', phg106.Inport(1), phg106.Inport(1)), ...
+        'Simulink:Commands:InvalidPortHandle'
+    @() delete_line('refus106', 'g/1', 'c/1'), 'Simulink:Commands:DeleteLineNoLine'
+    @() get_param(123456.5, 'Name'), 'Simulink:Commands:InvSimulinkObjectHandle'
+    @() find_system('refus106', 'SearchDepth', -1), 'Simulink:Commands:FindSystemInvalidOption'
+    @() find_system('refus106', 'LookUnderMasks', 'parfois'), ...
+        'Simulink:Commands:FindSystemInvalidOption'
+    };
+for k = 1:size(refus106, 1)
+    vu106 = '';
+    try
+        refus106{k, 1}();
+    catch err
+        vu106 = err.identifier;
+    end
+    assert(strcmp(vu106, refus106{k, 2}), sprintf('refus %d : %s attendu, %s rendu', k, ...
+                                                  refus106{k, 2}, vu106));
+end
+% Une poignée suit son bloc ; celle d'un bloc effacé ne vaut plus, et celui
+% qui reprend son nom en a une autre.
+hg106 = getSimulinkBlockHandle('refus106/g');
+hk106 = getSimulinkBlockHandle('refus106/s/k');
+set_param('refus106/s', 'Name', 't');
+assert(strcmp(getfullname(hk106), 'refus106/t/k') && ...
+       getSimulinkBlockHandle('refus106/s/k') == -1, 'les poignees du dedans suivent');
+set_param('refus106', 'Name', 'neuf106');
+assert(strcmp(getfullname(hk106), 'neuf106/t/k'), 'et celles du modele renomme');
+delete_block(hg106);
+vu106 = '';
+try
+    getfullname(hg106);
+catch err
+    vu106 = err.identifier;
+end
+add_block('built-in/Gain', 'neuf106/g');
+assert(strcmp(vu106, 'Simulink:Commands:InvSimulinkObjectHandle') && ...
+       getSimulinkBlockHandle('neuf106/g') ~= hg106, 'la poignee d''un bloc efface ne vaut plus');
+bdclose('all');
+
+% Batterie : chaque type de bloc du catalogue, posé seul entre des
+% constantes et des sorties, bâti une fois par les valeurs et une fois par
+% les noms — même schéma, même simulation, ou même refus.
+catalogue106 = matlibre_sl_catalogue();
+regle106 = {'SaveFormat', 'Array', 'Solver', 'ode4', 'FixedStep', 0.1, 'StopTime', 0.3};
+dossier106 = tempname();
+mkdir(dossier106);
+avant106 = pwd();
+cd(dossier106);
+nCas106 = 0;
+nRefus106 = 0;
+echecs106 = {};
+for kT = 1:numel(catalogue106)
+    entree106 = catalogue106(kT);
+    if strcmp(entree106.famille, 'Interne')
+        continue
+    end
+    try
+        [v106, ok106] = allerModele(entree106.type, {}, 0.5);
+    catch
+        continue
+    end
+    if ~ok106
+        continue
+    end
+    % les deux formes n'ont pas le même défaut de période pour ces blocs (-1
+    % quand on les désigne par leur nom, comme dans Simulink) : on la donne
+    if any(strcmp(entree106.type, {'delay', 'discreteintegrator', 'discretetransferfcn', ...
+                                   'discretefilter', 'discretestatespace', 'zoh'}))
+        v106 = set_param(v106, 'b1', 'SampleTime', 0.1);
+    end
+    % la source : le type de Simulink s'il désigne ce bloc, sinon son chemin
+    % dans la bibliothèque, sinon son nom MatLibre
+    source106 = ['built-in/' entree106.simulink];
+    try
+        retour106 = matlibre_sl_catalogue('type', entree106.simulink);
+        if ~strcmp(retour106.type, entree106.type)
+            source106 = '';
+        end
+    catch
+        source106 = '';
+    end
+    if isempty(source106)
+        source106 = ['built-in/' entree106.type];
+    end
+    try
+        new_system('nom106');
+        for b = 1:numel(v106.blocs)
+            bloc106 = v106.blocs{b};
+            couples106 = [fieldnames(bloc106.parametres).'; struct2cell(bloc106.parametres).'];
+            if b == 1
+                add_block(source106, ['nom106/' bloc106.nom], couples106{:});
+            else
+                add_block(['built-in/' bloc106.type], ['nom106/' bloc106.nom], couples106{:});
+            end
+        end
+        for l = 1:size(v106.liens, 1)
+            lien106 = v106.liens(l, :);
+            add_line('nom106', sprintf('%s/%d', v106.blocs{lien106(1)}.nom, lien106(4)), ...
+                     sprintf('%s/%d', v106.blocs{lien106(2)}.nom, lien106(3)));
+        end
+    catch err
+        echecs106{end + 1} = sprintf('%s : construction par les noms, %s : %s', ...
+                                     entree106.type, err.identifier, err.message); %#ok<SAGROW>
+        bdclose('nom106');
+        continue
+    end
+    parValeur106 = '';
+    parNom106 = '';
+    yv106 = [];
+    yn106 = [];
+    try
+        evalc('rv106 = sim(v106, regle106{:});');
+        yv106 = rv106.yout;
+    catch err
+        parValeur106 = err.identifier;
+    end
+    try
+        evalc('rn106 = sim(''nom106'', regle106{:});');
+        yn106 = rn106.yout;
+    catch err
+        parNom106 = err.identifier;
+    end
+    bdclose('nom106');
+    nCas106 = nCas106 + 1;
+    if strcmp(entree106.type, 'subsystem')
+        % un sous-système sans modèle est refusé ; 'built-in/Subsystem'
+        % en porte un, vide, qui se simule
+        if ~(strcmp(parValeur106, 'Simulink:Commands:SousSystemeVide') && isempty(parNom106))
+            echecs106{end + 1} = 'subsystem : built-in/Subsystem vide doit se simuler'; %#ok<SAGROW>
+        end
+    elseif ~strcmp(parValeur106, parNom106)
+        echecs106{end + 1} = sprintf('%s : par les valeurs ''%s'', par les noms ''%s''', ...
+                                     entree106.type, parValeur106, parNom106); %#ok<SAGROW>
+    elseif isempty(parValeur106)
+        if ~isequaln(double(yv106), double(yn106))
+            echecs106{end + 1} = sprintf('%s : les simulations different', ...
+                entree106.type); %#ok<SAGROW>
+        end
+    else
+        nRefus106 = nRefus106 + 1;
+    end
+end
+cd(avant106);
+rmdir(dossier106, 's');
+assert(isempty(echecs106), sprintf('par les noms : %s', strjoin(echecs106, ' ; ')));
+fprintf('API par les noms : %d types de blocs batis des deux facons, %d refus identiques\n', ...
+        nCas106, nRefus106);
+
+% --- les rappels des blocs ------------------------------------------------------
+% Chaque bloc porte ses rappels — InitFcn, StartFcn, StopFcn, CopyFcn,
+% DeleteFcn, NameChangeFcn, MoveFcn, LoadFcn, PreSaveFcn, PostSaveFcn,
+% OpenFcn, ModelCloseFcn, DestroyFcn — ; pendant l'un d'eux, GCB, GCBH et
+% GCS désignent le bloc et son système.
+bdclose('all');
+evalin('base', 'journal109 = {};');
+note109 = @(t) ['journal109{end + 1} = ' t ';'];
+new_system('rap109');
+set_param('rap109', 'InitFcn', note109('''modele init'''), 'StartFcn', ...
+    note109('''modele start'''), ...
+          'StopFcn', note109('''modele stop'''));
+add_block('built-in/Constant', 'rap109/c', 'Value', '1', 'InitFcn', note109('[''init '' gcb]'), ...
+          'StartFcn', note109('[''start '' gcs]'), 'StopFcn', note109('''stop c'''));
+add_block('built-in/Gain', 'rap109/g', 'Gain', '1', ...
+          'InitFcn', ['set_param(gcb, ''Gain'', ''5''); ' note109('''init g''')]);
+add_block('simulink/Ports & Subsystems/Subsystem', 'rap109/s');
+set_param('rap109/s/In1', 'InitFcn', note109('[''init '' gcb '' dans '' gcs]'));
+add_block('built-in/Outport', 'rap109/y');
+add_line('rap109', 'c/1', 'g/1');
+add_line('rap109', 'g/1', 's/1');
+add_line('rap109', 's/1', 'y/1');
+set_param('rap109', 'SaveFormat', 'Array', 'Solver', 'ode4', 'FixedStep', '1', 'StopTime', '1');
+r109 = sim('rap109');
+assert(isequal(evalin('base', 'journal109'), {'modele init', 'init rap109/c', 'init g', ...
+                                              'init rap109/s/In1 dans rap109/s', 'modele start', ...
+                                              'start rap109', 'stop c', 'modele stop'}), ...
+       'InitFcn du modele puis des blocs, StartFcn, puis StopFcn des blocs puis du modele');
+assert(all(r109.yout == 5) && strcmp(get_param('rap109/g', 'Gain'), '5'), ...
+       'un InitFcn qui regle son bloc vaut pour la simulation');
+assert(isempty(gcb()) && gcbh() == -1 && strcmp(gcs(), 'rap109') && ...
+       isempty(get_param('rap109/y', 'InitFcn')), ...
+       'hors de tout rappel, aucun bloc n''est courant ; un rappel non pose est vide');
+% Les rappels de l'édition.
+evalin('base', 'journal109 = {};');
+add_block('built-in/Gain', 'rap109/k', 'CopyFcn', note109('[''copie '' gcb]'), ...
+          'PreCopyFcn', note109('[''avant copie '' gcb]'), ...
+          'NameChangeFcn', note109('[''nom '' get_param(gcbh, ''Name'')]'), ...
+          'MoveFcn', note109('''deplace'''), 'DeleteFcn', note109('[''efface '' gcb]'), ...
+          'PreDeleteFcn', note109('''avant effacement'''), ...
+          'OpenFcn', note109('[''ouvert '' gcb]'));
+add_block('rap109/k', 'rap109/k2');
+set_param('rap109/k2', 'Name', 'k3');
+set_param('rap109/k3', 'Position', [10 10 40 40]);
+open_system('rap109/k3');
+delete_block('rap109/k3');
+assert(isequal(evalin('base', 'journal109'), {'avant copie rap109/k', 'copie rap109/k2', ...
+                                              'nom k3', 'deplace', 'ouvert rap109/k3', ...
+                                              'avant effacement', 'efface rap109/k3'}), ...
+       'PreCopyFcn, CopyFcn, NameChangeFcn, MoveFcn, OpenFcn, PreDeleteFcn, DeleteFcn');
+% Enregistrer, charger, fermer.
+evalin('base', 'journal109 = {};');
+set_param('rap109/c', 'PreSaveFcn', note109('''avant sauvegarde'''), ...
+          'PostSaveFcn', note109('''apres sauvegarde'''), 'LoadFcn', ...
+              note109('[''charge '' gcb]'), ...
+          'ModelCloseFcn', note109('''fermeture'''), 'DestroyFcn', note109('''detruit'''));
+fichier109 = [tempname() '.slx'];
+save_system('rap109', fichier109);
+[~, base109] = fileparts(fichier109);
+bdclose(base109);   % le modèle a pris le nom de son fichier
+relu109 = load_system(fichier109);
+bdclose(relu109.nom);
+delete(fichier109);
+fin109 = {'fermeture', ['efface ' base109 '/k'], 'detruit'};
+assert(isequal(evalin('base', 'journal109'), [{'avant sauvegarde', 'apres sauvegarde'}, fin109, ...
+                                              {['charge ' base109 '/c']}, fin109]), ...
+       'PreSaveFcn, PostSaveFcn, LoadFcn ; ModelCloseFcn, puis DeleteFcn, puis DestroyFcn');
+
+% Ce que dit la page « Block Callbacks » : un bloc en commentaire n'exécute
+% pas ses rappels de simulation, une variante inactive non plus ;
+% NameChangeFcn passe par les blocs du dedans, puis par le sous-système ;
+% les PreCopyFcn précèdent tous les CopyFcn ; DeleteChildFcn suit
+% l'effacement ; la poignée vaut encore pendant DeleteFcn, plus pendant
+% DestroyFcn ; CloseFcn répond à CLOSE_SYSTEM du bloc.
+new_system('regles109');
+evalin('base', 'journal109 = {};');
+add_block('built-in/Subsystem', 'regles109/s', 'NameChangeFcn', note109('[''nom '' gcb]'), ...
+          'DeleteChildFcn', note109('[''enfant '' gcb]'));
+add_block('built-in/Gain', 'regles109/s/g', 'NameChangeFcn', note109('[''nom '' gcb]'), ...
+          'PreCopyFcn', note109('''avant'''), 'CopyFcn', note109('[''copie '' gcb]'), ...
+          'DeleteFcn', note109('gcbh > 0'), 'DestroyFcn', note109('gcbh'), ...
+          'CloseFcn', note109('gcs'), 'InitFcn', note109('''init'''));
+set_param('regles109/s', 'PreCopyFcn', note109('''avant s'''), 'CopyFcn', note109('''copie s'''));
+add_block('regles109/s', 'regles109/t');
+set_param('regles109/t', 'Name', 'u');
+close_system('regles109/u/g');
+set_param('regles109/u', 'Commented', 'on');
+set_param('regles109/s/g', 'Commented', 'on');
+set_param('regles109', 'InitFcn', note109('[gcs '' '' bdroot]'), 'Solver', 'ode4');
+sim('regles109', 1);
+delete_block('regles109/u/g');
+assert(isequal(evalin('base', 'journal109'), ...
+               {'avant s', 'avant', 'copie s', 'copie regles109/t/g', 'nom regles109/u/g', ...
+                'nom regles109/u', 'regles109/u', 'regles109 regles109', true, -1, ...
+                'enfant regles109/u'}), 'les regles de la page Block Callbacks');
+% GCB(SYSTEME) : le bloc de ce système qui contient le bloc courant
+set_param('regles109/s/g', 'OpenFcn', ...
+    'vu109 = {gcb(''regles109''), gcb(''regles109/s''), gcb(bdroot)};');
+open_system('regles109/s/g');
+assert(isequal(evalin('base', 'vu109'), {'regles109/s', 'regles109/s/g', 'regles109/s'}), ...
+       'GCB(SYSTEME)');
+evalin('base', 'clear vu109');
+% Deux variantes : seule l'active exécute son InitFcn.
+evalin('base', 'journal109 = {}; V109 = 2;');
+add_block('simulink/Ports & Subsystems/Variant Subsystem', 'regles109/v');
+for k = find_system('regles109/v', 'SearchDepth', 1, 'BlockType', 'SubSystem').'
+    if ~strcmp(k{1}, 'regles109/v')
+        set_param(k{1}, 'InitFcn', note109('gcb'));
+    end
+end
+actives109 = find_system('regles109/v', 'SearchDepth', 1, 'BlockType', 'SubSystem');
+set_param(actives109{2}, 'VariantControl', 'V109 == 1');
+set_param(actives109{3}, 'VariantControl', 'V109 == 2');
+sim('regles109', 1);
+assert(isequal(evalin('base', 'journal109'), {'regles109 regles109', actives109{3}}), ...
+       'la variante inactive n''execute pas son InitFcn');
+evalin('base', 'clear V109');
+
+% Les refus : une erreur dans un rappel nomme le rappel et le bloc ; la
+% simulation qui échoue exécute encore les StopFcn.
+new_system('err109');
+add_block('built-in/Constant', 'err109/c', 'InitFcn', 'error(''non'')');
+vu109 = '';
+try
+    sim('err109');
+catch err
+    vu109 = err;
+end
+assert(strcmp(vu109.identifier, 'Simulink:Engine:CallbackEvalErr') && ...
+       ~isempty(strfind(vu109.message, 'InitFcn')) && ~isempty(strfind(vu109.message, ...
+           'err109/c')), ...
+       'un rappel en erreur se nomme, avec son bloc');
+assert(isempty(gcb()), 'apres l''erreur, aucun bloc ne reste courant');
+evalin('base', 'journal109 = {};');
+set_param('err109/c', 'InitFcn', '', 'StopFcn', note109('''arret'''));
+add_block('built-in/Assertion', 'err109/a');
+add_line('err109', 'c/1', 'a/1');
+set_param('err109/c', 'Value', '0');
+try
+    sim('err109');
+catch
+end
+assert(isequal(evalin('base', 'journal109'), {'arret'}), ...
+    'StopFcn s''execute quand la simulation echoue');
+vu109 = '';
+try
+    add_block('built-in/Gain', 'err109/g', 'CopyFcn', 'error(''x'')');
+    add_block('err109/g', 'err109/g2');
+catch err
+    vu109 = err.identifier;
+end
+assert(strcmp(vu109, 'Simulink:Engine:CallbackEvalErr'), 'un CopyFcn en erreur se nomme');
+bdclose('all');
+evalin('base', 'clear journal109');
+
+% Batterie : chaque rappel de la simulation sur chaque genre de bloc —
+% source, calcul, sortie, sous-système et l'intérieur de celui-ci —, pour
+% trois solveurs : chacun s'exécute une fois, à son tour, son bloc courant.
+genres109 = {'built-in/Constant', 'built-in/Gain', 'built-in/Outport', ...
+             'simulink/Ports & Subsystems/Subsystem'};
+nCas109 = 0;
+for solveur109 = {'ode4', 'ode45', 'FixedStepDiscrete'}
+    for kG = 1:numel(genres109)
+        for rappel109 = {'InitFcn', 'StartFcn', 'StopFcn'}
+            evalin('base', 'journal109 = {};');
+            new_system('bat109');
+            add_block('built-in/Constant', 'bat109/u', 'Value', '2');
+            add_block(genres109{kG}, 'bat109/b', rappel109{1}, note109('gcb'));
+            if kG ~= 1
+                add_line('bat109', 'u/1', 'b/1');
+            end
+            if kG ~= 3
+                add_block('built-in/Outport', 'bat109/y');
+                add_line('bat109', 'b/1', 'y/1');
+            end
+            if kG == 4
+                set_param('bat109/b/In1', rappel109{1}, note109('gcs'));
+            end
+            set_param('bat109', 'Solver', solveur109{1}, 'FixedStep', '0.5', 'StopTime', '1');
+            sim('bat109');
+            attendu109 = {'bat109/b'};
+            if kG == 4
+                attendu109{2} = 'bat109/b';
+            end
+            assert(isequal(evalin('base', 'journal109'), attendu109), ...
+                   sprintf('%s, %s, %s : le rappel une fois, son bloc courant', solveur109{1}, ...
+                           genres109{kG}, rappel109{1}));
+            bdclose('bat109');
+            nCas109 = nCas109 + 1;
+        end
+    end
+end
+evalin('base', 'clear journal109');
+fprintf('rappels des blocs : %d cas croises\n', nCas109);
+
+disp('API de Simulink : toutes les verifications passent');
+
+% Le bloc entre des constantes et des sorties ; OK est faux si ses ports ne se
+% connaissent pas.
+function [s, ok] = allerModele(type, reglage, valeur)
+    s = add_block(new_system('aller94'), type, 'b1', reglage{:});
+    ok = false;
+    [ne, ns] = matlibre_sl_ports(s.blocs{1});
+    if isnan(ne) || isnan(ns)
+        return
+    end
+    for i = 1:ne
+        source = sprintf('c%d', i);
+        s = add_block(s, 'constant', source, 'Value', valeur);
+        s = add_line(s, [source '/1'], sprintf('b1/%d', i));
+    end
+    for j = 1:ns
+        puits = sprintf('o%d', j);
+        s = add_block(s, 'outport', puits);
+        s = add_line(s, sprintf('b1/%d', j), [puits '/1']);
+    end
+    ok = true;
+end
