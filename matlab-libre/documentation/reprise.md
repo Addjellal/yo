@@ -639,19 +639,14 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 1er janvier (« arrête tout à 40 % jusqu'à ce que je dise de reprendre »).
 Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
 
-Les PR 47 et 48 sont dans `main`. Deux sont ouvertes, et cette fiche les
-décrit comme faites :
+Les PR 47 et 48 sont dans `main`. Les PR 49 et 50 sont corrigées de leurs
+relectures, et réunies dans la branche de la PR 50,
+`claude/parallele-p38-1798784094` : la fusionner fusionne les deux. Cette
+fiche les décrit comme faites ; le corps de la PR 50 dit la batterie et la
+nuit passées. Il ne leur manque que l'accord de l'utilisateur.
 
-- **PR 49** (`claude/surete-coeur-1798770492`) : nuit verte sur `35734a6`,
-  Windows compris ; la relecture a trouvé ensuite douze défauts,
-  surtout dans les puissances de matrices.
-- **PR 50** (`claude/parallele-p38-1798784094`) : nuit verte sur
-  `1b3a52f` ; la relecture a trouvé ensuite six défauts dans les boucles
-  faites sur place (`OuvrierSurPlace`, `Parallele.cpp`).
-- Le corps de chaque PR dit ce qui est corrigé. Une fois les deux finies :
-  les réunir (elles ne se heurtent que dans `README.md` et
-  `test_parallele.m`), passer la batterie et la nuit une seule fois,
-  demander l'accord, fusionner.
+À reprendre ensuite :
+
 - `claude/parallele-file-1798802000` (sans PR, partie de la PR 50) :
   `A(i) = ''` efface, `['' '']` reste un texte ; 21 tests ciblés verts,
   batterie entière à passer.
@@ -681,7 +676,8 @@ demanderait Qt WebEngine) : ne plus reposer la question.
    aucun tour au lieu de trois (le corriger dans `TypeN::Pour` casse
    deux boucles de la toolbox qui reçoivent un vide 0x1,
    `matlibre_sl_compiler.m` vers 2845 et `TestRunner.m` vers 369 : voir
-   la taille du vide que rendent `unique` et `setdiff`) ; `inv`, `eig`, `svd`… d'un `single` rendent un double.
+   la taille du vide que rendent `unique` et `setdiff`) ; `inv`, `eig`, `logm`,
+   `svd`… d'un `single` rendent un double.
 2. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
    des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
    la palette (`Simulink.dialog`), le volet des contraintes.
