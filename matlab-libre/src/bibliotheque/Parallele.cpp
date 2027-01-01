@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/DossierCourant.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Parallele.h"
@@ -109,12 +110,12 @@ FONCTION(fnFetchOutputs) {
     if (args[0].classe == Classe::Cellule) {
         std::vector<Valeur> sorties;
         for (const auto& f : args[0].cellules) {
-            auto r = recupererTravail(identifiantFuture(f));
+            auto r = recupererTravail(it, identifiantFuture(f));
             if (!r.empty()) sorties.push_back(r[0]);
         }
         return {Valeur::celluleLigne(sorties)};
     }
-    auto r = recupererTravail(identifiantFuture(args[0]));
+    auto r = recupererTravail(it, identifiantFuture(args[0]));
     if (r.empty()) return {Valeur::vide()};
     if (nargout <= 1) return {r[0]};
     return r;
@@ -159,6 +160,46 @@ FONCTION(fnParfevalOnAll) {
     return {Valeur::celluleLigne(futures)};
 }
 
+// F = matlibre_lancerIsole(DOSSIER, FONCTION, NARGOUT, ARGUMENTS...), que
+// fetchOutputs attend : voir lancerTravailIsole.
+FONCTION(fnLancerIsole) {
+    INUTILISE
+    if (args.size() < 3 || args[1].classe != Classe::Fonction)
+        erreur("MatLibre:parallel:isole",
+               "matlibre_lancerIsole requires a folder, a function handle and an output count.");
+    std::vector<Valeur> reste(args.begin() + 3, args.end());
+    const long long id = lancerTravailIsole(it, args[0].versTexte(), args[1],
+                                            (int)args[2].scal(), std::move(reste));
+    return {objetFuture(id, args[1].fn ? args[1].fn->texte : "@f")};
+}
+
+std::vector<long long> identifiantsFutures(const Valeur& c) {
+    std::vector<long long> ids;
+    for (const auto& f : c.cellules) ids.push_back(identifiantFuture(f));
+    return ids;
+}
+
+FONCTION(fnAttendreTravail) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_attendreTravail");
+    const auto ids = identifiantsFutures(args[0]);
+    if (ids.empty()) return {Valeur::scalaire(0.0)};
+    return {Valeur::scalaire((double)attendreUnTravail(ids) + 1)};
+}
+
+FONCTION(fnArreterTravaux) {
+    INUTILISE
+    exigerArguments(args, 1, 1, "matlibre_arreterTravaux");
+    arreterTravaux(identifiantsFutures(args[0]));
+    return {};
+}
+
+FONCTION(fnCederDossier) {
+    INUTILISE
+    cederDossier();
+    return {};
+}
+
 FONCTION(fnTicBytes) {
     INUTILISE
     return {Valeur::scalaire(0.0)};
@@ -186,6 +227,16 @@ void enregistrerParallele(Interpreteur& it) {
     it.enregistrer("cancel", fnCancelFuture, "parallele", "cancel  Annule un travail.");
     it.enregistrer("matlibre_futurepret", fnIsFutureDone, "parallele",
                    "matlibre_futurepret  Vrai si le travail est termine.");
+    it.enregistrer("matlibre_lancerIsole", fnLancerIsole, "parallele",
+                   "matlibre_lancerIsole  Lance une fonction sur un ouvrier qui ne partage rien "
+                   "avec l'appelant.");
+    it.enregistrer("matlibre_attendreTravail", fnAttendreTravail, "parallele",
+                   "matlibre_attendreTravail  Rang du premier travail fini d'une cellule.");
+    it.enregistrer("matlibre_arreterTravaux", fnArreterTravaux, "parallele",
+                   "matlibre_arreterTravaux  Interrompt des travaux et attend leur arret.");
+    it.enregistrer("matlibre_cederDossier", fnCederDossier, "parallele",
+                   "matlibre_cederDossier  Laisse passer les ouvriers qui attendent un autre "
+                   "dossier.");
     it.enregistrer("ticBytes", fnTicBytes, "parallele",
                    "ticBytes  Compteur d'octets echanges (nul ici).");
     it.enregistrer("tocBytes", fnTicBytes, "parallele",

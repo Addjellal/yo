@@ -1,4 +1,5 @@
-classdef TestReportPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef TestReportPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %TESTREPORTPLUGIN Écrit un rapport HTML des tests.
 %   P = matlab.unittest.plugins.TestReportPlugin.producingHTML écrit, à la
 %   fin de l'exécution, un rapport dans un dossier temporaire, dont il
@@ -91,10 +92,17 @@ classdef TestReportPlugin < matlab.unittest.plugins.TestRunnerPlugin
         end
     end
     methods (Hidden)
+        function donnees = cadreRapporter(plugin)
+            donnees = plugin.Entrees;
+        end
+        function cadreReprendre(plugin, rangs, donnees)
+            plugin.Entrees(rangs) = donnees;
+        end
         function cadrePreparer(plugin, session, ~)
             session.VeutReussites = session.VeutReussites || plugin.IncludePassingDiagnostics;
             session.NiveauJournal = max(session.NiveauJournal, double(plugin.LoggingLevel));
             plugin.Entrees = repmat({{}}, 1, numel(session.Suite));
+            plugin.Copie = false;
         end
         function cadreEnregistrer(plugin, entree, session)
             if matlab.unittest.internal.retenir(entree, true, plugin.IncludePassingDiagnostics, ...

@@ -1,4 +1,5 @@
-classdef CodeCoveragePlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef CodeCoveragePlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %CODECOVERAGEPLUGIN Mesure ce que des tests font tourner d'un code.
 %   P = matlab.unittest.plugins.CodeCoveragePlugin.forFile(FICHIERS) compte,
 %   pendant les tests, combien de fois tourne chaque instruction, et chaque
@@ -177,7 +178,11 @@ classdef CodeCoveragePlugin < matlab.unittest.plugins.TestRunnerPlugin
         end
     end
     methods (Hidden)
-        function cadrePreparer(plugin, ~, lanceur)
+        function cadrePreparer(plugin, session, lanceur)
+            plugin.Mesure = 0;
+            if session.Ouvrier
+                return;   % la mesure de l'appelant suit les ouvriers
+            end
             plugin.Fichiers = lister(plugin);
             for g = lanceur.Greffons
                 if g{1} == plugin

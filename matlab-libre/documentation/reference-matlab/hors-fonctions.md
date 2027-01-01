@@ -312,9 +312,32 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   rapport JUnit ou HTML s'écrit aussi quand une assertion fatale arrête
   l'exécution ; `dbquit` rend le dossier et le chemin d'avant, sans passer
   par les rangements des tests ni démonter les fixations. Manquent les
-  rapports PDF et Word (`producingPDF`, `producingDOCX`), `runInParallel`
-  et `UseParallel`, les tests d'une dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
+  rapports PDF et Word (`producingPDF`, `producingDOCX`), les tests d'une
+  dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
   artefacts, `QualifyingPlugin` et `QualificationContext`.
+- **Tests en parallèle** : `runInParallel` de `matlab.unittest.TestRunner`,
+  `UseParallel` de `runtests` (`"on"`, `"auto"`, `"off"`, ou un booléen comme
+  avant R2026b ; `Debug=true` l'emporte), et pour un greffon à soi
+  `matlab.unittest.plugins.Parallelizable` (`supportsParallel`, `storeIn`,
+  `retrieveFrom`, `DefaultData`) avec `CommunicationBuffer`, `Group` et
+  `NumGroups`. La suite se partage en groupes de tests qui se suivent, trois
+  par ouvrier comme dans l'exemple de la page (12 groupes, 4 ouvriers) ;
+  chaque groupe s'affiche d'un bloc quand il finit, et les résultats gardent
+  l'ordre de la suite. Une classe peut se trouver dans deux groupes : sa mise
+  en place se refait alors. Un ouvrier est un interpréteur neuf, dans un fil :
+  il reçoit une copie des objets, `containers.Map` comprises, et n'a ni les
+  variables globales, ni les `warning off`, ni la graine de l'appelant. Le
+  dossier courant, lui, est celui du processus : ne tournent ensemble que les
+  tests qui veulent le même, et ceux d'un autre dossier, ou un test qui en
+  change, attendent leur tour. Une suite éparpillée en beaucoup de petits
+  dossiers y gagne donc peu. Les variables d'environnement (`setenv`) restent
+  communes. Un `parfor` ou un `parfeval` dans un test tourne sur place. Les
+  pages ne disent pas, et c'est un choix d'ici : où passent les limites des
+  groupes ; l'identifiant et le texte de l'erreur quand un greffon ne marche
+  pas en parallèle (`StopOnFailuresPlugin` seul, parmi ceux d'ici) ; que TAP
+  s'écrit à la fin, dans l'ordre de la suite, et que ce qu'un greffon écrit
+  dans un fichier y va groupe par groupe ; qu'après une assertion fatale, les
+  groupes déjà partis finissent et qu'aucun autre ne part.
 - **Couverture du code** : `matlab.unittest.plugins.CodeCoveragePlugin`
   (`forFile`, `forFolder`, `forNamespace`, `forPackage`, `Producing`), ses
   formats (`matlab.unittest.plugins.codecoverage` : `CoverageReport`,

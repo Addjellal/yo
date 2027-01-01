@@ -18,7 +18,7 @@ classdef FinalizedResultPluginData < matlab.unittest.plugins.plugindata.PluginDa
             d@matlab.unittest.plugins.plugindata.PluginData(varargin{:});
         end
         function v = get.Index(d)
-            v = d.CadreIndices;
+            v = d.CadreSession.Rangs(d.CadreIndices);
         end
         function v = get.TestSuite(d)
             v = d.CadreSession.Suite(d.CadreIndices);

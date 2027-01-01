@@ -28,7 +28,8 @@ classdef (Abstract) TestRunnerPlugin < handle & matlab.mixin.Heterogeneous
 %
 %   Les méthodes create... rendent la fixation ou l'objet de test, auquel
 %   le greffon peut attacher des écouteurs. De plusieurs greffons, le
-%   premier ajouté entoure les suivants.
+%   premier ajouté entoure les suivants. Un greffon qui doit marcher en
+%   parallèle dérive aussi de matlab.unittest.plugins.Parallelizable.
 %
 %   Exemple :
 %      lanceur = matlab.unittest.TestRunner.withNoPlugins;
@@ -105,6 +106,17 @@ classdef (Abstract) TestRunnerPlugin < handle & matlab.mixin.Heterogeneous
         end
         function cadreDegager(plugin) %#ok<MANU>
             % Après la session, même interrompue : rendre ce qui a été pris.
+        end
+        % En parallèle : ce que la copie du greffon rapporte d'un ouvrier,
+        % que l'original reprend, RANGS étant ceux des tests du groupe ; et le
+        % flux où il écrit, [] s'il n'en a pas.
+        function donnees = cadreRapporter(plugin) %#ok<MANU>
+            donnees = [];
+        end
+        function cadreReprendre(plugin, rangs, donnees) %#ok<INUSD>
+        end
+        function flux = cadreFlux(plugin) %#ok<MANU>
+            flux = [];
         end
     end
 end

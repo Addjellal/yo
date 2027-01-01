@@ -54,8 +54,20 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc);
 long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
                         std::vector<Valeur> args);
 bool travailFini(long long id);
-std::vector<Valeur> recupererTravail(long long id);
+std::vector<Valeur> recupererTravail(Interpreteur& it, long long id);
 void annulerTravail(long long id);
+
+// Comme lancerTravail, pour du code qui change le dossier courant et qu'il
+// faut pouvoir arrêter : les groupes de tests. Arguments et résultats
+// passent par un colis (Transport.h) ; l'ouvrier travaille dans DOSSIER, à
+// son tour (DossierCourant.h) ; un parfor qu'il rencontre tourne sur place,
+// comme un parfor dans un parfor.
+long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const Valeur& fonction,
+                             int nargout, std::vector<Valeur> args);
+// Le rang, dans IDS, d'un travail fini, qu'on attend au besoin.
+std::size_t attendreUnTravail(const std::vector<long long>& ids);
+// Interrompt des travaux isolés, attend qu'ils s'arrêtent et les oublie.
+void arreterTravaux(const std::vector<long long>& ids);
 int travauxEnCours();
 
 // Applique une fonction à des lots d'arguments, chacun sur un travailleur.

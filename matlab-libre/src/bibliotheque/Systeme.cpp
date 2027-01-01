@@ -32,6 +32,7 @@
 
 #include "matlibre/Affichage.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/DossierCourant.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Parallele.h"
@@ -69,10 +70,9 @@ FONCTION(fnCd) {
     std::error_code ec;
     std::string avant = fs::current_path(ec).string();
     if (args.empty()) return {Valeur::texte(avant)};
-    fs::current_path(args[0].versTexte(), ec);
+    changerDossierCourant(args[0].versTexte(), ec);
     if (ec) erreur("MATLAB:cd:NonExistentDirectory",
                    "Unable to change to directory '" + args[0].versTexte() + "'.");
-    Interpreteur::signalerFichiersChanges();
     // Avec une sortie, cd rend le dossier d'où l'on vient : c'est ce qui
     // permet d'y revenir sans l'avoir noté d'avance.
     if (nargout >= 1) return {Valeur::texte(avant)};

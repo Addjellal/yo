@@ -12,6 +12,7 @@
 #include "matlibre/Lexeur.h"
 #include "matlibre/Bibliotheque.h"
 #include "matlibre/Entiers64.h"
+#include "matlibre/DossierCourant.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Interpreteur.h"
 #include "matlibre/Operations.h"
@@ -354,16 +355,14 @@ FONCTION(fnRun) {
     // d/d/s.m).
     const fs::path absolu = fs::absolute(fs::path(chemin), ec).lexically_normal();
     const fs::path avant = fs::current_path(ec);
-    fs::current_path(absolu.parent_path(), ec);
-    Interpreteur::signalerFichiersChanges();
+    changerDossierCourant(absolu.parent_path(), ec);
     struct Restaurer {
         fs::path cible, dossier;   // d'où l'on vient, où le script est entré
         ~Restaurer() {
             std::error_code e;
             const fs::path ici = fs::current_path(e);
             if (!e && ici != dossier) return;
-            fs::current_path(cible, e);
-            Interpreteur::signalerFichiersChanges();
+            changerDossierCourant(cible, e);
         }
     } restaurer{avant, fs::current_path(ec)};
     it.lancerChemin(absolu.string());

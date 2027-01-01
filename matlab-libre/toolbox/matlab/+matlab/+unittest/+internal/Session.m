@@ -3,6 +3,8 @@ classdef Session < handle
 %   L'état d'un RUN de matlab.unittest.TestRunner : la suite, ce qu'il
 %   advient de chaque test, les fixations partagées installées, et les
 %   greffons, que ETAPE appelle l'un dans l'autre autour de chaque étape.
+%   En parallèle, l'appelant a la sienne, et chaque ouvrier une pour son
+%   groupe de tests, dont RECEVOIR rapporte ce qu'il en est advenu.
 %
 %   Exemple :
 %      s = matlab.unittest.internal.Session(matlab.unittest.Test.empty(1, 0), {});
@@ -20,6 +22,19 @@ classdef Session < handle
         Details
         Fait
         Fini
+        % Le rang, dans la suite entière, de chaque test de SUITE : un ouvrier
+        % n'en a qu'un groupe, le GROUPE-ième de NOMBREGROUPES.
+        Rangs
+        Groupe = 1
+        NombreGroupes = 1
+        Tampon
+        % Chez l'appelant : les tests vont à des ouvriers, TRAVAUX ; chez un
+        % ouvrier : ce que chaque greffon écrit ailleurs qu'à l'écran, que
+        % l'appelant écrira.
+        Parallele = false
+        Travaux = {}
+        Ouvrier = false
+        Ecrits = {}
         % Les tests que concerne ce qui tourne ; le dernier qui a tourné.
         Indices = []
         Dernier = []
@@ -66,6 +81,9 @@ classdef Session < handle
             s.Details = repmat({struct()}, 1, n);
             s.Fait = false(1, n);
             s.Fini = false(1, n);
+            s.Rangs = 1:n;
+            s.Ecrits = repmat({''}, 1, numel(greffons));
+            s.Tampon = matlab.unittest.plugins.plugindata.CommunicationBuffer(greffons);
         end
         function r = resultats(s, indices)
             r = matlab.unittest.TestResult.empty(1, 0);
@@ -82,6 +100,28 @@ classdef Session < handle
             for raison = raisons
                 if ~any(strcmp(s.Raisons{i}, raison{1}))
                     s.Raisons{i} = [s.Raisons{i}, raison];
+                end
+            end
+        end
+        function r = rapporter(s)
+            % Ce qu'un ouvrier rend de son groupe.
+            r = struct('Echoue', s.Echoue, 'Incomplet', s.Incomplet, 'Duree', s.Duree, ...
+                       'Fait', s.Fait, 'Fini', s.Fini, 'Raisons', {s.Raisons}, ...
+                       'Details', {s.Details}, 'Ecrits', {s.Ecrits}, ...
+                       'Tampon', {s.Tampon.CadreDonnees}, ...
+                       'Donnees', {cellfun(@(g) cadreRapporter(g), s.Greffons, ...
+                                           'UniformOutput', false)}, ...
+                       'Texte', '', 'Fatale', []);
+        end
+        function recevoir(s, rangs, r)
+            for champ = {'Echoue', 'Incomplet', 'Duree', 'Fait', 'Fini', 'Raisons', 'Details'}
+                s.(champ{1})(rangs) = r.(champ{1});
+            end
+            s.Tampon.CadreDonnees = r.Tampon;
+            for k = 1:numel(s.Greffons)
+                cadreReprendre(s.Greffons{k}, rangs, r.Donnees{k});
+                if ~isempty(r.Ecrits{k})
+                    print(cadreFlux(s.Greffons{k}), '%s', r.Ecrits{k});
                 end
             end
         end
@@ -128,35 +168,49 @@ classdef Session < handle
             [varargout{1:nargout}] = cadreEtape(greffons{1}, nom, donnees);
         end
         % ------------------------------------------------ l'écran
+        function imprimer(s, flux, varargin)
+            % Ce qui va dans un fichier depuis un ouvrier attend la fin du
+            % groupe : plusieurs s'y mêleraient.
+            if s.Ouvrier && ~isa(flux, 'matlab.automation.streams.ToStandardOutput')
+                for k = 1:numel(s.Greffons)
+                    sien = cadreFlux(s.Greffons{k});
+                    if ~isempty(sien) && sien == flux
+                        s.Ecrits{k} = [s.Ecrits{k}, sprintf(varargin{:})];
+                        return;
+                    end
+                end
+            end
+            print(flux, varargin{:});
+        end
         function bloc(s, flux, lignes)
             % Des lignes entières : on finit celle des points, ou l'on laisse
             % une ligne vide sous « Running ».
             k = fluxDe(s, flux);
-            print(flux, '\n%s', sprintf('%s\n', lignes{:}));
+            imprimer(s, flux, '\n%s', sprintf('%s\n', lignes{:}));
             s.Points(k) = 0;
         end
         function ecrire(s, flux, varargin)
             % De même, sans ligne vide.
             finirPoints(s, flux);
-            print(flux, varargin{:});
+            imprimer(s, flux, varargin{:});
         end
         function point(s, flux)
             % Un point par test, par groupes de dix, cinq groupes par ligne,
             % comme les montre la page « Create Advanced Parameterized Test ».
             k = fluxDe(s, flux);
             if s.Points(k) == 50
-                print(flux, '\n');
+                imprimer(s, flux, '\n');
                 s.Points(k) = 0;
             elseif s.Points(k) > 0 && mod(s.Points(k), 10) == 0
-                print(flux, ' ');
+                imprimer(s, flux, ' ');
             end
-            print(flux, '.');
+            imprimer(s, flux, '.');
             s.Points(k) = s.Points(k) + 1;
         end
         function finirPoints(s, flux)
             k = fluxDe(s, flux);
             if s.Points(k) > 0
-                print(flux, '\n');
+                imprimer(s, flux, '\n');
                 s.Points(k) = 0;
             end
         end
@@ -171,6 +225,8 @@ classdef Session < handle
             % greffons rendent ce qu'ils ont pris, le dossier d'avant
             % revient, et la session ne retient plus les objets de test, qui
             % la citent.
+            matlibre_arreterTravaux(s.Travaux);
+            s.Travaux = {};
             for g = s.Greffons
                 cadreDegager(g{1});
             end

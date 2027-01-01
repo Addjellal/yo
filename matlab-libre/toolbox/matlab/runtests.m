@@ -30,8 +30,14 @@ function [resultats, couverture] = runtests(varargin)
 %   dans un rapport HTML. [RESULTATS, COUVERTURE] = RUNTESTS(...) rend en
 %   outre cette mesure, un tableau de matlab.coverage.Result.
 %
-%   TESTRUNNER fait un lanceur à soi, avec d'autres
-%   greffons : rapports JUnit, TAP ou HTML, couverture.
+%   RUNTESTS(..., UseParallel="on") partage les tests entre les ouvriers du
+%   pool parallèle, que GCP ouvre au besoin ; "auto" fait de même, "off" les
+%   lance en série, ce que fait aussi Debug=true dans tous les cas. true et
+%   false valent "auto" et "off". Les résultats gardent l'ordre de la
+%   suite ; voir runInParallel de MATLAB.UNITTEST.TESTRUNNER.
+%
+%   TESTRUNNER fait un lanceur à soi, avec d'autres greffons : rapports
+%   JUnit, TAP ou HTML, couverture.
 %
 %   L'exécution s'écrit comme dans MATLAB (« Running Classe », un point par
 %   test, « Done Classe »), avec le diagnostic de chaque échec et le
@@ -44,7 +50,7 @@ function [resultats, couverture] = runtests(varargin)
 %
 %   Voir aussi TESTSUITE, TESTRUNNER, MATLAB.UNITTEST.TESTCASE, MATLAB.UNITTEST.TESTRESULT.
     [cibles, options] = separerArguments(varargin);
-    [options, affichage, strict, pauses, sources] = separerOptions(options);
+    [options, affichage, strict, pauses, sources, parallele] = separerOptions(options);
     suite = matlab.unittest.internal.decouvrir('auto', cibles, options{:});
     lanceur = matlab.unittest.TestRunner.withDefaultPlugins(affichage{:});
     if strict
@@ -59,19 +65,24 @@ function [resultats, couverture] = runtests(varargin)
         formats = {matlab.unittest.plugins.codecoverage.CoverageReport, mesure};
         addPlugin(lanceur, matlab.unittest.plugins.CodeCoveragePlugin.cadrePour(sources, formats));
     end
-    resultats = run(lanceur, suite);
+    if parallele && ~pauses
+        resultats = runInParallel(lanceur, suite);
+    else
+        resultats = run(lanceur, suite);
+    end
     if ~isempty(sources)
         couverture = mesure.Result;
     end
 end
 
-function [suite, affichage, strict, pauses, sources] = separerOptions(options)
+function [suite, affichage, strict, pauses, sources, parallele] = separerOptions(options)
 % Les options du lanceur ; les autres sont celles de la suite.
     suite = {};
     affichage = {};
     strict = false;
     pauses = false;
     sources = [];
+    parallele = false;
     if mod(numel(options), 2) ~= 0
         error('MATLAB:InputParser:ParamMissingValue', 'Name-value arguments must come in pairs.');
     end
@@ -85,9 +96,23 @@ function [suite, affichage, strict, pauses, sources] = separerOptions(options)
                 pauses = logical(options{k + 1});
             case 'reportcoveragefor'
                 sources = options{k + 1};
+            case 'useparallel'
+                parallele = lireParallele(options{k + 1});
             otherwise
                 suite = [suite, options(k:k + 1)]; %#ok<AGROW>
         end
+    end
+end
+
+function oui = lireParallele(valeur)
+% "on", "auto", "off", ou, avant R2026b, un booléen.
+    if (islogical(valeur) || isnumeric(valeur)) && isscalar(valeur)
+        oui = logical(valeur);
+    elseif (ischar(valeur) || (isstring(valeur) && isscalar(valeur))) && ...
+            any(strcmpi(valeur, {'on', 'auto', 'off'}))
+        oui = ~strcmpi(valeur, 'off');
+    else
+        error('MatLibre:unittest:parallele', 'UseParallel must be "on", "off" or "auto".');
     end
 end
 

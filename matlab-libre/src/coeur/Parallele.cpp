@@ -6,7 +6,9 @@
 // qu'il a écrit : les cases des variables en tranches et la valeur des
 // réductions. Rien n'est partagé pendant l'exécution, donc rien à verrouiller.
 #include "matlibre/Parallele.h"
+#include "matlibre/DossierCourant.h"
 #include "matlibre/Pile.h"
+#include "matlibre/Transport.h"
 
 #include <algorithm>
 #include <atomic>
@@ -54,7 +56,11 @@ void lancerTravailleurs(int travailleurs, const std::function<void(int)>& tache)
 }  // namespace
 namespace {
 
-int tailleDemandee = 0;   // 0 = pas de pool ouvert
+// Les ouvriers la lisent et peuvent l'écrire (un parpool dans un test).
+std::atomic<int> tailleDemandee{0};   // 0 = pas de pool ouvert
+
+// Vrai dans un travail isolé : ce qui s'y lance en parallèle reste sur place.
+thread_local bool dansIsole = false;
 
 // --- inspection de l'arbre ------------------------------------------------
 
@@ -266,6 +272,12 @@ void parcourir(const NoeudPtr& n, Analyse& a, const std::string& variableBoucle)
 int taillePool() { return tailleDemandee; }
 void definirTaillePool(int n) { tailleDemandee = n; }
 
+// Combien d'ouvriers prendre pour une boucle, un bloc spmd, un parfeval.
+static int ouvriersVoulus() {
+    if (dansIsole) return 1;
+    return std::max(1, taillePool() > 0 ? taillePool() : coeursDisponibles());
+}
+
 int coeursDisponibles() {
     unsigned n = std::thread::hardware_concurrency();
     return n == 0 ? 1 : (int)n;
@@ -418,8 +430,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     if (!plan.utilisable) return false;
     const NoeudPtr& corps = boucle->enfants[1];
     std::size_t n = iterations.size();
-    int demandes = taillePool() > 0 ? taillePool() : coeursDisponibles();
-    int travailleurs = (int)std::min<std::size_t>((std::size_t)std::max(1, demandes), n);
+    int travailleurs = (int)std::min<std::size_t>((std::size_t)ouvriersVoulus(), n);
     if (travailleurs < 2 || n < 2) return false;
 
     // Les valeurs diffusées sont copiées une fois ; les travailleurs les
@@ -587,8 +598,7 @@ std::vector<std::vector<Valeur>> appliquerEnParallele(
     const std::vector<std::vector<Valeur>>& lots, int nargout) {
     std::size_t n = lots.size();
     std::vector<std::vector<Valeur>> sorties(n);
-    int demandes = taillePool() > 0 ? taillePool() : coeursDisponibles();
-    int travailleurs = (int)std::min<std::size_t>((std::size_t)std::max(1, demandes), n);
+    int travailleurs = (int)std::min<std::size_t>((std::size_t)ouvriersVoulus(), n);
     if (travailleurs < 2) {
         for (std::size_t k = 0; k < n; ++k) sorties[k] = it.appeler(fonction, lots[k], nargout);
         return sorties;
@@ -631,8 +641,7 @@ std::vector<std::vector<Valeur>> appliquerEnParallele(
 
 bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
     if (!bloc) return false;
-    int demandes = taillePool() > 0 ? taillePool() : coeursDisponibles();
-    int travailleurs = std::max(1, demandes);
+    int travailleurs = ouvriersVoulus();
     Analyse a;
     parcourir(bloc, a, std::string());
     if (a.inconnu) return false;
@@ -710,6 +719,11 @@ namespace {
 
 struct Travail {
     std::future<std::vector<Valeur>> resultat;
+    // Un travail isolé : ce qu'il reçoit, ce qu'il rend, et le drapeau qui
+    // l'interrompt au milieu d'une instruction.
+    Colis colis;
+    bool isole = false;
+    std::atomic<bool> arret{false};
     std::string erreur;
     bool recupere = false;
     std::atomic<bool> annule{false};
@@ -740,7 +754,7 @@ thread_local bool dansOuvrier = false;
 
 void soumettre(std::function<void()> tache) {
     FileTravaux& file = fileTravaux();
-    int voulus = std::max(1, taillePool() > 0 ? taillePool() : coeursDisponibles());
+    int voulus = ouvriersVoulus();
     std::lock_guard<std::mutex> garde(file.verrou);
     file.taches.push_back(std::move(tache));
     while (file.ouvriers < voulus) {
@@ -824,6 +838,87 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
     return id;
 }
 
+long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const Valeur& fonction,
+                             int nargout, std::vector<Valeur> args) {
+    std::string racine = it.racineToolbox();
+    std::vector<std::string> chemins = it.chemin();
+    const auto couverture = it.profil.couverture;
+    auto travail = std::make_shared<Travail>();
+    auto promesse = std::make_shared<std::promise<std::vector<Valeur>>>();
+    travail->resultat = promesse->get_future();
+    travail->isole = true;
+    args.insert(args.begin(), fonction);
+    travail->colis = emballer(it, args);
+    auto tache = [racine, chemins, couverture, dossier, nargout, promesse, travail]() {
+        const bool avant = dansIsole;
+        try {
+            if (travail->annule) throw InterruptionUtilisateur{};
+            const SejourDossier sejour{dossier};
+            dansIsole = true;
+            Interpreteur ouvrier;
+            ouvrier.installerBibliotheque();
+            ouvrier.definirRacineToolbox(racine);
+            ouvrier.profil.couvrir(couverture);
+            ouvrier.ajouterChemins(chemins, true);   // une seule indexation
+            // Ses avertissements aussi : sur la sortie d'erreur du processus,
+            // ils iraient dans ce que copie un autre ouvrier.
+            std::ostringstream muet, muetErreurs;
+            ouvrier.definirSortie(&muet);
+            ouvrier.definirErreurSortie(&muetErreurs);
+            struct Drapeau {
+                std::atomic<bool>* avant = drapeauInterruption();
+                ~Drapeau() { poserDrapeauInterruption(avant); }
+            } drapeau;
+            poserDrapeauInterruption(&travail->arret);
+            std::vector<Valeur> arguments = deballer(ouvrier, std::move(travail->colis));
+            const Valeur f = arguments.front();
+            arguments.erase(arguments.begin());
+            travail->colis = emballer(
+                ouvrier, ouvrier.appelerValeur(f, std::move(arguments), std::max(1, nargout)));
+        } catch (...) {
+            dansIsole = avant;
+            travail->colis = {};
+            promesse->set_exception(std::current_exception());
+            return;
+        }
+        // Une fois l'interpréteur détruit et le dossier rendu.
+        dansIsole = avant;
+        promesse->set_value({});
+    };
+    if (dansOuvrier) tache();
+    else soumettre(std::move(tache));
+    std::lock_guard<std::mutex> garde(verrouTravaux());
+    long long id = prochainTravail++;
+    tableTravaux()[id] = travail;
+    return id;
+}
+
+std::size_t attendreUnTravail(const std::vector<long long>& ids) {
+    for (;;) {
+        for (std::size_t k = 0; k < ids.size(); ++k)
+            if (travailFini(ids[k])) return k;
+        verifierInterruption();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void arreterTravaux(const std::vector<long long>& ids) {
+    std::vector<std::shared_ptr<Travail>> travaux;
+    {
+        std::lock_guard<std::mutex> garde(verrouTravaux());
+        for (long long id : ids) {
+            auto p = tableTravaux().find(id);
+            if (p == tableTravaux().end()) continue;
+            p->second->annule = true;
+            p->second->arret = true;
+            travaux.push_back(p->second);
+            tableTravaux().erase(p);
+        }
+    }
+    for (auto& t : travaux)
+        if (!t->recupere) t->resultat.wait();
+}
+
 bool travailFini(long long id) {
     std::lock_guard<std::mutex> garde(verrouTravaux());
     auto p = tableTravaux().find(id);
@@ -832,7 +927,7 @@ bool travailFini(long long id) {
     return p->second->resultat.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 }
 
-std::vector<Valeur> recupererTravail(long long id) {
+std::vector<Valeur> recupererTravail(Interpreteur& it, long long id) {
     std::shared_ptr<Travail> travail;
     {
         std::lock_guard<std::mutex> garde(verrouTravaux());
@@ -846,6 +941,7 @@ std::vector<Valeur> recupererTravail(long long id) {
     std::vector<Valeur> r;
     try {
         r = travail->resultat.get();
+        if (travail->isole) r = deballer(it, std::move(travail->colis));
     } catch (const ErreurMatlab& e) {
         travail->recupere = true;
         erreur(e.identifiant.empty() ? "MATLAB:parallel:workerError" : e.identifiant,
