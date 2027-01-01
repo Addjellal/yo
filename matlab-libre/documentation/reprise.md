@@ -46,8 +46,8 @@ minutes, avec et sans LAPACK. La suite est le point 7, P43 (section 6).
   verte. Le 21 décembre, l'utilisateur a donné cet accord d'avance pour
   les PR de la session qui remplissaient quatre conditions : relecture
   faite, batterie verte sur la fusion avec `main`, nuit verte, CI rapide
-  verte. Il vaut pour cette session ; la suivante le redemande, ou le lit
-  dans le message qui l'ouvre (section 7).
+  verte. Le 1er janvier, il l'a donné pour de bon, avec la gestion du
+  projet (section 6).
 - **Tout commiter et pousser avant de rendre la main** : un hook d'arrêt
   le vérifie et relance la session tant qu'il reste des modifications.
 - **Messages de commit** : en français **sans accents**, un titre
@@ -639,6 +639,11 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 1er janvier (« arrête tout à 40 % jusqu'à ce que je dise de reprendre »).
 Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
 
+**L'utilisateur confie la gestion du projet au coordinateur**, le 1er janvier
+(« je te fais entièrement confiance pour tout gérer à partir de maintenant
+concernant ce projet ») : une PR qui remplit les quatre conditions de la
+section 7 se fusionne sans redemander. Le plafond de la semaine reste.
+
 Les PR 47 à 50 sont dans `main` (`fdf72784`) : batterie 137 sur 137 et nuit
 53137399999 entièrement verte sur cet arbre. Aucune PR de code n'est ouverte.
 
@@ -664,6 +669,40 @@ demanderait Qt WebEngine) : ne plus reposer la question.
 - `dbstop if naninf` et `if unsuppressed output` se refusent ;
 - quelques fonctions calculent encore en double au-delà de 2^53 (liste
   dans `hors-fonctions.md`).
+
+**D'abord, ce qu'a montré la mesure du 1er janvier** (`couverture-reelle.md`,
+faite sur les listes de MathWorks, et non sur les nôtres) :
+
+1. les fichiers qui mentent sans rien dire : `.xlsx` (CSV à l'écriture, vide à
+   la lecture), `.flac` ;
+2. environ 650 fonctions de MATLAB hors matériel, dont de très courantes :
+   `cart2pol`, `pol2cart`, `bsxfun`, `fftn`, `hankel`, `legendre`, `expint`,
+   `daspect`, `isosurface`, `streamline`, `polarhistogram`, `smoothdata`,
+   `isStringScalar`, `digitsPattern`, `verLessThan`, `RandStream`, `dde23` ;
+3. l'indexation, `find`, `sum` et la concaténation des grandes matrices creuses,
+   qui passent par une matrice pleine.
+
+**Une branche oubliée, à reprendre** : `claude/matlab-open-source-clone-b1vz9m`
+(`88a73c38`), dix-huit commits du 27 octobre au 13 novembre, jamais venus dans
+`main` : la PR 3 était déjà fusionnée, et la suite est repartie de `main`. Ne pas
+l'effacer. Ses essais (sections 105 à 116 de son `test_simulink.m`, 2 900
+lignes), rejoués sur `main` le 1er janvier, échouent presque tous. Elle apporte :
+
+- le journal des mémoires partagées, les fonctions d'événement (Initialize,
+  Reset, Terminate Function), State Reader et State Writer ;
+- les poignées de blocs, `gcbh`, les rappels (`OpenFcn`, `InitFcn`…), la fiche du
+  modèle (`Created`, `ModelVersion`…), les objets de bloc ;
+- les dictionnaires de données (`Simulink.data.dictionary`), les objets de table
+  (`Simulink.LookupTable`, `Simulink.Breakpoint`) ;
+- l'API de Stateflow (`sfroot`, `sfnew`, `Stateflow.State`…) ; `datestr` en entier.
+
+`main` a refait depuis, autrement, les masques (PR 24), l'inspecteur de données
+(PR 35) et une partie des jeux de configuration. Une fusion se heurte dans 69
+fichiers : reprendre **lot par lot**, chaque section d'essais avec le sien. Son
+propre `reprise.md` dit ses défauts connus (lots 103 et 104).
+
+Vérifié le même jour : les PR 4 à 51 sont toutes dans `main`, sauf la 11, que la
+15 remplace ; les 73 fusions rejouées n'ont rien perdu d'autre.
 
 **Puis, par intérêt :**
 
@@ -840,8 +879,8 @@ Pour **la suite du clone**, coller ce message :
 > corriger ; la batterie complète (`ctest -j4 --timeout 7000`, dans un
 > git worktree, en Release), sans avertissement, sur sa fusion avec
 > `main` ; la nuit lancée sur la branche, et verte ; la CI rapide verte.
-> Une PR qui remplit ces quatre conditions est prête : demande-moi alors
-> de la fusionner, en la nommant. Je t'autorise à changer un comportement
+> Une PR qui remplit ces quatre conditions est prête : fusionne-la, et
+> dis-le-moi en la nommant. Je t'autorise à changer un comportement
 > visible quand la page de MathWorks citée le montre (à noter dans
 > `hors-fonctions.md`).
 >
