@@ -644,14 +644,17 @@ std::vector<Valeur> indicesTranche(const PlanParfor::Tranche& t, const Valeur& i
 }
 
 // Vrai si V a cette case. L'ouvrier qui n'a rien écrit au-delà de ce que
-// l'appelant lui a envoyé n'y a rien à rendre.
+// l'appelant lui a envoyé n'y a rien à rendre. Une itération est un nombre, ou
+// toute une colonne : « parfor k = (1:3)' » n'en fait qu'une, comme « for ».
 bool aLaCase(const Valeur& v, const PlanParfor::Tranche& t, const Valeur& iteration) {
     const std::size_t place = t.indices.find('i');
     double etendue = place < v.dims.size() ? v.dims[place] : 1;
     // Le dernier indice parcourt ce qui reste de dimensions.
     if (place + 1 == t.indices.size())
         for (std::size_t d = place + 1; d < v.dims.size(); ++d) etendue *= v.dims[d];
-    return iteration.scal() >= 1 && iteration.scal() <= etendue;
+    return !iteration.re.empty() &&
+           std::all_of(iteration.re.begin(), iteration.re.end(),
+                       [etendue](double i) { return i >= 1 && i <= etendue; });
 }
 
 // Les TRANCHES d'une itération et les variables NOMS de l'ouvrier, dans

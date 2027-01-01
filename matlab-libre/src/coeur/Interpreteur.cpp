@@ -3251,6 +3251,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                                Valeur::scalaire((double)j + 1)};
                     iteration = indexer(plage, idx, '(');
                 }
+                if (surPlace && iterations.size() == j) iterations.push_back(iteration);
                 affecter(n->cibles[0], iteration);
                 if (finitBoucle(n->enfants[1], flux)) break;
             }

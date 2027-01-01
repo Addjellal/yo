@@ -653,6 +653,17 @@ for ouvriers = [1 3]
     assert(isequal(y, attendu) && isequal(x, attendu), 'spmd : ecrite sous condition');
 end
 
+% Une plage en colonne ne fait qu'un tour, comme pour « for » : la tranche
+% que ce tour ecrit revient, objets compris.
+delete(gcp('nocreate'));
+parpool(1);
+C = {containers.Map; containers.Map; containers.Map; containers.Map};
+quatrieme = C{4};
+parfor k = (1:3)'
+    C(k) = {1; 2; 3};
+end
+assert(isequal(C(1:3), {1; 2; 3}) && C{4} == quatrieme, 'parfor sur une colonne');
+
 % Le parametre d'une fonction anonyme n'est pas la variable du corps : e est
 % une temporaire, et @(i) A(i) lit tout A.
 clear e
