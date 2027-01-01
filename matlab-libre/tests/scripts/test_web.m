@@ -170,6 +170,40 @@ assert(contains(requete, 'X-Cle:'));
 repondre(s, 'text/plain', 'vu');
 assert(strcmp(fetchOutputs(f), 'vu'));
 
+% Les en-têtes d'une cellule peuvent être des chaînes, comme dans l'exemple de
+% la page « weboptions ». Un POST qui devient un GET, puis un autre serveur.
+o2 = weboptions('HeaderFields', {"X-Jeton", "jeton"; "Accept", 'text/x-essai'}, 'Timeout', 60);
+f = parfeval(@webwrite, 1, [adresse '/chaines'], struct('a', 1), o2);
+requete = lireRequete(s);
+assert(contains(requete, 'X-Jeton: jeton'));
+rediriger(s, 302, '/suite');
+requete = lireRequete(s);
+assert(startsWith(requete, 'GET /suite ') && contains(requete, 'X-Jeton: jeton'));
+rediriger(s, 302, [adresseAutre '/ailleurs']);
+requete = lireRequete(autre);
+assert(contains(requete, 'Accept: text/x-essai') && ~contains(requete, 'X-Jeton'));
+repondre(autre, 'text/plain', 'fin');
+assert(strcmp(fetchOutputs(f), 'fin'));
+
+% Un délai d'une classe entière vaut encore après une redirection : ce qui en
+% reste, moins d'une demi-seconde, s'arrondissait à zéro, donc sans limite. Le
+% serveur ne répond plus. Si la machine traîne, le premier délai joue déjà.
+[muet, portMuet] = lancerServeur();
+f = parfeval(@webread, 1, sprintf('http://127.0.0.1:%d/', portMuet), ...
+             weboptions('Timeout', int32(2)));
+try
+    lireRequete(muet);
+    pause(1.6);
+    rediriger(muet, 302, '/muet');
+catch
+end
+debut = tic;
+while ~matlibre_futurepret(f) && toc(debut) < 60, pause(0.05); end
+assert(matlibre_futurepret(f), 'plus de delai apres une redirection');
+erreur = erreurDe(@() fetchOutputs(f));
+assert(strcmp(erreur.identifier, 'MATLAB:webservices:CopyContentToDataStreamError'));
+delete(muet);
+
 % Un serveur ne fait pas lire un fichier de la machine, et un fichier déjà
 % là n'est pas touché par une redirection qui échoue.
 sortie = fullfile(neuf, 'garde.txt');

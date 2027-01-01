@@ -49,8 +49,10 @@ function matlibre_web_curl(url, fichierSortie, reglages, methode, fichierCorps, 
     if isfield(reglages, 'CertificateFilename') && ~isempty(reglages.CertificateFilename)
         fixes{end+1} = ['--cacert ' citer(reglages.CertificateFilename)];
     end
+    % En double : dans une classe entière, une demi-seconde qui reste à
+    % attendre s'arrondit à zéro, et zéro veut dire sans limite.
     delai = [];
-    if isfield(reglages, 'Timeout'), delai = reglages.Timeout; end
+    if isfield(reglages, 'Timeout'), delai = double(reglages.Timeout); end
 
     % Le délai vaut pour la requête entière, redirections comprises.
     debut = tic;
@@ -131,9 +133,10 @@ end
 
 function reglages = garderEntetes(reglages, critere)
     if ~isfield(reglages, 'HeaderFields') || isempty(reglages.HeaderFields), return, end
-    noms = cellstr(reglages.HeaderFields(:, 1));
-    garde = cellfun(@(nom) critere(lower(strtrim(nom))), noms);
-    reglages.HeaderFields = reglages.HeaderFields(garde, :);
+    % Un tableau de chaînes, ou une cellule de textes ou de chaînes.
+    champs = reglages.HeaderFields;
+    garde = arrayfun(@(k) critere(lower(strtrim(char(champs{k, 1})))), 1:size(champs, 1));
+    reglages.HeaderFields = champs(garde, :);
 end
 
 function t = citer(t)
