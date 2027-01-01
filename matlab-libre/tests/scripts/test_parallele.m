@@ -310,6 +310,22 @@ end
 assert(numel(unique(tous)) == numel(tous) && all(tous > 0 & tous < 1), 'des tirages distincts');
 assert(rand == attendu(2), 'l''appelant garde sa suite');
 
+%% ------------------------------------------- ce que les ouvriers affichent
+% « all command-line output from the workers displays in the client Command
+% Window » (spmd) : rien ne paraissait. L'ordre des tours n'est pas attendu.
+texte = evalc(['parfor i = 1:6, fprintf(''tour %d\n'', i); end, ' ...
+               'spmd, disp(labindex * 10), end']);
+for i = 1:6
+    assert(numel(strfind(texte, sprintf('tour %d\n', i))) == 1, 'parfor affiche : %s', texte);
+end
+for i = 1:4
+    assert(~isempty(regexp(texte, sprintf('Worker %d:\\s+%d\\s', i, 10 * i), 'once')), ...
+           'spmd affiche : %s', texte);
+end
+texte = evalc(['try, parfor i = 1:2, disp(''avant''); error(''essai:tour'', ''arret''); end, ' ...
+               'catch err, disp(err.identifier), end']);
+assert(contains(texte, 'avant') && contains(texte, 'essai:tour'), 'avant une erreur : %s', texte);
+
 %% ----------------------------------- objets « handle » et containers.Map
 % « changes that you make to handle objects on the workers during loop
 % iterations are not automatically propagated back to the client » (Use

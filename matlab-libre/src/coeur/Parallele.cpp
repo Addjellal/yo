@@ -39,22 +39,77 @@ namespace matlibre {
 
 namespace {
 
+// Ce que les ouvriers écrivent pendant que l'appelant les attend : un texte
+// par itération, que le fil de l'appelant affiche dès qu'il arrive. Une
+// boucle longue se suit ainsi, et la sortie de l'appelant — la console, le
+// bureau, un evalc — n'est jamais écrite d'un autre fil.
+class JournalOuvriers {
+public:
+    explicit JournalOuvriers(Interpreteur& it) : it_(it) {}
+
+    // Du fil d'un ouvrier : ce qu'il a écrit depuis la dernière fois.
+    void deposer(std::ostringstream& sortie, std::ostringstream& erreurs,
+                 const std::string& entete = {}) {
+        std::string texte = sortie.str(), avis = erreurs.str();
+        if (texte.empty() && avis.empty()) return;
+        sortie.str({});
+        erreurs.str({});
+        if (!entete.empty() && !texte.empty()) texte = entete + texte;
+        const std::lock_guard<std::mutex> garde(verrou_);
+        textes_.emplace_back(std::move(texte), std::move(avis));
+        signal_.notify_one();
+    }
+    void finir() {
+        const std::lock_guard<std::mutex> garde(verrou_);
+        ++finis_;
+        signal_.notify_one();
+    }
+    // Du fil de l'appelant, jusqu'à ce que PARTIS ouvriers aient fini.
+    void suivre(int partis) {
+        std::unique_lock<std::mutex> garde(verrou_);
+        for (;;) {
+            signal_.wait(garde, [&] { return !textes_.empty() || finis_ == partis; });
+            if (textes_.empty()) return;
+            std::vector<std::pair<std::string, std::string>> recus;
+            recus.swap(textes_);
+            garde.unlock();
+            for (const auto& t : recus) {
+                it_.sortie() << t.first << std::flush;
+                it_.erreurSortie() << t.second << std::flush;
+            }
+            garde.lock();
+        }
+    }
+
+private:
+    Interpreteur& it_;
+    std::mutex verrou_;
+    std::condition_variable signal_;
+    std::vector<std::pair<std::string, std::string>> textes_;
+    int finis_ = 0;
+};
+
 // Un fil par travailleur, chacun avec une pile à sa mesure : un
 // interpréteur y tourne (sous macOS, un std::thread n'aurait que 512 Ko).
 // Si un fil ne part pas, ceux déjà partis, qui lisent TACHE et les
 // variables de l'appelant, finissent et sont joints avant que l'erreur ne
 // remonte : un fil qui tourne n'est jamais détruit.
-void lancerTravailleurs(int travailleurs, const std::function<void(int)>& tache) {
+void lancerTravailleurs(int travailleurs, JournalOuvriers& journal,
+                        const std::function<void(int)>& tache) {
     std::vector<FilPile> fils;
     fils.reserve((std::size_t)std::max(travailleurs, 0));
     std::string echec;
     for (int r = 0; r < travailleurs && echec.empty(); ++r) {
         try {
-            fils.emplace_back([&tache, r]() { tache(r); });
+            fils.emplace_back([&tache, &journal, r]() {
+                tache(r);
+                journal.finir();
+            });
         } catch (const std::exception& e) {
             echec = e.what();
         }
     }
+    journal.suivre((int)fils.size());
     for (auto& f : fils) f.joindre();
     if (!echec.empty())
         erreur("MatLibre:parallel:fil", "Unable to start a parallel worker (" + echec + ").");
@@ -625,8 +680,10 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     std::vector<ResultatTravailleur> resultats((std::size_t)travailleurs);
     std::atomic<std::size_t> prochaine{0};
 
+    JournalOuvriers journal(it);
     auto tache = [&](int rang) {
         ResultatTravailleur& sortie = resultats[(std::size_t)rang];
+        std::ostringstream texte, avis;
         try {
             Interpreteur ouvrier;
             ouvrier.installerBibliotheque();
@@ -635,8 +692,8 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             installerHote(ouvrier, hote);
             ouvrier.profil.couvrir(couverture, fichier);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
-            std::ostringstream muet;
-            ouvrier.definirSortie(&muet);
+            ouvrier.definirSortie(&texte);
+            ouvrier.definirErreurSortie(&avis);
             recevoir(ouvrier, recues, emballer(it, envoyees));
             // Chaque réduction démarre à son élément neutre : la valeur qui
             // précédait la boucle est réintégrée une seule fois, à la fin.
@@ -652,6 +709,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
                     ouvrier.ecrireVariable(nom, elementNeutre(plan.operateurReduction.at(nom)));
                 ouvrier.ecrireVariable(plan.variableBoucle, iterations[k]);
                 ouvrier.executerBloc(corps);
+                journal.deposer(texte, avis);
                 sortie.iterations.push_back(
                     envoyer(ouvrier, ordonnees, plan.tranches, k, iterations[k]));
             }
@@ -664,9 +722,10 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
         } catch (...) {
             sortie.erreur = "Unhandled error on a parallel worker.";
         }
+        journal.deposer(texte, avis);
     };
 
-    lancerTravailleurs(travailleurs, tache);
+    lancerTravailleurs(travailleurs, journal, tache);
 
     for (const auto& r : resultats)
         if (!r.erreur.empty())
@@ -793,7 +852,9 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
     const std::string fichier = couverture ? it.fichierDuCode() : std::string();
     std::vector<Envoi> sorties((std::size_t)travailleurs);
     std::vector<std::string> erreurs((std::size_t)travailleurs);
+    JournalOuvriers journal(it);
     auto tache = [&](int rang) {
+        std::ostringstream texte, avis;
         try {
             Interpreteur ouvrier;
             ouvrier.installerBibliotheque();
@@ -802,8 +863,8 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
             installerHote(ouvrier, hote);
             ouvrier.profil.couvrir(couverture, fichier);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
-            std::ostringstream muet;
-            ouvrier.definirSortie(&muet);
+            ouvrier.definirSortie(&texte);
+            ouvrier.definirErreurSortie(&avis);
             recevoir(ouvrier, diffusees, emballer(it, valeursDiffusees));
             ouvrier.ecrireVariable("labindex", Valeur::scalaire((double)rang + 1));
             ouvrier.ecrireVariable("numlabs", Valeur::scalaire((double)travailleurs));
@@ -814,8 +875,9 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
         } catch (const std::exception& e) {
             erreurs[(std::size_t)rang] = e.what();
         }
+        journal.deposer(texte, avis, "Worker " + std::to_string(rang + 1) + ":\n");
     };
-    lancerTravailleurs(travailleurs, tache);
+    lancerTravailleurs(travailleurs, journal, tache);
     for (const auto& e : erreurs)
         if (!e.empty()) erreur("MATLAB:spmd:workerError", e);
     std::map<std::string, Valeur> composites;
