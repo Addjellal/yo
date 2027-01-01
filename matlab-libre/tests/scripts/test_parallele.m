@@ -280,6 +280,36 @@ catch err
 end
 assert(~isempty(identifiant), 'parfeval : la limite de recursion remonte en erreur');
 
+%% --------------------------------------------------- nombres aléatoires
+% Chaque ouvrier tire les siens, et l'appelant garde sa suite : les quatre
+% ouvriers partaient de la graine 0 et rendaient 0.8147 chacun.
+rng(3);
+attendu = rand(1, 2);
+rng(3);
+premier = rand;
+tirages = zeros(1, 24);
+parfor i = 1:24
+    pause(0.002);
+    tirages(i) = rand;
+end
+encore = zeros(1, 24);
+parfor i = 1:24
+    encore(i) = rand;
+end
+spmd
+    tire = rand;
+end
+futurs = cell(1, 4);
+for k = 1:4
+    futurs{k} = parfeval(@rand, 1);
+end
+tous = [premier, tirages, encore, tire{:}];
+for k = 1:4
+    tous(end + 1) = fetchOutputs(futurs{k});
+end
+assert(numel(unique(tous)) == numel(tous) && all(tous > 0 & tous < 1), 'des tirages distincts');
+assert(rand == attendu(2), 'l''appelant garde sa suite');
+
 %% ----------------------------------- objets « handle » et containers.Map
 % « changes that you make to handle objects on the workers during loop
 % iterations are not automatically propagated back to the client » (Use

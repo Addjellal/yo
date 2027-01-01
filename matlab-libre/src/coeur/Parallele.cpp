@@ -15,9 +15,11 @@
 #include "matlibre/Transport.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <future>
@@ -25,6 +27,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <sstream>
 #include <thread>
 
@@ -479,6 +482,21 @@ void installerHote(Interpreteur& ouvrier, const std::shared_ptr<FonctionUtilisat
     if (!hote->voisines.empty()) ouvrier.porteeBase().fonction = hote;
 }
 
+// « the random numbers generated on each worker in a parfor loop are
+// different from each other and from the random numbers generated on the
+// client » (Control Random Number Streams on Workers), et une boucle refaite
+// en tire d'autres : chaque ouvrier part d'un état à lui, que remplit son
+// rang parmi tous ceux du programme. Un interpréteur neuf a sinon la graine 0.
+void semer(Interpreteur& ouvrier) {
+    static std::atomic<std::uint64_t> rangs{0};
+    const std::uint64_t rang = ++rangs;
+    std::seed_seq graine{0x6D61746Cu, (std::uint32_t)rang, (std::uint32_t)(rang >> 32)};
+    std::array<std::uint32_t, 625> etat{};
+    graine.generate(etat.begin(), etat.end() - 1);
+    etat[624] = 624;   // tous les mots sont à tirer
+    ouvrier.generateur.restaurer(etat);
+}
+
 // Ce qu'un ouvrier rend, emballé chez lui : NOMS dit à qui vont les valeurs.
 struct Envoi {
     std::size_t iteration = 0;
@@ -613,6 +631,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             Interpreteur ouvrier;
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
+            semer(ouvrier);
             installerHote(ouvrier, hote);
             ouvrier.profil.couvrir(couverture, fichier);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
@@ -779,6 +798,7 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
             Interpreteur ouvrier;
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
+            semer(ouvrier);
             installerHote(ouvrier, hote);
             ouvrier.profil.couvrir(couverture, fichier);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
@@ -951,6 +971,7 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
             if (lanceur) ouvrier.suivreDrapeau(lanceur);
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
+            semer(ouvrier);
             installerHote(ouvrier, hote);
             ouvrier.profil.couvrir(couverture);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
