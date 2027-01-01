@@ -17,7 +17,10 @@ namespace matlibre {
 Valeur produitMatrice(const Valeur& a, const Valeur& b);
 Valeur divisionGauche(const Valeur& a, const Valeur& b);   // a \ b
 Valeur divisionDroite(const Valeur& a, const Valeur& b);   // a / b
+// A^P : l'un des deux est un scalaire, l'autre une matrice carrée.
 Valeur puissanceMatrice(const Valeur& a, const Valeur& p);
+// Operations.cpp : par carrés successifs quand l'exposant est un entier réel.
+std::complex<double> puissanceComplexe(std::complex<double> base, std::complex<double> exposant);
 Valeur inverseMatrice(const Valeur& a);
 Valeur determinantMatrice(const Valeur& a);
 // « [R,p] = chol(A) » : si « defaut » est fourni, une matrice qui n'est

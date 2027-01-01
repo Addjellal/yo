@@ -42,6 +42,74 @@ R = [-1.2109937953090673+2.0385075805183054i, -2.9694939307802567+2.798934745629
      0.93297824854304662+0.98983131026008557i, 4.3300226342321735+9.9003050008819511i];
 assert(norm(E - R) < 1e-13);
 
+% s^A : « Base A is a scalar and exponent B is a square matrix » (page
+% « mpower »). L'exemple de la page, puis des valeurs de mpmath (40 chiffres),
+% que scipy.linalg.expm(log(2)*A) rend aussi.
+pres = @(X, R) norm(X - R, 'fro') <= 1e-12 * norm(R, 'fro');
+C = 2 ^ [0 1; 1 0];
+assert(pres(C, [1.25 0.75; 0.75 1.25]) && isreal(C), 'l''exemple de la page');
+assert(pres(mpower(2, [0 1; 1 0]), C));
+S = [2 -1 0; -1 3 1; 0 1 1];
+assert(pres(2 ^ S, [5.3269561050112887 -4.6184296360685464 -1.0877301094002803; ...
+                    -4.6184296360685464 11.033115850480115 3.5306995266682661; ...
+                    -1.0877301094002803 3.5306995266682661 2.8839866877433029]), 'symetrique');
+N = [1 2 0; 0 3 1; 1 0 -2];
+C = 2 ^ N;
+assert(isreal(C) && pres(C, ...
+    [2.2168041791786282 6.1002911829401851 0.97642048001015315; ...
+     0.48821024000507658 8.3170953621188133 1.5855148714548628; ...
+     0.60909439144470968 0.97642048001015315 0.38952100484449912]), 'non symetrique');
+[V, D] = eig(N);
+assert(pres(C, V * diag(2 .^ diag(D)) / V) && pres(C, expm(log(2) * N)));
+% Des valeurs propres complexes : exp(log(2)*[0 -1; 1 0]) est une rotation.
+C = 2 ^ [0 -1; 1 0];
+assert(isreal(C) && pres(C, [cos(log(2)) -sin(log(2)); sin(log(2)) cos(log(2))]));
+% Défectives : pas de base de vecteurs propres, V*2^D/V ne vaut rien.
+assert(pres(2 ^ [3 1; 0 3], 8 * [1 log(2); 0 1]), 'un bloc de Jordan');
+Def = [1 1 1; -1 3 1; 0 0 2];
+C = 2 ^ Def;
+assert(isreal(C) && pres(C, [1.2274112777602188 2.7725887222397812 2.7725887222397812; ...
+                             -2.7725887222397812 6.7725887222397812 2.7725887222397812; 0 0 4]));
+% Une base négative ou complexe, et les bases 0 et 1.
+R = [-1.409428248722003+0.97494835336427026i, -5.5955061928131855-5.0832585279987432i, ...
+     -0.91323588309548082-1.1700191999179993i; ...
+     -0.45661794154774041-0.58500959995899965i, -7.0049344415351885-4.108310174634473i, ...
+     -1.4278992717633715-0.78660046412237268i; ...
+     -0.51466338866789069+0.38341873579562662i, -0.91323588309548082-1.1700191999179993i, ...
+     0.13456191728166907-0.17530785402260959i];
+assert(pres((-2) ^ N, R), 'base negative');
+assert(pres((1+2i) ^ Def, expm(log(1+2i) * Def)), 'base complexe');
+assert(pres(2 ^ [1 1i; -1i 1], [2.5 1.5i; -1.5i 2.5]), 'hermitienne');
+assert(isequal(1 ^ N, eye(3)) && isequal(0 ^ [2 0; 0 0], [0 0; 0 1]));
+assert(isequal(size(2 ^ zeros(0, 0)), [0 0]) && all(all(isnan(2 ^ [NaN 1; 1 2]))));
+assert(isa(single(2) ^ [1 2; 3 4], 'single') && isa(single(-2) ^ [1 2; 3 4], 'single'));
+% Ni une matrice non carrée, ni deux matrices.
+mauvais = {@() 2 ^ [1 2 3], @() [1 2 3] ^ 2, @() [1 2; 3 4] ^ [1 2; 3 4]};
+for k = 1:numel(mauvais)
+    message = '';
+    try
+        mauvais{k}();
+    catch e
+        message = e.message;
+    end
+    assert(startsWith(message, 'Incorrect dimensions for raising a matrix to a power.'));
+end
+
+% A^p : un exposant complexe garde sa partie imaginaire, et une matrice
+% défective passe par la forme de Schur, comme le dit la page.
+assert(pres(Def ^ 0.5, [1.0606601717798213 0.35355339059327376 0.35355339059327376; ...
+                        -0.35355339059327376 1.7677669529663688 0.35355339059327376; ...
+                        0 0 1.414213562373095]) && isreal(Def ^ 0.5));
+assert(pres([4 1; 0 4] ^ 0.5, [2 0.25; 0 2]) && pres([-1 1; 0 -1] ^ 0.5, [1i -0.5i; 0 1i]));
+assert(pres([1 1; 0 1] ^ -2.5, [1 -2.5; 0 1]) && isequal([1 1; 0 1] ^ 1e7, [1 1e7; 0 1]));
+assert(pres(Def ^ (0.5+1i), ...
+    [1.2677149166574142+0.13378673358851929i, -0.17984682964350527+0.7698409692054457i, ...
+     -0.17984682964350527+0.7698409692054457i; ...
+     0.17984682964350527-0.7698409692054457i, 0.90802125737040364+1.6734686719994107i, ...
+     -0.17984682964350527+0.7698409692054457i; 0, 0, 1.0878680870139089+0.90362770279396499i]));
+assert(pres([2 1; 1 2] ^ 1i, [1+3^1i, 3^1i-1; 3^1i-1, 1+3^1i] / 2), 'symetrique, exposant 1i');
+assert(all(all(isnan([0 1; 0 0] ^ 0.5))), 'singuliere et defective');
+
 % Normes.
 assert(abs(norm([3 4]) - 5) < 1e-12);
 assert(abs(norm([1 2; 3 4], 'fro') - sqrt(30)) < 1e-12);

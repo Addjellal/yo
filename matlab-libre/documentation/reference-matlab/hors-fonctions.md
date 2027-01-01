@@ -930,6 +930,11 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   formes sans parenthèses ; MatLibre les accepte. Une transposition après
   une telle suite (`a^-b^c'`) n'est décrite nulle part : elle porte ici
   sur la dernière puissance, donc sur toute la suite.
+- **L'indexation enchaînée** : la page « Indexing into Function Call
+  Results » dit que `foo(arg)(2)` et `foo(arg){2}` ne sont pas acceptés,
+  seul `foo(arg).prop` l'étant ; MatLibre accepte les trois, et de même
+  `a'(1)`, dont la page ne parle pas. Un programme écrit ainsi ne
+  tournerait pas dans MATLAB.
 - **`run`** exécute aussi un fichier de fonction, sans argument, et ne
   figure pas dans la pile (`dbstack`, `MException.stack`), où le script,
   lui, a son cadre : la page n'en dit rien. Si le script change de dossier,
@@ -2781,6 +2786,13 @@ de MatLibre ne fait pas comme celle de MathWorks.
 - **Décomposition de Schur** : `schur` (formes réelle et complexe), `hess`
   et `sylvester` sont là, écrits à la main ; `ordschur` (réordonner la
   forme) et `qz` (la forme généralisée) manquent encore.
+- **Puissances de matrices** (`^`) : la page « mpower » dit que `s^A`
+  passe par les valeurs propres, sans parler d'une matrice défective, qui
+  n'a pas de base de vecteurs propres ; MatLibre calcule alors
+  `expm(log(s)*A)`, qui en est la définition. Choix d'ici, que la page ne
+  décrit pas : une matrice à la fois singulière et défective, élevée à une
+  puissance non entière, rend `NaN`, comme une matrice qui contient `NaN`
+  ou `Inf` ; et une matrice d'entiers rend un `double`.
 - **Matrices creuses** : elles existent, mais les factorisations creuses
   (`chol`, `lu`, `qr` creux) travaillent en dense, et `A\b` creux, au-delà
   de deux cents inconnues, est itératif — BiCGSTAB sans préconditionneur,

@@ -1775,41 +1775,213 @@ Valeur traceMatrice(const Valeur& a) {
     return si == 0 ? Valeur::scalaire(sr) : Valeur::complexe(sr, si);
 }
 
-Valeur puissanceMatrice(const Valeur& a, const Valeur& p) {
-    if (!a.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
-    if (!p.estScalaire())
-        erreur("MATLAB:mpower:notScalar", "Exponent must be a scalar.");
-    double e = p.scal();
-    int n = a.nlignes();
-    if (e == std::floor(e) && std::fabs(e) < 1e6) {
-        long long k = (long long)e;
-        bool inverse = k < 0;
-        if (inverse) k = -k;
-        Valeur r = Valeur::matrice(n, n);
-        for (int i = 0; i < n; ++i) r.re[(std::size_t)i + (std::size_t)i * n] = 1.0;
-        Valeur base = a;
-        while (k > 0) {
-            if (k & 1) r = produitMatrice(r, base);
-            base = produitMatrice(base, base);
-            k >>= 1;
+static double ecartMaximal(const Valeur& a);
+static Valeur identiteCarree(int n);
+
+// Le résultat en simple précision dès qu'un des opérandes l'est.
+static Valeur classePuissance(Valeur r, const Valeur& a, const Valeur& b) {
+    if (a.classe != Classe::Simple && b.classe != Classe::Simple) return r;
+    for (double& x : r.re) x = (double)(float)x;
+    for (double& x : r.im) x = (double)(float)x;
+    r.classe = Classe::Simple;
+    return r;
+}
+
+static bool estFinie(const Valeur& v) {
+    const auto fini = [](double x) { return std::isfinite(x); };
+    return std::all_of(v.re.begin(), v.re.end(), fini) &&
+           std::all_of(v.im.begin(), v.im.end(), fini);
+}
+
+static Valeur matriceNaN(int n) {
+    Valeur r = Valeur::matrice(n, n);
+    std::fill(r.re.begin(), r.re.end(), NAN);
+    return r;
+}
+
+static cplx scalaireComplexe(const Valeur& v) {
+    return cplx(v.scal(), v.im.empty() ? 0.0 : v.im[0]);
+}
+
+// b^e pour une valeur propre : réel tant que le résultat l'est.
+static cplx puissancePropre(cplx b, cplx e) {
+    if (b == cplx(0, 0)) {
+        if (e == cplx(0, 0)) return 1.0;
+        if (e.real() > 0) return 0.0;
+        return e.real() < 0 ? INFINITY : NAN;
+    }
+    if (b.imag() == 0 && b.real() > 0 && e.imag() == 0) return std::pow(b.real(), e.real());
+    return puissanceComplexe(b, e);
+}
+
+// V diag(z) / V ; les vecteurs propres d'une matrice hermitienne sont
+// orthonormés, et V' est leur inverse exacte.
+static Valeur recomposer(Valeur v, const std::vector<cplx>& z, bool unitaire) {
+    const Valeur droite = unitaire ? transposer(v, true) : v;
+    v.assurerImaginaire();
+    const std::size_t n = z.size();
+    for (std::size_t j = 0; j < n; ++j)
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::size_t k = i + j * n;
+            const double re = v.re[k], im = v.im[k];
+            v.re[k] = re * z[j].real() - (im == 0 ? 0.0 : im * z[j].imag());
+            v.im[k] = re * z[j].imag() + (im == 0 ? 0.0 : im * z[j].real());
         }
-        return inverse ? inverseMatrice(r) : r;
+    v.compacter();
+    return unitaire ? produitMatrice(v, droite) : divisionDroite(v, droite);
+}
+
+// Au-delà de ce conditionnement des vecteurs propres, la voie spectrale
+// perdrait plus de trois chiffres ; une matrice défective, qui n'a pas de
+// base de vecteurs propres, les perd tous.
+static const double CONDITION_SPECTRALE = 1e3;
+
+// s^B. « Base A is a scalar and exponent B is a square matrix. The
+// calculation uses an eigenvalue decomposition » (page « mpower »). Là où
+// elle ne vaut rien, s^B = expm(log(s)*B), que la page « expm » définit de
+// la même façon.
+static Valeur scalairePuissanceMatrice(const Valeur& s, const Valeur& b) {
+    const std::size_t n = (std::size_t)b.nlignes();
+    const cplx base = scalaireComplexe(s);
+    if (!estFinie(b)) return matriceNaN((int)n);
+    if (base == cplx(1, 0)) return identiteCarree((int)n);
+    Valeur v, d, r;
+    valeursPropres(b, d, &v);
+    const bool hermitienne = estHermitienne(b);
+    if (!hermitienne && std::isfinite(std::abs(base)) && base != cplx(0, 0) &&
+        !(conditionnement(v).scal() <= CONDITION_SPECTRALE)) {
+        const cplx l = std::log(base);
+        r = exponentielleMatrice(operationBinaire(
+            ".*", b, l.imag() == 0 ? Valeur::scalaire(l.real())
+                                   : Valeur::complexe(l.real(), l.imag())));
+    } else {
+        std::vector<cplx> z(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::size_t i = k + k * n;
+            z[k] = puissancePropre(base, cplx(d.re[i], d.im.empty() ? 0.0 : d.im[i]));
+        }
+        r = recomposer(v, z, hermitienne);
     }
-    // Exposant non entier : par diagonalisation.
-    Valeur V, D;
-    valeursPropres(a, D, &V);
-    int m = D.nlignes();
-    Valeur Dp = D;
-    Dp.assurerImaginaire();
-    for (int i = 0; i < m; ++i) {
-        std::size_t k = (std::size_t)i + (std::size_t)i * m;
-        cplx z = std::pow(cplx(D.re[k], D.im.empty() ? 0 : D.im[k]), cplx(e, 0));
-        Dp.re[k] = z.real();
-        Dp.im[k] = z.imag();
-    }
-    Valeur r = produitMatrice(produitMatrice(V, Dp), inverseMatrice(V));
+    // Une base positive et une matrice réelle donnent une matrice réelle :
+    // ce qui reste d'imaginaire vient des paires de valeurs conjuguées.
+    if (!b.estComplexe() && base.imag() == 0 && base.real() >= 0) r.im.clear();
     r.compacter();
     return r;
+}
+
+// A^k, k entier : par carrés successifs, comme le dit la page « mpower ».
+static Valeur matriceEntiere(const Valeur& a, double exposant) {
+    const int n = a.nlignes();
+    Valeur r = identiteCarree(n);
+    Valeur base = a;
+    for (long long k = (long long)std::fabs(exposant); k > 0; k >>= 1) {
+        if (k & 1) r = produitMatrice(r, base);
+        if (k > 1) base = produitMatrice(base, base);
+    }
+    return exposant < 0 ? inverseMatrice(r) : r;
+}
+
+// La racine carrée principale d'une matrice triangulaire supérieure.
+static void racineTriangulaire(Mat<cplx>& t) {
+    for (int j = 0; j < t.c; ++j) {
+        t(j, j) = std::sqrt(t(j, j));
+        for (int i = j - 1; i >= 0; --i) {
+            cplx somme = t(i, j);
+            for (int k = i + 1; k < j; ++k) somme -= t(i, k) * t(k, j);
+            t(i, j) = somme / (t(i, i) + t(j, j));
+        }
+    }
+}
+
+// A^p par la forme de Schur, pour une matrice défective et un exposant qui
+// n'est pas entier (page « mpower », et Higham et Lin, qu'elle cite) : des
+// racines carrées mènent T près de l'identité, où la série de (I - X)^p
+// converge vite, et autant de carrés en reviennent. Faux si A est
+// singulière ou si Schur n'a pas convergé.
+static bool puissanceSchur(const Valeur& a, cplx p, Valeur& r) {
+    Valeur u, ts;
+    if (!(std::fabs(p.real()) < 1e15)) return false;
+    if (!formeSchur(a, true, u, ts)) return false;
+    Mat<cplx> t = versComplexe(ts);
+    const int n = t.l;
+    double norme = 0;
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i <= j; ++i) norme = std::max(norme, std::abs(t(i, j)));
+    for (int i = 0; i < n; ++i) {
+        cplx& l = t(i, i);
+        if (std::abs(l) <= n * 2.220446049250313e-16 * norme) return false;
+        // Une valeur propre négative multiple se calcule de part et d'autre
+        // de la coupure ; ses racines doivent rester du même côté.
+        if (l.real() < 0 && std::fabs(l.imag()) < 1e-7 * std::abs(l)) l = l.real();
+    }
+    int racines = 0;
+    for (;; ++racines) {
+        double ecart = 0;
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i <= j; ++i) ecart += std::norm(t(i, j) - (i == j ? 1.0 : 0.0));
+        if (std::sqrt(ecart) <= 0.25) break;
+        if (racines == 100) return false;
+        racineTriangulaire(t);
+    }
+    const double entier = std::floor(p.real());
+    const cplx reste = p - entier;
+    Mat<cplx> x(n, n);
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < j; ++i) x(i, j) = -t(i, j);
+        x(j, j) = 1.0 - t(j, j);
+    }
+    const Valeur X = depuis(x);
+    Valeur somme = identiteCarree(n), terme = somme;
+    for (int k = 1; k < 60; ++k) {
+        const cplx c = (k - 1.0 - reste) / (double)k;
+        terme = operationBinaire(".*", produitMatrice(terme, X),
+                                 Valeur::complexe(c.real(), c.imag()));
+        somme = operationBinaire("+", somme, terme);
+        if (ecartMaximal(terme) < 1e-18) break;
+    }
+    for (int k = 0; k < racines; ++k) somme = produitMatrice(somme, somme);
+    r = produitMatrice(produitMatrice(u, somme), transposer(u, true));
+    if (entier != 0) r = produitMatrice(matriceEntiere(a, entier), r);
+    return true;
+}
+
+Valeur puissanceMatrice(const Valeur& a, const Valeur& p) {
+    const bool baseScalaire = a.estScalaire() && !p.estScalaire();
+    if (!(baseScalaire ? p.estCarree() : a.estCarree() && p.estScalaire()))
+        erreur("MATLAB:square",
+               "Incorrect dimensions for raising a matrix to a power. Check that the matrix is "
+               "square and the power is a scalar. To perform elementwise matrix powers, use "
+               "'.^'.");
+    if (baseScalaire) {
+        if (p.estVide()) return Valeur::matrice(0, 0);
+        return classePuissance(scalairePuissanceMatrice(a, p), a, p);
+    }
+    const cplx e = scalaireComplexe(p);
+    if (e.imag() == 0 && e.real() == std::floor(e.real()) && std::fabs(e.real()) < 1e15)
+        return classePuissance(matriceEntiere(a, e.real()), a, p);
+    const std::size_t n = (std::size_t)a.nlignes();
+    if (n == 0) return Valeur::matrice(0, 0);
+    if (!estFinie(a)) return classePuissance(matriceNaN((int)n), a, p);
+    Valeur v, d, r;
+    valeursPropres(a, d, &v);
+    std::vector<cplx> z(n);
+    // Une matrice réelle sans valeur propre négative a une puissance réelle.
+    bool reelle = !a.estComplexe() && e.imag() == 0;
+    for (std::size_t k = 0; k < n; ++k) {
+        const std::size_t i = k + k * n;
+        const cplx l(d.re[i], d.im.empty() ? 0.0 : d.im[i]);
+        reelle = reelle && !(l.imag() == 0 && l.real() < 0 && std::isfinite(e.real()));
+        z[k] = puissancePropre(l, e);
+    }
+    const bool hermitienne = estHermitienne(a);
+    const double condition = hermitienne ? 1.0 : conditionnement(v).scal();
+    if (condition <= CONDITION_SPECTRALE || !puissanceSchur(a, e, r)) {
+        // Singulière et défective : [0 1; 0 0] n'a pas de racine carrée.
+        r = condition < 1e12 ? recomposer(v, z, hermitienne) : matriceNaN((int)n);
+    }
+    if (reelle) r.im.clear();
+    r.compacter();
+    return classePuissance(r, a, p);
 }
 
 Valeur exponentielleMatrice(const Valeur& a) {
