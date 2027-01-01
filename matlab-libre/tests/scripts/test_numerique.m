@@ -184,6 +184,10 @@ assert(proche(sqrtm(M * blkdiag(paire, T) / M), R) && isreal(logm([-1 5; -5 -1])
 % Un exposant à grande partie imaginaire, sur une matrice défective.
 p = 0.5+300i;
 assert(norm([4 1; 0 4]^p - 4^p * [1 p/4; 0 1]) < 1e-10 * norm(4^p * [1 p/4; 0 1]));
+% La page « mpower » admet les entiers ; leur classe arrondissait log(2)*B.
+C = 2 ^ int32([3 1; 0 3]);
+assert(pres(C, [8 8*log(2); 0 8]) && isa(C, 'double') && pres(2^int8([3 1; 1 3]), [10 6; 6 10]));
+assert(pres(expm(int32([3 1; 0 3])), exp(3) * [1 1; 0 1]));
 
 % Les vecteurs propres d'une matrice défective en sont quand même, et deux
 % valeurs propres voisines d'une matrice normale gardent leur écart (le code

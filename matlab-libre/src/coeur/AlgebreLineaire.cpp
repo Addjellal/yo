@@ -2297,7 +2297,8 @@ Valeur puissanceMatrice(const Valeur& base, const Valeur& p) {
                "'.^'.");
     if (baseScalaire) {
         if (p.estVide()) return Valeur::matrice(0, 0);
-        return classeCommune(scalairePuissanceMatrice(base, p), base, p);
+        // La page « mpower » admet les entiers ; leur classe arrondirait log(s)*B.
+        return classeCommune(scalairePuissanceMatrice(base, versDouble(p)), base, p);
     }
     const Valeur a = versDouble(base);
     const cplx e = scalaireComplexe(p);
@@ -2336,8 +2337,9 @@ Valeur puissanceMatrice(const Valeur& base, const Valeur& p) {
     return classeCommune(r, base, p);
 }
 
-Valeur exponentielleMatrice(const Valeur& a) {
-    if (!a.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
+Valeur exponentielleMatrice(const Valeur& donnee) {
+    if (!donnee.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
+    const Valeur a = versDouble(donnee);
     int n = a.nlignes();
     // Mise à l'échelle et mise au carré, approximant de Padé (6,6).
     double normeMax = 0;
