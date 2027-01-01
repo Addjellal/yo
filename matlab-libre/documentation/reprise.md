@@ -844,8 +844,9 @@ Pour **la suite du clone**, coller ce message :
 > git worktree, en Release), sans avertissement, sur sa fusion avec
 > `main` ; la nuit lancée sur la branche, et verte ; la CI rapide verte.
 > Une PR qui remplit ces quatre conditions est prête : demande-moi alors
-> de la fusionner, en la nommant. Je t'autorise à changer un comportement visible quand la page de MathWorks citée le
-> montre (à noter dans `hors-fonctions.md`).
+> de la fusionner, en la nommant. Je t'autorise à changer un comportement
+> visible quand la page de MathWorks citée le montre (à noter dans
+> `hors-fonctions.md`).
 >
 > Répartis les tâches dans de nouvelles conversations, deux à la fois au
 > plus, chacune sur sa branche et sa PR, en donnant toujours le modèle
