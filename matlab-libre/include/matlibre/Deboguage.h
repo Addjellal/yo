@@ -7,9 +7,13 @@
 
 #include <chrono>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
+
+#include "matlibre/Couverture.h"
 
 namespace matlibre {
 
@@ -24,9 +28,14 @@ struct EntreeProfil {
     std::map<int, long long> lignes;  // ligne -> nombre de passages
 };
 
-// État du profileur, tenu par l'interpréteur.
+// État du profileur, tenu par l'interpréteur ; la mesure de couverture passe
+// par les mêmes crochets.
 struct Profil {
+    // Ce que les crochets testent : l'un des deux mesure. La couverture
+    // éteinte ne leur ajoute ainsi aucun test.
     bool actif = false;
+    bool chronometre = false;           // profile on
+    std::shared_ptr<Couverture> couverture;   // vide : rien à couvrir
     bool detailLignes = true;
     std::map<std::string, EntreeProfil> entrees;
     std::vector<std::pair<std::string, std::chrono::steady_clock::time_point>> pile;
@@ -40,6 +49,35 @@ struct Profil {
     void sortirAppel(const std::string& nom);
     void compterLigne(const std::string& fichier, int ligne);
     std::vector<EntreeProfil> classees() const;
+
+    // Une mesure de couverture : ses fichiers, et ce que leurs compteurs
+    // valaient à son début. Deux mesures qui s'emboîtent se les partagent.
+    struct Mesure {
+        std::vector<std::shared_ptr<Couverture::Fichier>> fichiers;
+        std::vector<std::vector<long long>> avant;
+    };
+    // Commence une mesure, et rend son numéro ; la finit, et rend dans AVANT
+    // ce qui a tourné depuis (rien si le numéro n'existe pas).
+    int ouvrirMesure(const std::vector<std::string>& chemins);
+    Mesure fermerMesure(int numero);
+
+    // Couvre les fichiers de C, ou plus rien. Un travailleur reçoit ainsi la
+    // mesure de celui qui le lance ; CORPS est le fichier du corps de boucle
+    // qu'il exécute hors de toute fonction.
+    void couvrir(std::shared_ptr<Couverture> c, const std::string& corps = std::string());
+    std::string fichierDuCorps;
+    void compterInstruction(const std::string& fichier, unsigned unite);
+    void compterFonction(const std::string& fichier, unsigned unite);
+
+private:
+    // Le fichier couvert de ce chemin, ou nul ; ceux qu'on a déjà cherchés.
+    Couverture::Fichier* fichierCouvert(const std::string& fichier);
+    void couvrirMesures();
+    std::map<int, Mesure> mesures_;
+    int prochaineMesure_ = 1;
+    std::unordered_map<std::string, Couverture::Fichier*> connus_;
+    std::string dernier_;
+    Couverture::Fichier* dernierFichier_ = nullptr;
 };
 
 // Point d'arrêt : un fichier et une ligne, éventuellement conditionnel.

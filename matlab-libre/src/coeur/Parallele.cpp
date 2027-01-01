@@ -430,6 +430,8 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
     auto hote = fonctionsDeLAppelant(it);
+    const auto couverture = it.profil.couverture;
+    const std::string fichier = couverture ? it.fichierDuCode() : std::string();
 
     // Les itérations se distribuent à la demande : un travailleur ne fait
     // pas une suite d'itérations contiguës. Une concaténation ou un produit
@@ -451,6 +453,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
             installerHote(ouvrier, hote);
+            ouvrier.profil.couvrir(couverture, fichier);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
@@ -593,6 +596,7 @@ std::vector<std::vector<Valeur>> appliquerEnParallele(
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
     auto hote = fonctionsDeLAppelant(it);
+    const auto couverture = it.profil.couverture;
     std::atomic<std::size_t> prochaine{0};
     std::vector<std::string> erreurs((std::size_t)travailleurs);
     auto tache = [&](int rang) {
@@ -601,6 +605,7 @@ std::vector<std::vector<Valeur>> appliquerEnParallele(
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
             installerHote(ouvrier, hote);
+            ouvrier.profil.couvrir(couverture);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
@@ -657,6 +662,8 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
     auto hote = fonctionsDeLAppelant(it);
+    const auto couverture = it.profil.couverture;
+    const std::string fichier = couverture ? it.fichierDuCode() : std::string();
     std::vector<std::map<std::string, Valeur>> sorties((std::size_t)travailleurs);
     std::vector<std::string> erreurs((std::size_t)travailleurs);
     auto tache = [&](int rang) {
@@ -665,6 +672,7 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
             installerHote(ouvrier, hote);
+            ouvrier.profil.couvrir(couverture, fichier);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);
@@ -784,10 +792,11 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
     std::string racine = it.racineToolbox();
     std::vector<std::string> chemins = it.chemin();
     auto hote = fonctionsDeLAppelant(it);
+    const auto couverture = it.profil.couverture;
     auto travail = std::make_shared<Travail>();
     auto promesse = std::make_shared<std::promise<std::vector<Valeur>>>();
     travail->resultat = promesse->get_future();
-    auto tache = [racine, chemins, hote, fonction, nargout, args, promesse, travail]() {
+    auto tache = [racine, chemins, hote, couverture, fonction, nargout, args, promesse, travail]() {
         if (travail->annule) {
             promesse->set_value({});
             return;
@@ -797,6 +806,7 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
             ouvrier.installerBibliotheque();
             ouvrier.definirRacineToolbox(racine);
             installerHote(ouvrier, hote);
+            ouvrier.profil.couvrir(couverture);
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             std::ostringstream muet;
             ouvrier.definirSortie(&muet);

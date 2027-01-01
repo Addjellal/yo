@@ -544,6 +544,7 @@ static Valeur executerConstructeur(Interpreteur& it, const std::shared_ptr<Fonct
     // ses instructions ecrasaient la ligne courante de l'appelant, et le
     // message d'erreur nommait la mauvaise.
     GardeCadre cadre(it, f->nom, f->fichier);
+    if (it.profil.actif) it.profil.compterFonction(f->fichier, f->unite);
     try {
         if (declarees) it.lierArguments(*f, args);
         it.executerBloc(f->corps);

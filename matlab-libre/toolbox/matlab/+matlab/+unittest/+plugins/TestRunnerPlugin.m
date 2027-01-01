@@ -4,7 +4,8 @@ classdef (Abstract) TestRunnerPlugin < handle & matlab.mixin.Heterogeneous
 %   d'une exécution. Ceux de MatLibre sont dans matlab.unittest.plugins :
 %   TestRunProgressPlugin, DiagnosticsOutputPlugin,
 %   DiagnosticsRecordingPlugin, LoggingPlugin, StopOnFailuresPlugin,
-%   FailOnWarningsPlugin, XMLPlugin, TAPPlugin, TestReportPlugin.
+%   FailOnWarningsPlugin, XMLPlugin, TAPPlugin, TestReportPlugin,
+%   CodeCoveragePlugin.
 %
 %   Le sien dérive de cette classe et surcharge, dans un bloc « methods
 %   (Access = protected) », les étapes qu'il lui faut. Chacune reçoit le

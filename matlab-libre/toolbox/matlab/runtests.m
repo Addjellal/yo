@@ -1,4 +1,4 @@
-function resultats = runtests(varargin)
+function [resultats, couverture] = runtests(varargin)
 %RUNTESTS Lance des tests et rend leurs résultats.
 %   RESULTATS = RUNTESTS lance les tests du dossier courant ;
 %   RUNTESTS(TESTS) ceux qu'on nomme : un dossier, un fichier, une classe
@@ -23,8 +23,15 @@ function resultats = runtests(varargin)
 %   niveau des messages de LOG à écrire (1). Strict=true fait échouer un
 %   test qui émet un avertissement ; Debug=true s'arrête à chaque échec,
 %   dans l'espace de travail du test, à l'invite « K>> » (DBCONT continue,
-%   DBQUIT abandonne). TESTRUNNER fait un lanceur à soi, avec d'autres
-%   greffons : rapports JUnit, TAP ou HTML.
+%   DBQUIT abandonne).
+%
+%   RUNTESTS(..., ReportCoverageFor=SOURCES) compte aussi ce que les tests
+%   font tourner de ces fichiers .m, ou de ceux de ces dossiers, et l'écrit
+%   dans un rapport HTML. [RESULTATS, COUVERTURE] = RUNTESTS(...) rend en
+%   outre cette mesure, un tableau de matlab.coverage.Result.
+%
+%   TESTRUNNER fait un lanceur à soi, avec d'autres
+%   greffons : rapports JUnit, TAP ou HTML, couverture.
 %
 %   L'exécution s'écrit comme dans MATLAB (« Running Classe », un point par
 %   test, « Done Classe »), avec le diagnostic de chaque échec et le
@@ -37,7 +44,7 @@ function resultats = runtests(varargin)
 %
 %   Voir aussi TESTSUITE, TESTRUNNER, MATLAB.UNITTEST.TESTCASE, MATLAB.UNITTEST.TESTRESULT.
     [cibles, options] = separerArguments(varargin);
-    [options, affichage, strict, pauses] = separerOptions(options);
+    [options, affichage, strict, pauses, sources] = separerOptions(options);
     suite = matlab.unittest.internal.decouvrir('auto', cibles, options{:});
     lanceur = matlab.unittest.TestRunner.withDefaultPlugins(affichage{:});
     if strict
@@ -46,15 +53,25 @@ function resultats = runtests(varargin)
     if pauses
         addPlugin(lanceur, matlab.unittest.plugins.StopOnFailuresPlugin);
     end
+    couverture = matlab.coverage.Result.empty(1, 0);
+    if ~isempty(sources)
+        mesure = matlab.unittest.plugins.codecoverage.CoverageResult;
+        formats = {matlab.unittest.plugins.codecoverage.CoverageReport, mesure};
+        addPlugin(lanceur, matlab.unittest.plugins.CodeCoveragePlugin.cadrePour(sources, formats));
+    end
     resultats = run(lanceur, suite);
+    if ~isempty(sources)
+        couverture = mesure.Result;
+    end
 end
 
-function [suite, affichage, strict, pauses] = separerOptions(options)
+function [suite, affichage, strict, pauses, sources] = separerOptions(options)
 % Les options du lanceur ; les autres sont celles de la suite.
     suite = {};
     affichage = {};
     strict = false;
     pauses = false;
+    sources = [];
     if mod(numel(options), 2) ~= 0
         error('MATLAB:InputParser:ParamMissingValue', 'Name-value arguments must come in pairs.');
     end
@@ -66,6 +83,8 @@ function [suite, affichage, strict, pauses] = separerOptions(options)
                 strict = logical(options{k + 1});
             case 'debug'
                 pauses = logical(options{k + 1});
+            case 'reportcoveragefor'
+                sources = options{k + 1};
             otherwise
                 suite = [suite, options(k:k + 1)]; %#ok<AGROW>
         end

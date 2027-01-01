@@ -569,6 +569,7 @@ public:
                        std::size_t k, const Valeur& v);
     std::size_t nomPointe(const std::string& nom, const std::vector<ElementAcces>& acces);
     std::string fichierExecute() const;
+    std::string fichierDuCode() const;
     // Un point d'arrêt ou un pas demandé tombe-t-il sur cette ligne ?
     bool arretDemande(int ligne);
     void surveillerErreur(ErreurMatlab& e);
@@ -660,6 +661,7 @@ private:
     // Le corps de suivreInstruction : celle-ci n'y ajoute que la
     // conversion d'un manque de mémoire en erreur MATLAB.
     Flux executerInstructionBrute(const NoeudPtr& n);
+    void couvrirUnite(const Noeud& n);
     bool finitBoucle(const NoeudPtr& corps, Flux& flux);
     static void leverFlux(Flux flux);
     // Le calcul direct d'une expression sur des doubles (Noeud::direct).

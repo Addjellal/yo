@@ -17,13 +17,83 @@ std::string nomCourt(const std::string& chemin) {
 }  // namespace
 
 void Profil::demarrer() {
-    actif = true;
+    actif = chronometre = true;
     pile.clear();
     tempsEnfants.clear();
     debut = 0.0;
 }
 
-void Profil::arreter() { actif = false; }
+void Profil::arreter() {
+    chronometre = false;
+    actif = couverture != nullptr;
+}
+
+void Profil::couvrir(std::shared_ptr<Couverture> c, const std::string& corps) {
+    couverture = std::move(c);
+    fichierDuCorps = corps;
+    connus_.clear();
+    dernier_.clear();
+    dernierFichier_ = nullptr;
+    actif = chronometre || couverture != nullptr;
+}
+
+void Profil::couvrirMesures() {
+    std::vector<std::shared_ptr<Couverture::Fichier>> tous;
+    for (const auto& kv : mesures_)
+        tous.insert(tous.end(), kv.second.fichiers.begin(), kv.second.fichiers.end());
+    couvrir(tous.empty() ? nullptr : std::make_shared<Couverture>(std::move(tous)));
+}
+
+int Profil::ouvrirMesure(const std::vector<std::string>& chemins) {
+    Mesure m;
+    for (const std::string& chemin : chemins) {
+        const std::string entier = Couverture::cheminEntier(chemin);
+        std::shared_ptr<Couverture::Fichier> f;
+        for (const auto& kv : mesures_)
+            for (const auto& g : kv.second.fichiers)
+                if (Couverture::cheminEntier(g->chemin) == entier) f = g;
+        if (!f) f = Couverture::relever(chemin);
+        std::vector<long long> avant(f->unites.size());
+        for (std::size_t k = 0; k < avant.size(); ++k) avant[k] = f->comptes[k];
+        m.fichiers.push_back(f);
+        m.avant.push_back(std::move(avant));
+    }
+    const int numero = prochaineMesure_++;
+    mesures_[numero] = std::move(m);
+    couvrirMesures();
+    return numero;
+}
+
+Profil::Mesure Profil::fermerMesure(int numero) {
+    auto p = mesures_.find(numero);
+    if (p == mesures_.end()) return {};
+    Mesure m = std::move(p->second);
+    mesures_.erase(p);
+    couvrirMesures();
+    for (std::size_t f = 0; f < m.fichiers.size(); ++f)
+        for (std::size_t k = 0; k < m.avant[f].size(); ++k)
+            m.avant[f][k] = m.fichiers[f]->comptes[k] - m.avant[f][k];
+    return m;
+}
+
+Couverture::Fichier* Profil::fichierCouvert(const std::string& fichier) {
+    if (!couverture || fichier.empty()) return nullptr;
+    if (fichier == dernier_) return dernierFichier_;
+    auto p = connus_.find(fichier);
+    if (p == connus_.end())
+        p = connus_.emplace(fichier, couverture->fichier(Couverture::cheminEntier(fichier)))
+                .first;
+    dernier_ = fichier;
+    return dernierFichier_ = p->second;
+}
+
+void Profil::compterInstruction(const std::string& fichier, unsigned unite) {
+    if (Couverture::Fichier* f = fichierCouvert(fichier)) f->compter(unite, false);
+}
+
+void Profil::compterFonction(const std::string& fichier, unsigned unite) {
+    if (Couverture::Fichier* f = fichierCouvert(fichier)) f->compter(unite, true);
+}
 
 void Profil::effacer() {
     entrees.clear();
@@ -32,13 +102,13 @@ void Profil::effacer() {
 }
 
 void Profil::entrerAppel(const std::string& nom) {
-    if (!actif) return;
+    if (!chronometre) return;
     pile.emplace_back(nom, std::chrono::steady_clock::now());
     tempsEnfants.push_back(0.0);
 }
 
 void Profil::sortirAppel(const std::string& nom) {
-    if (!actif || pile.empty()) return;
+    if (!chronometre || pile.empty()) return;
     auto fin = std::chrono::steady_clock::now();
     double total = std::chrono::duration<double>(fin - pile.back().second).count();
     double enfants = tempsEnfants.back();
@@ -53,7 +123,7 @@ void Profil::sortirAppel(const std::string& nom) {
 }
 
 void Profil::compterLigne(const std::string& fichier, int ligne) {
-    if (!actif || !detailLignes || ligne <= 0) return;
+    if (!chronometre || !detailLignes || ligne <= 0) return;
     std::string nom = nomCourt(fichier);
     if (nom.empty()) return;
     EntreeProfil& e = entrees[nom];

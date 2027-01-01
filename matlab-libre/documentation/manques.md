@@ -354,11 +354,35 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   `# SKIP` d'un test sauté en TAP ; la mise en page du rapport HTML ; un
   rapport JUnit ou HTML s'écrit aussi quand une assertion fatale arrête
   l'exécution ; `dbquit` rend le dossier et le chemin d'avant, sans passer
-  par les rangements des tests ni démonter les fixations. Manquent les rapports PDF, Word et de couverture
-  (`producingPDF`, `producingDOCX`, `CodeCoveragePlugin`,
-  `ReportCoverageFor`), `runInParallel` et `UseParallel`, les tests d'une
-  dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
+  par les rangements des tests ni démonter les fixations. Manquent les
+  rapports PDF et Word (`producingPDF`, `producingDOCX`), `runInParallel`
+  et `UseParallel`, les tests d'une dépendance (`DependsOn`), les exigences (`IncludingRequirements`), les
   artefacts, `QualifyingPlugin` et `QualificationContext`.
+- **Couverture du code** : `matlab.unittest.plugins.CodeCoveragePlugin`
+  (`forFile`, `forFolder`, `forNamespace`, `forPackage`, `Producing`), ses
+  formats (`matlab.unittest.plugins.codecoverage` : `CoverageReport`,
+  `CoberturaFormat`, `CoverageResult`), `matlab.coverage.Result`
+  (`coverageSummary`, `generateHTMLReport`, `generateCoberturaReport`, `+`)
+  et `ReportCoverageFor` de `runtests`, avec son second résultat. Une
+  instruction et une fonction comptent comme le dit la page « Types of Code
+  Coverage for MATLAB Source Code » : une instruction finie par une virgule,
+  un point-virgule ou un retour à la ligne, un mot clé et son expression,
+  `break`, `catch`, `continue`, `return` et `try`, mais ni `else`, `end`,
+  `otherwise`, ni les en-têtes de fonctions et de classes. Les niveaux
+  `decision`, `condition` et `mcdc`, que MATLAB réserve à MATLAB Test, ne se
+  mesurent pas, et sont refusés ; la propriété `Filter` n'est donc pas là.
+  Les pages ne disent pas, et c'est un choix d'ici : `global` et `persistent`
+  comptent, un bloc `arguments`, les valeurs par défaut des propriétés et le
+  corps d'une fonction anonyme non ; un `for` compte une fois par arrivée,
+  non par tour ; le texte d'un `eval` ne compte pas ; un script n'a pas de
+  fonction ; les noms des champs qui donnent la place d'une instruction
+  (`StartLine`, `StartColumn`, `EndLine`, `EndColumn`, `Name`), à côté
+  d'`ExecutionCount` ; un fichier qui ne s'analyse pas est laissé de côté
+  avec un avertissement ; `ReportCoverageFor` ne descend pas dans les
+  sous-dossiers, comme `forFolder` ; la mise en page du rapport HTML ; le
+  détail du fichier Cobertura, écrit selon sa DTD « coverage-04 », où une
+  ligne de plusieurs instructions porte les passages de la plus parcourue.
+  Seuls les fichiers `.m` se mesurent, ni `.mlx` ni `.mlapp`.
 - **Tests en fonctions, scripts à sections, paramètres**
   (`matlab.unittest`) : `functiontests(localfunctions)`, avec `setupOnce`,
   `setup`, `teardown`, `teardownOnce` et `TestData` (page

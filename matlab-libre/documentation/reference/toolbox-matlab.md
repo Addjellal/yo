@@ -9226,8 +9226,15 @@ RUNTESTS Lance des tests et rend leurs résultats.
   niveau des messages de LOG à écrire (1). Strict=true fait échouer un
   test qui émet un avertissement ; Debug=true s'arrête à chaque échec,
   dans l'espace de travail du test, à l'invite « K>> » (DBCONT continue,
-  DBQUIT abandonne). TESTRUNNER fait un lanceur à soi, avec d'autres
-  greffons : rapports JUnit, TAP ou HTML.
+  DBQUIT abandonne).
+
+  RUNTESTS(..., ReportCoverageFor=SOURCES) compte aussi ce que les tests
+  font tourner de ces fichiers .m, ou de ceux de ces dossiers, et l'écrit
+  dans un rapport HTML. [RESULTATS, COUVERTURE] = RUNTESTS(...) rend en
+  outre cette mesure, un tableau de matlab.coverage.Result.
+
+  TESTRUNNER fait un lanceur à soi, avec d'autres
+  greffons : rapports JUnit, TAP ou HTML, couverture.
 
   L'exécution s'écrit comme dans MATLAB (« Running Classe », un point par
   test, « Done Classe »), avec le diagnostic de chaque échec et le

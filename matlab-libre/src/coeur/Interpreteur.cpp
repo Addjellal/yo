@@ -47,7 +47,12 @@ static void propagerVoisines(
     if (!f) return;
     f->voisines.clear();
     for (const auto& kv : voisines) f->voisines[kv.first] = kv.second;
-    for (auto& kv : f->imbriquees) propagerVoisines(kv.second, voisines);
+    for (auto& kv : f->imbriquees) {
+        // Une imbriquée appelée d'ailleurs, par sa poignée, doit dire de quel
+        // fichier elle vient : MFILENAME y répondait par celui de l'appelant.
+        if (kv.second->fichier.empty()) kv.second->fichier = f->fichier;
+        propagerVoisines(kv.second, voisines);
+    }
 }
 
 // Les fonctions d'un fichier vivent ensemble : un groupe les possède, et
@@ -2143,7 +2148,10 @@ std::vector<Valeur> Interpreteur::executerFonction(
     GardePortee garde(*this, std::move(portee));   // seule à la tenir
     // Une méthode se nomme sans son fichier, celui de la classe.
     GardeCadre cadre(*this, f->nom, f->classeProprietaire.empty() ? f->fichier : std::string());
-    if (profil.actif) profil.entrerAppel(f->nom);
+    if (profil.actif) {
+        profil.entrerAppel(f->nom);
+        profil.compterFonction(f->fichier, f->unite);
+    }
     try {
         if (declarees) lierArguments(*f, args);
         try {
@@ -2830,6 +2838,19 @@ Interpreteur::Flux Interpreteur::suivreInstructionNue(const NoeudPtr& n) {
     }
 }
 
+// Le fichier du code en cours, vide pour le texte d'un « eval ». Le corps d'un
+// parfor tourne sur un travailleur hors de toute fonction.
+std::string Interpreteur::fichierDuCode() const {
+    if (cadres.size() != cadresDuTexte_) return fichierExecute();
+    return niveauExecution_ == 0 ? profil.fichierDuCorps : std::string();
+}
+
+// La couverture : une instruction, ou un « elseif », un « case », un « catch »
+// à l'intérieur de la sienne.
+void Interpreteur::couvrirUnite(const Noeud& n) {
+    if (profil.couverture && n.unite) profil.compterInstruction(fichierDuCode(), n.unite);
+}
+
 Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
     if (!n) return Flux::Suite;
     // Ctrl-C : un test de booléen atomique par instruction. C'est ce qui
@@ -2842,7 +2863,10 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
     const bool duFichier = cadres.size() != cadresDuTexte_ && n->ligne > 0;
     if (duFichier) cadres.back().ligne = n->ligne;
     // Profileur et débogueur : deux tests de booléen quand ils sont éteints.
-    if (profil.actif && duFichier) profil.compterLigne(fichierExecute(), n->ligne);
+    if (profil.actif) {
+        if (duFichier) profil.compterLigne(fichierExecute(), n->ligne);
+        couvrirUnite(*n);
+    }
     if ((debogueur.actif || debogueur.action != ActionDebogueur::Continuer) &&
         crochetArret && duFichier && !debogueur.enPause && arretDemande(n->ligne))
         arreterIci();
@@ -3064,6 +3088,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // bloc « else » quand le drapeau est levé.
             std::size_t nPaires = n->enfants.size() - (n->drapeau ? 1 : 0);
             for (std::size_t k = 0; k + 1 < nPaires; k += 2) {
+                if (k > 0 && profil.actif) couvrirUnite(*n->enfants[k]);
                 if (condition(n->enfants[k])) {
                     return suivreBloc(n->enfants[k + 1]);
                 }
@@ -3213,6 +3238,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // enfants[0] est le sujet, puis alternent cas et bloc.
             std::size_t nPaires = n->enfants.size() - (n->drapeau ? 1 : 0);
             for (std::size_t k = 1; k + 1 < nPaires; k += 2) {
+                if (profil.actif) couvrirUnite(*n->enfants[k]);
                 Valeur cas = evaluer(n->enfants[k]);
                 bool correspond = false;
                 if (cas.classe == Classe::Cellule) {
@@ -3252,6 +3278,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 // le « catch » ne commence.
                 executerNettoyages();
                 leverArretReporte();
+                if (profil.actif) couvrirUnite(*n->enfants[1]);
                 if (!n->texte.empty()) ecrireVariable(n->texte, err);
                 return suivreBloc(n->enfants[1]);
             }

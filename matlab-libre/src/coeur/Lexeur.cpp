@@ -123,7 +123,15 @@ std::vector<Jeton> Lexeur::analyser() {
         return false;
     };
 
+    std::size_t bornes = 0;   // combien de jetons ont leur fin
+    auto borner = [&]() {
+        if (jetons.size() == bornes) return;
+        bornes = jetons.size();
+        jetons.back().ligneFin = ligne_;
+        jetons.back().colonneFin = colonne_;
+    };
     while (i_ < src_.size()) {
+        borner();
         bool blanc = false;
         // --- blancs, continuations, commentaires ---
         for (;;) {
@@ -220,7 +228,8 @@ std::vector<Jeton> Lexeur::analyser() {
                 while (std::isdigit((unsigned char)actuel())) { s += actuel(); avancer(); }
             }
             if (actuel() == 'e' || actuel() == 'E' || actuel() == 'd' || actuel() == 'D') {
-                std::size_t sauve = i_;
+                const std::size_t sauve = i_;
+                const int colonne = colonne_;
                 std::string e;
                 e += 'e';
                 avancer();
@@ -230,6 +239,7 @@ std::vector<Jeton> Lexeur::analyser() {
                     s += e;
                 } else {
                     i_ = sauve;
+                    colonne_ = colonne;
                 }
             }
             j.genre = Genre::Nombre;
@@ -337,6 +347,7 @@ std::vector<Jeton> Lexeur::analyser() {
         jetons.push_back(j);
     }
 
+    borner();
     Jeton fin;
     fin.genre = Genre::Fin;
     fin.ligne = ligne_;
