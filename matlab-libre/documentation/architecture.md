@@ -23,7 +23,7 @@ des jetons, les jetons un arbre, l'arbre est parcouru.
        ├── FichierMat.cpp      le format MAT, lecture et écriture
        ├── Compression.cpp     DEFLATE, pour les MAT compressés
        ├── Suggestion.cpp      « Did you mean: » sur une faute de frappe
-       └── bibliotheque/       817 fonctions natives, par domaine
+       └── bibliotheque/       820 fonctions natives, par domaine
 ```
 
 ## Le type unique
@@ -65,6 +65,21 @@ cas demande un message ; le simulateur le calcule, puis lui rend la main.
 Un bloc nouveau s'écrit donc d'abord en langage MATLAB, et ne passe en
 C++ que s'il le mérite. Les deux calculs rendent les mêmes nombres au bit
 près : `test_simulink_natif` les compare sur tout le catalogue.
+
+Quand tous les blocs d'un modèle sont de ceux-là, la boucle du solveur se
+fait elle aussi en C++ (`SimulinkPas.cpp`), par pas entiers : les solveurs
+explicites à pas fixe (`ode1` à `ode8`), `ode45`, `ode23` et le pas
+variable sans état continu, avec le réglage du pas, les passages par zéro
+et les boucles algébriques. Elle ne fait jamais un pas à moitié : un bloc
+non natif, une valeur qui n'est plus finie, un pas au plancher, un arrêt
+demandé, et `V`, `Z` et `x` reviennent au début du pas, que
+`matlibre_sl_executer.m` refait avec ses messages. Les solveurs implicites
+et à pas multiples, les réseaux physiques, les intégrateurs à remise
+externe passent toujours par lui. Changer la boucle d'un côté demande de la
+changer de l'autre : `test_simulink_pas` compare les deux. La variable
+d'environnement `MATLIBRE_SL_BOUCLE`, à `0`, coupe cette boucle et laisse
+les blocs natifs : si un résultat change avec elle, la faute est dans
+`SimulinkPas.cpp`.
 
 ## Les deux ambiguïtés du langage
 

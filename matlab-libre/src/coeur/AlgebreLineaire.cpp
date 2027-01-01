@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 #include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
@@ -11,6 +12,8 @@
 namespace matlibre {
 
 using cplx = std::complex<double>;
+
+static const double PRECISION = 2.220446049250313e-16;
 
 // --------------------------------------------------------------- matrices
 
@@ -342,6 +345,15 @@ static Mat<T> multiplier(const Mat<T>& a, const Mat<T>& b) {
     return r;
 }
 
+// Le résultat en simple précision dès qu'un des opérandes l'est.
+static Valeur classeCommune(Valeur r, const Valeur& a, const Valeur& b) {
+    if (a.classe != Classe::Simple && b.classe != Classe::Simple) return r;
+    for (double& x : r.re) x = saturer(x, Classe::Simple);
+    for (double& x : r.im) x = saturer(x, Classe::Simple);
+    r.classe = Classe::Simple;
+    return r;
+}
+
 Valeur produitMatrice(const Valeur& a, const Valeur& b) {
     verifierMatrice2D(a, "A");
     verifierMatrice2D(b, "B");
@@ -355,18 +367,17 @@ Valeur produitMatrice(const Valeur& a, const Valeur& b) {
     if (a.estComplexe() || b.estComplexe()) {
         Mat<cplx> r;
         lapackProduit(versComplexe(a), versComplexe(b), r);
-        return depuis(r);
+        return classeCommune(depuis(r), a, b);
     }
     Mat<double> produit;
     lapackProduit(versReel(a), versReel(b), produit);
     Valeur r = depuis(produit);
 #else
     if (a.estComplexe() || b.estComplexe())
-        return depuis(multiplier(versComplexe(a), versComplexe(b)));
+        return classeCommune(depuis(multiplier(versComplexe(a), versComplexe(b))), a, b);
     Valeur r = depuis(multiplier(versReel(a), versReel(b)));
 #endif
-    if (a.classe == Classe::Simple || b.classe == Classe::Simple) r.classe = Classe::Simple;
-    return r;
+    return classeCommune(std::move(r), a, b);
 }
 
 // ------------------------------------------------------------------- LU
@@ -1278,8 +1289,10 @@ static bool qrValeursPropres(Mat<double> H, std::vector<cplx>& valeurs) {
         if (bas == haut - 1) {
             double a = H(haut - 1, haut - 1), b = H(haut - 1, haut);
             double c = H(haut, haut - 1), d = H(haut, haut);
-            double tr = a + d, det = a * d - b * c;
-            double disc = tr * tr / 4 - det;
+            // Non tr^2/4 - det, qui perd la moitié des chiffres de l'écart
+            // entre deux valeurs propres voisines.
+            double tr = a + d, ecart = (a - d) / 2;
+            double disc = ecart * ecart + b * c;
             if (disc >= 0) {
                 double r = std::sqrt(disc);
                 valeurs[(std::size_t)(haut - 1)] = cplx(tr / 2 + r, 0);
@@ -1581,14 +1594,25 @@ void valeursPropres(const Valeur& a, Valeur& valeurs, Valeur* vecteurs) {
         int signe;
         Mat<cplx> lu = M;
         luInterne(lu, perm, signe);
+        // Un pivot nul dit que MU est une valeur propre à l'arrondi près : il
+        // prend la taille d'un arrondi, et la direction cherchée domine aussitôt.
+        double taille = 0;
+        for (const cplx& e : M.a) taille = std::max(taille, std::abs(e));
+        for (int i = 0; i < n; ++i)
+            if (std::abs(lu(i, i)) < PRECISION * taille) lu(i, i) = PRECISION * taille;
         Mat<cplx> x(n, 1);
         for (int i = 0; i < n; ++i) x(i, 0) = cplx(1.0 / std::sqrt((double)n), 0);
+        double croissance = 0;
         for (int it = 0; it < 12; ++it) {
             Mat<cplx> y = resoudreLU(lu, perm, x);
             double norme = 0;
             for (int i = 0; i < n; ++i) norme += std::norm(y(i, 0));
             norme = std::sqrt(norme);
             if (!std::isfinite(norme) || norme == 0) break;
+            // Le résidu d'un vecteur est l'inverse de sa croissance. D'une
+            // matrice défective, les tours suivants peuvent la faire tomber.
+            if (norme < croissance / 10) break;
+            croissance = std::max(croissance, norme);
             for (int i = 0; i < n; ++i) y(i, 0) /= norme;
             x = y;
         }
@@ -1775,51 +1799,565 @@ Valeur traceMatrice(const Valeur& a) {
     return si == 0 ? Valeur::scalaire(sr) : Valeur::complexe(sr, si);
 }
 
-Valeur puissanceMatrice(const Valeur& a, const Valeur& p) {
-    if (!a.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
-    if (!p.estScalaire())
-        erreur("MATLAB:mpower:notScalar", "Exponent must be a scalar.");
-    double e = p.scal();
-    int n = a.nlignes();
-    if (e == std::floor(e) && std::fabs(e) < 1e6) {
-        long long k = (long long)e;
-        bool inverse = k < 0;
-        if (inverse) k = -k;
-        Valeur r = Valeur::matrice(n, n);
-        for (int i = 0; i < n; ++i) r.re[(std::size_t)i + (std::size_t)i * n] = 1.0;
-        Valeur base = a;
-        while (k > 0) {
-            if (k & 1) r = produitMatrice(r, base);
-            base = produitMatrice(base, base);
-            k >>= 1;
+static double ecartMaximal(const Valeur& a);
+static Valeur identiteCarree(int n);
+
+static bool estFinie(const Valeur& v) {
+    const auto fini = [](double x) { return std::isfinite(x); };
+    return std::all_of(v.re.begin(), v.re.end(), fini) &&
+           std::all_of(v.im.begin(), v.im.end(), fini);
+}
+
+static Valeur matriceNaN(int n) {
+    Valeur r = Valeur::matrice(n, n);
+    std::fill(r.re.begin(), r.re.end(), NAN);
+    return r;
+}
+
+// Ajouter 0.0 ôte le signe d'un zéro, qui changerait de côté une valeur négative.
+static cplx scalaireComplexe(const Valeur& v) {
+    return cplx(v.scal(), v.im.empty() ? 0.0 : v.im[0] + 0.0);
+}
+
+// Une valeur propre nulle sort du calcul à +-1e-16. Le signe moins n'y est que
+// de l'arrondi, et rendrait complexe la racine d'une covariance singulière.
+static bool nulleNegative(const cplx& l, double arrondi) {
+    return l.imag() == 0 && l.real() < 0 && -l.real() <= arrondi;
+}
+
+// b^e pour une valeur propre : réel tant que le résultat l'est.
+static cplx puissancePropre(cplx b, cplx e) {
+    if (b == cplx(0, 0)) {
+        if (e == cplx(0, 0)) return 1.0;
+        if (e.real() > 0) return 0.0;
+        return e.real() < 0 ? INFINITY : NAN;
+    }
+    if (b.imag() == 0 && b.real() > 0 && e.imag() == 0) return std::pow(b.real(), e.real());
+    return puissanceComplexe(b, e);
+}
+
+// V diag(z) / V ; les vecteurs propres d'une matrice hermitienne sont
+// orthonormés, et V' est leur inverse exacte.
+static Valeur recomposer(Valeur v, const std::vector<cplx>& z, bool unitaire) {
+    const Valeur droite = unitaire ? transposer(v, true) : v;
+    v.assurerImaginaire();
+    const std::size_t n = z.size();
+    for (std::size_t j = 0; j < n; ++j)
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::size_t k = i + j * n;
+            const double re = v.re[k], im = v.im[k];
+            v.re[k] = re * z[j].real() - (im == 0 ? 0.0 : im * z[j].imag());
+            v.im[k] = re * z[j].imag() + (im == 0 ? 0.0 : im * z[j].real());
         }
-        return inverse ? inverseMatrice(r) : r;
+    v.compacter();
+    return unitaire ? produitMatrice(v, droite) : divisionDroite(v, droite);
+}
+
+// Au-delà de ce conditionnement des vecteurs propres, la voie spectrale
+// perdrait plus de trois chiffres ; une matrice défective, qui n'a pas de
+// base de vecteurs propres, les perd tous.
+static const double CONDITION_SPECTRALE = 1e3;
+
+// s^B. « Base A is a scalar and exponent B is a square matrix. The
+// calculation uses an eigenvalue decomposition » (page « mpower »). Là où
+// elle ne vaut rien, s^B = expm(log(s)*B), que la page « expm » définit de
+// la même façon.
+static Valeur scalairePuissanceMatrice(const Valeur& s, const Valeur& b) {
+    const std::size_t n = (std::size_t)b.nlignes();
+    const cplx base = scalaireComplexe(s);
+    if (!estFinie(b)) return matriceNaN((int)n);
+    if (base == cplx(1, 0)) return identiteCarree((int)n);
+    Valeur v, d, r;
+    valeursPropres(b, d, &v);
+    const bool hermitienne = estHermitienne(b);
+    if (!hermitienne && std::isfinite(std::abs(base)) && base != cplx(0, 0) &&
+        !(conditionnement(v).scal() <= CONDITION_SPECTRALE)) {
+        const cplx l = std::log(base);
+        r = exponentielleMatrice(operationBinaire(
+            ".*", b, l.imag() == 0 ? Valeur::scalaire(l.real())
+                                   : Valeur::complexe(l.real(), l.imag())));
+    } else {
+        std::vector<cplx> z(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::size_t i = k + k * n;
+            z[k] = puissancePropre(base, cplx(d.re[i], d.im.empty() ? 0.0 : d.im[i]));
+        }
+        r = recomposer(v, z, hermitienne);
     }
-    // Exposant non entier : par diagonalisation.
-    Valeur V, D;
-    valeursPropres(a, D, &V);
-    int m = D.nlignes();
-    Valeur Dp = D;
-    Dp.assurerImaginaire();
-    for (int i = 0; i < m; ++i) {
-        std::size_t k = (std::size_t)i + (std::size_t)i * m;
-        cplx z = std::pow(cplx(D.re[k], D.im.empty() ? 0 : D.im[k]), cplx(e, 0));
-        Dp.re[k] = z.real();
-        Dp.im[k] = z.imag();
-    }
-    Valeur r = produitMatrice(produitMatrice(V, Dp), inverseMatrice(V));
+    // Une base positive et une matrice réelle donnent une matrice réelle :
+    // ce qui reste d'imaginaire vient des paires de valeurs conjuguées.
+    if (!b.estComplexe() && base.imag() == 0 && base.real() >= 0) r.im.clear();
     r.compacter();
     return r;
 }
 
-Valeur exponentielleMatrice(const Valeur& a) {
-    if (!a.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
+// A^k, k entier : par carrés successifs, comme le dit la page « mpower ».
+static Valeur matriceEntiere(const Valeur& a, double exposant) {
+    const int n = a.nlignes();
+    Valeur r = identiteCarree(n);
+    Valeur base = a;
+    for (long long k = (long long)std::fabs(exposant); k > 0; k >>= 1) {
+        if (k & 1) r = produitMatrice(r, base);
+        if (k > 1) base = produitMatrice(base, base);
+    }
+    return exposant < 0 ? inverseMatrice(r) : r;
+}
+
+// ------------------------------------------ racine, logarithme, puissance
+//
+// Les trois passent par la forme de Schur A = U*T*U' et par la racine carrée
+// d'une matrice triangulaire : Björck et Hammarling pour « sqrtm », Al-Mohy et
+// Higham pour « logm », Higham et Lin pour « mpower », que ces pages citent.
+//
+// Ils sont coupés le long de l'axe réel négatif, et l'arrondi y fait tomber
+// une valeur propre multiple de part et d'autre : -3, double, sort en
+// -3 +- 3e-8i. Ses deux moitiés prendraient alors des racines opposées, dont
+// la somme, presque nulle, divise. Chaque valeur propre garde donc ici sa
+// valeur, mais aussi le côté de la coupure où la prendre.
+
+// En deçà de trois chiffres justes, une racine ne dépend plus de la matrice
+// mais de ses arrondis.
+static const double SENSIBLE = 1e-3;
+
+struct SchurCoupe {
+    Mat<cplx> u, t;
+    // Les tours à ajouter au logarithme, 2i*pi chacun : 1 pour une valeur
+    // propre d'en dessous de l'axe prise comme si elle était au-dessus, -1
+    // pour l'inverse, 0 ailleurs.
+    std::vector<int> tour;
+    bool singuliere = false;
+    bool reelle = false;   // A est réelle, et n'a pas de valeur propre négative
+};
+
+static double normeFrobenius(const Mat<cplx>& m) {
+    double somme = 0;
+    for (const cplx& x : m.a) somme += std::norm(x);
+    return std::sqrt(somme);
+}
+
+// La racine carrée d'une matrice triangulaire supérieure.
+static Mat<cplx> racineTriangulaire(const Mat<cplx>& t, const std::vector<int>& tour) {
+    Mat<cplx> r = t;
+    for (int j = 0; j < t.l; ++j) {
+        const cplx racine = std::sqrt(t(j, j));
+        r(j, j) = tour[(std::size_t)j] ? -racine : racine;
+        for (int i = j - 1; i >= 0; --i) {
+            if (r(i, j) == cplx(0, 0)) continue;   // 0/0 : deux valeurs propres nulles
+            const cplx x = r(i, j) / (r(i, i) + r(j, j));
+            r(i, j) = x;
+            for (int k = 0; k < i; ++k) r(k, j) -= r(k, i) * x;
+        }
+    }
+    return r;
+}
+
+// D'une forme de Schur réelle, la forme complexe : chaque bloc 2x2 devient
+// triangulaire. Ses deux valeurs propres restent exactement conjuguées, et une
+// valeur propre réelle reste réelle, ce que le QR complexe ne garantit pas.
+static void triangulariser(Mat<cplx>& t, Mat<cplx>& u) {
+    const int n = t.l;
+    for (int m = n - 1; m > 0; --m) {
+        const double a = t(m, m).real(), b = t(m - 1, m).real(), c = t(m, m - 1).real();
+        if (c == 0) continue;
+        // [a b; c a] a pour vecteur propre (racine, c), racine^2 = b*c.
+        const cplx racine = std::sqrt(cplx(b * c, 0));
+        const double h = std::hypot(std::abs(racine), c);
+        const cplx x = racine / h;
+        const double y = c / h;
+        for (int j = m - 1; j < n; ++j) {
+            const cplx p = t(m - 1, j), q = t(m, j);
+            t(m - 1, j) = std::conj(x) * p + y * q;
+            t(m, j) = x * q - y * p;
+        }
+        const auto colonnes = [&](Mat<cplx>& z, int fin) {
+            for (int i = 0; i <= fin; ++i) {
+                const cplx p = z(i, m - 1), q = z(i, m);
+                z(i, m - 1) = x * p + y * q;
+                z(i, m) = std::conj(x) * q - y * p;
+            }
+        };
+        colonnes(t, m);
+        colonnes(u, n - 1);
+        t(m - 1, m - 1) = a + racine;
+        t(m, m) = a - racine;
+        t(m, m - 1) = 0;
+    }
+}
+
+// R*X + X*R = E, E étant d'abord dans X. Avec GROSSIR, E est choisie en chemin,
+// des nombres de module 1 qui font croître X.
+static void resoudreSylvester(const Mat<cplx>& r, Mat<cplx>& x, bool grossir) {
+    const int n = r.l;
+    for (int j = 0; j < n; ++j) {
+        for (int k = 0; k < j; ++k) {
+            const cplx f = r(k, j);
+            if (f == cplx(0, 0)) continue;
+            for (int i = 0; i < n; ++i) x(i, j) -= x(i, k) * f;
+        }
+        for (int i = n - 1; i >= 0; --i) {
+            if (grossir) x(i, j) += phase(x(i, j));
+            const cplx f = x(i, j) / (r(i, i) + r(j, j));
+            x(i, j) = f;
+            for (int k = 0; k < i; ++k) x(k, j) -= r(k, i) * f;
+        }
+    }
+}
+
+// L'équation adjointe, R'*Y + Y*R' = X.
+static void resoudreAdjointe(const Mat<cplx>& r, Mat<cplx>& y) {
+    const int n = r.l;
+    for (int j = n - 1; j >= 0; --j) {
+        for (int k = j + 1; k < n; ++k) {
+            const cplx f = std::conj(r(j, k));
+            if (f == cplx(0, 0)) continue;
+            for (int i = 0; i < n; ++i) y(i, j) -= y(i, k) * f;
+        }
+        for (int i = 0; i < n; ++i) {
+            cplx f = y(i, j);
+            for (int k = 0; k < i; ++k) f -= std::conj(r(k, i)) * y(k, j);
+            y(i, j) = f / std::conj(r(i, i) + r(j, j));
+        }
+    }
+}
+
+// La part de R, racine de T, qu'une erreur d'arrondi sur T peut changer : 1,
+// il n'en reste aucun chiffre juste. Au premier ordre, une erreur E la déplace
+// de X, avec R*X + X*R = E. L'erreur la plus nuisible s'approche par un tour de
+// la méthode de la puissance : le premier E venu, même bien choisi, peut ne
+// rien montrer du mal que fait un autre.
+static double sensibilite(const Mat<cplx>& t, const Mat<cplx>& r) {
+    Mat<cplx> x(t.l, t.l);
+    resoudreSylvester(r, x, true);
+    resoudreAdjointe(r, x);
+    const double norme = normeFrobenius(x);
+    if (!std::isfinite(norme)) return INFINITY;
+    for (cplx& z : x.a) z /= norme;
+    resoudreSylvester(r, x, false);
+    const double s =
+        t.l * PRECISION * normeFrobenius(x) * normeFrobenius(t) / normeFrobenius(r);
+    return std::isfinite(s) ? s : INFINITY;
+}
+
+// Les valeurs propres de partie réelle négative, réunies de proche en proche
+// quand deux d'entre elles sont à moins de ARRONDI l'une de l'autre, ou, en
+// relatif, à moins de ECART.
+static std::vector<int> grouper(const Mat<cplx>& t, double arrondi, double ecart) {
+    const int n = t.l;
+    std::vector<int> groupe((std::size_t)n);
+    for (int i = 0; i < n; ++i) groupe[(std::size_t)i] = i;
+    for (int i = 0; i < n; ++i) {
+        const cplx a = t(i, i);
+        if (a.real() >= 0) continue;
+        for (int j = 0; j < i; ++j) {
+            const cplx b = t(j, j);
+            const int g = groupe[(std::size_t)i], h = groupe[(std::size_t)j];
+            if (g != h && b.real() < 0 &&
+                std::abs(a - b) <= std::max(arrondi, ecart * std::max(std::abs(a), std::abs(b))))
+                std::replace(groupe.begin(), groupe.end(), g, h);
+        }
+    }
+    return groupe;
+}
+
+// Un groupe se prend d'un seul côté de la coupure, celui de sa moyenne, bien
+// plus sûre que chacun de ses membres. Par convention, -1 se prend au-dessus :
+// sa racine est 1i. TOLERANCE est ce que l'arrondi peut ôter à cette moyenne.
+static std::vector<int> cotes(const Mat<cplx>& t, const std::vector<int>& groupe,
+                              double tolerance, bool conjuguees) {
+    const std::size_t n = groupe.size();
+    std::vector<int> tour(n, 0);
+    for (std::size_t g = 0; g < n; ++g) {
+        double somme = 0, bas = INFINITY, haut = -INFINITY;
+        int membres = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const cplx l = t((int)i, (int)i);
+            if (groupe[i] != (int)g || l.real() >= 0) continue;
+            somme += l.imag();
+            bas = std::min(bas, l.imag());
+            haut = std::max(haut, l.imag());
+            ++membres;
+        }
+        if (membres == 0) continue;
+        // Celles d'une matrice réelle vont par paires conjuguées : un groupe à
+        // cheval est symétrique, et sa moyenne réelle.
+        const bool aCheval = bas < 0 && haut >= 0;
+        const bool dessus = (conjuguees && aCheval) || somme / membres >= -tolerance;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (groupe[i] != (int)g) continue;
+            const double im = t((int)i, (int)i).imag();
+            if (dessus && im < 0) tour[i] = 1;
+            if (aCheval && !dessus && im >= 0) tour[i] = -1;
+        }
+    }
+    return tour;
+}
+
+// La partie imaginaire moyenne des valeurs propres du groupe G, zéro pour un
+// numéro que personne ne porte.
+static double hauteurMoyenne(const Mat<cplx>& t, const std::vector<int>& groupe, int g) {
+    double somme = 0;
+    int membres = 0;
+    for (int i = 0; i < t.l; ++i) {
+        if (groupe[(std::size_t)i] != g || t(i, i).real() >= 0) continue;
+        somme += t(i, i).imag();
+        ++membres;
+    }
+    return membres ? somme / membres : 0.0;
+}
+
+// La norme du projecteur spectral P du groupe G : une erreur E sur T déplace la
+// moyenne de ses valeurs propres de norm(P)*norm(E) au plus. Les racines R et S
+// qui ne diffèrent que par le côté de ce groupe donnent P = (R - S)/R/2.
+static double normeProjecteur(const Mat<cplx>& t, const std::vector<int>& groupe, int g,
+                              std::vector<int> tour) {
+    const Mat<cplx> r = racineTriangulaire(t, tour);
+    for (std::size_t i = 0; i < tour.size(); ++i)
+        if (groupe[i] == g) tour[i] = tour[i] ? 0 : 1;
+    const Mat<cplx> s = racineTriangulaire(t, tour);
+    Mat<cplx> p(t.l, t.l);
+    for (int j = 0; j < t.l; ++j) {
+        for (int i = 0; i <= j; ++i) p(i, j) = r(i, j) - s(i, j);
+        for (int k = 0; k < j; ++k)
+            for (int i = 0; i <= k; ++i) p(i, j) -= p(i, k) * r(k, j);
+        for (int i = 0; i <= j; ++i) p(i, j) /= r(j, j);
+    }
+    const double norme = normeFrobenius(p) / 2;
+    return std::isfinite(norme) ? norme : 1.0;
+}
+
+// Le côté de chaque valeur propre. Tant que l'arrondi suffit à changer la
+// racine du tout au tout, c'est qu'il a séparé des valeurs propres que la
+// coupure ne devait pas séparer : on réunit les plus proches, puis de plus en
+// plus loin. Une paire conjuguée qui l'est pour de bon ne demande rien.
+static std::vector<int> choisirCotes(const Mat<cplx>& t, bool conjuguees) {
+    const std::size_t n = (std::size_t)t.l;
+    const double arrondi = (double)n * PRECISION * normeFrobenius(t), LOIN = 0.25;
+    const double tolerance = conjuguees ? 0.0 : arrondi;
+    std::vector<int> groupe = grouper(t, arrondi, 0.0);
+    std::vector<int> tour = cotes(t, groupe, tolerance, conjuguees);
+    const auto sensible = [&](const std::vector<int>& essai) {
+        return sensibilite(t, racineTriangulaire(t, essai));
+    };
+    double mesure = -1;
+    if (cotes(t, grouper(t, arrondi, LOIN), tolerance, conjuguees) != tour) {
+        const std::vector<int> depart = tour;
+        mesure = sensible(tour);
+        for (double ecart = 4 * PRECISION; mesure >= SENSIBLE && ecart <= LOIN; ecart *= 2) {
+            const std::vector<int> g = grouper(t, arrondi, ecart);
+            const std::vector<int> essai = cotes(t, g, tolerance, conjuguees);
+            if (essai == tour) continue;
+            const double m = sensible(essai);
+            if (m < mesure / 10) {
+                mesure = m;
+                tour = essai;
+                groupe = g;
+            }
+        }
+        // Un groupe réuni sans nécessité, parce qu'un autre demandait cet
+        // écart, reprend ses côtés.
+        for (std::size_t g = 0; g < n && tour != depart && mesure < SENSIBLE; ++g) {
+            std::vector<int> essai = tour;
+            for (std::size_t i = 0; i < n; ++i)
+                if (groupe[i] == (int)g) essai[i] = depart[i];
+            if (essai == tour || sensible(essai) >= SENSIBLE) continue;
+            tour = essai;
+            for (std::size_t i = 0; i < n; ++i)
+                if (groupe[i] == (int)g) groupe[i] = (int)i;
+        }
+    }
+    // Une valeur propre réelle d'une matrice complexe ne sort pas exactement
+    // réelle : si l'arrondi peut suffire à l'avoir mise sous l'axe, elle est
+    // dessus — à moins que cela ne la sépare d'une voisine presque confondue,
+    // signe que toutes deux sont bien dessous.
+    for (std::size_t g = 0; g < n && !conjuguees; ++g) {
+        const double dessous = -hauteurMoyenne(t, groupe, (int)g);
+        if (dessous <= arrondi || dessous > 1e8 * arrondi ||
+            dessous > arrondi * normeProjecteur(t, groupe, (int)g, tour))
+            continue;
+        std::vector<int> essai = tour;
+        for (std::size_t i = 0; i < n; ++i)
+            if (groupe[i] == (int)g) essai[i] = t((int)i, (int)i).imag() < 0 ? 1 : 0;
+        if (mesure < 0) mesure = sensible(tour);
+        if (sensible(essai) < std::max(SENSIBLE, 10 * mesure)) tour = essai;
+    }
+    return tour;
+}
+
+static bool estTriangulaire(const Valeur& a) {
+    const std::size_t n = (std::size_t)a.nlignes();
+    for (std::size_t j = 0; j < n; ++j)
+        for (std::size_t i = j + 1; i < n; ++i)
+            if (a.re[i + j * n] != 0 || (!a.im.empty() && a.im[i + j * n] != 0)) return false;
+    return true;
+}
+
+// Faux si le QR n'a pas convergé. Une matrice déjà triangulaire n'a pas
+// d'arrondi : ses valeurs propres sont ses données, et se prennent comme
+// celles d'un scalaire, (-1-1e-8i)^0.5 en dessous de la coupure.
+static bool schurCoupe(const Valeur& a, SchurCoupe& s) {
+    Valeur u, t;
+    const bool reelle = !a.estComplexe(), exacte = estTriangulaire(a);
+    const bool conjuguees = reelle && formeSchur(a, false, u, t);
+    if (!conjuguees && !formeSchur(a, true, u, t)) return false;
+    s.u = versComplexe(u);
+    s.t = versComplexe(t);
+    if (conjuguees) triangulariser(s.t, s.u);
+    const int n = s.t.l;
+    double norme = 0;
+    for (const cplx& x : s.t.a) norme = std::max(norme, std::abs(x));
+    for (int i = 0; i < n; ++i) {
+        cplx& l = s.t(i, i);
+        if (l.imag() == 0) l = l.real();   // sans le signe d'un zéro
+        const double arrondi = exacte ? 0.0 : n * PRECISION * norme;
+        if (conjuguees && nulleNegative(l, arrondi)) l = -l.real();
+        s.singuliere = s.singuliere || std::abs(l) <= arrondi;
+    }
+    s.tour = exacte ? std::vector<int>((std::size_t)n, 0) : choisirCotes(s.t, conjuguees);
+    s.reelle = reelle;
+    for (int i = 0; i < n; ++i) {
+        const cplx l = s.t(i, i);
+        if (l.real() < 0 && (l.imag() == 0 || s.tour[(std::size_t)i])) s.reelle = false;
+    }
+    return true;
+}
+
+// U*F*U', réelle si elle doit l'être.
+static Valeur quitterSchur(const SchurCoupe& s, const Valeur& f) {
+    const Valeur u = depuis(s.u);
+    Valeur r = produitMatrice(produitMatrice(u, f), transposer(u, true));
+    if (s.reelle) r.im.clear();
+    r.compacter();
+    return r;
+}
+
+// Le logarithme de T : des racines carrées jusqu'à approcher l'identité, où la
+// série converge vite, puis autant de doublements.
+static Valeur logarithmeTriangulaire(const SchurCoupe& s) {
+    const int n = s.t.l;
+    std::vector<int> tour = s.tour;
+    Mat<cplx> t = s.t;
+    int racines = 0;
+    for (; racines <= 100; ++racines) {
+        double ecart = 0;
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i <= j; ++i) ecart += std::norm(t(i, j) - (i == j ? 1.0 : 0.0));
+        if (std::sqrt(ecart) <= 0.25) break;
+        t = racineTriangulaire(t, tour);
+        std::fill(tour.begin(), tour.end(), 0);
+    }
+    if (racines > 100) return matriceNaN(n);   // une valeur propre nulle
+    // log(X) = 2 atanh((X-I)(X+I)^-1), développé en série impaire.
+    const Valeur X = depuis(t), I = identiteCarree(n);
+    const Valeur T = produitMatrice(operationBinaire("-", X, I),
+                                    inverseMatrice(operationBinaire("+", X, I)));
+    const Valeur T2 = produitMatrice(T, T);
+    Valeur somme = T, terme = T;
+    for (int k = 1; k < 60; ++k) {
+        terme = produitMatrice(terme, T2);
+        const Valeur ajout =
+            operationBinaire(".*", terme, Valeur::scalaire(1.0 / (2.0 * k + 1.0)));
+        somme = operationBinaire("+", somme, ajout);
+        if (ecartMaximal(ajout) < 1e-18) break;
+    }
+    Mat<cplx> l = versComplexe(somme);
+    for (cplx& x : l.a) x *= std::pow(2.0, racines + 1.0);
+    // La diagonale se connaît sans passer par la série.
+    for (int i = 0; i < n; ++i)
+        l(i, i) = std::log(s.t(i, i)) + cplx(0, 2 * M_PI * s.tour[(std::size_t)i]);
+    return depuis(l);
+}
+
+// A^-2.5 par inv(A^3)*A^0.5 perdrait ce que perd l'inverse d'un cube ; mieux
+// vaut exp(-2.5*log(A)), tant que l'exposant n'est pas trop grand.
+static const double PETIT_NEGATIF = -8;
+
+// A^p pour une matrice défective et un exposant qui n'est pas entier (page
+// « mpower ») : la partie entière de p par des produits, le reste par
+// exp(p*log(A)). La moyenne des logarithmes, souvent la valeur commune à tous,
+// se met à part : sans elle, un exposant à grande partie imaginaire ne
+// multiplie que ce qui fait la matrice défective.
+static bool puissanceSchur(const Valeur& a, cplx p, Valeur& r) {
+    SchurCoupe s;
+    if (!(std::abs(p) < 1e15) || !schurCoupe(a, s) || s.singuliere) return false;
+    const int n = s.t.l;
+    const double entier =
+        p.real() < 0 && p.real() > PETIT_NEGATIF ? 0.0 : std::floor(p.real());
+    const cplx reste = p - entier;
+    Mat<cplx> l = versComplexe(logarithmeTriangulaire(s));
+    cplx moyenne = 0;
+    for (int i = 0; i < n; ++i) moyenne += l(i, i) / (double)n;
+    for (int i = 0; i < n; ++i) l(i, i) -= moyenne;
+    for (cplx& x : l.a) x *= reste;
+    Mat<cplx> e = versComplexe(exponentielleMatrice(depuis(l)));
+    for (cplx& x : e.a) x *= std::exp(reste * moyenne);
+    s.reelle = s.reelle && p.imag() == 0;
+    r = quitterSchur(s, depuis(e));
+    if (entier != 0) r = produitMatrice(matriceEntiere(a, entier), r);
+    return estFinie(r);
+}
+
+Valeur puissanceMatrice(const Valeur& base, const Valeur& p) {
+    const bool baseScalaire = base.estScalaire() && !p.estScalaire();
+    if (!(baseScalaire ? p.estCarree() : base.estCarree() && p.estScalaire()))
+        erreur("MATLAB:square",
+               "Incorrect dimensions for raising a matrix to a power. Check that the matrix is "
+               "square and the power is a scalar. To perform elementwise matrix powers, use "
+               "'.^'.");
+    if (baseScalaire) {
+        if (p.estVide()) return Valeur::matrice(0, 0);
+        // La page « mpower » admet les entiers ; leur classe arrondirait log(s)*B.
+        return classeCommune(scalairePuissanceMatrice(base, versDouble(p)), base, p);
+    }
+    const Valeur a = versDouble(base);
+    const cplx e = scalaireComplexe(p);
+    if (e.imag() == 0 && e.real() == std::floor(e.real()) && std::fabs(e.real()) < 1e15)
+        return classeCommune(matriceEntiere(a, e.real()), base, p);
+    const std::size_t n = (std::size_t)a.nlignes();
+    if (n == 0) return Valeur::matrice(0, 0);
+    if (!estFinie(a)) return classeCommune(matriceNaN((int)n), base, p);
+    Valeur v, d, r;
+    valeursPropres(a, d, &v);
+    const bool hermitienne = estHermitienne(a);
+    const double condition = hermitienne ? 1.0 : conditionnement(v).scal();
+    if (condition <= CONDITION_SPECTRALE || !puissanceSchur(a, e, r)) {
+        // Singulière et défective : [0 1; 0 0] n'a pas de racine carrée.
+        if (!(condition < 1e12)) return classeCommune(matriceNaN((int)n), base, p);
+        // L'arrondi déplace une valeur propre de CONDITION fois sa taille au
+        // plus (Bauer et Fike) : si près de l'axe réel négatif, elle y est.
+        const double norme = hermitienne ? ecartMaximal(d) : ecartMaximal(a) * (double)n;
+        const double pres =
+            estTriangulaire(a) ? 0.0 : (double)n * PRECISION * condition * norme;
+        // Une matrice réelle sans valeur propre négative a une puissance réelle.
+        bool reelle = !a.estComplexe() && e.imag() == 0;
+        std::vector<cplx> z(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::size_t i = k + k * n;
+            cplx l(d.re[i], d.im.empty() ? 0.0 : d.im[i] + 0.0);
+            if (nulleNegative(l, pres)) l = -l.real();
+            z[k] = puissancePropre(l, e);
+            if (l.real() >= 0 || std::fabs(l.imag()) > pres) continue;
+            reelle = reelle && !std::isfinite(e.real());
+            if (l.imag() < 0) z[k] *= std::exp(e * cplx(0, 2 * M_PI));
+        }
+        r = recomposer(v, z, hermitienne);
+        if (reelle) r.im.clear();
+        r.compacter();
+    }
+    return classeCommune(r, base, p);
+}
+
+Valeur exponentielleMatrice(const Valeur& donnee) {
+    if (!donnee.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
+    const Valeur a = versDouble(donnee);
     int n = a.nlignes();
     // Mise à l'échelle et mise au carré, approximant de Padé (6,6).
     double normeMax = 0;
     for (int i = 0; i < n; ++i) {
         double s = 0;
-        for (int j = 0; j < n; ++j) s += std::fabs(a.re[(std::size_t)i + (std::size_t)j * n]);
+        for (int j = 0; j < n; ++j) {
+            const std::size_t k = (std::size_t)i + (std::size_t)j * n;
+            s += a.im.empty() ? std::fabs(a.re[k]) : std::hypot(a.re[k], a.im[k]);
+        }
         normeMax = std::max(normeMax, s);
     }
     int j = std::max(0, (int)std::ceil(std::log2(std::max(normeMax, 1e-300))) + 1);
@@ -1850,118 +2388,58 @@ static Valeur identiteCarree(int n) {
 static double ecartMaximal(const Valeur& a) {
     double e = 0;
     for (std::size_t i = 0; i < a.re.size(); ++i) {
-        double re = a.re[i];
-        double im = a.im.empty() ? 0.0 : a.im[i];
-        e = std::max(e, std::hypot(re, im));
+        const double x = a.im.empty() ? std::fabs(a.re[i]) : std::hypot(a.re[i], a.im[i]);
+        if (std::isnan(x)) return x;   // std::max l'oublierait
+        e = std::max(e, x);
     }
     return e;
 }
 
-// Racine carrée principale par l'itération de Denman et Beavers.
-//
-// La décomposition en éléments propres ne convient pas : une matrice
-// défective — dont une valeur propre est multiple sans autant de vecteurs
-// propres — n'a pas de base de vecteurs propres, et le produit V D V^-1
-// rend alors n'importe quoi. L'itération, elle, n'emploie que des
-// inversions, et converge quadratiquement pour toute matrice sans valeur
-// propre sur le demi-axe réel négatif.
-static Valeur racinePrincipale(const Valeur& a, bool& ok) {
-    int n = a.nlignes();
-    Valeur Y = a;
-    Valeur Z = identiteCarree(n);
-    ok = false;
-    for (int k = 0; k < 60; ++k) {
-        Valeur Ys = operationBinaire("+", Y, inverseMatrice(Z));
-        Valeur Zs = operationBinaire("+", Z, inverseMatrice(Y));
-        Y = operationBinaire(".*", Ys, Valeur::scalaire(0.5));
-        Z = operationBinaire(".*", Zs, Valeur::scalaire(0.5));
-        // Le critère d'arrêt : Y Z doit tendre vers l'identité.
-        Valeur ecart = operationBinaire("-", produitMatrice(Y, Z), identiteCarree(n));
-        if (ecartMaximal(ecart) < 1e-14) { ok = true; break; }
+// f(A) = V*diag(f(l))*V' pour une matrice symétrique ou hermitienne.
+static Valeur fonctionHermitienne(const Valeur& a, cplx (*f)(const cplx&)) {
+    Valeur v, d;
+    valeursPropres(a, d, &v);
+    const std::size_t n = (std::size_t)a.nlignes();
+    std::vector<cplx> z(n);
+    const double arrondi = estTriangulaire(a) ? 0.0 : (double)n * PRECISION * ecartMaximal(d);
+    for (std::size_t k = 0; k < n; ++k) {
+        const double l = d.re[k + k * n];
+        z[k] = f(nulleNegative(l, arrondi) ? -l : l);
     }
-    return Y;
+    return recomposer(v, z, true);
 }
 
-Valeur racineMatrice(const Valeur& a) {
-    if (!a.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
-    bool ok = false;
-    Valeur r = racinePrincipale(a, ok);
-    if (ok) {
-        r.compacter();
-        return r;
+Valeur racineMatrice(const Valeur& donnee) {
+    if (!donnee.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
+    if (donnee.estVide()) return Valeur::matrice(0, 0);
+    const Valeur a = versDouble(donnee);
+    Valeur r = matriceNaN(a.nlignes());
+    SchurCoupe s;
+    if (estFinie(a)) {
+        if (estHermitienne(a))
+            r = fonctionHermitienne(a, std::sqrt<double>);
+        else if (schurCoupe(a, s))
+            r = quitterSchur(s, depuis(racineTriangulaire(s.t, s.tour)));
     }
-    // L'itération n'a pas convergé — valeur propre sur le demi-axe réel
-    // négatif, ou matrice singulière : on retombe sur la voie spectrale,
-    // qui traite ces cas au prix de la précision sur les défectives.
-    return puissanceMatrice(a, Valeur::scalaire(0.5));
+    // [0 1; 0 0] n'a pas de racine carrée (page « sqrtm »).
+    if (!estFinie(r)) r = matriceNaN(a.nlignes());
+    return classeCommune(r, donnee, donnee);
 }
 
-Valeur logarithmeMatrice(const Valeur& a) {
-    if (!a.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
-    int n = a.nlignes();
-    // Mise à l'échelle inverse : on prend des racines carrées jusqu'à
-    // approcher l'identité, où la série du logarithme converge vite, puis
-    // on remultiplie par deux puissance le nombre de racines prises.
-    //
-    // Là encore, passer par les éléments propres serait faux sur une
-    // matrice défective : le logarithme d'un bloc de Jordan n'est pas
-    // diagonal, et la voie spectrale le rendait pourtant tel.
-    Valeur X = a;
-    int racines = 0;
-    bool utilisable = true;
-    for (; racines < 40; ++racines) {
-        double ecart = 0;
-        for (int i = 0; i < n; ++i)
-            for (int j = 0; j < n; ++j) {
-                std::size_t k = (std::size_t)i + (std::size_t)j * n;
-                double re = X.re[k] - (i == j ? 1.0 : 0.0);
-                double im = X.im.empty() ? 0.0 : X.im[k];
-                ecart += re * re + im * im;
-            }
-        if (std::sqrt(ecart) < 0.25) break;
-        bool ok = false;
-        Valeur suivant = racinePrincipale(X, ok);
-        if (!ok) { utilisable = false; break; }
-        X = suivant;
+Valeur logarithmeMatrice(const Valeur& donnee) {
+    if (!donnee.estCarree()) erreur("MATLAB:square", "Matrix must be square.");
+    if (donnee.estVide()) return Valeur::matrice(0, 0);
+    const Valeur a = versDouble(donnee);
+    Valeur r = matriceNaN(a.nlignes());
+    SchurCoupe s;
+    if (estFinie(a)) {
+        if (estHermitienne(a))
+            r = fonctionHermitienne(a, std::log<double>);
+        else if (schurCoupe(a, s))
+            r = quitterSchur(s, logarithmeTriangulaire(s));
     }
-    if (!utilisable || racines >= 40) {
-        // Voie spectrale de secours, pour ce que l'itération ne sait pas
-        // traiter : une valeur propre réelle négative, par exemple.
-        Valeur V, D;
-        valeursPropres(a, D, &V);
-        int m = D.nlignes();
-        Valeur Dl = D;
-        Dl.assurerImaginaire();
-        for (int i = 0; i < m; ++i) {
-            std::size_t k = (std::size_t)i + (std::size_t)i * m;
-            cplx z = std::log(cplx(D.re[k], D.im.empty() ? 0 : D.im[k]));
-            Dl.re[k] = z.real();
-            Dl.im[k] = z.imag();
-        }
-        Valeur r = produitMatrice(produitMatrice(V, Dl), inverseMatrice(V));
-        r.compacter();
-        return r;
-    }
-    // log(X) = 2 atanh((X-I)(X+I)^-1), développé en série impaire : elle
-    // converge d'autant plus vite que X est proche de l'identité, ce que
-    // les racines carrées ont assuré.
-    Valeur I = identiteCarree(n);
-    Valeur T = produitMatrice(operationBinaire("-", X, I),
-                              inverseMatrice(operationBinaire("+", X, I)));
-    Valeur T2 = produitMatrice(T, T);
-    Valeur somme = T;
-    Valeur terme = T;
-    for (int k = 1; k < 60; ++k) {
-        terme = produitMatrice(terme, T2);
-        double poids = 1.0 / (2.0 * k + 1.0);
-        Valeur ajout = operationBinaire(".*", terme, Valeur::scalaire(poids));
-        double norme = ecartMaximal(ajout);
-        somme = operationBinaire("+", somme, ajout);
-        if (norme < 1e-18) break;
-    }
-    Valeur r = operationBinaire(".*", somme,
-                                Valeur::scalaire(2.0 * std::pow(2.0, (double)racines)));
-    r.compacter();
+    // Une matrice singulière n'a pas de logarithme (page « logm »).
+    if (!estFinie(r)) r = matriceNaN(a.nlignes());
     return r;
 }
 
@@ -2094,17 +2572,15 @@ Mat<T> hessenbergAccumule(Mat<T>& A) {
             somme *= 2.0 / vn;
             for (int i = k; i < n; ++i) A(i, j) -= v[(std::size_t)(i - k)] * somme;
         }
-        for (int i = 0; i < n; ++i) {
-            T somme = T(0), sq = T(0);
+        for (Mat<T>* M : {&A, &Q}) {
+            std::vector<T> somme((std::size_t)n, T(0));
+            for (int j = k; j < n; ++j)
+                for (int i = 0; i < n; ++i)
+                    somme[(std::size_t)i] += (*M)(i, j) * v[(std::size_t)(j - k)];
+            for (T& x : somme) x *= 2.0 / vn;
             for (int j = k; j < n; ++j) {
-                somme += A(i, j) * v[(std::size_t)(j - k)];
-                sq += Q(i, j) * v[(std::size_t)(j - k)];
-            }
-            somme *= 2.0 / vn;
-            sq *= 2.0 / vn;
-            for (int j = k; j < n; ++j) {
-                A(i, j) -= somme * conjuger(v[(std::size_t)(j - k)]);
-                Q(i, j) -= sq * conjuger(v[(std::size_t)(j - k)]);
+                const T f = conjuger(v[(std::size_t)(j - k)]);
+                for (int i = 0; i < n; ++i) (*M)(i, j) -= somme[(std::size_t)i] * f;
             }
         }
         A(k, k - 1) = alpha;
@@ -2324,8 +2800,18 @@ bool schurComplexe(Mat<cplx>& H, Mat<cplx>& U) {
         for (int i = bas; i <= haut; ++i) H(i, i) -= mu;
         std::vector<double> cs;
         std::vector<cplx> sn;
-        for (int k = bas; k < haut; ++k) {
-            const cplx x = H(k, k), y = H(k + 1, k);
+        const auto tourner = [&](int k, int j) {
+            const double co = cs[(std::size_t)(k - bas)];
+            const cplx si = sn[(std::size_t)(k - bas)], h1 = H(k, j), h2 = H(k + 1, j);
+            H(k, j) = co * h1 + si * h2;
+            H(k + 1, j) = -std::conj(si) * h1 + co * h2;
+        };
+        // Colonne par colonne, dans l'ordre de la mémoire : chacune reçoit les
+        // rotations des précédentes, puis donne la sienne.
+        for (int j = bas; j < n; ++j) {
+            for (int k = bas; k < std::min(j, haut); ++k) tourner(k, j);
+            if (j >= haut) continue;
+            const cplx x = H(j, j), y = H(j + 1, j);
             const double nx = std::abs(x), ny = std::abs(y);
             const double r = std::hypot(nx, ny);
             double co;
@@ -2342,11 +2828,7 @@ bool schurComplexe(Mat<cplx>& H, Mat<cplx>& U) {
             }
             cs.push_back(co);
             sn.push_back(si);
-            for (int j = k; j < n; ++j) {
-                const cplx h1 = H(k, j), h2 = H(k + 1, j);
-                H(k, j) = co * h1 + si * h2;
-                H(k + 1, j) = -std::conj(si) * h1 + co * h2;
-            }
+            tourner(j, j);
         }
         for (int k = bas; k < haut; ++k) {
             const double co = cs[(std::size_t)(k - bas)];

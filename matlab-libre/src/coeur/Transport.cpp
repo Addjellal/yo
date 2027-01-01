@@ -12,15 +12,13 @@ namespace {
 
 class Emballeur {
 public:
-    Emballeur(Interpreteur& it, Colis& colis) : it_(it), colis_(colis) {}
-
     Valeur copier(const Valeur& v) {
         Valeur r = v;
-        for (auto& c : r.cellules) c = copier(c);
-        if (v.st) {
-            r.st = etat(v.st);
-            if (it_.estCarte(v)) carte((long long)v.champ("__id", 0).scal());
-        }
+        // Un nombre ou un texte de la cellule est déjà copié, son tampon
+        // partagé jusqu'à la première écriture.
+        for (auto& c : r.cellules)
+            if (c.st || c.fn || !c.cellules.empty()) c = copier(c);
+        if (v.st) r.st = etat(v.st);
         if (v.fn) r.fn = fonction(v.fn);
         return r;
     }
@@ -42,6 +40,10 @@ private:
             copies.reserve(kv.second.size());
             for (const auto& x : kv.second) copies.push_back(copier(x));
             r->champs[kv.first] = std::move(copies);
+        }
+        if (s->carte) {
+            r->carte = std::make_shared<CarteAssociative>(*s->carte);
+            for (auto& kv : r->carte->valeurs) kv.second = copier(kv.second);
         }
         return r;
     }
@@ -75,17 +77,6 @@ private:
         return r;
     }
 
-    void carte(long long id) {
-        if (colis_.cartes.count(id)) return;
-        auto ici = it_.cartes.find(id);
-        if (ici == it_.cartes.end()) return;
-        auto r = std::make_shared<CarteAssociative>(*ici->second);
-        colis_.cartes[id] = r;
-        for (auto& kv : r->valeurs) kv.second = copier(kv.second);
-    }
-
-    Interpreteur& it_;
-    Colis& colis_;
     std::unordered_map<const ChampsStructure*, std::shared_ptr<ChampsStructure>> etats_;
     std::unordered_map<const Fonction*, std::shared_ptr<Fonction>> fonctions_;
     std::unordered_map<const Portee*, std::shared_ptr<Portee>> portees_;
@@ -95,7 +86,8 @@ private:
 // une méthode delete de quoi l'appeler chez lui.
 class Deballeur {
 public:
-    Deballeur(Interpreteur& it, Colis& colis) : it_(it), colis_(colis) {}
+    Deballeur(Interpreteur& it, std::shared_ptr<const std::atomic<bool>> muets)
+        : it_(it), muets_(std::move(muets)) {}
 
     void installer(Valeur& v) {
         for (auto& c : v.cellules) installer(c);
@@ -105,9 +97,12 @@ public:
             if (deja != etats_.end()) {
                 v.st = deja->second;
             } else {
-                it_.veillerDestruction(v);
+                it_.veillerDestruction(v, muets_);
                 etats_[avant] = v.st;
-                if (it_.estCarte(v)) carte(v);
+                if (v.st->carte) {
+                    it_.inscrireCarte(v);
+                    for (auto& kv : v.st->carte->valeurs) installer(kv.second);
+                }
                 for (auto& kv : v.st->champs)
                     for (auto& x : kv.second) installer(x);
             }
@@ -131,32 +126,42 @@ private:
         }
     }
 
-    void carte(Valeur& v) {
-        auto ici = colis_.cartes.find((long long)v.champ("__id", 0).scal());
-        if (ici == colis_.cartes.end()) return;
-        for (auto& kv : ici->second->valeurs) installer(kv.second);
-        const Valeur chezLui = it_.creerCarte(ici->second);
-        v.st->champs["__id"] = chezLui.st->champs.at("__id");
-    }
-
     Interpreteur& it_;
-    Colis& colis_;
+    std::shared_ptr<const std::atomic<bool>> muets_;
     std::unordered_map<const ChampsStructure*, std::shared_ptr<ChampsStructure>> etats_;
     std::unordered_set<const void*> vus_;
 };
 
 }  // namespace
 
-Colis emballer(Interpreteur& expediteur, const std::vector<Valeur>& valeurs) {
+bool designeUnObjet(const Valeur& v) {
+    if (v.poigneeObjet) return true;
+    for (const auto& c : v.cellules)
+        if (designeUnObjet(c)) return true;
+    if (v.st)
+        for (const auto& kv : v.st->champs)
+            for (const auto& x : kv.second)
+                if (designeUnObjet(x)) return true;
+    if (!v.fn) return false;
+    // Une fonction imbriquée écrit dans les variables de son parent.
+    if (v.fn->porteeEnglobante) return true;
+    if (v.fn->capture)
+        for (const auto& kv : *v.fn->capture)
+            if (designeUnObjet(kv.second)) return true;
+    return false;
+}
+
+Colis emballer(const std::vector<Valeur>& valeurs) {
     Colis colis;
-    Emballeur e(expediteur, colis);
+    Emballeur e;
     colis.valeurs.reserve(valeurs.size());
     for (const auto& v : valeurs) colis.valeurs.push_back(e.copier(v));
     return colis;
 }
 
-std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis) {
-    Deballeur d(destinataire, colis);
+std::vector<Valeur> deballer(Interpreteur& destinataire, Colis colis,
+                             std::shared_ptr<const std::atomic<bool>> muets) {
+    Deballeur d(destinataire, std::move(muets));
     for (auto& v : colis.valeurs) d.installer(v);
     return std::move(colis.valeurs);
 }

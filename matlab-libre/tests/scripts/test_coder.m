@@ -51,6 +51,18 @@ catch e
 end
 assert(contains(essai, 'non-ASCII text ''été''') && contains(essai, 'Line 3'));
 
+% « A^2 » est un produit matriciel, « A.^2 » un carre par element : le
+% premier sort du sous-ensemble, et ne se traduit pas comme le second.
+essai = '';
+try
+    codegen('cgPuissance', '-args', {zeros(2, 2)}, '-report');
+catch e
+    essai = e.message;
+end
+assert(contains(essai, 'Line 3') && contains(essai, 'the power of a matrix'));
+r = codegen('cgPuissance', '-args', {0}, '-report');
+assert(contains(r.source, 'pow('));
+
 essai = false;
 try
     codegen('cgInconnu', '-args', {0}, '-report');
@@ -127,6 +139,26 @@ catch e
 end
 assert(essai);
 
+%% ------------------------------------------------- en syntaxe de commande
+% « codegen options fun -args inputs -nargout numOut » : tout arrive en texte,
+% et les exemples s'evaluent chez l'appelant.
+sortie = evalc('codegen cgDeuxSorties -args {zeros(1, 4)} -nargout 2 -report');
+assert(contains(sortie, 'double *s, double *m'), sortie);
+exempleCommande = {zeros(2, 2), zeros(2, 2)};
+codegen -config:lib -lang:c++ cgMatrice -args exempleCommande -report
+assert(contains(ans.source, 'const double A[4]') && contains(ans.entete, 'extern "C"')); %#ok<NOANS>
+codegen -function cgScalaire -args {int8(0)} -report
+assert(contains(ans.source, 'cgScalaire(int8_t x)'), ans.source); %#ok<NOANS>
+r = codegen('-config:exe', 'cgScalaire', '-args', {0}, '-report');
+assert(contains(r.source, 'int main('), r.source);
+essai = '';
+try
+    codegen -config:lib
+catch e
+    essai = e.identifier;
+end
+assert(strcmp(essai, 'coder:codegen:noFunction'));
+
 %% ------------------------------------------- compilation et exécution du C
 % Cette partie ne tourne que si un compilateur C est disponible. Le nom
 % n'est pas toujours « cc » : sous Windows, MinGW n'installe que gcc.
@@ -155,6 +187,7 @@ if ~isempty(compilateur)
                      '-nargout', 2, '-d', dossier);
     ignore = codegen('cgDivisionEntiere', '-args', {int16(0), int16(0), int32(0), int32(0)}, ...
                      '-nargout', 2, '-d', dossier);
+    ignore = codegen('cgPuissanceTransposee', '-args', {zeros(2, 2)}, '-d', dossier);
 
     lignesC = {
         '#include <stdio.h>'
@@ -175,6 +208,7 @@ if ~isempty(compilateur)
         '#include "cgUniteImaginaire.h"'
         '#include "cgMinMax.h"'
         '#include "cgDivisionEntiere.h"'
+        '#include "cgPuissanceTransposee.h"'
         'int main(void) {'
         '    double A[4] = {1, 3, 2, 4};'
         '    double B[4] = {5, 7, 6, 8};'
@@ -236,6 +270,8 @@ if ~isempty(compilateur)
         '        cgDivisionEntiere(7, 2, 100000, 100000, dy, &dz);'
         '        printf("%d %d %d %ld\n", dy[0], dy[1], dy[2], (long)dz);'
         '    }'
+        '    cgPuissanceTransposee(A, C);'
+        '    printf("%.10g %.10g %.10g %.10g\n", C[0], C[1], C[2], C[3]);'
         '    return 0;'
         '}'
         };
@@ -256,7 +292,7 @@ if ~isempty(compilateur)
                  'cgTableauSortie', 'cgSwitch', 'cgCollision', 'cgComplexe', ...
                  'cgComplexeParties', 'cgComplexeVecteur', 'cgComplexeConstruit', ...
                  'cgComplexeMatrice', 'cgComplexeRacine', 'cgUniteImaginaire', 'cgMinMax', ...
-                 'cgDivisionEntiere'};
+                 'cgDivisionEntiere', 'cgPuissanceTransposee'};
     sources = fichierPrincipal;
     for k = 1:numel(aCompiler)
         sources = [sources ' ' fullfile(dossier, [aCompiler{k} '.c'])];  %#ok<AGROW>
@@ -313,6 +349,8 @@ if ~isempty(compilateur)
     attendu{end + 1} = sprintf('%d %d %d %d %d %d %d %d', ey, ez);
     [dy, dz] = cgDivisionEntiere(int16(7), int16(2), int32(100000), int32(100000));
     attendu{end + 1} = sprintf('%d %d %d %d', dy, dz);
+    assert(isequal(cgPuissanceTransposee(A), [1 9; 4 16]));
+    attendu{end + 1} = sprintf('%.10g %.10g %.10g %.10g', cgPuissanceTransposee(A));
     for k = 1:numel(attendu)
         if ~strcmp(strtrim(lignes{k}), strtrim(attendu{k}))
             fprintf('ligne %d : C = « %s », MATLAB = « %s »\n', k, lignes{k}, attendu{k});

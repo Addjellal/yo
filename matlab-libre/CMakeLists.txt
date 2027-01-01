@@ -59,12 +59,12 @@ else()
 endif()
 
 # La pile des executables sous Windows : 2 Mo par defaut avec MinGW, 1 Mo
-# avec MSVC, quand la limite de recursion de MATLAB (400 appels, environ
-# 7 Ko de pile chacun en Release, bien plus en Debug) en demande davantage.
+# avec MSVC, quand la limite de recursion de MATLAB (500 appels, de 7 a
+# 29 Ko de pile chacun en Release, bien plus en Debug) en demande davantage.
 # 64 Mo de reserve, comme les fils de l'interpreteur (Pile.h) : de la
-# memoire reservee, engagee au fur et a mesure. Ailleurs, la pile du fil
-# principal est celle du systeme (ulimit -s), et exigerPile leve
-# MATLAB:recursionLimit avant qu'elle ne manque.
+# memoire reservee, engagee au fur et a mesure. Le programme de la ligne de
+# commande et les essais C++ creent leur fil a 64 Mo partout ; cette reserve
+# sert aux fils crees sans taille, dont celui du moteur du bureau.
 if(WIN32)
   if(MSVC)
     add_link_options(/STACK:67108864)
@@ -639,6 +639,14 @@ if(MATLIBRE_TESTS)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console/arrettest)
     set_tests_properties(console_arret_test PROPERTIES
       ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
+    # Ctrl+C rend la main pendant la boucle du solveur de Simulink, en C++, et
+    # la session continue.
+    add_test(NAME console_interruption
+             COMMAND sh -c "'$<TARGET_FILE:matlibre>' < interruption.m 2>/dev/null"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/console)
+    set_tests_properties(console_interruption PROPERTIES
+      ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox"
+      PASS_REGULAR_EXPRESSION "interrompue : avant, puis 1" TIMEOUT 300)
     # « diary » : les commandes tapees, sans l'invite, leur affichage et
     # leurs erreurs.
     add_test(NAME console_journal
@@ -679,8 +687,11 @@ if(MATLIBRE_TESTS)
              COMMAND matlibre --path ${CMAKE_CURRENT_SOURCE_DIR}/toolbox
                      --path ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts ${fichier}
              WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/essais/${nom})
-    set_tests_properties(langage_${nom} PROPERTIES
-      ENVIRONMENT "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox")
+    # MATLIBRE_ASSAINIR : test_recursion n'attend pas la meme profondeur sous
+    # un assainisseur, qui a ses propres bornes de pile (Pile.h).
+    set(environnement "MATLIBRE_TOOLBOX=${CMAKE_CURRENT_SOURCE_DIR}/toolbox"
+                      "MATLIBRE_ASSAINIR=${MATLIBRE_ASSAINIR}")
+    set_tests_properties(langage_${nom} PROPERTIES ENVIRONMENT "${environnement}")
     if(nom IN_LIST MATLIBRE_TESTS_LENTS)
       set_tests_properties(langage_${nom} PROPERTIES LABELS lent)
     endif()

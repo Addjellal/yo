@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <unordered_set>
 
@@ -153,16 +154,27 @@ static bool methodeDException(const std::string& nom) {
            nom == "getReport" || nom == "addCause";
 }
 
+// PROFONDEUR appels sont en cours, l'espace de base compris : la limite de
+// MATLAB d'abord, puis la pile du programme. Quand il n'en reste pas assez
+// pour un appel de plus (une limite relevée très haut, une petite pile, un
+// cadre grossi par un assainisseur), une erreur plutôt qu'un plantage.
+void Interpreteur::exigerProfondeur(std::size_t profondeur) const {
+    if (profondeur > (std::size_t)limiteRecursion) refuserRecursion();
+    exigerPile((int)profondeur);
+}
+
+void Interpreteur::refuserRecursion() const {
+    erreur("MATLAB:recursionLimit",
+           "Maximum recursion limit of " + std::to_string(limiteRecursion) +
+               " reached. Use set(0,'RecursionLimit',N) to change the limit.");
+}
+
 GardePortee::GardePortee(Interpreteur& i, std::shared_ptr<Portee> p) : it(i) {
     // Toute portée empilée — fonction, fonction anonyme, constructeur,
     // valeur par défaut, evalin — compte pour la limite de récursion, et
     // la pile du programme doit pouvoir la porter. Rien n'est empilé quand
     // l'erreur part : le destructeur, qui dépile, ne sera pas appelé.
-    if (it.piles_.size() > 400)
-        erreur("MATLAB:recursionLimit",
-               "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
-               "change the limit.");
-    exigerPile((int)it.piles_.size());
+    it.exigerProfondeur(it.piles_.size());
     it.piles_.push_back(std::move(p));
 }
 // Un objet onCleanup, ou une cellule, une structure, qui en contient un.
@@ -227,9 +239,11 @@ std::shared_ptr<void> Interpreteur::veillerNettoyage(const Valeur& tache) {
 
 void Destructeur::operator()(ChampsStructure*) {
     file->vivants.fetch_sub(1);
-    // Déjà supprimé par un « delete » explicite, ou plus personne pour
-    // l'appeler : l'état s'en va simplement, hors du verrou.
-    if (fond->suppression != ChampsStructure::Suppression::Non || file->fermee.load()) {
+    // Déjà supprimé par un « delete » explicite, plus personne pour
+    // l'appeler, ou une copie prêtée : l'état s'en va simplement, hors du
+    // verrou.
+    if (fond->suppression != ChampsStructure::Suppression::Non || file->fermee.load() ||
+        (muet && muet->load())) {
         fond.reset();
         return;
     }
@@ -244,7 +258,8 @@ void Destructeur::operator()(ChampsStructure*) {
     file->enAttente.store(true);
 }
 
-void Interpreteur::veillerDestruction(Valeur& objet) {
+void Interpreteur::veillerDestruction(Valeur& objet,
+                                      std::shared_ptr<const std::atomic<bool>> muet) {
     if (objet.classe != Classe::Objet || !objet.poigneeObjet || !objet.st) return;
     if (std::get_deleter<Destructeur>(objet.st)) return;
     auto def = classeDefinie(objet.nomObjet);
@@ -252,7 +267,8 @@ void Interpreteur::veillerDestruction(Valeur& objet) {
     ChampsStructure* etat = objet.st.get();
     nettoyages_->vivants.fetch_add(1);
     objet.st = std::shared_ptr<ChampsStructure>(
-        etat, Destructeur{nettoyages_, objet.st, objet.nomObjet, nettoyages_->rang.fetch_add(1)});
+        etat, Destructeur{nettoyages_, objet.st, objet.nomObjet, nettoyages_->rang.fetch_add(1),
+                          std::move(muet)});
 }
 
 // Une erreur dans un nettoyage n'empeche pas les autres — sinon le
@@ -369,9 +385,19 @@ Interpreteur::~Interpreteur() {
     // d'interpréteur pour l'exécuter, et une file qui les retiendrait les
     // retiendrait pour toujours, puisqu'ils la tiennent.
     std::vector<std::pair<unsigned long, Valeur>> perdues;
-    const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
-    nettoyages_->fermee.store(true);
-    perdues.swap(nettoyages_->taches);
+    {
+        const std::lock_guard<std::mutex> garde(nettoyages_->verrou);
+        nettoyages_->fermee.store(true);
+        perdues.swap(nettoyages_->taches);
+    }
+    // Une carte qui se contient, ou un objet qui y revient, se tient en vie
+    // lui-même : vider les tables défait ces boucles.
+    for (const auto& faible : cartes_)
+        if (const auto carte = faible.lock()) {
+            const auto valeurs = std::move(carte->valeurs);
+            carte->valeurs.clear();
+            carte->ordre.clear();
+        }
 }
 
 std::ostream& Interpreteur::sortie() {
@@ -426,15 +452,19 @@ std::shared_ptr<Portee> Interpreteur::trouverPortee(const Portee* brut) const {
 
 // Les noms qu'une expression cite : identificateurs, bases des accès,
 // jusque dans les fonctions anonymes qu'elle contient.
-void nomsCites(const NoeudPtr& n, std::unordered_set<std::string>& noms) {
-    if (!n) return;
-    if (n->type == TypeN::Ident) noms.insert(n->texte);
-    for (const auto& e : n->enfants) nomsCites(e, noms);
-    for (const auto& e : n->cibles) nomsCites(e, noms);
-    for (const auto& r : n->rangees)
-        for (const auto& e : r) nomsCites(e, noms);
-    for (const auto& a : n->acces)
-        for (const auto& e : a.args) nomsCites(e, noms);
+void nomsCites(const NoeudPtr& racine, std::unordered_set<std::string>& noms) {
+    // Le premier enfant se suit en boucle : une longue somme penche toute de
+    // ce côté.
+    for (const Noeud* n = racine.get(); n;
+         n = n->enfants.empty() ? nullptr : n->enfants[0].get()) {
+        if (n->type == TypeN::Ident) noms.insert(n->texte);
+        for (std::size_t k = 1; k < n->enfants.size(); ++k) nomsCites(n->enfants[k], noms);
+        for (const auto& e : n->cibles) nomsCites(e, noms);
+        for (const auto& r : n->rangees)
+            for (const auto& e : r) nomsCites(e, noms);
+        for (const auto& a : n->acces)
+            for (const auto& e : a.args) nomsCites(e, noms);
+    }
 }
 
 // Cherche une variable dans une portée, puis dans celles qui l'englobent :
@@ -1705,9 +1735,17 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
             }
         }
     }
-    auto uf = fonctionPrivee(nom);
-    if (!uf) uf = fonctionFichier(nom);
-    if (uf) {
+    if (auto privee = fonctionPrivee(nom)) {
+        f->genre = Fonction::Utilisateur;
+        f->utilisateur = privee;
+        return f;
+    }
+    // Un nom que tous voient : l'objet reçu en argument peut le surcharger.
+    // La poignée garde la classe où elle est écrite, qui peut appeler ses
+    // propres méthodes privées.
+    f->surchargeable = true;
+    if (p.fonction && classeAccesDe(*p.fonction)) f->contexte = p.fonction;
+    if (auto uf = fonctionFichier(nom)) {
         f->genre = Fonction::Utilisateur;
         f->utilisateur = uf;
         return f;
@@ -1718,21 +1756,17 @@ std::shared_ptr<Fonction> Interpreteur::resoudrePoignee(const std::string& nom) 
         f->native = it->second.fonction;
         return f;
     }
-    // « @Classe », « @paquet.Classe », « @Classe.methodeStatique » : la
-    // poignée d'un constructeur ou d'une méthode statique. Sans fonction
-    // native, l'appel passe par le nom.
-    const std::size_t point = nom.rfind('.');
-    if (classeDefinie(nom) ||
-        (point != std::string::npos && point > 0 && classeDefinie(nom.substr(0, point)) &&
-         classeDefinie(nom.substr(0, point))->estStatique(nom.substr(point + 1)))) {
-        f->genre = Fonction::Native;
-        return f;
-    }
     // Un fichier écrit sans que rien ne l'ait signalé : on relit le
     // dossier courant avant de conclure que le nom est inconnu.
     if (!courant_.fichiers.count(nom) && !fichierDossierCourant(nom, true).empty())
         return resoudrePoignee(nom);
-    erreurNomInconnu(nom);
+    // « @Classe », « @paquet.Classe », « @Classe.methodeStatique », mais
+    // aussi « @methode », que rien ne désigne avant qu'on lui donne un objet,
+    // et « @inconnue » : sans fonction native, l'appel passe par le nom.
+    // MATLAB crée la poignée d'un nom introuvable, et ne se plaint qu'à
+    // l'appel.
+    f->genre = Fonction::Native;
+    return f;
 }
 
 // Une native peut rendre toutes ses sorties sans regarder combien on en
@@ -1792,6 +1826,13 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
                 return appelerUtilisateur(voisine, args, nargout);
     }
     if (auto privee = fonctionPrivee(nom)) return appelerUtilisateur(privee, args, nargout);
+    return appelerVisible(nom, std::move(args), nargout);
+}
+
+// Ce qu'un nom désigne pour tous : ni les fonctions imbriquées, locales ou
+// privées de l'appelant, qu'une poignée écrite ailleurs ne voit pas.
+std::vector<Valeur> Interpreteur::appelerVisible(const std::string& nom,
+                                                 std::vector<Valeur> args, int nargout) {
     // Méthode d'un objet : dispatch sur la classe de l'argument dominant.
     // MATLAB retient le premier argument qui est un objet et dont la classe
     // définit la méthode ; « varfun(@sum, T) » atteint ainsi table.varfun.
@@ -1934,7 +1975,7 @@ std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Va
     // programme, par une fonction qui ne prévient pas — : on relit le
     // dossier courant avant de conclure que le nom est inconnu.
     if (!courant_.fichiers.count(nom) && !fichierDossierCourant(nom, true).empty())
-        return appeler(nom, std::move(args), nargout);
+        return appelerVisible(nom, std::move(args), nargout);
     erreurNomInconnu(nom);
 }
 
@@ -1946,22 +1987,28 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
         erreur("MATLAB:UndefinedFunction", "Value is not a function handle.");
     }
     const Fonction& f = *poignee.fn;
-    if (f.genre == Fonction::Native) {
-        if (!f.native) return appeler(f.nom, std::move(args), nargout);
-        // « cellfun(@double, ...) » doit atteindre la méthode double de la
-        // classe, comme « double(x) » l'atteint. Une poignée native saute
-        // sinon l'aiguillage : elle appelle directement le natif, qui ne
-        // sait pas convertir un objet. On repasse donc par appeler() dès
-        // qu'un argument est un objet dont la classe porte ce nom.
-        if (!f.nom.empty()) {
-            for (const auto& a : args) {
-                if (a.classe != Classe::Objet) continue;
-                auto def = classeDefinie(a.nomObjet);
-                if (def && def->methodes.count(f.nom))
-                    return appeler(f.nom, args, nargout);
-                break;  // le premier objet décide, comme dans appeler()
+    // « When a function handle is invoked with one or more arguments, MATLAB
+    // determines the dominant argument. If the dominant argument is an
+    // object, MATLAB determines if the object's class has a method which
+    // overloads the same name as the function handle's associated function »
+    // (page « Create Function Handle ») : « cellfun(@double, ...) » atteint
+    // la méthode double de la classe, et @f celle qui porte le nom de f.m.
+    if (f.surchargeable) {
+        for (const auto& a : args) {
+            if (a.classe != Classe::Objet) continue;
+            auto def = classeDefinie(a.nomObjet);
+            auto m = def ? def->methodes.find(f.nom) : decltype(def->methodes.end()){};
+            if (!def || m == def->methodes.end()) break;   // le premier objet décide
+            const FonctionUtilisateur& methode = *m->second;
+            if (f.contexte && methode.acces.genre != Visibilite::Publique) {
+                verifierAppel(methode, classeAccesDe(*f.contexte));
+                appelImplicite_ = true;
             }
+            return appelerVisible(f.nom, std::move(args), nargout);
         }
+    }
+    if (f.genre == Fonction::Native) {
+        if (!f.native) return appelerVisible(f.nom, std::move(args), nargout);
         rendreDensesPour(f.nom, args);
         auto r = f.native(*this, args, nargout);
         garderDemandees(r, nargout);
@@ -2059,15 +2106,9 @@ std::vector<Valeur> Interpreteur::executerFonction(
             return {};
         }
     }
-    if (piles_.size() > 400)
-        erreur("MATLAB:recursionLimit",
-               "Maximum recursion limit of 400 reached. Use set(0,'RecursionLimit',N) to "
-               "change the limit.");
-    // La pile du programme avant la limite de MATLAB : quand il n'en reste
-    // pas assez pour un appel de plus (une petite pile, un cadre grossi par
-    // un assainisseur), une erreur plutôt qu'un plantage. Un script, qui
-    // n'empile pas de portée, n'a que ce contrôle-ci.
-    exigerPile((int)piles_.size());
+    // Un script n'empile pas de portée : c'est la pile des appels qui le
+    // compte.
+    exigerProfondeur(std::max(piles_.size(), cadres.size() + 1));
     // Un script s'exécute dans l'espace de travail de l'appelant : les
     // variables qu'il crée y restent après lui. C'est ce qui distingue un
     // script d'une fonction, et ce qui fait qu'on peut écrire un fichier
@@ -2458,17 +2499,25 @@ std::vector<NoeudPtr> Interpreteur::ciblesChamp(const NoeudPtr& cible) {
 }
 
 // Vrai si tous les noms que N mentionne passent ADMIS.
-static bool tousLesNoms(const NoeudPtr& n, const std::function<bool(const std::string&)>& admis) {
-    if (!n) return true;
-    if (n->type == TypeN::Anonyme || n->type == TypeN::PoigneeNom) return false;
-    if (n->type == TypeN::Ident && !admis(n->texte)) return false;
+static bool tousLesNoms(const NoeudPtr& racine,
+                        const std::function<bool(const std::string&)>& admis) {
+    auto passe = [&](const NoeudPtr& e) { return tousLesNoms(e, admis); };
     auto tous = [&](const std::vector<NoeudPtr>& liste) {
-        return std::all_of(liste.begin(), liste.end(),
-                           [&](const NoeudPtr& e) { return tousLesNoms(e, admis); });
+        return std::all_of(liste.begin(), liste.end(), passe);
     };
-    return tous(n->enfants) && std::all_of(n->rangees.begin(), n->rangees.end(), tous) &&
-           std::all_of(n->acces.begin(), n->acces.end(),
-                       [&](const ElementAcces& e) { return tous(e.args); });
+    // le premier enfant en boucle : une longue somme penche toute de ce côté
+    for (const Noeud* n = racine.get(); n;
+         n = n->enfants.empty() ? nullptr : n->enfants[0].get()) {
+        if (n->type == TypeN::Anonyme || n->type == TypeN::PoigneeNom) return false;
+        if (n->type == TypeN::Ident && !admis(n->texte)) return false;
+        if (n->enfants.size() > 1 &&
+            !std::all_of(n->enfants.begin() + 1, n->enfants.end(), passe))
+            return false;
+        if (!std::all_of(n->rangees.begin(), n->rangees.end(), tous)) return false;
+        for (const ElementAcces& e : n->acces)
+            if (!tous(e.args)) return false;
+    }
+    return true;
 }
 
 // Vrai si « v... » dans un indice peut appeler du code : une poignée de
@@ -3104,13 +3153,18 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
         }
         case TypeN::TantQue: {
             Flux flux = Flux::Suite;
-            while (condition(n->enfants[0]))
+            while (condition(n->enfants[0])) {
+                // « while true, end » : un corps vide n'exécute aucune
+                // instruction, et Ctrl-C n'y trouvait rien à interrompre.
+                verifierInterruption();
                 if (finitBoucle(n->enfants[1], flux)) break;
+            }
             return flux;
         }
         case TypeN::FaireJusqua: {
             Flux flux = Flux::Suite;
             do {
+                verifierInterruption();
                 if (finitBoucle(n->enfants[0], flux)) break;
             } while (!condition(n->enfants[1]));
             return flux;
@@ -3122,6 +3176,9 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
             // vecteur demanderait ici seize gigaoctets — et le programme
             // se faisait tuer par le systeme avant meme d'entrer dans la
             // boucle.
+            // Sans aucun tour, la variable vaut [] : elle ne garde pas sa
+            // valeur d'avant (« loop indices are initialized to empty double
+            // even when the loop is not entered », MATLAB Answers 337980).
             // La plage parcourue ; ses opérandes, déjà évalués pour la voie
             // rapide, ne le sont pas une seconde fois.
             Valeur plage;
@@ -3144,6 +3201,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 PlageEntiere entiere;
                 if (scalairesReels && plageEntiere(d, p, f, entiere)) {
                     const std::string& nomBoucle = n->cibles[0]->texte;
+                    if (entiere.nombre <= 0) ecrireVariable(nomBoucle, Valeur::vide());
                     for (Int128 j = 0; j < entiere.nombre; ++j) {
                         verifierInterruption();
                         ecrireVariable(nomBoucle,
@@ -3168,6 +3226,7 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                         tours = (long long)std::floor((b - a) / pas + 1e-10) + 1;
                     if (tours < 0) tours = 0;
                     const std::string& nomBoucle = n->cibles[0]->texte;
+                    if (tours == 0) ecrireVariable(nomBoucle, Valeur::vide());
                     for (long long j = 0; j < tours; ++j) {
                         verifierInterruption();
                         if (!simple) {
@@ -3200,28 +3259,34 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                 lignes = plage.nlignes();
                 colonnes = (std::size_t)plage.ncolonnes();
             }
-            if (plage.nelem() == 0) return Flux::Suite;
+            if (plage.nelem() == 0) {
+                if (!n->drapeau && plage.estNumerique())
+                    affecter(n->cibles[0], Valeur::vide());
+                return Flux::Suite;
+            }
             // parfor : on tente le pool de travailleurs. Si le corps n'est
             // pas classable (variables ni en tranches ni réduites), on
             // retombe sur la boucle séquentielle, dont le résultat est le
             // même.
-            if (n->drapeau && lignes == 1 && n->cibles[0]->type == TypeN::Ident &&
-                plage.classe != Classe::Cellule && !plage.estStructure()) {
-                std::vector<Valeur> iterations;
-                iterations.reserve(colonnes);
-                for (std::size_t j = 0; j < colonnes; ++j)
-                    iterations.push_back(extraireElement(plage, j));
-                PlanParfor plan = analyserParfor(n, n->cibles[0]->texte, *this);
-                if (plan.utilisable &&
-                    executerParforParallele(*this, n, iterations, plan)) {
-                    // La variable de boucle garde sa dernière valeur, comme
-                    // après une boucle ordinaire.
-                    if (!iterations.empty())
+            std::optional<OuvrierSurPlace> surPlace;
+            std::vector<Valeur> iterations;
+            if (n->drapeau && n->cibles[0]->type == TypeN::Ident) {
+                const PlanParfor plan = analyserParfor(n, n->cibles[0]->texte, *this);
+                if (lignes == 1 && plage.classe != Classe::Cellule && !plage.estStructure()) {
+                    iterations.reserve(colonnes);
+                    for (std::size_t j = 0; j < colonnes; ++j)
+                        iterations.push_back(extraireElement(plage, j));
+                    if (executerParforParallele(*this, n, iterations, plan)) {
+                        // La variable de boucle garde sa dernière valeur,
+                        // comme après une boucle ordinaire.
                         ecrireVariable(n->cibles[0]->texte, iterations.back());
-                    return Flux::Suite;
+                        return Flux::Suite;
+                    }
                 }
+                surPlace.emplace(*this, plan);
             }
             for (std::size_t j = 0; j < colonnes; ++j) {
+                if (surPlace) surPlace->commencerTour();
                 Valeur iteration;
                 if (lignes == 1) {
                     iteration = extraireElement(plage, j);
@@ -3235,10 +3300,12 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
                                                Valeur::scalaire((double)j + 1)};
                     iteration = indexer(plage, idx, '(');
                 }
+                if (surPlace && iterations.size() == j) iterations.push_back(iteration);
                 affecter(n->cibles[0], iteration);
-                if (finitBoucle(n->enfants[1], flux)) return flux;
+                if (finitBoucle(n->enfants[1], flux)) break;
             }
-            return Flux::Suite;
+            if (surPlace) surPlace->reussir(iterations);
+            return flux;
         }
         case TypeN::Choix: {
             Valeur sujet = evaluer(n->enfants[0]);
@@ -3349,6 +3416,14 @@ Interpreteur::Flux Interpreteur::executerInstructionBrute(const NoeudPtr& n) {
 
 // ------------------------------------------------------------- évaluation
 
+// Ce qu'une expression rend, quand elle doit rendre quelque chose.
+static Valeur premiereSortie(std::vector<Valeur> r) {
+    if (r.empty())
+        erreur("MATLAB:emptyOutput",
+               "Too many output arguments: the expression produced no value.");
+    return std::move(r[0]);
+}
+
 Valeur Interpreteur::evaluer(const NoeudPtr& n) {
     // Chemin court pour les nœuds les plus fréquents : on évite d'allouer
     // le vecteur de sorties que réclame « evaluerMulti ». Dans une boucle
@@ -3377,19 +3452,13 @@ Valeur Interpreteur::evaluer(const NoeudPtr& n) {
                 if (reelDirect(*n, r, logique))
                     return logique ? Valeur::booleen(r != 0) : Valeur::scalaire(r);
             }
-            if (n->op == '&' || n->op == '|') return Valeur::booleen(condition(n));
-            if (op != "&&" && op != "||") {
-                Valeur a = evaluer(n->enfants[0]);
-                Valeur b = evaluer(n->enfants[1]);
-                if (a.classe != Classe::Objet && b.classe != Classe::Objet)
-                    return operationBinaire(op, a, b);
-                auto r = appliquerBinaire(op, a, b);
-                if (r.empty())
-                    erreur("MATLAB:emptyOutput",
-                           "Too many output arguments: the expression produced no value.");
-                return r[0];
-            }
-            break;
+            if (n->estLogiqueCourt()) return Valeur::booleen(condition(n));
+            if (n->chaine > CHAINE_LONGUE) return evaluerChaine(n);
+            Valeur a = evaluer(n->enfants[0]);
+            Valeur b = evaluer(n->enfants[1]);
+            if (a.classe != Classe::Objet && b.classe != Classe::Objet)
+                return operationBinaire(op, a, b);
+            return premiereSortie(appliquerBinaire(op, a, b));
         }
         case TypeN::Acces: {
             double r = 0;
@@ -3401,35 +3470,52 @@ Valeur Interpreteur::evaluer(const NoeudPtr& n) {
         case TypeN::OpUnaire: {
             Valeur a = evaluer(n->enfants[0]);
             if (a.classe != Classe::Objet) return operationUnaire(n->texte, a);
-            auto r = appliquerUnaire(n->texte, a);
-            if (r.empty())
-                erreur("MATLAB:emptyOutput",
-                       "Too many output arguments: the expression produced no value.");
-            return r[0];
+            return premiereSortie(appliquerUnaire(n->texte, a));
         }
-        case TypeN::OpPostfixe: {
-            Valeur a = evaluer(n->enfants[0]);
-            // Une classe peut définir transpose et ctranspose.
-            if (a.classe == Classe::Objet && !estCarte(a)) {
-                const char* methode = n->texte == "'" ? "ctranspose" : "transpose";
-                auto def = classeDe(a);
-                if (def && def->aMethode(methode)) {
-                    // comme tout opérateur, une méthode privée reste privée
-                    std::vector<Valeur> args = {a};
-                    auto r = appelerUtilisateur(def->methodes[methode], args, 1);
-                    if (!r.empty()) return r[0];
-                }
-            }
-            return transposer(a, n->texte == "'");
-        }
+        case TypeN::OpPostfixe:
+            if (n->chaine > CHAINE_LONGUE) return evaluerChaine(n);
+            return appliquerPostfixe(n->texte, evaluer(n->enfants[0]));
         default: break;
     }
-    auto r = evaluerMulti(n, 1);
-    if (r.empty()) {
-        erreur("MATLAB:emptyOutput",
-               "Too many output arguments: the expression produced no value.");
+    return premiereSortie(evaluerMulti(n, 1));
+}
+
+// « a + b + c + … », « a'.'… » : les opérateurs d'une longue chaîne, du
+// premier écrit au dernier, sans descendre l'arbre par récursion. L'ordre
+// des évaluations est le même : l'opérande de gauche, celui de droite,
+// l'opération.
+Valeur Interpreteur::evaluerChaine(const NoeudPtr& n) {
+    std::vector<const Noeud*> maillons;
+    Valeur a = evaluer(descendreChaine(n, maillons));
+    for (std::size_t k = maillons.size(); k-- > 0;) {
+        verifierInterruption();
+        const Noeud& m = *maillons[k];
+        if (m.type == TypeN::OpPostfixe) {
+            a = appliquerPostfixe(m.texte, a);
+            continue;
+        }
+        const Valeur b = evaluer(m.enfants[1]);
+        a = a.classe != Classe::Objet && b.classe != Classe::Objet
+                ? operationBinaire(m.texte, a, b)
+                : premiereSortie(appliquerBinaire(m.texte, a, b));
     }
-    return r[0];
+    return a;
+}
+
+// « x' » et « x.' » : une classe peut définir ctranspose et transpose.
+Valeur Interpreteur::appliquerPostfixe(const std::string& op, const Valeur& a) {
+    const bool conjuguee = op == "'";
+    if (a.classe == Classe::Objet && !estCarte(a)) {
+        const char* methode = conjuguee ? "ctranspose" : "transpose";
+        auto def = classeDe(a);
+        if (def && def->aMethode(methode)) {
+            // comme tout opérateur, une méthode privée reste privée
+            std::vector<Valeur> args = {a};
+            auto r = appelerUtilisateur(def->methodes[methode], args, 1);
+            if (!r.empty()) return r[0];
+        }
+    }
+    return transposer(a, conjuguee);
 }
 
 // Un opérateur appliqué à des opérandes déjà évalués : la méthode de la
@@ -3667,6 +3753,15 @@ bool Interpreteur::reelDirect(const Noeud& n, double& r, bool& logique) const {
 
 // Ce que vaut l'expression d'un « if » ou d'un « while ».
 bool Interpreteur::condition(const NoeudPtr& n) {
+    if (n->chaine > CHAINE_LONGUE && n->estLogiqueCourt()) {
+        // « a && b && c || … » en boucle : ce qui est à gauche décide, à
+        // chaque opérateur, si celui de droite s'évalue.
+        std::vector<const Noeud*> maillons;
+        bool r = condition(descendreChaine(n, maillons));
+        for (std::size_t k = maillons.size(); k-- > 0;)
+            if (r == (maillons[k]->op == '&')) r = condition(maillons[k]->enfants[1]);
+        return r;
+    }
     if (n->op == '&' && n->type == TypeN::OpBinaire)
         return condition(n->enfants[0]) && condition(n->enfants[1]);
     if (n->op == '|' && n->type == TypeN::OpBinaire)
@@ -4014,7 +4109,12 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                 if (base.classe == Classe::Objet) {
                     auto def = classeDefinie(base.nomObjet);
                     if (def && !base.aChamp(nom) && def->methodes.count(nom)) {
-                        std::vector<Valeur> args = {base};
+                        // « You can also invoke static methods using an instance
+                        // of the class » (page « Static Methods ») : l'objet
+                        // dit la classe, il n'est pas un argument.
+                        const bool statique = def->estStatique(nom);
+                        std::vector<Valeur> args;
+                        if (!statique) args.push_back(base);
                         if (dernier || n->acces[k + 1].genre != '(') {
                             auto r = appelerUtilisateur(def->methodes[nom], args,
                                                         dernier ? (nargout < 0 ? 1 : nargout) : 1);
@@ -4024,9 +4124,10 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                         auto extra = evaluerListe(n->acces[k + 1].args);
                         for (auto& x : extra) args.push_back(x);
                         auto noms = nomsDesVariables(n->acces[k + 1].args);
-                        noms.insert(noms.begin(), k == 0 && baseNoeud->type == TypeN::Ident
-                                                      ? baseNoeud->texte
-                                                      : std::string());
+                        if (!statique)
+                            noms.insert(noms.begin(), k == 0 && baseNoeud->type == TypeN::Ident
+                                                          ? baseNoeud->texte
+                                                          : std::string());
                         poserNomsArguments(std::move(noms));
                         auto r = appelerUtilisateur(
                             def->methodes[nom], args,
@@ -4106,6 +4207,9 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
 }
 
 std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
+    // « f(f(f(…))) », « [1,[1,[1,…]]] » : 256 niveaux d'emboîtement, ce que
+    // permet l'analyseur, prennent plus d'un mégaoctet.
+    exigerPile((int)piles_.size());
     switch (n->type) {
         case TypeN::Nombre: {
             if (n->constante) return {*n->constante};
@@ -4173,40 +4277,16 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
         }
         case TypeN::DeuxPointsSeul: return {Valeur::texte(":")};
         case TypeN::OpBinaire: {
-            const std::string& op = n->texte;
-            if (op == "&&") {
-                Valeur a = evaluer(n->enfants[0]);
-                if (!a.vrai()) return {Valeur::booleen(false)};
-                return {Valeur::booleen(evaluer(n->enfants[1]).vrai())};
-            }
-            if (op == "||") {
-                Valeur a = evaluer(n->enfants[0]);
-                if (a.vrai()) return {Valeur::booleen(true)};
-                return {Valeur::booleen(evaluer(n->enfants[1]).vrai())};
-            }
+            if (n->estLogiqueCourt()) return {Valeur::booleen(condition(n))};
             Valeur a = evaluer(n->enfants[0]);
             Valeur b = evaluer(n->enfants[1]);
-            return appliquerBinaire(op, a, b);
+            return appliquerBinaire(n->texte, a, b);
         }
         case TypeN::OpUnaire: {
             Valeur a = evaluer(n->enfants[0]);
             return appliquerUnaire(n->texte, a);
         }
-        case TypeN::OpPostfixe: {
-            Valeur a = evaluer(n->enfants[0]);
-            // Une classe peut définir transpose et ctranspose : « x.' » et
-            // « x' » passent alors par elles.
-            if (a.classe == Classe::Objet && !estCarte(a)) {
-                const char* methode = n->texte == "'" ? "ctranspose" : "transpose";
-                auto def = classeDe(a);
-                if (def && def->aMethode(methode)) {
-                    std::vector<Valeur> args = {a};
-                    auto r = appelerUtilisateur(def->methodes[methode], args, 1);
-                    if (!r.empty()) return {r[0]};
-                }
-            }
-            return {transposer(a, n->texte == "'")};
-        }
+        case TypeN::OpPostfixe: return {evaluer(n)};
         case TypeN::Plage: {
             Valeur debut = evaluer(n->enfants[0]);
             Valeur pas = n->enfants[1] ? evaluer(n->enfants[1]) : Valeur::scalaire(1.0);
@@ -4255,6 +4335,10 @@ std::vector<Valeur> Interpreteur::evaluerMulti(const NoeudPtr& n, int nargout) {
             return {Valeur::poignee(f)};
         }
         case TypeN::PoigneeNom: {
+            // Une variable passe avant une classe ou un paquet de même nom.
+            if (!n->enfants.empty() &&
+                trouverVariable(n->texte.substr(0, n->texte.find('.'))))
+                return evaluerMulti(n->enfants[0], nargout);
             auto f = resoudrePoignee(n->texte);
             f->texte = "@" + n->texte;
             if (portee().fonction &&

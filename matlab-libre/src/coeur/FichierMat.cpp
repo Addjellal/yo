@@ -808,7 +808,15 @@ void ecrireMat(const std::string& chemin, const std::vector<VariableMat>& variab
     std::string entete(116, ' ');
     std::time_t maintenant = std::time(nullptr);
     char date[64] = {0};
-    std::strftime(date, sizeof date, "%a %b %d %H:%M:%S %Y", std::localtime(&maintenant));
+    // std::localtime rend un objet commun à tous les fils, que deux
+    // enregistrements simultanés se partageraient.
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &maintenant);
+#else
+    localtime_r(&maintenant, &local);
+#endif
+    std::strftime(date, sizeof date, "%a %b %d %H:%M:%S %Y", &local);
     // « -UTF16 » dit que les textes sont des unités UTF-16, comme ceux de
     // MATLAB ; voir plateformeAncienne.
     std::string texte = std::string("MATLAB 5.0 MAT-file, Platform: MATLIBRE-UTF16, Created by: "

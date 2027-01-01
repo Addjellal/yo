@@ -128,8 +128,12 @@ int main(int argc, char** argv) {
     b.verifier(b.ecrit("<libre 0>") && Banc::attendre([&] {
                    return !annuler()->isHidden() && annuler()->isEnabled();
                }), "sans Cancelable, le clavier ne demande rien, et le bouton reste neuf");
-    b.envoyer("close(d); d = uiprogressdlg(f, 'Cancelable', 'on');");
-    b.verifier(Banc::attendre([&] { return boite() && b.libre(); }), "une derniere boite");
+    // Son texte la distingue de la precedente, encore a l'ecran quand la
+    // commande finit : Echap allait parfois a celle-la.
+    b.envoyer("close(d); d = uiprogressdlg(f, 'Cancelable', 'on', 'CancelText', 'Dernier');");
+    b.verifier(Banc::attendre([&] {
+                   return boite() && annuler() && annuler()->text() == "Dernier" && b.libre();
+               }), "une derniere boite");
     if (boite()) Banc::touche(boite(), Qt::Key_Escape);
     b.envoyer("fprintf('<demande %d>\\n', d.CancelRequested);");
     b.verifier(b.ecrit("<demande 1>") && boite(), "Echap presse le bouton, la boite reste");

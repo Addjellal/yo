@@ -8,6 +8,7 @@
 
 #include "matlibre/Erreur.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <exception>
@@ -100,14 +101,14 @@ const BornesPile& bornes() {
 
 // Ce qu'il faut garder sous le dernier appel : de quoi descendre jusqu'au
 // contrôle suivant (un appel de fonction, ses expressions, une native qui
-// rappelle l'interpréteur) puis lever et propager l'erreur. Sous
+// rappelle l'interpréteur) puis lever et propager l'erreur. Le 64e de la
+// pile, 1 Mo pour celle d'un interpréteur, et 256 Ko au moins. Sous
 // AddressSanitizer les cadres grossissent de leurs zones rouges : la
-// marge aussi.
+// marge est quatre fois plus grande.
 std::size_t marge(std::size_t taille) {
+    std::size_t m = std::max(std::size_t(256) << 10, taille / 64);
 #if defined(MATLIBRE_ASAN)
-    std::size_t m = std::size_t(1) << 20;
-#else
-    std::size_t m = std::size_t(256) << 10;
+    m *= 4;
 #endif
     // Une petite pile (un fil que MatLibre n'a pas créé) en garde la moitié.
     if (taille && m > taille / 2) m = taille / 2;
@@ -127,7 +128,7 @@ std::size_t pileRestante() {
 void exigerPile(int profondeur) {
     const BornesPile& b = bornes();
     if (!b.bas) return;
-    // La pile du programme manque avant la limite de 400 appels (ou dans
+    // La pile du programme manque avant la limite de récursion (ou dans
     // des eval imbriqués, qu'elle ne compte pas) : le message le dit, au
     // lieu d'annoncer une limite qui n'est pas atteinte. L'identifiant
     // reste celui de la limite, que le code qui l'attrape connaît déjà.
@@ -165,12 +166,11 @@ void* lancement(void* arg) {
 
 }  // namespace
 
-FilPile::FilPile(std::function<void()> corps, std::size_t taille) {
+FilPile::FilPile(std::function<void()> corps, std::size_t taille, std::size_t plancher) {
     auto* tache = new std::function<void()>(std::move(corps));
     // Faute de mémoire pour la pile demandée (ulimit -v, surengagement
     // interdit, beaucoup de cœurs), une pile deux fois plus petite, jusqu'à
-    // 1 Mo : exigerPile arrête alors la récursion plus tôt, sans planter.
-    const std::size_t plancher = std::size_t(1) << 20;
+    // PLANCHER : exigerPile arrête alors la récursion plus tôt, sans planter.
 #if defined(_WIN32)
     std::uintptr_t h = 0;
     // _beginthreadex prend la taille sur 32 bits.
@@ -247,6 +247,25 @@ void FilPile::detacher() {
     delete fil;
 #endif
     poignee_ = nullptr;
+}
+
+void executerSurGrandePile(const std::function<void()>& corps) {
+    std::exception_ptr echec;
+    FilPile fil;
+    try {
+        fil = FilPile([&]() {
+            try {
+                corps();
+            } catch (...) {
+                echec = std::current_exception();
+            }
+        }, taillePileInterpreteur, std::max(bornes().taille, std::size_t(1) << 20));
+    } catch (const std::system_error&) {
+        corps();
+        return;
+    }
+    fil.joindre();
+    if (echec) std::rethrow_exception(echec);
 }
 
 }  // namespace matlibre

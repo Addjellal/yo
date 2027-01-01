@@ -4,6 +4,9 @@ function sortie = codegen(varargin)
 %   CODEGEN('f','-args',{...}) donne le type et la taille de chaque entrée :
 %   chaque case du tableau est un exemple de valeur, dont la classe et les
 %   dimensions décident du C produit.
+%   codegen OPTIONS f -args {0, ones(3,5)} -nargout 2 est la même chose en
+%   syntaxe de commande. Les exemples s'évaluent chez l'appelant : ils
+%   peuvent en nommer les variables.
 %
 %   Options, reprises de MATLAB Coder :
 %      '-args' EXEMPLES   types et tailles des entrées
@@ -12,7 +15,10 @@ function sortie = codegen(varargin)
 %      '-nargout' N       nombre de sorties à produire
 %      '-lang:c'          langage C (défaut)
 %      '-lang:c++'        langage C++, en-tête extern "C"
-%      '-config' MODE     'lib' (défaut), 'exe' ajoute un main de démonstration
+%      '-config:lib'      les sources d'une bibliothèque (défaut)
+%      '-config:exe'      ajoute un main de démonstration
+%      '-config' MODE     la même chose, MODE valant 'lib' ou 'exe'
+%      '-function' f      la fonction à traduire, si elle n'est pas nommée seule
 %      '-report'          rend la structure du résultat au lieu d'écrire
 %      '-c'               n'écrit que les sources, sans compiler
 %
@@ -35,6 +41,20 @@ function sortie = codegen(varargin)
     if isempty(varargin)
         error('coder:codegen:noFunction', 'Specify the name of a function to translate.');
     end
+    % « codegen options fun -args inputs » : la fonction est le premier mot
+    % qui n'est ni une option ni sa valeur.
+    valuees = {'-args', '-o', '-d', '-nargout', '-config'};
+    k = 1;
+    while k <= numel(varargin) && estOption(varargin{k}) && ...
+          ~strcmpi(char(varargin{k}), '-function')
+        k = k + 1 + any(strcmpi(char(varargin{k}), valuees));
+    end
+    nommee = k;
+    if k <= numel(varargin) && estOption(varargin{k}), nommee = k + 1; end
+    if nommee > numel(varargin)
+        error('coder:codegen:noFunction', 'Specify the name of a function to translate.');
+    end
+    varargin = [varargin(nommee), varargin(1:k - 1), varargin(nommee + 1:end)];
     % CODEGEN traduit une fonction qui existe sur le chemin : il lui faut
     % donc un nom. Une poignee nommee — « @carre » — en porte un et se
     % laisse lire ; une poignee anonyme n'en a pas, et le dire vaut mieux
@@ -68,6 +88,9 @@ function sortie = codegen(varargin)
         switch lower(option)
             case '-args'
                 exemples = varargin{k + 1};
+                if ischar(exemples) || isstring(exemples)
+                    exemples = evalin('caller', char(exemples));
+                end
                 if ~iscell(exemples), exemples = {exemples}; end
                 k = k + 2;
             case '-o'
@@ -78,10 +101,16 @@ function sortie = codegen(varargin)
                 k = k + 2;
             case '-nargout'
                 nSorties = varargin{k + 1};
+                if ischar(nSorties) || isstring(nSorties)
+                    nSorties = str2double(nSorties);
+                end
                 k = k + 2;
             case '-config'
                 configuration = char(varargin{k + 1});
                 k = k + 2;
+            case {'-config:lib', '-config:exe'}
+                configuration = option(9:end);
+                k = k + 1;
             case '-lang:c'
                 langage = 'c'; k = k + 1;
             case {'-lang:c++', '-lang:cpp'}
@@ -117,6 +146,10 @@ function sortie = codegen(varargin)
     else
         fprintf('Code generation successful: %s\n', resultat.fichierSource);
     end
+end
+
+function oui = estOption(argument)
+    oui = (ischar(argument) || isstring(argument)) && startsWith(argument, '-');
 end
 
 function e = langageExtension(langage)

@@ -55,6 +55,9 @@ CODEGEN Traduit une fonction MATLAB en C.
   CODEGEN('f','-args',{...}) donne le type et la taille de chaque entrée :
   chaque case du tableau est un exemple de valeur, dont la classe et les
   dimensions décident du C produit.
+  codegen OPTIONS f -args {0, ones(3,5)} -nargout 2 est la même chose en
+  syntaxe de commande. Les exemples s'évaluent chez l'appelant : ils
+  peuvent en nommer les variables.
 
   Options, reprises de MATLAB Coder :
      '-args' EXEMPLES   types et tailles des entrées
@@ -63,7 +66,10 @@ CODEGEN Traduit une fonction MATLAB en C.
      '-nargout' N       nombre de sorties à produire
      '-lang:c'          langage C (défaut)
      '-lang:c++'        langage C++, en-tête extern "C"
-     '-config' MODE     'lib' (défaut), 'exe' ajoute un main de démonstration
+     '-config:lib'      les sources d'une bibliothèque (défaut)
+     '-config:exe'      ajoute un main de démonstration
+     '-config' MODE     la même chose, MODE valant 'lib' ou 'exe'
+     '-function' f      la fonction à traduire, si elle n'est pas nommée seule
      '-report'          rend la structure du résultat au lieu d'écrire
      '-c'               n'écrit que les sources, sans compiler
 

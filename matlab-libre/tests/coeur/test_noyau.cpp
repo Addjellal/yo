@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -618,7 +619,7 @@ void testTramage() {
 }
 
 // La pile : sur une pile d'un mégaoctet, une récursion sans fin s'arrête
-// avant la limite de 400 appels, par MATLAB:recursionLimit, avec un message
+// avant la limite de 500 appels, par MATLAB:recursionLimit, avec un message
 // qui dit que la pile du programme manque.
 void testPile() {
     std::string erreurPile;
@@ -637,7 +638,18 @@ void testPile() {
     // Un fil dont la pile demandée ne peut être réservée (1 To) part quand
     // même, sur une pile plus petite, au lieu de lever une exception qu'un
     // lanceur de travailleurs ne traiterait pas.
-    verifier(pileRestante() > 0, "pile : il en reste au fil principal");
+    // Ces essais, comme le programme, tournent sur la pile d'un interpréteur,
+    // non sur celle que le système donne au fil principal.
+    verifier(pileRestante() > taillePileInterpreteur - (std::size_t(4) << 20) &&
+                 pileRestante() < taillePileInterpreteur + (std::size_t(1) << 20),
+             "pile : le programme tourne sur 64 Mo");
+    std::string relancee;
+    try {
+        executerSurGrandePile([]() { erreur("MatLibre:essai", "depuis l'autre fil"); });
+    } catch (const ErreurMatlab& e) {
+        relancee = e.identifiant;
+    }
+    verifier(relancee == "MatLibre:essai", "pile : une exception revient a l'appelant");
     bool parti = false;
     std::size_t restanteFil = 0;
     FilPile grand([&]() {
@@ -925,8 +937,32 @@ void testReserve() {
              "la réserve ne garde pas un tampon devenu grand");
 }
 
-int main() {
-    matlibre::ConsoleUtf8 console;
+// Une containers.Map qui se contient, ou un objet qui y revient, s'en va avec
+// son interpréteur ; une carte ordinaire, avec sa dernière référence.
+void testCartes() {
+    std::vector<std::weak_ptr<CarteAssociative>> tables;
+    {
+        Interpreteur it;
+        it.installerBibliotheque();
+        std::ostringstream flux;
+        it.definirSortie(&flux);
+        it.executerTexte("soi = containers.Map; soi('soi') = soi;"
+                         "a = containers.Map; b = containers.Map;"
+                         "a('b') = {b}; b('a') = struct('a', a); seule = containers.Map;",
+                         "<test>");
+        for (const char* nom : {"soi", "a", "b", "seule"})
+            tables.push_back(it.carteDe(it.lireVariable(nom)));
+        it.executerTexte("clear seule", "<test>");
+        verifier(tables[3].expired(), "une carte sans reference s'en va");
+        // Assez de cartes mortes pour que la liste fasse son menage.
+        it.executerTexte("for k = 1:500, m = containers.Map; end; assert(isvalid(soi))",
+                         "<test>");
+    }
+    for (std::size_t k = 0; k < 3; ++k)
+        verifier(tables[k].expired(), "une carte qui se contient s'en va avec l'interpreteur");
+}
+
+void lancerTests() {
     struct Cas {
         const char* nom;
         void (*fonction)();
@@ -941,7 +977,7 @@ int main() {
         {"tramage", testTramage},       {"pile", testPile},
         {"pointage", testPointage},     {"port serie", testPortSerie},
         {"interruption", testInterruption}, {"dimensions", testDimensions},
-        {"reserve", testReserve},
+        {"reserve", testReserve},       {"cartes", testCartes},
     };
     for (const auto& c : cas) {
         std::cout << "[" << c.nom << "]\n";
@@ -956,5 +992,12 @@ int main() {
         }
     }
     std::cout << "\n" << (total - echecs) << " / " << total << " verifications passees\n";
+}
+
+// Les interpréteurs de ces essais tournent, comme celui du programme, sur un
+// fil à grande pile.
+int main() {
+    matlibre::ConsoleUtf8 console;
+    matlibre::executerSurGrandePile(lancerTests);
     return echecs == 0 ? 0 : 1;
 }

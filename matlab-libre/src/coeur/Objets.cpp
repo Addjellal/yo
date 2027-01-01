@@ -4,7 +4,7 @@
 //   - la résolution des méthodes et des accesseurs d'une classe ;
 //   - la construction de la structure « substruct » que reçoivent subsref
 //     et subsasgn, telle que la documente MathWorks ;
-//   - les tables « containers.Map », dont l'état vit dans l'interpréteur
+//   - les tables « containers.Map », dont l'objet tient l'état
 //     pour leur donner la sémantique de poignée.
 #include <functional>
 #include <algorithm>
@@ -499,6 +499,13 @@ namespace {
 // à sa valeur, et la construction d'un objet s'épargne une portée.
 bool litteralPur(const NoeudPtr& n) {
     if (!n) return true;
+    if (n->chaine > CHAINE_LONGUE) {
+        std::vector<const Noeud*> maillons;
+        if (!litteralPur(descendreChaine(n, maillons))) return false;
+        for (const Noeud* m : maillons)
+            if (m->enfants.size() > 1 && !litteralPur(m->enfants[1])) return false;
+        return true;
+    }
     switch (n->type) {
     case TypeN::Nombre: case TypeN::Litteral: case TypeN::LitteralChaine:
         return true;
@@ -664,14 +671,17 @@ std::vector<Valeur> Interpreteur::appelerMethode(const Valeur& objet,
 
 // Vrai si l'expression porte un « end » quelque part : c'est la seule
 // raison de refaire le chemin d'accès pour trouver le contexte.
-static bool contientFin(const NoeudPtr& n) {
-    if (!n) return false;
-    if (n->type == TypeN::FinIndice) return true;
-    for (const NoeudPtr& enfant : n->enfants)
-        if (contientFin(enfant)) return true;
-    for (const ElementAcces& e : n->acces)
-        for (const NoeudPtr& a : e.args)
-            if (contientFin(a)) return true;
+static bool contientFin(const NoeudPtr& racine) {
+    // le premier enfant en boucle : une longue somme penche toute de ce côté
+    for (const Noeud* n = racine.get(); n;
+         n = n->enfants.empty() ? nullptr : n->enfants[0].get()) {
+        if (n->type == TypeN::FinIndice) return true;
+        for (std::size_t k = 1; k < n->enfants.size(); ++k)
+            if (contientFin(n->enfants[k])) return true;
+        for (const ElementAcces& e : n->acces)
+            for (const NoeudPtr& a : e.args)
+                if (contientFin(a)) return true;
+    }
     return false;
 }
 
@@ -939,11 +949,9 @@ bool Interpreteur::estCarte(const Valeur& v) const {
 
 std::shared_ptr<CarteAssociative> Interpreteur::carteDe(const Valeur& v) {
     if (!estCarte(v)) erreur("MATLAB:Map:invalidHandle", "Not a containers.Map object.");
-    long long id = (long long)v.champ("__id", 0).scal();
-    auto it = cartes.find(id);
-    if (it == cartes.end())
+    if (!v.st || !v.st->carte)
         erreur("MATLAB:Map:invalidHandle", "This containers.Map handle is no longer valid.");
-    return it->second;
+    return v.st->carte;
 }
 
 // Une clé de containers.Map est un texte ou un nombre ; on la ramène à une
@@ -984,14 +992,25 @@ void Interpreteur::ecrireCarte(const Valeur& carte, const Valeur& cle, const Val
 }
 
 Valeur Interpreteur::creerCarte(std::shared_ptr<CarteAssociative> carte) {
-    long long id = prochaineCarte++;
-    cartes[id] = std::move(carte);
     Valeur v = Valeur::structureVide();
     v.classe = Classe::Objet;
     v.nomObjet = "containers.Map";
     v.poigneeObjet = true;
-    v.poserChamp("__id", Valeur::scalaire((double)id));
+    v.st->carte = std::move(carte);
+    inscrireCarte(v);
     return v;
+}
+
+void Interpreteur::inscrireCarte(Valeur& objet) {
+    objet.st->ordre = {"__id"};
+    objet.st->champs["__id"] = {Valeur::scalaire((double)prochaineCarte_++)};
+    if (cartes_.size() >= menageCartes_) {
+        cartes_.erase(std::remove_if(cartes_.begin(), cartes_.end(),
+                                     [](const auto& c) { return c.expired(); }),
+                      cartes_.end());
+        menageCartes_ = std::max<std::size_t>(64, 2 * cartes_.size());
+    }
+    cartes_.push_back(objet.st->carte);
 }
 
 

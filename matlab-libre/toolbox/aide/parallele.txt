@@ -2,7 +2,10 @@
 PARPOOL  Démarre un pool de travailleurs.
     PARPOOL crée le pool par défaut ; PARPOOL(N) demande N travailleurs.
     Chaque travailleur porte son propre interpréteur : les variables ne
-    sont pas partagées, elles voyagent.
+    sont pas partagées, elles voyagent. Un objet « handle » ou une
+    containers.Map voyage aussi par copie : ce qu'un PARFOR, un SPMD ou un
+    PARFEVAL y change ne revient pas, sauf s'il le rend (X{k} = objet).
+    Chaque travailleur tire ses propres nombres aléatoires.
 
     Syntaxe
        parpool
@@ -37,7 +40,8 @@ GCP  Le pool courant.
 ### parfeval
 PARFEVAL  Lance une fonction sur un travailleur, sans attendre.
     F = PARFEVAL(FONCTION,NSORTIES,ARGS...) rend tout de suite un objet
-    « future » ; FETCHOUTPUTS(F) attend le résultat.
+    « future » ; FETCHOUTPUTS(F) attend le résultat. FONCTION reçoit une
+    copie de ses arguments, objets « handle » et containers.Map compris.
 
     Syntaxe
        f = parfeval(fonction,nsorties,args...)
@@ -46,6 +50,9 @@ PARFEVAL  Lance une fonction sur un travailleur, sans attendre.
     Exemples
        f = parfeval(@(x) x^2, 1, 7);
        fetchOutputs(f)                    % 49
+       m = containers.Map({'a'}, {3});
+       f = parfeval(@(t) t('a') + 1, 1, m);
+       fetchOutputs(f)                    % 4
 
     Voir aussi FETCHOUTPUTS, PARFOR, PARFEVALONALL, WAIT, CANCEL.
 

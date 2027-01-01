@@ -99,7 +99,8 @@ Valeur diffuser(const Valeur& a, const Valeur& b,
 
 Valeur diffuserComplexe(
     const Valeur& a, const Valeur& b,
-    const std::function<void(double, double, double, double, double&, double&)>& f) {
+    const std::function<void(double, double, double, double, double&, double&)>& f,
+    Classe classe) {
     Dims rd = dimsDiffusees(a.dims, b.dims);
     Valeur r;
     r.dims = rd;
@@ -114,6 +115,11 @@ Valeur diffuserComplexe(
         double br = b.re.empty() ? 0 : b.re[ib];
         double bi = b.im.empty() ? 0 : b.im[ib];
         f(ar, ai, br, bi, r.re[k], r.im[k]);
+    }
+    if (classe == Classe::Simple) {
+        r.classe = classe;
+        for (auto& x : r.re) x = saturer(x, classe);
+        for (auto& x : r.im) x = saturer(x, classe);
     }
     r.compacter();
     r.normaliserDims();
@@ -176,7 +182,7 @@ static Valeur concatChaines(const Valeur& ga, const Valeur& gb) {
 // z^n : MATLAB élève par carrés successifs quand l'exposant est un entier
 // réel — c'est ce qui rend (1+2i)^2 exactement -3+4i, là où exp(n log z)
 // laisse une erreur d'arrondi sur le dernier bit.
-static cplx puissanceComplexe(cplx base, cplx exposant) {
+cplx puissanceComplexe(cplx base, cplx exposant) {
     double n = exposant.real();
     if (exposant.imag() != 0 || n != std::floor(n) || std::fabs(n) > 9007199254740992.0)
         return std::pow(base, exposant);
@@ -213,7 +219,8 @@ static Valeur puissanceElement(const Valeur& a, const Valeur& b) {
                                 cplx z = puissanceComplexe(cplx(ar, ai), cplx(br, bi));
                                 rr = z.real();
                                 ri = z.imag();
-                            });
+                            },
+                            classeResultat(a, b, ".^"));
 }
 
 static Valeur transposerBrut(const Valeur& a, bool conjuguee);
@@ -782,7 +789,8 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
                                         double& rr, double& ri) {
                                         rr = ar + s * br;
                                         ri = ai + s * bi;
-                                    });
+                                    },
+                                    cr);
         }
         if (op == "+")
             return diffuser(a, b, [](double x, double y) { return x + y; }, cr);
@@ -795,7 +803,8 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
                                        double& rr, double& ri) {
                                         rr = ar * br - ai * bi;
                                         ri = ar * bi + ai * br;
-                                    });
+                                    },
+                                    cr);
         return diffuser(a, b, [](double x, double y) { return x * y; }, cr);
     }
     if (op == "./" || (op == "/" && b.estScalaire())) {
@@ -806,7 +815,8 @@ Valeur operationBinaire(const std::string& op, const Valeur& ga, const Valeur& g
                                         cplx z = cplx(ar, ai) / cplx(br, bi);
                                         rr = z.real();
                                         ri = z.imag();
-                                    });
+                                    },
+                                    cr);
         if (classeEntiere(cr))
             return diffuser(a, b,
                             [](double x, double y) {

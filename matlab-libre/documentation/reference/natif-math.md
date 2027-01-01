@@ -1562,16 +1562,22 @@ MOD  Reste de la division, du signe du diviseur.
 
 ```
 MPOWER  Puissance matricielle, sous forme de fonction.
-    MPOWER(A,N) est ce qu'écrit A ^ N. Pour une matrice carrée et un
-    entier N, c'est le produit matriciel répété ; pour un scalaire, la
-    puissance ordinaire.
+    MPOWER(A,B) est ce qu'écrit A ^ B. Pour une matrice carrée A et un
+    entier B, c'est le produit matriciel répété ; pour un autre scalaire
+    B, réel ou complexe, V*D^B/V, où V et D sont les vecteurs et les
+    valeurs propres de A. Pour un scalaire A et une matrice carrée B,
+    c'est V*A^D/V, soit expm(log(A)*B). Une matrice défective, qui n'a pas
+    de base de vecteurs propres, passe par la forme de Schur ou par EXPM.
+    Pour deux scalaires, c'est la puissance ordinaire.
 
     Syntaxe
-       C = mpower(A,N)
+       C = mpower(A,B)
 
     Exemples
        mpower(2, 10)              % 1024
        mpower([1 1; 0 1], 3)      % [1 3; 0 1]
+       2 ^ [0 1; 1 0]             % [1.25 0.75; 0.75 1.25]
+       [4 1; 0 4] ^ 0.5           % [2 0.25; 0 2]
        isequal(mpower([2 0; 0 3], 2), [4 0; 0 9])   % vrai
 
     Voir aussi POWER, MTIMES, EXPM, SQRTM.
