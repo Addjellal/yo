@@ -81,6 +81,10 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
   scripts MATLAB — avec les réglages d'un modèle neuf de Simulink
   (solveur automatique à pas variable, sorties en `Dataset`), et `sim`
   qui rend un `Simulink.SimulationOutput`.
+- **Les rappels et la fiche d'un modèle Simulink** : `InitFcn`, `StartFcn`,
+  `OpenFcn`, `DeleteFcn`… des blocs comme du modèle, `gcb`, `gcbh` et `gcs` ;
+  `Created`, `ModelVersion` et les autres ; le journal des mémoires partagées
+  (`dsmout`) ; Initialize et Terminate Function, State Reader et State Writer.
 
 ## Ce qui diffère, et peut surprendre
 
