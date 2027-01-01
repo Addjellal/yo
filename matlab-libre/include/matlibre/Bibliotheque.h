@@ -167,6 +167,8 @@ double quantileNormal(double p);
 double octetsValeur(const Valeur& v);
 // Une taille : finie, positive, representable.
 int argTaille(double x, const char* nom);
+// Refuse, avant de l'allouer, un tableau plus grand que la mémoire.
+void exigerTailleRaisonnable(const Dims& d);
 // L'ordre de PERMUTE doit etre une permutation de 1..N.
 void exigerPermutation(const Valeur& ordre, const Valeur& v, const char* nom);
 Valeur reduire(const Valeur& v, int dimension, bool garderDim,

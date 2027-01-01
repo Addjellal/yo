@@ -543,7 +543,7 @@ Valeur lireCorpsMatrice(Lecteur& l, std::string* nom, bool* globale,
         Element jc = lireElement(l);
         Element pr = lireElement(l);
         Valeur v;
-        v.classe = Classe::Double;
+        v.classe = logique ? Classe::Logique : Classe::Double;
         v.dims = d;
         v.creux = std::make_shared<DonneesCreuses>();
         std::size_t nnz = nombreDe(ir);

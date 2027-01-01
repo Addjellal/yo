@@ -28,6 +28,15 @@ bool estColonMagique(const Valeur& v) {
 static std::vector<std::size_t> positions(const Valeur& idx, std::size_t taille,
                                           bool ecriture, std::size_t& borneMax) {
     // Un indice creux, « x(S > 0) », se lit comme le même indice plein.
+    if (idx.estCreux() && idx.classe == Classe::Logique) {
+        auto p = positionsNonNulles(idx);
+        borneMax = p.empty() ? 0 : p.back() + 1;
+        if (!ecriture && borneMax > taille)
+            erreur("MATLAB:badsubscript",
+                   formater("Index exceeds the number of array elements. Index "
+                            "must not exceed %zu.", taille));
+        return p;
+    }
     if (idx.estCreux()) return positions(denseDepuisCreux(idx), taille, ecriture, borneMax);
     std::vector<std::size_t> p;
     borneMax = 0;
@@ -171,6 +180,51 @@ static void copierCase(Valeur& dst, std::size_t di, const Valeur& src, std::size
     }
 }
 
+std::vector<std::size_t> positionsIndice(const Valeur& idx, std::size_t taille, bool ecriture,
+                                         std::size_t& borneMax) {
+    return positions(idx, taille, ecriture, borneMax);
+}
+
+// La forme de « base(idx) », qui désigne NOMBRE éléments.
+Dims formeLectureLineaire(const Valeur& base, const Valeur& idx, std::size_t nombre) {
+    Dims formeResultat;
+    // Forme du résultat : celle de l'indice, sauf pour un vecteur indexé
+    // par un vecteur — l'orientation de la source l'emporte alors. Un
+    // scalaire n'a pas d'orientation : « a(ones(3,1)) » est une colonne.
+    const bool sourceVecteur = base.estVecteur() && !base.estScalaire();
+    if (estColonMagique(idx)) {
+        formeResultat = {(int)nombre, 1};
+    } else if (idx.classe == Classe::Logique) {
+        // Un masque logique équivaut à find(masque) : un masque en
+        // matrice donne une colonne, un masque en ligne une ligne, et
+        // deux vecteurs laissent l'orientation à la source.
+        if (!idx.estVecteur()) {
+            formeResultat = Dims{(int)nombre, 1};
+        } else if (sourceVecteur) {
+            formeResultat =
+                base.estLigne() ? Dims{1, (int)nombre} : Dims{(int)nombre, 1};
+        } else {
+            formeResultat =
+                idx.estLigne() ? Dims{1, (int)nombre} : Dims{(int)nombre, 1};
+        }
+    } else if (sourceVecteur && idx.dims.size() == 2 && idx.nelem() == 0 &&
+               (idx.dims[0] == 1 || idx.dims[1] == 1)) {
+        // Un indice vide en ligne, « x(1:0) », garde lui aussi
+        // l'orientation de la source : une colonne donne 0 x 1, comme
+        // dans MATLAB, et « [a; x(1:0)] » se concatène.
+        formeResultat = base.estLigne() ? Dims{1, 0} : Dims{0, 1};
+    } else if (idx.dims.size() == 2 && !idx.estVecteur() && !idx.estScalaire()) {
+        formeResultat = idx.dims;
+    } else if (sourceVecteur && idx.estVecteur()) {
+        formeResultat = base.estLigne() ? Dims{1, (int)nombre} : Dims{(int)nombre, 1};
+    } else {
+        formeResultat = idx.dims;
+        if (produitDims(formeResultat) != nombre)
+            formeResultat = Dims{(int)nombre, 1};
+    }
+    return formeResultat;
+}
+
 // ------------------------------------------------------------------ lecture
 
 Valeur Interpreteur::indexerParDefaut(const Valeur& base, std::vector<Valeur>& idx,
@@ -207,8 +261,15 @@ Valeur Interpreteur::indexer(const Valeur& base, std::vector<Valeur>& idx, char 
 std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<Valeur>& idx,
                                                char genre) {
     if (base.estCreux()) {
-        Valeur dense = denseDepuisCreux(base);
-        return indexerListe(dense, idx, genre);
+        Valeur r;
+        if (idx.empty()) return {base};
+        if (genre == '(' && !base.estVide() && lireCreux(base, idx, r)) return {r};
+        // « S{1} » est une erreur, quelle que soit la taille de S.
+        if (genre == '{') return indexerListe(Valeur::scalaire(0), idx, genre);
+        auto liste = indexerListe(denseDepuisCreux(base), idx, genre);
+        for (Valeur& v : liste)
+            if (v.dims.size() == 2) v = creuxDepuisDense(v);
+        return liste;
     }
     // « curly braces are used to access and modify characters within a string
     // element » (page Create String Arrays) : « s{k} » rend un char.
@@ -241,40 +302,7 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
         std::size_t bmax;
         auto p = positions(idx[0], total, false, bmax);
         pos.push_back(p);
-        // Forme du résultat : celle de l'indice, sauf pour un vecteur indexé
-        // par un vecteur — l'orientation de la source l'emporte alors. Un
-        // scalaire n'a pas d'orientation : « a(ones(3,1)) » est une colonne.
-        const bool sourceVecteur = base.estVecteur() && !base.estScalaire();
-        if (estColonMagique(idx[0])) {
-            formeResultat = {(int)p.size(), 1};
-        } else if (idx[0].classe == Classe::Logique) {
-            // Un masque logique équivaut à find(masque) : un masque en
-            // matrice donne une colonne, un masque en ligne une ligne, et
-            // deux vecteurs laissent l'orientation à la source.
-            if (!idx[0].estVecteur()) {
-                formeResultat = Dims{(int)p.size(), 1};
-            } else if (sourceVecteur) {
-                formeResultat =
-                    base.estLigne() ? Dims{1, (int)p.size()} : Dims{(int)p.size(), 1};
-            } else {
-                formeResultat =
-                    idx[0].estLigne() ? Dims{1, (int)p.size()} : Dims{(int)p.size(), 1};
-            }
-        } else if (sourceVecteur && idx[0].dims.size() == 2 && idx[0].nelem() == 0 &&
-                   (idx[0].dims[0] == 1 || idx[0].dims[1] == 1)) {
-            // Un indice vide en ligne, « x(1:0) », garde lui aussi
-            // l'orientation de la source : une colonne donne 0 x 1, comme
-            // dans MATLAB, et « [a; x(1:0)] » se concatène.
-            formeResultat = base.estLigne() ? Dims{1, 0} : Dims{0, 1};
-        } else if (idx[0].dims.size() == 2 && !idx[0].estVecteur() && !idx[0].estScalaire()) {
-            formeResultat = idx[0].dims;
-        } else if (sourceVecteur && idx[0].estVecteur()) {
-            formeResultat = base.estLigne() ? Dims{1, (int)p.size()} : Dims{(int)p.size(), 1};
-        } else {
-            formeResultat = idx[0].dims;
-            if (produitDims(formeResultat) != p.size())
-                formeResultat = Dims{(int)p.size(), 1};
-        }
+        formeResultat = formeLectureLineaire(base, idx[0], p.size());
     } else {
         // Les dimensions au-delà du nombre d'indices sont repliées sur la
         // dernière, comme le fait MATLAB.
@@ -449,6 +477,8 @@ static Valeur supprimer(const Valeur& base, std::vector<Valeur>& idx) {
 static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx) {
     Dims bd = base.dims;
     bd.resize(std::max<std::size_t>(bd.size(), 2), 1);
+    if (base.estCreux() && idx.size() != 2 && !base.estVecteur())
+        return creuxDepuisDense(supprimerBrut(denseDepuisCreux(base), idx));
     if (idx.size() == 1) {
         std::size_t bmax;
         auto p = positions(idx[0], base.nelem(), false, bmax);
@@ -461,6 +491,14 @@ static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx) {
                                                            : Dims{1, (int)gardes.size()};
         if (gardes.empty()) nd = base.estColonne() ? Dims{0, 1} : Dims{1, 0};
         if (gardes.empty() && base.estScalaire()) nd = Dims{0, 0};
+        if (base.estCreux() && gardes.empty()) {
+            Valeur r = creuxVide(nd[0], nd[1]);
+            r.classe = base.classe;
+            return r;
+        }
+        if (base.estCreux())
+            return base.estLigne() ? extraireCreux(base, nullptr, &gardes)
+                                   : extraireCreux(base, &gardes, nullptr);
         Valeur r = coquilleVide(base, nd);
         for (std::size_t k = 0; k < gardes.size(); ++k) copierCase(r, k, base, gardes[k]);
         return r;
@@ -487,6 +525,9 @@ static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx) {
     std::vector<std::size_t> gardes;
     for (std::size_t k = 0; k < retire.size(); ++k)
         if (!retire[k]) gardes.push_back(k);
+    if (base.estCreux())
+        return dimension == 0 ? extraireCreux(base, &gardes, nullptr)
+                              : extraireCreux(base, nullptr, &gardes);
     Dims nd = bd;
     nd[(std::size_t)dimension] = (int)gardes.size();
     Valeur r = coquilleVide(base, nd);
@@ -534,10 +575,15 @@ static Valeur ecrire(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur
 static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur,
                          char genre) {
     if (base.estCreux()) {
-        // L'écriture passe par le dense puis revient au creux : c'est le
-        // comportement observable de MATLAB, au coût près.
-        Valeur dense = denseDepuisCreux(base);
-        return creuxDepuisDense(ecrireBrut(std::move(dense), idx, valeur, genre));
+        // Une autre classe se convertit d'abord dans celle du creux.
+        const bool simple = genre == '(' && classeSimple(valeur.classe);
+        const bool autre = simple && valeur.classe != base.classe && !base.estVide();
+        if (simple && ecrireCreux(base, idx, autre ? convertirPourAffectation(base, valeur)
+                                                   : valeur))
+            return base;
+        Valeur r = ecrireBrut(denseDepuisCreux(base), idx, valeur, genre);
+        const bool nombres = r.classe == Classe::Double || r.classe == Classe::Logique;
+        return nombres && r.dims.size() == 2 ? creuxDepuisDense(r) : r;
     }
     Valeur v = valeur;
     if (genre == '{' && base.classe == Classe::Chaine && !base.estVide() &&

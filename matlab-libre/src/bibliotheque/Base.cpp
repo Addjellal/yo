@@ -1312,7 +1312,11 @@ FONCTION(fnIsstruct) {
     INUTILISE
     return {Valeur::booleen(args[0].classe == Classe::Structure)};
 }
-FONCTION(fnIsreal) { INUTILISE return {Valeur::booleen(!args[0].estComplexe())}; }
+FONCTION(fnIsreal) {
+    INUTILISE
+    const Valeur& v = args[0];
+    return {Valeur::booleen(v.estCreux() ? v.creux->imaginaire.empty() : v.estReel())};
+}
 FONCTION(fnIsfloat) {
     INUTILISE
     return {Valeur::booleen(args[0].classe == Classe::Double ||
