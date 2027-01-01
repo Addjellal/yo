@@ -148,9 +148,10 @@ documentation publique et vérifiée sur la propriété qui la définit.
 
 (Lignes comptées le 27 novembre 2026, commentaires compris.)
 
-La couverture par rapport à la liste de référence tirée de la
-documentation MathWorks est complète : `outils/manques.m` compte **2 407
-fonctions attendues, 0 manquante**. La liste elle-même est vivante : une
+**La couverture réelle est dans `couverture-reelle.md`** : 46 % des noms que
+MathWorks publie pour MATLAB, 66 % sans le matériel, les formats scientifiques
+et les liens avec d'autres langages. Les 99 % d'`outils/manques.m` ne valent
+que pour une liste courte, écrite à la main. Celle-ci est vivante : une
 fonction courante qui n'y figurait pas est une fonction qui n'existait
 pas, et cent trente-neuf ont été ajoutées de cette façon — la famille
 moderne des chaînes, les extrema locaux et les ruptures, les méthodes de

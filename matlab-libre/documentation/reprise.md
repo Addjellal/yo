@@ -665,6 +665,18 @@ demanderait Qt WebEngine) : ne plus reposer la question.
 - quelques fonctions calculent encore en double au-delà de 2^53 (liste
   dans `hors-fonctions.md`).
 
+**D'abord, ce qu'a montré la mesure du 1er janvier** (`couverture-reelle.md`,
+faite sur les listes de MathWorks, et non sur les nôtres) :
+
+1. les fichiers qui mentent sans rien dire : `.xlsx` (CSV à l'écriture, vide à
+   la lecture), `.flac` ;
+2. environ 650 fonctions de MATLAB hors matériel, dont de très courantes :
+   `cart2pol`, `pol2cart`, `bsxfun`, `fftn`, `hankel`, `legendre`, `expint`,
+   `daspect`, `isosurface`, `streamline`, `polarhistogram`, `smoothdata`,
+   `isStringScalar`, `digitsPattern`, `verLessThan`, `RandStream`, `dde23` ;
+3. l'indexation, `find`, `sum` et la concaténation des grandes matrices creuses,
+   qui passent par une matrice pleine.
+
 **Puis, par intérêt :**
 
 1. **Ce qui manque au calcul parallèle** : `parallel.pool.DataQueue`,
