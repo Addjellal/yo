@@ -644,14 +644,9 @@ Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
 concernant ce projet ») : une PR qui remplit les quatre conditions de la
 section 7 se fusionne sans redemander. Le plafond de la semaine reste.
 
-Les PR 47 à 50 sont dans `main` (`fdf72784`) : batterie 137 sur 137 et nuit
-53137399999 entièrement verte sur cet arbre. Aucune PR de code n'est ouverte.
-
-À reprendre ensuite :
-
-- `claude/parallele-file-1798802000` (sans PR, à remettre sur `main`) :
-  `A(i) = ''` efface, `['' '']` reste un texte ; 21 tests ciblés verts,
-  batterie entière à passer.
+Les PR 47 à 54 sont dans `main`. La dernière, la 54, reprend la première
+moitié de la branche oubliée (plus bas) : batterie 138 sur 138 sur cet arbre,
+nuit 53167674403. Aucune PR de code n'est ouverte, aucune équipe ne tourne.
 
 L'ordre de `ecarts-clone.md` est fait, sauf E61 et ce qui suit ; `uihtml`
 est laissé de côté, décision de l'utilisateur du 1er janvier (il
@@ -682,24 +677,31 @@ faite sur les listes de MathWorks, et non sur les nôtres) :
 3. l'indexation, `find`, `sum` et la concaténation des grandes matrices creuses,
    qui passent par une matrice pleine.
 
-**Une branche oubliée, à reprendre** : `claude/matlab-open-source-clone-b1vz9m`
+**Une branche oubliée, reprise à moitié** : `claude/matlab-open-source-clone-b1vz9m`
 (`88a73c38`), dix-huit commits du 27 octobre au 13 novembre, jamais venus dans
 `main` : la PR 3 était déjà fusionnée, et la suite est repartie de `main`. Ne pas
-l'effacer. Ses essais (sections 105 à 116 de son `test_simulink.m`, 2 900
-lignes), rejoués sur `main` le 1er janvier, échouent presque tous. Elle apporte :
+l'effacer.
 
-- le journal des mémoires partagées, les fonctions d'événement (Initialize,
-  Reset, Terminate Function), State Reader et State Writer ;
-- les poignées de blocs, `gcbh`, les rappels (`OpenFcn`, `InitFcn`…), la fiche du
-  modèle (`Created`, `ModelVersion`…), les objets de bloc ;
-- les dictionnaires de données (`Simulink.data.dictionary`), les objets de table
-  (`Simulink.LookupTable`, `Simulink.Breakpoint`) ;
-- l'API de Stateflow (`sfroot`, `sfnew`, `Stateflow.State`…) ; `datestr` en entier.
+La **PR 54** en a repris les lots 91, 92, 93, 95, 96 et 97 : journal des mémoires
+partagées, fonctions d'événement, State Reader et State Writer, rappels des
+blocs, `gcbh`, fiche du modèle, `datestr` en entier. Essais :
+`test_simulink_api.m`. Reste, lot par lot, sur une branche neuve :
 
-`main` a refait depuis, autrement, les masques (PR 24), l'inspecteur de données
-(PR 35) et une partie des jeux de configuration. Une fusion se heurte dans 69
-fichiers : reprendre **lot par lot**, chaque section d'essais avec le sien. Son
-propre `reprise.md` dit ses défauts connus (lots 103 et 104).
+1. lots 100 (`c2a45d37`) et 101 (`4b8569d6`) : dictionnaires de données `.sldd`,
+   `Simulink.LookupTable`, `Simulink.Breakpoint` et les blocs qui les lisent,
+   `Simulink.allBlockDiagrams` (`main` a `findBlocks` et `FindOptions`) ;
+2. lots 102 (`acc03e9d`), 98 (`065f2161`) et 94 (`527eac8c`) : les objets
+   `Simulink.Block`, `BlockDiagram`, `Line`, `Port` ; comparer `PortConnectivity`,
+   la boucle algébrique factice des sous-systèmes virtuels, l'égalité des
+   poignées de configuration ;
+3. lot 103 (`208a66c2`) : l'API de Stateflow (`sfnew`, `sfroot`,
+   `Stateflow.Chart`, `State`, `Transition`, `Junction`, `Data`, `Event`), avec
+   son défaut connu, le paramètre `Diagramme` illisible.
+
+Les masques (lot 99) et l'inspecteur de données (lot 104) sont refaits autrement
+dans `main` (PR 24 et 35) : ne pas les reprendre. En cas de conflit, `main` gagne.
+Les essais de ces lots sont les sections 108, 111 et 113 à 116 du
+`test_simulink.m` de la branche ; son propre `reprise.md` les décrit.
 
 Vérifié le même jour : les PR 4 à 51 sont toutes dans `main`, sauf la 11, que la
 15 remplace ; les 73 fusions rejouées n'ont rien perdu d'autre.
