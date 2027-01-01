@@ -599,7 +599,7 @@ Envoi envoyer(Interpreteur& ouvrier, const std::vector<std::string>& noms,
         envoi.noms.push_back(nom);
         valeurs.push_back(ouvrier.lireVariable(nom));
     }
-    envoi.colis = emballer(ouvrier, valeurs);
+    envoi.colis = emballer(valeurs);
     return envoi;
 }
 
@@ -635,7 +635,7 @@ CopiesSurPlace::CopiesSurPlace(Interpreteur& it, const std::vector<std::string>&
         noms_.push_back(nom);
         originales_.push_back(std::move(v));
     }
-    if (!noms_.empty()) recevoir(it, noms_, emballer(it, originales_));
+    if (!noms_.empty()) recevoir(it, noms_, emballer(originales_));
 }
 
 CopiesSurPlace::~CopiesSurPlace() {
@@ -694,7 +694,7 @@ bool executerParforParallele(Interpreteur& it, const NoeudPtr& boucle,
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             ouvrier.definirSortie(&texte);
             ouvrier.definirErreurSortie(&avis);
-            recevoir(ouvrier, recues, emballer(it, envoyees));
+            recevoir(ouvrier, recues, emballer(envoyees));
             // Chaque réduction démarre à son élément neutre : la valeur qui
             // précédait la boucle est réintégrée une seule fois, à la fin.
             for (const auto& nom : plan.reductions)
@@ -865,7 +865,7 @@ bool executerSpmd(Interpreteur& it, const NoeudPtr& bloc) {
             ouvrier.ajouterChemins(chemins, true);   // une seule indexation
             ouvrier.definirSortie(&texte);
             ouvrier.definirErreurSortie(&avis);
-            recevoir(ouvrier, diffusees, emballer(it, valeursDiffusees));
+            recevoir(ouvrier, diffusees, emballer(valeursDiffusees));
             ouvrier.ecrireVariable("labindex", Valeur::scalaire((double)rang + 1));
             ouvrier.ecrireVariable("numlabs", Valeur::scalaire((double)travailleurs));
             ouvrier.executerBloc(bloc);
@@ -1005,8 +1005,7 @@ std::atomic<bool>* drapeauDuLanceur() { return dansOuvrier ? drapeauInterruption
 static Colis appelerEmballe(Interpreteur& ouvrier, std::vector<Valeur> arguments, int nargout) {
     const Valeur f = arguments.front();
     arguments.erase(arguments.begin());
-    return emballer(ouvrier,
-                    ouvrier.appelerValeur(f, std::move(arguments), std::max(1, nargout)));
+    return emballer(ouvrier.appelerValeur(f, std::move(arguments), std::max(1, nargout)));
 }
 
 long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
@@ -1019,7 +1018,7 @@ long long lancerTravail(Interpreteur& it, const Valeur& fonction, int nargout,
     auto promesse = std::make_shared<std::promise<void>>();
     travail->resultat = promesse->get_future();
     args.insert(args.begin(), fonction);
-    travail->colis = emballer(it, args);
+    travail->colis = emballer(args);
     std::atomic<bool>* lanceur = drapeauDuLanceur();
     auto tache = [racine, chemins, hote, couverture, nargout, promesse, travail, lanceur]() {
         if (travail->annule) {
@@ -1071,7 +1070,7 @@ long long lancerTravailIsole(Interpreteur& it, const std::string& dossier, const
     travail->resultat = promesse->get_future();
     travail->isole = true;
     args.insert(args.begin(), fonction);
-    travail->colis = emballer(it, args);
+    travail->colis = emballer(args);
     std::atomic<bool>* lanceur = drapeauDuLanceur();
     auto faire = [racine, chemins, couverture, sien, auChemin, nargout, travail, lanceur]() {
         struct Isole {

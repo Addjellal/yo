@@ -25,6 +25,7 @@ namespace matlibre {
 
 class Interpreteur;
 class Valeur;
+struct CarteAssociative;   // Interpreteur.h
 
 enum class Classe {
     Double, Simple, Logique, Caractere, Chaine,
@@ -88,6 +89,9 @@ struct ChampsStructure {
     Suppression suppression = Suppression::Non;
     // Ce qui doit agir quand la dernière copie disparaît (onCleanup).
     std::shared_ptr<void> veilleur;
+    // La table d'une containers.Map : elle s'en va avec le dernier objet qui
+    // la désigne.
+    std::shared_ptr<CarteAssociative> carte;
 };
 
 class Valeur {

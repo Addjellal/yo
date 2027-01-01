@@ -4,7 +4,7 @@
 //   - la résolution des méthodes et des accesseurs d'une classe ;
 //   - la construction de la structure « substruct » que reçoivent subsref
 //     et subsasgn, telle que la documente MathWorks ;
-//   - les tables « containers.Map », dont l'état vit dans l'interpréteur
+//   - les tables « containers.Map », dont l'objet tient l'état
 //     pour leur donner la sémantique de poignée.
 #include <functional>
 #include <algorithm>
@@ -939,11 +939,9 @@ bool Interpreteur::estCarte(const Valeur& v) const {
 
 std::shared_ptr<CarteAssociative> Interpreteur::carteDe(const Valeur& v) {
     if (!estCarte(v)) erreur("MATLAB:Map:invalidHandle", "Not a containers.Map object.");
-    long long id = (long long)v.champ("__id", 0).scal();
-    auto it = cartes.find(id);
-    if (it == cartes.end())
+    if (!v.st || !v.st->carte)
         erreur("MATLAB:Map:invalidHandle", "This containers.Map handle is no longer valid.");
-    return it->second;
+    return v.st->carte;
 }
 
 // Une clé de containers.Map est un texte ou un nombre ; on la ramène à une
@@ -984,13 +982,12 @@ void Interpreteur::ecrireCarte(const Valeur& carte, const Valeur& cle, const Val
 }
 
 Valeur Interpreteur::creerCarte(std::shared_ptr<CarteAssociative> carte) {
-    long long id = prochaineCarte++;
-    cartes[id] = std::move(carte);
     Valeur v = Valeur::structureVide();
     v.classe = Classe::Objet;
     v.nomObjet = "containers.Map";
     v.poigneeObjet = true;
-    v.poserChamp("__id", Valeur::scalaire((double)id));
+    v.poserChamp("__id", numeroDeCarte());
+    v.st->carte = std::move(carte);
     return v;
 }
 

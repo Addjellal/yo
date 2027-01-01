@@ -108,9 +108,9 @@ bool formatNomme(const std::string& nom, Format& format);
 struct Figure;  // Graphique.h
 struct Controle;
 
-// Table associative de « containers.Map ». Elle vit dans l'interpréteur et
-// non dans la valeur : c'est ce qui donne à containers.Map sa sémantique de
-// poignée, où toutes les copies désignent la même table.
+// Table associative de « containers.Map ». L'état de l'objet la tient, que
+// toutes ses copies partagent : c'est ce qui donne à containers.Map sa
+// sémantique de poignée.
 struct CarteAssociative {
     std::vector<std::string> ordre;                 // clés triées
     std::map<std::string, Valeur> valeurs;
@@ -595,8 +595,9 @@ public:
     Valeur lireCarte(const Valeur& carte, const Valeur& cle);
     void ecrireCarte(const Valeur& carte, const Valeur& cle, const Valeur& valeur);
     std::string cleCanonique(const Valeur& cle);
-    std::map<long long, std::shared_ptr<CarteAssociative>> cartes;
-    long long prochaineCarte = 1;
+    // Le numéro d'une carte neuve : c'est lui qui distingue deux cartes
+    // quand on compare leurs objets.
+    Valeur numeroDeCarte() { return Valeur::scalaire((double)prochaineCarte_++); }
     std::map<std::string, std::vector<Valeur>> auditeurs;  // événements
 
     // --- interfaces dans les figures (Controles.cpp) ---
@@ -658,6 +659,7 @@ public:
                                        int position, int total);
 
 private:
+    long long prochaineCarte_ = 1;
     std::shared_ptr<FileNettoyages> nettoyages_ = std::make_shared<FileNettoyages>();
     void viderNettoyages();
     std::exception_ptr arretReporte_;

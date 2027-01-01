@@ -425,6 +425,24 @@ spmd
     avant(2) = labindex;                % le reste vient de l'appelant
 end
 assert(isequal(avant{4}, [7 4 9]), 'spmd : une case ecrite');
+% Une containers.Map s'en va avec sa derniere reference, et ses valeurs avec
+% elle ; celle que la boucle rend reste lisible.
+morts = CompteurOuvrier;
+survivante = [];
+for tour = 1:3
+    mortelle = CompteurOuvrier;
+    mortelle.temoin = morts;
+    porteuse = containers.Map({'objet'}, {mortelle});
+    clear mortelle
+    parfor k = 1:1
+        vu = porteuse('objet');
+        survivante(k).carte = porteuse;
+    end
+end
+clear porteuse
+assert(morts.n == 3, 'une table morte rend ses valeurs : %d', morts.n);
+objetRendu = survivante(1).carte('objet');
+assert(isvalid(objetRendu) && objetRendu.n == 0, 'une table rendue survit a la boucle');
 
 f = parfeval(@(o) incrementerRendre(o), 2, objet);
 [rendu, meme] = fetchOutputs(f);
