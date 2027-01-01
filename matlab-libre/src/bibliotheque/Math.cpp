@@ -2,6 +2,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <limits>
+#include <functional>
+#include <cstdint>
+#include <cstring>
 #include <complex>
 
 #include "matlibre/AlgebreLineaire.h"
@@ -1245,37 +1249,6 @@ FONCTION(fnErfcinv) {
     return {appliquerReel(numerique(args[0]), [](double x) { return erfcinvFn(x); })};
 }
 
-// Fonctions de Bessel de première espèce, par la série entière.
-double besseljFn(double nu, double x) {
-    double somme = 0;
-    for (int k = 0; k < 60; ++k) {
-        double terme = std::pow(-1.0, k) / (std::tgamma(k + 1) * std::tgamma(k + nu + 1)) *
-                       std::pow(x / 2.0, 2 * k + nu);
-        somme += terme;
-        if (std::fabs(terme) < 1e-18 * (std::fabs(somme) + 1e-300)) break;
-    }
-    return somme;
-}
-
-FONCTION(fnBesselj) {
-    INUTILISE
-    exigerArguments(args, 2, 2, "besselj");
-    return {diffuser(args[0], args[1], [](double nu, double x) { return besseljFn(nu, x); },
-                     Classe::Double)};
-}
-FONCTION(fnBessely) {
-    INUTILISE
-    exigerArguments(args, 2, 2, "bessely");
-    return {diffuser(args[0], args[1],
-                     [](double nu, double x) {
-                         if (nu == std::floor(nu)) nu += 1e-8;
-                         return (besseljFn(nu, x) * std::cos(nu * 3.14159265358979323846) -
-                                 besseljFn(-nu, x)) /
-                                std::sin(nu * 3.14159265358979323846);
-                     },
-                     Classe::Double)};
-}
-
 // Fraction continue de Lentz pour la fonction beta incomplete.
 double betaFractionContinue(double x, double a, double b) {
     const int maxIterations = 300;
@@ -1426,6 +1399,63 @@ FONCTION(fnGammainc) {
     })};
 }
 
+// Le x de [0, maximum] où F, croissante, atteint sa cible. La dichotomie se
+// fait sur l'écriture binaire de x : 64 pas donnent tous les chiffres, aussi
+// près de zéro que l'on soit.
+double inverserCroissante(const std::function<bool(double)>& atteinte, double maximum) {
+    std::uint64_t bas = 0, haut = 0;
+    std::memcpy(&haut, &maximum, sizeof haut);
+    while (bas < haut) {
+        const std::uint64_t milieu = bas + (haut - bas) / 2;
+        double x = 0;
+        std::memcpy(&x, &milieu, sizeof x);
+        if (atteinte(x)) haut = milieu;
+        else bas = milieu + 1;
+    }
+    double x = 0;
+    std::memcpy(&x, &bas, sizeof x);
+    return x;
+}
+
+FONCTION(fnGammaincinv) {
+    INUTILISE
+    exigerArguments(args, 2, 3, "gammaincinv");
+    const bool superieure = queueSuperieure(args, 2, "gammaincinv");
+    return {appliquerParElements({args[0], args[1]}, "gammaincinv", [superieure](const double* v) {
+        const double y = v[0], a = v[1];
+        if (!(y >= 0 && y <= 1) || !(a >= 0)) return std::nan("");
+        if (y == (superieure ? 0.0 : 1.0)) return (double)INFINITY;
+        if (y == (superieure ? 1.0 : 0.0) || a == 0) return 0.0;
+        return inverserCroissante(
+            [&](double x) {
+                double p, q;
+                gammaIncompleteDeux(x, a, p, q);
+                return superieure ? q <= y : p >= y;
+            },
+            std::numeric_limits<double>::max());
+    })};
+}
+
+FONCTION(fnBetaincinv) {
+    INUTILISE
+    exigerArguments(args, 3, 4, "betaincinv");
+    const bool superieure = queueSuperieure(args, 3, "betaincinv");
+    return {appliquerParElements(
+        {args[0], args[1], args[2]}, "betaincinv", [superieure](const double* v) {
+            const double y = v[0], a = v[1], b = v[2];
+            if (!(y >= 0 && y <= 1) || !(a >= 0) || !(b >= 0)) return std::nan("");
+            if (y == 0) return superieure ? 1.0 : 0.0;
+            if (y == 1) return superieure ? 0.0 : 1.0;
+            return inverserCroissante(
+                [&](double x) {
+                    double p, q;
+                    betaIncompleteDeux(x, a, b, p, q);
+                    return superieure ? q <= y : p >= y;
+                },
+                1.0);
+        })};
+}
+
 FONCTION(fnSincFn) {
     INUTILISE
     return {appliquerReel(numerique(args[0]), [](double x) {
@@ -1549,10 +1579,10 @@ void enregistrerMath(Interpreteur& it) {
         {"erfc", fnErfc, "erfc  Fonction d'erreur complementaire."},
         {"erfinv", fnErfinv, "erfinv  Reciproque de erf."},
         {"erfcinv", fnErfcinv, "erfcinv  Reciproque de erfc."},
-        {"besselj", fnBesselj, "besselj  Bessel de premiere espece."},
-        {"bessely", fnBessely, "bessely  Bessel de seconde espece."},
         {"sinc", fnSincFn, "sinc  sin(pi x)/(pi x)."},
         {"betainc", fnBetainc, "betainc  Fonction beta incomplete regularisee."},
+        {"betaincinv", fnBetaincinv, "betaincinv  Reciproque de betainc."},
+        {"gammaincinv", fnGammaincinv, "gammaincinv  Reciproque de gammainc."},
         {"gammainc", fnGammainc, "gammainc  Fonction gamma incomplete regularisee."},
         {"psi", fnPsi, "psi  Fonction digamma et polygamma."},
     };

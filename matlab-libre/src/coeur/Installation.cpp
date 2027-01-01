@@ -17,6 +17,7 @@ namespace matlibre {
 void Interpreteur::installerBibliotheque() {
     enregistrerBase(*this);
     enregistrerMath(*this);
+    enregistrerFonctionsSpeciales(*this);
     enregistrerTableaux(*this);
     enregistrerTexte(*this);
     enregistrerStructures(*this);

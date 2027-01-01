@@ -18,6 +18,7 @@ class Interpreteur;
 // Chaque module s'enregistre auprès de l'interpréteur.
 void enregistrerBase(Interpreteur& it);
 void enregistrerMath(Interpreteur& it);
+void enregistrerFonctionsSpeciales(Interpreteur& it);
 void enregistrerTableaux(Interpreteur& it);
 void enregistrerTexte(Interpreteur& it);
 void enregistrerStructures(Interpreteur& it);
