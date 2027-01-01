@@ -116,6 +116,10 @@ function c = compiler(modele, options)
     end
 
     nomModele = char(modele.nom);
+    % le dictionnaire de données du modèle : ses variables valent pour les
+    % paramètres des blocs, ouvert dès maintenant
+    matlibre_sl_espace('lier', nomModele, champ(config, 'DataDictionary', ''), ...
+                       champ(config, 'EnableAccessToBaseWorkspace', 'on'));
     modele = matlibre_sl_aplatir(modele);
     modele = memoiresGlobales(modele);
     modele = variantesDeSignal(modele, nomModele);
@@ -648,6 +652,9 @@ function [type, p] = normaliser(type, p, chemin)
                        'SampleTime', Ts);
             type = 'randomnumber';
         case 'lookup'
+            % un objet Simulink.LookupTable, ou des points régulièrement
+            % espacés, deviennent une table et des points explicites
+            p = matlibre_sl_tables('lookup', p, chemin);
             dimensions = double(p.NumberOfTableDimensions);
             if dimensions == 2
                 p = struct('BreakpointsForDimension1', p.BreakpointsData, ...
@@ -846,9 +853,11 @@ function [type, p] = normaliser(type, p, chemin)
             p = struct('Script', scriptTableDynamique(p, chemin), 'SampleTime', p.SampleTime);
             type = 'matlabfunction';
         case 'prelookup'
+            p = matlibre_sl_tables('prelookup', p, chemin);
             p = struct('Script', scriptPrerecherche(p, chemin), 'SampleTime', p.SampleTime);
             type = 'matlabfunction';
         case 'interpolationusingprelookup'
+            p = matlibre_sl_tables('interpolationusingprelookup', p, chemin);
             p = struct('Script', scriptInterpolationPrerecherche(p, chemin), ...
                        'SampleTime', p.SampleTime);
             type = 'matlabfunction';

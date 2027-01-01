@@ -4182,6 +4182,19 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                                    (nb > 1 && !estCarte(base) && base.st &&
                                     base.st->champs.count(nom) &&
                                     base.st->champs.at(nom).size() == nb);
+                    if (!tableau && nb > 1 && !estCarte(base) && base.st &&
+                        !base.st->champs.empty() && !base.st->champs.count(nom) &&
+                        std::all_of(base.st->champs.begin(), base.st->champs.end(),
+                                    [nb](const auto& c) { return c.second.size() == nb; })) {
+                        // Une propriété dépendante n'a pas de champ : son
+                        // accesseur get se lit objet par objet, quand les
+                        // objets sont rangés un à un.
+                        const auto definition = classeDe(base);
+                        tableau = definition &&
+                                  std::find(definition->dependantes.begin(),
+                                            definition->dependantes.end(),
+                                            nom) != definition->dependantes.end();
+                    }
                     if (!tableau) {
                         suivant.push_back(lireProprieteObjet(base, nom));
                     } else {
