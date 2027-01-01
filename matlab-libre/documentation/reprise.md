@@ -7,18 +7,20 @@ le rendu sont bâtis), `developpeur.md` (compiler, ajouter une fonction,
 conventions), `reference-matlab/hors-fonctions.md` (ce qui diffère de
 MATLAB, domaine par domaine).
 
-**Dernière mise à jour : 25 décembre 2026.** La session du 21 au 23
-décembre a mené l'ordre de `ecarts-clone.md` jusqu'à E60 compris : les
-PR 20 à 31 (langage, éditeur et moteur Simulink, point 11, performance,
-Simscape, blocs `arguments`), la PR 32 (la suite de `matlab.unittest`),
-puis la PR 33 (les petits défauts), la PR 36 (fixations, greffons et rapports de
-`matlab.unittest`), la PR 34 (`uifigure`) et la PR 35 (le Simulation
-Data Inspector). Celle des 24 et 25 décembre a mené les PR 37 à 44 : les
-tracés (E73 à E78), l'éditeur de masque (E41), `timer`, les dates écrites
-de `datetime`, la suite d'`uifigure`, `compose` et `sprintf`, puis les
-PR 45 (E79 : un texte compte des caractères et non des octets) et 46
-(`uiimage`, `uihyperlink`, barres d'outils d'une figure). Ce qui
-vient ensuite est à la section 6, « Où l'on en est au 25 décembre ».
+**Dernière mise à jour : 1er janvier 2027.** La session du 1er janvier a
+mené les PR 47 à 50 : la fin d'`uifigure` (`uiprogressdlg`,
+`uicolorpicker`, le tri et le déplacement des colonnes d'`uitable`), la
+fin de `matlab.unittest` (couverture, exécution parallèle, rapports PDF
+et Word), la sûreté et le cœur (les secrets de `webread`, `@methode`, la
+pile de l'interpréteur, les puissances de matrices), puis le calcul
+parallèle (les objets y sont copiés) et la boucle du solveur de Simulink
+en C++. Ce qui vient ensuite est à la section 6, « Où l'on en est au
+1er janvier ».
+
+Avant elle : la session du 21 au 23 décembre a mené l'ordre de
+`ecarts-clone.md` jusqu'à E60 compris (PR 20 à 36), celle des 24 et 25
+décembre les PR 37 à 46 (tracés, éditeur de masque, `timer`, dates
+écrites, suite d'`uifigure`, lettres accentuées).
 
 Mise à jour précédente : 6 décembre 2026. Le but est désormais celui d'un
 clone de MATLAB et de Simulink : ce qui l'en sépare est classé dans
@@ -390,6 +392,31 @@ retient de plus :
 - `long` n'a que 32 bits sous Windows : `std::int64_t` pour ce qui
   compte des éléments ou des octets.
 
+**La session du 1er janvier** : un coordinateur et deux équipes, Opus,
+la limite de la semaine suivie à chaque réveil. Ce qu'on en retient de
+plus :
+
+- **Un constat de relecture se reproduit avant d'être renvoyé** : un
+  arbre construit sur la tête de la PR, un script de dix lignes par
+  constat. L'équipe reçoit la cause, la ligne et l'essai, et ne cherche
+  pas ce qui est déjà trouvé.
+- **Une équipe à 300 000 jetons se remplace** au lieu de corriger : sa
+  relève lit un fichier et un message, pas toute l'histoire.
+- **L'accord de fusionner ne se transmet pas** d'une conversation à
+  l'autre : le filtre a refusé la fusion de la PR 47 tant qu'elle ne
+  s'appuyait que sur la section 7 de cette fiche. Le coordinateur le
+  demande à l'utilisateur, dans sa propre conversation, PR par PR.
+- **Seule la nuit essaie Windows et macOS**, et elle y trouve des
+  défauts : `_popen` y garde un verrou, et un `webread` en parallèle
+  bloquait `system`.
+- **Un test du bureau attend ce qui distingue le nouvel état de
+  l'ancien** : « une boîte est là et la console est libre » était déjà
+  vrai avec la boîte d'avant, entre deux commandes, et
+  `bureau_uifigure_progres` échouait parfois.
+- Un objet `handle` copié « sur place » (un seul ouvrier) vit dans
+  l'interpréteur de l'appelant : son `delete` y ferme les fichiers de
+  l'original. Les boucles à un seul ouvrier s'essaient à part.
+
 ## 4. Les pièces récentes, et où elles sont
 
 - **Rendu graphique** — `include/matlibre/Toile.h` déclare la toile
@@ -606,21 +633,24 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 ## 6. Ce qui reste, par ordre d'intérêt
 
-### Où l'on en est au 25 décembre
+### Où l'on en est au 1er janvier
 
-L'ordre de `ecarts-clone.md` est fait jusqu'à E60 (point 13), et les
-petits défauts que cette fiche listait le sont aussi (PR 33). Aucun écart
-accordé n'attend. Ce qui suit est une proposition, à confirmer au début
-de la session suivante.
+**En pause quand la semaine atteint 40 %** : l'utilisateur l'a demandé le
+1er janvier (« arrête tout à 40 % jusqu'à ce que je dise de reprendre »).
+Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
 
-Les PR 41 à 44, puis 46 (images, liens et barres d'outils d'`uifigure`)
-et 45 (E79, les lettres accentuées, et cette fiche) forment une pile : la
-45 contient toutes les autres, la fusionner les fusionne. Si elle est
-encore ouverte, tout y est fini et relu ; il reste à voir verte la nuit
-de sa branche, `claude/accents-1798239600`. macOS « cancelled » n'y est
-pas un défaut : GitHub n'avait pas de machine libre, relancer ce travail.
+Les PR 47 à 50 sont dans `main` (`fdf72784`) : batterie 137 sur 137 et nuit
+53137399999 entièrement verte sur cet arbre. Aucune PR de code n'est ouverte.
 
-Aucun chantier n'est ouvert à côté.
+À reprendre ensuite :
+
+- `claude/parallele-file-1798802000` (sans PR, à remettre sur `main`) :
+  `A(i) = ''` efface, `['' '']` reste un texte ; 21 tests ciblés verts,
+  batterie entière à passer.
+
+L'ordre de `ecarts-clone.md` est fait, sauf E61 et ce qui suit ; `uihtml`
+est laissé de côté, décision de l'utilisateur du 1er janvier (il
+demanderait Qt WebEngine) : ne plus reposer la question.
 
 **Ce que les petits défauts ont laissé :**
 
@@ -637,15 +667,22 @@ Aucun chantier n'est ouvert à côté.
 
 **Puis, par intérêt :**
 
-1. **Ce qui manque à `uifigure`** : `uiprogressdlg`, `uicolorpicker`,
-   `uihtml` ; les colonnes triées et déplacées à la souris d'`uitable`.
-2. **La suite d'E71** : faite (PR 36). Restent les rapports PDF et Word,
-   la couverture (`CodeCoveragePlugin`) et `runInParallel`.
-3. **E61 et E62** (point 13), puis le point 14 : P15 (mot de passe de
-   `webread`), P38 pour les blocs encore interprétés, P12.
-4. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
+1. **Ce qui manque au calcul parallèle** : `parallel.pool.DataQueue`,
+   `afterEach`, `parallel.pool.Constant`, une table de fichiers ouverts
+   par ouvrier. Et de petits défauts : `for x = zeros(0,3)` ne fait
+   aucun tour au lieu de trois (le corriger dans `TypeN::Pour` casse
+   deux boucles de la toolbox qui reçoivent un vide 0x1,
+   `matlibre_sl_compiler.m` vers 2845 et `TestRunner.m` vers 369 : voir
+   la taille du vide que rendent `unique` et `setdiff`) ; `inv`, `eig`, `logm`,
+   `svd`… d'un `single` rendent un double.
+2. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
    des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
    la palette (`Simulink.dialog`), le volet des contraintes.
+3. **Simulink, hors de la boucle en C++** : les solveurs implicites et à
+   pas multiples, les réseaux physiques, `MATLAB Function` et les remises
+   externes restent à leur vitesse d'avant (PR 50).
+4. **E61**, l'algèbre écrite à la main : OpenBLAS étant livré sous Linux
+   et Windows, son intérêt a baissé.
 
 ### Le détail, du 14 décembre
 
@@ -794,7 +831,7 @@ Pour **la suite du clone**, coller ce message :
 > Regarde d'abord les PR ouvertes et les derniers résultats de
 > l'intégration continue (rapide et nuit : Linux, macOS, Windows, ASan,
 > TSan, couverture) ; finis ce qui est ouvert, corrige ce qui est rouge.
-> Ensuite, suis la section 6 (« Où l'on en est au 25 décembre »), la
+> Ensuite, suis la section 6 (« Où l'on en est au 1er janvier »), la
 > liste par intérêt. Pose-moi en une seule fois,
 > au début, les questions qui demandent mon accord, chacune avec ta
 > recommandation.
@@ -803,9 +840,10 @@ Pour **la suite du clone**, coller ce message :
 > corriger ; la batterie complète (`ctest -j4 --timeout 7000`, dans un
 > git worktree, en Release), sans avertissement, sur sa fusion avec
 > `main` ; la nuit lancée sur la branche, et verte ; la CI rapide verte.
-> Je t'autorise à fusionner une PR qui remplit ces quatre conditions, et
-> à changer un comportement visible quand la page de MathWorks citée le
-> montre (à noter dans `hors-fonctions.md`).
+> Une PR qui remplit ces quatre conditions est prête : demande-moi alors
+> de la fusionner, en la nommant. Je t'autorise à changer un comportement
+> visible quand la page de MathWorks citée le montre (à noter dans
+> `hors-fonctions.md`).
 >
 > Répartis les tâches dans de nouvelles conversations, deux à la fois au
 > plus, chacune sur sa branche et sa PR, en donnant toujours le modèle

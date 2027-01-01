@@ -11,7 +11,13 @@ l'interpréteur le 1er décembre 2026.
 Il se tient à jour à chaque session : un écart comblé est marqué
 **fait**, avec son commit.
 
-**État au 25 décembre 2026.** Faits depuis le 21 : E68 et E70 (PR 20) ;
+**État au 1er janvier 2027.** Faits depuis le 25 décembre : la fin
+d'E23 (PR 47), la fin d'E71 (PR 48), E62 et P15 (PR 49), les objets
+copiés par le calcul parallèle et la boucle du solveur de Simulink en
+C++, la suite d'E42 (PR 50). Ce qui vient ensuite est dans `reprise.md`,
+section 6.
+
+État au 25 décembre 2026. Faits depuis le 21 : E68 et E70 (PR 20) ;
 E35, E37, E39, E38 réduit et E65 (PR 21) ; le point 11 en entier — E11,
 E12, E13, E25, E26, E27, et E54 pour le JPEG (PR 23) ; le moteur
 Simulink — E44 (PR 24), E45 (PR 25), E43 (PR 26), E42 (PR 27) ; la
@@ -143,7 +149,7 @@ sont toutes présentes (`manques.md`) ; ce tableau mesure autre chose :
 |---|---|---|---|---|---|
 | E21 | **Fait** (`5557ae6`, `8527b60`, `7b13fa3`, `188d6c6` ; corrections `f77e6aa`, `6e4d802`, `a052428`, `7050dab`, `d7020d6`). **`uicontrol`** (dix styles), `uipanel`, `uibuttongroup`, dans une `figure`, en vrais widgets dans le bureau ; les rappels (`Callback`) tournent dans le fil de calcul, jamais au milieu d'une boucle ; `gcbo`, `gcbf`, `guidata`, `guihandles` ; `findobj` sur tout l'arbre ; `uiwait`/`uiresume`/`waitfor`, qui sans écran préviennent et rendent la main (accordé le 11 décembre). Restent, notés dans `hors-fonctions.md` : `Interruptible`, `BusyAction`, `KeyPressFcn`, `ButtonDownFcn`, `CreateFcn`, `uimenu`, `uicontextmenu`, des axes dans un `uipanel`, les contrôles dans l'export | ●●● | L | moyen (fil de calcul ↔ fil de l'interface) | |
 | E22 | **Fait** (`41fdf87`, corrections `c8bb841`). Boîtes standard : `msgbox`, `errordlg`, `warndlg`, `helpdlg` et `waitbar`, figures faites de contrôles ; `questdlg`, `inputdlg`, `listdlg`, `uigetfile`, `uiputfile`, `uigetdir`, boîtes modales du bureau. Sans écran, les premières écrivent dans le terminal, les secondes posent la question au clavier ou lèvent `MatLibre:dialog:NoDisplay` (accordé le 11 décembre). `msgbox(…,'modal')` n'est pas modale | ●● | M | faible | |
-| E23 | **Fait** (PR 34, puis PR 41 : arbres, choix de date, bouton rotatif, menus, styles, curseur `'range'`, défilement, édition d'`uitable` ; et PR 46 : `uiimage`, `uihyperlink`, `uitoolbar`, `uipushtool`, `uitoggletool`). **`uifigure`** et une vingtaine de composants — boutons, champs, listes, curseur, toupie, interrupteur, groupes, onglets, grille, `uiaxes`, jauge, voyant, tableau, `uialert`, `uiconfirm` —, dans une vraie fenêtre du bureau. Ce qui manque (`uihtml`, `uiprogressdlg`, `uicolorpicker`…) est dans `hors-fonctions.md` | ●● | L | moyen | |
+| E23 | **Fait** (PR 34, puis PR 41 : arbres, choix de date, bouton rotatif, menus, styles, curseur `'range'`, défilement, édition d'`uitable` ; et PR 46 : `uiimage`, `uihyperlink`, `uitoolbar`, `uipushtool`, `uitoggletool` ; et PR 47 : `uiprogressdlg`, `uicolorpicker`, `focus`, colonnes triées et déplacées d'`uitable`). **`uifigure`** et une vingtaine de composants — boutons, champs, listes, curseur, toupie, interrupteur, groupes, onglets, grille, `uiaxes`, jauge, voyant, tableau, `uialert`, `uiconfirm` —, dans une vraie fenêtre du bureau. Ce qui manque est dans `hors-fonctions.md` ; `uihtml` est laissé de côté (décision du 1er janvier : il demanderait Qt WebEngine) | ●● | L | moyen | |
 | E24 | App Designer (`.mlapp`, format non public) et GUIDE : un concepteur graphique d'interfaces | ● | XL | élevé | |
 
 ## 5. Éditeur et bureau
@@ -186,7 +192,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 
 | # | écart | intérêt | coût | risque | accord |
 |---|---|---|---|---|---|
-| E42 | **Fait** (PR 27, `6ee2802` : les blocs arithmétiques se calculent en C++, 2,5 s devient 0,6 s pour cinquante blocs et quatre cents pas d'`ode4` ; les autres blocs restent interprétés). **P38 — simuler par le programme engendré** au lieu de bloc par bloc : 0,17 ms par pas et onze millions d'allocations pour deux petites simulations | ●● | L | moyen | |
+| E42 | **Fait** (PR 27, `6ee2802` : les blocs arithmétiques se calculent en C++, 2,5 s devient 0,6 s pour cinquante blocs et quatre cents pas d'`ode4` ; puis PR 50 : la boucle des solveurs explicites aussi, 1,14 s devient 0,04 s pour dix mille pas d'une boucle du premier ordre ; les solveurs implicites, les réseaux physiques et `MATLAB Function` restent interprétés). **P38 — simuler par le programme engendré** au lieu de bloc par bloc : 0,17 ms par pas et onze millions d'allocations pour deux petites simulations | ●● | L | moyen | |
 | E43 | **Fait** (PR 26, `ec735c7`). **Signaux de taille variable** | ●● | L | moyen | |
 | E44 | **Fait** (PR 24, `6ef7798`). **`Simulink.Mask`** (`Simulink.Mask.create`, `get`, paramètres, code d'initialisation, icône) — les masques ne se lisent aujourd'hui que pour leurs paramètres | ●● | M | faible | |
 | E45 | **Fait** (PR 25, `2137d1a` ; restent le régime périodique, la substitution de blocs et les tableaux de modèles). **Point de fonctionnement** : `operpoint`, `findop`, `linearize` autour d'un point trouvé | ●● | M | faible | |
@@ -226,7 +232,7 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 | E59 | **Fait** (`67c2fa3`, `315d420`, `3fe0bb8`) : l'appel natif, cinq fois moins cher sous Windows (le dossier courant n'est plus interrogé à chaque appel) ; le script du bureau qui pose et simule tous les blocs prend sous Windows 8,1 s au bureau seul (58,4 s le 5 décembre) et 8,7 s à la console, avec le profil de Linux ; le reste de l'écart était la boucle d'attente du test et la charge de la batterie (détail ci-dessous) | ●●● | S | moyen (un fichier écrit puis appelé aussitôt doit rester trouvé) | |
 | E60 | **Fait** (PR 28, `4a662c2` : `s = s + k*0.5` passe de 0,58 à 0,10 µs, un tour de boucle avec un test de 1,06 à 0,15). **P13 — un scalaire sans allocation** : un quart d'une boucle scalaire | ●● | L | moyen (cœur) | gros fichier |
 | E61 | **L'algèbre écrite à la main**, le repli sans OpenBLAS : `eig` symétrique par tridiagonalisation et QR, LU par colonnes et par blocs, produit par blocs et sur les cœurs, SVD de Golub-Kahan (mesures en `reprise.md` §6) | ● (OpenBLAS est désormais trouvé et livré sous Linux et Windows) | L | moyen | gros fichier (`AlgebreLineaire.cpp`) |
-| E62 | **P12** — l'interpréteur sur un fil à pile explicite (même profondeur de récursion sous Windows que sous Linux) | ● | M | moyen | |
+| E62 | **Fait** (PR 49 : pile de 64 Mo partout, 500 appels au départ). **P12** — l'interpréteur sur un fil à pile explicite (même profondeur de récursion sous Windows que sous Linux) | ● | M | moyen | |
 | E63 | P37 — compilation en bytecode | ● | XL | élevé | |
 
 ### E59 : la lenteur sous Windows, mesurée
@@ -336,7 +342,7 @@ nouvelle version s'il est réécrit (`test_langage` le vérifie).
 | E68 | **Fait** (PR 20, `524c577`). **Valeurs par défaut des propriétés** évaluées à chaque objet construit, alors que MATLAB les évalue une seule fois (`x = rand` diffère d'un objet à l'autre, `m = containers.Map()` n'est pas partagée) ; une `Constant`, elle, l'est déjà une fois par classe (`2060483`). Détail et citation dans `hors-fonctions.md`. Vérifier d'abord les fichiers de la boîte à outils qui en dépendraient. | ●● | M | moyen (toolbox) | visible (accordé) |
 | E69 | **Fait** (PR 20, 23, 25, 30 et 31), sauf le dernier point : un écouteur dont le rappel capture sa source reste en mémoire. **Objets, signalés en route par l'équipe langage** (à reproduire et à confronter à la documentation au début du lot) : les éléments d'un tableau d'objets poignées perdent leur identité (`delete(els)` échoue, `r.Hs(2).X = 5` refusé), `==` entre poignées, `@MaClasse`, `import`, une classe du dossier courant hors du chemin, `mfilename` dans une méthode, `obj = obj@Parent(args);` refusé par l'analyseur, une sous-classe d'`MException` levée par `throw`, `o'` face à `o + 1` sur des méthodes privées, un écouteur dont le rappel capture sa source qui reste en mémoire (pas de ramasse-cycles) | ●● | M | moyen (cœur) | |
 | E70 | **Fait** (PR 20, `524c577`). **Divers langage, signalés en route** : `regexprep` avec une cellule de motifs, `regexp` qui ne connaît pas `\<` (début de mot), `path(p)` qui ajoute au lieu de remplacer | ●● | S | faible | |
-| E71 | **Fait** (PR 32, puis PR 36) : tests en fonctions, sections, paramètres, contraintes, `verifySameHandle`, `log` ; fixations (`applyFixture`, `SharedTestFixtures`), `onFailure`, `TestRunner` et ses greffons, rapports JUnit, TAP et HTML. Ce qui manque encore (PDF, couverture, exécution parallèle) est dans `hors-fonctions.md`. **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
+| E71 | **Fait** (PR 32, PR 36, puis PR 48) : tests en fonctions, sections, paramètres, contraintes, `verifySameHandle`, `log` ; fixations (`applyFixture`, `SharedTestFixtures`), `onFailure`, `TestRunner` et ses greffons, rapports JUnit, TAP, HTML, PDF et Word, couverture du code, exécution parallèle. Ce qui manque encore est dans `hors-fonctions.md`. **`matlab.unittest`, la suite** : tests en fonctions (`functiontests`), paramètres (`TestParameter`), fixations, contraintes (`verifyThat`…), `verifySameHandle`, `log`, `import` ; un script de test compte pour un seul test ; `verifyWarning` ne voit que le dernier avertissement | ●● | L | faible | |
 | E72 | **Fait** (PR 19, `3883e50`). **Un axe donné en tête ignoré** (trouvé par la relecture de la PR 17) : `surf(ax,…)`, `mesh(ax,…)`, `scatter(ax,…)` tracent dans la figure courante quand `ax` est dans une autre ; `plot(ax,…)`, `hold(ax,…)`, `grid(ax,…)`, `axis(ax,…)`, `cla(ax)`, `xticks(ax,…)`, `xticklabels(ax,…)` agissent sur l'axe courant ; `ishold(ax)` ne lit pas son argument. Défaut antérieur à E67 ; `title`, `xlim`, `legend`, `colorbar`, `view`… lisent déjà leur axe (PR 17) | ●● | S | faible | |
 | E73 | **Fait** (`test_axe_vise`). **La suite d'E72** : `f(ax,…)` pour les tracés écrits en langage MATLAB (`errorbar`, `quiver`, `patch`, `barh`, `pie`, `fplot`, `surfc`… : une quarantaine le refusaient, ou traçaient dans l'axe courant) ; la paire `'Parent',ax`, que `plot` et `surf` ignoraient sans le dire et que les autres refusaient ; `heatmap(f,…)`, `wordcloud(f,…)`, `stackedplot(f,…)` ; `plotmatrix` et ses cinq sorties ; `line` d'après sa page (`line('XData',x,…)` traçait les lettres du mot) ; `alpha` qui règle l'opacité ; `Visible` d'un axe, `axis(0)`, `CurrentAxes` qui s'écrit ; une poignée tirée d'un tableau qui en mêle de sortes différentes, que `plot(ax(1),…)` prenait pour une donnée | ●●● | M | faible | visible |
 | E74 | **Fait** (`test_nouveau_trace`). **Un nouveau tracé remet l'axe à neuf** : après `title`, `xlabel`, `xlim`, `grid on`, `xticks` ou `axis off`, un `plot` sans `hold on` gardait ces réglages ; MATLAB les rend tous à leur défaut, sauf `Position` et `Units` (pages `hold`, `newplot`). `cla` garde le titre et les réglages, `cla reset` et `clf reset` les rendent ; `NextPlot` de l'axe et de la figure ; `newplot(ax)` | ●●● | M | moyen (tous les tests graphiques) | visible |
@@ -387,6 +393,7 @@ avancent sujet par sujet, intercalés.
 12. **Simulink moteur** : E44 (`Simulink.Mask`), E45 (`operpoint`,
     `findop`), E43 (tailles variables), E42 (P38) ; **Simscape** E47.
 13. **Performance** : E60 (P13), puis E61 (algèbre de repli, à décider :
-    OpenBLAS étant livré sous Windows, son intérêt a baissé), E62 (P12).
-14. Le reste de l'audit : P15 (mot de passe de `webread`), P38, P12, et
-    les points ● des tableaux.
+    OpenBLAS étant livré sous Windows, son intérêt a baissé). E62 (P12) est fait (PR 49).
+14. Le reste de l'audit : P15 (les secrets de `webread`) et P12 sont
+    faits (PR 49), P38 aussi pour les solveurs explicites (PR 50) ;
+    restent les points ● des tableaux.
