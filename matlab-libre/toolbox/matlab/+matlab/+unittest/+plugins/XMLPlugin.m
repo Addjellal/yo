@@ -1,4 +1,5 @@
-classdef XMLPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef XMLPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %XMLPLUGIN Écrit les résultats des tests dans un fichier XML.
 %   P = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(FICHIER)
 %   écrit à la fin de l'exécution, au format JUnit que lisent les serveurs
@@ -51,6 +52,12 @@ classdef XMLPlugin < matlab.unittest.plugins.TestRunnerPlugin
         end
     end
     methods (Hidden)
+        function donnees = cadreRapporter(plugin)
+            donnees = plugin.Entrees;
+        end
+        function cadreReprendre(plugin, rangs, donnees)
+            plugin.Entrees(rangs) = donnees;
+        end
         function cadrePreparer(plugin, session, ~)
             plugin.Entrees = repmat({{}}, 1, numel(session.Suite));
         end

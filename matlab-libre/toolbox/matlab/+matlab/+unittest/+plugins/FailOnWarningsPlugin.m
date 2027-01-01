@@ -1,4 +1,5 @@
-classdef FailOnWarningsPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef FailOnWarningsPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %FAILONWARNINGSPLUGIN Fait échouer un test qui émet un avertissement.
 %   P = matlab.unittest.plugins.FailOnWarningsPlugin note un échec de
 %   vérification pour chaque test, mise en place de classe ou fixation

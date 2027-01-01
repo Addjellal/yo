@@ -1,4 +1,5 @@
-classdef LoggingPlugin < matlab.unittest.plugins.TestRunnerPlugin
+classdef LoggingPlugin < matlab.unittest.plugins.TestRunnerPlugin & ...
+        matlab.unittest.plugins.Parallelizable
 %LOGGINGPLUGIN Écrit les messages de LOG d'une exécution de tests.
 %   P = matlab.unittest.plugins.LoggingPlugin.withVerbosity(NIVEAU) écrit
 %   les messages de LOG de niveau NIVEAU (0 à 4, ou son nom) et au-dessous ;
@@ -46,6 +47,9 @@ classdef LoggingPlugin < matlab.unittest.plugins.TestRunnerPlugin
         end
     end
     methods (Hidden)
+        function flux = cadreFlux(plugin)
+            flux = plugin.Flux;
+        end
         function cadrePreparer(plugin, session, ~)
             session.NiveauJournal = max([session.NiveauJournal, double(plugin.Verbosity)]);
         end
@@ -75,7 +79,7 @@ classdef LoggingPlugin < matlab.unittest.plugins.TestRunnerPlugin
             ecrire(session, plugin.Flux, '%s\n', ligne);
             pile = entree.CadrePile;
             for k = 1:min(numel(pile), plugin.NumStackFrames)
-                print(plugin.Flux, '    %s\n', pile{k});
+                imprimer(session, plugin.Flux, '    %s\n', pile{k});
             end
         end
     end

@@ -36,8 +36,24 @@ static const std::set<std::string>& commandesConnues() {
     return c;
 }
 
-Analyseur::Analyseur(std::vector<Jeton> jetons, std::string origine)
-    : j_(std::move(jetons)), origine_(std::move(origine)) {}
+Analyseur::Analyseur(std::vector<Jeton> jetons, std::string origine,
+                     std::vector<UniteCouverte>* releve)
+    : j_(std::move(jetons)), origine_(std::move(origine)), releve_(releve) {}
+
+unsigned Analyseur::relever(std::size_t debut, const std::string& fonction) {
+    const Jeton& t = j_[debut];
+    const unsigned cle = UniteCouverte::cleDe(t.ligne, t.colonne);
+    if (!releve_) return cle;
+    std::size_t fin = i_;
+    while (fin > debut + 1 && (j_[fin - 1].genre == Genre::NouvelleLigne ||
+                               j_[fin - 1].estOp(";") || j_[fin - 1].estOp(",")))
+        --fin;
+    // Au bout du texte, « avancer » reste sur le dernier jeton.
+    const Jeton& dernier = j_[fin > debut ? fin - 1 : debut];
+    releve_->push_back({cle, t.ligne, t.colonne, dernier.ligneFin, dernier.colonneFin, fonction,
+                        dernier.ligneFin});
+    return cle;
+}
 
 const Jeton& Analyseur::jeton(int k) const {
     std::size_t p = i_ + (std::size_t)k;
@@ -101,9 +117,10 @@ void Analyseur::erreurSyntaxe(const std::string& msg) const {
 
 // --------------------------------------------------------------- unité
 
-UniteCompilee compiler(const std::string& source, const std::string& origine) {
+UniteCompilee compiler(const std::string& source, const std::string& origine,
+                       std::vector<UniteCouverte>* releve) {
     Lexeur l(source);
-    Analyseur a(l.analyser(), origine);
+    Analyseur a(l.analyser(), origine, releve);
     return a.analyserUnite();
 }
 
@@ -222,7 +239,12 @@ NoeudPtr Analyseur::bloc(const std::vector<std::string>& fins) {
                 stop = true;
             if (stop) break;
         }
-        b->enfants.push_back(instruction());
+        const std::size_t debut = i_;
+        NoeudPtr n = instruction();
+        // Une instruction de contrôle se relève elle-même, sans son corps.
+        if (!n->unite && n->type != TypeN::Bloc && n->type != TypeN::Rien)
+            n->unite = relever(debut);
+        b->enfants.push_back(std::move(n));
     }
     return b;
 }
@@ -655,13 +677,17 @@ NoeudPtr Analyseur::instructionDeclaration(TypeN t) {
 
 NoeudPtr Analyseur::instructionSi() {
     auto n = Noeud::creer(TypeN::Si);
+    std::size_t debut = i_;
     n->ligne = jeton().ligne;
     avancer();
     n->enfants.push_back(expression());
+    n->unite = relever(debut);
     n->enfants.push_back(bloc({"elseif", "else"}));
     while (jeton().estMot("elseif")) {
+        debut = i_;
         avancer();
         n->enfants.push_back(expression());
+        n->enfants.back()->unite = relever(debut);
         n->enfants.push_back(bloc({"elseif", "else"}));
     }
     if (accepterMot("else")) {
@@ -674,6 +700,7 @@ NoeudPtr Analyseur::instructionSi() {
 
 NoeudPtr Analyseur::instructionPour(bool parallele) {
     auto n = Noeud::creer(TypeN::Pour);
+    const std::size_t debut = i_;
     n->ligne = jeton().ligne;
     n->drapeau = parallele;
     avancer();
@@ -691,6 +718,7 @@ NoeudPtr Analyseur::instructionPour(bool parallele) {
         }
         exigerOp(")");
     }
+    n->unite = relever(debut);
     n->cibles = {cible};
     n->enfants = {plageExpr, bloc({})};
     exigerMotFin();
@@ -699,9 +727,11 @@ NoeudPtr Analyseur::instructionPour(bool parallele) {
 
 NoeudPtr Analyseur::instructionTantQue() {
     auto n = Noeud::creer(TypeN::TantQue);
+    const std::size_t debut = i_;
     n->ligne = jeton().ligne;
     avancer();
     n->enfants.push_back(expression());
+    n->unite = relever(debut);
     n->enfants.push_back(bloc({}));
     exigerMotFin();
     return n;
@@ -709,8 +739,10 @@ NoeudPtr Analyseur::instructionTantQue() {
 
 NoeudPtr Analyseur::instructionFaire() {
     auto n = Noeud::creer(TypeN::FaireJusqua);
+    const std::size_t debut = i_;
     n->ligne = jeton().ligne;
     avancer();
+    n->unite = relever(debut);
     n->enfants.push_back(bloc({"until"}));
     if (!accepterMot("until")) erreurSyntaxe("Expected 'until'.");
     n->enfants.push_back(expression());
@@ -719,13 +751,17 @@ NoeudPtr Analyseur::instructionFaire() {
 
 NoeudPtr Analyseur::instructionChoix() {
     auto n = Noeud::creer(TypeN::Choix);
+    std::size_t debut = i_;
     n->ligne = jeton().ligne;
     avancer();
     n->enfants.push_back(expression());
+    n->unite = relever(debut);
     sauterSeparateurs();
     while (jeton().estMot("case")) {
+        debut = i_;
         avancer();
         n->enfants.push_back(expression());
+        n->enfants.back()->unite = relever(debut);
         n->enfants.push_back(bloc({"case", "otherwise"}));
     }
     if (accepterMot("otherwise")) {
@@ -738,9 +774,12 @@ NoeudPtr Analyseur::instructionChoix() {
 
 NoeudPtr Analyseur::instructionEssayer() {
     auto n = Noeud::creer(TypeN::Essayer);
+    std::size_t debut = i_;
     n->ligne = jeton().ligne;
     avancer();
+    n->unite = relever(debut);
     n->enfants.push_back(bloc({"catch", "unwind_protect_cleanup"}));
+    debut = i_;
     if (accepterMot("catch")) {
         if (jeton().genre == Genre::Ident &&
             (jeton(1).genre == Genre::NouvelleLigne || jeton(1).estOp(";") ||
@@ -748,7 +787,9 @@ NoeudPtr Analyseur::instructionEssayer() {
             n->texte = jeton().texte;
             avancer();
         }
+        const unsigned unite = relever(debut);
         n->enfants.push_back(bloc({}));
+        n->enfants.back()->unite = unite;
     } else if (accepterMot("unwind_protect_cleanup")) {
         n->drapeau = true;  // le bloc de nettoyage tourne toujours
         n->enfants.push_back(bloc({}));
@@ -1018,9 +1059,12 @@ void Analyseur::enteteFonction(FonctionUtilisateur& fonction) {
 
 std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
     auto f = std::make_shared<FonctionUtilisateur>();
+    const std::size_t debut = i_;
     f->ligne = jeton().ligne;
     avancer();  // « function »
     enteteFonction(*f);
+    f->unite = relever(debut, f->nom);
+    const std::size_t releve = releve_ ? releve_->size() - 1 : 0;
     std::string fonctionEnglobante = f->nom;
     nomFonction_.swap(fonctionEnglobante);
     // MATLAB analyse chaque fonction pour elle-meme : ses parametres sont
@@ -1088,6 +1132,11 @@ std::shared_ptr<FonctionUtilisateur> Analyseur::definitionFonction() {
         for (const auto& o : sous.validation->options) nomsCites(o.defaut, noms);
     }
     if (motFin()) avancer();
+    if (releve_) {
+        std::size_t fin = std::max(i_, debut + 1);
+        while (fin > debut + 1 && j_[fin - 1].genre == Genre::NouvelleLigne) --fin;
+        (*releve_)[releve].ligneCorps = j_[fin - 1].ligneFin;
+    }
     variablesVues_.swap(variablesEnglobantes);
     nomFonction_.swap(fonctionEnglobante);
     return f;

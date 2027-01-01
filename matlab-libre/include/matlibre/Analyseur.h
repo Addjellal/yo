@@ -12,13 +12,16 @@
 #include <vector>
 
 #include "matlibre/Arbre.h"
+#include "matlibre/Couverture.h"
 #include "matlibre/Lexeur.h"
 
 namespace matlibre {
 
 class Analyseur {
 public:
-    Analyseur(std::vector<Jeton> jetons, std::string origine);
+    // RELEVE reçoit, s'il est donné, les unités que compte la couverture.
+    Analyseur(std::vector<Jeton> jetons, std::string origine,
+              std::vector<UniteCouverte>* releve = nullptr);
 
     UniteCompilee analyserUnite();  // un fichier entier
     NoeudPtr analyserBloc();        // une suite d'instructions (eval, REPL)
@@ -40,6 +43,9 @@ private:
     std::vector<Jeton> j_;
     std::size_t i_ = 0;
     std::string origine_;
+    std::vector<UniteCouverte>* releve_ = nullptr;
+    // L'unité qui va du jeton DEBUT à celui qu'on vient de lire : sa clé.
+    unsigned relever(std::size_t debut, const std::string& fonction = std::string());
     int dansIndice_ = 0;   // « end » et « : » ont un sens particulier
     int dansTableau_ = 0;  // les blancs séparent les éléments
     // Vrai quand « primaire » vient de lire un groupe « ( ... ) » : c'est
@@ -131,7 +137,8 @@ private:
     bool nouvelElement() const;
 };
 
-UniteCompilee compiler(const std::string& source, const std::string& origine);
+UniteCompilee compiler(const std::string& source, const std::string& origine,
+                       std::vector<UniteCouverte>* releve = nullptr);
 NoeudPtr compilerBloc(const std::string& source, const std::string& origine);
 // « paquet.f », « paquet.* » : ce qu'« import » accepte.
 bool importationValide(const std::string& nom);

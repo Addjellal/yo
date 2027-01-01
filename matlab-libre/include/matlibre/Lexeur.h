@@ -40,6 +40,8 @@ struct Jeton {
     Classe classe = Classe::Double;
     int ligne = 1;
     int colonne = 1;
+    int ligneFin = 1;      // juste après son dernier caractère
+    int colonneFin = 1;
     bool espaceAvant = false;
     bool espaceApres = false;
 

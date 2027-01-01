@@ -407,6 +407,7 @@ public:
     // console, leve ce drapeau ; l'interprete s'arrete au prochain point
     // de controle. Il est atomique parce que deux fils y touchent.
     std::atomic<bool> interruption{false};
+    std::atomic<bool>* drapeauSuivi_ = &interruption;
     // A appeler dans le fil qui execute, au debut de chaque commande de
     // l'utilisateur : le drapeau devient celui de ce fil, et il est remis
     // a zero. Sans cette remise a zero, un Ctrl-C arrive juste apres la
@@ -422,7 +423,10 @@ public:
     // Pose le drapeau sans l'effacer : pour les entrees imbriquees — un
     // script qui en lance un autre — qui ne doivent pas annuler un Ctrl-C
     // deja demande.
-    void suivreInterruption() { poserDrapeauInterruption(&interruption); }
+    void suivreInterruption() { poserDrapeauInterruption(drapeauSuivi_); }
+    // Un ouvrier s'arrete au drapeau de son travail : celui-ci, et non le
+    // sien, reste pose quand il execute un texte ou un fichier.
+    void suivreDrapeau(std::atomic<bool>* drapeau) { drapeauSuivi_ = drapeau; }
     void demanderArret() { interruption.store(true, std::memory_order_relaxed); }
 
     std::function<void()> effacerEcran;
@@ -570,6 +574,7 @@ public:
                        std::size_t k, const Valeur& v);
     std::size_t nomPointe(const std::string& nom, const std::vector<ElementAcces>& acces);
     std::string fichierExecute() const;
+    std::string fichierDuCode() const;
     // Un point d'arrêt ou un pas demandé tombe-t-il sur cette ligne ?
     bool arretDemande(int ligne);
     void surveillerErreur(ErreurMatlab& e);
@@ -670,6 +675,7 @@ private:
     // Le corps de suivreInstruction : celle-ci n'y ajoute que la
     // conversion d'un manque de mémoire en erreur MATLAB.
     Flux executerInstructionBrute(const NoeudPtr& n);
+    void couvrirUnite(const Noeud& n);
     bool finitBoucle(const NoeudPtr& corps, Flux& flux);
     static void leverFlux(Flux flux);
     // Le calcul direct d'une expression sur des doubles (Noeud::direct).
@@ -801,6 +807,9 @@ struct GardeCadre {
 // Le nom qu'un message d'erreur donne à un cadre : celui de la fonction,
 // ou celui du fichier pour un script.
 std::string nomCourt(const std::string& nom, const std::string& fichier);
+
+// Le nom d'une fonction avec celles qui la contiennent : « hote/imbriquee ».
+std::string nomDansLaPile(const FonctionUtilisateur& f);
 
 // Crochets posés par la bibliothèque graphique : ils donnent aux poignées
 // de figure et d'axes leurs propriétés — « ax.XTick », « f.Name ». Rendent
