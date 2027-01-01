@@ -106,6 +106,7 @@ enum class Format { Court, Long, CourtE, LongE, CourtG, LongG, Hex, Rationnel, P
 bool formatNomme(const std::string& nom, Format& format);
 
 struct Figure;  // Graphique.h
+struct Controle;
 
 // Table associative de « containers.Map ». Elle vit dans l'interpréteur et
 // non dans la valeur : c'est ce qui donne à containers.Map sa sémantique de
@@ -624,6 +625,15 @@ public:
     // uiputfile, uigetdir) : la demande et la réponse sont des structures
     // (Controles.cpp, matlibre_dialogue). Posé par le bureau, nul ailleurs.
     std::function<Valeur(Interpreteur&, const Valeur& demande)> crochetDialogue;
+    // La boîte d'« uiprogressdlg » (ProgresApp.cpp), posés par le bureau. Le
+    // premier montre les figures telles qu'elles sont. Le second envoie à la
+    // fenêtre la boîte BOITE, si elle n'est pas nulle, et rend vrai si
+    // l'utilisateur a demandé l'annulation ; aucun rappel ne s'exécute.
+    std::function<void(Interpreteur&)> crochetMontrerFigures;
+    std::function<bool(Interpreteur&, int figure, int controle, const Controle* boite)>
+        crochetProgres;
+    // « focus(c) » : le composant reçoit le clavier, sa fenêtre passe devant.
+    std::function<void(Interpreteur&, int figure, int controle)> crochetFocus;
 
     // --- indexation (Indexation.cpp) ---
     Valeur indexer(const Valeur& base, std::vector<Valeur>& idx, char genre);

@@ -14,6 +14,8 @@
 
 #include "matlibre/Graphique.h"
 
+class QHBoxLayout;
+class QLabel;
 class QTabBar;
 
 // Une police d'application : sa taille compte en pixels.
@@ -270,6 +272,8 @@ class BoiteApp : public QWidget {
 public:
     BoiteApp(const matlibre::Controle& c, QWidget* parent);
     void placer();
+    // Son titre, son icône et son message, tels que le programme les a changés.
+    virtual void montrer(const matlibre::Controle& c);
 
 signals:
     void repondu(int rang);
@@ -282,7 +286,11 @@ protected:
     void keyPressEvent(QKeyEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
 
-private:
     matlibre::Controle c_;
     QFrame* cadre_;
+    // La rangée du titre et celle des boutons.
+    QHBoxLayout *entete_, *boutons_;
+
+private:
+    QLabel *titre_, *icone_, *message_;
 };

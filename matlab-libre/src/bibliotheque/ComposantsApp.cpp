@@ -221,6 +221,9 @@ const ModeleApp MODELES[] = {
      "BackgroundColor DisabledDates DisabledDaysOfWeek DisplayFormat Editable Label Limits"
      " Placeholder Value ValueChangedFcn" PROPRIETES_TEXTE PROPRIETES_GESTE
          PROPRIETES_COMMUNES},
+    {GenreControle::AppCouleur, "", "uicolorpicker", "matlab.ui.control.ColorPicker",
+     {100, 100, 38, 22},
+     "BackgroundColor Icon Label Value ValueChangedFcn" PROPRIETES_GESTE PROPRIETES_COMMUNES},
     {GenreControle::AppImage, "", "uiimage", "matlab.ui.control.Image",
      {100, 100, 100, 100},
      "AltText BackgroundColor HorizontalAlignment ImageClickedFcn ImageSource Label ScaleMethod"
@@ -245,6 +248,10 @@ const ModeleApp MODELES[] = {
      {0, 0, 0, 0},
      "BeingDeleted BusyAction Children ContextMenuOpeningFcn CreateFcn DeleteFcn"
      " HandleVisibility Interruptible Parent Tag Type UserData"},
+    {GenreControle::AppDialogue, "progress", "uiprogressdlg", "matlab.ui.dialog.ProgressDialog",
+     {0, 0, 0, 0},
+     "CancelRequested CancelText Cancelable Icon Indeterminate Interpreter Message"
+     " ShowPercentage Title Value"},
     {GenreControle::AppDialogue, "", "uialert", "matlab.ui.dialog.Dialog", {0, 0, 0, 0}, ""},
 };
 
@@ -1018,9 +1025,13 @@ std::vector<const char*> proprietesVueApp(const Controle& c) {
             return {"State", "Icon", "Tooltip", "ClickedCallback", "OnCallback", "OffCallback"};
         case GenreControle::AppDate:
             return {"Value", "DisplayFormat", "Limits", "ValueChangedFcn", "Position"};
+        case GenreControle::AppCouleur:
+            return {"Value", "Icon", "ValueChangedFcn", "Position"};
         case GenreControle::AppImage: return {"ImageSource", "ImageClickedFcn", "Position"};
         case GenreControle::AppLien:
             return {"Text", "URL", "HyperlinkClickedFcn", "Position"};
+        case GenreControle::AppDialogue:
+            return {"Value", "Message", "Title", "Indeterminate", "Cancelable"};
         default: return {"Position"};
     }
 }
@@ -1345,11 +1356,13 @@ bool lireApp(Interpreteur& it, const Figure& f, const Controle& c, const std::st
     }
     if (estDansArbre(c.genre) && lireArbre(f, c, nom, sortie)) return true;
     if (c.genre == GenreControle::AppDate && lireDate(it, c, nom, sortie)) return true;
+    if (c.genre == GenreControle::AppCouleur && lireCouleur(c, nom, sortie)) return true;
     if (estMenu(c.genre) && lireMenu(f, c, nom, sortie)) return true;
     if (estDeBarre(c.genre) && lireBarre(f, c, nom, sortie)) return true;
     if (estImageOuLien(c.genre) && lireImageLien(c, nom, sortie)) return true;
+    if (estProgres(c) && lireProgres(it, f, c, nom, sortie)) return true;
     if (nom == "StyleConfigurations") return rendre(lireStyles(it, f, c));
-    if (c.genre == GenreControle::AppTableau && lireTableau(f, c, nom, sortie)) return true;
+    if (c.genre == GenreControle::AppTableau && lireTableau(it, f, c, nom, sortie)) return true;
     if (nom == "Children") {
         // Les onglets, dans l'ordre où ils se présentent ; ce que porte une
         // grille, du premier au dernier (l'exemple « Find All Visible UI
@@ -1710,8 +1723,10 @@ void ecrireApp(Interpreteur& it, Figure& f, int identifiant, const std::string& 
     ValeursControle& vals = valeursDe(f, identifiant);
     ++c->revision;
     if (c->genre == GenreControle::AppNoeud) signalerArbre(f, identifiant);
+    if (estProgres(*c)) { ecrireProgres(it, f, *c, nom, v); return; }
     if (c->genre == GenreControle::AppArbre && ecrireArbre(f, identifiant, nom, v)) return;
     if (c->genre == GenreControle::AppDate && ecrireDate(it, f, *c, nom, v)) return;
+    if (c->genre == GenreControle::AppCouleur && ecrireCouleur(it, f, *c, nom, v)) return;
     if (estMenu(c->genre) && ecrireMenu(f, identifiant, nom, v)) return;
     if (estDeBarre(c->genre) && ecrireBarre(it, f, identifiant, nom, v)) return;
     if (estImageOuLien(c->genre) && ecrireImageLien(it, f, *c, nom, v)) return;
@@ -2235,6 +2250,7 @@ bool appliquerGeste(Interpreteur& it, Figure& f, Controle& c, const EvenementCon
             return true;
         }
         case GenreControle::AppDate: return gesteDate(it, c, e);
+        case GenreControle::AppCouleur: return gesteCouleur(c, e);
         default: return false;
     }
 }
@@ -2280,6 +2296,14 @@ void conclureDialogue(Interpreteur& it, int numero, int identifiant, int rang, b
 
 namespace controles {
 
+// Comme celui d'errordlg, il ne doit pas se perdre.
+void ecrireDialogueConsole(Interpreteur& it, const Controle& c) {
+    if (it.crochetAttenteInterface) return;
+    if (!c.titre.empty()) it.sortie() << "--- " << c.titre << " ---\n";
+    for (const auto& l : c.app.message) it.sortie() << l << "\n";
+    it.sortie().flush();
+}
+
 void adieuApp(Interpreteur& it, int figure, int identifiant) {
     auto trouve = it.figures.find(figure);
     if (trouve == it.figures.end() || !trouve->second) return;
@@ -2289,7 +2313,7 @@ void adieuApp(Interpreteur& it, int figure, int identifiant) {
     if (c->genre == GenreControle::AppContexte) {
         oublierMenu(it, figure, identifiant);
     } else if (c->genre == GenreControle::AppDialogue) {
-        conclureDialogue(it, figure, identifiant, 0, false);
+        if (!estProgres(*c)) conclureDialogue(it, figure, identifiant, 0, false);
     } else if (c->genre == GenreControle::AppAxes) {
         for (std::size_t k = 0; k < f->axes.size(); ++k)
             if (f->axes[k] && f->axes[k]->identifiant == identifiant) {
@@ -2310,6 +2334,10 @@ void executerEvenementApp(Interpreteur& it, const EvenementControle& e) {
     // Un parent grisé grise ce qu'il porte.
     for (const Controle* p = c; p; p = p->parent ? trouverControle(*f, p->parent) : nullptr)
         if (p->actif != "on") return;
+    if (estProgres(*c)) {
+        executerEvenementProgres(it, *f, e);
+        return;
+    }
     if (c->genre == GenreControle::AppDialogue) {
         conclureDialogue(it, e.figure, e.controle, e.valeur.empty() ? 0 : (int)e.valeur[0],
                          true);
@@ -2453,6 +2481,11 @@ EvenementControle gesteApp(Interpreteur& it, const Figure& f, const Controle& c,
     if (c.genre == GenreControle::AppDate && v.classe == Classe::Objet) {
         e.aValeur = true;
         e.valeur = joursChoisis(it, v);
+        return e;
+    }
+    if (c.genre == GenreControle::AppCouleur) {
+        e.aValeur = true;
+        e.valeur = tripletApp(v, "Value");
         return e;
     }
     if (c.genre == GenreControle::AppOnglets && estPoigneeControle(v)) {
@@ -2629,9 +2662,11 @@ Controle composantNeuf(Interpreteur& it, const ModeleApp& m) {
             break;
         case GenreControle::AppNoeud: c.chaine = {"Tree Node"}; break;
         case GenreControle::AppDate: preparerDate(c); break;
+        case GenreControle::AppCouleur: preparerCouleur(c); break;
         case GenreControle::AppTableau: preparerTableau(c); break;
         case GenreControle::AppMenu: c.chaine = {""}; break;
         case GenreControle::AppContexte: c.visible = false; break;
+        case GenreControle::AppDialogue: preparerProgres(c); break;
         default: break;
     }
     return c;
@@ -2660,8 +2695,27 @@ int rangEcriture(const std::string& nom) {
     return autres;
 }
 
+// La fenêtre F où uialert, uiconfirm ou uiprogressdlg pose sa boîte.
+std::shared_ptr<Figure> figureDialogue(Interpreteur& it, const Valeur& v,
+                                       const std::string& fonction) {
+    std::shared_ptr<Figure> f;
+    if (v.classe == Classe::Objet && v.nelem() == 1 && estPoigneeFigure(elementPoignee(v, 0))) {
+        auto trouve = it.figures.find((int)v.champ("NumeroFigure").scal());
+        if (trouve == it.figures.end() || !trouve->second)
+            erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
+        f = trouve->second;
+    }
+    if (!f || !f->application)
+        erreur("MatLibre:dialog:InvalidFigure",
+               "The first input of " + fonction + " must be a figure created with uifigure.");
+    return f;
+}
+
 Valeur creerComposant(Interpreteur& it, const std::string& fonction,
                       const std::vector<Valeur>& args) {
+    // Une boîte est à sa fenêtre : Parent n'est pas une de ses propriétés.
+    const bool boite = fonction == "uiprogressdlg";
+    if (boite) figureDialogue(it, args.empty() ? Valeur::vide() : args[0], fonction);
     std::shared_ptr<Figure> f;
     int parent = 0;
     std::size_t debut = 0;
@@ -2720,7 +2774,7 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
         ++debut;
     }
     for (std::size_t k = debut; k + 1 < args.size(); k += 2)
-        if (memeNom(nomArgument(args[k]), "Parent")) prendreParent(args[k + 1]);
+        if (memeNom(nomArgument(args[k]), "Parent") && !boite) prendreParent(args[k + 1]);
     const ModeleApp& modele = modeleDuType(type);
     int groupeNeuf = 0;
     const bool ordinaire = modele.genre == GenreControle::AppOnglets ||
@@ -2789,7 +2843,7 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
     const Valeur poignee = poigneeControle(numero, neuf);
     std::vector<std::size_t> ordre;
     for (std::size_t k = debut; k + 1 < args.size(); k += 2)
-        if (!memeNom(args[k].versTexte(), "Parent")) ordre.push_back(k);
+        if (!memeNom(args[k].versTexte(), "Parent") || boite) ordre.push_back(k);
     std::stable_sort(ordre.begin(), ordre.end(), [&](std::size_t a, std::size_t b) {
         return rangEcriture(args[a].versTexte()) < rangEcriture(args[b].versTexte());
     });
@@ -2809,6 +2863,7 @@ Valeur creerComposant(Interpreteur& it, const std::string& fonction,
             choisirDansGroupe(*f, *groupe, identifiant);
     }
     actualiserAxesApp(*f);
+    if (boite) ouvrirProgres(it, *f, *trouverControle(*f, identifiant));
     return poignee;
 }
 
@@ -2817,6 +2872,36 @@ FONCTION(fnUicomposant) {
     exigerArguments(args, 1, 1000, "matlibre_uicomposant");
     std::vector<Valeur> reste(args.begin() + 1, args.end());
     return {creerComposant(it, args[0].versTexte(), reste)};
+}
+
+// matlibre_focus(C) : le composant C reçoit le clavier (page focus). Un
+// conteneur, un texte, un cadran n'ont rien à en faire.
+FONCTION(fnFocus) {
+    (void)nargout;
+    exigerArguments(args, 1, 1, "focus");
+    const Valeur& p = args[0];
+    if (p.nelem() != 1 || !estPoigneeControle(p))
+        erreur("MatLibre:focus:InvalidComponent", "Specify a single UI component.");
+    const Designe d = designe(it, p);
+    const Controle& c = *d.controle;
+    switch (c.genre) {
+        case GenreControle::AppBouton: case GenreControle::AppBascule:
+        case GenreControle::AppSaisie: case GenreControle::AppNombre:
+        case GenreControle::AppCase: case GenreControle::AppDeroulante:
+        case GenreControle::AppListe: case GenreControle::AppCurseur:
+        case GenreControle::AppToupie: case GenreControle::AppZoneTexte:
+        case GenreControle::AppInterrupteur: case GenreControle::AppRadio:
+        case GenreControle::AppBoutonBascule: case GenreControle::AppTableau:
+        case GenreControle::AppArbre: case GenreControle::AppDate:
+        case GenreControle::AppMolette: case GenreControle::AppSelecteur:
+        case GenreControle::AppLien: case GenreControle::AppCouleur: break;
+        default:
+            erreur("MatLibre:focus:NotFocusable", std::string("The component of class '") +
+                                                      nomCourtApp(c) + "' is not focusable.");
+    }
+    if (it.crochetFocus && c.visible && c.actif == "on")
+        it.crochetFocus(it, d.figure->numero, c.identifiant);
+    return {};
 }
 
 // --- uialert, uiconfirm --------------------------------------------------------
@@ -2830,17 +2915,7 @@ FONCTION(fnDialogueApp) {
     exigerArguments(args, 12, 12, "matlibre_dialogue_app");
     const std::string genre = args[0].versTexte();
     const std::string fonction = genre == "confirm" ? "uiconfirm" : "uialert";
-    std::shared_ptr<Figure> f;
-    if (args[1].classe == Classe::Objet && args[1].nelem() == 1 &&
-        estPoigneeFigure(elementPoignee(args[1], 0))) {
-        auto trouve = it.figures.find((int)args[1].champ("NumeroFigure").scal());
-        if (trouve == it.figures.end() || !trouve->second)
-            erreur("MATLAB:class:InvalidHandle", "Invalid or deleted object.");
-        f = trouve->second;
-    }
-    if (!f || !f->application)
-        erreur("MatLibre:dialog:InvalidFigure",
-               "The first input of " + fonction + " must be a figure created with uifigure.");
+    const std::shared_ptr<Figure> f = figureDialogue(it, args[1], fonction);
     const bool attendre = args[11].vrai();
     if (attendre && !it.crochetAttenteInterface)
         erreur("MatLibre:dialog:NoDisplay",
@@ -2863,13 +2938,7 @@ FONCTION(fnDialogueApp) {
     const int identifiant = c.identifiant;
     f->controles.push_back(c);
     valeursDe(*f, identifiant).rappel = rappelOuErreur(args[10], "CloseFcn");
-    // En console, le message s'écrit, comme celui d'errordlg : il ne doit
-    // pas se perdre.
-    if (!it.crochetAttenteInterface) {
-        if (!c.titre.empty()) it.sortie() << "--- " << c.titre << " ---\n";
-        for (const auto& l : c.app.message) it.sortie() << l << "\n";
-        it.sortie().flush();
-    }
+    ecrireDialogueConsole(it, c);
     if (!attendre) return {Valeur::vide()};
     const int numero = f->numero;
     it.crochetAttenteInterface(it, [&it, numero, identifiant] {
@@ -2891,6 +2960,8 @@ FONCTION(fnDialogueApp) {
 void enregistrerComposantsApp(Interpreteur& it) {
     it.enregistrer("matlibre_uifigure", fnUifigure, "interface",
                    "matlibre_uifigure  (interne) La fenetre d'application ; voir UIFIGURE.");
+    it.enregistrer("matlibre_focus", fnFocus, "interface",
+                   "matlibre_focus  Donne le clavier a un composant.");
     it.enregistrer("matlibre_uicomposant", fnUicomposant, "interface",
                    "matlibre_uicomposant  (interne) Un composant d'application, par le nom de "
                    "sa fonction.");

@@ -125,9 +125,17 @@ assert(~i.RowHeader && ~i.ColumnHeader);
 droit(u, [5 5 0 3 0 1]);
 i = traceApp{6}.InteractionInformation;
 assert(isempty(i.Row) && i.Column == 3 && i.ColumnHeader);
+u.ColumnSortable = true;                           % Row et Column comptent dans Data
+u.ColumnRearrangeable = 'on';
+matlibre_declencher_controle(u, 'sort', 1);
+matlibre_declencher_controle(u, 'rearrange', [1 2]);
+u.ContextMenu = uicontextmenu(f, 'ContextMenuOpeningFcn', @noter);
+droit(u, [5 5 1 2]);
+i = traceApp{7}.InteractionInformation;
+assert(i.DisplayRow == 1 && i.DisplayColumn == 2 && i.Row == 2 && i.Column == 1);
 f.ContextMenu = cm;
 droit(f);
-assert(isequal(traceApp{7}.ContextObject, f));
+assert(isequal(traceApp{8}.ContextObject, f));
 
 % Le rappel peut renoncer à montrer le menu.
 cm.ContextMenuOpeningFcn = @(src, evt) set(src, 'Visible', 'off');

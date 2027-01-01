@@ -20,12 +20,11 @@ const int ICONE = 16, ESPACE = 4;
 bool misEnForme(const StyleApp& s) { return !s.interprete.empty() && s.interprete != "none"; }
 
 // Le TeX de MATLAB, en HTML de Qt.
-QString enHtml(const TexteStyle& t) {
-    if (t.style.interprete == "html") return t.texte;
+QString teXEnHtml(const QString& texte, const std::string& interprete, bool insecable) {
     QString html;
-    for (const Morceau& m : morceauxInterpretes(t.texte.toStdString(), t.style.interprete)) {
+    for (const Morceau& m : morceauxInterpretes(texte.toStdString(), interprete)) {
         QString b = QString::fromStdString(m.texte).toHtmlEscaped();
-        b.replace(QLatin1Char(' '), QStringLiteral("&nbsp;"));
+        if (insecable) b.replace(QLatin1Char(' '), QStringLiteral("&nbsp;"));
         if (m.italique) b = QStringLiteral("<i>%1</i>").arg(b);
         if (m.gras) b = QStringLiteral("<b>%1</b>").arg(b);
         if (!m.couleur.empty())
@@ -36,6 +35,11 @@ QString enHtml(const TexteStyle& t) {
         html += b;
     }
     return html;
+}
+
+QString enHtml(const TexteStyle& t) {
+    return t.style.interprete == "html" ? t.texte
+                                        : teXEnHtml(t.texte, t.style.interprete, true);
 }
 
 void remplir(QTextDocument& d, const TexteStyle& t) {
@@ -113,6 +117,14 @@ std::map<int, StyleApp> stylesElements(const Controle& c) {
             if (k >= 1 && k <= (int)c.chaine.size()) poserDessus(sortie[k - 1], s);
     }
     return sortie;
+}
+
+QString enHtml(const QStringList& lignes, const std::string& interprete) {
+    if (interprete == "html") return lignes.join(QStringLiteral("<br>"));
+    // « Modifiers remain in effect until the end of the text » (page
+    // ProgressDialog) : les lignes se lisent ensemble.
+    return teXEnHtml(lignes.join(QLatin1Char('\n')), interprete, false)
+        .replace(QLatin1Char('\n'), QStringLiteral("<br>"));
 }
 
 QFont policeStyle(QFont police, const StyleApp& s) {

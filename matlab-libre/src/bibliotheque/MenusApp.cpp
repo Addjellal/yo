@@ -127,8 +127,8 @@ Valeur detailsDuClic(const Figure& f, const Controle* c, const Controle* noeud,
         classe = "matlab.ui.eventdata.TableInteraction";
         d.poserChamp("DisplayRow", rang(l[6]));
         d.poserChamp("DisplayColumn", rang(l[7]));
-        d.poserChamp("Row", rang(l[6]));
-        d.poserChamp("Column", rang(l[7]));
+        d.poserChamp("Row", rang(rangDonnee(c->app.ordreLignes, l[6])));
+        d.poserChamp("Column", rang(rangDonnee(c->app.ordreColonnes, l[7])));
         d.poserChamp("RowHeader", Valeur::booleen(l[8] != 0));
         d.poserChamp("ColumnHeader", Valeur::booleen(l[9] != 0));
     } else if (c && c->genre == GenreControle::AppArbre) {

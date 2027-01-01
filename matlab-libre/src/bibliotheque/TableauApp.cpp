@@ -235,7 +235,8 @@ void refaireCases(Interpreteur& it, Figure& f, int identifiant) {
     }
     reglerColonnes(f, *c);
     refaireStyles(f, identifiant);
-    ++c->revision;
+    reglerTri(it, f, identifiant);
+    if ((c = trouverControle(f, identifiant))) ++c->revision;
 }
 
 // --- la sélection -------------------------------------------------------------
@@ -254,8 +255,8 @@ Valeur valeurSelection(const std::vector<double>& s, const std::string& type) {
 
 // Les cases de ce choix, pour CellSelectionCallback : « an n-by-2 array
 // containing the row and column indices of the cell the user selected ».
-Valeur casesChoisies(const Controle& c) {
-    if (c.app.typeSelection == "cell") return valeurSelection(c.valeur, "cell");
+std::vector<double> casesChoisies(const Controle& c) {
+    if (c.app.typeSelection == "cell") return c.valeur;
     std::vector<double> s;
     if (c.app.typeSelection == "row") {
         for (double i : c.valeur)
@@ -264,7 +265,7 @@ Valeur casesChoisies(const Controle& c) {
         for (double j : c.valeur)
             for (int i = 1; i <= c.app.lignesTableau; ++i) s.insert(s.end(), {(double)i, j});
     }
-    return valeurSelection(s, "cell");
+    return s;
 }
 
 void ecrireSelection(Controle& c, const Valeur& v) {
@@ -373,12 +374,17 @@ void preparerTableau(Controle& c) {
     c.app.multiple = true;
 }
 
-bool lireTableau(const Figure& f, const Controle& c, const std::string& nom, Valeur& sortie) {
+bool lireTableau(Interpreteur& it, const Figure& f, const Controle& c, const std::string& nom,
+                 Valeur& sortie) {
     if (nom == "Data" || nom == "DisplayData") {
         const Valeur* d = donneesDe(f, c);
         sortie = d ? *d : Valeur::vide();
-    } else if (nom == "Selection" || nom == "DisplaySelection") {
+        if (nom == "DisplayData") sortie = donneesVues(it, c, sortie);
+    } else if (nom == "Selection") {
         sortie = valeurSelection(c.valeur, c.app.typeSelection);
+    } else if (nom == "DisplaySelection") {
+        sortie = valeurSelection(selectionVue(c, c.valeur, c.app.typeSelection),
+                                 c.app.typeSelection);
     } else if (nom == "SelectionType") {
         sortie = Valeur::texte(c.app.typeSelection);
     } else if (nom == "RowStriping") {
@@ -431,6 +437,8 @@ bool ecrireTableau(Interpreteur& it, Figure& f, int identifiant, const std::stri
             refuserTableau("Data", "table arrays are supported only in figures created with "
                                    "the uifigure function.");
         autres[nom] = v;
+        // Ce que le programme écrit se montre dans son ordre.
+        oublierTri(*c);
         refaireCases(it, f, identifiant);
     } else if (nom == "ColumnName" || nom == "RowName") {
         if (!v.estVide()) textesDe(it, v, nom);
@@ -450,7 +458,8 @@ bool ecrireTableau(Interpreteur& it, Figure& f, int identifiant, const std::stri
                nom == "ColumnRearrangeable") {
         const bool logique = v.classe == Classe::Logique || v.estNumerique();
         if (nom == "ColumnRearrangeable") {
-            autres[nom] = marche(lireMarche(v, nom));
+            c->app.deplacable = lireMarche(v, nom);
+            autres[nom] = marche(c->app.deplacable);
             return true;
         }
         if (!v.estVide() && (!logique || std::min(v.nlignes(), v.ncolonnes()) != 1))
@@ -462,6 +471,7 @@ bool ecrireTableau(Interpreteur& it, Figure& f, int identifiant, const std::stri
         }
         autres[nom] = l;
         reglerColonnes(f, *c);
+        if (nom == "ColumnSortable") reglerTri(it, f, identifiant);
     } else if (nom == "ColumnWidth") {
         verifierLargeurs(v);
         autres[nom] = v;
@@ -544,7 +554,8 @@ void corriger(Interpreteur& it, const std::shared_ptr<Figure>& f, int identifian
     const Valeur source = poigneeControle(f->numero, *trouverControle(*f, identifiant));
     Valeur donneesCase = donneesEvenement("matlab.ui.eventdata.CellEditData", source, "CellEdit");
     donneesCase.poserChamp("Indices", indices(i, j));
-    donneesCase.poserChamp("DisplayIndices", indices(i, j));
+    c = trouverControle(*f, identifiant);
+    donneesCase.poserChamp("DisplayIndices", indices(ligneVue(*c, i), colonneVue(*c, j)));
     donneesCase.poserChamp("PreviousData", r[2]);
     donneesCase.poserChamp("EditData", saisie);
     donneesCase.poserChamp("NewData", refusee ? Valeur::vide() : r[1]);
@@ -552,26 +563,9 @@ void corriger(Interpreteur& it, const std::shared_ptr<Figure>& f, int identifian
     lancerRappelApp(it, f->numero, identifiant, "CellEditCallback", source, donneesCase);
     c = trouverControle(*f, identifiant);
     if (refusee || !c) return;
-    const Valeur choix = valeurSelection(c->valeur, c->app.typeSelection);
-    Valeur vue = donneesEvenement("matlab.ui.eventdata.DisplayDataChangedData", source,
-                                  "DisplayDataChanged");
-    Valeur nomsColonnes, nomsLignes, variable = Valeur::texte("");
-    lireTableau(*f, *c, "ColumnName", nomsColonnes);
-    lireTableau(*f, *c, "RowName", nomsLignes);
-    const Valeur* apres = donneesDe(*f, *c);
-    if (apres && estTable(*apres)) {
-        const auto noms = lignesDe(apres->champ("NomsVariables"), GenreControle::Saisie);
-        if ((std::size_t)j <= noms.size()) variable = Valeur::texte(noms[(std::size_t)j - 1]);
-    }
-    vue.poserChamp("DisplayRowName", nomsLignes);
-    vue.poserChamp("DisplayColumnName", nomsColonnes);
-    vue.poserChamp("Interaction", Valeur::texte("edit"));
-    vue.poserChamp("InteractionColumn", Valeur::scalaire(j));
-    vue.poserChamp("InteractionDisplayColumn", Valeur::scalaire(j));
-    vue.poserChamp("InteractionVariable", variable);
-    vue.poserChamp("DisplaySelection", choix);
-    vue.poserChamp("PreviousDisplaySelection", choix);
-    lancerRappelApp(it, f->numero, identifiant, "DisplayDataChangedFcn", source, vue);
+    Valeur choix;
+    lireTableau(it, *f, *c, "DisplaySelection", choix);
+    direVueChangee(it, f, identifiant, "edit", j, choix);
 }
 
 void choisir(Interpreteur& it, const std::shared_ptr<Figure>& f, int identifiant,
@@ -581,22 +575,26 @@ void choisir(Interpreteur& it, const std::shared_ptr<Figure>& f, int identifiant
     ++c->revision;
     if (neuve == c->valeur) return;
     const std::string type = c->app.typeSelection;
-    const Valeur avant = valeurSelection(c->valeur, type);
+    const std::vector<double> ancienne = c->valeur;
     c->valeur = neuve;
-    const Valeur apres = valeurSelection(neuve, type), cases = casesChoisies(*c);
+    auto vue = [&](const std::vector<double>& s) {
+        return valeurSelection(selectionVue(*c, s, type), type);
+    };
+    const std::vector<double> cases = casesChoisies(*c);
+    const Valeur casesVues = valeurSelection(selectionVue(*c, cases, "cell"), "cell");
     const Valeur source = poigneeControle(f->numero, *c);
     Valeur donnees = donneesEvenement("matlab.ui.eventdata.TableSelectionChangedData", source,
                                       "SelectionChanged");
-    donnees.poserChamp("Selection", apres);
-    donnees.poserChamp("PreviousSelection", avant);
+    donnees.poserChamp("Selection", valeurSelection(neuve, type));
+    donnees.poserChamp("PreviousSelection", valeurSelection(ancienne, type));
     donnees.poserChamp("SelectionType", Valeur::texte(type));
-    donnees.poserChamp("DisplaySelection", apres);
-    donnees.poserChamp("PreviousDisplaySelection", avant);
+    donnees.poserChamp("DisplaySelection", vue(neuve));
+    donnees.poserChamp("PreviousDisplaySelection", vue(ancienne));
     lancerRappelApp(it, f->numero, identifiant, "SelectionChangedFcn", source, donnees);
     donnees = donneesEvenement("matlab.ui.eventdata.CellSelectionChangeData", source,
                                "CellSelection");
-    donnees.poserChamp("Indices", cases);
-    donnees.poserChamp("DisplayIndices", cases);
+    donnees.poserChamp("Indices", valeurSelection(cases, "cell"));
+    donnees.poserChamp("DisplayIndices", casesVues);
     lancerRappelApp(it, f->numero, identifiant, "CellSelectionCallback", source, donnees);
 }
 
@@ -606,16 +604,20 @@ void executerEvenementTableau(Interpreteur& it, const std::shared_ptr<Figure>& f
                               const EvenementControle& e) {
     if (e.action == "edit") corriger(it, f, e.controle, e);
     else if (e.action == "cells") choisir(it, f, e.controle, e);
+    else if (e.action == "sort") trierTableau(it, f, e.controle, e);
+    else if (e.action == "rearrange") deplacerColonne(it, f, e.controle, e);
 }
 
-// (H,'edit',[I J],SAISIE) ou (H,'cells',SELECTION).
+// (H,'edit',[I J],SAISIE), (H,'cells',SELECTION), (H,'sort',J) ou
+// (H,'rearrange',[DE VERS]).
 EvenementControle gesteTableau(const Figure& f, const Controle& c,
                                const std::vector<Valeur>& args) {
+    static const char* attendu = "Specify 'edit', 'cells', 'sort' or 'rearrange'.";
     EvenementControle e;
     e.figure = f.numero;
     e.controle = c.identifiant;
     if (args.empty() || !args[0].estTexte())
-        erreur("MatLibre:interface:Geste", "Specify 'edit' or 'cells'.");
+        erreur("MatLibre:interface:Geste", attendu);
     e.action = args[0].versTexte();
     if (e.action == "edit" && args.size() == 3) {
         e.valeur = vecteur(args[1], "Indices");
@@ -628,8 +630,10 @@ EvenementControle gesteTableau(const Figure& f, const Controle& c,
             for (std::size_t k = 0; k < n; ++k)
                 e.valeur.insert(e.valeur.end(), {v.re[k], v.re[k + n]});
         } else e.valeur = v.re;
+    } else if ((e.action == "sort" || e.action == "rearrange") && args.size() == 2) {
+        e.valeur = vecteur(args[1], "Column");
     } else {
-        erreur("MatLibre:interface:Geste", "Specify 'edit' or 'cells'.");
+        erreur("MatLibre:interface:Geste", attendu);
     }
     return e;
 }

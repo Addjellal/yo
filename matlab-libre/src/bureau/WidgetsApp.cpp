@@ -1,6 +1,7 @@
 // WidgetsApp.cpp — les widgets propres aux fenêtres d'application.
 #include "WidgetsApp.h"
 
+#include "ImagesApp.h"
 #include "PinceauStyle.h"
 
 #include <QHBoxLayout>
@@ -876,55 +877,70 @@ void ArbreApp::closeEditor(QWidget* editeur, QAbstractItemDelegate::EndEditHint 
 // --- la boîte ------------------------------------------------------------------
 
 BoiteApp::BoiteApp(const Controle& c, QWidget* parent)
-    : QWidget(parent), c_(c), cadre_(new QFrame(this)) {
+    : QWidget(parent),
+      c_(c),
+      cadre_(new QFrame(this)),
+      entete_(new QHBoxLayout),
+      boutons_(new QHBoxLayout),
+      titre_(new QLabel(cadre_)),
+      icone_(new QLabel(cadre_)),
+      message_(new QLabel(cadre_)) {
     cadre_->setObjectName(QStringLiteral("boiteApp"));
     cadre_->setStyleSheet(QStringLiteral(
         "#boiteApp { background: white; border: 1px solid #909090; border-radius: 4px; }"
         "QLabel { color: black; }"));
     auto* colonne = new QVBoxLayout(cadre_);
-    auto* titre = new QLabel(QString::fromStdString(c.titre), cadre_);
-    titre->setTextFormat(Qt::PlainText);
+    titre_->setTextFormat(Qt::PlainText);
+    entete_->addWidget(titre_, 1);
+    colonne->addLayout(entete_);
+    auto* ligne = new QHBoxLayout;
+    ligne->addWidget(icone_, 0, Qt::AlignTop);
+    message_->setWordWrap(true);
+    message_->setMinimumWidth(180);
+    ligne->addWidget(message_, 1);
+    colonne->addLayout(ligne);
+    boutons_->addStretch(1);
+    // Le bouton d'uiprogressdlg change avec elle : ProgresApp le tient.
+    if (!estProgres(c))
+        for (std::size_t k = 0; k < c.chaine.size(); ++k) {
+            auto* b = new QPushButton(QString::fromStdString(c.chaine[k]), cadre_);
+            b->setFont(policeApp(c));
+            b->setAutoDefault(true);
+            connect(b, &QPushButton::clicked, this, [this, k] { emit repondu((int)k + 1); });
+            boutons_->addWidget(b);
+            if ((int)k + 1 == c.app.boutonDefaut) setFocusProxy(b);
+        }
+    colonne->addLayout(boutons_);
+    if (!focusProxy()) setFocusPolicy(Qt::StrongFocus);
+    BoiteApp::montrer(c);
+}
+
+void BoiteApp::montrer(const Controle& c) {
+    c_ = c;
     QFont gras = policeApp(c);
     gras.setBold(true);
-    titre->setFont(gras);
-    colonne->addWidget(titre);
-    auto* ligne = new QHBoxLayout;
-    if (!c.icone.empty()) {
-        auto* icone = new QLabel(cadre_);
-        const QStyle::StandardPixmap genre =
-            c.icone == "error"      ? QStyle::SP_MessageBoxCritical
-            : c.icone == "warning"  ? QStyle::SP_MessageBoxWarning
-            : c.icone == "question" ? QStyle::SP_MessageBoxQuestion
-            : c.icone == "success"  ? QStyle::SP_DialogApplyButton
-                                    : QStyle::SP_MessageBoxInformation;
-        QPixmap image(QString::fromStdString(c.icone));
-        if (image.isNull()) image = style()->standardIcon(genre).pixmap(32, 32);
-        icone->setPixmap(image.scaled(32, 32, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-        ligne->addWidget(icone, 0, Qt::AlignTop);
-    }
+    titre_->setFont(gras);
+    titre_->setText(QString::fromStdString(c.titre));
+    const QStyle::StandardPixmap genre =
+        c.icone == "error"      ? QStyle::SP_MessageBoxCritical
+        : c.icone == "warning"  ? QStyle::SP_MessageBoxWarning
+        : c.icone == "question" ? QStyle::SP_MessageBoxQuestion
+        : c.icone == "success"  ? QStyle::SP_DialogApplyButton
+                                : QStyle::SP_MessageBoxInformation;
+    QPixmap image = imageDe(c);
+    if (image.isNull() && !c.icone.empty())
+        image = style()->standardIcon(genre).pixmap(32, 32);
+    icone_->setHidden(image.isNull());
+    if (!image.isNull())
+        icone_->setPixmap(image.scaled(32, 32, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     QStringList lignes;
     for (const auto& l : c.app.message) lignes << QString::fromStdString(l);
-    auto* message = new QLabel(cadre_);
-    const bool html = c.app.interprete == "html";
-    message->setTextFormat(html ? Qt::RichText : Qt::PlainText);
-    message->setText(lignes.join(html ? QStringLiteral("<br>") : QStringLiteral("\n")));
-    message->setWordWrap(true);
-    message->setFont(policeApp(c));
-    message->setMinimumWidth(180);
-    ligne->addWidget(message, 1);
-    colonne->addLayout(ligne);
-    auto* boutons = new QHBoxLayout;
-    boutons->addStretch(1);
-    for (std::size_t k = 0; k < c.chaine.size(); ++k) {
-        auto* b = new QPushButton(QString::fromStdString(c.chaine[k]), cadre_);
-        b->setFont(policeApp(c));
-        b->setAutoDefault(true);
-        connect(b, &QPushButton::clicked, this, [this, k] { emit repondu((int)k + 1); });
-        boutons->addWidget(b);
-        if ((int)k + 1 == c.app.boutonDefaut) setFocusProxy(b);
-    }
-    colonne->addLayout(boutons);
-    if (!focusProxy()) setFocusPolicy(Qt::StrongFocus);
+    const bool simple = c.app.interprete.empty() || c.app.interprete == "none";
+    message_->setTextFormat(simple ? Qt::PlainText : Qt::RichText);
+    message_->setText(simple ? lignes.join(QLatin1Char('\n'))
+                             : enHtml(lignes, c.app.interprete));
+    message_->setFont(policeApp(c));
+    message_->setHidden(lignes.join(QString()).isEmpty());
 }
 
 // La boîte prend le clavier : Entrée et Échap lui répondent aussitôt.

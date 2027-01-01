@@ -22,7 +22,7 @@ using namespace matlibre;
 
 namespace {
 
-const int MARGE = 6, FLECHE = 18;
+const int MARGE = 6, FLECHE = 18, TRI = 16;
 
 // Dessine une case et ouvre son éditeur : un champ, ou un menu où l'on peut
 // aussi taper (« or enters text to create a new item », page Table).
@@ -116,7 +116,7 @@ public:
         const auto* l = qobject_cast<QLineEdit*>(editeur);
         const QString texte = m ? m->currentText() : l ? l->text() : QString();
         if (texte != ou.data(Qt::DisplayRole).toString())
-            emit t_->tape(ou.row() + 1, ou.column() + 1, texte);
+            emit t_->tape(t_->ligneDonnee(ou.row()) + 1, ou.column() + 1, texte);
     }
 
     QRect zoneTexte(const QRect& zone, const QModelIndex& ou) const {
@@ -157,7 +157,87 @@ private:
 
 }  // namespace
 
-TableauApp::TableauApp(QWidget* parent) : QTableWidget(parent) {
+EntetesApp::EntetesApp(TableauApp* t) : QHeaderView(Qt::Horizontal, t), t_(t) {
+    setSectionsClickable(true);
+    setMouseTracking(true);
+}
+
+QRect EntetesApp::fleches(int colonne) const {
+    if (colonne < 0 || !t_->triable(colonne)) return {};
+    const int l = sectionSize(colonne), x = sectionViewportPosition(colonne);
+    // Le bord reste à la souris qui change la largeur.
+    return l < TRI + 8 ? QRect() : QRect(x + l - TRI - 4, 0, TRI, viewport()->height());
+}
+
+QSize EntetesApp::sectionSizeFromContents(int colonne) const {
+    QSize s = QHeaderView::sectionSizeFromContents(colonne);
+    if (t_->triable(colonne)) s.rwidth() += 2 * TRI;   // le nom reste au milieu
+    return s;
+}
+
+void EntetesApp::paintSection(QPainter* p, const QRect& zone, int colonne) const {
+    p->save();
+    QHeaderView::paintSection(p, zone, colonne);
+    p->restore();
+    const auto& app = t_->modele().app;
+    const bool triee = app.colonneTriee == colonne + 1;
+    const QRect z = fleches(colonne);
+    if (z.isEmpty() || (!triee && survolee_ != colonne)) return;
+    const QColor encre = palette().color(QPalette::ButtonText);
+    QColor pale = encre;
+    pale.setAlpha(90);
+    auto triangle = [&](bool haut) {
+        const double x = z.center().x() + 0.5, y = z.center().y() + (haut ? -2 : 3),
+                     sens = haut ? -5 : 5;
+        const bool active = triee && app.triDescendant != haut;
+        if (triee && !active && survolee_ != colonne) return;
+        p->setBrush(active ? encre : pale);
+        p->drawPolygon(QPolygonF({{x - 4, y}, {x + 4, y}, {x, y + sens}}));
+    };
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setPen(Qt::NoPen);
+    triangle(true);
+    triangle(false);
+    p->restore();
+}
+
+bool EntetesApp::viewportEvent(QEvent* e) {
+    int sous = survolee_;
+    if (e->type() == QEvent::MouseMove)
+        sous = logicalIndexAt(static_cast<QMouseEvent*>(e)->position().toPoint());
+    else if (e->type() == QEvent::Leave) sous = -1;
+    if (sous != survolee_) {
+        survolee_ = sous;
+        viewport()->update();
+    }
+    return QHeaderView::viewportEvent(e);
+}
+
+void EntetesApp::mousePressEvent(QMouseEvent* e) {
+    const QPoint ou = e->position().toPoint();
+    const int j = logicalIndexAt(ou);
+    pressee_ = e->button() == Qt::LeftButton && fleches(j).contains(ou) ? j : -1;
+    if (pressee_ < 0) QHeaderView::mousePressEvent(e);
+}
+
+// Deux clics vite sur les flèches trient deux fois.
+void EntetesApp::mouseDoubleClickEvent(QMouseEvent* e) {
+    const QPoint ou = e->position().toPoint();
+    if (fleches(logicalIndexAt(ou)).contains(ou)) mousePressEvent(e);
+    else QHeaderView::mouseDoubleClickEvent(e);
+}
+
+void EntetesApp::mouseReleaseEvent(QMouseEvent* e) {
+    const int j = pressee_;
+    pressee_ = -1;
+    if (j < 0) QHeaderView::mouseReleaseEvent(e);
+    else if (fleches(j).contains(e->position().toPoint())) emit t_->triee(j + 1);
+}
+
+TableauApp::TableauApp(QWidget* parent)
+    : QTableWidget(parent), entetes_(new EntetesApp(this)) {
+    setHorizontalHeader(entetes_);
     setItemDelegate(new PinceauCases(this));
     setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed |
                     QAbstractItemView::AnyKeyPressed);
@@ -178,10 +258,32 @@ TableauApp::TableauApp(QWidget* parent) : QTableWidget(parent) {
             [this](int j, int, int largeur) {
                 if (!place_ && enfonce_) tirees_[j] = largeur;
             });
+    connect(horizontalHeader(), &QHeaderView::sectionMoved, this, [this](int, int de, int vers) {
+        if (place_) return;
+        // Tirer une colonne n'est pas la choisir.
+        change_ = false;
+        {
+            const QSignalBlocker muet(this);
+            selectionModel()->setCurrentIndex(avant_, QItemSelectionModel::NoUpdate);
+            poserSelection();
+        }
+        emit deplacee(de + 1, vers + 1);
+    });
+}
+
+bool TableauApp::triable(int j) const {
+    const auto& colonnes = c_.app.colonnesTableur;
+    return j >= 0 && j < (int)colonnes.size() && colonnes[(std::size_t)j].triable;
+}
+
+int TableauApp::ligneDonnee(int i) const {
+    const auto& ordre = c_.app.ordreLignes;
+    return i >= 0 && i < (int)ordre.size() ? ordre[(std::size_t)i] - 1 : i;
 }
 
 char TableauApp::sorte(int i, int j) const {
-    const std::size_t k = (std::size_t)j * (std::size_t)c_.app.lignesTableau + (std::size_t)i;
+    const std::size_t k = (std::size_t)j * (std::size_t)c_.app.lignesTableau +
+                          (std::size_t)ligneDonnee(i);
     return i >= 0 && j >= 0 && i < c_.app.lignesTableau && k < c_.app.sortesCases.size()
                ? c_.app.sortesCases[k] : 'f';
 }
@@ -201,8 +303,10 @@ QRect TableauApp::fleche(const QRect& zone) {
     return {zone.right() - FLECHE + 1, zone.top(), FLECHE, zone.height()};
 }
 
+// Un style suit la case de Data où il est posé.
 StyleApp TableauApp::styleCase(int i, int j) const {
-    const std::size_t k = (std::size_t)j * (std::size_t)c_.app.lignesTableau + (std::size_t)i;
+    const std::size_t k = (std::size_t)j * (std::size_t)c_.app.lignesTableau +
+                          (std::size_t)ligneDonnee(i);
     return i >= 0 && j >= 0 && k < styles_.size() ? styles_[k] : StyleApp{};
 }
 
@@ -236,7 +340,10 @@ void TableauApp::montrer(const Controle& c) {
     const QSignalBlocker muet(this);
     const bool memes = c.chaine == c_.chaine && c.app.lignesTableau == c_.app.lignesTableau &&
                        c.app.colonnesTableau == c_.app.colonnesTableau &&
+                       c.app.ordreLignes == c_.app.ordreLignes &&
                        c.app.styles.empty() && styles_.empty();
+    const int courante = currentRow() < 0 ? -1 : ligneDonnee(currentRow());
+    const bool autreOrdre = c.app.ordreLignes != c_.app.ordreLignes;
     c_ = c;
     fondreStyles();
     const int m = c.app.lignesTableau, n = c.app.colonnesTableau;
@@ -248,16 +355,22 @@ void TableauApp::montrer(const Controle& c) {
         // « Specify a multiline column name by including a vertical slash ».
         return deuxLignes ? t.replace(QLatin1Char('|'), QLatin1Char('\n')) : t;
     };
+    rangerColonnes();
+    // Un nom suit sa ligne ou sa colonne ; un numéro dit la place à l'écran.
     QStringList colonnes, lignes;
-    for (int j = 0; j < n; ++j) colonnes << nom(c.app.nomsColonnes, j, true);
-    for (int i = 0; i < m; ++i) lignes << nom(c.app.nomsLignes, i, false);
+    for (int j = 0; j < n; ++j)
+        colonnes << nom(c.app.nomsColonnes,
+                        c.app.nomsColonnes.empty() ? entetes_->visualIndex(j) : j, true);
+    for (int i = 0; i < m; ++i)
+        lignes << nom(c.app.nomsLignes, c.app.nomsLignes.empty() ? i : ligneDonnee(i), false);
     setHorizontalHeaderLabels(colonnes);
     setVerticalHeaderLabels(lignes);
     horizontalHeader()->setVisible(!c.app.sansNomsColonnes);
     verticalHeader()->setVisible(!c.app.sansNomsLignes);
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < m; ++i) {
-            const std::size_t k = (std::size_t)j * (std::size_t)m + (std::size_t)i;
+            const std::size_t k = (std::size_t)j * (std::size_t)m +
+                                  (std::size_t)ligneDonnee(i);
             const QString texte = k < c.chaine.size() ? QString::fromStdString(c.chaine[k])
                                                       : QString();
             QTableWidgetItem* e = item(i, j);
@@ -273,14 +386,38 @@ void TableauApp::montrer(const Controle& c) {
     setSelectionBehavior(c.app.typeSelection == "row"      ? QAbstractItemView::SelectRows
                          : c.app.typeSelection == "column" ? QAbstractItemView::SelectColumns
                                                            : QAbstractItemView::SelectItems);
+    // La case courante suit sa ligne.
+    for (int i = 0; autreOrdre && !enfonce_ && i < m; ++i)
+        if (ligneDonnee(i) == courante) {
+            selectionModel()->setCurrentIndex(model()->index(i, currentColumn()),
+                                              QItemSelectionModel::NoUpdate);
+            break;
+        }
     if (!enfonce_) poserSelection();
     if (!memes) resizeRowsToContents();
     placerColonnes();
     viewport()->update();
 }
 
+// L'ordre du modèle : un glissé que le programme a refusé se défait ici.
+void TableauApp::rangerColonnes() {
+    const QScopedValueRollback<bool> place(place_, true);
+    entetes_->setSectionsMovable(c_.app.deplacable);
+    const auto& ordre = c_.app.ordreColonnes;
+    for (int k = 0; k < columnCount(); ++k) {
+        const int j = k < (int)ordre.size() ? ordre[(std::size_t)k] - 1 : k;
+        if (entetes_->visualIndex(j) != k) entetes_->moveSection(entetes_->visualIndex(j), k);
+    }
+}
+
 void TableauApp::poserSelection() {
     const int m = rowCount(), n = columnCount();
+    std::vector<int> vues((std::size_t)m);
+    for (int i = 0; i < m; ++i)
+        if (ligneDonnee(i) < m) vues[(std::size_t)ligneDonnee(i)] = i;
+    auto vue = [&](double i) {
+        return i >= 1 && i <= m ? vues[(std::size_t)i - 1] : (int)i - 1;
+    };
     QItemSelection s;
     const auto& v = c_.valeur;
     auto ajouter = [&](int i1, int j1, int i2, int j2) {
@@ -289,9 +426,9 @@ void TableauApp::poserSelection() {
     };
     if (c_.app.typeSelection == "cell")
         for (std::size_t k = 0; k + 1 < v.size(); k += 2)
-            ajouter((int)v[k] - 1, (int)v[k + 1] - 1, (int)v[k] - 1, (int)v[k + 1] - 1);
+            ajouter(vue(v[k]), (int)v[k + 1] - 1, vue(v[k]), (int)v[k + 1] - 1);
     else if (c_.app.typeSelection == "row")
-        for (double i : v) ajouter((int)i - 1, 0, (int)i - 1, n - 1);
+        for (double i : v) ajouter(vue(i), 0, vue(i), n - 1);
     else
         for (double j : v) ajouter(0, (int)j - 1, m - 1, (int)j - 1);
     selectionModel()->select(s, QItemSelectionModel::ClearAndSelect);
@@ -301,12 +438,12 @@ void TableauApp::direSelection() {
     std::vector<double> s;
     const QItemSelectionModel* choix = selectionModel();
     if (c_.app.typeSelection == "row")
-        for (const QModelIndex& i : choix->selectedRows()) s.push_back(i.row() + 1);
+        for (const QModelIndex& i : choix->selectedRows()) s.push_back(ligneDonnee(i.row()) + 1);
     else if (c_.app.typeSelection == "column")
         for (const QModelIndex& j : choix->selectedColumns()) s.push_back(j.column() + 1);
     else
         for (const QModelIndex& e : choix->selectedIndexes())
-            s.insert(s.end(), {e.row() + 1.0, e.column() + 1.0});
+            s.insert(s.end(), {ligneDonnee(e.row()) + 1.0, e.column() + 1.0});
     emit choisies(s);
 }
 
@@ -382,7 +519,7 @@ void TableauApp::mouseReleaseEvent(QMouseEvent* e) {
     const QPoint p = e->position().toPoint();
     if (s == 'o' || s == 'x') {
         if (caseACocher(zone).adjusted(-2, -2, 2, 2).contains(p))
-            emit coche(ou.row() + 1, ou.column() + 1, s == 'o');
+            emit coche(ligneDonnee(ou.row()) + 1, ou.column() + 1, s == 'o');
     } else if (c_.app.colonnesTableur[(std::size_t)ou.column()].format == "popup" &&
                fleche(zone).contains(p) && !enEdition()) {
         edit(ou);
@@ -412,7 +549,7 @@ void TableauApp::keyPressEvent(QKeyEvent* e) {
     const char s = ou.isValid() ? sorte(ou.row(), ou.column()) : 'f';
     if (e->key() == Qt::Key_Space && (s == 'o' || s == 'x') &&
         modifiable(ou.row(), ou.column())) {
-        emit coche(ou.row() + 1, ou.column() + 1, s == 'o');
+        emit coche(ligneDonnee(ou.row()) + 1, ou.column() + 1, s == 'o');
         return;
     }
     QTableWidget::keyPressEvent(e);
@@ -423,8 +560,10 @@ void TableauApp::keyPressEvent(QKeyEvent* e) {
 bool TableauApp::eventFilter(QObject* objet, QEvent* e) {
     const bool entete = objet == horizontalHeader()->viewport() ||
                         objet == verticalHeader()->viewport();
-    if (entete && e->type() == QEvent::MouseButtonPress)
+    if (entete && e->type() == QEvent::MouseButtonPress) {
         enfonce_ = static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton;
+        avant_ = currentIndex();
+    }
     if (entete && e->type() == QEvent::MouseButtonRelease && enfonce_)
         QTimer::singleShot(0, this, [this] {
             enfonce_ = false;

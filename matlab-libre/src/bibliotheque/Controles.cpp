@@ -147,7 +147,8 @@ Valeur poigneeFigure(int numero) {
 
 bool estClasseControle(const std::string& nom) {
     return nom != CLASSE_UIAXES && (nom.compare(0, 18, "matlab.ui.control.") == 0 ||
-                                    nom.compare(0, 20, "matlab.ui.container.") == 0);
+                                    nom.compare(0, 20, "matlab.ui.container.") == 0 ||
+                                    nom.compare(0, 17, "matlab.ui.dialog.") == 0);
 }
 
 // L'élément K d'un tableau de poignées, rendu scalaire et sous sa vraie
@@ -1077,6 +1078,7 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
     std::shared_ptr<Figure> f = trouve->second;
     const Controle* c = trouverControle(*f, identifiant);
     if (!c) return;
+    const bool progres = estProgres(*c);
     trouverControle(*f, identifiant)->app.suppression = true;
     // Les enfants d'abord, du plus récent au plus ancien.
     std::vector<int> enfants;
@@ -1133,6 +1135,8 @@ void supprimerControle(Interpreteur& it, int numeroFigure, int identifiant) {
         encore->second->valeursInterface->controles.erase(identifiant);
     // L'onglet montré a pu changer, une grille se resserrer.
     if (encore->second->application) actualiserAxesApp(*encore->second);
+    // La boîte d'uiprogressdlg quitte l'écran avant le calcul qui suit.
+    if (progres && it.crochetMontrerFigures) it.crochetMontrerFigures(it);
 }
 
 // --- rappels ----------------------------------------------------------------
@@ -1750,7 +1754,8 @@ FONCTION(fnDeclencherControle) {
         EvenementControle reponse;
         reponse.figure = f->numero;
         for (const auto& c : f->controles)
-            if (c.genre == GenreControle::AppDialogue) reponse.controle = c.identifiant;
+            if (c.genre == GenreControle::AppDialogue && !estProgres(c))
+                reponse.controle = c.identifiant;
         reponse.aValeur = true;
         reponse.valeur = {args.size() > 1 ? args[1].scal() : 1.0};
         executerEvenementControle(it, reponse);
@@ -2116,7 +2121,7 @@ FONCTION(fnPause) {
 // les figures dont la poignée est visible, « close all hidden » et « close
 // all force » toutes (« closes all figures », page close).
 FONCTION(fnClose) {
-    bool tout = false, force = false, cachees = false;
+    bool tout = false, force = false, cachees = false, boite = false;
     std::vector<int> numeros;
     auto ajouter = [&](int n) {
         if (it.figures.count(n) && std::find(numeros.begin(), numeros.end(), n) ==
@@ -2137,6 +2142,13 @@ FONCTION(fnClose) {
                 const Valeur p = elementPoignee(a, k);
                 if (p.aChamp("NumeroFigure") && !p.aChamp("NumeroControle"))
                     ajouter((int)p.champ("NumeroFigure").scal());
+                // « call the close function after completing your calculations »
+                // (page ProgressDialog).
+                if (!estPoigneeControle(p)) continue;
+                const Designe d = designe(it, p);
+                if (!estProgres(*d.controle)) continue;
+                boite = true;
+                supprimerControle(it, d.figure->numero, d.controle->identifiant);
             }
         } else if (a.estNumerique()) {
             for (double n : a.re) ajouter((int)n);
@@ -2149,7 +2161,7 @@ FONCTION(fnClose) {
             lireFigureInterface(*f.second, "HandleVisibility", visibilite);
             if (cachees || force || minuscules(visibilite.versTexte()) == "on") ajouter(f.first);
         }
-    } else if (args.empty() || (numeros.empty() && (force || cachees))) {
+    } else if (args.empty() || (numeros.empty() && !boite && (force || cachees))) {
         ajouter(it.figureCourante);
     }
     bool toutesFermees = true;
@@ -2631,7 +2643,8 @@ bool vueControle(Interpreteur& it, const Valeur& objet, Valeur& vue) {
         vue.poserChamp(nom, v);
     }
     std::string precision = estConteneur(d.controle->genre) ||
-                                    d.controle->genre == GenreControle::AppAxes
+                                    d.controle->genre == GenreControle::AppAxes ||
+                                    estProgres(*d.controle)
                                 ? d.controle->titre
                             : d.controle->chaine.empty()    ? std::string()
                                                             : d.controle->chaine[0];

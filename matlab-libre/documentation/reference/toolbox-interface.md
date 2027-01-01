@@ -15,6 +15,7 @@
 %   uipanel        - Panneau
 %   uitabgroup     - Groupe d'onglets
 %   uitab          - Onglet
+%   focus          - Donne le clavier à un composant
 %   scroll         - Fait défiler un conteneur, une liste, un arbre, un tableau
 %   isInScrollView - Un composant se voit-il dans son conteneur ?
 %   closeApp       - Supprime une fenêtre et ses composants
@@ -26,6 +27,7 @@
 %   uitextarea     - Zone de texte à plusieurs lignes
 %   uispinner      - Champ de nombre à deux flèches
 %   uidatepicker   - Champ de date, et son calendrier
+%   uicolorpicker  - Choix de couleur
 %   uicheckbox     - Case à cocher
 %   uiradiobutton  - Bouton radio
 %   uitogglebutton - Bouton bascule
@@ -58,6 +60,7 @@
 % Dialogue et attente
 %   uialert        - Montre un message dans la fenêtre
 %   uiconfirm      - Pose une question dans la fenêtre
+%   uiprogressdlg  - Montre où en est un calcul
 %   uiwait         - Attend uiresume ou la fermeture d'une figure
 %   uiresume       - Reprend ce qu'uiwait suspend
 ```
@@ -150,6 +153,26 @@ EXPAND Déplie un arbre ou un nœud.
      close(f)
 
   Voir aussi COLLAPSE, MOVE, UITREE, UITREENODE.
+```
+
+## `focus`
+
+```
+FOCUS Donne le clavier à un composant d'une fenêtre d'application.
+  FOCUS(C) met la fenêtre du composant C devant les autres et lui donne le
+  clavier : un bouton se presse alors par la barre d'espace, un champ se
+  remplit sans qu'on le clique.
+
+  Un conteneur, un UILABEL, un UIGAUGE ne le reçoivent pas : FOCUS lève une
+  erreur. Un composant invisible ou inactif le laisse où il est.
+
+  Exemple :
+     f = uifigure;
+     champ = uieditfield(f);
+     focus(champ)
+     close(f)
+
+  Voir aussi UIFIGURE, UIBUTTON, UITEXTAREA, SCROLL.
 ```
 
 ## `isInScrollView`
@@ -249,6 +272,55 @@ MATLIBRE_TABLEAU_EDITER Écrit dans les données d'un UITABLE ce qu'on y tape.
      v                               % 'b'
 
   Voir aussi UITABLE, STR2DOUBLE.
+```
+
+## `matlibre_tableau_ordre`
+
+```
+MATLIBRE_TABLEAU_ORDRE L'ordre des lignes d'un UITABLE trié par une colonne.
+  ORDRE = MATLIBRE_TABLEAU_ORDRE(D,J,DESCENDANT) range les lignes de D selon
+  sa colonne J, comme SORT ; à égalité, elles gardent leur ordre.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_tableau_ordre([4 9; 7 1; 2 3], 1, false)    % [3 1 2]
+
+  Voir aussi UITABLE, SORT, MATLIBRE_TABLEAU_VUE.
+```
+
+## `matlibre_tableau_triables`
+
+```
+MATLIBRE_TABLEAU_TRIABLES Les colonnes d'un UITABLE qui peuvent se trier.
+  T = MATLIBRE_TABLEAU_TRIABLES(D) a un logique par colonne de D, une
+  matrice, une cellule ou une table. Une colonne en cellule ne se trie que
+  si elle n'a que des nombres, ou que des textes ; une variable de table à
+  plusieurs colonnes ne se trie pas.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_tableau_triables({1, 'a', 2; 3, 'b', 'c'})   % [1 1 0]
+
+  Voir aussi UITABLE, MATLIBRE_TABLEAU_ORDRE.
+```
+
+## `matlibre_tableau_vue`
+
+```
+MATLIBRE_TABLEAU_VUE Les données d'un UITABLE, dans l'ordre de l'écran.
+  V = MATLIBRE_TABLEAU_VUE(D,LIGNES,COLONNES) rend D, une matrice, une
+  cellule ou une table, ses lignes et ses colonnes rangées dans cet ordre.
+  Un ordre vide laisse celui de D ; une colonne qui n'a qu'un nom, et pas
+  de données, n'y est pas.
+
+  Fonction interne : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_tableau_vue([4 9; 7 1; 2 3], [3 1 2], [])   % [2 3; 4 9; 7 1]
+
+  Voir aussi UITABLE, MATLIBRE_TABLEAU_ORDRE.
 ```
 
 ## `move`
@@ -372,7 +444,7 @@ UIALERT Montre un message dans une fenêtre d'application.
      uialert(f, 'Fichier introuvable.', 'Ouverture', 'Icon', 'warning');
      close(f)
 
-  Voir aussi UICONFIRM, UIFIGURE, ERRORDLG, WARNDLG, MSGBOX.
+  Voir aussi UICONFIRM, UIPROGRESSDLG, UIFIGURE, ERRORDLG, WARNDLG, MSGBOX.
 ```
 
 ## `uiaxes`
@@ -457,6 +529,35 @@ UICHECKBOX Case à cocher.
   Voir aussi UIFIGURE, UIBUTTON, UISWITCH, UIRADIOBUTTON, UIGRIDLAYOUT.
 ```
 
+## `uicolorpicker`
+
+```
+UICOLORPICKER Choix de couleur : un bouton, et le nuancier qu'il déplie.
+  H = UICOLORPICKER(PARENT) pose un choix de couleur dans PARENT (une
+  fenêtre UIFIGURE, un UIPANEL, un UITAB ou une UIGRIDLAYOUT). Sans
+  parent, UICOLORPICKER crée une fenêtre UIFIGURE.
+  H = UICOLORPICKER(...,Nom,Valeur,...) le règle :
+     'Value'  la couleur, [1 0 0] par défaut : un triplet de 0 à 1, un nom
+              ('blue', 'b') ou un code ('#FF8800'). Elle se relit toujours
+              en triplet.
+     'Icon'   'fill', 'line' ou 'text', un fichier d'image ou un tableau de
+              pixels : il se dessine au-dessus de la couleur
+
+  L'utilisateur prend une couleur toute faite, ou en compose une dans le
+  dégradé. ValueChangedFcn est alors appelé : event.Value et
+  event.PreviousValue. Reprendre la même couleur ne l'appelle pas.
+
+  Exemple :
+     f = uifigure;
+     c = uicolorpicker(f, 'Value', 'blue', 'Icon', 'line');
+     c.Value                         % [0 0 1]
+     c.Value = '#FF8000';
+     round(255 * c.Value)            % [255 128 0]
+     close(f)
+
+  Voir aussi UIFIGURE, UIGRIDLAYOUT, UIBUTTON, FOCUS, RGB2HEX.
+```
+
 ## `uiconfirm`
 
 ```
@@ -485,7 +586,7 @@ UICONFIRM Pose une question dans une fenêtre d'application.
                'CloseFcn', @(source, e) disp(e.SelectedOption));
      close(f)
 
-  Voir aussi UIALERT, UIFIGURE, QUESTDLG.
+  Voir aussi UIALERT, UIPROGRESSDLG, UIFIGURE, QUESTDLG.
 ```
 
 ## `uicontextmenu`
@@ -959,6 +1060,51 @@ UIPANEL Panneau qui groupe des composants.
   Voir aussi UICONTROL, UIBUTTONGROUP, UIFIGURE, SCROLL, UIAXES, AXES.
 ```
 
+## `uiprogressdlg`
+
+```
+UIPROGRESSDLG Montre où en est un calcul, dans une fenêtre d'application.
+  D = UIPROGRESSDLG(F) pose une barre par-dessus la fenêtre F, créée par
+  UIFIGURE, et rend la main tout de suite. La fenêtre attend derrière
+  jusqu'à CLOSE(D).
+  D = UIPROGRESSDLG(F,Nom,Valeur,...) règle les propriétés de D, qui se
+  changent aussi en cours de route :
+     Value            la part faite, de 0 (par défaut) à 1
+     Message          un texte, ou une cellule de textes : une ligne par case
+     Title            le titre
+     Indeterminate    'on' : la barre va et vient, sans dire où l'on en est
+     ShowPercentage   'on' : la part faite s'écrit aussi en pour cent
+     Cancelable       'on' : un bouton d'annulation
+     CancelText       son texte, 'Cancel' par défaut
+     Icon             '' (par défaut), 'error', 'warning', 'info',
+                      'question', 'success', un fichier d'image ou un
+                      tableau de pixels
+     Interpreter      'none' (par défaut), 'tex', 'latex' ou 'html'
+
+  D.CancelRequested vaut true dès que l'utilisateur a pressé le bouton
+  d'annulation : au programme de le lire et de fermer la boîte. Ce qu'on
+  écrit dans D se voit aussitôt, sans DRAWNOW.
+
+  Sans bureau, le titre et le message du départ s'écrivent dans la console,
+  et personne ne peut annuler.
+
+  Exemple :
+     f = uifigure;
+     d = uiprogressdlg(f, 'Title', 'Somme', 'Cancelable', 'on');
+     total = 0;
+     for k = 1:100
+         if d.CancelRequested, break, end
+         total = total + k;
+         d.Value = k / 100;
+         d.Message = sprintf('Pas %d sur 100', k);
+     end
+     close(d)
+     total                           % 5050
+     close(f)
+
+  Voir aussi UIALERT, UICONFIRM, UIFIGURE, WAITBAR, DRAWNOW, CLOSE.
+```
+
 ## `uipushtool`
 
 ```
@@ -1218,15 +1364,24 @@ UITABLE Tableau de données.
   'column') ; Multiselect 'off' n'en laisse qu'une. SelectionChangedFcn et
   CellSelectionCallback le suivent.
 
+  ColumnSortable, un logique ou un par colonne, laisse l'utilisateur trier
+  les lignes par les flèches d'un en-tête ; ColumnRearrangeable 'on', tirer
+  les colonnes. Data n'en change pas : DisplayData est ce qu'on voit, et
+  DisplaySelection la sélection à l'écran. Selection et Indices comptent
+  toujours dans Data, DisplayIndices à l'écran. DisplayDataChangedFcn suit
+  un tri, un déplacement ou une correction (Interaction).
+
   Exemple :
      f = uifigure;
      t = uitable(f, 'Data', magic(3), 'ColumnName', {'a', 'b', 'c'});
      t.Data(1, 1)                    % 8
      t.ColumnEditable = [true false false];
      t.CellEditCallback = @(s, e) disp(e.NewData);
+     t.ColumnSortable = true;
+     t.DisplayDataChangedFcn = @(s, e) disp(s.DisplayData);
      close(f)
 
-  Voir aussi UIFIGURE, UISTYLE, ADDSTYLE, UILISTBOX, TABLE, FORMAT.
+  Voir aussi UIFIGURE, UISTYLE, ADDSTYLE, UILISTBOX, TABLE, SORTROWS, FORMAT.
 ```
 
 ## `uitextarea`
