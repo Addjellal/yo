@@ -639,15 +639,12 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 1er janvier (« arrête tout à 40 % jusqu'à ce que je dise de reprendre »).
 Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
 
-Les PR 47 et 48 sont dans `main`. Les PR 49 et 50 sont corrigées de leurs
-relectures, et réunies dans la branche de la PR 50,
-`claude/parallele-p38-1798784094` : la fusionner fusionne les deux. Cette
-fiche les décrit comme faites ; le corps de la PR 50 dit la batterie et la
-nuit passées. Il ne leur manque que l'accord de l'utilisateur.
+Les PR 47 à 50 sont dans `main` (`fdf72784`) : batterie 137 sur 137 et nuit
+53137399999 entièrement verte sur cet arbre. Aucune PR de code n'est ouverte.
 
 À reprendre ensuite :
 
-- `claude/parallele-file-1798802000` (sans PR, partie de la PR 50) :
+- `claude/parallele-file-1798802000` (sans PR, à remettre sur `main`) :
   `A(i) = ''` efface, `['' '']` reste un texte ; 21 tests ciblés verts,
   batterie entière à passer.
 
