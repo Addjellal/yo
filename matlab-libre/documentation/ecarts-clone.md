@@ -222,8 +222,8 @@ Ce qu'un utilisateur de Simulink cherche et ne trouve pas :
 | E54 | **PNG et JPEG faits** (`0cf7e34`, voir E16 ; PR 23, lecture et écriture) ; restent BMP et TIFF | ●● | M | faible | |
 | E55 | **MAT v7.3** (HDF5) : le format par défaut de MATLAB pour les grosses variables ; un lecteur HDF5 minimal écrit à la main | ●● | L | moyen | |
 | E56 | Objets MCOS (`table`, `datetime`, `string`, poignées de fonction) dans un `.mat` écrit par MATLAB : format non public, reconstruit au mieux | ●● | L | moyen | |
-| E57 | Excel `.xlsx` réel (archive OOXML, format publié) en lecture et en écriture | ●● | M | faible | |
-| E58 | Audio et vidéo : WAV fait ; MP4 et AVI non | ● | L | moyen | |
+| E57 | Excel `.xlsx` réel (archive OOXML, format publié) en lecture et en écriture. **Aujourd'hui, résultat faux et silencieux** : on écrit du CSV sous ce nom, et un vrai classeur se lit vide | ●● | M | faible | |
+| E58 | Audio et vidéo : WAV et AVI faits ; MP4 et FLAC non (un `.flac` s'écrit en WAV sans le dire) | ● | L | moyen | |
 
 ## 11. Performance
 
