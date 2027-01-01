@@ -3,6 +3,11 @@ function audiowrite(nomFichier, y, fs)
 %   AUDIOWRITE(FICHIER,Y,FS) écrit les échantillons Y, supposés entre -1
 %   et 1, à la fréquence FS.
 %
+%   FICHIER doit finir par .wav. MATLAB écrit aussi .flac, .ogg, .opus,
+%   .mp3 et .mp4 : il y faut un codec, que MatLibre n'a pas, et un fichier
+%   WAV sous un de ces noms tromperait ce qui l'ouvre. AUDIOWRITE le refuse
+%   donc par une erreur, sans rien écrire.
+%
 %   Ce qui sort de l'intervalle est écrêté, non mis à l'échelle : un signal
 %   qui dépasse est donc distordu, et il vaut mieux le normaliser
 %   soi-même avant d'écrire. L'écrêtage est la façon dont un convertisseur
@@ -17,6 +22,13 @@ function audiowrite(nomFichier, y, fs)
 %      [y, fs] = audioread('essai.wav');
 %
 %   Voir aussi AUDIOREAD, DBFS.
+    nomFichier = char(nomFichier);
+    [~, ~, extension] = fileparts(nomFichier);
+    if ~strcmpi(extension, '.wav')
+        error('audio:audiowrite:unsupportedFormat', ...
+              ['Cannot write ''%s'': the file extension ''%s'' is not supported. ' ...
+               'Only WAVE files (.wav) can be written.'], nomFichier, extension);
+    end
     y = y(:);
     y = max(min(y, 1), -1);
     n = numel(y);

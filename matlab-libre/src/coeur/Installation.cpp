@@ -63,6 +63,7 @@ void Interpreteur::installerBibliotheque() {
     enregistrerGenerationC(*this);
     enregistrerDeboguage(*this);
     enregistrerArchives(*this);
+    enregistrerClasseurs(*this);
     enregistrerImages(*this);
     enregistrerVideo(*this);
 }

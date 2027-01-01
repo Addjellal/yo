@@ -675,6 +675,7 @@ public:
     // tableau creux, objet.
     bool ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, const Valeur& v,
                             char genre);
+    bool affecterAuFond(Valeur& racine, const std::vector<ElementAcces>& acces, const Valeur& v);
     Valeur affecterIndex(Valeur base, const std::vector<ElementAcces>& chaine, std::size_t k,
                          const Valeur& v, bool suppression);
     std::vector<Valeur> evaluerIndices(const std::vector<NoeudPtr>& args, const Valeur* base,
@@ -796,6 +797,7 @@ private:
                               std::vector<Valeur>& courant);
     void affecter(const NoeudPtr& cible, const Valeur& v);
     bool affecterEnPlace(const NoeudPtr& cible, const Valeur& v);
+    bool indiceSansEffet(const NoeudPtr& n);
     std::vector<NoeudPtr> ciblesChamp(const NoeudPtr& cible);
     bool champParElement(const Valeur& p);
     void affecterElements(const std::vector<NoeudPtr>& cibles, const std::vector<Valeur>& r,

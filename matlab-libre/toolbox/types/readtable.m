@@ -1,97 +1,68 @@
 function t = readtable(nomFichier, varargin)
-%READTABLE Lit un fichier texte délimité et rend une table.
-%   T = READTABLE(FICHIER) devine le séparateur parmi la virgule, le
-%   point-virgule et la tabulation, et prend la première ligne comme
-%   noms de variables.
-%   READTABLE(...,'Delimiter',D) impose le séparateur.
-%   READTABLE(...,'ReadVariableNames',false) numérote les colonnes.
+%READTABLE Lit un fichier texte ou un classeur et rend une table.
+%   T = READTABLE(FICHIER) choisit le format d'après l'extension : .txt,
+%   .dat ou .csv pour du texte délimité ; .xlsx, .xlsm, .xltx ou .xltm pour
+%   un classeur Office Open XML. Le séparateur, les lignes de titre, les
+%   noms des variables et leurs types sont devinés.
+%
+%   T = READTABLE(FICHIER,OPTS) suit les options que DETECTIMPORTOPTIONS a
+%   faites. T = READTABLE(FICHIER,NOM,VALEUR,...) précise :
+%     'ReadVariableNames'   vrai si la première ligne porte les noms
+%     'ReadRowNames'        vrai si la première colonne nomme les lignes
+%     'VariableNamingRule'  'modify' fait des noms valides (d'office),
+%                           'preserve' les garde tels quels
+%     'NumHeaderLines'      combien de lignes sauter en tête
+%     'ExpectedNumVariables' combien de variables lire
+%     'Range'               'B2', 'B2:D9', '2:9', 'B:D' ou un nom défini
+%                           dans le classeur
+%     'TextType'            'char' (d'office) ou 'string'
+%     'DatetimeType'        'datetime' (d'office), 'text', ou pour un
+%                           classeur 'exceldatenum'
+%     'TreatAsMissing'      les textes à tenir pour manquants
+%     'MissingRule', 'ImportErrorRule'   'fill', 'error', 'omitrow',
+%                           'omitvar' : que faire d'une case vide, illisible
+%     'FileType'            'text' ou 'spreadsheet'
+%   Pour un texte : 'Delimiter', 'Encoding', 'CommentStyle',
+%   'VariableNamesLine'. Pour un classeur : 'Sheet', 'VariableNamesRange',
+%   'DataRange', 'RowNamesRange', 'VariableUnitsRange',
+%   'VariableDescriptionsRange', 'MergedCellColumnRule' et
+%   'MergedCellRowRule'.
+%
+%   Une case d'un classeur qui porte une formule vaut sa dernière valeur
+%   calculée ; une erreur, comme #N/A, se lit comme une valeur illisible.
 %
 %   Exemple :
-%      f = fopen('essai.csv', 'w');
-%      fprintf(f, 'a,b\n1,2\n3,4\n');
-%      fclose(f);
-%      t = readtable('essai.csv');
+%      f = [tempname '.csv'];
+%      writelines(["a,b"; "1,2"; "3,4"], f);
+%      t = readtable(f);
 %      height(t)                   % 2
+%      delete(f);
 %
-%   Voir aussi WRITETABLE, TABLE, ARRAY2TABLE.
-    delimiteur = '';
-    entete = true;
-    k = 1;
-    while k + 1 <= numel(varargin)
-        switch lower(char(varargin{k}))
-            case 'delimiter'
-                d = char(varargin{k + 1});
-                switch lower(d)
-                    case 'tab',   delimiteur = sprintf('\t');
-                    case 'comma', delimiteur = ',';
-                    case 'space', delimiteur = ' ';
-                    case 'semi',  delimiteur = ';';
-                    otherwise,    delimiteur = d;
-                end
-            case 'readvariablenames'
-                entete = logical(varargin{k + 1});
+%   Voir aussi WRITETABLE, READMATRIX, READCELL, DETECTIMPORTOPTIONS, TABLE,
+%   ARRAY2TABLE.
+    if ~isempty(varargin) && isa(varargin{1}, 'matlab.io.ImportOptions')
+        o = varargin{1};
+        reste = varargin(2:end);
+        noms = 0;
+        for k = numel(reste) - 1:-2:1
+            if strcmpi(char(reste{k}), 'ReadVariableNames')
+                noms = logical(reste{k + 1});
+                reste(k:k + 1) = [];
+            end
         end
-        k = k + 2;
-    end
-    texte = fileread(nomFichier);
-    texte = strrep(texte, sprintf('\r\n'), sprintf('\n'));
-    lignes = strsplit(texte, sprintf('\n'));
-    garde = ~strcmp(strtrim(lignes), '');
-    lignes = lignes(garde);
-    if isempty(lignes)
-        t = table();
+        g = matlibre_grille_options(nomFichier, o, reste);
+        if isequal(noms, true) && isa(o, 'matlab.io.spreadsheet.SpreadsheetImportOptions') ...
+                && ~isempty(o.VariableNamesRange)
+            ligne = matlibre_grille_part(g, o.VariableNamesRange, numel(o.Variables));
+            lus = matlibre_case_texte(ligne, 1, 1:size(ligne.Genre, 2));
+            o.VariableNames = matlab.lang.makeUniqueStrings(matlab.lang.makeValidName(lus));
+        end
+        t = matlibre_importer(g, o);
         return
     end
-    if isempty(delimiteur)
-        candidats = {',', sprintf('\t'), ';'};
-        meilleur = ','; compte = 0;
-        for c = 1:numel(candidats)
-            n = numel(strfind(lignes{1}, candidats{c}));
-            if n > compte, compte = n; meilleur = candidats{c}; end
-        end
-        delimiteur = meilleur;
+    [o, g, s] = matlibre_detecter('readtable', nomFichier, varargin);
+    t = matlibre_importer(g, o);
+    if ~isempty(s.NomDimension)
+        t.Properties.DimensionNames = {s.NomDimension, 'Variables'};
     end
-    premiere = strsplit(lignes{1}, delimiteur);
-    if entete
-        noms = cell(1, numel(premiere));
-        for j = 1:numel(premiere)
-            noms{j} = matlab.lang.makeValidName(strtrim(premiere{j}));
-        end
-        debut = 2;
-    else
-        noms = cell(1, numel(premiere));
-        for j = 1:numel(premiere), noms{j} = sprintf('Var%d', j); end
-        debut = 1;
-    end
-    m = numel(noms);
-    n = numel(lignes) - debut + 1;
-    brut = cell(n, m);
-    for i = 1:n
-        morceaux = strsplit(lignes{debut + i - 1}, delimiteur);
-        for j = 1:m
-            if j <= numel(morceaux)
-                brut{i, j} = strtrim(morceaux{j});
-            else
-                brut{i, j} = '';
-            end
-        end
-    end
-    colonnes = cell(1, m);
-    for j = 1:m
-        v = zeros(n, 1);
-        numerique = true;
-        for i = 1:n
-            x = matlibre_nombre_lu(brut{i, j});
-            if isnan(x) && ~strcmpi(brut{i, j}, 'nan')
-                numerique = false; break
-            end
-            v(i) = x;
-        end
-        if numerique
-            colonnes{j} = v;
-        else
-            colonnes{j} = brut(:, j);
-        end
-    end
-    t = table(colonnes{:}, 'VariableNames', noms);
 end

@@ -2804,6 +2804,15 @@ MATLIBRE_SL_CONFIG Les réglages d'un modèle : solveur, instants, diagnostics.
                                     aussi, d'une simulation lancée dans
                                     l'éditeur, les sorties d'un format
                                     autre que Dataset
+    DataDictionary       ''         le dictionnaire de données du
+                                    modèle, un fichier .sldd : ses
+                                    blocs lisent les variables de sa
+                                    section 'Design Data' après celles
+                                    de l'espace du modèle (voir
+                                    SIMULINK.DATA.DICTIONARY.OPEN)
+    EnableAccessToBaseWorkspace 'on'  'off' : quand le modèle a un
+                                    dictionnaire, ses blocs ne lisent
+                                    plus l'espace de travail de base
     Description          ''         un texte qui décrit le modèle
     FastRestart          'off'      'on' est accepté : chaque simulation
                                     recompile le modèle, et donne ce
@@ -3048,6 +3057,50 @@ MATLIBRE_SL_DERIVEE Dérivée d'état et sortie d'un modèle en un point.
   Voir aussi LINMOD, DLINMOD, TRIM, SIM.
 ```
 
+## `matlibre_sl_dictionnaire`
+
+```
+MATLIBRE_SL_DICTIONNAIRE Les dictionnaires de données ouverts dans la session.
+  Un dictionnaire de données (.sldd) range les variables d'un ou de
+  plusieurs modèles hors de l'espace de travail de base, par sections —
+  'Design Data', 'Configurations', 'Other Data' — et peut en référencer
+  d'autres (DataSources), dont il voit les entrées. Un modèle le désigne
+  par son réglage DataDictionary : ses blocs lisent ses variables après
+  celles de l'espace du modèle et avant celles de l'espace de base, que
+  EnableAccessToBaseWorkspace à 'off' leur ferme. Ce que l'on change
+  dans un dictionnaire ouvert vaut aussitôt pour les modèles ;
+  SAVECHANGES l'écrit, DISCARDCHANGES le défait.
+
+  Le fichier est un fichier MAT propre à MatLibre : il ne se lit pas
+  dans Simulink, et un .sldd de Simulink ne s'y lit pas.
+
+  Actions : 'creer', 'ouvrir', 'fermer', 'connecter', 'deconnecter',
+  'jeton', 'verifier', 'enregistrer', 'abandonner', 'entrees', 'lire',
+  'ecrire', 'ecrite', 'retirer', 'existe', 'statut', 'date', 'auteur', 'deplacer',
+  'rendre', 'sources', 'ajoutersource', 'retirersource', 'modifie',
+  'nombre', 'variables', 'acces', 'base', 'ouverts', 'chemin'.
+
+  Un dictionnaire reste ouvert tant qu'un objet SIMULINK.DATA.DICTIONARY
+  le désigne ou qu'il porte des changements non écrits. CLOSE ne défait
+  ni n'écrit rien ; 'fermer', ce que fait CLOSEALL, rend caducs les
+  objets qui le désignaient : leur jeton n'est plus le sien.
+
+  SAVECHANGES, DISCARDCHANGES et HASUNSAVEDCHANGES valent pour le
+  dictionnaire et ceux qu'il référence, comme dans Simulink.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname() '.sldd'];
+     matlibre_sl_dictionnaire('creer', f);
+     matlibre_sl_dictionnaire('ecrire', f, 'Design Data', 'K', 3);
+     matlibre_sl_dictionnaire('lire', f, 'Design Data', 'K')   % 3
+     matlibre_sl_dictionnaire('fermer', {f}, '-discard');
+     delete(f);
+
+  Voir aussi SIMULINK.DATA.DICTIONARY.CREATE, SIMULINK.DATA.DICTIONARY.OPEN.
+```
+
 ## `matlibre_sl_disposition`
 
 ```
@@ -3071,6 +3124,26 @@ MATLIBRE_SL_DISPOSITION Place les blocs d'un schéma sur la feuille.
      x(2) > x(1)                     % 1 : le gain est a droite
 
   Voir aussi OPEN_SYSTEM, MATLIBRE_SL_RANGS.
+```
+
+## `matlibre_sl_double`
+
+```
+MATLIBRE_SL_DOUBLE Dit si l'espace de base contredit une variable du dictionnaire.
+  OUI = MATLIBRE_SL_DOUBLE(NOM,VALEUR) est vrai quand l'espace de travail
+  de base porte une variable NOM qui n'est pas identique à la VALEUR
+  qu'en donne le dictionnaire de données d'un modèle. Identiques,
+  Simulink lit celle du dictionnaire ; différentes, il refuse.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     assignin('base', 'kDouble', 2);
+     matlibre_sl_double('kDouble', 2)      % false
+     matlibre_sl_double('kDouble', 3)      % true
+     evalin('base', 'clear kDouble');
+
+  Voir aussi SIMULINK.DATA.DICTIONARY, SIMULINK.DATA.EXISTSINGLOBAL.
 ```
 
 ## `matlibre_sl_ecrire`
@@ -3143,7 +3216,23 @@ MATLIBRE_SL_ESPACE Les espaces de travail des modèles de la session.
   [NOMS,VALEURS] = MATLIBRE_SL_ESPACE('variables',CHEMIN) rend les
   variables de l'espace du modèle dont CHEMIN — « modele/bloc » — est
   un bloc : ce que les paramètres de ses blocs lisent avant l'espace de
-  travail de base.
+  travail de base. Viennent ensuite celles de la section 'Design Data'
+  du dictionnaire de données du modèle (DataDictionary), qui ne
+  remplacent pas une variable de même nom de l'espace du modèle.
+  [NOMS,VALEURS,DICO] = MATLIBRE_SL_ESPACE('variables',CHEMIN) dit en
+  plus lesquelles viennent du dictionnaire.
+
+  OUI = MATLIBRE_SL_ESPACE('base',CHEMIN) dit si les blocs du modèle
+  lisent l'espace de travail de base : non quand le modèle a un
+  dictionnaire, que son réglage EnableAccessToBaseWorkspace vaut 'off'
+  et que ni ce dictionnaire ni ceux qu'il référence ne l'ouvrent.
+  [OUI,V] = MATLIBRE_SL_ESPACE('valeur',CHEMIN,NOM) cherche la variable
+  NOM comme la lit un bloc : l'espace du modèle, son dictionnaire, puis
+  l'espace de base s'il lui est ouvert ; une variable du dictionnaire
+  que l'espace de base porte, différente, est refusée.
+  MATLIBRE_SL_ESPACE('lier',NOM,DICTIONNAIRE,ACCES), que fait la
+  compilation, retient ces deux réglages pour un modèle qui n'est pas
+  chargé ; ceux d'un modèle chargé se lisent sur lui.
 
   D = MATLIBRE_SL_ESPACE('executer',D,CODE,NOM) exécute CODE dans un
   espace où les champs de la structure D sont des variables, et rend
@@ -3322,7 +3411,9 @@ MATLIBRE_SL_EXPRESSION Évalue un paramètre de bloc donné par une expression.
   quelque classe qu'elle soit.
 
   L'espace consulté est celui de base, comme dans Simulink : un modèle
-  ne voit pas les variables locales de la fonction qui le simule.
+  ne voit pas les variables locales de la fonction qui le simule. Le
+  dictionnaire de données du modèle (DataDictionary) passe avant lui ;
+  EnableAccessToBaseWorkspace à 'off' le ferme.
 
   Une expression qui ne s'évalue pas, ou qui ne rend pas un nombre, est
   refusée en nommant le bloc et le paramètre — sans quoi on chercherait
@@ -3426,6 +3517,32 @@ MATLIBRE_SL_FIL Trace une liaison entre deux blocs, à angles droits.
      matlibre_sl_fil([0 0], [3 1]);
 
   Voir aussi OPEN_SYSTEM, MATLIBRE_SL_FORME.
+```
+
+## `matlibre_sl_filtrer`
+
+```
+MATLIBRE_SL_FILTRER Les entrées de dictionnaire que retiennent des critères.
+  T = MATLIBRE_SL_FILTRER(ENTREES,CRITERES) rend celles du tableau de
+  SIMULINK.DATA.DICTIONARY.ENTRY que retiennent CRITERES, les arguments
+  de FIND dans une cellule : des paires 'Propriete',VALEUR ;
+  '-property',NOM ; '-class',CLASSE et '-isa',CLASSE ; '-regexp', qui
+  fait des motifs des valeurs qui suivent ; '-and', '-or', '-xor' et
+  '-not' entre eux, '-and' d'office. '-value', en tête, applique les
+  critères aux valeurs des entrées et non aux entrées.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname() '.sldd'];
+     dd = Simulink.data.dictionary.create(f);
+     s = getSection(dd, 'Design Data');
+     addEntry(s, 'K', 3);
+     numel(matlibre_sl_filtrer(find(s), {'-value', '-class', 'double'}))   % 1
+     Simulink.data.dictionary.closeAll('-discard');
+     delete(f);
+
+  Voir aussi SIMULINK.DATA.DICTIONARY.SECTION, SIMULINK.DATA.DICTIONARY.ENTRY.
 ```
 
 ## `matlibre_sl_fonction`
@@ -3668,6 +3785,31 @@ MATLIBRE_SL_ICONE Le dessin que les commandes d'un masque donnent à son bloc.
      I.elements(1).x         % [0 1]
 
   Voir aussi MATLIBRE_SL_MASQUE, MATLIBRE_SL_FORME, SIMULINK.MASK.
+```
+
+## `matlibre_sl_importer`
+
+```
+MATLIBRE_SL_IMPORTER Range des variables dans un dictionnaire de données.
+  [IMPORTEES,EXISTANTES] = MATLIBRE_SL_IMPORTER(F,SECTION,NOMS,VALEURS,
+  ACTION,DIRE) les range dans la SECTION du dictionnaire ouvert F et rend
+  les noms rangés, puis ceux que le dictionnaire portait déjà et que
+  l'ACTION 'none' a gardés tels quels ; DIRE vrai les annonce par un
+  avertissement. 'overwrite' les remplace ; 'error' refuse, sans rien
+  importer, si une seule existe. SECTION vide : 'Configurations' pour un
+  SIMULINK.CONFIGSET, 'Design Data' pour le reste. C'est le travail
+  commun de IMPORTFROMBASEWORKSPACE et de IMPORTFROMFILE.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname() '.sldd'];
+     matlibre_sl_dictionnaire('creer', f);
+     matlibre_sl_importer(f, 'Design Data', {'a', 'b'}, {1, 2}, 'none', true)
+     matlibre_sl_dictionnaire('fermer', {f}, '-discard');
+     delete(f);
+
+  Voir aussi SIMULINK.DATA.DICTIONARY, SIMULINK.DATA.DICTIONARY.SECTION.
 ```
 
 ## `matlibre_sl_indice`
@@ -4399,6 +4541,25 @@ MATLIBRE_SL_POINTE Pointe de flèche à l'entrée d'un bloc.
   Voir aussi MATLIBRE_SL_FIL, OPEN_SYSTEM.
 ```
 
+## `matlibre_sl_portee`
+
+```
+MATLIBRE_SL_PORTEE La portée globale des variables d'un modèle chargé.
+  [D,BASE] = MATLIBRE_SL_PORTEE(MODELE) rend le chemin du dictionnaire
+  de données du modèle, ouvert, '' s'il n'en a pas, et dit si ses blocs
+  lisent l'espace de travail de base (EnableAccessToBaseWorkspace).
+  Un modèle qui n'est pas chargé est refusé.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     new_system('porteeEssai');
+     [d, base] = matlibre_sl_portee('porteeEssai')   % '', true
+     close_system('porteeEssai', 0);
+
+  Voir aussi SIMULINK.DATA.EVALINGLOBAL, SIMULINK.DATA.ASSIGNINGLOBAL.
+```
+
 ## `matlibre_sl_ports`
 
 ```
@@ -4909,6 +5070,40 @@ MATLIBRE_SL_TABLEPS Les tables des signaux physiques de Simscape.
   Voir aussi MATLIBRE_SL_PHYSIQUE.
 ```
 
+## `matlibre_sl_tables`
+
+```
+MATLIBRE_SL_TABLES Les données d'un bloc de table, rendues explicites.
+  P = MATLIBRE_SL_TABLES(TYPE,P,CHEMIN) rend les paramètres P du bloc
+  CHEMIN — de type 'lookup' (n-D Lookup Table), 'prelookup' ou
+  'interpolationusingprelookup' — avec leur table et leurs points de
+  rupture écrits en valeurs :
+     - DataSpecification 'Lookup table object' ou TableSpecification
+       'Lookup table object' : la table et les points du
+       Simulink.LookupTable que nomme LookupTableObject, lu comme une
+       variable du bloc — espace du modèle, dictionnaire de données,
+       espace de base ;
+     - BreakpointsSpecification 'Even spacing' : des points espacés
+       régulièrement, à partir de FirstPoint, de Spacing en Spacing ;
+     - BreakpointsSpecification 'Breakpoint object' (Prelookup) : les
+       points du Simulink.Breakpoint que nomme BreakpointObject.
+  Un objet absent, d'une autre classe, ou dont la table et les points ne
+  s'accordent pas, est refusé en nommant le bloc.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     p = struct('NumberOfTableDimensions', 1, 'DataSpecification', ...
+                'Table and breakpoints', 'BreakpointsSpecification', ...
+                'Even spacing', 'TableData', [5 6 7], ...
+                'BreakpointsForDimension1FirstPoint', 1, ...
+                'BreakpointsForDimension1Spacing', 2);
+     q = matlibre_sl_tables('lookup', p, 'm/table');
+     q.BreakpointsData                  % [1 3 5]
+
+  Voir aussi SIMULINK.LOOKUPTABLE, SIMULINK.BREAKPOINT.
+```
+
 ## `matlibre_sl_taille`
 
 ```
@@ -5147,6 +5342,28 @@ MATLIBRE_SL_VARIATION Les valeurs que prennent les paramètres d'un modèle.
      matlibre_sl_variation('grille', p)          % [1 3]
 
   Voir aussi FINDOP, LINEARIZE.
+```
+
+## `matlibre_sl_vue`
+
+```
+MATLIBRE_SL_VUE Ce que partagent les objets de bloc, de modèle, de ligne et de port.
+  Un objet de SIMULINK.BLOCK, SIMULINK.BLOCKDIAGRAM, SIMULINK.LINE ou
+  SIMULINK.PORT ne garde que la poignée de ce qu'il désigne : O.Param se
+  lit par GET_PARAM, O.Param = V se pose par SET_PARAM, et deux objets de
+  même poignée sont égaux. MATLIBRE_SL_VUE est leur classe mère.
+
+  Classe interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     new_system('vueEssai');
+     add_block('built-in/Gain', 'vueEssai/g');
+     o = get_param('vueEssai/g', 'Object');
+     isa(o, 'matlibre_sl_vue')          % 1
+     close_system('vueEssai', 0);
+
+  Voir aussi GET_PARAM, SIMULINK.BLOCK, SIMULINK.BLOCKDIAGRAM,
+  SIMULINK.LINE, SIMULINK.PORT.
 ```
 
 ## `new_system`

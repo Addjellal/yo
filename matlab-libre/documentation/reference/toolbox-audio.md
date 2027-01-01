@@ -30,7 +30,9 @@ AUDIOREAD Lit un fichier WAV PCM 16 bits monophonique.
 
   Seul le WAV PCM 16 bits mono est lu : ni compression, ni stéréo, ni
   flottant. Les formats compressés — MP3, AAC, Ogg — demandent un codec,
-  et les intégrer signifierait une dépendance externe.
+  et les intégrer signifierait une dépendance externe. Un fichier d'un
+  autre genre, FLAC compris, est refusé par une erreur : le lire comme du
+  WAV rendrait du bruit.
 
   La normalisation entre -1 et 1 est la convention de MATLAB : elle rend
   le traitement indépendant du nombre de bits, et c'est AUDIOWRITE qui
@@ -50,6 +52,11 @@ AUDIOREAD Lit un fichier WAV PCM 16 bits monophonique.
 AUDIOWRITE Écrit un fichier WAV PCM 16 bits monophonique.
   AUDIOWRITE(FICHIER,Y,FS) écrit les échantillons Y, supposés entre -1
   et 1, à la fréquence FS.
+
+  FICHIER doit finir par .wav. MATLAB écrit aussi .flac, .ogg, .opus,
+  .mp3 et .mp4 : il y faut un codec, que MatLibre n'a pas, et un fichier
+  WAV sous un de ces noms tromperait ce qui l'ouvre. AUDIOWRITE le refuse
+  donc par une erreur, sans rien écrire.
 
   Ce qui sort de l'intervalle est écrêté, non mis à l'échelle : un signal
   qui dépasse est donc distordu, et il vaut mieux le normaliser

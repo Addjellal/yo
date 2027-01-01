@@ -118,9 +118,14 @@ const int DISTANCE_BASE[30] = {1,    2,    3,    4,    5,    7,     9,     13,  
 const int DISTANCE_BITS[30] = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
                                6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
 
+[[noreturn]] void debordement() {
+    erreur("MATLAB:load:tailleDepassee", "Compressed stream is larger than it declares.");
+}
+
 void decoderBloc(LecteurBits& bits, const Huffman& litteraux, const Huffman& distances,
-                 std::string& sortie) {
+                 std::string& sortie, std::size_t tailleMax) {
     for (;;) {
+        if (sortie.size() > tailleMax) debordement();
         int symbole = litteraux.decoder(bits);
         if (symbole < 256) {
             sortie.push_back((char)(unsigned char)symbole);
@@ -148,9 +153,11 @@ void decoderBloc(LecteurBits& bits, const Huffman& litteraux, const Huffman& dis
 }  // namespace
 
 std::string inflater(const unsigned char* donnees, std::size_t taille,
-                     std::size_t tailleAttendue) {
+                     std::size_t tailleAttendue, std::size_t tailleMax) {
     std::string sortie;
-    if (tailleAttendue) sortie.reserve(tailleAttendue);
+    // La taille annoncée peut mentir : ne rien réserver que le flux ne
+    // puisse rendre, à 1032 octets pour un au mieux.
+    if (tailleAttendue) sortie.reserve(std::min(tailleAttendue, taille * 1032 + 1032));
     LecteurBits bits(donnees, taille);
     for (;;) {
         int dernier = (int)bits.lire(1);
@@ -167,7 +174,7 @@ std::string inflater(const unsigned char* donnees, std::size_t taille,
         } else if (type == 1) {
             Huffman litteraux, distances;
             arbresFixes(litteraux, distances);
-            decoderBloc(bits, litteraux, distances, sortie);
+            decoderBloc(bits, litteraux, distances, sortie, tailleMax);
         } else if (type == 2) {
             int nLitteraux = (int)bits.lire(5) + 257;
             int nDistances = (int)bits.lire(5) + 1;
@@ -207,10 +214,11 @@ std::string inflater(const unsigned char* donnees, std::size_t taille,
             Huffman litteraux, distances;
             litteraux.construire(longueurs.data(), (std::size_t)nLitteraux);
             distances.construire(longueurs.data() + nLitteraux, (std::size_t)nDistances);
-            decoderBloc(bits, litteraux, distances, sortie);
+            decoderBloc(bits, litteraux, distances, sortie, tailleMax);
         } else {
             erreur("MATLAB:load:blocInvalide", "Reserved block type in compressed stream.");
         }
+        if (sortie.size() > tailleMax) debordement();
         if (dernier) break;
     }
     return sortie;

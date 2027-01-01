@@ -80,7 +80,14 @@
 %   split, splitlines - Découpe du texte
 %
 % Fichiers et web
-%   readcell, writecell - Fichier délimité et tableau de cellules
+%   readmatrix, writematrix - Fichier délimité ou classeur et matrice
+%   readcell, writecell - Fichier délimité ou classeur et tableau de cellules
+%   detectImportOptions - Ce qu'un fichier contient et comment le lire
+%   delimitedTextImportOptions, spreadsheetImportOptions - Options d'import neuves
+%   setvartype, setvaropts, getvaropts - Options d'import, variable par variable
+%   preview       - Les premières lignes d'un fichier, selon des options d'import
+%   sheetnames    - Les feuilles d'un classeur
+%   xlsread, xlswrite, xlsfinfo - Classeurs, à l'ancienne
 %   readvars      - Les colonnes d'un fichier, une par sortie
 %   importdata    - Charge un fichier sans dire de quel genre il est
 %   matfile       - Accès à un fichier .mat variable par variable

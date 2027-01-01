@@ -18,6 +18,17 @@
 %                  de déclenchement d'un bloc Chart — ou de sortie, émis
 %                  par send(nom)
 %
+% Diagrammes des blocs Chart, par l'API de Stateflow
+%   sfnew        - Un modèle neuf qui contient un diagramme vide
+%   sfroot       - La racine : FIND y cherche un diagramme ou un état
+%   sfsave       - Enregistre un modèle dans le dossier courant
+%   Stateflow.Chart      - Un diagramme
+%   Stateflow.State      - Un état
+%   Stateflow.Transition - Une transition
+%   Stateflow.Junction   - Une jonction
+%   Stateflow.Data       - Une donnée
+%   Stateflow.Event      - Un événement
+%
 % Logique temporelle, dans les gardes et les actions
 %   sfafter      - Après N réveils, ou N secondes, dans l'état
 %   sfbefore     - Avant N réveils, ou N secondes
@@ -29,6 +40,48 @@
 %                  des états et le contexte final
 %   sfstep       - Fait un pas, avec la règle de Stateflow : une
 %                  transition valide, sinon l'action de séjour
+```
+
+## `matlibre_sf_api`
+
+```
+MATLIBRE_SF_API Le diagramme d'un bloc Chart, que les objets Stateflow.* montrent.
+  Un bloc Chart posé par SFNEW ou par ADD_BLOCK('sflib/Chart',...) range
+  son diagramme dans son paramètre Diagramme, en texte JSON : ses états,
+  transitions, jonctions, données et événements, chacun avec son numéro
+  et celui de ce qui le contient. Les objets STATEFLOW.CHART,
+  STATEFLOW.STATE, STATEFLOW.TRANSITION, STATEFLOW.JUNCTION,
+  STATEFLOW.DATA et STATEFLOW.EVENT ne gardent que la poignée du bloc et
+  ce numéro : lire une propriété la lit dans le bloc, la poser l'y écrit.
+
+  Actions :
+    T = ('vide')                    le diagramme d'un bloc neuf
+    O = ('objet',H,N)               l'objet numéro N du bloc H, 0 : le Chart
+    N = ('creer',H,PARENT,CLASSE)   un élément neuf, et son numéro
+    V = ('lire',H,N,NOM), ('poser',H,N,NOM,V)   une propriété
+    ('supprimer',H,N)               retire un élément
+    O = ('trouver',OBJET,CRITERES)  ce que rend FIND ; OBJET [] : tout
+    O = ('enfants',H,N), ('parent',H,N)
+    O = ('transitions',H,N,GENRE)   'defaut', 'source', 'cible',
+                                    'interne' ou 'externe'
+    [NE,NS,EVT] = ('ports',TEXTE)   les ports que font ses données et
+                                    ses événements ; EVT : un port de
+                                    déclenchement ferme la marche
+    G = ('machine',TEXTE,CHEMIN)    ce que fait tourner le moteur : la
+                                    machine de SFCHART, ses données
+    ('verifier',TEXTE,CHEMIN)       refuse un texte qui n'en est pas un
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     sfnew apiEssai
+     ch = find(sfroot, '-isa', 'Stateflow.Chart', 'Path', 'apiEssai/Chart');
+     s = Stateflow.State(ch);
+     s.Name = 'A';
+     texte = get_param('apiEssai/Chart', 'Diagramme');
+     g = matlibre_sf_api('machine', texte, 'apiEssai/Chart');   % refusé : sans transition
+
+  Voir aussi SFNEW, SFROOT, STATEFLOW.CHART, STATEFLOW.STATE.
 ```
 
 ## `matlibre_sf_etiquette`
@@ -55,6 +108,23 @@ MATLIBRE_SF_TEMPOREL La logique temporelle d'un texte de Stateflow.
   Voir aussi SFAFTER, SFBEFORE, SFAT, SFEVERY.
 ```
 
+## `matlibre_sf_typer`
+
+```
+MATLIBRE_SF_TYPER La valeur d'une donnée de Stateflow, dans son type.
+  V = MATLIBRE_SF_TYPER(V,TYPE) convertit V dans TYPE : un nom de classe
+  de MATLAB, ou un type à virgule fixe de FIXDT. TYPE vide laisse V tel
+  quel. Un entier sature, comme les données d'un diagramme neuf.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_sf_typer(300, 'uint8')            % 255
+     double(matlibre_sf_typer(0.3, fixdt(1, 8, 2)))   % 0.25
+
+  Voir aussi STATEFLOW.DATA, FIXDT, CAST.
+```
+
 ## `matlibre_sf_verite`
 
 ```
@@ -73,6 +143,30 @@ MATLIBRE_SF_VERITE Évalue une table de vérité de Stateflow.
      matlibre_sf_verite(t, 5)             % 1
 
   Voir aussi SFTRUTHTABLE.
+```
+
+## `matlibre_sf_vue`
+
+```
+MATLIBRE_SF_VUE Ce que partagent les objets d'un diagramme Stateflow.
+  Un objet de Stateflow.Chart, State, Transition, Junction, Data ou Event
+  ne garde que la poignée de son bloc et son numéro dans le diagramme :
+  MATLIBRE_SF_API lit et écrit ses propriétés dans le bloc. Deux objets
+  du même élément sont égaux. MATLIBRE_SF_VUE est leur classe mère.
+
+  DELETE y prend VARARGIN exprès : MATLAB n'appelle pas une telle méthode
+  quand la dernière variable disparaît, ce qui retirerait du diagramme
+  un état qu'on cesse seulement de tenir.
+
+  Classe interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     sfnew vueFlux
+     ch = find(sfroot, '-isa', 'Stateflow.Chart', 'Path', 'vueFlux/Chart');
+     isa(ch, 'matlibre_sf_vue')         % 1
+     close_system('vueFlux', 0);
+
+  Voir aussi MATLIBRE_SF_API, STATEFLOW.CHART, STATEFLOW.STATE.
 ```
 
 ## `sfafter`
@@ -343,6 +437,50 @@ SFJUNCTION Ajoute une jonction de connexion.
   Voir aussi SFTRANSITION, SFSTATE, SFCHART.
 ```
 
+## `sfnew`
+
+```
+SFNEW Un modèle neuf qui contient un diagramme Stateflow vide.
+  SFNEW crée un modèle sans titre et y pose un bloc Chart vide.
+  SFNEW NOM donne son nom au modèle. SFNEW GENRE et SFNEW GENRE NOM
+  choisissent le diagramme : -MATLAB ou -M (par défaut) et -C pour le
+  langage d'action, -Mealy et -Moore pour la sémantique. Les arguments
+  sont des textes : SFNEW(GENRE,NOM) les prend dans des variables.
+
+  MatLibre n'a pas les tables de transitions (-STT) ni de vérité (-TT)
+  sous forme de blocs, et les refuse ; un diagramme Mealy ou Moore se
+  construit, mais ne se simule pas.
+
+  Le diagramme se garnit par l'API : FIND(SFROOT,...) rend son objet
+  STATEFLOW.CHART, et STATEFLOW.STATE, STATEFLOW.TRANSITION,
+  STATEFLOW.DATA... y ajoutent ce qu'il contient.
+
+  Exemple :
+     sfnew -C redresseur
+     ch = find(sfroot, '-isa', 'Stateflow.Chart', 'Path', 'redresseur/Chart');
+     ch.ActionLanguage                  % 'C'
+     close_system('redresseur', 0);
+
+  Voir aussi SFROOT, SFSAVE, STATEFLOW.CHART, NEW_SYSTEM, ADD_BLOCK.
+```
+
+## `sfroot`
+
+```
+SFROOT La racine des objets de Stateflow.
+  R = SFROOT rend l'objet Simulink.Root, au sommet des modèles de la
+  session : FIND(SFROOT,...) y cherche un diagramme, un état, une
+  donnée.
+
+  Exemple :
+     sfnew racineEssai
+     ch = find(sfroot, '-isa', 'Stateflow.Chart', 'Path', 'racineEssai/Chart');
+     ch.Name                            % 'Chart'
+     close_system('racineEssai', 0);
+
+  Voir aussi SFNEW, STATEFLOW.CHART, SIMULINK.ROOT.
+```
+
 ## `sfrun`
 
 ```
@@ -367,6 +505,26 @@ SFRUN Exécute la machine sur une suite d'entrées.
      sfrun(m, {'pousse', 'piece'})     % 'ouvert'
 
   Voir aussi SFSTEP, SFCHART, SFSTATE, SFTRANSITION.
+```
+
+## `sfsave`
+
+```
+SFSAVE Enregistre un modèle dans le dossier courant.
+  SFSAVE enregistre le modèle courant, SFSAVE NOM le modèle NOM, et
+  SFSAVE NOM NOUVEAU l'enregistre sous un autre nom. Le modèle doit être
+  chargé, et le dossier courant doit s'écrire.
+
+  Exemple :
+     ici = cd(tempdir);
+     sfnew essaiSfsave
+     sfsave essaiSfsave
+     exist('essaiSfsave.slx', 'file')   % 2
+     close_system('essaiSfsave', 0);
+     delete('essaiSfsave.slx');
+     cd(ici);
+
+  Voir aussi SFNEW, SAVE_SYSTEM.
 ```
 
 ## `sfstate`

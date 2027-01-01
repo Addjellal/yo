@@ -26,6 +26,8 @@ namespace matlibre {
 
 namespace fs = std::filesystem;
 
+static bool contient(const std::vector<std::string>& liste, const std::string& nom);
+
 static bool observee(const std::shared_ptr<DefinitionClasse>& def, const Valeur& objet,
                      const std::string& nom, bool ecriture);
 
@@ -39,12 +41,18 @@ bool Interpreteur::classePossede(const Valeur& v, const std::string& methode) {
     return def && def->aMethode(methode);
 }
 
+// Une méthode de la classe, ou héritée d'une classe mère : dedans, l'indexation
+// d'un objet de la classe est celle du langage, sans passer par SUBSREF.
 bool Interpreteur::dansMethodeDe(const std::string& classe) const {
     if (classe.empty()) return false;
     for (auto it = piles_.rbegin(); it != piles_.rend(); ++it) {
         const auto& p = *it;
         if (!p || !p->fonction) continue;
-        return p->fonction->classeProprietaire == classe;
+        const auto& proprietaire = p->fonction->classeProprietaire;
+        if (proprietaire == classe || proprietaire.empty()) return !proprietaire.empty();
+        const auto def = cacheClasses_.find(classe);
+        return def != cacheClasses_.end() && def->second &&
+               contient(def->second->ancetres, proprietaire);
     }
     return false;
 }
