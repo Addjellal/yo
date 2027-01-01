@@ -160,6 +160,7 @@ struct Traducteur {
     bool accumulateurProduit = false;  // « double s » déjà déclaré
     bool accumulateurProduitComplexe = false;  // « matlibre_cplx sc » déjà déclaré
     int compteurTemp = 0;
+    int ligneInstruction = 0;   // un nœud d'opérateur ne porte pas la sienne
     int indentation = 1;
     std::string nomFonction;
 
@@ -170,7 +171,7 @@ struct Traducteur {
 
     [[noreturn]] void refuser(const std::string& quoi, int ligne) {
         erreur("coder:codegen:Unsupported",
-               "Line " + std::to_string(ligne) + ": " + quoi +
+               "Line " + std::to_string(ligne > 0 ? ligne : ligneInstruction) + ": " + quoi +
                    " is outside the subset that MatLibre Coder translates.");
     }
 
@@ -653,6 +654,8 @@ Expression Traducteur::traduireOperateur(const Noeud& m, const Expression& a) {
         refuser("left division", m.ligne);
     if (op == "/" && b.tableau && !b.type.estScalaire())
         refuser("matrix right division", m.ligne);
+    if (op == "^" && !(a.type.estScalaire() && b.type.estScalaire()))
+        refuser("the power of a matrix", m.ligne);
     return operationElementaire(op, a, b, m.ligne, comparaison);
 }
 
@@ -1269,6 +1272,7 @@ void Traducteur::affecter(const NoeudPtr& cible, const Expression& valeur, int l
 
 void Traducteur::traduireInstruction(const NoeudPtr& n) {
     if (!n) return;
+    if (n->ligne > 0) ligneInstruction = n->ligne;
     switch (n->type) {
         case TypeN::Rien:
             return;

@@ -51,6 +51,18 @@ catch e
 end
 assert(contains(essai, 'non-ASCII text ''été''') && contains(essai, 'Line 3'));
 
+% « A^2 » est un produit matriciel, « A.^2 » un carre par element : le
+% premier sort du sous-ensemble, et ne se traduit pas comme le second.
+essai = '';
+try
+    codegen('cgPuissance', '-args', {zeros(2, 2)}, '-report');
+catch e
+    essai = e.message;
+end
+assert(contains(essai, 'Line 3') && contains(essai, 'the power of a matrix'));
+r = codegen('cgPuissance', '-args', {0}, '-report');
+assert(contains(r.source, 'pow('));
+
 essai = false;
 try
     codegen('cgInconnu', '-args', {0}, '-report');

@@ -2775,6 +2775,9 @@ de MatLibre ne fait pas comme celle de MathWorks.
   puis s'arrondit et sature comme MATLAB ; pour `int64` et `uint64`,
   au-delà de 2^53, le dernier chiffre peut se perdre là où MATLAB est
   exact.
+  La puissance d'une matrice (`A^2`, que MATLAB Coder traduit) et les
+  divisions de matrices ne se traduisent pas : `codegen` les refuse, avec
+  la ligne.
 - **Compiler** : `mcc -m` fabrique un lanceur qui appelle l'interpréteur
   MatLibre — l'équivalent du MATLAB Runtime, qu'il faut installer — et
   non un binaire autonome. Options reconnues : `-m`, `-o`, `-d`, `-a`,
