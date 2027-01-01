@@ -499,6 +499,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
     `dd.MM.uuuu` et `MMMM d, uuuu`, avec ou sans heure. Quand le mois et le
     jour peuvent s'échanger, le mois vient d'abord, avec l'avertissement de
     la réponse 2158715 ; son identifiant est de MatLibre.
+- **`fullfile`** : des cellules et des tableaux de chaînes, comme le dit sa
+  page. Elle ne dit ni l'identifiant ni le texte de l'erreur quand deux
+  tailles diffèrent, ni si un « . » en tête s'efface : il reste ici.
 - **`dbstack`** : ce que montre l'exemple de sa page, et `dbstack(n)` ; le
   second résultat vaut toujours 1, faute de `dbup`.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import
@@ -545,6 +548,13 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
   ensemble (« explicitly referenced by the nested function ») : un nom lu
   par `eval` seulement n'en est pas. Si l'une de ces variables tient la
   poignée elle-même, le tout reste en mémoire (pas de ramasse-cycles).
+  Dans la pile et les messages, une imbriquée de la fonction principale se
+  nomme `principale/imbriquee` : c'est ce qu'affiche MATLAB dans un message
+  d'erreur recopié sur MATLAB Answers (« Error in nesty/nestmini (line 5) »,
+  question 367901) ; les pages de référence n'en montrent pas. Celle d'une
+  fonction locale, `fichier>locale/imbriquee`, et une imbriquée dans une
+  autre, `principale/milieu/fond`, prolongent cette forme : c'est un choix
+  d'ici.
 - **`findobj` sur des objets poignées** rend une colonne, comme l'exemple
   de la page ; `-and` lie plus fort que `-or`, et `-xor` compte ici comme
   `-or`.

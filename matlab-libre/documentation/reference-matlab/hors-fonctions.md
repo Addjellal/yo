@@ -456,6 +456,9 @@ comblerait. Ils sont classés par ce qu'ils coûtent à l'utilisateur.
     `dd.MM.uuuu` et `MMMM d, uuuu`, avec ou sans heure. Quand le mois et le
     jour peuvent s'échanger, le mois vient d'abord, avec l'avertissement de
     la réponse 2158715 ; son identifiant est de MatLibre.
+- **`fullfile`** : des cellules et des tableaux de chaînes, comme le dit sa
+  page. Elle ne dit ni l'identifiant ni le texte de l'erreur quand deux
+  tailles diffèrent, ni si un « . » en tête s'efface : il reste ici.
 - **`dbstack`** : ce que montre l'exemple de sa page, et `dbstack(n)` ; le
   second résultat vaut toujours 1, faute de `dbup`.
 - **`import`** : `import paquet.nom`, `import paquet.*`, `import

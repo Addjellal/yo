@@ -80,6 +80,27 @@ assert(isequal(a, [3 1]) && isequal(c, {5, 6}), 'une variable et une liste vide'
 c{find([0 0 0])} = 7;
 assert(isequal(c, {5, 6}), 'un indice vide n''écrit rien');
 
+% fullfile : des cellules et des chaînes, et ce que dit sa page.
+b = filesep;
+chemin = @(varargin) strjoin(varargin, b);
+assert(isequal(fullfile('a', {'b'; 'c'}), {chemin('a', 'b'); chemin('a', 'c')}), 'une cellule');
+assert(isequal(fullfile('a', {'b', 'c'}, {'d', 'e'}), ...
+               {chemin('a', 'b', 'd'), chemin('a', 'c', 'e')}), 'deux cellules');
+assert(isequal(fullfile({'a'}, 'b', {'c', 'd'}), {chemin('a', 'b', 'c'), chemin('a', 'b', 'd')}), ...
+       'une cellule d''un élément');
+assert(iscell(fullfile({'a'}, 'b')) && isequal(size(fullfile('a', {})), [0 0]), 'sa taille');
+r = fullfile('a', ["b", "c"]);
+assert(isstring(r) && isequal(r, string({chemin('a', 'b'), chemin('a', 'c')})), 'des chaînes');
+assert(isstring(fullfile("a", 'b')) && ischar(fullfile('a', 'b')), 'la classe');
+assert(leve(@() fullfile({'a', 'b'}, {'a', 'b', 'c'})) && leve(@() fullfile()), 'les refus');
+assert(strcmp(fullfile([b 'f1'], [b b 'f2' b b]), [b chemin('f1', 'f2') b]), ...
+       'les séparateurs du milieu se réduisent, pas ceux des bouts');
+assert(strcmp(fullfile([b 'f1'], ['.' b 'f2'], ['..' b 'f3' b '.']), ...
+              [b chemin('f1', 'f2', '..', 'f3', '.')]), '« . » s''efface, sauf à la fin');
+assert(strcmp(fullfile([b b], 's', 'u'), [b b chemin('s', 'u')]), 'le début reste');
+assert(strcmp(fullfile('a', 'b', filesep), [chemin('a', 'b') b]), 'un séparateur final');
+assert(strcmp(fullfile('a', '', 'b'), chemin('a', 'b')), 'un morceau vide');
+
 disp('systeme : toutes les verifications passent');
 
 function oui = leve(f)
