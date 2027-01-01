@@ -227,23 +227,24 @@ assert(~isempty(identifiant), 'parfeval : la limite de recursion remonte en erre
 % ou par matlibre_executer_entree (une requête web) : la première commande
 % attend un fichier que la seconde crée. Si la seconde attendait la première,
 % celle-ci renoncerait au bout d'une minute et rendrait 1.
+if ispc
+    creer = @(nom) ['type nul > "' nom '"'];
+    attendre = @(nom) ['(for /l %i in (1,1,60) do @if not exist "' nom '" ping -n 2 ' ...
+                       '127.0.0.1 >nul) & if exist "' nom '" (exit 0) else (exit 1)'];
+    puis = ' & ';
+else
+    creer = @(nom) ['touch ''' nom ''''];
+    attendre = @(nom) sprintf(['n=0; while [ ! -f ''%s'' ] && [ $n -lt 600 ]; ' ...
+                               'do sleep 0.1; n=$((n+1)); done; [ -f ''%s'' ]'], nom, nom);
+    puis = '; ';
+end
 lanceurs = {@codeDe, @(commande) matlibre_executer_entree(commande, '')};
 for k = 1:numel(lanceurs)
     dossierAttente = tempname;
     mkdir(dossierAttente);
     partie = fullfile(dossierAttente, 'partie');
     venue = fullfile(dossierAttente, 'venue');
-    if ispc
-        creer = @(nom) ['type nul > "' nom '"'];
-        attente = [creer(partie) ' & (for /l %i in (1,1,60) do @if not exist "' venue ...
-                   '" ping -n 2 127.0.0.1 >nul) & if exist "' venue '" (exit 0) else (exit 1)'];
-    else
-        creer = @(nom) ['touch ''' nom ''''];
-        attente = sprintf(['%s; n=0; while [ ! -f ''%s'' ] && [ $n -lt 600 ]; ' ...
-                           'do sleep 0.1; n=$((n+1)); done; [ -f ''%s'' ]'], ...
-                          creer(partie), venue, venue);
-    end
-    travail = parfeval(lanceurs{k}, 1, attente);
+    travail = parfeval(lanceurs{k}, 1, [creer(partie) puis attendre(venue)]);
     depart = tic;
     while ~isfile(partie) && toc(depart) < 60
         pause(0.01);
@@ -251,6 +252,28 @@ for k = 1:numel(lanceurs)
     assert(isfile(partie), 'la premiere commande est partie');
     assert(codeDe(creer(venue)) == 0);
     assert(fetchOutputs(travail) == 0, 'la seconde commande a attendu la premiere (%d)', k);
+    rmdir(dossierAttente, 's');
+end
+
+% Le tube par où passe un mot de passe ne va qu'à sa commande. Sous Windows,
+% une commande de « system » lancée au même instant le recevait aussi, et le
+% tenait ouvert : l'écriture à une commande qui ne lit rien ne finissait plus.
+% Ici, celles de « system » attendent un fichier qui ne vient qu'après.
+for k = 1:3
+    dossierAttente = tempname;
+    mkdir(dossierAttente);
+    venue = fullfile(dossierAttente, 'venue');
+    travaux = cell(1, 4);
+    for m = 1:4
+        travaux{m} = parfeval(@codeDe, 1, attendre(venue));
+    end
+    for m = 1:10
+        assert(matlibre_executer_entree('exit 3', repmat('x', 1, 200000)) == 3);
+    end
+    assert(codeDe(creer(venue)) == 0);
+    for m = 1:4
+        assert(fetchOutputs(travaux{m}) == 0, 'le tube est alle a une autre commande');
+    end
     rmdir(dossierAttente, 's');
 end
 
