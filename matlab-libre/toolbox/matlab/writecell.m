@@ -1,71 +1,41 @@
 function writecell(C, nomFichier, varargin)
-%WRITECELL Écrit un tableau de cellules dans un fichier délimité.
-%   WRITECELL(C,FICHIER) écrit une ligne par rangée de C, les cases
-%   séparées par des virgules. Un nombre s'écrit en clair, une chaîne
-%   telle quelle.
+%WRITECELL Écrit un tableau de cellules dans un fichier texte ou un classeur.
+%   WRITECELL(C) écrit C dans un fichier texte séparé par des virgules, qui
+%   porte le nom de la variable suivi de .txt, ou cell.txt.
 %
-%   WRITECELL(C,FICHIER,'Delimiter',D) impose le séparateur.
+%   WRITECELL(C,FICHIER) choisit le format d'après l'extension : .txt, .dat
+%   ou .csv pour du texte délimité ; .xlsx ou .xlsm pour un classeur Office
+%   Open XML. Chaque case tient un nombre, un logique, un texte, une date,
+%   une durée ou une catégorie ; une case vide reste vide.
+%
+%   WRITECELL(C,FICHIER,NOM,VALEUR,...) accepte les options de
+%   WRITEMATRIX : 'FileType', 'WriteMode', 'Delimiter', 'QuoteStrings',
+%   'Sheet', 'Range', 'AutoFitWidth', 'PreserveFormat'.
 %
 %   Exemple :
-%      f = fullfile(tempdir, 'essai.csv');
+%      f = [tempname '.xlsx'];
 %      writecell({'nom', 'valeur'; 'a', 1}, f);
+%      C = readcell(f);
+%      C{2, 2}            % 1
+%      delete(f);
 %
-%   Voir aussi READCELL, WRITEMATRIX, WRITETABLE.
-    delimiteur = ',';
-    k = 1;
-    while k + 1 <= numel(varargin)
-        if strcmpi(char(varargin{k}), 'delimiter')
-            d = char(varargin{k+1});
-            switch lower(d)
-                case 'comma', delimiteur = ',';
-                case 'semi',  delimiteur = ';';
-                case 'tab',   delimiteur = sprintf('\t');
-                case 'space', delimiteur = ' ';
-                otherwise,    delimiteur = d;
-            end
-        end
-        k = k + 2;
+%   Voir aussi READCELL, WRITEMATRIX, WRITETABLE, SHEETNAMES.
+    if nargin < 2
+        nomFichier = inputname(1);
+        if isempty(nomFichier), nomFichier = 'cell'; end
+        nomFichier = [nomFichier '.txt'];
     end
     if ~iscell(C)
         C = num2cell(C);
     end
-    fid = fopen(nomFichier, 'w');
-    if fid < 0
-        error('MATLAB:writecell:CannotOpenFile', ...
-              'Unable to open ''%s'' for writing.', nomFichier);
+    if ndims(C) > 2
+        C = reshape(C, size(C, 1), []);
     end
-    for i = 1:size(C, 1)
-        ligne = '';
-        for j = 1:size(C, 2)
-            if j > 1
-                ligne = [ligne delimiteur];   %#ok<AGROW>
-            end
-            ligne = [ligne texteDeCase(C{i, j})];   %#ok<AGROW>
-        end
-        fprintf(fid, '%s\n', ligne);
+    o = matlibre_ecrire_options('writecell', nomFichier, varargin);
+    if o.Classeur
+        matlibre_ecrire_classeur(C, o);
+        return
     end
-    fclose(fid);
-end
-
-function t = texteDeCase(v)
-    if ischar(v)
-        t = v;
-    elseif isstring(v)
-        t = char(v);
-    elseif isempty(v)
-        t = '';
-    elseif isnumeric(v) || islogical(v)
-        x = double(v(1));
-        if isnan(x)
-            t = 'NaN';
-        elseif isinf(x)
-            if x > 0, t = 'Inf'; else, t = '-Inf'; end
-        elseif x == fix(x) && abs(x) < 1e15
-            t = sprintf('%d', x);
-        else
-            t = sprintf('%.15g', x);
-        end
-    else
-        t = char(string(v));
-    end
+    [textes, sontTextes] = matlibre_en_textes(C);
+    matlibre_ecrire_texte('writecell', textes, sontTextes, o);
 end

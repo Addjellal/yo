@@ -28,6 +28,15 @@ bool estColonMagique(const Valeur& v) {
 static std::vector<std::size_t> positions(const Valeur& idx, std::size_t taille,
                                           bool ecriture, std::size_t& borneMax) {
     // Un indice creux, « x(S > 0) », se lit comme le même indice plein.
+    if (idx.estCreux() && idx.classe == Classe::Logique) {
+        auto p = positionsNonNulles(idx);
+        borneMax = p.empty() ? 0 : p.back() + 1;
+        if (!ecriture && borneMax > taille)
+            erreur("MATLAB:badsubscript",
+                   formater("Index exceeds the number of array elements. Index "
+                            "must not exceed %zu.", taille));
+        return p;
+    }
     if (idx.estCreux()) return positions(denseDepuisCreux(idx), taille, ecriture, borneMax);
     std::vector<std::size_t> p;
     borneMax = 0;
@@ -171,6 +180,59 @@ static void copierCase(Valeur& dst, std::size_t di, const Valeur& src, std::size
     }
 }
 
+std::vector<std::size_t> positionsIndice(const Valeur& idx, std::size_t taille, bool ecriture,
+                                         std::size_t& borneMax) {
+    return positions(idx, taille, ecriture, borneMax);
+}
+
+// La forme de « base(idx) », qui désigne NOMBRE éléments.
+Dims formeLectureLineaire(const Valeur& base, const Valeur& idx, std::size_t nombre) {
+    Dims formeResultat;
+    // Forme du résultat : celle de l'indice, sauf pour un vecteur indexé
+    // par un vecteur — l'orientation de la source l'emporte alors. Un
+    // scalaire n'a pas d'orientation : « a(ones(3,1)) » est une colonne.
+    const bool sourceVecteur = base.estVecteur() && !base.estScalaire();
+    // Un vide 1 x 0 ou 0 x 1 a la forme d'un vecteur : « a(masque) »,
+    // a et masque tous deux 1 x 0, rend un 1 x 0.
+    auto videEnVecteur = [](const Valeur& v) {
+        return v.nelem() == 0 && v.dims.size() == 2 && (v.dims[0] == 1 || v.dims[1] == 1);
+    };
+    if (estColonMagique(idx)) {
+        formeResultat = {(int)nombre, 1};
+    } else if (idx.classe == Classe::Logique && videEnVecteur(idx) &&
+               (sourceVecteur || videEnVecteur(base))) {
+        formeResultat = base.estLigne() ? Dims{1, 0} : Dims{0, 1};
+    } else if (idx.classe == Classe::Logique) {
+        // Un masque logique équivaut à find(masque) : un masque en
+        // matrice donne une colonne, un masque en ligne une ligne, et
+        // deux vecteurs laissent l'orientation à la source.
+        if (!idx.estVecteur()) {
+            formeResultat = Dims{(int)nombre, 1};
+        } else if (sourceVecteur) {
+            formeResultat =
+                base.estLigne() ? Dims{1, (int)nombre} : Dims{(int)nombre, 1};
+        } else {
+            formeResultat =
+                idx.estLigne() ? Dims{1, (int)nombre} : Dims{(int)nombre, 1};
+        }
+    } else if (sourceVecteur && idx.dims.size() == 2 && idx.nelem() == 0 &&
+               (idx.dims[0] == 1 || idx.dims[1] == 1)) {
+        // Un indice vide en ligne, « x(1:0) », garde lui aussi
+        // l'orientation de la source : une colonne donne 0 x 1, comme
+        // dans MATLAB, et « [a; x(1:0)] » se concatène.
+        formeResultat = base.estLigne() ? Dims{1, 0} : Dims{0, 1};
+    } else if (idx.dims.size() == 2 && !idx.estVecteur() && !idx.estScalaire()) {
+        formeResultat = idx.dims;
+    } else if (sourceVecteur && idx.estVecteur()) {
+        formeResultat = base.estLigne() ? Dims{1, (int)nombre} : Dims{(int)nombre, 1};
+    } else {
+        formeResultat = idx.dims;
+        if (produitDims(formeResultat) != nombre)
+            formeResultat = Dims{(int)nombre, 1};
+    }
+    return formeResultat;
+}
+
 // ------------------------------------------------------------------ lecture
 
 Valeur Interpreteur::indexerParDefaut(const Valeur& base, std::vector<Valeur>& idx,
@@ -207,8 +269,15 @@ Valeur Interpreteur::indexer(const Valeur& base, std::vector<Valeur>& idx, char 
 std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<Valeur>& idx,
                                                char genre) {
     if (base.estCreux()) {
-        Valeur dense = denseDepuisCreux(base);
-        return indexerListe(dense, idx, genre);
+        Valeur r;
+        if (idx.empty()) return {base};
+        if (genre == '(' && !base.estVide() && lireCreux(base, idx, r)) return {r};
+        // « S{1} » est une erreur, quelle que soit la taille de S.
+        if (genre == '{') return indexerListe(Valeur::scalaire(0), idx, genre);
+        auto liste = indexerListe(denseDepuisCreux(base), idx, genre);
+        for (Valeur& v : liste)
+            if (v.dims.size() == 2) v = creuxDepuisDense(v);
+        return liste;
     }
     // « curly braces are used to access and modify characters within a string
     // element » (page Create String Arrays) : « s{k} » rend un char.
@@ -241,40 +310,7 @@ std::vector<Valeur> Interpreteur::indexerListe(const Valeur& base, std::vector<V
         std::size_t bmax;
         auto p = positions(idx[0], total, false, bmax);
         pos.push_back(p);
-        // Forme du résultat : celle de l'indice, sauf pour un vecteur indexé
-        // par un vecteur — l'orientation de la source l'emporte alors. Un
-        // scalaire n'a pas d'orientation : « a(ones(3,1)) » est une colonne.
-        const bool sourceVecteur = base.estVecteur() && !base.estScalaire();
-        if (estColonMagique(idx[0])) {
-            formeResultat = {(int)p.size(), 1};
-        } else if (idx[0].classe == Classe::Logique) {
-            // Un masque logique équivaut à find(masque) : un masque en
-            // matrice donne une colonne, un masque en ligne une ligne, et
-            // deux vecteurs laissent l'orientation à la source.
-            if (!idx[0].estVecteur()) {
-                formeResultat = Dims{(int)p.size(), 1};
-            } else if (sourceVecteur) {
-                formeResultat =
-                    base.estLigne() ? Dims{1, (int)p.size()} : Dims{(int)p.size(), 1};
-            } else {
-                formeResultat =
-                    idx[0].estLigne() ? Dims{1, (int)p.size()} : Dims{(int)p.size(), 1};
-            }
-        } else if (sourceVecteur && idx[0].dims.size() == 2 && idx[0].nelem() == 0 &&
-                   (idx[0].dims[0] == 1 || idx[0].dims[1] == 1)) {
-            // Un indice vide en ligne, « x(1:0) », garde lui aussi
-            // l'orientation de la source : une colonne donne 0 x 1, comme
-            // dans MATLAB, et « [a; x(1:0)] » se concatène.
-            formeResultat = base.estLigne() ? Dims{1, 0} : Dims{0, 1};
-        } else if (idx[0].dims.size() == 2 && !idx[0].estVecteur() && !idx[0].estScalaire()) {
-            formeResultat = idx[0].dims;
-        } else if (sourceVecteur && idx[0].estVecteur()) {
-            formeResultat = base.estLigne() ? Dims{1, (int)p.size()} : Dims{(int)p.size(), 1};
-        } else {
-            formeResultat = idx[0].dims;
-            if (produitDims(formeResultat) != p.size())
-                formeResultat = Dims{(int)p.size(), 1};
-        }
+        formeResultat = formeLectureLineaire(base, idx[0], p.size());
     } else {
         // Les dimensions au-delà du nombre d'indices sont repliées sur la
         // dernière, comme le fait MATLAB.
@@ -449,6 +485,8 @@ static Valeur supprimer(const Valeur& base, std::vector<Valeur>& idx) {
 static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx) {
     Dims bd = base.dims;
     bd.resize(std::max<std::size_t>(bd.size(), 2), 1);
+    if (base.estCreux() && idx.size() != 2 && !base.estVecteur())
+        return creuxDepuisDense(supprimerBrut(denseDepuisCreux(base), idx));
     if (idx.size() == 1) {
         std::size_t bmax;
         auto p = positions(idx[0], base.nelem(), false, bmax);
@@ -461,6 +499,14 @@ static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx) {
                                                            : Dims{1, (int)gardes.size()};
         if (gardes.empty()) nd = base.estColonne() ? Dims{0, 1} : Dims{1, 0};
         if (gardes.empty() && base.estScalaire()) nd = Dims{0, 0};
+        if (base.estCreux() && gardes.empty()) {
+            Valeur r = creuxVide(nd[0], nd[1]);
+            r.classe = base.classe;
+            return r;
+        }
+        if (base.estCreux())
+            return base.estLigne() ? extraireCreux(base, nullptr, &gardes)
+                                   : extraireCreux(base, &gardes, nullptr);
         Valeur r = coquilleVide(base, nd);
         for (std::size_t k = 0; k < gardes.size(); ++k) copierCase(r, k, base, gardes[k]);
         return r;
@@ -487,6 +533,9 @@ static Valeur supprimerBrut(const Valeur& base, std::vector<Valeur>& idx) {
     std::vector<std::size_t> gardes;
     for (std::size_t k = 0; k < retire.size(); ++k)
         if (!retire[k]) gardes.push_back(k);
+    if (base.estCreux())
+        return dimension == 0 ? extraireCreux(base, &gardes, nullptr)
+                              : extraireCreux(base, nullptr, &gardes);
     Dims nd = bd;
     nd[(std::size_t)dimension] = (int)gardes.size();
     Valeur r = coquilleVide(base, nd);
@@ -534,10 +583,15 @@ static Valeur ecrire(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur
 static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& valeur,
                          char genre) {
     if (base.estCreux()) {
-        // L'écriture passe par le dense puis revient au creux : c'est le
-        // comportement observable de MATLAB, au coût près.
-        Valeur dense = denseDepuisCreux(base);
-        return creuxDepuisDense(ecrireBrut(std::move(dense), idx, valeur, genre));
+        // Une autre classe se convertit d'abord dans celle du creux.
+        const bool simple = genre == '(' && classeSimple(valeur.classe);
+        const bool autre = simple && valeur.classe != base.classe && !base.estVide();
+        if (simple && ecrireCreux(base, idx, autre ? convertirPourAffectation(base, valeur)
+                                                   : valeur))
+            return base;
+        Valeur r = ecrireBrut(denseDepuisCreux(base), idx, valeur, genre);
+        const bool nombres = r.classe == Classe::Double || r.classe == Classe::Logique;
+        return nombres && r.dims.size() == 2 ? creuxDepuisDense(r) : r;
     }
     Valeur v = valeur;
     if (genre == '{' && base.classe == Classe::Chaine && !base.estVide() &&
@@ -701,6 +755,95 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
     return base;
 }
 
+// Les rangs que visent des indices, dans l'ordre de l'écriture. Faux si l'un
+// d'eux sort des bornes, ou si un deux-points parcourt une dimension vide :
+// c'est alors au chemin général de redimensionner.
+static bool casesVisees(const Valeur& base, const std::vector<Valeur>& idx,
+                        std::vector<std::size_t>& places) {
+    const Dims& bd = base.dims;
+    if (idx.empty() || idx.size() > bd.size()) return false;
+    std::vector<std::vector<std::size_t>> pos;
+    std::vector<std::size_t> pas(idx.size(), 1);
+    std::size_t n = 1;
+    for (std::size_t k = 0; k < idx.size(); ++k) {
+        // Le dernier indice parcourt les dimensions qui restent.
+        std::size_t taille = (std::size_t)bd[k];
+        if (k + 1 == idx.size())
+            for (std::size_t d = k + 1; d < bd.size(); ++d) taille *= (std::size_t)bd[d];
+        if (taille == 0) return false;
+        std::size_t bmax;
+        pos.push_back(positions(idx[k], taille, true, bmax));
+        if (bmax > taille) return false;
+        if (k > 0) pas[k] = pas[k - 1] * (std::size_t)bd[k - 1];
+        n *= pos.back().size();
+    }
+    places.resize(n);
+    std::vector<std::size_t> compteur(pos.size(), 0);
+    for (std::size_t k = 0; k < n; ++k) {
+        std::size_t rang = 0;
+        for (std::size_t d = 0; d < pos.size(); ++d) rang += pos[d][compteur[d]] * pas[d];
+        places[k] = rang;
+        for (std::size_t d = 0; d < pos.size(); ++d) {
+            if (++compteur[d] < pos[d].size()) break;
+            compteur[d] = 0;
+        }
+    }
+    return true;
+}
+
+// Le rang de la seule case que visent des indices.
+static bool uneCase(const Valeur& base, const std::vector<Valeur>& idx, std::size_t& place) {
+    std::vector<std::size_t> places;
+    if (!casesVisees(base, idx, places) || places.size() != 1) return false;
+    place = places[0];
+    return true;
+}
+
+// Écriture sur place au bout d'une suite d'accès : « s(i).a = v »,
+// « c{i}.b = v », « s.t(i).x(j) = v ». Le chemin général lit l'élément, le
+// modifie et réécrit ce qui le contient, à chaque étage : une boucle sur un
+// tableau de n structures coûtait n copies de n éléments. On descend ici
+// jusqu'à l'élément, en détachant les champs partagés au passage. Faux, sans
+// avoir rien changé de visible, dès qu'un étage n'est pas de ceux-là : un
+// objet, un champ à créer, une case à ajouter, une erreur à signaler.
+bool Interpreteur::affecterAuFond(Valeur& racine, const std::vector<ElementAcces>& acces,
+                                  const Valeur& v) {
+    Valeur* lieu = &racine;
+    try {
+        for (std::size_t k = 0; k < acces.size(); ++k) {
+            if (lieu->classe == Classe::Objet || lieu->classe == Classe::Fonction ||
+                lieu->poigneeObjet || lieu->estCreux())
+                return false;
+            const ElementAcces& e = acces[k];
+            const bool dernier = k + 1 == acces.size();
+            std::vector<Valeur> idx;
+            if (e.genre != '.') idx = evaluerIndices(e.args, lieu, 0, (int)e.args.size());
+            if (dernier && e.genre != '.') return ecrireIndexEnPlace(*lieu, idx, v, e.genre);
+            std::size_t place = 0;
+            if (e.genre == '{') {
+                if (lieu->classe != Classe::Cellule || !uneCase(*lieu, idx, place)) return false;
+                lieu = &lieu->cellules[place];
+                continue;
+            }
+            if (lieu->classe != Classe::Structure || !lieu->st) return false;
+            const std::size_t n = lieu->nelem();
+            if (e.genre == '(') {
+                if (!uneCase(*lieu, idx, place) || acces[++k].genre != '.') return false;
+            } else if (n != 1) {
+                return false;
+            }
+            const auto champ = lieu->st->champs.find(acces[k].nom);
+            if (champ == lieu->st->champs.end() || champ->second.size() != n) return false;
+            lieu->detacherStructure();
+            lieu = &lieu->st->champs[acces[k].nom][place];
+        }
+    } catch (const ErreurMatlab&) {
+        return false;   // le chemin général la lèvera, avec son contexte
+    }
+    *lieu = v;
+    return true;
+}
+
 // Écriture sur place. « ecrire » reçoit la valeur par copie et la rend :
 // c'est juste, mais chaque « x(i) = v » recopiait alors x en entier, et
 // une boucle qui remplit un tableau coûtait le carré de sa longueur. Ici
@@ -713,9 +856,9 @@ static Valeur ecrireBrut(Valeur base, std::vector<Valeur>& idx, const Valeur& va
 bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, const Valeur& v,
                                       char genre) {
     if (base.estCreux() || base.poigneeObjet || idx.empty()) return false;
-    if (base.dims.size() != 2) return false;
     auto croissanceVecteur = [&](std::size_t bmax, Dims& nd) {
-        if (base.estVide() || !(base.estVecteur() || base.estScalaire())) return false;
+        if (base.dims.size() != 2 || base.estVide()) return false;
+        if (!base.estVecteur() && !base.estScalaire()) return false;
         nd = base.estColonne() && base.dims[1] == 1 && base.dims[0] > 1
                  ? Dims{(int)bmax, 1}
                  : Dims{1, (int)bmax};
@@ -723,7 +866,13 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
         return true;
     };
     if (genre == '{') {
-        if (base.classe != Classe::Cellule || idx.size() != 1) return false;
+        if (base.classe != Classe::Cellule) return false;
+        if (idx.size() > 1) {
+            std::size_t place;
+            if (!uneCase(base, idx, place)) return false;
+            base.cellules[place] = v;
+            return true;
+        }
         std::size_t bmax;
         auto p = positions(idx[0], base.nelem(), true, bmax);
         if (p.size() != 1) return false;
@@ -737,6 +886,17 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
         return true;
     }
     if (genre != '(') return false;
+    // Des cases de cellule ou des chaînes, sans croissance ni conversion.
+    if (base.classe == v.classe &&
+        (base.classe == Classe::Cellule || base.classe == Classe::Chaine)) {
+        std::vector<std::size_t> places;
+        const std::size_t nv = v.nelem();
+        if (nv == 0 || !casesVisees(base, idx, places)) return false;
+        if (nv != 1 && nv != places.size()) return false;
+        for (std::size_t k = 0; k < places.size(); ++k)
+            copierCase(base, places[k], v, nv == 1 ? 0 : k);
+        return true;
+    }
     // Des entiers exacts à déplacer : au chemin général, qui sait les suivre.
     if (sourceEntiers64({&base, &v})) return false;
     if (!classeSimple(base.classe) || !classeSimple(v.classe) || v.estCreux() || base.estVide())
@@ -791,36 +951,10 @@ bool Interpreteur::ecrireIndexEnPlace(Valeur& base, std::vector<Valeur>& idx, co
 
     // Plusieurs indices : aucune croissance ici, c'est au chemin général de
     // redimensionner une matrice.
-    const Dims& bd = base.dims;
-    if (idx.size() > bd.size()) return false;
-    std::vector<std::vector<std::size_t>> pos;
-    std::vector<std::size_t> pas(idx.size(), 1);
-    for (std::size_t k = 0; k < idx.size(); ++k) {
-        std::size_t taille = (std::size_t)bd[k];
-        if (k + 1 == idx.size() && idx.size() < bd.size()) {
-            taille = 1;
-            for (std::size_t d = k; d < bd.size(); ++d) taille *= (std::size_t)bd[d];
-        }
-        if (estColonMagique(idx[k]) && taille == 0) return false;
-        std::size_t bmax;
-        auto p = positions(idx[k], taille, true, bmax);
-        if (bmax > taille) return false;
-        pos.push_back(std::move(p));
-        if (k > 0) pas[k] = pas[k - 1] * (std::size_t)std::max(1, bd[k - 1]);
-    }
-    std::size_t n = 1;
-    for (auto& p : pos) n *= p.size();
-    if (nv != 1 && nv != n) return false;
-    std::vector<std::size_t> compteur(pos.size(), 0);
-    for (std::size_t k = 0; k < n; ++k) {
-        std::size_t dst = 0;
-        for (std::size_t d = 0; d < pos.size(); ++d) dst += pos[d][compteur[d]] * pas[d];
-        poser(dst, k);
-        for (std::size_t d = 0; d < pos.size(); ++d) {
-            if (++compteur[d] < pos[d].size()) break;
-            compteur[d] = 0;
-        }
-    }
+    std::vector<std::size_t> places;
+    if (!casesVisees(base, idx, places)) return false;
+    if (nv != 1 && nv != places.size()) return false;
+    for (std::size_t k = 0; k < places.size(); ++k) poser(places[k], k);
     return true;
 }
 

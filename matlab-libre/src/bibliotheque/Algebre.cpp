@@ -487,31 +487,31 @@ FONCTION(fnToeplitz) {
 }  // namespace
 
 void enregistrerAlgebre(Interpreteur& it) {
-    it.enregistrer("inv", fnInv, "algebre", "inv  Inverse d'une matrice carree.");
-    it.enregistrer("det", fnDet, "algebre", "det  Determinant.");
-    it.enregistrer("trace", fnTrace, "algebre", "trace  Somme de la diagonale.");
+    it.enregistrer("inv", suitSimple<fnInv>, "algebre", "inv  Inverse d'une matrice carree.");
+    it.enregistrer("det", suitSimple<fnDet>, "algebre", "det  Determinant.");
+    it.enregistrer("trace", suitSimple<fnTrace>, "algebre", "trace  Somme de la diagonale.");
     it.enregistrer("rank", fnRank, "algebre", "rank  Rang numerique.");
-    it.enregistrer("pinv", fnPinv, "algebre", "pinv  Pseudo-inverse de Moore-Penrose.");
-    it.enregistrer("cond", fnCond, "algebre", "cond  Conditionnement : norme 2 par defaut, COND(A,P) en norme P.");
-    it.enregistrer("rcond", fnRcond, "algebre",
+    it.enregistrer("pinv", suitSimple<fnPinv>, "algebre", "pinv  Pseudo-inverse de Moore-Penrose.");
+    it.enregistrer("cond", suitSimple<fnCond>, "algebre", "cond  Conditionnement : norme 2 par defaut, COND(A,P) en norme P.");
+    it.enregistrer("rcond", suitSimple<fnRcond>, "algebre",
                    "rcond  Estimation de l'inverse du conditionnement.");
-    it.enregistrer("norm", fnNorm, "algebre", "norm  Norme d'un vecteur ou d'une matrice.");
-    it.enregistrer("expm", fnExpm, "algebre", "expm  Exponentielle de matrice.");
-    it.enregistrer("logm", fnLogm, "algebre", "logm  Logarithme de matrice.");
+    it.enregistrer("norm", suitSimple<fnNorm>, "algebre", "norm  Norme d'un vecteur ou d'une matrice.");
+    it.enregistrer("expm", suitSimple<fnExpm>, "algebre", "expm  Exponentielle de matrice.");
+    it.enregistrer("logm", suitSimple<fnLogm>, "algebre", "logm  Logarithme de matrice.");
     it.enregistrer("sqrtm", fnSqrtm, "algebre", "sqrtm  Racine carree de matrice.");
-    it.enregistrer("null", fnNull, "algebre", "null  Base du noyau.");
-    it.enregistrer("orth", fnOrth, "algebre", "orth  Base orthonormale de l'image.");
-    it.enregistrer("rref", fnRref, "algebre", "rref  Forme echelonnee reduite.");
-    it.enregistrer("lu", fnLu, "algebre", "lu  Factorisation LU avec pivot.");
-    it.enregistrer("qr", fnQr, "algebre", "qr  Factorisation QR de Householder.");
-    it.enregistrer("chol", fnChol, "algebre", "chol  Factorisation de Cholesky.");
-    it.enregistrer("eig", fnEig, "algebre", "eig  Valeurs et vecteurs propres.");
-    it.enregistrer("hess", fnHess, "algebre", "hess  Forme de Hessenberg.");
-    it.enregistrer("schur", fnSchur, "algebre", "schur  Forme de Schur.");
+    it.enregistrer("null", suitSimple<fnNull>, "algebre", "null  Base du noyau.");
+    it.enregistrer("orth", suitSimple<fnOrth>, "algebre", "orth  Base orthonormale de l'image.");
+    it.enregistrer("rref", suitSimple<fnRref, 1, 2>, "algebre", "rref  Forme echelonnee reduite.");
+    it.enregistrer("lu", suitSimple<fnLu, 1, 4>, "algebre", "lu  Factorisation LU avec pivot.");
+    it.enregistrer("qr", suitSimple<fnQr, 1, 4>, "algebre", "qr  Factorisation QR de Householder.");
+    it.enregistrer("chol", suitSimple<fnChol, 1, 2>, "algebre", "chol  Factorisation de Cholesky.");
+    it.enregistrer("eig", suitSimple<fnEig, 2>, "algebre", "eig  Valeurs et vecteurs propres.");
+    it.enregistrer("hess", suitSimple<fnHess>, "algebre", "hess  Forme de Hessenberg.");
+    it.enregistrer("schur", suitSimple<fnSchur>, "algebre", "schur  Forme de Schur.");
     it.enregistrer("ishermitian", fnIshermitian, "algebre",
                    "ishermitian  Vrai si la matrice est hermitienne : A == A'.");
-    it.enregistrer("svd", fnSvd, "algebre", "svd  Decomposition en valeurs singulieres.");
-    it.enregistrer("linsolve", fnLinsolve, "algebre", "linsolve  Resolution de systeme lineaire.");
+    it.enregistrer("svd", suitSimple<fnSvd>, "algebre", "svd  Decomposition en valeurs singulieres.");
+    it.enregistrer("linsolve", suitSimple<fnLinsolve, 2>, "algebre", "linsolve  Resolution de systeme lineaire.");
     it.enregistrer("issymmetric", fnIssymmetric, "algebre", "issymmetric  Matrice symetrique ?");
     it.enregistrer("isdiag", fnIsdiag, "algebre", "isdiag  Matrice diagonale ?");
     it.enregistrer("istriu", fnIstriu, "algebre", "istriu  Triangulaire superieure ?");

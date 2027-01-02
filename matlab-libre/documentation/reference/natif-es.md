@@ -867,6 +867,30 @@ MAT2STR  Écrit une matrice comme on l'aurait tapée.
     Voir aussi NUM2STR, INT2STR, DISP, EVAL.
 ```
 
+## `matlibre_classeur_ecrire`
+
+```
+matlibre_classeur_ecrire  Ecrit des cases dans un classeur (interne).
+```
+
+## `matlibre_classeur_lire`
+
+```
+matlibre_classeur_lire  Les cases d'une feuille d'un classeur (interne).
+```
+
+## `matlibre_classeur_noms`
+
+```
+matlibre_classeur_noms  Les feuilles d'un classeur .xlsx (interne).
+```
+
+## `matlibre_classeur_plage`
+
+```
+matlibre_classeur_plage  Les bornes d'une plage de tableur (interne).
+```
+
 ## `matlibre_contenu_mat`
 
 ```

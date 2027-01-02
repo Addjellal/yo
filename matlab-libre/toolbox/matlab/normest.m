@@ -27,6 +27,11 @@ function [n, iterations] = normest(A, tolerance)
     if nargin < 2 || isempty(tolerance)
         tolerance = 1e-6;
     end
+    if isa(A, 'single')     % calcul en double, réponse en single
+        [n, iterations] = normest(double(A), tolerance);
+        n = single(n);
+        return
+    end
     A = double(A);
     if isempty(A)
         n = 0;

@@ -83,7 +83,14 @@
 %   split, splitlines - Découpe du texte
 %
 % Fichiers et web
-%   readcell, writecell - Fichier délimité et tableau de cellules
+%   readmatrix, writematrix - Fichier délimité ou classeur et matrice
+%   readcell, writecell - Fichier délimité ou classeur et tableau de cellules
+%   detectImportOptions - Ce qu'un fichier contient et comment le lire
+%   delimitedTextImportOptions, spreadsheetImportOptions - Options d'import neuves
+%   setvartype, setvaropts, getvaropts - Options d'import, variable par variable
+%   preview       - Les premières lignes d'un fichier, selon des options d'import
+%   sheetnames    - Les feuilles d'un classeur
+%   xlsread, xlswrite, xlsfinfo - Classeurs, à l'ancienne
 %   readvars      - Les colonnes d'un fichier, une par sortie
 %   importdata    - Charge un fichier sans dire de quel genre il est
 %   matfile       - Accès à un fichier .mat variable par variable
@@ -1349,6 +1356,59 @@ DELAUNAYTRIANGULATION Triangulation de Delaunay, avec ses requêtes.
   Voir aussi TRIANGULATION, DELAUNAY, CONVHULL, VORONOI.
 ```
 
+## `delimitedTextImportOptions`
+
+```
+DELIMITEDTEXTIMPORTOPTIONS Options d'import d'un texte, sans fichier.
+  OPTS = DELIMITEDTEXTIMPORTOPTIONS rend un objet
+  DelimitedTextImportOptions à remplir, d'une seule variable.
+  OPTS = DELIMITEDTEXTIMPORTOPTIONS('NumVariables',N) en prévoit N, et
+  DELIMITEDTEXTIMPORTOPTIONS(...,NOM,VALEUR,...) règle aussi ses
+  propriétés : 'Delimiter', 'DataLines', 'VariableNames',
+  'VariableTypes'...
+
+  Exemple :
+     f = [tempname '.txt'];
+     writelines(["x;y"; "1;2"; "3;4"], f);
+     opts = delimitedTextImportOptions('NumVariables', 2, 'Delimiter', ';', ...
+                    'DataLines', 2, 'VariableTypes', {'double', 'double'});
+     readmatrix(f, opts)       % [1 2; 3 4]
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, SPREADSHEETIMPORTOPTIONS, SETVARTYPE.
+```
+
+## `detectImportOptions`
+
+```
+DETECTIMPORTOPTIONS Devine comment importer un fichier, et le rend à régler.
+  OPTS = DETECTIMPORTOPTIONS(FICHIER) trouve le tableau d'un fichier et
+  rend ses options d'import : un objet SpreadsheetImportOptions pour un
+  classeur (.xlsx, .xlsm, .xltx, .xltm), DelimitedTextImportOptions pour un
+  texte (.csv, .txt, .dat). On les change, puis READTABLE, READMATRIX,
+  READCELL ou READVARS les suivent.
+
+  OPTS = DETECTIMPORTOPTIONS(FICHIER,NOM,VALEUR,...) accepte les couples
+  de READTABLE : 'Sheet', 'Range', 'NumHeaderLines', 'Delimiter',
+  'ReadVariableNames', 'TextType', 'TreatAsMissing'...
+
+  Les variables se choisissent par OPTS.SelectedVariableNames, leurs types
+  se changent par SETVARTYPE, et le reste par SETVAROPTS.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     writecell({'nom', 'age'; 'Ada', 36; 'Alan', 41}, f);
+     opts = detectImportOptions(f);
+     opts.VariableTypes                 % {'char', 'double'}
+     opts.SelectedVariableNames = 'age';
+     t = readtable(f, opts);
+     t.age'                             % [36 41]
+     delete(f);
+
+  Voir aussi READTABLE, READMATRIX, SETVARTYPE, SETVAROPTS, GETVAROPTS,
+  PREVIEW, SPREADSHEETIMPORTOPTIONS, DELIMITEDTEXTIMPORTOPTIONS.
+```
+
 ## `digraph`
 
 ```
@@ -2370,6 +2430,25 @@ GETFRAME Les pixels d'un axe ou d'une figure, pour une animation.
   Voir aussi MOVIE, FRAME2IM, IM2FRAME, VIDEOWRITER, PRINT.
 ```
 
+## `getvaropts`
+
+```
+GETVAROPTS Les réglages de variables dans des options d'import.
+  V = GETVAROPTS(OPTS) rend un objet VariableImportOptions par variable ;
+  V = GETVAROPTS(OPTS,VARIABLES) ceux des variables désignées par leurs
+  noms ou leurs rangs. Ses propriétés — Name, Type, FillValue,
+  TreatAsMissing... — se changent par SETVAROPTS.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writelines(["x,y"; "1,a"], f);
+     v = getvaropts(detectImportOptions(f), 'y');
+     v.Type               % 'char'
+     delete(f);
+
+  Voir aussi SETVAROPTS, SETVARTYPE, DETECTIMPORTOPTIONS.
+```
+
 ## `gmres`
 
 _Pas de bloc d'aide._
@@ -3041,6 +3120,7 @@ IMPORTDATA Charge un fichier sans dire de quel genre il est.
   A = IMPORTDATA(FICHIER) reconnaît le fichier à son extension :
      .mat            rend une structure des variables enregistrées ;
      image           rend la matrice des pixels ;
+     .xlsx, .xlsm    rend une structure des feuilles (voir plus bas) ;
      texte délimité  rend les nombres, ou une structure quand le
                      fichier porte aussi du texte.
 
@@ -3052,6 +3132,12 @@ IMPORTDATA Charge un fichier sans dire de quel genre il est.
 
   Quand le fichier porte un en-tête, A est une structure de champs
   « data », « textdata » et « colheaders », comme dans MATLAB.
+
+  D'un classeur, A porte les champs « data » et, s'il y a lieu,
+  « textdata », « colheaders » et « rowheaders ». Chacun est une structure
+  qui a un champ par feuille : A.data.Feuil1. Une feuille n'a
+  « colheaders » que si ses nombres n'ont de texte qu'au-dessus, et
+  « rowheaders » que s'ils n'en ont qu'à gauche, sur une seule colonne.
 
   Exemple :
      f = fullfile(tempdir, 'essai.csv');
@@ -4092,6 +4178,24 @@ MATLIBRE_BARYCENTRIQUES Coordonnées barycentriques dans un triangle.
   Voir aussi MATLIBRE_GRILLE_LINEAIRE, GRIDDATA.
 ```
 
+## `matlibre_case_texte`
+
+```
+MATLIBRE_CASE_TEXTE Le texte de cases d'une grille, quel que soit leur genre.
+  T = MATLIBRE_CASE_TEXTE(G,LIGNES,COLONNES) rend une cellule de textes :
+  un nombre y a quinze chiffres au plus, un logique s'écrit true ou false,
+  une date et une durée comme elles s'affichent. Une case vide ou en
+  erreur donne ''.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     g = struct('Genre', [1 2], 'Nombre', [3.5 1], 'Textes', {{'x'}});
+     matlibre_case_texte(g, 1, 1:2)      % {'3.5', 'x'}
+
+  Voir aussi MATLIBRE_IMPORTER, READCELL.
+```
+
 ## `matlibre_chainer_aretes`
 
 ```
@@ -4379,6 +4483,22 @@ MATLIBRE_DECOMP_RESOUDRE Substitution dans une factorisation gardée.
   Voir aussi DECOMPOSITION, MLDIVIDE.
 ```
 
+## `matlibre_decouper`
+
+```
+MATLIBRE_DECOUPER Découpe une ligne d'un fichier délimité.
+  M = MATLIBRE_DECOUPER(LIGNE,SEPARATEURS) rend les champs de LIGNE. Un
+  champ entre guillemets garde les séparateurs qu'il contient, et deux
+  guillemets de suite y valent un guillemet.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_decouper('"a,b",1', {','})      % {'a,b', '1'}
+
+  Voir aussi MATLIBRE_GRILLE_TEXTE, STRSPLIT.
+```
+
 ## `matlibre_degre_minimal`
 
 ```
@@ -4394,6 +4514,50 @@ MATLIBRE_DEGRE_MINIMAL Ordre d'élimination par degré minimal exact.
      isequal(sort(p), 1:3)          % 1
 
   Voir aussi SYMAMD, COLAMD, SYMRCM.
+```
+
+## `matlibre_depuis_excel`
+
+```
+MATLIBRE_DEPUIS_EXCEL Les dates de numéros de série d'Excel.
+  T = MATLIBRE_DEPUIS_EXCEL(V) rend les dates que montre un classeur du
+  calendrier 1900 ; NaN donne NaT. Les jours s'affichent sans heure
+  quand aucun n'en a.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_depuis_excel(45292)      % 01-Jan-2024
+
+  Voir aussi MATLIBRE_VERS_EXCEL, DATETIME.
+```
+
+## `matlibre_detecter`
+
+```
+MATLIBRE_DETECTER Lit un fichier et devine comment l'importer.
+  [O,G,S] = MATLIBRE_DETECTER(FONCTION,FICHIER,ARGUMENTS) rend les options
+  d'import O que les couples nom-valeur et le fichier décident, la grille
+  G de ses cases, et S, ce que les options ne portent pas : Classeur,
+  OutputType, TextType, DatetimeType, DurationType, ReadRowNames.
+
+  La détection, dont les pages de MATLAB ne donnent pas les règles :
+  les premières lignes vides, ou qui n'ont qu'une case quand le tableau en
+  a plusieurs, sont un titre ; la suivante porte les noms si elle n'a que
+  du texte et que les données n'en ont pas partout, ou que ces textes sont
+  tous distincts. Une variable a le type que toutes ses cases pleines ont
+  en commun, et du texte sinon.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writecell({'x', 'y'; 1, 'a'}, f);
+     o = matlibre_detecter('readtable', f, {});
+     o.VariableTypes       % {'double', 'char'}
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, MATLIBRE_IMPORTER.
 ```
 
 ## `matlibre_distance_inverse`
@@ -4439,6 +4603,74 @@ MATLIBRE_ECHELLE_FLECHES L'argument d'échelle de QUIVER et de QUIVER3.
   rend les propriétés qu'elle règle : AutoScaleFactor, ou AutoScale.
 ```
 
+## `matlibre_ecrire_classeur`
+
+```
+MATLIBRE_ECRIRE_CLASSEUR Écrit une matrice ou des cellules dans un .xlsx.
+  MATLIBRE_ECRIRE_CLASSEUR(CONTENU,O) écrit CONTENU — nombres, logiques,
+  chaînes, dates, durées, catégories ou cellules de ceux-ci — selon les
+  options O de MATLIBRE_ECRIRE_OPTIONS. Un troisième argument vrai
+  complète par #N/A une plage plus grande que les données (XLSWRITE). Un
+  quatrième dit le format de chaque case d'une cellule dont les dates sont
+  déjà des numéros de série (voir MATLIBRE_VERS_EXCEL).
+
+  Les dates s'écrivent en dates d'Excel, sauf celles d'avant 1900, que
+  son calendrier ne connaît pas : elles s'écrivent en texte. Une durée
+  s'écrit en fraction de jour, au format [h]:mm:ss.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     o = matlibre_ecrire_options('writematrix', f, {});
+     matlibre_ecrire_classeur([1 2; 3 4], o);
+     readmatrix(f)      % [1 2; 3 4]
+     delete(f);
+
+  Voir aussi WRITEMATRIX, WRITECELL, WRITETABLE, XLSWRITE.
+```
+
+## `matlibre_ecrire_options`
+
+```
+MATLIBRE_ECRIRE_OPTIONS Les options de WRITEMATRIX, WRITECELL et WRITETABLE.
+  O = MATLIBRE_ECRIRE_OPTIONS(FONCTION,FICHIER,ARGUMENTS) lit les couples
+  nom-valeur. O porte en plus Fichier, le nom complet, et Classeur, vrai
+  s'il faut écrire un classeur .xlsx. Une option inconnue, ou qui ne vaut
+  pas pour ce genre de fichier, est une erreur : l'ignorer écrirait autre
+  chose que ce qui est demandé.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     o = matlibre_ecrire_options('writematrix', 'a.csv', {'Delimiter', 'semi'});
+     o.Delimiter      % ';'
+
+  Voir aussi WRITEMATRIX, WRITECELL, WRITETABLE, XLSWRITE.
+```
+
+## `matlibre_ecrire_texte`
+
+```
+MATLIBRE_ECRIRE_TEXTE Écrit une grille de textes dans un fichier délimité.
+  MATLIBRE_ECRIRE_TEXTE(FONCTION,TEXTES,SONTTEXTES,O) écrit la cellule
+  TEXTES, une rangée par ligne, selon les options O. SONTTEXTES dit
+  quelles cases sont du texte, que l'option 'QuoteStrings' peut mettre
+  entre guillemets : 'minimal' le fait quand une case contient le
+  séparateur, une fin de ligne ou un guillemet.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     o = matlibre_ecrire_options('writecell', f, {});
+     matlibre_ecrire_texte('writecell', {'a,b', '1'}, [true false], o);
+     strtrim(fileread(f))      % '"a,b",1'
+     delete(f);
+
+  Voir aussi WRITEMATRIX, WRITECELL, WRITETABLE.
+```
+
 ## `matlibre_element_poignee`
 
 ```
@@ -4452,6 +4684,23 @@ MATLIBRE_ELEMENT_POIGNEE Un élément d'un tableau de poignées.
      matlibre_element_poignee([10 20], 2)   % 20
 
   Voir aussi ISHANDLE, ISGRAPHICS.
+```
+
+## `matlibre_en_textes`
+
+```
+MATLIBRE_EN_TEXTES Ce qu'un tableau devient dans un fichier délimité.
+  [T,S] = MATLIBRE_EN_TEXTES(V) rend une cellule de textes de la taille de
+  V, et où sont les cases qui étaient du texte, une date, une durée ou une
+  catégorie. Un nombre s'écrit avec quinze chiffres, un entier sans
+  décimales, un logique 1 ou 0.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_en_textes([1 2.5])       % {'1', '2.5'}
+
+  Voir aussi MATLIBRE_ECRIRE_TEXTE, WRITETABLE.
 ```
 
 ## `matlibre_enveloppe3d`
@@ -4497,6 +4746,27 @@ MATLIBRE_ESSAIMER Écarte latéralement les points de même abscisse.
      numel(unique(xs))               % 3 : ils ne se recouvrent plus
 
   Voir aussi SWARMCHART, SCATTER.
+```
+
+## `matlibre_est_classeur`
+
+```
+MATLIBRE_EST_CLASSEUR Vrai si un fichier est un classeur qu'on sait traiter.
+  OUI = MATLIBRE_EST_CLASSEUR(FICHIER,GENRE) en décide d'après
+  l'extension, comme READMATRIX et WRITEMATRIX, ou d'après GENRE, la
+  valeur de leur option 'FileType' ('text' ou 'spreadsheet'), quand elle
+  n'est pas vide. Un format de tableur que MatLibre ne lit ni n'écrit —
+  .xls, .xlsb, .ods — est une erreur : le traiter en texte rendrait
+  n'importe quoi.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_est_classeur('a.xlsx', '')               % true
+     matlibre_est_classeur('a.dat', 'spreadsheet')     % true
+     matlibre_est_classeur('a.csv', '')                % false
+
+  Voir aussi SHEETNAMES, READMATRIX, WRITEMATRIX.
 ```
 
 ## `matlibre_est_nom_option`
@@ -4670,6 +4940,27 @@ MATLIBRE_FORME_ALPHA Contour fermé de la forme alpha d'un nuage.
      numel(k)                        % 5 : quatre coins et le retour
 
   Voir aussi BOUNDARY, ALPHASHAPE, DELAUNAY.
+```
+
+## `matlibre_fusions`
+
+```
+MATLIBRE_FUSIONS Applique les règles des cases fusionnées à une grille.
+  [G,L,V] = MATLIBRE_FUSIONS(G,RC,RL) déplace, recopie ou refuse la valeur
+  des cases fusionnées sur plusieurs colonnes (RC : 'placeleft',
+  'placeright', 'duplicate', 'omitrow', 'error') et sur plusieurs lignes
+  (RL : 'placetop', 'placebottom', 'duplicate', 'omitvar', 'error'). L et V
+  sont les rangées et les variables à omettre.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     g = struct('Genre', [1 0], 'Nombre', [5 0], 'Ligne', 1, 'Colonne', 1, ...
+                'Lignes', 1, 'Fusions', [1 1 1 2]);
+     g = matlibre_fusions(g, 'duplicate', 'placetop');
+     g.Nombre          % [5 5]
+
+  Voir aussi READTABLE, READMATRIX, READCELL.
 ```
 
 ## `matlibre_gbs_pas`
@@ -5272,6 +5563,49 @@ MATLIBRE_GRILLE_LINEAIRE Interpolation linéaire sur une triangulation.
   Voir aussi GRIDDATA, DELAUNAY.
 ```
 
+## `matlibre_grille_options`
+
+```
+MATLIBRE_GRILLE_OPTIONS Les cases d'un fichier, lu avec des options d'import.
+  G = MATLIBRE_GRILLE_OPTIONS(FICHIER,O,ARGUMENTS) lit FICHIER comme les
+  options O le disent. Avec des options, seuls 'Sheet' et 'UseExcel' pour
+  un classeur, 'Encoding' et 'DateLocale' pour un texte, peuvent encore
+  se donner en couples nom-valeur.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writematrix([1 2], f);
+     g = matlibre_grille_options(f, detectImportOptions(f), {});
+     g.Nombre       % [1 2]
+     delete(f);
+
+  Voir aussi MATLIBRE_IMPORTER, READTABLE, READMATRIX.
+```
+
+## `matlibre_grille_part`
+
+```
+MATLIBRE_GRILLE_PART Une part d'une grille, donnée en lignes et colonnes de feuille.
+  P = MATLIBRE_GRILLE_PART(G,PLAGE) rend la part de la grille G que PLAGE
+  désigne : 'B2' et 2 vont jusqu'à la fin des données, 'B2:C9' est exact,
+  '2:9' et 'B:C' prennent les lignes ou les colonnes, [2 5; 8 Inf] des
+  suites de lignes. LARGEUR, s'il est donné, fixe le nombre de colonnes
+  d'une plage qui ne les dit pas. Ce qui dépasse les données est vide.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writematrix(magic(3), f);
+     p = matlibre_grille_part(matlibre_grille_texte(f, {}, '', {}), 'B2:C3');
+     p.Nombre          % [5 7; 9 2]
+     delete(f);
+
+  Voir aussi MATLIBRE_IMPORTER, MATLIBRE_GRILLE_TEXTE.
+```
+
 ## `matlibre_grille_plus_proche`
 
 ```
@@ -5292,6 +5626,29 @@ MATLIBRE_GRILLE_POLAIRE Les cercles et les rayons d'un tracé polaire.
   Fonction interne : elle n'existe pas dans MATLAB, qui a de vrais axes
   polaires. POLARPLOT, COMPASS et ROSE la posent sous leur courbe pour
   que les rayons se lisent.
+```
+
+## `matlibre_grille_texte`
+
+```
+MATLIBRE_GRILLE_TEXTE Les cases d'un fichier délimité, comme d'une feuille.
+  G = MATLIBRE_GRILLE_TEXTE(FICHIER,SEPARATEURS,ENCODAGE,COMMENTAIRE) lit
+  un fichier texte et rend la structure que MATLIBRE_CLASSEUR_LIRE rend
+  d'une feuille : Genre (0 vide, 1 nombre, 2 texte), Nombre, Textes, et
+  Ligne = Colonne = 1. Une rangée y est une ligne du fichier, vide
+  comprise. Séparateurs vides, ils sont devinés, et rendus dans
+  G.Separateurs. Un champ entre guillemets peut contenir le séparateur.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writecell({'a,b', 1}, f);
+     g = matlibre_grille_texte(f, {}, '', {});
+     g.Genre         % [2 1]
+     delete(f);
+
+  Voir aussi MATLIBRE_DETECTER, MATLIBRE_IMPORTER, READTABLE.
 ```
 
 ## `matlibre_groupe_fonction`
@@ -5319,6 +5676,29 @@ MATLIBRE_HADAMARD_NOYAU Noyaux de la construction de Hadamard.
   les résidus quadratiques modulo un nombre premier.
 
   Fonction interne : elle n'existe pas dans MATLAB.
+```
+
+## `matlibre_importer`
+
+```
+MATLIBRE_IMPORTER Fait une table d'une grille, selon des options d'import.
+  T = MATLIBRE_IMPORTER(G,O) convertit chaque variable choisie de la
+  grille G au type que les options O lui donnent, puis applique les règles
+  des valeurs manquantes et illisibles. SORTIE, une structure facultative,
+  dit ce que les options ne portent pas : EstTexte pour un fichier texte,
+  dont les lignes vides ne comptent pas.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writecell({'x'; 1; 2}, f);
+     o = detectImportOptions(f);
+     t = matlibre_importer(matlibre_grille_texte(f, {','}, '', {}), o);
+     t.x'          % [1 2]
+     delete(f);
+
+  Voir aussi MATLIBRE_DETECTER, READTABLE, READMATRIX.
 ```
 
 ## `matlibre_interp_arguments`
@@ -5624,6 +6004,23 @@ MATLIBRE_ODE_OPTION Lit une option d'ODESET, ou rend la valeur par défaut.
      matlibre_ode_option(struct('RelTol', 1e-8), 'RelTol', 1e-6)
 
   Voir aussi ODESET, ODEGET, ODE89.
+```
+
+## `matlibre_options_neuves`
+
+```
+MATLIBRE_OPTIONS_NEUVES Remplit des options d'import faites sans fichier.
+  OPTS = MATLIBRE_OPTIONS_NEUVES(OPTS,ARGUMENTS) prévoit 'NumVariables'
+  variables de type 'char', puis règle les propriétés nommées.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     o = matlibre_options_neuves(matlab.io.text.DelimitedTextImportOptions, ...
+                                 {'NumVariables', 2});
+     o.VariableNames        % {'Var1', 'Var2'}
+
+  Voir aussi SPREADSHEETIMPORTOPTIONS, DELIMITEDTEXTIMPORTOPTIONS.
 ```
 
 ## `matlibre_parent_graphique`
@@ -6060,6 +6457,21 @@ MATLIBRE_REFAIRE_FONCTION Recalcule un tracé de fonction.
   Voir aussi FPLOT, FSURF, FCONTOUR, FIMPLICIT.
 ```
 
+## `matlibre_separateur`
+
+```
+MATLIBRE_SEPARATEUR Un séparateur, par son caractère ou par son nom.
+  D = MATLIBRE_SEPARATEUR(D) rend le caractère que nomment 'comma',
+  'semi', 'tab', 'space' et 'bar', et laisse les autres tels quels.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_separateur('semi')      % ';'
+
+  Voir aussi READMATRIX, READCELL, READTABLE.
+```
+
 ## `matlibre_seuil_alpha`
 
 ```
@@ -6471,6 +6883,27 @@ MATLIBRE_VALIDER Lève l'erreur d'un validateur quand la condition échoue.
      matlibre_valider(true, 'MATLAB:essai', 'jamais vu');
 
   Voir aussi MUSTBENUMERIC, MUSTBEPOSITIVE, VALIDATEATTRIBUTES.
+```
+
+## `matlibre_vers_excel`
+
+```
+MATLIBRE_VERS_EXCEL Les numéros de série d'Excel de dates ou de durées.
+  [V,F] = MATLIBRE_VERS_EXCEL(T) rend les numéros de série du calendrier
+  1900, et par case le format qui les montre : 1 pour un jour sans heure,
+  2 pour un jour et une heure, 3 pour une durée. NaT donne NaN. S'il y a
+  des dates d'avant 1900, V est une cellule où elles sont en texte.
+
+  Excel tient 1900 pour bissextile : ses numéros valent un de moins que le
+  compte des jours depuis le 30 décembre 1899, avant le 1er mars 1900.
+
+  Fonction interne à la boîte à outils : elle n'existe pas dans MATLAB.
+
+  Exemple :
+     matlibre_vers_excel(datetime(2024, 1, 1))     % 45292
+     matlibre_vers_excel(datetime(1900, 1, 1))     % 1
+
+  Voir aussi EXCELTIME, MATLIBRE_DEPUIS_EXCEL.
 ```
 
 ## `matlibre_web_config`
@@ -8725,6 +9158,23 @@ POW2 Puissance de deux, ou mantisse mise à l'échelle.
   Voir aussi NEXTPOW2.
 ```
 
+## `preview`
+
+```
+PREVIEW Les huit premières lignes d'un fichier, lu avec des options.
+  T = PREVIEW(FICHIER,OPTS) rend une table des huit premières rangées que
+  READTABLE lirait avec les options OPTS de DETECTIMPORTOPTIONS, toutes
+  variables comprises.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writematrix(rand(20, 2), f);
+     height(preview(f, detectImportOptions(f)))      % 8
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, READTABLE, HEAD.
+```
+
 ## `prism`
 
 ```
@@ -8883,21 +9333,40 @@ RAT Approximation rationnelle par fractions continues.
 ## `readcell`
 
 ```
-READCELL Lit un fichier délimité dans un tableau de cellules.
-  C = READCELL(FICHIER) lit un fichier texte délimité — .csv, .txt —
-  et rend un tableau de cellules : une case numérique donne un nombre,
-  les autres donnent du texte. Rien n'est sauté : la ligne d'en-tête
-  est la première ligne de C.
+READCELL Lit un fichier texte ou un classeur dans un tableau de cellules.
+  C = READCELL(FICHIER) choisit le format d'après l'extension : .txt,
+  .dat ou .csv pour du texte délimité ; .xlsx, .xlsm, .xltx ou .xltm pour
+  un classeur Office Open XML. Une case numérique donne un nombre, les
+  autres donnent du texte. Rien n'est sauté : la ligne d'en-tête est la
+  première ligne de C.
 
-  C = READCELL(FICHIER,'Delimiter',D) impose le séparateur, par son
-  caractère ou par l'un des noms 'comma', 'semi', 'tab', 'space'.
+  D'un classeur, un logique donne un logique, une date un DATETIME, une
+  heure seule ou une durée une DURATION, et une case vide ou en erreur
+  donne MISSING.
+
+  C = READCELL(FICHIER,OPTS) suit les options de DETECTIMPORTOPTIONS.
+  C = READCELL(FICHIER,NOM,VALEUR,...) précise :
+    'NumHeaderLines'   combien de lignes sauter en tête
+    'FileType'         'text' ou 'spreadsheet'
+    'Delimiter'        texte : le séparateur, par son caractère ou par
+                       l'un des noms 'comma', 'semi', 'tab', 'space', 'bar'
+    'Sheet'            classeur : la feuille, par son nom ou son numéro
+    'Range'            classeur : 'B2', 'B2:D9', '2:9', 'B:D' ou un nom
+                       défini dans le classeur
+    'TextType'         classeur : 'char' (d'office) ou 'string'
+    'DatetimeType'     classeur : 'datetime' (d'office), 'text' ou
+                       'exceldatenum'
+    'DurationType'     classeur : 'duration' (d'office) ou 'text'
+    'TreatAsMissing'   classeur : les textes à tenir pour manquants
+    'MergedCellColumnRule', 'MergedCellRowRule'   voir READTABLE
 
   Exemple :
      f = fullfile(tempdir, 'essai.csv');
      writecell({'nom', 'valeur'; 'a', 1}, f);
      readcell(f)
 
-  Voir aussi WRITECELL, READMATRIX, READTABLE, READVARS.
+  Voir aussi WRITECELL, READMATRIX, READTABLE, READVARS, SHEETNAMES,
+  DETECTIMPORTOPTIONS.
 ```
 
 ## `readlines`
@@ -8931,28 +9400,42 @@ READLINES Lit un fichier texte, une ligne par élément.
 ## `readmatrix`
 
 ```
-READMATRIX Lit un fichier texte délimité et rend une matrice.
-  M = READMATRIX(FICHIER) lit les nombres d'un fichier délimité — .csv,
-  .txt, .dat — et les rend dans une matrice. Le séparateur est deviné
-  parmi la virgule, le point-virgule, la tabulation et l'espace ; les
-  lignes d'en-tête, celles qui ne portent aucun nombre, sont sautées ;
-  une case vide ou non numérique devient NaN.
+READMATRIX Lit un fichier texte ou un classeur et rend une matrice.
+  M = READMATRIX(FICHIER) choisit le format d'après l'extension : .txt,
+  .dat ou .csv pour du texte délimité ; .xlsx, .xlsm, .xltx ou .xltm pour
+  un classeur Office Open XML. Les lignes d'en-tête, celles qui ne portent
+  aucun nombre, sont sautées ; une case vide ou non numérique devient NaN.
+  Dans un classeur, une date vaut son numéro de série d'Excel, et une
+  formule sa dernière valeur calculée.
 
-  M = READMATRIX(FICHIER,'Delimiter',D) impose le séparateur. D peut
-  être un caractère, ou l'un des noms 'comma', 'semi', 'tab', 'space'.
-
-  M = READMATRIX(FICHIER,'NumHeaderLines',N) saute N lignes en tête, au
-  lieu de les reconnaître.
-
-  M = READMATRIX(FICHIER,'Range','A2') commence à la ligne et à la
-  colonne indiquées, dans la notation des tableurs.
+  M = READMATRIX(FICHIER,OPTS) suit les options de DETECTIMPORTOPTIONS.
+  M = READMATRIX(FICHIER,NOM,VALEUR,...) précise :
+    'NumHeaderLines'   combien de lignes sauter, au lieu de les deviner
+    'Range'            'B2' commence là ; dans un classeur, aussi 'B2:D9',
+                       exact, '2:9', 'B:D', [l1 c1 l2 c2] ou un nom défini
+    'OutputType'       'double' (d'office), un autre type numérique,
+                       'char', 'string', 'datetime', 'duration',
+                       'categorical'
+    'TreatAsMissing'   les textes à tenir pour manquants
+    'FileType'         'text' ou 'spreadsheet'
+    'Delimiter'        texte : un caractère, ou 'comma', 'semi', 'tab',
+                       'space', 'bar' ; deviné d'office
+    'Sheet'            classeur : la feuille, par son nom ou son numéro
+    'MergedCellColumnRule', 'MergedCellRowRule'
+                       classeur : 'duplicate' recopie la valeur dans
+                       toutes les cases fusionnées
 
   Exemple :
      f = fullfile(tempdir, 'essai.csv');
      writematrix([1 2; 3 4], f);
      readmatrix(f)      % [1 2; 3 4]
+     g = [tempname '.xlsx'];
+     writecell({'x', 'y'; 1, 2; 3, []}, g);
+     readmatrix(g)      % [1 2; 3 NaN]
+     delete(g);
 
-  Voir aussi WRITEMATRIX, READTABLE, DLMREAD, LOAD.
+  Voir aussi WRITEMATRIX, READTABLE, READCELL, DETECTIMPORTOPTIONS,
+  SHEETNAMES, DLMREAD, LOAD.
 ```
 
 ## `readstruct`
@@ -9378,6 +9861,53 @@ SCATTEREDINTERPOLANT Interpolation de données dispersées.
   Voir aussi GRIDDEDINTERPOLANT, GRIDDATA, DELAUNAYTRIANGULATION, INTERP2.
 ```
 
+## `setvaropts`
+
+```
+SETVAROPTS Change les réglages de variables dans des options d'import.
+  OPTS = SETVAROPTS(OPTS,NOM,VALEUR,...) règle toutes les variables.
+  OPTS = SETVAROPTS(OPTS,VARIABLES,NOM,VALEUR,...) règle celles que
+  VARIABLES désigne, par leurs noms ou leurs rangs.
+
+  Les réglages sont les propriétés que rend GETVAROPTS : 'FillValue', ce
+  qui remplace une valeur manquante ou illisible ; 'TreatAsMissing', les
+  textes à tenir pour manquants ; 'InputFormat' et 'DatetimeFormat', les
+  formats de lecture et d'affichage d'une date ; 'Type' ; 'Name'.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writelines(["x,y"; "1,2"; ",4"], f);
+     opts = setvaropts(detectImportOptions(f), 'x', 'FillValue', -1);
+     t = readtable(f, opts);
+     t.x'                 % [1 -1]
+     delete(f);
+
+  Voir aussi GETVAROPTS, SETVARTYPE, DETECTIMPORTOPTIONS, READTABLE.
+```
+
+## `setvartype`
+
+```
+SETVARTYPE Change le type de variables dans des options d'import.
+  OPTS = SETVARTYPE(OPTS,TYPE) donne le même type à toutes les variables.
+  OPTS = SETVARTYPE(OPTS,VARIABLES,TYPE) le donne à celles que VARIABLES
+  désigne, par leurs noms ou leurs rangs ; TYPE peut alors être une cellule
+  d'un type par variable.
+
+  Les types : 'double', 'single', les entiers, 'char', 'string',
+  'logical', 'datetime', 'duration', 'categorical'.
+
+  Exemple :
+     f = [tempname '.csv'];
+     writecell({'x', 'y'; 1, 2}, f);
+     opts = setvartype(detectImportOptions(f), 'x', 'int8');
+     t = readtable(f, opts);
+     class(t.x)           % 'int8'
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, SETVAROPTS, GETVAROPTS, READTABLE.
+```
+
 ## `setxor`
 
 ```
@@ -9395,6 +9925,24 @@ SETXOR Différence symétrique de deux ensembles.
      setxor([1 2 3 4], [3 4 5])   % [1 2 5]
 
   Voir aussi UNION, INTERSECT, SETDIFF, ISMEMBER.
+```
+
+## `sheetnames`
+
+```
+SHEETNAMES Les noms des feuilles d'un classeur.
+  NOMS = SHEETNAMES(FICHIER) rend un tableau de chaînes, en colonne, dans
+  l'ordre du classeur. Les feuilles de graphique, qui n'ont pas de cases,
+  n'y sont pas. Les formats lus sont .xlsx, .xlsm, .xltx et .xltm.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     writematrix(1, f, 'Sheet', 'Hiver');
+     writematrix(2, f, 'Sheet', 'Été');
+     sheetnames(f)'         % ["Hiver" "Été"]
+     delete(f);
+
+  Voir aussi READTABLE, READMATRIX, READCELL, READVARS, WRITEMATRIX.
 ```
 
 ## `shiftdim`
@@ -9551,6 +10099,28 @@ SPLITLINES Découpe du texte à chaque saut de ligne.
      splitlines(sprintf('un\ndeux'))
 
   Voir aussi SPLIT, STRSPLIT, JOIN.
+```
+
+## `spreadsheetImportOptions`
+
+```
+SPREADSHEETIMPORTOPTIONS Options d'import d'un classeur, sans fichier.
+  OPTS = SPREADSHEETIMPORTOPTIONS rend un objet SpreadsheetImportOptions à
+  remplir, d'une seule variable.
+  OPTS = SPREADSHEETIMPORTOPTIONS('NumVariables',N) en prévoit N, et
+  SPREADSHEETIMPORTOPTIONS(...,NOM,VALEUR,...) règle aussi ses propriétés :
+  'VariableNames', 'VariableTypes', 'Sheet', 'DataRange',
+  'VariableNamesRange'...
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     writecell({'x', 'y'; 1, 2; 3, 4}, f);
+     opts = spreadsheetImportOptions('NumVariables', 2, 'DataRange', 'A2', ...
+                         'VariableTypes', {'double', 'double'});
+     readmatrix(f, opts)       % [1 2; 3 4]
+     delete(f);
+
+  Voir aussi DETECTIMPORTOPTIONS, DELIMITEDTEXTIMPORTOPTIONS, SETVARTYPE.
 ```
 
 ## `spring`
@@ -10940,18 +11510,27 @@ WORDCLOUD Nuage de mots, dont la taille suit la fréquence.
 ## `writecell`
 
 ```
-WRITECELL Écrit un tableau de cellules dans un fichier délimité.
-  WRITECELL(C,FICHIER) écrit une ligne par rangée de C, les cases
-  séparées par des virgules. Un nombre s'écrit en clair, une chaîne
-  telle quelle.
+WRITECELL Écrit un tableau de cellules dans un fichier texte ou un classeur.
+  WRITECELL(C) écrit C dans un fichier texte séparé par des virgules, qui
+  porte le nom de la variable suivi de .txt, ou cell.txt.
 
-  WRITECELL(C,FICHIER,'Delimiter',D) impose le séparateur.
+  WRITECELL(C,FICHIER) choisit le format d'après l'extension : .txt, .dat
+  ou .csv pour du texte délimité ; .xlsx ou .xlsm pour un classeur Office
+  Open XML. Chaque case tient un nombre, un logique, un texte, une date,
+  une durée ou une catégorie ; une case vide reste vide.
+
+  WRITECELL(C,FICHIER,NOM,VALEUR,...) accepte les options de
+  WRITEMATRIX : 'FileType', 'WriteMode', 'Delimiter', 'QuoteStrings',
+  'Sheet', 'Range', 'AutoFitWidth', 'PreserveFormat'.
 
   Exemple :
-     f = fullfile(tempdir, 'essai.csv');
+     f = [tempname '.xlsx'];
      writecell({'nom', 'valeur'; 'a', 1}, f);
+     C = readcell(f);
+     C{2, 2}            % 1
+     delete(f);
 
-  Voir aussi READCELL, WRITEMATRIX, WRITETABLE.
+  Voir aussi READCELL, WRITEMATRIX, WRITETABLE, SHEETNAMES.
 ```
 
 ## `writelines`
@@ -10978,24 +11557,49 @@ WRITELINES Écrit un texte dans un fichier, une ligne par élément.
 ## `writematrix`
 
 ```
-WRITEMATRIX Écrit une matrice dans un fichier texte délimité.
-  WRITEMATRIX(M,FICHIER) écrit la matrice, une ligne par ligne, les
-  valeurs séparées par des virgules. C'est le format .csv, que tout
-  tableur relit.
+WRITEMATRIX Écrit une matrice dans un fichier texte ou un classeur.
+  WRITEMATRIX(A) écrit A dans un fichier texte séparé par des virgules,
+  qui porte le nom de la variable suivi de .txt, ou matrix.txt.
 
-  WRITEMATRIX(M,FICHIER,'Delimiter',D) impose le séparateur : un
-  caractère, ou l'un des noms 'comma', 'semi', 'tab', 'space'.
+  WRITEMATRIX(A,FICHIER) choisit le format d'après l'extension : .txt,
+  .dat ou .csv pour du texte délimité ; .xlsx ou .xlsm pour un classeur
+  Office Open XML. A est numérique, logique, ou un tableau de chaînes, de
+  dates, de durées ou de catégories ; au-delà de deux dimensions, les
+  suivantes se replient sur les colonnes.
 
-  Les nombres sont écrits avec quinze chiffres significatifs, de quoi
-  les relire à l'identique. Un entier s'écrit sans décimales, un NaN
-  « NaN », un infini « Inf ».
+  WRITEMATRIX(A,FICHIER,NOM,VALEUR,...) précise :
+    'FileType'        'text' ou 'spreadsheet', quelle que soit l'extension
+    'WriteMode'       texte : 'overwrite' (d'office) ou 'append' ;
+                      classeur : 'inplace' (d'office) ne touche que les
+                      cases écrites, 'overwritesheet' vide la feuille,
+                      'append' écrit à la suite, 'replacefile' ne garde
+                      aucune autre feuille
+    'Delimiter'       texte : un caractère, ou 'comma', 'semi', 'tab',
+                      'space', 'bar'
+    'QuoteStrings'    texte : 'minimal', 'all' ou 'none'
+    'Sheet'           classeur : le nom ou le numéro de la feuille ;
+                      ajoutée si elle manque
+    'Range'           classeur : 'B2', ou 'B2:D5', qui n'écrit que ce qui
+                      y tient
+    'AutoFitWidth'    classeur : élargir les colonnes (d'office), quand la
+                      feuille n'a pas déjà ses largeurs
+    'PreserveFormat'  classeur : garder le format des cases (d'office)
+
+  Dans un texte, les nombres ont quinze chiffres significatifs, un NaN
+  s'écrit « NaN », un infini « Inf ». Dans un classeur, NaN, NaT et les
+  manquants font des cases vides, et un infini devient 65535 (-65535 s'il
+  est négatif), faute d'infini dans Excel.
 
   Exemple :
      f = fullfile(tempdir, 'essai.csv');
      writematrix(magic(4), f);
-     isequal(readmatrix(f), magic(4))   % vrai
+     isequal(readmatrix(f), magic(4))   % true
+     g = [tempname '.xlsx'];
+     writematrix([1 2; 3 4], g, 'Sheet', 'Mesures', 'Range', 'B2');
+     readmatrix(g, 'Sheet', 'Mesures')  % [1 2; 3 4]
+     delete(g);
 
-  Voir aussi READMATRIX, WRITETABLE, DLMWRITE, SAVE.
+  Voir aussi READMATRIX, WRITETABLE, WRITECELL, SHEETNAMES, DLMWRITE, SAVE.
 ```
 
 ## `writestruct`
@@ -11020,6 +11624,90 @@ WRITESTRUCT Écrit une structure en XML ou en JSON.
      delete(f);
 
   Voir aussi READSTRUCT, XMLWRITE, JSONENCODE, WRITETABLE.
+```
+
+## `xlsfinfo`
+
+```
+XLSFINFO Dit si un fichier est un classeur qu'on sait lire.
+  GENRE = XLSFINFO(FICHIER) rend 'Microsoft Excel Spreadsheet' si XLSREAD
+  sait lire le fichier, '' sinon.
+  [GENRE,FEUILLES] = XLSFINFO(FICHIER) rend aussi les noms des feuilles,
+  ou le message d'erreur d'un fichier illisible.
+  [GENRE,FEUILLES,FORMAT] = XLSFINFO(FICHIER) rend '' pour FORMAT, comme
+  MATLAB hors de Windows.
+
+  SHEETNAMES est recommandée à sa place.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     xlswrite(f, magic(3));
+     xlsfinfo(f)            % 'Microsoft Excel Spreadsheet'
+     delete(f);
+
+  Voir aussi SHEETNAMES, XLSREAD, XLSWRITE.
+```
+
+## `xlsread`
+
+```
+XLSREAD Lit une feuille d'un classeur.
+  NUM = XLSREAD(FICHIER) rend les nombres de la première feuille. Les
+  lignes et les colonnes du bord qui n'ont aucun nombre sont enlevées ;
+  un texte au milieu des nombres devient NaN.
+  NUM = XLSREAD(FICHIER,FEUILLE) choisit la feuille, par son nom ou son
+  numéro ; NUM = XLSREAD(FICHIER,PLAGE) une plage de la première feuille,
+  qui s'écrit alors avec deux-points, comme 'B2:C9' ou 'B:B' ;
+  NUM = XLSREAD(FICHIER,FEUILLE,PLAGE) les deux. Un quatrième argument
+  'basic' est accepté : c'est toujours ainsi que MatLibre lit.
+
+  [NUM,TXT,RAW] = XLSREAD(...) rend aussi les textes, '' ailleurs, et
+  toutes les cases telles quelles, NaN pour une case vide. Une erreur
+  comme #N/A est un texte. Les dates sont des numéros de série d'Excel.
+
+  Un fichier sans extension est cherché avec .xlsx, .xlsm, .xltx, .xltm.
+  Une fonction de traitement en cinquième argument demande Excel sous
+  Windows : elle est refusée. READMATRIX, READTABLE et READCELL sont
+  recommandées à la place de XLSREAD.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     xlswrite(f, {'a', 'b'; 1, 2; 4, 'x'});
+     xlsread(f)               % [1 2; 4 NaN]
+     xlsread(f, 1, 'B2')      % 2
+     delete(f);
+
+  Voir aussi READMATRIX, READTABLE, READCELL, XLSWRITE, SHEETNAMES.
+```
+
+## `xlswrite`
+
+```
+XLSWRITE Écrit une matrice ou des cellules dans un classeur.
+  XLSWRITE(FICHIER,A) écrit A dans la première feuille, à partir de A1. Le
+  classeur est fait s'il manque ; sinon, ses autres cases et ses autres
+  feuilles restent. Sans extension, c'est .xlsx.
+  XLSWRITE(FICHIER,A,FEUILLE) choisit la feuille, par son nom ou son
+  numéro, et l'ajoute si elle manque, avec un avertissement ;
+  XLSWRITE(FICHIER,A,PLAGE) une plage de la première feuille, écrite avec
+  deux-points ; XLSWRITE(FICHIER,A,FEUILLE,PLAGE) les deux. Une plage plus
+  petite que A n'en reçoit que ce qui y tient ; plus grande, elle est
+  complétée par #N/A.
+
+  ETAT = XLSWRITE(...) rend vrai si l'écriture a réussi, et [ETAT,MESSAGE]
+  l'erreur ou l'avertissement, dans une structure.
+
+  Là où MATLAB sans Excel n'écrit qu'un fichier de texte, MatLibre écrit
+  un classeur. WRITEMATRIX, WRITECELL et WRITETABLE sont recommandées à la
+  place de XLSWRITE.
+
+  Exemple :
+     f = [tempname '.xlsx'];
+     xlswrite(f, [12.7 5.02; 1 2]);
+     xlsread(f)          % [12.7 5.02; 1 2]
+     delete(f);
+
+  Voir aussi WRITEMATRIX, WRITECELL, WRITETABLE, XLSREAD, SHEETNAMES.
 ```
 
 ## `xmlread`

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstdlib>
 #include <utility>
 
@@ -1726,13 +1727,20 @@ Valeur normeMatrice(const Valeur& a, const Valeur& type) {
     return Valeur::scalaire(valeurs.empty() ? 0.0 : valeurs[0]);
 }
 
+// L'écart relatif de la classe de A : « max(size(A))*eps(norm(A)) », la
+// tolérance des pages rank, pinv, null et orth, se compte dans sa précision.
+static double precisionDe(const Valeur& a) {
+    return a.classe == Classe::Simple ? std::numeric_limits<float>::epsilon()
+                                      : std::numeric_limits<double>::epsilon();
+}
+
 int rangMatrice(const Valeur& a, double tolerance) {
     if (a.estVide()) return 0;
     std::vector<double> s = valeursSingulieres(a);
     double tol = tolerance;
     if (tol < 0) {
         double smax = s.empty() ? 0 : s[0];
-        tol = std::max(a.nlignes(), a.ncolonnes()) * smax * 2.220446049250313e-16;
+        tol = std::max(a.nlignes(), a.ncolonnes()) * smax * precisionDe(a);
     }
     int r = 0;
     for (double x : s)
@@ -1746,6 +1754,7 @@ Valeur pseudoInverse(const Valeur& a, double tolerance) {
         // pseudo-inverse : il suffit d'en relire les deux blocs.
         int m = a.nlignes(), n = a.ncolonnes();
         Valeur tilde = depuis(plongementReel(a));
+        tilde.classe = a.classe;
         Valeur pt = pseudoInverse(tilde, tolerance);
         Valeur p;
         p.dims = {n, m};
@@ -1767,7 +1776,7 @@ Valeur pseudoInverse(const Valeur& a, double tolerance) {
     double tol = tolerance;
     if (tol < 0) {
         double smax = s.empty() ? 0 : s[0];
-        tol = std::max(a.nlignes(), a.ncolonnes()) * smax * 2.220446049250313e-16;
+        tol = std::max(a.nlignes(), a.ncolonnes()) * smax * precisionDe(a);
     }
     int m = a.nlignes(), n = a.ncolonnes();
     Mat<double> P(n, m);
@@ -2444,10 +2453,10 @@ Valeur logarithmeMatrice(const Valeur& donnee) {
 }
 
 template <class T>
-static Valeur formeEchelonneeInterne(Mat<T> A) {
+static Valeur formeEchelonneeInterne(Mat<T> A, double precision) {
     int m = A.l, n = A.c;
     int ligne = 0;
-    double tol = std::max(m, n) * 2.220446049250313e-16;
+    double tol = std::max(m, n) * precision;
     double maxAbs = 0;
     for (const T& x : A.a) maxAbs = std::max(maxAbs, module(x));
     tol *= std::max(maxAbs, 1.0);
@@ -2474,18 +2483,18 @@ static Valeur formeEchelonneeInterne(Mat<T> A) {
 }
 
 Valeur formeEchelonnee(const Valeur& a) {
-    if (a.estComplexe()) return formeEchelonneeInterne(versComplexe(a));
-    return formeEchelonneeInterne(versReel(a));
+    if (a.estComplexe()) return formeEchelonneeInterne(versComplexe(a), precisionDe(a));
+    return formeEchelonneeInterne(versReel(a), precisionDe(a));
 }
 
 template <class T>
-static Valeur noyauInterne(const Mat<T>& A) {
+static Valeur noyauInterne(const Mat<T>& A, double precision) {
     Mat<T> U, V;
     std::vector<double> s;
     svdJacobi(A, U, s, V);
     int n = A.c;
     double smax = s.empty() ? 0 : s[0];
-    double tol = std::max(A.l, n) * smax * 2.220446049250313e-16;
+    double tol = std::max(A.l, n) * smax * precision;
     std::vector<int> colonnes;
     for (int k = 0; k < (int)s.size(); ++k)
         if (s[(std::size_t)k] <= tol) colonnes.push_back(k);
@@ -2503,17 +2512,17 @@ static Valeur noyauInterne(const Mat<T>& A) {
 }
 
 Valeur noyau(const Valeur& a) {
-    if (a.estComplexe()) return noyauInterne(versComplexe(a));
-    return noyauInterne(versReel(a));
+    if (a.estComplexe()) return noyauInterne(versComplexe(a), precisionDe(a));
+    return noyauInterne(versReel(a), precisionDe(a));
 }
 
 template <class T>
-static Valeur imageInterne(const Mat<T>& A) {
+static Valeur imageInterne(const Mat<T>& A, double precision) {
     Mat<T> U, V;
     std::vector<double> s;
     svdJacobi(A, U, s, V);
     double smax = s.empty() ? 0 : s[0];
-    double tol = std::max(A.l, A.c) * smax * 2.220446049250313e-16;
+    double tol = std::max(A.l, A.c) * smax * precision;
     int r = 0;
     for (double x : s)
         if (x > tol) ++r;
@@ -2524,8 +2533,8 @@ static Valeur imageInterne(const Mat<T>& A) {
 }
 
 Valeur imageOrthonormale(const Valeur& a) {
-    if (a.estComplexe()) return imageInterne(versComplexe(a));
-    return imageInterne(versReel(a));
+    if (a.estComplexe()) return imageInterne(versComplexe(a), precisionDe(a));
+    return imageInterne(versReel(a), precisionDe(a));
 }
 
 // ------------------------------------------------- Hessenberg et Schur

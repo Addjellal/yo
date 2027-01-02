@@ -49,7 +49,7 @@
 % Tables
 %   array2table, cell2table, struct2table - construction
 %   table2array, table2cell, table2struct - conversion
-%   readtable, writetable                 - fichiers délimités
+%   readtable, writetable                 - fichiers délimités et classeurs
 %   istable, height, width                - inspection
 %   head, tail, sortrows, summary         - exploration
 %   addvars, removevars, movevars, renamevars, convertvars - variables

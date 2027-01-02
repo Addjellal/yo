@@ -1787,18 +1787,28 @@ static void garderDemandees(std::vector<Valeur>& sorties, int nargout) {
 // Les fonctions qui ignorent le stockage creux reçoivent une copie dense :
 // aucun résultat ne dépend alors du stockage. Un appel par poignée (« f =
 // @sum; f(S) », cellfun) y passe aussi : il lisait hors du tableau.
-static void rendreDensesPour(const std::string& nom, std::vector<Valeur>& args) {
+// Rend vrai, et les sorties, quand « appelCreux » a tout fait sans cela.
+static bool rendreDensesPour(Interpreteur& it, const std::string& nom, const Builtin& f,
+                             std::vector<Valeur>& args, int nargout,
+                             std::vector<Valeur>& sorties) {
     if (std::none_of(args.begin(), args.end(), [](const Valeur& a) { return a.estCreux(); }))
-        return;
+        return false;
+    const auto pleine = [&](std::vector<Valeur> denses, int n) { return f(it, denses, n); };
+    if (appelCreux(nom, args, nargout, pleine, sorties)) return true;
     static const std::set<std::string> saventLireCreux = {
         "sparse", "full", "issparse", "nnz", "nonzeros", "spy", "size", "numel",
         "length", "ndims", "isempty", "class", "isa", "isnumeric", "isreal",
         "spalloc", "spones", "nzmax", "isequal", "disp", "display", "transpose",
         "ctranspose", "spdiags", "speye", "sprand", "sprandn", "mtimes", "mldivide",
-        "plus", "minus", "times", "jsonencode", "cat", "horzcat", "vertcat"};
-    if (saventLireCreux.count(nom)) return;
+        "plus", "minus", "times", "jsonencode", "cat", "horzcat", "vertcat", "rdivide",
+        "ldivide", "mrdivide", "power", "mpower", "uminus", "uplus", "not", "and", "or",
+        "eq", "ne", "lt", "le", "gt", "ge", "find", "subsref", "subsasgn", "islogical",
+        "isfloat", "isinteger", "isobject", "ischar", "iscell", "isstruct", "isstring",
+        "isvector", "isscalar", "ismatrix", "isrow", "iscolumn"};
+    if (saventLireCreux.count(nom)) return false;
     for (auto& a : args)
         if (a.estCreux()) a = denseDepuisCreux(a);
+    return false;
 }
 
 std::vector<Valeur> Interpreteur::appeler(const std::string& nom, std::vector<Valeur> args,
@@ -1893,7 +1903,11 @@ std::vector<Valeur> Interpreteur::appelerVisible(const std::string& nom,
     if (uf) return appelerUtilisateur(uf, args, nargout);
     auto it = natifs_.find(nom);
     if (it != natifs_.end()) {
-        rendreDensesPour(nom, args);
+        const auto executer = [&]() {
+            std::vector<Valeur> r;
+            if (rendreDensesPour(*this, nom, it->second.fonction, args, nargout, r)) return r;
+            return it->second.fonction(*this, args, nargout);
+        };
         // Garde-fou : une valeur numerique dont « re » est plus court que
         // « nelem » n'est pas lisible — sa mise en forme sortirait du
         // tableau, et le programme tomberait loin de la fonction fautive.
@@ -1928,7 +1942,7 @@ std::vector<Valeur> Interpreteur::appelerVisible(const std::string& nom,
             "error", "rethrow", "throw", "throwAsCaller", "MException", "assert_"};
         if (!profil.actif) {
             try {
-                auto r = it->second.fonction(*this, args, nargout);
+                auto r = executer();
                 garderDemandees(r, nargout);
                 verifierSorties(r);
                 if (liensGraphiques && it->second.groupe == "graphique") synchroniserLiens(*this);
@@ -1941,7 +1955,7 @@ std::vector<Valeur> Interpreteur::appelerVisible(const std::string& nom,
         }
         profil.entrerAppel(nom);
         try {
-            auto r = it->second.fonction(*this, args, nargout);
+            auto r = executer();
             garderDemandees(r, nargout);
             verifierSorties(r);
             if (liensGraphiques && it->second.groupe == "graphique") synchroniserLiens(*this);
@@ -2016,8 +2030,9 @@ std::vector<Valeur> Interpreteur::appelerValeur(const Valeur& poignee, std::vect
     }
     if (f.genre == Fonction::Native) {
         if (!f.native) return appelerVisible(f.nom, std::move(args), nargout);
-        rendreDensesPour(f.nom, args);
-        auto r = f.native(*this, args, nargout);
+        std::vector<Valeur> r;
+        if (!rendreDensesPour(*this, f.nom, f.native, args, nargout, r))
+            r = f.native(*this, args, nargout);
         garderDemandees(r, nargout);
         return r;
     }
@@ -2650,17 +2665,23 @@ bool Interpreteur::affecterEnPlace(const NoeudPtr& cible, const Valeur& v) {
     if (acces.size() == 1 && (acces[0].genre == '(' || acces[0].genre == '{') &&
         !acces[0].args.empty() && !acces[0].nomValeur) {
         const Valeur* trouve = trouverVariable(nom);
-        if (!ordinaire(trouve)) return false;
         const ElementAcces& e = acces[0];
+        // une matrice creuse s'écrit sur place aussi (ecrireCreux)
+        auto accepte = [&](const Valeur* x) {
+            return ordinaire(x) || (x && x->estCreux() && e.genre == '(');
+        };
+        if (!accepte(trouve)) return false;
         auto idx = evaluerIndices(e.args, trouve, 0, (int)e.args.size());
         Valeur* place = const_cast<Valeur*>(trouverVariable(nom));
-        if (!ordinaire(place)) {
+        if (!accepte(place)) {
             Valeur depart = place ? *place
                                   : (e.genre == '{' ? Valeur::celluleDims({0, 0}) : Valeur::vide());
             ecrireVariable(nom, affecterIndex(std::move(depart), acces, 0, v, false));
             return true;
         }
-        if (ecrireIndexEnPlace(*place, idx, v, e.genre)) return true;
+        if (place->estCreux() ? ecrireCreux(*place, idx, v)
+                              : ecrireIndexEnPlace(*place, idx, v, e.genre))
+            return true;
         Valeur copie = *place;
         ecrireVariable(nom, ecrireIndex(std::move(copie), idx, v, e.genre));
         return true;
@@ -2703,7 +2724,41 @@ bool Interpreteur::affecterEnPlace(const NoeudPtr& cible, const Valeur& v) {
         place->poserChamp(champ, ecrireIndex(std::move(copie), idx, v, '('), 0);
         return true;
     }
-    return false;
+    if (acces.size() < 2) return false;
+    // Les indices seront évalués une seconde fois si l'écriture sur place
+    // renonce : seulement ceux dont l'évaluation ne fait rien d'autre.
+    for (const ElementAcces& e : acces) {
+        if (e.genre == '?' || e.nomValeur) return false;
+        if (e.genre != '.' && e.args.empty()) return false;
+        for (const NoeudPtr& a : e.args)
+            if (!indiceSansEffet(a)) return false;
+    }
+    Valeur* place = const_cast<Valeur*>(trouverVariable(nom));
+    return place && affecterAuFond(*place, acces, v);
+}
+
+// Une expression d'indice faite de nombres, de variables ordinaires, de
+// « end », de « : » et d'opérateurs : l'évaluer deux fois ne se voit pas.
+bool Interpreteur::indiceSansEffet(const NoeudPtr& n) {
+    if (!n) return false;
+    switch (n->type) {
+        case TypeN::Nombre:
+        case TypeN::FinIndice:
+        case TypeN::DeuxPointsSeul:
+            return true;
+        case TypeN::Ident: {
+            const Valeur* p = trouverVariable(n->texte);
+            return p && p->classe != Classe::Objet && p->classe != Classe::Fonction;
+        }
+        case TypeN::OpBinaire:
+        case TypeN::OpUnaire:
+        case TypeN::Plage:
+            for (const NoeudPtr& e : n->enfants)
+                if (!indiceSansEffet(e)) return false;
+            return true;
+        default:
+            return false;
+    }
 }
 
 void Interpreteur::affecter(const NoeudPtr& cible, const Valeur& v) {
@@ -3931,6 +3986,12 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                     }
                 }
             }
+            // Le nom le plus long est celui de la classe : ce qui suit n'est ni
+            // une fonction du paquet, ni un membre statique.
+            if (defPaquet && !statique)
+                erreur("MATLAB:noSuchMethodOrField",
+                       "Unrecognized method or property '" + n->acces[segments].nom +
+                           "' for class '" + compose + "'.");
             if (!statique) {
                 // En instruction (nargout nul), aucune sortie n'est exigée,
                 // comme pour toute fonction : « pkg.f(x); » n'échoue pas si f
@@ -4182,6 +4243,19 @@ Valeur Interpreteur::evaluerAcces(const NoeudPtr& n, int nargout, std::vector<Va
                                    (nb > 1 && !estCarte(base) && base.st &&
                                     base.st->champs.count(nom) &&
                                     base.st->champs.at(nom).size() == nb);
+                    if (!tableau && nb > 1 && !estCarte(base) && base.st &&
+                        !base.st->champs.empty() && !base.st->champs.count(nom) &&
+                        std::all_of(base.st->champs.begin(), base.st->champs.end(),
+                                    [nb](const auto& c) { return c.second.size() == nb; })) {
+                        // Une propriété dépendante n'a pas de champ : son
+                        // accesseur get se lit objet par objet, quand les
+                        // objets sont rangés un à un.
+                        const auto definition = classeDe(base);
+                        tableau = definition &&
+                                  std::find(definition->dependantes.begin(),
+                                            definition->dependantes.end(),
+                                            nom) != definition->dependantes.end();
+                    }
                     if (!tableau) {
                         suivant.push_back(lireProprieteObjet(base, nom));
                     } else {

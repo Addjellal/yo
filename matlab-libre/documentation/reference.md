@@ -4,7 +4,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Fonctions natives
 
-820 fonctions ecrites en C++, reparties en 24 groupes.
+824 fonctions ecrites en C++, reparties en 24 groupes.
 
 | Groupe | Fichier |
 |---|---|
@@ -35,7 +35,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 
 ## Toolboxes
 
-3284 fonctions ecrites dans le langage, reparties en 54 toolboxes.
+3325 fonctions ecrites dans le langage, reparties en 54 toolboxes.
 
 | Toolbox | Fonctions |
 |---|---|
@@ -71,7 +71,7 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`interface`](reference/toolbox-interface.md) | 56 |
 | [`lidar`](reference/toolbox-lidar.md) | 4 |
 | [`maintenance-predictive`](reference/toolbox-maintenance-predictive.md) | 4 |
-| [`matlab`](reference/toolbox-matlab.md) | 509 |
+| [`matlab`](reference/toolbox-matlab.md) | 537 |
 | [`mpc`](reference/toolbox-mpc.md) | 3 |
 | [`navigation`](reference/toolbox-navigation.md) | 5 |
 | [`ondelettes`](reference/toolbox-ondelettes.md) | 134 |
@@ -85,8 +85,8 @@ Genere par `outils/genererReference.m`. Ne pas modifier a la main.
 | [`robuste`](reference/toolbox-robuste.md) | 93 |
 | [`signal`](reference/toolbox-signal.md) | 208 |
 | [`simscape`](reference/toolbox-simscape.md) | 9 |
-| [`simulink`](reference/toolbox-simulink.md) | 140 |
-| [`stateflow`](reference/toolbox-stateflow.md) | 20 |
+| [`simulink`](reference/toolbox-simulink.md) | 147 |
+| [`stateflow`](reference/toolbox-stateflow.md) | 26 |
 | [`statistiques`](reference/toolbox-statistiques.md) | 298 |
 | [`symbolique`](reference/toolbox-symbolique.md) | 70 |
 | [`types`](reference/toolbox-types.md) | 44 |

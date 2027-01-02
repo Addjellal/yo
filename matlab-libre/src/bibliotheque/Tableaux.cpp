@@ -12,6 +12,7 @@
 
 #include "matlibre/AlgebreLineaire.h"
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Creux.h"
 #include "matlibre/Entiers64.h"
 #include "matlibre/Erreur.h"
 #include "matlibre/Graphique.h"
@@ -1043,7 +1044,12 @@ FONCTION(fnFind) {
     std::size_t limite = args.size() > 1 ? (std::size_t)args[1].scal() : (std::size_t)-1;
     bool depuisFin = args.size() > 2 && args[2].versTexte() == "last";
     std::vector<std::size_t> trouves;
-    for (std::size_t k = 0; k < v.nelem(); ++k) {
+    // Un creux ne montre que ses non-nuls, rangés dans l'ordre de find ; ses
+    // indices sont pleins.
+    const Valeur nonNuls = v.estCreux() ? valeursNonNulles(v) : Valeur();
+    if (v.estCreux()) trouves = positionsNonNulles(v);
+    const std::size_t tous = trouves.size();
+    for (std::size_t k = 0; k < v.nelem() && !v.estCreux(); ++k) {
         double x = v.re.empty() ? 0.0 : v.re[k];
         double y = v.im.empty() ? 0.0 : v.im[k];
         if (x != 0.0 || y != 0.0) trouves.push_back(k);
@@ -1053,8 +1059,14 @@ FONCTION(fnFind) {
         else trouves.resize(limite);
     }
     bool ligne = v.dims.size() == 2 && v.dims[0] == 1 && v.dims[1] != 1;
+    // « k is an empty row vector or empty column vector when X […] has no
+    // nonzero elements […] an empty matrix [] when X is an empty matrix [] or a
+    // scalar zero » (page find).
+    const bool nulle = v.estScalaire() || (v.nlignes() == 0 && v.ncolonnes() == 0);
     auto fabriquer = [&](const std::vector<double>& x) {
-        return ligne ? Valeur::ligne(x) : Valeur::colonne(x);
+        Valeur r = ligne ? Valeur::ligne(x) : Valeur::colonne(x);
+        if (x.empty()) r.dims = nulle ? Dims{0, 0} : ligne ? Dims{1, 0} : Dims{0, 1};
+        return r;
     };
     if (nargout <= 1) {
         std::vector<double> idx;
@@ -1070,19 +1082,33 @@ FONCTION(fnFind) {
     if (nargout == 2) return {fabriquer(is), fabriquer(js)};
     Valeur i = fabriquer(is);
     const Dims forme = i.dims;
+    if (v.estCreux()) {
+        for (std::size_t k = 0; k < trouves.size(); ++k)
+            trouves[k] = k + (depuisFin ? tous - trouves.size() : 0);
+        return {i, fabriquer(js), cueillir(nonNuls, trouves, forme)};
+    }
     return {i, fabriquer(js), cueillir(v, trouves, forme)};
+}
+
+// any et all ne regardent que si un élément est nul : un complexe ne l'est que
+// par ses deux parties, et un NaN reste un NaN.
+static Valeur sansArgument(Valeur v) {
+    if (v.im.empty()) return v;
+    for (std::size_t k = 0; k < v.re.size(); ++k)
+        v.re[k] = std::isnan(v.im[k]) ? v.im[k] : v.re[k] == 0 ? v.im[k] : v.re[k];
+    v.im.clear();
+    return v;
 }
 
 FONCTION(fnAny) {
     INUTILISE
     exigerArguments(args, 1, 2, "any");
-    Valeur v = enDouble(args[0]);
+    Valeur v = sansArgument(enDouble(args[0]));
     if (videScalaire(args)) return {Valeur::booleen(false)};
     if (optionToutesDimensions(args)) v = aplatirColonne(v);
     if (v.estVecteur() && (args.size() < 2 || optionToutesDimensions(args))) {
         for (std::size_t k = 0; k < v.re.size(); ++k)
-            if (v.re[k] != 0 || (!v.im.empty() && v.im[k] != 0))
-                return {Valeur::booleen(true)};
+            if (v.re[k] != 0 && !std::isnan(v.re[k])) return {Valeur::booleen(true)};
         return {Valeur::booleen(false)};
     }
     int dim = dimensionArgument(args, 1, v);
@@ -1098,13 +1124,12 @@ FONCTION(fnAny) {
 FONCTION(fnAll) {
     INUTILISE
     exigerArguments(args, 1, 2, "all");
-    Valeur v = enDouble(args[0]);
+    Valeur v = sansArgument(enDouble(args[0]));
     if (videScalaire(args)) return {Valeur::booleen(true)};
     if (optionToutesDimensions(args)) v = aplatirColonne(v);
     if (v.estVecteur() && (args.size() < 2 || optionToutesDimensions(args))) {
         for (std::size_t k = 0; k < v.re.size(); ++k)
-            if (v.re[k] == 0 && (v.im.empty() || v.im[k] == 0))
-                return {Valeur::booleen(false)};
+            if (v.re[k] == 0) return {Valeur::booleen(false)};
         return {Valeur::booleen(true)};
     }
     int dim = dimensionArgument(args, 1, v);
@@ -2428,7 +2453,7 @@ void enregistrerTableaux(Interpreteur& it) {
     it.enregistrer("tril", fnTril, "tableaux", "tril  Partie triangulaire inferieure.");
     it.enregistrer("kron", fnKron, "tableaux", "kron  Produit de Kronecker.");
     it.enregistrer("cross", fnCross, "tableaux", "cross  Produit vectoriel.");
-    it.enregistrer("dot", fnDot, "tableaux", "dot  Produit scalaire.");
+    it.enregistrer("dot", suitSimple<fnDot, 2>, "tableaux", "dot  Produit scalaire.");
     it.enregistrer("accumarray", fnAccumarray, "tableaux", "accumarray  Accumulation par indice.");
     it.enregistrer("histc", fnHistc, "tableaux", "histc  Comptage par intervalles.");
     it.enregistrer("trapz", fnTrapz, "tableaux", "trapz  Integration par trapezes.");

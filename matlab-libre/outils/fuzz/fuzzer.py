@@ -52,7 +52,7 @@ DANGEREUX = re.compile(
     r'web\w*|ftp|sendmail|diary|save\w*|print|exit|quit|setenv|addpath|'
     r'rmpath|savepath|fopen|fwrite|fprintf\s*\(\s*f|dlmwrite|csvwrite|'
     r'writematrix|writetable|writecell|imwrite|audiowrite|parquetwrite|'
-    r'xmlwrite|zip|unzip|tar|untar|gzip|gunzip|eval\w*|feval|evalin|'
+    r'xmlwrite|xlswrite|zip|unzip|tar|untar|gzip|gunzip|eval\w*|feval|evalin|'
     r'assignin|input|keyboard|pause|load|open\w*|edit|run|builtin|'
     r'matlibre_\w+|new_system|save_system|parpool|parfor|spmd|'
     r'parfeval|batch|pyrun|pyenv|java\w*|loadlibrary|calllib|mex|'

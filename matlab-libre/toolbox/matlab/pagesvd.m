@@ -19,6 +19,13 @@ function [U, S, V] = pagesvd(a, mode)
 %
 %   Voir aussi SVD, PAGEMTIMES, PAGEINV, PAGETRANSPOSE, SVDS.
     if nargin < 2, mode = ''; end
+    if isa(a, 'single')     % calcul en double, réponse en single
+        sorties = cell(1, max(1, nargout));
+        [sorties{:}] = pagesvd(double(a), mode);
+        sorties = cellfun(@single, sorties, 'UniformOutput', false);
+        [U, S, V] = deal(sorties{[1:end, ones(1, 3 - end)]});
+        return
+    end
     a = double(a);
     formes = size(a);
     if numel(formes) < 3

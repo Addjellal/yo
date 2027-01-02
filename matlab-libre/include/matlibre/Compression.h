@@ -20,9 +20,11 @@ namespace matlibre {
 
 // Décompresse un flux DEFLATE brut (RFC 1951). Lève une ErreurMatlab si
 // le flux est mal formé. « tailleAttendue » n'est qu'une indication pour
-// réserver la mémoire ; zéro quand on ne sait pas.
+// réserver la mémoire ; zéro quand on ne sait pas. Au-delà de « tailleMax »
+// octets rendus, c'est une erreur : un flux hostile en rend mille pour un.
 std::string inflater(const unsigned char* donnees, std::size_t taille,
-                     std::size_t tailleAttendue = 0);
+                     std::size_t tailleAttendue = 0,
+                     std::size_t tailleMax = (std::size_t)-1);
 
 // Décompresse un flux zlib (RFC 1950) : deux octets d'en-tête, le flux
 // DEFLATE, puis l'Adler-32 — vérifié.

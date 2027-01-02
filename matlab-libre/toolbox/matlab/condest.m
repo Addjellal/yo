@@ -21,6 +21,12 @@ function [c, v] = condest(A, t)
 %
 %   Voir aussi COND, NORMEST1, NORM, RCOND.
     if nargin < 2, t = 2; end   %#ok<NASGU>  le nombre de colonnes d'essai
+    if isa(A, 'single')     % calcul en double, réponse en single
+        [c, v] = condest(double(A), t);
+        c = single(c);
+        v = single(v);
+        return
+    end
     A = double(A);
     if size(A, 1) ~= size(A, 2)
         error('MATLAB:condest:NotSquare', 'Matrix must be square.');

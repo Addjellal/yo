@@ -31,6 +31,7 @@ FONCTION(fnSparse) {
         // sparse(m, n) : matrice creuse de zéros.
         return {creuxVide((int)args[0].scal(), (int)args[1].scal())};
     }
+    for (Valeur& a : args) a = denseDepuisCreux(a);
     int m = 0, n = 0;
     if (args.size() >= 5) {
         m = (int)args[3].scal();
@@ -67,10 +68,7 @@ FONCTION(fnNonzeros) {
     exigerArguments(args, 1, 1, "nonzeros");
     std::vector<double> v;
     if (args[0].estCreux()) {
-        for (int j = 0; j < args[0].ncolonnes(); ++j)
-            for (int p = args[0].creux->debutColonne[(std::size_t)j];
-                 p < args[0].creux->debutColonne[(std::size_t)j + 1]; ++p)
-                v.push_back(args[0].creux->valeur[(std::size_t)p]);
+        return {valeursNonNulles(args[0])};
     } else {
         const Valeur& a = args[0];
         std::vector<std::size_t> rangs;
@@ -116,6 +114,8 @@ FONCTION(fnSpones) {
     Valeur s = args[0].estCreux() ? args[0] : creuxDepuisDense(args[0]);
     s.creux = std::make_shared<DonneesCreuses>(*s.creux);
     for (auto& v : s.creux->valeur) v = 1.0;
+    s.creux->imaginaire.clear();
+    s.classe = Classe::Double;
     return {s};
 }
 
