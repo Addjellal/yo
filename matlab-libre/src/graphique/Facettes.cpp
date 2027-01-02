@@ -732,15 +732,9 @@ void positionCamlight(const Axes& a, double az, double el, bool locale, double s
     limitesAxeZ(a, rep.bas[2], rep.haut[2]);
     rep.inverse[0] = a.xInverse;
     rep.inverse[1] = a.yInverse;
-    if (a.proportions == Axes::Proportions::Egales) {
-        double etendues[3], plusGrande = 0;
-        for (int k = 0; k < 3; ++k) {
-            etendues[k] = rep.haut[k] - rep.bas[k];
-            plusGrande = std::max(plusGrande, etendues[k]);
-        }
-        for (int k = 0; k < 3; ++k)
-            rep.demi[k] = plusGrande > 0 ? 0.5 * etendues[k] / plusGrande : 0.5;
-    }
+    double etendues[3];
+    for (int k = 0; k < 3; ++k) etendues[k] = rep.haut[k] - rep.bas[k];
+    demiBoite(a, etendues, rep.demi);
     const double pi = 3.14159265358979323846;
     const double va = a.azimut * pi / 180, ve = a.elevation * pi / 180;
     const double ca = std::cos(va), sa = std::sin(va), ce = std::cos(ve), se = std::sin(ve);

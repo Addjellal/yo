@@ -10,8 +10,9 @@ MATLAB, domaine par domaine).
 **Dernière mise à jour : 1er janvier 2027.** La session du 1er janvier a
 mené les PR 47 à 50 : la fin d'`uifigure` (`uiprogressdlg`,
 `uicolorpicker`, le tri et le déplacement des colonnes d'`uitable`), la
-fin de `matlab.unittest` (couverture, exécution parallèle, rapports PDF
-et Word), la sûreté et le cœur (les secrets de `webread`, `@methode`, la
+fin de `matlab.unittest` (couverture, exécution parallèle, rapports parallèle (les objets y sont copiés) et la boucle du solveur de Simulink
+en C++ ; puis les PR 51 à 60, de la branche oubliée aux classeurs Excel, aux
+grandes matrices creuses et aux fonctions courantes. Ce qui vient et le cœur (les secrets de `webread`, `@methode`, la
 pile de l'interpréteur, les puissances de matrices), puis le calcul
 parallèle (les objets y sont copiés) et la boucle du solveur de Simulink
 en C++. Ce qui vient ensuite est à la section 6, « Où l'on en est au
@@ -635,20 +636,32 @@ remanie un gros fichier se décide avec l'utilisateur. À la fin, mettre
 
 ### Où l'on en est au 1er janvier
 
-**En pause quand la semaine atteint 40 %** : l'utilisateur l'a demandé le
-1er janvier (« arrête tout à 40 % jusqu'à ce que je dise de reprendre »).
-Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
+**En pause quand la semaine atteint 50 %** : plafond donné par l'utilisateur
+le 1er janvier au soir (« fait jusqu'à 50 % », après 40 %), avec un bilan
+final. Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
 
 **L'utilisateur confie la gestion du projet au coordinateur**, le 1er janvier
 (« je te fais entièrement confiance pour tout gérer à partir de maintenant
 concernant ce projet ») : une PR qui remplit les quatre conditions de la
 section 7 se fusionne sans redemander. Le plafond de la semaine reste.
 
-Les PR 47 à 54 sont dans `main`. La dernière, la 54, reprend la première
-moitié de la branche oubliée (plus bas) : batterie 138 sur 138 sur cet arbre,
-nuit 53185674695. La
-nuit d'avant avait montré un défaut ancien : `now`, `clock` et `datetime('now')`
-perdaient les fractions de seconde ; corrigé dans la même PR. Aucune PR de code n'est ouverte, aucune équipe ne tourne.
+**Le soir du 1er janvier, cinq PR de code, de 56 à 60** (leur état dit si elles
+sont fusionnées ; la dernière, la 59, se pose sur les quatre autres) :
+
+- **56** : la fin de la branche oubliée — dictionnaires `.sldd`,
+  `Simulink.LookupTable` et `Breakpoint`, objets de bloc, de ligne et de port,
+  boucle algébrique des sous-systèmes virtuels, API de Stateflow (`sfnew`,
+  `sfroot`, `Stateflow.Chart`…) ;
+- **57** : les classeurs Excel réels (`.xlsx`), lus et écrits ; `.flac` refusé
+  au lieu d'un WAV sous un faux nom ;
+- **58** : trois défauts anciens. Sur un système en français, le bureau passait
+  le point décimal en virgule (`strtod("2.5")` rendait 2) ; `c{i,2} = v`,
+  `s(i).a = v`, `a(i,j,k) = v` recopiaient tout le tableau à chaque écriture ;
+  sous macOS, deux commandes lancées au même instant se volaient leur tube ;
+- **60** : les grandes matrices creuses sans matrice pleine (100 000 × 100 000
+  et 500 000 non-nuls : de 0,01 à 120 ms, contre 74 Go demandés), et l'algèbre
+  qui rend un `single` pour un `single` ;
+- **59** : les fonctions courantes qui manquaient (plus bas).
 
 L'ordre de `ecarts-clone.md` est fait, sauf E61 et ce qui suit ; `uihtml`
 est laissé de côté, décision de l'utilisateur du 1er janvier (il
@@ -673,43 +686,23 @@ demanderait Qt WebEngine) : ne plus reposer la question.
 **D'abord, ce qu'a montré la mesure du 1er janvier** (`couverture-reelle.md`,
 faite sur les listes de MathWorks, et non sur les nôtres) :
 
-1. les fichiers qui mentent sans rien dire : `.xlsx` (CSV à l'écriture, vide à
-   la lecture), `.flac` ;
-2. environ 650 fonctions de MATLAB hors matériel, dont de très courantes :
-   `cart2pol`, `pol2cart`, `bsxfun`, `fftn`, `hankel`, `legendre`, `expint`,
-   `daspect`, `isosurface`, `streamline`, `polarhistogram`, `smoothdata`,
-   `isStringScalar`, `digitsPattern`, `verLessThan`, `RandStream`, `dde23` ;
-3. l'indexation, `find`, `sum` et la concaténation des grandes matrices creuses,
-   qui passent par une matrice pleine.
+1. les fichiers qui mentent sans rien dire : il reste `save -v7.3`, qui écrit
+   un fichier de niveau 5 sous ce nom ;
+2. les fonctions de MATLAB absentes, environ 650 hors matériel avant la PR 59,
+   qui a fait les plus courantes : Bessel, Airy, `expint`, `legendre`, `fftn`,
+   les changements de coordonnées, `bsxfun`, `clip`, `rmse`, les motifs de texte
+   (`digitsPattern`, `extract`), `verLessThan`, `smoothdata`, `RandStream`,
+   `daspect`, `polarhistogram`, `isosurface`, `streamline`, `dde23` et `ddesd`.
+   Corriger d'abord E85 (`groupsummary` rend ses sorties dans le mauvais
+   ordre), refaire la mesure, puis suivre la liste ; `readtimetable` et
+   `writetimetable` manquent aussi.
 
-**Une branche oubliée, reprise à moitié** : `claude/matlab-open-source-clone-b1vz9m`
-(`88a73c38`), dix-huit commits du 27 octobre au 13 novembre, jamais venus dans
-`main` : la PR 3 était déjà fusionnée, et la suite est repartie de `main`. Ne pas
-l'effacer.
-
-La **PR 54** en a repris les lots 91, 92, 93, 95, 96 et 97 : journal des mémoires
-partagées, fonctions d'événement, State Reader et State Writer, rappels des
-blocs, `gcbh`, fiche du modèle, `datestr` en entier. Essais :
-`test_simulink_api.m`. Reste, lot par lot, sur une branche neuve :
-
-1. lots 100 (`c2a45d37`) et 101 (`4b8569d6`) : dictionnaires de données `.sldd`,
-   `Simulink.LookupTable`, `Simulink.Breakpoint` et les blocs qui les lisent,
-   `Simulink.allBlockDiagrams` (`main` a `findBlocks` et `FindOptions`) ;
-2. lots 102 (`acc03e9d`), 98 (`065f2161`) et 94 (`527eac8c`) : les objets
-   `Simulink.Block`, `BlockDiagram`, `Line`, `Port` ; comparer `PortConnectivity`,
-   la boucle algébrique factice des sous-systèmes virtuels, l'égalité des
-   poignées de configuration ;
-3. lot 103 (`208a66c2`) : l'API de Stateflow (`sfnew`, `sfroot`,
-   `Stateflow.Chart`, `State`, `Transition`, `Junction`, `Data`, `Event`), avec
-   son défaut connu, le paramètre `Diagramme` illisible.
-
-Les masques (lot 99) et l'inspecteur de données (lot 104) sont refaits autrement
-dans `main` (PR 24 et 35) : ne pas les reprendre. En cas de conflit, `main` gagne.
-Les essais de ces lots sont les sections 108, 111 et 113 à 116 du
-`test_simulink.m` de la branche ; son propre `reprise.md` les décrit.
-
-Vérifié le même jour : les PR 4 à 51 sont toutes dans `main`, sauf la 11, que la
-15 remplace ; les 73 fusions rejouées n'ont rien perdu d'autre.
+**La branche oubliée est reprise** : `claude/matlab-open-source-clone-b1vz9m`
+(`88a73c38`), dix-huit commits d'octobre et novembre jamais venus dans `main`.
+Les PR 54 et 56 en ont repris tous les lots, sauf les masques (lot 99) et
+l'inspecteur de données (lot 104), refaits autrement dans `main` (PR 24 et 35).
+Elle n'a été ni modifiée ni effacée : ne pas l'effacer. Les 73 fusions des PR 4
+à 51, rejouées, n'ont rien perdu d'autre.
 
 **Puis, par intérêt :**
 
@@ -719,8 +712,8 @@ Vérifié le même jour : les PR 4 à 51 sont toutes dans `main`, sauf la 11, qu
    aucun tour au lieu de trois (le corriger dans `TypeN::Pour` casse
    deux boucles de la toolbox qui reçoivent un vide 0x1,
    `matlibre_sl_compiler.m` vers 2845 et `TestRunner.m` vers 369 : voir
-   la taille du vide que rendent `unique` et `setdiff`) ; `inv`, `eig`, `logm`,
-   `svd`… d'un `single` rendent un double.
+   la taille du vide que rendent `unique` et `setdiff` ; et `find` rend 0x1
+   sans résultat depuis la PR 60 : « for k = find(colonne) » ferait un tour).
 2. **Ce qui manque à l'éditeur de masque** (E41, PR 38) : la disposition
    des contrôles (`Layout`), les conteneurs, boutons, textes et tables de
    la palette (`Simulink.dialog`), le volet des contraintes.
@@ -729,6 +722,22 @@ Vérifié le même jour : les PR 4 à 51 sont toutes dans `main`, sauf la 11, qu
    externes restent à leur vitesse d'avant (PR 50).
 4. **E61**, l'algèbre écrite à la main : OpenBLAS étant livré sous Linux
    et Windows, son intérêt a baissé.
+5. **Un `single` qui devient un double** dans `fft`, `conv`, `filter`,
+   `polyfit`, `polyval`, `roots`, `poly`, `std`, `trapz`, `interp1`,
+   `normalize`, `gmres`.
+6. **Les matrices creuses** : `prod`, `cumsum`, `mean`, `reshape` et `sort`
+   passent encore par une matrice pleine ; `S(:)` est refusé au-delà de
+   2^31 - 1 éléments ; `sprand` visite chaque case ; `S\b` rend du plein.
+7. **Stateflow et l'API de Simulink** : la liste est à E80 et E81.
+8. **Les formats** : le codec FLAC (E58), `save -v7.3` (HDF5), un champ de CSV
+   entre guillemets qui contient un saut de ligne.
+
+**Ce que la soirée a appris.** Comparer au hasard deux chemins qui doivent
+donner le même résultat (creux et plein, avec et sans la boucle C++) trouve en
+une minute ce que les essais écrits à la main laissent passer : un complexe
+perdu dans un creux vide, que 180 tirages sans ce cas n'avaient pas vu. Et une
+tâche macOS « annulée » sans machine se relance seule
+(`actions/runs/<id>/rerun-failed-jobs`), une fois la nuit finie.
 
 ### Le détail, du 14 décembre
 

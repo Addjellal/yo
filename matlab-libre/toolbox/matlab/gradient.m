@@ -9,6 +9,9 @@ function varargout = gradient(F, varargin)
 %   partielles. FX est la dérivée dans le sens des colonnes — l'axe des
 %   abscisses —, FY dans le sens des lignes.
 %
+%   [FX,FY,FZ,...] = GRADIENT(F) où F a N dimensions rend les N dérivées
+%   partielles ; la troisième suit la troisième dimension.
+%
 %   [...] = GRADIENT(F,H) prend un pas H entre les points.
 %   [...] = GRADIENT(F,HX,HY) prend un pas par direction. HX et HY
 %   peuvent être des vecteurs de coordonnées plutôt que des pas
@@ -28,48 +31,42 @@ function varargout = gradient(F, varargin)
 %      contour(X, Y, Z); hold on; quiver(X, Y, dx, dy); hold off
 %
 %   Voir aussi DIFF, DEL2, DIVERGENCE, CURL, SURFNORM, CONTOUR.
-    F = double(F);
+    if ~isa(F, 'single'), F = double(F); end
     if isvector(F)
         forme = size(F);
-        v = F(:);
-        h = pasDe(varargin, 1, numel(v));
-        varargout{1} = reshape(deriveeCentree(v, h), forme);
+        h = pasDe(varargin, 1, numel(F));
+        varargout{1} = reshape(deriveeCentree(F(:), h), forme);
         return;
     end
-    [lignes, colonnes] = size(F);
-    hx = pasDe(varargin, 1, colonnes);
-    if numel(varargin) >= 2
-        hy = pasDe(varargin, 2, lignes);
-    else
-        hy = pasDe(varargin, 1, lignes);
+    n = max(nargout, 1);
+    if n > ndims(F)
+        error('MATLAB:gradient:InvalidInputs', ...
+              'The number of outputs must not exceed the number of dimensions of F.');
     end
-    % La derivee selon x : le long de chaque ligne.
-    FX = zeros(lignes, colonnes);
-    for i = 1:lignes
-        FX(i, :) = deriveeCentree(F(i, :)', hx)';
+    if numel(varargin) > 1 && numel(varargin) ~= ndims(F)
+        error('MATLAB:gradient:InvalidInputs', ...
+              'Specify one spacing, or one for each dimension of F.');
     end
-    varargout{1} = FX;
-    if nargout >= 2
-        FY = zeros(lignes, colonnes);
-        for j = 1:colonnes
-            FY(:, j) = deriveeCentree(F(:, j), hy);
-        end
-        varargout{2} = FY;
-    end
-    % Les dimensions au-dela de deux ne sont pas traitees : MatLibre rend
-    % zero pour elles plutot que d'echouer.
-    for k = 3:nargout
-        varargout{k} = zeros(lignes, colonnes);
+    % La première sortie suit les colonnes, la deuxième les lignes.
+    dims = [2 1 3:ndims(F)];
+    for k = 1:n
+        d = dims(k);
+        ordre = [d, 1:d-1, d+1:ndims(F)];
+        G = permute(F, ordre);
+        taille = size(G);
+        h = pasDe(varargin, min(k, max(numel(varargin), 1)), taille(1));
+        G = deriveeCentree(reshape(G, taille(1), []), h);
+        varargout{k} = ipermute(reshape(G, taille), ordre);
     end
 end
 
-function h = pasDe(arguments, rang, n)
-%PASDE Le pas de la direction demandée, constant ou lu dans un vecteur.
-    if numel(arguments) < rang || isempty(arguments{rang})
+function h = pasDe(pas, rang, n)
+%PASDE Les abscisses de la direction demandée, d'après son pas.
+    if numel(pas) < rang || isempty(pas{rang})
         h = (1:n)';
         return;
     end
-    a = double(arguments{rang});
+    a = double(pas{rang});
     if isscalar(a)
         h = (0:n - 1)' * a;
     else
@@ -82,15 +79,14 @@ function h = pasDe(arguments, rang, n)
 end
 
 function d = deriveeCentree(v, x)
-%DERIVEECENTREE Différences centrées à l'intérieur, décentrées aux bords.
-    n = numel(v);
-    d = zeros(n, 1);
+%DERIVEECENTREE Différences centrées à l'intérieur, décentrées aux bords,
+%   colonne par colonne.
+    n = size(v, 1);
+    d = zeros(size(v), 'like', v);
     if n == 1
         return;
     end
-    d(1) = (v(2) - v(1)) / (x(2) - x(1));
-    d(n) = (v(n) - v(n - 1)) / (x(n) - x(n - 1));
-    for k = 2:n - 1
-        d(k) = (v(k + 1) - v(k - 1)) / (x(k + 1) - x(k - 1));
-    end
+    d(1, :) = (v(2, :) - v(1, :)) / (x(2) - x(1));
+    d(n, :) = (v(n, :) - v(n - 1, :)) / (x(n) - x(n - 1));
+    d(2:n-1, :) = (v(3:n, :) - v(1:n-2, :)) ./ (x(3:n) - x(1:n-2));
 end

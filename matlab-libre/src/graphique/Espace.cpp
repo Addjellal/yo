@@ -80,16 +80,9 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     limitesAxeZ(a, p.bornes[2][0], p.bornes[2][1]);
     p.inverse[0] = a.xInverse;
     p.inverse[1] = a.yInverse;
-    // « axis equal » : une unité a la même longueur sur les trois axes.
-    if (a.proportions == Axes::Proportions::Egales) {
-        double etendues[3], plusGrande = 0;
-        for (int k = 0; k < 3; ++k) {
-            etendues[k] = p.bornes[k][1] - p.bornes[k][0];
-            plusGrande = std::max(plusGrande, etendues[k]);
-        }
-        for (int k = 0; k < 3; ++k)
-            p.demi[k] = plusGrande > 0 ? 0.5 * etendues[k] / plusGrande : 0.5;
-    }
+    double etendues[3];
+    for (int k = 0; k < 3; ++k) etendues[k] = p.bornes[k][1] - p.bornes[k][0];
+    demiBoite(a, etendues, p.demi);
     const double az = a.azimut * PI / 180, el = a.elevation * PI / 180;
     const double ca = std::cos(az), sa = std::sin(az), ce = std::cos(el), se = std::sin(el);
     const double r[3][3] = {{ca, sa, 0}, {-se * sa, se * ca, ce}, {ce * sa, -ce * ca, se}};
@@ -114,7 +107,7 @@ void dessinerEspace(const Figure& figure, const Axes& a, Toile& toile, int gauch
     const double largeur = droite - gauche, hauteur = bas - haut;
     p.echelleX = largeur / std::max(sxMax - sxMin, 1e-9);
     p.echelleY = hauteur / std::max(syMax - syMin, 1e-9);
-    if (a.proportions != Axes::Proportions::Auto)
+    if (a.donneesManuelles || a.boiteManuelle)
         p.echelleX = p.echelleY = std::min(p.echelleX, p.echelleY);
     p.cx = (gauche + droite) / 2.0 - p.echelleX * (sxMin + sxMax) / 2;
     p.cy = (haut + bas) / 2.0 + p.echelleY * (syMin + syMax) / 2;

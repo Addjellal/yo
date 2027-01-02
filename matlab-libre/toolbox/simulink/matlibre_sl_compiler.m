@@ -2044,7 +2044,7 @@ function script = scriptSequenceInterpolee(p, chemin)
                      mat2str(v(derniers), 17), mat2str(t(end), 17), methodes.(cle));
 end
 
-% Un signal dans un fichier texte de tableur : la première colonne donne
+% Un signal dans un tableur (.xlsx) ou un fichier texte : la première colonne donne
 % les instants, les suivantes les éléments du signal.
 function [temps, valeurs] = lireTableur(fichier, plage, chemin)
     if exist(fichier, 'file') ~= 2
@@ -2059,8 +2059,7 @@ function [temps, valeurs] = lireTableur(fichier, plage, chemin)
         end
     catch err
         error('Simulink:blocks:FromSpreadsheetFormat', ...
-              ['''%s'' cannot read ''%s'': MatLibre reads spreadsheets as text ' ...
-               '(CSV, TXT). %s'], chemin, fichier, err.message);
+              '''%s'' cannot read ''%s''. %s', chemin, fichier, err.message);
     end
     M = M(~all(isnan(M), 2), :);
     if size(M, 2) < 2 || size(M, 1) < 1 || any(isnan(M(:)))

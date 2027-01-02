@@ -386,8 +386,16 @@ struct Axes {
     // donne la meme echelle aux deux axes — un cercle est rond —, square
     // rend la boite carree, off cache le cadre, les graduations et les
     // etiquettes sans toucher aux courbes.
-    enum class Proportions { Auto, Egales, Carre };
-    Proportions proportions = Proportions::Auto;
+    // « daspect » et « pbaspect » le règlent plus finement : equal est
+    // DataAspectRatio = [1 1 1], square est PlotBoxAspectRatio = [1 1 1].
+    bool donneesManuelles = false, boiteManuelle = false;
+    double rapportDonnees[3] = {1, 1, 1};
+    double rapportBoite[3] = {1, 1, 1};
+    void proportionner(bool donnees, bool boite) {
+        donneesManuelles = donnees;
+        boiteManuelle = boite;
+        for (int k = 0; k < 3; ++k) rapportDonnees[k] = rapportBoite[k] = 1;
+    }
     // Sens des axes : « axis ij » et « set(gca,'YDir','reverse') » font
     // descendre les ordonnees, ce qu'attend toute image affichee par
     // « imagesc » — la ligne 1 en haut.
@@ -623,6 +631,8 @@ std::vector<std::string> etiquettesMontrees(const Axes& a, char axe);
 // Applique « axis equal » et « axis square » : ajuste la boite en pixels
 // et les bornes pour tenir les proportions demandees. Les deux rendus —
 // le SVG et le bureau — passent par la, pour donner la meme image.
+// Les demi-longueurs de la boîte en trois dimensions, la plus grande à 0.5.
+void demiBoite(const Axes& a, const double etendues[3], double demi[3]);
 void appliquerProportions(const Axes& a, int& gauche, int& droite, int& haut, int& bas,
                           double& xmin, double& xmax, double& ymin, double& ymax);
 

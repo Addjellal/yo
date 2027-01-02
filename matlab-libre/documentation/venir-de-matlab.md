@@ -73,7 +73,8 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
   MATLAB (Mersenne Twister, ziggurat) : les exemples à graine se
   reproduisent.
 - **Les fichiers** : `.mat` v4, v6 et v7 en lecture et en écriture
-  (compressés ou non), CSV, JSON, XML, Parquet, tableurs en texte ;
+  (compressés ou non), CSV, JSON, XML, Parquet, classeurs Excel
+  `.xlsx` (`readtable`, `writetable`, `readcell`…) ;
   `load_system` lit les modèles `.slx` et `.mdl`, `save_system` écrit un
   `.slx`.
 - **Simulink par son nom** : `new_system('m')`, `add_block`, `add_line`,
@@ -85,6 +86,13 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
   `OpenFcn`, `DeleteFcn`… des blocs comme du modèle, `gcb`, `gcbh` et `gcs` ;
   `Created`, `ModelVersion` et les autres ; le journal des mémoires partagées
   (`dsmout`) ; Initialize et Terminate Function, State Reader et State Writer.
+
+- **Stateflow par son API** : `sfnew`, `sfroot`, `sfsave`, et les objets
+  `Stateflow.State`, `Transition`, `Junction`, `Data`, `Event` ;
+  `add_block('sflib/Chart', …)` pose un diagramme vide. Ce qui se construit
+  sans se simuler encore est à E81 d'`ecarts-clone.md`.
+- **Les grandes matrices creuses** : 100 000 × 100 000 s'indexe, s'écrit, se
+  somme et se multiplie sans matrice pleine.
 
 ## Ce qui diffère, et peut surprendre
 
@@ -101,6 +109,8 @@ Le bureau pose la commande corrigée dans la saisie : Entrée l'exécute.
 | `histogram(x)` | ses bords « ronds » | des bords ronds aussi, parfois d'autres | MathWorks ne publie pas sa règle d'arrondi : les exemples imprimés de ses pages donnent les mêmes bords, d'autres données peuvent différer ; donner `BinEdges` pour comparer. |
 | `fclose('all')` dans un `parfor` | ses fichiers seuls | ceux de tous les travailleurs | Les travailleurs sont des fils d'un même processus, non des processus : la table des fichiers ouverts est commune. |
 | `f = @sin; save('a.mat', 'f')` | la poignée est rangée | la variable n'est pas écrite, avec un avertissement | MatLibre ne sait pas écrire une poignée de fonction dans un `.mat` (MATLAB la range dans une partie du fichier dont le format n'est pas public). Les chaînes `"..."` reviennent en cellules de caractères ; un objet qu'a écrit MATLAB (MCOS) revient en structure témoin, avec un avertissement ; un `.mat` v7.3 (HDF5) ne se lit pas. |
+| `fft(single(x))`, `std`, `interp1`, `polyfit` | un `single` | un double | L'algèbre (`inv`, `eig`, `svd`, `A\b`…) garde la simple précision ; ces fonctions-ci, pas encore. |
+| `save('a.mat', '-v7.3')` | un fichier HDF5 | un `.mat` de niveau 5 | MATLAB le relit, mais ce n'est pas le format demandé. |
 | Ctrl-C pendant un `svd` de grande taille | interrompt | attend la fin | Ctrl-C coupe entre deux instructions, pas au milieu d'une fonction native longue. |
 
 Et deux différences de fond :
@@ -142,8 +152,8 @@ Et deux différences de fond :
   les tests en fonctions, les scripts à sections, les paramètres, les
   qualifications, les contraintes (`verifyThat`), les fixations
   (`applyFixture`), les greffons, `runtests`, les résultats et les
-  rapports JUnit, TAP et HTML sont là ; les rapports PDF et Word, la
-  couverture et l'exécution parallèle manquent. Une `MException` ne porte pas de
+  rapports JUnit, TAP, HTML, PDF et Word, la couverture et l'exécution
+  parallèle sont là. Une `MException` ne porte pas de
   correction (`addCorrection`).
 - **Dans Simulink** : l'éditeur de masque (Ctrl+M) n'a ni la disposition
   des contrôles, ni les boutons, textes et tables de la palette, ni les

@@ -16,7 +16,7 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | identification | 40 | 0 | 100 % |
 | images | 74 | 0 | 100 % |
 | instruments-financiers | 55 | 0 | 100 % |
-| matlab-graphique | 206 | 12 | 94 % |
+| matlab-graphique | 210 | 8 | 96 % |
 | matlab-langage | 646 | 11 | 98 % |
 | ondelettes | 112 | 0 | 100 % |
 | optimisation-globale | 15 | 0 | 100 % |
@@ -29,12 +29,12 @@ Fichier produit par `outils/manques.m` ; ne pas le corriger à la main.
 | symbolique | 36 | 0 | 100 % |
 | types | 103 | 0 | 100 % |
 | vision | 59 | 0 | 100 % |
-| **ensemble** | **2506** | **23** | **99 %** |
+| **ensemble** | **2510** | **19** | **99 %** |
 
 ## matlab-graphique
 
-`colorcube`, `turbo`, `copygraphics`, `contourslice`, `streamline`, `coneplot`
-`isosurface`, `isonormals`, `isocaps`, `reducepatch`, `linkdata`, `refreshdata`
+`colorcube`, `turbo`, `copygraphics`, `contourslice`, `coneplot`, `reducepatch`
+`linkdata`, `refreshdata`
 
 ## matlab-langage
 

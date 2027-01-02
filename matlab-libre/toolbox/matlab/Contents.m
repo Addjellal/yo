@@ -68,6 +68,7 @@
 %   ismissing     - Repère les valeurs manquantes
 %   rmmissing     - Retire les valeurs manquantes
 %   fillmissing   - Comble les valeurs manquantes
+%   smoothdata    - Lisse des données bruitées
 %   isoutlier     - Repere les valeurs aberrantes
 %   filloutliers  - Les remplace
 %   rmoutliers    - Les retire
@@ -75,6 +76,54 @@
 %   findgroups    - Numérote les groupes d'un classement
 %   splitapply    - Applique une fonction groupe par groupe
 %   pivot         - Tableau croisé d'une table
+%
+% Motifs de texte
+%   pattern       - Motif de texte ; +, | et ~ les composent
+%   digitsPattern, lettersPattern, alphanumericsPattern, whitespacePattern,
+%   characterListPattern, wildcardPattern - Genres de caractères
+%   asManyOfPattern, asFewOfPattern, optionalPattern, possessivePattern,
+%   caseInsensitivePattern, caseSensitivePattern - Règles de recherche
+%   digitBoundary, letterBoundary, alphanumericBoundary, whitespaceBoundary,
+%   textBoundary, lineBoundary, lookAheadBoundary, lookBehindBoundary - Bornes
+%   regexpPattern, namedPattern, maskedPattern - Expression régulière, noms
+%   extract       - Parties d'un texte qui répondent à un motif
+%   isStringScalar, convertCharsToStrings, convertStringsToChars - Textes
+%
+% Axes et histogrammes
+%   daspect, pbaspect - Longueurs relatives des unités et des axes
+%   polarhistogram - Histogramme d'angles, en secteurs
+%
+% Équations différentielles à retards
+%   dde23         - Retards constants
+%   ddesd         - Retards qui dépendent du temps ou de la solution
+%   ddeset, ddeget - Leurs réglages
+%
+% Volumes et champs de vecteurs
+%   isosurface    - Surface où une grandeur prend une valeur donnée
+%   isocaps       - Ses bouchons, sur les bords du volume
+%   isonormals    - Ses normales, d'après les données
+%   streamline    - Lignes de courant d'un champ
+%   stream2, stream3 - Leurs points, dans le plan et dans l'espace
+%
+% Hasard
+%   RandStream    - Flux de nombres aléatoires, à part du flux global
+%
+% Versions
+%   verLessThan, isMATLABReleaseOlderThan, matlabRelease - Version suivie
+%
+% Fonctions mathématiques
+%   cart2pol, pol2cart, cart2sph, sph2cart - Changements de coordonnées
+%   sinpi, cospi  - Sinus et cosinus d'un multiple de pi
+%   asec, acsc, acot, asecd, acscd, acotd, asech, acsch, acoth - Réciproques
+%   reallog, realsqrt, realpow - Refusent un résultat complexe
+%   legendre      - Fonctions de Legendre associées
+%   fftn, ifftn   - Transformée de Fourier sur toutes les dimensions
+%   hankel, rosser - Matrices particulières
+%   cplxpair      - Range des complexes par paires conjuguées
+%   bsxfun        - Opération entre tableaux de tailles compatibles
+%   clip          - Ramène des valeurs dans un intervalle
+%   allfinite, anynan, flipdim - Contrôles et retournement
+%   rmse, mape    - Erreur d'une prévision
 %
 % Texte
 %   split, splitlines - Découpe du texte

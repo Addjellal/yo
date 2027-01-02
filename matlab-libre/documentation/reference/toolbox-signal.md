@@ -3212,8 +3212,13 @@ SGOLAY Matrice de lissage de Savitzky-Golay.
 ```
 SGOLAYFILT Lissage polynomial de Savitzky-Golay.
   Y = SGOLAYFILT(X,ORDRE,LONGUEUR) ajuste, sur chaque fenêtre de
-  LONGUEUR points, un polynôme de degré ORDRE au sens des moindres
-  carrés, et garde la valeur ajustée au centre.
+  LONGUEUR points, un nombre impair, un polynôme de degré ORDRE au sens
+  des moindres carrés, et garde la valeur ajustée au centre. Aux deux
+  extrémités, c'est le polynôme de la première ou de la dernière fenêtre
+  entière qui sert. Une matrice se traite colonne par colonne.
+  Y = SGOLAYFILT(X,ORDRE,LONGUEUR,POIDS) pondère les points de la fenêtre.
+  Y = SGOLAYFILT(X,ORDRE,LONGUEUR,POIDS,DIM) travaille selon DIM ; POIDS
+  peut être vide.
 
   Exemple :
      rng(1);
@@ -3221,7 +3226,7 @@ SGOLAYFILT Lissage polynomial de Savitzky-Golay.
      y = sgolayfilt(x, 3, 21);
      std(diff(y, 2)) < std(diff(x, 2))       % 1 : le lissage reduit la courbure
 
-  Voir aussi SGOLAY, MEDFILT1.
+  Voir aussi SGOLAY, MEDFILT1, SMOOTHDATA.
 ```
 
 ## `signalLobe`

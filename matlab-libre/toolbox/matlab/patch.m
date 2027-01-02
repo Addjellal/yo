@@ -18,6 +18,9 @@ function H = patch(varargin)
 %   maillages. 'FaceVertexCData' donne la couleur : une valeur ou un
 %   triplet par face, ou une valeur par sommet.
 %
+%   PATCH(S) prend une structure dont les champs portent ces noms, celle que
+%   rendent ISOSURFACE et ISOCAPS : S.faces, S.vertices, S.facevertexcdata.
+%
 %   PATCH(...,'FaceColor',C) et PATCH(...,'EdgeColor',C) nomment les
 %   couleurs séparément ; 'none' laisse la face ou le bord vide, 'flat'
 %   prend la couleur de la face. 'FaceAlpha', 'LineWidth', 'LineStyle' et
@@ -49,6 +52,12 @@ function H = patch(varargin)
     couleurs = [];
     reglages = {};
     positionnels = {};
+    % Une structure vaut ses champs, écrits en paires nom et valeur.
+    structure = find(cellfun(@isstruct, varargin), 1);
+    if ~isempty(structure) && structure <= 2
+        paires = [fieldnames(varargin{structure}), struct2cell(varargin{structure})]';
+        varargin = [varargin(1:structure-1), paires(:)', varargin(structure+1:end)];
+    end
     k = 1;
     while k <= numel(varargin)
         entree = varargin{k};

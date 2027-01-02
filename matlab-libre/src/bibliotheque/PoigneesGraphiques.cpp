@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "matlibre/Bibliotheque.h"
+#include "matlibre/Creux.h"
 #include "matlibre/Erreur.h"
 #include "ControlesInternes.h"
 #include "AspectTextes.h"
@@ -349,6 +350,29 @@ void figerPlace(Axes& a, const Figure& f, bool boite) {
         }
 }
 
+// DataAspectRatio et PlotBoxAspectRatio : le rapport fixé, sinon celui que
+// donnent les bornes et l'autre rapport. « surf » de x et y entre -2 et 2 et
+// de z entre -0.5 et 0.5 rend [4 4 1] (page daspect).
+static void rapportsAffiches(const Axes& a, bool donnees, double r[3]) {
+    if (donnees ? a.donneesManuelles : a.boiteManuelle) {
+        std::copy(donnees ? a.rapportDonnees : a.rapportBoite,
+                  (donnees ? a.rapportDonnees : a.rapportBoite) + 3, r);
+        return;
+    }
+    double b[3][2];
+    limitesAxe(a, b[0][0], b[0][1], b[1][0], b[1][1]);
+    limitesAxeZ(a, b[2][0], b[2][1]);
+    double petit = INFINITY, grand = 0;
+    for (int k = 0; k < 3; ++k) {
+        const double e = b[k][1] - b[k][0];
+        r[k] = donnees ? e / a.rapportBoite[k] : (a.donneesManuelles ? e / a.rapportDonnees[k] : 1);
+        petit = std::min(petit, r[k]);
+        grand = std::max(grand, r[k]);
+    }
+    const double unite = donnees ? petit : grand;
+    for (int k = 0; k < 3; ++k) r[k] = unite > 0 ? r[k] / unite : 1;
+}
+
 bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
                 const Valeur& v) {
     {
@@ -428,6 +452,36 @@ bool ecrireAxes(Interpreteur& it, const Valeur& p, const std::string& nom,
         a->zmin = b[0];
         a->zmax = b[1];
         a->limitesManuellesZ = true;
+        return true;
+    }
+    if (memeNom(nom, "DataAspectRatio") || memeNom(nom, "PlotBoxAspectRatio")) {
+        auto r = versVecteur(v);
+        bool bon = r.size() == 3;
+        for (double x : r) bon = bon && x > 0 && std::isfinite(x);
+        if (!bon)
+            erreur("MATLAB:hg:shaped_arrays",
+                   "Error setting property '" + nom +
+                       "' of class 'Axes'. Value must be a 1x3 vector of positive values.");
+        const bool donnees = memeNom(nom, "DataAspectRatio");
+        for (std::size_t k = 0; k < 3; ++k)
+            (donnees ? a->rapportDonnees : a->rapportBoite)[k] = r[k];
+        (donnees ? a->donneesManuelles : a->boiteManuelle) = true;
+        return true;
+    }
+    if (memeNom(nom, "DataAspectRatioMode") || memeNom(nom, "PlotBoxAspectRatioMode")) {
+        std::string mode = v.versTexte();
+        for (auto& c : mode) c = (char)std::tolower((unsigned char)c);
+        if (mode != "auto" && mode != "manual")
+            erreur("MATLAB:datatypes:InvalidEnumValueFor",
+                   "Error setting property '" + nom + "'. Value must be one of: 'auto', 'manual'.");
+        // 'manual' garde le rapport montré.
+        const bool donnees = memeNom(nom, "DataAspectRatioMode");
+        if (mode == "manual") {
+            double r[3];
+            rapportsAffiches(*a, donnees, r);
+            std::copy(r, r + 3, donnees ? a->rapportDonnees : a->rapportBoite);
+        }
+        (donnees ? a->donneesManuelles : a->boiteManuelle) = mode == "manual";
         return true;
     }
     if (memeNom(nom, "XLimMode") || memeNom(nom, "YLimMode") || memeNom(nom, "ZLimMode")) {
@@ -839,6 +893,124 @@ bool ecrireEclairageSerie(Serie& s, const std::string& nom, const Valeur& v,
     return false;
 }
 
+// Faces et Vertices d'un patch. Donné par X et Y, chaque point est un sommet.
+// Un sommet qu'aucune face n'emploie n'a pas été gardé : il se lit NaN.
+static bool lireFacesEtSommets(const Serie& s, const std::string& nom, Valeur& sortie) {
+    const bool faces = memeNom(nom, "Faces");
+    if (!faces && !memeNom(nom, "Vertices")) return false;
+    const auto ecrite = s.propres.find(faces ? "facesdonnees" : "sommetsdonnes");
+    if (ecrite != s.propres.end()) {
+        sortie = ecrite->second;
+        return true;
+    }
+    const std::size_t m = std::min(s.x.size(), s.y.size());
+    const bool donnes = patchParSommets(s);
+    std::vector<double> numeros(m, NAN);
+    std::size_t nombre = 0;
+    for (std::size_t k = 0; k < m; ++k)
+        if (donnes) numeros[k] = s.numerosSommets[k];
+        else if (std::isfinite(s.x[k]) && std::isfinite(s.y[k])) numeros[k] = (double)++nombre;
+    if (donnes) nombre = s.nombreSommets;
+    if (!faces) {
+        const int colonnes = serieEspace(s) && s.z.size() >= m ? 3 : 2;
+        sortie = Valeur::matrice((int)nombre, colonnes);
+        std::fill(sortie.re.begin(), sortie.re.end(), NAN);
+        for (std::size_t k = 0; k < m; ++k) {
+            if (!(numeros[k] >= 1 && numeros[k] <= (double)nombre)) continue;
+            const std::size_t i = (std::size_t)numeros[k] - 1;
+            sortie.re[i] = s.x[k];
+            sortie.re[i + nombre] = s.y[k];
+            if (colonnes == 3) sortie.re[i + 2 * nombre] = s.z[k];
+        }
+        return true;
+    }
+    std::vector<std::vector<double>> lignes(1);
+    for (double numero : numeros) {
+        if (std::isfinite(numero)) lignes.back().push_back(numero);
+        else if (!lignes.back().empty()) lignes.emplace_back();
+    }
+    if (lignes.back().empty()) lignes.pop_back();
+    std::size_t cotes = 0;
+    for (const auto& l : lignes) cotes = std::max(cotes, l.size());
+    sortie = Valeur::matrice((int)lignes.size(), (int)cotes);
+    for (std::size_t f = 0; f < lignes.size(); ++f)
+        for (std::size_t c = 0; c < cotes; ++c)
+            sortie.re[f + c * lignes.size()] = c < lignes[f].size() ? lignes[f][c] : NAN;
+    return true;
+}
+
+// set(p,'Faces',F) et set(p,'Vertices',V) : l'autre propriété reste. Tant que F
+// nomme un sommet que V n'a pas encore, comme entre les deux écritures de
+// « set(p,'Faces',F,'Vertices',V) », le tracé garde ses points.
+static void ecrireFacesOuSommets(Serie& s, const std::string& nom, const Valeur& v) {
+    const bool enFaces = memeNom(nom, "Faces");
+    const Valeur neuve = convertirValeurVers(assurerDense(v), Classe::Double);
+    bool bon = v.dims.size() == 2 && neuve.im.empty();
+    for (double x : neuve.re)
+        bon = bon && (!enFaces || std::isnan(x) || (x >= 1 && x == std::floor(x)));
+    if (!bon || (!enFaces && v.nelem() > 0 && v.ncolonnes() != 2 && v.ncolonnes() != 3))
+        erreur("MATLAB:hg:InvalidData",
+               enFaces ? "Faces must be a matrix of vertex numbers, one row per face."
+                       : "Vertices must be a matrix with two or three columns.");
+    Valeur faces, sommets;
+    lireFacesEtSommets(s, "Faces", faces);
+    lireFacesEtSommets(s, "Vertices", sommets);
+    (enFaces ? faces : sommets) = neuve;
+    s.propres["facesdonnees"] = faces;
+    s.propres["sommetsdonnes"] = sommets;
+    const std::size_t nf = (std::size_t)faces.nlignes(), nc = (std::size_t)faces.ncolonnes();
+    const std::size_t nv = (std::size_t)sommets.nlignes();
+    for (double x : faces.re)
+        if (x > (double)nv) return;
+    // La couleur de chaque sommet le suit sous son numéro.
+    std::vector<double> couleurs;
+    if (!s.valeursSommets.empty()) {
+        couleurs.assign(nv, NAN);
+        std::size_t rang = 0;
+        for (std::size_t k = 0; k < s.x.size() && k < s.valeursSommets.size(); ++k) {
+            if (!std::isfinite(s.x[k]) || !std::isfinite(s.y[k])) continue;
+            const std::size_t i =
+                patchParSommets(s) ? (std::size_t)s.numerosSommets[k] : ++rang;
+            if (i >= 1 && i <= nv) couleurs[i - 1] = s.valeursSommets[k];
+        }
+    }
+    const bool espace = sommets.ncolonnes() == 3;
+    const std::vector<double> avant = s.numerosSommets;
+    for (auto* liste : {&s.x, &s.y, &s.z, &s.numerosSommets, &s.valeursSommets}) liste->clear();
+    std::vector<double> moyennes;
+    for (std::size_t f = 0; f < nf; ++f) {
+        if (f) {
+            for (auto* liste : {&s.x, &s.y, &s.numerosSommets}) liste->push_back(NAN);
+            if (espace) s.z.push_back(NAN);
+            if (!couleurs.empty()) s.valeursSommets.push_back(NAN);
+        }
+        double somme = 0;
+        std::size_t compte = 0;
+        for (std::size_t c = 0; c < nc; ++c) {
+            const double numero = faces.re[f + c * nf];
+            if (std::isnan(numero)) continue;
+            const std::size_t i = (std::size_t)numero - 1;
+            if (!std::isfinite(sommets.re[i]) || !std::isfinite(sommets.re[i + nv])) continue;
+            s.x.push_back(sommets.re[i]);
+            s.y.push_back(sommets.re[i + nv]);
+            if (espace) s.z.push_back(sommets.re[i + 2 * nv]);
+            s.numerosSommets.push_back(numero);
+            if (couleurs.empty()) continue;
+            s.valeursSommets.push_back(couleurs[i]);
+            if (std::isfinite(couleurs[i])) somme += couleurs[i], ++compte;
+        }
+        moyennes.push_back(compte ? somme / (double)compte : NAN);
+    }
+    s.nombreSommets = nv;
+    if (!couleurs.empty()) s.valeursCouleurPoints = moyennes;
+    // Une couleur par face : les faces ajoutées prennent la dernière.
+    else if (!s.valeursCouleurPoints.empty())
+        s.valeursCouleurPoints.resize(nf, s.valeursCouleurPoints.back());
+    if (!s.couleursPoints.empty())
+        s.couleursPoints.resize(nf, std::string(s.couleursPoints.back()));
+    if (s.numerosSommets.size() != avant.size()) s.normalesSommets.clear();
+}
+
 bool lireEclairageSerie(const Serie& s, const std::string& nom, Valeur& sortie) {
     if (memeNom(nom, "FaceLighting")) { sortie = Valeur::texte(s.eclairageFaces); return true; }
     if (memeNom(nom, "EdgeLighting")) { sortie = Valeur::texte(s.eclairageAretes); return true; }
@@ -1149,6 +1321,16 @@ bool ecrireLigne(Interpreteur& it, const Valeur& p, const std::string& nom,
         suivre(s->y, hauteur, s->hauteurImage);
         return true;
     }
+    if (sorteTrace(*s).nom == std::string("Patch")) {
+        if (memeNom(nom, "Faces") || memeNom(nom, "Vertices")) {
+            ecrireFacesOuSommets(*s, nom, v);
+            return true;
+        }
+        if (memeNom(nom, "XData") || memeNom(nom, "YData") || memeNom(nom, "ZData")) {
+            s->propres.erase("facesdonnees");
+            s->propres.erase("sommetsdonnes");
+        }
+    }
     if (memeNom(nom, "XData")) {
         s->x = versVecteur(v);
         if (!s->xVraies.empty()) s->xVraies = s->x;
@@ -1251,6 +1433,8 @@ bool lireLigne(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur
     }
     if ((s->genre == GenreTrace::Surface || s->genre == GenreTrace::Polygone) &&
         lireEclairageSerie(*s, nom, sortie))
+        return true;
+    if (sorteTrace(*s).nom == std::string("Patch") && lireFacesEtSommets(*s, nom, sortie))
         return true;
     if (s->genre == GenreTrace::Surface) {
         if (memeNom(nom, "XData")) { sortie = matriceGrille(*s, s->x); return true; }
@@ -1486,6 +1670,18 @@ bool lireAxes(Interpreteur& it, const Valeur& p, const std::string& nom, Valeur&
     }
     if (memeNom(nom, "Color")) { sortie = couleurLue(a->fond); return true; }
     if (lireGraduations(*a, coteDe(*a, p) == 1 ? 'd' : 'y', nom, sortie)) return true;
+    if (memeNom(nom, "DataAspectRatio") || memeNom(nom, "PlotBoxAspectRatio")) {
+        double r[3];
+        rapportsAffiches(*a, memeNom(nom, "DataAspectRatio"), r);
+        sortie = Valeur::ligne({r[0], r[1], r[2]});
+        return true;
+    }
+    if (memeNom(nom, "DataAspectRatioMode") || memeNom(nom, "PlotBoxAspectRatioMode")) {
+        const bool manuel =
+            memeNom(nom, "DataAspectRatioMode") ? a->donneesManuelles : a->boiteManuelle;
+        sortie = Valeur::texte(manuel ? "manual" : "auto");
+        return true;
+    }
     if (memeNom(nom, "XLimMode") || memeNom(nom, "YLimMode") || memeNom(nom, "ZLimMode")) {
         const bool manuel = memeNom(nom, "XLimMode")   ? a->limitesManuellesX
                             : memeNom(nom, "ZLimMode") ? a->limitesManuellesZ
