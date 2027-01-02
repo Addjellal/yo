@@ -7,16 +7,16 @@ le rendu sont bâtis), `developpeur.md` (compiler, ajouter une fonction,
 conventions), `reference-matlab/hors-fonctions.md` (ce qui diffère de
 MATLAB, domaine par domaine).
 
-**Dernière mise à jour : 1er janvier 2027.** La session du 1er janvier a
+**Dernière mise à jour : 2 janvier 2027.** La session du 1er janvier a
 mené les PR 47 à 50 : la fin d'`uifigure` (`uiprogressdlg`,
 `uicolorpicker`, le tri et le déplacement des colonnes d'`uitable`), la
-fin de `matlab.unittest` (couverture, exécution parallèle, rapports parallèle (les objets y sont copiés) et la boucle du solveur de Simulink
-en C++ ; puis les PR 51 à 60, de la branche oubliée aux classeurs Excel, aux
-grandes matrices creuses et aux fonctions courantes. Ce qui vient et le cœur (les secrets de `webread`, `@methode`, la
+fin de `matlab.unittest` (couverture, exécution parallèle, rapports PDF
+et Word), la sûreté et le cœur (les secrets de `webread`, `@methode`, la
 pile de l'interpréteur, les puissances de matrices), puis le calcul
 parallèle (les objets y sont copiés) et la boucle du solveur de Simulink
-en C++. Ce qui vient ensuite est à la section 6, « Où l'on en est au
-1er janvier ».
+en C++ ; puis les PR 51 à 60, de la branche oubliée aux classeurs Excel,
+aux grandes matrices creuses et aux fonctions courantes. Ce qui vient
+ensuite est à la section 6, « Où l'on en est au 1er janvier ».
 
 Avant elle : la session du 21 au 23 décembre a mené l'ordre de
 `ecarts-clone.md` jusqu'à E60 compris (PR 20 à 36), celle des 24 et 25
@@ -106,7 +106,7 @@ cd build && ctest -LE lent -j4                       # sans les scripts lents : 
 cd build && ctest -R bureau                          # l'application de bureau, hors écran
 ```
 
-- La batterie compte 81 tests (les 67 scripts, les vérifications C++, le
+- La batterie compte 146 tests (les scripts, les vérifications C++, le
   bureau, ceux de la ligne de commande dont `console_terminal` sous un
   pseudo-terminal, `matlibre --test` sur des dossiers de tests, les
   valeurs des fiches d'aide, les doublons de noms) et dure **7 à 8
@@ -499,7 +499,7 @@ passe dans `analyseSeule` (analyse sans exécution).
    (ceux de `Base.cpp`, `Mat.cpp`, `Math.cpp`, `Statistiques.cpp` sont
    connus), puis la même chose avec `-Wall -Wextra -Wshadow
    -Wconversion` pour mesurer la dette, sans tout corriger.
-2. **La batterie complète** (81 tests) et le bureau (`ctest -R bureau`).
+2. **La batterie complète** (146 tests) et le bureau (`ctest -R bureau`).
    Un test rouge est le premier travail : en trouver la cause — défaut
    réel, ou test qui ne tenait qu'au hasard — avant toute autre chose.
 3. **La santé de la mémoire et des fils** : construire avec ASan et
@@ -645,8 +645,8 @@ final. Rien ne reprend, pas même un rappel programmé, avant qu'il le dise.
 concernant ce projet ») : une PR qui remplit les quatre conditions de la
 section 7 se fusionne sans redemander. Le plafond de la semaine reste.
 
-**Le soir du 1er janvier, cinq PR de code, de 56 à 60** (leur état dit si elles
-sont fusionnées ; la dernière, la 59, se pose sur les quatre autres) :
+**Le soir du 1er janvier, cinq PR de code, de 56 à 60**, toutes fusionnées
+dans `main` le 2 janvier (`f4af5dfa`), batterie 146 sur 146 et nuits vertes :
 
 - **56** : la fin de la branche oubliée — dictionnaires `.sldd`,
   `Simulink.LookupTable` et `Breakpoint`, objets de bloc, de ligne et de port,
